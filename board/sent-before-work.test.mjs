@@ -3,9 +3,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
 import { fakeGh, prView, writePR, writeReviews, writeMerge, calls } from '../shared/fake-gh.mjs';
 import { startBoard } from '../shared/start-board.mjs';
+import { shAwaits, shWrites, writeWhole, written } from '../shared/test-helpers.mjs';
 import { fillRefs } from '../shared/refs.mjs';
 
 // docs/adr/2026-11-30-2305-a-send-is-not-sent-only-once-the-board-holds-nothing-under-its-send-id.md: a tap is recorded
@@ -24,15 +24,14 @@ fs.writeFileSync(path.join(data, 'owner.json'), '{"items":[]}');
 for (const n of [7, 8]) { writePR(home, n, prView({ reviewDecision: 'APPROVED', mergeStateStatus: 'CLEAN', head: 'aaa' })); writeReviews(home, n, approval); }
 writeMerge(home, 8, { error: 'Base branch was modified\nReview and try the merge again' });
 
-// A gh whose merge of PR 7 says it started, then waits to be released, each through a named pipe, ahead of the fake one.
+// A gh whose merge of PR 7 says it started, then waits to be released, each by a file, ahead of the fake one.
 const fake = fakeGh(home);
 const held = path.join(home, 'held');
 const started = path.join(home, 'merge-started');
 const release = path.join(home, 'merge-release');
 fs.mkdirSync(held);
-execFileSync('mkfifo', [started, release]);
 fs.writeFileSync(path.join(held, 'gh'), `#!/bin/sh
-if [ "$1 $2 $3" = "pr merge 7" ]; then echo > '${started}'; read go < '${release}'; fi
+if [ "$1 $2 $3" = "pr merge 7" ]; then ${shWrites(started, 'started')}; ${shAwaits(release)}; fi
 exec '${fake}/gh' "$@"
 `, { mode: 0o755 });
 process.env.PATH = `${held}:${process.env.PATH}`;
@@ -48,24 +47,19 @@ const client = (base) => ({
 });
 
 test('a PR Merge reads sent while gh still merges it, a resend merges once, and its line sits above the merged one', async (t) => {
-  // Ahead of startBoard's close, which waits for the held merge. A pipe is written only while gh waits to read it.
-  let waiting = false;
-  const let_go = () => {
-    if (waiting) fs.writeFileSync(release, '\n');
-    waiting = false;
-  };
-  t.after(let_go);
+  // Ahead of startBoard's close, which waits for the held merge.
+  const letGo = () => writeWhole(release, '');
+  t.after(letGo);
   const { base, settled } = await startBoard(t, { site });
   const { tap, sent } = client(base);
   const body = { kind: 'card-merge', key: 't/A1', sendId: 'merge-1' };
   const first = tap(body);
-  await fs.promises.readFile(started);
-  waiting = true;
+  await written(started);
   assert.equal(await sent('merge-1', 't/A1'), true);
   assert.deepEqual(words('t/A1'), ['Merge requested']);
   assert.equal(thread('t/A1')[0].sendId, 'merge-1');
   assert.deepEqual([(await first).status, (await tap(body)).status], [200, 200]);
-  let_go();
+  letGo();
   await settled();
   assert.equal(calls(home).filter((a) => a[1] === 'merge' && a[2] === '7').length, 1);
   assert.deepEqual(words('t/A1').filter((w) => /^Merge/.test(w)), ['Merge requested', 'Merged PR o/r#7']);

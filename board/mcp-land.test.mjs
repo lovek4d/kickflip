@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { nodeReads, writeWhole } from '../shared/test-helpers.mjs';
 import { HANDOFF_MS, inLander } from './mcp.mjs';
 import { TOOLS, callOf } from './mcp-tools.mjs';
 
@@ -25,29 +26,28 @@ function fresh() {
   fs.writeFileSync(thread, '');
 }
 
-// A stand-in for the CLI. A held one blocks reading its fifo until end(how) writes to it: "land" prints the landing and
-// writes landed, "refuse" prints a refusal and exits 1, "kill" ends it on SIGKILL. One not held lands at once. A held
-// one still waiting when its test t ends, as after a failed check, is killed, so it holds the file open for nothing.
+// A stand-in for the CLI. A held one waits for the file end(how) writes: "land" prints the landing and writes landed,
+// "refuse" prints a refusal and exits 1, "kill" ends it on SIGKILL. One not held lands at once. A held one still waiting
+// when its test t ends, as after a failed check, is killed, so it holds the file open for nothing.
 function lander(t, name, { held = false } = {}) {
   const dir = path.join(home, name);
   fs.mkdirSync(dir, { recursive: true });
-  const fifo = path.join(dir, 'go');
+  const go = path.join(dir, 'go');
   const script = path.join(dir, 'lander.mjs');
   if (held) {
-    execFileSync('mkfifo', [fifo]);
     // Found by its script's path, which is this stand-in's alone. pkill exits 1 when it has already ended.
     t.after(() => {
       try { execFileSync('pkill', ['-KILL', '-f', script]); } catch (e) { if (e.status !== 1) throw e; }
     });
   }
   fs.writeFileSync(script, `import fs from 'node:fs';
-const how = ${held} ? fs.readFileSync(${JSON.stringify(fifo)}, 'utf8') : 'land';
+const how = ${held} ? ${nodeReads(go)} : 'land';
 if (how === 'kill') process.kill(process.pid, 'SIGKILL');
 if (how === 'refuse') { console.log('tests failed in board/a.test.mjs'); process.exit(1); }
 console.log('#A1: landed and done');
 fs.writeFileSync(${JSON.stringify(path.join(dir, 'landed'))}, process.argv.slice(2).join(' '));
 `);
-  return { cmd: [process.execPath, script], landed: path.join(dir, 'landed'), end: (how) => fs.writeFileSync(fifo, how) };
+  return { cmd: [process.execPath, script], landed: path.join(dir, 'landed'), end: (how) => writeWhole(go, how) };
 }
 
 const now = () => Promise.resolve();

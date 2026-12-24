@@ -4,18 +4,37 @@
 // one that is killed has its end too: on Node 22 the per-test limit kills the whole file. test-runs.mjs testArgs gives it
 // to the runner with --require, as node loads no --import module in a test runner. The runner passes the flag on to each
 // test file's process, which writes nothing.
+// [A stuck test file's process is killed](../docs/adr/2026-12-24-0442-a-stuck-test-files-process-is-killed.md)
+// It also kills a test file's process that should have ended itself (exit-with-run.mjs) and hasn't, as one whose own code
+// is blocked can't: once nothing has come from it, a finished test included, for its per-file limit and GONE_WITHIN more.
 const diagnostics = require('node:diagnostics_channel');
 const fs = require('node:fs');
 
 const times = process.env.KICKFLIP_TEST_TIMES;
 if (times && process.execArgv.includes('--test')) {
+  const cutOff = import('./test-cut-off.mjs');
+  const killOnceSilent = async (child) => {
+    const { GONE_WITHIN, killTestFile, killedMessage, processesUnder } = await cutOff;
+    if (child.exitCode !== null || child.signalCode !== null) return;
+    const silent = Number(process.env.KICKFLIP_TEST_FILE_LIMIT) + GONE_WITHIN;
+    const timer = setTimeout(() => {
+      const under = processesUnder(child.pid);
+      // Put into the file's own stderr, so the runner reports it as the file's words.
+      child.stderr.unshift(killedMessage({ silent, waiting: under.map((p) => p.command) }));
+      killTestFile(child.pid, under);
+    }, silent);
+    child.stdout.on('data', () => timer.refresh());
+    child.once('exit', () => clearTimeout(timer));
+  };
   diagnostics.subscribe('child_process', (message) => {
     const { process: child } = /** @type {{process: import('node:child_process').ChildProcess}} */ (message);
-    const tell = (state) => {
-      const file = child.spawnargs.find((arg) => arg.endsWith('.test.mjs'));
-      if (file) fs.appendFileSync(times, `${JSON.stringify({ file, state, at: Date.now() })}\n`);
-    };
-    child.once('spawn', () => tell('began'));
-    child.once('exit', () => tell('ended'));
+    const file = () => child.spawnargs.find((arg) => arg.endsWith('.test.mjs'));
+    const tell = (state) => fs.appendFileSync(times, `${JSON.stringify({ file: file(), state, at: Date.now() })}\n`);
+    child.once('spawn', () => {
+      if (!file()) return;
+      tell('began');
+      child.once('exit', () => tell('ended'));
+      killOnceSilent(child);
+    });
   });
 }

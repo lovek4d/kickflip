@@ -6,9 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { execFileSync } from 'node:child_process';
-import { once } from 'node:events';
-import { atOnce, unreadable } from '../shared/test-helpers.mjs';
+import { atOnce, ended, shWrites, unreadable, written } from '../shared/test-helpers.mjs';
 import { startBoard } from '../shared/start-board.mjs';
 import { fakeGh, writeAccounts } from '../shared/fake-gh.mjs';
 import { home } from '../shared/scratch-home.mjs';
@@ -299,19 +297,16 @@ test("a rebase run's tests end once its task closes, and its record keeps no fai
   await built(repo);
   const tree = at('kickflip', 'worktrees', 'orch', 'A1');
   await editItem(orch(), 'w/A1', (item) => { item.rebase_run = { pr: 5, base: 'main', conflict: 'a@main', at: TS }; });
-  const fifo = path.join(home, 'tests.fifo');
-  execFileSync('mkfifo', [fifo]);
-  // The script says it runs, then waits on a process of its own that never ends.
-  write(path.join(tree, '.kickflip', 'test'), `#!/bin/sh\nexec 3>'${fifo}'\necho up >&3\n'${process.execPath}' -e 'setInterval(() => {}, 1000)'\n`);
+  const pids = path.join(home, 'tests.pids');
+  // The script says it runs, with a process of its own that never ends, and waits on that.
+  write(path.join(tree, '.kickflip', 'test'), `#!/bin/sh\n'${process.execPath}' -e 'setInterval(() => {}, 1000)' &\n${shWrites(pids, '$$ $!')}\nwait\n`);
   git(tree, 'commit', '--quiet', '-am', 'test: it hangs\n\nRefs: A1');
   git(repo, 'update-ref', 'refs/remotes/origin/me/orch/a1', 'main');
-  const script = fs.createReadStream(fifo);
-  const [up, gone] = [once(script, 'data'), once(script, 'end')];
   t.mock.method(console, 'log', () => {});
-  const ended = assert.rejects(testHandBack(orch(), 'w/A1'), { message: /^not pushed: .* was closed, sent back or stopped while its build was tested$/, cancelled: 'closed' });
-  await up;
+  const refused = assert.rejects(testHandBack(orch(), 'w/A1'), { message: /^not pushed: .* was closed, sent back or stopped while its build was tested$/, cancelled: 'closed' });
+  const script = (await written(pids)).split(' ').map(Number);
   await editItem(orch(), 'w/A1', (item) => { placeIn(item, 'done'); });
-  await Promise.all([ended, gone]);
+  await Promise.all([refused, ended(script)]);
   assert.equal((await readRecord(agent('A1'))).failing, undefined);
 });
 

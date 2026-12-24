@@ -3,24 +3,24 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { fakeGh, prView, writePR, writeReviews, calls } from '../shared/fake-gh.mjs';
 import { startBoard } from '../shared/start-board.mjs';
+import { shAwaits, shWrites, writeWhole, written } from '../shared/test-helpers.mjs';
 import { fillRefs } from '../shared/refs.mjs';
 import { mergeCard } from './merge-card.mjs';
 
 // docs/adr/2026-12-22-1403-a-merge-runs-in-the-background-and-its-task-says-so.md
 
-// A gh whose merge of PR 7 says it started, then waits to be released, each through a named pipe, and whose merges of
+// A gh whose merge of PR 7 says it started, then waits to be released, each by a file, and whose merges of
 // PRs 41 and 42 are killed before GitHub answers, ahead of the fake one.
 const fake = fakeGh(home);
 const held = path.join(home, 'held');
 const started = path.join(home, 'merge-started');
 const release = path.join(home, 'merge-release');
 fs.mkdirSync(held);
-execFileSync('mkfifo', [started, release]);
 fs.writeFileSync(path.join(held, 'gh'), `#!/bin/sh
-if [ "$1 $2 $3" = "pr merge 7" ]; then echo > '${started}'; read go < '${release}'; fi
+if [ "$1 $2 $3" = "pr merge 7" ]; then ${shWrites(started, 'started')}; ${shAwaits(release)}; fi
 case "$1 $2 $3" in "pr merge 41"|"pr merge 42") kill -TERM $$;; esac
 exec '${fake}/gh' "$@"
 `, { mode: 0o755 });
@@ -58,14 +58,9 @@ const mergesOf = (n) => calls(home).filter((a) => a[1] === 'merge' && a[2] === S
 
 test("a slow Merge answers its tap at once and reads merging until GitHub finishes, and a second tap or the command line starts no second merge", async (t) => {
   const { site, stored, words } = boardOf([{ id: 'A1', prs: [{ number: 7 }] }]);
-  // Ahead of startBoard's close, which waits for the held merge. The pipe is written only while gh waits to read it.
-  let waiting = false;
-  const letGo = () => { if (waiting) fs.writeFileSync(release, '\n'); waiting = false; };
-  t.after(() => {
-    letGo();
-    // Ends the read below when gh never wrote to it.
-    fs.closeSync(fs.openSync(started, 'r+'));
-  });
+  // Ahead of startBoard's close, which waits for the held merge.
+  const letGo = () => writeWhole(release, '');
+  t.after(letGo);
   const { base, settled } = await startBoard(t, { site });
   const { tap, sent, card } = client(base);
 
@@ -75,8 +70,7 @@ test("a slow Merge answers its tap at once and reads merging until GitHub finish
     await settled();
     throw new Error(`the tap ended with no gh pr merge: ${res.status} ${said.slice(0, 300)}; thread: ${words('A1').join(' | ')}`);
   });
-  await Promise.race([fs.promises.readFile(started), endedEarly]);
-  waiting = true;
+  await Promise.race([written(started), endedEarly]);
   const merging = await card('A1');
   assert.deepEqual([merging.merging, merging.action, merging.next], [true, null, 'Merging']);
   assert.equal(await sent('A1', 'one'), true);

@@ -5,6 +5,7 @@ import test from 'node:test';
 import { execFileSync } from 'node:child_process';
 import { passTests, repoRun } from './test-runs.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
+import { ended, shWrites, written } from '../shared/test-helpers.mjs';
 
 // docs/adr/2026-11-21-2310-a-land-runs-its-repos-own-test-script.md
 function home(t) {
@@ -90,28 +91,24 @@ test('a failing test script refuses the land with its exit and last lines, saves
 // [Each repo's test time limit adjusts itself](../docs/adr/2026-12-22-0700-each-repos-test-time-limit-adjusts-itself.md)
 test('a test script its watch stops is killed with its whole process group, and the land refuses naming it', async (t) => {
   const dir = home(t);
-  const pidFifo = path.join(dir, 'child.pid');
-  const heldFifo = path.join(dir, 'child.held');
-  execFileSync('mkfifo', [pidFifo, heldFifo]);
-  // The child holds heldFifo's write end until it dies, and outlasts the runner's limit on a test.
-  const repo = repoWith(dir, 'app', { '.kickflip/test*': `#!/bin/sh\nsleep 3600 3> ${heldFifo} &\necho $! > ${pidFifo}\nwait\n` });
+  const pidFile = path.join(dir, 'child.pid');
+  // The child outlasts the runner's limit on a test.
+  const repo = repoWith(dir, 'app', { '.kickflip/test*': `#!/bin/sh\nsleep 3600 &\n${shWrites(pidFile, '$!')}\nwait\n` });
   let part, stopped = null;
   const covered = [];
   const watch = { attach: (p) => { part = p; }, covers: (files) => covered.push(files), stopped: () => stopped };
   const run = repoRun({ base: 'main', say: () => {} });
   const refused = passTests(repo, { say: () => {}, runTests: (d) => run(d, { watch }), outcome: 'nothing landed' }).catch((err) => err);
-  const child = Number(await fs.promises.readFile(pidFifo, 'utf8'));
+  const child = Number(await written(pidFile));
   t.after(() => {
     try { process.kill(child, 'SIGKILL'); console.error(`the script's child ${child} outlived the run`); } catch {}
   });
-  const held = await fs.promises.open(heldFifo); // opens once the child has the write end
   assert.deepEqual([covered, part.running()], [[null], ['.kickflip/test']], 'a script is the whole suite');
   stopped = { after: '5 minutes', why: 'a loop' };
   part.stop();
   const e = await refused;
   assert.match(e.message, /^tests stopped past their time limit of 5 minutes in \.kickflip\/test \(a loop\); nothing landed\nFull test output: /);
-  await held.readFile(); // ends once every holder of the write end has died
-  await held.close();
+  await ended([child]);
 });
 
 test("a repo with no test script and no test files refuses to land, naming where its script goes; a stub that exits 0 opts out and says so", async (t) => {

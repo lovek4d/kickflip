@@ -6,7 +6,7 @@ import test from 'node:test';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { HOST_BUSY, affectedRun, checksRun, failingOnBase, nodeTests, onCheckout, passTests, testArgs, testConcurrency, testTurn, untilHostEases } from './test-runs.mjs';
 import { machineFile } from '../shared/machine-gate.mjs';
-import { until } from '../shared/test-helpers.mjs';
+import { ended, nodeWrites, until, written } from '../shared/test-helpers.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
 // docs/adr/2026-11-05-0725-land-suites-run-side-by-side-under-a-time-limit.md
@@ -38,35 +38,25 @@ test('a suite its watch stops is killed with its whole process group, and the la
   const dir = home(t);
   const tree = path.join(dir, 'tree');
   fs.mkdirSync(path.join(tree, 'board'), { recursive: true });
-  const pidFifo = path.join(dir, 'grandchild.pid');
-  execFileSync('mkfifo', [pidFifo]);
+  const pidFile = path.join(dir, 'grandchild.pid');
   fs.writeFileSync(path.join(tree, 'board', 'hang.test.mjs'), `import test from 'node:test';
-import fs from 'node:fs';
 import { spawn } from 'node:child_process';
 test('hangs', () => {
   const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
-  fs.writeFileSync(${JSON.stringify(pidFifo)}, String(child.pid));
+  ${nodeWrites(pidFile, 'child.pid')}
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);
 });
 `);
-  const quickFifo = path.join(dir, 'quick.fifo');
-  execFileSync('mkfifo', [quickFifo]);
-  fs.writeFileSync(path.join(tree, 'a-quick.test.mjs'), `import test from 'node:test';
-import fs from 'node:fs';
-test('quick', () => { fs.openSync(${JSON.stringify(quickFifo)}, 'w'); });
-`);
-  // Reading the FIFO waits for the hung file to open and close its write end.
-  const grandchild = fs.promises.readFile(pidFifo, 'utf8').then(Number);
-  // The quick file never closes its write end, so this read ends as its process exits.
-  const quickExit = fs.promises.readFile(quickFifo);
+  fs.writeFileSync(path.join(tree, 'a-quick.test.mjs'), "import test from 'node:test';\ntest('quick', () => {});\n");
+  const grandchild = written(pidFile).then(Number);
   const said = [];
   let stopped = null, running;
   const watch = {
     covers() {}, stopped: () => stopped,
     async attach(part) {
-      // The runner writes the quick file's end once it sees the exit, just after quickExit's read ends.
+      // The runner writes the quick file's end once it sees its process exit.
       const quickEnded = () => /^ok \d+ - quick$/m.test(part.output()) && !part.running().includes('a-quick.test.mjs');
-      await Promise.all([grandchild, quickExit, until(quickEnded, 'the quick file never passed and ended')]);
+      await Promise.all([grandchild, until(quickEnded, 'the quick file never passed and ended')]);
       running = part.running();
       stopped = { after: '5 minutes', why: 'nobody answered in 15 minutes' };
       part.stop();
@@ -87,8 +77,7 @@ test('quick', () => { fs.openSync(${JSON.stringify(quickFifo)}, 'w'); });
       return true;
     });
   assert.deepEqual(said, []);
-  const pid = await grandchild;
-  await until(() => !alive(pid), "the hung file's own child never died with its group");
+  await ended([await grandchild]);
 });
 
 test('a test that runs past the per-test limit fails as timed out, and the rest of the suite still runs', async (t) => {
@@ -174,9 +163,78 @@ test('a test file whose ps never answers still fails at its per-file limit, by w
     encoding: 'utf8',
     env: { ...process.env, NODE_OPTIONS: '', NODE_TEST_CONTEXT: 'child-v8', KICKFLIP_TEST_RUN: String(process.pid), KICKFLIP_TEST_FILE_LIMIT: '4000', KICKFLIP_TEST_MANUAL_TIMERS: '1', KICKFLIP_PS: ps },
   });
-  assert.equal(r.status, 1);
+  assert.equal(r.signal, 'SIGKILL');
   assert.match(r.stderr, /^Error: test file still running after 4 seconds, held open by [^\n]*Timeout\n$/);
   assert.doesNotMatch(r.stderr, /waiting on/);
+});
+
+// [A stuck test file's process is killed](../docs/adr/2026-12-24-0442-a-stuck-test-files-process-is-killed.md)
+// A read of a named pipe nobody writes to blocks a thread of the file's process, which node's exit waits for. The file
+// moves its own clock on once its test has timed out, and the child it left would hold its output open past its end.
+test('a test file whose exit a read that never ends blocks is ended a minute after its test timed out, with what it started, and the rest of the suite still passes', async (t) => {
+  const dir = home(t);
+  manualFileTimers(t);
+  const tree = path.join(dir, 'tree');
+  fs.mkdirSync(tree);
+  const pipe = path.join(dir, 'pipe');
+  execFileSync('mkfifo', [pipe]);
+  const pidFile = path.join(dir, 'child.pid');
+  fs.writeFileSync(path.join(tree, 'reads.test.mjs'), `import test from 'node:test';
+import fs from 'node:fs';
+import { spawn } from 'node:child_process';
+test.afterEach(() => { setImmediate(() => advanceTimers(60_000)); });
+test('reads', () => {
+  const child = spawn('sleep', ['600'], { stdio: 'inherit' });
+  ${nodeWrites(pidFile, 'child.pid')}
+  return fs.promises.readFile(${JSON.stringify(pipe)});
+});
+`);
+  fs.writeFileSync(path.join(tree, 'fine.test.mjs'), "import test from 'node:test';\ntest('fine', () => {});\n");
+  const r = await nodeTests(tree, { testLimit: 2000 });
+  assert.deepEqual([r.ok, r.pass, r.hung, r.failedFiles], [false, 1, undefined, ['reads.test.mjs']]);
+  assert.match(r.failures[0], /^reads\n.*reads\.test\.mjs:\d+:\d+\n  test timed out after 2000ms/);
+  assert.match(fs.readFileSync(r.log, 'utf8'), /# Error: test file still running 1 minute after its last finished test, held open by .*, waiting on sleep 600$/m);
+  await ended([Number(await written(pidFile))]);
+});
+
+// The file's own code is blocked, so no timer of its own fires and only the runner can end it. The runner's clock, a
+// preload of the test's, moves on once the other file has ended and this one is stuck.
+test("a test file whose own code is blocked is killed by the runner a minute past the file's limit and fails by name, and the rest of the suite still passes", async (t) => {
+  const dir = home(t);
+  const tree = path.join(dir, 'tree');
+  fs.mkdirSync(tree);
+  const pipe = path.join(dir, 'pipe');
+  execFileSync('mkfifo', [pipe]);
+  const stuck = path.join(dir, 'stuck');
+  const clock = path.join(dir, 'runner-clock.cjs');
+  fs.writeFileSync(clock, `const fs = require('node:fs');
+if (process.execArgv.includes('--test')) {
+  const timers = new Set();
+  globalThis.setTimeout = (fire, ms) => { const timer = { fire, ms, refresh() {} }; timers.add(timer); return timer; };
+  globalThis.clearTimeout = (timer) => { timers.delete(timer); };
+  const ended = () => fs.existsSync(process.env.KICKFLIP_TEST_TIMES) && fs.readFileSync(process.env.KICKFLIP_TEST_TIMES, 'utf8').includes('"ended"');
+  const look = setInterval(() => {
+    if (!fs.existsSync(${JSON.stringify(stuck)}) || !ended() || timers.size !== 1) return;
+    clearInterval(look);
+    for (const { fire, ms } of timers) if (ms === 11 * 60_000) fire();
+  }, 20);
+}
+`);
+  fs.writeFileSync(path.join(tree, 'blocked.test.mjs'), `import test from 'node:test';
+import fs from 'node:fs';
+test('blocks', () => {
+  ${nodeWrites(stuck, "''")}
+  fs.readFileSync(${JSON.stringify(pipe)});
+});
+`);
+  fs.writeFileSync(path.join(tree, 'fine.test.mjs'), "import test from 'node:test';\ntest('fine', () => {});\n");
+  const old = process.env.NODE_OPTIONS;
+  process.env.NODE_OPTIONS = `${old ?? ''} --require=${JSON.stringify(clock)}`;
+  t.after(() => { if (old === undefined) delete process.env.NODE_OPTIONS; else process.env.NODE_OPTIONS = old; });
+  const r = await nodeTests(tree);
+  assert.deepEqual([r.ok, r.pass, r.hung, r.failedFiles, r.failures.length], [false, 1, undefined, ['blocked.test.mjs'], 1]);
+  assert.match(r.failures[0], /^\S*blocked\.test\.mjs\n.*blocked\.test\.mjs:\d+:\d+\n  Error: test file killed 11 minutes after it last reported anything: it was stuck and couldn't end itself$/);
+  assert.deepEqual(r.setupFiles, ['blocked.test.mjs'], "the base's own failure never excuses it");
 });
 
 test('a suite that passes resolves with its counts and saves no log', async (t) => {
@@ -567,71 +625,53 @@ function turnHeld(card) {
 }
 
 // docs/adr/2026-11-14-1217-test-runs-wait-while-the-host-is-busy-and-leave-nothing-behind.md
-// Every process the run's test starts holds the write end of a FIFO open and writes its pid on it; the read end sees
-// its end once every writer is gone.
+// Every process the run's test starts writes its pid in a file of its own.
 test('a run whose starter is killed mid-test leaves none of its processes running, detached or not', async (t) => {
   const dir = home(t);
   const tree = path.join(dir, 'tree');
   fs.mkdirSync(tree);
-  const fifo = path.join(dir, 'held');
-  execFileSync('mkfifo', [fifo]);
-  const stand = `const fs = require('node:fs'); fs.writeSync(fs.openSync(${JSON.stringify(fifo)}, 'w'), process.pid + '\\n'); setInterval(() => {}, 1 << 30);`;
+  // The test file's process, the two it starts and the detached one the second starts.
+  const names = ['file', 'detached', 'child', 'grandchild'];
+  const stand = (name) => `${nodeWrites(path.join(dir, name), 'process.pid')} setInterval(() => {}, 1 << 30);`;
+  const parent = `${stand('child')} require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(stand('grandchild'))}], { detached: true, stdio: 'ignore' });`;
   fs.writeFileSync(path.join(tree, 'hold.test.mjs'), `import test from 'node:test';
-import fs from 'node:fs';
 import { spawn } from 'node:child_process';
 test('holds', () => {
-  spawn(process.execPath, ['-e', ${JSON.stringify(stand)}], { detached: true, stdio: 'ignore' }).unref();
-  spawn(process.execPath, ['-e', ${JSON.stringify(stand)} + "require('node:child_process').spawn(process.execPath, ['-e', " + ${JSON.stringify(JSON.stringify(stand))} + "], { detached: true, stdio: 'ignore' });"], { stdio: 'ignore' });
-  fs.writeSync(fs.openSync(${JSON.stringify(fifo)}, 'w'), process.pid + '\\n');
-  return new Promise(() => setInterval(() => {}, 1 << 30));
+  spawn(process.execPath, ['-e', ${JSON.stringify(stand('detached'))}], { detached: true, stdio: 'ignore' }).unref();
+  spawn(process.execPath, ['-e', ${JSON.stringify(parent)}], { stdio: 'ignore' });
+  ${stand('file')}
+  return new Promise(() => {});
 });
 `);
-  // The test's own write end keeps the read end from seeing an end before the run's writers open theirs.
-  const reader = fs.createReadStream(fifo, 'utf8');
-  const own = await fs.promises.open(fifo, 'w');
-  let heard = '';
-  const ended = new Promise((resolve) => reader.on('end', resolve));
-  const pids = new Promise((resolve) => reader.on('data', (d) => { heard += d; if (heard.split('\n').length > 4) resolve(heard.trim().split('\n').map(Number)); }));
-  const starter = spawn(process.execPath, ['--input-type=module', '-e', `import { nodeTests } from ${JSON.stringify(new URL('./test-runs.mjs', import.meta.url).href)}; await nodeTests(${JSON.stringify(tree)});`], { stdio: 'ignore' });
-  // Should one survive, it is stopped, so its write end lets this file end.
+  const starter = startedRun(tree);
+  const pids = Promise.all(names.map((name) => written(path.join(dir, name)).then(Number)));
   t.after(async () => { starter.kill('SIGKILL'); for (const pid of await pids) { try { process.kill(pid, 'SIGKILL'); } catch {} } });
-  // The test file's process, the two it starts and the detached one the second starts.
-  assert.equal((await pids).length, 4);
+  await pids;
   starter.kill('SIGKILL');
-  await own.close();
-  await ended;
+  await ended(await pids);
 });
+// A process that runs tree's tests.
+const startedRun = (tree) => spawn(process.execPath, ['--input-type=module', '-e', `import { nodeTests } from ${JSON.stringify(new URL('./test-runs.mjs', import.meta.url).href)}; await nodeTests(${JSON.stringify(tree)});`], { stdio: 'ignore' });
 
 // The file blocks its event loop, so it can't end itself and writes nothing the runner could fail to pass on: only the
-// runner's own check of the starter ends the runner. The runner alone holds the write end of a FIFO open, through a
-// preload of the test's, so the read end sees its end once the runner is gone.
+// runner's own check of the starter ends the runner.
 test('the test runner of a killed run ends while a test file of it is still blocked', async (t) => {
   const dir = home(t);
   const tree = path.join(dir, 'tree');
   fs.mkdirSync(tree);
-  const fifo = path.join(dir, 'held');
-  execFileSync('mkfifo', [fifo]);
-  const held = path.join(dir, 'held-by-runner.cjs');
-  fs.writeFileSync(held, `if (process.execArgv.includes('--test')) require('node:fs').openSync(${JSON.stringify(fifo)}, 'w');\n`);
+  const pidFile = path.join(dir, 'pids');
   fs.writeFileSync(path.join(tree, 'blocked.test.mjs'), `import test from 'node:test';
-import fs from 'node:fs';
 test('blocks', () => {
-  fs.writeFileSync(${JSON.stringify(fifo)}, process.pid + ' ' + process.ppid + '\\n');
+  ${nodeWrites(pidFile, "process.pid + ' ' + process.ppid")}
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);
 });
 `);
-  // The test's own write end keeps the read end from seeing an end before the runner opens its own.
-  const reader = fs.createReadStream(fifo, 'utf8');
-  const own = await fs.promises.open(fifo, 'w');
-  let heard = '';
-  const ended = new Promise((resolve) => reader.on('end', resolve));
-  const pids = new Promise((resolve) => reader.on('data', (d) => { heard += d; if (heard.includes('\n')) resolve(heard.trim().split(' ').map(Number)); }));
-  const starter = spawn(process.execPath, ['--input-type=module', '-e', `import { nodeTests } from ${JSON.stringify(new URL('./test-runs.mjs', import.meta.url).href)}; await nodeTests(${JSON.stringify(tree)});`], { stdio: 'ignore', env: { ...process.env, NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --require=${JSON.stringify(held)}` } });
+  const starter = startedRun(tree);
+  const pids = written(pidFile).then((text) => text.split(' ').map(Number));
   t.after(async () => { starter.kill('SIGKILL'); for (const pid of await pids) { try { process.kill(pid, 'SIGKILL'); } catch {} } });
-  const [file] = await pids;
+  const [file, runner] = await pids;
   starter.kill('SIGKILL');
-  await own.close();
-  await ended;
+  await ended([runner]);
   assert.ok(alive(file));
 });
 

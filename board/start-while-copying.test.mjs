@@ -11,6 +11,7 @@ import path from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { startBoard } from '../shared/start-board.mjs';
+import { shAwaits, shWrites, writeWhole, written } from '../shared/test-helpers.mjs';
 import { BoardError } from './checks.mjs';
 import { pullOf } from './domain.mjs';
 import { lockWaits } from '../hub/locks.mjs';
@@ -260,17 +261,13 @@ function slowGh(t, b) {
   write(path.join(b.site, 'board.json'), { title: 'Shop', items: 'data/items.json', slug: 't' });
   const bin = fs.mkdtempSync(path.join(home, 'gh-'));
   const [calls, first, asks, answer] = ['calls', 'first', 'asks', 'answer'].map((name) => path.join(bin, name));
-  execFileSync('mkfifo', [asks, answer]);
-  write(path.join(bin, 'gh'), `#!/bin/sh\necho >> '${calls}'\nmkdir '${first}' 2>/dev/null || { echo Me; exit; }\necho $$ > '${asks}'\nread login < '${answer}'\necho "$login"\n`);
+  write(path.join(bin, 'gh'), `#!/bin/sh\necho >> '${calls}'\nmkdir '${first}' 2>/dev/null || { echo Me; exit; }\n${shWrites(asks, '$$')}\n${shAwaits(answer)}\necho Me\n`);
   fs.chmodSync(path.join(bin, 'gh'), 0o755);
   const saved = process.env.PATH;
   process.env.PATH = `${bin}:${saved}`;
-  // Open both ways, so writing it never waits for a reader.
-  const answering = fs.openSync(answer, 'r+');
-  const release = () => fs.writeSync(answering, 'Me\n');
-  t.after(() => { release(); fs.closeSync(answering); process.env.PATH = saved; });
-  const asked = fs.promises.readFile(asks, 'utf8').then(Number);
-  return { release, asked, calls: () => fs.readFileSync(calls, 'utf8').split('\n').length - 1 };
+  const release = () => writeWhole(answer, '');
+  t.after(() => { release(); process.env.PATH = saved; });
+  return { release, asked: written(asks).then(Number), calls: () => fs.readFileSync(calls, 'utf8').split('\n').length - 1 };
 }
 
 // Reads the board, and again at each of its change signals, until every task reads in progress. The signals are

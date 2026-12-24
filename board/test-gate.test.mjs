@@ -6,10 +6,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { machineFile } from '../shared/machine-gate.mjs';
 import { logsDir } from '../shared/run-log.mjs';
+import { ended, nodeWrites, written } from '../shared/test-helpers.mjs';
 import { queuedAsks } from './land-queue.mjs';
 import { throughTestGate } from './test-gate.mjs';
 import { limitOf, repoOf } from './test-limits.mjs';
@@ -117,11 +117,10 @@ async function refusedUntouched(purpose, steps, task) {
 }
 // A test file of the scratch repo that never ends: up resolves once it runs, and gone once its process has ended.
 function hangingTest() {
-  const fifo = path.join(home, 'hang.fifo');
-  execFileSync('mkfifo', [fifo]);
-  write(path.join(repo, 'hang.test.mjs'), `import fs from 'node:fs';\nimport test from 'node:test';\nfs.writeSync(fs.openSync(${JSON.stringify(fifo)}, 'w'), 'up');\ntest('hangs', () => new Promise(() => { setInterval(() => {}, 1000); }));\n`);
-  const held = fs.createReadStream(fifo);
-  return { up: once(held, 'data'), gone: once(held, 'end') };
+  const pidFile = path.join(home, 'hang.pid');
+  write(path.join(repo, 'hang.test.mjs'), `import test from 'node:test';\n${nodeWrites(pidFile, 'process.pid')}\ntest('hangs', () => new Promise(() => { setInterval(() => {}, 1000); }));\n`);
+  const up = written(pidFile).then(Number);
+  return { up, gone: up.then((pid) => ended([pid])) };
 }
 const runHanging = (dir, of) => nodeTests(dir, { ...of, files: ['hang.test.mjs'] });
 const logs = () => (fs.existsSync(logsDir()) ? fs.readdirSync(logsDir()) : []);
@@ -155,11 +154,11 @@ for (const [purpose, rules] of Object.entries(RULES)) {
     const { end, task } = watchedTask({ times: { start: tell('start'), end: tell('end') }, report: { start: tell('began'), update: () => {}, end: tell('ended') } });
     const { up, gone } = hangingTest();
     const running = gate(purpose, { runTests: runHanging, next: () => assert.fail('it moved on') }, task);
-    const ended = assert.rejects(running, refused(rules));
+    const lost = assert.rejects(running, refused(rules));
     await up;
     const next = testTurn('#2', () => 'its turn', { say: () => {} });
     end('closed');
-    await Promise.all([ended, gone]);
+    await Promise.all([lost, gone]);
     assert.equal(await next, 'its turn');
     assert.deepEqual([told, logs(), limitOf(repoOf(home, repo), 'land').runs, marked()], [['start', 'began'], [], [], false]);
   });
@@ -175,10 +174,10 @@ test('the rerun of the failing files on the base is ended the same way', async (
   const { end, task } = watchedTask();
   const { up, gone } = hangingTest();
   const steps = { runTests: failingOnMain(['old.test.mjs']).runTests, runOnBase: (_, __, ___, of) => runHanging(repo, of), next: () => assert.fail('it moved on') };
-  const ended = assert.rejects(gate('land', steps, task), refused(RULES.land));
+  const lost = assert.rejects(gate('land', steps, task), refused(RULES.land));
   await up;
   end('closed');
-  await Promise.all([ended, gone]);
+  await Promise.all([lost, gone]);
 });
 
 test("a failed read of the task's file ends nothing", async () => {

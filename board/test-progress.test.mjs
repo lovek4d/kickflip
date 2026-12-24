@@ -2,21 +2,20 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { nodeReads, writeWhole } from '../shared/test-helpers.mjs';
 import { nodeTests } from './test-runs.mjs';
 import * as store from './store.mjs';
 import { home, at, site, board, lines, launched } from './board-fixture.mjs';
 
 // docs/adr/2026-11-13-2030-a-test-run-reports-live-lines-the-thread-does-not-show.md
-// Two quick test files and one that blocks reading a named pipe until the report's update opens it for writing, so the
-// run is still going when the first update is reported, however loaded the host is.
+// Two quick test files and one that waits for a file the report's update writes, so the run is still going when the first
+// update is reported, however loaded the host is.
 function suite() {
   const dir = fs.mkdtempSync(path.join(home, 'suite-'));
-  const pipe = path.join(dir, 'release');
-  spawnSync('mkfifo', [pipe]);
+  const released = path.join(dir, 'release');
   for (const name of ['a', 'b']) fs.writeFileSync(path.join(dir, `${name}.test.mjs`), "import test from 'node:test';\ntest('t', () => {});\n");
-  fs.writeFileSync(path.join(dir, 'held.test.mjs'), `import test from 'node:test';\nimport fs from 'node:fs';\ntest('t', () => { fs.readFileSync(${JSON.stringify(pipe)}); });\n`);
-  return { dir, release: () => fs.writeFileSync(pipe, 'go') };
+  fs.writeFileSync(path.join(dir, 'held.test.mjs'), `import test from 'node:test';\ntest('t', () => { ${nodeReads(released)}; });\n`);
+  return { dir, release: () => writeWhole(released, 'go') };
 }
 
 test('a run reports its start, updates while it runs, and its result in words', async () => {

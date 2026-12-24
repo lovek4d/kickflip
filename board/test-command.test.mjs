@@ -1,11 +1,11 @@
 // [Builders commit first, and new words stop their tests](../docs/adr/2026-12-24-0800-builders-commit-first-and-new-words-stop-their-tests.md)
-// A builder's `test` run while words reach its task. The scratch repo's test script says it began on one named pipe and
-// waits for a go on another, so a run with no go ends only by being stopped.
+// A builder's `test` run while words reach its task. The scratch repo's test script says it began in one file and waits
+// for a go in another, so a run with no go ends only by being stopped.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { shAwaits, shWrites, writeWhole, written } from '../shared/test-helpers.mjs';
 import { at, boardWorktree as worktree, commit, home, launched, newsOf, onHome, onOrch, read, record, scratchRepo, site, stubTests, threadOf, write } from './board-fixture.mjs';
 import { testBuild } from './test-command.mjs';
 import { passNews, takeNews } from './builder-news.mjs';
@@ -14,17 +14,16 @@ import { holdingTurn } from './turn-line.mjs';
 const KEY = 'w/A1';
 const STOPPED = 'stopped: new words arrived, no result';
 const stopped = new RegExp(`^${STOPPED}\\.`, 'm');
-const pipe = (name) => path.join(home, name);
-const held = () => `echo began > '${pipe('began')}'\ncat '${pipe('go')}'`;
-const running = () => fs.promises.readFile(pipe('began'));
-const go = (words) => fs.promises.writeFile(pipe('go'), words);
+const said = (name) => path.join(home, name);
+const held = () => `${shWrites(said('began'), 'began')}\n${shAwaits(said('go'))}\ncat '${said('go')}'`;
+const running = () => written(said('began'));
+const go = (words) => writeWhole(said('go'), words);
 const logs = () => { const dir = at('kickflip', 'logs'); return fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.startsWith('land-')) : []; };
 const say = async (text) => assert.ok(await passNews(site('orch'), KEY, { from: 'orchestrator', text }), 'the build takes the words');
 const lastEnd = () => threadOf().findLast((m) => m.test === 'end');
 
 async function building(t, script = held()) {
   onHome(t);
-  execFileSync('mkfifo', [pipe('began'), pipe('go')]);
   const repo = scratchRepo();
   launched('orch', KEY);
   const r = await onOrch('builder', 'start', KEY, '--worktree', '--repo', repo);
@@ -113,6 +112,6 @@ test("a helper's own worktree keeps its tests when words reach the task's builde
   fs.cpSync(worktree(), helper, { recursive: true });
   write(at('waves', 'w', 'agents', 'A1@help.json'), { kind: 'helper', writes: true, started: new Date().toISOString(), worktree: { path: helper, branch: 'A1-help', repo: helper } });
   await say('Make it a button');
-  const out = await testing(async () => { await running(); await go('helped\n'); }, helper);
+  const out = await testing(async () => { await running(); go('helped\n'); }, helper);
   assert.match(out, /^\.kickflip\/test passed: helped$/m);
 });

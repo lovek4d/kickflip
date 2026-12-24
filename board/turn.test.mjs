@@ -4,8 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync, spawn } from 'node:child_process';
-import { once } from 'node:events';
+import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { at, boardWorktree as worktree, home, launched, onHome, onOrch, read, scratchRepo, site, threadOf, write } from './board-fixture.mjs';
 import { ORCHESTRATOR, asActor, stampEnv } from './actor.mjs';
@@ -13,6 +12,8 @@ import { passNews } from './builder-news.mjs';
 import { lineLines, moveEntry, reportLines, startEntry, stopHolder } from './turn.mjs';
 import { holdingTurn, runningNow, waitingNow } from './turn-line.mjs';
 import { audit, hubAudit } from '../shared/audit.mjs';
+import { pidAlive } from '../shared/process-tree.mjs';
+import { ended, shAwaits, shWrites, until, writeWhole, written } from '../shared/test-helpers.mjs';
 
 const CLI = fileURLToPath(new URL('./bin/board.mjs', import.meta.url));
 const KEY = 'w/A1';
@@ -36,15 +37,8 @@ function turn(t, words, { cwd = home, env = {}, on = [] } = {}) {
   });
   return { says, done };
 }
-// A named pipe a command writes to once it runs, UP its first words. → {up: once it runs, gone: once every process that
-// holds the pipe has ended}
-const UP = (file) => `exec 3> '${file}'; echo up >&3`;
-function pipe(name) {
-  const file = path.join(home, name);
-  execFileSync('mkfifo', [file]);
-  const held = fs.createReadStream(file);
-  return { file, up: once(held, 'data'), gone: once(held, 'end') };
-}
+// The pids a command's script writes in the file name, once it has.
+const pidsIn = async (name) => (await written(path.join(home, name))).trim().split(' ').map(Number);
 const gate = () => /** @type {PromiseWithResolvers<void>} */ (Promise.withResolvers());
 // The turn held in this process until its release.
 /** @param {string} card @param {any} [ask] */
@@ -104,14 +98,12 @@ test('a benchmark says it ran alone, with its times, or names what ran beside it
   onHome(t);
   const alone = await turn(t, ['--quiet', '--', 'true']).done;
   assert.match(alone.err.trimEnd().split('\n').at(-1), /^ran alone, .+ to .+, \d+s$/);
-  const { file, up } = pipe('benchmark');
-  const go = path.join(home, 'go');
-  execFileSync('mkfifo', [go]);
-  const run = turn(t, ['--quiet', '--', `${UP(file)}; cat '${go}'`]);
-  await up;
+  const [up, go] = ['benchmark', 'go'].map((name) => path.join(home, name));
+  const run = turn(t, ['--quiet', '--', `${shWrites(up, 'up')}; ${shAwaits(go)}`]);
+  await written(up);
   const beside = await turn(t, ['--now', '--', 'echo beside']).done;
   assert.deepEqual([beside.code, beside.out], [0, 'beside\n']);
-  await fs.promises.writeFile(go, '');
+  writeWhole(go, '');
   assert.match((await run.done).err.trimEnd().split('\n').at(-1), /^not alone, so its numbers may be off: .+'s command ran beside it \(/);
   assert.equal((await turn(t, ['--now', '--quiet', '--', 'true']).done).code, 2);
 });
@@ -131,30 +123,31 @@ test("a builder's command writes its waits on its task's live line, and new word
   assert.match(left.err, /^stopped: new words arrived, no result\./m);
   await first.release();
 
-  const { file, up, gone } = pipe('running');
-  const running = turn(t, ['--quiet', '--', `${UP(file)}; sleep 600 & wait`], opts);
-  await up;
+  const running = turn(t, ['--quiet', '--', `sleep 600 & ${shWrites(path.join(home, 'running'), '$$ $!')}; wait`], opts);
+  const pids = await pidsIn('running');
   await say('And make it blue');
-  const ended = await running.done;
-  assert.equal(ended.code, 75);
-  assert.doesNotMatch(ended.err, /ran alone/);
-  await gone;
+  const stopped = await running.done;
+  assert.equal(stopped.code, 75);
+  assert.doesNotMatch(stopped.err, /ran alone/);
+  await ended(pids);
   assert.deepEqual(runningNow(), []);
 });
 
 test("a stop ends a child of the holder's child, says who and why on its task, and the next in line starts", async (t) => {
   onHome(t);
   await building();
-  const { file, up, gone } = pipe('stopped');
-  const run = turn(t, ['--', `${UP(file)}; sh -c 'sleep 600 & wait'; echo after`], { cwd: worktree(), env: stampEnv('builder', BUILDER.run), on: ['--site', 'orch'] });
-  await up;
+  // The brackets are a shell of their own, whose child the sleep is.
+  const run = turn(t, ['--', `(sleep 600 & ${shWrites(path.join(home, 'stopped'), '$$ $!')}; wait); echo after`], { cwd: worktree(), env: stampEnv('builder', BUILDER.run), on: ['--site', 'orch'] });
+  const pids = await pidsIn('stopped');
+  // The command runs a moment before its turn records what leads it, which a stop needs.
+  await until(() => runningNow()[0]?.leader, "the command's leader was never recorded");
   const next = await queued('T-9', async () => 'ran');
   const { lines } = await orchestrator(() => stopHolder('it hangs'));
   assert.match(lines[0], /'s command stopped by orchestrator: it hangs$/);
-  const ended = await run.done;
-  assert.ok(ended.code > 0);
-  assert.match(ended.err, /^stopped by orchestrator: it hangs$/m);
-  await gone;
+  const stopped = await run.done;
+  assert.ok(stopped.code > 0);
+  assert.match(stopped.err, /^stopped by orchestrator: it hangs$/m);
+  await ended(pids);
   assert.equal(await next.done, 'ran');
   assert.match(threadOf().findLast((m) => m.line === 'run-stopped').text, /'s command stopped by orchestrator: it hangs$/);
 });
@@ -162,16 +155,13 @@ test("a stop ends a child of the holder's child, says who and why on its task, a
 // [One way to stop everything a run started](../docs/adr/2026-12-24-1210-one-way-to-stop-everything-a-run-started.md)
 test('what a command left running as it ended is stopped before the next in line starts', async (t) => {
   onHome(t);
-  const { file, up, gone } = pipe('left');
   const go = path.join(home, 'go-on');
-  execFileSync('mkfifo', [go]);
-  // The one left is in a process group of its own, and holds the pipe.
-  const run = turn(t, ['--', `${UP(file)}; perl -e 'setpgrp(0, 0); exec @ARGV' sleep 600 & cat '${go}'`]);
-  await up;
-  let left = true;
-  gone.then(() => { left = false; });
-  const next = await queued('T-9', async () => { await new Promise(setImmediate); return left; });
-  await fs.promises.writeFile(go, '');
+  // The one left is in a process group of its own by the time it writes its pid.
+  const write = 'setpgrp(0, 0); my $f = shift; open(F, ">", "$f.part"); print F $$; close(F); rename("$f.part", $f); exec @ARGV';
+  const run = turn(t, ['--', `perl -e '${write}' '${path.join(home, 'left')}' sleep 600 & ${shAwaits(go)}`]);
+  const [left] = await pidsIn('left');
+  const next = await queued('T-9', async () => pidAlive(left));
+  writeWhole(go, '');
   assert.equal((await run.done).code, 0);
   assert.equal(await next.done, false, 'nothing of the command was left as the next started');
 });

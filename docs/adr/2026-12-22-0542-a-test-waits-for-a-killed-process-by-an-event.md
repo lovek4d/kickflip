@@ -1,5 +1,7 @@
 # A test waits for a killed process by an event
 
+Its first point is superseded by [a test takes a value from a whole file, never from a pipe](2026-12-24-0443-a-test-takes-a-value-from-a-whole-file.md) (lovek4d/kickflip#1984).
+
 A SIGKILL is sent at once but the process ends a moment later, so reading its state with `ps` right after the kill can
 find it still exiting and fail a land by chance. A test that checks a kill waits for the end itself:
 

@@ -61,7 +61,8 @@ export const testArgs = (testLimit, files) => ['--test', `--require=${EXIT_WITH_
 // testLimit; each test file's process ends once fileLimit passes with no test of it finishing, failed by name with the
 // tests it is in, what holds it open and the commands it waits on, whether a handle its tests left holds it open, a
 // child it awaits runs on, or it is stuck before its tests start, which testLimit never bounds
-// (docs/adr/2026-11-19-2330-a-test-file-still-running-past-its-limit-fails-by-name.md). watch, when given, holds the
+// (docs/adr/2026-11-19-2330-a-test-file-still-running-past-its-limit-fails-by-name.md). One that can't end itself is
+// killed by the runner (test-file-times.cjs). watch, when given, holds the
 // whole run to its repo's time limit (test-watch.mjs). A run it stops is killed with everything it started, so a
 // hung file's child dies with it, and → {hung: {after, why, files}} naming the files still running, with the partial output and
 // those processes saved to the log (docs/adr/2026-11-05-0725-land-suites-run-side-by-side-under-a-time-limit.md). One

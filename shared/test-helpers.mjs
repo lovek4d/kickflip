@@ -8,6 +8,7 @@ import { before, after } from 'node:test';
 import { setTimeout } from 'node:timers/promises';
 import { lockWaits, withFileLock } from '../hub/locks.mjs';
 import { chromePath, openTab, startChrome } from './chrome.mjs';
+import { pidAlive } from './process-tree.mjs';
 import { tempDir } from './temp-dir.mjs';
 import { logParts } from './retention.mjs';
 
@@ -78,6 +79,31 @@ export async function until(predicate, message, budget = 30000) {
   const took = Date.now() - started;
   if (took > budget) console.warn(`${message}: took ${took} ms, past its ${budget} ms budget`);
 }
+
+// [A test takes a value from a whole file, never from a pipe](../docs/adr/2026-12-24-0443-a-test-takes-a-value-from-a-whole-file.md)
+// A value passed between a test and a process it starts goes in a file written whole: under another name first, then
+// renamed. The process's side is script text: shWrites and shAwaits for sh, a file's path free of single quotes;
+// nodeWrites (value: an expression) and nodeReads (an expression, which blocks) for node. A process waiting for a file
+// ends once the test's process is gone.
+export function writeWhole(file, text) {
+  fs.writeFileSync(`${file}.part`, text);
+  fs.renameSync(`${file}.part`, file);
+}
+// The file's text, once it is there.
+export async function written(file) {
+  await until(() => fs.existsSync(file), `${file} was never written`);
+  return fs.readFileSync(file, 'utf8');
+}
+export const shWrites = (file, words) => `echo ${words} > '${file}.part' && mv '${file}.part' '${file}'`;
+export const shAwaits = (file) => `while [ ! -e '${file}' ]; do kill -0 ${process.pid} || exit 1; sleep 0.05; done`;
+export const nodeWrites = (file, value) => `{ const fs = process.getBuiltinModule('node:fs'); fs.writeFileSync(${JSON.stringify(`${file}.part`)}, String(${value})); fs.renameSync(${JSON.stringify(`${file}.part`)}, ${JSON.stringify(file)}); }`;
+export const nodeReads = (file) => `(() => {
+  const fs = process.getBuiltinModule('node:fs');
+  while (!fs.existsSync(${JSON.stringify(file)})) { process.kill(${process.pid}, 0); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20); }
+  return fs.readFileSync(${JSON.stringify(file)}, 'utf8');
+})()`;
+// Resolves once every process of pids has ended.
+export const ended = (pids) => until(() => !pids.some(pidAlive), `one of ${pids.join(', ')} never ended`);
 
 // A stand-in for Linear's GraphQL API over world {key, viewer, org, teams: [{id, key, name, states, projects}], issues:
 // {<identifier>: {team, assignee, state, project?, title?, createdAt?, creator?, comments?: the bodies posted on it,
