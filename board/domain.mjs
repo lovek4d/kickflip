@@ -60,7 +60,7 @@ import { orchestratorWaits, WRITTEN } from './wait-order.mjs';
 import { waitKind } from './wait-kinds.mjs';
 import { leftIdleAt, wroteLast } from './left-idle.mjs';
 import { claudeAtOf, orchestratorLine, picksUp } from './orchestrator-words.mjs';
-import { handedAt, keepsState, ownerWordEnds, ownerWordOf, pendingState, recordOf } from './message-state.mjs';
+import { ACT, REPLY, WORDS, endsOn, handedAt, ownerWordEnds, ownerWordOf, pendingState, recordOf } from './message-state.mjs';
 // The ask thread's line that says its card merged into another (hub-lines.mjs, asks.mjs relateAsk).
 const MERGED_LINE = 'card-merged';
 
@@ -1166,11 +1166,10 @@ export function threadOf(key, { lines = [], events = [], owner = {}, working = {
         ...(sourceOf(e) ? { from: sourceOf(e) } : {}), ...(typeof e.data?.note === 'string' ? { note: e.data.note } : {}), ...(e.data?.request ? { status: COMMANDS[e.data.request] } : {}) },
         ...links.map((l) => naming({ ts: e.ts, who: 'claude', kind: 'ask-link', html: null, via: null }, l.folded ? 'Moved to' : l.became ? 'Became' : 'Added to', l.key, new Map([[l.key, l]])))]),
   ].sort((a, b) => String(a.ts).localeCompare(String(b.ts)) || isStatusLine(a) - isStatusLine(b));
-  // A message's state is its stored record's (message-state.mjs), once the board keeps them. The owner's taps go by the
-  // older stamps: the orchestrator's last action on the card (actedAt) ends the working of those handed over before it
-  // (handedAt), as a later Claude line does. The card's close (clearedAt) ends both
-  // (docs/adr/2026-11-13-1800-every-wait-is-listed-and-working-is-display-only.md).
-  const stored = new Set(messages.since ? [...keys.flatMap((k) => index.byKey.get(k) || []), ...askIds.map((id) => index.asks.get(id))].filter((e) => e && keepsState(e)).map((e) => e.id) : []);
+  // A message's state is its stored record's (message-state.mjs), by what ends it (rule), once the board keeps them.
+  // Before that it is the older stamps': the last action on the card (actedAt) ends the working of a message handed over
+  // before it (handedAt), as a later Claude line does.
+  const rules = new Map([...keys.flatMap((k) => index.byKey.get(k) || []), ...answers, ...askIds.flatMap((id) => index.asks.get(id) || [])].map((e) => [e.id, endsOn(e)]));
   const lastClaude = [claudeAtOf(msgs), String(actedAt || '')].sort().pop();
   const { edits, editFiles } = index;
   for (const m of msgs) {
@@ -1178,24 +1177,26 @@ export function threadOf(key, { lines = [], events = [], owner = {}, working = {
     if ((m.kind === 'ask' || m.kind === 'item-message') && typeof edits.get(m.eventId) === 'string') {
       Object.assign(m, { text: edits.get(m.eventId), edited: true, files: [...m.files, ...(editFiles.get(m.eventId) || [])] });
     }
+    const rule = rules.get(m.eventId);
     const linked = m.kind === 'ask' && (links.length > 0 || Boolean(m.moved));
     const closed = String(clearedAt || '') > String(m.ts);
-    if (stored.has(m.eventId)) {
-      const record = recordOf(messages.messages, delivered, m.eventId);
-      Object.assign(m, { record, handed: record.read, placed: record.taken || record.read }, pendingState({ replied: Boolean(m.reply), cleared: Boolean(record.answered) || linked || closed, picked: record.read, topic }));
-      continue;
+    const sortedAsk = sorted && m.eventId === fromAsk;
+    const replied = owesReply(m) ? repliedSubmits.has(String(m.ts)) : Boolean(m.reply);
+    // What ends it beside its record: an ask's fold, an agent's ask sorted, a skill run, and the card's close.
+    // docs/adr/2026-11-24-2300-every-slack-message-on-a-task-waits-on-a-reply.md: a Slack message ends at its reply, its
+    // no-reply mark (noReply, the card's no_reply) or the close alone, and a submission of answers at its reply.
+    const cleared = m.via === 'slack' ? Boolean(routeRecord(noReply, m.eventId)) || closed
+      : rule !== REPLY && (linked || closed || m.kind === SKILL_RUN || (rule === ACT && sortedAsk));
+    const record = recordOf(messages.messages, delivered, m.eventId, rule);
+    m.handed = record.read || handedAt(delivered, working, m.eventId, m.ts);
+    // Where it draws: when it was taken up, else its handover.
+    m.placed = record.taken || m.handed;
+    // A message words end carries its record, for the reply wait (ownerWordOf).
+    if (messages.since) Object.assign(m, rule === WORDS && { record }, pendingState({ replied, cleared: cleared || Boolean(record.answered), picked: record.read, topic }));
+    else {
+      Object.assign(m, pendingState({ replied, cleared: cleared || (rule !== REPLY && (sortedAsk || acted.has(m.eventId))), ...(rule !== REPLY && { handed: m.handed, answeredAt: lastClaude }),
+        picked: routeRecord(working, m.eventId) || routeRecord(delivered.events || {}, m.eventId), topic }));
     }
-    m.handed = handedAt(delivered, working, m.eventId, m.ts);
-    // Where it draws: when it was taken up (marks.mjs markTaken), else its handover.
-    m.placed = routeRecord(/** @type {any} */ (delivered).taken || {}, m.eventId) || m.handed;
-    const mark = routeRecord(working, m.eventId) || routeRecord(delivered.events || {}, m.eventId);
-    // docs/adr/2026-11-24-2300-every-slack-message-on-a-task-waits-on-a-reply.md: a Slack message is answered only by its
-    // reply, which posts to its Slack thread, its no-reply mark (noReply, the card's no_reply) or the card's close.
-    Object.assign(m, pendingState(m.via === 'slack'
-      ? { replied: Boolean(m.reply), cleared: Boolean(routeRecord(noReply, m.eventId)) || closed, picked: mark, topic }
-      : owesReply(m) ? { replied: repliedSubmits.has(String(m.ts)), picked: mark, topic }
-      : { replied: Boolean(m.reply), cleared: linked || (sorted && m.eventId === fromAsk) || m.kind === SKILL_RUN || acted.has(m.eventId) || closed,
-        handed: m.handed, answeredAt: lastClaude, picked: mark, topic }));
   }
   return foldSubmits(sectionRuns(markRunning(msgs, agentList, landUnderWay), replies));
 }
@@ -1495,8 +1496,8 @@ export function buildBoard(snapshot) {
   const cardOf = (e) => { const card = ownCardOf(e); return moved.get(card) || card; };
   const closedAt = (key) => [cardDones.get(key), closedWork.get(key)].filter(Boolean).sort().pop() || '';
   const boardAnswered = new Set(events.filter((x) => x.kind === 'board-ask-answered').map((x) => x.data?.id));
-  // A message whose state is stored works from its read until its record is answered, a Done card's too.
-  const stored = (e) => Boolean(messages.since) && keepsState(e);
+  // A message words end works from its read until its record is answered, a Done card's too.
+  const stored = (e) => Boolean(messages.since) && endsOn(e) === WORDS;
   const pickedAt = (e) => (stored(e) ? recordOf(messages.messages, delivered, e.id).read : routeRecord(working, e.id));
   const unanswered = (e) => {
     const card = cardOf(e);
@@ -1524,7 +1525,7 @@ export function buildBoard(snapshot) {
   }
   const pickupSince = new Map();
   // A message the orchestrator has written past picks up its own wait alone, not one that opened since.
-  const picksCard = (w) => !(messages.since && keepsState(w)) || String(w.since) > lastWrite(w.key);
+  const picksCard = (w) => !stored(w) || String(w.since) > lastWrite(w.key);
   for (const it of items) {
     pickupSince.set(it.key, [...workingOn.filter((w) => w.key === it.key && picksCard(w)).map((w) => String(w.since)), pickupFrom.get(it.key)].filter(Boolean).sort()[0] || null);
     if (it.kind === 'work' && it.lane === 'progress' && !it.builder && !it.next && it.waitsOn !== 'checking') it.next = NO_NEXT;

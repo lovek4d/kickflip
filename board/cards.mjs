@@ -510,7 +510,7 @@ async function cardThread(site, key) {
 export async function readThread(site, key) {
   const thread = await cardThread(site, key);
   // The orchestrator's read here hands the owner's words over, as inbox read does: a line written after it answers them.
-  // Any other agent's hands nothing over: the words still wait on it.
+  // Any other agent's hands nothing over.
   if (actorNow().role === 'orchestrator') await handOver(site, thread.filter((m) => m.who !== 'claude' && m.eventId).map((m) => m.eventId));
   return entriesOf(thread).map((m) => `${m.ts} ${m.who}${m.ids?.length ? ` (${m.ids.join(', ')})` : ''}: ${m.text}`);
 }
@@ -1517,7 +1517,7 @@ export async function replyFirst(site, keys, replyOn) {
   messageText(replyOn);
   await refuseUnborn(site, replyOn);
   return async () => {
-    await answer(site, waiting, { at: new Date().toISOString(), by: 'reply-on' });
+    await answer(site, { at: new Date().toISOString(), by: 'reply-on', words: waiting, acts: waiting });
     await appendMessage(site, waiting[0], { text: replyOn });
   };
 }

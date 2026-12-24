@@ -8,7 +8,7 @@ import path from 'node:path';
 import { addEvents, at, boardTurn, home, itemOf, onHome, question, read, site, write } from './board-fixture.mjs';
 import { ORCHESTRATOR, asActor, stampEnv } from './actor.mjs';
 import { orchestratorWaits } from './domain.mjs';
-import { ANSWERS, ENDS, TAKES, effectOf, keepsState, recordOf } from './message-state.mjs';
+import { ANSWERS, ENDS, TAKES, effectOf, recordOf } from './message-state.mjs';
 import { unansweredOn } from './messages.mjs';
 import { MIGRATIONS } from './migrations.mjs';
 import { builtBoard } from './snapshot.mjs';
@@ -99,9 +99,7 @@ test("a planner's read of the task leaves the owner's message unread, and the or
   assert.equal(stored('m1'), undefined);
   assert.equal((await readers('m1')).footer, 'waiting');
   await ok('item', 'thread', 'w/A1');
-  assert.deepEqual(await readers('m1'), { ...THINKING, footer: 'waiting', topic: false }, 'read, its task not taken yet');
-  await ok('item', 'set', 'w/A1', '--tag', 'ui');
-  assert.deepEqual(await readers('m1'), THINKING);
+  assert.deepEqual(await readers('m1'), THINKING, 'read, and its task taken with it');
 });
 
 test('of two tasks read together the second waits, then takes its place at its turn, a wake between them or not', async (t) => {
@@ -195,10 +193,7 @@ test('what each command does to its card’s messages', () => {
   for (const [name, flags, effect] of table) assert.equal(effectOf(name, flags), effect, `${name} ${JSON.stringify(flags)}`);
 });
 
-test("the typed messages and new asks keep a state; taps, agents' asks and words from outside don't", () => {
-  const e = (kind, data) => keepsState({ id: 'e', ts: SINCE, kind, data });
-  assert.deepEqual([e('item-message', { key: 'w/A1', text: 'Hi' }), e('ask', { text: 'Hi' })], [true, true]);
-  assert.deepEqual([e('item-message', { key: 'w/A1', intent: 'build' }), e('ask', { text: 'Hi', asked: { route: 'b' } }), e('item-message', { key: 'w/A1', slack: { by: 'pete' } }), e('owner-answer', { id: 'q1' })], [false, false, false, false]);
+test('a message read with no record was answered, and one not read has none', () => {
   assert.deepEqual(recordOf({}, { since: SINCE, events: { e: SINCE } }, 'e').answered, { at: SINCE, by: null }, 'read with no record: answered');
   assert.equal(recordOf({}, { since: SINCE, events: {} }, 'e').read, null);
 });

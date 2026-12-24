@@ -1,8 +1,9 @@
 // [Each message keeps one stored state until it is answered](../docs/adr/2026-12-23-2345-each-message-keeps-one-stored-state-until-it-is-answered.md)
 // data/messages.json {since, messages: {<event id>: {read, taken, answered: {at, by} | null}}}: the stored state of each
-// message message-state.mjs keepsState names, whose recordOf and pendingState read it. handOver, takeUp and answer write
-// it, as the orchestrator reads, takes up and answers. since is when the board began to keep it (migrations.mjs
-// storeMessages); a board without it reads its messages from the older stamps.
+// message a thread draws (message-state.mjs endsOn), whose recordOf and pendingState read it. handOver, takeUp and answer
+// write it, as the orchestrator is handed it, takes it up and answers, and endAsked, as a run starts. A no-reply mark, a
+// fold and a close end a message too, and are read from its card. since is when the board began to keep it
+// (migrations.mjs storeMessages); a board without it reads its messages from the older stamps.
 import path from 'node:path';
 import { routeRecord } from '../hub/routes.mjs';
 import { OUTSIDE, outsideOf } from './ask-from.mjs';
@@ -10,7 +11,7 @@ import { editJSON, itemSources, readEvents, readJSON } from './files.mjs';
 import { readAskLinks, readOwner, readThreadLog, replyFilesOf, threadFile } from './cards.mjs';
 import { closeBound } from './domain.mjs';
 import { markDelivered, readDelivered } from './marks.mjs';
-import { handedAt, keepsState, recordOf } from './message-state.mjs';
+import { ACT, BUILD_RUN, REPLY, WORDS, askedRun, endsOn, handedAt, recordOf } from './message-state.mjs';
 import { orchestratorLine } from './orchestrator-words.mjs';
 
 const messagesFile = (site) => path.join(site, 'data', 'messages.json');
@@ -38,12 +39,13 @@ export async function eventCards(site) {
   return { items, cardOf, folded: (e) => e.kind === 'ask' && items.get(cardOf(e))?.from_ask !== e.id && Object.hasOwn(links, e.id) };
 }
 
-// The events ids handed to the orchestrator now: each message among them is read, and the rest wait to be taken up in
-// data/delivered.json. The records of messages whose event or card left the board go. The records are written first: a
-// message stamped with none reads answered.
+// The events ids handed to the orchestrator now, by its read or its watcher's print: each message among them is read, and
+// every one is stamped in data/delivered.json. The records of messages whose event or card left the board go. The records
+// are written first: a message stamped with none reads answered.
 export async function handOver(site, ids) {
+  if (!ids.length) return;
   const at = new Date().toISOString();
-  const stored = await editMessages(site, async (messages) => {
+  await editMessages(site, async (messages) => {
     const events = new Map((await readEvents(site)).map((e) => [e.id, e]));
     const { items, cardOf } = await eventCards(site);
     const delivered = await readDelivered(site);
@@ -51,36 +53,40 @@ export async function handOver(site, ids) {
       const key = events.has(id) && cardOf(events.get(id));
       if (!key || (!key.startsWith('ask:') && !items.has(key))) delete messages[id];
     }
-    const mine = ids.filter((id) => events.has(id) && keepsState(events.get(id)));
+    const mine = ids.filter((id) => events.has(id) && endsOn(events.get(id)));
     for (const id of mine) if (!messages[id] && !recordOf(messages, delivered, id).read) messages[id] = { read: at, taken: null, answered: null };
-    return mine;
   });
-  await markDelivered(site, ids, ids.filter((id) => !stored.includes(id)));
+  await markDelivered(site, ids);
 }
 
-// The messages read and not answered, on a card of the board, oldest first: [{id, key, taken}]. One folded into another
-// card, or from before its card's last reopening once that closed again, owes none.
+// The messages read and not answered, on a card of the board, oldest first: [{id, key, rule, read, taken}], rule what ends
+// it (message-state.mjs endsOn). One folded into another card, but for one only a reply ends, one marked as needing no
+// reply, or one from before its card's last reopening once that closed again, owes none.
 export async function owedMessages(site) {
   const { messages } = await readMessages(site);
   if (!Object.values(messages || {}).some((m) => !m.answered)) return [];
   const delivered = await readDelivered(site);
   const { items, cardOf, folded } = await eventCards(site);
-  return (await readEvents(site)).filter(keepsState).flatMap((e) => {
-    const { read, taken, answered } = recordOf(messages, delivered, e.id);
+  return (await readEvents(site)).flatMap((e) => {
+    const rule = endsOn(e);
+    if (!rule) return [];
+    const { read, taken, answered } = recordOf(messages, delivered, e.id, rule);
     const key = cardOf(e);
     const item = items.get(key);
-    if (!read || answered || !item || folded(e)) return [];
+    if (!read || answered || !item || (rule !== REPLY && folded(e)) || Object.hasOwn(item.no_reply || {}, e.id)) return [];
     if (item.lane === 'done' && closeBound(item.closed_at, item.last_reopened_at) > String(e.ts)) return [];
-    return [{ id: e.id, key, taken }];
+    return [{ id: e.id, key, rule, read, taken }];
   });
 }
 
-// The messages owed on cards keys are taken up at `at`, or when they were read if that came later: words read while their
-// card is already the topic are thought about from then.
-export async function takeUp(site, keys, at) {
-  const ids = (await owedMessages(site)).filter((m) => !m.taken && keys.includes(m.key)).map((m) => m.id);
-  if (!ids.length) return;
-  await editMessages(site, (messages) => { for (const id of ids) messages[id].taken ||= [at, messages[id].read].sort().pop(); });
+// The messages owed on card key that one of rules ends are taken up at `at`, or when they were read if that came later:
+// words read while their card is already the topic are thought about from then.
+export async function takeUp(site, key, at, rules) {
+  const untaken = (await owedMessages(site)).filter((m) => !m.taken && m.key === key && rules.includes(m.rule));
+  if (!untaken.length) return;
+  await editMessages(site, (messages) => {
+    for (const { id, read } of untaken) (messages[id] ??= { read, taken: null, answered: null }).taken ||= [at, read].sort().pop();
+  });
 }
 
 // docs/adr/2026-11-21-1700-a-replys-route-follows-the-message-it-names.md
@@ -98,7 +104,7 @@ export async function unansweredOn(site, key, item) {
   const delivered = await readDelivered(site);
   const answered = (e, outside) => {
     if (outside?.source === 'slack') return Object.hasOwn(item.no_reply || {}, e.id);
-    return since && keepsState(e) ? Boolean(recordOf(messages, delivered, e.id).answered) || Object.hasOwn(links, e.id) : String(e.ts) < said;
+    return since && endsOn(e) === WORDS ? Boolean(recordOf(messages, delivered, e.id).answered) || Object.hasOwn(links, e.id) : String(e.ts) < said;
   };
   const open = [];
   for (const e of events) {
@@ -109,17 +115,33 @@ export async function unansweredOn(site, key, item) {
   return open;
 }
 
-// The command by, started at `at`, answers the messages on cards keys read before it, or with only, the reply's event,
-// that one alone.
-export async function answer(site, keys, { at, by, only = null }) {
-  const delivered = await readDelivered(site);
+// The orchestrator's command by, started at `at`, answers what it ends of the messages read before it: those words end on
+// cards words, those any act ends on cards acts, and the one its reply names (replied, its event), with the rest of its
+// submission when that is one of the owner's answers.
+export async function answer(site, { at, by, words = [], acts = [], replied = null }) {
+  const events = await readEvents(site);
   const { cardOf } = await eventCards(site);
-  const mine = (await readEvents(site)).filter((e) => keepsState(e) && (only ? e.id === only : keys.includes(cardOf(e))));
-  if (!mine.length) return;
+  const to = replied && events.find((e) => e.id === replied);
+  const isReplied = (e) => Boolean(to) && (e.id === to.id || (to.kind === 'owner-answer' && e.kind === to.kind && e.ts === to.ts));
+  const on = { [WORDS]: words, [ACT]: acts, [REPLY]: [] };
+  await markAnswered(site, events.filter((e) => endsOn(e) && (isReplied(e) || on[endsOn(e)].includes(cardOf(e)))), { at, by });
+}
+// A run of kind run started on card key at `at`, which is what the taps and agents' asks sent before it asked for
+// (message-state.mjs askedRun). One nobody read yet ends too, but for a Start, whose words the orchestrator still reads.
+export async function endAsked(site, key, run, { at, by }) {
+  const { cardOf } = await eventCards(site);
+  const mine = (await readEvents(site)).filter((e) => askedRun(e) === run && cardOf(e) === key && String(e.ts) <= at);
+  await markAnswered(site, mine, { at, by }, { unread: run !== BUILD_RUN });
+}
+// Each of events still owed an answer and read by `at` is answered then, by the command by; unread takes those nobody
+// read, as read then.
+async function markAnswered(site, events, { at, by }, { unread = false } = {}) {
+  if (!events.length) return;
+  const delivered = await readDelivered(site);
   await editMessages(site, (messages) => {
-    for (const e of mine) {
-      const { answered } = recordOf(messages, delivered, e.id);
-      const read = messages[e.id]?.read || handedAt(delivered, {}, e.id, e.ts);
+    for (const e of events) {
+      const { answered } = recordOf(messages, delivered, e.id, endsOn(e));
+      const read = messages[e.id]?.read || handedAt(delivered, {}, e.id, e.ts) || (unread ? at : null);
       if (answered || !read || read > at) continue;
       messages[e.id] = { read, taken: messages[e.id]?.taken || read, answered: { at, by } };
     }

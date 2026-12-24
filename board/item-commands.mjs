@@ -129,7 +129,7 @@ export const ITEM_COMMANDS = {
   // docs/adr/2026-11-18-2330-agents-read-the-cards-thread-and-notes-stop-copying-it.md
   'item thread': {
     says: "Prints the task's thread in order: the owner's messages, their Start and Reply words and answers (each love, with its event id), and the board's and agents' lines. The owner's record, which the notes never copy.",
-    more: 'One line each. The id, in "love (<event id>):", is what a command that names a message takes.',
+    more: 'One line each. The id, in "love (<event id>):", is what a command that names a message takes. New words of the owner\'s it hands you are read, and take the task as inbox read does.',
     args: [KEY],
     read: true,
     needsSite: true,

@@ -52,8 +52,8 @@ test('the board reminds of a new ask and a reply read and not answered a minute 
 
   const stored = JSON.parse(fs.readFileSync(data('messages.json'), 'utf8')).messages;
   const at = new Date().toISOString();
-  await answer(site, [], { at, by: 'reply', only: Object.keys(stored)[0] });
-  await answer(site, [], { at, by: 'reply', only: Object.keys(stored)[1] });
+  await answer(site, { at, by: 'reply', replied: Object.keys(stored)[0] });
+  await answer(site, { at, by: 'reply', replied: Object.keys(stored)[1] });
   await check(7);
   await check(12);
   assert.deepEqual(reminded(), ['intake', 'reply'], 'answered ones are reminded no more');

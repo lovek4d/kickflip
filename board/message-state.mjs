@@ -1,15 +1,35 @@
 // [Each message keeps one stored state until it is answered](../docs/adr/2026-12-23-2345-each-message-keeps-one-stored-state-until-it-is-answered.md)
 // Where the owner's message to the orchestrator stands, and what each command does to it, read by the thread, the reply
-// wait, the topic, the Stop hook and handoffs alike. data/messages.json (messages.mjs) holds the record of each message
-// typed in a thread and each New task's ask; the owner's taps and submitted answers, and words from Slack, Linear and
-// GitHub, are read from the older stamps still.
+// wait, the topic, the Stop hook and handoffs alike. data/messages.json (messages.mjs) holds each one's record.
+import { kindNow } from './agent-kinds.mjs';
 import { OUTSIDE, outsideOf } from './ask-from.mjs';
+import { ANSWERS_WAIT_FOR_REPLY_FROM, ITEM_EVENTS, REQUEST_COMMANDS } from './domain.mjs';
 import { answersOwner } from './orchestrator-words.mjs';
 import { routeRecord } from '../hub/routes.mjs';
 
-// Whether event e is a message whose state is stored: the owner's words in a thread but for a Start, which is a tap, or a
-// New task's ask, neither from outside the board nor filed by an agent.
-export const keepsState = (e) => ((e.kind === 'item-message' && e.data?.intent !== 'build') || (e.kind === 'ask' && !e.data?.asked)) && !outsideOf(e);
+// [Every message in a thread keeps its state in one record](../docs/adr/2026-12-24-0040-every-message-in-a-thread-keeps-its-state-in-one-record.md)
+// What ends the message event e is, besides a reply to it and its card's close:
+// - words: an answer of the orchestrator's on its card. The owner's words in a thread or a New task's ask.
+// - act: any command of the orchestrator's on its card, or the start of the run it asked for (askedRun). The owner's tap, a
+//   Start with words among them, an agent's ask, words from Linear or GitHub, and an answer submitted before
+//   ANSWERS_WAIT_FOR_REPLY_FROM.
+// - reply: nothing else. The owner's submitted answers, and words from Slack, which a no-reply mark ends too.
+// null for an event no thread draws as a message.
+export const WORDS = 'words', ACT = 'act', REPLY = 'reply';
+export function endsOn(e) {
+  if (e.kind === 'owner-answer') return String(e.ts) >= ANSWERS_WAIT_FOR_REPLY_FROM ? REPLY : ACT;
+  if (e.kind !== 'ask' && !ITEM_EVENTS.includes(e.kind)) return null;
+  const outside = outsideOf(e);
+  if (outside) return outside.source === 'slack' ? REPLY : ACT;
+  return (e.kind === 'item-message' && e.data?.intent !== 'build') || (e.kind === 'ask' && !e.data?.asked) ? WORDS : ACT;
+}
+// The run a tap or an agent's ask asks for, whose start does it: a planner's kind, build for a Start, else null.
+export const BUILD_RUN = 'build';
+export function askedRun(e) {
+  if (endsOn(e) !== ACT) return null;
+  if (e.kind === 'item-message') return e.data?.intent === 'build' ? BUILD_RUN : null;
+  return kindNow(e.kind === 'ask' ? e.data?.request : routeRecord(REQUEST_COMMANDS, e.kind)) ?? null;
+}
 
 // When event id, sent at ts, was handed to the session: its stamp in data/delivered.json (marks.mjs markDelivered), else
 // its working mark. An event sent before the board kept stamps (delivered.since) counts as handed when sent; a later one
@@ -20,13 +40,14 @@ export const handedAt = (delivered, working, id, ts) => routeRecord(delivered.ev
 // Message id's record: {read, taken, answered: {at, by} | null}, read when the orchestrator read it, taken when its task
 // was taken up with it, answered the start and name of the command that answered it. stored is data/messages.json's
 // messages. A message read with no record was answered: its record went with its task (messages.mjs handOver), or it was
-// answered before the board kept them.
-export function recordOf(stored, delivered, id) {
+// answered before the board kept them. One only a reply ends (rule, its endsOn) is owed it all the same, so its wait is
+// never lost.
+export function recordOf(stored, delivered, id, rule) {
   const read = routeRecord(delivered.events || {}, id) || null;
-  return routeRecord(stored || {}, id) || { read, taken: routeRecord(delivered.taken || {}, id) || null, answered: read && { at: read, by: null } };
+  return routeRecord(stored || {}, id) || { read, taken: routeRecord(delivered.taken || {}, id) || null, answered: read && rule !== REPLY ? { at: read, by: null } : null };
 }
 
-// What each of the orchestrator's commands does to its card's messages:
+// What each of the orchestrator's commands does to its card's messages that words end:
 // - answers: its words to the owner or to the task's builder, a question, or an agent it briefs. A move answers when it
 //   carries words.
 // - ends: work on the card is over, which ends a topic that had no message, and answers none.
@@ -63,8 +84,8 @@ export function pendingState({ replied = false, cleared = false, handed = '', an
 
 // The owner's word the card owes an answer: the first of its messages since the card last closed (closed) that has none,
 // as {at, from, picked}: picked is the latest one's read once every such message was read; null when none is owed. One
-// whose state is stored is owed until its record is answered; any other until an orchestrator line in thread follows its
-// handover (threadOf's handed) or a reply to its own event.
+// words end is owed until its record (threadOf's record) is answered; any other, a Start's or one from outside, until an
+// orchestrator line in thread follows its handover (threadOf's handed) or a reply to its own event.
 export function ownerWordOf(said, thread, closed) {
   const spoke = thread.filter(answersOwner).map((m) => String(m.ts)).sort().pop() || '';
   const answered = (m) => m.reply || (m.record ? m.record.answered : m.handed && spoke > m.handed);

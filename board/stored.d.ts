@@ -333,8 +333,8 @@ export interface OwnerFile {
   items?: Question[];
 }
 
-// data/messages.json (messages.mjs): each of the owner's messages the orchestrator read, by its event's id, and when the
-// board began to keep them. by is the command that answered it, null on one answered before then.
+// data/messages.json (messages.mjs): each message in a thread the orchestrator read, by its event's id, and when the board
+// began to keep them. by is the command that answered it, null on one answered before then.
 export interface MessageRecord {
   read: string | null;
   taken: string | null;

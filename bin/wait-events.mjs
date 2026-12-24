@@ -13,7 +13,7 @@
 //   event <file> <line>       each new matching line, followed by one plain line saying
 //                             what came in, on which card and what to do (plainLine, from ./event-lines.mjs); on a board
 //                             it marks each WORKING_KINDS one working in data/working.json, stamps each event it woke for
-//                             delivered in data/delivered.json (board/marks.mjs markDelivered), and answers a ping for the
+//                             delivered, a message's record read with it (board/messages.mjs handOver), and answers a ping for the
 //                             session (board/settings.mjs ackPing). The owner's own words (./event-lines.mjs ownerWords)
 //                             print instead as one signal line each, those on the orchestrator's topic first
 //                             (board/topic.mjs), then `read first: …`, never the words and with no stamp:
@@ -68,6 +68,7 @@ import { boardAt, boardWatch, claimStart, linksOf, stopPreviousWatcher } from '.
 import { parentOf, sessionGoneWhy } from '../hub/live.mjs';
 import { replace } from '../board/files.mjs';
 import { ackPing, markDelivered, markWorking, readBoardSettings, readDelivered, settingsLines, WORKING_KINDS } from '../board/store.mjs';
+import { handOver } from '../board/messages.mjs';
 import { readUsageGate, heldUsageEvent, holdsWork, pausedLine } from '../shared/usage-gate.mjs';
 import { cursorAt, logParts, unseen } from '../shared/retention.mjs';
 import { needsOrchestrator } from '../board/domain.mjs';
@@ -332,7 +333,7 @@ export async function watch({ route, session, entry = fileURLToPath(import.meta.
       // Each such event is stamped delivered, so its card reads thinking from now until the session writes on it; a
       // record-only line asks nothing of the session, so it isn't
       // (docs/adr/2026-11-15-1700-a-card-reads-thinking-from-its-events-delivery-until-the-orchestrator-writes.md).
-      if (board) await markDelivered(s.dir, delivered).catch((e) => log(`delivery stamps not written (${e.message})`));
+      if (board) await handOver(s.dir, delivered).catch((e) => log(`delivery stamps not written (${e.message})`));
       if (board) await ackPings(s.dir, pings, log);
       // A failure writing the shown file prints every wait in full, so none is dropped.
       if (board) {

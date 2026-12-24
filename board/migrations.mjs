@@ -15,8 +15,8 @@ import { PAST_READERS, PLANNER_PHASE, READER, queuedPlannerCard, queuedPlannerKe
 import { BoardError } from './checks.mjs';
 import { archiveFile, archiveWrite, cardName, readThreadLog, threadFile } from './cards.mjs';
 import { clearReady } from './blockers.mjs';
-import { buildBoard, stateOf } from './domain.mjs';
-import { keepsState, recordOf } from './message-state.mjs';
+import { buildBoard, stateEntries, stateOf } from './domain.mjs';
+import { ACT, REPLY, WORDS, endsOn, recordOf } from './message-state.mjs';
 import { editMessages } from './messages.mjs';
 import { routeRecord } from '../hub/routes.mjs';
 import { settleConversation, talk } from './lane-of.mjs';
@@ -73,24 +73,25 @@ export const MIGRATIONS = [
   { id: 'reader', scope: 'board', run: ({ site }) => toReader(site) },
   { id: 'drop-arch-reviews', scope: 'board', run: ({ site }) => dropArchReviews(site) },
   { id: 'news-to-told', scope: 'board', run: ({ site }) => newsToTold(site) },
-  { id: 'stored-messages', scope: 'board', run: ({ site }) => storeMessages(site) },
+  { id: 'stored-messages', scope: 'board', run: ({ site }) => storeMessages(site, [WORDS]) },
+  { id: 'stored-kinds', scope: 'board', run: ({ site }) => storeMessages(site, [ACT, REPLY]) },
 ];
 
 // [Each message keeps one stored state until it is answered](../docs/adr/2026-12-23-2345-each-message-keeps-one-stored-state-until-it-is-answered.md)
-// data/messages.json starts with the state each message on the board draws now, read from the older stamps: a record for
-// each one read and unanswered, and for each one answered that has no stamp to say so (message-state.mjs recordOf).
-// → one line when any was open
-async function storeMessages(site) {
+// data/messages.json starts with the state each message on the board that one of rules ends (message-state.mjs endsOn)
+// draws now, read from the older stamps: a record for each one read and unanswered, and for each one answered that has no
+// stamp to say so (recordOf), but one only a reply ends, whose reply says so. → one line when any was open
+async function storeMessages(site, rules) {
   const snapshot = await readSnapshot(site, await outsideData(site));
   const { threadViews } = buildBoard({ ...snapshot, messages: {} });
   const { events, delivered, working } = snapshot;
-  const kept = new Set(events.filter(keepsState).map((e) => e.id));
-  const records = Object.values(threadViews).flat().filter((m) => kept.has(m.eventId)).flatMap((m) => {
-    const record = recordOf({}, delivered, m.eventId);
-    const read = record.read ?? routeRecord(working, m.eventId);
-    const answered = ['answered', 'replied'].includes(m.state);
-    if (answered ? record.answered : !read) return [];
-    return [[m.eventId, { read: read ?? m.ts, taken: record.taken, answered: answered ? { at: read ?? m.ts, by: null } : null }]];
+  const kept = new Map(events.map((e) => [e.id, endsOn(e)]).filter(([, rule]) => rules.includes(rule)));
+  const records = Object.values(threadViews).flat().flatMap((m) => stateEntries(m).map(([id, state]) => ({ id, state, ts: m.ts }))).filter(({ id }) => kept.has(id)).flatMap(({ id, state, ts }) => {
+    const record = recordOf({}, delivered, id, kept.get(id));
+    const read = record.read ?? routeRecord(working, id);
+    const answered = ['answered', 'replied'].includes(state);
+    if (answered ? record.answered || kept.get(id) === REPLY : !read) return [];
+    return [[id, { read: read ?? ts, taken: record.taken, answered: answered ? { at: read ?? ts, by: null } : null }]];
   });
   await editMessages(site, (messages, file) => {
     for (const [id, record] of records) messages[id] ??= record;

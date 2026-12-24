@@ -15,7 +15,7 @@ Whether the owner's message was answered was worked out in each place that asked
 - **Read by the orchestrator alone.** Only its `inbox read` and `item thread` hand the owner's words over. A planner's `item thread` prints them and leaves them unread.
 - **The next one is whichever is read and unanswered,** oldest first, from any wake. A card that closed under a message still holds it.
 - **A new ask** is a message like the others: sorting it says nothing to the owner, so it reads thinking… until its answer. Folding it into another task ends it, since that task's thread has it.
-- **Typed messages and new asks only.** Taps, a Start with words among them, submitted answers and words from Slack, Linear and GitHub keep the older stamps, so acted-on.json, working.json and delivered.json's `taken` stay for them.
+- **Typed messages and new asks only.** Taps, a Start with words among them, submitted answers and words from Slack, Linear and GitHub keep the older stamps, so acted-on.json, working.json and delivered.json's `taken` stay for them. Amended by [every message in a thread keeps its state in one record](2026-12-24-0040-every-message-in-a-thread-keeps-its-state-in-one-record.md).
 
 ## The fill
 

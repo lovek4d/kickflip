@@ -160,7 +160,6 @@ test('item set --working "<what>" takes the card with what it does, and --workin
 
 // docs/adr/2026-12-21-1820-a-message-stays-in-the-thread-where-it-was-read.md
 const deliveredFile = () => site('orch', 'data', 'delivered.json');
-const marks = () => read(deliveredFile());
 // The stored state of the owner's message or ask id (messages.mjs).
 const messagesFile = () => site('orch', 'data', 'messages.json');
 const stored = (id) => read(messagesFile()).messages[id];
@@ -251,7 +250,7 @@ test("another person's words take no topic in a read of every card", async () =>
   sent('s1', 'item-message', { key: 'w/A1', text: 'Any news?', slack: { by: 'pete', ts: '1', channel: 'C1' } });
   await ok('inbox', 'read');
   assert.deepEqual(topic(), {});
-  assert.equal(marks().taken.s1, null);
+  assert.equal(stored('s1').taken, null);
 });
 
 test("a read takes a new ask's task, which its triage sorts without a refusal", async () => {
@@ -318,11 +317,11 @@ test("a reply to an answer or an ask is on its question's or its task's card: it
   sent('a9', 'ask', { text: 'Fix it' });
   sent('o9', 'owner-answer', { id: 'q9', choice: 'A' });
   for (const [id, key] of [['o9', 'w/A1'], ['a9', 'w/T-9']]) {
-    write(deliveredFile(), { since: '2026-10-23T09:00:00.000Z', events: { a9: at(0), o9: at(0) }, taken: { o9: null } });
-    write(messagesFile(), { since: at(0), messages: { a9: { read: at(0), taken: null, answered: null } } });
+    write(deliveredFile(), { since: '2026-10-23T09:00:00.000Z', events: { a9: at(0), o9: at(0) } });
+    write(messagesFile(), { since: at(0), messages: Object.fromEntries(['a9', 'o9'].map((m) => [m, { read: at(0), taken: null, answered: null }])) });
     write(topicFile(), { key, since: at(1) });
     await ok('reply', id, '--text', 'Done.');
-    assert.equal(id === 'o9' ? marks().taken.o9 : stored('a9').taken, at(1), 'when the card was taken');
+    assert.equal(stored(id).taken, at(1), 'when the card was taken');
     // Answering the answer's task turns to the ask's, read and not yet answered.
     assert.equal(topic().key, id === 'o9' ? 'w/T-9' : undefined, key);
   }
