@@ -1,6 +1,7 @@
 // docs/adr/2026-11-14-2340-handoff-moves-a-ticket-to-another-board-and-leaves-a-pointer.md
 import path from 'node:path';
-import { askFile, askNotNew, askText, fileAsk, moveAsk, noteOf, targetBoard, unansweredOn } from './asks.mjs';
+import { askFile, askNotNew, askText, fileAsk, moveAsk, noteOf, targetBoard } from './asks.mjs';
+import { unansweredOn } from './messages.mjs';
 import { keptAsked } from './ask-from.mjs';
 import { appendStatus, askCardOf, cardName, loadItem } from './cards.mjs';
 import { appendEvent } from '../hub/boards.mjs';

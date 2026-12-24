@@ -17,3 +17,5 @@ Considered: dropping the working mark entirely. It earns its keep as a display, 
 - **The count.** A message marked working carries `since`, the mark's time (`data/working.json`), and a New ask's `ask.since`. The thread footer reads `thinking…`, then `thinking… 3m`, `thinking… 1h 5m`; the New strip's processing status reads `processing... 4m`. Each such element holds `data-since` and its word, and `app-header.js` repaints their text every 30 seconds in place (`ui.js` `recount`), so a tick repaints no board.
 
 Considered: a fixed cutoff (say 30 minutes), which would end a long build's thinking… while its session works.
+
+**Amended 2026-12-23 (lovek4d/kickflip#1950):** a command or a line in the thread no longer ends a typed message's or a new ask's thinking…; only an answer does ([each message keeps one stored state until it is answered](2026-12-23-2345-each-message-keeps-one-stored-state-until-it-is-answered.md)). acted-on.json still ends that of the owner's taps.

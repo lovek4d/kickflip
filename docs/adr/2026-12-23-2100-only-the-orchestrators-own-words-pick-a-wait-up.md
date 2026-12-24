@@ -13,3 +13,5 @@
 
 - **Leaving the answered state as it was.** A board or builder line would still end the owner's reply wait, which drops their words rather than only delaying a wake.
 - **Counting the orchestrator's command status lines as a pickup.** They record that a command ran, not that the orchestrator read the card.
+
+**Amended 2026-12-23 (lovek4d/kickflip#1950):** the orchestrator's status lines no longer answer a typed message or a new ask: its record says whether the command that wrote the line did ([each message keeps one stored state until it is answered](2026-12-23-2345-each-message-keeps-one-stored-state-until-it-is-answered.md)).

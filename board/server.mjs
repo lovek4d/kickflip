@@ -331,6 +331,7 @@
 // Every non-GET/HEAD request passes ../starter/cross-site.mjs before routing (403 plain text).
 // Routes that parse JSON require application/json; /api/upload keeps the file's content type.
 // Claude's replies to event <id> are data/replies/<id>.md, .html (written before markdown replies) or .json, then <id>~2.md, <id>~3.md … (cards.mjs replyFilesOf).
+import { readMessages } from './messages.mjs';
 import { unansweredTopic } from './topic.mjs';
 import { cardNotesOf, liveFiles, loggedOutCards, outsideData as readOutside, readSnapshot, shownEvents as readShownEvents, withReply as eventWithReply } from './snapshot.mjs';
 import { builderRepo } from './worktree.mjs';
@@ -370,7 +371,7 @@ import { PROTOTYPE_TEMPLATE, STAGE_TEMPLATE, SANDBOX, SANDBOX_MODULE, esc, proto
 import { launchAgent } from './agents.mjs';
 import { answerMcp, roles as mcpRoles } from './mcp.mjs';
 import { BOARD, OWNER, actorNow, asActor, mcpActor } from './actor.mjs';
-import { askedBy, createRebuildStats } from './rebuild-stats.mjs';
+import { MARK_FILES, askedBy, createRebuildStats } from './rebuild-stats.mjs';
 import { BOARD_CLI, pidAlive, stopAgents, stopRuns } from './headless.mjs';
 import { BoardError } from './checks.mjs';
 import { recordTap } from './record-tap.mjs';
@@ -667,12 +668,11 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     const outside = await outsideData();
     // A reply is a new file in data/replies, so the folder's own stamp moves with it: one whose change signal was lost
     // still ends its event's Working mark here.
-    // acted-on.json, working.json, delivered.json and topic.json are replaced by rename, so each one's stamp
-    // moves with a write whose signal was lost
+    // Each of MARK_FILES is replaced by rename, so its stamp moves with a write whose signal was lost
     // (docs/adr/2026-11-27-2345-the-working-build-reads-the-stamps-of-acted-on-working-and-delivered.md). The
     // watcher's start and wake (watcher.json) bound the session's turn (domain.mjs turnOf): shared-build.mjs.
     const stamp = (file) => fs.stat(file).then((st) => st.mtimeMs, () => 0);
-    const parts = [dataVersion, outside, ...await Promise.all([replies, ...['acted-on', 'working', 'delivered', 'topic'].map((n) => path.join(data, `${n}.json`))].map(stamp)), await watcherStamp(path.join(data, 'watcher.json'))];
+    const parts = [dataVersion, outside, ...await Promise.all([replies, ...MARK_FILES.map((n) => path.join(data, `${n}.json`))].map(stamp)), await watcherStamp(path.join(data, 'watcher.json'))];
     return buildShared(JSON.stringify(parts), parts);
   }
   // sharedBoard for a check that writes, sends or launches from it: refused while a file of it can't be read.
@@ -826,7 +826,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     const mine = (await shownEvents()).filter((e) => (keys.has(e.data?.key) && ITEM_EVENTS.includes(e.kind)) || (e.kind === 'owner-answer' && asked.has(e.data?.id))      || (e.kind === 'ask' && askIds.includes(e.id)) || e.kind === 'ask-edited');
     const lines = recommendStates((await Promise.all([...keys].map((k) => readThreadLog(threadFile(k))))).flat(), item?.recommends);
     const clearedAt = item?.lane === 'done' ? closeBound(item.closed_at, item.last_reopened_at) : '';
-    return threadOf(key, { lines, events: await Promise.all(mine.map((e) => withReply(e))), owner, working: await readWorking(here), delivered: await readDelivered(here), actedAt: routeRecord(await readActedOn(here), key) || '', topic: null, clearedAt, noReply: item?.no_reply || {}, fromAsk: askId,
+    return threadOf(key, { lines, events: await Promise.all(mine.map((e) => withReply(e))), owner, working: await readWorking(here), delivered: await readDelivered(here), messages: await readMessages(here), actedAt: routeRecord(await readActedOn(here), key) || '', topic: null, clearedAt, noReply: item?.no_reply || {}, fromAsk: askId,
       links: own ? await askLinksOf(askId) : [], agents, moved, cards: await refsOf(here, threadNames(key, lines, mine)) });
   }
 
@@ -1611,7 +1611,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // (domain.mjs eventWaits) and other boards' questions; bin/wait-events.mjs prints them on every wake. A check appends at
   // most one orchestrator-waits {opened, again} event once the file is written (waitsStep's waking and again), and one
   // record-only waits-history {opened, cleared} for board.mjs waits history. Each ended owner's-last-word wait appends
-  // a line to data/limbo-waits-<day>.jsonl (domain.mjs ownerWordEnds, shared/retention.mjs). Checked on every board
+  // a line to data/limbo-waits-<day>.jsonl (ownerWordEnds, shared/retention.mjs). Checked on every board
   // change and each minute; one asked for while one runs follows it.
   const checkWaits = boardPass('Orchestrator wait check', stepWaits);
   async function stepWaits() {

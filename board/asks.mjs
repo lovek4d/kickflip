@@ -26,6 +26,7 @@ import { moveTodo, owe } from './todo-phase.mjs';
 import { askSource, askSourceOf, createItem } from './create-item.mjs';
 import { askedOriginal } from './lead-notes.mjs';
 import { orchestratorLine } from './orchestrator-words.mjs';
+import { unansweredOn } from './messages.mjs';
 import { fileTicket } from '../tickets/tickets.mjs';
 import { setDeps } from './blockers.mjs';
 import { dropCard } from './drop-card.mjs';
@@ -325,24 +326,6 @@ async function markAnswered(site, { item, key }, title) {
 export async function refuseFiled(site, eventId, key) {
   const card = await askCardOf(site, eventId);
   if (card && card.key !== key) fail(`ask "${eventId}" is already task ${card.key}: sort it with item set ${card.key} --phase, or merge it with item relate-ask ${eventId} <task>`);
-}
-// docs/adr/2026-11-21-1700-a-replys-route-follows-the-message-it-names.md
-// The messages on card key nobody has answered, each {id, from}: its ask and the owner's or Slack's messages on it,
-// with no reply file or later plain orchestrator message, a Slack one with no no-reply mark whatever followed
-// (docs/adr/2026-11-24-2300-every-slack-message-on-a-task-waits-on-a-reply.md). from reads "Slack · <name>",
-// "Linear · <name>" (a woken Linear comment, whose reply posts on its issue) or "board".
-export async function unansweredOn(site, key, item) {
-  const links = await readAskLinks(site);
-  const events = (await readEvents(site))
-    .filter((e) => (e.kind === 'ask' && (e.id === item.from_ask || routeRecord(links, e.id) === key) && !e.data?.asked) || (e.kind === 'item-message' && e.data?.key === key && !e.data?.intent));
-  const said = (await readThreadLog(threadFile(site, key))).filter((m) => orchestratorLine(m) && !m.kind && !m.command).map((m) => String(m.ts)).sort().pop() || '';
-  const open = [];
-  for (const e of events) {
-    const outside = outsideOf(e);
-    if ((outside?.source === 'slack' ? Object.hasOwn(item.no_reply || {}, e.id) : String(e.ts) < said) || (await replyFilesOf(path.join(site, 'data', 'replies'), e.id)).length) continue;
-    open.push({ id: e.id, from: outside ? [OUTSIDE[outside.source].name, outside.by].filter(Boolean).join(' · ') : 'board' });
-  }
-  return open;
 }
 const mirrorsLinear = async (site) => settingsOf(await boardConfig(site)).linear_mirror;
 export async function answerCard(site, key, md, title, { implement, close, refs } = /** @type {any} */ ({})) {

@@ -6,8 +6,10 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 
 export const WINDOW_MS = 10 * 60 * 1000;
 const TOP = 5;
+// The data/<name>.json marks of the orchestrator's work, each a part of the key by its stamp.
+export const MARK_FILES = ['acted-on', 'working', 'delivered', 'messages', 'topic'];
 // sharedBoard's key, part by part.
-export const KEY_PARTS = ['version', 'outside', 'replies', 'acted-on', 'working', 'delivered', 'topic', 'watcher'];
+export const KEY_PARTS = ['version', 'outside', 'replies', ...MARK_FILES, 'watcher'];
 const asking = new AsyncLocalStorage();
 
 // Runs fn with label ("GET /api/board") as the request every rebuild it starts is counted against.

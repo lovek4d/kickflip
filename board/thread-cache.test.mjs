@@ -52,6 +52,7 @@ test('a rebuild with nothing changed computes no thread, and a change to one car
     'a Working mark': (s) => { s.working = { e1: at(3) }; },
     'a delivery stamp': (s) => { s.delivered = { since: at(0), events: { e1: at(3) } }; },
     'the stamp its card was taken up at': (s) => { s.delivered = { since: at(0), events: {}, taken: { e1: at(4) } }; },
+    "a message's stored state": (s) => { s.messages = { messages: { e1: { read: at(3), taken: at(4), answered: null } } }; },
     "the orchestrator's command on the card": (s) => { s.actedOn = { 'w/A1': at(6) }; },
     'a builder record': (s) => { s.files[0].agents = { A1: { main: { kind: 'claude', started: at(7) } } }; },
     "the card's close and reopening": (s) => {

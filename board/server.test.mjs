@@ -15,6 +15,7 @@ import { startBoard } from '../shared/start-board.mjs';
 import { fakeGh } from '../shared/fake-gh.mjs';
 import { addPrototype, addQuestions, writeBrief, hiddenFile, setHidden } from './store.mjs';
 import { appendEvents } from './files.mjs';
+import { editMessages } from './messages.mjs';
 import { buildLogFile } from './build-script.mjs';
 
 import { watch as watchEvents } from '../bin/wait-events.mjs';
@@ -996,7 +997,9 @@ test("a new task is a New T-<n> card from the moment it arrives, whose thread ho
   fs.writeFileSync(path.join(site, 'data', 'threads', `ask__${id}.jsonl`), JSON.stringify({ ts: new Date(Date.now() + 60000).toISOString(), who: 'claude', text: 'Footer too.' }) + '\n');
   // A card's thread comes from the board build, which reads a write once the server is told of it
   // (docs/adr/2026-11-14-1340-threads-ride-the-boards-sync.md).
-  await heard(path.join(site, 'data', 'threads', `ask__${id}.jsonl`));
+  const now = new Date().toISOString();
+  await editMessages(site, (messages) => { for (const said of [id, reply.id]) messages[said] = { read: now, taken: now, answered: { at: now, by: 'thread' } }; });
+  await heard(path.join(site, 'data', 'threads', `ask__${id}.jsonl`), path.join(site, 'data', 'messages.json'));
   assert.deepEqual(await thread(`ask:${id}`), [[id, 'Fix the header', 'answered'], ['#selectedCard=t%2FAK2', 'Became AK2', undefined], [reply.id, 'Also the footer', 'answered'], [null, 'Footer too.', undefined]]);
   assert.deepEqual([await card(), (await board()).moved], [undefined, { [`ask:${id}`]: 't/AK2' }]);
   assert.deepEqual(await thread('t/AK2'), [[id, 'Fix the header', 'answered'], [reply.id, 'Also the footer', 'answered'], [null, 'Footer too.', undefined]]);
@@ -2047,8 +2050,9 @@ test('a reply written after an event\'s Working mark clears it for /api/working 
   const sent = await (await fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'item-message', key: 't/R1', text: 'Question' }) })).json();
   const triage = 'tt-reply';
   fs.appendFileSync(path.join(site, 'data', 'events.jsonl'), JSON.stringify({ id: triage, ts: at, kind: 'overnight-triage', data: { date: '2026-11-03', task: 't/T-1', cards: [] } }) + '\n');
-  fs.writeFileSync(path.join(site, 'data', 'working.json'), JSON.stringify({ events: { [sent.id]: at, [triage]: at } }));
-  await heard(path.join(site, 'data', 'events.jsonl'), path.join(site, 'data', 'working.json'));
+  await editMessages(site, (messages) => { messages[sent.id] = { read: at, taken: null, answered: null }; });
+  fs.writeFileSync(path.join(site, 'data', 'working.json'), JSON.stringify({ events: { [triage]: at } }));
+  await heard(path.join(site, 'data', 'events.jsonl'), path.join(site, 'data', 'working.json'), path.join(site, 'data', 'messages.json'));
   const ids = async () => (await (await fetch(`${base}/api/working`)).json()).working.map((w) => w.id);
   assert.deepEqual((await ids()).sort(), [sent.id, triage].sort());
   for (const id of [sent.id, triage]) {
@@ -2063,21 +2067,18 @@ test('a reply written after an event\'s Working mark clears it for /api/working 
 });
 
 // docs/adr/2026-11-27-2345-the-working-build-reads-the-stamps-of-acted-on-working-and-delivered.md
-test("the orchestrator's command on a card clears its message's Working mark in /api/working, even when its change signal never arrived", async () => {
+test("a message's answer ends its working in /api/working, even when its change signal never arrived", async () => {
   const at = new Date(Date.now() - 60000).toISOString();
   await putWave(JSON.stringify({ internal: true, items: [{ id: 'W1', title: 'Work', lane: 'progress' }] }));
   const sent = await (await fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'item-message', key: 't/W1', text: 'Question' }) })).json();
-  fs.writeFileSync(path.join(site, 'data', 'working.json'), JSON.stringify({ events: { [sent.id]: at } }));
-  fs.writeFileSync(path.join(site, 'data', 'delivered.json'), JSON.stringify({ since: at, events: { [sent.id]: at } }));
-  await heard(path.join(site, 'data', 'working.json'), path.join(site, 'data', 'delivered.json'));
+  const f = path.join(site, 'data', 'messages.json');
+  const record = (answered) => editMessages(site, (messages) => { messages[sent.id] = { read: at, taken: at, answered }; });
+  await record(null);
+  await heard(f);
   const state = async () => (await (await fetch(`${base}/api/working`)).json()).working.map((w) => w.id);
   assert.deepEqual(await state(), [sent.id]);
   // No change signal came with the write (a lost POST from the writing process): the file's own stamp moved.
-  const line = new Date().toISOString();
-  fs.mkdirSync(path.join(site, 'data', 'threads'), { recursive: true });
-  fs.appendFileSync(path.join(site, 'data', 'threads', 't__W1.jsonl'), JSON.stringify({ ts: line, who: 'claude', text: 'Answered' }) + '\n');
-  const f = path.join(site, 'data', 'acted-on.json');
-  fs.writeFileSync(f, JSON.stringify({ cards: { 't/W1': line } }));
+  await record({ at: new Date().toISOString(), by: 'thread' });
   fs.utimesSync(f, new Date(Date.now() + 5000), new Date(Date.now() + 5000));
   assert.deepEqual(await state(), []);
 });

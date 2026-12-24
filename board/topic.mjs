@@ -3,18 +3,21 @@
 // The orchestrator's topic: the one card it is working on, the only card that reads thinking…. data/topic.json
 // {key, since, text?, kept?} holds it, {} when there is none. Only the orchestrator's own commands move it, at
 // runCommand's seam: a command on a card takes it (topicAfter), as does its read of every card's words, its answer there
-// releases it to the next card whose words it read this turn, and a command that would take another card before that
-// answer is refused (refuseLeaving). A planner's, builder's or reviewer's write never touches it. The Stop hook holds the
-// turn's end on the same answer (unansweredTopic).
+// releases it to the next card with a message read and not answered, and a command that would take another card before
+// that answer is refused (refuseLeaving). A planner's, builder's or reviewer's write never touches it. The Stop hook holds
+// the turn's end on the same answer (unansweredTopic). What each command does to its card's messages is message-state.mjs
+// effectOf's, applied here and nowhere else.
 import path from 'node:path';
 import { editJSON, itemSources, readJSON, readEvents } from './files.mjs';
 import { actorNow } from './actor.mjs';
 import { outsideOf } from './ask-from.mjs';
-import { cardName, parseKey, readAskLinks, readOwner, replyFilesOf } from './cards.mjs';
+import { cardName, parseKey, replyFilesOf } from './cards.mjs';
 import { ANSWERS_WAIT_FOR_REPLY_FROM } from './domain.mjs';
 import { fail } from './checks.mjs';
 import { turnBegan } from './left-idle.mjs';
 import { markTaken, readDelivered } from './marks.mjs';
+import { ANSWERS, TAKES, effectOf, keepsState } from './message-state.mjs';
+import { answer, eventCards, owedMessages, takeUp } from './messages.mjs';
 import { ownerWords, unreadWords } from '../bin/event-lines.mjs';
 
 const topicFile = (site) => path.join(site, 'data', 'topic.json');
@@ -33,12 +36,14 @@ async function itemOf(site, key) {
 const over = (item, since) => !item || (item.lane === 'done' && String(item.closed_at) > since);
 
 // The topic while its card can still take an answer: null once the card left the board, or closed after it was taken
-// (a land or a merge). A card already Done when it was taken, on the owner's message there, still holds it.
+// (a land or a merge) with no message of the owner's left to answer. A card already Done when it was taken, on the
+// owner's message there, still holds it.
 export async function heldTopic(site) {
   const topic = await readTopic(site);
   if (!topic?.key.includes('/') || topic.key.startsWith('ask:')) return null;
   const item = await itemOf(site, topic.key);
-  return over(item, topic.since) ? null : { ...topic, from_ask: item.from_ask };
+  if (!item || (over(item, topic.since) && !(await owedMessages(site)).some((m) => m.key === topic.key))) return null;
+  return { ...topic, from_ask: item.from_ask };
 }
 // The topic the orchestrator still owes an answer, else null: a line with --keep answered it and holds it on purpose.
 export async function unansweredTopic(site) {
@@ -57,52 +62,42 @@ function takeTopic(site, key, { again = false, text = undefined, kept = undefine
     else if (kept === false) delete topic.kept;
   });
 }
-// Ends the topic when it is one of keys. → whether it did
+// Ends the topic when it is one of keys.
 async function releaseTopic(site, keys) {
-  if (!keys.includes((await readTopic(site))?.key)) return false;
+  if (!keys.includes((await readTopic(site))?.key)) return;
   await editJSON(topicFile(site), (topic) => { for (const k of Object.keys(topic)) delete topic[k]; });
-  return true;
 }
 
-// The cards with words of the owner's handed over since from and not taken up, the oldest words' first. Another
-// person's words (Slack, Linear, GitHub) are none of them.
-async function untakenCards(site, from) {
-  const { events: handed = {}, taken = {} } = await readDelivered(site);
-  const waiting = (await readEvents(site)).filter((e) => ownerWords(e) && taken[e.id] === null && handed[e.id] >= from
-    && !(e.kind === 'ask' ? outsideOf(e) : outsideOf(e)?.by));
-  if (!waiting.length) return [];
-  const cardOf = await cardFinder(site);
-  const keys = [];
-  for (const e of waiting) {
-    const key = cardOf(e);
-    if (key && !keys.includes(key) && (key.startsWith('ask:') || !over(await itemOf(site, key), e.ts))) keys.push(key);
-  }
-  return keys;
+// The cards on the board, or asks not filed as one yet, with an event of the owner's words that waits, the oldest's
+// first. Another person's words (Slack, Linear, GitHub) are none of them.
+async function cardsWith(site, waits) {
+  const events = (await readEvents(site)).filter((e) => ownerWords(e) && !(e.kind === 'ask' ? outsideOf(e) : outsideOf(e)?.by) && waits(e));
+  if (!events.length) return [];
+  const { items, cardOf } = await eventCards(site);
+  const onBoard = (e) => { const key = cardOf(e); return key?.startsWith('ask:') || (items.has(key) && (keepsState(e) || !over(items.get(key), e.ts))); };
+  return [...new Set(events.filter(onBoard).map(cardOf))];
 }
 // What the orchestrator's read of every card, started at began, takes: the held topic's card when the read handed over
 // its words, nothing else while one is held, else the first card it printed.
 async function readTakes(site, held, began) {
-  const keys = await untakenCards(site, began);
+  const { events: handed = {} } = await readDelivered(site);
+  const keys = await cardsWith(site, (e) => handed[e.id] >= began);
   if (!held) return keys.slice(0, 1);
   return keys.filter((k) => k === held.key);
 }
-// Once the topic is answered, the oldest card whose words were read in this turn and have no answer takes its place.
-async function takeNext(site) {
-  const watcher = await readJSON(path.join(site, 'data', 'watcher.json'), null);
-  const [key] = await untakenCards(site, turnBegan(watcher) || '');
+// Once no topic is held, the card with the oldest message read and not answered becomes it, whichever wake the message
+// came with. A tap with the owner's words counts while it was read this turn and not taken up.
+async function takeNext(site, owed) {
+  const from = turnBegan(await readJSON(path.join(site, 'data', 'watcher.json'), null)) || '';
+  const { events: handed = {}, taken = {} } = await readDelivered(site);
+  const ids = new Set(owed.map((m) => m.id));
+  const [key] = await cardsWith(site, (e) => (keepsState(e) ? ids.has(e.id) : taken[e.id] === null && handed[e.id] >= from));
   if (!key) return;
-  await takeUpMessages(site, [key], null, new Date().toISOString());
+  const now = new Date().toISOString();
+  await takeUpOthers(site, [key], null, now);
+  await takeUp(site, [key], now);
   await takeTopic(site, key);
 }
-
-// The orchestrator's commands that answer the card: its line or reply there (unless --keep), a brief for a board agent,
-// a question to the owner, its words to the card's builder, its verification, and a lane or phase change that carries
-// words to the thread. Notes alone answer nothing: the owner reads no line for them. item set --done and --working ""
-// end its work there too.
-const ANSWERS = new Set(['thread', 'reply', 'item brief', 'question add', 'builder answer', 'builder defer', 'builder verified']);
-const ANSWERS_WITH_TEXT = new Set(['item set', 'item reopen', 'item review']);
-const releases = (name, f) => (ANSWERS.has(name) && !f.keep) || (ANSWERS_WITH_TEXT.has(name) && f.text !== undefined)
-  || (name === 'item set' && (f.done !== undefined || f.working?.trim() === ''));
 
 // The cards command name acts on as the topic reads it: actedOn (its record's acts), but a reply to an event acts on
 // the event's card, and an inbox read of a card's words on that card.
@@ -114,31 +109,27 @@ async function cardsOf(site, name, args, actedOn) {
 // The card event id's thread entry is on, or undefined.
 export async function cardOfEvent(site, id) {
   const event = (await readEvents(site)).find((e) => e.id === id);
-  return event && (await cardFinder(site))(event);
+  return event && (await eventCards(site)).cardOf(event);
 }
-// → the function that gives the card an event's thread entry is on: an answer's is its question's, an ask's the card it
-// became or was folded into, and any other event's its data.key.
-async function cardFinder(site) {
-  const cardOfAsk = new Map(Object.entries(await readAskLinks(site)));
-  for (const { slug, file } of await itemSources(site)) {
-    for (const it of (await readJSON(file, null))?.items || []) if (it.from_ask) cardOfAsk.set(it.from_ask, `${slug}/${it.id}`);
-  }
-  const topics = new Map(((await readOwner(site, {})).items || []).map((q) => [q.id, String(q.topic || '').replace(/^item:/, '')]));
-  return ({ id, kind, data }) => {
-    const key = kind === 'ask' ? `ask:${id}` : kind === 'ask-edited' ? `ask:${data?.id}` : kind === 'owner-answer' ? topics.get(data?.id) : data?.key;
-    return cardOfAsk.get(/^ask:(.+)$/.exec(key || '')?.[1]) ?? key;
-  };
+// The event reply's id names when it answers that one alone. A reply to a task, or to an ask, which goes on the task it
+// became, answers the task's messages, as a line there does.
+async function repliedMessage(site, id) {
+  const event = id.includes('/') ? null : (await readEvents(site)).find((e) => e.id === id);
+  return event && event.kind !== 'ask' ? id : null;
 }
 // docs/adr/2026-12-21-1820-a-message-stays-in-the-thread-where-it-was-read.md
-// The messages handed over on keys and not taken up yet are taken up now: at since when their card is held, the topic
-// before this command, else at began, when the command started, so the lines it wrote draw below them.
-async function takeUpMessages(site, keys, held, began) {
+// When a command that started at began takes card key's messages up: at since when it is held, the topic before this
+// command, else at began, so the lines it wrote draw below them.
+const takenAt = (held, key, began) => (held?.key === key ? held.since : began);
+// The events handed over on keys with no record of their own (messages.mjs), the owner's taps and answers and words from
+// outside the board, and not taken up yet, are taken up now.
+async function takeUpOthers(site, keys, held, began) {
   const { taken = {} } = await readDelivered(site);
   const untaken = new Set(Object.keys(taken).filter((id) => !taken[id]));
   if (!untaken.size) return;
-  const cardOf = await cardFinder(site);
+  const { cardOf } = await eventCards(site);
   const mine = (await readEvents(site)).filter((e) => untaken.has(e.id)).map((e) => [e.id, cardOf(e)]).filter(([, key]) => keys.includes(key));
-  await markTaken(site, mine.map(([id, key]) => [id, held?.key === key ? held.since : began]));
+  await markTaken(site, mine.map(([id, key]) => [id, takenAt(held, key, began)]));
 }
 
 // Refuses, before it runs, the orchestrator's command that would take another card while the topic has no answer.
@@ -146,7 +137,7 @@ async function takeUpMessages(site, keys, held, began) {
 // the topic is held with --keep other commands act without taking their card, so --working, which only takes, is refused.
 export async function refuseLeaving(site, name, args, f, acts) {
   // item triage sorts a New task without working on it, so intake never waits for the topic's answer.
-  if (actorNow().role !== 'orchestrator' || releases(name, f) || name === 'item triage') return;
+  if (actorNow().role !== 'orchestrator' || (effectOf(name, f) !== TAKES && !f.keep) || name === 'item triage') return;
   const topic = await heldTopic(site);
   const names = name === 'item set' && f.working !== undefined;
   if (!topic || (topic.kept && !names) || [topic.key, topic.from_ask].includes(args[0])) return;
@@ -159,7 +150,7 @@ export async function refuseLeaving(site, name, args, f, acts) {
 // docs/adr/2026-12-22-1800-the-orchestrator-hears-a-message-at-once-the-current-tasks-first.md
 // Refuses, before it runs, the orchestrator's thread line or reply on a card with words it hasn't read, so its answer
 // never crosses a message. On a board with no delivery stamp yet, every message counts as handed over when sent
-// (domain.mjs handedAt).
+// (message-state.mjs handedAt).
 export async function refuseUnread(site, name, args, f) {
   if (actorNow().role !== 'orchestrator' || !(name === 'reply' || (name === 'thread' && (f.who ?? 'claude') === 'claude'))) return;
   if (!(await readDelivered(site)).since) return;
@@ -175,7 +166,7 @@ export async function refuseUnread(site, name, args, f) {
 // offer pass.
 export async function refuseUnrepliedAnswer(site, name, args, f) {
   if (actorNow().role !== 'orchestrator' || name !== 'thread' || (f.who ?? 'claude') !== 'claude' || f.via !== undefined || f.keep || f.script !== undefined) return;
-  const cardOf = await cardFinder(site);
+  const { cardOf } = await eventCards(site);
   const mine = (await readEvents(site)).filter((e) => e.kind === 'owner-answer' && String(e.ts) >= ANSWERS_WAIT_FOR_REPLY_FROM && cardOf(e) === args[0]);
   const submissions = Map.groupBy(mine, (e) => e.ts);
   const replies = path.join(site, 'data', 'replies');
@@ -186,10 +177,12 @@ export async function refuseUnrepliedAnswer(site, name, args, f) {
   }
 }
 
-// After command name, started at began, ran with args and flags f, acting on the cards actedOn: their messages are taken
-// up, whoever ran it, since a planner's command ends a message's wait too (acted-on.json), and the orchestrator's
-// releases those cards or takes the last of them, its read of every card what readTakes says. A topic held with --keep
-// stays while other cards are acted on, and the owner's words read on it owe an answer again.
+// After command name, started at began, ran with args and flags f, acting on the cards actedOn. The owner's taps there are
+// taken up, whoever ran it, since a planner's command ends a tap's wait too (acted-on.json); the rest is the
+// orchestrator's alone, by the command's effect. Its answer ends the messages on those cards that were read before it, or
+// the one it replies to; the topic ends with it unless a message there is still owed one, and passes to the next. Any
+// other command takes the last of the cards, its read of every card what readTakes says. A topic held with --keep stays
+// while other cards are acted on, and the owner's words read on it owe an answer again.
 // docs/adr/2026-12-23-2011-reading-the-owners-words-takes-their-task.md
 export async function topicAfter(site, name, args, f, actedOn, began) {
   const orchestrator = actorNow().role === 'orchestrator';
@@ -198,10 +191,22 @@ export async function topicAfter(site, name, args, f, actedOn, began) {
   const keys = readsAll ? await readTakes(site, held, began) : await cardsOf(site, name, args, actedOn);
   // A triage beside a held topic takes nothing up, so the New task's words still wait their turn.
   if (!keys.length || (name === 'item triage' && held && !keys.includes(held.key))) return;
-  await takeUpMessages(site, keys, held, began);
+  await takeUpOthers(site, keys, held, began);
   if (!orchestrator) return;
-  if (releases(name, f)) return (await releaseTopic(site, keys)) ? takeNext(site) : undefined;
+  const effect = effectOf(name, f);
+  if (effect === ANSWERS) {
+    for (const key of keys) await takeUp(site, [key], takenAt(held, key, began));
+    await answer(site, keys, { at: began, by: name, only: name === 'reply' ? await repliedMessage(site, args[0]) : null });
+  }
+  if (effect !== TAKES && !f.keep) {
+    if (held && !keys.includes(held.key)) return;
+    const owed = await owedMessages(site);
+    if (owed.some((m) => m.key === held?.key)) return;
+    await releaseTopic(site, keys);
+    return takeNext(site, owed);
+  }
   const key = keys.at(-1);
   if (held?.kept && held.key !== key) return;
+  await takeUp(site, [key], takenAt(held, key, began));
   await takeTopic(site, key, { again: held?.key === key, text: name === 'item set' ? f.working?.trim() : undefined, kept: f.keep ? true : name === 'inbox read' ? false : undefined });
 }

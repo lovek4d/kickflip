@@ -19,3 +19,5 @@ The wake tells the orchestrator to run `inbox read` with no task, so that readin
 
 - `inbox read <key>`, the wake's order and the refusal of a line that would cross an unread message are unchanged.
 - When a topic ends without a command, as when a land closes its task, the other words read wait for the orchestrator's next answer in that turn, or a command on their task.
+
+**Amended 2026-12-23 (lovek4d/kickflip#1950):** a typed message or a new ask read and not answered becomes the topic at its turn whichever wake it came with; "only within the turn that read them" holds for the owner's taps alone ([each message keeps one stored state until it is answered](2026-12-23-2345-each-message-keeps-one-stored-state-until-it-is-answered.md)).

@@ -17,7 +17,7 @@ export const picksUp = (m) => !m.actor || (byOrchestrator(m) && ownLine(m));
 // included, since an action that answers the owner always leaves one. A command line (Related to, Marked as …) is the
 // board's own and answers nobody.
 export const answersOwner = (m) => m.who === 'claude' && !m.command && !['status', 'agent', 'calls', BUILDER_ASK.ask].includes(m.kind) && byOrchestrator(m);
-// The newest time of the orchestrator's lines that answer the owner's messages before them and of an ask's reply,
+// The newest time of the orchestrator's lines that end the working of the owner's taps before them and of an ask's reply,
 // among drawn thread entries msgs, else ''. Its answer to a builder and its visual request answer none.
 export const claudeAtOf = (msgs) => [...msgs.filter((m) => answersOwner(m) && !['command', MOVE, BUILDER_ASK.answer, 'visual-request'].includes(m.kind)).map((m) => m.ts),
   ...msgs.filter((m) => m.kind === 'ask').map((m) => m.reply?.at)].filter(Boolean).map(String).sort().pop() || '';

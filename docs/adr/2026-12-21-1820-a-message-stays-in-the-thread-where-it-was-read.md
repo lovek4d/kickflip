@@ -24,3 +24,5 @@ The handover is not when thinking starts. One `inbox read` hands over the words 
 
 - A reply no longer sits directly under its message when other lines came between, and then it quotes the message, as a reply always has.
 - A message cleared by no command, such as by a land that closed its card, keeps a null stamp and draws at its handover.
+
+**Amended 2026-12-23 (lovek4d/kickflip#1950):** a typed message's and a new ask's time is its record's `taken` in data/messages.json, and only the orchestrator's commands take it up, since no other agent's line answers it ([each message keeps one stored state until it is answered](2026-12-23-2345-each-message-keeps-one-stored-state-until-it-is-answered.md)). Where a message draws is unchanged.

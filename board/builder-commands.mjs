@@ -192,6 +192,7 @@ export const BUILDER_COMMANDS = {
       quote: value("an owner message's event id, put on the task word for word ahead of them", { value: '<event id>' }),
       ref: REF,
     },
+    acts: onCard,
     run: async (site, [key], f, options) => {
       const refs = refsWith(f, [f.text]);
       const { running, restarted, anew } = await (await import('./resume.mjs')).builderResume(site, key, f.text === undefined ? undefined : fillRefs(f.text, refs), f.quote, options);

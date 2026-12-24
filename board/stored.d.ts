@@ -334,6 +334,18 @@ export interface OwnerFile {
   items?: Question[];
 }
 
+// data/messages.json (messages.mjs): each of the owner's messages the orchestrator read, by its event's id, and when the
+// board began to keep them. by is the command that answered it, null on one answered before then.
+export interface MessageRecord {
+  read: string | null;
+  taken: string | null;
+  answered: { at: string; by: string | null } | null;
+}
+export interface MessagesFile {
+  since?: string;
+  messages?: Record<string, MessageRecord>;
+}
+
 // A line of a card's thread, data/threads/<key>.jsonl (cards.mjs appendThreadLine, readThreadLog). A message has who
 // and text; a status line kind and phase; a button's line command; an audit record call, result and reason.
 export interface ThreadLine {

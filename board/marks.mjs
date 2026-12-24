@@ -26,21 +26,22 @@ export async function markWorking(site, eventIds) {
 // words by board.mjs inbox read and every other waking kind by bin/wait-events.mjs's print
 // (docs/adr/2026-11-18-1300-requests-arrive-as-a-signal-and-inbox-read-hands-over-the-words.md); since is the board's
 // first stamp, written by a watcher's start with no events, so an event sent before it counts as handed when sent
-// (domain.mjs handedAt).
+// (message-state.mjs handedAt).
 // docs/adr/2026-12-21-1820-a-message-stays-in-the-thread-where-it-was-read.md
 // Its taken, {<event id>: ts or null}, is when the event's card was taken up with it, where its thread draws it: null
-// from the handover until then (topic.mjs topicAfter, markTaken). An event handed over before the board kept it has none.
+// from the handover until then (topic.mjs topicAfter, markTaken). An event handed over before the board kept it has none,
+// nor has a message whose record holds its own (messages.mjs), which untaken leaves out.
 const deliveredFile = (site) => path.join(site, 'data', 'delivered.json');
 export async function readDelivered(site) {
   return readJSON(deliveredFile(site), {});
 }
-export async function markDelivered(site, eventIds) {
+export async function markDelivered(site, eventIds, untaken = eventIds) {
   const at = new Date().toISOString();
   if (!eventIds.length && (await readDelivered(site)).since) return;
   await editJSON(deliveredFile(site), (file) => {
     const events = file.events ||= {};
     const taken = file.taken ||= {};
-    for (const id of eventIds) if (!routeRecord(events, id)) { events[id] = at; taken[id] = null; }
+    for (const id of eventIds) if (!routeRecord(events, id)) { events[id] = at; if (untaken.includes(id)) taken[id] = null; }
     file.since ||= at;
   });
 }
@@ -55,7 +56,8 @@ export async function markTaken(site, stamps) {
 
 // docs/adr/2026-11-13-1800-every-wait-is-listed-and-working-is-display-only.md
 // data/acted-on.json {cards: {<file>/<id>: ts}}: when the orchestrator's last command on each card ran (each
-// command's acts, command-record.mjs). It ends the working of the card's messages before it, as a later thread line of Claude's does (domain.mjs threadOf).
+// command's acts, command-record.mjs). It ends the working of the owner's taps on the card before it, as a later thread
+// line of Claude's does (domain.mjs threadOf); a message's state is its own record's (messages.mjs).
 const actedOnFile = (site) => path.join(site, 'data', 'acted-on.json');
 export async function readActedOn(site) {
   return (await readJSON(actedOnFile(site), {})).cards || {};

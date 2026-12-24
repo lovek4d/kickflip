@@ -15,10 +15,10 @@ import { routeRecord } from '../hub/routes.mjs';
 //   the events of the card and of its asks (byKey, asks) in log order with their replies, its topic's answers, its
 //   script events, and the edits of its events; and of its topic's questions the fields threadOf reads (questionKey),
 //   as their other fields (a take's preview, an option's description) are most of owner.json.
-// - working, delivered: each of those events' marks, and delivered.since.
+// - working, delivered, messages: each of those events' marks and record, delivered.since, and whether messages.since is.
 // - cards: every card's ref, since a line may name any card; keyed once per build.
 // - the rest whole: topic, actedAt, clearedAt, noReply, fromAsk, sorted, links, agents, subagents, landUnderWay, moved.
-export const THREAD_INPUTS = ['lines', 'events', 'owner', 'index', 'working', 'delivered', 'topic', 'cards',
+export const THREAD_INPUTS = ['lines', 'events', 'owner', 'index', 'working', 'delivered', 'messages', 'topic', 'cards',
   'actedAt', 'clearedAt', 'noReply', 'fromAsk', 'sorted', 'links', 'agents', 'subagents', 'landUnderWay', 'moved'];
 
 const ids = new WeakMap();
@@ -36,12 +36,12 @@ const frozen = (msgs) => Object.freeze(msgs.map((m) => Object.freeze(m)));
 
 // The key's part from every input but agents, subagents and topic.
 /** @param {string} key @param {any} thread threadOf's @param {string} cardsKey */
-function sharedKey(key, { lines = [], index, working = {}, delivered = {}, actedAt = '', clearedAt = '', noReply = {}, fromAsk = null, sorted = false, links = [], moved = [] }, cardsKey) {
+function sharedKey(key, { lines = [], index, working = {}, delivered = {}, messages = {}, actedAt = '', clearedAt = '', noReply = {}, fromAsk = null, sorted = false, links = [], moved = [] }, cardsKey) {
   const askIds = key.startsWith('ask:') ? [key.slice(4)] : [fromAsk, ...moved].filter(Boolean);
   const own = [key, ...askIds.map((id) => `ask:${id}`)].flatMap((k) => index.byKey.get(k) || []).sort((a, b) => index.order.get(a) - index.order.get(b));
   const events = [...own, ...(index.answers.get(`item:${key}`) || []), ...askIds.map((id) => index.asks.get(id)).filter(Boolean)];
-  const marks = events.map((e) => [routeRecord(working, e.id), routeRecord(delivered.events || {}, e.id), routeRecord(delivered.taken || {}, e.id)]);
-  return JSON.stringify([key, lines.map(lineKey), [...waitsOver(lines)], events, marks, delivered.since,
+  const marks = events.map((e) => [routeRecord(working, e.id), routeRecord(delivered.events || {}, e.id), routeRecord(delivered.taken || {}, e.id), routeRecord(messages.messages || {}, e.id)]);
+  return JSON.stringify([key, lines.map(lineKey), [...waitsOver(lines)], events, marks, delivered.since, Boolean(messages.since),
     (index.questions.get(`item:${key}`) || []).map(questionKey), index.scripts.get(key), events.map((e) => [index.edits.get(e.id), index.editFiles.get(e.id)]),
     cardsKey, actedAt, clearedAt, noReply, fromAsk, sorted, links, moved]);
 }

@@ -42,7 +42,8 @@
  * @property {(site: string, args: string[], flags: any) => any} [writes] gives the cards it writes to, which must be
  *   sorted: one still New or Triaging takes nothing until item triage
  * @property {(site: string, args: string[], flags: any, result?: any) => any} [acts] gives the cards the orchestrator
- *   acts on with it, whose working marks end; there is no result yet when it is asked before the run
+ *   acts on with it, whose taps' working ends (what it does to their messages: message-state.mjs effectOf); there is no
+ *   result yet when it is asked before the run
  * @property {(site: string, args: string[], flags: any, result?: any) => any} [said] gives the line it prints before its
  *   own, naming the card and what it did: a board's session adds no text of its own outside a typed prompt, so these
  *   lines are what its terminal shows (../bin/wait-events.mjs QUIET)

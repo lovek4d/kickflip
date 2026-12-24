@@ -171,5 +171,5 @@ test("an external session's read writes nothing: the owner's words stay waiting,
   assert.equal((await call('reader', 'item_thread', { key: 's/B2' })).result.isError, true);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(site, 'data', 'items.json'), 'utf8')).items.map((i) => i.id), ['A1'], 'the archived task stays archived');
   await call('builder', 'item_thread', { key: 's/A1' });
-  assert.ok(delivered(), "a launched agent's read hands them over, as before");
+  assert.equal(delivered(), undefined, "a launched agent's read hands them over to nobody");
 }));

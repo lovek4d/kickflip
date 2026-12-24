@@ -110,9 +110,9 @@ const FLAGS = {
     more: 'As builder done --check takes it, clearing a broken mark. Refused on a task with no owner step.',
   }),
   'reply-on': value('your reply to the owner, written first on a linked card that waits on one', { value: '<text>' }),
-  working: words('takes it as your topic: it reads working… <this> until your answer on it; "" releases it', {
+  working: words('takes it as your topic: it reads working… <this> until your answer on it; "" releases it once no message there is unanswered', {
     said: (f) => (f.working.trim() ? `working: ${f.working.trim()}` : 'working cleared'),
-    more: 'The text shows where thinking does, until your next thread line, reply or notes on it.',
+    more: 'The text shows where thinking does, until your answer on it.',
   }),
   ...NOTES_FILE_FLAGS,
 };

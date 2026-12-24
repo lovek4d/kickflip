@@ -22,3 +22,5 @@ A card reads thinking… while it is the orchestrator's topic. Any command on an
 - In the shared test fixture each command stands alone, with the last topic taken as answered; `boardTurn` runs commands of one turn.
 
 Amended by [a turn never ends on a task left owing nobody](2026-12-23-0905-a-turn-never-ends-on-a-task-left-owing-nobody.md): the turn's end is also refused on a Todo task the orchestrator wrote on and left with no next step.
+
+Amended by [each message keeps one stored state until it is answered](2026-12-23-2345-each-message-keeps-one-stored-state-until-it-is-answered.md) (lovek4d/kickflip#1950): `builder defer`, `builder verified`, `item set --done` and `--working ""` end only a topic with no message of the owner's unanswered, `builder resume` answers as `builder answer` does, and a card closed under an unanswered message still holds the topic.

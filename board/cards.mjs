@@ -33,7 +33,8 @@ import { applyChange, copyGates, setRelated } from './apply-change.mjs';
 import { editItem, editOwner } from './edit-item.mjs';
 import { reviewItem } from './card-reviewers.mjs';
 import { inProgress } from './land-records.mjs';
-import { markDelivered, readWorking, restampWorking } from './marks.mjs';
+import { readWorking, restampWorking } from './marks.mjs';
+import { answer, handOver } from './messages.mjs';
 export { readActedOn, readDelivered, readWorking } from './marks.mjs';
 import { SCRIPT_LIMIT, runsAs, scriptLogName, scriptSha } from './scripts.mjs';
 import { HUB, WAIT_OVER, AUDIT, RECORDS, MESSAGE_LIMIT, hubLine, keptDetail, keptInputs, saysSame, timeWords } from './hub-lines.mjs';
@@ -60,10 +61,6 @@ import { nextTaskId } from './next-task-id.mjs';
 import { namedTickets } from './named-tickets.mjs';
 import { requestPause, isLanding, clearRefusal, builderFiles, closeBuilders, removeCardWorktrees } from './runs.mjs';
 
-// [Any session reads the boards and files through the hub's MCP endpoint](../docs/adr/2026-12-08-1638-any-session-reads-the-boards-and-files-through-the-hubs-mcp-endpoint.md):
-// whether the read running now is an attached session's, through the board's reader role, which writes nothing.
-const externalRead = () => actorNow().role === 'external';
-
 /** @typedef {import('./stored.d.ts').ItemFile} ItemFile */
 /** @typedef {import('./stored.d.ts').ThreadLine} ThreadLine */
 /** @typedef {import('./stored.d.ts').RunRecord} RunRecord */
@@ -88,11 +85,12 @@ export async function loadItemFile(site, slug) {
 }
 
 // A card in the archive comes back to its item file for any command naming it (restoreArchived), but an external
-// session's reads, which write naught (externalRead).
+// session's reads, which write nothing
+// ([Any session reads the boards and files through the hub's MCP endpoint](../docs/adr/2026-12-08-1638-any-session-reads-the-boards-and-files-through-the-hubs-mcp-endpoint.md)).
 export async function loadItem(site, key) {
   const { file: slug, id } = parseKey(key);
   let loaded = await loadItemFile(site, slug);
-  if (!loaded.itemFile.items.some((it) => it.id === id) && !externalRead() && await restoreArchived(site, key)) loaded = await loadItemFile(site, slug);
+  if (!loaded.itemFile.items.some((it) => it.id === id) && actorNow().role !== 'external' && await restoreArchived(site, key)) loaded = await loadItemFile(site, slug);
   const item = loaded.itemFile.items.find((it) => it.id === id) || fail(`item file "${slug}" has no item "${id}"`);
   return { ...loaded, item };
 }
@@ -511,9 +509,9 @@ async function cardThread(site, key) {
 // after who, "love (<id>)", which owner-words.mjs ownerMessage takes.
 export async function readThread(site, key) {
   const thread = await cardThread(site, key);
-  // Reading the owner's words here hands them over, as inbox read does: a line written after this read answers them.
-  // An external session's read hands nothing over: the words still wait on the orchestrator.
-  if (!externalRead()) await markDelivered(site, thread.filter((m) => m.who !== 'claude' && m.eventId).map((m) => m.eventId));
+  // The orchestrator's read here hands the owner's words over, as inbox read does: a line written after it answers them.
+  // Any other agent's hands nothing over: the words still wait on it.
+  if (actorNow().role === 'orchestrator') await handOver(site, thread.filter((m) => m.who !== 'claude' && m.eventId).map((m) => m.eventId));
   return entriesOf(thread).map((m) => `${m.ts} ${m.who}${m.ids?.length ? ` (${m.ids.join(', ')})` : ''}: ${m.text}`);
 }
 // [A board can mirror each task's thread on its Linear issue](../docs/adr/2026-12-07-0100-a-board-can-mirror-each-tasks-thread-on-its-linear-issue.md)
@@ -1518,7 +1516,10 @@ export async function replyFirst(site, keys, replyOn) {
   if (waiting.length > 1) fail(`${listed(waiting)} each wait on your reply to the owner, and --reply-on is one reply: answer each with reply <task> --text first`);
   messageText(replyOn);
   await refuseUnborn(site, replyOn);
-  return async () => { await appendMessage(site, waiting[0], { text: replyOn }); };
+  return async () => {
+    await answer(site, waiting, { at: new Date().toISOString(), by: 'reply-on' });
+    await appendMessage(site, waiting[0], { text: replyOn });
+  };
 }
 // A New card holds back the Related to line on each card it is related to (postAskLinks), as the owner can't open it
 // yet; once it is sorted, each of those cards without a standing line for it gets one: Filed for the card it was filed
