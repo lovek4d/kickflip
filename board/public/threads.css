@@ -160,9 +160,9 @@ button.attach:disabled { opacity: .35; }
 /* The orchestrator's topic, "thinking", on card and thread. */
 .thinking { color: var(--accent); font-size: 12px; font-weight: 600; }
 .thinking .it-pulse, .planner .it-pulse, .new-entry .new-thinking .it-pulse { color: inherit; }
-/* "waking up" (ui-progress-bar.js wakingUp), word and dot grey on every line. */
-.waking, .waking .it-pulse { color: var(--muted); }
-/* A New card's "waiting", until the orchestrator picks it up: grey, with no dot. */
+/* sending…, waiting… and waking up (ui-progress-bar.js grayPulse), words and dot grey on every line. */
+.gray-pulse, .gray-pulse .it-pulse { color: var(--muted); }
+/* A New card's "waiting", until the orchestrator picks it up: grey. */
 .pickup-wait { color: var(--muted); font-size: 12px; font-weight: 600; }
 /* Every status line shares this spacing and gutter: the mark sits in the first 23px, and wrapped text hangs under the
    first line's text, never under the mark. A fold's summary hangs the same way inside its box. Each kind keeps only its colour. */

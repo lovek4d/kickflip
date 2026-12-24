@@ -368,8 +368,9 @@
   const thinking = (since) => counted('new-thinking', 'thinking…', since);
   // docs/adr/2026-11-15-0730-a-new-task-is-triaged-in-one-command-before-it-is-investigated.md: what waits for pick-up, a
   // New task, another board's question or a routed row, reads a grey "waiting…", or "waking up" (state starting,
-  // with-hub.mjs), counting up from when it was asked.
-  const pickupWait = (askedAt, state) => (state === 'starting' ? globalThis.BoardUI.wakingUp(askedAt, 'pickup-wait') : counted('pickup-wait', 'waiting…', askedAt, ''));
+  // with-hub.mjs), counting up from when it was asked. Only the owner's own (mine) waits with the pulsing dot.
+  const pickupWait = (askedAt, state, mine = true) => (state === 'starting' ? globalThis.BoardUI.wakingUp(askedAt, 'pickup-wait')
+    : mine ? globalThis.BoardUI.grayPulse('waiting…', askedAt, 'pickup-wait') : counted('pickup-wait', 'waiting…', askedAt, ''));
   // A handed ask's source line links the card it came from
   // (docs/adr/2026-11-14-2340-handoff-moves-a-ticket-to-another-board-and-leaves-a-pointer.md).
   const askWait = (ask) => ['waiting', 'starting'].includes(ask.state) && pickupWait(ask.askedAt, ask.state);
@@ -398,7 +399,7 @@
     if (e.question) {
       const q = e.question;
       const away = /^https:/.test(q.from.link) ? ' target="_blank" rel="noopener"' : '';
-      const line = [`<a class="new-source" href="${esc(q.from.link)}"${away}>Asked from ${esc(q.from.words)}</a>`, q.state === 'working' ? thinking(q.since) : pickupWait(e.sent, q.state)].join(' · ');
+      const line = [`<a class="new-source" href="${esc(q.from.link)}"${away}>Asked from ${esc(q.from.words)}</a>`, q.state === 'working' ? thinking(q.since) : pickupWait(e.sent, q.state, false)].join(' · ');
       return `<div class="new-entry new-question" data-new="${esc(e.id)}">${newMsg(e.text, words, links)}<div class="new-line sub">${newTime(e.sent)} · ${line}</div></div>`;
     }
     // An ask being deleted (e.deleting, app-threads.js deletingIn) has no trash, its Delete's state after its time.

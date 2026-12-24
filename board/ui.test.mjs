@@ -33,7 +33,7 @@ const plain = (v) => JSON.parse(JSON.stringify(v));
 // (ui-progress-bar.js counted).
 const PAUSED = /<span class="it it-grey">(?:<span class="it it-current">)?<span class="it-i it-dot" aria-hidden="true"><\/span>(?:<\/span>|<span class="it-w">)paused<\/span>/g;
 // What a message marked ts waits on, counted from then.
-const waitingSince = (ts) => ui.counted('', 'waiting…', ts, '');
+const waitingSince = (ts) => ui.grayPulse('waiting…', ts);
 
 const openPR = { number: 7, url: 'https://github.com/o/repo/pull/7', state: 'OPEN', isDraft: false, status: 'open', checks: { state: 'pass' } };
 
@@ -864,7 +864,7 @@ test("an external session's message is styled apart from the owner's and the orc
   const msg = { ts: ago(1), who: 'external', by: 'External session · checkout fix', via: 'ask', kind: 'ask', text: 'Retry checkout', eventId: 'a1' };
   const html = ui.threadMessages([{ ...msg, state: 'waiting' }]);
   assert.match(html, /<div class="msg other"[^>]*>\s*<div class="who">External session · checkout fix<\/div>/);
-  assert.ok(html.includes(waitingSince(msg.ts)), 'it waits on pick-up as an ask does');
+  assert.ok(html.includes(ui.counted('', 'waiting…', msg.ts, '')), 'it waits on pick-up as an ask does, with no dot: the owner did not send it');
   assert.doesNotMatch(html, /msg love|msg claude|>You</);
 });
 
@@ -899,7 +899,8 @@ test("every sender's message is its name alone, the body, then a footer with its
 test("a Slack message reads waiting or thinking until its reply, which shows in the thread labelled Slack and who it answered", () => {
   const at = ago(2);
   const slack = { ts: at, who: 'love', via: 'slack', by: 'Pete', link: 'https://acme.slack.com/x', eventId: 'e2', kind: 'item-message', text: 'can you look at PR 7' };
-  assert.ok(ui.threadMessages([{ ...slack, state: 'waiting' }]).includes(waitingSince(at)));
+  // Pete's words, not the owner's, so no dot.
+  assert.ok(ui.threadMessages([{ ...slack, state: 'waiting' }]).includes(ui.counted('', 'waiting…', at, '')));
   assert.match(ui.threadMessages([{ ...slack, state: 'working', since: at }]), /thinking/);
   const replied = ui.threadMessages([{ ...slack, state: 'replied', reply: { at: ago(1), md: 'Posted the review.' } }]);
   const reply = replied.slice(replied.indexOf('reply-msg'));
@@ -1632,7 +1633,7 @@ test("an owner's message reads its time first in the footer, then sending… or 
   const dot = '<span>·</span>';
   const mine = (extra) => ({ ts: sent, who: 'love', via: 'site', kind: 'item-message', text: 'Fix it', eventId: 'e1', reply: null, state: 'waiting', ...extra });
   const queued = (extra) => ({ ts: sent, who: 'love', kind: 'item-message', text: 'Fix it', files: [], sendId: 's1', state: 'sending', ...extra });
-  assert.equal(foot(ui.threadMessages([queued()])), `<span>${at}</span>${dot}<span>sending…</span>`);
+  assert.equal(foot(ui.threadMessages([queued()])), `<span>${at}</span>${dot}${ui.grayPulse('sending…')}`);
   assert.equal(foot(ui.threadMessages([mine()])), `<span>${at}</span>${dot}${waitingSince(sent)}`);
   assert.equal(foot(ui.threadMessages([mine({ state: 'working', since: ago(1) })])), `<span>${at}</span>${dot}${ui.counted('thinking', 'thinking…', ago(1))}`);
   // A message the orchestrator answered keeps its time in the footer, alone.
@@ -1658,20 +1659,15 @@ test("a bare tap's line reads its words and time, then sending…, waiting… or
   const board = (extra) => ({ ts: sent, who: 'love', via: 'site', kind: 'prototype-request', text: 'Prototype requested', request: true, command: 'prototype', eventId: 'e1', reply: null, state: 'waiting', ...extra });
   assert.equal(words(ui.threadMessages([queued()])), `Prototype requested · ${at} · sending…`);
   assert.match(ui.threadMessages([queued()]), /<div class="msg status-line request" data-send="s1">/);
-  // The line spins while its tap sends, a lane change's included, once, in its mark's place; waiting for the host, not sent and sent draw no spinner.
-  assert.equal(ui.threadMessages([queued()]).match(/it-spinner/g).length, 1);
-  assert.match(ui.threadMessages([queued({ mark: 'Marked done', text: 'Marked done' })]), /it-spinner/);
-  for (const state of ['held', 'failed', 'waiting', 'answered']) assert.doesNotMatch(ui.threadMessages([queued({ state })]), /it-spinner/);
+  // The line keeps its own mark while its tap sends, with one pulsing dot before sending… and no spinner.
+  assert.equal(ui.threadMessages([queued()]).match(/it-pulse/g).length, 1);
+  assert.ok(ui.threadMessages([queued()]).includes(`<span class="mark" aria-hidden="true">${ui.MARK_ICONS['Prototype requested']}</span>`));
+  for (const state of ['sending', 'held', 'failed', 'waiting', 'answered']) assert.doesNotMatch(ui.threadMessages([queued({ state })]), /it-spinner/);
   assert.equal(words(ui.threadMessages([board()])), `Prototype requested · ${at} · waiting… (3h)`);
   assert.ok(ui.threadMessages([board({ state: 'working', since: ago(1) })]).includes(`· ${ui.esc(at)} · ${ui.counted('thinking', 'thinking…', ago(1))}`));
   assert.equal(words(ui.threadMessages([board({ state: 'answered' })])), `Prototype requested · ${at}`);
   // A Block, Unblock, Done, Reopen or bare Start's line is the board's own, which no session picks up.
   assert.equal(words(ui.threadMessages([{ ts: sent, who: 'love', kind: 'command', command: 'hold', request: true, mark: 'Blocked', text: 'Blocked until 3:00 PM' }])), `Blocked until 3:00 PM · ${at}`);
-  // docs/adr/2026-11-18-0500-a-sending-tap-spins-in-its-status-line.md: a tap's line spins in its mark's place only while it reads sending….
-  assert.ok(ui.threadMessages([queued()]).includes(`<span class="mark" aria-hidden="true">${ui.iconText('spinner', 'current', '')}</span>`));
-  assert.doesNotMatch(ui.threadMessages([queued({ state: 'held' })]), /it-spinner/);
-  assert.doesNotMatch(ui.threadMessages([queued({ state: 'failed' })]), /it-spinner/);
-  assert.doesNotMatch(ui.threadMessages([board()]), /it-spinner/);
   const failed = ui.threadMessages([queued({ state: 'failed' })]);
   assert.equal(words(failed), `Prototype requested · ${at} · not sent`);
   assert.match(failed, /<span class="not-sent">not sent<\/span><span class="send-again">/);
@@ -1927,7 +1923,7 @@ test("an ask in the New strip reads the owner's whole message, then whether it w
   const entryText = (html) => text(html.split('<div class="list">')[1]);
   // docs/adr/2026-11-15-0730-a-new-task-is-triaged-in-one-command-before-it-is-investigated.md: grey "waiting…", with no
   // dot, counting up from the ask, until the orchestrator picks the task up, then the blue "thinking…".
-  const triaging = '<span class="pickup-wait" data-since="[^"]+" data-word="waiting…">waiting…(?: \\([^)]+\\))?</span>';
+  const triaging = '<span class="pickup-wait gray-pulse" data-since="[^"]+" data-word="waiting…"><span class="it it-current"><span class="it-i it-pulse" aria-hidden="true"></span></span>waiting…(?: \\([^)]+\\))?</span>';
   assert.match(strip([ask({ state: 'waiting' })]), /<div class="new-msg md"><p>Fix &lt;it&gt;<br>and more<\/p><\/div>/);
   assert.match(strip([ask({ state: 'waiting' })]), new RegExp(triaging));
   assert.match(strip([ask({ state: 'working', edited: true })]), /<div class="new-line sub"><span class="new-time">[^<]+<\/span> · Edited · <span class="new-thinking"><span class="it it-current"><span class="it-i it-pulse" aria-hidden="true"><\/span><\/span>thinking…<\/span><\/div>/);
@@ -2465,7 +2461,7 @@ test('a builder status line, and an agent starting or finishing, reads as one li
     { ts: ago(1), who: 'love', via: 'site', kind: 'prototype-request', request: true, text: 'Prototype requested', eventId: 'p1', state: 'waiting', files: [] },
     { ts: ago(3), who: 'claude', kind: 'command', command: 'staged', request: true, mark: 'Marked as staged', text: 'Marked as staged', tone: 'orange', by: 'Dana Reyes' },
   ]);
-  assert.match(requests, new RegExp(`<div class="msg status-line request"><span class="mark" aria-hidden="true">${ui.MARK_ICONS['Grill requested']}</span>Grill requested <span class="muted">· [^<]+ · <span [^>]+>waiting… \\(2h\\)</span></span></div><div class="msg status-line request"><span class="mark" aria-hidden="true">${ui.MARK_ICONS['Prototype requested'].replace(/[.*+?()[\]]/g, '\\$&')}</span>Prototype requested <span class="muted">`));
+  assert.match(requests, new RegExp(`<div class="msg status-line request"><span class="mark" aria-hidden="true">${ui.MARK_ICONS['Grill requested']}</span>Grill requested <span class="muted">· [^<]+ · <span [^>]+><span class="it it-current"><span class="it-i it-pulse" aria-hidden="true"></span></span>waiting… \\(2h\\)</span></span></div><div class="msg status-line request"><span class="mark" aria-hidden="true">${ui.MARK_ICONS['Prototype requested'].replace(/[.*+?()[\]]/g, '\\$&')}</span>Prototype requested <span class="muted">`));
   assert.ok(requests.includes(`<div class="msg status-line request tone-orange"><span class="mark" aria-hidden="true">${ui.MARK_ICONS['Marked as staged']}</span>Marked as staged <span class="muted">· Dana Reyes · `));
   assert.doesNotMatch(requests, /class="who"|data-event/);
   assert.match(requests, /Marked as staged <span class="muted">· Dana Reyes · [^<]+<\/span><\/div>/);
@@ -4269,14 +4265,13 @@ test("a New ask the orchestrator wakes for reads waking up and deletes, with no 
 test("a message, a tap's line, a builder's calls, a board's question and a card the orchestrator wakes for read waking up, grey with a pulsing dot, from when the wait began, and waiting otherwise", () => {
   const sent = ago(3);
   const waking = ui.wakingUp(sent);
-  assert.match(waking, /^<span class="waking" data-since="[^"]+" data-word="waking up"><span class="it it-current"><span class="it-i it-pulse" aria-hidden="true"><\/span><\/span>waking up \(3h\)<\/span>$/);
-  assert.match(fs.readFileSync(new URL('./public/threads.css', import.meta.url), 'utf8'), /^\.waking, \.waking \.it-pulse \{ color: var\(--muted\); \}$/m);
+  assert.match(waking, /^<span class="gray-pulse" data-since="[^"]+" data-word="waking up"><span class="it it-current"><span class="it-i it-pulse" aria-hidden="true"><\/span><\/span>waking up \(3h\)<\/span>$/);
   const mine = (state) => ({ ts: sent, who: 'love', via: 'site', kind: 'item-message', text: 'Fix it', eventId: 'e1', reply: null, state });
   const tap = (state) => ({ ts: sent, who: 'love', via: 'site', kind: 'prototype-request', text: 'Prototype requested', request: true, command: 'prototype', eventId: 'e2', reply: null, state });
   const calls = (state) => ({ ts: sent, who: 'claude', kind: 'calls', calls: [{ text: 'a call' }], text: 'calls', verified: null, state });
   for (const line of [mine, tap, calls]) {
     assert.ok(ui.threadMessages([line('starting')]).includes(waking), line.name);
-    assert.ok(ui.threadMessages([line('waiting')]).includes(waitingSince(sent)), line.name);
+    assert.ok(ui.threadMessages([line('waiting')]).includes(line === calls ? ui.counted('', 'waiting…', sent, '') : waitingSince(sent)), line.name);
   }
   const question = (state) => ui.newStrip(ui.newEntries({ items: [], merges: [], boardAsks: [{ id: 'q1', sent, text: 'Why?', from: { words: '/other', link: '/other/' }, state }] }, {}));
   assert.ok(question('starting').includes(ui.wakingUp(sent, 'pickup-wait')));

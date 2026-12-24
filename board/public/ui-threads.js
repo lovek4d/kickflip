@@ -35,10 +35,11 @@
   // (docs/adr/2026-11-16-1600-owner-taps-wait-for-the-host-in-the-outbox.md). A bare tap's status line reads the same after its
   // time (docs/adr/2026-11-14-0530-every-reply-box-tap-shows-its-line-at-once-and-retries-in-place.md).
   const PICK_UP = {
-    sending: () => '<span>sending…</span>',
+    sending: () => globalThis.BoardUI.grayPulse('sending…'),
     held: () => '<span class="held">waiting for the host</span>',
     starting: (m) => globalThis.BoardUI.wakingUp(m.ts),
-    waiting: (m) => counted('', 'waiting…', m.ts, ''),
+    // The dot is for what the owner sent; a builder's calls, the board's lines and others' messages wait without it.
+    waiting: (m) => (m.who === 'love' && !copied(m) ?globalThis.BoardUI.grayPulse('waiting…', m.ts) : counted('', 'waiting…', m.ts, '')),
     working: (m) => counted('thinking', 'thinking…', m.since),
     failed: (m) => `<span class="not-sent">not sent</span>${sendAgain(m.sendId, 'Dismiss, its text back in the box')}`,
   };
@@ -53,8 +54,6 @@
   };
   const deletingLine = (d) => DELETING[d.state](d);
   // Where an owner's message or a New strip row the page hasn't sent yet (ui-cards.js newEntry) is, by its state.
-  // A tap's status line that is sending spins in its mark's place.
-  const SENDING_MARK = mark(globalThis.BoardUI.iconText('spinner', 'current', ''));
   const pickUp = (m) => PICK_UP[stateOf(m)]?.(m);
   // Every message's footer: its time, its own tags (via, Moved, Edited), the tap, and for the owner's own message where it is.
   const msgFooter = (m, tags) => {
@@ -162,7 +161,7 @@
   const dontSend = (r) => `<button type="button" class="link-text" data-recommend-dismiss="${esc(r.id)}">skip</button>`;
   const RECOMMEND_TAG = {
     open: (r, m) => `Private · ${sendTap(r, m, `send ${LINK_ARROW}`)} · ${dontSend(r)}`,
-    sending: () => 'Private · sending…',
+    sending: () => `Private · ${globalThis.BoardUI.grayPulse('sending…')}`,
     sent: (r) => `<a href="${esc(r.sent.url)}" target="_blank" rel="noopener">Sent to ${esc(VIA[r.source].slice(3))} ${LINK_ARROW}</a>`,
     failed: (r, m) => `Private · not sent · ${sendTap(r, m, 'Retry', true)} · ${dontSend(r)}`,
     gone: () => 'Private · not posted',
@@ -200,7 +199,7 @@
     : m.request && m.card ? statusLine(`request${tone(m)}`, statusMark(m.mark) + named(m, links), m.ts, { by: byOf(m, links, folded) })
     // A bare tap's line, the outbox's or its event's, carries where it is after its time, as a message's footer does; the
     // board's own lines (a Block's, a bare Start's) have no state, as no session picks them up.
-    : m.request ? statusLine(`request${tone(m)}`, (m.state === 'sending' ? SENDING_MARK : statusMark(m.mark || m.text)) + linkText(m.text, links), m.ts, { by: byOf(m, links, folded), after: m.state && PICK_UP[m.state]?.(m), sendId: m.sendId })
+    : m.request ? statusLine(`request${tone(m)}`, statusMark(m.mark || m.text) + linkText(m.text, links), m.ts, { by: byOf(m, links, folded), after: m.state && PICK_UP[m.state]?.(m), sendId: m.sendId })
     // docs/adr/2026-11-09-1200-the-board-writes-status-lines-and-only-the-orchestrator-writes-messages.md: the board's
     // own line, its kind's mark and words, red for a fault. One that tells of an open wait on the orchestrator carries
     // where that stands (domain.mjs markWaitStarts).

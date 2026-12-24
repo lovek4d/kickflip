@@ -646,7 +646,7 @@ BoardView.part((B) => {
     const { recommendSend: id, to, by, words } = b.dataset;
     const ask = `Send to ${to}\nIn reply to ${by ? `${by}’s message` : 'the message'}, as you:\n\n${words}`;
     if (!('retry' in b.dataset) && !(await B.confirm(ask, { ok: 'Send' }) && B.alive())) return;
-    if (b.isConnected) b.parentElement.textContent = 'Private · sending…';
+    if (b.isConnected) b.parentElement.innerHTML = `Private · ${globalThis.BoardUI.grayPulse('sending…')}`;
     try { await B.send('recommend-send', { key, id }); } catch (e) { B.failed(e); loadThread(key, { force: true }); }
   });
   // skip turns the reply down, with no confirm. The button waits until the board answers.
