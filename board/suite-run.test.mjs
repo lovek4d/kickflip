@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { HOST_BUSY, TEST_TURN, affectedRun, checksRun, failingOnBase, nodeTests, onCheckout, passTests, testArgs, testConcurrency, testTurn, untilHostEases } from './test-runs.mjs';
+import { HOST_BUSY, affectedRun, checksRun, failingOnBase, nodeTests, onCheckout, passTests, testArgs, testConcurrency, testTurn, untilHostEases } from './test-runs.mjs';
 import { machineFile } from '../shared/machine-gate.mjs';
 import { until } from '../shared/test-helpers.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
@@ -543,8 +543,7 @@ test("one land runs its tests at a time: a second waits for the first's run to e
   const report = { update: async (words, { busy }) => { steps.push(`line: ${words}${busy ? ', busy' : ''}`); first.release(); } };
   await testTurn('#2', async () => { steps.push('ran'); }, { say: (l) => steps.push(`said: ${l}`), report });
   await first.done;
-  assert.deepEqual(steps, [`said: ${TEST_TURN}`, `line: ${TEST_TURN}, busy`, 'ran']);
-  assert.equal(TEST_TURN, 'waiting: another land is running its tests');
+  assert.deepEqual(steps, ["said: waiting: next, after #1's tests", "line: waiting: next, after #1's tests, busy", 'ran']);
 });
 
 // A land's run that holds its turn until released; started resolves once it holds the turn.

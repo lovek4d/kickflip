@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { holdingTestSlot, moveQueuedLand } from './land-queue.mjs';
+import { moveQueuedLand } from './land-queue.mjs';
+import { holdingTurn } from './turn-line.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
 function home(t) {
@@ -16,13 +17,13 @@ const gate = () => { let open; const opened = new Promise((r) => { open = r; });
 // A run that holds its slot until its gate opens; started resolves once it holds the slot.
 function held(card, opts) {
   const started = gate(), release = gate();
-  const done = holdingTestSlot(card, async () => { started.open(); await release.opened; }, opts);
+  const done = holdingTurn(card, async () => { started.open(); await release.opened; }, opts);
   return { started: started.opened, release: release.open, done };
 }
 // A run that waits for a slot; waits resolves with the card it waits for.
 function waiting(card, opts, order) {
   const waits = gate();
-  const done = holdingTestSlot(card, async () => { order?.push(card); }, { ...opts, onWait: (who) => waits.open(who) });
+  const done = holdingTurn(card, async () => { order?.push(card); }, { ...opts, onWait: (who) => waits.open(who) });
   return { waits: waits.opened, done };
 }
 
@@ -118,7 +119,7 @@ test("a bump moves a waiting hand-back's test run and counts only the lands it m
 test('asks that arrive together never take more turns than there are', async (t) => {
   home(t);
   let running = 0;
-  await Promise.all(Array.from({ length: 6 }, (_, i) => holdingTestSlot(`#${i}`, async () => {
+  await Promise.all(Array.from({ length: 6 }, (_, i) => holdingTurn(`#${i}`, async () => {
     assert.equal(++running, 1);
     await new Promise(setImmediate);
     running--;
@@ -131,7 +132,7 @@ test('a slot held by a process that is gone is taken over', async (t) => {
   fs.mkdirSync(running, { recursive: true });
   fs.writeFileSync(path.join(running, `000000000000001-000000-${2 ** 22 + 1}`), JSON.stringify({ card: '#9' }));
   let ran = false;
-  await holdingTestSlot('#5', async () => { ran = true; });
+  await holdingTurn('#5', async () => { ran = true; });
   assert.equal(ran, true);
   assert.deepEqual(fs.readdirSync(running), []);
 });
@@ -142,10 +143,10 @@ test('a test run says its wait is over once it holds a slot, and says nothing wh
   const said = [];
   const first = held('#1');
   await first.started;
-  const second = holdingTestSlot('#2', async () => { said.push('ran'); }, { onWait: () => { said.push('wait'); first.release(); }, onTurn: () => said.push('turn') });
+  const second = holdingTurn('#2', async () => { said.push('ran'); }, { onWait: () => { said.push('wait'); first.release(); }, onTurn: () => said.push('turn') });
   await Promise.all([first.done, second]);
   assert.deepEqual(said, ['wait', 'turn', 'ran']);
-  await holdingTestSlot('#3', async () => { said.push('ran again'); }, { onTurn: () => said.push('turn again') });
+  await holdingTurn('#3', async () => { said.push('ran again'); }, { onTurn: () => said.push('turn again') });
   assert.deepEqual(said, ['wait', 'turn', 'ran', 'ran again']);
 });
 

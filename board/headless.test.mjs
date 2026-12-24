@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { once } from 'node:events';
 import { eventLog, freePorts } from '../shared/test-helpers.mjs';
 import { startBoard } from '../shared/start-board.mjs';
-import { builderBrief, helperBrief, landerBrief, plannerBrief, rebaseBrief, visualBrief, VISUAL_SHELL } from './agent-briefs.mjs';
+import { builderBrief, helperBrief, landerBrief, plannerBrief, readerBrief, rebaseBrief, visualBrief, VISUAL_SHELL } from './agent-briefs.mjs';
 import { stopAgents, agentMayRun, CONTEXT_CAP, handoffLines, landByBuilder, resumeChoice } from './headless.mjs';
 import { sessionState } from '../shared/run-log.mjs';
 import * as runs from './runs.mjs';
@@ -1944,6 +1944,12 @@ test("a builder's brief says a timing taken while the host is busy is provisiona
   const brief = builderBrief(card);
   assert.ok(brief.includes('while the host is busy') && brief.includes('is provisional'), 'the brief marks a busy-host timing provisional');
   assert.ok(brief.includes('"Provisional: <timing>, taken while the host was busy"'), 'and gives the call its words');
+});
+
+// [One heavy job runs at a time on the host](../docs/adr/2026-12-24-0130-one-heavy-job-runs-at-a-time-on-the-host.md)
+test("a builder's, a planner's and a reader's brief run heavy commands in the host's line", () => {
+  const planner = /** @type {any} */ ({ ...card, kind: 'grill', repo: '/r/shop' });
+  for (const brief of [builderBrief(card), plannerBrief(planner), readerBrief({ ...planner, agent: 'reader' })]) assert.match(brief, /turn -- <command>`, a benchmark with --quiet/);
 });
 
 test('a grill and a prototype planner brief tell the planner a question and its options stand alone, its visual or prototype carried as url', () => {

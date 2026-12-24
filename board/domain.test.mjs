@@ -3772,6 +3772,10 @@ test("a merging card's Next names its newest wait only while that wait is on", a
   assert.equal(next([wait]), 'Merging · waiting for #210 to land');
   assert.equal(next([{ ...wait, over: true }]), 'Merging');
   assert.equal(next([{ ...wait, pid: gone }]), 'Merging');
+  // A test wait reads the last place it moved to.
+  const testWait = { ...wait, line: 'test-waiting', text: "Waiting to test: 2nd in line, after T-9's tests", waitFor: "2nd in line, after T-9's tests" };
+  const move = { ts: '2026-11-04T11:01:00Z', who: 'claude', kind: 'status', phase: 'landing', live: true, text: "Landing: waiting: next, after T-8's tests", waitFor: "next, after T-8's tests" };
+  assert.equal(next([testWait, move]), "Merging · waiting to test: next, after T-8's tests");
 });
 
 // docs/adr/2026-10-30-1309-an-unstarted-card-waits-on-its-questions-in-todo.md
@@ -3788,11 +3792,11 @@ test("a landing card's live line names an open test or land wait with its age, o
   const gone = spawnSync(process.execPath, ['-e', '']).pid;
   const agents = { A1: { main: { kind: 'claude', started: '2026-11-18T10:00:00.000Z' } } };
   const landing = { ts: '2026-11-18T10:10:00.000Z', who: 'claude', kind: 'status', phase: 'landing', text: 'Landing: rebasing onto main and landing' };
-  const testWait = { ts: '2026-11-18T10:10:01.000Z', who: 'claude', kind: 'hub', line: 'test-waiting', text: 'Waiting to test: #1068 is testing first', waitFor: '#1068', pid: process.pid };
+  const testWait = { ts: '2026-11-18T10:10:01.000Z', who: 'claude', kind: 'hub', line: 'test-waiting', text: "Waiting to test: next, after #1068's tests", waitFor: "next, after #1068's tests", pid: process.pid };
   const taking = { ts: '2026-11-18T10:10:15.000Z', who: 'claude', kind: 'status', phase: 'landing', text: 'Landing: taking up the verified build' };
   const builder = (lines) => board({ now: Date.parse('2026-11-18T10:16:00.000Z'), agents, threads: { 'w/A1': lines } }).items.find((i) => i.key === 'w/A1').builder;
   const read = (b) => [b.words, b.at, b.word ?? null, b.phase, Boolean(b.failed)];
-  assert.deepEqual(read(builder([landing, testWait, taking])), ['Waiting to test · #1068 is testing first', testWait.ts, 'Waiting to test', 'landing', false],
+  assert.deepEqual(read(builder([landing, testWait, taking])), ["Waiting to test · next, after #1068's tests", testWait.ts, 'Waiting to test', 'landing', false],
     "the lander's line taking up the build doesn't hide the wait, and the wait's age counts from when it began");
   assert.deepEqual(read(builder([landing, { ...testWait, over: true }, taking])), ['Landing · taking up the verified build', taking.ts, null, 'landing', false]);
   assert.equal(builder([landing, { ...testWait, pid: gone }]).word, undefined, "a wait whose land is gone is over");
@@ -3800,7 +3804,11 @@ test("a landing card's live line names an open test or land wait with its age, o
   const landWait = { ts: '2026-11-18T10:15:00.000Z', who: 'claude', kind: 'hub', line: 'land-waiting', text: 'Waiting for #12 to land', waitFor: '#12', pid: process.pid };
   assert.deepEqual(read(builder([landing, testWait, landWait])), ['Waiting to land · #12 lands first', landWait.ts, 'Waiting to land', 'landing', false]);
   // A retry's wait says so.
-  assert.deepEqual(read(builder([landing, { ...testWait, retry: true }])), ['Retrying: waiting to test · #1068 is testing first', testWait.ts, 'Retrying', 'landing', false]);
+  assert.deepEqual(read(builder([landing, { ...testWait, retry: true }])), ["Retrying: waiting to test · next, after #1068's tests", testWait.ts, 'Retrying', 'landing', false]);
+  // One that moved reads its last place, aged from when it began, and nothing of the move once it is over.
+  const move = { ts: '2026-11-18T10:11:00.000Z', who: 'claude', kind: 'status', phase: 'landing', live: true, text: "Landing: waiting: next, after #1070's tests", waitFor: "next, after #1070's tests" };
+  assert.deepEqual(read(builder([landing, testWait, move])), ["Waiting to test · next, after #1070's tests", testWait.ts, 'Waiting to test', 'landing', false]);
+  assert.deepEqual(read(builder([landing, { ...testWait, over: true }, move])), ['Landing · rebasing onto main and landing', landing.ts, null, 'landing', false]);
   // A planner's run reads no land wait.
   const planning = board({ now: Date.parse('2026-11-18T10:16:00.000Z'), agents: { A1: { main: { kind: 'grill', started: '2026-11-18T10:00:00.000Z' } } }, threads: { 'w/A1': [testWait] } }).items.find((i) => i.key === 'w/A1').builder;
   assert.equal(planning.word, undefined);

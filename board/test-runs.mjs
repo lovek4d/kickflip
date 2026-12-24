@@ -15,7 +15,7 @@ import { affectedTests, checkTests, ownTests } from './affected.mjs';
 import { sweepOrphanChromes } from '../shared/chrome.mjs';
 import { deadRunDirs, hostTmpEnv, isDeadRunDir, makeRunDir } from '../shared/run-dir.mjs';
 import { readMachineState } from '../shared/machine-gate.mjs';
-import { holdingTestSlot } from './land-queue.mjs';
+import { besideTheLine, holdingTurn, turnEnv } from './turn-line.mjs';
 import { testSuiteArgv } from './background.mjs';
 import { buildScriptError, scriptFileOf, scriptHomeOf } from './build-script.mjs';
 import { withinLimit } from './test-watch.mjs';
@@ -164,7 +164,7 @@ export function killGroup(pgid) {
 /** @param {string[]} argv @param {{cwd: string, env: any, watch?: import('./test-watch.mjs').Watch, running: () => string[], times?: () => Record<string, number>}} opts */
 function inGroup(argv, { cwd, env, watch, running, times = () => ({}) }) {
   const [wrapper, ...wrapped] = testSuiteArgv(argv, { normal: readTestsNormalPriority(), atLaunchPriority: process.env.KICKFLIP_TEST_AT_LAUNCH_PRIORITY === '1' });
-  const child = spawn(wrapper, wrapped, { cwd, env, detached: true });
+  const child = spawn(wrapper, wrapped, { cwd, env: { ...env, ...turnEnv() }, detached: true });
   child.once('exit', () => killGroup(child.pid));
   const run = { pid: child.pid, stdout: '', stderr: '', both: '', left: null };
   let ended = false;
@@ -365,18 +365,17 @@ export async function untilHostEases({ say = console.log, report, wait = sleep, 
 }
 
 // [Every test run on the host waits in one line](../docs/adr/2026-12-22-0420-every-test-run-on-the-host-waits-in-one-line.md)
-// [One test suite runs at a time on the host](../docs/adr/2026-12-22-0555-one-test-suite-runs-at-a-time-on-the-host.md)
-// The one way a land, a hand-back, a PR push and the nightly suite get the turn to run tests on the host: fn runs holding
-// the host's one test slot (land-queue.mjs holdingTestSlot, whose ask, the card's place in the line, the rest of the
-// options is). Without an onWait of its own the first wait says TEST_TURN, to say and to report's live line. fn never
-// asks for a second turn, which would wait on itself.
-export const TEST_TURN = 'waiting: another land is running its tests';
+// [One heavy job runs at a time on the host](../docs/adr/2026-12-24-0130-one-heavy-job-runs-at-a-time-on-the-host.md)
+// The one way a land, a hand-back, a PR push, a repo's own test script and the nightly suite get the turn to run tests
+// on the host: fn runs holding the host's turn (turn-line.mjs holdingTurn, whose ask, the card's place in the line, the
+// rest of the options is). outside: they are a change's own few test files, which take no turn and wait only for a
+// benchmark (besideTheLine). Without an onWait of its own each wait, and each change of the card's place, is said, to
+// say and to report's live line.
 /** @param {string} card @param {() => any} fn
- *  @param {{say?: any, report?: any, onWait?: any, onTurn?: any, asked?: number, site?: any, key?: any, first?: any, check?: boolean, blocked?: boolean, signal?: AbortSignal}} [opts] */
-export function testTurn(card, fn, { say = console.log, report, onWait, ...ask } = {}) {
-  let told;
-  const tell = () => (told ??= Promise.all([say(TEST_TURN), report?.update(TEST_TURN, { busy: true })]));
-  return holdingTestSlot(card, fn, { onWait: onWait ?? tell, ...ask });
+ *  @param {{say?: any, report?: any, onWait?: any, onTurn?: any, asked?: number, site?: any, key?: any, first?: any, check?: boolean, blocked?: boolean, kind?: string, outside?: boolean, signal?: AbortSignal}} [opts] */
+export function testTurn(card, fn, { say = console.log, report, onWait, outside = false, ...ask } = {}) {
+  const tell = (_, words) => Promise.all([say(`waiting: ${words}`), report?.update(`waiting: ${words}`, { busy: true })]);
+  return (outside ? besideTheLine : holdingTurn)(card, fn, { onWait: onWait ?? tell, ...ask });
 }
 
 // What became of a run stopped past its time limit, in a refusal's and the nightly's words, from its result's hung.

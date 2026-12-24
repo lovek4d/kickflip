@@ -43,7 +43,7 @@ import { implementAsk, startOf } from './ask-start.mjs';
 export { implementAsk };
 import { checkingSince, handedBackAt, landRests, landRound, landUnderWay, newestBuild, unverifiedCalls } from './land-records.mjs';
 import { openLand, readLand } from './land-state.mjs';
-import { landingOf } from './landing-line.mjs';
+import { atLastPlace, byTime, isMove, landingOf } from './landing-line.mjs';
 import { LAND_HOLDS, landWait, shownLand } from './land-step.mjs';
 import { reviewed, mergeOwed, stepsOwed, mergeAnywayOf } from './merge-wait.mjs';
 import { fixesDue, redOf } from './ci-fix.mjs';
@@ -337,12 +337,13 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
   // A PR's merge is stored while it runs (merge-card.mjs).
   const merging = lane !== 'done' && Boolean(it.merging) || waitsOn === 'merge' && Boolean(tappedAt) && tappedAt > lastClaudeAt;
   // docs/adr/2026-11-04-2320-a-merge-tap-waits-its-turn-to-land.md: a tap queued behind another land says so in a status line.
-  const lastStatus = thread.filter((m) => (m.kind === 'status' || m.kind === HUB) && String(m.ts) > String(tappedAt) && !waitsEnded.has(m.ts)).sort((a, b) => String(a.ts).localeCompare(String(b.ts))).at(-1);
-  const mergingNext = WAIT_LINES.includes(lastStatus?.line) ? `${OWNER_MERGE_NEXT.merging} · ${lastStatus.text[0].toLowerCase()}${lastStatus.text.slice(1)}` : OWNER_MERGE_NEXT.merging;
+  const lastStatus = thread.filter((m) => (m.kind === 'status' || m.kind === HUB) && String(m.ts) > String(tappedAt) && !waitsEnded.has(m.ts) && !isMove(m)).sort(byTime).at(-1);
+  const waits = WAIT_LINES.includes(lastStatus?.line) && atLastPlace(lastStatus, thread).text;
+  const mergingNext = waits ? `${OWNER_MERGE_NEXT.merging} · ${waits[0].toLowerCase()}${waits.slice(1)}` : OWNER_MERGE_NEXT.merging;
   // A refused Build tap: its reason stays on a Todo card while its line is newest
   // (docs/adr/2026-11-03-0219-a-build-tap-starts-the-build-in-the-board-server.md). A hold is no refusal
   // (docs/adr/2026-11-16-0500-a-refused-start-returns-the-card-to-ready.md).
-  const newest = thread.filter((m) => !['status', MOVE].includes(m.kind)).sort((a, b) => String(a.ts).localeCompare(String(b.ts))).at(-1);
+  const newest = thread.filter((m) => !['status', MOVE].includes(m.kind)).sort(byTime).at(-1);
   const refusal = lane === 'todo' && newest?.line === BUILD_REFUSED && !newest.hold ? oneLineOf(newest) : null;
   const refusedAt = refusal ? newest.ts : null;
   // When the card last came into In Progress: its reopening, else its latest build agent's start.
@@ -785,7 +786,7 @@ function builderOf(agents, stored, lines = [], now, movedAt = null, alive = null
   // posts no closing line, and its last progress line no longer stands.
   const runs = new Set(running.map((a) => a.started));
   // A denial's red line (denials.mjs recordDenial) is no progress.
-  const line = lines.filter((m) => m.kind === 'status' && !m.fault && (m.run === undefined ? String(m.ts) >= since : runs.has(m.run)) && (planner || !m.planner)).sort((a, b) => String(a.ts).localeCompare(String(b.ts))).pop();
+  const line = lines.filter((m) => m.kind === 'status' && !m.fault && !isMove(m) && (m.run === undefined ? String(m.ts) >= since : runs.has(m.run)) && (planner || !m.planner)).sort(byTime).pop();
   // A helper runs on Claude, and the card's own run names its kind while one runs.
   const own = running.filter((a) => a.kind !== HELPER).at(-1);
   const kind = running.some((a) => a.kind === BUILDER_KIND.install) ? BUILDER_KIND.install : own ? providerOf(own.kind) : 'claude';

@@ -1903,10 +1903,10 @@ test('try forwards only the board route and key over loopback, returning hub sta
     const linesBefore = tapLines().length;
     assert.equal((await post({ key: 't/A1' })).status, 202);
     assert.deepEqual(tapLines().slice(linesBefore), [['Build started', 'love']]);
-    assert.deepEqual(seen[0].slice(0, 2), ['/_hub/build', { route: 'own-route', key: 't/A1' }]);
+    assert.deepEqual(seen[0].slice(0, 2), ['/_hub/build', { route: 'own-route', key: 't/A1', tap: true }]);
     assert.equal(seen[0][2]['x-forwarded-host'], undefined);
     assert.equal((await post({ key: 'main' })).status, 202);
-    assert.deepEqual(seen[1].slice(0, 2), ['/_hub/build', { route: 'own-route', key: 'main' }]);
+    assert.deepEqual(seen[1].slice(0, 2), ['/_hub/build', { route: 'own-route', key: 'main', tap: true }]);
     fs.mkdirSync(path.join(site, 'data/try'), { recursive: true });
     refuse = true;
     const refusal = await post({ key: 't/A1' });

@@ -17,13 +17,14 @@ import { QUESTION_COMMANDS } from './question-commands.mjs';
 import { REPORT_COMMANDS } from './report-commands.mjs';
 import { SLACK_COMMANDS } from './slack-commands.mjs';
 import { THREAD_COMMANDS } from './thread-commands.mjs';
+import { TURN_COMMANDS } from './turn-commands.mjs';
 
 export { UsageError };
 
 // An alias (install, artifact add) is the record of the command it names.
 /** @type {Record<string, import('./command-record.mjs').Command>} */
 export const COMMANDS = {
-  ...THREAD_COMMANDS, ...QUESTION_COMMANDS, ...ITEM_COMMANDS, ...BUILDER_COMMANDS, ...LAND_COMMANDS,
+  ...THREAD_COMMANDS, ...QUESTION_COMMANDS, ...ITEM_COMMANDS, ...BUILDER_COMMANDS, ...LAND_COMMANDS, ...TURN_COMMANDS,
   ...PR_COMMANDS, ...SLACK_COMMANDS, ...BOARD_COMMANDS, ...REPORT_COMMANDS,
 };
 // Each command once, by the name it was declared under: → [name, record]

@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { atOnce, unreadable } from '../shared/test-helpers.mjs';
@@ -20,6 +21,8 @@ import { testTurn } from './test-runs.mjs';
 import { placeIn } from './cards.mjs';
 import { endLand, landTo } from './land-moves.mjs';
 import { dropLand } from './land-state.mjs';
+import { landingOf } from './landing-line.mjs';
+import { holdingTurn, runningNow, waitingNow } from './turn-line.mjs';
 import { readRecord, restartLander, markStopped, revive, tick } from './runs.mjs';
 import { LANDERS, REBASES, saveRun, TRACKED } from './run-files.mjs';
 import { outsideData, readSnapshot } from './snapshot.mjs';
@@ -196,8 +199,10 @@ for (const [how, { cancel, says }] of Object.entries(CANCELS)) {
     await built(repo);
     const tip = git(repo, 'rev-parse', 'me/orch/a1');
     let left, tested = false;
+    // The land is no part of #9's turn, which #9's own commands are inside.
+    const apart = AsyncLocalStorage.snapshot();
     const r = await testTurn('#9', async () => {
-      const landing = finishWith(passing(() => { tested = true; }));
+      const landing = apart(() => finishWith(passing(() => { tested = true; })));
       const waits = Promise.withResolvers();
       const { renameSync } = fs;
       const mocked = t.mock.method(fs, 'renameSync', (from, to) => {
@@ -215,6 +220,44 @@ for (const [how, { cancel, says }] of Object.entries(CANCELS)) {
     assert.deepEqual(threadOf().filter((m) => ['land-cancelled', 'land-failed', 'tests-stopped'].includes(m.line)).map((m) => m.text), [says]);
   });
 }
+
+// [One heavy job runs at a time on the host](../docs/adr/2026-12-24-0130-one-heavy-job-runs-at-a-time-on-the-host.md)
+test("a land's wait that moves three times is one thread line, and its live status names the last place", async (t) => {
+  onHome(t);
+  await built(scratchRepo());
+  const gate = () => /** @type {PromiseWithResolvers<void>} */ (Promise.withResolvers());
+  const began = gate();
+  const over = gate();
+  const holder = holdingTurn('T-9', () => { began.resolve(); return over.promise; });
+  await began.promise;
+  // Three bumped entries ahead of the land, each of which leaves the line once the land waits right behind it.
+  const leaves = new Map();
+  const ahead = [];
+  for (const card of ['T-1', 'T-2', 'T-3']) {
+    const waits = gate();
+    const words = new AbortController();
+    ahead.push(assert.rejects(holdingTurn(card, () => assert.fail(`${card} never runs`), { first: true, signal: words.signal, onWait: () => waits.resolve() })));
+    await waits.promise;
+    leaves.set(waitingNow().at(-1).ticket, () => words.abort(new Error('left')));
+  }
+  let status;
+  leaves.set(runningNow()[0].ticket, () => { status = landingOf(threadOf(), null, null); over.resolve(); });
+  // An entry that waits watches the one it is behind, then its own.
+  const { watch } = fs;
+  let behind = null;
+  t.mock.method(fs, 'watch', (file, ...rest) => {
+    const ticket = path.basename(String(file));
+    if (waitingNow().find((e) => e.key === 'w/A1')?.ticket === ticket) leaves.get(behind)?.();
+    behind = ticket;
+    return watch(file, ...rest);
+  });
+  const r = await finishWith(passing());
+  assert.equal(r.code, 0, r.err);
+  await Promise.all([holder, ...ahead]);
+  assert.deepEqual(threadOf().filter((m) => m.line === 'test-waiting').map((m) => m.text), ["Waiting to test: 4th in line, after T-3's tests"]);
+  assert.deepEqual(threadOf().filter((m) => m.live && m.waitFor).map((m) => m.waitFor), ["3rd in line, after T-2's tests", "2nd in line, after T-1's tests", "next, after T-9's tests"]);
+  assert.equal(status.words, "Waiting to test · next, after T-9's tests");
+});
 
 test("two lands failing at once on the same red main file main's fix once, and both wait on it", async (t) => {
   onHome(t);

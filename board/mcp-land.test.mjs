@@ -141,6 +141,22 @@ test('a test run past the hand-off says to call again, and the same call joins i
   assert.ok(!fs.existsSync(unused.landed), 'the same call started no second run');
 });
 
+// [One heavy job runs at a time on the host](../docs/adr/2026-12-24-0130-one-heavy-job-runs-at-a-time-on-the-host.md)
+test('a turn call runs its command past --, hands off as a test does, and needs the folder it runs in', async (t) => {
+  fresh();
+  const slow = lander(t, 'slowturn', { held: true });
+  const turn = (command) => callOf('turn', { dir: '/tree', quiet: true, command });
+  const first = await inLander(board, turn(['node', 'bench.mjs', '--fast']), { cmd: slow.cmd, handoff: now });
+  assert.match(first.text, /^turn runs on as its own process .*Call turn again/);
+  const other = lander(t, 'otherturn');
+  await inLander(board, turn(['node', 'other.mjs', '--now']), { cmd: other.cmd, handoff: never });
+  assert.equal(fs.readFileSync(other.landed, 'utf8'), '--site mcpland turn --dir /tree --quiet -- node other.mjs --now');
+  const again = inLander(board, turn(['node', 'bench.mjs', '--fast']), { cmd: other.cmd, handoff: never });
+  slow.end('land');
+  assert.match((await again).text, /already going when you called/);
+  assert.deepEqual((await inLander(board, callOf('turn', { command: ['node'] }))).ok, false);
+});
+
 test('a failing test run answers as the CLI does, and one killed past the hand-off leaves no fault line', async (t) => {
   fresh();
   const failing = lander(t, 'failing', { held: true });

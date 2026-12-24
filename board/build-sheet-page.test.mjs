@@ -147,7 +147,15 @@ for (const [width, height] of [[390, 844], [1280, 900]]) for (const kind of ['we
       let at = await reach((p) => p.posts.length === 1 || p.confirm);
       assert.deepEqual([at.posts, at.confirm], [['/api/try'], null], 'one tap starts it, with no question');
 
-      await show({ state: 'running', since: 's1' }, LOG);
+      await show({ state: 'running', since: 's0', waits: "next, after T-9's tests" }, '');
+      assert.deepEqual((await reach((p) => p.button[0] === 'Waiting…')).button, ['Waiting…', 'notice', false]);
+      await press(BUTTON);
+      at = await reach((p) => p.open && p.note);
+      assert.deepEqual([at.note, at.foot.map((b) => [b.text, b.off])], ["Next, after T-9's tests.", [['Kill', false], [open, true]]], 'a waiting build says behind what, and can be killed');
+      await shot('1-waiting');
+      await ev("document.querySelector('#buildSheet').close()");
+
+      await show({ state: 'running', since: 's1', waits: undefined }, LOG);
       assert.deepEqual((await reach((p) => p.button[0] === 'Building…')).button, ['Building…', 'notice', true]);
       await press(BUTTON);
       at = await reach((p) => p.open && p.scrolls && p.end <= 1);

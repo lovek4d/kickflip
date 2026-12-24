@@ -91,7 +91,7 @@ export const HUB_LINES = {
   'builder-stopped': { tone: 'grey', mark: HELD, text: () => 'Stopped its builder' },
   'land-waiting': { tone: 'orange', mark: HELD, text: ({ card }) => say('Waiting for ', card, ' to land') },
   // retry: the card's newest test run was its land's and failed (landRetry), so this wait is the land's retry.
-  'test-waiting': { tone: 'orange', mark: HELD, text: ({ card, retry }) => say(retry ? 'Retrying: waiting to test, ' : 'Waiting to test: ', card, ' is testing first'), longest: { retry: true } },
+  'test-waiting': { tone: 'orange', mark: HELD, text: ({ place, retry }) => say(retry ? 'Retrying: waiting to test, ' : 'Waiting to test: ', place), longest: { retry: true, place: "12th in line, after the nightly suite's tests" } },
   // [Each repo's test time limit adjusts itself](../docs/adr/2026-12-22-0700-each-repos-test-time-limit-adjusts-itself.md):
   // a task's run past the limit, open with the owner's Stop until it ends, and what became of it (test-watch.mjs).
   'tests-past-limit': { tone: 'orange', mark: HELD, text: ({ minutes }) => `Tests past their ${minutes} minute limit, still running: orchestrator asked`, longest: { minutes: 1000 } },

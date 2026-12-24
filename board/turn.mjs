@@ -1,0 +1,221 @@
+// [One heavy job runs at a time on the host](../docs/adr/2026-12-24-0130-one-heavy-job-runs-at-a-time-on-the-host.md)
+// The `turn` commands (turn-commands.mjs): a command run in the host's one line (turn-line.mjs), the line as it stands,
+// and what an orchestrator may do to it: move an entry, start one beside the holder, stop the holder.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import * as store from './store.mjs';
+import { actorNow } from './actor.mjs';
+import { BoardError } from './checks.mjs';
+import { orchestratorDid } from './domain.mjs';
+import { stopRuns } from './headless.mjs';
+import { isBumped, pidLines, startsBy } from './runs.mjs';
+import { lengthWords } from './test-limits.mjs';
+import { BENCHMARK, holderOf, holdingTurn, lineLocked, markStopped, nameOf, placeEntry, runningNow, startNow, turnEnv, waitingEntry, waitingNow } from './turn-line.mjs';
+import { STOPPED, watchWords } from './words-watch.mjs';
+import { hubAudit, readAudit } from '../shared/audit.mjs';
+import { ps as livePs } from '../hub/live.mjs';
+
+/** @returns {never} */
+const fail = (message) => { throw new BoardError(message); };
+const failWith = (message, exitCode) => Object.assign(new BoardError(message), { exitCode });
+const clock = (ms) => new Date(ms).toLocaleTimeString('en-US');
+const span = (ms) => lengthWords(ms / 1000);
+
+// The checkout dir is in, or dir itself outside one.
+function checkoutOf(dir) {
+  for (let at = dir; at !== path.dirname(at); at = path.dirname(at)) if (fs.existsSync(path.join(at, '.git'))) return at;
+  return dir;
+}
+
+// The task a command run in checkout is for: the task of the agent that runs it, else the one whose open build keeps the
+// checkout. say writes its waits on the task's live line, as a test run's are. → {key: null} with none
+async function taskOf(site, checkout) {
+  if (!site) return { key: null, name: path.basename(checkout) };
+  const building = await store.cardOfWorktree(site, checkout);
+  const run = actorNow().run;
+  const key = run?.key ?? building;
+  if (!key) return { key: null, name: path.basename(checkout) };
+  const report = await store.testReport(site, key, key === building ? { phase: 'building' } : { agent: run.agent });
+  return { key, name: await store.cardName(site, key), say: (words) => report.update(words, { busy: true }), first: await isBumped(site, key) };
+}
+
+const SIGNALS = /** @type {NodeJS.Signals[]} */ (['SIGINT', 'SIGTERM', 'SIGHUP']);
+// argv run in dir with this process's own output, in a process group of its own, which a stop, a signal to this process
+// or signal's abort ends. One word alone is a shell's line, so it can hold a pipe. → {code, began, ended}
+async function runCommand(argv, dir, turn, signal) {
+  const [cmd, ...args] = argv.length === 1 ? ['/bin/sh', '-c', argv[0]] : argv;
+  const began = Date.now();
+  // Detached, it is no terminal's foreground group, so it can't read one.
+  const child = spawn(cmd, args, { cwd: dir, env: { ...process.env, ...turnEnv() }, detached: true, stdio: [process.stdin.isTTY ? 'ignore' : 'inherit', 'inherit', 'inherit'] });
+  const ended = new Promise((resolve, reject) => {
+    child.once('error', (e) => reject(new BoardError(`${cmd} couldn't start: ${e.message}`)));
+    child.once('exit', (code, by) => resolve(by ? 128 + os.constants.signals[by] : code));
+  });
+  const pass = (sent) => { try { process.kill(-child.pid, sent); } catch {} };
+  const stop = () => stopRuns([child.pid]);
+  for (const sent of SIGNALS) process.on(sent, pass);
+  signal?.addEventListener('abort', stop);
+  try {
+    if (child.pid) await turn.leads(child.pid);
+    if (signal?.aborted) await stop();
+    const code = await ended;
+    return { code, began, ended: Date.now() };
+  } finally {
+    for (const sent of SIGNALS) process.off(sent, pass);
+    signal?.removeEventListener('abort', stop);
+  }
+}
+
+// What stopped a command for new words exits with, sysexits' EX_TEMPFAIL: run it again later.
+const AGAIN = 75;
+// `turn -- <command>`: argv run holding the host's turn, its output and exit code its own; this command's lines go to
+// stderr. quiet: a benchmark, whose last line says whether it ran alone. now: beside whatever holds the turn. New words
+// for the build in dir's checkout end it, waiting or running, as they end its `board test`.
+/** @param {any} site @param {string[]} argv @param {{dir?: string, quiet?: boolean, now?: boolean}} flags */
+export async function runInTurn(site, argv, { dir: at = '.', quiet = false, now = false }) {
+  const dir = path.resolve(at);
+  const checkout = checkoutOf(dir);
+  const task = await taskOf(site, checkout);
+  const words = task.key ? watchWords(site, task.key, checkout) : null;
+  const signal = words?.signal;
+  const say = async (line) => { await task.say?.(line); console.error(line); };
+  let facts;
+  try {
+    const { code, began, ended } = await holdingTurn(task.name, async (turn) => {
+      const ran = await runCommand(argv, dir, turn, signal);
+      facts = turn.facts();
+      return ran;
+    }, {
+      site, key: task.key, first: task.first, check: true, kind: quiet ? BENCHMARK : 'command', now, command: argv.join(' '), dir, signal,
+      onWait: (_, place) => say(`waiting: ${place}`), onTurn: () => (signal?.aborted ? undefined : say('its turn came, running its command')),
+    });
+    signal?.throwIfAborted();
+    if (facts.stopped) throw failWith(`stopped by ${facts.stopped.by}: ${facts.stopped.why}`, code || 1);
+    if (quiet) {
+      const times = `${clock(began)} to ${clock(ended)}, ${span(ended - began)}`;
+      console.error(facts.near?.length ? `not alone, so its numbers may be off: ${[...new Set(facts.near)].join(', ')} ran beside it (${times})` : `ran alone, ${times}`);
+    }
+    if (code) throw failWith(`the command exited ${code}`, code);
+  } catch (e) {
+    if (!signal?.aborted || e !== signal.reason) throw e;
+    throw failWith(`${STOPPED}. They print after this command, or on your next builder progress. Take them in, then run it again.`, AGAIN);
+  } finally { await words?.end(); }
+}
+
+const boardOf = ({ site }) => (site ? ` on /${path.basename(site)}` : '');
+/** @param {{command?: string | null}} entry */
+const commandWords = ({ command }) =>(command ? `: ${command}` : '');
+// `turn` alone: what holds the turn and since when, what runs beside it, then the line in its order.
+export function lineLines(now = Date.now()) {
+  const running = runningNow({ peek: true });
+  const holder = holderOf(running);
+  const ran = (e) => `since ${clock(e.started)} (${span(now - e.started)})${commandWords(e)}`;
+  const why = (e) => (e.tap ? "the owner's tap" : e.place !== undefined ? 'placed by hand' : e.first ? 'bumped' : e.blocked ? 'its task is blocked' : null);
+  return [
+    holder ? `running: ${nameOf(holder)} (${holder.id})${boardOf(holder)}, ${ran(holder)}` : 'nothing holds the turn',
+    ...running.filter((e) => e.beside).map((e) => `beside it: ${nameOf(e)}${e.id ? ` (${e.id})` : ''}${boardOf(e)}, ${ran(e)}`),
+    ...waitingNow().map((e, i) => `${i + 1}. ${nameOf(e)} (${e.id})${boardOf(e)}, waiting ${[span(now - e.queued), why(e)].filter(Boolean).join(', ')}${commandWords(e)}`),
+  ];
+}
+
+function orchestratorOnly(name) {
+  if (actorNow().role !== 'orchestrator') fail(`${name} is an orchestrator's; ask yours on the task with builder ask`);
+}
+// The thread line on an entry's own task, on whichever board that is.
+const tell = (entry, kind, words) => entry.key && store.appendStatus(entry.site, entry.key, kind, { words });
+// act(entry) on the waiting entry id under the line's lock. → what act answers
+const onWaiting = (id, act) => lineLocked(() => act(waitingEntry(id, fail, readAudit(hubAudit()))));
+
+// `turn move <id> --first | --before <id>`
+/** @param {string} id @param {{first?: boolean, before?: string}} to */
+export async function moveEntry(id, { first = false, before }) {
+  orchestratorOnly('turn move');
+  if (id === before) fail(`${id} can't go before itself`);
+  const [entry, target] = await onWaiting(id, (moving) => {
+    if (moving.tap) fail(`${nameOf(moving)} (${id}) is the owner's tap, which goes first already`);
+    const ahead = first ? null : waitingEntry(before, fail, readAudit(hubAudit()));
+    if (ahead?.tap) fail(`${nameOf(ahead)} (${before}) is the owner's tap, which nothing goes before`);
+    placeEntry(moving, ahead);
+    return [moving, ahead];
+  });
+  const to = target ? `before ${nameOf(target)}` : 'first in line';
+  await tell(entry, 'land-moved-first', orchestratorDid(nameOf(entry), `moved ${to}`));
+  return { lines: [`${nameOf(entry)} moved ${to}`, ...lineLines()] };
+}
+
+// `turn now <id>`
+export async function startEntry(id) {
+  orchestratorOnly('turn now');
+  const entry = await onWaiting(id, (starting) => { startNow(starting); return starting; });
+  await tell(entry, 'land-moved-first', orchestratorDid(nameOf(entry), 'started now, beside the line,'));
+  return { lines: [`${nameOf(entry)} starts now, beside whatever holds the turn`] };
+}
+
+// The stop of a run that isn't a `turn` command's, which also ends what the board keeps of it.
+const OWN_STOP = {
+  land: ({ key }) => `stop it with land stop ${key}`,
+  check: ({ key }) => (key ? `stop it with builder stop ${key}` : 'it stops by itself at its time limit'),
+  test: ({ key }) => (key ? `stop it with builder stop ${key}` : 'stop it in the session that runs it'),
+  build: ({ key }) => (key ? 'stop it with Kill on its task' : "stop it with Kill on the board's Build sheet"),
+};
+// `turn stop --text <why>`: the holder's command ends with every process under it, and its task is told who and why.
+// runner is headless.mjs stopRuns'.
+export async function stopHolder(why, runner = {}) {
+  orchestratorOnly('turn stop');
+  const holder = await lineLocked(() => {
+    const entry = holderOf(runningNow());
+    if (!entry) return fail('nothing holds the turn');
+    if (OWN_STOP[entry.kind]) return fail(`${nameOf(entry)} (${entry.id}) holds the turn: ${OWN_STOP[entry.kind](entry)}${boardOf(entry)}`);
+    if (!entry.leader) return fail(`${nameOf(entry)} (${entry.id}) is only starting; run it again`);
+    const { pid, at } = entry.leader;
+    const starts = startsBy({ ps: runner.ps ?? livePs })([pid]);
+    if (!starts) return fail('ps gave no answer, so nothing was stopped; run it again');
+    // A pid since reused started after the command did.
+    if (!(starts.get(pid) <= at + 2000)) return fail(`${nameOf(entry)} (${entry.id}) ended already`);
+    markStopped(entry, { by: 'orchestrator', why });
+    return entry;
+  });
+  const processes = await stopRuns([holder.leader.pid], runner);
+  const words = `${orchestratorDid(nameOf(holder), 'stopped')}: ${why}`;
+  await tell(holder, 'run-stopped', words);
+  return { lines: [words, ...pidLines(processes)] };
+}
+
+// How much of spans, each [from, to] in ms, any covers, counted once where they overlap.
+function covered(spans) {
+  let total = 0;
+  let end = -Infinity;
+  for (const [from, to] of spans.filter(([a, b]) => b > a).sort((a, b) => a[0] - b[0])) {
+    if (to > end) { total += to - Math.max(from, end); end = to; }
+  }
+  return total;
+}
+const median = (sorted) => (sorted.length % 2 ? sorted[(sorted.length - 1) / 2] : (sorted[sorted.length / 2 - 1] + sorted[sorted.length / 2]) / 2);
+const DAY_MS = 86_400_000;
+// `turn --report`: what the last days' records (turn-line.mjs record) and the line now say, by kind: how many ran, their
+// waits, how many ran beside the line; then how long the host sat with work waiting and nothing holding the turn.
+export function reportLines(days, now = Date.now()) {
+  const from = now - days * DAY_MS;
+  const ms = (at) => (at === null ? null : Date.parse(at));
+  const kept = readAudit(hubAudit(), { now: new Date(now) }).filter((e) => e.call === 'turn' && Date.parse(e.at) >= from)
+    .map(({ inputs }) => ({ ...inputs, queued: ms(inputs.queued), started: ms(inputs.started), ended: ms(inputs.ended) }));
+  const running = runningNow({ peek: true }).filter((e) => e.id).map((e) => ({ ...e, ended: now }));
+  const waiting = waitingNow().map((e) => ({ ...e, started: null, ended: now }));
+  const all = [...kept, ...running, ...waiting];
+  const ran = all.filter((e) => e.started !== null);
+  if (!all.length) return [`nothing used the line in the last ${days} day${days === 1 ? '' : 's'}`];
+  const within = (a, b) => /** @type {[number, number]} */ ([Math.max(a, from), b]);
+  const held = ran.filter((e) => !e.beside).map((e) => within(e.started, e.ended));
+  const waits = all.map((e) => within(e.queued, e.started ?? e.ended));
+  const idle = covered([...held, ...waits]) - covered(held);
+  return [
+    ...[...new Set(ran.map((e) => e.kind))].sort().map((kind) => {
+      const of = ran.filter((e) => e.kind === kind);
+      const took = of.map((e) => e.started - e.queued).sort((a, b) => a - b);
+      return `${kind}: ${of.length} ran · waited ${span(median(took))} median, ${span(took.at(-1))} longest · ${of.filter((e) => e.beside).length} beside the line`;
+    }),
+    `the host sat ${span(idle)} with work waiting and nothing holding the turn`,
+  ];
+}

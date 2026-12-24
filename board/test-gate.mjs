@@ -15,12 +15,12 @@ const notPushed = (name) => `not pushed: ${name} was closed, sent back or stoppe
 const handBackLost = (name, why) => (why === 'changed' ? 'the build changed since its hand-off' : notPushed(name));
 const FIX = 'fix them, commit and run builder done again';
 // What differs between the moments a build is tested at.
-// turn: its place in the host's test line, for a run that takes a turn; undone: what a refusal left undone, or what to do
+// turn: its place in the host's line, or outside for a run that takes no turn (test-runs.mjs testTurn); undone: what a refusal left undone, or what to do
 // about it; marks: whether a pass marks the commit tested, with excused, the failing files it was excused; toLand: whether
 // a failure the base shares in another way is left to the land; lost: the refusal of a build whose task stopped wanting it.
 // [A hand-back runs the change's own tests and the repo checks](../docs/adr/2026-12-22-0515-a-hand-back-runs-the-changes-own-tests-and-the-repo-checks.md):
 // a check is a hand-back's; a whole one and a rebase run's test the full set, as a land does.
-/** @type {Record<string, {turn?: {check?: boolean}, undone: string, marks: (excused?: string[]) => boolean, toLand?: boolean, lost: (name: string, why: string) => string}>} */
+/** @type {Record<string, {turn: {check?: boolean, outside?: boolean}, undone: string, marks: (excused?: string[]) => boolean, toLand?: boolean, lost: (name: string, why: string) => string}>} */
 const PURPOSES = {
   land: {
     turn: {},
@@ -34,7 +34,7 @@ const PURPOSES = {
     marks: () => true,
     lost: notPushed,
   },
-  check: { undone: FIX, marks: () => false, toLand: true, lost: handBackLost },
+  check: { turn: { outside: true }, undone: FIX, marks: () => false, toLand: true, lost: handBackLost },
   'whole check': { turn: { check: true }, undone: FIX, marks: (excused) => !excused, toLand: true, lost: handBackLost },
   'rebase check': { turn: { check: true }, undone: 'nothing was pushed', marks: (excused) => !excused, toLand: true, lost: handBackLost },
 };
@@ -158,7 +158,7 @@ export async function throughTestGate(purpose, { dir, repo, branch, base, name, 
       if (done) return done;
     }
     await times.waits();
-    return await (turn ? testTurn(name, untilMovedOn, { say, report, ...testWait, asked, signal, ...ask, ...turn }) : untilMovedOn());
+    return await testTurn(name, untilMovedOn, { say, report, ...testWait, asked, signal, ...ask, ...turn });
   } catch (e) {
     if (!e.cancelled && !e.pushFailed) await stillWanted();
     throw e;

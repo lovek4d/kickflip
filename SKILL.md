@@ -40,13 +40,13 @@ No answer needed: `node $KF page <route> --port <n>` (your server) or `--dir <fo
 - Hand long builds or investigations to a builder, mark your own `item set --working`, and background what waits (CI, suites, hubs, screenshots).
 - Append dated notes as things settle; later ones override.
 - Every write: its MCP tool (`mcp__kickflip__item_set`) or a bare `kickflip board --site <route> <command>`, never by hand.
-- Edit files with Edit or Write, never the shell; `builder resume` a builder's denied edit, no Run card. Another denied action the owner wants: `thread <key> --script <file> --text "<what and why>"`, never a command in prose.
-- Stop a board run with `builder stop` or `land stop`, never kill.
+- Edit files with Edit or Write, never the shell; `builder resume` a builder's denied edit, no Run card. Another denied action the owner wants: `thread <key> --script <file> --text "<what and why>"`, never in prose.
+- Stop board runs with `builder stop` or `land stop`, never kill. Heavy commands run as `turn -- <command>`.
 - Switch no branch: yours or the shared copy's.
 - Only on the owner's word: board settings, `gh pr ready` (missing reviewers: `reviewers add`), a description, moving tasks to a new ticket source, `slack say`, and leave, close or move a board.
 - The owner's words set standing work: "codify" is `rules add --by claude`, a cadence is `schedule add` written for a builder starting fresh, "let me know when" is `remind <key> --when`, "remind me at" is `node $KF remind --at`. Push only reminders the owner asked for.
 - Answer a rules change with what you'll do differently.
-- A question stands alone: no code, label or path to look up.
+- A question stands alone: no code, label or path.
 - Split as proposed: one `item split` call, `--chain` when each slice conflicts with the last; other blockers: `item set --blocked-by`.
 - A fix leaving CI red: read the check, rerun a known flake once, else `builder resume`.
 - Only kickflip messages get words back; else `reply <id> --no-reply`, `pr skip`, or `pr fixed` for a pushed fix.

@@ -52,7 +52,7 @@ function timed(w, was, now) {
 // its key, kind and since are new, and one that joined in another's hands opens again as it becomes owed. It wakes the
 // session then when it is owed, not picked up and its kind wakes at once; any other opens quietly. It wakes again
 // REWAKE_AFTER after its last wake, or once picked up, PICKED_REWAKE_AFTER after the later of
-// its pickup and its last wake. A wait in another's hands (owedSince null) wakes nothing, and once owed counts
+// its pickup and its last wake. A kind marked once never wakes again. A wait in another's hands (owedSince null) wakes nothing, and once owed counts
 // from no earlier than then. Each entry carries its kind's step, and tone, restamped on every check, so the stored list
 // changes when a wait crosses a threshold. All the reminders share one clock: while the last one (lastAgain, an ISO time
 // or null) is under REWAKE_AFTER old, due waits wake nothing, and the next reminder carries every wait due by then. An
@@ -81,7 +81,7 @@ export function waitsStep(previous, current, now, lastAgain = null, turn = null)
   const waits = current.map((seen) => {
     const was = previous.find((p) => same(p, seen));
     const w = timed(seen, was, now);
-    const { step, wakes } = waitKind(w.kind);
+    const { step, wakes, once } = waitKind(w.kind);
     if (!was || (!isOwed(was) && isOwed(w))) {
       (isOwed(w) && !w.picked && wakes === 'at once' ? waking : quiet).push(entry(w));
       return { ...w, step, tone: waitTone(w, now), bumped: at };
@@ -92,7 +92,7 @@ export function waitsStep(previous, current, now, lastAgain = null, turn = null)
     // A request is on its own clock while unread, and once read and left with no answer.
     const own = unreadRequest(w) || left;
     const from = left && turn.endedAt > last ? turn.endedAt : last;
-    const due = owed !== null && !(left && !turn.endedAt)
+    const due = !once && owed !== null && !(left && !turn.endedAt)
       && now - Date.parse(from) >= (own ? REQUEST_REWAKE_AFTER : !w.picked ? REWAKE_AFTER : PICKED_REWAKE_AFTER);
     const reminds = due && (own || clockOpen);
     if (reminds) again.push({ key: w.key, ref: w.ref, kind: w.kind, since: w.since, owed, next: w.next });

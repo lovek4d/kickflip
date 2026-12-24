@@ -777,14 +777,14 @@ const forAgent = (line, planner, name) => {
 // A planner's line is marked planner and led by its kind's word, whichever agent it runs as ("Prototyping: …")
 // (docs/adr/2026-11-03-1551-planners-and-implementers-are-two-kinds-of-agent.md,
 // docs/adr/2026-11-04-0131-every-new-task-is-grilled-or-prototyped-at-once.md).
-async function statusToThread(site, key, agent = 'main', builder, { phase, detail }, ts, { live = false, test, failed } = {}) {
+async function statusToThread(site, key, agent = 'main', builder, { phase, detail }, ts, { live = false, test, failed, waitFor } = /** @type {any} */ ({})) {
   const planner = plans(builder);
   const who = planner || ownsBuild(agent) ? '' : builder.kind === HELPER ? agent : modelName(builder) || builder.kind || agent;
   const head = planner ? plannerWord(builder.kind) : [who, phase].filter(Boolean).join(' ');
   const repeat = new RegExp(`^(?:${head}|${phase ?? head})\\s*:?\\s+`, 'i');
   const body = head ? `${head[0].toUpperCase()}${head.slice(1)}: ${detail.replace(repeat, '')}` : detail;
   if ((await readThreadLog(threadFile(site, key))).filter((m) => m.kind === 'status').pop()?.text === body) return;
-  await appendThreadLine(site, key, { ts, who: 'claude', kind: 'status', run: builder.started, ...(phase ? { phase } : {}), ...(planner ? { planner: true } : {}), ...(live ? { live: true } : {}), ...(test ? { test } : {}), ...(failed !== undefined ? { failed } : {}), text: body });
+  await appendThreadLine(site, key, { ts, who: 'claude', kind: 'status', run: builder.started, ...(phase ? { phase } : {}), ...(planner ? { planner: true } : {}), ...(live ? { live: true } : {}), ...(test ? { test } : {}), ...(failed !== undefined ? { failed } : {}), ...(waitFor ? { waitFor } : {}), text: body });
 }
 
 // The thread's status line for a card whose open run ended on Claude's login error: LOGGED_OUT_WORDS, once until another
@@ -808,17 +808,17 @@ async function newestBuild(site, key) {
 }
 
 // docs/adr/2026-11-13-2030-a-test-run-reports-live-lines-the-thread-does-not-show.md
-// A test run's words for a card, under phase (building for a builder's run, landing for a land's): {start, update, end},
-// each taking words and writing them as the card's newest status line, as `builder progress` does for the card's open
-// build (or its newest, once handed back). The start and the result stay in the thread; an update is a live line, which sets the card's line and keeps a
-// running build from reading stale but is not shown in the thread (domain.mjs threadOf).
-export async function testReport(site, key, { phase }) {
-  // Like the landing line, it joins the section of the card's newest build, which is closed once the build handed back.
-  const record = await newestBuild(site, key);
-  // Each line keeps which part of the run it is (test) and the result how many failed, for the live line (domain.mjs
-  // builderOf); an update saying the run waits for a busy host (test-runs.mjs untilHostEases) is no part of it yet.
-  const say = (test) => async (words, { failed, busy = false } = {}) => {
-    await statusToThread(site, key, 'main', record, { phase, detail: words }, new Date().toISOString(), { live: test === 'update', test: busy ? undefined : test, failed });
+// A test run's words for a card, under phase (a builder's building, a land's landing): {start, update, end}, each
+// writing words as the card's newest status line, on the run of agent, else its newest build. The
+// start and result stay in the thread; an update is a live line, which keeps a running build from reading stale but
+// isn't shown there.
+/** @param {any} site @param {string} key @param {{phase?: string, agent?: string}} of */
+export async function testReport(site, key, { phase, agent }) {
+  const record = agent ? await readRecord(await builderFile(site, key, '', agent)) : await newestBuild(site, key);
+  // Each line keeps its part of the run (test), the result how many failed and a land's wait its place (waitFor), for
+  // the live line (domain.mjs builderOf); a wait's update (busy) is no part of the run.
+  const say = (test) => async (words, { failed, busy = false, waitFor } = /** @type {any} */ ({})) => {
+    await statusToThread(site, key, agent, record, { phase, detail: words }, new Date().toISOString(), { live: test === 'update', test: busy ? undefined : test, failed, waitFor });
   };
   return { start: say('start'), update: say('update'), end: say('end') };
 }

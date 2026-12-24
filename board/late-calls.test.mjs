@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { calls, fakeGh } from '../shared/fake-gh.mjs';
-import { holdingTestSlot } from './land-queue.mjs';
+import { holdingTurn } from './turn-line.mjs';
 import { at, boardWith, boardWorktree as worktree, commit, failingOnMain, finishWith, git, heldBoard, home, itemOf, launched, onHome, passing, read, record, remoteBoard, scratchRepo, site, write } from './board-fixture.mjs';
 
 const localBoard = () => {
@@ -46,16 +46,19 @@ test('a call recorded while a land waits for its turn to test holds the land, an
   const repo = localBoard();
   const main = git(repo, 'rev-parse', 'main');
   const { verify } = await built();
-  let release;
-  const ahead = holdingTestSlot('#9', () => new Promise((resolve) => { release = resolve; }));
-  // The land's ask joins the queue behind #9's run: the call is recorded there, and #9's run ends.
-  const { renameSync } = fs;
-  const mocked = t.mock.method(fs, 'renameSync', (from, to) => {
-    renameSync(from, to);
-    if (!String(to).includes('landtest.queue')) return;
-    mocked.mock.restore();
-    calling('Kept the old name')();
-    release();
+  const began = Promise.withResolvers();
+  const over = Promise.withResolvers();
+  const ahead = holdingTurn('#9', () => { began.resolve(null); return over.promise; });
+  await began.promise;
+  // The land waits behind #9's run once it watches that run's file: the call is recorded there, and #9's run ends.
+  const { watch } = fs;
+  const mocked = t.mock.method(fs, 'watch', (file, ...rest) => {
+    if (String(file).includes('landtest.running')) {
+      mocked.mock.restore();
+      calling('Kept the old name')();
+      over.resolve(null);
+    }
+    return watch(file, ...rest);
   });
   let runs = 0;
   const r = await finishWith(passing(() => { runs++; }));

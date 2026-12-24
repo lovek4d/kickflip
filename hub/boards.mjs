@@ -521,7 +521,7 @@ function githubLink(board, state) {
   return { link: 'github', ok: true, detail: n ? `${plural(n, 'open PR')}, all in the last check.` : 'No open PRs; the last check reached this board.' };
 }
 
-// fetch is the board's repo-fetch.json record (try.mjs fetchTryBranches), absent for a board the hub doesn't fetch.
+// fetch is the board's repo-fetch.json record (fetch-branches.mjs fetchTryBranches), absent for a board the hub doesn't fetch.
 function repoFetchLink(fetch) {
   if (!fetch) return null;
   if (fetch.ok) return { link: 'repo-fetch', ok: true, detail: "The hub's last git fetch of this board's repo worked." };

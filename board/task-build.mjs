@@ -11,7 +11,8 @@ export const buildKind = (tries, files) => (['web', 'app'].includes(tries.kind) 
   : files.some(({ itemFile }) => itemFile.items.some((it) => it.install?.url)) ? 'app' : 'web');
 
 // The item's build. kind is what its board builds, web or app; installing, whether an agent is building its install now.
-// An app's build is up while the item holds its install link, whatever became of its run. failedAt is when a failed
+// An app's build is up while the item holds its install link, whatever became of its run. waits is what a build that
+// hasn't its turn on the host yet waits behind. failedAt is when a failed
 // build ended. unread: try.json can't be read, so an item that could have a build says only that, and another has none.
 export function taskBuild(it, run, { kind, installing, unread }) {
   if (unread) return it.worktree || it.install ? { unread: true } : undefined;
@@ -19,7 +20,7 @@ export function taskBuild(it, run, { kind, installing, unread }) {
   const head = run.head || it.pr?.headRefOid;
   const sha = web ? run.sha : it.install?.sha;
   const state = installing ? 'running' : run.state || (!web && it.install ? 'ready' : null);
-  return { kind, state, since: run.since || null, failedAt: state === 'failed' ? run.at : null,
+  return { kind, state, ...(run.waits ? { waits: run.waits } : {}), since: run.since || null, failedAt: state === 'failed' ? run.at : null,
     stale: Boolean(sha && head && !startsWith(head, sha)),
     url: web ? null : it.install?.url || null, port: web && state === 'ready' ? run.https || null : null,
     sha: sha || null, changes: run.ahead > 0, script: run.script === true, untested: untested(it) };

@@ -1,5 +1,7 @@
 # A bump says whether a task goes first, never where among the bumped
 
+Amended by [one heavy job runs at a time on the host](2026-12-24-0130-one-heavy-job-runs-at-a-time-on-the-host.md): an orchestrator can also place an entry of the host's line by hand, ahead of the bumped.
+
 Status: accepted (the owner, 12/22)
 
 lovek4d/kickflip#1867. The pull already took bumped tasks by when each was readied, while the lanes and every other

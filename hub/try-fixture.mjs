@@ -27,7 +27,8 @@ export const tailnet = await import('../shared/fake-tailnet.mjs');
 // Without the owner gate's reads of the host's node.
 export const calls = () => tailnet.calls().filter((call) => call !== 'node');
 export const relayOf = (port) => calls().filter((call) => call.startsWith(`serve ${port} `)).at(-1)?.split(' ').at(-1);
-export const { createTryManager, installWorktree, fetchTryBranches: fetchTimed } = await import('./try.mjs');
+export const { createTryManager, installWorktree } = await import('./try.mjs');
+export const { fetchTryBranches: fetchTimed } = await import('./fetch-branches.mjs');
 // The manager and the poll run each command as they would, without its time limit, so a slow host only slows a test.
 export const execFileAsync = promisify(execFile);
 export const untimed = (command, args, { timeout: _limit, ...options } = {}) => execFileAsync(command, args, options);

@@ -147,10 +147,9 @@
 //                     host, every board's reads and filing through the router (mcp-hub.mjs); 405 for any other method
 //   /_hub/poll        POST runs one poll now, or joins the running one, and returns its result as JSON;
 //                     {"flush": false} skips sending the queue (`kickflip poll-now`)
-//   /_hub/build       POST {route, key}, key <file>/<id> or main (retry failed tip), loopback only:
+//   /_hub/build       POST {route, key, tap?}, key <file>/<id> or main (retry failed tip), tap: the owner's, loopback only:
 //                     runs the board's build[-<build target>] script, <worktree>/.kickflip/ or its site's scripts/
-//                     in kickflip, as <script> <key> <worktree>
-//                     asynchronously; data/try.json and data/try/<file>__<id>.log carry its state (try.mjs). A card's new
+//                     in kickflip, as <script> <key> <worktree>, in its turn; data/try.json and data/try/<file>__<id>.log carry its state (try.mjs). A card's new
 //                     build at the hub's Maximum parallel builds (hub-settings.mjs readServes) → 409 {error, ask: 'cap'}
 //   /_hub/kill        POST {route, key}, loopback only: a card's Kill, stopping its build → {status: 'stopped'}, or
 //                     409 when it has none (try.mjs kill)

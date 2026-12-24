@@ -1,5 +1,7 @@
 # One test suite runs at a time on the host
 
+Amended by [one heavy job runs at a time on the host](2026-12-24-0130-one-heavy-job-runs-at-a-time-on-the-host.md): the turn is for any heavy job, a Build and a benchmark too.
+
 Status: accepted (lovek4d/kickflip#1830, owner 12/21: "throwing out the parallel tests and just going with one at a
 time, and then building out stacking as well later on")
 

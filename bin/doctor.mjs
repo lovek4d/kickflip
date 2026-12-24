@@ -247,7 +247,7 @@ export async function doctorReport({ home = os.homedir(), cloneRoot = runningClo
     add(`/${route} board CLI`, 'yours', `auto mode refused ${refused.command} at ${refused.at}${cliAllowed ? `, with ${BOARD_CLI_RULE} allowed in settings.json` : `; settings.json doesn’t allow ${BOARD_CLI_RULE}`}`,
       `${cliAllowed ? 'call it as one kickflip board --site <route> command, with no script around it' : `allow ${BOARD_CLI_RULE} in ${quote(settingsFile)} if you choose to`}; docs/adr/2026-12-05-0040-the-board-cli-is-one-allowed-command.md`);
   }
-  // Each board repo the hub fetches (hub/try.mjs fetchTryBranches, which skips a local board), through git's own credential as the hub's fetch
+  // Each board repo the hub fetches (hub/fetch-branches.mjs fetchTryBranches, which skips a local board), through git's own credential as the hub's fetch
   // uses it: GitHub clone above reaches a repo through gh's token, so it can pass while these fail.
   if (git) {
     for (const [route, site] of Object.entries(manifest.sites || {})) {

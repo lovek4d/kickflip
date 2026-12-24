@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { spawn, spawnSync } from 'node:child_process';
 import { queuedAsks, holdingLandLock, moveQueuedLand } from './land-queue.mjs';
 import { landInTurn } from './land.mjs';
@@ -245,11 +246,13 @@ test('a land that conflicts once its turn starts refuses, naming the files, and 
 test('a hand-back that asks during a land starts only once main has moved, and the land never waits on itself', async (t) => {
   const tree = scratch(home(t));
   let check;
+  // The hand-back is no part of the land, whose turn its own commands are inside.
+  const apart = AsyncLocalStorage.snapshot();
   await landInTurn(tree, {
     ...quiet,
     ...onTestWait(() => assert.fail('the land has its turn')),
     runTests: async () => {
-      await new Promise((waiting) => { check = testTurn('#2', () => git(tree.repo, 'show', 'main:b.txt'), { onWait: waiting, check: true }); });
+      await new Promise((waiting) => { check = apart(() => testTurn('#2', () => git(tree.repo, 'show', 'main:b.txt'), { onWait: waiting, check: true })); });
       return { ok: true, pass: 1 };
     },
   });

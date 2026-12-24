@@ -246,8 +246,9 @@ test('the CSS colours every tone a status line can take, merged purple from the 
 // docs/adr/2026-11-19-0559-a-landing-cards-live-line-says-what-its-land-waits-on.md
 test("a land's test wait reads Retrying once the card's newest test run was a land's and failed", async () => {
   const { landRetry } = await import('./hub-lines.mjs');
-  assert.equal(hubText('test-waiting', { card: '#1074' }), 'Waiting to test: #1074 is testing first');
-  assert.equal(hubText('test-waiting', { card: '#1074', retry: true }), 'Retrying: waiting to test, #1074 is testing first');
+  const place = "2nd in line, after #1074's tests";
+  assert.equal(hubText('test-waiting', { place }), "Waiting to test: 2nd in line, after #1074's tests");
+  assert.equal(hubText('test-waiting', { place, retry: true }), "Retrying: waiting to test, 2nd in line, after #1074's tests");
   const end = (phase, failed, ts = '2026-11-18T10:05:00.000Z') => ({ ts, kind: 'status', phase, test: 'end', failed, text: 'x' });
   assert.equal(landRetry([]), false);
   assert.equal(landRetry([end('landing', 6)]), true);

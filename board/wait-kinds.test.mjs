@@ -23,12 +23,12 @@ test('the table has a row for each kind the code makes a wait of, and no other',
   assert.deepEqual([...made].sort(), Object.keys(WAIT_KINDS).sort());
 });
 
-test('a wait opens waking when its row says at once, quietly when it says if it lasts, and either way joins the reminder', () => {
+test('a wait opens waking when its row says at once, quietly when it says if it lasts, and either way joins the reminder unless its row says once', () => {
   for (const [kind, row] of Object.entries(WAIT_KINDS)) {
     const step = waitsStep([], [wait(kind)], at(0));
     assert.deepEqual([kinds(step.waking), kinds(step.quiet)], row.wakes === 'at once' ? [[kind], []] : [[], [kind]], kind);
     assert.equal(step.waits[0].step, row.step, kind);
-    assert.deepEqual(kinds(waitsStep(step.waits, [wait(kind)], new Date(base + REWAKE_AFTER)).again), [kind], `${kind} is reminded of`);
+    assert.deepEqual(kinds(waitsStep(step.waits, [wait(kind)], new Date(base + REWAKE_AFTER)).again), row.once ? [] : [kind], `${kind} is reminded of, or not`);
   }
   assert.equal(WAIT_KINDS.investigate.wakes, 'if it lasts');
 });

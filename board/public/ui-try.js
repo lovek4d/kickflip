@@ -11,7 +11,7 @@
   const tryURL = (run) => run.kind === 'web' ? run.port ? `${location.protocol === 'http:' ? 'http://127.0.0.1' : `https://${location.hostname}`}:${run.port}/` : null : run.url;
   const PHASES = { running: 'building', failed: 'failed', ready: 'up' };
   // A task's build, or null on an item with none to show: {phase: unread | idle | building | failed | up, kind, url, sha,
-  // stale, untested, since}. An idle one can start: the board has a build script and the task's branch has changes. An unread one,
+  // stale, untested, since, waits}, waits being what one that hasn't its turn on the host yet waits behind. An idle one can start: the board has a build script and the task's branch has changes. An unread one,
   // while the board's build file can't be read, has its phase alone.
   // [One Build button carries a task's build](../../docs/adr/2026-12-23-0345-one-build-button-carries-a-tasks-build.md)
   function buildOf(it) {
@@ -20,7 +20,7 @@
     if (t.unread) return { phase: 'unread' };
     const phase = PHASES[t.state] || 'idle';
     if (phase === 'idle' && !(t.script && t.changes)) return null;
-    return { phase, kind: t.kind, url: phase === 'up' ? tryURL(t) : null, sha: t.sha, stale: t.stale, untested: t.untested, since: t.since };
+    return { phase, kind: t.kind, url: phase === 'up' ? tryURL(t) : null, sha: t.sha, stale: t.stale, untested: t.untested, since: t.since, waits: t.waits };
   }
   const FACES = { building: ['tone-notice', iconText('spinner', 'current', 'Building…')], failed: ['tone-danger', 'Build'], up: ['tone-ready', 'Built'] };
   // Build starts the task's build; every other state opens its build sheet (app-try.js).
@@ -29,7 +29,7 @@
     if (!build) return '';
     if (build.phase === 'unread') return '<button type="button" class="build-button tone-quiet" data-build-unread aria-disabled="true" title="The board’s build file can’t be read.">Can’t tell</button>';
     if (build.phase === 'idle') return `<button type="button" data-build="${esc(it.key)}">Build</button>`;
-    const [tone, face] = build.phase === 'up' && build.stale ? ['tone-quiet', FACES.up[1]] : FACES[build.phase];
+    const [tone, face] = build.waits ? ['tone-notice', 'Waiting…'] : build.phase === 'up' && build.stale ? ['tone-quiet', FACES.up[1]] : FACES[build.phase];
     return `<button type="button" class="build-button ${tone}" data-build-open="${esc(it.key)}" aria-haspopup="dialog">${face}</button>`;
   }
   // The build sheet's foot: Kill, Rebuild after a failure, or both on a stale build, beside what opens the build, disabled
@@ -38,7 +38,7 @@
     const stale = build.phase === 'up' && build.stale;
     const acts = [...(build.phase === 'failed' ? [] : ['Kill']), ...(build.phase === 'failed' || stale ? ['Rebuild'] : [])];
     const go = openWord(build.kind);
-    const note = [build.phase === 'up' && !build.url && `The build finished without ${build.kind === 'app' ? 'an install link' : 'an address'}.`,
+    const note = [build.waits && `${esc(build.waits[0].toUpperCase() + build.waits.slice(1))}.`, build.phase === 'up' && !build.url && `The build finished without ${build.kind === 'app' ? 'an install link' : 'an address'}.`,
       stale && 'Newer commits on the branch.', build.untested && 'Not tested yet.'].filter(Boolean).join(' ');
     const open = build.url
       ? `<a class="button ${stale ? 'build-button tone-quiet' : 'primary'}" href="${esc(build.url)}"${build.kind === 'web' ? ` target="${EXTERNAL.target}" rel="${EXTERNAL.rel}"` : ''}>${go}${stale ? ' (stale)' : ''}</a>`

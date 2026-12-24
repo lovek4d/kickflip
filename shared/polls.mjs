@@ -75,7 +75,7 @@ export const POLLS = Object.freeze([
   { id: 'down-retry', where: 'board/public/app.js' },
   { id: 'settings-retry', where: 'board/public/settings-answers.js' },
   { id: 'test-progress', where: 'board/test-runs.mjs' },
-  { id: 'test-words', where: 'board/test-command.mjs' },
+  { id: 'test-words', where: 'board/words-watch.mjs' },
 ]);
 
 // The hub jobs due on a clock's nth tick, counting from 1.

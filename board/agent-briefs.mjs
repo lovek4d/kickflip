@@ -62,6 +62,9 @@ const finishCommand = ({ route, key }) => `\`${cli(route)} builder done ${key} -
 // read on its row (docs/adr/2026-12-09-1154-a-runs-reader-shows-its-notes-and-its-activity.md), is their record.
 const notesStep = (b, key, agent) => `   Keep a notes log of this run as you go, markdown in a file of your own outside the repo: what you read, plan, decide and find. Send it whole with \`${b} builder notes ${key}${agent ? ` --agent ${agent}` : ''} --file <notes.md>\` after this start and each time it grows; the owner reads it live from your run's row in the thread.`;
 
+// [One heavy job runs at a time on the host](../docs/adr/2026-12-24-0130-one-heavy-job-runs-at-a-time-on-the-host.md)
+const heavyLine = (b) => `Run anything heavy (a benchmark, a whole suite, a big build) as \`${b} turn -- <command>\`, a benchmark with --quiet: it waits its turn in the host's one line, so it neither slows the lands nor is slowed by them, and a benchmark's last line says whether it ran alone.`;
+
 // docs/adr/2026-11-06-0425-the-implementer-limit-counts-agents-and-a-card-spawns-helpers.md
 // How a builder hands part of its card to helpers running beside it, which the board launches and counts.
 const helperSteps = (b, key) => [
@@ -107,7 +110,7 @@ export function builderBrief({ route, key, ref, ticket = null, title, notes, thr
     ...(takeover ? takeoverLines({ ...takeover, worktree, base }) : []),
     `${threadLine(b, key)} Read it with the notes: a message of the owner's is an instruction, and where a later one contradicts the notes, the owner's message wins. What reaches the task while you build (the orchestrator's words, which quote the owner's relevant messages as "Owner, verbatim: …", a new notes section) prints after a command or tool call as "New on ${key} while you build: …": take it in before you hand back. The owner's messages on the thread during your build reach you only that way; the orchestrator relays what belongs in your build, and builder done waits until it has handled each.`,
     `In checking, list the deliverables the card asks for (the notes and the thread name them: a table, a before/after timing, a doc, a test) and tick each against evidence in your diff or output. A deliverable you could not produce, such as one that needs a local stack a headless run lacks, is a call "Missing: <deliverable>, <why>" (\`${b} builder call ${key} "<call>"\`), never a quiet gap.`,
-    `A timing you measure while the host is busy (other builds, tests or lands running) is provisional: say so wherever you report it, and record the call as "Provisional: <timing>, taken while the host was busy".`,
+    `${heavyLine(b)} A timing you measure while the host is busy, without it or with a run beside it, is provisional: say so wherever you report it, and record the call as "Provisional: <timing>, taken while the host was busy".`,
     askBoardLine(b, key),
     '',
     ...linkLines(links),
@@ -252,6 +255,7 @@ export function plannerBrief({ route, key, ref, title, notes, thread, kind, agen
       `6. Where the owner asked for prototypes, or a rule here wants a UI prototype first, end the task \`${b} item set ${key} --phase prototyping\` instead and skip the Start ask. Otherwise ${prototype === 'yes' ? 'the board' : "the owner's Start tap"} is what moves the task on: never set it ready yourself, and never leave a Next that asks the owner to mark it ready.`,
     ] : []),
     '',
+    heavyLine(b),
     ...linkLines(links),
     ...ruleLines(rules, ORCHESTRATORS_RULES),
     `To finish, run \`${b} builder done ${key}${named}\`.`,
@@ -279,7 +283,7 @@ export function readerBrief({ route, key, ref, title, notes, agent = 'main', rep
     ...(text && text !== brief?.text ? [`   The owner wrote, asking for it: "${text}"`] : []),
     ...(files.length ? [`   The owner attached: ${files.map((f) => f.path).join(', ')}.`] : []),
     progressStep(b, key, named),
-    `4. Do the job the orchestrator's brief gives.${brief.skills?.length ? ` Run ${brief.skills.map((s) => `\`${s}\``).join(', ')} for it, each invoked with the Skill tool: its findings go in your report, and where it says to edit, commit, post or ask, don't. If one can't be invoked, say so in the report.` : ''} Verify each claim before you keep it, by reading the code or running a read-only command that shows it, and drop what you can't show. Measure (benchmarks, timings, counts) on the real artifact at the real scale, in a scratch folder outside the repo, such as in /tmp. Say where each number comes from and how it was taken; a timing taken while the host is busy is provisional, and says so. Stop every process you start before you finish.`,
+    `4. Do the job the orchestrator's brief gives.${brief.skills?.length ? ` Run ${brief.skills.map((s) => `\`${s}\``).join(', ')} for it, each invoked with the Skill tool: its findings go in your report, and where it says to edit, commit, post or ask, don't. If one can't be invoked, say so in the report.` : ''} Verify each claim before you keep it, by reading the code or running a read-only command that shows it, and drop what you can't show. Measure (benchmarks, timings, counts) on the real artifact at the real scale, in a scratch folder outside the repo, such as in /tmp. ${heavyLine(b)} Say where each number comes from and how it was taken; a timing taken while the host is busy is provisional, and says so. Stop every process you start before you finish.`,
     `5. Write one report in markdown, in ${DRAFT}: the conclusion first, then its evidence. Faults go in a section of their own, ranked worst first, each with its severity, its file and line, and the concrete failure in one sentence; when you looked for faults and found none, say so. Post it with \`${b} report post ${key} --file <report.md>\`, which keeps it with this run and links it in the thread; posting again replaces it. Only where a finding reads better drawn (numbers as a chart, a path as a flowchart, a before and after, a screenshot), draw it as well: copy ${VISUAL_SHELL} outside the repo, fill it as its opening comment says, never with pages of prose, and place it with \`${b} visual add ${key} --file <page.html> --title "<what it shows>"\`. It must scroll to its end at 390px and 1280px with no dialog, fixed or sticky parts or script errors; fix each fault visual add names.`,
     '6. Ask no questions, of the owner or in the report: what you could not settle, the report says. The orchestrator reads the report, folds what matters into the task\'s notes and acts on it, so write no notes, task state or Next.',
     '',

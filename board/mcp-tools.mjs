@@ -11,11 +11,11 @@ export const TOOLS = Object.fromEntries(declared().filter(([, command]) => comma
 // The tools of a headless agent, by the brief it runs: each names the commands its brief tells it to call.
 const CHECK_IN = ['builder_start', 'builder_progress', 'builder_notes', 'builder_done', 'builder_call', 'item_thread', 'ask', 'asks', 'boards'];
 export const ROLES = {
-  builder: [...CHECK_IN, 'builder_ask', 'builder_asks', 'agent_launch', 'agent_wait', 'agent_merge', 'test'],
-  planner: [...CHECK_IN, 'question_add', 'item_notes', 'item_set', 'prototype_add', 'prototype_show', 'prototype_list', 'visual_add'],
+  builder: [...CHECK_IN, 'builder_ask', 'builder_asks', 'agent_launch', 'agent_wait', 'agent_merge', 'test', 'turn'],
+  planner: [...CHECK_IN, 'turn', 'question_add', 'item_notes', 'item_set', 'prototype_add', 'prototype_show', 'prototype_list', 'visual_add'],
   visual: [...CHECK_IN, 'visual_add'],
   // The board's own reader agent (agent-kinds.mjs READER); reader below is a session's.
-  reading: [...CHECK_IN, 'visual_add', 'report_post'],
+  reading: [...CHECK_IN, 'turn', 'visual_add', 'report_post'],
   // The owner's skill (skill-brief.mjs), whose record is open from its launch.
   skill: ['item_thread', 'question_add', 'answer_post', 'builder_done'],
   // A session the board never launched, through the hub's endpoint (hub/mcp-hub.mjs): reads alone.

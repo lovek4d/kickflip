@@ -26,6 +26,13 @@ test('a checking or land-fix wait in the board\'s hands wakes nobody, and one ow
   }
 });
 
+// [One heavy job runs at a time on the host](../docs/adr/2026-12-24-0130-one-heavy-job-runs-at-a-time-on-the-host.md)
+test("a long wait for the host's turn wakes once and never reminds", () => {
+  const opened = waitsStep([], [wait({ kind: 'turn' })], at(0));
+  assert.deepEqual(kinds(opened.waking), ['turn']);
+  for (const min of [15, 60, 600]) assert.deepEqual(waitsStep(opened.waits, [wait({ kind: 'turn' })], at(min)).again, [], `${min}m on`);
+});
+
 test('an investigate opens quietly and joins the 15-minute reminder', () => {
   const opened = waitsStep([], [wait({ kind: 'investigate' })], at(0));
   assert.deepEqual([kinds(opened.waking), kinds(opened.quiet)], [[], ['investigate']]);

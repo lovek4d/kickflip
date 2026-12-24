@@ -9,6 +9,7 @@ import { execFileSync } from 'node:child_process';
 import { at, boardWorktree as worktree, commit, home, launched, newsOf, onHome, onOrch, read, record, scratchRepo, site, stubTests, threadOf, write } from './board-fixture.mjs';
 import { testBuild } from './test-command.mjs';
 import { passNews, takeNews } from './builder-news.mjs';
+import { holdingTurn } from './turn-line.mjs';
 
 const KEY = 'w/A1';
 const STOPPED = 'stopped: new words arrived, no result';
@@ -78,6 +79,23 @@ test('words stop a run that still waits for a busy host', async (t) => {
   });
   assert.match(out, stopped);
   assert.doesNotMatch(out, /^testing with/m, 'its tests never began');
+});
+
+// [One heavy job runs at a time on the host](../docs/adr/2026-12-24-0130-one-heavy-job-runs-at-a-time-on-the-host.md)
+test("a repo's test script takes the host's turn, and words end its wait there", async (t) => {
+  await building(t);
+  const over = /** @type {PromiseWithResolvers<void>} */ (Promise.withResolvers());
+  const began = Promise.withResolvers();
+  const ahead = holdingTurn('T-9', () => { began.resolve(null); return over.promise; });
+  await began.promise;
+  const out = await testing(async (first) => {
+    assert.equal(await first, "waiting: next, after T-9's tests");
+    await say('Make it a button');
+  });
+  assert.match(out, stopped);
+  assert.doesNotMatch(out, /^testing with/m, 'its tests never began');
+  over.resolve();
+  await ahead;
 });
 
 test('a run with no new words is untouched, words read before it included', async (t) => {

@@ -1,6 +1,7 @@
 # Every test run on the host waits in one line
 
 Amended by [one test suite runs at a time on the host](2026-12-22-0555-one-test-suite-runs-at-a-time-on-the-host.md): the line leads to one turn, with no setting.
+Amended by [one heavy job runs at a time on the host](2026-12-24-0130-one-heavy-job-runs-at-a-time-on-the-host.md): the line (`holdingTurn`, board/turn-line.mjs) holds every kind of heavy work, and a `board test` that runs a repo's test script takes a turn in it.
 
 Status: accepted (lovek4d/kickflip#1826)
 

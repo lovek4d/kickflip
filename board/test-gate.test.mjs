@@ -5,6 +5,7 @@ import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { machineFile } from '../shared/machine-gate.mjs';
@@ -36,6 +37,8 @@ beforeEach((t) => {
 });
 // The gate run for purpose on the scratch repo's own checkout. → its answer
 const gate = (purpose, steps, task = {}) => throughTestGate(purpose, { dir: repo, repo, branch: 'main', base: 'main', name: '#1', whose: { site: home, name: '#1' } }, task, { say: () => {}, prepare: () => ({ head, testedOn: head }), next: () => 'moved on', ...steps });
+// apart(fn): fn run as no part of the turn it is called in, whose own commands wait for none.
+const apart = AsyncLocalStorage.snapshot();
 const marked = () => git(repo, 'for-each-ref', '--format=%(objectname)', testedRef('main')) === head;
 
 for (const [purpose, rules] of Object.entries(RULES)) {
@@ -77,7 +80,7 @@ for (const [purpose, rules] of Object.entries(RULES)) {
       ...passing(),
       next: async () => {
         // Asked for during the next step: it waits only if the turn is still held.
-        await new Promise((settled) => { other = testTurn('#2', () => settled(null), { say: () => {}, onWait: (card) => { waited.push(card); settled(null); } }); });
+        await new Promise((settled) => { other = apart(() => testTurn('#2', () => settled(null), { say: () => {}, onWait: (card) => { waited.push(card); settled(null); } })); });
         return true;
       },
     });
@@ -128,7 +131,7 @@ for (const [purpose, rules] of Object.entries(RULES)) {
     test(`${purpose}: a task that stops wanting it while it waits for a turn leaves the line at once, with no test run and its branch as it was`, async () => {
       const { end, task } = watchedTask();
       await testTurn('#9', async () => {
-        await refusedUntouched(purpose, {}, { ...task, testWait: { onWait: () => end('closed'), onTurn: () => {} } });
+        await apart(() => refusedUntouched(purpose, {}, { ...task, testWait: { onWait: () => end('closed'), onTurn: () => {} } }));
         assert.deepEqual(queuedAsks('landtest'), []);
       }, { say: () => {} });
     });
@@ -212,8 +215,8 @@ test('a build with nothing to test takes no turn and runs no test, but its task 
   const steps = { nothingToTest: () => true, prepare: () => ({ head, testedOn: head, tested: true }), runTests: () => assert.fail('it was tested') };
   const task = { testWait: { onWait: () => assert.fail('it waits for no turn'), onTurn: () => {} } };
   await testTurn('#9', async () => {
-    assert.equal(await gate('push', steps, task), 'moved on');
-    await assert.rejects(gate('push', steps, { ...task, lost: () => 'closed' }), /not pushed: #1 was closed/);
+    assert.equal(await apart(() => gate('push', steps, task)), 'moved on');
+    await assert.rejects(apart(() => gate('push', steps, { ...task, lost: () => 'closed' })), /not pushed: #1 was closed/);
   }, { say: () => {} });
 });
 

@@ -1,5 +1,7 @@
 # One Build button carries a task's build
 
+Amended by [one heavy job runs at a time on the host](2026-12-24-0130-one-heavy-job-runs-at-a-time-on-the-host.md): a tap no longer always starts the build at once; it goes next in the host's line, and the button reads Waiting… until then.
+
 The owner, 12/23: "Serve button should become build, and drop the base and link. Thinking of moving the entire
 lifecycle to the button" (lovek4d/kickflip#1905).
 

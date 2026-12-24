@@ -15,8 +15,8 @@ const bySince = (a, b) => a.since.localeCompare(b.since);
 
 // The cards idle on the orchestrator in a built board, one entry per wait, in the order to work them: the owner's words
 // on the board, then the messages from outside it, with the ones no task holds (outside, from domain.mjs eventWaits),
-// each group the bumped tasks' first, then the oldest; the test runs past their limit (pastLimit, test-limits.mjs
-// pastLimitWaits); and the other waits, the bumped tasks' first, each by waitGroup, oldest first within each group.
+// each group the bumped tasks' first, then the oldest; what the host's line owes (pastLimit, turn-line.mjs
+// lineWaits); and the other waits, the bumped tasks' first, each by waitGroup, oldest first within each group.
 // bumpedAt is the card's bump, null on an unbumped one.
 // → [{key, ref, title, kind, since, picked, next, bumpedAt}]
 /** @param {{items: any[]}} built @param {{pastLimit?: any[], outside?: any[]}} [more] @returns {any[]} */

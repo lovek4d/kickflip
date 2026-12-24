@@ -405,7 +405,7 @@ import { readTasksInProgress, readBoardDefaults } from '../shared/hub-settings.m
 import { boardCap, claimBuilds, leaveTurns, turnDue, watchGrants } from './build-turns.mjs';
 import { passedOverWaits } from './passed-over.mjs';
 import { boardSteps } from './board-steps.mjs';
-import { pastLimitWaits } from './test-limits.mjs';
+import { lineWaits } from './turn-line.mjs';
 import { keepOwnerWaits } from './owner-waits.mjs';
 import { pageHeaders, touchIcon } from './page-headers.mjs';
 import { audit, boardAudit } from '../shared/audit.mjs';
@@ -1316,10 +1316,10 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
         try {
           const response = await fetch(`http://127.0.0.1:${process.env.KICKFLIP_HUB_PORT || 4500}/_hub/${kill ? 'kill' : 'build'}`, {
             method: 'POST', headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ route, key: body.key }), signal: AbortSignal.timeout(10_000),
+            body: JSON.stringify({ route, key: body.key, tap: !kill || undefined }), signal: AbortSignal.timeout(10_000),
           });
           const out = await response.json();
-          // A card's Build or Kill the hub took leaves the owner's line on the card; main has no card.
+          // A Build or Kill the hub took leaves the owner's line on its card.
           if (response.ok && body.key !== 'main') await appendCommand(here, body.key, { who: 'love', command: kill ? 'killed' : 'served' });
           return json(res, response.status, out);
         } catch (e) { return json(res, 502, { error: `Could not ${kill ? 'kill' : 'start'} the build: ${e.message}` }); }
@@ -1617,7 +1617,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     // holds, after the triage; one with a from goes with the outside messages.
     const unhandled = eventWaits(log, { incoming:await readJSON(path.join(data, 'incoming.json'), null), reviews: await readJSON(path.join(data, 'reviews.json'), {}) });
     const gate = readUsageGate({ dir: here });
-    const ordered = orchestratorWaits(built, { pastLimit: pastLimitWaits(here, built.items), outside: unhandled.filter((w) => w.from) });
+    const ordered = orchestratorWaits(built, { pastLimit: lineWaits(here, built.items), outside: unhandled.filter((w) => w.from) });
     const cardWaits = boardSteps(ordered, built.items, launchesDue(built.items, await runs.launchState(here, { home })), gate);
     const passed = await passedOverWaits(data, built.items, { cap: cap(gate), hold: await triageHold(log), gate, now: now() });
     const current = [...cardWaits, ...summaryWaits(built.items, await readBellStages(here)), ...passed, ...(triage ? [triageWaitOf(triage, routeRecord(working, triage.id))] : []), ...unhandled.filter((w) => !w.from), ...questions];

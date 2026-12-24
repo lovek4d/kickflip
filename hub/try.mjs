@@ -5,20 +5,20 @@ import http from 'node:http';
 import { execFile, spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { promisify } from 'node:util';
-import { listBoards, readManifest, readJSON, saveJSON, appendEvent, githubStateFile, repoFetchFile } from './boards.mjs';
+import { listBoards, readManifest, readJSON, saveJSON, appendEvent, githubStateFile } from './boards.mjs';
 import { boardRepo, githubFromOrigin, mainRefOf } from './board-repo.mjs';
-import { gitReachFault, remoteFromInput } from './repos.mjs';
-import { ORIGIN_TIMEOUT_MS, originGitBy, pullSource } from './pull-main.mjs';
+import { originGitBy, pullSource } from './pull-main.mjs';
 import { keychainLocked, namesWorktree } from './build-log.mjs';
 import { readiness } from './readiness.mjs';
 import { tailnetOn, hubUrl, localUrl, adapter } from '../shared/tailnet.mjs';
 import { buildLogFile, buildNameOf, buildScriptError, scriptFileOf, scriptHomeOf, scriptsDirOf } from '../board/build-script.mjs';
-import { appendStatus, setItem } from '../board/cards.mjs';
+import { appendStatus, cardName, setItem } from '../board/cards.mjs';
 import { refileDropped } from '../board/onboarding.mjs';
 import { readServes } from '../shared/hub-settings.mjs';
 import { backgroundArgv } from '../board/background.mjs';
-import { recordedWorktree } from '../board/runs.mjs';
-import { cardPRs, hasPR, prKeyOf } from '../shared/card-prs.mjs';
+import { isBumped, recordedWorktree } from '../board/runs.mjs';
+import { heldTurn } from '../board/turn-line.mjs';
+import { cardPRs, prKeyOf } from '../shared/card-prs.mjs';
 import { hubGate } from '../board/on-host.mjs';
 import { pipeUpgrade, refuse, refuseUpgrade, refusalLine } from './front-door.mjs';
 import { signedIn as ownerSignedIn, withoutOwnerCookie } from '../shared/owner-sign-in.mjs';
@@ -33,7 +33,7 @@ export class BuildError extends Error {
   constructor(message, status = 400, ask) { super(message); this.status = status; if (ask) this.ask = ask; }
 }
 
-// The commands the try manager and the poll run: run(command, args, options) → {stdout}, as execFile's, which a test
+// The commands the try manager runs: run(command, args, options) → {stdout}, as execFile's, which a test
 // replaces. A local git has no time limit: only a slow host makes it slow
 // (docs/adr/2026-11-13-2215-the-try-manager-settles-and-takes-a-runner.md).
 const execFileAsync = promisify(execFile);
@@ -406,7 +406,9 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     const why = keychain ? 'unlock the login keychain on the host' : error?.message || (signal && `stopped by ${signal}`) || last;
     await appendStatus(board.dir, key, 'run-failed', { code: code ?? 1, why });
   }
+  // A run still waiting its turn has no process: it leaves the line.
   function terminate(run) {
+    if (!run.child) return run.left.abort();
     if (run.ending) return run.ending;
     run.ending = endGroup(run.child.pid, grace);
     return run.ending;
@@ -446,7 +448,11 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     await halt(run, keepPort);
     update(run.board, run.key, { state: undefined, port: undefined, https: undefined, ...(!run.ready ? { sha: undefined } : {}) });
   }
-  async function launch(board, key, worktree, metadata = {}, preface = '') {
+  // [One heavy job runs at a time on the host](../docs/adr/2026-12-24-0130-one-heavy-job-runs-at-a-time-on-the-host.md)
+  // A build waits its turn in the host's line, reading running, its entry's waits saying behind what, and holds the turn
+  // until its web server answers, or an app build ends. metadata's tap: the owner tapped Build. → once the build has
+  // started or waits; one that fails after a wait says so on its card.
+  async function launch(board, key, worktree, metadata = {}, { preface = '', asked = Date.now() } = {}) {
     if (!worktree) throw new BuildError('This task has no valid worktree.');
     const script = scriptAt(board, worktree);
     const error = buildScriptError(script);
@@ -459,22 +465,55 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     const previous = entryOf(state, key);
     // since: when the run started, which its line counts from.
     const entry = { ...(isCard(key) ? previous : {}), ...metadata, sha, script: true, state: 'running', since: stamp(), ...(isCard(key) ? { at: stamp(), head: sha } : {}) };
-    delete entry.port;
-    delete entry.https;
-    delete entry.error;
+    for (const gone of ['port', 'https', 'error', 'waits']) delete entry[gone];
     const logFile = buildLogFile(board.dir, key);
     fs.mkdirSync(path.dirname(logFile), { recursive: true });
-    const fd = fs.openSync(logFile, 'w', 0o600);
-    fs.fchmodSync(fd, 0o600);
-    if (preface) fs.writeSync(fd, preface);
-    const [wrapper, ...wrapped] = backgroundArgv([script, key, worktree]);
-    const child = spawn(wrapper, wrapped, { cwd: worktree, detached: true, stdio: ['ignore', 'pipe', 'pipe'],
-      env: { ...process.env, KICKFLIP_BOARD: board.route, HOST: '127.0.0.1' } });
+    fs.writeFileSync(logFile, preface, { mode: 0o600 });
+    fs.chmodSync(logFile, 0o600);
     setEntry(state, key, entry);
+    persist(board);
     const id = runKey(board, key);
-    const run = { child, board, key, worktree, sha, at: metadata.at, metadata, logFile, stopped: false, port: null, ready: false };
-    recordGroup(run);
+    const { promise: done, resolve: finish } = Promise.withResolvers();
+    const run = { child: null, left: new AbortController(), done, finish, asked, board, key, worktree, sha, at: metadata.at, metadata, logFile, stopped: false, port: null, ready: false };
     runs.set(id, run);
+    const waits = Promise.withResolvers();
+    let waited = false;
+    const started = track((async () => {
+      const { signal } = run.left;
+      try {
+        run.turn = await heldTurn(isCard(key) ? await cardName(board.dir, key) : `/${board.route} main`, {
+          kind: 'build', check: true, tap: Boolean(entry.tap), first: isCard(key) && await isBumped(board.dir, key), asked, site: board.dir, key: isCard(key) ? key : null, signal,
+          onWait: (_, words) => { waited = true; update(board, key, { waits: words }); waits.resolve(); },
+        });
+        // Its branch may have moved on while it waited.
+        if (waited && isCard(key)) run.sha = await git(worktree, 'rev-parse', 'HEAD');
+        signal.throwIfAborted();
+        if (waited) update(board, key, { sha: run.sha, waits: undefined, since: stamp(), ...(isCard(key) ? { head: run.sha } : {}) });
+        begin(run, script);
+      } catch (e) {
+        await run.turn?.release();
+        await closePort(run);
+        run.finished = true;
+        if (runs.get(id) === run) runs.delete(id);
+        finish();
+        if (run.stopped) return;
+        if (!waited) throw e;
+        await failure(run, 1, null, e).catch((fault) => log(`build /${board.route} ${key}: ${fault.message}`));
+      }
+    })());
+    await Promise.race([started, waits.promise]);
+    return { status: 'started' };
+  }
+  // Runs the build script of run, which holds the host's turn.
+  function begin(run, script) {
+    const { board, key, worktree, logFile, finish } = run;
+    const { state } = stateOf(board);
+    const id = runKey(board, key);
+    const fd = fs.openSync(logFile, 'a');
+    const [wrapper, ...wrapped] = backgroundArgv([script, key, worktree]);
+    const child = run.child = spawn(wrapper, wrapped, { cwd: worktree, detached: true, stdio: ['ignore', 'pipe', 'pipe'],
+      env: { ...process.env, ...run.turn.env, KICKFLIP_BOARD: board.route, HOST: '127.0.0.1' } });
+    recordGroup(run);
     let spawnError;
     let failed;
     const fail = (message) => { failed ||= new Error(message); terminate(run); };
@@ -503,6 +542,7 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
             await run.opening;
             if (run.stopped || failed || child.exitCode !== null || child.signalCode !== null) return;
             run.ready = true;
+            await run.turn.release();
             state.kind = 'web';
             update(board, key, { state: 'ready', port, https: run.https });
             clearInterval(run.poll);
@@ -524,13 +564,14 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     if (kindOf(board) === 'web') run.deadline = setTimeout(() => fail('No port line within 60 minutes.'), 60 * 60_000);
     // A script's process owns the server; surviving children cannot keep a dead run served.
     child.once('exit', () => { terminate(run); });
-    run.done = new Promise((resolve) => child.once('close', (code, signal) => {
+    child.once('close', (code, signal) => {
       clearTimeout(run.deadline);
       clearInterval(run.poll);
       lines.close();
       fs.closeSync(fd);
       track((async () => {
         await terminate(run);
+        await run.turn.release();
         // A card's serve that was up and exits on its own starts again on the same port while its budget lasts.
         const again = isCard(key) && run.ready && !run.stopped && !stopping && restartsLeft(id);
         if (again) run.keepPort = true;
@@ -553,7 +594,7 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
           const times = [...restarts.get(id) || [], now()];
           restarts.set(id, times);
           log(`build /${board.route} ${key}: its server exited on its own (${signal || `code ${code}`}); building again (${times.length} of ${RESTARTS})`);
-          await launch(board, key, worktree, {}, `The server exited on its own; building again (${times.length} of ${RESTARTS} in ${RESTART_WINDOW_MS / 60_000} minutes).\n`)
+          await launch(board, key, worktree, {}, { preface: `The server exited on its own; building again (${times.length} of ${RESTARTS} in ${RESTART_WINDOW_MS / 60_000} minutes).\n` })
             .catch((e) => failure({ board, key, logFile: failureLog(board, key, e) }, 1));
           return;
         }
@@ -573,11 +614,10 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
         }
       })().catch((e) => log(`build /${board.route} ${key}: ${e.message}`)).finally(() => {
         if (runs.get(id) === run) runs.delete(id);
-        resolve();
+        finish();
       }));
-    }));
+    });
     log(`build /${board.route} ${key}: started; log ${logFile}`);
-    return { status: 'started' };
   }
   // Stops Main's old run: once its successor holds the port, or before a successor that printed the old run's port.
   async function retire(board) {
@@ -601,7 +641,7 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     await retire(board);
     log(`try /${board.route} main: the new serve refused to run beside the old one; stopped the old serve and serving again in ${worktree}`);
     const { serving: _old, ...metadata } = run.metadata;
-    try { await launch(board, 'main', worktree, metadata, 'The new build exited before answering while the old one was up; stopped the old one and building again.\n'); }
+    try { await launch(board, 'main', worktree, metadata, { preface: 'The new build exited before answering while the old one was up; stopped the old one and building again.\n' }); }
     catch (e) { mainFailed(board, metadata, e); }
   }
   function mainFailed(board, metadata, error) {
@@ -611,7 +651,8 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     persist(board);
   }
   // Main builds each new tip in the other of two worktrees, <route>-main-a and -b, so a serving Main keeps its own
-  // worktree while its successor builds; its old run moves to `serving` until the successor answers.
+  // worktree while its successor builds; its old run moves to `serving` until the successor answers. A tip that comes
+  // while the last one still waits its turn takes its place in the line.
   async function launchMain(board, repo, metadata) {
     const id = runKey(board, 'main');
     if (starting.has(id)) throw new BuildError('A build is already running for main.', 409);
@@ -632,7 +673,8 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
         await git(repo, 'worktree', 'prune');
         await git(repo, 'worktree', 'add', '--detach', dir, metadata.sha);
       }
-      return await launch(board, 'main', dir, metadata);
+      if (current && !current.child) metadata = { tap: current.metadata.tap, ...metadata };
+      return await launch(board, 'main', dir, metadata, { asked: current && !current.child ? current.asked : undefined });
     } catch (e) {
       mainFailed(board, metadata, e);
       throw e;
@@ -642,9 +684,9 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     await initialize(manifest);
     ports.reserve(manifest);
     if (stopping) throw new BuildError('The hub is stopping. Try again after it restarts.', 503);
-    if (!input || Array.isArray(input) || typeof input !== 'object' || Object.keys(input).some((k) => !['route', 'key'].includes(k))
-      || typeof input.route !== 'string' || typeof input.key !== 'string') throw new BuildError('Send only the board route and task key.');
-    const { route, key } = input;
+    if (!input || Array.isArray(input) || typeof input !== 'object' || Object.keys(input).some((k) => !['route', 'key', 'tap'].includes(k))
+      || typeof input.route !== 'string' || typeof input.key !== 'string' || ![true, undefined].includes(input.tap))throw new BuildError('Send only the board route, the task key and whether it is a tap.');
+    const { route, key, tap } = input;
     if (isCard(key) && (!/^[\w.-]+\/[\w.-]+$/.test(key) || key.split('/').some((s) => s === '.' || s === '..'))) throw new BuildError('Task key must be <file>/<id>.');
     const board = listBoards(manifest).find((b) => b.route === route);
     if (!board) throw new BuildError(`/${route} is not a board.`, 404);
@@ -662,7 +704,7 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
       const waits = mainWaits(board);
       if (waits) throw new BuildError(waits, 503);
       const { sha, branch, slug, at, script } = entry;
-      return launchMain(board, boardRepo(route, manifest).repo, { sha, branch, slug, at, script, ...(board.build_target ? { target: board.build_target } : {}), ...(savedOf(board) ? { saved: savedOf(board) } : {}) });
+      return launchMain(board, boardRepo(route, manifest).repo, { sha, branch, slug, at, script, tap, ...(board.build_target ? { target: board.build_target } : {}), ...(savedOf(board) ? { saved: savedOf(board) } : {}) });
     }
     // An interrupted build takes back its slot.
     if (!interrupted.has(id)) refusePastCap(board, id);
@@ -670,7 +712,8 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     const resuming = interrupted.delete(id);
     try {
       if (runs.has(id)) await stopRun(runs.get(id), true);
-      return await launch(board, key, await installWorktree(board, key, manifest, { run: exec }));
+      // One resumed keeps the tap it was started by, which its entry holds.
+      return await launch(board, key, await installWorktree(board, key, manifest, { run: exec }), resuming ? {} : { tap });
     } catch (e) {
       ports.dropCard(id);
       if (resuming && e.status !== 503) update(board, key, { state: undefined, sha: undefined });
@@ -799,7 +842,7 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
             continue;
           }
           const entry = state.main;
-          if (entry?.state === 'running' || (entry?.sha === sha && (entry.target || null) === (board.build_target || null) && (entry.saved || null) === (saved || null) && (entry.state === 'failed' || (entry.state === 'ready' && (state.kind !== 'web' || lookup(board.route, 'main', { manifest })))))) continue;
+          if ((entry?.state === 'running' && (!entry.waits || entry.sha === sha)) || (entry?.sha === sha && (entry.target || null) === (board.build_target || null) && (entry.saved || null) === (saved || null) && (entry.state === 'failed' || (entry.state === 'ready' && (state.kind !== 'web' || lookup(board.route, 'main', { manifest })))))) continue;
           const id = runKey(board, 'main');
           if (starting.has(id)) continue;
           const waits = mainWaits(board);
@@ -886,66 +929,6 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     pullMains: tracked(pullMains), settled, next };
 }
 
-// Fetches the branch of each board that isn't local (board-repo.mjs boardRepo) and writes repo-fetch.json {<route>: {at, ok, error?, hint?}} for the boards it
-// fetched, which boards.mjs linksOf reads as each board's repo-fetch link. On a board whose repo is a plain git
-// remote, it then moves each pushed card to Done once its branch is merged or gone (settlePushed). routes: only these
-// boards, keeping the other boards' records. run: the commands it runs, as createTryManager's.
-export async function fetchTryBranches({ manifest = readManifest(), log = console.log, routes, run = execFileAsync } = {}) {
-  const git = gitBy(run);
-  const originGit = originGitBy(run);
-  const fetched = routes ? readJSON(repoFetchFile(), {}) : {};
-  for (const board of listBoards(manifest)) {
-    if (routes && !routes.includes(board.route)) continue;
-    try {
-      const source = boardRepo(board.route, manifest);
-      if (source.local || !source.repo) continue;
-      const branch = source.branch || 'main';
-      const at = new Date().toISOString();
-      const started = Date.now();
-      try {
-        await originGit(source.repo, 'fetch', '--quiet', '--no-tags', 'origin', `+refs/heads/${branch}:refs/remotes/origin/${branch}`);
-        fetched[board.route] = { at, ok: true };
-      } catch (e) {
-        log(`fetch /${board.route} after ${Date.now() - started} ms: ${e.message}`);
-        let github = board.github;
-        if (!github && !board.remote) { try { github = githubFromOrigin(await git(source.repo, 'remote', 'get-url', 'origin')); } catch {} }
-        fetched[board.route] = { at, ok: false, ...gitReachFault(e.killed ? `git fetch timed out after ${ORIGIN_TIMEOUT_MS / 1000} s` : e.stderr, { github: github || '', remote: board.remote, repo: source.repo }) };
-        continue;
-      }
-      if (board.remote) {
-        try { await settlePushed(board, source.repo, branch, log, run); }
-        catch (e) { log(`pushed branches /${board.route}: ${e.message}`); }
-      }
-    } catch (e) { log(`fetch /${board.route} failed: ${e.message}`); }
-  }
-  saveJSON(repoFetchFile(), fetched);
-}
-
-// docs/adr/2026-11-02-1850-a-board-can-work-on-any-git-remote.md: a pushed card (board.mjs item set --pushed) is Done once its
-// branch's tip is in the board's branch, or once the branch is gone from the remote, its line saying which, since a
-// squash merge leaves no trace of the branch.
-async function settlePushed(board, repo, branch, log, run) {
-  const git = gitBy(run);
-  const originGit = originGitBy(run);
-  const open = board.files.flatMap(({ slug, itemFile }) => itemFile.items
-    .filter((it) => it.pushed?.branch && !hasPR(it) && it.lane !== 'done')
-    .map((it) => ({ key: `${slug}/${it.id}`, branch: it.pushed.branch })));
-  if (!open.length) return;
-  const heads = new Map((await originGit(repo, 'ls-remote', '--heads', 'origin')).split('\n')
-    .map((line) => /^([\da-f]+)\trefs\/heads\/(.+)$/.exec(line)).filter(Boolean).map((m) => [m[2], m[1]]));
-  const host = remoteFromInput(board.remote)?.host || 'the remote';
-  for (const card of open) {
-    let tip = heads.get(card.branch);
-    if (!tip) { try { tip = await git(repo, 'rev-parse', '--verify', '--quiet', `refs/heads/${card.branch}^{commit}`); } catch {} }
-    let merged = false;
-    if (tip) { try { await git(repo, 'merge-base', '--is-ancestor', tip, `refs/remotes/origin/${branch}`); merged = true; } catch {} }
-    if (!merged && heads.has(card.branch)) continue;
-    try {
-      await setItem(board.dir, card.key, { done: true, force: true, landed: merged,
-        closing: merged ? ['branch-merged', { branch: card.branch, into: branch, host }] : ['branch-gone', { branch: card.branch, host }] });
-    } catch (e) { log(`pushed ${card.key}: ${e.message}`); }
-  }
-}
 // The port the hub's relays listen on for a try port: the try port itself, which an in-process test hub replaces so no
 // test listens on the host's real 8500–8599 range.
 let relayPortOf = (port) => port;

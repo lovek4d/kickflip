@@ -1,0 +1,230 @@
+// [One heavy job runs at a time on the host](../docs/adr/2026-12-24-0130-one-heavy-job-runs-at-a-time-on-the-host.md)
+// The host's one line for heavy work, whichever board's: a land's tests, a check's, a board's test script, a Build and
+// a `turn` command (turn.mjs) each hold the one turn while they run (holdingTurn). Each entry is a file in
+// ~/.claude/kickflip/landtest.queue while it waits and in landtest.running while it runs, named
+// <asked ms>-<count>-<pid>, so one whose process is gone counts for nothing. land-queue.mjs queuedAsks orders the line.
+// An entry reads the line and takes the turn under one lock (landtest.lock), so two at its head can't both take it.
+// A run beside the line (now) is in landtest.running too, marked beside, and holds nothing back.
+import fs from 'node:fs';
+import path from 'node:path';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { randomUUID } from 'node:crypto';
+import { LINE, alive, kickflipDir, lineMoved, movedFile, queueDir, queuedAsks, readTicket, takeTurn, ticketName, ticketPid, untilGone, writeTicket } from './land-queue.mjs';
+import { pastLimitWaits } from './test-limits.mjs';
+import { samePath } from '../hub/boards.mjs';
+import { withFileLock } from '../hub/locks.mjs';
+import { audit, hubAudit } from '../shared/audit.mjs';
+
+// What each kind of entry is, after "T-9's". A benchmark is the one kind a builder's own small test runs wait for too.
+const WORK = { land: 'tests', check: 'tests', test: 'tests', build: 'build', benchmark: 'benchmark', command: 'command' };
+export const BENCHMARK = 'benchmark';
+// asked orders an entry, a land's from when the land was asked for; queued is when it joined this line.
+/** @typedef {{ticket?: string, id: string, card: string, kind: string, site: any, key: any, asked: number, queued: number, started?: number, beside?: boolean, behind?: string[], near?: string[], tap?: boolean, place?: number, first?: any, now?: boolean, command?: string | null, dir?: string | null, leader?: {pid: number, at: number}, stopped?: {by: string, why: string}}} Entry */
+/** @param {Entry} entry */
+export const nameOf = (entry) => `${entry.card}'s ${WORK[entry.kind] ?? 'tests'}`;
+const ORDINAL = new Intl.PluralRules('en', { type: 'ordinal' });
+const ordinal = (n) => `${n}${{ one: 'st', two: 'nd', few: 'rd' }[ORDINAL.select(n)] ?? 'th'}`;
+// Where an entry stands in the line, place counting from 1, and what is right ahead of it.
+export const placeWords = (place, after) => `${place === 1 ? 'next' : `${ordinal(place)} in line`}, after ${after}`;
+
+const runningDir = () => path.join(kickflipDir(), 'landtest.running');
+/** @template T @param {() => T} fn */
+export const lineLocked = (fn) => withFileLock(path.join(kickflipDir(), LINE), async () => fn(), { timeout: Infinity });
+
+// A command inside a turn never waits for one, or it would wait for itself. The turn is known in this process by
+// `inside`, and in the processes it starts by MARK in their environment (turnEnv). A mark counts only while the run it
+// names holds a turn under this HOME: a server that outlives its build, or a test's own HOME, is in no turn.
+const inside = new AsyncLocalStorage();
+const MARK = 'KICKFLIP_TURN';
+function turnNow() {
+  const ticket = inside.getStore() ?? process.env[MARK];
+  return ticket && alive(ticketPid(ticket)) && fs.existsSync(path.join(runningDir(), path.basename(ticket))) ? ticket : null;
+}
+export const inTurn = () => turnNow() !== null;
+export const turnEnv = () => { const ticket = turnNow(); return ticket ? { [MARK]: ticket } : {}; };
+
+// One audit line for each entry that ran, or left the line without running, on the hub's audit log (`turn --report`).
+const iso = (ms) => new Date(ms).toISOString();
+/** @param {Entry} entry @param {string} [how] */
+function record(entry, how) {
+  const { id, card, kind, site, key, queued, started, beside = false, behind = [], command = null } = entry;
+  const result = how ?? (beside ? 'ran beside the line' : 'ran');
+  audit(hubAudit(), { call: 'turn', key: undefined, result, reason: `${nameOf(entry)}${behind.length ? `, behind ${behind.join(', ')}` : ''}.`,
+    inputs: { id, card, kind, site, task: key, command, behind, beside, queued: iso(queued), started: started ? iso(started) : null, ended: iso(Date.now()) } });
+}
+
+// The runs now, the holder and any beside it. One whose process is gone is recorded and dropped as it is read, so read
+// it under the lock (lineLocked) but where a glance is enough (peek).
+/** @returns {(Entry & {ticket: string})[]} */
+export function runningNow({ peek = false } = {}) {
+  let names = [];
+  try { names = fs.readdirSync(runningDir()).filter((t) => !t.endsWith('.tmp')).sort(); } catch {}
+  return names.flatMap((ticket) => {
+    const entry = readTicket(runningDir(), ticket);
+    if (alive(ticketPid(ticket))) return [{ ...entry, ticket }];
+    if (peek) return [];
+    fs.rmSync(path.join(runningDir(), ticket), { force: true });
+    if (entry.id) record(entry, 'its process died');
+    return [];
+  });
+}
+const change = ({ ticket, ...entry }, more) => writeTicket(runningDir(), ticket, { ...entry, ...more });
+export const waitingNow = () => /** @type {(Entry & {ticket: string})[]} */ (queuedAsks(LINE));
+export const holderOf = (running) => running.find((e) => !e.beside) ?? null;
+
+// The benchmarks among running are told what started beside them, and entry, when it is one, what it starts beside.
+function noteNear(entry, running) {
+  for (const other of running) if (other.kind === BENCHMARK) change(other, { near: [...(other.near ?? []), nameOf(entry)] });
+  return entry.kind === BENCHMARK ? { near: running.map(nameOf) } : {};
+}
+
+/** @typedef {{leads: (pid: number) => Promise<void>, facts: () => {near?: string[], stopped?: {by: string, why: string}}}} Turn
+ *  a run's own entry: leads records the process that leads what it runs, which `turn stop` ends, and facts reads what
+ *  was written on it since: what ran beside it, and who stopped it */
+
+// fn(turn) run holding the host's turn; inside a turn already, at once.
+// card names whose it is, site and key the board and task it is for. kind is one of WORK. tap: the owner's tap on Build;
+// first: the task is bumped; check: no land's; blocked: its task is blocked, all of which order it (queuedAsks). now:
+// it runs at once beside whatever holds the turn, or takes a free one. onWait(card, words) is told of each wait: who is
+// right ahead, and its place in words, again each time either changes; onTurn once the wait is over. An entry whose
+// signal aborts leaves the line, throwing the signal's reason; one that has the turn keeps it until fn ends.
+/** @param {string} card @param {(turn: Turn) => any} fn
+ *  @param {{onWait?: any, onTurn?: any, asked?: number, site?: any, key?: any, first?: any, check?: boolean, blocked?: boolean, kind?: string, tap?: boolean, now?: boolean, command?: string | null, dir?: string | null, signal?: AbortSignal}} [ask] */
+export async function holdingTurn(card, fn, { onWait, onTurn, asked = Date.now(), site = null, key = null, first = false, check = false, blocked = false, kind = check ? 'check' : 'land', tap = false, now = false, command = null, dir = null, signal } = {}) {
+  if (inTurn()) return fn({ leads: async () => {}, facts: () => ({}) });
+  const queue = queueDir(LINE);
+  fs.mkdirSync(queue, { recursive: true });
+  fs.mkdirSync(runningDir(), { recursive: true });
+  const ticket = ticketName(asked);
+  const entry = { id: randomUUID().slice(0, 4), card, kind, site, key, asked, queued: Date.now(), first, check, blocked, tap, now, command, dir };
+  writeTicket(queue, ticket, entry);
+  lineMoved();
+  let behind = null;
+  let ran = null;
+  // Takes the turn, → null, or {next, file, place}: the entry right ahead and the file whose end may give this one its turn.
+  const claim = () => {
+    const all = waitingNow();
+    const mine = all.findIndex((a) => a.ticket === ticket);
+    const ahead = all.slice(0, mine);
+    const running = runningNow();
+    const holder = holderOf(running);
+    behind ??= [...(holder ? [holder] : []), ...ahead].map(nameOf);
+    const { ticket: _, ...me } = all[mine];
+    if (!me.now && ahead.length) return { next: ahead.at(-1), file: path.join(queue, ahead.at(-1).ticket), place: mine + 1 };
+    if (!me.now && holder) return { next: holder, file: path.join(runningDir(), holder.ticket), place: 1 };
+    ran = { ...me, behind, started: Date.now(), beside: Boolean(holder) };
+    writeTicket(runningDir(), ticket, { ...ran, ...noteNear(me, running) });
+    if (!holder) takeTurn(LINE, all[mine]);
+    fs.rmSync(path.join(queue, ticket), { force: true });
+    lineMoved();
+    return null;
+  };
+  let said = null;
+  try {
+    for (;;) {
+      signal?.throwIfAborted();
+      const wait = await lineLocked(claim);
+      if (!wait) break;
+      const words = placeWords(wait.place, nameOf(wait.next));
+      // The line may have moved while onWait ran, before any file of it was watched, so it is read again.
+      if (words !== said) { said = words; await onWait?.(wait.next.card, words); continue; }
+      await untilGone([wait.file, path.join(queue, ticket), movedFile()], { signal });
+    }
+  } catch (e) {
+    // Under the lock, as a move or a bump writes the file it read there, which would bring this one back.
+    await lineLocked(() => fs.rmSync(path.join(queue, ticket), { force: true }));
+    lineMoved();
+    record({ ...entry, behind: behind ?? [] }, 'left the line');
+    throw e;
+  } finally {
+    if (said) await onTurn?.();
+  }
+  const own = () => /** @type {Entry} */ (readTicket(runningDir(), ticket));
+  try {
+    return await inside.run(ticket, () => fn({
+      leads: (pid) => lineLocked(() => change({ ...own(), ticket }, { leader: { pid, at: Date.now() } })),
+      facts: own,
+    }));
+  } finally {
+    await lineLocked(() => fs.rmSync(path.join(runningDir(), ticket), { force: true }));
+    record(ran);
+  }
+}
+
+// The turn held until release is called, for a run that starts in one call and ends in another (../hub/try.mjs launch).
+// → {env: what its processes' environment takes, release: → a promise that settles once the turn is free}
+/** @param {string} card @param {Parameters<typeof holdingTurn>[2]} ask @returns {Promise<{env: Record<string, string>, release: () => Promise<void>}>} */
+export const heldTurn = (card, ask) => new Promise((resolve, reject) => {
+  /** @type {Promise<void>} */
+  const held = holdingTurn(card, () => new Promise((/** @type {(value?: any) => void} */ free) => { resolve({ env: turnEnv(), release: () => { free(); return held; } }); }), ask);
+  held.catch(reject);
+});
+
+// fn run outside the line, for a change's own test files, once no benchmark holds the turn: a benchmark that starts
+// while they run is told so, as its numbers may be off. onWait(card, words) is told once of the wait.
+/** @param {string} card @param {() => any} fn @param {{onWait?: any, onTurn?: any, site?: any, key?: any, signal?: AbortSignal}} [ask] */
+export async function besideTheLine(card, fn, { onWait, onTurn, site = null, key = null, signal } = {}) {
+  if (inTurn()) return fn();
+  fs.mkdirSync(runningDir(), { recursive: true });
+  const ticket = ticketName(Date.now());
+  const claim = () => {
+    const quiet = runningNow().find((e) => e.kind === BENCHMARK);
+    if (!quiet) writeTicket(runningDir(), ticket, { card, kind: 'test', site, key, beside: true, started: Date.now() });
+    return quiet;
+  };
+  let said = false;
+  try {
+    for (;;) {
+      signal?.throwIfAborted();
+      const quiet = await lineLocked(claim);
+      if (!quiet) break;
+      if (!said) { said = true; await onWait?.(quiet.card, `until ${nameOf(quiet)} ends`); continue; }
+      await untilGone([path.join(runningDir(), quiet.ticket)], { signal });
+    }
+  } finally { if (said) await onTurn?.(); }
+  try { return await fn(); } finally { fs.rmSync(path.join(runningDir(), ticket), { force: true }); }
+}
+
+// The entry id waits as, or a refusal by fail naming what became of it, such as "T-9's tests (4f2a) ended already".
+/** @param {string} id @param {(message: string) => never} fail @param {any[]} log the hub's audit */
+export function waitingEntry(id, fail, log) {
+  const entry = waitingNow().find((e) => e.id === id);
+  if (entry) return entry;
+  const running = runningNow({ peek: true }).find((e) => e.id === id);
+  if (running) return fail(`${nameOf(running)} (${id}) is running already`);
+  const ended = log.findLast((e) => e.call === 'turn' && e.inputs.id === id);
+  return fail(ended ? `${nameOf(ended.inputs)} (${id}) ended already` : `nothing in the line has the id ${id}`);
+}
+
+// Puts entry right before target, or first with none, and keeps it there until it runs: each entry up to it is placed
+// where it stands now, so no bump or board's turn changes that part of the line. The owner's taps on Build stay ahead.
+// Run under the lock.
+export function placeEntry(entry, target) {
+  const rest = waitingNow().filter((e) => !e.tap && e.ticket !== entry.ticket);
+  const at = target ? rest.findIndex((e) => e.ticket === target.ticket) : 0;
+  const upTo = [...rest.slice(0, at), entry];
+  const last = Math.max(upTo.length, rest.findLastIndex((e) => e.place !== undefined) + 2);
+  [...upTo, ...rest.slice(at)].slice(0, last).forEach(({ ticket, ...content }, place) => writeTicket(queueDir(LINE), ticket, { ...content, place }));
+  lineMoved();
+}
+// Starts entry beside whatever holds the turn. Run under the lock.
+export function startNow({ ticket, ...content }) {
+  writeTicket(queueDir(LINE), ticket, { ...content, now: true });
+}
+// Marks the running entry stopped, for the command that runs it to say. Run under the lock.
+export const markStopped = (entry, stopped) => change(entry, { stopped });
+
+// [One heavy job runs at a time on the host](../docs/adr/2026-12-24-0130-one-heavy-job-runs-at-a-time-on-the-host.md)
+// How long a task's entry waits before its board's orchestrator is told, once.
+export const LONG_WAIT_MS = 30 * 60_000;
+/** @param {string} site @param {any[]} items */
+const longWaits = (site, items, now = Date.now()) => waitingNow().flatMap((entry, i) => {
+  if (!entry.key || !samePath(entry.site, site) || now - entry.queued < LONG_WAIT_MS) return [];
+  const item = items.find((it) => it.key === entry.key);
+  return [{ key: entry.key, ref: item?.ref ?? entry.card, title: item?.title ?? entry.card, kind: 'turn', since: iso(entry.queued + LONG_WAIT_MS), picked: null, bumpedAt: item?.bumpedAt || null,
+    next: `Its ${WORK[entry.kind]} (${entry.id}) waited over 30 minutes for the host's turn, ${ordinal(i + 1)} in line. \`turn\` shows the line; leave it, or use turn move, turn now or turn stop` }];
+});
+// What the line owes the orchestrator of the board at site, whose built items are given: its runs past their time limit,
+// which hold the turn, then its long waits.
+/** @param {string} site @param {any[]} items */
+export const lineWaits = (site, items) => [...pastLimitWaits(site, items), ...longWaits(site, items)];

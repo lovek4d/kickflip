@@ -43,7 +43,7 @@ const cardHref = (route, eventId) => `/${route}/#selectedCard=${encodeURICompone
 
 // Runs the night's suite when it is due and Nightly full suite is on. runTests(dir, board) is the board's repo's whole
 // run (board/test-runs.mjs repoRun with no base: its test script handed nothing, else every node test file), under its
-// repo's nightly time limit (board/test-watch.mjs withinLimit), in its turn in the host's one test line, behind the lands (board/test-runs.mjs testTurn), with
+// repo's nightly time limit (board/test-watch.mjs withinLimit), in its turn in the host's one line, behind the lands (board/test-runs.mjs testTurn), with
 // KICKFLIP_UPGRADE_TEST=1 for kickflip's upgrade test (bin/upgrade.test.mjs); eases() waits out a busy host. → {night, runs}, or null when nothing was due
 export async function runNightlySuite({ now = new Date(), settings, manifest, runTests = nightlyRun, eases = () => untilHostEases({ say: () => {} }) }) {
   if (!overnightOn('suite')) return null;

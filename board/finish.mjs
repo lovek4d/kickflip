@@ -261,18 +261,21 @@ async function waitUnlanded(site, key, text) {
 
 // The wait lines a land writes, one for each card it waits on; the wait line before one, or the last, is ended by
 // over() (hub-lines.mjs WAIT_OVER): when its wait is over, whether the land got its turn or stopped. A test wait after
-// the card's land failed its tests reads as the land's retry (hub-lines.mjs landRetry).
-function waitLines(site, key, kind) {
+// the card's land failed its tests reads as the land's retry (hub-lines.mjs landRetry). A test wait is one line however
+// often its place moves: each move is a live status line of report, the land's testReport (landing-line.mjs atLastPlace).
+function waitLines(site, key, kind, report) {
   let open = null;
   const over = async () => {
     const of = open;
     open = null;
     if (of) await appendWaitOver(site, key, of);
   };
-  const onWait = async (card) => {
+  // place: where a test wait stands in the host's line (turn-line.mjs placeWords), which says who is ahead.
+  const onWait = async (card, place) => {
+    if (open && place) return report.update(`waiting: ${place}`, { busy: true, waitFor: place });
     await over();
     const retry = kind === 'test-waiting' && landRetry(await readThreadLog(threadFile(site, key)));
-    open = (await appendStatus(site, key, kind, { card, retry }, { pid: process.pid, wait: { for: card, retry } })).line.ts;
+    open = (await appendStatus(site, key, kind, { card, place, retry }, { pid: process.pid, wait: { for: place ?? card, retry } })).line.ts;
   };
   return { onWait, over };
 }
@@ -380,9 +383,10 @@ async function landCard(site, key, { tree, ref, base, remote, text, closing, clo
   // docs/adr/2026-11-04-2320-a-merge-tap-waits-its-turn-to-land.md: only the fast-forward waits for the land lock,
   // and base is brought up to origin's again under it.
   // docs/adr/2026-11-05-1809-the-orchestrator-stops-the-boards-own-runs.md: a bumped card's land goes ahead in the queue.
-  const testWaits = waitLines(site, key, 'test-waiting');
+  const report = await testReport(site, key, { phase: 'landing' });
+  const testWaits = waitLines(site, key, 'test-waiting', report);
   const tries = landTries(site, key);
-  const task = { ask: await askOf(site, key), report: await testReport(site, key, { phase: 'landing' }), lost, file: await itemFileOf(site, key), times: tries, testWait: { onWait: testWaits.onWait, onTurn: testWaits.over } };
+  const task = { ask: await askOf(site, key), report, lost, file: await itemFileOf(site, key), times: tries, testWait: { onWait: testWaits.onWait, onTurn: testWaits.over } };
   // docs/adr/2026-12-02-1100-a-land-pushes-before-it-cleans-up.md
   const permissions = go ? await readPermissions(tree.lands.dir, site) : null;
   const pushes = await hasOrigin(tree.lands.dir);

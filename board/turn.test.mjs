@@ -1,0 +1,228 @@
+// [One heavy job runs at a time on the host](../docs/adr/2026-12-24-0130-one-heavy-job-runs-at-a-time-on-the-host.md)
+// The turn commands: a command run in the line as the CLI in a process of its own, and the orchestrator's hand on it.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { execFileSync, spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { fileURLToPath } from 'node:url';
+import { at, boardWorktree as worktree, home, launched, onHome, onOrch, read, scratchRepo, site, threadOf, write } from './board-fixture.mjs';
+import { ORCHESTRATOR, asActor, stampEnv } from './actor.mjs';
+import { passNews } from './builder-news.mjs';
+import { lineLines, moveEntry, reportLines, startEntry, stopHolder } from './turn.mjs';
+import { holdingTurn, runningNow, waitingNow } from './turn-line.mjs';
+import { audit, hubAudit } from '../shared/audit.mjs';
+
+const CLI = fileURLToPath(new URL('./bin/board.mjs', import.meta.url));
+const KEY = 'w/A1';
+const BUILDER = { role: 'builder', run: { key: KEY, agent: 'main', label: 'Builder' } };
+const orchestrator = (fn) => asActor(ORCHESTRATOR, fn);
+
+// turn with words in dir, as the CLI. → {done: {code, out, err} once it ends, says(text): once its lines hold text}
+function turn(t, words, { cwd = home, env = {}, on = [] } = {}) {
+  const child = spawn(process.execPath, [CLI, ...on, 'turn', ...words], { cwd, env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+  t.after(() => { child.kill('SIGTERM'); });
+  let out = '';
+  let err = '';
+  child.stdout.on('data', (d) => { out += d; });
+  child.stderr.on('data', (d) => { err += d; });
+  const done = new Promise((resolve) => child.once('close', (code) => resolve({ code, out, err })));
+  const says = (text) => new Promise((resolve, reject) => {
+    const look = () => { if (err.includes(text)) resolve(err); };
+    child.stderr.on('data', look);
+    done.then(() => reject(new Error(`it ended without "${text}": ${err}`)));
+    look();
+  });
+  return { says, done };
+}
+// A named pipe a command writes to once it runs, UP its first words. → {up: once it runs, gone: once every process that
+// holds the pipe has ended}
+const UP = (file) => `exec 3> '${file}'; echo up >&3`;
+function pipe(name) {
+  const file = path.join(home, name);
+  execFileSync('mkfifo', [file]);
+  const held = fs.createReadStream(file);
+  return { file, up: once(held, 'data'), gone: once(held, 'end') };
+}
+const gate = () => /** @type {PromiseWithResolvers<void>} */ (Promise.withResolvers());
+// The turn held in this process until its release.
+/** @param {string} card @param {any} [ask] */
+async function hold(card, ask) {
+  const started = gate();
+  const over = gate();
+  const done = holdingTurn(card, async () => { started.resolve(); await over.promise; }, ask);
+  await started.promise;
+  return { release: () => { over.resolve(); return done; } };
+}
+// fn's entry in the line, once it waits there. → {done: as holdingTurn's answer}
+/** @param {string} card @param {() => any} fn @param {any} [ask] */
+async function queued(card, fn, ask) {
+  const waits = gate();
+  const done = holdingTurn(card, fn, { ...ask, onWait: () => waits.resolve() });
+  await waits.promise;
+  return { done };
+}
+async function building() {
+  const repo = scratchRepo();
+  launched('orch', KEY);
+  const r = await onOrch('builder', 'start', KEY, '--worktree', '--repo', repo);
+  assert.equal(r.code, 0, r.err);
+  const wave = at('waves', 'w', 'wave.json');
+  const stored = read(wave);
+  stored.items.find((i) => i.id === 'A1').lane = 'progress';
+  write(wave, stored);
+}
+const say = async (text) => assert.ok(await passNews(site('orch'), KEY, { from: 'orchestrator', text }), 'the build takes the words');
+
+test('a command from any folder, with no task or board, has its own output and exit code, and frees the turn as it ends', async (t) => {
+  onHome(t);
+  const ran = await turn(t, ['--', process.execPath, '-e', 'console.log("out", ...process.argv.slice(1)); console.error("err"); process.exit(3)', '--', '--quiet', 'move']).done;
+  assert.deepEqual([ran.code, ran.out], [3, 'out --quiet move\n'], 'its flags are its own');
+  assert.match(ran.err, /^err$/m);
+  assert.deepEqual(runningNow(), []);
+  const piped = await turn(t, ['--', 'echo one two | tr a-z A-Z']).done;
+  assert.deepEqual([piped.code, piped.out], [0, 'ONE TWO\n'], 'one word alone is a shell line');
+  const missing = await turn(t, ['--', '/no/such/command', 'x']).done;
+  assert.equal(missing.code, 1);
+  assert.match(missing.err, /couldn't start/);
+  assert.deepEqual(runningNow(), []);
+});
+
+test('a command waits its turn, saying where, and a command it starts waits for nothing', async (t) => {
+  onHome(t);
+  const first = await hold('T-9');
+  const inner = `${process.execPath} ${CLI} turn -- echo inner`;
+  const run = turn(t, ['--', inner]);
+  await run.says("waiting: next, after T-9's tests\n");
+  await first.release();
+  const { code, out, err } = await run.done;
+  assert.deepEqual([code, out], [0, 'inner\n'], err);
+});
+
+test('a benchmark says it ran alone, with its times, or names what ran beside it', async (t) => {
+  onHome(t);
+  const alone = await turn(t, ['--quiet', '--', 'true']).done;
+  assert.match(alone.err.trimEnd().split('\n').at(-1), /^ran alone, .+ to .+, \d+s$/);
+  const { file, up } = pipe('benchmark');
+  const go = path.join(home, 'go');
+  execFileSync('mkfifo', [go]);
+  const run = turn(t, ['--quiet', '--', `${UP(file)}; cat '${go}'`]);
+  await up;
+  const beside = await turn(t, ['--now', '--', 'echo beside']).done;
+  assert.deepEqual([beside.code, beside.out], [0, 'beside\n']);
+  await fs.promises.writeFile(go, '');
+  assert.match((await run.done).err.trimEnd().split('\n').at(-1), /^not alone, so its numbers may be off: .+'s command ran beside it \(/);
+  assert.equal((await turn(t, ['--now', '--quiet', '--', 'true']).done).code, 2);
+});
+
+test("a builder's command writes its waits on its task's live line, and new words end it, waiting or running", async (t) => {
+  onHome(t);
+  await building();
+  const env = stampEnv('builder', BUILDER.run);
+  const opts = { cwd: worktree(), env, on: ['--site', 'orch'] };
+  const first = await hold('T-9');
+  const waiting = turn(t, ['--', 'echo never'], opts);
+  await waiting.says('waiting: ');
+  assert.ok(threadOf().some((m) => /waiting: next, after T-9's tests/.test(m.text)), 'its task says what it waits behind');
+  await say('Make it a button');
+  const left = await waiting.done;
+  assert.deepEqual([left.code, left.out], [75, '']);
+  assert.match(left.err, /^stopped: new words arrived, no result\./m);
+  await first.release();
+
+  const { file, up, gone } = pipe('running');
+  const running = turn(t, ['--quiet', '--', `${UP(file)}; sleep 600 & wait`], opts);
+  await up;
+  await say('And make it blue');
+  const ended = await running.done;
+  assert.equal(ended.code, 75);
+  assert.doesNotMatch(ended.err, /ran alone/);
+  await gone;
+  assert.deepEqual(runningNow(), []);
+});
+
+test("a stop ends a child of the holder's child, says who and why on its task, and the next in line starts", async (t) => {
+  onHome(t);
+  await building();
+  const { file, up, gone } = pipe('stopped');
+  const run = turn(t, ['--', `${UP(file)}; sh -c 'sleep 600 & wait'; echo after`], { cwd: worktree(), env: stampEnv('builder', BUILDER.run), on: ['--site', 'orch'] });
+  await up;
+  const next = await queued('T-9', async () => 'ran');
+  const { lines } = await orchestrator(() => stopHolder('it hangs'));
+  assert.match(lines[0], /'s command stopped by orchestrator: it hangs$/);
+  const ended = await run.done;
+  assert.ok(ended.code > 0);
+  assert.match(ended.err, /^stopped by orchestrator: it hangs$/m);
+  await gone;
+  assert.equal(await next.done, 'ran');
+  assert.match(threadOf().findLast((m) => m.line === 'run-stopped').text, /'s command stopped by orchestrator: it hangs$/);
+});
+
+test("a stop names a land's, a check's and a build's own stop and ends nothing, and leaves a reused pid alone", async (t) => {
+  onHome(t);
+  await assert.rejects(orchestrator(() => stopHolder('why')), /nothing holds the turn/);
+  for (const [kind, own] of Object.entries({ land: /land stop w\/A1/, check: /builder stop w\/A1/, build: /Kill on its task/ })) {
+    const run = await hold('T-1', { kind, site: site('orch'), key: KEY });
+    await assert.rejects(orchestrator(() => stopHolder('why')), own);
+    assert.equal(runningNow().length, 1);
+    await run.release();
+  }
+  const over = gate();
+  const led = gate();
+  const run = holdingTurn('T-1', async (own) => { await own.leads(process.pid); led.resolve(); await over.promise; }, { kind: 'command' });
+  await led.promise;
+  // The process that has the pid now started a day after the command did.
+  const later = new Date(Date.now() + 86_400_000).toUTCString().replace(',', '').replace(/^(\w+) (\d+) (\w+) (\d+) ([\d:]+) GMT$/, '$1 $3 $2 $5 $4');
+  await assert.rejects(orchestrator(() => stopHolder('why', { ps: () => `${process.pid} ${later}\n` })), /ended already/);
+  assert.equal(runningNow()[0].stopped, undefined);
+  over.resolve();
+  await run;
+});
+
+test("an orchestrator moves any board's entry or starts it now, a builder is refused, and an ended entry is refused by name", async (t) => {
+  onHome(t);
+  await building();
+  const first = await hold('T-0');
+  const order = [];
+  const runs = [];
+  for (const [card, ask] of /** @type {[string, any][]} */ ([['T-1', {}], ['T-2', { site: site('orch'), key: KEY }], ['T-3', {}]])) {
+    runs.push((await queued(card, async () => { order.push(card); }, { kind: 'command', ...ask })).done);
+  }
+  const id = (card) => waitingNow().find((e) => e.card === card).id;
+  for (const act of [() => moveEntry(id('T-3'), { first: true }), () => startEntry(id('T-3')), () => stopHolder('why')]) await assert.rejects(asActor(BUILDER, act), /is an orchestrator's/);
+  await orchestrator(() => moveEntry(id('T-2'), { first: true }));
+  assert.equal(threadOf().findLast((m) => m.line === 'land-moved-first').text, "T-2's command moved first in line by orchestrator");
+  await orchestrator(() => moveEntry(id('T-3'), { before: id('T-1') }));
+  assert.deepEqual(waitingNow().map((e) => e.card), ['T-2', 'T-3', 'T-1']);
+  const listed = lineLines();
+  assert.match(listed[0], /^running: T-0's tests \(\w{4}\), since /);
+  assert.match(listed[1], /^1\. T-2's command \(\w{4}\) on \/orch, waiting \d+s, placed by hand$/);
+  const gone = id('T-1');
+  await orchestrator(() => startEntry(gone));
+  await runs[0];
+  assert.deepEqual(order, ['T-1'], 'it runs beside the holder');
+  await assert.rejects(orchestrator(() => moveEntry(gone, { first: true })), new RegExp(`T-1's command \\(${gone}\\) ended already`));
+  await assert.rejects(orchestrator(() => startEntry('none')), /nothing in the line has the id none/);
+  await first.release();
+  await Promise.all(runs);
+  assert.deepEqual(order, ['T-1', 'T-2', 'T-3']);
+});
+
+test('the report counts each kind, its waits, what ran beside the line, and how long the host sat with work waiting', async (t) => {
+  onHome(t);
+  const now = Date.now();
+  const minute = (m) => new Date(now - (60 - m) * 60_000).toISOString();
+  const ran = (kind, queued, started, ended, beside = false) => audit(hubAudit(), { call: 'turn', key: undefined, result: 'ran', reason: '', inputs: { id: 'x', card: 'T', kind, queued: minute(queued), started: started === null ? null : minute(started), ended: minute(ended), beside, behind: [] } }, { now: new Date(minute(ended)) });
+  ran('land', 0, 0, 10);
+  ran('land', 5, 12, 20);
+  ran('command', 10, 13, 14, true);
+  ran('command', 15, 21, 30);
+  // One that left the line before its turn waited too, but not once anything held it.
+  ran('build', 32, null, 35);
+  assert.deepEqual(reportLines(1, now), [
+    'command: 2 ran · waited 4m 30s median, 6m 0s longest · 1 beside the line',
+    'land: 2 ran · waited 3m 30s median, 7m 0s longest · 0 beside the line',
+    'the host sat 6m 0s with work waiting and nothing holding the turn',
+  ]);
+});

@@ -1,13 +1,22 @@
 // docs/adr/2026-11-19-0559-a-landing-cards-live-line-says-what-its-land-waits-on.md
 // What a running build's land is doing, as its card's live line reads it (domain.mjs builderOf).
-import { HUB, WAIT_LINES, waitsOver } from './hub-lines.mjs';
+import { HUB, WAIT_LINES, hubText, waitsOver } from './hub-lines.mjs';
 import { retestWords } from './land-state.mjs';
 
 const LAND_WAITS = {
-  'test-waiting': (m) => (m.retry ? ['Retrying', `Retrying: waiting to test · ${m.waitFor} is testing first`] : ['Waiting to test', `Waiting to test · ${m.waitFor} is testing first`]),
+  'test-waiting': (m) => (m.retry ? ['Retrying', `Retrying: waiting to test · ${m.waitFor}`] : ['Waiting to test', `Waiting to test · ${m.waitFor}`]),
   'land-waiting': (m) => ['Waiting to land', `Waiting to land · ${m.waitFor} lands first`],
   'tests-past-limit': (m) => ['Testing', m.text],
 };
+export const byTime =(a, b) => String(a.ts).localeCompare(String(b.ts));
+// Whether m is a move of a land's test wait: a live status line holding its new place (finish.mjs waitLines). It counts
+// only while that wait is open, through atLastPlace.
+export const isMove = (m) => Boolean(m.live && m.waitFor);
+// The open wait line wait as it stands now, at the last place lines moved it to.
+export function atLastPlace(wait, lines) {
+  const move = lines.filter((m) => isMove(m) && String(m.ts) > String(wait.ts)).sort(byTime).pop();
+  return move ? { ...wait, waitFor: move.waitFor, text: hubText(wait.line, { place: move.waitFor, retry: wait.retry }) } : wait;
+}
 // lines are the card's thread lines, line the run's newest status line, and land the card's stored land. An open wait for
 // a test slot or the land lock (hub-lines.mjs waitsOf), the newest, over every status line, aged from when it began; else,
 // when the newest status line is the land's test run (runs.mjs testReport), Testing while it runs, naming its try and
@@ -15,8 +24,9 @@ const LAND_WAITS = {
 // → {word, the glance's word; words, the live line's; at; failed}, or null
 export function landingOf(lines, line, land) {
   const over = waitsOver(lines);
-  const wait = lines.filter((m) => m.kind === HUB && WAIT_LINES.includes(m.line) && !over.has(m.ts)).sort((a, b) => String(a.ts).localeCompare(String(b.ts))).pop();
-  if (wait) {
+  const open = lines.filter((m) => m.kind === HUB && WAIT_LINES.includes(m.line) && !over.has(m.ts)).sort(byTime).pop();
+  if (open) {
+    const wait = atLastPlace(open, lines);
     const [word, words] = LAND_WAITS[wait.line](wait);
     // A wait line written before it kept the card it waits on reads its thread words.
     return { word, words: wait.waitFor ? words : wait.text, at: wait.ts };

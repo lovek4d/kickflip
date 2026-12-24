@@ -6,7 +6,8 @@
 // request: it holds an owner's request, so while nobody has read it its reminder comes every minute
 // ([An unread request re-wakes the orchestrator in 1 minute, and Stop names it](../docs/adr/2026-11-18-1400-an-unread-request-re-wakes-the-orchestrator-in-1-minute-and-stop-names-it.md)).
 // alone: it goes only on a card nothing else waits on.
-/** @type {Record<string, {step: string, wakes: 'at once' | 'if it lasts', request?: true, alone?: true}>} */
+// once: it wakes the session as it opens and never reminds, since leaving it be is an answer.
+/** @type {Record<string, {step: string, wakes: 'at once' | 'if it lasts', request?: true, alone?: true, once?: true}>} */
 export const WAIT_KINDS = {
   intake: { step: 'sort the new task', wakes: 'at once', request: true },
   reply: { step: "act on the owner's reply", wakes: 'at once', request: true },
@@ -37,6 +38,7 @@ export const WAIT_KINDS = {
   'passed-over': { step: 'find out why the pull skips it', wakes: 'at once' },
   summary: { step: "write the bell's summary", wakes: 'at once' },
   tests: { step: 'look into the slow tests', wakes: 'at once' },
+  turn: { step: "look at the host's line", wakes: 'at once', once: true },
   triage: { step: 'run the overnight triage', wakes: 'at once' },
   'pr-review': { step: 'review the pull request', wakes: 'at once' },
   'review-failed': { step: "sort out the held review's failed answer", wakes: 'at once' },
