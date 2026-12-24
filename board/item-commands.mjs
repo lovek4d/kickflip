@@ -309,7 +309,8 @@ export const ITEM_COMMANDS = {
     says: "Prints the board's audit log of the last 30 days, each board-wide call the code made on its own with its reason and inputs; with a task, the records on its thread of the calls that named it, each naming who acted.",
     more: 'The log is data/audit-<day>.jsonl; its calls are triage, pr-review, schedule, session-resume and compact, each as "<at> <call>: <result>. <reason>" and the inputs it read. A task\'s are builder-pick, pull, launch, relaunch, lander, pick-up, push, auto-merge, ready-draft, linear-move and permission-denied, each as "<at> <call> by <who acted>: <result>. <reason>". The hub\'s own: kickflip audit.',
     args: [{ ...KEY, optional: true }],
+    flags: { settings: on("print every change of the board's settings instead, however old", { more: "One line each: \"<at> setting by <who>: <setting>: <old> → <new>\". Who turned a setting off is here; the hub's settings are in kickflip audit --settings." }) },
     read: true,
-    run: (site, [key]) => store.auditLog(site, key),
+    run: (site, [key], f) => store.auditLog(site, key, { settings: Boolean(f.settings) }),
   },
 };

@@ -12,6 +12,8 @@ import { BoardError } from './checks.mjs';
 import { editJSON } from './files.mjs';
 import { hasReleaseScript, releaseShownOf } from './release.mjs';
 import { scriptShownOf } from './build-script.mjs';
+import { boardAudit } from '../shared/audit.mjs';
+import { recordSetting } from '../shared/setting-audit.mjs';
 
 export const PERMISSIONS = [
   { id: 'runRelease', name: 'Run release script', allows: 'Runs the board’s release script ship after main as a release task lands, and lets the session run the script.', rule: 'Bash(.kickflip/release *)', needsReleaseScript: true },
@@ -58,19 +60,23 @@ export async function readPermissions(folder, site) {
   return Object.fromEntries(PERMISSIONS.map((p) => [p.id, allow.includes(ruleOf(p, site))]));
 }
 
-// Turns one switch on or off in the folder's settings.local.json.
+// Turns one switch on or off in the folder's settings.local.json; a switch that moved gets its line in the board's audit.
 // → readPermissions's answer after the write
 export async function setPermission(folder, site, id, on) {
   const permission = PERMISSIONS.find((p) => p.id === id);
   if (!permission || typeof on !== 'boolean') throw new BoardError(`Send {id, on} with id one of ${PERMISSIONS.map((p) => p.id).join(', ')} and on true or false.`);
   const file = settingsFile(folder);
   const rule = ruleOf(permission, site);
+  // The switch in the file the change was last made from, which is the one saved over.
+  let was = on;
   await changeAllow(file, (settings) => {
     if (settings.permissions !== undefined && (typeof settings.permissions !== 'object' || Array.isArray(settings.permissions) || settings.permissions === null)) throw new BoardError(`${file}’s permissions isn’t an object, so the hub leaves it as it is. Fix it by hand first.`);
     if (on && unavailable(folder, site, permission)) throw new BoardError(`${unavailable(folder, site, permission)}, so ${permission.name} stays off.`);
     const allow = allowOf(settings);
+    was = allow.includes(rule);
     return !on ? allow.filter((r) => r !== rule) : allow.includes(rule) ? allow : [...allow, rule];
   });
+  recordSetting(boardAudit(site), `permission ${id}`, was, on);
   return readPermissions(folder, site);
 }
 

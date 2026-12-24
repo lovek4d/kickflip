@@ -277,7 +277,7 @@ export const BOARD_COMMANDS = {
   'script set': {
     says: "Replaces the board's kickflip-held script with a file, which then runs over the repo's .kickflip/<name> unless Board Settings turned it off. Saving the build script in use rebuilds main.",
     more: [
-      "It is saved with mode 0700, one copy for every task and main, and runs in the run's worktree. No earlier save is kept.",
+      "It is saved with mode 0700, one copy for every task and main, and runs in the run's worktree. An earlier save's text is on its line in audit --settings.",
       'A release script is what lands a release task, whose commit subject is chore(release): <version>; a board with none, here or in the repo, refuses that land. Land runs it with no shell: <release> check <version> <commit> before landing, where a non-zero exit refuses the land, and <release> ship <version> <commit> once main reached origin, while Run release script is on in Board Settings, where a non-zero exit says it did not ship and the land stands.',
       'Its check confirms the version is ready (the manifest at <commit> says it, and the tag or release is free); its ship releases, for example by tagging <commit> and pushing the tag.',
       'With no GitHub workflow on the tag push, give it <release> status <version> <commit> too, which only reads, within 60 seconds, and prints one JSON line {"state": "publishing"|"published"|"failed", "url"?, "failure"?}, and turn it on with settings set release-status on once the script is in; else the release task reads publishing for good.',

@@ -20,6 +20,7 @@ import { hearReads, hearReviews } from './review-send.mjs';
 import { drainRoutes } from './router.mjs';
 import { isOurs, noteOurs } from './our-posts.mjs';
 import { CLOCKS } from '../shared/polls.mjs';
+import { HUB, asActor } from '../board/actor.mjs';
 
 const ERROR_LOG_MS = 60 * 60_000;
 
@@ -162,7 +163,8 @@ export function slackPoll({ boards, log, clock = Date.now, call = slackConnector
       }
       if (running) return running;
       startedAt = now.getTime();
-      running = runLogged(now, retry).finally(() => { running = null; });
+      // What a run writes is the hub's, the owner's Retry included.
+      running = asActor(HUB, () => runLogged(now, retry)).finally(() => { running = null; });
       return running;
     },
   };

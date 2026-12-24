@@ -12,6 +12,7 @@ import { MATTPOCOCK_SKILLS } from '../shared/skills.mjs';
 import { fakePs, stallingPs, untilTestEnds } from '../shared/test-helpers.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 import { PACKAGE_DIRS } from '../shared/package-dirs.mjs';
+import { readSettingLines } from '../shared/setting-audit.mjs';
 
 const SKILL = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const home = fs.realpathSync(tempDir('sessions-'));
@@ -733,7 +734,8 @@ test('export bundles a board with its portable entry fields and the three hub se
   assert.notEqual(site.port, 4600);
   assert.deepEqual(read(otherWeb('settings.json')), { ...carried, rules: [{ id: 'r2', text: 'New rule' }], pauseAt: 70 });
   assert.equal(fs.readFileSync(path.join(moved, 'data', 'threads', 'moving__M1.jsonl'), 'utf8'), '{"text":"hi"}\n');
-  assert.deepEqual(fs.readdirSync(otherWeb()).sort(), ['manifest.json', 'settings.json', 'sites']);
+  assert.deepEqual(fs.readdirSync(otherWeb()).filter((f) => !f.startsWith('audit-')).sort(), ['manifest.json', 'settings.json', 'sites']);
+  assert.deepEqual(readSettingLines(otherWeb('audit.jsonl')).map((e) => [e.setting, e.old, e.new]).sort(), [['codexShare', 'auto', 'off'], ['nightly', undefined, '23:00'], ['notifications.on', undefined, true]], 'each hub setting the import moved is in that hub’s audit');
 
   const again = await cli(['import', file], { env: { HOME: other } });
   assert.equal(again.status, 1);

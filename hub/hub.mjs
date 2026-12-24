@@ -230,7 +230,7 @@ import vm from 'node:vm';
 import zlib from 'node:zlib';
 import { currentRoute, routeRecord } from './routes.mjs';
 import { publicKey, reportPush, addSubscription, removeSubscription, removeSubscriptionById, sendAll, flushQueue, queueStatus, saveSettings, readSettings, migrateSettings, setNotifications } from './push.mjs';
-import { readCodexShare, setCodexShare, readClaudeModel, setClaudeModel, readOrchestratorModel, readBuildersNormalPriority, setBuildersNormalPriority, readTestsNormalPriority, setTestsNormalPriority, readTasksInProgress, setTasksInProgress, readServes, setServes, readAutoUpdate, setAutoUpdate, BOARD_DEFAULT_KEYS, readBoardDefaults } from '../shared/hub-settings.mjs';
+import { readCodexShare, setCodexShare, readClaudeModel, readOrchestratorModel, readBuildersNormalPriority, readTestsNormalPriority, readTasksInProgress, readServes, readAutoUpdate, setAutoUpdate, readBoardDefaults } from '../shared/hub-settings.mjs';
 import { ownerTracker } from './presence.mjs';
 import { presenceRoutes } from './presence-routes.mjs';
 import { checkEvery, nextCheckAt } from './schedule.mjs';
@@ -252,7 +252,8 @@ import { RuleError, applyRules, changed, readHubRules, writeHubRules } from './r
 import { siteIcon } from './icons.mjs';
 import { sidebarSites, startRoute, hubHealth, listenSince, sidebarPause } from './home.mjs';
 import { needsCopies } from './needs-copy.mjs';
-import { changeOrchestratorModel, checkSessions, sessionOf } from './sessions.mjs';
+import { checkSessions, sessionOf } from './sessions.mjs';
+import { savedByOwner, valueSettings } from './settings-saves.mjs';
 import { startSignals, startingBoards } from './starting-boards.mjs';
 import { codeRestartHeld, logRestart, restartHeld, restartInLine } from './auto-restarts.mjs';
 import { checkLoggedOut, loggedOutEpisodes } from './logged-out.mjs';
@@ -287,7 +288,7 @@ import { saveUpload, sendUpload } from '../board/uploads.mjs';
 import { HUB as HUB_ACTOR, actAs } from '../board/actor.mjs';
 import { draftOf, readDrafts, saveDraft } from '../board/drafts.mjs';
 import { routeBriefs } from '../board/requests.mjs';
-import { fallBackFromLinear, saveBoardDefault } from '../board/settings.mjs';
+import { fallBackFromLinear } from '../board/settings.mjs';
 import { defaultBacklog } from '../tickets/issue-pull.mjs';
 import { requireMigrated, runMigrations } from '../board/migrations.mjs';
 import { recordRefusal } from '../board/permissions.mjs';
@@ -315,22 +316,8 @@ import { audit, boardAudit } from '../shared/audit.mjs';
 const HUB_DIR = path.dirname(fileURLToPath(import.meta.url));
 // The version of the code this process started with; new files on disk run only after a restart.
 const VERSION = JSON.parse(fs.readFileSync(path.join(HUB_DIR, '..', 'package.json'), 'utf8')).version;
-// The Board defaults section's Builders, Orchestrators and Auto settings, and the Capacity section's numbers, each saving
-// one value posted as a form, each handler taking the posted form.
-const VALUE_SETTINGS = {
-  '/_hub/settings/claude-model': (form) => setClaudeModel(form.get('value')),
-  '/_hub/settings/orchestrator-model': (form) => changeOrchestratorModel(form.get('value')),
-  ...Object.fromEntries(BOARD_DEFAULT_KEYS.map((key) => [`/_hub/settings/${key.replace(/_/g, '-')}`, async (form) => {
-    const from = key === 'pull_issues' && form.get('from') ? { from: form.get('from') } : {};
-    for (const line of await saveBoardDefault(key, form.get('value'), from)) stampedLog(`board defaults: ${line}`);
-  }])),
-  '/_hub/settings/tasks-in-progress': (form) => setTasksInProgress(form.get('value')),
-  '/_hub/settings/serves': (form) => setServes(form.get('value')),
-  '/_hub/settings/builders-normal-priority': (form) => setBuildersNormalPriority(form.get('value')),
-  '/_hub/settings/tests-normal-priority': (form) => setTestsNormalPriority(form.get('value')),
-};
-
 const stampedLog = (...a) => console.log(new Date().toISOString(), ...a);
+const VALUE_SETTINGS = valueSettings(stampedLog);
 
 // A User-Agent → "<browser> on <OS>", what a device with no tailnet node name reads in Devices, or '' for one it can't read.
 function browserOf(ua = '') {
@@ -1832,7 +1819,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     }
     if (url.pathname === '/favicon.ico') { res.writeHead(301, { location: '/_hub/kickflip.png' }).end(); return; }
     if (url.pathname === '/sw.js' || url.pathname === '/manifest.webmanifest' || url.pathname.startsWith('/_hub/')) {
-      hubRoute(req, res, url).then((handled) => { if (handled === false) res.writeHead(404).end(); })
+      savedByOwner(url, () => hubRoute(req, res, url)).then((handled) => { if (handled === false) res.writeHead(404).end(); })
         .catch((e) => { if (!res.headersSent) res.writeHead(e.status || 500, { 'content-type': 'text/plain' }); res.end(String(e.message || e)); });
       return;
     }

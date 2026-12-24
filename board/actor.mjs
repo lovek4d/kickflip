@@ -51,6 +51,10 @@ export function actorFromEnv(env = process.env) {
   return agentActor(parsed?.role, parsed?.run, STAMP);
 }
 
+// The actor of a `kickflip <command>` run with env, which the owner runs by hand too: with no launch stamp, the
+// orchestrator in a Claude Code session, whose shells carry CLAUDECODE, else the owner.
+export const kickflipActor = (env = process.env) => (env[STAMP] || env.CLAUDECODE ? actorFromEnv(env) : OWNER);
+
 // The actor of a call on role's tools whose MCP URL carries run, the launched run as JSON (shared/board-cli.mjs
 // mcpArgs): the orchestrator's tools, or an agent's tools with no run (a session started before stamps), act as their
 // role alone, and the reader's, which the hub's endpoint calls for an attached session, as an external session.

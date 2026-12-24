@@ -3,6 +3,8 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { compareAToZ } from '../shared/a-to-z.mjs';
+import { boardAudit } from '../shared/audit.mjs';
+import { recordSetting } from '../shared/setting-audit.mjs';
 import { BoardError } from './checks.mjs';
 
 const execFileAsync = promisify(execFile);
@@ -61,18 +63,20 @@ export function readScript(site, name) {
   catch (e) { if (e.code === 'ENOENT') throw new BoardError(`this board has no ${name} script in kickflip; write one with script set ${name} --file <file>`); throw e; }
 }
 // board.mjs script set: replaces the board's kickflip-held script name with text, written mode 0700 so
-// buildScriptError passes it, which from then on overrides the repo's. A save replaces the file; no earlier one is kept.
-// → the file
+// buildScriptError passes it, which from then on overrides the repo's. A save replaces the file; the earlier text is in
+// the board's audit alone, on the change's line (shared/setting-audit.mjs). → the file
 export function writeScript(site, name, text) {
   checkName(name);
   if (typeof text !== 'string' || !text.trim()) throw new BoardError(`script set ${name} needs the script's text`);
   const dir = scriptsDirOf(site);
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const file = path.join(dir, name);
+  const was = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : undefined;
   const temp = path.join(dir, `.${name}.${process.pid}.tmp`);
   fs.writeFileSync(temp, text, { mode: 0o700 });
   fs.chmodSync(temp, 0o700);
   fs.renameSync(temp, file);
+  recordSetting(boardAudit(site), `script ${name}`, was, text);
   return file;
 }
 
@@ -99,7 +103,11 @@ export function savedScriptLines(site, name, file) {
 export function deleteScript(site, name, repo) {
   checkName(name);
   if (!repo.includes(name)) throw new BoardError(`the repo's main has no .kickflip/${name}, so kickflip's ${name} stays: deleting it would leave the board without one`);
-  try { fs.unlinkSync(path.join(scriptsDirOf(site), name)); } catch (e) { if (e.code === 'ENOENT') throw new BoardError(`this board has no ${name} script in kickflip`); throw e; }
+  const file = path.join(scriptsDirOf(site), name);
+  let was;
+  try { was = fs.readFileSync(file, 'utf8'); } catch (e) { if (e.code === 'ENOENT') throw new BoardError(`this board has no ${name} script in kickflip`); throw e; }
+  fs.unlinkSync(file);
+  recordSetting(boardAudit(site), `script ${name}`, was, undefined);
 }
 
 // Board Settings' Scripts code boxes: build, each build-<target> in the site's scripts folder, sorted, release once the

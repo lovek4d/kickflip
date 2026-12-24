@@ -865,9 +865,8 @@ const commands = {
   },
 
   async audit() {
-    if (rest.length) fail('audit takes no arguments', 2);
-    const { readAudit, auditLines, hubAudit } = await import('../shared/audit.mjs');
-    out(auditLines(readAudit(hubAudit())).join('\n'));
+    if (rest.length && rest.join() !== '--settings') fail('audit takes only --settings', 2);
+    out((await import('./audit.mjs')).hubAuditText(rest.length));
   },
 
   async migrations() {

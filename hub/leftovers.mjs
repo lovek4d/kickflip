@@ -22,6 +22,7 @@ import { gitAsync } from '../board/git.mjs';
 import { LAND_LOG } from '../board/test-runs.mjs';
 import { storedPRs } from '../shared/card-prs.mjs';
 import { hubAudit, boardAudit } from '../shared/audit.mjs';
+import { SETTING } from '../shared/setting-audit.mjs';
 import { autoRestartsFile } from './auto-restarts.mjs';
 import { RETENTION, sweepDays, trimTimedLog } from '../shared/retention.mjs';
 import { sweepRunDirs, sweepUserTemp } from './temp-sweep.mjs';
@@ -92,14 +93,16 @@ async function expireLogs(logs, now, manifest) {
 }
 
 // The line logs kept one file per day (shared/retention.mjs): the hub's audit and auto-restarts, and each board's audit,
-// limbo-waits, event log and waits records, their days past the table's deleted; then hub.log trimmed to its days. A
-// board's event log or waits records of one file, from before they kept days, are left whole. → the day files' names
-// deleted
+// limbo-waits, event log and waits records, their days past the table's deleted, but for the audits' setting lines; then
+// hub.log trimmed to its days. A board's event log or waits records of one file, from before they kept days, are left
+// whole. → the day files' names deleted
 async function expireDays(home, now, manifest) {
   const at = new Date(now);
-  const logs = [[hubAudit(home), RETENTION.audit], [autoRestartsFile(), RETENTION['auto-restarts']]];
+  const settings = { keep: (e) => e.call === SETTING };
+  /** @type {[string, number, Parameters<typeof sweepDays>[3]?][]} */
+  const logs = [[hubAudit(home), RETENTION.audit, settings], [autoRestartsFile(), RETENTION['auto-restarts']]];
   for (const site of Object.values(manifest.sites || {}).filter(isBoardSite)) {
-    logs.push([boardAudit(site.dir), RETENTION.audit], [path.join(site.dir, 'data', 'limbo-waits.jsonl'), RETENTION['limbo-waits']],
+    logs.push([boardAudit(site.dir), RETENTION.audit, settings], [path.join(site.dir, 'data', 'limbo-waits.jsonl'), RETENTION['limbo-waits']],
       [eventsLog(site.dir), RETENTION.events, { adopt: false }], [waitsLog(site.dir), RETENTION['waits-history'], { adopt: false }]);
   }
   const deleted = [];

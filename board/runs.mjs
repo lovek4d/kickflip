@@ -75,7 +75,6 @@ import { heldStarts, holdError, refuseHeld, stoppedByHold } from './held-starts.
 import { routeRecord } from '../hub/routes.mjs';
 import { processStarts } from '../hub/live.mjs';
 import { appendEvent } from '../hub/boards.mjs';
-import { auditLines, boardAudit, readAudit } from '../shared/audit.mjs';
 import { storedPRs } from '../shared/card-prs.mjs';
 import { bumpedFirst } from '../shared/turns.mjs';
 import { cardPRRef } from './card-pr.mjs';
@@ -83,8 +82,7 @@ import { startTitleBrief, startTitleFault } from './commit-message.mjs';
 import { DETAIL_CAP, lineFault, ranFor } from './hub-lines.mjs';
 import { BoardError, fail, optional, text } from './checks.mjs';
 import { sureRead } from '../shared/sure-read.mjs';
-import { actorWord } from './actor.mjs';
-import { appendCommand, appendHold, appendRecord, appendStatus, appendThreadLine, blockerNames, cardName, commitRefs, depKey, leftTodo, loadItem, openKeys, parseKey, placeIn, readOwner, readRecords, readThreadLog, recordOwnerTap, setItem, shownCard, threadFile } from './cards.mjs';
+import { appendCommand, appendHold, appendRecord, appendStatus, appendThreadLine, blockerNames, cardName, commitRefs, depKey, leftTodo, loadItem, openKeys, parseKey, placeIn, readOwner, readThreadLog, recordOwnerTap, setItem, shownCard, threadFile } from './cards.mjs';
 import { cardQuestions, clearNext, clearOwnerWait, hasOpenQuestion, resolveAnswered, setNext, stageImplement } from './questions.mjs';
 import { refuseUnready } from './ready-gate.mjs';
 import { excuseChecks } from './ci-fix.mjs';
@@ -1316,17 +1314,6 @@ export async function cutOffBuilds(site) {
 // A build that failed to start puts back its card's lane, or the hold its tap cleared.
 async function restore(site, key, was, fields = Object.keys(was)) {
   await editItem(site, key, (item) => { for (const field of fields) if (was[field] === undefined) delete item[field]; else item[field] = was[field]; });
-}
-
-// `audit [<file/id>]`: the board's audit log of its board-wide calls (shared/audit.mjs), or, given a card, the records
-// of the calls that named it, from its thread (cards.mjs appendRecord), each naming who acted. → {lines}
-export async function auditLog(site, key) {
-  if (!site) fail('audit reads a board: pass --site <route>');
-  if (key === undefined) return { lines: auditLines(readAudit(boardAudit(site))) };
-  parseKey(key);
-  const records = await readRecords(site, key);
-  if (!records.length) return { lines: [`No calls recorded on ${key}.`] };
-  return { lines: auditLines(records.map((m) => ({ at: m.ts, call: m.call, by: actorWord(m.actor, key), result: m.result, reason: m.reason, inputs: m.inputs }))) };
 }
 
 // A Todo card whose newest line is a refused start gets a line after it, which the pull reads as the refusal cleared

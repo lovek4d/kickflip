@@ -11,6 +11,8 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { withFileLock } from '../hub/locks.mjs';
 import { BoardError } from '../board/checks.mjs';
+import { hubAudit } from './audit.mjs';
+import { recordFile } from './setting-audit.mjs';
 
 export const reviewerListFile = (home = os.homedir()) => path.join(home, '.claude', 'kickflip', 'reviewers.json');
 
@@ -51,15 +53,18 @@ function checked(fields, others) {
   return entry;
 }
 
-// change(list) → {list, ...anything else to return}, under the file's lock.
+// change(list) → {list, ...anything else to return}, under the file's lock. Each entry it moved gets its line in the
+// hub's audit (setting-audit.mjs).
 function writeList(change, home = os.homedir()) {
   const file = reviewerListFile(home);
   return withFileLock(file, () => {
-    const { list, ...out } = change(readReviewerList(home));
+    const was = readReviewerList(home);
+    const { list, ...out } = change([...was]);
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const tmp = `${file}.${process.pid}.tmp`;
     fs.writeFileSync(tmp, JSON.stringify({ reviewers: list }, null, 2) + '\n');
     fs.renameSync(tmp, file);
+    recordFile(hubAudit(home), 'reviewers.json', { reviewers: was }, { reviewers: list });
     return { list, ...out };
   });
 }

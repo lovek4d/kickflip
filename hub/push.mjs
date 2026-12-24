@@ -21,6 +21,7 @@ import { withFileLock } from './locks.mjs';
 import { keepBadBytes } from '../shared/keep-bad.mjs';
 import { failedRead, sureRead } from '../shared/sure-read.mjs';
 import { read as readSettingsFile, update as updateSettings } from '../shared/hub-settings.mjs';
+import { recordKey } from '../shared/setting-audit.mjs';
 
 const pushFile = (home, name) => path.join(home, '.claude', 'kickflip', 'push', name);
 const vapidFile = (home) => pushFile(home, 'vapid.json');
@@ -42,6 +43,7 @@ function vapidKey(home) {
   try { return JSON.parse(fs.readFileSync(vapidFile(home), 'utf8')); } catch (e) { if (e.code && e.code !== 'ENOENT') throw e; }
   const jwk = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).privateKey.export({ format: 'jwk' });
   writePrivate(vapidFile(home), jwk);
+  recordKey('push key', undefined, jwk.d, { home });
   return jwk;
 }
 

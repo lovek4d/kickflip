@@ -236,11 +236,13 @@
 //               prints {pause_at, state, window, used, resets_at, codex: {past, window, used, resets_at}}; a read exits 0.
 //               pause-at saves the line in steps of 5 (default 90, 100 Off); keep-going lifts the current Claude pause
 //               until its window resets; stop restores it. Codex hands work to Opus past the same line.
-//   kickflip audit
+//   kickflip audit [--settings]
 //               prints the hub's audit log of the last 30 days (~/.claude/kickflip/audit-<day>.jsonl): each call the hub's code
 //               made on its own for no one board (usage-pause, usage-resume, linear-move) as
 //               "<at> <call> [<ticket>]: <result>. <reason>" and the inputs it read. A board's own calls are in its
-//               data/audit-<day>.jsonl: board.mjs --site <route> audit (docs/adr/2026-11-05-0913-the-hub-and-each-board-keep-an-audit-log-of-the-calls-their-code-makes.md)
+//               data/audit-<day>.jsonl: board.mjs --site <route> audit (docs/adr/2026-11-05-0913-the-hub-and-each-board-keep-an-audit-log-of-the-calls-their-code-makes.md).
+//               --settings prints every change of a hub setting instead, however old, as "<at> setting by <who>: <setting>:
+//               <old> → <new>", a key's only as set, replaced or removed (../shared/setting-audit.mjs); a board's: its audit --settings
 //   kickflip migrations
 //               prints each data migration (../board/migrations.mjs MIGRATIONS) as "<id> (hub|board): ..." with the
 //               ledgers that don't list it yet, "the hub" for the manifest or each board's data/migrated.json by route, or
@@ -267,4 +269,9 @@ module.enableCompileCache?.();
 if (process.argv[2] === 'board' && process.argv[3] === '--site') {
   const board = await import('../board/bin/board.mjs');
   process.exitCode = await (await import('../board/lander.mjs')).cli(process.argv.slice(3), board);
-} else await import('./kickflip-commands.mjs');
+} else {
+  // Who a setting it changes is recorded as changed by (../shared/setting-audit.mjs).
+  const { actAs, kickflipActor } = await import('../board/actor.mjs');
+  actAs(kickflipActor());
+  await import('./kickflip-commands.mjs');
+}

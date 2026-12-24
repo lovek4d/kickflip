@@ -1,5 +1,7 @@
 # Every hub log keeps its days from one retention table
 
+Amended by [every setting change is an audit line, kept for good](2026-12-24-0951-every-setting-change-is-an-audit-line-kept-for-good.md): the sweep keeps an old audit day's setting lines.
+
 Extends [run logs and land taps keep 7 days, and a live run keeps its log](2026-12-01-2200-run-logs-and-land-taps-keep-7-days-and-a-live-run-keeps-its-log.md) and [host-load knows its day from the file's time and keeps 7 days](2026-12-07-1520-host-load-knows-its-day-from-the-files-time-and-keeps-7-days.md).
 
 The logs growth audit found logs nobody bounded: limbo-waits, auto-restarts, script logs and pids, and hub.log grew for good, and the audit logs rewrote themselves whole to drop their old lines. Agreed with the owner (12/07): every log keeps 30 days, but host-load (7, for its size) and the agent and land logs (7, as before).

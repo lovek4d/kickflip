@@ -5,6 +5,8 @@ import { withFileLock } from './locks.mjs';
 import { failedRead, sureRead } from '../shared/sure-read.mjs';
 import { readSettings } from './push.mjs';
 import { readOrchestratorModel } from '../shared/hub-settings.mjs';
+import { hubAudit } from '../shared/audit.mjs';
+import { recordFile } from '../shared/setting-audit.mjs';
 import { SLACK_EVERY } from './schedule.mjs';
 import '../board/public/standard-emoji.js';
 
@@ -12,13 +14,16 @@ const fields = ['self_dm', 'owner_slack_user', 'slack_domain', 'timezone'];
 const fileOf = (home = os.homedir()) => path.join(home, '.claude', 'kickflip', 'slack.json');
 const read = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')) || {}; } catch (e) { failedRead(file, e); return {}; } };
 const identityOf = (value) => Object.fromEntries(fields.map((key) => [key, typeof value?.[key] === 'string' ? value[key] : '']));
+// Each setting it moves gets its line in the hub's audit (shared/setting-audit.mjs).
 function save(value) {
   const file = fileOf();
+  const was = read(file);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(value, null, 2) + '\n', { mode: 0o600 });
   fs.chmodSync(tmp, 0o600);
   fs.renameSync(tmp, file);
+  recordFile(hubAudit(), 'slack.json', was, value);
   return value;
 }
 

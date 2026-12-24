@@ -9,7 +9,8 @@ import { appendRecord, appendStatus, appendWaitOver, readRecords, readThreadLog,
 import { clearRefusal } from './runs.mjs';
 import { threadOf } from './domain.mjs';
 import { builtCards } from './snapshot.mjs';
-import { asActor, BOARD } from './actor.mjs';
+import { asActor, BOARD, OWNER } from './actor.mjs';
+import { saveBoardSettings, setBoardPause } from './settings.mjs';
 import { audit, boardAudit } from '../shared/audit.mjs';
 
 // The board's item files live under HOME, which the writes in this process read.
@@ -51,6 +52,18 @@ test('board.mjs audit <key> prints the task\'s records from its thread, each nam
   assert.equal(printed.out, `${now.toISOString()} pull by board: started. A hub build slot was free.\n  inputs: {"cap":2}\n`);
   assert.equal((await board('--site', 'orch', 'audit', 'w/B7')).out, 'No calls recorded on w/B7.\n');
   assert.equal((await board('--site', 'orch', 'audit')).out, `${now.toISOString()} triage: sent. Auto triage is on.\n  inputs: {}\n`);
+});
+
+// docs/adr/2026-12-24-0951-every-setting-change-is-an-audit-line-kept-for-good.md
+test('board.mjs audit --settings prints the board\'s setting changes alone, made from its command or its page', async () => {
+  assert.equal((await board('--site', 'orch', 'settings', 'set', 'skip-draft', 'on')).code, 0);
+  await asActor(OWNER, () => setBoardPause(orch(), 'off'));
+  await asActor(OWNER, () => saveBoardSettings(orch(), { skip_draft: false }));
+  audit(boardAudit(orch()), { call: 'triage', result: 'sent', reason: 'Auto triage is on.', inputs: {} });
+  const printed = await board('--site', 'orch', 'audit', '--settings');
+  assert.equal(printed.code, 0, printed.err);
+  assert.deepEqual(printed.out.trimEnd().split('\n').map((l) => l.replace(/^\S+ /, '')), ['setting by orchestrator: skip_draft: unset → true', 'setting by owner: skip_draft: true → false']);
+  assert.match((await board('--site', 'orch', 'audit', 'w/A1', '--settings')).err, /pass --settings without a task/);
 });
 
 test("a refused start's record after its refusal line still lets builder pick read the refusal and clear it", async () => {

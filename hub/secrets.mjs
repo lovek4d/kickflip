@@ -6,6 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import { recordKey } from '../shared/setting-audit.mjs';
 
 const dirOf = (home = os.homedir()) => path.join(home, '.claude', 'kickflip');
 const secretsFile = (home) => path.join(dirOf(home), 'secrets.json');
@@ -25,8 +26,11 @@ function readAll(home) {
 // → the integration's saved section, or null
 export const readSecret = (name, home) => readAll(home)[name] || null;
 
-// Replaces the integration's section; null removes it.
+// Replaces the integration's section; null removes it. A move of its `key` gets a line in the hub's audit that says it was
+// set, replaced or removed, and for which workspace, never a value (shared/setting-audit.mjs recordKey).
 export function writeSecret(name, value) {
-  const { [name]: _, ...rest } = readAll();
+  const { [name]: was, ...rest } = readAll();
   write(secretsFile(), value ? { ...rest, [name]: value } : rest);
+  const workspace = (value ?? was)?.workspace;
+  recordKey(`${name} key`, was?.key, value?.key, workspace ? { workspace } : {});
 }

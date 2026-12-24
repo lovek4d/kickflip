@@ -1,5 +1,7 @@
 # The hub and each board keep an audit log of the calls their code makes
 
+Amended by [every setting change is an audit line, kept for good](2026-12-24-0951-every-setting-change-is-an-audit-line-kept-for-good.md): the log also holds each setting's changes, by whoever made them, past the 30 days, and `audit --settings` prints them.
+
 Follows `2026-11-03-1526-usage-picks-opus-auto-or-sonnet-for-claude-builders.md`: builder pick's choice and reason
 showed only in the CLI print, and the builder record kept the kind and model but not why. The owner's answers on #121
 (gh121-scope, -store, -shows, -inputs, -keep, all A).

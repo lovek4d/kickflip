@@ -2,7 +2,8 @@
 // How many days each log kickflip writes keeps, and the day files its line logs are kept in. A line log (the audit
 // logs, auto-restarts, limbo-waits, a board's event log and waits records) is one file per local day beside its name, audit.jsonl's lines in
 // audit-2026-12-07.jsonl: a write appends to today's file, a read reads the files of the days it asks for, and the hub's
-// daily sweep (hub/leftovers.mjs) deletes each file past its log's days. Nothing is rewritten.
+// daily sweep (hub/leftovers.mjs) deletes each file past its log's days, but for the audit's setting lines, which stay for
+// good. No file a write can still reach is rewritten.
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
@@ -17,7 +18,7 @@ export const RETENTION = {
   'kickflip-update': 7,
   // A script run's log and pid (board/scripts.mjs scriptLogName, scriptPidName).
   'script-logs': 30,
-  // The hub's and each board's audit (shared/audit.mjs).
+  // The hub's and each board's audit (shared/audit.mjs), whose setting lines stay past it (shared/setting-audit.mjs).
   audit: 30,
   // ~/.claude/kickflip/auto-restarts.jsonl (hub/auto-restarts.mjs).
   'auto-restarts': 30,
@@ -50,17 +51,24 @@ export function dayFiles(base, names) {
     .sort((a, b) => (a.day < b.day ? -1 : 1));
 }
 
-// Appends value as one JSON line to base's file for now's day.
-export function appendDayLine(base, value, { now = new Date() } = {}) {
+// Appends value as one JSON line to base's file for now's day. mode: what the file is to have, whoever made it, set before
+// the line is written.
+/** @param {string} base @param {any} value @param {{now?: Date, mode?: number}} [options] */
+export function appendDayLine(base, value, { now = new Date(), mode } = {}) {
   fs.mkdirSync(path.dirname(base), { recursive: true });
-  fs.appendFileSync(dayFile(base, now), JSON.stringify(value) + '\n');
+  const fd = fs.openSync(dayFile(base, now), 'a', mode);
+  try {
+    if (mode !== undefined) fs.fchmodSync(fd, mode);
+    fs.appendFileSync(fd, JSON.stringify(value) + '\n');
+  } finally { fs.closeSync(fd); }
 }
 
-// The lines of base's day files from the last days days at now, parsed, oldest first. A line a crash cut short is skipped.
+// The lines of base's day files from the last days days at now, every day with null, parsed, oldest first. A line a crash
+// cut short is skipped.
 export function readDayLines(base, { days, now = new Date() }) {
   let names;
   try { names = fs.readdirSync(path.dirname(base)); } catch (e) { if (e.code === 'ENOENT') return []; throw e; }
-  const from = firstKept(days, now);
+  const from = days === null ? '' : firstKept(days, now);
   return dayFiles(base, names).filter((f) => f.day >= from)
     .flatMap((f) => fs.readFileSync(f.file, 'utf8').split('\n').flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } }));
 }
@@ -112,8 +120,11 @@ export function cursorPast(a = 0, b = 0) {
 
 // The daily sweep of base's day files: each past days at now is deleted. base itself, the single file the log was before
 // it kept days, becomes the day file of its last write, which the reads then see and a later sweep deletes; adopt false
-// leaves it whole (a board's event log and waits records). → the names deleted.
-export async function sweepDays(base, days, now = new Date(), { adopt = true } = {}) {
+// leaves it whole (a board's event log and waits records). keep(entry) → whether a line of a day past days stays for good
+// (the audit's setting lines): that day's file is then replaced by its kept lines, and deleted only with none. Every
+// append goes to its own day's file, so nothing is written to one that old meanwhile. → the names deleted.
+/** @param {string} base @param {number} days @param {Date} [now] @param {{adopt?: boolean, keep?: ((entry: any) => boolean) | null}} [options] */
+export async function sweepDays(base, days, now = new Date(), { adopt = true, keep = null } = {}) {
   const last = adopt ? await fsp.stat(base).then((s) => s.mtime, () => null) : null;
   if (last) {
     const into = dayFile(base, last);
@@ -125,6 +136,17 @@ export async function sweepDays(base, days, now = new Date(), { adopt = true } =
   const deleted = [];
   for (const { day, file } of dayFiles(base, await fsp.readdir(path.dirname(base)).catch(() => []))) {
     if (day >= from) continue;
+    if (keep) {
+      const lines = (await fsp.readFile(file, 'utf8')).split('\n').filter(Boolean);
+      const kept = lines.filter((l) => { try { return keep(JSON.parse(l)); } catch { return false; } });
+      if (kept.length) {
+        if (kept.length === lines.length) continue;
+        const tmp = `${file}.tmp`;
+        await fsp.writeFile(tmp, kept.join('\n') + '\n', { mode: 0o600 });
+        await fsp.rename(tmp, file);
+        continue;
+      }
+    }
     await fsp.rm(file, { force: true });
     deleted.push(path.basename(file));
   }

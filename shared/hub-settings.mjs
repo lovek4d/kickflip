@@ -7,6 +7,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { withFileLock, withFileLockSync } from '../hub/locks.mjs';
 import { CODEX_SHARE_VALUES, codexStatus, effectiveCodexShare } from './codex.mjs';
+import { hubAudit } from './audit.mjs';
+import { recordFile } from './setting-audit.mjs';
 import { failedRead } from './sure-read.mjs';
 
 export const settingsFile = (home = os.homedir()) => path.join(home, '.claude', 'kickflip', 'settings.json');
@@ -19,18 +21,20 @@ export function read(home = os.homedir()) {
   } catch (e) { failedRead(settingsFile(home), e); return {}; }
 }
 
-const write = (change, home) => {
+const write = (change, home, extra) => {
   const file = settingsFile(home);
-  const next = change(read(home));
+  const was = read(home);
+  const next = change(structuredClone(was));
   const tmp = `${file}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(next, null, 2) + '\n');
   fs.renameSync(tmp, file);
+  recordFile(hubAudit(home), 'settings.json', was, next, extra);
   return next;
 };
 
 // change(current) → the whole next file, built from the file as it is on disk under the lock; a throw writes nothing.
-// → the file written.
-export const update = (change, home = os.homedir()) => withFileLock(settingsFile(home), () => write(change, home));
+// Each setting it moved gets its line in the hub's audit (setting-audit.mjs), with extra on it. → the file written.
+export const update = (change, home = os.homedir(), extra = {}) => withFileLock(settingsFile(home), () => write(change, home, extra));
 
 // update for the one caller that can't await (tailscale.mjs repickDaemon): the same lock, held by blocking the thread.
 export const updateSync = (change, home = os.homedir()) => withFileLockSync(settingsFile(home), () => write(change, home));
@@ -157,14 +161,15 @@ export const readBoardDefaults = (home = os.homedir()) => {
   return Object.fromEntries(BOARD_DEFAULT_KEYS.map((k) => [k, boardDefaultValue(k, stored?.[k]) ? stored[k] : BOARD_DEFAULT_BUILT_INS[k]]));
 };
 // value: on, off, or a boolean; one of its words for a key in BOARD_DEFAULT_CHOICES. Throws {status: 400} for another
-// key or value. → the value saved
-export async function setBoardDefault(key, value, home = os.homedir()) {
+// key or value. extra goes on its audit line: the boards that take it (board/settings.mjs saveBoardDefault). → the value
+// saved
+export async function setBoardDefault(key, value, home = os.homedir(), extra = {}) {
   if (!BOARD_DEFAULT_KEYS.includes(key)) throw Object.assign(new Error(`no board default "${key}"`), { status: 400 });
   const words = BOARD_DEFAULT_CHOICES[key];
   const saved = words ? (words.includes(value) ? value : null)
     : value === true || value === 'on' ? true : value === false || value === 'off' ? false : null;
   if (saved === null) throw Object.assign(new Error(`${key.replace(/_/g, '-')} takes ${words ? `${words.slice(0, -1).join(', ')} or ${words.at(-1)}` : 'on or off'}`), { status: 400 });
-  await update((file) => ({ ...file, boardDefaults: { ...file.boardDefaults, [key]: saved } }), home);
+  await update((file) => ({ ...file, boardDefaults: { ...file.boardDefaults, [key]: saved } }), home, extra);
   return saved;
 }
 

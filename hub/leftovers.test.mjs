@@ -136,6 +136,12 @@ test("the sweep deletes the hub's and each board's line log days past 30, its ev
     logRestart({ board: 'orch', what: 'session', why: 'not listening', outcome: 'restarted' }, { now: ago(days) });
     appendDayLine(limbo, { endedAt: ago(days).toISOString() }, { now: ago(days) });
   }
+  // A setting's change is kept for good (shared/setting-audit.mjs), alone in its day's file.
+  const changed = { at: ago(50).toISOString(), call: 'setting', setting: 'prs', new: true, actor: { role: 'owner' } };
+  for (const base of [hubAudit(), boardAudit(site('audit'))]) {
+    appendDayLine(base, changed, { now: ago(50) });
+    audit(base, { call: 'pull', result: 'started', reason: 'old', inputs: {} }, { now: ago(50) });
+  }
   // The page's jumps, slow taps and freezes (jank.mjs) are kept for good.
   const jank = at('kickflip', 'jank.jsonl');
   appendDayLine(jank, { kind: 'jump' }, { now: ago(400) });
@@ -150,6 +156,11 @@ test("the sweep deletes the hub's and each board's line log days past 30, its ev
   assert.deepEqual(swept.logs.filter((name) => name.endsWith('.jsonl')).sort(), [`audit-${old}.jsonl`, `audit-${old}.jsonl`, `auto-restarts-${old}.jsonl`, `events-${old}.jsonl`, `limbo-waits-${old}.jsonl`, `waits-history-${old}.jsonl`]);
   assert.equal(fs.existsSync(site('shop', 'data', 'events.jsonl')), true);
   assert.equal(fs.existsSync(at('kickflip', `jank-${localDay(ago(400))}.jsonl`)), true);
+  for (const base of [hubAudit(), boardAudit(site('audit'))]) {
+    const kept = base.replace(/\.jsonl$/, `-${localDay(ago(50))}.jsonl`);
+    assert.equal(fs.readFileSync(kept, 'utf8'), JSON.stringify(changed) + '\n');
+    fs.rmSync(kept);
+  }
   for (const base of [hubAudit(), boardAudit(site('orch')), limbo, events, waits, at('kickflip', 'auto-restarts.jsonl')]) {
     assert.deepEqual(fs.readdirSync(path.dirname(base)).filter((n) => n.startsWith(path.basename(base, '.jsonl') + '-')), [`${path.basename(base, '.jsonl')}-${localDay(ago(29))}.jsonl`]);
   }

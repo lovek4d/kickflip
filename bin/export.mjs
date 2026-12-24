@@ -33,6 +33,11 @@ const BOARD_PARTS = ['board.json', 'data', 'drafts', 'public'];
 const NOT_STATE = /\.(lock|tmp)$/;
 // What --lean leaves out of a board's data/: the Done archive and its count, and the day logs.
 const LEAN_OUT = /^(done-archive(-count)?\.json|.*-\d{4}-\d{2}-\d{2}\.jsonl)$/;
+// A board's audit holds each saved script's text (../board/build-script.mjs), which may hold a secret typed into it, and a
+// hub export takes no script, so it leaves those lines out.
+const AUDIT_DAY = /^audit-\d{4}-\d{2}-\d{2}\.jsonl$/;
+const isScriptLine = (line) => { try { const e = JSON.parse(line); return e.call === 'setting' && e.setting.startsWith('script '); } catch { return false; } };
+const withoutScripts = (text) => Buffer.from(text.split('\n').filter((l) => !isScriptLine(l)).join('\n'));
 const pick = (o, keys) => Object.fromEntries(keys.filter((k) => o[k] !== undefined).map((k) => [k, o[k]]));
 const boardCmd = (dir) => [nodeBin(), path.join(SKILL, 'board', 'server.mjs'), dir];
 
@@ -140,7 +145,7 @@ function boardFiles(dir, route, lean) {
     const name = path.basename(rel);
     if (path.dirname(rel) === 'data' && (SESSION_FILE.test(name) || (lean && LEAN_OUT.test(name)))) return;
     if (stat.isDirectory()) for (const child of fs.readdirSync(full).sort()) walk(path.join(rel, child));
-    else if (stat.isFile()) files.push({ name: `${HUB_BUNDLE}/sites/${route}/${rel.split(path.sep).join('/')}`, data: fs.readFileSync(full) });
+    else if (stat.isFile()) files.push({ name: `${HUB_BUNDLE}/sites/${route}/${rel.split(path.sep).join('/')}`, data: path.dirname(rel) === 'data' && AUDIT_DAY.test(name) ? withoutScripts(fs.readFileSync(full, 'utf8')) : fs.readFileSync(full) });
   };
   for (const part of BOARD_PARTS) walk(part);
   return files;

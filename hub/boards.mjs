@@ -34,6 +34,8 @@ import { boardDefaultValue, readBoardDefaults } from '../shared/hub-settings.mjs
 import { keepBadBytes } from '../shared/keep-bad.mjs';
 import { failedRead, sureRead } from '../shared/sure-read.mjs';
 import { cursorAt, cursorPast, logParts, unseen } from '../shared/retention.mjs';
+import { boardAudit } from '../shared/audit.mjs';
+import { recordManifest } from '../shared/setting-audit.mjs';
 
 const SKILL_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // Paths under $HOME are read on each call, so a process that changes HOME (the in-process CLI tests) sees its own.
@@ -114,7 +116,7 @@ export async function migrateCellarNode({ link, file = hubService().file } = {})
   return { routes, loginItem };
 }
 
-// Call under the manifest lock.
+// Call under the manifest lock. Each site's setting it moved gets its audit line (shared/setting-audit.mjs).
 export async function writeManifest(m) {
   const sites = [...Object.values(m.sites || {}), ...Object.values(m.closed || {}).map((entry) => entry.site)];
   for (const site of sites.filter(Boolean)) {
@@ -125,7 +127,9 @@ export async function writeManifest(m) {
   for (const owner of Object.values(m.starting || {})) {
     if (owner.repo) owner.repo = storedPath(owner.repo);
   }
+  const was = readManifest();
   saveJSON(manifestFile(), m);
+  recordManifest(was, m, (site) => (isBoardSite(site) ? boardAudit(site.dir) : null));
 }
 export const prKey = (p) => `${p.repo}#${p.pr}`;
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;

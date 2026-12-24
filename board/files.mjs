@@ -13,6 +13,7 @@ import { withFileLock } from '../hub/locks.mjs';
 import { keepBadBytes } from '../shared/keep-bad.mjs';
 import { failedRead, plainRead } from '../shared/sure-read.mjs';
 import { dayFile, dayFiles } from '../shared/retention.mjs';
+import { recordBoardFile } from '../shared/setting-audit.mjs';
 import { currentRoute } from '../hub/routes.mjs';
 import { fail } from './checks.mjs';
 import { withSlackThreads } from './slack-threads.mjs';
@@ -205,15 +206,19 @@ async function standing(file, strict) {
 // One locked read, edit and write of a JSON object file ({} when there is none): edit changes the object it is given, the
 // lock held from the read to the rename, so no other save of the file comes between. An edit that changes nothing saves
 // nothing and tells no board. strict: a file that doesn't parse is refused, not started over, for a change that makes no
-// sense without what the file held, such as a migration's. → edit's answer
-export function editJSON(file, edit, { told = true, strict = false } = {}) {
+// sense without what the file held, such as a migration's. Each setting an edit moves in a board's settings files gets its
+// audit line (shared/setting-audit.mjs); audited: false is for a move another line already records. → edit's answer
+export function editJSON(file, edit, { told = true, strict = false, audited = true } = {}) {
   return locked(file, async (ready) => {
     const value = await standing(file, strict);
     const was = JSON.stringify(value);
     const own = { file: path.resolve(file), open: true, outer: editing.getStore() };
     let out;
     try { out = await editing.run(own, () => edit(value)); } finally { own.open = false; }
-    if (JSON.stringify(value) !== was) await replace(file, jsonText(value), { told, ready });
+    if (JSON.stringify(value) !== was) {
+      await replace(file, jsonText(value), { told, ready });
+      if (audited) recordBoardFile(path.resolve(file), JSON.parse(was), value);
+    }
     return out;
   });
 }

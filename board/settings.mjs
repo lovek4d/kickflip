@@ -9,6 +9,7 @@ import { pauseEnd } from '../shared/usage-gate.mjs';
 import { settingsFile as hubSettingsFile, AUTONOMOUS_KEYS, BOARD_DEFAULT_KEYS, BOARD_DEFAULT_CHOICES, boardDefaultValue, readBoardDefaults, setBoardDefault } from '../shared/hub-settings.mjs';
 import { ticketSource } from '../tickets/tickets.mjs';
 import { LINEAR_NEEDS_KEY, linearStatus, linearWorks } from '../tickets/linear.mjs';
+import { HUB, asActor } from './actor.mjs';
 import { editJSON, readEvents, readJSON } from './files.mjs';
 import { MAIN_BUILD_STARTED, validBuildTarget } from './build-script.mjs';
 import { RuleError, rulesOf, addRule, editRule, removeRule, applyRules, readHubRules, writeHubRules } from '../hub/rules.mjs';
@@ -103,15 +104,16 @@ export const readBoardRules = async (site) => rulesOf(await readJSON(path.join(s
 
 let boardWrites = Promise.resolve();
 export const readBoardJSON = (site) => readJSON(path.join(needSite(site), 'board.json'), {});
-// change(cfg), on board.json as it is under its lock → {set: the keys to set in it, ...anything else to return}
-export function writeBoardJSON(site, change) {
+// change(cfg), on board.json as it is under its lock → {set: the keys to set in it, ...anything else to return}. options
+// are editJSON's.
+export function writeBoardJSON(site, change, options) {
   const write = boardWrites.then(() => {
     const file = path.join(needSite(site), 'board.json');
     return editJSON(file, (cfg) => {
       const { set, ...result } = change(cfg);
       Object.assign(cfg, set);
       return { file, ...result };
-    });
+    }, options);
   });
   boardWrites = write.catch(() => {});
   return write;
@@ -296,7 +298,7 @@ export async function fallBackFromLinear() {
   const lines = [];
   for (const board of listBoards()) {
     if ((await readBoardSettings(board.dir)).tickets?.source !== 'linear') continue;
-    await saveBoardSettings(board.dir, { tickets: { source: 'none' } });
+    await asActor(HUB, () => saveBoardSettings(board.dir, { tickets: { source: 'none' } }));
     await appendEvent(board, 'settings', { tickets: null });
     lines.push(`/${board.route} fell back to no ticket source: Hub has no Linear key`);
   }
@@ -342,24 +344,27 @@ export async function setBoardSetting(site, name, value) {
 // Hub settings' Board defaults row for key: saves the hub's value, then tells each board that takes it, with no override,
 // as Board Settings' toggle would (server.mjs POST /api/settings): a settings event, but none for SILENT_DEFAULTS, and check-github when auto_merge turned on. A board whose value didn't move hears
 // nothing. from, for pull_issues turned on from off, is the owner's answer to the backlog ask: now marks each board that
-// takes it to pull only issues opened from now (board.json pull_issues_since), all drops the mark.
+// takes it to pull only issues opened from now (board.json pull_issues_since), all drops the mark. The change is one line
+// in the hub's audit, which names the boards that take it and from, so the marks get none of their own.
 // → one `/<route>: <key> <value>` line per board that takes it, saying so when its events couldn't be added.
 // Throws setBoardDefault's {status: 400} for another key or value.
 // The Board defaults no session acts on, so a change wakes none: pull_issues and linear_mirror, which the hub's polls
 // act on.
 export const SILENT_DEFAULTS = ['pull_issues', 'linear_mirror'];
 const valueWord = (v) => (typeof v === 'boolean' ? (v ? 'on' : 'off') : v);
+/** @param {string} key @param {any} value @param {{from?: string, now?: Date}} [options] */
 export async function saveBoardDefault(key, value, { from, now = new Date() } = {}) {
   if (from !== undefined && (key !== 'pull_issues' || !['now', 'all'].includes(from))) throw Object.assign(new Error('from goes with pull-issues, as now or all'), { status: 400 });
   const before = readBoardDefaults();
-  const saved = await setBoardDefault(key, value);
+  const taking = [];
+  for (const board of listBoards()) if (!(key in overridesOf(await readBoardJSON(board.dir)))) taking.push(board);
+  const saved = await setBoardDefault(key, value, undefined, { boards: taking.map((b) => `/${b.route}`), ...(from === undefined ? {} : { from }) });
   const turnedOn = key === 'pull_issues' && before.pull_issues === 'off' && saved !== 'off' && from !== undefined;
   const lines = [];
-  for (const board of listBoards()) {
-    if (key in overridesOf(await readBoardJSON(board.dir))) continue;
+  for (const board of taking) {
     const line = `/${board.route}: ${key.replace(/_/g, '-')} ${valueWord(saved)}${turnedOn ? (from === 'now' ? ', new issues from now' : ', every open issue') : ''}`;
     try {
-      if (turnedOn) await writeBoardJSON(board.dir, () => ({ set: { pull_issues_since: from === 'now' ? now.toISOString() : undefined } }));
+      if (turnedOn) await writeBoardJSON(board.dir, () => ({ set: { pull_issues_since: from === 'now' ? now.toISOString() : undefined } }), { audited: false });
       if (before[key] !== saved && !SILENT_DEFAULTS.includes(key)) await appendEvent(board, 'settings', { [key]: saved });
       if (before[key] !== saved && key === 'auto_merge' && saved) await appendEvent(board, 'check-github', { reason: 'auto-merge' });
       lines.push(line);

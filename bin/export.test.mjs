@@ -65,7 +65,8 @@ function fixtureHub(home) {
     write(path.join(dir, 'data', 'done-archive.json'), { cards: [{ key: 'items/T-0' }] });
     write(path.join(dir, 'data', 'done-archive-count.json'), { count: 1 });
     write(path.join(dir, 'data', 'events-2026-12-08.jsonl'), '{"e":1}\n');
-    write(path.join(dir, 'data', 'audit-2026-12-08.jsonl'), '{"a":1}\n');
+    // A saved script's line holds its text, which the zip leaves out as it does the script.
+    write(path.join(dir, 'data', 'audit-2026-12-08.jsonl'), '{"a":1}\n{"call":"setting","setting":"script build","new":"TOKEN=typed-in"}\n{"call":"setting","setting":"prs","new":true}\n');
     write(path.join(dir, 'data', 't-1-notes.md'), '# One\n');
     write(path.join(dir, 'drafts', 'd.md'), 'draft');
     write(path.join(dir, 'public', 'visuals', 'T-1', 'page.html'), '<p>x</p>');
@@ -114,6 +115,7 @@ test('export --hub zips the manifest, settings, integrations and each board\'s o
     },
   });
   assert.ok(!Object.values(inZip).some((text) => text === 'secret'));
+  assert.equal(inZip['kickflip-hub/sites/alpha/data/audit-2026-12-08.jsonl'], '{"a":1}\n{"call":"setting","setting":"prs","new":true}\n');
 
   const again = await cli(home, ['export', '--hub', '--out', file]);
   assert.equal(again.status, 2);
@@ -158,7 +160,7 @@ test('import of a hub zip adds each board with this host\'s folder and port, the
   });
   for (const route of ['alpha', 'beta']) {
     const dir = kf(other, 'sites', route);
-    const before = tree(boards[route]);
+    const before = { ...tree(boards[route]), 'data/audit-2026-12-08.jsonl': '{"a":1}\n{"call":"setting","setting":"prs","new":true}\n' };
     assert.deepEqual(tree(dir), Object.fromEntries([...BOARD_FILES, ...DAY_AND_ARCHIVE, threadOf(route)].sort().map((f) => [f, before[f]])));
     assert.deepEqual(m.sites[route].cmd, [nodeBin(), path.join(SKILL, 'board', 'server.mjs'), dir]);
     assert.equal(m.sites[route].owner, undefined);
