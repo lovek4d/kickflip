@@ -11,6 +11,8 @@ import path from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { startBoard } from '../shared/start-board.mjs';
+import { BoardError } from './checks.mjs';
+import { pullOf } from './domain.mjs';
 import { lockWaits } from '../hub/locks.mjs';
 import { goOn, holdCopy } from './held-copy.mjs';
 import { copies } from './node-modules-clone.mjs';
@@ -54,14 +56,16 @@ const NOTHING = { tree: false, staging: [], branches: ['main'], listed: 1, recor
 async function served(t, b) {
   const runs = [];
   const launch = async ({ log, cwd }) => {
+    if (board.fail) throw board.fail;
     write(log, `${JSON.stringify({ type: 'system', subtype: 'init', session_id: 's1' })}\n`);
     runs.push(cwd);
     return { pid: process.pid, sessionId: 's1', log };
   };
-  const board = await startBoard(t, { site: b.site, launch });
-  await board.settled();
-  const send = (kind, body = {}) => fetch(`${board.base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind, key: 't/B1', ...body }) });
-  return { ...board, runs, send };
+  const started = await startBoard(t, { site: b.site, launch });
+  await started.settled();
+  const send = (kind, body = {}) => fetch(`${started.base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind, key: 't/B1', ...body }) });
+  const board = { ...started, runs, send, fail: /** @type {Error | null} */ (null) };
+  return board;
 }
 
 test("the board answers while a start copies the project's packages, and the builder launches once they are there", async (t) => {
@@ -140,6 +144,47 @@ test('a build stopped or stalled while its worktree is made goes back to Todo wi
     await board.close();
   }
 });
+
+// What a pull pass would take on each side of the write of every refusal line, so a task that reads ready before the
+// line lands, or after it and before it moves, shows. → the keys the pass would take, a list per look
+function pullsAtRefusals(t, base) {
+  const append = fs.promises.appendFile;
+  /** @type {string[][]} */
+  const looks = [];
+  const look = async () => looks.push(pullOf((await fetch(`${base}/api/board`).then((r) => r.json())).items).pullable);
+  t.mock.method(fs.promises, 'appendFile', async (file, data, ...rest) => {
+    const refusing = String(data).includes('"line":"build-refused"');
+    if (refusing) await look();
+    await append(file, data, ...rest);
+    if (refusing) await look();
+  });
+  return looks;
+}
+
+for (const [what, start] of /** @type {[string, (t: import('node:test').TestContext, b: ReturnType<typeof shop>, board: Awaited<ReturnType<typeof served>>) => Promise<unknown>][]} */ ([
+  ['was stopped while its worktree was made', async (t, b, board) => {
+    const copying = holdCopy(t);
+    const tap = board.send('card-build');
+    const cp = await copying;
+    await stopBuild(b.site, 't/B1');
+    goOn(cp);
+    await tap;
+  }],
+  ['was refused', (t, b) => startTappedBuild(b.site, 't/B1', () => Promise.reject(new BoardError('no room for a worktree')))],
+  ['failed to launch its agent',(t, b, board) => { board.fail = new Error('no agent'); return board.send('card-build'); }],
+])) {
+  test(`the pull takes no task whose start ${what}, on either side of its refusal line`, async (t) => {
+    const b = shop();
+    const board = await served(t, b);
+    // Ready once the server's first pass is over, so only the start below takes it.
+    write(path.join(b.site, 'data', 'items.json'), { items: [{ ...b.item(), phase: 'ready' }] });
+    const looks = pullsAtRefusals(t, board.base);
+    await start(t, b, board);
+    await board.settled();
+    assert.deepEqual(looks, [[], []]);
+    assert.deepEqual([b.item().lane, b.item().phase, board.runs], ['todo', 'ready', []]);
+  });
+}
 
 test('a build restarted in place and stopped while its worktree is made goes to Todo too', async (t) => {
   const b = shop();

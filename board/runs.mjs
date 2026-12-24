@@ -62,7 +62,7 @@ import { handedBackAt, unverifiedCalls } from './land-records.mjs';
 import { headingToLand, LAND_STATES } from './land-state.mjs';
 import { landStep } from './land-step.mjs';
 import { boardWorktree, builderRepo, prWorktree, removeClosedWorktree } from './worktree.mjs';
-import { abandonLaunch, inStartTurn, markStopped, openRecords, refuseStopped, unlessEnded } from './start-turn.mjs';
+import { abandonLaunch, inStartTurn, leaveReady, markStopped, openRecords, refuseStopped, sayRefusal, unlessEnded } from './start-turn.mjs';
 import { keepPastRun } from './past-run.mjs';
 import { runningFinish } from './land-marker.mjs';
 import { closeStoppedLands } from './stopped-lands.mjs';
@@ -86,7 +86,6 @@ import { sureRead } from '../shared/sure-read.mjs';
 import { actorWord } from './actor.mjs';
 import { appendCommand, appendHold, appendRecord, appendStatus, appendThreadLine, blockerNames, cardName, commitRefs, depKey, leftTodo, loadItem, openKeys, parseKey, placeIn, readOwner, readRecords, readThreadLog, recordOwnerTap, setItem, shownCard, threadFile } from './cards.mjs';
 import { cardQuestions, clearNext, clearOwnerWait, hasOpenQuestion, resolveAnswered, setNext, stageImplement } from './questions.mjs';
-import { moveTodo } from './todo-phase.mjs';
 import { refuseUnready } from './ready-gate.mjs';
 import { excuseChecks } from './ci-fix.mjs';
 import { runNotesDir } from './run-read.mjs';
@@ -870,7 +869,7 @@ export async function startBuilder(site, key, flags) {
 }
 // In its turn (start-turn.mjs); seen: the record's started when asked, at askedAt.
 /** @param {any} site @param {string} key @param {any} flags */
-async function startInTurn(site, key, { label, dir, agent, kind, model, eta, worktree, ownWorktree, dispatch, pull, brief, ownRecord = false, asLine, file, seen, askedAt }) {
+async function startInTurn(site, key, { label, dir, agent, kind, model, eta, worktree, ownWorktree, dispatch, pull, brief, ownRecord = false, asLine, file, seen, askedAt, refused }) {
   const now = new Date().toISOString();
   const given = optional(kind, (v) => (/^[\w.-]{1,30}$/.test(v) ? v : fail('--kind takes a short word such as claude or codex')));
   // A legacy --kind opus or sonnet is kind claude with that model.
@@ -970,9 +969,11 @@ async function startInTurn(site, key, { label, dir, agent, kind, model, eta, wor
     newsReply = await writeStart(file, key, { ...record, ...(wt && { worktree: wt }) }, { dispatch, resumed, refuse });
   } catch (e) {
     await undo?.();
+    // The refusal's line is written before the task moves back (start-turn.mjs sayRefusal).
+    if (e.stopped && dispatch && record.label === 'Builder') await abandonLaunch(site, key, e.message);
+    else await refused?.(e);
     // A task closed or moved while its worktree was made stays where that put it.
     if (marking && !e.moved) await restore(site, key, was, ['lane', 'lane_at', 'closed_at', 'reopened_at', 'phase', 'todo_phase']);
-    if (e.stopped && dispatch && record.label === 'Builder') await abandonLaunch(site, key, e.message);
     throw e;
   }
   if (boardBuild && label !== LANDER) await endLand(site, key);
@@ -1026,7 +1027,7 @@ export async function startTappedBuild(site, key, worktree, dispatch = 'tap', { 
     if (full) return await bumpBlocked(site, key, ['a free task slot']);
     if (waiting) return waiting;
     try {
-      const started = await startBuilder(site, key, { kind: 'build', worktree, dispatch, pull });
+      const started = await startBuilder(site, key, { kind: 'build', worktree, dispatch, pull, refused: sayRefusal(site, key, stopping) });
       return { key, ref: await cardName(site, key), kind: started.kind, ...(started.model ? { model: started.model } : {}), reason: started.reason, worktree: started.worktree };
     } catch (e) {
       // A hold that began since tapRefusals read the gate.
@@ -1037,21 +1038,12 @@ export async function startTappedBuild(site, key, worktree, dispatch = 'tap', { 
     }
   } catch (e) {
     if (!(e instanceof BoardError)) throw e;
-    // A stopped start has said so (startInTurn).
-    if (/** @type {any} */ (e).stopped) return null;
+    // startInTurn has said why.
+    if (/** @type {any} */ (e).said || /** @type {any} */ (e).stopped) return null;
     if (stopping()) return await restarting();
     await appendStatus(site, key, BUILD_REFUSED, { why: e.message, brief: e.brief }, { hold: /** @type {any} */ (e).hold });
     return null;
   }
-}
-
-// A Todo card whose start a hold keeps reads ready, with any earlier refusal cleared, so the pull takes it once the
-// hold lifts. → {key, waits: why}
-async function leaveReady(site, key, why) {
-  await editItem(site, key, (item) => { if (item.phase !== 'ready' && !leftTodo(item)) moveTodo(item, 'ready'); });
-  await clearRefusal(site, key);
-  await appendHold(site, key, 'held', { words: `Start held: ${why}` });
-  return { key, waits: why };
 }
 
 // docs/adr/2026-11-06-0200-the-board-rebases-a-conflicting-pr-with-a-headless-run.md

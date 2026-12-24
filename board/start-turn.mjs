@@ -7,14 +7,15 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { builds, LANDER_AGENT, plans } from './agent-kinds.mjs';
-import { appendStatus, cardName, loadItem, parseKey, placeIn, shownCard } from './cards.mjs';
+import { appendHold, appendStatus, cardName, leftTodo, loadItem, parseKey, placeIn, shownCard } from './cards.mjs';
+import { moveTodo } from './todo-phase.mjs';
 import { BoardError } from './checks.mjs';
 import { blockWordsOf, BUILD_REFUSED } from './domain.mjs';
 import { editItem, editRecord } from './edit-item.mjs';
 import { releaseLaunched } from './headless.mjs';
 import { landTo } from './land-moves.mjs';
 import { openLand } from './land-state.mjs';
-import { builderFile, builderFiles, launchedSession, readRecord } from './runs.mjs';
+import { builderFile, builderFiles, clearRefusal, launchedSession, readRecord } from './runs.mjs';
 import { lockedSince, withFileLock } from '../hub/locks.mjs';
 
 // Runs fn, a start on the builder record file, once no other start on it runs, in any process, so a second reads the
@@ -51,6 +52,26 @@ export async function unlessEnded(site, key, marked, make) {
   if (!ended) return tree;
   await tree.undo?.();
   throw Object.assign(new BoardError(`${await cardName(site, key)} was ${ended} while its worktree was being made`), blocked ? { hold: 'blocked' } : { moved });
+}
+
+// The pull leaves a ready Todo task only while a refusal is its newest line (domain.mjs), so a start that is undone
+// writes that line first and moves the task back after it.
+// [A refused start says why before its task goes back](../docs/adr/2026-12-23-1800-a-refused-start-says-why-before-its-task-goes-back.md)
+// → says(e), which writes e's refusal once and marks e said. A hold refuses no Todo task (leaveReady), a stopped start
+// says so itself (abandonLaunch), and a stopping server refuses nothing.
+export const sayRefusal = (site, key, stopping) => async (e) => {
+  if (!(e instanceof BoardError) || /** @type {any} */ (e).hold || /** @type {any} */ (e).stopped || stopping()) return;
+  await appendStatus(site, key, BUILD_REFUSED, { why: e.message, brief: e.brief });
+  /** @type {any} */ (e).said = true;
+};
+
+// A Todo card whose start a hold keeps reads ready, with any earlier refusal cleared, so the pull takes it once the
+// hold lifts. → {key, waits: why}
+export async function leaveReady(site, key, why) {
+  await editItem(site, key, (item) => { if (item.phase !== 'ready' && !leftTodo(item)) moveTodo(item, 'ready'); });
+  await clearRefusal(site, key);
+  await appendHold(site, key, 'held', { words: `Start held: ${why}` });
+  return { key, waits: why };
 }
 
 // The time of the newest stop asked of a start on file, beside its turn's lock. It ends the starts asked for by then, so
@@ -134,8 +155,8 @@ export async function abandonLaunch(site, key, why) {
   const now = new Date().toISOString();
   if (record && !record.done) await editRecord(file, (open) => { open.done ??= now; });
   releaseLaunched(site, key);
-  await editItem(site, key, (item) => { if (item.lane === 'progress') placeIn(item, 'todo', now); });
   await appendStatus(site, key, BUILD_REFUSED, { why });
+  await editItem(site, key, (item) => { if (item.lane === 'progress') placeIn(item, 'todo', now); });
 }
 
 // The card's open run records.
