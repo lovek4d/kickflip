@@ -1,6 +1,6 @@
 # A stuck test file's process is killed
 
-Status: accepted (lovek4d/kickflip#1984)
+Status: accepted (lovek4d/kickflip#1984), amended by [A test file the runner kills ends with what it started](2026-12-24-1237-a-test-file-the-runner-kills-ends-with-what-it-started.md) (lovek4d/kickflip#2000)
 
 Amends:
 

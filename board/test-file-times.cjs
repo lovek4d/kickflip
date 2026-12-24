@@ -7,15 +7,19 @@
 // [A stuck test file's process is killed](../docs/adr/2026-12-24-0442-a-stuck-test-files-process-is-killed.md)
 // It also kills a test file's process that should have ended itself (exit-with-run.mjs) and hasn't, as one whose own code
 // is blocked can't: once nothing has come from it, a finished test included, for its per-file limit and GONE_WITHIN more.
+// [A test file the runner kills ends with what it started](../docs/adr/2026-12-24-1237-a-test-file-the-runner-kills-ends-with-what-it-started.md)
+// Where the runner itself kills a test file's process, as Node 22 does at the per-test limit, what that started goes too.
 const diagnostics = require('node:diagnostics_channel');
 const fs = require('node:fs');
 
 const times = process.env.KICKFLIP_TEST_TIMES;
 if (times && process.execArgv.includes('--test')) {
   const cutOff = import('./test-cut-off.mjs');
-  const killOnceSilent = async (child) => {
+  const endWithItsOwn = async (child) => {
     const { GONE_WITHIN, killTestFile, killedMessage, processesUnder } = await cutOff;
     if (child.exitCode !== null || child.signalCode !== null) return;
+    // What the runner calls to end it. True tells the runner that the kill was sent.
+    child.kill = () => { killTestFile(child.pid, processesUnder(child.pid)); return true; };
     const silent = Number(process.env.KICKFLIP_TEST_FILE_LIMIT) + GONE_WITHIN;
     const timer = setTimeout(() => {
       const under = processesUnder(child.pid);
@@ -34,7 +38,7 @@ if (times && process.execArgv.includes('--test')) {
       if (!file()) return;
       tell('began');
       child.once('exit', () => tell('ended'));
-      killOnceSilent(child);
+      endWithItsOwn(child);
     });
   });
 }

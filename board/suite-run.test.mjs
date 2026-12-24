@@ -170,8 +170,11 @@ test('a test file whose ps never answers still fails at its per-file limit, by w
 
 // [A stuck test file's process is killed](../docs/adr/2026-12-24-0442-a-stuck-test-files-process-is-killed.md)
 // A read of a named pipe nobody writes to blocks a thread of the file's process, which node's exit waits for. The file
-// moves its own clock on once its test has timed out, and the child it left would hold its output open past its end.
-test('a test file whose exit a read that never ends blocks is ended a minute after its test timed out, with what it started, and the rest of the suite still passes', async (t) => {
+// moves its own clock on once its test has timed out, and the child it left would hold its output open past its end: that
+// child says so in a file if its sleep ever runs out.
+// [A test file the runner kills ends with what it started](../docs/adr/2026-12-24-1237-a-test-file-the-runner-kills-ends-with-what-it-started.md)
+// On Node 22 the per-test limit is the whole file's too, so there the runner kills the file as its test times out.
+test('a test file whose exit a read that never ends blocks is ended once its test has timed out, with what it started, and the rest of the suite still passes', async (t) => {
   const dir = home(t);
   manualFileTimers(t);
   const tree = path.join(dir, 'tree');
@@ -179,12 +182,13 @@ test('a test file whose exit a read that never ends blocks is ended a minute aft
   const pipe = path.join(dir, 'pipe');
   execFileSync('mkfifo', [pipe]);
   const pidFile = path.join(dir, 'child.pid');
+  const slept = path.join(dir, 'slept');
   fs.writeFileSync(path.join(tree, 'reads.test.mjs'), `import test from 'node:test';
 import fs from 'node:fs';
 import { spawn } from 'node:child_process';
 test.afterEach(() => { setImmediate(() => advanceTimers(60_000)); });
 test('reads', () => {
-  const child = spawn('sleep', ['600'], { stdio: 'inherit' });
+  const child = spawn('/bin/sh', ['-c', 'sleep 600; : > "$0"', ${JSON.stringify(slept)}], { stdio: 'inherit' });
   ${nodeWrites(pidFile, 'child.pid')}
   return fs.promises.readFile(${JSON.stringify(pipe)});
 });
@@ -192,9 +196,11 @@ test('reads', () => {
   fs.writeFileSync(path.join(tree, 'fine.test.mjs'), "import test from 'node:test';\ntest('fine', () => {});\n");
   const r = await nodeTests(tree, { testLimit: 2000 });
   assert.deepEqual([r.ok, r.pass, r.hung, r.failedFiles], [false, 1, undefined, ['reads.test.mjs']]);
-  assert.match(r.failures[0], /^reads\n.*reads\.test\.mjs:\d+:\d+\n  test timed out after 2000ms/);
-  assert.match(fs.readFileSync(r.log, 'utf8'), /# Error: test file still running 1 minute after its last finished test, held open by .*, waiting on sleep 600$/m);
   await ended([Number(await written(pidFile))]);
+  assert.ok(!fs.existsSync(slept), 'the run waited for the child to end by itself');
+  // Node 22 names the file and Node 26 the test, whose file then ends itself, saying what held it.
+  assert.match(r.failures[0], /^(reads|\S*reads\.test\.mjs)\n.*reads\.test\.mjs:\d+:\d+\n  test timed out after 2000ms/);
+  if (r.failedTests[0] === 'reads') assert.match(fs.readFileSync(r.log, 'utf8'), /# Error: test file still running 1 minute after its last finished test, held open by .*, waiting on .*sleep 600$/m);
 });
 
 // The file's own code is blocked, so no timer of its own fires and only the runner can end it. The runner's clock, a
