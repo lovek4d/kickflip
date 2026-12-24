@@ -12,6 +12,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { logsDir } from '../shared/run-log.mjs';
 import { hostTmpEnv } from '../shared/run-dir.mjs';
+import { BOARD, asActor } from './actor.mjs';
 
 export const LANDS = new Set(['builder done', 'land', 'merge']);
 // The environment entry a lander runs with: the CLI in it runs its land inline (bin/board.mjs cli), and drops the entry
@@ -55,7 +56,7 @@ export function startLander(key, argv, { cmd = [process.execPath, CLI], env = pr
 export async function landerStopped(site, key, signal) {
   const { appendStatus } = await import('./cards.mjs');
   const why = `the land's process stopped (${signal}) before it finished; finish again to land it`;
-  await appendStatus(site, key, 'land-failed', { why }).catch((e) => console.error(`lander ${key}: ${e.message}`));
+  await asActor(BOARD, () => appendStatus(site, key, 'land-failed', { why })).catch((e) => console.error(`lander ${key}: ${e.message}`));
 }
 
 // The board CLI as a process (bin/board.mjs, and `kickflip board` in ../bin/kickflip.mjs) runs argv through this, with

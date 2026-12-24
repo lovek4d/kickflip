@@ -1,11 +1,13 @@
 // [Only the orchestrator's own words pick a wait up](../docs/adr/2026-12-23-2100-only-the-orchestrators-own-words-pick-a-wait-up.md)
-// Which of a card's thread lines are the orchestrator's, for what only its words do: pick a wait up and answer the
-// owner. A line is read by the actor it stores, or as a page draws it, by actedBy; one older than the field reads as
-// the orchestrator's.
+// Which of a card's thread lines are the orchestrator's, for what only its words do, such as picking a wait up and
+// answering the owner. A line is read by the actor it stores, or as a page draws it, by actedBy; one older than the
+// field reads as the orchestrator's.
 import { BUILDER_ASK, MOVE } from './domain.mjs';
 import { HUB } from './hub-lines.mjs';
 
 const byOrchestrator = (m) => (m.actor?.role ?? m.actedBy ?? 'orchestrator') === 'orchestrator';
+// Whether line m is in the orchestrator's voice and by it: agents and the board write as claude too.
+export const orchestratorLine = (m) => m.who === 'claude' && byOrchestrator(m);
 // Whether line m is its writer's own: not a status line a command wrote, nor one naming another task.
 export const ownLine = (m) => m.kind !== HUB && !m.card;
 // Whether stored line m is the orchestrator writing on its card, which picks up the waits that opened before it.

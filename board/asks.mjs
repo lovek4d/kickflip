@@ -1,4 +1,4 @@
-// Asks: an ask is a task card from the moment it arrives. Filing, titling, answering, relating, triaging, moving and
+// Asks: an ask is a task card from when it arrives. Filing, titling, answering, relating, triaging, moving and
 // handing off an ask, a board's asks to other boards, replies to events (writeReply), and the session's reviews of
 // incoming PRs. Written through files.mjs (docs/adr/2026-11-17-1137-cards-questions-asks-and-settings-leave-store-mjs.md).
 import fs from 'node:fs/promises';
@@ -25,6 +25,7 @@ import { cardOfTopic, clearOwnerWait, refuseCloseWhileAsking, resolveAnsweredOn,
 import { moveTodo, owe } from './todo-phase.mjs';
 import { askSource, askSourceOf, createItem } from './create-item.mjs';
 import { askedOriginal } from './lead-notes.mjs';
+import { orchestratorLine } from './orchestrator-words.mjs';
 import { fileTicket } from '../tickets/tickets.mjs';
 import { setDeps } from './blockers.mjs';
 import { dropCard } from './drop-card.mjs';
@@ -227,12 +228,12 @@ async function askItemOf(site, { source }, ask, title, events) {
 // docs/adr/2026-11-09-2000-old-asks-migrate-into-cards-and-the-ask-only-records-retire.md
 // Files every ask with no card of its own, in asked order: one not deleted, not folded or merged (data/ask-links.json,
 // which also holds an archived card's own ask), not moved to another board (its thread's ask-moved line), and no live
-// card's from_ask. One Claude answered before every ask was a card (a reply, a Claude line in its thread, a done mark in
-// the retired data/ask-progress.json, or the owner's retired ask-done) becomes a Done card closed at its answer time:
-// its newest reply or Claude line, else that mark. One still New becomes its New card, as fileAsk files it. Each takes
-// the title triage gave it in the retired data/ask-titles.json, else its first line, and its item:ask:<id> questions
-// move to its card's topic. Then the two retired files go. The board server runs it as it starts and when its built
-// board lists an unfiled ask. → the keys it filed.
+// card's from_ask. One answered before every ask was a card (a reply, an orchestrator line, a done mark in the retired
+// data/ask-progress.json, or the owner's retired ask-done) becomes a Done card closed at its answer time: its newest
+// reply or line, else that mark. One still New becomes its New card, as fileAsk files it. Each takes the title triage
+// gave it in the retired data/ask-titles.json, else its first line, and its item:ask:<id> questions move to its card's
+// topic. Then both retired files go. The server runs it at start and when its board lists an
+// unfiled ask. → keys filed.
 export const fileAsks = (site) => ticketWrite(site, async () => {
   needSite(site);
   const data = (...p) => path.join(site, 'data', ...p);
@@ -253,7 +254,7 @@ export const fileAsks = (site) => ticketWrite(site, async () => {
     const thread = await readThreadLog(threadFile(site, `ask:${ask.id}`));
     if (thread.some((m) => m.line === 'ask-moved')) continue;
     const replies = await Promise.all((await replyFilesOf(data('replies'), ask.id)).map((f) => fs.stat(data('replies', f.name)).then((st) => st.mtime.toISOString())));
-    const said = thread.filter((m) => m.who === 'claude' && m.kind !== 'status').map((m) => String(m.ts));
+    const said = thread.filter((m) => orchestratorLine(m) && m.kind !== 'status').map((m) => String(m.ts));
     const answeredAt = [...replies, ...said].sort().pop() || [routeRecord(marks, ask.id)?.at, dones.get(ask.id)].filter(Boolean).sort().pop();
     target ||= await askFile(site);
     const item = await askItemOf(site, target, ask, routeRecord(titles, ask.id) || askTitle(ask, events), events);
@@ -327,14 +328,14 @@ export async function refuseFiled(site, eventId, key) {
 }
 // docs/adr/2026-11-21-1700-a-replys-route-follows-the-message-it-names.md
 // The messages on card key nobody has answered, each {id, from}: its ask and the owner's or Slack's messages on it,
-// with no reply file and no plain orchestrator message after it, a Slack one with no no-reply mark whatever came after
-// it (docs/adr/2026-11-24-2300-every-slack-message-on-a-task-waits-on-a-reply.md). from reads "Slack · <name>",
+// with no reply file or later plain orchestrator message, a Slack one with no no-reply mark whatever followed
+// (docs/adr/2026-11-24-2300-every-slack-message-on-a-task-waits-on-a-reply.md). from reads "Slack · <name>",
 // "Linear · <name>" (a woken Linear comment, whose reply posts on its issue) or "board".
 export async function unansweredOn(site, key, item) {
   const links = await readAskLinks(site);
   const events = (await readEvents(site))
     .filter((e) => (e.kind === 'ask' && (e.id === item.from_ask || routeRecord(links, e.id) === key) && !e.data?.asked) || (e.kind === 'item-message' && e.data?.key === key && !e.data?.intent));
-  const said = (await readThreadLog(threadFile(site, key))).filter((m) => m.who === 'claude' && !m.kind && !m.command).map((m) => String(m.ts)).sort().pop() || '';
+  const said = (await readThreadLog(threadFile(site, key))).filter((m) => orchestratorLine(m) && !m.kind && !m.command).map((m) => String(m.ts)).sort().pop() || '';
   const open = [];
   for (const e of events) {
     const outside = outsideOf(e);

@@ -59,7 +59,7 @@ import { STAGING_CHECKS, STAGING_NEXT } from './staging-next.mjs';
 import { orchestratorWaits, WRITTEN } from './wait-order.mjs';
 import { waitKind } from './wait-kinds.mjs';
 import { leftIdleAt, wroteLast } from './left-idle.mjs';
-import { answersOwner, claudeAtOf, picksUp } from './orchestrator-words.mjs';
+import { answersOwner, claudeAtOf, orchestratorLine, picksUp } from './orchestrator-words.mjs';
 // The ask thread's line that says its card merged into another (hub-lines.mjs, asks.mjs relateAsk).
 const MERGED_LINE = 'card-merged';
 
@@ -523,7 +523,7 @@ function waitFactsOf(it, { agents, checkingAt, thread, events, scriptEvents, sai
     // docs/adr/2026-11-15-1030-a-triaged-task-owes-an-investigate-wait-until-its-notes-are-written.md
     // The line of an ask item triage folded into it is no reply. A task triaged into staging owes its staging wait instead (docs/adr/2026-11-17-0543-a-quick-ask-is-triaged-into-staging.md).
     triagedAt: it.triaged && !it.triaged.investigated_at && it.triaged.phase === it.phase && it.phase !== 'staging'
-      && !thread.some((m) => String(m.ts) > it.triaged.at && m.who === 'claude' && !m.kind && !m.command && !m.line && !m.triaged)
+      && !thread.some((m) => String(m.ts) > it.triaged.at && orchestratorLine(m) && !m.kind && !m.command && !m.line && !m.triaged)
       ? it.triaged.at : null,
     wroteAt: orchestratorWroteAt(thread, repliedAt(events)),
     writes: [...lines, ...agents.flatMap((a) => [a.verified?.at, a.started])].filter(Boolean).map(String).sort(),
@@ -751,8 +751,8 @@ export function owesNext(item, records) {
 // before waits on nobody, as it did.
 export const RUN_WAITS_FROM = '2026-12-07T01:00:00.000Z';
 // Whether raw thread line m answers an agent run that ended before it: the orchestrator's own message, a command it ran,
-// its answer to a builder's ask, or the questions it published. The board's own lines and the owner's words answer none.
-const answersRun = (m) => m.who === 'claude' && (m.command ? true : !m.kind || m.kind === BUILDER_ASK.answer || m.line === 'questions-added');
+// its answer to a builder's ask, or the questions it published. No agent's, board's or owner's does.
+const answersRun = (m) => orchestratorLine(m) && (m.command ? true : !m.kind || m.kind === BUILDER_ASK.answer || m.line === 'questions-added');
 // When the orchestrator replied to the card's events (reply <event id>), which live on the events, not in the thread.
 const repliedAt = (events) => events.flatMap((e) => [e?.reply, ...(e?.replies || [])]).map((r) => r?.at).filter(Boolean).map(String);
 // Whether planner run a, among the card's agents, waits on the orchestrator: ended since RUN_WAITS_FROM with no answering

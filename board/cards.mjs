@@ -43,6 +43,7 @@ import { parseDep, outside } from './deps.mjs';
 import { checkSpec } from './owner-step.mjs';
 export { checkSpec, passOwnerCheck, breakOwnerCheck } from './owner-step.mjs';
 import { actorNow } from './actor.mjs';
+import { orchestratorLine } from './orchestrator-words.mjs';
 import { installOf } from './install-link.mjs';
 import { BoardError, fail, needSite, text, optional, cardTitle, pageUrl, domId, VISUAL_PAGE } from './checks.mjs';
 import { allowed } from './autonomous.mjs';
@@ -86,8 +87,8 @@ export async function loadItemFile(site, slug) {
   return { source, itemFile };
 }
 
-// A card in the archive comes back to its item file for any command that names it (restoreArchived), but an external
-// session's reads, which write nothing (externalRead).
+// A card in the archive comes back to its item file for any command naming it (restoreArchived), but an external
+// session's reads, which write naught (externalRead).
 export async function loadItem(site, key) {
   const { file: slug, id } = parseKey(key);
   let loaded = await loadItemFile(site, slug);
@@ -1492,13 +1493,13 @@ export async function refuseUnborn(site, words) {
   }
 }
 // Whether the owner's word on card key waits on the orchestrator's reply: the board server lists a reply wait for it
-// (data/orchestrator-waits.json, domain.mjs orchestratorWaitsOf), and no message of the orchestrator's on the card, nor
-// its reply to one of the owner's messages there, came since, which that list takes a moment to catch up with.
+// (data/orchestrator-waits.json, domain.mjs orchestratorWaitsOf), and no message or reply of the orchestrator's came
+// since, which the list takes a moment to catch up with.
 async function awaitsReply(site, key) {
   const wait = ((await readJSON(path.join(site, 'data', 'orchestrator-waits.json'), {})).waits || []).find((w) => w.key === key && w.kind === 'reply');
   if (!wait) return false;
   const since = String(wait.since);
-  if ((await readThreadLog(threadFile(site, key))).some((m) => m.who === 'claude' && !m.kind && !m.command && String(m.ts) > since)) return false;
+  if ((await readThreadLog(threadFile(site, key))).some((m) => orchestratorLine(m) && !m.kind && !m.command && String(m.ts) > since)) return false;
   const said = (await readEvents(site)).filter((e) => e.kind === 'item-message' && e.data?.key === key && String(e.ts) >= since);
   for (const e of said) if ((await replyFilesOf(path.join(site, 'data', 'replies'), e.id)).length) return false;
   return true;
