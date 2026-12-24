@@ -115,7 +115,6 @@ button.thread-more[aria-busy="true"]::after { inset: 0 auto 0 12px; margin: auto
   .glance-lane .glance-name { display: inline-block; width: 86px; font-weight: 600; }
   .glance-lane .glance-detail { font-size: 12px; color: var(--muted); }
   .glance-lane .glance-end { min-width: 22px; text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; font-size: 13px; color: var(--text); }
-  .glance-lane.empty :is(.glance-name, .glance-end) { color: var(--muted); font-weight: 400; }
   .glance-more { padding-left: 22px; font-size: 12px; color: var(--muted); }
   .glance-none { padding: 5px 4px 5px 22px; font-size: 13px; color: var(--muted); }
   .glance-row.fresh { animation: glance-wash 1.6s ease-out; }

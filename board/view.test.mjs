@@ -9467,7 +9467,6 @@ test("the glance reads a card's land line: Landing in orange, Land failed in red
   await wide.settle();
   assert.equal(glanceOf(wide.root).lanes.find(([lane]) => lane === 'progress')[2], 'In Progress2 building · 2 landing · 2 blocked', 'the tally counts each row as it reads');
   assert.deepEqual(glanceOf(wide.root).lanes.find(([lane]) => lane === 'review').slice(2), ['In Review', '0']);
-  assert.ok(wide.root.querySelector('#glance-lane-review').classList.contains('empty'));
   assert.deepEqual(glanceOf(wide.root).building.map(([key, tone, , word]) => [key, tone, word]).sort(),
     [['w/P1', 'notice', 'Landing'], ['w/P2', 'notice', 'Landing'], ['w/P3', 'danger', 'Land failed'], ['w/P4', 'notice', 'Checking'], ['w/P5', 'notice', 'Checking'], ['w/P6', 'danger', 'Check failed']]);
   wide.view.unmount();
@@ -9581,7 +9580,7 @@ test("a card that lands after a Show more tap still washes in Landed", async () 
   wide.view.unmount();
 });
 
-test("each glance block keeps its heading and one grey line when it has nothing: an empty lane reads 0 in grey with no breakdown beside its lane's colour, Nothing in progress, Nothing done today", async () => {
+test("each glance block keeps its heading and one grey line when it has nothing: an empty lane reads 0 with no breakdown beside its lane's colour, Nothing in progress, Nothing done today", async () => {
   const wide = boardOnDom({ board: { ...boardOf([workCard('V1', { lane: 'review' }), workCard('D5', { lane: 'done', sortAt: minsAgo(13 * 60), phase: 'closed', commit: { sha: 'a', url: null } })]), version: 'v1' }, threads: {}, width: 1280 });
   await wide.settle();
   const g = glanceOf(wide.root);
@@ -9591,7 +9590,6 @@ test("each glance block keeps its heading and one grey line when it has nothing:
     ['todo', 'quiet', 'Todo', '0'],
     ['done', 'quiet', 'Done', '1'],
   ]);
-  assert.ok(wide.root.querySelector('[data-glance-lane="todo"]').classList.contains('empty'));
   assert.deepEqual([g.building.map((r) => r[2]), g.landed.map((r) => r[2])], [['Nothing in progress'],['Nothing done today']]);
   wide.view.unmount();
 });

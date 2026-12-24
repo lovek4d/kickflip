@@ -101,8 +101,8 @@ BoardView.part((B) => {
   function glanceHtml(d, items) {
     const lanes = B.LANES.map((lane) => {
       const all = items.filter((it) => it.lane === lane.id);
-      const { count, empty } = B.laneCards(d, lane.id, items);
-      return `<button type="button" class="glance-row glance-lane${empty ? ' empty' : ''}" id="glance-lane-${lane.id}" data-glance-lane="${lane.id}">${mark(lane.tone)}<span class="glance-text"><span class="glance-name">${lane.name}</span><span class="glance-detail">${esc(breakdown(lane.id, all))}</span></span><span class="glance-end">${count}</span></button>`;
+      const { count } = B.laneCards(d, lane.id, items);
+      return `<button type="button" class="glance-row glance-lane" id="glance-lane-${lane.id}" data-glance-lane="${lane.id}">${mark(lane.tone)}<span class="glance-text"><span class="glance-name">${lane.name}</span><span class="glance-detail">${esc(breakdown(lane.id, all))}</span></span><span class="glance-end">${count}</span></button>`;
     }).join('');
     const started = (it) => String(it.builder?.at || it.laneSince || '');
     const building = items.filter((it) => it.lane === 'progress').map((it) => ({ it, state: buildState(it) }))

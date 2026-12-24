@@ -174,7 +174,13 @@ for (const [width, height] of [[390, 844], [1280, 900]]) {
         [keys.builder]: "triaging · From B1's builder", [keys.session]: `triaging · From External session · ${LABEL}`,
       });
       assert.deepEqual(rest.strip, { open: true, count: '2', entries: [keys.owner, keys.slack] });
-      if (width >= 900) assert.equal(await ev("document.querySelector('#glance-lane-todo .glance-detail').textContent"), '4 triaging · 1 discussing');
+      if (width >= 900) {
+        assert.equal(await ev("document.querySelector('#glance-lane-todo .glance-detail').textContent"), '4 triaging · 1 discussing');
+        // An empty lane's name and count look as a lane with tasks does, the count reading 0.
+        const lanes = await ev(`Object.fromEntries([...document.querySelectorAll('.glance-lane')].map((row) => [row.dataset.glanceLane, [row.querySelector('.glance-end').textContent,
+          ...['.glance-name', '.glance-end'].map((at) => { const s = getComputedStyle(row.querySelector(at)); return s.color + ' ' + s.fontWeight; })]]))`);
+        assert.deepEqual([lanes.review[0], lanes.review.slice(1)], ['0', lanes.todo.slice(1)]);
+      }
       await ev(`document.querySelector('#lanes details.item[data-key="${keys.session}"]').scrollIntoView({ block: 'end', behavior: 'instant' })`);
       await look('2-triaging-rows');
 

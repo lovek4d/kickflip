@@ -19,7 +19,6 @@ What decides something is a field beside the words. Rewording a line, a title or
 | Whether pushes are on for this device | the device state's `pushes`, `on` or `off`, absent where it can take none |
 | Whether swapping holds the host busy | the machine state's `cause` |
 | What an In Progress card counts as in the glance's tally | `buildState`'s `kind`, returned beside its row's tone and word |
-| Whether a glance lane is empty | `laneCards`' `empty` |
 
 - **The exception is a review bot's boilerplate.** GitHub has no field for whether a review's body says anything, so
   `hub/review-words.mjs` strips it, and is the one place that does.
