@@ -234,7 +234,7 @@ import { checkGitHub, sendWakes } from './github.mjs';
 import { pollLinearComments } from '../tickets/linear-comments.mjs';
 import { forgetGoneSessions } from '../tickets/subscriptions.mjs';
 import { migrateTriage, overnightJobs, setOvernight } from './overnight.mjs';
-import { runNightlySuite } from './nightly-suite.mjs';
+import { suiteRunner } from './nightly-suite.mjs';
 import { checkIncoming } from './incoming.mjs';
 import { answerUnplaced, dismissRow, drainRoutes, placeRow, queueRequest, routedRows } from './router.mjs';
 import { answerHubMcp } from './mcp-hub.mjs';
@@ -814,13 +814,8 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
 
   // The nightly full suite (nightly-suite.mjs), every 15 minutes on the 15 s clock, apart from the tick: a run takes
   // minutes per board, and a pass calling tick() never starts one.
-  let suiting = null;
-  function runSuite() {
-    suiting ||= runNightlySuite({ now: new Date(clock()), settings: readSettings(), manifest: loadManifest() }).then((r) => {
-      if (r) log(`nightly suite ${r.night}: ${r.runs.map((x) => `${x.route} ${x.ok ? 'ok' : x.error ? `couldn't run (${x.error})` : 'failed, filed a task'}`).join('; ') || 'no board'}`);
-    }).catch((e) => log('nightly suite failed:', e.message)).finally(() => { suiting = null; });
-    return track(suiting);
-  }
+  const suite = suiteRunner(log);
+  const runSuite = () => track(suite.run({ now: new Date(clock()), settings: readSettings(), manifest: loadManifest() }));
 
   // docs/adr/2026-11-22-2345-a-closed-tasks-worktree-goes-and-the-hub-sweeps-what-is-left.md: what closed tasks and
   // agent runs left on disk (leftovers.mjs), swept as the hub starts and once a day, one sweep at a time.
@@ -942,6 +937,8 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       shuttingDown = true;
       for (const t of timers) clearInterval(t);
       log('hub stopping; stopping sites');
+      // Before the restart's turn is let go, so the run leaves the line and doesn't start under a stopping hub.
+      suite.stop();
       for (const p of procs.values()) if (p.child) p.stopping = true;
       const exits = [...children].map((c) => new Promise((resolve) => {
         if (c.exitCode !== null || c.signalCode !== null) { resolve(); return; }
@@ -1225,7 +1222,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     const now = new Date();
     const gate = readUsageGate({ now });
     const pausedUntil = gate.manual ? endOf(gate.resets_at, now) : null;
-    return { stamp: nextStamp(), ...settingsView({ now, st: queueStatus(now), rules: readHubRules(), linear: linearStatus(), slack: slackState(), slackEmoji: slackEmoji(), pausedUntil, overnight: overnightJobs(), reminders: listReminders(listBoards(loadManifest())) }), closed: closedBoards(), reviewers: reviewersView().reviewers };
+    return { stamp: nextStamp(), ...settingsView({ now, st: queueStatus(now), rules: readHubRules(), linear: linearStatus(), slack: slackState(), slackEmoji: slackEmoji(), pausedUntil, overnight: overnightJobs(undefined, now), reminders: listReminders(listBoards(loadManifest())) }), closed: closedBoards(), reviewers: reviewersView().reviewers };
   };
 
   const redirect = (res, location) => { res.writeHead(303, { location, 'cache-control': 'no-store' }); res.end(); };

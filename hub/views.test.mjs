@@ -131,6 +131,9 @@ test('Hub settings modals keep summaries, turn this device on, pause the hub inl
   let pausedUntil = null;
   let reminders = { boards: [{ route: 'alpha', title: 'Alpha', rows: [{ key: 'alpha/T-1', ref: 'T-1', title: 'one', when: 'done' }] }], timed: [{ id: 'u1', at: t(16).toISOString(), text: 'call' }] };
   const overnight = [{ id: 'wake', title: 'Daily wake', icon: 'calendar', does: (w) => `Wakes every board once at ${w.at}.`, on: true, last: { at: t(8).toISOString(), failed: 'failed on alpha', href: '/alpha/' } }];
+  // [A hub restart takes up the night's suite where it was](../docs/adr/2026-12-24-1150-a-hub-restart-takes-up-the-nights-suite-where-it-was.md)
+  const unfinished = settingsView({ now, st: status(now, DEFAULTS), overnight: [{ ...overnight[0], last: null, note: "tonight's is still waiting or running" }] });
+  assert.equal(unfinished.nightly.jobs[0].last.text, "Never run · tonight's is still waiting or running");
   let picks = {};
   const slackEmoji = () => ({ picks, signOff: 'skateboard', line: '_- written by Claude Opus :skateboard:_' });
   const data = (notifications = ON) => ({ ...settingsView({ now, st: status(now, notify(DEFAULTS, notifications)), linear, slack, slackEmoji: slackEmoji(), pausedUntil, overnight, reminders }), reviewers: [] });

@@ -3,23 +3,32 @@
 // (schedule.mjs nightAt), the hub runs every board's tests in full on its main (board-repo.mjs mainRefOf), one board at a time, each once
 // the host eases. A main that fails is filed on its board as an ask, a Triaging task its orchestrator sorts; a main that
 // passes appends suite-passed {sha, night} to its board, for a board rule that acts on a passing night. Boards on one
-// repo and ref run it once, filing a failure on the first and telling each of them a pass. The night and the last run, {at, runs: [{route, ok, href?, error?}]},
-// are kept in ~/.claude/kickflip/suite-state.json, the night written as the run starts, so a restart never runs it twice.
+// repo and ref run it once, filing a failure on the first and telling each of them a pass.
+//
+// ~/.claude/kickflip/suite-state.json is {night, last, tonight?}. last is the last finished night's, {at, runs:
+// [{route, ok, href?, error?}]}. tonight is there while night is unfinished, {at, runs: {<repo and ref>: {route,
+// starts?, base?, sha?, ok?, text?, error?, href?}}}, each result saved as it comes, so a hub that restarts takes up
+// the repos and refs with none. What a board is told is looked for in its events first, so none is told or filed twice.
 import { appendEvent, listBoards, readState, saveJSON, suiteStateFile } from './boards.mjs';
 import { boardRepo, mainRefOf } from './board-repo.mjs';
 import { localDay, nightAt } from './schedule.mjs';
 import { overnightOn } from './overnight.mjs';
+import { readEvents } from '../board/files.mjs';
 import { git } from '../board/git.mjs';
 import { onCheckout, repoRun, stoppedTests, testTurn, untilHostEases } from '../board/test-runs.mjs';
 import { withinLimit } from '../board/test-watch.mjs';
+import { isFailedRead, sureRead } from '../shared/sure-read.mjs';
+
+// Starts of one run with no result before it counts as failed, so a suite that takes the hub down can't repeat all night.
+const MAX_STARTS = 3;
 
 // The night (the localDay it began) whose suite is due at `now`, else null: due in the night from the nightly time,
-// unless state.night already names it. s: push.mjs readSettings.
+// until state.night names it with nothing left of it in state.tonight. s: push.mjs readSettings.
 export function suiteDue(now, s, state = {}) {
   const start = nightAt(now, s);
   if (!start) return null;
   const night = localDay(start);
-  return state.night === night ? null : night;
+  return state.night === night && !state.tonight ? null : night;
 }
 
 // The task a failed run files: its first line is its title.
@@ -36,51 +45,112 @@ function failureText(base, sha, tests) {
   ].join('\n');
 }
 
-const nightlyRun = (dir, board) => testTurn('the nightly suite', () => withinLimit(dir, { site: board.dir, name: 'Nightly full suite', suite: 'nightly' },
-  (watch) => repoRun({ site: board.dir, say: () => {} })(dir, { env: { KICKFLIP_UPGRADE_TEST: '1' }, watch }), (tests) => tests.ok), { say: () => {}, site: board.dir, check: true });
+const unfinishedText = ({ base, sha, starts }) => `Nightly full suite failed on ${base} at ${sha}: it started ${starts} times tonight with no result.\n\nEach run was cut off by the hub stopping, so the suite may be what stops it.`;
+
+// signal, as the hub stops, takes the run out of the line or ends its tests; starting is called once it holds the turn.
+const nightlyRun = (dir, board, { signal, starting }) => testTurn('the nightly suite', () => {
+  starting();
+  return withinLimit(dir, { site: board.dir, name: 'Nightly full suite', suite: 'nightly' },
+    (watch) => repoRun({ site: board.dir, say: () => {} })(dir, { env: { KICKFLIP_UPGRADE_TEST: '1' }, watch }), (tests) => tests.ok, signal);
+}, { say: () => {}, site: board.dir, check: true, signal });
 
 const cardHref = (route, eventId) => `/${route}/#selectedCard=${encodeURIComponent(`ask:${eventId}`)}`;
 
-// Runs the night's suite when it is due and Nightly full suite is on. runTests(dir, board) is the board's repo's whole
-// run (board/test-runs.mjs repoRun with no base: its test script handed nothing, else every node test file), under its
-// repo's nightly time limit (board/test-watch.mjs withinLimit), in its turn in the host's one line, behind the lands (board/test-runs.mjs testTurn), with
-// KICKFLIP_UPGRADE_TEST=1 for kickflip's upgrade test (bin/upgrade.test.mjs); eases() waits out a busy host. → {night, runs}, or null when nothing was due
-export async function runNightlySuite({ now = new Date(), settings, manifest, runTests = nightlyRun, eases = () => untilHostEases({ say: () => {} }) }) {
-  if (!overnightOn('suite')) return null;
+// Tells board what run came to, unless its events already say it was told tonight. A failure is filed on run's own
+// board, and run.href links the task.
+async function tell(board, run, night) {
+  if (run.error || (!run.ok && board.route !== run.route)) return;
+  const events = await sureRead('the nightly suite tells it at its next check', () => readEvents(board.dir));
+  if (run.ok) {
+    if (!events.some((e) => e.kind === 'suite-passed' && e.data?.night === night)) await appendEvent(board, 'suite-passed', { sha: run.sha, night });
+    return;
+  }
+  const filed = events.find((e) => e.kind === 'ask' && e.data?.asked?.by === 'nightly' && e.data.asked.night === night);
+  run.href = cardHref(board.route, filed?.id ?? await appendEvent(board, 'ask', { text: run.text, asked: { by: 'nightly', night } }));
+}
+
+// The hub's runs of the suite, one at a time, each told to log. stop(), as the hub stops, aborts the one out, which the
+// next hub takes up from suite-state.json. → {run(opts): runNightlySuite's, stop()}
+export function suiteRunner(log) {
+  let running = null;
+  const stopped = new AbortController();
+  const said = (x) => `${x.route} ${x.ok ? 'ok' : x.error ? `couldn't run (${x.error})` : 'failed, filed a task'}`;
+  return {
+    run: (opts) => running ||= runNightlySuite({ ...opts, signal: stopped.signal })
+      .then((r) => { if (r) log(`nightly suite ${r.night}: ${r.runs.map(said).join('; ') || 'no board'}`); })
+      .catch((e) => log(stopped.signal.aborted ? 'nightly suite stopped with the hub' : `nightly suite failed: ${e.message}`))
+      .finally(() => { running = null; }),
+    stop: () => stopped.abort(),
+  };
+}
+
+// Runs what is left of the night's suite when it is due and Nightly full suite is on. runTests(dir, board, {signal,
+// starting}) is the board's repo's whole run (board/test-runs.mjs repoRun with no base: its test script handed nothing,
+// else every node test file), under its repo's nightly time limit (board/test-watch.mjs withinLimit), in its turn in the
+// host's one line, behind the lands (board/test-runs.mjs testTurn), with KICKFLIP_UPGRADE_TEST=1 for kickflip's upgrade
+// test (bin/upgrade.test.mjs); eases({signal}) waits out a busy host. signal aborts as the hub stops: the run then
+// throws its reason, recording nothing more. A board whose files can't be read or written leaves the night unfinished,
+// and the call throws once the others have run.
+// → {night, runs}, or null when nothing was due
+/** @param {{now?: Date, settings: any, manifest: any, runTests?: any, eases?: any, signal?: AbortSignal}} opts */
+export async function runNightlySuite({ now = new Date(), settings, manifest, runTests = nightlyRun, signal = new AbortController().signal, eases = () => untilHostEases({ say: () => {}, signal }) }) {
+  if (!sureRead('the nightly suite waits for its next check', () => overnightOn('suite'))) return null;
   const state = readState(suiteStateFile(), {});
   const night = suiteDue(now, settings, state);
   if (!night) return null;
-  saveJSON(suiteStateFile(), { ...state, night });
-  const runs = [];
-  // Each repo and ref run tonight → its short sha when its main passed, else null.
-  const ran = new Map();
+  const tonight = state.night === night ? state.tonight : { at: now.toISOString(), runs: {} };
+  const save = () => saveJSON(suiteStateFile(), { night, last: state.last, tonight });
+  save();
+  const unfinished = [];
+  const keys = new Set();
   for (const board of listBoards(manifest)) {
+    signal.throwIfAborted();
     try {
-      const source = boardRepo(board.route, manifest);
-      if (!source.repo) throw new Error('it has no repo folder');
-      const ref = mainRefOf(source);
-      // Boards on one folder each have a branch of their own following the same one, so they share its run.
-      const key = `${source.copy ?? source.repo}\0${source.folder && source.local ? `refs/heads/${source.branch || 'main'}` : ref}`;
-      if (ran.has(key)) {
-        if (ran.get(key)) await appendEvent(board, 'suite-passed', { sha: ran.get(key), night });
+      let source, ref, key;
+      try {
+        source = sureRead('the nightly suite runs it at its next check', () => boardRepo(board.route, manifest));
+        if (!source.repo) throw new Error('it has no repo folder');
+        ref = mainRefOf(source);
+        // Boards on one folder each have a branch of their own following the same one, so they share its run.
+        key = `${source.copy ?? source.repo}\0${source.folder && source.local ? `refs/heads/${source.branch || 'main'}` : ref}`;
+      } catch (e) {
+        if (isFailedRead(e)) throw e;
+        keys.add(board.route);
+        tonight.runs[board.route] = { route: board.route, ok: false, error: e.message };
         continue;
       }
-      ran.set(key, null);
-      await eases();
-      const base = source.branch || 'main';
-      const run = await onCheckout(source.repo, ref, 'for the nightly suite', async (dir) => ({ sha: git(dir, 'rev-parse', '--short', 'HEAD').out, tests: await runTests(dir, board) }));
-      if (run.tests.ok) {
-        ran.set(key, run.sha);
-        await appendEvent(board, 'suite-passed', { sha: run.sha, night });
-        runs.push({ route: board.route, ok: true });
-        continue;
+      keys.add(key);
+      const run = tonight.runs[key] ||= { route: board.route };
+      if (run.ok === undefined) {
+        try {
+          if (run.starts >= MAX_STARTS) Object.assign(run, { ok: false, text: unfinishedText(run) });
+          else {
+            await eases({ signal });
+            const base = source.branch || 'main';
+            const { sha, tests } = await onCheckout(source.repo, ref, 'for the nightly suite', async (dir) => {
+              const sha = git(dir, 'rev-parse', '--short', 'HEAD').out;
+              const starting = () => { Object.assign(run, { base, sha, starts: (run.starts || 0) + 1 }); save(); };
+              return { sha, tests: await runTests(dir, board, { signal, starting }) };
+            });
+            signal.throwIfAborted();
+            Object.assign(run, { sha, ok: tests.ok }, tests.ok ? {} : { text: failureText(base, sha, tests) });
+          }
+        } catch (e) {
+          if (signal.aborted || isFailedRead(e)) throw e;
+          Object.assign(run, { ok: false, error: e.message });
+        }
+        save();
       }
-      const eventId = await appendEvent(board, 'ask', { text: failureText(base, run.sha, run.tests), asked: { by: 'nightly' } });
-      runs.push({ route: board.route, ok: false, href: cardHref(board.route, eventId) });
+      await tell(board, run, night);
+      save();
     } catch (e) {
-      runs.push({ route: board.route, ok: false, error: e.message });
+      signal.throwIfAborted();
+      unfinished.push(`${board.route}: ${e.message}`);
     }
   }
-  saveJSON(suiteStateFile(), { night, last: { at: now.toISOString(), runs } });
+  if (unfinished.length) throw new Error(unfinished.join('; '));
+  const runs = Object.entries(tonight.runs).filter(([key]) => keys.has(key))
+    .map(([, { route, ok, href, error }]) => ({ route, ok, ...(href ? { href } : {}), ...(error ? { error } : {}) }));
+  saveJSON(suiteStateFile(), { night, last: { at: tonight.at, runs } });
   return { night, runs };
 }

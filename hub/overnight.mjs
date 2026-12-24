@@ -8,9 +8,10 @@ import { read as readSettingsFile, update as updateSettings } from '../shared/hu
 import path from 'node:path';
 import { listBoards, readJSON, suiteStateFile, wakeStateFile } from './boards.mjs';
 import { logParts } from '../shared/retention.mjs';
+import { localDay, nightAt, settingsOf } from './schedule.mjs';
 
-// Each job: id; title; icon, a ui-hub.js tile; does({at}), its line, given the nightly time as words; and last(boards), its last run, {at: ISO time, failed: what failed or '', href?: the card or log a failure
-// links}, or null when it never ran.
+// Each job: id; title; icon, a ui-hub.js tile; does({at}), its line, given the nightly time as words; last(boards), its last run, {at: ISO time, failed: what failed or '', href?: the card or log a failure
+// links}, or null when it never ran; and note(now, file), where it has one, what it says of a run not finished.
 const JOBS = [
   {
     id: 'triage', title: 'Triage overnight', icon: 'moon',
@@ -40,6 +41,13 @@ const JOBS = [
       const href = last.runs.find((r) => r.href)?.href;
       return { at: last.at, failed, ...(href ? { href } : {}) };
     },
+    // An unfinished night is taken up only while it lasts.
+    note(now, file) {
+      const { night, tonight } = readJSON(suiteStateFile(), {});
+      if (!tonight) return '';
+      const start = nightAt(now, settingsOf(file));
+      return start && localDay(start) === night ? "tonight's is still waiting or running" : "last night's didn't finish";
+    },
   },
 ];
 
@@ -61,10 +69,13 @@ export async function setOvernight(id, on) {
   });
 }
 
-// The jobs as views.mjs settingsView's overnight: each with whether it's on and its last run.
-export function overnightJobs(boards = listBoards()) {
+// The jobs as views.mjs settingsView's overnight: each with whether it's on, its last run and any note on one unfinished.
+export function overnightJobs(boards = listBoards(), now = new Date()) {
   const file = readSettingsFile();
-  return JOBS.map(({ last, ...job }) => ({ ...job, on: overnightOn(job.id, file), last: last(boards) }));
+  return JOBS.map(({ last, note, ...job }) => {
+    const unfinished = note?.(now, file);
+    return { ...job, on: overnightOn(job.id, file), last: last(boards), ...(unfinished ? { note: unfinished } : {}) };
+  });
 }
 
 // docs/adr/2026-11-16-0100-one-hub-triage-overnight-switch-replaces-the-board-toggle.md

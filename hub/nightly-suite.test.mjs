@@ -8,10 +8,11 @@ import { eventLog, unreadable } from '../shared/test-helpers.mjs';
 
 const home = tempDir('nightly-suite-');
 process.env.HOME = home;
-const { suiteDue, runNightlySuite } = await import('./nightly-suite.mjs');
+const { suiteDue, runNightlySuite, suiteRunner } =await import('./nightly-suite.mjs');
 const { suiteStateFile } = await import('./boards.mjs');
 const { overnightJobs, setOvernight } = await import('./overnight.mjs');
 const { DEFAULTS } = await import('./schedule.mjs');
+const { holdingTurn, waitingNow } = await import('../board/turn-line.mjs');
 
 const t = (h, m = 0, day = 14) => new Date(2026, 9, day, h, m);
 const SERVER = new URL('../board/server.mjs', import.meta.url).pathname;
@@ -74,7 +75,7 @@ test("every board's main runs one at a time, on a clean checkout of main; a fail
   assert.match(filed.data.text, /a > breaks/);
   assert.match(filed.data.text, /^- t > 11$/m, 'every failing test is named');
   assert.doesNotMatch(filed.data.text, /and \d+ more/);
-  assert.deepEqual(filed.data.asked, { by: 'nightly' }, "the suite's ask is not the owner's words");
+  assert.deepEqual(filed.data.asked, { by: 'nightly', night: '2026-10-14' },"the suite's ask is not the owner's words");
   assert.match(filed.data.text, /Full output: \/logs\/land-1\.tap/);
   assert.equal(asks(sites.nofolder.dir).length, 0, "a board that couldn't run files nothing");
   assert.deepEqual(fs.readdirSync(path.join(home, 'repos', 'beta')).sort(), ['.git', 'which.txt']);
@@ -154,4 +155,138 @@ test("each board's repo runs its own test script, handed no base so it runs whol
   assert.match(filed.data.text, /^Nightly full suite failed on main at [0-9a-f]{7,}: \.kickflip\/test exited 3\.\n/);
   assert.match(filed.data.text, /- args: 0\n- FAIL: login\n/);
   assert.equal(r.runs[1].error, "no test command for bare: add an executable .kickflip/test, or write kickflip's with board.mjs script set test, handed the base; one that exits 0 lands untested");
+});
+
+// [The nightly full suite runs every board's main and files a task on failure](../docs/adr/2026-11-15-2300-the-nightly-full-suite-runs-every-boards-main-and-files-a-task-on-failure.md)
+// A hub that stops aborts its signal; the hub that comes up next checks again, from the file alone.
+function fresh(...names) {
+  fs.rmSync(suiteStateFile(), { force: true });
+  return Object.fromEntries(names.map((n) => board(n)));
+}
+const which = (dir) => fs.readFileSync(path.join(dir, 'which.txt'), 'utf8');
+const state = () => JSON.parse(fs.readFileSync(suiteStateFile(), 'utf8'));
+// runTests as the hub's: it says it started, then answers for the board, or for one in `stops` the hub stops under it.
+function runner(answers = {}, { stops = [], waiting = false } = {}) {
+  const ran = [];
+  const hub = new AbortController();
+  const runTests = async (dir, _board, { starting }) => {
+    const name = which(dir);
+    if (stops.includes(name) && waiting) { hub.abort(); hub.signal.throwIfAborted(); }
+    starting();
+    ran.push(name);
+    if (stops.includes(name)) { hub.abort(); return failing; }
+    return answers[name] ?? passing;
+  };
+  return { ran, runTests, signal: hub.signal };
+}
+const night = (sites, { ran: _, ...run }, now = t(3)) => runNightlySuite({ now, settings: DEFAULTS, manifest: { sites }, eases, ...run });
+const note = (now) => overnightJobs(undefined, now).find((j) => j.id === 'suite').note;
+
+test('a restart while the run waits in line files nothing, counts no start, and the next check runs it', async () => {
+  const sites = fresh('waits');
+  const first = runner({}, { stops: ['waits'], waiting: true });
+  await assert.rejects(night(sites, first), { name: 'AbortError' });
+  assert.deepEqual(state().tonight.runs, {});
+  assert.equal(note(t(3, 30)), "tonight's is still waiting or running");
+  assert.equal(note(t(9)), "last night's didn't finish");
+
+  const next = runner();
+  const r = await night(sites, next, t(3, 15));
+  assert.deepEqual([next.ran, r.night, r.runs], [['waits'], '2026-10-14', [{ route: 'waits', ok: true }]]);
+  assert.equal(state().tonight, undefined);
+  assert.equal(state().last.at, t(3).toISOString(), 'the night is as it began');
+  assert.equal(note(t(3, 30)), undefined);
+  assert.equal(await night(sites, runner(), t(4)), null, 'the night is done');
+});
+
+test('a restart between two boards runs the second alone, and a restart mid-run is no failure', async () => {
+  const sites = fresh('first', 'second');
+  const cut = runner({}, { stops: ['second'] });
+  await assert.rejects(night(sites, cut), { name: 'AbortError' });
+  assert.deepEqual(cut.ran, ['first', 'second']);
+  assert.equal(asks(sites.second.dir).length, 0, "the cut-off run's failure is the stop's own");
+
+  const next = runner();
+  const r = await night(sites, next, t(3, 15));
+  assert.deepEqual(next.ran, ['second']);
+  assert.deepEqual(r.runs, [{ route: 'first', ok: true }, { route: 'second', ok: true }]);
+  assert.deepEqual([passed(sites.first.dir).length, passed(sites.second.dir).length], [1, 1]);
+});
+
+test('after three starts with no result the board is recorded and filed as failed, and the rest still run', async () => {
+  const sites = fresh('hog', 'calm');
+  for (let i = 0; i < 3; i++) await assert.rejects(night(sites, runner({}, { stops: ['hog'] })), { name: 'AbortError' });
+  const next = runner();
+  const r = await night(sites, next);
+  assert.deepEqual(next.ran, ['calm']);
+  const [filed] = asks(sites.hog.dir);
+  assert.match(filed.data.text, /^Nightly full suite failed on main at [0-9a-f]{7,}: it started 3 times tonight with no result\./);
+  assert.deepEqual(r.runs.map((x) => [x.route, x.ok]), [['hog', false], ['calm', true]]);
+  assert.match(r.runs[0].href, /^\/hog\/#selectedCard=/);
+});
+
+test('boards on one ref are each told across a restart, and a failure is filed once', async () => {
+  const repo = makeRepo('both');
+  fs.rmSync(suiteStateFile(), { force: true });
+  const sites = Object.fromEntries([board('early', repo), board('late', repo)]);
+  const events = path.join(sites.late.dir, 'data/events.jsonl');
+  fs.writeFileSync(events, '');
+  const first = runner();
+  await unreadable(events, () => assert.rejects(night(sites, first), /late: .*can't be read/));
+  assert.deepEqual([passed(sites.early.dir).length, passed(sites.late.dir).length], [1, 0]);
+  const next = runner();
+  await night(sites, next);
+  assert.deepEqual([first.ran, next.ran], [['both'], []], 'the shared run happens once');
+  assert.deepEqual([passed(sites.early.dir).length, passed(sites.late.dir).length], [1, 1]);
+
+  const broken = fresh('broken');
+  await night(broken, runner({ broken: failing }));
+  // The hub went down after filing and before it saved the night as done.
+  const { last: _, ...saved } = state();
+  const key = `${path.join(home, 'repos', 'broken')}\0refs/heads/main`;
+  fs.writeFileSync(suiteStateFile(), JSON.stringify({ ...saved, tonight: { at: t(3).toISOString(), runs: { [key]: { route: 'broken', starts: 1, sha: 'abc1234', ok: false, text: 'x' } } } }));
+  const r = await night(broken, runner());
+  assert.equal(asks(broken.broken.dir).length, 1);
+  assert.equal(r.runs[0].href, `/broken/#selectedCard=${encodeURIComponent(`ask:${asks(broken.broken.dir)[0].id}`)}`);
+});
+
+test("an unfinished night isn't run by day, and a new night starts clean", async () => {
+  const sites = fresh('daily');
+  for (let i = 0; i < 3; i++) await assert.rejects(night(sites, runner({}, { stops: ['daily'] })), { name: 'AbortError' });
+  assert.equal(await night(sites, runner(), t(9)), null);
+  const next = runner();
+  const r = await night(sites, next, t(3, 0, 15));
+  assert.deepEqual([next.ran, r.night, r.runs], [['daily'], '2026-10-15', [{ route: 'daily', ok: true }]]);
+  assert.equal(asks(sites.daily.dir).length, 0);
+});
+
+test("a record kept before nights were resumed reads as that night finished", async () => {
+  const sites = fresh('old');
+  fs.writeFileSync(suiteStateFile(), JSON.stringify({ night: '2026-10-14' }));
+  assert.equal(await night(sites, runner()), null);
+});
+
+test('a hub that stops while the nightly run waits in line takes it out of the line', async (t) => {
+  const sites = fresh('queued');
+  const over = Promise.withResolvers();
+  const began = Promise.withResolvers();
+  const ahead = holdingTurn('#9', () => { began.resolve(null); return over.promise; });
+  await began.promise;
+  const lines = [];
+  const suite = suiteRunner((line) => lines.push(line));
+  // The run waits behind #9 once it watches that run's file.
+  const waits = Promise.withResolvers();
+  const { watch } = fs;
+  const mocked = t.mock.method(fs, 'watch', (file, ...rest) => {
+    if (String(file).includes('landtest.running')) { mocked.mock.restore(); waits.resolve(null); }
+    return watch(file, ...rest);
+  });
+  const run = suite.run({ now: new Date(2026, 9, 14, 3), settings: DEFAULTS, manifest: { sites }, eases });
+  await waits.promise;
+  assert.equal(waitingNow().length, 1);
+  suite.stop();
+  await run;
+  assert.deepEqual([waitingNow().length, lines], [0, ['nightly suite stopped with the hub']]);
+  over.resolve(null);
+  await ahead;
 });

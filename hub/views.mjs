@@ -200,6 +200,10 @@ function nightlyView(s, now, jobs, slack) {
   const at = timeOfDay(s.nightly);
   const lastRun = (job) => {
     if (!job.on) return { tone: 'off', text: 'Off' };
+    const run = finished(job);
+    return job.note ? { ...run, text: `${run.text} · ${job.note}` } : run;
+  };
+  const finished = (job) => {
     if (!job.last) return { tone: 'never', text: 'Never run' };
     const at = `Last run ${clock(new Date(job.last.at), now)}`;
     if (!job.last.failed) return { tone: 'ok', text: `${at} · ok` };
