@@ -90,7 +90,7 @@ export const LAND_COMMANDS = {
     run: async (site, [key], f) => (await import('./hand-merge.mjs')).handMerge(site, key, { afterApproval: f['after-approval'], confirmed: f.confirmed }),
   },
   test: {
-    says: "Runs only the test files the change in the worktree adds or edits since its merge base with base, or the repo's test script whole where it has one, and fails naming each failing test. With file, runs those test files instead, such as the ones a failed land names. It waits while the host is busy. A run still going after 45 seconds runs on and the call says so: call it again with the same inputs to wait on it.",
+    says: "Runs only the test files the change in the worktree adds or edits since its merge base with base, or the repo's test script whole where it has one, and fails naming each failing test. With file, runs those test files instead, such as the ones a failed land names. It waits while the host is busy. New words for the task's builder stop it, with no result and no failure. A run still going after 45 seconds runs on and the call says so: call it again with the same inputs to wait on it.",
     more: "The change is its commits, uncommitted edits and untracked files; the land runs the tests it affects. It says how many it runs, or that there are none, and passes. The TAP output of a failure is saved under ~/.claude/kickflip/logs. With --site, for the task whose open build keeps that worktree, it writes its start and result in the task's status log and its progress every 2 minutes on the live status only, and a bumped task's run doesn't wait for a quiet host. The 45 seconds are a tool call's.",
     flags: {
       dir: file('the worktree', { required: true, value: '<dir>', more: 'The CLI takes the current folder without it.' }),

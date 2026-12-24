@@ -252,6 +252,8 @@ button.waits-open:hover .waits-title { text-decoration: underline; }
 .build-log { margin: 0; padding: 8px 10px; min-height: calc(100% - 16px); border-radius: 8px; background: var(--chip); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; font: 11.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
 .build-foot { flex: none; padding: 0 12px max(12px, env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }
 .build-note { margin: 10px 0 0; }
+/* A stale build's three buttons, the last as wide as its longer words. */
+.build-foot .send-actions:has(> :nth-child(3)) { grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(max-content, 1fr); }
 .reader-md { padding: 4px 16px 12px; overflow-wrap: anywhere; line-height: 1.5; }
 .reader-md h1 { font-size: 17px; margin: 10px 0 6px; }
 .reader-md h2, .reader-md h3 { font-size: 15px; }

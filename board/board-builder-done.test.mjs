@@ -71,6 +71,31 @@ test('builder done on a build that keeps a worktree finishes the card: it needs 
   assert.equal(fs.existsSync(worktree()), false);
 });
 
+// [Builders commit first, and new words stop their tests](../docs/adr/2026-12-24-0800-builders-commit-first-and-new-words-stop-their-tests.md)
+test('a branch whose later commits changed the approach lands with the final --title and --body-file, handed off for its calls or not', async () => {
+  const { repo } = pushBoard();
+  const body = path.join(home, 'detail.md');
+  write(body, '## Summary\n\nA button opens it.\n\n## Checked\n\nBy hand.\n');
+  for (const [id, call] of [['A1', false], ['A2', true]]) {
+    launched('orch', `w/${id}`);
+    assert.equal((await onOrch('builder', 'start', `w/${id}`, '--kind', 'build')).code, 0);
+    commit(treeOf(id), `${id}.txt`, 'link\n', 'feat: a link\n\nA link opens it.');
+    commit(treeOf(id), `${id}.txt`, 'button\n', 'fix: a button in its place\n\nThe owner asked.');
+    if (call) assert.equal((await onOrch('builder', 'call', `w/${id}`, 'Kept the old colour')).code, 0);
+    const done = (title) => onOrch('builder', 'done', `w/${id}`, '--summary', 'Built it.', '--text', 'Checked it.', '--title', title, '--body-file', body);
+    const refused = await done('A button');
+    assert.equal(refused.code, 1);
+    assert.match(refused.err, /^--title "A button" isn't "<type>\(<scope>\): <summary>"/);
+    const r = await done('feat: a button');
+    assert.equal(r.code, 0, r.err);
+    if (call) {
+      const verified = await onOrch('builder', 'verified', `w/${id}`);
+      assert.equal(verified.code, 0, verified.err);
+    }
+    assert.equal(git(repo, 'log', '-1', '--format=%B', 'main'), 'feat: a button\n\nA button opens it.');
+  }
+});
+
 // docs/adr/2026-11-16-0830-a-builder-hands-back-with-a-summary-message.md
 test("a build that hands back its judgment calls needs a summary too, which its record keeps for the thread; a helper's done takes none", async () => {
   const repo = scratchRepo();

@@ -48,7 +48,7 @@ export const newsPointer = (site, session) => path.join(site, 'data', 'builder-n
 const LAND_RERUN = "Where the land failed tests, rerun those files yourself until they pass, with the board's test command and a --file <test file> for each: the board's check of your build may not run them.";
 export const newsLines = (key, news) => [...news.map((n) => `New on ${key} while you build: ${NEWS_FROM[n.from]}${n.text}`),
   ...(news.some((n) => n.from === 'land') ? [LAND_RERUN] : []),
-  'Take it in before you hand back: build to it, and where it contradicts your notes, ask with builder ask.'];
+  'Take it in before you hand back: build to it and commit that, then run your checks once, on the final commit. Where it contradicts your notes, ask with builder ask.'];
 
 // [A builder start keeps the words waiting for its run](../docs/adr/2026-12-22-0445-a-builder-start-keeps-the-words-waiting-for-its-run.md)
 // A builder start's write of its new record over the one at file, in one edit, so what the old one holds at the write

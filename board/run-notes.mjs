@@ -54,6 +54,9 @@ const isNews = (entry) => !['brief', 'pause'].includes(entry.from);
 // The news waiting for the run's agent.
 export const unreadNews = async (site, record) => (await toldOf(site, record)).filter((e) => !e.read && isNews(e));
 
+// Whether news came to the run's agent since the ISO time since: news it read after it, or hasn't read yet.
+export const newsSince = async (site, record, since) => (await toldOf(site, record)).some((e) => isNews(e) && (!e.read || e.read >= since));
+
 // Writes what the run is told. Called inside the edit of its record, which it names the file on, so the words are kept
 // before the record says anything of them. A launch's prompt takes the place of one whose launch never came up. → the entry
 /** @param {string} site @param {string} key @param {RunRecord} record @param {{from: string, text: string, at?: string, read?: string}} said */

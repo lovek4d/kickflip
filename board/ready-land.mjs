@@ -73,7 +73,7 @@ async function landWaiting(site, key) {
   if (land?.state === 'checking') return (await import('./build-check.mjs')).checkBuild(site, key, land);
   if (!WAITING.includes(land?.state)) fail(`${await cardName(site, key)} has no build waiting to land`);
   const { record, mark } = newestReady((await recordsOf(site, key)).map((r) => r.record));
-  const { text, note, title, by } = record[mark];
+  const { text, note, title = record.title, by } = record[mark];
   try {
     return await finishCard(site, key, { text: text ?? note ?? 'Judgment calls verified.', title, resume: true, closedBy: by?.run && by });
   } catch (e) {

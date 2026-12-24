@@ -157,10 +157,10 @@ export const BUILDER_COMMANDS = {
       }),
       title: words('the PR\'s title or the landed commit\'s subject: "<type>(<scope>): <summary>", at most 100 characters', {
         to: 'outside',
-        more: "It is the draft PR's title on a GitHub board, else the subject of the one commit land squashes the branch into (without it, the branch's first commit subject). Any other shape is refused before anything is pushed or squashed. On a task whose PR is open it replaces that PR's title, which stays without it.",
+        more: "It is the draft PR's title on a GitHub board, else the subject of the one commit land squashes the branch into (without it, the branch's first commit subject). A build handed off keeps it for its land. Any other shape is refused before anything is pushed or squashed. On a task whose PR is open it replaces that PR's title, which stays without it.",
       }),
-      'body-file': path("the draft PR's body, markdown, by the repo's PR guide", {
-        more: "It has no length cap, and the board keeps it until a finish puts it on the task's PR, so a hand-back's verify opens the PR with it. On a task whose PR is open it replaces that PR's body; without it a new PR's body is --text and an open one's stays. Refused empty, with --dir, or on a helper's done.",
+      'body-file': path("the draft PR's body, or the landed commit's detail on a board with no PRs, markdown, by the repo's PR guide", {
+        more: "A land with no PR takes its Summary section, or all of it with none, in place of the first commit's detail. It has no length cap, and the board keeps it until a finish puts it on the task's PR, so a hand-back's verify opens the PR with it. On a task whose PR is open it replaces that PR's body; without it a new PR's body is --text and an open one's stays. Refused empty, with --dir, or on a helper's done.",
       }),
       next: words('stops a build without finishing it, with this as its Next', { more: 'Refused on a hand-off.' }),
       'owner-step': value('a step only the owner can do once the code lands', {
@@ -185,7 +185,7 @@ export const BUILDER_COMMANDS = {
   },
   'builder resume': {
     says: "Sends words to the task's builder: a running one reads them at its next command; one handed back, or In Review on an open PR, with nothing landed or waiting for its Merge, goes back In Progress and resumes its own session with them and later news, or, with no session to resume (a Codex build), a new builder of the kind builder pick names starts in its worktree with them in its brief. On a Done task, or a reopened one nothing has built since, it reopens it and a new builder starts on a new branch with them in its brief. Refuses an unreopened task whose build landed or merged, or a worktree that is gone or holds unlanded work.",
-    more: 'A running builder prints them as "New on <key> while you build: …" on its next progress, call, ask or asks --wait, by its hook or in its done\'s refusal, and the thread reads "Passed to the builder: <text>". A build resumed from In Review is In Progress until its done pushes to its PR or lands, and an In Review task with no open PR stops waiting for the owner\'s Done or Merge. Refuses one landing. Owner messages and item notes reach a running builder as news by themselves.',
+    more: 'A running builder prints them as "New on <key> while you build: …" on its next progress, call, ask or asks --wait, by its hook or in its done\'s refusal; a board test it runs stops for them, with no result. The thread reads "Passed to the builder: <text>". A build resumed from In Review is In Progress until its done pushes to its PR or lands, and an In Review task with no open PR stops waiting for the owner\'s Done or Merge. Refuses one landing. Owner messages and item notes reach a running builder as news by themselves.',
     args: [KEY],
     flags: {
       text: words('the words', { more: 'Optional with --quote.' }),

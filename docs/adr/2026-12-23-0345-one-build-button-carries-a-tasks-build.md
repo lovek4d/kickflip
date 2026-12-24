@@ -25,7 +25,8 @@ Kill button and the busy host's question) and
   while it builds, following its end until the reader scrolls up. Under it, two halves: Kill, or Rebuild in its place
   after a failure, on the left; Visit or Install on the right, disabled until the build is up. Only Kill asks. Once
   killed, the sheet closes and the button reads Build.
-- **Superseded in part by [a stale build's buttons are gray](2026-12-23-1037-a-stale-builds-buttons-are-gray.md).**
+- **Superseded in part by [a stale build's buttons are gray](2026-12-23-1037-a-stale-builds-buttons-are-gray.md) and
+  [a stale build rebuilds in one tap, and an untested one says so](2026-12-24-0805-a-stale-build-rebuilds-in-one-tap.md).**
 - **Newer commits are a line in the sheet**, "Newer commits on the branch: Kill, then Build to rebuild." The button stays
   green: what it opens still works.
 - **Kill ends an app's build too.** A finished app build has no process to stop, so Kill takes the install link off the

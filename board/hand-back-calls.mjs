@@ -4,7 +4,8 @@ import path from 'node:path';
 import { SUMMARY_HINT } from './agent-briefs.mjs';
 import { ownsBuild, plans } from './agent-kinds.mjs';
 import { fail } from './checks.mjs';
-import { cardName, parseKey, setItem } from './cards.mjs';
+import { cardName, commitRefs, parseKey, refuseCites, setItem } from './cards.mjs';
+import { subjectFault, withTicket } from './commit-message.mjs';
 import { LANDER } from './domain.mjs';
 import { editRecord } from './edit-item.mjs';
 import { git } from './git.mjs';
@@ -19,9 +20,10 @@ import { builderRepo, startRef } from './worktree.mjs';
 // built, which its record keeps and the thread shows as the Builder's message above its judgment calls (domain.mjs
 // threadOf), and the count of the calls it recorded, which must be the record's
 // ([Builder done takes the count of the judgment calls](../docs/adr/2026-12-23-1537-builder-done-takes-the-count-of-the-judgment-calls.md)).
-// Any other done refuses both.
-/** @param {any} site @param {string} key @param {{summary?: string, calls?: string}} owes @param {{agent?: string, next?: string}} f */
-export async function recordSummary(site, key, { summary, calls }, { agent = 'main', next }) {
+// Any other done refuses both. title, its --title, is kept beside the summary, so a build handed off for its calls lands
+// under it (ready-land.mjs landReady) unless builder verified names another.
+/** @param {any} site @param {string} key @param {{summary?: string, calls?: string, title?: string}} owes @param {{agent?: string, next?: string}} f */
+export async function recordSummary(site, key, { summary, calls, title }, { agent = 'main', next }) {
   const file = await builderFile(site, key, undefined, agent);
   const record = await readRecord(file);
   const held = unverifiedCalls(record).length;
@@ -38,7 +40,15 @@ export async function recordSummary(site, key, { summary, calls }, { agent = 'ma
   if (Number(calls) !== held) {
     fail(`builder done --calls ${Number(calls)}, but ${await cardName(site, key)} holds ${held} unverified judgment call${held === 1 ? '' : 's'}: record each missing one with builder call ${key} "<call>" (builder calls ${key} lists what it holds), then run builder done again`);
   }
-  await editRecord(file, (now) => { now.summary = words; });
+  if (title !== undefined) {
+    const fault = subjectFault(withTicket(title, (await commitRefs(site, key)).ticket));
+    if (fault) fail(`--title "${title}" ${fault}; pass --title "<type>(<scope>): <summary>", at most 100 characters`);
+    await refuseCites(site, [title]);
+  }
+  await editRecord(file, (now) => {
+    now.summary = words;
+    now.title = title;
+  });
 }
 
 // Whether record is a rebase or CI fix run's, which tests and pushes to the card's open PR in its own command.

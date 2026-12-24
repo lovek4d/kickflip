@@ -2309,7 +2309,8 @@ test('while the board’s build file can’t be read, the button says it can’t
   assert.equal(ui.buildButton({ ...card, lane: 'done' }), '');
 });
 
-test("the build sheet's foot pairs Kill, or Rebuild after a failure, with Visit or Install, disabled until the build is up", () => {
+// [A stale build rebuilds in one tap, and an untested one says so](../docs/adr/2026-12-24-0805-a-stale-build-rebuilds-in-one-tap.md)
+test("the build sheet's foot has Kill, Rebuild after a failure or both on a stale build, then Visit or Install, disabled until the build is up", () => {
   const foot = (kind, change) => ui.buildFoot(ui.buildOf({ ...workCard, kind: 'work', try: { kind, script: true, changes: true, sha: 'abcdef1', ...change } }));
   /** @type {[string, string, any, string][]} */
   const kinds = [['web', 'Visit', { port: 8501 }, 'https://mac.ts.net:8501/'], ['app', 'Install', { url: 'itms-services://?a=b&url=https://m/x.plist' }, 'itms-services://?a=b&amp;url=https://m/x.plist']];
@@ -2324,7 +2325,12 @@ test("the build sheet's foot pairs Kill, or Rebuild after a failure, with Visit 
     assert.ok(ready.includes(`<a class="button primary" href="${href}"${kind === 'web' ? ' target="_blank" rel="noopener"' : ''}>${word}</a>`), ready);
     assert.equal(text(ready), `Kill ${word}`);
     const stale = foot(kind, { state: 'ready', stale: true, ...up });
-    assert.equal(text(stale), `Newer commits on the branch: Kill, then Build to rebuild. Kill ${word} (stale)`);
+    assert.equal(text(stale), `Newer commits on the branch. Kill Rebuild ${word} (stale)`);
+    assert.match(stale, /<button type="button" data-build-kill>Kill<\/button><button type="button" data-build-rebuild>Rebuild<\/button>/);
+    assert.equal(text(foot(kind, { state: 'ready', stale: true, untested: true, ...up })), `Newer commits on the branch. Not tested yet. Kill Rebuild ${word} (stale)`);
+    for (const [state, left] of [['running', 'Kill'], ['failed', 'Rebuild'], ['ready', 'Kill']]) {
+      assert.equal(text(foot(kind, { state, untested: true, ...up })), `Not tested yet. ${left} ${word}`);
+    }
     assert.ok(stale.includes(`<a class="button build-button tone-quiet" href="${href}"${kind === 'web' ? ' target="_blank" rel="noopener"' : ''}>${word} (stale)</a>`), stale);
     assert.match(foot(kind, { state: 'ready' }), /class="primary" disabled/, 'an up build with nothing to open');
   }

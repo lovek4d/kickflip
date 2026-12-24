@@ -1972,7 +1972,7 @@ test('try state maps web and app badges using current worktree heads, keeps lane
     const result = buildBoard({ ...snapshot, try: { kind, cards: { 'w/INT-41': current } } });
     const item = result.items[0];
     assert.equal(item.lane, 'review');
-    assert.deepEqual(item.try, { kind, state: 'ready', since: null, failedAt: null, stale: false, sha: 'abcdef1', changes: true, script: true, url: kind === 'web' ? null : 'https://m/app.apk', port: kind === 'web' ? 8501 : null });
+    assert.deepEqual(item.try, { kind, state: 'ready', since: null, failedAt: null, stale: false, sha: 'abcdef1', changes: true, script: true, url: kind === 'web' ? null : 'https://m/app.apk', port: kind === 'web' ? 8501 : null, untested: false });
     assert.equal(item.install.url, 'https://m/app.apk');
     const stale = buildBoard({ ...snapshot, try: { kind, cards: { 'w/INT-41': { ...current, head: 'fedcba1', state: 'running', since: '2026-11-01T00:00:00Z' } } } }).items[0];
     assert.equal(stale.try.stale, true);
@@ -1983,6 +1983,23 @@ test('try state maps web and app badges using current worktree heads, keeps lane
     assert.equal(done.try, undefined);
   }
   assert.equal(buildBoard({ files: [] }).kind, 'web');
+});
+
+// [A stale build rebuilds in one tap, and an untested one says so](../docs/adr/2026-12-24-0805-a-stale-build-rebuilds-in-one-tap.md)
+test("a task's build is untested while its builder's record is open, and while its build is checked or fixed", () => {
+  const started = '2026-10-23T10:00:00Z';
+  const closed = { kind: 'claude', started, done: '2026-10-23T10:30:00Z', handed_back: '2026-10-23T10:30:00Z' };
+  const check = { at: started, commit: 'abcdef1' };
+  const untested = (agents, land) => buildBoard({ files: [{ slug: 'w', agents: { A1: agents }, itemFile: { items: [{ id: 'A1', title: 'One', lane: 'progress', ...(land ? { land: { since: started, ...land } } : {}) }] } }],
+    try: { kind: 'web', cards: { 'w/A1': { script: true, ahead: 1 } } } }).items[0].try.untested;
+  assert.equal(untested({ main: { kind: 'claude', started } }), true);
+  assert.equal(untested({ main: closed }, { state: 'checking', check }), true);
+  assert.equal(untested({ main: closed }, { state: 'fixing', from: 'check', reason: 'x', check }), true);
+  assert.equal(untested({ main: closed }, { state: 'fixing', from: 'land', reason: 'x' }), true);
+  assert.equal(untested({ main: closed }), false, 'its check passed');
+  assert.equal(untested({ main: closed }, { state: 'verified' }), false);
+  assert.equal(untested({ main: closed, 'reader-1': { kind: 'reader', started, beside: true } }), false, 'a reader changes nothing');
+  assert.equal(untested({ main: closed, help: { kind: 'helper', started } }), false);
 });
 
 test('main maps the recorded branch, commit time and short sha to its web or published app URL', () => {

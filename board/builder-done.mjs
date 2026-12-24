@@ -50,7 +50,7 @@ async function done(site, key, { 'owner-step': ownerStep, check, text, title, ri
   if (onBoard && ownsBuild(f.agent ?? 'main')) await store.refuseNews(site, key);
   if (onBoard) await store.refuseDetached(site, key, f, (await import('./detached.mjs')).detachedIn);
   if ((summary !== undefined || calls !== undefined) && !onBoard) throw new UsageError(`${summary !== undefined ? '--summary' : '--calls'} goes on a board task: pass --site, not --dir`);
-  if (onBoard) await recordSummary(site, key, { summary, calls }, f);
+  if (onBoard) await recordSummary(site, key, { summary, calls, title }, f);
   if (bodyFile !== undefined) await keepBody(site, key, bodyFile, f);
   if (onBoard && f.next === undefined) await testPushRun(site, key, f.agent);
   const handed = onBoard && await store.handBackCalls(site, key, f);

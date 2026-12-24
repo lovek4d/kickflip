@@ -1,4 +1,4 @@
-// A task's Build button and its build sheet: the build's output as it runs, over Kill or Rebuild and Visit or Install.
+// A task's Build button and its build sheet: the build's output as it runs, over Kill, Rebuild and Visit or Install.
 // Needs app-core.js, app-threads.js and ui-try.js.
 // [One Build button carries a task's build](../../docs/adr/2026-12-23-0345-one-build-button-carries-a-tasks-build.md)
 globalThis.BoardView.part((B) => {

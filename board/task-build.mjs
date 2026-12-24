@@ -1,6 +1,7 @@
 // A task's own build as its board shows it (domain.mjs buildBoard), read from the build's stored run
 // (hub/try.mjs, data/try.json): the Build button's state, and the wait a failed build opens on the orchestrator.
 // [One Build button carries a task's build](../docs/adr/2026-12-23-0345-one-build-button-carries-a-tasks-build.md)
+import { builds, ownsBuild } from './agent-kinds.mjs';
 
 const startsWith = (whole, part) => String(whole).toLowerCase().startsWith(String(part).toLowerCase());
 
@@ -21,8 +22,14 @@ export function taskBuild(it, run, { kind, installing, unread }) {
   return { kind, state, since: run.since || null, failedAt: state === 'failed' ? run.at : null,
     stale: Boolean(sha && head && !startsWith(head, sha)),
     url: web ? null : it.install?.url || null, port: web && state === 'ready' ? run.https || null : null,
-    sha: sha || null, changes: run.ahead > 0, script: run.script === true };
+    sha: sha || null, changes: run.ahead > 0, script: run.script === true, untested: untested(it) };
 }
+
+// [A stale build rebuilds in one tap, and an untested one says so](../docs/adr/2026-12-24-0805-a-stale-build-rebuilds-in-one-tap.md)
+// Whether the item's branch may hold commits no test has passed: its builder's record is open, or its land is one that
+// hasn't passed its check (land-state.mjs) or is being fixed.
+const untested = ({ agents = [], land }) => Boolean(land?.check || land?.state === 'fixing')
+  || agents.some((a) => ownsBuild(a.name) && builds(a) && a.kind !== 'install' && a.started && !a.done);
 
 // When the orchestrator last wrote on a task: its own thread lines, by the actor each stores, and its replies.
 export const orchestratorWroteAt = (thread, replies) =>

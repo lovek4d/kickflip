@@ -497,6 +497,8 @@ export interface RunRecord {
   // The finish of a build with no calls to verify, made ready to land (ready-land.mjs readyLand), by whom (actor.mjs).
   finished?: { at: string; text: string; title?: string; by?: Record<string, unknown> };
   summary?: string;
+  // builder done's --title, kept with the summary: the landed commit's subject when verified names none (ready-land.mjs).
+  title?: string;
   notes?: string;
   note?: string;
   // The file beside the run notes that holds what the run was told (run-notes.mjs tell): {entries: Told[]}.

@@ -70,7 +70,7 @@ const helperSteps = (b, key) => [
 
 const bodyLine = (worktree, fix) => (fix
   ? `- --body-file <path> replaces the open PR's body; leave it out to keep the body as it is. A new body follows ${guideWords(worktree)}.`
-  : `- --body-file <path> is the draft PR's body on a board with pull requests, markdown with no length cap; --text stays the short line of what you checked, the thread's closing line. Write the body by ${guideWords(worktree)}.`);
+  : `- --body-file <path> is the draft PR's body on a board with pull requests, and the landed commit's detail on one without, markdown with no length cap; --text stays the short line of what you checked, the thread's closing line. Write the body by ${guideWords(worktree)}.`);
 
 const takeoverLines = ({ pr, news, lines, worktree, base }) => [
   `This build takes the place of an earlier one, whose session can't be resumed. Its work so far is in ${worktree}: read its commits (\`git log ${base}..HEAD\`), their diff and any uncommitted change before you change anything, and carry on from there.${pr ? ` Its PR #${pr} is open, and your builder done pushes to it.` : ''} What you are started for:`,
@@ -95,7 +95,7 @@ export function builderBrief({ route, key, ref, ticket = null, title, notes, thr
     notesStep(b, key),
     `2. Report progress with \`${b} builder progress ${key} --phase reading|building|checking|landing "<plain, 80 characters or fewer>"\`, at least every 10 minutes. The board adds the phase word; don't start the text with it. The phases:`,
     '   - reading: the notes and the code, until the first test is written.',
-    '   - building: the tests and the code, the runs of the tests you write or change, the ADR and docs, and the commit.',
+    '   - building: the tests, the code, the ADR and docs, their commit, then the runs of the tests you write or change.',
     "   - checking: your own review of the diff before you hand back; the Orchestrator's review of your calls continues on the same bar.",
     '   - landing: set by the finish step itself; you never report it.',
     `3. Decide, record the call (step 4) and carry on: the orchestrator reviews your calls after the build. Ask it only when you are blocked, meaning every way forward would likely be thrown away: the spec contradicts itself or the code, a rule needs the owner's go before code is written, or the answer is a fact only the orchestrator has. Then run \`${b} builder ask ${key} "<question>"\`, do any work the answer can't change, and wait with \`${b} builder asks ${key} --wait\`, which returns within 10 minutes, so run it again while it says still waiting. If no answer comes in 30 minutes, record the question with \`${b} builder call ${key} --kind question "<question>"\` and hand back.`,
@@ -112,6 +112,8 @@ export function builderBrief({ route, key, ref, ticket = null, title, notes, thr
     '',
     ...linkLines(links),
     ...ruleLines(rules),
+    'Commit as soon as the change and its tests are written, before you run the tests or any other long check: the owner sees each commit at once and can build it. Each fix is a further commit.',
+    `When new words reach you, the \`test\` run you have going stops with no result. Make the change they ask for, commit it, then run the checks once, on the final commit.`,
     `Write tests first, and run only the test files you write or change, with \`${b} test --dir ${worktree} --base ${base}\`, as part of building: it runs just those, or the repo's test script whole where it has one. Run no other test set, the full suite above all, and don't rebase before you finish: the board runs the full suite itself when the task lands, so a run of yours would only do it twice and slow every other build and land on this host. ${fix ? "Before it hands the task back, builder done runs your change's own tests and the repo-wide checks (a repo's own test script whole) and refuses naming each failing test, so you fix them, commit and run it again." : "builder done runs no test: it hands the build off and returns at once, and the board then runs your change's own tests and the repo-wide checks (a repo's own test script whole). When one fails there, or as the task lands, the board brings you back with the failing tests, for you to fix and rerun."} Where the repo keeps ADRs, write one named with a timestamp: docs/adr/YYYY-MM-DD-HHMM-<slug>.md.`,
     "A process you start in the background (CPU load such as `yes` to reproduce a flake, a server, a watcher) you stop before the command that started it returns, with a `trap` or an explicit `kill`: never leave one running detached. builder done refuses while one still runs in your worktree, and names it.",
     'A board you copy under another HOME, to test or profile it, runs inert: it pulls, builds, lands and runs nothing and calls no hub, and its Build, Land and Run refuse, saying it is a copy.',
@@ -122,6 +124,7 @@ export function builderBrief({ route, key, ref, ticket = null, title, notes, thr
     "- --calls is how many judgment calls you recorded, 0 for none; done refuses a count that isn't what the record holds (builder calls lists them).",
     "- --summary is the owner's plain account of the build: it posts as the Builder's message in the thread, above your judgment calls, and done refuses without it.",
     bodyLine(worktree, fix),
+    ...(fix ? [] : ["- A land squashes the branch into one commit, with its first commit's subject unless you pass --title. Before you finish, check that this subject and your --body-file describe the finished change, not an approach you left; where the subject doesn't, pass --title \"<type>(<scope>): <summary>\"."]),
     `- The PR's title and body, like a commit message, leave the board: cite earlier work by its ticket, PR or commit, never by a task key such as ${key.split('/')[1]}, and work that never left the board not at all. builder done refuses a task key in them.`,
     `- ${REFS}`,
     "- --risk is your judgment of how likely your change is to break something, from what it touches and how well the tests cover it: it colours the PR's Slack message for its reviewers.",

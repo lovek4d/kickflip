@@ -108,6 +108,17 @@ test("a headless builder's brief names its card, notes, worktree and rules, and 
   assert.ok(!brief.includes('testing'), 'the brief has no testing step');
 });
 
+// [Builders commit first, and new words stop their tests](../docs/adr/2026-12-24-0800-builders-commit-first-and-new-words-stop-their-tests.md)
+test("a builder's brief has it commit before its tests, take new words before the checks, and check the landed message", () => {
+  const brief = builderBrief(card);
+  assert.match(brief, /- building: .*their commit, then the runs of the tests/);
+  assert.match(brief, /^Commit as soon as the change and its tests are written, before you run the tests or any other long check: .* Each fix is a further commit\.$/m);
+  assert.match(brief, /^When new words reach you, .* commit it, then run the checks once, on the final commit\.$/m);
+  const landed = /^- A land squashes the branch into one commit.* describe the finished change/m;
+  assert.match(brief, landed);
+  assert.doesNotMatch(builderBrief({ ...card, fix: { pr: 9, failing: [] } }), landed, 'a fix run pushes to its PR');
+});
+
 // docs/adr/2026-11-24-0300-a-builder-writes-its-prs-body-by-the-repos-pr-guide.md
 // docs/adr/2026-12-10-1400-a-builder-gets-no-kickflip-pr-format.md
 test("a builder's brief has it write the PR's body to a file by the repo's PR guide: the doc AGENTS.md names, else the PR template, else the repo's own guidance or CLAUDE.md", () => {
@@ -116,7 +127,7 @@ test("a builder's brief has it write the PR's body to a file by the repo's PR gu
   const bodyLine = (brief) => brief.split('\n').find((l) => l.startsWith('- --body-file'));
   const fallback = bodyLine(builderBrief({ ...card, worktree: wt }));
   assert.ok(builderBrief(card).includes(`${b} builder done w/A1 --risk low|medium|high --calls <n> --summary "${SUMMARY_HINT}" --text "<what you checked>" --body-file <path>`));
-  assert.equal(fallback, "- --body-file <path> is the draft PR's body on a board with pull requests, markdown with no length cap; --text stays the short line of what you checked, the thread's closing line. Write the body by the repo's own guidance, and the session's CLAUDE.md where the repo has none.");
+  assert.equal(fallback, "- --body-file <path> is the draft PR's body on a board with pull requests, and the landed commit's detail on one without, markdown with no length cap; --text stays the short line of what you checked, the thread's closing line. Write the body by the repo's own guidance, and the session's CLAUDE.md where the repo has none.");
   for (const section of ['Summary', 'Verification', 'Known limits', 'Merge risk', '##']) assert.ok(!fallback.includes(section), `the body line names no PR section: ${section}`);
   for (const words of ['Merge risk', 'Summary section', "kickflip's default PR guide"]) assert.ok(!builderBrief({ ...card, worktree: wt }).includes(words), `the brief names no PR format: ${words}`);
   fs.mkdirSync(path.join(wt, '.github'));
