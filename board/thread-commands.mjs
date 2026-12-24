@@ -39,7 +39,7 @@ export const THREAD_COMMANDS = {
   // docs/adr/2026-11-18-1300-requests-arrive-as-a-signal-and-inbox-read-hands-over-the-words.md
   'inbox read': {
     says: "Prints the owner's unread words, on the task or on every task, each with its sent time, age and event line, and stamps each picked up, so it reads thinking.",
-    more: 'With a task it takes that task as your topic, so it reads thinking… until your line on it. The watcher and the PostToolUse hook only signal the words ("new reply on <task>: inbox read <key>").',
+    more: 'With a task it takes that task as your topic, so it reads thinking… until your line on it; with none it takes the first task it prints, unless you hold a topic already, and your answer there passes to the next one read. The watcher and the PostToolUse hook only signal the words ("new reply on <task>: inbox read <key>").',
     args: [{ ...KEY, optional: true }],
     needsSite: true,
     run: async (site, [key]) => (await import('../bin/event-lines.mjs')).readInbox(site, key ?? null),

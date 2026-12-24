@@ -163,30 +163,119 @@ const deliveredFile = () => site('orch', 'data', 'delivered.json');
 const marks = () => read(deliveredFile());
 const sent = (id, kind, data) => fs.appendFileSync(site('orch', 'data', 'events.jsonl'), JSON.stringify({ id, ts: new Date().toISOString(), kind, data }) + '\n');
 
-test("a card's messages are taken up when the orchestrator takes it, not when a read of every card hands them over", async () => {
-  write(deliveredFile(), { since: '2026-10-23T09:00:00.000Z', events: { old: '2026-10-23T10:00:00.000Z' } });
+// The fixture's own ask e1 was sent before this, so no read hands it over.
+const SINCE = '2026-10-24T00:00:00.000Z';
+const filed = (id, ask) => {
+  const file = at_('waves', 'w', 'wave.json');
+  const wave = read(file);
+  write(file, { ...wave, items: [...wave.items, { id, title: 'Fix it', from_ask: ask, lane: 'todo', created: new Date().toISOString() }] });
+};
+
+test("a read of every card takes the first it hands over, and that card's messages are taken up then", async () => {
+  write(deliveredFile(), { since: SINCE, events: { old: '2026-10-23T10:00:00.000Z' } });
   sent('old', 'item-message', { key: 'w/A1', text: 'Long ago' });
   sent('m1', 'item-message', { key: 'w/A1', text: 'First' });
   sent('m2', 'item-message', { key: 'w/A1', text: 'Second' });
   sent('n1', 'item-message', { key: 'w/ENG-1', text: 'Elsewhere' });
   await ok('inbox', 'read');
-  assert.deepEqual([marks().taken.m1, marks().taken.n1], [null, null], 'handed over, no card taken');
-
-  const before = new Date().toISOString();
-  await ok('item', 'set', 'w/A1', '--tag', 'ui');
+  assert.equal(topic().key, 'w/A1');
   const { taken, events } = marks();
-  assert.ok(taken.m1 >= before && taken.m1 > events.m1);
+  assert.equal(taken.m1, events.m1, 'thought about from its handover');
   assert.equal(taken.m2, taken.m1, 'taken up together');
   assert.equal(taken.n1, null, 'the other card still waits');
   assert.equal(Object.hasOwn(taken, 'old'), false, 'a message handed over before the board kept the stamp gets none');
-  await ok('item', 'set', 'w/A1', '--untag', 'ui');
-  assert.equal(marks().taken.m1, taken.m1, 'a later command moves nothing');
 
-  // Read while the card is the topic, a message is thought about from its handover.
-  sent('m3', 'item-message', { key: 'w/A1', text: 'Third' });
+  // Its place stays while other lines arrive and when the reply lands.
+  assert.equal((await boardTurn(['thread', 'w/A1', '--site', 'orch', '--text', 'Asked two questions.'], PLANNER)).code, 0);
+  await ok('reply', 'm1', '--text', 'Both done.');
+  assert.equal(marks().taken.m1, taken.m1);
+});
+
+test('answering one read task takes the oldest other with unanswered words, so one always reads thinking', async () => {
+  write(deliveredFile(), { since: SINCE, events: {} });
+  sent('m1', 'item-message', { key: 'w/A1', text: 'First' });
+  sent('n1', 'item-message', { key: 'w/ENG-1', text: 'Elsewhere' });
   await ok('inbox', 'read');
-  await ok('thread', 'w/A1', '--text', 'All three done.');
-  assert.equal(marks().taken.m3, marks().events.m3);
+  assert.equal(marks().taken.n1, null);
+  const before = new Date().toISOString();
+  await ok('thread', 'w/A1', '--text', 'Done.');
+  assert.equal(topic().key, 'w/ENG-1');
+  assert.ok(marks().taken.n1 >= before, 'taken up as it becomes the topic');
+  await ok('thread', 'w/ENG-1', '--text', 'Done too.');
+  assert.deepEqual(topic(), {});
+});
+
+test('words read in an earlier turn, or answered without taking their card, take no topic', async () => {
+  write(deliveredFile(), { since: SINCE, events: {} });
+  sent('m1', 'item-message', { key: 'w/A1', text: 'First' });
+  sent('n1', 'item-message', { key: 'w/ENG-1', text: 'Elsewhere' });
+  await ok('inbox', 'read');
+  write(site('orch', 'data', 'watcher.json'), { since: new Date().toISOString(), last_wake: new Date(Date.now() + 1).toISOString() });
+  await ok('thread', 'w/A1', '--text', 'Done.');
+  assert.deepEqual(topic(), {}, 'a wake since the read began another turn');
+
+  fs.rmSync(site('orch', 'data', 'watcher.json'));
+  sent('m2', 'item-message', { key: 'w/A1', text: 'Again' });
+  await ok('inbox', 'read');
+  await ok('thread', 'w/ENG-1', '--text', 'Both are fine.');
+  await ok('thread', 'w/A1', '--text', 'Done.');
+  assert.deepEqual(topic(), {}, 'its line already answered ENG-1');
+});
+
+test('a read leaves a held topic alone, and one with nothing unread changes nothing', async () => {
+  write(deliveredFile(), { since: SINCE, events: {} });
+  await ok('item', 'set', 'w/A1', '--tag', 'ui');
+  const held = topic();
+  sent('n1', 'item-message', { key: 'w/ENG-1', text: 'Elsewhere' });
+  await ok('inbox', 'read');
+  assert.deepEqual(topic(), held);
+  assert.equal(marks().taken.n1, null);
+  await ok('inbox', 'read');
+  assert.deepEqual(topic(), held);
+
+  await ok('thread', 'w/A1', '--text', 'Waiting on a test.', '--keep');
+  sent('n2', 'item-message', { key: 'w/ENG-1', text: 'And?' });
+  await ok('inbox', 'read');
+  assert.deepEqual(topic(), { ...held, kept: true }, 'held on purpose');
+  sent('m1', 'item-message', { key: 'w/A1', text: 'Well?' });
+  await ok('inbox', 'read');
+  assert.deepEqual(topic(), held, "the owner's words on the kept card owe an answer again");
+});
+
+test("another person's words take no topic in a read of every card", async () => {
+  write(deliveredFile(), { since: SINCE, events: {} });
+  sent('s1', 'item-message', { key: 'w/A1', text: 'Any news?', slack: { by: 'pete', ts: '1', channel: 'C1' } });
+  await ok('inbox', 'read');
+  assert.deepEqual(topic(), {});
+  assert.equal(marks().taken.s1, null);
+});
+
+test("a read takes a new ask's task, which its triage sorts without a refusal", async () => {
+  write(deliveredFile(), { since: SINCE, events: {} });
+  sent('a1', 'ask', { text: 'Fix it' });
+  filed('T-1', 'a1');
+  await ok('inbox', 'read');
+  assert.equal(topic().key, 'w/T-1');
+  await ok('item', 'triage', 'w/T-1', '--title', 'fix: it', '--phase', 'discussing');
+  assert.equal(topic().key, 'w/T-1');
+  await ok('thread', 'w/T-1', '--text', 'Looking.');
+  assert.deepEqual(topic(), {});
+});
+
+test('after a read, another task is refused until the answer, but the triage of another New ask passes and waits its turn', async () => {
+  write(deliveredFile(), { since: SINCE, events: {} });
+  sent('m1', 'item-message', { key: 'w/A1', text: 'First' });
+  sent('a2', 'ask', { text: 'And this' });
+  filed('T-2', 'a2');
+  await ok('inbox', 'read');
+  const held = topic();
+  assert.equal(held.key, 'w/A1');
+  assert.match(await refused('item', 'set', 'w/ENG-1', '--tag', 'ui'), /A1 has no answer yet/);
+  await ok('item', 'triage', 'w/T-2', '--title', 'fix: that', '--phase', 'discussing');
+  assert.deepEqual(topic(), held, 'still thinking about A1');
+  assert.equal(marks().taken.a2, null, 'the New task still waits');
+  await ok('thread', 'w/A1', '--text', 'Done.');
+  assert.equal(topic().key, 'w/T-2');
 });
 
 // docs/adr/2026-12-22-1800-the-orchestrator-hears-a-message-at-once-the-current-tasks-first.md
@@ -223,12 +312,13 @@ test("a reply to an answer or an ask is on its question's or its task's card: it
   write(site('orch', 'data', 'owner.json'), { topics: [], items: [question('q9', { resolved: 'Answered', resolved_at: '2026-10-23T10:00:00Z' })] });
   sent('a9', 'ask', { text: 'Fix it' });
   sent('o9', 'owner-answer', { id: 'q9', choice: 'A' });
-  write(deliveredFile(), { since: '2026-10-23T09:00:00.000Z', events: { a9: at(0), o9: at(0) }, taken: { a9: null, o9: null } });
   for (const [id, key] of [['o9', 'w/A1'], ['a9', 'w/T-9']]) {
+    write(deliveredFile(), { since: '2026-10-23T09:00:00.000Z', events: { a9: at(0), o9: at(0) }, taken: { a9: null, o9: null } });
     write(topicFile(), { key, since: at(1) });
     await ok('reply', id, '--text', 'Done.');
     assert.equal(marks().taken[id], at(1), 'when the card was taken');
-    assert.deepEqual(topic(), {}, key);
+    // Answering the answer's task turns to the ask's, read and not yet answered.
+    assert.equal(topic().key, id === 'o9' ? 'w/T-9' : undefined, key);
   }
 });
 

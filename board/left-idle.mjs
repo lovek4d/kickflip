@@ -48,7 +48,7 @@ export const leftIdleAt = (it, { at, questioned }) => (owesNobody(it, questioned
 
 // When the session's turn that is ending began, from data/watcher.json: the wake that started it, which a watcher
 // relaunched within the turn carries as last_wake, else the first watcher's start; null with no watcher yet.
-const turnBegan = (watcher) => watcher && (watcher.woke_at ?? watcher.last_wake ?? watcher.since);
+export const turnBegan = (watcher) => watcher &&(watcher.woke_at ?? watcher.last_wake ?? watcher.since);
 // The built board's cards left idle in the turn that is ending. → [{key, ref}]
 export function leftThisTurn(items, watcher) {
   const began = turnBegan(watcher);
