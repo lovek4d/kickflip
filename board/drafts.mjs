@@ -1,8 +1,7 @@
 // docs/adr/2026-11-18-1200-composer-drafts-live-on-the-server.md
 // The owner's composer drafts, one set for every device, in a site's data/drafts.json {drafts: {id: {text, files, at}}}:
-// a board's for its thread replies (item:<card key>) and New task box (ask), the hub's (its home) for its New task box.
-// A board's also keeps each question's unsent pick and note (q:<question id>): text is the note, no files, and choice the
-// pick, absent until the owner picks or clears it (null).
+// for its thread replies (item:<card key>), its New task box (ask) and each question's unsent pick and note
+// (q:<question id>): text is the note, no files, and choice the pick, absent until the owner picks or clears it (null).
 // at is the server's time of the draft's last save, each later than the one it replaced, so a page shows only a draft
 // newer than the one it has. An emptied draft stays, empty, with its time; a reply's goes with its card (pruneDrafts).
 import path from 'node:path';
@@ -32,15 +31,15 @@ export function draftOf(site, body) {
 }
 
 // Saves {id, text, files} at the server's time, a millisecond past the draft it replaces when the clock hasn't moved.
-// told as files.mjs editJSON's. → {at}
-export function saveDraft(site, { id, text, files, choice }, { told = true } = {}) {
+// → {at}
+export function saveDraft(site, { id, text, files, choice }) {
   return editJSON(draftsFile(site), (value) => {
     value.drafts ||= {};
     const before = Date.parse(value.drafts[id]?.at || 0);
     const at = new Date(Math.max(Date.now(), before + 1)).toISOString();
     value.drafts[id] = { text, files, ...(choice === undefined ? {} : { choice }), at };
     return { at };
-  }, { told });
+  });
 }
 
 // Drops each draft whose id keep refuses, writing only when one goes.

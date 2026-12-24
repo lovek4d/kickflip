@@ -24,8 +24,7 @@ const plain = (v) => JSON.parse(JSON.stringify(v));
 const SHARED = vm.createContext({ BoardUI: {} });
 for (const file of ['ui-icon-text.js', 'ui-progress-bar.js', 'ui-sheet.js']) vm.runInContext(fs.readFileSync(new URL(`../board/public/${file}`, import.meta.url), 'utf8'), SHARED);
 const { sheetHead, counted, withCount, iconText } = SHARED.BoardUI;
-const BOARD_UI = { sheetHead, counted, withCount, iconText,header: () => '', BUSY: ' disabled aria-busy="true"', waitOn: (control, promise) => promise, onBackdrop: (ev, backdrop) => ev.target === backdrop, swipeToDismiss: () => () => {}, openSheet: (sheet) => sheet.showModal(), newStrip: () => '', heldAt: () => async () => false, pageCopy: { saveAnswer: async () => {} } };
-// The hub page's outbox (view-hub.js) keeps its tasks in the page's store, their files in attach.js boxes.
+const BOARD_UI = { sheetHead, counted, withCount, iconText,header: () => '', BUSY: ' disabled aria-busy="true"', waitOn: (control, promise) => promise, onBackdrop: (ev, backdrop) => ev.target === backdrop, swipeToDismiss: () => () => {}, openSheet: (sheet) => sheet.showModal(), newStrip: () => '', pageCopy: { saveAnswer: async () => {} } };
 const memoryStore = () => { const m = new Map(); return { get: (k, d) => (m.has(k) ? m.get(k) : d), set: (k, v) => m.set(k, v) }; };
 const TOASTS = [];
 const HUB_PAGE = () => ({ site: { root: '/_hub' }, store: memoryStore(), tick() {}, alive: () => true, toast: (text) => TOASTS.push(text) });
@@ -34,9 +33,6 @@ const kit = (heard, load = () => {}) => ({ device: () => ({ state: () => null })
   answers: (B, opts) => ({ ...opts, offer: opts.paint, saving: () => false }), live: (B, opts) => { heard({ ...opts, paint: opts.answers.paint }); return load; } });
 // Stands in for the real hub-kit.js's live alone: its views' saves stay real.
 const heldLive = (context, heard, load = () => {}) => { context.HubKit.live = (B, opts) => { heard({ ...opts, paint: opts.answers.paint }); opts.linked?.(true); return load; }; };
-const ATTACH = { onChange: () => () => {}, list: () => [], saved: () => null, restore() {} };
-// The New task box's drafts (drafts.js), idle: board/view.test.mjs tests them.
-const DRAFTS = { create: () => ({ take() {}, text: () => '', put() {}, send: async (id, ta, current, run) => run() }) };
 const USABLE = { usable: true, reason: null, words: null, fix: null };
 const NOT_INSTALLED = codexStatus({ installed: false });
 const LOGGED_OUT = codexStatus({ installed: true, home: '/nonexistent' });
@@ -161,7 +157,7 @@ test('Hub settings modals keep summaries, turn this device on, pause the hub inl
       constructor(form) { this.form = form; }
       *[Symbol.iterator]() { for (const el of this.form.querySelectorAll('input[name]')) if (el.getAttribute('type') !== 'checkbox' || el.hasAttribute('checked')) yield [el.getAttribute('name'), el.value]; }
     },
-    BoardNewTask: { markup: () => '', wire() {} }, BoardAttach: ATTACH, BoardDrafts: DRAFTS, BoardView: { page: (root, site, run) => { const B = { ...HUB_PAGE(), root,$: (s) => root.querySelector(s), alive: () => true, atUnmount() {}, on: (target, type, fn) => listeners.push({ target, type, fn }) }; run(B); return B; } },
+    BoardView: { page: (root, site, run) => { const B = { ...HUB_PAGE(), root,$: (s) => root.querySelector(s), alive: () => true, atUnmount() {}, on: (target, type, fn) => listeners.push({ target, type, fn }) }; run(B); return B; } },
     RulesEditor: { mount: () => ({ set() {} }) },
     fetch: async (url, opts) => {
       posts.push({ url, opts });
@@ -557,7 +553,7 @@ test('the hub page shows Health and each integration, escaped', async () => {
   const listeners = [], opened = [];
   const context = vm.createContext({
     navigator: {}, localStorage: { getItem: () => 'mine' },
-    BoardNewTask: { markup: () => '', wire() {} }, BoardAttach: ATTACH, BoardDrafts: DRAFTS, BoardView: { page: (root, site, run) => run({ ...HUB_PAGE(), $: (s) => root.querySelector(s), atUnmount() {}, on: (target, type, fn) => listeners.push({ target, type, fn }) }) },
+    BoardView: { page: (root, site, run) => run({ ...HUB_PAGE(), $: (s) => root.querySelector(s), atUnmount() {}, on: (target, type, fn) => listeners.push({ target, type, fn }) }) },
     HubSettings: { create: () => ({ B: { openSettings: (...args) => opened.push(args) }, mount() {}, unmount() {} }) },
     BoardUI: { ...BOARD_UI, ago: (iso) => (Date.now() - Date.parse(iso) > 3600_000 ? '2h ago' : '5m ago') },
     HubKit: kit((opts) => { live = opts; }, () => { loads += 1; }),
@@ -670,7 +666,7 @@ test("the hub's runs-older-code notice jumps to Restart hub, which confirms, wai
   const context = vm.createContext({
     navigator: {},
     setTimeout: (fn) => Promise.resolve().then(fn),
-    BoardNewTask: { markup: () => '', wire() {} }, BoardAttach: ATTACH, BoardDrafts: DRAFTS, BoardView: { page: (root, site, run) => run({ ...HUB_PAGE(),$: (s) => root.querySelector(s), alive: () => true, atUnmount() {}, on: (target, type, fn) => listeners.push({ target, type, fn }) }) },
+    BoardView: { page: (root, site, run) => run({ ...HUB_PAGE(),$: (s) => root.querySelector(s), alive: () => true, atUnmount() {}, on: (target, type, fn) => listeners.push({ target, type, fn }) }) },
     BoardDialogs: { confirm: async (text) => { asked.push(text); return confirmed; } },
     AppShell: { reload: () => { reloads++; } },
     fetch: (url, init = {}) => { requests.push([url, init.method || 'GET', init.body]); return new Promise((resolve) => answers.push(resolve)); },
@@ -754,7 +750,7 @@ test("the hub page's Usage card opens Codex's block with Codex share, bars under
   const context = vm.createContext({
     URLSearchParams, document, navigator: {},
     FormData: class { *[Symbol.iterator]() {} },
-    BoardNewTask: { markup: () => '', wire() {} }, BoardAttach: ATTACH, BoardDrafts: DRAFTS, BoardView: { page: (root, site, run) => run({ ...HUB_PAGE(),root, $: (s) => root.querySelector(s), alive: () => true, atUnmount() {}, on: (target, type, fn) => listeners.push({ target, type, fn }) }) },
+    BoardView: { page: (root, site, run) => run({ ...HUB_PAGE(),root, $: (s) => root.querySelector(s), alive: () => true, atUnmount() {}, on: (target, type, fn) => listeners.push({ target, type, fn }) }) },
     HubSettings: { create: () => ({ B: {}, mount() {}, unmount() {} }) },
     BoardUI: { ...BOARD_UI },
     fetch: async (url, opts) => {
@@ -835,7 +831,7 @@ test("the hub page's Board defaults section, right under Usage, opens with Build
   const context = vm.createContext({
     URLSearchParams, document, navigator: {},
     FormData: class { *[Symbol.iterator]() {} },
-    BoardNewTask: { markup: () => '', wire() {} }, BoardAttach: ATTACH, BoardDrafts: DRAFTS, BoardView: { page: (root, site, run) => run({ ...HUB_PAGE(),root, $: (s) => root.querySelector(s), alive: () => true, atUnmount() {}, on: (target, type, fn) => listeners.push({ target, type, fn }) }) },
+    BoardView: { page: (root, site, run) => run({ ...HUB_PAGE(),root, $: (s) => root.querySelector(s), alive: () => true, atUnmount() {}, on: (target, type, fn) => listeners.push({ target, type, fn }) }) },
     HubSettings: { create: () => ({ B: {}, mount() {}, unmount() {} }) },
     BoardUI: { ...BOARD_UI },
     BoardDialogs: { choose: async (...args) => { chosen.push(args); return 'now'; } },
@@ -971,7 +967,7 @@ test("the hub page leads with a banner while the hub is paused, and its Resume e
   const context = vm.createContext({
     URLSearchParams, document, navigator: {},
     FormData: class { *[Symbol.iterator]() {} },
-    BoardNewTask: { markup: () => '', wire() {} }, BoardAttach: ATTACH, BoardDrafts: DRAFTS, BoardView: { page: (root, site, run) => run({ ...HUB_PAGE(),root, $: (s) => root.querySelector(s), alive: () => true, atUnmount() {}, on: (target, type, fn) => listeners.push({ target, type, fn }) }) },
+    BoardView: { page: (root, site, run) => run({ ...HUB_PAGE(),root, $: (s) => root.querySelector(s), alive: () => true, atUnmount() {}, on: (target, type, fn) => listeners.push({ target, type, fn }) }) },
     HubSettings: { create: (el, site, ctx) => { settingsCtx = ctx; return { B: { takeSettings: () => settingsTaken++ }, mount() {}, unmount() {} }; } },
     BoardUI: { ...BOARD_UI },
     fetch: async (url, opts) => { posts.push({ url, opts }); return { ok: true, json: async () => ({}) }; },
@@ -1015,7 +1011,7 @@ test('the pause stepper and banner forms save in place, refresh the sidebar and 
   const data = () => ({ integrations: [], capacity: { tasksInProgress: 5, serves: 10 }, priority: { builders: { name: 'builders_priority', label: 'Builders', value: 'background', choices: [], description: '' }, testSuites: { name: 'tests_normal_priority', label: 'Test Suites', value: 'background', choices: [], description: '' } },boardDefaults: plain(hubView({ now: new Date(), st: status(new Date(), DEFAULTS), rows: [], sidebar: { pause: CALM_GATE, sites: [], hub: {}, notifications: {}, total: 0 } })).boardDefaults, pause: gateNow(), usage: { claude: { at: new Date().toISOString(), five_hour } }, hub: {}, groups: [], awake: { on: false, unsupported: null }, update: { latest: null, auto: true, clone: false } });
   const context = vm.createContext({
     URLSearchParams, document, navigator: {}, FormData: class { *[Symbol.iterator]() {} },
-    BoardNewTask: { markup: () => '', wire() {} }, BoardAttach: ATTACH, BoardDrafts: DRAFTS, BoardView: { page: (root, site, run) => run({ ...HUB_PAGE(),root, $: (s) => root.querySelector(s), toast: (text) => toasts.push(text), alive: () => true, atUnmount() {}, on: (target, type, fn) => listeners.push({ target, type, fn }) }) },
+    BoardView: { page: (root, site, run) => run({ ...HUB_PAGE(),root, $: (s) => root.querySelector(s), toast: (text) => toasts.push(text), alive: () => true, atUnmount() {}, on: (target, type, fn) => listeners.push({ target, type, fn }) }) },
     HubSettings: { create: () => ({ B: {}, mount() {}, unmount() {} }) },
     BoardUI: { ...BOARD_UI },
     fetch: async (url, opts) => {
@@ -1058,7 +1054,7 @@ test("a tap on the footer's version checks npm now and shows the answer beside i
   const context = vm.createContext({
     navigator: {},
     setTimeout: (fn) => Promise.resolve().then(fn),
-    BoardNewTask: { markup: () => '', wire() {} }, BoardAttach: ATTACH, BoardDrafts: DRAFTS, BoardView: { page: (root, site, run) => run({ ...HUB_PAGE(),$: (s) => root.querySelector(s), alive: () => true, atUnmount() {}, on: (target, type, fn) => listeners.push({ target, type, fn }) }) },
+    BoardView: { page: (root, site, run) => run({ ...HUB_PAGE(),$: (s) => root.querySelector(s), alive: () => true, atUnmount() {}, on: (target, type, fn) => listeners.push({ target, type, fn }) }) },
     BoardDialogs: { confirm: async () => true },
     AppShell: { reload() {} },
     fetch: (url, init = {}) => { requests.push([url, init.method || 'GET', init.body]); return new Promise((resolve) => answers.push(resolve)); },
@@ -1142,7 +1138,7 @@ test("the pull's state is the hub's: a page opened mid-pull, or after a failed o
     const context = vm.createContext({
       navigator: {},
       setTimeout: (fn) => setImmediate(fn),
-      BoardNewTask: { markup: () => '', wire() {} }, BoardAttach: ATTACH, BoardDrafts: DRAFTS, BoardView: { page: (r, site, run) => run({ ...HUB_PAGE(),$: (s) => root.querySelector(s), alive: () => true, atUnmount() {}, on: (target, type, fn) => page.listeners.push({ target, type, fn }) }) },
+      BoardView: { page: (r, site, run) => run({ ...HUB_PAGE(),$: (s) => root.querySelector(s), alive: () => true, atUnmount() {}, on: (target, type, fn) => page.listeners.push({ target, type, fn }) }) },
       BoardDialogs: { confirm: async () => true },
       AppShell: { reload() { page.reloads++; } },
       fetch: async (url) => {
@@ -1230,7 +1226,7 @@ test("the hub page's New strip sits at the top, drawn by the board's own New str
   const strips = [];
   const context = vm.createContext({
     navigator: {}, localStorage: { getItem: () => null },
-    BoardNewTask: { markup: () => '', wire() {} }, BoardAttach: ATTACH, BoardDrafts: DRAFTS, BoardView: { page: (r, site, run) => run({ ...HUB_PAGE(), $: (s) => r.querySelector(s), alive: () => true, atUnmount() {}, on() {} }) },
+    BoardView: { page: (r, site, run) => run({ ...HUB_PAGE(), $: (s) => r.querySelector(s), alive: () => true, atUnmount() {}, on() {} }) },
     HubSettings: { create: () => ({ B: {}, mount() {}, unmount() {} }) },
     BoardUI: { ...BOARD_UI, newStrip: (entries, opts) => { strips.push({ entries, opts }); return `<i class="strip">${entries.length}</i>`; } },
     HubKit: kit((opts) => { live = opts; }),
@@ -1267,82 +1263,6 @@ test("the hub page's New strip sits at the top, drawn by the board's own New str
   assert.doesNotMatch(page().textContent, /Nothing new yet/);
   live.paint({ ...view([row]), version: '1' });
   assert.ok(section(), 'a row that arrives makes the box appear');
-});
-
-// docs/adr/2026-11-16-0600-the-hubs-new-task-box-files-through-the-router.md
-// docs/adr/2026-11-16-1600-owner-taps-wait-for-the-host-in-the-outbox.md
-test("the hub page's New task box sends through the page's outbox: its row leads the New strip at once, the task posts to the router under its send id with its files, waits for the host while the hub is out of reach and goes on its own once it is back, and a refusal reads not sent", async () => {
-  const document = { documentElement: { dataset: {} } };
-  const { Element } = miniDom(class {}, document);
-  const root = new Element('div');
-  let wired = null, live = null, loads = 0;
-  const posts = [], toasts = [], moves = [], cleared = [], strips = [];
-  let hub = 'up';
-  const settle = () => new Promise((r) => setImmediate(r));
-  const context = vm.createContext({
-    navigator: {}, localStorage: { getItem: () => null },
-    BoardNewTask: { markup: () => '', wire: (B) => { wired = B; } }, BoardDrafts: DRAFTS,
-    BoardView: { page: (root, site, run) => run({ ...HUB_PAGE(), root, $: (s) => root.querySelector(s), atUnmount() {}, on() {}, alive: () => true, toast: (text) => toasts.push(text) }) },
-    BoardAttach: { ...ATTACH, move: (from, to, site) => moves.push([from, to, site]), saved: () => [{ name: 'a.png', state: 'up' }], settled: async () => true,
-      files: () => [{ name: 'a.png', url: 'uploads/1-a.png' }], clear: (id, site) => cleared.push([id, site]) },
-    fetch: async (url, init) => {
-      if (hub === 'down') throw new TypeError('Failed to fetch');
-      posts.push([url, JSON.parse(init.body)]);
-      return { ok: hub === 'up', status: hub === 'up' ? 202 : 400, json: async () => ({ error: 'no' }) };
-    },
-    HubSettings: { create: () => ({ B: {}, mount() {}, unmount() {} }) },
-    BoardUI: { ...BOARD_UI, sendWithin: (send) => send(new AbortController().signal), newStrip: (entries) => { strips.push(entries); return ''; } },
-    HubKit: kit((opts) => { live = opts; }, () => { loads += 1; }),
-  });
-  for (const file of ['ui-sidebar.js', 'ui-hub.js', 'view-hub.js']) vm.runInContext(fs.readFileSync(new URL(`../board/public/${file}`, import.meta.url), 'utf8'), context);
-  root.innerHTML = '<main><div class="hub-status"></div><section class="hub-settings"></section><div class="hub-foot"></div></main>';
-  context.AppViews.hub.create(root, '/_hub', {});
-  const now = t(19);
-  live.paint({ ...hubView({ st: status(now, DEFAULTS), routed: [],
-    sidebar: { pause: CALM_GATE, sites: [{ route: 'alpha', board: true }], hub: { tone: 'ok', word: 'healthy', detail: '1 of 1 site up' }, notifications: {}, total: 0 },
-    rows: [{ route: 'alpha', title: 'Alpha', state: 'up' }], code: { running: 'abc', onDisk: 'abc' } }), version: '1' });
-  // The box is not drawn while it is empty, so the last strip drawn is stale then.
-  const rows = () => (root.querySelector('section.new-strip.routed') ? plain(strips.at(-1).filter((e) => e.unsent).map((e) => [e.text, e.unsent.state])) : []);
-
-  const early = wired.enqueue(undefined, { kind: 'ask', text: 'first' });
-  await settle();
-  assert.deepEqual([early, rows(), posts.length], [undefined, [['first', 'held']], 0], 'off a saved copy a send waits for the live answer');
-  live.linked(true);
-  await settle();
-  assert.deepEqual([posts.map(([, b]) => b.text), rows()], [['first'], []], 'the live answer sends it');
-  posts.length = 0;
-  loads = 0;
-
-  assert.equal(wired.enqueue(undefined, { kind: 'ask', text: 'fix it', attached: 'ask', fields: { quick: true } }), undefined, 'the send never waits');
-  assert.deepEqual(rows(), [['fix it', 'sending']]);
-  const sendBox = moves[0][1];
-  assert.deepEqual(moves, [['ask', sendBox, '/_hub']], "the box's files move with the task");
-  await settle();
-  assert.deepEqual(posts, [['/_hub/route', { text: 'fix it', files: [{ name: 'a.png', url: 'uploads/1-a.png' }], quick: true, sendId: sendBox.slice('send:'.length) }]]);
-  assert.deepEqual([cleared, loads, rows()], [[[sendBox, '/_hub']], 1, []], 'the row leaves once the hub lists the task');
-
-  hub = 'down';
-  wired.enqueue(undefined, { kind: 'ask', text: 'plan it', fields: { request: 'grill' } });
-  await settle();
-  wired.enqueue(undefined, { kind: 'ask', text: 'later' });
-  await settle();
-  assert.deepEqual([rows(), posts.length, toasts], [[['plan it', 'held'], ['later', 'held']], 1, []], 'out of reach, each waits for the host, untoasted');
-  hub = 'up';
-  live.linked(true);
-  await settle();
-  assert.deepEqual([posts.slice(1).map(([, b]) => b.text), rows()], [['plan it', 'later'], []], 'back in reach, they go on their own, in order');
-  assert.deepEqual(posts[1][1], { text: 'plan it', files: [], request: 'grill', sendId: posts[1][1].sendId });
-
-  hub = 'refused';
-  wired.enqueue(undefined, { kind: 'ask', text: 'y' });
-  await settle();
-  assert.deepEqual([rows(), toasts], [[['y', 'failed']], ['no']], 'an answered error reads not sent and toasts why');
-
-  hub = 'up';
-  posts.length = 0;
-  wired.enqueue(undefined, { kind: 'ask', text: 'z' });
-  await settle();
-  assert.deepEqual([posts.map(([, b]) => /** @type {any} */ (b).text), rows()], [['z'], [['y', 'failed']]], 'a send behind a failed one goes out, the failed one keeping its Retry and X');
 });
 
 // docs/adr/2026-12-04-1300-slack-emoji-are-typed-into-plain-text-fields.md

@@ -127,22 +127,13 @@
 //   /_hub/settings/rules POST {rules: [{id?, text}], base: [id]} saves the hub rules in settings.json (rules.mjs
 //                     applyRules) and, when anything changed, sends every board a `rules {scope: "hub", added, edited,
 //                     removed}` event (boards.mjs sendToBoards). → {rules, events, failed}; a bad list → 400 {error}
-//   /_hub/api/upload  POST the raw file as the body, its name URI-encoded in x-filename → {name, url, path, type, size}: the hub page's New task
-//                     box uploads here, to the hub's data/uploads, as a board's api/upload does
-//   /_hub/uploads/<file>  GET one of the hub's own uploads, as a board's uploads/ serves its: the New task box draws a
-//                     restored image's thumbnail from it
-//   /_hub/api/drafts  POST {id: ask, text, files} saves that box's draft in the hub's data/drafts.json (board/drafts.mjs
-//                     saveDraft) → {at}; /_hub/api/hub carries it as drafts. 400 {error} for any other box or a bad body
-//   /_hub/api/sent?id=<sendId> {recorded}: whether a New task is queued or routed under that send id (router.mjs
-//                     holdsRequest), which the hub page asks before it reads a send as not sent
 //   /_hub/api/dismiss-row POST {id} hides that New row from /_hub/api/hub's routed for good (router.mjs dismissRow) → {dismissed};
 //                     400 {error} for no id
 //   /_hub/api/place-row POST {id, route} puts the New row's ask no board took on the board at route (router.mjs placeRow)
 //                     → {placed}; 409 {error} for a row that isn't waiting for a board, 404 {error} for no such board
-//   /_hub/route     POST {text, files?, quick? | request?} (application/json) from that box: queues the task for the router
-//                     (from.via hub), routes it at once, and answers 202 {queued} at once; 400 {error} for no text or
-//                     file, or another request. `kickflip handoff` with no board posts {text, handoff: <label>} here
-//                     over loopback, queued from {via: handoff, by: label}; handoff from anywhere else → 403
+//   /_hub/route     POST {text, handoff: <label>, request?} (application/json), loopback only: `kickflip handoff` with no
+//                     board queues its request for the router from {via: handoff, by: label}, which routes it at once →
+//                     202 {queued}, or 400 {error} for no text, no label or another request; a page's → 403
 //   /_hub/mcp         POST JSON-RPC, loopback only: the MCP endpoint `kickflip attach` registers for any session on this
 //                     host, every board's reads and filing through the router (mcp-hub.mjs); 405 for any other method
 //   /_hub/poll        POST runs one poll now, or joins the running one, and returns its result as JSON;
@@ -244,7 +235,7 @@ import { forgetGoneSessions } from '../tickets/subscriptions.mjs';
 import { migrateTriage, overnightJobs, setOvernight } from './overnight.mjs';
 import { runNightlySuite } from './nightly-suite.mjs';
 import { checkIncoming } from './incoming.mjs';
-import { answerUnplaced, dismissRow, drainRoutes, holdsRequest, placeRow, queueRequest, routedRows } from './router.mjs';
+import { answerUnplaced, dismissRow, drainRoutes, placeRow, queueRequest, routedRows } from './router.mjs';
 import { answerHubMcp } from './mcp-hub.mjs';
 import { listBoards, isListening, isBoardSite, listenState, resumeStateFile, sendToBoards, checkListening, recordHubCode, hubCode, runningHubCode, boardCode, recordLinkFaults, linksOf, hubCodeState, readJSON, migrateCellarNode } from './boards.mjs';
 import { liveSessions } from './live.mjs';
@@ -284,10 +275,8 @@ import { serveFiles } from './files.mjs';
 import { upgrader } from './upgrade.mjs';
 import { forkOf, upstreamMerger } from './upstream-merge.mjs';
 import { restarter } from './self-restart.mjs';
-import { saveUpload, sendUpload } from '../board/uploads.mjs';
 import { HUB as HUB_ACTOR, actAs } from '../board/actor.mjs';
-import { draftOf, readDrafts, saveDraft } from '../board/drafts.mjs';
-import { routeBriefs } from '../board/requests.mjs';
+import { ASK_REQUESTS } from '../board/requests.mjs';
 import { fallBackFromLinear } from '../board/settings.mjs';
 import { defaultBacklog } from '../tickets/issue-pull.mjs';
 import { requireMigrated, runMigrations } from '../board/migrations.mjs';
@@ -1228,7 +1217,6 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
         routed: await routedRows({ manifest: loadManifest() }),
       }),
       login: loginView(),
-      drafts: await readDrafts(HOME),
     };
   }
   const settingsData = async () => {
@@ -1610,25 +1598,6 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       log(`hub rules saved: rules → ${sent.events.map((e) => e.route).join(', ') || 'no board'}${sent.failed.length ? `; ${sent.failed.join('; ')}` : ''}`);
       return sendJSON(200, { rules: saved.rules, changed: true, ...sent });
     }
-    // The hub page's New task box: its files upload here, to the hub's own data/uploads, and /_hub/route queues the task for
-    // the router like any request, with its intent (quick, or request prototype, grill or visual) and files, under the
-    // page outbox's sendId, which queues it once however often it is sent. The router copies the files to the board it
-    // picks. Answered at once: the Routed section shows the task waiting, then its card.
-    if (p === '/_hub/api/upload' && req.method === 'POST') {
-      try { return sendJSON(200, await saveUpload(HOME, req, { name: decodeURIComponent(req.headers['x-filename'] || ''), type: req.headers['content-type'], length: Number(req.headers['content-length']) || 0 })); }
-      catch (e) { if (e.status) return sendJSON(e.status, { error: e.message }); throw e; }
-    }
-    if (p.startsWith('/_hub/uploads/') && (req.method === 'GET' || req.method === 'HEAD')) return sendUpload(req, res, HOME, decodeURIComponent(p.slice('/_hub/uploads/'.length)));
-    if (p === '/_hub/api/drafts' && req.method === 'POST') {
-      let draft;
-      try {
-        draft = draftOf(HOME, await readJSONBody(req));
-        if (draft.id !== 'ask') return sendJSON(400, { error: 'The hub keeps only the New task box’s draft.' });
-      } catch (e) { if (e.status) return sendJSON(e.status, { error: e.message }); throw e; }
-      const saved = await saveDraft(HOME, draft, { told: false });
-      stream.refresh();
-      return sendJSON(200, saved);
-    }
     // [Any session reads the boards and files through the hub's MCP endpoint](../docs/adr/2026-12-08-1638-any-session-reads-the-boards-and-files-through-the-hubs-mcp-endpoint.md)
     if (p === '/_hub/mcp') {
       if (req.method !== 'POST') { res.writeHead(405, { allow: 'POST', 'cache-control': 'no-store' }).end(); return; }
@@ -1646,22 +1615,15 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       let input;
       try { input = await readJSONBody(req); } catch (e) { return sendJSON(e.status || 400, { error: e.status ? e.message : 'Send the task as JSON.' }); }
       const text = typeof input.text === 'string' ? input.text.trim() : '';
-      const files = (Array.isArray(input.files) ? input.files : []).filter((f) => /^uploads\/\d+-[\w.-]+$/.test(f?.url)).map(({ name, url, type, size }) => ({ name, url, type, size }));
-      if (!text && !files.length) return sendJSON(400, { error: 'Send some text or a file.' });
-      const asks = routeBriefs(input.handoff);
-      if (input.request !== undefined && !asks.includes(input.request)) return sendJSON(400, { error: `request is ${asks.join(', ')}.` });
-      const fields = input.request ? { request: input.request } : input.quick === true ? { quick: true } : null;
-      const sendId = typeof input.sendId === 'string' && /^[\w-]{1,64}$/.test(input.sendId) ? input.sendId : undefined;
-      // A handoff names its session only from this host: a page's request is always the owner's, from the hub.
-      if (input.handoff !== undefined && typeof input.handoff !== 'string') return sendJSON(400, { error: 'handoff is the session\'s label.' });
-      if (input.handoff !== undefined && !fromLoopback(req)) return sendJSON(403, { error: 'Only kickflip handoff on this host names a handoff, over loopback.' });
-      const from = input.handoff !== undefined ? { via: 'handoff', by: input.handoff.trim() || 'a session' } : { via: 'hub', by: 'love' };
-      await queueRequest({ text, files, ...(fields ? { fields } : {}), ...(sendId ? { sendId } : {}), from });
-      track(drainRoutes().then((r) => { for (const e of r.routed) log(`router: ${from.via} request → /${e.route}: ${e.reason}`); stream.refresh(); }, (e) => log('router:', e.message)));
+      if (!fromLoopback(req)) return sendJSON(403, { error: 'Only kickflip handoff on this host sends here. New task is on each board.' });
+      if (typeof input.handoff !== 'string') return sendJSON(400, { error: 'Send handoff, the session\'s label.' });
+      if (!text) return sendJSON(400, { error: 'Send some text.' });
+      if (input.request !== undefined && !ASK_REQUESTS.includes(input.request)) return sendJSON(400, { error: `request is ${ASK_REQUESTS.join(', ')}.` });
+      await queueRequest({ text, ...(input.request ? { fields: { request: input.request } } : {}), from: { via: 'handoff', by: input.handoff.trim() || 'a session' } });
+      track(drainRoutes().then((r) => { for (const e of r.routed) log(`router: handoff request → /${e.route}: ${e.reason}`); stream.refresh(); }, (e) => log('router:', e.message)));
       stream.refresh();
       return sendJSON(202, { queued: true });
     }
-    if (p === '/_hub/api/sent') return sendJSON(200, { recorded: holdsRequest(String(url.searchParams.get('id') || '')) });
     if (p === '/_hub/api/dismiss-row' && req.method === 'POST') {
       let id;
       try { ({ id } = await readJSONBody(req)); } catch (e) { return sendJSON(e.status || 400, { error: 'Send the row id as JSON.' }); }

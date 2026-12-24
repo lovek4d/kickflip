@@ -439,10 +439,10 @@ const commands = {
     const by = String(args.label ?? '').trim() || 'a session';
     if (!route) {
       const r = await fetch(`http://127.0.0.1:${HUB_PORT}/_hub/route`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text, handoff: by, ...intent }), signal: AbortSignal.timeout(10_000) }).catch(() => null);
-      if (r?.status === 202) return out("handed to the hub's router, which is filing it now on the board it fits; the Hub page's Routed section shows where");
+      if (r?.status === 202) return out("handed to the hub's router, which is filing it now on the board it fits; the Hub page's New shows where");
       const { queueRequest } = await import(path.join(SKILL, 'hub/router.mjs'));
       await queueRequest({ text, from: { via: 'handoff', by }, ...(args.request === undefined ? {} : { fields: intent }) });
-      return out("queued for the hub's router, which files it on the board it fits within 15 seconds; the Hub page's Routed section shows where");
+      return out("queued for the hub's router, which files it on the board it fits within 15 seconds; the Hub page's New shows where");
     }
     const { listBoards, appendEvent } = await import(path.join(SKILL, 'hub', 'boards.mjs'));
     const boards = listBoards(readManifest());

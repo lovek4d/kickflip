@@ -12,13 +12,17 @@
   const { esc, loginRow } = HubUI;
 
   // docs/adr/2026-11-12-2345-a-haiku-router-files-each-incoming-request-on-a-board.md: the requests the hub's router
-  // filed on a board and the asks other boards put to one (hub/router.mjs routedRows), newest first, on the board's own New strip.
-  // unsent: the page outbox's rows the hub doesn't list yet, first (ui-cards.js newEntry).
+  // is placing or has placed (hub/router.mjs routedRows), newest first, on the board's own New strip.
   // It draws nothing while there is no row, as on a board.
-  const routedHtml = (rows, unsent, open) => {
-    const entries = [...unsent, ...rows.map((routed) => ({ id: routed.id, routed }))];
-    return entries.length ? `<section class="new-strip routed" aria-label="New">${BoardUI.newStrip(entries, { open, label: 'New' })}</section>\n` : '';
-  };
+  const routedHtml = (rows, open) => (rows.length
+    ? `<section class="new-strip routed" aria-label="New">${BoardUI.newStrip(rows.map((routed) => ({ id: routed.id, routed })), { open, label: 'New' })}</section>\n` : '');
+  // The tasks the hub page's former New task box never got to the hub (neverSent below): each one's words and its files'
+  // names, with Copy and Dismiss.
+  const neverSentHtml = (tasks) => (tasks.length ? `<section class="never-sent"><h2 class="label">Never sent</h2><div class="group">${tasks.map((m) => {
+    const files = [...(m.files || []), ...(m.uploads || [])].map((f) => f.name).join(', ');
+    const id = esc(m.sendId);
+    return HubUI.row({ title: esc(m.text), sub: `${files ? `Files: ${esc(files)} · ` : ''}${m.text ? `<button type="button" class="link" data-copy-unsent="${id}">Copy</button> · ` : ''}<button type="button" class="link" data-drop-unsent="${id}">Dismiss</button>` });
+  }).join('')}</div><p class="note">These tasks never reached the hub, and New task is on each board now. Copy one into the board you want it on.</p></section>\n` : '');
 
   function integrationsHtml(integrations) {
     const { row, tile } = HubUI;
@@ -64,7 +68,7 @@
     const word = d.hub.restart
       ? `<button type="button" class="st ${esc(d.hub.tone)}" data-restart-hub${restartingHub ? BoardUI.BUSY : ''}>${esc(d.hub.word)}</button>`
       : `<span class="st ${esc(d.hub.tone)}">${esc(d.hub.word)}</span>`;
-    const top = `${HubUI.flash(flash)}${HubUI.pauseBanner(d.pause)}${routedHtml(d.routed || [], unsent, open)}`;
+    const top = `${HubUI.flash(flash)}${HubUI.pauseBanner(d.pause)}${neverSentHtml(unsent)}${routedHtml(d.routed || [], open)}`;
     return `${top}${usage}<h2 class="label"${top || usage ? '' : ' style="margin-top:4px"'}>Health</h2>
 <div class="group">${row({ icon: tile('power', { ok: '#22c55e', wait: '#f59e0b' }[d.hub.tone] || '#ef4444'), title: 'Hub', sub: `${word} ·${esc(d.hub.detail)}`,
     trail:d.hub.restart ? restartHubButton(restartingHub) : '' })}
@@ -122,8 +126,7 @@ ${integrationsHtml(d.integrations)}<p class="note">The hub runs every site and r
     title: () => 'Hub',
     markup: () => `${BoardUI.header({ lead: 'logo', title: 'Hub', time: 'now', logoSrc: '/_hub/kickflip.png' })}
 <main class="has-top"><div class="claude-login"></div><div class="hub-status"></div><section class="hub-settings">${HubSettings.markup()}</section><div class="hub-foot"></div></main>
-${pinModalMarkup()}
-${BoardNewTask.markup()}`,
+${pinModalMarkup()}`,
 
     create: (root, siteRoot, ctx) => BoardView.page(root, siteRoot, (B) => {
       const main = B.$('.hub-status');
@@ -132,83 +135,8 @@ ${BoardNewTask.markup()}`,
       settings.mount();
       B.atUnmount(() => settings.unmount());
       B.on(B.$('#refresh'), 'click', () => settings.B.refreshSettings?.());
-      // docs/adr/2026-11-16-0600-the-hubs-new-task-box-files-through-the-router.md: the board's + button and New task sheet
-      // (new-task.js), whose send goes to the router (POST /_hub/route) instead of a board's outbox. Its files are up on the
-      // hub first (POST /_hub/api/upload, attach.js).
-      // docs/adr/2026-11-16-1600-owner-taps-wait-for-the-host-in-the-outbox.md: a send goes through this page's own outbox,
-      // kept in this browser, each {sendId, ts, text, files, fields?, uploads?, failed?}, as a board's does (app-threads.js):
-      // its row leads the New strip at once, reading sending…, waiting for the host while the hub is out of reach, or not
-      // sent with Retry and X, until the hub lists the request under its sendId. They go one at a time, in order, and once
-      // the hub is back on their own; the hub queues a sendId once, so a resend never files a task twice.
-      const site = B.site.root;
-      const outbox = () => B.store.get('outbox', []);
-      const setOutbox = (list) => { B.store.set('outbox', list); paint(); };
-      const sendBox = (m) => `send:${m.sendId}`;
-      // Sends wait for the hub's live answer: until it first comes or fails, a saved copy may be what the page shows.
-      let online = true;
+      // Whether the hub's first live answer has come or failed; until then the page may show a saved copy.
       let answered = false;
-      const unsentRows = () => outbox().filter((m) => !last?.routed?.some((r) => r.id === m.sendId))
-        .map((m) => ({ id: m.sendId, sent: m.ts, text: m.text, files: m.files, unsent: { sendId: m.sendId, state: m.failed ? 'failed' : online && answered ? 'sending' : 'held' },
-          ...(m.uploads ? { uploads: { box: sendBox(m), list: BoardAttach.list(sendBox(m), site) } } : {}) }));
-      B.atUnmount(BoardAttach.onChange((id) => {
-        const m = outbox().find((o) => o.uploads && sendBox(o) === id);
-        if (!m) return;
-        const uploads = BoardAttach.saved(id, site);
-        if (JSON.stringify(uploads) !== JSON.stringify(m.uploads)) setOutbox(outbox().map((o) => (o.sendId === m.sendId ? { ...o, uploads } : o)));
-        else paint();
-      }));
-      const marked = (m, change) => setOutbox(outbox().map((o) => (o.sendId === m.sendId ? { ...o, ...change } : o)));
-      const post = (m) => BoardUI.sendWithin(async (signal) => {
-        const r = await fetch('/_hub/route', { method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/json' }, body: JSON.stringify({ text: m.text, files: m.files, ...m.fields, sendId: m.sendId }), signal })
-          .catch((e) => { throw signal.aborted ? e : Object.assign(e, { unreachable: true }); });
-        if (!r.ok) throw Object.assign(new Error('The hub didn’t take the task.'), { status: r.status, reason: (await r.json().catch(() => null))?.error || '' });
-      }, BoardUI.heldAt(`/_hub/api/sent?id=${encodeURIComponent(m.sendId)}`));
-      let flushing = false;
-      async function flush() {
-        if (flushing) return;
-        flushing = true;
-        try {
-          for (let m = outbox().find((o) => !o.failed); m && online && answered && B.alive(); m = outbox().find((o) => !o.failed)) {
-            if (m.uploads) {
-              const up = await BoardAttach.settled(sendBox(m), site);
-              if (!B.alive()) return;
-              if (!up) { marked(m, { failed: true }); continue; }
-              const { uploads, ...rest } = m;
-              m = { ...rest, files: BoardAttach.files(sendBox(m), site) };
-              setOutbox(outbox().map((o) => (o.sendId === m.sendId ? m : o)));
-              BoardAttach.clear(sendBox(m), site);
-            }
-            try { await post(m); } catch (e) {
-              if (!B.alive()) return;
-              if (e.unreachable) { online = false; paint(); break; }
-              marked(m, { failed: true });
-              B.toast(e.reason || (e.timedOut ? 'The hub didn’t answer in 15 s.' : e.message));
-              continue;
-            }
-            // The row stays until the hub's list holds the request.
-            await load();
-            setOutbox(outbox().filter((o) => o.sendId !== m.sendId));
-          }
-        } finally { flushing = false; }
-      }
-      // The hub going out of reach or coming back (hub-kit.js live) redraws the rows, and once it is back sends them.
-      const linkChanged = (on) => {
-        if (on === online && answered) return;
-        answered = true;
-        online = on;
-        paint();
-        if (on) flush();
-      };
-      B.sendBox = sendBox;
-      B.enqueue = (key, { text, attached, fields }) => {
-        const m = { sendId: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`, ts: new Date().toISOString(), text, files: [], ...(fields ? { fields } : {}) };
-        if (attached) {
-          BoardAttach.move(attached, sendBox(m), site);
-          m.uploads = BoardAttach.saved(sendBox(m), site);
-        }
-        setOutbox([...outbox(), m]);
-        flush();
-      };
       // The X on a routed row, or following its link to the card, dismisses it on the hub, so every device's strip drops it
       // (router.mjs dismissRow). No confirm, as a board's New strip has none. The strip repaints after the click, so the
       // browser follows the link as it was drawn.
@@ -234,30 +162,24 @@ ${BoardNewTask.markup()}`,
         if (refused) { B.toast(`Couldn’t put it on /${route}: ${refused}`); s.disabled = false; s.value = ''; }
         load();
       });
-      // Retry sends a failed task again in place, X drops it and puts its text and files back in the New task box
-      // (new-task.js reopenAsk), each after a confirm.
+      // [The hub page's New lists only the router's requests](../../docs/adr/2026-12-24-1220-the-hub-pages-new-lists-only-the-routers-requests.md):
+      // the tasks this browser's store still holds from the hub page's former New task box, each {sendId, text, files?,
+      // uploads?}, less those the hub lists. Copy takes a task's words; Dismiss, after a confirm, drops it from the store.
+      const neverSent = () => B.store.get('outbox', []).filter((m) => !last?.routed?.some((r) => r.id === m.sendId));
       B.on(root, 'click', async (ev) => {
-        const b = ev.target.closest('.routed button[data-resend], .routed button[data-unsend]');
+        const b = ev.target.closest('[data-copy-unsent], [data-drop-unsent]');
         if (!b) return;
-        const retry = b.hasAttribute('data-resend');
-        const sendId = retry ? b.dataset.resend : b.dataset.unsend;
-        if (!(await BoardDialogs.confirm(retry ? 'Send this task again?' : 'Dismiss this task? Its text and files go back in the New task box.')) || !B.alive()) return;
-        const m = outbox().find((o) => o.sendId === sendId);
-        if (!m) return;
-        if (retry) {
-          marked(m, { failed: false });
-          if (m.uploads) BoardAttach.retryFailed(sendBox(m), site);
-          flush();
-        } else {
-          setOutbox(outbox().filter((o) => o.sendId !== sendId));
-          B.reopenAsk(m);
+        const { copyUnsent, dropUnsent } = b.dataset;
+        if (copyUnsent) {
+          const { text } = neverSent().find((m) => m.sendId === copyUnsent);
+          // A page served over plain http has no clipboard.
+          (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(() => B.toast('Copied'), () => B.toast('Couldn’t copy. Select the words instead.'));
+          return;
         }
+        if (!(await BoardDialogs.confirm('Dismiss this task? It never reached the hub, so its words go for good.')) || !B.alive()) return;
+        B.store.set('outbox', B.store.get('outbox', []).filter((m) => m.sendId !== dropUnsent));
+        paint();
       });
-      // The box's draft lives on the hub (drafts.js, POST /_hub/api/drafts), and comes back on each /_hub/api/hub answer.
-      B.drafts = BoardDrafts.create(B);
-      // A request's board is the router's to pick, and each board has its own skills, so none runs from here.
-      B.skills = async () => { throw new Error('open the board you want it on and send it there.'); };
-      BoardNewTask.wire(B);
       let flash = null;
       B.openSettings = (...args) => settings.B.openSettings(...args);
       // Restart hub asks the host to restart the hub service (POST /_hub/restart-hub), then waits for the hub to answer
@@ -489,7 +411,7 @@ ${BoardNewTask.markup()}`,
       const paint = () => {
         if (!last || answers.saving()) return;
         if (!login.step || !loginBox.innerHTML) paintLogin();
-        main.innerHTML = html(last, { flash, restartingHub, unsent: unsentRows(), open: B.store.get('lanes', {}) });
+        main.innerHTML = html(last, { flash, restartingHub, unsent: neverSent(), open: B.store.get('lanes', {}) });
         foot.innerHTML = footer(last, shownUpdate());
         if (scrollToAwake) { scrollToAwake = false; B.$('#keep-awake')?.scrollIntoView(); }
       };
@@ -500,11 +422,6 @@ ${BoardNewTask.markup()}`,
           if (!d) { main.innerHTML = '<p class="note">Offline. Is the host awake?</p>'; return; }
           last = d;
           if (!B.alive()) return;
-          // docs/adr/2026-11-30-2305-a-send-is-not-sent-only-once-the-board-holds-nothing-under-its-send-id.md: a failed
-          // send the hub lists after all reached it: it leaves the outbox, and the sends behind it go.
-          const held = (m) => m.failed && d.routed?.some((r) => r.id === m.sendId);
-          if (outbox().some(held)) { setOutbox(outbox().filter((m) => !held(m))); flush(); }
-          B.drafts.take(d.drafts);
           paint();
           if (d.update?.pull?.state === 'pulling') followPull();
           badge(Number(d.total) || 0);
@@ -567,13 +484,9 @@ ${BoardNewTask.markup()}`,
         signal: ctx.signal,
         streaming: ctx.streaming,
         busy: () => Boolean(root.querySelector('[data-dirty], dialog[open]')),
-        linked: linkChanged,
+        linked: () => { answered = true; },
       });
       paint();
-      // Whatever a reload left in the outbox goes out again, a failed one included, its files back in its box.
-      if (outbox().some((m) => m.failed)) setOutbox(outbox().map(({ failed, ...m }) => m));
-      for (const m of outbox()) if (m.uploads && !BoardAttach.list(sendBox(m), site).length) BoardAttach.restore(sendBox(m), m.uploads, site);
-      flush();
     }),
   };
 })();

@@ -134,12 +134,11 @@
   }
 
   // Until the live answer is in, a tap on any button, checkbox, radio or select under the page is refused with a toast,
-  // and so is any form submit, except the READS: the header (refresh, nav, the + button), the New task box (its sends wait
-  // in the page's outbox, as do Retry and X on its rows), the buttons that only open or close a sheet or Settings,
-  // disclosure toggles and links. A control added to the page is held without anyone listing it. A pause's Custom field
+  // and so is any form submit, except the READS: the header (refresh, nav), the buttons that only open or close a sheet or
+  // Settings, disclosure toggles and links. A control added to the page is held without anyone listing it. A pause's Custom field
   // ([data-dur-at]) is one, since its tap opens the picker whose close posts.
   const CONTROLS = 'button, input[type="checkbox"], input[type="radio"], input[type="submit"], input[type="button"], select, [data-dur-at]';
-  const READS = '.top, #sheet, a, summary, [data-settings-open], [data-settings-dismiss], .routed button[data-resend], .routed button[data-unsend]';
+  const READS = '.top, a, summary, [data-settings-open], [data-settings-dismiss]';
   // → nothing; waiting(el) says whether the live answer is still out for the element tapped: the whole page's on the hub
   // page, its own part's on Board Settings. A capture listener on B.root stops each such tap and each form submit before
   // any handler sees it.

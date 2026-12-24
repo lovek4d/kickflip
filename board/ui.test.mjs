@@ -817,11 +817,10 @@ test("a New strip row draws its text as markdown, sent, unsent, another board's 
   const to = { route: 'shop', ref: 'T-5', title: 'T', href: '/shop/#selectedCard=items%2FT-5' };
   const rows = [
     { id: 'r1', at, text, via: 'slack', by: 'Maya', reason: 'r', to },
-    { id: 'a1', at, text, asked: { from: { route: 'other' }, to, answered: null } },
     { id: 'u1', at, text, via: 'hub', by: 'love', reason: 'r', unplaced: true, passed: [], answer: null, places: [], to },
   ];
   const hub = ui.newStrip(rows.map((routed) => ({ id: routed.id, routed })), { label: 'New' });
-  assert.equal(hub.split(drawn).length - 1, 3, "the hub's routed, asked and unplaced rows");
+  assert.equal(hub.split(drawn).length - 1, 2, "the hub's routed and unplaced rows");
   const searched = ui.newStrip(entries, { words: ['bold'] });
   assert.match(searched, /<p>Make the <strong><mark>bold<\/mark><\/strong> title use <code>code<\/code><\/p>/);
   // A word in an entity's text is marked as the reader sees it; a tag's own name or attribute never is.
@@ -2059,29 +2058,6 @@ test("the hub's New strip: an ask still routing reads trying with each pass; one
   assert.match(entry('u4'), /class="routed-fault"/);
   assert.deepEqual([...entry('p1').matchAll(/class="new-link" href="([^"]+)"[^>]*>(.*?)<\/a>/g)].map((m) => [m[1], text(m[2])]), [['/kickflip-site/#selectedCard=items%2FT-7', 'Placed on /kickflip-site T-7 · placed']]);
   assert.match(text(entry('p1')), /love · hub — you put it here after no board took it/);
-});
-
-test("the hub's New strip draws an incoming ask: who asked whom, queued or answered with a link to the asking card", () => {
-  const at = ago(3);
-  const asks = [
-    { id: 'a1', at, text: 'why <X>?', asked: { from: { route: 'other', title: 'Other', ref: 'T-9' }, to: { route: 'shop', href: '/shop/#selectedCard=ask%3Aa1' }, answered: null } },
-    { id: 'a2', at, text: 'and Y?', asked: { from: { route: 'other', title: 'Other' }, to: { route: 'shop', href: '/shop/#selectedCard=ask%3Aa2' }, answered: { at, href: '/other/#selectedCard=items%2FT-9' } } },
-    { id: 'a3', at, text: 'and Z?', asked: { from: { route: 'other', title: 'Other' }, to: { route: 'shop', href: '/shop/#selectedCard=ask%3Aa3' }, answered: { at, href: null } } },
-  ];
-  const html = ui.newStrip(asks.map((routed) => ({ id: routed.id, routed })), { label: 'New' });
-  assert.match(html, /<span class="lane-name">New<\/span><span class="count">3<\/span>/);
-  assert.match(html, /<div class="new-msg md"><p>why &lt;X&gt;\?<\/p><\/div>/);
-  const firsts = [...html.matchAll(/<div class="new-line sub[^"]*">(<span class="new-time">.*?)<\/div>/g)].map((m) => text(m[1]));
-  assert.deepEqual(firsts.map((f) => f.slice(ui.time(at).length + 3)), ['Asked /shop · queued (3h)', 'Asked /shop · Answered', 'Asked /shop · Answered']);
-  assert.deepEqual([...html.matchAll(/class="new-link" href="([^"]+)"[^>]*>(.*?)<\/a>/g)].map((m) => [m[1], text(m[2])]), [
-    ['/shop/#selectedCard=ask%3Aa1', 'Asked /shop'], ['/shop/#selectedCard=ask%3Aa2', 'Asked /shop'], ['/other/#selectedCard=items%2FT-9', 'Answered'], ['/shop/#selectedCard=ask%3Aa3', 'Asked /shop']]);
-  const whys = [...html.matchAll(/<div class="new-line sub new-why">(.*?)<\/div>/g)].map((m) => text(m[1]));
-  assert.deepEqual(whys, ['/other T-9 · board ask', '/other · board ask', '/other · board ask']);
-  assert.doesNotMatch(html, /data-dismiss-new|data-edit|data-withdraw/);
-  const entry = (id) => html.split('<div class="new-entry"').find((e) => e.includes(`data-new="${id}"`));
-  assert.doesNotMatch(entry('a1'), /data-dismiss-row/, 'a queued ask has no X');
-  for (const id of ['a2', 'a3']) assert.match(entry(id), new RegExp(`class="ghost icon new-dismiss" data-dismiss-row="${id}"`));
-  assert.equal([...entry('a2').matchAll(/<a class="new-link"[^>]*data-dismiss-row="a2"/g)].length, 2, 'both links of an answered ask dismiss it');
 });
 
 const lines = (html) => html.split('<div class="line').slice(1).map((l) => text('<div class="line' + l));

@@ -1,6 +1,8 @@
 # The hub's New task box files through the router
 
-Superseded in part by [owner taps wait for the host in the outbox](2026-11-16-1600-owner-taps-wait-for-the-host-in-the-outbox.md): the hub page now has its own outbox. A task's row leads its New strip at once, and `/_hub/route` queues a `sendId` once.
+Superseded by [the hub page's New lists only the router's requests](2026-12-24-1220-the-hub-pages-new-lists-only-the-routers-requests.md): the hub page has no New task. What the box already sent keeps its thread line and its files.
+
+Superseded in part before that by [owner taps wait for the host in the outbox](2026-11-16-1600-owner-taps-wait-for-the-host-in-the-outbox.md): the hub page now has its own outbox. A task's row leads its New strip at once, and `/_hub/route` queues a `sendId` once.
 
 The hub page gets the board's own + button and New task sheet (`board/public/new-task.js`), the same component with the same attachments, Implement, Discuss and request icons. The owner (T-236, 11/15): "exactly the same as the board just with endpoint to the router agent instead of the board orchestrator. Ask should end up in the same spot anyway."
 

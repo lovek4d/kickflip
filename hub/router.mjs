@@ -1,6 +1,6 @@
 // docs/adr/2026-11-12-2345-a-haiku-router-files-each-incoming-request-on-a-board.md
 // docs/adr/2026-11-21-2300-each-board-takes-a-routed-ask-or-passes-it-down-haikus-ranking.md
-// The hub's router: an incoming request that names no board (a Slack @kickflip, T-228, the hub's New task box, or a
+// The hub's router: an incoming request that names no board (a Slack @kickflip, an attached session's, or a
 // `kickflip handoff` with no board) goes down a ranking of the boards it may fit. One `claude -p --model haiku` call per
 // request, with no tools and started stripped (haikuArgs), reads each board's route, title, manifest description and
 // its 15 most recently changed open card titles, and ranks the boards that may fit, best first, each with a reason.
@@ -27,7 +27,7 @@ import { claudeBin } from './sessions.mjs';
 import { claudeEnv } from './claude-login.mjs';
 import { readUsageGate } from '../shared/usage-gate.mjs';
 import { authorOf, sortedPhase } from '../board/ask-from.mjs';
-import { boardAsksOf, refOf } from '../board/domain.mjs';
+import { refOf } from '../board/domain.mjs';
 import { copyUpload } from '../board/uploads.mjs';
 import { eventsLog } from '../board/files.mjs';
 import { dayFilesOf } from '../shared/retention.mjs';
@@ -39,8 +39,8 @@ import { withoutKickflip } from './codeword.mjs';
 export { ROUTED_LOG };
 
 const WEB = path.join(os.homedir(), '.claude', 'kickflip');
-// The hub's own site for uploads: the hub page's New task box uploads here, before any board is picked, and filing copies
-// each file to the board.
+// Where the hub page's former New task box put its files: a request it queued before it went still carries them, and
+// filing copies each to the board.
 const UPLOAD_HOME = WEB;
 export const ROUTE_QUEUE = path.join(WEB, 'route-queue.json');
 // The ids of the New rows the owner dismissed, oldest first, kept in the hub so every device sees the same strip.
@@ -213,21 +213,14 @@ export function drainRoutes({ manifest = readManifest(), ask = askHaiku, readTit
   return run;
 }
 
-// An incoming request {text, files?, fields?, from: {via, by, link?, slack?}} on the queue, for the next drain: the hub's tick
+// An incoming request {text, fields?, from: {via, by, link?, slack?}} on the queue, for the next drain: the hub's tick
 // when another process or the hub's poll queued it, as Slack intake (slack-intake.mjs) does, and `kickflip handoff` with
 // no board when the hub doesn't answer its /_hub/route post. → the queued request
-// A request with a sendId (the hub page's outbox, board/public/view-hub.js) takes it as its id, and one already queued or
-// routed under it is not queued again, so a resend never files a task twice.
 export async function queueRequest(request) {
-  const req = { id: request.sendId || crypto.randomUUID(), at: new Date().toISOString(), text: String(request.text), ...(request.files?.length ? { files: request.files } : {}), ...(request.fields ? { fields: request.fields } : {}), from: request.from, tries: 0 };
-  const had = (queue) => queue.some((q) => q.id === req.id) || readRouted().some((r) => r.id === req.id);
-  await changeQueue((queue) => (request.sendId && had(queue) ? queue : [...queue, req]));
+  const req = { id: crypto.randomUUID(), at: new Date().toISOString(), text: String(request.text), ...(request.fields ? { fields: request.fields } : {}), from: request.from, tries: 0 };
+  await changeQueue((queue) => [...queue, req]);
   return req;
 }
-
-// Whether a request is queued or routed under id, a page outbox's sendId
-// (docs/adr/2026-11-30-2305-a-send-is-not-sent-only-once-the-board-holds-nothing-under-its-send-id.md).
-export const holdsRequest = (id) => readQueue().some((q) => q.id === id) || readRouted().some((r) => r.id === id);
 
 export function answerPrompt(text, passed) {
   return `Every board the request below was sent to passed it on, so you answer it yourself. You have no tools and can't read any repo or board: answer from what you know, in plain words, at most ${ANSWER_LIMIT} characters. If it needs work on one of the boards, say so in a sentence; the person can still put it on a board.
@@ -347,16 +340,6 @@ async function readEvents(dir) {
   return (await Promise.all([base, ...dayFilesOf(base).map((f) => f.file)].map(readEventFile))).flat();
 }
 
-// The asks other boards put to board (domain.mjs boardAsksOf over its events), as hub rows {id, at, text, asked: {from,
-// to: {route, href}, answered: {at, href} | null}}: href is the asking card, where the answer landed as a message.
-async function askedRows(board, boards) {
-  return boardAsksOf(await readEvents(board.dir)).map((a) => {
-    const asker = boards.find((b) => b.route === a.from.route);
-    const answered = a.answer && { at: a.answer.at, href: a.from.key && asker ? cardHref(a.from.route, a.from.key) : null };
-    return { id: a.id, at: a.at, text: a.text, asked: { from: a.from, to: { route: board.route, href: cardHref(board.route, `ask:${a.id}`) }, answered: answered || null } };
-  });
-}
-
 // Hides row id from the hub page's New rows for good (the X on a routed row, or following its link).
 export async function dismissRow(id) {
   await withFileLock(ROUTED_DISMISSED, () => {
@@ -385,8 +368,8 @@ function authorNamed(row) {
 // The hub page's New rows, newest first: each queued request, waiting, then each routed one with `to`, the card it
 // became, `moved`, where a later `ask move --to` sent it, passed, the boards that passed it, and trying while the board
 // it's on hasn't taken it; one every board passed is unplaced, with Haiku's answer (or why it has none) and places, the
-// boards the owner can put it on, and one the owner put on a board is placed. Then each ask another board put to a
-// board, queued or answered, less the rows dismissRow hid.
+// boards the owner can put it on, and one the owner put on a board is placed. The rows dismissRow hid are left out, and a
+// question one board asks another is no row ([The hub page's New lists only the router's requests](../docs/adr/2026-12-24-1220-the-hub-pages-new-lists-only-the-routers-requests.md)).
 export async function routedRows({ manifest = readManifest() } = {}) {
   const boards = listBoards(manifest);
   const events = (board) => () => readEvents(board.dir);
@@ -405,5 +388,5 @@ export async function routedRows({ manifest = readManifest() } = {}) {
     return board && !(await taken(board, r.eventId, events(board))) ? { ...row, trying: true } : row;
   }));
   const dismissed = new Set(readJSON(ROUTED_DISMISSED, { dismissed: [] }).dismissed);
-  return [...waiting.map(authorNamed), ...routed.map(authorNamed),...(await Promise.all(boards.map((b) => askedRows(b, boards)))).flat()].filter((r) => !dismissed.has(r.id)).sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  return [...waiting, ...routed].map(authorNamed).filter((r) => !dismissed.has(r.id)).sort((a, b) => String(b.at).localeCompare(String(a.at)));
 }

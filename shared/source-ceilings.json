@@ -1,5 +1,5 @@
 {
-  "bin/kickflip-commands.mjs": 52916,
+  "bin/kickflip-commands.mjs": 52894,
   "board/asks.mjs": 55293,
   "board/cards.mjs": 136924,
   "board/domain.mjs": 210223,
@@ -7,6 +7,6 @@
   "board/questions.mjs": 60125,
   "board/runs.mjs": 113186,
   "board/server.mjs": 137564,
-  "hub/hub.mjs": 132166,
+  "hub/hub.mjs": 128638,
   "hub/try.mjs": 54957
 }

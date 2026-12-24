@@ -181,7 +181,8 @@ test("the hub page's rows: newest first, each linked to the card its ask became,
   assert.equal(rows[3].reason, 'shop');
 });
 
-test("the hub page's rows carry the asks other boards put to a board, queued or answered, among the routed ones, newest first", async () => {
+// docs/adr/2026-12-24-1220-the-hub-pages-new-lists-only-the-routers-requests.md
+test("the hub page's rows are the router's requests alone: a question another board asks, open or answered, is none", async () => {
   const shop = board('shop', {});
   const other = board('other', { title: 'Other' });
   const ev = (id, ts, kind, data) => JSON.stringify({ id, ts, kind, data });
@@ -189,13 +190,10 @@ test("the hub page's rows carry the asks other boards put to a board, queued or 
     ev('a1', '2026-11-12T08:00:00Z', 'board-ask', { text: 'why X?', from: { route: 'other', title: 'Other', key: 'items/T-9', ref: 'T-9' } }),
     ev('a2', '2026-11-12T09:45:00Z', 'board-ask', { text: 'and Y?', from: { route: 'other', title: 'Other' } }),
     ev('x1', '2026-11-12T08:30:00Z', 'board-ask-answered', { id: 'a1', text: 'because' }),
-    ev('n1', '2026-11-12T08:31:00Z', 'ask', { text: 'not a board ask' }),
   ].join('\n') + '\n');
   fs.writeFileSync(ROUTED_LOG, JSON.stringify({ routed: [{ id: 'r1', at: '2026-11-12T09:00:00Z', text: 'checkout', via: 'slack', by: 'Maya', route: 'shop', eventId: 'e1', reason: 'shop' }] }));
   const rows = await routedRows({ manifest: manifestOf(shop, other) });
-  assert.deepEqual(rows.map((r) => r.id), ['a2', 'r1', 'a1']);
-  assert.deepEqual(rows[0], { id: 'a2', at: '2026-11-12T09:45:00Z', text: 'and Y?', asked: { from: { route: 'other', title: 'Other' }, to: { route: 'shop', href: '/shop/#selectedCard=ask%3Aa2' }, answered: null } });
-  assert.deepEqual(rows[2].asked, { from: { route: 'other', title: 'Other', key: 'items/T-9', ref: 'T-9' }, to: { route: 'shop', href: '/shop/#selectedCard=ask%3Aa1' }, answered: { at: '2026-11-12T08:30:00Z', href: '/other/#selectedCard=items%2FT-9' } });
+  assert.deepEqual(rows.map((r) => r.id), ['r1']);
 });
 
 // docs/adr/2026-12-15-1500-a-sessions-ask-is-drawn-as-an-external-sessions-message.md
@@ -213,8 +211,11 @@ test("a board's events are read once and then only what was appended, and a repl
   const file = path.join(shop[1].dir, 'data', 'events.jsonl');
   const manifest = manifestOf(shop);
   const ev = (id, kind, data) => JSON.stringify({ id, ts: '2026-11-12T08:00:00Z', kind, data }) + '\n';
-  const ask = (id) => ev(id, 'board-ask', { text: id, from: { route: 'other', title: 'Other' } });
-  fs.writeFileSync(file, ask('a1') + ask('a2'));
+  // A row reads trying until its ask is taken; a deleted ask's ask-withdrawn event takes it, which only the events tell.
+  const gone = (id) => ev(`w-${id}`, 'ask-withdrawn', { id });
+  fs.writeFileSync(ROUTED_LOG, JSON.stringify({ routed: ['e1', 'e2', 'e3', 'e4'].map((id) => ({ id, at: '2026-11-12T09:00:00Z', text: id, via: 'slack', by: 'Maya', route: 'shop', eventId: id, reason: 'shop' })) }));
+  const takenRows = async () => (await routedRows({ manifest })).filter((r) => !r.trying).map((r) => r.id).sort();
+  fs.writeFileSync(file, gone('e1') + gone('e2'));
   const reads = [];
   const probe = await fs.promises.open(file);
   const handle = Object.getPrototypeOf(probe);
@@ -222,30 +223,30 @@ test("a board's events are read once and then only what was appended, and a repl
   const read = handle.read;
   handle.read = function (...args) { reads.push(args[3]); return read.apply(this, args); };
   after(() => { handle.read = read; });
-  assert.deepEqual((await routedRows({ manifest })).map((r) => r.id).sort(), ['a1', 'a2']);
+  assert.deepEqual(await takenRows(), ['e1', 'e2']);
   const size = fs.statSync(file).size;
   assert.deepEqual(reads, [0n]);
   await routedRows({ manifest });
   assert.deepEqual(reads, [0n], 'an unchanged file is not read again');
-  fs.appendFileSync(file, ask('a3') + '{"id":"a4"');
-  assert.deepEqual((await routedRows({ manifest })).map((r) => r.id).sort(), ['a1', 'a2', 'a3']);
+  fs.appendFileSync(file, gone('e3') + '{"id":"w-e4"');
+  assert.deepEqual(await takenRows(), ['e1', 'e2', 'e3']);
   assert.equal(reads[1], BigInt(size), 'only the appended bytes are read');
-  fs.appendFileSync(file, ',"ts":"2026-11-12T08:00:00Z","kind":"board-ask","data":{"text":"a4","from":{"route":"other"}}}\n');
-  assert.equal((await routedRows({ manifest })).length, 4, 'a line cut off mid-write is parsed once it is whole');
+  fs.appendFileSync(file, ',"ts":"2026-11-12T08:00:00Z","kind":"ask-withdrawn","data":{"id":"e4"}}\n');
+  assert.equal((await takenRows()).length, 4, 'a line cut off mid-write is parsed once it is whole');
   fs.rmSync(file);
-  fs.writeFileSync(file, ask('b1'));
-  assert.deepEqual((await routedRows({ manifest })).map((r) => r.id), ['b1']);
+  fs.writeFileSync(file, gone('e4'));
+  assert.deepEqual(await takenRows(), ['e4']);
   handle.read = read;
 });
 
-// docs/adr/2026-11-16-0600-the-hubs-new-task-box-files-through-the-router.md
-test("a hub request's intent fields ride on its ask, and its uploads are copied to the board and dropped from the hub", async () => {
+// docs/adr/2026-12-24-1220-the-hub-pages-new-lists-only-the-routers-requests.md
+test("a request's intent fields ride on its ask, and one the hub page's former New task box left queued is filed with its uploads, which leave the hub", async () => {
   const shop = board('shop', {});
   const uploads = path.join(home, '.claude', 'kickflip', 'data', 'uploads');
   fs.mkdirSync(uploads, { recursive: true });
   fs.writeFileSync(path.join(uploads, '1700-shot.png'), 'png');
-  await queueAndDrain({ text: 'fix the basket', fields: { quick: true }, files: [{ name: 'shot.png', url: 'uploads/1700-shot.png', type: 'image/png', size: 3 }], from: { via: 'hub', by: 'love' } },
-    { manifest: manifestOf(shop), paused: () => false });
+  fs.writeFileSync(ROUTE_QUEUE, JSON.stringify({ queue: [{ id: 'q1', at: '2026-11-12T09:50:00Z', text: 'fix the basket', fields: { quick: true }, files: [{ name: 'shot.png', url: 'uploads/1700-shot.png', type: 'image/png', size: 3 }], from: { via: 'hub', by: 'love' }, tries: 0 }] }));
+  await drainRoutes({ manifest: manifestOf(shop), paused: () => false });
   const [e] = events(shop[1].dir);
   assert.equal(e.data.quick, true);
   assert.deepEqual(e.data.routed.via, 'hub');
@@ -253,21 +254,19 @@ test("a hub request's intent fields ride on its ask, and its uploads are copied 
   assert.match(file.url, /^uploads\/\d+-shot\.png$/);
   assert.equal(fs.readFileSync(path.join(shop[1].dir, 'data', file.url), 'utf8'), 'png');
   assert.equal(fs.existsSync(path.join(uploads, '1700-shot.png')), false);
-  await queueAndDrain({ text: 'look into it', fields: { request: 'grill' }, from: { via: 'hub', by: 'love' } }, { manifest: manifestOf(shop), paused: () => false });
+  await queueAndDrain({ text: 'look into it', fields: { request: 'grill' }, from: { via: 'handoff', by: 'an idea' } }, { manifest: manifestOf(shop), paused: () => false });
   assert.equal(events(shop[1].dir)[1].data.request, 'grill');
 });
 
-test("a dismissed row leaves the hub page's rows, whatever kind it was, and stays gone", async () => {
+test("a dismissed row leaves the hub page's rows and stays gone", async () => {
   const shop = board('shop', {});
-  fs.writeFileSync(path.join(shop[1].dir, 'data', 'events.jsonl'), JSON.stringify({ id: 'a1', ts: '2026-11-12T08:00:00Z', kind: 'board-ask', data: { text: 'why X?', from: { route: 'other', title: 'Other' } } }) + '\n');
   fs.writeFileSync(ROUTED_LOG, JSON.stringify({ routed: [{ id: 'r1', at: '2026-11-12T09:00:00Z', text: 'checkout', route: 'shop', eventId: 'e1', reason: 'shop' }, { id: 'r2', at: '2026-11-12T09:10:00Z', text: 'two', route: 'shop', eventId: 'e2', reason: 'shop' }] }));
   const manifest = manifestOf(shop);
-  assert.deepEqual((await routedRows({ manifest })).map((r) => r.id), ['r2', 'r1', 'a1']);
+  assert.deepEqual((await routedRows({ manifest })).map((r) => r.id), ['r2', 'r1']);
   await dismissRow('r1');
-  await dismissRow('a1');
-  await dismissRow('a1');
+  await dismissRow('r1');
   assert.deepEqual((await routedRows({ manifest })).map((r) => r.id), ['r2']);
-  assert.deepEqual(read(ROUTED_DISMISSED).dismissed, ['r1', 'a1']);
+  assert.deepEqual(read(ROUTED_DISMISSED).dismissed, ['r1']);
 });
 
 // docs/adr/2026-11-21-2300-each-board-takes-a-routed-ask-or-passes-it-down-haikus-ranking.md

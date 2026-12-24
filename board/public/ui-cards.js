@@ -451,7 +451,6 @@
       + `${passes(r.passed || [])}${reply}<div class="routed-actions">${place}${slack}</div><div class="new-line sub new-why">${who(r)}</div></div>`;
   }
   function routedEntry(r) {
-    if (r.asked) return askedEntry(r);
     if (r.unplaced) return unplacedEntry(r);
     const to = r.moved || r.to;
     const words = r.moved ? 'Moved to' : r.placed ? 'Placed on' : to?.into ? 'Added to' : 'Routed to';
@@ -464,17 +463,7 @@
     return `<div class="new-entry" data-new="${esc(r.id)}">${quiet ? '' : rowActions(r.id)}${newMsg(r.text)}<div class="new-line sub${quiet ? '' : ' new-done'}">${newTime(r.at)} · ${line}</div>`
       + `${passedLines}<div class="new-line sub new-why">${who(r)}${esc(why)}</div></div>`;
   }
-  // An incoming board ask (router.mjs askedRows): a link to its entry on the answering board, then queued, or Answered
-  // linking the asking card, where the answer landed; a muted line names the asking board and card. Once answered it has
-  // the X, and both links dismiss it.
-  function askedEntry(r) {
-    const { from, to, answered } = r.asked;
-    const mark = answered ? ` ${dismissRow(r.id)}` : '';
-    const state = !answered ? counted('', 'queued', r.at, '') : answered.href ? `<a class="new-link" href="${esc(answered.href)}"${mark}>Answered</a>` : 'Answered';
-    return `<div class="new-entry" data-new="${esc(r.id)}">${answered ? rowActions(r.id) : ''}${newMsg(r.text)}<div class="new-line sub${answered ? ' new-done' : ''}">${newTime(r.at)} · <a class="new-link" href="${esc(to.href)}"${mark}>Asked <b>/${esc(to.route)}</b></a> · ${state}</div>`
-      + `<div class="new-line sub new-why">${esc(`/${from.route}${from.ref ? ` ${from.ref}` : ''} · board ask`)}</div></div>`;
-  }
-  // entries: newEntries, or {id, routed} for the hub's New rows (routed requests and board asks). label heads it, New on a board.
+  // entries: newEntries, or {id, routed} for the hub's New rows, the router's requests. label heads it, New on a board.
   // New is a lane's <details> (data-lane new). open: the lanes' remembered state (app-lanes.js), New's open by default.
   // words: the board search's (searchWords), which keep only the entries holding every word in their text or their card's
   // key, title or ticket, mark them, count them as x of y and open New when it holds a match.

@@ -31,7 +31,7 @@ const READS = Object.fromEntries(ROLES.reader.map((name) => {
 const OWN = {
   boards: { description: "Lists this hub's boards as \"<route>: <title>\": the routes the other tools and the resources' addresses take.", inputSchema: closed({}), read: true },
   file: {
-    description: "Files a new task from its words. The hub's router picks the board, as for any request naming none, and the Hub page's Routed section shows where and why; the task reads as an external session's, never the owner's.",
+    description: "Files a new task from its words. The hub's router picks the board, as for any request naming none, and the Hub page's New shows where and why; the task reads as an external session's, never the owner's.",
     inputSchema: closed({ text: { type: 'string', description: 'what the task asks for, in plain words' } }, ['text']),
     read: false,
   },
@@ -132,7 +132,7 @@ async function callTool({ boards, drain, linear, github }, name, input) {
     if (!text) return said('file needs the words of the task, as text', true);
     await queueRequest({ text, from: EXTERNAL_FROM });
     drain();
-    return said("handed to the hub's router, which is filing it now on the board it fits; the Hub page's Routed section shows where");
+    return said("handed to the hub's router, which is filing it now on the board it fits; the Hub page's New shows where");
   }
   const { route, ...rest } = input;
   let board;

@@ -1,5 +1,7 @@
 # The hub page has one New strip for routed requests and incoming asks
 
+Amended by [the hub page's New lists only the router's requests](2026-12-24-1220-the-hub-pages-new-lists-only-the-routers-requests.md): the strip lists no incoming ask, and the hub box is gone.
+
 The hub page's Routed section becomes **New**: the board's own New strip (`BoardUI.newStrip`), listing everything that
 arrived at the hub, newest first. A row source is a mapper in `hub/router.mjs routedRows`, drawn by one row kind in
 `ui-cards.js`, not a section of its own.

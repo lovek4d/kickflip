@@ -1,5 +1,7 @@
 # Owner taps wait for the host in the outbox
 
+Amended by [the hub page's New lists only the router's requests](2026-12-24-1220-the-hub-pages-new-lists-only-the-routers-requests.md): the hub page has no New task box, so no outbox, and `/_hub/route` takes no `sendId`.
+
 This supersedes the **Buttons that send wait** bullet of [a board out of reach keeps its copy or shows a landing](2026-11-06-0135-a-board-out-of-reach-keeps-its-copy-or-shows-a-landing.md), the waiting button of [a tap waits for the server to record it](2026-11-03-1850-a-tap-waits-for-the-server-to-record-it.md) for the taps listed below, and "There is no outbox" in [the hub's New task box files through the router](2026-11-16-0600-the-hubs-new-task-box-files-through-the-router.md). The rest of each stands.
 
 The owner (T-420, 11/15): "I think we should no longer block buttons like implement, discuss, etc., when the server is not connected because it will still just go into sending. We have an outbox mechanism now, so let's leave the buttons always enabled and simplify that." The owner picked "All taps through the outbox, hold gone", with "Maybe just use the new section for now for anything that doesn’t fit in a thread". Then: "How long will it wait in sending?"

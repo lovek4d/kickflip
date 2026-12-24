@@ -1,5 +1,7 @@
 # Composer drafts live on the server
 
+Amended by [the hub page's New lists only the router's requests](2026-12-24-1220-the-hub-pages-new-lists-only-the-routers-requests.md): the hub page has no New task box, so the hub keeps no draft.
+
 A thread reply's draft and the New task box's draft live on the server of the page they're on, one copy for every
 device: a board's in its `data/drafts.json`, the hub page's New task draft in the hub's own `data/drafts.json`. They used
 to live in each browser's local storage (`draft:<card key>`, `site:<route>:draft:ask`), so a reply begun on the phone

@@ -556,7 +556,7 @@
   // The line over a side page painted from its copy while the board can't be reached.
   const copyNote = (what, savedAt) => `<p class="note copy-note">Copy of ${esc(what)} as of ${since(savedAt)}. Read only.</p>`;
   // docs/adr/2026-11-16-1600-owner-taps-wait-for-the-host-in-the-outbox.md
-  // An outbox send (app-threads.js flush, app-questions-sheet.js flush, view-hub.js): send(signal) runs with an abort
+  // An outbox send (app-threads.js flush, app-questions-sheet.js flush): send(signal) runs with an abort
   // signal and gives up after SEND_LIMIT_MS, so a tap reads sending… at most that long. → send's promise, or a
   // rejection marked timedOut. A send that got no answer at all carries unreachable (claude.js send).
   // docs/adr/2026-11-30-2305-a-send-is-not-sent-only-once-the-board-holds-nothing-under-its-send-id.md: a send timed
@@ -576,7 +576,7 @@
     if (held && (e?.timedOut || e?.unreachable) && (await within(held).catch(() => false))) return null;
     throw e;
   });
-  // The check a sendWithin takes: the server's sent check at url (board server.mjs /api/sent, hub.mjs /_hub/api/sent).
+  // The check a sendWithin takes: the server's sent check at url (board server.mjs /api/sent).
   // → (signal) → whether the server holds the send.
   const heldAt = (url) => async (signal) => {
     const r = await fetch(url, { cache: 'no-store', signal });
