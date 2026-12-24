@@ -146,8 +146,29 @@ BoardView.part((B) => {
     if (after !== top) scrollByY(after - top);
     take(anchorNow());
   }
-  // Where the owner left the board, kept for its next mount in this page: the page's scroll and the box they were typing
-  // in, as it unmounts or at their last press outside the board, such as on a sidebar row, which takes the focus first.
+  // → the cards on screen, the top one first, each with its lane and how far below the screen's top it starts (less than
+  // none when it starts above); none at the board's own top, which a reload keeps as it is.
+  function cardsAtTop() {
+    if (scrollNow() <= 0) return [];
+    const { top } = screen();
+    return [...B.$$('details.item')].filter(onScreen).map((d) => ({ key: d.dataset.key, lane: laneOf(d), offset: topOf(d) - top }));
+  }
+  // Puts the first of those still in its lane back where it was, and holds it through any growth above or the page's
+  // live data, until the owner scrolls or presses; with none left, the scroll is left as it is.
+  function returnToCard(tops = []) {
+    for (const { key, lane, offset } of tops) {
+      const find = findCard(key, lane);
+      const card = find();
+      if (!card) continue;
+      const top = screen().top + offset;
+      scrollByY(topOf(card) - top);
+      pinned = { find, top };
+      take(pinned);
+      return;
+    }
+  }
+  // Where the owner left the board, kept for its next mount in this page or a reload: the page's scroll, the cards on
+  // screen and the box they were typing in, as it unmounts or at their last press outside the board, such as on a sidebar row, which takes the focus first.
   // The header's logo, which opens the sidebar, counts as outside.
   let held = null;
   B.on(document, 'pointerdown', (e) => {
@@ -157,10 +178,10 @@ BoardView.part((B) => {
   // A board left before its first render keeps the place it hadn't returned to yet.
   let place = B.place;
   B.keep(() => {
-    if (place) return { y: place.y, box: place.box };
+    if (place) return { y: place.y, tops: place.tops, reloaded: place.reloaded, box: place.box };
     const field = focusedField() || (held?.isConnected ? held : null);
     const selector = field && boxOf(field);
-    return { y: scrollNow(), box: selector ? { selector, selection: [field.selectionStart, field.selectionEnd, field.selectionDirection], top: field.scrollTop } : null };
+    return { y: scrollNow(), tops: cardsAtTop(), box: selector ? { selector, selection: [field.selectionStart, field.selectionEnd, field.selectionDirection], top: field.scrollTop } : null };
   });
   // The sheets open as the board unmounts, in stack order: a part registers its sheet with keepSheet(name, sheet, save,
   // reopen), save() → what it shows or null, reopen(that) opens it again, or leaves it shut when its subject has left the
@@ -181,6 +202,8 @@ BoardView.part((B) => {
     if (!p || linked) return;
     BoardUI.opening('stack', () => { for (const { name, state } of p.sheets || []) sheetParts.get(name)?.reopen(state); });
     if (column()) column().scrollTop = p.y; else scrollTo(0, p.y);
+    // After a reload the cards may have changed, so the place is a card's, the scroll above its fallback.
+    if (p.reloaded) returnToCard(p.tops);
     const box = p.box && $(p.box.selector);
     if (!box || box.closest('details:not([open])') || !matchMedia('(hover: hover) and (pointer: fine)').matches) return;
     box.focus({ preventScroll: true });

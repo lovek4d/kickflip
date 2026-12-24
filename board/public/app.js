@@ -17,9 +17,41 @@
 window.BoardView = (function () {
   const parts = [];
   const part = (fn) => { parts.push(fn); };
-  // route → what a board's view kept as it unmounted, which its next mount in this page reads as B.place. A reload
-  // starts with none.
+  // route → what a board's view kept as it unmounted, which its next mount in this page reads as B.place.
   const places = new Map();
+  // route → a mounted board's place as it is now.
+  const shown = new Map();
+  const collect = (keepers) => Object.assign({}, ...keepers.map((fn) => fn()));
+
+  // docs/adr/2026-12-24-0900-a-reload-keeps-the-open-cards-and-the-place.md
+  // A reload keeps each board's open cards and place: this tab's sessionStorage takes them as the page hides or goes (a
+  // phone drops a hidden page with no pagehide), marking the history entry, and a reload, or a load of a marked entry,
+  // seeds `places` from them. `reloaded` marks a seeded place, and `returns` the board the reload is of, whose address
+  // opens no card.
+  const RELOAD_KEY = 'boardPlaces';
+  const reloadKept = ({ openItems, lanes, threads, y, tops }) => ({ openItems, lanes, threads, y, tops });
+  function keepForReload() {
+    const out = {};
+    for (const [route, place] of places) out[route] = reloadKept(place);
+    for (const [route, now] of shown) out[route] = reloadKept(now());
+    try {
+      sessionStorage.setItem(RELOAD_KEY, JSON.stringify(out));
+      history.replaceState({ ...history.state, [RELOAD_KEY]: true }, '');
+    } catch { /* no storage: a reload starts fresh */ }
+  }
+  try {
+    // iOS reports its reload of a dropped page as `navigate`, keeping the entry's state.
+    const load = /** @type {PerformanceNavigationTiming | undefined} */ (performance.getEntriesByType('navigation')[0]);
+    if (history.state?.[RELOAD_KEY] || load?.type !== 'navigate') {
+      const here = location.pathname.replace(/^\/+|\/+$/g, '');
+      for (const [route, kept] of Object.entries(JSON.parse(sessionStorage.getItem(RELOAD_KEY) || '{}'))) places.set(route, { ...kept, reloaded: true, returns: route === here });
+      // The board puts its own scroll back once it draws; the browser's offset would land elsewhere, and on iOS leave
+      // the page unpainted (docs/adr/2026-11-06-1130-scroll-restore-is-off-only-for-the-update-reload.md).
+      if (places.has(here)) history.scrollRestoration = 'manual';
+    }
+  } catch { /* no navigation timing or storage: a fresh load */ }
+  globalThis.addEventListener?.('pagehide', keepForReload);
+  globalThis.document?.addEventListener?.('visibilitychange', () => { if (document.hidden) keepForReload(); });
 
   // Every board shares the hub's one origin, so each keeps its keys under site:<route>:. Thread drafts from before
   // drafts lived on the server (drafts.js) are per card and keep their own keys.
@@ -154,8 +186,9 @@ window.BoardView = (function () {
     // B.keep(fn): a part adds fn() → {…} to what the board keeps as it unmounts, read before any part's unmount step.
     const keepers = [];
     const keep = (fn) => { if (B.alive()) keepers.push(fn); };
-    // returning: Back or forward brought the owner to a board this page kept, so its address opens no card (readFragment).
-    Object.assign(B, { store, state, signal, streaming: opts.streaming || (() => false), pause: opts.pause, restart: opts.restart, away: opts.away, faults: opts.faults, place, keep, returning: Boolean(place && opts.popped) });
+    // returning: a reload, or Back or forward to a board this page kept, returns the owner to it, so its address opens
+    // no card (readFragment).
+    Object.assign(B, { store, state, signal, streaming: opts.streaming || (() => false), pause: opts.pause, restart: opts.restart, away: opts.away, faults: opts.faults, place, keep, returning: Boolean(place && (opts.popped || place.returns)) });
 
     function mount() {
       if (B.alive()) return;
@@ -170,10 +203,11 @@ window.BoardView = (function () {
       B.on(B.root, 'focusout', () => questionDrafts.flush());
       BoardDraftBox.onHide(B, () => questionDrafts.flush(true));
       for (const p of parts) p(B);
+      shown.set(B.route, () => collect(keepers));
       start(B);
     }
     function unmount() {
-      if (B.alive()) places.set(B.route, Object.assign({}, ...keepers.map((fn) => fn())));
+      if (B.alive()) { places.set(B.route, collect(keepers)); shown.delete(B.route); }
       keepers.length = 0;
       stop();
     }
@@ -319,6 +353,13 @@ window.BoardView = (function () {
     // A board this page left goes back to where the owner left it once it first renders, unless a fresh link, not Back,
     // names a card ([a board's view state lives in its place](docs/adr/2026-12-17-1815-a-boards-view-state-lives-in-its-place.md)).
     const returnToPlace = () => B.restorePlace({ linked: Boolean(pending) });
+    // A card left open that the board no longer holds, a Done card the archive took, is fetched back after a reload.
+    function reopenArchived() {
+      for (const key of state.openItems) {
+        if (state.board.items.some((i) => i.key === key)) continue;
+        B.fetchArchived(key).then((card) => { if (card && B.alive()) render(); }, () => {});
+      }
+    }
     // Every way to a card goes here: a link, a push, a pick in the pane or the search, and the address on load. Opens
     // card key, moved or not, and lands the page on it (app-core.js land), the address naming it; reply lands in its
     // thread's reply box. A card not on the board is a Done card the archive holds, fetched by its key and opened in
@@ -601,6 +642,7 @@ window.BoardView = (function () {
         loaded = true;
         runPending();
         pending = null;
+        if (B.place?.reloaded) reopenArchived();
       }
       B.site.syncBadge();
       B.saveCopySoon();

@@ -427,7 +427,7 @@ BoardView.part((B) => {
       else B.loadThread(key);
     } else {
       state.openItems.delete(key);
-      // Collapsing the card the URL selects drops its selectedCard, so a reload doesn't reopen it.
+      // Collapsing the card the URL selects drops its selectedCard, so a later load of the address doesn't reopen it.
       if (AppRouter.fragmentOf(location.hash).selectedCard === key) B.saveFragment({ selectedCard: null });
     }
   }, true);

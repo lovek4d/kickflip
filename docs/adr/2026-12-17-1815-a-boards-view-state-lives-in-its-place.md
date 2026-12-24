@@ -6,7 +6,8 @@ came back, so each new piece of view state was lost until someone noticed.
 
 **The rule: a board's view state lives in its place, and a switch never resets it.** View state is whatever the owner set
 on the board that its server doesn't hold. A part that holds some registers it with `B.keep` and seeds it from `B.place`
-(app.js); a sheet registers with `B.keepSheet` (app-core.js). Only the owner's own action or a reload ends it. A new piece
+(app.js); a sheet registers with `B.keepSheet` (app-core.js). Only the owner's own action or a reload ends it, the
+reload not ending what it keeps. A new piece
 of view state comes with a test that leaves the board and returns.
 
 - **Search, tag and Linked chain** come back with their bar or banner, and the archive's matches with them. A search left
@@ -24,7 +25,8 @@ of view state comes with a test that leaves the board and returns.
   nothing about the filter and don't scroll to the card. A fresh link, from a tap or a notification, still opens and lands
   on its card, and asks to reset the filters when they hide it. The shell tells the two apart by how the view was reached.
 
-A reload still starts fresh, but for what the board stores (lanes).
+A reload still starts fresh, but for what the board stores (lanes) and what
+[A reload keeps the open cards and the place](2026-12-24-0900-a-reload-keeps-the-open-cards-and-the-place.md) names.
 
 Storing the place in localStorage was rejected: a reload is the owner's way to start fresh, and a tab opened later would
 inherit another's search.
