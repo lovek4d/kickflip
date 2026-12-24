@@ -104,8 +104,7 @@ test('a failed Main’s retry is refused while it has no port and another board�
 test('a board first read after the hub’s start still has a dead hub’s leftover stopped', { skip }, async (t) => {
   const leftover = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { cwd: worktree, detached: true, stdio: 'ignore' });
   t.after(() => { try { process.kill(-leftover.pid, 'SIGKILL'); } catch {} });
-  setManager(tryManager({ now: () => clock, log() {}, run: listing([
-    { pid: leftover.pid, pgid: leftover.pid, command: `${process.execPath} -e setInterval(() => {}, 1000)`, cwd: worktree }]) }));
+  setManager(tryManager({ now: () => clock, log() {}, run: listing([{ pid: leftover.pid, cwd: worktree }]) }));
   write(file(), { kind: 'app', cards: {}, main: null, groups: [{ pgid: leftover.pid, key: 'w/A1', worktree }] });
   lock(t);
   await manager.initialize(manifest);

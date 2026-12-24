@@ -9,12 +9,12 @@ import * as store from './store.mjs';
 import { actorNow } from './actor.mjs';
 import { BoardError } from './checks.mjs';
 import { orchestratorDid } from './domain.mjs';
-import { stopRuns } from './headless.mjs';
 import { isBumped, pidLines, startsBy } from './runs.mjs';
 import { lengthWords } from './test-limits.mjs';
 import { BENCHMARK, holderOf, holdingTurn, lineLocked, markStopped, nameOf, placeEntry, runningNow, startNow, turnEnv, waitingEntry, waitingNow } from './turn-line.mjs';
 import { STOPPED, watchWords } from './words-watch.mjs';
 import { hubAudit, readAudit } from '../shared/audit.mjs';
+import { stopAll } from '../shared/process-tree.mjs';
 import { ps as livePs } from '../hub/live.mjs';
 
 /** @returns {never} */
@@ -43,7 +43,8 @@ async function taskOf(site, checkout) {
 
 const SIGNALS = /** @type {NodeJS.Signals[]} */ (['SIGINT', 'SIGTERM', 'SIGHUP']);
 // argv run in dir with this process's own output, in a process group of its own, which a stop, a signal to this process
-// or signal's abort ends. One word alone is a shell's line, so it can hold a pipe. → {code, began, ended}
+// or signal's abort ends. Whatever it started and left running is stopped as it ends (shared/process-tree.mjs), before
+// the turn is free. One word alone is a shell's line, so it can hold a pipe. → {code, began, ended}
 async function runCommand(argv, dir, turn, signal) {
   const [cmd, ...args] = argv.length === 1 ? ['/bin/sh', '-c', argv[0]] : argv;
   const began = Date.now();
@@ -54,7 +55,7 @@ async function runCommand(argv, dir, turn, signal) {
     child.once('exit', (code, by) => resolve(by ? 128 + os.constants.signals[by] : code));
   });
   const pass = (sent) => { try { process.kill(-child.pid, sent); } catch {} };
-  const stop = () => stopRuns([child.pid]);
+  const stop = () => stopAll([child.pid], { unread: (why) => console.error(`stopping the command: ${why}`) });
   for (const sent of SIGNALS) process.on(sent, pass);
   signal?.addEventListener('abort', stop);
   try {
@@ -63,8 +64,9 @@ async function runCommand(argv, dir, turn, signal) {
     const code = await ended;
     return { code, began, ended: Date.now() };
   } finally {
-    for (const sent of SIGNALS) process.off(sent, pass);
     signal?.removeEventListener('abort', stop);
+    if (child.pid) await stop();
+    for (const sent of SIGNALS) process.off(sent, pass);
   }
 }
 
@@ -161,8 +163,8 @@ const OWN_STOP = {
   build: ({ key }) => (key ? 'stop it with Kill on its task' : "stop it with Kill on the board's Build sheet"),
   restart: () => 'it restarts the hub once no land is landing and no build runs beside it',
 };
-// `turn stop --text <why>`: the holder's command ends with every process under it, and its task is told who and why.
-// runner is headless.mjs stopRuns'.
+// `turn stop --text <why>`: the holder's command ends with everything it started, and its task is told who and why.
+// runner is process-tree.mjs stopAll's.
 export async function stopHolder(why, runner = {}) {
   orchestratorOnly('turn stop');
   const holder = await lineLocked(() => {
@@ -178,7 +180,7 @@ export async function stopHolder(why, runner = {}) {
     markStopped(entry, { by: 'orchestrator', why });
     return entry;
   });
-  const processes = await stopRuns([holder.leader.pid], runner);
+  const processes = await stopAll([holder.leader.pid], runner);
   const words = `${orchestratorDid(nameOf(holder), 'stopped')}: ${why}`;
   await tell(holder, 'run-stopped', words);
   return { lines: [words, ...pidLines(processes)] };

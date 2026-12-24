@@ -367,7 +367,7 @@ import { launchAgent } from './agents.mjs';
 import { answerMcp, roles as mcpRoles } from './mcp.mjs';
 import { BOARD, OWNER, actorNow, asActor, mcpActor } from './actor.mjs';
 import { MARK_FILES, askedBy, createRebuildStats } from './rebuild-stats.mjs';
-import { BOARD_CLI, pidAlive, stopAgents, stopRuns } from './headless.mjs';
+import { BOARD_CLI, pidAlive, stopAgents, stopAll } from './headless.mjs';
 import { BoardError } from './checks.mjs';
 import { recordTap } from './record-tap.mjs';
 import { UNLOGGED_TAPS } from './unlogged-taps.mjs';
@@ -1506,7 +1506,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     for (const key of work.stop) {
       await markPaused(here, key);
       const agent = (await runs.launchedBuilds(here, key))[0];
-      const stopped = agent ? await stopRuns([agent.pid]) : [];
+      const stopped = agent ? await stopAll([agent.pid]) : [];
       logCall({ call: 'pause', key, result: 'hard stop', reason: 'Its builder reached no stopping point within 15 minutes of the pause.', inputs: { stopped: stopped.map((p) => p.pid) } });
     }
     if (work.ask.length || work.drop.length || work.stop.length) dataVersion++;

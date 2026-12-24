@@ -23,7 +23,8 @@ import { cardPRs, prKeyOf } from '../shared/card-prs.mjs';
 import { hubGate } from '../board/on-host.mjs';
 import { pipeUpgrade, refuse, refuseUpgrade, refusalLine } from './front-door.mjs';
 import { signedIn as ownerSignedIn, withoutOwnerCookie } from '../shared/owner-sign-in.mjs';
-import { endGroup, groupMembers, groupUp, inWorktree } from './try-group.mjs';
+import { stillRuns } from './try-group.mjs';
+import { stopAll } from '../shared/process-tree.mjs';
 import { probe } from './try-probe.mjs';
 import { isTryPort, readTryState } from './try-state.mjs';
 import { createTryPorts } from './try-ports.mjs';
@@ -127,11 +128,11 @@ export async function installWorktree(board, key, manifest, { run = execFileAsyn
   } catch { return ''; }
 }
 
-// run: the commands it runs (git, ps, lsof); grace: how long a stopped run's process group has after SIGTERM before
-// SIGKILL. tailnet: whether the tailnet is on (../shared/tailnet.mjs), read on each call; while it's off the adapter
-// serves no try port. relayPort(port): the port a run's relay listens on for its try port, that port itself. signedIn(req):
+// run: the commands it runs (git, lsof); ps and grace: ../shared/process-tree.mjs stopAll's.
+// tailnet: whether the tailnet is on (../shared/tailnet.mjs), read on each call; while it's off the adapter serves
+// no try port. relayPort(port): the port a run's relay listens on for its try port, that port itself. signedIn(req):
 // whether a request carries a signed-in device's cookie (../shared/owner-sign-in.mjs signedIn).
-export function createTryManager({ now = Date.now, answers = probe, lingers = probe, log = console.log, waiting = async () => null, event = appendEvent, gate = hubGate, run: exec = execFileAsync, grace = 4000, tailnet = () => tailnetOn(), relayPort = (port) => port, signedIn = (req) => ownerSignedIn(req), hubAddress = () => { try { return hubUrl(''); } catch { return localUrl(''); } } } = {}) {
+export function createTryManager({ now = Date.now, answers = probe, lingers = probe, log = console.log, waiting = async () => null, event = appendEvent, gate = hubGate, run: exec = execFileAsync, ps = undefined, grace = 4000, tailnet = () => tailnetOn(), relayPort = (port) => port, signedIn = (req) => ownerSignedIn(req), hubAddress = () => { try { return hubUrl(''); } catch { return localUrl(''); } } } = {}) {
   const git = gitBy(exec);
   const boards = new Map();
   const runs = new Map();
@@ -234,23 +235,21 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     if (!state.groups.length) delete state.groups;
     persist(run.board);
   }
-  // Stops each recorded group still running its script: a leftover of a hub that died before it stopped its tries.
+  const stopScript = (pid, board, key) => stopAll([pid], { grace, ps, unread: (why) => log(`build /${board.route} ${key}: ${why}`) });
+  // Stops what runs of each recorded build: a leftover of a hub that died before it stopped its tries.
   async function sweepGroups(board) {
     const { state } = stateOf(board);
     const recorded = state.groups || [];
     delete state.groups;
     persist(board);
     for (const group of recorded) {
-      if (!groupUp(group.pgid)) continue;
-      let members = [];
-      try { members = await groupMembers(group.pgid, exec); } catch (e) { log(`try startup sweep: could not read group ${group.pgid}: ${e.message}`); }
-      if (!members.some((member) => inWorktree(member, group.worktree))) continue;
-      await endGroup(group.pgid, grace);
+      if (!await stillRuns(group, { run: exec, ps }).catch((e) => log(`try startup sweep: pgid ${group.pgid}: ${e.message}`))) continue;
+      await stopScript(group.pgid, board, group.key);
       log(`stopped leftover try /${board.route} ${group.key} (pgid ${group.pgid})`);
       await checkQuiet(board, group.key, group.port);
     }
   }
-  // After a stop, a port that still answers is a server outside the stopped group: a red fault on the card, else the log.
+  // After a stop, a port that still answers is a server the stop couldn't find: a red fault on the card, else the log.
   async function checkQuiet(board, key, port) {
     if (!port || !await lingers(port)) return;
     if (isCard(key)) await appendStatus(board.dir, key, 'port-left', { port }).catch((e) => log(`build /${board.route} ${key}: ${e.message}`));
@@ -397,7 +396,7 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
   function terminate(run) {
     if (!run.child) return run.left.abort();
     if (run.ending) return run.ending;
-    run.ending = endGroup(run.child.pid, grace);
+    run.ending = stopScript(run.child.pid, run.board, run.key);
     return run.ending;
   }
   async function halt(run, keepPort = false) {

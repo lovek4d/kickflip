@@ -1,11 +1,11 @@
-// A worktree's or checkout's test runs: the node test runner or the repo's test script, in a process group cut off at
+// A worktree's or checkout's test runs: the node test runner or the repo's test script, cut off with all it started at
 // its limit, the rerun of failing files on the base, the host's turns and busy wait, and passTests' verdict, for lands
 // (land.mjs), hand-backs (finish.mjs), `board.mjs test` (commands.mjs) and the nightly suite (hub/nightly-suite.mjs).
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { randomUUID } from 'node:crypto';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { BoardError, landRefusal } from './checks.mjs';
@@ -13,6 +13,7 @@ import { readTestsNormalPriority } from '../shared/hub-settings.mjs';
 import { nodeBin } from '../bin/install.mjs';
 import { affectedTests, checkTests, ownTests } from './affected.mjs';
 import { sweepOrphanChromes } from '../shared/chrome.mjs';
+import { stopAll } from '../shared/process-tree.mjs';
 import { deadRunDirs, hostTmpEnv, isDeadRunDir, makeRunDir } from '../shared/run-dir.mjs';
 import { readMachineState } from '../shared/machine-gate.mjs';
 import { besideTheLine, holdingTurn, turnEnv } from './turn-line.mjs';
@@ -53,7 +54,7 @@ const EXIT_WITH_STARTER = path.join(path.dirname(fileURLToPath(import.meta.url))
 // exits once the run's starter is gone (exit-with-starter.cjs).
 export const testArgs = (testLimit, files) => ['--test', `--require=${EXIT_WITH_STARTER}`, `--require=${TEST_FILE_TIMES}`, '--test-reporter=tap', `--test-concurrency=${testConcurrency()}`, `--test-timeout=${testLimit}`, ...files];
 
-// The worktree's tests, as a promise, at Hub settings' Test Suites priority (inGroup): files, repo-relative, else every
+// The worktree's tests, as a promise, at Hub settings' Test Suites priority (startRun): files, repo-relative, else every
 // *.test.mjs file in it, testConcurrency() of them at once. NODE_TEST_CONTEXT is dropped, since a run started from inside a test would otherwise report to that test's runner instead of exiting with its own result. KICKFLIP_TAILSCALE is a failing
 // stub, so a test's hub never reaches the host's Tailscale; a test with its own stub names it. The runner and every node
 // process of the run exit once this process is gone, the runner by testArgs and the rest by exit-with-run.mjs. Each test fails once it runs past
@@ -61,11 +62,11 @@ export const testArgs = (testLimit, files) => ['--test', `--require=${EXIT_WITH_
 // tests it is in, what holds it open and the commands it waits on, whether a handle its tests left holds it open, a
 // child it awaits runs on, or it is stuck before its tests start, which testLimit never bounds
 // (docs/adr/2026-11-19-2330-a-test-file-still-running-past-its-limit-fails-by-name.md). watch, when given, holds the
-// whole run to its repo's time limit (test-watch.mjs). A run it stops has its process group killed, so a hung file's
-// child dies with it, and → {hung: {after, why, files}} naming the files still running, with the partial output and
+// whole run to its repo's time limit (test-watch.mjs). A run it stops is killed with everything it started, so a
+// hung file's child dies with it, and → {hung: {after, why, files}} naming the files still running, with the partial output and
 // those processes saved to the log (docs/adr/2026-11-05-0725-land-suites-run-side-by-side-under-a-time-limit.md). One
 // watch's signal stops throws the signal's reason instead, with no result reported and no log.
-// Whatever the run's tests left running in its process group is killed as the run exits, headless Chromes its files
+// Whatever the run's tests left running is killed as the run exits, headless Chromes its files
 // left behind are swept at its end, and those of runs that were killed at its start (docs/adr/2026-11-22-2350-a-test-files-headless-chrome-ends-with-it.md),
 // and the temp folder its TMPDIR names is removed.
 /** @param {string} dir @param {{files?: string[], testLimit?: number, fileLimit?: number, watch?: import('./test-watch.mjs').Watch, report?: any, every?: number, env?: any}} [opts] @returns {Promise<any>} */
@@ -94,7 +95,7 @@ export function nodeTests(dir, { files: chosen, testLimit = 5 * 60 * 1000, fileL
   const env = { ...rest, TMPDIR: tmp, KICKFLIP_TAILSCALE: '/usr/bin/false', KICKFLIP_TEST_RUN: String(process.pid), KICKFLIP_TEST_FILE_LIMIT: String(fileLimit), KICKFLIP_TEST_TIMES: path.join(tmp, TIMES_FILE), NODE_OPTIONS: options, ...added };
   let ended = null;
   const timed = () => ended ?? fileTimes(path.join(tmp, TIMES_FILE), dir);
-  const run = inGroup([nodeBin(), ...testArgs(testLimit, files)], { cwd: dir, env, watch, running: () => timed().running, times: () => timed().times });
+  const run = startRun([nodeBin(), ...testArgs(testLimit, files)], { cwd: dir, env, watch, running: () => timed().running, times: () => timed().times });
   return run.closed.then(async ({ status, signal }) => {
     ended = timed();
     await sweepOrphanChromes([tmp]).catch(() => {});
@@ -111,7 +112,7 @@ export function nodeTests(dir, { files: chosen, testLimit = 5 * 60 * 1000, fileL
     if (result.ok) return result;
     Object.assign(result, saveLog(stdout + stderr, left, 'tap'));
     // The runner's own args name every file, so only its children's name the files still running.
-    const children = left?.filter((line) => Number(line.split(/\s+/)[1]) !== run.pid);
+    const children = left?.filter((line) => Number.parseInt(line, 10) !== run.pid);
     if (left) result.hung = { ...watch.stopped(), files: files.filter((f) => children.some((p) => p.includes(f))).map((f) => path.relative(dir, f)) };
     result.failures = failed.map((f) => f.text);
     // The test files holding a failing test, by the location the runner reports for it, each with its failures' keys.
@@ -150,36 +151,37 @@ function fileTimes(file, dir) {
 }
 const minutes = (seconds) => `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
 
-// SIGKILL to the process group pgid. macOS answers EPERM, not ESRCH, for a group whose processes have all died but
-// aren't yet reaped, so both mean the group is already gone.
-export function killGroup(pgid) {
-  try { process.kill(-pgid, 'SIGKILL'); } catch (e) { if (e.code !== 'ESRCH' && e.code !== 'EPERM') throw e; }
-}
-
-// A test run's argv run at Hub settings' Test Suites priority (background.mjs testSuiteArgv) in dir, in a process group
-// of its own, killed with its group as it exits, and with whatever of the group still runs when watch stops the run
-// (test-watch.mjs), which is given what running() still runs and the seconds times() of its test files.
+// A test run's argv run at Hub settings' Test Suites priority (background.mjs testSuiteArgv) in dir. Everything it
+// started (shared/process-tree.mjs) is killed as it exits, or when watch stops the run (test-watch.mjs), which is given
+// what running() still runs and the seconds times() of its test files.
 // → {pid, stdout, stderr, both, left, closed}: the output so far, stdout and stderr each and both as they came; left,
-// null unless the run was stopped, the group's processes then; closed, a promise of {status, signal}.
+// null unless the run was stopped, the processes killed then, each its pid and command; closed, a promise of {status,
+// signal} once nothing of the run is left.
 /** @param {string[]} argv @param {{cwd: string, env: any, watch?: import('./test-watch.mjs').Watch, running: () => string[], times?: () => Record<string, number>}} opts */
-function inGroup(argv, { cwd, env, watch, running, times = () => ({}) }) {
+function startRun(argv, { cwd, env, watch, running, times = () => ({}) }) {
   const [wrapper, ...wrapped] = testSuiteArgv(argv, { normal: readTestsNormalPriority(), atLaunchPriority: process.env.KICKFLIP_TEST_AT_LAUNCH_PRIORITY === '1' });
   const child = spawn(wrapper, wrapped, { cwd, env: { ...env, ...turnEnv() }, detached: true });
-  child.once('exit', () => killGroup(child.pid));
+  const killAll = () => stopAll([child.pid], { grace: 0, unread: (why) => console.error(`ending a test run: ${why}`) });
+  let swept, cut;
+  child.once('exit', () => { swept = killAll(); });
+  /** @type {{pid: number, stdout: string, stderr: string, both: string, left: string[] | null, closed?: Promise<{status: number, signal: string}>}} */
   const run = { pid: child.pid, stdout: '', stderr: '', both: '', left: null };
   let ended = false;
   child.stdout.setEncoding('utf8').on('data', (d) => { run.stdout += d; run.both += d; });
   child.stderr.setEncoding('utf8').on('data', (d) => { run.stderr += d; run.both += d; });
   const stop = () => {
     if (ended) return;
-    run.left = spawnSync('ps', ['-A', '-o', 'pgid=,pid=,args='], { encoding: 'utf8' }).stdout.split('\n')
-      .filter((line) => Number(line.trim().split(/\s+/)[0]) === child.pid).map((line) => line.trim());
-    if (run.left.length) killGroup(child.pid);
-    // A process outside the group can still hold the output pipes open.
+    run.left = [];
+    cut = killAll().then((killed) => { run.left = killed.map((p) => `${p.pid} ${p.args}`); });
+    // A daemon, which left the run's session and lost its parent, can still hold the output pipes open.
     const release = () => { child.stdout.destroy(); child.stderr.destroy(); };
     if (child.exitCode === null && child.signalCode === null) child.once('exit', release); else release();
   };
-  run.closed = new Promise((resolve) => child.on('close', (status, signal) => { ended = true; resolve({ status, signal }); }));
+  run.closed = new Promise((resolve) => child.on('close', async (status, signal) => {
+    ended = true;
+    await Promise.all([swept, cut]);
+    resolve({ status, signal });
+  }));
   watch?.attach({ stop, output: () => run.both, running, times });
   return run;
 }
@@ -241,7 +243,7 @@ export async function commandTests(dir, { argv, shown, watch, report }) {
   const began = Date.now();
   await report?.start(shown);
   const { NODE_TEST_CONTEXT: _, ...env } = process.env;
-  const run = inGroup(argv, { cwd: dir, env: hostTmpEnv(env), watch, running: () => [shown] });
+  const run = startRun(argv, { cwd: dir, env: hostTmpEnv(env), watch, running: () => [shown] });
   const { status, signal } = await run.closed;
   watch?.signal?.throwIfAborted();
   const printed = run.both.split('\n').map((line) => line.trimEnd()).filter(Boolean);

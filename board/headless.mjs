@@ -8,12 +8,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { launchAgent } from './agents.mjs';
-import { processStarts, ps } from '../hub/live.mjs';
+import { processStarts } from '../hub/live.mjs';
 import { boardAt } from '../hub/boards.mjs';
 import { readHubRules } from '../hub/rules.mjs';
 import { baseRef, builderRepo } from './worktree.mjs';
 import { git } from './git.mjs';
-import { BoardError } from './checks.mjs';
+import { pidAlive, stopAll } from '../shared/process-tree.mjs';
 import { claimed, claimLaunch, claimOf, release, releaseLaunched as releaseClaim } from '../shared/launch-claim.mjs';
 import { appendHoldEnd, appendStatus, loadItem } from './cards.mjs';
 import { readBoardRules } from './settings.mjs';
@@ -28,6 +28,8 @@ import { launchEnded } from './start-turn.mjs';
 import { takeoverFacts } from './takeover.mjs';
 import { buildersCommands } from './brief-commands.mjs';
 import { adapterOf, logName, logsDir, resumes, sessionId, sessionState, skillsOf } from '../shared/run-log.mjs';
+
+export { pidAlive, stopAll };
 
 export const BOARD_CLI = fileURLToPath(new URL('./bin/board.mjs', import.meta.url));
 
@@ -57,47 +59,12 @@ export function hasBuilder(runs, { starts = processStarts } = {}) {
   return runs.some((r) => !r.pid || agentMayRun(r, { starts }));
 }
 
-// Stops the agents launchBuilder started (launchedAgents): SIGTERM to each agent's process group (it leads its own, so
-// its children go too), SIGKILL after killAfter ms. → how many it signalled.
-export function stopAgents(agents, { starts = processStarts, kill = (pid, sig) => process.kill(-pid, sig), killAfter = 5000 } = {}) {
-  const mine = launchedAgents(agents, { starts });
-  for (const { pid } of mine) {
-    try { kill(pid, 'SIGTERM'); } catch { continue; }
-    setTimeout(() => { try { kill(pid, 'SIGKILL'); } catch {} }, killAfter).unref();
-  }
-  return mine.length;
+// Stops the agents launchBuilder started (launchedAgents), each with everything it started (shared/process-tree.mjs).
+/** @param {{pid: number | null, at: string | null}[]} agents */
+export async function stopAgents(agents, { starts = processStarts, stop = stopAll } = {}) {
+  const mine = launchedAgents(agents, { starts }).map((a) => a.pid);
+  if (mine.length) await stop(mine, { unread: (why) => console.error(`stopping agent ${mine.join(', ')}: ${why}`) });
 }
-
-// docs/adr/2026-11-05-1809-the-orchestrator-stops-the-boards-own-runs.md
-// Stops the runs whose processes lead the process groups leaders, with every process under them: each group holding a
-// leader's process or one descended from it, so a land's suite, which runs detached in a group of its own, goes too.
-// SIGTERM to each group, then SIGKILL to what still runs after grace ms. ps reads the process table (live.mjs ps by
-// default). → the processes it stopped, each {pid, args}.
-export async function stopRuns(leaders, { grace = 5000, ps: ask = ps } = {}) {
-  const psArgs = ['-A', '-o', 'pid=,ppid=,pgid=,args='];
-  // A loaded Mac can outlast ps's timeout once; the retry is the second try before it refuses.
-  const table = ask(psArgs) ?? ask(psArgs);
-  if (table === null) throw new BoardError('ps gave no answer, so nothing was stopped; run it again');
-  const rows = table.split('\n').map((l) => /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(.*)$/.exec(l)).filter(Boolean)
-    .map(([, pid, ppid, pgid, args]) => ({ pid: Number(pid), ppid: Number(ppid), pgid: Number(pgid), args }));
-  const members = new Set(rows.filter((r) => leaders.includes(r.pgid)).map((r) => r.pid));
-  for (let grew = true; grew;) {
-    grew = false;
-    for (const r of rows) if (!members.has(r.pid) && members.has(r.ppid)) { members.add(r.pid); grew = true; }
-  }
-  // Never this process's own group, nor init's: a group of 1 would be every process.
-  const own = rows.find((r) => r.pid === process.pid)?.pgid;
-  const stopped = rows.filter((r) => members.has(r.pid) && r.pgid > 1 && r.pgid !== own);
-  const groups = [...new Set(stopped.map((r) => r.pgid))];
-  const signal = (sig) => { for (const g of groups) try { process.kill(-g, sig); } catch {} };
-  signal('SIGTERM');
-  const deadline = Date.now() + grace;
-  while (stopped.some((r) => pidAlive(r.pid)) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50));
-  if (stopped.some((r) => pidAlive(r.pid))) signal('SIGKILL');
-  return stopped.map(({ pid, args }) => ({ pid, args }));
-}
-
-export const pidAlive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
 
 // A new run's log (run-log.mjs logName).
 const logFile = (id, role) => path.join(logsDir(), logName(role, id));
@@ -172,7 +139,7 @@ async function launchClaimed(site, key, agent, label, launch, { tells = null, ..
       await recordSession(site, key, args.resume ?? null, pid, agent, path.basename(args.log));
       if (!await ended()) return true;
     }
-    await stopRuns([pid]);
+    await stopAll([pid]);
     return false;
   };
   let atSpawn = Promise.resolve(true);

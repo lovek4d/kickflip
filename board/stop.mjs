@@ -1,16 +1,15 @@
 // docs/adr/2026-11-05-1809-the-orchestrator-stops-the-boards-own-runs.md
 // The orchestrator's stops of a card, so its session never needs a raw kill: `builder stop` stops the card's
 // board-launched run, `item stall` stops it and flags the card stalled, and `land stop` stops the card's land, each with
-// every process under it, a detached suite too (headless.mjs stopRuns). The first two end a rebase or CI fix run's
+// everything it started, a detached suite too (process-tree.mjs stopAll). The first two end a rebase or CI fix run's
 // hand-back with it, which tests and pushes in a process of its own
 // ([A stop ends the card's hand-back too](../docs/adr/2026-12-22-1330-a-stop-ends-the-cards-hand-back-too.md)). Each marks the card so
 // nothing relaunches the run, writes the stop's words (domain.mjs stoppedWords) as a thread line, and says what it
 // stopped. A bump moves the card's queued lands first (land-queue.mjs moveQueuedLand). Each stop takes runner {ps, grace}:
-// the ps that reads the process table (live.mjs ps by default) and the grace headless.mjs stopRuns gives a stopped
-// process before SIGKILL.
+// the ps that reads the process table, and the grace stopAll gives a stopped process before SIGKILL.
 import { BoardError } from './checks.mjs';
 import { cardName, appendMessage, appendStatus } from './cards.mjs';
-import { landerSession, stopRuns } from './headless.mjs';
+import { landerSession } from './headless.mjs';
 import { bumpCard, isLanding, launchedBuilds, markStalled, pidLines, startsBy, stopHeldMerge } from './runs.mjs';
 import { boardLaunched, endStart, markStopped, openRecords } from './start-turn.mjs';
 import { builds } from './agent-kinds.mjs';
@@ -19,6 +18,7 @@ import { clearStoppedLand, handBacks, runningLand } from './land-marker.mjs';
 import { landTo, settledLand, settleLand } from './land-moves.mjs';
 import { orchestratorDid, stoppedWords } from './domain.mjs';
 import { ps as livePs } from '../hub/live.mjs';
+import { stopAll } from '../shared/process-tree.mjs';
 
 const fail = (msg) => { throw new BoardError(msg); };
 
@@ -29,7 +29,7 @@ const stoppedLines = (ref, words, stopped) => [`${ref}: ${words}`, ...pidLines(s
 // What a stop's words add when it ended a hand-back: a push it had sent by then stays on the pull request.
 const HAND_BACK_WORDS = ', with its tests and push; a push already sent stays sent';
 
-// The processes of card's hand-backs, each leading its lander's group (lander.mjs), so stopRuns takes them as it takes an
+// The processes of card's hand-backs, each leading its lander's group (lander.mjs), so stopAll takes them as it takes an
 // agent. A pid since reused started after its mark.
 function handBackPids(ref, runner) {
   const marks = handBacks(ref);
@@ -39,11 +39,11 @@ function handBackPids(ref, runner) {
 }
 
 // docs/adr/2026-11-05-1809-the-orchestrator-stops-the-boards-own-runs.md
-// Marks the card's run (build or land) stopped, so nothing relaunches it, stops the processes leading leaders with every
-// process under them (headless.mjs stopRuns), and writes words as a thread line. → the processes it stopped
+// Marks the card's run (build or land) stopped, so nothing relaunches it, stops the processes leading leaders with
+// everything they started (process-tree.mjs stopAll), and writes words as a thread line. → the processes it stopped
 async function stopProcess(site, key, run, leaders, runner, words = stoppedWords(run)) {
   await markStopped(site, key, run);
-  const processes = await stopRuns(leaders, runner);
+  const processes = await stopAll(leaders, runner);
   await settleLand(site, key);
   await appendStatus(site, key, 'run-stopped', { words });
   return processes;
@@ -63,8 +63,8 @@ async function refuseIdle(site, key, ref) {
 // The orchestrator's `builder stop`: the card's board-launched builder, lander or rebase run stops with every process
 // under it, and its hand-back, marked so nothing relaunches it, with the stop's words as a thread line. A build whose
 // builder hasn't run yet ends where its start is, and one waiting to resume loses its mark (start-turn.mjs endStart),
-// and a lander's session that hasn't checked in stops with its land failed. runner {ps, grace} is headless.mjs
-// stopRuns'. → {lines}
+// and a lander's session that hasn't checked in stops with its land failed. runner {ps, grace} is
+// process-tree.mjs stopAll's. → {lines}
 export async function stopBuild(site, key, runner = {}) {
   const ref = await cardName(site, key);
   const handing = handBackPids(ref, runner);
@@ -107,7 +107,7 @@ export async function stallCard(site, key, reason, runner = {}) {
   const lander = agent || handing.length ? null : await landerSession(site, key);
   const leaders = [...(agent ? [agent.pid] : []), ...handing];
   const land = runningLand(ref);
-  const processes = leaders.length ? await stopRuns(leaders, runner)
+  const processes = leaders.length ? await stopAll(leaders, runner)
     : lander ? await stopLandProcess(site, key, { pid: lander }, runner)
     : land && !land.merge && startedAs(land, runner) && pgidOf(land.pid, runner) === land.pid ? await stopLandProcess(site, key, land, runner) : [];
   clearStoppedLand(ref, processes.map((p) => p.pid));
@@ -125,7 +125,7 @@ const startedAs = (land, runner) => startsBy(runner)([land.pid])?.get(land.pid) 
 // finds it stopped and lands it again. → the processes it stopped
 async function stopLandProcess(site, key, land, runner) {
   await landTo(site, key, 'failed', { reason: 'its land was stopped' });
-  return stopRuns([land.pid], runner);
+  return stopAll([land.pid], runner);
 }
 
 // The land pass's land process stops, its land failed until the orchestrator restarts it; a land run by the card's
@@ -142,7 +142,7 @@ export async function stopLand(site, key, runner = {}) {
   if (agent) processes = await stopProcess(site, key, 'land', [agent.pid], runner);
   else if (land.merge && group === land.pid) {
     await stopHeldMerge(site, key);
-    processes = await stopRuns([land.pid], runner);
+    processes = await stopAll([land.pid], runner);
     await settleLand(site, key);
     await appendStatus(site, key, 'run-stopped', { words: stoppedWords('land') });
   } else if (group === land.pid) {

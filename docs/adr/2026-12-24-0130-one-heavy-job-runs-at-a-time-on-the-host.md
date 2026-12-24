@@ -58,3 +58,6 @@ each ran beside a land's tests, so the suites went past their time limits and th
 Considered: a guard that refuses a heavy command outside a turn (it would have to read meaning out of a command's text),
 a script of our own for benchmarks (`--quiet` is enough), and letting the owner's tap stop the holder (it throws away a
 suite's minutes to save a wait that is shown).
+
+Amended by [one way to stop everything a run started](2026-12-24-1210-one-way-to-stop-everything-a-run-started.md): a
+`turn` command that ends by itself has whatever it left running stopped before the turn is free.

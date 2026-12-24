@@ -188,23 +188,24 @@ test('a suite that passes resolves with its counts and saves no log', async (t) 
   assert.equal(fs.existsSync(path.join(dir, '.claude', 'kickflip', 'logs')), false);
 });
 
-test('a child a passing test left running is killed as the run exits', async (t) => {
+// [One way to stop everything a run started](../docs/adr/2026-12-24-1210-one-way-to-stop-everything-a-run-started.md)
+test('a child a passing test left running is gone once the run has ended, one in a process group of its own too', async (t) => {
   const dir = home(t);
   const tree = path.join(dir, 'tree');
   fs.mkdirSync(tree);
   const pidFile = path.join(dir, 'child.pid');
+  // perl makes the group, as Xcode's compiler makes its own, and sleep is no node process, so only the run's end stops it.
   fs.writeFileSync(path.join(tree, 'leaves.test.mjs'), `import test from 'node:test';
 import fs from 'node:fs';
 import { spawn } from 'node:child_process';
-test('leaves a child running', () => {
-  const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
-  child.unref();
-  fs.writeFileSync(${JSON.stringify(pidFile)}, String(child.pid));
+test('leaves children running', () => {
+  const children = [spawn('sleep', ['600'], { stdio: 'ignore' }), spawn('perl', ['-e', 'setpgrp(0, 0); exec @ARGV', 'sleep', '600'], { stdio: 'ignore' })];
+  for (const child of children) child.unref();
+  fs.writeFileSync(${JSON.stringify(pidFile)}, children.map((child) => child.pid).join(' '));
 });
 `);
   assert.deepEqual(await nodeTests(tree), { ok: true, pass: 1, fail: 0 });
-  const child = Number(fs.readFileSync(pidFile, 'utf8'));
-  await until(() => !alive(child), 'the child the test left never died');
+  assert.deepEqual(fs.readFileSync(pidFile, 'utf8').split(' ').map(Number).filter(alive), []);
 });
 
 test("a suite's tests get a failing tailscale stub, so no hub they start reaches the host's Tailscale", async (t) => {

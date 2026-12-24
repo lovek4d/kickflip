@@ -9,7 +9,6 @@ import { once } from 'node:events';
 import readline from 'node:readline';
 import { home, at, site, write, read, lines, board } from './board-fixture.mjs';
 import { eventLog, fakePs, until } from '../shared/test-helpers.mjs';
-import { stopRuns } from './headless.mjs';
 import { reviveBuilders } from './runs.mjs';
 import { holdingLandLock, moveQueuedLand, landQueue } from './land-queue.mjs';
 import { buildBoard, stoppedWords } from './domain.mjs';
@@ -71,47 +70,6 @@ async function cli(...args) {
     for (const [name, value] of Object.entries(env)) if (value === undefined) delete process.env[name]; else process.env[name] = value;
   }
 }
-
-test('stopRuns stops each run with every process group under it, a detached suite too, and names what it stopped', async (t) => {
-  const run = await fakeRun(t, { nested: true });
-  const stopped = await stopRuns([run.root], { ps, grace: Infinity });
-  assert.deepEqual(new Set(stopped.map((p) => p.pid)), new Set([run.root, run.land, run.suite]));
-  assert.ok(stopped.every((p) => typeof p.args === 'string' && p.args.length));
-  assert.ok(![run.root, run.land, run.suite].some(alive), 'the run, its land and its suite are gone');
-});
-
-// This file's ps, giving no answer for its first `failures` calls. → {ask: the ps, calls(): how many it took}
-function silentPs(failures) {
-  let calls = 0;
-  return { ask: (argv) => (++calls <= failures ? null : ps(argv)), calls: () => calls };
-}
-
-test('stopRuns asks ps again once when it gives no answer, and stops the run on the second', async (t) => {
-  const run = await fakeRun(t, { nested: true });
-  const silent = silentPs(1);
-  const stopped = await stopRuns([run.root], { ps: silent.ask, grace: Infinity });
-  assert.equal(silent.calls(), 2);
-  assert.ok(stopped.some((p) => p.pid === run.root));
-  assert.ok(![run.land, run.suite].some(alive), 'the land and its suite are gone');
-});
-
-test('stopRuns refuses, stopping nothing, when ps gives no answer twice', async (t) => {
-  const run = await fakeRun(t, { nested: true });
-  const silent = silentPs(2);
-  await assert.rejects(stopRuns([run.root], { ps: silent.ask }), /ps gave no answer, so nothing was stopped/);
-  assert.equal(silent.calls(), 2);
-  assert.ok(alive(run.root) && alive(run.land) && alive(run.suite));
-});
-
-test('stopRuns kills what ignores the stop once the grace period ends', async (t) => {
-  const stubborn = spawn(process.execPath, ['-e', "process.on('SIGTERM', () => {}); console.log('ignoring'); setInterval(() => {}, 1000)"], { detached: true, stdio: ['ignore', 'pipe', 'ignore'] });
-  t.after(() => { try { process.kill(stubborn.pid, 'SIGKILL'); } catch {} });
-  // The stop comes once the process says it ignores SIGTERM, not after a fixed delay a loaded host can outlast.
-  await new Promise((resolve) => stubborn.stdout.once('data', resolve));
-  const gone = new Promise((resolve) => stubborn.once('exit', (code, signal) => resolve(signal)));
-  await stopRuns([stubborn.pid], { ps: fakePs([{ pid: stubborn.pid, ppid: process.pid, pgid: stubborn.pid, args: 'node -e', start: 0 }]), grace: 300 });
-  assert.equal(await gone, 'SIGKILL');
-});
 
 test("the orchestrator's builder stop stops the card's headless builder with everything under it, marks its record, and says so in the status word's own words", async (t) => {
   const run = await fakeRun(t, { nested: true });

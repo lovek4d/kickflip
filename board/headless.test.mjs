@@ -1581,17 +1581,20 @@ test('a build whose builder fails to launch goes back to Todo with the reason, a
 });
 
 // docs/adr/2026-11-05-0900-done-and-hold-stop-the-cards-headless-builder.md
-test('stopAgents signals only the agents whose process started when their session was recorded, then kills what lingers', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+test('stopAgents stops only the agents whose process started when their session was recorded, each with what it started', async (t) => {
   const at = '2026-11-05T10:00:00.000Z';
-  const sent = [];
   const starts = (pids) => new Map(pids.map((p) => [p, p === 3 ? Date.parse('2026-11-01T00:00:00Z') : Date.parse(at) - 5000]));
-  const n = stopAgents([{ pid: 1, at }, { pid: 2, at }, { pid: 3, at }, { pid: null, at: null }], { starts, kill: (pid, sig) => sent.push([pid, sig]), killAfter: 10 });
-  assert.equal(n, 2, 'pid 3 started long before the session, so it is a reused pid; the record with no pid only closes');
-  assert.deepEqual(sent, [[1, 'SIGTERM'], [2, 'SIGTERM']]);
-  t.mock.timers.tick(10);
-  assert.deepEqual(sent.slice(2), [[1, 'SIGKILL'], [2, 'SIGKILL']]);
-  assert.equal(stopAgents([{ pid: 9, at }], { starts: () => null, kill: () => assert.fail('ps gave no answer') }), 0);
+  const asked = [];
+  await stopAgents([{ pid: 1, at }, { pid: 2, at }, { pid: 3, at }, { pid: null, at: null }], { starts, stop: async (leaders) => { asked.push(leaders); return []; } });
+  assert.deepEqual(asked, [[1, 2]], 'pid 3 started long before the session, so it is a reused pid; the record with no pid only closes');
+  await stopAgents([{ pid: 9, at }], { starts: () => null, stop: () => assert.fail('ps gave no answer') });
+
+  // An agent's shell command, in a session of its own as Claude Code gives it.
+  const agent = spawn(process.execPath, ['-e', "const c = require('node:child_process').spawn('sleep', ['600'], { detached: true, stdio: 'ignore' }); console.log(c.pid); setInterval(() => {}, 1000)"], { detached: true, stdio: ['ignore', 'pipe', 'ignore'] });
+  t.after(() => { try { process.kill(-agent.pid, 'SIGKILL'); } catch {} });
+  const command = await new Promise((resolve) => agent.stdout.once('data', (d) => resolve(Number(d))));
+  await stopAgents([{ pid: agent.pid, at }], { starts });
+  assert.throws(() => process.kill(command, 0), 'its command is gone with it');
 });
 
 // docs/adr/2026-11-12-2100-a-ps-with-no-answer-closes-no-planner.md

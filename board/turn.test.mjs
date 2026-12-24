@@ -159,6 +159,23 @@ test("a stop ends a child of the holder's child, says who and why on its task, a
   assert.match(threadOf().findLast((m) => m.line === 'run-stopped').text, /'s command stopped by orchestrator: it hangs$/);
 });
 
+// [One way to stop everything a run started](../docs/adr/2026-12-24-1210-one-way-to-stop-everything-a-run-started.md)
+test('what a command left running as it ended is stopped before the next in line starts', async (t) => {
+  onHome(t);
+  const { file, up, gone } = pipe('left');
+  const go = path.join(home, 'go-on');
+  execFileSync('mkfifo', [go]);
+  // The one left is in a process group of its own, and holds the pipe.
+  const run = turn(t, ['--', `${UP(file)}; perl -e 'setpgrp(0, 0); exec @ARGV' sleep 600 & cat '${go}'`]);
+  await up;
+  let left = true;
+  gone.then(() => { left = false; });
+  const next = await queued('T-9', async () => { await new Promise(setImmediate); return left; });
+  await fs.promises.writeFile(go, '');
+  assert.equal((await run.done).code, 0);
+  assert.equal(await next.done, false, 'nothing of the command was left as the next started');
+});
+
 test("a stop names a land's, a check's and a build's own stop and ends nothing, and leaves a reused pid alone", async (t) => {
   onHome(t);
   await assert.rejects(orchestrator(() => stopHolder('why')), /nothing holds the turn/);

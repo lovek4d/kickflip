@@ -32,17 +32,18 @@ export const { fetchTryBranches: fetchTimed } = await import('./fetch-branches.m
 // The manager and the poll run each command as they would, without its time limit, so a slow host only slows a test.
 export const execFileAsync = promisify(execFile);
 export const untimed = (command, args, { timeout: _limit, ...options } = {}) => execFileAsync(command, args, options);
-// A runner whose ps and lsof list only the given processes ({pid, pgid, command, cwd}), as a host would, and that runs
-// every other command untimed.
+// A runner whose lsof lists only the given processes ({pid, cwd}), as a host would, and that runs every other command
+// untimed.
 export const listing = (processes) => async (command, args, options) => {
-  if (command === 'ps') return { stdout: processes.map((p) => `${p.pid} ${p.pgid} ${p.command}`).join('\n') + '\n' };
   if (command === 'lsof') return { stdout: processes.map((p) => `p${p.pid}\nn${p.cwd}`).join('\n') + '\n' };
   return untimed(command, args, options);
 };
-// A test's manager sees only the processes it lists, none unless it passes its own run. Its tailnet is on unless the test
-// says otherwise, and its relays take any free port, so test files running at once and the host's own hub never meet on
-// a try port. Its relays take every request as a signed-in device's, unless the test passes its own signedIn.
-export const tryManager = (options = {}) => createTryManager({ run: listing([]), tailnet: () => true, relayPort: () => 0, signedIn: () => true, ...options });
+// A test's manager reads the host's processes, untimed, to stop its own builds, and the folders of only those it lists,
+// none unless it passes its own run. Its tailnet is on unless the test says otherwise, and its relays take any free port,
+// so test files running at once and the host's own hub never meet on a try port. Its relays take every request as a
+// signed-in device's, unless the test passes its own signedIn.
+const untimedPs = async (argv) => (await untimed('ps', argv, { maxBuffer: 64 * 1024 * 1024 })).stdout;
+export const tryManager = (options = {}) => createTryManager({ run: listing([]), ps: untimedPs, tailnet: () => true, relayPort: () => 0, signedIn: () => true, ...options });
 export const fetchTryBranches = (options = {}) => fetchTimed({ run: untimed, ...options });
 // → a port nothing on 127.0.0.1 listens on now.
 export async function freePort() {

@@ -21,3 +21,5 @@ Card #290. On 11/05 frozen test runs held the host's test slot and lands without
 Superseded in part by [a bump goes first in every queue](2026-11-19-0242-a-bump-goes-first-in-every-queue.md): the land queue takes the earliest bump first, not the latest.
 
 Superseded in part by [dead routes, commands and pages go rather than wait for a caller](2026-12-09-1903-dead-routes-commands-and-pages-go-rather-than-wait-for-a-caller.md): there is no `item unbump`; the owner's Unbump is the only unbump.
+
+Amended by [one way to stop everything a run started](2026-12-24-1210-one-way-to-stop-everything-a-run-started.md): `stopRuns` is `shared/process-tree.mjs` `stopAll`, which also takes what shares the run's session.

@@ -1,25 +1,16 @@
-// The process group a try run's build script leads: stopping it whole, and reading which of its processes run in a worktree.
+// Whether a Build of a hub that died still runs: try.json's record of it against the processes there are now.
 import fs from 'node:fs';
 import path from 'node:path';
+import { startedBy } from '../shared/process-tree.mjs';
 
-const signalGroup = (pgid, signal) => { try { process.kill(-pgid, signal); } catch {} };
-export const groupUp = (pgid) => { try { process.kill(-pgid, 0); return true; } catch { return false; } };
-// SIGTERM to a process group, SIGKILL after grace ms, then up to 1s more until the kernel has removed it.
-/** @type {(pgid: number, grace: number) => Promise<void>} */
-export const endGroup = (pgid, grace) => new Promise((resolve) => {
-  const finish = () => { clearTimeout(timer); clearInterval(check); resolve(); };
-  signalGroup(pgid, 'SIGTERM');
-  let timer = setTimeout(() => { signalGroup(pgid, 'SIGKILL'); timer = setTimeout(finish, 1000); }, grace);
-  const check = setInterval(() => { if (!groupUp(pgid)) finish(); }, 20); // poll: try-group-wait
-});
-// The pids of a process group, each with its command and its working directory.
-export async function groupMembers(pgid, run) {
-  const { stdout } = await run('ps', ['-axo', 'pid=,pgid=,command='], { encoding: 'utf8', timeout: 5000 });
-  const members = stdout.split('\n').map((line) => /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line)).filter((m) => m && Number(m[2]) === pgid)
-    .map((m) => ({ pid: m[1], command: m[3], cwd: '' }));
-  if (!members.length) return members;
+// Whether something the build script pgid started still runs, and is that Build's: its pid may have been reused since,
+// so some process must work in the Build's worktree. run is what reads their folders, ps the process table.
+/** @param {{pgid: number, worktree: string}} group @param {{run: any, ps?: import('../shared/process-tree.mjs').Ps}} by */
+export async function stillRuns({ pgid, worktree }, { run, ps }) {
+  const members = (await startedBy([pgid], { ps })).map((p) => ({ pid: String(p.pid), command: p.args, cwd: '' }));
+  if (!members.length) return false;
   await readCwds(members, ['-a', '-d', 'cwd', '-Fpn', '-p', members.map((m) => m.pid).join(',')], run);
-  return members;
+  return members.some((member) => inWorktree(member, worktree));
 }
 // Fills each process's cwd from lsof; lsof exits 1 when it can't read some process, so its output is read either way.
 async function readCwds(processes, args, run) {
@@ -39,4 +30,4 @@ async function readCwds(processes, args, run) {
   }
 }
 const insideDir = (value, dir) => value === dir || value.startsWith(dir + path.sep);
-export const inWorktree = (member, worktree) => insideDir(member.cwd, worktree) || member.command.includes(worktree + path.sep) || member.command.endsWith(worktree);
+const inWorktree = (member, worktree) => insideDir(member.cwd, worktree) || member.command.includes(worktree + path.sep) || member.command.endsWith(worktree);

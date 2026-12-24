@@ -332,7 +332,7 @@ export async function atOnce(file, writers, held = () => {}) {
   } finally { lockWaits.off('wait', seen); }
 }
 
-// A ps for the ps option of hub/live.mjs and board/headless.mjs stopRuns, answering from rows, each {pid, ppid, pgid,
+// A ps for the ps option of hub/live.mjs and process-tree.mjs stopAll, answering from rows, each {pid, ppid, pgid,
 // args, start (ms)}, as /bin/ps answers with TZ=UTC: the rows -p names (every row for -A), one line each holding the
 // -o fields asked for. rows is read at each call, so a test can add to it as it starts processes.
 export function fakePs(rows) {

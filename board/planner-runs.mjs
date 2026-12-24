@@ -9,8 +9,8 @@ import { fail } from './checks.mjs';
 import { orchestratorDid } from './domain.mjs';
 import { editRecord } from './edit-item.mjs';
 import { itemSources, readJSON } from './files.mjs';
-import { stopRuns } from './headless.mjs';
 import { ranFor } from './hub-lines.mjs';
+import { stopAll } from '../shared/process-tree.mjs';
 import { PROTOTYPE_LINE } from './prototype-rounds.mjs';
 import { briefOn, cardQuestions, discuss, dropBrief, hasOpenQuestion, moveOnAnswered, noBrief, restoreBrief } from './questions.mjs';
 import { abandonPlanner, builderFile, builderFiles, closeRecord, pidLines, readRecord, startBuilder } from './runs.mjs';
@@ -81,14 +81,14 @@ const postedSince = async (site, key, started, kinds) => (await readThreadLog(th
 const skillAnswered = async (site, key, started) => await postedSince(site, key, started, [ANSWER, VISUAL])
   || (await cardQuestions(site, key)).asked.some((q) => String(q.asked_at) >= started);
 
-// `builder stop --skill`: the owner's skill running on the card stops with every process under it (headless.mjs stopRuns,
+// `builder stop --skill`: the owner's skill running on the card stops with everything it started (process-tree.mjs stopAll,
 // or stop) and its record closes, and whatever else runs there goes on. → {lines}
 /**
  * @param {string} site
  * @param {string} key
  * @param {{ps?: any, grace?: number, stop?: (leaders: number[], runner: {ps?: any, grace?: number}) => Promise<any>}} [runner]
  */
-export async function stopSkill(site, key, { ps, grace, stop = stopRuns } = {}) {
+export async function stopSkill(site, key, { ps, grace, stop = stopAll } = {}) {
   const { source } = await loadItem(site, key);
   for (const file of await builderFiles(source.dir, parseKey(key).id)) {
     const record = await readRecord(file);
