@@ -148,7 +148,7 @@ test("launchAgent with a role gives claude its board's MCP tools for that role t
     const config = JSON.parse(argv[argv.indexOf('--mcp-config') + 1]);
     assert.deepEqual(config, { mcpServers: { kickflip: { type: 'http', url: 'http://127.0.0.1:4611/shop/mcp/builder' } } });
     assert.ok(!argv.includes('--allowedTools'), 'auto mode judges the tools, as it does Bash');
-    assert.match(argv[argv.indexOf('--append-system-prompt') + 1], /mcp__kickflip__builder_progress/);
+    assert.match(argv[argv.indexOf('--append-system-prompt') + 1], /mcp__kickflip__ tools\. Only if they are missing .* `kickflip board --site shop /);
     assert.equal(argv[argv.indexOf('--mcp-config') + 2], '--append-system-prompt', 'a flag ends --mcp-config\'s values');
     assert.deepEqual(argv.slice(0, 2), ['-p', 'Build it.']);
   } finally {

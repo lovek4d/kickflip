@@ -42,9 +42,9 @@ test('builder done on a build that keeps a worktree finishes the card: it needs 
   commit(worktree(), 'work.txt', 'built\n', 'feat: work\n\nRefs: A1');
   const main = git(repo, 'rev-parse', 'main');
   const bare = await onOrch('builder', 'done', 'w/A1', '--text', 'Checked it.');
-  assert.deepEqual([bare.code, bare.err], [1, `builder done ends w/A1's build: pass --summary "${SUMMARY_HINT}"\n`]);
+  assert.deepEqual([bare.code, bare.err], [1, `builder_done ends w/A1's build: pass \`"summary":"${SUMMARY_HINT}"\`\n`]);
   const untexted = await onOrch('builder', 'done', 'w/A1', '--summary', 'Built it.');
-  assert.deepEqual([untexted.code, untexted.err], [1, 'builder done finishes w/A1: pass --text "<what you checked>", or --next "<what happens next>" to stop without finishing\n']);
+  assert.deepEqual([untexted.code, untexted.err], [1, 'builder_done finishes w/A1: pass `"text":"<what you checked>"`, or `"next":"<what happens next>"` to stop without finishing\n']);
   const failed = await onOrch('builder', 'done', 'w/A1', '--summary', 'Built it.', '--text', 'Checked it.');
   assert.equal(failed.code, 1);
   assert.match(failed.err, /^tests failed in .*; nothing landed\n\.kickflip\/test exited 1\n/);
@@ -87,7 +87,7 @@ test('a branch whose later commits changed the approach lands with the final --t
     const done = (title) => onOrch('builder', 'done', `w/${id}`, '--summary', 'Built it.', '--text', 'Checked it.', '--title', title, '--body-file', body);
     const refused = await done('A button');
     assert.equal(refused.code, 1);
-    assert.match(refused.err, /^--title "A button" isn't "<type>\(<scope>\): <summary>"/);
+    assert.match(refused.err, /^`title` "A button" isn't "<type>\(<scope>\): <summary>"/);
     const r = await done('feat: a button');
     assert.equal(r.code, 0, r.err);
     if (call) {
@@ -108,7 +108,7 @@ test("a build that hands back its judgment calls needs a summary too, which its 
   assert.equal((await onOrch('builder', 'done', 'w/A1', '--agent', 'lint')).code, 0);
   assert.equal((await onOrch('builder', 'call', 'w/A1', 'Kept the old name')).code, 0);
   const bare = await onOrch('builder', 'done', 'w/A1');
-  assert.deepEqual([bare.code, bare.err], [1, `builder done ends w/A1's build: pass --summary "${SUMMARY_HINT}"\n`]);
+  assert.deepEqual([bare.code, bare.err], [1, `builder_done ends w/A1's build: pass \`"summary":"${SUMMARY_HINT}"\`\n`]);
   assert.equal(record().done, undefined);
   assert.equal((await onOrch('builder', 'done', 'w/A1', '--summary', '  ')).code, 1, 'a blank summary is none');
   const r = await onOrch('builder', 'done', 'w/A1', '--summary', 'Renamed the footer.\nLeft the header as it was.');

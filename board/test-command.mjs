@@ -36,7 +36,7 @@ export async function testBuild(site, { dir: at = '.', base = 'main', file: name
   try {
     await testTurn(name, async () => {
       await untilHostEases({ report, bumped, signal });
-      await passTests(dir, { runTests, outcome: 'fix them and run board.mjs test again', report, whose, signal });
+      await passTests(dir, { runTests, outcome: 'fix them and run test again', report, whose, signal });
     }, { report, site, key: card, first: bumped, check: true, kind: 'test', outside: !scripted, signal });
   } catch (e) {
     if (!signal?.aborted || e !== signal.reason) throw e;

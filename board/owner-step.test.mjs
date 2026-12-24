@@ -98,6 +98,6 @@ test('there is no step to take off a task that has none, and only item set takes
 
 test('the orchestrator is told the rule as it judges a staged task, and a builder as it starts', () => {
   assert.match(STAGING_CHECKS, /--owner-step/);
-  const brief = builderBrief({ route: 'orch', key: 'w/A1', ref: '#1', title: 't', notes: null, thread: '', worktree: '/w', base: 'main' });
+  const brief = builderBrief({ route: 'orch', tools: false, key: 'w/A1', ref: '#1', title: 't', notes: null, thread: '', worktree: '/w', base: 'main' });
   assert.match(brief, /Pass no --owner-step for what you or the Orchestrator can check/);
 });

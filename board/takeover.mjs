@@ -39,5 +39,5 @@ export async function takeoverFacts(site, key) {
   if (!record?.takes_over) return null;
   const { run, pr } = record.takes_over;
   const since = (await threadEntries(site, key)).filter((m) => String(m.ts) >= run);
-  return { pr, news: newsLines(key, await unreadNews(site, record)), lines: since.map((m) => `${m.ts} ${m.who}: ${m.text}`) };
+  return { pr, news: newsLines(key, await unreadNews(site, record), record.kind), lines: since.map((m) => `${m.ts} ${m.who}: ${m.text}`) };
 }

@@ -77,8 +77,9 @@ function launcher(t) {
   return { runs, launch, startLand, gone, failWith: (error) => { failure = error; } };
 }
 
-// brief is the orchestrator's, which a grill, prototype or visual agent starts from; a builder's brief ignores it.
-const card = { route: 'shop', key: 'w/A1', ref: 'ENG-1', title: 'Make it go', notes: '/s/waves/w/a1.md', worktree: '/wt/A1', base: 'main', rules: ['Use Node 22+'], thread: '/s/data/threads/w__A1.jsonl',
+// brief is the orchestrator's, which a grill, prototype or visual agent starts from; a builder's brief ignores it. The
+// briefs are read here as an agent with no tools gets them; brief-commands.test.mjs holds the two forms to each other.
+const card = { route: 'shop', tools: false, key: 'w/A1', ref: 'ENG-1', title: 'Make it go', notes: '/s/waves/w/a1.md', worktree: '/wt/A1', base: 'main', rules: ['Use Node 22+'], thread: '/s/data/threads/w__A1.jsonl',
   brief: { heading: 'Brief for grill round 1', text: 'Settled: the footer folds.\nOpen: the phone layout.' } };
 
 // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md
@@ -269,7 +270,7 @@ test("a prototype planner draws each prototype the brief names and each of the o
     `Before any round is drawn, give each its own topic, in a-z, 0-9 and "-", that no other round and no prototype \`${b} prototype list\` shows uses.`,
     'launch one sub-agent per round with the Agent tool, all in one message so they draw in parallel, each on your own model (give it no model), a lone round too',
     'Brief each sub-agent with its topic, what its round shows, the request it answers and the rest of this step, which it does for its topic alone',
-    `go on to step 5 yourself. A sub-agent never runs \`${b} builder progress\`: you alone report progress, and the board shows each sub-agent from the run's log. Each round, in its sub-agent:`,
+    `go on to step 5 yourself. A sub-agent never runs builder progress: you alone report progress, and the board shows each sub-agent from the run's log. Each round, in its sub-agent:`,
     'The owner\'s requests, one round each:',
     '- question a1-foot, noting "Neither: bolder": draw that question\'s next round, its question naming round_of a1-foot.',
     '- question a1-head, noting "On a phone", leaning to option B: draw that question\'s next round, its question naming round_of a1-head.',
@@ -314,7 +315,7 @@ test("a headless planner's brief names its card and its notes so far, spells its
   assert.ok(grill.includes('write no output code there'));
   // docs/adr/2026-12-01-1700-a-grills-last-answer-waits-on-the-orchestrators-review.md: a grill ends with no Start
   // ask, and no question offers Start.
-  assert.ok(grill.includes('End the round with no Start ask: never run thread --implement.'));
+  assert.ok(grill.includes('End the round with no Start ask: never offer one.'));
   assert.ok(grill.includes("owing the orchestrator's review of the answers, which offers Start or asks more, and only the owner's Start tap stages it"));
   assert.ok(!grill.includes('--implement --text'));
   assert.ok(grill.includes('No question offers Start'));
@@ -327,7 +328,7 @@ test("a headless planner's brief names its card and its notes so far, spells its
   assert.ok(!yes.includes('--implement'));
   for (const prototype of ['no', 'ran']) {
     const kept = plannerBrief({ ...card, kind: 'grill', repo: '/r/shop', prototype });
-    assert.ok(kept.includes('End the round with no Start ask: never run'), prototype);
+    assert.ok(kept.includes('End the round with no Start ask: never offer one'), prototype);
   }
   // docs/adr/2026-11-10-1600-tickets-are-made-at-ready.md: the grill never asks about a ticket, and says so.
   assert.ok(!grill.includes('ticket_gate') && !grill.includes('Create a ticket') && !proto.includes('ticket_gate'));
@@ -468,7 +469,7 @@ test("the server launches the builder for a tap and a pull instead of waking the
   const built = runs[1];
   assert.equal(fs.realpathSync(built.cwd), fs.realpathSync(worktree));
   assert.deepEqual([built.kind, built.resume], ['claude', undefined]);
-  assert.ok(built.prompt.includes(path.join(data, 'h1.md')) && built.prompt.includes('builder start t/H1 --kind build'));
+  assert.ok(built.prompt.includes(path.join(data, 'h1.md')) && built.prompt.includes('builder_start {"key":"t/H1","kind":"build"}'));
   assert.equal(JSON.parse(fs.readFileSync(path.join(data, 'agents', 'H1.json'), 'utf8')).dispatched, 'tap');
   const launchLog = JSON.parse(fs.readFileSync(path.join(data, 'agents', 'H1.json'), 'utf8')).session.log;
   assert.match(launchLog, /^builder-H1-.*\.log$/);
@@ -496,7 +497,7 @@ test("the server launches the builder for a tap and a pull instead of waking the
   fs.writeFileSync(path.join(data, 'items.json'), JSON.stringify(items));
   await wrote(board, path.join(data, 'items.json'));
   assert.equal(runs.length, 3);
-  assert.match(runs[2].prompt, /builder start t\/H2 --kind build/, 'the pulled builder launches');
+  assert.match(runs[2].prompt, /builder_start \{"key":"t\/H2","kind":"build"/, 'the pulled builder launches');
   assert.equal(JSON.parse(fs.readFileSync(path.join(data, 'agents', 'H2.json'), 'utf8')).dispatched, 'hub');
   // The pull's line comes after the card's move, in one start: the card is In Progress before its builder checks in.
   const pulledCard = JSON.parse(fs.readFileSync(path.join(data, 'items.json'), 'utf8')).items.find((i) => i.id === 'H2');
@@ -573,10 +574,10 @@ test("the server starts a rebase run on each card whose open PR conflicts, in it
   board.minute();
   await board.settled();
   assert.equal(runs.length, 2, 'both rebase runs launch');
-  const byCard = Object.fromEntries(runs.map((r) => [/builder start t\/(R\d)/.exec(r.prompt)[1], r]));
+  const byCard = Object.fromEntries(runs.map((r) => [/builder_start \{"key":"t\/(R\d)/.exec(r.prompt)[1], r]));
   assert.deepEqual(Object.keys(byCard).sort(), ['R1', 'R2'], 'the clean PR gets none');
   assert.equal(byCard.R1.cwd, built);
-  assert.ok(byCard.R1.prompt.includes('builder start t/R1 --kind build --label Rebase') && byCard.R1.prompt.includes('PR #5'));
+  assert.ok(byCard.R1.prompt.includes('builder_start {"key":"t/R1","kind":"build","label":"Rebase"') && byCard.R1.prompt.includes('PR #5'));
   const made = path.join(home, '.claude', 'kickflip', 'worktrees', 'shop', 'R2');
   assert.equal(fs.realpathSync(byCard.R2.cwd), fs.realpathSync(made));
   assert.equal(git(made, 'rev-parse', 'HEAD'), git(origin, 'rev-parse', 'by-hand'), "the hand-linked PR's worktree is made from its branch");
@@ -596,7 +597,7 @@ test("the server starts a rebase run on each card whose open PR conflicts, in it
   await gone(byCard.R1.pid);
   await wrote(board);
   assert.equal(runs.length, 3, 'the dead run is relaunched');
-  assert.ok(runs[2].prompt.includes('builder start t/R1 --kind build --label Rebase'), 'as the rebase run');
+  assert.ok(runs[2].prompt.includes('builder_start {"key":"t/R1","kind":"build","label":"Rebase"'), 'as the rebase run');
   assert.equal(read('rebases.json')['t/R1'].relaunched, 1);
   await gone(runs[2].pid);
   await wrote(board);
@@ -652,7 +653,7 @@ test("the server launches a card's builder on the PR's branch when its ready PR'
   await board.settled();
   assert.equal(runs.length, 1, "only the ready red PR's card gets a fix run: not the green one, nor the red draft");
   assert.equal(runs[0].cwd, built);
-  for (const want of ['builder start t/F1 --kind build --label "Fix CI"', 'PR #5 is open and failing the checks lint, unit']) assert.ok(runs[0].prompt.includes(want), `the fix brief has ${want}`);
+  for (const want of ['builder_start {"key":"t/F1","kind":"build","label":"Fix CI"}', 'PR #5 is open and failing the checks lint, unit']) assert.ok(runs[0].prompt.includes(want), `the fix brief has ${want}`);
   const record = read('agents/F1.json');
   assert.deepEqual([record.label, record.dispatched, record.done], ['Fix CI', 'hub', undefined]);
   assert.deepEqual(read('fixes.json'), { 't/F1': `${'5'.repeat(40)}:lint,unit` });
@@ -1012,7 +1013,7 @@ test("the server's minute check relaunches a tracked headless builder whose proc
   board.minute();
   await board.settled();
   assert.equal(runs.length, 1, 'the dead builder is relaunched');
-  assert.match(runs[0].prompt, /builder start t\/R1 --kind build/);
+  assert.match(runs[0].prompt, /builder_start \{"key":"t\/R1","kind":"build"/);
   assert.equal(JSON.parse(fs.readFileSync(path.join(data, 'headless-builders.json'), 'utf8'))['t/R1'].relaunched, true, 'the relaunch is tracked');
   // The launch names its session, which goes on the card's builder record.
   assert.equal(JSON.parse(fs.readFileSync(path.join(data, 'agents', 'R1.json'), 'utf8')).session.id, runs[0].sessionId);
@@ -1048,7 +1049,7 @@ test("a restarted server launches the builder of an In Progress card whose recor
   const board = await startBoard(t, { site, launch });
   await board.settled();
   assert.equal(runs.length, 1, 'the cut-off builder launches, and only it');
-  assert.match(runs[0].prompt, /builder start t\/C1 --kind build/);
+  assert.match(runs[0].prompt, /builder_start \{"key":"t\/C1","kind":"build"/);
   // It runs as its record's pick, in its record's worktree, which its brief names.
   assert.deepEqual([runs[0].kind, runs[0].model, runs[0].cwd], ['claude', 'sonnet', wt]);
   assert.ok(runs[0].prompt.includes(`Work only in ${wt}`));
@@ -1091,9 +1092,9 @@ test("a restarted server restarts in place a card In Progress with nothing build
   const { runs, launch } = launcher(t);
   const board = await startBoard(t, { site, launch });
   await board.settled();
-  assert.deepEqual(runs.map((r) => r.prompt.match(/builder start (t\/L\d) --kind build/)?.[1]).sort(), ['t/L1', 't/L5'], 'the stuck cards restart, and only they');
+  assert.deepEqual(runs.map((r) => r.prompt.match(/builder_start \{"key":"(t\/L\d)","kind":"build"/)?.[1]).sort(), ['t/L1', 't/L5'], 'the stuck cards restart, and only they');
   // The restart is fresh and in place: the card stays In Progress, and one whose last build kept a worktree works there.
-  assert.equal(runs.find((r) => r.prompt.includes('builder start t/L5 ')).cwd, wt);
+  assert.equal(runs.find((r) => r.prompt.includes('builder_start {"key":"t/L5"')).cwd, wt);
   const items = JSON.parse(fs.readFileSync(path.join(data, 'items.json'), 'utf8')).items;
   assert.deepEqual(['L1', 'L5'].map((id) => items.find((i) => i.id === id).lane), ['progress', 'progress']);
   for (const id of ['L1', 'L5']) {
@@ -1213,7 +1214,7 @@ test("the owner's Grill and Prototype taps and a card arriving in Todo launch no
   assert.equal(b.runs.length, 1, 'the brief launches the grill');
   const [grill] = b.runs;
   assert.equal(grill.cwd, b.clone);
-  assert.match(grill.prompt, /builder start t\/G1 --kind grill/);
+  assert.match(grill.prompt, /builder_start \{"key":"t\/G1","kind":"grill"/);
   assert.match(grill.prompt, /grilling skill/);
   assert.match(grill.prompt, /Start from the orchestrator's brief, its notes section "Brief for grill round 1"[^]*Settled: the footer folds\.\nOpen: the phone layout\.[^]*1\. Run/);
   assert.match(grill.prompt, /The owner asked for this grill, writing: "Ask about the phone"/);
@@ -1226,7 +1227,7 @@ test("the owner's Grill and Prototype taps and a card arriving in Todo launch no
   await brief('P1', 'prototype', 'Two takes: a drawer and a sheet.');
   assert.equal(b.runs.length, 2, 'the prototype launches');
   const proto = b.runs[1];
-  assert.match(proto.prompt, /builder start t\/P1 --kind prototype/);
+  assert.match(proto.prompt, /builder_start \{"key":"t\/P1","kind":"prototype"/);
   assert.match(proto.prompt, /Two takes: a drawer and a sheet\./);
   assert.equal(proto.model, 'sonnet');
 
@@ -1239,7 +1240,7 @@ test("the owner's Grill and Prototype taps and a card arriving in Todo launch no
   assert.deepEqual(b.thread('Q1').map((m) => m.line), [], "the start-up move to discussing writes no line");
   await brief('Q1', 'grill', 'Plan it.');
   assert.equal(b.runs.length, 3, 'its brief launches the grill');
-  assert.match(b.runs[2].prompt, /builder start t\/Q1 --kind grill/);
+  assert.match(b.runs[2].prompt, /builder_start \{"key":"t\/Q1","kind":"grill"/);
   assert.ok(b.record('Q1').session?.log, 'the launch records the run');
   assert.ok(!b.events().includes('card-plan'), 'the grill wakes no session');
   // A brief while the card's planner is open launches nothing more, until it finishes.
@@ -1257,7 +1258,7 @@ test('on a busy host the pull starts a bumped ready task and leaves the unbumped
   hostBusy(b.home);
   await b.start();
   assert.equal(b.runs.length, 1);
-  assert.match(b.runs[0].prompt, /builder start t\/R2 --kind build/);
+  assert.match(b.runs[0].prompt, /builder_start \{"key":"t\/R2","kind":"build"/);
   assert.deepEqual([b.item('R2').lane, b.record('R2').dispatched], ['progress', 'hub']);
   assert.deepEqual([b.item('R1').lane, b.item('R1').phase, b.thread('R1')], ['todo', 'ready', []]);
 });
@@ -1302,7 +1303,7 @@ test('a launch a busy host holds never launches and reads the hold on its card f
   fs.rmSync(path.join(b.home, '.claude', 'kickflip', 'machine-state.json'));
   board.minute();
   await board.settled();
-  assert.deepEqual(b.runs.map((r) => /builder start t\/(\w+)/.exec(r.prompt)?.[1] ?? 'resumed').sort(), ['P1', 'R1', 'S1'].sort(), 'each launches once the host eases');
+  assert.deepEqual(b.runs.map((r) => /builder_start \{"key":"t\/(\w+)/.exec(r.prompt)?.[1] ?? 'resumed').sort(), ['P1', 'R1', 'S1'].sort(), 'each launches once the host eases');
   assert.deepEqual(await holds(), [['P1', null], ['R1', null], ['S1', null]]);
 });
 
@@ -1520,7 +1521,7 @@ test('a grill briefed during a pause waits on the card and launches when the pau
   board.minute();
   await board.settled();
   assert.equal(b.runs.length, 1, 'the grill launches once the pause lifts');
-  assert.match(b.runs[0].prompt, /builder start t\/G1 --kind grill/);
+  assert.match(b.runs[0].prompt, /builder_start \{"key":"t\/G1","kind":"grill"/);
   assert.match(b.runs[0].prompt, /One more thing/);
   assert.match(b.runs[0].prompt, /Ask about the footer\./);
   board.minute();
@@ -1535,10 +1536,10 @@ test('a grill and a reader briefed while the host is busy launch at once, with n
   const { brief } = await b.start();
   await brief('G1', 'grill', 'Ask about the footer.');
   assert.equal(b.runs.length, 1, 'the grill launches on a busy host');
-  assert.match(b.runs[0].prompt, /builder start t\/G1 --kind grill/);
+  assert.match(b.runs[0].prompt, /builder_start \{"key":"t\/G1","kind":"grill"/);
   await brief('R1', 'reader', 'Attack the plan.');
   assert.equal(b.runs.length, 2, 'so does the reader');
-  assert.match(b.runs[1].prompt, /--kind reader/);
+  assert.match(b.runs[1].prompt, /"kind":"reader"/);
   assert.deepEqual(['G1', 'R1'].flatMap((id) => b.thread(id).map((m) => m.line)).filter((l) => l === 'host-busy' || l === 'planner-held'), []);
 });
 
@@ -1758,7 +1759,7 @@ test("Resume relaunches the grill a Hold stopped from the brief it ran on, and n
   assert.ok(b.record('G2').done, 'the hold closed the grill');
   await send('card-hold', { key: 't/G2', hold: false });
   assert.equal(b.runs.length, 2, 'the resume launches the grill again');
-  assert.match(b.runs[1].prompt, /builder start t\/G2 --kind grill/);
+  assert.match(b.runs[1].prompt, /builder_start \{"key":"t\/G2","kind":"grill"/);
   assert.match(b.runs[1].prompt, /Cover the footer on a phone\.[^]*Ask about the footer/, 'with its brief and the ask it answered');
 });
 
@@ -1826,9 +1827,9 @@ test("the owner's visual request owes the orchestrator's visual brief, which lau
   await brief('V1', 'visual', 'The land queue as a flow, oldest first.');
   assert.equal(b.runs.length, 1, 'the visual agent launches beside the build');
   const [run] = b.runs;
-  const agent = /--agent (visual-\d+)/.exec(run.prompt)[1];
+  const agent = /"agent":"(visual-\d+)"/.exec(run.prompt)[1];
   assert.equal(run.cwd, b.clone);
-  assert.match(run.prompt, new RegExp(`builder start t/V1 --kind visual --agent ${agent}`));
+  assert.ok(run.prompt.includes(`builder_start {"key":"t/V1","kind":"visual","agent":"${agent}"}`));
   assert.match(run.prompt, /The land queue as a flow, oldest first\.[^]*Draw the queue/);
   assert.equal(run.model, 'sonnet');
   const visual = b.record(`V1@${agent}`);
@@ -1841,7 +1842,7 @@ test("the owner's visual request owes the orchestrator's visual brief, which lau
   fs.writeFileSync(path.join(b.data, 'agents', `V1@${agent}.json`), JSON.stringify({ ...b.record(`V1@${agent}`), done: new Date().toISOString() }));
   await wrote(board, path.join(b.data, 'agents', `V1@${agent}.json`));
   assert.equal(b.runs.length, 2, 'the second launches once the first is done');
-  assert.doesNotMatch(b.runs[1].prompt, new RegExp(`--agent ${agent}\\b`));
+  assert.doesNotMatch(b.runs[1].prompt, new RegExp(`"agent":"${agent}"`));
   assert.match(b.runs[1].prompt, /Now the review lane\./);
 });
 
@@ -1861,7 +1862,7 @@ test("a typed grill or prototype on an In Progress task launches from its brief 
     await brief(`B${i}`, kind, 'Cover the land queue.');
     assert.equal(b.runs.length, i + 1, `the ${kind} launches beside the build`);
     const { prompt } = b.runs[i];
-    const agent = new RegExp(`--agent (${kind}-\\d+)`).exec(prompt)[1];
+    const agent = new RegExp(`"agent":"(${kind}-\\d+)"`).exec(prompt)[1];
     assert.match(prompt, /Cover the land queue\.[^]*Look at the races/);
     const run = b.record(`B${i}@${agent}`);
     assert.deepEqual([run.kind, run.beside, run.dispatched, Boolean(run.session?.log)], [kind, true, 'hub', true]);
@@ -1930,7 +1931,7 @@ test('a writing helper launches at once, its card In Progress already holding th
   const [run] = b.runs;
   const tree = path.join(b.home, '.claude', 'kickflip', 'worktrees', 'shop', 'V1-tests');
   assert.equal(fs.realpathSync(run.cwd), fs.realpathSync(tree));
-  assert.match(run.prompt, /builder start t\/V1 --kind helper --agent tests/);
+  assert.match(run.prompt, /builder_start \{"key":"t\/V1","kind":"helper","agent":"tests"\}/);
   assert.match(run.prompt, /Write the split tests/);
   assert.equal(run.model, 'sonnet');
   const helper = b.record('V1@tests');

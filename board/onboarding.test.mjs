@@ -156,7 +156,7 @@ test("repoHas names the root's glossary, CONTEXT.md before GLOSSARY.md, and no g
 
 test("the planner and reader briefs name the repo's glossary, CONTEXT.md when it has none", () => {
   const { d, commit } = gitRepo();
-  const card = { route: 'shop', key: 'w/A1', ref: '#7', title: 't', notes: '/n/A1.md', thread: '/n/A1.jsonl', text: '', repo: d, base: 'main', worktree: '/wt', agent: 'reader-1', brief: { heading: 'Brief', text: 'x' } };
+  const card = { route: 'shop', tools: true, key: 'w/A1', ref: '#7', title: 't', notes: '/n/A1.md', thread: '/n/A1.jsonl', text: '', repo: d, base: 'main', worktree: '/wt', agent: 'reader-1', brief: { heading: 'Brief', text: 'x' } };
   const briefs = () => [plannerBrief({ ...card, kind: 'grill' }), plannerBrief({ ...card, kind: 'prototype' }), readerBrief(card)];
   commit({ 'README.md': 0o644 });
   for (const brief of briefs()) assert.match(brief, /CONTEXT\.md/);

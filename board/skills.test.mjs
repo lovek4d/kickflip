@@ -204,7 +204,7 @@ test("a skill's prompt opens with /name and the owner's words; the board's words
   assert.equal(sent.prompt, '/grill-me the flow');
   assert.deepEqual([sent.role, sent.run.label, sent.builder, sent.deny], ['skill', '/grill-me', false, ['Edit', 'Write', 'NotebookEdit']]);
   assert.match(path.basename(sent.log), /^skill-A1-/);
-  assert.match(sent.system, /answer post audit\/A1/);
+  assert.match(sent.system, /mcp__kickflip__answer_post \{"key":"audit\/A1"/);
   assert.match(sent.system, /\/up\/a\.png/);
   assert.deepEqual(await readSkills(audit()), ['grill-me', 'tdd'], 'the run brings the list up to date');
   await board('builder', 'done', 'audit/A1', '--agent', started.agent, '--site', 'audit');
@@ -220,13 +220,13 @@ test('claude gets one system prompt holding the MCP line and the board’s words
   assert.equal(argv[argv.indexOf('-p') + 1], '/teach me');
   assert.equal(argv.filter((a) => a === '--append-system-prompt').length, 1);
   const system = argv[argv.indexOf('--append-system-prompt') + 1];
-  assert.match(system, /MCP tools here[^]*THE BOARD SAYS/);
+  assert.match(system, /mcp__kickflip__ tools\.[^]*THE BOARD SAYS/);
   assert.equal(argv[argv.indexOf('--disallowedTools') + 1], 'Edit,Write');
 });
 
 test("a skill's brief says where to answer and ask, changes no code and points writing skills to Start", () => {
   const b = 'kickflip board --site shop';
-  const words = skillBrief({ route: 'shop', key: 'w/A1', ref: 'T-1', title: 'Make it go', notes: '/s/a1.md', agent: 'skill-1', skill: 'tdd', cwd: '/r/shop' });
+  const words = skillBrief({ route: 'shop', tools: false, key: 'w/A1', ref: 'T-1', title: 'Make it go', notes: '/s/a1.md', agent: 'skill-1', skill: 'tdd', cwd: '/r/shop' });
   for (const want of [`${b} answer post w/A1`, `${b} question add`, 'item:w/A1', `${b} item thread w/A1`, `${b} builder done w/A1 --agent skill-1`, '/s/a1.md', 'Start', 'AskUserQuestion', '/r/shop']) assert.ok(words.includes(want), want);
   assert.ok(!words.startsWith('/'), 'it is no prompt');
   for (const name of ['question_add', 'answer_post', 'item_thread', 'builder_done']) assert.ok(ROLES.skill.includes(name) && TOOLS[name], name);

@@ -8,10 +8,10 @@ import { toolOf } from './mcp-schema.mjs';
 
 export const TOOLS = Object.fromEntries(declared().filter(([, command]) => command.tool !== false).map(([name, command]) => [name.replace(/[ -]/g, '_'), toolOf(name, command)]));
 
-// The tools of a headless agent, by the brief it runs: each names the commands its brief tells it to call.
+// The tools of a headless agent, by the brief it runs: the ones its brief names (brief-commands.mjs refuses any other).
 const CHECK_IN = ['builder_start', 'builder_progress', 'builder_notes', 'builder_done', 'builder_call', 'item_thread', 'ask', 'asks', 'boards'];
 export const ROLES = {
-  builder: [...CHECK_IN, 'builder_ask', 'builder_asks', 'agent_launch', 'agent_wait', 'agent_merge', 'test', 'turn'],
+  builder: [...CHECK_IN, 'builder_calls', 'builder_ask', 'builder_asks', 'agent_launch', 'agent_wait', 'agent_merge', 'test', 'turn'],
   planner: [...CHECK_IN, 'turn', 'question_add', 'item_notes', 'item_set', 'prototype_add', 'prototype_show', 'prototype_list', 'visual_add'],
   visual: [...CHECK_IN, 'visual_add'],
   // The board's own reader agent (agent-kinds.mjs READER); reader below is a session's.

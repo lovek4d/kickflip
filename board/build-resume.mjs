@@ -123,7 +123,7 @@ export async function takeRerun(site, key) {
   if (!taken) return null;
   const { back, stopped, rerun, news, resume } = taken;
   return {
-    news: newsLines(key, news),
+    news: newsLines(key, news, build.record.kind),
     undo: () => editRecord(file, (record) => {
       delete record.rerun;
       if (!record.done) Object.assign(record, back, record.stopped ? {} : { rerun, stopped });

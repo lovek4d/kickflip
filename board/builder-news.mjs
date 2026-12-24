@@ -4,6 +4,7 @@
 import path from 'node:path';
 import { editJSON, remove, replaceJSON } from './files.mjs';
 import { builds, LANDER_AGENT } from './agent-kinds.mjs';
+import { buildersCommands } from './brief-commands.mjs';
 import { fail } from './checks.mjs';
 import { loadItem, shownCard } from './cards.mjs';
 import { launchLives, pidAlive } from './headless.mjs';
@@ -45,10 +46,15 @@ const NEWS_FROM = { orchestrator: 'the orchestrator wrote: ', owner: 'the owner 
 export const newsPointer = (site, session) => path.join(site, 'data', 'builder-news', `${session}.json`);
 // A failed land's words have the builder rerun the tests it names: a build's check runs only the change's own and the
 // repo's checks (finish.mjs testHandBack), so it may never run them.
-const LAND_RERUN = "Where the land failed tests, rerun those files yourself until they pass, with the board's test command and a --file <test file> for each: the board's check of your build may not run them.";
-export const newsLines = (key, news) => [...news.map((n) => `New on ${key} while you build: ${NEWS_FROM[n.from]}${n.text}`),
-  ...(news.some((n) => n.from === 'land') ? [LAND_RERUN] : []),
-  'Take it in before you hand back: build to it and commit that, then run your checks once, on the final commit. Where it contradicts your notes, ask with builder ask.'];
+const landRerun = (c) => `Where the land failed tests, rerun those files yourself until they pass, with the board's ${c.named('test')} command and a ${c.flag('test', 'file', '<test file>')} for each: the board's check of your build may not run them.`;
+// kind is the build's, whose commands the lines name (brief-commands.mjs).
+/** @param {string} key @param {any[]} news @param {string} [kind] */
+export const newsLines = (key, news, kind) => {
+  const c = buildersCommands(kind);
+  return [...news.map((n) => `New on ${key} while you build: ${NEWS_FROM[n.from]}${n.text}`),
+    ...(news.some((n) => n.from === 'land') ? [landRerun(c)] : []),
+    `Take it in before you hand back: build to it and commit that, then run your checks once, on the final commit. Where it contradicts your notes, ask with ${c.named('builder ask')}.`];
+};
 
 // [A builder start keeps the words waiting for its run](../docs/adr/2026-12-22-0445-a-builder-start-keeps-the-words-waiting-for-its-run.md)
 // A builder start's write of its new record over the one at file, in one edit, so what the old one holds at the write
@@ -71,7 +77,7 @@ export async function writeStart(site, file, key, record, { dispatch, resumed, r
   if (moved) await dropNews(site, moved);
   if (dispatch || !news.length) return [];
   const read = await markTold(site, await readRecord(file));
-  return read.length ? newsLines(key, read) : [];
+  return read.length ? newsLines(key, read, record.kind) : [];
 }
 
 // The card's build record news reaches: the running one (openBuild), else its main build handed back, marked to rerun,
@@ -126,7 +132,7 @@ export async function takeNews(site, key) {
   if (!news.length) return [];
   const { session } = open.record;
   if (session?.id) await remove(newsPointer(site, session.id));
-  return newsLines(key, news);
+  return newsLines(key, news, open.record.kind);
 }
 
 // docs/adr/2026-11-24-2140-owner-words-reach-a-builder-only-through-the-orchestrator.md
@@ -135,9 +141,10 @@ export async function takeNews(site, key) {
 // or change. The orchestrator ends that wait by relaying the message (builder resume --quote), filing it or answering it.
 export async function refuseNews(site, key) {
   const lines = await takeNews(site, key);
-  if (lines.length) fail(`${lines.join('\n')}\nRun builder done again once your build takes it in.`);
   const open = await openBuild(site, key);
+  const done = buildersCommands(open?.record.kind).named('builder done');
+  if (lines.length) fail(`${lines.join('\n')}\nRun ${done} again once your build takes it in.`);
   const card = await shownCard(site, key);
   const waiting = (card?.waits || []).some((w) => w?.kind === 'reply' && String(w.since) > String(open?.record.started));
-  if (waiting) fail("An owner message since your build started waits on the orchestrator, which relays what belongs in it. Run builder done again once it has.");
+  if (waiting) fail(`An owner message since your build started waits on the orchestrator, which relays what belongs in it. Run ${done} again once it has.`);
 }

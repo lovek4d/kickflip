@@ -10,6 +10,7 @@ import { launchLives, pidAlive } from './headless.mjs';
 import { UsageError } from './command-flags.mjs';
 import { LANDER } from './domain.mjs';
 import { beside, ownsBuild } from './agent-kinds.mjs';
+import { buildersCommands } from './brief-commands.mjs';
 import { parseKey } from './cards.mjs';
 import { pageFiles } from './affected.mjs';
 import { handOff, pushesToPR, recordSummary } from './hand-back-calls.mjs';
@@ -56,7 +57,10 @@ async function done(site, key, { 'owner-step': ownerStep, check, text, title, ri
   const handed = onBoard && await store.handBackCalls(site, key, f);
   if (handed) return handed;
   if (onBoard && f.next === undefined && await finishesCard(site, key, f)) {
-    if (text === undefined) throw new BoardError(`builder done finishes ${key}: pass --text "<what you checked>", or --next "<what happens next>" to stop without finishing`);
+    if (text === undefined) {
+      const c = buildersCommands((await recordOf(site, key, f.agent)).kind);
+      throw new BoardError(`${c.named('builder done')} finishes ${key}: pass ${c.flag('builder done', 'text', '<what you checked>')}, or ${c.flag('builder done', 'next', '<what happens next>')} to stop without finishing`);
+    }
     const page = await handOffPage(site, key, f.agent);
     if (page) return page;
     // A rebase or CI fix run pushes to the card's open PR itself: that is no land, and the land pass never sees it.

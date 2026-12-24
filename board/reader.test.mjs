@@ -176,7 +176,7 @@ test('briefsDue launches one reader at a time beside other work, and in Reading 
 });
 
 test("the reader's brief opens with the orchestrator's job, names its skills, gives the diff while the worktree is there, and asks for one report", () => {
-  const card = { route: 'shop', key: 'w/A1', ref: '#7', title: 'Go', notes: '/n/A1.md', repo: '/r/shop', base: 'main', agent: 'reader-1', worktree: null, text: '', brief: { heading: 'Brief for reader round 1', text: 'Attack the land path.', skills: ['code-review'] } };
+  const card = { route: 'shop', tools: false, key: 'w/A1', ref: '#7', title: 'Go', notes: '/n/A1.md', repo: '/r/shop', base: 'main', agent: 'reader-1', worktree: null, text: '', brief: { heading: 'Brief for reader round 1', text: 'Attack the land path.', skills: ['code-review'] } };
   const b = 'kickflip board --site shop';
   const own = readerBrief({ ...card, worktree: '/wt/A1' });
   assert.match(own, /^You are the headless reader for task #7/);

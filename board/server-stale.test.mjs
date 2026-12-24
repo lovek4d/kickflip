@@ -68,7 +68,7 @@ function launchingBoard(dir, siteDir, { stays = false } = {}) {
   fs.writeFileSync(manifest, JSON.stringify({ sites: { t: { dir: siteDir, port: 1, cmd: ['node', '/x/board/server.mjs'], branch: 'main', owner: { repo } } } }));
   const log = path.join(dir, 'launches.log');
   const claude = path.join(dir, 'claude');
-  fs.writeFileSync(claude, `#!/usr/bin/env node\nconst m = process.argv[3].match(/builder start (\\S+) --kind (\\w+)/);\nrequire('fs').appendFileSync(${JSON.stringify(log)}, m[1] + ' ' + m[2] + '\\n');\nconsole.log(JSON.stringify({ type: 'system', subtype: 'init', session_id: 'sess-' + process.pid }));\n${stays ? `${untilTestEnds()};\n` : ''}`);
+  fs.writeFileSync(claude, `#!/usr/bin/env node\nconst m = process.argv[3].match(/builder_start \\{"key":"([^"]+)","kind":"(\\w+)"/);\nrequire('fs').appendFileSync(${JSON.stringify(log)}, m[1] + ' ' + m[2] + '\\n');\nconsole.log(JSON.stringify({ type: 'system', subtype: 'init', session_id: 'sess-' + process.pid }));\n${stays ? `${untilTestEnds()};\n` : ''}`);
   fs.chmodSync(claude, 0o755);
   const launched = (...kinds) => [...new Set((fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : '').split('\n').filter(Boolean).map((l) => l.split(' ')).filter(([, k]) => kinds.includes(k)).map(([key]) => key))];
   return { claude, launched };

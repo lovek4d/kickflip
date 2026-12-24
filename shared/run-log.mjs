@@ -27,13 +27,14 @@ const parse = (line) => { try { return JSON.parse(line); } catch { return null; 
 
 // docs/adr/2026-12-14-1700-every-claude-or-codex-branch-lives-in-the-agent-adapters.md
 // Each kind of agent's adapter, the half of the seam every board module may load (agents.mjs AGENTS is its launch):
-// the line that names its session, a line's steps and its subagents, whether a run resumes its session, the model it
-// takes (null for none), whether its log ends in a result event (runFigures), and whether a usage gate (usage-gate.mjs)
+// the line that names its session, a line's steps and its subagents, whether a run resumes its session, whether it has
+// the board's MCP tools (else it runs the board's commands in the shell), the model it takes (null for none), whether its log ends in a result event (runFigures), and whether a usage gate (usage-gate.mjs)
 // pauses it, with the pause's words.
 const windowWord = (window) => (window === 'five_hour' ? '5-hour' : 'weekly');
 export const ADAPTERS = {
   claude: {
     resumes: true,
+    tools: true,
     model: 'opus',
     results: true,
     // Claude's work pauses at the usage line, until the owner's Keep going covers the window.
@@ -66,6 +67,7 @@ export const ADAPTERS = {
   codex: {
     // A Codex run starts anew each time, picks its own model, and pauses past its own usage line.
     resumes: false,
+    tools: false,
     model: null,
     results: false,
     paused: (gate) => gate.codex.past,

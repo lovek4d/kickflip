@@ -120,7 +120,7 @@ test('several takes ask: a question on ?q= is a round, and an open one is the ow
 });
 
 test("the planner draws one version by default and shows it, several only for a real choice; a visual draws no product screens", () => {
-  const card = { route: 'orch', key: 'w/A1', ref: '#1', title: 'feat: one', notes: 'n.md', repo: '/r', base: 'main', text: '', thread: '', brief: { heading: 'Brief for prototype round 1', text: 'Draw the menu.' } };
+  const card = { route: 'orch', tools: false, key: 'w/A1', ref: '#1', title: 'feat: one', notes: 'n.md', repo: '/r', base: 'main', text: '', thread: '', brief: { heading: 'Brief for prototype round 1', text: 'Draw the menu.' } };
   const prototype = plannerBrief({ ...card, kind: 'prototype' });
   assert.match(prototype, /prototype show w\/A1 --topic <topic>/);
   assert.match(prototype, /one version by default/);

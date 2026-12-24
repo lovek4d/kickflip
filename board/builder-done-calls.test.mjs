@@ -23,19 +23,19 @@ test("the build's builder done refuses without --calls, and with a count that is
   onHome(t);
   await building();
   const bare = done();
-  assert.deepEqual([bare.code, bare.err], [1, "builder done ends w/A1's build: pass --calls <n>, how many judgment calls you recorded on it, 0 for none\n"]);
+  assert.deepEqual([bare.code, bare.err], [1, "builder_done ends w/A1's build: pass `\"calls\":\"<n>\"`, how many judgment calls you recorded on it, 0 for none\n"]);
   open();
   const words = done('--calls', 'none');
-  assert.deepEqual([words.code, words.err], [1, '--calls takes a whole number, 0 for none, not "none"\n']);
+  assert.deepEqual([words.code, words.err], [1, '`calls` takes a whole number, 0 for none, not "none"\n']);
   const over = done('--calls', '1');
-  assert.deepEqual([over.code, over.err], [1, 'builder done --calls 1, but A1 holds 0 unverified judgment calls: record each missing one with builder call w/A1 "<call>" (builder calls w/A1 lists what it holds), then run builder done again\n']);
+  assert.deepEqual([over.code, over.err], [1, 'builder_done says `"calls":"1"`, but A1 holds 0 unverified judgment calls: record each missing one with builder_call (builder_calls lists what it holds), then run builder_done again\n']);
   open();
 
   assert.equal((await call('Kept the old name')).code, 0);
   assert.equal((await call('Dropped the cap')).code, 0);
   const under = done('--calls', '1');
   assert.equal(under.code, 1);
-  assert.match(under.err, /^builder done --calls 1, but A1 holds 2 unverified judgment calls: /);
+  assert.match(under.err, /^builder_done says `"calls":"1"`, but A1 holds 2 unverified judgment calls: /);
   open();
   const right = done('--calls', '2');
   assert.equal(right.code, 0, right.err);

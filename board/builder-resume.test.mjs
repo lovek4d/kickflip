@@ -46,7 +46,7 @@ test('a notes section added while it builds reaches the builder, and builder don
   const done = await onOrch('builder', 'done', 'w/A1', '--summary', 'Built it.', '--risk', 'low', '--text', 'Checked');
   assert.equal(done.code, 1);
   assert.match(done.err, /New on w\/A1 while you build: its notes gained the section "Separate from the page"; read it in \S+\.md/);
-  assert.match(done.err, /builder done again once your build takes it in/);
+  assert.match(done.err, /builder_done again once your build takes it in/);
   assert.equal(record().done, undefined, 'the build stays open');
   assert.deepEqual(newsOf(record()), [], 'the refusal delivered it');
 });

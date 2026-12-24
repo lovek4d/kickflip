@@ -269,7 +269,7 @@ test('board.mjs test fails naming each failing test', (t) => {
   assert.throws(() => testCommand(dir), (e) => {
     assert.equal(e.status, 1);
     assert.equal(e.stdout, 'testing the 1 test file the change adds or edits; the land runs the tests it affects\n');
-    assert.match(e.stderr, /^tests failed in .* \(1 failing\); fix them and run board\.mjs test again\na holds\n/);
+    assert.match(e.stderr, /^tests failed in .* \(1 failing\); fix them and run test again\na holds\n/);
     return true;
   });
 });

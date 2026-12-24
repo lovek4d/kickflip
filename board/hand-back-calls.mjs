@@ -3,6 +3,7 @@
 import path from 'node:path';
 import { SUMMARY_HINT } from './agent-briefs.mjs';
 import { ownsBuild, plans } from './agent-kinds.mjs';
+import { buildersCommands } from './brief-commands.mjs';
 import { fail } from './checks.mjs';
 import { cardName, commitRefs, parseKey, refuseCites, setItem } from './cards.mjs';
 import { subjectFault, withTicket } from './commit-message.mjs';
@@ -34,15 +35,18 @@ export async function recordSummary(site, key, { summary, calls, title }, { agen
     return;
   }
   const words = typeof summary === 'string' ? summary.trim() : '';
-  if (!words) fail(`builder done ends ${key}'s build: pass --summary "${SUMMARY_HINT}"`);
-  if (calls === undefined) fail(`builder done ends ${key}'s build: pass --calls <n>, how many judgment calls you recorded on it, 0 for none`);
-  if (!/^\d+$/.test(calls)) fail(`--calls takes a whole number, 0 for none, not "${calls}"`);
+  const c = buildersCommands(record.kind);
+  const done = c.named('builder done');
+  const flag = (name, value) => c.flag('builder done', name, value);
+  if (!words) fail(`${done} ends ${key}'s build: pass ${flag('summary', SUMMARY_HINT)}`);
+  if (calls === undefined) fail(`${done} ends ${key}'s build: pass ${flag('calls', '<n>')}, how many judgment calls you recorded on it, 0 for none`);
+  if (!/^\d+$/.test(calls)) fail(`${flag('calls')} takes a whole number, 0 for none, not "${calls}"`);
   if (Number(calls) !== held) {
-    fail(`builder done --calls ${Number(calls)}, but ${await cardName(site, key)} holds ${held} unverified judgment call${held === 1 ? '' : 's'}: record each missing one with builder call ${key} "<call>" (builder calls ${key} lists what it holds), then run builder done again`);
+    fail(`${done} says ${flag('calls', String(Number(calls)))}, but ${await cardName(site, key)} holds ${held} unverified judgment call${held === 1 ? '' : 's'}: record each missing one with ${c.named('builder call')} (${c.named('builder calls')} lists what it holds), then run ${done} again`);
   }
   if (title !== undefined) {
     const fault = subjectFault(withTicket(title, (await commitRefs(site, key)).ticket));
-    if (fault) fail(`--title "${title}" ${fault}; pass --title "<type>(<scope>): <summary>", at most 100 characters`);
+    if (fault) fail(`${flag('title')} "${title}" ${fault}; pass ${flag('title', '<type>(<scope>): <summary>')}, at most 100 characters`);
     await refuseCites(site, [title]);
   }
   await editRecord(file, (now) => {

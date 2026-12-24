@@ -52,12 +52,12 @@ test('a notification is accepted with no body, and a path with no role is not fo
   assert.equal((await fetch(`${base}/mcp/builder`)).status, 405, 'no server-sent stream: a GET is refused');
 }));
 
-test("each role lists only its own tools, a builder's about 16, and the orchestrator's every command", (t) => withBoard(t, async ({ rpc }) => {
+test("each role lists only its own tools, a builder's about 17, and the orchestrator's every command", (t) => withBoard(t, async ({ rpc }) => {
   for (const [role, names] of Object.entries(ROLES)) {
     const { body } = await rpc(role, 'tools/list', {});
     assert.deepEqual(body.result.tools.map((tool) => tool.name).sort(), [...names].sort(), role);
   }
-  assert.ok(ROLES.builder.length <= 16, `the builder has ${ROLES.builder.length} tools`);
+  assert.ok(ROLES.builder.length <= 17, `the builder has ${ROLES.builder.length} tools`);
   const covered = new Set(ROLES.orchestrator.map((name) => COMMANDS[TOOLS[name].command]));
   const missing = Object.keys(COMMANDS).filter((name) => !covered.has(COMMANDS[name]));
   assert.deepEqual(missing, ['land run'], "every command is a tool of the orchestrator but the land pass's own");

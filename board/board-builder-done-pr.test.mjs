@@ -27,7 +27,7 @@ test('on a GitHub board, builder done sends the build for review: it pushes the 
   // docs/adr/2026-11-11-1700-commits-are-conventional-and-name-their-card-in-a-refs-trailer.md: the builder titles the
   // PR with a Conventional subject, checked before anything is pushed.
   const bad = await b('builder', 'done', 'w/A1', '--summary', 'Built it.', '--text', 'Checked it on the phone.', '--title', 'A1: One');
-  assert.deepEqual([bad.code, bad.err], [1, `--title "A1: One" isn't "<type>(<scope>): <summary>" with the type one of feat, fix, refactor, docs, test, chore, perf, build, ci, style, revert and a lowercase scope or a comma list of them; pass --title "<type>(<scope>): <summary>", at most 100 characters\n`]);
+  assert.deepEqual([bad.code, bad.err], [1, `\`title\` "A1: One" isn't "<type>(<scope>): <summary>" with the type one of feat, fix, refactor, docs, test, chore, perf, build, ci, style, revert and a lowercase scope or a comma list of them; pass \`"title":"<type>(<scope>): <summary>"\`, at most 100 characters\n`]);
   assert.equal(git(origin, 'branch', '--list', 'me/orch/a1'), '');
   const r = await b('builder', 'done', 'w/A1', '--summary', 'Built it.', '--text', 'Checked it on the phone.', '--title', 'feat(board): the work, as one PR');
   assert.equal(r.code, 0, r.err);

@@ -376,7 +376,7 @@ test("a build's row reads the activity of the lander that lands it after its own
 });
 
 test('every agent brief but the lander and the rebase run keeps a notes log with builder notes', () => {
-  const card = { route: 'r', key: 'r/T-1', ref: 'T-1', title: 'feat: one', notes: '/n.md', thread: '/t.jsonl', repo: '/repo', worktree: '/wt', base: 'main', agent: 'a1', brief: { heading: 'Brief for round 1', text: 'Look at it' }, text: '' };
+  const card = { route: 'r', tools: false, key: 'r/T-1', ref: 'T-1', title: 'feat: one', notes: '/n.md', thread: '/t.jsonl', repo: '/repo', worktree: '/wt', base: 'main', agent: 'a1', brief: { heading: 'Brief for round 1', text: 'Look at it' }, text: '' };
   const briefs = {
     builder: builderBrief(card), grill: plannerBrief({ ...card, kind: 'grill' }), visual: visualBrief(card),
     reader: readerBrief(card), helper: helperBrief({ ...card, task: 'Measure', writes: false, cwd: '/repo' }),

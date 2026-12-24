@@ -26,7 +26,8 @@ import { SKILL_DENY, skillBrief, skillPrompt } from './skill-brief.mjs';
 import { noteSkills } from './skills.mjs';
 import { launchEnded } from './start-turn.mjs';
 import { takeoverFacts } from './takeover.mjs';
-import { logName, logsDir, resumes, sessionId, sessionState, skillsOf } from '../shared/run-log.mjs';
+import { buildersCommands } from './brief-commands.mjs';
+import { adapterOf, logName, logsDir, resumes, sessionId, sessionState, skillsOf } from '../shared/run-log.mjs';
 
 export const BOARD_CLI = fileURLToPath(new URL('./bin/board.mjs', import.meta.url));
 
@@ -216,7 +217,7 @@ export async function launchBuilder(site, { key, kind = 'claude', model, agent: 
   const onDisk = facts.worktree && fs.existsSync(facts.worktree) ? facts.worktree : null;
   const cwd = kind === SKILL && onDisk ? onDisk : planner ? repo : helper ? worktree ?? facts.worktree ?? repo : facts.worktree;
   const reader = kind === READER;
-  const card = { ...facts, route, base, repo, rules, kind, agent, brief, text, files, asks, task, writes, cwd, skill, pr: facts.rebasePR, fix: facts.fixRun, rework: (await loadItem(site, key)).item.rework_run?.text, takeover: await takeoverFacts(site, key) };
+  const card = { ...facts, route, tools: adapterOf(kind).tools, base, repo, rules, kind, agent, brief, text, files, asks, task, writes, cwd, skill, pr: facts.rebasePR, fix: facts.fixRun, rework: (await loadItem(site, key)).item.rework_run?.text, takeover: await takeoverFacts(site, key) };
   const role = visual ? 'Visual agent' : reader ? 'Reader' : skill ? 'Skill' : helper ? `Helper ${agent}` : planner ? 'Planner' : lander ? 'Lander' : rebase ? 'Rebase run' : 'Builder';
   const roleBrief = visual ? visualBrief(card) : reader ? readerBrief({ ...card, worktree: onDisk }) : skill ? skillPrompt(card) : helper ? helperBrief(card) : planner ? plannerBrief(card) : lander ? landerBrief(card) : rebase ? rebaseBrief(card) : builderBrief(card);
   const prompt = handoff
@@ -243,9 +244,11 @@ export const sessionIdOf = (session) => session?.id || (session?.log ? sessionId
 // docs/adr/2026-11-09-1500-a-builder-resumes-to-land-its-own-conflict.md
 // [A resumed run opens a new row when other lines came between](../docs/adr/2026-12-16-2330-a-resumed-run-opens-a-new-row-when-other-lines-came-between.md):
 // a resumed session's notes go on at the end of its log, under the words it resumed with, the part its resumed row opens at.
-const NOTES_GO_ON = 'Add what you do from here to the end of your notes log, leaving what is there as it is, and send it with builder notes.';
+// Only a Claude session resumes (run-log.mjs ADAPTERS), so these words name its commands.
+const resumed = (command) => buildersCommands('claude').named(command);
+const notesGoOn = () => `Add what you do from here to the end of your notes log, leaving what is there as it is, and send it with ${resumed('builder notes')}.`;
 // The words a paused builder's own session is resumed with, once its pause cleared ("nothing blocks it").
-export const resumeBrief = ({ ref, worktree, cleared }) => `The board paused your build of task ${ref}, and the pause has cleared: ${cleared}. Carry on where you stopped, in ${worktree}, following your brief as before. Your builder record is still open, so don't run builder start again. ${NOTES_GO_ON}`;
+export const resumeBrief = ({ ref, worktree, cleared }) => `The board paused your build of task ${ref}, and the pause has cleared: ${cleared}. Carry on where you stopped, in ${worktree}, following your brief as before. Your builder record is still open, so don't run ${resumed('builder start')} again. ${notesGoOn()}`;
 
 // docs/adr/2026-11-16-0007-builder-resume-updates-a-running-builder-or-resumes-a-handed-back-one.md
 // docs/adr/2026-12-04-0900-a-failed-land-resumes-its-builder.md
@@ -254,7 +257,7 @@ export const resumeBrief = ({ ref, worktree, cleared }) => `The board paused you
 // from: the rerun mark's, land or check for a failed one of the board's, else the orchestrator's; pr: the open PR an In
 // Review task's build resumes on (resume.mjs reworkInReview), which its finish pushes to.
 export const rerunBrief = ({ ref, worktree, news, from, pr }) => [
-  `${['land', 'check'].includes(from) ? `The board resumes your handed-back build of task ${ref}: its ${from} failed.` : pr ? `The orchestrator resumes your build of task ${ref} on its open PR #${pr} to change it.` : `The orchestrator resumes your handed-back build of task ${ref} to change it.`} Carry on in ${worktree}, on the same branch, following your brief as before: amend your build to what follows, record your calls, and finish with builder done again; ${from === 'check' ? 'the board then checks your build again' : `with no new calls it ${pr ? `pushes to PR #${pr} and the task goes back to In Review` : 'lands your build'}`}. Your builder record is open again, so don't run builder start. ${NOTES_GO_ON}`,
+  `${['land', 'check'].includes(from) ? `The board resumes your handed-back build of task ${ref}: its ${from} failed.` : pr ? `The orchestrator resumes your build of task ${ref} on its open PR #${pr} to change it.` : `The orchestrator resumes your handed-back build of task ${ref} to change it.`} Carry on in ${worktree}, on the same branch, following your brief as before: amend your build to what follows, record your calls, and finish with ${resumed('builder done')} again; ${from === 'check' ? 'the board then checks your build again' : `with no new calls it ${pr ? `pushes to PR #${pr} and the task goes back to In Review` : 'lands your build'}`}. Your builder record is open again, so don't run ${resumed('builder start')}. ${notesGoOn()}`,
   ...news,
 ].join('\n');
 
@@ -327,7 +330,7 @@ export async function landByBuilder(site, { key, kind = 'claude', model }, { why
   const route = boardAt(site)?.route ?? path.basename(site);
   const at = builderRepo(site, { id: key.split('/')[1] });
   const base = rebase ? at.base : baseRef(at);
-  const brief = (f) => (rebase ? rebaseBrief : landerBrief)({ ...f, route, base, pr: f.rebasePR, why, resumed: true });
+  const brief = (f) => (rebase ? rebaseBrief : landerBrief)({ ...f, route, tools: adapterOf(kind).tools, base, pr: f.rebasePR, why, resumed: true });
   const freshLaunch = { lander: !rebase };
   const agent = rebase ? 'main' : LANDER_AGENT;
   let launched;

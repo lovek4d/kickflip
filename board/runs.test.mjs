@@ -97,7 +97,7 @@ test("a build's run starts, reads alive, is relaunched once when its process die
   const { started } = await runs.start(site, 't/B1', 'build', io);
   assert.equal(runs.startResult(started), 'started');
   assert.equal(launched.length, 1, 'the build launches its builder');
-  assert.match(launched[0].prompt, /builder start t\/B1 --kind build/);
+  assert.match(launched[0].prompt, /builder_start \{"key":"t\/B1","kind":"build"/);
   assert.deepEqual([tracked().pid, tracked().relaunched], [launched[0].pid, false]);
   assert.equal((await runs.alive(site))['t/B1'], true);
 
@@ -538,7 +538,7 @@ test("a failed land resumes its builder with the failure, not a lander, and the 
   await b.tick();
   assert.deepEqual([b.launched.length, b.launched[1].resume], [2, 'sess-1']);
   assert.match(b.launched[1].prompt, /^The board resumes your handed-back build of task R1: its land failed\. Carry on in /);
-  assert.match(b.launched[1].prompt, /^New on t\/R1 while you build: its land failed: tests failed in board\/a\.test\.mjs\na holds\n  \/wt\/board\/a\.test\.mjs:3:1\nWhere the land failed tests, rerun those files yourself until they pass, .*--file <test file>/m);
+  assert.match(b.launched[1].prompt, /^New on t\/R1 while you build: its land failed: tests failed in board\/a\.test\.mjs\na holds\n  \/wt\/board\/a\.test\.mjs:3:1\nWhere the land failed tests, rerun those files yourself until they pass, .*"file":\["<test file>"\]/m);
   assert.deepEqual(b.logged.filter((e) => e.call === 'lander'), []);
   assert.equal(b.logged.find((e) => e.call === 'rerun').result, 'resumed');
   const { done, handed_back, rerun, verified } = b.record();

@@ -150,7 +150,7 @@ test('beside reads the stored mark or the kind, and no helper takes a planner ru
 });
 
 test("a planner's brief beside a build names its record in every command, moves no phase and passes what changes the build to the orchestrator", () => {
-  const card = { route: 'shop', key: 'w/A1', ref: '#1', title: 'Go', notes: '/n.md', thread: '/t.jsonl', repo: '/r', base: 'main', text: '', brief: { heading: 'h', text: 'Cover it.' } };
+  const card = { route: 'shop', tools: false, key: 'w/A1', ref: '#1', title: 'Go', notes: '/n.md', thread: '/t.jsonl', repo: '/r', base: 'main', text: '', brief: { heading: 'h', text: 'Cover it.' } };
   for (const kind of ['grill', 'prototype']) {
     const write = (agent) => plannerBrief({ ...card, kind, agent });
     const own = write(`${kind}-1`);

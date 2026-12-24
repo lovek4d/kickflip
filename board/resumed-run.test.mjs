@@ -128,7 +128,7 @@ test('a resumed session adds to the end of its notes, and writes no heading, as 
   const brief = (from, pr) => rerunBrief({ ref: 'A1', worktree: '/tree', news: [], from, pr });
   assert.match(brief('check'), /its check failed\. .*the board then checks your build again\./);
   for (const said of [brief('land'), brief('check'), brief('orchestrator'), brief('orchestrator', 7), resumeBrief({ ref: 'A1', worktree: '/tree', cleared: 'unblocked' })]) {
-    assert.match(said, /Add what you do from here to the end of your notes log, leaving what is there as it is, and send it with builder notes\.$/);
+    assert.match(said, /Add what you do from here to the end of your notes log, leaving what is there as it is, and send it with builder_notes\.$/);
     assert.doesNotMatch(said, /## Resumed/);
   }
 });
