@@ -32,15 +32,17 @@ export async function passOwnerCheck(site, key, check, found) {
 
 // The hub's poll couldn't run the owner step's check several times in a row: the card reads it broken, the poll stops
 // running it, a thread line says so and owner-check-broken {key, check, error} wakes the session to fix it with item set
-// --check. The owner's Done still closes the card. → true when it marked the check, false when the card moved on.
-export async function breakOwnerCheck(site, key, check, error) {
+// --check. whole is the whole error, which the line folds. The owner's Done still closes the card. → true when it marked
+// the check, false when the card moved on.
+/** @param {string} site @param {string} key @param {string} check @param {string} error @param {string} [whole] */
+export async function breakOwnerCheck(site, key, check, error, whole) {
   const marked = await editItem(site, key, (item) => {
     if (!item.owner_step || item.owner_check?.check !== check) return false;
     item.owner_check.broken = error;
     return true;
   });
   if (!marked) return false;
-  await appendStatus(site, key, 'check-broken', { error });
+  await appendStatus(site, key, 'check-broken', { error, whole });
   await appendEvent({ dir: site }, 'owner-check-broken', { key, check, error });
   return true;
 }

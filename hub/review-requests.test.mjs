@@ -144,7 +144,9 @@ test('a login GitHub refuses shows once on the task and leaves the others asked'
   assert.deepEqual(requested(), ['7:ann', '7:bob']);
   const lines = b.lines('b', 'A1');
   assert.equal(lines.length, 1);
-  assert.match(lines[0], /^Couldn't ask Ann to review PR o\/r#7: Reviews may only be requested/);
+  assert.equal(lines[0], "Couldn't ask Ann to review PR o/r#7: Reviews may only be requested from collaborators");
+  const stored = JSON.parse(fs.readFileSync(path.join(home, 'b', 'data/threads/b__A1.jsonl'), 'utf8').split('\n').find((l) => l.includes('review-request-refused')) ?? '{}');
+  assert.match(stored.detail, /^gh: Reviews may only be requested from collaborators\. \(HTTP 422\)\n\{.*"422".*\}$/, "GitHub's whole answer folds under it");
 });
 
 test('a request that failed with no refusal is reported, writes no line and goes again next check', async () => {

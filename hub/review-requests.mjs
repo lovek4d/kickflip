@@ -68,7 +68,7 @@ async function request(login, cards, settle, failed) {
       const entry = { call: 'request-review', reason: `PR #${p.pr} is out of draft and ${login} reviews it.`, inputs: { repo: p.repo, pr: p.pr, login } };
       try { await requestReview({ repo: p.repo, pr: p.pr, login }); } catch (err) {
         if (!err.refused) throw err;
-        await appendStatus(c.board.dir, card, 'review-request-refused', { who: c.reviewers.find((r) => loginOf(r) === login).name, pr: prRefOf({ repo: p.repo, number: p.pr }), error: err.message });
+        await appendStatus(c.board.dir, card, 'review-request-refused', { who: c.reviewers.find((r) => loginOf(r) === login).name, pr: prRefOf({ repo: p.repo, number: p.pr }), error: err.message, whole: err.whole });
         settle('refused');
         await appendRecord(c.board.dir, card, { ...entry, result: 'refused', reason: `${entry.reason} GitHub refused: ${err.message}` });
         return;

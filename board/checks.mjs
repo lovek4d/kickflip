@@ -4,8 +4,12 @@
 import { cardTitleFault, cardTitleWords, titleType } from './commit-message.mjs';
 
 // brief, when a refusal has one, is its reason in a status line's room, for the line a refusal the board meets writes
-// (hub-lines.mjs build-refused); the message is whole.
+// (hub-lines.mjs build-refused); the message is whole. whole, when it has one, is the whole error of the git or gh call it
+// names the reason of, which its line folds (hub-lines.mjs failed).
 export class BoardError extends Error {
+  /** @type {string | undefined} */
+  whole;
+
   constructor(message, brief) {
     super(message);
     this.brief = brief;

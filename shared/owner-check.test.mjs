@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { parseCheck, checkText, checkWords, runCheck } from './owner-check.mjs';
+import { parseCheck, checkText, checkWords, execArgv, runCheck } from './owner-check.mjs';
 
 const refused = (text) => { try { parseCheck(text); } catch (e) { return e.message; } return null; };
 
@@ -75,6 +75,14 @@ test("an npm 404 waits when npm has the package and throws when it doesn't, by n
   await assert.rejects(runCheck(parseCheck('npm kickflip >=0.4'), refused), /E401/);
   assert.deepEqual(refused.calls, ['kickflip@>=0.4'], 'any other code is a failure at once');
   await assert.rejects(runCheck(parseCheck('npm kickflip >=0.4'), npm(new Error('npm timed out'))), /timed out/);
+});
+
+// [A failure's line says why, with the whole error folded under it](../docs/adr/2026-12-24-1000-a-failures-line-says-why-with-the-whole-error-folded.md)
+test("a command that fails throws the line of its error that says why, past npm's own fields, and keeps the whole error", async () => {
+  const sh = (script) => execArgv('sh', ['-c', script]).then(() => assert.fail('it ran'), (e) => [e.message, e.whole]);
+  assert.deepEqual(await sh('printf "npm error code E404\\nnpm error 404 Not Found\\nnpm error 404 more\\n" >&2; exit 1'), ['sh -c failed: 404 Not Found', 'npm error code E404\nnpm error 404 Not Found\nnpm error 404 more']);
+  assert.deepEqual(await sh('echo "fatal: no such repo" >&2; exit 128'), ['sh -c failed: fatal: no such repo', 'fatal: no such repo']);
+  assert.deepEqual(await sh('exit 3'), ['sh -c failed: it gave no reason', 'Command failed: sh -c exit 3']);
 });
 
 test('a run check counts only successful runs since the check was attached', async () => {

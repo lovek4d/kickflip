@@ -42,6 +42,15 @@ test("a post that is no thread message, such as the mirror's copy, writes nothin
   assert.equal(fs.existsSync(site('orch', 'data', 'outside-posts.json')), false);
 });
 
+test("a failed post's line says the reason and folds the whole error its sender gave", async () => {
+  board();
+  await recordPost(orch(), { key: 'w/A1', source: 'github', what: 'a PR comment', pr: { type: 'pr', project: 'o/r', id: 3 }, error: 'o/r#3: HTTP 502', whole: 'HTTP 502\nBad Gateway' });
+  const [line] = threadLines();
+  assert.deepEqual([line.text, line.detail, line.fold, line.reason], ["Couldn't post a PR comment to PR {ref1}: o/r#3: HTTP 502", 'HTTP 502\nBad Gateway', true, 'o/r#3: HTTP 502']);
+  fs.rmSync(site('orch', 'data', 'threads', 'w__A1.jsonl'));
+  fs.rmSync(site('orch', 'data', 'outside-posts.json'));
+});
+
 test('the first failure writes one red line naming where and why; retries write nothing; the post that goes writes one line clearing it', async () => {
   board();
   const post = { key: 'w/A1', source: 'linear', what: 'a reply', ticket: ENG12, reply: 'm1' };

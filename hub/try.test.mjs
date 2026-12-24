@@ -149,7 +149,7 @@ test('a failed run writes one failure status line with its exit and one reason, 
   release();
   assert.deepEqual(await retry, { status: 'started' });
   assert.equal(thread().length, 1);
-  assert.deepEqual([thread()[0].line, thread()[0].text, thread()[0].detail], ['run-failed', 'Build failed (exit 7)', 'unlock the login keychain on the host']);
+  assert.deepEqual([thread()[0].line, thread()[0].text, thread()[0].detail], ['run-failed', 'Build failed (exit 7): Unlock the login keychain on the host', 'errSecInternalComponent\none\ntwo\nthree\nfour\nfive']);
   await manager.settled();
   assert.equal(state().cards['w/A1'].state, 'ready');
   assert.equal(thread().length, 1);
@@ -263,7 +263,7 @@ if (runs <= Number(fs.readFileSync(${JSON.stringify(exits)}, 'utf8'))) setInterv
   assert.equal(relays.length, 7);
   assert.equal(launches(), 4);
   assert.equal(state().cards['w/A1'].state, 'failed');
-  assert.equal(thread()[0].text, 'Build failed (exit 0)');
+  assert.equal(thread()[0].text, 'Build failed (exit 0): The server exited on its own 4 times within 10 minutes');
   assert.match(thread()[0].detail, /The server exited on its own 4 times within 10 minutes/);
 });
 
@@ -403,7 +403,7 @@ test('a port announcement followed by exit before readiness fails, even with exi
   await manager.settled();
   assert.equal(thread().length, 1);
   assert.equal(state().cards['w/A1'].state, 'failed');
-  assert.match(thread()[0].detail, /^Build script exited before its port answered/);
+  assert.deepEqual([thread()[0].text, thread()[0].detail], ['Build failed (exit 0): Build script exited before its port answered', 'port 32123\nBuild script exited before its port answered.']);
 });
 
 // docs/adr/2026-12-21-1655-a-task-serves-only-on-its-button.md

@@ -14,6 +14,7 @@
 // (docs/adr/2026-12-05-1500-a-verified-build-with-nothing-to-land-waits-for-your-done.md).
 import fs from 'node:fs';
 import path from 'node:path';
+import { ghFailure } from '../shared/failure.mjs';
 import { ghSync, limitWords } from '../shared/gh.mjs';
 import { BoardError, nothingToLand } from './checks.mjs';
 import { landRetry, saysSame, withUnpushed } from './hub-lines.mjs';
@@ -32,7 +33,7 @@ import { keptPRBody, dropPRBody } from './kept-pr-body.mjs';
 import { cardPR } from './card-pr.mjs';
 import { blockWordsOf } from './domain.mjs';
 import { builderRepo, followOwnFolder, skillRepo, worktreePath } from './worktree.mjs';
-import { git, hasOrigin } from './git.mjs';
+import { git, hasOrigin, pushReason } from './git.mjs';
 import { checksRun, repoRun } from './test-runs.mjs';
 import { scriptFileOf } from './build-script.mjs';
 import { typecheckedRun } from './typecheck-apps.mjs';
@@ -204,10 +205,10 @@ export async function finishCard(site, key, { text, closing, ownerStep, check, r
     else if (e.pushFailed) await landTo(site, key, 'unpushed', { base, error: e.pushFailed });
     else if (refused && !blockWordsOf(await shownCard(site, key))) {
       await settleLand(site, key, why, { refused: why });
-      await appendStatus(site, key, 'land-failed', { why });
+      await appendStatus(site, key, 'land-failed', { why: e.message, whole: e.whole });
     } else await settleLand(site, key, why);
     // Written once the land has moved, whose time its wait counts from, so the line reads where that wait stands.
-    if (e.pushFailed) await appendStatus(site, key, 'push-failed', { base, error: e.pushFailed });
+    if (e.pushFailed) await appendStatus(site, key, 'push-failed', { base, error: e.pushFailed, whole: e.whole });
     throw e;
   });
   messageText(text);
@@ -449,7 +450,7 @@ async function mergeHeld(site, key, launch) {
   } catch (e) {
     if (!(e instanceof BoardError)) throw e;
     const why = e.message.split('\n')[0];
-    const { refusal, pushFailed } = /** @type {any} */ (e);
+    const { refusal, pushFailed, whole } = /** @type {any} */ (e);
     if (refusal) {
       await appendStatus(site, key, 'lander-handoff', { why: { tests: 'tests failed', conflicts: 'rebase conflicts' }[refusal] });
       await landTo(site, key, 'fixing', { from: 'land', reason: why });
@@ -457,7 +458,7 @@ async function mergeHeld(site, key, launch) {
         await landTo(site, key, 'failed', { reason: `its lander didn't launch: ${err.message}` });
         await appendStatus(site, key, 'lander-failed', { error: err.message });
       }
-    } else if (!pushFailed) await appendStatus(site, key, 'land-failed', { why });
+    } else if (!pushFailed) await appendStatus(site, key, 'land-failed', { why: e.message, whole });
     throw e;
   }
 }
@@ -473,7 +474,10 @@ function pushBase(dir, base, commit) {
   const pushed = git(dir, 'push', '--quiet', 'origin', `${commit}:refs/heads/${base}`);
   const onOrigin = () => git(dir, 'fetch', '--quiet', '--no-tags', 'origin', `+refs/heads/${base}:refs/remotes/origin/${base}`).ok
     && git(dir, 'merge-base', '--is-ancestor', commit, `refs/remotes/origin/${base}`).ok;
-  if (!pushed.ok && !onOrigin()) throw Object.assign(new BoardError(`${base} didn't reach origin: ${pushed.err}; its worktree is kept, and finishing again pushes ${base} without testing again`), { pushFailed: pushed.err });
+  if (!pushed.ok && !onOrigin()) {
+    const reason = pushReason(pushed.whole);
+    throw Object.assign(new BoardError(`${base} didn't reach origin: ${reason}; its worktree is kept, and finishing again pushes ${base} without testing again`), { pushFailed: reason, whole: pushed.whole });
+  }
   return pushed.ok ? under : 0;
 }
 
@@ -596,8 +600,8 @@ async function sendForReview(site, key, { path: dir, repo, branch, base, title: 
   // above, moves the card to that PR.
   const number = created.status === 0 ? Number(path.posix.basename(created.stdout.trim())) : openPROf(github, branch, dir);
   if (!number) {
-    const error = new BoardError(`could not open a draft PR for ${branch}: ${(created.stderr || `gh exited ${created.status}`).trim().split('\n')[0]}`);
-    throw Object.assign(error, { limited: created.limited });
+    const { reason, whole } = ghFailure(created);
+    throw Object.assign(new BoardError(`could not open a draft PR for ${branch}: ${reason}`), { whole, limited: created.limited });
   }
   const set = await setItem(site, key, { pr: number });
   await appendMessage(site, key, { text });

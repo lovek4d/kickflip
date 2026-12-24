@@ -67,7 +67,21 @@ test('a check that fails resumes the builder once with the failing tests, and wa
   assert.deepEqual(await owed(b), []);
 });
 
-test("a resume during the check ends its tests: the builder keeps the build and the check's end writes nothing", async (t) => {
+// [A failure's line says why, with the whole error folded under it](../docs/adr/2026-12-24-1000-a-failures-line-says-why-with-the-whole-error-folded.md)
+test("a check that fails on a build the board can't resume says why, with the failing tests folded under it", async (t) => {
+  const b = await servedBuild(t, { broken: true, open: true });
+  const { session: { id, ...unnamed }, ...record } = b.record();
+  fs.writeFileSync(path.join(b.site, 'data', 'agents', 'L1.json'), JSON.stringify({ ...record, session: unnamed }));
+  ok(await done());
+  await b.testing;
+  await b.lands[0].ended;
+  const line = b.thread().find((m) => m.line === 'check-failed');
+  assert.match(line.text, /^Check failed: tests failed in .*$/);
+  assert.ok(line.fold && line.detail.startsWith(line.reason) && line.detail.includes('\n'), line.detail);
+  assert.equal(b.item().land.reason, line.reason);
+});
+
+test("a resume during the check ends its tests:the builder keeps the build and the check's end writes nothing", async (t) => {
   const b = await servedBuild(t, { hold: true, open: true });
   ok(await done());
   await b.testing;

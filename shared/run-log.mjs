@@ -187,7 +187,7 @@ export function logExitSignal(file, signal) {
 }
 
 // Why a run whose process is gone failed, read from its log: null when its last result event is a clean one, that
-// event's text when it is an error, and words of its own when the log has no result event (the run was killed or
+// event's whole text when it is an error, and words of its own when the log has no result event (the run was killed or
 // crashed, or it is a Codex run) or can't be read: "crashed" when its exit line names a signal a fault raises, else
 // "ended without a result", as for a run whose launching process had gone and wrote no exit line.
 export const NO_RESULT = 'its process ended without a result';
@@ -199,7 +199,7 @@ export function runFailure(file) {
 }
 const failureOf = (events) => {
   const result = events.findLast((e) => e?.type === 'result');
-  if (result) return result.is_error ? String(result.result || result.subtype || NO_RESULT).split('\n')[0].slice(0, 200) : null;
+  if (result) return result.is_error ? String(result.result || result.subtype || NO_RESULT) : null;
   return CRASH_SIGNALS.includes(events.findLast((e) => e?.type === EXIT)?.signal) ? CRASHED : NO_RESULT;
 };
 

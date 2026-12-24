@@ -106,7 +106,7 @@ export async function sendIssueReplies(board, now = new Date()) {
     const post = { key: r.key, source: 'github', what: 'a reply', ticket: { type: 'issue', project: repo, id: Number(n) }, reply: r.name };
     let link;
     try { link = await postToPR({ repo, pr: Number(n), body: signed(r.text), login: board.githubLogin }); }
-    catch (e) { await recordPost(board.dir, { ...post, error: e.message }, now); return; }
+    catch (e) { await recordPost(board.dir, { ...post, error: e.message, whole: e.whole }, now); return; }
     await markGithubIssuePosted(board.dir, r.name);
     await recordPost(board.dir, { ...post, link }, now);
   }

@@ -948,7 +948,28 @@ test("a GitHub ticket's comment goes through the ticket layer's gh calls, and a 
   const none = await commentTicket(source, { ticket: '#7' }, pr, {run });
   assert.deepEqual([none.kind, none.inputs.why, none.inputs.comment], ['ticket-failed', 'the board has no GitHub repo', true]);
   const bad = await commentTicket(source, { ticket: '#7' }, pr, {repo: 'o/r', run: async () => ({ status: 1, stdout: '', stderr: 'boom\nmore' }) });
-  assert.deepEqual([bad.kind, bad.inputs.why], ['ticket-failed', 'boom']);
+  assert.deepEqual([bad.kind, bad.inputs.why, bad.inputs.whole], ['ticket-failed', 'boom', 'boom\nmore']);
+});
+
+// [A failure's line says why, with the whole error folded under it](../docs/adr/2026-12-24-1000-a-failures-line-says-why-with-the-whole-error-folded.md)
+test("a GitHub ticket's failed move, reopen and comment each say GitHub's reason over its whole error, and one gh gave none for keeps its command", async () => {
+  const { commentTicket, moveTicket, reopenTicket } = await import('../tickets/tickets.mjs');
+  const { hubText, keptDetail } = await import('./hub-lines.mjs');
+  const source = { source: 'github' };
+  const item = { ticket: '#7', ticket_created: true };
+  const acts = [(ctx) => moveTicket(source, item, 'done', ctx), (ctx) => reopenTicket(source, item, ctx), (ctx) => commentTicket(source, item, { lead: 'PR opened', title: 'feat: one', url: 'u' }, ctx)];
+  const answers = [
+    { answer: { stderr: 'GraphQL: no such issue\nsee the docs\n' }, reason: 'GraphQL: no such issue', kept: { detail: 'GraphQL: no such issue\nsee the docs', fold: true, reason: 'GraphQL: no such issue' } },
+    { answer: { stderr: 'net/http: TLS handshake timeout\n' }, reason: 'net/http: TLS handshake timeout', kept: { detail: 'net/http: TLS handshake timeout', fold: false } },
+    { answer: { stderr: 'GitHub gave no reason', whole: 'Command failed: gh issue view 7' }, reason: 'GitHub gave no reason', kept: { detail: 'Command failed: gh issue view 7', fold: true, reason: 'GitHub gave no reason' } },
+  ];
+  for (const act of acts) {
+    for (const { answer, reason, kept } of answers) {
+      const { kind, inputs } = await act({ repo: 'o/r', run: async () => ({ status: 1, stdout: '', ...answer }) });
+      assert.ok(hubText(kind, inputs).endsWith(`o/r#7 on GitHub: ${reason}`), hubText(kind, inputs));
+      assert.deepEqual(keptDetail(kind, inputs), kept);
+    }
+  }
 });
 
 // docs/adr/2026-11-22-0130-the-auto-settings-are-hub-defaults-a-board-can-override.md

@@ -1,4 +1,5 @@
 // GitHub's raw PR data and the session's report (docs/adr/2026-11-01-2314-the-hub-reads-github-itself.md).
+import { failureError, firstLine, ghFailure } from '../shared/failure.mjs';
 import { gh as ghRun, PRIMARY } from '../shared/gh.mjs';
 import { githubSignOffLine, withSignature } from './slack.mjs';
 import { CLAUDE_MARK, isOurs } from './our-posts.mjs';
@@ -8,12 +9,15 @@ export const PR_VIEW_FIELDS = 'state,isDraft,reviewDecision,mergeable,mergeState
 // The hub runs under the host's service manager, whose PATH may not hold gh.
 const GH_PATH = '/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin';
 const withPath = (env = process.env) => ({ ...env, PATH: [env.PATH, GH_PATH].filter(Boolean).join(':') });
-const firstLine = (value) => String(value).trim().split(/\r?\n/)[0].slice(0, 200);
+// A failed gh call's answer as an Error, with GitHub's limit on it when that refused the call.
+const ghError = (r) => { const { reason, whole } = ghFailure(r); return failureError(reason, whole, { limited: r.limited }); };
+// e, an error met reading or posting on place (a PR), naming it.
+const onPlace = (place, e) => failureError(`${place}: ${e.message}`, e.whole, { limited: e.limited });
 
 // One gh call through the gate (shared/gh.mjs), as account (its env carrying that account's token). → its JSON
 async function gh(args, { env, account } = {}) {
   const r = await ghRun(args, { env: withPath(env), account, timeout: 90_000, maxBuffer: 16 * 1024 * 1024 });
-  if (r.status !== 0) throw Object.assign(new Error(firstLine(r.stderr || `gh exited ${r.status}`)), { limited: r.limited });
+  if (r.status !== 0) throw ghError(r);
   try { return JSON.parse(r.stdout); } catch (e) { throw new Error(firstLine(`unreadable output (${e.message})`)); }
 }
 
@@ -53,7 +57,7 @@ export async function postToPR({ repo, pr, replyTo, body, login }) {
   const as = await asLogin(login);
   const endpoint = replyTo === undefined ? `repos/${repo}/issues/${pr}/comments` : `repos/${repo}/pulls/${pr}/comments/${replyTo}/replies`;
   try { return (await gh(['api', endpoint, '-f', `body=${body}`], as)).html_url; }
-  catch (e) { throw new Error(`${repo}#${pr}: ${e.message}`); }
+  catch (e) { throw onPlace(`${repo}#${pr}`, e); }
 }
 
 // [A board post to the outside is a template](../docs/adr/2026-12-08-2345-a-board-post-to-the-outside-is-a-template.md):
@@ -77,7 +81,7 @@ export async function commitOnPR({ repo, pr, sha, login }) {
 export async function postReview({ repo, pr, head, body, login }) {
   const as = await asLogin(login);
   try { return (await gh(['api', `repos/${repo}/pulls/${pr}/reviews`, '-f', `body=${body}`, '-f', 'event=COMMENT', '-f', `commit_id=${head}`], as)).html_url; }
-  catch (e) { throw new Error(`${repo}#${pr}: ${e.message}`); }
+  catch (e) { throw onPlace(`${repo}#${pr}`, e); }
 }
 
 // The logins that collaborate on repo, as gh's active account sees them. Throws with gh's reason.
@@ -161,7 +165,7 @@ export async function prForReview({ repo, pr, login }) {
 // Throws with gh's reason when GitHub refuses.
 export async function markReady({ repo, pr }) {
   const r = await ghRun(['pr', 'ready', String(pr), '--repo', repo], { env: withPath(), timeout: 90_000 });
-  if (r.status !== 0) throw new Error(firstLine(r.stderr || `gh exited ${r.status}`));
+  if (r.status !== 0) throw ghError(r);
 }
 
 // Requests login's review on PR pr of repo, as gh's active account. A failure throws with GitHub's reason, refused when
@@ -171,7 +175,8 @@ export async function requestReview({ repo, pr, login }) {
   if (r.status === 0) return;
   let answer = null;
   try { answer = JSON.parse(r.stdout); } catch {}
-  throw Object.assign(new Error(firstLine(answer?.message || r.stderr || `gh exited ${r.status}`)), { refused: !r.limited && [403, 404, 422].includes(Number(answer?.status)) });
+  const { reason, whole } = ghFailure(r);
+  throw failureError(firstLine(answer?.message) || reason, [whole?.trim(), answer && r.stdout.trim()].filter(Boolean).join('\n'), { refused: !r.limited && [403, 404, 422].includes(Number(answer?.status)) });
 }
 
 // docs/adr/2026-11-28-0128-a-check-is-its-newest-run.md: a status check rollup lists every run on the head commit, a
@@ -202,10 +207,10 @@ export const checksPassed = (rollup) => latestRuns(rollup).every((c) => (c.__typ
 export async function fetchPR({ repo, pr, since, comments = true, login = undefined }) {
   let view;
   try { view = await gh(['pr', 'view', String(pr), '--repo', repo, '--json', PR_VIEW_FIELDS]); }
-  catch (e) { throw Object.assign(new Error(`${repo}#${pr}: ${e.message}`), { limited: e.limited }); }
+  catch (e) { throw onPlace(`${repo}#${pr}`, e); }
   // A list GitHub can't give throws like the view does, so no caller reads a PR's reviews as none.
   const list = (endpoint) => gh(['api', '--paginate', '--slurp', `repos/${repo}/${endpoint}`]).then((pages) => pages.flat())
-    .catch((e) => { throw Object.assign(new Error(`${repo}#${pr}: ${e.message}`), { limited: e.limited }); });
+    .catch((e) => { throw onPlace(`${repo}#${pr}`, e); });
   const none = Promise.resolve([]);
   const [issueComments, reviewComments, reviews] = await Promise.all([
     comments ? list(`issues/${pr}/comments?since=${encodeURIComponent(since)}`) : none,
@@ -240,7 +245,7 @@ async function graphql(query) {
   let body = null;
   try { body = JSON.parse(r.stdout); } catch {}
   if (body?.data) return body;
-  const reason = firstLine(r.status !== 0 ? r.stderr || `gh exited ${r.status}` : 'unreadable output');
+  const reason = r.status !== 0 ? ghFailure(r).reason : 'unreadable output';
   throw Object.assign(new Error(`GitHub query: ${reason}`), { reason });
 }
 

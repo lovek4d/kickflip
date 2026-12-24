@@ -379,6 +379,8 @@ export interface ThreadLine {
   // Whether detail says more than text, so the thread folds it (hub-lines.mjs keptDetail); absent on a line written
   // before it was stored.
   fold?: boolean;
+  // Why a fault happened, as text gives it, where detail is a folded error that says more (hub-lines.mjs reasonOf).
+  reason?: string;
   // A build-refused line's: the hold that refused the start (usage-gate.mjs holdKindOf), absent on any other refusal.
   hold?: 'manual' | 'usage' | 'busy';
   link?: string;

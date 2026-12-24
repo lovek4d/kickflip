@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fakeGh, writeLimit, writeUser, calls } from './fake-gh.mjs';
 import { PRIMARY, budgetOf, gh, ghSync, limitedUntil, limitWords } from './gh.mjs';
+import { NO_GH_REASON, ghFailure } from './failure.mjs';
 import { clock } from '../hub/schedule.mjs';
 import { tempDir } from './temp-dir.mjs';
 
@@ -54,6 +55,31 @@ test('a call that hits the hourly limit records the spent budget, and later call
     assert.equal(limitedUntil({ file }), reset);
     assert.equal(limitedUntil({ file, budget: 'graphql' }), null);
   } finally { fs.rmSync(path.join(home, 'limit.json')); }
+});
+
+// [A failure's line says why, with the whole error folded under it](../docs/adr/2026-12-24-1000-a-failures-line-says-why-with-the-whole-error-folded.md)
+test('a gh that fails printing no error says GitHub gave no reason and keeps its command, and one that prints an error keeps it whole', async () => {
+  const file = fresh();
+  const bin = path.join(home, `silent-${n}`);
+  fs.mkdirSync(bin);
+  // What gh does here is its first argument: say prints an error of two lines, out only prints on stdout, stop ends on a
+  // signal, any other exits 1 silently.
+  fs.writeFileSync(path.join(bin, 'gh'), '#!/bin/sh\ncase "$1" in say) echo "one\ntwo" >&2;; out) echo body;; stop) kill -TERM $$;; esac\nexit 1\n', { mode: 0o755 });
+  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}` };
+  const args = ['issue', 'edit', '3', '--add-assignee', '@me'];
+  const silent = { status: 1, stdout: '', stderr: NO_GH_REASON, whole: 'Command failed: gh issue edit 3 --add-assignee @me' };
+  for (const call of [gh, ghSync]) {
+    assert.deepEqual(await call(args, { file, env }), silent);
+    assert.deepEqual(await call(['say'], { file, env }), { status: 1, stdout: '', stderr: 'one\ntwo\n' });
+    assert.equal((await call(['out'], { file, env })).whole, 'Command failed: gh out\nbody');
+    const stopped = await call(['stop'], { file, env });
+    assert.deepEqual([stopped.stderr, stopped.whole], [NO_GH_REASON, 'Command failed: gh stop\nStopped by SIGTERM']);
+    const none = await call(args, { file, env: { ...env, PATH: path.join(home, 'nowhere') } });
+    assert.match(none.stderr, /ENOENT/, 'a gh that is not installed gives node\'s own words');
+    assert.equal(none.whole, undefined);
+  }
+  assert.deepEqual(ghFailure(silent), { reason: NO_GH_REASON, whole: silent.whole });
+  assert.deepEqual(ghFailure({ stderr: '\none\ntwo\n' }), { reason: 'one', whole: '\none\ntwo\n' });
 });
 
 test('the gate holds only the account that ran out', async () => {

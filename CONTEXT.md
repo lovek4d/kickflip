@@ -330,7 +330,7 @@ A color named by what it means, `--color-quiet`, `--color-info`, `--color-notice
 _Avoid_: tone token, theme color, badge color
 
 **Status line words**:
-Every status line the board writes (`board/hub-lines.mjs`) reads without a final period, whatever its kind: "Closed #1243 on GitHub", never "Closed #1243 on GitHub." A ticket line names its source, GitHub or Linear, and links its ticket to its issue; every other ref links to the kickflip card.
+Every status line the board writes (`board/hub-lines.mjs`) reads without a final period, whatever its kind: "Closed #1243 on GitHub", never "Closed #1243 on GitHub." A ticket line names its source, GitHub or Linear, and links its ticket to its issue; every other ref links to the kickflip card. A failure's line is one line that says why, with the whole error folded under it when that says more ([a failure's line says why, with the whole error folded under it](docs/adr/2026-12-24-1000-a-failures-line-says-why-with-the-whole-error-folded.md)).
 _Avoid_: punctuated status line
 
 **Colour rule**:

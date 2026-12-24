@@ -10,6 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFile, spawnSync } from 'node:child_process';
 import { clock } from '../hub/schedule.mjs';
+import { NO_GH_REASON } from './failure.mjs';
 
 export const PRIMARY = 'primary';
 
@@ -80,15 +81,25 @@ const gated = (result, args, account, file) => {
 // A gh call's options: env, account, the gate file, and the child process's timeout, maxBuffer and cwd.
 /** @typedef {{ env?: NodeJS.ProcessEnv, account?: string, file?: string, timeout?: number, maxBuffer?: number, cwd?: string }} GhOptions */
 
+// The error of a call that failed: what gh printed on stderr, or why it never ran (error). One that ran and printed no
+// error, as when a signal or its timeout stops it, says so (NO_GH_REASON), with its command, the signal and anything it
+// printed on stdout as whole.
+/** @param {string[]} args @param {{stderr?: string, stdout?: string, error?: string, signal?: string | null}} said @returns {{stderr: string, whole?: string}} */
+const errorOf = (args, { stderr, stdout, error, signal }) => (stderr || error ? { stderr: stderr || error }
+  : { stderr: NO_GH_REASON, whole: [`Command failed: gh ${args.join(' ')}`, signal && `Stopped by ${signal}`, stdout?.trim()].filter(Boolean).join('\n') });
+
 // One gh call through the gate, run with execFile.
-// → {status, stdout, stderr, limited?: the reset time when the limit refused or stopped it, unanswered?: true when its
-// timeout or a signal ended it, so what GitHub did is unknown}; never rejects.
+// → {status, stdout, stderr, whole?: the whole error where stderr says none (errorOf), limited?: the reset time when the
+// limit refused or stopped it, unanswered?: true when its timeout or a signal ended it, so what GitHub did is unknown};
+// never rejects.
 /** @param {string[]} args @param {GhOptions} [options] */
 export async function gh(args, { env = process.env, account = PRIMARY, file = gateFile(), ...options } = {}) {
   const refused = refusal(args, account, file);
   if (refused) return refused;
   const run = (argv) => new Promise((resolve) => execFile('gh', argv, { ...options, env }, (err, stdout, stderr) => resolve({
-    status: err ? (typeof err.code === 'number' ? err.code : 1) : 0, stdout: String(stdout ?? ''), stderr: String(stderr || (err ? err.message : '')),
+    status: err ? (typeof err.code === 'number' ? err.code : 1) : 0, stdout: String(stdout ?? ''),
+    // Node's own failure, such as gh not being installed, has a string code; gh's exit has a number, a signal none.
+    ...(err ? errorOf(argv, { stderr: String(stderr ?? ''), stdout: String(stdout ?? ''), error: typeof err.code === 'string' ? err.message : '', signal: err.signal }) : { stderr: String(stderr ?? '') }),
     ...(err?.killed || err?.signal ? { unanswered: true } : {}) })));
   const result = await run(args);
   if (result.status === 0 || !hitLimit(`${result.stderr}\n${result.stdout}`)) return result;
@@ -103,7 +114,7 @@ export function ghSync(args, { env = process.env, account = PRIMARY, file = gate
   if (refused) return refused;
   const run = (argv) => {
     const r = spawnSync('gh', argv, { encoding: 'utf8', ...options, env });
-    return { status: r.status ?? 1, stdout: r.stdout || '', stderr: r.stderr || r.error?.message || '' };
+    return { status: r.status ?? 1, stdout: r.stdout || '', ...(r.status === 0 ? { stderr: r.stderr || '' } : errorOf(argv, { stderr: r.stderr, stdout: r.stdout, error: r.error?.message, signal: r.signal })) };
   };
   const result = run(args);
   if (result.status === 0 || !hitLimit(`${result.stderr}\n${result.stdout}`)) return result;

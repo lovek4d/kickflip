@@ -5,6 +5,7 @@
 // A run → {passed: true, found} once the thing is there, {passed: false} while it isn't yet, and throws when the check
 // can't run (a missing repo or package, no auth, a bad path, an unreachable address).
 import { execFile } from 'node:child_process';
+import { failureError, ghFailure } from './failure.mjs';
 import { gh } from './gh.mjs';
 
 const REPO = /^[\w.-]+\/[\w.-]+$/;
@@ -86,7 +87,10 @@ const KINDS = {
     words: ([address, expect]) => (expect === undefined || /^\d{3}$/.test(expect) ? `${address} answers ${expect ?? 200}` : `${address} shows "${expect}"`),
     async run([address, expect], { fetchImpl }) {
       const status = expect !== undefined && /^\d{3}$/.test(expect) ? Number(expect) : 200;
-      const res = await fetchImpl(address, { redirect: 'follow', signal: AbortSignal.timeout(20_000) });
+      const res = await fetchImpl(address, { redirect: 'follow', signal: AbortSignal.timeout(20_000) }).catch((e) => {
+        // fetch says only "fetch failed", with the reason as its cause.
+        throw e.cause ? failureError(`${address} can't be reached: ${e.cause.code ?? e.cause.message}`, `${e.message}\n${e.cause.message || e.cause.code}`) : e;
+      });
       const body = await res.text();
       if (res.status !== status) return { passed: false };
       if (status === 200 && expect !== undefined && !/^\d{3}$/.test(expect)) return body.includes(expect) ? { passed: true, found: `${address} shows "${expect}"` } : { passed: false };
@@ -117,20 +121,25 @@ export function runCheck({ name, args }, { since, exec = execArgv, fetchImpl = f
 }
 
 // No shell: the command and its arguments go to execFile as they are, gh through GitHub's limit gate (shared/gh.mjs). A
-// non-zero exit throws its stderr's first line, with stdout and stderr on the error. The hub's release watch runs its
+// non-zero exit throws the line of its stderr that says why, with the whole error, stdout and stderr on it. The hub's release watch runs its
 // gh and npm reads and a release script's status through it too (hub/release-watch.mjs), the script in its checkout, cwd.
+const NPM_FIELD = /^(code|errno|syscall|path) /;
 /** @param {string} cmd @param {string[]} args @param {{cwd?: string}} [options] */
 export async function execArgv(cmd, args, { cwd } = {}) {
   if (cmd === 'gh') {
     const r = await gh(args, { timeout: 60_000, maxBuffer: 16 * 1024 * 1024 });
     if (r.status === 0) return r.stdout;
-    throw Object.assign(new Error(`gh ${args[0]} failed: ${r.stderr.trim().split('\n').find(Boolean) || `exit ${r.status}`}`), { stdout: r.stdout, stderr: r.stderr });
+    const { reason, whole } = ghFailure(r);
+    throw failureError(`gh ${args[0]} failed: ${reason}`, whole, { stdout: r.stdout, stderr: r.stderr });
   }
   return new Promise((resolve, reject) => {
     execFile(cmd, args, { cwd, timeout: 60_000, maxBuffer: 16 * 1024 * 1024, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } }, (err, stdout, stderr) => {
       if (!err) return resolve(stdout);
-      const said = String(stderr || '').trim().split('\n').find(Boolean)?.replace(/^npm error /, '');
-      reject(Object.assign(new Error(`${cmd} ${args[0]} failed: ${said || err.message}`), { stdout, stderr }));
+      // npm prints its error's code, errno and the like on lines of their own ahead of its words.
+      const lines = String(stderr || '').split('\n').map((l) => l.replace(/^npm error ?/, '').trim()).filter(Boolean);
+      const said = lines.find((l) => !NPM_FIELD.test(l)) ?? lines[0];
+      const silent = typeof err.code === 'string' ? err.message : 'it gave no reason';
+      reject(failureError(`${cmd} ${args[0]} failed: ${said ?? silent}`, (String(stderr || '').trim() || err.message).trim(), { stdout, stderr }));
     });
   });
 }

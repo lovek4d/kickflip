@@ -12,7 +12,11 @@ const maxBuffer = 256 * 1024 * 1024;
 // core.commentChar=';' keeps a message line starting with # (an older "#N: ..." subject, or a ref wrapped to a line's
 // start): git's default cleanup strips such lines when it rewrites a message.
 const argsIn = (cwd, args) => ['-C', cwd, '-c', 'core.commentChar=;', ...args];
-const answerOf = (r) => ({ ok: r.status === 0, out: (r.stdout || '').trim(), err: (r.error?.message || r.stderr || '').trim().split('\n')[0] || killedWords(r) });
+// → {ok, out, err: its error's first line, whole: its whole error}
+const answerOf = (r) => {
+  const whole = (r.error?.message || r.stderr || '').trim() || killedWords(r);
+  return { ok: r.status === 0, out: (r.stdout || '').trim(), err: whole.split('\n')[0], whole };
+};
 export const git = (cwd, ...args) => answerOf(spawnSync('git', argsIn(cwd, args), { encoding: 'utf8', maxBuffer }));
 // git in its own process group, so a signal to its caller's group passes it by: the hub's SIGTERM to a board server's
 // group, stopping it for new code, never cuts off the worktree a start is making
@@ -32,6 +36,15 @@ export const gitApart = (cwd, ...args) => new Promise((resolve) => {
 const killedWords = ({ signal, status }) => {
   const name = signal ?? Object.keys(os.constants.signals).find((s) => os.constants.signals[s] === status - 128);
   return name ? `git killed by ${name}` : '';
+};
+
+// The line of a failed push's whole error that says why, for its thread line: git's rejected line, its error: or fatal:
+// line or the remote's, or ssh's own. A push also prints where it pushed ("To <url>"), hints, and "failed to push some
+// refs", which say nothing; with none of the others it says so, over the whole error folded.
+const PUSH_REASON = /^\s*! \[|^(remote: )?(error|fatal): (?!failed to push some refs)|^ssh: |Permission denied/i;
+export const pushReason = (whole) => {
+  const lines = whole.split('\n').map((l) => l.trim()).filter(Boolean);
+  return lines.find((l) => PUSH_REASON.test(l)) ?? (lines.length === 1 && !lines[0].startsWith('To ') ? lines[0] : 'git gave no reason');
 };
 
 // git as git() runs it, without holding the event loop while it runs, for the hub (hub/leftovers.mjs). → a promise of

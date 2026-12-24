@@ -50,7 +50,9 @@ test('builder done on a build that keeps a worktree finishes the card: it needs 
   assert.match(failed.err, /^tests failed in .*; nothing landed\n\.kickflip\/test exited 1\n/);
   assert.deepEqual([git(repo, 'rev-parse', 'main'), typeof record().done, itemOf().lane, itemOf().land.state], [main, 'string', undefined, 'verified']);
   assert.match(itemOf().land.refused, /^tests failed in /, "a session's own build has no session the board can resume");
-  assert.match(threadOf().findLast((m) => m.line === 'land-failed').detail, /^tests failed in /);
+  const line = threadOf().findLast((m) => m.line === 'land-failed');
+  assert.match(line.text, /^Not merged: tests failed in .*; nothing landed$/);
+  assert.match(line.detail, /^tests failed in .*; nothing landed\n\.kickflip\/test exited 1/, 'the whole refusal folds under it');
 
   assert.equal((await onOrch('builder', 'start', 'w/A1')).code, 0);
   stubTests(worktree());
@@ -195,7 +197,10 @@ test('a push that fails refuses the finish with its reason and keeps the worktre
   const failed = await finish('A1');
   assert.equal(failed.code, 1);
   assert.match(failed.err, /^main didn't reach origin: .+; its worktree is kept, and finishing again pushes main without testing again\n$/);
-  assert.match(threadOf('A1').at(-1).text, /^Landed, but main didn't reach origin: /);
+  const line = threadOf('A1').at(-1);
+  assert.match(line.text, /^Landed, but main didn't reach origin: fatal: .*gone\.git' does not appear to be a git repository$/);
+  assert.deepEqual([line.fold, line.reason], [true, itemOf('A1').land.error]);
+  assert.match(line.detail, /^fatal: .*\nfatal: Could not read from remote repository\./, "git's whole error folds under it");
   assert.deepEqual([fs.existsSync(treeOf('A1')), itemOf('A1').lane, typeof record('A1').done], [true, 'progress', 'string']);
   assert.deepEqual([itemOf('A1').land.state, itemOf('A1').land.base], ['unpushed', 'main']);
   assert.ok(itemOf('A1').land.error, "it keeps git's reason");

@@ -44,6 +44,9 @@ test("runFigures sums what each result used since the last, never the session's 
   const part = await figures('part.log', [start, result({ model_usage_since_last_result: used(1) }), result({ is_error: true, result: 'Broke' })]);
   assert.deepEqual([part.cost, part.ms, part.failure], [null, 2000, 'Broke']);
   assert.equal(await runFigures(path.join(dir, 'gone.log')), null);
+  // An error's words are kept whole, for the thread's line to fold.
+  const words = `${'x'.repeat(300)}\nmore`;
+  assert.equal((await figures('long.log', [start, result({ is_error: true, result: words })])).failure, words);
 });
 
 test("each adapter names the session from its own line: Claude's init event, Codex's banner", () => {

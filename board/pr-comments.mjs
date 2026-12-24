@@ -67,7 +67,7 @@ export async function postPR(site, pr, { replyTo, body, answers }) {
   let url;
   try { url = await postToPR({ repo, pr: ref.number, replyTo, body: signed(words), login: settingsOf(await boardConfig(site)).github_login }); }
   catch (e) {
-    for (const key of tasks) await recordPost(site, { ...post, key, error: e.message });
+    for (const key of tasks) await recordPost(site, { ...post, key, error: e.message, whole: e.whole });
     fail(e.message);
   }
   for (const key of tasks) await recordPost(site, { ...post, key, link: url });

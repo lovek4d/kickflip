@@ -8,6 +8,7 @@ import { signed } from '../hub/pr-report.mjs';
 import { noteOurs } from '../hub/our-posts.mjs';
 import { savedClient } from './linear.mjs';
 import { ticketRef } from '../shared/refs.mjs';
+import { failureError, ghFailure } from '../shared/failure.mjs';
 
 const refuse = (message) => { throw Object.assign(new Error(message), { status: 400 }); };
 // A board's ticket source: GitHub issues, Linear, or none, which returns null; with none every card is a task
@@ -112,8 +113,9 @@ const PROVIDERS = {
       const gh = await issueRunner(source, run);
       const call = async (argv) => {
         const out = await gh('gh', argv);
-        if (out.status !== 0) throw new Error((out.stderr || `gh ${argv.slice(0, 2).join(' ')} failed`).trim().split('\n')[0]);
-        return out.stdout;
+        if (out.status === 0) return out.stdout;
+        const { reason, whole } = ghFailure(out);
+        throw failureError(reason, whole);
       };
       const inRepo = (url, n) => {
         const match = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/issues\/([1-9]\d*)$/.exec(url || '');
@@ -252,6 +254,9 @@ export function ticketTarget({ start, done, handover, wontdo }) {
   return null;
 }
 
+// The red line of a ticket action that failed, for why: an Error, or words of our own.
+const ticketFailed = (inputs, why) => ({ kind: 'ticket-failed', inputs: { ...inputs, why: why.message ?? why, whole: why.whole } });
+
 const TARGET_WORDS = { todo: 'Todo', started: 'In Progress', review: 'In Review', done: 'Done' };
 
 // docs/adr/2026-11-19-1430-a-ticket-moves-when-it-is-yours-and-says-so-in-its-thread.md
@@ -263,7 +268,7 @@ export async function moveTicket(source, item, target, ctx = {}) {
   // A pulled task's won't-do is the owner's call on an issue they chose to pull, whoever it is assigned to.
   const created = Boolean(item.ticket_created) || target === 'wontdo';
   if (!acts(provider, created, target)) return null;
-  const failed = (why) => ({ kind: 'ticket-failed', inputs: { ...ticketInputs(source, item.ticket, ctx.repo), ...(target === 'done' ? {} : { to: TARGET_WORDS[target] }), why: String(why?.message || why).split('\n')[0] } });
+  const failed = (why) => ticketFailed({ ...ticketInputs(source, item.ticket, ctx.repo), ...(target === 'done' ? {} : { to: TARGET_WORDS[target] }) }, why);
   try {
     const calls = await provider.open(source, ctx);
     return calls ? await arbitrate(provider, calls, item.ticket, ticketInputs(source, item.ticket, ctx.repo), created, target) : failed(provider.unreached.move);
@@ -291,7 +296,7 @@ export async function reopenTicket(source, item, ctx = {}) {
   if (!source || !item.ticket || !ticketIn(source, item.ticket)) return null;
   const provider = PROVIDERS[source.source];
   const line = ticketInputs(source, item.ticket, ctx.repo);
-  const failed = (why) => ({ kind: 'ticket-failed', inputs: { ...line, reopen: true, why: String(why?.message || why).split('\n')[0] } });
+  const failed = (why) => ticketFailed({ ...line, reopen: true }, why);
   try {
     const calls = await provider.open(source, ctx);
     if (!calls) return failed(provider.unreached.move);
@@ -320,7 +325,7 @@ export async function commentTicket(source, item, { lead, title, url }, { repo =
     if (!calls) throw new Error(provider.unreached.move);
     await calls.comment(ticket, `${lead}: [${title}](${url})`);
     return { kind: 'ticket-commented', inputs: ticketInputs(source, ticket, repo) };
-  } catch (e) { return { kind: 'ticket-failed', inputs: { ...ticketInputs(source, ticket, repo), why: String(e?.message || e).split('\n')[0], comment: true } }; }
+  } catch (e) { return ticketFailed({ ...ticketInputs(source, ticket, repo), comment: true }, e); }
 }
 
 // The one assignee policy, for a card's move and the hub's PR poll alike: a ticket moves only when it is the owner's,

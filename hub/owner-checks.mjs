@@ -29,7 +29,7 @@ export async function runOwnerChecks(boards, state, failed) {
         try { result = await runCheck(parseCheck(check.check), { since: check.since }); } catch (e) {
           const count = (counts[id] || 0) + 1;
           if (count < BROKEN_AFTER) { kept[id] = count; continue; }
-          try { await breakOwnerCheck(board.dir, key, check.check, e.message); }
+          try { await breakOwnerCheck(board.dir, key, check.check, e.message, e.whole); }
           catch (err) { kept[id] = count; failed.push(`${board.route}: could not mark ${key}'s check broken (${err.message})`); }
           continue;
         }

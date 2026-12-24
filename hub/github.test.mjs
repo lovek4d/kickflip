@@ -790,9 +790,10 @@ test("an owner-step check that can't run three times in a row is marked broken, 
   assert.deepEqual(third.failed, []);
   const item = board.wave().items[0];
   assert.equal(item.owner_step, 'Deploy it');
-  assert.match(item.owner_check.broken, /fetch failed/);
+  assert.equal(item.owner_check.broken, "http://127.0.0.1:1/never can't be reached: bad port");
   assert.deepEqual(board.events().map((e) => [e.kind, e.data.key, e.data.check]), [['owner-check-broken', 'b/B1', 'url http://127.0.0.1:1/never']]);
-  assert.equal(board.thread('b/B1').at(-1).text, "The owner step's check can't run, so it stopped: fetch failed");
+  const line = board.thread('b/B1').at(-1);
+  assert.deepEqual([line.text, line.detail, line.fold], ["The owner step's check can't run, so it stopped: http://127.0.0.1:1/never can't be reached: bad port", 'fetch failed\nbad port', true]);
   await board.poll();
   assert.equal(board.events().length, 1);
 });

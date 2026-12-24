@@ -1,5 +1,6 @@
 // A card's merge: the hub's auto-merge (hub/github.mjs) and `board.mjs merge` (hand-merge.mjs) run mergeCard, and the
 // owner's Merge tap tapPRMerge, whose merge the board server (server.mjs) runs after it answers.
+import { ghFailure } from '../shared/failure.mjs';
 import { gh, limitWords } from '../shared/gh.mjs';
 import { squashBody, subjectFault, withTicket } from './commit-message.mjs';
 import { blockWordsOf, PR_STATE } from './domain.mjs';
@@ -154,14 +155,20 @@ async function runMerge(site, key, { afterApproval, confirmed, tapped, anyway } 
   const limited = (until) => appendStatus(site, key, 'gh-limited', { what: 'Not merged', words: limitWords(until) });
   // A failure after the tap's "Merge requested" line says why in the thread, as the tap was answered before the merge
   // began; one GitHub's limit refused has its line already.
-  const failed = async (why, until) => {
+  /** @param {string} why @param {{limited?: string, whole?: string}} [error] */
+  const failed = async (why, { limited: until, whole } = {}) => {
     if (until) await limited(until);
-    else if (tapped) await appendStatus(site, key, 'merge-refused', { why });
+    else if (tapped) await appendStatus(site, key, 'merge-refused', { why, whole });
     throw Object.assign(new BoardError(why), { told: true });
+  };
+  // command, a gh call, failed with answer.
+  const failedAt = (command, answer, after = '') => {
+    const { reason, whole } = ghFailure(answer);
+    return failed(`${command} failed: ${reason}${after}`, { limited: answer.limited, whole });
   };
   let fetched;
   try { fetched = await Promise.all(prs.map((p) => fetchPR({ repo: p.repo, pr: p.number, since: undefined, comments: false }))); } catch (e) {
-    await failed(e.message, e.limited);
+    await failed(e.message, e);
   }
   const states = fetched.map(({ view }) => view);
   if (allLanded(states)) {
@@ -211,7 +218,7 @@ async function runMerge(site, key, { afterApproval, confirmed, tapped, anyway } 
   const sources = [];
   for (const p of open) {
     const viewed = await gh(['pr', 'view', String(p.number), '--repo', p.repo, '--json', 'title,body,commits']);
-    if (viewed.status !== 0) await failed(`gh pr view ${prNames([p], repo)} failed: ${viewed.stderr.trim().split('\n')[0] || `gh exited ${viewed.status}`}`, viewed.limited);
+    if (viewed.status !== 0) await failedAt(`gh pr view ${prNames([p], repo)}`, viewed);
     const source = JSON.parse(viewed.stdout);
     const fault = subjectFault(source.title);
     if (fault) await failed(`PR ${prNames([p], repo)}'s title "${source.title}" ${fault}; retitle it with gh pr edit ${p.number} --repo ${p.repo} --title "<type>(<scope>): <summary>" and merge again`);
@@ -224,7 +231,7 @@ async function runMerge(site, key, { afterApproval, confirmed, tapped, anyway } 
     const message = ['--subject', withTicket(title, ticket), '--body', squashBody(refs, body, commits)];
     const merged = await gh(['pr', 'merge', String(p.number), '--repo', p.repo, '--squash', ...message], { timeout: 120_000 });
     if (tapped && merged.unanswered) throw Object.assign(new Error(`gh pr merge ${prNames([p], repo)} ended with no answer from GitHub`), { unanswered: true });
-    if (merged.status !== 0) await failed(`gh pr merge ${prNames([p], repo)} failed: ${merged.stderr.trim().split('\n')[0] || `gh exited ${merged.status}`}${done.length ? ` (merged ${prNames(done, repo)} before it)` : ''}`, merged.limited);
+    if (merged.status !== 0) await failedAt(`gh pr merge ${prNames([p], repo)}`, merged, done.length ? ` (merged ${prNames(done, repo)} before it)` : '');
     done.push(p);
   }
   // The merge is the board's status line, then the owner's words on the manual steps and what a Merge anyway tap merged

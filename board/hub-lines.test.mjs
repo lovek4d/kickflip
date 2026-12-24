@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { HUB_LINES, TONES, asDrawn, keptDetail, keptInputs, oneLineOf, saysSame, hubLineOf, MESSAGE_LIMIT, hubLine, hubText, detailOf, lineFault, lineOf, ranFor } from './hub-lines.mjs';
+import { HUB_LINES, TONES, asDrawn, keptDetail, keptInputs, oneLineOf, reasonOf, saysSame, hubLineOf, hubLine, hubText, detailOf, lineFault, lineOf, ranFor } from './hub-lines.mjs';
 import { fillRefs } from '../shared/refs.mjs';
 import { startTitleBrief, startTitleFault } from './commit-message.mjs';
 import { boardCss as css } from './board-css.mjs';
@@ -42,15 +42,38 @@ test('every status line kind says its inputs whole at any length, with no ellips
 
 test('a stored line keeps its words whole, its line breaks too, and folds its detail only when that says more than the words', () => {
   const why = `first line\n${'y'.repeat(3000)}\nEND`;
-  assert.equal(hubText('land-failed', { why }), `Not merged: ${why}`);
-  assert.deepEqual(keptDetail('land-failed', { why }), { detail: why, fold: false });
-  assert.equal(keptDetail('ticket-failed', { ticket: '#1', source: 'github', why }).fold, false);
+  assert.equal(hubText('builder-rerun', { text: why }), `Resumed: ${why}`);
+  assert.deepEqual(keptDetail('builder-rerun', { text: why }), { detail: why, fold: false });
   assert.deepEqual(keptDetail('planner-unasked', { kind: 'grill' }), { detail: 'grill', fold: false });
   assert.equal(keptDetail('run-failed', { code: 1, why }).fold, true);
   assert.equal(keptDetail('tool-denied', { tool: 'Bash', input: { command: 'ls' }, reason: 'no' }).fold, true);
   assert.equal(keptDetail('build-refused', { why, brief: 'its title is wrong' }).fold, true);
   assert.equal(keptDetail('build-refused', { why }).fold, false);
   assert.deepEqual(keptDetail('host-busy'), {});
+});
+
+// [A failure's line says why, with the whole error folded under it](../docs/adr/2026-12-24-1000-a-failures-line-says-why-with-the-whole-error-folded.md)
+test("every fault that gives an error says its first line, however long, and folds the whole of one that says more", () => {
+  const long = 'x'.repeat(3000);
+  const kinds = Object.entries(HUB_LINES).filter(([, kind]) => kind.reason);
+  for (const name of ['ticket-failed', 'push-failed', 'run-failed', 'land-failed', 'merge-refused', 'check-failed', 'review-request-refused', 'post-failed', 'post-dropped', 'planner-ended', 'check-broken']) assert.ok(kinds.some(([k]) => k === name), name);
+  for (const [name, kind] of kinds) {
+    // The error under both names a kind takes it by.
+    const of = (error, whole) => ({ ...kind.longest, error, why: error, whole });
+    const many = `\n${long}\nsecond\n${long}END`;
+    const words = hubText(name, of(many));
+    assert.ok(words.endsWith(long) && !words.includes('second'), name);
+    assert.deepEqual(keptDetail(name, of(many)), { detail: many.trim(), fold: true, reason: long }, name);
+    assert.deepEqual(keptDetail(name, of('boom.')), { detail: 'boom.', fold: false }, `${name}: one line folds nothing`);
+    assert.ok(hubText(name, of('boom.')).endsWith('boom'), `${name} ends with no period`);
+    assert.deepEqual(keptDetail(name, of('o/r#3: boom', 'boom\n')), { detail: 'boom', fold: false }, `${name}: the words hold the whole error`);
+    assert.deepEqual(keptDetail(name, of('GitHub gave no reason', 'Command failed: gh x')), { detail: 'Command failed: gh x', fold: true, reason: 'GitHub gave no reason' }, name);
+    assert.deepEqual(keptDetail(name, of(undefined)), {}, `${name}: no error, no detail`);
+  }
+  assert.equal(hubText('run-failed', { code: 1, whole: 'a\nb' }), 'Build failed (exit 1)');
+  assert.deepEqual(keptDetail('run-failed', { code: 1, whole: 'a\nb' }), { detail: 'a\nb', fold: true });
+  assert.equal(reasonOf({ detail: 'a\nb', fold: true, reason: 'a' }), 'a');
+  assert.equal(reasonOf({ detail: 'a' }), 'a', 'a line stored before it kept its reason');
 });
 
 test('a line is drawn whole: its words alone where they hold its detail, and one stored cut from its kind\'s lead and its detail', () => {
@@ -203,18 +226,12 @@ test('the host-busy hold reads in the owner\'s words, and a path reads whole, fr
   assert.throws(() => hubText('no-such-kind'), /no status line kind "no-such-kind"/);
 });
 
-test('a fault line with an error keeps the whole error as its detail, and one that folds a run\'s output up to MESSAGE_LIMIT from its end', () => {
-  const warning = 'Warning: client version "1.104.5" != tailscaled server version "1.96.2"\n';
-  const why = `${warning}Couldn't open try port 8504: access denied`;
-  assert.equal(hubText('run-failed', { code: 1, why }), 'Build failed (exit 1)');
-  assert.equal(detailOf('run-failed', { code: 1, why }), why);
+test('a fault line with an error keeps the whole error as its detail, at any length', () => {
   assert.equal(detailOf('run-failed', { code: 1 }), '');
   assert.equal(detailOf('land-failed', { why: 'main moved' }), 'main moved');
   assert.equal(detailOf('host-busy'), '');
   assert.equal(detailOf('push-failed', { base: 'main', error: `${'a'.repeat(3000)}END` }), `${'a'.repeat(3000)}END`);
-  const long = detailOf('run-failed', { code: 1, why:`${'a'.repeat(3000)}END` });
-  assert.equal(long.length, MESSAGE_LIMIT);
-  assert.ok(long.startsWith('…') && long.endsWith('END'));
+  assert.equal(detailOf('run-failed', { code: 1, whole: `${'a'.repeat(3000)}\nEND` }), `${'a'.repeat(3000)}\nEND`);
   for (const [name, kind] of Object.entries(HUB_LINES)) if (kind.fault && kind.detail) assert.ok(kind.detail(longestInputs(kind)), name);
 });
 

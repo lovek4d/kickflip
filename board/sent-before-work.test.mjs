@@ -22,7 +22,7 @@ fs.writeFileSync(path.join(data, 'items.json'), JSON.stringify({ repo: 'o/r', it
 ] }));
 fs.writeFileSync(path.join(data, 'owner.json'), '{"items":[]}');
 for (const n of [7, 8]) { writePR(home, n, prView({ reviewDecision: 'APPROVED', mergeStateStatus: 'CLEAN', head: 'aaa' })); writeReviews(home, n, approval); }
-writeMerge(home, 8, { error: 'Base branch was modified' });
+writeMerge(home, 8, { error: 'Base branch was modified\nReview and try the merge again' });
 
 // A gh whose merge of PR 7 says it started, then waits to be released, each through a named pipe, ahead of the fake one.
 const fake = fakeGh(home);
@@ -78,7 +78,8 @@ test('a Merge that gh fails shows the request, then why it did not merge', async
   await settled();
   const [asked, why] = words('t/A2');
   assert.equal(asked, 'Merge requested');
-  assert.match(why, /^Not merged: gh pr merge .*Base branch was modified/);
+  assert.match(why, /^Not merged: gh pr merge .*Base branch was modified$/);
+  assert.equal(thread('t/A2')[1].detail, 'Base branch was modified\nReview and try the merge again', "gh's whole error folds under it");
 });
 
 // A Done or Reopen moves the card's ticket, and an Unblock starts its run, before the tap's event is recorded.

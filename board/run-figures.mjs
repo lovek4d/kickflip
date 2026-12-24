@@ -12,6 +12,7 @@ import { HELPER, plans } from './agent-kinds.mjs';
 import { ownLog } from './run-read.mjs';
 import { worktreePath } from './worktree.mjs';
 import { processStarts } from '../hub/live.mjs';
+import { firstLine } from '../shared/failure.mjs';
 import { AGENT_LOG, adapterOf, providerOf, launchedAt, logsDir, runFigures } from '../shared/run-log.mjs';
 
 /** @typedef {import('./stored.d.ts').RunRecord} RunRecord */
@@ -35,7 +36,7 @@ export async function trackRun(site, file, record) {
   await editJSON(openFile(site), (open) => { open[log] = { file: path.relative(site, file), pid, at, ...factsOf(record) }; }, { told: false });
 }
 
-// How a run ended. own is its record while that still holds the run's own session, else null: a stop is marked there,
+// How a run ended, and why as its error's first line: its thread's line folds the whole. own is its record while that still holds the run's own session, else null: a stop is marked there,
 // and a run with no result whose record was closed before it went was ended with its card. A Codex log holds no result,
 // so there the closed record says it finished.
 /** @param {{log: string, at: string | null, kind: string | null}} run @param {{failure: string | null, result: boolean}} figures @param {RunRecord | null} own */
@@ -44,7 +45,7 @@ function endOf(run, { failure, result }, own) {
   const closed = Boolean(own?.done) && after(own.done) && !own.exited;
   if (after(own?.stopped?.at) || (closed && own.hold_stopped)) return { end: 'stopped' };
   if (failure === null) return { end: 'finished' };
-  if (result) return { end: 'failed', why: failure };
+  if (result) return { end: 'failed', why: firstLine(failure) };
   if (closed) return { end: adapterOf(run.kind).results ? 'stopped' : 'finished' };
   return { end: 'crashed', why: failure };
 }

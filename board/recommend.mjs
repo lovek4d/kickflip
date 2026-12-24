@@ -113,7 +113,7 @@ const setRec = (site, key, id, fields, check = (_key, _r) => {}) => editItem(sit
   for (const [k, v] of Object.entries(fields)) if (v === undefined) delete r[k]; else r[k] = v;
 });
 // Recommendation r's post as recordPost (outside-posts.mjs) records it: link once it went, else error.
-const postOf = (key, r, { link = undefined, error = undefined }) => ({ key, source: r.source, what: 'a recommended reply', reply: undefined, link, error,
+const postOf = (key, r, { link = undefined, error = undefined, whole = undefined }) => ({ key, source: r.source, what: 'a recommended reply', reply: undefined, link, error, whole,
   pr: r.source === 'github' ? { type: 'pr', project: r.repo, id: r.pr } : undefined, ticket: r.source === 'linear' ? ticketRef(r.issue) : undefined });
 const sentNow = (url) => ({ sent: { at: new Date().toISOString(), url }, sending: undefined, failed: undefined });
 
@@ -158,7 +158,7 @@ async function sendOnce(site, key, id, writers) {
       url = (await client.postComment(r.issue, line.text)).url;
     }
   } catch (e) {
-    await recommendDropped({ site, key, id }, e.message);
+    await recommendDropped({ site, key, id }, e.message, e.whole);
     fail(e.message);
   }
   await setRec(site, key, id, sentNow(url));
@@ -177,12 +177,14 @@ export async function recommendPosted({ site, key, id }, { channel, ts, thread_t
   await setRec(site, key, id, sentNow(url));
   await recordPost(site, postOf(key, r, { link: url }));
 }
-// A send of a recommended reply that failed, or a queued Slack one given up: failed, with a red line on the card.
-export async function recommendDropped({ site, key, id }, error) {
+// A send of a recommended reply that failed, or a queued Slack one given up: failed, with a red line on the card,
+// which folds whole, the whole error, where the sender has it.
+/** @param {{site: string, key: string, id: string}} post @param {any} error @param {string} [whole] */
+export async function recommendDropped({ site, key, id }, error, whole) {
   const r = await stored(site, key, id);
   if (!r) return;
   await setRec(site, key, id, { sending: undefined, failed: String(error) });
-  await recordPost(site, postOf(key, r, { error: String(error) }));
+  await recordPost(site, postOf(key, r, { error: String(error), whole }));
 }
 
 // The page's taps on a recommended reply (server.mjs), each (site, key, id, {sendId}).

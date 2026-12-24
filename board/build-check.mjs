@@ -31,7 +31,7 @@ export async function checkBuild(site, key, { check: handOff }) {
     if (await checkFailed(site, key, e.message)) throw new BoardError(`${e.message}\nThe board resumes its builder with that.`);
     const reason = e.message.split('\n')[0];
     await landTo(site, key, 'failed', { reason, check: handOff });
-    await appendStatus(site, key, 'check-failed', { why: reason });
+    await appendStatus(site, key, 'check-failed', { why: e.message });
     throw e;
   }
   if (!await check.pass(tip())) return dropped;

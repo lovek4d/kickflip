@@ -15,11 +15,12 @@ const fileOf = (site) => path.join(site, 'data', 'outside-posts.json');
 
 // Records one post of task key: source, OUTSIDE's; what it is ('a reply', "the thread's new lines", 'a PR comment');
 // where it went, pr (a ref) or ticket (a ref) on source, else its Slack thread; reply, the reply file's name when it is a
-// thread message; then link, once it went, or error, why it failed. at: when.
+// thread message; then link, once it went, or error, why it failed, and whole, the whole error where the sender has more of it. at: when.
 // - Went: a reply is stamped posted {source, at, link}; any other post writes nothing.
 // - Failed: the first failure writes one red post-failed line on the task, where and why; a retry while it stands writes
 //   nothing; the post that then goes writes one post-cleared line.
-export async function recordPost(site, { key, source, what, ticket, pr, reply, link, error }, at = new Date()) {
+/** @param {string} site @param {{key: string, source: string, what: string, ticket?: any, pr?: any, reply?: string, link?: string, error?: any, whole?: string}} post @param {Date} [at] */
+export async function recordPost(site, { key, source, what, ticket, pr, reply, link, error, whole }, at = new Date()) {
   const post = { source, what, ticket, pr };
   const id = hubText('post-cleared', post);
   const failed = error !== undefined;
@@ -35,7 +36,7 @@ export async function recordPost(site, { key, source, what, ticket, pr, reply, l
     return had;
   });
   if (failed === stood) return;
-  if (failed) await appendStatus(site, key, 'post-failed', { ...post, error: String(error) });
+  if (failed) await appendStatus(site, key, 'post-failed', { ...post, error: String(error), whole });
   else await appendStatus(site, key, 'post-cleared', post);
 }
 

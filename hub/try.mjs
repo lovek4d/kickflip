@@ -8,7 +8,7 @@ import { promisify } from 'node:util';
 import { listBoards, readManifest, readJSON, saveJSON, appendEvent, githubStateFile } from './boards.mjs';
 import { boardRepo, githubFromOrigin, mainRefOf } from './board-repo.mjs';
 import { originGitBy, pullSource } from './pull-main.mjs';
-import { keychainLocked, namesWorktree } from './build-log.mjs';
+import { buildFailure, namesWorktree } from './build-log.mjs';
 import { readiness } from './readiness.mjs';
 import { tailnetOn, hubUrl, localUrl, adapter } from '../shared/tailnet.mjs';
 import { buildLogFile, buildNameOf, buildScriptError, scriptFileOf, scriptHomeOf, scriptsDirOf } from '../board/build-script.mjs';
@@ -27,6 +27,7 @@ import { probe } from './try-probe.mjs';
 import { isTryPort, readTryState } from './try-state.mjs';
 import { createTryPorts } from './try-ports.mjs';
 import { isFailedRead } from '../shared/sure-read.mjs';
+import { failureError, firstLine } from '../shared/failure.mjs';
 
 // ask: 'cap' when Maximum parallel builds refuses the build, which the card's Build tap shows as a dialog.
 export class BuildError extends Error {
@@ -326,7 +327,11 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     if (run.stopped || !tailnet()) return;
     run.exposed = true;
     try { await adapter.servePort(run.https, `http://127.0.0.1:${run.relay.address().port}`); }
-    catch (e) { throw new Error(`Couldn't open try port ${run.https}: ${(e.stderr || e.message).trim()}`); }
+    catch (e) {
+      // Tailscale can print a warning about its version ahead of its error.
+      const said = (e.stderr || e.message).trim();
+      throw failureError(`Couldn't open try port ${run.https}: ${firstLine(said.replace(/^Warning: .*$/gm, '')) || firstLine(said)}`, said);
+    }
   }
   async function closePort(run) {
     run.closing = true;
@@ -384,25 +389,14 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
   const mainWaits = (board) => kindOf(board) === 'web' ? ports.mainWaits(board.dir) : undefined;
   async function failure(run, code, signal, error) {
     const { board, key } = run;
-    let last = '';
-    let keychain = false;
-    try {
-      for await (const line of createInterface({ input: fs.createReadStream(run.logFile), crlfDelay: Infinity })) {
-        keychain ||= keychainLocked(line);
-        if (line.trim()) last = line;
-      }
-    } catch (e) { last = `could not read the build log: ${e.message}`; }
-    // Every run's failure names one reason, the keychain, the error, the signal or the exit code: at the end of its log,
-    // where a script that exits silently would leave its own last line looking like the cause, in hub.log, and on its
-    // try.json entry.
-    const reason = keychain ? 'Unlock the login keychain on the host.' : error?.message || (signal ? `The build script was stopped by ${signal}.` : `The build script exited with code ${code}.`);
-    if (last !== reason) fs.appendFileSync(run.logFile, `${reason}\n`, { mode: 0o600 });
+    // Every run's failure names one reason: at the end of its log, where a script that exits silently would leave its own
+    // last line looking like the cause, in hub.log, on its try.json entry and on the thread's line, over the log's end.
+    const { reason, logged, why, whole } = await buildFailure(run.logFile, { code, signal, error });
+    if (!logged) fs.appendFileSync(run.logFile, `${reason}\n`, { mode: 0o600 });
     log(`build /${board.route} ${key}: failed (${signal || `code ${code}`}): ${reason}`);
     update(board, key, { state: 'failed', port: undefined, https: undefined, error: reason });
     if (!isCard(key)) return;
-    // The thread's status line names one reason: the keychain, the error, the signal, else the log's last line.
-    const why = keychain ? 'unlock the login keychain on the host' : error?.message || (signal && `stopped by ${signal}`) || last;
-    await appendStatus(board.dir, key, 'run-failed', { code: code ?? 1, why });
+    await appendStatus(board.dir, key, 'run-failed', { code: code ?? 1, why, whole });
   }
   // A run still waiting its turn has no process: it leaves the line.
   function terminate(run) {
