@@ -205,6 +205,8 @@ div.status-line { padding-left: 33px; text-indent: -23px; }
 .run-row :is(.mark, .run-state) { color: inherit; }
 .run-row .run-state .run-count { color: inherit; }
 .run-row .run-notes { color: var(--accent); }
+/* Where a run began, quiet: its live row draws at the bottom of the thread. */
+.msg.run-started { color: var(--muted); }
 /* A reviewer's pulse takes its line's grey, on the card too. */
 .reviewer .it-pulse { color: inherit; }
 /* A run's denial (denials.mjs recordDenial) is red in its notes. */

@@ -191,6 +191,7 @@
     ? `<div class="msg claude reply-msg"><div class="who">Orchestrator</div>${m.quote ? `<blockquote class="quote">${linkText(m.quote, links)}</blockquote>` : ''}<div class="body${m.reply.md ? ' md' : ''}">${replyBody(m.reply, links)}</div>${msgFooter(m, m.outside === undefined ? [] : [m.reply.posted ? postedTag(m.reply.posted) : VIA[m.outside].slice(3), m.to && `to ${esc(m.to)}`].filter(Boolean))}</div>`
     // A run's row, whose first line may be any of its kinds (a resumed section's is the board's resume line).
     : m.folded ? runRow(m, links)
+    : m.began ? startedLine(m, links)
     : m.kind === 'ask-link' ? statusLine('link', statusMark('ask-link') + named(m, links), m.ts)
     // docs/adr/2026-11-16-0514-prototypes-and-visuals-open-in-the-reader-sheet.md: the link is a card page, which the shell opens in the reader sheet. A reader's report opens there too (app-reader.js openRunNotes).
     : ['visual', 'prototype', 'report'].includes(m.kind) ? statusLine(`link ${m.kind}`, statusMark(m.kind) + linked(m.link, `${refText(m.text, links)} →`), m.ts, { by: byOf(m, links, folded) })
@@ -268,10 +269,11 @@
         notes: own.length > 1 && from !== null ? { from, to: later.map(startOf).find((start) => start !== null) ?? null } : null };
     });
   }
-  // A run is one line at its first line's place: "<agent> · <state> · notes · <time>", the whole line coloured by its newest
-  // line's tone, else its state (threads.css .run-row), the state counted while it runs or waits, "notes" a link that opens
-  // the run's notes and activity in the reader sheet (app-reader.js openRunNotes), and its newest line's time quiet. Its
-  // lines draw only there.
+  // [A running run's row is pinned to the bottom of its thread](../../docs/adr/2026-12-23-1735-a-running-runs-row-is-pinned-to-the-bottom-of-its-thread.md)
+  // A run's row: "<agent> · <state> · notes · <time>", the whole line coloured by its newest line's tone, else its state
+  // (threads.css .run-row), the state counted while it runs or waits, "notes" a link that opens the run's notes and
+  // activity in the reader sheet (app-reader.js openRunNotes), and its newest line's time quiet. Its lines draw only
+  // there.
   // docs/adr/2026-12-09-2046-a-runs-subagents-read-from-its-log.md: a run that started subagents counts them between
   // its agent and its state, and takes the higher colour of itself and them (AGENTS.md colour priority): a failed one
   // reads "subagent failed" in red, and one still running after the run ended reads running in orange, over a planner's
@@ -283,16 +285,21 @@
     const kids = run.subagents;
     const kidsRun = Boolean(kids?.running) && run.state !== 'running';
     const word = kids?.failed && run.state !== 'failed' ? 'subagent failed' : kidsRun ? counted('run-count', 'running', kids.since, '')
-      : run.state === 'running' ? counted('run-count', 'running', m.ts, '') : run.state === 'waiting' ? counted('run-count', 'waiting', run.end.ts, '') : run.state;
+      : run.state === 'running' ? counted('run-count', 'running', run.lines[0].ts, '') : run.state === 'waiting' ? counted('run-count', 'waiting', run.end.ts, '') : run.state;
     const fault = run.fault || Boolean(kids?.failed);
     const tone = kids?.running && run.tone !== 'red' ? 'orange' : run.tone;
     const classes = ['run-row', run.state, fault ? 'fault' : tone && `tone-${tone}`, !kids?.running && (run.planner ? 'planner' : run.reviewer && 'reviewer')].filter(Boolean).join(' ');
     const notes = `<a class="run-notes" href="notes.html?run=${esc(encodeURIComponent(run.run))}${run.section ? `&amp;section=${esc(encodeURIComponent(run.section))}` : ''}">notes</a>`;
     const count = kids ? `${kids.count} ${kids.count === 1 ? 'subagent' : 'subagents'} · ` : '';
-    const resumed = run.section ? ` · resumed · ${linkText(run.why, links)}` : '';
-    const words = run.skill && run.state === 'running' ? `${count}<span class="run-state">${counted('run-count', `Running /${run.skill}`, m.ts, '')}</span>`
-      : `${linkText(run.agent, links)}${resumed} · ${count}<span class="run-state">${word}</span>`;
+    const words = run.skill && run.state === 'running' ? `${count}<span class="run-state">${counted('run-count', `Running /${run.skill}`, run.lines[0].ts, '')}</span>`
+      : `${agentWords(run, links)} · ${count}<span class="run-state">${word}</span>`;
     return statusLine(classes, `${mark(run.state === 'running' || kidsRun ? WORKING_DOT : AGENT_DOT)}${words} · ${notes}`, run.lines.at(-1).ts);
+  }
+  const agentWords = (run, links) => `${linkText(run.agent, links)}${run.section ? ` · resumed · ${linkText(run.why, links)}` : ''}`;
+  // Where a run, or a resumed section of one, began: quiet, and the same for good.
+  function startedLine(m, links) {
+    const run = m.began;
+    return statusLine('run-started', `${mark(AGENT_DOT)}${agentWords(run, links)}${run.section ? '' : ' · started'}`, m.ts);
   }
   // A run's lines as its notes sheet draws them under its notes, a status line leaving its dot's place empty.
   const runLines = (lines, links) => lines.map((f) => line(f, links, true)).join('');
@@ -323,10 +330,22 @@
     const chips = lanes.size ? `<div class="act-lanes">${chip('all', 'All')}${chip('main', 'Main')}${subagents.map((s) => chip(s.lane, `${lanes.get(s.lane).n} ${refText(s.description, links)}`)).join('')}</div>` : '';
     return { chips, steps: shown.map(step).join(''), count: shown.length };
   }
-  // Each run's row (runsOf) at its first line's place, as that line's folded; its other lines leave the thread.
-  function foldStatus(lines) {
-    const rows = new Map(runsOf(lines).map((run) => [run.lines[0], run]));
-    return lines.flatMap((m) => (!folds(m) ? [m] : rows.has(m) ? [{ ...m, folded: rows.get(m) }] : []));
+  // A thread's lines with each run (runsOf) folded to: its started line (began) at its first line's place, and its row
+  // (folded). Once over, the row is at its newest line's place, and the started line is left out when the row would draw
+  // right under it. A running run's row is apart, in live, in start order, to draw last. A run's other lines leave the
+  // thread. → {lines, live}
+  function foldStatus(all) {
+    const starts = new Map();
+    const ends = new Map();
+    const live = [];
+    for (const run of runsOf(all)) {
+      const first = run.lines[0];
+      starts.set(first, run);
+      if (run.state === 'running') live.push({ ...first, folded: run });
+      else ends.set(run.lines.at(-1), run);
+    }
+    const lines = all.flatMap((m) => (!folds(m) ? [m] : ends.has(m) ? [{ ...m, folded: ends.get(m) }] : starts.has(m) ? [{ ...m, began: starts.get(m) }] : []));
+    return { lines: lines.filter((m, i) => !m.began || lines[i + 1]?.folded !== m.began), live };
   }
 
   const STEP = 3;
@@ -358,7 +377,7 @@
   // The edge of the oldest line the window draws, null when it hides none: the open card's `from`. A message drawn
   // last moves up once picked up or answered, so a window opening at one is kept as everything after the line above those.
   function threadFrom(msgs, view) {
-    const lines = foldStatus(withReplies(msgs));
+    const { lines } = foldStatus(withReplies(msgs));
     const { start } = threadWindow(lines, view);
     if (!start) return null;
     if (!lines[start].place.startsWith(LAST)) return edgeOf(lines[start].place);
@@ -372,19 +391,19 @@
   // draws the open card's window, so lines after `upto` add below without hiding older ones; null draws every line.
   function threadMessages(msgs, links = {}, view = null) {
     if (!msgs.length) return '<div class="muted small">No messages here yet.</div>';
-    const lines = foldStatus(withReplies(msgs));
+    const { lines, live } = foldStatus(withReplies(msgs));
     const { start, hidden } = view ? threadWindow(lines, view) : { start: 0, hidden: 0 };
     const pinned = lines.slice(0, start).filter(waitingRun);
     const shown = lines.slice(start);
     if (start && shown[0]?.kind === 'reply' && !shown[0].quote) shown[0] = { ...shown[0], quote: lines[start - 1].text || '' };
     // An unread line is watched by the page (app-threads.js watchUnread) by its time, which it reads as read once shown.
     const drawn = (m) => (view && unread(m, view.seenAt) ? `<div data-unread="${esc(m.ts)}">${line(m, links)}</div>` : line(m, links));
-    return pinned.map((m) => line(m, links)).join('') + (hidden ? moreButton(hidden) : '') + shown.map(drawn).join('');
+    return pinned.map((m) => line(m, links)).join('') + (hidden ? moreButton(hidden) : '') + shown.map(drawn).join('') + live.map((m) => line(m, links)).join('');
   }
 
   // The times of every unread line of a thread, drawn or not, oldest first: a line above the window is a gap in readMark
   // until Show more draws it and it shows.
-  const unreadStamps = (msgs, seenAt) => foldStatus(withReplies(msgs)).filter((m) => unread(m, seenAt)).map((m) => String(m.ts)).sort();
+  const unreadStamps = (msgs, seenAt) => foldStatus(withReplies(msgs)).lines.filter((m) => unread(m, seenAt)).map((m) => String(m.ts)).sort();
   // The read mark of a thread: the newest of the unread lines' times (oldest first) such that it and every older one
   // has shown, null while the oldest hasn't.
   function readMark(stamps, shown) {
