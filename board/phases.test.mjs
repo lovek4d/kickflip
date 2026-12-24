@@ -143,7 +143,7 @@ test('the settle pass writes each In Progress and In Review phase change quietly
   ], { P1: { main: open }, P2: { main: open } }, { 'o/r#7': pr({ reviewDecision: 'APPROVED' }) });
   assert.deepEqual(movesOf(b).map((m) => [m.key, m.to, m.phase, m.why]).sort(), [
     ['w/P1', 'progress', 'reading', 'a build started'],
-    ['w/R1', 'review', 'merge', 'Approved, Merge shows once CI and the merge state allow'],
+    ['w/R1', 'review', 'merge', 'Approved, waiting for CI'],
   ]);
 });
 

@@ -127,7 +127,7 @@ test("the planner draws one version by default and shows it, several only for a 
   assert.match(prototype, /several only where/);
   assert.match(prototype, /the whole design with only the open part differing/);
   // docs/adr/2026-12-24-0815-a-prototype-of-several-takes-asks-which-way-you-lean.md
-  assert.match(prototype, /It asks which way the owner leans and why, never which should be built/);
+  assert.match(prototype, /The question names the choice, such as "Where should the Scripts button sit\?", with no "lean", and never asks which should be built/);
   assert.match(prototype, /pick one, mix parts of several or only write a note; each option's detail says what that take showed/);
   assert.doesNotMatch(prototype, /picked take/);
   const visual = visualBrief({ ...card, agent: 'visual-1' });

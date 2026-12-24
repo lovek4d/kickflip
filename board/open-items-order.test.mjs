@@ -10,9 +10,9 @@ const built = (item) => buildBoard({ now: Date.parse(at(59)), owner: { items: [q
 
 test('open questions alone are open items, and each action a card owes shows ahead of them', () => {
   const alone = built({});
-  assert.deepEqual([alone.action.kind, alone.action.label, alone.questions.open], ['questions', 'Answer 1 question', 1]);
+  assert.deepEqual([alone.action.kind, alone.action.label, alone.questions.open], ['questions', 'Review question', 1]);
   const owed = [
-    ['implement', { waits_on_owner: { on: 'implement', at: at(2), phase: 'discussing', lane: 'todo' } }, 'Tap Start'],
+    ['implement', { waits_on_owner: { on: 'implement', at: at(2), phase: 'discussing', lane: 'todo' } }, 'Start'],
   ];
   for (const [kind, item, label] of owed) {
     const card = built(item);

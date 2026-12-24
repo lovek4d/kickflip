@@ -491,7 +491,7 @@ test("builder verified on a handed-back build with no commits waits In Review fo
   const { builtCards } = await import('./snapshot.mjs');
   const card = async () => (await builtCards(site('orch'))).get('w/A1');
   const waiting = await card();
-  assert.deepEqual([waiting.lane, waiting.waitsOn, waiting.action?.kind, waiting.next, waiting.waits, waiting.finished], ['review', 'owner', 'close', 'Tap Done', [], false]);
+  assert.deepEqual([waiting.lane, waiting.waitsOn, waiting.action?.kind, waiting.next, waiting.waits, waiting.finished], ['review', 'owner', 'close', 'Done', [], false]);
   const again = await onOrch('builder', 'verified', 'w/A1');
   assert.equal(again.code, 1, 'no calls wait is left to verify');
 

@@ -77,7 +77,7 @@ test('the settle pass moves a card to where the board places it, never to Done, 
   assert.deepEqual(movesOf(board).map((m) => [m.key, m.to, m.why]).sort(), [
     ['w/H1', 'todo', 'it is blocked'],
     ['w/P1', 'progress', 'a build started'],
-    ['w/R1', 'review', 'Ready, Merge shows once CI and the merge state allow'],
+    ['w/R1', 'review', 'Waiting for CI'],
   ]);
 });
 

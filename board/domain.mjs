@@ -36,6 +36,7 @@ import { agentName } from './agent-names.mjs';
 import { READER_JOB, investigateNext, readNext, readerOf } from './reader-waits.mjs';
 import { ANSWER, BRIEF_KINDS, BRIEF_WORD, HELPER, READER, REPORT, RESEARCH, REVIEWER, SKILL, VISUAL, beside, builds, inPhaseOf, kindNow, movesCard, ownsBuild, plannerOfPhase, plannerWord, plans, queuedPlannerCard } from './agent-kinds.mjs';
 import { PICK_URL, PROTOTYPE_LINE, prototypesOf, roundState } from './prototype-rounds.mjs';
+import { OWNER_WORDS, reviewWords } from './next-words.mjs';
 import { briefsDue, STAGED_PHASES, unlaunched } from './briefs-due.mjs';
 import { agentsOf } from './card-agents.mjs';
 import { isRequest, planningOf } from './planner-requests.mjs';
@@ -201,14 +202,8 @@ function waitsOnOf(lane, pr, builder, checking, pushed, skipDraft, { held, needs
 // A done card has no next step, whatever its item file's `next` still says.
 // A card whose PR is ready for review reads its next step from GitHub, never from the item file's `next`, and a card
 // waiting on the owner reads its action. While its PR is changing, the builder line takes the place of a next step.
-const REVIEW_NEXT = { reviewers: 'Waiting for PR reviewers', merge: 'Approved, merges once CI and the merge state allow', ci: 'Marked ready for review once CI passes' };
-// docs/adr/2026-10-29-1752-auto-merge-is-a-board-setting-off-by-default.md
-const OWNER_MERGE_NEXT = { waiting: 'Approved, Merge shows once CI and the merge state allow', ready: 'Approved and green: tap Merge', merging: 'Merging' };
-// docs/adr/2026-11-04-2100-a-land-waits-for-your-merge.md: a ready PR on a card no reviewer is on, and a held branch.
-const UNREVIEWED_MERGE_NEXT = { auto: 'Ready, merges once CI and the merge state allow', waiting: 'Ready, Merge shows once CI and the merge state allow', ready: 'Ready and green: tap Merge' };
-const heldNext = (base) => `Verified: tap Merge to land it on ${base}`;
-const REPLY_WAITS = 'Your reply waits on the orchestrator';
-const TAP_DONE = 'Tap Done';
+const REVIEW_NEXT = { reviewers: 'Waiting for PR reviewers', merge: OWNER_WORDS.approvedCiWait, ci: OWNER_WORDS.ciWait };
+const REPLY_WAITS = 'Waiting for the orchestrator';
 
 // Only Claude's messages, an agent's answer, GitHub's messages and the board's fault lines are ever unread: never the
 // owner's lines, another status, agent or ask-link line, or what a builder and the orchestrator say to each other
@@ -339,7 +334,7 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
   // docs/adr/2026-11-04-2320-a-merge-tap-waits-its-turn-to-land.md: a tap queued behind another land says so in a status line.
   const lastStatus = thread.filter((m) => (m.kind === 'status' || m.kind === HUB) && String(m.ts) > String(tappedAt) && !waitsEnded.has(m.ts) && !isMove(m)).sort(byTime).at(-1);
   const waits = WAIT_LINES.includes(lastStatus?.line) && atLastPlace(lastStatus, thread).text;
-  const mergingNext = waits ? `${OWNER_MERGE_NEXT.merging} · ${waits[0].toLowerCase()}${waits.slice(1)}` : OWNER_MERGE_NEXT.merging;
+  const mergingNext = waits ? `${OWNER_WORDS.merging} · ${waits[0].toLowerCase()}${waits.slice(1)}` : OWNER_WORDS.merging;
   // A refused Build tap: its reason stays on a Todo card while its line is newest
   // (docs/adr/2026-11-03-0219-a-build-tap-starts-the-build-in-the-board-server.md). A hold is no refusal
   // (docs/adr/2026-11-16-0500-a-refused-start-returns-the-card-to-ready.md).
@@ -351,9 +346,8 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
   const approved = pr?.reviewDecision === 'APPROVED';
   const red = redReady ? redOf(it, pr) : null;
   const reviewNext = merging ? mergingNext : pushed && waitsOn === 'owner' ? `merge ${pushed.branch} into ${base}`
-    : mergeReady && waitsOn === 'merge' ? heldNext(base)
-    : waitsOn === 'merge' && !autoMerge ? (approved ? OWNER_MERGE_NEXT : UNREVIEWED_MERGE_NEXT).waiting
-    : waitsOn === 'merge' && !approved ? UNREVIEWED_MERGE_NEXT.auto : REVIEW_NEXT[waitsOn];
+    : mergeReady && waitsOn === 'merge' ? OWNER_WORDS.merge
+    : waitsOn === 'merge' && !approved ? OWNER_WORDS.ciWait : REVIEW_NEXT[waitsOn];
   // A draft PR waits on the owner's review of it, unless the card was given a Next.
   const draftNext = prStatus === PR_STATE.draft ? `Review draft PR #${views[least].number}` : null;
   const rebasedNext = !rebasing && lastRebase?.to && lastRebase.to === pr?.headRefOid
@@ -456,7 +450,7 @@ const slackOwed = (msgs) => msgs.filter((m) => m.via === 'slack' && m.eventId &&
 const ANSWER_NEXT = (s) => `Reply under the owner's answers: reply ${s.id} --text "<your reply to the answers>"${s.notes.length
   ? `, with --note "<question id>: <answer>" for every note, which makes --text optional. Their notes: ${s.notes.map((n) => `${n.question} (${n.id}): "${n.note}"`).join('; ')}` : ''}; for an answer the owner gave in the thread to an open question, question resolve <id> --note "Answered in the thread: <their words>", or --note "Settled by <what>" for one an answer settles, adding --close or --implement when it ends at the owner's Done or Start${s.leans ? LEANS : ''}`;
 // docs/adr/2026-12-24-0815-a-prototype-of-several-takes-asks-which-way-you-lean.md
-const LEANS = "; the answer to a prototype's takes says how the owner leans and is no final design: write what you agree in the notes, linking the take, then offer Start, or brief another round when they ask for something different";
+const LEANS = "; the answer to a prototype's takes informs and is no final design: write what you agree in the notes, linking the take, then offer Start, or brief another round when they ask for something different";
 const SLACK_NEXT = (s, it) => (s.kickflip
   ? `Handle ${s.by || 'the owner'}'s Slack message, which names kickflip: reply ${s.id} --text "<the outcome: the answer, the review link, the task filed>", which posts to its Slack thread, or reply ${s.id} --no-reply when it needs no words (a thanks)`
   : `Handle ${s.by || 'the owner'}'s Slack message: ${HANDLE}, then reply ${s.id} --no-reply${RECOMMEND(it.key, s.id)}; ${UNNAMED}`);
@@ -545,11 +539,11 @@ export const stateOf = (item) => ({ phase: item.phase || 'new', lane: item.lane 
 function actionOf(it, questionById, autoMerge) {
   const thread = `#selectedCard=${encodeURIComponent(it.key)}`;
   // An offered script waits on the owner even on a Done card: a script posted after the merge still needs its Run or Decline.
-  if (closedLane(it)) return it.scriptWaiting ? { kind: ACTION_KIND.script, url: thread, label: 'Run or decline the script' } : respondOf(it);
+  if (closedLane(it)) return it.scriptWaiting ? { kind: ACTION_KIND.script, url: thread, label: OWNER_WORDS.script } : respondOf(it);
   if (it.stalled) return { kind: ACTION_KIND.stalled, url: thread, label: `stalled: ${it.stalled}` };
-  if (it.scriptWaiting) return { kind: ACTION_KIND.script, url: thread, label: 'Run or decline the script' };
-  const merge = mergeOwed(it, autoMerge) ? { kind: ACTION_KIND.merge, url: thread, label: 'Merge' } : null;
-  if (it.ownerWait === 'implement' && it.lane === 'todo' && OWES_IMPLEMENT.includes(it.storedPhase || 'new')) return { kind: ACTION_KIND.implement, url: thread, label: 'Tap Start' };
+  if (it.scriptWaiting) return { kind: ACTION_KIND.script, url: thread, label: OWNER_WORDS.script };
+  const merge = mergeOwed(it, autoMerge) ? { kind: ACTION_KIND.merge, url: thread, label: OWNER_WORDS.merge } : null;
+  if (it.ownerWait === 'implement' && it.lane === 'todo' && OWES_IMPLEMENT.includes(it.storedPhase || 'new')) return { kind: ACTION_KIND.implement, url: thread, label: OWNER_WORDS.start };
   // docs/adr/2026-11-12-0800-reply-close-marks-a-card-waiting-to-be-closed.md
   // docs/adr/2026-12-07-0100-open-items-come-after-an-owed-action.md: the owner's Done waits until the card's questions settle.
   if ((it.ownerWait === 'close' || it.doneWait) && !asking(it)) return closeOf(it);
@@ -558,7 +552,7 @@ function actionOf(it, questionById, autoMerge) {
   if (it.blocked) return merge ?? respondOf(it) ?? openItemsOf(it, questionById);
   if (it.waitsOn === 'ready') return { kind: ACTION_KIND.ready, url: it.pr.url, label: `Review draft PR #${it.pr.number}` };
   // A Merge beside the steps once the PRs could merge: its tap's refusal for the steps offers Merge anyway.
-  if (stepsOwed(it)) return { kind: ACTION_KIND.steps, url: thread, label: 'Run the manual steps, then merge', ...(merge && { merge: true }) };
+  if (stepsOwed(it)) return { kind: ACTION_KIND.steps, url: thread, label: OWNER_WORDS.steps, ...(merge && { merge: true }) };
   return merge ?? respondOf(it) ?? openItemsOf(it, questionById);
 }
 
@@ -575,8 +569,8 @@ function respondOf(it) {
 function openItemsOf(it, questionById) {
   if (!asking(it)) return null;
   const q = questionById.get(it.questions.first);
-  if (PICK_URL.test(q?.url || '')) return { kind: ACTION_KIND.pick, url: `questions.html#${q.id}`, label: 'Prototypes ready: which way do you lean?' };
-  return { kind: ACTION_KIND.questions, url: `questions.html#${it.questions.first}`, label: `Answer ${plural(it.questions.open, 'question')}` };
+  const kind = PICK_URL.test(q?.url || '') ? ACTION_KIND.pick : ACTION_KIND.questions;
+  return { kind, url: `questions.html#${it.questions.first}`, label: it.questions.words };
 }
 
 // docs/adr/2026-12-05-0249-the-footer-reads-action-needed-and-next-names-whats-yours.md
@@ -589,12 +583,12 @@ function ownerNextOf(it, autoMerge) {
   if (!NAMED_ACTIONS.has(it.action?.kind)) return null;
   const open = !closedLane(it);
   return [
-    it.scriptWaiting && 'Run the script',
-    open && !asking(it) && (it.ownerWait === 'close' || it.doneWait) && (it.doneWait?.step || 'Done'),
-    open && !it.blocked && stepsOwed(it) && 'Run the steps',
-    open && mergeOwed(it, autoMerge) && !(stepsOwed(it) && !it.blocked) && 'Merge',
+    it.scriptWaiting && OWNER_WORDS.script,
+    open && !asking(it) && (it.ownerWait === 'close' || it.doneWait) && (it.doneWait?.step || OWNER_WORDS.done),
+    open && !it.blocked && stepsOwed(it) && OWNER_WORDS.steps,
+    open && mergeOwed(it, autoMerge) && !(stepsOwed(it) && !it.blocked) && OWNER_WORDS.merge,
     ...it.recommends.map(respondLabel),
-    asking(it) && plural(it.action.kind === ACTION_KIND.pick ? 1 : it.questions.open, 'open item'),
+    asking(it) && it.questions.words,
   ].filter(Boolean).join(', ') || null;
 }
 
@@ -603,7 +597,7 @@ function ownerNextOf(it, autoMerge) {
 // and its code check, when it has them.
 function closeOf(it) {
   const { step, check } = it.doneWait || {};
-  return { kind: ACTION_KIND.close, url: `#selectedCard=${encodeURIComponent(it.key)}`, label: step || TAP_DONE, ...(step ? { step } : {}), ...(check ? { check } : {}) };
+  return { kind: ACTION_KIND.close, url: `#selectedCard=${encodeURIComponent(it.key)}`, label: step || OWNER_WORDS.done, ...(step ? { step } : {}), ...(check ? { check } : {}) };
 }
 
 const asking = (it) => Boolean(it.questions && it.questions.state !== 'resolved' && it.questions.open > 0);
@@ -677,7 +671,7 @@ function placeOwnerWait(it, questionById, autoMerge) {
     Object.assign(it, { action: it.doneWait ? closeOf(it) : null, waitsOn: 'owner', next: it.action.label });
     return;
   }
-  if (it.action?.kind === ACTION_KIND.merge && !it.mergeReady) it.next = it.mergeAnyway ? `Not merged: ${it.mergeAnyway} · tap Merge anyway` : (it.pr?.reviewDecision === 'APPROVED' ? OWNER_MERGE_NEXT : UNREVIEWED_MERGE_NEXT).ready;
+  if (it.action?.kind === ACTION_KIND.merge && !it.mergeReady) it.next = it.mergeAnyway ? `Not merged: ${it.mergeAnyway} · tap Merge anyway` : OWNER_WORDS.merge;
   // A card waiting on its Done from its state waits for it in In Review, with no bump.
   if (it.doneWait && it.action?.kind === ACTION_KIND.close) {
     Object.assign(it, { lane: 'review', next: it.action.label, bumpable: false, bumpedAt: null });
@@ -1415,7 +1409,7 @@ export function buildBoard(snapshot) {
     // builder's ask the orchestrator deferred to the owner.
     const open = t.questions.map((id) => questionById.get(id)).filter((q) => q?.state === 'open');
     it.questions = { topic: t.id, state: t.state, open: t.open, answered: t.answered, replied: t.replied, resolved: t.resolved, first,
-      askedAt: open.map((q) => q.asked_at).filter(Boolean).sort(), fromAsks: open.length > 0 && open.every((q) => q.ask) };
+      askedAt: open.map((q) => q.asked_at).filter(Boolean).sort(), fromAsks: open.length > 0 && open.every((q) => q.ask), words: reviewWords(open) };
   }
   // A card waits on each dep until it reaches Done, which a reopened dep still counts as, and a Done card waits on nothing (docs/adr/2026-10-29-1639-cards-wait-on-explicit-blocked-by-links.md).
   // It also waits on its blocked-until condition until an agent clears it, and a block, by either, carries its reason
@@ -1627,8 +1621,6 @@ function linkCards(items, byKey, stored, refs) {
   }
 }
 
-const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
-
 // Needs you: a line per card-less topic with open questions, and per item outside Done with open questions or a draft
 // waiting on Ready. Card lines come in the board's own order (laneOrder); a topic with no card follows them, its oldest open question first, one with no question time last
 // (docs/adr/2026-11-05-2130-needs-you-feeds-oldest-first.md). Answered questions wait on Claude, so they don't count. An item the owner
@@ -1640,7 +1632,8 @@ function needsOf(items, topics, questions) {
   const firstOpen = (ids) => ids.find((id) => questions.find((q) => q.id === id)?.state === 'open') || ids[0];
   const fromTopics = topics.filter((t) => t.state !== 'resolved' && t.open > 0 && !onItems.has(t.id)).map((t) => {
     const url = `questions.html#${firstOpen(t.questions)}`;
-    return { kind: 'Question', title: t.title, text: `${t.title} · ${plural(t.open, 'question')}`, url, topic: t.id, questions: { open: t.open, url }, ready: null,
+    const words = reviewWords(questions.filter((q) => t.questions.includes(q.id) && q.state === 'open'));
+    return { kind: 'Question', title: t.title, text: `${t.title} · ${words}`, url, topic: t.id, questions: { open: t.open, url }, ready: null,
       since: questions.filter((q) => q.topic === t.id && q.state === 'open').map((q) => q.asked_at).filter(Boolean).sort()[0] || null };
   });
   const fromItems = items.filter((it) => !closedLane(it)).map((it) => {
@@ -1652,7 +1645,7 @@ function needsOf(items, topics, questions) {
     const other = it.action && !ASKING.has(it.action.kind) && it.action.kind !== ACTION_KIND.ready ? { kind: it.action.kind, label: it.action.label, url: it.action.url } : null;
     if (!asking && !ready && !other) return null;
     const title = `${it.ref}: ${it.title}`;
-    const text = [title, asking && plural(asking.open, 'question'), ready && 'Ready on GitHub', other?.label].filter(Boolean).join(' · ');
+    const text = [title, asking && it.questions.words, ready && 'Ready on GitHub', other?.label].filter(Boolean).join(' · ');
     return { kind: other ? 'Action needed' : asking ? 'Question' : 'Tap Ready', title, text, url: `#selectedCard=${encodeURIComponent(it.key)}`, key: it.key, questions: asking, ready, action: other,
       since: it.created || null, progress: it.lane === 'progress' };
   }).filter(Boolean);

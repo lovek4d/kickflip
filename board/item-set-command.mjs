@@ -30,7 +30,7 @@ const FLAGS = {
   }),
   text: words("with done, its closing line; with phase ready on a re-check, what you re-checked; with from-ask, the item's first line", { to: 'owner' }),
   ref: REF,
-  next: words('its Next; "" clears it. On a landed task, what is left: it waits In Review on it', {
+  next: words('its Next, a few words starting with a verb; "" clears it. On a landed task, what is left: it waits In Review on it', {
     said: (f) => (f.next.trim() ? 'next line set' : 'next line cleared'),
     more: "One naming another unfinished task requires it in --blocked-by. A close clears it. On a landed or closed task it waits until the owner's Done or --clear-next, the tasks it blocked free; refused once the owner's own Done closed the task, until their Reopen.",
   }),

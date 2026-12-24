@@ -78,7 +78,7 @@ test("item review sends an In Progress task with no builder running to In Review
   assert.deepEqual([itemOf().lane, typeof itemOf().nothing_landed_at, itemOf().land.state, itemOf().land.sha, itemOf().next], ['review', 'string', 'landed', undefined, undefined]);
   assert.deepEqual([lastLine().kind, lastLine().text, lastLine().actor], ['move', 'Moved to In Review: sent to review, the docs already answer it', { role: 'orchestrator' }]);
   const card = await settledIn('review');
-  assert.deepEqual([card.waitsOn, card.next], ['owner', 'Tap Done']);
+  assert.deepEqual([card.waitsOn, card.next], ['owner', 'Done']);
 });
 
 test('item review takes a task whose build the orchestrator stopped, closing its record', async (t) => {

@@ -134,7 +134,7 @@ function following(first = {}) {
   check.seen = () => seen;
   return check;
 }
-const ANSWER = 'A1: Answer 1 question';
+const ANSWER = 'A1: Review question';
 
 test('a grill that ends with questions pushes once, with the summary the orchestrator wrote after it', () => {
   const check = following();
@@ -223,7 +223,7 @@ test('each time it goes idle again it pushes again, needing a summary written si
   assert.deepEqual(check(5, { agents: grill(4), item: { ...START, ...summed(2) } }), []);
   assert.deepEqual(check(6, { item: { ...START, ...summed(2) } }), []);
   assert.deepEqual(check.waits(), [['w/A1', 'summary', at(6)]], 'the one already sent is used up');
-  assert.deepEqual(check(7, { item: { ...START, ...summed(7, 'Tap Start.') } }), [['A1: Tap Start', 'Tap Start.']]);
+  assert.deepEqual(check(7, { item: { ...START, ...summed(7, 'Tap Start.') } }), [['A1: Start', 'Tap Start.']]);
 });
 
 test("while the orchestrator works on the task its push waits, and taking it up on an idle task starts no new stretch", () => {

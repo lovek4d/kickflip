@@ -2769,7 +2769,7 @@ test("a task's reminder pushes once when it needs the owner or is done, then cle
     assert.equal((await (await fetch(`${base}/api/board`)).json()).items.find((i) => i.key === 't/RD').remindWhen, 'done', 'the card carries its reminder');
     fs.writeFileSync(ownerFile, JSON.stringify({ items: [{ id: 'rn1', topic: 'item:t/RN', question: 'Blue or green?', options: [{ id: 'A', label: 'Blue' }] }] }));
     await heard(ownerFile);
-    assert.deepEqual(reminders(), [['item-t/RN', 'RN: Answer 1 question', 'Blue or green?']], 'needs you: one push, as its action reads');
+    assert.deepEqual(reminders(), [['item-t/RN', 'RN: Review question', 'Blue or green?']], 'needs you: one push, as its action reads');
     assert.equal('remind_when' in stored('RN'), false, 'a fired reminder is cleared');
     assert.deepEqual(sent('RN'), [['reminder-sent', 'Reminder sent: it needs you']]);
     await wave({ RN: { ...cards.RN, remind_when: undefined }, RD: { ...cards.RD, ...done }, RC: { ...cards.RC, ...done } });
@@ -2813,7 +2813,7 @@ test("the owner's bell on a task: one push under one tag once it waits on them, 
     fs.writeFileSync(ownerFile, JSON.stringify({ items: [{ id: 'wb1', topic: 'item:t/WB', question: 'Bell or chime?', options: [{ id: 'A', label: 'Bell' }] },
       { id: 'wx1', topic: 'item:t/WX', question: 'And here?', options: [{ id: 'A', label: 'Yes' }] }] }));
     await heard(ownerFile);
-    assert.deepEqual(bells(), [['item-t/WB', 'WB: Answer 1 question', 'Bell or chime?']], 'it waits on the owner; the card with no bell pushes nothing');
+    assert.deepEqual(bells(), [['item-t/WB', 'WB: Review question', 'Bell or chime?']], 'it waits on the owner; the card with no bell pushes nothing');
     await heard(ownerFile);
     assert.equal(bells().length, 1, 'no push while it stands');
     fs.writeFileSync(ownerFile, '{"items":[]}');
@@ -2844,7 +2844,7 @@ test("a reminder on a belled task leaves the bell on, and the event it waits on 
     await putWave(JSON.stringify({ items: [{ id: 'WR', title: 'Both on', lane: 'progress', bell: true, remind_when: 'needs-you' }] }));
     fs.writeFileSync(ownerFile, JSON.stringify({ items: [{ id: 'wr1', topic: 'item:t/WR', question: 'Which one?', options: [{ id: 'A', label: 'This' }] }] }));
     await heard(ownerFile);
-    assert.deepEqual(sent(), [['bell', 'item-t/WR', 'WR: Answer 1 question']]);
+    assert.deepEqual(sent(), [['bell', 'item-t/WR', 'WR: Review question']]);
     assert.deepEqual([stored().bell, stored().remind_when], [true, undefined], 'the reminder ends and the bell stays');
   } finally {
     fs.writeFileSync(ownerFile, '{"items":[]}');

@@ -157,7 +157,7 @@
     if (!needsAction(it) || !it.questions || it.questions.state === 'resolved' || !(it.questions.open > 0)) return '';
     const n = it.questions.open;
     const word = `${n} open item${n === 1 ? '' : 's'}`;
-    const label = `Answer ${n} question${n === 1 ? '' : 's'}`;
+    const label = it.questions.words;
     return `<a class="card-action card-open-items" href="${esc(`questions.html#${it.questions.first}`)}" title="${esc(label)}" aria-label="${esc(`${word}: ${label}`)}">${word}</a>`;
   }
   // The server's blocked entry (domain.mjs footerOf): every dep linking to its card after the lead ("blocked by #53,

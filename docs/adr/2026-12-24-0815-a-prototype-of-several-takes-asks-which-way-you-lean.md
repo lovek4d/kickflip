@@ -6,7 +6,7 @@ A prototype of several takes ended on "Which should be built?". The question had
 
 ## Decision
 
-- **The question asks which way the owner leans, and why.** The prototype agent's brief says so, and that the answer may pick one, mix parts of several or be only a note. Each option says what that take showed; a recommendation is fine.
+- **The question names the choice**, such as "Where should the Scripts button sit?", with no "lean" ([what a task needs from the owner reads in a few words](2026-12-24-1140-what-a-task-needs-from-the-owner-reads-in-a-few-words.md)). The prototype agent's brief says so, and that the answer may pick one, mix parts of several or be only a note. Each option says what that take showed; a recommendation is fine.
 - **An answer informs, like a grill's.** With a pick or without, it leaves the task discussing, owing the orchestrator's reply. The orchestrator writes what was agreed in the build notes, linking the take, and offers Start; the answer's wait says so in its Next. The board writes no "Picked take" section.
 - **No pick is required.** An answer starts no round and holds nothing. `noTakePicked`, the `prototype_again` mark on an answer, `moot_at` on a question and the `passed-over` wait for a missing pick are gone.
 - **Another round is a choice.** The owner's Prototype on the question asks for one; for a note that asks for something different, the orchestrator briefs the next round.

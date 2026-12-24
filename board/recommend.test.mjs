@@ -81,7 +81,7 @@ test('a recommendation is the owner\'s Action needed, Reply to <source> message 
   const asking = buildBoard({ now: Date.parse(t(59)), owner: { items: [{ id: 'q1', topic: 'item:w/A1', question: 'Keep it?', options: [{ id: 'A', label: 'Keep' }] }] }, events: [], threads: {}, working: {}, delivered: {},
     files: [{ slug: 'w', agents: {}, itemFile: { internal: true, items: [{ id: 'A1', title: 'One', created: t(0), lane: 'todo', phase: 'discussing', recommends: [rec('r1', 'slack', 6)] }] } }] });
   assert.equal(asking.items[0].action.kind, 'respond');
-  assert.equal(asking.items[0].ownerNext, 'Reply to Slack message, 1 open item');
+  assert.equal(asking.items[0].ownerNext, 'Reply to Slack message, Review question');
   // A Done card still shows it: a PR comment after the merge still wants the owner's answer.
   assert.equal(built({ lane: 'done', phase: 'closed', closed_at: t(3), recommends: [rec('r1', 'github', 6)] }).action.kind, 'respond');
   assert.deepEqual(orchestratorWaits(buildBoard({ now: Date.parse(t(59)), owner: {}, events: [], threads: {}, working: {}, delivered: {},

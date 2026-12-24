@@ -62,7 +62,7 @@ test('a summary given with the line that leaves the task to the owner pushes wit
   await put([{ id: 'WC', title: 'Pick a sound', lane: 'todo', phase: 'discussing', created: '2026-12-23T08:00:00.000Z', bell: true }]);
   await runCommand('thread', ['t/WC'], { text: ['The plan is written.'], implement: true, summary: ['Tap Start. The plan is written.'] }, { site });
   await heard();
-  assert.deepEqual(pushes(), [['bell', 'WC: Tap Start', 'Tap Start. The plan is written.']]);
+  assert.deepEqual(pushes(), [['bell', 'WC: Start', 'Tap Start. The plan is written.']]);
   assert.deepEqual([waits(), woken()], [[], []]);
 });
 

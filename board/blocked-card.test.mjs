@@ -16,8 +16,8 @@ test('a blocked Todo card owing Start or Done keeps its action', () => {
   const closeMark = { on: 'close', at: at(5), phase: 'discussing', lane: 'todo' };
   const cases = [['blocked until', { blocked_until: '2026-12-01' }], ["the owner's block", { held: true }], ['unfinished dep', { deps: ['B1'] }]];
   for (const [name, block] of cases) {
-    assert.equal(find([card({ waits_on_owner: mark, ...block }), blocker]).action?.label, 'Tap Start', name);
-    assert.equal(find([card({ waits_on_owner: closeMark, ...block }), blocker]).action?.label, 'Tap Done', `${name}, a close mark`);
+    assert.equal(find([card({ waits_on_owner: mark, ...block }), blocker]).action?.label, 'Start', name);
+    assert.equal(find([card({ waits_on_owner: closeMark, ...block }), blocker]).action?.label, 'Done', `${name}, a close mark`);
     assert.equal(find([card({ ...block }), blocker]).action, null, `${name}, no mark`);
   }
 });

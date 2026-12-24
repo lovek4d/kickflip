@@ -21,7 +21,7 @@ const card = (b) => b.items.find((i) => i.key === 'hub/T-1');
 test('a card marked ready to implement reads Action needed in Todo, with the thread as its link, and counts as a need', async () => {
   const c = card(built({ waits_on_owner: { on: 'implement', at: '2026-11-09T11:00:00Z', phase: 'discussing', lane: 'todo' } }));
   assert.deepEqual([c.lane, c.ownerWait], ['todo', 'implement']);
-  assert.deepEqual(c.action, { kind: 'implement', url: '#selectedCard=hub%2FT-1', label: 'Tap Start' });
+  assert.deepEqual(c.action, { kind: 'implement', url: '#selectedCard=hub%2FT-1', label: 'Start' });
   assert.deepEqual(card(built()).action, null);
   assert.equal(card(built()).ownerWait, null);
 });
@@ -30,8 +30,8 @@ test('a card marked waiting to be closed reads Action needed, Done is its orange
   const mark = { on: 'close', at: '2026-11-09T11:00:00Z', phase: 'discussing', lane: 'todo' };
   const c = card(built({ lane: 'todo', waits_on_owner: mark }));
   assert.deepEqual([c.lane, c.ownerWait, resolvedByOf(c.action)], ['todo', 'close', 'done']);
-  assert.deepEqual(c.action, { kind: 'close', url: '#selectedCard=hub%2FT-1', label: 'Tap Done' });
-  assert.equal(c.next, 'Tap Done');
+  assert.deepEqual(c.action, { kind: 'close', url: '#selectedCard=hub%2FT-1', label: 'Done' });
+  assert.equal(c.next, 'Done');
   assert.equal(card(built({ lane: 'done', phase: undefined, done: '2026-11-09T11:30:00Z', waits_on_owner: mark })).action, null);
 });
 
@@ -114,7 +114,7 @@ test('thread --close is refused for a message that is not the orchestrator\'s', 
 // docs/adr/2026-11-12-2300-a-finished-ask-waits-in-todo-with-an-orange-close.md: an ask already stored In Review stays there until Done.
 test('a finished ask card (stored In Review, close mark, no build) reads Action needed in In Review with no phase and no builder', async () => {
   const c = card(built({ lane: 'review', phase: undefined, waits_on_owner: { on: 'close', at: '2026-11-09T11:00:00Z', phase: 'new', lane: 'review' } }));
-  assert.deepEqual([c.lane, c.waitsOn, c.phase, c.builder, resolvedByOf(c.action), c.next], ['review', 'owner', null, null, 'done', 'Tap Done']);
+  assert.deepEqual([c.lane, c.waitsOn, c.phase, c.builder, resolvedByOf(c.action), c.next], ['review', 'owner', null, null, 'done', 'Done']);
   assert.equal(c.action.kind, 'close');
 });
 

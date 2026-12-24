@@ -158,7 +158,7 @@ test("each answer submission from the cutoff on waits on the orchestrator's repl
   // docs/adr/2026-12-24-0815-a-prototype-of-several-takes-asks-which-way-you-lean.md: an answer to a prototype's takes,
   // on its own or in a submission, says what the lean is for.
   const drawn = { items: [ask('q1', 'Which?'), { ...ask('q2', 'Which way do you lean?'), url: 'prototype-look.html?q=q2' }] };
-  const LEAN = /; the answer to a prototype's takes says how the owner leans and is no final design: write what you agree in the notes, linking the take, then offer Start, or brief another round when they ask for something different$/;
+  const LEAN = /; the answer to a prototype's takes informs and is no final design: write what you agree in the notes, linking the take, then offer Start, or brief another round when they ask for something different$/;
   assert.match(answerWaits({ owner: drawn })[0][3], LEAN);
   assert.match(answerWaits({ owner: drawn, events: [{ ...answer('a4', 'q2', 7, 'Neither'), data: { id: 'q2', choice: null, note: 'Neither' } }] })[0][3], LEAN);
   assert.doesNotMatch(answerWaits({ owner: drawn, events: [answer('a5', 'q1', 7)] })[0][3], LEAN);
