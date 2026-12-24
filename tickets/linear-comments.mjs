@@ -25,6 +25,7 @@ import { githubSignOffLine, withSignature } from '../hub/slack.mjs';
 import { namesKickflip } from '../hub/codeword.mjs';
 import { linearProject, openIssueTasks } from './issue-pull.mjs';
 import { appendMessage, threadEntries } from '../board/cards.mjs';
+import { BUILDER_ASK, builderTalkWords } from '../board/domain.mjs';
 import { clearRecommends } from '../board/recommend.mjs';
 import { linearHeard, linearMirror, linearOutbox, markLinearHeard, markLinearPosted, markMirrorSince, markMirrored } from '../board/linear-store.mjs';
 import { hearTicketNews, subscriberHearings } from './subscriptions.mjs';
@@ -128,8 +129,8 @@ async function sendLinearReplies(board, failed, now) {
   }
 }
 
-// A thread line as the mirror posts it.
-const mirrored = (m) => `**${m.who}:** ${m.text}`;
+// A thread line as the mirror posts it: a builder's question and its answer as the board's status lines, under claude.
+const mirrored = (m) => (Object.values(BUILDER_ASK).includes(m.kind) ? `**claude:** ${builderTalkWords(m)}` : `**${m.who}:** ${m.text}`);
 // A thread line has no id of its own, and lines can share a millisecond: the mirror's cursor knows one by all it reads.
 const lineId = (m) => createHash('sha1').update(JSON.stringify([m.ts, m.who, m.text])).digest('hex').slice(0, 16);
 // board's mirror, while Mirror Linear issues is on: each open Linear task's thread lines written since the last poll,

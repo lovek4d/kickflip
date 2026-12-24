@@ -66,7 +66,7 @@ const MERGED_LINE = 'card-merged';
 // Page scripts with no exports, which the page loads as is, so node runs them the same way.
 const enums = vm.createContext({});
 for (const file of ['ui-enums.js', 'ui-order.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), enums);
-export const { BUTTON, ACTION_KIND, BUILDER_KIND, PR_STATE, PHASES, resolvedByOf, needsAction } = enums.BoardUI;
+export const { BUTTON, ACTION_KIND, BUILDER_KIND, PR_STATE, PHASES, resolvedByOf, needsAction, builderTalkWords } = enums.BoardUI;
 const { ASKING, laneOrder, isMessage } = enums.BoardUI;
 
 // The owner's requests on a card, one event each (ui-requests.js REQUESTS), and those a thread may hold from before
@@ -209,12 +209,11 @@ const heldNext = (base) => `Verified: tap Merge to land it on ${base}`;
 const REPLY_WAITS = 'Your reply waits on the orchestrator';
 const TAP_DONE = 'Tap Done';
 
-// Only Claude's messages, an agent's answer, GitHub's messages and the board's fault lines are ever unread; never the
-// owner's lines, nor any other status, agent or ask-link line,
-// nor the orchestrator's answer to a builder's ask, which leaves the card quiet (ui-threads.js unread;
-// docs/adr/2026-11-04-0247-a-builder-asks-the-orchestrator-mid-build.md,
-// docs/adr/2026-11-09-1200-the-board-writes-status-lines-and-only-the-orchestrator-writes-messages.md).
-const QUIET_KINDS = ['status', 'agent', 'ask-link', 'command', MOVE, BUILDER_ASK.answer];
+// Only Claude's messages, an agent's answer, GitHub's messages and the board's fault lines are ever unread: never the
+// owner's lines, another status, agent or ask-link line, or what a builder and the orchestrator say to each other
+// (docs/adr/2026-11-09-1200-the-board-writes-status-lines-and-only-the-orchestrator-writes-messages.md,
+// docs/adr/2026-12-23-1840-a-builders-question-and-its-answer-are-status-lines.md).
+const QUIET_KINDS = ['status', 'agent', 'ask-link', 'command', MOVE];
 const countsUnread = (m) => (m.who === 'claude' || m.who === 'external' || m.kind === ANSWER || m.via === 'github' || m.via === 'board') && (m.kind === HUB ? hubLineOf(m).fault : isMessage(m) && !QUIET_KINDS.includes(m.kind));
 
 // What is left on a card stored Done: a Next set since it closed, or null. A close clears the Next it had
@@ -1195,7 +1194,7 @@ export function threadOf(key, { lines = [], events = [], owner = {}, working = {
       ...(a.calls.length ? [{ ts: a.done || a.calls.at(-1).at, who: 'claude', kind: 'calls', text: agentName(a), calls: a.calls.map((c) => c.text), verified: a.verified, run: sectionOf(agentList, a) }] : []),
     ]),
     ...lines.filter((m) => !m.live).map(asDrawn).map((m) => namedLine(m, key, cards)).map((m) => ({ ts: m.ts, who: m.who, ...(m.run && m.resume ? { resume: resumeOf(m.resume) } : {}), ...(m.kind === 'status' ? { kind: 'status', ...(m.planner ? { planner: true } : {}), ...faultOf(m), ...agentOfLine(agentList, m) } : {}), ...([ANSWER, REPORT, VISUAL, PROTOTYPE_LINE, MOVE].includes(m.kind) ? { kind: m.kind } : {}), ...(m.kind === REVIEWER ? { kind: m.kind, findings: m.findings || [], ...reviewerRun(agentList, m) } : {}), ...(m.kind === HUB ? { kind: HUB, line: m.line, ...(m.run ? { run: m.run } : {}),...(m.line === 'planner-ended' ? { waiting: unanswered(m.ts, agentList, lines, replies) && !agentList.some((a) => a.skill && a.started === m.run) } : {}), ...hubLineOf(m), ...(waitsEnded.has(m.ts) ? { tone: 'grey' } : {}), ...(m.detail ? { detail: m.detail } : {}), ...(m.questions ? { questions: m.questions, open: m.questions.some(isOpen), ...(m.questions.some(isOpen) ? { tone: 'orange' } : {}) } : {}) } : {}), ...(m.command ? { ...commandLine(m.command, m.who), ...(m.sendId ? { sendId: m.sendId } : {}) } : {}), ...(m.card ? { card: m.card, words: m.words, ref: m.ref } : {}),
-      ...(Object.values(BUILDER_ASK).includes(m.kind) ? { kind: m.kind, ask: m.ask } : {}), text: m.text, ...(m.refs ? { refs: m.refs } : {}), html: m.html || null, link: m.link || null, ...(m.ticket ? { ticket: m.ticket } : {}), via: m.via || null, ...(m.by ? { by: m.by } : {}), ...(m.script ? { script: scriptView(m.script) } : {}), ...(m.recommend ? { recommend: m.recommend } : {}),
+      ...(Object.values(BUILDER_ASK).includes(m.kind) ? { kind: m.kind, ask: m.ask, ...(m.deferred ? { deferred: true } : {}) } : {}), text: m.text, ...(m.refs ? { refs: m.refs } : {}), html: m.html || null, link: m.link || null, ...(m.ticket ? { ticket: m.ticket } : {}), via: m.via || null, ...(m.by ? { by: m.by } : {}), ...(m.script ? { script: scriptView(m.script) } : {}), ...(m.recommend ? { recommend: m.recommend } : {}),
       // docs/adr/2026-12-07-2300-each-thread-line-names-who-acted.md: who acted, for "by"; a line
       // older than the field has none.
       ...(m.actor ? { actedBy: actorWord(m.actor, key), byRun: !!m.actor.run } : {}) })),

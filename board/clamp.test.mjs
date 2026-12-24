@@ -36,7 +36,7 @@ ${SCRIPTS.map((f) => `<script src="${pub}${f}"></script>`).join('')}
   BoardUI.setHTML(document.querySelector('#strip'), BoardUI.newStrip([ask('long', lines(20)), ask('short', lines(3))]));
   BoardUI.setHTML(document.querySelector('#thread'), BoardUI.threadMessages([msg(lines(30), 'long'), msg(lines(3), 'short'), msg(paras, 'paras')]));
   const status = (text) => ({ ts: new Date().toISOString(), who: 'claude', kind: 'hub', text });
-  BoardUI.setHTML(document.querySelector('#status'), BoardUI.threadMessages([status('Held'), status('Held\\nby two\\nlines more'), status('Not merged: ' + '/a/long/path-'.repeat(40) + ' ' + 'a long error that runs on and on '.repeat(60) + 'END')]));
+  BoardUI.setHTML(document.querySelector('#status'), BoardUI.threadMessages([status('Held'), status('Held\\nby two\\nlines more'), status('Not merged: ' + '/a/long/path-'.repeat(40) + ' ' + 'a long error that runs on and on '.repeat(60) + 'END'), { ts: new Date().toISOString(), who: 'claude', kind: 'builder-answer', text: 'Keep it orange, as ' + '/a/long/path-'.repeat(40) + ' ' + 'the colour rule says and says again '.repeat(60) }]));
   BoardUI.setHTML(document.querySelector('#hidden'), BoardUI.threadMessages([msg(lines(30), 'late')]));
   await settle();
   const state = (c) => { const t = c.querySelector('.clamp-text'), b = c.querySelector('.clamp-toggle'); return { shown: getComputedStyle(b).display !== 'none', label: b.textContent, h: t.getBoundingClientRect().height, full: t.scrollHeight, line: parseFloat(getComputedStyle(t.firstElementChild || t).lineHeight) || 0, rows: [...t.querySelectorAll('p')].filter((p) => p.getBoundingClientRect().bottom <= t.getBoundingClientRect().bottom + 1).length }; };
@@ -49,7 +49,7 @@ ${SCRIPTS.map((f) => `<script src="${pub}${f}"></script>`).join('')}
   out.stripLong = await cycle(stripLong); out.stripShort = state(stripShort);
   out.threadLong = await cycle(threadLong); out.threadShort = state(threadShort);
   out.threadParas = await cycle(threadParas);
-  const [plain, broken, long] = [...document.querySelectorAll('#status .status-line')];
+  const [plain, broken, long, answer] = [...document.querySelectorAll('#status .status-line')];
   const lineOf = (el) => parseFloat(getComputedStyle(el).lineHeight) || plain.clientHeight;
   // Where the line's last word is drawn, against the line's own box.
   const end = document.createRange(), words = [...long.childNodes].findLast((n) => n.nodeType === 3 && n.data.includes('END'));
@@ -57,7 +57,8 @@ ${SCRIPTS.map((f) => `<script src="${pub}${f}"></script>`).join('')}
   const last = end.getBoundingClientRect(), box = long.getBoundingClientRect();
   out.status = { clamps: clamps('#status').length, breaks: Math.round((broken.clientHeight - plain.clientHeight) / lineOf(plain)), high: box.height / plain.clientHeight,
     endShown: last.height > 0 && last.bottom <= box.bottom + 1 && last.right <= box.right + 1, clipped: long.scrollHeight > long.clientHeight + 1,
-    sideways: Math.max(document.documentElement.scrollWidth - document.documentElement.clientWidth, long.scrollWidth - long.clientWidth) };
+    sideways: Math.max(document.documentElement.scrollWidth - document.documentElement.clientWidth, long.scrollWidth - long.clientWidth, answer.scrollWidth - answer.clientWidth),
+    answer: { words: answer.textContent.slice(0, 20), high: answer.getBoundingClientRect().height / plain.clientHeight } };
   const hidden = document.querySelector('#hidden .clamp');
   out.hiddenBefore = state(hidden).shown;
   document.querySelector('#hidden').style.display = 'block';
@@ -93,6 +94,7 @@ for (const width of [390, 1280]) {
     assert.equal(r.status.breaks, 2, "a status line keeps its words' line breaks");
     assert.ok(r.status.high > 4 && r.status.endShown && !r.status.clipped, `a long status line draws to its end: ${JSON.stringify(r.status)}`);
     assert.ok(r.status.sideways <= 0, `a long path wraps with no sideways scroll: ${JSON.stringify(r.status)}`);
+    assert.ok(r.status.answer.words.startsWith('Answered the builder') && r.status.answer.high > 4, `a long answer to a builder is a status line that wraps: ${JSON.stringify(r.status.answer)}`);
     assert.equal(r.stripShort.shown, false, 'a 3-line New strip row has no Show more');
     assert.equal(r.threadShort.shown, false, 'a 3-line thread message has no Show more');
     assert.equal(r.hiddenBefore, false);

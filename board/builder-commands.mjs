@@ -107,7 +107,7 @@ export const BUILDER_COMMANDS = {
   },
   'builder ask': {
     says: "A running builder's one-line question to the board's orchestrator, only when blocked (every way forward would likely be thrown away). Prints its id; then call builder asks with wait.",
-    more: 'It is a thread line named by its model ("Claude Opus builder"), never unread, and a builder-ask {key, ask, agent, text} event. The id is ask<n>. Needs --site and an open builder record.',
+    more: 'It is a status line in the thread ("Builder asked: …"), never unread, and a builder-ask {key, ask, agent, text} event. The id is ask<n>. Needs --site and an open builder record.',
     args: [KEY, { ...value('the question'), name: 'text', label: 'question', rest: true }],
     flags: { agent: AGENT },
     said: async (site, [key], f, { id }) => `${await card(site, key)}: asked the orchestrator, ${id}`,
@@ -121,7 +121,7 @@ export const BUILDER_COMMANDS = {
     run: (site, [key], f) => store.listAsks(site, key, f),
   },
   'builder answer': {
-    says: "Answers a builder's ask, as a thread line named Orchestrator.",
+    says: "Answers a builder's ask, as a status line in the thread.",
     more: 'The line leaves the task quiet.',
     args: [KEY, ASK],
     flags: { text: words('the answer', { required: true, to: 'owner' }) },

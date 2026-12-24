@@ -314,6 +314,23 @@ test("Mirror Linear issues on: every comment wakes, kickflip named or not, and t
   assert.equal(b.world.issues['ENG-1'].comments.length, 2, 'turned off then on, the lines written while off never post');
 });
 
+// [A builder's question and its answer are status lines](../docs/adr/2026-12-23-1840-a-builders-question-and-its-answer-are-status-lines.md)
+test("the mirror posts a builder's question and its answer as status lines, never as messages", async (t) => {
+  const b = await linearBoard(t, 'lin-asks', [{ id: 'T-1', title: 'feat: one', ticket: 'ENG-1', lane: 'todo' }], { mirror: true });
+  b.open('ENG-1');
+  await b.poll();
+  const file = path.join(b.dir, 'data/threads/lin-asks__T-1.jsonl');
+  const ts = new Date(Date.now() + 1000).toISOString();
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, [
+    { ts, who: 'Claude Opus builder', kind: 'builder-ask', ask: 'ask1', text: 'Stay orange?' },
+    { ts, who: 'claude', kind: 'builder-answer', ask: 'ask1', text: 'Go quiet.' },
+    { ts, who: 'claude', kind: 'builder-answer', ask: 'ask2', deferred: true, text: 'Which colour?' },
+  ].map((line) => `${JSON.stringify(line)}\n`).join(''));
+  assert.deepEqual((await b.poll()).failed, []);
+  assert.deepEqual(b.world.issues['ENG-1'].comments, [`**claude:** Builder asked: Stay orange?\n\n**claude:** Answered the builder: Go quiet.\n\n**claude:** Left for you: Which colour?\n\n${githubSignOffLine()}`]);
+});
+
 // [The Linear comment poll reads an overlap behind its mark](../docs/adr/2026-12-16-1115-the-linear-comment-poll-reads-an-overlap-behind-its-mark.md)
 // A comment on ENG-1 created offset ms from at, as Linear shows it once it is readable.
 function readable(b, id, at, offset = 0) {

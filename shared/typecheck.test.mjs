@@ -133,7 +133,6 @@ const CEILINGS = {
   'board/public/ui-page-header.js': 4,
   'board/public/ui-sheet.js': 5,
   'board/public/ui-sidebar.js': 3,
-  'board/public/ui-threads.js': 14,
   'board/public/ui-waits.js': 1,
   'board/public/ui.js': 12,
   'board/public/view-frame.js': 5,

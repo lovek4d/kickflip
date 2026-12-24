@@ -125,8 +125,9 @@ function writerOf({ who, by, via }) {
   if (!by || who === 'claude') return who;
   return OUTSIDE[via] ? `${by} on ${OUTSIDE[via].name}` : by;
 }
-// A card's thread as {ts, who, ids?, via, text} each, its replies the orchestrator's; a message the owner and the
-// orchestrator didn't write is under its writer (writerOf), and ids are the owner's own messages' (ownerIds).
+// A card's thread as {ts, who, ids?, via, text, kind?, deferred?} each, its replies the orchestrator's; a message the
+// owner and the orchestrator didn't write is under its writer (writerOf), ids are the owner's own messages' (ownerIds),
+// and kind and deferred are the line's stored ones.
 const replyText = (r) => String(r.md ?? r.html ?? JSON.stringify(r.json) ?? '').trim();
-export const entriesOf = (thread) => thread.flatMap((m) => [{ ts: m.ts, who: writerOf(m), ids: ownerIds(m), via: m.via ?? null, text: fillRefs(m.text, m.refs).trim() }, ...(m.replies || []).map((r) => ({ ts: r.at, who: 'claude', via: null, text: replyText(r) }))])
+export const entriesOf = (thread) => thread.flatMap((m) => [{ ts: m.ts, who: writerOf(m), ids: ownerIds(m), via: m.via ?? null, text: fillRefs(m.text, m.refs).trim(), kind: m.kind, deferred: m.deferred }, ...(m.replies || []).map((r) => ({ ts: r.at, who: 'claude', via: null, text: replyText(r) }))])
   .sort((a, b) => String(a.ts).localeCompare(String(b.ts)));

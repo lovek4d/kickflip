@@ -306,6 +306,8 @@ test("a builder's ask and the orchestrator's answer leave the card quiet, and th
   const thread = threadOf('w/A1', { lines: threads['w/A1'], events: [msg] });
   assert.deepEqual(thread.map((m) => [m.kind, m.who, m.ask ?? null, m.state ?? null]), [
     ['item-message', 'love', null, 'waiting'], ['builder-ask', 'Claude Opus builder', 'ask1', null], ['builder-answer', 'claude', 'ask1', null]]);
+  // A deferred answer keeps saying so, for the page to word it.
+  assert.equal(threadOf('w/A1', { lines: [{ ts: '2026-10-23T10:03:00Z', who: 'claude', kind: 'builder-answer', ask: 'ask1', deferred: true, text: 'Yours' }] })[0].deferred, true);
 
   // At review: the deferred question waits on the owner from In Progress, with Open questions and no Action needed.
   const owner = { items: [{ id: 'q-ask', topic: 'item:w/A1', ask: 'ask2', question: 'Fold Done?', asked_at: '2026-10-23T11:00:00Z' }] };

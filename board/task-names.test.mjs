@@ -140,6 +140,7 @@ const THREAD = {
   "the owner's message": say({ who: 'love', eventId: 'e1', state: 'replied', replies: [{ md: SAYS, at: AT }], reply: { md: SAYS } }),
   'a message with a note': say({ note: SAYS }),
   "a builder's ask": say({ kind: 'builder-ask' }),
+  'the answer to a builder': say({ kind: 'builder-answer' }),
   "an external session's message": say({ who: 'external', by: 'T-1, w/T-3 and T-9 session' }),
   'a board line': say({ kind: 'hub' }),
   'a fault line': say({ kind: 'hub', detail: 'exit 1' }),

@@ -31,11 +31,16 @@
     review: Object.freeze(['draft', 'reviewers', 'merge']),
     done: Object.freeze(['merged', 'closed']),
   });
-  // A message is a line someone wrote: the owner's text, Claude's or a builder's prose, a GitHub comment. A status, agent,
-  // calls, ask-link, visual, report, move or hub line, a command line and a bare request or tap line carry no words of
-  // their own, so they are not messages. The thread's window, its "N previous messages" and the unread count (domain.mjs
+  // A message is a line someone wrote to the owner or the owner wrote: the owner's text, Claude's or a builder's prose, a
+  // GitHub comment. A status, agent, calls, ask-link, visual, report, move or hub line, a command line and a bare request
+  // or tap line carry no words of their own, and what a builder and the orchestrator say to each other is not the owner's,
+  // so none of them is a message. The thread's window, its "N previous messages" and the unread count (domain.mjs
   // othersAt) all count by this.
-  const SYSTEM_LINE_KINDS = new Set(['status', 'agent', 'calls', 'ask-link', 'visual', 'prototype', 'report', 'command', 'move', 'hub']);
+  const SYSTEM_LINE_KINDS = new Set(['status', 'agent', 'calls', 'ask-link', 'visual', 'prototype', 'report', 'command', 'move', 'hub', 'builder-ask', 'builder-answer']);
   const isMessage = (m) => !SYSTEM_LINE_KINDS.has(m.kind) && !m.request && !m.command && !m.line;
-  Object.assign(globalThis.BoardUI ||= {}, { BUTTON, ACTION_KIND, ASKING, needsAction, resolvedByOf, BUILDER_KIND, PR_STATE, PHASES, isMessage });
+  // [A builder's question and its answer are status lines](../../docs/adr/2026-12-23-1840-a-builders-question-and-its-answer-are-status-lines.md)
+  // The words of a builder's ask (kind builder-ask) or of its answer or deferral (builder-answer), for the thread and
+  // for its Linear mirror.
+  const builderTalkWords = (m) => `${m.kind === 'builder-ask' ? 'Builder asked' : m.deferred ? 'Left for you' : 'Answered the builder'}: ${m.text}`;
+  Object.assign(globalThis.BoardUI ||= {}, { BUTTON, ACTION_KIND, ASKING, needsAction, resolvedByOf, BUILDER_KIND, PR_STATE, PHASES, isMessage, builderTalkWords });
 })();

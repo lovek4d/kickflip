@@ -1,14 +1,15 @@
 // A card's thread: the orchestrator's lines (who claude, named Orchestrator), the board's status lines, its builders'
 // asks, the owner's messages and their replies. Needs ui.js, ui-links.js, ui-enums.js and ui-markdown.js.
 (function () {
-  const { esc, escText, time, etaLine, replyBody, sentFiles, sendButton, linkText, refText, linkHtml, anyLink, mark, statusMark, cardRef, counted, badge, WORKING_DOT, AGENT_DOT, LINK_ARROW } = globalThis.BoardUI;
+  const { esc, escText, time, etaLine, replyBody, sentFiles, sendButton, linkText, refText, linkHtml, anyLink, mark, statusMark, cardRef, counted, badge, WORKING_DOT, AGENT_DOT, LINK_ARROW, builderTalkWords } = globalThis.BoardUI;
   const VIA = { slack: ' · Slack', github: ' · GitHub', linear: ' · Linear' };
   // A reply the hub copied from a task's Slack thread, or a Linear comment naming kickflip (domain.mjs slackOf), written
   // by someone other than the owner: its own grey tint, headed "<name> · via Slack" or "<name> · via Linear".
   const copied = (m) => m.who === 'love' && (m.via === 'slack' || m.via === 'linear') && Boolean(m.by);
-  // docs/adr/2026-11-16-0830-a-builder-hands-back-with-a-summary-message.md: a builder's words, its asks and its summary,
-  // read Builder, grey as every voice that is neither the owner's nor the orchestrator's.
-  const fromBuilder = (m) => m.kind === 'builder-ask' || m.kind === 'builder-summary';
+  // docs/adr/2026-11-16-0830-a-builder-hands-back-with-a-summary-message.md: a builder's summary reads Builder, grey as
+  // every voice that is neither the owner's nor the orchestrator's.
+  const fromBuilder = (m) => m.kind === 'builder-summary';
+  const isBuilderTalk = (m) => m.kind === 'builder-ask' || m.kind === 'builder-answer';
   // ui-markdown.js loads after this file, so markdown is looked up when a thread draws.
   // docs/adr/2026-11-28-2200-every-thread-message-and-new-strip-row-draws-as-markdown.md: every message's text, whoever
   // wrote it, draws as compact markdown, a single newline kept as a line break.
@@ -103,7 +104,7 @@
   // (docs/adr/2026-11-13-1959-every-status-line-shows-its-time-from-one-shell.md). A line with `rest` is a closed details
   // line whose summary is the shell's words and whose body is rest; `summary` is the summary's own attributes.
   // The words draw whole at any length ([A status line shows its full text](../../docs/adr/2026-12-22-1828-a-status-line-shows-its-full-text.md)).
-  const statusLine = (cls, head, ts, { by, after, rest, summary = '', sendId } = {}) => {
+  const statusLine = (cls, head, ts, { by, after, rest, summary = '', sendId } = /** @type {{by?: string, after?: string, rest?: string, summary?: string, sendId?: string}} */ ({})) => {
     const words = `${head} <span class="muted">· ${by ? `${by} · ` : ''}${esc(time(ts))}${after ? ` · ${after}` : ''}</span>`;
     return rest === undefined ? `<div class="msg status-line ${cls}"${sendId ? ` data-send="${esc(sendId)}"` : ''}>${words}</div>`
       : `<details class="msg status-line ${cls}"><summary${summary}>${words}</summary>${rest}</details>`;
@@ -205,6 +206,8 @@
     // where that stands (domain.mjs markWaitStarts).
     : m.kind === 'hub' && m.detail ? statusLine(`request hub fault-detail${tone(m)}`, statusMark(m.mark) + linkText(m.text, links), m.ts, { by: byOf(m, links, folded), after: PICK_UP[m.state]?.(m), rest: faultFold(m) })
     : m.kind === 'hub' ? statusLine(`request hub${tone(m)}`, statusMark(m.mark) + (m.card ? named(m, links) : m.line === 'questions-added' && m.link && m.questions?.length ? questionsLink(m, links) : m.link ? linked(m.link, refText(m.text, links)) : m.ticket && !m.refs ? ticketLine(m, links) : linkText(m.text, links)), m.ts, { by: byOf(m, links, folded), after: testsOpen(m) ? STOP_TESTS : PICK_UP[m.state]?.(m) })
+    // A builder's question and its answer, in the look of the board's "Passed to the builder" line.
+    : isBuilderTalk(m) ? statusLine('request hub tone-orange', statusMark('Implementation requested') + linkText(builderTalkWords(m), links), m.ts, { by: byOf(m, links, folded) })
     // docs/adr/2026-11-07-1400-a-card-stores-its-lane-and-facts-replace-statuses.md: a card's move between lanes.
     : m.kind === 'move' ? statusLine('request move', statusMark('move') + linkText(m.text, links), m.ts, { by: byOf(m, links, folded) })
     // docs/adr/2026-12-07-0430-auto-mode-denials-show-red-on-the-card.md: a run's denial is red with the fault mark, and
@@ -395,11 +398,11 @@
   const STEP = 3;
   const UNREAD_CAP = 10;
   // Every kind of system line; each leads with a mark, and a test renders each, so a new kind needs an entry in ui.js MARK_ICONS.
-  const SYSTEM_KINDS = ['status', 'agent', 'calls', 'ask-link', 'visual', 'prototype', 'report', 'command', 'move', 'hub'];
+  const SYSTEM_KINDS = ['status', 'agent', 'calls', 'ask-link', 'visual', 'prototype', 'report', 'command', 'move', 'hub', 'builder-ask', 'builder-answer'];
   const { isMessage } = globalThis.BoardUI;
   // Only Claude's messages, an agent's answer, GitHub's messages and the board's fault lines are unread, as on the badge
-  // (domain.mjs othersAt, ui-cards.js unreadCount); the orchestrator's answer to a builder's ask never is.
-  const unread = (m, seenAt) => Boolean(seenAt) && (m.fault || (isMessage(m) && m.kind !== 'builder-answer' && (m.who === 'claude' || m.who === 'external' || m.kind === 'agent-answer' || m.via === 'github' || m.via === 'board'))) && String(m.ts) > seenAt;
+  // (domain.mjs othersAt, ui-cards.js unreadCount).
+  const unread = (m, seenAt) => Boolean(seenAt) && (m.fault || (isMessage(m) && (m.who === 'claude' || m.who === 'external' || m.kind === 'agent-answer' || m.via === 'github' || m.via === 'board'))) && String(m.ts) > seenAt;
   // The window opens from the oldest unread message, at most UNREAD_CAP messages back.
   function threadWindow(lines, { seenAt = null, more = 0, upto = null, from = null }) {
     const counted = lines.flatMap((m, i) => (isMessage(m) && (!upto || String(m.ts) <= upto) ? [i] : []));
