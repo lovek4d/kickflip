@@ -70,6 +70,7 @@ export async function runCommand(name, args, flags, { route, site: dir, options 
   if (began && writes) await store.refuseInIntake(site, await writes(site, args, opts));
   if (began) await store.refuseLeaving(site, name, args, opts, acts);
   if (began) await store.refuseUnread(site, name, args, opts);
+  if (began) await store.refuseUnrepliedAnswer(site, name, args, opts);
   /** @type {{key: string, on: string}[]} */
   const ended = [];
   const result = began ? await store.gatherEnded(ended, () => run(site, args, opts, options)) : await run(site, args, opts, options);

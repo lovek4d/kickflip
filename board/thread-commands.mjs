@@ -89,7 +89,10 @@ export const THREAD_COMMANDS = {
       }
       // Notes' answers are words enough, so --note goes with neither.
       if ((f.text !== undefined && f.file !== undefined) || (f.text ?? f.file ?? f.note) === undefined) throw new UsageError('reply takes --text or --file');
-      if ((f.implement || f.close) && !id.includes('/')) throw new UsageError('reply --implement and --close mark a task: name it <file>/<id>');
+      if (f.implement && f.close) throw new UsageError('reply takes --implement or --close, not both');
+      // A reply to an event marks the task the event is on, once it is written.
+      const mark = (f.implement || f.close) && !id.includes('/') ? await (await import('./reply-mark.mjs')).markOfReply(site, id, f) : null;
+      if ((f.implement || f.close) && !id.includes('/') && !mark) throw new UsageError('reply --implement and --close mark a task: name it <file>/<id>, or an event on one');
       if (f.note && id.includes('/')) throw new UsageError('reply --note answers a note in the owner\'s answers: name their event, as the answer wait does');
       if (f['allow-ref'] && id.includes('/')) throw new UsageError('reply --allow-ref goes on a reply that posts to a Slack thread: name the Slack message\'s event');
       const notes = (f.note || []).map((n) => {
@@ -98,8 +101,7 @@ export const THREAD_COMMANDS = {
         return { question, answer };
       });
       await store.refuseQuestionIds(site, notes.map((n) => n.answer));
-      if (f.implement && f.close) throw new UsageError('reply takes --implement or --close, not both');
-      const md = f.text ?? (f.file === undefined ? '' : readInput(f.file));
+      const md =f.text ?? (f.file === undefined ? '' : readInput(f.file));
       if (f.file !== undefined) await store.refuseQuestionIds(site, [md]);
       const all = [md, ...notes.map((n) => n.answer)].join('\n\n');
       store.refuseUnflaggedTap(all, f);
@@ -111,7 +113,13 @@ export const THREAD_COMMANDS = {
       // A reply to an event is a markdown file, which may post to Slack or Linear, where its message came from: its
       // placeholders are written as links.
       const event = async () => (await import('./reply-to-event.mjs')).replyToEvent(site, id, fillRefs(md, refs, refLink), title, notes.map((n) => ({ ...n, answer: fillRefs(n.answer, refs, refLink) })), f['allow-ref']);
-      return withSummary(site, id, f, refs, () => withQuestions(site, f, questionsWithRefs(asked, refs), () => (id.includes('/') ? store.answerCard(site, id, md, title, { implement: f.implement, close: f.close, refs }) : event()), id.includes('/') ? id : undefined));
+      const post = async () => {
+        if (id.includes('/')) return store.answerCard(site, id, md, title, { implement: f.implement, close: f.close, refs });
+        const written = await event();
+        if (mark) await (await import('./reply-mark.mjs')).markAfterReply(site, mark);
+        return written;
+      };
+      return withSummary(site, id, f, refs, () => withQuestions(site, f, questionsWithRefs(asked, refs), post, id.includes('/') ? id : undefined));
     },
   },
   thread: {

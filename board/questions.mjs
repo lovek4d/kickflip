@@ -555,7 +555,7 @@ export async function clearOwnerWait(site, key) {
   });
   if (on) askEnded(task, on);
 }
-// Asks for the owner's Start or Done (on: implement | close). Start is refused on a card staged, ready or past Todo, which has had it.
+// Asks for the owner's Start or Done (on: implement | close). Start is refused on a card that has had it.
 export async function markWaiting(site, key, on) {
   await editItem(site, key, (item) => {
     if (on === 'implement') refuseImplementOwed(key, item);
@@ -568,7 +568,7 @@ const hadImplement = (item) => {
   return HAD_IMPLEMENT[lane === 'todo' ? phase : lane];
 };
 export const owesImplement = (item) => !hadImplement(item);
-function refuseImplementOwed(key, item) {
+export function refuseImplementOwed(key, item) {
   const had = hadImplement(item);
   if (had) fail(`${key} is already ${had}, so it owes no Start: write in its thread without --implement`);
 }

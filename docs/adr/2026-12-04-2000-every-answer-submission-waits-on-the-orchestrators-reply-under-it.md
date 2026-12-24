@@ -26,5 +26,12 @@ and reply, notes or none, and a note that asks something is answered in that rep
 - **Older answers keep the old rule.** A submission from before the cutoff still ends at the orchestrator's next write
   on its task, so landing this opens no wait on answers already acted on.
 
+- **The reply is the only way to answer, so it takes the marks.** `reply <eventId>` takes `--implement` and `--close`
+  when the event is on a task, marking it waiting on the owner's Start or Done with `thread`'s refusals; the wait's
+  Next names them, and an event on no task still refuses them. The orchestrator's `thread` line on a task where a
+  submission has no reply is refused before anything is written, naming `reply <eventId>` with the flags the line had
+  (a line with `--keep`, a script offer, and any other author's pass). The answer's wait is never ended by the task
+  moving on: the reply is still owed.
+
 Amends [a card owing nobody, or with the owner's word last, waits on the orchestrator](2026-11-15-1600-a-card-owing-nobody-or-with-the-owners-word-last-waits-on-the-orchestrator.md):
 the owner's answers no longer end at any line of the orchestrator's.

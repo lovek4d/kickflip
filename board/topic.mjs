@@ -10,7 +10,8 @@ import path from 'node:path';
 import { editJSON, itemSources, readJSON, readEvents } from './files.mjs';
 import { actorNow } from './actor.mjs';
 import { outsideOf } from './ask-from.mjs';
-import { cardName, parseKey, readAskLinks, readOwner } from './cards.mjs';
+import { cardName, parseKey, readAskLinks, readOwner, replyFilesOf } from './cards.mjs';
+import { ANSWERS_WAIT_FOR_REPLY_FROM } from './domain.mjs';
 import { fail } from './checks.mjs';
 import { turnBegan } from './left-idle.mjs';
 import { markTaken, readDelivered } from './marks.mjs';
@@ -164,6 +165,24 @@ export async function refuseUnread(site, name, args, f) {
   if (!(await readDelivered(site)).since) return;
   for (const key of await cardsOf(site, name, args, [args[0]])) {
     if ((await unreadWords(site, key)).length) fail(`${await cardName(site, key)} has a message you haven't read: run inbox read ${key}, then answer it together with this`);
+  }
+}
+
+// docs/adr/2026-12-04-2000-every-answer-submission-waits-on-the-orchestrators-reply-under-it.md
+// Refuses, before it writes, the orchestrator's thread line on a card where a submission of the owner's answers has no
+// reply under it: only a reply ends that wait, so a line would leave it reading waiting after the card moved on. The
+// refusal names the reply command, with the flags the line had. A line with --keep, one in another's name and a script
+// offer pass.
+export async function refuseUnrepliedAnswer(site, name, args, f) {
+  if (actorNow().role !== 'orchestrator' || name !== 'thread' || (f.who ?? 'claude') !== 'claude' || f.via !== undefined || f.keep || f.script !== undefined) return;
+  const cardOf = await cardFinder(site);
+  const mine = (await readEvents(site)).filter((e) => e.kind === 'owner-answer' && String(e.ts) >= ANSWERS_WAIT_FOR_REPLY_FROM && cardOf(e) === args[0]);
+  const submissions = Map.groupBy(mine, (e) => e.ts);
+  const replies = path.join(site, 'data', 'replies');
+  for (const [first, ...rest] of submissions.values()) {
+    if ((await Promise.all([first, ...rest].map((e) => replyFilesOf(replies, e.id)))).some((files) => files.length)) continue;
+    const flags = [f.implement && ' --implement', f.close && ' --close', f.questions !== undefined && ` --questions ${f.questions}`].filter(Boolean).join('');
+    fail(`${await cardName(site, args[0])} has the owner's answers (event ${first.id}) with no reply under them, and only a reply ends their waiting: run reply ${first.id} --text "<your line>"${flags} instead of thread`);
   }
 }
 
