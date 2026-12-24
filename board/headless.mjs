@@ -14,7 +14,7 @@ import { readHubRules } from '../hub/rules.mjs';
 import { baseRef, builderRepo } from './worktree.mjs';
 import { git } from './git.mjs';
 import { BoardError } from './checks.mjs';
-import { claimed, claimLaunch, release } from '../shared/launch-claim.mjs';
+import { claimed, claimLaunch, claimOf, release, releaseLaunched as releaseClaim } from '../shared/launch-claim.mjs';
 import { appendHoldEnd, appendStatus, loadItem } from './cards.mjs';
 import { readBoardRules } from './settings.mjs';
 import { briefFacts, recordedSession, recordSession } from './runs.mjs';
@@ -22,6 +22,7 @@ import { HELPER, LANDER_AGENT, plans, READER, SKILL, VISUAL } from './agent-kind
 import { builderBrief, helperBrief, landerBrief, plannerBrief, readerBrief, rebaseBrief, visualBrief } from './agent-briefs.mjs';
 import { SKILL_DENY, skillBrief, skillPrompt } from './skill-brief.mjs';
 import { noteSkills } from './skills.mjs';
+import { launchEnded } from './start-turn.mjs';
 import { logName, logsDir, resumes, sessionId, sessionState, skillsOf } from '../shared/run-log.mjs';
 
 export const BOARD_CLI = fileURLToPath(new URL('./bin/board.mjs', import.meta.url));
@@ -103,35 +104,74 @@ const claimsDir = (site) => path.join(site, 'data', 'launches');
 const claimName = (key, agent) => `${key}~${agent}`;
 // Frees the card's agent's launch claim, as its run ends or is stopped, so a later run of it launches.
 export const releaseLaunch = (site, key, agent = 'main') => release(claimsDir(site), claimName(key, agent));
+// Frees it as its run is stopped, unless that launch is still under way (shared/launch-claim.mjs).
+export const releaseLaunched = (site, key, agent = 'main') => releaseClaim(claimsDir(site), claimName(key, agent));
 // Whether the board launched the card's agent and that launch is under way or its process lives.
 export const launchLives = (site, key, agent = 'main') => claimed(claimsDir(site), claimName(key, agent));
+// The pid of the session of a lander the board launched, once a launch of it under way has spawned, or null with none: a
+// land's own process holds the same claim. A launch spawns within moments of its claim, so this waits only that long.
+export async function landerSession(site, key, { wait = 2000 } = {}) {
+  const claim = () => claimOf(claimsDir(site), claimName(key, LANDER_AGENT));
+  const deadline = Date.now() + wait;
+  while (claim()?.pid === null && Date.now() < deadline) await new Promise((r) => setTimeout(r, 20));
+  const held = claim();
+  return held?.agent ? held.pid : null;
+}
 
 // docs/adr/2026-12-02-1510-a-launch-takes-its-cause-under-the-claim-it-won.md
 // Runs step(claim) only if this process wins the exclusive claim on the card's agent, so a step that takes a launch's
 // cause off the card and then launches with the claim (launchBuilder, resumeBuilder, landByBuilder) changes nothing when
 // the claim is refused. → step's answer, or null when another process holds the claim; a step that launched nothing
-// (null) or throws frees it, unless the process it spawned lives.
+// (null or ENDED) or throws frees it, unless the process it spawned lives.
 export async function underClaim(site, key, agent, step) {
   const claim = claimLaunch(claimsDir(site), claimName(key, agent));
   if (!claim) return null;
   let launched = null;
   let spawned = null;
   try {
-    launched = await step({ ...claim, settle: (pid) => { spawned = pid; claim.settle(pid); } });
+    launched = await step({ ...claim, settle: (pid, session) => { spawned = pid; claim.settle(pid, session); } });
     return launched;
   } finally {
-    if (!launched && !(spawned && pidAlive(spawned))) claim.release();
+    if ((!launched || launched.runEnded) && !(spawned && pidAlive(spawned))) claim.release();
   }
 }
+
+// A launch's answer when its run was stopped or closed before its agent was on the record (start-turn.mjs launchEnded):
+// no agent runs, and what ended the run has said so on the card. A land's own process, launched under the same claim,
+// answers with an ended of its own (lander.mjs startLander), its exit.
+const ENDED = Object.freeze({ runEnded: true });
 
 // Launches through launch, with args, under claim, or under one it wins itself (underClaim), so two servers or passes
 // deciding to launch the same run launch it once. The claim holds the launched process's pid from its spawn. The run is
 // the card's agent, which a Claude agent's denials name and its stamp carries with label, the run's name (Builder,
-// Lander, Grill planner…) (agents.mjs launchAgent's run). → launch's answer, or null when another process holds the claim.
-async function launchClaimed(site, key, agent, label, launch, args, { claim, spawned } = {}) {
-  if (!claim) return underClaim(site, key, agent, (won) => launchClaimed(site, key, agent, label, launch, args, { claim: won, spawned }));
-  const launched = await launch({ ...args, run: { key, agent, label }, onSpawn: (pid) => { claim.settle(pid); spawned?.(pid); } });
-  claim.settle(launched.pid);
+// Lander, Grill planner…) (agents.mjs launchAgent's run).
+// [A stop ends a build at any point of its start](../docs/adr/2026-12-23-1614-a-stop-ends-a-build-at-any-point-of-its-start.md)
+// Every agent launch goes through here, so here alone a run stopped or closed since its launch was decided gets no agent
+// (start-turn.mjs launchEnded): it is read just before the spawn, and again around putting the process on the record,
+// which stops one spawned meanwhile. The record names the process and its log from the spawn, before the session id
+// arrives, so a stop, a Done or a restart in that gap finds them (sessionIdOf reads the id from the log).
+// → launch's answer, null when another process holds the claim, or ENDED.
+async function launchClaimed(site, key, agent, label, launch, args, claim) {
+  if (!claim) return underClaim(site, key, agent, (won) => launchClaimed(site, key, agent, label, launch, args, won));
+  const ended = () => launchEnded(site, key, agent);
+  if (await ended()) return ENDED;
+  const onRecord = async (pid) => {
+    if (!await ended()) {
+      await recordSession(site, key, args.resume ?? null, pid, agent, path.basename(args.log));
+      if (!await ended()) return true;
+    }
+    await stopRuns([pid]);
+    return false;
+  };
+  let atSpawn = Promise.resolve(true);
+  const launched = await launch({ ...args, run: { key, agent, label }, onSpawn: (pid) => {
+    claim.settle(pid, true);
+    atSpawn = onRecord(pid);
+    // Its failure is thrown below, once the launch has answered.
+    atSpawn.catch(() => {});
+  } });
+  if (!await atSpawn) return ENDED;
+  claim.settle(launched.pid, true);
   return launched;
 }
 
@@ -145,8 +185,8 @@ async function launchClaimed(site, key, agent, label, launch, args, { claim, spa
 // stat against the base. claim is the launch claim the caller won (underClaim), when it did. The session id it names
 // goes on the agent's builder record and, with the log, in a thread line saying so. The skills a Claude run loaded, which
 // its log names by then, become the board's list (skills.mjs).
-// → {pid, sessionId, log}, null when another process holds the launch claim on the card's agent (launchClaimed); rejects
-// when the agent can't start.
+// → {pid, sessionId, log}, null when another process holds the launch claim on the card's agent, or {runEnded: true} when its
+// run was stopped or closed first (launchClaimed); rejects when the agent can't start.
 export async function launchBuilder(site, { key, kind = 'claude', model, agent: named = 'main', brief, text, files, asks, task, writes, worktree, skill }, { lander = false, handoff, claim, launch = launchAgent } = {}) {
   // A lander runs on its own record (agent-kinds.mjs LANDER_AGENT).
   const agent = lander ? LANDER_AGENT : named;
@@ -171,15 +211,11 @@ export async function launchBuilder(site, { key, kind = 'claude', model, agent: 
     ? [roleBrief, ...handoffLines({ ...handoff, commits: git(cwd, 'log', '--oneline', `${base}..HEAD`).out, stat: git(cwd, 'diff', '--stat', `${base}...HEAD`).out })].join('\n')
     : roleBrief;
   const log = logFile(key.split('/')[1], role.split(' ')[0].toLowerCase());
-  // The record names the process and its log from the spawn, before the session id arrives, so a restart in that gap
-  // still finds what resume needs (sessionIdOf reads the id from the log).
-  let atSpawn = Promise.resolve();
   // The board's MCP tools its brief names (mcp-tools.mjs ROLES): a lander, rebase run and helper call a builder's.
   const tools = visual ? 'visual' : reader ? 'reading' : skill ? 'skill' : planner ? 'planner' : 'builder';
   const label = skill ? `/${skill}` : planner && !reader ? `${kind[0].toUpperCase()}${kind.slice(1)} planner` : role;
-  const launched = await launchClaimed(site, key, agent, label, launch, { kind: planner || helper ? 'claude' : kind, model, cwd, site, prompt, log, role: tools, ...(planner ? { builder: false } : {}), ...(skill ? { system: skillBrief(card), deny: SKILL_DENY } : {}) }, { claim, spawned: (pid) => { atSpawn = recordSession(site, key, null, pid, agent, path.basename(log)); } });
-  if (!launched) return null;
-  await atSpawn;
+  const launched = await launchClaimed(site, key, agent, label, launch, { kind: planner || helper ? 'claude' : kind, model, cwd, site, prompt, log, role: tools, ...(planner ? { builder: false } : {}), ...(skill ? { system: skillBrief(card), deny: SKILL_DENY } : {}) }, claim);
+  if (!launched || launched.runEnded) return launched;
   await recordSession(site, key, launched.sessionId, launched.pid, agent, path.basename(launched.log));
   const skills = fs.existsSync(launched.log) ? skillsOf(fs.readFileSync(launched.log, 'utf8')) : null;
   if (skills) await noteSkills(site, skills);
@@ -248,19 +284,19 @@ export function handoffLines({ why, commits, stat, last }) {
 // build, which the board never launched), or one the caller says to take fresh (fresh) is launched anew. freshLaunch is
 // a fresh launch's launchBuilder options. claim and launch are launchBuilder's, either way. agent is the record the
 // resumed session runs on: main, or a lander's own (LANDER_AGENT).
-// → {pid, sessionId, log, resumed}, resumed whether the session continued.
+// → launchBuilder's, with resumed, whether the session continued.
 export async function resumeBuilder(site, { key, kind = 'claude', model, session, brief, why, land = false, fresh = false, freshLaunch = {}, claim, launch = launchAgent, agent = 'main' }) {
   if (!resumes(kind) || !session || fresh) return withResumed(await launchBuilder(site, { key, kind, model }, { ...freshLaunch, claim, launch }), false);
   const state = session.log ? sessionState(path.join(logsDir(), session.log)) : null;
   const choice = resumeChoice(state, { land, model });
   if (!choice.resume) {
     const launched = await launchBuilder(site, { key, kind, model: choice.model }, { ...freshLaunch, handoff: { why, last: state.last }, claim, launch });
-    if (launched) await appendStatus(site, key, 'fresh-builder', { cap: CONTEXT_CAP / 1000 });
+    if (launched && !launched.runEnded) await appendStatus(site, key, 'fresh-builder', { cap: CONTEXT_CAP / 1000 });
     return withResumed(launched, false);
   }
   const facts = await briefFacts(site, key);
-  const launched = await launchClaimed(site, key, agent, land ? 'Lander' : 'Builder', launch, { kind, model, cwd: session.worktree ?? facts.worktree, site, prompt: brief(facts), resume: session.id, role: 'builder', log: logFile(key.split('/')[1], 'builder') }, { claim });
-  if (!launched) return null;
+  const launched = await launchClaimed(site, key, agent, land ? 'Lander' : 'Builder', launch, { kind, model, cwd: session.worktree ?? facts.worktree, site, prompt: brief(facts), resume: session.id, role: 'builder', log: logFile(key.split('/')[1], 'builder') }, claim);
+  if (!launched || launched.runEnded) return launched;
   await recordSession(site, key, launched.sessionId ?? session.id, launched.pid, agent, path.basename(launched.log));
   return { ...launched, resumed: true };
 }
@@ -289,6 +325,6 @@ export async function landByBuilder(site, { key, kind = 'claude', model }, { why
     if (!session) throw e;
     launched = await resumeBuilder(site, { key, kind, model, session: null, brief, freshLaunch, claim, launch, agent });
   }
-  if (launched) await appendHoldEnd(site, key);
+  if (launched && !launched.runEnded) await appendHoldEnd(site, key);
   return launched;
 }

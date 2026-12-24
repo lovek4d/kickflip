@@ -53,9 +53,11 @@ export const newsLines = (key, news) => [...news.map((n) => `New on ${key} while
 // A builder start's write of its new record over the one at file, in one edit, so what the old one holds at the write
 // carries over: its runs' figures, a resumed build's calls, and the news of an open one, or of a marked one, whose
 // resume the start takes the place of. A dispatch keeps that news on the new record; the agent's own start prints it.
+// refuse throws when the start was stopped meanwhile (start-turn.mjs refuseStopped), which leaves the file as it was.
 // → the news's lines for the start's reply
-export function writeStart(file, key, record, { dispatch, resumed }) {
+export function writeStart(file, key, record, { dispatch, resumed, refuse }) {
   return editJSON(file, (current) => {
+    refuse();
     const { runs, calls, verified } = current;
     const news = !current.done || current.rerun ? current.news : undefined;
     for (const field of Object.keys(current)) delete current[field];

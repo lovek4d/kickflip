@@ -227,7 +227,7 @@ export const BUILDER_COMMANDS = {
   },
   'builder stop': {
     says: "Stops the task's headless builder, lander or rebase run the board launched, with every process under it and a builder done still testing or pushing; the record stays open, marked stopped, and the task waits on the orchestrator. Refuses a planner or a session's own builder. With skill it stops the owner's skill running there instead, and its record closes.",
-    more: 'The server relaunches nothing, and the task stays In Progress reading "build stopped by orchestrator" ("land …" while it lands); the same words go in its thread, and add that a push already sent stays sent. A done still testing or pushing stops whether its session is gone or not. Prints what it stopped, one process a line. Refuses when none is running.',
+    more: 'The server relaunches nothing, and the task stays In Progress reading "build stopped by orchestrator" ("land …" while it lands); the same words go in its thread, and add that a push already sent stays sent. A done still testing or pushing stops whether its session is gone or not. A build whose builder hasn\'t run yet, its worktree still being made or its launch held, goes back to Todo instead, until a new Start or builder pick. Prints what it stopped, one process a line. Refuses when there is nothing to stop.',
     args: [KEY],
     flags: { skill: on('stop the /name the owner ran on the task, leaving a build beside it') },
     needsSite: true,

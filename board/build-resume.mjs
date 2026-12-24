@@ -104,8 +104,10 @@ export async function takeRerun(site, key) {
   if (!build?.record.rerun) return null;
   const { file } = build;
   const taken = await editJSON(file, (record) => {
-    const { done, handed_back, rerun, news = [], label } = record;
+    const { done, handed_back, rerun, news = [], label, stopped } = record;
     if (!rerun) return null;
+    // The orchestrator resumes a build it stopped.
+    delete record.stopped;
     delete record.done;
     delete record.handed_back;
     delete record.rerun;
@@ -113,16 +115,16 @@ export async function takeRerun(site, key) {
     // A main record a lander ran on, from before landers kept their own, resumes as the build, not as a landing a land
     // pass would end.
     if (label === LANDER) record.label = 'Builder';
-    return { done, handed_back, rerun, news, label, open: { ...record } };
+    return { done, handed_back, rerun, news, label, stopped, open: { ...record } };
   });
   if (!taken) return null;
-  const { done, handed_back, rerun, news, label, open } = taken;
+  const { done, handed_back, rerun, news, label, stopped, open } = taken;
   const resume = await resumeOf(site, open, rerun.pr ? 'pr' : rerun.from);
   return {
     news: newsLines(key, news),
     undo: async () => {
       if (!(await openBuild(site, key))) return;
-      await editJSON(file, (record) => { Object.assign(record, { done, handed_back, rerun, label, news: [...news, ...(record.news ?? [])] }); });
+      await editJSON(file, (record) => { Object.assign(record, { done, handed_back, rerun, label, stopped, news: [...news, ...(record.news ?? [])] }); });
     },
     resumed: async (session) => {
       await clearNext(site, key);

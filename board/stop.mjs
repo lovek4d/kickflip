@@ -10,9 +10,10 @@
 // process before SIGKILL.
 import { BoardError } from './checks.mjs';
 import { cardName, appendMessage, appendStatus } from './cards.mjs';
-import { stopRuns } from './headless.mjs';
-import { bumpCard, isLanding, launchedBuilds, markStalled, markStopped, openRuns, pidLines, startsBy, stopHeldMerge } from './runs.mjs';
-import { plans } from './agent-kinds.mjs';
+import { landerSession, stopRuns } from './headless.mjs';
+import { bumpCard, isLanding, launchedBuilds, markStalled, pidLines, startsBy, stopHeldMerge } from './runs.mjs';
+import { boardLaunched, endStart, markStopped, openRecords } from './start-turn.mjs';
+import { builds } from './agent-kinds.mjs';
 import { landLock, landQueue, moveQueuedLand } from './land-queue.mjs';
 import { clearStoppedLand, handBacks, runningLand } from './land-marker.mjs';
 import { landTo, settledLand, settleLand } from './land-moves.mjs';
@@ -48,25 +49,35 @@ async function stopProcess(site, key, run, leaders, runner, words = stoppedWords
   return processes;
 }
 
-// The card's running build the board launched: {pid, at} of its agent, refusing a planner, a session's own builder or
-// none. With a hand-back running there is something to stop without one, so it is then null.
-async function launchedBuild(site, key, ref, runner, handing) {
-  const agent = (await launchedBuilds(site, key, runner))[0] ?? null;
-  if (agent || handing) return agent;
-  const runs = await openRuns(site, key);
-  const builds = runs.filter((r) => !plans(r));
-  if (!builds.length && runs.length) fail(`${ref} has a ${runs[0].kind} planner running, not a build; builder stop stops builds, landers and rebase runs`);
-  if (builds.length && builds.every((r) => !r.pid)) fail(`${ref}'s builder wasn't launched by the board, so it isn't the board's to stop; stop it in its own session`);
-  return fail(`${ref}'s builder isn't running`);
+// Refuses a stop of a card with no agent or hand-back of the board's running, unless an open build record is one the
+// board would launch again (a held launch, a pause, a process that died): that stop marks it.
+async function refuseIdle(site, key, ref) {
+  const open = await openRecords(site, key);
+  const running = open.filter(builds);
+  if (running.some((r) => boardLaunched(r) && !r.stopped)) return;
+  if (!running.length && open.length) fail(`${ref} has a ${open[0].kind} planner running, not a build; builder stop stops builds, landers and rebase runs`);
+  if (running.length && !running.some(boardLaunched)) fail(`${ref}'s builder wasn't launched by the board, so it isn't the board's to stop; stop it in its own session`);
+  fail(`${ref}'s builder isn't running`);
 }
 
 // The orchestrator's `builder stop`: the card's board-launched builder, lander or rebase run stops with every process
-// under it, and its hand-back, marked so nothing relaunches it, with the stop's words as a thread line. runner {ps,
-// grace} is headless.mjs stopRuns'. → {lines}
+// under it, and its hand-back, marked so nothing relaunches it, with the stop's words as a thread line. A build whose
+// builder hasn't run yet ends where its start is (start-turn.mjs endStart), and a lander's session that hasn't checked
+// in stops with its land failed. runner {ps, grace} is headless.mjs stopRuns'. → {lines}
 export async function stopBuild(site, key, runner = {}) {
   const ref = await cardName(site, key);
   const handing = handBackPids(ref, runner);
-  const agent = await launchedBuild(site, key, ref, runner, handing.length > 0);
+  if (!handing.length && await endStart(site, key)) return { lines: stoppedLines(ref, `${stoppedWords('build')} before its builder ran`, []) };
+  const [agent] = await launchedBuilds(site, key, runner);
+  if (!agent && !handing.length) {
+    const lander = await landerSession(site, key);
+    if (lander) {
+      const stopped = await stopLandProcess(site, key, { pid: lander }, runner);
+      await appendStatus(site, key, 'run-stopped', { words: stoppedWords('land') });
+      return { lines: stoppedLines(ref, stoppedWords('land'), stopped) };
+    }
+    await refuseIdle(site, key, ref);
+  }
   const run = await isLanding(site, key) ? 'land' : 'build';
   const words = `${stoppedWords(run)}${handing.length ? HAND_BACK_WORDS : ''}`;
   const processes = await stopProcess(site, key, run, [...(agent ? [agent.pid] : []), ...handing], runner, words);
@@ -77,17 +88,21 @@ export async function stopBuild(site, key, runner = {}) {
 // docs/adr/2026-11-06-1252-stale-is-automatic-stalled-is-the-orchestrators-flag.md
 // The orchestrator's stall of a card it can't restart (item stall): the card is flagged with the reason, each open build
 // record is marked stopped so nothing relaunches it (the card keeps its slot), and its board-launched run stops as builder stop
-// (runs.mjs stop) stops it. A run already gone, or one a session runs, has nothing the board can stop. Its worktree stays. → its lines
+// (runs.mjs stop) stops it, a build whose builder never ran going back to Todo, where the pull leaves a stalled card. A
+// run already gone, or one a session runs, has nothing the board can stop. Its worktree stays. → its lines
 export async function stallCard(site, key, reason, runner = {}) {
   const ref = await cardName(site, key);
   if (WAIT_CONDITION.test(reason ?? '')) fail(`${ref}: "${reason}" is a wait for a condition, which waits on nobody: use item set ${ref} --blocked-until "<condition>". stall is for a stuck task you can't restart`);
   const handing = handBackPids(ref, runner);
   const words = await markStalled(site, key, reason);
+  if (!handing.length) await endStart(site, key);
   await markStopped(site, key, await isLanding(site, key) ? 'land' : 'build');
   const agent = (await launchedBuilds(site, key, runner))[0];
+  const lander = agent || handing.length ? null : await landerSession(site, key);
   const leaders = [...(agent ? [agent.pid] : []), ...handing];
   const land = runningLand(ref);
   const processes = leaders.length ? await stopRuns(leaders, runner)
+    : lander ? await stopLandProcess(site, key, { pid: lander }, runner)
     : land && !land.merge && startedAs(land, runner) && pgidOf(land.pid, runner) === land.pid ? await stopLandProcess(site, key, land, runner) : [];
   clearStoppedLand(ref, processes.map((p) => p.pid));
   // A failed land stays failed: settled as its verified build's, the next pass would land it again.

@@ -15,6 +15,7 @@ import { lockWaits } from '../hub/locks.mjs';
 import { copies } from './node-modules-clone.mjs';
 import { startBuilder, startTappedBuild } from './runs.mjs';
 import { inStartTurn } from './start-turn.mjs';
+import { stallCard, stopBuild } from './stop.mjs';
 import { boardWorktree, worktreesDir } from './worktree.mjs';
 
 process.env.KICKFLIP_HUB_PORT = '1';
@@ -118,6 +119,55 @@ test('a task blocked while its worktree is made goes back to Todo, ready and blo
   assert.deepEqual([lane, phase, held], ['todo', 'ready', true]);
   assert.match(b.lines().at(-1).text, /^Start held: .* was blocked by the owner while its worktree was being made$/);
   assert.deepEqual([b.left(), board.runs], [NOTHING, []]);
+});
+
+// [A stop ends a build at any point of its start](../docs/adr/2026-12-23-1614-a-stop-ends-a-build-at-any-point-of-its-start.md)
+test('a build stopped or stalled while its worktree is made goes back to Todo with nothing left behind, and nothing starts it again', async (t) => {
+  for (const [what, stop] of /** @type {[string, (site: string) => Promise<{lines: string[]}>][]} */ ([
+    ['stop', (site) => stopBuild(site, 't/B1')],
+    ['stall', (site) => stallCard(site, 't/B1', 'Its packages are broken')],
+  ])) {
+    const b = shop();
+    const board = await served(t, b);
+    const copying = holdCopy(t);
+    // Ready, so only the refusal line keeps the pull from it after the stop.
+    write(path.join(b.site, 'data', 'items.json'), { items: [{ ...b.item(), phase: 'ready' }] });
+    const tap = board.send('card-build');
+    const cp = await copying;
+    const { lines: [said] } = await stop(b.site);
+    assert.match(said, what === 'stop' ? /: build stopped by orchestrator before its builder ran$/ : /stalled: Its packages are broken$/);
+    cp.kill('SIGCONT');
+    await tap;
+    await board.settled();
+    const { lane, phase } = b.item();
+    assert.deepEqual([lane, phase], ['todo', 'ready'], what);
+    assert.equal(b.lines().filter((l) => l.line === 'build-refused').at(-1).text, "Couldn't start: the orchestrator stopped it before its builder ran");
+    board.minute();
+    await board.settled();
+    assert.deepEqual([b.left(), board.runs, b.item().lane], [NOTHING, [], 'todo'], what);
+    await board.close();
+  }
+});
+
+test('a build restarted in place and stopped while its worktree is made goes to Todo too', async (t) => {
+  const b = shop();
+  write(path.join(b.site, 'data', 'items.json'), { items: [{ id: 'B1', title: 'feat: big project', lane: 'progress', phase: 'building' }] });
+  const copying = holdCopy(t);
+  const start = startBuilder(b.site, 't/B1', { kind: 'build', dispatch: 'hub', ownWorktree: (opts) => boardWorktree(b.site, 'B1', opts) });
+  const cp = await copying;
+  await stopBuild(b.site, 't/B1');
+  cp.kill('SIGCONT');
+  await assert.rejects(start, /the orchestrator stopped it before its builder ran/);
+  assert.equal(b.item().lane, 'todo');
+  assert.equal(b.lines().at(-1).line, 'build-refused');
+  assert.deepEqual(b.left(), NOTHING);
+});
+
+test('a stop ends only the starts asked for before it', async () => {
+  const b = shop();
+  await assert.rejects(stopBuild(b.site, 't/B1'), /isn't running/);
+  const started = await startTappedBuild(b.site, 't/B1', (opts) => boardWorktree(b.site, 'B1', opts));
+  assert.equal(started && 'worktree' in started && started.worktree, b.tree);
 });
 
 test("a server stopped while a worktree is made, its copy stopped with it, leaves the task ready and nothing behind", async (t) => {

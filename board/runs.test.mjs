@@ -177,6 +177,9 @@ test('stop with kill stops the board-launched builder and marks it, so revive ne
   assert.equal(launched.length, 1, 'a stopped run is never relaunched');
   assert.equal(readJSON(path.join(data, 'headless-builders.json'))['t/S1'].handedBack, true);
   await assert.rejects(runs.stop(site, 't/S1', { kill: true }), /isn't running/);
+  /** @type {any} */
+  const again = await launchBuilder(site, /** @type {any} */ ({ key: 't/S1' }), /** @type {any} */ ({ launch }));
+  assert.deepEqual([again.runEnded, launched.length], [true, 1], 'nor by a launch decided before the stop');
 
   await runs.start(site, 't/S2', 'build', io);
   const file = await runs.stop(site, 't/S2', { note: 'Closed by hand' });

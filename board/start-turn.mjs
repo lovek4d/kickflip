@@ -1,13 +1,19 @@
 // [Making a worktree never holds the board](../docs/adr/2026-12-22-1835-making-a-worktree-never-holds-the-board.md)
-// What keeps a task's start (runs.mjs startBuilder) right over the seconds its worktree takes to make, while the board
-// goes on answering and other starts, taps and passes run.
+// [A stop ends a build at any point of its start](../docs/adr/2026-12-23-1614-a-stop-ends-a-build-at-any-point-of-its-start.md)
+// A run's start, from its asking (runs.mjs startBuilder) until its agent's process is on its record: one start at a time
+// over the seconds its worktree takes to make, while the board goes on answering, and what ends it meanwhile.
 import { createHash } from 'node:crypto';
+import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { builds, LANDER_AGENT, plans } from './agent-kinds.mjs';
+import { appendStatus, cardName, loadItem, parseKey, placeIn, shownCard } from './cards.mjs';
 import { BoardError } from './checks.mjs';
-import { blockWordsOf } from './domain.mjs';
-import { cardName, loadItem, shownCard } from './cards.mjs';
-import { lockedAt, withFileLock } from '../hub/locks.mjs';
+import { blockWordsOf, BUILD_REFUSED } from './domain.mjs';
+import { editItem, editRecord } from './edit-item.mjs';
+import { releaseLaunched } from './headless.mjs';
+import { builderFile, builderFiles, launchedSession, readRecord } from './runs.mjs';
+import { lockedSince, withFileLock } from '../hub/locks.mjs';
 
 // Runs fn, a start on the builder record file, once no other start on it runs, in any process, so a second reads the
 // record the first wrote. Its timeout outlasts a wait for the worktree's own turn (worktree.mjs inTurn). The lock is in
@@ -20,11 +26,11 @@ export const inStartTurn = (file, fn) => withFileLock(turnOf(file), fn, { timeou
 // The record a start under way on file is about to write, as the board draws it meanwhile, or null with none: a task
 // whose worktree is being made reads starting, not as one nothing builds. A start whose process died is none.
 export const startingRecord = (file) => {
-  const at = lockedAt(turnOf(file));
+  const at = lockedSince(turnOf(file));
   return at && { label: 'Builder', started: new Date(at).toISOString(), dispatched: 'hub' };
 };
 
-// The worktree make() makes for a start on the card, → its answer without undo. One whose task was closed, blocked or,
+// The worktree make() makes for a start on the card, → its answer. One whose task was closed, blocked or,
 // when the start moved it (marked), moved back to Todo meanwhile is taken back (its undo) and refused: no record
 // names the start yet, so what closed or blocked the task found no build to stop. A task that was so before, as a rework's
 // is in Done, starts. A block refuses as a hold, which leaves a Todo task ready for the pull (runs.mjs startTappedBuild);
@@ -33,7 +39,7 @@ export const startingRecord = (file) => {
 export async function unlessEnded(site, key, marked, make) {
   const before = await shownCard(site, key);
   const { item: was } = await loadItem(site, key);
-  const { undo, ...tree } = await make();
+  const tree = await make();
   const now = await shownCard(site, key);
   const { item } = await loadItem(site, key);
   const closed = now.lane === 'done' && before.lane !== 'done';
@@ -41,6 +47,92 @@ export async function unlessEnded(site, key, marked, make) {
   const moved = closed || (marked && item.lane === 'todo' && was.lane !== 'todo');
   const ended = closed ? 'closed' : blocked ? `blocked ${blocked}` : moved ? 'moved back to Todo' : null;
   if (!ended) return tree;
-  await undo?.();
+  await tree.undo?.();
   throw Object.assign(new BoardError(`${await cardName(site, key)} was ${ended} while its worktree was being made`), blocked ? { hold: 'blocked' } : { moved });
+}
+
+// The time of the newest stop asked of a start on file, beside its turn's lock. It ends the starts asked for by then, so
+// one left from an earlier stop ends nothing.
+const stopOf = (file) => `${turnOf(file)}.stop`;
+const STOPPED = 'the orchestrator stopped it before its builder ran';
+
+// Refuses a build's start, asked for at asked, that was stopped since. The start calls it in the edit that writes its
+// record, and endStart reads the record in one after writing the stop, so one of the two always sees the other.
+export function refuseStopped(file, asked) {
+  let at;
+  try { at = Number(fs.readFileSync(stopOf(file), 'utf8')); } catch (e) { if (e.code === 'ENOENT') return; throw e; }
+  if (at >= asked) throw Object.assign(new BoardError(STOPPED), { stopped: true });
+}
+
+const isOpen = (record) => Boolean(record?.started) && !record.done;
+const dispatched = (record) => ['tap', 'hub'].includes(record.dispatched);
+// Whether the board launched record's agent, or is to.
+export const boardLaunched = (record) => Boolean(record.session?.pid) || dispatched(record);
+// Whether record is a build the board opened whose builder never ran. A rebase or fix run's is not: its task stays In
+// Review, its record stopped (markStopped).
+const neverRan = (record) => dispatched(record) && builds(record) && record.label === 'Builder' && !launchedSession(record);
+
+// Ends the card's build start that has no agent yet, for builder stop and item stall, which may run in another process
+// than the start: one still making its worktree takes it back and refuses (refuseStopped); one whose record is open is
+// abandoned, and its launch finds the record closed (launchEnded). Either leaves the task in Todo with a refusal line,
+// which the pull and the restarts leave alone until a new Start or builder pick. → whether there was one
+export async function endStart(site, key) {
+  const file = await builderFile(site, key);
+  fs.mkdirSync(path.dirname(stopOf(file)), { recursive: true });
+  fs.writeFileSync(stopOf(file), String(Date.now()));
+  const open = await editRecord(file, (record) => (isOpen(record) ? { ...record } : null));
+  if (!open) return lockedSince(turnOf(file)) !== null;
+  if (!neverRan(open)) return false;
+  await abandonLaunch(site, key, STOPPED);
+  return true;
+}
+
+// Whether a launch of the card's agent has nothing to launch for any more: its run's record closed, or was stopped,
+// since the launch was decided. A lander's record opens only as the lander checks in, so until then its task says it:
+// closed, or its land failed, as a stop leaves it.
+export async function launchEnded(site, key, agent) {
+  const record = await readRecord(await builderFile(site, key, undefined, agent));
+  if (agent === LANDER_AGENT && !isOpen(record)) {
+    const { item } = await loadItem(site, key);
+    return item.lane === 'done' || item.land?.state === 'failed';
+  }
+  return Boolean(record?.started) && Boolean(record.done || record.stopped);
+}
+
+// docs/adr/2026-11-04-2130-the-hub-launches-every-agent-from-the-card.md
+// A build the board server started whose agent couldn't launch, or was stopped first, goes back to Todo: its open main
+// record closes, the card goes back to Todo with no move line, and the thread says why, as a refusal the Todo card shows.
+export async function abandonLaunch(site, key, why) {
+  const file = await builderFile(site, key);
+  const record = await readRecord(file);
+  const now = new Date().toISOString();
+  if (record && !record.done) await editRecord(file, (open) => { open.done ??= now; });
+  releaseLaunched(site, key);
+  await editItem(site, key, (item) => { if (item.lane === 'progress') placeIn(item, 'todo', now); });
+  await appendStatus(site, key, BUILD_REFUSED, { why });
+}
+
+// The card's open run records.
+export async function openRecords(site, key) {
+  const { source } = await loadItem(site, key);
+  return (await Promise.all((await builderFiles(source.dir, parseKey(key).id)).map(readRecord))).filter(isOpen);
+}
+
+// docs/adr/2026-11-05-1809-the-orchestrator-stops-the-boards-own-runs.md
+// The orchestrator's stop of the card's run (build, land), on each open build record as stopped {run, at}: the card
+// reads the stop's words, and the server relaunches neither its builder nor its lander. A pause on it goes, so nothing
+// resumes it.
+export async function markStopped(site, key, run) {
+  const { source } = await loadItem(site, key);
+  const at = new Date().toISOString();
+  const running = (record) => isOpen(record) && !plans(record);
+  for (const file of await builderFiles(source.dir, parseKey(key).id)) {
+    if (running(await readRecord(file))) await editRecord(file, (record) => {
+      if (!running(record)) return;
+      record.stopped = { run, at };
+      delete record.pause;
+    });
+  }
+  releaseLaunched(site, key);
+  releaseLaunched(site, key, LANDER_AGENT);
 }

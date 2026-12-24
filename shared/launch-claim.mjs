@@ -19,16 +19,17 @@ const read = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8'));
 // A claim is held while the process it launched lives, or, before its pid is known, while its claimer lives.
 const held = (record, alive) => alive(record.pid ?? record.owner);
 
-// Claims name in dir, creating it. → {settle(pid), release()} when this process won the claim, null when another holds
-// it. A claim whose process is gone is stale: it is moved aside by a rename, which only one process wins, and claimed
-// again through the same exclusive create. alive(pid) is whether a process lives.
+// Claims name in dir, creating it. → {settle(pid, agent), release()} when this process won the claim, null when another
+// holds it; agent is whether pid is an agent's session, as a land's own process isn't. A claim whose process is gone is
+// stale: it is moved aside by a rename, which only one process wins, and claimed again through the same exclusive
+// create. alive(pid) is whether a process lives.
 export function claimLaunch(dir, name, { alive = pidAlive } = {}) {
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, encodeURIComponent(name));
   for (let attempt = 0; attempt < 2; attempt += 1) {
     if (create(file, { owner: process.pid })) {
       return {
-        settle: (pid) => { const temp = `${file}.${process.pid}`; fs.writeFileSync(temp, JSON.stringify({ owner: process.pid, pid })); fs.renameSync(temp, file); },
+        settle: (pid, agent = false) => { const temp = `${file}.${process.pid}`; fs.writeFileSync(temp, JSON.stringify({ owner: process.pid, pid, agent })); fs.renameSync(temp, file); },
         release: () => release(dir, name),
       };
     }
@@ -44,10 +45,19 @@ export function claimLaunch(dir, name, { alive = pidAlive } = {}) {
   return null;
 }
 
-// Whether a claim on name is held: its launch is under way, or the process it launched lives.
-export function claimed(dir, name, { alive = pidAlive } = {}) {
+// The held claim on name, {pid, agent}, pid null while its launch is under way, or null when none holds it.
+export function claimOf(dir, name, { alive = pidAlive } = {}) {
   const record = read(path.join(dir, encodeURIComponent(name)));
-  return Boolean(record) && held(record, alive);
+  return record && held(record, alive) ? { pid: record.pid ?? null, agent: Boolean(record.agent) } : null;
+}
+// Whether a claim on name is held: its launch is under way, or the process it launched lives.
+export const claimed = (dir, name, opts) => claimOf(dir, name, opts) !== null;
+
+// Frees the claim on name of a run being stopped, unless its launch is under way: that launch still holds it, and a
+// second launch would win it. The launch frees it once it finds its run stopped (board/headless.mjs launchClaimed).
+export function releaseLaunched(dir, name, opts) {
+  const claim = claimOf(dir, name, opts);
+  if (!claim || claim.pid) release(dir, name);
 }
 
 // Frees the claim on name: the run it launched ended, or was stopped.

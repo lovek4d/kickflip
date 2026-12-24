@@ -61,7 +61,7 @@ import { handedBackAt, unverifiedCalls } from './land-records.mjs';
 import { headingToLand, LAND_STATES } from './land-state.mjs';
 import { landStep } from './land-step.mjs';
 import { boardWorktree, builderRepo, prWorktree, removeClosedWorktree } from './worktree.mjs';
-import { inStartTurn, unlessEnded } from './start-turn.mjs';
+import { abandonLaunch, inStartTurn, markStopped, openRecords, refuseStopped, unlessEnded } from './start-turn.mjs';
 import { keepPastRun } from './past-run.mjs';
 import { runningFinish } from './land-marker.mjs';
 import { closeStoppedLands } from './stopped-lands.mjs';
@@ -181,6 +181,9 @@ export async function liveLogs(site) {
 // What a start came to, for the audit log: started, bumped behind its blockers, left ready by a hold, or refused.
 export const startResult = (started) => (!started ? 'refused' : started.bumped ? 'bumped' : started.waits ? 'held' : 'started');
 
+// Why a launch answered ended (headless.mjs launchClaimed), for the audit log.
+export const ENDED_FIRST = 'Its run was stopped or closed before its agent was up.';
+
 // The record's own earlier spawn while it lives, {pid, log}, as which a launch refused its claim is tracked (a restart cut
 // the first launch off after it spawned), or null.
 async function liveSpawn(site, key) {
@@ -207,7 +210,9 @@ async function handOff(site, started, io) {
       await trackLaunch(site, started.key, { ...entry, pid: null });
     } else {
       const launched = await launchBuilder(site, started, { launch: io.launch });
-      if (!launched) io.log({ call: 'launch', key: started.key, result: 'claimed elsewhere', reason: 'Another process holds its launch claim.', inputs: { kind: started.kind, model: started.model ?? null } });
+      const inputs = { kind: started.kind, model: started.model ?? null };
+      if (launched?.runEnded) return io.log({ call: 'launch', key: started.key, result: 'ended', reason: ENDED_FIRST, inputs });
+      if (!launched) io.log({ call: 'launch', key: started.key, result: 'claimed elsewhere', reason: 'Another process holds its launch claim.', inputs });
       const { pid, log } = launched ?? await liveSpawn(site, started.key) ?? { pid: null };
       await trackLaunch(site, started.key, { ...entry, pid, log });
     }
@@ -393,6 +398,7 @@ async function launchRebases(site, items, due, stopped, io, pass) {
       try {
         const launched = await landByBuilder(site, { key, kind: open.kind ?? 'claude', model: open.model }, { fresh: step.fresh, launch: io.launch });
         if (!launched) { pass.refused = true; io.log({ call: 'rebase-run', key, result: 'claimed elsewhere', reason: 'Another process holds its launch claim.', inputs }); continue; }
+        if (launched.runEnded) { io.log({ call: 'rebase-run', key, result: 'ended', reason: ENDED_FIRST, inputs }); continue; }
         await save({ conflict: run.conflict, at, pid: launched.pid, log: launched.log, relaunched: step.relaunched });
         io.log({ call: 'rebase-run', key, result: 'relaunched', reason: 'Its rebase run exited with its record open, the first time.', inputs });
       } catch (e) {
@@ -428,6 +434,7 @@ async function launchRebases(site, items, due, stopped, io, pass) {
       }
       try {
         const launched = await landByBuilder(site, started, { claim, launch: io.launch });
+        if (launched.runEnded) { io.log({ ...entry, result: 'ended', reason: ENDED_FIRST }); return launched; }
         await saveRun(site, REBASES, d.key, run, { ...run, pid: launched.pid, log: launched.log });
         io.log({ ...entry, result: 'launched' });
         return launched;
@@ -503,6 +510,7 @@ async function resumeFor(site, key, io, pass, { entry, take, agent, record, kind
     if (!won) { pass.refused = true; io.log({ ...entry, result: 'claimed elsewhere' }); return; }
     if (!taken) return;
     failedAt.delete(failure);
+    if (launched.runEnded) { io.stale(); io.log({ ...entry, result: 'ended', reason: ENDED_FIRST }); return; }
     await trackLaunch(site, key, { kind, model: record.model, pid: launched.pid, log: launched.log, relaunched: false });
     await taken.resumed(launched.resumed);
     io.stale();
@@ -678,6 +686,8 @@ async function reviveHeadless(site, built, io) {
         reason: was.pid === null ? 'Its launch was held by a pause or a busy host, which has lifted, or refused its claim.' : 'Its builder exited with its record open, for the first time.' };
       try {
         const launched = await launchBuilder(site, card, { launch: io.launch });
+        // The next pass reads what ended it.
+        if (launched?.runEnded) { io.log({ ...entry, result: 'ended', reason: ENDED_FIRST }); return null; }
         io.log({ ...entry, result: launched ? (was.pid === null ? 'launched' : 'relaunched') : 'claimed elsewhere' });
         return launched ? { pid: launched.pid, log: launched.log } : await liveSpawn(site, card.key);
       } catch (e) {
@@ -883,15 +893,16 @@ const NO_LAUNCH = (key) => `${key} has no launch to take up: a build's builder s
 /** @param {any} site @param {string} key @param {any} flags */
 export async function startBuilder(site, key, flags) {
   const { label, phase, progress, dir, agent = label === LANDER ? LANDER_AGENT : 'main' } = flags;
+  const askedAt = Date.now();
   if (phase !== undefined && progress === undefined) fail('--phase goes with --progress "<detail>"');
   const asLine = optional(progress, (v) => progressLine(site, phase, v, '--progress'));
   const file = await builderFile(site, key, dir, agent);
   const seen = (await sureRead('no start is made', () => readRecord(file)))?.started;
-  return inStartTurn(file, () => startInTurn(site, key, { ...flags, agent, asLine, file, seen }));
+  return inStartTurn(file, () => startInTurn(site, key, { ...flags, agent, asLine, file, seen, askedAt }));
 }
-// In its turn (start-turn.mjs); seen: the record's started when asked.
+// In its turn (start-turn.mjs); seen: the record's started when asked, at askedAt.
 /** @param {any} site @param {string} key @param {any} flags */
-async function startInTurn(site, key, { label, dir, agent, kind, model, eta, worktree, ownWorktree, dispatch, pull, brief, ownRecord = false, asLine, file, seen }) {
+async function startInTurn(site, key, { label, dir, agent, kind, model, eta, worktree, ownWorktree, dispatch, pull, brief, ownRecord = false, asLine, file, seen, askedAt }) {
   const now = new Date().toISOString();
   const given = optional(kind, (v) => (/^[\w.-]{1,30}$/.test(v) ? v : fail('--kind takes a short word such as claude or codex')));
   // A legacy --kind opus or sonnet is kind claude with that model.
@@ -969,9 +980,10 @@ async function startInTurn(site, key, { label, dir, agent, kind, model, eta, wor
     ...(k === HELPER && before?.kind === HELPER ? { label: before.label, task: before.task, writes: before.writes, requested: before.requested } : {}),
   };
   const marked = marking ? await setItem(site, key, { start: true, pulled: pull }) : { lines: [] };
-  let wt;
+  let wt, undo, newsReply;
   let remade = null;
   let reattached = null;
+  const refuse = () => { if (build && !dir) refuseStopped(file, askedAt); };
   // Any start over the card's main or lander record, a build or not (a --dispatch with no --kind), keeps the worktree
   // the build's record left, while that is still there. A build also keeps one on the item file entry, which no record keeps.
   const left = ownsBuild(agent) ? [landed?.worktree, before?.worktree, was?.worktree].find((w) => w?.path && existsSync(w.path)) ?? null : null;
@@ -983,15 +995,18 @@ async function startInTurn(site, key, { label, dir, agent, kind, model, eta, wor
       const busy = (await Promise.all(others.filter((f) => f !== file).map((f) => readRecord(f)))).filter((r) => r?.worktree?.path && !r.done).map((r) => r.worktree.path);
       // A main build on a task one of whose builds already started re-attaches the worktree holding its work.
       const making = () => make({ busy, reattach: agent === 'main' && Boolean(before?.started) });
-      ({ remade, reattached, ...wt } = await (site && !dir ? unlessEnded(site, key, marking, making) : making()));
+      ({ remade, reattached, undo, ...wt } = await (site && !dir ? unlessEnded(site, key, marking, making) : making()));
     } else wt = kept;
+    refuse();
+    await keepPastRun(file, before);
+    newsReply = await writeStart(file, key, { ...record, ...(wt && { worktree: wt }) }, { dispatch, resumed, refuse });
   } catch (e) {
+    await undo?.();
     // A task closed or moved while its worktree was made stays where that put it.
     if (marking && !e.moved) await restore(site, key, was, ['lane', 'lane_at', 'closed_at', 'reopened_at', 'phase', 'todo_phase']);
+    if (e.stopped && dispatch && record.label === 'Builder') await abandonLaunch(site, key, e.message);
     throw e;
   }
-  await keepPastRun(file, before);
-  const newsReply = await writeStart(file, key, { ...record, ...(wt && { worktree: wt }) }, { dispatch, resumed });
   if (boardBuild && label !== LANDER) await endLand(site, key);
   // An agent's own check-in is no new start.
   if (site && !dir && (dispatch || !takeUp)) await clearOwnerWait(site, key);
@@ -1054,6 +1069,8 @@ export async function startTappedBuild(site, key, worktree, dispatch = 'tap', { 
     }
   } catch (e) {
     if (!(e instanceof BoardError)) throw e;
+    // A stopped start has said so (startInTurn).
+    if (/** @type {any} */ (e).stopped) return null;
     if (stopping()) return await restarting();
     await appendStatus(site, key, BUILD_REFUSED, { why: e.message, brief: e.brief }, { hold: /** @type {any} */ (e).hold });
     return null;
@@ -1181,18 +1198,8 @@ export { answerBuilder, askOrchestrator, checkAskQuestion, listAsks } from './bu
 // build-resume.mjs's.
 export { dropPause, landFailed, markPaused, markRerun, requestPause, resumable, resumePaused, takeRerun };
 
-// docs/adr/2026-11-04-2130-the-hub-launches-every-agent-from-the-card.md
-// A build the board server started whose agent couldn't launch goes back to Todo: its open main record closes, the card
-// goes back to Todo with no move line, and the thread says why, as a refusal the Todo card shows.
-export async function abandonLaunch(site, key, why) {
-  const file = await builderFile(site, key);
-  const record = await readRecord(file);
-  const now = new Date().toISOString();
-  if (record && !record.done) await editRecord(file, (open) => { open.done ??= now; });
-  releaseLaunch(site, key);
-  await editItem(site, key, (item) => { if (item.lane === 'progress') placeIn(item, 'todo', now); });
-  await appendStatus(site, key, BUILD_REFUSED, { why });
-}
+// What ends a build's start before its agent runs is start-turn.mjs's.
+export { abandonLaunch, markStopped };
 
 // A planner the board server opened whose agent couldn't launch: its record, the agent's, closes and the thread says why.
 // kind and inputs are its status line's (hub-lines.mjs).
@@ -1221,21 +1228,7 @@ export async function recordSession(site, key, id, pid, agent = 'main', log = nu
 // The card's open builder records, each as {kind, beside?, pid, at}: the process the board launched (null for an agent a
 // session started) and when its session was recorded.
 export async function openRuns(site, key) {
-  const { source } = await loadItem(site, key);
-  const records = await Promise.all((await builderFiles(source.dir, parseKey(key).id)).map(readRecord));
-  return records.filter((r) => r?.started && !r.done).map((r) => ({ kind: r.kind ?? null, ...(r.beside ? { beside: true } : {}), pid: r.session?.pid ?? null, at: r.session?.at ?? null }));
-}
-// The orchestrator's stop of the card's run (build, land), on each open build record as stopped {run, at}: the card
-// reads the stop's words, and the server relaunches neither its builder nor its lander.
-export async function markStopped(site, key, run) {
-  releaseLaunch(site, key);
-  releaseLaunch(site, key, LANDER_AGENT);
-  const { source } = await loadItem(site, key);
-  const at = new Date().toISOString();
-  const running = (record) => record?.started && !record.done && builds(record);
-  for (const file of await builderFiles(source.dir, parseKey(key).id)) {
-    if (running(await readRecord(file))) await editRecord(file, (record) => { if (running(record)) record.stopped = { run, at }; });
-  }
+  return (await openRecords(site, key)).map((r) => ({ kind: r.kind ?? null, ...(r.beside ? { beside: true } : {}), pid: r.session?.pid ?? null, at: r.session?.at ?? null }));
 }
 // The orchestrator's stop of the land a held card's Merge tap started: merge_ready.stopped, read until the next tap.
 export async function stopHeldMerge(site, key) {
@@ -1281,7 +1274,7 @@ export async function isLanding(site, key) {
 }
 // A record's session belongs to the agent now starting on it when a launch wrote it since the record last started or
 // closed, or onto a record no run has started, as a lander's first launch is.
-const launchedSession = (record) => Boolean(record?.session) && record.session.at > (record.done ?? record.started ?? '');
+export const launchedSession = (record) => Boolean(record?.session) && record.session.at > (record.done ?? record.started ?? '');
 
 // docs/adr/2026-11-06-0425-the-implementer-limit-counts-agents-and-a-card-spawns-helpers.md
 // A helper's name: lowercase words joined by "-", never main nor a run's beside the build (agent-kinds.mjs besideAgent).

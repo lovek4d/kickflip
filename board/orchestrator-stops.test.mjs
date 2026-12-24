@@ -159,9 +159,9 @@ test('builder stop names its run land while the builder is landing, and refuses 
   const other = await fakeRun(t);
   write(recordFile(), { started: now(), kind: 'claude', session: { pid: other.root, at: new Date(Date.now() + 10 * 60_000).toISOString() } });
   const reused = await cli('builder', 'stop', 'w/A1');
-  assert.equal(reused.code, 1);
-  assert.match(reused.err, /^A1's builder isn't running/);
-  assert.ok(alive(other.root));
+  assert.equal(reused.code, 0, "its own process is gone, so the stop keeps the board from relaunching it");
+  assert.equal(read(recordFile()).stopped.run, 'land');
+  assert.ok(alive(other.root), 'the process that has its pid now goes on');
 });
 
 test("land stop on the Merge tap's land stops it and its suite, takes it out of the land queue, and the card's Merge shows again", async (t) => {

@@ -17,7 +17,7 @@ import { landStep } from './land-step.mjs';
 import { landable } from './landable.mjs';
 import { startLander } from './lander.mjs';
 import { buildNow, fileOf, LANDERS, readLanders, saveRun, trackLaunch } from './run-files.mjs';
-import { openRuns, relaunchLander } from './runs.mjs';
+import { ENDED_FIRST, openRuns, relaunchLander } from './runs.mjs';
 
 // The land steps that write the card's held line: a hold or a skip.
 const LAND_WAITS = ['held', 'rate-limited', 'blocked', 'asking', 'worktree-gone'];
@@ -108,6 +108,7 @@ export async function launchLanders(site, items, stopped, io, pass) {
           return land;
         });
       if (!launched) { pass.refused = true; io.log({ ...line, result: 'claimed elsewhere' }); continue; }
+      if (launched.runEnded) { io.log({ ...line, result: 'ended', reason: ENDED_FIRST }); continue; }
       await saveRun(site, LANDERS, c.key, was, { ...next, pid: launched.pid, log: launched.log });
       io.log({ ...line, result: launched.resumed ? 'resumed its builder' : 'launched' });
       pass.refused = true;

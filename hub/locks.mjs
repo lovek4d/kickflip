@@ -29,9 +29,10 @@ function processGone(holder) {
 function holdersIn(lock) {
   try { return fs.readdirSync(lock); } catch (e) { if (e.code === 'ENOENT') return []; throw e; }
 }
-// When the live holder of file's lock last said it is alive, in ms, or null with none.
-export const lockedAt = (file) => holdersIn(`${file}.lock`).filter((holder) => !processGone(holder))
-  .map((holder) => fs.statSync(path.join(`${file}.lock`, holder), { throwIfNoEntry: false })?.mtimeMs).find(Boolean) ?? null;
+// When the live holder of file's lock took it, in ms, or null with none. The holder's file goes into the lock's directory
+// as it is made, and only renews its own time after that.
+export const lockedSince = (file) => (holdersIn(`${file}.lock`).some((holder) => !processGone(holder))
+  ? fs.statSync(`${file}.lock`, { throwIfNoEntry: false })?.mtimeMs ?? null : null);
 // Takes a dead or stale holder out of the lock, by its own name, so a lock another has taken over meanwhile stands.
 // → whether holder is out
 function takenOut(file, holder, staleAfter) {

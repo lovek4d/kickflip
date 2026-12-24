@@ -858,9 +858,9 @@ const stillPaused = (it, pause, kind, { now, usageHeld }) => it.blocked || usage
   || Boolean(pause.until && now < Date.parse(pause.until));
 // One pass of the board's card pauses over built items. → {ask, drop, stop, resume}, each a list of keys: ask the
 // running builds a usage pause on their kind (usageHeld(kind)) now holds, neither pausing already nor landing; drop
-// the pauses whose cause cleared before their builder stopped; stop the builds still running PAUSE_HARD_STOP after
-// they were asked; resume the paused builds nothing pauses any more, bumped cards' first, each group the oldest
-// pause first, each on its card's own slot.
+// pauses whose cause cleared before their builder stopped; stop builds still running PAUSE_HARD_STOP after they were
+// asked; resume paused builds nothing pauses any more, bumped cards' first, then oldest pause first. A stopped
+// build is in none.
 export function pauseWork(items, { now = Date.now(), usageHeld, cap = MAX_IMPLEMENTERS }) {
   const out = { ask: [], drop: [], stop: [], resume: [] };
   const resumes = [];
@@ -873,7 +873,7 @@ export function pauseWork(items, { now = Date.now(), usageHeld, cap = MAX_IMPLEM
   for (const it of items) {
     if (it.kind !== 'work' || it.lane !== 'progress') continue;
     const run = mainBuild(it);
-    if (!run) continue;
+    if (!run || run.stopped) continue;
     const { pause } = run;
     if (!pause) {
       if (it.builder?.phase !== 'landing' && usageHeld(run.kind ?? 'claude')) out.ask.push(it.key);

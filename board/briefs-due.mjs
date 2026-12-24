@@ -28,9 +28,10 @@ export function briefsDue(items) {
 
 // [An agent a failed read kept from launching stays due](../docs/adr/2026-12-23-0157-an-agent-a-failed-read-kept-from-launching-stays-due.md)
 // Whether record is a planner's, with the brief it launches from, or a helper's that the board opened and never launched:
-// a launch puts a session on it, and the agent's own start takes its dispatched mark off.
+// a launch puts a session on it, and the agent's own start takes its dispatched mark off. One the orchestrator stopped
+// isn't launched.
 /** @param {import('./stored.d.ts').RunRecord} record */
-export const neverLaunched = (record) => Boolean(record.started) && !record.done && record.dispatched === 'hub' && !record.session && (plans(record) ? Boolean(record.brief) : record.kind === HELPER);
+export const neverLaunched = (record) => Boolean(record.started) && !record.done && !record.stopped && record.dispatched === 'hub' && !record.session && (plans(record) ? Boolean(record.brief) : record.kind === HELPER);
 // The agents of open cards whose launch was never made. → [{key, name, planner, from: when each started}]
 export const unlaunched = (items) => items.filter((i) => i.kind === 'work' && i.lane !== 'done')
   .flatMap((i) => (i.agents || []).filter((a) => a.unlaunched).map((a) => ({ key: i.key, name: a.name, planner: plans(a), from: a.started })));

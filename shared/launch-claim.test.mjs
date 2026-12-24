@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { tempDir } from './temp-dir.mjs';
-import { claimLaunch, release } from './launch-claim.mjs';
+import { claimLaunch, claimOf, release, releaseLaunched } from './launch-claim.mjs';
 
 // docs/adr/2026-11-18-2030-a-launch-is-one-exclusive-claim.md
 const dir = () => path.join(tempDir('claim-'), 'launches');
@@ -34,6 +34,18 @@ test('a claim whose pid is not yet known holds while its claimer lives and falls
   claimLaunch(d, 'k');
   assert.equal(claimLaunch(d, 'k', { alive: (pid) => pid === process.pid }), null);
   assert.ok(claimLaunch(d, 'k', { alive: () => false }), 'its claimer died before it spawned or named its pid');
+});
+
+test("a stopped run's claim is freed, but one whose launch is under way stays its launcher's", () => {
+  const d = dir();
+  const claim = claimLaunch(d, 'k');
+  assert.deepEqual(claimOf(d, 'k'), { pid: null, agent: false });
+  releaseLaunched(d, 'k');
+  assert.equal(claimLaunch(d, 'k'), null);
+  claim.settle(process.pid, true);
+  assert.deepEqual(claimOf(d, 'k'), { pid: process.pid, agent: true });
+  releaseLaunched(d, 'k');
+  assert.equal(claimOf(d, 'k'), null);
 });
 
 test('releasing a name nothing claimed does nothing, and a name with a slash is one file in the folder', () => {
