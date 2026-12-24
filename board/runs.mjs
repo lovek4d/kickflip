@@ -55,6 +55,7 @@ import { attemptLaunch, leaveDue } from './launch-attempt.mjs';
 import { newsBuild, newsLines, openBuild, passNews, refuseNews, takeNews, writeStart } from './builder-news.mjs';
 export { newsBuild, passNews, refuseNews, takeNews };
 import { dropPause, dropRerun, landFailed, markPaused, markRerun, requestPause, resumable, resumePaused, takeRerun } from './build-resume.mjs';
+import { startInPlace, takeOver } from './takeover.mjs';
 import { launchLanders } from './land-pass.mjs';
 import { endLand, landTo, leaveFix, settledLand, settleLand } from './land-moves.mjs';
 import { handedBackAt, unverifiedCalls } from './land-records.mjs';
@@ -518,13 +519,14 @@ async function resumeBuild(site, key, io, pass) {
 // docs/adr/2026-11-16-0007-builder-resume-updates-a-running-builder-or-resumes-a-handed-back-one.md
 // docs/adr/2026-12-04-0900-a-failed-land-resumes-its-builder.md
 // A handed-back build marked rerun, by the orchestrator's builder resume, or a failed land or check, opens
-// (takeRerun) and its builder's own session resumes with the news since (resumeFor).
+// (takeRerun) and its builder's own session resumes with the news since (resumeFor), or a new one starts (takeOver)
 async function rerunBuild(site, key, io, pass) {
   const build = await newsBuild(site, key);
   // A resume the last server launched and never marked up runs: its next command takes the mark off (takeNews).
   if (!build?.record.rerun || await buildLives(site, key)) return;
   const { record } = build;
   const entry = { call: 'rerun', key, reason: `Its handed-back build waits to resume: ${record.rerun.text}`, inputs: { news: newsLines(key, await unreadNews(site, record)) } };
+  if (!resumable(record)) return launchBuild(site, { key, entry, open: () => takeOver(site, key, build), says: () => 'new build' }, io, pass);
   await resumeFor(site, key, io, pass, { entry, take: () => takeRerun(site, key), agent: build.agent, record, kind: 'claude', tells: null,
     brief: (facts, { news }) => rerunBrief({ ...facts, news, from: record.rerun.from, pr: record.rerun.pr }), why: ({ news }) => news.join(' ') });
 }
@@ -693,7 +695,7 @@ async function launchCutOffBuilds(site, io) {
 
 // docs/adr/2026-11-18-2000-builder-start-takes-up-a-launch.md
 // A card In Progress with nothing building it and nothing blocking it (launchesDue's restart entries) gets its builder launched in
-// place, at boot and each minute: fresh, in the worktree its last build kept (startBuilder's ownWorktree), staying In
+// place, at boot and each minute: fresh, in the worktree its last build kept (startInPlace), staying In
 // Progress on its slot, with a thread line. A card moved in or whose run ended within the last STUCK_GRACE_MS may be a
 // start or a finish still under way, so only boot, which has none, takes it at once. Bumped cards restart first, and a
 // busy host holds only the rest. A restart that fails is logged, and the card's unowned wait stays.
@@ -708,10 +710,7 @@ async function restartStuckBuilds(site, built, io, { home, grace }) {
     await launchBuild(site, {
       key,
       entry: { call: 'restart', reason: 'It was In Progress with nothing building it.' },
-      open: async () => {
-        const { kind, model, worktree } = await startBuilder(site, key, { kind: 'build', dispatch: 'hub', ownWorktree: (opts) => boardWorktree(site, key.split('/')[1], opts) });
-        return { key, kind, model, worktree };
-      },
+      open: () => startInPlace(site, key),
       opened: () => appendStatus(site, key, 'builder-restarted'),
       says: () => 'restarted',
     }, io, {});

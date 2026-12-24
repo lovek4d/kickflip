@@ -184,7 +184,7 @@ export const BUILDER_COMMANDS = {
     run: (site, [key]) => store.pickBuilder(site, key),
   },
   'builder resume': {
-    says: "Sends words to the task's builder: a running one reads them at its next command; one handed back, or In Review on an open PR, with nothing landed or waiting for its Merge, goes back In Progress and resumes its own session with them and later news. On a Done task, or a reopened one nothing has built since, it reopens it and a new builder starts on a new branch with them in its brief. Refuses an unreopened task whose build landed or merged, or a worktree that is gone or holds unlanded work.",
+    says: "Sends words to the task's builder: a running one reads them at its next command; one handed back, or In Review on an open PR, with nothing landed or waiting for its Merge, goes back In Progress and resumes its own session with them and later news, or, with no session to resume (a Codex build), a new builder of the kind builder pick names starts in its worktree with them in its brief. On a Done task, or a reopened one nothing has built since, it reopens it and a new builder starts on a new branch with them in its brief. Refuses an unreopened task whose build landed or merged, or a worktree that is gone or holds unlanded work.",
     more: 'A running builder prints them as "New on <key> while you build: …" on its next progress, call, ask or asks --wait, by its hook or in its done\'s refusal, and the thread reads "Passed to the builder: <text>". A build resumed from In Review is In Progress until its done pushes to its PR or lands, and an In Review task with no open PR stops waiting for the owner\'s Done or Merge. Refuses one landing. Owner messages and item notes reach a running builder as news by themselves.',
     args: [KEY],
     flags: {
@@ -194,9 +194,10 @@ export const BUILDER_COMMANDS = {
     },
     run: async (site, [key], f, options) => {
       const refs = refsWith(f, [f.text]);
-      const { running, restarted } = await (await import('./resume.mjs')).builderResume(site, key, f.text === undefined ? undefined : fillRefs(f.text, refs), f.quote, options);
+      const { running, restarted, anew } = await (await import('./resume.mjs')).builderResume(site, key, f.text === undefined ? undefined : fillRefs(f.text, refs), f.quote, options);
       const did = restarted ? 'reopened, the board starts a new builder on a new branch'
-        : running ? 'passed to its running builder, which reads it at its next command' : 'the board resumes its builder in its own session';
+        : running ? 'passed to its running builder, which reads it at its next command'
+          : anew ? 'its build has no session to resume, so the board starts a new builder in its worktree' : 'the board resumes its builder in its own session';
       return { lines: [`${await card(site, key)}: ${did}`] };
     },
   },

@@ -25,6 +25,7 @@ import { builderBrief, helperBrief, landerBrief, plannerBrief, readerBrief, reba
 import { SKILL_DENY, skillBrief, skillPrompt } from './skill-brief.mjs';
 import { noteSkills } from './skills.mjs';
 import { launchEnded } from './start-turn.mjs';
+import { takeoverFacts } from './takeover.mjs';
 import { logName, logsDir, resumes, sessionId, sessionState, skillsOf } from '../shared/run-log.mjs';
 
 export const BOARD_CLI = fileURLToPath(new URL('./bin/board.mjs', import.meta.url));
@@ -215,7 +216,7 @@ export async function launchBuilder(site, { key, kind = 'claude', model, agent: 
   const onDisk = facts.worktree && fs.existsSync(facts.worktree) ? facts.worktree : null;
   const cwd = kind === SKILL && onDisk ? onDisk : planner ? repo : helper ? worktree ?? facts.worktree ?? repo : facts.worktree;
   const reader = kind === READER;
-  const card = { ...facts, route, base, repo, rules, kind, agent, brief, text, files, asks, task, writes, cwd, skill, pr: facts.rebasePR, fix: facts.fixRun, rework: (await loadItem(site, key)).item.rework_run?.text };
+  const card = { ...facts, route, base, repo, rules, kind, agent, brief, text, files, asks, task, writes, cwd, skill, pr: facts.rebasePR, fix: facts.fixRun, rework: (await loadItem(site, key)).item.rework_run?.text, takeover: await takeoverFacts(site, key) };
   const role = visual ? 'Visual agent' : reader ? 'Reader' : skill ? 'Skill' : helper ? `Helper ${agent}` : planner ? 'Planner' : lander ? 'Lander' : rebase ? 'Rebase run' : 'Builder';
   const roleBrief = visual ? visualBrief(card) : reader ? readerBrief({ ...card, worktree: onDisk }) : skill ? skillPrompt(card) : helper ? helperBrief(card) : planner ? plannerBrief(card) : lander ? landerBrief(card) : rebase ? rebaseBrief(card) : builderBrief(card);
   const prompt = handoff

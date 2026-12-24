@@ -72,9 +72,17 @@ const bodyLine = (worktree, fix) => (fix
   ? `- --body-file <path> replaces the open PR's body; leave it out to keep the body as it is. A new body follows ${guideWords(worktree)}.`
   : `- --body-file <path> is the draft PR's body on a board with pull requests, markdown with no length cap; --text stays the short line of what you checked, the thread's closing line. Write the body by ${guideWords(worktree)}.`);
 
+const takeoverLines = ({ pr, news, lines, worktree, base }) => [
+  `This build takes the place of an earlier one, whose session can't be resumed. Its work so far is in ${worktree}: read its commits (\`git log ${base}..HEAD\`), their diff and any uncommitted change before you change anything, and carry on from there.${pr ? ` Its PR #${pr} is open, and your builder done pushes to it.` : ''} What you are started for:`,
+  ...news,
+  "The task's thread since the earlier build started:",
+  ...lines,
+];
+
 // The standard brief for a card's headless builder. card: {route, key, ref, title, notes, worktree, base, rules, links}.
 // With fix, {pr, failing: [check name]}, it is the fix run of a PR whose CI is red (docs/adr/2026-11-19-1500-red-ci-on-a-cards-pr-launches-its-builder.md).
-export function builderBrief({ route, key, ref, ticket = null, title, notes, thread, worktree, base, rules = [], links = [], fix = null, rework = null }) {
+// takeover ({pr?, news, lines}, takeover.mjs takeoverFacts) is the earlier build this one takes the place of.
+export function builderBrief({ route, key, ref, ticket = null, title, notes, thread, worktree, base, rules = [], links = [], fix = null, rework = null, takeover = null }) {
   const b = cli(route);
   return [
     `You are the headless builder for task ${ref} (${key}, "${title}") on the kickflip board /${route}. The board launched you; nobody watches this session, so never wait on a person. Work only in ${worktree}. Never restart the hub or a board server, and never push.`,
@@ -96,6 +104,7 @@ export function builderBrief({ route, key, ref, ticket = null, title, notes, thr
     '',
     notes ? `Spec: the task's notes, ${notes}, all sections, where later sections override earlier ones.` : `The task has no notes file: build from its title, and record what you had to decide as calls.`,
     ...(rework ? [`This task was Done and is reopened for more work, on a new branch from ${base}: its earlier build is in ${base} already, so change only what these words ask, reading them with the notes: ${rework}`] : []),
+    ...(takeover ? takeoverLines({ ...takeover, worktree, base }) : []),
     `${threadLine(b, key)} Read it with the notes: a message of the owner's is an instruction, and where a later one contradicts the notes, the owner's message wins. What reaches the task while you build (the orchestrator's words, which quote the owner's relevant messages as "Owner, verbatim: …", a new notes section) prints after a command or tool call as "New on ${key} while you build: …": take it in before you hand back. The owner's messages on the thread during your build reach you only that way; the orchestrator relays what belongs in your build, and builder done waits until it has handled each.`,
     `In checking, list the deliverables the card asks for (the notes and the thread name them: a table, a before/after timing, a doc, a test) and tick each against evidence in your diff or output. A deliverable you could not produce, such as one that needs a local stack a headless run lacks, is a call "Missing: <deliverable>, <why>" (\`${b} builder call ${key} "<call>"\`), never a quiet gap.`,
     `A timing you measure while the host is busy (other builds, tests or lands running) is provisional: say so wherever you report it, and record the call as "Provisional: <timing>, taken while the host was busy".`,

@@ -2,6 +2,8 @@
 
 Status: accepted, 2026-11-16 (#804)
 
+Amended by [a build with no session to resume gets a new one in its place](2026-12-24-0758-a-build-with-no-session-to-resume-gets-a-new-one-in-its-place.md): `builder resume` no longer refuses a build with no Claude session.
+
 Amended by [an agent's notes show everything it was told](2026-12-24-0200-an-agents-notes-show-everything-it-was-told.md): news waits with the run's notes, not on its record, and stays there once read.
 
 ## Context

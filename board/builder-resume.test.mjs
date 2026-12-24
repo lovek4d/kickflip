@@ -100,18 +100,25 @@ test('builder resume on an open build whose process is gone marks it for the boa
   assert.equal(record().done, undefined);
 });
 
-test('builder resume refuses a card not In Progress, one with no running or handed-back build, and a build with no session to resume', async () => {
+test('builder resume refuses a card not In Progress and one with no running or handed-back build', async () => {
   handedBack();
   setA1({ lane: 'todo' });
   assert.match((await onOrch('builder', 'resume', 'w/A1', '--text', 'x')).err, /builder resume takes a task In Progress or In Review; A1 is in todo/);
   building({ done: new Date().toISOString() });
   assert.match((await onOrch('builder', 'resume', 'w/A1', '--text', 'x')).err, /A1 has no running or handed-back build to resume/);
-  handedBack({ session: undefined });
-  assert.match((await onOrch('builder', 'resume', 'w/A1', '--text', 'x')).err, /A1's build has no Claude session the board launched to resume/);
-  handedBack({ kind: 'codex' });
-  assert.match((await onOrch('builder', 'resume', 'w/A1', '--text', 'x')).err, /A1's build has no Claude session the board launched to resume/);
   building();
   assert.match((await onOrch('builder', 'resume', 'w/A1')).err, /--text/);
+});
+
+// docs/adr/2026-12-24-0758-a-build-with-no-session-to-resume-gets-a-new-one-in-its-place.md
+test('builder resume on a build with no session to resume marks it and says a new builder starts', async () => {
+  for (const extra of [{ session: undefined }, { kind: 'codex' }]) {
+    handedBack(extra);
+    const r = await onOrch('builder', 'resume', 'w/A1', '--text', 'Make it a button');
+    assert.equal(r.code, 0, r.err);
+    assert.equal(r.out, 'A1: its build has no session to resume, so the board starts a new builder in its worktree\n');
+    assert.equal(record().rerun.text, 'Make it a button');
+  }
 });
 
 const ownerSays = (id, text, ts = new Date().toISOString()) => fs.appendFileSync(site('orch', 'data', 'events.jsonl'), JSON.stringify({ id, ts, kind: 'item-message', data: { key: 'w/A1', text } }) + '\n');
