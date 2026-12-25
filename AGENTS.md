@@ -1,6 +1,6 @@
 # Agents
 
-Repo-wide conventions for agents working in this repo. CONTEXT.md holds the vocabulary; docs/adr holds the decisions.
+Repo-wide conventions for agents working in this repo. CONTEXT.md holds the vocabulary, each entry what a word means in three sentences or fewer; docs/adr holds the decisions, every rule among them ([A glossary entry says what the word means, and its rules are in decisions](docs/adr/2026-12-25-1600-a-glossary-entry-says-what-the-word-means.md)).
 
 ## Colour priority
 

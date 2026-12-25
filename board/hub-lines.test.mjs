@@ -93,7 +93,7 @@ test('a line is drawn whole: its words alone where they hold its detail, and one
   assert.deepEqual(asDrawn({ kind: 'status', fault: true, text: 'Auto mode denied action', detail: 'ls' }), { kind: 'status', fault: true, text: 'Auto mode denied action', detail: 'ls' });
 });
 
-// CONTEXT.md: a status line is never punctuated.
+// [A ticket line names its source and links its issue, and no status line ends in a period](../docs/adr/2026-11-28-0230-a-ticket-line-names-its-source-and-links-its-issue.md)
 test('no status line kind ends with a period, at its longest inputs', () => {
   for (const [name, kind] of Object.entries(HUB_LINES)) {
     const words = longestWords(kind);
