@@ -24,9 +24,10 @@ test("an overnight triage's wait gives its steps on the night's task, and the de
   const next = triageWaitOf(event).next;
   assert.match(next, /^Run the overnight triage on w\/T-9: merge questions across its tasks that ask the same thing \(question move <id>,<id> --to <the task built first> --block <the others, in build order>\)/);
   assert.match(next, /where the owner's earlier answer on another task settles one, question add it again with suggested and question resolve the old one --note "Replaced by <new id>", never acting on it yourself/);
-  assert.match(next, /read Todo against itself and against merged work: link related tasks to each other, merge a clear duplicate into the newer, and ask one question per doubt on item:w\/T-9, all in one question add/);
-  assert.match(next, /then reply: board\.mjs reply tt1$/);
+  assert.match(next, /read all of Todo once, by title, tags and age \(board\.mjs triage list\): link related tasks to each other, and where two look like the same work, or one looks done, covered or out of date, open their threads and notes, with no code read and no other agent; ask about the ones those bear out on item:w\/T-9, all in one question add/);
+  assert.match(next, /then reply with how many Todo tasks you read, what you asked about and each doubt in a line: board\.mjs reply tt1$/);
   assert.doesNotMatch(next, /description/);
   const described = triageWaitOf({ ...event, data: { date: '2026-11-06', task: 'w/T-9', description: true } }).next;
-  assert.match(described, /the board's description is due: board\.mjs description checked when it says what the board is for, else item add "chore\(board\): update \/<route>'s description" --parent that task, with one question, Keep current or Use this \(your text, ≤240\); then reply: board\.mjs reply tt1$/);
+  assert.match(described, /^Run the overnight triage on w\/T-9: read all of Todo once/, 'a night sent for the description alone reads Todo too');
+  assert.match(described, /the board's description is due: board\.mjs description checked when it says what the board is for, else item add "chore\(board\): update \/<route>'s description" --parent that task, with one question, Keep current or Use this \(your text, ≤240\); then reply with [^;]*: board\.mjs reply tt1$/);
 });

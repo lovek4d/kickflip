@@ -195,6 +195,8 @@ export interface Item {
   split?: boolean;
   deps?: string[];
   related?: string[];
+  /** the tasks the owner chose to keep it beside, by key, when asked if one replaces the other (replace.mjs keepBoth) */
+  kept_with?: { key: string; at: string }[];
   tags?: string[];
   /** the hub's reviewers added to this card, by id (card-reviewers.mjs) */
   extra_reviewers?: string[];

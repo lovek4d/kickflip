@@ -6,7 +6,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { startAsk } from './ask-tap.mjs';
-import { buildBoard, orchestratorWaits, relatedCandidates } from './domain.mjs';
+import { buildBoard, orchestratorWaits } from './domain.mjs';
+import { relatedCandidates } from './likeness.mjs';
 import { board, home, site, read, write, lines, STARTED, ticketCli } from './board-fixture.mjs';
 
 const audit = (...p) => site('audit', ...p);
@@ -141,24 +142,27 @@ test('item triage takes --phase staging on a Quick build ask, and a Start on its
 });
 
 const card = (key, title, extra = {}) => ({ kind: 'work', key, title, lane: 'todo', ...extra });
-test('the related candidates are open cards sharing two significant title words, or the scope, most shared first, at most five', () => {
+// [The board lists the older tasks a new one may replace, at filing and each night](../docs/adr/2026-12-25-1640-the-board-lists-the-older-tasks-a-new-one-may-replace.md)
+test('the related candidates are the open cards most like the new one, by title and by the words each was filed with, at most ten', () => {
   const it = card('w/T-9', 'Fix the header jumping on scroll');
   const items = [
     it,
     card('w/T-1', 'feat(board): the header stays pinned on scroll'),
-    card('w/T-2', 'fix(hub): header colours'),
+    card('w/T-2', 'fix(hub): avatar colours'),
     card('w/T-3', 'fix(board): headers jump while scrolling', { lane: 'done' }),
     card('w/T-4', 'fix(board): a header that jumps on scroll'),
     card('w/T-5', 'fix(board): the header jumps on scroll', { unsorted: true }),
+    card('w/T-6', 'fix(board): sticky top bar'),
   ];
   assert.deepEqual(relatedCandidates(items, it).map((c) => c.key), ['w/T-4', 'w/T-1']);
-  const scoped = card('w/T-10', 'feat(hub): a new integration');
-  assert.deepEqual(relatedCandidates([...items, scoped], scoped).map((c) => c.key), ['w/T-2']);
-  // A comma list of scopes matches a card with any one of them.
-  const across = card('w/T-11', 'feat(api,hub): a new integration');
-  assert.deepEqual(relatedCandidates([...items, across], across).map((c) => c.key), ['w/T-2']);
-  const many = Array.from({ length: 7 }, (_, n) => card(`w/M${n}`, `the header jumps ${n}`));
-  assert.equal(relatedCandidates([it, ...many], it).length, 5);
+  const filed = (words, working = '') => `# T\n\n## Original task\n${words}\n\n## Orchestrator triage\n\n## Working notes\n${working}\n`;
+  const notes = { 'w/T-6': filed('The header jumping on every scroll is annoying'), 'w/T-2': filed('Pick a palette', 'The header jumping on scroll') };
+  assert.deepEqual(relatedCandidates(items, it, notes).map((c) => c.key).sort(), ['w/T-1', 'w/T-4', 'w/T-6'], "a title that shares nothing is found by its description, never by its working notes");
+  const child = (triage) => `# T\n\n## Original task\nFrom w/T-0: chore: publish the changelog\n\n## Orchestrator triage\n${triage}\n\n## Working notes\n`;
+  const siblings = [card('w/T-7', 'perf(hub): cache avatars'), card('w/T-8', 'docs: a new guide')];
+  assert.deepEqual(relatedCandidates(siblings, siblings[0], { 'w/T-7': child('Pictures download twice'), 'w/T-8': child('Explain setup') }), [], 'the parent both quote makes neither like the other');
+  const many = Array.from({ length: 12 }, (_, n) => card(`w/M${n}`, `the header jumps ${n}`));
+  assert.equal(relatedCandidates([it, ...many], it).length, 10);
 });
 
 test("a New task's intake wait asks for item triage first, then investigation, and names its likely related cards", () => {
@@ -172,7 +176,7 @@ test("a New task's intake wait asks for item triage first, then investigation, a
   const wait = orchestratorWaits(b).find((w) => w.kind === 'intake');
   assert.equal(wait.key, 'w/T-1');
   assert.match(wait.next, /^Triage the new task first, from what you know of the board, reading no code: item triage w\/T-1 --title "<type>\(<scope>\): <summary>" --phase discussing\|grilling\|prototyping\|reading\|visual .*--fold-into <task> for a duplicate\. Then investigate/);
-  assert.match(wait.next, /Likely related \(check them, don't hunt\): w\/T-2 "feat\(board\): the header stays pinned on scroll"\.$/);
+  assert.match(wait.next, /Likely related \(check them, don't hunt\): w\/T-2 "feat\(board\): the header stays pinned on scroll"\. Does w\/T-1 make any of them unnecessary\? Read both, move what is worth keeping with item notes, then item replace <old> --with w\/T-1 --text "<why>"; if none, go on\.$/);
 });
 
 test("a New task's intake wait carries the ask's whole text in place of a title", () => {

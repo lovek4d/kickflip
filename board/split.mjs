@@ -1,11 +1,11 @@
 // item split: a whole split filed in one call, checked whole first.
-import { addItem, cardName, leftTodo, loadItem, openKeys, parseKey, refuseUnborn, setItem, shownCard, splitPlan } from './cards.mjs';
+import { addItem, cardName, loadItem, openKeys, parseKey, refuseUnborn, setItem, shownCard, splitPlan } from './cards.mjs';
 import { closeQuestions, refuseCardNotes, DRAFT_HINT } from './questions.mjs';
 import { allowed } from './autonomous.mjs';
 import { moveWaiters } from './blockers.mjs';
 import { editItem } from './edit-item.mjs';
 import { closeRefusal, saySwitchClosed } from './switch-close.mjs';
-import { moveTodo } from './todo-phase.mjs';
+import { offerDone } from './todo-phase.mjs';
 import { fail } from './checks.mjs';
 import { fillRefs, refLink, refsFault } from '../shared/refs.mjs';
 
@@ -57,18 +57,11 @@ export async function splitItem(site, parent, { into, chain = false, refs = [] }
     await setItem(site, parent, { done: true, splitInto: keys.join(',') }, options);
     await saySwitchClosed(site, parent, `Split into ${plan.words}`);
   } else {
-    await offerDone(site, parent, keys);
+    await editItem(site, parent, (item) => {
+      item.split_into = keys;
+      offerDone(item);
+    });
     await moveWaiters(site, parent, plan);
   }
   return { keys, names: plan.words, closed };
-}
-
-// The Parent, split into keys and still open, waits on the owner's Done. One in Todo leaves staging or ready, so nothing
-// builds what its slices build.
-async function offerDone(site, parent, keys) {
-  await editItem(site, parent, (item) => {
-    item.split_into = keys;
-    if (leftTodo(item)) item.waits_on_owner = { on: 'close', at: new Date().toISOString() };
-    else moveTodo(item, 'discussing', { dropAsked: true, waitsOn: 'close' });
-  });
 }

@@ -53,6 +53,13 @@ export function moveTodo(item, to, { at = new Date().toISOString(), owes = false
   return left;
 }
 
+// item, whose work other tasks now do (split.mjs, replace.mjs), waits on the owner's Done. One in Todo leaves staging or
+// ready, so nothing builds it.
+export function offerDone(item) {
+  if (item.lane && item.lane !== 'todo') item.waits_on_owner = { on: 'close', at: new Date().toISOString() };
+  else moveTodo(item, 'discussing', { dropAsked: true, waitsOn: 'close' });
+}
+
 // docs/adr/2026-11-12-0228-new-asks-sit-in-a-new-strip-above-the-lanes.md: the card an ask became records when the
 // orchestrator first sorted it, which the New strip's line to the card reads.
 function leaveNew(item, at) {

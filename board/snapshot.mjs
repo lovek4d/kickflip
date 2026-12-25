@@ -11,7 +11,7 @@ import { boardConfig, frozen, itemSources, keeper, readEvents, readJSON, readKep
 import { heedingReads, notingReads } from '../shared/sure-read.mjs';
 import { outsideTasks } from './outside-deps.mjs';
 import { tasksDrawn } from './task-ref.mjs';
-import { askedCard } from './ask-from.mjs';
+import { askedCard, sortedPhase } from './ask-from.mjs';
 import { buildBoard, outsideOf } from './domain.mjs';
 import { postedStamps } from './outside-posts.mjs';
 import { transcriptMovedAt } from './transcript.mjs';
@@ -342,6 +342,8 @@ export async function readSnapshot(site, outside, { archived = [], items: itemsO
     // for buildBoard's cards map and the page's linkContext, whichever text names one.
     offBoard: await archivedRefs(here, items.tickets),
     prSlack: await readJSON(path.join(data, 'pr-slack.json'), {}),
+    // The notes an unsorted task's intake wait compares it with the others by (likeness.mjs); no other card reads them.
+    cardNotes: files.some(({ itemFile }) => itemFile.items.some((it) => it.lane === 'todo' && !sortedPhase(it.phase))) ? await cardNotesOf(files) : {},
     // launch: what the launches due read beside the cards (runs.mjs launchState), which a held card's status line reads.
     hostHold: outside.hostHold, launch: await launchState(here, { home }),
     queuedPlanners: await queuedPlanners(here), landers, landHeld: outside.landHeld, landSkips, landSessions,

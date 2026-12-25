@@ -57,6 +57,7 @@ import { LINE_WORDS } from './line-length.mjs';
 import { placeInQueue, pullableCard, pullQueue } from './pull-queue.mjs';
 import { STAGING_CHECKS, STAGING_STEP } from './staging-next.mjs';
 import { orchestratorWaits } from './wait-order.mjs';
+import { REPLACES, namedList, relatedCandidates } from './likeness.mjs';
 import { waitKind } from './wait-kinds.mjs';
 import { blockKeeps, cardWait } from './wait-owed.mjs';
 import { lastActivity, liveStale, plannerStale, processGone, quietBeside, tooQuiet } from './silence.mjs';
@@ -1140,7 +1141,7 @@ export function buildBoard(snapshot) {
     it.leftIdle = leftIdleAt(it, { at: it.waitFacts.wroteLast, questioned });
     delete it.waitFacts;
   }
-  intakeWaits(items, events, { delivered, messages }, moved, snapshot.archivedTags);
+  intakeWaits(items, events, { delivered, messages }, moved, snapshot);
   // docs/adr/2026-12-14-2330-the-orchestrator-works-on-one-topic-and-its-line-releases-it.md: the topic alone reads
   // thinking…, from when it was taken, or working… from its line with --keep (keptAt). Every other card reads its wait,
   // or nothing, and a New task's ask picked up reads thinking only on it.
@@ -1390,29 +1391,6 @@ function unsorted(items, e, key) {
   if (!it) return false;
   return e.kind === 'ask' ? Boolean(it.ask) : it.unfiled;
 }
-// docs/adr/2026-11-15-0730-a-new-task-is-triaged-in-one-command-before-it-is-investigated.md
-// The open work cards a card's title suggests it relates to, for its triage: each sharing two or more significant
-// words with its title, or a scope of a Conventional title (one of a comma list) when both have one, most shared words first, at most
-// CANDIDATES_SHOWN. A significant word is four letters or more, not a STOP word, with a plural or verb ending dropped.
-const CANDIDATES_SHOWN = 5;
-const STOP = new Set(['about', 'also', 'board', 'boards', 'card', 'cards', 'could', 'does', 'each', 'every', 'from', 'have', 'into', 'just',
-  'like', 'make', 'more', 'only', 'over', 'should', 'some', 'task', 'tasks', 'than', 'that', 'them', 'then', 'there', 'their', 'they',
-  'this', 'what', 'when', 'which', 'with', 'would']);
-// A Conventional title's scopes, a comma list's each, or none.
-const scopesOf = (title) => (/^[a-z]+\(([^)]+)\)!?:/i.exec(title)?.[1] ?? '').toLowerCase().split(',').map((s) => s.trim()).filter(Boolean);
-const stem = (w) => w.replace(/(?:ing|ed|es|s)$/, (end) => (w.length - end.length >= 4 ? '' : end));
-const wordsOf = (title) => new Set(String(title).replace(/^[a-z]+(\([^)]*\))?!?:/i, '').toLowerCase().split(/[^a-z0-9]+/)
-  .filter((w) => w.length >= 4 && !STOP.has(w)).map(stem));
-export function relatedCandidates(items, it) {
-  const words = wordsOf(it.title);
-  const scopes = scopesOf(it.title);
-  return items.filter((o) => o.kind === 'work' && o.key !== it.key && !closedLane(o) && !o.unsorted)
-    .map((o) => ({ o, shared: [...wordsOf(o.title)].filter((w) => words.has(w)).length, scoped: scopesOf(o.title).some((s) => scopes.includes(s)) }))
-    .filter(({ shared, scoped }) => shared >= 2 || scoped)
-    .sort((a, b) => b.shared - a.shared)
-    .slice(0, CANDIDATES_SHOWN)
-    .map(({ o }) => o);
-}
 // docs/adr/2026-12-05-0214-triage-tags-a-new-task-only-with-a-live-tag-that-obviously-fits.md
 // The tags carried by cards, archived ones (names, any case) left out, most carried first: [{name, cards}], each tag's
 // cards the open ones first, then the Done ones newest closed first, and its name as the first of them spells it.
@@ -1441,7 +1419,7 @@ function tagsLine(items, it, archived) {
 const TRIAGE_LINKS = '[--relate <keys>] [--parent <key> [--split]] [--blocked-by <keys>] [--ticket <id>]';
 const TRIAGE_SUMMARY = '--summary "<your understanding of the task>"';
 const TRIAGE = (key) => `item triage ${key} --title "<type>(<scope>): <summary>" --phase discussing|grilling|prototyping|reading|visual ${TRIAGE_SUMMARY} ${TRIAGE_LINKS}, or --fold-into <task> for a duplicate`;
-const candidatesLine = (cards) => (cards.length ? ` Likely related (check them, don't hunt): ${cards.map((c) => `${c.key} "${c.title}"`).join(', ')}.` : '');
+const candidatesLine = (key, cards) => (cards.length ? ` Likely related (check them, don't hunt): ${namedList(cards)}. ${REPLACES(key)}` : '');
 // docs/adr/2026-11-23-1800-a-task-resting-on-an-unchecked-claim-starts-a-reviewer-unasked.md: the default next step for a
 // task a builder or planner filed.
 const UNCHECKED_CLAIM = (key) => `If it rests on a claim nobody has checked (a number from a log line, a premise taken as fact), the next step is a reader brief (item_brief ${key} --kind ${READER}), before any plan or reply that rests on it.`;
@@ -1458,7 +1436,7 @@ const INTAKE_NEXT = {
 };
 // The orchestrator's wait on each card with an intake event still unsorted, on its card's waits: from
 // its oldest such event, an ask's picked up when the orchestrator last read its text (message-state.mjs textReadAt).
-function intakeWaits(items, events, { delivered, messages }, moved, archivedTags) {
+function intakeWaits(items, events, { delivered, messages }, moved, { archivedTags, cardNotes }) {
   const byKey = new Map(items.map((i) => [i.key, i]));
   const waited = new Set();
   for (const e of events) {
@@ -1469,7 +1447,7 @@ function intakeWaits(items, events, { delivered, messages }, moved, archivedTags
     const from = intakeFrom(e);
     // One an agent filed, or that has its answer and waits on its sort alone, is no act of the owner's to answer.
     const request = from !== 'agent' && ['waiting', 'working'].includes(it.ask?.state);
-    waitFirst(it, { kind: 'intake', since: String(e.ts), from, ...(request ? { request } : {}), ...(e.kind === 'ask' ? { title: it.ask.text } : {}), picked: e.kind === 'ask' ? textReadAt(messages.messages, delivered, e.id) : null, next: INTAKE_NEXT[e.kind](key, candidatesLine(relatedCandidates(items, it)) + tagsLine(items, it, archivedTags), e, it.goAhead) });
+    waitFirst(it, { kind: 'intake', since: String(e.ts), from, ...(request ? { request } : {}), ...(e.kind === 'ask' ? { title: it.ask.text } : {}), picked: e.kind === 'ask' ? textReadAt(messages.messages, delivered, e.id) : null, next: INTAKE_NEXT[e.kind](key, candidatesLine(key, relatedCandidates(items, it, cardNotes)) + tagsLine(items, it, archivedTags), e, it.goAhead) });
   }
 }
 // docs/adr/2026-11-16-1100-a-thread-entry-that-starts-a-wait-reads-waiting-until-it-clears.md
@@ -1831,12 +1809,13 @@ function orchestratorWaitsOf(it, facts, { answeredAt, questioned, startFailed, h
 // docs/adr/2026-11-04-2200-overnight-triage-suggests-your-earlier-answers.md), and the description check it carries
 // (docs/adr/2026-11-16-2100-overnight-triage-proposes-a-stale-board-description.md).
 // docs/adr/2026-12-16-1333-every-question-sits-on-a-task.md: the night's own questions go on the event's task.
-const TRIAGE_STEPS = (key) => 'merge questions across its tasks that ask the same thing (question move <id>,<id> --to <the task built first> --block <the others, in build order>); '
-  + 'where the owner\'s earlier answer on another task settles one, question add it again with suggested and question resolve the old one --note "Replaced by <new id>", never acting on it yourself; '
-  + `read Todo against itself and against merged work: link related tasks to each other, merge a clear duplicate into the newer, and ask one question per doubt on item:${key}, all in one question add`;
+const TRIAGE_STEPS = 'merge questions across its tasks that ask the same thing (question move <id>,<id> --to <the task built first> --block <the others, in build order>); '
+  + 'where the owner\'s earlier answer on another task settles one, question add it again with suggested and question resolve the old one --note "Replaced by <new id>", never acting on it yourself';
+// [The board lists the older tasks a new one may replace, at filing and each night](../docs/adr/2026-12-25-1640-the-board-lists-the-older-tasks-a-new-one-may-replace.md)
+const TODO_STEP = (key) => `read all of Todo once, by title, tags and age (board.mjs triage list): link related tasks to each other, and where two look like the same work, or one looks done, covered or out of date, open their threads and notes, with no code read and no other agent; ask about the ones those bear out on item:${key}, all in one question add, grouped where one answer settles several`;
 const DESCRIPTION_STEP = 'the board\'s description is due: board.mjs description checked when it says what the board is for, else item add "chore(board): update /<route>\'s description" --parent that task, with one question, Keep current or Use this (your text, ≤240)';
 export const triageWaitOf = (event, picked = null) => ({ key: event.id, ref: event.data.date, title: `Overnight triage ${event.data.date}`, kind: 'triage', since: event.ts, picked,
-  next: `Run the overnight triage on ${event.data.task}: ${[event.data.cards?.length && TRIAGE_STEPS(event.data.task), event.data.description && DESCRIPTION_STEP].filter(Boolean).join('; ')}; then reply: board.mjs reply ${event.id}` });
+  next: `Run the overnight triage on ${event.data.task}: ${[event.data.cards?.length && TRIAGE_STEPS, TODO_STEP(event.data.task), event.data.description && DESCRIPTION_STEP].filter(Boolean).join('; ')}; then reply with how many Todo tasks you read, what you asked about and each doubt in a line: board.mjs reply ${event.id}` });
 
 // docs/adr/2026-11-15-1200-an-event-with-no-task-waits-on-the-orchestrator-until-acted-on.md
 // The events no task holds that wait on the orchestrator until the command that acts on each runs, as orchestrator

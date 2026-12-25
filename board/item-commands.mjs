@@ -5,6 +5,7 @@ import { UsageError, intoParts, readInput, refsGiven, refsWith, titleWith } from
 import { KEY, REF, on, path, value, words } from './command-record.mjs';
 import { card, onCard, store } from './command-store.mjs';
 import { ITEM_SET, NOTES_FILE_FLAGS, refuseNotesFile } from './item-set-command.mjs';
+import { REPLACES, namedList, relatedCandidates } from './likeness.mjs';
 import { LINE_WORDS } from './line-length.mjs';
 
 const stop = () => import('./stop.mjs');
@@ -14,6 +15,14 @@ const plainText = (f) => {
   const refs = refsWith(f, [f.text]);
   return f.text === undefined ? undefined : fillRefs(f.text, refs);
 };
+
+// What item add prints of the open tasks most like the one it filed at key: nothing when none is close.
+async function likeIt(site, key) {
+  const { builtCards, cardNotesOf, liveFiles } = await import('./snapshot.mjs');
+  const cards = await builtCards(site);
+  const like = relatedCandidates([...cards.values()], cards.get(key), await cardNotesOf(await liveFiles(site)));
+  return like.length ? [`Open tasks most like it: ${namedList(like)}. ${REPLACES(key)}`] : [];
+}
 
 const IDS = '<id>,<file>/<id>';
 const REPLY_ON = value('your reply to the owner, written first on a linked card that waits on one', { value: '<text>' });
@@ -27,7 +36,7 @@ const EVENT = { ...value("the ask's event id"), name: 'event', label: 'eventId' 
 export const ITEM_COMMANDS = {
   'item set': ITEM_SET,
   'item add': {
-    says: "Files a new task, unstarted: with title, notes (or notes-from) and phase, plus parent, it files at once in that phase. Look first for a task that covers it. ask, by and parent instead file a builder's or planner's request, Triaging until item triage. Prints \"<label> added as <key>\": use that key. Its title and notes must link each task they name.",
+    says: "Files a new task, unstarted: with title, notes (or notes-from) and phase, plus parent, it files at once in that phase. Look first for a task that covers it. ask, by and parent instead file a builder's or planner's request, Triaging until item triage. Prints \"<label> added as <key>\": use that key; then the open tasks most like it, for you to say which it replaces (item replace). Its title and notes must link each task they name.",
     more: [
       'Never hand-edit the item file to add one. Refuses an id the file has. A task has no ticket unless --ticket links one or --new-ticket makes one. Without /<id> a task is keyed T-<n>, the next on the board, and a ticketed task takes its ticket\'s id (GH-<n> for issue #n).',
       'The board makes the task\'s own notes, <id>-notes.md beside its item file, read-only: "# <title>", Original task (the --from-ask words, an imported ticket\'s link, title and body, else From or Split from the --parent task, over the words it came with, or the nightly run --from-event names), Orchestrator triage holding the draft or --notes text, its title line dropped and headings one level down, and an empty Working notes.',
@@ -88,8 +97,44 @@ export const ITEM_COMMANDS = {
       if (f.notes !== undefined && f['notes-from'] !== undefined) throw new UsageError('pass --notes or --notes-from, not both');
       const added = await store.addItem(site, key, { title: f.title, notes: f.notes, notesFrom: f['notes-from'], before: f.blocks, deps: f['blocked-by'], ticket: f.ticket, newTicket: f['new-ticket'], blockedUntil: f['blocked-until'], parent: f.parent, split: f.split, size: f.size, model: f.model, phase: f.phase, state: f.state, relate: f.relate, fromAsk: f['from-ask'], fromEvent: f['from-event'], text: f.text, refs: refsGiven(f), intake: true, filed: Boolean(site), replyOn: f['reply-on'], tag: f.tag }, options);
       if (site) await store.oweInvestigation(site, added.key, { phase: f.phase, deps: f['blocked-by'], blockedUntil: f['blocked-until'], fromEvent: f['from-event'], split: f.split });
-      return added;
+      return site ? { ...added, lines: [...added.lines, ...await likeIt(site, added.key)] } : added;
     },
+  },
+  // [The board lists the older tasks a new one may replace, at filing and each night](../docs/adr/2026-12-25-1640-the-board-lists-the-older-tasks-a-new-one-may-replace.md)
+  'item replace': {
+    says: "Records that another task (with) does this one's work: links the two, says so on this one's thread with why, and lights its Done for the owner; with auto-close on it closes. Read both first and move what is worth keeping with item notes. Refuses while this one has an open question.",
+    more: "The line reads \"Replaced by <ref> \"<title>\": <why>\". A staged or ready task goes back to its conversation, so nothing builds it. One the Close switch may not close (reopened, waiting on an owner step or a release, an agent still on it) is left open for the owner's Done. with may be a Done or archived task whose work covers this one; an archived one gets no link.",
+    args: [KEY],
+    flags: {
+      with: value('the task that does its work, <file>/<id>', { value: '<file>/<id>', required: true }),
+      text: words('why it is no longer needed, one line', { required: true, to: 'owner' }),
+      'reply-on': REPLY_ON,
+      ref: REF,
+    },
+    needsSite: true,
+    writes: onCard,
+    acts: onCard,
+    said: async (site, [key], f, { closed, refusal }) => `${await card(site, key)}: replaced by ${await card(site, f.with)}, ${closed ? 'closed as Done' : `waiting for the owner's Done${refusal ? ` (${refusal})` : ''}`}`,
+    run: async (site, [key], f, options) => {
+      const refs = refsWith(f, [f.text]);
+      return (await import('./replace.mjs')).replaceItem(site, key, { by: f.with, why: f.text, refs, replyOn: f['reply-on'] }, options);
+    },
+  },
+  'item keep': {
+    says: 'Records that the owner chose to keep this task and another (with) apart, so triage list marks the pair kept, with the date, and the overnight triage asks about it no more.',
+    args: [KEY],
+    flags: { with: value('the other task, <file>/<id>', { value: '<file>/<id>', required: true }) },
+    needsSite: true,
+    writes: onCard,
+    said: async (site, [key], f) => `${await card(site, key)}: kept beside ${await card(site, f.with)}`,
+    run: async (site, [key], f) => (await import('./replace.mjs')).keepBoth(site, key, f.with),
+  },
+  'triage list': {
+    says: "Prints every Todo task on a line, oldest first: its key, title, phase, age, tags and parent, and under it the open tasks most like it and what landed since it was filed. What the overnight triage reads once for tasks that are done, covered, out of date or the same work.",
+    args: [],
+    read: true,
+    needsSite: true,
+    run: async (site) => ({ lines: await (await import('./triage-list.mjs')).triageList(site) }),
   },
   // docs/adr/2026-12-05-0040-the-board-cli-is-one-allowed-command.md
   'item split': {
