@@ -203,6 +203,7 @@ test('after an exit within the hour the next start is a new session, on a retry 
 
 test('a session that crashed within the hour is still resumed', async () => {
   setupShop();
+  write(path.join(web, 'fresh-state.json'), { shop: { session: SHOP, at: new Date().toISOString() } });
   const started = [];
   const r = await startOrchestrator('shop', { live: () => new Map(), lastTurn: () => Date.now(), run: startRun(started) });
   assert.deepEqual([r.session, r.fresh, started[0].slice(0, 2)], [SHOP, false, ['--resume', SHOP]]);

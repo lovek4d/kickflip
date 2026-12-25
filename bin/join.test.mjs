@@ -161,7 +161,7 @@ test('join --dir has the hub serve the folder with the route stripped, never a d
   assert.equal((await cli('join', '--name', 'course', '--dir', folder, '--description', 'Lessons')).status, 0);
   assert.deepEqual([manifest().course.dir, manifest().course.title, manifest().course.description], [folder, 'Course', 'Lessons']);
   const route = await cli('join', 'course', '--dir', folder);
-  assert.deepEqual([route.status, route.stderr], [2, 'kickflip: join takes no route: --name "<name>" gives the title and the route, as in kickflip join --name course\n']);
+  assert.deepEqual([route.status, route.stderr], [2, 'kickflip: join takes no route: --name "<name>" gives the title and the route, as in kickflip join --name "course"\n']);
   assert.match((await cli('join', '--name', 'course', '--dir', folder, '--title', 'Sync')).stderr, /join takes no --title/);
   assert.equal((await cli('join', '--name', '!!', '--dir', folder)).status, 2);
   assert.equal((await cli('join', '--name', 'missing', '--dir', path.join(home, 'nope'))).status, 2);
@@ -176,7 +176,6 @@ test('--watch with --session is today\'s join: the starter kit, the owner, the w
   assert.equal(out.createdFromStarter, true);
   assert.match(out.watcher, /wait-events\.mjs learn s-learn$/);
   assert.equal(out.runWatcher, "as a background Bash task (run_in_background), never with &: a detached copy takes events no one reads; relaunch it once this wake's events and waits are handled");
-  assert.equal(out.brief, undefined, 'only a session the hub started fresh gets the brief');
   const entry = manifest().learn;
   assert.deepEqual([entry.owner.session, entry.watch, entry.cmd.at(-1)], ['s-learn', ['data/events.jsonl'], path.join(state, 'sites', 'learn', 'server.mjs')]);
 
@@ -244,7 +243,8 @@ test('kickflip join in a repo makes a local board named as asked, with its GitHu
   assert.equal(r.status, 0, r.stderr);
   const entry = manifest()['my-app'];
   const [call] = claudeCalls();
-  assert.deepEqual([call.cwd, call.argv[0], call.argv.at(-1)], [repo, '--bg', "/kickflip board 'My app'\nkickflip started this session, so skip doctor."]);
+  assert.deepEqual([call.cwd, call.argv[0]], [repo, '--bg']);
+  assert.match(call.argv.at(-1), /^\/kickflip orchestrator 'My app'\nThe hub started this session as the board's orchestrator/);
   const [record] = fs.readdirSync(path.join(home, '.claude', 'sessions'));
   const { sessionId: session } = JSON.parse(fs.readFileSync(path.join(home, '.claude', 'sessions', record), 'utf8'));
   assert.deepEqual(
@@ -260,13 +260,12 @@ test('kickflip join in a repo makes a local board named as asked, with its GitHu
     ['T-2', 'chore(kickflip): build script for My app', 'todo', 'grilling', ['grill']],
     ['T-3', 'chore(repo): write the CONTEXT.md glossary and the first ADR', 'todo', 'grilling', ['grill']],
   ]);
-  assert.deepEqual(eventLog(path.join(state, 'sites', 'my-app')), [], 'no ask waits on triage');
+  assert.deepEqual(eventLog(path.join(state, 'sites', 'my-app')).map((e) => e.kind), ['ping'], 'the handshake, and no ask waiting on triage');
+  assert.ok(JSON.parse(fs.readFileSync(path.join(state, 'github-state.json'), 'utf8')).lastCheck.boards.includes('my-app'), 'the hub polled GitHub for it at once');
+  assert.equal((await (await fetch(`${base}/_hub/sidebar.json?fresh=1`)).json()).sites.find((s) => s.route === 'my-app').created, entry.created);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(claudeConfig, '.claude.json'), 'utf8')), { theme: 'dark', projects: { [repo]: { hasTrustDialogAccepted: true } } });
-  assert.equal(r.stdout, `Made My app at https://mac.tail.ts.net/my-app/, working in ${repo} (owner/my-app).\nIts session is starting in the background, and joins the board shortly.\n`);
+  assert.equal(r.stdout, `Made My app at https://mac.tail.ts.net/my-app/, working in ${repo} (owner/my-app).\nIts orchestrator is starting in the background; kickflip attach my-app opens it.\n`);
 
-  const rejoin = await cliIn(repo, ['join', '--name', 'My app', '--session', session]);
-  assert.equal(rejoin.status, 0, rejoin.stderr);
-  assert.deepEqual([manifest()['my-app'].local, manifest()['my-app'].github, manifest()['my-app'].owner.repo], [true, 'owner/my-app', repo]);
   const again = await cliIn(repo, ['join']);
   assert.deepEqual([again.status, again.stdout], [1, 'This folder already has a board: My app (/my-app).\n']);
   assert.match(again.stderr, /Run kickflip join in a terminal to restart its session/);
@@ -352,7 +351,84 @@ test('kickflip join in a repo with no origin makes a board with no GitHub repo a
   assert.deepEqual(['hub' in entry, entry.local, entry.github, entry.branch, entry.owner.repo], [false, true, undefined, 'main', repo]);
   const [start, ...more] = claudeCalls().slice(before);
   assert.deepEqual([start.argv[0], start.cwd, more], ['--bg', repo, []]);
-  assert.ok(start.argv.at(-1).startsWith("/kickflip board 'Second'\n"), start.argv.at(-1));
+  assert.ok(start.argv.at(-1).startsWith("/kickflip orchestrator 'Second'\n"), start.argv.at(-1));
+});
+
+// [Only the hub starts a board's orchestrator](../docs/adr/2026-12-25-1300-only-the-hub-starts-a-boards-orchestrator.md)
+// The boards titled so, exported from a hub of their own, each on a GitHub repo of its name, and imported here, where
+// none has a folder. → the line import printed for each
+async function importBoards(...titles) {
+  const old = path.join(home, `old-${titles.length}-${titles[0].replaceAll(' ', '-')}`);
+  const kf = path.join(old, '.claude', 'kickflip');
+  const lines = [];
+  const sites = {};
+  for (const title of titles) {
+    const route = title.toLowerCase().replaceAll(' ', '-');
+    const dir = path.join(kf, 'sites', route);
+    fs.mkdirSync(path.join(dir, 'data'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'board.json'), JSON.stringify({ title, items: 'data/items.json', home: old }));
+    fs.writeFileSync(path.join(dir, 'data', 'items.json'), JSON.stringify({ items: [{ id: 'T-9', title: 'Kept', lane: 'todo' }] }));
+    sites[route] = { dir, port: 1, cmd: [process.execPath, path.join(ROOT, 'board', 'server.mjs'), dir], title, github: `owner/${route}`, branch: 'trunk', owner: { session: 's-old', label: title, repo: path.join(old, 'repo') } };
+  }
+  fs.writeFileSync(path.join(kf, 'manifest.json'), JSON.stringify({ sites }));
+  for (const route of Object.keys(sites)) {
+    const file = path.join(old, `${route}.tgz`);
+    const exported = await cliIn(old, ['export', route, '--out', file], { HOME: old, KICKFLIP_HUB_PORT: '1' });
+    assert.equal(exported.status, 0, exported.stderr);
+    const imported = await cli('import', file);
+    assert.equal(imported.status, 0, imported.stderr);
+    lines.push(imported.json().join);
+  }
+  return lines;
+}
+// A clone of owner/<name> on trunk, with a commit.
+function cloneOf(name) {
+  const repo = gitRepo(name, `https://github.com/owner/${name}.git`);
+  git(repo, 'checkout', '--quiet', '-b', 'trunk');
+  git(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '--quiet', '--allow-empty', '-m', 'first');
+  return repo;
+}
+
+test('an imported board takes the clone kickflip join runs in, by the line import prints or with no name, and the hub starts one orchestrator there', async () => {
+  const lines = await importBoards('Moved shop', 'Other shop');
+  assert.deepEqual(lines, ["kickflip join --name 'Moved shop'", "kickflip join --name 'Other shop'"]);
+  for (const [route, args] of /** @type {[string, string[]][]} */ ([['moved-shop', ['--name', 'Moved shop']], ['other-shop', []]])) {
+    assert.equal(manifest()[route].owner?.repo, undefined);
+    const repo = cloneOf(route);
+    const before = claudeCalls().length;
+    const r = await cliIn(repo, ['join', ...args]);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, new RegExp(`\\(/${route}\\) is working in its own worktree of ${repo} now, at .*\\nIts orchestrator is starting in the background; kickflip attach ${route} opens it\\.\\n$`));
+    const site = manifest()[route];
+    const base = path.join(state, 'bases', route);
+    assert.deepEqual(site.base, { path: base, branch: `kickflip/base/${route}`, copy: repo, folder: true });
+    assert.deepEqual([site.branch, site.local, site.github, site.owner.repo], ['trunk', undefined, `owner/${route}`, base], 'it keeps its branch and how it lands');
+    const [start, ...more] = claudeCalls().slice(before);
+    assert.deepEqual([start.argv[0], start.cwd, more], ['--bg', base, []]);
+    const records = fs.readdirSync(path.join(home, '.claude', 'sessions')).map((f) => JSON.parse(fs.readFileSync(path.join(home, '.claude', 'sessions', f), 'utf8')).sessionId);
+    assert.ok(records.includes(site.owner.session));
+    assert.equal(JSON.parse(fs.readFileSync(path.join(site.dir, 'board.json'), 'utf8')).home, home, 'it is this HOME’s board, so it builds and lands here');
+    assert.deepEqual(onboardingOf(route).map((it) => it.title), ['Kept']);
+  }
+});
+
+test('an imported board refuses a clone of another repo and one without its branch, changing nothing, and a board with a folder takes no other', async () => {
+  await importBoards('Strict shop');
+  const before = manifest()['strict-shop'];
+  const started = claudeCalls().length;
+  const join = (repo, name = 'Strict shop') => cliIn(repo, ['join', '--name', name]);
+  const wrong = await join(cloneOf('elsewhere'));
+  assert.equal(wrong.status, 2);
+  assert.match(wrong.stderr, /works on owner\/strict-shop, and this folder's origin is owner\/elsewhere; run kickflip join --name 'Strict shop' in a clone of its repo/);
+  const branchless = gitRepo('strict-shop', 'https://github.com/owner/strict-shop.git');
+  git(branchless, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '--quiet', '--allow-empty', '-m', 'first');
+  const missing = await join(branchless);
+  assert.equal(missing.status, 2);
+  assert.match(missing.stderr, /works on the branch trunk, which this folder doesn't have/);
+  assert.deepEqual(manifest()['strict-shop'], before);
+  const taken = await join(cloneOf('third'), 'Moved shop');
+  assert.deepEqual([taken.status, taken.stderr], [2, 'kickflip: /moved-shop is taken; pick another name.\n']);
+  assert.equal(claudeCalls().length, started);
 });
 
 // docs/adr/2026-11-16-2000-board-settings-edits-the-boards-description.md
@@ -365,13 +441,4 @@ test('kickflip join --description records new-board and when, and a rejoin with 
   const again = await cliIn(home, ['join', '--name', 'Described', '--session', 's-described', '--description', 'Sells shoes']);
   assert.equal(again.status, 0, again.stderr);
   assert.equal(manifest().described.description_at, at);
-});
-
-// docs/adr/2026-11-17-2330-an-idle-orchestrator-restarts-fresh-once-its-prompt-cache-lapses.md
-test('a join by the session the hub started fresh prints the board brief to read', async () => {
-  fs.writeFileSync(path.join(state, 'fresh-state.json'), JSON.stringify({ briefed: { session: 's-briefed', at: new Date().toISOString() } }));
-  const r = await cli('join', '--name', 'briefed', '--session', 's-briefed', '--watch');
-  assert.equal(r.status, 0, r.stderr);
-  assert.equal(r.json().brief, 'kickflip board --site briefed brief');
-  fs.rmSync(path.join(state, 'fresh-state.json'));
 });

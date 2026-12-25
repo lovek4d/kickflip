@@ -8,10 +8,9 @@ import { fileURLToPath } from 'node:url';
 import { ICON_KEYS } from '../hub/icons.mjs';
 import { liveSessions } from '../hub/live.mjs';
 import { isBoardSite, writeManifest } from '../hub/boards.mjs';
-import { currentRoute, joinName, routeFromName, routeRecord, validRoute } from '../hub/routes.mjs';
+import { currentRoute, routeFromName, routeRecord, validRoute } from '../hub/routes.mjs';
 import { askStop, auditUpdate, dropStopAsk } from '../hub/hub-runs.mjs';
 import { connects, freePort as findPort } from '../hub/board-site.mjs';
-import { joinHandshake, setUpBoard } from '../hub/board-join.mjs';
 import { ageOf } from './age-of.mjs';
 import { uninstallStatusLine, nodeBin, watcherCommand, installPrefix, offerBoardCliRule } from './install.mjs';
 import { chooseInstall, ghLogin, initFork, ensureForkBoard, runningCheckout, BOARD_BY_CALLER, switchToBase, dropForkLink } from './fork.mjs';
@@ -118,7 +117,7 @@ async function hubStatus() {
 const isFolder = (dir) => { try { return fs.statSync(dir).isDirectory(); } catch { return false; } };
 
 // --name gives a join its title and its route, the name hyphenated (../hub/routes.mjs routeFromName). A name that is
-// the route itself keeps the existing site's title, so a board whose title hyphenates elsewhere rejoins by its route
+// the route itself keeps the existing site's title, so a page whose title hyphenates elsewhere rejoins by its route
 // (../hub/routes.mjs joinName). → {route, title}
 function named(existing = (route) => undefined) {
   if (typeof args.name !== 'string' || !args.name.trim()) fail('join needs --name "<name>": the board or page name, which gives its route', 2);
@@ -129,27 +128,14 @@ function named(existing = (route) => undefined) {
   if (now !== route) fail(`/${route} is /${now} now; use --name "${now}"`, 2);
   return { route, title: (name === route && existing(route)?.title) || name };
 }
-// board and page take the name as their one word, which join reads as --name.
-function takeName(command) {
-  if (args.name !== undefined) fail(`${command} takes the name as its first word, not --name: kickflip ${command} <name>`, 2);
-  if (args._.length !== 1) fail(`${command} needs one name, which gives its route: kickflip ${command} <name>`, 2);
-  args.name = args._.shift();
-}
+// [Only the hub starts a board's orchestrator](../docs/adr/2026-12-25-1300-only-the-hub-starts-a-boards-orchestrator.md)
+const HUB_STARTS = "only the hub starts a board's orchestrator";
 
-// A background session for the board at route (../hub/sessions.mjs startSession), recorded as its owner.
-// → startSession's result
-async function startRecorded(route, options) {
-  const { startSession, withSessionLock } = await sessionsModule();
-  return withSessionLock(route, async () => {
-    const r = await sessionCall(() => startSession(route, { manifest: readManifest(), ...options }));
-    await withLock(async () => {
-      const m = readManifest();
-      const owner = { session: r.session, label: r.name, since: new Date().toISOString(), repo: r.repo };
-      Object.assign(routeRecord(m.sites, route), { owner, updated: owner.since });
-      await writeManifest(m);
-    });
-    return r;
-  });
+// The hub's one start of a board's orchestrator (../hub/sessions.mjs startOrchestrator), with the poll a new board's
+// GitHub link passes on. One the hub started meanwhile will do.
+async function start(route) {
+  const { startOrchestrator } = await sessionsModule();
+  await sessionCall(() => startOrchestrator(route, { poll: pollFor }).catch((e) => { if (e.reason !== 'live') throw e; }));
 }
 
 const canAsk = () => Boolean(process.stdin.isTTY && process.stdout.isTTY);
@@ -169,7 +155,7 @@ async function forkHostBoard() {
   catch (e) { fail(e.message); }
 }
 // What ./join-folder.mjs takes of the CLI.
-const joinIo = { args, ask, canAsk, out, fail, Exit, hubStatus, hubPort: HUB_PORT, readManifest, withLock, freePort, siteUrl, startRecorded };
+const joinIo = { args, ask, canAsk, out, fail, Exit, hubStatus, hubPort: HUB_PORT, readManifest, withLock, freePort, siteUrl, start };
 
 // Restarts the hub through its service, failing with `what` and the command to run by hand when it doesn't. why is the
 // stop's in the hub's audit, left for the SIGTERM the service sends it (../hub/hub-runs.mjs askStop).
@@ -181,12 +167,8 @@ function restartHub(what, why) {
   out('restarted the hub');
 }
 
-const shellQuote = (s) => (/^[\w@%+=:,./-]+$/.test(s) ? s : `'${String(s).replace(/'/g, `'\\''`)}'`);
 // What ./export.mjs takes of the CLI.
-const exportIo = {
-  fail, readManifest, withLock, freePort,
-  joinLine: (route, title, label) => `kickflip board ${shellQuote(joinName(route, title))} --session <this session's id>${label ? ` --label ${shellQuote(label)}` : ''} --force`,
-};
+const exportIo = { fail, readManifest, withLock, freePort };
 
 // A plain page (docs/adr/2026-11-01-1446-a-page-joins-without-a-session.md): the entry has no owner, watch or filter, so no session
 // is woken, nothing is watched and the hub never asks it for needs.
@@ -252,23 +234,25 @@ const commands = {
   },
 
   async join() {
-    if (args._.length) fail(`join takes no route: --name "<name>" gives the title and the route, as in kickflip join --name ${shellQuote(args._[0])}`, 2);
+    if (args._.length) fail(`join takes no route: --name "<name>" gives the title and the route, as in kickflip join --name "${args._[0]}"`, 2);
     if (args.title !== undefined) fail('join takes no --title: --name "<name>" gives the title and the route', 2);
     if (args.hub) fail('join takes no --hub: no board is the hub board, and kickflip attach <board> opens any board\'s orchestrator', 2);
+    if (args.template !== undefined) fail(`join takes no --template: ${HUB_STARTS}, and kickflip join in a repo's folder makes a board`, 2);
     if (!args.session) {
       const page = ['port', 'dir', 'cmd'].some((k) => args[k] !== undefined);
-      const watched = ['watch', 'template', 'filter', 'label', 'repo', 'force', 'items'].find((k) => args[k] !== undefined);
+      const watched = ['watch', 'filter', 'label', 'repo', 'force'].find((k) => args[k] !== undefined);
       if (watched) fail(`--${watched} needs --session <id> (this session's id)`, 2);
       return page ? joinPage() : (await import('./join-folder.mjs')).joinFolder(joinIo);
     }
     const { route, title } = named((r) => routeRecord(readManifest().sites, r));
-    if (args.template && args.template !== 'board') fail('--template takes "board"', 2);
     checkLook();
+    const cmd = args.cmd === undefined ? undefined : JSON.parse(args.cmd);
     const result = await withLock(async () => {
       const m = readManifest();
       if (routeRecord(m.closed, route)) fail(`/${route} is closed; reopen it in Hub settings`, 2);
       const now = new Date().toISOString();
       const existing = routeRecord(m.sites, route);
+      if (isBoardSite(existing) || isBoardSite({ dir: '', cmd })) fail(`/${route} is a board: ${HUB_STARTS}, and no session joins as one. kickflip attach ${route} opens it`, 2);
       if (existing?.owner?.session && existing.owner.session !== args.session && !args.force) {
         out({ error: 'owned', route, owner: existing.owner, hint: 'ask the user, then rerun with --force to take it over' });
         throw new Exit('', 3);
@@ -277,7 +261,7 @@ const commands = {
       let created = false;
       // A new page given --dir and no server is its folder's files, which the hub serves, with this session as its owner
       // (a New course's page, ../hub/new-course.mjs).
-      const files = !existing && args.template !== 'board' && args.dir !== undefined && args.cmd === undefined && args.port === undefined;
+      const files = !existing && args.dir !== undefined && !cmd && args.port === undefined;
       if (files) {
         site.dir = path.resolve(args.dir);
         if (!isFolder(site.dir)) fail(`--dir ${site.dir} is not a folder`, 2);
@@ -285,23 +269,18 @@ const commands = {
       } else if (!existing) {
         site.dir = path.resolve(args.dir || path.join(HOME, 'sites', route));
         const empty = !fs.existsSync(site.dir) || fs.readdirSync(site.dir).length === 0;
-        if (empty && !args.cmd && !args.template) {
+        if (empty && !cmd) {
           fs.cpSync(path.join(SKILL, 'starter'), site.dir, { recursive: true });
           created = true;
         }
         site.port = args.port ? Number(args.port) : await freePort(m);
-        site.cmd = args.cmd ? JSON.parse(args.cmd) : [nodeBin(), path.join(site.dir, 'server.mjs')];
+        site.cmd = cmd ?? [nodeBin(), path.join(site.dir, 'server.mjs')];
         site.watch = ['data/events.jsonl'];
         site.created = now;
       }
       if (args.dir && existing) site.dir = path.resolve(args.dir);
       if (args.port && existing) site.port = Number(args.port);
-      if (args.cmd && existing) site.cmd = JSON.parse(args.cmd);
-      if (args.template === 'board') {
-        const repo = args.repo ? path.resolve(args.repo) : liveSessions()?.get(args.session)?.cwd || process.cwd();
-        site.cmd = await setUpBoard(site, { title, items: args.items, repo });
-        created = !existing;
-      }
+      if (cmd && existing) site.cmd = cmd;
       site.title = title;
       if (args.description && args.description !== site.description) Object.assign(site, { description: args.description, description_source: 'new-board', description_at: new Date().toISOString() });
       if (typeof args.watch === 'string') site.watch = args.watch.split(',').map((s) => s.trim()).filter(Boolean);
@@ -311,13 +290,10 @@ const commands = {
       const started = routeRecord(m.starting, route)?.session === args.session ? routeRecord(m.starting, route) : null;
       const same = existing?.owner?.session === args.session ? existing.owner : null;
       const kept = same || started || previous;
-      // An owner record's model, a board's old orchestrator model, is dropped: every board's session runs on Hub
-      // settings' Orchestrators (docs/adr/2026-11-18-0800-models-and-land-tests-are-hub-settings-only.md).
-      const { model: _, ...owner } = same || { session: args.session, since: now };
       site.owner = {
-        ...owner,
+        ...(same || { session: args.session, since: now }),
         label: args.label || kept?.label || '',
-        repo: args.repo ? path.resolve(args.repo) : ((site.github || site.remote) && kept?.repo) || liveSessions()?.get(args.session)?.cwd || kept?.repo || process.cwd(),
+        repo: args.repo ? path.resolve(args.repo) : liveSessions()?.get(args.session)?.cwd || kept?.repo || process.cwd(),
       };
       const landing = routeRecord(m.starting, route);
       if (landing) m.starting[route] = { ...landing, joined_at: landing.joined_at || now };
@@ -327,53 +303,29 @@ const commands = {
       return { route, created, previousOwner: previous, site };
     });
     const hub = await hubStatus();
-    // A session that already answered this board's ping has proved its links; a new board or owner tests them.
-    let handshake;
-    let poll;
-    if (args.template === 'board') {
-      handshake = await joinHandshake(route, result.site, args.session, { manifest: readManifest() }).catch((e) => fail(e.message, 2));
-      poll = hub ? await pollFor(route) : 'not run (the hub is not running)';
-    }
-    // docs/adr/2026-11-17-2330-an-idle-orchestrator-restarts-fresh-once-its-prompt-cache-lapses.md: a session the hub
-    // started fresh reads the board's brief after it joins.
-    const fresh = (await sessionsModule()).freshFor(route, args.session);
     out({
       route, url: siteUrl(route), dir: result.site.dir, port: result.site.port, owner: result.site.owner,
-      ...(fresh ? { brief: `kickflip board --site ${route} brief` } : {}),
       createdFromStarter: result.created, previousOwner: result.previousOwner,
       log: path.join(LOGS, route + '.log'),
       watcher: watcherCommand(route, args.session, SKILL),
       runWatcher: "as a background Bash task (run_in_background), never with &: a detached copy takes events no one reads; relaunch it once this wake's events and waits are handled",
       hub: hub ? 'running' : 'NOT running: run `kickflip doctor --fix`',
-      ...(handshake ? { handshake } : {}),
-      ...(poll ? { poll } : {}),
     });
   },
 
-  // docs/adr/2026-11-15-0014-kickflip-is-handoff-page-and-board.md: the skill's entry points, over join and the router.
+  // docs/adr/2026-11-15-0014-kickflip-is-handoff-page-and-board.md: the skill's entry points, board, page and handoff.
   // `board --site <route>`, the board CLI, never reaches here: ./kickflip.mjs runs it.
-  async board() {
-    takeName('board');
-    if (!args.session) fail("board needs --session <id> (this session's id)", 2);
-    if (args.template !== undefined) fail('board takes no --template: it always joins a board', 2);
-    const { route } = named();
-    const site = routeRecord(readManifest().sites, route);
-    if (site && !isBoardSite(site)) fail(`/${route} is a page; kickflip page ${route} rejoins it`, 2);
-    args.template = 'board';
-    args.watch ??= true;
-    // A new board starts on its own cards, as New board does; a rejoin keeps its board.json's items.
-    if (!site) args.items ??= 'data/items.json';
-    return commands.join();
-  },
+  async board() { (await import('./board-entry.mjs')).sayBoard({ args, fail, out, readManifest }); },
 
   async page() {
-    takeName('page');
-    if (args.template !== undefined) fail('page takes no --template; kickflip board <name> joins a board', 2);
+    if (args.name !== undefined) fail('page takes the name as its first word, not --name: kickflip page <name>', 2);
+    if (args._.length !== 1) fail('page needs one name, which gives its route: kickflip page <name>', 2);
+    args.name = args._.shift();
     if (!args.session && !['port', 'dir', 'cmd'].some((k) => args[k] !== undefined)) {
       fail('page needs --port <n> or --dir <folder> for a plain page, or --session <id> for a page this session answers', 2);
     }
     const { route } = named();
-    if (isBoardSite(routeRecord(readManifest().sites, route) || {})) fail(`/${route} is a board; kickflip board ${route} joins it`, 2);
+    if (isBoardSite(routeRecord(readManifest().sites, route) || {})) fail(`/${route} is a board; kickflip board ${route} says how to open it`, 2);
     if (args.session) args.watch ??= true;
     return commands.join();
   },

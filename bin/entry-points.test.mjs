@@ -1,5 +1,5 @@
 // The skill's entry points as CLI commands: kickflip board, page and handoff, each over join or the router's queue.
-import { home, web, write } from '../hub/hub-fixture.mjs';
+import { home, placeBoard, web, write } from '../hub/hub-fixture.mjs';
 import { eventLog } from '../shared/test-helpers.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -17,33 +17,54 @@ const cli = (...args) => {
 };
 const ok = (r) => { assert.equal(r.status, 0, r.stderr); return r.json(); };
 const manifest = () => JSON.parse(fs.readFileSync(path.join(web, 'manifest.json'), 'utf8'));
-const boardJson = (route) => JSON.parse(fs.readFileSync(path.join(web, 'sites', route, 'board.json'), 'utf8'));
 
-test('kickflip board joins a board as the session with its watcher, on its own cards when new, keeping a rejoined board\'s items', () => {
-  const r = ok(cli('board', 'Shop front', '--session', 's-shop', '--label', 'shop'));
-  const site = manifest().sites['shop-front'];
-  assert.deepEqual([r.route, site.title, site.owner.session, site.owner.label, site.watch], ['shop-front', 'Shop front', 's-shop', 'shop', ['data/events.jsonl']]);
-  assert.match(site.cmd[1], /board[/\\]server\.mjs$/);
-  assert.match(r.watcher, /wait-events\.mjs shop-front/);
-  assert.deepEqual([boardJson('shop-front').title, boardJson('shop-front').items], ['Shop front', 'data/items.json']);
-  const cfg = path.join(web, 'sites', 'shop-front', 'board.json');
-  fs.writeFileSync(cfg, JSON.stringify({ ...boardJson('shop-front'), items: 'waves' }));
-  ok(cli('board', 'shop-front', '--session', 's-shop'));
-  assert.deepEqual([boardJson('shop-front').title, boardJson('shop-front').items], ['Shop front', 'waves']);
+// [Only the hub starts a board's orchestrator](../docs/adr/2026-12-25-1300-only-the-hub-starts-a-boards-orchestrator.md)
+test('kickflip board says how to open a board\'s orchestrator and send it work, and how to make one in a repo that has none, and changes nothing', async () => {
+  await placeBoard('Shop front', { session: 's-shop' });
+  ok(cli('page', 'notes-dir', '--dir', home));
+  const m = manifest();
+  write(path.join(web, 'manifest.json'), { ...m, closed: { attic: { site: m.sites['shop-front'] } } });
+  const repo = path.join(home, 'boardless');
+  fs.mkdirSync(repo);
+  assert.equal(spawnSync('git', ['-C', repo, 'init', '--quiet']).status, 0);
+  const before = manifest();
+  const board = (args, /** @type {{cwd?: string, session?: string}} */ { cwd = home, session = '' } = {}) => spawnSync(process.execPath, [CLI, 'board', ...args], { cwd, env: { ...process.env, KICKFLIP_HUB_PORT: '1', CLAUDE_CODE_SESSION_ID: session }, encoding: 'utf8' });
+  for (const name of ['shop-front', 'Shop front']) {
+    const r = board([name], { session: 's-other' });
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /^Shop front \(\/shop-front\) has an orchestrator of its own/);
+    assert.match(r.stdout, /kickflip attach shop-front$/m);
+    assert.match(r.stdout, /\/kickflip handoff shop-front$/m);
+  }
+  assert.match(board(['shop-front'], { session: 's-shop' }).stdout, /^This session is the orchestrator of .*wait-events\.mjs shop-front s-shop$/m);
+  assert.match(board([], { cwd: repo }).stdout, /has no board.*kickflip join --name "<Board name>"$/m);
+  assert.match(board(['New shop'], { cwd: repo }).stdout, /^No board is named New shop\.\n.*kickflip join --name 'New shop'$/m);
+  assert.match(board(['nowhere']).stdout, /Shop front \(\/shop-front\)/);
+  for (const [args, said] of /** @type {[string[], RegExp][]} */ ([
+    ...['--session', '--label'].map((flag) => [['shop-front', flag, 's-x'], new RegExp(`board takes no ${flag}: only the hub starts`)]),
+    [['shop-front', '--force'], /board takes no --force/],
+    [['notes-dir'], /\/notes-dir is a page/], [['attic'], /\/attic is closed/],
+  ])) {
+    const r = board(args, { session: 's-x' });
+    assert.deepEqual([r.status, r.stdout], [2, ''], args.join(' '));
+    assert.match(r.stderr, said);
+  }
+  assert.deepEqual(manifest(), before);
 });
 
-test('kickflip board needs the session and a name, and refuses a route a page holds', () => {
-  assert.equal(cli('board', 'Lonely').status, 2);
-  assert.equal(cli('board', '--session', 's-x').status, 2);
-  ok(cli('page', 'notes-dir', '--dir', home));
-  const r = cli('board', 'notes-dir', '--session', 's-x');
-  assert.equal(r.status, 2);
-  assert.match(r.stderr, /\/notes-dir is a page/);
+test('join takes no session onto a board, whatever its flags', () => {
+  const before = manifest();
+  for (const args of [['--name', 'shop-front'], ['--name', 'shop-front', '--force'], ['--name', 'shop-front', '--label', 'x', '--watch'], ['--name', 'Brand new', '--template', 'board'], ['--name', 'Brand new', '--cmd', JSON.stringify(before.sites['shop-front'].cmd)]]) {
+    const r = cli('join', ...args, '--session', 's-x');
+    assert.equal(r.status, 2, args.join(' '));
+    assert.match(r.stderr, /only the hub starts a board's orchestrator/);
+  }
+  assert.deepEqual(manifest(), before);
 });
 
 // docs/adr/2026-12-05-0040-the-board-cli-is-one-allowed-command.md
-test('kickflip board --site <route> is the board CLI: it runs the command and keeps its exit code', () => {
-  ok(cli('board', 'Cli shop', '--session', 's-cli'));
+test('kickflip board --site <route> is the board CLI: it runs the command and keeps its exit code', async () => {
+  await placeBoard('Cli shop');
   const r = cli('board', '--site', 'cli-shop', 'settings');
   assert.equal(r.status, 0, r.stderr);
   assert.equal(typeof r.json().auto_merge, 'boolean');
@@ -56,8 +77,8 @@ test('kickflip board --site <route> is the board CLI: it runs the command and ke
 });
 
 // docs/adr/2026-12-09-2100-the-board-cli-loads-only-what-its-command-runs.md
-test('kickflip board --site loads only what its command runs, with the compile cache on: --help, waits and settings skip the render check, the store and kickflip\'s own commands', () => {
-  ok(cli('board', 'Lean shop', '--session', 's-lean'));
+test('kickflip board --site loads only what its command runs, with the compile cache on: --help, waits and settings skip the render check, the store and kickflip\'s own commands', async () => {
+  await placeBoard('Lean shop');
   // A preload that records every module the call loads, and the compile cache's folder, on stderr's last line.
   const record = "import module from 'node:module'; const loaded = [];"
     + 'module.registerHooks({ load(url, context, next) { loaded.push(url); return next(url, context); } });'
@@ -78,8 +99,8 @@ test('kickflip board --site loads only what its command runs, with the compile c
   }
 });
 
-test('kickflip board --site runs slack owed, which loads the hub\'s Slack sends when it runs', () => {
-  ok(cli('board', 'Owed shop', '--session', 's-owed'));
+test('kickflip board --site runs slack owed, which loads the hub\'s Slack sends when it runs', async () => {
+  await placeBoard('Owed shop');
   const r = cli('board', '--site', 'owed-shop', 'slack', 'owed');
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.stdout, '');

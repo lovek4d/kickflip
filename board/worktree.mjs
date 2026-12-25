@@ -267,7 +267,7 @@ export function builderRepo(site, { repo, id, manifest = readManifest() } = {}) 
     return { repo: folder, base: 'main', remote: false, lands: { dir: folder, branch: 'main' } };
   }
   const chosen = boardRepo(board.route, manifest);
-  const folder = repo ?? (chosen.copy || chosen.repo || fail(`/${board.route} has no folder recorded for its session; rejoin it from its repo folder`));
+  const folder = repo ?? (chosen.copy || chosen.repo || fail(`/${board.route} has no folder recorded; run kickflip join in a clone of its repo`));
   const { prs } = settingsOf(readJSON(path.join(board.dir, 'board.json'), {}), chosen);
   const remote = !chosen.local || prs;
   const own = remote && id ? board.files.flatMap(({ itemFile }) => itemFile.items).find((it) => it?.id === id)?.base : null;

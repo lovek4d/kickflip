@@ -58,7 +58,7 @@ Open that address on your phone, and add it to your home screen to get push noti
 - `kickflip url`: print the hub's address
 - `kickflip tailnet on | off | status`: put the hub on your tailnet, take it off, or say which
 - `kickflip doctor`: check what is set up, `--fix` repairs it
-- `kickflip join`: add this folder as a board
+- `kickflip join`: add this folder as a board, or give an imported board this folder
 - `kickflip sessions`: list each board's session
 - `kickflip attach [board]`: open a board's session in this terminal, starting it first when none runs
 - `kickflip restart [route]` / `logs <route>`: restart a site (the hub with no route) or read its log

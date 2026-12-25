@@ -111,8 +111,8 @@ test('export --hub zips the manifest, settings, integrations and each board\'s o
   const inZip = Object.fromEntries(unzipFiles(fs.readFileSync(file)).map((f) => [f.name, f.data.toString('utf8')]));
   assert.deepEqual(JSON.parse(inZip['kickflip-hub/manifest.json']), {
     sites: {
-      alpha: { title: 'Alpha', created: '2026-11-01T00:00:00Z', watch: ['data/events.jsonl'], github: 'o/alpha', branch: 'main', owner: { label: 's-a label' } },
-      beta: { title: 'Beta', created: '2026-11-02T00:00:00Z', github: 'o/beta', owner: { label: 's-b label' } },
+      alpha: { title: 'Alpha', created: '2026-11-01T00:00:00Z', watch: ['data/events.jsonl'], github: 'o/alpha', branch: 'main' },
+      beta: { title: 'Beta', created: '2026-11-02T00:00:00Z', github: 'o/beta' },
     },
   });
   assert.ok(!Object.values(inZip).some((text) => text === 'secret'));
@@ -154,7 +154,7 @@ test('import of a hub zip adds each board with this host\'s folder and port, the
   assert.deepEqual(imported, {
     boards: ['alpha', 'beta'].map((route) => ({
       route, dir: kf(other, 'sites', route), port: m.sites[route].port,
-      join: `kickflip board ${m.sites[route].title} --session <this session's id> --label 's-${route[0]} label' --force`,
+      join: `kickflip join --name ${m.sites[route].title}`,
     })),
     settings: ['rules', 'codexShare', 'keep_awake'],
     integrations: true,

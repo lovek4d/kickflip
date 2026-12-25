@@ -156,7 +156,7 @@ test('a rename moves a running board to its new route, stopping its session for 
   assert.deepEqual(await check('Shop'), { title: 'Store', name: 'Shop', to: 'shop', problem: null, refused: null });
   assert.deepEqual(await check('Other'), { title: 'Store', name: 'Other', to: 'other', problem: '/other is taken; pick another name.', refused: null });
   assert.equal((await fetch(`${hub.base}/_hub/rename-board/nothing?name=x`)).status, 404);
-  await assert.rejects(cli('board', 'Shop', '--session', id), { code: 2, stderr: /\/shop is \/store now; use --name "store"/ });
+  assert.match((await cli('board', 'Shop')).stdout, /kickflip attach store$/m, 'kickflip board follows the rename');
   assert.deepEqual((await blockerList(site('other'), 'cards', 'shop:cards/T-1')).list, ['store:cards/T-1']);
 });
 

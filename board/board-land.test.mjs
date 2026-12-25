@@ -95,7 +95,7 @@ test("a local board, or one with no GitHub repo or git remote, branches from its
 
   setOrch({});
   const none = await board('--site', 'orch', 'builder', 'start', 'w/A1', '--worktree');
-  assert.deepEqual([none.code, none.err], [1, '/orch has no folder recorded for its session; rejoin it from its repo folder\n']);
+  assert.deepEqual([none.code, none.err], [1, '/orch has no folder recorded; run kickflip join in a clone of its repo\n']);
 
   setOrch({ owner: { repo: project } });
   fs.rmSync(at('waves', 'w', 'agents'), { recursive: true });

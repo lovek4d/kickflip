@@ -23,7 +23,7 @@ The folder a board works in: its own git worktree of the **board repo**'s one co
 _Avoid_: shared checkout
 
 **Local board**:
-A board whose builders branch from its repo's local `main` and land there: a board `kickflip join` made, marked `local: true`, on the folder it ran in; and a board with neither a GitHub repo nor a plain git remote, on its session's folder (`hub/boards.mjs` `buildsLocally`). It works in its own **base worktree** of the folder, and any number of them may use one folder. New's Folder on this Mac makes one on a folder in home, offering to make it a git repo first ([a New board can anchor on a folder on this Mac](docs/adr/2026-11-18-0724-a-new-board-can-anchor-on-a-folder-on-this-mac.md)). Bare `kickflip join`, run in a git repo's folder, asks for the board name, records the folder's GitHub origin and branch, marks the folder trusted for Claude Code and starts the board's session in the background ([kickflip join adds the current repository as a board](docs/adr/2026-11-03-0248-kickflip-join-adds-the-current-repository-as-a-board.md), [every board runs in the background, the hub board too](docs/adr/2026-12-18-1130-every-board-runs-in-the-background-the-hub-board-too.md)).
+A board whose builders branch from its repo's local `main` and land there: a board `kickflip join` made, marked `local: true`, on the folder it ran in; and a board with neither a GitHub repo nor a plain git remote, on its session's folder (`hub/boards.mjs` `buildsLocally`). It works in its own **base worktree** of the folder, and any number of them may use one folder. New's Folder on this Mac makes one on a folder in home, offering to make it a git repo first ([a New board can anchor on a folder on this Mac](docs/adr/2026-11-18-0724-a-new-board-can-anchor-on-a-folder-on-this-mac.md)). Bare `kickflip join`, run in a git repo's folder, asks for the board name, records the folder's GitHub origin and branch, marks the folder trusted for Claude Code and starts the board's session in the background; an imported board, which has no folder yet, takes the folder instead ([kickflip join adds the current repository as a board](docs/adr/2026-11-03-0248-kickflip-join-adds-the-current-repository-as-a-board.md), [every board runs in the background, the hub board too](docs/adr/2026-12-18-1130-every-board-runs-in-the-background-the-hub-board-too.md)).
 _Avoid_: joined board, folder board
 
 **Hub**:
@@ -169,7 +169,7 @@ Eight digits that sign in one device within 60 seconds, from `kickflip link` or 
 _Avoid_: code, OTP, sign-in link
 
 **Board session**:
-A board's owning session as the manifest records it in the site's owner: its id, its folder (`repo`, where `claude --resume` finds it) and an optional model. The hub launches one in the background and resumes it, recording the id it comes back under. A rejoin keeps the label, model and folder it leaves out.
+A board's owning session as the manifest records it in the site's owner: its id and its folder (`repo`, where `claude --resume` finds it). Only the hub's start flow records one: it launches the orchestrator in the background, on the line `/kickflip orchestrator '<board name>'`, and resumes the ones it launched, recording the id each comes back under. No other session joins a board as its orchestrator ([Only the hub starts a board's orchestrator](docs/adr/2026-12-25-1300-only-the-hub-starts-a-boards-orchestrator.md)).
 _Avoid_: orchestrator process, agent
 
 **Attach**:
@@ -692,7 +692,7 @@ The hub's one-shot Haiku call that sends an incoming request naming no board (a 
 _Avoid_: uber orchestrator, classifier, hub orchestrator
 
 **Session handoff**:
-`/kickflip handoff [board]` (`kickflip handoff`): a Claude session sends its objective to a board, where it becomes a New task like any ask, its thread opening "Routed here from an external session: <label> named this board" and its message reading **External session** · <label>, never the owner's ([a session's ask is drawn as an External session's message](docs/adr/2026-12-15-1500-a-sessions-ask-is-drawn-as-an-external-sessions-message.md)); with no board the **Router** picks one. A board's orchestrator moving one of its own tickets uses `board.mjs handoff` instead, which leaves a pointer behind. The skill's other entry points are `/kickflip page <route>` and `/kickflip board <route>` ([/kickflip is handoff, page and board](docs/adr/2026-11-15-0014-kickflip-is-handoff-page-and-board.md)).
+`/kickflip handoff [board]` (`kickflip handoff`): a Claude session sends its objective to a board, where it becomes a New task like any ask, its thread opening "Routed here from an external session: <label> named this board" and its message reading **External session** · <label>, never the owner's ([a session's ask is drawn as an External session's message](docs/adr/2026-12-15-1500-a-sessions-ask-is-drawn-as-an-external-sessions-message.md)); with no board the **Router** picks one. A board's orchestrator moving one of its own tickets uses `board.mjs handoff` instead, which leaves a pointer behind. The skill's other entry points are `/kickflip page <route>` and `/kickflip board <route>`, which says how to open that board's orchestrator and changes nothing ([/kickflip is handoff, page and board](docs/adr/2026-11-15-0014-kickflip-is-handoff-page-and-board.md)).
 _Avoid_: send-in, spin out
 
 **External session**:

@@ -1,6 +1,6 @@
 // A board's site as the hub serves it: its folder's board files and a free port. `kickflip join` makes them for a board
-// it adds, and the hub for a New board as soon as its clone is ready, so the board opens while its orchestrator starts
-// and the orchestrator's join keeps the same site (docs/adr/2026-12-08-0200-new-board-is-the-clone-and-the-board-opens-after-it.md).
+// it adds, and the hub for a New board as soon as its clone is ready, so the board opens before its orchestrator starts,
+// and each start writes the same site (docs/adr/2026-12-08-0200-new-board-is-the-clone-and-the-board-opens-after-it.md).
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';

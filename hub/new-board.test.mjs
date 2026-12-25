@@ -336,23 +336,19 @@ test("a clone Claude Code can't be told to trust starts no orchestrator, refusin
   fs.writeFileSync(claudeConfig, '{}');
 });
 
-test("a session that joins before the hub records it keeps its since and gains its label, and another session's join is kept", async () => {
-  for (const [route, own] of [['quick', true], ['taken', false]]) {
-    saveJSON(manifestFile, { sites });
-    const id = crypto.randomUUID();
-    const joinedAt = '2026-01-01T00:00:00.000Z';
-    const joining = async () => {
-      const m = readManifest();
-      m.sites[route].owner = { session: own ? id : 'someone-else', since: joinedAt, label: '', repo: m.sites[route].owner.repo };
-      saveJSON(manifestFile, m);
-      fs.writeFileSync(path.join(sessionsDir, `${id}.json`), JSON.stringify({ pid: 1, sessionId: id, jobId: id.slice(0, 8) }));
-      return { status: 0, stdout: `backgrounded · ${id.slice(0, 8)} · board\n`, stderr: '' };
-    };
-    await (await requestBoard(input(route), { repos })).started;
-    assert.equal((await startOrchestrator(route, { run: joining, live })).session, id);
-    const repo = baseOf(route).path;
-    assert.deepEqual(readManifest().sites[route].owner, own ? { session: id, since: joinedAt, label: route, repo } : { session: 'someone-else', since: joinedAt, label: '', repo });
-  }
+test('a start leaves alone an owner recorded while it was spawning', async () => {
+  saveJSON(manifestFile, { sites });
+  const { run } = claude();
+  const other = { session: 'someone-else', since: '2026-01-01T00:00:00.000Z', label: '', repo: baseOf('taken').path };
+  const meanwhile = async (argv, options) => {
+    const m = readManifest();
+    m.sites.taken.owner = other;
+    saveJSON(manifestFile, m);
+    return run(argv, options);
+  };
+  await (await requestBoard(input('taken'), { repos })).started;
+  await startOrchestrator('taken', { run: meanwhile, live });
+  assert.deepEqual(readManifest().sites.taken.owner, other);
 });
 
 test('invalid repo identities, branches, fields and reserved routes are refused before any command or write', async () => {
@@ -511,7 +507,7 @@ test('a branch change fetches the branch in the board’s clone and tells the bo
 });
 
 // docs/adr/2026-12-08-0200-new-board-is-the-clone-and-the-board-opens-after-it.md
-test("a New board's orchestrator boots behind the open board, which reads starting until a watcher has run, and its join keeps the board's site, repo, branch and onboarding", async () => {
+test("a New board's orchestrator boots behind the open board, which reads starting until a watcher has run, and a later start keeps the board's site, repo, branch and onboarding", async () => {
   saveJSON(manifestFile, { sites });
   const clone = path.join(base, 'owner/project');
   const working = claude();
@@ -524,23 +520,17 @@ test("a New board's orchestrator boots behind the open board, which reads starti
   const items = () => JSON.parse(fs.readFileSync(path.join(opened.dir, 'data', 'items.json'), 'utf8')).items.map((it) => [it.id, it.lane]);
   const filed = items();
 
-  const bin = fileURLToPath(new URL('../bin/kickflip.mjs', import.meta.url));
-  const join = (args) => {
-    const result = spawnSync(process.execPath, [bin, ...args], { encoding: 'utf8', env: { ...process.env, KICKFLIP_HUB_PORT: '1' } });
-    assert.equal(result.status, 0, result.stderr);
-  };
-  join(['board', 'Opened', '--session', session, '--repo', clone]);
+  // The next start, once that session is past its prompt cache.
+  const { session: next } = await startOrchestrator('opened', { run: working.run, live, lastTurn: () => null });
   const site = readManifest().sites.opened;
-  assert.deepEqual([site.dir, site.port, site.cmd], [opened.dir, opened.port, opened.cmd], 'the join keeps the open site, so the hub keeps its server running');
-  assert.deepEqual([site.owner.session, site.owner.label, site.owner.since], [session, 'Opened', opened.owner.since]);
+  assert.deepEqual([site.dir, site.port, site.cmd], [opened.dir, opened.port, opened.cmd], 'a later start keeps the open site, so the hub keeps its server running');
+  assert.deepEqual([site.owner.session, site.owner.label], [next, 'Opened']);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(site.dir, 'board.json'), 'utf8')).tickets, { source: 'github' });
   const own = baseOf('opened', clone);
   assert.deepEqual(boardRepo('opened'), { github: 'owner/project', branch: 'develop', repo: own.path, copy: clone, on: own.branch });
-  assert.deepEqual(items(), filed, 'the join files no onboarding again');
+  assert.deepEqual(items(), filed, 'a later start files no onboarding again');
   fs.writeFileSync(path.join(site.dir, 'data', 'watcher.json'), JSON.stringify({ pid: 1, exited_at: '2026-01-01T00:00:00.000Z' }));
   assert.equal(states(new Map([[session, {}]])), 'deaf', 'a board whose watcher has run and stopped is not listening');
-  join(['join', '--name', 'opened', '--session', session, '--port', String(site.port)]);
-  assert.equal(readManifest().sites.opened.owner.repo, clone, 'rejoin keeps the session folder');
 });
 
 test('a New board on another git host reserves remote and no github, refuses GitHub issues, and its board has no GitHub link', async () => {

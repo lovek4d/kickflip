@@ -1,6 +1,6 @@
 ---
 name: kickflip
-description: Hand work to a board, serve a page, or run a board on the kickflip hub. Use for /kickflip handoff [board] to send this session's objective to a board as a task, /kickflip page <route> [--port n|--dir d] to put a page that isn't a board (such as learn) on the hub, and /kickflip board <route> to make or rejoin a board with this session as its orchestrator.
+description: Hand work to a board, serve a page, or run a board on the kickflip hub. Use for /kickflip handoff [board] to send this session's objective to a board as a task, /kickflip page <route> [--port n|--dir d] to put a page that isn't a board (such as learn) on the hub, /kickflip board [name] to say how to open a board's orchestrator or make a board, and /kickflip orchestrator, the hub's own line that starts one.
 ---
 
 # kickflip
@@ -15,15 +15,18 @@ Write the objective briefly (purpose, done, left, files, links). `node $KF hando
 
 ## Join a page
 
-No answer needed: `node $KF page <route> --port <n>` (your server) or `--dir <folder>` (plain files; add `--cmd` for a server the hub runs), and give the owner its `url`.
+No answer needed: `node $KF page <route> --port <n>` (your server) or `--dir <folder>` (plain files; add `--cmd` for a server the hub runs), and give the owner its `url`. It is done when curl returns 200 and it renders at 390px without sideways scroll, following the prefix rule.
+
+## Board
+
+`/kickflip board`: run `node $KF board ["<name>"]` and pass on what it prints. Run a `kickflip join` it offers only on the owner's yes. You never become a board's orchestrator: the hub starts it.
 
 ## Steps
 
-1. Hub-joined (your prompt says so)? Launch its watcher, go to 5. Session id: the directory above your scratchpad. Label: the session's name, else two or three words.
-2. `node $KF doctor`; `doctor --fix` what it can (in a terminal, ask first); yours lines never stop the join.
-3. `node $KF board "<name>" --session <id> --label <label> --description "<one line>"`, with your first prompt's name and flags. Exit 3: another session owns it; in a terminal, ask, and on yes rerun with `--force`.
-4. A page is done when curl returns 200 and it renders at 390px without sideways scroll, following the prefix rule.
-5. **Watch.** Run a printed `brief` first. Handle the wake's events and waits top-down; each line's Next says what to do. Then relaunch the watcher.
+`/kickflip orchestrator` is the hub's line: it started you as the board's orchestrator.
+
+1. Launch the watcher your prompt gives.
+2. **Watch.** Run the `brief` first. Handle the wake's events and waits top-down; each line's Next says what to do. Then relaunch the watcher.
 
 ## Reference
 

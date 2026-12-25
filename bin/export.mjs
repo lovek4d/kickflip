@@ -1,7 +1,7 @@
 // `kickflip export` and `kickflip import` (./kickflip.mjs): one board as a .tgz, or the whole hub as a .zip
 // (docs/adr/2026-12-09-1630-a-hub-export-is-an-allowlisted-zip-read-under-the-board-locks.md).
-// io is the CLI's own: fail(msg, code) throws its exit, readManifest, withLock (the manifest lock), freePort(m) and
-// joinLine(route, title, label), the line a fresh session runs to take a board over.
+// io is the CLI's own: fail(msg, code) throws its exit, readManifest, withLock (the manifest lock) and freePort(m). An
+// imported board has no folder recorded; the line import prints for each (./join-folder.mjs joinLine) gives it one.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -12,6 +12,7 @@ import { cloneRoot } from '../shared/repos.mjs';
 import { runDir } from '../shared/run-dir.mjs';
 import { STARTING_SETTINGS, read as readSettingsFile, update as updateSettings } from '../shared/hub-settings.mjs';
 import { nodeBin } from './install.mjs';
+import { joinLine } from './join-folder.mjs';
 import { zipFiles, unzipFiles } from './zip.mjs';
 
 const SKILL = cloneRoot();
@@ -59,7 +60,7 @@ Exported from ${b.from} at ${b.exported_at}. This bundle holds the board's folde
 
 ${NEW_MACHINE}
 3. Run \`kickflip import ${file}\`. It refuses when /${b.route} already exists there.
-4. Start a fresh Claude Code session in the folder the board works in, and have it run the \`join\` line the import prints, with its own session id. \`--force\` takes the board over.
+4. In a terminal, in a clone of the board's repo, run the \`join\` line the import prints. The board works from that folder, and the hub starts its orchestrator.
 5. Once the board answers there, close it in its Board Settings on the old machine, which stops its session, so only one session acts on its tasks. Its files stay on the old machine.
 
 ## Set up again
@@ -90,7 +91,7 @@ Exported from ${b.from} at ${b.exported_at}${b.lean ? ', lean: without the board
 
 ${NEW_MACHINE}
 3. Run \`kickflip import ${file}\`. It refuses when any of its boards already exists there, and then imports none.
-4. For each board, start a fresh Claude Code session in the folder the board works in, and have it run the board's \`join\` line the import prints, with its own session id. No repo is in the zip: clone each board's repo there first.
+4. No repo is in the zip: clone each board's repo. Then, in a terminal, run each board's \`join\` line the import prints in the clone of its repo. The board works from that folder, and the hub starts its orchestrator.
 5. Once the boards answer there, close each in its Board Settings on the old machine, which stops its session.
 
 ## Set up again
@@ -114,7 +115,7 @@ export async function exportBoard(route, { out }, io) {
   const entry = pick(site, EXPORT_KEYS);
   const bundle = {
     kickflip_export: 1, route, exported_at: new Date().toISOString(), from: os.hostname(),
-    entry, owner: pick(site.owner || {}, ['label']), settings: pick(readSettingsFile(), EXPORT_SETTINGS),
+    entry, settings: pick(readSettingsFile(), EXPORT_SETTINGS),
     dropped: Object.keys(site).filter((k) => !EXPORT_KEYS.includes(k)),
   };
   const stage = fs.mkdtempSync(path.join(runDir(), 'export-'));
@@ -153,8 +154,8 @@ function boardFiles(dir, route, lean) {
 }
 
 // docs/adr/2026-12-09-1630-a-hub-export-is-an-allowlisted-zip-read-under-the-board-locks.md
-// The whole hub as one zip of what's named here and nothing else: the manifest's boards with only EXPORT_KEYS and the
-// owner's label, settings.json, integrations.json, and each board's own files, each board read while its tickets and
+// The whole hub as one zip of what's named here and nothing else: the manifest's boards with only EXPORT_KEYS,
+// settings.json, integrations.json, and each board's own files, each board read while its tickets and
 // Done archive locks are held. Open builders don't stop it. → {file, boards, lean}
 export async function exportHub({ out, lean }, io) {
   const file = path.resolve(out || 'kickflip-hub.zip');
@@ -166,8 +167,7 @@ export async function exportHub({ out, lean }, io) {
   for (const [route, site] of boards) {
     const dir = fs.realpathSync(site.dir);
     await refuseOutsideItems(route, dir, io);
-    const { label } = site.owner || {};
-    manifest.sites[route] = { ...pick(site, EXPORT_KEYS), ...(label ? { owner: { label } } : {}) };
+    manifest.sites[route] = pick(site, EXPORT_KEYS);
     try {
       files.push(...await ticketWrite(dir, () => archiveWrite(dir, () => boardFiles(dir, route, lean))));
     } catch (e) { if (e.code === 'ELOCKED') io.fail(`/${route}: ${e.message}`); throw e; }
@@ -235,7 +235,7 @@ async function importBoard(file, io) {
     });
     const settings = pick(bundle.settings || {}, EXPORT_SETTINGS);
     if (Object.keys(settings).length) await updateSettings((current) => ({ ...current, ...settings }));
-    return { route, dir, port: site.port, settings: Object.keys(settings), join: io.joinLine(route, site.title, bundle.owner?.label) };
+    return { route, dir, port: site.port, settings: Object.keys(settings), join: joinLine(route, site.title) };
   } finally { fs.rmSync(stage, { recursive: true, force: true }); }
 }
 
@@ -270,7 +270,7 @@ async function importHub(file, io) {
         fs.mkdirSync(path.dirname(dir), { recursive: true });
         fs.renameSync(path.join(stage, route), dir);
         m.sites = { ...m.sites, [route]: site };
-        done.push({ route, dir, port: site.port, join: io.joinLine(route, site.title, entry.owner?.label) });
+        done.push({ route, dir, port: site.port, join: joinLine(route, site.title) });
       }
       await writeManifest(m);
       return done;

@@ -13,7 +13,7 @@ const home = fs.realpathSync(tempDir('start-flow-'));
 process.env.HOME = home;
 after(() => { process.env.HOME = originalHome; });
 const {
-  checkSessions, orchestratorStep, idleStopDue, needsOrchestrator, startOrchestrator, clearOutage, freshFor, orchestratorOut,
+  checkSessions, orchestratorStep, idleStopDue, needsOrchestrator, startOrchestrator, clearOutage, hubStarted, orchestratorOut,
   COMEBACK_WAIT, RESTART_AFTER,
 } = await import('./sessions.mjs');
 const { CACHE_TTL } = await import('./session-activity.mjs');
@@ -319,8 +319,9 @@ test('an orchestrator is out at the usage limit, logged out or when the hub cann
     out({ board: { ...shop, owner: undefined } })], [true, true, true, true, true, true]);
 });
 
-test('a start resumes a recorded session whose last turn is inside the prompt cache, in its folder, and stops a deaf one first', async () => {
+test('a start resumes the session the hub last started whose last turn is inside the prompt cache, in its folder, and stops a deaf one first', async () => {
   setup(['shop']);
+  write(web('fresh-state.json'), { shop: { session: 's-shop', at: ago(20 * MIN) } });
   const steps = [];
   let running = new Map([['s-shop', { pid: 1, sessionId: 's-shop', kind: 'bg', jobId: 's-shop' }]]);
   const r = await startOrchestrator('shop', {
@@ -334,7 +335,28 @@ test('a start resumes a recorded session whose last turn is inside the prompt ca
   });
   assert.deepEqual(steps, [['stop', 's-shop', home], ['run', ['--resume', 's-shop', '--bg'], home]]);
   assert.deepEqual([r.session, r.fresh], ['s-shop', false]);
-  assert.equal(freshFor('shop', 's-shop'), false);
+});
+
+// docs/adr/2026-12-25-1300-only-the-hub-starts-a-boards-orchestrator.md
+test("a session that joined by hand is followed by the hub's own, however recent its last turn, and a resume under a new id is still the hub's", async () => {
+  setup(['shop']);
+  const NEW = 'ffffffff-6666-4666-8666-666666666666';
+  const RESUMED = 'abababab-7777-4777-8777-777777777777';
+  const started = [];
+  const start = (id) => startOrchestrator('shop', {
+    now: T0, lastTurn: () => T0 - MIN, live: () => new Map(),
+    run: async (argv) => {
+      if (argv[0] === 'agents') return { status: 0, stdout: '[]' };
+      started.push(argv.slice(0, 2));
+      write(path.join(home, '.claude', 'sessions', `${id}.json`), { pid: 4242, sessionId: id, jobId: id.slice(0, 8) });
+      return { status: 0, stdout: `backgrounded · ${id.slice(0, 8)} · Shop` };
+    },
+  });
+  const fresh = await start(NEW);
+  assert.deepEqual([fresh.session, fresh.previous, fresh.fresh, started[0][0]], [NEW, 's-shop', true, '--bg']);
+  const resumed = await start(RESUMED);
+  assert.deepEqual([resumed.session, resumed.fresh, started[1]], [RESUMED, false, ['--resume', NEW]]);
+  assert.deepEqual([hubStarted('shop', RESUMED), hubStarted('shop', NEW), hubStarted('shop', 's-shop')], [true, false, false]);
 });
 
 test('a start past the prompt cache, or for a board with no session yet, starts fresh in its folder, records the owner and its cursor mark, and names it for the brief', async () => {
@@ -360,7 +382,7 @@ test('a start past the prompt cache, or for a board with no session yet, starts 
   assert.deepEqual([shop.session, shop.previous, shop.fresh], ['aaaaaaaa-1111-4111-8111-111111111111', 's-shop', true]);
   assert.equal(argvs[0][0][0], '--bg');
   assert.equal(argvs[0][1], home);
-  assert.match(argvs[0][0].at(-1), /^\/kickflip board 'Shop'\nThe hub joined this board for you/);
+  assert.match(argvs[0][0].at(-1), /^\/kickflip orchestrator 'Shop'\nThe hub started this session/);
   assert.deepEqual(atSpawn[0], { owner: { repo: home }, mark: { 'data/events.jsonl': 5 } }, "the old session's cursor wound back to the outage's mark");
   const owner = read(web('manifest.json')).sites.shop.owner;
   assert.deepEqual(owner, { since: owner.since, label: 'Shop', repo: home, session: shop.session });
@@ -370,7 +392,7 @@ test('a start past the prompt cache, or for a board with no session yet, starts 
   const handshake = read(shopData('handshake.json'));
   assert.deepEqual([handshake.ping.session, handshake.ack], [shop.session, null], 'the hub sends the join handshake for the new session');
   assert.deepEqual(polled, ['shop'], 'and asks for a GitHub poll it does not wait on');
-  assert.equal(freshFor('shop', shop.session), true);
+  assert.equal(hubStarted('shop', shop.session), true);
 
   // A watcher that took the mark first keeps its own cursor.
   const watcherFirst = async (argv, { cwd }) => {
@@ -386,7 +408,7 @@ test('a start past the prompt cache, or for a board with no session yet, starts 
   assert.deepEqual([made.previous, made.fresh], [null, true]);
   const fresh = read(web('manifest.json')).sites.new.owner;
   assert.deepEqual([fresh.session, fresh.repo, fresh.label, typeof fresh.since], [made.session, home, 'New', 'string']);
-  assert.equal(freshFor('new', made.session), true);
+  assert.equal(hubStarted('new', made.session), true);
   await assert.rejects(startOrchestrator('gone', { live: () => new Map() }), { reason: 'none' });
 });
 
@@ -430,7 +452,7 @@ test("a fresh session starts in the background, its prompt the same on every boa
   const r = await startOrchestrator('orch', { now: T0, lastTurn: () => null, live: () => new Map(), run: async (argv) => { argvs.push(argv); return { status: 0, stdout: `backgrounded · ${id.slice(0, 8)} · Orch` }; } });
   assert.equal(argvs.length, 1);
   assert.equal(argvs[0][0], '--bg');
-  assert.match(argvs[0].at(-1), /^\/kickflip board 'Orch'\nThe hub joined this board for you[^\n]*$/);
+  assert.match(argvs[0].at(-1), /^\/kickflip orchestrator 'Orch'\nThe hub started this session[^\n]*$/);
   assert.deepEqual([r.session, r.previous, r.fresh, read(web('manifest.json')).sites.orch.owner.session], [id, 's-orch', true, id]);
   assert.deepEqual(read(path.join(manifest.sites.orch.dir, 'data', `.watch-cursor-${id}.json`)), { 'data/events.jsonl': 7 });
 });

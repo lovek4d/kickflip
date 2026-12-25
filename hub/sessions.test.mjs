@@ -22,7 +22,6 @@ process.env.CLAUDE_CONFIG_DIR = path.join(home, 'claude-config');
 const START = 'Thu Nov  5 00:00:00 2026';
 const ps = stallingPs(home, { lstart: START, ppid: process.pid });
 process.env.PATH = `${ps.bin}:${process.env.PATH}`;
-const { STARTED_LINE } = await import('./sessions.mjs');
 const { BG_SETTINGS } = await import('../board/agents.mjs');
 const { mcpArgs } = await import('../shared/board-cli.mjs');
 // A board's orchestrator gets its board's MCP tools, through the hub on the port the CLI runs with (cli's env).
@@ -94,8 +93,8 @@ const node = (argv, /** @type {{cwd?: string, input?: string, env?: Record<strin
 const cli = (args, /** @type {any} */ { entry = SKILL, preload, ...options } = {}) => node([...(preload ? ['--import', preload] : []), path.join(entry, 'bin', 'kickflip.mjs'), ...args], options);
 const json = (r) => { assert.equal(r.status, 0, r.stderr); return JSON.parse(r.stdout); };
 
-// The start and resume the hub, attach and join run: the functions, in a process with cli's folder and environment,
-// which exits as the CLI does on a refusal.
+// The start and resume the hub, attach and join run (orchestrate is the whole start flow, startOrchestrator): the
+// functions, in a process with cli's folder and environment, which exits as the CLI does on a refusal.
 const SESSION_CALL = `
 import { pathToFileURL } from 'node:url';
 const [entry, what, route, options] = process.argv.slice(1);
@@ -103,6 +102,7 @@ const sessions = await import(pathToFileURL(entry + '/hub/sessions.mjs'));
 const { readManifest } = await import(pathToFileURL(entry + '/hub/boards.mjs'));
 try {
   console.log(JSON.stringify(what === 'resume' ? await sessions.resumeSession(route)
+    : what === 'orchestrate' ? await sessions.startOrchestrator(route)
     : await sessions.withSessionLock(route, () => sessions.startSession(route, { manifest: readManifest(), ...JSON.parse(options) }))));
 } catch (e) {
   if (!(e instanceof sessions.SessionError)) throw e;
@@ -110,7 +110,7 @@ try {
   process.exit(e.reason === 'live' ? 3 : 1);
 }`;
 const runSession = (what, route, options = {}, { entry = SKILL } = {}) => node(['--input-type=module', '-e', SESSION_CALL, entry, what, route, JSON.stringify(options)]);
-// Records a started session as the route's owner, or in \`starting\` while it has no site, as kickflip join does.
+// Records a started session as the route's owner, or under starting while it has no site.
 const owns = (route, r) => {
   const m = manifest();
   const owner = { session: r.session, label: r.name, since: new Date().toISOString(), repo: r.repo };
@@ -259,19 +259,14 @@ test('init --dry-run CLI writes no setup and invokes no service', async () => {
   }
 });
 
-test('join records the session and its folder: --repo, else the live session\'s cwd, else the recorded one, else where join ran; a rejoin, or a --force takeover, keeps the label and folder it leaves out, and drops an old model', async () => {
+test('join records the session and its folder: --repo, else the live session\'s cwd, else the recorded one, else where join ran; a rejoin, or a --force takeover, keeps the label and folder it leaves out', async () => {
   json(await cli(['join', '--name', 'notes', '--session', 's-notes', '--label', 'Notes']));
   assert.deepEqual(manifest().sites.notes.owner, { ...manifest().sites.notes.owner, session: 's-notes', label: 'Notes', repo });
   json(await cli(['join', '--name', 'notes', '--session', 's-notes', '--repo', otherRepo]));
   assert.deepEqual([manifest().sites.notes.owner.repo, manifest().sites.notes.owner.label], [otherRepo, 'Notes']);
-  // docs/adr/2026-11-18-0800-models-and-land-tests-are-hub-settings-only.md: a board's old orchestrator model goes at
-  // its next join.
-  const m = manifest();
-  m.sites.notes.owner.model = 'sonnet';
-  write(web('manifest.json'), m);
   liveRecord('s-notes', path.join(repo, 'apps'));
   json(await cli(['join', '--name', 'notes', '--session', 's-notes']));
-  assert.deepEqual([manifest().sites.notes.owner.repo, 'model' in manifest().sites.notes.owner], [path.join(repo, 'apps'), false]);
+  assert.equal(manifest().sites.notes.owner.repo, path.join(repo, 'apps'));
   const owner = () => { const o = manifest().sites.notes.owner; return [o.session, o.label, o.repo]; };
   json(await cli(['join', '--name', 'notes', '--session', 's-notes-2', '--force'], { cwd: otherRepo }));
   assert.deepEqual(owner(), ['s-notes-2', 'Notes', path.join(repo, 'apps')]);
@@ -281,10 +276,11 @@ test('join records the session and its folder: --repo, else the live session\'s 
 
 test('a start runs claude --bg in the folder, in auto mode with isolation off', async () => {
   json(await cli(['join', '--name', 'Shop', '--session', 's-old', '--repo', repo]));
-  const r = json(await runSession('start', 'shop', { prompt: 'Pick up INT-9' }));
+  const r = json(await runSession('start', 'shop'));
   const [call] = calls();
   const { id } = call;
-  assert.deepEqual(call.argv, ['--bg', ...tools('shop'), '--name', 'Shop', '--permission-mode', 'auto', '--settings', BG_SETTINGS, '--model', 'opus', `/kickflip board 'Shop' Pick up INT-9\n${STARTED_LINE}`]);
+  assert.deepEqual(call.argv.slice(0, -1), ['--bg', ...tools('shop'), '--name', 'Shop', '--permission-mode', 'auto', '--settings', BG_SETTINGS, '--model', 'opus']);
+  assert.match(call.argv.at(-1), /^\/kickflip orchestrator 'Shop'\n/);
   const settings = JSON.parse(BG_SETTINGS);
   assert.deepEqual(Object.keys(settings), ['worktree', 'env', 'permissions', 'hooks']);
   // docs/adr/2026-12-22-1055-an-orchestrators-command-goes-to-the-background-at-15-seconds.md
@@ -304,9 +300,9 @@ test('a session started for a route with no site waits in starting until it join
   const m = manifest();
   m.starting = { ...m.starting, fresh: pending };
   write(web('manifest.json'), m);
-  const r = json(await runSession('start', 'fresh', { repo: otherRepo }));
+  const r = json(await runSession('start', 'fresh', { repo: otherRepo, first: '/teach it' }));
   const call = calls()[before];
-  assert.deepEqual([call.argv.at(-1), call.cwd, call.argv[call.argv.indexOf('--model') + 1]], [`/kickflip board 'fresh'\n${STARTED_LINE}`, otherRepo, 'opus']);
+  assert.deepEqual([call.argv.at(-1), call.cwd, call.argv[call.argv.indexOf('--model') + 1]], ['/teach it', otherRepo, 'opus']);
   assert.equal(call.argv[call.argv.indexOf('--name') + 1], pending.title);
   owns('fresh', r);
   assert.equal(manifest().sites.fresh, undefined);
@@ -345,7 +341,7 @@ test('a resume runs claude --resume <id> --bg in the recorded folder, and a star
   const r = json(await runSession('resume', 'shop'));
   const call = calls()[before];
   assert.deepEqual(call.argv.slice(0, -1), ['--resume', id, '--bg', ...tools('shop'), '--name', 'Shop', '--permission-mode', 'auto', '--settings', BG_SETTINGS, '--model', 'opus']);
-  assert.ok(call.argv.at(-1).startsWith("/kickflip board 'Shop'\n"));
+  assert.ok(call.argv.at(-1).startsWith("/kickflip orchestrator 'Shop'\n"));
   assert.ok(call.argv.at(-1).endsWith(`wait-events.mjs shop "$CLAUDE_CODE_SESSION_ID", then go on with what its events ask.`), call.argv.at(-1));
   assert.deepEqual([call.cwd, r.session, r.repo], [repo, id, repo]);
   liveRecord(id, repo);
@@ -383,7 +379,7 @@ test('resume wakes a background session in place with no flags, and records the 
   const call = calls()[before];
   assert.deepEqual(call.argv.slice(0, -1), ['--resume', id, '--bg']);
   // A copy comes back under a new id, so the prompt names the id the session's own shell holds.
-  assert.match(call.argv.at(-1), /^\/kickflip board 'Audit'\n[^]*wait-events\.mjs audit "\$CLAUDE_CODE_SESSION_ID"/);
+  assert.match(call.argv.at(-1), /^\/kickflip orchestrator 'Audit'\n[^]*wait-events\.mjs audit "\$CLAUDE_CODE_SESSION_ID"/);
   assert.deepEqual([r.session, r.previous, r.confirmed, manifest().sites.audit.owner.session], [id, id, true, id]);
   write(copyNext, '');
   const copy = json(await runSession('resume', 'audit'));
@@ -394,30 +390,29 @@ test('resume wakes a background session in place with no flags, and records the 
   assert.deepEqual(read(path.join(dir, 'data', `.watch-cursor-${copy.session}.json`)), { 'data/events.jsonl': 4 });
 });
 
-test('the hub starts and resumes every board session with /kickflip board and its name: the title when it hyphenates to the route, else the route, quoted for its shell', async () => {
+// docs/adr/2026-12-25-1300-only-the-hub-starts-a-boards-orchestrator.md
+test("the hub starts and resumes every board's orchestrator on a line of its own with the board's name: the title when it hyphenates to the route, else the route, quoted", async () => {
   const { startArgv, resumePrompt } = await import('./sessions.mjs');
-  assert.equal(startArgv({ route: 'bob-s-board', name: "Bob's board" }).at(-1), `/kickflip board 'Bob'\\''s board'\nkickflip started this session, so skip doctor.`, 'a session kickflip starts skips doctor');
   // docs/adr/2026-12-09-0350-the-hub-joins-a-board-for-the-orchestrator-it-starts.md: the hub joined the board, so the
   // session's one step is its watcher, under the id the session reads from its own environment.
   const watcher = (route) => `${nodeBin()} ${path.join(SKILL, 'bin', 'wait-events.mjs')} ${route} "$CLAUDE_CODE_SESSION_ID"`;
-  assert.equal(startArgv({ route: 'bob-s-board', name: "Bob's board", joined: true }).at(-1),
-    `/kickflip board 'Bob'\\''s board'\nThe hub joined this board for you, so skip doctor and the join: launch its watcher as a background task (run_in_background, never &): ${watcher('bob-s-board')}, then run kickflip board --site bob-s-board brief while it waits, and go on with what the board asks.`);
+  assert.equal(startArgv({ route: 'bob-s-board', name: "Bob's board", first: undefined }).at(-1),
+    `/kickflip orchestrator 'Bob'\\''s board'\nThe hub started this session as the board's orchestrator: launch its watcher as a background task (run_in_background, never &): ${watcher('bob-s-board')}, then run kickflip board --site bob-s-board brief while it waits, and go on with what the board asks.`);
   assert.equal(resumePrompt('ops', 'Operations'),
-    `/kickflip board 'ops'\nThe hub resumed this session because /ops had nobody listening, and joined the board for you: relaunch its watcher as a background task (run_in_background, never &): ${watcher('ops')}, then go on with what its events ask.`);
+    `/kickflip orchestrator 'ops'\nThe hub resumed this session, the board's orchestrator, because /ops had nobody listening: relaunch its watcher as a background task (run_in_background, never &): ${watcher('ops')}, then go on with what its events ask.`);
 });
 
 // One route runs end to end; the route lookups test below covers each property name in-process.
 test('start, join and resume accept routes named after object properties', async () => {
   for (const [i, route] of ['constructor'].entries()) {
-    const started = json(await runSession('start', route, { repo }));
+    const started = json(await runSession('start', route, { repo, first: '/teach it' }));
     owns(route, started);
-    json(await cli(['join', '--name', route, '--session', started.session, '--template', 'board', '--port', String(4650 + i)]));
+    json(await cli(['page', route, '--session', started.session, '--port', String(4650 + i)]));
     assert.equal(Object.hasOwn(manifest().starting, route), true, 'the joined route lands until it listens');
     assert.equal(manifest().sites[route].owner.session, started.session);
     const resumed = json(await runSession('resume', route));
     assert.equal(resumed.session, started.session);
     assert.equal(manifest().sites[route].owner.session, resumed.session);
-    assert.match((await cli(['sessions'])).stdout, new RegExp(`^/${route}  ${resumed.session}  not live`, 'm'));
   }
 });
 
@@ -439,6 +434,8 @@ test('route lookups ignore inherited site and starting records, including __prot
   }
 });
 
+// The hub's record of the session it last started for route, by which it resumes it.
+const startedByHub = (route, session) => write(web('fresh-state.json'), { [route]: { session, at: '2026-12-25T00:00:00.000Z' } });
 const twoBoards = (owner) => {
   const dir = path.join(home, 'dev-board');
   const decoy = path.join(home, 'decoy-board');
@@ -472,6 +469,7 @@ const turnNow = (session, folder) => {
 
 test("attach says Waking up, resumes the board's session in the background, in its folder on the hub Orchestrators choice with the phone hook, then attaches this terminal", async () => {
   write(web('manifest.json'), twoBoards({ session: BOARD_ID, repo }));
+  startedByHub('dev-hub', BOARD_ID);
   const turn = turnNow(BOARD_ID, repo);
   const before = calls().length;
   const r = await cli(['attach', 'dev-hub'], { input: 'hello' });
@@ -479,7 +477,7 @@ test("attach says Waking up, resumes the board's session in the background, in i
   assert.deepEqual(r, { status: 0, stdout: 'Waking up…\nforeground stdin: hello\n', stderr: 'foreground stderr\n' });
   const [resume, attach, ...more] = calls().slice(before);
   assert.deepEqual(resume.argv.slice(0, -1), ['--resume', BOARD_ID, '--bg', ...tools('dev-hub'), '--name', 'Dev Hub', '--permission-mode', 'auto', '--settings', BG_SETTINGS, '--model', 'opus']);
-  assert.ok(resume.argv.at(-1).startsWith("/kickflip board 'Dev Hub'\n"));
+  assert.ok(resume.argv.at(-1).startsWith("/kickflip orchestrator 'Dev Hub'\n"));
   assert.doesNotMatch(resume.argv.at(-1), /hub session/);
   assert.deepEqual([resume.cwd, resume.isolation, resume.claudecode], [repo, 'none', null]);
   assert.deepEqual([attach.argv, attach.claudecode, more], [['attach', BOARD_ID.slice(0, 8)], null, []]);
@@ -507,7 +505,7 @@ test('attach starts a board with no session yet afresh in its recorded folder, a
   assert.equal(r.status, 0, r.stderr);
   const [start, attach] = calls().slice(before);
   assert.deepEqual([start.argv[0], start.argv.includes('--resume'), start.cwd], ['--bg', false, repo]);
-  assert.ok(start.argv.at(-1).startsWith("/kickflip board 'Dev Hub'\nThe hub joined this board for you"));
+  assert.ok(start.argv.at(-1).startsWith("/kickflip orchestrator 'Dev Hub'\nThe hub started this session"));
   assert.deepEqual(attach.argv, ['attach', start.id.slice(0, 8)]);
   assert.equal(manifest().sites['dev-hub'].owner.session, start.id);
 });
@@ -665,6 +663,7 @@ test("while ps can't answer whether a session runs, no outage is recorded until 
 test("a board's deaf session is stopped and resumed in the background, keeping its id", async () => {
   const { startOrchestrator } = await import('./sessions.mjs');
   write(web('manifest.json'), twoBoards({ session: BOARD_ID, repo }));
+  startedByHub('dev-hub', BOARD_ID);
   const ran = [];
   let running = new Map([[BOARD_ID, { pid: 1, sessionId: BOARD_ID, kind: 'bg' }]]);
   const r = await startOrchestrator('dev-hub', { deaf: true, lastTurn: () => Date.now(), live: () => running, stop: async () => { ran.push(['stopped']); running = new Map(); },
@@ -674,7 +673,7 @@ test("a board's deaf session is stopped and resumed in the background, keeping i
   assert.equal(manifest().sites['dev-hub'].owner.session, BOARD_ID);
 });
 
-test('join, start and resume keep clone paths under the installed link across a clone move', async () => {
+test('a start and a resume keep clone paths under the installed link across a clone move', async () => {
   const clone = path.join(home, 'dev', 'kickflip clone');
   for (const dir of PACKAGE_DIRS) fs.cpSync(path.join(SKILL, dir), path.join(clone, dir), { recursive: true, filter: (file) => !file.endsWith('.test.mjs') });
   const { installLinks } = await import('../bin/install.mjs');
@@ -683,7 +682,8 @@ test('join, start and resume keep clone paths under the installed link across a 
   const pendingRepo = path.join(clone, '.repos', 'owner', 'project');
   const entry = { dir, port: 0, cmd: [process.execPath, path.join(clone, 'board', 'server.mjs'), dir], owner: { session: 's-linked', repo: clone } };
   write(web('manifest.json'), { sites: { linked: entry }, starting: { pending: { repo: pendingRepo } }, closed: { saved: { site: structuredClone(entry) } } });
-  json(await cli(['join', '--name', 'linked', '--session', 's-linked', '--template', 'board', '--items', path.join(clone, 'cards.json')], { cwd: clone, entry: link }));
+  write(path.join(dir, 'board.json'), { items: path.join(clone, 'cards.json') });
+  json(await runSession('orchestrate', 'linked', {}, { entry: link }));
   const saved = manifest();
   const storedDir = path.join(link, 'test-board');
   const storedCmd = [saved.sites.linked.cmd[0], path.join(link, 'board', 'server.mjs'), storedDir];
@@ -698,17 +698,17 @@ test('join, start and resume keep clone paths under the installed link across a 
   assert.equal(hook.command, `"${nodeBin()}" "${path.join(link, 'hub', 'permission-denied-hook.mjs')}"`);
   const resumed = json(await runSession('resume', 'linked', {}, { entry: link }));
   assert.equal(resumed.repo, link);
-  assert.ok(calls().at(-1).argv.at(-1).startsWith("/kickflip board 'linked'\n"));
+  assert.ok(calls().at(-1).argv.at(-1).startsWith("/kickflip orchestrator 'linked'\n"));
   const moved = clone + '-moved';
   fs.renameSync(clone, moved);
   fs.unlinkSync(link);
   fs.symlinkSync(moved, link);
   assert.ok(fs.statSync(saved.sites.linked.cmd[1]).isFile());
-  json(await cli(['join', '--name', 'linked', '--session', resumed.session, '--template', 'board'], { cwd: moved, entry: link }));
+  json(await runSession('orchestrate', 'linked', {}, { entry: link }));
   assert.deepEqual(manifest().sites.linked.cmd, storedCmd);
 });
 
-test('export bundles a board with its portable entry fields and the three hub settings once no builder is open, and import adds it to another host once with the join line that takes it over', async () => {
+test('export bundles a board with its portable entry fields and the three hub settings once no builder is open, and import adds it to another host once with the join line that gives it its folder', async () => {
   const dir = path.join(home, 'boards', 'moving');
   const agent = path.join(dir, 'data', 'agents', 'M1.json');
   write(path.join(dir, 'board.json'), { title: 'Moving', items: 'data/items.json' });
@@ -746,7 +746,7 @@ test('export bundles a board with its portable entry fields and the three hub se
   const imported = json(await cli(['import', file], { env: { HOME: other } }));
   const moved = otherWeb('sites', 'moving');
   const site = read(otherWeb('manifest.json')).sites.moving;
-  assert.deepEqual(imported, { route: 'moving', dir: moved, port: site.port, settings: ['notifications', 'nightly', 'codexShare'], join: "kickflip board Moving --session <this session's id> --label 'Love'\\''s board' --force" });
+  assert.deepEqual(imported, { route: 'moving', dir: moved, port: site.port, settings: ['notifications', 'nightly', 'codexShare'], join: 'kickflip join --name Moving' });
   assert.deepEqual(site, { ...entry, dir: moved, port: site.port, cmd: [nodeBin(), path.join(SKILL, 'board', 'server.mjs'), moved], updated: site.updated });
   assert.notEqual(site.port, 4600);
   assert.deepEqual(read(otherWeb('settings.json')), { ...carried, rules: [{ id: 'r2', text: 'New rule' }], pauseAt: 70 });

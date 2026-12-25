@@ -1,6 +1,6 @@
 // The fixture sets HOME and PATH as it loads, so it comes first; its home is real, as the clone home under it needs
 // (repoPath refuses a clone home whose ancestors go through a symlink).
-import { home, web, bin, inProcessHub } from './hub-fixture.mjs';
+import { home, web, bin, inProcessHub, placeBoard } from './hub-fixture.mjs';
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -46,7 +46,7 @@ const liveSession = (sessionId) => {
 
 // Ports for the board servers the hub starts, which listen on the port their manifest entry names. The sites that
 // never listen (plain, stubborn, late) and the board the test never starts (nap) take port 1, refused at once.
-const [orchPort, shopPort, closePort, freshPort, auditPort, ...namedPorts] = await freePorts(6);
+const [orchPort, shopPort, closePort, ...namedPorts] = await freePorts(4);
 const plainPort = 1;
 const napPort = 1;
 // Every board server the hub starts loads this preload (NODE_OPTIONS reaches it through the hub's env), which tells
@@ -839,20 +839,6 @@ test("the handshake sends a ping without a push; the board shows its checklist u
   assert.equal((await cli(path.join(SKILL, 'bin', 'kickflip.mjs'), ['handshake', 'plain'])).status, 2);
 });
 
-test("joining a board polls at once, so the new board's GitHub link passes without waiting for the next slot, and records when it joined, which a later join keeps and the sidebar serves", async () => {
-  const before = Date.now();
-  const r = await cli(path.join(SKILL, 'bin', 'kickflip.mjs'), ['join', '--name', 'Fresh', '--session', 's-fresh', '--template', 'board', '--port', String(freshPort)]);
-  assert.equal(r.status, 0, r.stderr);
-  assert.equal(JSON.parse(r.stdout).poll, 'reached this board');
-  assert.ok(read(claude('kickflip', 'github-state.json')).lastCheck.boards.includes('fresh'));
-  const { created } = read(claude('kickflip', 'manifest.json')).sites.fresh;
-  assert.ok(Date.parse(created) >= before - 1000 && Date.parse(created) <= Date.now(), created);
-  assert.equal((await cli(path.join(SKILL, 'bin', 'kickflip.mjs'), ['join', '--name', 'fresh', '--session', 's-fresh'])).status, 0);
-  assert.equal(read(claude('kickflip', 'manifest.json')).sites.fresh.created, created);
-  const sites = (await (await fetch(`${base}/_hub/sidebar.json?fresh=1`)).json()).sites;
-  assert.deepEqual(sites.map((s) => [s.route, s.created]), [['fresh', created], ['orch', null], ['plain', null], ['shop', null]]);
-});
-
 // docs/adr/2026-11-18-0600-new-starts-a-board-or-a-teach-course.md
 test('New course refuses over HTTP before any session starts, and a course page under pages reads its lesson count in the sidebar', async () => {
   const manifestFile = claude('kickflip', 'manifest.json');
@@ -963,11 +949,6 @@ test("New board validates through HTTP, reports a failed clone with Retry and Di
     assert.deepEqual(again, { ...pending, askedAt: retriedAt, stepAt: retriedAt });
     assert.equal(read(manifestFile).starting['backend-audit'].purpose, request.purpose);
     const dismiss = (route) => fetch(`${base}/_hub/new-board/${route}`, { method: 'DELETE' });
-    const join = await cli(path.join(SKILL, 'bin', 'kickflip.mjs'), ['join', '--name', request.name, '--session', 's-backend', '--template', 'board', '--repo', repo, '--port', String(auditPort)]);
-    assert.equal(join.status, 0, join.stderr);
-    const joined = await sidebar();
-    assert.deepEqual(joined.starting.filter((s) => s.route === pending.route), [], 'a joined board is a board, not a Starting row');
-    assert.equal(joined.sites.some((s) => s.route === pending.route), true);
     const timed = read(manifestFile);
     timed.starting.reserved.since = ago(16);
     await writeManifestFile(timed);
@@ -1033,15 +1014,13 @@ test("a board session's denial goes on the card it named as a red line and a rec
   }
 });
 
-test('object property names work as page routes and as new boards through HTTP and the CLI', async () => {
+test('object property names work as page routes and as new boards through HTTP',async () => {
   const manifestFile = claude('kickflip', 'manifest.json');
   const original = read(manifestFile);
   const pageRoutes = ['constructor', 'tostring', 'hasownproperty', 'valueof'];
   // One new board runs end to end; sessions.test.mjs's route lookups test covers each property name in-process.
   const routes = ['hasownproperty'];
   const names = ['hasOwnProperty'];
-  const sessions = ['hasOwnProperty'];
-  const repo = fs.realpathSync(home);
   const get = async (url) => {
     const response = await fetch(base + url);
     assert.equal(response.status, 200, await response.clone().text());
@@ -1060,8 +1039,7 @@ test('object property names work as page routes and as new boards through HTTP a
       assert.deepEqual(await response.json(), { route });
       const pending = (await get('/_hub/sidebar.json')).starting.find((s) => s.route === route);
       assert.equal(pending.title, names[i]);
-      const joined = await cli(path.join(SKILL, 'bin', 'kickflip.mjs'), ['join', '--name', names[i], '--session', sessions[i], '--template', 'board', '--repo', repo, '--port', String(namedPorts[i])]);
-      assert.equal(joined.status, 0, joined.stderr);
+      await placeBoard(names[i], { session: names[i], port: namedPorts[i] });
       write(site(route, 'board.json'), { title: names[i], slug: route, items: 'data/items.json' });
       write(site(route, 'data', 'items.json'), { items: [{ id: 'constructor', title: 'Review', lane: 'todo', phase: 'discussing' }] });
       await serving(route);

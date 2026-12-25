@@ -24,6 +24,25 @@ Object.assign(process.env, {
 
 export const write = (file, value) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, typeof value === 'string' ? value : JSON.stringify(value)); };
 
+// Puts a board titled title in this home's manifest and under its sites/, as the hub makes one, with the session given
+// recorded as its orchestrator, and takes the route off starting. → its route
+/** @param {string} title @param {{session?: string, port?: number, repo?: string}} [options] */
+export async function placeBoard(title, { session, port = 1, repo = home } = {}) {
+  const { boardFiles } = await import('./board-site.mjs');
+  const { readManifest, withManifestLock, writeManifest } = await import('./boards.mjs');
+  const { routeFromName } = await import('./routes.mjs');
+  const route = routeFromName(title);
+  const dir = path.join(web, 'sites', route);
+  const cmd = await boardFiles(dir, { title, items: 'data/items.json', repo, ref: 'HEAD' });
+  await withManifestLock(async () => {
+    const m = readManifest();
+    m.sites = { ...m.sites, [route]: { dir, port, cmd, title, watch: ['data/events.jsonl'], owner: { ...(session ? { session, label: title } : {}), repo } } };
+    if (m.starting) delete m.starting[route];
+    await writeManifest(m);
+  });
+  return route;
+}
+
 // A Mac with nothing running, so the busy gate never holds work.
 const idleMachine = () => ({ load: 0, cores: 8, pressure: 'normal', swapped: 0, stall: null });
 

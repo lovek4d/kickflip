@@ -4,7 +4,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
 import { tempDir } from '../shared/temp-dir.mjs';
 
 const home = fs.realpathSync(tempDir('folders-'));
@@ -23,8 +22,6 @@ const { builderRepo } = await import('../board/worktree.mjs');
 const manifestFile = path.join(home, '.claude', 'kickflip', 'manifest.json');
 const sessionsDir = path.join(home, '.claude', 'sessions');
 fs.mkdirSync(sessionsDir, { recursive: true });
-const boardCmd = [process.execPath, fileURLToPath(new URL('../board/server.mjs', import.meta.url))];
-const bin = fileURLToPath(new URL('../bin/kickflip.mjs', import.meta.url));
 const live = () => new Map();
 const git = (cwd, ...argv) => {
   const r = spawnSync('git', ['-C', cwd, ...argv], { encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } });
@@ -58,10 +55,6 @@ const claude = () => {
 };
 // A repo service that fails any clone, since a board on a folder never clones.
 const repos = { base: path.join(home, '.claude', 'kickflip', 'repos'), path: () => assert.fail('a board on a folder has no clone path'), cloned: () => assert.fail('a board on a folder is never cloned'), ensure: async () => assert.fail('a board on a folder is never cloned') };
-const join = (route, session, port) => {
-  const r = spawnSync(process.execPath, [bin, 'join', '--name', route, '--session', session, '--port', String(port), '--template', 'board', '--items', 'data/items.json', '--cmd', JSON.stringify(boardCmd)], { encoding: 'utf8', env: { ...process.env, KICKFLIP_HUB_PORT: '1' } });
-  assert.equal(r.status, 0, r.stderr);
-};
 
 test('a folder reads as a GitHub repo, another host, no remote or not a repo, with its default branch first', async () => {
   repo('dev/site', { origin: 'git@github.com:Acme/site.git', branch: 'trunk' });
@@ -140,11 +133,10 @@ test('a New board on a folder works in its own worktree of it: no clone, trusted
   const pending = readManifest().starting.shop;
   assert.deepEqual([pending.repo, pending.github, pending.folder, pending.branch], [dir, 'acme/shop', true, 'trunk']);
   assert.deepEqual(await request.started, {});
-  const { session } = await startOrchestrator('shop', { run, live });
+  await startOrchestrator('shop', { run, live });
   assert.deepEqual(calls.map((c) => c.cwd), [at]);
   for (const trusted of [dir, at]) assert.equal(JSON.parse(fs.readFileSync(claudeConfig, 'utf8')).projects[trusted].hasTrustDialogAccepted, true);
   assert.equal(fs.readFileSync(path.join(at, '.claude', 'settings.local.json'), 'utf8'), fs.readFileSync(path.join(dir, '.claude', 'settings.local.json'), 'utf8'), 'its session starts with the folder’s permissions');
-  join('shop', session, 4721);
   assert.deepEqual(boardRepo('shop'), { github: 'acme/shop', branch: 'trunk', repo: at, copy: dir, on, folder: true, local: true });
   const site = readManifest().sites.shop;
   assert.deepEqual(site.base, baseOn('shop', dir));
@@ -165,8 +157,7 @@ test('a folder with no remote makes a local board on its branch, and refuses Git
   await assert.rejects(requestBoard({ ...diary, github: 'acme/diary' }, { repos }), { status: 400, message: /github, remote or folder/ });
   await assert.rejects(requestBoard({ ...diary, git_init: false }, { repos }), { status: 400 });
   assert.deepEqual(await (await requestBoard(diary, { repos })).started, {});
-  const { session } = await startOrchestrator('diary', { run, live });
-  join('diary', session, 4722);
+  await startOrchestrator('diary', { run, live });
   assert.deepEqual(boardRepo('diary'), { github: '', branch: 'main', repo: baseOn('diary').path, copy: dir, on: 'kickflip/base/diary', folder: true, local: true });
 });
 

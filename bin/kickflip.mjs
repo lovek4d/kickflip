@@ -13,10 +13,12 @@
 //               takes letters, digits and spaces, and gives the route, lowercased with dashes for spaces. Records the
 //               folder's origin as `github` and its default branch (origin's, else the checked-out one); the board's
 //               builders branch from the folder's local copy of that branch and land there (`local: true`), from the board's
-//               own worktree of the folder; a new name in a folder with a board adds another. Marks the folder trusted for Claude Code, then starts the board's session in
-//               the background. Refuses a folder outside git (exit 2), and exits 1 while the hub isn't
-//               running. A folder that already has a board names it, records its default branch again when that
-//               changed, saying so, and offers to restart its session
+//               own worktree of the folder; a new name in a folder with a board adds another. Marks the folder trusted for Claude Code, then has the hub's
+//               start flow start the board's orchestrator in the background. Refuses a folder outside git (exit 2), and
+//               exits 1 while the hub isn't running. A folder that already has a board names it, records its default
+//               branch again when that changed, saying so, and offers to restart its session. An imported board, which
+//               has no folder recorded, takes this one: named with --name, or the only one on this repo. Its orchestrator
+//               starts as a new board's; a folder whose origin is another repo than the board's is refused (exit 2)
 //   Every other join names its site with --name <name>, which gives its title and its route as above (any characters,
 //   other than letters and digits, become dashes). A name that is the route itself keeps the site's title.
 //   kickflip join --name <name> (--port <n> | --dir <folder> [--cmd '<json array>' [--port <n>]])
@@ -28,16 +30,11 @@
 //               A rejoin passes --port, --dir or --cmd again. Exit 3 when a session owns the route
 //   kickflip join --name <name> --session <id> [--watch [<file,file>]] [--label <name>] [--description <d>]
 //               [--dir <path>] [--cmd '<json array>'] [--port <n>]
-//               [--filter <regex>] [--template board [--items <waves|file>]] [--force]
+//               [--filter <regex>] [--force]
 //               [--icon <key>] [--color <css hex>] [--repo <dir>]
-//               a site with an owning session: events, the watcher, a badge. --watch is optional with --session;
+//               a page with an owning session: events, the watcher, a badge. Refuses a board (exit 2), whose orchestrator
+//               only the hub starts. --watch is optional with --session;
 //               with files it watches those (relative to the dir) in place of data/events.jsonl
-//               --template board runs the shared board (../board/server.mjs) from the site dir,
-//               writing its board.json; --items is "waves" (default) or an item file, made with no
-//               items when missing.
-//               It then runs handshake, unless this session already answered the board's ping, and
-//               asks the hub for one poll (as poll-now --keep-queue), so the board's GitHub link passes
-//               without waiting for the next slot. Prints poll: "reached this board", or why not
 //               --icon names a line icon from ../hub/icons.mjs and --color tints it in the
 //               sidebar; without an icon the hub picks one from the route and title, else the
 //               title's first letter, on a color picked from the route
@@ -48,17 +45,20 @@
 //               A new route's entry records when it joined, `created`, which a later join keeps; the sidebar's
 //               switch-mode letters go to sites in that order (../board/public/ui-sidebar.js switchKeys)
 //   The skill's entry points, /kickflip board, page and handoff, are these commands
-//   (docs/adr/2026-11-15-0014-kickflip-is-handoff-page-and-board.md); board and page take the name as their first word,
-//   which join reads as --name, and pass every other flag on to join.
+//   (docs/adr/2026-11-15-0014-kickflip-is-handoff-page-and-board.md); page takes the name as its first word, which join
+//   reads as --name, and passes every other flag on to join.
 //   kickflip board --site <route> <command> [...]
 //               the board CLI (../board/bin/board.mjs), the one form agents call it by; its --help lists the commands
-//   kickflip board <name> --session <id> [join's flags]
-//               join --template board --watch: makes or rejoins a board with this session as its orchestrator. A new
-//               board starts on data/items.json unless --items says otherwise; a rejoin keeps its board.json's items.
-//               Exit 2 for a route a page holds
+//   kickflip board [<name>]
+//               prints how to open the board's own orchestrator (attach) and how to send it work (handoff), and changes
+//               nothing: only the hub starts a board's orchestrator
+//               (docs/adr/2026-12-25-1300-only-the-hub-starts-a-boards-orchestrator.md). With no name, or one no board
+//               has, the boards on this folder's repo, else how kickflip join makes one. In the board's own
+//               orchestrator ($CLAUDE_CODE_SESSION_ID is its recorded owner) it prints the watcher to launch.
+//               Exit 2 for any flag, and for a page's or a closed board's name (./board-entry.mjs)
 //   kickflip page <name> (--port <n> | --dir <folder> [--cmd …] | --session <id>) [join's flags]
 //               join for a site that isn't a board: a plain page with --port, --dir or --cmd, or with --session one this
-//               session answers, with --watch. Exit 2 for neither, for --template, and for a route a board holds
+//               session answers, with --watch. Exit 2 for neither, and for a route a board holds
 //   kickflip handoff [<route>] (--text <objective> | --file <file>) [--label <name>] [--request grill|prototype|visual|reader]
 //               with no route and no objective it prints the boards as the router reads them (../hub/router.mjs
 //               routingBoards: route, title, description, recent open tasks) for the session to pick from.
@@ -108,7 +108,7 @@
 //   kickflip export [<route>] [--out <file>]
 //               writes one .tgz (default ./kickflip-<route>.tgz, never over an existing file) holding the board's
 //               folder, without its watcher cursors and watcher record; its manifest entry with only EXPORT_KEYS
-//               (./export.mjs), dropping its folder, port, command, owner session and restart times; the owner's label;
+//               (./export.mjs), dropping its folder, port, command, owner session and restart times;
 //               settings.json's EXPORT_SETTINGS; and a README.md of the import steps. No other hub file and no key
 //               goes in. Refuses a site that isn't a board, a board whose cards live outside its folder, and a board
 //               with an open builder record. Prints {route, file, entry, dropped, settings}
@@ -122,8 +122,8 @@
 //               a board's .tgz: unpacks it into ~/.claude/kickflip/sites/<route>/, adds its manifest entry with a free
 //               port and this host's board server, and writes its settings over this host's for those keys.
 //               Refuses a route this host has open, closed or starting,
-//               or whose folder exists. Prints {route, dir, port, settings, join}: `join` is the line a fresh
-//               session runs to take the board over. A hub's .zip: every board the same way, or none when any is
+//               or whose folder exists. Prints {route, dir, port, settings, join}: `join` is the kickflip join
+//               line that, run in a clone of its repo, gives the board that folder and starts its orchestrator. A hub's .zip: every board the same way, or none when any is
 //               taken; its settings over this host's but the tailnet's, a starting setting it holds none of dropped from
 //               this host's; its integrations.json where this host has none. Prints {boards: [{route, dir, port, join}], settings, integrations}
 //   kickflip sessions [--json]
