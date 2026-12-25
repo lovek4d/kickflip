@@ -459,7 +459,7 @@
     // (docs/adr/2026-10-29-1752-auto-merge-is-a-board-setting-off-by-default.md); Hub default posts null. Only a tap
     // that turns Auto merge on, or turns Pull in issues on from Off, asks first. The head counts the overrides. The rows
     // are overrides.js's, the Autonomous switches last under their own head.
-    const OVERRIDES = BoardOverrides.rows({ opensPRs, linear: () => auto.settings.tickets?.source === 'linear' });
+    const OVERRIDES = BoardOverrides.rows({ opensPRs, settings: () => auto.settings });
     const CHOICE_WORDS = { on: 'On', off: 'Off', assigned: 'Assigned only', all: 'All' };
     const choicesOf = (row) => row.choices || ['off', 'on'];
     // A stored value as its choice: on or off for a switch, the word itself for a setting with choices.

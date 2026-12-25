@@ -684,7 +684,25 @@ test("Board Settings' Mirror Linear issues shows only while the board's tickets 
   assert.deepEqual(s.root.querySelectorAll('[data-override="linear_mirror"]').map((b) => [b.textContent, b.getAttribute('aria-pressed')]), [['Hub default (Off)', 'true'], ['Off', 'false'], ['On', 'false']]);
   s.page.fire($('#overrideRows'), 'click', { target: $('[data-override="linear_mirror"][value="on"]') });
   for (let i = 0; i < 4; i++) await tick();
-  assert.deepEqual([s.posts.at(-1), s.confirms, $('#linear_mirrorStatus').textContent], [{ linear_mirror: true }, [], 'Saved. New thread lines post to each task’s Linear issue, and every comment there reaches the task.']);
+  assert.deepEqual([s.posts.at(-1), s.confirms, $('#linear_mirrorStatus').textContent], [{ linear_mirror: true }, [], 'Saved. Mirrors each task’s conversation between Linear and kickflip.']);
+  s.view.unmount();
+});
+
+test("Board Settings' Mirror Linear issues names your issues only while Pull in issues is Assigned, and says what Off does", async () => {
+  const s = await settingsPage({ settings: { tickets: { source: 'linear', workspace: 'acme', team: 'ENG', project: 'P' } }, overrides: { pull_issues: 'assigned', linear_mirror: true }, dom: true }).mount();
+  const $ = (sel) => s.root.querySelector(sel);
+  const sub = () => $('[data-override-sub="linear_mirror"]').textContent;
+  const tap = async (key, value) => {
+    s.page.fire($('#overrideRows'), 'click', { target: $(`[data-override="${key}"][value="${value}"]`) });
+    for (let i = 0; i < 4; i++) await tick();
+  };
+  assert.equal(sub(), 'Mirrors each task’s conversation between Linear and kickflip, on issues assigned to you.');
+  await tap('linear_mirror', 'off');
+  assert.equal($('#linear_mirrorStatus').textContent, 'Saved. Responds on Linear only to comments that say kickflip or !kf.');
+  await tap('linear_mirror', 'on');
+  assert.equal($('#linear_mirrorStatus').textContent, 'Saved. Mirrors each task’s conversation between Linear and kickflip, on issues assigned to you.');
+  await tap('pull_issues', 'all');
+  assert.equal(sub(), 'Mirrors each task’s conversation between Linear and kickflip.');
   s.view.unmount();
 });
 

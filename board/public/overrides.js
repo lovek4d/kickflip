@@ -3,16 +3,17 @@
 // under the row and after a save, and a setting's own choices. The Board defaults come first, then the Autonomous
 // switches, which view-settings.js draws under their own head
 // ([The Autonomous switches are one permissions seam](../../docs/adr/2026-12-12-1107-the-autonomous-switches-are-one-permissions-seam.md)).
-// opensPRs: → whether a land opens a PR; linear: → whether the tickets are in Linear.
-(globalThis.BoardOverrides ||= {}).rows = ({ opensPRs, linear }) => [
+// opensPRs: → whether a land opens a PR; settings: → the board's settings as api/settings last answered them.
+(globalThis.BoardOverrides ||= {}).rows = ({ opensPRs, settings }) => [
   // docs/adr/2026-11-27-2345-a-board-pulls-in-open-github-issues-no-task-names.md
   { key: 'pull_issues', label: 'Pull in issues', choices: ['off', 'assigned', 'all'], sub: () => 'The hub files each open issue on this board’s GitHub repo or Linear project that no task names as a task to discuss. Needs GitHub issues or Linear as the ticket source.',
     saved: (value) => ({ off: 'Saved. Issues come onto this board only when you add them.', assigned: 'Saved. Open issues assigned to you come in as tasks to discuss.',
       all: 'Saved. Each open issue no task names comes in as a task to discuss.' })[value] },
   // docs/adr/2026-12-07-0100-a-board-can-mirror-each-tasks-thread-on-its-linear-issue.md: shown only while the tickets are in Linear.
-  { key: 'linear_mirror', label: 'Mirror Linear issues', only: linear,
-    sub: () => 'Each task’s thread posts to its Linear issue, and every comment there reaches the task as your message does, kickflip named or not. When Pull in issues is Assigned, that is only issues assigned to you.',
-    saved: (on) => (on ? 'Saved. New thread lines post to each task’s Linear issue, and every comment there reaches the task.' : 'Saved. Only Linear comments naming kickflip wake the orchestrator.') },
+  { key: 'linear_mirror', label: 'Mirror Linear issues', only: () => settings().tickets?.source === 'linear',
+    sub: () => `Mirrors each task’s conversation between Linear and kickflip${settings().pull_issues === 'assigned' ? ', on issues assigned to you' : ''}.`,
+    // On, the saved line says what the row does.
+    saved(on) { return `Saved. ${on ? this.sub() : 'Responds on Linear only to comments that say kickflip or !kf.'}`; } },
   { key: 'auto_merge', autonomous: true, label: 'Auto merge', sub: () => 'Claude merges a PR once it is approved, green and merges cleanly, and lands a build waiting to merge into the base branch.',
     saved: (on) => (opensPRs() ? (on ? 'Saved. Claude merges approved, green PRs itself.' : 'Saved. Approved, green PRs wait for your Merge.')
       : on ? 'Saved. Each verified task lands on the base branch by itself.' : 'Saved. Each verified task waits for your Merge.') },

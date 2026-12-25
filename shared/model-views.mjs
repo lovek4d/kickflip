@@ -30,7 +30,7 @@ export const buildersView = (value) => view('builders', 'Builders', BUILDERS, va
 export const orchestratorsView = (value) => view('orchestrators', 'Orchestrators', ORCHESTRATORS, value);
 
 // The Auto settings by board.json key, in the section's order: each one's label and words for its choices, in the
-// order the control draws them, Off left of On.
+// order the control draws them, Off left of On. Words that depend on another default are a function of the defaults.
 const AUTO = {
   auto_merge: ['Auto merge', {
     off: 'Approved, green PRs and verified builds wait for your Merge.',
@@ -53,14 +53,15 @@ const AUTO = {
     all: 'The hub files each open issue on a board’s GitHub repo that no task names, as a task to discuss.',
   }],
   // docs/adr/2026-12-07-0100-a-board-can-mirror-each-tasks-thread-on-its-linear-issue.md
-  linear_mirror: ['Mirror Linear issues', {
-    off: 'Only Linear comments naming kickflip wake the orchestrator, and only its replies to them post back.',
-    on: 'On a board whose tickets are in Linear, each task’s thread posts to its issue, and every comment there reaches the task as your message does. When Pull in issues is Assigned, that is only issues assigned to you.',
-  }],
+  // [On Assigned, the mirror posts only to the owner's issues](../docs/adr/2026-12-25-0739-on-assigned-the-mirror-posts-only-to-the-owners-issues.md)
+  linear_mirror: ['Mirror Linear issues', ({ pull_issues }) => ({
+    off: 'Responds on Linear only to comments that say kickflip or !kf.',
+    on: `Mirrors each task’s conversation between Linear and kickflip${pull_issues === 'assigned' ? ', on issues assigned to you' : ''}.`,
+  })],
 };
 // defaults: shared/hub-settings.mjs readBoardDefaults. → one view per Auto setting, named by its board.json key, its
 // value on or off, or the word a setting with choices holds.
-export const autoViews = (defaults) => Object.entries(AUTO).map(([key, [label, words]]) => view(key, label, words, typeof defaults[key] === 'boolean' ? (defaults[key] ? 'on' : 'off') : defaults[key]));
+export const autoViews = (defaults) => Object.entries(AUTO).map(([key, [label, words]]) => view(key, label, typeof words === 'function' ? words(defaults) : words, typeof defaults[key] === 'boolean' ? (defaults[key] ? 'on' : 'off') : defaults[key]));
 
 // docs/adr/2026-12-04-2008-hub-settings-priority-and-the-pull-takes-the-oldest-first.md
 // Hub settings' Priority section.
