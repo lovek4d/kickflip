@@ -266,9 +266,9 @@ test('the reader exposes Codex past the line only while effective share is on', 
   f.write('settings.json', { codexShare: 'off' });
   assert.equal(read().codex.past, false);
   assert.deepEqual(pick(), { kind: 'claude', model: 'opus', reason: "Codex share is off. Claude model is Auto and the task isn't small." });
-  f.write('settings.json', { pauseAt: 95, codexShare: 'always' });
+  f.write('settings.json', { pauseAt: 95, codexShare: 'on' });
   assert.equal(read().codex.past, false);
-  assert.deepEqual(pick(), { kind: 'codex', reason: 'Codex share is always and Codex is under the 95% line.' });
+  assert.deepEqual(pick(), { kind: 'codex', reason: 'Codex share is on and Codex is under the 95% line.' });
   await setPauseAt(90, { home: f.home });
   assert.equal(read().codex.past, true);
   fs.rmSync(path.join(f.home, '.codex', 'auth.json'));
@@ -302,7 +302,7 @@ test("the hub's Claude model decides a Claude build's model: Auto gives a small 
   fs.writeFileSync(path.join(f.home, '.codex', 'auth.json'), '{}');
   f.write('settings.json', { claudeModel: 'sonnet' });
   const { inputs, ...picked } = builderPick({ home: f.home, now, card: { size: 'small' } });
-  assert.deepEqual(picked, { kind: 'codex', reason: 'Codex share is auto and Codex is under the 90% line.' });
+  assert.deepEqual(picked, { kind: 'codex', reason: 'Codex share is on and Codex is under the 90% line.' });
 });
 
 // docs/adr/2026-11-05-0913-the-hub-and-each-board-keep-an-audit-log-of-the-calls-their-code-makes.md
@@ -321,7 +321,7 @@ test('a pick names the inputs it read, as far as it read them', (t) => {
   assert.deepEqual(builderPick({ home: f.home, now, card: { model: 'opus' } }).inputs, { codex: 'usable', claudeModel: 'sonnet', size: null, cardModel: 'opus', codexShare: 'off' });
   f.write('settings.json', { claudeModel: 'auto' });
   assert.deepEqual(builderPick({ home: f.home, now }).inputs, {
-    codex: 'usable', claudeModel: 'auto', size: null, cardModel: null, codexShare: 'auto', pauseAt: 90, codexUsage: { past: false, window: null, used: null, resets_at: null },
+    codex: 'usable', claudeModel: 'auto', size: null, cardModel: null, codexShare: 'on', pauseAt: 90, codexUsage: { past: false, window: null, used: null, resets_at: null },
   });
 });
 

@@ -16,9 +16,8 @@ function codexLine() {
   try { stored = JSON.parse(fs.readFileSync(path.join(os.homedir(), '.claude', 'kickflip', 'settings.json'), 'utf8')).codexShare; } catch {}
   const codexShare = effectiveCodexShare(stored, codexStatus());
   const pick = 'Before each build, run `board.mjs builder pick <key>`: it prints codex or claude (with its model) and why, from this setting and the pause line; start the kind it picks, as builder start refuses the other (--kind build takes the pick).';
-  if (codexShare === 'auto') return `The hub's Codex setting is auto: run as codex-share auto. ${pick} When Codex reports it is out of usage, Opus builders take over until it resets.`;
-  if (codexShare === 'always') return `The hub's Codex setting is always on: run as codex-share on. ${pick} When Codex reports it is out of usage, pause that work until the usage-reset probe answers.`;
-  return "The hub's Codex setting is off: Claude builds and reviews, whatever an earlier turn said. Before each build, run `board.mjs builder pick <key>`; builder start refuses any other kind.";
+  if (codexShare === 'on') return `The hub's Codex setting is on: run as codex-share on. ${pick} When Codex reports it is out of usage, Claude builders take over until it resets.`;
+  return "The hub's Codex setting is off: Claude builds, whatever an earlier turn said. Before each build, run `board.mjs builder pick <key>`; builder start refuses any other kind.";
 }
 
 // The boards the session of the hook's input orchestrates.

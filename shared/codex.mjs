@@ -2,7 +2,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-export const CODEX_SHARE_VALUES = ['auto', 'always', 'off'];
+export const CODEX_SHARE_VALUES = ['off', 'on'];
+
+// Settings holding a Codex choice that is now On (docs/adr/2026-12-25-2200-codex-is-off-or-on.md), stored as On;
+// any others come back as they are.
+export const withCodexShareOn = (settings) => (['auto', 'always'].includes(settings.codexShare) ? { ...settings, codexShare: 'on' } : settings);
 
 // Codex has a Homebrew cask but no apt package; npm installs it anywhere else.
 const UNUSABLE = {
@@ -36,6 +40,5 @@ export function codexStatusReader({ home, env, now = Date.now, cacheMs = 60_000 
 }
 
 // The Codex setting in effect (docs/adr/2026-11-01-1521-codex-share-follows-whether-codex-is-usable.md): Off while Codex isn't
-// usable, whatever is stored; else the stored choice, or Auto when none was made.
-export const effectiveCodexShare = (stored, status) =>
-  !status.usable ? 'off' : CODEX_SHARE_VALUES.includes(stored) ? stored : 'auto';
+// usable, whatever is stored; else On unless Off was chosen.
+export const effectiveCodexShare = (stored, status) => (!status.usable || stored === 'off' ? 'off' : 'on');

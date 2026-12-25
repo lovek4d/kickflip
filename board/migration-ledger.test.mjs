@@ -378,6 +378,23 @@ test('the drop-limbo-waits board migration removes the last-word log, each day o
   assert.deepEqual(await m.run({ site }), []);
 });
 
+// [Codex is Off or On](../docs/adr/2026-12-25-2200-codex-is-off-or-on.md)
+test('the Codex migration stores On for a stored auto or always, and leaves Off, On and no choice as they are', async () => {
+  const settings = path.join(home, '.claude', 'kickflip', 'settings.json');
+  const m = MIGRATIONS.find((x) => x.id === 'codex-share-on');
+  assert.equal(m.scope, 'hub');
+  for (const old of ['auto', 'always']) {
+    write(settings, { pauseAt: 70, codexShare: old });
+    assert.deepEqual(await m.run({ site: null }), [`settings.json: codexShare ${old} is now on`]);
+    assert.deepEqual(read(settings), { pauseAt: 70, codexShare: 'on' });
+  }
+  for (const kept of [{ codexShare: 'off' }, { codexShare: 'on' }, {}]) {
+    write(settings, kept);
+    assert.deepEqual(await m.run({ site: null }), []);
+    assert.deepEqual(read(settings), kept);
+  }
+});
+
 // [Each repo's test time limit adjusts itself](../docs/adr/2026-12-22-0700-each-repos-test-time-limit-adjusts-itself.md)
 test("the test minutes migrations start a repo's limits from its boards' saved numbers, the larger of two, and drop the hub's own", async () => {
   const settings = path.join(home, '.claude', 'kickflip', 'settings.json');

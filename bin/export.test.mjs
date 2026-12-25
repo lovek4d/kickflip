@@ -213,6 +213,14 @@ test('an export an older kickflip wrote, of a board or a hub, lands as it did on
   fs.mkdirSync(whole);
   json(await cli(whole, ['import', zip]));
   assert.deepEqual(landed(whole), expected);
+  // An older hub's Codex choice lands as On.
+  const shared = path.join(root, 'older-codex.zip');
+  const carried = { ...named, 'settings.json': { codexShare: 'always' } };
+  fs.writeFileSync(shared, zipFiles(Object.entries(carried).map(([name, v]) => ({ name: `kickflip-hub/${name}`, data: Buffer.from(JSON.stringify(v)) }))));
+  const moved = path.join(root, 'older-codex');
+  fs.mkdirSync(moved);
+  json(await cli(moved, ['import', shared]));
+  assert.equal(read(kf(moved, 'settings.json')).codexShare, 'on');
 
   const single = path.join(root, 'older-boards');
   fs.mkdirSync(single);

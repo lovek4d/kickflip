@@ -24,16 +24,15 @@ const deviceLine = (st) => (st.settings.notifications.on ? 'pushes go out at onc
 // The muted hint under Overnight work's time, in the owner's words.
 const CHECK_HINT = "checks every minute while you're here, every 5 when away";
 
-// builder: the Claude model's word for who builds when Codex doesn't (BUILDER_WORDS).
+// builder: the Claude model's word for who builds when Off (BUILDER_WORDS).
 const CODEX_CHOICES = [
-  { value: 'off', label: 'Off', description: (builder) => `${builder} works on tasks and reviews them.` },
-  { value: 'auto', label: 'Auto', description: (builder) => `Codex works on tasks and reviews them, and ${builder} takes over while it's out.` },
-  { value: 'always', label: 'Always on', description: () => 'Codex works on tasks and reviews them. Work pauses when it runs out.' },
+  { value: 'off', label: 'Off', description: (builder) => `Uses ${builder} for builders.` },
+  { value: 'on', label: 'On', description: () => 'Uses Codex for builders while usage is available.' },
 ];
 
 // The Usage card's Codex block (docs/adr/2026-11-01-1521-codex-share-follows-whether-codex-is-usable.md). share is the setting in
 // effect and status a shared/codex.mjs codexStatus; while Codex isn't usable, tag, description and fix say why and
-// what to run, and the choices are disabled. claudeModel names who takes over (docs/adr/2026-11-03-1526-usage-picks-opus-auto-or-sonnet-for-claude-builders.md).
+// what to run, and the choices are disabled. claudeModel names who builds when Off (docs/adr/2026-11-03-1526-usage-picks-opus-auto-or-sonnet-for-claude-builders.md).
 const codexView = (share, status, claudeModel) => ({
   usable: status.usable,
   tag: status.usable ? null : status.reason,

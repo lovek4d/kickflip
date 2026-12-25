@@ -93,21 +93,18 @@ test("the hub page's Codex share says what each choice means while Codex is usab
   assert.deepEqual(unusable(view({ codex: NOT_INSTALLED })), unusable(view()));
   assert.deepEqual(unusable(view({ codex: LOGGED_OUT })), [false, 'not logged in', 'off', 'off', "Codex isn't logged in on the host.", 'codex login']);
   const meanings = {
-    always: 'Codex works on tasks and reviews them. Work pauses when it runs out.',
-    auto: "Codex works on tasks and reviews them, and Claude takes over while it's out.",
-    off: 'Claude works on tasks and reviews them.',
+    off: 'Uses Claude for builders.',
+    on: 'Uses Codex for builders while usage is available.',
   };
-  // The Claude model names who takes over: the forced model, or Claude under Auto.
+  // Off names who builds: the forced Claude model, or Claude under Auto.
   for (const [claudeModel, word] of [['opus', 'Opus'], ['sonnet', 'Sonnet'], ['auto', 'Claude']]) {
-    assert.equal(view({ codexShare: 'auto', codex: USABLE, claudeModel }).description, `Codex works on tasks and reviews them, and ${word} takes over while it's out.`);
-    assert.equal(view({ codexShare: 'off', codex: USABLE, claudeModel }).description, `${word} works on tasks and reviews them.`);
+    assert.equal(view({ codexShare: 'on', codex: USABLE, claudeModel }).description, meanings.on);
+    assert.equal(view({ codexShare: 'off', codex: USABLE, claudeModel }).description, `Uses ${word} for builders.`);
   }
   for (const [codexShare, description] of Object.entries(meanings)) {
     const v = view({ codexShare, codex: USABLE });
     assert.deepEqual([v.usable, v.tag, v.share, v.fix], [true, null, codexShare, null]);
-    assert.deepEqual(v.choices.map((c) => [c.value, c.label, c.on]), [
-      ['off', 'Off', codexShare === 'off'], ['auto', 'Auto', codexShare === 'auto'], ['always', 'Always on', codexShare === 'always'],
-    ]);
+    assert.deepEqual(v.choices.map((c) => [c.value, c.label, c.on]), [['off', 'Off', codexShare === 'off'], ['on', 'On', codexShare === 'on']]);
     assert.equal(v.description, description);
   }
   const settings = settingsView({ now, st: status(now, DEFAULTS) });
@@ -758,7 +755,7 @@ test("the hub page's Usage card opens Codex's block with Codex share, bars under
     BoardUI: { ...BOARD_UI },
     fetch: async (url, opts) => {
       posts.push({ url, opts });
-      return { ok: !refused, json: async () => refused ? { error: 'codex-share takes auto, always, or off' } : hub(opts.body.get('value')) };
+      return { ok: !refused, json: async () => refused ? { error: 'codex-share takes off or on' } : hub(opts.body.get('value')) };
     },
   });
   for (const file of ['ui-sidebar.js', 'ui-hub.js', 'hub-kit.js', 'view-hub.js']) vm.runInContext(fs.readFileSync(new URL(`../board/public/${file}`, import.meta.url), 'utf8'), context);
@@ -779,38 +776,38 @@ test("the hub page's Usage card opens Codex's block with Codex share, bars under
     [LOGGED_OUT, 'not logged in', "Codex isn't logged in on the host.", 'codex login'],
   ]) {
     live.paint(hub('off', status));
-    assert.equal(codex().textContent, `Codex${tag}OffAutoAlways on${words}${fix}`);
+    assert.equal(codex().textContent, `Codex${tag}OffOn${words}${fix}`);
     assert.equal(codex().querySelector('.u-share-fix code').textContent, fix);
     assert.equal(codex().querySelector('.segments').getAttribute('aria-disabled'), 'true');
-    assert.deepEqual(codex().querySelectorAll('.segments button').map((b) => b.hasAttribute('disabled')), [true, true, true]);
+    assert.deepEqual(codex().querySelectorAll('.segments button').map((b) => b.hasAttribute('disabled')), [true, true]);
     assert.equal(selected(), 'off');
     assert.equal(codex().querySelectorAll('.u-bar').length, 0);
   }
 
   live.paint(hub('off'));
-  assert.match(codex().textContent, /^CodexOffAutoAlways onClaude works on tasks and reviews them\./);
+  assert.match(codex().textContent, /^CodexOffOnUses Claude for builders\./);
   assert.equal(codex().querySelector('.u-asof'), null);
   assert.equal(codex().querySelectorAll('.u-bar, .u-share-fix, [disabled], [aria-disabled]').length, 0);
   assert.equal(selected(), 'off');
-  assert.deepEqual(codex().querySelectorAll('.segments button').map((b) => b.textContent), ['Off', 'Auto', 'Always on']);
+  assert.deepEqual(codex().querySelectorAll('.segments button').map((b) => b.textContent), ['Off', 'On']);
   assert.equal(codex().querySelector('.segments').getAttribute('aria-label'), 'Codex share');
-  assert.equal(codex().querySelector('.u-share-desc').textContent, 'Claude works on tasks and reviews them.');
+  assert.equal(codex().querySelector('.u-share-desc').textContent, 'Uses Claude for builders.');
   assert.deepEqual(root.querySelectorAll('.usage .u-head .title').map((el) => el.textContent), ['Claude', 'Codex']);
 
-  for (const value of ['auto', 'always', 'off']) {
+  for (const value of ['on', 'off']) {
     await submit(value);
     const { url, opts } = posts.at(-1);
     assert.deepEqual([url, opts.method, opts.headers.accept, opts.body.toString()], ['/_hub/settings/codex', 'POST', 'application/json', `value=${value}`]);
     assert.equal(selected(), value);
     assert.equal(codex().querySelector('.u-share-desc').textContent, hub(value).codex.description);
     assert.equal(codex().querySelectorAll('.u-bar').length, value === 'off' ? 0 : 2);
-    assert.match(codex().textContent, value === 'off' ? /^CodexOffAutoAlways onClaude works on tasks and reviews them\./ : /^Codexread [^]*?OffAutoAlways on[^]*?(?:runs out|it's out)\.5-hour42% · resets/);
+    assert.match(codex().textContent, value === 'off' ? /^CodexOffOnUses Claude for builders\./ : /^Codexread [^]*?OffOnUses Codex for builders while usage is available\.5-hour42% · resets/);
   }
-  assert.equal(sidebarChanges, 3);
+  assert.equal(sidebarChanges, 2);
   refused = true;
-  await submit('auto');
+  await submit('on');
   assert.equal(selected(), 'off');
-  assert.equal(TOASTS.at(-1), 'codex-share takes auto, always, or off');
+  assert.equal(TOASTS.at(-1), 'codex-share takes off or on');
 });
 
 // docs/adr/2026-11-03-1526-usage-picks-opus-auto-or-sonnet-for-claude-builders.md,

@@ -59,7 +59,7 @@ export const readCodexShare = (status = codexStatus(), home = os.homedir()) => e
 
 // Throws {status: 400} for a value that isn't a choice, and {status: 409} with the fix while Codex isn't usable.
 export async function setCodexShare(value, status = codexStatus(), home = os.homedir()) {
-  if (!CODEX_SHARE_VALUES.includes(value)) throw Object.assign(new Error('codex-share takes auto, always, or off'), { status: 400 });
+  if (!CODEX_SHARE_VALUES.includes(value)) throw Object.assign(new Error('codex-share takes off or on'), { status: 400 });
   if (!status.usable) throw Object.assign(new Error(`${status.words} Run ${status.fix}, then choose again.`), { status: 409 });
   await update((file) => ({ ...file, codexShare: value }), home);
   return value;

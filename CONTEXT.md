@@ -308,8 +308,8 @@ Rules: [hub settings expand in place and board settings open in a modal](docs/ad
 _Avoid_: Settings page
 
 **Codex setting**:
-The one choice, for every board, of whether Codex or Claude builds and reviews: Auto, Always on or Off.
-Rules: [usage picks Opus, Auto or Sonnet for Claude builders, and builder pick says which and why](docs/adr/2026-11-03-1526-usage-picks-opus-auto-or-sonnet-for-claude-builders.md), [the hub's Codex share is the only Codex setting](docs/adr/2026-11-01-2355-the-hubs-codex-share-is-the-only-codex-setting.md), [Codex share follows whether Codex is usable](docs/adr/2026-11-01-1521-codex-share-follows-whether-codex-is-usable.md), [Codex share sits in the Usage card](docs/adr/2026-11-01-1428-codex-share-sits-in-the-usage-card.md), [work pauses at the pause line](docs/adr/2026-11-01-1710-work-pauses-at-the-pause-line.md).
+The one choice, for every board, of whether Codex or Claude builds: Off or On.
+Rules: [usage picks Opus, Auto or Sonnet for Claude builders, and builder pick says which and why](docs/adr/2026-11-03-1526-usage-picks-opus-auto-or-sonnet-for-claude-builders.md), [the hub's Codex share is the only Codex setting](docs/adr/2026-11-01-2355-the-hubs-codex-share-is-the-only-codex-setting.md), [Codex share follows whether Codex is usable](docs/adr/2026-11-01-1521-codex-share-follows-whether-codex-is-usable.md), [Codex share sits in the Usage card](docs/adr/2026-11-01-1428-codex-share-sits-in-the-usage-card.md), [work pauses at the pause line](docs/adr/2026-11-01-1710-work-pauses-at-the-pause-line.md), [Codex is Off or On](docs/adr/2026-12-25-2200-codex-is-off-or-on.md).
 _Avoid_: Codex rule, board Codex toggle
 
 **Waiting count**:

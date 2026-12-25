@@ -112,42 +112,41 @@ test('codex-share prints the setting in effect, refuses a change while Codex is 
     const header = fs.readFileSync(path.join(HUB_DIR, '..', 'bin', 'kickflip.mjs'), 'utf8').split('\n').slice(1);
     const help = { stdout: header.slice(0, header.findIndex((l) => !l.startsWith('//'))).map((l) => l.replace(/^\/\/ ?/, '')).join('\n') };
     assert.match(help.stdout, /prints the Codex setting in effect for every board; with a value, saves it and prints it\./);
-    assert.match(help.stdout, /auto \(also when unset\): Codex builds and reviews; while Codex is past the pause line or out of usage, Opus\n\s+builders take over until it resets\./);
-    assert.match(help.stdout, /always \(Always on\): the same past the pause line; while Codex is out of usage, that work pauses until a\n\s+usage-reset check succeeds\./);
-    assert.match(help.stdout, /off: Claude builds and reviews\. While Codex isn't installed or logged in, the setting reads off and a change is refused\./);
+    assert.match(help.stdout, /on \(also when unset\): Codex builds; while Codex is past the pause line or out of usage, Claude builders\n\s+take over until it resets\./);
+    assert.match(help.stdout, /off: Claude builds\. While Codex isn't installed or logged in, the setting reads off and a change is refused\./);
     assert.equal(cli().stdout, 'off\n');
-    const notInstalled = cli('always');
+    const notInstalled = cli('on');
     assert.deepEqual([notInstalled.status, notInstalled.stdout, notInstalled.stderr], [1, '', `kickflip: Codex isn't installed on the host. Run ${process.platform === 'darwin' ? 'brew install --cask codex' : 'npm i -g @openai/codex'}, then choose again.\n`]);
     fs.writeFileSync(path.join(bin, 'codex'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
     assert.equal(cli().stdout, 'off\n');
-    const loggedOut = cli('always');
+    const loggedOut = cli('on');
     assert.deepEqual([loggedOut.status, loggedOut.stdout, loggedOut.stderr], [1, '', "kickflip: Codex isn't logged in on the host. Run codex login, then choose again.\n"]);
     assert.equal(fs.existsSync(file), false);
     fs.mkdirSync(path.dirname(auth));
     fs.writeFileSync(auth, '{}');
-    assert.equal(cli().stdout, 'auto\n');
-    const first = cli('always');
-    assert.deepEqual([first.status, first.stdout, first.stderr], [0, 'always\n', '']);
-    assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { codexShare: 'always' });
+    assert.equal(cli().stdout, 'on\n');
+    const first = cli('on');
+    assert.deepEqual([first.status, first.stdout, first.stderr], [0, 'on\n', '']);
+    assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { codexShare: 'on' });
     const other = { quiet: { start: '23:59', end: '00:00', hold: false }, notifications: { on: false }, rules: saved, other_key: { keep: true } };
     fs.writeFileSync(file, JSON.stringify(other));
-    assert.deepEqual([cli().status, cli().stdout], [0, 'auto\n']);
-    for (const value of ['off', 'auto', 'always']) {
+    assert.deepEqual([cli().status, cli().stdout], [0, 'on\n']);
+    for (const value of ['off', 'on']) {
       const r = cli(value);
       assert.deepEqual([r.status, r.stdout, r.stderr], [0, `${value}\n`, '']);
       assert.equal(cli().stdout, `${value}\n`);
       assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { ...other, codexShare: value });
     }
     const before = fs.readFileSync(file, 'utf8');
-    for (const args of [['on'], [''], ['Auto'], ['toString'], ['--help'], ['auto', 'off'], ['auto', '--json']]) {
+    for (const args of [['auto'], ['always'], [''], ['On'], ['toString'], ['--help'], ['on', 'off'], ['on', '--json']]) {
       const r = cli(...args);
-      assert.deepEqual([r.status, r.stdout, r.stderr], [2, '', 'kickflip: codex-share takes auto, always, or off\n']);
+      assert.deepEqual([r.status, r.stdout, r.stderr], [2, '', 'kickflip: codex-share takes off or on\n']);
       assert.equal(fs.readFileSync(file, 'utf8'), before);
     }
     fs.unlinkSync(auth);
     assert.equal(cli().stdout, 'off\n');
     fs.writeFileSync(auth, '{}');
-    assert.equal(cli().stdout, 'always\n');
+    assert.equal(cli().stdout, 'on\n');
     assert.equal(fs.readFileSync(file, 'utf8'), before);
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });
@@ -206,20 +205,20 @@ test("hub Settings edits the hub rules, and a save that changes them sends every
     const before = JSON.parse(fs.readFileSync(file, 'utf8'));
     const notInstalled = `Codex isn't installed on the host. Run ${process.platform === 'darwin' ? 'brew install --cask codex' : 'npm i -g @openai/codex'}, then choose again.`;
     assert.deepEqual(await codexNow(), [false, 'not installed', 'off']);
-    const refusedInstall = await postCodex('value=always');
+    const refusedInstall = await postCodex('value=on');
     assert.deepEqual([refusedInstall.status, await refusedInstall.json()], [409, { error: notInstalled }]);
-    const refusedForm = await postCodex('value=always', false);
+    const refusedForm = await postCodex('value=on', false);
     assert.deepEqual([refusedForm.status, await refusedForm.text()], [409, notInstalled]);
     fs.writeFileSync(path.join(bin, 'codex'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
     assert.deepEqual(await codexNow(), [false, 'not installed', 'off']);
-    const refusedLogin = await postCodex('value=always');
+    const refusedLogin = await postCodex('value=on');
     assert.deepEqual([refusedLogin.status, await refusedLogin.json()], [409, { error: "Codex isn't logged in on the host. Run codex login, then choose again." }]);
     assert.deepEqual(await codexNow(), [false, 'not logged in', 'off']);
     assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), before);
     fs.mkdirSync(path.join(home, '.codex'));
     fs.writeFileSync(path.join(home, '.codex', 'auth.json'), '{}');
-    assert.deepEqual(await codexNow(), [true, null, 'auto']);
-    for (const value of ['always', 'off', 'auto']) {
+    assert.deepEqual(await codexNow(), [true, null, 'on']);
+    for (const value of ['off', 'on']) {
       const r = await postCodex(`value=${value}`);
       assert.equal(r.status, 200);
       const out = await r.json();
@@ -229,17 +228,17 @@ test("hub Settings edits the hub rules, and a save that changes them sends every
       assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { ...before, codexShare: value });
     }
     const unchanged = fs.readFileSync(file, 'utf8');
-    for (const body of ['', 'value=', 'value=on', 'value=Auto', 'value=toString']) {
+    for (const body of ['', 'value=', 'value=auto', 'value=always', 'value=On', 'value=toString']) {
       const r = await postCodex(body);
       assert.equal(r.status, 400);
-      assert.deepEqual(await r.json(), { error: 'codex-share takes auto, always, or off' });
+      assert.deepEqual(await r.json(), { error: 'codex-share takes off or on' });
       assert.equal(fs.readFileSync(file, 'utf8'), unchanged);
     }
-    const redirect = await postCodex('value=always', false);
+    const redirect = await postCodex('value=on', false);
     assert.deepEqual([redirect.status, redirect.headers.get('location')], [303, '/_hub/']);
     const refused = await postCodex('value=bad', false);
     assert.equal(refused.status, 400);
-    assert.equal(await refused.text(), 'codex-share takes auto, always, or off');
+    assert.equal(await refused.text(), 'codex-share takes off or on');
     await t.test('the Claude model route saves opus, auto or sonnet, refuses anything else and redirects forms', async () => {
       const postModel = (body, json = true) => fetch(`${base}/_hub/settings/claude-model`, {
         method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', ...(json ? { accept: 'application/json' } : {}) }, body, redirect: 'manual',
@@ -426,7 +425,7 @@ test("hub Settings edits the hub rules, and a save that changes them sends every
         });
         assert.equal(r.status, 200);
         const { notifications, codexShare } = JSON.parse(fs.readFileSync(file, 'utf8'));
-        assert.equal(codexShare, 'always');
+        assert.equal(codexShare, 'on');
         return [(await r.json()).on.on, notifications, (await (await fetch(`${base}/_hub/sidebar.json`)).json()).notifications];
       };
       assert.deepEqual(await notify({}), [false, { on: false }, { state: 'off', text: 'Off' }]);

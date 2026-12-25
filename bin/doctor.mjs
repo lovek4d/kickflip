@@ -123,7 +123,7 @@ export async function doctorReport({ home = os.homedir(), cloneRoot = runningClo
   if (ts) for (const entry of ts.prereqs) add(entry.item, entry.state, entry.detail, entry.fix);
   else add('Tailnet', 'optional', `off; the hub serves this host only, at ${localUrl(undefined, port)}`, 'kickflip tailnet on');
   const codex = codexStatus({ home, env, platform });
-  add('Codex', codex.usable ? 'ok' : 'optional', codex.usable ? 'installed and logged in' : `${codex.reason}; Codex builds and reviews need it`, codex.fix);
+  add('Codex', codex.usable ? 'ok' : 'optional', codex.usable ? 'installed and logged in' : `${codex.reason}; Codex builds need it`, codex.fix);
   const skills = skillsState({ home, run: execute, gh: ghAuth });
   if (skills.missing.length) add('mattpocock skills', 'optional', `${skills.missing.join(', ')} not installed; grills, prototypes and a skill typed in a task use ${skills.missing.length === 1 ? 'it' : 'them'}`, addCommand(skills.missing));
   else if (skills.stale.length) add('mattpocock skills', 'optional', `${skills.stale.join(', ')} out of date with ${SKILLS_SOURCE}`, updateCommand(skills.stale));

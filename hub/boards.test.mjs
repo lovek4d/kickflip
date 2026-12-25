@@ -614,15 +614,15 @@ test("sidebar and Hub page serve usage, the shell keeps it inside Hub, and Codex
     const shell = await (await fetch(base + '/_hub/')).text();
     assert.match(shell, /<a class="sb-row on sb-hub-usage" href="\/_hub\/"[^>]*>[^]*?<span class="sb-usage">[^]*?Claude[^]*?42%[^]*?<\/a>/);
     write(path.join(codexDir, 'auth.json'), {});
-    assert.deepEqual(await codex(), [NO_READING, true, null, 'auto']);
+    assert.deepEqual(await codex(), [NO_READING, true, null, 'on']);
     write(settingsFile, { ...settings, codexShare: 'off' });
     assert.deepEqual(await codex(), [null, true, null, 'off']);
-    write(settingsFile, { ...settings, codexShare: 'always' });
-    assert.deepEqual(await codex(), [NO_READING, true, null, 'always']);
+    write(settingsFile, { ...settings, codexShare: 'on' });
+    assert.deepEqual(await codex(), [NO_READING, true, null, 'on']);
     fs.unlinkSync(path.join(codexDir, 'auth.json'));
     assert.deepEqual(await codex(), [null, false, 'not logged in', 'off']);
     write(path.join(codexDir, 'auth.json'), {});
-    assert.deepEqual(await codex(), [NO_READING, true, null, 'always']);
+    assert.deepEqual(await codex(), [NO_READING, true, null, 'on']);
   } finally {
     write(settingsFile, settings);
     fs.rmSync(usageFile, { force: true });

@@ -11,6 +11,7 @@ import { routeRecord, validRoute } from '../hub/routes.mjs';
 import { cloneRoot } from '../shared/repos.mjs';
 import { runDir } from '../shared/run-dir.mjs';
 import { STARTING_SETTINGS, read as readSettingsFile, update as updateSettings } from '../shared/hub-settings.mjs';
+import { withCodexShareOn } from '../shared/codex.mjs';
 import { nodeBin } from './install.mjs';
 import { joinLine } from './join-folder.mjs';
 import { zipFiles, unzipFiles } from './zip.mjs';
@@ -233,7 +234,7 @@ async function importBoard(file, io) {
       await writeManifest(m);
       return imported;
     });
-    const settings = pick(bundle.settings || {}, EXPORT_SETTINGS);
+    const settings = withCodexShareOn(pick(bundle.settings || {}, EXPORT_SETTINGS));
     if (Object.keys(settings).length) await updateSettings((current) => ({ ...current, ...settings }));
     return { route, dir, port: site.port, settings: Object.keys(settings), join: joinLine(route, site.title) };
   } finally { fs.rmSync(stage, { recursive: true, force: true }); }
@@ -276,7 +277,7 @@ async function importHub(file, io) {
       return done;
     });
     const carriedSettings = json('settings.json');
-    const settings = Object.fromEntries(Object.entries(carriedSettings || {}).filter(([k]) => !HOST_SETTINGS.includes(k)));
+    const settings = withCodexShareOn(Object.fromEntries(Object.entries(carriedSettings || {}).filter(([k]) => !HOST_SETTINGS.includes(k))));
     // The hub moving in keeps what it has: a starting setting this host's init wrote goes where that hub holds none, as
     // Keep awake off is stored.
     if (carriedSettings) await updateSettings((current) => ({ ...Object.fromEntries(Object.entries(current).filter(([k]) => !Object.hasOwn(STARTING_SETTINGS, k))), ...settings }));

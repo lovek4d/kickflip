@@ -730,7 +730,7 @@ const commands = {
   },
 
   async 'codex-share'() {
-    const bad = 'codex-share takes auto, always, or off';
+    const bad = 'codex-share takes off or on';
     if (rest.length > 1 || (rest.length && args._.length !== 1)) fail(bad, 2);
     const { readCodexShare, setCodexShare } = await import(path.join(SKILL, 'shared', 'hub-settings.mjs'));
     if (!rest.length) return out(readCodexShare());

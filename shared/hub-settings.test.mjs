@@ -37,9 +37,11 @@ test('an update that throws writes nothing and leaves no lock behind', async () 
 test('the setters refuse a bad value with a status and write nothing', async () => {
   const h = home();
   await assert.rejects(setCodexShare('maybe', { usable: true }, h), { status: 400 });
-  await assert.rejects(setCodexShare('always', { usable: false, words: 'No Codex.', fix: 'codex login' }, h), { status: 409 });
+  const usable = /** @type {any} */ ({ usable: true });
+  for (const old of ['auto', 'always']) await assert.rejects(setCodexShare(old, usable, h), { status: 400, message: 'codex-share takes off or on' });
+  await assert.rejects(setCodexShare('on', { usable: false, words: 'No Codex.', fix: 'codex login' }, h), { status: 409 });
   assert.equal(fs.existsSync(settingsFile(h)), false);
-  assert.equal(readCodexShare({ usable: true }, h), 'auto');
+  assert.equal(readCodexShare({ usable: true }, h), 'on');
 });
 
 // docs/adr/2026-12-04-2008-hub-settings-priority-and-the-pull-takes-the-oldest-first.md

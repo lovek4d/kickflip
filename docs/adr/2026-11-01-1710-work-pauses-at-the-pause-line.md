@@ -15,3 +15,5 @@ The owner settled the usage buffer on hub/INT-211: new Claude work waits at a pa
 Superseded in part by [only agents pause past the pause line](2026-11-11-1500-only-agents-pause-past-the-pause-line.md): the orchestrator's own turns are not new work, so it keeps sorting, readying, screening and answering, and the hook says so instead of “paused until <time>”.
 
 Superseded in part by [a card pause stops its builder at its next stopping point](2026-11-09-1300-a-card-pause-stops-its-builder-at-its-next-stopping-point.md): a running build pauses at its next stopping point rather than finishing.
+
+Superseded in part by [Codex is Off or On](2026-12-25-2200-codex-is-off-or-on.md): Auto and Always on are gone, and running out of Codex usage pauses nothing.

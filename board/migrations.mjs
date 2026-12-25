@@ -36,6 +36,7 @@ import { repoOf, startLimit } from './test-limits.mjs';
 import { builderRepo, worktreesDir } from './worktree.mjs';
 import { gitAsync } from './git.mjs';
 import { read as readHubSettings, update as updateHubSettings } from '../shared/hub-settings.mjs';
+import { withCodexShareOn } from '../shared/codex.mjs';
 
 const readPlain = async (file) => JSON.parse(await fs.readFile(file, 'utf8'));
 
@@ -96,6 +97,7 @@ export const MIGRATIONS = [
   { id: 'drop-late-nexts', scope: 'board', run: ({ site }) => dropLateNexts(site) },
   // Again, for the kind skill, a past reader since the step ran first.
   { id: 'skill-to-reader', scope: 'board', run: ({ site }) => toReader(site) },
+  { id: 'codex-share-on', scope: 'hub', run: () => codexShareOn() },
 ];
 
 // [Landing shows on every board on a Git repo](../docs/adr/2026-12-25-0602-landing-shows-on-every-board-on-a-git-repo.md)
@@ -592,6 +594,15 @@ async function dropHubSetting(key) {
   if (!(key in readHubSettings())) return [];
   await updateHubSettings(({ [key]: _, ...rest }) => rest);
   return [`settings.json: dropped ${key}`];
+}
+
+// docs/adr/2026-12-25-2200-codex-is-off-or-on.md
+// A stored Codex choice of auto or always is On. → one line when it was there.
+async function codexShareOn() {
+  const was = readHubSettings().codexShare;
+  if (withCodexShareOn({ codexShare: was }).codexShare === was) return [];
+  await updateHubSettings(withCodexShareOn);
+  return [`settings.json: codexShare ${was} is now on`];
 }
 
 // docs/adr/2026-12-10-2030-a-ledger-without-the-retired-migrations-is-refused.md

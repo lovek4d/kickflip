@@ -284,7 +284,7 @@ test('plugin keeps builder-stop and runs the Codex share hook for both events th
   fs.mkdirSync(bin);
   fs.symlinkSync(process.execPath, path.join(bin, 'node'));
   const auth = path.join(home, '.codex', 'auth.json');
-  const said = { auto: /builder pick <key>.*start the kind it picks.*Opus builders take over until it resets/, always: /builder pick <key>.*start the kind it picks.*pause that work until the usage-reset probe answers/ };
+  const said = /^The hub's Codex setting is on: run as codex-share on\. .*builder pick <key>.*start the kind it picks.*Claude builders take over until it resets/;
   for (const event of ['UserPromptSubmit', 'SessionStart']) {
     const { command } = plugin.hooks[event][0].hooks[0];
     assert.match(command, /\$HOME\/\.claude\/skills\/kickflip\//);
@@ -293,18 +293,16 @@ test('plugin keeps builder-stop and runs the Codex share hook for both events th
       fs.rmSync(path.dirname(auth), { recursive: true, force: true });
       if (usable !== 'not installed') fs.writeFileSync(path.join(bin, 'codex'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
       if (usable === 'usable') { fs.mkdirSync(path.dirname(auth)); fs.writeFileSync(auth, '{}'); }
-      for (const mode of [undefined, 'auto', 'always', 'off', 'unknown', 'broken']) {
+      for (const mode of [undefined, 'on', 'auto', 'always', 'off', 'unknown', 'broken']) {
         if (mode === undefined) fs.rmSync(hubSettings, { force: true });
         else fs.writeFileSync(hubSettings, mode === 'broken' ? '{' : JSON.stringify({ codexShare: mode }));
         const result = spawnSync('/bin/sh', ['-c', command], { input: '{}', env: { ...process.env, HOME: home, PATH: bin }, encoding: 'utf8' });
         assert.equal(result.status, 0, result.stderr);
         assert.equal(result.stderr, '');
-        const share = usable !== 'usable' || mode === 'off' ? 'off' : mode === 'always' ? 'always' : 'auto';
-        if (share === 'off') assert.equal(result.stdout, "The hub's Codex setting is off: Claude builds and reviews, whatever an earlier turn said. Before each build, run `board.mjs builder pick <key>`; builder start refuses any other kind.\n", `${usable} ${mode}`);
+        if (usable !== 'usable' || mode === 'off') assert.equal(result.stdout, "The hub's Codex setting is off: Claude builds, whatever an earlier turn said. Before each build, run `board.mjs builder pick <key>`; builder start refuses any other kind.\n", `${usable} ${mode}`);
         else {
           assert.equal(result.stdout.split('\n').length, 2);
-          assert.match(result.stdout, share === 'auto' ? /^The hub's Codex setting is auto: run as codex-share auto\. / : /^The hub's Codex setting is always on: run as codex-share on\. /);
-          assert.match(result.stdout, said[share], `${usable} ${mode}`);
+          assert.match(result.stdout, said, `${usable} ${mode}`);
           // kickflip ships no codex-share skill (docs/reference.md), so the line points to no file of one.
           assert.doesNotMatch(result.stdout, /SKILL\.md/);
         }
@@ -848,7 +846,7 @@ test('doctor marks Codex optional while it is not installed or not logged in, wi
     if (fix !== 'codex login') fs.unlinkSync(path.join(options.env.PATH, 'codex'));
     const { items, exitCode } = await runDoctor({ ...options, write: () => {} });
     const item = pick(items, 'Codex');
-    assert.deepEqual([item.state, item.detail, item.fix, exitCode], ['optional', `${detail}; Codex builds and reviews need it`, fix, 0]);
+    assert.deepEqual([item.state, item.detail, item.fix, exitCode], ['optional', `${detail}; Codex builds need it`, fix, 0]);
     assert.deepEqual(doctorLines([item]), [`optional Codex: ${item.detail}`, `         → ${fix}`]);
   }
 });

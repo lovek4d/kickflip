@@ -42,7 +42,7 @@ function fixture(t) {
 test('missing files hide Claude; Codex with share on but without rollouts has no reading', (t) => {
   assert.deepEqual(usageReader({ now: () => NOW })(), { claude: null, codex: null });
   const f = fixture(t);
-  assert.deepEqual(f.read({ codexShare: 'always' }), { claude: null, codex: { at: null, five_hour: null, seven_day: null } });
+  assert.deepEqual(f.read({ codexShare: 'on' }), { claude: null, codex: { at: null, five_hour: null, seven_day: null } });
 });
 
 test('Claude comes from usage.json without run logs, with window reset times and reading time', (t) => {
@@ -78,9 +78,8 @@ test('Codex requires share on, even when a cached reading exists', (t) => {
   const f = fixture(t);
   f.log('a');
   assert.equal(f.read().codex, null);
-  assert.equal(f.read({ codexShare: 'auto' }).codex.five_hour.used_percentage, 20);
+  assert.equal(f.read({ codexShare: 'on' }).codex.five_hour.used_percentage, 20);
   assert.equal(f.read({ codexShare: 'off' }).codex, null);
-  assert.equal(f.read({ codexShare: 'always' }).codex.five_hour.used_percentage, 20);
 });
 
 test('Codex takes the highest readings in the newest window, allowing three minutes of reset drift', (t) => {
@@ -89,7 +88,7 @@ test('Codex takes the highest readings in the newest window, allowing three minu
   f.log('high-primary', { primary: 42, secondary: 10, mtime: NOW - 1000 });
   f.log('high-week', { primary: 30, secondary: 57, reset: NOW + HOUR - 180_000 });
   f.log('outside-drift', { primary: 98, secondary: 99, reset: NOW + HOUR - 181_000 });
-  const r = f.read({ codexShare: 'auto' }).codex;
+  const r = f.read({ codexShare: 'on' }).codex;
   assert.deepEqual(r, { at: iso(NOW), five_hour: { used_percentage: 42, resets_at: iso(NOW + HOUR), state: 'live', tone: 'ok' }, seven_day: { used_percentage: 57, resets_at: iso(NOW + 24 * HOUR), state: 'live', tone: 'ok' } });
 });
 
@@ -100,7 +99,7 @@ test('Codex reads only the six newest rollouts by mtime, and the last limits in 
   const file = f.log('last', { primary: 100, mtime: NOW + 1 });
   fs.appendFileSync(file, JSON.stringify({ rate_limits: { primary: { used_percent: 22, resets_at: (NOW + HOUR) / 1000 } } }) + '\n{"rate_limits":\n');
   fs.utimesSync(file, new Date(NOW), new Date(NOW));
-  const r = f.read({ codexShare: 'auto' }).codex;
+  const r = f.read({ codexShare: 'on' }).codex;
   assert.equal(r.five_hour.used_percentage, 22);
   assert.equal(r.seven_day.used_percentage, 30);
 });
@@ -108,12 +107,12 @@ test('Codex reads only the six newest rollouts by mtime, and the last limits in 
 test('Codex scans cache briefly, while window reset state updates on every read', (t) => {
   const f = fixture(t);
   f.log('a', { reset: NOW + 30_000 });
-  assert.equal(f.read({ codexShare: 'auto' }).codex.five_hour.used_percentage, 20);
+  assert.equal(f.read({ codexShare: 'on' }).codex.five_hour.used_percentage, 20);
   f.log('a', { primary: 80, reset: NOW + HOUR });
   f.advance(30_000);
-  assert.equal(f.read({ codexShare: 'auto' }).codex.five_hour.state, 'reset');
+  assert.equal(f.read({ codexShare: 'on' }).codex.five_hour.state, 'reset');
   f.advance(30_000);
-  assert.equal(f.read({ codexShare: 'auto' }).codex.five_hour.used_percentage, 80);
+  assert.equal(f.read({ codexShare: 'on' }).codex.five_hour.used_percentage, 80);
 });
 
 test('malformed JSON, missing limits and partial rollout lines leave no reading', (t) => {
@@ -121,7 +120,7 @@ test('malformed JSON, missing limits and partial rollout lines leave no reading'
   write(f.file('.claude', 'kickflip', 'usage.json'), '{');
   const file = f.log('invalid');
   write(file, '{"payload":{"rate_limits":{"primary":{"used_percent":42}}}}\n{"rate_limits":\n');
-  assert.deepEqual(f.read({ codexShare: 'auto' }), { claude: null, codex: { at: null, five_hour: null, seven_day: null } });
+  assert.deepEqual(f.read({ codexShare: 'on' }), { claude: null, codex: { at: null, five_hour: null, seven_day: null } });
   f.claude({ at: 'bad', five_hour: { used_percentage: 'bad' }, seven_day: null });
   assert.deepEqual(f.read().claude, { at: null, five_hour: null, seven_day: null });
 });
@@ -129,13 +128,13 @@ test('malformed JSON, missing limits and partial rollout lines leave no reading'
 test('Codex can find limits beyond the short tail and ignores newer unrelated lines', (t) => {
   const f = fixture(t);
   f.log('long', { primary: 48, text: JSON.stringify({ message: 'x'.repeat(300 * 1024) }) + '\n' });
-  assert.equal(f.read({ codexShare: 'auto' }).codex.five_hour.used_percentage, 48);
+  assert.equal(f.read({ codexShare: 'on' }).codex.five_hour.used_percentage, 48);
 });
 
 test('Codex readings become stale per window after their rollout mtime', (t) => {
   const f = fixture(t);
   f.log('old', { mtime: NOW - 5 * HOUR - 1 });
-  const r = f.read({ codexShare: 'auto' }).codex;
+  const r = f.read({ codexShare: 'on' }).codex;
   assert.equal(r.at, iso(NOW - 5 * HOUR - 1));
   assert.equal(r.five_hour.state, 'stale');
   assert.equal(r.seven_day.state, 'live');

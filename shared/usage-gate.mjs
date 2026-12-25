@@ -163,7 +163,7 @@ export const heldUsageEvent = (line) => {
   try { return ['github-change', 'check-github', 'card-unblocked', 'overnight-triage', 'owner-check-broken', 'release-failed', 'suite-passed'].includes(JSON.parse(line).kind); } catch { return false; }
 };
 
-// Who builds a card, codex or claude: Codex while it is usable, the Codex share in effect is auto or always, and Codex is
+// Who builds a card, codex or claude: Codex while it is usable, the Codex share in effect is on, and Codex is
 // under the pause line, else Claude (docs/adr/2026-11-02-2044-the-cli-and-board-server-do-the-boards-housekeeping.md), with the
 // model claudePick gives. card is the card's wave entry, whose size and model Auto reads. inputs is what the pick read,
 // up to the point it decided, for the audit log (shared/audit.mjs).
