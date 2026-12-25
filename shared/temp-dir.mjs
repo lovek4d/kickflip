@@ -50,3 +50,11 @@ export function tempDir(prefix) {
   made.push(dir);
   return dir;
 }
+
+// docs/adr/2026-12-24-1822-a-test-process-has-a-home-of-its-own.md
+// A test process has a scratch HOME, so it reads none of the account's usage, settings or machine state, with a git
+// identity of its own. KICKFLIP_TEST_HOME, which the processes it starts inherit, keeps them in the HOME they are given.
+if (!process.env.KICKFLIP_TEST_HOME) {
+  process.env.HOME = process.env.KICKFLIP_TEST_HOME = fs.realpathSync(tempDir('home-'));
+  fs.writeFileSync(path.join(process.env.HOME, '.gitconfig'), '[user]\n\tname = kickflip test\n\temail = test@example.invalid\n[init]\n\tdefaultBranch = main\n');
+}
