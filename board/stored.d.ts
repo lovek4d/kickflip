@@ -393,6 +393,8 @@ export interface ThreadLine {
   command?: string;
   /** a comment brought in that a bot wrote */
   bot?: boolean;
+  /** the images an agent attached to a message, as the owner's files are kept (uploads.mjs saveUpload) */
+  files?: { name: string; url: string; path: string; type: string; size: number }[];
   card?: string;
   sendId?: string;
   phase?: string;

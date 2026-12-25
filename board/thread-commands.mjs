@@ -4,6 +4,7 @@ import { fillRefs, refLink } from '../shared/refs.mjs';
 import { UsageError, questionWords, questionsWithRefs, readInput, readJSONInput, refsWith, titleWith } from './command-flags.mjs';
 import { KEY, REF, on, path, value, words } from './command-record.mjs';
 import { card, onCard, store } from './command-store.mjs';
+import { readImages } from './message-images.mjs';
 import { visualCheck } from './page-check.mjs';
 import { askedAfter, withQuestions } from './question-commands.mjs';
 
@@ -42,6 +43,10 @@ async function answered(site, id, f, posted) {
 }
 
 const QUESTIONS = { value: '<json>', more: 'Checked first, then the message is posted and the questions asked after it, so the thread reads message then questions.' };
+// [An agent attaches images to its thread messages](../docs/adr/2026-12-25-2100-an-agent-attaches-images-to-its-thread-messages.md)
+const IMAGE = path('an image the message shows, for a picture that speaks for itself; visual add is for a page', {
+  list: true, more: "PNG, JPEG, GIF, WebP, AVIF or HEIC, 20 MB at most; repeat it for each. It opens large on a tap, and goes to no Slack thread or ticket.",
+});
 
 /** @type {Record<string, import('./command-record.mjs').Command>} */
 export const THREAD_COMMANDS = {
@@ -65,6 +70,7 @@ export const THREAD_COMMANDS = {
     flags: {
       text: words('the reply, markdown', { to: 'owner' }),
       file: path('the reply, markdown, in place of text'),
+      image: IMAGE,
       title: words('retitles the discussing task the ask became'),
       implement: on('the reply ends at "tap Start": marks the task waiting on the owner\'s Start', {
         more: 'Its Start goes orange and it reads Action needed until the next thing anyone says or does on the task: the owner, you, an agent, or a move to another phase or lane. Pass it again on your next line if the ask still stands.',
@@ -93,7 +99,7 @@ export const THREAD_COMMANDS = {
     said: async (site, [id], f, { asked, key }) => (f['no-reply'] ? `marked ${id} needing no reply on ${await card(site, key)}` : `${id.includes('/') ? `answered ${await card(site, id)}: the owner's turn; ${asked ? askedAfter(asked) : 'ask any open point with reply --questions <json>, not in prose'}` : `reply written to ${await store.eventCard(site, id)}${asked ? `; ${askedAfter(asked)}` : ''}`}${await bellSaid(site, id, f)}`),
     run: async (site, [id], f) => {
       if (f['no-reply']) {
-        if (id.includes('/') || [f.text, f.file, f.title, f.questions, f.note, f['allow-ref'], f.summary, f.ref].some((v) => v !== undefined) || f.implement || f.close) throw new UsageError('reply <eventId> --no-reply marks a Slack message that needs no words and takes nothing else');
+        if (id.includes('/') || [f.text, f.file, f.image, f.title, f.questions, f.note, f['allow-ref'], f.summary, f.ref].some((v) => v !== undefined) || f.implement || f.close) throw new UsageError('reply <eventId> --no-reply marks a Slack message that needs no words and takes nothing else');
         return store.markNoReply(site, id);
       }
       // Notes' answers are words enough, so --note goes with neither.
@@ -109,6 +115,7 @@ export const THREAD_COMMANDS = {
         if (!question) throw new UsageError(`--note takes "<question id>: <answer>", not "${n}"`);
         return { question, answer };
       });
+      const images = await readImages(f.image);
       await store.refuseQuestionIds(site, notes.map((n) => n.answer));
       const md =f.text ?? (f.file === undefined ? '' : readInput(f.file));
       if (f.file !== undefined) await store.refuseQuestionIds(site, [md]);
@@ -121,9 +128,9 @@ export const THREAD_COMMANDS = {
       const title = titleWith(f.title, refs);
       // A reply to an event is a markdown file, which may post to Slack or Linear, where its message came from: its
       // placeholders are written as links.
-      const event = async () => (await import('./reply-to-event.mjs')).replyToEvent(site, id, fillRefs(md, refs, refLink), title, notes.map((n) => ({ ...n, answer: fillRefs(n.answer, refs, refLink) })), f['allow-ref']);
+      const event = async () => (await import('./reply-to-event.mjs')).replyToEvent(site, id, fillRefs(md, refs, refLink), title, notes.map((n) => ({ ...n, answer: fillRefs(n.answer, refs, refLink) })), f['allow-ref'], images);
       const post = async () => {
-        if (id.includes('/')) return store.answerCard(site, id, md, title, { implement: f.implement, close: f.close, refs });
+        if (id.includes('/')) return store.answerCard(site, id, md, title, { implement: f.implement, close: f.close, refs, images });
         const written = await event();
         if (mark) await (await import('./reply-mark.mjs')).markAfterReply(site, mark);
         return written;
@@ -138,6 +145,7 @@ export const THREAD_COMMANDS = {
     flags: {
       text: words('the line', { to: 'owner' }),
       link: value('a url the line links', { value: '<url>' }),
+      image: IMAGE,
       who: value("the author of a comment brought in with via; the owner's words go quoted in your own line, never in their name", { value: '<name>', more: 'Only a comment brought in takes it.' }),
       via: value('github, slack or linear: where a comment brought in was written', { value: 'github|slack|linear' }),
       implement: on("mark the task waiting on the owner's Start; refused on a task already staged, ready or past Todo"),
@@ -159,6 +167,7 @@ export const THREAD_COMMANDS = {
     said: async (site, [key], f, { asked }) => `thread line on ${await card(site, key)}${asked ? `; ${askedAfter(asked)}` : ''}${ownWords(f) ? await bellSaid(site, key, f) : ''}`,
     run: async (site, [key], f) => {
       if (ownWords(f)) store.refuseLocalPaths([f.text], key);
+      const images = await readImages(f.image);
       const asked = f.questions === undefined ? undefined : readJSONInput(f.questions);
       let refs = [];
       if (ownWords(f) && f.via === undefined) {
@@ -166,7 +175,7 @@ export const THREAD_COMMANDS = {
         await store.refuseUnborn(site, f.text);
         refs = refsWith(f, [f.text, f.summary, ...questionWords(asked)]);
       } else if (f.ref !== undefined || f.summary !== undefined) throw new UsageError(`${f.ref !== undefined ? '--ref' : '--summary'} goes with your own words; a comment brought in with --via stays as its author wrote it`);
-      const posted = await withSummary(site, key, f, refs, () => withQuestions(site, f, questionsWithRefs(asked, refs), () => store.appendMessage(site, key, { ...f, refs })));
+      const posted = await withSummary(site, key, f, refs, () => withQuestions(site, f, questionsWithRefs(asked, refs), () => store.appendMessage(site, key, { ...f, refs, images })));
       return ownWords(f) && f.via === undefined ? answered(site, key, f, posted) : posted;
     },
   },

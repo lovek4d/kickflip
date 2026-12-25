@@ -42,9 +42,9 @@
   }
   // A reply as HTML with its refs linked: a markdown reply drawn by ui-markdown.js, which, like ui-links.js, loads after
   // this file, a single newline kept as a line break as in a thread message; an older HTML one as written. Its box takes
-  // class md for a markdown reply's compact styles.
+  // class md for a markdown reply's compact styles. Its images follow its words.
   const replyBody = (reply, links) => (reply.md ? globalThis.BoardUI.markdown(reply.md, links, { breaks: true })
-    : globalThis.BoardUI.linkHtml(reply.html ?? esc(JSON.stringify(reply.json)), links));
+    : globalThis.BoardUI.linkHtml(reply.html ?? esc(JSON.stringify(reply.json)), links)) + attachments(reply.files);
 
   // Attachments are uploads from POST /api/upload: {name, url, path, type, size}. Only uploads/ URLs become links.
   const uploadUrl = (f) => (/^uploads\/[\w.-]+$/.test(f.url || '') ? f.url : null);

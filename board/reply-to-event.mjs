@@ -11,8 +11,8 @@ const QUEUE_REPLY = {
   // docs/adr/2026-12-09-0152-github-issues-join-the-ticket-feed.md
   github: async (site, queued) => (await import('./github-issue-store.mjs')).queueGithubIssueReply(site, queued),
 };
-export async function replyToEvent(site, id, md, title, notes, allowRefs) {
-  const { queued, ...written } = await (await import('./store.mjs')).writeReply(site, id, md, title, notes, allowRefs);
+export async function replyToEvent(site, id, md, title, notes, allowRefs, images) {
+  const { queued, ...written } = await (await import('./store.mjs')).writeReply(site, id, md, title, notes, allowRefs, images);
   if (queued) await QUEUE_REPLY[queued.source](site, queued);
   return written;
 }

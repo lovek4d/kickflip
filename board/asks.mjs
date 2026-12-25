@@ -8,7 +8,8 @@ import { filedFromOf, fromPerson, keptAsked, sortedPhase, TRIAGING } from './ask
 import { BRIEF_KINDS, PLANNER_PHASE, READER, builds, kindNow } from './agent-kinds.mjs';
 import { appendEvent, isListening, listBoards, samePath } from '../hub/boards.mjs';
 import { currentRoute, routeRecord } from '../hub/routes.mjs';
-import { appendLine, boardConfig, itemSources, readEvents, readJSON, readLog, remove, replace } from './files.mjs';
+import { appendLine, boardConfig, itemSources, readEvents, readJSON, readLog, remove } from './files.mjs';
+import { writeReplyFile } from './reply-files.mjs';
 import { CONVERSATION } from './lane-of.mjs';
 import { notePassed } from '../hub/routed-log.mjs';
 import { namesKickflip } from '../hub/codeword.mjs';
@@ -45,7 +46,7 @@ import { pollPause } from './stop-scope.mjs';
 // together, and each of notes, [{question, answer}], quotes that question's note in the submission above its answer.
 // docs/adr/2026-12-05-0723-a-reply-to-the-owners-answers-answers-every-note.md: the first reply under a submission
 // needs one for every note in it, and then md may be empty.
-export async function writeReply(site, eventId, md, title, notes = [], allowRefs = []) {
+export async function writeReply(site, eventId, md, title, notes = [], allowRefs = [], images = undefined) {
   needSite(site);
   domId(eventId, 'the event id');
   const events = await readEvents(site);
@@ -105,10 +106,7 @@ export async function writeReply(site, eventId, md, title, notes = [], allowRefs
     text(md, 'the reply');
     await markAnswered(site, card, title);
   } else if (title !== undefined) fail(`reply --title titles the New or answered task an ask became; "${eventId}" is not one`);
-  const dir = path.join(site, 'data', 'replies');
-  const earlier = await replyFilesOf(dir, eventId);
-  const file = path.join(dir, earlier.length ? `${eventId}~${earlier.at(-1).n + 1}.md` : `${eventId}.md`);
-  await replace(file, text(md, 'the reply'));
+  const file = await writeReplyFile(site, eventId, text(md, 'the reply'), images);
   if (taskKey ?? answersOn) await clearOwnerWait(site, taskKey ?? answersOn);
   // queued is the reply for the caller to queue to post where its message came from, {source, key, name, thread? |
   // issue?} (commands.mjs replyToEvent), else null. On an issue the mirror covers it posts the reply as
@@ -328,7 +326,7 @@ export async function refuseFiled(site, eventId, key) {
   const card = await askCardOf(site, eventId);
   if (card && card.key !== key) fail(`ask "${eventId}" is already task ${card.key}: sort it with item set ${card.key} --phase, or merge it with item relate-ask ${eventId} <task>`);
 }
-export async function answerCard(site, key, md, title, { implement, close, refs } = /** @type {any} */ ({})) {
+export async function answerCard(site, key, md, title, { implement, close, refs, images } = /** @type {any} */ ({})) {
   needSite(site);
   const { source, itemFile, item } = await loadItem(site, key);
   // A reply by task key names no message, so it can't know whether to post to Slack: refused while a Slack message waits,
@@ -340,7 +338,7 @@ export async function answerCard(site, key, md, title, { implement, close, refs 
   if (title !== undefined) cardTitle(title);
   if (close) await refuseCloseWhileAsking(site, key);
   await markAnswered(site, card, title);
-  return appendMessage(site, key, { text: md, refs, implement, close });
+  return appendMessage(site, key, { text: md, refs, implement, close, images });
 }
 
 export async function relateAsk(site, eventId, key, summary, refs, triaged) {

@@ -23,6 +23,7 @@ import { startingRecord } from './start-turn.mjs';
 import { cardsInLine } from './turn-line.mjs';
 import { pidAlive } from '../shared/process-tree.mjs';
 import { BoardError } from './checks.mjs';
+import { replyImages } from './reply-files.mjs';
 import { archivedRefs, cardName, readArchive, readArchivedTags, readAgents, readAskLinks, readHidden, readReplyIndex, readThreadLog, replyFilesOf, threadFile } from './cards.mjs';
 import { readActedOn, readDelivered } from './marks.mjs';
 import { readMessages } from './messages.mjs';
@@ -80,14 +81,16 @@ export async function shownEvents(site) {
   return (await readEvents(site)).filter((e) => !hidden.has(e.id));
 }
 
-// e with its replies oldest first, and reply, the newest ({md|html|json, at, posted?}), or null. A reply to a message
-// from outside the board carries posted once it went there (outside-posts.mjs recordPost).
+// e with its replies oldest first, and reply, the newest ({md|html|json, at, files?, posted?}), or null. files are the
+// reply's images (reply-files.mjs). A reply to a message from outside the board carries posted once it went there
+// (outside-posts.mjs recordPost).
 // index, when given, is readReplyIndex's of the replies folder: a build lists the folder once for all its events. Each
 // reply is kept until its file changes (files.mjs keeper), without posted, which another file holds.
 const replyFiles = keeper();
 const readReply = (f, ext) => replyFiles.read(f, async (st) => {
   const text = await fs.readFile(f, 'utf8');
-  return frozen({ [ext]: ext === 'json' ? JSON.parse(text) : text, at: st.mtime.toISOString() });
+  const files = await replyImages(f);
+  return frozen({ [ext]: ext === 'json' ? JSON.parse(text) : text, at: st.mtime.toISOString(), ...(files && { files }) });
 });
 export async function withReply(site, e, index) {
   const replies = repliesOf(site);

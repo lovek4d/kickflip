@@ -26,6 +26,8 @@ import { appendLine, boardConfig, editJSON, itemSources, keptJSON, namesIn, read
 import { builtCards, storedThread, storedThreads } from './snapshot.mjs';
 import { backInTodo, markRework } from './lane-of.mjs';
 import { sharedOpen } from './shared-ticket.mjs';
+import { replyFilesOf } from './reply-files.mjs';
+import { storeImages } from './message-images.mjs';
 import { assignTicket, closeSplitTicket, keepTicketRetry, reopenCardTicket, stranded, ticketShared } from './task-ticket.mjs';
 export * from './task-ticket.mjs';
 import { applyChange, takeFromParent, setRelated } from './apply-change.mjs';
@@ -102,31 +104,7 @@ export async function loadItem(site, key) {
 }
 export const cardTitleOf = async (site, key) => (await loadItem(site, key)).item.title;
 
-// A reply's file, data/replies/<eventId>.<ext>: .md, which `reply` writes; .html, which replies before markdown are; .json.
-// An event's thread of replies is append-only: its first reply is <eventId>.<ext>, and each later one is its own file,
-// <eventId>~2.<ext>, <eventId>~3.<ext>, … ("~" can't appear in an event id).
-export const REPLY_EXTS = ['md', 'html', 'json'];
-
-// Every reply file in dir by event id, from one listing: Map<eventId, [{name, ext, n}]>, each event's replies oldest first
-// (n 1 for the first reply).
-export async function readReplyIndex(dir) {
-  const index = new Map();
-  for (const name of await namesIn(dir)) {
-    const m = /^(.+?)(?:~(\d+))?\.(md|html|json)$/.exec(name);
-    if (!m) continue;
-    if (!index.has(m[1])) index.set(m[1], []);
-    index.get(m[1]).push({ name, ext: m[3], n: Number(m[2] || 1) });
-  }
-  for (const [id, files] of index) {
-    index.set(id, files.sort((a, b) => a.n - b.n || REPLY_EXTS.indexOf(a.ext) - REPLY_EXTS.indexOf(b.ext)).filter((f, i, all) => f.n !== all[i - 1]?.n));
-  }
-  return index;
-}
-
-// → [{name, ext, n}] of eventId's reply files in dir, oldest first.
-export async function replyFilesOf(dir, eventId) {
-  return (await readReplyIndex(dir)).get(eventId) || [];
-}
+export { REPLY_EXTS, readReplyIndex, replyFilesOf } from './reply-files.mjs';
 
 // {<item id>: {<agent>: record}} from dir's <id>.json (main) and <id>@<agent>.json (builderFile), of the
 // Set ids. Frozen.
@@ -395,10 +373,10 @@ export async function readThreadLog(file) {
 /**
  * @param {string} site
  * @param {string} key
- * @param {{text: string, refs?: unknown[], link?: string, log?: string, who?: string, via?: string, bot?: boolean, close?: boolean, implement?: boolean, marked?: boolean, script?: string, triaged?: boolean}} message
+ * @param {{text: string, refs?: unknown[], link?: string, log?: string, who?: string, via?: string, bot?: boolean, close?: boolean, implement?: boolean, marked?: boolean, script?: string, triaged?: boolean, images?: import('./message-images.mjs').Image[]}} message
  * bot: a bot wrote the comment brought in. marked: its caller marked the ask it makes.
  */
-export async function appendMessage(site, key, { text: body, refs, link, log, who = 'claude', via, bot, close, implement, marked, script: scriptFile, triaged }) {
+export async function appendMessage(site, key, { text: body, refs, link, log, who = 'claude', via, bot, close, implement, marked, script: scriptFile, triaged, images }) {
   needSite(site);
   if (close && implement) fail('thread takes --implement or --close, not both');
   if ((close || implement) && (who !== 'claude' || via !== undefined)) fail(`thread --${close ? 'close' : 'implement'} is the orchestrator marking a task: it takes no --who or --via`);
@@ -419,9 +397,9 @@ export async function appendMessage(site, key, { text: body, refs, link, log, wh
     const shown = page.replace(/[?#].*$/, '');
     if ((await readThreadLog(file)).some((m) => m.link?.replace(/[?#].*$/, '') === shown)) fail(`--link names ${shown}, which is already in ${key}'s thread as a line: put it in the questions' url only`);
   }
-  const line = { ts: new Date().toISOString(), who: who.trim(), text: words, ...(refs?.length ? { refs } : {}), link: page, log, via, bot, script, triaged };
   if (close) await refuseCloseWhileAsking(site, key);
   if (close || implement) await markWaiting(site, key, close ? 'close' : 'implement');
+  const line = { ts: new Date().toISOString(), who: who.trim(), text: words, ...(refs?.length ? { refs } : {}), link: page, log, via, bot, script, triaged, files: await storeImages(site, images) };
   await appendThreadLine(site, key, line, { marked: marked || close || implement });
   return { file };
 }
