@@ -7,7 +7,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { isBoardSite, listBoards, readManifest, samePath, saveJSON, stopPreviousWatcher, withManifestLock, writeManifest } from './boards.mjs';
 import { currentRoute, nameProblem, routeFromName, routeRecord, routeTaken, validRoute } from './routes.mjs';
-import { clearOutage, sessionOf, stopSession, withSessionLock } from './sessions.mjs';
+import { clearOutage, sessionOf, settlePending, stopSession, withSessionLock } from './sessions.mjs';
 import { restartHeld } from './auto-restarts.mjs';
 import { withFileLock } from './locks.mjs';
 import { editJSON, itemSources, sitesDir } from '../board/files.mjs';
@@ -210,7 +210,7 @@ async function follow(route, to, title, moves) {
 
 // Renames the board at route to route `to`, titled title (else its title stays); to the route it has is a new title alone.
 // It refuses while a builder of the board is open or a land is queued or landing on the host. Under both routes' session
-// locks it stops the board's try runs (stopTries(route)), session and watcher, then its server (whileStopped(route, fn)
+// locks it stops the board's try runs (stopTries(route)), session (a start's pending one too, sessions.mjs settlePending) and watcher, then its server (whileStopped(route, fn)
 // runs fn once it is gone), moves its folders and its manifest entry, and starts its server (serverUp(to)). Its outage
 // record ends under both routes (sessions.mjs clearOutage), and the start flow starts its orchestrator under the new
 // route, or the old one after a refusal, once a wait needs one
@@ -224,6 +224,7 @@ export async function renameBoard(route, to, { title: typed, live, stop, stopTri
   await checkRename(route, to);
   return withSessionLock(route, () => withSessionLock(to, async () => {
     const { board, back } = await checkRename(route, to);
+    await settlePending(route, { live });
     const owner = sessionOf(readManifest(), route);
     let left;
     try {

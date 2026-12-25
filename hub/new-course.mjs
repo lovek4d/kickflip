@@ -66,9 +66,10 @@ const coursePrompt = ({ title, learn, dir, source, read }) => `/teach ${learn}\n
 
 // Reserves the route on a Starting record of kind course, makes and trusts its folder, then starts its session in the
 // background. A repo source is cloned first (new-board.mjs cloneFor, through repos), the record reading cloning until
-// then. run and live go to sessions.mjs startSession. → {route, started}: started settles once the outcome is on the
+// then. run, live and pause go to sessions.mjs startSession. → {route, started}: started settles once the outcome is on the
 // Starting record, as {session} or {error}, and never rejects.
-export async function requestCourse(input, { run, live, repos = repoService(), changed = () => {} } = {}) {
+/** @param {any} input @param {any} [options] */
+export async function requestCourse(input, { run, live, pause, repos = repoService(), changed = () => {} } = {}) {
   const { route, title, learn, source } = details(input);
   const repo = source && (source.github || source.remote);
   const dir = path.join(pagesHome(), route);
@@ -79,10 +80,10 @@ export async function requestCourse(input, { run, live, repos = repoService(), c
     manifest.starting = { ...manifest.starting, [route]: { kind: 'course', title, learn, repo: dir, ...(source ? { source } : {}), phase, asked_at: new Date().toISOString() } };
     await writeManifest(manifest);
   });
-  return { route, started: start(route, { title, learn, dir, source }, { run, live, repos, changed }) };
+  return { route, started: start(route, { title, learn, dir, source }, { run, live, pause, repos, changed }) };
 }
 
-async function start(route, { title, learn, dir, source }, { run, live, repos, changed }) {
+async function start(route, { title, learn, dir, source }, { run, live, pause, repos, changed }) {
   let outcome;
   try {
     const repo = source && (source.github || source.remote);
@@ -90,16 +91,18 @@ async function start(route, { title, learn, dir, source }, { run, live, repos, c
     if (repo) await setPhase(route, 'starting');
     fs.mkdirSync(dir, { recursive: true });
     trustFolder(dir);
-    const r = await startSession(route, { repo: dir, first: coursePrompt({ title, learn, dir, source, read }), dirs: read ? [read] : [], run, live });
+    const r = await startSession(route, { repo: dir, first: coursePrompt({ title, learn, dir, source, read }), dirs: read ? [read] : [], run, live, pause });
     outcome = { session: r.session, label: r.name };
   } catch (e) { outcome = { error: String(e.message).split('\n')[0].slice(0, 200) }; }
   try {
     await withManifestLock(async () => {
       const m = readManifest();
-      const pending = routeRecord(m.starting, route);
-      if (!pending || routeRecord(m.sites, route)) return;
-      m.starting[route] = outcome.error ? { ...pending, error: outcome.error }
-        : { ...pending, session: outcome.session, label: outcome.label, since: new Date().toISOString() };
+      const rec = routeRecord(m.starting, route);
+      // The hub's session check may have taken the session up already (sessions.mjs takeUpLate).
+      if (!rec || rec.session || routeRecord(m.sites, route)) return;
+      const { pending: _, ...started } = rec;
+      m.starting[route] = outcome.error ? { ...rec, error: outcome.error }
+        : { ...started, session: outcome.session, label: outcome.label, since: new Date().toISOString() };
       await writeManifest(m);
     });
   } catch (e) { return { error: `could not record the start: ${e.message}` }; }
@@ -126,9 +129,10 @@ const nextLesson = (title) => `The kickflip hub resumed this session because the
 // The owner opened a course while its session is down: resumes that session in the course's folder with a prompt for
 // the next lesson, or starts a fresh /teach there when no session is recorded (it reads the folder to find where the
 // course left off), under a launch claim (shared/launch-claim.mjs) so two taps start one session, since the session
-// has no recorded owner until the start ends. A session already live starts nothing. run and live go to sessions.mjs.
+// has no recorded owner until the start ends. A session already live starts nothing. run, live and pause go to sessions.mjs.
 // → {route, started, session?}
-export async function resumeCourse(route, { manifest = readManifest(), run, live = liveSessions } = {}) {
+/** @param {string} route @param {any} [options] */
+export async function resumeCourse(route, { manifest = readManifest(), run, live = liveSessions, pause } = {}) {
   const site = routeRecord(manifest.sites, route);
   if (courseLessons(site?.dir) === null) refuse('That course is not open.', 404);
   const title = site.title || route;
@@ -138,14 +142,14 @@ export async function resumeCourse(route, { manifest = readManifest(), run, live
   if (session && running.has(session)) return { route, started: false, session };
   if (session) {
     const owner = { ...site.owner, repo: site.owner.repo || site.dir };
-    const r = await resumeSession(route, { manifest: { ...manifest, sites: { ...manifest.sites, [route]: { ...site, owner } } }, live, run, prompt: nextLesson(title) });
+    const r = await resumeSession(route, { manifest: { ...manifest, sites: { ...manifest.sites, [route]: { ...site, owner } } }, live, run, pause, prompt: nextLesson(title) });
     return { route, started: true, session: r.session };
   }
   const first = `/teach continue the course "${title}"\n\n${nextLesson(title)}`;
   const claim = claimLaunch(path.join(os.homedir(), '.claude', 'kickflip', 'launches'), `course~${route}`);
   if (!claim) return { route, started: false };
   try {
-    const r = await startSession(route, { manifest, repo: site.dir, first, run, live });
+    const r = await startSession(route, { manifest, repo: site.dir, first, run, live, pause });
     await withManifestLock(async () => {
       const m = readManifest();
       const now = new Date().toISOString();

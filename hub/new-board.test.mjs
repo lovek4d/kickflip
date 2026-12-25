@@ -227,7 +227,7 @@ test("a claude that fails to start a New board's orchestrator leaves its board o
   const answers = [
     [{ status: 1, stdout: '', stderr: 'spawn claude ENOENT' }, /^claude --bg failed \(1\): spawn claude ENOENT$/],
     [{ status: 1, stdout: '', stderr: `Not signed in · run claude /login${'!'.repeat(400)}\nsecond line` }, /^claude --bg failed \(1\): Not signed in · run claude \/login!+$/],
-    [{ status: 0, stdout: 'nothing useful', stderr: '' }, /^claude --bg started a session but no session record names it yet/],
+    [{ status: 0, stdout: 'nothing useful', stderr: '' }, /^claude --bg started a session but printed no id for it/],
     [{ status: 1, stdout: '', stderr: '' }, /^claude exited 1 with no output; check `claude agents`$/],
   ];
   for (const [i, [answer, line]] of answers.entries()) {

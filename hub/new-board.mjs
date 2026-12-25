@@ -8,6 +8,7 @@ import { localSettings, makeBase, newBase, removeBase } from './base-worktree.mj
 import { repoService, validateGithub, validateBranch, validateRemote } from './repos.mjs';
 import { startHealth, startSignals } from './starting-boards.mjs';
 import { liveSessions } from './live.mjs';
+import { settlePending, withSessionLock } from './sessions.mjs';
 import { LINEAR_NEEDS_KEY, linearWorks, savedClient } from '../tickets/linear.mjs';
 import { boardOnFolder, folderInfo, makeRepo } from './folders.mjs';
 
@@ -215,9 +216,13 @@ export async function retryBoard(route, { live = liveSessions, repos = repoServi
   return { route, started: start(route, board, { repos, changed, opened }) };
 }
 
-// Removes a failed start's Starting record.
-export async function dismissBoard(route, { live = liveSessions } = {}) {
+// Removes a failed start's Starting record, once the session it may have left pending is stopped (sessions.mjs
+// settlePending). One that runs by now is taken up instead, so the start no longer reads as failed and this refuses.
+/** @param {string} route @param {any} [options] */
+export async function dismissBoard(route, { live = liveSessions, run } = {}) {
   const running = live();
+  failedStart(readManifest(), route, 'dismissed', running);
+  await withSessionLock(route, () => settlePending(route, { live, run }));
   await withManifestLock(async () => {
     const manifest = readManifest();
     failedStart(manifest, route, 'dismissed', running);

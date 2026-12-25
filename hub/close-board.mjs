@@ -3,7 +3,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { carryCursor, isBoardSite, listBoards, readManifest, watcherCursor, withManifestLock, writeManifest } from './boards.mjs';
 import { currentRoute, routeRecord, validRoute } from './routes.mjs';
-import { clearOutage, stopSession, withSessionLock } from './sessions.mjs';
+import { clearOutage, settlePending, stopSession, withSessionLock } from './sessions.mjs';
 import { openBoardBuilders } from '../board/runs.mjs';
 import { closeBoardBuilders } from '../board/runs.mjs';
 import { itemSources, sitesDir } from '../board/files.mjs';
@@ -32,12 +32,14 @@ export function closedBoards(manifest = readManifest()) {
     .map(([route, entry]) => ({ route, title: entry.title || entry.site.title || route, closedAt: entry.closed_at, dir: entry.site.dir, repo: copyOf(entry.site) || '' }));
 }
 
-// Stops the board's session and builders and moves its site to closed. A board with a base worktree (base-worktree.mjs)
+// Stops the board's session, a start's pending one included (sessions.mjs settlePending), and builders and moves its site to closed. A board with a base worktree (base-worktree.mjs)
 // then gives up its worktrees on disk (removeBaseBoardTrees), never the folder of the owner's they came from; its entry's base {at, settings} is the commit and permissions
 // a reopen makes the base worktree again from. → {route, filesKept, buildersClosed, kept: what stayed, each with why, next}
-export async function closeBoard(route, name, { live, stop } = {}) {
+/** @param {string} route @param {any} name @param {any} [options] */
+export async function closeBoard(route, name, { live, stop, run } = {}) {
   checkRoute(route);
   return withSessionLock(route, async () => {
+    await settlePending(route, { live, run });
     const { site, ...closed } = await closeEntry(route, name, { live, stop });
     return { ...closed, kept: site.base ? await removeBaseBoardTrees(route, site) : [], next: '/_hub/' };
   });

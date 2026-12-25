@@ -2,7 +2,7 @@
 // Exit in a board's Orchestrator panel, and `kickflip join`'s restart of a board's session.
 import { listBoards, markStart, readManifest, watchedCursors, withManifestLock, writeManifest } from './boards.mjs';
 import { routeRecord, validRoute } from './routes.mjs';
-import { clearOutage, sessionOf, stopSession, withSessionLock } from './sessions.mjs';
+import { clearOutage, sessionOf, settlePending, stopSession, withSessionLock } from './sessions.mjs';
 import { tellBoard } from '../board/files.mjs';
 
 const refuse = (message, status = 400) => { throw Object.assign(new Error(message), { status }); };
@@ -31,7 +31,7 @@ export async function answerExit(read, { busyRoutes, sessionCheck, stream, log }
   }
 }
 
-// Under the board's session lock: stops its recorded session, takes it off the board's record, ends its outage record
+// Under the board's session lock: stops its recorded session, or a start's still pending (settlePending), takes it off the board's record, ends its outage record
 // (sessions.mjs clearOutage) and tells the board, whose server runs on, so its open pages redraw. With no session
 // recorded, the start flow starts a new one once a wait needs it, from the start mark (boards.mjs markStart): what the
 // stopped session hadn't heard, and every line since the exit began
@@ -39,9 +39,10 @@ export async function answerExit(read, { busyRoutes, sessionCheck, stream, log }
 // docs/adr/2026-12-09-0300-one-flow-starts-an-orchestrator-when-a-wait-needs-one.md).
 // → {route}
 /** @param {string} route @param {any} [options] */
-export async function exitOrchestrator(route, { live, stop } = {}) {
+export async function exitOrchestrator(route, { live, stop, run } = {}) {
   if (!validRoute(route)) refuse('Choose a board route.');
   return withSessionLock(route, async () => {
+    await settlePending(route, { live, run });
     const manifest = readManifest();
     const board = listBoards(manifest).find((b) => b.route === route);
     if (!board) refuse('That board is not open.', 404);
