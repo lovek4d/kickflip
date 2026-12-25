@@ -14,7 +14,7 @@
 //               folder's origin as `github` and its default branch (origin's, else the checked-out one); the board's
 //               builders branch from the folder's local copy of that branch and land there (`local: true`), from the board's
 //               own worktree of the folder; a new name in a folder with a board adds another. Marks the folder trusted for Claude Code, then starts the board's session in
-//               the background as `start` does. Refuses a folder outside git (exit 2), and exits 1 while the hub isn't
+//               the background. Refuses a folder outside git (exit 2), and exits 1 while the hub isn't
 //               running. A folder that already has a board names it, records its default branch again when that
 //               changed, saying so, and offers to restart its session
 //   Every other join names its site with --name <name>, which gives its title and its route as above (any characters,
@@ -41,7 +41,7 @@
 //               --icon names a line icon from ../hub/icons.mjs and --color tints it in the
 //               sidebar; without an icon the hub picks one from the route and title, else the
 //               title's first letter, on a color picked from the route
-//               --repo is the folder the session runs in, which `resume` needs: by default the session's own
+//               --repo is the folder the session runs in, which the hub resumes it in: by default the session's own
 //               cwd while it runs (../hub/live.mjs), else the recorded folder, else the cwd of this join. The
 //               owner entry records it (../hub/sessions.mjs).
 //               A join that leaves out --label or --repo keeps the owner record's, a --force takeover too.
@@ -69,12 +69,17 @@
 //               it on the file (../hub/router.mjs queueRequest) for the hub's next 15-second tick.
 //               --request is the agent the task owes, as New task's Grill, Prototype or Visual, or a reader.
 //               Exit 2 for a route with no board or another --request
-//   kickflip attach <board>
+//   A command given no name it needs (attach, export, leave, set, logs, unlink, unblock) offers one to pick with fzf, in
+//   a terminal at both ends: a site's row shows its title and, while the hub runs, what a board's orchestrator is doing
+//   and how many tasks wait on the owner. Escape does nothing and exits 0. With no terminal or no fzf (optional: brew
+//   install fzf) it lists the names one a line, shows the command with one, and exits 2
+//   ([A command given no name offers a pick](../docs/adr/2026-12-25-0445-a-command-given-no-name-offers-a-pick.md)).
+//   kickflip attach [<board>]
 //               attaches this terminal to the board's own orchestrator (claude attach), the board named by its name or
 //               route; it never makes the calling session the orchestrator. With none running it starts first, as the
 //               hub starts it, printing "Waking up…" and counting the seconds; Ctrl-C leaves the start going. Exit 1,
 //               saying which, when the start fails or a pause or a logged-out Claude holds it; 2, listing the boards,
-//               for no board or one that isn't there; 3 while its session is live in a terminal; otherwise claude
+//               for a board that isn't there; 3 while its session is live in a terminal; otherwise claude
 //               attach's exit code
 //               (docs/adr/2026-12-25-0601-kickflip-attach-opens-any-boards-orchestrator-and-no-board-is-the-hub-board.md)
 //   kickflip mcp add | remove
@@ -100,25 +105,7 @@
 //               show prints the ticket as it is now and its history in the feed: comments, new ticket and changes.
 //               A word with a slash is a Linear team's project when the part before it is a team key, in capitals
 //               (ENG/Web), else a GitHub repo (acme/web)
-//   kickflip start <route> [--repo <dir>] [--prompt <text>]
-//               starts a background session (`claude --bg`, auto mode, worktree isolation off) in --repo, else
-//               the route's recorded folder, else the cwd, named after the board, whose first prompt is
-//               `/kickflip board '<board name>'` plus --prompt. Records it as the route's owner, or in `starting` until a
-//               join takes it up when the route has no site yet. Prints {route, session, confirmed, repo, argv, output}
-//   kickflip resume <route>
-//               `claude --resume <id> --bg` for the route's recorded session in its folder, prompting it to relaunch
-//               its watcher under its own id, and records the id it comes back under as the route's owner. Prints
-//               {route, session, previous, confirmed, repo, argv, output}. Exit 1 when no session or folder is recorded
-//   kickflip close <route> --name <board title>
-//               stops its session, closes builder records and removes the site; keeps its folder and open PRs.
-//               --name must match the board title exactly.
-//   kickflip reopen <route>
-//               restores the closed board's manifest entry; the hub starts its orchestrator when a wait needs one
-//   kickflip rename <old> <new> [--title "<title>"]
-//               renames a board: its route, its folder, its worktrees and, with --title, its title; the same route twice
-//               changes the title alone. The hub does it (../hub/rename-board.mjs), so it must be running. Refused while
-//               a builder of the board is open or a land is queued or landing. /<old>/ leads to the new route.
-//   kickflip export <route> [--out <file>]
+//   kickflip export [<route>] [--out <file>]
 //               writes one .tgz (default ./kickflip-<route>.tgz, never over an existing file) holding the board's
 //               folder, without its watcher cursors and watcher record; its manifest entry with only EXPORT_KEYS
 //               (./export.mjs), dropping its folder, port, command, owner session and restart times; the owner's label;
@@ -145,10 +132,11 @@
 //               tests a board's hub links (../hub/boards.mjs handshake): appends a `ping` event, which the
 //               owning session's watcher answers when it sees it. The board shows a setup checklist
 //               until the watcher answered and the hub's GitHub check reached it. Prints {route, ping}
-//   kickflip set <route> [--icon <key>] [--color <hex>]
+//   kickflip set [<route>] [--icon <key>] [--color <hex>]
 //               changes an existing site's icon or color without joining; '' clears one
-//   kickflip leave <route> [--session <id>] [--force]
-//               removes the entry and keeps its files; --session (or --force) only for a route a session owns
+//   kickflip leave [<route>] [--session <id>] [--force]
+//               removes a page's entry and keeps its files; --session (or --force) only for a page a session owns. Exit 2
+//               for a board, which is closed in Board Settings
 //   kickflip url [route]
 //               prints the hub's address, or with a route that site's (../shared/tailnet.mjs hubUrl): on this host,
 //               http://127.0.0.1:<port>/, while the tailnet is off; its HTTPS address on the tailnet, the one to open on
@@ -165,11 +153,12 @@
 //               and exits 0; Ctrl-C voids the live one. A
 //               signed-in device carries a cookie the hub, its try ports and every board check on each request
 //               (../shared/owner-sign-in.mjs). devices lists the signed-in devices; unlink signs one out, and unblock
-//               lets in again a device its third wrong PIN blocked, each picked with fzf, or named. sign-out signs every
+//               lets in again a device its third wrong PIN blocked, each named or picked. sign-out signs every
 //               device out
 //   kickflip restart [route]
 //               restarts the site at that route; with no route, restarts the hub through its service
-//   kickflip logs <route> [--lines <n>]
+//   kickflip logs [<route>] [--lines <n>]
+//               prints the last lines (40) of a site's server log
 //   kickflip init [--dry-run | --fork | --base]
 //               init is the first-run name for doctor --fix. It links the running package or clone, hooks plugin
 //               and status line, configures Claude settings, starts the hub's service in place of the running one (../shared/service.mjs:
@@ -250,7 +239,9 @@
 //               title and the kickflip, node and OS versions filled in. You write the details in the browser, under your own GitHub
 //               account; nothing from boards, paths or hosts is sent
 // Exit codes: 0 ok, 1 error, 2 bad usage, 3 route owned by another session (join/leave), or its recorded session is
-// live (start/resume/attach). attach passes through claude's exit code.
+// live (attach). attach passes through claude's exit code. A command dropped from here (start, resume, close, reopen,
+// rename) exits 2, saying where it went
+// ([The terminal keeps fewer board commands](../docs/adr/2026-12-25-0440-the-terminal-keeps-fewer-board-commands.md)).
 
 // The entry ([The board CLI loads only what its command runs](../docs/adr/2026-12-09-2100-the-board-cli-loads-only-what-its-command-runs.md)):
 // it turns on Node's compile cache (Node 22.1 and later) before loading anything else, so each module after it loads

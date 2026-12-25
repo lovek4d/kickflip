@@ -60,7 +60,7 @@ Exported from ${b.from} at ${b.exported_at}. This bundle holds the board's folde
 ${NEW_MACHINE}
 3. Run \`kickflip import ${file}\`. It refuses when /${b.route} already exists there.
 4. Start a fresh Claude Code session in the folder the board works in, and have it run the \`join\` line the import prints, with its own session id. \`--force\` takes the board over.
-5. Once the board answers there, stop its session on the old machine and run \`kickflip leave ${b.route} --force\` there, so only one session acts on its tasks. Its files stay on the old machine.
+5. Once the board answers there, close it in its Board Settings on the old machine, which stops its session, so only one session acts on its tasks. Its files stay on the old machine.
 
 ## Set up again
 
@@ -91,7 +91,7 @@ Exported from ${b.from} at ${b.exported_at}${b.lean ? ', lean: without the board
 ${NEW_MACHINE}
 3. Run \`kickflip import ${file}\`. It refuses when any of its boards already exists there, and then imports none.
 4. For each board, start a fresh Claude Code session in the folder the board works in, and have it run the board's \`join\` line the import prints, with its own session id. No repo is in the zip: clone each board's repo there first.
-5. Once the boards answer there, stop their sessions on the old machine and run \`kickflip leave <route> --force\` there for each.
+5. Once the boards answer there, close each in its Board Settings on the old machine, which stops its session.
 
 ## Set up again
 

@@ -1,6 +1,6 @@
 // Board sessions the hub can start and wake. The manifest records each site's session in its `owner`
-// {session, label, since, repo}: repo is the folder the session runs in, where `claude --resume` finds it. A
-// session `kickflip start` launched for a route with no site yet waits in the manifest's `starting` {<route>: owner}
+// {session, label, since, repo}: repo is the folder the session runs in, where `claude --resume` finds it. A route with
+// no site yet waits in the manifest's `starting` {<route>: owner}
 // until its join moves it into the site. A New board request (new-board.mjs) records {title, repo, asked_at} there
 // while its clone runs, or `error` when the clone failed; once cloned, the hub makes the board's site itself
 // (docs/adr/2026-12-08-0200-new-board-is-the-clone-and-the-board-opens-after-it.md), and the start flow below starts
@@ -230,7 +230,7 @@ export function refuseLive(rec, live) {
 // manifest. A base worktree and the copy it came from, a folder that is a clone under clones (repos.mjs isClone), or any folder with trust (a folder the owner picked in New), is first marked trusted for Claude Code (trust.mjs).
 // → {route, session, confirmed, repo, name, argv, output}
 export async function startSession(route, { manifest = readManifest(), repo, prompt, first, dirs, joined, run = runClaude, live = liveSessions, clones = reposDir(), trust = false } = {}) {
-  if (routeRecord(manifest.closed, route)) throw new SessionError(`/${route} is closed; use kickflip reopen ${route}`, 'none');
+  if (routeRecord(manifest.closed, route)) throw new SessionError(`/${route} is closed; reopen it in Hub settings`, 'none');
   const rec = sessionOf(manifest, route);
   refuseLive(rec, live);
   const base = routeRecord(manifest.sites, route)?.base;
@@ -372,7 +372,7 @@ export function resumeSession(route, options = {}) {
 }
 
 async function resumeRecordedSession(route, { manifest = readManifest(), run = runClaude, live = liveSessions, mark = null, prompt } = {}) {
-  if (routeRecord(readManifest().closed, route)) throw new SessionError(`/${route} is closed; use kickflip reopen ${route}`, 'none');
+  if (routeRecord(readManifest().closed, route)) throw new SessionError(`/${route} is closed; reopen it in Hub settings`, 'none');
   const rec = sessionOf(manifest, route);
   if (!rec) throw new SessionError(`/${route} has no recorded session`, 'none');
   if (!rec.repo) throw new SessionError(`/${route}'s session ${rec.session} has no folder recorded; its session records one by rejoining (kickflip join, --repo)`, 'none');

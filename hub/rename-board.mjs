@@ -1,6 +1,6 @@
 // docs/adr/2026-12-02-1100-a-board-is-renamed-with-its-route.md
 // Renames a board: its route and its title. The hub runs it (/_hub/rename-board), since only the hub can stop the board's
-// server and its try runs; `kickflip rename` asks it.
+// server and its try runs; Board Settings' Rename board asks it.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

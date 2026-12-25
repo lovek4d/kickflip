@@ -169,7 +169,7 @@ Eight digits that sign in one device within 60 seconds, from `kickflip link` or 
 _Avoid_: code, OTP, sign-in link
 
 **Board session**:
-A board's owning session as the manifest records it in the site's owner: its id, its folder (`repo`, where `claude --resume` finds it) and an optional model. `kickflip start` launches one in the background; `kickflip resume` brings it back and records the id it comes back under. A rejoin keeps the label, model and folder it leaves out.
+A board's owning session as the manifest records it in the site's owner: its id, its folder (`repo`, where `claude --resume` finds it) and an optional model. The hub launches one in the background and resumes it, recording the id it comes back under. A rejoin keeps the label, model and folder it leaves out.
 _Avoid_: orchestrator process, agent
 
 **Attach**:
@@ -264,7 +264,7 @@ A board whose session and server have stopped and whose sidebar row is gone, wit
 _Avoid_: deleted board, archived board
 
 **Renamed board**:
-A board given a new route with `kickflip rename <old> <new>` or Board Settings' Rename board, its folder, worktrees and entry moved and its session resumed under it. Its old route stays its own: `/<old>/` redirects, and no other site can take it ([a board is renamed with its route](docs/adr/2026-12-02-1100-a-board-is-renamed-with-its-route.md)).
+A board given a new route with Board Settings' Rename board, its folder, worktrees and entry moved and its session resumed under it. Its old route stays its own: `/<old>/` redirects, and no other site can take it ([a board is renamed with its route](docs/adr/2026-12-02-1100-a-board-is-renamed-with-its-route.md)).
 
 **Hub links**:
 What the hub owes a board, each passing or broken: GitHub polling (not on a board on a plain git remote), the repo fetch (on a board with a repo, the hub's last `git fetch` of it worked; when it failed, git's error line and the fix, such as `gh auth setup-git`, or `git ls-remote <link>` on a plain git remote), events (the board is **listening**), daily wakes and reviewer links; whether a device gets pushes is the Notifications integration, not a hub link ([the hub reads Healthy, Degraded or a site down, and notifications leave the board links](docs/adr/2026-11-03-0501-the-hub-reads-healthy-degraded-or-a-site-down.md)). The In Review header's GitHub mark, or on a plain git remote the branch mark beside its host/path, opens them as a sheet, red-dotted only while one stays broken past its grace period; until then it is **settling** ([hub links turn red only after a grace period](docs/adr/2026-10-29-1639-hub-links-turn-red-only-after-a-grace-period.md)). A new board tests them with a **handshake**: a `ping` event the session's watcher answers itself, with a Connecting checklist on the board until the watcher answered and GitHub checks reach it, the GitHub step left out on a plain git remote ([one board registry for every hub feature](docs/adr/2026-10-29-1639-one-board-registry-for-every-hub-feature.md)).

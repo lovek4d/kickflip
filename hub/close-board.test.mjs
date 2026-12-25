@@ -13,7 +13,7 @@ const { boardClosure, closeBoard, closedBoards, deleteClosedBoard, reopenBoard }
 const { makeBase, newBase } = await import('./base-worktree.mjs');
 const { reposDir } = await import('../shared/repos.mjs');
 const { readManifest, saveJSON, listBoards } = await import('./boards.mjs');
-const { checkSessions, resumeSession, runSessionStop, stopSession } = await import('./sessions.mjs');
+const { checkSessions, resumeSession, runSessionStop, startSession, stopSession } = await import('./sessions.mjs');
 const { requestBoard } = await import('./new-board.mjs');
 const web = (...p) => path.join(home, '.claude', 'kickflip', ...p);
 const write = (file, value) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, typeof value === 'string' ? value : JSON.stringify(value)); };
@@ -110,19 +110,15 @@ test('a failed stop keeps the board open; reopen needs no session, only the fold
   assert.deepEqual(readManifest().sites.shop.owner, { repo: home });
 });
 
-test('closed routes are reserved against new boards, starts and joins, and CLI close validates the title', async () => {
+test('closed routes are reserved against new boards, starts and joins, and close validates the title', async () => {
   fixture();
-  assert.throws(() => execFileSync(process.execPath, [cliFile, 'close', 'shop', '--name', 'Shop'], { encoding: 'utf8', stdio: 'pipe' }), (e) => e.status === 2 && /name exactly/.test(e.stderr));
-  const closed = JSON.parse(execFileSync(process.execPath, [cliFile, 'close', 'shop', '--name', 'The Shop'], { encoding: 'utf8' }));
+  await assert.rejects(closeBoard('shop', 'Shop', { live }), /name exactly/);
+  const closed = await closeBoard('shop', 'The Shop', { live });
   assert.equal(closed.buildersClosed, 3);
   await assert.rejects(requestBoard({ name: 'Shop', repo: home, purpose: 'Shop work' }), { status: 400 });
   assert.throws(() => execFileSync(process.execPath, [cliFile, 'join', '--name', 'shop', '--session', id, '--force'], { stdio: 'pipe' }), (e) => e.status === 2 && /closed/.test(e.stderr));
-  assert.throws(() => execFileSync(process.execPath, [cliFile, 'start', 'shop'], { stdio: 'pipe' }), (e) => e.status === 1 && /closed/.test(e.stderr));
-  const fake = path.join(home, 'fake-claude');
-  write(fake, `#!${process.execPath}\nconsole.log(process.argv[2] === 'agents' ? JSON.stringify([{sessionId: '${id}', kind: 'background'}]) : 'backgrounded · 12345678 · Shop');\n`);
-  fs.chmodSync(fake, 0o755);
-  const reopened = JSON.parse(execFileSync(process.execPath, [cliFile, 'reopen', 'shop'], { encoding: 'utf8', env: { ...process.env, KICKFLIP_CLAUDE: fake } }));
-  assert.deepEqual(reopened, { route: 'shop', session: id });
+  await assert.rejects(startSession('shop', { run: () => assert.fail('started') }), /\/shop is closed; reopen it in Hub settings/);
+  assert.deepEqual(await reopenBoard('shop'), { route: 'shop', session: id });
 });
 
 test('background stop uses claude stop through the runner and already stopped sessions run nothing', async () => {

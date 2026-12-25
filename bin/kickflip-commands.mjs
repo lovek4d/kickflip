@@ -22,6 +22,7 @@ import { blockedClients, devicesOf, makePin, pinState, removeDevice, signOutEver
 import { runDoctor } from './doctor.mjs';
 import { cloneRoot, reposDir } from '../shared/repos.mjs';
 import { FEEDBACK_TYPES, feedbackUrl, versionsLine } from './feedback.mjs';
+import { pickers } from './pick.mjs';
 
 const SKILL = cloneRoot();
 const HOME = path.join(os.homedir(), '.claude', 'kickflip');
@@ -98,22 +99,11 @@ const freePort = (m) => findPort(m).catch((e) => fail(e.message));
 // A site's address: the tailnet's while it's on and has one (../shared/tailnet.mjs), else loopback.
 const siteUrl = (route) => { try { return hubUrl(route, { port: HUB_PORT }); } catch { return localUrl(route, HUB_PORT); } };
 
-// docs/adr/2026-11-19-0130-a-device-signs-in-with-a-60-second-pin-and-three-misses-block-it.md
-// rows: [{id, line}]; name: what the command's argument named, matched against each row's names. → the row named, else
-// the row fzf picked (prompt, header), else null for none picked. Fails for a name no row or several rows have, and
-// with no name and no fzf.
-function pickRow(rows, name, names, { prompt, header }) {
-  if (name !== undefined) {
-    const found = rows.filter((r) => names(r).includes(name));
-    if (found.length !== 1) fail(`${found.length ? 'more than one' : 'nothing'} named ${name}:\n${rows.map((r) => r.line).join('\n')}`, 2);
-    return found[0];
-  }
-  const picked = spawnSync('fzf', ['--delimiter', '\t', '--with-nth', '2..', '--prompt', `${prompt} > `, '--header', header, '--no-sort'], {
-    input: rows.map((r) => `${r.id}\t${r.line}`).join('\n'), stdio: ['pipe', 'pipe', 'inherit'], encoding: 'utf8',
-  });
-  if (picked.error?.code === 'ENOENT') fail(`fzf isn't installed: name one, such as kickflip ${prompt} ${names(rows[0])[0]}`, 2);
-  const id = picked.stdout.split('\t')[0];
-  return rows.find((r) => r.id === id) || null;
+const { pickRow, pickSite } = pickers({ fail, out, terminal: () => canAsk(), port: HUB_PORT });
+const siteTitles = (keep = (route, site) => true) => Object.entries(readManifest().sites).filter(([route, site]) => keep(route, site)).map(([route, site]) => [route, site.title || route]);
+async function boardTitles() {
+  const { listBoards } = await import(path.join(SKILL, 'hub', 'boards.mjs'));
+  return listBoards(readManifest()).map((b) => [b.route, b.title]);
 }
 
 // The hub's status, or null when nothing answers on its port. A hub that is down refuses at once, so a slow one is
@@ -146,8 +136,8 @@ function takeName(command) {
   args.name = args._.shift();
 }
 
-// A background session for the route (../hub/sessions.mjs startSession), recorded as its site's owner, or in
-// `starting` until a join takes it up when the route has no site yet. → startSession's result
+// A background session for the board at route (../hub/sessions.mjs startSession), recorded as its owner.
+// → startSession's result
 async function startRecorded(route, options) {
   const { startSession, withSessionLock } = await sessionsModule();
   return withSessionLock(route, async () => {
@@ -155,8 +145,7 @@ async function startRecorded(route, options) {
     await withLock(async () => {
       const m = readManifest();
       const owner = { session: r.session, label: r.name, since: new Date().toISOString(), repo: r.repo };
-      if (routeRecord(m.sites, route)) { m.sites[route].owner = owner; m.sites[route].updated = owner.since; }
-      else m.starting = { ...m.starting, [route]: { ...routeRecord(m.starting, route), ...owner } };
+      Object.assign(routeRecord(m.sites, route), { owner, updated: owner.since });
       await writeManifest(m);
     });
     return r;
@@ -216,7 +205,7 @@ async function joinPage() {
   const { route, title } = named((r) => routeRecord(readManifest().sites, r));
   const result = await withLock(async () => {
     const m = readManifest();
-    if (routeRecord(m.closed, route)) fail('That board is closed; use kickflip reopen ' + route, 2);
+    if (routeRecord(m.closed, route)) fail(`/${route} is closed; reopen it in Hub settings`, 2);
     if (routeRecord(m.starting, route)) fail(`/${route} is a board that is starting; pick another route`, 2);
     const existing = routeRecord(m.sites, route);
     if (existing?.owner?.session) {
@@ -277,7 +266,7 @@ const commands = {
     checkLook();
     const result = await withLock(async () => {
       const m = readManifest();
-      if (routeRecord(m.closed, route)) fail('That board is closed; use kickflip reopen ' + route, 2);
+      if (routeRecord(m.closed, route)) fail(`/${route} is closed; reopen it in Hub settings`, 2);
       const now = new Date().toISOString();
       const existing = routeRecord(m.sites, route);
       if (existing?.owner?.session && existing.owner.session !== args.session && !args.force) {
@@ -435,11 +424,15 @@ const commands = {
     const manifest = readManifest();
     const boards = listBoards(manifest);
     const listed = `The boards: ${boards.map((b) => `${b.title} (/${b.route})`).join(', ') || 'none yet'}`;
-    if (args._.length !== 1) fail(`attach takes one board, by its name or route: kickflip attach <board>. ${listed}. The hub's MCP server for every Claude session is kickflip mcp add now.`, 2);
-    const [name] = args._;
+    const moved = "The hub's MCP server for every Claude session is kickflip mcp add now.";
+    if (args._.length > 1) fail(`attach takes one board, by its name or route: kickflip attach <board>. ${listed}. ${moved}`, 2);
+    const name = args._[0] ?? await pickSite(boards.map((b) => [b.route, b.title]), {
+      usage: 'attach <board>', prompt: 'attach', header: 'enter opens its orchestrator · esc cancels', note: moved, none: 'there is no board to attach to',
+    });
+    if (name === null) return;
     const route = currentRoute(routeFromName(name));
     const board = boards.find((b) => b.route === route) ?? boards.find((b) => b.title.toLowerCase() === name.toLowerCase());
-    if (!board) fail(routeRecord(manifest.closed, route) ? `/${route} is closed; use kickflip reopen ${route}` : `no board named ${name}. ${listed}`, 2);
+    if (!board) fail(routeRecord(manifest.closed, route) ? `/${route} is closed; reopen it in Hub settings` : `no board named ${name}. ${listed}`, 2);
     const { attachBoard } = await import(path.join(SKILL, 'hub', 'attach.mjs'));
     process.exitCode = (await sessionCall(() => attachBoard(board.route))).status;
   },
@@ -498,12 +491,15 @@ const commands = {
   },
 
   async leave() {
-    const route = args._[0];
-    if (!route) fail('leave needs a route', 2);
+    const route = args._[0] ?? await pickSite(siteTitles((_, s) => !isBoardSite(s)), {
+      usage: 'leave <page>', prompt: 'leave', header: 'enter removes the page · esc cancels', none: 'there is no page to leave',
+    });
+    if (route === null) return;
     await withLock(async () => {
       const m = readManifest();
       const s = routeRecord(m.sites, route);
       if (!s) fail('no site at /' + route);
+      if (isBoardSite(s)) fail(`/${route} is a board; close it in Board Settings`, 2);
       if (s.owner?.session && !args.session && !args.force) fail('a session owns /' + route + '; leave needs --session <id>, or --force', 2);
       if (s.owner?.session && s.owner.session !== args.session && !args.force) {
         out({ error: 'owned', route, owner: s.owner }); throw new Exit('', 3);
@@ -514,45 +510,13 @@ const commands = {
     });
   },
 
-  async start() {
-    const route = args._[0];
-    if (!validRoute(route)) fail('start needs a route: lowercase letters, digits and dashes', 2);
-    const r = await startRecorded(route, { repo: args.repo, prompt: args.prompt });
-    out({ route: r.route, session: r.session, confirmed: r.confirmed, repo: r.repo, argv: r.argv, output: r.output });
-  },
-
-  async resume() {
-    const route = args._[0];
-    if (!route) fail('resume needs a route', 2);
-    const { resumeSession } = await sessionsModule();
-    out(await sessionCall(() => resumeSession(route, { manifest: readManifest() })));
-  },
-
-  async close() {
-    const { closeBoard } = await import('../hub/close-board.mjs');
-    try { out(await closeBoard(args._[0], args.name)); }
-    catch (e) { fail(e.message, e.status ? 2 : 1); }
-  },
-
-  async reopen() {
-    const { reopenBoard } = await import('../hub/close-board.mjs');
-    try { out(await sessionCall(() => reopenBoard(args._[0]))); }
-    catch (e) { if (e.status) fail(e.message, 2); throw e; }
-  },
-
-  async rename() {
-    const [route, to] = args._;
-    if (!route || !to) fail('rename needs a board\'s route and its new one: kickflip rename <old> <new> [--title "<title>"]', 2);
-    if (!(await hubStatus())) fail('the hub is not running, and it stops and starts the board\'s server; start it, then run kickflip rename again');
-    const r = await fetch(`http://127.0.0.1:${HUB_PORT}/_hub/rename-board`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ route, to, title: args.title }), signal: AbortSignal.timeout(5 * 60_000) });
-    const body = await r.json();
-    if (!r.ok) fail(body.error, r.status < 500 ? 2 : 1);
-    out(body);
-  },
-
   async export() {
     const { exportBoard, exportHub } = await import('./export.mjs');
-    out(await (args.hub ? exportHub({ out: args.out, lean: args.lean }, exportIo) : exportBoard(args._[0], { out: args.out }, exportIo)));
+    if (args.hub) return out(await exportHub({ out: args.out, lean: args.lean }, exportIo));
+    const route = args._[0] ?? await pickSite(await boardTitles(), {
+      usage: 'export <board>', prompt: 'export', header: 'enter exports the board · esc cancels', none: 'there is no board to export',
+    });
+    if (route !== null) out(await exportBoard(route, { out: args.out }, exportIo));
   },
 
   async import() {
@@ -579,10 +543,12 @@ const commands = {
   },
 
   async set() {
-    const route = args._[0];
-    if (!route) fail('set needs a route', 2);
     if (args.icon === undefined && args.color === undefined) fail('set needs --icon or --color', 2);
     checkLook();
+    const route = args._[0] ?? await pickSite(siteTitles(), {
+      usage: 'set <route>', prompt: 'set', header: 'enter changes it · esc cancels', none: 'there is no site to change',
+    });
+    if (route === null) return;
     await withLock(async () => {
       const m = readManifest();
       const site = routeRecord(m.sites, route) || fail('no site at /' + route);
@@ -662,9 +628,10 @@ const commands = {
   async unlink() {
     const devices = devicesOf();
     if (!devices.length) { out('No device is signed in.'); return; }
+    // name is what the command takes; line is the picker's row.
     const rows = devices.map((d) => ({ id: d.id, name: d.name, line: `${d.name}\t${d.ip}\tsigned in ${ageOf(Date.now() - Date.parse(d.at))} · seen ${ageOf(Date.now() - Date.parse(d.seen))}` }));
-    const row = pickRow(rows, args._[0], (r) => [r.name, r.id], { prompt: 'unlink', header: 'enter removes the device · esc cancels' });
-    if (!row) { out('Nothing removed.'); return; }
+    const row = pickRow(rows, args._[0], (r) => [r.name, r.id], { usage: 'unlink <device>', prompt: 'unlink', header: 'enter removes the device · esc cancels', nothing: 'Nothing removed.' });
+    if (!row) return;
     await removeDevice(row.id);
     out(`Removed ${row.name}.`);
   },
@@ -673,8 +640,8 @@ const commands = {
     const blocked = blockedClients();
     if (!blocked.length) { out('No device is blocked.'); return; }
     const rows = blocked.map((b) => ({ id: b.key, name: b.name || b.ip, ip: b.ip, line: `${b.name || b.ip}\t${b.ip}\tlast attempt ${ageOf(Date.now() - b.at)}` }));
-    const row = pickRow(rows, args._[0], (r) => [r.name, r.ip, r.id], { prompt: 'unblock', header: 'enter unblocks · esc cancels' });
-    if (!row) { out('Nothing unblocked.'); return; }
+    const row = pickRow(rows, args._[0], (r) => [r.name, r.ip, r.id], { usage: 'unblock <device>', prompt: 'unblock', header: 'enter unblocks · esc cancels', nothing: 'Nothing unblocked.' });
+    if (!row) return;
     await unblock(row.id);
     out(`Unblocked ${row.name}${row.name === row.ip ? '' : ` (${row.ip})`}.`);
   },
@@ -685,8 +652,12 @@ const commands = {
   },
 
   async logs() {
-    const route = args._[0];
-    const file = path.join(LOGS, route + '.log');
+    const logFile = (route) => path.join(LOGS, route + '.log');
+    const route = args._[0] ?? await pickSite(siteTitles((r) => fs.existsSync(logFile(r))), {
+      usage: 'logs <route>', prompt: 'logs', header: 'enter prints its log · esc cancels', none: 'no site has a log yet',
+    });
+    if (route === null) return;
+    const file = logFile(route);
     if (!fs.existsSync(file)) fail('no log yet for /' + route);
     const n = Number(args.lines || 40);
     out(fs.readFileSync(file, 'utf8').split('\n').slice(-n - 1).join('\n'));
@@ -859,8 +830,17 @@ const commands = {
   },
 };
 
+// [The terminal keeps fewer board commands](../docs/adr/2026-12-25-0440-the-terminal-keeps-fewer-board-commands.md):
+// where each command it dropped went.
+const STARTS = 'kickflip attach <board> starts its orchestrator and opens it';
+const MOVED = { start: STARTS, resume: STARTS, close: 'close a board in Board Settings', rename: 'rename a board in Board Settings', reopen: 'reopen a closed board in Hub settings' };
+
 // The setup and config commands, the ones help lists; the rest are for scripts and the hub.
 const LISTED = new Set(['init', 'doctor', 'update', 'uninstall', 'tailnet', 'feedback', 'board', 'page', 'join', 'handoff', 'attach', 'mcp', 'tickets']);
+if (Object.hasOwn(MOVED, cmd ?? '')) {
+  console.error(`kickflip: kickflip ${cmd} is gone: ${MOVED[cmd]}`);
+  process.exit(2);
+}
 if (!commands[cmd]) {
   const lines = fs.readFileSync(fileURLToPath(new URL('./kickflip.mjs', import.meta.url)), 'utf8').split('\n').slice(1);
   const header = lines.slice(0, lines.findIndex((l) => !l.startsWith('//'))).map((l) => l.replace(/^\/\/ ?/, ''));

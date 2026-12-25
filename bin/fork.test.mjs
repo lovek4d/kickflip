@@ -220,7 +220,7 @@ test('a closed board on the checkout is asked about, reopened on yes and left cl
 test('with no terminal a closed board stays closed and the line says how to reopen it', async () => {
   const seen = await boardCheck((dir) => ({ sites: {}, closed: { kickflip: { site: boardSite(dir) } } }), { terminal: false });
   assert.deepEqual([seen.reopened, seen.ran], [[], []]);
-  assert.match(seen.lines.at(-1), /\/kickflip is closed.*kickflip reopen kickflip/);
+  assert.match(seen.lines.at(-1), /\/kickflip is closed; reopen it in Hub settings/);
 });
 
 test('a failed join is reported with the command to run', async () => {

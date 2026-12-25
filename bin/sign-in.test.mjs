@@ -22,6 +22,8 @@ function fakeFzf(home) {
   fs.writeFileSync(path.join(bin, 'fzf'), `#!/bin/sh\necho "$@" > "${home}/fzf.args"\n[ "$FZF_PICK" = 0 ] && cat > /dev/null && exit 130\nsed -n "\${FZF_PICK}p"\n`, { mode: 0o755 });
   return `${bin}:/usr/bin:/bin`;
 }
+// kickflip run with no name, in what it takes for a terminal at both ends.
+const inTerminal = (home, args, env) => spawnSync(process.execPath, ['--import', 'data:text/javascript,process.stdin.isTTY=true;process.stdout.isTTY=true', KICKFLIP, ...args], { cwd: home, encoding: 'utf8', env });
 
 // kickflip link run piped, its output read until its first PIN line. → {child, text(), pin}
 async function link(home) {
@@ -76,11 +78,11 @@ test('kickflip devices lists the signed-in devices; unlink signs one out, named 
 
   const PATH = fakeFzf(home);
   const pick = devicesOf(home).findIndex((d) => d.name === 'Safari on Mac') + 1;
-  const picked = spawnSync(process.execPath, [KICKFLIP, 'unlink'], { cwd: home, encoding: 'utf8', env: { ...envOf(home, PATH), FZF_PICK: String(pick) } });
+  const picked = inTerminal(home, ['unlink'], { ...envOf(home, PATH), FZF_PICK: String(pick) });
   assert.deepEqual([picked.status, picked.stdout.trim()], [0, 'Removed Safari on Mac.'], picked.stderr);
   assert.match(fs.readFileSync(path.join(home, 'fzf.args'), 'utf8'), /--with-nth 2\.\. --prompt unlink >  --header enter removes the device · esc cancels/);
   assert.equal(signedIn({ headers: { cookie: `${SIGN_IN_COOKIE}=${second}` } }, home), false);
-  const cancelled = spawnSync(process.execPath, [KICKFLIP, 'unlink'], { cwd: home, encoding: 'utf8', env: { ...envOf(home, PATH), FZF_PICK: '0' } });
+  const cancelled = inTerminal(home, ['unlink'], { ...envOf(home, PATH), FZF_PICK: '0' });
   assert.equal(cancelled.stdout.trim(), 'Nothing removed.');
   assert.equal(signedIn({ headers: { cookie: `${SIGN_IN_COOKIE}=${third}` } }, home), true);
 
@@ -97,10 +99,10 @@ test('kickflip unblock lets a blocked device in again, named or picked with fzf'
   assert.equal(blockedClients(home).length, 2);
   const noFzf = kickflip(home, ['unblock']);
   assert.equal(noFzf.status, 2);
-  assert.match(noFzf.stderr, /fzf isn't installed: name one, such as kickflip unblock /);
+  assert.match(noFzf.stderr, /kickflip unblock <device>\n(pixel-8\nSafari on Mac|Safari on Mac\npixel-8)\n/);
   const named = kickflip(home, ['unblock', '100.64.0.31']);
   assert.deepEqual([named.status, named.stdout.trim()], [0, 'Unblocked pixel-8 (100.64.0.31).'], named.stderr);
-  const picked = spawnSync(process.execPath, [KICKFLIP, 'unblock'], { cwd: home, encoding: 'utf8', env: { ...envOf(home, fakeFzf(home)), FZF_PICK: '1' } });
+  const picked = inTerminal(home, ['unblock'], { ...envOf(home, fakeFzf(home)), FZF_PICK: '1' });
   assert.deepEqual([picked.status, picked.stdout.trim()], [0, 'Unblocked Safari on Mac (192.168.1.9).'], picked.stderr);
   assert.deepEqual(blockedClients(home), []);
   assert.deepEqual(await redeemPin('nope', phone, { home }), { left: 2 });

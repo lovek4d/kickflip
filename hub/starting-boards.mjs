@@ -13,8 +13,8 @@ export const COURSE_WAIT = 45 * 60_000;
 const startFailed = (rec, now = Date.now()) => Boolean(rec.error) || now - Date.parse(rec.asked_at || rec.since) >= (rec.kind === 'course' ? COURSE_WAIT : STARTING_WAIT);
 
 // A Starting record's step: cloning, a New board's only one
-// (docs/adr/2026-12-08-0200-new-board-is-the-clone-and-the-board-opens-after-it.md); or starting, a course's or
-// `kickflip start`'s session, from the clone's end, if any, until it joins.
+// (docs/adr/2026-12-08-0200-new-board-is-the-clone-and-the-board-opens-after-it.md); or starting, a course's
+// session, from the clone's end, if any, until it joins.
 // → {step, stepAt}, stepAt when the step began
 function startStep(rec) {
   if (rec.phase === 'cloning') return { step: 'cloning', stepAt: rec.asked_at };

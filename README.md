@@ -18,6 +18,8 @@ kickflip init
 
 Kickflip needs Node 22 or newer. On Linux, install the same tools with your package manager. Run `gh auth login` on the host.
 
+[fzf](https://github.com/junegunn/fzf) is optional (`brew install fzf`): with it, a command that needs a name and got none, such as `kickflip attach`, lets you pick one from a list.
+
 `kickflip init` links kickflip into Claude Code and starts the hub as a login service, on this machine at `http://127.0.0.1:4500/`. Run `kickflip doctor` any time to see what is set up and what is not.
 
 The hub opens only on a signed-in device. Run `kickflip link`, open the address it prints on the device and type the 8-digit PIN; a PIN lasts 60 seconds and signs in one device, and `kickflip link` prints a new one each minute until one is used, then exits. Hub › Devices › Show PIN on a signed-in device shows the same. The page signs in as the eighth digit is typed or pasted. Three wrong PINs block that device until `kickflip unblock` or Unblock in Hub › Devices, which lists the blocked devices. `kickflip devices` lists the signed-in devices, `kickflip unlink` signs one out, and `kickflip sign-out` signs every device out.
@@ -58,10 +60,8 @@ Open that address on your phone, and add it to your home screen to get push noti
 - `kickflip doctor`: check what is set up, `--fix` repairs it
 - `kickflip join`: add this folder as a board
 - `kickflip sessions`: list each board's session
-- `kickflip start <route>` / `resume <route>`: start or resume a board's session
+- `kickflip attach [board]`: open a board's session in this terminal, starting it first when none runs
 - `kickflip restart [route]` / `logs <route>`: restart a site (the hub with no route) or read its log
-- `kickflip close <route>` / `reopen <route>`: close a board and bring it back
-- `kickflip rename <old> <new>`: rename a board, its route and, with `--title`, its title
 - `kickflip export <route>` / `import <file>`: move a board to another host; `export --hub` zips the whole hub without its secrets
 - `kickflip notifications`: set push notifications
 - `kickflip feedback`: open a GitHub issue form with your versions filled in

@@ -21,8 +21,8 @@ const MARKS = { ok: 'ok', fixable: 'fixable', yours: 'yours', optional: 'optiona
 const quote = (value) => `'${value.replaceAll("'", "'\\''")}'`;
 // Homebrew on macOS; apt elsewhere.
 const INSTALL = {
-  darwin: { git: 'xcode-select --install', gh: 'brew install gh' },
-  other: { git: 'sudo apt install git', gh: 'sudo apt install gh' },
+  darwin: { git: 'xcode-select --install', gh: 'brew install gh', fzf: 'brew install fzf' },
+  other: { git: 'sudo apt install git', gh: 'sudo apt install gh', fzf: 'sudo apt install fzf' },
 };
 // Checked when gh lists no repo of the owner's own.
 const PUBLIC_REPO = 'cli/cli';
@@ -128,6 +128,9 @@ export async function doctorReport({ home = os.homedir(), cloneRoot = runningClo
   if (skills.missing.length) add('mattpocock skills', 'optional', `${skills.missing.join(', ')} not installed; grills, prototypes and a skill typed in a task use ${skills.missing.length === 1 ? 'it' : 'them'}`, addCommand(skills.missing));
   else if (skills.stale.length) add('mattpocock skills', 'optional', `${skills.stale.join(', ')} out of date with ${SKILLS_SOURCE}`, updateCommand(skills.stale));
   else add('mattpocock skills', 'ok', `${MATTPOCOCK_SKILLS.join(', ')} installed${skills.checked ? ' and current' : ''}`);
+
+  const fzf = execute('fzf', ['--version']);
+  add('fzf', fzf.status === 0 ? 'ok' : 'optional', fzf.status === 0 ? (fzf.stdout || 'installed').trim().split('\n')[0] : 'not installed; with it, a command given no name offers a list to pick from', hints.fzf);
 
   group = 'setup';
   const linkItems = ['kickflip skill link', 'kickflip-hooks link', '~/.claude/statusline.sh'];

@@ -134,7 +134,7 @@ export async function ensureForkBoard({ dir, run = runIn, node, manifest = readM
   const { open, closed } = boardsIn(dir, manifest());
   if (open) return log(`${dir} is already the board /${open}`);
   if (closed) {
-    if (!ask) return log(`the board /${closed} is closed; run kickflip reopen ${closed} to reopen it`);
+    if (!ask) return log(`the board /${closed} is closed; reopen it in Hub settings`);
     if (!(await yesOrNo(ask, 'Reopen closed kickflip board?'))) return log(`left the board /${closed} closed`);
     await reopen(closed);
     return log(`reopened the board /${closed}`);

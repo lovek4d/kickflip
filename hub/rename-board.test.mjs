@@ -146,9 +146,11 @@ test('a rename moves a running board to its new route, stopping its session for 
   assert.equal((await answerBoardAsk(site('other'), 'q1', 'Because')).route, 'shop');
   assert.match(eventLogText(site('store')), /"board-answer".*Because/);
   const cli = (...args) => promisify(execFile)(process.execPath, [path.join(HUB_DIR, '..', 'bin', 'kickflip.mjs'), ...args], { env: { ...process.env, KICKFLIP_HUB_PORT: String(hub.port) } });
-  assert.match((await cli('rename', 'store', 'store', '--title', 'Store')).stdout, /Store/);
+  assert.equal((await rename({ route: 'store', to: 'store', title: 'Store' })).status, 200);
   assert.equal(manifest().sites.store.title, 'Store');
-  await assert.rejects(cli('rename', 'store', 'other'), { code: 2, stderr: /\/other is taken; pick another name\./ });
+  const taken = await rename({ route: 'store', to: 'other' });
+  assert.equal(taken.status, 409);
+  assert.match(await taken.text(), /\/other is taken; pick another name\./);
   // Board Settings' Rename sheet asks the hub about each typed name before the tap.
   const check = async (name) => (await fetch(`${hub.base}/_hub/rename-board/store?name=${encodeURIComponent(name)}`)).json();
   assert.deepEqual(await check('Shop'), { title: 'Store', name: 'Shop', to: 'shop', problem: null, refused: null });

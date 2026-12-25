@@ -533,6 +533,7 @@ function healthyDoctor() {
     ['tailscale serve status --json', JSON.stringify({ Web: { 'mac.tail.ts.net:443': { Handlers: { '/': { Proxy: `http://127.0.0.1:${port}` } } } } })],
     ['launchctl print gui/501/local.claude.kickflip-hub', 'state = running'],
     [SKILLS_TREE, tree],
+    ['fzf --version', '0.66.0 (brew)\n'],
     [`mdfind -onlyin ${path.join(home, '.claude')} kMDItemFSName == "manifest.json"`, path.join(home, '.claude', 'skills', 'other', 'manifest.json') + '\n'],
   ].map(([key, stdout]) => [key, { status: 0, stdout }]));
   const calls = [];
@@ -561,7 +562,7 @@ test('doctor reports every healthy item and the old hub, Tailscale and site deta
   const { options, calls, appRepo } = healthyDoctor();
   const items = await doctorReport(options);
   assert.deepEqual(items.map(({ group, item }) => `${group} ${item}`), [
-    'prereqs git', 'prereqs node on Claude’s PATH', 'prereqs Node 22+', 'prereqs gh', 'prereqs gh signed in', 'prereqs GitHub clone', 'prereqs Claude Code', 'prereqs Claude Code signed in', 'prereqs Claude setup-token', 'prereqs git identity', 'prereqs Tailscale', 'prereqs Tailscale signed in', 'prereqs Codex', 'prereqs mattpocock skills',
+    'prereqs git', 'prereqs node on Claude’s PATH', 'prereqs Node 22+', 'prereqs gh', 'prereqs gh signed in', 'prereqs GitHub clone', 'prereqs Claude Code', 'prereqs Claude Code signed in', 'prereqs Claude setup-token', 'prereqs git identity', 'prereqs Tailscale', 'prereqs Tailscale signed in', 'prereqs Codex', 'prereqs mattpocock skills', 'prereqs fzf',
     'setup kickflip skill link', 'setup kickflip-hooks link', 'setup ~/.claude/statusline.sh', 'setup settings.json statusLine', 'setup settings.json watcher Stop hook', 'setup settings.json autoCompactEnabled', 'setup settings.json board CLI rule', 'setup hub login item', 'setup Spotlight', 'setup install',
     'hub hub', 'hub tailscale /', 'hub try ports', 'hub /shop', 'hub /app repo',
   ]);

@@ -228,7 +228,7 @@ export async function dismissBoard(route, { live = liveSessions } = {}) {
   return { route };
 }
 
-// Drops the Starting records whose session has joined, a course's or `kickflip start`'s, once the board it joined is
+// Drops the Starting records whose session has joined, such as a course's, once the board it joined is
 // listening, or the route is no board (a course's page); a joined record shows no row meanwhile
 // (docs/adr/2026-12-08-0200-new-board-is-the-clone-and-the-board-opens-after-it.md). → the routes dropped
 export async function settleStarts({ listening = isListening } = {}) {
