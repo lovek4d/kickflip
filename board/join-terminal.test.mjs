@@ -17,14 +17,13 @@ const SESSION = '3f9a1c7e-0b1d-4c55-9e2a-7d1f00aa1234';
 const BG = { command: 'claude attach 3f9a1c7e', running: true };
 const STOPPED = { ...BG, running: false };
 
-test("a board's join command is claude attach with the session id's first 8 characters, the hub board's too, with whether that session runs, and none without a session", () => {
+test("a board's join command is claude attach with the session id's first 8 characters, with whether that session runs, and none without a session", () => {
   const runs = new Map([[SESSION, {}]]);
-  assert.deepEqual(joinOf({ route: 'hub-orchestrator', hub: true, owner: { session: SESSION } }, runs), BG);
   assert.deepEqual(joinOf({ route: 'ios', owner: { session: SESSION } }, runs), BG);
   assert.deepEqual(joinOf({ route: 'ios', owner: { session: SESSION } }, new Map()), STOPPED);
   assert.deepEqual(joinOf({ route: 'ios', owner: { session: SESSION } }, null), BG, 'ps gave no answer');
   assert.equal(joinOf({ route: 'ios', owner: null }, runs), null);
-  assert.equal(joinOf({ route: 'hub-orchestrator', hub: true, owner: {} }, runs), null);
+  assert.equal(joinOf({ route: 'ios', owner: {} }, runs), null);
 });
 
 test("the orchestrator's state is the board's own, but while its server doesn't answer the page", () => {

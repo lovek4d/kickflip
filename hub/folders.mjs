@@ -105,9 +105,15 @@ export function folderSuggestions(input, { home = os.homedir(), limit = 12 } = {
 // course only reads it. → {folder, path, git}: git when the folder is in a git repo
 export function readableFolder(input, home = os.homedir()) {
   const dir = folderPath(input, home);
-  let inRepo = false;
-  for (let at = dir; at !== path.dirname(at) && !inRepo; at = path.dirname(at)) inRepo = fs.existsSync(path.join(at, '.git'));
-  return { folder: shownFolder(dir, fs.realpathSync(home)), path: dir, git: inRepo };
+  return { folder: shownFolder(dir, fs.realpathSync(home)), path: dir, git: inGitRepo(dir) };
+}
+
+// Whether dir, an absolute path, is a git repo or in one.
+export function inGitRepo(dir) {
+  for (let at = dir; ; at = path.dirname(at)) {
+    if (fs.existsSync(path.join(at, '.git'))) return true;
+    if (at === path.dirname(at)) return false;
+  }
 }
 
 // The sources the New sheet's one field suggests besides the owner's GitHub repos: the other git remotes and the folders

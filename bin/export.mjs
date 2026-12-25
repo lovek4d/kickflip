@@ -17,7 +17,7 @@ import { zipFiles, unzipFiles } from './zip.mjs';
 const SKILL = cloneRoot();
 const HOME = path.join(os.homedir(), '.claude', 'kickflip');
 // A manifest entry's fields that hold on another host; the rest name this host's paths, port, session or restarts.
-const EXPORT_KEYS = ['title', 'description', 'description_source', 'description_at', 'icon', 'color', 'created', 'watch', 'filter', 'hub', 'github', 'remote', 'branch', 'local'];
+const EXPORT_KEYS = ['title', 'description', 'description_source', 'description_at', 'icon', 'color', 'created', 'watch', 'filter', 'github', 'remote', 'branch', 'local'];
 // The hub settings the owner chose to carry (Notifications, the nightly and review digest times, Codex share); never a
 // key or an integration.
 const EXPORT_SETTINGS = ['notifications', 'nightly', 'digest', 'codexShare'];
@@ -197,15 +197,20 @@ export async function importFile(arg, io) {
 }
 
 // A board's manifest entry on this host: its portable fields, this host's folder, a free port and this host's server.
-// Its hub flag is kept only when no site in m has one.
+/** @returns {Promise<any>} */
 async function placedEntry(m, entry, dir, io) {
-  const placed = pick(entry || {}, EXPORT_KEYS);
-  if (placed.hub && Object.values(m.sites).some((s) => s?.hub)) delete placed.hub;
-  return { ...placed, dir, port: await io.freePort(m), cmd: boardCmd(dir), updated: new Date().toISOString() };
+  return { ...pick(entry || {}, EXPORT_KEYS), dir, port: await io.freePort(m), cmd: boardCmd(dir), updated: new Date().toISOString() };
 }
 function refuseTaken(m, route, dir, io) {
   if (routeRecord(m.sites, route) || routeRecord(m.closed, route) || routeRecord(m.starting, route)) io.fail(`/${route} already exists on this host; import never replaces a board`);
   if (fs.existsSync(dir)) io.fail(`${dir} already exists; import never replaces a board's folder`);
+}
+
+// An older kickflip's export holds the hub flag and the prs it read, so the unpacked board takes the board's own migration
+// while its folder is still staged, with the entry as exported: placedEntry leaves the flag out.
+async function landsAsItDid(staged, entry) {
+  const { settleLanding } = await import('../board/migrations.mjs');
+  await settleLanding(staged, entry || {});
 }
 
 async function importBoard(file, io) {
@@ -217,6 +222,7 @@ async function importBoard(file, io) {
     if (bundle?.kickflip_export !== 1 || !validRoute(bundle.route) || !fs.statSync(path.join(stage, BUNDLE, 'site'), { throwIfNoEntry: false })?.isDirectory()) io.fail(`${file} is not a kickflip export`, 2);
     const { route } = bundle;
     const dir = path.join(HOME, 'sites', route);
+    await landsAsItDid(path.join(stage, BUNDLE, 'site'), bundle.entry);
     const site = await io.withLock(async () => {
       const m = io.readManifest();
       refuseTaken(m, route, dir, io);
@@ -229,7 +235,7 @@ async function importBoard(file, io) {
     });
     const settings = pick(bundle.settings || {}, EXPORT_SETTINGS);
     if (Object.keys(settings).length) await updateSettings((current) => ({ ...current, ...settings }));
-    return { route, dir, port: site.port, settings: Object.keys(settings), hub: site.hub === true, join: io.joinLine(route, site.title, bundle.owner?.label) };
+    return { route, dir, port: site.port, settings: Object.keys(settings), join: io.joinLine(route, site.title, bundle.owner?.label) };
   } finally { fs.rmSync(stage, { recursive: true, force: true }); }
 }
 
@@ -252,6 +258,7 @@ async function importHub(file, io) {
       fs.mkdirSync(path.dirname(target), { recursive: true });
       fs.writeFileSync(target, data);
     }
+    for (const [route, entry] of Object.entries(sites)) await landsAsItDid(path.join(stage, route), entry);
     const placed = await io.withLock(async () => {
       const m = io.readManifest();
       for (const route of Object.keys(sites)) refuseTaken(m, route, path.join(HOME, 'sites', route), io);
@@ -263,7 +270,7 @@ async function importHub(file, io) {
         fs.mkdirSync(path.dirname(dir), { recursive: true });
         fs.renameSync(path.join(stage, route), dir);
         m.sites = { ...m.sites, [route]: site };
-        done.push({ route, dir, port: site.port, hub: site.hub === true, join: io.joinLine(route, site.title, entry.owner?.label) });
+        done.push({ route, dir, port: site.port, join: io.joinLine(route, site.title, entry.owner?.label) });
       }
       await writeManifest(m);
       return done;

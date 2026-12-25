@@ -1,5 +1,5 @@
 // [Any session reads the boards and files through the hub's MCP endpoint](../docs/adr/2026-12-08-1638-any-session-reads-the-boards-and-files-through-the-hubs-mcp-endpoint.md)
-// The hub's MCP endpoint, POST /_hub/mcp, for a Claude session no board launched: `kickflip attach` registers it at user
+// The hub's MCP endpoint, POST /_hub/mcp, for a Claude session no board launched: `kickflip mcp add` registers it at user
 // scope as HUB_MCP_NAME, apart from the `kickflip` server a launched session carries. One JSON-RPC message or a batch
 // in, the answers out as JSON, with no session and no stream, as a board's own endpoint (board/mcp.mjs).
 // - Reads: each board's reader tools (board/mcp-tools.mjs ROLES.reader) taking the board's route, and every board's

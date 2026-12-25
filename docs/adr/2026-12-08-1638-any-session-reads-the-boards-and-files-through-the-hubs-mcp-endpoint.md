@@ -4,6 +4,8 @@ status: accepted
 
 # Any session reads the boards and files through the hub's MCP endpoint
 
+Amended by [kickflip attach opens any board's orchestrator, and no board is the hub board](2026-12-25-0601-kickflip-attach-opens-any-boards-orchestrator-and-no-board-is-the-hub-board.md): the command is `kickflip mcp add`.
+
 A board's MCP endpoint ([agents call the board through its server's MCP endpoint](2026-12-05-1030-agents-call-the-board-through-its-servers-mcp-endpoint.md)) has a role only for the sessions a board launches. The owner wanted a read-only way in for every other Claude session on the host: read the boards' tasks, threads, notes and waits, and file a new task, without working any board.
 
 Decided, with the owner:

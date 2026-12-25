@@ -6,7 +6,7 @@ description: Follow a Linear ticket or project, or a GitHub repo or issue, from 
 # kickflip tickets
 
 The kickflip hub polls Linear and GitHub for every session that follows a ticket, a project, a repo or an issue, in one
-query each, and keeps what it hears in your session's feed. `kickflip attach` gave this session the `kickflip-hub` MCP
+query each, and keeps what it hears in your session's feed. `kickflip mcp add` gave this session the `kickflip-hub` MCP
 server and this skill. Your session id is `$CLAUDE_CODE_SESSION_ID` in your Bash; the MCP tools take it as `session`,
 and the commands read it themselves.
 

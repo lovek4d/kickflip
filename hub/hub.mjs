@@ -45,7 +45,7 @@
 //                     the response (new-course.mjs); Dismiss is New board's DELETE
 //   /_hub/resume-course POST {route} resumes a course's session that is down, or starts a fresh /teach in its folder; its
 //                     row reads starting till it runs
-//   /_hub/close-board/<route> GET the board's title, hub flag, open PRs and running builder records
+//   /_hub/close-board/<route> GET the board's title, open PRs and running builder records
 //   /_hub/close-board POST {route, name} stops the session, closes builder records and keeps the site under `closed`
 //   /_hub/reopen-board POST {route} restores that entry; the start flow starts its orchestrator when a wait needs one
 //                     (close-board.mjs)
@@ -103,7 +103,7 @@
 //                     → /_hub/api/hub's JSON, or 400 {error}
 //   /_hub/api/issue-backlog GET ?mode=assigned|all → {backlog: {count, more, boards} | null}, the open issues the boards
 //                     taking Pull in issues' default would file (tickets/issue-pull.mjs defaultBacklog), or 502 {error}
-//   /_hub/settings/orchestrator-model POST value=opus|sonnet, Orchestrators (sessions.mjs changeOrchestratorModel)
+//   /_hub/settings/orchestrator-model POST value=opus|sonnet, Orchestrators, taken at each session's next start
 //                     → /_hub/api/hub's JSON, or 400 {error}
 //   /_hub/settings/tasks-in-progress POST value=1..99, Maximum tasks in progress (hub-settings.mjs setTasksInProgress)
 //                     → /_hub/api/hub's JSON, or 400 {error}
@@ -135,8 +135,8 @@
 //   /_hub/route     POST {text, handoff: <label>, request?} (application/json), loopback only: `kickflip handoff` with no
 //                     board queues its request for the router from {via: handoff, by: label}, which routes it at once →
 //                     202 {queued}, or 400 {error} for no text, no label or another request; a page's → 403
-//   /_hub/mcp         POST JSON-RPC, loopback only: the MCP endpoint `kickflip attach` registers for any session on this
-//                     host, every board's reads and filing through the router (mcp-hub.mjs); 405 for any other method
+//   /_hub/mcp         POST JSON-RPC, loopback only: the MCP endpoint `kickflip mcp add` registers for any session
+//                     here, every board's reads and filing through the router (mcp-hub.mjs); 405 for any other method
 //   /_hub/poll        POST runs one poll now, or joins the running one, and returns its result as JSON;
 //                     {"flush": false} skips sending the queue (`kickflip poll-now`)
 //   /_hub/build       POST {route, key, tap?}, key <file>/<id> or main (retry failed tip), tap: the owner's, loopback only:

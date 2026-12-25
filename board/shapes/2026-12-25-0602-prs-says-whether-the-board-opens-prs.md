@@ -1,0 +1,1 @@
+The settings' `prs` is off on a board on the owner's folder that never set it and on one with no repo on GitHub, and the repo's facts say whether it is on a Git repo (`git`). A copy saved before has `prs` on for both, so Landing would read Draft PR, and no `git`, so Landing would stay hidden, until the board answered.

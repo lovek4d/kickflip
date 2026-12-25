@@ -328,19 +328,20 @@ test("kickflip join records origin's default branch over the checked-out one, an
   assert.deepEqual([same.status, same.stdout], [1, 'This folder already has a board: Legacy (/legacy).\n']);
 });
 
-test('kickflip join --hub in a repo with no origin makes the hub board with no GitHub repo, starts its session in the background and attaches this terminal', async () => {
+test('kickflip join in a repo with no origin makes a board with no GitHub repo and starts its session in the background; --hub is refused', async () => {
   const repo = gitRepo('second');
   const before = claudeCalls().length;
-  const r = await cliIn(repo, ['join', '--name', 'Second', '--hub']);
+  const refused = await cliIn(repo, ['join', '--name', 'Second', '--hub']);
+  assert.equal(refused.status, 2);
+  assert.match(refused.stderr, /kickflip attach <board>/);
+  assert.equal(manifest().second, undefined);
+  const r = await cliIn(repo, ['join', '--name', 'Second']);
   assert.equal(r.status, 0, r.stderr);
   const entry = manifest().second;
-  assert.deepEqual([entry.hub, entry.local, entry.github, entry.branch, entry.owner.repo], [true, true, undefined, 'main', repo]);
-  const short = entry.owner.session.slice(0, 8);
-  const [start, attach, ...more] = claudeCalls().slice(before);
-  assert.deepEqual([start.argv[0], start.cwd, attach.argv, more], ['--bg', repo, ['attach', short], []]);
+  assert.deepEqual(['hub' in entry, entry.local, entry.github, entry.branch, entry.owner.repo], [false, true, undefined, 'main', repo]);
+  const [start, ...more] = claudeCalls().slice(before);
+  assert.deepEqual([start.argv[0], start.cwd, more], ['--bg', repo, []]);
   assert.ok(start.argv.at(-1).startsWith("/kickflip board 'Second'\n"), start.argv.at(-1));
-  assert.match(start.argv.at(-1), /You are the hub session/);
-  assert.ok(r.stdout.endsWith(`It is the hub board, so its session opens here.\nattached ${short}\n`), r.stdout);
 });
 
 // docs/adr/2026-11-16-2000-board-settings-edits-the-boards-description.md

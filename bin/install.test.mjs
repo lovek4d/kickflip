@@ -513,7 +513,7 @@ function healthyDoctor() {
   fs.mkdirSync(path.join(home, '.claude', 'kickflip'), { recursive: true });
   fs.writeFileSync(path.join(home, '.claude', 'kickflip', 'manifest.json'), JSON.stringify({ sites: {
     app: { dir: path.join(home, 'sites', 'app'), cmd: boardCmd, github: 'owner/app', owner: { session: 's-app', repo: appRepo } },
-    hub: { dir: path.join(home, 'sites', 'hub'), cmd: boardCmd, hub: true, owner: { session: 's-hub', repo: root } },
+    hub: { dir: path.join(home, 'sites', 'hub'), cmd: boardCmd, owner: { session: 's-hub', repo: root } },
     page: { dir: path.join(home, 'sites', 'page'), owner: { repo: appRepo } },
   } }));
   const responses = new Map([

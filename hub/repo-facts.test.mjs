@@ -42,6 +42,18 @@ test('a repo with one board and no runs yet says where it is and its starting li
   assert.deepEqual(lines(facts), ['Folder ~/dev/app', 'Land test time limit 5 min · no passing run yet', 'Nightly test time limit 5 min · no passing run yet']);
 });
 
+// docs/adr/2026-12-25-0602-landing-shows-on-every-board-on-a-git-repo.md
+test('a board says whether it works on a git repo: a clone, a folder in one, and not a plain folder', () => {
+  const [, onGithub] = board('git', 'o/git');
+  const [, onFolder] = board('folder', undefined);
+  const git = (site) => repoFacts('b', { sites: { b: site } }).git;
+  assert.equal(git(onGithub), true);
+  assert.equal(git(onFolder), false);
+  fs.mkdirSync(path.join(home, 'dev', 'repo', '.git'), { recursive: true });
+  assert.equal(git({ ...onFolder, owner: { repo: path.join(home, 'dev', 'repo') } }), true);
+  assert.equal(git({ ...onFolder, owner: { repo: path.join(home, 'dev', 'repo', 'sub') } }), true);
+});
+
 test('two boards on one repo read the same facts, name each other, and say they are the same', async () => {
   const manifest = { sites: Object.fromEntries([
     board('one', 'o/two', { items: [landed('A', at(10))] }), board('two', 'o/two', { items: [landed('B', at(12))] }), board('other', 'o/other'),

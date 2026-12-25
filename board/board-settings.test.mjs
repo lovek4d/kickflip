@@ -266,12 +266,12 @@ test("a board still on Linear after Hub's key went refuses new tickets and links
   assert.equal(linear.calls.length, calls);
 });
 
-test("the hub board files its cards as issues in its entry's GitHub repo, as any local board does, as its Tickets gh account, PR calls stay on the active account, and a missing account fails clearly", async () => {
+test("a local board files its cards as issues in its entry's GitHub repo as its Tickets gh account, PR calls stay on the active account, and a missing account fails clearly", async () => {
   const dir = path.join(home, 'fake-gh');
   const env = { PATH: `${fakeGh(dir)}:${process.env.PATH}` };
   writeAccounts(dir, { lovek4d: 'token-lovek4d' });
   writePR(dir, 7, prView());
-  write(at('kickflip', 'manifest.json'), { sites: { audit: { dir: site('audit'), hub: true, local: true, github: 'someone/fork', cmd: [process.execPath, bin('../server.mjs')] } } });
+  write(at('kickflip', 'manifest.json'), { sites: { audit: { dir: site('audit'), local: true, github: 'someone/fork', cmd: [process.execPath, bin('../server.mjs')] } } });
   write(site('audit', 'data', 'items.json'), { ...wave(), internal: true, items: [{ id: 'A1', title: 'One', ticket: 'A1' }, { id: 'Z9', title: 'Shipped', ticket: 'Z9', lane: 'done', closed_at: '2026-11-01T10:00:00Z' }] });
   const cli = (...args) => boardWith(['--site', 'audit', ...args], env);
   const lastLine = (r) => r.out.trim().split('\n').at(-1);
@@ -306,7 +306,7 @@ test("a card with an owner step keeps its GitHub issue open when the session clo
   const dir = path.join(home, 'fake-gh');
   const env = { PATH: `${fakeGh(dir)}:${process.env.PATH}` };
   writeAccounts(dir, { lovek4d: 'token-lovek4d' });
-  write(at('kickflip', 'manifest.json'), { sites: { audit: { dir: site('audit'), hub: true, local: true, github: 'someone/fork', cmd: [process.execPath, bin('../server.mjs')] } } });
+  write(at('kickflip', 'manifest.json'), { sites: { audit: { dir: site('audit'), local: true, github: 'someone/fork', cmd: [process.execPath, bin('../server.mjs')] } } });
   write(site('audit', 'data', 'items.json'), { ...wave(), internal: true, items: [{ id: 'A1', title: 'feat: one' }] });
   const cli = (...args) => boardWith(['--site', 'audit', ...args], env);
   assert.equal((await cli('settings', 'set', 'tickets', '{"source":"github","account":"lovek4d"}')).code, 0);

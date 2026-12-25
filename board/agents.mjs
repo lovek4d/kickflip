@@ -63,7 +63,7 @@ export const guardedHookSettings = (site, key, agent, worktree) => ({
 // denyInsteadOfPrompting refuses a call that would wait on a permission prompt, telling the session why, and leaves out
 // AskUserQuestion, since nobody watches the terminal; Claude Code has it from bin/doctor.mjs's
 // MIN_CLAUDE ([A board session refuses instead of prompting](../docs/adr/2026-12-21-2030-a-board-session-refuses-instead-of-prompting.md)).
-// Every session the hub starts or resumes gets these, the hub board's included. The PermissionDenied hook tells the hub
+// Every session the hub starts or resumes gets these. The PermissionDenied hook tells the hub
 // when auto mode refused a call of any tool, which puts it on the card it was about as a red line (board/denials.mjs
 // noteDenial, docs/adr/2026-12-07-0430-auto-mode-denials-show-red-on-the-card.md). The deny rule refuses the Workflow tool
 // (docs/adr/2026-11-04-0036-a-board-session-never-stalls-on-a-workflow-prompt.md). The allow rule lets a session run

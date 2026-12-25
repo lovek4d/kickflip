@@ -136,11 +136,11 @@ test('the retired migrations are the ones 0.29.2, the last release to run them, 
   assert.deepEqual(MIGRATIONS.filter((m) => RETIRED[m.scope].includes(m.id)), []);
 });
 
-test("a new board, one with no ledger, starts with every retired board migration on its ledger, and starts again as it is", async () => {
+test("a new board, one with no ledger, starts with every retired board migration and the Landing one on its ledger, and starts again as it is", async () => {
   const site = path.join(sites, 'new');
   write(path.join(site, 'board.json'), { title: 'New', items: 'data/items.json', slug: 'new' });
   await requireMigrated('board', { site });
-  assert.deepEqual(read(ledger('new')), { migrated: BOARD_RETIRED });
+  assert.deepEqual(read(ledger('new')), { migrated: [...BOARD_RETIRED, 'drop-hub-flag'] });
   write(ledger('new'), { migrated: [...BOARD_RETIRED, 'later'] });
   await requireMigrated('board', { site });
   assert.deepEqual(read(ledger('new')), { migrated: [...BOARD_RETIRED, 'later'] });
@@ -244,6 +244,100 @@ test('the Auto serve migrations remove auto_build from the hub’s Board default
   assert.deepEqual(await own.run({ site }), ['board.json: dropped auto_build']);
   assert.deepEqual(read(file), { title: 'Serves', auto_merge: true });
   assert.deepEqual(await own.run({ site }), []);
+});
+
+// [Landing shows on every board on a Git repo](../docs/adr/2026-12-25-0602-landing-shows-on-every-board-on-a-git-repo.md)
+const folder = (route) => ({ ...board(route), github: 'o/r', local: true });
+const clone = (route) => ({ ...board(route), github: 'o/r' });
+const cfg = (route) => path.join(sites, route, 'board.json');
+const older = { migrated: BOARD_RETIRED };
+// What a board server does with its ledger as it starts, and the hub with its own.
+const boardStarts = async (route) => {
+  const out = quiet();
+  await requireMigrated('board', { site: path.join(sites, route) });
+  await runMigrations('board', { site: path.join(sites, route), list: MIGRATIONS.filter((m) => m.id === 'drop-hub-flag'), ...out });
+  return out;
+};
+const hubStarts = async () => { await requireMigrated('hub'); await runMigrations('hub', quiet()); };
+const pickPRs = async (route) => (await import('./settings.mjs')).saveBoardSettings(path.join(sites, route), { prs: true });
+
+test("the drop-hub-flag board migration takes the flag off the board and keeps its landing, and a second start changes nothing", async () => {
+  const { settingsOf } = await import('./settings.mjs');
+  const { listBoards } = await import('../hub/boards.mjs');
+  // Each board's entry and stored prs, with whether its tasks opened PRs while the flag was read.
+  const boards = {
+    'flag-folder': [{ ...folder('flag-folder'), hub: true }, undefined, false], 'flag-folder-prs': [{ ...folder('flag-folder-prs'), hub: true }, true, true],
+    'flag-clone': [{ ...clone('flag-clone'), hub: true }, undefined, false], clone: [clone('clone'), undefined, true], 'clone-merge': [clone('clone-merge'), false, false],
+    folder: [folder('folder'), undefined, false], 'folder-prs': [folder('folder-prs'), true, false],
+  };
+  for (const [route, [, prs]] of Object.entries(boards)) { write(cfg(route), { title: route, ...(prs === undefined ? {} : { prs }) }); write(ledger(route), older); }
+  // A board whose board.json is missing loses only the flag.
+  write(ledger('gone'), older);
+  const page = { dir: path.join(home, 'page'), cmd: ['echo'], port: 4701 };
+  write(manifestFile, { sites: { ...Object.fromEntries(Object.entries(boards).map(([route, [site]]) => [route, site])), gone: { ...board('gone'), hub: true }, page }, migrated: HUB_RETIRED });
+
+  assert.deepEqual((await boardStarts('flag-clone')).lines, ['board.json: Landing stays on Merge', 'manifest: dropped the hub flag']);
+  for (const route of [...Object.keys(boards), 'gone']) assert.deepEqual((await boardStarts(route)).errors, []);
+  assert.deepEqual(Object.values(read(manifestFile).sites).filter((s) => 'hub' in s), []);
+  assert.equal(fs.existsSync(cfg('gone')), false);
+  for (const [route, [, , opened]] of Object.entries(boards)) {
+    assert.equal(settingsOf(read(cfg(route)), listBoards().find((b) => b.route === route)).prs, opened, route);
+  }
+
+  const files = () => [manifestFile, ...Object.keys(boards).map(cfg)].map((file) => fs.readFileSync(file, 'utf8'));
+  const stored = files();
+  for (const route of Object.keys(boards)) await boardStarts(route);
+  assert.deepEqual(files(), stored);
+});
+
+test('a Draft PR picked on the first board of a hub that started with none survives every later start', async () => {
+  fs.rmSync(manifestFile, { force: true });
+  await hubStarts();
+  write(cfg('first'), { title: 'First' });
+  write(manifestFile, { sites: { first: folder('first') } });
+  // Picked before its server ever started, then with the hub and the server started again and again.
+  await pickPRs('first');
+  for (let i = 0; i < 2; i++) { await hubStarts(); await boardStarts('first'); }
+  assert.equal(read(cfg('first')).prs, true);
+
+  write(cfg('second'), { title: 'Second' });
+  write(manifestFile, { ...read(manifestFile), sites: { first: folder('first'), second: folder('second') } });
+  await boardStarts('second');
+  await pickPRs('second');
+  await hubStarts();
+  await boardStarts('second');
+  assert.equal(read(cfg('second')).prs, true);
+});
+
+test('a closed board lands as it did once reopened, and a Draft PR picked before its first start stays', async () => {
+  const { reopenBoard } = await import('../hub/close-board.mjs');
+  const shut = { 'shut-flag': { ...clone('shut-flag'), hub: true }, 'shut-folder': folder('shut-folder'), 'shut-picked': folder('shut-picked') };
+  write(manifestFile, { sites: {}, closed: Object.fromEntries(Object.entries(shut).map(([route, site], i) => [route, { site: { ...site, port: 4700 + i, owner: { session: null, repo: home } }, title: route, closed_at: '2026-11-01T00:00:00Z' }])), migrated: HUB_RETIRED });
+  for (const route of Object.keys(shut)) { write(cfg(route), { title: route, ...(route === 'shut-flag' ? {} : { prs: true }) }); write(ledger(route), older); }
+  await hubStarts();
+  for (const route of Object.keys(shut)) await reopenBoard(route);
+  await pickPRs('shut-picked');
+  for (const route of Object.keys(shut)) await boardStarts(route);
+  assert.deepEqual(Object.keys(shut).map((route) => read(cfg(route)).prs), [false, undefined, true]);
+  assert.deepEqual(Object.values(read(manifestFile).sites).filter((s) => 'hub' in s), []);
+});
+
+test("a board.json that can't be read stops the drop-hub-flag migration with nothing changed, and the next start runs it", async () => {
+  write(manifestFile, { sites: { torn: { ...clone('torn'), hub: true } }, migrated: HUB_RETIRED });
+  write(ledger('torn'), older);
+  fs.writeFileSync(cfg('torn'), '{ "title": ');
+  const out = await boardStarts('torn');
+  assert.match(out.errors[0], /^drop-hub-flag migration failed:/);
+  assert.deepEqual([read(manifestFile).sites.torn.hub, read(ledger('torn')), fs.readFileSync(cfg('torn'), 'utf8')], [true, older, '{ "title": ']);
+  // A failure that isn't the file's words, such as a folder in its place.
+  fs.rmSync(cfg('torn'));
+  fs.mkdirSync(cfg('torn'));
+  assert.match((await boardStarts('torn')).errors[0], /EISDIR/);
+  assert.equal(read(manifestFile).sites.torn.hub, true);
+  fs.rmdirSync(cfg('torn'));
+  write(cfg('torn'), { title: 'Torn' });
+  assert.deepEqual((await boardStarts('torn')).errors, []);
+  assert.deepEqual([read(manifestFile).sites.torn.hub, read(cfg('torn')).prs], [undefined, false]);
 });
 
 // [The owner's acts remind in a minute, the rest in ten](../docs/adr/2026-12-24-1322-the-owners-acts-remind-in-a-minute-the-rest-in-ten.md)

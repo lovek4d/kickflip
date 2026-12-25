@@ -8,6 +8,7 @@ import { refOf } from '../board/domain.mjs';
 import { KEPT_RUNS, lengthWords, limitOf, repoKey } from '../board/test-limits.mjs';
 import { listBoards, readJSON, readManifest, samePath, suiteStateFile } from './boards.mjs';
 import { boardRepo } from './board-repo.mjs';
+import { inGitRepo } from './folders.mjs';
 import { routeRecord } from './routes.mjs';
 
 const itemsOf = (board) => board.files.flatMap(({ slug, itemFile }) => itemFile.items.map((item) => ({ key: `${slug}/${item.id}`, item })));
@@ -75,7 +76,7 @@ function limitFacts(boards, source, suite) {
   };
 }
 
-// → {folder, boards: every board's route on the repo, branch, limits: {land, nightly}, main?, nightly?}
+// → {folder, git: whether the board works on a git repo, boards: every board's route on the repo, branch, limits: {land, nightly}, main?, nightly?}
 export function repoFacts(route, manifest = readManifest()) {
   const source = boardRepo(route, manifest);
   const repo = repoKey(source);
@@ -88,6 +89,7 @@ export function repoFacts(route, manifest = readManifest()) {
   const folder = source.copy ?? source.repo;
   return {
     folder: folder.startsWith(`${os.homedir()}/`) ? `~${folder.slice(os.homedir().length)}` : folder,
+    git: Boolean(source.github || source.remote || source.copy) || (folder !== '' && inGitRepo(folder)),
     boards: boards.map((b) => b.route), branch,
     limits: { land: limitFacts(boards, source, 'land'), nightly: limitFacts(boards, source, 'nightly') },
     ...(main ? { main } : {}), ...(nightly ? { nightly } : {}),

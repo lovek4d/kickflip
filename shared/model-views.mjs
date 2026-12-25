@@ -14,8 +14,8 @@ const BUILDERS = {
 };
 // Auto never switches an orchestrator: its session is long-lived, and a change reaches it only at its next start.
 const ORCHESTRATORS = {
-  opus: 'Each board’s own session runs on Opus. A running session takes a change when it next starts, the hub board’s at once while idle.',
-  sonnet: 'Each board’s own session runs on Sonnet. A running session takes a change when it next starts, the hub board’s at once while idle.',
+  opus: 'Each board’s own session runs on Opus. A running session takes a change when it next starts.',
+  sonnet: 'Each board’s own session runs on Sonnet. A running session takes a change when it next starts.',
 };
 
 const view = (name, label, words, value) => ({

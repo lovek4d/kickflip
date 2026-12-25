@@ -1,5 +1,7 @@
 # Landing is one choice: Draft PR, Ready PR or Merge
 
+Amended by [Landing shows on every board on a Git repo](2026-12-25-0602-landing-shows-on-every-board-on-a-git-repo.md) on where it shows.
+
 Card #263. The owner asked for "a new setting for whether we create PRs at all or go direct to main"; the setting existed already (#225's PRs switch), so the card prototyped how it should read. Round 2 note, verbatim: "maybe the three way can be draft pr / ready pr / merge. with that language stays main agnostic, whatever the base branch is. and then the auto merge stays as a separate switch". Round 4 answer: "yes but auto merge should be for prs or pending base branch merges both, update the subtitle".
 
 Board settings now has a **Landing** section between Tickets and Auto, a three-way segmented choice:

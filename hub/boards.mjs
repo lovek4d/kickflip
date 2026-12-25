@@ -139,7 +139,7 @@ const isItemFile = (w) => Array.isArray(w?.items);
 const BOARD_SERVER = /board[/\\]server\.mjs$/;
 export const isBoardSite = (s) => Array.isArray(s?.cmd) && s.cmd.some((a) => BOARD_SERVER.test(a)) && typeof s.dir === 'string';
 // Whether a board's builders branch from its repo's local copy of its branch and land there, with no fetch: a board
-// `kickflip join` made (`local: true`), the hub board among them, and a board with neither a GitHub repo nor a plain git remote
+// `kickflip join` made (`local: true`), and a board with neither a GitHub repo nor a plain git remote
 // (docs/adr/2026-11-03-0248-kickflip-join-adds-the-current-repository-as-a-board.md).
 export const buildsLocally = (s) => s.local === true || !(s.github || s.remote);
 
@@ -196,7 +196,7 @@ function boardOf(route, s, defaults = readBoardDefaults()) {
   const picked = pickedReviewers(cfg, list);
   const onCards = { extra_reviewers: files.flatMap(({ itemFile }) => itemFile.items.filter((it) => it && it.lane !== 'done').flatMap((it) => it.extra_reviewers || [])) };
   return {
-    route, dir: s.dir, port: s.port, title: cfg.title || s.title || route, kind, files, prs: prsOf(files, github), depPRs: depPRsOf(files), github, ...(s.remote && !github ? { remote: s.remote } : {}), branch: s.branch, ...(buildsLocally(s) ? { local: true } : {}), ...(s.hub === true ? { hub: true } : {}), ...(validBuildTarget(cfg.build_target) ? { build_target: cfg.build_target } : {}), auto_review: auto('auto_review'), skipDraft: cfg.skip_draft === true, autoMerge: auto('auto_merge'),
+    route, dir: s.dir, port: s.port, title: cfg.title || s.title || route, kind, files, prs: prsOf(files, github), depPRs: depPRsOf(files), github, ...(s.remote && !github ? { remote: s.remote } : {}), branch: s.branch, ...(buildsLocally(s) ? { local: true } : {}), ...(validBuildTarget(cfg.build_target) ? { build_target: cfg.build_target } : {}), auto_review: auto('auto_review'), skipDraft: cfg.skip_draft === true, autoMerge: auto('auto_merge'),
     // docs/adr/2026-11-27-2345-a-board-pulls-in-open-github-issues-no-task-names.md (tickets/issue-pull.mjs)
     pullIssues: auto('pull_issues'), pullSince: pullSinceOf(cfg),
     // docs/adr/2026-12-07-0100-a-board-can-mirror-each-tasks-thread-on-its-linear-issue.md (tickets/linear-comments.mjs)
@@ -215,14 +215,6 @@ export const boardWatch = (s) => [...(Array.isArray(s.watch) && s.watch.length ?
 export function listBoards(manifest = readManifest()) {
   const defaults = readBoardDefaults();
   return Object.entries(manifest?.sites || {}).filter(([, s]) => isBoardSite(s)).map(([route, s]) => boardOf(route, s, defaults));
-}
-
-// The board whose manifest entry has `hub: true`, which bin/kickflip.mjs `set --hub` and `join --hub` keep on at most one
-// site: the one `kickflip hub` opens, whose session reads docs/hub-session.md.
-// → a board, or undefined when no board has it
-export function hubBoard(manifest = readManifest()) {
-  const found = Object.entries(manifest?.sites || {}).find(([, s]) => s?.hub === true && isBoardSite(s));
-  return found ? boardOf(...found) : undefined;
 }
 
 // Two paths name one folder when they are equal or resolve to the same real folder, as a saved path through a link does.

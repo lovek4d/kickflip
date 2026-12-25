@@ -11,11 +11,11 @@ export function boardRepo(route, manifest = readManifest()) {
   const site = routeRecord(manifest.sites, route);
   if (!isBoardSite(site)) refuse('Board not found.', 404);
   // `local` (boards.mjs buildsLocally): builders branch from the repo's local branch (`branch`, else main). A board's
-  // repo is its session's folder, the hub board's too, or its base worktree (base-worktree.mjs), whose answer adds copy,
+  // repo is its session's folder, or its base worktree (base-worktree.mjs), whose answer adds copy,
   // the repo copy it came from, on, the worktree's own branch, which follows `branch`, and folder, that the copy is a
   // folder the owner picked.
   const local = buildsLocally(site);
-  return { github: site.github || '', ...(site.remote ? { remote: site.remote } : {}), branch: site.branch || '', repo: storedPath(folderOf(site) || ''), ...(site.base ? { copy: storedPath(site.base.copy), on: site.base.branch, ...(site.base.folder ? { folder: true } : {}) } : {}), ...(local ? { local: true } : {}), ...(site.hub === true ? { hub: true } : {}) };
+  return { github: site.github || '', ...(site.remote ? { remote: site.remote } : {}), branch: site.branch || '', repo: storedPath(folderOf(site) || ''), ...(site.base ? { copy: storedPath(site.base.copy), on: site.base.branch, ...(site.base.folder ? { folder: true } : {}) } : {}), ...(local ? { local: true } : {}) };
 }
 
 // The ref a board's main builds from: the local branch it lands on for a board building from its folder, else the fetched

@@ -7,15 +7,14 @@
 //               (outside ~/.claude/kickflip/repos), reports again, and on a fork host sees to the kickflip board (init).
 //               --json prints {items:[{group,item,state,detail,fix}]} and asks nothing.
 //               Exit 1 when anything is fixable or yours
-//   kickflip join [--name <board name>] [--hub]
+//   kickflip join [--name <board name>]
 //               run in a git repo's folder: adds it as a board (docs/adr/2026-11-03-0248-kickflip-join-adds-the-current-repository-as-a-board.md).
 //               Asks for the board name, default the folder's name; with no terminal to ask in, --name is needed. The name
 //               takes letters, digits and spaces, and gives the route, lowercased with dashes for spaces. Records the
 //               folder's origin as `github` and its default branch (origin's, else the checked-out one); the board's
 //               builders branch from the folder's local copy of that branch and land there (`local: true`), from the board's
 //               own worktree of the folder; a new name in a folder with a board adds another. Marks the folder trusted for Claude Code, then starts the board's session in
-//               the background as `start` does; --hub also flags the board as the hub board and attaches this
-//               terminal to its session, as `hub` does. Refuses a folder outside git (exit 2), and exits 1 while the hub isn't
+//               the background as `start` does. Refuses a folder outside git (exit 2), and exits 1 while the hub isn't
 //               running. A folder that already has a board names it, records its default branch again when that
 //               changed, saying so, and offers to restart its session
 //   Every other join names its site with --name <name>, which gives its title and its route as above (any characters,
@@ -30,10 +29,9 @@
 //   kickflip join --name <name> --session <id> [--watch [<file,file>]] [--label <name>] [--description <d>]
 //               [--dir <path>] [--cmd '<json array>'] [--port <n>]
 //               [--filter <regex>] [--template board [--items <waves|file>]] [--force]
-//               [--icon <key>] [--color <css hex>] [--repo <dir>] [--hub | --no-hub]
+//               [--icon <key>] [--color <css hex>] [--repo <dir>]
 //               a site with an owning session: events, the watcher, Needs you. --watch is optional with --session;
 //               with files it watches those (relative to the dir) in place of data/events.jsonl
-//               --hub makes this board the hub board, as `set --hub` does; a join without either keeps the flag.
 //               --template board runs the shared board (../board/server.mjs) from the site dir,
 //               writing its board.json; --items is "waves" (default) or an item file, made with no
 //               items when missing.
@@ -71,18 +69,25 @@
 //               it on the file (../hub/router.mjs queueRequest) for the hub's next 15-second tick.
 //               --request is the agent the task owes, as New task's Grill, Prototype or Visual, or a reader.
 //               Exit 2 for a route with no board or another --request
-//   kickflip attach
-//               gives every new Claude session on this host the hub's boards, read-only, with no flags: it registers the
+//   kickflip attach <board>
+//               attaches this terminal to the board's own orchestrator (claude attach), the board named by its name or
+//               route; it never makes the calling session the orchestrator. With none running it starts first, as the
+//               hub starts it, printing "Waking up…" and counting the seconds; Ctrl-C leaves the start going. Exit 1,
+//               saying which, when the start fails or a pause or a logged-out Claude holds it; 2, listing the boards,
+//               for no board or one that isn't there; 3 while its session is live in a terminal; otherwise claude
+//               attach's exit code
+//               (docs/adr/2026-12-25-0601-kickflip-attach-opens-any-boards-orchestrator-and-no-board-is-the-hub-board.md)
+//   kickflip mcp add | remove
+//               add gives every new Claude session on this host the hub's boards, read-only, with no flags: it registers the
 //               hub's MCP endpoint (/_hub/mcp, ../hub/mcp-hub.mjs) at user scope through `claude mcp add`, as the server
 //               kickflip-hub, apart from the kickflip server a board's own sessions carry, dropping an earlier one first.
 //               The session reads every board's tasks, threads, notes and waits, and files a new task through the hub's
 //               router as an external session's, and follows Linear tickets and GitHub issues (tickets below). It
 //               links the kickflip-tickets skill too (../tickets/kickflip-tickets/SKILL.md). This host only. Exit 1
 //               when claude refuses the add, or when ~/.claude/skills/kickflip-tickets is something else
-//   kickflip detach
-//               takes away what attach added: runs `claude mcp remove --scope user kickflip-hub` and removes the
+//               remove takes away what add added: runs `claude mcp remove --scope user kickflip-hub` and removes the
 //               kickflip-tickets skill link when it points into the kickflip skill; anything else at that path stays.
-//               This host only. Exit 0 when nothing was attached
+//               Exit 0 when nothing was added
 //   kickflip tickets subscribe|unsubscribe <TEAM-n | TEAM/<project> | owner/repo | owner/repo#n>
 //   kickflip tickets list | read | wait
 //   kickflip tickets comment <TEAM-n | owner/repo#n> (--text <words> | --file <file>) [--answers <comment id>]
@@ -128,30 +133,20 @@
 //               Open builders don't stop it. Prints {file, boards, lean}
 //   kickflip import <file>
 //               a board's .tgz: unpacks it into ~/.claude/kickflip/sites/<route>/, adds its manifest entry with a free
-//               port and this host's board server, and writes its settings over this host's for those keys. A hub
-//               flag is kept only when no other site has it. Refuses a route this host has open, closed or starting,
-//               or whose folder exists. Prints {route, dir, port, settings, hub, join}: `join` is the line a fresh
+//               port and this host's board server, and writes its settings over this host's for those keys.
+//               Refuses a route this host has open, closed or starting,
+//               or whose folder exists. Prints {route, dir, port, settings, join}: `join` is the line a fresh
 //               session runs to take the board over. A hub's .zip: every board the same way, or none when any is
 //               taken; its settings over this host's but the tailnet's, a starting setting it holds none of dropped from
-//               this host's; its integrations.json where this host has none. Prints {boards: [{route, dir, port, hub, join}], settings, integrations}
-//   kickflip hub [--repo <dir>]
-//               attaches this terminal to the hub board's background session (claude attach). With none running, it
-//               starts first, as the hub starts any board's: its recorded session resumed while its last turn is
-//               under an hour old, else a fresh one, in its recorded folder, or in --repo (default cwd) when no
-//               folder is recorded
-//               (docs/adr/2026-12-18-1130-every-board-runs-in-the-background-the-hub-board-too.md).
-//               Exit 2 when no board has the hub flag (`set --hub`), 3 while its session is live in a terminal;
-//               otherwise keeps claude attach's exit code
+//               this host's; its integrations.json where this host has none. Prints {boards: [{route, dir, port, join}], settings, integrations}
 //   kickflip sessions [--json]
 //               one line per board: route, session id, live (background or terminal) or not, folder
 //   kickflip handshake <route>
 //               tests a board's hub links (../hub/boards.mjs handshake): appends a `ping` event, which the
 //               owning session's watcher answers when it sees it. The board shows a setup checklist
 //               until the watcher answered and the hub's GitHub check reached it. Prints {route, ping}
-//   kickflip set <route> [--icon <key>] [--color <hex>] [--hub | --no-hub]
-//               changes an existing site's icon or color without joining; '' clears one. --hub makes the board the
-//               hub board, whose session `hub` attaches to (`hub: true` in its entry), clearing the flag from any other
-//               site; --no-hub clears it. Exit 2 for --hub on a site that isn't a board
+//   kickflip set <route> [--icon <key>] [--color <hex>]
+//               changes an existing site's icon or color without joining; '' clears one
 //   kickflip leave <route> [--session <id>] [--force]
 //               removes the entry and keeps its files; --session (or --force) only for a route a session owns
 //   kickflip url [route]
@@ -198,7 +193,7 @@
 //   kickflip uninstall
 //               stops the hub and Keep awake's caffeinate and removes its service, kickflip's status-line link and, while the tailnet is on,
 //               Tailscale / and the try ports, and on a fork the npm link;
-//               the kickflip-hub MCP server and the kickflip-tickets skill link go as `detach` does; other Claude settings and skill links are kept
+//               the kickflip-hub MCP server and the kickflip-tickets skill link go as `mcp remove` does; other Claude settings and skill links are kept
 //   kickflip update [--no-restart]
 //               installs @lovek4d/kickflip@latest globally with npm. When the version changed it prints
 //               "<old> > <new>" and restarts the hub; otherwise it prints "no new version available" and leaves the hub running.
@@ -255,7 +250,7 @@
 //               title and the kickflip, node and OS versions filled in. You write the details in the browser, under your own GitHub
 //               account; nothing from boards, paths or hosts is sent
 // Exit codes: 0 ok, 1 error, 2 bad usage, 3 route owned by another session (join/leave), or its recorded session is
-// live (start/resume/hub). hub passes through claude's exit code.
+// live (start/resume/attach). attach passes through claude's exit code.
 
 // The entry ([The board CLI loads only what its command runs](../docs/adr/2026-12-09-2100-the-board-cli-loads-only-what-its-command-runs.md)):
 // it turns on Node's compile cache (Node 22.1 and later) before loading anything else, so each module after it loads

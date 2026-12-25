@@ -28,7 +28,7 @@ import { readActedOn, readDelivered } from './marks.mjs';
 import { readMessages } from './messages.mjs';
 import { readTopic } from './topic.mjs';
 import { itemNotes } from './questions.mjs';
-import { opensPRs, settingsOf } from './settings.mjs';
+import { settingsOf } from './settings.mjs';
 import { pickedReviewers, readReviewerList } from '../shared/reviewer-list.mjs';
 import { boardAt, githubStateFile } from '../hub/boards.mjs';
 import { limitedUntil } from '../shared/gh.mjs';
@@ -60,7 +60,7 @@ export async function outsideData(site) {
   const kinds = Object.keys(ADAPTERS);
   const hostHold = busy ? { cause: busy, since: gate.machine.since, kinds: kinds.filter((kind) => onlyBusyHolds(gate, kind)) } : null;
   const heldWords = (bumped) => Object.fromEntries(kinds.map((kind) => [kind, launchHeldWords(gate, kind, bumped)]));
-  return { cfg: await boardConfig(here), github: self?.github, local: self?.local, hub: self?.hub, remote: self?.remote, branch: self?.branch,
+  return { cfg: await boardConfig(here), github: self?.github, local: self?.local, remote: self?.remote, branch: self?.branch,
     hostHold, landHeld: { ...heldWords(false), bumped: heldWords(true) } };
 }
 
@@ -259,15 +259,15 @@ export const storedThread = async (site, key, options) => (await storedThreads(s
 // opens no PRs has no reviewers on its cards; its picks stay in board.json
 // (docs/adr/2026-11-04-2100-a-land-waits-for-your-merge.md). The others' are its picks from the hub's reviewer list,
 // and hubReviewers that list, which a card's extras name (review.mjs reviewersOn), null on a board that opens none.
-async function itemSnapshot(site, { cfg, github, local, hub, remote, branch }, files) {
+async function itemSnapshot(site, { cfg, github, local, remote, branch }, files) {
   const data = dataOf(site);
   files ??= await liveFiles(site);
   const threads = await threadLines(site, cardsIn(files).map(([key]) => key));
   const drawn = tasksDrawn(site);
   // Another board's file that can't be read leaves its task named as the dep names it: this board's cards still build.
   const tasks = Object.entries(await notingReads([], () => outsideTasks(files))).map(([dep, ref]) => [dep, drawn.ref(ref)]);
-  const settings = settingsOf(cfg);
-  const hubReviewers = opensPRs({ github, local, hub }, settingsOf(cfg, { hub })) ? readReviewerList() : null;
+  const settings = settingsOf(cfg, { github, local });
+  const hubReviewers = settings.prs ? readReviewerList() : null;
   return { github, remote, branch, reviewers: hubReviewers ? pickedReviewers(cfg, hubReviewers) : [], hubReviewers, fromWaves: cfg.items === 'waves',
     autoMerge: settings.auto_merge, skipDraft: settings.skip_draft, tickets: settings.tickets, files, threads, outsideTasks: Object.fromEntries(tasks),
     ...await threadMarks(site), topic: await readTopic(site), autoReview: settings.auto_review,

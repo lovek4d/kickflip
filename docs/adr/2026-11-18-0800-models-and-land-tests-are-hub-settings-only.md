@@ -1,5 +1,7 @@
 # Models and land tests are hub settings only
 
+Amended by [kickflip attach opens any board's orchestrator, and no board is the hub board](2026-12-25-0601-kickflip-attach-opens-any-boards-orchestrator-and-no-board-is-the-hub-board.md): a new Orchestrators model waits for the next start on every board.
+
 Superseded in part by [one test suite runs at a time on the host](2026-12-22-0555-one-test-suite-runs-at-a-time-on-the-host.md): the hub has no land tests setting either.
 
 Superseded in part by [only the hub pauses by hand](2026-12-24-0307-only-the-hub-pauses-by-hand.md): Pause board is gone.

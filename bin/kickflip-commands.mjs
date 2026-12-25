@@ -1,4 +1,4 @@
-// kickflip's commands, which ./kickflip.mjs, the entry, loads for any command but the board CLI; its header is their usage.
+// kickflip's commands, which ./kickflip.mjs, the entry, loads for any command but the board CLI; its header is the usage.
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -36,7 +36,7 @@ for (let i = 0; i < rest.length; i++) {
   const a = rest[i];
   if (a.startsWith('--')) {
     const k = a.slice(2);
-    if (k === 'fix' || k === 'force' || k === 'json' || k === 'unseen' || k === 'keep-queue' || k === 'hub' || k === 'no-hub' || k === 'dry-run' || k === 'no-restart' || k === 'print' || k === 'fork' || k === 'base' || k === 'lean') args[k] = true;
+    if (k === 'fix' || k === 'force' || k === 'json' || k === 'unseen' || k === 'keep-queue' || k === 'hub' || k === 'dry-run' || k === 'no-restart' || k === 'print' || k === 'fork' || k === 'base' || k === 'lean') args[k] = true;
     else if (k === 'watch' && (i + 1 >= rest.length || rest[i + 1].startsWith('--'))) args[k] = true;
     else args[k] = rest[++i];
   } else args._.push(a);
@@ -56,39 +56,16 @@ function applyLook(site) {
     else if (args[k] !== undefined) site[k] = args[k];
   }
 }
-// At most one site has `hub: true`: ../hub/boards.mjs hubBoard takes the first board that has it.
-const checkHub = () => args.hub && args['no-hub'] && fail('pass --hub or --no-hub, not both', 2);
-const notBoard = (route) => fail(`/${route} is not a board; only a board can be the hub board`, 2);
-function applyHub(m, route, site) {
-  if (args['no-hub']) delete site.hub;
-  if (!args.hub) return;
-  if (!isBoardSite(site)) notBoard(route);
-  for (const [other, s] of Object.entries(m.sites)) if (other !== route && s?.hub) delete s.hub;
-  site.hub = true;
-}
 
 function readManifest() {
   try { const m = JSON.parse(fs.readFileSync(MANIFEST, 'utf8')); m.sites ||= {}; return m; }
   catch (e) { if (e.code === 'ENOENT') return { version: 1, sites: {} }; fail('manifest unreadable: ' + e.message); }
 }
 const sessionsModule = () => import(path.join(SKILL, 'hub', 'sessions.mjs'));
-// ../hub/sessions.mjs refusals as exits: a live session 3, no hub board 2, nothing recorded or claude failing 1.
-// What `attach` added, taken away: the kickflip-hub MCP server at user scope, and the kickflip-tickets skill link when it points into kickflip.
-async function detachHost() {
-  const { claudeBin } = await import(path.join(SKILL, 'hub', 'sessions.mjs'));
-  const { HUB_MCP_NAME } = await import(path.join(SKILL, 'hub', 'mcp-hub.mjs'));
-  // None registered is the usual refusal here, so the answer is not read.
-  spawnSync(claudeBin(), ['mcp', 'remove', '--scope', 'user', HUB_MCP_NAME], { encoding: 'utf8' });
-  const skills = path.join(os.homedir(), '.claude', 'skills');
-  const link = path.join(skills, 'kickflip-tickets');
-  if (!fs.lstatSync(link, { throwIfNoEntry: false })?.isSymbolicLink()) return;
-  const into = path.relative(path.join(skills, 'kickflip'), path.resolve(skills, fs.readlinkSync(link)));
-  if (!into.startsWith('..') && !path.isAbsolute(into)) fs.unlinkSync(link);
-}
-
+// ../hub/sessions.mjs refusals as exits: a live session 3, anything else 1.
 async function sessionCall(fn) {
   const { SessionError } = await sessionsModule();
-  try { return await fn(); } catch (e) { if (e instanceof SessionError) fail(e.message, e.reason === 'live' ? 3 : e.reason === 'hub' ? 2 : 1); throw e; }
+  try { return await fn(); } catch (e) { if (e instanceof SessionError) fail(e.message, e.reason === 'live' ? 3 : 1); throw e; }
 }
 // The board's ping (../hub/boards.mjs handshake). → {route, ping}
 async function runHandshake(route) {
@@ -186,13 +163,6 @@ async function startRecorded(route, options) {
   });
 }
 
-// This terminal attached to the hub board's session (../hub/sessions.mjs hubSession); repo is its folder when none is recorded.
-async function openHub(repo) {
-  const { hubSession } = await sessionsModule();
-  const r = await sessionCall(() => hubSession({ repo }));
-  process.exitCode = r.status;
-}
-
 const canAsk = () => Boolean(process.stdin.isTTY && process.stdout.isTTY);
 async function ask(question, stopped = 'stopped at the prompt; nothing changed') {
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
@@ -210,7 +180,7 @@ async function forkHostBoard() {
   catch (e) { fail(e.message); }
 }
 // What ./join-folder.mjs takes of the CLI.
-const joinIo = { args, ask, canAsk, out, fail, Exit, hubStatus, hubPort: HUB_PORT, readManifest, withLock, freePort, applyHub, siteUrl, startRecorded, openHub };
+const joinIo = { args, ask, canAsk, out, fail, Exit, hubStatus, hubPort: HUB_PORT, readManifest, withLock, freePort, siteUrl, startRecorded };
 
 // Restarts the hub through its service, failing with `what` and the command to run by hand when it doesn't. why is the
 // stop's in the hub's audit, left for the SIGTERM the service sends it (../hub/hub-runs.mjs askStop).
@@ -295,16 +265,16 @@ const commands = {
   async join() {
     if (args._.length) fail(`join takes no route: --name "<name>" gives the title and the route, as in kickflip join --name ${shellQuote(args._[0])}`, 2);
     if (args.title !== undefined) fail('join takes no --title: --name "<name>" gives the title and the route', 2);
+    if (args.hub) fail('join takes no --hub: no board is the hub board, and kickflip attach <board> opens any board\'s orchestrator', 2);
     if (!args.session) {
       const page = ['port', 'dir', 'cmd'].some((k) => args[k] !== undefined);
-      const watched = ['watch', 'template', 'filter', 'label', 'repo', 'force', 'items', ...(page ? ['hub'] : [])].find((k) => args[k] !== undefined);
+      const watched = ['watch', 'template', 'filter', 'label', 'repo', 'force', 'items'].find((k) => args[k] !== undefined);
       if (watched) fail(`--${watched} needs --session <id> (this session's id)`, 2);
       return page ? joinPage() : (await import('./join-folder.mjs')).joinFolder(joinIo);
     }
     const { route, title } = named((r) => routeRecord(readManifest().sites, r));
     if (args.template && args.template !== 'board') fail('--template takes "board"', 2);
     checkLook();
-    checkHub();
     const result = await withLock(async () => {
       const m = readManifest();
       if (routeRecord(m.closed, route)) fail('That board is closed; use kickflip reopen ' + route, 2);
@@ -314,7 +284,6 @@ const commands = {
         out({ error: 'owned', route, owner: existing.owner, hint: 'ask the user, then rerun with --force to take it over' });
         throw new Exit('', 3);
       }
-      if (args.hub && args.template !== 'board' && !isBoardSite({ dir: '', cmd: args.cmd ? JSON.parse(args.cmd) : existing?.cmd })) notBoard(route);
       const site = existing ? { ...existing } : {};
       let created = false;
       // A new page given --dir and no server is its folder's files, which the hub serves, with this session as its owner
@@ -349,7 +318,6 @@ const commands = {
       if (typeof args.watch === 'string') site.watch = args.watch.split(',').map((s) => s.trim()).filter(Boolean);
       if (args.filter !== undefined) site.filter = args.filter || undefined;
       applyLook(site);
-      applyHub(m, route, site);
       const previous = existing?.owner && existing.owner.session !== args.session ? existing.owner : null;
       const started = routeRecord(m.starting, route)?.session === args.session ? routeRecord(m.starting, route) : null;
       const same = existing?.owner?.session === args.session ? existing.owner : null;
@@ -452,28 +420,28 @@ const commands = {
   },
 
   // [Any session reads the boards and files through the hub's MCP endpoint](../docs/adr/2026-12-08-1638-any-session-reads-the-boards-and-files-through-the-hubs-mcp-endpoint.md)
-  async detach() {
-    await detachHost();
-    out(`detached: new Claude sessions on this host no longer have the kickflip-hub MCP server or the kickflip-tickets skill`);
+  async mcp() {
+    const [what, ...extra] = args._;
+    if (extra.length || !['add', 'remove'].includes(what)) fail('mcp takes add or remove', 2);
+    const { addMcp, removeMcp } = await import('./host-mcp.mjs');
+    try { out(what === 'add' ? addMcp(HUB_PORT) : removeMcp()); } catch (e) { fail(e.message); }
   },
 
+  async detach() { fail('kickflip detach is kickflip mcp remove now', 2); },
+
+  // This terminal on a board's own orchestrator (../hub/attach.mjs). The board is named by its route or its title.
   async attach() {
-    const { claudeBin } = await import(path.join(SKILL, 'hub', 'sessions.mjs'));
-    const { HUB_MCP_NAME } = await import(path.join(SKILL, 'hub', 'mcp-hub.mjs'));
-    const claude = (...argv) => spawnSync(claudeBin(), argv, { encoding: 'utf8' });
-    // None registered yet is the usual refusal here, so the remove's answer is not read.
-    claude('mcp', 'remove', '--scope', 'user', HUB_MCP_NAME);
-    const url = `http://127.0.0.1:${HUB_PORT}/_hub/mcp`;
-    const added = claude('mcp', 'add', '--scope', 'user', '--transport', 'http', HUB_MCP_NAME, url);
-    if (added.status !== 0) fail(`claude mcp add refused: ${(added.stderr || added.stdout || added.error?.message || '').trim()}`);
-    // The kickflip-tickets skill, linked through the kickflip skill's link as kickflip-hooks is, so it follows the clone.
-    const skills = path.join(os.homedir(), '.claude', 'skills');
-    const link = path.join(skills, 'kickflip-tickets');
-    const target = path.join(skills, 'kickflip', 'tickets', 'kickflip-tickets');
-    const existing = fs.lstatSync(link, { throwIfNoEntry: false });
-    if (existing && !(existing.isSymbolicLink() && fs.readlinkSync(link) === target)) fail(`refusing to replace ${link}: move it aside, then run kickflip attach again`);
-    if (!existing) { fs.mkdirSync(skills, { recursive: true }); fs.symlinkSync(target, link, 'dir'); }
-    out(`attached: every new Claude session on this host has the ${HUB_MCP_NAME} MCP server (${url}), which reads the boards, files new tasks through the hub's router and follows Linear tickets and GitHub issues, and the kickflip-tickets skill`);
+    const { listBoards } = await import(path.join(SKILL, 'hub', 'boards.mjs'));
+    const manifest = readManifest();
+    const boards = listBoards(manifest);
+    const listed = `The boards: ${boards.map((b) => `${b.title} (/${b.route})`).join(', ') || 'none yet'}`;
+    if (args._.length !== 1) fail(`attach takes one board, by its name or route: kickflip attach <board>. ${listed}. The hub's MCP server for every Claude session is kickflip mcp add now.`, 2);
+    const [name] = args._;
+    const route = currentRoute(routeFromName(name));
+    const board = boards.find((b) => b.route === route) ?? boards.find((b) => b.title.toLowerCase() === name.toLowerCase());
+    if (!board) fail(routeRecord(manifest.closed, route) ? `/${route} is closed; use kickflip reopen ${route}` : `no board named ${name}. ${listed}`, 2);
+    const { attachBoard } = await import(path.join(SKILL, 'hub', 'attach.mjs'));
+    process.exitCode = (await sessionCall(() => attachBoard(board.route))).status;
   },
 
   // [Any session subscribes to a Linear project or ticket](../docs/adr/2026-12-09-0130-any-session-subscribes-to-a-linear-project-or-ticket.md)
@@ -610,24 +578,18 @@ const commands = {
     for (const r of rows) out(`/${r.route}  ${r.session || 'no session'}  ${r.live === 'unknown' ? 'live unknown (ps gave no answer)' : r.live ? `live (${r.live})` : 'not live'}  ${r.repo || 'no folder'}${r.starting ? '  (starting: not joined yet)' : ''}`);
   },
 
-  async hub() {
-    await openHub(args.repo);
-  },
-
   async set() {
     const route = args._[0];
     if (!route) fail('set needs a route', 2);
-    if (args.icon === undefined && args.color === undefined && !args.hub && !args['no-hub']) fail('set needs --icon, --color, --hub or --no-hub', 2);
+    if (args.icon === undefined && args.color === undefined) fail('set needs --icon or --color', 2);
     checkLook();
-    checkHub();
     await withLock(async () => {
       const m = readManifest();
       const site = routeRecord(m.sites, route) || fail('no site at /' + route);
       applyLook(site);
-      applyHub(m, route, site);
       site.updated = new Date().toISOString();
       await writeManifest(m);
-      out({ route, icon: site.icon ?? null, color: site.color ?? null, hub: site.hub === true });
+      out({ route, icon: site.icon ?? null, color: site.color ?? null });
     });
   },
 
@@ -780,7 +742,7 @@ const commands = {
 
   async uninstall() {
     const { readInstall } = await import('../shared/hub-settings.mjs');
-    await detachHost();
+    (await import('./host-mcp.mjs')).removeMcp();
     if (uninstallStatusLine()) out(`removed ${path.join(os.homedir(), '.claude', 'statusline.sh')}`);
     const service = hubService();
     service.remove();
@@ -898,7 +860,7 @@ const commands = {
 };
 
 // The setup and config commands, the ones help lists; the rest are for scripts and the hub.
-const LISTED = new Set(['init', 'doctor', 'update', 'uninstall', 'tailnet', 'feedback', 'board', 'page', 'join', 'handoff', 'attach', 'detach', 'tickets']);
+const LISTED = new Set(['init', 'doctor', 'update', 'uninstall', 'tailnet', 'feedback', 'board', 'page', 'join', 'handoff', 'attach', 'mcp', 'tickets']);
 if (!commands[cmd]) {
   const lines = fs.readFileSync(fileURLToPath(new URL('./kickflip.mjs', import.meta.url)), 'utf8').split('\n').slice(1);
   const header = lines.slice(0, lines.findIndex((l) => !l.startsWith('//'))).map((l) => l.replace(/^\/\/ ?/, ''));

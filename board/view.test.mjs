@@ -1013,8 +1013,11 @@ test('Board Settings opens with Description and has no Pause', () => {
   assert.doesNotMatch(markup, /pause/i);
 });
 
-// docs/adr/2026-11-05-0200-landing-is-one-choice-draft-pr-ready-pr-or-merge.md
-test('Board Settings shows Landing above Overrides only on a GitHub board that builds from its shared clone or the hub board, with Reviewers while it opens PRs, its choice read from prs and skip_draft', async () => {
+// hub/repo-facts.mjs repoFacts' answer for a board with no test run yet.
+const FACTS = { folder: '~/dev/app', git: true, boards: ['orch'], branch: 'main', limits: { land: { minutes: 5, runs: 0 }, nightly: { minutes: 5, runs: 0 } } };
+
+// docs/adr/2026-12-25-0602-landing-shows-on-every-board-on-a-git-repo.md
+test('Board Settings shows Landing above Overrides on every board on a Git repo, with Reviewers while it opens PRs, its choice read from prs and skip_draft; with no GitHub repo only Merge can be picked', async () => {
   const markup = fakePage(memoryStorage().localStorage).win.AppViews.settings.markup({}, {});
   assert.ok(markup.indexOf('<h2>Landing</h2>') > markup.indexOf('<h2>External tickets</h2>') && markup.indexOf('<h2>Landing</h2>') < markup.indexOf('<h2>Overrides'));
   assert.match(markup, /Every task on this board is a board task, T-1, T-2…, whatever is picked\. External tickets gives each one a Linear or GitHub issue as well\./);
@@ -1024,14 +1027,16 @@ test('Board Settings shows Landing above Overrides only on a GitHub board that b
     [{ github: 'owner/project', branch: 'main' }, { prs: true, skip_draft: false }, 'draft'],
     [{ github: 'owner/project', branch: 'main' }, { prs: true, skip_draft: true }, 'ready'],
     [{ github: 'owner/project', branch: 'main' }, { prs: false, skip_draft: true }, 'merge'],
-    [{ github: 'owner/project', branch: 'main', local: true }, { prs: true }, null],
-    [{ github: 'owner/project', branch: 'main', local: true, hub: true }, { prs: false }, 'merge'],
-    [{ github: 'owner/project', branch: 'main', local: true, hub: true }, { prs: true, skip_draft: false }, 'draft'],
-    [{ github: 'owner/project', branch: 'main', local: true, hub: true }, { prs: true, skip_draft: true }, 'ready'],
-    [{}, { prs: true }, null],
+    [{ github: 'owner/project', branch: 'main', local: true }, { prs: false }, 'merge'],
+    [{ github: 'owner/project', branch: 'main', local: true }, { prs: true, skip_draft: false }, 'draft'],
+    [{ github: 'owner/project', branch: 'main', local: true }, { prs: true, skip_draft: true }, 'ready'],
+    [{ branch: 'main', local: true }, { prs: false }, 'merge'],
+    [{ branch: 'main', remote: 'https://gitlab.com/o/r' }, { prs: false }, 'merge'],
+    [{ branch: '', local: true, facts: { ...FACTS, git: false } }, { prs: false }, null],
   ];
   const subs = new Map();
-  for (const [repoBody, settings, pressed] of cases) {
+  for (const [repoFields, settings, pressed] of cases) {
+    const repoBody = Object.assign({ facts: FACTS, github: '' }, repoFields);
     const page = fakePage(memoryStorage().localStorage);
     const root = new page.El();
     const view = page.win.AppViews.settings.create(root, '/orch', {});
@@ -1045,8 +1050,11 @@ test('Board Settings shows Landing above Overrides only on a GitHub board that b
     assert.equal(root.querySelector('#landingSection').hidden, !pressed, label);
     assert.equal(root.querySelector('#reviewersSection').hidden, pressed === 'merge' || !pressed, label);
     if (pressed) {
-      assert.deepEqual(['draft', 'ready', 'merge'].map((v) => root.querySelector(`[data-landing="${v}"]`).getAttribute('aria-pressed')), ['draft', 'ready', 'merge'].map((v) => String(v === pressed)), label);
-      subs.set(pressed, [...(subs.get(pressed) || []), root.querySelector('#landingSub').textContent]);
+      const buttons = ['draft', 'ready', 'merge'].map((v) => root.querySelector(`[data-landing="${v}"]`));
+      assert.deepEqual(buttons.map((b) => b.getAttribute('aria-pressed')), ['draft', 'ready', 'merge'].map((v) => String(v === pressed)), label);
+      assert.deepEqual(buttons.map((b) => b.disabled), repoBody.github ? [false, false, false] : [true, true, false], label);
+      if (!repoBody.github) assert.match(root.querySelector('#landingSub').textContent, /Draft PR and Ready PR need the repo on GitHub\.$/);
+      else subs.set(pressed, [...(subs.get(pressed) || []), root.querySelector('#landingSub').textContent]);
     }
     view.unmount();
   }
@@ -1063,7 +1071,7 @@ test('a Landing tap saves prs and skip_draft together with no confirmation, Merg
   page.win.BoardDialogs.confirm = async (text) => { confirms.push(text); return true; };
   page.win.fetch = async (url, opts = {}) => {
     let body = {}, status = 200;
-    if (url.includes('board-repo')) body = { github: 'owner/project', branch: 'main' };
+    if (url.includes('board-repo')) body = { github: 'owner/project', branch: 'main', facts: FACTS };
     if (url.endsWith('/api/settings')) {
       if (opts.method === 'POST') {
         posts.push(JSON.parse(opts.body));
@@ -1137,7 +1145,7 @@ async function closeBoardSheet({ closure, agree = () => false }) {
   return s;
 }
 
-const SHOP_CLOSURE = { title: 'The Shop', hub: false, prs: [{ pr: 42, repo: 'o/r', file: 'shop', id: 'S1' }], builders: [{ label: 'Codex builder', key: 'shop/S1' }] };
+const SHOP_CLOSURE = { title: 'The Shop', prs: [{ pr: 42, repo: 'o/r', file: 'shop', id: 'S1' }], builders: [{ label: 'Codex builder', key: 'shop/S1' }] };
 
 test("Board Settings' Close board sheet warns about active work, takes no typed name, closes only on a full hold, and waits for the close response before opening the hub", async () => {
   const s = await closeBoardSheet({ closure: SHOP_CLOSURE });
@@ -1213,7 +1221,7 @@ test('with no active work the Close board sheet has no warning line, and its con
   s.view.unmount();
 });
 
-test('Board Settings offers Close board for the hub board like any other once its closure loads', async () => {
+test('Board Settings offers Close board once its closure loads', async () => {
   const page = fakePage(memoryStorage().localStorage);
   const root = new page.El();
   page.win.fetch = async (url) => {

@@ -15,7 +15,7 @@ const NOW = new Date('2026-11-14T12:00:00Z');
 const logs = path.join(home, 'logs');
 const stateFile = path.join(home, 'logged-out-state.json');
 fs.mkdirSync(logs, { recursive: true });
-const manifest = { sites: { orch: { route: 'orch', title: 'Orchestrator', hub: true, cmd: ['node', 'board/server.mjs'], dir: path.join(home, 'orch'), owner: { session: 's1', repo: home } } } };
+const manifest = { sites: { orch: { route: 'orch', title: 'Orchestrator', cmd: ['node', 'board/server.mjs'], dir: path.join(home, 'orch'), owner: { session: 's1', repo: home } } } };
 // failedAt is when the orchestrator's last turn failed on the login, by its transcript, or null.
 const run = (failedAt = null) => {
   const sent = [];
@@ -38,7 +38,7 @@ test("a run is logged out by Claude's own error field, never by words that read 
   assert.equal(reads(said('Working'), { ...loginFailure[0], parent_tool_use_id: 'toolu_1' }, { type: 'result', is_error: true, result: '' }), false, "a subagent's");
 });
 
-test("the hub board's session failing on the login pushes once and holds until a turn works, as any board's does", async () => {
+test("a board's session failing on the login pushes once and holds until a turn works", async () => {
   const a = await run(NOW.getTime());
   assert.deepEqual(a.loggedOut, ['orch']);
   assert.equal(a.sent.length, 1);

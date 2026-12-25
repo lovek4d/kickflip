@@ -547,7 +547,7 @@ test("a rework on a task In Review re-attaches the worktree still on its branch,
   assert.equal(await skipOf(), null);
 });
 
-test("builder start stores the installed link for the kickflip fallback repo, and the hub board builds from its own folder's local main like any local board", async () => {
+test("builder start stores the installed link for the kickflip fallback repo, and a local board builds from its own folder's local main", async () => {
   const clone = scratchRepo();
   const source = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
   for (const dir of PACKAGE_DIRS) fs.cpSync(path.join(source, dir), path.join(clone, dir), { recursive: true, filter: (file) => !file.endsWith('.test.mjs') });
@@ -570,7 +570,7 @@ test("builder start stores the installed link for the kickflip fallback repo, an
   git(project, 'config', 'user.email', 'test@example.com');
   commit(project, 'project.txt', 'project');
   const manifest = read(at('kickflip', 'manifest.json'));
-  Object.assign(manifest.sites.orch, { hub: true, local: true, github: 'owner/project', branch: 'main', owner: { repo: project } });
+  Object.assign(manifest.sites.orch, { local: true, github: 'owner/project', branch: 'main', owner: { repo: project } });
   write(at('kickflip', 'manifest.json'), manifest);
   write(site('orch', 'board.json'), { ...read(site('orch', 'board.json')), github_login: 'Me' });
   const hub = start('--site', 'orch');

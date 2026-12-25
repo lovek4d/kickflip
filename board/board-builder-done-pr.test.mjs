@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { once } from 'node:events';
 import { fakeLinear, linearWorld, until } from '../shared/test-helpers.mjs';
-import { opensPRs, settingsOf, shownCard } from './store.mjs';
+import { shownCard } from './store.mjs';
 import { buildBoard } from './domain.mjs';
 import { launchLanders } from './land-pass.mjs';
 import { outsideData, readSnapshot } from './snapshot.mjs';
@@ -13,7 +13,7 @@ import { clock } from '../hub/schedule.mjs';
 import { boardWith, home, at, site, write, read, run, board, wave, git, commit, scratchRepo, boardWorktree as worktree, land, branches, onOrch, launched, record, itemOf, threadOf, remoteBoard, onHome } from './board-fixture.mjs';
 
 // builder done on a board whose cards open PRs or push to a remote: GitHub boards, a task's own PR base, PR bodies,
-// rebased PRs, and the hub board's Merge and PR modes. board-builder-done.test.mjs keeps the finish, verify and Merge tap.
+// rebased PRs, and the Merge and PR modes of a board on the owner's folder. board-builder-done.test.mjs keeps the finish, verify and Merge tap.
 
 test('on a GitHub board, builder done sends the build for review: it pushes the branch, opens a draft PR, and the card moves to it with its record closed', async () => {
   const ghDir = path.join(home, 'gh');
@@ -426,47 +426,42 @@ test('on a plain git remote, builder done pushes the branch and the card waits o
   assert.equal(itemOf().review_since, arrived);
 });
 
-// docs/adr/2026-11-05-1100-the-hub-board-shows-landing-and-defaults-to-merge.md
-test("the hub board's settings default to Merge, prs off, until its owner picks a PR mode; any other board defaults to PRs on", async () => {
+// docs/adr/2026-12-25-0602-landing-shows-on-every-board-on-a-git-repo.md
+test("prs starts on for a board on the hub's clone of a GitHub repo and off for one on the owner's folder, each until board.json says otherwise; with no GitHub repo it is off and can't be turned on", async () => {
   scratchRepo();
   const manifestFile = at('kickflip', 'manifest.json');
-  const setOrch = (fields) => {
-    const manifest = read(manifestFile);
-    manifest.sites.orch = { dir: manifest.sites.orch.dir, port: 1, cmd: manifest.sites.orch.cmd, github: 'owner/project', branch: 'main', local: true, ...fields };
-    write(manifestFile, manifest);
-  };
-  const prs = async () => JSON.parse((await board('--site', 'orch', 'settings')).out).prs;
-  setOrch({ hub: true });
-  assert.equal(await prs(), false);
-  setOrch({});
-  assert.equal(await prs(), true);
-  setOrch({ hub: true });
   const cfgFile = site('orch', 'board.json');
-  write(cfgFile, { ...read(cfgFile), prs: true });
-  assert.equal(await prs(), true);
+  const cfg = read(cfgFile);
+  const prs = async (fields, stored) => {
+    const manifest = read(manifestFile);
+    const { dir, cmd } = manifest.sites.orch;
+    manifest.sites.orch = { dir, port: 1, cmd, branch: 'main', ...fields };
+    write(manifestFile, manifest);
+    write(cfgFile, { ...cfg, ...(stored === undefined ? {} : { prs: stored }) });
+    return JSON.parse((await board('--site', 'orch', 'settings')).out).prs;
+  };
+  const kinds = [{ github: 'owner/project' }, { github: 'owner/project', local: true }, { local: true }];
+  const read3 = async (fields) => [await prs(fields), await prs(fields, true), await prs(fields, false)];
+  assert.deepEqual([await read3(kinds[0]), await read3(kinds[1]), await read3(kinds[2])], [[true, true, false], [false, true, false], [false, false, false]]);
+  await prs(kinds[2]);
+  const refused = await board('--site', 'orch', 'settings', 'set', 'prs', 'on');
+  assert.equal(refused.code, 1);
+  assert.match(refused.err, /pull requests need the board’s repo on GitHub/);
+  assert.equal(read(cfgFile).prs, undefined);
 });
 
-// docs/adr/2026-11-05-1100-the-hub-board-shows-landing-and-defaults-to-merge.md: what decides whether the board's cards
-// show its reviewers.
-test('the hub board opens PRs, and so shows reviewers, only on Draft PR or Ready PR; no other local board ever does', async () => {
-  const hub = { github: 'owner/project', local: true, hub: true };
-  const local = { github: 'owner/project', local: true };
-  assert.deepEqual([{}, { prs: true }, { prs: true, skip_draft: true }].map((cfg) => opensPRs(hub, settingsOf(cfg, hub))), [false, true, true]);
-  assert.equal(opensPRs(local, settingsOf({ prs: true }, local)), false);
-});
-
-// The hub board builds in its folder, a clone of origin whose main holds a commit origin doesn't have.
-const hubBoard = () => {
-  const origin = remoteBoard(() => ({ github: 'owner/project', local: true, hub: true }));
+// The board builds in the owner's folder, a clone of origin whose main holds a commit origin doesn't have.
+const folderBoard = () => {
+  const origin = remoteBoard(() => ({ github: 'owner/project', local: true }));
   const folder = path.join(home, 'clone');
   commit(folder, 'local.txt', 'only in the folder\n', 'local work');
   return { origin, folder };
 };
 
-// docs/adr/2026-11-05-1100-the-hub-board-shows-landing-and-defaults-to-merge.md
-test("on Merge, a hub card branches from its folder's main and lands there, opening no PR and pushing main with the folder's own commit", async () => {
+// docs/adr/2026-12-25-0602-landing-shows-on-every-board-on-a-git-repo.md
+test("on Merge, a card on the owner's folder branches from its folder's main and lands there, opening no PR and pushing main with the folder's own commit", async () => {
   const ghDir = path.join(home, 'gh');
-  const { origin, folder } = hubBoard();
+  const { origin, folder } = folderBoard();
   git(origin, 'config', 'receive.denyCurrentBranch', 'updateInstead');
   const env = { PATH: `${fakeGh(ghDir)}:${process.env.PATH}` };
   const b = (...args) => boardWith(['--site', 'orch', ...args], env);
@@ -483,10 +478,10 @@ test("on Merge, a hub card branches from its folder's main and lands there, open
   assert.deepEqual([itemOf().lane, itemOf().prs, calls(ghDir).filter((a) => a[0] === 'pr')], ['done', undefined, []]);
 });
 
-// docs/adr/2026-11-05-1100-the-hub-board-shows-landing-and-defaults-to-merge.md
-test("on Draft PR or Ready PR, a hub card branches from origin's main, and its finish pushes the branch and opens a draft PR holding only the card's commits, leaving main as it was", async () => {
+// docs/adr/2026-12-25-0602-landing-shows-on-every-board-on-a-git-repo.md
+test("on Draft PR or Ready PR, a card on the owner's folder branches from origin's main, and its finish pushes the branch and opens a draft PR holding only the card's commits, leaving main as it was", async () => {
   const ghDir = path.join(home, 'gh');
-  const { origin, folder } = hubBoard();
+  const { origin, folder } = folderBoard();
   const titles = { A1: 'feat: one', A2: 'feat: two' };
   write(at('waves', 'w', 'wave.json'), { title: 'W', items: [{ id: 'A1', title: titles.A1, phase: 'ready' }, { id: 'A2', title: titles.A2, phase: 'ready' }] });
   const env = { PATH: `${fakeGh(ghDir)}:${process.env.PATH}` };

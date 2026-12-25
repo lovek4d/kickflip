@@ -6,7 +6,7 @@ import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { isBoardSite, listBoards, readManifest, withManifestLock, writeManifest } from '../hub/boards.mjs';
+import { buildsLocally, isBoardSite, listBoards, readManifest, samePath, withManifestLock, writeManifest } from '../hub/boards.mjs';
 import { editJSON, itemSources, readEvents } from './files.mjs';
 import { fromPerson, TRIAGING } from './ask-from.mjs';
 import { inIntake } from './asks.mjs';
@@ -35,6 +35,9 @@ import { gitAsync } from './git.mjs';
 import { read as readHubSettings, update as updateHubSettings } from '../shared/hub-settings.mjs';
 
 const readPlain = async (file) => JSON.parse(await fs.readFile(file, 'utf8'));
+
+// On a new board's ledger from the start, since its prs only ever has the present meaning (requireMigrated).
+const LANDING = { id: 'drop-hub-flag', scope: 'board', run: ({ site }) => dropHubFlag(site) };
 
 // docs/adr/2026-11-17-0601-migrations-run-once-per-ledger-from-one-list.md
 // Every data migration, in the order it runs: {id, scope, run}. A hub one runs once for the hub, its id kept in the
@@ -80,7 +83,44 @@ export const MIGRATIONS = [
   { id: 'drop-working', scope: 'board', run: ({ site }) => dropWorking(site) },
   { id: 'drop-board-pause', scope: 'board', run: ({ site }) => dropBoardPause(site) },
   { id: 'drop-limbo-waits', scope: 'board', run: ({ site }) => dropLimboWaits(site) },
+  LANDING,
 ];
+
+// [Landing shows on every board on a Git repo](../docs/adr/2026-12-25-0602-landing-shows-on-every-board-on-a-git-repo.md)
+// No board is the hub board any more, so `hub` goes from the board's manifest entry, once its board.json lands as it did
+// under it (keepLanding). A closed board's goes at its first start after a reopen. The board's ledger says which meaning
+// its prs has, so a prs picked since is never changed. → a line per change
+const dropHubFlag = (site) => withManifestLock(async () => {
+  const manifest = readManifest();
+  const entry = Object.values(manifest.sites || {}).find((s) => isBoardSite(s) && samePath(s.dir, site));
+  if (!entry) return [];
+  const lines = await keepLanding(site, entry);
+  if (!('hub' in entry)) return lines;
+  delete entry.hub;
+  await writeManifest(manifest);
+  return [...lines, 'manifest: dropped the hub flag'];
+});
+
+// The flag set what a missing `prs` meant, and a board on the owner's folder without it opened no PRs whatever `prs` said.
+// entry is the board's manifest entry with its flag. A missing board.json has no prs to keep; any other failed read throws.
+async function keepLanding(site, entry) {
+  const file = path.join(site, 'board.json');
+  const had = await readPlain(file).catch((e) => { if (e.code !== 'ENOENT') throw e; return null; });
+  if (!had) return [];
+  if (entry.hub === true && !buildsLocally(entry) && had.prs === undefined) await editJSON(file, (cfg) => { cfg.prs = false; }, { told: false });
+  else if (entry.hub !== true && buildsLocally(entry) && had.prs === true) await editJSON(file, (cfg) => { delete cfg.prs; }, { told: false });
+  else return [];
+  return ['board.json: Landing stays on Merge'];
+}
+
+// Gives the board's prs its present meaning ahead of its server's start: before a pick of Landing is saved
+// (settings.mjs), and as import places an export (../bin/export.mjs), with the export's own entry. A board with no ledger
+// never ran under the old meaning, unless its entry has the flag.
+/** @param {string} site @param {any} [entry] */
+export async function settleLanding(site, entry) {
+  if (existsSync(boardLedger(site))) await runBoardOnce(entry ? { ...LANDING, run: () => keepLanding(site, entry) } : LANDING, { site }, () => {});
+  else if (entry?.hub === true) await keepLanding(site, entry);
+}
 
 // [The owner's acts remind in a minute, the rest in ten](../docs/adr/2026-12-24-1322-the-owners-acts-remind-in-a-minute-the-rest-in-ten.md)
 // Nothing writes, reads or sweeps the last-word log, data/limbo-waits*.jsonl, so its files go. → one line when any was there
@@ -528,7 +568,7 @@ const refusal = (noun, ledgerName, missing) => `this ${noun}'s data is older tha
 
 // Run as the board server and the hub start, before their migrations. A new ledger, a board's missing
 // data/migrated.json or a manifest of boards with no `migrated` list, gets every retired id of scope, as its data needs
-// none of them; so does a manifest's list with no boards to migrate. A ledger that lacks one otherwise is refused with a
+// none of them, and a board's gets LANDING's; so does a manifest's list with no boards to migrate. A ledger that lacks one otherwise is refused with a
 // BoardError that names the release that still runs it, and is left as it is. A manifest with neither boards nor list
 // is left alone: the hub stamps it at the first start that has a board.
 /** @param {'hub' | 'board'} scope @param {{ site?: string }} [ctx] the board's site */
@@ -544,7 +584,7 @@ export async function requireMigrated(scope, { site } = {}) {
     return writeManifest(manifest);
   });
   return editLedger(site, (ledger) => {
-    if (!existsSync(boardLedger(site))) { ledger.migrated = [...ids]; return; }
+    if (!existsSync(boardLedger(site))) { ledger.migrated = [...ids, LANDING.id]; return; }
     const missing = ids.filter((id) => !ranOf(ledger).includes(id));
     if (missing.length) throw new BoardError(`${site}: ${refusal('board', 'ledger, data/migrated.json,', missing)}`);
   });

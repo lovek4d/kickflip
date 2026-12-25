@@ -393,9 +393,9 @@ test('the wait that started a fresh session reaches it: its first watcher from t
   assert.deepEqual(again, []);
 });
 
-// docs/adr/2026-12-18-1130-every-board-runs-in-the-background-the-hub-board-too.md
-test("the hub board's fresh session starts in the background as any board's does, pointed to the hub session's doc", async () => {
-  const manifest = setup(['orch'], { extra: { orch: { hub: true } } });
+// docs/adr/2026-12-25-0601-kickflip-attach-opens-any-boards-orchestrator-and-no-board-is-the-hub-board.md
+test("a fresh session starts in the background, its prompt the same on every board, and carries the last one's place in the events", async () => {
+  const manifest = setup(['orch']);
   write(path.join(manifest.sites.orch.dir, 'data', '.watch-cursor-s-orch.json'), { 'data/events.jsonl': 7 });
   const id = 'eeeeeeee-5555-4555-8555-555555555555';
   write(path.join(home, '.claude', 'sessions', 'hub-fresh.json'), { pid: 4242, sessionId: id, jobId: id.slice(0, 8) });
@@ -403,68 +403,9 @@ test("the hub board's fresh session starts in the background as any board's does
   const r = await startOrchestrator('orch', { now: T0, lastTurn: () => null, live: () => new Map(), run: async (argv) => { argvs.push(argv); return { status: 0, stdout: `backgrounded · ${id.slice(0, 8)} · Orch` }; } });
   assert.equal(argvs.length, 1);
   assert.equal(argvs[0][0], '--bg');
-  assert.match(argvs[0].at(-1), /^\/kickflip board 'Orch'\nThe hub joined this board for you[^\n]*\nYou are the hub session: read `.*hub-session\.md`\.$/);
+  assert.match(argvs[0].at(-1), /^\/kickflip board 'Orch'\nThe hub joined this board for you[^\n]*$/);
   assert.deepEqual([r.session, r.previous, r.fresh, read(web('manifest.json')).sites.orch.owner.session], [id, 's-orch', true, id]);
   assert.deepEqual(read(path.join(manifest.sites.orch.dir, 'data', `.watch-cursor-${id}.json`)), { 'data/events.jsonl': 7 });
-});
-
-test("an upgrade moves the hub board's session from its terminal to the background once, under the same id, as soon as it is not busy", async () => {
-  setup(['orch'], { extra: { orch: { hub: true } } });
-  const m = read(web('manifest.json'));
-  write(web('manifest.json'), { ...m, migrated: ['older'] });
-  const migrated = () => read(web('manifest.json')).migrated;
-  let running;
-  const moves = [];
-  const check = (more = {}) => checkSessions({ now: NOW, live: () => running, listening: () => true, lastTurn: () => null, move: async (route) => { moves.push(route); }, ...more });
-  const inTerminal = (status) => new Map([['s-orch', { pid: 1, sessionId: 's-orch', kind: 'interactive', status }]]);
-
-  running = inTerminal('busy');
-  assert.deepEqual((await check()).restarted, []);
-  assert.deepEqual([moves, migrated()], [[], ['older']], 'a busy session finishes its turn first');
-  running = inTerminal('idle');
-  assert.deepEqual((await check()).restarted, ['orch']);
-  assert.deepEqual([moves, migrated()], [['orch'], ['older', 'hub-board-background']]);
-  assert.deepEqual((await check()).restarted, [], 'once');
-  assert.equal(moves.length, 1);
-
-  write(web('manifest.json'), { ...m, migrated: ['older'] });
-  assert.deepEqual((await check({ move: async () => { throw new Error('claude stop failed'); } })).failed, ['orch: could not move its session to the background (claude stop failed)']);
-  write(web('manifest.json'), { ...m, migrated: ['older'] });
-  running = new Map([['s-orch', { pid: 1, sessionId: 's-orch', kind: 'bg', status: 'idle' }]]);
-  assert.deepEqual((await check()).restarted, [], 'one already in the background stays');
-  assert.deepEqual([moves.length, migrated()], [1, ['older', 'hub-board-background']]);
-});
-
-test("the move stops the hub board's session in its terminal and resumes it with --bg", async (t) => {
-  setup(['orch'], { extra: { orch: { hub: true } } });
-  write(web('manifest.json'), { ...read(web('manifest.json')), migrated: ['older'] });
-  const id = 'ffffffff-6666-4666-8666-666666666666';
-  const m = read(web('manifest.json'));
-  m.sites.orch.owner.session = id;
-  write(web('manifest.json'), m);
-  const log = path.join(home, 'move.jsonl');
-  const claude = path.join(home, 'move-claude');
-  write(claude, `#!${process.execPath}
-const argv = process.argv.slice(2);
-require('node:fs').appendFileSync(${JSON.stringify(log)}, JSON.stringify(argv.slice(0, 3)) + '\\n');
-console.log(argv[0] === 'agents' ? '[]' : 'backgrounded · ${id.slice(0, 8)} · Orch');
-`);
-  fs.chmodSync(claude, 0o755);
-  const was = process.env.KICKFLIP_CLAUDE;
-  process.env.KICKFLIP_CLAUDE = claude;
-  const { spawn } = await import('node:child_process');
-  const { processStarts } = await import('./live.mjs');
-  // It runs until it is stopped, since its input stays open.
-  const terminal = spawn('cat', { stdio: ['pipe', 'ignore', 'ignore'] });
-  t.after(() => { terminal.kill(); if (was === undefined) delete process.env.KICKFLIP_CLAUDE; else process.env.KICKFLIP_CLAUDE = was; });
-  const started = processStarts([terminal.pid]).get(terminal.pid);
-  const record = { pid: terminal.pid, sessionId: id, kind: 'interactive', status: 'idle', procStart: new Date(started).toUTCString().replace(/^(\w+), (\d+) (\w+) (\d+) (\S+) GMT$/, '$1 $3 $2 $5 $4') };
-  const ended = new Promise((resolve) => { terminal.on('exit', (code, signal) => resolve(signal)); });
-  const live = () => (terminal.exitCode === null && terminal.signalCode === null ? new Map([[id, record]]) : new Map());
-  const r = await checkSessions({ now: NOW, live, listening: () => true, lastTurn: () => null });
-  assert.deepEqual([r.restarted, r.failed, await ended], [['orch'], [], 'SIGTERM']);
-  assert.deepEqual(fs.readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l)), [['agents', '--json', '--all'], ['--resume', id, '--bg']]);
-  assert.equal(read(web('manifest.json')).sites.orch.owner.session, id);
 });
 
 test("a session's last turn is its transcript's last write, under its folder's name in Claude Code's projects", async () => {

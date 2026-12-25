@@ -1,12 +1,12 @@
 {
-  "bin/kickflip-commands.mjs": 52894,
+  "bin/kickflip-commands.mjs": 50519,
   "board/asks.mjs": 55149,
   "board/cards.mjs": 129215,
   "board/domain.mjs": 162138,
-  "board/public/view-settings.js": 50488,
+  "board/public/view-settings.js": 50483,
   "board/questions.mjs": 59139,
   "board/runs.mjs": 108410,
   "board/server.mjs": 131526,
-  "hub/hub.mjs": 127776,
+  "hub/hub.mjs": 127756,
   "hub/try.mjs": 54945
 }

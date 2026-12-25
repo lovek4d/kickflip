@@ -162,10 +162,10 @@ test('a link line says to fix what is yours and tell the owner the rest; a hando
   assert.equal(removed.out(), "site-removed: the route left the hub, so stop and don't relaunch the watcher\n");
 });
 
-test("a wake on a hub board with nothing saved says PRs are off; another board's says on", async (t) => {
-  for (const [hub, word] of [[true, 'off'], [false, 'on']]) {
+test("a wake on a board with nothing saved says PRs are on in its own clone of a GitHub repo, and off on the owner's folder or with no GitHub repo", async (t) => {
+  for (const { word, ...repo } of [{ github: 'o/shop', word: 'on' }, { github: 'o/shop', local: true, word: 'off' }, { word: 'off' }]) {
     const { home, dir, add } = shop(t);
-    write(path.join(home, '.claude', 'kickflip', 'manifest.json'), { sites: { shop: { dir, hub, cmd: ['node', 'board/server.mjs'], watch: ['data/events.jsonl'], owner: { session: 's1' } } } });
+    write(path.join(home, '.claude', 'kickflip', 'manifest.json'), { sites: { shop: { dir, ...repo, cmd: ['node', 'board/server.mjs'], watch: ['data/events.jsonl'], owner: { session: 's1' } } } });
     write(path.join(dir, 'board.json'), { title: 'Shop' });
     add('board-ask');
     const watcher = inProcess(t, home, { pid: 900001 });

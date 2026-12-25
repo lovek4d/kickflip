@@ -1,10 +1,10 @@
 // docs/adr/2026-11-04-1611-finishing-a-build-is-one-step.md
 // Finishing a board card's build: the land of a build made ready (ready-land.mjs landReady), a rebase or CI fix run's
-// push to its open PR, a held card's Merge, and a typed `land` of a build the land pass has no card for. On a board on GitHub whose PRs setting is on (settings.mjs opensPRs), the hub board on
-// Draft PR or Ready PR included, it pushes the card's branch, opens a draft PR and moves the card to it, or on a card
+// push to its open PR, a held card's Merge, and a typed `land` of a build the land pass has no card for. On a board on GitHub whose
+// Landing is Draft PR or Ready PR (settings.mjs opensPRs), it pushes the card's branch, opens a draft PR and moves the card to it, or on a card
 // whose PR is open force-pushes it there with a lease, leaving the PR as it is; on a plain git remote it pushes the
 // branch for the owner's merge.
-// Anywhere else, a local board (the hub board on Merge included) or a board on GitHub with PRs off, it verifies the worktree
+// Anywhere else, on Merge, it verifies the worktree
 // as a land does and, with Auto-merge off, stops there: the card waits in In Review for the owner's Merge
 // (docs/adr/2026-11-04-2100-a-land-waits-for-your-merge.md). With Auto-merge on, or once the owner tapped Merge, it
 // lands the worktree (land.mjs landInTurn), pushing the base branch when the repo has an origin

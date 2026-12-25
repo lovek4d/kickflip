@@ -48,13 +48,13 @@ test('the clone paths and default builder repo work directly and through install
       "import { buildScriptError } from './board/build-script.mjs';",
       "import './board/domain.mjs';",
       `if (buildScriptError(${JSON.stringify(script)})) throw new Error("Invalid build script");`,
-      "console.log(JSON.stringify({ root: cloneRoot(), repos: reposDir(), repo: skillRepo(), settings: BG_SETTINGS, hub: startArgv({ route: 'hub', name: 'Hub', hub: true }) }));",
+      "console.log(JSON.stringify({ root: cloneRoot(), repos: reposDir(), repo: skillRepo(), settings: BG_SETTINGS, start: startArgv({ route: 'shop', name: 'Shop', joined: true }) }));",
     ].join('\n'));
     for (const entry of [root, linked]) {
       const found = JSON.parse(run(process.execPath, [path.join(entry, 'paths-probe.mjs')]));
       assert.deepEqual([found.root, found.repos, found.repo], [root, path.join(home, '.claude', 'kickflip', 'repos'), root]);
       assert.ok(found.settings.includes(path.join(linked, 'hub', 'permission-denied-hook.mjs')));
-      assert.ok(found.hub.at(-1).includes(path.join(linked, 'docs', 'hub-session.md')));
+      assert.ok(found.start.at(-1).includes(path.join(linked, 'bin', 'wait-events.mjs')));
       assert.match(run(process.execPath, [path.join(entry, 'bin', 'kickflip.mjs')]), /kickflip init/);
       const wave = path.join(home, '.claude', 'waves', 'w');
       fs.mkdirSync(wave, { recursive: true });

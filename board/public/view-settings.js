@@ -305,23 +305,27 @@
     const repoURL = `/_hub/board-repo/${encodeURIComponent(B.route)}`;
     let repo = {}, closeRepo = () => {};
     let tickets, savedTickets, savingTickets = null, ticketsTouched = false;
-    // Landing shows on a board on GitHub that builds from its shared clone and on the hub board, which builds from its
-    // folder and starts on Merge; any other local board opens no PRs. Reviewers show only while cards open PRs
-    // (docs/adr/2026-11-05-0200-landing-is-one-choice-draft-pr-ready-pr-or-merge.md).
+    // Landing shows on every board on a Git repo; off GitHub only Merge can be picked. Reviewers show only
+    // while cards open PRs (docs/adr/2026-12-25-0602-landing-shows-on-every-board-on-a-git-repo.md).
     const LANDING = {
       draft: { set: { prs: true, skip_draft: false }, sub: 'Each task opens a draft PR and waits for you to mark it ready for review.', saved: 'Saved. Each task opens a draft PR.' },
       ready: { set: { prs: true, skip_draft: true }, sub: 'Each task opens a PR ready for review, without waiting for you.', saved: 'Saved. Each task opens a PR ready for review.' },
-      merge: { set: { prs: false }, sub: 'No PR opens: each task lands on the base branch and the base branch is pushed.', saved: 'Saved. Each task lands on the base branch with no PR, and the base branch is pushed.' },
+      merge: { set: { prs: false }, sub: 'No PR opens: each task lands on the base branch and the base branch is pushed.', saved: 'Saved. Each task lands on the base branch with no PR.' },
     };
-    let landing = 'draft';
+    let landing = 'draft', landingRead = false;
     const landingButtons = () => Object.keys(LANDING).map((value) => $(`[data-landing="${value}"]`));
     const landingOf = (settings) => (settings?.prs === false ? 'merge' : settings?.skip_draft === true ? 'ready' : 'draft');
-    const opensPRs = () => Boolean(repo.github) && (!repo.local || Boolean(repo.hub)) && landing !== 'merge';
+    const opensPRs = () => Boolean(repo.github) && landing !== 'merge';
     const syncPRs = () => {
-      $('#landingSection').hidden = !repo.github || (Boolean(repo.local) && !repo.hub);
+      $('#landingSection').hidden = !repo.facts?.git;
       $('#reviewersSection').hidden = !opensPRs();
-      $('#landingSub').textContent = LANDING[landing].sub;
-      for (const button of landingButtons()) button.setAttribute('aria-pressed', String(button === $(`[data-landing="${landing}"]`)));
+      $('#landingSub').textContent = repo.github ? LANDING[landing].sub
+        : `No PR opens: each task ${repo.remote ? 'pushes its branch for you to merge' : 'lands on the base branch'}. Draft PR and Ready PR need the repo on GitHub.`;
+      for (const value of Object.keys(LANDING)) {
+        const button = $(`[data-landing="${value}"]`);
+        button.setAttribute('aria-pressed', String(value === landing));
+        button.disabled = !landingRead || (!repo.github && value !== 'merge');
+      }
     };
     const showRepo = () => {
       $('#boardRepoValue').textContent = repo.github || repo.remote ? `${repo.github || repo.remote} · ${repo.branch || 'Branch not recorded'}` : `Local only, lands don’t push · ${repo.branch || 'main'}`;
@@ -553,7 +557,7 @@
       buildTarget = d.settings?.build_target || '';
       showBuildTargets();
       landing = landingOf(d.settings);
-      for (const button of landingButtons()) button.disabled = false;
+      landingRead = true;
       syncPRs();
     }, { holds: '#ticketsForm, #landingSection, #overrideRows, #buildTarget', onWait: waitIn('#overridesStatus') }).catch(() => { const status = $('#overridesStatus'); if (status) status.textContent = 'Offline. Is the host awake?'; ticketsStatus.textContent = 'Offline. Is the host awake?'; });
     // A setting's control keeps its face, disabled with a spinner beside it (ui.js waitOn), while POST api/settings saves
@@ -640,8 +644,7 @@
         status.textContent = e.message || 'Could not save. Is the host awake?';
       }
     });
-    // A Landing tap saves at once with no confirmation, its choice's settings in one POST. A
-    // refusal shows in the status line and the saved choice stays pressed.
+    // A Landing tap saves at once, in one POST. A refusal keeps the saved choice pressed.
     for (const want of Object.keys(LANDING)) B.on($(`[data-landing="${want}"]`), 'click', async () => {
       const button = $(`[data-landing="${want}"]`);
       if (want === landing) return;

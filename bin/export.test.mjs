@@ -83,7 +83,7 @@ function fixtureHub(home) {
   write(kf(home, 'manifest.json'), {
     migrated: ['m1'],
     sites: {
-      alpha: { dir: boards.alpha, port: 4501, cmd: boardCmd(boards.alpha), title: 'Alpha', hub: true, github: 'o/alpha', branch: 'main', watch: ['data/events.jsonl'], created: '2026-11-01T00:00:00Z', owner: owner('s-a'), restart_at: 1, updated: 'u' },
+      alpha: { dir: boards.alpha, port: 4501, cmd: boardCmd(boards.alpha), title: 'Alpha', github: 'o/alpha', branch: 'main', watch: ['data/events.jsonl'], created: '2026-11-01T00:00:00Z', owner: owner('s-a'), restart_at: 1, updated: 'u' },
       beta: { dir: boards.beta, port: 4502, cmd: boardCmd(boards.beta), title: 'Beta', github: 'o/beta', created: '2026-11-02T00:00:00Z', owner: owner('s-b') },
       learn: { dir: path.join(home, 'learn'), port: 4503, title: 'Learn' },
     },
@@ -111,7 +111,7 @@ test('export --hub zips the manifest, settings, integrations and each board\'s o
   const inZip = Object.fromEntries(unzipFiles(fs.readFileSync(file)).map((f) => [f.name, f.data.toString('utf8')]));
   assert.deepEqual(JSON.parse(inZip['kickflip-hub/manifest.json']), {
     sites: {
-      alpha: { title: 'Alpha', created: '2026-11-01T00:00:00Z', watch: ['data/events.jsonl'], hub: true, github: 'o/alpha', branch: 'main', owner: { label: 's-a label' } },
+      alpha: { title: 'Alpha', created: '2026-11-01T00:00:00Z', watch: ['data/events.jsonl'], github: 'o/alpha', branch: 'main', owner: { label: 's-a label' } },
       beta: { title: 'Beta', created: '2026-11-02T00:00:00Z', github: 'o/beta', owner: { label: 's-b label' } },
     },
   });
@@ -146,14 +146,14 @@ test('import of a hub zip adds each board with this host\'s folder and port, the
 
   const other = path.join(root, 'new-mac');
   const mine = kf(other, 'sites', 'mine');
-  write(kf(other, 'manifest.json'), { sites: { mine: { dir: mine, port: 4600, cmd: boardCmd(mine), hub: true } } });
+  write(kf(other, 'manifest.json'), { sites: { mine: { dir: mine, port: 4600, cmd: boardCmd(mine) } } });
   // What a new host's init wrote, which the hub moving in holds none of: it takes this host's place.
   write(kf(other, 'settings.json'), { tailnet: false, tailscale: { node: 'n2' }, pauseAt: 70, buildersNormalPriority: true, testsNormalPriority: true, boardDefaults: { pull_issues: 'assigned' } });
   const imported = json(await cli(other, ['import', file]));
   const m = read(kf(other, 'manifest.json'));
   assert.deepEqual(imported, {
     boards: ['alpha', 'beta'].map((route) => ({
-      route, dir: kf(other, 'sites', route), port: m.sites[route].port, hub: false,
+      route, dir: kf(other, 'sites', route), port: m.sites[route].port,
       join: `kickflip board ${m.sites[route].title} --session <this session's id> --label 's-${route[0]} label' --force`,
     })),
     settings: ['rules', 'codexShare', 'keep_awake'],
@@ -167,8 +167,6 @@ test('import of a hub zip adds each board with this host\'s folder and port, the
     assert.equal(m.sites[route].owner, undefined);
   }
   assert.equal(m.sites.alpha.github, 'o/alpha');
-  assert.equal(m.sites.alpha.hub, undefined);
-  assert.equal(m.sites.mine.hub, true);
   assert.equal(new Set([4600, m.sites.alpha.port, m.sites.beta.port]).size, 3);
   assert.deepEqual(read(kf(other, 'settings.json')), { tailnet: false, tailscale: { node: 'n2' }, pauseAt: 70, rules: [{ id: 'r1', text: 'Rule' }], codexShare: 'off', keep_awake: true });
   assert.deepEqual(read(kf(other, 'integrations.json')), { slack: { ready: true } });
@@ -180,4 +178,51 @@ test('import of a hub zip adds each board with this host\'s folder and port, the
   assert.match(again.stderr, /\/alpha already exists on this host/);
   assert.equal(fs.readFileSync(kf(other, 'manifest.json'), 'utf8'), before);
   assert.equal(fs.existsSync(kf(other, 'sites', 'beta')), false);
+});
+
+// [Landing shows on every board on a Git repo](../docs/adr/2026-12-25-0602-landing-shows-on-every-board-on-a-git-repo.md)
+test('an export an older kickflip wrote, of a board or a hub, lands as it did once imported, and one made since keeps the Draft PR picked', async () => {
+  const local = { github: 'o/r', local: true };
+  // Each board's exported entry, stored prs and whether its ledger has the Landing migration, with the prs import leaves.
+  /** @type {Record<string, any[]>} */
+  const boards = {
+    'flag-clone': [{ hub: true, github: 'o/r' }, undefined, false, false],
+    folder: [local, true, false, undefined],
+    'flag-folder': [{ ...local, hub: true }, true, false, true],
+    clone: [{ github: 'o/r' }, undefined, false, undefined],
+    since: [local, true, true, true],
+  };
+  const files = (route) => {
+    const [, prs, ran] = boards[route];
+    return { 'board.json': { title: route, items: 'data/items.json', ...(prs === undefined ? {} : { prs }) }, 'data/items.json': { items: [] }, 'data/migrated.json': { migrated: ['reader', ...(ran ? ['drop-hub-flag'] : [])] } };
+  };
+  const landed = (home) => Object.fromEntries(Object.keys(boards).map((route) => {
+    assert.ok(!('hub' in read(kf(home, 'manifest.json')).sites[route]), route);
+    assert.ok(read(kf(home, 'sites', route, 'data', 'migrated.json')).migrated.includes('drop-hub-flag'), route);
+    return [route, read(kf(home, 'sites', route, 'board.json')).prs];
+  }));
+  const expected = Object.fromEntries(Object.entries(boards).map(([route, [, , , after]]) => [route, after]));
+
+  const zip = path.join(root, 'older.zip');
+  const named = {
+    'hub.json': { kickflip_hub_export: 1 }, 'manifest.json': { sites: Object.fromEntries(Object.entries(boards).map(([route, [entry]]) => [route, { title: route, ...entry }])) },
+    ...Object.fromEntries(Object.keys(boards).flatMap((route) => Object.entries(files(route)).map(([f, v]) => [`sites/${route}/${f}`, v]))),
+  };
+  fs.writeFileSync(zip, zipFiles(Object.entries(named).map(([name, v]) => ({ name: `kickflip-hub/${name}`, data: Buffer.from(JSON.stringify(v)) }))));
+  const whole = path.join(root, 'older-hub');
+  fs.mkdirSync(whole);
+  json(await cli(whole, ['import', zip]));
+  assert.deepEqual(landed(whole), expected);
+
+  const single = path.join(root, 'older-boards');
+  fs.mkdirSync(single);
+  for (const route of Object.keys(boards)) {
+    const stage = path.join(root, 'older-stage', route);
+    write(path.join(stage, 'kickflip-board', 'export.json'), { kickflip_export: 1, route, entry: { title: route, ...boards[route][0] } });
+    for (const [f, v] of Object.entries(files(route))) write(path.join(stage, 'kickflip-board', 'site', f), v);
+    const tgz = path.join(root, `older-${route}.tgz`);
+    execFileSync('tar', ['-czf', tgz, '-C', stage, 'kickflip-board'], { env: { ...process.env, COPYFILE_DISABLE: '1' } });
+    json(await cli(single, ['import', tgz]));
+  }
+  assert.deepEqual(landed(single), expected);
 });

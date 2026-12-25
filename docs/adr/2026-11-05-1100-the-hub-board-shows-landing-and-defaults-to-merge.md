@@ -1,5 +1,7 @@
 # The hub board shows Landing and defaults to Merge
 
+Superseded by [Landing shows on every board on a Git repo](2026-12-25-0602-landing-shows-on-every-board-on-a-git-repo.md): there is no hub board, and what this says of it holds for every GitHub board on the owner's folder.
+
 Card #245. #225's builder hid the PRs switch on the hub board because the hub board is a local board of its folder; the owner's answer was "Show the switch on the hub, starting off, so hub cards keep landing on main until you turn it on". #263 then made the switch the [Landing choice](2026-11-05-0200-landing-is-one-choice-draft-pr-ready-pr-or-merge.md).
 
 Board settings now shows Landing on the hub board too. The manifest entry with `hub: true` carries the flag through `listBoards` and `boardRepo`; Board settings shows Landing on a local board only when `hub` is set. On the hub board `prs` is off unless `board.json` says `true`, so the choice reads Merge until the owner picks a PR mode; every other board keeps `prs` on unless `false`. `settingsOf` takes the board's `listBoards` entry for this; `readBoardSettings` and `saveBoardSettings` look it up.

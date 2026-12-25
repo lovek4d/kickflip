@@ -1,7 +1,6 @@
 // Bare `kickflip join` (./kickflip-commands.mjs): the git repo the cwd is in as a board, or the boards already on it.
 // io is the CLI's own: out and fail(msg, code), which throws its exit, an Exit; args; hubStatus, hubPort, readManifest,
-// withLock (the manifest lock), freePort(m), applyHub(m, route, site), siteUrl(route), startRecorded(route, {repo}) and
-// openHub(repo); canAsk() and ask(question).
+// withLock (the manifest lock), freePort(m), siteUrl(route) and startRecorded(route, {repo}); canAsk() and ask(question).
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -19,7 +18,7 @@ const named = ([route, site]) => `${site.title || route} (/${route})`;
 // Adds the git repo the cwd is in as a local board
 // (docs/adr/2026-11-03-0248-kickflip-join-adds-the-current-repository-as-a-board.md), working in its own worktree of it
 // (docs/adr/2026-12-22-0630-a-board-on-your-own-folder-works-in-its-own-worktree-of-it.md), its session starting in the
-// background, with --hub attached to this terminal. In a folder boards already use, --name with a new name adds another,
+// background. In a folder boards already use, --name with a new name adds another,
 // and one of theirs, or no name with one board there, restarts it (restartFolderBoard).
 export async function joinFolder(io) {
   const { args, ask, canAsk, fail, out, readManifest } = io;
@@ -75,7 +74,6 @@ export async function joinFolder(io) {
         local: true, ...(github ? { github } : {}), ...(branch ? { branch } : {}), ...(base ? { base } : {}), owner: { repo }, created: now, updated: now,
       };
       m.sites = { ...m.sites, [route]: site };
-      io.applyHub(m, route, site);
       await writeManifest(m);
     });
   } catch (e) {
@@ -83,10 +81,6 @@ export async function joinFolder(io) {
     throw e;
   }
   out(`Made ${title} at ${io.siteUrl(route)}, working ${base ? 'in its own worktree of' : 'in'} ${folder}${github ? ` (${github})` : ''}.`);
-  if (args.hub) {
-    out('It is the hub board, so its session opens here.');
-    return io.openHub(repo);
-  }
   try { await io.startRecorded(route, { repo }); }
   catch (e) { if (e instanceof io.Exit) fail(`${e.message}\nThe board is made; run kickflip join here again to start its session.`, e.code); throw e; }
   out('Its session is starting in the background, and joins the board shortly.');
@@ -94,7 +88,7 @@ export async function joinFolder(io) {
 
 // A board already on the folder: names it, records branch (the folder's default branch now) when it changed, and,
 // on a yes, stops its session as its Orchestrator panel's Exit does (../hub/exit-orchestrator.mjs), so the next wait
-// starts a new one, or starts one when none is recorded; the hub board's then opens here.
+// starts a new one, or starts one when none is recorded.
 async function restartFolderBoard(io, route, site, branch) {
   const { ask, canAsk, fail, out } = io;
   const title = site.title || route;
@@ -107,17 +101,15 @@ async function restartFolderBoard(io, route, site, branch) {
     });
     out(`Its branch is now ${branch}${site.branch ? ` (it was ${site.branch})` : ''}.`);
   }
-  if (!canAsk()) fail(site.hub === true ? 'Open its session with kickflip hub.' : 'Run kickflip join in a terminal to restart its session, or tap its name on its page, then Orchestrator, then Exit. kickflip join --name "<Board name>" adds another board on this folder.');
+  if (!canAsk()) fail('Run kickflip join in a terminal to restart its session, or tap its name on its page, then Orchestrator, then Exit. kickflip join --name "<Board name>" adds another board on this folder.');
   const answer = (await ask('Restart its session? (Y/n) ')).toLowerCase();
   if (answer && !'yes'.startsWith(answer)) return;
   if (!site.owner.session) {
-    if (site.hub === true) return io.openHub(folderOf(site));
     await io.startRecorded(route, { repo: folderOf(site) });
     return out('Its session is starting in the background.');
   }
   const r = await fetch(`http://127.0.0.1:${io.hubPort}/_hub/exit-orchestrator`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ route }), signal: AbortSignal.timeout(5 * 60_000) });
   const body = await r.json();
   if (!r.ok) fail(body.error);
-  out(site.hub === true ? `Stopped ${title}’s session.` : `Stopped ${title}’s session; the hub starts a new one when something waits on it.`);
-  if (site.hub === true) return io.openHub(folderOf(site));
+  out(`Stopped ${title}’s session; the hub starts a new one when something waits on it.`);
 }

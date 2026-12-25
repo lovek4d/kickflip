@@ -1438,7 +1438,7 @@ test('a watcher that just exited on an event still counts as listening, until it
 });
 
 // docs/adr/2026-11-17-1500-the-board-menu-shows-how-to-join-the-orchestrator-in-a-terminal.md
-test("the board carries the command that joins its orchestrator in a terminal: claude attach with the session's short id, the hub board's too, none without a session", async () => {
+test("the board carries the command that joins its orchestrator in a terminal: claude attach with the session's short id, none without a session", async () => {
   const manifest = path.join(home, '.claude', 'kickflip', 'manifest.json');
   const before = fs.existsSync(manifest) ? fs.readFileSync(manifest, 'utf8') : null;
   fs.mkdirSync(path.dirname(manifest), { recursive: true });
@@ -1448,7 +1448,7 @@ test("the board carries the command that joins its orchestrator in a terminal: c
     return (await (await fetch(`${base}/api/board`)).json()).join;
   };
   try {
-    for (const hub of [{}, { hub: true }]) assert.deepEqual(await join({ ...hub, owner: { session: '3f9a1c7e-0b1d-4c55-9e2a-7d1f00aa1234' } }), { command: 'claude attach 3f9a1c7e', running: false });
+    assert.deepEqual(await join({ owner: { session: '3f9a1c7e-0b1d-4c55-9e2a-7d1f00aa1234' } }), { command: 'claude attach 3f9a1c7e', running: false });
     assert.equal(await join({}), null);
   } finally {
     if (before === null) fs.rmSync(manifest, { force: true }); else fs.writeFileSync(manifest, before);
@@ -1868,13 +1868,13 @@ test("the settings page's auto-merge toggle writes board.json, keeping its other
   const before = (await checks()).length;
   try {
     const builtIns = {auto_review: false, auto_merge: false, auto_close: false, auto_start: false, pull_issues: 'off', linear_mirror: false };
-    assert.deepEqual(await (await fetch(`${base}/api/settings`)).json(), { settings: { auto_merge: false,auto_review: false, auto_close: false, auto_start: false, pull_issues: 'off', linear_mirror: false, skip_draft: false, prs: true },
+    assert.deepEqual(await (await fetch(`${base}/api/settings`)).json(), { settings: { auto_merge: false,auto_review: false, auto_close: false, auto_start: false, pull_issues: 'off', linear_mirror: false, skip_draft: false, prs: false },
       overrides: {}, defaults: builtIns });
     assert.deepEqual((await (await fetch(`${base}/api/board`)).json()).holdChoices, [['1h', '1h', 3600_000], ['3h', '3h', 3 * 3600_000], ['6h', '6h', 6 * 3600_000], ['1d', '1d', 86400_000], ['forever', 'Forever', null]].map(([value, label, ms]) => ({ value, label, ms })), "the Block sheet's chips");
     const on = await save({ auto_merge: true });
     assert.equal(on.status, 200);
     const out = await on.json();
-    assert.deepEqual(out.settings, { auto_merge: true,auto_review: false, auto_close: false, auto_start: false, pull_issues: 'off', linear_mirror: false, skip_draft: false, prs: true });
+    assert.deepEqual(out.settings, { auto_merge: true,auto_review: false, auto_close: false, auto_start: false, pull_issues: 'off', linear_mirror: false, skip_draft: false, prs: false });
     assert.deepEqual([out.overrides, out.defaults], [{ auto_merge: true }, builtIns]);
     assert.match(out.id, /^e/);
     const written = JSON.parse(fs.readFileSync(path.join(site, 'board.json'), 'utf8'));

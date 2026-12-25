@@ -138,6 +138,11 @@ const writeBoardRules = (site, change) => writeBoardJSON(site, (cfg) => {
 });
 
 const validGithubLogin = (value) => typeof value === 'string' && /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/.test(value);
+// [Landing shows on every board on a Git repo](../docs/adr/2026-12-25-0602-landing-shows-on-every-board-on-a-git-repo.md)
+// Whether a board's Landing is Draft PR or Ready PR, so its cards open PRs: with its repo on GitHub, board.json's prs,
+// which when unset is on for a board on the hub's clone and off for one on the owner's folder (hub/boards.mjs
+// buildsLocally). board is a listBoards entry or hub/board-repo.mjs boardRepo's answer; with none, prs as it is stored.
+const opensPRs = (cfg, board) => (board && !board.github ? false : board?.local ? cfg?.prs === true : cfg?.prs !== false);
 export const storedTickets = (value) => { try { return value ? ticketSource(value) : null; } catch { return null; } };
 // A board's settings in board.json (docs/adr/2026-10-29-1752-auto-merge-is-a-board-setting-off-by-default.md): auto_merge,
 // auto_review, auto_close
@@ -146,9 +151,8 @@ export const storedTickets = (value) => { try { return value ? ticketSource(valu
 // (docs/adr/2026-11-27-2345-a-board-pulls-in-open-github-issues-no-task-names.md) and linear_mirror
 // (docs/adr/2026-12-07-0100-a-board-can-mirror-each-tasks-thread-on-its-linear-issue.md), each the board's override when board.json sets it, else defaults, Hub
 // settings' Board defaults (docs/adr/2026-11-22-0130-the-auto-settings-are-hub-defaults-a-board-can-override.md), skip_draft, off when
-// absent (docs/adr/2026-11-04-1913-a-board-can-skip-the-draft.md), prs, on unless false, and on the hub board (board is its listBoards
-// entry, `hub: true`) off unless true (opensPRs; docs/adr/2026-11-04-2100-a-land-waits-for-your-merge.md,
-// docs/adr/2026-11-05-1100-the-hub-board-shows-landing-and-defaults-to-merge.md), tickets, its one
+// absent (docs/adr/2026-11-04-1913-a-board-can-skip-the-draft.md), prs, whether its Landing opens PRs (opensPRs, of
+// board, its listBoards entry; docs/adr/2026-11-04-2100-a-land-waits-for-your-merge.md), tickets, its one
 // ticket source, and github_login, absent when unset or invalid (docs/adr/2026-11-01-1348-a-board-has-one-ticket-source.md),
 // and build_target, the `.kickflip/build-<target>` the hub runs, absent for `.kickflip/build`
 // (docs/adr/2026-11-05-1823-board-settings-picks-which-build-script-a-board-runs.md), and release_status, that its release script has a status step, absent when it is off
@@ -157,7 +161,7 @@ export const settingsOf = (cfg, board, defaults = readBoardDefaults()) => {
   const tickets = storedTickets(cfg?.tickets);
   const auto = (k) => (boardDefaultValue(k, cfg?.[k]) ? cfg[k] : defaults[k]);
   return { auto_merge: auto('auto_merge'), auto_review: auto('auto_review'),
-    auto_close: auto('auto_close'), auto_start: auto('auto_start'), pull_issues: auto('pull_issues'), linear_mirror: auto('linear_mirror'), skip_draft: cfg?.skip_draft === true, prs: board?.hub ? cfg?.prs === true : cfg?.prs !== false,
+    auto_close: auto('auto_close'), auto_start: auto('auto_start'), pull_issues: auto('pull_issues'), linear_mirror: auto('linear_mirror'), skip_draft: cfg?.skip_draft === true, prs: opensPRs(cfg, board),
     ...(tickets ? { tickets } : {}), ...(validGithubLogin(cfg?.github_login) ? { github_login: cfg.github_login } : {}),
     ...(validBuildTarget(cfg?.build_target) ? { build_target: cfg.build_target } : {}), ...(cfg?.release_status === true ? { release_status: true } : {}) };
 };
@@ -237,12 +241,6 @@ export async function refuseSecondProposal(site, title) {
   if (open) fail(`/${route} already has an open description proposal, ${open}; it ends when that task closes`);
   return route;
 }
-// Whether cards on a board open PRs: a board on GitHub that builds from its shared clone, not its folder
-// (hub/boards.mjs buildsLocally), or the hub board, which builds from its folder, with its PRs setting on (Landing is
-// Draft PR or Ready PR; docs/adr/2026-11-05-1100-the-hub-board-shows-landing-and-defaults-to-merge.md). board is a
-// listBoards entry or hub/board-repo.mjs boardRepo's answer, settings settingsOf's.
-export const opensPRs = (board, settings) => Boolean(board?.github) && (!board.local || board.hub === true) && settings.prs;
-
 // changes {auto_merge?: boolean | null, auto_review?: boolean | null, auto_close?: boolean | null, auto_start?: boolean | null,
 // pull_issues?: off | assigned | all | null (null drops the override, so the board takes the hub's Board default),
 // linear_mirror?: boolean | null, pull_issues_since?: now | null (now marks the pull to take only issues opened from now, null takes every open one), skip_draft?: boolean, prs?: boolean, tickets?: source, github_login?: login | null, release_status?: boolean, build_target?: target | null} → {file, settings, changed}; changed lists the keys whose value moved.
@@ -250,14 +248,14 @@ export async function saveBoardSettings(site, changes) {
   onlyKeys(changes, ['auto_merge', 'auto_review', 'auto_close', 'auto_start', 'pull_issues', 'pull_issues_since', 'linear_mirror', 'skip_draft', 'prs', 'tickets', 'github_login', 'release_status', 'build_target'], 'the settings');
   if (!Object.keys(changes).length) fail('the settings name nothing to change');
   changes = { ...changes };
+  const board = site ? listBoards().find((b) => samePath(b.dir, site)) : null;
   for (const [k, v] of Object.entries(changes)) {
     if (k === 'tickets') {
       // None is stored as no tickets key (docs/adr/2026-11-09-1500-a-task-is-a-card-with-no-ticket-keyed-t-n.md).
       try { changes.tickets = ticketSource(v) ?? undefined; } catch (e) { fail(e.message); }
       if (changes.tickets?.source === 'linear' && !linearWorks()) fail(LINEAR_NEEDS_KEY);
       // Issues need a repo on GitHub, as Board Settings' External tickets picker shows (tickets-control.js ticketsControl).
-      const board = changes.tickets?.source === 'github' && site ? listBoards().find((b) => samePath(b.dir, site)) : null;
-      if (board && !board.github) fail('GitHub issues need the board’s repo on GitHub, and this board’s repo isn’t; pick none or linear');
+      if (changes.tickets?.source === 'github' && board && !board.github) fail('GitHub issues need the board’s repo on GitHub, and this board’s repo isn’t; pick none or linear');
     }
     else if (k === 'github_login') {
       if (v === '' || v === null) changes.github_login = undefined;
@@ -271,9 +269,10 @@ export async function saveBoardSettings(site, changes) {
       if (v !== 'now' && v !== null) fail('pull_issues_since takes now or null');
       changes.pull_issues_since = v === 'now' ? new Date().toISOString() : undefined;
     } else bool(v, k);
+    if (k === 'prs' && v === true && board && !board.github) fail('pull requests need the board’s repo on GitHub, and this board’s repo isn’t, so its Landing is Merge');
   }
+  if ('prs' in changes) await (await import('./migrations.mjs')).settleLanding(needSite(site));
   return writeBoardJSON(site, (cfg) => {
-    const board = site ? listBoards().find((b) => samePath(b.dir, site)) : null;
     const before = settingsOf(cfg, board);
     const settings = settingsOf({ ...cfg, ...changes }, board);
     return { set: changes, settings, changed: Object.keys(changes).filter((k) => JSON.stringify(before[k]) !== JSON.stringify(settings[k])) };

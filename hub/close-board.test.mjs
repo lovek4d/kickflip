@@ -12,7 +12,7 @@ process.env.HOME = home;
 const { boardClosure, closeBoard, closedBoards, deleteClosedBoard, reopenBoard } = await import('./close-board.mjs');
 const { makeBase, newBase } = await import('./base-worktree.mjs');
 const { reposDir } = await import('../shared/repos.mjs');
-const { readManifest, saveJSON, listBoards, hubBoard } = await import('./boards.mjs');
+const { readManifest, saveJSON, listBoards } = await import('./boards.mjs');
 const { checkSessions, resumeSession, runSessionStop, stopSession } = await import('./sessions.mjs');
 const { requestBoard } = await import('./new-board.mjs');
 const web = (...p) => path.join(home, '.claude', 'kickflip', ...p);
@@ -22,7 +22,7 @@ const id = '12345678-1234-1234-1234-123456789abc';
 const boardServer = fileURLToPath(new URL('../board/server.mjs', import.meta.url));
 const cliFile = fileURLToPath(new URL('../bin/kickflip.mjs', import.meta.url));
 const live = () => new Map();
-function fixture({ hub = false, waves = false } = {}) {
+function fixture({ waves = false } = {}) {
   const dir = web('sites', 'shop');
   const data = waves ? path.join(home, '.claude', 'waves', 'shop') : path.join(dir, 'data');
   write(path.join(dir, 'board.json'), { title: 'The Shop', slug: 'shop', items: waves ? 'waves' : 'data/cards.json' });
@@ -34,16 +34,16 @@ function fixture({ hub = false, waves = false } = {}) {
   write(path.join(dir, 'data', 'notes.md'), 'Kept notes');
   write(path.join(dir, 'data', 'threads', 'shop__S1.jsonl'), '{"text":"Kept thread"}\n');
   const site = { dir, cmd: [process.execPath, boardServer, dir], port: 49001, title: 'Shop', description: 'A shop', icon: 'board', color: '#abcdef',
-    watch: ['data/events.jsonl'], filter: 'ask', created: '2026-10-01T00:00:00Z', hub,
+    watch: ['data/events.jsonl'], filter: 'ask', created: '2026-10-01T00:00:00Z',
     owner: { session: id, repo: home, model: 'opus', label: 'Shop owner', since: '2026-10-01T00:00:00Z' } };
   saveJSON(web('manifest.json'), { version: 1, migrated: ['hub-flag'], sites: { shop: site, page: { dir: home, cmd: ['echo'], port: 49002 } } });
   return { dir, data, site };
 }
 
 // docs/adr/2026-12-09-0300-one-flow-starts-an-orchestrator-when-a-wait-needs-one.md
-test('close and reopen retain the folder and complete manifest entry, close stops the session and builders, and reopen starts nothing, leaving the start to the start flow, the hub board like any other', async () => {
+test('close and reopen retain the folder and complete manifest entry, close stops the session and builders, and reopen starts nothing, leaving the start to the start flow', async () => {
   for (const waves of [false, true]) {
-    const { dir, data, site } = fixture({ waves, hub: waves });
+    const { dir, data, site } = fixture({ waves });
     const warning = await boardClosure('shop');
     assert.equal(warning.title, 'The Shop');
     assert.deepEqual(warning.prs.map((p) => p.pr), [42]);
@@ -57,7 +57,6 @@ test('close and reopen retain the folder and complete manifest entry, close stop
     assert.equal(readManifest().sites.shop, undefined);
     assert.deepEqual(readManifest().closed.shop.site, site);
     assert.deepEqual(listBoards().map((b) => b.route), []);
-    assert.equal(hubBoard(), undefined);
     assert.deepEqual(closedBoards().map((b) => [b.route, b.title]), [['shop', 'The Shop']]);
     assert.deepEqual([readManifest().version, readManifest().migrated], [1, ['hub-flag']]);
     for (const file of ['S1.json', 'S1@review.json', 'S1@install.json']) {

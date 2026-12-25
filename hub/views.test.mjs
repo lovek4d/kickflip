@@ -869,7 +869,7 @@ test("the hub page's Board defaults section, right under Usage, opens with Build
     auto: 'Auto: small tasks get Sonnet, the rest get Opus.',
     sonnet: 'Always Sonnet. Auto would give large tasks to Opus.',
   };
-  const SWITCH = 'A running session takes a change when it next starts, the hub board’s at once while idle.';
+  const SWITCH = 'A running session takes a change when it next starts.';
 
   live.paint(hub());
   assert.equal(claude().querySelector('.u-head .title').textContent, 'Claude');

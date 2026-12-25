@@ -37,7 +37,7 @@ const base = reposDir();
 const dir = path.join(home, 'hub-board');
 const board = { dir, port: 0, cmd: [process.execPath, fileURLToPath(new URL('../board/server.mjs', import.meta.url))] };
 const decoyDir = path.join(home, 'decoy-board');
-const sites = { 'hub-orchestrator': { ...board, dir: decoyDir }, 'dev-hub': { ...board, hub: true } };
+const sites = { 'hub-orchestrator': { ...board, dir: decoyDir }, 'dev-hub': board };
 const noEvents = () => {
   for (const d of [dir, decoyDir]) assert.deepEqual(eventLog(d), []);
 };
@@ -485,12 +485,11 @@ test('an origin URL names its GitHub repo only on github.com', () => {
 
 test('a branch change fetches the branch in the board’s clone and tells the board; a repo change, a missing board and a board on a folder are refused', async () => {
   saveJSON(manifestFile, { sites: { settings: { ...board, github: 'old/repo', branch: 'main', owner: { session: 's1', repo: '/old' } },
-    hub: { ...board, hub: true, owner: { session: 's2', repo: '/session' } } } });
+    folder: { ...board, owner: { session: 's2', repo: '/session' } } } });
   const events = [];
   const event = async (board, kind, data) => { events.push([board.route, kind, data]); return 'e1'; };
-  // The hub board works on its session's folder like any local board.
-  assert.deepEqual(boardRepo('hub'), { github: '', branch: '', repo: '/session', local: true, hub: true });
-  assert.equal(listBoards().find((b) => b.route === 'hub').github, undefined);
+  assert.deepEqual(boardRepo('folder'), { github: '', branch: '', repo: '/session', local: true });
+  assert.equal(listBoards().find((b) => b.route === 'folder').github, undefined);
   const ensured = [];
   const fetching = { ensure: async (repo, branch) => { ensured.push([repo, branch]); return '/old'; } };
   const out = await changeBoardRepo('settings', { branch: 'develop' }, { repos: fetching, event });
@@ -504,7 +503,7 @@ test('a branch change fetches the branch in the board’s clone and tells the bo
     await assert.rejects(changeBoardRepo('settings', input, { repos: fetching, event }), { status: 400 });
   }
   await assert.rejects(changeBoardRepo('settings', { branch: '../escape' }, { repos: fetching, event }), { status: 400 });
-  await assert.rejects(changeBoardRepo('hub', { branch: 'main' }, { repos: fetching, event }), { status: 409 });
+  await assert.rejects(changeBoardRepo('folder', { branch: 'main' }, { repos: fetching, event }), { status: 409 });
   await assert.rejects(changeBoardRepo('missing', { branch: 'main' }, { repos: fetching, event }), { status: 404 });
   assert.deepEqual(readManifest(), manifest);
   assert.equal(ensured.length, 1);

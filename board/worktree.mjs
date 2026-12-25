@@ -8,7 +8,7 @@ import os from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { gh } from '../shared/gh.mjs';
 import { BoardError } from './checks.mjs';
-import { opensPRs, settingsOf, storedTickets } from './settings.mjs';
+import { settingsOf, storedTickets } from './settings.mjs';
 import { ticketSlug } from '../tickets/tickets.mjs';
 import { boardAt, readJSON, readManifest, samePath } from '../hub/boards.mjs';
 import { boardRepo } from '../hub/board-repo.mjs';
@@ -243,9 +243,10 @@ export async function removeClosedWorktree(tree, { base, lands = { branch: base 
 
 // Where the board at site's builders branch from and land (hub/board-repo.mjs boardRepo): a board on GitHub or a plain
 // git remote from its branch of its shared clone, fetched first; a local board from its repo's local copy of its
-// recorded branch (`kickflip join` saves the folder's default branch), else main. The hub board is local while its
-// Landing is Merge; on Draft PR or Ready PR (settings.mjs opensPRs) it branches from origin's branch, fetched first, and
-// finishes with a PR, still in its folder (docs/adr/2026-11-05-1100-the-hub-board-shows-landing-and-defaults-to-merge.md).
+// recorded branch (`kickflip join` saves the folder's default branch), else main. A local board on GitHub
+// whose Landing is Draft PR or Ready PR (settings.mjs opensPRs) branches from origin's branch, fetched first, and
+// finishes with a PR, still in its folder
+// ([Landing shows on every board on a Git repo](../docs/adr/2026-12-25-0602-landing-shows-on-every-board-on-a-git-repo.md)).
 // With no site, or a site that isn't a board, the running kickflip clone's main. repo stands in for the board's folder.
 // id names a card: on a board whose finish pushes (remote), the card's own base (item set --base) stands over the
 // board's branch (docs/adr/2026-11-21-2333-a-task-can-keep-its-own-pr-base.md).
@@ -259,7 +260,7 @@ export function builderRepo(site, { repo, id, manifest = readManifest() } = {}) 
   if (!board) { const folder = repo ?? skillRepo(); return { repo: folder, base: 'main', remote: false, lands: { dir: folder, branch: 'main' } }; }
   const chosen = boardRepo(board.route, manifest);
   const folder = repo ?? (chosen.copy || chosen.repo || fail(`/${board.route} has no folder recorded for its session; rejoin it from its repo folder`));
-  const prs = opensPRs(chosen, settingsOf(readJSON(path.join(board.dir, 'board.json'), {}), chosen));
+  const { prs } = settingsOf(readJSON(path.join(board.dir, 'board.json'), {}), chosen);
   const remote = !chosen.local || prs;
   const own = remote && id ? board.files.flatMap(({ itemFile }) => itemFile.items).find((it) => it?.id === id)?.base : null;
   const base = own || chosen.branch || 'main';
