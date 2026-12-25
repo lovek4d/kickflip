@@ -185,7 +185,7 @@ export const EVENT_KINDS = {
   'board-ask': { wakes: true, opens: ['ask'], line: (e) => `question ${e.id} from ${sourceOf(e)?.words}: ${e.data?.text} (answer it from what this board knows, links welcome: answer ${e.id} --text "<answer>")` },
   'board-answer': { wakes: true, line: (e) => `/${e.data?.from?.route} answered ${e.data?.key ? `on ${e.data.key}` : 'this board\'s'} question "${e.data?.question}": ${e.data?.text} (carry on from it${e.data?.key ? '; it is in that task\'s thread' : ''})` },
   'board-ask-answered': { wakes: false },
-  rules: { wakes: true, line: (e) => `${e.data?.scope === 'hub' ? 'hub' : 'board'} rules changed: follow each rule line below from now, and drop each one after "no longer:"` },
+  rules: { wakes: true, line: (e) => `${e.data?.scope === 'hub' ? 'hub' : 'board'} rules changed: follow each rule line below from now, and drop each one after "no longer:", then say what you'll do differently: reply ${e.id} --text "<what>"` },
   ping: { wakes: false, line: (e) => `ping ${e.id} from the hub answered` },
   hello: { wakes: false, line: (e) => `ping ${e.id} from the hub answered` },
   'main-pulled': { wakes: false },

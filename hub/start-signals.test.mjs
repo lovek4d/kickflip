@@ -10,6 +10,7 @@ process.env.HOME = home;
 const { startingBoards, startSignals, STALL_AFTER, STARTING_WAIT } = await import('./starting-boards.mjs');
 const { BG_SETTINGS } = await import('../board/agents.mjs');
 const { sessionActivity } = await import('./session-activity.mjs');
+const { SLACK_TOOLS } = await import('./slack-connector.mjs');
 
 const repo = path.join(home, '.claude', 'kickflip', 'repos', 'owner', 'my_project');
 fs.mkdirSync(repo, { recursive: true });
@@ -77,6 +78,17 @@ test("a start's signals are its session's liveness and its transcript's last ste
 // docs/adr/2026-12-21-2030-a-board-session-refuses-instead-of-prompting.md
 test('a started session is refused a call that would prompt, and may run kickflip doctor but not its --fix', () => {
   assert.deepEqual(JSON.parse(BG_SETTINGS).permissions, { denyInsteadOfPrompting: true, allow: ['Bash(kickflip doctor)'], deny: ['Workflow'] });
+});
+
+// docs/adr/2026-12-25-1605-the-board-refuses-an-orchestrators-description-edits-and-slack-posts.md
+test("a board session's settings run the guard as the orchestrator's, before Bash and every Slack connector tool", () => {
+  const [{ matcher, hooks: [hook] }, ...more] = JSON.parse(BG_SETTINGS).hooks.PreToolUse;
+  assert.deepEqual(more, []);
+  for (const name of ['Bash', `${SLACK_TOOLS}__slack_send_message`]) assert.match(name, new RegExp(`^(?:${matcher})$`));
+  assert.doesNotMatch('BashOutput', new RegExp(`^(?:${matcher})$`));
+  const r = spawnSync('/bin/sh', ['-c', hook.command], { input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: `${SLACK_TOOLS}__slack_send_message`, cwd: repo, tool_input: {} }), env: { ...process.env, HOME: home }, encoding: 'utf8' });
+  assert.deepEqual([r.status, r.stderr], [0, '']);
+  assert.equal(JSON.parse(r.stdout).hookSpecificOutput.permissionDecision, 'deny');
 });
 
 test("a board session's settings carry the watcher Stop hook, which blocks a turn's end with no watcher and names the relaunch", () => {

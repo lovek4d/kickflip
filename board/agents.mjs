@@ -71,6 +71,10 @@ export const guardedHookSettings = (site, key, agent, worktree) => ({
 // The Stop hook keeps a board's session from ending a turn while its board has no watcher
 // (hooks-plugin/hooks/watcher-stop.mjs); it comes with every session the hub launches, so the guard holds whatever the
 // host's settings.json carries (docs/adr/2026-11-19-1310-the-hub-gives-every-board-session-the-watcher-stop-hook.md).
+// The PreToolUse hook is the builder guard as the orchestrator's: it refuses a PR description edited with gh and the
+// Slack connector's tools that send or change
+// ([The board refuses an orchestrator's description edits and Slack posts](../docs/adr/2026-12-25-1605-the-board-refuses-an-orchestrators-description-edits-and-slack-posts.md)).
+// The hub's own Slack call takes none of these settings (hub/slack-connector.mjs), so it still posts.
 // The hub service's PATH may have no node, hence a full path.
 // env's limits are a foreground Bash command's: at 15 seconds Claude Code moves it to the background, where it runs on
 // and the session hears when it ends, so the session is free for the owner's next words. The maximum caps a call that
@@ -82,6 +86,7 @@ export const BG_SETTINGS = JSON.stringify({
   env: { BASH_DEFAULT_TIMEOUT_MS: FOREGROUND_MS, BASH_MAX_TIMEOUT_MS: FOREGROUND_MS },
   permissions: { denyInsteadOfPrompting: true, allow: ['Bash(kickflip doctor)'], deny: ['Workflow'] },
   hooks: {
+    PreToolUse: hookOn('Bash|mcp__claude_ai_Slack__.*', path.join(SKILL_DIR, 'hooks-plugin', 'hooks', 'builder-guard.mjs'), ['orchestrator']),
     PermissionDenied: [{ matcher: '*', hooks: [{ type: 'command', command: `"${nodeBin()}" "${path.join(SKILL_DIR, 'hub', 'permission-denied-hook.mjs')}"`, timeout: 15 }] }],
     Stop: [{ hooks: [{ type: 'command', command: `"${nodeBin()}" "${path.join(SKILL_DIR, 'hooks-plugin', 'hooks', 'watcher-stop.mjs')}"` }] }],
   },

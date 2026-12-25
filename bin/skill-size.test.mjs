@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
 // Words as `wc -w` counts them, frontmatter included. Lower one with a cut.
-const CAPS = { 'SKILL.md': 353, 'skills/kickflip-orchestrator/SKILL.md': 646 };
+const CAPS = { 'SKILL.md': 353, 'skills/kickflip-orchestrator/SKILL.md': 615 };
 
 for (const [file, cap] of Object.entries(CAPS)) {
   test(`${file} is no longer than its word cap`, () => {

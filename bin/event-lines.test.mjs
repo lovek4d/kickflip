@@ -80,6 +80,12 @@ test('usage-resumed and the taps the board applies itself are record-only; a bum
   assert.equal(onCard('card-bump','#3', event('card-bump')), '#3 bumped: handle its waits lines first; with none, leave it');
 });
 
+// docs/adr/2026-12-25-1605-the-board-refuses-an-orchestrators-description-edits-and-slack-posts.md
+test('a rules change asks what the session will do differently, as a reply to the event', () => {
+  for (const scope of ['hub', 'board'])
+    assert.equal(plain('rules', { id: 'e9', data: { scope } }), `${scope} rules changed: follow each rule line below from now, and drop each one after "no longer:", then say what you'll do differently: reply e9 --text "<what>"`);
+});
+
 // docs/adr/2026-11-07-0115-the-orchestrator-sorts-new-tasks-itself.md
 test('a new task, a message in an ask thread and an agent-added card wake the session with what to do, and nothing hands intake off any more', () => {
   const wakes = (e) => !recordOnly(JSON.stringify(e));

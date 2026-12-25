@@ -22,6 +22,12 @@ test("the call is Haiku with no session, none of the host's settings or slash co
   assert.ok(args.slice(args.indexOf('--disallowedTools') + 1).includes('Bash'));
 });
 
+// The orchestrator's guard refuses the connector's sending tools; it comes in BG_SETTINGS, which this call never takes.
+test("the hub's own Slack call launches without the board session's settings and their guard", () => {
+  assert.ok(!slackArgs('p').includes('--settings'));
+  assert.ok(!slackArgs('p').some((a) => a.includes('builder-guard')));
+});
+
 test('the prompt carries each text exactly, and reads no DMs before intake has a mark', () => {
   const prompt = slackPrompt(batch);
   for (const s of batch.sends) assert.ok(prompt.includes(JSON.stringify(s.text)), s.id);

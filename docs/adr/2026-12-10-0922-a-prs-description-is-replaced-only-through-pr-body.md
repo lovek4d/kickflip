@@ -27,7 +27,8 @@ on an empty body was a builder's `--body-file` at `builder done`.
 
 ## Consequences
 
-- A session that still runs `gh pr edit` gets no guard; the skill line is what steers it.
+- An orchestrator's `gh pr edit` of a body is refused by a guard
+  ([The board refuses an orchestrator's description edits and Slack posts](2026-12-25-1605-the-board-refuses-an-orchestrators-description-edits-and-slack-posts.md)).
 - Saved bodies accumulate under `data/pr-bodies/`; nothing prunes them.
 - The finish's own `gh pr edit` (`finish.mjs`, a builder's `--body-file` on an open PR) is unchanged: it has its own
   empty-body guard at `builder done`.

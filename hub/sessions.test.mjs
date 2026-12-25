@@ -292,7 +292,7 @@ test('a start runs claude --bg in the folder, in auto mode with isolation off', 
   assert.deepEqual(Object.keys(settings), ['worktree', 'env', 'permissions', 'hooks']);
   // docs/adr/2026-12-22-1055-an-orchestrators-command-goes-to-the-background-at-15-seconds.md
   assert.deepEqual(settings.env, { BASH_DEFAULT_TIMEOUT_MS: '15000', BASH_MAX_TIMEOUT_MS: '15000' });
-  assert.deepEqual([settings.worktree, settings.permissions, Object.keys(settings.hooks)], [{ bgIsolation: 'none' }, { denyInsteadOfPrompting: true, allow: ['Bash(kickflip doctor)'], deny: ['Workflow'] }, ['PermissionDenied', 'Stop']]);
+  assert.deepEqual([settings.worktree, settings.permissions, Object.keys(settings.hooks)], [{ bgIsolation: 'none' }, { denyInsteadOfPrompting: true, allow: ['Bash(kickflip doctor)'], deny: ['Workflow'] }, ['PreToolUse', 'PermissionDenied', 'Stop']]);
   const [{ matcher: deniedMatcher, hooks: [denied, ...moreDenied] }] = settings.hooks.PermissionDenied;
   assert.deepEqual([deniedMatcher, denied.type, moreDenied], ['*', 'command', []]);
   assert.equal(denied.command, `"${nodeBin()}" "${path.join(SKILL, 'hub', 'permission-denied-hook.mjs')}"`);
