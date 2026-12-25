@@ -8,7 +8,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { editJSON, readJSON } from './files.mjs';
 import { fail, needSite, text } from './checks.mjs';
-import { appendThreadLine, loadItem, readOwner, readThreadLog, threadFile } from './cards.mjs';
+import { appendThreadLine, loadToChange, readOwner, readThreadLog, threadFile } from './cards.mjs';
 import { appendNotes, noteStamp } from './questions.mjs';
 import { PROTOTYPE_LINE } from './prototype-rounds.mjs';
 
@@ -40,7 +40,7 @@ export async function addPrototype(site, { topic, title, card, options = [] }) {
   const parsed = options.map(prototypeOption);
   const twice = parsed.find((o, i) => parsed.findIndex((u) => u.key === o.key) !== i);
   if (twice) fail(`--option ${twice.key} is given twice`);
-  if (card !== undefined) await loadItem(site, card);
+  if (card !== undefined) await loadToChange(site, card);
   if (await fs.stat(path.join(site, 'public', `prototype-${topic}.html`)).then(() => true, () => false)) {
     fail(`public/prototype-${topic}.html is a hand-written page that questions may link; pick another topic`);
   }
@@ -129,7 +129,7 @@ export async function checkPageLinked(site, q, name) {
 /** @param {string} site @param {string} key @param {{topic: string, follows?: string}} shown @param {(site: string, topic: string) => Promise<void>} [renderCheck] */
 export async function showPrototype(site, key, { topic, follows }, renderCheck = async () => {}) {
   needSite(site);
-  await loadItem(site, key);
+  await loadToChange(site, key);
   const list = await readPrototypes(site);
   const record = list.find((p) => p.topic === topic) || fail(`no prototype "${topic}" is recorded`);
   if (record.card !== key) fail(`prototype ${topic} is recorded for ${record.card ?? 'no task'}, not ${key}; record it with prototype add ${topic} --card ${key}`);

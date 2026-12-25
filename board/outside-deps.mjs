@@ -4,9 +4,10 @@
 import fs from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
-import { appendStatus, blockEnded, blockerList, cardName, loadItem, parseKey, shownCard } from './cards.mjs';
+import { appendStatus, blockEnded, blockerList, cardName, parseKey, shownCard } from './cards.mjs';
 import { BoardError, fail } from './checks.mjs';
 import { outside, outsideLink, parseDep } from './deps.mjs';
+import { readItem } from './done-archive.mjs';
 import { editItem } from './edit-item.mjs';
 import { itemSources, readJSON, sitesDir } from './files.mjs';
 import { taskRef, tasksDrawn } from './task-ref.mjs';
@@ -57,7 +58,7 @@ export async function taskEnd(site, dep) {
   if (site && samePath(other, site)) fail(`--blocked-by ${dep.name} names this board; pass ${dep.key}`);
   const card = await shownCard(other, dep.key).catch((e) => { if (e instanceof BoardError) fail(`--blocked-by ${dep.name}: ${e.message}`); throw e; });
   if (!card.finished) return null;
-  const { item } = await loadItem(other, dep.key);
+  const { item } = await readItem(other, dep.key);
   return { at: new Date().toISOString(), how: landedAt(item) ? 'done' : 'closed' };
 }
 // Whether a closed card landed: a land's commit or a merged PR.

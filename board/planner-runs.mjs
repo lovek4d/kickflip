@@ -4,7 +4,7 @@
 // stop.mjs stopAgent.
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { appendStatus, loadItem, parseKey, readThreadLog, shownCard, threadFile } from './cards.mjs';
+import { appendStatus, loadToChange, parseKey, readThreadLog, shownCard, threadFile } from './cards.mjs';
 import { ANSWER, beside, besideAgent, inPhaseOf, inQueue, kindNow, plans, READER, REPORT, RESEARCH, rowOf, SKILL, VISUAL } from './agent-kinds.mjs';
 import { editRecord } from './edit-item.mjs';
 import { itemSources, readJSON } from './files.mjs';
@@ -46,7 +46,7 @@ export async function startPlanner(site, key, kind, kept = null) {
 // inQueue). → {key, kind, model, agent, brief, skill?, ...its ask or asks}, or null while another in its queue runs on the
 // card; a card with no such brief is refused.
 export async function startBeside(site, key, kind, skill = false) {
-  const { source } = await loadItem(site, key);
+  const { source } = await loadToChange(site, key);
   const records = await Promise.all((await builderFiles(source.dir, parseKey(key).id)).map((f) => readRecord(f)));
   if (records.some((r) => r?.started && !r.done && inQueue({ kind: r.kind, skill: r.brief?.skill }, kind, skill))) return null;
   const waiting = await briefOn(site, key, kind, skill) ?? await noBrief(site, key, kind);
@@ -60,7 +60,7 @@ export const startVisual = (site, key) => startBeside(site, key, VISUAL);
 // The runs beside the card's work that a Block stopped (runs.mjs closeBuilders held) end their hold: each one's brief goes
 // back on the card, for the board to launch it again.
 export async function restoreHeldBeside(site, key) {
-  const { source } = await loadItem(site, key);
+  const { source } = await loadToChange(site, key);
   for (const file of await builderFiles(source.dir, parseKey(key).id)) {
     const record = await readRecord(file);
     if (!record?.hold_stopped || !beside(record)) continue;
@@ -116,7 +116,7 @@ export async function stopPlanner(site, key, flags) {
   if (skill) return record.done || await skillAnswered(site, key, record) ? { file, lines: [] } : unasked();
   const posted = async (kinds) => record?.started && !record.done && (kind === READER ? Boolean(record.report) : await postedSince(site, key, record.started, kinds));
   if (record && beside(record)) return kind === READER && !record.done && !await posted([REPORT]) ? unasked() : { file, lines: [] };
-  const { item } = await loadItem(site, key);
+  const { item } = await loadToChange(site, key);
   const { phase, gates } = item;
   if (!inPhaseOf(kind, { lane: item.lane, storedPhase: phase })) return { file, lines: [] };
   const open = await hasOpenQuestion(site, key);

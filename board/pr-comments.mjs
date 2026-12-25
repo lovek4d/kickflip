@@ -10,7 +10,7 @@ import { fetchPR, reportOf, githubLogin, postToPR, CLAUDE_MARK, signed, marked, 
 import { githubSignOffLine } from '../hub/slack.mjs';
 import { cardPRs, hasPR, parsePRRef, prComments, prNames, prRefOf } from '../shared/card-prs.mjs';
 import { onlyRebased } from './runs.mjs';
-import { loadItem, appendStatus, readThreadLog, threadFile } from './cards.mjs';
+import { loadToChange, appendStatus, readThreadLog, threadFile } from './cards.mjs';
 import { readItem } from './done-archive.mjs';
 
 // → one report per PR on the card, in its order, each naming its repo.
@@ -132,7 +132,7 @@ export function waitingOn(item, id) {
 export async function skipPRComment(site, key, id, why) {
   needSite(site);
   const reason = text(why, '--why').trim();
-  const { comment, finding } = waitingOn((await loadItem(site, key)).item, id)
+  const { comment, finding } = waitingOn((await loadToChange(site, key)).item, id)
     || fail(`no PR comment ${id} waits on ${key}: pr skip takes the id of a comment its waits name`);
   await clearPRComment(site, key, comment, 'pr-comment-skipped', { who: comment.who, why: reason }, (finding || comment).url, finding && [finding]);
   return { lines: [`skipped ${comment.who}'s PR comment ${id} on ${key}`] };
@@ -149,7 +149,7 @@ export async function fixPRComment(site, key, id, { verb, commit }) {
   needSite(site);
   if (!FIX_VERBS.includes(verb)) fail(`--verb is removed, fixed or added, not "${verb}"`);
   if (!/^[0-9a-f]{7,40}$/i.test(commit)) fail(`--commit takes a commit's sha, 7 to 40 hex digits, not "${commit}"`);
-  const { itemFile, item } = await loadItem(site, key);
+  const { itemFile, item } = await loadToChange(site, key);
   const { comment, finding } = waitingOn(item, id)
     || fail(`no PR comment ${id} waits on ${key}: pr fixed takes the id of a comment its waits name`);
   const { findings = [] } = comment;
@@ -174,7 +174,7 @@ export async function fixPRComment(site, key, id, { verb, commit }) {
 // skipped. Refused when no PR is left to ask. → {lines}
 export async function askRereview(site, key) {
   needSite(site);
-  const { itemFile, item } = await loadItem(site, key);
+  const { itemFile, item } = await loadToChange(site, key);
   if (!hasPR(item)) fail(`${key} has no PR`);
   const repo = boardRepoOf(site, itemFile);
   const login = settingsOf(await boardConfig(site)).github_login;

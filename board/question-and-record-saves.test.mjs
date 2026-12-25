@@ -11,7 +11,7 @@ import { passNews } from './builder-news.mjs';
 import { at, lines, newsOf, onHome, question, read, site, wave, write } from './board-fixture.mjs';
 import { fileAsks } from './asks.mjs';
 import { dropPause, dropRerun, resumePaused } from './build-resume.mjs';
-import { archiveCards, loadItem } from './cards.mjs';
+import { archiveCards, loadToChange } from './cards.mjs';
 import { editOwner } from './edit-item.mjs';
 import { requestHelper, waitHelper } from './helpers.mjs';
 import { addCall } from './judgment-calls.mjs';
@@ -137,7 +137,7 @@ test('a question added as a Done task leaves the board or comes back is kept', a
   await beside(() => archiveCards(orch(), [{ key: 'w/D1', closed_at: TS }]));
   assert.deepEqual(read(ownerJSON()).items.map((q) => q.id), ['q-new']);
   asked();
-  await beside(() => loadItem(orch(), 'w/D1'));
+  await beside(() => loadToChange(orch(), 'w/D1'));
   assert.deepEqual(read(ownerJSON()).items.map((q) => q.id).sort(), ['q-new', 'q-old']);
 });
 

@@ -2,8 +2,9 @@
 // chose to keep both ([The board lists the older tasks a new one may replace, at filing and each night](../docs/adr/2026-12-25-1640-the-board-lists-the-older-tasks-a-new-one-may-replace.md)).
 import { actorNow } from './actor.mjs';
 import { allowed } from './autonomous.mjs';
-import { appendMessage, cardName, loadItem, readArchive, refuseUnreadEdit, setItem } from './cards.mjs';
+import { appendMessage, cardName, loadToChange, readArchive, refuseUnreadEdit, setItem } from './cards.mjs';
 import { fail, needSite, text } from './checks.mjs';
+import { readItem } from './done-archive.mjs';
 import { editItem } from './edit-item.mjs';
 import { refuseCloseWhileAsking } from './questions.mjs';
 import { closeRefusal, saySwitchClosed } from './switch-close.mjs';
@@ -14,7 +15,7 @@ import { offerDone } from './todo-phase.mjs';
 async function otherTask(site, key, other) {
   if (other === key) fail(`--with names the other task, not ${key} itself`);
   const archived = (await readArchive(site)).find((a) => a.key === other);
-  const { title } = archived ? archived.item : (await loadItem(site, other)).item;
+  const { title } = archived ? archived.item : (await readItem(site, other)).item;
   return { title, archived: Boolean(archived) };
 }
 
@@ -26,7 +27,7 @@ export async function replaceItem(site, old, { by, why, refs, replyOn }, options
   needSite(site);
   if (actorNow().role !== 'orchestrator') fail('only the orchestrator runs item replace');
   const reason = text(why, '--text');
-  if ((await loadItem(site, old)).item.lane === 'done') fail(`${await cardName(site, old)} is already Done`);
+  if ((await loadToChange(site, old)).item.lane === 'done') fail(`${await cardName(site, old)} is already Done`);
   const { title, archived } = await otherTask(site, old, by);
   await refuseUnreadEdit(site, old);
   await refuseCloseWhileAsking(site, old);

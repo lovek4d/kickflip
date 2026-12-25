@@ -5,9 +5,10 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { ticketWords, cardIdOf } from '../tickets/tickets.mjs';
 import { askedBy, authorOf } from './ask-from.mjs';
-import { askWordsOf, boardSource, loadItem } from './cards.mjs';
+import { askWordsOf, boardSource } from './cards.mjs';
 import { nextTaskId } from './next-task-id.mjs';
 import { fail } from './checks.mjs';
+import { readItem } from './done-archive.mjs';
 import { outsideOf } from './domain.mjs';
 import { editJSON, readEvents } from './files.mjs';
 import { askedOriginal, ledNotes, quoted } from './lead-notes.mjs';
@@ -44,7 +45,7 @@ export async function askSourceOf(site, eventId) {
 // came from.
 /** @param {string} site @param {{ key: string, split?: boolean }} from */
 async function taskOriginal(site, { key, split }) {
-  const { source, item } = await loadItem(site, key);
+  const { source, item } = await readItem(site, key);
   const ask = item.from_ask && await askSourceOf(site, item.from_ask);
   const under = ask ? quoted(askedOriginal(ask)) : item.plan && await carriedQuote(await planPath(source.dir, item.plan, { missingOk: true }));
   return `${split ? 'Split from' : 'From'} ${key}: ${item.title}${under ? `\n\n${under}` : ''}`;

@@ -19,7 +19,7 @@ import { ghSync, limitWords } from '../shared/gh.mjs';
 import { BoardError, nothingToLand } from './checks.mjs';
 import { landRetry, saysSame, withUnpushed } from './hub-lines.mjs';
 import { routeRecord } from '../hub/routes.mjs';
-import { readThreadLog, threadFile, readAskLinks, askCardOf, messageText, cardName, shownCard, loadItem, heldMerge, appendStatus, appendWaitOver, setItem, appendMessage, builderModel, cardTitleOf, boardSource, commitRefs, refuseCites, openKeys, parseKey, depCards } from './cards.mjs';
+import { readThreadLog, threadFile, readAskLinks, askCardOf, messageText, cardName, shownCard, loadToChange, heldMerge, appendStatus, appendWaitOver, setItem, appendMessage, builderModel, cardTitleOf, boardSource, commitRefs, refuseCites, openKeys, parseKey, depCards } from './cards.mjs';
 import { checkClose, hasOpenQuestion } from './questions.mjs';
 import { editJSON, readJSON } from './files.mjs';
 import { editRecord } from './edit-item.mjs';
@@ -61,7 +61,7 @@ const said = (text) => (typeof text === 'string' && text.trim() ? text.trim() : 
 // (the card's rebase_run) typechecks the apps it touched first (typecheck-apps.mjs): those of every file that differs
 // from where the PR's branch, as origin has it, left the base, so what the base brought in counts as well as the PR's own.
 async function buildTests(site, key, { dir, branch, on, tests = repoRun({ site, base: on }) }) {
-  if (!(await loadItem(site, key)).item.rebase_run) return tests;
+  if (!(await loadToChange(site, key)).item.rebase_run) return tests;
   const since = git(dir, 'merge-base', `refs/remotes/origin/${branch}`, on);
   if (!since.ok) fail(`can't tell what the rebase of ${branch} touched: ${since.err}`);
   return typecheckedRun(tests, { since: since.out, on });
@@ -71,7 +71,7 @@ async function buildTests(site, key, { dir, branch, on, tests = repoRun({ site, 
 const askOf = async (site, key) => ({ site, key, first: await isBumped(site, key), blocked: Boolean(blockWordsOf(await shownCard(site, key))) });
 
 // The file that holds the card, which the test gate watches for a card that no longer wants its build.
-const itemFileOf = async (site, key) => (await loadItem(site, key)).source.file;
+const itemFileOf = async (site, key) => (await loadToChange(site, key)).source.file;
 
 // [A hand-back runs the change's own tests and the repo checks](../docs/adr/2026-12-22-0515-a-hand-back-runs-the-changes-own-tests-and-the-repo-checks.md)
 // The tests between a build and the orchestrator, which the board runs on a build its builder handed off (build-check.mjs
@@ -99,7 +99,7 @@ export async function testHandBack(site, key, check) {
   const lost = check ? async () => (await check.holds() ? null : 'changed') : await pushLost(site, key);
   const whileHeld = (write) => async (...line) => { if (!await lost()) await write(...line); };
   const report = { start: whileHeld(say.start), update: whileHeld(say.update), end: whileHeld(say.end) };
-  const rebasing = Boolean((await loadItem(site, key)).item.rebase_run);
+  const rebasing = Boolean((await loadToChange(site, key)).item.rebase_run);
   const whole = rebasing || fs.existsSync(scriptFileOf(site, 'test', tree.path));
   const runTests = whole ? await buildTests(site, key, { dir: tree.path, branch: tree.branch, on }) : repoRun({ site, base: on, nodeRun: checksRun(on) });
   const ask = await askOf(site, key);
@@ -223,12 +223,12 @@ export async function finishCard(site, key, { text, closing, ownerStep, check, r
   // The joined land landed the card when it recorded a new landed commit (setItem --landed, with the card's release on a
   // release): a card its owner step or release holds in In Review isn't landed again, and a reopened card's build,
   // whose landed commit is still its earlier land's, lands.
-  const landedBefore = (await loadItem(site, key)).item.landed_sha;
+  const landedBefore = (await loadToChange(site, key)).item.landed_sha;
   const landing = () => landCard(site, key, { tree: { ...tree, title }, ref, base, remote, text, closing, closedBy, ownerStep, check, lockWait, callsVerified, lastCheck, tests })
     .catch(async (e) => { await landTries(site, key).over(landEndOf(e)); throw e; });
   const ran = await landingAlone(ref, () => refusable(landing), { merge });
   if (!ran.joined) return ran;
-  if ((await loadItem(site, key)).item.landed_sha !== landedBefore) return { said: 'landed by the land it joined', lines: [] };
+  if ((await loadToChange(site, key)).item.landed_sha !== landedBefore) return { said: 'landed by the land it joined', lines: [] };
   return finishCard(site, key, { text, closing, ownerStep, check, repo: given, dir, lockWait, merge, title, resume, news, tests, closedBy });
 }
 
@@ -315,7 +315,7 @@ async function coverOrFile(site, key, files, base, asking, { block = false } = {
   }
   const uncovered = files.filter((f) => !covered.has(f));
   const filed = uncovered.length ? (await askItem(site, parseKey(key).file, { text: asking(uncovered), by: 'land', source: key, ...(block ? { before: key } : {}) })).key : null;
-  const asked = filed && (await loadItem(site, filed)).item.from_ask;
+  const asked = filed && (await loadToChange(site, filed)).item.from_ask;
   await editJSON(mainFixesFile(site), (fixes) => {
     for (const ask of ended) delete fixes[ask];
     if (asked) fixes[asked] = { base, files: uncovered };
@@ -348,7 +348,7 @@ async function waitOnMainFix(site, key, { files, log, base, text }) {
   const { covering, filed } = await mainFix(site, key, files, base, (fails) => `${base} fails ${fails.join(', ')}, so ${ref}'s verified land waits on its fix. ${makePass(fails, base)}${log ? ` Full test output: ${log}` : ''}`, { block: true });
   const lines = [];
   const { file: slug } = parseKey(key);
-  const { item } = await loadItem(site, key);
+  const { item } = await loadToChange(site, key);
   const deps = [...covering.keys()].filter((fix) => !depCards(slug, item.deps).includes(fix));
   if (deps.length) lines.push(...(await setItem(site, key, { gainDeps: deps.map((fix) => (parseKey(fix).file === slug ? parseKey(fix).id : fix)) })).lines);
   await setItem(site, key, { handBack: true });
@@ -374,7 +374,7 @@ function syncBase({ dir: repo, branch }, base) {
 async function landCard(site, key, { tree, ref, base, remote, text, closing, closedBy, ownerStep, check, lockWait, callsVerified, lastCheck, tests }) {
   const inItsWords = (write) => (closedBy ? asActor(closedBy, write) : write());
   // Auto merge lands only a task that had its Start (go-ahead.mjs); any other waits for the owner's Merge.
-  const { item } = await loadItem(site, key);
+  const { item } = await loadToChange(site, key);
   const go = Boolean(item.merge_ready?.tapped) || (Boolean(item.go_ahead) && await allowed(site, 'merge'));
   // docs/adr/2026-11-06-0102-a-block-past-todo-bumps-a-build-and-holds-a-land.md
   const blocked = go && blockWordsOf(await shownCard(site, key));
@@ -435,7 +435,7 @@ async function landCard(site, key, { tree, ref, base, remote, text, closing, clo
   if (landed.behind) await appendStatus(site, key, 'folder-behind', { base, folder: tree.lands.folder, onto: tree.lands.branch, ...landed.behind, hub: samePath(tree.lands.folder, skillRepo()) });
   const release = landed.release ? { version: landed.release.version, pkg: landed.release.pkg, untagged: pushes && !permissions.runRelease } : undefined;
   const closed = await inItsWords(() => setItem(site, key, { done: true, landed: landed.commit, landedTree: { path: tree.path, branch: tree.branch, repo: tree.repo }, release, ...(closing ? { closing } : { text }), ownerStep, check }));
-  const { owner_step: step } = (await loadItem(site, key)).item;
+  const { owner_step: step } = (await loadToChange(site, key)).item;
   return {
     said: release ? `landed; waits until release ${release.version} is published`
       : step ? `landed; waits on the owner step "${step}"` : 'landed and done',
@@ -503,7 +503,7 @@ async function afterPush(site, key, repo, base, { release, commit, fastForwarded
   const github = boardRepo(boardAt(site).route).github;
   if (github) {
     const subject = git(repo, 'log', '-1', '--format=%s', commit).out;
-    const posted = await commentTicket(await boardSource(site), (await loadItem(site, key)).item, { lead: `Landed on ${base}`, title: subject, url: `https://github.com/${github}/commit/${commit}` }, { repo: github });
+    const posted = await commentTicket(await boardSource(site), (await loadToChange(site, key)).item, { lead: `Landed on ${base}`, title: subject, url: `https://github.com/${github}/commit/${commit}` }, { repo: github });
     if (posted) lines.push(wordsOf((await appendStatus(site, key, posted.kind, posted.inputs)).line));
   }
   // One line on the task for the push: whether this land fast-forwarded base, the unpushed commits it took along, and a
@@ -622,7 +622,7 @@ async function sendForReview(site, key, { path: dir, repo, branch, base, title: 
   await dropPRBody(site, key);
   // The PR is announced on the card's ticket once, when this finish opened it, not when it found one already open.
   if (created.status === 0) {
-    const { item } = await loadItem(site, key);
+    const { item } = await loadToChange(site, key);
     const posted = await commentTicket(await boardSource(site), item, { lead: 'PR opened', title, url: `https://github.com/${github}/pull/${number}` }, { repo: github });
     if (posted) set.lines.push(wordsOf((await appendStatus(site, key, posted.kind, posted.inputs)).line));
   }

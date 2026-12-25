@@ -1,7 +1,7 @@
 // [With Auto start off, only the owner's tap starts a task](../docs/adr/2026-12-25-0630-with-auto-start-off-only-the-owners-tap-starts-a-task.md)
 // `item implement <key>`: the orchestrator stages a task it judges ready, as the owner's Start tap does, while the owner
 // has Auto start on. It leaves the owner's open questions for them, and a Start they cancelled (go-ahead.mjs).
-import { appendRecord, appendStatus, cardName, loadItem } from './cards.mjs';
+import { appendRecord, appendStatus, cardName, loadToChange } from './cards.mjs';
 import { hadImplement, hasOpenQuestion, stageImplement } from './questions.mjs';
 import { clearStall } from './runs.mjs';
 import { stopAgents } from './headless.mjs';
@@ -9,7 +9,7 @@ import { allowed } from './autonomous.mjs';
 import { BoardError } from './checks.mjs';
 
 export async function implementItem(site, key) {
-  const { item } = await loadItem(site, key);
+  const { item } = await loadToChange(site, key);
   const name = await cardName(site, key);
   const had = hadImplement(item);
   if (had) throw new BoardError(`${name} is already ${had}, so it owes no Start`);

@@ -5,8 +5,9 @@ import { SUMMARY_HINT } from './agent-briefs.mjs';
 import { ownsBuild, plans, REBASE_LABEL } from './agent-kinds.mjs';
 import { buildersCommands } from './brief-commands.mjs';
 import { fail } from './checks.mjs';
-import { appendStatus, cardName, commitRefs, loadItem, parseKey, refuseCites, setItem } from './cards.mjs';
+import { appendStatus, cardName, commitRefs, parseKey, refuseCites, setItem } from './cards.mjs';
 import { subjectFault, withTicket } from './commit-message.mjs';
+import { readItem } from './done-archive.mjs';
 import { LANDER } from './domain.mjs';
 import { editRecord } from './edit-item.mjs';
 import { git } from './git.mjs';
@@ -82,7 +83,7 @@ export const handedBack = (next) => `handed back: Next "${next}"`;
 // [A read finds an archived task where it lies](../docs/adr/2026-12-25-1610-a-read-finds-an-archived-task-where-it-lies.md)
 // A hand-back on a card already in Done closes its records and sets no Next, which would show the finished card as open
 // (domain.mjs nextLeft): its thread says it came late, and its calls stay on the run's record. → {lines}
-const isClosed = async (site, key) => (await loadItem(site, key)).item.lane === 'done';
+const isClosed = async (site, key) => (await readItem(site, key)).item.lane === 'done';
 async function handBackLate(site, key) {
   const set = await setItem(site, key, { handBack: true });
   const { line } = await appendStatus(site, key, 'late-hand-back');

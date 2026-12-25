@@ -3,7 +3,7 @@
 // docs/adr/2026-11-04-2308-an-owner-step-can-carry-a-code-check.md
 import { checkText, parseCheck } from '../shared/owner-check.mjs';
 import { appendEvent } from '../hub/boards.mjs';
-import { appendStatus, loadItem, setItem } from './cards.mjs';
+import { appendStatus, loadToChange, setItem } from './cards.mjs';
 import { fail } from './checks.mjs';
 import { editItem } from './edit-item.mjs';
 
@@ -16,7 +16,7 @@ export function checkSpec(value) {
 // what the check found. check is the check the poll ran; a card whose step or check changed since is left alone.
 // → the item set result, or null.
 export async function passOwnerCheck(site, key, check, found) {
-  const { item } = await loadItem(site, key);
+  const { item } = await loadToChange(site, key);
   if (!item.owner_step || item.owner_check?.check !== check) return null;
   return setItem(site, key, { done: true, force: true, ownerDone: true, closing: ['check-passed', { found }] });
 }

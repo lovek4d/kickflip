@@ -1,7 +1,8 @@
 // The board server's pushes about its tasks, bells and reminders, and the summary the orchestrator writes for a bell.
 import path from 'node:path';
-import { endReminder, loadItem } from './cards.mjs';
+import { endReminder } from './cards.mjs';
 import { fail } from './checks.mjs';
+import { readItem } from './done-archive.mjs';
 import { itemRefs, pushTag, refsIn } from './domain.mjs';
 import { editItem } from './edit-item.mjs';
 import { readJSON, replaceJSON } from './files.mjs';
@@ -11,7 +12,7 @@ import { withdraw } from '../hub/push.mjs';
 const stagesFile = (site) => path.join(site, 'data', 'bell-stages.json');
 export const readBellStages = (site) => readJSON(stagesFile(site), {});
 
-export const hasBell = async (site, key) => Boolean((await loadItem(site, key)).item.bell);
+export const hasBell = async (site, key) => Boolean((await readItem(site, key)).item.bell);
 // Keeps text as task key's next bell push, in place of one not sent yet. → whether it has a bell to push it
 export const keepSummary = (site, key, text) => editItem(site, key, (item) => {
   if (!item.bell) return false;

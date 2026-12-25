@@ -7,7 +7,7 @@ import { actorNow } from './actor.mjs';
 import { ANSWER, PAST_READERS, READER, REPORT, VISUAL } from './agent-kinds.mjs';
 import { agentName } from './agent-names.mjs';
 import { fail, needSite, pageUrl, text } from './checks.mjs';
-import { appendThreadLine, cardName, loadItem, parseKey, readThreadLog, refuseLocalPaths, refuseQuestionIds, refuseUnborn, threadFile } from './cards.mjs';
+import { appendThreadLine, cardName, loadToChange, parseKey, readThreadLog, refuseLocalPaths, refuseQuestionIds, refuseUnborn, threadFile } from './cards.mjs';
 import { editRecord } from './edit-item.mjs';
 import { runNotesDir } from './run-notes.mjs';
 import { builderFile, readRecord } from './runs.mjs';
@@ -29,7 +29,7 @@ export async function addVisual(site, key, { file, title, replaces }, readsCheck
   const html = await fs.readFile(path.resolve(file), 'utf8').catch(() => fail(`--file ${file} can't be read`));
   if (!html.trim()) fail(`--file ${file} is empty`);
   await readsCheck(site, path.resolve(file));
-  await loadItem(site, key);
+  await loadToChange(site, key);
   const { id } = parseKey(key);
   const dir = path.join(site, 'public', 'visuals', id);
   await fs.mkdir(dir, { recursive: true });

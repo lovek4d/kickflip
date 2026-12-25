@@ -1,5 +1,5 @@
 // The edits (files.mjs editJSON) of a stored task, a run's record and the board's questions.
-import { loadItem, ownerFile, parseKey } from './cards.mjs';
+import { loadToChange, ownerFile, parseKey } from './cards.mjs';
 import { fail } from './checks.mjs';
 import { editJSON } from './files.mjs';
 
@@ -9,7 +9,7 @@ import { editJSON } from './files.mjs';
 // edit(item) changes the item at key as the file holds it now; one that has left the file is refused. → edit's answer
 /** @param {string} site @param {string} key @param {(item: any) => any} edit */
 export async function editItem(site, key, edit) {
-  const { source } = await loadItem(site, key);
+  const { source } = await loadToChange(site, key);
   const { id } = parseKey(key);
   return editJSON(source.file, (itemFile) => edit(itemFile.items.find((it) => it.id === id) || fail(`item file "${source.slug}" has no item "${id}"`)));
 }

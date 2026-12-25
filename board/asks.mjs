@@ -32,7 +32,8 @@ import { fileTicket } from '../tickets/tickets.mjs';
 import { setDeps } from './blockers.mjs';
 import { dropCard } from './drop-card.mjs';
 import { editItem, editOwner } from './edit-item.mjs';
-import { boardSource,appendThreadLine, readThreadLog, threadFile, readOwner, parseKey, loadItemFile, loadItem, readAgents, replyFilesOf, appendStatus, appendMessage, messageText, askLinksFile, readAskLinks, editAskLinks, unlinkAsk, cardName, askCardOf, askTaskOf, checkAsk, placeIn, leftTodo, depKey, askWordsOf, refuseUnplaced, linkedWith, linksOf, postLinkLines, ticketWrite, setItem, blockLines, refuseCites, tagItem, liveTagsNamed } from './cards.mjs';
+import { boardSource,appendThreadLine, readThreadLog, threadFile, readOwner, parseKey, loadItemFile, loadToChange, readAgents, replyFilesOf, appendStatus, appendMessage, messageText, askLinksFile, readAskLinks, editAskLinks, unlinkAsk, cardName, askCardOf, askTaskOf, checkAsk, placeIn, leftTodo, depKey, askWordsOf, refuseUnplaced, linkedWith, linksOf, postLinkLines, ticketWrite, setItem, blockLines, refuseCites, tagItem, liveTagsNamed } from './cards.mjs';
+import { readItem } from './done-archive.mjs';
 import { copyUpload } from './uploads.mjs';
 import { takeFromParent } from './apply-change.mjs';
 import { sureRead } from '../shared/sure-read.mjs';
@@ -94,7 +95,7 @@ export async function writeReply(site, eventId, md, title, notes = [], allowRefs
   // mirror covers, a reply is one more line it copies, so it is exempt.
   const linearMirrored = outside?.source === 'linear' && await mirrorCovers(site, settingsOf(await boardConfig(site)), taskKey);
   // docs/adr/2026-12-10-1915-a-reply-that-cant-post-to-its-outside-thread-is-refused.md
-  if (posts && !linearMirrored && (task?.item || (await loadItem(site, taskKey)).item).lane === 'done') fail(`${taskKey} is Done, so a reply to "${eventId}" can't post to its ${OUTSIDE[outside.source].place}: answer the asker there yourself, or the owner's Reopen opens the task to post again`);
+  if (posts && !linearMirrored && (task?.item || (await loadToChange(site, taskKey)).item).lane === 'done') fail(`${taskKey} is Done, so a reply to "${eventId}" can't post to its ${OUTSIDE[outside.source].place}: answer the asker there yourself, or the owner's Reopen opens the task to post again`);
   if (posts && !linearMirrored && !namesKickflip(event.data?.text)) {
     const slack = outside.source === 'slack';
     fail(`reply posts words back to ${OUTSIDE[outside.source].name} only for a message that names kickflip; ${outside.by ? `${outside.by}'s` : "the owner's message"} names none: act on it and ${slack ? `mark it with reply ${eventId} --no-reply` : 'answer it with a thread line'} instead`);
@@ -122,7 +123,7 @@ export async function writeReply(site, eventId, md, title, notes = [], allowRefs
 // docs/adr/2026-11-24-2300-every-slack-message-on-a-task-waits-on-a-reply.md
 // reply <eventId> --no-reply: a Slack message on a task that needs no words (a thanks) is marked on its card's no_reply
 // {<event id>: when}, which ends its slack wait as a reply would, posting nothing. Refuses any other message, one
-// already replied to and one on a Done task, which owes nothing. → {file, lines}
+// already replied to and one on a Done task. → {file, lines}
 export async function markNoReply(site, eventId) {
   needSite(site);
   domId(eventId, 'the event id');
@@ -136,7 +137,7 @@ export async function markNoReply(site, eventId) {
     if (item.lane === 'done') fail(`${key} is Done, so its Slack messages owe nothing`);
     item.no_reply = { ...item.no_reply, [eventId]: new Date().toISOString() };
   });
-  return { file: (await loadItem(site, key)).source.file, lines: [], key };
+  return { file: (await loadToChange(site, key)).source.file, lines: [], key };
 }
 
 // Whether the card an ask became is still New or Triaging: nothing has sorted or started it.
@@ -152,8 +153,8 @@ function askTitle(ask, events) {
   return askText(ask, events).split('\n')[0].trim() || (ask.data?.files || []).map((f) => f?.name).filter(Boolean).join(', ') || (ask.data?.skill ? `/${ask.data.skill}` : 'Ask');
 }
 
-// Files ask eventId as a T-<n> card (create-item.mjs createItem) in the board's first item file, with no thread line (its thread opens
-// with the ask). The board server runs it as an ask arrives, with pending, the ask event it is about to write, filed
+// Files ask eventId as a T-<n> card (create-item.mjs createItem) in the board's first item file, with no thread line.
+// The board server runs it as an ask arrives, with pending, the ask event it is about to write, filed
 // first so the watcher's line names its card. → its key, or null when the ask already has a card or isn't New: deleted,
 // moved, folded or answered (askNotNew). One ask-item.mjs askItem wrote goes in the item file it names, with its links.
 export const fileAsk = (site, eventId, pending, options) => ticketWrite(site, async () => {
@@ -174,7 +175,7 @@ export const fileAsk = (site, eventId, pending, options) => ticketWrite(site, as
 // deps, a dep in the card's own item file by its id alone.
 async function askLinks(site, item, slug, links = {}) {
   if (links.parent) item.parent = links.parent;
-  if (links.via === 'split') takeFromParent(item, (await loadItem(site, links.parent)).item);
+  if (links.via === 'split') takeFromParent(item, (await readItem(site, links.parent)).item);
   if (links.related?.length) item.related = links.related;
   if (links.deps?.length) setDeps(item, slug, { list: links.deps.map((k) => (parseKey(k).file === slug ? parseKey(k).id : k)), ended: {} });
 }
@@ -182,14 +183,14 @@ async function askLinks(site, item, slug, links = {}) {
 // for a Related to line on another card, held while the card is New. The card an ask was filed from (ask-from.mjs
 // filedFromOf) reads Filed in place of Related to, as the new card's own line is drawn from its ask.
 async function postAskLinks(site, key, { links = {}, asked } = {}, options) {
-  const { item } = await loadItem(site, key);
+  const { item } = await loadToChange(site, key);
   await blockLines(site, key, links.before || [], item.deps || [], options);
   await postLinkLines(site, key, { related: new Set(), parent: null }, await linksOf(site, key), { spunOut: true, held: !item.phase && inIntake(item), filed: filedFromOf(asked) });
 }
 
 // The item file an ask's card goes in, {source, itemFile}: the one named slug, else the first there is; a file-items
 // board starts its one file.
-// A board over ~/.claude/waves with no item file yet has nowhere to file it, and filing never makes one, so the ask is refused.
+// A board over ~/.claude/waves with no item file has nowhere to file it, so the ask is refused.
 export async function askFile(site, slug) {
   const sources = await itemSources(site);
   for (const source of sources.filter((s) => slug === undefined || s.slug === slug)) {
@@ -328,7 +329,7 @@ export async function refuseFiled(site, eventId, key) {
 }
 export async function answerCard(site, key, md, title, { implement, close, refs, images } = /** @type {any} */ ({})) {
   needSite(site);
-  const { source, itemFile, item } = await loadItem(site, key);
+  const { source, itemFile, item } = await loadToChange(site, key);
   // A reply by task key names no message, so it can't know whether to post to Slack: refused while a Slack message waits,
   // with every unanswered message listed.
   const open = await unansweredOn(site, key, item);
@@ -347,7 +348,7 @@ export async function relateAsk(site, eventId, key, summary, refs, triaged) {
   const known = (await readEvents(site)).some((e) => e.id === eventId && e.kind === 'ask');
   if (!known) fail(`no ask "${eventId}" in this site's data/events.jsonl`);
   await refuseMoved(site, eventId);
-  await loadItem(site, key);
+  await loadToChange(site, key);
   text(summary, '--summary');
   // docs/adr/2026-11-09-1900-every-ask-is-a-task-card-from-the-moment-it-arrives.md: a New card the ask became merges
   // into key: it goes, its thread lines move to the ask's thread, which key's thread shows, and a card-merged line there
@@ -379,7 +380,7 @@ export const inIntake = (item) => (item.from_ask ? stillNew(item) : Boolean(item
 // event id, for the card it became, if it has one.
 export async function refuseInIntake(site, keys) {
   for (const name of keys) {
-    const card = name.includes('/') ? { key: name, ...(await loadItem(site, name)) } : await askCardOf(needSite(site), name);
+    const card = name.includes('/') ? { key: name, ...(await loadToChange(site, name)) } : await askCardOf(needSite(site), name);
     if (!card) continue;
     const { key, item } = card;
     if (inIntake(item)) fail(`${key} is still ${item.phase ? 'Triaging' : 'in New'}: sort it first with item triage ${key} --title "<type>(<scope>): <summary>" --phase ${TRIAGE_PHASES.join('|')} --summary "<your understanding of the task>", or --fold-into <task>; the owner's Start (a Quick build ask) takes item triage ${key} --title with no --phase, which stages it`);
@@ -389,7 +390,7 @@ export async function refuseInIntake(site, keys) {
 // written as its link (docs/adr/2026-12-08-0634-agents-pass-each-pr-issue-or-ticket-as-a-ref-object.md).
 export async function triageItem(site, key, { title, phase, summary, relate, parent, split, deps, ticket, tag, text: said, foldInto, replyOn, refs = [] }, options) {
   needSite(site);
-  const { item } = await loadItem(site, key);
+  const { item } = await loadToChange(site, key);
   if (!inIntake(item)) fail(`${key} is sorted (${item.phase || LANES[item.lane]}), so item triage has nothing to do; change it with item set ${key}`);
   if (said !== undefined) messageText(said);
   if (foldInto !== undefined) {
@@ -463,7 +464,7 @@ const intentOf = (ask) => Object.fromEntries(['request', 'quick'].filter((k) => 
 
 // Sends a New ask to another board in the hub's manifest: there, an `ask` event with the owner's latest text, intent,
 // copies of its uploads and `from {route, title, id}`, which wakes that board's session; here, an ask-moved line in the ask's
-// thread linking to its card there, which says it lives there now (movedLine). Cards the ask became, none of them started, are dropped, leaving
+// thread linking to its card there (movedLine). Cards the ask became, none of them started, are dropped, leaving
 // no Done row (docs/adr/2026-11-09-1900-every-ask-is-a-task-card-from-the-moment-it-arrives.md).
 // note, from handoff, is the sender's words, which the other board quotes under the ask.
 /** @param {string} site @param {string} eventId @param {string} route @param {{note?: string, command?: string}} [options] */
@@ -486,7 +487,7 @@ export async function moveAsk(site, eventId, route, { note, command = 'ask move'
   const link = `/${route}/#selectedCard=${encodeURIComponent(`ask:${id}`)}`;
   await appendStatus(site, `ask:${eventId}`, 'ask-moved', { board: target.title }, { link });
   for (const key of state?.items || []) {
-    const { source, itemFile, item } = await loadItem(site, key);
+    const { source, itemFile, item } = await loadToChange(site, key);
     await ticketWrite(site, () => dropCard(site, { source, item, key }));
   }
   return { file: path.join(target.dir, 'data', 'events.jsonl'), lines: [`moved to ${link}`, ...(state?.items || []).map((k) => `dropped: ${k}`)] };
@@ -532,7 +533,7 @@ export async function passAsk(site, eventId, reason, { boards = listBoards() } =
     lines = ['no board left in the ranking: back on the hub, where Haiku answers it'];
   }
   for (const key of state?.items || []) {
-    const { source, itemFile, item } = await loadItem(site, key);
+    const { source, itemFile, item } = await loadToChange(site, key);
     await ticketWrite(site, () => dropCard(site, { source, item, key }));
   }
   return { file: path.join(site, 'data', 'events.jsonl'), lines: [...lines, ...(state?.items || []).map((k) => `dropped: ${k}`)] };
@@ -566,7 +567,7 @@ export async function askBoard(site, route, question, { from } = {}) {
   const words = text(question, 'ask');
   if (/\n/.test(words)) fail('ask takes one line; ask each question on its own');
   const target = targetBoard(site, route, 'ask', `ask ${route}`);
-  if (from !== undefined) await loadItem(site, from);
+  if (from !== undefined) await loadToChange(site, from);
   const asker = { route: path.basename(site), title: (await boardConfig(site)).title, ...(from !== undefined ? { key: from, ref: await cardName(site, from) } : {}) };
   const id = await appendEvent(target, 'board-ask', { text: words, from: asker });
   await appendLine(boardAsksFile(site), { id, to: route, text: words, ...(from !== undefined ? { key: from } : {}), at: new Date().toISOString() });
@@ -637,7 +638,7 @@ export const noteOf = (note) => (String(note ?? '').trim() ? { note: String(note
 export async function fileTicketFor(site, key, { to, title, body }, options = {}) {
   needSite(site);
   const target = targetBoard(site, to, 'ticket file');
-  await loadItem(site, key);
+  await loadToChange(site, key);
   const words = text(title, 'ticket file --title');
   const source = await boardSource(target.dir) || fail(`/${to} has no ticket source, so there is nowhere to file a ticket; hand it a task with handoff instead`);
   const filed = await fileTicket(source, { title: words, body, repo: target.github }, options).catch((e) => fail(e.message));
@@ -652,7 +653,7 @@ export async function fileTicketFor(site, key, { to, title, body }, options = {}
 async function taskPR(site, ref, key, login) {
   const link = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/([1-9]\d*)\/?$/.exec(String(ref).trim());
   const parsed = link ? { repo: link[1], number: Number(link[2]) } : parsePRRef(ref) || fail(`review post takes the PR's link, owner/repo#n or its number, not "${ref}"`);
-  const { source, itemFile, item } = await loadItem(site, key);
+  const { source, itemFile, item } = await loadToChange(site, key);
   const repo = parsed.repo || boardRepoOf(site, itemFile) || fail('review post needs a board on GitHub for a bare PR number; pass owner/repo#n');
   const asks = new Set([item.from_ask, ...Object.entries(await readAskLinks(site)).filter(([, k]) => k === key).map(([id]) => id)]);
   const said = (await readEvents(site))

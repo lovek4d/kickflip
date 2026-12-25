@@ -11,7 +11,7 @@ import { markNoReply, retitleAskCard } from './asks.mjs';
 import { moveWaiters, rewireWaiters } from './blockers.mjs';
 import { dropFromCards, reviewItem } from './card-reviewers.mjs';
 import { endOutsideDep } from './outside-deps.mjs';
-import { archiveCards, archiveFile, archiveTag, blockEnded, loadItem, markRead, markRelease, moveCard, readArchivedTags, readHidden, readMarks, recordOwnerTap, remindItem, setHidden, tagItem, tapMerge } from './cards.mjs';
+import { archiveCards, archiveFile, archiveTag, blockEnded, loadToChange, markRead, markRelease, moveCard, readArchivedTags, readHidden, readMarks, recordOwnerTap, remindItem, setHidden, tagItem, tapMerge } from './cards.mjs';
 import { dropCard } from './drop-card.mjs';
 import { editItem } from './edit-item.mjs';
 import { rerunTriageTask } from './overnight-triage.mjs';
@@ -170,7 +170,7 @@ test('a task that left its item file while a save waited is refused, and the fil
 test('two tasks archived and dropped as another changes all stay as asked', async (t) => {
   onHome(t);
   write(file(), { title: 'W', items: [{ id: 'A1', title: 'feat: one' }, { id: 'D1', title: 'feat: old', lane: 'done' }, { id: 'T-9', title: 'feat: gone' }] });
-  const gone = await loadItem(orch(), 'w/T-9');
+  const gone = await loadToChange(orch(), 'w/T-9');
   await atOnce(file(), [
     () => archiveCards(orch(), [{ key: 'w/D1', closed_at: TS }]),
     () => dropCard(orch(), { ...gone, key: 'w/T-9' }),
@@ -203,7 +203,7 @@ test('an archived task comes back beside a change to another', async (t) => {
   onHome(t);
   seed({}, { id: 'D1', title: 'feat: old', lane: 'done' });
   await archiveCards(orch(), [{ key: 'w/D1', closed_at: TS }]);
-  await atOnce(file(), [() => loadItem(orch(), 'w/D1'), () => editItem(orch(), KEY, (item) => { item.size = 'small'; })]);
+  await atOnce(file(), [() => loadToChange(orch(), 'w/D1'), () => editItem(orch(), KEY, (item) => { item.size = 'small'; })]);
   assert.deepEqual([stored().size, stored('D1').title], ['small', 'feat: old']);
 });
 

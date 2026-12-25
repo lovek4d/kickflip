@@ -1,6 +1,6 @@
 // docs/adr/2026-11-17-2345-a-board-launched-run-lives-in-one-runs-module.md
 // A run the board launches on a card (CONTEXT.md Builder, Landing, Rebase run, Helper, a planner or visual agent): how
-// it starts, relaunches, stops and finishes, and the four run-state files that track it, all in one module. The
+// it starts, relaunches, stops and finishes, and the four run-state files that track it. The
 // launcher is injected (io.launch, agents.mjs launchAgent's arguments and answer), as startServer({launch}) takes it, so
 // a run's lifecycle runs under a fake launcher with no server.
 //
@@ -34,7 +34,7 @@
 // - launches/<key>~<agent>: the exclusive claim each launch takes before it spawns, holding the agent's pid, so two
 //   servers launch a run once (docs/adr/2026-11-18-2030-a-launch-is-one-exclusive-claim.md).
 // A run's record, agents/<id>.json on its card (a builder, planner, visual agent, reader, helper, lander or rebase
-// run), is in this module too, below the launch passes: opening it at a start, the builder's commands on it (progress,
+// run), is below the launch passes: opening it at a start, the builder's commands on it (progress,
 // calls, asks, summary, done) and closing it, with the card and question writes those make through cards.mjs and
 // questions.mjs (docs/adr/2026-11-17-1137-cards-questions-asks-and-settings-leave-store-mjs.md).
 import { randomUUID } from 'node:crypto';
@@ -87,7 +87,7 @@ import { newestBuild, statusToThread } from './run-lines.mjs';
 export { noteLoggedOut, testReport } from './run-lines.mjs';
 import { BoardError, fail, optional, text } from './checks.mjs';
 import { sureRead } from '../shared/sure-read.mjs';
-import { appendCommand, appendHold, appendRecord, appendStatus, appendThreadLine, blockerNames, cardName, commitRefs, depKey, leftTodo, loadItem, openKeys, parseKey, placeIn, readOwner, readThreadLog, recordOwnerTap, setItem, shownCard, threadFile } from './cards.mjs';
+import { appendCommand, appendHold, appendRecord, appendStatus, appendThreadLine, blockerNames, cardName, commitRefs, depKey, leftTodo, loadToChange, openKeys, parseKey, placeIn, readOwner, readThreadLog, recordOwnerTap, setItem, shownCard, threadFile } from './cards.mjs';
 import { readItem } from './done-archive.mjs';
 import { cardQuestions, clearNext, clearOwnerWait, hasOpenQuestion, resolveAnswered, setNext, stageImplement } from './questions.mjs';
 import { refuseUnready } from './ready-gate.mjs';
@@ -835,7 +835,7 @@ async function startInTurn(site, key, { label, dir, agent, kind, model, eta, wor
   const alongside = beside({ kind: given, beside: besideWork }) || given === HELPER;
   if (agent !== 'main' && !alongside && tapOpen(await readRecord(await builderFile(site, key, dir)))) fail(`the Start tap opened ${key}'s main builder record and no agent has taken it up; run builder start ${key} without --agent first`);
   const takeUp = before?.dispatched && !before.done ? before : null;
-  const was = build && !dir ? (await loadItem(site, key)).item : undefined;
+  const was = build && !dir ? (await loadToChange(site, key)).item : undefined;
   const marking = build && !dir && !(await shownCard(site, key)).finished && was.lane !== 'progress';
   // docs/adr/2026-11-24-0100-a-block-holds-every-transition-and-its-end-moves-the-card-or-opens-a-wait.md: a block holds
   // a build's restart on a card already In Progress, as setItem's start holds its first. The lander, rebase and fix
@@ -975,7 +975,7 @@ export async function startTappedBuild(site, key, worktree, dispatch = 'tap', { 
       return { key, ref: await cardName(site, key), kind: started.kind, ...(started.model ? { model: started.model } : {}), reason: started.reason, worktree: started.worktree };
     } catch (e) {
       // A hold that began since tapRefusals read the gate.
-      const todo = !leftTodo((await loadItem(site, key)).item);
+      const todo = !leftTodo((await loadToChange(site, key)).item);
       if (e.hold && todo) return await leaveReady(site, key, e.message, dispatch, e.hold);
       if (held && todo) await restore(site, key, held);
       throw e;
@@ -1053,7 +1053,7 @@ export const onlyRebased = (item, approved, head) => {
 async function tapRefusals(site, key) {
   const gate = readUsageGate();
   const hold = (await heldOn(gate, site, key, 'claude')) ? pauseReason(gate) : null;
-  const { item } = await loadItem(site, key);
+  const { item } = await loadToChange(site, key);
   if (hold && leftTodo(item)) throw holdError(hold, gate, 'claude');
   const held = item.held ? { held: item.held, pick_up_at: item.pick_up_at, held_at: item.held_at } : null;
   if (held && leftTodo(item)) fail("it's blocked. Unblock it, then tap Start.");
@@ -1155,7 +1155,7 @@ export async function clearStall(site, key) {
 // card-bump has no card-unbump after it and was made after the card last closed, Done or merged, as the board reads a
 // bump (domain.mjs workItem).
 export async function isBumped(site, key) {
-  const { item } = await loadItem(site, key);
+  const { item } = await readItem(site, key);
   const events = await readEvents(site);
   const latest = (kind) => events.filter((e) => e.kind === kind && e.data?.key === key).map((e) => String(e.ts)).sort().pop() || '';
   const bump = latest('card-bump');
@@ -1184,7 +1184,7 @@ export const helperName = (name) => (typeof name === 'string' && /^[a-z][a-z0-9-
 // The worktree the card's build works in, its main record's, else the one the card got on entering In Progress, while
 // it is on disk; null when it has none.
 export async function cardWorktree(site, key) {
-  const { item } = await loadItem(site, key);
+  const { item } = await readItem(site, key);
   const main = await readRecord(await builderFile(site, key));
   return [main?.worktree, item.worktree].find((w) => w?.path && existsSync(w.path)) ?? null;
 }
@@ -1206,7 +1206,7 @@ export async function startHelper(site, key, name, make) {
   const asked = await readRecord(file);
   const requested = (record) => record?.kind === HELPER && !record.started && !record.done;
   if (!requested(asked)) return null;
-  const { item } = await loadItem(site, key);
+  const { item } = await loadToChange(site, key);
   const pick = builderPick({ card: item });
   const forced = readClaudeModel();
   const model = asked.model ?? (forced !== 'auto' ? forced : pick.model ?? 'opus');
@@ -1265,7 +1265,7 @@ export async function clearRefusal(site, key) {
 }
 // `builder pick`: the kind builder start takes for a card's build. → {lines: ["codex: <reason>" or "claude <opus|sonnet>: <reason>"]}
 export async function pickBuilder(site, key) {
-  const { item } = await loadItem(site, key);
+  const { item } = await loadToChange(site, key);
   if (site && item.lane === 'todo') await clearRefusal(site, key);
   const { kind, model, reason } = builderPick({ card: item });
   return { lines: [`${[kind, model].filter(Boolean).join(' ')}: ${reason}`] };
@@ -1286,7 +1286,7 @@ export const keepsTree = async (site, key, dir) => (await recordedWorktree(site,
 // The card's newest session worth resuming, {id, worktree: the path its record keeps}: the newest builder record with
 // both, a past lander's or resumed session's included, so a second land continues the newest one. Null when none has.
 export async function recordedSession(site, key) {
-  const { source } = await loadItem(site, key);
+  const { source } = await readItem(site, key);
   const records = (await Promise.all((await builderFiles(source.dir, parseKey(key).id)).map((f) => readRecord(f)))).filter((r) => sessionIdOf(r?.session) && r.worktree?.path && r.kind !== HELPER);
   const newest = records.sort(byLatestRun).at(-1);
   return newest ? { id: sessionIdOf(newest.session), worktree: newest.worktree.path, log: newest.session.log ?? null } : null;
@@ -1313,7 +1313,7 @@ export async function landingLine(site, key, words = 'rebasing onto main and lan
 
 // Whether `builder verified` has stamped any of the card's records, a lander's carrying the mark of the build it lands.
 export async function isVerified(site, key) {
-  const { source, item } = await loadItem(site, key);
+  const { source, item } = await readItem(site, key);
   return (await Promise.all((await builderFiles(source.dir, item.id)).map((f) => readRecord(f)))).some((r) => r?.verified);
 }
 
@@ -1350,7 +1350,7 @@ export async function verifyCalls(site, key, { dir, agent = 'main', note, title 
 // newest record's worktree path or null, answers: the owner's answer to each deferred ask put to them, [{ask, question,
 // answer}], links: its cardLinks, prototype: its kept prototype answer, gates.prototype, or null}.
 export async function briefFacts(site, key) {
-  const { source, item } = await loadItem(site, key);
+  const { source, item } = await readItem(site, key);
   const said = (q, a) => [(q.options || []).find((o) => o.id === a.choice)?.label, a.note].filter(Boolean).join(': ') || 'answered';
   const answers = (await cardQuestions(site, key)).asked.filter((q) => q.ask && q.answers.length).map((q) => ({ ask: q.ask, question: q.question, answer: said(q, q.answers.at(-1)) }));
   const ref = await cardName(site, key);
@@ -1393,7 +1393,7 @@ export async function relaunchLander(site, key) {
 
 // Whether a build's record on the card is open (started, not done).
 export async function hasOpenRecord(site, key) {
-  const { source, item } = await loadItem(site, key);
+  const { source, item } = await readItem(site, key);
   const records = await Promise.all((await builderFiles(source.dir, item.id)).map((f) => readRecord(f)));
   return records.some((r) => r?.started && !r.done && builds(r));
 }
@@ -1414,7 +1414,7 @@ export async function refuseDetached(site, key, { agent = 'main' }, find) {
 // every call is now verified (handed back and not done, no builder open, its main build's worktree still there); else
 // {waits: [question id]} while the card's questions are open, or {} when verifying finishes it.
 export async function verifiedFinish(site, key) {
-  const { source, item } = await loadItem(site, key);
+  const { source, item } = await loadToChange(site, key);
   if ((await shownCard(site, key)).lane === 'done') return null;
   const records = (await Promise.all((await builderFiles(source.dir, item.id)).map((f) => readRecord(f)))).filter(Boolean);
   if (!handedBackAt(records)) return { held: "the build hasn't handed back; run builder done first" };
@@ -1514,7 +1514,7 @@ export async function closeRecord(site, key, { dir, agent, startId, note, next, 
   const { id } = parseKey(key);
   const fileDir = path.dirname(path.dirname(file));
   const records = await Promise.all((await builderFiles(fileDir, id)).map((f) => (f === file ? { ...record, ...end } : readRecord(f))));
-  const source = dir ? { file: path.join(fileDir, 'wave.json') } : (await loadItem(site, key)).source;
+  const source = dir ? { file: path.join(fileDir, 'wave.json') } : (await loadToChange(site, key)).source;
   const itemIn = (itemFile) => itemFile?.items?.find((it) => it.id === id);
   const item = itemIn(await readJSON(source.file, null));
   // The Next is checked on the item as read, then set by an edit once the record is written.

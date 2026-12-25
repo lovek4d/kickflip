@@ -6,7 +6,8 @@ import { editJSON, remove, replaceJSON } from './files.mjs';
 import { builds, LANDER_AGENT } from './agent-kinds.mjs';
 import { buildersCommands } from './brief-commands.mjs';
 import { fail } from './checks.mjs';
-import { loadItem, shownCard } from './cards.mjs';
+import { shownCard } from './cards.mjs';
+import { readItem } from './done-archive.mjs';
 import { launchLives, pidAlive } from './headless.mjs';
 import { openLand } from './land-state.mjs';
 import { dropNews, markTold, tell, unreadNews } from './run-notes.mjs';
@@ -83,7 +84,7 @@ export async function writeStart(site, file, key, record, { dispatch, resumed, r
 // The card's build record news reaches: the running one (openBuild), else its main build handed back, marked to rerun,
 // closed and stopped, or closed with its land unfinished (land-state.mjs openLand). → {agent, file, record} or null
 export async function newsBuild(site, key) {
-  const { item } = await loadItem(site, key);
+  const { item } = await readItem(site, key);
   if (item.lane !== 'progress') return null;
   const [main, lander] = await buildRecords(site, key);
   if (running(lander) && !running(main)) return lander;

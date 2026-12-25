@@ -15,7 +15,7 @@ import { baseRef, builderRepo } from './worktree.mjs';
 import { git } from './git.mjs';
 import { pidAlive, stopAll } from '../shared/process-tree.mjs';
 import { claimed, claimLaunch, claimOf, release, releaseLaunched as releaseClaim } from '../shared/launch-claim.mjs';
-import { appendHoldEnd, appendStatus, loadItem } from './cards.mjs';
+import { appendHoldEnd, appendStatus, loadToChange } from './cards.mjs';
 import { readBoardRules } from './settings.mjs';
 import { editRecord } from './edit-item.mjs';
 import { editJSON, readJSON } from './files.mjs';
@@ -238,7 +238,7 @@ export async function launchRun(site, { key, kind = 'claude', model, agent: name
   const cwd = takes.folder({ repo, own, worktree: facts.worktree, onDisk });
   // A build's record holds its provider's kind; every other kind of agent is Claude.
   const provider = ran === kind ? 'claude' : kind;
-  const card = { ...facts, route, tools: adapterOf(provider).tools, base, repo, rules, kind, agent, brief, text, files, asks, task, writes, cwd, onDisk, skill, pr: facts.rebasePR, fix: facts.fixRun, rework: (await loadItem(site, key)).item.rework_run, takeover: await takeoverFacts(site, key) };
+  const card = { ...facts, route, tools: adapterOf(provider).tools, base, repo, rules, kind, agent, brief, text, files, asks, task, writes, cwd, onDisk, skill, pr: facts.rebasePR, fix: facts.fixRun, rework: (await loadToChange(site, key)).item.rework_run, takeover: await takeoverFacts(site, key) };
   const said = await takes.prompt(card, site);
   const prompt = handoff
     ? [said, ...handoffLines({ ...handoff, commits: git(cwd, 'log', '--oneline', `${base}..HEAD`).out, stat: git(cwd, 'diff', '--stat', `${base}...HEAD`).out })].join('\n')

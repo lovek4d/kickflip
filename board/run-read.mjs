@@ -27,7 +27,7 @@ const STEPS = 200;
 /** @returns {Promise<{notes?: any, told?: import('./stored.d.ts').Told[], report?: any, activity: any, more?: boolean, activityGone?: boolean, subagents?: any[]} | null>} */
 export async function readRun(site, key, run, { steps = STEPS, before = null } = {}) {
   if (before !== null && !STEP_ID.test(before)) throw new BoardError('No such step.');
-  // The item file, not the item: a read never brings an archived card back (cards.mjs loadItem).
+  // The item file, not the item: a read never brings an archived card back (cards.mjs loadToChange).
   const { file: slug, id } = parseKey(key);
   const { source } = await loadItemFile(site, slug);
   const dir = path.join(source.dir, 'agents');

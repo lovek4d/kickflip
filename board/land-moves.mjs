@@ -3,7 +3,8 @@
 // (land-state.mjs holds the table and writes the state).
 import { isDeepStrictEqual } from 'node:util';
 import { byLatestRun } from './agent-kinds.mjs';
-import { cardName, loadItem, parseKey } from './cards.mjs';
+import { cardName, loadToChange, parseKey } from './cards.mjs';
+import { readItem } from './done-archive.mjs';
 import { editJSON, itemSources, readJSON } from './files.mjs';
 import { pidAlive } from './headless.mjs';
 import { runningLand } from './land-marker.mjs';
@@ -16,7 +17,7 @@ import { unpushedOf } from './unpushed.mjs';
 // change, which moves or drops the land of the item it is given, on the card at key. A change that leaves the land as it
 // is writes nothing.
 async function changeLand(site, key, change) {
-  const { source, item } = await loadItem(site, key);
+  const { source, item } = await loadToChange(site, key);
   const tried = structuredClone(item);
   change(tried);
   if (isDeepStrictEqual(tried.land, item.land)) return;
@@ -30,7 +31,7 @@ export const landTo = (site, key, to, fields) => changeLand(site, key, (item) =>
 // Why the card no longer has this process's land, as the line land-cancelled takes it: closed (in Done), sent back
 // (its build has no land any more) or stopped (its land is in another state, or another process's). → null while it has it
 export async function landLost(site, key) {
-  const { item } = await loadItem(site, key);
+  const { item } = await readItem(site, key);
   const land = readLand(item);
   if (item.lane === 'done') return 'closed';
   if (!land) return 'sent back';
@@ -43,7 +44,7 @@ export async function landLost(site, key) {
 // and is lost only once its card closes.
 /** @param {string} site @param {string} key @returns {Promise<() => Promise<string | null>>} */
 export async function pushLost(site, key) {
-  const read = async () => (await loadItem(site, key)).item;
+  const read = async () => (await readItem(site, key)).item;
   const began = await read();
   const waited = WAITING.includes(readLand(began)?.state);
   return async () => {
@@ -89,7 +90,7 @@ export function landTries(site, key) {
 // The test run of the check of the card's build, asked for at asked, starts now, kept on the card as a step of its own: it is no
 // land's. → what ends it, taking passed or failed
 export async function startHandBackTests(site, key, asked) {
-  const { source } = await loadItem(site, key);
+  const { source } = await loadToChange(site, key);
   const at = new Date().toISOString();
   const change = (edit) => editJSON(source.file, (itemFile) => edit(itemFile.items.find((it) => it.id === parseKey(key).id)));
   await change((item) => { (item.hand_back_tests ??= []).push({ asked, at }); });
@@ -117,7 +118,7 @@ export const startCheck = (site, key, commit) => changeLand(site, key, (item) =>
 /** @param {string} site @param {string} key @param {{at: string}} handOff */
 export function buildCheck(site, key, { at }) {
   const holds = (item, commit = item.land?.check?.commit) => readLand(item)?.state === 'checking' && item.land.check.at === at && item.land.check.commit === commit;
-  const read = async () => (await loadItem(site, key)).item;
+  const read = async () => (await readItem(site, key)).item;
   return {
     holds: async () => holds(await read()),
     testing: (commit) => changeLand(site, key, (item) => { if (holds(item)) item.land.check.commit = commit; }),
@@ -145,7 +146,7 @@ export function buildCheck(site, key, { at }) {
 export async function settleLand(site, key, reason = 'its land stopped before it finished', { file, record, refused } = {}) {
   const running = runningLand(await cardName(site, key));
   if (running && running.pid !== process.pid) return;
-  const { source, item: stored } = await loadItem(site, key);
+  const { source, item: stored } = await loadToChange(site, key);
   const records = (await Promise.all((await builderFiles(source.dir, stored.id)).map((f) => (f === file ? record : readRecord(f))))).filter(Boolean);
   const build = records.find((r) => r.started && isBuild(r) && (!r.done || r.rerun));
   const tree = records.filter((r) => r.worktree?.path).sort(byLatestRun).at(-1)?.worktree;
@@ -168,10 +169,10 @@ export async function settleLand(site, key, reason = 'its land stopped before it
 
 // The card's land, settled first when it reads landing and the process that ran it is gone. → the land, or null for none
 export async function settledLand(site, key) {
-  const land = readLand((await loadItem(site, key)).item);
+  const land = readLand((await readItem(site, key)).item);
   if (land?.state !== 'landing' || pidAlive(land.run.pid)) return land;
   await settleLand(site, key);
-  return readLand((await loadItem(site, key)).item);
+  return readLand((await readItem(site, key)).item);
 }
 
 // The builder fixing the card's land closed its record without finishing. What a failed land resumed it for (from land)

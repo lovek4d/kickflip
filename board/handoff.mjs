@@ -3,7 +3,7 @@ import path from 'node:path';
 import { askFile, askNotNew, askText, fileAsk, moveAsk, noteOf, targetBoard } from './asks.mjs';
 import { unansweredOn } from './messages.mjs';
 import { keptAsked } from './ask-from.mjs';
-import { appendStatus, askCardOf, cardName, loadItem } from './cards.mjs';
+import { appendStatus, askCardOf, cardName, loadToChange } from './cards.mjs';
 import { appendEvent } from '../hub/boards.mjs';
 import { editItem } from './edit-item.mjs';
 import { boardConfig, readEvents } from './files.mjs';
@@ -23,7 +23,7 @@ export async function handoff(site, ref, { to, note } = {}) {
   needSite(site);
   if (!String(ref).includes('/')) return moveAsk(site, ref, to, { note, command: 'handoff' });
   const target = targetBoard(site, to, 'handoff');
-  const { item } = await loadItem(site, ref);
+  const { item } = await loadToChange(site, ref);
   const events = await readEvents(site);
   if (item.from_ask && (await askNotNew(site, item.from_ask, events))?.items?.includes(ref)) return moveAsk(site, item.from_ask, to, { note, command: 'handoff' });
   // Refused here, before anything is sent, when the other board has nowhere to file the task.
@@ -53,7 +53,7 @@ async function passThread(site, key, slack, to) {
   const id = slackThreadId(slack.data.routed.slack);
   const copied = (await readEvents(site)).filter((e) => e.kind === 'item-message' && e.data?.key === key && e.data.slack?.thread && slackThreadId(e.data.slack.thread) === id)
     .map((e) => ({ id: e.id, ts: String(e.data.sendId).split(':')[2] }));
-  const open = new Set((await unansweredOn(site, key, (await loadItem(site, key)).item)).map((m) => m.id));
+  const open = new Set((await unansweredOn(site, key, (await loadToChange(site, key)).item)).map((m) => m.id));
   await handSlackThread(site, slack, to, { messages: [slack.data.routed.slack.ts, ...copied.map((m) => m.ts)], owed: copied.filter((m) => open.has(m.id)).map((m) => m.ts) });
   const owing = [slack.id, ...copied.map((m) => m.id)].filter((e) => open.has(e));
   if (!owing.length) return;

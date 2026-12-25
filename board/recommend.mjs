@@ -6,7 +6,8 @@
 // source (clearRecommends) or on the owner's skip (dismissRecommend).
 // [The owner's confirmed tap sends a recommended reply](../docs/adr/2026-12-14-1830-the-owners-confirmed-tap-sends-a-recommended-reply.md):
 // the owner's Send posts it, as their own words, where the message was written (sendRecommend).
-import { appendCommand, appendThreadLine, loadItem, messageText, readThreadLog, refuseCites, threadFile } from './cards.mjs';
+import { appendCommand, appendThreadLine, loadToChange, messageText, readThreadLog, refuseCites, threadFile } from './cards.mjs';
+import { readItem } from './done-archive.mjs';
 import { outsideOf, respondLabel } from './domain.mjs';
 import { takeOffQueue, waitingOn } from './pr-comments.mjs';
 import { editItem } from './edit-item.mjs';
@@ -55,7 +56,7 @@ export async function recommendReply(site, key, messageId, words) {
   // The owner's Send posts it where the message was written, off the board.
   await refuseCites(site, [reply]);
   const at = new Date().toISOString();
-  const queued = waitingOn((await loadItem(site, key)).item, id);
+  const queued = waitingOn((await loadToChange(site, key)).item, id);
   const rec = { id: `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, at, message: id, ...await sourceOf(site, key, id, queued) };
   await editItem(site, key, (item) => {
     if (rec.source === 'slack') item.no_reply = { ...item.no_reply, [id]: at };
@@ -93,7 +94,7 @@ export async function clearRecommends(site, key, heard) {
   for (const r of await takeOff(site, key, (r) => !r.sent && !r.sending && answers(heard, r))) await appendCommand(site, key, { command: 'recommend-cleared', text: `${respondLabel(r)} cleared: you answered there` });
 }
 
-const stored = async (site, key, id) => ((await loadItem(site, key)).item.recommends || []).find((x) => x.id === id);
+const stored = async (site, key, id) => ((await readItem(site, key)).item.recommends || []).find((x) => x.id === id);
 const waiting = async (site, key, id) => (await stored(site, key, id)) || fail(`no recommended reply ${id} waits on ${key}`);
 
 // The owner's skip in the reply's footer: recommendation id needs no answer.

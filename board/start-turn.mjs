@@ -7,10 +7,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { builds, buildsCard, LANDER_AGENT } from './agent-kinds.mjs';
-import { appendHold, appendStatus, cardName, leftTodo, loadItem, parseKey, placeIn, shownCard } from './cards.mjs';
+import { appendHold, appendStatus, cardName, leftTodo, loadToChange, parseKey, placeIn, shownCard } from './cards.mjs';
 import { moveTodo } from './todo-phase.mjs';
 import { BoardError } from './checks.mjs';
 import { blockWordsOf, BUILD_REFUSED } from './domain.mjs';
+import { readItem } from './done-archive.mjs';
 import { editItem, editRecord } from './edit-item.mjs';
 import { releaseLaunched } from './headless.mjs';
 import { landTo } from './land-moves.mjs';
@@ -41,10 +42,10 @@ export const startingRecord = (file) => {
 // settle of a run that shows there, as a rebase run does, and ends nothing.
 export async function unlessEnded(site, key, marked, make) {
   const before = await shownCard(site, key);
-  const { item: was } = await loadItem(site, key);
+  const { item: was } = await loadToChange(site, key);
   const tree = await make();
   const now = await shownCard(site, key);
-  const { item } = await loadItem(site, key);
+  const { item } = await loadToChange(site, key);
   const closed = now.lane === 'done' && before.lane !== 'done';
   const blocked = !closed && !blockWordsOf(before) && blockWordsOf(now);
   const moved = closed || (marked && item.lane === 'todo' && was.lane !== 'todo');
@@ -101,7 +102,7 @@ const neverRan = (record) => dispatched(record) && builds(record) && record.labe
 // pass would land or check it again. The take and this edit the record under its lock, so whichever comes second sees
 // the other: a build already taken reads open, and is stopped as a running one. → whether one waited
 async function endResume(site, key) {
-  const { source } = await loadItem(site, key);
+  const { source } = await loadToChange(site, key);
   const at = new Date().toISOString();
   // The words that wait for the card's land or last run to end (resume.mjs) are a resume to come too.
   let ended = await editItem(site, key, (item) => Boolean(item.resume_waits) && delete item.resume_waits);
@@ -114,7 +115,7 @@ async function endResume(site, key) {
       ended = true;
     });
   }
-  const land = ended ? openLand((await loadItem(site, key)).item) : null;
+  const land = ended ? openLand((await loadToChange(site, key)).item) : null;
   if (land?.state === 'fixing') await landTo(site, key, 'failed', { reason: 'its run was stopped', ...(land.check && { check: land.check }) });
   return ended;
 }
@@ -142,7 +143,7 @@ export async function endStart(site, key) {
 export async function launchEnded(site, key, agent) {
   const record = await readRecord(await builderFile(site, key, undefined, agent));
   if (agent === LANDER_AGENT && !isOpen(record)) {
-    const { item } = await loadItem(site, key);
+    const { item } = await readItem(site, key);
     return item.lane === 'done' || item.land?.state === 'failed';
   }
   return Boolean(record?.started) && Boolean(record.done || record.stopped);
@@ -163,7 +164,7 @@ export async function abandonLaunch(site, key, why) {
 
 // The card's open run records.
 export async function openRecords(site, key) {
-  const { source } = await loadItem(site, key);
+  const { source } = await readItem(site, key);
   return (await Promise.all((await builderFiles(source.dir, parseKey(key).id)).map(readRecord))).filter(isOpen);
 }
 
@@ -173,7 +174,7 @@ export async function openRecords(site, key) {
 // mark of a resume under way, so nothing resumes it. helpers takes the card's helpers too, which a build's own stop
 // leaves running.
 export async function markStopped(site, key, run, { helpers = false } = {}) {
-  const { source } = await loadItem(site, key);
+  const { source } = await loadToChange(site, key);
   const at = new Date().toISOString();
   const running = (record) => isOpen(record) && (helpers ? builds(record) : buildsCard(record));
   for (const file of await builderFiles(source.dir, parseKey(key).id)) {

@@ -5,8 +5,9 @@
 import { actorNow, asActor, BOARD } from './actor.mjs';
 import { byLatestRun } from './agent-kinds.mjs';
 import { BoardError, fail } from './checks.mjs';
-import { cardName, loadItem, messageText, setItem, shownCard } from './cards.mjs';
+import { cardName, messageText, setItem, shownCard } from './cards.mjs';
 import { blockWordsOf } from './domain.mjs';
+import { readItem } from './done-archive.mjs';
 import { editRecord } from './edit-item.mjs';
 import { checkReady, finishCard } from './finish.mjs';
 import { checkCallsVerified } from './hand-back-calls.mjs';
@@ -19,7 +20,7 @@ import { builderFile, builderFiles, readRecord } from './runs.mjs';
 
 // The card's records, each {file, record}.
 async function recordsOf(site, key) {
-  const { source, item } = await loadItem(site, key);
+  const { source, item } = await readItem(site, key);
   const files = await builderFiles(source.dir, item.id);
   return (await Promise.all(files.map(async (file) => ({ file, record: await readRecord(file) })))).filter((r) => r.record);
 }

@@ -4,7 +4,7 @@
 import { hasPR } from '../shared/card-prs.mjs';
 import { actorNow } from './actor.mjs';
 import { movesCard } from './agent-kinds.mjs';
-import { cardName, loadItem, moveCard, parseKey, setItem, shownCard } from './cards.mjs';
+import { cardName, loadToChange, moveCard, parseKey, setItem, shownCard } from './cards.mjs';
 import { fail, needSite, text } from './checks.mjs';
 import { LANDER, LANES } from './domain.mjs';
 import { handedBackAt, landRests, waitsToLand } from './land-records.mjs';
@@ -20,7 +20,7 @@ export async function reopenItem(site, key, why, ctx) {
   needSite(site);
   orchestratorOnly('item reopen');
   const reason = text(why, '--text');
-  const { item } = await loadItem(site, key);
+  const { item } = await loadToChange(site, key);
   const name = await cardName(site, key);
   const card = await shownCard(site, key);
   // A landed card its owner step, release or Next holds in In Review is stored in Done.
@@ -38,7 +38,7 @@ export async function sendToReview(site, key, why) {
   needSite(site);
   orchestratorOnly('item review');
   const reason = text(why, '--text');
-  const { source, item } = await loadItem(site, key);
+  const { source, item } = await loadToChange(site, key);
   const name = await cardName(site, key);
   const card = await shownCard(site, key);
   if (card.lane !== 'progress') fail(`${name} is ${LANES[card.lane]}, not In Progress, so item review has nothing to send`);

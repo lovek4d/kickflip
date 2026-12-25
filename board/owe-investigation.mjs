@@ -1,6 +1,7 @@
 // docs/adr/2026-12-25-0250-a-filed-task-is-investigated-before-its-start-is-offered.md: a task the orchestrator files
 // owes the investigation a task the owner writes does.
-import { loadItem, readThreadLog, threadFile } from './cards.mjs';
+import { loadToChange, readThreadLog, threadFile } from './cards.mjs';
+import { readItem } from './done-archive.mjs';
 import { editItem } from './edit-item.mjs';
 import { investigationOwed } from './reader-waits.mjs';
 
@@ -10,8 +11,8 @@ import { investigationOwed } from './reader-waits.mjs';
 export async function oweInvestigation(site, key, { phase, deps, blockedUntil, fromEvent, split }) {
   if (phase !== 'discussing' || deps !== undefined || blockedUntil !== undefined || fromEvent !== undefined) return;
   if (split) {
-    const { item: { parent } } = await loadItem(site, key);
-    if (!investigationOwed((await loadItem(site, parent)).item, await readThreadLog(threadFile(site, parent)))) return;
+    const { item: { parent } } = await loadToChange(site, key);
+    if (!investigationOwed((await readItem(site, parent)).item, await readThreadLog(threadFile(site, parent)))) return;
   }
   await editItem(site, key, (item) => { item.triaged = { at: new Date().toISOString(), phase: item.phase }; });
 }

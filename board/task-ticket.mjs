@@ -8,6 +8,7 @@ import { renderCites } from './cites.mjs';
 import { BoardError, fail } from './checks.mjs';
 import { boardRepoOf } from './settings.mjs';
 import { planPath } from './notes-path.mjs';
+import { readItem } from './done-archive.mjs';
 import { editItem } from './edit-item.mjs';
 import { editJSON, itemSources, readJSON } from './files.mjs';
 import { builtCards } from './snapshot.mjs';
@@ -15,7 +16,7 @@ import { isFailedRead, sureRead } from '../shared/sure-read.mjs';
 import { holderOf } from './shared-ticket.mjs';
 import { ticketPlace } from './lane-of.mjs';
 import { allowed } from './autonomous.mjs';
-import { appendStatus, boardSource, boardTasks, loadItem } from './cards.mjs';
+import { appendStatus, boardSource, boardTasks, loadToChange } from './cards.mjs';
 
 const NO_SOURCE = 'this board has no ticket source, so its tasks get no tickets; pick GitHub issues or Linear in Board settings first';
 
@@ -33,7 +34,7 @@ export async function assignTicket(site, itemFile, item, ticket, options, source
     body ??= ticket === undefined && item.plan ? await fs.readFile(await planPath(source.dir, item.plan), 'utf8') : item.notes || '';
     // A made ticket's body leaves the board, so the notes' task keys go as their external forms (cites.mjs renderCites).
     if (ticket === undefined && site) body = renderCites((await boardTasks(site)).tasks, body);
-    const part = ticket === undefined ? item.ticket ?? (item.split && item.parent ? (await loadItem(site, item.parent)).item.ticket : undefined) : undefined;
+    const part = ticket === undefined ? item.ticket ?? (item.split && item.parent ? (await readItem(site, item.parent)).item.ticket : undefined) : undefined;
     const r = await resolveTicket(tickets, { ticket, title: item.title, body, repo: boardRepoOf(site, itemFile), parent: ticketIn(tickets, part) ? part : undefined, place: ticketPlace(item) ?? undefined }, options);
     const holder = site && await holderOf(site, { file: source.file, id: item.id }, r.ticket);
     if (holder) fail(`${r.ticket} is ${holder}'s ticket, and a ticket is one task's: a split's slice gets its own when it goes ready, or pass --new-ticket`);
@@ -65,7 +66,7 @@ const REOPENS = ['reopen', 'restart'];
 
 /** @param {any} target the stored ticket_retry, or 'reopen' */
 async function tryTicketMove(site, key, target, ctx) {
-  const { itemFile, item } = await loadItem(site, key);
+  const { itemFile, item } = await loadToChange(site, key);
   const at = { ...ctx, repo: boardRepoOf(site, itemFile) };
   const tickets = await boardSource(site);
   return REOPENS.includes(target) ? reopenTicket(tickets, item, { ...at, working: target === 'restart' }) : moveTicket(tickets, item, target, at);
@@ -85,7 +86,7 @@ export async function reopenCardTicket(site, key, ctx, target = 'reopen') {
 // wanted it (a Done ticket's card reopened, a reopened ticket's card Done, a Todo ticket's card back in Backlog) has it
 // dropped. → true when the move went through.
 export async function retryTicketMove(site, key, ctx = {}) {
-  const { item } = await loadItem(site, key);
+  const { item } = await loadToChange(site, key);
   const target = /** @type {string | undefined} */ (item.ticket_retry);
   if (!target) return false;
   const done = item.lane === 'done';
@@ -133,7 +134,7 @@ async function closeParentTicket(site, key, ctx) {
     // Its last slice's close asks again.
     if (due === 'open slice') return;
     if (due === 'open') return await markSplitClose(site, key, false);
-    const loaded = await loadItem(site, key);
+    const loaded = await loadToChange(site, key);
     parent = loaded.item;
     // The owner's Done already asked for the close, which its own retry makes.
     if (['done', 'wontdo'].includes(String(parent.ticket_retry))) return await markSplitClose(site, key, false);

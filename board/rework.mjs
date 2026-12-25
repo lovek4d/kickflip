@@ -5,7 +5,7 @@ import { carryWork, unlandedWork } from './carry-work.mjs';
 import { editItem } from './edit-item.mjs';
 import { LANES, MOVE } from './domain.mjs';
 import { fail } from './checks.mjs';
-import { appendStatus, appendThreadLine, loadItem, parseKey, placeIn } from './cards.mjs';
+import { appendStatus, appendThreadLine, loadToChange, parseKey, placeIn } from './cards.mjs';
 import { dropLand } from './land-state.mjs';
 import { trackLaunch } from './run-files.mjs';
 import { builderFile, readRecord, recordedWorktree, startBuilder } from './runs.mjs';
@@ -30,7 +30,7 @@ const ASKED = 'its check failed or more was asked';
 /** @param {string} site @param {string} key @param {any} card @param {{text: string, summary?: string}} words
  * @param {{after: 'landed' | 'closed' | null, branch?: string | null, ctx?: any}} from */
 export async function restartBuild(site, key, card, words, { after, branch, ctx }) {
-  const { item } = await loadItem(site, key);
+  const { item } = await loadToChange(site, key);
   const { id } = parseKey(key);
   const record = await readRecord(await builderFile(site, key));
   // Its reopening counted the rework already, unless a build has started since.

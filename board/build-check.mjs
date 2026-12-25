@@ -2,7 +2,7 @@
 // The check of a build its builder handed off (hand-back-calls.mjs handOff), which the board's land pass starts as it
 // starts a land, by `land run` (ready-land.mjs landReady).
 import { checkFailed } from './build-resume.mjs';
-import { appendStatus, loadItem } from './cards.mjs';
+import { appendStatus, loadToChange } from './cards.mjs';
 import { BoardError } from './checks.mjs';
 import { testHandBack } from './finish.mjs';
 import { git } from './git.mjs';
@@ -35,5 +35,5 @@ export async function checkBuild(site, key, { check: handOff }) {
     throw e;
   }
   if (!await check.pass(tip())) return dropped;
-  return { said: 'its check passed', lines: [handedBack((await loadItem(site, key)).item.next)] };
+  return { said: 'its check passed', lines: [handedBack((await loadToChange(site, key)).item.next)] };
 }

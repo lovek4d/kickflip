@@ -4,7 +4,7 @@
 // helper build nothing (agent-kinds.mjs movesCard), a lander lands what is built, and the board's own rebase or CI fix
 // run keeps an open PR able to merge, so each of those passes.
 import { LANDER_AGENT, movesCard } from './agent-kinds.mjs';
-import { cardName, loadItem, shownCard } from './cards.mjs';
+import { cardName, loadToChange, shownCard } from './cards.mjs';
 import { fail } from './checks.mjs';
 import { refuseNoStart } from './go-ahead.mjs';
 
@@ -17,6 +17,6 @@ export async function refuseUnready(site, key, { agent, kind, writes }) {
       ? `${key} reads staging, not ready, so no build starts on it: check it, then run item set ${key} --phase ready --text "<what you checked>", and the board's pull launches its builder`
       : `${key} reads ${phase}, not ready, so no build starts on it: ask for the owner's Start with thread ${key} --text "<why it can be built>" --implement, which stages it once they tap it`);
   }
-  const { item } = await loadItem(site, key);
+  const { item } = await loadToChange(site, key);
   if (!item.rebase_run && !item.fix_run) refuseNoStart(await cardName(site, key), item);
 }

@@ -3,7 +3,8 @@
 import { readSlack, slackMarkdown } from '../hub/slack.mjs';
 import { queueSlack } from '../hub/slack-queue.mjs';
 import { readEvents } from './files.mjs';
-import { appendStatus, loadItem, readAskLinks, readOwner } from './cards.mjs';
+import { appendStatus, readAskLinks, readOwner } from './cards.mjs';
+import { readItem } from './done-archive.mjs';
 import { recordDropped } from './outside-posts.mjs';
 import { BoardError, needSite } from './checks.mjs';
 import { needSlack, orchestratorWords } from './slack-store.mjs';
@@ -16,7 +17,7 @@ const same = (a, b) => a.channel === b.channel && a.thread_ts === b.thread_ts;
 // them (slack-threads.mjs), in its thread, in an ask it came from or in the note of an answer to its questions, and the thread it was filed from (the ask's routed
 // slack). A link in anyone else's message, in the notes or in an agent's line is in none of them.
 async function threadsGiven(site, key) {
-  const { item } = await loadItem(site, key);
+  const { item } = await readItem(site, key);
   const asks = new Set([item.from_ask, ...Object.entries(await readAskLinks(site)).filter(([, k]) => k === key).map(([id]) => id)].filter(Boolean));
   const asked = new Set(((await readOwner(site, { items: [] })).items || []).filter((q) => q.topic === `item:${key}`).map((q) => q.id));
   const given = [];

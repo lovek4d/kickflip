@@ -8,7 +8,7 @@ import { liveRun } from './builder-news.mjs';
 import { blockWordsOf } from './domain.mjs';
 import { builds, buildsCard } from './agent-kinds.mjs';
 import { BoardError, fail, needSite, optional, text } from './checks.mjs';
-import { appendStatus, cardName, loadItem, moveCard, parseKey, shownCard } from './cards.mjs';
+import { appendStatus, cardName, loadToChange, moveCard, parseKey, shownCard } from './cards.mjs';
 import { earlierRun, endEarlierRun } from './earlier-run.mjs';
 import { refuseNoStart } from './go-ahead.mjs';
 import { runningLand } from './land-marker.mjs';
@@ -57,7 +57,7 @@ export async function builderResume(site, key, said, { quote, summary } = {}, ct
 /** @param {any} site @param {string} key @param {import('./stored.d.ts').ResumeWords | null} said @param {{ctx?: any, io?: any}} from
  * @returns {Promise<Went>} */
 async function sendBack(site, key, said, { ctx, io }) {
-  const { item } = await loadItem(site, key);
+  const { item } = await loadToChange(site, key);
   const name = await cardName(site, key);
   if (!['progress', 'review', 'done'].includes(item.lane)) fail(`builder resume takes a task In Progress, In Review or Done; ${name} is in ${item.lane ?? 'todo'}`);
   const waiting = item.resume_waits?.said ?? [];
@@ -165,7 +165,7 @@ async function goOn(site, key, words, { pr, reopened, ctx }) {
   }
   // The board's own rebase or CI fix run on a PR no Start led to is no build to send work to. A new build is refused as
   // any start is (ready-gate.mjs).
-  refuseNoStart(await cardName(site, key), (await loadItem(site, key)).item);
+  refuseNoStart(await cardName(site, key), (await loadToChange(site, key)).item);
   const tree = await recordedWorktree(site, key);
   if (!tree) return null;
   if (!existsSync(tree.path)) {
@@ -195,7 +195,7 @@ const takeBack = (site, key) => editItem(site, key, (item) => {
 // Whether a run of the card's closed build, its builder's or its lander's, may still go, so no new build starts beside
 // it. With the board server's io one that has finished is ended first (earlier-run.mjs endEarlierRun).
 async function lastRunLives(site, key, io) {
-  const { source } = await loadItem(site, key);
+  const { source } = await loadToChange(site, key);
   for (const file of await builderFiles(source.dir, parseKey(key).id)) {
     const record = await readRecord(file);
     if (!record?.done || !buildsCard(record)) continue;

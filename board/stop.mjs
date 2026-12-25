@@ -9,7 +9,8 @@
 // the ps that reads the process table, and the grace stopAll gives a stopped process before SIGKILL.
 import path from 'node:path';
 import { fail } from './checks.mjs';
-import { cardName, appendMessage, appendStatus, loadItem, parseKey } from './cards.mjs';
+import { cardName, appendMessage, appendStatus, loadToChange, parseKey } from './cards.mjs';
+import { readItem } from './done-archive.mjs';
 import { launchedAgents, landerSession } from './headless.mjs';
 import { earlierRun } from './earlier-run.mjs';
 import { builderFile, builderFiles, bumpCard, closeRecord, isLanding, launchedBuilds, markStalled, openRuns, pidLines, readRecord, startsBy, stopHeldMerge } from './runs.mjs';
@@ -56,7 +57,7 @@ function handBackPids(ref, runner) {
 // does, so a stop that fails here leaves the mark and can be run again. → the processes it stopped, or null when none ran
 async function stopEarlierRun(site, key, runner) {
   const record = await readRecord(await builderFile(site, key));
-  const earlier = record?.rerun || (await loadItem(site, key)).item.resume_waits ? earlierRun(record, runner) : null;
+  const earlier = record?.rerun || (await loadToChange(site, key)).item.resume_waits ? earlierRun(record, runner) : null;
   if (earlier === undefined) fail(NO_PS);
   return earlier ? stopAll([earlier], runner) : null;
 }
@@ -86,7 +87,7 @@ async function refuseIdle(site, key, ref) {
 // The card's open runs, each with its agent's name.
 /** @returns {Promise<{runs: Run[], waits: boolean}>} waits: whether a build of the card's waits to resume */
 async function runsOf(site, key) {
-  const { source, item } = await loadItem(site, key);
+  const { source, item } = await readItem(site, key);
   const { id } = parseKey(key);
   const all = await Promise.all((await builderFiles(source.dir, id)).map(async (file) => ({ name: path.basename(file, '.json').slice(id.length + 1) || 'main', record: await readRecord(file) })));
   return { runs: all.filter(({ record }) => record?.started && !record.done && !record.stopped), waits: Boolean(item.resume_waits) || all.some(({ record }) => record?.rerun) };

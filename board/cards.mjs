@@ -92,17 +92,17 @@ export async function loadItemFile(site, slug) {
   return { source, itemFile };
 }
 
-// The card at key, for what changes it: one in the archive comes back to its item file (done-archive.mjs restoreArchived).
-// What only reads it takes readItem there, which moves nothing. An external session, which writes nothing, never moves one
+// The card at key: one in the archive comes back to its item file (done-archive.mjs restoreArchived).
+// A read takes readItem there. An external session, which writes nothing, never moves one
 // ([Any session reads the boards and files through the hub's MCP endpoint](../docs/adr/2026-12-08-1638-any-session-reads-the-boards-and-files-through-the-hubs-mcp-endpoint.md)).
-export async function loadItem(site, key) {
+export async function loadToChange(site, key) {
   const { file: slug, id } = parseKey(key);
   let loaded = await loadItemFile(site, slug);
   if (!loaded.itemFile.items.some((it) => it.id === id) && actorNow().role !== 'external' && await restoreArchived(site, key)) loaded = await loadItemFile(site, slug);
   const item = loaded.itemFile.items.find((it) => it.id === id) || fail(`item file "${slug}" has no item "${id}"`);
   return { ...loaded, item };
 }
-export const cardTitleOf = async (site, key) => (await loadItem(site, key)).item.title;
+export const cardTitleOf = async (site, key) => (await readItem(site, key)).item.title;
 
 export { REPLY_EXTS, readReplyIndex, replyFilesOf } from './reply-files.mjs';
 
@@ -201,7 +201,7 @@ export async function questionCards(site, ids) {
 // read. The refusal prints the new text, which reads it, so a rerun goes through. Any other event or card passes.
 export async function refuseUnreadEdit(site, ref) {
   needSite(site);
-  const id = ref.includes('/') ? (await loadItem(site, ref)).item.from_ask : ref;
+  const id = ref.includes('/') ? (await readItem(site, ref)).item.from_ask : ref;
   if (!id) return;
   const edit = (await readEvents(site))
     .filter((e) => e.kind === 'ask-edited' && e.data?.id === id && typeof e.data?.text === 'string')
@@ -294,7 +294,7 @@ export async function appendThreadLine(site, key, line, { marked, ...options } =
   const file = threadFile(site, key);
   await appendLine(file, { ...line, actor: actorNow() }, options);
 }
-const checkThreadKey = async (site, key) => (String(key).startsWith('ask:') ? checkAsk(site, key.slice(4), 'the ask') : loadItem(site, key));
+const checkThreadKey = async (site, key) => (String(key).startsWith('ask:') ? checkAsk(site, key.slice(4), 'the ask') : loadToChange(site, key));
 // A status line of a kind in hub-lines.mjs HUB_LINES, its words from inputs.
 // A ticket line's inputs carry its issue's url, kept as ticket {id, url} for the thread to link.
 // questions: the ids a questions-added line holds, which colour it.
@@ -541,7 +541,7 @@ export async function askTaskOf(site, eventId) {
   const card = await askCardOf(site, eventId);
   if (card) return { key: card.key, item: card.item, folded: false };
   const key = routeRecord(await readAskLinks(site), eventId);
-  return key ? { key, item: (await loadItem(site, key)).item, folded: true } : null;
+  return key ? { key, item: (await readItem(site, key)).item, folded: true } : null;
 }
 export async function checkAsk(site, eventId, name = '--from-ask') {
   domId(eventId, name);
@@ -609,9 +609,9 @@ export async function moveCard(site, key, to, why, phase, snapshot) {
   return line.text;
 }
 // docs/adr/2026-11-17-2200-card-state-comes-from-one-snapshot-reader.md: the card at key as the board draws it
-// (snapshot.mjs builtCards), its lane, blockedBy and finished, one in the archive brought back first (loadItem).
+// (snapshot.mjs builtCards), its lane, blockedBy and finished, one in the archive brought back first (loadToChange).
 export async function shownCard(site, key) {
-  await loadItem(site, key);
+  await loadToChange(site, key);
   return (await builtCards(site)).get(key);
 }
 // The keys of the open cards the board draws: those not in Done, a reopened one included.
@@ -753,7 +753,7 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   if (ask) await refuseFiled(site, ask, key);
   if (ask) await refuseStarted(site, ask);
   const tickets = await boardSource(site);
-  const { source, itemFile, item: read } = await loadItem(site, key);
+  const { source, itemFile, item: read } = await loadToChange(site, key);
   // The card as drawn before this write, for the guards.
   const shown = await shownCard(site, key);
   const file = parseKey(key).file;
@@ -769,7 +769,7 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   const toParent = parent === undefined ? undefined : await parentKey(site, file, key, parent);
   const splitFrom = toParent === undefined ? read.parent : toParent;
   if (splitOfParent && !splitFrom) fail(SPLIT_NEEDS_PARENT);
-  const splitParent = splitOfParent ? (await loadItem(site, splitFrom)).item : undefined;
+  const splitParent = splitOfParent ? (await readItem(site, splitFrom)).item : undefined;
   const linked = parent !== undefined || related !== undefined || relate !== undefined || unrelate !== undefined ? await linksOf(site, key) : null;
   const replacing = related === undefined ? null : await relatedKeys(site, key, related, '--related');
   const relating = relate === undefined ? null : await relatedKeys(site, key, relate, '--relate');
@@ -932,7 +932,7 @@ export function untilOf(value) {
 // --blocked-until, unblocked in its item file. announce first adds a thread line and, unless another block still
 // holds it, ends the block (blockEnded, with until); false when those were sent before a restart.
 export async function pickUp(site, key, until, { announce = true } = {}) {
-  const timed = (await loadItem(site, key)).item.blocked_until === until;
+  const timed = (await loadToChange(site, key)).item.blocked_until === until;
   if (announce) {
     const { line } = await appendStatus(site, key, 'hold-ended', { at: timeWords(until) });
     const card = await shownCard(site, key);
@@ -1074,7 +1074,7 @@ async function relateItem(site, key, other, on, { who = 'love', sendId } = {}) {
 // owner's line in key's thread, with the tap's sendId, and an Unblocks or No longer blocks line on a card on this
 // board. A card in any lane takes it, Done included. → changeItem's result, or null when nothing changed.
 async function blockItem(site, key, { dep, until, on, sendId }) {
-  const { itemFile, item } = await loadItem(site, key);
+  const { itemFile, item } = await loadToChange(site, key);
   const file = parseKey(key).file;
   const said = (command, extra = {}) => ({ who: 'love', command, ...(sendId ? { sendId } : {}), ...extra });
   if (until !== undefined) {
@@ -1220,7 +1220,7 @@ export async function depList(site, slug, deps) {
   const list = [...new Set(String(deps).split(',').map((d) => d.trim()).filter(Boolean))];
   for (const d of list) {
     if (outside(d)) fail(`${d} is outside this board; only item set, item add and item triage --blocked-by take another board's task or a PR`);
-    await loadItem(site, depKey(slug, d));
+    await loadToChange(site, depKey(slug, d));
   }
   return list;
 }
@@ -1284,7 +1284,7 @@ export async function parentKey(site, slug, key, parent) {
   if (to === key) fail("--parent: a task can't be its own Parent");
   for (let at = to; at;) {
     // Only the new Parent must exist; an ancestor that is gone can't be a descendant of key, so the walk ends there.
-    const loaded = at === to ? await loadItem(site, at) : await readItem(site, at).catch((e) => { if (e instanceof BoardError) return null; throw e; });
+    const loaded = at === to ? await loadToChange(site, at) : await readItem(site, at).catch((e) => { if (e instanceof BoardError) return null; throw e; });
     if (!loaded) break;
     const { item } = loaded;
     if (item.parent && depKey(parseKey(at).file, item.parent) === key) fail(`--parent: ${to} is a child of ${key}, so it can't be its Parent`);
@@ -1299,7 +1299,7 @@ export async function relatedKeys(site, key, value, flag) {
   const slug = key.split('/')[0];
   const list = [...new Set(String(value).split(',').map((r) => r.trim()).filter(Boolean).map((r) => depKey(slug, r)))];
   if (list.includes(key)) fail(`${flag}: a task can't be related to itself`);
-  for (const r of list) await loadItem(site, r);
+  for (const r of list) await loadToChange(site, r);
   return list;
 }
 
@@ -1383,7 +1383,7 @@ export async function replyFirst(site, keys, replyOn) {
 // yet; once it is sorted, each of those cards without a standing line for it gets one: Filed for the card it was filed
 // from (ask-from.mjs filedFromOf), else Related to.
 async function postHeldLinks(site, key) {
-  const { item } = await loadItem(site, key);
+  const { item } = await loadToChange(site, key);
   const ask = item.from_ask && (await readEvents(site)).find((e) => e.id === item.from_ask && e.kind === 'ask');
   const filed = ask && filedFromOf(ask.data.asked);
   for (const other of (await linksOf(site, key)).related) {
@@ -1422,7 +1422,7 @@ async function issuesNamed(words, repo) {
 export async function refuseUnplaced(site, what, words, { links, ticket, repo, canTicket }) {
   if ((await boardSource(site))?.source !== 'github') return;
   const held = new Set();
-  for (const key of links) held.add((await loadItem(site, key)).item.ticket);
+  for (const key of links) held.add((await readItem(site, key)).item.ticket);
   const own = /^(?:#|GH-)?([1-9]\d*)$/.exec(String(ticket ?? ''));
   if (own) held.add(`#${own[1]}`);
   const unplaced = (await issuesNamed(words, repo)).filter((n) => !held.has(`#${n}`));
@@ -1475,7 +1475,7 @@ export const boardSource = async (site) => storedTickets((await boardConfig(site
 // docs/adr/2026-11-04-2100-a-land-waits-for-your-merge.md
 // The card's verified branch waiting for the owner's Merge ({branch, at, tapped?}), or null.
 export async function heldMerge(site, key) {
-  return (await loadItem(site, key)).item.merge_ready || null;
+  return (await readItem(site, key)).item.merge_ready || null;
 }
 // The owner's Merge on a held card. tapped, the tap's time, is the go that the land it starts, and a lander after it,
 // finish on. → the held merge
@@ -1491,7 +1491,7 @@ export async function tapMerge(site, key) {
 }
 // The Claude model of the card's newest builder record that kept a worktree, for its lander.
 export async function builderModel(site, key) {
-  const { source, item } = await loadItem(site, key);
+  const { source, item } = await readItem(site, key);
   const records = (await Promise.all((await builderFiles(source.dir, item.id)).map((f) => readJSON(f, null)))).filter((r) => r?.worktree?.path && r.kind !== HELPER);
   return records.sort((a, b) => String(b.started).localeCompare(String(a.started)))[0]?.model;
 }
@@ -1541,7 +1541,7 @@ export const fileUpstreamMerge = (site, slug, { version, ready }) => ticketWrite
 // build has started closes Done, its ticket left alone; a started one gets a thread line, once. → 'closed', 'noted', or
 // null when there was nothing to do.
 export async function issueClosedUpstream(site, key, ticket) {
-  const { source, itemFile, item } = await loadItem(site, key);
+  const { source, itemFile, item } = await loadToChange(site, key);
   if (item.lane === 'done' || item.ticket !== ticket) return null;
   const records = await sureRead("whether its build has started isn't known", async () => Promise.all((await builderFiles(source.dir, item.id)).map((f) => readJSON(f, null))));
   const started = item.lane !== 'todo' || records.some((r) => r && builds(r)) || item.branch || hasPR(item) || item.pushed || item.merge_ready;
@@ -1619,7 +1619,7 @@ async function fileItem(site, key, { tag, title, notes, notesFrom, before, deps,
   if (intake) Object.assign(item, cardTitle(titled));
   if (parent !== undefined) item.parent = await parentKey(site, slug, null, parent) || fail('--parent takes a task, such as <file>/<id>');
   if (split && intake && site) await refuseSplitForm(site, slug, item.parent, stagedSplit);
-  if (split) takeFromParent(Object.assign(item, { split }), (await loadItem(site, item.parent)).item);
+  if (split) takeFromParent(Object.assign(item, { split }), (await readItem(site, item.parent)).item);
   if (notes !== undefined && notesFrom !== undefined) fail('pass --notes or --notes-from, not both');
   // The ticket's body is the draft or the --notes text; the notes file heads the text with the card's title.
   const drafted = notesFrom !== undefined ? await refuseCardNotes(site, notesFrom, '--notes-from', () => `${DRAFT_HINT}, and link that task with --relate`)

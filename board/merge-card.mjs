@@ -18,7 +18,7 @@ import { boardRepoOf } from './settings.mjs';
 import { ownerWords } from './owner-words.mjs';
 import { onlyRebased } from './runs.mjs';
 import { BoardError, fail, needSite, text } from './checks.mjs';
-import { appendCommand, appendMessage, appendStatus, commitRefs, loadItem, prsInputs, readThreadLog, setItem, shownCard, threadFile } from './cards.mjs';
+import { appendCommand, appendMessage, appendStatus, commitRefs, loadToChange, prsInputs, readThreadLog, setItem, shownCard, threadFile } from './cards.mjs';
 
 // The reasons a merge leaves to the owner's judgment, in the owner's words on a tap's refusal.
 const AFTER_APPROVAL = 'commits after the approval';
@@ -38,7 +38,7 @@ const mergedOf = (prs, states) => prs.map((p, i) => ({ ...p, at: states[i].merge
 // Start (go-ahead.mjs).
 async function checkMergeable(site, key, tapped) {
   needSite(site);
-  const { itemFile, item } = await loadItem(site, key);
+  const { itemFile, item } = await loadToChange(site, key);
   if (!hasPR(item)) fail(`${key} has no PR`);
   const card = await shownCard(site, key);
   if (card.lane === 'done') fail(`${key} is done`);
@@ -120,7 +120,7 @@ export async function settleMerges(site, now) {
   }
 }
 async function settleMerge(site, key, now) {
-  const { itemFile, item } = await loadItem(site, key);
+  const { itemFile, item } = await loadToChange(site, key);
   // The hub's GitHub check recorded its merge.
   if (item.lane === 'done') return endMerge(site, key);
   const repo = boardRepoOf(site, itemFile);
@@ -150,7 +150,7 @@ async function settleMerge(site, key, now) {
 // tap (anyway) merges past those two, and a line says what the owner merged past. Every other reason still refuses it.
 /** @param {string} site @param {string} key @param {{afterApproval?: string, confirmed?: string, tapped?: boolean, anyway?: boolean}} [opts] */
 async function runMerge(site, key, { afterApproval, confirmed, tapped, anyway } = {}) {
-  const { itemFile, item } = await loadItem(site, key);
+  const { itemFile, item } = await loadToChange(site, key);
   const repo = boardRepoOf(site, itemFile);
   const prs = cardPRs(item, repo);
   const now = new Date().toISOString();

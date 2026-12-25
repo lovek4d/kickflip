@@ -1,7 +1,7 @@
 // The status lines an agent's run writes to its card's thread: its progress, a test run's and Claude's login error.
 import { byLatestRun, builds, HELPER, ownsBuild, plannerWord, plans } from './agent-kinds.mjs';
 import { modelName } from './agent-names.mjs';
-import { appendThreadLine, loadItem, parseKey, readThreadLog, threadFile } from './cards.mjs';
+import { appendThreadLine, loadToChange, parseKey, readThreadLog, threadFile } from './cards.mjs';
 import { fail } from './checks.mjs';
 import { LOGGED_OUT_WORDS } from './domain.mjs';
 import { builderFile, builderFiles, readRecord } from './runs.mjs';
@@ -31,7 +31,7 @@ export async function statusToThread(site, key, agent = 'main', builder, { phase
 // The thread's status line for a card whose open run ended on Claude's login error: LOGGED_OUT_WORDS, once until another
 // status line follows it (statusToThread skips a repeat of the last one).
 export async function noteLoggedOut(site, key) {
-  const { source } = await loadItem(site, key);
+  const { source } = await loadToChange(site, key);
   const records = await Promise.all((await builderFiles(source.dir, parseKey(key).id)).map((f) => readRecord(f)));
   const run = records.filter((r) => r?.started && !r.done && r.session?.log).sort((a, b) => Number(builds(b)) - Number(builds(a)))[0];
   if (run) await statusToThread(site, key, 'main', run, { detail: LOGGED_OUT_WORDS }, new Date().toISOString());
@@ -42,7 +42,7 @@ export async function noteLoggedOut(site, key) {
 // open would draw loose, so that is an error; with no record open there is no run to keep (a card never built).
 /** @returns {Promise<any>} */
 export async function newestBuild(site, key) {
-  const { source } = await loadItem(site, key);
+  const { source } = await loadToChange(site, key);
   const records = (await Promise.all((await builderFiles(source.dir, parseKey(key).id)).map((f) => readRecord(f)))).filter((r) => r?.started);
   const build = records.filter(builds).sort(byLatestRun).at(-1);
   if (!build && records.some((r) => !r.done)) fail(`${key} has an open run but no build to keep a status line's run`);

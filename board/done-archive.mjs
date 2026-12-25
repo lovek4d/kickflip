@@ -10,7 +10,7 @@ import { editOwner } from './edit-item.mjs';
 import { editJSON, itemSources } from './files.mjs';
 
 // [A read finds an archived task where it lies](../docs/adr/2026-12-25-1610-a-read-finds-an-archived-task-where-it-lies.md)
-// The card at key as cards.mjs loadItem gives it, from its item file or else the archive, for what only reads it: it
+// The card at key as cards.mjs loadToChange gives it, from its item file or else the archive, for what only reads it: it
 // moves nothing. source and itemFile are its item file's either way.
 /** @param {any} site @param {string} key */
 export async function readItem(site, key) {

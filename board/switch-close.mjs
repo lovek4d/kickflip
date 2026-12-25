@@ -2,7 +2,8 @@
 // is on ([The Close switch lets the orchestrator mark a task Done](../docs/adr/2026-12-14-0230-the-close-switch-lets-the-orchestrator-mark-a-task-done.md)).
 import { actorNow } from './actor.mjs';
 import { allowed } from './autonomous.mjs';
-import { appendRecord, appendStatus, cardName, loadItem, refuseUnreadEdit, setItem } from './cards.mjs';
+import { appendRecord, appendStatus, cardName, refuseUnreadEdit, setItem } from './cards.mjs';
+import { readItem } from './done-archive.mjs';
 import { openRuns } from './runs.mjs';
 import { BoardError } from './checks.mjs';
 import { UsageError, refsGiven } from './command-flags.mjs';
@@ -12,7 +13,7 @@ const fail = (message) => { throw new BoardError(message); };
 // Why the switch, on, may not close the task at key: it is Done, or closing it is the owner's word or would end work in
 // flight. → the words, or null
 export async function closeRefusal(site, key) {
-  const { item } = await loadItem(site, key);
+  const { item } = await readItem(site, key);
   const name = await cardName(site, key);
   if (item.lane === 'done') return `${name} is already Done`;
   if (item.reopened_at) return `${name} was reopened; it closes on the owner's Done`;

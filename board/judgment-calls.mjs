@@ -2,7 +2,7 @@
 // stored kind and checks, never its words
 // ([A task's state is stored where its sentence is written](../docs/adr/2026-12-20-1636-a-tasks-state-is-stored-where-its-sentence-is-written.md)).
 import { fail, text } from './checks.mjs';
-import { loadItem } from './cards.mjs';
+import { loadToChange } from './cards.mjs';
 import { editJSON } from './files.mjs';
 import { CALL, unverifiedCalls } from './land-records.mjs';
 import { builderFile, builderReply, readRecord } from './runs.mjs';
@@ -28,7 +28,7 @@ export async function recordCall(site, key, call, { dir, agent = 'main', kind, c
   if (record?.done && (record.handed_back || record.finished)) fail(`${key}'s build has handed back, so builder call records nothing more on it: put the call in your last message`);
   if (!record?.started || record.done) fail(`builder call needs an open builder record on ${key}; run builder start first`);
   if (checks.length) {
-    const failing = dir ? [] : (await loadItem(site, key)).item.fix_run?.failing ?? [];
+    const failing = dir ? [] : (await loadToChange(site, key)).item.fix_run?.failing ?? [];
     const unknown = checks.filter((c) => !failing.includes(c));
     if (unknown.length) fail(`--check "${unknown.join('", "')}" is no failing check of ${key}'s fix run, which has ${failing.length ? `"${failing.join('", "')}"` : 'none'}`);
   }

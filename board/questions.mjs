@@ -28,7 +28,7 @@ import { actorNow } from './actor.mjs';
 import { passNews, checkAskQuestion, builderFiles } from './runs.mjs';
 import { editItem, editOwner, editRecord } from './edit-item.mjs';
 import { readItem } from './done-archive.mjs';
-import { ownerFile, readOwner, parseKey, loadItem, loadItemFile, readReplyIndex, appendStatus, appendMessage, messageText, appendCommand, cardName, askCardOf, askTaskOf, checkAsk, shownCard, leftTodo, checkSpec, namedTasks, linkedWith, setItem, readArchive } from './cards.mjs';
+import { ownerFile, readOwner, parseKey, loadToChange, loadItemFile, readReplyIndex, appendStatus, appendMessage, messageText, appendCommand, cardName, askCardOf, askTaskOf, checkAsk, shownCard, leftTodo, checkSpec, namedTasks, linkedWith, setItem, readArchive } from './cards.mjs';
 import { checkPageLinked, checkPrototype, pageTopic, readPrototypes } from './prototypes.mjs';
 // The topic a question on a prototype page picks from: its url's, with ?q=; none for a bare page it only links.
 const pickTopic = (url) => (PICK_URL.test(String(url || '')) ? pageTopic(url) : undefined);
@@ -50,11 +50,11 @@ export async function pageServed(site, link, name) {
 
 // A question file holds one question or an array of them; all are checked before any is added, and they post at once,
 // whatever runs on their card (docs/adr/2026-12-09-0057-a-question-posts-when-it-is-added.md). renderCheck(site, topic)
-// runs for each recorded prototype the questions link, and throws to refuse them, so a prototype question posts only
-// once each option renders (docs/adr/2026-11-07-0900-a-prototype-question-publishes-only-when-every-take-renders.md).
+// runs for each recorded prototype they link, and throws to refuse them
+// (docs/adr/2026-11-07-0900-a-prototype-question-publishes-only-when-every-take-renders.md).
 export async function addQuestions(site, input, renderCheck = async () => {}) {
   const questions = await checkQuestions(site, input, renderCheck);
-  // asked_by is the actor adding the question (actor.mjs), never a field of the question's JSON (checkQuestions refuses one).
+  // asked_by is the actor adding the question (actor.mjs), never a field of the question's JSON.
   return publishQuestions(site, questions.map((q) => ({ ...q, asked_by: actorNow() })));
 }
 
@@ -77,7 +77,7 @@ export async function checkQuestions(site, input, renderCheck = async () => {}) 
       const card = await askCardOf(site, await checkAsk(site, q.topic.slice(9), `${name}.topic`));
       fail(`${name}.topic: an ask's questions go on its task's topic${card ? `, item:${card.key}` : ''}`);
     } else if (q.topic.startsWith('item:')) {
-      await loadItem(site, q.topic.slice(5));
+      await loadToChange(site, q.topic.slice(5));
     }
     // docs/adr/2026-12-16-1333-every-question-sits-on-a-task.md
     else fail(`${name}.topic "${q.topic}" is not a task's; every question sits on a task: item:<file>/<id>`);
@@ -138,7 +138,7 @@ export async function settleQuestion(site, id, note, answeredBy) {
     if (!now.resolved && now.prototype_gate) fail(`${id} is the task's prototype question, which is the owner's`);
     if (now.resolved) {
       const { file, id: card } = parseKey(now.topic.slice('item:'.length));
-      // Never loadItem here: it would bring an archived card's questions back into the file this edit holds.
+      // Never loadToChange here: it would bring an archived card's questions back into the file this edit holds.
       if ((await loadItemFile(site, file)).itemFile.items.find((it) => it.id === card)?.phase !== 'staging') fail(`${file}/${card} isn't staged, so its question ${id} stays answered as it is`);
     }
     setResolved(owner, [id], `Settled by the orchestrator, answered in ${where}: ${said}`, at);
@@ -216,7 +216,7 @@ const GATES = {
 // A gate question asks only while its fact is unset.
 async function checkGateFact(site, q, flag, name) {
   const key = q.topic.slice(5);
-  const { item } = await loadItem(site, key);
+  const { item } = await readItem(site, key);
   const { kind } = GATES[flag];
   if (item.gates?.[kind]) fail(`${name}.${flag}: ${key} already has its ${kind} answer, ${item.gates[kind]}`);
 }
@@ -250,7 +250,7 @@ export async function settleAnswers(site, answers) {
     const said = `Prototype round: ${a.choice}. The board moves the task on once every question is answered.`;
     await resolveAsked(site, () => [q.id], said);
     const key = q.topic.slice(5);
-    const card = await loadItem(site, key).catch(() => null);
+    const card = await loadToChange(site, key).catch(() => null);
     if (!card) continue;
     await keepGate(site, key, flag, a.choice, said);
     // docs/adr/2026-11-18-0100-implement-is-only-the-cards-tap.md: a no is not Start; the card goes back to
@@ -262,7 +262,7 @@ export async function settleAnswers(site, answers) {
   const answered = new Set(answers.map((a) => cardOfTopic(asked.get(String(a.id))?.topic)).filter(Boolean));
   const prototype = [];
   for (const key of answered) {
-    if (!(await loadItem(site, key).catch(() => null))) continue;
+    if (!(await loadToChange(site, key).catch(() => null))) continue;
     await followUp(site, key, 'moving the card on', async () => {
       const moved = await moveOnAnswered(site, key);
       if (moved === 'prototyping') prototype.push(key);
@@ -280,7 +280,7 @@ export async function settleAnswers(site, answers) {
 // docs/adr/2026-12-24-0815-a-prototype-of-several-takes-asks-which-way-you-lean.md). The move to prototyping owes the
 // orchestrator's prototype brief. → 'prototyping', 'discussing' or null when the card stays.
 export async function moveOnAnswered(site, key) {
-  const { item } = await loadItem(site, key);
+  const { item } = await loadToChange(site, key);
   const { asked } = await cardQuestions(site, key);
   // A requested question is handed to a prototype or the grill, whose round decides the next phase.
   if (asked.some((q) => q.state === 'open' || q.state === 'requested')) return null;
@@ -346,9 +346,9 @@ function written(notes, key, section, heading, body) {
 // again, with a thread line saying so, when that file is gone: a section headed heading (working, the default), or a
 // stamped paragraph in Orchestrator triage (triage). → its file name.
 export async function appendNotes(site, key, heading, body, { section = 'working' } = {}) {
-  const { source, item: { id } } = await loadItem(site, key);
+  const { source, item: { id } } = await loadToChange(site, key);
   return notesLock(source.dir, id, async () => {
-    const { source, item } = await loadItem(site, key);
+    const { source, item } = await loadToChange(site, key);
     const file = item.plan ? await planPath(source.dir, item.plan, { missingOk: true }) : path.join(source.dir, freeNotesName(source.dir, item.id));
     const notes = existsSync(file) ? await fs.readFile(file, 'utf8') : `# ${item.title}\n`;
     const next = written(notes, key, section, heading, body);
@@ -372,7 +372,7 @@ export async function appendNotes(site, key, heading, body, { section = 'working
 // card's investigation, so its investigate wait stays.
 /** @param {string} site @param {string} key @param {{ original: string, summary?: string }} lead */
 export async function leadNotes(site, key, { original, summary }) {
-  const { source, item: { id } } = await loadItem(site, key);
+  const { source, item: { id } } = await loadToChange(site, key);
   return notesLock(source.dir, id, async () => {
     const { plan, title } = await editItem(site, key, (item) => {
       item.plan ??= freeNotesName(source.dir, id);
@@ -428,7 +428,7 @@ export async function addNotes(site, key, { heading, file, from, section = 'work
   if (from !== undefined) {
     if (refs.length) fail('--ref goes with --file: notes folded with --from are the board\'s own');
     if (from === key) fail(`${key} can't fold its own notes into itself; pass --from <the other task>`);
-    const [into, other] = await Promise.all([loadItem(site, key), readItem(site, from)]);
+    const [into, other] = await Promise.all([loadToChange(site, key), readItem(site, from)]);
     const [a, b] = await Promise.all([into, other].map(({ source, item }) => (item.plan ? fs.realpath(path.resolve(source.dir, item.plan)).catch(() => null) : null)));
     if (a && a === b) fail(`${from} and ${key} name one notes file, ${into.item.plan}, from before the board named each task's own, so there is nothing to fold`);
     body = (await readNotes(site, from)).markdown;
@@ -441,19 +441,19 @@ export async function addNotes(site, key, { heading, file, from, section = 'work
   }
   if (!body.trim()) fail(`${from ?? file} is empty`);
   const name = await appendNotes(site, key, heading, body, { section });
-  await passNews(site, key, { from: 'notes', text: `${section === 'triage' ? 'an addition to Orchestrator triage' : `the section "${heading}"`}; read it in ${path.resolve((await loadItem(site, key)).source.dir, name)}` });
+  await passNews(site, key, { from: 'notes', text: `${section === 'triage' ? 'an addition to Orchestrator triage' : `the section "${heading}"`}; read it in ${path.resolve((await loadToChange(site, key)).source.dir, name)}` });
   const lines = await resolveAnswered(site, key, "Recorded in the task's notes");
   // docs/adr/2026-11-16-1700-a-filed-task-links-where-it-came-from-and-the-tasks-it-names.md: a named, unlinked task
   // becomes Related, but not on a triage's (item.triage).
   const linked = await linkedWith(site, key);
-  const unlinked = (await loadItem(site, key)).item.triage ? [] : (await namedTasks(site, `${heading ?? ''}\n${body}`)).filter((n) => n.key !== key && !linked.has(n.key)).map((n) => n.key);
+  const unlinked = (await loadToChange(site, key)).item.triage ? [] : (await namedTasks(site, `${heading ?? ''}\n${body}`)).filter((n) => n.key !== key && !linked.has(n.key)).map((n) => n.key);
   if (unlinked.length) await setItem(site, key, { relate: unlinked.join(',') });
   return { file: name, heading, lines: [...lines, ...unlinked.map((k) => `related: ${k}`)] };
 }
 
 // Whether the card is stageable: unstarted, with no PR, planner or build running and no question open.
 async function stageable(site, key) {
-  const { source, item } = await loadItem(site, key);
+  const { source, item } = await readItem(site, key);
   if (leftTodo(item) || hasPR(item) || item.pushed) return false;
   const records = await Promise.all((await builderFiles(source.dir, item.id)).map((f) => readJSON(f, null)));
   if (records.some((r) => r?.started && !r.done && !beside(r))) return false;
@@ -489,7 +489,7 @@ const messageWords = ({ text: said, files }) => [String(said || '').trim(), ...(
 // ("Skipped: you tapped Start"), one waiting on a prototype (domain.mjs undrawnPrototype) included. A skill stays.
 // → the closed planners' {pid, at}, for the board server to stop.
 async function endPlanners(site, key) {
-  const { source, item } = await loadItem(site, key);
+  const { source, item } = await loadToChange(site, key);
   const now = new Date().toISOString();
   const stopped = [];
   const toEnd = (record) => record?.started && !record.done && plans(record) && !record.brief?.skill;
@@ -521,7 +521,7 @@ export async function stageImplement(site, key, message, by) {
 // (owner-ask.mjs says what does).
 export async function clearOwnerWait(site, key) {
   const task = key.startsWith('ask:') ? (await askTaskOf(site, key.slice(4)))?.key : key;
-  if (!task || !(await loadItem(site, task)).item.waits_on_owner) return;
+  if (!task || !(await loadToChange(site, task)).item.waits_on_owner) return;
   const on = await editItem(site, task, (item) => {
     const mark = item.waits_on_owner;
     delete item.waits_on_owner;
@@ -590,7 +590,7 @@ export async function writeBrief(site, key, { kind, file, model, skills }) {
 }
 // writeBrief's body and runs, put in the card's notes and on the kind's owed entry. → its notes heading
 export async function placeBrief(site, key, kind, body, runs = {}) {
-  const { item } = await loadItem(site, key);
+  const { item } = await loadToChange(site, key);
   const notes = item.plan ? (await readNotes(site, key)).markdown : '';
   const heading = `Brief for ${kind} round ${(notes.match(new RegExp(`^#{2,3} Brief for ${kind} round \\d+`, 'gm')) || []).length + 1}`;
   await appendNotes(site, key, heading, body);
@@ -624,12 +624,12 @@ export async function restoreBrief(site, key, entry) {
   await editItem(site, key, (item) => { item.briefs = [...(item.briefs || []), { ...entry, kind: kindNow(entry.kind) }]; });
 }
 // The card's oldest written brief in that queue, left on it, or null.
-export const briefOn = async (site, key, kind, skill = false) => ((await loadItem(site, key)).item.briefs || []).find((b) => inQueue(b, kind, skill) && b.brief) ?? null;
+export const briefOn = async (site, key, kind, skill = false) => ((await readItem(site, key)).item.briefs || []).find((b) => inQueue(b, kind, skill) && b.brief) ?? null;
 export const noBrief = async (site, key, kind) => fail(`${await cardName(site, key)} has no ${kind} brief; the orchestrator writes it with item_brief ${key} --kind ${kind} --file <draft.md>`);
 // A question published on a staged or ready card leaves the owner something to decide, so the card is grilling until
 // the answer's Send returns it to discussing, its Start ask waiting.
 async function grillAgain(site, key) {
-  if (!(await loadItem(site, key).catch(() => null))) return;
+  if (!(await loadToChange(site, key).catch(() => null))) return;
   await editItem(site, key, (item) => {
     if (STAGED_PHASES.includes(item.phase) && !leftTodo(item)) moveTodo(item, 'grilling');
   });
@@ -684,7 +684,7 @@ export async function resolveQuestion(site, id, note, { waitsOn, shown, skipAnsw
   const key = cardOfTopic(q.topic);
   if (waitsOn && !key) fail(`${id} is not a card's question (topic ${q.topic}), so there is no card to mark waiting on ${waitsOn}`);
   // An archived card comes back with its questions before their file is locked, so marking it below never waits on that.
-  if (waitsOn) await loadItem(site, key);
+  if (waitsOn) await loadToChange(site, key);
   const closed = await editOwner(site, async (owner) => {
     const at = new Date().toISOString();
     const asked = await askedOf(site, owner);
@@ -703,7 +703,7 @@ export async function resolveQuestion(site, id, note, { waitsOn, shown, skipAnsw
   await clearWaitedNext(site, q.topic);
   // docs/adr/2026-11-07-1213-a-grill-waits-for-every-answer-before-it-changes-phase.md: a question closed here counts as
   // answered: a grilling card with none left open moves on, as does a prototyping one whose round is moot.
-  const phase = key && (await loadItem(site, key).catch(() => null))?.item.phase;
+  const phase = key && (await loadToChange(site, key).catch(() => null))?.item.phase;
   const moved = phase === 'grilling' || (closed.moot && phase === 'prototyping') ? await moveOnAnswered(site, key) : null;
   // The move ended the ask, so a card that moved on is marked again: a Start only where it is owed.
   if (waitsOn && moved && (waitsOn === 'close' || OWES_IMPLEMENT.includes(moved))) await markWaiting(site, key, waitsOn);
@@ -731,10 +731,10 @@ export async function moveQuestions(site, ids, to, block = []) {
   needSite(site);
   const [kept, ...others] = [...new Set(ids)];
   if (!kept) fail('question move takes the ids of the questions to merge');
-  await loadItem(site, to);
+  await loadToChange(site, to);
   const chain = [to, ...block];
   if (new Set(chain).size !== chain.length) fail('question move names a task twice');
-  for (const key of block) await loadItem(site, key);
+  for (const key of block) await loadToChange(site, key);
   const refuseUnopen = (asked) => {
     for (const id of [kept, ...others]) {
       const { state } = asked.find((x) => x.id === id) || fail(`no question "${id}" in owner.json`);
@@ -832,7 +832,7 @@ async function clearWaitedNext(site, topic) {
   const key = topic.startsWith('item:') && !topic.startsWith('item:ask:') ? topic.slice(5) : null;
   if (!key) return;
   let item;
-  try { ({ item } = await loadItem(site, key)); } catch (e) { if (e instanceof BoardError) return; throw e; }
+  try { ({ item } = await loadToChange(site, key)); } catch (e) { if (e instanceof BoardError) return; throw e; }
   if (!item.next_on_questions || !(await cardQuestions(site, key)).asked.every((q) => q.state === 'resolved')) return;
   // A Next set since the questions were read stays.
   await editItem(site, key, (now) => { if (now.next_on_questions && now.next_at === item.next_at) dropNext(now); });
@@ -870,7 +870,7 @@ export async function closeQuestions(site, key, by, force) {
 // Refuses what `item set <key> --status done --text <said>` (with ownerStep and check, land's --owner-step and --check)
 // would refuse for its questions or its text, writing nothing, so board.mjs land can check before it lands.
 export async function checkClose(site, key, said, ownerStep, check) {
-  await loadItem(site, key);
+  await loadToChange(site, key);
   messageText(said);
   optional(ownerStep, (v) => text(v, '--owner-step'));
   optional(check, (v) => checkSpec(v));

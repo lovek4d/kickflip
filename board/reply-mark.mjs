@@ -1,6 +1,6 @@
 // docs/adr/2026-12-04-2000-every-answer-submission-waits-on-the-orchestrators-reply-under-it.md
 // reply <eventId> --implement or --close marks the task its event is on, as thread does, once the reply is written.
-import { loadItem } from './cards.mjs';
+import { readItem } from './done-archive.mjs';
 import { markWaiting, refuseCloseWhileAsking, refuseImplementOwed } from './questions.mjs';
 import { cardOfEvent } from './topic.mjs';
 
@@ -11,7 +11,7 @@ export async function markOfReply(site, id, f) {
   if (!key?.includes('/')) return null;
   const on = f.implement ? 'implement' : 'close';
   if (on === 'close') await refuseCloseWhileAsking(site, key);
-  else refuseImplementOwed(key, (await loadItem(site, key)).item);
+  else refuseImplementOwed(key, (await readItem(site, key)).item);
   return { key, on };
 }
 
