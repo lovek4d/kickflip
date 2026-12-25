@@ -1,41 +1,12 @@
-// docs/adr/2026-11-15-1200-an-event-with-no-task-waits-on-the-orchestrator-until-acted-on.md: pr-review, review-answer,
-// and slack-question are orchestrator waits, as an overnight triage is, each until the command that acts on it runs.
+// docs/adr/2026-11-15-1200-an-event-with-no-task-waits-on-the-orchestrator-until-acted-on.md: a slack-question is an
+// orchestrator wait, as an overnight triage is, until the command that acts on it runs.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { eventWaits } from './domain.mjs';
 
 const AT = '2026-11-15T10:00:00.000Z';
 const LATER = '2026-11-15T10:20:00.000Z';
-const pr = { number: 12, title: 'Fix limiter', head: 'aaa', url: 'https://github.com/o/r/pull/12' };
-const incoming = { repo: 'o/r', prs: [pr] };
 const brief = (waits) => waits.map(({ key, ref, kind, since, picked, link }) => ({ key, ref, kind, since, picked, link }));
-
-test('a pr-review waits until review post or review record records a review at its head', () => {
-  const events = [{ id: 'e1', ts: AT, kind: 'pr-review', data: { pr: 12, head: 'aaa', title: 'Fix limiter' } }];
-  const waits = eventWaits(events, { incoming });
-  assert.deepEqual(brief(waits), [{ key: 'e1', ref: 'PR #12', kind: 'pr-review', since: AT, picked: null, link: '#review=12' }]);
-  assert.match(waits[0].next, /^Review PR #12 at its head: review overlap 12 first and follow the steps it prints, then review post 12 --file <review\.md> --read-at <time>/);
-  assert.match(waits[0].next, /review record 12 --state posted\|needs/);
-  assert.deepEqual(eventWaits(events, { incoming, reviews: { 12: { number: 12, head: 'aaa', state: 'posted', at: LATER } } }), []);
-  // A review recorded at an older head, or before the ask, leaves it waiting.
-  assert.equal(eventWaits(events, { incoming, reviews: { 12: { number: 12, head: 'old', state: 'posted', at: LATER } } }).length, 1);
-  assert.equal(eventWaits(events, { incoming, reviews: { 12: { number: 12, head: 'aaa', state: 'posted', at: '2026-11-15T09:00:00.000Z' } } }).length, 1);
-  // A PR the hub no longer lists has nothing left to review.
-  assert.deepEqual(eventWaits(events, { incoming: { repo: 'o/r', prs: [] } }), []);
-});
-
-test('a review-failed waits until the held review is recorded again; the owner\'s review-answer waits on nobody', () => {
-  const held = { 12: { number: 12, head: 'aaa', state: 'needs', at: AT } };
-  for (const answer of ['post', 'skip']) {
-    const events = [{ id: 'e2', ts: LATER, kind: 'review-failed', data: { pr: 12, answer, error: 'gh down' } }];
-    const waits = eventWaits(events, { incoming, reviews: held });
-    assert.deepEqual(brief(waits), [{ key: 'e2', ref: 'PR #12', kind: 'review-failed', since: LATER, picked: null, link: '#review=12' }]);
-    assert.match(waits[0].title, /failed on the review of PR #12: gh down/);
-    assert.match(waits[0].next, answer === 'post' ? /review post 12 --file/ : /review record 12 --state posted/);
-    assert.deepEqual(eventWaits(events, { incoming, reviews: { 12: { ...held[12], state: 'posted', at: '2026-11-15T10:30:00.000Z' } } }), []);
-    assert.deepEqual(eventWaits([{ id: 'e3', ts: LATER, kind: 'review-answer', data: { pr: 12, answer } }], { incoming, reviews: held }), []);
-  }
-});
 
 test('a slack-question waits until a slack command records it handled: slack-handled names its event', () => {
   const asked = { id: 'e4', ts: AT, kind: 'slack-question', data: { reviewer: 'Ann', from: 'reviewer', answer: true } };
@@ -52,10 +23,13 @@ test('a slack-question waits until a slack command records it handled: slack-han
   assert.deepEqual(eventWaits([asked, quiet, handled('e4'), handled('e5')]), []);
 });
 
-test('the waits come in event order across kinds', () => {
+// [Auto Review comes out until it is designed again](../docs/adr/2026-12-25-1400-auto-review-comes-out-until-it-is-designed-again.md)
+test('the waits come in event order, and the events a past Auto Review left in the log open none', () => {
   const events = [
     { id: 's1', ts: '2026-11-15T09:00:00.000Z', kind: 'slack-question', data: { reviewer: 'Ann', answer: true } },
     { id: 'p1', ts: AT, kind: 'pr-review', data: { pr: 12, head: 'aaa' } },
+    { id: 'r1', ts: AT, kind: 'review-failed', data: { pr: 12, answer: 'post', error: 'gh down' } },
+    { id: 's2', ts: LATER, kind: 'slack-question', data: { reviewer: 'Bo', answer: true } },
   ];
-  assert.deepEqual(eventWaits(events, { incoming }).map((w) => w.key), ['s1', 'p1']);
+  assert.deepEqual(eventWaits(events).map((w) => w.key), ['s1', 's2']);
 });

@@ -1,6 +1,6 @@
 // Asks: an ask is a task card from when it arrives. Filing, titling, answering, relating, triaging, moving and
 // handing off an ask, a board's asks to other boards, replies to events (writeReply), and the session's reviews of
-// incoming PRs. Written through files.mjs (docs/adr/2026-11-17-1137-cards-questions-asks-and-settings-leave-store-mjs.md).
+// PRs a task names. Written through files.mjs (docs/adr/2026-11-17-1137-cards-questions-asks-and-settings-leave-store-mjs.md).
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { ANSWERS_WAIT_FOR_REPLY_FROM, LANES, boardAsksOf, OUTSIDE, outsideOf } from './domain.mjs';
@@ -9,7 +9,6 @@ import { BRIEF_KINDS, PLANNER_PHASE, READER, builds, kindNow } from './agent-kin
 import { appendEvent, isListening, listBoards, samePath } from '../hub/boards.mjs';
 import { currentRoute, routeRecord } from '../hub/routes.mjs';
 import { appendLine, boardConfig, itemSources, readEvents, readJSON, readLog, remove, replace } from './files.mjs';
-import { readReview, saveReview } from './review-records.mjs';
 import { CONVERSATION } from './lane-of.mjs';
 import { notePassed } from '../hub/routed-log.mjs';
 import { namesKickflip } from '../hub/codeword.mjs';
@@ -650,25 +649,6 @@ export async function fileTicketFor(site, key, { to, title, body }, options = {}
   return { lines: [`filed ${longForm(filed.ref)} ${filed.url}`] };
 }
 
-// docs/adr/2026-11-03-1731-each-board-reviews-incoming-prs-that-touch-its-work.md
-// The session's review of an incoming PR, kept as review-records.mjs keeps it; stands is saveReview's.
-export async function recordReview(site, number, { state, text } = {}, stands = undefined) {
-  needSite(site);
-  if (!['posted', 'needs'].includes(state)) fail('review record needs --state posted or --state needs');
-  if (!String(text ?? '').trim()) fail('review record needs the review text, as --text or --file');
-  return saveReview(site, await incomingPR(site, number, 'review record'), { state, text }, stands);
-}
-
-// The incoming PR number as the hub last listed it in data/incoming.json, else as its last review saw it, with the repo
-// it is in: incoming.json's, else the board's.
-async function incomingPR(site, number, command) {
-  if (!/^[1-9]\d{0,6}$/.test(String(number))) fail(`${command} takes the PR number, such as 437, not "${number}"`);
-  const incoming = await readJSON(path.join(site, 'data', 'incoming.json'), {});
-  const listed = (incoming?.prs || []).find((p) => p.number === Number(number));
-  const pr = listed || await readReview(site, number) || fail(`PR #${number} is not an incoming PR on this board`);
-  return { ...pr, repo: incoming?.repo || boardRepoOf(site, {}) };
-}
-
 // docs/adr/2026-11-24-2300-every-slack-message-on-a-task-waits-on-a-reply.md
 // The PR ref names (its link, owner/repo#n, or n in the board's repo) when task key names it, by link or owner/repo#n,
 // in its title, notes, asks or messages, as a teammate's "can you take a look at <link>" does: its repo, number and
@@ -688,45 +668,22 @@ async function taskPR(site, ref, key, login) {
   return { repo, number: parsed.number, head: await prHead({ repo, pr: parsed.number, login }) };
 }
 
-// `review post`: the session's words as one Comment review on an incoming PR at its listed head, as the board's
-// github-login, under the board's header and the claude-bridge marker, then recorded as posted with the review's link.
-// It refuses, posting nothing, when a review or comment not ours came after readAt, which it requires. With task, a
-// task's key, the PR is one that task names (taskPR), at its head now, and nothing is recorded: its message's
-// reply links the review. A review of a newer commit recorded while it posted stays. → {lines}
-export async function postIncomingReview(site, number, { words, readAt, task }) {
+// `review post`: the session's words as one Comment review on the PR ref, which task's key names (taskPR), at its head
+// now, as the board's github-login, under the board's header and the claude-bridge marker. It refuses, posting nothing,
+// when a review or comment not ours came after readAt, which it requires. The board stores nothing: the reply on the
+// task links the review. → {lines}
+export async function postTaskReview(site, ref, { words, readAt, task }) {
   needSite(site);
-  const began = new Date().toISOString();
   const login = settingsOf(await boardConfig(site)).github_login;
-  const pr = task === undefined ? await incomingPR(site, number, 'review post') : null;
   const text = String(words ?? '').trim() || fail('review post needs the review text, as --file');
   const header = `Claude review from the ${(await boardConfig(site)).title} board`;
   if (text.split('\n').at(-1) === githubSignOffLine() || text.includes('Claude review from') || text.includes(CLAUDE_MARK)) fail('review post adds the header, the signature and the claude-bridge marker itself; pass only your words');
   if (Number.isNaN(Date.parse(readAt))) fail('--read-at takes the time you read the PR, such as 2026-11-05T09:30:00Z');
   try {
-    const target = pr || await taskPR(site, number, task, login);
-    const repo = target.repo || fail('review post needs a board on GitHub; this board has no repo there');
-    const newer = (await reviewsSince({ repo, pr: target.number, since: readAt, login })).filter((r) => !r.ours);
-    if (newer.length) fail(`PR #${target.number} got ${newer.length === 1 ? `a ${newer[0].kind}` : `${newer.length} reviews and comments`} after ${readAt} (${newer.map((r) => `${r.login} at ${r.at}`).join(', ')}); reread the PR and review again`);
-    const review_url = await postReview({ repo, pr: target.number, head: target.head, body: signed(`${header}\n\n${text}`), login });
-    if (pr) await saveReview(site, pr, { state: 'posted', text, review_url }, (stored) => stored.at > began && stored.head !== pr.head);
-    return { lines: [`posted review on PR #${target.number}: ${review_url}${pr ? '' : `; reply to ${task}'s message with it`}`] };
+    const { repo, number, head } = await taskPR(site, ref, task, login);
+    const newer = (await reviewsSince({ repo, pr: number, since: readAt, login })).filter((r) => !r.ours);
+    if (newer.length) fail(`PR #${number} got ${newer.length === 1 ? `a ${newer[0].kind}` : `${newer.length} reviews and comments`} after ${readAt} (${newer.map((r) => `${r.login} at ${r.at}`).join(', ')}); reread the PR and review again`);
+    const url = await postReview({ repo, pr: number, head, body: signed(`${header}\n\n${text}`), login });
+    return { lines: [`posted review on PR #${number}: ${url}; reply to ${task}'s message with it`] };
   } catch (e) { if (e instanceof BoardError) throw e; fail(e.message); }
-}
-
-// The held review of PR number, from data/reviews.json: the one `review record --state needs` wrote and the owner has not
-// answered. Refuses a PR with no held review.
-export async function heldReview(site, number) {
-  const rec = await readReview(site, number);
-  if (rec?.state !== 'needs') fail(`PR #${number} has no review to answer`);
-  return rec;
-}
-
-// The owner's Post it or Skip on a held review, applied without the orchestrator: Skip records the review posted, as
-// `review record` does, and Post posts the held text as `review post` does, read at the time the review was held.
-// → {lines}
-export async function applyReviewAnswer(site, number, answer) {
-  const held = await heldReview(site, number);
-  if (answer === 'post') return postIncomingReview(site, number, { words: held.text, readAt: held.at });
-  if (answer !== 'skip') fail(`a review answer is post or skip, not "${answer}"`);
-  return recordReview(site, number, { state: 'posted', text: held.text }, (stored) => stored.at !== held.at);
 }

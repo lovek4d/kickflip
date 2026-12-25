@@ -15,7 +15,7 @@ const write = (file, v) => { fs.mkdirSync(path.dirname(file), { recursive: true 
 const hook = fileURLToPath(new URL('../hooks-plugin/hooks/codex-share-auto.mjs', import.meta.url));
 const cli = fileURLToPath(new URL('../board/bin/board.mjs', import.meta.url));
 
-const SETTINGS = ['setting auto-merge off', 'setting auto-review off', 'setting auto-close off', 'setting auto-start off', 'setting pull-issues off', 'setting linear-mirror off', 'setting skip-draft off', 'setting prs off'];
+const SETTINGS = ['setting auto-merge off', 'setting auto-close off', 'setting auto-start off', 'setting pull-issues off', 'setting linear-mirror off', 'setting skip-draft off', 'setting prs off'];
 const HOLD = 'rules, settings and quiet line you were told still hold (whole again: board.mjs --site shop standing)';
 const HELD = `standing: the ${HOLD}`;
 const OTHERS_HELD = `standing: the other ${HOLD}`;

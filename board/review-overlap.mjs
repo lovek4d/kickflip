@@ -1,6 +1,6 @@
 // docs/adr/2026-11-25-0000-an-incoming-review-leads-with-the-boards-overlap.md
-// `review overlap <pr>`: what a board's review of a teammate's PR reads before it writes a word, for an auto review's
-// pr-review and a review asked in Slack alike. The PR's files against the board's work: each open task's worktree diff
+// `review overlap <pr>`: what a board's review of a teammate's PR reads before it writes a word, whether the owner
+// or someone in Slack asked for it. The PR's files against the board's work: each open task's worktree diff
 // (so a Merge-mode board, and a task with no PR yet, count) and each task landed on main since the PR branched; the
 // lines of those tasks' notes that name a shared file; every review and comment already on the PR; and whether a
 // line-level review is due, which it is only when no bot (the repo's automated reviewer) has reviewed it.
@@ -60,7 +60,7 @@ export function lineLevelOf({ said, pending }) {
 const indent = (text) => String(text).trim().split('\n').map((l) => `    ${l}`).join('\n');
 
 // The command's lines, ending on the steps the review follows
-// (docs/adr/2026-12-04-2330-what-only-the-skill-carried-moves-into-its-moments-words.md). pr: prForReview's answer with number and repo; overlap: overlapOf's; cite: key → the task's
+// (docs/adr/2026-12-04-2330-what-only-the-skill-carried-moves-into-its-moments-words.md). pr: prForReview's answer with number and url; overlap: overlapOf's; cite: key → the task's
 // external form or null; readAt: when the PR was read, for review post's --read-at.
 function overlapLines({ pr, overlap, cite, readAt }) {
   const named = (t) => `${t.key}${cite(t.key) ? ` (${cite(t.key)})` : ''} "${t.title}"`;
@@ -80,13 +80,17 @@ function overlapLines({ pr, overlap, cite, readAt }) {
     if (s.body.trim()) lines.push(indent(s.body));
   }
   const level = lineLevelOf(pr);
+  const post = `review post ${pr.url} --task <task> --file <review.md> --read-at ${readAt}`;
   lines.push(level.due ? 'Line-level review: due, as no automated reviewer has reviewed this PR'
     : level.wait ? `Line-level review: wait, ${level.wait} CI check${level.wait === 1 ? ' is' : 's are'} still running and an automated review may follow; run review overlap again once they finish`
       : `Line-level review: not due, as ${level.bots.join(', ')} reviewed it; add one only when the owner or the asker asks for it in words`);
   lines.push(`Then write the review: 1. Overlap first: for each task above, say what the PR does to it (builds on it, undoes it, contradicts a decision in its notes, or conflicts with it at land) and triage it: link it by its ticket or PR, never its key, add a note to it, or drop it as unrelated; with none, say "no overlap with this board's work". `
     + "2. What the board's work says to consider that no review or comment above has said. 3. Line-level only as the line above says. "
-    + `Repeat no point already made; with nothing to add, post nothing: review record ${pr.number} --state posted, and say so in the reply to a Slack ask. `
-    + `Leave it for the owner with review record ${pr.number} --state needs --file <draft.md> instead on a blocker, a disagreement with a task's decision or a clash with a task in progress`);
+    + 'Repeat no point already made. Then, on the task that named the PR: '
+    + `with nothing to add, post nothing and say so in its thread, or in the reply to a Slack ask. Otherwise ${post}, then reply on the task with the link it prints. `
+    + 'But when the owner asked for the review and it finds a serious problem (a blocker, a disagreement with a task\'s decision or a clash with a task in progress), show them the draft first and post nothing until they answer: '
+    + `thread <task> --text "<the whole draft>" --link ${pr.url} --questions <questions.json>, its one question whether to post the review, with the options Post it and Don't post it. `
+    + `A note on the answer is a change to make to the draft. On Post it, ${post}; if it refuses because someone posted since, run review overlap again. On Don't post it, post nothing`);
   return lines;
 }
 
@@ -117,7 +121,7 @@ export async function reviewOverlap(site, ref) {
   const parsed = link ? { repo: link[1], number: Number(link[2]) } : parsePRRef(ref) || fail(`review overlap takes the PR's link, owner/repo#n or its number, not "${ref}"`);
   const repo = parsed.repo || boardRepoOf(site, {}) || fail('review overlap needs a board on GitHub for a bare PR number; pass owner/repo#n');
   const readAt = new Date().toISOString();
-  const pr = { number: parsed.number, ...await prForReview({ repo, pr: parsed.number, login: settingsOf(await boardConfig(site)).github_login }).catch((e) => fail(e.message)) };
+  const pr = { number: parsed.number, url: `https://github.com/${repo}/pull/${parsed.number}`, ...await prForReview({ repo, pr: parsed.number, login: settingsOf(await boardConfig(site)).github_login }).catch((e) => fail(e.message)) };
 
   const { tasks } = await boardTasks(site);
   const items = [];

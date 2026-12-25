@@ -2554,21 +2554,6 @@ test('the pull takes only ready cards in board order, never a card with no state
   assert.deepEqual(pullOf(items).pullable, ['w/A2', 'w/A4']);
 });
 
-// docs/adr/2026-11-03-1731-each-board-reviews-incoming-prs-that-touch-its-work.md
-test("a held incoming-PR review is in the Auto Review lane, in Needs you and among the owner's pushes", () => {
-  const built = buildBoard({
-    autoReview: true, files: [{ slug: 'w', itemFile: { repo: 'o/r', items: [{ id: 'A1', title: 'One' }] } }],
-    incoming: { at: '2026-11-03T11:56:00Z', repo: 'o/r', prs: [{ number: 437, title: 'One endpoint', author: 'quinn', url: 'u', head: 'h', touches: ['w/A1'], asked: false }] },
-    reviewRecords: { 437: { number: 437, title: 'One endpoint', author: 'quinn', url: 'u', head: 'h', touches: ['w/A1'], state: 'needs', text: 'Clashes with A1.', at: '2026-11-03T11:58:00Z' } },
-    now: Date.parse('2026-11-03T12:00:00Z'),
-  });
-  assert.deepEqual(built.reviews.cards.map((c) => [c.number, c.state, c.touches.map((t) => t.key)]), [[437, 'needs', ['w/A1']]]);
-  assert.deepEqual(needsAnswer(built).items.at(-1), { kind: 'Review', text: 'PR #437 One endpoint · review waiting for you', url: '#review=437' });
-  assert.match(built.needsSummary, /1 review waiting/);
-  assert.equal(needsAnswer(built).actionNeeded, 1, 'a held review is Action needed');
-  assert.deepEqual(ownerActions(built).map((a) => a.tag), ['review-437']);
-});
-
 test("a card whose code landed stays in In Review on its owner step, the step as its Next with no bump, until the owner's Done; an open PR, a Done card whose PR closed unmerged and a reopening go as before", () => {
   const step = 'Add the npm trusted publisher and tag a release';
   const close = (ts) => ({ id: 'c' + ts, ts, kind: 'card-done', data: { key: 'w/A1' }, reply: null });
@@ -3068,17 +3053,15 @@ test('a wait is grey under 10 minutes, orange from 10, red from 30, and each che
   assert.equal(waitsStep(crossed.waits, [wait('calls')], at(16)).waits[0].tone, 'orange');
 });
 
-test('pr-review, review-failed and slack-question waits only re-wake the orchestrator: a wait 30+ minutes old has no pushed field and no owner push', () => {
+test('a slack-question wait only re-wakes the orchestrator: one 30+ minutes old has no pushed field and no owner push', () => {
   const base = Date.parse('2026-11-05T10:00:00Z');
   const at = (min) => new Date(base + min * 60000);
-  for (const kind of ['pr-review', 'review-failed', 'slack-question']) {
-    const wait = { key: `e/${kind}`, ref: 'PR #1', title: 'T', kind, since: at(0).toISOString(), picked: null, next: 'Go' };
-    let step = waitsStep([], [wait], at(0));
-    for (const m of [10, 20, 30]) step = waitsStep(step.waits, [wait], at(m));
-    assert.equal(step.waits[0].pushed, undefined, kind);
-    assert.deepEqual(Object.keys(step).sort(), ['again', 'cleared', 'quiet', 'waits', 'waking'], 'no push in the step result');
-    assert.equal(step.again.length, 1, `${kind} re-wakes at 30`);
-  }
+  const wait = { key: 'e1', ref: 'Slack · Ann', title: 'T', kind: 'slack-question', since: at(0).toISOString(), picked: null, next: 'Go' };
+  let step = waitsStep([], [wait], at(0));
+  for (const m of [10, 20, 30]) step = waitsStep(step.waits, [wait], at(m));
+  assert.equal(step.waits[0].pushed, undefined);
+  assert.deepEqual(Object.keys(step).sort(), ['again', 'cleared', 'quiet', 'waits', 'waking'], 'no push in the step result');
+  assert.equal(step.again.length, 1, 're-wakes at 30');
 });
 
 // docs/adr/2026-11-05-2358-nothing-waiting-on-the-orchestrator-is-missed.md

@@ -1,5 +1,5 @@
 // The board commands on the board itself: its settings, description, rules, schedules, reviewers and scripts, its
-// questions to other boards, its reviews of incoming PRs, and what a fresh orchestrator session reads.
+// questions to other boards, its reviews of PRs its tasks name, and what a fresh orchestrator session reads.
 import fs from 'node:fs';
 import path from 'node:path';
 import { boardAt } from '../hub/boards.mjs';
@@ -14,7 +14,7 @@ const schedules = () => import('./schedules.mjs');
 const nameOf = (route) => (route.includes('/') ? route : `/${route}`);
 
 /** @type {import('./command-record.mjs').Arg} */
-const INCOMING = { ...value("the PR: owner/repo#<n>, its URL or a number in the board's repo"), name: 'pr' };
+const PR = { ...value("the PR: owner/repo#<n>, its URL or a number in the board's repo"), name: 'pr' };
 const REVIEWERS = value("each reviewer: their name on the hub's list, Slack member ID or GitHub login", { value: '<n>', list: true });
 /** @type {import('./command-record.mjs').Arg} */
 const RULE = { ...value("the rule's id"), name: 'id' };
@@ -101,41 +101,27 @@ export const BOARD_COMMANDS = {
   'review overlap': {
     says: "What a review of a teammate's PR reads first: the open and landed tasks touching its files and their notes' lines on them, the reviews already on it, the read time review post takes, and whether a line-level review is due.",
     more: 'The active tasks are those whose worktree changes its files, the landed ones those on main since it branched. It gives every review and comment on it. A line-level review is not due when a bot reviewed or left inline comments, and waits while CI runs.',
-    args: [INCOMING],
+    args: [PR],
     read: true,
     needsSite: true,
     run: async (site, [pr]) => (await import('./review-overlap.mjs')).reviewOverlap(site, pr),
   },
   'review post': {
-    says: "Posts the session's words as one Comment review on an incoming PR, signed and marked, and records it posted. Refuses a PR others posted on after read-at, and words carrying the header or marker; prints the review's link.",
-    more: 'Never an approval or a request for changes. It posts at the PR\'s listed head, as the board\'s github-login (else gh\'s account), under "Claude review from the <board title> board", ending with the signature and the <!-- claude-bridge --> marker. The PR must be one the hub listed in data/incoming.json or reviewed before, or any PR --task names.',
-    args: [INCOMING],
+    says: "Posts the session's words as one Comment review on a PR its task names, signed and marked. Refuses a PR others posted on after read-at, and words carrying the header or marker; prints the review's link.",
+    more: 'Never an approval or a request for changes. It posts at the PR\'s head as GitHub reads it now, as the board\'s github-login (else gh\'s account), under "Claude review from the <board title> board", ending with the signature and the <!-- claude-bridge --> marker. The board records nothing.',
+    args: [PR],
     flags: {
       file: file('the review, markdown', { required: true, value: '<review.md>' }),
       'read-at': value('the time review overlap printed', { required: true, value: '<time>', more: 'It is when you read the PR, so a review that landed since is caught.' }),
-      task: value('the task that named the PR, <file>/<id>', { value: '<file>/<id>', more: "Such as a teammate's \"take a look at <link>\" from Slack: posted at the head GitHub reads now and recorded nowhere; reply to the task's message with the link it prints, which reaches Slack when that message names kickflip." }),
+      task: value('the task that named the PR, <file>/<id>', { required: true, value: '<file>/<id>', more: "Its title, notes, asks or messages name the PR, such as a teammate's \"take a look at <link>\" from Slack; reply to the task's message with the link it prints, which reaches Slack when that message names kickflip." }),
     },
     run: async (site, [pr], f) => {
       if (f.file === undefined) throw new UsageError('review post needs --file <review.md>');
       if (f['read-at'] === undefined) throw new UsageError('review post needs --read-at <time>, when you read the PR, so a review that landed since is caught');
+      if (f.task === undefined) throw new UsageError('review post needs --task <file>/<id>, the task that named the PR');
       const review = readInput(f.file);
       await store.refuseCites(site, [review]);
-      return store.postIncomingReview(site, pr, { words: review, readAt: f['read-at'], task: f.task });
-    },
-  },
-  'review record': {
-    says: "Records the session's review of an incoming PR not posted through review post: posted for one it says nothing on, needs while it waits on the owner (it then reads action needed).",
-    more: 'Takes --text or --file. It is kept in data/reviews.json. Same PRs as review post without --task.',
-    args: [INCOMING],
-    flags: {
-      state: value('posted or needs', { required: true, value: 'posted|needs' }),
-      text: words('the review, markdown'),
-      file: file('the review, markdown, in place of text'),
-    },
-    said: (site, [pr], f) => `review of PR #${pr} recorded: ${f.state === 'needs' ? 'needs you' : 'posted'}`,
-    run: (site, [pr], f) => {
-      if ((f.text === undefined) === (f.file === undefined)) throw new UsageError('review record takes --text or --file');
-      return store.recordReview(site, pr, { state: f.state, text: f.text ?? readInput(f.file) });
+      return store.postTaskReview(site, pr, { words: review, readAt: f['read-at'], task: f.task });
     },
   },
   'reviewers list': {
@@ -229,7 +215,7 @@ export const BOARD_COMMANDS = {
   },
   settings: {
     says: "Prints the board's settings as JSON, the auto settings with the hub's Board default filled in.",
-    more: 'auto-merge, auto-review, auto-close, auto-start, pull-issues and linear-mirror are the board\'s override, else Hub settings\' Board default; skip-draft and release-status default off, prs on (off on a board on the owner\'s folder or with no GitHub repo), and optional settings appear when set: {"auto_merge": false, "auto_review": false, "auto_close": false, "auto_start": false, "pull_issues": "off", "linear_mirror": false, "skip_draft": false, "prs": true, "github_login": "owner"}.',
+    more: 'auto-merge, auto-close, auto-start, pull-issues and linear-mirror are the board\'s override, else Hub settings\' Board default; skip-draft and release-status default off, prs on (off on a board on the owner\'s folder or with no GitHub repo), and optional settings appear when set: {"auto_merge": false, "auto_close": false, "auto_start": false, "pull_issues": "off", "linear_mirror": false, "skip_draft": false, "prs": true, "github_login": "owner"}.',
     read: true,
     noStore: true,
     run: async (site) => ({ lines: [JSON.stringify(await readBoardSettings(site))] }),
@@ -238,7 +224,7 @@ export const BOARD_COMMANDS = {
     says: "Sets one board setting: pull-issues (off, assigned, all or default), linear-mirror (on, off or default), skip-draft, prs, github-login, build-target, pull-issues-since or tickets. Only on the owner's word, except release-status (on or off): whether the release script reports status. Autonomous switches are the owner's.",
     helpHas: 'what each does',
     more: [
-      "auto-merge, auto-review, auto-close and auto-start are Autonomous switches, which only the owner changes in Board or Hub settings: this refuses them. With auto-start on, a split files into Todo as staging (item add --title … --parent --split --phase staging); off, it files in backlog (--phase discussing --text).",
+      "auto-merge, auto-close and auto-start are Autonomous switches, which only the owner changes in Board or Hub settings: this refuses them. With auto-start on, a split files into Todo as staging (item add --title … --parent --split --phase staging); off, it files in backlog (--phase discussing --text).",
       "pull-issues or linear-mirror default drops the board's override, so it takes Hub settings' Board default; any other value sets an override.",
       "pull-issues off|assigned|all is Pull in issues, off by default: assigned or all, the hub's GitHub poll files each open issue (assigned to the owner, or any) on the board's repo, or in its Linear project, that no task names as a backlog task (a Linear issue in Todo, as discussing), with an issue-pulled event. Only a board whose tickets are GitHub issues or Linear pulls. pull-issues-since now skips the issues opened before now; all takes every open issue.",
       "linear-mirror on|off is Mirror Linear issues, off by default, for a board whose tickets are in Linear: on, each active task's thread lines written from then on post to its Linear issue, one comment per task per poll, and the owner's comments on the issue count as their word, kickflip named or not; a reply to any comment posts with the other lines. While pull-issues is assigned, that holds only for the issues assigned to the owner, and any other is as with it off. off, every person's comment still wakes the orchestrator, the owner's counting as their word only when it names kickflip, and a reply posts back only to a comment that names it.",

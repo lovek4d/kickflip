@@ -12,7 +12,7 @@ test('a PR comment or reply, a review post and a Slack post that name a task key
   for (const args of [
     ['pr', 'comment', '7', '--body', 'Fixed as in T-3.'],
     ['pr', 'reply', '7', '12', '--body', 'See w/T-3.'],
-    ['review', 'post', '7', '--file', review, '--read-at', '2026-11-24T10:00:00Z'],
+    ['review', 'post', '7', '--task', 'w/A1', '--file', review, '--read-at', '2026-11-24T10:00:00Z'],
     ['slack', 'answer', 'e1', '--text', 'Done in T-3.'],
     ['slack', 'say', 'ann', '--text', 'T-3 landed.'],
   ])assert.deepEqual(await onOrch(...args), { code: 1, out: '', err: fault }, args.join(' '));

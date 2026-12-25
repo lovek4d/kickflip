@@ -1,5 +1,7 @@
 # The server applies the owner's Post or Skip on a held review
 
+Superseded by [Auto Review comes out until it is designed again](2026-12-25-1400-auto-review-comes-out-until-it-is-designed-again.md): a review is held as a draft and a question on its task, and nothing here remains.
+
 A review the session holds with `review record --state needs` offers the owner Post it and Skip. The tap is a `review-answer {pr, answer}` event, and the board server now applies it in the same request, without waking the orchestrator: Skip records the review posted (`review record --state posted` with the held text), and Post posts the held text through `review post`'s path (`postIncomingReview`, read at the time the review was held). Both are `store.mjs applyReviewAnswer`.
 
 `review-answer` is record-only. An answer to a PR with no held review is refused with a 400 before anything is written, so a stale page or a double tap writes nothing.

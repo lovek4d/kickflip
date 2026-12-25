@@ -260,7 +260,6 @@ export const storedThread = async (site, key, options) => (await storedThreads(s
 // (docs/adr/2026-11-04-2100-a-land-waits-for-your-merge.md). The others' are its picks from the hub's reviewer list,
 // and hubReviewers that list, which a card's extras name (review.mjs reviewersOn), null on a board that opens none.
 async function itemSnapshot(site, { cfg, github, local, remote, branch }, files) {
-  const data = dataOf(site);
   files ??= await liveFiles(site);
   const threads = await threadLines(site, cardsIn(files).map(([key]) => key));
   const drawn = tasksDrawn(site);
@@ -270,8 +269,7 @@ async function itemSnapshot(site, { cfg, github, local, remote, branch }, files)
   const hubReviewers = settings.prs ? readReviewerList() : null;
   return { github, remote, branch, reviewers: hubReviewers ? pickedReviewers(cfg, hubReviewers) : [], hubReviewers, fromWaves: cfg.items === 'waves',
     autoMerge: settings.auto_merge, skipDraft: settings.skip_draft, tickets: settings.tickets, files, threads, outsideTasks: Object.fromEntries(tasks),
-    ...await threadMarks(site), topic: await readTopic(site), autoReview: settings.auto_review,
-    incoming: await readJSON(path.join(data, 'incoming.json'), null), reviewRecords: await readJSON(path.join(data, 'reviews.json'), {}) };
+    ...await threadMarks(site), topic: await readTopic(site) };
 }
 
 // The cards of board site whose agent waits on something the board runs (silence.mjs, run-looks.mjs): a command in the

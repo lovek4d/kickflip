@@ -1,6 +1,6 @@
 // docs/adr/2026-11-17-0613-a-search-bar-narrows-the-board-as-you-type.md
 // The board search: the bar under the header that the header's magnifier, f pressed twice or / opens. As the owner types,
-// the New strip, Auto Review and every lane keep only the tasks holding every word (ui-cards.js searchWords and
+// the New strip and every lane keep only the tasks holding every word (ui-cards.js searchWords and
 // cardMatches; app-lanes.js, app-asks.js), and Done also fetches the archive's matches (app-lanes.js findArchived). Enter opens the top match on a desktop; on a phone the keyboard's Search key,
 // or a drag on the page, hides the keyboard and keeps the filter. Esc or the × clears the search and closes the bar. The
 // words live in memory only, so a reload ends the search and a switch to another board and back keeps it. The card chain filter, a card menu's Linked, lives here too
@@ -68,13 +68,12 @@ BoardView.part((B) => {
     else if (ev.target.closest?.('[data-search-clear]')) endSearch();
   });
 
-  // The top match: the New strip's first entry, else the first card down the lanes, Auto Review leading them. A card or
-  // a New entry with a card opens as a pick does; a PR's review opens in Auto Review.
+  // The top match: the New strip's first entry, else the first card down the lanes. A card or
+  // a New entry with a card opens as a pick does.
   function openTop() {
-    const top = $('#newStrip .new-entry[data-new]') || $('#lanes details.rv-card, #lanes details.rv-line, #lanes details.item');
+    const top = $('#newStrip .new-entry[data-new]') || $('#lanes details.item');
     if (!top) return;
-    if (top.dataset.review) B.openReview(Number(top.dataset.review));
-    else if (top.dataset.key) B.focusCard(top.dataset.key);
+    if (top.dataset.key) B.focusCard(top.dataset.key);
     else { B.scrollInto(top, { block: 'center' }); B.highlight(top); }
   }
 

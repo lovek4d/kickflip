@@ -20,7 +20,7 @@ const SCRIPTS = files(/<script src="(\/_hub\/app\/[^"]+)"/g);
 // api as the board's server does.
 const HOST = () => {
   const w = /** @type {any} */ (window);
-  const auto = {auto_review: false, auto_merge: false, auto_close: false, auto_start: false, pull_issues: 'off', linear_mirror: false };
+  const auto = { auto_merge: false, auto_close: false, auto_start: false, pull_issues: 'off', linear_mirror: false };
   w.api = {
     '/orch/api/settings': { settings: { ...auto, tickets: { source: 'linear', workspace: 'acme', team: 'ENG', project: 'p1' } }, overrides: {}, defaults: auto },
     '/orch/api/board': { kind: 'web', title: 'Orch', version: 1, generatedAt: '2026-12-18T10:00:00.000Z', items: [], files: [], needs: [], answers: [], owner: [], ownerTopics: [], doneArchived: 0, reviewers: [{ id: 'r1', name: 'Ann', picked: true }, { id: 'r2', name: 'Bo', picked: false }] },
@@ -202,7 +202,7 @@ test('with every answer saved and the live ones held, every part is drawn, and n
     await p.drawn('every part draws from its copy');
     assert.equal(await p.run(`text('#boardRepoValue')`), 'o/r · main');
     assert.equal(await p.run(`document.querySelectorAll('.copy-note').length`), 0, 'no copy line: the board is in reach');
-    for (const sel of ['[data-perm]', '[data-override="auto_review"][value="on"]', '[data-tk-source="none"]', '[data-landing="merge"]', '#rules [data-act="remove"]', '#schedules [data-act="edit"]', '#boardRepo', '[data-pick="r2"]']) await p.tap(sel);
+    for (const sel of ['[data-perm]', '[data-override="auto_close"][value="on"]', '[data-tk-source="none"]', '[data-landing="merge"]', '#rules [data-act="remove"]', '#schedules [data-act="edit"]', '#boardRepo', '[data-pick="r2"]']) await p.tap(sel);
     assert.equal(await p.run(`document.querySelector('[data-perm]').checked`), false);
     assert.equal(await p.run(`document.querySelector('[data-pick="r2"]').checked`), false);
     assert.equal(await p.run(`document.querySelector('[data-tk-source="linear"]').getAttribute('aria-pressed')`), 'true');
@@ -279,11 +279,11 @@ test('after a save, the next open shows the new value from the copy', { skip }, 
     await p.run('release(); openSettings()');
     await p.when('landed()', 'the live answers land');
     await p.tap('[data-perm]');
-    await p.tap('[data-override="auto_review"][value="on"]');
+    await p.tap('[data-override="auto_close"][value="on"]');
     await p.run(`(() => { const d = document.querySelector('#boardDescription'); d.focus(); d.value = 'Sells hats'; d.blur(); })()`);
     await p.tap('#rules [data-act="remove"]');
     await p.when(`posts.length === 4 && document.querySelector('[data-perm]').checked && text('#overridesCount') === '· 1' && /^Saved/.test(text('#boardDescriptionStatus')) && /No rules/.test(text('#rules'))`, 'each saves');
-    await p.when(`(async () => (await copied('/orch/api/permissions')).permissions[0].on && (await copied('/orch/api/settings')).overrides.auto_review && (await copied('/orch/api/description')).description === 'Sells hats' && !(await copied('/orch/api/rules')).board.length)()`, 'each save reaches its copy');
+    await p.when(`(async () => (await copied('/orch/api/permissions')).permissions[0].on && (await copied('/orch/api/settings')).overrides.auto_close && (await copied('/orch/api/description')).description === 'Sells hats' && !(await copied('/orch/api/rules')).board.length)()`, 'each save reaches its copy');
     await p.run('closeSettings().then(() => { gate(); openSettings(); })');
     await p.when(`document.querySelector('[data-perm]')?.checked && text('#overridesCount') === '· 1' && document.querySelector('#boardDescription').value === 'Sells hats' && /No rules/.test(text('#rules'))`, 'the new values draw while the live answers are held');
     assert.equal(await p.run(`document.querySelector('[data-tk-source="linear"]').getAttribute('aria-pressed')`), 'true', 'a save keeps the rest of the answer');

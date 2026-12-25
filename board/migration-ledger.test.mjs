@@ -229,9 +229,9 @@ test('the Auto serve migrations remove auto_build from the hub’s Board default
   const site = path.join(sites, 'serves');
   const hub = MIGRATIONS.find((x) => x.id === 'drop-auto-serve-default');
   assert.equal(hub.scope, 'hub');
-  write(settings, { boardDefaults: { auto_build: true, auto_review: true }, testMinutes: 20 });
+  write(settings, { boardDefaults: { auto_build: true, auto_merge: true }, testMinutes: 20 });
   assert.deepEqual(await hub.run({ site }), ['settings.json: dropped boardDefaults auto_build']);
-  assert.deepEqual(read(settings), { boardDefaults: { auto_review: true }, testMinutes: 20 });
+  assert.deepEqual(read(settings), { boardDefaults: { auto_merge: true }, testMinutes: 20 });
   assert.deepEqual(await hub.run({ site }), []);
   write(settings, { testMinutes: 20 });
   assert.deepEqual(await hub.run({ site }), []);
@@ -243,6 +243,32 @@ test('the Auto serve migrations remove auto_build from the hub’s Board default
   write(file, { title: 'Serves', auto_build: false, auto_merge: true });
   assert.deepEqual(await own.run({ site }), ['board.json: dropped auto_build']);
   assert.deepEqual(read(file), { title: 'Serves', auto_merge: true });
+  assert.deepEqual(await own.run({ site }), []);
+});
+
+// [Auto Review comes out until it is designed again](../docs/adr/2026-12-25-1400-auto-review-comes-out-until-it-is-designed-again.md)
+test("the Auto Review migrations remove the hub's default and cached PR files, and a board's switch, PR list and reviews, a held one included, and leave the rest", async () => {
+  const kickflip = path.join(home, '.claude', 'kickflip');
+  const settings = path.join(kickflip, 'settings.json');
+  const hub = MIGRATIONS.find((x) => x.id === 'drop-auto-review-hub');
+  assert.equal(hub.scope, 'hub');
+  write(settings, { boardDefaults: { auto_review: true, auto_merge: true }, testMinutes: 20 });
+  write(path.join(kickflip, 'incoming-files.json'), { 'o/r#7': { head: 'abc', files: ['a.txt'] } });
+  assert.deepEqual(await hub.run({ site: null }), ['settings.json: dropped boardDefaults auto_review', 'incoming-files.json: removed']);
+  assert.deepEqual(read(settings), { boardDefaults: { auto_merge: true }, testMinutes: 20 });
+  assert.equal(fs.existsSync(path.join(kickflip, 'incoming-files.json')), false);
+  assert.deepEqual(await hub.run({ site: null }), []);
+
+  const site = path.join(sites, 'reviewed');
+  const own = MIGRATIONS.find((x) => x.id === 'drop-auto-review-board');
+  assert.equal(own.scope, 'board');
+  write(path.join(site, 'board.json'), { title: 'Reviewed', auto_review: true, auto_merge: true });
+  write(path.join(site, 'data', 'incoming.json'), { at: 'x', repo: 'o/r', prs: [] });
+  write(path.join(site, 'data', 'reviews.json'), { 7: { number: 7, state: 'needs', text: 'Clashes.' } });
+  write(path.join(site, 'data', 'items.json'), { items: [] });
+  assert.deepEqual(await own.run({ site }), ['board.json: dropped auto_review', 'incoming.json: removed', 'reviews.json: removed']);
+  assert.deepEqual(read(path.join(site, 'board.json')), { title: 'Reviewed', auto_merge: true });
+  assert.deepEqual(['incoming.json', 'reviews.json', 'items.json'].filter((f) => fs.existsSync(path.join(site, 'data', f))), ['items.json']);
   assert.deepEqual(await own.run({ site }), []);
 });
 

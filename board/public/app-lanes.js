@@ -1,4 +1,4 @@
-// The board view's lanes and the Auto Review lane leading them: each lane's header and cards, Done's Show more, and
+// The board view's lanes: each lane's header and cards, Done's Show more, and
 // the board filter in the header, all narrowed by the board search (app-search.js). A lane lists its cards plainly: deps order them and
 // Related to and Parent group them, on the cards
 // (docs/adr/2026-11-14-1200-waves-are-dropped-deps-and-related-carry-order-and-grouping.md).
@@ -150,21 +150,7 @@ BoardView.part((B) => {
   // A fold's open state lives in storage, not in setHTML's summary-text match, because its row's count changes.
   const FOLDS = new Proxy({}, { get: (_, id) => ({ store: `foldOpen:${String(id)}` }) });
 
-  // docs/adr/2026-11-03-1731-each-board-reviews-incoming-prs-that-touch-its-work.md: the Auto Review lane leads the lanes. The PRs
-  // the owner has open are kept in memory, over a switch to another board and back too.
-  const openReviews = new Set(B.place?.lanes.openReviews);
-  B.keep(() => ({ lanes: { moreTaps: [...moreTaps], openReviews: [...openReviews] } }));
-  const reviewsHtml = (d, words) => BoardUI.reviewLane(d.reviews, { words, links: B.links(),
-    open: { lane: store.get('lanes', {}).reviews, earlier: store.get(FOLDS['reviews-earlier'].store, false), cards: openReviews } });
-  // Opens PR number's review and its lane or fold, for a push's #review=<number>.
-  function openReview(number) {
-    openReviews.add(number);
-    const s = store.get('lanes', {}); s.reviews = true; store.set('lanes', s);
-    if (state.board?.reviews?.earlier.some((c) => c.number === number)) store.set(FOLDS['reviews-earlier'].store, true);
-    B.render();
-    const review = $(`[data-review="${number}"]`);
-    if (review) B.scrollInto(review, { block: 'start' });
-  }
+  B.keep(() => ({ lanes: { moreTaps: [...moreTaps] } }));
   // Opens lane id if shut and scrolls the board to it, for the pane glance's lane lines.
   function openLane(id) {
     const s = store.get('lanes', {}); s[id] = true; store.set('lanes', s);
@@ -214,7 +200,7 @@ BoardView.part((B) => {
   // keeps only the cards holding every word, its count reads x of y even at 0, and a folded lane holding a match opens.
   // docs/adr/2026-11-17-1100-a-cards-menu-narrows-the-board-to-its-chain.md: while a card's chain narrows the board
   // (app-search.js linkedKeys), each lane keeps only the chain's cards, the search's words narrowing them further, and a
-  // lane holding none of them hides, as Auto Review does, its PRs being no card's links. Done shows the chain's Done
+  // lane holding none of them hides. Done shows the chain's Done
   // cards the page holds, with no Show more past them.
   // A lane's cards as the board shows them, narrowed by the filter, the search and a chain, and the count its header
   // reads: x of y while narrowed. The pane's glance reads both (app-pane.js).
@@ -235,7 +221,7 @@ BoardView.part((B) => {
     const chain = B.linkedKeys();
     const tagged = B.taggedName() !== null;
     const narrowed = words.length > 0 || chain !== null || tagged;
-    return (chain || tagged ? '' : reviewsHtml(d, words)) + LANES.map((lane) => {
+    return LANES.map((lane) => {
       const done = lane.id === 'done';
       const { cards, count } = laneCards(d, lane.id, shown);
       if ((chain || tagged) && !cards.length) return '';
@@ -255,21 +241,9 @@ BoardView.part((B) => {
     if (el.matches?.('details.lane')) {
       const s = store.get('lanes', {}); s[el.dataset.lane] = el.open; store.set('lanes', s);
     } else if (el.matches?.('details.fold')) store.set(FOLDS[el.dataset.fold].store, el.open);
-    else if (el.matches?.('details.rv-card, details.rv-line')) {
-      if (el.open) openReviews.add(Number(el.dataset.review)); else openReviews.delete(Number(el.dataset.review));
-    }
   }, true);
 
   B.on(B.root, 'click', async (ev) => {
-    const answer = ev.target.closest('button[data-review-answer]');
-    if (answer) {
-      // A held review's Post it or Skip goes through the outbox, its row in the New strip until the board has it
-      // (docs/adr/2026-11-16-1600-owner-taps-wait-for-the-host-in-the-outbox.md).
-      const pr = Number(answer.dataset.review);
-      const skip = answer.dataset.reviewAnswer === 'skip';
-      B.enqueue(undefined, { kind: 'review-answer', fields: { pr, answer: answer.dataset.reviewAnswer }, said: `Review of PR #${pr}: ${skip ? 'Skip' : 'Post it'}` });
-      return;
-    }
     const more = ev.target.closest('[data-lane-more]');
     if (more) {
       if (more.hasAttribute('data-fetch')) {
@@ -281,5 +255,5 @@ BoardView.part((B) => {
     }
   });
 
-  Object.assign(B, { LANES, FOLDS, fetchArchived, lanesHtml, laneCards, openLane, openReview, hiddenOnBoard, resetFilterToShow, showOnly, clearFilter, showsOnly });
+  Object.assign(B, { LANES, FOLDS, fetchArchived, lanesHtml, laneCards, openLane, hiddenOnBoard, resetFilterToShow, showOnly, clearFilter, showsOnly });
 });

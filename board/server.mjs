@@ -3,7 +3,7 @@
 // runs it with PORT and PREFIX (/<route>) set, and strips the prefix before forwarding.
 // It writes page events, hidden events, uploads, the owner's card taps and its own passes' files; agent sessions write
 // the other files below through board/bin/board.mjs's commands (store.mjs). Every write goes through files.mjs, as every process's does.
-// <site dir>/board.json: {title, items, slug, reviewer_picks, rules, auto_merge, auto_review, auto_close, auto_start, pull_issues, pull_issues_since, linear_mirror, skip_draft, prs, github_login, build_target}.
+// <site dir>/board.json: {title, items, slug, reviewer_picks, rules, auto_merge, auto_close, auto_start, pull_issues, pull_issues_since, linear_mirror, skip_draft, prs, github_login, build_target}.
 // build_target names the script, build-<target>, else build; each script runs from the site's scripts/ when it holds one,
 // else from the repo's .kickflip/ (build-script.mjs scriptFileOf).
 // auto_merge (false when absent) lets the session merge
@@ -248,12 +248,6 @@
 //                                no two cards wait. Until Claude
 //                                replies to it the pull leaves the cards it names, to the end of the night, and it is an
 //                                orchestrator wait of kind triage
-//                                With auto_review on, an idle board whose pass started no pull sends pr-review {pr, head, repo,
-//                                title, author, url, touches, asked} for the next incoming PR the hub's poll listed in
-//                                data/incoming.json (../hub/incoming.mjs) and no review covers at its head, one at a
-//                                time: it reads reviewing until `board.mjs review record` writes data/reviews.json
-//                                (auto-review.mjs reviewsOf). review-answer {pr, answer: post|skip} is the owner's tap
-//                                on a review held for them
 //                                Each card that joins the list of cards idle on the orchestrator (domain.mjs
 //                                orchestratorWaits), kept in data/orchestrator-waits.json for the watcher, appends
 //                                orchestrator-waits {opened: [{key, ref, title, kind, since}], again}, again naming
@@ -288,7 +282,7 @@
 //   GET  /api/scripts            Board Settings' Scripts (script-homes.mjs scriptsRequest); 404 off the manifest
 //   POST /api/scripts            {name, text | delete | use_kickflip | to_repo} (scriptsRequest), waking no session. → the same
 //                                answer; a refusal → 400 {error}
-//   POST /api/settings           {auto_merge?, auto_review?, auto_close?, auto_start?: boolean | null, pull_issues?: off|assigned|all | null (null takes the Board default), linear_mirror?: boolean | null, pull_issues_since?: now | null (the mark below which Pull in issues skips an issue, or none), skip_draft?: boolean, prs?: boolean, build_target?: target | null} → board.json, keeping its other keys, and when a value other
+//   POST /api/settings           {auto_merge?, auto_close?, auto_start?: boolean | null, pull_issues?: off|assigned|all | null (null takes the Board default), linear_mirror?: boolean | null, pull_issues_since?: now | null (the mark below which Pull in issues skips an issue, or none), skip_draft?: boolean, prs?: boolean, build_target?: target | null} → board.json, keeping its other keys, and when a value other
 //                                than a silent Board default (settings.mjs SILENT_DEFAULTS) moved a `settings {<changed setting>: value}` event, which wakes Claude, then, when auto_merge turned on,
 //                                `check-github {reason: "auto-merge"}` for one GitHub tick. → {settings, overrides, defaults, id}; a bad body → 400 {error}
 //   GET  /api/permissions        {file, permissions: [{id, name, allows, rule, on, refused, unavailable}]}: the board's session
@@ -378,7 +372,7 @@ import { settleMerges, tapPRMerge } from './merge-card.mjs';
 import { stageImplement, clearOwnerWait, planAgain, followUp, readNotes, resolveNoteAnswers, resolveSentAnswers, settleAnswers, settleRequested, unrecorded, handedOver } from './questions.mjs';
 import { readPrototypes } from './prototypes.mjs';
 import { implementOnRecord } from './implement-on-record.mjs';
-import { heldReview, applyReviewAnswer, dropAskCard, fileAsk, fileAsks, retitleAskCard } from './asks.mjs';
+import { dropAskCard, fileAsk, fileAsks, retitleAskCard } from './asks.mjs';
 import { askTapRefused, startAsk } from './ask-tap.mjs';
 import { SILENT_DEFAULTS, readBoardRules, readBoardSettings, readBoardDescription, saveBoardDescription, setupOf, writeReviewerPicks, saveBoardRules, saveBoardSettings, settingsOf, overridesOf, readBoardJSON, copyLine } from './settings.mjs';
 import { noteLoggedOut, dropPause, markPaused, requestPause, implementAsIs, clearStall } from './runs.mjs';
@@ -1095,15 +1089,6 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
             const refused = await reaskRefused(String(body.question || ''));
             if (refused) return json(res, 400, { error: refused });
           }
-          if (kind === 'review-answer') {
-            try {
-              if (!['post', 'skip'].includes(body.answer)) throw new BoardError(`a review answer is post or skip, not "${body.answer}"`);
-              await heldReview(here, Number(body.pr));
-            } catch (e) {
-              if (e instanceof BoardError) return json(res, 400, { error: e.message });
-              throw e;
-            }
-          }
           // docs/adr/2026-11-09-1900-every-ask-is-a-task-card-from-the-moment-it-arrives.md: a new task's card is filed
           // before its event is written, so the watcher's line names the card. An ask from the page is stored under its
           // send id, so one id runs from the tap to the card's from_ask, and a Delete names it before the board answers.
@@ -1114,12 +1099,6 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
           // A deleted ask's New card goes with it.
           if (kind === 'ask-withdrawn') await dropAskCard(here, String(body.id || ''));
           if (kind === 'ask-withdrawn') await setHidden(here, String(body.id || ''), true);
-          // The owner's Post it or Skip on a held review is applied here, without waking the orchestrator; a failure
-          // leaves a review-failed event, a red line on the review's card and a wait.
-          if (kind === 'review-answer') {
-            try { await applyReviewAnswer(here, Number(body.pr), body.answer); }
-            catch (e) { await appendEvent('review-failed', { pr: Number(body.pr), answer: body.answer, error: e.message }); }
-          }
           // docs/adr/2026-11-03-0500-every-owner-tap-the-server-can-apply-draws-at-once.md
           return json(res, 200, { id, board: await answerBoard(req, since) });
         } finally { release?.(); }
@@ -1362,7 +1341,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     await runs.closeGone(here, runIo);
     for (const key of Object.keys(await loggedOutCards(await liveFiles(here, (it) => it.lane !== 'done'), home))) await noteLoggedOut(here, key);
     const log = await readEvents(here);
-    const { items, reviews } = await wholeBoard();
+    const { items } = await wholeBoard();
     const hold = await triageHold(log);
     const gate = readUsageGate();
     const hubCap = tasksInProgressCap(gate, readTasksInProgress(home));
@@ -1390,7 +1369,6 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
       const pass = await runs.start(here, key, 'build', { ...runIo, pull: true });
       heldIf(pass);
       logCall({ call: 'pull', key, result: runs.startResult(pass.started), reason: 'A hub build slot was free and the turn fell to this board\'s top ready task.', inputs: { cap: hubCap, pullable } });
-      return Boolean(pass.started) && !pass.held;
     };
     // docs/adr/2026-11-19-0602-one-hub-wide-build-cap-boards-take-turns.md: the board offers its queue to the hub's
     // turns and starts the cards the turns give it. A hold keeps them all from the turns, a busy host only the
@@ -1398,17 +1376,10 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     // each was readied (pull-queue.mjs). A card with a builder by now isn't started again.
     const wants = launches.filter((d) => d.run === 'pull' && !heldFor(gate, d.kind, d.bumped, d.planner)).map(({ key, bumped, from }) => ({ key, first: bumped ? from : null }));
     const { take } = await claimBuilds({ home, site: here, held: holding, wants, cap: hubCap });
-    let pulled = false;
     for (const key of take) {
-      if (await runs.unstarted(here, key)) { if (await startPull(key)) pulled = true; continue; }
-      logCall({ call: 'pull', key, result: 'skipped', reason: 'It already has a builder.', inputs: {} });
+      if (await runs.unstarted(here, key)) await startPull(key);
+      else logCall({ call: 'pull', key, result: 'skipped', reason: 'It already has a builder.', inputs: {} });
     }
-    if (pulled) return;
-    // docs/adr/2026-11-03-1731-each-board-reviews-incoming-prs-that-touch-its-work.md: one review at a time, after any pull.
-    const { due, repo } = reviews;
-    if (!ready || !due) return;
-    logCall({ call: 'pr-review', result: 'asked', reason: `The board is idle and PR #${due.number} touches its work.`, inputs: { repo, pr: due.number, head: due.head, touches: due.touches, asked: Boolean(due.asked) } });
-    await appendEvent('pr-review', { pr: due.number, head: due.head, repo, title: due.title, author: due.author, url: due.url, touches: due.touches, asked: Boolean(due.asked) });
   }
 
   // docs/adr/2026-11-17-2345-a-board-launched-run-lives-in-one-runs-module.md: the server's context for runs.mjs, whose
@@ -1528,7 +1499,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     const built = await wholeBoard();
     // docs/adr/2026-11-15-1200-an-event-with-no-task-waits-on-the-orchestrator-until-acted-on.md: each event no task
     // holds, after the triage; one with a from goes with the outside messages.
-    const unhandled = eventWaits(log, { incoming:await readJSON(path.join(data, 'incoming.json'), null), reviews: await readJSON(path.join(data, 'reviews.json'), {}) });
+    const unhandled = eventWaits(log);
     const gate = readUsageGate();
     const ordered = orchestratorWaits(built, { pastLimit: lineWaits(here, built.items), outside: unhandled.filter((w) => w.from) });
     const cardWaits = boardSteps(ordered, built.items, launchesDue(built.items, await runs.launchState(here, { home })), gate);

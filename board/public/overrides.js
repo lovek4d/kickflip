@@ -13,8 +13,6 @@
   { key: 'linear_mirror', label: 'Mirror Linear issues', only: linear,
     sub: () => 'Each task’s thread posts to its Linear issue, and every comment there reaches the task as your message does, kickflip named or not. When Pull in issues is Assigned, that is only issues assigned to you.',
     saved: (on) => (on ? 'Saved. New thread lines post to each task’s Linear issue, and every comment there reaches the task.' : 'Saved. Only Linear comments naming kickflip wake the orchestrator.') },
-  { key: 'auto_review', autonomous: true, label: 'Auto review', sub: () => 'Claude reviews teammates’ PRs that touch this board’s work. May use a lot of usage.',
-    saved: (on) => (on ? 'Saved. When idle, Claude reviews incoming PRs that touch this board’s work.' : 'Saved. Claude leaves incoming PRs alone.') },
   { key: 'auto_merge', autonomous: true, label: 'Auto merge', sub: () => 'Claude merges a PR once it is approved, green and merges cleanly, and lands a build waiting to merge into the base branch.',
     saved: (on) => (opensPRs() ? (on ? 'Saved. Claude merges approved, green PRs itself.' : 'Saved. Approved, green PRs wait for your Merge.')
       : on ? 'Saved. Each verified task lands on the base branch by itself.' : 'Saved. Each verified task waits for your Merge.') },

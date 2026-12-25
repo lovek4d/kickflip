@@ -14,7 +14,7 @@ import { boardCss, boardSheets } from './board-css.mjs';
 const NOW = new Date(2026, 10, 13, 12).getTime();
 const PageDate = fixedDate(() => NOW);
 const context = vm.createContext({ Date: PageDate, location: { hostname: 'mac.ts.net', host: 'mac.ts.net:443' }, navigator: { onLine: true }, setTimeout, clearTimeout, AbortController });
-for (const file of ['ui-icon-text.js', 'ui-requests.js', 'ui.js', 'ui-sheet.js', 'draft-box.js','ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-try.js', 'ui-card-actions.js', 'ui-cards.js', 'ui-card-links.js', 'ui-review-lane.js', 'ui-header.js', 'ui-threads.js', 'ui-questions.js', 'ui-markdown.js', 'ui-page-header.js', 'ui-snapshot.js', 'ui-icon-text.js', 'ui-sidebar.js', 'ui-hub.js']) {
+for (const file of ['ui-icon-text.js', 'ui-requests.js', 'ui.js', 'ui-sheet.js', 'draft-box.js','ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-try.js', 'ui-card-actions.js', 'ui-cards.js', 'ui-card-links.js', 'ui-header.js', 'ui-threads.js', 'ui-questions.js', 'ui-markdown.js', 'ui-page-header.js', 'ui-snapshot.js', 'ui-icon-text.js', 'ui-sidebar.js', 'ui-hub.js']) {
   vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), context);
 }
 const ui = context.BoardUI;
@@ -621,11 +621,10 @@ test("a board's fragment names the focused card and the filter boxes a link show
   const routerContext = vm.createContext({ Date: PageDate, URL });
   vm.runInContext(fs.readFileSync(new URL('./public/router.js', import.meta.url), 'utf8'), routerContext);
   const { fragmentOf, hashWith, viewOf } = routerContext.AppRouter;
-  const none = { selectedCard: null, review: null, show: null };
+  const none = { selectedCard: null, show: null };
   assert.deepEqual(plain(fragmentOf('#selectedCard=w%2FA1')), { ...none, selectedCard: 'w/A1' });
   // An old link's &reply reads as no key of its own.
   assert.deepEqual(plain(fragmentOf('#item=w%2FA1&reply')), { ...none, selectedCard: 'w/A1' });
-  assert.deepEqual(plain(fragmentOf('#review=12')), { ...none, review: 12 });
   assert.deepEqual(plain(fragmentOf('#show=action,questions')), { ...none, show: ['action', 'questions'] });
   assert.deepEqual(plain(fragmentOf('')), none);
   assert.equal(hashWith('#item=w%2FA1&reply', {}), '#selectedCard=w%2FA1');
@@ -3319,30 +3318,6 @@ test("the sidebar's update slot holds only Reload: new server or hub code adds n
   assert.equal(slot(ui.sidebar(data, { here: '_hub/' })), '');
   assert.equal(text(slot(ui.sidebar(data, { here: 'shop', update: 'ready' }))), 'New version Reload');
   assert.equal(ui.restartRow, undefined);
-});
-
-// docs/adr/2026-11-03-1731-each-board-reviews-incoming-prs-that-touch-its-work.md
-test('the Auto Review lane shows each PR with its author, cards and state, opens to the review and its links, and folds older posted ones', () => {
-  const c = (number, state, over = {}) => ({ number, title: `PR ${number}`, author: 'Quinn', url: `https://github.com/o/r/pull/${number}`, asked: false,
-    touches: [{ key: 'w/A2', ref: '#47' }], state, at: ago(0.1), text: null, reviewUrl: null, ...over });
-  const reviews = { on: true, shown: true, at: ago(0.1), repo: 'o/r', waiting: 0, due: null,
-    cards: [c(437, 'needs', { text: 'Clashes with **#47**.' }), c(440, 'reviewing', { asked: true }), c(431, 'posted', { text: 'Fine.', reviewUrl: 'https://github.com/o/r/pull/431#pullrequestreview-1' })],
-    earlier: [{ ...c(421, 'posted', { text: 'Nothing new.' }), open: false }] };
-  const html = ui.reviewLane(reviews, { open: { cards: new Set([437]) } });
-  assert.match(text(html), /^Auto Review 3 1 action needed/);
-  const cards = html.split('<details class="rv-card"').slice(1);
-  assert.deepEqual(cards.map((h) => /class="rv-word s-\w+"[^>]*>(?:<span class="it .*?<\/span><\/span>)?([^<]+)</.exec(h)[1]), ['action needed (6m)', 'reviewing (6m)', 'posted']);
-  assert.match(text(cards[0]), /PR #437 PR 437 action needed \(6m\) from Quinn touches #47 Draft, not posted\. Clashes with #47 \. PR #437 on GitHub Post it Skip$/);
-  assert.match(cards[0], /data-review="437" open/);
-  assert.match(cards[0], /<strong>#47<\/strong>/);
-  assert.match(text(cards[1]), /reviewing \(6m\) .*asked you Nothing posted yet/);
-  assert.doesNotMatch(cards[1], /data-review-answer/);
-  assert.match(cards[2], /href="https:\/\/github\.com\/o\/r\/pull\/431#pullrequestreview-1"/);
-  assert.match(text(html), /Posted earlier 1 PR #421 PR 421 Quinn · posted .* · closed/);
-
-  assert.equal(text(ui.reviewLane({ ...reviews, cards: [], earlier: [] })), 'Auto Review 0 No incoming PR touches this board’s work yet. Checked o/r 6m ago.');
-  assert.match(text(ui.reviewLane({ ...reviews, cards: [], earlier: [], waiting: 2 })), /2 incoming PRs wait until the board is idle\./);
-  assert.equal(ui.reviewLane({ ...reviews, shown: false }), '');
 });
 
 // docs/adr/2026-11-03-2024-every-in-progress-card-shows-its-phase-bars.md

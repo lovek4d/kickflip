@@ -139,18 +139,18 @@ export async function setServes(value, home = os.homedir()) {
 }
 
 // docs/adr/2026-11-22-0130-the-auto-settings-are-hub-defaults-a-board-can-override.md
-// Hub settings' Board defaults: Auto review, Auto merge, Close, Auto start, Pull in issues and Mirror Linear issues,
+// Hub settings' Board defaults: Auto merge, Close, Auto start, Pull in issues and Mirror Linear issues,
 // settings.json's boardDefaults keyed as board.json keys them. A board takes each unless its board.json sets that key
 // (board/settings.mjs settingsOf). A key unset here reads its built-in: pull_issues off
 // (docs/adr/2026-11-27-2345-a-board-pulls-in-open-github-issues-no-task-names.md), linear_mirror off
 // ([A board can mirror each task's thread on its Linear issue](../docs/adr/2026-12-07-0100-a-board-can-mirror-each-tasks-thread-on-its-linear-issue.md)),
 // the rest off.
-export const BOARD_DEFAULT_BUILT_INS = { auto_review: false, auto_merge: false, auto_close: false, auto_start: false, pull_issues: 'off', linear_mirror: false };
+export const BOARD_DEFAULT_BUILT_INS = {auto_merge: false, auto_close: false, auto_start: false, pull_issues: 'off', linear_mirror: false };
 export const BOARD_DEFAULT_KEYS = Object.keys(BOARD_DEFAULT_BUILT_INS);
 // [The Autonomous switches are one permissions seam](../docs/adr/2026-12-12-1107-the-autonomous-switches-are-one-permissions-seam.md):
 // the Board defaults in Hub settings' Autonomous section, each the board.json key that lets the board act on its own,
 // by the action board/autonomous.mjs allowed() names. Only the owner's tap on a settings page changes one.
-export const AUTONOMOUS = { review: 'auto_review', merge: 'auto_merge', close: 'auto_close', start: 'auto_start' };
+export const AUTONOMOUS = {merge: 'auto_merge', close: 'auto_close', start: 'auto_start' };
 export const AUTONOMOUS_KEYS = Object.values(AUTONOMOUS);
 // The Board defaults that take a word rather than on or off: each one's words.
 export const BOARD_DEFAULT_CHOICES = { pull_issues: ['off', 'assigned', 'all'] };

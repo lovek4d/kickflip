@@ -458,26 +458,6 @@ export function reportOf({ view, issueComments, reviewComments, reviews }, { pr,
   };
 }
 
-// docs/adr/2026-11-03-1731-each-board-reviews-incoming-prs-that-touch-its-work.md: a repo's open PRs for hub/incoming.mjs, newest
-// 100, with the files each changes and the users asked to review it.
-export async function openPRs(repo) {
-  let list;
-  try { list = await gh(['pr', 'list', '--repo', repo, '--state', 'open', '--limit', '100', '--json', 'number,title,author,url,headRefOid,isDraft,files,reviewRequests']); }
-  catch (e) { throw new Error(`${repo} open PRs: ${e.message}`); }
-  return list.map((p) => ({
-    number: p.number, title: p.title, author: p.author?.login ?? null, url: p.url, head: p.headRefOid?.slice(0, 10) ?? null, draft: Boolean(p.isDraft),
-    files: (p.files || []).map((f) => f.path), requested: (p.reviewRequests || []).map((r) => r.login).filter(Boolean),
-  }));
-}
-
-// One PR's state and changed files, for a card PR no longer open.
-export async function prFiles(repo, pr) {
-  let view;
-  try { view = await gh(['pr', 'view', String(pr), '--repo', repo, '--json', 'state,files']); }
-  catch (e) { throw new Error(`${repo}#${pr}: ${e.message}`); }
-  return { state: view.state ?? null, files: (view.files || []).map((f) => f.path) };
-}
-
 // The GitHub reads and the one write a session following issues makes (tickets/subscriptions.mjs), through gh's active
 // account: whether repo exists, its issue n as it is now ({pull: whether it is a PR's number, title, state: open or
 // closed, assignees: [login], url}, or null for none), and a comment on issue n of repo. → for comment, the comment's id

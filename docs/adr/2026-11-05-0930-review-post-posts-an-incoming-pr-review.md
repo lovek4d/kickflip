@@ -1,5 +1,7 @@
 # `review post` posts an incoming-PR review
 
+Superseded in part by [Auto Review comes out until it is designed again](2026-12-25-1400-auto-review-comes-out-until-it-is-designed-again.md): the PR is one the `--task` names, at its head now, nothing is recorded, and `review record` is gone.
+
 `board.mjs review post <pr> --file <review.md> --read-at <time>` posts the session's review of an incoming PR, replacing the session's own `gh pr review` and its `claude-bridge` marker by hand ([each board reviews incoming PRs that touch its work](2026-11-03-1731-each-board-reviews-incoming-prs-that-touch-its-work.md)).
 
 - The PR is one the hub listed in `data/incoming.json` or reviewed before, checked before anything posts, so a post never lands without its record. The repo is `incoming.json`'s, else the board's.

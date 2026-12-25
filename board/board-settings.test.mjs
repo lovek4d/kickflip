@@ -394,7 +394,7 @@ test("reviewers list, set, add and remove pick from the hub's reviewer list into
 test("settings prints the board's settings as JSON, off when absent, and settings set turns each on|off setting on and off in board.json, keeping its other keys", async () => {
   const cfg = () => read(site('orch', 'board.json'));
   write(site('orch', 'board.json'), { title: 'Orch', items: 'waves', rules: [{ id: 'r1', text: 'Ask first', by: 'owner', at: 'x' }] });
-  assert.deepEqual(await board('settings', '--site', 'orch'), { code: 0, out: '{"auto_merge":false,"auto_review":false,"auto_close":false,"auto_start":false,"pull_issues":"off","linear_mirror":false,"skip_draft":false,"prs":true}\n', err: '' });
+  assert.deepEqual(await board('settings', '--site', 'orch'), { code: 0, out: '{"auto_merge":false,"auto_close":false,"auto_start":false,"pull_issues":"off","linear_mirror":false,"skip_draft":false,"prs":true}\n', err: '' });
   // docs/adr/2026-11-04-1913-a-board-can-skip-the-draft.md,
   // docs/adr/2026-12-21-0720-a-release-script-reports-its-releases-state.md
   for (const name of ['skip-draft', 'release-status']) {
@@ -510,59 +510,32 @@ test('rules refuse a board rule without --site, an empty text, an unknown author
   assert.equal(fs.existsSync(at('kickflip', 'settings.json')), false);
 });
 
-// docs/adr/2026-11-03-1731-each-board-reviews-incoming-prs-that-touch-its-work.md
-test("review record writes the session's review of a listed incoming PR, keeping the PR's details after it leaves the list", async () => {
-  const pr = { number: 437, title: 'One endpoint', author: 'quinn', url: 'https://github.com/o/r/pull/437', head: 'abc', touches: ['w/A1'], asked: true };
-  write(site('orch', 'data', 'incoming.json'), { at: 'x', repo: 'o/r', prs: [pr] });
-  write(site('orch', 'data', 'reviews.json'), {});
-  const held = await board('--site', 'orch', 'review', 'record', '437', '--state', 'needs', '--text', 'Clashes with #47.');
-  assert.deepEqual([held.code, held.out], [0, 'review of PR #437 recorded: needs you\n']);
-  const { at: heldAt, ...rec } = read(site('orch', 'data', 'reviews.json'))['437'];
-  assert.ok(Date.parse(heldAt));
-  assert.deepEqual(rec, { ...pr, state: 'needs', text: 'Clashes with #47.' });
-  write(site('orch', 'data', 'incoming.json'), { at: 'y', repo: 'o/r', prs: [] });
-  write(path.join(home, 'review.md'), 'Posted.\n\n- one point');
-  assert.equal((await board('--site', 'orch', 'review', 'record', '437', '--state', 'posted', '--file', path.join(home, 'review.md'))).out, 'review of PR #437 recorded: posted\n');
-  assert.deepEqual([read(site('orch', 'data', 'reviews.json'))['437'].text, read(site('orch', 'data', 'reviews.json'))['437'].review_url, read(site('orch', 'data', 'reviews.json'))['437'].head], ['Posted.\n\n- one point', undefined, 'abc']);
-  for (const [args, err] of [
-    [['438', '--state', 'posted', '--text', 'x'], /not an incoming PR/],
-    [['437', '--state', 'approved', '--text', 'x'], /--state posted or --state needs/],
-    [['437', '--state', 'posted'], /--text or --file/],
-    [['437', '--state', 'posted', '--text', 'x', '--url', 'https://github.com/o/r/pull/437#pullrequestreview-1'], /--url/],
-    [['seven', '--state', 'posted', '--text', 'x'], /PR number/],
-  ]) assert.match((await board('--site', 'orch', 'review', 'record', ...args)).err, err, args.join(' '));
-});
-
 // docs/adr/2026-11-05-0930-review-post-posts-an-incoming-pr-review.md
-test("review post posts the session's words as one Comment review on a listed incoming PR at its head, then records it posted with the review's link", async () => {
+test("review post posts the session's words as one Comment review at the PR's head, as the board's github-login, and refuses words, times and tasks it can't take", async () => {
   const dir = path.join(home, 'fake-gh');
   const env = { PATH: `${fakeGh(dir)}:${process.env.PATH}` };
   writeAccounts(dir, { owner: 'token-owner' });
-  write(at('kickflip', 'manifest.json'), { sites: { orch: { dir: site('orch'), port: 1, github: 'o/r', cmd: [process.execPath, '/skill/board/server.mjs', site('orch')] } } });
-  const cli = (...args) => boardWith(['--site', 'orch', ...args], env);
-  const pr = { number: 437, title: 'One endpoint', author: 'quinn', url: 'https://github.com/o/r/pull/437', head: 'abc', touches: ['w/A1'], asked: true };
-  write(site('orch', 'data', 'incoming.json'), { at: 'x', repo: 'o/incoming', prs: [pr] });
-  write(site('orch', 'data', 'reviews.json'), {});
+  writePR(dir, 437, prView({ head: 'abc' }));
+  write(at('kickflip', 'manifest.json'), { sites: { audit: { dir: site('audit'), port: 1, github: 'o/r', cmd: [process.execPath, '/skill/board/server.mjs', site('audit')] } } });
+  write(site('audit', 'data', 'items.json'), { ...wave(), items: [{ id: 'T-1', title: 'Review o/r#437', lane: 'todo', phase: 'discussing' }] });
+  const cli = (...args) => boardWith(['--site', 'audit', ...args], env);
+  const task = ['--task', 'audit/T-1'];
   write(path.join(home, 'review.md'), 'One point: the retry loops.\n');
   const file = path.join(home, 'review.md');
   const posts = () => tokens(dir).filter((c) => c.args[0] === 'api' && c.args[1].endsWith('/reviews') && c.args.includes('-f')).map(({ args, token }) => [args.slice(1), token]);
   assert.equal((await cli('settings', 'set', 'github-login', 'owner')).code, 0);
-  const title = JSON.parse(fs.readFileSync(site('orch', 'board.json'), 'utf8')).title;
+  const title = JSON.parse(fs.readFileSync(site('audit', 'board.json'), 'utf8')).title;
 
-  const done = await cli('review', 'post', '437', '--file', file, '--read-at', '2026-11-05T09:00:00Z');
+  const done = await cli('review', 'post', '437', ...task, '--file', file, '--read-at', '2026-11-05T09:00:00Z');
   assert.equal(done.code, 0, done.err);
-  assert.equal(done.out, 'posted review on PR #437: https://github.com/o/incoming/pull/437#pullrequestreview-1\n');
-  assert.deepEqual(posts(), [[['repos/o/incoming/pulls/437/reviews', '-f', `body=Claude review from the ${title} board\n\nOne point: the retry loops.\n\n_- written by Claude Opus 🛹_\n\n<!-- claude-bridge -->`, '-f', 'event=COMMENT', '-f', 'commit_id=abc'], 'token-owner']]);
-  const { at: postedAt, ...rec } = read(site('orch', 'data', 'reviews.json'))['437'];
-  assert.ok(Date.parse(postedAt));
-  assert.deepEqual(rec, { ...pr, state: 'posted', text: 'One point: the retry loops.', review_url: 'https://github.com/o/incoming/pull/437#pullrequestreview-1' });
+  assert.deepEqual(posts(), [[['repos/o/r/pulls/437/reviews', '-f', `body=Claude review from the ${title} board\n\nOne point: the retry loops.\n\n_- written by Claude Opus 🛹_\n\n<!-- claude-bridge -->`, '-f', 'event=COMMENT', '-f', 'commit_id=abc'], 'token-owner']]);
 
   // Another review after --read-at is refused, nothing posted; one before it is not.
   writeReviews(dir, 437, [{ id: 5, user: { login: 'ann' }, submitted_at: '2026-11-05T10:00:00Z', body: '', state: 'COMMENTED' }]);
-  const stale = await cli('review', 'post', '437', '--file', file, '--read-at', '2026-11-05T09:00:00Z');
+  const stale = await cli('review', 'post', '437', ...task, '--file', file, '--read-at', '2026-11-05T09:00:00Z');
   assert.match(stale.err, /PR #437 got a review after 2026-11-05T09:00:00Z \(ann at 2026-11-05T10:00:00Z\)/);
   assert.equal(posts().length, 1);
-  assert.equal((await cli('review', 'post', '437', '--file', file, '--read-at', '2026-11-05T10:30:00Z')).code, 0);
+  assert.equal((await cli('review', 'post', '437', ...task, '--file', file, '--read-at', '2026-11-05T10:30:00Z')).code, 0);
   assert.equal(posts().length, 2);
 
   for (const [name, words, err] of [
@@ -571,18 +544,17 @@ test("review post posts the session's words as one Comment review on a listed in
     ['marker', 'Fine.\n<!-- claude-bridge -->', /adds the header, the signature/],
   ]) {
     write(path.join(home, `${name}.md`), words);
-    assert.match((await cli('review', 'post', '437', '--file', path.join(home, `${name}.md`), '--read-at', '2026-11-05T10:30:00Z')).err, err, name);
+    assert.match((await cli('review', 'post', '437', ...task, '--file', path.join(home, `${name}.md`), '--read-at', '2026-11-05T10:30:00Z')).err, err, name);
   }
-  assert.match((await cli('review', 'post', '438', '--file', file, '--read-at', '2026-11-05T10:30:00Z')).err, /not an incoming PR/);
-  assert.match((await cli('review', 'post', 'seven', '--file', file, '--read-at', '2026-11-05T10:30:00Z')).err, /review post takes the PR number/);
-  assert.match((await cli('review', 'post', '437', '--read-at', '2026-11-05T10:30:00Z')).err, /review post needs --file/);
-  assert.match((await cli('review', 'post', '437', '--file', file)).err, /review post needs --read-at/);
-  assert.match((await cli('review', 'post', '437', '--file', file, '--read-at', 'noon')).err, /--read-at takes the time/);
+  assert.match((await cli('review', 'post', '437', '--file', file, '--read-at', '2026-11-05T10:30:00Z')).err, /review post needs --task/);
+  assert.match((await cli('review', 'post', '437', ...task, '--read-at', '2026-11-05T10:30:00Z')).err, /review post needs --file/);
+  assert.match((await cli('review', 'post', '437', ...task, '--file', file)).err, /review post needs --read-at/);
+  assert.match((await cli('review', 'post', '437', ...task, '--file', file, '--read-at', 'noon')).err, /--read-at takes the time/);
   assert.equal(posts().length, 2);
 });
 
 // docs/adr/2026-11-24-2300-every-slack-message-on-a-task-waits-on-a-reply.md
-test("review post --task posts on any PR the task names, at the head GitHub reads now, records nothing and says to reply with the link", async () => {
+test("review post --task posts on any PR the task names, at the head GitHub reads now, and says to reply with the link", async () => {
   const dir = path.join(home, 'fake-gh-task');
   const env = { PATH: `${fakeGh(dir)}:${process.env.PATH}` };
   writeAccounts(dir, { owner: 'token-owner' });
@@ -590,7 +562,6 @@ test("review post --task posts on any PR the task names, at the head GitHub read
   const cli = (...args) => boardWith(['--site', 'audit', ...args], env);
   write(site('audit', 'data', 'events.jsonl'), JSON.stringify({ id: 'ea', ts: '2026-11-24T10:00:00Z', kind: 'ask', data: { text: 'can you take a look at https://github.com/o/other/pull/7', routed: { via: 'slack', by: 'Sam', link: 'https://acme.slack.com/a', slack: { channel: 'D1', ts: '1.1' } } } }) + '\n');
   write(site('audit', 'data', 'items.json'), { ...wave(), internal: true, items: [{ id: 'T-1', title: 'Review PR 7', from_ask: 'ea', lane: 'todo', phase: 'discussing' }, { id: 'T-2', title: 'Other' }] });
-  write(site('audit', 'data', 'reviews.json'), {});
   write(path.join(home, 'review.md'), 'The retry loop never backs off.\n');
   const file = path.join(home, 'review.md');
   const posts = () => tokens(dir).filter((c) => c.args[0] === 'api' && c.args[1].endsWith('/reviews') && c.args.includes('-f')).map(({ args }) => [args[1], args.at(-1)]);
@@ -602,44 +573,12 @@ test("review post --task posts on any PR the task names, at the head GitHub read
     assert.equal(done.out, "posted review on PR #7: https://github.com/o/other/pull/7#pullrequestreview-1; reply to audit/T-1's message with it\n");
   }
   assert.deepEqual(posts(), [['repos/o/other/pulls/7/reviews', 'commit_id=def456'], ['repos/o/other/pulls/7/reviews', 'commit_id=def456']]);
-  assert.deepEqual(read(site('audit', 'data', 'reviews.json')), {}, 'recorded nowhere');
   // A PR the task doesn't name, or named on another task, is refused, nothing posted.
   for (const [ref, key] of [['o/other#8', 'audit/T-1'], ['o/other#70', 'audit/T-1'], ['o/other#7', 'audit/T-2']]) {
     assert.match((await cli('review', 'post', ref, '--task', key, '--file', file, '--read-at', '2026-11-24T10:05:00Z')).err, new RegExp(`${ref} is not named on ${key}`), `${ref} on ${key}`);
   }
   assert.match((await cli('review', 'post', 'seven', '--task', 'audit/T-1', '--file', file, '--read-at', '2026-11-24T10:05:00Z')).err, /review post takes the PR's link, owner\/repo#n or its number/);
   assert.equal(posts().length, 2);
-});
-
-// docs/adr/2026-11-16-2000-the-server-applies-the-owners-post-or-skip-on-a-held-review.md
-test("applyReviewAnswer records a held review posted for Skip, posts its held text for Post, and leaves it held when the post fails", async (t) => {
-  const { applyReviewAnswer, heldReview } = await import('./store.mjs');
-  const dir = path.join(home, 'fake-gh-answer');
-  const oldPath = process.env.PATH;
-  process.env.PATH = `${fakeGh(dir)}:${oldPath}`;
-  t.after(() => { process.env.PATH = oldPath; });
-  writeAccounts(dir, { owner: 'token-owner' });
-  const pr = { number: 437, title: 'One endpoint', author: 'quinn', url: 'https://github.com/o/r/pull/437', head: 'abc', touches: ['w/A1'], asked: true };
-  const held = { ...pr, state: 'needs', text: 'Clashes with #47.', at: '2026-11-05T09:00:00.000Z' };
-  write(site('orch', 'data', 'incoming.json'), { at: 'x', repo: 'o/incoming', prs: [pr] });
-  const posts = () => tokens(dir).filter((c) => c.args[0] === 'api' && c.args[1].endsWith('/reviews') && c.args.includes('-f'));
-  const rec = () => read(site('orch', 'data', 'reviews.json'))['437'];
-
-  write(site('orch', 'data', 'reviews.json'), { 437: held });
-  await applyReviewAnswer(site('orch'), 437, 'skip');
-  assert.deepEqual([rec().state, rec().text, rec().review_url, posts().length], ['posted', 'Clashes with #47.', undefined, 0]);
-  await assert.rejects(heldReview(site('orch'), 437), /PR #437 has no review to answer/);
-  await assert.rejects(applyReviewAnswer(site('orch'), 437, 'post'), /no review to answer/);
-
-  write(site('orch', 'data', 'reviews.json'), { 437: held });
-  await applyReviewAnswer(site('orch'), 437, 'post');
-  assert.deepEqual([rec().state, rec().review_url, posts().length], ['posted', 'https://github.com/o/incoming/pull/437#pullrequestreview-1', 1]);
-  assert.match(posts()[0].args.find((a) => a.startsWith('body=')), /Clashes with #47\.\n\n_- written by Claude Opus 🛹_\n\n<!-- claude-bridge -->$/);
-
-  write(site('orch', 'data', 'reviews.json'), { 437: held });
-  writeReviews(dir, 437, [{ id: 5, user: { login: 'ann' }, submitted_at: '2026-11-05T10:00:00Z', body: '', state: 'COMMENTED' }]);
-  await assert.rejects(applyReviewAnswer(site('orch'), 437, 'post'), /got a review after 2026-11-05T09:00:00.000Z/);
-  assert.deepEqual([rec().state, posts().length], ['needs', 1]);
 });
 
 test('main set publishes an install with the same URL and sha checks as card installs', async () => {
@@ -661,7 +600,7 @@ test('github-login settings lines and API validation support set and clear', asy
   const oldHome = process.env.HOME;
   process.env.HOME = home;
   t.after(() => { if (oldHome === undefined) delete process.env.HOME; else process.env.HOME = oldHome; });
-  assert.deepEqual(settingsLines(settingsOf({ github_login: 'owner' })), ['setting auto-merge off', 'setting auto-review off', 'setting auto-close off', 'setting auto-start off', 'setting pull-issues off', 'setting linear-mirror off', 'setting skip-draft off', 'setting prs on', 'setting github-login owner']);
+  assert.deepEqual(settingsLines(settingsOf({ github_login: 'owner' })), ['setting auto-merge off', 'setting auto-close off', 'setting auto-start off', 'setting pull-issues off', 'setting linear-mirror off', 'setting skip-draft off', 'setting prs on', 'setting github-login owner']);
   assert.ok(!('github_login' in settingsOf({ github_login: 'bad login' })));
   await saveBoardSettings(site('orch'), { github_login: 'owner' });
   await saveBoardSettings(site('orch'), { github_login: null });
@@ -967,7 +906,7 @@ test("an Auto setting a board doesn't set follows Hub settings' Board defaults, 
   write(site('audit', 'board.json'), { title: 'Audit', items: 'waves', auto_merge: false });
   write(site('orch', 'data', 'events.jsonl'), '');
   write(site('audit', 'data', 'events.jsonl'), '');
-  assert.deepEqual(readBoardDefaults(home), {auto_review: false, auto_merge: false, auto_close: false, auto_start: false, pull_issues: 'off', linear_mirror: false });
+  assert.deepEqual(readBoardDefaults(home), { auto_merge: false, auto_close: false, auto_start: false, pull_issues: 'off', linear_mirror: false });
 
   // A hub default reaches each board that doesn't override it, and tells its session as a settings change would.
   assert.deepEqual(await saveBoardDefault('auto_merge', 'on'), ['/orch: auto-merge on']);
@@ -997,7 +936,7 @@ test("an Auto setting a board doesn't set follows Hub settings' Board defaults, 
 // changes an Autonomous switch, so the board's settings command refuses each, on, off and default alike.
 test('settings set refuses every Autonomous switch and leaves board.json as it was', async () => {
   write(site('orch', 'board.json'), { title: 'Orch', items: 'waves', auto_merge: false });
-  for (const name of ['auto-review','auto-merge', 'auto-close', 'auto-start']) {
+  for (const name of ['auto-merge', 'auto-close', 'auto-start']) {
     for (const value of ['on', 'off', 'default']) {
       const r = await board('settings', 'set', name, value, '--site', 'orch');
       assert.deepEqual([r.code, r.out], [1, ''], `${name} ${value}`);

@@ -17,7 +17,6 @@ import { ticketBadge } from '../tickets/tickets.mjs';
 import { prLinks, reviewersOn, reviewTime } from './review.mjs';
 import { ROW_TAPS } from './row-taps.mjs';
 import { remoteFromInput } from '../hub/repos.mjs';
-import { reviewsOf, reviewNeeds, reviewActions, pendingReviewAsks, failedReviewAnswers } from './auto-review.mjs';
 import { cardPRs, ghOf, hasPR, leastReady, prComments, prKeyOf, prURL } from '../shared/card-prs.mjs';
 import { backInTodo, CONVERSATION, laneOf } from './lane-of.mjs';
 import { checkWords, parseCheck } from '../shared/owner-check.mjs';
@@ -1160,9 +1159,7 @@ export function buildBoard(snapshot) {
 
   // Built again after the sort, so the item topics follow the lanes' order.
   const topicList = topicsOf();
-  const reviews = reviewsOf({ on: snapshot.autoReview, incoming: snapshot.incoming, records: snapshot.reviewRecords, events, now,
-    refs: new Map(items.filter((i) => i.kind === 'work').map((i) => [i.key, i.ref])) });
-  const needs = [...needsOf(items, topicList, questions), ...reviewNeeds(reviews)];
+  const needs = needsOf(items, topicList, questions);
   // The owner's topics follow Needs you: a topic with open questions takes its Needs you line's place, the rest keep
   // their order after (docs/adr/2026-11-05-2130-needs-you-feeds-oldest-first.md).
   const needRank = new Map(needs.filter((line) => line.questions).map((line, i) => [line.topic || `item:${line.key}`, i]));
@@ -1172,7 +1169,7 @@ export function buildBoard(snapshot) {
   for (const t of topicList) if (inProgress.has(t.id)) t.progress = true;
   merges.sort((a, b) => b.at.localeCompare(a.at));
   // unfiled: the asks with no card yet, for the board server to file (asks.mjs fileAsks).
-  return withHub({ kind, main, remote: remote && { host: remote.host, name: `${remote.host}/${remote.path}` }, items, moved: Object.fromEntries(moved), merges, unfiled,boardAsks: newBoardAsks(events, delivered, turn), owner: questions, ownerTopics: topicList, reviews, needs, workingOn, checks: checksOf(snapshot, now), threadViews, archivedTags: snapshot.archivedTags || [], offBoard: snapshot.offBoard || {} }, snapshot);
+  return withHub({ kind, main, remote: remote && { host: remote.host, name: `${remote.host}/${remote.path}` }, items, moved: Object.fromEntries(moved), merges, unfiled,boardAsks: newBoardAsks(events, delivered, turn), owner: questions, ownerTopics: topicList, needs, workingOn, checks: checksOf(snapshot, now), threadViews, archivedTags: snapshot.archivedTags || [], offBoard: snapshot.offBoard || {} }, snapshot);
 }
 export { withHub };
 
@@ -1699,9 +1696,8 @@ export const pushTag = (key) => (key.startsWith('ask:') ? `ask-${key.slice(4)}` 
 export const itemRefs = (items, offBoard = {}) => new Map([...Object.entries(offBoard).map(([key, ref]) => [key, { ref }]), ...items.map((it) => [it.key, { ref: it.ref }])]);
 
 // docs/adr/2026-11-03-0003-the-board-records-what-it-knows-and-commands-make-the-rule-calls.md
-// What waits on the owner in a built board, one entry per push tag: each card with an owner action (pushTag), each
-// Needs you line for a topic off the cards, tagged topic-<id>, and each held review, tagged review-<PR number>; questions, its open ones, oldest
-// first; url relative to the site root. → [{tag, kind, title, body, url, questions: [{id, question}]}]
+// What waits on the owner in a built board, one entry per push tag: each card with an owner action (pushTag), and each
+// Needs you line for a topic off the cards, tagged topic-<id>; questions, its open ones, oldest first; url relative to the site root. → [{tag, kind, title, body, url, questions: [{id, question}]}]
 export function ownerActions(built) {
   // A question's words name cards by their refs, the archived ones included (refsIn).
   const refs = itemRefs(built.items, built.offBoard);
@@ -1715,7 +1711,7 @@ export function ownerActions(built) {
     const questions = open(line.topic);
     return { tag: `topic-${line.topic}`, kind: ACTION_KIND.questions, title: line.text, body: questions[0]?.question || line.title, url: line.url, questions };
   });
-  return [...cards, ...topics, ...reviewActions(built.reviews)];
+  return [...cards, ...topics];
 }
 
 // docs/adr/2026-11-04-2300-each-lane-is-a-queue-for-the-orchestrator.md
@@ -1846,20 +1842,12 @@ export const triageWaitOf = (event, picked = null) => ({ key: event.id, ref: eve
 // The events no task holds that wait on the orchestrator until the command that acts on each runs, as orchestrator
 // waits in event order, each keyed by its event id, with link, the board page's hash the owner's push opens. None is
 // picked: these clear by their own commands, never a reply, so none counts as worked on (message-state.mjs pickedUpAt):
-//   pr-review, until review post or review record records the PR again (auto-review.mjs pendingReviewAsks, from
-//   incoming, data/incoming.json, and reviews, data/reviews.json), and review-failed, the server's failed Post it or
-//   Skip on a held review, until the PR is recorded again (failedReviewAnswers);
 //   slack-question, until slack thread (a message that expects no reply), slack answer, slack task or slack skip
 //   appends slack-handled {id, by} for it (slack-store.mjs).
 // → [{key, ref, title, kind, since, picked, next, link, from?}]
-export function eventWaits(events, { incoming = null, reviews = {} } = {}) {
-  const reviewing = new Set([...pendingReviewAsks({ incoming, records: reviews, events }), ...failedReviewAnswers({ incoming, records: reviews, events })].map((e) => e.id));
+export function eventWaits(events) {
   const handled = new Set(events.filter((e) => e.kind === 'slack-handled').map((e) => e.data?.id));
   const waitOf = {
-    'pr-review': (e) => reviewing.has(e.id) && { ref: `PR #${e.data.pr}`, title: `Review asked on PR #${e.data.pr}${e.data.title ? ` ${e.data.title}` : ''}`, link: `#review=${e.data.pr}`,
-      next: `Review PR #${e.data.pr} at its head: review overlap ${e.data.pr} first and follow the steps it prints, then review post ${e.data.pr} --file <review.md> --read-at <time>, or review record ${e.data.pr} --state posted|needs` },
-    'review-failed': (e) => reviewing.has(e.id) && { ref: `PR #${e.data.pr}`, title: `${e.data.answer === 'skip' ? 'Skip' : 'Post'} failed on the review of PR #${e.data.pr}: ${e.data.error}`, link: `#review=${e.data.pr}`,
-      next: e.data.answer === 'skip' ? `Record it posted, posting nothing: review record ${e.data.pr} --state posted --text <why>` : `Fix the cause and post the review: review post ${e.data.pr} --file <review.md> --read-at <time>` },
     // One that expects an answer is from outside (wait-order.mjs); any other keeps its place at the end.
     'slack-question': (e) => !handled.has(e.id) && { ...(e.data?.answer ? { from: 'outside' } : {}), ref: `Slack · ${e.data?.reviewer}`, title: `${e.data?.from === 'owner' ? 'You' : e.data?.reviewer} wrote in ${e.data?.reviewer}'s Slack review thread`, link: '',
       next: e.data?.answer ? `Read slack thread ${e.id}, then slack answer ${e.id} --text <answer>, slack task ${e.id} <file>, or slack skip ${e.id} for a thanks`

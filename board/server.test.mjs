@@ -1495,33 +1495,6 @@ test('hiding and unhiding many events at once keeps every change', async () => {
   await hide(ids);
 });
 
-// docs/adr/2026-11-16-2000-the-server-applies-the-owners-post-or-skip-on-a-held-review.md
-test("a review-answer on a held review is applied by the server: Skip records it posted, a Post that fails leaves a review-failed, and an answer with no held review is refused", async () => {
-  const reviewsFile = path.join(site, 'data', 'reviews.json');
-  const pr = { number: 437, title: 'One endpoint', author: 'quinn', url: 'https://github.com/o/r/pull/437', head: 'abc', touches: [], asked: false };
-  const held = { ...pr, state: 'needs', text: 'Clashes with #47.', at: '2026-11-05T09:00:00.000Z' };
-  const send = (body) => fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-  const kinds = () => eventLog(site);
-  try {
-    fs.writeFileSync(path.join(site, 'data', 'incoming.json'), JSON.stringify({ at: 'x', repo: null, prs: [pr] }));
-    fs.writeFileSync(reviewsFile, JSON.stringify({ 437: held }));
-    const refused = await send({ kind: 'review-answer', pr: 438, answer: 'skip' });
-    assert.deepEqual([refused.status, (await refused.json()).error], [400, 'PR #438 has no review to answer']);
-    await ok200(send({ kind: 'review-answer', pr: 437, answer: 'skip' }));
-    const skipped = JSON.parse(fs.readFileSync(reviewsFile, 'utf8'))[437];
-    assert.deepEqual([skipped.state, skipped.text], ['posted', 'Clashes with #47.']);
-    assert.equal(kinds().some((e) => e.kind === 'review-failed'), false);
-
-    fs.writeFileSync(reviewsFile, JSON.stringify({ 437: held }));
-    await ok200(send({ kind: 'review-answer', pr: 437, answer: 'post' }));
-    const failed = kinds().filter((e) => e.kind === 'review-failed').at(-1);
-    assert.deepEqual([failed.data.pr, failed.data.answer, typeof failed.data.error], [437, 'post', 'string']);
-    assert.equal(JSON.parse(fs.readFileSync(reviewsFile, 'utf8'))[437].state, 'needs');
-    const card = (await (await fetch(`${base}/api/board`)).json()).reviews.cards.find((c) => c.number === 437);
-    assert.deepEqual([card.state, card.failure], ['needs', failed.data.error]);
-  } finally { fs.rmSync(reviewsFile, { force: true }); fs.rmSync(path.join(site, 'data', 'incoming.json'), { force: true }); }
-});
-
 test("the board lists its own title from board.json, and the hub's reviewers with its picks ticked", async () => {
   const cfg = { title: 'T', items: 'data/items.json', slug: 't' };
   const listFile = path.join(home, '.claude', 'kickflip', 'reviewers.json');
@@ -1867,25 +1840,25 @@ test("the settings page's auto-merge toggle writes board.json, keeping its other
   const checks = async () => (await (await fetch(`${base}/_claude/events?kind=check-github`)).json()).map((e) => e.data);
   const before = (await checks()).length;
   try {
-    const builtIns = {auto_review: false, auto_merge: false, auto_close: false, auto_start: false, pull_issues: 'off', linear_mirror: false };
-    assert.deepEqual(await (await fetch(`${base}/api/settings`)).json(), { settings: { auto_merge: false,auto_review: false, auto_close: false, auto_start: false, pull_issues: 'off', linear_mirror: false, skip_draft: false, prs: false },
+    const builtIns = { auto_merge: false, auto_close: false, auto_start: false, pull_issues: 'off', linear_mirror: false };
+    assert.deepEqual(await (await fetch(`${base}/api/settings`)).json(), { settings: { auto_merge: false, auto_close: false, auto_start: false, pull_issues: 'off', linear_mirror: false, skip_draft: false, prs: false },
       overrides: {}, defaults: builtIns });
     assert.deepEqual((await (await fetch(`${base}/api/board`)).json()).holdChoices, [['1h', '1h', 3600_000], ['3h', '3h', 3 * 3600_000], ['6h', '6h', 6 * 3600_000], ['1d', '1d', 86400_000], ['forever', 'Forever', null]].map(([value, label, ms]) => ({ value, label, ms })), "the Block sheet's chips");
     const on = await save({ auto_merge: true });
     assert.equal(on.status, 200);
     const out = await on.json();
-    assert.deepEqual(out.settings, { auto_merge: true,auto_review: false, auto_close: false, auto_start: false, pull_issues: 'off', linear_mirror: false, skip_draft: false, prs: false });
+    assert.deepEqual(out.settings, { auto_merge: true, auto_close: false, auto_start: false, pull_issues: 'off', linear_mirror: false, skip_draft: false, prs: false });
     assert.deepEqual([out.overrides, out.defaults], [{ auto_merge: true }, builtIns]);
     assert.match(out.id, /^e/);
     const written = JSON.parse(fs.readFileSync(path.join(site, 'board.json'), 'utf8'));
     assert.deepEqual([written.title, written.rules.length, written.auto_merge], ['T', 1, true]);
     assert.deepEqual(await settingsEvents(), [{ auto_merge: true }]);
     assert.deepEqual((await checks()).slice(before), [{ reason: 'auto-merge' }]);
-    await ok200(save({ auto_review: true }));
-    assert.equal((await (await fetch(`${base}/api/settings`)).json()).settings.auto_review, true);
-    assert.deepEqual((await settingsEvents())[0], { auto_review: true });
+    await ok200(save({ auto_close: true }));
+    assert.equal((await (await fetch(`${base}/api/settings`)).json()).settings.auto_close, true);
+    assert.deepEqual((await settingsEvents())[0], { auto_close: true });
     assert.equal((await (await save({ auto_merge: true })).json()).id, null);
-    for (const bad of [{ auto_merge: 'yes' }, { auto_review: 'yes' }, { auto_build: true }, {}, ['x']]) assert.equal((await save(bad)).status, 400, JSON.stringify(bad));
+    for (const bad of [{ auto_merge: 'yes' }, { auto_close: 'yes' }, { auto_build: true }, { auto_review: true }, {}, ['x']]) assert.equal((await save(bad)).status, 400, JSON.stringify(bad));
     assert.equal((await settingsEvents()).length, 2);
     await ok200(save({ auto_merge: false }));
     assert.equal((await checks()).length, before + 1);
@@ -1894,7 +1867,7 @@ test("the settings page's auto-merge toggle writes board.json, keeping its other
     // docs/adr/2026-11-22-0130-the-auto-settings-are-hub-defaults-a-board-can-override.md: null drops the override, so
     // the board takes the hub's Board default, off here.
     const cleared = await (await save({ auto_merge: null })).json();
-    assert.deepEqual([cleared.settings.auto_merge, cleared.overrides, 'auto_merge' in JSON.parse(fs.readFileSync(path.join(site, 'board.json'), 'utf8'))], [false, { auto_review: true }, false]);
+    assert.deepEqual([cleared.settings.auto_merge, cleared.overrides, 'auto_merge' in JSON.parse(fs.readFileSync(path.join(site, 'board.json'), 'utf8'))], [false, { auto_close: true }, false]);
     assert.equal((await save({ skip_draft: null })).status, 400, 'only a Board default clears');
     // docs/adr/2026-11-04-1913-a-board-can-skip-the-draft.md
     assert.deepEqual(await (await save({ skip_draft: true })).json().then((b) => [b.settings.skip_draft, Boolean(b.id)]), [true, true]);
@@ -2029,10 +2002,10 @@ test('the watcher prints the hub rules, then the board rules, the board settings
     const workingOn = async () => (await (await fetch(`${base}/api/working`)).json()).working.filter((w) => w.id === asked).map(({ since, ...w }) => w);
     assert.deepEqual(await workingOn(), [{ id: asked, kind: 'item-message', card: 'A1' }]);
     assert.match(lines.at(-1), /^quiet .*AskUserQuestion/);
-    assert.deepEqual(lines.slice(-11, -1), ['rule hub Screenshots in every PR', 'rule board Ask before touching main', 'setting auto-merge off','setting auto-review off', 'setting auto-close off', 'setting auto-start off', 'setting pull-issues off', 'setting linear-mirror off', 'setting skip-draft off', 'setting prs on']);
+    assert.deepEqual(lines.slice(-10, -1), ['rule hub Screenshots in every PR', 'rule board Ask before touching main', 'setting auto-merge off','setting auto-close off', 'setting auto-start off', 'setting pull-issues off', 'setting linear-mirror off', 'setting skip-draft off', 'setting prs on']);
     fs.writeFileSync(path.join(site, 'board.json'), JSON.stringify({ ...cfg, auto_merge: true }));
     fs.rmSync(path.join(web, 'settings.json'));
-    assert.deepEqual((await watch('rules2')).slice(-9, -1), ['setting auto-merge on','setting auto-review off', 'setting auto-close off', 'setting auto-start off', 'setting pull-issues off', 'setting linear-mirror off', 'setting skip-draft off', 'setting prs on']);
+    assert.deepEqual((await watch('rules2')).slice(-8, -1), ['setting auto-merge on','setting auto-close off', 'setting auto-start off', 'setting pull-issues off', 'setting linear-mirror off', 'setting skip-draft off', 'setting prs on']);
     const ping = () => appendEvents(site, [['ping', { title: 'T' }, 'ping1']]);
     // A ping is record-only: the watcher acks it on its next pass and keeps running, and its line prints ahead of the
     // next event's lines.

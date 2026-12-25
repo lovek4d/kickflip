@@ -36,7 +36,7 @@
 //     rule hub <text>         each hub rule (settings.json `rules`)
 //     rule board <text>       each of the board's own (board.json `rules`): the owner's standing instructions
 //                             (docs/adr/2026-10-29-1639-rules-live-on-settings-at-hub-and-board-level.md)
-//     setting <name> <value>  each board setting from board.json: auto-merge, auto-review, skip-draft and the rest on|off,
+//     setting <name> <value>  each board setting from board.json: auto-merge, auto-close, skip-draft and the rest on|off,
 //                             github-login <login> and tickets <json> when set
 //                             (docs/adr/2026-10-29-1752-auto-merge-is-a-board-setting-off-by-default.md)
 //     quiet <text>            the fixed instruction to keep the terminal quiet (QUIET), then

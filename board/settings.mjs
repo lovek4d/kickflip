@@ -145,7 +145,7 @@ const validGithubLogin = (value) => typeof value === 'string' && /^[A-Za-z0-9](?
 const opensPRs = (cfg, board) => (board && !board.github ? false : board?.local ? cfg?.prs === true : cfg?.prs !== false);
 export const storedTickets = (value) => { try { return value ? ticketSource(value) : null; } catch { return null; } };
 // A board's settings in board.json (docs/adr/2026-10-29-1752-auto-merge-is-a-board-setting-off-by-default.md): auto_merge,
-// auto_review, auto_close
+// auto_close
 // ([The Close switch lets the orchestrator mark a task Done](../docs/adr/2026-12-14-0230-the-close-switch-lets-the-orchestrator-mark-a-task-done.md)), auto_start
 // ([Auto implement stages any task the orchestrator judges ready](../docs/adr/2026-12-14-1010-auto-implement-stages-any-task-the-orchestrator-judges-ready.md)), pull_issues, off, assigned or all
 // (docs/adr/2026-11-27-2345-a-board-pulls-in-open-github-issues-no-task-names.md) and linear_mirror
@@ -160,8 +160,7 @@ export const storedTickets = (value) => { try { return value ? ticketSource(valu
 export const settingsOf = (cfg, board, defaults = readBoardDefaults()) => {
   const tickets = storedTickets(cfg?.tickets);
   const auto = (k) => (boardDefaultValue(k, cfg?.[k]) ? cfg[k] : defaults[k]);
-  return { auto_merge: auto('auto_merge'), auto_review: auto('auto_review'),
-    auto_close: auto('auto_close'), auto_start: auto('auto_start'), pull_issues: auto('pull_issues'), linear_mirror: auto('linear_mirror'), skip_draft: cfg?.skip_draft === true, prs: opensPRs(cfg, board),
+  return { auto_merge: auto('auto_merge'), auto_close: auto('auto_close'), auto_start: auto('auto_start'), pull_issues: auto('pull_issues'), linear_mirror: auto('linear_mirror'), skip_draft: cfg?.skip_draft === true, prs: opensPRs(cfg, board),
     ...(tickets ? { tickets } : {}), ...(validGithubLogin(cfg?.github_login) ? { github_login: cfg.github_login } : {}),
     ...(validBuildTarget(cfg?.build_target) ? { build_target: cfg.build_target } : {}), ...(cfg?.release_status === true ? { release_status: true } : {}) };
 };
@@ -241,11 +240,11 @@ export async function refuseSecondProposal(site, title) {
   if (open) fail(`/${route} already has an open description proposal, ${open}; it ends when that task closes`);
   return route;
 }
-// changes {auto_merge?: boolean | null, auto_review?: boolean | null, auto_close?: boolean | null, auto_start?: boolean | null,
+// changes {auto_merge?: boolean | null, auto_close?: boolean | null, auto_start?: boolean | null,
 // pull_issues?: off | assigned | all | null (null drops the override, so the board takes the hub's Board default),
 // linear_mirror?: boolean | null, pull_issues_since?: now | null (now marks the pull to take only issues opened from now, null takes every open one), skip_draft?: boolean, prs?: boolean, tickets?: source, github_login?: login | null, release_status?: boolean, build_target?: target | null} → {file, settings, changed}; changed lists the keys whose value moved.
 export async function saveBoardSettings(site, changes) {
-  onlyKeys(changes, ['auto_merge', 'auto_review', 'auto_close', 'auto_start', 'pull_issues', 'pull_issues_since', 'linear_mirror', 'skip_draft', 'prs', 'tickets', 'github_login', 'release_status', 'build_target'], 'the settings');
+  onlyKeys(changes, ['auto_merge', 'auto_close', 'auto_start', 'pull_issues', 'pull_issues_since', 'linear_mirror', 'skip_draft', 'prs', 'tickets', 'github_login', 'release_status', 'build_target'], 'the settings');
   if (!Object.keys(changes).length) fail('the settings name nothing to change');
   changes = { ...changes };
   const board = site ? listBoards().find((b) => samePath(b.dir, site)) : null;

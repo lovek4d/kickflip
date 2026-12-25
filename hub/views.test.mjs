@@ -826,8 +826,8 @@ test("the hub page's Board defaults section, right under Usage, opens with Build
   let refused = false;
   const now = t(19);
   const reading = { at: now.toISOString(), five_hour: { used_percentage: 42, resets_at: t(20).toISOString(), state: 'live' }, seven_day: null };
-  const saved = { claudeModel: 'auto', orchestratorModel: 'opus', tasksInProgress: 5, serves: 10, boardDefaults: {auto_review: false, auto_merge: false, auto_close: false, auto_start: false, pull_issues: 'off', linear_mirror: false } };
-  const AUTO = {'/auto-review': 'auto_review', '/auto-merge': 'auto_merge', '/auto-close': 'auto_close', '/auto-start': 'auto_start', '/pull-issues': 'pull_issues', '/linear-mirror': 'linear_mirror' };
+  const saved = { claudeModel: 'auto', orchestratorModel: 'opus', tasksInProgress: 5, serves: 10, boardDefaults: { auto_merge: false, auto_close: false, auto_start: false, pull_issues: 'off', linear_mirror: false } };
+  const AUTO = {'/auto-merge': 'auto_merge', '/auto-close': 'auto_close', '/auto-start': 'auto_start', '/pull-issues': 'pull_issues', '/linear-mirror': 'linear_mirror' };
   const chosen = [];
   const hub = (claude = reading) => plain(hubView({ st: status(now, DEFAULTS), rows: [], codexShare: 'off', codex: USABLE, ...saved,
     sidebar: { pause: CALM_GATE, sites: [], hub: {}, notifications: {}, total: 0, usage: { claude, codex: null } } }));
@@ -882,7 +882,7 @@ test("the hub page's Board defaults section, right under Usage, opens with Build
   const autonomous = root.querySelector('section.autonomous');
   assert.equal(defaults().nextSibling, autonomous);
   assert.equal(autonomous.querySelector('h2').textContent, 'Autonomous');
-  assert.deepEqual(autonomous.querySelectorAll('.model-label').map((el) => el.textContent), ['Auto review', 'Auto merge', 'Close', 'Auto start']);
+  assert.deepEqual(autonomous.querySelectorAll('.model-label').map((el) => el.textContent), ['Auto merge', 'Close', 'Auto start']);
   assert.match(autonomous.textContent, /Only you change these, here or in a board’s Board settings, which can override each\.$/);
   assert.deepEqual([control('builders').getAttribute('aria-label'), control('builders').getAttribute('action')], ['Builders', '/_hub/settings/claude-model']);
   assert.deepEqual([control('orchestrators').getAttribute('aria-label'), control('orchestrators').getAttribute('action')], ['Orchestrators', '/_hub/settings/orchestrator-model']);

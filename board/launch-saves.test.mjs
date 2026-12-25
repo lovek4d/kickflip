@@ -11,7 +11,6 @@ import { startBoard } from '../shared/start-board.mjs';
 import { fakeGh, writeAccounts } from '../shared/fake-gh.mjs';
 import { home } from '../shared/scratch-home.mjs';
 import { at, boardWith, commit, failing, failingOnMain, finishWith, git, heldBoard, itemOf, onHome, onOrch, passing, read, record, scratchRepo, site, threadOf, write } from './board-fixture.mjs';
-import { applyReviewAnswer } from './asks.mjs';
 import { buildBoard } from './domain.mjs';
 import { editItem } from './edit-item.mjs';
 import { testHandBack } from './finish.mjs';
@@ -308,32 +307,4 @@ test("a rebase run's tests end once its task closes, and its record keeps no fai
   await editItem(orch(), 'w/A1', (item) => { placeIn(item, 'done'); });
   await Promise.all([refused, ended(script)]);
   assert.equal((await readRecord(agent('A1'))).failing, undefined);
-});
-
-const held = { number: 5, title: 'T', author: 'ann', url: 'u', touches: [], asked: true, head: 'aaa', state: 'needs', text: 'One.', at: TS };
-
-test('a review posted to GitHub leaves one held meanwhile for a newer commit, and replaces one of its own commit', async () => {
-  const dir = path.join(home, 'fake-gh');
-  const env = { PATH: `${fakeGh(dir)}:${process.env.PATH}` };
-  writeAccounts(dir, { owner: 'token-owner' });
-  write(at('kickflip', 'manifest.json'), { sites: { orch: { dir: orch(), port: 1, github: 'o/r', cmd: [process.execPath, '/skill/board/server.mjs', orch()] } } });
-  write(data('incoming.json'), { at: 'x', repo: 'o/r', prs: [{ number: 5, title: 'T', author: 'ann', url: 'u', head: 'aaa', touches: [], asked: true }] });
-  write(path.join(home, 'review.md'), 'One.\n');
-  const post = () => boardWith(['--site', 'orch', 'review', 'post', '5', '--file', path.join(home, 'review.md'), '--read-at', TS], env);
-  for (const [head, state] of [['bbb', 'needs'], ['aaa', 'posted']]) {
-    write(data('reviews.json'), { 5: held });
-    const [r] = await atOnce(data('reviews.json'), [post], () => write(data('reviews.json'), { 5: { ...held, head, at: '2099-01-01T00:00:00.000Z' } }));
-    assert.equal(r.code, 0, r.err);
-    assert.deepEqual([read(data('reviews.json'))[5].head, read(data('reviews.json'))[5].state], [head, state]);
-  }
-});
-
-test("a Skip on a held review leaves one held meanwhile for a newer commit", async (t) => {
-  onHome(t);
-  const newer = { ...held, head: 'bbb', text: 'Two.', at: '2026-12-22T11:00:00.000Z' };
-  write(data('reviews.json'), { 5: held });
-  await atOnce(data('reviews.json'), [() => applyReviewAnswer(orch(), 5, 'skip')], () => write(data('reviews.json'), { 5: newer }));
-  assert.deepEqual(read(data('reviews.json')), { 5: newer });
-  await applyReviewAnswer(orch(), 5, 'skip');
-  assert.deepEqual([read(data('reviews.json'))[5].state, read(data('reviews.json'))[5].text], ['posted', 'Two.']);
 });

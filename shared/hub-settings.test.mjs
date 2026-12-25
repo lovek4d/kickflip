@@ -63,16 +63,16 @@ test('Builders and Test Suites priority read Background until set to Normal, sav
 // docs/adr/2026-11-22-0130-the-auto-settings-are-hub-defaults-a-board-can-override.md
 test("Board defaults read their built-ins until settings.json says otherwise, all off, and save on or off, or Pull in issues' words, for their keys only", async () => {
   const h = home();
-  assert.deepEqual(readBoardDefaults(h), { auto_review: false, auto_merge: false, auto_close: false, auto_start: false, pull_issues: 'off', linear_mirror: false });
-  await setBoardDefault('auto_review', 'on', h);
+  assert.deepEqual(readBoardDefaults(h), { auto_merge: false, auto_close: false, auto_start: false, pull_issues: 'off', linear_mirror: false });
+  await setBoardDefault('auto_close', 'on', h);
   await setBoardDefault('auto_merge', 'off', h);
   await setBoardDefault('auto_start', 'off', h);
-  assert.deepEqual(read(h).boardDefaults, { auto_review: true, auto_merge: false, auto_start: false });
-  assert.deepEqual(readBoardDefaults(h), { auto_review: true, auto_merge: false, auto_close: false, auto_start: false, pull_issues: 'off', linear_mirror: false });
-  await assert.rejects(setBoardDefault('auto_review', 'yes', h), { status: 400, message: 'auto-review takes on or off' });
+  assert.deepEqual(read(h).boardDefaults, { auto_close: true, auto_merge: false, auto_start: false });
+  assert.deepEqual(readBoardDefaults(h), { auto_merge: false, auto_close: true, auto_start: false, pull_issues: 'off', linear_mirror: false });
+  await assert.rejects(setBoardDefault('auto_close', 'yes', h), { status: 400, message: 'auto-close takes on or off' });
   await assert.rejects(setBoardDefault('prs', 'on', h), { status: 400, message: 'no board default "prs"' });
   await assert.rejects(setBoardDefault('pull_issues', 'on', h), { status: 400, message: 'pull-issues takes off, assigned or all' });
-  assert.deepEqual(read(h).boardDefaults, { auto_review: true, auto_merge: false, auto_start: false });
+  assert.deepEqual(read(h).boardDefaults, { auto_close: true, auto_merge: false, auto_start: false });
   assert.equal(await setBoardDefault('pull_issues', 'assigned', h), 'assigned');
   assert.equal(readBoardDefaults(h).pull_issues, 'assigned');
   assert.equal(await setBoardDefault('linear_mirror', 'on', h), true);

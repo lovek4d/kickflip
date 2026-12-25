@@ -137,7 +137,6 @@ export const EVENT_KINDS = {
   'recommend-send': { wakes: false },
   // [Each repo's test time limit adjusts itself](../docs/adr/2026-12-22-0700-each-repos-test-time-limit-adjusts-itself.md)
   'tests-stop': { wakes: false },
-  'review-answer': { wakes: false },
   'reviewers-added': { wakes: false },
   'reviewers-removed': { wakes: false },
   settings: { wakes: false },
@@ -173,11 +172,8 @@ export const EVENT_KINDS = {
   // docs/adr/2026-11-06-1653-the-orchestrator-reviews-every-lane-on-a-schedule.md
   'check-github': { wakes: true, tick: true, line: (e, c, { autoMerge = false } = {}) => (e.data?.reason === 'morning' ? `the daily wake: run ${githubTick(autoMerge)}; then walk every lane top-down once: clear each blocked-until condition that holds, and act on any task stuck with no wait; a thread line on each task you act on, nothing else` : `GitHub check asked: run ${githubTick(autoMerge)}`) },
   'github-change': { wakes: true, tick: true, line: (e, c, { autoMerge = false } = {}) => `${e.data?.prs?.length ?? 0} PRs changed on GitHub: run ${githubTick(autoMerge)}` },
-  // docs/adr/2026-11-15-1200-an-event-with-no-task-waits-on-the-orchestrator-until-acted-on.md: pr-review, review-failed
-  // and slack-question each wait on the orchestrator until the command its line names runs.
-  // docs/adr/2026-11-25-0000-an-incoming-review-leads-with-the-boards-overlap.md: review overlap prints the review's steps.
-  'pr-review': { wakes: true, opens: ['pr-review'], came: (e) => `review asked on PR #${e.data?.pr}`, line: (e) => `review asked on PR #${e.data?.pr}: the board was idle; run review overlap ${e.data?.pr} and follow the steps it prints, then review post it, or review record it` },
-  'review-failed': { wakes: true, opens: ['review-failed'], line: (e) => `${e.data?.answer === 'skip' ? 'skip' : 'post'} answered on the waiting review of PR #${e.data?.pr}, but the board could not apply it (${e.data?.error}): ${e.data?.answer === 'skip' ? `review record ${e.data?.pr} --state posted --text <why>` : `fix the cause and review post ${e.data?.pr} --file <review.md> --read-at <time>`}` },
+  // docs/adr/2026-11-15-1200-an-event-with-no-task-waits-on-the-orchestrator-until-acted-on.md: a slack-question
+  // waits on the orchestrator until the command its line names runs.
   // docs/adr/2026-11-12-0000-reviewers-ask-the-board-in-the-day-thread.md
   'slack-question': { wakes: true, opens: ['slack-question'], line: (e) => (e.data?.answer
     ? `${e.data.from === 'owner' ? 'the owner' : e.data?.reviewer} wrote to the board in ${e.data?.reviewer}'s Slack review thread: slack thread ${e.id}, then, only if it asks something, answer about this board alone with slack answer ${e.id} --text (250 characters at most), or file a request for work with slack task ${e.id} <file>; a thanks gets no reply: slack skip ${e.id}`

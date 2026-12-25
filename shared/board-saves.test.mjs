@@ -30,7 +30,6 @@ const OWN_WRITERS = {
   'hub/claude-login.mjs': "the saved token's record",
   'hub/fetch-branches.mjs': "repo-fetch.json, the hub's own",
   'hub/github.mjs':"the hub's files, and data/checked.json, the hub's own",
-  'hub/incoming.mjs': "the hub's files, and data/incoming.json, the hub's own",
   'hub/logged-out.mjs': "the hub's files",
   'hub/main-ci.mjs': "the hub's record of each main branch's CI",
   'hub/nightly-suite.mjs': "the hub's nightly suite state",

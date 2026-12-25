@@ -1,5 +1,5 @@
 /* The lanes and what sits in them: a card's summary and body, its chip rows, menu and phase bars, the New strip and the
-   hub's Routed rows, the Auto Review lane and the Main row. The board's stylesheets link in one order
+   hub's Routed rows and the Main row. The board's stylesheets link in one order
    (docs/adr/2026-12-19-0545-the-boards-stylesheet-is-six-files-linked-in-one-order.md). */
 
 .lane { margin-bottom: 14px; }
@@ -291,23 +291,4 @@ details.item.linked-root > summary { box-shadow: inset 3px 0 0 var(--accent); ba
 .main-log-actions button { display: inline-flex; align-items: center; gap: 7px; min-height: 40px; padding: 6px 18px; }
 #mainLogReason { color: var(--color-notice); overflow-wrap: anywhere; }
 
-/* The Auto Review lane (ui-cards.js reviewLane): its cards read like the board's, and Posted earlier's lines like a fold's. */
-.rv-card, .rv-line { border-top: 1px solid var(--line); }
-.rv-card:first-child, .rv-line:first-child { border-top: 0; }
-.rv-card > summary, .rv-line > summary { list-style: none; cursor: pointer; }
-.rv-card > summary::-webkit-details-marker, .rv-line > summary::-webkit-details-marker { display: none; }
-.rv-card > summary:hover, .rv-line > summary:hover { background: color-mix(in srgb, var(--chip) 60%, transparent); }
-.rv-card > summary { display: grid; grid-template-columns: 18px 1fr; gap: 8px; align-items: start; padding: 9px 12px; }
-.rv-card > summary .status { margin-top: 2px; }
-.rv-line > summary { padding: 8px 12px; font-size: 13px; }
-.status.rv-needs { border-color: var(--color-notice); background: var(--color-notice); }
-.rv-word.s-needs, .lane-github .rv-held { color: var(--color-notice); font-weight: 600; }
-.rv-detail { display: grid; gap: 10px; padding: 0 12px 12px 38px; font-size: 14px; min-width: 0; }
-.rv-line .rv-detail { padding-left: 12px; }
-.rv-detail p { margin: 0; }
-.rv-detail .rv-failure { color: var(--color-danger); }
-.rv-review { border: 1px solid var(--line); border-radius: 10px; background: var(--bg); padding: 10px 12px; min-width: 0; overflow-wrap: anywhere; display: grid; gap: 8px; }
-.rv-links { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; }
-.rv-links a { color: var(--accent); text-decoration: none; }
-.rv-acts { display: flex; flex-wrap: wrap; gap: 8px; }
 .item > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }

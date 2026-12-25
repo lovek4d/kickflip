@@ -514,55 +514,6 @@ test('a board with no description, or none checked in 7 days, sends the overnigh
   assert.equal(triages()[1].data.description, true);
 });
 
-// docs/adr/2026-11-03-1731-each-board-reviews-incoming-prs-that-touch-its-work.md
-test('an idle board with auto review on sends pr-review for one incoming PR at a time, asked first, never while a builder runs or usage is paused', async (t) => {
-  const { siteDir, dataDir, clock } = scratch(t, 'auto-review', Date.parse('2026-11-03T16:00:00Z'), { KICKFLIP_CLAUDE: 'true', KICKFLIP_CODEX: 'true' });
-  const eventsFile = path.join(dataDir, 'events.jsonl');
-  const agentFile = path.join(dataDir, 'agents', 'A1.json');
-  const usageFile = path.join(home, '.claude', 'kickflip', 'usage.json');
-  const now = clock.at;
-  fs.mkdirSync(path.dirname(agentFile), { recursive: true });
-  fs.mkdirSync(path.dirname(usageFile), { recursive: true });
-  const boardFile = path.join(siteDir, 'board.json');
-  const boardJSON = (on) => put(boardFile, JSON.stringify({ items: 'data/items.json', slug: 't', auto_review: on }));
-  boardJSON(false);
-  fs.writeFileSync(path.join(dataDir, 'items.json'), JSON.stringify({ items: [{ id: 'A1', title: 'One', lane: 'progress' }] }));
-  put(agentFile, JSON.stringify({ kind: 'codex', started: iso(now - 60000) }));
-  const pr = (number, asked) => ({ number, title: `PR ${number}`, author: 'quinn', url: `https://github.com/o/r/pull/${number}`, head: `h${number}`, touches: ['t/A1'], asked });
-  fs.writeFileSync(path.join(dataDir, 'incoming.json'), JSON.stringify({ at: iso(now), repo: 'o/r', prs: [pr(440, false), pr(442, true)] }));
-  fs.writeFileSync(eventsFile, '');
-  const paused = () => put(usageFile, JSON.stringify({ claude: { at: iso(now), five_hour: { used_percentage: 95, resets_at: iso(now + 3600000) }, seven_day: { used_percentage: 40, resets_at: iso(now + 86400000) } } }));
-  paused();
-  const sent = () => eventLog(siteDir).filter((e) => e.kind === 'pr-review').map((e) => e.data);
-  const board = server(t, siteDir);
-  await board.start();
-  fs.rmSync(usageFile);
-  await board.minute();
-  assert.deepEqual(sent(), [], 'off by default');
-  boardJSON(true);
-  await board.changed(boardFile);
-  await board.minute();
-  assert.deepEqual(sent(), [], 'a running builder keeps the board from being idle');
-  paused();
-  put(agentFile, JSON.stringify({ kind: 'codex', started: iso(now - 60000), done: iso(now) }));
-  await board.changed(agentFile);
-  await board.minute();
-  assert.deepEqual(sent(), [], 'nothing while paused');
-  fs.rmSync(usageFile);
-  await board.minute();
-  assert.equal(sent().length, 1, 'the idle board asks for a review');
-  assert.deepEqual(sent()[0], { pr: 442, head: 'h442', repo: 'o/r', title: 'PR 442', author: 'quinn', url: 'https://github.com/o/r/pull/442', touches: ['t/A1'], asked: true });
-  await board.stop();
-  await board.start();
-  await board.minute();
-  assert.equal(sent().length, 1, 'one at a time, across a restart');
-  const reviews = path.join(dataDir, 'reviews.json');
-  put(reviews, JSON.stringify({ 442: { ...pr(442, true), state: 'posted', text: 'Fine.', at: iso(now + 1000) } }));
-  await board.changed(reviews);
-  assert.equal(sent().length, 2, 'the next PR follows the recorded review');
-  assert.equal(sent()[1].pr, 440);
-});
-
 // docs/adr/2026-11-04-2130-a-prototype-request-waits-for-its-prototype.md
 test("a question's prototype request still waiting 30 minutes on with no prototype agent running is raised as prototype-overdue, once across a restart", async (t) => {
   const { siteDir, dataDir, clock } = scratch(t, 'prototype-overdue', Date.parse('2026-10-30T10:00:00Z'));
@@ -662,48 +613,42 @@ test('an event no task holds stays on the orchestrator list past its wake, wakes
   const { dir, siteDir, dataDir, clock } = scratch(t, 'event-waits', Date.parse('2026-11-15T10:00:00Z'));
   const eventsFile = path.join(dataDir, 'events.jsonl');
   const waitsFile = path.join(dataDir, 'orchestrator-waits.json');
-  const reviewsFile = path.join(dataDir, 'reviews.json');
   const calls = path.join(dir, 'push-calls.jsonl');
   fs.mkdirSync(dataDir, { recursive: true });
   fs.writeFileSync(path.join(siteDir, 'board.json'), JSON.stringify({ items: 'data/items.json', slug: 't' }));
   const itemsFile = path.join(dataDir, 'items.json');
   fs.writeFileSync(itemsFile, JSON.stringify({ items: [{ id: 'A1', title: 'One', phase: 'discussing' }] }));
-  fs.writeFileSync(path.join(dataDir, 'incoming.json'), JSON.stringify({ repo: 'o/r', prs: [{ number: 12, title: 'Fix limiter', head: 'aaa' }, { number: 13, title: 'Held', head: 'bbb' }] }));
-  const held = { 13: { number: 13, head: 'bbb', state: 'needs', text: 'Held', at: iso(clock.at - 60000) } };
-  fs.writeFileSync(reviewsFile, JSON.stringify(held));
   fs.writeFileSync(eventsFile, '');
   fs.writeFileSync(path.join(dir, 'push-stub.mjs'), "import fs from 'node:fs'; fs.appendFileSync(process.env.STUB_CALLS, JSON.stringify(process.argv.slice(3)) + '\\n'); console.log('sent');");
   Object.assign(process.env, { KICKFLIP_PUSH_CMD: JSON.stringify([process.execPath, path.join(dir, 'push-stub.mjs'), 'push']), STUB_CALLS: calls });
   const wakes = () => eventLog(siteDir, 'waits-history.jsonl').filter((e) => e.kind === 'orchestrator-waits').map((e) => e.data);
   const pushes = () => lines(calls);
-  const ids = new Set(['p1', 'r1', 's1']);
+  const ids = new Set(['s1', 's2']);
   const waits = () => JSON.parse(fs.readFileSync(waitsFile, 'utf8')).waits.filter((w) => ids.has(w.key)).map((w) => [w.key, w.kind, w.ref, w.picked]);
   const append = (e) => fs.appendFileSync(eventsFile, JSON.stringify({ ts: iso(clock.at), ...e }) + '\n');
   const board = server(t, siteDir);
   await board.start();
-  append({ id: 'p1', kind: 'pr-review', data: { pr: 12, head: 'aaa', title: 'Fix limiter' } });
-  append({ id: 'r1', kind: 'review-failed', data: { pr: 13, answer: 'post', error: 'gh down' } });
+  append({ id: 's2', kind: 'slack-question', data: { reviewer: 'Bo', from: 'reviewer', answer: false } });
   append({ id: 's1', kind: 'slack-question', data: { reviewer: 'Ann', from: 'reviewer', answer: true } });
   await board.changed(eventsFile);
   // A message from outside the board goes ahead of the rest.
-  assert.deepEqual(wakes().at(-1).opened.map((w) => w.key), ['s1', 'p1', 'r1']);
-  assert.deepEqual(waits(), [['s1', 'slack-question', 'Slack · Ann', null], ['p1', 'pr-review', 'PR #12', null], ['r1', 'review-failed', 'PR #13', null]]);
+  assert.deepEqual(wakes().at(-1).opened.map((w) => w.key), ['s1', 's2']);
+  assert.deepEqual(waits(), [['s1', 'slack-question', 'Slack · Ann', null], ['s2', 'slack-question', 'Slack · Bo', null]]);
   // The watcher printing the events changes nothing: each stays until its own command runs.
   const woken = wakes().length;
   clock.advance(10);
   await board.minute();
   assert.equal(wakes().length, woken + 1);
-  assert.deepEqual(wakes().at(-1).again.filter((w) => ids.has(w.key)).map((w) => [w.key, w.kind]), [['s1', 'slack-question'], ['p1', 'pr-review'], ['r1', 'review-failed']], 'a re-wake repeats each');
-  assert.match(wakes().at(-1).again.find((w) => w.key === 'p1').next, /review post 12/);
+  assert.deepEqual(wakes().at(-1).again.filter((w) => ids.has(w.key)).map((w) => [w.key, w.kind]), [['s1', 'slack-question'], ['s2', 'slack-question']], 'a re-wake repeats each');
+  assert.match(wakes().at(-1).again.find((w) => w.key === 's1').next, /slack answer s1/);
   // docs/adr/2026-12-17-2340-no-push-fires-on-time-passing-alone.md
   assert.deepEqual(pushes(), [], 'no push 10 minutes on');
   clock.advance(20);
   await board.minute();
   assert.deepEqual(pushes(), [], 'nor 30 minutes on');
-  // review post and review record write reviews.json; slack answer appends slack-handled.
-  put(reviewsFile, JSON.stringify({ 12: { number: 12, head: 'aaa', state: 'posted', text: 'Fine', at: iso(clock.at + 1000) }, 13: { ...held[13], state: 'posted', at: iso(clock.at + 1000) } }));
-  await board.changed(reviewsFile);
-  await board.minute();
+  // A slack command appends slack-handled.
+  append({ id: 'h2', kind: 'slack-handled', data: { id: 's2', by: 'thread' } });
+  await board.changed(eventsFile);
   assert.deepEqual(waits().map(([key]) => key), ['s1']);
   append({ id: 'h1', kind: 'slack-handled', data: { id: 's1', by: 'answer' } });
   await board.changed(eventsFile);

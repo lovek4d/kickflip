@@ -93,12 +93,9 @@ test("the open card's condition chip, Merge's tooltip, and each search's hits na
 
 test('a search by the number a title shows finds it and marks the number, and one by the old id it is stored with still finds it', () => {
   const titled = { ...ITEMS[0], title: 'After T-9 lands' };
-  const pr = { number: 4, title: 'After T-9 lands', author: 'Quinn', url: 'https://github.com/o/r/pull/4', touches: [], at: AT, state: 'needs' };
   const draws = {
     'the Related to search': (typed) => ui.linkHits(card({}), [titled], typed, links).hits.map((h) => h.html).join(''),
     'the Blocked by search': (typed) => ui.blockHits(card({}), [titled], typed, () => ({ error: 'none' }), links).hits.map((h) => h.html).join(''),
-    'an incoming PR': (typed) => ui.reviewLane({ shown: true, cards: [pr], earlier: [] }, { words: ui.searchWords(typed), links }).split('<div class="list">')[1],
-    'an earlier PR': (typed) => ui.reviewLane({ shown: true, cards: [], earlier: [pr] }, { words: ui.searchWords(typed), links }).split('<div class="fold-list">')[1] || '',
     'a New ask': (typed) => ui.newStrip([{ id: 'e1', text: 'After T-9 lands', sent: AT, ask: { state: 'waiting', askedAt: AT } }], { words: ui.searchWords(typed), links }).split('<div class="list">')[1],
   };
   for (const [place, draw] of Object.entries(draws)) {
@@ -177,12 +174,9 @@ test("a run's row names a task by its number now, and so does its Activity", () 
   named("a subagent's chip", activity.chips);
 });
 
-test('the New strip, the Auto Review lane and the waits sheet name a task by its number now', () => {
+test('the New strip and the waits sheet name a task by its number now', () => {
   const strip = ui.newStrip([{ id: 'e1', text: SAYS, sent: AT, ask: { state: 'waiting', askedAt: AT } }], { links });
   named('a New ask', strip);
-  const pr = { number: 4, title: SAYS, author: 'Quinn', url: 'https://github.com/o/r/pull/4', touches: [], at: AT, text: SAYS, failure: SAYS, state: 'needs' };
-  named('an incoming PR', ui.reviewLane({ shown: true, cards: [pr], earlier: [] }, { links }));
-  named('an earlier PR', ui.reviewLane({ shown: true, cards: [], earlier: [{ ...pr, state: 'posted' }] }, { links }));
   const wait = { key: 'w/T-2', ref: '#102', kind: 'reply', since: AT, tone: 'orange' };
   named('a wait', ui.waitsList([{ ...wait, title: SAYS }], ITEMS, { links: () => links, now: NOW }));
   named('a PR comment', ui.waitsList([{ ...wait, kind: 'pr-comment', who: 'Quinn', words: SAYS, url: 'https://x.test/' }], ITEMS, { links: () => links, now: NOW }));

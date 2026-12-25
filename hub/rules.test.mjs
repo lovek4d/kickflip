@@ -287,14 +287,14 @@ test("hub Settings edits the hub rules, and a save that changes them sends every
       const on = (hub, name) => hub.boardDefaults.autonomous.find((v) => v.name === name).value;
       const { auto, autonomous } = (await getHub()).boardDefaults;
       assert.deepEqual(auto.map((v) => [v.label, v.value]), [['Pull in issues', 'off'], ['Mirror Linear issues', 'off']]);
-      assert.deepEqual(autonomous.map((v) => [v.label, v.value]), [['Auto review', 'off'], ['Auto merge', 'off'], ['Close', 'off'], ['Auto start', 'off']]);
-      const r = await post('auto-review', 'value=on');
+      assert.deepEqual(autonomous.map((v) => [v.label, v.value]), [['Auto merge', 'off'], ['Close', 'off'], ['Auto start', 'off']]);
+      const r = await post('auto-close', 'value=on');
       assert.equal(r.status, 200);
-      assert.equal(on(await r.json(), 'auto_review'), 'on');
-      assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).boardDefaults.auto_review, true);
-      const bad = await post('auto-review', 'value=yes');
-      assert.deepEqual([bad.status, await bad.json()], [400, { error: 'auto-review takes on or off' }]);
-      assert.equal(on(await (await post('auto-review', 'value=off')).json(), 'auto_review'), 'off');
+      assert.equal(on(await r.json(), 'auto_close'), 'on');
+      assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).boardDefaults.auto_close, true);
+      const bad = await post('auto-close', 'value=yes');
+      assert.deepEqual([bad.status, await bad.json()], [400, { error: 'auto-close takes on or off' }]);
+      assert.equal(on(await (await post('auto-close', 'value=off')).json(), 'auto_close'), 'off');
     });
     // docs/adr/2026-11-19-0602-one-hub-wide-build-cap-boards-take-turns.md
     // docs/adr/2026-11-19-0800-every-hub-limit-takes-the-same-turns.md

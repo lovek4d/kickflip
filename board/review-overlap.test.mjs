@@ -5,12 +5,31 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { commitNames, overlapOf, lineLevelOf } from './review-overlap.mjs';
-import { fakeGh, writePR, writePRFiles, writeMergeBase, writeReviews, writeIssueComments, writeAccounts, writeUser, tokens } from '../shared/fake-gh.mjs';
-import { home, site, write, read, boardWith, bin } from './board-fixture.mjs';
+import { fakeGh, prView, writePR, writePRFiles, writeMergeBase, writeReviews, writeIssueComments, writeAccounts, writeUser, tokens } from '../shared/fake-gh.mjs';
+import { addEvents, home, site, write, read, lines as entries, boardWith, bin, wave } from './board-fixture.mjs';
 
-// The steps review overlap ends on, which the review follows.
-const STEPS = "Then write the review: 1. Overlap first: for each task above, say what the PR does to it (builds on it, undoes it, contradicts a decision in its notes, or conflicts with it at land) and triage it: link it by its ticket or PR, never its key, add a note to it, or drop it as unrelated; with none, say \"no overlap with this board's work\". 2. What the board's work says to consider that no review or comment above has said. 3. Line-level only as the line above says. Repeat no point already made; with nothing to add, post nothing: review record 7 --state posted, and say so in the reply to a Slack ask. Leave it for the owner with review record 7 --state needs --file <draft.md> instead on a blocker, a disagreement with a task's decision or a clash with a task in progress";
-const stepsLast = (re) => new RegExp(`${re.source}\\n${STEPS.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\n$`);
+// The steps review overlap ends on, which the review follows, for PR o/r#7 read at the time in its first line.
+const stepsOf = (out) => {
+  const post = `review post https://github.com/o/r/pull/7 --task <task> --file <review.md> --read-at ${/read at (\S+):/.exec(out)[1]}`;
+  return "Then write the review: 1. Overlap first: for each task above, say what the PR does to it (builds on it, undoes it, contradicts a decision in its notes, or conflicts with it at land) and triage it: link it by its ticket or PR, never its key, add a note to it, or drop it as unrelated; with none, say \"no overlap with this board's work\". 2. What the board's work says to consider that no review or comment above has said. 3. Line-level only as the line above says. Repeat no point already made. "
+    + `Then, on the task that named the PR: with nothing to add, post nothing and say so in its thread, or in the reply to a Slack ask. Otherwise ${post}, then reply on the task with the link it prints. `
+    + 'But when the owner asked for the review and it finds a serious problem (a blocker, a disagreement with a task\'s decision or a clash with a task in progress), show them the draft first and post nothing until they answer: '
+    + 'thread <task> --text "<the whole draft>" --link https://github.com/o/r/pull/7 --questions <questions.json>, its one question whether to post the review, with the options Post it and Don\'t post it. A note on the answer is a change to make to the draft. '
+    + `On Post it, ${post}; if it refuses because someone posted since, run review overlap again. On Don't post it, post nothing`;
+};
+// out ends on the line-level line re matches, then the steps.
+const stepsLast = (out, re, message) => {
+  const [lineLevel, steps] = out.trimEnd().split('\n').slice(-2);
+  assert.match(lineLevel, re, message);
+  assert.equal(steps, stepsOf(out));
+};
+// The orch board's task w/A1 names o/r#number, which GitHub reads as open.
+const namesPR = (dir, number) => {
+  writePR(dir, number, prView());
+  const w = wave();
+  w.items[0].title = `Review https://github.com/o/r/pull/${number}`;
+  write(path.join(home, '.claude', 'waves', 'w', 'wave.json'), w);
+};
 
 test('a landed commit names its task by its subject\'s ticket suffix, and an older one by its Refs trailer', () => {
   assert.deepEqual(commitNames({ subject: 'feat(board): one thing (#1174)', body: 'Detail.\n\nRefs: #1174\nCo-Authored-By: C' }), ['#1174']);
@@ -107,22 +126,68 @@ test('review overlap prints the PR against open worktrees and tasks landed since
     '- owner (kickflip), comment, 2026-11-24T09:40:00Z: https://github.com/o/r/pull/7#c3',
     '    On it.', '    ', '    <!-- claude-bridge -->',
     'Line-level review: not due, as claude[bot] reviewed it; add one only when the owner or the asker asks for it in words',
-    STEPS,
+    stepsOf(r.out),
   ]);
   assert.ok(tokens(dir).filter((c) => c.args[0] !== 'auth').every((c) => c.token === 'token-owner'), 'read as the board\'s github-login');
 
   // No bot and CI running: wait; CI done: due. A PR touching none of the board's work says so.
   writeReviews(dir, 7, []);
   writePR(dir, 7, { title: 'Touch things', author: { login: 'quinn' }, headRefOid: 'h7', statusCheckRollup: [{ __typename: 'CheckRun', name: 'ci', status: 'IN_PROGRESS', conclusion: '' }] });
-  assert.match((await boardWith(['--site', 'audit', 'review', 'overlap', 'o/r#7'], env)).out, stepsLast(/Line-level review: wait, 1 CI check is still running and an automated review may follow; run review overlap again once they finish/));
+  stepsLast((await boardWith(['--site', 'audit', 'review', 'overlap', 'o/r#7'], env)).out, /^Line-level review: wait, 1 CI check is still running and an automated review may follow; run review overlap again once they finish$/);
   writePR(dir, 7, { title: 'Touch things', author: { login: 'quinn' }, headRefOid: 'h7', statusCheckRollup: [] });
   writePRFiles(dir, 7, [{ filename: 'z.txt' }]);
   writeIssueComments(dir, 7, [{ user: { login: 'vercel[bot]', type: 'Bot' }, created_at: '2026-11-24T09:10:00Z', body: 'Deployed.', html_url: 'https://github.com/o/r/pull/7#c2' }]);
   const none = await boardWith(['--site', 'audit', 'review', 'overlap', '7'], env);
   assert.match(none.out, /\n- no overlap: no active task's worktree and no task landed since the PR branched changes its files\nAlready said on the PR \(repeat none of it\):\n/);
   assert.match(none.out, /- vercel\[bot\] \(bot\), comment, 2026-11-24T09:10:00Z: https:\/\/github\.com\/o\/r\/pull\/7#c2\n/);
-  assert.match(none.out, stepsLast(/Line-level review: due, as no automated reviewer has reviewed this PR/), "a deploy bot's comment alone isn't a reviewer");
+  stepsLast(none.out, /^Line-level review: due, as no automated reviewer has reviewed this PR/, "a deploy bot's comment alone isn't a reviewer");
   assert.match((await boardWith(['--site', 'audit', 'review', 'overlap', 'seven'], env)).err, /review overlap takes the PR's link, owner\/repo#n or its number, not "seven"/);
+});
+
+// [Auto Review comes out until it is designed again](../docs/adr/2026-12-25-1400-auto-review-comes-out-until-it-is-designed-again.md)
+test("the printed steps hold a review the owner asked for: the draft and its question go on the task, nothing reaches GitHub, and the printed review post sends it after their answer", async () => {
+  const dir = path.join(home, 'fake-gh-held');
+  const env = { PATH: `${fakeGh(dir)}:${process.env.PATH}` };
+  writeAccounts(dir, { owner: 'token-owner' });
+  const repo = path.join(home, 'held-repo');
+  fs.mkdirSync(repo, { recursive: true });
+  sh(repo, 'init', '-q', '-b', 'main');
+  sh(repo, 'commit', '-q', '--allow-empty', '-m', 'chore: start');
+  write(home + '/.claude/kickflip/manifest.json', { sites: { orch: { dir: site('orch'), port: 1, local: true, github: 'o/r', owner: { repo }, cmd: [process.execPath, '/skill/board/server.mjs', site('orch')] } } });
+  namesPR(dir, 7);
+  writePR(dir, 7, { ...prView(), title: 'Touch things', author: { login: 'quinn' } });
+  writePRFiles(dir, 7, [{ filename: 'z.txt' }]);
+  writeMergeBase(dir, 7, sh(repo, 'rev-parse', 'HEAD'));
+  const draft = 'It undoes the retry limit.';
+  const files = { '<review.md>': path.join(home, 'review.md'), '<questions.json>': path.join(home, 'questions.json') };
+  write(files['<review.md>'], `${draft}\n`);
+  write(files['<questions.json>'], { id: 'post-7', topic: 'item:w/A1', question: 'Post this review?', options: [{ id: 'A', label: 'Post it', recommended: true }, { id: 'B', label: "Don't post it" }] });
+  const cli = (...args) => boardWith(['--site', 'orch', ...args], env);
+  // A printed command, its placeholders filled in.
+  const typed = (command) => command.match(/"[^"]*"|\S+/g).map((w) => files[w] ?? { '<task>': 'w/A1', '"<the whole draft>"': draft }[w] ?? w);
+  const written = () => tokens(dir).filter((c) => c.args[0] === 'api' && c.args.includes('-f')).map((c) => c.args[1]);
+
+  const overlap = await cli('review', 'overlap', '7');
+  assert.equal(overlap.code, 0, overlap.err);
+  const steps = overlap.out.trimEnd().split('\n').at(-1);
+  const [post, again] = steps.match(/review post [^,;]+/g);
+  assert.equal(post, again);
+  const [show] = steps.match(/thread <task> [^,;]+/);
+  // With these two taken out, the steps name no other command but review overlap, run above.
+  assert.deepEqual(steps.replaceAll(post, '').replace(show, '').match(/--\w+|\breview (?:record|overlap)\b/g), ['review overlap']);
+
+  const held = await cli(...typed(show));
+  assert.equal(held.code, 0, held.err);
+  const shown = entries(site('orch', 'data', 'threads', 'w__A1.jsonl')).find((l) => l.text === draft);
+  assert.match(JSON.stringify(shown), /https:\/\/github\.com\/o\/r\/pull\/7/);
+  const [question] = read(site('orch', 'data', 'owner.json')).items;
+  assert.deepEqual([question.id, question.topic, question.options.map((o) => o.label)], ['post-7', 'item:w/A1', ['Post it', "Don't post it"]]);
+  assert.deepEqual(written(), [], 'nothing on GitHub before the answer');
+
+  addEvents({ id: 'answer-post-7', ts: new Date().toISOString(), kind: 'owner-answer', data: { id: 'post-7', choice: 'A' } });
+  const sent = await cli(...typed(post));
+  assert.equal(sent.code, 0, sent.err);
+  assert.deepEqual(written(), ['repos/o/r/pulls/7/reviews']);
 });
 
 test('review post refuses when a comment, a bot\'s sticky one edited in place included, came after --read-at', async () => {
@@ -130,14 +195,13 @@ test('review post refuses when a comment, a bot\'s sticky one edited in place in
   const env = { PATH: `${fakeGh(dir)}:${process.env.PATH}` };
   writeAccounts(dir, { owner: 'token-owner' });
   write(home + '/.claude/kickflip/manifest.json', { sites: { orch: { dir: site('orch'), port: 1, github: 'o/r', cmd: [process.execPath, '/skill/board/server.mjs', site('orch')] } } });
-  write(site('orch', 'data', 'incoming.json'), { at: 'x', repo: 'o/r', prs: [{ number: 437, title: 'T', author: 'quinn', url: 'u', head: 'abc', touches: [], asked: true }] });
-  write(site('orch', 'data', 'reviews.json'), {});
+  namesPR(dir, 437);
   write(path.join(home, 'review.md'), 'One point.\n');
   writeIssueComments(dir, 437, [{ user: { login: 'claude[bot]' }, created_at: '2026-11-05T08:00:00Z', updated_at: '2026-11-05T10:00:00Z', body: 'Review: …' }]);
   const cli = (...args) => boardWith(['--site', 'orch', ...args], env);
-  assert.match((await cli('review', 'post', '437', '--file', path.join(home, 'review.md'), '--read-at', '2026-11-05T09:00:00Z')).err,
+  assert.match((await cli('review', 'post', '437', '--task', 'w/A1', '--file', path.join(home, 'review.md'), '--read-at', '2026-11-05T09:00:00Z')).err,
     /PR #437 got a comment after 2026-11-05T09:00:00Z \(claude\[bot\] at 2026-11-05T10:00:00Z\); reread the PR/);
-  assert.equal((await cli('review', 'post', '437', '--file', path.join(home, 'review.md'), '--read-at', '2026-11-05T10:30:00Z')).code, 0);
+  assert.equal((await cli('review', 'post', '437', '--task', 'w/A1', '--file', path.join(home, 'review.md'), '--read-at', '2026-11-05T10:30:00Z')).code, 0);
 });
 
 // [One hub-wide record of our own posts](../docs/adr/2026-12-14-1406-one-hub-wide-record-of-our-own-posts.md)
@@ -146,12 +210,11 @@ test("review post goes through when the only newer comment is kickflip's own, an
   const env = { PATH: `${fakeGh(dir)}:${process.env.PATH}` };
   writeUser(dir, { login: 'owner' });
   write(home + '/.claude/kickflip/manifest.json', { sites: { orch: { dir: site('orch'), port: 1, github: 'o/r', cmd: [process.execPath, '/skill/board/server.mjs', site('orch')] } } });
-  write(site('orch', 'data', 'incoming.json'), { at: 'x', repo: 'o/r', prs: [{ number: 438, title: 'T', author: 'quinn', url: 'u', head: 'abc', touches: [], asked: true }] });
-  write(site('orch', 'data', 'reviews.json'), {});
+  namesPR(dir, 438);
   write(path.join(home, 'review.md'), 'One point.\n');
   const said = (at, body) => ({ user: { login: 'owner' }, created_at: at, body });
   const ours = said('2026-11-05T10:00:00Z', 'On it.\n\n<!-- claude-bridge -->');
-  const post = () => boardWith(['--site', 'orch', 'review', 'post', '438', '--file', path.join(home, 'review.md'), '--read-at', '2026-11-05T09:00:00Z'], env);
+  const post = () => boardWith(['--site', 'orch', 'review', 'post', '438', '--task', 'w/A1', '--file', path.join(home, 'review.md'), '--read-at', '2026-11-05T09:00:00Z'], env);
   writeIssueComments(dir, 438, [ours, said('2026-11-05T10:10:00Z', 'Wait, hold this.')]);
   assert.match((await post()).err, /PR #438 got a comment after 2026-11-05T09:00:00Z \(owner at 2026-11-05T10:10:00Z\); reread the PR/);
   writeIssueComments(dir, 438, [ours]);

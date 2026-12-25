@@ -346,27 +346,22 @@ window.BoardView = (function () {
     }));
 
     // docs/adr/2026-12-09-1400-a-card-link-lands-through-one-focuscard-and-the-anchor-holds-it.md
-    // #review=<PR number> opens that review in the Auto Review lane (app-lanes.js openReview), as a held review's push does.
     // #selectedCard=<file>/<id> (or the older #item=) opens that card (focusCard); push notifications link here
     // (docs/adr/2026-10-29-1639-a-push-lands-where-the-owner-answers.md).
     // #show=<box>,… sets the board filter to show only those boxes (app-lanes.js showOnly), as a needs-you push does, and
     // leaves the address (docs/adr/2026-11-17-2000-one-board-filter-replaces-waiting-on-you.md).
-    // What the address named before the board's first load, {review} or {key, landedAt}: the saved copy tries it and keeps
+    // The card the address named before the board's first load, {key, landedAt}: the saved copy tries it and keeps
     // it, and the first load runs it again and drops it. landedAt is B.ownerMoves() as the copy landed the page there:
     // the owner scrolling or pressing since leaves the page to them.
     let pending = null;
     let loaded = false;
     function readFragment() {
-      const { selectedCard, review, show } = AppRouter.fragmentOf(location.hash);
+      const { selectedCard, show } = AppRouter.fragmentOf(location.hash);
       if (show) { B.saveFragment({}); B.showOnly(show); }
-      if (review) {
-        if (!loaded) pending = { review };
-        if (state.board) B.openReview(review);
-      } else if (selectedCard) focusCard(selectedCard);
+      if (selectedCard) focusCard(selectedCard);
     }
     function runPending() {
-      if (pending?.review) B.openReview(pending.review);
-      else if (pending && !(pending.landedAt !== undefined && pending.landedAt !== B.ownerMoves())) focusCard(pending.key);
+      if (pending && !(pending.landedAt !== undefined && pending.landedAt !== B.ownerMoves())) focusCard(pending.key);
     }
     function landOn(el, find) {
       B.land(el, find);

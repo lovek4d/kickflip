@@ -29,9 +29,9 @@ function boardWith(config) {
 
 test('the hub default moves to the new key and drops stage_splits, keeping the rest', async (t) => {
   for (const value of [true, false]) {
-    const read = hubWith(t, { claudeModel: 'auto', boardDefaults: { auto_implement: value, stage_splits: false, auto_review: true } });
+    const read = hubWith(t, { claudeModel: 'auto', boardDefaults: { auto_implement: value, stage_splits: false, auto_merge: true } });
     assert.ok((await migration('hub').run({})).length);
-    assert.deepEqual(read(), { claudeModel: 'auto', boardDefaults: { auto_review: true, auto_start: value } });
+    assert.deepEqual(read(), { claudeModel: 'auto', boardDefaults: { auto_merge: true, auto_start: value } });
   }
 });
 
@@ -44,9 +44,9 @@ test('a board override moves to the new key and drops stage_splits, keeping its 
 });
 
 test('a hub and a board with neither key saved are left as they are', async (t) => {
-  const read = hubWith(t, { boardDefaults: { auto_review: true } });
+  const read = hubWith(t, { boardDefaults: { auto_merge: true } });
   assert.deepEqual(await migration('hub').run({}), []);
-  assert.deepEqual(read(), { boardDefaults: { auto_review: true } });
+  assert.deepEqual(read(), { boardDefaults: { auto_merge: true } });
   const none = hubWith(t, null);
   assert.deepEqual(await migration('hub').run({}), []);
   assert.equal(none(), null, 'no file is written');

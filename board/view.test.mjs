@@ -532,7 +532,7 @@ test("the board's Settings view, mounted then unmounted, leaves no listener, int
 // dom: a mini-dom.mjs root that parses what the view draws, for a test that reads inside it.
 // overrides and defaults are the board's Auto overrides and the hub's Board defaults, off unless given, which the
 // server's settings answer carries, its settings taking the override else the default.
-const AUTO_KEYS = ['auto_review', 'auto_merge', 'auto_close', 'auto_start', 'pull_issues', 'linear_mirror'];
+const AUTO_KEYS = ['auto_merge', 'auto_close', 'auto_start', 'pull_issues', 'linear_mirror'];
 function settingsPage({ settings = {}, overrides = {}, defaults = {}, board = {}, routes = {}, ctx = {}, dom = false } = {}) {
   const page = fakePage(memoryStorage().localStorage);
   const Element = dom && miniDom(page.Target, page.win.document).Element;
@@ -602,34 +602,34 @@ test("Board Settings reads Claude's replies to a rules change when it opens and 
 
 // docs/adr/2026-11-22-0130-the-auto-settings-are-hub-defaults-a-board-can-override.md
 test("Board Settings' collapsed Overrides group counts the board's overrides in its head and draws each Auto setting Hub default (its value), On, Off, saving a tap at once, Hub default as null", async () => {
-  const s = await settingsPage({ dom: true, overrides: { auto_merge: true }, defaults: { auto_review: true } }).mount();
+  const s = await settingsPage({ dom: true, overrides: { auto_merge: true }, defaults: { auto_close: true } }).mount();
   const $ = (sel) => s.root.querySelector(sel);
   const row = (key) => s.root.querySelectorAll(`[data-override="${key}"]`).map((b) => [b.textContent, b.getAttribute('aria-pressed')]);
   const tap = async (key, value) => { s.page.fire($('#overrideRows'), 'click', { target: $(`[data-override="${key}"][value="${value}"]`) }); await tick(); await tick(); };
   assert.equal($('#overrides').tagName, 'DETAILS');
   assert.equal($('#overrides').open, false, 'collapsed');
   assert.equal($('#overrides summary').textContent, 'Overrides · 1');
-  assert.deepEqual(s.root.querySelectorAll('#overrideRows .model-label').map((l) => l.textContent), ['Pull in issues', 'Mirror Linear issues', 'Auto review', 'Auto merge', 'Close', 'Auto start']);
+  assert.deepEqual(s.root.querySelectorAll('#overrideRows .model-label').map((l) => l.textContent), ['Pull in issues', 'Mirror Linear issues', 'Auto merge', 'Close', 'Auto start']);
   // docs/adr/2026-12-12-1107-the-autonomous-switches-are-one-permissions-seam.md: the Autonomous switches come last,
-  // under their own head, which sits right above Auto review.
+  // under their own head, which sits right above Auto merge.
   const head = $('#overrideRows h2');
   assert.equal(head.textContent, 'Autonomous');
   assert.equal(head.nextSibling.textContent, 'What this board does without your tap. Only you change these.');
-  assert.equal(head.nextSibling.nextSibling, $('[data-override-row="auto_review"]'));
-  assert.deepEqual(row('auto_review'), [['Hub default (On)', 'true'], ['Off', 'false'], ['On', 'false']]);
+  assert.equal(head.nextSibling.nextSibling, $('[data-override-row="auto_merge"]'));
+  assert.deepEqual(row('auto_close'), [['Hub default (On)', 'true'], ['Off', 'false'], ['On', 'false']]);
   assert.deepEqual(row('auto_merge'), [['Hub default (Off)', 'false'], ['Off', 'false'], ['On', 'true']]);
-  assert.match(s.root.querySelector('[data-override-row="auto_review"]').textContent, /May use a lot of usage\./);
+  assert.match(s.root.querySelector('[data-override-row="auto_close"]').textContent, /marks a task Done without your tap/);
 
-  await tap('auto_review', 'off');
-  assert.deepEqual(s.posts.at(-1), { auto_review: false });
-  assert.deepEqual(row('auto_review'), [['Hub default (On)', 'false'], ['Off', 'true'], ['On', 'false']]);
-  assert.deepEqual([$('#overrides summary').textContent, $('#auto_reviewStatus').textContent], ['Overrides · 2', 'Saved. Claude leaves incoming PRs alone.']);
+  await tap('auto_close', 'off');
+  assert.deepEqual(s.posts.at(-1), { auto_close: false });
+  assert.deepEqual(row('auto_close'), [['Hub default (On)', 'false'], ['Off', 'true'], ['On', 'false']]);
+  assert.deepEqual([$('#overrides summary').textContent, $('#auto_closeStatus').textContent], ['Overrides · 2', 'Saved. Only your Done closes a task.']);
   await tap('auto_merge', 'default');
-  await tap('auto_review', 'default');
-  assert.deepEqual(s.posts.slice(-2), [{ auto_merge: null }, { auto_review: null }]);
+  await tap('auto_close', 'default');
+  assert.deepEqual(s.posts.slice(-2), [{ auto_merge: null }, { auto_close: null }]);
   assert.deepEqual([$('#overrides summary').textContent, row('auto_merge')[0]], ['Overrides · none', ['Hub default (Off)', 'true']]);
   const posted = s.posts.length;
-  await tap('auto_review', 'default');
+  await tap('auto_close', 'default');
   assert.equal(s.posts.length, posted, 'the pressed choice sends nothing');
   assert.deepEqual(s.confirms, [], 'only turning Auto-merge on asks');
 
@@ -2266,7 +2266,7 @@ test("out of reach, Board Settings shows each part's last answer here, read only
   const page = fakePage(memoryStorage().localStorage);
   const idb = memoryIndexedDB();
   page.win.indexedDB = idb;
-  page.win.fetch = async (url) => { const body = url.endsWith('/api/board') ? { kind: 'web' } : url.endsWith('/api/settings') ? { settings: { auto_review: true }, overrides: { auto_review: true }, defaults: {} } : {}; return { ok: true, status: 200, text: async () => JSON.stringify(body), json: async () => body }; };
+  page.win.fetch = async (url) => { const body = url.endsWith('/api/board') ? { kind: 'web' } : url.endsWith('/api/settings') ? { settings: { auto_close: true }, overrides: { auto_close: true }, defaults: {} } : {}; return { ok: true, status: 200, text: async () => JSON.stringify(body), json: async () => body }; };
   const live = page.win.AppViews.settings.create(new page.El(), '/orch', {});
   live.mount();
   await drain(() => idb.pages?.has('https://mac.ts.net/orch/api/settings'), 'the answers saved');
@@ -8574,18 +8574,15 @@ test("a Block sheet opened from the thread box still sends the box's text after 
   assert.equal(box().value, '', 'the Block took the text with it');
 });
 
-test("the right pane's Done today rows and an open Auto Review PR are kept over a switch", async () => {
+test("the right pane's Done today rows are kept over a switch", async () => {
   const shop = glanceBoard();
   for (let i = 0; i < 8; i++) shop.items.push(workCard(`L${i}`, { lane: 'done', sortAt: minsAgo(100 + i), phase: 'closed', commit: { sha: 'abc1234', url: null } }));
-  /** @type {any} */ (shop).reviews = { shown: true, at: minsAgo(5), repo: 'o/r', waiting: 0, earlier: [],
-    cards: [{ number: 12, title: 'Deps bump', author: 'quinn', url: 'https://github.com/o/r/pull/12', asked: false, touches: [], state: 'posted', at: minsAgo(5), text: null, reviewUrl: null }] };
   const s = await twoBoards({ shop, width: 1280 });
   await s.click('#glance-show-more');
   const landed = () => s.root().querySelectorAll('#boardPane .glance-landed > .landed').length;
   assert.equal(landed(), 10);
-  await s.toggle(s.$('[data-review="12"]'), true);
   await s.away();
-  assert.deepEqual([landed(), s.$('[data-review="12"]').hasAttribute('open')], [10, true]);
+  assert.equal(landed(), 10);
 });
 
 test('a stored link to the old Polling page opens Hub with Overnight work, and modal links and dismissal preserve history', async () => {
@@ -8953,34 +8950,7 @@ test('Board Settings holds every automatic job in one collapsed Overrides group,
   const html = page.win.AppViews.settings.markup({}, { siteTitle: 'Orch' });
   assert.match(html, /<details class="overrides" id="overrides"><summary><h2>Overrides<span class="count" id="overridesCount"><\/span><\/h2><\/summary>/);
   assert.doesNotMatch(html, /<h2>(Auto|Merging|Builds|Todo)<\/h2>/);
-  assert.doesNotMatch(html, /type="checkbox" class="toggle" id="(autoReview|autoMerge)"/);
-});
-
-// docs/adr/2026-11-03-1731-each-board-reviews-incoming-prs-that-touch-its-work.md
-test("the Auto Review lane leads the lanes; a held review's #review= link opens it, and Post it goes through the outbox, its row in the New strip until the board has it", async () => {
-  const held = { number: 437, title: 'One endpoint', author: 'Quinn', url: 'https://github.com/o/r/pull/437', asked: false, touches: [{ key: 'w/A1', ref: '#41' }],
-    state: 'needs', at: '2026-10-30T09:58:00.000Z', text: 'Clashes with #41.', reviewUrl: null };
-  const reviews = { on: true, shown: true, at: '2026-10-30T09:56:00.000Z', repo: 'o/r', cards: [held], earlier: [], waiting: 0, due: null };
-  const board = { ...boardOf([workCard('A1')]), reviews, needs: [{ kind: 'Review', title: 'PR #437 One endpoint', text: 'x', url: '#review=437', review: 437 }] };
-  let answer;
-  const b = boardOnDom({ board, threads: {}, send: (kind, data, server) => new Promise((resolve) => { answer = () => resolve({ id: 'e1', board: structuredClone(server.board) }); }) });
-  await b.settle();
-  assert.equal(b.root.querySelectorAll('#lanes details.lane')[0].dataset.lane, 'reviews');
-  const card = () => b.root.querySelector('#lanes details.rv-card[data-review="437"]');
-  assert.equal(card().open, false);
-  b.page.win.location.hash = '#review=437';
-  b.page.fire(vm.runInContext('window', b.page.win), 'hashchange');
-  await b.settle();
-  assert.equal(card().open, true);
-  const post = () => card().querySelector('button[data-review-answer="post"]');
-  const sending = () => b.root.querySelectorAll('#newStrip .new-entry[data-send] .new-msg').map((el) => el.textContent);
-  b.page.fire(b.root, 'click', { target: post() });
-  await b.settle();
-  assert.deepEqual(sentNoIds(b), [['review-answer', { pr: 437, answer: 'post' }]]);
-  assert.deepEqual([post().disabled, post().getAttribute('aria-busy'), sending()], [false, null, ['Review of PR #437: Post it']], 'the answer shows in the New strip, its button free');
-  answer();
-  await b.settle();
-  assert.deepEqual(sending(), []);
+  assert.doesNotMatch(html, /type="checkbox" class="toggle" id="autoMerge"/);
 });
 
 // docs/adr/2026-11-03-1921-board-settings-grant-a-boards-session-permissions.md
@@ -11692,25 +11662,21 @@ test("a New board opens as an ordinary board with no start banner, and a board s
 });
 
 // docs/adr/2026-11-17-0613-a-search-bar-narrows-the-board-as-you-type.md
-const searchBoard = () => ({
-  ...boardOf([
-    workCard('T-330', { ref: 'T-330', title: 'Search the board', lane: 'progress' }),
-    workCard('T-33', { ref: 'T-33', title: 'Fix the header', lane: 'review' }),
-    workCard('T-12', { ref: 'T-12', title: 'Board search ranking', phase: 'ready', ticket: { id: 'LIN-7', source: 'linear', url: 'https://linear.app/x/issue/LIN-7' } }),
-    workCard('T-40', { ref: 'T-40', title: 'Old search work', lane: 'done', sortAt: '2026-10-30T07:00:00.000Z' }),
-    workCard('T-41', { ref: 'T-41', title: 'Unrelated', lane: 'done', sortAt: '2026-10-30T06:00:00.000Z' }),
-    newAsk('n1', '2026-10-30T08:00:00.000Z', 'waiting', 'Search should mark words'),
-  ]),
-  reviews: { shown: true, at: '2026-10-30T09:00:00.000Z', repo: 'o/r', waiting: 0, earlier: [],
-    cards: [{ number: 12, title: 'Search deps bump', author: 'quinn', url: 'https://github.com/o/r/pull/12', asked: false, touches: [], state: 'posted', at: '2026-10-30T09:00:00.000Z', text: null, reviewUrl: null }] },
-});
+const searchBoard = () => boardOf([
+  workCard('T-330', { ref: 'T-330', title: 'Search the board', lane: 'progress' }),
+  workCard('T-33', { ref: 'T-33', title: 'Fix the header', lane: 'review' }),
+  workCard('T-12', { ref: 'T-12', title: 'Board search ranking', phase: 'ready', ticket: { id: 'LIN-7', source: 'linear', url: 'https://linear.app/x/issue/LIN-7' } }),
+  workCard('T-40', { ref: 'T-40', title: 'Old search work', lane: 'done', sortAt: '2026-10-30T07:00:00.000Z' }),
+  workCard('T-41', { ref: 'T-41', title: 'Unrelated', lane: 'done', sortAt: '2026-10-30T06:00:00.000Z' }),
+  newAsk('n1', '2026-10-30T08:00:00.000Z', 'waiting', 'Search should mark words'),
+]);
 function searchOnDom(opts = {}) {
   const b = boardOnDom({ board: searchBoard(), threads: {}, ...opts });
   const field = () => b.root.querySelector('#searchField');
   const bar = () => b.root.querySelector('#searchBar');
   const type = async (text) => { field().value = text; b.page.fire(b.root, 'input', { target: field() }); await b.settle(); };
   const counts = () => b.root.querySelectorAll('details.lane').map((l) => [l.dataset.lane, l.querySelector(':scope > summary .count').textContent]);
-  const shown = () => b.root.querySelectorAll('#newStrip .new-entry, #lanes details.rv-card, #lanes details.item').map((el) => el.dataset.key || `PR ${el.dataset.review}`);
+  const shown = () => b.root.querySelectorAll('#newStrip .new-entry, #lanes details.item').map((el) => el.dataset.key);
   const lane = (id) => b.root.querySelector(`details.lane[data-lane="${id}"]`);
   let at = 0;
   const press = (key, ev = {}) => { const e = b.page.fire(b.doc, 'keydown', { key, target: b.doc.body, timeStamp: at += 100, ...ev }); return b.settle().then(() => e); };
@@ -11718,11 +11684,11 @@ function searchOnDom(opts = {}) {
   return { ...b, field, bar, type, counts, shown, lane, press, wait };
 }
 
-test('the magnifier opens a search bar; typing narrows the New strip, Auto Review and every lane to the cards holding every typed word in their title, key or ticket, any case, each header reading x of y, even 0, with the words marked in the titles', async () => {
+test('the magnifier opens a search bar; typing narrows the New strip and every lane to the cards holding every typed word in their title, key or ticket, any case, each header reading x of y, even 0, with the words marked in the titles', async () => {
   const b = searchOnDom();
   await b.settle();
   assert.equal(b.bar().hidden, true);
-  assert.deepEqual(b.counts(), [['new', '1'], ['reviews', '1'], ['review', '1'], ['progress', '1'], ['todo', '1'], ['done', '2']]);
+  assert.deepEqual(b.counts(), [['new', '1'],['review', '1'], ['progress', '1'], ['todo', '1'], ['done', '2']]);
   b.page.fire(b.root, 'click', { target: b.root.querySelector('#searchOpen') });
   await b.settle();
   assert.equal(b.bar().hidden, false);
@@ -11730,11 +11696,10 @@ test('the magnifier opens a search bar; typing narrows the New strip, Auto Revie
   assert.equal(b.field().getAttribute('enterkeyhint'), 'search');
 
   await b.type('search');
-  assert.deepEqual(b.shown(), ['w/n1', 'PR 12', 'w/T-330', 'w/T-12', 'w/T-40']);
-  assert.deepEqual(b.counts(), [['new', '1 of 1'], ['reviews', '1 of 1'], ['review', '0 of 1'], ['progress', '1 of 1'], ['todo', '1 of 1'], ['done', '1 of 2']]);
+  assert.deepEqual(b.shown(), ['w/n1', 'w/T-330', 'w/T-12', 'w/T-40']);
+  assert.deepEqual(b.counts(), [['new', '1 of 1'],['review', '0 of 1'], ['progress', '1 of 1'], ['todo', '1 of 1'], ['done', '1 of 2']]);
   assert.match(b.root.querySelector('details.item[data-key="w/T-330"] .title').innerHTML, /<mark>Search<\/mark> the board/);
   assert.match(b.root.querySelector('details.item[data-key="w/T-12"] .title').innerHTML, /Board <mark>search<\/mark> ranking/);
-  assert.match(b.root.querySelector('details.rv-card .title').innerHTML, /<mark>Search<\/mark> deps bump/);
   assert.match(b.root.querySelector('#newStrip .new-msg').innerHTML, /<mark>Search<\/mark> should mark words/);
 
   await b.type('BOARD  search');
@@ -11745,19 +11710,18 @@ test('the magnifier opens a search bar; typing narrows the New strip, Auto Revie
   assert.deepEqual(b.shown(), ['w/T-12'], 'the ticket id');
   await b.type('zzz');
   assert.deepEqual(b.shown(), []);
-  assert.deepEqual(b.counts(), [['new', '0 of 1'], ['reviews', '0 of 1'], ['review', '0 of 1'], ['progress', '0 of 1'], ['todo', '0 of 1'], ['done', '0 of 2']]);
+  assert.deepEqual(b.counts(), [['new', '0 of 1'],['review', '0 of 1'], ['progress', '0 of 1'], ['todo', '0 of 1'], ['done', '0 of 2']]);
   assert.equal(b.root.querySelectorAll('#lanes .empty').length, 0, 'no match is just the 0 counts');
   await b.type('  ');
-  assert.deepEqual(b.counts(), [['new', '1'], ['reviews', '1'], ['review', '1'], ['progress', '1'], ['todo', '1'], ['done', '2']], 'a blank search narrows nothing');
+  assert.deepEqual(b.counts(), [['new', '1'],['review', '1'], ['progress', '1'], ['todo', '1'], ['done', '2']], 'a blank search narrows nothing');
   b.view.unmount();
 });
 
 // docs/adr/2026-12-18-2103-every-task-name-on-a-page-goes-through-the-link-seam.md
-test('typing the number a title shows keeps the card and the PR and marks the number, and the old id it is stored with still finds them', async () => {
+test('typing the number a title shows keeps the card and marks the number, and the old id it is stored with still finds them', async () => {
   const board = searchBoard();
   board.items.push(workCard('T-50', { ref: '#150', title: 'Named later', lane: 'todo' }), workCard('T-51', { ref: 'T-51', title: 'Wait for T-50 and T-9', lane: 'todo' }));
   board.offBoard = { 'w/T-9': '#109' };
-  board.reviews.cards[0].title = 'Follows T-9';
   const b = searchOnDom({ board });
   await b.settle();
   await b.press('/');
@@ -11766,11 +11730,10 @@ test('typing the number a title shows keeps the card and the PR and marks the nu
   assert.deepEqual(b.shown(), ['w/T-50', 'w/T-51'], 'the card itself, and the one whose title shows its number');
   assert.match(title('details.item[data-key="w/T-51"]'), /<mark>#150<\/mark>/);
   await b.type('#109');
-  assert.deepEqual(b.shown(), ['PR 12', 'w/T-51']);
+  assert.deepEqual(b.shown(), ['w/T-51']);
   assert.match(title('details.item[data-key="w/T-51"]'), /<mark>#109<\/mark>/);
-  assert.match(title('details.rv-card'), /<mark>#109<\/mark>/);
   await b.type('t-9');
-  assert.deepEqual(b.shown(), ['PR 12', 'w/T-51']);
+  assert.deepEqual(b.shown(), ['w/T-51']);
   b.view.unmount();
 });
 
@@ -11793,7 +11756,7 @@ test('a folded lane opens while it holds matches and folds again after, its stor
   await b.type('header');
   b.page.fire(b.root, 'click', { target: b.root.querySelector('[data-search-clear]') });
   await b.settle();
-  assert.deepEqual([b.bar().hidden, b.field().value, b.shown().length], [true, '', 7]);
+  assert.deepEqual([b.bar().hidden, b.field().value, b.shown().length], [true, '', 6]);
   b.view.unmount();
 });
 
@@ -11806,7 +11769,7 @@ test('a pointerdown on the × ends the search before the field blurs, so a phone
   const down = b.page.fire(b.root, 'pointerdown', { target: b.root.querySelector('[data-search-clear]') });
   await b.settle();
   assert.equal(down.defaultPrevented, true, 'the field is not blurred by the touch');
-  assert.deepEqual([b.bar().hidden, b.field().value, b.shown().length], [true, '', 7]);
+  assert.deepEqual([b.bar().hidden, b.field().value, b.shown().length], [true, '', 6]);
   b.view.unmount();
 });
 
@@ -11946,8 +11909,6 @@ const linkedBoard = () => {
       workCard('T-596', { ref: 'T-596', title: 'Architecture review', lane: 'done', sortAt: '2026-10-30T05:00:00.000Z', related: [l('T-598')] }),
       newAsk('n1', '2026-10-30T08:00:00.000Z', 'waiting', 'Something new'),
     ]),
-    reviews: { shown: true, at: '2026-10-30T09:00:00.000Z', repo: 'o/r', waiting: 0, earlier: [],
-      cards: [{ number: 12, title: 'Deps bump', author: 'quinn', url: 'https://github.com/o/r/pull/12', asked: false, touches: [], state: 'posted', at: '2026-10-30T09:00:00.000Z', text: null, reviewUrl: null }] },
   };
 };
 function linkedOnDom(opts = {}) {
@@ -12002,7 +11963,7 @@ test("a filter and a chain together show two stacked banners, the filter's under
   b.view.unmount();
 });
 
-test('Linked shows the card and its direct links only: a banner reads Linked to the card, lanes read x of y, a lane with none of the chain and Auto Review hide, and choosing again on a card in the chain re-roots', async () => {
+test('Linked shows the card and its direct links only: a banner reads Linked to the card, lanes read x of y, a lane with none of the chain hides, and choosing again on a card in the chain re-roots', async () => {
   const b = linkedOnDom();
   await b.settle();
   await b.choose('T-594', 'Linked');
@@ -12020,7 +11981,7 @@ test('Linked shows the card and its direct links only: a banner reads Linked to 
   b.page.fire(b.root, 'click', { target: b.root.querySelector('#linkedBanner [data-linked-end]') });
   await b.settle();
   assert.equal(b.banner(), null);
-  assert.deepEqual(b.counts(), [['new', '1'], ['reviews', '1'], ['review', '1'], ['progress', '1'], ['todo', '3'], ['done', '3']]);
+  assert.deepEqual(b.counts(), [['new', '1'],['review', '1'], ['progress', '1'], ['todo', '3'], ['done', '3']]);
   assert.equal(b.lane('done').open, false, 'the lane folds again, its stored state untouched');
   b.view.unmount();
 });
@@ -12038,7 +11999,7 @@ test('typed search narrows within the chain, the banner staying; Esc in the sear
   assert.deepEqual([b.bar().hidden, b.banner()], [true, 'Linked to T-594']);
   await b.press('Escape');
   assert.equal(b.banner(), null);
-  assert.equal(b.shown().length, 10);
+  assert.equal(b.shown().length, 9);
   b.view.unmount();
 });
 

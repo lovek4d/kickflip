@@ -44,8 +44,6 @@ export const WAIT_KINDS = {
   tests: { step: 'look into the slow tests', wakes: 'at once' },
   turn: { step: "look at the host's line", wakes: 'at once', once: true },
   triage: { step: 'run the overnight triage', wakes: 'at once' },
-  'pr-review': { step: 'review the pull request', wakes: 'at once' },
-  'review-failed': { step: "sort out the waiting review's failed answer", wakes: 'at once' },
   'slack-question': { step: 'answer the Slack message', wakes: 'at once' },
 };
 

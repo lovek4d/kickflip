@@ -51,7 +51,7 @@ const CONCEPTS = {
   'merge-card.mjs': ['mergeCard'],
   'questions.mjs': ['addQuestions', 'settleAnswers', 'resolveQuestion', 'settleQuestion', 'addNotes', 'writeBrief', 'itemNotes'],
   'prototypes.mjs': ['addPrototype', 'showPrototype'],
-  'asks.mjs': ['fileAsk', 'fileAsks', 'triageItem', 'moveAsk', 'writeReply', 'recordReview'],
+  'asks.mjs': ['fileAsk', 'fileAsks', 'triageItem', 'moveAsk', 'writeReply', 'postTaskReview'],
   'handoff.mjs': ['handoff'],
   'ask-item.mjs': ['askItem'],
   'split.mjs': ['splitItem'],

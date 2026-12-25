@@ -18,7 +18,7 @@ export const agentPath = (method, p) => AGENT_PATHS.has(`${method} ${p}`) || (me
 export const fileRead = (method, p) => (method === 'GET' || method === 'HEAD') && !/^\/(api|_claude|uploads)(\/|$)/.test(p);
 // The event kinds only the owner's page posts: the owner's taps on a card (domain.mjs TAP_KINDS; a thread message is
 // one when it carries Reply's or Start's intent, while the hub's Slack intake posts a plain one), a script's Run
-// or Decline, a recommended reply's Dismiss or Send, the Stop on tests past their time limit, answers, a held review's Post it or Skip, and the reviewers Save.
+// or Decline, a recommended reply's Dismiss or Send, the Stop on tests past their time limit, answers and the reviewers Save.
 // An edit of an ask is one too, since the ask's Start covers the words the owner gave it for (go-ahead.mjs).
-const OWNER_KINDS = new Set(['ask-edited', SCRIPT_EVENTS.run, SCRIPT_EVENTS.decline, ...UNLOGGED_TAPS.keys(), 'owner-answer', 'owner-answers', 'review-answer', 'reviewers']);
+const OWNER_KINDS = new Set(['ask-edited', SCRIPT_EVENTS.run, SCRIPT_EVENTS.decline, ...UNLOGGED_TAPS.keys(), 'owner-answer', 'owner-answers', 'reviewers']);
 export const ownerKind = (kind, body) => OWNER_KINDS.has(kind) || (TAP_KINDS.has(kind) && (kind !== 'item-message' || Boolean(body.intent)));

@@ -125,11 +125,6 @@ test('an overdue prototype asks for the brief the board launches from, never an 
   assert.doesNotMatch(line, /dispatch/);
 });
 
-// docs/adr/2026-11-25-0000-an-incoming-review-leads-with-the-boards-overlap.md
-test('a pr-review tells the session to run review overlap and follow the steps it prints', () => {
-  assert.equal(plain('pr-review',event('pr-review', { pr: 12, head: 'aaa' })), 'review asked on PR #12: the board was idle; run review overlap 12 and follow the steps it prints, then review post it, or review record it');
-});
-
 // docs/adr/2026-12-04-2330-what-only-the-skill-carried-moves-into-its-moments-words.md
 // docs/adr/2026-10-29-1752-auto-merge-is-a-board-setting-off-by-default.md: with auto-merge off the tick merges nothing.
 test('the GitHub check and change lines say what one GitHub tick is, merging only with the board\'s auto-merge on', () => {

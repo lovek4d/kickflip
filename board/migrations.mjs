@@ -91,6 +91,8 @@ export const MIGRATIONS = [
   // After those that change a card's phase, which it reads.
   { id: 'go-aheads', scope: 'board', run: ({ site }) => storeStarts(site) },
   { id: 'prototype-options', scope: 'board', run: ({ site }) => takesToOptions(site) },
+  { id: 'drop-auto-review-hub', scope: 'hub', run: () => dropAutoReviewHub() },
+  { id: 'drop-auto-review-board', scope: 'board', run: ({ site }) => dropAutoReviewBoard(site) },
 ];
 
 // [Landing shows on every board on a Git repo](../docs/adr/2026-12-25-0602-landing-shows-on-every-board-on-a-git-repo.md)
@@ -263,9 +265,22 @@ async function dropMovedAsks(site) {
 // [A review is a skill you run in a task](../docs/adr/2026-12-23-0143-a-review-is-a-skill-you-run-in-a-task.md)
 // The records of Repo review, data/arch-reviews.json, go; its tasks stay as they are. → one line when it was there
 async function dropArchReviews(site) {
-  try { await fs.unlink(path.join(site, 'data', 'arch-reviews.json')); } catch (e) { if (e.code === 'ENOENT') return []; throw e; }
-  return ['arch-reviews.json: removed'];
+  return dropFile(path.join(site, 'data', 'arch-reviews.json'));
 }
+
+// → one line when file was there
+async function dropFile(file) {
+  try { await fs.unlink(file); } catch (e) { if (e.code === 'ENOENT') return []; throw e; }
+  return [`${path.basename(file)}: removed`];
+}
+
+// [Auto Review comes out until it is designed again](../docs/adr/2026-12-25-1400-auto-review-comes-out-until-it-is-designed-again.md)
+// The hub's switch goes from Hub settings' Board defaults, and its cache of merged PRs' files. → a line per change
+const dropAutoReviewHub = async () => [...await dropBoardDefault('auto_review'), ...await dropFile(path.join(os.homedir(), '.claude', 'kickflip', 'incoming-files.json'))];
+// The board's own switch goes from board.json, and the PRs the hub found for it and its reviews of them, a held one never
+// posted included. → a line per change
+const dropAutoReviewBoard = async (site) => [...await dropBoardKey(site, 'auto_review'),
+  ...await dropFile(path.join(site, 'data', 'incoming.json')), ...await dropFile(path.join(site, 'data', 'reviews.json'))];
 
 // [Research and review are one reader agent](../docs/adr/2026-12-23-0100-research-and-review-are-one-reader-agent.md)
 // Each card in or back from Researching is in Reading, in every field that holds a phase, and each brief and queued
@@ -369,27 +384,30 @@ async function minutesToRepo(site) {
 // [A board session refuses instead of prompting](../docs/adr/2026-12-21-2030-a-board-session-refuses-instead-of-prompting.md)
 // prompts.json, the pending prompts and remembered Always allow rules, goes. → one line when it was there
 async function dropPrompts() {
-  const file = path.join(os.homedir(), '.claude', 'kickflip', 'prompts.json');
-  try { await fs.unlink(file); } catch (e) { if (e.code === 'ENOENT') return []; throw e; }
-  return ['prompts.json: removed'];
+  return dropFile(path.join(os.homedir(), '.claude', 'kickflip', 'prompts.json'));
 }
 
 // [A task serves only on its button](../docs/adr/2026-12-21-1655-a-task-serves-only-on-its-button.md)
 // Auto serve's key, auto_build, goes from Hub settings' Board defaults. → one line when it was there
-async function dropAutoServeDefault() {
-  if (!('auto_build' in (readHubSettings().boardDefaults ?? {}))) return [];
+const dropAutoServeDefault = () => dropBoardDefault('auto_build');
+// The board's own auto_build goes from board.json. → one line when it was there
+const dropAutoServe = (site) => dropBoardKey(site, 'auto_build');
+
+// → one line when the Board default key was stored
+async function dropBoardDefault(key) {
+  if (!(key in (readHubSettings().boardDefaults ?? {}))) return [];
   await updateHubSettings((file) => {
-    const { auto_build: _, ...boardDefaults } = file.boardDefaults;
+    const { [key]: _, ...boardDefaults } = file.boardDefaults;
     return { ...file, boardDefaults };
   });
-  return ['settings.json: dropped boardDefaults auto_build'];
+  return [`settings.json: dropped boardDefaults ${key}`];
 }
-// The board's own auto_build goes from board.json. → one line when it was there
-async function dropAutoServe(site) {
+// → one line when board.json held key
+async function dropBoardKey(site, key) {
   const file = path.join(site, 'board.json');
-  if (!('auto_build' in await readPlain(file))) return [];
-  await editJSON(file, (cfg) => { delete cfg.auto_build; }, { told: false });
-  return ['board.json: dropped auto_build'];
+  if (!(key in await readPlain(file))) return [];
+  await editJSON(file, (cfg) => { delete cfg[key]; }, { told: false });
+  return [`board.json: dropped ${key}`];
 }
 
 // [Done clears a task's ready state](../docs/adr/2026-12-21-1900-done-clears-a-tasks-ready-state.md)

@@ -1,8 +1,10 @@
 ---
-status: superseded in part by 2026-11-04-0057-auto-implement-fills-in-progress-up-to-a-cap
+status: superseded by 2026-12-25-1400-auto-review-comes-out-until-it-is-designed-again
 ---
 
 # Each board reviews incoming PRs that touch its work, in an Auto Review lane
+
+Superseded by [Auto Review comes out until it is designed again](2026-12-25-1400-auto-review-comes-out-until-it-is-designed-again.md): the switch, the search, the records and the lane are gone.
 
 Superseded in part by [auto implement fills In Progress up to Maximum parallel implementers, on every board change](2026-11-04-0057-auto-implement-fills-in-progress-up-to-a-cap.md): the review is sent from the check that runs on every board change and at start, not each minute; it still waits for an idle board and for any pulled card to start. The Auto section's first switch reads "Auto implement Todo cards", with Maximum parallel implementers after it.
 

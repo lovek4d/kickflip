@@ -49,8 +49,6 @@ button.thread-more[aria-busy="true"]::after { inset: 0 auto 0 12px; margin: auto
 }
 /* A card's button that can't run now, over the busy button's full opacity. */
 .actions button[aria-disabled="true"] { opacity: .5; cursor: default; }
-/* An incoming PR's review (ui-review-lane.js) spaces its blocks by its grid's gap alone, over threads.css .code-block's margin. */
-.rv-review > * { margin: 0; }
 
 /* From 900px the pane beside the lanes, which sheets open into, shows its landing under them (app-pane.js,
    docs/adr/2026-11-17-2000-one-board-filter-replaces-waiting-on-you.md). */

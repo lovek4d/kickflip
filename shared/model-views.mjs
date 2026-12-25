@@ -32,10 +32,6 @@ export const orchestratorsView = (value) => view('orchestrators', 'Orchestrators
 // The Auto settings by board.json key, in the section's order: each one's label and words for its choices, in the
 // order the control draws them, Off left of On.
 const AUTO = {
-  auto_review: ['Auto review', {
-    off: 'Claude leaves teammates’ PRs alone.',
-    on: 'When idle, Claude reviews teammates’ PRs that touch a board’s work. May use a lot of usage.',
-  }],
   auto_merge: ['Auto merge', {
     off: 'Approved, green PRs and verified builds wait for your Merge.',
     on: 'Claude merges a PR once it is approved, green and merges cleanly, and lands a build waiting to merge into the base branch.',

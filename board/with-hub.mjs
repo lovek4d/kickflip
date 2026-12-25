@@ -66,5 +66,5 @@ export function withHub(built, { listen, busy, held = false, limitResets = null,
     threadViews = { ...threadViews, [waking.key]: threadViews[waking.key].map(startsLine(waking)) };
   }
   const orchestrator = orchestratorState({ listen, busy, wait, working: items.some((it) => it.working), lastTurn, limitResets, now });
-  return { ...built, items, boardAsks, threadViews, orchestrator, limitResets, wakingSince: waking?.since ?? null, waitingSince: (!waking && wait?.since) || null, needsSummary: needsSummary(built.needs), actionNeeded: actionNeeded(items, built.reviews), checks: { ...built.checks, requested: requestedAt(built.checks.requested, now) } };
+  return { ...built, items, boardAsks, threadViews, orchestrator, limitResets, wakingSince: waking?.since ?? null, waitingSince: (!waking && wait?.since) || null, needsSummary: needsSummary(built.needs), actionNeeded: actionNeeded(items), checks: { ...built.checks, requested: requestedAt(built.checks.requested, now) } };
 }

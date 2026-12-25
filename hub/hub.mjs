@@ -175,7 +175,7 @@
 // no `cmd` runs its own server: the hub only probes it, and it reads Down while nothing answers
 // (docs/adr/2026-11-01-1446-a-page-joins-without-a-session.md). Every minute while the owner is present and every 5
 // while away (schedule.mjs nextCheckAt, presence.mjs ownerTracker), and once a minute after it starts, it checks
-// GitHub (github.mjs), fetches and pulls each board's repo, checks each auto-review board's incoming PRs (incoming.mjs), records each board that is deaf (boards.mjs
+// GitHub (github.mjs), fetches and pulls each board's repo, records each board that is deaf (boards.mjs
 // checkListening, listenState), then sends the queued pushes;
 // one poll never overlaps another, and coming back from away runs one at once
 // (docs/adr/2026-11-04-0226-the-hub-checks-every-minute-while-youre-here-and-every-5-when-away.md). At the nightly
@@ -235,7 +235,6 @@ import { pollLinearComments } from '../tickets/linear-comments.mjs';
 import { forgetGoneSessions } from '../tickets/subscriptions.mjs';
 import { migrateTriage, overnightJobs, setOvernight } from './overnight.mjs';
 import { suiteRunner } from './nightly-suite.mjs';
-import { checkIncoming } from './incoming.mjs';
 import { answerUnplaced, dismissRow, drainRoutes, placeRow, queueRequest, routedRows } from './router.mjs';
 import { answerHubMcp } from './mcp-hub.mjs';
 import { listBoards, isListening, isBoardSite, listenState, resumeStateFile, sendToBoards, checkListening, recordHubCode, hubCode, runningHubCode, boardCode, recordLinkFaults, linksOf, hubCodeState, readJSON, migrateCellarNode } from './boards.mjs';
@@ -740,9 +739,6 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       catch (e) { result = { at: startedAt.toISOString(), watched: 0, failed: [e.message], changes: [], events: [], checked: [], merged: [], linear: { moved: [], failed: [] }, rate: null }; }
       polls.remaining = result.rate?.remaining ?? null;
       await pollRepos({ merged: result.merged, manifest: loadManifest, tryManifest, log });
-      // docs/adr/2026-11-03-1731-each-board-reviews-incoming-prs-that-touch-its-work.md
-      try { result.failed.push(...(await checkIncoming({ manifest: loadManifest() })).failed); }
-      catch (e) { result.failed.push(`incoming PRs: ${e.message}`); }
       if (result.failed.length && clock() - polls.errorLoggedAt > ERROR_LOG_MS) {
         polls.errorLoggedAt = clock();
         log(`github check: ${result.failed.length} step${result.failed.length === 1 ? '' : 's'} failed, first: ${result.failed[0]} (logged at most hourly)`);

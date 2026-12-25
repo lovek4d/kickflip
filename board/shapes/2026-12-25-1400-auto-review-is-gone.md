@@ -1,0 +1,1 @@
+The settings answer holds no `auto_review` and the board no `reviews`. A copy saved before would count an Auto review override that no row shows, and a held review in Action needed that no lane shows, until the board answered.
