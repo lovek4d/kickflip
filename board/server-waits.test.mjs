@@ -23,7 +23,7 @@ test('/api/board carries what waits on the orchestrator, in the waits file\'s or
 
   const stored = JSON.parse(fs.readFileSync(path.join(data, 'orchestrator-waits.json'), 'utf8')).waits;
   const board = await (await fetch(`${base}/api/board`)).json();
-  assert.deepEqual(board.orchestratorWaits, stored.map(({ picked, next, bumped, ...shown }) => shown), 'all but the wake bookkeeping');
+  assert.deepEqual(board.orchestratorWaits, stored.map(({ picked, next, lead, bumped, ...shown }) => shown), 'all but the next step and the wake bookkeeping');
   assert.ok(board.orchestratorWaits.every((w) => w.step === WAIT_KINDS.staging.step), "each wait carries its kind's step");
   assert.deepEqual(board.orchestratorWaits.map((w) => [w.key, w.kind]), [['t/A2', 'staging'], ['t/A1', 'staging']], 'oldest first');
   assert.ok(board.orchestratorWaits.every((w) => ['grey', 'orange', 'red'].includes(w.tone)), "each wait carries the server's tone");

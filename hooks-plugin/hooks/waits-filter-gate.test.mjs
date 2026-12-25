@@ -72,6 +72,20 @@ test('reading waits whole, selecting events, cutting columns and unrelated comma
   assert.equal(run("rg -v x $O", 'Bash', 'PostToolUse'), null);
 });
 
+// docs/adr/2026-12-25-0242-the-standing-words-print-once-while-a-context-lasts.md
+test('a wake that tells standing words is read whole: any filter on it is denied, and none on a wake that tells none', () => {
+  const quiet = "quiet The owner doesn't read this session's terminal.";
+  const first = write('first.output', `new reply on T-2: inbox read hub/T-2\nrule hub Be plain\nsetting auto-merge on\n${quiet}\n`);
+  const changed = write('changed.output', 'waits still waiting: calls T-1\nrule board New\nstanding: the other rules, settings and quiet line you were told still hold (whole again: x)\n');
+  const later = write('later.output', 'waits still waiting: calls T-1\nstanding: the rules, settings and quiet line you were told still hold (whole again: x)\n');
+  for (const command of [`rg '^waits' ${first}`, `cat ${first} | rg -v '^(rule|setting|quiet)'`, `cat ${changed} | cut -c1-300`, `rg '^event' ${changed}`]) {
+    const o = run(command);
+    assert.equal(o?.permissionDecision, 'deny', command);
+    assert.match(o.permissionDecisionReason, /whole with cat/);
+  }
+  for (const command of [`cat ${first}`, `cat ${changed}; git log | head -3`, `rg '^waits' ${later}`, `cat ${later} | cut -c1-300`]) assert.equal(run(command), null, command);
+});
+
 test('another .output file, and a pattern or search that only contains .output, pass', () => {
   for (const command of [
     `tail -20 ${other}`,

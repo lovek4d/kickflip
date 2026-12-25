@@ -5,6 +5,8 @@
 // orchestrator unseen. These pass: `rg '^waits' $O` whole, with `cut` after it, and any filter after an `rg '^event'`
 // selection, which only narrows events (docs/adr/2026-11-15-1930-the-watcher-collapses-repeat-waits-and-a-hook-refuses-filtering-them.md;
 // which files are the watcher's: docs/adr/2026-12-14-1150-the-filter-hook-knows-the-watchers-output-by-its-lines.md).
+// A .output file whose wake told standing words takes no filter at all, since the watcher says them once
+// (docs/adr/2026-12-25-0242-the-standing-words-print-once-while-a-context-lasts.md).
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -31,15 +33,19 @@ function pipelines(line) {
 
 const READS_O = /\$\{?O\}?(?![\w])/;
 const WATCHER_LINE = /^(waits|event) /m;
+// The lines a wake that told standing words holds: all of them, or the ones that changed (../../bin/standing-words.mjs).
+const TOLD_ONCE = /^(quiet The owner|standing: the other )/m;
+const FILTERS = ['rg', 'grep', 'egrep', 'head', 'tail', 'awk', 'sed', 'cut'];
 
+// The text of the .output file the word names, or ''.
+function outputOf(word, cwd) {
+  const file = word.replace(/^\d*</, '').replace(/^~(?=\/)/, os.homedir());
+  if (!file.endsWith('.output')) return '';
+  try { return fs.readFileSync(path.resolve(cwd, file), 'utf8'); } catch { return ''; }
+}
 // Whether the word is the watcher's output: $O, or the path of a .output file that holds its lines. Every background
 // task's output is a <task id>.output file, so only the content tells the watcher's apart.
-function readsWatcher(word, cwd) {
-  if (READS_O.test(word)) return true;
-  const file = word.replace(/^\d*</, '').replace(/^~(?=\/)/, os.homedir());
-  if (!file.endsWith('.output')) return false;
-  try { return WATCHER_LINE.test(fs.readFileSync(path.resolve(cwd, file), 'utf8')); } catch { return false; }
-}
+const readsWatcher = (word, cwd) => READS_O.test(word) || WATCHER_LINE.test(outputOf(word, cwd));
 
 // → whether the pipeline can drop a waits line before an events selection narrows it
 function drops(stages) {
@@ -62,10 +68,14 @@ try {
   const input = JSON.parse(fs.readFileSync(0, 'utf8'));
   if (input.hook_event_name === 'PreToolUse' && input.tool_name === 'Bash') {
     const cwd = input.cwd || process.cwd();
-    const bad = pipelines(String(input.tool_input?.command)).some((stages) => drops(stages) && stages.some((w) => w.some((x) => readsWatcher(x, cwd))));
-    if (bad) console.log(JSON.stringify({ hookSpecificOutput: {
+    const commands = pipelines(String(input.tool_input?.command));
+    const reading = (stages, reads) => stages.some((w) => w.some((x) => reads(x)));
+    const once = commands.some((stages) => stages.some(([name]) => FILTERS.includes(name)) && reading(stages, (x) => TOLD_ONCE.test(outputOf(x, cwd))));
+    const bad = commands.some((stages) => drops(stages) && reading(stages, (x) => readsWatcher(x, cwd)));
+    if (once || bad) console.log(JSON.stringify({ hookSpecificOutput: {
       hookEventName: 'PreToolUse', permissionDecision: 'deny',
-      permissionDecisionReason: "That filter can drop waits lines, and a dropped one is a card left waiting on you unseen. Read them whole with `rg '^waits' $O`; the watcher already prints a repeat once, on one `waits still waiting:` line.",
+      permissionDecisionReason: once ? 'This wake tells you rules, settings or the quiet line, which the watcher says once and not again on the next wakes. Read the file whole with cat, with no filter.'
+        : "That filter can drop waits lines, and a dropped one is a card left waiting on you unseen. Read them whole with `rg '^waits' $O`; the watcher already prints a repeat once, on one `waits still waiting:` line.",
     } }));
   }
 } catch {}

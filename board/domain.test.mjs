@@ -2117,7 +2117,7 @@ test('a staging card stays in Todo waiting on the orchestrator, and is neither p
   const card = (id) => b.items.find((i) => i.id === id);
   assert.deepEqual([card('S1').lane, card('S1').staging, card('S1').ready, card('S1').next, card('S1').stagedAt], ['todo', true, false, null, at(1)]);
   const { next: stagingNext, ...staging } = card('S1').waits[0];
-  assert.deepEqual(staging, { kind: 'staging', since: at(1), owed: at(1), picked: null, request: true });
+  assert.deepEqual(staging, { kind: 'staging', since: at(1), owed: at(1), picked: null, request: true, lead: 'Judge the staged task against the whole board' });
   assert.match(stagingNext, /^Judge the staged task against the whole board, .*for a discussed task first fold what was agreed into a Build notes section with item notes; .*then item set --phase ready --size <small\|large> --text "<what you checked>", or --phase grilling or prototyping for another round, or reading for a task with no code to change \(research, benchmarks, audits\), which never goes ready; where its notes answer a split question Split as proposed, file the split instead$/);
   assert.deepEqual([card('R1').staging, card('R1').ready, card('R1').waits], [false, true, []]);
   assert.deepEqual(pullOf(b.items).pullable, ['w/R1']);
@@ -2860,7 +2860,7 @@ test('the timings of a wait read it through owedSince: its tone, its re-wakes an
   assert.deepEqual(waitsStep(stored(owedAt(-5)), [wait(owedAt(-5))], now).again, [], 'its clock starts when it is owed');
   const again = waitsStep(stored(owedAt(-20)), [wait(owedAt(-20))], now).again;
   assert.deepEqual(again.map((w) => w.key), ['w/A1']);
-  assert.match(waitsAgainLine(again, owedT0), /^still waiting on you: A1 checking for 20m: Land it/);
+  assert.match(waitsAgainLine(again, owedT0), /^still waiting on you: A1 checking for 20m · /);
   assert.deepEqual(waitsStep([], [wait(null)], now).quiet.map((w) => [w.since, w.owed]), [[owedAt(-60), null]], 'the log records when it is owed');
 });
 
@@ -2954,7 +2954,7 @@ test('the board lists each card idle on the orchestrator, Todo then In Progress,
   const both = built({ items: [{ id: 'T1', title: 'Todo', phase: 'ready' }, { id: 'P1', title: 'Building', lane: 'progress' }], threads: { 'w/T1': refused['w/A1'] },
     agents: { P1: handed.A1 } });
   assert.deepEqual(orchestratorWaits(both).map((w) => w.key), ['w/T1', 'w/P1']);
-  assert.deepEqual(both.items.find((i) => i.key === 'w/P1').waits[0], { kind: 'calls', since: at, owed: at, picked: null, next: orchestratorWaits(both)[1].next });
+  assert.deepEqual(both.items.find((i) => i.key === 'w/P1').waits[0], { kind: 'calls', since: at, owed: at, picked: null, lead: "Verify the builder's judgment calls", next: orchestratorWaits(both)[1].next });
   assert.equal(both.items.find((i) => i.key === 'w/P1').waitFacts, undefined, 'the facts stay off the task');
 });
 
@@ -3127,13 +3127,13 @@ test("a card's waiting messages make one reply wait that reads picked up only on
   assert.deepEqual(wait(build(inline, { m2: '2026-10-23T11:10:00Z' })).map((w) => [w.since, w.picked]), [['2026-10-23T11:05:00Z', '2026-10-23T11:10:00Z']], 'an inline reply to message 1 leaves message 2 waiting');
 });
 
-test("a re-wake's plain line names each card still waiting with its kind, how long and its next step", () => {
+test("a re-wake's plain line names each card still waiting with its kind and how long, its next step left to the waits lines", () => {
   const at = Date.parse('2026-11-05T12:00:00Z');
   assert.equal(waitsAgainLine([
     { key: 'w/A1', ref: '#263', kind: 'calls', since: '2026-11-05T10:00:00Z', next: "Verify the builder's judgment calls" },
     { key: 'w/A2', ref: '#266', kind: 'ask', since: '2026-11-05T11:35:00Z', next: 'Answer the builder' },
-  ], at), "still waiting on you: #263 calls for 2h: Verify the builder's judgment calls; #266 ask for 25m: Answer the builder · a wait that is wrong (owed by a done task, already answered, impossible to clear) is a board bug: file a fix task naming it, never skip it");
-  assert.equal(waitsAgainLine([{ key: 'w/A1', ref: '#1', kind: 'stale', since: '2026-11-05T09:10:00Z', next: 'x' }], at), 'still waiting on you: #1 stale for 2h 50m: x · a wait that is wrong (owed by a done task, already answered, impossible to clear) is a board bug: file a fix task naming it, never skip it');
+  ], at), "still waiting on you: #263 calls for 2h; #266 ask for 25m · a wait that is wrong (owed by a done task, already answered, impossible to clear) is a board bug: file a fix task naming it, never skip it");
+  assert.equal(waitsAgainLine([{ key: 'w/A1', ref: '#1', kind: 'stale', since: '2026-11-05T09:10:00Z', next: 'x' }], at), 'still waiting on you: #1 stale for 2h 50m · a wait that is wrong (owed by a done task, already answered, impossible to clear) is a board bug: file a fix task naming it, never skip it');
 });
 
 test('a builder whose launch the board holds for a usage pause is no wait on the orchestrator: the board launches it once the pause lifts', () => {

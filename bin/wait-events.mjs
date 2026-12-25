@@ -11,7 +11,8 @@
 // (docs/adr/2026-12-22-1800-the-orchestrator-hears-a-message-at-once-the-current-tasks-first.md).
 // Prints and exits on:
 //   event <file> <line>       each new matching line, followed by one plain line saying
-//                             what came in, on which card and what to do (plainLine, from ./event-lines.mjs); on a board
+//                             what came in, on which card and what to do (plainLine, from ./event-lines.mjs), without what
+//                             the wait it opened says under it; the record of a wait prints as its plain line alone. On a board
 //                             it stamps each event it woke for delivered, a message's record read with it (board/messages.mjs handOver), and answers a ping for the
 //                             session (board/settings.mjs ackPing). The owner's own words (./event-lines.mjs ownerWords)
 //                             print instead as one signal line each, those on the orchestrator's topic first
@@ -22,19 +23,23 @@
 //                             It then prints:
 //   waits <kind> <ref> <key>[ bumped] since <iso>[, picked up <iso>]: <next>
 //                             each wait on the orchestrator, a line for each of a card's waits, bumped cards first, then the owner's replies and answers, New, Todo, In Progress and In Review, oldest first in each, from data/orchestrator-waits.json,
-//                             (in full when new or changed since the last wake, the rest on one
-//                             `waits still waiting: <kind> <ref>, … · <kind> …` line naming each and the board.mjs waits
-//                             command that prints them in full again),
+//                             (when new or changed since the last wake, a long next step its kind shares whole once and by
+//                             its lead after; the rest on one `waits still waiting: <kind> <ref>, … · <kind> …` line
+//                             naming each and the board.mjs waits command that prints them in full again),
 //                             which the board server keeps (board/server.mjs checkWaits); a session's first watcher on a
 //                             board wakes at once to print them while one needs the orchestrator: handle each one on every wake
 //                             (docs/adr/2026-11-04-2300-each-lane-is-a-queue-for-the-orchestrator.md), then
-//   rule hub <text>           each hub rule (settings.json `rules`), then
-//   rule board <text>         each of the board's own (board.json `rules`): the owner's standing instructions,
-//                             printed with every wake (docs/adr/2026-10-29-1639-rules-live-on-settings-at-hub-and-board-level.md), then
-//   setting <name> <value>    each board setting from board.json: auto-merge, auto-review, skip-draft and the rest on|off,
+//   the standing words        whole on the session's first wake and the first after its context was compacted, else only
+//                             what changed, with `no longer: <line>` for one that is gone, and one `standing: …` line naming
+//                             the command that prints them all (./standing-words.mjs,
+//                             docs/adr/2026-12-25-0242-the-standing-words-print-once-while-a-context-lasts.md):
+//     rule hub <text>         each hub rule (settings.json `rules`)
+//     rule board <text>       each of the board's own (board.json `rules`): the owner's standing instructions
+//                             (docs/adr/2026-10-29-1639-rules-live-on-settings-at-hub-and-board-level.md)
+//     setting <name> <value>  each board setting from board.json: auto-merge, auto-review, skip-draft and the rest on|off,
 //                             github-login <login> and tickets <json> when set
-//                             (docs/adr/2026-10-29-1752-auto-merge-is-a-board-setting-off-by-default.md), then
-//   quiet <text>              the fixed instruction to keep the terminal quiet (QUIET), then
+//                             (docs/adr/2026-10-29-1752-auto-merge-is-a-board-setting-off-by-default.md)
+//     quiet <text>            the fixed instruction to keep the terminal quiet (QUIET), then
 //   usage paused <iso> <window> <used>%  while Claude is paused, after rules/settings; hub work events wait for reset;
 //                             `usage paused <iso|forever> manual hub` under Pause hub
 //   host busy <reason>        while the host is busy (../shared/machine-gate.mjs)
@@ -62,17 +67,17 @@ import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { routeRecord } from '../hub/routes.mjs';
-import { readHubRules, rulesOf, ruleLines } from '../hub/rules.mjs';
 import { boardAt, boardWatch, claimStart, linksOf, stopPreviousWatcher } from '../hub/boards.mjs';
 import { parentOf, sessionGoneWhy } from '../hub/live.mjs';
 import { replace } from '../board/files.mjs';
-import { ackPing, markDelivered, readBoardSettings, readDelivered, settingsLines } from '../board/store.mjs';
+import { ackPing, markDelivered, readDelivered } from '../board/store.mjs';
 import { handOver } from '../board/messages.mjs';
 import { readUsageGate, heldUsageEvent, holdsWork, pausedLine } from '../shared/usage-gate.mjs';
 import { cursorAt, logParts, unseen } from '../shared/retention.mjs';
 import { needsOrchestrator } from '../board/domain.mjs';
 import { codeStamp } from '../shared/code-stamp.mjs';
-import { byTopic, ownerWords, plainLine, recordOnly, signalLine, toldAlready, waitLine, waitsOf, wasRead } from './event-lines.mjs';
+import { byTopic, ownerWords, plainLine, recordOnly, saysItAll, signalLine, toldAlready, waitsOf, wasRead } from './event-lines.mjs';
+import { readTold, standingLines, standingWords, toldFile, waitLines } from './standing-words.mjs';
 
 function siteOf(route) {
   try { return routeRecord(JSON.parse(fs.readFileSync(path.join(os.homedir(), '.claude', 'kickflip', 'manifest.json'), 'utf8')).sites, route) || null; } catch { return undefined; }
@@ -94,11 +99,6 @@ const REMOVED = "site-removed: the route left the hub, so stop and don't relaunc
 // What the session does about a pause or a busy host, and about a hub link that doesn't reach the board.
 const HELD = 'held: the board starts the work a pause or a busy host holds once it lifts, so start no build, lander or helper by hand';
 const LINK_FIX = 'fix it now if it is yours (a missing reviewer link, a stopped watcher), else tell the owner';
-const QUIET = "quiet The owner doesn't read this session's terminal. Answer a prompt typed in it in full. A wake, a task "
-  + "notification or a builder's result is not one: write no text of your own, since board.mjs and this watcher print one "
-  + "line for each thing done. Talk and questions go on the board, never AskUserQuestion; only a failure the board can't "
-  + 'show, such as the hub being down, gets one line here. Each message to the owner stands alone in its task\'s thread: name tasks '
-  + 'by key (T-96); a bare #N names a PR or issue, and a pointer such as "above" or "here" must make sense in that thread, never point into this session.';
 
 const parsed = (line) => { try { return JSON.parse(line); } catch { return null; } };
 // A board is a site with a board.json; other sites get no rules.
@@ -114,26 +114,22 @@ async function ackPings(dir, lines, log) {
   }
 }
 
-// The lines for the waits on the orchestrator: a wait prints in full when it is new since the last wake that printed
-// it or its line changed (picked up, bumped, re-owed, a new next step); the rest collapse into one
-// `waits still waiting: <kind> <ref>, <ref> · <kind> …` line naming every one, grouped by kind in the list's order, so
-// `rg '^waits'` still reads them all, and naming the command that prints them in full again, since a compacted session
-// no longer holds them. shownFile holds the line each wait last printed as.
-function waitLines(route, dir, shownFile) {
-  const waits = waitsOf(dir);
-  let before = {};
-  try { before = JSON.parse(fs.readFileSync(shownFile, 'utf8')); } catch {}
-  const lines = Object.fromEntries(waits.map((w) => [`${w.kind} ${w.key}`, waitLine(w)]));
-  const out = [];
-  const still = new Map();
-  for (const w of waits) {
-    const id = `${w.kind} ${w.key}`;
-    if (before[id] === lines[id]) still.set(w.kind, [...(still.get(w.kind) || []), w.ref]);
-    else out.push(lines[id]);
-  }
-  if (still.size) out.push(`waits still waiting: ${[...still].map(([kind, refs]) => `${kind} ${refs.join(', ')}`).join(' · ')} (their next steps again: board.mjs --site ${route} waits)`);
-  writeAtomic(shownFile, JSON.stringify(lines));
-  return out;
+// Prints what the wake tells beside its events, and keeps it as told: the waits on the orchestrator, then the standing
+// words, each no more often than ./standing-words.mjs says.
+async function tell(route, dir, session, waits, log) {
+  // Taken before anything prints, so a compaction from here on has it all told again.
+  const at = Date.now();
+  const before = readTold(dir, session);
+  const { lines, told } = waitLines(route, waits, before);
+  for (const line of lines) log(line);
+  let { standing } = before;
+  try {
+    const words = await standingWords(dir);
+    for (const line of standingLines(route, words, standing)) log(line);
+    standing = words;
+  } catch (e) { log(`standing words not checked (${e.message})`); }
+  // Unsaved, the next wake says again what this one did.
+  try { writeAtomic(toldFile(dir, session), JSON.stringify({ at, ...told, standing })); } catch (e) { log(`what this wake told is not saved (${e.message})`); }
 }
 
 // The hub links that don't reach the board, as `link <name> <detail>` lines. This watcher still runs, so the events
@@ -239,8 +235,7 @@ export async function watch({ route, session, entry = fileURLToPath(import.meta.
     // A session's first watcher on a board, before any wake printed the waits to it, wakes at once while a wait needs
     // the orchestrator: a wait is what started the session, and the lines that opened it may sit behind its cursor
     // (docs/adr/2026-12-09-0350-the-hub-joins-a-board-for-the-orchestrator-it-starts.md).
-    const shownFile = path.resolve(s0.dir, 'data', `.waits-shown-${session}.json`);
-    const unseenWaits = Boolean(boardOf(s0)) && !fs.existsSync(shownFile) && waitsOf(s0.dir).some(needsOrchestrator);
+    const unseenWaits = Boolean(boardOf(s0)) && !fs.existsSync(toldFile(s0.dir, session)) && waitsOf(s0.dir).some(needsOrchestrator);
     stopHearing = hear((boardOf(s0) ? boardWatch(s0) : s0.watch || ['data/events.jsonl']).map((f) => path.resolve(s0.dir, f)), () => { news = true; look?.(); });
     // Each pass that finds nothing to wake for counts in watcher.json, which a test waits on instead of a timer.
     let checks = 0;
@@ -296,6 +291,7 @@ export async function watch({ route, session, entry = fileURLToPath(import.meta.
       const pings = [];
       const board = boardOf(s);
       const read = board ? await readDelivered(s.dir) : {};
+      const waits = board ? waitsOf(s.dir) : [];
       for (const [f, lines] of Object.entries(waiting)) {
         held[f] = lines.filter((line) => !eligible(line));
         const handed = lines.filter(eligible);
@@ -315,8 +311,8 @@ export async function watch({ route, session, entry = fileURLToPath(import.meta.
             if (words.some((w) => !wasRead(read, w))) log(`read first: run board.mjs --site ${route} inbox read now, with reading this output and before anything else`);
             continue;
           }
-          log(`event ${f} ${line}`);
-          const plain = await plainLine(s.dir, line);
+          if (!board || !saysItAll(line)) log(`event ${f} ${line}`);
+          const plain = await plainLine(s.dir, line, waits);
           if (plain) log(plain);
           if (!recordOnly(line) && typeof e?.id === 'string') delivered.push(e.id);
         }
@@ -329,13 +325,7 @@ export async function watch({ route, session, entry = fileURLToPath(import.meta.
       // (docs/adr/2026-11-15-1700-a-card-reads-thinking-from-its-events-delivery-until-the-orchestrator-writes.md).
       if (board) await handOver(s.dir, delivered).catch((e) => log(`delivery stamps not written (${e.message})`));
       if (board) await ackPings(s.dir, pings, log);
-      // A failure writing the shown file prints every wait in full, so none is dropped.
-      if (board) {
-        try { for (const line of waitLines(route, s.dir, shownFile)) log(line); } catch { for (const w of waitsOf(s.dir)) log(waitLine(w)); }
-      }
-      if (board) for (const line of ruleLines(readHubRules(), rulesOf(board))) log(`rule ${line}`);
-      if (board) for (const line of settingsLines(await readBoardSettings(s.dir))) log(line);
-      if (board) log(QUIET);
+      if (board) await tell(route, s.dir, session, waits, log);
       if (gate.state === 'paused') log(pausedLine(gate));
       if (gate.machine.state === 'busy') log(`host busy ${gate.machine.reason}`);
       if (holdsWork(gate)) log(HELD);

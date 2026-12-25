@@ -87,7 +87,9 @@ test('paused watchers hold hub work through owner wakes and restarts, and report
   assert.doesNotMatch(out.stdout, /"kind":"item-message"|Use the blue/);
   // A builder's ask wakes the session while usage is paused: the builder is mid-build.
   assert.match(out.stdout, /^event data\/events.jsonl .*"kind":"builder-ask".*\nask1 from A1's builder: Stay orange\? \(builder answer it, or builder defer it\)$/m);
-  assert.match(out.stdout, /^event data\/events.jsonl .*"kind":"orchestrator-waits".*\nwaiting on you now: w\/A3 · still waiting on you: A1 calls for 2h: Verify the builder's judgment calls \u00b7 a wait that is wrong \(owed by a done task, already answered, impossible to clear\) is a board bug: file a fix task naming it, never skip it$/m);
+  // The record of the waits prints as its plain line alone, a new task's ask left to its waits line.
+  assert.doesNotMatch(out.stdout, /"kind":"orchestrator-waits"/);
+  assert.match(out.stdout, /^waiting on you now: A3, A3 "Three" · still waiting on you: A1 calls for 2h \u00b7 a wait that is wrong \(owed by a done task, already answered, impossible to clear\) is a board bug: file a fix task naming it, never skip it$/m);
   assert.doesNotMatch(out.stdout, /"kind":"github-change"|"kind":"check-github"|"kind":"card-unblocked"/);
   // Every wake walks the cards idle on the orchestrator, lanes top-down, after the events and before the rules.
   assert.match(out.stdout, /Stay orange\? \(builder answer it, or builder defer it\)\nwaits calls A1 w\/A1 since 2026-11-04T10:00:00.000Z: Verify the builder's judgment calls\nwaits answer A2 w\/A2 bumped since 2026-11-04T10:05:00.000Z, picked up 2026-11-04T10:06:00.000Z: Act on the owner's answer\nrule hub /);
@@ -551,8 +553,9 @@ test("a board's watcher reads a day's file to its end, then the next day's, and 
   add(day('waits-history', 7), { id: 'w1', kind: 'orchestrator-waits', data: { opened: [{ key: 'w/A1' }] } });
   assert.equal(await w.run(), 0);
   const events = w.out().split('\n').filter((l) => l.startsWith('event ')).map((l) => [l.split(' ')[1], JSON.parse(l.slice(l.indexOf('{'))).id]);
-  assert.deepEqual(events, [['data/events.jsonl', 'e1'], ['data/events.jsonl', 'e2'], ['data/waits-history.jsonl', 'w1']]);
-  assert.match(w.out(), /waiting on you now: w\/A1/);
+  assert.deepEqual(events, [['data/events.jsonl', 'e1'], ['data/events.jsonl', 'e2']]);
+  // The waits' record, read last, prints as its plain line alone.
+  assert.match(w.out(), /"id":"e2"[^]*\nwaiting on you now: w\/A1\n/);
   assert.deepEqual(JSON.parse(fs.readFileSync(cursor, 'utf8')), { 'data/events.jsonl': { day: '2026-12-07', line: 1 }, 'data/waits-history.jsonl': { day: '2026-12-07', line: 1 } });
 });
 
@@ -585,9 +588,9 @@ test('a line written during a look starts another look, so none is missed', asyn
 });
 
 test('half a line written wakes nobody and moves no cursor, and the rest of it wakes the watcher once with the whole line', async (t) => {
-  for (const [log, e] of /** @type {[string, any][]} */ ([
-    ['events.jsonl', { id: 'g1', kind: 'github-change', ts: '2026-12-22T10:00:00.000Z', data: { prs: [] } }],
-    ['waits-history.jsonl', { id: 'w1', kind: 'orchestrator-waits', ts: '2026-12-22T10:00:00.000Z', data: { opened: [{ key: 'w/A1', kind: 'calls', since: '2026-12-22T10:00:00.000Z' }], again: [] } }],
+  for (const [log, e, said] of /** @type {[string, any, (line: string) => string][]} */ ([
+    ['events.jsonl', { id: 'g1', kind: 'github-change', ts: '2026-12-22T10:00:00.000Z', data: { prs: [] } }, (line) => `event data/events.jsonl ${line}`],
+    ['waits-history.jsonl', { id: 'w1', kind: 'orchestrator-waits', ts: '2026-12-22T10:00:00.000Z', data: { opened: [{ key: 'w/A1', kind: 'calls', since: '2026-12-22T10:00:00.000Z' }], again: [] } }, () => 'waiting on you now: w/A1'],
   ])) {
     const { home, dir } = shop(t);
     write(path.join(dir, 'board.json'), { title: 'Shop' });
@@ -605,7 +608,7 @@ test('half a line written wakes nobody and moves no cursor, and the rest of it w
     assert.deepEqual([w.finished(), w.out(), JSON.parse(fs.readFileSync(cursor, 'utf8'))], [false, '', start], log);
     fs.appendFileSync(file, `${line.slice(half)}\n`);
     assert.equal(await w.run(), 0);
-    assert.deepEqual(w.out().split('\n').filter((l) => l.startsWith('event ')), [`event data/${log} ${line}`]);
+    assert.equal(w.out().split('\n')[0], said(line));
     const next = inProcess(t, home, { pid: 900002 });
     await next.pass(2);
     assert.equal(next.finished(), false, 'the line wakes once');
@@ -662,7 +665,7 @@ test("one send makes one wake: its wait's own record wakes nobody, before or aft
     const w = inProcess(t, home, { pid: 900200 });
     await w.pass();
     assert.equal(w.finished(), true, kind);
-    assert.match(w.out(), /"kind":"orchestrator-waits"/);
+    assert.match(w.out(), /^(waiting on you now: A1 "One"|still waiting on you: A1 reply for )/m);
   }
   // A wait its builder's ask opened while the build was paused is news again once it is owed.
   line('waits-history.jsonl', { id: 'owed', kind: 'orchestrator-waits', ts: '2026-12-22T11:00:00.000Z', data: { opened: [{ key: 'w/A1', kind: 'ask', since: '2026-12-22T10:00:03.000Z', owed: '2026-12-22T11:00:00.000Z' }], again: [] } });

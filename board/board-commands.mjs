@@ -57,6 +57,15 @@ export const BOARD_COMMANDS = {
     noStore: true,
     run: async (site, tasks) => (await import('../bin/event-lines.mjs')).waitsAgain(site, tasks),
   },
+  // docs/adr/2026-12-25-0242-the-standing-words-print-once-while-a-context-lasts.md
+  standing: {
+    says: "Prints the standing words whole: the hub's and the board's rules, the board's settings and the instruction to keep the terminal quiet.",
+    more: "The watcher prints them on a session's first wake and the first after its context was compacted, and only what changed between those.",
+    read: true,
+    needsSite: true,
+    noStore: true,
+    run: async (site) => ({ lines: Object.values(await (await import('../bin/standing-words.mjs')).standingWords(site)) }),
+  },
   // docs/adr/2026-11-15-0200-a-board-asks-another-board-and-its-orchestrator-answers.md
   ask: {
     says: "Asks another board's orchestrator a one-line question, when this repo doesn't explain why something is the way it is and that board owns it; only boards on this hub. Prints its id: carry on, and read the answer with asks.",

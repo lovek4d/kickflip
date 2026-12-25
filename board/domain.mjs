@@ -54,10 +54,10 @@ import { buildFailedWait, buildKind, orchestratorWroteAt, taskBuild } from './ta
 import { checksOf } from './board-checks.mjs';
 import { ASK_WAITS, withHub } from './with-hub.mjs';
 import { needsAnswer } from './needs.mjs';
-import { askNext, relayTo, resumeWith, UNBLOCKED_RESTART } from './builder-message-next.mjs';
+import { askNext, callsStep, relayTo, UNBLOCKED_RESTART } from './builder-message-next.mjs';
 import { LINE_WORDS } from './line-length.mjs';
 import { placeInQueue, pullableCard, pullQueue } from './pull-queue.mjs';
-import { STAGING_CHECKS, STAGING_NEXT } from './staging-next.mjs';
+import { STAGING_CHECKS, STAGING_STEP } from './staging-next.mjs';
 import { orchestratorWaits } from './wait-order.mjs';
 import { waitKind } from './wait-kinds.mjs';
 import { blockKeeps, cardWait } from './wait-owed.mjs';
@@ -1734,8 +1734,6 @@ const STALL_NEXT = "item stall it with the reason when it can't go on";
 const UNOWNED_NEXT = (key) => `Nothing builds it, and the board restarts its builder in place within minutes; if it hasn't, read why in audit ${key}, fix what refused it, or set its Next`;
 // docs/adr/2026-11-06-1653-the-orchestrator-reviews-every-lane-on-a-schedule.md
 const RESTART_NEXT = 'restart it once from its worktree with a thread line; if the restarted run goes stale too, item stall it with the reason';
-// docs/adr/2026-11-03-0514-a-builder-records-its-judgment-calls-and-the-session-verifies-them.md
-const CALLS_HOW = (key) => `read each with builder calls ${key} against the task's notes, the owner's words and the other tasks; answer a Question: call they settle, or send back a build you won't verify, with ${resumeWith(key, 'what to change')}; put a call they don't settle, or one that conflicts with the owner's words, to the owner as a question on the task ("ask": "<ask>" in it for a deferred ask); file each "Found:" call as a task (item add), the task it came from closed or not; a rebase run that hands back is yours to try once before the owner; a step only the owner can do once the code lands goes on the task with item set ${key} --owner-step "<the step>" [--check "<check>"]; then builder verified ${key} --note "<what you checked>"; never redo it yourself or with an Agent`;
 const UNPLANNED_NEXT =(it) => `${it.ref} is ${it.storedPhase} with no brief, planner or question: item_brief ${it.key} --kind ${plannerOfPhase(it.storedPhase)} --file <draft.md>, or move its phase with item set`;
 // docs/adr/2026-12-02-1430-an-ask-keeps-its-intent-on-every-path.md: a card in a planner's phase that nothing
 // carries: no planner asked for or running, no question open or being written, and nothing else the owner acts on.
@@ -1788,7 +1786,7 @@ function orchestratorWaitsOf(it, facts, { answeredAt, questioned, startFailed, h
     : (it.lane === 'todo' ? facts.unblockTimed && !STAGED_PHASES.includes(it.storedPhase) : !landing && (!it.builder || idle)) && { kind: 'unblocked', since: facts.unblockedAt, next: idle ? UNBLOCKED_RESTART(it.key) : `Its ${facts.unblockTimed ? 'pick-up time' : 'block'} ended: act on what it waited for, or set its Next; a thread line ends the wait` });
   const waits = [
     facts.ask && { kind: 'ask', since: facts.ask.at, next: askNext(it.key, facts.ask) },
-    it.staging && { kind: 'staging', since: it.stagedAt, next: STAGING_NEXT },
+    it.staging && { kind: 'staging', since: it.stagedAt, ...STAGING_STEP },
     // Open until a later try starts it (launch-holds.mjs buildStarts).
     startFailed && { kind: 'resuming', since: startFailed.at, next: `The board couldn't start its builder: ${startFailed.error}. It tries again by itself: fix what stopped it, or start a new build` },
     answeredAt && !facts.writes.some((t) => t > String(answeredAt)) && { kind: 'answer', from: 'board', since: answeredAt, next: "Act on the owner's answer" },
@@ -1820,7 +1818,7 @@ function orchestratorWaitsOf(it, facts, { answeredAt, questioned, startFailed, h
       unblocked,
       // A gone builder waiting on its own ask is the ask's wait, and one whose block ended the unblocked wait's. A block holds a build, not a planner.
       it.builder?.stale && !(it.blocked && !it.builder.planner) && !(idle && (facts.ask || unblocked || landing)) && staleOf(it),
-      it.waitsOn === 'checking' && (facts.unverified ? { kind: 'calls', since: facts.checkingAt, next: `${facts.next || "Verify the builder's judgment calls"}: ${CALLS_HOW(it.key)}` }
+      it.waitsOn === 'checking' && (facts.unverified ? { kind: 'calls', since: facts.checkingAt, ...callsStep(it.key, facts.next) }
         : !landing && { kind: 'checking', since: facts.checkingAt, next: facts.next || 'Land the checked build' }),
       landing,
       it.grilling && facts.grillAt && !running('grill') && !briefed('grill') && { kind: 'grill', since: facts.grillAt, next: 'Start the grill asked for' },

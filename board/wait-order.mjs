@@ -18,7 +18,7 @@ const bySince = (a, b) => a.since.localeCompare(b.since);
 // each group the bumped tasks' first, then the oldest; what the host's line owes (pastLimit, turn-line.mjs
 // lineWaits); and the other waits, the bumped tasks' first, each by waitGroup, oldest first within each group.
 // bumpedAt is the card's bump, null on an unbumped one.
-// → [{key, ref, title, kind, since, picked, next, bumpedAt}]
+// → [{key, ref, title, kind, since, picked, next, lead?, bumpedAt}], lead on a kind whose long next step has one
 /** @param {{items: any[]}} built @param {{pastLimit?: any[], outside?: any[]}} [more] @returns {any[]} */
 export function orchestratorWaits(built, { pastLimit = [], outside = [] } = {}) {
   const all = [...outside, ...built.items.flatMap((i) => (i.waits || [])
@@ -35,4 +35,4 @@ export function orchestratorWaits(built, { pastLimit = [], outside = [] } = {}) 
 // The waits of the stored list (data/orchestrator-waits.json) as the board menu's Waits counts and lists them, in its
 // order, without the hidden ones (run-looks.mjs) and the wake bookkeeping that moves while a wait stays.
 /** @param {{waits?: any[]} | null} stored */
-export const shownWaits = (stored) => (stored?.waits || []).filter((w) => !w.hidden).map(({ picked, next, bumped, ...shown }) => shown);
+export const shownWaits = (stored) => (stored?.waits || []).filter((w) => !w.hidden).map(({ picked, next, lead, bumped, ...shown }) => shown);

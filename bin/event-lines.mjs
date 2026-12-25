@@ -19,12 +19,14 @@ const cards = () => import('../board/cards.mjs');
 const cardName = async (dir, key) => (await cards()).cardName(dir, key);
 
 // The plain line the watcher prints for a re-wake's cards at time at (ms):
-// "still waiting on you: <ref> <kind> for <age>: <next>", the cards joined by "; ".
+// "still waiting on you: <ref> <kind> for <age>", the cards joined by "; ". The waits lines under it say what each asks.
 // docs/adr/2026-11-22-2120-a-wrong-wait-gets-a-fix-task-never-a-filter.md
 const WRONG_WAIT = 'a wait that is wrong (owed by a done task, already answered, impossible to clear) is a board bug: file a fix task naming it, never skip it';
 export function waitsAgainLine(again, at) {
-  return `still waiting on you: ${again.map((w) => `${w.ref} ${w.kind} for ${spanWords(at - Date.parse(owedSince(w)))}: ${w.next}`).join('; ')} · ${WRONG_WAIT}`;
+  return `still waiting on you: ${again.map((w) => `${w.ref} ${w.kind} for ${spanWords(at - Date.parse(owedSince(w)))}`).join('; ')} · ${WRONG_WAIT}`;
 }
+// A wait that opened, by its task and its title; a new task's title is its ask, which its waits line holds whole.
+const openedWords = (w) => `${w.ref ?? w.key}${w.title && w.kind !== 'intake' ? ` "${w.title}"` : ''}`;
 
 // The owner's own words, which bin/wait-events.mjs and hooks-plugin/hooks/board-messages.mjs only signal and
 // board.mjs inbox read hands over (docs/adr/2026-11-18-1300-requests-arrive-as-a-signal-and-inbox-read-hands-over-the-words.md).
@@ -68,6 +70,7 @@ const slackWriter = (c, e) => (e.data?.slack ? `${e.data.slack.by ? `${e.data.sl
 const slackLine = (c, e) => (namesKickflip(e.data?.text) ? `${slackWriter(c, e)}: reply to it, which posts into the Slack thread too`
   : `${slackWriter(c, e)}: it names no kickflip, so act on it and mark it with reply ${e.id} --no-reply; nothing posts back to it`);
 const SENT_AT = (e) => e.ts;
+const newTask = (e, c) => `new task ${e.id}${e.data?.asked ? `, asked by ${askedBy(e.data.asked)}, ${NOT_THE_OWNER},` : ''} received as ${c}`;
 
 // [One table says which waits and events wake the orchestrator](../docs/adr/2026-12-23-0900-one-table-says-which-waits-and-events-wake-the-orchestrator.md)
 // Every event kind the board, the hub or a board page writes, one row each.
@@ -78,13 +81,16 @@ const SENT_AT = (e) => e.ts;
 // and card. A kind with tick runs a GitHub tick, so its line reads the board's auto-merge setting.
 // opens: the kinds of the waits (board/wait-kinds.mjs) it opens, which begin at its ts, or at what at(e) gives; its own
 // wake tells of them (toldAlready).
-/** @type {Record<string, {wakes: boolean, line?: (e: any, c?: any, board?: {autoMerge?: boolean}) => string, tick?: true, opens?: string[], at?: (e: any) => string}>} */
+// came: what came in alone, (e, c) => words, for a wake that prints the wait it opened under it, whose next step says the
+// rest; null for an event whose line says more than its wait.
+// whole: its line says all its record does, so the record doesn't print.
+/** @type {Record<string, {wakes: boolean, line?: (e: any, c?: any, board?: {autoMerge?: boolean}) => string, came?: (e: any, c?: any) => string | null, whole?: true, tick?: true, opens?: string[], at?: (e: any) => string}>} */
 export const EVENT_KINDS = {
   // The owner's words and answers.
   // docs/adr/2026-11-05-0300-implement-in-the-thread-queues-the-card-for-the-orchestrator.md
   'item-message': { wakes: true, opens: ['reply', 'slack'], line: (e, c) => (String(e.data?.key).startsWith('ask:') && e.data?.intent === 'build' ? `Start asked on ${c}: item triage it with --title --summary and its links and no --phase, which stages it; then judge it as any staged task`
     : e.data?.intent === 'build' ? `Start asked on ${c}: it is staging, the message in its notes; judge it against the whole board, then item set --phase ready --text "<what you checked>", or --phase grilling or prototyping` : `${slackWriter(c, e) ? slackLine(c, e) : `message received from ${c}'s thread: reply in its thread`}; ask open points with reply --questions <json>, not in prose`) },
-  'owner-answer': { wakes: true, opens: ['answer'], line: (e) => `answer received to question ${e.data?.id}: act on it on its task` },
+  'owner-answer': { wakes: true, opens: ['answer'], came: (e) => `answer received to question ${e.data?.id}`, line: (e) => `answer received to question ${e.data?.id}: act on it on its task` },
   // docs/adr/2026-11-07-0115-the-orchestrator-sorts-new-tasks-itself.md,
   // docs/adr/2026-11-09-1900-every-ask-is-a-task-card-from-the-moment-it-arrives.md: c is the New or Triaging card the board
   // filed for the ask; its waits line carries its key and the cards it likely relates to.
@@ -92,18 +98,18 @@ export const EVENT_KINDS = {
   // docs/adr/2026-11-21-2300-a-schedule-files-a-quick-build-on-a-cadence.md: a schedule's fire comes with Start.
   // docs/adr/2026-11-17-0543-a-quick-ask-is-triaged-into-staging.md: so does any quick ask.
   // docs/adr/2026-12-23-0100-research-and-review-are-one-reader-agent.md: a reader ask is sorted as it is filed.
-  ask: { wakes: true, opens: ['intake'], line: (e, c) => (kindNow(e.data?.request) === READER
+  ask: { wakes: true, opens: ['intake'], came: (e, c) => (e.data?.skill || kindNow(e.data?.request) === READER ? null : newTask(e, c)), line: (e, c) => (kindNow(e.data?.request) === READER
     ? `new task ${e.id} received as ${c}, a reader ask: the board filed it reading and launches its reader from its words; nothing to triage`
     : e.data?.skill
     ? `new task ${e.id} received as ${c}, which the owner filed with /${e.data.skill}: the board runs that skill on it and its answer lands in the thread, so triage it as any task, fold it into none while the skill runs, and leave the question it was asked to the skill`
     : e.data?.asked?.by === 'schedule'
     ? `new task ${e.id} from ${askedBy(e.data.asked)} received as ${c}, to build: item triage <its key> --title --summary and its links and no --phase, which stages it; then judge and size it as any staged task`
     : e.data?.quick === true
-      ? `new task ${e.id}${e.data?.asked ? `, asked by ${askedBy(e.data.asked)}, ${NOT_THE_OWNER},` : ''} received as ${c}, to build: item triage <its key> --title --summary and its links and no --phase, which stages it; then judge and size it as any staged task`
-      : `new task ${e.id}${e.data?.asked ? `, asked by ${askedBy(e.data.asked)}, ${NOT_THE_OWNER},` : ''} received as ${c}: triage it first, from what you know of the board, reading no code: item triage <its key> --title --phase discussing|grilling|prototyping|reading|visual --summary with its links, or --fold-into <task> for a duplicate; then investigate${['builder', 'planner'].includes(e.data?.asked?.by) ? '; if it rests on a claim nobody has checked, brief a reader first (item_brief <its key> --kind reader)' : ''}`) },
+      ? `${newTask(e, c)}, to build: item triage <its key> --title --summary and its links and no --phase, which stages it; then judge and size it as any staged task`
+      : `${newTask(e, c)}: triage it first, from what you know of the board, reading no code: item triage <its key> --title --phase discussing|grilling|prototyping|reading|visual --summary with its links, or --fold-into <task> for a duplicate; then investigate${['builder', 'planner'].includes(e.data?.asked?.by) ? '; if it rests on a claim nobody has checked, brief a reader first (item_brief <its key> --kind reader)' : ''}`) },
   'ask-edited': { wakes: true, line: (e, c) => `${c} edited: use the new text, and say what changed if you had started` },
   'ask-withdrawn': { wakes: true, line: (e, c) => `${c} deleted: drop it` },
-  'card-added': { wakes: true, opens: ['intake'], line: (e, c) => `${c} added by an agent: triage it first with item triage <its key> --title --phase --summary and its links, then item notes` },
+  'card-added': { wakes: true, opens: ['intake'], came: (e, c) => `${c} added by an agent`, line: (e, c) => `${c} added by an agent: triage it first with item triage <its key> --title --phase --summary and its links, then item notes` },
   // docs/adr/2026-11-27-2345-a-board-pulls-in-open-github-issues-no-task-names.md
   'issue-pulled': { wakes: true, opens: ['intake'], line: (e, c) => `${c} pulled in from ${e.data?.source === 'linear' ? 'Linear' : 'GitHub'} issue ${e.data?.ticket} (${e.data?.url}): read the issue, retitle it Conventionally with item set <its key> --title and link it, then move it on as any filed task` },
   'reask-request': { wakes: true, line: (e, c) => `question asked again on ${c}: ask it again with question add reask_of` },
@@ -143,7 +149,7 @@ export const EVENT_KINDS = {
   'script-decline': { wakes: true, opens: ['script'], line: (e, c) => `the owner declined the script you offered on ${c}: don't run it another way; ask in its thread what they want instead` },
 
   // Builders and planners. A builder's ask waits from the time its thread line and event share (data.at).
-  'builder-ask': { wakes: true, opens: ['ask'], at: (e) => e.data?.at, line: (e, c) => `${e.data?.ask} from ${c}'s builder: ${e.data?.text} (builder answer it, or builder defer it)` },
+  'builder-ask': { wakes: true, opens: ['ask'], at: (e) => e.data?.at, came: (e, c) => `${e.data?.ask} from ${c}'s builder`, line: (e, c) => `${e.data?.ask} from ${c}'s builder: ${e.data?.text} (builder answer it, or builder defer it)` },
   // docs/adr/2026-11-09-1300-a-card-pause-stops-its-builder-at-its-next-stopping-point.md
   'builder-resume': { wakes: true, line: (e, c) => `${c}'s pause cleared (${e.data?.cleared}): tell its builder in your session to carry on where it stopped` },
   'brief-written': { wakes: false },
@@ -154,7 +160,7 @@ export const EVENT_KINDS = {
 
   // The waits' own records.
   // docs/adr/2026-11-05-2358-nothing-waiting-on-the-orchestrator-is-missed.md
-  'orchestrator-waits': { wakes: true, line: (e) => [e.data?.opened?.length && `waiting on you now: ${[...new Set(e.data.opened.map((w) => w.key))].join(', ')}`,
+  'orchestrator-waits': { wakes: true, whole: true, line: (e) => [e.data?.opened?.length && `waiting on you now: ${[...new Set(e.data.opened.map(openedWords))].join(', ')}`,
     e.data?.again?.length && waitsAgainLine(e.data.again, Date.parse(e.ts))].filter(Boolean).join(' · ') },
   // docs/adr/2026-11-16-1400-orchestrator-waits-keep-a-history-and-waits-history-audits-it.md: the waits that cleared
   // and those that opened quietly.
@@ -170,7 +176,7 @@ export const EVENT_KINDS = {
   // docs/adr/2026-11-15-1200-an-event-with-no-task-waits-on-the-orchestrator-until-acted-on.md: pr-review, review-failed
   // and slack-question each wait on the orchestrator until the command its line names runs.
   // docs/adr/2026-11-25-0000-an-incoming-review-leads-with-the-boards-overlap.md: review overlap prints the review's steps.
-  'pr-review': { wakes: true, opens: ['pr-review'], line: (e) => `review asked on PR #${e.data?.pr}: the board was idle; run review overlap ${e.data?.pr} and follow the steps it prints, then review post it, or review record it` },
+  'pr-review': { wakes: true, opens: ['pr-review'], came: (e) => `review asked on PR #${e.data?.pr}`, line: (e) => `review asked on PR #${e.data?.pr}: the board was idle; run review overlap ${e.data?.pr} and follow the steps it prints, then review post it, or review record it` },
   'review-failed': { wakes: true, opens: ['review-failed'], line: (e) => `${e.data?.answer === 'skip' ? 'skip' : 'post'} answered on the held review of PR #${e.data?.pr}, but the board could not apply it (${e.data?.error}): ${e.data?.answer === 'skip' ? `review record ${e.data?.pr} --state posted --text <why>` : `fix the cause and review post ${e.data?.pr} --file <review.md> --read-at <time>`}` },
   // docs/adr/2026-11-12-0000-reviewers-ask-the-board-in-the-day-thread.md
   'slack-question': { wakes: true, opens: ['slack-question'], line: (e) => (e.data?.answer
@@ -183,7 +189,7 @@ export const EVENT_KINDS = {
   'board-ask': { wakes: true, opens: ['ask'], line: (e) => `question ${e.id} from ${sourceOf(e)?.words}: ${e.data?.text} (answer it from what this board knows, links welcome: answer ${e.id} --text "<answer>")` },
   'board-answer': { wakes: true, line: (e) => `/${e.data?.from?.route} answered ${e.data?.key ? `on ${e.data.key}` : 'this board\'s'} question "${e.data?.question}": ${e.data?.text} (carry on from it${e.data?.key ? '; it is in that task\'s thread' : ''})` },
   'board-ask-answered': { wakes: false },
-  rules: { wakes: true, line: (e) => `${e.data?.scope === 'hub' ? 'hub' : 'board'} rules changed: the rule lines below are the new ones; follow them from now` },
+  rules: { wakes: true, line: (e) => `${e.data?.scope === 'hub' ? 'hub' : 'board'} rules changed: follow each rule line below from now, and drop each one after "no longer:"` },
   ping: { wakes: false, line: (e) => `ping ${e.id} from the hub answered` },
   hello: { wakes: false, line: (e) => `ping ${e.id} from the hub answered` },
   'main-pulled': { wakes: false },
@@ -195,16 +201,22 @@ export const EVENT_KINDS = {
 const kindOf = (line) => { try { return JSON.parse(line).kind; } catch { return null; } };
 // Whether a log line wakes nobody. A watched log that isn't a board's holds kinds of its own, which wake.
 export const recordOnly = (line) => routeRecord(EVENT_KINDS, kindOf(line))?.wakes === false;
+// Whether a log line's plain line says all it holds.
+export const saysItAll = (line) => routeRecord(EVENT_KINDS, kindOf(line))?.whole === true;
 
 // One plain line per event line, from its kind and card (data.key, data.id for an ask-* event, or an ask's own id), or null for a
 // line that isn't an event. A card name that can't be read falls back to the key, so the cursor still moves.
-export async function plainLine(dir, line) {
+// waits: the ones that print under it; an event that opened one of them says only what came in.
+export async function plainLine(dir, line, waits = []) {
   let e;
   try { e = JSON.parse(line); } catch { return null; }
   if (typeof e?.kind !== 'string') return null;
   const key = typeof e.data?.key === 'string' ? e.data.key : e.kind.startsWith('ask-') && typeof e.data?.id === 'string' ? `ask:${e.data.id}` : e.kind === 'ask' ? `ask:${e.id}` : null;
   const card = key && await cardName(dir, key).catch(() => key);
   const row = routeRecord(EVENT_KINDS, e.kind);
+  const { opens = [], at = SENT_AT } = row || {};
+  const came = waits.some((w) => opens.includes(w.kind) && owedSince(w) === at(e)) && row.came?.(e, card);
+  if (came) return came;
   if (row?.line) return row.line(e, card, row.tick ? { autoMerge: await autoMergeOf(dir) } : {});
   return card ? `${e.kind} on ${card}` : `${e.kind} received`;
 }

@@ -746,8 +746,12 @@ A signal that wakes the owning session: something the owner did on a page (an as
 _Avoid_: action, request
 
 **Rule**:
-A standing instruction from the owner to the sessions that own boards, one line of text kept on Settings. Hub rules apply to every board; each board adds its own on top. The watcher prints both with every wake, and a save wakes each session to say what changes. One Claude codified on the owner's word reads "Added by Claude" ([rules live on Settings, at hub and board level](docs/adr/2026-10-29-1639-rules-live-on-settings-at-hub-and-board-level.md)).
+A standing instruction from the owner to the sessions that own boards, one line of text kept on Settings. Hub rules apply to every board; each board adds its own on top. The watcher prints both among the **standing words**, and a save wakes each session to say what changes. One Claude codified on the owner's word reads "Added by Claude" ([rules live on Settings, at hub and board level](docs/adr/2026-10-29-1639-rules-live-on-settings-at-hub-and-board-level.md)).
 _Avoid_: preference, setting, policy
+
+**Standing words**:
+What an orchestrator is told once and keeps while its context lasts: the **rules**, the board's settings and the instruction to keep its terminal quiet. The watcher prints them whole on a session's first wake and on the first after its context was compacted; between those it prints only what changed, `no longer: <line>` for what is gone, and one line naming `board.mjs standing`, which prints them whole. The long next steps of a staged task and of a builder's calls print whole once the same way, then by their first words and the `board.mjs waits` command ([the standing words print once while a context lasts](docs/adr/2026-12-25-0242-the-standing-words-print-once-while-a-context-lasts.md)).
+_Avoid_: reminder, preamble
 
 **Schedule**:
 Plain-English instructions a board files as a task on a cadence, "every <n>m|h" or "at HH:MM [daily|weekdays|mon,wed…]", kept in its `board.json`. The orchestrator adds one by CLI; Board Settings lists, edits and removes them. Each fire is an ask "From schedule <id>" filed to build, which triage stages for the orchestrator to judge and size, related to the last fire's task; a fire is skipped while that task isn't Done, and fires a pause or a sleeping host missed come as one ([a schedule files a Quick build on a cadence](docs/adr/2026-11-21-2300-a-schedule-files-a-quick-build-on-a-cadence.md)).
