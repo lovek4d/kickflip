@@ -190,6 +190,95 @@ test("the 15-second look reads the sidebar as a look, which a write's refresh is
   }
 });
 
+// docs/adr/2026-12-25-1130-every-change-the-sidebar-draws-is-sent-as-it-is-made.md
+test("the ends of the hub's passes share one read, which sends the sidebar and the hub signal once when it differs and nothing when it doesn't", async (t) => {
+  mockTimers(t);
+  let drawn = 0;
+  let reads = 0;
+  const relay = hubStream({ targets: () => [], sidebar: async () => { reads++; return { drawn }; }, settleMs: 10 });
+  const hub = http.createServer((req, res) => relay.handle(req, res));
+  await new Promise((resolve, reject) => hub.once('error', reject).listen(0, '127.0.0.1', () => resolve(undefined)));
+  relay.check();
+  const page = listen(/** @type {import('node:net').AddressInfo} */ (hub.address()).port);
+  const pass = async () => {
+    relay.check();
+    relay.check();
+    t.mock.timers.tick(10);
+    await new Promise((resolve) => setImmediate(resolve));
+  };
+  try {
+    await page.waitFor((events) => events.length === 1);
+    await pass();
+    drawn = 1;
+    await pass();
+    await pass();
+    drawn = 2;
+    await pass();
+    await page.waitFor((events) => events.some((e) => e.data.drawn === 2) && events.length >= 5);
+    assert.deepEqual(page.events.map((e) => e.data.drawn ?? e.type), [0, 1, 'hub', 2, 'hub']);
+    assert.equal(reads, 5, 'the first send and one a pass');
+  } finally {
+    page.close();
+    relay.close();
+    await new Promise((r) => hub.close(r));
+  }
+});
+
+test("the look waits for its tick's checks, and three seconds at most for one that runs on", async (t) => {
+  mockTimers(t);
+  let drawn = 'before';
+  const relay = hubStream({ targets: () => [], sidebar: async () => ({ drawn }) });
+  const hub = http.createServer((req, res) => relay.handle(req, res));
+  await new Promise((resolve, reject) => hub.once('error', reject).listen(0, '127.0.0.1', () => resolve(undefined)));
+  const page = listen(/** @type {import('node:net').AddressInfo} */ (hub.address()).port);
+  try {
+    await page.waitFor((events) => events.length === 1);
+    const ticked = Promise.withResolvers();
+    const looked = relay.look(ticked.promise);
+    await new Promise((resolve) => setImmediate(resolve));
+    drawn = 'by the tick';
+    ticked.resolve(undefined);
+    await looked;
+    const late = relay.look(new Promise(() => {}));
+    drawn = 'beside a slow check';
+    t.mock.timers.tick(3000);
+    await late;
+    await page.waitFor((events) => events.length === 5);
+    assert.deepEqual(page.events.map((e) => e.data.drawn ?? e.type), ['before', 'hub', 'by the tick', 'hub', 'beside a slow check']);
+  } finally {
+    page.close();
+    relay.close();
+    await new Promise((r) => hub.close(r));
+  }
+});
+
+test('a read asked for while one runs waits for it, so an older answer never lands on a newer one', async (t) => {
+  mockTimers(t);
+  const asked = [];
+  const relay = hubStream({ targets: () => [], sidebar: () => new Promise((resolve) => { asked.push(resolve); }) });
+  const hub = http.createServer((req, res) => relay.handle(req, res));
+  await new Promise((resolve, reject) => hub.once('error', reject).listen(0, '127.0.0.1', () => resolve(undefined)));
+  const page = listen(/** @type {import('node:net').AddressInfo} */ (hub.address()).port);
+  try {
+    while (!asked.length) await new Promise((resolve) => setImmediate(resolve));
+    const next = relay.refresh();
+    assert.equal(relay.refresh(), next, 'both asks share the next read');
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(asked.length, 1);
+    asked[0]({ n: 1 });
+    while (asked.length < 2) await new Promise((resolve) => setImmediate(resolve));
+    asked[1]({ n: 2 });
+    await next;
+    await page.waitFor((events) => events.filter((e) => e.type === 'sidebar').length === 2);
+    assert.deepEqual(page.events.filter((e) => e.type === 'sidebar').map((e) => e.data.n), [1, 2]);
+    assert.equal(asked.length, 2);
+  } finally {
+    page.close();
+    relay.close();
+    await new Promise((r) => hub.close(r));
+  }
+});
+
 test("a watcher file written or removed in a board's data folder sends the sidebar at once, without a board change", async (t) => {
   mockTimers(t);
   const dir = tempDir('shell-watcher-');

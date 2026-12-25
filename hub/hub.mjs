@@ -264,9 +264,10 @@ import { crossSite, isJSON } from '../starter/cross-site.mjs';
 import { BOARD_PUBLIC, COLORS, appAnswer } from './bundle.mjs';
 import { colorsVersion, destOf, pageOf, shellHtml } from './shell.mjs';
 import { hubStream } from './stream.mjs';
-import { usageReader, usagePauseChecks, saveRunUsage, contextReading } from './usage.mjs';
+import { usageReader, saveRunUsage, contextReading } from './usage.mjs';
+import { gateChecks } from './gate-checks.mjs';
 import { readUsageGate, setPauseAt, setKeepGoing, setHubPause } from '../shared/usage-gate.mjs';
-import { checkMachine, readMachine as readMac } from '../shared/machine-gate.mjs';
+import { readMachine as readMac } from '../shared/machine-gate.mjs';
 import { logHostLoad } from './host-load-log.mjs';
 import { machineLoad, stopOrphan, boardBuilders, claudeSessions } from './machine-load.mjs';
 import { readiness, readCodex } from './readiness.mjs';
@@ -383,6 +384,8 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
   // Every pass in flight (track), for settled().
   const passes = new Set();
   const track = (p) => { passes.add(p); p.finally(() => passes.delete(p)).catch(() => {}); return p; };
+  // A pass that writes what the sidebar draws: as it ends, the sidebar is sent if it differs.
+  const drawn = (p) => track(Promise.resolve(p).finally(() => stream.check()));
   async function settled() { while (passes.size) await Promise.allSettled([...passes]); }
 
   try { const code = recordHubCode(); log(`hub code ${code.hash} (${code.files.length} files)`); } catch (e) { log('could not record the hub code hash:', e.message); }
@@ -508,6 +511,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       Object.assign(p, { child: null, pid: child.pid, state: p.stopping ? 'stopped' : 'crashed', since: clock(), exitCode: code ?? sig, nextStart: p.stopping ? 0 : clock() + backoff(p.restarts++), why: p.stopping ? p.why : undefined });
       p.stopping = false;
       log(`${route} exited (${code ?? sig})`);
+      stream.check();
       // A new server starts once the old one's group is gone and its port free (a start earlier would lose the port).
       // The reconcile rides the 15 s clock; a child's exit has it start the server again once that and its backoff are over; a stop the hub chose has no backoff.
       p.draining = groupExit(child.pid, site.port, probe).then(() => {
@@ -569,7 +573,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
   let reconciled = Promise.resolve();
   function reconcile() {
     reconciled = reconciled.then(reconcilePass, reconcilePass);
-    return track(reconciled);
+    return drawn(reconciled);
   }
   // Stops route's server and, once it is gone, runs fn before any reconcile pass can start one. → fn's answer
   function whileStopped(route, fn) {
@@ -581,7 +585,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       return fn();
     };
     reconciled = reconciled.then(run, run);
-    return track(reconciled);
+    return drawn(reconciled);
   }
   async function reconcilePass() {
     if (shuttingDown) return;
@@ -638,7 +642,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
   // The hung check, on the 15 s clock, reads each server as the last reconcile probed it, in turn with the reconciles.
   function checkHung() {
     reconciled = reconciled.then(hungPass, hungPass);
-    return track(reconciled);
+    return drawn(reconciled);
   }
   async function hungPass() {
     if (shuttingDown) return;
@@ -729,7 +733,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     if (polls.running) return polls.running;
     const startedAt = new Date();
     polls.startedAt = startedAt.getTime();
-    polls.running = track((async () => {
+    polls.running = drawn((async () => {
       let result;
       // checked.json's minutes are the away cadence's, the longest the next check can take, so a quiet page never reads late.
       try { result = await checkGitHub({ every: checkEvery({ present: false, remaining: polls.remaining }), manifest: loadManifest() }); }
@@ -857,10 +861,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     } catch (e) { log(`permissions: could not note /${board.route}'s denial: ${e.message}`); return null; }
   }
 
-  const checkUsageGate = usagePauseChecks({ readGate: () => readUsageGate(), resume: async (window) => {
-    const out = await sendToBoards(listBoards(loadManifest()), 'usage-resumed', { window });
-    for (const failed of out.failed) log(failed);
-  } });
+  const gates = gateChecks({ boards: () => listBoards(loadManifest()), readMachine, log });
   const readRunUsage = () => { try { saveRunUsage(); } catch (e) { log('usage reading failed, so the last one stands:', e.message); } };
 
   // docs/adr/2026-11-12-2345-a-haiku-router-files-each-incoming-request-on-a-board.md: routes the requests that waited
@@ -881,28 +882,23 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
 
   const loadOwners = () => { const manifest = loadManifest(); return { builders: boardBuilders(manifest), sessions: claudeSessions(manifest) }; };
 
-  // One machine check at a time: while memory holds the host busy a check reads the memory holder, which takes seconds.
-  let checkingHost = null;
-  const checkHost = () => (checkingHost ||= (async () => checkMachine({ reading: readMachine() }))()
-    .catch((e) => log('machine check failed:', e.message)).finally(() => { checkingHost = null; }));
-
   // The tick, on the 15 s clock. Its poll runs only on the hub's own clocks (ticks); without them, polls run when asked.
   function tick() {
     return track(Promise.allSettled([
       tryTick({ manifest: tryManifest() }).catch((e) => log('try tick failed:', e.message)),
       runRoutes(),
-      checkUsageGate().catch((e) => log('usage gate failed:', e.message)),
-      checkHost(),
+      gates.usage().catch((e) => log('usage gate failed:', e.message)),
+      gates.host().catch((e) => log('machine check failed:', e.message)),
       machineLoad(loadOwners()).then((data) => logHostLoad(data), (e) => log('host load log failed:', e.message)),
       owner.check().then(presenceChanged, (e) => log('presence check failed:', e.message)).finally(() => {
         if (ticks && !polls.running && clock() >= nextPollAt().getTime()) runPoll().catch((e) => log('poll failed:', e.message));
       }),
-      settleStarts({ listening: (board) => isListening(board) && status().some((r) => r.route === board.route && r.state === 'up') }).then((landed) => { if (landed.length) stream.refresh(); }, (e) => log('settling starts failed:', e.message)),
+      settleStarts({ listening: (board) => isListening(board) && status().some((r) => r.route === board.route && r.state === 'up') }).catch((e) => log('settling starts failed:', e.message)),
       runWakes(),
       awake.apply(),
       upgrade.tick(),
       runSessionCheck(),
-    ]));
+    ].map(drawn)));
   }
 
   // Sites run detached, so the hub must not exit while one it started still runs: close() stops each (stopServer), stops
@@ -1061,7 +1057,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       home: fs.realpathSync(os.homedir()),
       starting,
       usage: readUsage({ codexShare: readCodexShare(readCodex()), pauseAt: gate.pause_at }),
-      pause: sidebarPause(gate, now.getTime()),
+      pause: sidebarPause(gate),
       notifications: readSettings().notifications.on ? { state: 'on', text: 'On' } : { state: 'off', text: 'Off' },
       away: !owner.state().present,
       faults: hubFaults({ sites, heardSince, servers: [...procs.keys()].filter((r) => procs.get(r).hung?.lost), now: clock() }),
@@ -1486,7 +1482,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
         if (e.status !== 400) throw e;
         return json ? sendJSON(400, { error: e.message }) : send(400, 'text/plain; charset=utf-8', e.message);
       }
-      await checkUsageGate();
+      await gates.usage();
       return json ? sendJSON(200, await settingsData()) : redirect(res, '/_hub/#pause');
     }
     if (p === '/_hub/settings/codex' && req.method === 'POST') {
@@ -1509,7 +1505,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       const f = new URLSearchParams(await readBody(req));
       try {
         if (p.endsWith('/pause-at')) await setPauseAt(f.get('value')); else await setKeepGoing(f.get('value'));
-        await checkUsageGate();
+        await gates.usage();
       } catch (e) {
         if (e.status !== 400 && e.status !== 409) throw e;
         return json ? sendJSON(e.status, { error: e.message }) : send(e.status, 'text/plain; charset=utf-8', e.message);
@@ -1802,19 +1798,19 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
   if (ticks) { runSweep(); moveBoards(); }
   // The hub's clock (shared/polls.mjs CLOCKS): each job runs every so many ticks of its clock, as its registry
   // entry says (docs/adr/2026-11-17-0330-every-poll-is-in-one-registry-and-the-hub-runs-on-two-clocks.md).
-  let reminding = null;
+  let reminding = null, ticked;
   const jobs = {
     'usage-reading': readRunUsage, // poll: usage-reading
     reconcile: () => { reconcileLogged(); stream.reconcile(); }, // poll: reconcile
-    'sidebar-refresh': () => stream.look(), // poll: sidebar-refresh
-    tick, // poll: tick
+    'sidebar-refresh': () => stream.look(ticked), // poll: sidebar-refresh
+    tick: () => { ticked = tick(); }, // poll: tick
     'hung-check': () => checkHung().catch((e) => log('hung check failed:', e.message)), // poll: hung-check
     'self-restart': () => (codeRestarts ? track(selfRestart.check()).catch((e) => log('self-restart check failed:', e.message)) : null), // poll: self-restart
     'nightly-suite': runSuite, // poll: nightly-suite
     'leftovers-sweep': runSweep, // poll: leftovers-sweep
     'move-boards': moveBoards, // poll: move-boards
     reminders: () => { if (!reminding) reminding = track(sendDue({ now: new Date(clock()) }).catch((e) => log('reminders failed:', e.message)).finally(() => { reminding = null; })); }, // poll: reminders
-    'slack-poll': () => track(slackPoller.run().catch((e) => log('slack poll failed:', e.message))), // poll: slack-poll
+    'slack-poll': () => drawn(slackPoller.run().catch((e) => log('slack poll failed:', e.message))), // poll: slack-poll
     'linear-comments': runLinearComments, // poll: linear-comments
   };
   for (const p of POLLS) if (p.clock && !jobs[p.id]) throw new Error(`shared/polls.mjs names ${p.id} on the hub's ${p.clock} clock, which runs no such job`);

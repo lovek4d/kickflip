@@ -3272,9 +3272,6 @@ test('a busy host reads busy on the Hub row and the logo dot, not on a board or 
   assert.equal([...busy.matchAll(/it-orange"><span class="it-i it-dot" aria-hidden="true"><\/span><span class="it-w">busy/g)].length, 1, 'the Hub row alone');
   assert.match(text(busy), /busy \(42m\)/);
   assert.doesNotMatch(text(busy), /the host is busy/);
-  const fresh = { state: 'busy', busy: false, reason: 'load high', since: new Date(NOW - 59_000).toISOString() };
-  assert.doesNotMatch(ui.sidebar({ pause: { state: 'normal', machine: fresh }, sites, hub: { tone: 'ok', word: 'healthy', detail: '' } }), />busy</, 'busy under a minute reads as not busy');
-  assert.equal(ui.hubDot({ pause: { state: 'normal', machine: fresh }, hub: { tone: 'ok' } }), '');
   assert.match(ui.sidebar({ pause: { state: 'normal', machine: { state: 'normal' } }, sites: [], hub: { tone: 'ok', word: 'healthy', detail: '' } }), /it-green"><span class="it-i it-dot" aria-hidden="true"><\/span><span class="it-w">healthy<\/span><\/span><\/button><\/span>/, 'healthy reads alone');
   assert.match(text(busy), /working \(5m\) 3 todo/, 'a board keeps its own status');
   assert.match(busy, /<span class="it it-orange" data-since="[^"]+" data-word="working"><span class="it it-current"><span class="it-i it-pulse" aria-hidden="true"><\/span><\/span>working/, 'its working dot pulses');

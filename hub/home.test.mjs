@@ -167,15 +167,12 @@ test('a deaf board reads context full from its compact percent, not its whole-wi
   assert.deepEqual([listen(94.9), listen(95), listen(99, 'listening'), listen(99, 'asleep')], ['deaf', 'full', 'listening', 'asleep']);
 });
 
-test('the sidebar pause marks the host busy after a minute with no usage pause', () => {
-  const now = Date.parse('2026-11-15T12:00:00.000Z');
-  const gate = (state, since) => ({ state, machine: since ? { state: 'busy', reason: 'load high', since: new Date(now - since).toISOString() } : { state: 'normal' } });
-  const busy = (g) => sidebarPause(g, now).machine.busy;
-  assert.equal(busy(gate('normal', 0)), false);
-  assert.equal(busy(gate('normal', 59_000)), false);
-  assert.equal(busy(gate('normal', 60_000)), true);
-  assert.equal(busy(gate('paused', 40 * 60_000)), false);
-  assert.deepEqual(Object.keys(sidebarPause(gate('normal', 40 * 60_000), now).machine), ['state', 'reason', 'since', 'busy']);
+test('the sidebar pause marks the host busy from its first busy reading, with no pause on', () => {
+  const machine = { state: 'busy', reason: 'load high', since: new Date().toISOString() };
+  assert.deepEqual(sidebarPause({ state: 'normal', machine }).machine, { ...machine, busy: true });
+  assert.equal(sidebarPause({ state: 'going', machine }).machine.busy, true);
+  assert.equal(sidebarPause({ state: 'paused', machine }).machine.busy, false);
+  assert.equal(sidebarPause({ state: 'normal', machine: { state: 'normal' } }).machine.busy, false);
 });
 
 test('a first visit opens the board with the most waiting, the most recently changed among equals, and never a site that is not a board', () => {

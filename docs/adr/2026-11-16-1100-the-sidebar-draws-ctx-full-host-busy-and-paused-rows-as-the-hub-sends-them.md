@@ -1,6 +1,6 @@
 # The sidebar draws ctx full, host busy and paused rows as the hub sends them
 
-Superseded in part by [a board's row says only working, thinking or idle](2026-12-22-0520-a-boards-row-says-only-working-thinking-or-idle.md): a board's row says neither a full context nor a pause.
+Superseded in part by [a board's row says only working, thinking or idle](2026-12-22-0520-a-boards-row-says-only-working-thinking-or-idle.md): a board's row says neither a full context nor a pause. And by [every change the sidebar draws is sent as it is made](2026-12-25-1130-every-change-the-sidebar-draws-is-sent-as-it-is-made.md): `busy` no longer waits a minute.
 
 From the owner's rule "There should be no guessing in general" (the T-322 audit, findings 2, 3 and 4): the sidebar worked out three marks from raw data and the colour order. The hub now sends each, and the browser draws it.
 

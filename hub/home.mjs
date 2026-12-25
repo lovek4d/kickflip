@@ -124,15 +124,9 @@ export function sidebarSites(rows, waiting, boards, listens = new Map(), context
 
 // The colour of a board's context chip, from the percent of the model's whole window it has used.
 const ctxTone = (window) => (window > 90 ? 'danger' : window > 80 ? 'notice' : null);
-// The Hub row reads busy once the host has been busy this long and no usage pause reads first.
-const BUSY_MS = 60_000;
 
-// The usage gate as the sidebar carries it: machine gains busy, from the host's busy-since and the clock here.
-export function sidebarPause(gate, now) {
-  const age = gate.machine.state === 'busy' ? now - Date.parse(gate.machine.since) : 0;
-  const busy = age >= BUSY_MS && gate.state !== 'paused';
-  return { ...gate, machine: { ...gate.machine, busy } };
-}
+// The usage gate as the sidebar carries it: machine gains busy, true from the reading that holds work, unless a pause reads first.
+export const sidebarPause = (gate) => ({ ...gate, machine: { ...gate.machine, busy: gate.machine.state === 'busy' && gate.state !== 'paused' } });
 
 // The board a device opens at `/` when it has no last board: the one with the most Action needed, the most
 // recently changed among equals; null with no board, since `/` opens only a board.
