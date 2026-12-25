@@ -10,6 +10,7 @@ const dir = tempDir('run-log-');
 const write = (name, lines) => { const file = path.join(dir, name); fs.writeFileSync(file, lines.join('\n') + '\n'); return file; };
 const event = (e) => JSON.stringify(e);
 const assistant = (ts, content, parent = null) => event({ type: 'assistant', timestamp: ts, parent_tool_use_id: parent, message: { content } });
+const noIds = (steps) => steps.map(({ id, ...step }) => step);
 const CODEX = ['OpenAI Codex v0.50.0 (research preview)', '--------', 'workdir: /wt', 'model: gpt-5', 'session id: 0199-codex', '--------', 'user', 'Build it.'];
 
 test('logsDir is the one logs folder, under the home it is given or the running one', () => {
@@ -92,15 +93,31 @@ test("lastSteps reads a Claude log's text and tool calls, oldest first, backward
   lines.push(assistant('last', [{ type: 'tool_use', name: 'mcp__kickflip__builder_progress', input: { phase: 'building', text: 'Writing' } }]));
   const steps = await lastSteps(write('long.log', lines), 3);
   assert.deepEqual(steps.map((s) => s.at), ['t399', 'sub', 'last']);
-  assert.deepEqual(steps[1], { at: 'sub', lane: 'toolu_1', text: 'a subagent' }, "a subagent's step carries its lane");
-  assert.deepEqual(steps[2], { at: 'last', tool: 'kickflip builder_progress', arg: 'Writing' });
+  assert.deepEqual(noIds(steps)[1], { at: 'sub', lane: 'toolu_1', text: 'a subagent' }, "a subagent's step carries its lane");
+  assert.deepEqual(noIds(steps)[2], { at: 'last', tool: 'kickflip builder_progress', arg: 'Writing' });
   assert.equal(await lastSteps(path.join(dir, 'gone.log'), 3), null);
+});
+
+test("a command and a text are read whole, and each step's id says where its line starts, so the steps before it read from there", async () => {
+  const command = `echo ${'é'.repeat(5000)}`;
+  const text = 'word '.repeat(2000).trim();
+  const file = write('whole.log', [
+    assistant('t1', [{ type: 'text', text: 'first' }]),
+    assistant('t2', [{ type: 'tool_use', name: 'Bash', input: { command } }]),
+    assistant('t3', [{ type: 'text', text }, { type: 'text', text: 'last' }]),
+  ]);
+  const newest = await lastSteps(file, 1);
+  assert.deepEqual(noIds(newest), [{ at: 't3', text }, { at: 't3', text: 'last' }], "a line's steps come whole");
+  assert.equal(new Set(newest.map((s) => s.id)).size, 2);
+  const earlier = await lastSteps(file, 5, undefined, Number(newest[0].id.split(':')[0]));
+  assert.deepEqual(noIds(earlier), [{ at: 't1', text: 'first' }, { at: 't2', tool: 'Bash', arg: command }]);
+  assert.deepEqual(await lastSteps(file, 5, undefined, 0), []);
 });
 
 test("lastSteps reads a Codex log's plain text, each non-blank line a step but the launch's exit line", async () => {
   const codex = write('codex.log', [...CODEX, '', 'exec bash -lc "npm test"', 'tests pass']);
   logExitSignal(codex, 'SIGKILL');
-  assert.deepEqual(await lastSteps(codex, 3, 'codex'), [
+  assert.deepEqual(noIds(await lastSteps(codex, 3, 'codex')), [
     { at: null, text: 'Build it.' },
     { at: null, text: 'exec bash -lc "npm test"' },
     { at: null, text: 'tests pass' },
@@ -138,7 +155,7 @@ const SUBAGENT_LOG = [
 ];
 
 test('lastSteps tags each subagent step with its lane, the Agent call that started it, and reads its start and end; background commands are no lane', async () => {
-  const steps = await lastSteps(write('subs.log', SUBAGENT_LOG), 100);
+  const steps = noIds(await lastSteps(write('subs.log', SUBAGENT_LOG), 100));
   assert.deepEqual(steps, [
     { at: 't1', tool: 'Agent', arg: 'State pass' },
     { at: 't1', lane: 'toolu_a', start: 'State pass' },

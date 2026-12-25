@@ -9084,7 +9084,9 @@ function readerOnDom(logText,{ width = 390, topics = null, notes } = {}) {
     if (u.pathname.endsWith('/api/log')) { b.gets.push(`${u.pathname}?${u.searchParams}`); return { ok: true, status: 200, json: async () => ({ text: log.text, truncated: false, size: log.text.length }) }; }
     if (u.pathname.endsWith('/api/run')) {
       b.gets.push(`${u.pathname}?${u.searchParams}`);
-      return { ok: true, status: 200, json: async () => ({ ...(runNotes.report ? { report: runNotes.report } : {}), notes: runNotes.markdown, activity: runNotes.activity, activityGone: runNotes.gone }) };
+      const before = u.searchParams.get('before');
+      if (before) return { ok: true, status: 200, json: async () => runNotes.earlier(before) };
+      return { ok: true, status: 200, json: async () => ({ ...(runNotes.report ? { report: runNotes.report } : {}), notes: runNotes.markdown, activity: runNotes.activity, more: runNotes.more, activityGone: runNotes.gone }) };
     }
     if (u.pathname.endsWith('/api/notes') && !u.searchParams.has('all')) { b.gets.push(`${u.pathname}?${u.searchParams}`); return { ok: true, status: 200, text: async () => JSON.stringify({ key: 'w/A1', ref: 'A1', title: 'Work A1', markdown: '# The plan\n\nBuild it, then see [the prototype](prototype-reader.html).' }) }; }
     return boardFetch(url, opts);
@@ -9260,6 +9262,80 @@ test("a run with no notes yet opens on Activity: its latest steps, each tool cal
   r.page.runTimers(3000);
   await r.settle();
   assert.equal(r.inSheet('.reader-md h1').textContent, 'Run notes');
+  r.view.unmount();
+});
+
+// docs/adr/2026-12-25-1400-activity-loads-earlier-steps-as-the-owner-scrolls-up.md
+test("a run's Activity loads its earlier steps as the reader nears its top, the lines read staying put, down to the first, and keeps them as newer steps come", async () => {
+  const r = readerOnDom('');
+  const steps = (from, to) => Array.from({ length: to - from }, (_, n) => ({ id: `0:${from + n}:0`, at: null, text: `step ${from + n}` }));
+  Object.assign(r.runNotes, { markdown: null, activity: steps(400, 600), more: true });
+  // The page of 200 before a step, as GET /api/run?before answers it.
+  r.runNotes.earlier = (before) => {
+    const to = Number(before.split(':')[1]);
+    const from = Math.max(0, to - 200);
+    return { activity: steps(from, to), more: from > 0 };
+  };
+  await r.settle();
+  r.tap(r.root.querySelector('[data-thread="w/A1"] a.run-notes'));
+  await r.settle();
+  const body = r.inSheet('.reader-body');
+  const rows = () => [...r.inSheet('.reader-activity').querySelectorAll('.act-step')].map((s) => s.textContent);
+  const range = (from, to) => steps(from, to).map((s) => s.text);
+  const earlierReads = () => r.gets.filter((g) => g.includes('before=')).length;
+  // Each row 10px tall in a 500px view.
+  Object.defineProperty(body, 'scrollHeight', { get: () => body.querySelectorAll('.act-step').length * 10 });
+  Object.assign(body, { clientHeight: 500, scrollTop: 1500 });
+  r.page.fire(body, 'scroll', { target: body });
+  await r.settle();
+  assert.deepEqual([rows(), earlierReads()], [range(400, 600), 0], 'it opens at its newest, reading no earlier step');
+
+  body.scrollTop = 100;
+  r.page.fire(body, 'scroll', { target: body });
+  await r.settle();
+  assert.deepEqual(rows(), range(200, 600));
+  assert.equal(body.scrollTop, 2100, 'the line read is where it was');
+  assert.equal(r.inSheet('.reader-new').hidden, true, 'earlier steps are no new lines');
+  assert.equal(earlierReads(), 1);
+
+  // The poll's latest 200 slides on: what was loaded stays.
+  r.runNotes.activity = steps(410, 610);
+  r.page.runTimers(3000);
+  await r.settle();
+  assert.deepEqual(rows(), range(200, 610));
+  assert.equal(body.scrollTop, 2100);
+  assert.equal(r.inSheet('.reader-new').textContent, '↓ 10 new lines');
+
+  // More came than one poll holds: the steps between are read, so none is missing.
+  r.runNotes.activity = steps(900, 1100);
+  r.page.runTimers(3000);
+  await r.settle();
+  assert.deepEqual(rows(), range(200, 1100));
+
+  body.scrollTop = 0;
+  r.page.fire(body, 'scroll', { target: body });
+  await r.settle();
+  assert.deepEqual(rows(), range(0, 1100));
+  const reads = earlierReads();
+  body.scrollTop = 0;
+  r.page.fire(body, 'scroll', { target: body });
+  await r.settle();
+  assert.equal(earlierReads(), reads, 'at the first step there is nothing more to read');
+  r.view.unmount();
+});
+
+test("a run's Activity narrowed to a lane with too few steps to fill the view reads earlier ones until it does or has them all", async () => {
+  const r = readerOnDom('');
+  Object.assign(r.runNotes, { markdown: null, activity: [{ id: '0:2:0', at: null, text: 'newest' }], more: true });
+  r.runNotes.earlier = (before) => (before === '0:2:0' ? { activity: [{ id: '0:1:0', at: null, text: 'middle' }], more: true } : { activity: [{ id: '0:0:0', at: null, text: 'first' }], more: false });
+  await r.settle();
+  r.tap(r.root.querySelector('[data-thread="w/A1"] a.run-notes'));
+  await r.settle();
+  const body = r.inSheet('.reader-body');
+  Object.assign(body, { scrollHeight: 100, clientHeight: 500, scrollTop: 0 });
+  r.page.runTimers(3000);
+  await r.settle();
+  assert.deepEqual([...r.inSheet('.reader-activity').querySelectorAll('.act-step')].map((s) => s.textContent), ['first', 'middle', 'newest']);
   r.view.unmount();
 });
 

@@ -30,7 +30,8 @@ BoardView.part((B) => {
   const dot = sheet.querySelector('.reader-live');
   // The script log the sheet shows, its file's name, else null.
   let logFile = null;
-  // The run the sheet shows, {key, run, view, report, markdown, told, activity, gone, subagents} as readRun keeps them, and lane, the
+  // The run the sheet shows, {key, run, view, report, markdown, told, activity, more, gone, subagents} as readRun keeps them, activity
+  // the steps from the oldest it has read to the newest and more whether there may be earlier ones, and lane, the
   // lane its Activity narrows to (all, main or a subagent's), else null.
   let runView = null;
   // How what the sheet shows follows its end: {following, unseen, lines, html, live, source}, lines how many it holds
@@ -70,20 +71,22 @@ BoardView.part((B) => {
   }
   // html into the body, holding `lines` lines: at the end it follows, scrolled up it stays and counts what came. The
   // same html again draws nothing, so a read that brought nothing new leaves the body as it is. A <details> the reader
-  // opened, such as a denial's, stays open through a redraw, matched by its summary's text.
-  function drawFlow(html, lines) {
+  // opened, such as a denial's, stays open through a redraw, matched by its summary's text. prepended: the new lines are
+  // above those shown, which stay where they are, and none counts as come.
+  function drawFlow(html, lines, prepended = false) {
     if (flow.html === html) return;
     flow.html = html;
     const { back } = flow;
     if (back) flow.following = back.following;
     flow.back = null;
     const top = back ? back.top : body.scrollTop;
-    if (flow.lines !== null && !flow.following && lines > flow.lines) flow.unseen += lines - flow.lines;
+    const fromEnd = prepended ? body.scrollHeight - top : null;
+    if (!prepended && flow.lines !== null && !flow.following && lines > flow.lines) flow.unseen += lines - flow.lines;
     flow.lines = lines;
     const open = new Set([...body.querySelectorAll('details[open] > summary')].map((s) => s.textContent));
     body.innerHTML = html;
     for (const s of body.querySelectorAll('details > summary')) if (open.has(s.textContent)) s.parentElement.setAttribute('open', '');
-    if (flow.following) toEnd(); else body.scrollTop = top;
+    if (flow.following) toEnd(); else body.scrollTop = prepended ? body.scrollHeight - fromEnd : top;
     drawFlowTools();
   }
   function follow() {
@@ -203,7 +206,8 @@ BoardView.part((B) => {
   // posted one: its report, opened at its top, which the report's own line opens first. Notes: the notes log its
   // agent keeps, sent whole each time it grows, with everything it was told in place, its brief first (ui-threads.js
   // runNotes), then the run's own lines from the card's thread (ui-threads.js runsOf).
-  // Activity: the latest steps of its log, each tool call with its main argument and each text, newest at the bottom.
+  // Activity: the steps of its log, each tool call with its main argument and each text, newest at the bottom, the latest
+  // at first and the earlier ones as the reader nears the top (readEarlier).
   // Its row opens it on Notes, or on Activity while its notes are empty. GET /api/run answers them all by card and start; read again
   // every 3 seconds while the run works, and once more as it ends, when a closing line ends the view. key: the card;
   // run: the run's start, threadOf's `run`; section: a resumed row's (threadOf's `section`), null for the run's first.
@@ -220,22 +224,68 @@ BoardView.part((B) => {
       return;
     }
     const n = show('notes', '');
-    runView = { key, run, section, view, report: null, markdown: null, told: [], activity: null, gone: false, subagents: [], lane: back?.lane ?? 'all' };
+    runView = { key, run, section, view, report: null, markdown: null, told: [], activity: null, more: false, gone: false, subagents: [], lane: back?.lane ?? 'all' };
     flow = newFlow({ source: back?.source ?? false, back });
     readRun(n);
   }
   const runOf = () => BoardUI.runsOf(state.threadCache.get(runView.key) || []).find((r) => r.run === runView.run && r.section === runView.section);
+  const fetchRun = async (view, more = '') => {
+    const r = await fetch(B.site.url(`api/run?key=${encodeURIComponent(view.key)}&run=${encodeURIComponent(view.run)}${more}`), { cache: 'no-store' });
+    return { ok: r.ok, ...(await r.json()) };
+  };
+  // The steps before the step `id`: {activity, more}.
+  async function stepsBefore(view, id) {
+    const answer = await fetchRun(view, `&before=${encodeURIComponent(id)}`);
+    if (!answer.ok) throw new Error(answer.error);
+    return answer;
+  }
+  // The poll's latest steps joined to those view holds: more may have come than one poll holds, so the ones between are
+  // read, as they are back to `from`, the oldest a view being reopened held. → {activity, more}.
+  async function joined(view, { activity, more = false }, from) {
+    if (!activity) return { activity, more: false };
+    let list = activity;
+    const reach = view.activity?.at(-1)?.id ?? from;
+    while (reach && more && !list.some((s) => s.id === reach)) {
+      const earlier = await stepsBefore(view, list[0].id);
+      list = [...earlier.activity, ...list];
+      more = earlier.more;
+    }
+    const held = view.activity || [];
+    const at = held.findIndex((s) => s.id === list[0]?.id);
+    return at < 0 ? { activity: list, more } : { activity: [...held.slice(0, at), ...list], more: view.more };
+  }
+  // Within a screen of an Activity's top, the steps before the oldest held are read and drawn above it.
+  async function readEarlier() {
+    const view = runView;
+    if (page || view?.view !== 'activity' || !view.more || view.reading || !(body.scrollTop <= body.clientHeight)) return;
+    const n = opened;
+    const first = view.activity[0].id;
+    view.reading = true;
+    let earlier = null;
+    try { earlier = await stepsBefore(view, first); } catch {}
+    view.reading = false;
+    if (n !== opened) return;
+    if (!earlier) { B.later(3000, () => { if (n === opened) readEarlier(); }); return; }
+    // A poll may have replaced the list while this one was read.
+    if (view.activity[0].id !== first) return;
+    view.activity = [...earlier.activity, ...view.activity];
+    view.more = earlier.more;
+    const run = runOf();
+    if (run) paintRun(run, true);
+  }
   async function readRun(n) {
     const run = runOf();
+    const view = runView;
     let answer = null;
+    let steps = null;
     try {
-      const r = await fetch(B.site.url(`api/run?key=${encodeURIComponent(runView.key)}&run=${encodeURIComponent(runView.run)}`), { cache: 'no-store' });
-      answer = { ok: r.ok, ...(await r.json()) };
-    } catch {}
+      answer = await fetchRun(view);
+      if (answer.ok) steps = await joined(view, answer, flow.back?.from);
+    } catch { answer = null; }
     if (n !== opened) return;
     if (answer && !answer.ok) { body.innerHTML = `<p class="muted">${esc(answer.error || 'Could not load this run.')}</p>`; return; }
     if (answer) {
-      Object.assign(runView, { report: answer.report ?? null, markdown: answer.notes, told: answer.told ?? [], activity: answer.activity, gone: answer.activityGone, subagents: answer.subagents || [] });
+      Object.assign(runView, { report: answer.report ?? null, markdown: answer.notes, told: answer.told ?? [], ...steps, gone: answer.activityGone, subagents: answer.subagents || [] });
       runView.view ??= answer.notes === null && !runView.told.length ? 'activity' : 'notes';
     }
     // A thread still loading (a sheet reopened with the page) holds no run yet: it reads again.
@@ -245,7 +295,7 @@ BoardView.part((B) => {
     }
     if (!run || !runView.view || flow.live) stopReading = B.later(3000, () => readRun(n)); // poll: run
   }
-  function paintRun(run) {
+  function paintRun(run, prepended = false) {
     const { view } = runView;
     sheet.querySelector('.reader-ref').textContent = `${run.agent} ${view}`;
     sheet.querySelector('#readerTitle').textContent = view === 'report' ? 'report' : 'notes';
@@ -263,7 +313,8 @@ BoardView.part((B) => {
       const shown = !activity ? `<p class="muted reader-empty">${runView.gone ? 'Its activity log has expired: run logs are kept 7 days.' : 'This run keeps no activity log.'}</p>`
         : !activity.count ? '<p class="muted reader-empty">No steps yet.</p>'
         : `<div class="reader-activity">${activity.steps}</div>`;
-      drawFlow(`${activity?.chips || ''}${shown}${ended ? `<p class="reader-end">${ended}</p>` : ''}`, (activity?.count || 0) + (ended ? 1 : 0));
+      drawFlow(`${activity?.chips || ''}${shown}${ended ? `<p class="reader-end">${ended}</p>` : ''}`, (activity?.count || 0) + (ended ? 1 : 0), prepended);
+      readEarlier();
       return;
     }
     const links = B.links(runView.key);
@@ -581,13 +632,14 @@ BoardView.part((B) => {
     stopReading?.();
   }
 
-  // Where a view is read, {following, top, source, lane}: whether it follows its end, else its scroll, a framed page's
-  // its own; whether Source is on and an Activity's lane, which make it the length top was read at. A view reopened and
+  // Where a view is read, {following, top, source, lane, from}: whether it follows its end, else its scroll, a framed page's
+  // its own; whether Source is on, an Activity's lane and, scrolled up, the oldest step it held, which make it the length
+  // top was read at. A view reopened and
   // not drawn since still has the one it came with.
   function readAt({ runView, flow, page, scroll }) {
     if (page) return { top: page.top };
     if (flow.lines === null) return flow.back;
-    return { following: flow.following, top: scroll, source: flow.source, lane: runView?.lane };
+    return { following: flow.following, top: scroll, source: flow.source, lane: runView?.lane, from: flow.following ? undefined : runView?.activity?.[0]?.id };
   }
   // The views the open sheet shows, bottom first: each a card page's URL, a log's file, a run's or a card's notes, with
   // where it is read.
@@ -677,6 +729,7 @@ BoardView.part((B) => {
     flow.following = atEnd();
     if (flow.following) flow.unseen = 0;
     drawFlowTools();
+    readEarlier();
   }
   B.on(body, 'scroll', scrolled);
 });

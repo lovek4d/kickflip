@@ -301,9 +301,8 @@
 //                                the hub took writes the owner's line, "Build started" or "Build killed".
 //   GET  /api/try/log?key=<card> build-output.mjs readOutput; 404 for none
 //   POST /api/try/main/pull      {}: Main's refresh icon, forwarded to the hub's loopback /_hub/pull → {commits, error?}
-//   GET  /api/run?key=<card>&run=<its start> {notes, activity, activityGone}: an agent run's notes log and its log's
-//                                latest steps (run-read.mjs readRun); 404 for no such card or run. The reader sheet shows
-//                                them and re-reads them while the run works
+//   GET  /api/run?key=<card>&run=<its start>[&before=<step>] {notes, activity, more, activityGone}: an agent run's notes
+//                                and latest steps, or those before one (run-read.mjs readRun); 404 for none such
 //   GET  /api/log?file=<name>.log {text, truncated, size}: the last 256 KiB of that file in ~/.claude/kickflip/logs, by name
 //                                only; log.html and the reader sheet (app-reader.js) show it and re-read it while it grows
 
@@ -1218,7 +1217,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
         const started = url.searchParams.get('run') || '';
         if (!key || !started) return json(res, 400, { error: 'Send key and run.' });
         try {
-          const run = await readRun(here, key, started);
+          const run = await readRun(here, key, started, { before: url.searchParams.get('before') });
           return run ? json(res, 200, run) : json(res, 404, { error: 'No such run.' });
         } catch (e) { if (e instanceof BoardError) return json(res, 404, { error: e.message }); throw e; }
       }

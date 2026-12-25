@@ -50,6 +50,12 @@ function scenario() {
     }
     if (u.pathname.endsWith('/api/notes')) { const key = u.searchParams.get('item'); const id = key.slice(2); return json({ key, ref: `T-${id}`, title: `Task ${id}`, markdown: notesOf(id) }); }
     if (u.pathname.endsWith('/api/thread')) return json([]);
+    // Run r1's Activity, 600 steps, answered 200 at a time as GET /api/run does.
+    if (u.pathname.endsWith('/api/run')) {
+      const to = Number(u.searchParams.get('before')?.split(':')[1] ?? 600);
+      const from = Math.max(0, to - 200);
+      return json({ activity: Array.from({ length: to - from }, (_, i) => ({ id: `0:${from + i}:0`, at: null, text: `step ${from + i}` })), more: from > 0, notes: null });
+    }
     if (u.pathname.endsWith('/api/log')) return json({ text: Array.from({ length: 200 }, (_, i) => `row ${i}`).join('\n') });
     if (u.pathname.endsWith('/api/drafts')) {
       const { id, ...draft } = JSON.parse(opts.body);
@@ -57,7 +63,9 @@ function scenario() {
       localStorage.setItem('stub:drafts', JSON.stringify({ ...stub('drafts', {}), [id]: { ...draft, at } }));
       return json({ at });
     }
-    if (u.pathname.endsWith('/api/sync')) return json({ threads: Object.fromEntries(ids().map((id) => [`w/${id}`, []])), notes: Object.fromEntries(ids().map((id) => [`w/${id}`, notesOf(id)])), questions: {} });
+    const launch = { ts: '2026-10-30T09:00:00.000Z', who: 'claude', kind: 'agent', run: 'r1', agent: 'Agent', text: 'Agent started', finished: false, running: false };
+    const threadOf = (id) => (id === 't9' ? [launch, { ...launch, ts: '2026-10-30T09:01:00.000Z', text: 'Agent finished', finished: true }] : []);
+    if (u.pathname.endsWith('/api/sync')) return json({ threads: Object.fromEntries(ids().map((id) => [`w/${id}`, threadOf(id)])),notes: Object.fromEntries(ids().map((id) => [`w/${id}`, notesOf(id)])), questions: {} });
     if (u.pathname.endsWith('/api/done')) return json({ cards: archived().filter((id) => `w/${id}` === u.searchParams.get('key')).map((id) => card(id, 'done')), left: 0 });
     return json({});
   };
@@ -121,6 +129,24 @@ function scenario() {
       return at;
     },
     async notes(id) { await drawn(() => view.B.state.notesCache.has(`w/${id}`)); follow(`notes.html?item=w%2F${id}`); await settle(); },
+    // Opens run r1 of w/t9 from its line, on Activity.
+    async activity() {
+      await drawn(() => view.B.state.threadCache.get('w/t9')?.length);
+      const at = root.querySelector('#lanes').appendChild(document.createElement('div'));
+      at.dataset.thread = 'w/t9';
+      at.innerHTML = '<a href="notes.html?run=r1">notes</a>';
+      at.firstElementChild.click();
+      at.remove();
+      await drawn(() => readerBody().querySelector('.act-step'));
+    },
+    // The steps drawn, and the one at the top of what the reader shows with how far above it that step begins.
+    steps() {
+      const top = readerBody().getBoundingClientRect().top;
+      const rows = [...readerBody().querySelectorAll('.act-step')];
+      const first = rows.find((r) => r.getBoundingClientRect().bottom > top);
+      return { count: rows.length, first: first?.textContent, above: first && Math.round(top - first.getBoundingClientRect().top) };
+    },
+    async loaded(count) { await drawn(() => readerBody().querySelectorAll('.act-step').length >= count); },
     async log() { follow('log.html?file=build.log'); await drawn(() => reader().querySelector('.reader-text')); },
     visual: () => view.B.openPage(new URL('/board-a/visuals/t4/page.html', location.origin).href),
     questions: () => view.B.openQuestionsSheet('item:w/t5'),
@@ -387,6 +413,26 @@ for (const width of [390, 1280]) {
     await tab.ev(`(async () => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); T.hide(); })()`);
     await tab.reload();
     assert.deepEqual(await tab.ev(`T.sheets()`), []);
+  }));
+}
+
+// docs/adr/2026-12-25-1400-activity-loads-earlier-steps-as-the-owner-scrolls-up.md
+for (const width of [390, 1280]) {
+  test(`at ${width}px earlier Activity steps load above the line being read without moving it, and a reload comes back to it`, { skip: !chromeInstalled }, () => inTab(width, async (tab) => {
+    await tab.ev(`T.activity()`);
+    assert.equal((await tab.ev(`T.steps()`)).count, 200);
+    // The line at the top as the read starts, taken before the earlier steps can land.
+    const before = await tab.ev(`(() => { document.querySelector('#readerSheet .reader-body').scrollTop = 100; return T.steps(); })()`);
+    // The same line is at the top, to the pixel the scroll rounds to.
+    const unmoved = async () => {
+      await tab.ev(`T.loaded(400)`);
+      const { above, ...now } = await tab.ev(`T.steps()`);
+      assert.deepEqual(now, { count: 400, first: before.first });
+      assert.ok(Math.abs(above - before.above) <= 1, `the line moved ${above - before.above}px`);
+    };
+    await unmoved();
+    await tab.reload();
+    await unmoved();
   }));
 }
 

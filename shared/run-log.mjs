@@ -21,8 +21,6 @@ export function launchedAt(name) {
   return day ? Date.parse(`${day}T${h}:${m}:${s}.${ms}Z`) : NaN;
 }
 
-const STEP_TEXT = 2000;
-const STEP_ARG = 300;
 const parse = (line) => { try { return JSON.parse(line); } catch { return null; } };
 
 // docs/adr/2026-12-14-1700-every-claude-or-codex-branch-lives-in-the-agent-adapters.md
@@ -51,15 +49,15 @@ export const ADAPTERS = {
       if (e?.type === 'system') {
         const sub = subagentEvent(e);
         if (sub?.start) return [{ at: sub.at, lane: sub.lane, start: sub.start }];
-        if (sub?.end && sub.lane) return [{ at: sub.at, lane: sub.lane, end: sub.end, ...sub.usage, ...(sub.text ? { text: sub.text.slice(0, STEP_TEXT) } : {}) }];
+        if (sub?.end && sub.lane) return [{ at: sub.at, lane: sub.lane, end: sub.end, ...sub.usage, ...(sub.text ? { text: sub.text } : {}) }];
         return [];
       }
       if (e?.type !== 'assistant' || !Array.isArray(e.message?.content)) return [];
       const at = e.timestamp ?? null;
       const lane = e.parent_tool_use_id ? { lane: e.parent_tool_use_id } : {};
       return e.message.content.flatMap((c) => {
-        if (c.type === 'text' && c.text?.trim()) return [{ at, ...lane, text: c.text.trim().slice(0, STEP_TEXT) }];
-        if (c.type === 'tool_use') return [{ at, ...lane, tool: toolName(c.name), arg: mainArg(c.input).slice(0, STEP_ARG) }];
+        if (c.type === 'text' && c.text?.trim()) return [{ at, ...lane, text: c.text.trim() }];
+        if (c.type === 'tool_use') return [{ at, ...lane, tool: toolName(c.name), arg: mainArg(c.input) }];
         return [];
       });
     },
@@ -75,7 +73,7 @@ export const ADAPTERS = {
     subagents: () => [],
     session: (line) => line.match(/^session id: (\S+)/)?.[1] ?? null,
     // Codex prints no events or times: each non-blank line but the launch's exit line is a step of text.
-    steps: (line) => (line.trim() && parse(line)?.type !== EXIT ? [{ at: null, text: line.trim().slice(0, STEP_TEXT) }] : []),
+    steps: (line) => (line.trim() && parse(line)?.type !== EXIT ? [{ at: null, text: line.trim() }] : []),
   },
 };
 // The provider a record's kind names: a record written before kind became the provider holds kind opus or sonnet,
@@ -316,14 +314,16 @@ export function runLimit(file, now = Date.now()) {
 }
 
 const CHUNK = 256 * 1024;
-// The last n steps of the log at file, a run of kind's (a record's kind, read through adapterOf), oldest first, read
-// backward a chunk at a time so a long log costs what its end does; null when the file is gone.
-export async function lastSteps(file, n, kind) {
+// The last n steps of the log at file before the byte `before` (a line's start; the end of the log without one), a run
+// of kind's (a record's kind, read through adapterOf), oldest first, read backward a chunk at a time so a long log costs
+// only what is read; null when the file is gone. A line's steps come together, so there can be a few more than n. Each
+// step's id is "<its line's first byte>:<its place in the line>", the same on every read of a log that only grows.
+export async function lastSteps(file, n, kind, before = Infinity) {
   const stepsOf = adapterOf(kind).steps;
   let handle;
   try { handle = await fsp.open(file, 'r'); } catch (e) { if (e.code === 'ENOENT') return null; throw e; }
   try {
-    let end = (await handle.stat()).size;
+    let end = Math.min((await handle.stat()).size, before);
     let rest = Buffer.alloc(0);
     const steps = [];
     while (steps.length < n && end > 0) {
@@ -337,8 +337,12 @@ export async function lastSteps(file, n, kind) {
       if (start && newline < 0) { rest = text; continue; }
       const cut = start ? newline + 1 : 0;
       rest = text.subarray(0, cut);
-      const lines = text.subarray(cut).toString('utf8').split('\n');
-      for (let i = lines.length - 1; i >= 0 && steps.length < n; i--) steps.push(...stepsOf(lines[i]).reverse().slice(0, n - steps.length));
+      // Lines are cut by their newline bytes, newest first, so each one's place in the file is known.
+      for (let to = text.length; to > cut && steps.length < n;) {
+        const from = Math.max(cut, to < 2 ? 0 : text.lastIndexOf(10, to - 2) + 1);
+        steps.push(...stepsOf(text.toString('utf8', from, to)).map((step, i) => ({ id: `${start + from}:${i}`, ...step })).reverse());
+        to = from;
+      }
     }
     return steps.reverse();
   } finally { await handle.close(); }
