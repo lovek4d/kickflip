@@ -843,7 +843,7 @@ Refs in text that Claude or the owner wrote are linked by the renderer, never by
 | `cards.css` | What `ui-cards.js`, `ui-card-actions.js`, `ui-try.js` and `ui-progress-bar.js` draw: lanes, cards, their chips, menus, status lines and phase bars, and main's bar |
 | `threads.css` | What `ui-threads.js`, `attach.js` and `ui-markdown.js` draw: messages, status lines and runs, script offers, the composer's box, files and buttons, the request row, and markdown |
 | `sheets.css` | What `ui-sheet.js`, `dialogs.js`, `view-settings.js` and `app-reader.js` draw: every sheet and its height, the confirm card, Board Settings and the reader, with their desktop form |
-| `questions.css` | What `ui-questions.js` draws: the questions sheet, its choices and its footer |
+| `questions.css` | What `ui-questions.js` draws: the questions sheet, its choices, its note boxes and the pill with Send |
 | `page.css` | The page around them: a phone's bottom bar, typing, a framed page, the desktop split and its pane, how a busy control looks, and an incoming PR's review spacing its blocks. Linked last, since these win over the other sheets' rules |
 | `style.css` | Imports of the six sheets above in their order, for a page made before the split, which links this name alone: a prototype, a visual, a shell a device kept |
 | `ui.js` | Shared helpers: escaping, times, reply bodies, attachments, icons and message buttons, badges by tone, `setHTML`, which patches a region in place and keeps the focused field's focus when it moves, and `fetchJSON`, through which the side pages read the API and wait out a board restart |
@@ -914,7 +914,7 @@ Refs in text that Claude or the owner wrote are linked by the renderer, never by
 | `ui-waits.js` | What waits on the orchestrator, as the board menu's Waits row counts it and its sheet lists it |
 | `ui-selection.js` | The card a question link opens, as a pure step (`app-pane.js` `focusQuestion`) |
 | `app-waits.js` | The sheet the board menu's Waits row opens, repainted each half-minute |
-| `app-questions-sheet.js` | The questions sheet: a topic's open questions, answered with Send, with its resolved ones folded at the top |
+| `app-questions-sheet.js` | The questions sheet: a topic's open questions in one list, answered with the Send floating over it, with its resolved ones folded at the top |
 | `app-lightbox.js` | The image viewer a tap on a thumbnail opens, stepping through one message's images |
 | `app-link-hover.js` | A task link's title in a popup on hover |
 | `popup.js` | `Popup`, through which every popup on the board and the hub opens and closes, placed beside its button or box |

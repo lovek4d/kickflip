@@ -92,7 +92,7 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, onli
   const pending = () => BoardUI.pendingAnswers(openOf().filter((q) => q.options && !entryOf(q.id)), attachedOf);
   const numberOf = (q) => (board().ownerTopics.find((t) => t.id === q.topic)?.questions.indexOf(q.id) ?? -1) + 1;
   const status = (text) => { sheet.querySelector('#qstatus').textContent = text; };
-  // While open, the sheet follows the phone's keyboard (dialogs.js fitSheet): its --kb lifts the footer above it.
+  // While open, the sheet follows the phone's keyboard (dialogs.js fitSheet): its --kb lifts the pill above it.
   let unfit = null;
   const unfitted = () => { unfit?.(); unfit = null; };
   const refusal = (e) => (e.reason ? `Nothing was sent: ${e.reason}` : 'Could not send. Is the host awake?');
@@ -184,15 +184,52 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, onli
     BoardAttach.paintAll();
     updateBar();
   }
-  // Send is on once a question is answered, and the status counts those answered of the questions still to send, and
-  // those still marked new under a button that brings the first of them into view.
+  // Send is on once a question is answered. The status counts those answered of the questions still to send, on a button
+  // that goes to the next unanswered one, and those still marked new, on one that brings the first of them into view.
   function updateBar() {
     const answered = pending().length;
     const left = openOf().filter((q) => !entryOf(q.id)).length;
     sheet.querySelector('#send').disabled = !answered;
+    const count = left ? `<button type="button" class="qs-next" data-qs="next" title="Go to the next unanswered question"${answered < left ? '' : ' disabled'}>${answered} of ${left} answered</button>` : '';
     const below = fresh.size ? `<button type="button" class="qs-below" data-qs="below">↓ ${fresh.size} new below</button>` : '';
-    sheet.querySelector('#qstatus').innerHTML = [left ? esc(`${answered} of ${left} answered`) : '', below].filter(Boolean).join(' · ');
+    sheet.querySelector('#qstatus').innerHTML = [count, below].filter(Boolean).join(' · ');
   }
+  // Where the list shows clear of the folded Resolved band (questions.css scroll-padding).
+  const clearTop = () => body.getBoundingClientRect().top + parseFloat(getComputedStyle(body).scrollPaddingTop);
+  // A question's first line brought just under the band.
+  const show = (sec) => sec?.querySelector('.row').scrollIntoView({ block: 'start', behavior: 'smooth' });
+  // To the first unanswered question starting below the one at the top of the view, else the first of all, as it is once
+  // the list is at its end and can bring no other to the top.
+  function nextUnanswered() {
+    const answered = new Set(pending().map((q) => q.id));
+    const left = openOf().filter((q) => q.options && !entryOf(q.id) && !answered.has(q.id)).map((q) => q.id);
+    const secs = [...body.querySelectorAll('.qs-body > section.q')].filter((sec) => left.includes(sec.dataset.q));
+    const top = clearTop();
+    const under = (sec) => { const row = sec.querySelector('.row'); return row.getBoundingClientRect().top > top + parseFloat(getComputedStyle(row).scrollMarginTop) + 1; };
+    const atEnd = body.scrollTop + body.clientHeight >= body.scrollHeight - 1;
+    show((atEnd ? null : secs.find(under)) ?? secs[0]);
+  }
+  // The note box being typed in, with its files and requests, stays between the folded Resolved band and the pill, its
+  // top in view first, as it grows too. Measured against the sheet's own parts, so it holds however the sheet meets the
+  // keyboard. dialogs.js revealField keeps the box alone in the same room, so it leaves this where it is.
+  const foot = sheet.querySelector('.qs-foot');
+  function keepTyping() {
+    const composer = body.querySelector('textarea.note:focus')?.closest('.composer');
+    if (!composer) return;
+    const at = composer.getBoundingClientRect();
+    const top = clearTop() + 8;
+    const over = at.bottom - (foot.getBoundingClientRect().top - 10);
+    if (at.top < top) body.scrollTop -= top - at.top;
+    else if (over > 0) body.scrollTop += Math.min(over, at.top - top);
+  }
+  // The body changes height with the keyboard, and the pill with what its status says: the list keeps room for the pill
+  // under its last question (--pill).
+  const sizes = new ResizeObserver(() => {
+    sheet.style.setProperty('--pill', `${foot.offsetHeight}px`);
+    keepTyping();
+  });
+  for (const part of [body, foot]) sizes.observe(part);
+  atUnmount(() => sizes.disconnect());
   // A new question picked on or its note box entered loses its new mark.
   function seen(ev) {
     const sec = ev.target.closest?.('section.q');
@@ -430,13 +467,26 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, onli
 
   BoardUI.wireAnswerForm(on, sheet, updateBar);
   on(sheet, 'change', seen);
-  on(sheet, 'focusin', (ev) => { if (ev.target.tagName === 'TEXTAREA') seen(ev); });
+  on(sheet, 'focusin', (ev) => { if (ev.target.tagName === 'TEXTAREA') { seen(ev); keepTyping(); } });
+  on(sheet, 'input', keepTyping);
+  // A press on the pill or on a note box's own buttons leaves the focus in the box, so a phone's keyboard stays up.
+  on(sheet, 'mousedown', (ev) => { if (ev.target.closest('.qs-foot button, .composer :is(button, .attach)')) ev.preventDefault(); });
+  // A press anywhere else takes the focus before it lands: the box keeps its height until then (questions.css), so
+  // nothing moves from under the finger.
+  let pressedFrom = null;
+  on(sheet, 'pointerdown', () => {
+    pressedFrom = body.querySelector('textarea.note:focus');
+    pressedFrom?.classList.add('pressed-from');
+  });
+  const lifted = () => { const box = pressedFrom; setTimeout(() => box?.classList.remove('pressed-from'), 0); };
+  on(sheet, 'pointerup', lifted);
+  on(sheet, 'pointercancel', lifted);
   // A pick or note saved on another device, or made in a prototype's pill, draws its card here, except the one whose note box is being typed in.
   atUnmount(BoardUI.questionDrafts.onTake((ids) => {
     if (!sheet.open) return;
     for (const id of ids) if (!sheet.querySelector(`section.q[data-q="${CSS.escape(id)}"] textarea:focus`)) drawOne(id);
   }));
-  on(sheet, 'attach-change', updateBar);
+  on(sheet, 'attach-change', () => { updateBar(); keepTyping(); });
   // An answer's box changing, an upload's progress, its end or an X on a failed file, draws its card again and keeps the
   // box for a reload.
   atUnmount(BoardAttach.onChange((box) => {
@@ -465,7 +515,8 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, onli
       BoardAttach.paintAll();
       return;
     }
-    if (ev.target.closest?.('[data-qs="below"]')) { body.querySelector('section.q.q-new')?.scrollIntoView({ block: 'start', behavior: 'smooth' }); return; }
+    if (ev.target.closest?.('[data-qs="below"]')) { show(body.querySelector('section.q.q-new')); return; }
+    if (ev.target.closest?.('[data-qs="next"]')) { nextUnanswered(); return; }
     const again = ev.target.closest?.('section.q [data-resend], section.q [data-unsend]');
     if (again) { if (again.hasAttribute('data-resend')) retry(again.dataset.resend); else drop(again.dataset.unsend); return; }
     const request = ev.target.closest?.(`section.q ${REQUEST_BUTTON}`);
@@ -491,13 +542,13 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, onli
 
   return { save, reopen, open, shows, redraw, refresh, filled, resend, retry, drop, holds, held, linkChanged, isOpen: () => sheet.open };
 };
-// docs/adr/2026-11-17-2000-the-questions-sheets-send-is-a-fixed-footer.md
-// The sheet's dialog: the reader sheet's head, the cards scrolling in its body, and under them a footer with the status
-// and Send, flush to the sheet's bottom edge. One form holds the body and the footer, so Send and ↵ in a note submit the cards.
+// docs/adr/2026-12-25-0335-the-questions-sheet-is-one-list-with-a-floating-send.md
+// The sheet's dialog: the reader sheet's head, the questions scrolling in its body, and a pill with the status and Send
+// floating over their end. One form holds the body and the pill, so Send and ↵ in a note submit the questions.
 BoardQuestionsSheet.markup = (attrs = '') => `<dialog class="sheet reader-sheet questions-sheet"${attrs}>
   <div class="reader-head"><h2>questions</h2><span class="reader-ref"></span><button type="button" class="ghost" data-qs="close" aria-label="Close">✕</button></div>
   <form class="qs-form"><div class="reader-body" tabindex="0"></div>
-    <div class="qs-foot"><span class="muted small" id="qstatus" role="status"></span>${BoardUI.sendButton('Send', 0, ' id="send"')}</div></form>
+    <div class="qs-foot"><span id="qstatus" role="status"></span>${BoardUI.sendButton('Send', 0, ' id="send"')}</div></form>
 </dialog>`;
 
 // The board's sheet, over the lanes and the pane. Needs app-core.js and app-threads.js, whose card threads draw the

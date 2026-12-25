@@ -10299,8 +10299,8 @@ test("a card's Open questions button opens the sheet on its resolved questions, 
   }
 });
 
-// The cards scroll in the sheet's body and Send sits in a footer under it, its status counting the questions answered.
-test("the questions sheet's Send and status sit in a footer outside its scrolling body, the status counting what is answered", async () => {
+// The cards scroll in the sheet's body and Send floats over it in a pill, its status counting the questions answered.
+test("the questions sheet's Send and status sit in a pill outside its scrolling body, the status counting what is answered", async () => {
   const s = sheetOnDom();
   await s.settle();
   s.page.fire(s.root, 'click', { target: s.line(), button: 0 });

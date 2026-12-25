@@ -1,5 +1,7 @@
 # The questions sheet's Send is a fixed footer
 
+Superseded by [the questions sheet is one list with a floating Send](2026-12-25-0335-the-questions-sheet-is-one-list-with-a-floating-send.md): the count and Send are in a pill over the list.
+
 T-619. The owner picked take A from a prototype round, a fixed footer over Send in the header (B) and Send inline at the end with a count chip in the header (C). They then asked for the sheet to be cleaned up on a phone.
 
 - **A footer outside the scroll.** The sheet's dialog is the reader sheet's head, then a form holding the scrolling body and a footer with the status and Send (`BoardQuestionsSheet.markup`, used by the board's sheet and the Waiting on you page's). The footer stands flush to the sheet's bottom edge, with a hairline above it. Before, the bar was `position: sticky` inside the scrolling body, with `bottom: var(--app-bottom)`. On a phone the sheet already stands on the bottom bar, so that offset counted the bar twice and left an empty strip about 53px tall under Send.

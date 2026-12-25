@@ -1,0 +1,15 @@
+# The questions sheet is one list with a floating Send
+
+The owner wanted the questions sheet to feel like the prototype viewer. From a prototype round they picked one scrolling list, over one question at a time and a list that folds as it is answered, then settled two more things: "Always have the text box and buttons available. And no “liked” just the selection is fine", and "All choices should be fully encapsulated". This supersedes [the questions sheet's Send is a fixed footer](2026-11-17-2000-the-questions-sheets-send-is-a-fixed-footer.md).
+
+- **No box round a question.** In the open list a wide gap, a "Question N" line and a larger heading start each one. What the card's border said is a bar at its left: red not sent, orange urgent, blue new, green resolved, the highest winning. A card opened from the Resolved section keeps its border, since it sits among rows.
+- **A choice is one box.** A drawn take's box holds its option, diagram and "In practice", and carries the border, ground, picked look and focus ring; the option's row inside draws none. A tap anywhere in it picks it and a second unpicks it, except on a link or as a drag that selects words (`wireAnswerForm`).
+- **Space unpicks a picked option.** A browser sends no click for Space on a checked radio, so the key itself clears it.
+- **The note box is always there,** with attach in it and Grill, Prototype and Visual under it, on a task whose request row shows. It is one line, two while it has the focus, and grows to eight. CSS sizes it (`field-sizing: content`), with a fixed height for a browser without that. A press elsewhere takes the focus before it lands, so the box keeps its height until the finger lifts; otherwise what is under the finger would move.
+- **Send floats.** The count and Send are in a pill over the list's end, the prototype viewer's glass. A tap on the count goes to the next unanswered question, and from the end of the list round to the first. The list leaves room for the pill under its last question.
+- **The keyboard.** `fitSheet` stands the sheet on a phone's keyboard ([a sheet fits above the keyboard](2026-12-25-1047-a-sheet-fits-above-the-keyboard-and-only-a-pull-from-its-top-closes-it.md)), and the pill sits 10px above it, with no safe area to clear there. Where `--kb` applies instead, from 900px or under a hardware keyboard's bar, the list ends at it and the pill sits above it. The sheet watches its own body's size, which changes with the keyboard, and scrolls the box being typed in to between the folded Resolved band and the pill. The list names what those two cover as its `scroll-padding`, which `revealField` reads for any sheet's scroller, so both keep the box in the same room and never pull against each other.
+- **The head has no line under it.** The head, the Resolved band and the list are one ground.
+
+What Send does is unchanged: only it sends, every answered question goes as one set, and the rest keep their drafts.
+
+`questions-sheet-page.test.mjs` drives the real sheet in Chrome at 390px and 1280px.

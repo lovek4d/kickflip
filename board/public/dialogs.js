@@ -7,15 +7,16 @@
   // A cover this tall is a keyboard; a hardware keyboard's bar of shortcuts is shorter.
   const KEYBOARD = 100;
   // Scrolls the text box being typed in, if it is in sheet, to between the header and the row of buttons that stick to
-  // the top and the foot of its scroller.
+  // the top and the foot of its scroller, and inside the scroller's scroll-padding, the room it keeps for what covers it.
   function revealField(sheet) {
     const field = document.activeElement;
     if (!field?.matches('textarea, input') || !sheet.contains(field)) return;
     let scroller = field.parentElement;
     while (scroller !== sheet && !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
     const box = scroller.getBoundingClientRect();
-    const top = (scroller.querySelector('.sheet-head')?.getBoundingClientRect().bottom ?? box.top) + 8;
-    const bottom = (scroller.querySelector('.sheet-actions')?.getBoundingClientRect().top ?? box.bottom) - 8;
+    const { scrollPaddingTop, scrollPaddingBottom } = getComputedStyle(scroller);
+    const top = (scroller.querySelector('.sheet-head')?.getBoundingClientRect().bottom ?? box.top) + (parseFloat(scrollPaddingTop) || 0) + 8;
+    const bottom = (scroller.querySelector('.sheet-actions')?.getBoundingClientRect().top ?? box.bottom) - (parseFloat(scrollPaddingBottom) || 0) - 8;
     const at = field.getBoundingClientRect();
     if (at.top < top) scroller.scrollTop -= top - at.top;
     else if (at.bottom > bottom) scroller.scrollTop += Math.min(at.bottom - bottom, at.top - top);

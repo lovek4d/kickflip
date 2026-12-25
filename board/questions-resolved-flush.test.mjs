@@ -77,8 +77,8 @@ const rowsOf = (data) => `(async () => {
   const head = document.querySelector('.reader-head').getBoundingClientRect();
   const rows = [];
   for (let y = Math.round((head.bottom - 4) * 3); y < Math.ceil((band.top + 8) * 3); y++) rows.push(Array.from(g.getImageData(900, y, 1, 1).data.slice(0, 3)));
-  const probe = document.createElement('i'); probe.style.color = getComputedStyle(document.documentElement).getPropertyValue('--line').trim(); document.body.append(probe);
-  return { rows, line: getComputedStyle(probe).color.match(/\\d+/g).slice(0, 3).map(Number) };
+  const probe = document.createElement('i'); probe.style.color = 'var(--bg)'; document.body.append(probe);
+  return { rows, ground:getComputedStyle(probe).color.match(/\\d+/g).slice(0, 3).map(Number) };
 })()`;
 
 test('no card shows between the head and the band when the body reaches up over the head, light and dark', { skip: !chromeInstalled }, async () => {
@@ -90,8 +90,7 @@ test('no card shows between the head and the band when the body reaches up over 
         const found = await run(rowsOf(await shot()));
         const magenta = found.rows.filter(([r, g, b]) => r > 243 && g < 12 && b > 243).length;
         assert.equal(magenta, 0, `${s}, scrolled ${scrolled}: ${magenta} device rows of card show between the head and the band`);
-        const hairline = found.rows.filter((r) => r.every((v, i) => v === found.line[i])).length;
-        assert.equal(hairline, 3, `${s}, scrolled ${scrolled}: the head's hairline keeps its 3 device rows, has ${hairline}`);
+        assert.ok(found.rows.every((r) => r.every((v, i) => v === found.ground[i])), `${s}, scrolled ${scrolled}: the head and the band are one ground, with no line between them`);
       }
     }
   });

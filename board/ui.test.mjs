@@ -1024,7 +1024,7 @@ test("a sent question, waiting on Claude, replied to or resolved, draws as the g
   for (const state of ['answered', 'replied', 'resolved']) {
     const html = sent(state);
     assert.match(html, /^<section class="q resolved" id="q1"/);
-    assert.match(html, /<span class="muted small">3\. Triage<\/span><span class="chip tone-ready">✓ Resolved<\/span>/);
+    assert.match(html, /<span class="muted small"><b class="q-n">Question 3<\/b> · Triage<\/span><span class="chip tone-ready">✓ Resolved<\/span>/);
     assert.match(html, /<div class="sent-line">Sent\.<\/div>/);
     assert.doesNotMatch(html, /<button|data-reopen|reopen/i);
     assert.doesNotMatch(html, /<textarea|data-proto|waiting…/);

@@ -88,7 +88,7 @@
       "shared/no-tailnet.mjs",
       "shared/fake-tailnet.mjs"
     ],
-    "board/questions-sheet-footer.test.mjs": [
+    "board/questions-sheet-page.test.mjs": [
       "shared/colors.css"
     ],
     "board/sheet-keyboard.test.mjs": [

@@ -141,23 +141,50 @@
     return { id: q.id, question: q.question, choice, label: choiceLabel(q, choice), note: noteOf(q, getDraft(q.id)).trim(), ...(files.length ? { files } : {}) };
   }
   // The handlers that write a question's draft as the owner picks and types in root's forms, the questions
-  // sheet's (on is a view's B.on); changed runs after each write. A radio can't be unchecked natively:
-  // a pointer or Space press on a checked radio is noted, and its click clears it.
+  // sheet's (on is a view's B.on); changed runs after each write. A radio can't be unchecked natively: a pointer press
+  // on a checked radio is noted and its click clears it, and Space clears it on the key, since a browser sends no click
+  // for Space on a checked radio.
+  // docs/adr/2026-12-25-0335-the-questions-sheet-is-one-list-with-a-floating-send.md: a tap anywhere in a drawn take's
+  // box is a tap on its option, except on a link or as a drag that selected words.
   function wireAnswerForm(on, root, changed) {
     const draftOf = (el) => { const sec = el.closest('section.q'); return sec && { id: sec.dataset.q, d: getDraft(sec.dataset.q) }; };
     let pressed = null;
     const radioOf = (el) => (el.type === 'radio' ? el : el.closest?.('label.opt')?.querySelector('input[type=radio]'));
+    const unpick = (radio) => {
+      const at = draftOf(radio); if (!at) return;
+      radio.checked = false;
+      at.d.choice = null; setDraft(at.id, at.d); changed();
+    };
+    const tappedTake = (el) => {
+      const take = el.closest?.('.take');
+      if (!take || el.closest('label, a')) return null;
+      const words = globalThis.getSelection();
+      if (!words.isCollapsed && take.contains(words.anchorNode)) return null;
+      return take.querySelector('input[type=radio]:not([disabled])');
+    };
     on(root, 'change', (ev) => {
       const at = ev.target.type === 'radio' && draftOf(ev.target); if (!at) return;
       at.d.choice = ev.target.value; setDraft(at.id, at.d); changed();
     });
     on(root, 'pointerdown', (ev) => { const r = radioOf(ev.target); pressed = r?.checked ? r : null; });
-    on(root, 'keydown', (ev) => { if (ev.key === ' ' && ev.target.type === 'radio') pressed = ev.target.checked ? ev.target : null; });
+    // A repeat of the key held down would pick it again.
+    on(root, 'keydown', (ev) => {
+      if (ev.key !== ' ' || ev.target.type !== 'radio' || !(ev.target.checked || ev.repeat)) return;
+      ev.preventDefault();
+      if (!ev.repeat) unpick(ev.target);
+    });
     on(root, 'click', (ev) => {
-      const at = ev.target.type === 'radio' && pressed === ev.target && draftOf(ev.target); if (!at) return;
-      pressed = null;
-      ev.target.checked = false;
-      at.d.choice = null; setDraft(at.id, at.d); changed();
+      if (ev.target.type === 'radio') {
+        if (pressed === ev.target) unpick(ev.target);
+        pressed = null;
+        return;
+      }
+      const radio = tappedTake(ev.target);
+      if (!radio) return;
+      radio.focus({ preventScroll: true });
+      if (radio.checked) { unpick(radio); return; }
+      radio.checked = true;
+      radio.dispatchEvent(new Event('change', { bubbles: true }));
     });
     on(root, 'input', (ev) => {
       const at = ev.target.tagName === 'TEXTAREA' && draftOf(ev.target); if (!at) return;
@@ -179,7 +206,7 @@
   // Under the note box, the thread reply's row: the files, then the request words
   // and attach (ui.js requestRow). Each request is for that question alone, as `{key?, question, note, choice}`, and
   // takes it out of the open questions (docs/adr/2026-12-05-1657-a-request-from-a-question-settles-it-on-the-tap.md).
-  const noteComposer = (q, note) => `<div class="composer" data-composer="${esc('q:' + q.id)}">${dropZone(`<textarea class="note" rows="2" maxlength="${globalThis.BoardDraftBox.CAP}" placeholder="Note (optional)">${esc(note || '')}</textarea>`)}
+  const noteComposer = (q, note) => `<div class="composer" data-composer="${esc('q:' + q.id)}">${dropZone(`<textarea class="note" rows="1" maxlength="${globalThis.BoardDraftBox.CAP}" placeholder="Note (optional)">${esc(note || '')}</textarea>`)}
       <div class="note-tools"><div class="pending-files" data-files></div>${requestRow('q:' + q.id, { protoLabel: 'Ask for a prototype instead' })}</div></div>`;
 
   const RULE_ICON = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>';
@@ -247,6 +274,8 @@
   // docs/adr/2026-12-08-0800-each-question-records-who-asked-it-and-who-resolved-it.md: who asked or resolved a question
   // (domain.mjs ownerQuestion's askedBy, resolvedBy), in small grey type; a question from before the fields shows nothing.
   const byWords = (verb, who, links) => (who ? ` <span class="muted small">${verb} by ${linkText(who, links)}</span>` : '');
+  // A card's first line: "Question N", where it was asked and who asked it.
+  const askedLine = (q, n, links) => `${[n ? `<b class="q-n">Question ${n}</b>` : '', linkText(q.source, links)].filter(Boolean).join(' · ')}${byWords('asked', q.askedBy, links)}`;
   function resolvedCard(q, links, n, sending = null) {
     const request = q.state === 'requested' ? q.request : null;
     const last = lastSent(q);
@@ -258,7 +287,7 @@
     const said = last && (last.note || last.reply || last.files?.length || last.uploads) ? `<div class="ans"><div class="muted small">You · ${esc(time(last.ts))}</div>${last.note ? `<div>${linkText(last.note, links)}</div>` : ''}${sentFiles(last.files, last.uploads)}</div>
       ${repliesOf(last, links)}` : '';
     return `<section class="q resolved" id="${esc(q.id)}" data-q="${esc(q.id)}">
-      <div class="row" style="margin:0"><span class="muted small">${n ? n + '. ' : ''}${linkText(q.source, links)}${byWords('asked', q.askedBy, links)}</span>${sending ? '' : badge('ready', '✓ Resolved')}</div>
+      <div class="row" style="margin:0"><span class="muted small">${askedLine(q, n, links)}</span>${sending ? '' : badge('ready', '✓ Resolved')}</div>
       <h3>${linkText(q.question, links)}</h3>
       ${sentLine}
       ${q.context ? `<div class="ctx">${markdown(q.context, links)}</div>` : ''}
@@ -284,7 +313,7 @@
     const chosen = choiceOf(q, draft);
     const stateBadge = settled ? badge('ready', '✓ Resolved') : badge('normal', 'open');
     return `<section class="q${q.urgent ? ' urgent' : ''}${settled ? ' resolved' : ''}${fresh ? ' q-new' : ''}" id="${esc(q.id)}" data-q="${esc(q.id)}"${settled ? ' inert' : ''}>
-      <div class="row" style="margin:0"><span class="muted small">${fresh ? '<span class="qs-new-chip">new</span>' : ''}${n ? n + '. ' : ''}${linkText(q.source, links)}${byWords('asked', q.askedBy, links)}</span>${stateBadge}</div>
+      <div class="row" style="margin:0"><span class="muted small">${fresh ? '<span class="qs-new-chip">new</span>' : ''}${askedLine(q, n, links)}</span>${stateBadge}</div>
       <h3>${linkText(q.question, links)}</h3>
       ${q.context ? `<div class="ctx">${markdown(q.context, links)}</div>` : ''}
       ${questionLink(q.confirm_of && isPrototype(q.url) ? withParam(q.url, 'variant', q.options[0].id) : q.url)}
