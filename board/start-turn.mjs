@@ -149,6 +149,28 @@ export async function launchEnded(site, key, agent) {
   return Boolean(record?.started) && Boolean(record.done || record.stopped);
 }
 
+// What a build's builder start is refused with when nothing launched it.
+export const NO_LAUNCH = (key) => `${key} has no launch to take up: a build's builder start is the first step of the agent the board launched. The pull launches a ready task's builder, and the board restarts an In Progress task with nothing building in place; a session launching its own builder runs builder start ${key} --dispatch first`;
+
+// When the launch a check-in on record takes up was made: its session's launch or resume, or its dispatch, else the
+// start an open record holds. null when the record's run is over and nothing was launched on it since.
+function launchedAt(record) {
+  if (!record || (record.done && !launchedSession(record))) return null;
+  return [record.session?.at, record.dispatched && record.started].filter(Boolean).sort().pop() ?? record.started;
+}
+
+// [A launch made before its task closed starts nothing](../docs/adr/2026-12-25-1830-a-launch-made-before-its-task-closed-starts-nothing.md)
+// Refuses an agent's check-in on record when its task closed after it was launched, reopened since or not, and closes the
+// run. The task is read where it lies and its thread gets no line.
+export async function refuseClosedLaunch(site, key, file, record) {
+  const launched = launchedAt(record);
+  if (!launched) return;
+  const { item } = await readItem(site, key);
+  if (!(launched < String(item.closed_at ?? ''))) return;
+  if (!record.done) await editRecord(file, (open) => { open.done ??= new Date().toISOString(); });
+  throw new BoardError(`${await cardName(site, key)} closed after you were launched, so there is nothing to do: stop here and write nothing`);
+}
+
 // docs/adr/2026-11-04-2130-the-hub-launches-every-agent-from-the-card.md
 // A build the board server started whose agent couldn't launch, or was stopped first, goes back to Todo: its open main
 // record closes, the card goes back to Todo with no move line, and the thread says why, as a refusal the Todo card shows.

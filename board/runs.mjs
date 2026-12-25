@@ -64,7 +64,7 @@ import { handedBackAt, unverifiedCalls } from './land-records.mjs';
 import { headingToLand, LAND_STATES } from './land-state.mjs';
 import { landStep } from './land-step.mjs';
 import { boardWorktree, builderRepo, prWorktree, removeClosedWorktree } from './worktree.mjs';
-import { abandonLaunch, inStartTurn, leaveReady, markStopped, openRecords, refuseStopped, sayRefusal, unlessEnded } from './start-turn.mjs';
+import { abandonLaunch, inStartTurn, leaveReady, markStopped, NO_LAUNCH, openRecords, refuseClosedLaunch, refuseStopped, sayRefusal, unlessEnded } from './start-turn.mjs';
 import { keepPastRun } from './past-run.mjs';
 import { runningFinish } from './land-marker.mjs';
 import { closeStoppedLands } from './stopped-lands.mjs';
@@ -800,7 +800,6 @@ const PLANNER_MODEL = { prototype: 'sonnet', grill: 'opus', [READER]: 'opus', [V
 // the pick's, which reads the card's size and model (docs/adr/2026-11-03-1526-usage-picks-opus-auto-or-sonnet-for-claude-builders.md).
 // → {file, lines, kind, model, reason, worktree}: model is the Claude model or null, reason the pick's, worktree the path or null;
 // {file, alreadyOpen: its dispatched, lines: []} for a session's dispatch on a record the tap or pull opened.
-const NO_LAUNCH = (key) => `${key} has no launch to take up: a build's builder start is the first step of the agent the board launched. The pull launches a ready task's builder, and the board restarts an In Progress task with nothing building in place; a session launching its own builder runs builder start ${key} --dispatch first`;
 /** @param {any} site @param {string} key @param {any} flags */
 export async function startBuilder(site, key, flags) {
   const { label, phase, progress, dir, agent = label === LANDER ? LANDER_AGENT : 'main' } = flags;
@@ -835,6 +834,7 @@ async function startInTurn(site, key, { label, dir, agent, kind, model, eta, wor
   const alongside = beside({ kind: given, beside: besideWork }) || given === HELPER;
   if (agent !== 'main' && !alongside && tapOpen(await readRecord(await builderFile(site, key, dir)))) fail(`the Start tap opened ${key}'s main builder record and no agent has taken it up; run builder start ${key} without --agent first`);
   const takeUp = before?.dispatched && !before.done ? before : null;
+  if (site && !dir && !dispatch) await refuseClosedLaunch(site, key, file, before);
   const was = build && !dir ? (await loadToChange(site, key)).item : undefined;
   const marking = build && !dir && !(await shownCard(site, key)).finished && was.lane !== 'progress';
   // docs/adr/2026-11-24-0100-a-block-holds-every-transition-and-its-end-moves-the-card-or-opens-a-wait.md: a block holds
