@@ -248,7 +248,7 @@ BoardView.part((B) => {
     const p = place;
     place = null;
     if (!p || linked) return;
-    BoardUI.opening('stack', () => { for (const { name, state } of p.sheets || []) sheetParts.get(name)?.reopen(state); });
+    for (const { name, state } of p.sheets || []) sheetParts.get(name)?.reopen(state);
     scrollToY(p.y);
     // After a reload the cards may have changed, so the place is a card's, the scroll above its fallback.
     if (p.reloaded) returnToCard(p.tops);

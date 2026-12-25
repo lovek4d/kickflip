@@ -1,7 +1,7 @@
-// docs/adr/2026-11-24-0300-a-sheet-stacks-only-from-a-tap-inside-another.md: in a real page with style.css, a sheet
-// stacks only when a tap inside the top sheet opens it; a tap on the board replaces the stack; reopening a lower sheet
-// closes those above it; an auto-open replaces an auto sheet and stacks over the owner's; the sheets beneath show as
-// peek strips, scaled back, and each closes by a pull down once it is on top.
+// docs/adr/2026-12-25-0241-sheets-stack-and-only-a-sheet-replaces-one-that-opened-by-itself.md: in a real page with
+// style.css, whatever the owner opens stacks, wherever the tap was; a sheet takes the place of one that opened by
+// itself and a modal replaces nothing; an auto-open does nothing over the owner's; reopening a lower sheet moves it to
+// the top; the sheets beneath show as peek strips, scaled back, and each closes by a pull down once it is on top.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -81,15 +81,73 @@ window.ready = true;
   };
 }
 
-test('a sheet opened by a tap inside the top sheet stacks on it; one opened from the board behind replaces the stack', { skip: !chromeInstalled }, async () => {
+const openDialogs = (p) => p.run(`[...document.querySelectorAll('dialog[open]')].map((d) => d.id)`);
+
+test('a second sheet by hand stacks, from inside the top one or from the board behind, and closing it shows the one beneath', { skip: !chromeInstalled }, async () => {
   const p = await load({ width: 1280, modal: false });
   try {
     await p.run('open(a)');
-    await p.tap('#aTo');
-    await p.tap('#bTo');
-    assert.deepEqual((await p.state()).open, ['a', 'b', 'c'], 'each tap inside the top sheet stacked the next');
     await p.tap('#board');
-    assert.deepEqual((await p.state()).open, ['b'], 'a tap on the board closed the stack and opened its sheet alone');
+    assert.deepEqual((await p.state()).open, ['a', 'b'], 'a tap on the board stacked its sheet');
+    await p.tap('#bTo');
+    assert.deepEqual((await p.state()).open, ['a', 'b', 'c'], 'a tap inside the top sheet stacked the next');
+    await p.escape();
+    await p.escape();
+    assert.deepEqual(await openDialogs(p), ['a']);
+  } finally { await p.close(); }
+});
+
+test('a sheet lower in the stack, opened from the board, moves to the top with no second copy', { skip: !chromeInstalled }, async () => {
+  const p = await load({ width: 1280, modal: false });
+  try {
+    await p.run('open(b); open(c)');
+    await p.tap('#board');
+    assert.deepEqual((await p.state()).open, ['c', 'b']);
+  } finally { await p.close(); }
+});
+
+// A modal is any sheet that is not a reader-family one: it opens over the sheet and leaves it open, however that opened.
+for (const width of [390, 1280]) {
+  for (const auto of [false, true]) {
+    test(`at ${width}, a modal over ${auto ? 'an auto-opened' : 'a hand-opened'} sheet leaves it open, and closing it shows the sheet`, { skip: !chromeInstalled }, async () => {
+      const p = await load({ width, modal: width < 900 });
+      try {
+        await p.run(`open(a, { auto: ${auto} })`);
+        await p.run('BoardUI.openSheet(m)');
+        assert.deepEqual((await p.state()).open, ['a', 'm']);
+        await p.escape();
+        assert.deepEqual(await openDialogs(p), ['a']);
+      } finally { await p.close(); }
+    });
+  }
+}
+
+test('a sheet takes the place of one that opened by itself, a modal over it or not', { skip: !chromeInstalled }, async () => {
+  const p = await load({ width: 1280, modal: false });
+  try {
+    await p.run('open(a, { auto: true })');
+    await p.tap('#board');
+    assert.deepEqual([(await p.state()).open, await openDialogs(p)], [['b'], ['b']]);
+    await p.escape();
+    await p.run('open(a, { auto: true })');
+    await p.tap('#aTo');
+    assert.deepEqual((await p.state()).open, ['b'], 'from inside it too');
+    await p.escape();
+    await p.run('open(a, { auto: true }); BoardUI.openSheet(m); open(c)');
+    assert.deepEqual((await p.state()).open, ['m', 'c']);
+  } finally { await p.close(); }
+});
+
+test('a sheet opened over a modal is in reach above it, and the pane sheet is non-modal again once the modal goes', { skip: !chromeInstalled }, async () => {
+  const p = await load({ width: 1280, modal: false });
+  // In the page's order, not the stack's.
+  const modal = () => p.run("[...document.querySelectorAll('dialog[open]')].map((d) => [d.id, d.matches(':modal')])");
+  try {
+    await p.run('BoardUI.openSheet(m); open(a)');
+    assert.deepEqual(await modal(), [['a', true], ['m', true]]);
+    assert.equal(await p.run(`(() => { const r = document.querySelector('#aTo').getBoundingClientRect(); return document.elementFromPoint(r.left + 2, r.top + 2)?.id; })()`), 'aTo');
+    await p.run('BoardUI.closeSheet(m)');
+    assert.deepEqual(await modal(), [['a', false]]);
   } finally { await p.close(); }
 });
 
@@ -106,22 +164,19 @@ test('reopening a sheet lower in the stack from inside the top moves it to the t
   } finally { await p.close(); }
 });
 
-test('an auto-open replaces an auto sheet and stacks over the owner’s; closed back down to an auto root, the stack is unanchored again', { skip: !chromeInstalled }, async () => {
+test('an auto-open replaces an auto sheet, and does nothing while the owner has one open', { skip: !chromeInstalled }, async () => {
   const p = await load();
   try {
     await p.run('open(a, { auto: true })');
     assert.deepEqual(await p.state(), { open: ['a'], anchored: false });
-    await p.run('BoardUI.opening("auto", () => open(b))');
+    await p.run('open(b, { auto: true })');
     assert.deepEqual(await p.state(), { open: ['b'], anchored: false }, 'the next auto-open replaced the auto sheet');
-    await p.tap('#bTo');
-    assert.deepEqual(await p.state(), { open: ['b', 'c'], anchored: true }, 'a tap inside the auto sheet stacked the owner’s on it');
-    await p.run('BoardUI.opening("auto", () => open(a))');
-    assert.deepEqual(await p.state(), { open: ['b', 'c', 'a'], anchored: true }, 'a push while the owner’s sheet is up stacks above it');
+    await p.run('open(c)');
+    await p.run('open(a, { auto: true })');
+    assert.deepEqual(await p.state(), { open: ['c'], anchored: true }, 'over the owner’s sheet an auto-open does nothing');
     await p.escape();
-    await p.escape();
-    assert.deepEqual(await p.state(), { open: ['b'], anchored: false }, 'back down to the auto root, it is replaceable again');
-    await p.run('BoardUI.opening("auto", () => open(c))');
-    assert.deepEqual((await p.state()).open, ['c']);
+    await p.run('BoardUI.openSheet(m); open(a, { auto: true })');
+    assert.deepEqual((await p.state()).open, ['m'], 'nor over the owner’s modal');
   } finally { await p.close(); }
 });
 
@@ -159,29 +214,6 @@ test('at 390, a pull down closes the top sheet, then each sheet beneath once it 
   } finally { await p.close(); }
 });
 
-test('at 1280, a tap on the board leaves exactly one root sheet open, whatever was open before', { skip: !chromeInstalled }, async () => {
-  const p = await load({ width: 1280, modal: false });
-  const openDialogs = () => p.run(`[...document.querySelectorAll('dialog[open]')].map((d) => d.id)`);
-  try {
-    const cases = [
-      ['nothing open', async () => {}],
-      ['the owner’s sheet alone', () => p.run('open(a)')],
-      ['an auto sheet alone', () => p.run('open(a, { auto: true })')],
-      ['a stack of three', async () => { await p.run('open(a)'); await p.tap('#aTo'); await p.tap('#bTo'); }],
-      ['a push over the owner’s sheet', async () => { await p.run('open(a)'); await p.run('BoardUI.opening("auto", () => open(c))'); }],
-      ['the board’s own sheet', () => p.run('open(b)')],
-    ];
-    for (const [before, setUp] of cases) {
-      await setUp();
-      await p.tap('#board');
-      assert.deepEqual((await p.state()).open, ['b'], `${before}: one root sheet in the stack`);
-      assert.deepEqual(await openDialogs(), ['b'], `${before}: one sheet open on the page`);
-      await p.escape();
-      assert.deepEqual(await openDialogs(), [], `${before}: Escape closed it`);
-    }
-  } finally { await p.close(); }
-});
-
 // docs/adr/2026-11-25-0100-board-settings-and-repo-review-open-centred.md
 test('from 900px a centred modal opens over the pane: the sheet beneath stays open and unstripped, the modal sits mid-screen', { skip: !chromeInstalled }, async () => {
   const p = await load({ width: 1280, modal: false });
@@ -205,7 +237,7 @@ for (const width of [390, 1280]) {
     const p = await load({ width });
     try {
       await p.run('BoardUI.openSheet(m, { centred: true })');
-      await p.run('BoardUI.opening("stack", () => BoardUI.openSheet(n, { centred: true }))');
+      await p.run('BoardUI.openSheet(n, { centred: true })');
       assert.equal(await p.run(`getComputedStyle(n, '::backdrop').backgroundColor`), 'rgba(0, 0, 0, 0.4)', 'the top modal dims the one beneath');
       await p.tapAt(5, 5);
       assert.deepEqual((await p.state()).open, ['m']);
@@ -217,21 +249,12 @@ test('a sheet opened over a centred modal stacks on it: the modal a peek strip',
   const p = await load({ width: 1280, modal: false });
   try {
     await p.run('BoardUI.openSheet(m, { centred: true })');
-    await p.run('BoardUI.opening("stack", () => open(b))');
+    await p.run('open(b)');
     assert.deepEqual((await p.state()).open, ['m', 'b']);
     const flag = (id, name) => p.run(`document.getElementById('${id}').hasAttribute('${name}')`);
     assert.equal(await flag('m', 'data-under'), true, 'the modal is a peek strip');
     assert.equal(await flag('b', 'data-over'), true, 'the sheet stands over the modal');
     assert.equal(await flag('b', 'data-under'), false);
-  } finally { await p.close(); }
-});
-
-test('on a phone a centred modal replaces the open sheet, as every sheet does', { skip: !chromeInstalled }, async () => {
-  const p = await load({ width: 390 });
-  try {
-    await p.run('open(a)');
-    await p.run('BoardUI.openSheet(m, { centred: true })');
-    assert.deepEqual((await p.state()).open, ['m']);
   } finally { await p.close(); }
 });
 
@@ -241,7 +264,7 @@ test('collapsing the pane turns the open sheets into modal phone sheets in their
   try {
     const flip = (on) => p.run(`document.documentElement.classList.toggle('pane-collapsed', ${on}); document.dispatchEvent(new Event('pane-collapse'))`);
     const modal = () => p.run("[...document.querySelectorAll('dialog[open]')].map((d) => [d.id, d.matches(':modal')])");
-    await p.run('open(a); BoardUI.opening("stack", () => open(b))');
+    await p.run('open(a); open(b)');
     assert.deepEqual(await modal(), [['a', false], ['b', false]]);
     await flip(true);
     assert.deepEqual([(await p.state()).open, await modal()], [['a', 'b'], [['a', true], ['b', true]]]);

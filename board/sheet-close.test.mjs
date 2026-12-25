@@ -31,7 +31,7 @@ const context = vm.createContext({
 });
 for (const file of ['ui-icon-text.js', 'ui.js', 'ui-sheet.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), context);
 const later = (ms, fn) => timers.push({ fn, ms });
-const { closeSheet: close, cutClose, tappedIn } = context.BoardUI;
+const { closeSheet: close, cutClose } = context.BoardUI;
 const closeSheet = (sheet, done) => close(sheet, later, done);
 
 const dialog = () => {
@@ -61,6 +61,8 @@ const sheetEl = (name) => {
   el.querySelectorAll = () => [];
   el.querySelector = () => null;
   el.contains = (n) => n === el;
+  // A reader-family sheet, not a modal.
+  el.matches = (selector) => selector === '.reader-sheet';
   el.tabIndex = 0;
   el.focus = (opts) => { doc.activeElement = el; el.focused = opts; };
   for (const type of ['sheet-return', 'cancel', 'page-back']) el.addEventListener(type, () => el.got.push(type));
@@ -136,10 +138,9 @@ const fresh = async () => {
   await tick();
   Object.assign(history, { entries: [{ idx: 0 }], at: 0, backs: 0 });
   timers.length = 0;
-  tappedIn(null);
 };
-// A sheet opened by a tap inside the sheet under it, so it stacks on it.
-const openOver = (under, sheet) => { tappedIn(under); openSheet(sheet); };
+// sheet opened while under is on top: it stacks on it.
+const openOver = (_under, sheet) => openSheet(sheet);
 const noHistory = () => assert.deepEqual([history.entries.length, history.at, history.backs], [1, 0, 0], 'no entry pushed, none stepped back');
 
 test('a sheet opened over another stacks on it; closing it returns to the one beneath, which hears sheet-return; no history entry is made or spent', async () => {

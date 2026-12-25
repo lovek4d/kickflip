@@ -19,7 +19,7 @@ const WORD = 'a prototype shows how the product will look ';
 const TITLES = [WORD, WORD.repeat(2), WORD.repeat(3)];
 
 // The sheet's top line at 71px, as the owner's phone showed it. overlap: the body reaches up over the head's last row.
-// open: 'tap' shows the dialog as a tap does, 'auto' as a notification does. band: the Resolved band 'folded', 'open'
+// open: 'tap' shows the dialog as a tap does, 'auto' as the board opening it by itself does. band: the Resolved band 'folded', 'open'
 // or 'none'. covered: false takes the head's cover away, to compare.
 const BANDS = { folded: '<div class="qs-resolved">', open: '<div class="qs-resolved open">' };
 const page = ({ title = TITLES[2], scrolled = true, overlap = false, open = 'tap', band = 'folded', covered = true } = {}) => `<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="${colors}"><link rel="stylesheet" href="${pub}style.css">
@@ -37,7 +37,7 @@ ${'<section class="q"></section>'.repeat(8)}</div></div><div class="qs-foot"></d
   const sheet = document.querySelector('dialog');
   sheet.style.height = sheet.style.maxHeight = (innerHeight - 71) + 'px';
   const show = () => BoardUI.openSheet(sheet);
-  ${open === 'auto' ? "BoardUI.opening('auto', show);" : 'show();'}
+  ${open === 'auto' ? 'BoardUI.openSheet(sheet, { auto: true });' : 'show();'}
   document.querySelector('.reader-body').scrollTop = ${scrolled ? 100 : 0};
 </script></body></html>`;
 
@@ -124,7 +124,7 @@ test('the head ends on a whole pixel with a title of one, two or three lines', {
   });
 });
 
-test('a sheet opened as a notification opens it shows the same pixels as one opened by a tap', { skip: !chromeInstalled }, async () => {
+test('a sheet the board opens by itself shows the same pixels as one opened by a tap', { skip: !chromeInstalled }, async () => {
   await withTab(async (run, load, shot) => {
     // The head and the band, without the body's scroll bar, which fades as it pleases.
     const top = { x: 0, y: 71, width: 420, height: 110, scale: 1 };

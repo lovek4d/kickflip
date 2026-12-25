@@ -152,8 +152,8 @@ BoardView.part((B) => {
 
   // The shell's one rule for a questions URL (shell.js go): it shows the board and asks here for the question or topic
   // id, or null for none → false while the board hasn't loaded, so the shell asks again. A card's question or topic
-  // opens the card on the board under its questions sheet, which replaces the open sheets, or as a push's stacks over the
-  // owner's (ui-sheet.js openSheet); a card whose questions are all answered just opens. A topic of
+  // opens the card on the board under its questions sheet, which stacks over the open sheets (ui-sheet.js openSheet);
+  // a card whose questions are all answered just opens. A topic of
   // no card opens its sheet over the board as it is. An id this copy of the board doesn't hold may be newer than it, as
   // a push's can be: the board reloads once, and the shell's retries wait up to WAIT_TRIES for a new copy. An id the new
   // copy doesn't hold either, or none, shows only the Questions filter's cards.

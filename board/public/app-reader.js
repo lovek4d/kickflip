@@ -3,9 +3,9 @@
 // sheet. A notes.html?item= URL opens here too, over its task's card, whatever way it was reached (focusNotes;
 // docs/adr/2026-12-18-1857-notes-prototypes-and-visuals-open-only-in-the-sheet.md). It closes on its ✕, Escape, a tap on
 // the dim area (from 900px it is not modal: no dim area, and the left pane stays live). It makes no history entry.
-// A link in it to a card page, a log or notes opens over what it shows, a page of its own (ui-sheet.js pushPage) with its
-// layer: its ✕, Escape, a swipe and a tap on the dim area show the page beneath again as it was, and
-// only the last closes the sheet. A question of the board opens the questions sheet stacked on it; any other link
+// A card page, a log or notes opened while it shows one the owner opened opens over it, a page of its own (ui-sheet.js
+// pushPage) with its layer: its ✕, Escape, a swipe and a tap on the dim area show the page beneath again as it was, and
+// only the last closes the sheet. One it already holds comes to the top. A question of the board opens the questions sheet stacked on it; any other link
 // closes it first, then opens through the shell.
 // docs/adr/2026-12-07-1557-a-run-is-one-line-and-its-notes-open-in-the-reader-sheet.md: whatever it shows that grows
 // (a run's notes, a card's notes, a log) follows its end while read there; scrolled up it stays put and a pill counts
@@ -99,21 +99,28 @@ BoardView.part((B) => {
     stopReading = B.later(3000, () => readLog(n, answer ? answer.text : shown)); // poll: run-log
   }
 
-  // What the sheet shows, kept under a fresh body for the page opening over it.
-  function stackView() {
+  // What the sheet shows, kept beneath, its body hidden.
+  function keepView() {
     under.push({ body, logFile, runView, flow, notesKey, page, title: sheet.querySelector('#readerTitle').textContent, ref: sheet.querySelector('.reader-ref').textContent, scroll: body.scrollTop });
     sheet.querySelector('.ps-sheet')?.remove();
     body.hidden = true;
+  }
+  // What the sheet shows, kept under a fresh body for the page opening over it.
+  function stackView() {
+    keepView();
     body.insertAdjacentHTML('beforebegin', '<div class="reader-body" tabindex="0"></div>');
     body = body.previousElementSibling;
     B.on(body, 'scroll', scrolled);
   }
-  // The page beneath, shown again as it was; a log or a live run's notes read on.
+  // The page beneath, in place of the one shown.
   function unstackView() {
-    const view = under.pop();
+    body.remove();
+    showView(under.pop());
+  }
+  // A view kept beneath, shown again as it was; a log or a live run's notes read on.
+  function showView(view) {
     opened++;
     stopReading?.();
-    body.remove();
     sheet.querySelector('.ps-sheet')?.remove();
     ({ body, logFile, runView, flow, notesKey, page } = view);
     body.hidden = false;
@@ -130,11 +137,26 @@ BoardView.part((B) => {
   function dropUnder() {
     for (const view of under.splice(0)) view.body.remove();
   }
-  // Opened while the sheet is open, from a tap inside the stack or as an auto-open over the owner's (ui-sheet.js opensOver),
-  // the page opens over the one it shows; opened any other way, the sheet shows it alone. auto: an auto-open.
+  // The view match picks, if the sheet holds it, comes to the top as it was, with no second copy, and is the owner's.
+  // → whether it did.
+  function resurface(match) {
+    if (!sheet.open || sheet.classList.contains('closing')) return false;
+    if (!match({ logFile, runView, notesKey, page })) {
+      const at = under.findIndex(match);
+      if (at < 0) return false;
+      const [view] = under.splice(at, 1);
+      keepView();
+      showView(view);
+    }
+    autoNotes = false;
+    BoardUI.openSheet(sheet, { modal });
+    return true;
+  }
+  // Opened over a view the owner opened (ui-sheet.js owned), the page opens over it; else the sheet shows it alone.
+  // auto: the board opens it by itself.
   function show(title, ref, { auto = false } = {}) {
     BoardUI.cutClose(sheet);
-    const over = sheet.open && BoardUI.opensOver({ auto });
+    const over = sheet.open && BoardUI.owned(sheet);
     opened++;
     stopReading?.();
     if (over) stackView(); else dropUnder();
@@ -154,10 +176,11 @@ BoardView.part((B) => {
     body.innerHTML = '<p class="muted">Loading…</p>';
     if (!sheet.open) modal = !BoardUI.paneShows();
     // Opened from another sheet it stacks on it; a page over the first stacks on the sheet.
-    if (over) BoardUI.pushPage(sheet, { auto }); else BoardUI.openSheet(sheet, { modal, auto });
+    if (over) BoardUI.pushPage(sheet); else BoardUI.openSheet(sheet, { modal, auto });
     return opened;
   }
   function openLog(file) {
+    if (resurface((v) => v.logFile === file)) return;
     const n = show('log', file);
     logFile = file;
     flow = newFlow();
@@ -175,6 +198,16 @@ BoardView.part((B) => {
   // every 3 seconds while the run works, and once more as it ends, when a closing line ends the view. key: the card;
   // run: the run's start, threadOf's `run`; section: a resumed row's (threadOf's `section`), null for the run's first.
   function openRunNotes(key, run, section = null, view = null) {
+    if (resurface((v) => v.runView?.key === key && v.runView.run === run && v.runView.section === section)) {
+      // Asked for in another of its views, such as its report.
+      if (view && view !== runView.view) {
+        runView.view = view;
+        const n = ++opened;
+        stopReading?.();
+        readRun(n);
+      }
+      return;
+    }
     const n = show('notes', '');
     runView = { key, run, section, view, report: null, markdown: null, told: [], activity: null, gone: false, subagents: [], lane: 'all' };
     flow = newFlow({ source: false });
@@ -267,7 +300,7 @@ BoardView.part((B) => {
   async function openNotes(search, { auto = false } = {}) {
     const key = new URLSearchParams(search).get('item');
     const shown = sheet.open && !sheet.classList.contains('closing');
-    if (shown && notesKey === key) { if (!auto) autoNotes = false; return; }
+    if (auto ? shown && notesKey === key : resurface((v) => v.notesKey === key)) return;
     let n;
     if (auto && shown && autoNotes && !under.length) {
       n = ++opened;
@@ -324,12 +357,9 @@ BoardView.part((B) => {
     openNotes(`?item=${encodeURIComponent(BoardUI.record(state.board.moved, key) || key)}`);
     return true;
   }
-  // While the pane shows (BoardUI.paneShows), a card the owner opens opens its notes while no view is open or the open one is notes that followed, on
-  // top of the stack.
+  // While the pane shows (BoardUI.paneShows), a card the owner opens opens its notes, unless the owner has a sheet open.
   function followCardNotes(key) {
-    if (!BoardUI.paneShows()) return;
-    const shown = sheet.open && !sheet.classList.contains('closing');
-    if (shown && (!autoNotes || !BoardUI.isTopSheet(sheet))) return;
+    if (!BoardUI.paneShows() || BoardUI.anchored()) return;
     openNotes(`?item=${encodeURIComponent(key)}`, { auto: true });
   }
   // A card the owner collapses closes its notes if they opened by themselves and nothing is stacked on them.
@@ -407,7 +437,7 @@ BoardView.part((B) => {
   // href: the page's URL. A page already open stays put. → true, the shell's sign that the board took it (shell.js go).
   function openPage(href) {
     const url = new URL(href, location.href).href;
-    if (sheet.open && !sheet.classList.contains('closing') && page?.url === url) return true;
+    if (resurface((v) => v.page?.url === url)) return true;
     show('', '');
     framePage(url);
     return true;
@@ -439,7 +469,6 @@ BoardView.part((B) => {
       const to = new URL(a.href, win.location.href);
       if (!AppRouter.viewOf(to.href, { boards: here }) || (to.pathname === win.location.pathname && to.search === win.location.search && to.hash)) return;
       ev.preventDefault();
-      BoardUI.tappedIn(sheet);
       takeLink(to.href);
     });
   }
@@ -456,7 +485,6 @@ BoardView.part((B) => {
     try { to = new URL(String(ev.data.href)); } catch { return; }
     if (!['http:', 'https:'].includes(to.protocol)) return;
     if (!AppRouter.viewOf(to.href, { boards: here })) { frame.src = to.href; return; }
-    BoardUI.tappedIn(sheet);
     takeLink(to.href);
   }
   B.on(window, 'message', previewMessage);

@@ -25,14 +25,13 @@
   };
 
   // docs/adr/2026-11-17-0306-a-sheet-opened-from-another-stacks-on-it.md
-  // docs/adr/2026-11-24-0300-a-sheet-stacks-only-from-a-tap-inside-another.md
-  // The sheet stack. Every sheet opens through openSheet and closes through closeSheet or its own close(). One opened
-  // from a tap inside a sheet of the stack stacks on the top one, and the ones beneath stay open where they were, each
-  // showing as a peek strip above the top one; a tap on a strip closes the sheets above it. One opened any other way (a
-  // tap on the board, a card's button, a link) replaces the stack: the open sheets close as Escape closes them. A sheet
-  // reopened from inside the stack while lower in it moves to the top, the ones above it staying open beneath.
-  // An auto-open (a push, or the link the page loaded with: opening('auto', fn)) stacks on top while the stack is
-  // anchored, any sheet or page in it opened by hand, and else replaces it. Each layer keeps its own flag.
+  // docs/adr/2026-12-25-0241-sheets-stack-and-only-a-sheet-replaces-one-that-opened-by-itself.md
+  // The sheet stack. Every sheet opens through openSheet and closes through closeSheet or its own close(). Whatever the
+  // owner opens stacks on the top one, and the ones beneath stay open where they were, each showing as a peek strip above
+  // the top one; a tap on a strip closes the sheets above it. A sheet reopened while lower in the stack moves to the top,
+  // the ones above it staying open beneath. There are two kinds: a sheet (.reader-sheet, the pane's: the reader, the
+  // questions, a build) and every other dialog, a modal. One the board opens by itself (auto: notes following a card)
+  // opens only while nothing the owner opened is in the stack, and gives way to the next sheet; a modal replaces nothing.
   // A sheet that shows pages (the reader) stacks a page on itself with pushPage: a layer of its own, the sheet on top,
   // which popPage or the sheet closing takes off, the sheet showing its page beneath and going back under any sheet
   // stacked on it before.
@@ -44,16 +43,10 @@
   const isTopSheet = (sheet) => layers.at(-1)?.sheet === sheet;
   // The open sheets, bottom first, each once.
   const openSheets = () => layers.map((l) => l.sheet).filter((sheet, i, all) => sheet.open && all.indexOf(sheet) === i);
-  // Whether the owner opened a sheet or a page in the stack, so an auto-open can't take its place.
+  // Whether the owner opened a sheet or a page in the stack, so the board opens nothing by itself.
   const anchored = () => layers.some((l) => !l.auto);
-  // How the openSheet and pushPage calls under way came, set by opening: 'auto' for an auto-open, 'stack' for sheets
-  // opened again in the order they stood (a board mounting again), else null.
-  let how = null;
-  function opening(as, fn) {
-    const was = how;
-    how = as;
-    try { return fn(); } finally { how = was; }
-  }
+  // Whether the owner opened this sheet, so what it shows stays under what opens next.
+  const owned = (sheet) => layers.some((l) => l.sheet === sheet && !l.page && !l.auto);
   // Whether the pane beside the lanes shows: from 900px, unless the owner collapsed it (col-resize.js). Without it the
   // reader family opens as on a phone, modal, none by itself.
   const paneShows = () => globalThis.matchMedia('(min-width: 900px)').matches && !document.documentElement.classList.contains('pane-collapsed');
@@ -63,21 +56,12 @@
     const modal = !paneShows();
     if (modal) for (const l of layers.filter((x) => !x.page && x.auto && x.sheet.matches('.reader-sheet'))) dismiss(l.sheet);
     for (const l of layers) if (!l.page && l.sheet.matches('.reader-sheet')) l.modal = modal;
-    shown = [];
     restack();
   }
-  // The sheet the owner's last click landed in, else null; a page framed in a sheet reports its own taps (tappedIn).
-  let tapped = null;
-  const tappedIn = (sheet) => { tapped = sheet; };
-  // Whether a sheet opened now stacks on the top one: auto, while the stack is anchored; by hand, from a tap inside it.
-  function opensOver({ auto = false } = {}) {
-    if (!layers.length) return false;
-    if (how === 'stack') return true;
-    return auto || how === 'auto' ? anchored() : layers.some((l) => l.sheet === tapped);
-  }
   // The stacked sheets as they show, bottom first, and those showing again in their place (restack), whose close is
-  // no leaving.
+  // no leaving. shownModal: whether each showed modal.
   let shown = [];
+  const shownModal = new WeakMap();
   const moving = new Set();
   // A sheet out of the stack loses its strip once it has closed.
   const unstrip = (sheet) => {
@@ -86,8 +70,9 @@
     sheet.style.removeProperty('--depth');
     sheet.style.removeProperty('--below');
   };
-  // Each sheet shows at its topmost layer: from the first one out of that order, each shows again, in order, its
-  // scroll kept. A non-modal sheet stacks by its --layer (sheets.css .reader-sheet). Each one beneath the top is a peek
+  // Each sheet shows at its topmost layer: from the first one out of that order, or shown the other way, each shows
+  // again, in order, its scroll kept. A non-modal sheet stacks by its --layer (sheets.css .reader-sheet); over a modal
+  // one it shows modal, else it would lie under it, out of reach. Each one beneath the top is a peek
   // strip (data-under, --depth its count from the top), and each one over another stands below the strips (data-over,
   // --below the count beneath it). Each modal one's backdrop dims what is beneath it.
   function restack() {
@@ -98,17 +83,21 @@
       else unstrip(sheet);
     }
     shown = shown.filter((sheet) => order.includes(sheet));
+    const modals = order.map((sheet) => layers.find((l) => l.sheet === sheet && !l.page).modal);
+    for (let i = 1; i < modals.length; i++) modals[i] ||= modals[i - 1];
     let kept = -1;
     let from = order.length;
     for (const [i, sheet] of order.entries()) {
       const at = shown.indexOf(sheet);
-      if (at <= kept || !sheet.open) { from = i; break; }
+      if (at <= kept || !sheet.open || shownModal.get(sheet) !== modals[i]) { from = i; break; }
       kept = at;
     }
-    for (const sheet of order.slice(from)) {
+    for (const [i, sheet] of order.entries()) {
+      if (i < from) continue;
       const scrolled = [sheet, ...sheet.querySelectorAll('*')].filter((el) => el.scrollTop).map((el) => [el, el.scrollTop]);
       if (sheet.open) { moving.add(sheet); sheet.close(); moving.delete(sheet); }
-      if (layers.find((l) => l.sheet === sheet && !l.page).modal) sheet.showModal(); else sheet.show();
+      if (modals[i]) sheet.showModal(); else sheet.show();
+      shownModal.set(sheet, modals[i]);
       for (const [el, top] of scrolled) el.scrollTop = top;
     }
     // A centred modal on top of the pane's sheets lies over the pane without joining its strips: the sheets beneath it
@@ -184,19 +173,14 @@
       ev.preventDefault();
       shutTop();
     }, true);
-    // A click in the stack outside the top sheet's box, on a sheet beneath (its strip), closes the sheets above that
-    // one; any other click is where the next sheet opens from.
+    // A click in the stack outside the top sheet's box, on a sheet beneath (its strip), closes the sheets above that one.
     document.addEventListener('click', (ev) => {
-      const inStack = layers.findLast((l) => l.sheet.contains(ev.target))?.sheet ?? null;
-      const strip = inStack && outsideBox(ev, layers.at(-1).sheet) && !document.querySelector(':popover-open')
+      const strip = layers.some((l) => l.sheet.contains(ev.target)) && outsideBox(ev, layers.at(-1).sheet) && !document.querySelector(':popover-open')
         && openSheets().slice(0, -1).reverse().find((sheet) => !outsideBox(ev, sheet));
-      if (strip) {
-        ev.preventDefault();
-        ev.stopPropagation();
-        closeDownTo(strip);
-        return;
-      }
-      tapped = inStack;
+      if (!strip) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      closeDownTo(strip);
     }, true);
   }
   // The layer at, out of the stack.
@@ -220,8 +204,8 @@
     returnTo(was);
   }
   // A page the sheet shows over the one it showed: a layer of its own, the sheet on top.
-  function pushPage(sheet, { auto = false } = {}) {
-    layers.push({ sheet, page: true, auto: auto || how === 'auto' });
+  function pushPage(sheet) {
+    layers.push({ sheet, page: true, auto: false });
     restack();
   }
   // The sheet's top page out of the stack; the sheet shows the page beneath (its caller's part).
@@ -248,29 +232,24 @@
       done();
     });
   }
-  // The one way a sheet opens. Stacking (opensOver), one that isn't open yet shows (modal unless said otherwise) on top
-  // of every open sheet, with its body and every scroller inside it at the top, and one already in the stack moves to
-  // the top, the sheets above it staying open beneath it. Replacing, every other sheet closes and the sheet's own pages go: one already
-  // open stays as it is, any other opens alone. One on its way out is left as it is.
-  // auto: an auto-open, as within opening('auto'). A sheet opened again by hand is the owner's from then on.
-  // centred: a modal centred on the page from 900px up (sheets.css), over the pane rather than in it: there it opens over
-  // the sheets as they are, with no strip for them; on a phone it is a sheet like any other.
+  // The one way a sheet opens. One that isn't open yet shows (modal unless said otherwise) on top of every open sheet,
+  // with its body and every scroller inside it at the top; one already in the stack moves to the top, the sheets above it
+  // staying open beneath it. One on its way out is left as it is.
+  // auto: the board opens it by itself, which it does only while the owner has nothing open. A sheet opened again by hand
+  // is the owner's from then on.
+  // centred: a modal centred on the page from 900px up (sheets.css), over the pane rather than in it: there the sheets
+  // beneath it show no strip for it; on a phone it is a sheet like any other.
   function openSheet(sheet, { modal = true, auto = false, centred = false } = {}) {
-    auto ||= how === 'auto';
-    centred &&= globalThis.matchMedia('(min-width: 900px)').matches;
     // A sheet taken off the page just now is in the stack until its close event, and can't show again.
     for (let at = layers.length - 1; at >= 0; at--) if (layers[at].sheet.isConnected === false) unstack(at);
-    const over = opensOver({ auto }) || (centred && layers.length > 0);
+    if (auto && anchored()) return;
+    centred &&= globalThis.matchMedia('(min-width: 900px)').matches;
     const own = () => layers.find((l) => l.sheet === sheet && !l.page);
     if (sheet.open && !own()) return;
-    if (!over) {
-      closeDownTo(own() ? sheet : null);
-      for (const other of openSheets()) if (other !== sheet) dismiss(other);
-      for (let at = layers.length - 1; at >= 0; at--) if (layers[at].sheet === sheet && layers[at].page) unstack(at);
-    }
+    // A sheet takes the place of what opened by itself.
+    if (sheet.matches('.reader-sheet')) for (const l of layers.filter((x) => x.auto && x.sheet !== sheet)) dismiss(l.sheet);
     if (own()) {
-      if (over) raise(sheet);
-      else closeDownTo(sheet);
+      raise(sheet);
       own().auto &&= auto;
       restack();
       return;
@@ -446,6 +425,6 @@
   }
 
   Object.assign(globalThis.BoardUI, {
-    onBackdrop, outsideBox, sheetHead, makeSheet, closeSheet, openSheet, focusIn, paneShows, focusLeftPane, pushPage, popPage, isTopSheet, openSheets, anchored, opening, opensOver, tappedIn, cutClose, swipeToDismiss, swipeVerdict,
+    onBackdrop, outsideBox, sheetHead, makeSheet, closeSheet, openSheet, focusIn, paneShows, focusLeftPane, pushPage, popPage, isTopSheet, openSheets, anchored, owned, cutClose, swipeToDismiss, swipeVerdict,
   });
 })();

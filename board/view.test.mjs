@@ -9294,8 +9294,8 @@ test("a question link tapped in the reader, in a card's notes or a page it frame
   }
 });
 
-// docs/adr/2026-11-24-0300-a-sheet-stacks-only-from-a-tap-inside-another.md
-test("notes or a log opened from the board while the reader is open replace what it shows; a question link on the board replaces the reader, and a push's stacks over it", async () => {
+// docs/adr/2026-12-25-0241-sheets-stack-and-only-a-sheet-replaces-one-that-opened-by-itself.md
+test("a log or a question opened from the board stacks over the owner's notes, a view already in the reader comes to its top, and the owner's view replaces notes a card opened", async () => {
   for (const width of [390, 1280]) {
     const r = readerOnDom('plain log text', { width, topics: [openQuestion('q1', 'item:w/A1')], notes: { 'w/A1': '# The plan\n\nBuild it.' } });
     await drain(() => r.view.B.state.notesCache.size === 1, "the card's notes load");
@@ -9305,25 +9305,30 @@ test("notes or a log opened from the board while the reader is open replace what
     await r.settle();
     r.tap(r.root.querySelector('a[href="log.html?file=builder-A1-1.log"]'));
     await r.settle();
-    assert.deepEqual([r.inSheet('#readerTitle').textContent, r.sheet().querySelectorAll('.reader-body').length, BoardUI.openSheets().length], ['log', 1, 1], `${width}: the log took the notes' place, with no page beneath`);
-    r.page.fire(r.sheet(), 'click', { target: r.inSheet('[data-reader="close"]') });
-    r.page.runTimers();
-    assert.equal(r.sheet().open, false, 'its ✕ closes the sheet: nothing was beneath');
+    const bodies = () => r.sheet().querySelectorAll('.reader-body').length;
+    const close = async (el, button) => { r.page.fire(el, 'click', { target: el.querySelector(button) }); r.page.runTimers(); await r.settle(); };
+    assert.deepEqual([r.inSheet('#readerTitle').textContent, bodies()], ['log', 2], `${width}: the log opened over the notes`);
 
-    // The owner's notes, then a push for the card's question: it stacks on them, and closing it returns to them.
+    // The notes again: they come to the top, with no second copy.
     r.tap(r.root.querySelector('a[href="notes.html?item=w%2FA1"]'));
     await r.settle();
-    BoardUI.opening('auto', () => r.view.B.focusQuestion('q1'));
-    assert.deepEqual([questions.open, BoardUI.isTopSheet(questions), r.sheet().open, BoardUI.anchored()], [true, true, true, true], `${width}: the push stacked on the owner's notes`);
-    r.page.fire(questions, 'click', { target: questions.querySelector('[data-qs="close"]') });
-    r.page.runTimers();
-    assert.deepEqual([questions.open, BoardUI.isTopSheet(r.sheet())], [false, true]);
+    assert.deepEqual([r.sheet().querySelector('.reader-ref').textContent.endsWith(' notes'), bodies()], [true, 2], `${width}: the notes moved above the log`);
+    await close(r.sheet(), '[data-reader="close"]');
+    assert.deepEqual([r.inSheet('#readerTitle').textContent, bodies(), r.sheet().open], ['log', 1, true], `${width}: its ✕ shows the log`);
 
-    // The same question opened from the board, by hand, replaces the notes.
-    r.tap(r.root);
     r.view.B.focusQuestion('q1');
-    r.page.runTimers();
-    assert.deepEqual([questions.open, r.sheet().open, BoardUI.openSheets().length], [true, false, 1], `${width}: the board's question link closed the notes`);
+    assert.deepEqual([questions.open, BoardUI.isTopSheet(questions), r.sheet().open], [true, true, true], `${width}: the question stacked on the reader`);
+    await close(questions, '[data-qs="close"]');
+    assert.deepEqual([questions.open, BoardUI.isTopSheet(r.sheet())], [false, true]);
+    await close(r.sheet(), '[data-reader="close"]');
+    assert.equal(r.sheet().open, false);
+
+    // Notes a card opened by itself give way to what the owner opens.
+    r.view.B.followCardNotes('w/A1');
+    await r.settle();
+    r.tap(r.root.querySelector('a[href="log.html?file=builder-A1-1.log"]'));
+    await r.settle();
+    assert.deepEqual([r.inSheet('#readerTitle').textContent, bodies(), BoardUI.anchored()], ['log', 1, true], `${width}: the log took the auto notes' place, with no page beneath`);
     r.view.unmount();
   }
 });
@@ -9928,8 +9933,8 @@ test("focusQuestion waits for the board, then opens a card's question or topic o
   wide.view.unmount();
 });
 
-// docs/adr/2026-11-12-2359-a-topic-in-the-questions-pane-closes-the-overlays-over-it.md
-test('a questions URL closes the reader sheet over the pane for the questions sheet, a prototype in it included', async () => {
+// docs/adr/2026-12-25-0241-sheets-stack-and-only-a-sheet-replaces-one-that-opened-by-itself.md
+test('a questions URL stacks the questions sheet over the reader sheet, a prototype in it included', async () => {
   const r = readerOnDom('plain log text', { width: 1280, topics: [openQuestion('q1', 'item:w/T1'), openQuestion('q2', 'item:w/P1')] });
   await r.settle();
   const link = r.root.querySelector('a[href="log.html?file=builder-A1-1.log"]');
@@ -9938,12 +9943,14 @@ test('a questions URL closes the reader sheet over the pane for the questions sh
   assert.equal(r.sheet().open, true);
   r.view.B.focusQuestion('q1');
   r.page.runTimers();
-  assert.deepEqual([r.sheet().open, r.root.querySelector('#questionsSheet').open], [false, true], 'a questions URL closes the reader');
+  const questions = r.root.querySelector('#questionsSheet');
+  const { BoardUI } = r.page.win;
+  assert.deepEqual([r.sheet().open, questions.open, BoardUI.isTopSheet(questions)], [true, true, true], 'the reader stays beneath');
   r.view.B.openPage('https://mac.ts.net/board-a/prototype-x2.html?q=q2');
-  assert.equal(r.sheet().open, true);
+  assert.equal(BoardUI.isTopSheet(r.sheet()), true);
   r.view.B.focusQuestion('q2');
   r.page.runTimers();
-  assert.deepEqual([r.sheet().open, r.sheet().querySelector('iframe.reader-frame')], [false, null], 'and the prototype in it');
+  assert.deepEqual([r.sheet().open, BoardUI.isTopSheet(questions), r.sheet().querySelector('iframe.reader-frame') !== null], [true, true, true], 'and the prototype in it');
   r.view.unmount();
 });
 
@@ -10567,7 +10574,6 @@ test("a prototype or a visual opened from the questions sheet stacks on it, with
     assert.deepEqual(moves, [], `${width}: the questions sheet alone has no entry`);
     // The question's View prototypes, tapped in the questions sheet, which the shell hands to the board's reader sheet
     // (shell.js go).
-    b.page.win.BoardUI.tappedIn(questions);
     b.view.B.openPage(proto);
     assert.deepEqual([questions.open, reader.open, top(reader), reader.modal, questions.modal], [true, true, true, width < 900, width < 900], `${width}: the prototype stacks on the questions sheet, which stays open`);
     assert.deepEqual(moves, [], 'the stacked layer makes no entry');
@@ -12057,8 +12063,7 @@ test("a board left with sheets open reopens them in stack order when it mounts a
   await r.settle();
   r.tap(r.root.querySelector('a[href="log.html?file=builder-A1-1.log"]'));
   await r.settle();
-  // A question link tapped in the reader stacks its sheet on it.
-  r.page.win.BoardUI.tappedIn(r.sheet());
+  // A question opened over the reader stacks on it.
   r.view.B.openQuestionsSheet('item:w/A1');
   await r.settle();
   const remount = async (board) => {

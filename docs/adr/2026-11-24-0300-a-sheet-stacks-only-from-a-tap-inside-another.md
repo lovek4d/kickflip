@@ -2,6 +2,8 @@
 
 Amends [a sheet opened from another stacks on it](2026-11-17-0306-a-sheet-opened-from-another-stacks-on-it.md), where any sheet opened while another was open stacked on it, whatever opened it: a tap on the board behind the desktop reader pane, a card's button, a push. The owner: "modals should only stack if opened from another modal, but should retain their non-auto opened status", and "if the root modal was auto opened, and then the stack above it closes back down, the root should return to auto dismiss logic".
 
+Amended by [sheets stack, and only a sheet replaces one that opened by itself](2026-12-25-0241-sheets-stack-and-only-a-sheet-replaces-one-that-opened-by-itself.md): whatever the owner opens stacks, wherever the tap was, so the one-root rule, `BoardUI.opening` and `BoardUI.tappedIn` are gone, and an auto-open does nothing over the owner's sheet.
+
 The stack is still the `layers` list in `ui.js`, and it alone decides how an open lands (`BoardUI.opensOver`):
 
 - **From a tap inside a sheet of the stack, a sheet stacks on the top one.** `ui.js` notes where the owner's last click landed, in a capture listener on the document; a page framed in the reader reports its own taps (`BoardUI.tappedIn`).

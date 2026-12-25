@@ -475,7 +475,7 @@ for (const width of [1000, 390]) {
       await p.run(`(() => {
         window.under = BoardUI.makeSheet({ id: 'under', labelledBy: 'underTitle', html: '<h2 id="underTitle">Under</h2>' });
         down = true;
-        BoardUI.opening('stack', () => AppShell.open('/orch/settings.html'));
+        AppShell.open('/orch/settings.html');
       })()`);
       await p.when(`document.querySelector('.copy-note') && document.querySelector('[data-perm]')`, 'the copy draws, read only');
       await p.run(`board = document.querySelector('.view-board'); modal = document.querySelector('#boardSettingsModal'); entries = history.length; beat(5000)`);
