@@ -44,13 +44,13 @@ test('builder resume on a Done task moves it straight to In Progress on a fresh 
   const landedSha = itemOf().landed_sha;
 
   const r = await ok('builder', 'resume', 'w/A1', '--text', 'Handle the empty list too');
-  assert.equal(r.out, 'A1: reopened, the board starts a new builder on a new branch\n');
+  assert.equal(r.out, 'A1: back In Progress, the board starts a new builder on a branch of its own\n');
   const item = itemOf();
   assert.deepEqual([item.lane, item.reworks, item.rework_run.text], ['progress', 2, 'Handle the empty list too']);
   assert.equal(typeof item.reopened_at, 'string');
   const moves = threadOf().filter((m) => m.kind === 'move').map((m) => m.text);
-  assert.equal(moves.at(-1), 'Moved to In Progress: reopened, its builder starts on a new branch');
-  assert.equal(moves.includes('Moved to In Review: reopened, its builder starts on a new branch'), false);
+  assert.equal(moves.at(-1), 'Moved to In Progress: its check failed or more was asked, so a new builder starts on a new branch');
+  assert.equal(moves.some((m) => m.startsWith('Moved to In Review')), false);
   assert.equal(threadOf().some((m) => m.text === 'Passed to the builder: Handle the empty list too'), true);
   const rec = record();
   assert.deepEqual([rec.dispatched, rec.done, rec.session], ['hub', undefined, undefined]);
@@ -63,7 +63,7 @@ test('builder resume on a Done task moves it straight to In Progress on a fresh 
   const launch = async (args) => { prompt = args.prompt; return { pid: process.pid, sessionId: 's2', log: 's2.log' }; };
   releaseLaunch(site('orch'), 'w/A1');
   await launchRun(site('orch'), /** @type {any} */ ({ key: 'w/A1', kind: 'claude', model: rec.model }), { launch });
-  assert.match(prompt, /was Done and is reopened for more work/);
+  assert.match(prompt, /This task's earlier build is in main already and it goes back for more work/);
   assert.match(prompt, /Handle the empty list too/);
 
   await ok('builder', 'start', 'w/A1');
@@ -123,20 +123,6 @@ for (const from of ['done', 'review']) {
     assert.equal(itemOf().rework_run.text, 'Rename the flag', 'the next start still has the words');
   });
 }
-
-test("builder resume on a Done task whose old worktree holds uncommitted work refuses, changing nothing", async (t) => {
-  onHome(t);
-  const repo = scratchRepo();
-  await landedA1(repo);
-  const tree = record().worktree.path;
-  if (!fs.existsSync(tree)) git(repo, 'worktree', 'add', '--quiet', '-b', record().worktree.branch, tree, 'main');
-  fs.writeFileSync(`${tree}/left.txt`, 'work\n');
-  const before = fs.readFileSync(waveFile(), 'utf8');
-  const r = await onOrch('builder', 'resume', 'w/A1', '--text', 'x');
-  assert.equal(r.code, 1);
-  assert.match(r.err, /worktree .* holds 1 changed file; land or remove it first/);
-  assert.equal(fs.readFileSync(waveFile(), 'utf8'), before);
-});
 
 test('a finish after a rework pushes to no PR that already merged', async (t) => {
   onHome(t);

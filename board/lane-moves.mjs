@@ -26,7 +26,7 @@ export async function reopenItem(site, key, why, ctx) {
   // A landed card its owner step, release or Next holds in In Review is stored in Done.
   if (item.lane !== 'done' || card.lane !== 'done') fail(`${name} is ${LANES[card.lane]}, not Done, so there is nothing to reopen`);
   // Such a card reads Done whatever its reopened_at says (domain.mjs workItem's neverLanded).
-  if (card.prs.length && card.prs.every((p) => p.status === 'closed')) fail(`every PR of ${name} closed unmerged, so it can't reopen; file the work as a new task`);
+  if (card.prs.length && card.prs.every((p) => p.status === 'closed')) fail(`every PR of ${name} closed unmerged, so it can't reopen; send it back to a builder with builder resume`);
   await moveCard(site, key, 'review', `reopened, ${reason}`);
   await reopenCardTicket(site, key, ctx);
 }

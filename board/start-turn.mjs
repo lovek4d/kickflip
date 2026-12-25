@@ -102,7 +102,8 @@ const neverRan = (record) => dispatched(record) && builds(record) && record.labe
 async function endResume(site, key) {
   const { source } = await loadItem(site, key);
   const at = new Date().toISOString();
-  let ended = false;
+  // The words that wait for the card's land or last run to end (resume.mjs) are a resume to come too.
+  let ended = await editItem(site, key, (item) => Boolean(item.resume_waits) && delete item.resume_waits);
   for (const file of await builderFiles(source.dir, parseKey(key).id)) {
     if (!(await readRecord(file))?.rerun) continue;
     await editRecord(file, (record) => {

@@ -166,6 +166,9 @@ export interface OwnerWait {
   to?: string;
 }
 
+// A builder resume's words, the orchestrator's summary of them with it.
+export interface ResumeWords { at: string; text: string; summary?: string }
+
 // A card in an item file's items[] (cards.mjs loadItemFile, setItem, addItem).
 export interface Item {
   id: string;
@@ -254,8 +257,15 @@ export interface Item {
   split_into?: string[];
   // How many times a landed card reopened, counting its first round, which names its next branch (lane-of.mjs countRework).
   reworks?: number;
-  // The builder resume that restarted a reopened card's work, its words in the build's brief, until Done (rework.mjs).
-  rework_run?: { at: string; text: string };
+  // The builder resume that started a new build, its words in the build's brief, until Done (rework.mjs restartBuild).
+  // after: what the build before came to, null for one that never landed. work: how what its worktree held that never
+  // landed was taken in (carry-work.mjs).
+  rework_run?: { at: string; text: string; after?: 'landed' | 'closed' | null; work?: 'carried' | 'conflicts' | 'left' };
+  // The words of builder resumes that wait for the card's land or last run to end, oldest first, and why the last try to
+  // take them up was refused (resume.mjs resumeWaiting).
+  resume_waits?: { said: ResumeWords[]; failed?: string };
+  // The PRs that had all closed unmerged when a new build started, which its lane no longer reads from.
+  closed_prs?: unknown[];
   review_since?: string;
   // When a PR or a pushed branch was last handed over (cards.mjs changeItem): a build verified before it went to review.
   handed_over_at?: string;
@@ -530,7 +540,7 @@ export interface RunRecord {
   // taken: its resume is under way (build-resume.mjs resumePaused).
   pause?: { cause?: string; words?: string; at?: string; by?: string; until?: string; paused?: string; phase?: string; taken?: boolean; failed?: { at: string; error: string } };
   stopped?: { run: string; at: string };
-  // pr: the open PR an In Review task's build resumes on (resume.mjs reworkInReview). taken: what came off the record as
+  // pr: the open PR an In Review task's build resumes on (resume.mjs goOn). taken: what came off the record as
   // its resume began, while that is under way (build-resume.mjs takeRerun). summary: the orchestrator's of its words.
   // failed: its last try's failure, and when it first failed. waits_on: the pid of the earlier run it waits on (earlier-run.mjs).
   rerun?: { at: string; from: string; text: string; summary?: string; hit?: LandHit; pr?: number; failed?: { at: string; error: string }; waits_on?: number; taken?: Pick<RunRecord, 'done' | 'handed_back' | 'label' | 'stopped'> };

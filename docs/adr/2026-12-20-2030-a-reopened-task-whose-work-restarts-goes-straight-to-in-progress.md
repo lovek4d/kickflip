@@ -2,6 +2,10 @@
 
 Status: accepted, 2026-12-20 (lovek4d/kickflip#1779)
 
+Amended by [builder resume takes any task In Review or Done back](2026-12-25-0245-builder-resume-takes-any-task-in-review-or-done-back.md):
+an In Review task whose build landed restarts with no reopening, work left in the old worktree is taken up instead of
+refusing, and `restartReopened` is now `restartBuild`.
+
 Amends:
 
 - [every lane move but into Done and out of Todo is the orchestrator's](2026-12-18-1652-every-lane-move-but-into-done-and-out-of-todo-is-the-orchestrators.md),

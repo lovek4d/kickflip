@@ -17,7 +17,7 @@ const takeover = { pr: 9, news: ['Rename it'], lines: ['love: go'] };
 const briefsOf = (tools) => {
   const c = { ...card, tools };
   return [
-    ['builder', 'builder', builderBrief({ ...c, takeover, rework: 'Make it blue' })],
+    ['builder', 'builder', builderBrief({ ...c, takeover, rework: { text: 'Make it blue', after: 'landed', work: 'carried' } })],
     ['fix run', 'builder', builderBrief({ ...c, fix: { pr: 9, failing: ['lint'] } })],
     ['lander', 'builder', landerBrief({ ...c, why: 'a conflict', resumed: true, answers: [{ ask: 'ask1', question: 'Keep it?', answer: 'Yes' }] })],
     ['rebase run', 'builder', rebaseBrief({ ...c, pr: 9 })],

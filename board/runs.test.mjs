@@ -266,15 +266,15 @@ test('the lander command takes a land in any state whose commands name it, and r
   await assert.rejects(runs.restartLander(unverified.site, 't/R1'), /has no verified build to land: send it back with builder resume/);
 });
 
-test('builder resume takes a land in any state whose commands name it, on a build that closed unmarked too, and refuses a running one', async () => {
+test('builder resume takes a land in any state whose commands name it, on a build that closed unmarked too, and keeps its words for a running one', async () => {
   for (const land of [{ state: 'verified' }, { state: 'failed', reason: 'tests failed' }, { state: 'unpushed', base: 'main', error: 'no route' }]) {
     const b = landedOn(land, { handed_back: undefined });
     assert.deepEqual(await builderResume(b.site, 't/R1', 'Fix the header'), { running: false });
     assert.deepEqual([b.land().state, b.land().from, b.record().rerun.text], ['fixing', 'orchestrator', 'Fix the header'], land.state);
   }
   const running = landedOn({ state: 'landing', run: { pid: process.pid } });
-  await assert.rejects(builderResume(running.site, 't/R1', 'Fix the header'), /is landing: stop it with land stop first, or wait for it/);
-  assert.equal(running.record().rerun, undefined);
+  assert.deepEqual(await builderResume(running.site, 't/R1', 'Fix the header'), { running: false, waits: 'land' });
+  assert.deepEqual([running.land().state, running.record().rerun], ['landing', undefined]);
 });
 
 test("an unpushed land whose lander exits twice reads failed with what kept it from origin", async () => {

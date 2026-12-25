@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fakeGh, calls } from '../shared/fake-gh.mjs';
 import { rerunBrief } from './headless.mjs';
 import * as store from './store.mjs';
-import { boardWith, home, at, site, write, read, commit, boardWorktree as worktree, launched, record, itemOf, threadOf, remoteBoard, onHome, newsOf } from './board-fixture.mjs';
+import { boardWith, home, at, site, write, read, commit, git, boardWorktree as worktree, launched, record, itemOf, threadOf, remoteBoard, onHome, newsOf } from './board-fixture.mjs';
 
 const recordFile = () => at('waves', 'w', 'agents', 'A1.json');
 const setA1 = (fields) => { const file = at('waves', 'w', 'wave.json'); const w = read(file); Object.assign(w.items.find((i) => i.id === 'A1'), fields); write(file, w); };
@@ -63,18 +63,15 @@ test("a resumed build's brief says its finish pushes to its open PR", () => {
   assert.match(brief, /Rename it$/);
 });
 
-test('builder resume refuses an In Review task whose PR merged or whose worktree is gone, saying why', async () => {
+test("builder resume on an In Review task with an open PR makes its worktree again when it is gone, on the PR's branch", async (t) => {
+  onHome(t);
   const { b } = onGitHub();
-  inReview({ prs: [{ number: 100, merged_at: new Date().toISOString() }] });
-  assert.match((await b('builder', 'resume', 'w/A1', '--text', 'x')).err, /A1's PR #100 is merged, so builder resume has no open PR to push to; file the rework as a new task/);
+  const clone = path.join(home, 'clone');
+  git(clone, 'branch', 'me/orch/a1', 'main');
   inReview({ prs: [{ number: 100 }] });
-  write(recordFile(), { ...record(), worktree: { path: path.join(home, 'gone'), branch: 'me/orch/a1', repo: path.join(home, 'clone') } });
-  assert.match((await b('builder', 'resume', 'w/A1', '--text', 'x')).err, /A1's worktree .*gone is gone, so its builder can't resume there/);
-  assert.equal(itemOf().lane, 'review', 'a refusal moves nothing');
-});
-
-test("builder resume refuses a landed task its owner step holds in In Review, which isn't Done", async () => {
-  inReview();
-  setA1({ lane: 'done', owner_step: 'Run the migration', closed_at: new Date().toISOString() });
-  assert.match((await boardWith(['--site', 'orch', 'builder', 'resume', 'w/A1', '--text', 'x'])).err, /builder resume takes a task In Progress or In Review; A1 is in done/);
+  const r = await b('builder', 'resume', 'w/A1', '--text', 'Rename the button');
+  assert.equal(r.code, 0, r.err);
+  assert.equal(r.out, 'A1: the board resumes its builder in its own session\n');
+  assert.equal(git(worktree(), 'symbolic-ref', '--short', 'HEAD'), 'me/orch/a1');
+  assert.deepEqual([itemOf().lane, record().rerun.pr, record().worktree.path], ['progress', 100, worktree()]);
 });

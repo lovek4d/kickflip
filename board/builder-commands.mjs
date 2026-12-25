@@ -187,8 +187,8 @@ export const BUILDER_COMMANDS = {
     run: (site, [key]) => store.pickBuilder(site, key),
   },
   'builder resume': {
-    says: "Sends words to the task's builder: a running one reads them at its next command; one handed back, or In Review on an open PR, with nothing landed or waiting for its Merge, goes back In Progress and resumes its own session with them and later news, or, with no session to resume (a Codex build), a new builder of the kind builder pick names starts in its worktree with them in its brief. On a Done task, or a reopened one nothing has built since, it reopens it and a new builder starts on a new branch with them in its brief. Refuses an unreopened task whose build landed or merged, or a worktree that is gone or holds unlanded work.",
-    more: 'A running builder prints them as "New on <key> while you build: …" on its next progress, call, ask or asks --wait, by its hook or in its done\'s refusal; a board test it runs stops for them, with no result. The thread reads "Passed to the builder: <summary>". A build resumed from In Review is In Progress until its done pushes to its PR or lands, and an In Review task with no open PR stops waiting for the owner\'s Done or Merge. Refuses one landing. Owner messages and item notes reach a running builder as news by themselves.',
+    says: "Sends words to the task's builder: a running one reads them at its next command; any other task In Progress, In Review or Done goes back In Progress with a builder, for any reason. One that hasn't landed goes on in its own session and worktree, or, with no session to resume (a Codex build), with a new builder there. One that landed, or whose every PR closed unmerged, gets a new builder on a new branch, which takes up any work the last worktree holds that never landed. One landing keeps the words until the land ends, landed or failed.",
+    more: 'A running builder prints them as "New on <key> while you build: …" on its next progress, call, ask or asks --wait, by its hook or in its done\'s refusal; a board test it runs stops for them, with no result. The thread reads "Passed to the builder: <summary>", or "Goes to a builder once its land ends: <summary>"; more words sent meanwhile join them, and agent stop takes them off. A worktree that is gone is made again on its branch, or from the base when that is gone too. The task stops waiting for the owner\'s Done, Merge or check until the build lands or pushes again, and keeps its owner step. Refuses a blocked task and one in Todo. Owner messages and item notes reach a running builder as news by themselves.',
     args: [KEY],
     flags: {
       text: words('the words, whole', { more: 'Optional with --quote.' }),
@@ -200,8 +200,9 @@ export const BUILDER_COMMANDS = {
     run: async (site, [key], f, options) => {
       const refs = refsWith(f, [f.text, f.summary]);
       const filled = (said) => (said === undefined ? undefined : fillRefs(said, refs));
-      const { running, restarted, anew } = await (await import('./resume.mjs')).builderResume(site, key, filled(f.text), { quote: f.quote, summary: filled(f.summary) }, options);
-      const did = restarted ? 'reopened, the board starts a new builder on a new branch'
+      const { running, restarted, carried, anew, waits } = await (await import('./resume.mjs')).builderResume(site, key, filled(f.text), { quote: f.quote, summary: filled(f.summary) }, options);
+      const did = waits ? `${waits === 'land' ? 'it is landing' : 'its last run is still going'}, so the board keeps your words and starts its builder with them once that ends`
+        : restarted ? `back In Progress, the board starts a new builder ${carried ? 'on the work that never landed' : 'on a branch of its own'}`
         : running ? 'passed to its running builder, which reads it at its next command'
           : anew ? 'its build has no session to resume, so the board starts a new builder in its worktree' : 'the board resumes its builder in its own session';
       return { lines: [`${await card(site, key)}: ${did}`] };

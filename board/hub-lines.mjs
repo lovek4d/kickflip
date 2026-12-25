@@ -21,6 +21,8 @@ export const MESSAGE_LIMIT = 2000;
 const say = (prefix, free, suffix = '') => prefix + String(free ?? '').split(os.homedir()).join('~').trim() + suffix;
 // A kind whose words are lead and then one input whole, which is also its detail.
 const led = (lead, input) => ({ lead, detail: (inputs) => inputs[input], text: (inputs) => say(lead, inputs[input]) });
+// A builder resume's words after lead: their summary over the whole of them.
+const told = (lead) => ({ tone: 'orange', mark: BUILD, ...led(lead, 'text'), more: ({ summary }) => Boolean(summary), text: ({ text, summary }) => say(lead, summary ?? text) });
 // [A failure's line says why, with the whole error folded under it](../docs/adr/2026-12-24-1000-a-failures-line-says-why-with-the-whole-error-folded.md)
 // A fault's words from its error, inputs[input]: head, fixed words or a function of the inputs, then the error's first
 // line, its reason. The whole error, inputs.whole or else inputs[input], is its detail, folded when it says more than that line.
@@ -301,7 +303,10 @@ export const HUB_LINES = {
   // docs/adr/2026-11-16-0007-builder-resume-updates-a-running-builder-or-resumes-a-handed-back-one.md: the orchestrator's
   // builder resume, to a running builder (told), its summary over the whole message, or a handed-back one the board
   // resumed (rerun).
-  'builder-told': { tone: 'orange', mark: BUILD, ...led('Passed to the builder: ', 'text'), more: ({ summary }) => Boolean(summary), text: ({ text, summary }) => say('Passed to the builder: ', summary ?? text) },
+  'builder-told': told('Passed to the builder: '),
+  // [Builder resume takes any task In Review or Done back](../docs/adr/2026-12-25-0245-builder-resume-takes-any-task-in-review-or-done-back.md)
+  'resume-after-land': told('Goes to a builder once its land ends: '),
+  'resume-after-run': told('Goes to a builder once its last run ends: '),
   'builder-rerun': { tone: 'orange', mark: BUILD, ...led('Resumed: ', 'text'), text: (inputs) => say('Resumed: ', resumedWhy(inputs)) },
   // docs/adr/2026-11-15-0040-a-cold-resume-past-150k-starts-a-fresh-agent-with-a-handoff.md: cap, in thousands of tokens.
   'fresh-builder': { tone: 'orange', mark: BUILD, text: ({ cap }) => `Fresh builder: its session was over ${cap}k`, longest: { cap: 1000 } },

@@ -61,7 +61,7 @@ test('item reopen refuses a task not in Done, one whose every PR closed unmerged
   await refused(['item', 'reopen', 'w/A1'], /--text/);
   setA1({ prs: [{ repo: 'o/r', number: 100 }] });
   write(path.join(home, '.claude', 'kickflip', 'github-state.json'), { prs: { 'o/r#100': { state: 'CLOSED', isDraft: false, checks: { total: 0, fail: 0, pending: 0, state: 'none' }, reviews: {} } } });
-  await refused(['item', 'reopen', 'w/A1', '--text', 'x'], /every PR of A1 closed unmerged, so it can't reopen; file the work as a new task/);
+  await refused(['item', 'reopen', 'w/A1', '--text', 'x'], /every PR of A1 closed unmerged, so it can't reopen; send it back to a builder with builder resume/);
   setA1({ prs: undefined });
   const r = await boardWith(['--site', 'orch', 'item', 'reopen', 'w/A1', '--text', 'x'], stampEnv('builder', { key: 'w/A1', agent: 'main', label: 'Builder' }));
   assert.equal(r.code, 1);
@@ -156,14 +156,3 @@ test("builder resume takes a verified build back from waiting for the owner's Me
   assert.deepEqual([itemOf().lane, Boolean(itemOf().merge_ready)], ['review', true]);
 });
 
-test('builder resume refuses an In Review task whose build landed, is landing, or whose worktree is gone, and moves nothing', async () => {
-  const resume = ['builder', 'resume', 'w/A1', '--text', 'x'];
-  build({ done: ago(3) });
-  setA1({ lane: 'review', phase: null, landed_sha: 'abc1234', land: { state: 'landed', since: ago(2), sha: 'abc1234' } });
-  await refused(resume, /A1's build landed, so builder resume has nothing to resume; file the rework as a new task/);
-  setA1({ landed_sha: undefined, merge_ready: { branch: 'me/orch/a1', at: ago(2) }, land: { state: 'landing', since: ago(1), run: { pid: process.pid } } });
-  await refused(resume, /A1 is landing: stop it with land stop first, or wait for it/);
-  setA1({ merge_ready: undefined, nothing_landed_at: ago(2), land: { state: 'landed', since: ago(2) } });
-  await refused(resume, /A1's worktree .* is gone, so its builder can't resume there/);
-  assert.equal(record().rerun, undefined);
-});

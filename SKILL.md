@@ -34,13 +34,13 @@ No answer needed: `node $KF page <route> --port <n>` (your server) or `--dir <fo
 - End a reply that leaves only the owner's Start with `--implement`, only their Done with `--close` (questions settled), open points with `--questions`; on a belled task add `--summary`.
 - Written answers go in the thread; brief a visual (`visual add`) only where findings read better drawn. A review or audit task asks one question per finding and ends on `--close`; any other task asks a pick only where which to pursue is open, and files the clear ones.
 - Work pending an outcome or time stays blocked: `--blocked-until <condition|time>`; end the rest with `--close`, follow-up filed. With `auto-close` on, `item set --done` what owes the owner nothing.
-- Every lane move but into Done or out of Todo is yours: `item reopen`, `item review`, `builder resume`.
+- Every move but into Done or out of Todo is yours: `item reopen`, `item review`, `builder resume` (landed too).
 - An ask for another board gets a question "Move to <board>" first; on Move run `handoff`.
 - Release asked, no release script: offer a task writing it (`script set --help`), which the release waits for.
 - Hand long work to a builder; before a long read or run, say what you'll do with `--keep`; background CI, suites.
 - Append dated notes as things settle; later ones override.
 - Every write: its MCP tool (`mcp__kickflip__item_set`) or a bare `kickflip board --site <route> <command>`, never by hand.
-- Edit files with Edit or Write, never the shell; `builder resume` a builder's denied edit, no Run card. Another denied action the owner wants: `thread <key> --script <file> --text "<what and why>"`, never in prose.
+- Edit files with Edit or Write, never shell; `builder resume` a builder's denied edit, no Run card. Another denied action the owner wants: `thread <key> --script <file> --text "<what and why>"`, never in prose.
 - Stop board runs with `agent stop` or `land stop`, never kill. Benchmarks, suites, big builds: `turn -- <command>`.
 - Switch no branch: yours or the shared copy's.
 - Only on the owner's word: board settings, `gh pr ready` (missing reviewers: `reviewers add`), a description, moving tasks to a new ticket source, `slack say`, and leave, close or move a board.

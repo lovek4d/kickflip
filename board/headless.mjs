@@ -207,7 +207,7 @@ export async function launchRun(site, { key, kind = 'claude', model, agent: name
   const cwd = takes.folder({ repo, own, worktree: facts.worktree, onDisk });
   // A build's record holds its provider's kind; every other kind of agent is Claude.
   const provider = ran === kind ? 'claude' : kind;
-  const card = { ...facts, route, tools: adapterOf(provider).tools, base, repo, rules, kind, agent, brief, text, files, asks, task, writes, cwd, onDisk, skill, pr: facts.rebasePR, fix: facts.fixRun, rework: (await loadItem(site, key)).item.rework_run?.text, takeover: await takeoverFacts(site, key) };
+  const card = { ...facts, route, tools: adapterOf(provider).tools, base, repo, rules, kind, agent, brief, text, files, asks, task, writes, cwd, onDisk, skill, pr: facts.rebasePR, fix: facts.fixRun, rework: (await loadItem(site, key)).item.rework_run, takeover: await takeoverFacts(site, key) };
   const said = await takes.prompt(card, site);
   const prompt = handoff
     ? [said, ...handoffLines({ ...handoff, commits: git(cwd, 'log', '--oneline', `${base}..HEAD`).out, stat: git(cwd, 'diff', '--stat', `${base}...HEAD`).out })].join('\n')
@@ -241,7 +241,7 @@ export const resumeBrief = ({ ref, worktree, cleared }) => `The board paused you
 // The words a handed-back builder's own session is resumed with on the orchestrator's builder resume or a failed land:
 // the news since its hand-back (build-resume.mjs takeRerun's lines), what the land hit and the orchestrator's words among them.
 // from: the rerun mark's, land or check for a failed one of the board's, else the orchestrator's; pr: the open PR an In
-// Review task's build resumes on (resume.mjs reworkInReview), which its finish pushes to.
+// Review task's build resumes on (resume.mjs goOn), which its finish pushes to.
 export const rerunBrief = ({ ref, worktree, news, from, pr }) => [
   `${['land', 'check'].includes(from) ? `The board resumes your handed-back build of task ${ref}: its ${from} failed.` : pr ? `The orchestrator resumes your build of task ${ref} on its open PR #${pr} to change it.` : `The orchestrator resumes your handed-back build of task ${ref} to change it.`} Carry on in ${worktree}, on the same branch, following your brief as before: amend your build to what follows, record your calls, and finish with ${resumed('builder done')} again; ${from === 'check' ? 'the board then checks your build again' : `with no new calls it ${pr ? `pushes to PR #${pr} and the task goes back to In Review` : 'lands your build'}`}. Your builder record is open again, so don't run ${resumed('builder start')}. ${notesGoOn()}`,
   ...news,

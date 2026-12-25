@@ -1,5 +1,7 @@
 # A card holds several PRs across repos, each with its own badge and polling
 
+Amended by [builder resume takes any task In Review or Done back](2026-12-25-0245-builder-resume-takes-any-task-in-review-or-done-back.md): a new build on a task whose every PR closed unmerged takes them off it.
+
 The owner, on kickflip.sh #5, which had two draft PRs, lovek4d/kickflip.sh#6 in the board's repo and lovek4d/lovek4d.github.io#1 in another: "where there are multiple draft PRs or multiple PRs in general, I would like for there to be multiple badges as well." A card stored one `pr` number in the board's repo, so only #6 got a badge, polling and merge tracking; the other PR showed only as a thread link.
 
 - **The wave entry stores a list.** `prs: [{repo?, number}]`, in the order they were added; an entry without `repo` is in the board's repo (the board's `github`, else the wave's `repo`). An older entry's `pr: <n>` reads as one PR in the board's repo, and the next `--pr` moves it into the list. Every reader goes through `shared/card-prs.mjs` `cardPRs`.

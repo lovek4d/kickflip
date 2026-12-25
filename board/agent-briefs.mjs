@@ -85,6 +85,19 @@ const takeoverLines = (c, { pr, news, lines, worktree, base }) => [
   ...lines,
 ];
 
+// What the brief of a build that builder resume started says (stored.d.ts rework_run): what became of the last build
+// (after), what your worktree holds of it that never landed (work), and the words.
+const LAST_BUILD = {
+  landed: (base) => `This task's earlier build is in ${base} already and it goes back for more work, so change only what is asked.`,
+  closed: () => "This task's earlier pull requests closed unmerged, and it starts again.",
+};
+const LEFT_WORK = {
+  carried: (base) => `moved onto ${base}: read it first and build on it.`,
+  conflicts: (base) => `which conflicts with ${base}: rebase it onto ${base} first.`,
+  left: (base) => `with a rebase or checkout stopped partway: finish that and bring it up to ${base} first.`,
+};
+const reworkLine = ({ text, after, work }, base) => [LAST_BUILD[after]?.(base), work && `Your worktree holds work of that build that never landed, ${LEFT_WORK[work](base)}`, `What you are started for, read with the notes: ${text}`].filter(Boolean).join(' ');
+
 // The standard brief for a card's headless builder. card: {route, key, ref, title, notes, worktree, base, rules, links}.
 // With fix, {pr, failing: [check name]}, it is the fix run of a PR whose CI is red (docs/adr/2026-11-19-1500-red-ci-on-a-cards-pr-launches-its-builder.md).
 // takeover ({pr?, news, lines}, takeover.mjs takeoverFacts) is the earlier build this one takes the place of.
@@ -111,7 +124,7 @@ export function builderBrief({ route, tools, key, ref, ticket = null, title, not
     ...helperSteps(c, key),
     '',
     notes ? `Spec: the task's notes, ${notes}, all sections, where later sections override earlier ones.` : `The task has no notes file: build from its title, and record what you had to decide as calls.`,
-    ...(rework ? [`This task was Done and is reopened for more work, on a new branch from ${base}: its earlier build is in ${base} already, so change only what these words ask, reading them with the notes: ${rework}`] : []),
+    ...(rework ? [reworkLine(rework, base)] : []),
     ...(takeover ? takeoverLines(c, { ...takeover, worktree, base }) : []),
     `${threadLine(c, key)} Read it with the notes: a message of the owner's is an instruction, and where a later one contradicts the notes, the owner's message wins. What reaches the task while you build (the orchestrator's words, which quote the owner's relevant messages as "Owner, verbatim: …", a new notes section) prints after a command or tool call as "New on ${key} while you build: …": take it in before you hand back. The owner's messages on the thread during your build reach you only that way; the orchestrator relays what belongs in your build.`,
     `In checking, list the deliverables the card asks for (the notes and the thread name them: a table, a before/after timing, a doc, a test) and tick each against evidence in your diff or output. A deliverable you could not produce, such as one that needs a local stack a headless run lacks, is a call "Missing: <deliverable>, <why>", never a quiet gap.`,

@@ -8,6 +8,9 @@ an In Review task with no PR resumes too, unless its build landed; `reworkOnPR` 
 Amended by [a reopened task whose work restarts goes straight to In Progress](2026-12-20-2030-a-reopened-task-whose-work-restarts-goes-straight-to-in-progress.md):
 rework after a land is no longer a new task; it reopens the task and starts a new build.
 
+Amended by [builder resume takes any task In Review or Done back](2026-12-25-0245-builder-resume-takes-any-task-in-review-or-done-back.md):
+a merged or closed PR, or a worktree that is gone, refuses no longer; `reworkInReview` is now `goOn`.
+
 ## Context
 
 [Builder resume updates a running builder or resumes a handed-back one](2026-11-16-0007-builder-resume-updates-a-running-builder-or-resumes-a-handed-back-one.md)

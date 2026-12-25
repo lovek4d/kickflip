@@ -29,7 +29,7 @@ export const rerunRefused = (file, error) => editRecord(file, (record) => { if (
 // resumedWhy). One that isn't running is marked rerun {at, from, text, summary?, hit?, pr?}
 // for the board server to resume (takeRerun), unless a mark already waits, whose resume the news joins, a failure it kept
 // (failed) dropped, since the resume is asked for again; pr is the open
-// PR an In Review task's build resumes on (resume.mjs reworkInReview). A land the card has is then being fixed. A live
+// PR an In Review task's build resumes on (resume.mjs goOn). A land the card has is then being fixed. A live
 // run (liveRun) reads the news itself and is never marked. A failed land's or check's news is its whole refusal, of which
 // the mark and the land keep the first line, for the thread and the card. → whether the build was marked
 // [A rerun mark is written with its words](../docs/adr/2026-12-20-2130-a-rerun-mark-is-written-with-its-words.md)

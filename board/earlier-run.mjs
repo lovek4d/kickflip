@@ -33,9 +33,10 @@ function finishedAt({ done, session }) {
   return Math.max(Date.parse(String(done)),fs.statSync(log).mtimeMs);
 }
 
-// Before the build marked rerun at file resumes: its earlier run, if its process lives, is stopped with everything it
-// started once it has been finished for EXITS_WITHIN. One still writing, or one that a land or hand-back of the card's
-// runs under, is left, and the mark names it (waits_on), which the wait on a resume that lasts says (board-steps.mjs).
+// Before the build marked rerun at file resumes, or a new one takes the closed one's place (resume.mjs): its earlier
+// run, if its process lives, is stopped with everything it started once it has been finished for EXITS_WITHIN. One still
+// writing, or one that a land or hand-back of the card's runs under, is left, and the mark names it (waits_on), which
+// the wait on a resume that lasts says (board-steps.mjs).
 // → whether it may still run, so nothing starts in its place
 /** @param {string} site @param {string} key @param {{file: string, record: import('./stored.d.ts').RunRecord}} build @param {any} io */
 export async function endEarlierRun(site, key, { file, record }, io) {
@@ -57,7 +58,7 @@ export async function endEarlierRun(site, key, { file, record }, io) {
       log('failed', `Its last run is finished and still running, and couldn't be stopped: ${e.message}`);
     }
   }
-  if (record.rerun?.waits_on !== pid) {
+  if (record.rerun && record.rerun.waits_on !== pid) {
     log('left', 'Its last run still runs, so its resume waits for it to end.');
     await editRecord(file, (current) => { if (current.rerun) current.rerun.waits_on = pid; });
     io.stale();

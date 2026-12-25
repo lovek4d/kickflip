@@ -209,6 +209,19 @@ const workWords = (commits, changed, words) => [...(commits ? [`${count(commits,
 // branch ([The worktree module splits into git, lifecycle, test runs, land queue and land](../docs/adr/2026-12-10-1911-the-worktree-module-splits-into-git-lifecycle-test-runs-land-queue-and-land.md)).
 export const testedRef = (branch) => `refs/kickflip/tested/${branch}`;
 
+// The refs that hold what landed on a board's base, from builderRepo's answer: the base here, the branch it lands on and
+// origin's base.
+export const baseRefs = ({ base, lands }) => [`refs/heads/${base}`, `refs/heads/${lands.branch}`, `refs/remotes/origin/${base}`];
+// The work worktree tree ({path, branch, repo}) holds, in words, or '' for none: its branch's commits that none of refs
+// holds, a ref the repo lacks holding nothing, and its uncommitted changes.
+export async function heldWork({ path: dir, branch, repo }, refs) {
+  const known = [];
+  for (const ref of refs) if ((await gitAsync(repo, 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`)).ok) known.push(ref);
+  const commits = Number((await gitAsync(repo, 'rev-list', '--count', `refs/heads/${branch}`, '--not', ...known)).out);
+  const changed = (await gitAsync(dir, 'status', '--porcelain')).out.split('\n').filter(Boolean).length;
+  return workWords(commits, changed, 'never landed');
+}
+
 // A closed card's worktree tree ({path, branch, repo}), removed with its branch and tested ref (land.mjs prepareLand) when it
 // holds no work its card's base lacks: no commits that neither the base here, the branch it lands on (builderRepo's
 // lands) nor origin's base holds (landed counts them as landed, as a PR merged on GitHub has them) and no uncommitted changes. force removes it whatever it holds; --force takes the ignored files
@@ -218,11 +231,7 @@ export async function removeClosedWorktree(tree, { base, lands = { branch: base 
   const { path: dir, branch, repo } = tree;
   if (!await fs.promises.stat(dir).then(() => true, () => false)) return null;
   if (!force) {
-    const refs = [];
-    for (const ref of [`refs/heads/${base}`, `refs/heads/${lands.branch}`, `refs/remotes/origin/${base}`]) if ((await gitAsync(repo, 'rev-parse', '--verify', '--quiet', ref)).ok) refs.push(ref);
-    const commits = landed ? 0 : Number((await gitAsync(repo, 'rev-list', '--count', `refs/heads/${branch}`, '--not', ...refs)).out);
-    const changed = (await gitAsync(dir, 'status', '--porcelain')).out.split('\n').filter(Boolean).length;
-    const work = workWords(commits, changed, 'never landed');
+    const work = await heldWork(tree, landed ? [`refs/heads/${branch}`] : baseRefs({ base, lands }));
     if (work) return work;
   }
   const removed = await gitAsync(repo, 'worktree', 'remove', '--force', dir);
@@ -357,11 +366,33 @@ export async function prWorktree(site, id, branch) {
   const ref = `refs/remotes/origin/${branch}`;
   const fetched = await git(root, 'fetch', '--quiet', '--no-tags', 'origin', `+refs/heads/${branch}:${ref}`);
   if (!fetched.ok) fail(`could not fetch ${branch} from origin: ${fetched.err}`);
+  return onBranch(site, id, root, { branch, ref });
+}
+
+// Card id's worktree on branch: the repo at root's own as it is, else one made from ref, which it tracks.
+async function onBranch(site, id, root, { branch, ref }) {
   const dir = worktreePath(site, id);
   return inTurn(root, async () => {
     await clearCutOffBuilds();
+    // Git holds a branch as checked out in a worktree whose folder is gone until its entry is pruned.
+    await git(root, 'worktree', 'prune');
     if (fs.existsSync(dir)) fail(`${storedPath(dir)} already exists; land or remove it first`);
     const reuse = (await git(root, 'rev-parse', '--verify', '--quiet', `refs/heads/${branch}`)).ok;
     return { ...await buildInto(dir, { id, repo: root, branch, ref, reuse, track: true }), remade: null, reattached: null };
   });
+}
+
+// [Builder resume takes any task In Review or Done back](../docs/adr/2026-12-25-0245-builder-resume-takes-any-task-in-review-or-done-back.md)
+// The worktree of card id, whose own is gone, made again on branch: the repo's own, else origin's on a board whose
+// finish pushes. → makeWorktree's answer, or null when the branch is gone too
+/** @param {string} site @param {string} id @param {{branch: string, repo?: string}} from */
+export async function branchWorktree(site, id, { branch, repo }) {
+  const at = builderRepo(site, { repo, id });
+  const root = path.resolve(at.repo);
+  const ref = `refs/heads/${branch}`;
+  if ((await git(root, 'rev-parse', '--verify', '--quiet', ref)).ok) return onBranch(site, id, root, { branch, ref });
+  if (!at.remote) return null;
+  const listed = await git(root, 'ls-remote', '--heads', 'origin', ref);
+  if (!listed.ok) fail(`could not ask origin for ${branch}: ${listed.err}`);
+  return listed.out ? prWorktree(site, id, branch) : null;
 }

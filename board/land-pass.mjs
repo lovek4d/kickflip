@@ -18,6 +18,7 @@ import { landable } from './landable.mjs';
 import { startLander } from './lander.mjs';
 import { buildNow, fileOf, LANDERS, readLanders, saveRun, trackLaunch } from './run-files.mjs';
 import { ENDED_FIRST } from './launch-attempt.mjs';
+import { resumeWaiting } from './resume.mjs';
 import { openRuns, relaunchLander } from './runs.mjs';
 
 // The land steps that write the card's held line: a hold or a skip.
@@ -53,8 +54,10 @@ async function landersNow(site) {
 // after (landed, archived, or built again). Bumped cards' lands go first; each runs on its card's own slot
 // (docs/adr/2026-11-13-1126-the-implementer-limit-counts-cards-in-progress.md).
 // A land under way can stop without writing anything, so while one runs the pass asks for the minute check's next pass
-// (pass.refused).
+// (pass.refused). The words a builder resume left waiting on a land go first (resume.mjs resumeWaiting), so the build a
+// failed land leaves goes back to its builder rather than land again.
 export async function launchLanders(site, items, stopped, io, pass) {
+  await resumeWaiting(site, io, pass);
   const status = Object.fromEntries(items.map((i) => [i.key, i.waitsOn === 'checking' ? 'checking'
     : i.lane !== 'done' && i.agents?.some((a) => a.started && !a.done && a.label === LANDER) ? 'landing' : null]));
   const sent = await landersNow(site);

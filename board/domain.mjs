@@ -242,7 +242,7 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
   // (rebase_run) until its push, and the push it made (rebased), while that is still the PR's head.
   const rebasing = Boolean(it.rebase_run) && pr?.state === 'OPEN';
   const lastRebase = (it.rebased || []).at(-1);
-  // A build marked to rerun is a run before the board resumes it (resume.mjs reworkInReview).
+  // A build marked to rerun is a run before the board resumes it (resume.mjs goOn).
   const runs = agents.filter((a) => a.started && (!a.done || a.rerun) && movesCard(a));
   const checkingCode = Boolean(checkingAt) && changesCode(newestBuild(agents) ?? {});
   let lane = laneOf(it, pr, runs.some(changesCode), checkingCode, pushed || mergeReady, Boolean(reopenAt), skipDraft, rebasing, runs.length > 0 || Boolean(checkingAt));
