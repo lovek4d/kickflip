@@ -77,6 +77,37 @@ const BUTTON = `${TASK} .action-row.workflow [data-build], ${TASK} .action-row.w
 const LONG = `node_modules/${'a-long-path-with-no-spaces/'.repeat(12)}index.js`;
 const LOG = [...Array.from({ length: 90 }, (_, i) => `transforming (${i}) src/components/Part${i}.tsx`), LONG].join('\n');
 
+// Runs in the page: how list's rows of timed lines (ui-timed-lines.js) lie. clear is the least gap between the column of
+// times and a row's text, over how far the text runs past the list, and dropped the rows whose text starts below the line
+// their time is on.
+function laidOut(list) {
+  const lines = list.querySelector('.tlines');
+  const column = lines.getBoundingClientRect().left + parseFloat(getComputedStyle(lines).paddingLeft) - 8;
+  const rows = [...lines.children].filter((row) => row.textContent).map((row) => {
+    const range = document.createRange();
+    range.selectNodeContents(row);
+    return { top: row.getBoundingClientRect().top, rects: [...range.getClientRects()].filter((c) => c.width > 0) };
+  });
+  const rects = rows.flatMap((r) => r.rects);
+  return { clear: Math.min(...rects.map((c) => c.left)) - column, over: Math.max(...rects.map((c) => c.right)) - list.getBoundingClientRect().right,
+    dropped: rows.filter((r) => Math.min(...r.rects.map((c) => c.top)) - r.top > 9).length };
+}
+
+// Runs in the page: an agent's activity in a box as wide as the window, and what a selection of it copies.
+function activity() {
+  const box = document.body.appendChild(document.createElement('div'));
+  box.id = 'activity';
+  box.className = 'reader-activity';
+  const at = new Date(2026, 11, 21, 12, 52).toISOString();
+  const long = `/Users/someone/${'a-long-path-with-no-spaces/'.repeat(8)}notes.md`;
+  box.innerHTML = /** @type {any} */ (window).BoardUI.runActivity([{ at, tool: 'Bash', arg: long }, { at, text: long }, { at, lane: 'a', start: 'Probe' }, { at, text: 'Two\n\nparagraphs.' }],
+    [{ lane: 'a', state: 'done', description: 'Probe' }]).steps;
+  getSelection().selectAllChildren(box);
+  const copied = String(getSelection());
+  getSelection().removeAllRanges();
+  return { copied, times: [...box.querySelectorAll('.tl-at')].map((el) => getComputedStyle(el, '::before').content), tags: box.querySelectorAll('.act-lane').length };
+}
+
 // Runs in the page: the button's face and colour, and the sheet's layout, its buttons left to right.
 function measure(selector) {
   const button = /** @type {HTMLElement} */ (document.querySelector(selector));
@@ -171,19 +202,16 @@ for (const [width, height] of [[390, 844], [1280, 900]]) for (const kind of ['we
       // docs/adr/2026-12-24-1100-every-line-of-a-builds-output-shows-its-time.md
       const column = await ev(`(() => {
         const log = document.querySelector('#buildSheet .build-log');
-        const marks = [...log.querySelectorAll('.build-at')];
-        const drawn = marks.map((el) => { const s = getComputedStyle(el, '::before'); return { at: s.content, left: parseFloat(s.left), right: parseFloat(s.left) + parseFloat(s.width), colour: s.color, figures: s.fontVariantNumeric }; });
-        const range = document.createRange();
-        range.selectNodeContents(log);
-        const edge = log.getBoundingClientRect();
-        const text = [...log.childNodes].filter((n) => n.nodeType === 3).flatMap((n) => { const r = document.createRange(); r.selectNodeContents(n); return [...r.getClientRects()].filter((c) => c.width > 0); });
+        const marks = [...log.querySelectorAll('.tl-at')];
+        const drawn = marks.map((el) => { const s = getComputedStyle(el, '::before'); return { at: s.content, colour: s.color, figures: s.fontVariantNumeric }; });
+        const rows = (${laidOut})(log);
         const last = log.querySelector('.build-now');
         return { count: marks.length, first: drawn[0].at, last: drawn.at(-1), words: getComputedStyle(last.querySelector('.build-words'), '::after').content,
-          clear: Math.min(...text.map((c) => c.left)) - edge.left - drawn[0].right, over: Math.max(...text.map((c) => c.right)) - edge.right, muted: getComputedStyle(last).color === drawn[0].colour, figures: drawn[0].figures };
+          ...rows, muted: getComputedStyle(last).color === drawn[0].colour, figures: drawn[0].figures };
       })()`);
       assert.deepEqual([column.count, column.first, column.words], [LOG.split('\n').length + 1, '"0:00"', '"no new output (4m)"']);
       assert.match(column.last.at, /^"11:4\d"$/);
-      assert.ok(column.clear >= 4 && column.over <= 0, `every row of the output, a wrapped line's too, keeps clear of the times and inside the box: ${JSON.stringify(column)}`);
+      assert.ok(column.clear >= 4 && column.over <= 0 && column.dropped === 0, `every row of the output, a wrapped line's too, keeps clear of the times and inside the box, from its time's line down: ${JSON.stringify(column)}`);
       assert.deepEqual([column.muted, column.figures], [true, 'tabular-nums']);
       // This listener runs after the sheet's own, so the sheet has read the scroll once it resolves.
       await ev("new Promise((ok) => { const b = document.querySelector('#buildSheet .reader-body'); b.addEventListener('scroll', () => ok(1), { once: true }); b.scrollTop = 0; })");
@@ -202,7 +230,7 @@ for (const [width, height] of [[390, 844], [1280, 900]]) for (const kind of ['we
       assert.ok(await seen(`getComputedStyle(document.querySelector('#buildSheet .build-words'), '::after').content === '"No output yet (11m)"'`));
       await shot('2-none');
       await show({ state: 'running', since: 's1' }, LOG);
-      assert.ok(await seen("document.querySelectorAll('#buildSheet .build-at').length > 50"));
+      assert.ok(await seen("document.querySelectorAll('#buildSheet .tl-at').length > 50"));
 
       await show({ state: 'failed', since: 's1' });
       at = await reach((p) => p.button[1] === 'danger' && p.foot[0]?.text === 'Rebuild');
@@ -244,3 +272,30 @@ for (const [width, height] of [[390, 844], [1280, 900]]) for (const kind of ['we
     } finally { await tab.close(); }
   });
 }
+
+// docs/adr/2026-12-25-0400-activity-and-build-output-share-timed-lines.md
+test('on a phone, activity’s rows keep beside their times, a long unbroken word too, and a copy has no times', { skip: !chromeInstalled }, async () => {
+  const tab = await openTab(chrome.port);
+  try {
+    const ev = async (expression) => {
+      const { result, exceptionDetails } = await tab.cdp('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
+      assert.equal(exceptionDetails, undefined, exceptionDetails?.exception?.description);
+      return result.value;
+    };
+    await tab.cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: false });
+    await tab.cdp('Page.enable');
+    const loaded = new Promise((ok) => { const off = tab.on((m) => { if (m.method === 'Page.loadEventFired') { off(); ok(null); } }); });
+    await tab.cdp('Page.navigate', { url });
+    await loaded;
+    const { copied, times, tags } = await ev(`(${activity})()`);
+    assert.deepEqual([times, tags], [Array(4).fill('"12:52 pm"'), 4]);
+    assert.doesNotMatch(copied, /12:52/);
+    assert.match(copied, /Two\n\nparagraphs\./);
+    const rows = await ev(`(${laidOut})(document.querySelector('#activity'))`);
+    assert.ok(rows.clear >= 4 && rows.over <= 0 && rows.dropped === 0, JSON.stringify(rows));
+    if (shots) {
+      const { data } = await tab.cdp('Page.captureScreenshot', { format: 'png' });
+      fs.writeFileSync(path.join(shots, '390-activity.png'), Buffer.from(data, 'base64'));
+    }
+  } finally { await tab.close(); }
+});

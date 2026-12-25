@@ -294,11 +294,23 @@ button.waits-open:hover .waits-title { text-decoration: underline; }
 /* The build sheet (app-try.js): the build's output scrolls between the head and its pair of buttons. */
 #buildSheet .reader-body { padding: 10px 12px; }
 .build-log { margin: 0; padding: 8px 10px; min-height: calc(100% - 16px); border-radius: 8px; background: var(--chip); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; font: 11.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
-/* A build's output with the time into the build at the left of each line, here and in Main's failure sheet: a column --at
-   characters wide, set wider past an hour (ui-try.js timesWidth), that a wrapped line keeps clear of. The times and the last row's words are drawn from attributes, so
-   they are no part of a copy. */
-.timed { --at: 5; position: relative; padding-left: calc(18px + var(--at) * 1ch); }
-.build-at::before { content: attr(data-at); position: absolute; left: 10px; width: calc(var(--at) * 1ch); text-align: right; white-space: pre; color: var(--muted); font-size: 10.5px; line-height: 17.25px; font-variant-numeric: tabular-nums; }
+/* Timed lines (ui-timed-lines.js), a build's output and an agent's activity: each row's time at the left, in a column
+   --at characters of the 10.5px time wide, that a wrapped line keeps clear of. The times and the last row's words are
+   drawn from attributes, so they are no part of a copy. */
+.tlines.timed { --at: 5; --column: calc(var(--at) * 6.32px);padding-left: calc(var(--column) + 8px); }
+.tl-row { min-width: 0; overflow-wrap: anywhere; }
+.tl-at { display: inline-block; width: 0; white-space: pre; user-select: none; -webkit-user-select: none; }
+.tl-at::before { content: attr(data-at); display: inline-block; width: var(--column); margin-left: calc(-8px - var(--column)); text-align: right; white-space: pre; color: var(--muted); font: 400 10.5px/1 ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; }
+.build-log .tl-row { min-height: 1.5em; }
+/* A terminal's colours in a build's output (ui-try.js outputLines), in the board's own. */
+.ansi-red { color: var(--color-danger); }
+.ansi-green { color: var(--color-success); }
+.ansi-yellow { color: var(--color-notice); }
+.ansi-blue { color: var(--color-info); }
+.ansi-magenta { color: var(--color-merged); }
+.ansi-muted { color: var(--muted); }
+.ansi-bold { font-weight: 700; }
+.ansi-dim { opacity: .7; }
 .build-now { display: block; color: var(--muted); user-select: none; -webkit-user-select: none; }
 .build-now[hidden] { display: none; }
 .build-now i { display: inline-block; width: 7px; height: 7px; margin-right: 7px; border-radius: 50%; background: var(--muted); animation: reader-pulse 1.4s ease-in-out infinite; }

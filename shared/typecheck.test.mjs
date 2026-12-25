@@ -158,7 +158,7 @@ const CEILINGS = {
   'board/topmost-anchor.test.mjs': 35,
   'board/transcript.test.mjs': 2,
   'board/ui.test.mjs': 16,
-  'board/view.test.mjs': 539,
+  'board/view.test.mjs': 538,
   'board/wait-next.test.mjs': 1,
   'board/worktree.mjs': 6,
   'board/write-notify.test.mjs': 1,

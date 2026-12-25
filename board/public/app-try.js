@@ -32,20 +32,24 @@ globalThis.BoardView.part((B) => {
   function count() {
     stopCounting?.();
     if (!B.alive() || !showing() || !output) return;
+    // Output from before the times were kept has no such row.
     const row = body.querySelector('.build-now');
+    if (!row) return;
     row.hidden = !counting();
     if (row.hidden) return;
     const now = hostNow();
-    row.querySelector('.build-at').dataset.at = BoardUI.buildClock(Math.max(0, now - output.started));
+    row.querySelector('.tl-at').dataset.at = BoardUI.buildClock(Math.max(0, now - output.started));
     row.querySelector('.build-words').dataset.words = output.last === null ? BoardUI.withCount('No output yet', output.started, now)
       : now - output.last < 60_000 ? 'building…' : BoardUI.withCount('no new output', output.last, now);
     stopCounting = B.later(1000, count); // poll: build-now
   }
   function paintOutput() {
-    const { text, truncated, times } = output;
-    const latest = counting() ? hostNow() - output.started : times?.at(-1) ?? 0;
-    const lines = text ? BoardUI.timedLines(text.split('\n'), times) : counting() ? '' : 'No output yet.';
-    BoardUI.setHTML(body, `${truncated ? '<p class="muted">The end of the output. The host keeps all of it in the board’s data/try.</p>' : ''}<pre class="build-log${times ? ' timed' : ''}" style="--at:${BoardUI.timesWidth(latest)}" aria-label="Build output">${lines}<span class="build-now" hidden><span class="build-at"></span><i></i><span class="build-words"></span></span></pre>`);
+    const { text, truncated, times, started } = output;
+    // The newline that ends the output starts no row.
+    const rows = text ? BoardUI.outputLines(text.replace(/\n$/, '').split('\n'), times) : counting() ? [] : [{ at: null, html: 'No output yet.' }];
+    // The counting row, the last of timed output, which count() fills and shows.
+    if (started !== undefined) rows.push({ at: counting() ? hostNow() - started : 0, cls: 'build-now', html: '<i></i><span class="build-words"></span>' });
+    BoardUI.setHTML(body, `${truncated ? '<p class="muted">The end of the output. The host keeps all of it in the board’s data/try.</p>' : ''}<div class="build-log" aria-label="Build output">${BoardUI.timedLines(rows, { mode: 'wallTime' })}</div>`);
     count();
     toEnd();
   }

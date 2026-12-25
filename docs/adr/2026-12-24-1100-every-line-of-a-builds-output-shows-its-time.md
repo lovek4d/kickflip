@@ -14,7 +14,7 @@ A build script ran for ten minutes and printed nothing, and the build sheet look
 - **Each write reads the log's size and last byte from the file.** A script's two pipes and the hub's own lines write to one log, so a count kept by one writer would drift. Once a new build of main starts, the old server's output is dropped (lovek4d/kickflip#1986): its pipes are still read, so it never blocks, and nothing shows what it prints after.
 - **The start is in the times file**, not taken from `data/try.json`, so output written for a build that never ran, such as a refused one, has a start too.
 - **`GET /api/try/log` sends the host's own time with the times**, and the page counts on from there by how long ago it read them. A device whose clock is wrong counts right.
-- **The times are drawn from attributes on marks that hold no text.** The output stays one run of plain text, so a copy has its blank lines and no times.
+- **The times are drawn from attributes on marks that hold no text**, so a copy has the output's blank lines and no times. Each line is a row of [the timed lines activity shares](2026-12-25-0400-activity-and-build-output-share-timed-lines.md).
 - **A build script is asked to show its progress**, in its setup task: a line as each step starts and one at least every 30 seconds in a long step. Nothing checks it, and the board reads no meaning from the lines ([Workflow logic reads stored fields, never free text](2026-12-15-1538-workflow-logic-reads-stored-fields-never-free-text.md)).
 
 ## Consequences

@@ -39,7 +39,7 @@ ${globalThis.BoardNewTask.markup()}
   <div class="sheet-body">
     ${globalThis.BoardUI.sheetHead({ id: 'mainLogTitle', title: '', close: 'id="mainLogClose"' })}
     <p id="mainLogSource" class="main-log-source muted small"></p>
-    <pre id="mainLogLines" class="main-log-lines" tabindex="0" aria-label="Main’s build log"></pre>
+    <div id="mainLogLines" class="main-log-lines" tabindex="0" aria-label="Main’s build log"></div>
     <p id="mainLogReason" class="small" role="status" hidden></p>
     <div class="main-log-actions"><button type="button" class="primary" id="mainLogRetry">Retry</button></div>
   </div>

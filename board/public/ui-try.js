@@ -50,18 +50,57 @@
     if (build.phase === 'building') return `Kill ${ref}’s build? It stops where it is.`;
     return `Kill ${ref}’s build? Its ${build.kind === 'app' ? 'install link stops working' : 'server stops'} until you tap Build.`;
   }
-  // [Every line of a build's output shows its time into the build](../../docs/adr/2026-12-24-1100-every-line-of-a-builds-output-shows-its-time.md)
-  // A time into a build: 0:03, 6:10, 1:02:03.
-  function buildClock(ms) {
-    const s = Math.floor(ms / 1000);
-    const two = (n) => String(n % 60).padStart(2, '0');
-    return s < 3600 ? `${Math.floor(s / 60)}:${two(s)}` : `${Math.floor(s / 3600)}:${two(Math.floor(s / 60))}:${two(s)}`;
+  // A terminal's escape codes: CSI (colours among them), OSC (links, titles) and the two-character ones.
+  const ESCAPE = /(\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[^[\]]))/;
+  // The colours a code's 0 to 15 name, as the board's (sheets.css .ansi-*); black and white are the text's own.
+  const HUES = [null, 'red', 'green', 'yellow', 'blue', 'magenta', 'blue', null];
+  const colourName = (n) => (n === 8 ? 'muted' : HUES[n % 8]);
+  // A 256-colour number past 15 as [r, g, b]: a 6×6×6 cube, then greys.
+  function cube(n) {
+    if (n >= 232) return Array(3).fill(8 + 10 * (n - 232));
+    const level = (v) => (v ? 55 + 40 * v : 0);
+    return [level(Math.floor((n - 16) / 36)), level(Math.floor((n - 16) / 6) % 6), level((n - 16) % 6)];
   }
-  // The lines of a build's output, each after a mark that sheets.css draws its time from, times being their ms into the
-  // build. The mark holds no text, so a copy of the output is the output alone. With no times, the lines alone.
-  const timedLines = (lines, times) => lines.map((line, i) => `${times?.[i] == null ? '' : `<span class="build-at" data-at="${buildClock(times[i])}"></span>`}${esc(line)}`).join('\n');
-  // How many characters wide the column of times is, for output whose latest time is ms.
-  const timesWidth = (ms) => Math.max(5, buildClock(ms).length);
+  // Applies a colour code's parameters to pen: {fg: 0 to 255, [r, g, b] or null, bold, dim}.
+  function ink(pen, params) {
+    const codes = params.split(';').map(Number);
+    for (let i = 0; i < codes.length; i++) {
+      const n = codes[i];
+      if (n === 0) Object.assign(pen, { fg: null, bold: false, dim: false });
+      else if (n === 1) pen.bold = true;
+      else if (n === 2) pen.dim = true;
+      else if (n === 22) pen.bold = pen.dim = false;
+      else if (n >= 30 && n <= 37) pen.fg = n - 30;
+      else if (n >= 90 && n <= 97) pen.fg = n - 82;
+      else if (n === 39) pen.fg = null;
+      else if (n === 38 || n === 48) {
+        // 5;n is one of 256, 2;r;g;b a truecolour. A background (48) isn't drawn, and its numbers are skipped.
+        const size = codes[i + 1] === 5 ? 2 : codes[i + 1] === 2 ? 4 : 0;
+        if (n === 38 && size) pen.fg = size === 2 ? codes[i + 2] : codes.slice(i + 2, i + 5);
+        i += size;
+      }
+    }
+  }
+  function inked(pen, text) {
+    const rgb = Array.isArray(pen.fg) ? pen.fg : pen.fg > 15 ? cube(pen.fg) : null;
+    const name = !rgb && pen.fg !== null && colourName(pen.fg);
+    const classes = [name && `ansi-${name}`, pen.bold && 'ansi-bold', pen.dim && 'ansi-dim'].filter(Boolean).join(' ');
+    // Mixed with the text's colour, so a pale or a dark one reads on either theme.
+    const style = rgb ? ` style="color:color-mix(in srgb, rgb(${rgb.join(',')}) 75%, var(--text))"` : '';
+    return classes || style ? `<span${classes ? ` class="${classes}"` : ''}${style}>${esc(text)}</span>` : esc(text);
+  }
+  // [Every line of a build's output shows its time into the build](../../docs/adr/2026-12-24-1100-every-line-of-a-builds-output-shows-its-time.md)
+  // A build's output as ui-timed-lines.js takes it, times being the lines' ms into the build. A line rewritten with \r
+  // is its latest writing, and colour codes are spans, a colour holding until a later code changes it, on any line.
+  function outputLines(lines, times) {
+    const pen = { fg: null, bold: false, dim: false };
+    const written = (segment) => segment.split(ESCAPE).map((part, i) => {
+      if (i % 2 === 0) return part && inked(pen, part);
+      if (part[1] === '[' && part.endsWith('m')) ink(pen, part.slice(2, -1));
+      return '';
+    }).join('');
+    return lines.map((line, i) => ({ at: times?.[i] ?? null, html: line.replace(/\r+$/, '').split('\r').map(written).at(-1) }));
+  }
   const BRANCH = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="8" r="2.5"/><path d="M6 8.5v7"/><path d="M18 10.5c0 4-6 3-11 6"/></svg>';
   // Main's refresh icon on a board with an origin (docs/adr/2026-11-03-1914-a-local-boards-main-pulls-from-origin-on-its-own.md),
   // the header's refresh icon as a ghost button right of the timestamp: it spins while a pull runs or a tap waits on the
@@ -92,5 +131,5 @@
     return `<div class="tb-main" role="region" aria-label="Main’s version"><div class="tb-main-left"><div class="tb-main-name">${BRANCH}${plain(repoURL, `<span>${esc(main.slug)}</span>`)}</div>`
       + `<div class="tb-main-commit"><span class="tb-main-text"><strong>${esc(main.branch)}</strong>@${plain(`${repoURL}/commit/${shown.sha}`, `<code>${esc(shown.sha)}</code>`)} <span class="muted">${esc(lasted(shown.at))}</span></span>${mainPull(main.pull, pulling)}</div></div><div class="meta">${status}${visit}</div></div>`;
   }
-  Object.assign(globalThis.BoardUI, { buildOf, buildButton, buildFoot, killAsk, buildClock, timedLines, timesWidth, mainBar });
+  Object.assign(globalThis.BoardUI, { buildOf, buildButton, buildFoot, killAsk, outputLines, mainBar });
 })();

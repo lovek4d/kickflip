@@ -83,7 +83,7 @@ test("the thread marks a finished planner run waiting until the orchestrator ans
 // The page's helpers, in a sandbox as ui.test.mjs loads them.
 const NOW = Date.parse(at(10));
 const context = vm.createContext({ Date: fixedDate(() => NOW), location: { hostname: 'mac.ts.net', host: 'mac.ts.net:443' }, navigator: { onLine: true }, setTimeout, clearTimeout, AbortController });
-for (const file of ['ui-icon-text.js', 'ui.js', 'ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-try.js', 'ui-card-actions.js', 'ui-cards.js', 'ui-threads.js', 'ui-markdown.js']) {
+for (const file of ['ui-icon-text.js', 'ui.js', 'ui-timed-lines.js', 'ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-try.js', 'ui-card-actions.js', 'ui-cards.js', 'ui-threads.js', 'ui-markdown.js']) {
   vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), context);
 }
 const ui = context.BoardUI;
@@ -169,7 +169,7 @@ test("a run's Activity is one timeline: each step tagged Main or its subagent's 
     { at: at(7), lane: 'toolu_a', end: 'done', tokens: 146748, tools: 48, ms: 433324, text: 'The report is at passA.md.' },
   ];
   const plainText = (html) => textOf(html).replace(/&lt;/g, '<').replace(/&gt;/g, '>');
-  const dom = (html) => [...html.matchAll(/<p class="act-step ([^"]*)">(.*?)<\/p>/g)].map(([, cls, inner]) => [cls, plainText(inner)]);
+  const dom = (html) => [...html.matchAll(/<div class="tl-row act-step ([^"]*)">(.*?)<\/div>/g)].map(([, cls, inner]) => [cls, plainText(inner)]);
   const all = ui.runActivity(steps, subagents);
   assert.deepEqual(dom(all.steps), [
     ['act-tool', 'Main Agent State pass'],
@@ -191,7 +191,7 @@ test("a run's Activity is one timeline: each step tagged Main or its subagent's 
   assert.match(one.chips, /data-lane="toolu_b" aria-pressed="true"/);
   assert.deepEqual(dom(ui.runActivity(steps, subagents, { lane: 'main' }).steps).map(([, t]) => t), ['Main Agent State pass']);
   const plain = ui.runActivity([{ at: at(5), text: 'Building.' }], []);
-  assert.deepEqual([plain.chips, plain.steps], ['', '<p class="act-step act-text">Building.</p>'], 'a run with no subagents reads as before');
+  assert.deepEqual([plain.chips, dom(plain.steps)], ['', [['act-text', 'Building.']]], 'a run with no subagents reads as before');
 });
 
 test("a builder that died with its record open reads failed in its line", () => {

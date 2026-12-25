@@ -3,7 +3,7 @@
 // app-core.js and app-threads.js.
 BoardView.part((B) => {
   const { $, store, state, markSeen, seen, toast, links } = B;
-  const { esc, ago, unreadCount, workLines, BUILD_PHASES, phaseStrip, phaseMotion, heldUntilWords, holdPicker, linkText, refWords, mergeButton, buildButton, timedLines, timesWidth, prName, BUTTON, LINK_ARROW, takesReviewers, reviewerRow, reviewerHits, linkRow, blocksRow, blocksHits, SENDING, doneTone, untilUnblocks } = BoardUI;
+  const { esc, ago, unreadCount, workLines, BUILD_PHASES, phaseStrip, phaseMotion, heldUntilWords, holdPicker, linkText, refWords, mergeButton, buildButton, outputLines, timedLines, prName, BUTTON, LINK_ARROW, takesReviewers, reviewerRow, reviewerHits, linkRow, blocksRow, blocksHits, SENDING, doneTone, untilUnblocks } = BoardUI;
 
   const mainSheet = $('#mainLogSheet');
   const mainRetry = $('#mainLogRetry');
@@ -26,9 +26,7 @@ BoardView.part((B) => {
     if (JSON.stringify([lines, times]) === shownLog) return;
     shownLog = JSON.stringify([lines, times]);
     const pre = $('#mainLogLines');
-    pre.classList.toggle('timed', Boolean(times));
-    pre.style.setProperty('--at', timesWidth(times?.at(-1) ?? 0));
-    pre.innerHTML = lines.length ? timedLines(lines, times) : 'No log was written.';
+    pre.innerHTML = lines.length ? timedLines(outputLines(lines, times), { mode: 'wallTime' }) : 'No log was written.';
     pre.scrollTop = pre.scrollHeight;
   }
   function renderMainLog(main, load = null) {

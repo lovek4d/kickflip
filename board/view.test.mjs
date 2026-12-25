@@ -5564,6 +5564,9 @@ test("a Block, Unblock, Done, Reopen or Cancel under the thread box sends the bo
   b.view.unmount();
 });
 
+// The build sheet's output, a line a row, without the counting row.
+const buildText = (sheet) => [...sheet.querySelectorAll('.build-log .tl-row:not(.build-now)')].map((el) => el.textContent).join('\n');
+
 // docs/adr/2026-12-23-0345-one-build-button-carries-a-tasks-build.md
 // A board whose card's builds post to posts, answered by answer.of, with its output read from answer.log.
 async function buildBoardOn(kind, change = {}) {
@@ -5605,9 +5608,9 @@ test('each line of the output has its time into the build, and the last row coun
   // The host's clock is a day behind the device's.
   const HOST = NOW - 86_400_000;
   const b = await buildBoardOn('app', { state: 'running', since: 's1' });
-  const times = () => [...b.sheet.querySelectorAll('.build-at')].slice(0, -1).map((el) => el.dataset.at);
-  const row = () => { const el = b.sheet.querySelector('.build-now'); return el.hidden ? null : [el.querySelector('.build-at').dataset.at, el.querySelector('.build-words').dataset.words]; };
-  const text = () => b.sheet.querySelector('.build-log').textContent;
+  const times = () => [...b.sheet.querySelectorAll('.tl-row:not(.build-now) .tl-at')].map((el) => el.dataset.at);
+  const row = () => { const el = b.sheet.querySelector('.build-now'); return !el || el.hidden ? null : [el.querySelector('.tl-at').dataset.at, el.querySelector('.build-words').dataset.words]; };
+  const text = () => buildText(b.sheet);
   // The next answer: the build started ago seconds ago on the host, and last printed quiet seconds ago.
   const answers = (log, at, ago, quiet) => { b.answer.log = log; b.answer.timed = { times: at, started: HOST - ago * 1000, last: quiet === null ? null : HOST - quiet * 1000, now: HOST }; };
   const read = async () => { b.page.runTimers(2000); await b.settle(); };
@@ -5620,7 +5623,7 @@ test('each line of the output has its time into the build, and the last row coun
   assert.deepEqual(row(), ['2:15', 'No output yet (2m)']);
   answers('npm ci\n\n<b>done</b>\n', [3000, 370_000, 3_723_000], 3780, 57);
   await read();
-  assert.deepEqual([times(), row(), text()], [['0:03', '6:10', '1:02:03'], ['1:03:00', 'building…'], 'npm ci\n\n<b>done</b>\n']);
+  assert.deepEqual([times(), row(), text()], [['0:03', '6:10', '1:02:03'], ['1:03:00', 'building…'], 'npm ci\n\n<b>done</b>']);
   answers('npm ci\n\n<b>done</b>\n', [3000, 370_000, 3_723_000], 614, 244);
   await read();
   assert.deepEqual(row(), ['10:14', 'no new output (4m)']);
@@ -5643,7 +5646,7 @@ test('each line of the output has its time into the build, and the last row coun
   // Output from before the times were kept has none, and no counting row.
   b.answer.timed = {};
   await read();
-  assert.deepEqual([times(), row(), text()], [[], null, 'go\n']);
+  assert.deepEqual([times(), row(), text()], [[], null, 'go']);
   b.view.unmount();
 });
 
@@ -5655,17 +5658,17 @@ test('the build sheet follows its build from its output to Visit or Install, and
     assert.equal(b.sheet.open, true);
     assert.deepEqual(b.posts, [['/api/try/log?key=w%2FR1']]);
     assert.equal(b.sheet.querySelector('.reader-ref').textContent, 'INT-41 · abcdef1');
-    assert.equal(b.sheet.querySelector('.build-log').textContent, 'npm ci\n');
+    assert.equal(buildText(b.sheet), 'npm ci');
     assert.equal(foot(), `Kill${word}`);
     b.answer.log = 'npm ci\n<b>done</b>\n';
     b.page.runTimers(2000);
     await b.settle();
-    assert.equal(b.sheet.querySelector('.build-log').textContent, 'npm ci\n<b>done</b>\n', 'its output is read again while it builds');
+    assert.equal(buildText(b.sheet), 'npm ci\n<b>done</b>', 'its output is read again while it builds');
 
     // It fails: the output is read once more, Rebuild takes Kill's place, and starts with no question.
     b.answer.log = 'npm ci\nboom\n';
     await b.shows({ state: 'failed', failedAt: 'f1' });
-    assert.equal(b.sheet.querySelector('.build-log').textContent, 'npm ci\nboom\n');
+    assert.equal(buildText(b.sheet), 'npm ci\nboom');
     assert.equal(foot(), `Rebuild${word}`);
     const reads = b.posts.length;
     b.page.runTimers(10_000);
@@ -5751,7 +5754,7 @@ test('main paints above the lanes, and main failures open a log and retry sheet'
   const retry = b.root.querySelector('#mainLogRetry');
   assert.equal(sheet.open, true);
   assert.match(b.root.querySelector('#mainLogLines').innerHTML, /&lt;script&gt;bad &amp; worse&lt;\/script&gt;/, 'drawn in the same tick as the tap');
-  assert.deepEqual([...b.root.querySelectorAll('#mainLogLines .build-at')].map((el) => el.dataset.at), ['0:04', '1:01'], 'each line with its time into the build');
+  assert.deepEqual([...b.root.querySelectorAll('#mainLogLines .tl-at')].map((el) => el.dataset.at), ['0:04', '1:01'], 'each line with its time into the build');
   await b.settle();
   assert.equal(b.root.querySelector('#mainLogTitle').textContent, 'Main’s build failed');
   assert.match(b.root.querySelector('#mainLogSource').textContent, /^\.kickflip\/build-web stopped at main@abcdef1/);

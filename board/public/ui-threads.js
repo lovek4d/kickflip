@@ -363,7 +363,8 @@
   // lane, Main or the subagent's S<n> in start order coloured by its state, under chips, All, Main and each subagent by
   // its description, that narrow it to lane (all, main or a subagent's); a run with none reads untagged, with no chips.
   // Each step is its text, or the tool it called and that call's main argument; a subagent's start, by its description,
-  // or its end, with its tokens, tool uses, time and hand-back.
+  // or its end, with its tokens, tool uses, time and hand-back. Each row has its step's time of day (ui-timed-lines.js);
+  // a Codex run's steps have none.
   // A lane tag's colour by its subagent's state; Main, stopped and retried are grey.
   const LANE_TONES = { running: 'notice', done: 'ready', failed: 'danger' };
   function runActivity(steps, subagents, { lane = 'all', links = {} } = {}) {
@@ -375,14 +376,19 @@
     };
     const tokens = (n) => (n >= 1000 ? `${Math.round(n / 1000)}k` : String(n));
     const took = (ms) => `${Math.floor(ms / 60000)}m${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}s`;
-    const step = (s) => (s.start !== undefined ? `<p class="act-step act-sub">${tag(s)}started <b>${linkText(s.start, links)}</b></p>`
-      : s.end !== undefined ? `<p class="act-step act-sub">${tag(s)}${s.end} · ${tokens(s.tokens)} tokens · ${s.tools} tool uses · ${took(s.ms)}</p>${s.text ? `<p class="act-step act-text">${linkText(s.text, links)}</p>` : ''}`
-      : s.tool === undefined ? `<p class="act-step act-text">${tag(s)}${linkText(s.text, links)}</p>`
-      : `<p class="act-step act-tool">${tag(s)}<b>${esc(s.tool)}</b>${s.arg ? ` <code>${esc(s.arg)}</code>` : ''}</p>`);
+    // A step's rows of timedLines, each at the step's time.
+    const step = (s) => {
+      const at = s.at ? Date.parse(s.at) : null;
+      const row = (kind, html) => ({ at, html, cls: `act-step act-${kind}` });
+      if (s.start !== undefined) return [row('sub', `${tag(s)}started <b>${linkText(s.start, links)}</b>`)];
+      if (s.end !== undefined) return [row('sub', `${tag(s)}${s.end} · ${tokens(s.tokens)} tokens · ${s.tools} tool uses · ${took(s.ms)}`), ...(s.text ? [row('text', linkText(s.text, links))] : [])];
+      if (s.tool === undefined) return [row('text', `${tag(s)}${linkText(s.text, links)}`)];
+      return [row('tool', `${tag(s)}<b>${esc(s.tool)}</b>${s.arg ? ` <code>${esc(s.arg)}</code>` : ''}`)];
+    };
     const shown = steps.filter((s) => lane === 'all' || (s.lane ?? 'main') === lane);
     const chip = (key, label) => `<button type="button" class="chip" data-reader="lane" data-lane="${esc(key)}" aria-pressed="${lane === key}">${label}</button>`;
     const chips = lanes.size ? `<div class="act-lanes">${chip('all', 'All')}${chip('main', 'Main')}${subagents.map((s) => chip(s.lane, `${lanes.get(s.lane).n} ${refText(s.description, links)}`)).join('')}</div>` : '';
-    return { chips, steps: shown.map(step).join(''), count: shown.length };
+    return { chips, steps: globalThis.BoardUI.timedLines(shown.flatMap(step), { mode: 'clockTime' }), count: shown.length };
   }
   // A thread's lines with each run (runsOf) folded to: its started line (began) at its first line's place, and its row
   // (folded). Once over, the row is at its newest line's place, and the started line is left out when the row would draw
