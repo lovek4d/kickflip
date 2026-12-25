@@ -26,14 +26,10 @@ export function followStep(item, there) {
 }
 
 // followed: [{board, tasks: [{key, ticket, item}]}], each Linear board's open tasks on a ticket (issue-pull.mjs
-// openIssueTasks). One read asks for the state of every ticket a task in Todo holds. failed takes what couldn't be read
-// or written.
-export async function followTickets(linear, followed, failed) {
+// openIssueTasks). states: the beat's read of their tickets (linear.mjs issueStates), with each one a task in Todo holds.
+// failed takes what couldn't be written.
+export async function followTickets(states, followed, failed) {
   const tasks = followed.flatMap(({ board, tasks }) => tasks.filter((task) => ticketPlace(task.item)).map((task) => ({ ...task, board })));
-  if (!tasks.length) return;
-  let states;
-  try { states = await linear.issuePlaces([...new Set(tasks.map((task) => task.ticket))]); }
-  catch (e) { failed.push(`could not read the states of the boards' Linear tickets (${e.message})`); return; }
   for (const task of tasks) {
     const state = states.get(task.ticket);
     if (!state?.place) continue;

@@ -112,8 +112,9 @@ export const ended = (pids) => until(() => !pids.some(pidAlive), `one of ${pids.
 // comments?: [{id, project, body, createdAt, user}], issueComments?: [{id, issue, body, createdAt, user: {id, name} or
 // null}], every comment on an issue, the posted ones included, now?: the createdAt a new comment gets, historyOrder?:
 // 'oldest' to list each issue's history oldest first, else newest first, failLaterPages?: fail every page of updated
-// issues or of history after the first, failComments?: refuse every issue comment with that message, lateHistory?: leave
-// an edit's own history entry out of its answer, for the next read to find}, answering by the operation each query names.
+// issues or of history after the first, failComments?: refuse every issue comment with that message, failStates?:
+// refuse the read of issues' states and assignees with that message, lateHistory?: leave an edit's own history entry out
+// of its answer, for the next read to find}, answering by the operation each query names.
 // A page of issues or of history goes by its first, from the cursor after names (the index it starts at). fetch replaces the global
 // one; serve() puts the same API on a loopback port for a hub's KICKFLIP_LINEAR_URL.
 export function fakeLinear(world) {
@@ -225,9 +226,11 @@ export function fakeLinear(world) {
       return ok({ issues: { nodes: nodes.slice(from, from + first), pageInfo: { hasNextPage: from + first < nodes.length, endCursor: String(from + first) } } });
     }
     if (query.includes('issues(first: $count')) {
+      if (world.failStates) return [200, { errors: [{ message: world.failStates }] }];
       const { filter, count } = /** @type {any} */ (variables);
+      const assignee = (id) => (world.issues[id].assignee ? { id: world.issues[id].assignee } : null);
       const asked = filter.or.map((m) => `${m.team.key.eq}-${m.number.eq}`).filter((id) => world.issues[id]);
-      return ok({ issues: { nodes: asked.slice(0, count).map((identifier) => ({ identifier, state: stateOf(teamOf((t) => t.key === world.issues[identifier].team), world.issues[identifier].state) })) } });
+      return ok({ issues: { nodes: asked.slice(0, count).map((identifier) => ({ identifier, state: stateOf(teamOf((t) => t.key === world.issues[identifier].team), world.issues[identifier].state), assignee: assignee(identifier) })) } });
     }
     if (query.includes('issues(first')) {
       const open = (i) => !['completed', 'canceled'].includes(stateOf(teamOf((t) => t.key === i.team), i.state).type);

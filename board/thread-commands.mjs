@@ -74,7 +74,7 @@ export const THREAD_COMMANDS = {
       }),
       questions: path("questions to ask after the message, a JSON file in question add's shape; refused beside implement or close", QUESTIONS),
       'no-reply': on('a Slack message handled with no words back (a thanks, or one naming no kickflip): ends its wait and posts nothing', {
-        more: 'It goes on the event alone, with nothing else, once you have acted on the message. A reply that would post to Slack or Linear is refused for a message naming no kickflip (Linear with Mirror Linear issues on excepted).',
+        more: 'It goes on the event alone, with nothing else, once you have acted on the message. A reply that would post to Slack or Linear is refused for a message naming no kickflip (a Linear issue the mirror posts to excepted).',
       }),
       note: value('"<question id>: <answer>" for each note in the owner\'s answers it replies to; the first reply under a submission needs one per note', {
         value: '"<question id>: <answer>"', list: true,

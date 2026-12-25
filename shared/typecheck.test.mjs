@@ -265,7 +265,7 @@ const CEILINGS = {
   'tickets/github-comments.mjs': 1,
   'tickets/github-comments.test.mjs': 3,
   'tickets/issue-pull.test.mjs': 1,
-  'tickets/linear-comments.test.mjs': 2,
+  'tickets/linear-comments.test.mjs': 1,
   'tickets/linear.mjs': 6,
   'tickets/linear.test.mjs': 10,
   'tickets/subscriptions.mjs': 8,

@@ -48,6 +48,7 @@ test('a test process that takes a temp dir has a HOME of its own, so no usage or
   const five_hour = { used_percentage: 99, resets_at: new Date(Date.now() + 3600_000).toISOString() };
   fs.writeFileSync(path.join(kickflip, 'usage.json'), JSON.stringify({ claude: { five_hour, at: new Date().toISOString() } }));
   fs.writeFileSync(path.join(kickflip, 'settings.json'), JSON.stringify({ paused_until: 'forever' }));
+  fs.writeFileSync(path.join(account, '.gitconfig'), '[user]\n\tname = the account\n\temail = account@example.invalid\n');
   const read = (more) => JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', reads], { env: { ...process.env, HOME: account, ...more }, encoding: 'utf8' }));
 
   const own = read({ KICKFLIP_TEST_HOME: undefined });
@@ -57,6 +58,7 @@ test('a test process that takes a temp dir has a HOME of its own, so no usage or
 
   const named = read({});
   assert.deepEqual([named.home, named.paused], [account, true]);
+  assert.match(named.author, /^the account <account@example\.invalid>/);
 });
 
 for (const signal of ['SIGTERM', 'SIGINT']) {

@@ -11,7 +11,7 @@
       all: 'Saved. Each open issue no task names comes in as a task to discuss.' })[value] },
   // docs/adr/2026-12-07-0100-a-board-can-mirror-each-tasks-thread-on-its-linear-issue.md: shown only while the tickets are in Linear.
   { key: 'linear_mirror', label: 'Mirror Linear issues', only: linear,
-    sub: () => 'Each task’s thread posts to its Linear issue, and every comment there reaches the task as your message does, kickflip named or not.',
+    sub: () => 'Each task’s thread posts to its Linear issue, and every comment there reaches the task as your message does, kickflip named or not. When Pull in issues is Assigned, that is only issues assigned to you.',
     saved: (on) => (on ? 'Saved. New thread lines post to each task’s Linear issue, and every comment there reaches the task.' : 'Saved. Only Linear comments naming kickflip wake the orchestrator.') },
   { key: 'auto_review', autonomous: true, label: 'Auto review', sub: () => 'Claude reviews teammates’ PRs that touch this board’s work. May use a lot of usage.',
     saved: (on) => (on ? 'Saved. When idle, Claude reviews incoming PRs that touch this board’s work.' : 'Saved. Claude leaves incoming PRs alone.') },

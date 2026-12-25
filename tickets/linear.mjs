@@ -22,7 +22,7 @@ const endpoint = () => process.env.KICKFLIP_LINEAR_URL || 'https://api.linear.ap
 export const NEWS_ISSUES = 50;
 export const NEWS_HISTORY = 10;
 export const NEWS_HISTORY_READS = 20;
-// issuePlaces's issues a query.
+// issueStates's issues a query.
 const ISSUES_READ = 100;
 const HISTORY_FIELDS = 'nodes { id createdAt actor { name } fromState { name } toState { id name } fromAssignee { name } toAssignee { id name } fromTitle toTitle } pageInfo { hasNextPage endCursor }';
 // [One hub-wide record of our own posts](../docs/adr/2026-12-14-1406-one-hub-wide-record-of-our-own-posts.md): an edit of
@@ -129,16 +129,17 @@ export function linearClient(key, { fetch = globalThis.fetch, checked = () => {}
       const d = await call(`query($team: String!, $project: ID!) { issues(first: 100, orderBy: createdAt, filter: { team: { key: { eq: $team } }, project: { id: { eq: $project } }, state: { type: { nin: ["completed", "canceled"] } } }) { nodes { identifier title url createdAt state { name type } assignee { id } creator { name } } pageInfo { hasNextPage } } }`, { team: teamKey, project: p.id });
       return { issues: d.issues.nodes.map((i) => ({ identifier: i.identifier, title: i.title, url: i.url, createdAt: i.createdAt, state: i.state?.name ?? null, place: placeOf(i.state), assignee: i.assignee?.id ?? null, creator: i.creator?.name ?? null })), more: d.issues.pageInfo.hasNextPage };
     },
-    // The state each of tickets (TEAM-n) is in, ISSUES_READ a query, each query's page as long as its tickets.
-    // → a Map of identifier → {name, place: placeOf it}, without one Linear no longer has
-    async issuePlaces(tickets) {
-      const places = new Map();
+    // The state each of tickets (TEAM-n) is in and whose it is, ISSUES_READ a query, each query's page as long as its
+    // tickets. → a Map of identifier → {name: its state's, place: placeOf that state, assignee: id or null}, without one
+    // Linear no longer has
+    async issueStates(tickets) {
+      const states = new Map();
       for (let k = 0; k < tickets.length; k += ISSUES_READ) {
         const asked = tickets.slice(k, k + ISSUES_READ);
-        const { issues } = await call('query($filter: IssueFilter!, $count: Int!) { issues(first: $count, filter: $filter) { nodes { identifier state { name type } } } }', { filter: { or: asked.map(ticketFilter) }, count: asked.length });
-        for (const i of issues.nodes) places.set(i.identifier, { name: i.state.name, place: placeOf(i.state) });
+        const { issues } = await call('query($filter: IssueFilter!, $count: Int!) { issues(first: $count, filter: $filter) { nodes { identifier state { name type } assignee { id } } } }', { filter: { or: asked.map(ticketFilter) }, count: asked.length });
+        for (const i of issues.nodes) states.set(i.identifier, { name: i.state.name, place: placeOf(i.state), assignee: i.assignee?.id ?? null });
       }
-      return places;
+      return states;
     },
     // → {identifier, team, assignee, state: {id, name, type}, project: {id, name} or null} or null when Linear has no
     // such issue.

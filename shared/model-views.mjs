@@ -59,7 +59,7 @@ const AUTO = {
   // docs/adr/2026-12-07-0100-a-board-can-mirror-each-tasks-thread-on-its-linear-issue.md
   linear_mirror: ['Mirror Linear issues', {
     off: 'Only Linear comments naming kickflip wake the orchestrator, and only its replies to them post back.',
-    on: 'On a board whose tickets are in Linear, each task’s thread posts to its issue, and every comment there reaches the task as your message does.',
+    on: 'On a board whose tickets are in Linear, each task’s thread posts to its issue, and every comment there reaches the task as your message does. When Pull in issues is Assigned, that is only issues assigned to you.',
   }],
 };
 // defaults: shared/hub-settings.mjs readBoardDefaults. → one view per Auto setting, named by its board.json key, its

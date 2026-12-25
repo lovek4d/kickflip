@@ -21,8 +21,8 @@ const { linearClient } = await import('./linear.mjs');
 const write = (file, value) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(value)); };
 const lines = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n').map(JSON.parse) : []);
 
-// A Linear world with boards on it, each {route, items, project?, mirror?}: project the board's Linear project by name,
-// Backend Audit by default, and mirror its Mirror Linear issues.
+// A Linear world with boards on it, each {route, items, project?, mirror?, pull?}: project the board's Linear project by
+// name, Backend Audit by default, mirror its Mirror Linear issues, and pull its Pull in issues.
 async function linearBoards(t, boards) {
   const world = linearWorld();
   const linear = fakeLinear(world);
@@ -31,9 +31,9 @@ async function linearBoards(t, boards) {
   write(path.join(home, '.claude', 'kickflip', 'secrets.json'), { linear: { key: world.key, workspace: 'Acme', url_key: 'acme', viewer: world.viewer } });
   t.after(() => server.close());
   const sites = {};
-  for (const { route, items, project = 'Backend Audit', mirror } of boards) {
+  for (const { route, items, project = 'Backend Audit', mirror, pull } of boards) {
     const dir = path.join(home, route);
-    write(path.join(dir, 'board.json'), { items: 'data/items.json', slug: route, tickets: { source: 'linear', workspace: 'acme', team: 'ENG', project }, ...(mirror === undefined ? {} : { linear_mirror: mirror }) });
+    write(path.join(dir, 'board.json'), { items: 'data/items.json', slug: route, tickets: { source: 'linear', workspace: 'acme', team: 'ENG', project }, ...(mirror === undefined ? {} : { linear_mirror: mirror }), ...(pull ? { pull_issues: pull } : {}) });
     write(path.join(dir, 'data/items.json'), { repo: 'o/r', items });
     sites[route] = { dir, port: 1, github: 'o/r', cmd: [process.execPath, new URL('../board/server.mjs', import.meta.url).pathname] };
   }
@@ -54,8 +54,8 @@ async function linearBoards(t, boards) {
   };
 }
 
-async function linearBoard(t, route, items, { mirror } = {}) {
-  const b = await linearBoards(t, [{ route, items, mirror }]);
+async function linearBoard(t, route, items, { mirror, pull } = /** @type {{ mirror?: boolean, pull?: string }} */ ({})) {
+  const b = await linearBoards(t, [{ route, items, mirror, pull }]);
   return { ...b, dir: path.join(home, route), woken: () => b.woken(route) };
 }
 
@@ -397,6 +397,102 @@ test("a thread line at the mirror cursor's millisecond, or written behind it, is
   await b.poll();
   assert.deepEqual((await b.poll()).failed, []);
   assert.deepEqual(b.world.issues['ENG-1'].comments.map((c) => c.split('\n')[0]), ['**claude:** First.', '**claude:** Same millisecond.', '**claude:** Written late.']);
+});
+
+// [On Assigned, the mirror posts only to the owner's issues](../docs/adr/2026-12-25-0739-on-assigned-the-mirror-posts-only-to-the-owners-issues.md)
+const tasksOn = (...tickets) => tickets.map((ticket, i) => ({ id: `T-${i + 1}`, title: `feat: ${ticket}`, ticket, lane: 'progress' }));
+const writeLine = (b, key, text) => runCommand('thread', [key], { text: [text] }, { site: b.dir });
+// The comments posted on issue, each without its signature.
+const postedOn = (b, issue) => (b.world.issues[issue].comments ?? []).map((c) => c.replace(`\n\n${githubSignOffLine()}`, ''));
+
+for (const [pull, mirrored] of Object.entries({ assigned: ['ENG-1'], all: ['ENG-1', 'ENG-2', 'ENG-3'], off: ['ENG-1', 'ENG-2', 'ENG-3'] })) {
+  test(`with Pull in issues ${pull}, the mirror posts to ${pull === 'assigned' ? "the owner's issue alone" : "every task's issue, whoever it is assigned to"}`, async (t) => {
+    const route = `lin-pull-${pull}`;
+    const b = await linearBoard(t, route, tasksOn('ENG-1', 'ENG-2', 'ENG-3'), { mirror: true, pull });
+    b.open('ENG-1', { assignee: b.world.viewer.id });
+    b.open('ENG-2', { assignee: 'user-ann' });
+    b.open('ENG-3');
+    await b.poll();
+    for (const id of ['T-1', 'T-2', 'T-3']) await writeLine(b, `${route}/${id}`, 'Reading the profile.');
+    assert.deepEqual((await b.poll()).failed, []);
+    assert.deepEqual(['ENG-1', 'ENG-2', 'ENG-3'].filter((id) => postedOn(b, id).length), mirrored);
+    assert.deepEqual(postedOn(b, 'ENG-1'), ['**claude:** Reading the profile.']);
+  });
+}
+
+test("an issue the mirror doesn't cover is as with it off: a reply to a comment naming kickflip posts back, one naming none is refused, and the owner's comment naming none carries their name", async (t) => {
+  const b = await linearBoard(t, 'lin-theirs', tasksOn('ENG-1', 'ENG-2'), { mirror: true, pull: 'assigned' });
+  b.open('ENG-1', { assignee: 'user-ann' });
+  b.open('ENG-2', { assignee: b.world.viewer.id });
+  await b.poll();
+  b.say('ENG-1', 'kickflip, why is it slow?');
+  b.say('ENG-1', 'Seen on Safari too.', b.world.viewer);
+  b.say('ENG-1', 'A bot saw it.', null);
+  b.say('ENG-2', 'Check the logs.', b.world.viewer);
+  assert.deepEqual((await b.poll()).failed, []);
+  const woken = b.woken();
+  assert.deepEqual(woken.map((e) => [e.data.text, e.data.linear.by]), [['kickflip, why is it slow?', 'Ann'], ['Seen on Safari too.', 'Love'], ['Check the logs.', undefined]]);
+  assert.deepEqual(b.thread('lin-theirs/T-1').map((m) => m.text), ['A bot saw it.'], "an integration's comment is a line that wakes no one");
+  await runCommand('reply', [woken[0].id], { text: ['The poll reads twice.'] }, { site: b.dir });
+  await assert.rejects(runCommand('reply', [woken[1].id], { text: ['Safari too.'] }, { site: b.dir }), /only for a message that names kickflip/);
+  assert.deepEqual((await b.poll()).failed, []);
+  assert.deepEqual((await b.poll()).failed, []);
+  assert.deepEqual(postedOn(b, 'ENG-1'), ['The poll reads twice.'], 'the reply alone, once');
+});
+
+test('an issue assigned to the owner is mirrored from then on, and one reassigned from them stops', async (t) => {
+  const b = await linearBoard(t, 'lin-hands', tasksOn('ENG-1'), { mirror: true, pull: 'assigned' });
+  const issue = () => b.world.issues['ENG-1'];
+  const lineThenPoll = async (text) => { await writeLine(b, 'lin-hands/T-1', text); assert.deepEqual((await b.poll()).failed, []); };
+  b.open('ENG-1', { assignee: 'user-ann' });
+  await b.poll();
+  await lineThenPoll("While it is Ann's.");
+  issue().assignee = b.world.viewer.id;
+  await b.poll();
+  assert.deepEqual(postedOn(b, 'ENG-1'), [], 'what was written before never posts late');
+  await lineThenPoll("While it is the owner's.");
+  issue().assignee = null;
+  await lineThenPoll("While it is nobody's.");
+  issue().assignee = b.world.viewer.id;
+  await b.poll();
+  await lineThenPoll('Back with the owner.');
+  assert.deepEqual(postedOn(b, 'ENG-1'), ["**claude:** While it is the owner's.", '**claude:** Back with the owner.']);
+});
+
+test("Pull in issues moving to All mirrors a teammate's issue from then, and moving either way loses no line on the owner's", async (t) => {
+  const b = await linearBoard(t, 'lin-moved', tasksOn('ENG-1', 'ENG-2'), { mirror: true, pull: 'assigned' });
+  b.open('ENG-1', { assignee: b.world.viewer.id });
+  b.open('ENG-2', { assignee: 'user-ann' });
+  const onBoth = async (text) => { for (const id of ['T-1', 'T-2']) await writeLine(b, `lin-moved/${id}`, text); };
+  const pollOn = async (pull_issues) => {
+    const file = path.join(b.dir, 'board.json');
+    write(file, { ...JSON.parse(fs.readFileSync(file, 'utf8')), pull_issues });
+    assert.deepEqual((await b.poll()).failed, []);
+  };
+  await b.poll();
+  await onBoth('One.');
+  await pollOn('all');
+  await onBoth('Two.');
+  await pollOn('all');
+  await onBoth('Three.');
+  await pollOn('assigned');
+  assert.deepEqual(postedOn(b, 'ENG-1'), ['**claude:** One.', '**claude:** Two.', '**claude:** Three.']);
+  assert.deepEqual(postedOn(b, 'ENG-2'), ['**claude:** Two.']);
+});
+
+test("while the assignees can't be read, a board on Assigned posts and hears nothing, and the next poll that reads them takes each line and comment once", async (t) => {
+  const b = await linearBoard(t, 'lin-unread', tasksOn('ENG-1'), { mirror: true, pull: 'assigned' });
+  b.open('ENG-1', { assignee: b.world.viewer.id });
+  await b.poll();
+  await writeLine(b, 'lin-unread/T-1', 'Reading the profile.');
+  b.say('ENG-1', 'Any news?');
+  b.world.failStates = 'is down';
+  assert.deepEqual((await b.poll()).failed, ["could not read the states and assignees of the boards' Linear tickets (Linear: is down)"]);
+  assert.deepEqual([postedOn(b, 'ENG-1'), b.woken()], [[], []]);
+  delete b.world.failStates;
+  assert.deepEqual((await b.poll()).failed, []);
+  assert.deepEqual((await b.poll()).failed, []);
+  assert.deepEqual([postedOn(b, 'ENG-1'), b.woken().map((e) => e.data.text)], [['**claude:** Reading the profile.'], ['Any news?']]);
 });
 
 // docs/adr/2026-12-08-2330-a-message-that-wants-the-owners-answer-gets-a-private-recommended-reply.md

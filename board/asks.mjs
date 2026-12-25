@@ -36,6 +36,7 @@ import { copyUpload } from './uploads.mjs';
 import { sureRead } from '../shared/sure-read.mjs';
 import { skillEntry } from './skills.mjs';
 import { handedSlackThreads, slackThreadId } from './slack-handed.mjs';
+import { mirrorCovers } from './linear-store.mjs';
 
 // docs/adr/2026-12-04-2000-every-answer-submission-waits-on-the-orchestrators-reply-under-it.md: a reply to the
 // owner's answers from ANSWERS_WAIT_FOR_REPLY_FROM on goes under their submission, the first of the answers sent
@@ -86,9 +87,9 @@ export async function writeReply(site, eventId, md, title, notes = [], allowRefs
   const taskKey = task ? task.key : key;
   const posts = Boolean(taskKey) && !taskKey.startsWith('ask:') && Boolean(outside);
   // [Every message wakes the orchestrator; only a kickflip message gets LLM words back](../docs/adr/2026-12-08-2304-every-message-wakes-the-orchestrator-and-only-a-kickflip-message-gets-llm-words-back.md):
-  // a reply that would post goes only to a message naming kickflip, judged on its own. With Mirror Linear issues on,
-  // a Linear comment's reply is one more line the mirror copies, so it is exempt.
-  const linearMirrored = outside?.source === 'linear' && await mirrorsLinear(site);
+  // a reply that would post goes only to a message naming kickflip, judged on its own. On an issue the
+  // mirror covers, a reply is one more line it copies, so it is exempt.
+  const linearMirrored = outside?.source === 'linear' && await mirrorCovers(site, settingsOf(await boardConfig(site)), taskKey);
   // docs/adr/2026-12-10-1915-a-reply-that-cant-post-to-its-outside-thread-is-refused.md
   if (posts && !linearMirrored && (task?.item || (await loadItem(site, taskKey)).item).lane === 'done') fail(`${taskKey} is Done, so a reply to "${eventId}" can't post to its ${OUTSIDE[outside.source].place}: answer the asker there yourself, or the owner's Reopen opens the task to post again`);
   if (posts && !linearMirrored && !namesKickflip(event.data?.text)) {
@@ -108,8 +109,8 @@ export async function writeReply(site, eventId, md, title, notes = [], allowRefs
   await replace(file, text(md, 'the reply'));
   if (taskKey ?? answersOn) await clearOwnerWait(site, taskKey ?? answersOn);
   // queued is the reply for the caller to queue to post where its message came from, {source, key, name, thread? |
-  // issue?} (commands.mjs replyToEvent), else null. With Mirror Linear issues on, the mirror posts a Linear comment's
-  // reply as it does every line, so none queues
+  // issue?} (commands.mjs replyToEvent), else null. On an issue the mirror covers it posts the reply as
+  // it does every line, so none queues
   // ([A board can mirror each task's thread on its Linear issue](../docs/adr/2026-12-07-0100-a-board-can-mirror-each-tasks-thread-on-its-linear-issue.md)).
   const { source, thread, issue } = outside || {};
   const queued = posts && !linearMirrored ? { source, key: taskKey, name: path.basename(file, '.md'), ...(thread ? { thread } : {}), ...(issue ? { issue } : {}) } : null;
@@ -327,7 +328,6 @@ export async function refuseFiled(site, eventId, key) {
   const card = await askCardOf(site, eventId);
   if (card && card.key !== key) fail(`ask "${eventId}" is already task ${card.key}: sort it with item set ${card.key} --phase, or merge it with item relate-ask ${eventId} <task>`);
 }
-const mirrorsLinear = async (site) => settingsOf(await boardConfig(site)).linear_mirror;
 export async function answerCard(site, key, md, title, { implement, close, refs } = /** @type {any} */ ({})) {
   needSite(site);
   const { source, itemFile, item } = await loadItem(site, key);
