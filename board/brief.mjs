@@ -5,11 +5,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { git } from './git.mjs';
-import { ownerWrote } from './owner-words.mjs';
+import { LANES } from './domain.mjs';
 import { spoken } from '../shared/refs.mjs';
 
 const DAY = 24 * 60 * 60_000;
-const clip = (s, n = 300) => { const t = String(s ?? '').replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
 
 // The checkout whose .git dir shares, for a git worktree, else dir; each its real path.
 function mainCheckout(dir) {
@@ -34,30 +33,37 @@ function progressOf(c) {
   return `${spoken(c.builder.words || c.builder.phase || 'building')}${c.builder.stopped ? ` (stopped: ${c.builder.stopped})` : c.builder.stale ? ' (stale)' : ''}`;
 }
 
-// The owner's own words: their thread messages, the asks they wrote (not one the orchestrator filed, another board
-// asked or a session routed) and their answers. → a line, or null for an event that isn't the owner's
-function ownerLine(e) {
-  if (!ownerWrote(e)) return null;
-  if (e.kind === 'item-message') return `${e.data?.key}: ${clip(e.data?.text)}`;
-  if (e.kind === 'ask' && !e.data?.from && !e.data?.routed) return `ask ${e.id}: ${clip(e.data?.text)}`;
-  if (e.kind === 'owner-answer') return `answer ${e.data?.id}: ${clip(e.data?.question, 150)} → ${e.data?.label || e.data?.choice || ''}${e.data?.note ? ` (${clip(e.data.note)})` : ''}`;
-  return null;
+function blockOf(c) {
+  if (!c.blocked) return null;
+  if (c.blockedBy?.length) return `blocked by ${c.blockedBy.map((b) => b.ref).join(', ')}`;
+  return c.blockedUntil ? `blocked until ${c.blockedUntil}` : 'blocked';
 }
 
-// cards: the board's built work cards; events: its events.jsonl; memory: {file, exists}. → the brief's lines
-export function briefLines({ route, cards, events, memory, now }) {
-  const list = (rows) => (rows.length ? rows.map((r) => `  ${r}`) : ['  none']);
+// Where open or Done card c stands, from its stored fields: its lane's line (a Todo or Done card's phase, its builder's
+// in progress, its land's or Next in review), then its block, what it waits on the owner for and that nobody owes it
+// anything. A line that only repeats the owner's action is left to it.
+function statusOf(c) {
+  const stands = c.lane === 'progress' ? progressOf(c)
+    : c.lane === 'review' ? spoken(c.landLine?.words || c.next || c.phase || '')
+      : c.phase;
+  const action = c.action && spoken(c.action.label);
+  return [stands !== action && stands, blockOf(c), action && `waits on the owner: ${action}`, c.leftIdle && 'owes nobody anything']
+    .filter(Boolean).join('; ');
+}
+
+// cards: the board's built work cards, in its order; memory: {file, exists}. → the brief's lines
+export function briefLines({ route, cards, memory, now }) {
   const since = now.getTime() - DAY;
+  const row = (c) => `  ${c.ref} ${c.key} ${c.title}: ${statusOf(c)}`;
+  const section = (heading, rows) => [heading, ...(rows.length ? rows.map(row) : ['  none'])];
+  const done = cards.filter((c) => c.lane === 'done' && Date.parse(c.closedAt) >= since)
+    .sort((a, b) => String(b.closedAt).localeCompare(String(a.closedAt)));
   return [
     `Board brief for /${route} at ${now.toISOString()}. The watcher's first wake prints the open waits.`,
-    'In Progress:',
-    ...list(cards.filter((c) => c.lane === 'progress').map((c) => `${c.ref} ${c.key} ${c.title}: ${progressOf(c)}`)),
-    'Waiting on the owner:',
-    ...list(cards.filter((c) => c.action).map((c) => `${c.ref} ${c.key} ${c.title}: ${c.action.label}`)),
-    'Todo, owing nobody anything since you last wrote there (ask for Start or Done, ask a question or block it, or leave it):',
-    ...list(cards.filter((c) => c.leftIdle).map((c) => `${c.ref} ${c.key} ${c.title}: ${c.leftIdle}`)),
-    'Owner messages, last 24 h:',
-    ...list(events.filter((e) => Date.parse(e.ts) >= since).map((e) => { const l = ownerLine(e); return l && `${e.ts} ${l}`; }).filter(Boolean)),
+    "The owner's words are in each task's thread: read it before writing there.",
+    'A task that owes nobody anything has had no next step since you last wrote there: ask for Start or Done, ask a question or block it, or leave it.',
+    ...Object.entries(LANES).filter(([lane]) => lane !== 'done').flatMap(([lane, name]) => section(`${name}:`, cards.filter((c) => c.lane === lane))),
+    ...section('Done in the last 24 h, newest first:', done),
     `Memory: ${memory.file}${memory.exists ? '' : ' (none yet)'}`,
     'A written answer for the owner goes in the thread, never a local path; a visual is an HTML page that draws one (visual add <key> --file <page.html> --title <t>).',
     'Anything you needed and could not find here or on the board is a board gap: file it.',

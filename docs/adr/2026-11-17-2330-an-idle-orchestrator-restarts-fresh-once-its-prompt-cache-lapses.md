@@ -33,11 +33,17 @@ supersedes resuming the long session at that point.
   `claude --session-id <id>` in tmux with the board line (`hubArgv` fresh), which joins as the owner it already is. A
   tmux start that fails moves the owner back.
 - **The brief.** The join of a session `fresh-state.json` names prints `brief`, the command
-  `board.mjs --site <route> brief`, which the skill has the session run before going on: the cards In Progress with
-  their builder state, the cards waiting on the owner, the owner's messages, asks and answers of the last 24 hours,
-  and the path of Claude Code's memory index for the session's folder. The open waits print on the watcher's first
-  wake. Anything the fresh session needed and couldn't find is a board gap to file.
+  `board.mjs --site <route> brief`, which the skill has the session run before going on: one list of the board, every
+  task not in Done lane by lane in the board's order, then those that reached Done in the last 24 hours, newest first,
+  each with where it stands; and the path of Claude Code's memory index for the session's folder. It holds none of the
+  owner's words, which stay in each task's thread, read before writing there; a message or ask with no answer yet is a
+  wait, and the open waits print on the watcher's first wake. Anything the fresh session needed and couldn't find is a
+  board gap to file.
 - **Audit.** Each start and failure goes in the board's audit log as call `fresh`, with how long the session was idle.
+
+The brief listed the owner's messages, asks and answers of the last 24 hours until an audit of 18 fresh starts
+(lovek4d/kickflip#2068) found them used 3 times, each on a task already closed, and never missed. The list of tasks,
+the owner's pick, keeps those closed tasks in view for a day at under half the words.
 
 ## Consequences
 

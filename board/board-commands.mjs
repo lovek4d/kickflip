@@ -7,7 +7,6 @@ import { readScript, savedScriptLines, writeScript } from './build-script.mjs';
 import { UsageError, readInput } from './command-flags.mjs';
 import { KEY, MINUTES, on, path as file, value, words } from './command-record.mjs';
 import { card, store } from './command-store.mjs';
-import { readEvents } from './files.mjs';
 import { readBoardSettings } from './settings.mjs';
 
 const schedules = () => import('./schedules.mjs');
@@ -32,7 +31,7 @@ const ruleOf = (f) => `${f.hub ? 'hub' : 'board'} rule`;
 export const BOARD_COMMANDS = {
   // docs/adr/2026-11-17-2330-an-idle-orchestrator-restarts-fresh-once-its-prompt-cache-lapses.md
   brief: {
-    says: "What a fresh orchestrator session reads after its join: In Progress cards with builder state, cards waiting on the owner, idle Todo cards, the owner's messages, asks and answers of the last 24 h, and the memory index.",
+    says: "What a fresh orchestrator session reads after its join: every task not in Done, lane by lane, with where it stands, then the tasks Done in the last 24 h, and the memory index.",
     more: "The index is of the board session's folder. The open waits print on the watcher's first wake.",
     read: true,
     needsSite: true,
@@ -41,7 +40,7 @@ export const BOARD_COMMANDS = {
       const repo = boardAt(site)?.owner?.repo;
       const memory = repo ? memoryFile(repo) : null;
       return { lines: briefLines({
-        route: path.basename(site), cards: [...(await (await import('./snapshot.mjs')).builtCards(site)).values()], events: await readEvents(site),
+        route: path.basename(site), cards: [...(await (await import('./snapshot.mjs')).builtCards(site)).values()],
         memory: memory ? { file: memory, exists: fs.existsSync(memory) } : { file: 'none, since the board session has no folder recorded', exists: true }, now: new Date(),
       }) };
     },
