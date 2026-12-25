@@ -5,11 +5,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
+import { openTab } from '../shared/chrome.mjs';
 import { chromeInstalled, sharedChrome } from '../shared/test-helpers.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
 const context = vm.createContext({ Date, location: { hostname: 'mac.ts.net', host: 'mac.ts.net:443' }, navigator: { onLine: true }, setTimeout, clearTimeout, AbortController });
-for (const file of ['ui-icon-text.js', 'ui-requests.js', 'ui.js', 'draft-box.js', 'ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-try.js', 'ui-card-actions.js', 'ui-cards.js', 'ui-threads.js', 'ui-markdown.js']) {
+for (const file of ['ui-icon-text.js', 'ui-requests.js', 'ui.js', 'draft-box.js', 'ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-try.js', 'ui-card-actions.js', 'ui-cards.js', 'ui-threads.js', 'ui-markdown.js', 'ui-card-links.js']) {
   vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), context);
 }
 const ui = context.BoardUI;
@@ -23,8 +24,9 @@ const card = (more) => ui.workLines({ id: 'A1', key: 'w/A1', title: 'Fix it', la
 const mine = (state) => ({ ts: since, who: 'love', via: 'site', kind: 'item-message', text: 'Fix it', eventId: 'e1', reply: null, state });
 const agentLine = { ts: since, who: 'claude', kind: 'agent', text: 'Grill planner started', state: null };
 const status = { ts: since, who: 'claude', kind: 'status', text: 'Reading the notes', state: null };
+const checking = ui.blockHits({ key: 'w/A1' }, [], '#12', () => null).hits;
 
-// Each surface a dot shows on, drawn by the page's own helper where one draws it, else in that helper's markup.
+// Each surface a dot or spinner shows on, drawn by the page's own helper where one draws it, else in that helper's markup.
 const SURFACES = {
   'a task line waiting': card({}),
   'a task line waking up': card({ waking: true }),
@@ -38,40 +40,114 @@ const SURFACES = {
   'a sheet’s step': `<div class="sheet"><ul class="hub-links"><li>${dot('dot', 'orange', 'Waiting on it')}</li></ul></div>`,
   'the join sheet': `<div class="sheet join-sheet"><p class="join-state">${dot('dot', 'green', 'Listening')}</p></div>`,
   'the New board sheet': `<div id="newBoardSheet"><p class="nb-line">${dot('dot', 'orange')}<span>Checking the hub can reach it</span></p></div>`,
+  'the New board sheet’s spinner': `<div id="newBoardSheet"><p class="nb-line">${dot('spinner', 'orange')}<span>Checking the hub can reach it</span></p></div>`,
+  'the Add menu’s checking row': `<div class="grid"><div class="add-hits">${checking.map((h) => `<button type="button" class="add-hit" disabled>${h.html}</button>`).join('')}</div></div>`,
 };
 // The shared rule alone, at two text sizes.
 const SIZES = Object.fromEntries([12, 20].map((px) => [`an icon alone at ${px}px`, `<p style="font-size:${px}px">${dot('pulse')}waiting</p><p style="font-size:${px}px"><span class="mark">${dot('dot')}</span>agent</p>`]));
 
-// For each dot: how far its middle is under (+) or over (-) the middle of the small letters after it, in px.
-const PROBE = `const out = {}; const g = document.createElement('canvas').getContext('2d');
+// For each dot: how far its middle is above the baseline of the words after it, and how far the rule puts it there:
+// half the height of the small letters, rounded up to a whole pixel.
+const PROBE = `const out = {};
 for (const box of document.querySelectorAll('[data-case]')) {
-  out[box.dataset.case] = [...box.querySelectorAll('.it-pulse, .it-dot')].map((d) => {
+  const dots = [...box.querySelectorAll('.it-pulse, .it-dot, .it-spinner')];
+  const marks = dots.map((d) => {
     const walk = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
     walk.currentNode = d;
     let t; while ((t = walk.nextNode()) && !/\\p{L}/u.test(t.data));
-    const s = getComputedStyle(t.parentElement); g.font = s.fontStyle + ' ' + s.fontWeight + ' ' + s.fontSize + ' ' + s.fontFamily;
-    const range = document.createRange(); range.setStart(t, t.data.search(/\\p{L}/u)); range.setEnd(t, t.data.length);
-    const x = g.measureText('x'); const baseline = range.getClientRects()[0].top + x.fontBoundingBoxAscent;
+    const words = document.createElement('span'); const mark = document.createElement('i');
+    mark.style.cssText = 'display:inline-block;width:0;height:0';
+    t.replaceWith(words); words.append(mark, t);
+    return mark;
+  });
+  out[box.dataset.case] = dots.map((d, i) => {
     const r = d.getBoundingClientRect();
-    return Math.round((r.top + r.height / 2 - (baseline - x.actualBoundingBoxAscent / 2)) * 100) / 100;
+    const up = marks[i].getBoundingClientRect().bottom - (r.top + r.height / 2);
+    const ex = document.createElement('i'); ex.style.cssText = 'position:absolute;width:0;height:1ex'; d.append(ex);
+    const rule = Math.ceil(ex.getBoundingClientRect().height / 2 - .02); ex.remove();
+    return { up: Math.round(up * 100) / 100, rule };
   });
 }
 const probe = document.createElement('pre'); probe.id = 'probe'; probe.textContent = JSON.stringify(out); document.body.append(probe);`;
 
-async function measure(cases, width, scale) {
+function page(body) {
   const file = path.join(tempDir('dot-center-'), 'page.html');
-  fs.writeFileSync(file, `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${CSS.map((c) => `<style>${c}</style>`).join('')}</head><body>
-${Object.entries(cases).map(([name, html]) => `<div data-case="${name}">${html}</div>`).join('\n')}<script>${PROBE}</script></body></html>`);
-  return chrome.probe(`file://${file}`, width, scale);
+  fs.writeFileSync(file, `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${CSS.map((c) => `<style>${c}</style>`).join('')}</head><body>${body}</body></html>`);
+  return `file://${file}`;
 }
 
 for (const width of [390, 1280]) {
   for (const scale of [1, 2, 3]) {
-    test(`at ${width}px and ${scale}x, every dot's middle is its letters' middle within half a pixel`, { skip: !chromeInstalled }, async () => {
-      const got = await measure({ ...SIZES, ...SURFACES }, width, scale);
-      for (const name of Object.keys({ ...SIZES, ...SURFACES })) assert.ok(got[name].length, `${name} draws no dot`);
-      const off = Object.entries(got).filter(([, ds]) => ds.some((d) => Math.abs(d) > 0.5));
+    test(`at ${width}px and ${scale}x, every dot's middle is a whole pixel up, at its small letters' middle rounded up`, { skip: !chromeInstalled }, async () => {
+      const cases = { ...SIZES, ...SURFACES };
+      const got = await chrome.probe(page(`${Object.entries(cases).map(([name, html]) => `<div data-case="${name}">${html}</div>`).join('\n')}<script>${PROBE}</script>`), width, scale);
+      for (const name of Object.keys(cases)) assert.ok(got[name].length, `${name} draws no dot`);
+      const off = Object.entries(got).filter(([, ds]) => ds.some(({ up, rule }) => Math.abs(up - rule) > 0.05));
       assert.deepEqual(off, [], JSON.stringify(got));
     });
   }
+}
+
+// What is painted: the browser snaps a dot and its words to pixels separately, so the same line is drawn at offsets
+// 0.1px apart, the dot red and the words blue, and each dot's middle is read back from a screenshot's pixels against
+// the bottom of the letters.
+const OFFSETS = Array.from({ length: 10 }, (_, k) => k / 10);
+const SHAPES = {
+  'a dot in a line of text': `${dot('dot')}xxxx`,
+  'a thread mark': `<span class="mark">${dot('dot')}</span>xxxx`,
+  'a dot in a flex row': `<span class="it" style="font-weight:400">${dot('dot')}<span class="it-w">xxxx</span></span>`,
+  'a spinner': `${dot('spinner')}xxxx`,
+};
+const TEXT_SIZES = [11, 12, 13, 14, 20];
+const CELL = { width: 100, height: 36 };
+const CELLS = TEXT_SIZES.flatMap((px) => Object.entries(SHAPES).flatMap(([shape, html]) => OFFSETS.map((offset, column) => ({ px, shape, html, offset, column }))))
+  .map((c, i) => ({ ...c, row: Math.floor(i / OFFSETS.length) }));
+
+// Run in the page on the screenshot: in each cell, the red pixels' middle and the blue pixels' bottom.
+const painted = async (png, cells, cell, scale) => {
+  const image = new Image();
+  image.src = `data:image/png;base64,${png}`;
+  await image.decode();
+  const canvas = Object.assign(document.createElement('canvas'), { width: image.width, height: image.height });
+  const g = canvas.getContext('2d', { willReadFrequently: true });
+  g.drawImage(image, 0, 0);
+  return cells.map(({ column, row }) => {
+    const w = cell.width * scale; const h = cell.height * scale;
+    const { data } = g.getImageData(column * w, row * h, w, h);
+    let sum = 0; let at = 0; let bottom = 0;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const [r, green, b] = data.subarray((y * w + x) * 4);
+        const red = r - green; const blue = b - green;
+        if (red > 0 && b - green < 8) { sum += red; at += red * (y + .5); }
+        if (blue > 128 && r - green < 8) bottom = y + 1;
+      }
+    }
+    return { up: (bottom - at / sum) / scale };
+  });
+};
+
+for (const scale of [1, 2]) {
+  test(`at ${scale}x, a dot is painted the same whole pixels above its words wherever its line falls`, { skip: !chromeInstalled }, async () => {
+    const size = { width: CELL.width * OFFSETS.length, height: CELL.height * (CELLS.at(-1).row + 1) };
+    const url = page(`<style>body{background:#fff;margin:0}.probe{position:absolute;white-space:nowrap;color:#00f;line-height:1.5}.probe .it-i{--it:#f00}</style>
+${CELLS.map((c) => `<div class="probe" style="left:${c.column * CELL.width + 10}px;top:${c.row * CELL.height + 6 + c.offset}px;font-size:${c.px}px">${c.html}</div>`).join('')}
+<i id="ex" style="position:absolute;visibility:hidden;width:0;height:1ex"></i>`);
+    const tab = await openTab(chrome.port);
+    try {
+      const run = async (expression) => (await tab.cdp('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })).result.value;
+      await tab.cdp('Emulation.setDeviceMetricsOverride', { ...size, deviceScaleFactor: scale, mobile: false });
+      await tab.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+      await tab.cdp('Page.navigate', { url });
+      await run(`new Promise((done) => document.readyState === 'complete' ? done() : addEventListener('load', () => done()))`);
+      const exes = await run(`Object.fromEntries(${JSON.stringify(TEXT_SIZES)}.map((px) => { const e = document.getElementById('ex'); e.style.fontSize = px + 'px'; return [px, e.getBoundingClientRect().height]; }))`);
+      const { data } = await tab.cdp('Page.captureScreenshot', { format: 'png' });
+      const got = await run(`(${painted})('${data}', ${JSON.stringify(CELLS.map(({ column, row }) => ({ column, row })))}, ${JSON.stringify(CELL)}, ${scale})`);
+      const off = CELLS.flatMap(({ px, shape, offset }, i) => {
+        const rule = Math.ceil(exes[px] / 2 - .02);
+        return Math.abs(got[i].up - rule) > 0.25 ? [`${shape} at ${px}px, ${offset}px down: ${got[i].up}px up, not ${rule}`] : [];
+      });
+      assert.deepEqual(off, []);
+    } finally { await tab.close(); }
+  });
 }

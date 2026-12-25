@@ -158,7 +158,7 @@ html.sb-dot-down body.has-sidebar > .top .hub::after, html.sb-dot-down body.has-
 #newBoardSheet .nb-line > span:last-child { min-width: 0; }
 #newBoardSheet .nb-line small { display: block; color: var(--muted); font-size: 13px; }
 #newBoardSheet .nb-line-red { color: var(--color-danger); }
-#newBoardSheet .nb-line > .it:has(> .it-spinner) { align-self: center; margin-right: 0; }
+#newBoardSheet .nb-line > .it:has(> .it-spinner) { align-self: baseline; margin-right: 0; }
 #newBoardSheet .nb-line .it-spinner { width: 16px; }
 #newBoardSheet .nb-line .it-spinner::before { width: 16px; height: 16px; border-width: 2px; }
 #newBoardSheet input.nb-bad { border-color: var(--color-danger); }
@@ -271,11 +271,17 @@ html.sb-dot-down body.has-sidebar > .top .hub::after, html.sb-dot-down body.has-
 .it:where(:not(:has(.it-w))) { margin-right: 5px; }
 /* A counted status (ui-progress-bar.js counted) holds its icon beside its words, where the box's own gap spaces them. */
 .it .it, .it:has(> .it) { margin-right: 0; }
-/* A dot or spinner's box is as tall as the small letters and stands on the line's baseline, so it is centred on them at
-   any text size, in a line of text and in a flex row alike. Its circle is taken out of the flow, which keeps the box's
-   bottom as its baseline and lets the circle stand out above and below alike (docs/adr/2026-12-24-1236-a-dot-sits-on-the-middle-of-its-lines-small-letters.md). */
+/* A dot or spinner's box stands on the line's baseline, twice as tall as its middle is up, so it is centred on the small
+   letters at any text size, in a line of text and in a flex row alike. Its circle is taken out of the flow, which keeps
+   the box's bottom as its baseline and lets the circle stand out above and below alike. The middle is rounded up to a
+   whole pixel: the browser snaps a dot and its words apart, so a fraction is painted up to a pixel off; a browser with no
+   round() keeps the box as tall as the small letters (docs/adr/2026-12-24-1236-a-dot-sits-on-the-middle-of-its-lines-small-letters.md). */
 .it-dot, .it-pulse, .it-spinner { position: relative; width: 8px; height: 1ex; }
 .it-spinner { width: 10px; }
+@supports (height: round(up, 1px, 1px)) {
+  .it-dot, .it-pulse, .it-spinner, .mark:has(:is(.it-dot, .it-pulse, .it-spinner)) { height: calc(2 * round(up, .5ex, 1px)); }
+  .it-current:has(> :is(.it-dot, .it-pulse, .it-spinner)), .mark:has(:is(.it-dot, .it-pulse, .it-spinner)) { vertical-align: baseline; }
+}
 .it:has(> :is(.it-dot, .it-pulse, .it-spinner)), .it:has(> .it > :is(.it-dot, .it-pulse, .it-spinner)) { align-items: baseline; }
 .it-dot::before, .it-pulse::before { content: ""; position: absolute; width: 8px; height: 8px; border-radius: 50%; background: var(--it); }
 .it-spinner::before { content: ""; position: absolute; width: 10px; height: 10px; box-sizing: border-box; border: 1.5px solid var(--it); border-right-color: transparent; border-radius: 50%; }

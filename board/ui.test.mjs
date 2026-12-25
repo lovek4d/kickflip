@@ -3531,7 +3531,7 @@ test("the Blocked by search groups tasks, then a typed pull request or other boa
   // A ref is checked by the board: checking, then found or refused; it offers no condition.
   const checking = read('o/r#7');
   assert.deepEqual([checking.picks, checking.hot, checking.groups], [[''], null, ['Pull request or other board']]);
-  assert.match(checking.html, /<button type="button" role="option" class="add-hit" data-add-pick="" disabled><span class="it it-current"><span class="it-i it-spinner" aria-hidden="true"><\/span><\/span><span class="add-name">Checking o\/r#7…<\/span><\/button>/);
+  assert.match(checking.html, /<button type="button" role="option" class="add-hit" data-add-pick="" disabled><span class="add-name"><span class="it it-current"><span class="it-i it-spinner" aria-hidden="true"><\/span><\/span>Checking o\/r#7…<\/span><\/button>/);
   answers['o/r#7'] = { name: 'o/r#7', ref: 'o/r#7', kind: 'pr', ended: null };
   assert.deepEqual([read('o/r#7').picks, read('o/r#7').hot], [['o/r#7'], 'o/r#7']);
   assert.match(read('o/r#7').html, /o\/r#7<span class="add-sub">Open pull request. Blocks until it merges or closes<\/span>/);
