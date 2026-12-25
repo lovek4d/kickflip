@@ -257,7 +257,7 @@ export const ITEM_COMMANDS = {
     },
   },
   'item stall': {
-    says: "Flags a stale task you can't restart: it reads red stalled, an Action needed with one push, its run stopped and its worktree kept. A wait for a condition is item set's blocked-until instead, which this refuses.",
+    says: "Flags a stale task you can't restart: it reads red stalled, an Action needed, its run stopped and its worktree kept. A wait for a condition is item set's blocked-until instead, which this refuses.",
     more: 'The task stays in its lane and keeps its slot, waiting on nobody else, its Action needed "stalled: <why>" and its thread "stalled by orchestrator: <why>". Its build stops as agent stop stops it, its helpers with it (nothing to stop when it is gone), its record open and stopped; one whose builder never ran goes back to Todo, and isn\'t pulled while stalled. A message on the task clears it. The reasons refused name a wait (waiting for, until, once the host is quiet): --blocked-until waits on nobody and lights no Reply.',
     args: [KEY],
     flags: { reason: words(`why it is stalled, ${LINE_WORDS}`, { required: true, value: '"<why>"' }) },

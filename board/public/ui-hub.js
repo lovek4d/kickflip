@@ -135,7 +135,7 @@
   // The Capacity section, right below Usage: the hub's numbers every board shares, capacity being hub/views.mjs
   // hubView's capacity.
   const capacityCard = (capacity) => `<section class="capacity"><h2 class="label">Capacity</h2><div class="group">`
-    + countControl('Maximum tasks in progress', capacity.tasksInProgress, '/_hub/settings/tasks-in-progress', 'Hub-wide. Each counts from its build starting until it lands. Boards take turns, one card each.')
+    + countControl('Maximum tasks in progress', capacity.tasksInProgress, '/_hub/settings/tasks-in-progress', 'Hub-wide. Each counts from its build starting until it lands. Boards take turns, one task each.')
     + countControl('Maximum parallel builds', capacity.serves, '/_hub/settings/serves', 'Hub-wide. Each task you build keeps one build up. Installs aren’t counted.')
     + '</div></section>';
 

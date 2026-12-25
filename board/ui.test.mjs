@@ -3081,7 +3081,7 @@ test('the sidebar shows Claude’s week as a second bar once it is within the ne
 test('Capacity, its own section, draws Maximum tasks in progress then Maximum parallel builds, steppers posting one fewer or one more, from 1 to 99', () => {
   const card = (tasksInProgress, serves = 10) => context.HubUI.capacityCard({ tasksInProgress, serves });
   const both = card(4, 6);
-  assert.match(text(both), /^Capacity Maximum tasks in progress − 4 \+ Hub-wide\. Each counts from its build starting until it lands\. Boards take turns, one card each\. Maximum parallel builds − 6 \+ Hub-wide\. Each task you build keeps one build up\. Installs aren’t counted\.$/);
+  assert.match(text(both), /^Capacity Maximum tasks in progress − 4 \+ Hub-wide\. Each counts from its build starting until it lands\. Boards take turns, one task each\. Maximum parallel builds − 6 \+ Hub-wide\. Each task you build keeps one build up\. Installs aren’t counted\.$/);
   assert.match(both, /action="\/_hub\/settings\/serves"[^]*value="5" aria-label="One fewer">[^]*value="7" aria-label="One more">/);
   assert.match(both, /<section class="capacity"><h2 class="label">Capacity<\/h2><div class="group"><div class="block">/);
   assert.match(both, /form class="segments ub-step" method="post" action="\/_hub\/settings\/tasks-in-progress" role="group" aria-label="Maximum tasks in progress"><button name="value" value="3" aria-label="One fewer">/);
