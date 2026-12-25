@@ -8,7 +8,7 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { nodeBin } from '../bin/install.mjs';
 import { fileURLToPath } from 'node:url';
-import { COMMANDS, LANES, MOVE, PHASES, blockWordsOf, refOf, keyRef, implementAsk, liveTags, nextLeft, stateOf } from './domain.mjs';
+import { COMMANDS, LANES, MOVE, PHASES, blockWordsOf, refOf, keyRef, liveTags, nextLeft, stateOf } from './domain.mjs';
 import { endsAsk } from './owner-ask.mjs';
 import { entriesOf, filedFromOf } from './ask-from.mjs';
 import { builds, HELPER } from './agent-kinds.mjs';
@@ -52,9 +52,11 @@ import { installOf } from './install-link.mjs';
 import { BoardError, fail, needSite, text, optional, cardTitle, pageUrl, domId, VISUAL_PAGE } from './checks.mjs';
 import { allowed } from './autonomous.mjs';
 import { storedTickets, settingsOf, markDescription, refuseSecondProposal, boardRepoOf } from './settings.mjs';
-import { refuseFiled, inIntake, IMPLEMENT_NOT_FILED, refuseMoved } from './asks.mjs';
+import { refuseFiled, inIntake, refuseMoved } from './asks.mjs';
 import { setBlockedUntil, setDeps, announceBlockers, moveWaiters, nameOf, nearby, clearReady, checkNextDeps } from './blockers.mjs';
 import { pageServed, cardOfTopic, noteStamp, appendNotes, refuseCardNotes, DRAFT_HINT, clearOwnerWait, markWaiting, refuseCloseWhileAsking, readiedText, resolveAnswered } from './questions.mjs';
+import { refuseStarted } from './implement-on-record.mjs';
+import { cancelStart } from './go-ahead.mjs';
 import { dropOwed, moveTodo } from './todo-phase.mjs';
 import { askSourceOf, createItem } from './create-item.mjs';
 import { linksOf } from './task-links.mjs';
@@ -770,7 +772,7 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   const ask = fromAsk === undefined ? undefined : await checkAsk(site, fromAsk);
   if (ask) await refuseMoved(site, ask);
   if (ask) await refuseFiled(site, ask, key);
-  if (ask && implementAsk(await readEvents(site), ask)) fail(IMPLEMENT_NOT_FILED(ask));
+  if (ask) await refuseStarted(site, ask);
   const tickets = await boardSource(site);
   const { source, itemFile, item: read } = await loadItem(site, key);
   // The card as drawn before this write, for the guards.
@@ -1165,14 +1167,14 @@ export async function recordOwnerTap(site, kind, data, /** @type {{blockEnds?: b
     await reopenCardTicket(site, key, ctx);
     return moved;
   }
-  // A staged or ready card's Cancel takes it back to its conversation, its Start owed again, its ticket kept;
-  // any other has nothing to cancel.
+  // A staged or ready card's Cancel takes it back to its conversation, its Start owed again, its ticket kept.
   if (kind === 'card-cancel') {
     // The line's moment, just before the wait's.
     const ts = new Date().toISOString();
     const phase = await editItem(site, key, (now) => {
       if (now.lane !== 'todo' || !['staging', 'ready'].includes(now.phase)) return null;
       moveTodo(now, 'discussing', { waitsOn: 'implement' });
+      cancelStart(now, ts);
       return now.phase;
     });
     if (phase) await appendCommand(site, key, { who: 'love', command: 'cancelled', ts, sendId });
@@ -1603,7 +1605,7 @@ export async function blockLines(site, added, blocked, deps, options, ts) {
 async function fileItem(site, key, { tag, title, notes, notesFrom, before, deps, ticket, newTicket, blockedUntil, parent, split, size, model, phase, state, relate, fromAsk, text: said, refs, implement, intake = false, filed = false, replyOn, pulled = false, dry = false, source: given, upstreamMerge, fromEvent }, options) {
   const { file: slug, id } = key.includes('/') ? parseKey(key) : { file: key };
   if (id !== undefined) domId(id, 'the item id');
-  // docs/adr/2026-11-22-2221-an-approved-tasks-splits-land-in-todo-as-staging.md: the one staging an agent files.
+  // The one staging an agent files (stagesSplits).
   const stagedSplit = phase === 'staging' && split && parent !== undefined && intake && Boolean(site);
   checkPhase(stagedSplit || upstreamMerge ? undefined : phase, state);
   if (said !== undefined) text(said, '--text');
@@ -1620,7 +1622,7 @@ async function fileItem(site, key, { tag, title, notes, notesFrom, before, deps,
   if (ask) await refuseFiled(site, ask);
   const until = blockedUntil === undefined ? undefined : untilOf(blockedUntil);
   const later = phase === undefined && Boolean(until || deps);
-  if (ask && implementAsk(await readEvents(site), ask)) fail(IMPLEMENT_NOT_FILED(ask));
+  if (ask) await refuseStarted(site, ask);
   if (ask && phase === undefined && !later) fail(FROM_ASK_PHASE);
   // docs/adr/2026-11-17-0543-a-quick-ask-is-triaged-into-staging.md: a task goes ready only from staging.
   if (phase === 'ready') fail(`item add files a task discussing, grilling, prototyping or reading; ${NOT_STAGED}`);
@@ -1671,7 +1673,7 @@ async function fileItem(site, key, { tag, title, notes, notesFrom, before, deps,
   if (upstreamMerge) item.upstream_merge = upstreamMerge;
   // docs/adr/2026-12-21-0100-a-filed-task-waits-in-backlog-until-the-owner-writes-on-it.md
   const opened = phase === undefined && !ask && Boolean(site);
-  if (phase !== undefined || opened) moveTodo(item, phase ?? 'discussing', { at: created, owes: true });
+  if (phase !== undefined || opened) moveTodo(item, phase ?? 'discussing', { at: created, owes: true, by: phase === 'staging' ? (upstreamMerge ? 'switch' : 'split') : undefined });
   // docs/adr/2026-11-09-1500-a-task-is-a-card-with-no-ticket-keyed-t-n.md: an id in the source's own form names the ticket to link.
   const named = id === undefined ? null : ticketNamed(await boardSource(site), id);
   if (named && ticket !== undefined && ticketNamed(await boardSource(site), ticket) !== named) fail(`--ticket ${ticket} is not the ticket ${id} names`);

@@ -3,7 +3,7 @@
 // incoming PRs. Written through files.mjs (docs/adr/2026-11-17-1137-cards-questions-asks-and-settings-leave-store-mjs.md).
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { ANSWERS_WAIT_FOR_REPLY_FROM, LANES, boardAsksOf, implementAsk, OUTSIDE, outsideOf } from './domain.mjs';
+import { ANSWERS_WAIT_FOR_REPLY_FROM, LANES, boardAsksOf, OUTSIDE, outsideOf } from './domain.mjs';
 import { filedFromOf, fromPerson, keptAsked, sortedPhase, TRIAGING } from './ask-from.mjs';
 import { BRIEF_KINDS, PLANNER_PHASE, READER, builds, kindNow } from './agent-kinds.mjs';
 import { appendEvent, isListening, listBoards, samePath } from '../hub/boards.mjs';
@@ -22,6 +22,7 @@ import { fillRefs, longForm, refLink } from '../shared/refs.mjs';
 import { BoardError, fail, needSite, text, cardTitle, domId, underNote } from './checks.mjs';
 import { settingsOf, boardRepoOf, boardTarget } from './settings.mjs';
 import { cardOfTopic, clearOwnerWait, refuseCloseWhileAsking, resolveAnsweredOn, itemNotes, leadNotes, placeBrief } from './questions.mjs';
+import { takeStart } from './implement-on-record.mjs';
 import { moveTodo, owe } from './todo-phase.mjs';
 import { askSource, askSourceOf, createItem } from './create-item.mjs';
 import { askedOriginal } from './lead-notes.mjs';
@@ -162,7 +163,7 @@ export const fileAsk = (site, eventId, pending, options) => ticketWrite(site, as
   const ask = pending || events.find((e) => e.id === eventId && e.kind === 'ask') || fail(`no ask "${eventId}" in this site's data/events.jsonl`);
   if (await askCardOf(site, eventId) || await askNotNew(site, eventId, events)) return null;
   const place = await askFile(site, ask.data?.file);
-  const key = await createItem(site, place, await askItemOf(site, place, ask, askTitle(ask, events), events), askNotes(ask, events), options);
+  const key = await createItem(site, place, await askItemOf(site, place, ask, askTitle(ask, events), events, Boolean(pending)), askNotes(ask, events), options);
   await postAskLinks(site, key, ask.data, options);
   // A reader ask's words are its brief, from which the board launches the reader with no triage.
   const words = askText(ask, events);
@@ -211,7 +212,7 @@ const askNotes = (ask, events) => ({ from: askSource(ask, askText(ask, events)),
 // The fields of a T-<n> card for ask, New for a person's, else Triaging. An ask's request owes that kind's brief, with
 // its words and files, as a card's tap does (docs/adr/2026-12-02-1430-an-ask-keeps-its-intent-on-every-path.md). A
 // reader ask goes straight to reading, owing its brief (fileAsk writes it). A skill's owes its run.
-async function askItemOf(site, { source }, ask, title, events) {
+async function askItemOf(site, { source }, ask, title, events, vetted) {
   const created = new Date().toISOString();
   const item = { id: undefined, title, created, lane: 'todo', lane_at: created, from_ask: ask.id, onboarding: ask.data?.onboarding };
   await askLinks(site, item, source.slug, ask.data?.links);
@@ -224,6 +225,7 @@ async function askItemOf(site, { source }, ask, title, events) {
   if (ask.data?.skill) item.briefs = [skillEntry(ask.data)];
   if (request === READER) moveTodo(item, PLANNER_PHASE[READER], { at: created });
   else if (!fromPerson(ask)) moveTodo(item, TRIAGING);
+  await takeStart(item, ask, vetted);
   return item;
 }
 
@@ -259,7 +261,7 @@ export const fileAsks = (site) => ticketWrite(site, async () => {
     const said = thread.filter((m) => orchestratorLine(m) && m.kind !== 'status').map((m) => String(m.ts));
     const answeredAt = [...replies, ...said].sort().pop() || [routeRecord(marks, ask.id)?.at, dones.get(ask.id)].filter(Boolean).sort().pop();
     target ||= await askFile(site);
-    const item = await askItemOf(site, target, ask, routeRecord(titles, ask.id) || askTitle(ask, events), events);
+    const item = await askItemOf(site, target, ask, routeRecord(titles, ask.id) || askTitle(ask, events), events, false);
     item.created = ask.ts;
     if (answeredAt) placeIn(item, 'done', answeredAt);
     const key = await createItem(site, target, item, askNotes(ask, events));
@@ -401,9 +403,8 @@ export async function triageItem(site, key, { title, phase, summary, relate, par
     await relateAsk(site, item.from_ask, foldInto, folded, refs, true);
     return { lines: [] };
   }
-  // docs/adr/2026-11-17-0543-a-quick-ask-is-triaged-into-staging.md: the owner's Start stages the task it asked for,
-  // so its triage takes no phase but staging, and the orchestrator judges it from there as any staged task.
-  const implement = item.from_ask !== undefined && implementAsk(await readEvents(site), item.from_ask);
+  // docs/adr/2026-11-17-0543-a-quick-ask-is-triaged-into-staging.md: an ask that came with its Start is only staged.
+  const implement = Boolean(item.go_ahead);
   if (implement && ((phase ?? 'staging') !== 'staging' || title === undefined)) fail(IMPLEMENT_STAGES(key));
   if (!implement && (title === undefined || phase === undefined)) fail(`item triage needs --title "<type>(<scope>): <summary>" and --phase ${TRIAGE_PHASES.join('|')}, or --fold-into <task> for a duplicate`);
   if (!implement && !TRIAGE_PHASES.includes(phase)) fail(`item triage --phase takes ${TRIAGE_PHASES.join(', ')}; ready follows the investigation, with item set ${key} --phase ready`);
@@ -426,7 +427,6 @@ export async function triageItem(site, key, { title, phase, summary, relate, par
   return sorted;
 }
 const IMPLEMENT_STAGES = (key) => `${key} came with the owner's Start, which stages it: run item triage ${key} --title "<type>(<scope>): <summary>" --summary "<your understanding of the task>" with its links and no --phase, then judge it as any staged task: item set ${key} --phase ready --text "<what you checked>", or --phase grilling or prototyping with a thread line saying why`;
-export const IMPLEMENT_NOT_FILED = (ask) => `ask "${ask}" came with the owner's Start, which stages its task: item triage stages its New card, never a --from-ask filing`;
 
 // Moves a folded ask back out of the card it was folded into, to a card of its own.
 export async function unfoldAsk(site, eventId) {

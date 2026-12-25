@@ -78,7 +78,8 @@ function board(items) {
   fs.mkdirSync(kickflip, { recursive: true });
   fs.writeFileSync(path.join(kickflip, 'manifest.json'), JSON.stringify({ sites: { shop: { dir: site, port: 1, cmd: ['node', '/x/board/server.mjs'], github: 'owner/project', branch: 'main', owner: { repo } } } }));
   fs.writeFileSync(path.join(site, 'board.json'), JSON.stringify({ title: 'Shop', items: 'data/items.json', slug: 't' }));
-  fs.writeFileSync(path.join(data, 'items.json'), JSON.stringify({ items }));
+  const go_ahead = { by: 'tap', at: '2026-11-01T09:00:00.000Z' };
+  fs.writeFileSync(path.join(data, 'items.json'), JSON.stringify({ items: items.map((item) => ({ go_ahead, ...item })) }));
   return { site, data, repo };
 }
 

@@ -491,7 +491,7 @@ test('a board with no description, or none checked in 7 days, sends the overnigh
   assert.deepEqual(triages().map((e) => e.data), [{ date: '2026-11-03', task: `t/${night.id}`, cards: [], description: true }], 'no description: tonight\'s triage on its own task, naming no cards');
 
   // The unanswered triage names no cards, so it holds no pull.
-  put(waveFile, JSON.stringify({ items: [{ id: 'A1', title: 'feat: one', lane: 'todo', phase: 'ready' }] }));
+  put(waveFile, JSON.stringify({ items: [{ id: 'A1', title: 'feat: one', lane: 'todo', phase: 'ready', go_ahead: { by: 'tap', at: '2026-11-03T09:00:00.000Z' } }] }));
   await board.changed(waveFile);
   assert.deepEqual(launched('build'), ['t/A1']);
   fs.mkdirSync(path.join(dataDir, 'replies'), { recursive: true });

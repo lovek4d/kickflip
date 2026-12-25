@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { eventLog, eventLogText, until } from '../shared/test-helpers.mjs';
 import { fillRefs } from '../shared/refs.mjs';
-import { home, at, site, write, read, lines, run, runAsync, board, closeCard, wave, launched, readied, question, recordPrototype, addPrototypeQuestion, git, commit, scratchRepo, boardsManifest, addEvents } from './board-fixture.mjs';
+import { home, at, site, write, read, lines, run, runAsync, board, closeCard, wave, launched, readied, question, recordPrototype, addPrototypeQuestion, git, commit, scratchRepo, boardsManifest, addEvents, STARTED } from './board-fixture.mjs';
 
 test('item add records creation on a card placed in Todo, and refuses a taken id, an unknown dep, or a --summary', async () => {
   const before = Date.now();
@@ -80,7 +80,7 @@ test('item set edits the item in a waves board and in a file board', async () =>
   assert.equal(typeof arrived, 'string');
   assert.equal(typeof handed, 'string');
   assert.equal(typeof nextAt, 'string');
-  assert.deepEqual(edited, { id: 'A1', title: 'feat: one', lane: 'review', next: 'Run tests', prs: [{ number: 42 }], todo_phase: 'ready' });
+  assert.deepEqual(edited, { id: 'A1', title: 'feat: one', lane: 'review', next: 'Run tests', prs: [{ number: 42 }], todo_phase: 'ready', ...STARTED });
   for (const [key, route, file] of [['w/A1', 'orch', at('waves', 'w', 'wave.json')], ['audit/A1', 'audit', site('audit', 'data', 'items.json')]]) {
     assert.equal((await board('item', 'set', key, '--site', route, '--blocked-until', 'the API ships')).code, 0);
     assert.equal(read(file).items[0].blocked_until, 'the API ships');
@@ -100,7 +100,7 @@ test('item set edits the item in a waves board and in a file board', async () =>
   assert.equal((await board('item', 'set', 'audit/A1', '--site', 'audit', '--clear-next')).code, 0);
   const { lane_at, closed_at, review_since: _r, handed_over_at: _o, unblocked_at: _u, ...audit } = read(site('audit', 'data', 'items.json')).items[0];
   assert.equal(closed_at, lane_at);
-  assert.deepEqual(audit, { id: 'A1', title: 'feat: one', lane: 'done', phase: 'closed', prs: [{ number: 7 }] });
+  assert.deepEqual(audit, { id: 'A1', title: 'feat: one', lane: 'done', phase: 'closed', prs: [{ number: 7 }], ...STARTED });
   assert.equal((await board('item', 'set', 'w/A1', '--site', 'audit', '--blocked-until', 'the API ships')).code, 1);
   assert.equal((await board('item', 'set', 'audit/A1', '--site', 'audit', '--phase', 'shipped')).code, 1);
   assert.equal((await board('item', 'set', 'audit/A1', '--site', 'audit', '--pr', 'abc')).code, 1);

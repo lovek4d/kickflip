@@ -189,7 +189,7 @@ for (const [what, start] of /** @type {[string, (t: import('node:test').TestCont
 
 test('a build restarted in place and stopped while its worktree is made goes to Todo too', async (t) => {
   const b = shop();
-  write(path.join(b.site, 'data', 'items.json'), { items: [{ id: 'B1', title: 'feat: big project', lane: 'progress', phase: 'building' }] });
+  write(path.join(b.site, 'data', 'items.json'), { items: [{ id: 'B1', title: 'feat: big project', lane: 'progress', phase: 'building', go_ahead: { by: 'tap', at: '2026-12-01T09:00:00.000Z' } }] });
   const copying = holdCopy(t);
   const start = startBuilder(b.site, 't/B1', { kind: 'build', dispatch: 'hub', ownWorktree: (opts) => boardWorktree(b.site, 'B1', opts) });
   const cp = await copying;
@@ -226,7 +226,7 @@ test("a server stopped while a worktree is made, its copy stopped with it, leave
 
 test("a rework's build, which starts while its task is still in Done, keeps its worktree", async () => {
   const b = shop();
-  write(path.join(b.site, 'data', 'items.json'), { items: [{ id: 'B1', title: 'feat: big project', lane: 'done', closed_at: '2026-12-01T10:00:00.000Z', reworks: 1 }] });
+  write(path.join(b.site, 'data', 'items.json'), { items: [{ id: 'B1', title: 'feat: big project', lane: 'done', closed_at: '2026-12-01T10:00:00.000Z', reworks: 1, go_ahead: { by: 'tap', at: '2026-12-01T09:00:00.000Z' } }] });
   const started = await startBuilder(b.site, 't/B1', { kind: 'build', dispatch: 'hub', worktree: (opts) => boardWorktree(b.site, 'B1', opts) });
   assert.equal(started.worktree, b.tree);
   assert.ok(fs.existsSync(b.tree));

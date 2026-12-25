@@ -1,12 +1,12 @@
 // docs/adr/2026-12-18-1200-a-ready-task-stays-ready-until-it-is-pulled.md
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { site, write, read, wave, onHome, closeCard } from './board-fixture.mjs';
+import { site, write, read, wave, onHome, closeCard, STARTED } from './board-fixture.mjs';
 import * as store from './store.mjs';
 import { MIGRATIONS, runMigrations } from './migrations.mjs';
 
 const file = () => site('audit', 'data', 'items.json');
-const readyOne = (extra = {}) => ({ id: 'T1', title: 'feat: one', lane: 'todo', phase: 'ready', ready_at: '2026-11-13T20:41:00.000Z', ...extra });
+const readyOne = (extra = {}) => ({ id: 'T1', title: 'feat: one', lane: 'todo', phase: 'ready', ready_at: '2026-11-13T20:41:00.000Z', ...STARTED, ...extra });
 
 test('nothing re-stages a ready task on a timer: the expiry is gone', () => {
   assert.equal('restageStaleReady' in store, false);

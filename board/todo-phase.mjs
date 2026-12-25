@@ -1,13 +1,16 @@
 // [One module moves a Todo task between its phases](../docs/adr/2026-12-23-0158-one-module-moves-a-todo-task-between-its-phases.md)
 // The phase of a task in Todo, and what a task carries for being in it: when it was staged or readied, the briefs it
-// owes, its marks as newly filed and the owner's mark. Whether a task may move there is its caller's to check. A move
-// between lanes is cards.mjs placeIn's, and the owner's words move backlog to discussing in lane-of.mjs talk.
+// owes, its marks as newly filed and the owner's mark. A task is staged or ready only with its go-ahead (go-ahead.mjs),
+// which any other phase takes off; whether it may move there otherwise is its caller's to check. A move between lanes is
+// cards.mjs placeIn's, and the owner's words move backlog to discussing in lane-of.mjs talk.
 import { plannerOfPhase } from './agent-kinds.mjs';
 import { sortedPhase } from './ask-from.mjs';
+import { letStart, refuseNoStart } from './go-ahead.mjs';
 import { conversation } from './lane-of.mjs';
 
-// Each stored phase, New being none: time, the field that holds since when the task is in it; owes, whose briefs with no
-// words yet stay on a task that moves there, anyone's or only the owner's own requests.
+// Each stored phase, New being none: time, the field that holds since when the task is in it, which the two phases that
+// take its go-ahead have; owes, whose briefs with no words yet stay on a task that moves there, anyone's or only the
+// owner's own requests.
 /** @type {Record<string, {time?: 'staged_at' | 'ready_at', owes: 'anyone' | 'owner'}>} */
 export const TODO_PHASES = {
   triaging: { owes: 'anyone' },
@@ -24,13 +27,17 @@ export const TODO_PHASES = {
 // which reads backlog until the owner wrote on the task. A task already in `to` keeps the time it entered it and its
 // ask for the owner's tap, which any other phase ends (owner-ask.mjs). owes: a task that newly enters a planner's phase
 // owes that planner's brief. dropAsked: one back in its conversation owes not even the owner's own requests. waitsOn
-// (implement | close): it waits there on that tap of the owner's.
+// (implement | close): it waits there on that tap of the owner's. by: what lets the task start with this move, one of
+// go-ahead.mjs CAUSES; without it a move to staging or ready needs the go-ahead it has.
 // → whether an ask left New or Triaging, so its caller posts its held links once it is written (postHeldLinks).
-/** @param {any} item @param {string} to @param {{at?: string, owes?: boolean, dropAsked?: boolean, waitsOn?: string}} [how] */
-export function moveTodo(item, to, { at = new Date().toISOString(), owes = false, dropAsked = false, waitsOn } = {}) {
+/** @param {any} item @param {string} to @param {{at?: string, owes?: boolean, dropAsked?: boolean, waitsOn?: string, by?: string}} [how] */
+export function moveTodo(item, to, { at = new Date().toISOString(), owes = false, dropAsked = false, waitsOn, by } = {}) {
   if (!Object.hasOwn(TODO_PHASES, to)) throw new Error(`${item.id} can't move to "${to}", which is no phase a Todo task is stored in`);
   const phase = to === 'discussing' ? conversation(item) : to;
   const row = TODO_PHASES[phase];
+  if (by) letStart(item, by, at);
+  if (row.time) refuseNoStart(item.id ?? 'the new task', item);
+  else delete item.go_ahead;
   const entered = item.phase !== phase;
   const left = sortedPhase(phase) && leaveNew(item, at);
   item.phase = phase;

@@ -2,7 +2,9 @@
 
 Status: accepted, 2026-12-23 (#1914). Applies [A card stores its lane and facts replace
 statuses](2026-11-07-1400-a-card-stores-its-lane-and-facts-replace-statuses.md) to the phases inside Todo, on the
-pattern of [A card holds one land state](2026-12-18-1230-a-card-holds-one-land-state.md).
+pattern of [A card holds one land state](2026-12-18-1230-a-card-holds-one-land-state.md). Amended by [The board stores who
+let a task start](2026-12-25-0306-the-board-stores-who-let-a-task-start.md): a move to staging or ready needs the task's
+go-ahead, which any other phase takes off.
 
 ## Context
 

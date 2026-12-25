@@ -22,6 +22,7 @@ import { routeRecord } from '../hub/routes.mjs';
 import { settleConversation, talk } from './lane-of.mjs';
 import { outsideData, readSnapshot, shownEvents } from './snapshot.mjs';
 import { ownerTalk } from './talked.mjs';
+import { storeStarts } from './go-ahead-migration.mjs';
 import { runningLand } from './land-marker.mjs';
 import { waitsToLand } from './land-records.mjs';
 import { moveLand } from './land-state.mjs';
@@ -86,6 +87,8 @@ export const MIGRATIONS = [
   { id: 'drop-limbo-waits', scope: 'board', run: ({ site }) => dropLimboWaits(site) },
   { id: 'scripts-to-repo', scope: 'hub', run: ({ manifest }) => scriptsToRepo(manifest) },
   LANDING,
+  // After those that change a card's phase, which it reads.
+  { id: 'go-aheads', scope: 'board', run: ({ site }) => storeStarts(site) },
 ];
 
 // [Landing shows on every board on a Git repo](../docs/adr/2026-12-25-0602-landing-shows-on-every-board-on-a-git-repo.md)

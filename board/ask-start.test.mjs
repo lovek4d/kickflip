@@ -8,7 +8,7 @@ import path from 'node:path';
 import { startBoard } from '../shared/start-board.mjs';
 import { eventLog } from '../shared/test-helpers.mjs';
 import { relateAsk, triageItem } from './asks.mjs';
-import { implementAsk } from './domain.mjs';
+import { implementAsk } from './ask-start.mjs';
 
 const write = (file, value) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(value)); };
 const read = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));

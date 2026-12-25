@@ -2,6 +2,9 @@
 
 **Date:** 2026-12-23
 
+Amended by [The board stores who let a task start](2026-12-25-0306-the-board-stores-who-let-a-task-start.md): a waiting
+ask's `ask.start` is read from the go-ahead its card stores.
+
 ## Context
 
 A Start could be given in the New task sheet, and the board already counted one sent on an ask before it was sorted, but nothing on the page sent one. An owner who wanted to Start a task they had just made waited for its card.

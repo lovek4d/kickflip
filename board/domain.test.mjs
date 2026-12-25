@@ -1170,9 +1170,9 @@ test("the owner's reply on a Done ask's card, sent on the card or the ask's old 
 
 test("with auto-merge off an approved, green, clean PR waits on the owner's Merge, reads merging while its stored merge runs, and with it on waits on monitor", () => {
   const clean = { state: 'OPEN', isDraft: false, reviewDecision: 'APPROVED', mergeStateStatus: 'CLEAN', checks: { state: 'pass' }, reviews: {} };
-  const card = ({ pr = clean, autoMerge, events = [], threads = {}, item = {} } = {}) => buildBoard({
+  const card = ({ pr = clean, autoMerge, events = [], threads = {}, item = {} } = /** @type {any} */ ({})) => buildBoard({
     fromWaves: false, autoMerge, events, threads, prs: { 'o/r#7': pr },
-    files: [{ slug: 'w', itemFile: { repo: 'o/r', items: [{ id: 'A1', title: 'One', prs: [{ number: 7 }], ...item }] } }],
+    files: [{ slug: 'w', itemFile: { repo: 'o/r', items: [{ id: 'A1', title: 'One', prs: [{ number: 7 }], go_ahead: { by: 'tap', at: '2026-10-29T09:00:00Z' }, ...item }] } }],
   });
   const off = card();
   const it = off.items[0];
@@ -1204,6 +1204,8 @@ test("with auto-merge off an approved, green, clean PR waits on the owner's Merg
 
   const on = card({ autoMerge: true }).items[0];
   assert.deepEqual([on.lane, on.waitsOn, on.merging, on.action, on.next], ['review', 'merge', false, null, 'Approved, waiting for CI']);
+  // One that had no Start is the owner's to merge, Auto merge on or not.
+  assert.equal(card({ autoMerge: true, item: { go_ahead: undefined } }).items[0].action.kind, 'merge');
   assert.equal(card({ autoMerge: true, item: { manual_steps: ['Run the backfill'] } }).items[0].action.kind, 'steps');
 });
 
@@ -1212,7 +1214,7 @@ test("a ready PR on a card no reviewer is on waits on the merge with no approval
   const ready = { state: 'OPEN', isDraft: false, reviewDecision: null, mergeStateStatus: 'CLEAN', checks: { state: 'pass' }, reviews: {} };
   const card = ({ pr = ready, autoMerge, reviewers } = {}) => buildBoard({
     fromWaves: false, autoMerge, reviewers, prs: { 'o/r#7': pr },
-    files: [{ slug: 'w', itemFile: { repo: 'o/r', items: [{ id: 'A1', title: 'One', prs: [{ number: 7 }] }] } }],
+    files: [{ slug: 'w', itemFile: { repo: 'o/r', items: [{ id: 'A1', title: 'One', prs: [{ number: 7 }], go_ahead: { by: 'tap', at: '2026-10-29T09:00:00Z' } }] } }],
   }).items[0];
   const off = card();
   assert.deepEqual([off.lane, off.waitsOn, off.next, off.action], ['review', 'merge', 'Merge', { kind: 'merge', url: '#selectedCard=w%2FA1', label: 'Merge' }]);
@@ -3626,6 +3628,8 @@ test("tapPlan stages a Todo card on a Start alone, a message moving none, and an
   // A message on no card, or on an ask's card, is only recorded.
   assert.deepEqual(tapPlan(undefined, 'item-message', { key: 'w/A9', text: '' }), [EVENT]);
   assert.deepEqual(tapPlan(tapCard({ kind: 'ask', key: 'ask:1' }), 'item-message', { key: 'ask:1', text: '' }), [EVENT]);
+  // A Start on a New ask is stored on its card.
+  assert.deepEqual(tapPlan(undefined, 'item-message', { key: 'ask:1', intent: 'build' }), [{ do: 'startAsk' }, EVENT]);
 });
 
 test('tapPlan writes a Block, Unblock, Done, Reopen or Cancel before its event, stopping the agents a Block or a Done closes unless the card is landing', () => {

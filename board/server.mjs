@@ -120,10 +120,9 @@
 //                                records nothing. So does an item-message or ask with no sendId whose text, author and
 //                                card match one recorded in the last 30 seconds.
 //                                Start with no text or files on a Todo or ready card writes no line of its own
-//                                and stages the card for the orchestrator's review, with no event
-//                                (runs.mjs implementAsIs). One with text or files on a Todo card stages it
-//                                there, its open questions skipped and (questions.mjs stageImplement),
-//                                and appends the message. Any other message moves no card
+//                                and stages the card, with no event (runs.mjs implementAsIs). One with text
+//                                or files on a Todo card stages it, its open questions skipped
+//                                (questions.mjs stageImplement), and appends the message. Any other message moves no card
 //                                (docs/adr/2026-12-24-1410-a-message-never-moves-a-staged-or-ready-task.md)
 //                                An owner-answer with a note and no take resolves its question (questions.mjs
 //                                resolveNoteAnswers), a prototype's like any other.
@@ -377,7 +376,7 @@ import { stageImplement, clearOwnerWait, planAgain, followUp, readNotes, resolve
 import { readPrototypes } from './prototypes.mjs';
 import { implementOnRecord } from './implement-on-record.mjs';
 import { heldReview, applyReviewAnswer, dropAskCard, fileAsk, fileAsks, retitleAskCard } from './asks.mjs';
-import { askTapRefused } from './ask-tap.mjs';
+import { askTapRefused, startAsk } from './ask-tap.mjs';
 import { SILENT_DEFAULTS, readBoardRules, readBoardSettings, readBoardDescription, saveBoardDescription, setupOf, writeReviewerPicks, saveBoardRules, saveBoardSettings, settingsOf, overridesOf, readBoardJSON, copyLine } from './settings.mjs';
 import { noteLoggedOut, dropPause, markPaused, requestPause, implementAsIs, clearStall } from './runs.mjs';
 import { requireMigrated, runMigrations } from './migrations.mjs';
@@ -867,8 +866,9 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
       else if (effect.do === 'say') await say(here, body, sendId, appendEvent);
       else if (effect.do === 'clearStall') await clearStall(here, key);
       else if (effect.do === 'clearOwnerWait') await clearOwnerWait(here, key);
+      else if (effect.do === 'startAsk') await startAsk(here, key);
       else if (effect.do === 'stage' && effect.as === 'asIs') stopAgents(await implementAsIs(here, key, sendId));
-      else if (effect.do === 'stage' && effect.as === 'implement') stopAgents(await stageImplement(here, key, body));
+      else if (effect.do === 'stage' && effect.as === 'implement') stopAgents(await stageImplement(here, key, body, 'tap'));
       else if (effect.do === 'record') await recordTap(here, key, ref || key, kind, body, effect);
       else if (effect.do === 'resume' && !(await copy())) heldIf(await runs.resume(here, key, runIo));
       else if (effect.do === 'merge' && effect.held) {
@@ -993,7 +993,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
         const kind = String(body.kind || 'message').slice(0, 64);
         delete body.kind;
         if (!owner && (ownerKind(kind, body) || body.skill !== undefined)) return refuse(req, res, 'signed-out');
-        // A Start with no sign-in is dropped: the ask is a plain New task.
+        // A Start with no sign-in is dropped.
         if (!owner && kind === 'ask' && body.quick && !(await implementOnRecord(body))) delete body.quick;
         // The version of the board the page holds, so the answer's board is a patch from it.
         const since = String(body.since || '');

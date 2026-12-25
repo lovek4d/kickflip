@@ -459,14 +459,13 @@ async function stageable(site, key) {
   if (records.some((r) => r?.started && !r.done && !beside(r))) return false;
   return !(await cardQuestions(site, key)).asked.some((q) => q.state === 'open');
 }
-// Stages the card, keeping the time of a stage it is already in, with a "Marked as staged" status line when it newly
-// stages.
-async function stage(site, key, sendId) {
+// Stages the card, with a "Marked as staged" status line; one staged already stays as it is.
+async function stage(site, key, by, sendId) {
   // The line and the wait share one moment, so the line's footer finds its wait by it.
   const at = new Date().toISOString();
   const staged = await editItem(site, key, (item) => {
     if (item.phase === 'staging') return false;
-    moveTodo(item, 'staging', { at });
+    moveTodo(item, 'staging', { at, by });
     return true;
   });
   if (staged) await appendCommand(site, key, { command: 'staged', sendId, ts: at });
@@ -507,14 +506,14 @@ async function endPlanners(site, key) {
   return stopped;
 }
 
-// A Start on a Todo card, before its event: it ends the card's planners (endPlanners) and stages it; a blocked card
-// stays blocked (docs/adr/2026-11-16-1030-implement-stages-a-blocked-card-and-keeps-the-block.md). → the closed planners.
-export async function stageImplement(site, key, message) {
+// A Start by (go-ahead.mjs CAUSES) on a Todo card, before its event: it ends the card's planners (endPlanners) and stages
+// it, blocked or not (docs/adr/2026-11-16-1030-implement-stages-a-blocked-card-and-keeps-the-block.md). → those planners.
+export async function stageImplement(site, key, message, by) {
   await clearOwnerWait(site, key);
   const stopped = await endPlanners(site, key);
   const words = messageWords(message);
   // A bare tap's staging line is the tap's own line, so it carries the tap's sendId; a message already holds it.
-  await stage(site, key, words ? undefined : message.sendId);
+  await stage(site, key, by, words ? undefined : message.sendId);
   return stopped;
 }
 // docs/adr/2026-11-12-0700-reply-implement-marks-a-card-ready-to-implement.md

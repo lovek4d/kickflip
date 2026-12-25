@@ -1,6 +1,7 @@
 # An agent names the owner's message by its event id
 
-Status: accepted, 2026-12-20 (#1778)
+Status: accepted, 2026-12-20 (#1778). Amended by [The board stores who let a task
+start](2026-12-25-0306-the-board-stores-who-let-a-task-start.md): `item implement` takes no `--quote`.
 
 Carries out [Workflow logic reads stored fields, never free text](2026-12-15-1538-workflow-logic-reads-stored-fields-never-free-text.md)
 for who wrote or approved something. Amends

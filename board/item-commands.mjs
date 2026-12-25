@@ -224,7 +224,7 @@ export const ITEM_COMMANDS = {
   },
   'item implement': {
     says: "Stages a Todo task you judge ready, as the owner's Start tap does, only while the owner has Auto start on. With it off this refuses, even when they wrote \"build it\": mark Start as the next step with thread or reply --implement, and their tap starts it. Writes a thread line and an audit record. Refuses a task already staged, ready or past Todo, and one with an open question.",
-    more: 'The line names the switch (settings: auto_start). The record is implement-override (audit <key>). Refuses a task still New or Triaging, and one whose Start the owner cancelled with nothing written since. A blocked task keeps its block.',
+    more: 'The line names the switch (settings: auto_start). The record is implement-override (audit <key>). Refuses a task still New or Triaging, and one whose Start the owner cancelled, which only their own Start stages again. A blocked task keeps its block.',
     args: [KEY],
     needsSite: true,
     writes: onCard,

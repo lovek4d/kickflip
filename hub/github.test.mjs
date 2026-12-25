@@ -455,7 +455,8 @@ test("on a board that skips the draft, a blocked card's green draft stays a draf
 
 // docs/adr/2026-11-04-2045-the-merge-tap-and-auto-merge-run-in-code.md
 test("on a board with auto-merge on, the poll merges an approved, green, clean PR itself, and leaves commits after the approval to the session", async () => {
-  const auto = fileBoard('auto', { slug: 'a', auto_merge: true }, [{ id: 'A1', prs: [{ number: 90 }] }, { id: 'A2', prs: [{ number: 91 }] }, { id: 'A3', prs: [{ number: 92 }] }, { id: 'A4', prs: [{ number: 93 }] }]);
+  const go_ahead = { by: 'tap', at: '2026-11-04T09:00:00Z' };
+  const auto = fileBoard('auto', { slug: 'a', auto_merge: true }, [90, 91, 92, 93].map((number, n) => ({ id: `A${n + 1}`, prs: [{ number }], go_ahead })));
   const manual = fileBoard('manual', { slug: 'm' }, [{ id: 'B1', prs: [{ number: 94 }] }]);
   const ready = { reviewDecision: 'APPROVED', mergeStateStatus: 'CLEAN' };
   const approval = (head) => [{ id: 1, state: 'APPROVED', submitted_at: '2026-11-04T10:00:00Z', commit_id: head, user: { login: 'ann-gh' } }];

@@ -9,13 +9,14 @@ import { moveTodo, TODO_PHASES } from './todo-phase.mjs';
 
 const WAS = '2026-12-20T10:00:00.000Z';
 const AT = '2026-12-23T10:00:00.000Z';
+const START = { by: 'tap', at: WAS };
 const SORTED = Object.keys(TODO_PHASES).filter((phase) => phase !== 'triaging');
 const OWNERS = { kind: 'prototype', at: WAS, tap: true };
 const WRITTEN = { kind: 'visual', at: WAS, brief: { at: WAS } };
 // A card in `phase` that carries everything any step could have left on it.
 /** @param {string | undefined} phase @param {object} [more] @returns {any} */
 const full = (phase, more = {}) => ({
-  id: 'T1', lane: 'todo', phase, staged_at: WAS, ready_at: WAS, unfiled: true, filed_held: true,
+  id: 'T1', lane: 'todo', phase, go_ahead: START, staged_at: WAS, ready_at: WAS, unfiled: true, filed_held: true,
   briefs: [{ kind: 'grill', at: WAS }, OWNERS, WRITTEN], ...more,
 });
 const moved = (item, to, how = {}) => { moveTodo(item, to, { at: AT, ...how }); return item; };
@@ -31,8 +32,8 @@ const CARRIES = {
   grilling: {},
   prototyping: {},
   reading: {},
-  staging: { staged_at: AT },
-  ready: { ready_at: AT },
+  staging: { staged_at: AT, go_ahead: START },
+  ready: { ready_at: AT, go_ahead: START },
 };
 for (const to of SORTED) {
   test(`a task moved to ${to} carries only what ${to} has, from every other phase`, () => {
@@ -66,7 +67,7 @@ test("with owes, a task that newly enters a planner's phase owes that planner's 
     assert.equal(moved({ id: 'T1', phase }, phase, { owes: true }).briefs, undefined);
     assert.equal(moved({ id: 'T1' }, phase).briefs, undefined);
   }
-  assert.equal(moved({ id: 'T1' }, 'staging', { owes: true }).briefs, undefined);
+  assert.equal(moved({ id: 'T1' }, 'staging', { owes: true, by: 'tap' }).briefs, undefined);
 });
 
 test("a move ends the ask for the owner's tap, and makes the one it is given", () => {

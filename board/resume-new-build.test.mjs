@@ -54,7 +54,7 @@ function board(t, item) {
   writeJSON(path.join(home, '.claude', 'kickflip', 'settings.json'), { codexShare: 'auto', pauseAt: 95 });
   writeJSON(path.join(site, 'board.json'), { title: 'Shop', items: 'data/items.json', slug: 't' });
   const items = path.join(data, 'items.json');
-  writeJSON(items, { items: [{ id: 'B1', title: 'fix(board): one', ...item }] });
+  writeJSON(items, { items: [{ id: 'B1', title: 'fix(board): one', go_ahead: { by: 'tap', at: '2026-11-01T09:00:00.000Z' }, ...item }] });
   const launched = [];
   const launch = async ({ kind, model, cwd, prompt, resume, log }) => {
     launched.push({ kind, model, cwd, prompt, resume });

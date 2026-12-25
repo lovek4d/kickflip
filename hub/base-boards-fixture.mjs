@@ -56,11 +56,11 @@ export function copyOfOrigin(origin, dir = origin.at) {
   return dir;
 }
 
-// A board at route working in copy, with one task, T1, in Todo; it lands its tasks on main itself. → its site
+// A board at route working in copy, with one task, T1, in Todo with its Start; it lands its tasks on main itself. → its site
 export function boardOn(route, origin, copy, more = {}) {
   const dir = web('sites', route);
   write(path.join(dir, 'board.json'), { title: route, slug: route, items: 'data/items.json', github_login: 'Me', auto_merge: true, prs: false });
-  write(path.join(dir, 'data', 'items.json'), { items: [{ id: 'T1', title: 'feat: the task', lane: 'todo' }] });
+  write(path.join(dir, 'data', 'items.json'), { items: [{ id: 'T1', title: 'feat: the task', lane: 'todo', go_ahead: { by: 'tap', at: '2026-12-18T09:00:00.000Z' } }] });
   const manifest = readManifest();
   const site = { dir, cmd: [process.execPath, boardServer, dir], port: 42000 + Object.keys(manifest.sites ?? {}).length, title: route, github: origin.github, branch: 'main', owner: { repo: copy }, ...more };
   manifest.sites = { ...manifest.sites, [route]: site };

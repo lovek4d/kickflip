@@ -5,7 +5,8 @@ import vm from 'node:vm';
 import { site, lines, read, board } from './board-fixture.mjs';
 import { eventLog } from '../shared/test-helpers.mjs';
 import { parseCadence, nextDue, fireSchedules } from './schedules.mjs';
-import { threadOf, implementAsk } from './domain.mjs';
+import { threadOf } from './domain.mjs';
+import { implementAsk } from './ask-start.mjs';
 import { plainLine } from '../bin/event-lines.mjs';
 
 // docs/adr/2026-11-21-2300-a-schedule-files-a-quick-build-on-a-cadence.md
@@ -90,6 +91,7 @@ test('a due fire files a staged-to-build ask from the schedule, skips while its 
   // A Start ask, so triage stages it and the orchestrator judges and sizes it.
   assert.equal(implementAsk(asks(), ask.id), true);
   const card = items().find((it) => it.from_ask === ask.id);
+  assert.deepEqual(card.go_ahead, { by: 'schedule', at: ask.ts });
   const key = `audit/${card.id}`;
   assert.deepEqual(first.lines, [`schedule news: filed ${key}`]);
   assert.deepEqual([schedules()[0].last, schedules()[0].fired_at], [key, now.toISOString()]);

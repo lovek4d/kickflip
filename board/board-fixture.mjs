@@ -29,7 +29,13 @@ export const bin = (name) => path.join(path.dirname(fileURLToPath(import.meta.ur
 export let home;
 export const at = (...p) => path.join(home, '.claude', ...p);
 export const site = (route, ...p) => at('kickflip', 'sites', route, ...p);
-export const write = (file, value) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, typeof value === 'string' ? value : JSON.stringify(value)); };
+// What the owner's Start stores on a task (go-ahead.mjs), for a test that seeds one past it.
+export const STARTED = { go_ahead: { by: 'tap', at: '2026-10-22T10:00:00.000Z' } };
+// value as an item file holds it: a task staged, ready or past Todo has had its Start, unless the test names its go_ahead,
+// undefined for none.
+const withStarts = (value) => (!Array.isArray(value?.items) ? value : { ...value, items: value.items.map((it) => (
+  !('go_ahead' in it) && (['staging', 'ready'].includes(it.phase) || ['progress', 'review', 'done'].includes(it.lane) || it.prs) ? { ...it, ...STARTED } : it)) });
+export const write = (file, value) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, typeof value === 'string' ? value : JSON.stringify(withStarts(value))); };
 export const read = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
 export const lines = (file) => fs.readFileSync(file, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
 // The news the run of record, on the board at route, has yet to read (run-notes.mjs), each [from, text].
@@ -42,7 +48,7 @@ export const readied = (key) => {
   const [slug, id] = key.split('/');
   const file = slug === 'audit' ? site('audit', 'data', 'items.json') : at('waves', slug, 'wave.json');
   const stored = read(file);
-  stored.items.find((i) => i.id === id).phase = 'ready';
+  Object.assign(stored.items.find((i) => i.id === id), { phase: 'ready', ...STARTED });
   write(file, stored);
 };
 
@@ -179,8 +185,9 @@ export async function withDevice(fn) {
   try { await fn(b, device.received); } finally { await device.close(); }
 }
 
-// Both cards are Ready, so a test starts a build on either (ready-gate.mjs).
-export const wave = () => ({ title: 'W', items: [{ id: 'A1', title: 'feat: one', next: 'Old', phase: 'ready' }, { id: 'ENG-1', title: 'feat: later', created: '2026-10-22', parent: 'A1', phase: 'ready' }] });
+// Both cards are Ready with the owner's Start, so a test starts a build on either (ready-gate.mjs).
+/** @returns {{title: string, items: any[]}} */
+export const wave = () => ({ title: 'W', items: [{ id: 'A1', title: 'feat: one', next: 'Old', phase: 'ready', ...STARTED }, { id: 'ENG-1', title: 'feat: later', created: '2026-10-22', parent: 'A1', phase: 'ready', ...STARTED }] });
 export const question = (id, extra = {}) => ({ id, topic: 'item:w/A1', question: 'Keep it?', options: [{ id: 'A', label: 'Keep', recommended: true }, { id: 'B', label: 'Drop' }], ...extra });
 
 beforeEach(() => {

@@ -53,7 +53,7 @@ test("the owner's Start skips a prototype asked for and not drawn, so once readi
   onHome(t);
   staged();
   askAgain();
-  await stageImplement(orch(), 'w/A1', {});
+  await stageImplement(orch(), 'w/A1', {}, 'tap');
   assert.equal(await undrawnOn(orch(), 'w/A1'), null);
   assert.equal(read(site('orch', 'data', 'owner.json')).items[0].resolved, 'Skipped: you tapped Start');
   const r = await ready();

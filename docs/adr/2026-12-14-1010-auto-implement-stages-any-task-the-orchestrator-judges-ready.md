@@ -1,7 +1,9 @@
 # Auto implement stages any task the orchestrator judges ready
 
 Amended by [An agent names the owner's message by its event id](2026-12-20-2140-an-agent-names-the-owners-message-by-its-event-id.md):
-`--quote <event id>` takes the place of `--note`.
+`--quote <event id>` takes the place of `--note`. Amended by [The board stores who let a task
+start](2026-12-25-0306-the-board-stores-who-let-a-task-start.md): the command takes no quote, and after a Cancel only the
+owner's own Start stages the task.
 
 Amended by [with Auto start off, only the owner's tap starts a task](2026-12-25-0630-with-auto-start-off-only-the-owners-tap-starts-a-task.md): `--quote` is gone, and with the switch off `item implement` refuses.
 

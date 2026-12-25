@@ -10,6 +10,7 @@ import { builds, buildsCard } from './agent-kinds.mjs';
 import { BoardError, fail, needSite, optional, text } from './checks.mjs';
 import { appendStatus, cardName, loadItem, moveCard, parseKey, shownCard } from './cards.mjs';
 import { earlierRun, endEarlierRun } from './earlier-run.mjs';
+import { refuseNoStart } from './go-ahead.mjs';
 import { runningLand } from './land-marker.mjs';
 import { settledLand } from './land-moves.mjs';
 import { dropLand, readLand } from './land-state.mjs';
@@ -162,6 +163,9 @@ async function goOn(site, key, words, { pr, reopened, ctx }) {
     if (!pr) await takeBack(site, key);
     return resumeOrTell(site, key, build, words);
   }
+  // The board's own rebase or CI fix run on a PR no Start led to is no build to send work to. A new build is refused as
+  // any start is (ready-gate.mjs).
+  refuseNoStart(await cardName(site, key), (await loadItem(site, key)).item);
   const tree = await recordedWorktree(site, key);
   if (!tree) return null;
   if (!existsSync(tree.path)) {

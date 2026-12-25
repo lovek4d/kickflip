@@ -64,7 +64,7 @@ test('reply --implement and --close post the message and store the mark; the own
   assert.equal(t1().waits_on_owner.on, 'close');
   await s.clearOwnerWait(audit(), 'audit/T-1');
   await board('reply', 'audit/T-1', '--text', 'Tap Start.', '--implement', '--site', 'audit');
-  await s.stageImplement(audit(), 'audit/T-1', {});
+  await s.stageImplement(audit(), 'audit/T-1', {}, 'tap');
   assert.equal(t1().waits_on_owner, undefined);
   // The card is staged now, so it is a work card: thread --close marks it.
   const t = await board('thread', 'audit/T-1', '--text', 'Only Done is left.', '--close', '--site', 'audit');

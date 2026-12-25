@@ -369,7 +369,9 @@ function syncBase({ dir: repo, branch }, base) {
 
 async function landCard(site, key, { tree, ref, base, remote, text, closing, closedBy, ownerStep, check, lockWait, callsVerified, lastCheck, tests }) {
   const inItsWords = (write) => (closedBy ? asActor(closedBy, write) : write());
-  const go = await allowed(site, 'merge') || Boolean((await heldMerge(site, key))?.tapped);
+  // Auto merge lands only a task that had its Start (go-ahead.mjs); any other waits for the owner's Merge.
+  const { item } = await loadItem(site, key);
+  const go = Boolean(item.merge_ready?.tapped) || (Boolean(item.go_ahead) && await allowed(site, 'merge'));
   // docs/adr/2026-11-06-0102-a-block-past-todo-bumps-a-build-and-holds-a-land.md
   const blocked = go && blockWordsOf(await shownCard(site, key));
   if (blocked) fail(`${ref} is blocked ${blocked}, so it can't land; it lands once nothing blocks it`);

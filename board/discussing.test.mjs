@@ -201,7 +201,7 @@ test("the owner's Grill or Prototype tap on a discussing card moves it to that p
   await s.planAgain(audit(), 'audit/T-1', 'grill');
   assert.equal(t1().phase, 'grilling');
   await board('item', 'set', 'audit/T-1', '--phase', 'discussing', '--site', 'audit');
-  await s.stageImplement(audit(), 'audit/T-1', { text: 'Go with the sidebar.' });
+  await s.stageImplement(audit(), 'audit/T-1', { text: 'Go with the sidebar.' }, 'tap');
   assert.equal(t1().phase, 'staging');
   assert.doesNotMatch(fs.readFileSync(path.join(audit('data'), t1().plan), 'utf8'), /Go with the sidebar\./, 'the owner\'s words stay in the thread');
 });

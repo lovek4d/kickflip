@@ -119,7 +119,7 @@ test("each of the board's own closes of a question keeps a question added meanwh
     'Answered with a note': () => resolveNoteAnswers(orch(), [{ id: 'q1', note: 'Neither' }]),
     Answered: () => resolveSentAnswers(orch(), [{ id: 'q1', choice: 'B' }]),
     'Acted on': () => resolveAnswered(orch(), 'w/A1', 'Acted on'),
-    'Skipped: you tapped Start': () => stageImplement(orch(), 'w/A1', {}),
+    'Skipped: you tapped Start': () => stageImplement(orch(), 'w/A1', {}, 'tap'),
   };
   for (const [words, close] of Object.entries(closes)) {
     asked(question('q1'));
@@ -190,7 +190,7 @@ test('each change to a build record keeps a judgment call recorded meanwhile', a
   assert.equal((await withCall(recorded({ done: TS, hold_stopped: true }), () => takeHoldStopped(orch(), 'w/A1'))).hold_stopped, undefined);
   assert.ok((await withCall(recorded({ done: TS, finished: { at: TS, text: 'Done.' } }), () => restampReady(orch(), 'w/A1', 'Done.'))).finished.at > LATER);
   assert.ok((await withCall(recorded({ kind: 'grill' }), () => abandonPlanner(orch(), 'w/A1', ['planner-failed', { kind: 'grill', error: 'x' }]))).done);
-  assert.ok((await withCall(recorded({ kind: 'grill' }), () => stageImplement(orch(), 'w/A1', {}))).done);
+  assert.ok((await withCall(recorded({ kind: 'grill' }), () => stageImplement(orch(), 'w/A1', {}, 'tap'))).done);
   const brief = { kind: 'visual', at: TS, brief: { heading: 'H', text: 'T', at: TS } };
   fs.rmSync(recordFile());
   assert.equal((await withCall(recorded({ kind: 'visual', done: TS, hold_stopped: true, brief }, 'visual-1'), () => restoreHeldBeside(orch(), 'w/A1'))).hold_stopped, undefined);

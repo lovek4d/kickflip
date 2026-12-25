@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { atOnce } from '../shared/test-helpers.mjs';
-import { at, onHome, question, read, site, threadOf, write } from './board-fixture.mjs';
+import { at, onHome, question, read, site, STARTED, threadOf, write } from './board-fixture.mjs';
 import { fileAsk } from './asks.mjs';
 import { addItem, recordOwnerTap, setItem } from './cards.mjs';
 import { editItem } from './edit-item.mjs';
@@ -129,7 +129,7 @@ for (const [name, changes] of Object.entries({ "a build's start": { start: true 
     seed({ phase: 'ready' });
     const closed = { lane: 'done', phase: 'closed', closed_at: TS };
     await assert.rejects(waited(changes, closed), /w\/A1 was closed while this ran, so it stays Done/);
-    assert.deepEqual(stored(), { id: 'A1', title: 'feat: one', ...closed });
+    assert.deepEqual(stored(), { id: 'A1', title: 'feat: one', ...closed, ...STARTED });
   });
 }
 

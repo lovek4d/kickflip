@@ -44,7 +44,7 @@ test('with Auto start on, by the hub or by the board, a split files into Todo as
     const { key } = await addItem(w.site, 't', slice());
     const card = w.read(key.split('/')[1]);
     assert.deepEqual([card.lane, card.phase, card.parent, card.gates], ['todo', 'staging', 't/A1', { prototype: 'no' }]);
-    assert.ok(card.staged_at);
+    assert.deepEqual(card.go_ahead, { by: 'split', at: card.staged_at });
     assert.deepEqual(w.thread(card.id).map((l) => [l.command, l.text]), [['created-from', 'Created from'], ['staged', 'Marked as staged']]);
     assert.equal(w.thread(card.id).at(-1).ts, card.staged_at, 'Marked as staged is its newest line, at the moment it staged');
     assert.deepEqual(w.thread('A1').map((l) => [l.command, l.card]), [['created', key]]);

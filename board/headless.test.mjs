@@ -1459,7 +1459,7 @@ test('a server stopping during a pass starts no further task: it stays ready and
   let first;
   b.launch = (...args) => { if (b.runs.length === 0) first.close(); return launch(...args); };
   first = (await b.start()).board;
-  fs.writeFileSync(path.join(b.data, 'items.json'), JSON.stringify({ items: tasks.map((task) => ({ ...task, phase: 'ready' })) }));
+  fs.writeFileSync(path.join(b.data, 'items.json'), JSON.stringify({ items: tasks.map((task) => ({ ...task, phase: 'ready', go_ahead: { by: 'tap', at: new Date().toISOString() } })) }));
   await wrote(first, path.join(b.data, 'items.json'));
   assert.equal(b.runs.length, 1);
   readyAndUnrefused(b, 'P2');

@@ -212,9 +212,10 @@ test('item relate-ask on an ask whose card is New merges it: the card goes, its 
 
 // docs/adr/2026-11-17-0543-a-quick-ask-is-triaged-into-staging.md
 test("a Quick build ask's New card is staged by item triage, then goes ready from staging on the orchestrator's judgment", async () => {
-  auditEvents({ ...ask, data: { ...ask.data, quick: true } });
+  const quick = { ...ask, data: { ...ask.data, quick: true } };
+  auditEvents(quick);
   const s = await store();
-  await s.fileAsk(audit(), 'a1');
+  await s.fileAsk(audit(), 'a1', quick);
   const notes = path.join(home, 'n.md');
   fs.writeFileSync(notes, 'Pin the header.');
   // docs/adr/2026-11-16-0900-a-card-in-new-takes-no-writes-until-it-is-triaged.md: triage sorts a New card; a reply does not.
@@ -230,9 +231,10 @@ test("a Quick build ask's New card is staged by item triage, then goes ready fro
 });
 
 test('item set --blocked-by sets Blocked by, bare or prefixed, and a blocked card goes ready in the same call', async () => {
-  auditEvents({ ...ask, data: { ...ask.data, quick: true } });
+  const quick = { ...ask, data: { ...ask.data, quick: true } };
+  auditEvents(quick);
   const s = await store();
-  await s.fileAsk(audit(), 'a1');
+  await s.fileAsk(audit(), 'a1', quick);
   const notes = path.join(home, 'n.md');
   fs.writeFileSync(notes, 'Pin the header.');
   for (const id of ['B1', 'B2']) { const a = await board('item', 'add', 'audit', '--site', 'audit', '--title', 'fix(board): ' + id, '--notes', 'x', '--phase', 'grilling', '--parent', 'audit/T-1'); assert.equal(a.code, 0, a.err); }

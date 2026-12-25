@@ -34,13 +34,15 @@ const mergedOf = (prs, states) => prs.map((p, i) => ({ ...p, at: states[i].merge
 // The card's stored merging, {at, pid}, is there while process pid merges its PRs. Its set and its check are one edit, so
 // of two merges started at once one is refused.
 
-// Refuses a merge of a card with no PR to merge, or one that is done or blocked.
+// Refuses a merge of a card with no PR to merge, one that is done or blocked, or, without the owner's tap, one that had no
+// Start (go-ahead.mjs).
 async function checkMergeable(site, key, tapped) {
   needSite(site);
   const { itemFile, item } = await loadItem(site, key);
   if (!hasPR(item)) fail(`${key} has no PR`);
   const card = await shownCard(site, key);
   if (card.lane === 'done') fail(`${key} is done`);
+  if (!tapped && !item.go_ahead) notMerged(`${key} had no Start, so its merge is the owner's, from its Merge button`);
   // A reopened task's merged PRs are an earlier round's, and a merge of them alone would close it.
   if (card.reopened && card.prs.every((p) => p.status === PR_STATE.merged)) fail(`${key} has no open PR`);
   // docs/adr/2026-11-06-0102-a-block-past-todo-bumps-a-build-and-holds-a-land.md: auto-merge's refusal too.

@@ -61,7 +61,7 @@ test("a grill's card goes back to discussing once every question is answered, ow
   assert.equal(w.read().waits_on_owner, undefined);
   await appendMessage(w.site, 't/A1', { text: ASK, implement: true });
   assert.deepEqual([w.read().waits_on_owner.on, w.read().phase], ['implement', 'discussing']);
-  await stageImplement(w.site, 't/A1', { text: '' });
+  await stageImplement(w.site, 't/A1', { text: '' }, 'tap');
   assert.equal(w.read().phase, 'staging');
   assert.equal(w.read().waits_on_owner, undefined);
 });
@@ -96,7 +96,7 @@ test("an open old prototype question's no is not Start: the card returns to disc
 // docs/adr/2026-11-16-1030-implement-stages-a-blocked-card-and-keeps-the-block.md
 test('a Start on a held card stages it and keeps the block and its pick-up time, with no Unblocked line; Unblock still lifts it', async () => {
   const w = world({ phase: 'discussing', held: true, pick_up_at: '2026-11-18T00:00:00.000Z' });
-  await stageImplement(w.site, 't/A1', { text: '' });
+  await stageImplement(w.site, 't/A1', { text: '' }, 'tap');
   assert.equal(w.read().phase, 'staging');
   assert.equal(w.read().held, true);
   assert.equal(w.read().pick_up_at, '2026-11-18T00:00:00.000Z');

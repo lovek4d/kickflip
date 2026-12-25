@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { site, lines, read, write, board } from './board-fixture.mjs';
+import { site, lines, read, write, board, STARTED } from './board-fixture.mjs';
 import { tapPlan, buildBoard, orchestratorWaits, threadOf, DONE_FIELDS } from './domain.mjs';
 import { tagName, retagged, archiveTag, readArchivedTags, recordOwnerTap } from './cards.mjs';
 
@@ -119,9 +119,9 @@ test("a tag-archive tap writes an Archived tag or Restored tag line in the threa
 
 // docs/adr/2026-12-05-0214-triage-tags-a-new-task-only-with-a-live-tag-that-obviously-fits.md: the intake wait lists the board's live tags with cards that
 // carry each, item triage and item add put on only those, and the orchestrator's Tagged line says so.
-const intakeNext = (tagged, { archivedTags = [], data = {} } = {}) => orchestratorWaits(buildBoard({
+const intakeNext = (tagged, { archivedTags = [], data = {} } = /** @type {any} */ ({})) => orchestratorWaits(buildBoard({
   now: Date.parse('2026-11-15T07:01:00Z'), events: [{ id: 'a1', ts: '2026-11-15T07:00:00Z', kind: 'ask', data: { text: 'Fix the header', ...data } }], prs: {}, owner: {}, archivedTags,
-  files: [{ slug: 'w', agents: {}, itemFile: { items: [{ id: 'T-1', title: 'Fix the header', created: '2026-11-15T07:00:01Z', lane: 'todo', from_ask: 'a1' }, ...tagged] } }],
+  files: [{ slug: 'w', agents: {}, itemFile: { items: [{ id: 'T-1', title: 'Fix the header', created: '2026-11-15T07:00:01Z', lane: 'todo', from_ask: 'a1', ...(data.quick ? STARTED : {}) }, ...tagged] } }],
 })).find((w) => w.kind === 'intake').next;
 const carrier = (id, tags, extra = {}) => ({ id, title: `feat: ${id}`, lane: 'todo', phase: 'discussing', tags, ...extra });
 

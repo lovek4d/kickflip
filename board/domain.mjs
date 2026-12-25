@@ -41,8 +41,7 @@ import { OWNER_WORDS, reviewWords } from './next-words.mjs';
 import { briefsDue, STAGED_PHASES, unlaunched } from './briefs-due.mjs';
 import { agentsOf } from './card-agents.mjs';
 import { isRequest, planningOf } from './planner-requests.mjs';
-import { implementAsk, startOf } from './ask-start.mjs';
-export { implementAsk };
+import { startOf } from './ask-start.mjs';
 import { checkingSince, closedAt, handedBackAt, landRests, landRound, newestBuild, unverifiedCalls } from './land-records.mjs';
 import { openLand, readLand } from './land-state.mjs';
 import { atLastPlace, byTime, isMove, landingOf } from './landing-line.mjs';
@@ -354,7 +353,7 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
     deps: it.deps || [], depsEnded: it.deps_ended || {}, blockedUntil: until ? timeWords(until) : it.blocked_until || null, blockedUntilAt: until, blockedUntilSetAt: it.blocked_until_at, blockReason: it.block_reason || null, ownerBlock, risk: it.risk || null, tags: it.tags || [], remindWhen: it.remind_when || null, bell: Boolean(it.bell), bellSummary: it.bell_summary || null, ownerClosed: Boolean(it.owner_closed), bumpable, bumpedAt: bumpable && bumpStands ? bumpedAt : null,
     holdable: lane !== 'done', hasNotes: Boolean(it.plan || String(it.notes || '').trim()),
     finishable: lane !== 'done',
-    merging, mergeAnyway: mergeAnywayOf(thread, views), refusal, refusedAt, refusedWhy: refusal && newest.detail, manualSteps: it.manual_steps || [], fromAsk: it.from_ask || null, unfiled: Boolean(it.unfiled), filedHeld: Boolean(it.filed_held), next: changing || lane === 'done' || waitsOn === 'checking' ? null : idle && ownerPending ? REPLY_WAITS : red ? red.next : rebasedNext || reviewNext || it.next || draftNext || null,
+    merging, mergeAnyway: mergeAnywayOf(thread, views), refusal, refusedAt, refusedWhy: refusal && newest.detail, manualSteps: it.manual_steps || [], fromAsk: it.from_ask || null, goAhead: it.go_ahead, unfiled: Boolean(it.unfiled), filedHeld: Boolean(it.filed_held), next: changing || lane === 'done' || waitsOn === 'checking' ? null : idle && ownerPending ? REPLY_WAITS : red ? red.next : rebasedNext || reviewNext || it.next || draftNext || null,
     // docs/adr/2026-11-19-1500-red-ci-on-a-cards-pr-launches-its-builder.md: a red PR waiting for a builder, which fixesDue lists.
     // Its other fields, and nextInfo when no fix run starts: ci-fix.mjs redOf.
     nextInfo: Boolean(red?.info) && !(idle && ownerPending),
@@ -1058,7 +1057,7 @@ export function buildBoard(snapshot) {
       delete it.askMsg;
       if (it.unsorted && m) {
         it.isNew = it.phase === 'new';
-        it.ask = { eventId: m.eventId, ...(m.sendId ? { sendId: m.sendId } : {}), state: m.state, ...(m.since ? { since: m.since } : {}), askedAt: m.ts, edited: Boolean(m.edited), canEdit: true, text: m.text, files: m.files, from: m.from || null, note: m.note || null, ...(it.isNew ? startOf(events, m.eventId) : { by: m.by }) };
+        it.ask = { eventId: m.eventId, ...(m.sendId ? { sendId: m.sendId } : {}), state: m.state, ...(m.since ? { since: m.since } : {}), askedAt: m.ts, edited: Boolean(m.edited), canEdit: true, text: m.text, files: m.files, from: m.from || null, note: m.note || null, ...(it.isNew ? startOf(events, m.eventId, it.goAhead) : { by: m.by }) };
       }
     }
     // docs/adr/2026-11-09-1939-a-block-only-keeps-a-card-from-in-progress.md
@@ -1455,7 +1454,7 @@ const ROUTED = (e) => (e.data?.routed?.id ? `The hub's Router filed it here: whe
 // docs/adr/2026-12-16-1333-every-question-sits-on-a-task.md: the overnight triage's own task is sorted as it is titled.
 const TRIAGE_TASK_NEXT = (key, e) => `The overnight triage of ${e.data.asked.date} filed this as its task: item triage ${key} --title "${e.data.text}" --phase discussing ${TRIAGE_SUMMARY}, then run the overnight triage, its questions on ${key}.`;
 const INTAKE_NEXT = {
-  ask: (key, hints, e, events) => e.data?.asked?.by === 'triage' ? TRIAGE_TASK_NEXT(key, e) : ROUTED(e) + (implementAsk(events, e.id)
+  ask: (key, hints, e, goAhead) => e.data?.asked?.by === 'triage' ? TRIAGE_TASK_NEXT(key, e) : ROUTED(e) + (goAhead
     ? `Triage the new task first, from what you know of the board, reading no code: ${e.data?.asked?.by === 'schedule' ? `${askedBy(e.data.asked)} filed it to build on its cadence` : 'the owner tapped Start'}, so item triage ${key} --title "<type>(<scope>): <summary>" ${TRIAGE_SUMMARY} ${TRIAGE_LINKS} stages it, taking no --phase. Then judge it as any staged task: item notes, then the checks a staged task gets (${STAGING_CHECKS}), then item set ${key} --phase ready --text "<what you checked>" at any size, or --phase grilling or prototyping with a thread line saying why.${hints}`
     : `Triage the new task ${e.data?.asked ? `${askedBy(e.data.asked)} asked, ${NOT_THE_OWNER},` : 'first,'} from what you know of the board, reading no code: ${TRIAGE(key)}. Then investigate: item notes, questions, a reply ${key}.${filedByAgent(e) ? ` ${UNCHECKED_CLAIM(key)}` : ''}${hints}`),
   'card-added': (key, hints) => `Triage the task an agent added, from what you know of the board: ${TRIAGE(key)}. Then investigate: item notes.${hints}`,
@@ -1473,7 +1472,7 @@ function intakeWaits(items, events, { delivered, messages }, moved, archivedTags
     const from = intakeFrom(e);
     // One an agent filed, or that has its answer and waits on its sort alone, is no act of the owner's to answer.
     const request = from !== 'agent' && ['waiting', 'working'].includes(it.ask?.state);
-    waitFirst(it, { kind: 'intake', since: String(e.ts), from, ...(request ? { request } : {}), ...(e.kind === 'ask' ? { title: it.ask.text } : {}), picked: e.kind === 'ask' ? textReadAt(messages.messages, delivered, e.id) : null, next: INTAKE_NEXT[e.kind](key, candidatesLine(relatedCandidates(items, it)) + tagsLine(items, it, archivedTags), e, events) });
+    waitFirst(it, { kind: 'intake', since: String(e.ts), from, ...(request ? { request } : {}), ...(e.kind === 'ask' ? { title: it.ask.text } : {}), picked: e.kind === 'ask' ? textReadAt(messages.messages, delivered, e.id) : null, next: INTAKE_NEXT[e.kind](key, candidatesLine(relatedCandidates(items, it)) + tagsLine(items, it, archivedTags), e, it.goAhead) });
   }
 }
 // docs/adr/2026-11-16-1100-a-thread-entry-that-starts-a-wait-reads-waiting-until-it-clears.md
@@ -1593,9 +1592,10 @@ export const TAP_KINDS = new Set([...CARD_TAPS, 'item-message', SKILL_RUN, 'card
 // for none): {refuse: {status, words}}, which changes nothing, or the effects to run in order (server.mjs applyTap):
 //   {do: 'event'}                    the tap's event is recorded here; without one, none is
 //   {do: 'clearStall'}, {do: 'clearOwnerWait'}
-//   {do: 'stage', as}                staged as is (a bare Start) or as a Start, which stops the planners it ends
-//   {do: 'record', nothing, stops}   the tap written to the item file (cards.mjs recordOwnerTap); one with nothing to
-//                                    write refuses with nothing; stops: the agents the write closed are stopped
+//   {do: 'startAsk'}                 the New ask's Start is stored, for its triage to stage
+//   {do: 'stage', as}                staged as is (a bare Start) or as a Start
+//   {do: 'record', nothing, stops}   the tap written to the item file (cards.mjs recordOwnerTap), or refused with nothing;
+//                                    stops: the agents the write closed are stopped
 //   {do: 'resume'}                   the run a Block stopped starts again
 //   {do: 'merge', held}              a held Merge starts its land; any other writes its line, then merges the PR
 //   {do: 'build'}                    the card's build starts; its launch is the tap's answer
@@ -1625,15 +1625,14 @@ export function tapPlan(card, kind, body, cards = new Map()) {
   const event = { do: 'event' };
   const line = (command) => ({ do: 'line', command });
   if (kind === 'item-message') {
-    if (card?.kind !== 'work') return [event];
+    if (card?.kind !== 'work') return implement && key.startsWith('ask:') ? [{ do: 'startAsk' }, event] : [event];
     // docs/adr/2026-11-06-1252-stale-is-automatic-stalled-is-the-orchestrators-flag.md: a message on a card the
     // orchestrator stalled clears the stall, and reaches the orchestrator as any message does.
     // docs/adr/2026-11-24-2140-owner-words-reach-a-builder-only-through-the-orchestrator.md: the message waits on the
     // orchestrator, which relays what belongs in a running build (builder resume --quote); the builder hears nothing.
     // docs/adr/2026-12-10-1737-an-owner-message-clears-every-owner-next.md: a message clears the Start or close mark.
     const before = [card.stalled && { do: 'clearStall' }, card.ownerWait && { do: 'clearOwnerWait' }].filter(Boolean);
-    // docs/adr/2026-11-06-0021-a-button-without-a-text-box-posts-a-keyed-status-line.md: a bare Start stages the
-    // card as it is, with no event.
+    // A bare Start stages the card with no event.
     if (bare && (card.ready || card.lane === 'todo')) return [...before, { do: 'stage', as: 'asIs' }];
     // docs/adr/2026-11-05-0300-implement-in-the-thread-queues-the-card-for-the-orchestrator.md,
     // docs/adr/2026-11-07-0700-staging-then-ready.md: the message's thread line is written before the lines its tap

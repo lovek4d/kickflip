@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { eventLog, fakeLinear, linearWorld } from '../shared/test-helpers.mjs';
-import { withNotes } from './board-fixture.mjs';
+import { STARTED, withNotes } from './board-fixture.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
 const home = fs.realpathSync(tempDir('ticket-paths-'));
@@ -325,7 +325,7 @@ test('a card going ready with no ticket gets one, with the board-made line; one 
   const ready = async (route, tickets, fields = {}) => {
     const b = board(route);
     write(path.join(b.site, 'data', 'T-1-notes.md'), '# Bump the pins\n\nLands code in package.json.\n');
-    write(path.join(b.site, 'data', 'items.json'), { title: route, repo: `o/${route}`, items: [{ id: 'T-1', title: 'build: bump the pins', lane: 'todo', phase: 'staging', size: 'small', plan: 'T-1-notes.md', ...fields }] });
+    write(path.join(b.site, 'data', 'items.json'), { title: route, repo: `o/${route}`, items: [{ id: 'T-1', title: 'build: bump the pins', lane: 'todo', phase: 'staging', size: 'small', plan: 'T-1-notes.md', ...STARTED, ...fields }] });
     if (tickets) await saveBoardSettings(b.site, { tickets });
     return b;
   };

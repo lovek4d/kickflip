@@ -9,7 +9,10 @@ import { listBoards } from '../hub/boards.mjs';
 import { currentRoute } from '../hub/routes.mjs';
 import { queuedRequest } from '../hub/router.mjs';
 import { readRouted } from '../hub/routed-log.mjs';
+import { discussesFirst, implementAsk } from './ask-start.mjs';
+import { fail } from './checks.mjs';
 import { readEvents } from './files.mjs';
+import { letStart } from './go-ahead.mjs';
 
 const wordsOf = (text) => String(text ?? '').trim();
 
@@ -22,6 +25,21 @@ async function boardHolds(route, id, text) {
   if (!ask) return false;
   return [ask, ...events.filter((e) => e.kind === 'ask-edited' && e.data?.id === id)].some((e) => wordsOf(e.data.text) === wordsOf(text));
 }
+
+// Stores on item, the card ask event e is about to become, the Start e came with, if any: the owner's, or that of the
+// schedule whose turn it is. item triage then stages the card by it. vetted: e's writer checked that Start, as the board
+// server does. The hub writes an ask straight to the log of a board whose server is down, and any process could, so one
+// read from there is checked now.
+export async function takeStart(item, e, vetted) {
+  if (e.data?.quick !== true || discussesFirst(e) || !(vetted || await implementOnRecord(e.data))) return;
+  letStart(item, startedBy(e), e.ts);
+}
+// Refuses to file ask id as another task's from-ask when it came with its Start.
+export async function refuseStarted(site, id) {
+  if (implementAsk(await readEvents(site), id)) fail(`ask "${id}" came with the owner's Start, which stages its task: item triage stages its New card, never a --from-ask filing`);
+}
+// Whose Start ask event e came with.
+export const startedBy = (e) => (e.data?.asked?.by === 'schedule' ? 'schedule' : 'tap');
 
 export async function implementOnRecord({ text, routed, from }) {
   if (typeof routed?.id === 'string') {

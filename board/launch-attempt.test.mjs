@@ -23,7 +23,7 @@ const GONE = 2 ** 22 + 12345;
 const HEAD = 'a'.repeat(40);
 const brief = (kind) => ({ kind, at: AT, brief: { text: `Do the ${kind}.`, at: AT } });
 const ran = { session: { id: 's0', pid: GONE, log: 'x.log', at: AT } };
-const building = { lane: 'progress', phase: 'building', lane_at: AT };
+const building = { lane: 'progress', phase: 'building', lane_at: AT, go_ahead: { by: 'tap', at: AT } };
 const entry = { kind: 'claude', bumped: false, planner: false, key: KEY, pr: 5, branch: 'A1' };
 
 // Each kind of launch as the board finds it due: the task, its run's record over a build's, the data files, what else

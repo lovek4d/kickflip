@@ -3,6 +3,8 @@
 Status: accepted, 2026-12-25 (lovek4d/kickflip#2035). Supersedes [the owner's build words stage a task](2026-12-12-0219-the-owners-build-words-stage-a-task.md).
 Amends [Auto implement stages any task the orchestrator judges ready](2026-12-14-1010-auto-implement-stages-any-task-the-orchestrator-judges-ready.md)
 and, for `item implement`, [an agent names the owner's message by its event id](2026-12-20-2140-an-agent-names-the-owners-message-by-its-event-id.md).
+Amended by [The board stores who let a task start](2026-12-25-0306-the-board-stores-who-let-a-task-start.md): after a
+Cancel only the owner's own Start stages the task, whatever they wrote since.
 
 ## Context
 

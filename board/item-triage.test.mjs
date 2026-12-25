@@ -5,16 +5,18 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { startAsk } from './ask-tap.mjs';
 import { buildBoard, orchestratorWaits, relatedCandidates } from './domain.mjs';
-import { board, home, site, read, write, lines, ticketCli } from './board-fixture.mjs';
+import { board, home, site, read, write, lines, STARTED, ticketCli } from './board-fixture.mjs';
 
 const audit = (...p) => site('audit', ...p);
 const auditEvents = (...events) => fs.appendFileSync(audit('data', 'events.jsonl'), events.map((e) => JSON.stringify(e) + '\n').join(''));
 const ask = (id, text = 'Fix the header\nIt jumps on scroll', data = {}) => ({ id, ts: '2026-11-15T07:00:00Z', kind: 'ask', data: { text, ...data } });
+// Files the ask as the board server does the one it just wrote, whose Start it checked.
 async function fileAsk(id) {
   process.env.HOME = home;
   const store = await import('./store.mjs');
-  return store.fileAsk(audit(), id);
+  return store.fileAsk(audit(), id, lines(audit('data', 'events.jsonl')).find((e) => e.id === id));
 }
 const item = (id) => read(audit('data', 'items.json')).items.find((i) => i.id === id);
 const messages = (id) => (!fs.existsSync(audit('data', 'threads', `audit__${id}.jsonl`)) ? [] : lines(audit('data', 'threads', `audit__${id}.jsonl`))).filter((m) => !m.kind && !m.command).map((m) => m.text);
@@ -126,6 +128,7 @@ test('item triage takes --phase staging on a Quick build ask, and a Start on its
   auditEvents(ask('a1', 'Pin the header', { quick: true }), ask('a2', 'Pin the footer'), { id: 'i2', ts: '2026-11-15T07:01:00Z', kind: 'item-message', data: { key: 'ask:a2', text: '', intent: 'build' } },
     ask('a3', 'Ann: @kickflip pin the sidebar', { routed }), { id: 'i3', ts: '2026-11-15T07:01:00Z', kind: 'item-message', data: { key: 'ask:a3', text: '', intent: 'build' } }, ask('a4', 'Pin the nav'));
   const [k1, k2, k3, k4] = [await fileAsk('a1'), await fileAsk('a2'), await fileAsk('a3'), await fileAsk('a4')];
+  for (const id of ['a2', 'a3']) await startAsk(audit(), `ask:${id}`);
   assert.equal((await board('item', 'triage', k1, '--title', 'fix(board): pin the header', '--phase', 'staging', '--site', 'audit')).code, 0);
   assert.match((await board('item', 'triage', k2, '--title', 'fix(board): pin the footer', '--phase', 'discussing', '--site', 'audit')).err, /came with the owner's Start, which stages it/);
   assert.equal((await board('item', 'triage', k2, '--title', 'fix(board): pin the footer', '--site', 'audit')).code, 0);
@@ -184,7 +187,7 @@ test("a New task's intake wait carries the ask's whole text in place of a title"
 test("a Quick build ask's intake wait asks for item triage with no phase, which stages it, then the staged task's checks", () => {
   const b = buildBoard({
     now: Date.parse('2026-11-15T07:01:00Z'), events: [ask('a1', 'Pin the header', { quick: true })], prs: {}, owner: {},
-    files: [{ slug: 'w', agents: {}, itemFile: { items: [{ id: 'T-1', title: 'Pin the header', created: '2026-11-15T07:00:01Z', lane: 'todo', from_ask: 'a1' }] } }],
+    files: [{ slug: 'w', agents: {}, itemFile: { items: [{ id: 'T-1', title: 'Pin the header', created: '2026-11-15T07:00:01Z', lane: 'todo', from_ask: 'a1', ...STARTED }] } }],
   });
   const wait = orchestratorWaits(b).find((w) => w.kind === 'intake');
   assert.match(wait.next, /^Triage the new task first, from what you know of the board, reading no code: the owner tapped Start, so item triage w\/T-1 --title "<type>\(<scope>\): <summary>" --summary "<your understanding of the task>" \[--relate <keys>\] \[--parent <key> \[--split\]\] \[--blocked-by <keys>\] \[--ticket <id>\] stages it, taking no --phase\. Then judge it as any staged task: item notes, then the checks a staged task gets \(check that no open or merged task/);

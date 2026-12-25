@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { board, site, read, write, lines } from './board-fixture.mjs';
+import { recordOwnerTap, stageImplement } from './store.mjs';
 
 const audit = (...p) => site('audit', ...p);
 const auditEvents = (...events) => fs.appendFileSync(audit('data', 'events.jsonl'), events.map((e) => JSON.stringify(e) + '\n').join(''));
@@ -83,7 +84,7 @@ test('with Auto start on, a task is staged, with a line naming the switch and a 
   assert.deepEqual([r.code, r.err], [0, '']);
   assert.match(r.out, /staged by Auto start/);
   const t = item(key);
-  assert.deepEqual([t.phase, t.lane ?? 'todo', t.waits_on_owner], ['staging', 'todo', undefined]);
+  assert.deepEqual([t.phase, t.lane ?? 'todo', t.waits_on_owner, t.go_ahead], ['staging', 'todo', undefined, { by: 'switch', at: t.staged_at }]);
   const [named, staged] = threadLines(key).filter((m) => m.line === 'implement-switch' || m.command === 'staged');
   assert.equal(named.text, 'Start by Auto start: the orchestrator judged this task ready');
   assert.equal(staged.ts, t.staged_at, 'Marked as staged stays the newest');
@@ -116,15 +117,18 @@ test('a task with an open question stays the owner\'s: refused, and nothing writ
   turn(false);
 });
 
-test('the owner\'s Cancel holds against the switch until they write on the task again', async () => {
+test("the owner's Cancel holds against the switch, whatever is written on the task, until their own Start", async () => {
   turn(true);
   const key = await task();
-  auditEvents(event('card-cancel', { key }, '2100-01-01T00:00:00.000Z'));
+  assert.equal((await implement(key)).code, 0);
+  await recordOwnerTap(audit(), 'card-cancel', { key });
+  assert.deepEqual([item(key).go_ahead, typeof item(key).start_cancelled], [undefined, 'string']);
+  auditEvents(event('item-message', { key, text: 'ok, carry on with this' }));
   const before = stored(key);
   assert.match((await implement(key)).err, /cancelled/);
   assert.equal(stored(key), before);
-  auditEvents(event('item-message', { key, text: 'ok, carry on with this' }, '2100-01-02T00:00:00.000Z'));
-  assert.equal((await implement(key)).code, 0);
+  await stageImplement(audit(), key, { text: '' }, 'tap');
+  assert.deepEqual([item(key).phase, item(key).go_ahead.by, item(key).start_cancelled], ['staging', 'tap', undefined]);
   turn(false);
 });
 

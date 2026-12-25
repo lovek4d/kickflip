@@ -782,7 +782,7 @@ export async function cardOfWorktree(site, dir) {
 const PLANNER_MODEL = { prototype: 'sonnet', grill: 'opus', [READER]: 'opus', [VISUAL]: 'sonnet', [SKILL]: 'opus' };
 
 // A build marks an open card building first (docs/adr/2026-11-03-0003-the-board-records-what-it-knows-and-commands-make-the-rule-calls.md).
-// Every build start but the owner's tap asks that a Todo card read Ready (ready-gate.mjs).
+// ready-gate.mjs checks all build starts but the owner's.
 // dispatch marks the record open before its agent runs: 'tap' for the owner's Build tap, 'hub' for the board
 // server's pull or planner, 'session' for a session's --dispatch
 // (docs/adr/2026-11-04-2130-the-hub-launches-every-agent-from-the-card.md). A builder's own start takes that record up,
@@ -890,7 +890,7 @@ async function startInTurn(site, key, { label, dir, agent, kind, model, eta, wor
     ...(besideWork ? { beside: true } : {}),
     ...(k === HELPER && before?.kind === HELPER ? { label: before.label, task: before.task, writes: before.writes, requested: before.requested } : {}),
   };
-  const marked = marking ? await setItem(site, key, { start: true, pulled: pull }) : { lines: [] };
+  const marked = marking ? await setItem(site, key, { start: dispatch === 'tap' ? 'tap' : true, pulled: pull }) : { lines: [] };
   let wt, undo, newsReply;
   let remade = null;
   let reattached = null;
@@ -917,7 +917,7 @@ async function startInTurn(site, key, { label, dir, agent, kind, model, eta, wor
     if (e.stopped && dispatch && record.label === 'Builder') await abandonLaunch(site, key, e.message);
     else await refused?.(e);
     // A task closed or moved while its worktree was made stays where that put it.
-    if (marking && !e.moved) await restore(site, key, was, ['lane', 'lane_at', 'closed_at', 'reopened_at', 'phase', 'todo_phase']);
+    if (marking && !e.moved) await restore(site, key, was, ['lane', 'lane_at', 'closed_at', 'reopened_at', 'phase', 'todo_phase', 'go_ahead', 'start_cancelled']);
     throw e;
   }
   if (boardBuild && label !== LANDER) await endLand(site, key);
@@ -960,14 +960,14 @@ async function startInTurn(site, key, { label, dir, agent, kind, model, eta, wor
 export async function startTappedBuild(site, key, worktree, dispatch = 'tap', { full = false, pull = false, stopping = () => false } = {}) {
   // docs/adr/2026-12-11-1925-a-stopping-board-server-starts-nothing-and-holds-a-start-it-cut-off.md: a stopping server
   // starts nothing, and a start it cut off is held, not refused.
-  const restarting = () => leaveReady(site, key, 'the board server was restarting');
+  const restarting = () => leaveReady(site, key, 'the board server was restarting', dispatch);
   try {
     if (stopping()) return await restarting();
     const { held, blockers, hold } = await tapRefusals(site, key);
     // The owner's Start lifts their own block to start the build it held, so no block-ended step follows.
     if (held) await recordOwnerTap(site, 'card-hold', { key, hold: false }, { blockEnds: false });
     if (blockers.length) return await bumpBlocked(site, key, blockers);
-    const waiting = hold ? await leaveReady(site, key, hold) : null;
+    const waiting = hold ? await leaveReady(site, key, hold, dispatch) : null;
     if (full) return await bumpBlocked(site, key, ['a free task slot']);
     if (waiting) return waiting;
     try {
@@ -976,7 +976,7 @@ export async function startTappedBuild(site, key, worktree, dispatch = 'tap', { 
     } catch (e) {
       // A hold that began since tapRefusals read the gate.
       const todo = !leftTodo((await loadItem(site, key)).item);
-      if (e.hold && todo) return await leaveReady(site, key, e.message, e.hold);
+      if (e.hold && todo) return await leaveReady(site, key, e.message, dispatch, e.hold);
       if (held && todo) await restore(site, key, held);
       throw e;
     }
@@ -1063,11 +1063,10 @@ async function tapRefusals(site, key) {
 }
 
 // docs/adr/2026-11-06-0021-a-button-without-a-text-box-posts-a-keyed-status-line.md
-// A bare Start, in the board server with no event: the card staged as a Start with text stages it
-// (stageImplement), for the orchestrator's review before it goes ready. "Marked as staged" is the thread's whole
-// answer to the tap (docs/adr/2026-11-12-1100-an-implement-tap-reads-only-marked-as-staging.md).
+// A bare Start, in the board server with no event, stages the card as one with text does (stageImplement).
+// "Marked as staged" is the thread's whole answer to the tap (docs/adr/2026-11-12-1100-an-implement-tap-reads-only-marked-as-staging.md).
 export async function implementAsIs(site, key, sendId) {
-  return stageImplement(site, key, { sendId });
+  return stageImplement(site, key, { sendId }, 'tap');
 }
 
 // docs/adr/2026-11-05-0802-todo-has-no-queue.md
