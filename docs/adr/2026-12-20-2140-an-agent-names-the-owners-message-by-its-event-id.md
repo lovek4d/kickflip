@@ -10,6 +10,8 @@ for who wrote or approved something. Amends
 [The board records what it knows, and commands make the rule calls](2026-11-03-0003-the-board-records-what-it-knows-and-commands-make-the-rule-calls.md)
 and [A board post to the outside is a template](2026-12-08-2345-a-board-post-to-the-outside-is-a-template.md).
 
+Amended by [with Auto start off, only the owner's tap starts a task](2026-12-25-0630-with-auto-start-off-only-the-owners-tap-starts-a-task.md): `item implement` takes no message.
+
 ## Context
 
 Some commands go ahead only on the owner's word: a task's run, a merge past manual steps, a task staged without the tap.

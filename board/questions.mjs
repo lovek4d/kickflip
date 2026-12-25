@@ -538,11 +538,10 @@ export async function markWaiting(site, key, on) {
   });
 }
 // The word for what raw item already had of Start (staged, ready or past Todo), or undefined while it owes one.
-const hadImplement = (item) => {
+export const hadImplement = (item) => {
   const { phase, lane } = stateOf(item);
   return HAD_IMPLEMENT[lane === 'todo' ? phase : lane];
 };
-export const owesImplement = (item) => !hadImplement(item);
 export function refuseImplementOwed(key, item) {
   const had = hadImplement(item);
   if (had) fail(`${key} is already ${had}, so it owes no Start: write in its thread without --implement`);

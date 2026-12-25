@@ -155,7 +155,7 @@ export const HUB_LINES = {
   'merge-blocked': { tone: 'blue', mark: BLOCKED, text: ({ blocked }) => say('Not merged: blocked ', blocked) },
   // Launches, requests and moves.
   pulled: { tone: 'orange', mark: BUILD, text: () => 'Moved to In Progress: slot available' },
-  // docs/adr/2026-12-12-0219-the-owners-build-words-stage-a-task.md: the words item implement staged the task on.
+  // Nothing writes this line: it draws the ones already in threads.
   'implement-words': { tone: 'orange', mark: BUILD, text: ({ words }) => say('Start on your words: “', words, '”') },
   // [An agent names the owner's message by its event id](../docs/adr/2026-12-20-2140-an-agent-names-the-owners-message-by-its-event-id.md):
   // the owner's message a session's run of the build script, or a merge past manual steps, went on.

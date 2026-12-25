@@ -1,5 +1,5 @@
-// The Auto start switch: while the owner has it on, `item implement <key>` with no --quote stages a task the
-// orchestrator judges ready ([Auto start stages any task the orchestrator judges ready](../docs/adr/2026-12-14-1010-auto-implement-stages-any-task-the-orchestrator-judges-ready.md)).
+// The Auto start switch: while the owner has it on, `item implement <key>` stages a task the orchestrator judges ready;
+// off, only the owner's tap starts one ([With Auto start off, only the owner's tap starts a task](../docs/adr/2026-12-25-0630-with-auto-start-off-only-the-owners-tap-starts-a-task.md)).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -29,12 +29,50 @@ async function task(phase = 'discussing') {
   return key;
 }
 
-test('with Auto start off, item implement without a quote is refused and writes nothing', async () => {
+test("with Auto start off, item implement is refused whatever the owner wrote, writes nothing, and names the line that asks for their tap", async () => {
   const key = await task();
+  const said = event('item-message', { key, text: 'Go ahead and build it' });
+  auditEvents(said);
   const before = stored(key);
   const r = await implement(key);
-  assert.match(r.err, /Auto start is off[^\n]*--quote/);
+  assert.equal(r.code, 1);
+  assert.match(r.err, new RegExp(`Auto start is off[^\\n]*only the owner's tap starts[^\\n]*thread ${key} --text "[^"]+" --implement`));
+  assert.match((await board('item', 'implement', key, '--quote', said.id, '--site', 'audit')).err, /--quote/, 'no flag takes their words');
   assert.equal(stored(key), before);
+  await cli('thread', key, '--text', 'It is ready to build. Tap Start.', '--implement');
+  assert.equal(item(key).waits_on_owner.on, 'implement');
+});
+
+test("a release filed from the night's event waits for the owner's Start with Auto start off, and starts and goes ready with it on", async () => {
+  const passed = event('suite-passed', { sha: 'abc1234', night: '2026-12-24' });
+  auditEvents(passed);
+  const { out } = await cli('item', 'add', 'audit', '--phase', 'discussing', '--title', 'chore(release): 0.33.2', '--notes', 'Release the next patch.', '--text', 'The nightly tests passed.', '--from-event', passed.id);
+  const key = `audit/${out.match(/T-\d+/)[0]}`;
+  assert.equal(item(key).from_event, passed.id);
+  const before = stored(key);
+  assert.match((await implement(key)).err, /Auto start is off[^\n]*--implement/);
+  assert.equal(stored(key), before);
+  turn(true);
+  await cli('item', 'implement', key);
+  await cli('item', 'set', key, '--phase', 'ready', '--size', 'small', '--text', 'The nightly tests passed on main');
+  assert.equal(item(key).phase, 'ready');
+  turn(false);
+});
+
+test('a task already staged, or still in New, is refused', async () => {
+  turn(true);
+  const key = await task();
+  await cli('item', 'implement', key);
+  const staged = stored(key);
+  assert.match((await implement(key)).err, /is already staged, so it owes no Start/);
+  assert.equal(stored(key), staged);
+  assert.match((await implement(await task(null))).err, /still in New/);
+  turn(false);
+});
+
+test('a thread line from when the owner\'s words started a task still draws them', async () => {
+  const { hubText } = await import('./hub-lines.mjs');
+  assert.equal(hubText('implement-words', { words: 'Looks right.\nGo ahead' }), 'Start on your words: “Looks right.\nGo ahead”');
 });
 
 test('with Auto start on, a task is staged, with a line naming the switch and a record on the task', async () => {

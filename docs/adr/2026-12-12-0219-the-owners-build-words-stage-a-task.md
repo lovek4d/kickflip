@@ -1,5 +1,7 @@
 # The owner's build words stage a task
 
+Superseded by [with Auto start off, only the owner's tap starts a task](2026-12-25-0630-with-auto-start-off-only-the-owners-tap-starts-a-task.md): their words no longer stage one.
+
 Status: accepted. Amends [Implement is only the card's tap](2026-11-18-0100-implement-is-only-the-cards-tap.md).
 Amended by [An agent names the owner's message by its event id](2026-12-20-2140-an-agent-names-the-owners-message-by-its-event-id.md):
 `--quote <event id>` takes the place of `--note "<words>"`.

@@ -476,7 +476,7 @@ function installOf(install, pr) {
 }
 
 // docs/adr/2026-11-15-0800-owner-actions-follow-state-gone-pushes-close-stale-taps-refused.md
-// The phases a Todo card owes the owner's Start from; a staged or ready one has had it.
+// The Todo phases that wait on a Start: triage's and a planner's wait on those first.
 export const OWES_IMPLEMENT = ['new', ...CONVERSATION];
 // The phase and lane raw item is in: one with none yet reads new in Todo.
 export const stateOf = (item) => ({ phase: item.phase || 'new', lane: item.lane || 'todo' });

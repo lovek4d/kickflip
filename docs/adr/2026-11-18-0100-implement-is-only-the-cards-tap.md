@@ -41,6 +41,6 @@ and [an Implement option is only a last-wave closing question](2026-11-17-2100-a
 
 Amended by docs/adr/2026-12-01-1700-a-grills-last-answer-waits-on-the-orchestrators-review.md: a last answer marks no Implement ask.
 
-Amended by [The owner's build words stage a task](2026-12-12-0219-the-owners-build-words-stage-a-task.md): their plain words asking for a build stage it too.
+Amended by [The owner's build words stage a task](2026-12-12-0219-the-owners-build-words-stage-a-task.md): their plain words asking for a build stage it too. [With Auto start off, only the owner's tap starts a task](2026-12-25-0630-with-auto-start-off-only-the-owners-tap-starts-a-task.md) ends that.
 
 Amended by [The Todo button reads Start, and what follows is working](2026-12-21-1230-the-todo-button-reads-start.md): a question option whose whole label is Start is refused too.

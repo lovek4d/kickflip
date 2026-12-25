@@ -1,6 +1,6 @@
 // [An agent names the owner's message by its event id](../docs/adr/2026-12-20-2140-an-agent-names-the-owners-message-by-its-event-id.md)
 // The owner's own messages on a board, and the one an agent names by its event id where a command needs the owner's
-// word: `build --asked`, `merge --confirmed`, `item implement --quote` and `builder resume --quote`. Who wrote a message
+// word: `build --asked`, `merge --confirmed` and `builder resume --quote`. Who wrote a message
 // is read from its event's stored fields, and the words are the event's own, never the agent's copy of them.
 import { ITEM_EVENTS, outsideOf } from './domain.mjs';
 import { authorOf } from './ask-from.mjs';

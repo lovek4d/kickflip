@@ -1,5 +1,5 @@
 // The board commands on a task itself: they file, edit, sort, split and note it, read its thread and records, and make
-// the orchestrator's moves on it (stop.mjs, lane-moves.mjs, recommend.mjs, implement-words.mjs).
+// the orchestrator's moves on it (stop.mjs, lane-moves.mjs, recommend.mjs, implement.mjs).
 import { fillRefs, refLink } from '../shared/refs.mjs';
 import { UsageError, intoParts, readInput, refsGiven, refsWith, titleWith } from './command-flags.mjs';
 import { KEY, REF, on, path, value, words } from './command-record.mjs';
@@ -223,15 +223,14 @@ export const ITEM_COMMANDS = {
     },
   },
   'item implement': {
-    says: "Stages a Todo task as the owner's Start tap does, on their words on it plainly asking for a build (quote; a conditional one too: set the block first with item set), or with no quote, only while the owner has Auto start on, any task you judge ready. Writes a thread line and an audit record. Refuses a quote that isn't a message of theirs there, and a task already staged, ready or past Todo; with no quote, also one with an open question.",
-    more: 'Words such as "build it" or "go ahead and implement". The line reads "Start on your words", or names the switch (settings: auto_start). The record is implement-override (audit <key>). Refuses a task still New or Triaging, and with no --quote one whose Start the owner cancelled with nothing written since. A blocked task keeps its block.',
+    says: "Stages a Todo task you judge ready, as the owner's Start tap does, only while the owner has Auto start on. With it off this refuses, even when they wrote \"build it\": mark Start as the next step with thread or reply --implement, and their tap starts it. Writes a thread line and an audit record. Refuses a task already staged, ready or past Todo, and one with an open question.",
+    more: 'The line names the switch (settings: auto_start). The record is implement-override (audit <key>). Refuses a task still New or Triaging, and one whose Start the owner cancelled with nothing written since. A blocked task keeps its block.',
     args: [KEY],
-    flags: { quote: value("the event id of the owner's message on the task that asks for the build, as item thread prints it; leave out to stage on Auto start", { value: '<event id>' }) },
     needsSite: true,
     writes: onCard,
     acts: onCard,
-    said: async (site, [key], f, { by }) => `${await card(site, key)}: staged ${by}`,
-    run: async (site, [key], f) => (await import('./implement-words.mjs')).implementItem(site, key, f.quote),
+    said: async (site, [key]) => `${await card(site, key)}: staged by Auto start`,
+    run: async (site, [key]) => (await import('./implement.mjs')).implementItem(site, key),
   },
   // [Every lane move but into Done and out of Todo is the orchestrator's](../docs/adr/2026-12-18-1652-every-lane-move-but-into-done-and-out-of-todo-is-the-orchestrators.md)
   'item reopen': {

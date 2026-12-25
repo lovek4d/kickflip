@@ -6,7 +6,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { buildBoard, resolvedByOf } from './domain.mjs';
+import { buildBoard, HAD_IMPLEMENT, LANES, OWES_IMPLEMENT, PHASES, resolvedByOf } from './domain.mjs';
+import { hadImplement } from './questions.mjs';
 import { board, home, site, read, closeCard } from './board-fixture.mjs';
 
 function built(item = {}) {
@@ -183,6 +184,19 @@ test('Start is owed only from new or discussing', () => {
     assert.equal(card(built({ phase, waits_on_owner: mark('implement') })).action, null, `Start is never owed on a ${phase} card`);
   }
   assert.equal(card(built({ phase: 'staging', waits_on_owner: mark('close') })).action.kind, 'close');
+});
+
+// OWES_IMPLEMENT and HAD_IMPLEMENT aren't each other's rest: a task being sorted, or on a planner's round, has had no
+// Start and waits on none, so a grilling task shows its questions and not Start.
+test('each phase and lane waits on a Start, has had one, or waits on triage or a planner first, and only one of these', () => {
+  const mark = { on: 'implement', at: '2026-11-09T11:00:00Z' };
+  const first = PHASES.todo.filter((phase) => !OWES_IMPLEMENT.includes(phase) && !hadImplement({ phase }));
+  assert.deepEqual([...first], ['triaging', 'grilling', 'prototyping', 'reading']);
+  assert.deepEqual(OWES_IMPLEMENT.filter((phase) => hadImplement({ phase })), []);
+  assert.deepEqual(OWES_IMPLEMENT.filter((phase) => !PHASES.todo.includes(phase)), []);
+  for (const lane of ['progress', 'review', 'done']) assert.ok(hadImplement({ lane }), lane);
+  assert.deepEqual(Object.keys(HAD_IMPLEMENT).filter((at) => !PHASES.todo.includes(at) && !(at in LANES)), []);
+  for (const phase of first) assert.notEqual(card(built({ phase, waits_on_owner: mark })).action?.kind, 'implement', phase);
 });
 
 const setT1 = (fields) => {
