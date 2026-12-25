@@ -350,7 +350,7 @@ import { leftThisTurn } from './left-idle.mjs';
 import { unreadRequest, TAP_KINDS, SCRIPT_EVENTS, BUILD_REFUSED, launchesDue, pauseWork, confirmedDrops, archivedOf, buildBoard, movesOf, withHub, orchestratorWaits, triageWaitOf, eventWaits, boardAskWaits, waitsStep, slimDone, needsAnswer, ownerActions, pushTag, pullOf, refOf, itemRefs, refsIn } from './domain.mjs';
 import { summaryWaits } from './bell-step.mjs';
 import { pushTasks, readBellStages } from './bell-pass.mjs';
-import { tapPlanSaying } from './tap-say.mjs';
+import { say, tapPlanSaying } from './tap-say.mjs';
 import { overduePrototypes } from './prototype-waits.mjs';
 import { lookWaits, saveLooks } from './run-looks.mjs';
 import { shownWaits } from './wait-order.mjs';
@@ -865,7 +865,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     let id = null;
     for (const effect of effects) {
       if (effect.do === 'event') id = (await appendEvents([[kind, body]]))[0];
-      else if (effect.do === 'say') await appendEvent('item-message', { key, text: body.text ?? '', files: body.files });
+      else if (effect.do === 'say') await say(here, body, sendId, appendEvent);
       else if (effect.do === 'clearStall') await clearStall(here, key);
       else if (effect.do === 'clearOwnerWait') await clearOwnerWait(here, key);
       else if (effect.do === 'stage' && effect.as === 'asIs') stopAgents(await implementAsIs(here, key, sendId));

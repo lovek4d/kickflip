@@ -11,6 +11,10 @@ export const { REQUESTS, requestBy, typedText } = page.BoardUI;
 // The request events that send a question to a prototype or the grill (domain.mjs ownerQuestion's requestEvents).
 export const sendsAway = (e) => e.kind === 'prototype-request' || e.kind === 'grill-more';
 
+// The page's send that event e of a card came from, for its thread line: sendId, the send e records, or saidWith, the tap
+// whose message e is, recorded ahead of the tap itself (tap-say.mjs say).
+export const sendOf = ({ data }) => ({ ...(data.sendId ? { sendId: data.sendId } : {}), ...(data.saidWith ? { saidWith: data.saidWith } : {}) });
+
 // docs/adr/2026-12-22-1135-only-grill-prototype-and-visual-are-the-owners-buttons.md: these are the events two past
 // buttons sent, by brief, which threads from before still hold.
 export const PAST_REQUESTS = { 'review-request': 'reviewer', 'research-request': 'research' };

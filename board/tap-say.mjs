@@ -1,4 +1,6 @@
+import { sureRead } from '../shared/sure-read.mjs';
 import { tapPlan } from './domain.mjs';
+import { readEvents } from './files.mjs';
 
 // docs/adr/2026-12-17-2330-every-button-under-a-thread-box-sends-its-text.md
 // The taps whose thread box sends its text and files with them: domain.mjs tapPlan's Block, Unblock (a
@@ -12,4 +14,13 @@ export function tapPlanSaying(card, kind, body, cards) {
   const said = BOX_TAPS.includes(kind) && (String(body.text || '').trim() || body.files?.length);
   const plan = tapPlan(card, kind, said ? { ...body, text: '', files: [] } : body, cards);
   return said && Array.isArray(plan) ? [{ do: 'say' }, ...plan] : plan;
+}
+
+// [A tap's message names the tap it came with](../docs/adr/2026-12-24-1650-a-taps-message-names-the-tap-it-came-with.md)
+// Records what the box held as the owner's message through record(kind, data), saidWith the sendId of the tap it came
+// with; a tap sent again whose message the board holds already records none.
+/** @param {string} site @param {{key?: string, text?: string, files?: string[]}} body @param {string | null} sendId @param {(kind: string, data: any) => Promise<any>} record */
+export async function say(site, { key, text = '', files }, sendId, record) {
+  if (sendId && (await sureRead("whether its message was already sent isn't known and nothing was recorded", () => readEvents(site))).some((e) => e.data?.saidWith === sendId)) return;
+  await record('item-message', { key, text, files, ...(sendId ? { saidWith: sendId } : {}) });
 }

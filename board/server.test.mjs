@@ -1219,6 +1219,43 @@ test("a Done, Block, Unblock, Reopen or Cancel with the thread box's text posts 
   assert.match((await threadOf('BX5'))[0].text, /^Blocked until /);
 });
 
+// [A tap's message names the tap it came with](../docs/adr/2026-12-24-1650-a-taps-message-names-the-tap-it-came-with.md)
+test("a tap's message names the tap it came with, and a tap that fails after its message is stored, sent again, stores no second one", async () => {
+  const wave = path.join(site, 'data', 'items.json');
+  const stamp = '2026-11-01T00:00:00.000Z';
+  const open = { talked_at: stamp, lane_at: stamp };
+  await putWave(JSON.stringify({ items: [
+    { id: 'SW1', title: 'One', lane: 'progress', ...open },
+    { id: 'SW2', title: 'Two', lane: 'progress', ...open },
+    { id: 'SW3', title: 'Three', lane: 'progress', held: { at: stamp }, ...open },
+    { id: 'SW4', title: 'Four', lane: 'done', phase: 'merged', closed_at: stamp, ...open },
+    { id: 'SW5', title: 'Five', lane: 'todo', phase: 'staging', staged_at: stamp, ...open },
+    { id: 'SW6', title: 'Six', lane: 'progress', ...open },
+  ] }));
+  const post = (body) => fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(async (r) => [r.status, await r.json()]);
+  const said = async (id) => (await (await fetch(`${base}/api/thread?key=t/${id}`)).json()).filter((m) => m.kind === 'item-message').map((m) => [m.text, m.saidWith, m.sendId]);
+  const recorded = async (id, sendId) => (await (await fetch(`${base}/api/sent?id=${sendId}&key=t/${id}`)).json()).recorded;
+  // The day's event log and the replies folder are there before the folder takes no new file.
+  await post({ kind: 'item-message', key: 't/SW6', text: 'first' });
+  const taps = /** @type {[string, any][]} */ ([['SW1', { kind: 'card-done' }], ['SW2', { kind: 'card-hold', hold: true, for: '1h' }], ['SW3', { kind: 'card-hold', hold: false }], ['SW4', { kind: 'card-reopen' }], ['SW5', { kind: 'card-cancel' }]]);
+  for (const [id, tap] of taps) {
+    const sendId = `with-${id}`;
+    const body = { ...tap, key: `t/${id}`, text: `note for ${id}`, sendId };
+    const folder = path.dirname(wave);
+    // A Reopen writes its line, which records the tap, ahead of the item file, so it is never half-sent here.
+    if (id !== 'SW4') {
+      fs.chmodSync(folder, 0o555);
+      try { assert.equal((await post(body))[0], 500, id); } finally { fs.chmodSync(folder, 0o755); }
+      assert.deepEqual(await said(id), [[`note for ${id}`, sendId, undefined]], `${id}: its words are stored`);
+      assert.equal(await recorded(id, sendId), false, `${id}: the tap itself is not recorded`);
+    }
+    const [status, out] = await post(body);
+    assert.equal(status, 200, out.error);
+    assert.deepEqual(await said(id), [[`note for ${id}`, sendId, undefined]], `${id}: said once`);
+    assert.equal(await recorded(id, sendId), true, id);
+  }
+});
+
 // [A block says what ends it](../docs/adr/2026-12-24-1115-a-block-says-what-ends-it.md)
 test("a Block with words blocks the card until them, said once in its line; its Unblock with the box's text says that, then clears them", async () => {
   await putWave(JSON.stringify({ items: [{ id: 'BU1', title: 'One', phase: 'discussing' }] }));

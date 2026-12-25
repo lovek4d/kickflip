@@ -17,7 +17,7 @@ import { isSent } from './page-enums.mjs';
 import { PICK_URL, PROTOTYPE_LINE } from './prototype-rounds.mjs';
 import { actedBy, ownerQuestion } from './question-state.mjs';
 import { recommendStates } from './recommend-state.mjs';
-import { sendsAway, typedText } from './requests.mjs';
+import { sendOf, sendsAway, typedText } from './requests.mjs';
 import { agentOfLine, markRunning, resumeOf, reviewerRun, sectionOf, sectionRuns } from './resumed-rows.mjs';
 import { scriptLogName } from './scripts.mjs';
 import { ACTION_LABELS, ANSWERS_SUBMITTED, ANSWERS_WAIT_FOR_REPLY_FROM, BUILDER_ASK, COMMANDS, COMMAND_TONES, INTENT_LABELS, ITEM_EVENTS, MOVE, REQUEST_COMMANDS, REQUEST_EVENTS, SCRIPT_EVENTS, SKILL_RUN, keyRef, refOf } from './thread-words.mjs';
@@ -312,7 +312,7 @@ export function threadOf(key, { lines = [], events = [], owner = {}, delivered =
     ...inLogOrder(index, keys.map((k) => index.byKey.get(k)))
       // An event the orchestrator wrote (who: claude, as its visual requests before item brief did) is Claude's; others are the owner's.
       .map((e) => ({ ts: e.ts, who: e.data.who === 'claude' ? 'claude' : 'love', via: 'site', kind: e.kind, text: actionText(e, asked), files: e.data.files || [], eventId: e.id, reply: e.reply, replies: e.replies,
-        ...(e.data.sendId ? { sendId: e.data.sendId } : {}), ...requestOf(e, asked), ...byOf(e), ...viaOf(e) })),
+        ...sendOf(e), ...requestOf(e, asked), ...byOf(e), ...viaOf(e) })),
     ...answers.map((e) => {
       const answer = [e.data.label || e.data.choice, e.data.note].filter(Boolean).join(' · ');
       return { ts: e.ts, who: 'love', via: 'questions', kind: e.kind, text: `${numbered(asked, asked.get(e.data.id))}\n→ ${answer}`, files: e.data.files || [], eventId: e.id, reply: e.reply, replies: e.replies, status: ANSWERS_SUBMITTED,

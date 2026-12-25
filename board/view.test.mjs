@@ -5238,6 +5238,49 @@ test("a Done with the box's text that the board refuses as moved (409) puts the 
   b.view.unmount();
 });
 
+// [A tap's message names the tap it came with](../docs/adr/2026-12-24-1650-a-taps-message-names-the-tap-it-came-with.md)
+test("a tap's message that reaches the thread while the tap still sends is drawn once, the tap's own line sending below it; a failed one keeps Retry, and X puts no text back", async () => {
+  const cards = [
+    workCard('R1', { lane: 'review' }),
+    workCard('P1', { lane: 'progress', holdable: true }),
+    workCard('H1', { lane: 'progress', holdable: true, ownerBlock: { until: null }, blocked: true }),
+    workCard('D1', { lane: 'done' }),
+    workCard('S1', { lane: 'todo', phase: 'staging', staging: true }),
+  ];
+  const holdChoices = [{ value: '1h', label: '1h', ms: 3_600_000 }];
+  for (const [card, words] of /** @type {[any, string][]} */ ([[cards[0], 'Marked done'], [cards[1], 'Blocked'], [cards[2], 'Unblocked'], [cards[3], 'Reopened'], [cards[4], 'Cancelled Start']])) {
+    const { key } = card;
+    const sends = heldSends();
+    const b = boardOnDom({ open: [key], board: { ...boardOf([card]), holdChoices }, threads: { [key]: [] }, send: sends.send, confirm: true });
+    await b.settle();
+    const form = () => b.root.querySelector(`form[data-reply="${key}"]`);
+    form().querySelector('textarea').value = 'my words';
+    b.page.fire(b.root, 'submit', { target: form(), submitter: form().querySelector('[data-confirm]') });
+    await b.settle();
+    if (words === 'Blocked') {
+      b.page.fire(b.root.querySelector('#holdSheet'), 'click', { target: b.root.querySelector('#holdSheet [data-hold-for]') });
+      await b.settle();
+    }
+    assert.deepEqual(threadLines(b, key), ['my words (sending…)'], `${words}: before the board has either`);
+    const { sendId } = b.sent[0][1];
+    // The board stores the message after the tap was made.
+    const message = { ts: new Date(Date.now() + 2000).toISOString(), who: 'love', via: 'site', kind: 'item-message', text: 'my words', files: [], eventId: 'e1', reply: null, state: 'waiting', saidWith: sendId };
+    b.server.threads = { [key]: [message] };
+    await b.change({ board: { ...b.server.board, generatedAt: '2026-10-30T10:00:05.000Z' } });
+    const lines = () => threadLines(b, key).map((l) => l.replace(/ \(waiting….*$/, ' (waiting)'));
+    assert.deepEqual(lines(), ['my words (waiting)', `${words} · sending…`], `${words}: the message once`);
+    sends.answer(false);
+    await b.settle();
+    const buttons = (which) => b.root.querySelectorAll(`[data-thread="${key}"] button[data-${which}="${sendId}"]`);
+    assert.deepEqual([lines().length, buttons('resend').length], [2, 1], `${words}: Retry stays`);
+    assert.match(lines()[1], new RegExp(`^${words} · not sent`));
+    b.page.fire(b.root, 'click', { target: buttons('unsend')[0] });
+    await b.settle();
+    assert.deepEqual([b.confirms.at(-1), lines(), form().querySelector('textarea').value], [`Dismiss “${words}”?`, ['my words (waiting)'], ''], `${words}: its text is sent already`);
+    b.view.unmount();
+  }
+});
+
 // docs/adr/2026-11-14-0530-every-reply-box-tap-shows-its-line-at-once-and-retries-in-place.md
 test("Start shows its line at once and its button is disabled from the tap: an empty box's line reads Marked as staged · sending…, and the board's line, matched by sendId, takes its place; with text the message's footer reads Start · sending…", async () => {
   const sends = heldSends();

@@ -187,8 +187,16 @@ BoardView.part((B) => {
     if (m.text || m.files.length || m.uploads || m.fields?.skill) return { status: requested(m) || (m.intent === 'build' ? 'Start' : null), waits: !m.fields?.skill };
     return { words: requested(m) || CARD_TAPS[m.kind]?.(m) || 'Marked as staged', waits: Boolean(requested(m)) };
   }
+  // [A tap's message names the tap it came with](../../docs/adr/2026-12-24-1650-a-taps-message-names-the-tap-it-came-with.md)
+  // Tap m without its text and files once its card's thread holds them as the message saidWith it, timed no earlier than
+  // that message, so its line stays below; else m as it is.
+  const unsaid = (m) => {
+    const said = (state.threadCache.get(m.key) || []).find((x) => x.saidWith === m.sendId);
+    return said ? { ...m, text: '', files: [], ts: said.ts > m.ts ? said.ts : m.ts } : m;
+  };
   // landed: the board has it and the thread hasn't loaded its own line yet.
-  const unsent = (m, landed = false) => {
+  const unsent = (tap, landed = false) => {
+    const m = unsaid(tap);
     const { words, status, waits } = tapOf(m);
     const state = landed ? (waits ? 'waiting' : null) : pendingOf(m);
     return words ? { ts: m.ts, who: 'love', kind: 'command', request: true, mark: words, text: words, sendId: m.sendId, state }
@@ -439,8 +447,10 @@ BoardView.part((B) => {
   // resend after a page load or when the link comes back fails quietly, its row reading Not sent.
   const ownerTapped = new Set();
   const flushing = new Set();
-  // A dropped message's text goes back in its card's box, before whatever is typed there, and its files with it.
-  function boxBack(m) {
+  // A dropped message's text goes back in its card's box, before whatever is typed there, and its files with it; what the
+  // thread holds already stays there.
+  function boxBack(dropped) {
+    const m = unsaid(dropped);
     const id = 'item:' + m.key;
     const ta = $(`form[data-reply="${CSS.escape(m.key)}"] textarea`);
     B.drafts.put(id, [typed(m), ta?.value ?? B.drafts.text(id)].filter(Boolean).join('\n\n'));
@@ -559,7 +569,7 @@ BoardView.part((B) => {
     // with their picks and notes.
     if (B.holdsAnswer(sendId)) { if (retry) B.retryAnswer(sendId); else B.dropAnswer(sendId); return; }
     const tapped = outbox().find((o) => o.sendId === sendId);
-    const words = tapped && (tapped.said || tapOf(tapped).words);
+    const words = tapped && (tapped.said || tapOf(unsaid(tapped)).words);
     // A Delete's X gives its ask's row its Delete back.
     const start = (tapped && startsAsk(tapped)) || (tapped?.intent === 'build' && !tapped.text && Boolean(b.closest('#newStrip')));
     const ask = start ? (retry ? 'Start this task again?' : 'Dismiss the Start? The task stays.')
