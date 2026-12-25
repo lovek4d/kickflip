@@ -33,7 +33,7 @@ import { saying, spoken, withRefs } from '../shared/refs.mjs';
 import { sendsAway } from './requests.mjs';
 import { agentName } from './agent-names.mjs';
 import { briefNext } from './brief-next.mjs';
-import { CAUSE_FIRST, investigateNext, investigationOwed, readersOf, runWait } from './reader-waits.mjs';
+import { investigateNext,investigationOwed, readersOf, runWait } from './reader-waits.mjs';
 import { ANSWER, BRIEF_KINDS, BRIEF_WORD, HELPER, READER, REPORT, VISUAL, beside, builds, inPhaseOf, inQueue, kindNow, movesCard, ownsBuild, plannerOfPhase, plannerWord, plans, queuedPlannerCard } from './agent-kinds.mjs';
 import { PICK_URL, prototypesOf, roundState } from './prototype-rounds.mjs';
 import { OWNER_WORDS, reviewWords } from './next-words.mjs';
@@ -53,9 +53,9 @@ import { checksOf } from './board-checks.mjs';
 import { ASK_WAITS, withHub } from './with-hub.mjs';
 import { needsAnswer } from './needs.mjs';
 import { askNext, callsStep, replyNext, UNBLOCKED_RESTART, UNOWNED_NEXT } from './builder-message-next.mjs';
-import { LINE_WORDS } from './line-length.mjs';
 import { placeInQueue, pullableCard, pullQueue } from './pull-queue.mjs';
-import { STAGING_CHECKS, STAGING_STEP } from './staging-next.mjs';
+import { STAGING_STEP } from './staging-next.mjs';
+import { INTAKE_NEXT } from './intake-next.mjs';
 import { orchestratorWaits } from './wait-order.mjs';
 import { REPLACES, namedList, relatedCandidates } from './likeness.mjs';
 import { waitKind } from './wait-kinds.mjs';
@@ -1412,24 +1412,7 @@ function tagsLine(items, it, archived) {
   const listed = tags.map((t) => `"${t.name}" (on ${t.cards.slice(0, TAG_EXAMPLES).map((c) => `"${c.title}"`).join(', ')})`);
   return ` Tags (add --tag <name>, repeatable, only when one obviously fits a tag the owner made; most tasks get none): ${listed.join('; ')}.`;
 }
-const TRIAGE_LINKS = '[--relate <keys>] [--parent <key> [--split]] [--blocked-by <keys>] [--ticket <id>]';
-const TRIAGE_SUMMARY = '--summary "<your understanding of the task>"';
-const TRIAGE = (key) => `item triage ${key} --title "<type>(<scope>): <summary>" --phase discussing|grilling|prototyping|reading|visual ${TRIAGE_SUMMARY} ${TRIAGE_LINKS}, or --fold-into <task> for a duplicate`;
 const candidatesLine = (key, cards) => (cards.length ? ` Likely related (check them, don't hunt): ${namedList(cards)}. ${REPLACES(key)}` : '');
-// docs/adr/2026-11-23-1800-a-task-resting-on-an-unchecked-claim-starts-a-reviewer-unasked.md: the default next step for a
-// task a builder or planner filed.
-const UNCHECKED_CLAIM = (key) => `If it rests on a claim nobody has checked (a number from a log line, a premise taken as fact), the next step is a reader brief (item_brief ${key} --kind ${READER}), before any plan or reply that rests on it.`;
-const filedByAgent = (e) => ['builder', 'planner'].includes(e.data?.asked?.by);
-// docs/adr/2026-11-21-2300-each-board-takes-a-routed-ask-or-passes-it-down-haikus-ranking.md
-const ROUTED = (e) => (e.data?.routed?.id ? `The hub's Router filed it here: when it isn't this board's, don't triage it; pass it on with ask move ${e.id} --next "<why, ${LINE_WORDS}>". ` : '');
-// docs/adr/2026-12-16-1333-every-question-sits-on-a-task.md: the overnight triage's own task is sorted as it is titled.
-const TRIAGE_TASK_NEXT = (key, e) => `The overnight triage of ${e.data.asked.date} filed this as its task: item triage ${key} --title "${e.data.text}" --phase discussing ${TRIAGE_SUMMARY}, then run the overnight triage, its questions on ${key}.`;
-const INTAKE_NEXT = {
-  ask: (key, hints, e, goAhead) => e.data?.asked?.by === 'triage' ? TRIAGE_TASK_NEXT(key, e) : ROUTED(e) + (goAhead
-    ? `Triage the new task first, from what you know of the board, reading no code: ${e.data?.asked?.by === 'schedule' ? `${askedBy(e.data.asked)} filed it to build on its cadence` : 'the owner tapped Start'}, so item triage ${key} --title "<type>(<scope>): <summary>" ${TRIAGE_SUMMARY} ${TRIAGE_LINKS} stages it, taking no --phase. Then judge it as any staged task: item notes, then the checks a staged task gets (${STAGING_CHECKS}), then item set ${key} --phase ready --text "<what you checked>" at any size, or --phase grilling or prototyping with a thread line saying why. ${CAUSE_FIRST}${hints}`
-    : `Triage the new task ${e.data?.asked ? `${askedBy(e.data.asked)} asked, ${NOT_THE_OWNER},` : 'first,'} from what you know of the board, reading no code: ${TRIAGE(key)}. Then investigate: item notes, questions, a reply ${key}.${filedByAgent(e) ? ` ${UNCHECKED_CLAIM(key)}` : ''}${hints}`),
-  'card-added': (key, hints) => `Triage the task an agent added, from what you know of the board: ${TRIAGE(key)}. Then investigate: item notes.${hints}`,
-};
 // The orchestrator's wait on each card with an intake event still unsorted, on its card's waits: from
 // its oldest such event, an ask's picked up when the orchestrator last read its text (message-state.mjs textReadAt).
 function intakeWaits(items, events, { delivered, messages }, moved, { archivedTags, cardNotes }) {

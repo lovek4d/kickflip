@@ -99,7 +99,7 @@ export async function addToRepo(site, name, repo, board) {
   const filed = (await openToRepo(site, readScriptsHome(site).to_repo))[name];
   if (filed) throw new BoardError(`${filed.title} is already filed`);
   const id = eventId();
-  const data = { text: toRepoTitle(name, board), notes: toRepoNotes(name) };
+  const data = { text: toRepoTitle(name, board), notes: toRepoNotes(name), no_ticket: true };
   await fileAsk(site, id, { id, ts: new Date().toISOString(), kind: 'ask', data });
   await appendEvents(site, [['ask', data, id]]);
   const key = (await askCardOf(site, id)).key;

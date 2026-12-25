@@ -22,6 +22,7 @@ import { fillRefs, longForm, refLink } from '../shared/refs.mjs';
 import { BoardError, fail, needSite, text, cardTitle, domId, underNote } from './checks.mjs';
 import { settingsOf, boardRepoOf, boardTarget } from './settings.mjs';
 import { cardOfTopic, clearOwnerWait, refuseCloseWhileAsking, resolveAnsweredOn, itemNotes, leadNotes, placeBrief } from './questions.mjs';
+import { IMPLEMENT_STAGES } from './ask-start.mjs';
 import { takeStart } from './implement-on-record.mjs';
 import { moveTodo, owe } from './todo-phase.mjs';
 import { askSource, askSourceOf, createItem } from './create-item.mjs';
@@ -211,7 +212,7 @@ const askNotes = (ask, events) => ({ from: askSource(ask, askText(ask, events)),
 // reader ask goes straight to reading, owing its brief (fileAsk writes it). A skill's owes its run.
 async function askItemOf(site, { source }, ask, title, events, vetted) {
   const created = new Date().toISOString();
-  const item = { id: undefined, title, created, lane: 'todo', lane_at: created, from_ask: ask.id, onboarding: ask.data?.onboarding };
+  const item = { id: undefined, title, created, lane: 'todo', lane_at: created, from_ask: ask.id, onboarding: ask.data?.onboarding, no_ticket: ask.data?.no_ticket };
   await askLinks(site, item, source.slug, ask.data?.links);
   if (ask.data?.asked?.by === 'triage') item.triage = true;
   const words = askText(ask, events);
@@ -388,13 +389,13 @@ export async function refuseInIntake(site, keys) {
 }
 // refs are the agent's --ref values: the fold's line keeps them, and the summary, a notes section, has each placeholder
 // written as its link (docs/adr/2026-12-08-0634-agents-pass-each-pr-issue-or-ticket-as-a-ref-object.md).
-export async function triageItem(site, key, { title, phase, summary, relate, parent, split, deps, ticket, tag, text: said, foldInto, replyOn, refs = [] }, options) {
+export async function triageItem(site, key, { title, phase, summary, relate, parent, split, deps, ticket, tag, text: said, foldInto, replyOn, refs = [], noTicket }, options) {
   needSite(site);
   const { item } = await loadToChange(site, key);
   if (!inIntake(item)) fail(`${key} is sorted (${item.phase || LANES[item.lane]}), so item triage has nothing to do; change it with item set ${key}`);
   if (said !== undefined) messageText(said);
   if (foldInto !== undefined) {
-    if ([title, phase, summary, relate, parent, split, deps, ticket, tag, replyOn].some((v) => v !== undefined)) fail('--fold-into closes the task into another; it takes only --text');
+    if ([title, phase, summary, relate, parent, split, deps, ticket, tag, replyOn, noTicket].some((v) => v !== undefined)) fail('--fold-into closes the task into another; it takes only --text');
     if (!item.from_ask) fail(`${key} is no New task an ask became, so there is nothing to fold; file it with item triage ${key} --title --phase, then mark it waiting on the owner's Done with reply ${key} --close`);
     const folded = `Triaged: folded in ${await cardName(site, key)} "${item.title}"${said === undefined ? '' : `; ${said}`}`;
     await relateAsk(site, item.from_ask, foldInto, folded, refs, true);
@@ -415,7 +416,7 @@ export async function triageItem(site, key, { title, phase, summary, relate, par
     for (const k of [parent, ...String(relate ?? '').split(','), ...String(deps ?? '').split(',')]) if (k !== undefined && k.trim()) links.add(depKey(file, k.trim()));
     await refuseUnplaced(site, 'the ask', await askWordsOf(site, item.from_ask), { links: [...links], ticket: ticket ?? item.ticket, repo: boardRepoOf(site, (await loadItemFile(site, file)).itemFile), canTicket: true });
   }
-  const sorted = await setItem(site, key, { title, phase: implement ? 'staging' : phase === 'visual' ? 'discussing' : phase, relate, parent, split, deps, ticket, replyOn, triaged: true }, options);
+  const sorted = await setItem(site, key, { title, phase: implement ? 'staging' : phase === 'visual' ? 'discussing' : phase, relate, parent, split, deps, ticket, replyOn, noTicket, triaged: true }, options);
   // docs/adr/2026-12-05-0214-triage-tags-a-new-task-only-with-a-live-tag-that-obviously-fits.md
   if (tags.length) await tagItem(site, key, { tag: tags });
   // docs/adr/2026-12-01-1706-a-tasks-notes-lead-with-original-task-triage-and-working-notes.md
@@ -423,7 +424,6 @@ export async function triageItem(site, key, { title, phase, summary, relate, par
   await leadNotes(site, key, { original: askedOriginal(asked || { asked: 'Added by an agent, with no ask; its title', words: item.title }), summary: fillRefs(summary, refs, refLink) });
   return sorted;
 }
-const IMPLEMENT_STAGES = (key) => `${key} came with the owner's Start, which stages it: run item triage ${key} --title "<type>(<scope>): <summary>" --summary "<your understanding of the task>" with its links and no --phase, then judge it as any staged task: item set ${key} --phase ready --text "<what you checked>", or --phase grilling or prototyping with a thread line saying why`;
 
 // Moves a folded ask back out of the card it was folded into, to a card of its own.
 export async function unfoldAsk(site, eventId) {

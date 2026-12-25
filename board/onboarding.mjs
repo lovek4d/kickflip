@@ -175,7 +175,9 @@ export async function refileDropped(board, repo, ref) {
   return names;
 }
 
-const askOf = ({ onboarding, title, notes }) => ({ text: title, notes, request: 'grill', asked: { by: 'onboarding' }, onboarding });
+// Every task onboarding files stays off the tracker.
+// [One stored mark keeps a task off the tracker](../docs/adr/2026-12-25-1340-one-stored-mark-keeps-a-task-off-the-tracker.md)
+const askOf = ({ onboarding, title, notes }) => ({ text: title, notes, request: 'grill', asked: { by: 'onboarding' }, onboarding, no_ticket: true });
 // → a new board's cards, each {onboarding, title, notes}: notes is the body its notes file holds under its title. A card is left
 // out, or its notes narrowed, to what main lacks (docs/adr/2026-11-16-1100-onboarding-cards-cover-only-what-the-repo-lacks.md).
 // board is the board's title.
@@ -190,7 +192,7 @@ export async function onboardingItems(cards, dir, at = new Date()) {
   const created = at.toISOString();
   const items = [];
   for (const [i, { onboarding, title, notes }] of cards.entries()) {
-    const item = { id: `T-${i + 1}`, title, type: titleType(title), onboarding, created, lane: 'todo', lane_at: created };
+    const item = { id: `T-${i + 1}`, title, type: titleType(title), onboarding, no_ticket: true, created, lane: 'todo', lane_at: created };
     moveTodo(item, 'grilling', { at: created, owes: true });
     item.plan = freeNotesName(dir, item.id);
     await writeNotesFile(path.join(dir, item.plan), ledNotes(title, askedOriginal({ asked: 'Filed by the hub as it made this board; its title', words: title }), { body: notes }));

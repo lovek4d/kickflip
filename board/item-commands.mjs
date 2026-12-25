@@ -4,7 +4,7 @@ import { fillRefs, refLink } from '../shared/refs.mjs';
 import { UsageError, intoParts, readInput, refsGiven, refsWith, titleWith } from './command-flags.mjs';
 import { KEY, REF, on, path, value, words } from './command-record.mjs';
 import { card, onCard, store } from './command-store.mjs';
-import { ITEM_SET, NOTES_FILE_FLAGS, refuseNotesFile } from './item-set-command.mjs';
+import { ITEM_SET, NOTES_FILE_FLAGS, TICKET_MARK_FLAGS, noTicketOf, refuseNotesFile } from './item-set-command.mjs';
 import { REPLACES, namedList, relatedCandidates } from './likeness.mjs';
 import { LINE_WORDS } from './line-length.mjs';
 
@@ -63,6 +63,7 @@ export const ITEM_COMMANDS = {
       blocks: value('the tasks that wait on it', { value: IDS, more: 'Each gains it as Blocked by.' }),
       ticket: TICKET,
       'new-ticket': on('make a ticket from its title and notes'),
+      ...TICKET_MARK_FLAGS,
       'blocked-until': value('block it until a condition or an ISO local time, as item set takes it', { value: '"<condition>"|<time>' }),
       size: value('small or large', { value: 'small|large' }),
       model: value('opus or sonnet', { value: 'opus|sonnet' }),
@@ -82,7 +83,7 @@ export const ITEM_COMMANDS = {
       await store.refuseUnborn(site, f.text);
       if (f.ask !== undefined) {
         if (!store.ASKERS.includes(f.by)) throw new UsageError('--ask takes --by builder|planner and --parent <its task>; file your own with --title, --notes and --phase');
-        const decided = ['title', 'notes', 'notes-from', 'phase', 'state', 'size', 'model', 'ticket', 'new-ticket', 'blocked-until', 'from-ask', 'from-event', 'text', 'tag', 'split'].find((k) => f[k] !== undefined);
+        const decided = ['title', 'notes', 'notes-from', 'phase', 'state', 'size', 'model', 'ticket', 'new-ticket', 'blocked-until', 'from-ask', 'from-event', 'text', 'tag', 'split', 'no-ticket', 'allow-ticket'].find((k) => f[k] !== undefined);
         if (decided) throw new UsageError(`triage titles, notes and sorts a ${f.by}'s request, so drop --${decided}`);
         if (!site) throw new UsageError('item add --ask needs --site <route>');
         const refs = refsWith(f, [f.ask]);
@@ -95,7 +96,7 @@ export const ITEM_COMMANDS = {
       store.refuseUnflaggedTap(f.text, { implement: false, close: false }, true);
       if (f.phase === 'discussing' && f.text === undefined && f['from-ask'] === undefined) throw new UsageError('item add --phase discussing needs --text "<first message>": the task opens with it, after Created from, and reads the owner\'s turn');
       if (f.notes !== undefined && f['notes-from'] !== undefined) throw new UsageError('pass --notes or --notes-from, not both');
-      const added = await store.addItem(site, key, { title: f.title, notes: f.notes, notesFrom: f['notes-from'], before: f.blocks, deps: f['blocked-by'], ticket: f.ticket, newTicket: f['new-ticket'], blockedUntil: f['blocked-until'], parent: f.parent, split: f.split, size: f.size, model: f.model, phase: f.phase, state: f.state, relate: f.relate, fromAsk: f['from-ask'], fromEvent: f['from-event'], text: f.text, refs: refsGiven(f), intake: true, filed: Boolean(site), replyOn: f['reply-on'], tag: f.tag }, options);
+      const added = await store.addItem(site, key, { title: f.title, notes: f.notes, notesFrom: f['notes-from'], before: f.blocks, deps: f['blocked-by'], ticket: f.ticket, newTicket: f['new-ticket'], blockedUntil: f['blocked-until'], parent: f.parent, split: f.split, size: f.size, model: f.model, phase: f.phase, state: f.state, relate: f.relate, fromAsk: f['from-ask'], fromEvent: f['from-event'], text: f.text, refs: refsGiven(f), intake: true, filed: Boolean(site), replyOn: f['reply-on'], tag: f.tag, noTicket: noTicketOf(f) }, options);
       if (site) await store.oweInvestigation(site, added.key, { phase: f.phase, deps: f['blocked-by'], blockedUntil: f['blocked-until'], fromEvent: f['from-event'], split: f.split });
       return site ? { ...added, lines: [...added.lines, ...await likeIt(site, added.key)] } : added;
     },
@@ -197,6 +198,7 @@ export const ITEM_COMMANDS = {
       split: on('with parent, a split of that task'),
       'blocked-by': value('the tasks it waits on', { value: IDS, more: "The links are as item set's and item add's." }),
       ticket: TICKET,
+      ...TICKET_MARK_FLAGS,
       tag: value("the board's live tags that obviously fit it, a Tagged line each; most tasks get none", { value: '<name>', list: true, more: 'The intake wait lists them with cards that carry each. Refuses a name that is no live tag, so it makes none.' }),
       'fold-into': value('the task a duplicate merges into, <file>/<id>', { value: '<file>/<id>', more: 'It merges as item relate-ask does, the ask\'s thread naming the task and its thread reading "Triaged: folded in <ref> "<title>"; <text>".' }),
       text: words('with fold-into, a line after the fold', { to: 'owner' }),
@@ -210,7 +212,7 @@ export const ITEM_COMMANDS = {
       await store.refuseUnreadEdit(site, key);
       await store.refuseUnborn(site, f.text);
       const refs = refsWith(f, [f.text, f.summary, f.title]);
-      return store.triageItem(site, key, { title: titleWith(f.title, refs), phase: f.phase, summary: f.summary, relate: f.relate, parent: f.parent, split: f.split, deps: f['blocked-by'], ticket: f.ticket, tag: f.tag, text: f.text, foldInto: f['fold-into'], replyOn: f['reply-on'], refs }, options);
+      return store.triageItem(site, key, { title: titleWith(f.title, refs), phase: f.phase, summary: f.summary, relate: f.relate, parent: f.parent, split: f.split, deps: f['blocked-by'], ticket: f.ticket, tag: f.tag, text: f.text, foldInto: f['fold-into'], replyOn: f['reply-on'], refs, noTicket: noTicketOf(f) }, options);
     },
   },
   'item relate-ask': {

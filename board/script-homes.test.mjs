@@ -65,6 +65,7 @@ test('Add to repo files its task once, the scripts view links it while open, and
   const items = () => read(site('audit', 'data', 'items.json'));
   const card = items().items.find((it) => it.from_ask === asks[0].id);
   assert.equal(`audit/${card.id}`, key);
+  assert.equal(card.no_ticket, true, 'a task about kickflip gets no ticket');
   const notes = fs.readFileSync(site('audit', 'data', card.plan), 'utf8');
   assert.match(notes, /Write `\.kickflip\/release` from kickflip's copy \(`board\.mjs script show release`\)/);
   assert.match(notes, /run the new `\.kickflip\/release` by hand in the worktree/);

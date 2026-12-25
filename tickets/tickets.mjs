@@ -254,10 +254,10 @@ export function ticketTarget({ start, done, handover, wontdo }) {
   return null;
 }
 
-// Whether item's ticket in source is one kickflip says anything to or hears from: an onboarding task stays on the board, so
-// one holding a ticket made before it got none leaves that issue as it is.
-// [Onboarding tasks never get a ticket or reach one](../docs/adr/2026-12-25-0847-onboarding-tasks-never-get-a-ticket-or-reach-one.md)
-export const trackedTicket = (source, item) => !item.onboarding && Boolean(item.ticket && ticketIn(source, item.ticket));
+// Whether item's ticket in source is one kickflip says anything to or hears from: a task marked no_ticket stays on the
+// board, so one holding a ticket made before the mark leaves that issue as it is.
+// [One stored mark keeps a task off the tracker](../docs/adr/2026-12-25-1340-one-stored-mark-keeps-a-task-off-the-tracker.md)
+export const trackedTicket = (source, item) => !item.no_ticket && Boolean(item.ticket && ticketIn(source, item.ticket));
 
 // The red line of a ticket action that failed, for why: an Error, or words of our own.
 const ticketFailed = (inputs, why) => ({ kind: 'ticket-failed', inputs: { ...inputs, why: why.message ?? why, whole: why.whole } });

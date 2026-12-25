@@ -81,6 +81,13 @@ test("an onboarding ask's task keeps which onboarding task it is through its tri
   assert.deepEqual([item('T-1').onboarding, item('T-1').type], ['test', 'test']);
 });
 
+test('item triage --no-ticket marks a task to get none', async () => {
+  auditEvents(ask('a1', 'chore(kickflip): change a setting'));
+  const key = await fileAsk('a1');
+  assert.equal((await board('item', 'triage', key, '--title', 'chore(kickflip): change a setting', '--phase', 'discussing', '--no-ticket', '--site', 'audit')).code, 0);
+  assert.equal(item('T-1').no_ticket, true);
+});
+
 test('item triage --fold-into merges a duplicate New task into the other task, with a line on both', async () => {
   auditEvents(ask('a1'));
   const key = await fileAsk('a1');
@@ -175,7 +182,7 @@ test("a New task's intake wait asks for item triage first, then investigation, a
   });
   const wait = orchestratorWaits(b).find((w) => w.kind === 'intake');
   assert.equal(wait.key, 'w/T-1');
-  assert.match(wait.next, /^Triage the new task first, from what you know of the board, reading no code: item triage w\/T-1 --title "<type>\(<scope>\): <summary>" --phase discussing\|grilling\|prototyping\|reading\|visual .*--fold-into <task> for a duplicate\. Then investigate/);
+  assert.match(wait.next, /^Triage the new task first, from what you know of the board, reading no code: item triage w\/T-1 --title "<type>\(<scope>\): <summary>" --phase discussing\|grilling\|prototyping\|reading\|visual .*--fold-into <task> for a duplicate\. On a board whose repo isn't kickflip's own, [^.]* takes --no-ticket\. Then investigate/);
   assert.match(wait.next, /Likely related \(check them, don't hunt\): w\/T-2 "feat\(board\): the header stays pinned on scroll"\. Does w\/T-1 make any of them unnecessary\? Read both, move what is worth keeping with item notes, then item replace <old> --with w\/T-1 --text "<why>"; if none, go on\.$/);
 });
 
@@ -194,7 +201,7 @@ test("a Quick build ask's intake wait asks for item triage with no phase, which 
     files: [{ slug: 'w', agents: {}, itemFile: { items: [{ id: 'T-1', title: 'Pin the header', created: '2026-11-15T07:00:01Z', lane: 'todo', from_ask: 'a1', ...STARTED }] } }],
   });
   const wait = orchestratorWaits(b).find((w) => w.kind === 'intake');
-  assert.match(wait.next, /^Triage the new task first, from what you know of the board, reading no code: the owner tapped Start, so item triage w\/T-1 --title "<type>\(<scope>\): <summary>" --summary "<your understanding of the task>" \[--relate <keys>\] \[--parent <key> \[--split\]\] \[--blocked-by <keys>\] \[--ticket <id>\] stages it, taking no --phase\. Then judge it as any staged task: item notes, then the checks a staged task gets \(check that no open or merged task/);
+  assert.match(wait.next, /^Triage the new task first, from what you know of the board, reading no code: the owner tapped Start, so item triage w\/T-1 --title "<type>\(<scope>\): <summary>" --summary "<your understanding of the task>" \[--relate <keys>\] \[--parent <key> \[--split\]\] \[--blocked-by <keys>\] \[--ticket <id>\] stages it, taking no --phase\. On a board whose repo isn't kickflip's own, [^.]* takes --no-ticket\. Then judge it as any staged task: item notes, then the checks a staged task gets \(check that no open or merged task/);
   assert.match(wait.next, /\), then item set w\/T-1 --phase ready --text "<what you checked>" at any size, or --phase grilling or prototyping with a thread line saying why\. Where something goes wrong and why isn't confirmed, send a reader first: [^.]*\.$/);
   assert.doesNotMatch(wait.next, /--phase discussing\|/);
 });

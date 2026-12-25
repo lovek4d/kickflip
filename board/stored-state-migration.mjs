@@ -95,6 +95,21 @@ const fillRereview = (m) => {
 };
 export const storeRereviews = (site) => editThreads(site, '"rereview-asked"', fillRereview, 'stored each ask to look again');
 
+const markOnboarding = (item) => Boolean(item.onboarding) && fill(item, 'no_ticket', true);
+
+// Marks every onboarding task, a Done or archived one too, since a reopen would otherwise reach a ticket it holds.
+// [One stored mark keeps a task off the tracker](../docs/adr/2026-12-25-1340-one-stored-mark-keeps-a-task-off-the-tracker.md)
+// → a line per file changed
+export async function storeNoTicket(site) {
+  const lines = [];
+  const what = 'which tasks get no ticket';
+  for (const { file } of await itemSources(site)) {
+    lines.push(...await edited(file, (itemFile) => counted(itemFile.items ?? [], markOnboarding), what));
+  }
+  lines.push(...await archiveWrite(site, () => edited(archiveFile(site), (archive) => counted(archive.cards ?? [], (c) => markOnboarding(c.item)), what)));
+  return lines;
+}
+
 // → a line per file changed
 export async function storeState(site) {
   const lines = [];

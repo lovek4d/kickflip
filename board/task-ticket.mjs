@@ -1,10 +1,10 @@
-// A task's own ticket: linking or making it, reopening it with its card, retrying a move of it that failed, and what a
-// split Parent's comes to once its last slice closes.
+// A task's own ticket: linking or making it, naming it in a commit, reopening it with its card, retrying a move of it that
+// failed, and what a split Parent's comes to once its last slice closes.
 // [A split's slice gets its own ticket](../docs/adr/2026-12-14-0350-a-splits-slice-gets-its-own-ticket.md)
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { resolveTicket, ticketIn, moveTicket, reopenTicket } from '../tickets/tickets.mjs';
-import { renderCites } from './cites.mjs';
+import { citeFault, renderCites } from './cites.mjs';
 import { BoardError, fail } from './checks.mjs';
 import { boardRepoOf } from './settings.mjs';
 import { planPath } from './notes-path.mjs';
@@ -25,10 +25,10 @@ const NO_SOURCE = 'this board has no ticket source, so its tasks get no tickets;
 // source has no tickets, so its cards stay tasks (docs/adr/2026-11-09-1500-a-task-is-a-card-with-no-ticket-keyed-t-n.md).
 // The one way a ticket is made or linked (board/ticket-paths.test.mjs). A ticket is one open task's on its board, so
 // linking one another open task holds is refused. A made ticket is part of the one it stands in for: the ticket it
-// replaces, which another open task holds (changeItem's --new-ticket), or a split's Parent's. An onboarding task gets none
-// ([Onboarding tasks never get a ticket or reach one](../docs/adr/2026-12-25-0847-onboarding-tasks-never-get-a-ticket-or-reach-one.md)).
+// replaces, which another open task holds (changeItem's --new-ticket), or a split's Parent's. A task marked no_ticket gets
+// none ([One stored mark keeps a task off the tracker](../docs/adr/2026-12-25-1340-one-stored-mark-keeps-a-task-off-the-tracker.md)).
 export async function assignTicket(site, itemFile, item, ticket, options, source, body) {
-  if (item.onboarding) fail('an onboarding task stays on the board alone, so it gets no ticket');
+  if (item.no_ticket) fail('this task is marked to get no ticket; item set <key> --allow-ticket takes the mark off');
   const tickets = (await boardSource(site)) || fail(NO_SOURCE);
   try {
     body ??= ticket === undefined && item.plan ? await fs.readFile(await planPath(source.dir, item.plan), 'utf8') : item.notes || '';
@@ -41,6 +41,20 @@ export async function assignTicket(site, itemFile, item, ticket, options, source
     item.ticket = r.ticket;
     if (r.created) item.ticket_created = true; else delete item.ticket_created;
   } catch (e) { if (e instanceof BoardError) throw e; fail(e.message); }
+}
+
+// What a land's commit names for the card key: ticket, the card's, which ends its subject, refs, the Refs trailers (its
+// ticket, then each related card's, either way round, that has one), each in its long form (boardTasks cited,
+// docs/adr/2026-12-08-0800-the-boards-own-lines-and-commits-name-each-ref-in-full.md), cites(message), why the message
+// can't land, and upstream, {tag, title} on a Merge upstream task (fileUpstreamMerge), whose land keeps its merge commit
+// (land.mjs landUpstreamMerge), else null. A task marked no_ticket is named in none.
+export async function commitRefs(site, key) {
+  const { tasks } = await boardTasks(site);
+  const card = tasks.find((t) => t.key === key);
+  const related = tasks.filter((t) => t.key !== key && (card?.related.includes(t.key) || t.related.includes(key)));
+  const cited = (t) => (t?.no_ticket ? null : t?.cited);
+  const refs = [...new Set([card, ...related].map(cited).filter(Boolean))];
+  return { ticket: cited(card) ?? null, refs, cites: (message) => citeFault(tasks, [message]), upstream: card?.upstream ?? null };
 }
 
 // Error e of a save that failed once ticket was made for it, its message also naming the ticket, which stays, and link,

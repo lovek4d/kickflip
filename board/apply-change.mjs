@@ -75,7 +75,7 @@ function refuseMovedOn(key, item, read, { phase, start, nothingLanded, mergeRead
  * @returns {Promise<any>} what the lines and moves after the save need
  */
 export async function applyChange(site, key, item, changes, { read, shown, dir, repo, parent, blockers, splitParent, related, relating, unrelating, tickets, made, shared }) {
-  const { risk, newTicket, done, split, merged, landed, start, pulled, nothingLanded, next, clearNext, pr, unpr, pushed, base, mergeReady, ghSince, ask, blockedUntil, blockReason, splitOfParent, built, title, size, model, force, said, fromAsk, closing, ownerStep, ownerDone, ownerClosed, spec, finishAsk, triaged, release, hold } = changes;
+  const { risk, newTicket, done, split, merged, landed, start, pulled, nothingLanded, next, clearNext, pr, unpr, pushed, base, mergeReady, ghSince, ask, blockedUntil, blockReason, splitOfParent, built, title, size, model, force, said, fromAsk, closing, ownerStep, ownerDone, ownerClosed, spec, finishAsk, triaged, release, hold, noTicket } = changes;
   const { file } = parseKey(key);
   // The lane and whether it finished, as drawn, or as stored once that changed.
   const lane = item.lane === read.lane ? shown.lane : item.lane;
@@ -129,6 +129,7 @@ export async function applyChange(site, key, item, changes, { read, shown, dir, 
     item.split = true;
     takeFromParent(item, splitParent);
   }
+  markNoTicket(item, noTicket);
   if (related) setRelated(item, related);
   if (relating) setRelated(item, [...new Set([...(item.related || []).map((r) => depKey(file, r)), ...relating])]);
   if (unrelating) setRelated(item, (item.related || []).filter((r) => !unrelating.includes(depKey(file, r))));
@@ -277,8 +278,16 @@ export function setRelated(item, list) {
   if (list.length) item.related = list; else delete item.related;
 }
 // docs/adr/2026-11-11-1700-a-cards-gates-are-facts-it-keeps.md: a split child keeps the answers its Parent's grill got.
-// An onboarding task's part is onboarding too, so it stays on the board.
+// It takes its Parent's onboarding and no_ticket too.
 export function takeFromParent(item, parent) {
   if (parent.gates) item.gates = { ...parent.gates };
   if (parent.onboarding) item.onboarding = parent.onboarding;
+  if (parent.no_ticket) item.no_ticket = true;
+}
+
+// --no-ticket (true) and --allow-ticket (false), leaving the mark as it is with neither.
+// [One stored mark keeps a task off the tracker](../docs/adr/2026-12-25-1340-one-stored-mark-keeps-a-task-off-the-tracker.md)
+export function markNoTicket(item, noTicket) {
+  if (noTicket) item.no_ticket = true;
+  else if (noTicket === false) delete item.no_ticket;
 }

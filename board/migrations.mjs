@@ -31,7 +31,7 @@ import { builderFiles } from './runs.mjs';
 import { fillInRuns } from './run-figures.mjs';
 import { tell } from './run-notes.mjs';
 import { scriptsToRepo } from './scripts-to-repo.mjs';
-import { storeRereviews, storeState } from './stored-state-migration.mjs';
+import { storeNoTicket, storeRereviews, storeState } from './stored-state-migration.mjs';
 import { repoOf, startLimit } from './test-limits.mjs';
 import { builderRepo, worktreesDir } from './worktree.mjs';
 import { gitAsync } from './git.mjs';
@@ -98,6 +98,8 @@ export const MIGRATIONS = [
   // Again, for the kind skill, a past reader since the step ran first.
   { id: 'skill-to-reader', scope: 'board', run: ({ site }) => toReader(site) },
   { id: 'codex-share-on', scope: 'hub', run: () => codexShareOn() },
+  // After stored-state, which stores the onboarding it reads.
+  { id: 'no-ticket', scope: 'board', run: ({ site }) => storeNoTicket(site) },
 ];
 
 // [Landing shows on every board on a Git repo](../docs/adr/2026-12-25-0602-landing-shows-on-every-board-on-a-git-repo.md)

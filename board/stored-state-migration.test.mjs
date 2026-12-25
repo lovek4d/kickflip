@@ -28,6 +28,15 @@ test("each task gets its title's type and, for the hub's own, which onboarding t
   assert.deepEqual(items(), after);
 });
 
+test('every onboarding task is marked to get no ticket, and a second run changes nothing', async (t) => {
+  onHome(t);
+  const mark = () => MIGRATIONS.find((m) => m.id === 'no-ticket').run({ site: site('orch') });
+  wave([{ id: 'A1', title: 'chore: a', onboarding: 'test' }, { id: 'A2', title: 'chore: b', onboarding: 'docs', lane: 'done' }, { id: 'A3', title: 'feat: c' }]);
+  assert.deepEqual(await mark(), ['wave.json: stored which tasks get no ticket']);
+  assert.deepEqual(items().map((it) => it.no_ticket), [true, true, undefined]);
+  assert.deepEqual(await mark(), []);
+});
+
 test("a builder's calls get their kind, and a not-caused one the failing checks it names", async (t) => {
   onHome(t);
   wave([{ id: 'A1', title: 'fix: one', type: 'fix', fix_run: { pr: 7, fix: 'a:unit', failing: ['unit', 'unit (1/2)', 'lint'], at: TS } }]);

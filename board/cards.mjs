@@ -30,7 +30,7 @@ import { replyFilesOf } from './reply-files.mjs';
 import { storeImages } from './message-images.mjs';
 import { assignTicket, closeSplitTicket, keepTicketRetry, reopenCardTicket, stranded, ticketShared } from './task-ticket.mjs';
 export * from './task-ticket.mjs';
-import { applyChange, takeFromParent, setRelated } from './apply-change.mjs';
+import { applyChange, takeFromParent, markNoTicket, setRelated } from './apply-change.mjs';
 import { editItem, editOwner } from './edit-item.mjs';
 import { reviewItem } from './card-reviewers.mjs';
 import { inProgress } from './land-records.mjs';
@@ -157,7 +157,7 @@ export async function boardTasks(site) {
   };
   const taskOf = (key, item, itemRepo) => {
     const ticket = ticketIn(tickets, item.ticket) ? item.ticket : null;
-    return { key, id: refOf(null, item, null), ticket, cited: citedOf(ticket, itemRepo), repo: itemRepo, onboarding: item.onboarding, prs: cardPRs(item, itemRepo), landed: item.landed_sha || null, related: (item.related || []).map((r) => depKey(parseKey(key).file, r)), upstream: item.upstream_merge ? { tag: item.upstream_merge, title: item.title } : null };
+    return { key, id: refOf(null, item, null), ticket, cited: citedOf(ticket, itemRepo), repo: itemRepo, no_ticket: item.no_ticket, prs: cardPRs(item, itemRepo), landed: item.landed_sha || null, related: (item.related || []).map((r) => depKey(parseKey(key).file, r)), upstream: item.upstream_merge ? { tag: item.upstream_merge, title: item.title } : null };
   };
   const tasks = [];
   for (const s of await itemSources(site)) {
@@ -175,19 +175,7 @@ export async function refuseCites(site, texts) {
   const fault = citeFault((await boardTasks(site)).tasks, texts) || shortRefFault(texts, boardRepoOf(site, {}));
   if (fault) fail(fault);
 }
-// What a land's commit names for the card key: ticket, the card's, which ends its subject, refs, the Refs trailers (its
-// ticket, then each related card's, either way round, that has one), each in its long form (boardTasks cited,
-// docs/adr/2026-12-08-0800-the-boards-own-lines-and-commits-name-each-ref-in-full.md), cites(message), why the message
-// can't land, and upstream, {tag, title} on a Merge upstream task (fileUpstreamMerge), whose land keeps its merge commit
-// (land.mjs landUpstreamMerge), else null.
-export async function commitRefs(site, key) {
-  const { tasks } = await boardTasks(site);
-  const card = tasks.find((t) => t.key === key);
-  const related = tasks.filter((t) => t.key !== key && (card?.related.includes(t.key) || t.related.includes(key)));
-  const cited = (t) => (t?.onboarding ? null : t?.cited);
-  const refs = [...new Set([card, ...related].map(cited).filter(Boolean))];
-  return { ticket: cited(card) ?? null, refs, cites: (message) => citeFault(tasks, [message]), upstream: card?.upstream ?? null };
-}
+export { commitRefs } from './task-ticket.mjs';
 
 // The cards owner.json's questions ids are asked on, for the question commands' acts.
 export async function questionCards(site, ids) {
@@ -720,7 +708,7 @@ const RISKS = ['low', 'medium', 'high'];
 // [Adding and updating a task saves once](../docs/adr/2026-12-22-1440-adding-and-updating-a-task-saves-once.md): the slow
 // work and the reads of other tasks come first, then one edit checks and makes the change (apply-change.mjs), then the
 // lines and moves it leaves.
-async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status, clearStatus, done, splitInto, merged, landed, start, pulled, handBack, nothingLanded, next, clearNext, pr, unpr, pushed, base, mergeReady, ghSince, fromAsk, phase, state, unblock, deps, gainDeps, loseDeps, blockedUntil, blockReason, parent, split: splitOfParent,related, relate, unrelate, install, installSha, installLabel, clearInstall, title, size, model, force, text: said, refs = [], closing, who, command, sendId, ownerStep, ownerDone, ownerClosed, check, finishAsk, triaged, release, landedTree, tapLine, by }, options) {
+async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status, clearStatus, done, splitInto, merged, landed, start, pulled, handBack, nothingLanded, next, clearNext, pr, unpr, pushed, base, mergeReady, ghSince, fromAsk, phase, state, unblock, deps, gainDeps, loseDeps, blockedUntil, blockReason, parent, split: splitOfParent,related, relate, unrelate, install, installSha, installLabel, clearInstall, title, size, model, force, text: said, refs = [], closing, who, command, sendId, ownerStep, ownerDone, ownerClosed, check, finishAsk, triaged, release, landedTree, tapLine, by, noTicket }, options) {
   if (status !== undefined || clearStatus) fail(`--status${clearStatus ? ' and --clear-status are' : ' is'} gone: a task's lane is stored and moves itself. A task ends with reply --close, which waits for the owner's Done`);
   if (merged) done = true;
   if (related !== undefined && (relate !== undefined || unrelate !== undefined)) fail('pass --related, or --relate and --unrelate, not both');
@@ -740,7 +728,7 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   if (typeof next === 'string' && !next.trim()) [next, clearNext] = [undefined, true];
   const hold = unblock ? null : undefined;
   const built = installOf({ install, installSha, installLabel, clearInstall });
-  if ([done, start, handBack, nothingLanded, next, clearNext, pr, unpr, pushed, base, mergeReady, ghSince, fromAsk, phase, hold, deps, gainDeps, loseDeps, blockedUntil, blockReason, parent, related, relate, unrelate, built, title, size, model, ticket, newTicket, ownerStep, check, risk].every((v) => v === undefined || v === false)) fail('nothing to set: pass --next, --clear-next, --pr, --unpr, --pushed, --base, --gh-since, --from-ask, --phase, --unblocked, --blocked-by, --blocked-until, --block-reason, --parent, --related, --relate, --unrelate, --install, --clear-install, --title, --size, --model, --ticket, --new-ticket or --check');
+  if ([done, start, handBack, nothingLanded, next, clearNext, pr, unpr, pushed, base, mergeReady, ghSince, fromAsk, phase, hold, deps, gainDeps, loseDeps, blockedUntil, blockReason, parent, related, relate, unrelate, built, title, size, model, ticket, newTicket, ownerStep, check, risk].every((v) => v === undefined || v === false) && noTicket === undefined) fail('nothing to set: pass --next, --clear-next, --pr, --unpr, --pushed, --base, --gh-since, --from-ask, --phase, --unblocked, --blocked-by, --blocked-until, --block-reason, --parent, --related, --relate, --unrelate, --install, --clear-install, --title, --size, --model, --ticket, --new-ticket, --no-ticket, --allow-ticket or --check');
   if (pushed !== undefined) {
     if (!listBoards().find((b) => samePath(b.dir, needSite(site)))?.remote) fail('--pushed is for a board whose repo is a plain git remote; on GitHub, open a PR and pass --pr');
     try { validateBranch(pushed); } catch { fail('--pushed takes the name of the branch you pushed'); }
@@ -775,7 +763,7 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   const relating = relate === undefined ? null : await relatedKeys(site, key, relate, '--relate');
   const unrelating = unrelate === undefined ? null : await relatedKeys(site, key, unrelate, '--unrelate');
 
-  const changes = { risk, newTicket, done, split, merged, landed, start, pulled, nothingLanded, next, clearNext, pr, unpr, pushed, base, mergeReady, ghSince, ask, phase, blockedUntil, blockReason, splitOfParent, built, title, size, model, force, said, fromAsk, closing, ownerStep, ownerDone, ownerClosed, spec, finishAsk, triaged, release, hold };
+  const changes = { risk, newTicket, done, split, merged, landed, start, pulled, nothingLanded, next, clearNext, pr, unpr, pushed, base, mergeReady, ghSince, ask, phase, blockedUntil, blockReason, splitOfParent, built, title, size, model, force, said, fromAsk, closing, ownerStep, ownerDone, ownerClosed, spec, finishAsk, triaged, release, hold, noTicket };
   const facts = { read, shown, dir: source.dir, repo, parent: toParent, blockers, splitParent, related: replacing, relating, unrelating, tickets, made: undefined, shared: false };
   // On a copy first, so what is refused is refused before a ticket is made, and the checks below read the task as it will be.
   const draft = structuredClone(read);
@@ -796,7 +784,7 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   // The orchestrator's check is the readied line's words; --from-ask's --text is its own message.
   const readiedLine = judged ? readiedText(fillRefs(said, refs)) : undefined;
   // docs/adr/2026-11-10-1600-tickets-are-made-at-ready.md: a card going ready with no ticket gets one, on a board with a source.
-  const madeAtReady = phase === 'ready' && !read.ticket && !draft.onboarding && ticket === undefined && !newTicket && Boolean(site && tickets);
+  const madeAtReady = phase === 'ready' && !read.ticket && !draft.no_ticket && ticket === undefined && !newTicket && Boolean(site && tickets);
   if (madeAtReady) changes.newTicket = true;
   if (changes.newTicket && read.ticket && !await ticketShared(site, source.file, read)) fail(`${key} already has ticket ${read.ticket}`);
   if (ticket !== undefined || changes.newTicket) {
@@ -1580,7 +1568,7 @@ export async function blockLines(site, added, blocked, deps, options, ts) {
 // orchestrator's item add on a board, which must name where the task came from (task-origin.mjs) and link the tasks it
 // names. from, the task's source (createItem's Source), is on a board its --from-ask, --from-event, ticket or Parent,
 // unless source gives another. upstreamMerge is the tag a Merge upstream task merges, which alone is staged with no split.
-async function fileItem(site, key, { tag, title, notes, notesFrom, before, deps, ticket, newTicket, blockedUntil, parent, split, size, model, phase, state, relate, fromAsk, text: said, refs, implement, intake = false, filed = false, replyOn, pulled = false, dry = false, source: given, upstreamMerge, fromEvent }, options) {
+async function fileItem(site, key, { tag, title, notes, notesFrom, before, deps, ticket, newTicket, blockedUntil, parent, split, size, model, phase, state, relate, fromAsk, text: said, refs, implement, intake = false, filed = false, replyOn, pulled = false, dry = false, source: given, upstreamMerge, fromEvent, noTicket }, options) {
   const { file: slug, id } = key.includes('/') ? parseKey(key) : { file: key };
   if (id !== undefined) domId(id, 'the item id');
   // The one staging an agent files (stagesSplits).
@@ -1620,6 +1608,7 @@ async function fileItem(site, key, { tag, title, notes, notesFrom, before, deps,
   if (parent !== undefined) item.parent = await parentKey(site, slug, null, parent) || fail('--parent takes a task, such as <file>/<id>');
   if (split && intake && site) await refuseSplitForm(site, slug, item.parent, stagedSplit);
   if (split) takeFromParent(Object.assign(item, { split }), (await readItem(site, item.parent)).item);
+  markNoTicket(item, noTicket);
   if (notes !== undefined && notesFrom !== undefined) fail('pass --notes or --notes-from, not both');
   // The ticket's body is the draft or the --notes text; the notes file heads the text with the card's title.
   const drafted = notesFrom !== undefined ? await refuseCardNotes(site, notesFrom, '--notes-from', () => `${DRAFT_HINT}, and link that task with --relate`)

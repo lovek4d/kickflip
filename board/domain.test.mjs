@@ -2715,8 +2715,9 @@ test("every unsorted new task's card or agent-added card is an intake wait from 
   const waits = (events, options) => orchestratorWaits(built(events, options)).map(({ key, kind, since, picked, next }) => [key, kind, since, picked, next]);
   const sort = (id) => {
     const key = `w/T-${id.slice(1)}`;
-    return `Triage the new task first, from what you know of the board, reading no code: ${triage(key)}. Then investigate: item notes, questions, a reply ${key}.`;
+    return `Triage the new task first, from what you know of the board, reading no code: ${triage(key)}. ${kickflipTask} Then investigate: item notes, questions, a reply ${key}.`;
   };
+  const kickflipTask = "On a board whose repo isn't kickflip's own, a task about kickflip itself (its scripts, settings, rules or how agents work there), titled with the scope kickflip, takes --no-ticket.";
   const triage = (key) => `item triage ${key} --title "<type>(<scope>): <summary>" --phase discussing|grilling|prototyping|reading|visual --summary "<your understanding of the task>" [--relate <keys>] [--parent <key> [--split]] [--blocked-by <keys>] [--ticket <id>], or --fold-into <task> for a duplicate`;
   const cards = [asked('e1'), asked('e2')];
 
@@ -2733,7 +2734,7 @@ test("every unsorted new task's card or agent-added card is an intake wait from 
   assert.equal(waits([ask('e1', 1)], { ...read, messages: edited }).find((w) => w[1] === 'intake')[3], at(6), 'and again when its new text was');
   assert.equal(waits([added], { ...read, waveItems: items })[0][3], null, "an agent-added card's handover picks up nothing");
   assert.deepEqual(waits([ask('e1', 1)], { waveItems: [asked('e1', { phase: 'grilling' })] }), [], 'a sorted task is sorted');
-  assert.deepEqual(waits([added]), [['w/A2', 'intake', at(3), null, `Triage the task an agent added, from what you know of the board: ${triage('w/A2')}. Then investigate: item notes.`]]);
+  assert.deepEqual(waits([added]), [['w/A2', 'intake', at(3), null, `Triage the task an agent added, from what you know of the board: ${triage('w/A2')}. ${kickflipTask} Then investigate: item notes.`]]);
   assert.deepEqual(waits([added], { waveItems: [{ id: 'A2', title: 'Follow-up', phase: 'grilling' }] }), [], 'a filed task is sorted');
   // A message on a work card's thread is no intake.
   const message = { id: 'm1', ts: at(4), kind: 'item-message', data: { key: 'w/A1', text: 'x' }, reply: null };

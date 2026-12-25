@@ -1,5 +1,5 @@
-// docs/adr/2026-12-25-0847-onboarding-tasks-never-get-a-ticket-or-reach-one.md
-// An onboarding task (onboarding.mjs) stays on the board: no ticket, and nothing said to GitHub or Linear.
+// [One stored mark keeps a task off the tracker](../docs/adr/2026-12-25-1340-one-stored-mark-keeps-a-task-off-the-tracker.md)
+// A task marked no_ticket stays on the board: no ticket, and nothing said to GitHub or Linear.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -57,10 +57,10 @@ async function board(route, tickets, items, settings = {}) {
 const poll = async () => { const failed = []; await pollLinearComments(listBoards(manifest), failed); assert.deepEqual(failed, []); };
 const quiet = (t) => { const errors = []; t.mock.method(console, 'log', () => {}); t.mock.method(console, 'error', (...a) => errors.push(a.join(' '))); return errors; };
 
-test('an onboarding task goes from staged to done with no ticket and nothing posted, on Linear with the mirror on and on GitHub, while an ordinary task beside it gets one', async (t) => {
+test('a marked task goes from staged to done with no ticket and nothing posted, on Linear with the mirror on and on GitHub, while an ordinary task beside it gets one', async (t) => {
   quiet(t);
   for (const { route, tickets, pattern } of [{ route: 'on-linear', tickets: LINEAR, pattern: /^ENG-\d+$/ }, { route: 'on-github', tickets: { source: 'github' }, pattern: /^#\d+$/ }]) {
-    const b = await board(route, tickets, [staged('T-1', 'chore: write the test script', { onboarding: 'test' }), staged('T-2', 'feat: ordinary')], { linear_mirror: true, auto_close: true });
+    const b = await board(route, tickets, [staged('T-1', 'chore: write the test script', { no_ticket: true }), staged('T-2', 'feat: ordinary')], { linear_mirror: true, auto_close: true });
     await poll();
     const before = Object.keys(world.issues).length;
     const calls = gh.length;
@@ -76,27 +76,53 @@ test('an onboarding task goes from staged to done with no ticket and nothing pos
   }
 });
 
-test('--ticket and --new-ticket are refused on an onboarding task', async (t) => {
+const REFUSED = 'this task is marked to get no ticket; item set <key> --allow-ticket takes the mark off';
+
+test('--ticket and --new-ticket are refused on a marked task', async (t) => {
   const errors = quiet(t);
-  const b = await board('refused', LINEAR, [staged('T-1', 'chore: onboard', { onboarding: 'docs' })]);
+  const b = await board('refused', LINEAR, [staged('T-1', 'chore: onboard', { no_ticket: true })]);
   for (const flags of [['--ticket', 'ENG-7'], ['--new-ticket']]) {
     assert.equal(await cli('refused', 'item', 'set', 'refused/T-1', ...flags), 1);
-    assert.equal(errors.at(-1), 'an onboarding task stays on the board alone, so it gets no ticket');
+    assert.equal(errors.at(-1), REFUSED);
   }
   assert.equal(b.item('T-1').ticket, undefined);
 });
 
-test("a split's part takes its Parent's onboarding, and a follow-up doesn't", async (t) => {
-  quiet(t);
-  const b = await board('parts', { source: 'github' }, [staged('T-1', 'chore: onboard', { onboarding: 'docs' })]);
-  assert.equal(await cli('parts', 'item', 'add', 'parts/part', '--phase', 'grilling', '--parent', 'T-1', '--split', '--title', 'chore: part'), 0);
-  assert.equal(await cli('parts', 'item', 'add', 'parts/after', '--phase', 'grilling', '--parent', 'T-1', '--title', 'chore: follow-up'), 0);
-  assert.deepEqual(['part', 'after'].map((id) => b.item(id).onboarding), ['docs', undefined]);
+test('--phase ready --no-ticket marks and readies in one command, and --allow-ticket lets the next ready make one', async (t) => {
+  const errors = quiet(t);
+  const b = await board('mark', { source: 'github' }, [staged('T-1', 'feat: quiet one')]);
+  const before = gh.length;
+  assert.equal(await cli('mark', 'item', 'set', 'mark/T-1', '--phase', 'ready', '--text', 'checked', '--no-ticket'), 0, errors.at(-1));
+  assert.deepEqual([b.item('T-1').phase, b.item('T-1').no_ticket, b.item('T-1').ticket, gh.length], ['ready', true, undefined, before]);
+  assert.deepEqual(await commitRefs(b.site, 'mark/T-1').then((r) => [r.ticket, r.refs]), [null, []]);
+  assert.equal(await cli('mark', 'item', 'set', 'mark/T-1', '--no-ticket', '--allow-ticket'), 2);
+  assert.equal(await cli('mark', 'item', 'set', 'mark/T-1', '--allow-ticket'), 0, errors.at(-1));
+  assert.deepEqual([b.item('T-1').no_ticket, b.item('T-1').ticket], [undefined, undefined]);
+  assert.equal(await cli('mark', 'item', 'set', 'mark/T-1', '--phase', 'ready'), 0, errors.at(-1));
+  assert.match(b.item('T-1').ticket, /^#\d+$/);
 });
 
-test('an onboarding task that already has a ticket is left alone on it: nothing mirrored, heard, moved or commented, and no commit names it', async (t) => {
+test('item add --no-ticket files a marked task, and refuses one that would make or link a ticket', async (t) => {
+  const errors = quiet(t);
+  const b = await board('added', { source: 'github' }, [staged('T-1', 'feat: first')]);
+  assert.equal(await cli('added', 'item', 'add', 'added/quiet', '--phase', 'grilling', '--parent', 'T-1', '--title', 'chore(kickflip): settings', '--no-ticket'), 0, errors.at(-1));
+  assert.equal(b.item('quiet').no_ticket, true);
+  assert.equal(await cli('added', 'item', 'add', 'added/loud', '--phase', 'grilling', '--parent', 'T-1', '--title', 'chore(kickflip): more', '--no-ticket', '--new-ticket'), 1);
+  assert.equal(errors.at(-1), REFUSED);
+  assert.equal(b.item('loud'), undefined);
+});
+
+test("a split's part takes its Parent's mark, and a follow-up doesn't", async (t) => {
   quiet(t);
-  const b = await board('old', LINEAR, [{ id: 'T-1', title: 'chore: onboard', ticket: 'ENG-900', ticket_created: true, onboarding: 'test', lane: 'todo' }], { linear_mirror: true });
+  const b = await board('parts', { source: 'github' }, [staged('T-1', 'chore: onboard', { no_ticket: true })]);
+  assert.equal(await cli('parts', 'item', 'add', 'parts/part', '--phase', 'grilling', '--parent', 'T-1', '--split', '--title', 'chore: part'), 0);
+  assert.equal(await cli('parts', 'item', 'add', 'parts/after', '--phase', 'grilling', '--parent', 'T-1', '--title', 'chore: follow-up'), 0);
+  assert.deepEqual(['part', 'after'].map((id) => b.item(id).no_ticket), [true, undefined]);
+});
+
+test('a marked task that already has a ticket is left alone on it: nothing mirrored, heard, moved or commented, and no commit names it', async (t) => {
+  quiet(t);
+  const b = await board('old', LINEAR, [{ id: 'T-1', title: 'chore: onboard', ticket: 'ENG-900', ticket_created: true, no_ticket: true, lane: 'todo' }], { linear_mirror: true });
   world.issues['ENG-900'] = { team: 'ENG', project: 'proj-audit', state: 's-todo', assignee: null };
   await poll();
   assert.equal(await cli('old', 'thread', 'old/T-1', '--text', 'Working on it.'), 0);

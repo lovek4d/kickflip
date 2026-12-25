@@ -18,6 +18,20 @@ const listed = (names) => names.split(',').map((name) => name.trim()).join(', ')
 const IDS = '<id>,<file>/<id>';
 
 /** @type {Record<string, import('./command-record.mjs').Field>} */
+export const TICKET_MARK_FLAGS = {
+  'no-ticket': on('keep it off the tracker: it gets no ticket, and one it has is left alone', {
+    said: () => 'no ticket',
+    more: "On a board whose repo isn't kickflip's own, for a task about kickflip itself; on any task besides, only on the owner's word. With phase ready it marks and readies in one, so none is made.",
+  }),
+  'allow-ticket': on('take that mark off, so its next ready makes a ticket', { said: () => 'ticket allowed' }),
+};
+// → true for --no-ticket, false for --allow-ticket, undefined for neither.
+export function noTicketOf(f) {
+  if (f['no-ticket'] && f['allow-ticket']) throw new UsageError('pass --no-ticket or --allow-ticket, not both');
+  return f['no-ticket'] ? true : f['allow-ticket'] ? false : undefined;
+}
+
+/** @type {Record<string, import('./command-record.mjs').Field>} */
 const FLAGS = {
   phase: value("a Todo task's phase: ready, discussing (which reads backlog until the owner writes on it), grilling, prototyping or reading; never staging", {
     value: 'ready|discussing|grilling|prototyping|reading',
@@ -101,6 +115,7 @@ const FLAGS = {
   model: value('opus or sonnet; "" clears it', { value: 'opus|sonnet', said: (f) => `model ${f.model}`, more: 'It wins over --size.' }),
   ticket: value("links a ticket in the board's source", { value: '<id>', said: (f) => `ticket ${f.ticket}`, more: "The key stays. A ticket is one active task's, so one another active task holds is refused." }),
   'new-ticket': on('make a ticket from its title and notes', { said: () => 'ticket made', more: 'On a task sharing its ticket it gives it one of its own, part of the shared one.' }),
+  ...TICKET_MARK_FLAGS,
   'owner-step': value(`a step only the owner can do once it lands, ${LINE_WORDS}; "" takes it off`, {
     value: '"<step>"', said: (f) => `owner step ${f['owner-step'].trim()}`,
     more: 'The task then waits on it in In Review; a task going ready says so in its thread. "" takes its check off too, and closes a landed task that waited on it.',
@@ -148,6 +163,6 @@ export const ITEM_SET = {
       if (Object.keys(f).every((flag) => ['let-go', ...CHIP_FLAGS].includes(flag))) return null;
     }
     return store.setItem(site, key, { status: f.status, clearStatus: f['clear-status'], next: f.next, clearNext: f['clear-next'], pr: f.pr, unpr: f.unpr, pushed: f.pushed, base: f.base, ghSince: f['gh-since'], fromAsk: f['from-ask'], phase: f.phase, state: f.state, unblock: f.unblocked, deps: f['blocked-by'], blockedUntil: f['blocked-until'], blockReason: f['block-reason'], parent: f.parent, related: f.related, relate: f.relate, unrelate: f.unrelate,
-      install: f.install, installSha: f['install-sha'], installLabel: f['install-label'], clearInstall: f['clear-install'], title: titleWith(f.title, refs), size: f.size, model: f.model, ticket: f.ticket, newTicket: f['new-ticket'], text: f.text, refs, ownerStep: f['owner-step'], check: f.check, replyOn: f['reply-on'] }, options);
+      install: f.install, installSha: f['install-sha'], installLabel: f['install-label'], clearInstall: f['clear-install'], title: titleWith(f.title, refs), size: f.size, model: f.model, ticket: f.ticket, newTicket: f['new-ticket'], text: f.text, refs, ownerStep: f['owner-step'], check: f.check, replyOn: f['reply-on'], noTicket: noTicketOf(f) }, options);
   },
 };

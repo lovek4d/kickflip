@@ -181,6 +181,8 @@ export interface Item {
   type?: string;
   /** the onboarding task it is (onboarding.mjs): test, build or release, target, or docs */
   onboarding?: string;
+  /** it stays on the board: no ticket is made or linked, and one it holds is neither written to nor heard from */
+  no_ticket?: boolean;
   lane: string;
   phase?: string;
   /** the Todo phase a card past Todo left, which it takes back when it returns (lane-of.mjs backInTodo) */
