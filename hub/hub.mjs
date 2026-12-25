@@ -79,7 +79,7 @@
 //                     and its files to open while the host can't be reached; the shell's response carries
 //                     X-App-Shell: 1, and a request with X-App-Shell: 1 is a page load (shell.mjs destOf)
 //   /_hub/colors.css  ../shared/colors.css, the colours, which the down page links; ?v=colorsVersion() caches for a year
-//   /_hub/kickflip.png the header's image and every page's tab icon (/favicon.ico redirects to it), and /_hub/hub.css the down page's CSS, read from ../board/public
+//   /_hub/kickflip.png the logo in headers and tabs (/favicon.ico redirects to it), and /_hub/hub.css the down page's CSS, read from ../board/public
 //   /_hub/push/key    GET the VAPID public key; /_hub/push/subscribe (→ {count, id}), /_hub/push/forget ({id}, from a Remove in Integrations), /_hub/push/unsubscribe ({endpoint}, from a
 //                     page whose device lost that subscription) and /_hub/push/test take POSTs from the hub views (push.mjs);
 //                     /_hub/push/report takes the service worker's report on a push ({id, sw, tag, older, closed, declarative,
@@ -1158,7 +1158,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
 
   // The page the hub answers a site that is down or missing with, which a frame or curl gets too.
   const head = (title, extra = '') => `<!doctype html><html lang="en" class="hub-view"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>${esc(title)}</title><link rel="manifest" href="/manifest.webmanifest"><link rel="icon" type="image/png" href="/_hub/kickflip.png"><link rel="apple-touch-icon" href="${iconUrl(180)}">
+<title>${esc(title)}</title><link rel="manifest" href="/manifest.webmanifest"><link rel="icon" type="image/png" href="/_hub/kickflip.png?v=e6a84039"><link rel="apple-touch-icon" href="${iconUrl(180)}">
 <meta name="apple-mobile-web-app-title" content="Claude">${extra}<link rel="stylesheet" href="/_hub/colors.css?v=${colorsVersion()}"><link rel="stylesheet" href="/_hub/hub.css"></head><body><main>`;
 
   // ---------- hub views ----------

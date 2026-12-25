@@ -124,7 +124,7 @@ ${integrationsHtml(d.integrations)}<p class="note">The hub runs every site and r
   (globalThis.AppViews ||= {}).hub = {
     className: 'hub-view view-hub',
     title: () => 'Hub',
-    markup: () => `${BoardUI.header({ lead: 'logo', title: 'Hub', time: 'now', logoSrc: '/_hub/kickflip.png' })}
+    markup: () => `${BoardUI.header({ lead: 'logo', title: 'Hub', time: 'now' })}
 <main class="has-top"><div class="claude-login"></div><div class="hub-status"></div><section class="hub-settings">${HubSettings.markup()}</section><div class="hub-foot"></div></main>
 ${pinModalMarkup()}`,
 

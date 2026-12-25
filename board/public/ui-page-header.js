@@ -7,6 +7,9 @@
   const REFRESH = icon(18, '<path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/>');
   const GEAR = icon(18, '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>');
   const MOON = icon(16, '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>');
+  // The logo's address, its ?v= the start of the file's SHA-1, so a browser fetches a replaced logo at once. hub/logo.test.mjs
+  // holds every address of it to the file.
+  const LOGO = '/_hub/kickflip.png?v=e6a84039';
   const id = (v) => (v ? ` id="${esc(v)}"` : '');
 
   // Where the back arrow goes (docs/adr/2026-10-29-1639-a-questions-takes-show-inline.md): 'back', one step back in history, when
@@ -46,10 +49,10 @@
   // title's heading level, for a header that isn't the page's own, such as the sidebar's (ui-sidebar.js). titleMenu (HTML) makes the
   // title the button that opens it, the board menu (app-header.js), and goes after the title and its moon. moon puts the
   // away moon right of the title, hidden until app-header.js renderStatus shows it (docs/adr/2026-11-04-0226-the-hub-checks-every-minute-while-youre-here-and-every-5-when-away.md).
-  function header({ lead = 'logo', title = '', titleId, backHref = './', backLabel = 'Back to the board', backId, logoSrc = 'kickflip.png',
+  function header({ lead = 'logo', title = '', titleId, backHref = './', backLabel = 'Back to the board', backId,
     controls = true, trail = '', time = '…', moon = false, logoHref = '/_hub/', leadAttrs = {}, level = 1, navAfter = '', titleMenu = '' } = {}) {
     const attrs = (base) => Object.entries({ ...base, ...leadAttrs }).map(([k, v]) => ` ${k}="${esc(v)}"`).join('');
-    const logo = (cls = 'hub') => `<a class="${cls}" href="${esc(logoHref)}"${attrs({ 'aria-label': 'Boards' })}><img src="${esc(logoSrc)}" alt=""></a>`;
+    const logo = (cls = 'hub') => `<a class="${cls}" href="${esc(logoHref)}"${attrs({ 'aria-label': 'Boards' })}><img src="${LOGO}" alt=""></a>`;
     const first = lead === 'back'
       ? `${logo('hub')}<a class="back" href="${esc(backHref)}"${id(backId)}${attrs({ 'aria-label': backLabel })}>${ARROW}</a>`
       : logo();
@@ -62,5 +65,5 @@
     return `<header class="top"><div class="brand">${first}<${h}${id(titleId)}>${named}</${h}>${away}${titleMenu}</div>${nav}</header>${script}`;
   }
 
-  Object.assign(globalThis.BoardUI ||= {}, { header, backStep, GEAR });
+  Object.assign(globalThis.BoardUI ||= {}, { header, backStep, GEAR, LOGO });
 })();

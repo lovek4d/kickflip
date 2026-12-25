@@ -369,7 +369,7 @@ test('when the catch-up lands on the saved copy, only lines whose text changed o
 
 test('every page header has a logo, a back arrow where needed, the title and disabled controls', () => {
   const logo = ui.header({ lead: 'logo', title: 'iOS <Orchestrator>' });
-  assert.match(logo, /^<header class="top"><div class="brand"><a class="hub" href="\/_hub\/" aria-label="Boards"><img src="kickflip\.png" alt=""><\/a><h1>iOS &lt;Orchestrator&gt;<\/h1><\/div>/);
+  assert.match(logo, /^<header class="top"><div class="brand"><a class="hub" href="\/_hub\/" aria-label="Boards"><img src="\/_hub\/kickflip\.png\?v=\w+" alt=""><\/a><h1>iOS &lt;Orchestrator&gt;<\/h1><\/div>/);
   assert.match(logo, /<button class="ghost spinning" id="refresh" type="button" disabled/);
   assert.match(logo, /<span class="muted" id="status">…<\/span>/);
   assert.doesNotMatch(logo, /settingsLink/, 'the gear is a row of the board menu');
@@ -381,8 +381,8 @@ test('every page header has a logo, a back arrow where needed, the title and dis
   assert.match(withSlot, /id="refresh"[^]*id="status"[^]*<\/span><span id="paneToggle"><\/span><\/nav>/);
   assert.doesNotMatch(withSlot, /questionsLink|waitsChip/);
 
-  const back = ui.header({ lead: 'back', backHref: '/', backLabel: 'Back to Claude', title: 'Settings', logoSrc: '/_hub/kickflip.png', time: 'now' });
-  assert.match(back, /^<header class="top"><div class="brand"><a class="hub" href="\/_hub\/" aria-label="Boards"><img src="\/_hub\/kickflip\.png" alt=""><\/a><a class="back" href="\/" aria-label="Back to Claude"><svg width="24" height="24"[^>]*>.*?<\/svg><\/a><h1>Settings<\/h1><\/div>/);
+  const back = ui.header({ lead: 'back', backHref: '/', backLabel: 'Back to Claude', title: 'Settings', time: 'now' });
+  assert.match(back, /^<header class="top"><div class="brand"><a class="hub" href="\/_hub\/" aria-label="Boards"><img src="\/_hub\/kickflip\.png\?v=\w+" alt=""><\/a><a class="back" href="\/" aria-label="Back to Claude"><svg width="24" height="24"[^>]*>.*?<\/svg><\/a><h1>Settings<\/h1><\/div>/);
   assert.equal((back.match(/class="hub"/g) || []).length, 1);
   assert.ok(back.indexOf('class="hub"') < back.indexOf('class="back"'), 'the icon comes before the back button');
   assert.match(back, /id="status">now</);
@@ -420,7 +420,7 @@ test("the Kickflip sidebar lists Hub, notifications, Pages, then Boards with New
   assert.equal(text(html), 'Kickflip Hub healthy 4 of 4 sites up Pages LEARN Boards IOS 2 action needed SHOP HUB New');
   const utility = (html) => /<section class="sb-utility"[^>]*>(.*?)<\/section>/.exec(html)[1];
   assert.deepEqual([...utility(html).matchAll(/href="([^"]+)"/g)].map((m) => m[1]), ['/_hub/']);
-  assert.match(html, /^<header class="top"><div class="brand"><a class="hub" href="\/_hub\/" aria-label="Hide boards" title="Hide boards" data-sidebar-close=""><img src="\/_hub\/kickflip\.png" alt=""><\/a><h2>Kickflip<\/h2><\/div><div class="nav"><button type="button" class="sb-close" data-sidebar-close aria-label="Close boards"><svg [^>]*>.*?<\/svg><\/button><\/div><\/header>/);
+  assert.match(html, /^<header class="top"><div class="brand"><a class="hub" href="\/_hub\/" aria-label="Hide boards" title="Hide boards" data-sidebar-close=""><img src="\/_hub\/kickflip\.png\?v=\w+" alt=""><\/a><h2>Kickflip<\/h2><\/div><div class="nav"><button type="button" class="sb-close" data-sidebar-close aria-label="Close boards"><svg [^>]*>.*?<\/svg><\/button><\/div><\/header>/);
   assert.doesNotMatch(html, /<h1|id="refresh"|settingsLink/);
   assert.match(html, /<a class="sb-row on" href="\/ios\/" aria-current="page"><i data-r="ios"><\/i>/);
   assert.match(html, /href="\/_hub\/"[^>]*>.*Hub<\/span>/);
@@ -1446,7 +1446,7 @@ test('a failed board request reads as one of six states, each with its landing l
 
   const html = ui.downLanding(ui.downOf(answer(502, { 'x-kickflip-down': 'stopped' })));
   assert.match(html, /class="down-landing" data-down="stopped"/);
-  assert.match(html, /<img class="down-landing-mark" src="\/_hub\/kickflip.png"/);
+  assert.match(html, /<img class="down-landing-mark" src="\/_hub\/kickflip\.png\?v=\w+"/);
   assert.deepEqual(text(html), 'Board stopped Nothing answers on its port. Its Claude session has to start it.');
   assert.equal(ui.downOf(answer(502, { 'x-kickflip-down': 'code' })).retries, true);
   assert.deepEqual(['removed', 'access'].map((d) => ui.downOf(answer(404, { 'x-kickflip-down': d })).retries), [false, false], 'nothing brings these back by itself');

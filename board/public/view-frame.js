@@ -17,7 +17,7 @@
     title: (view, { siteTitle }) => siteTitle,
     markup: (view, { siteTitle }) => {
       const { esc, header } = BoardUI;
-      return `${header({ lead: 'logo', title: siteTitle, logoSrc: '/_hub/kickflip.png', controls: false })}
+      return `${header({ lead: 'logo', title: siteTitle, controls: false })}
 <iframe class="frame-page" src="${esc(view.url)}" title="${esc(siteTitle)}"></iframe>`;
     },
 

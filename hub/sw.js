@@ -12,6 +12,8 @@ const CACHE = 'hub-app';
 const SHELL = new URL('/', self.registration.scope).href;
 // A sleeping host over Tailscale leaves a request hanging rather than failing, so a saved copy answers after this long.
 const NETWORK_WAIT_MS = 3000;
+// A notification's icon, its ?v= the start of the file's SHA-1, so a replaced one shows at once (hub/logo.test.mjs).
+const ICON = '/_hub/icon-192.png?v=16c5c0ec';
 
 // The paths hub/shell.mjs pageOf answers with the shell on a page load; hub/sw.test.mjs checks they agree.
 const HUB_PAGES = new Set(['/', '/_hub/', '/_hub/settings', '/_hub/settings/polling']);
@@ -157,7 +159,7 @@ async function showReplacing(msg) {
     body: msg.body || '',
     tag: msg.tag || undefined,
     renotify: Boolean(msg.tag),
-    icon: '/_hub/icon-192.png',
+    icon: ICON,
     data: { url: new URL(msg.url || '/', self.registration.scope).href },
   });
   for (const n of older) n.close();
@@ -170,7 +172,7 @@ async function showReplacing(msg) {
 // replaces the one on screen without alerting, and then closes it.
 async function closeTagged(tag) {
   const older = (await self.registration.getNotifications({ tag })).length;
-  await self.registration.showNotification('Claude', { tag, silent: true, renotify: false, icon: '/_hub/icon-192.png' });
+  await self.registration.showNotification('Claude', { tag, silent: true, renotify: false, icon: ICON });
   const showing = await self.registration.getNotifications({ tag });
   for (const n of showing) n.close();
   return { older, closed: showing.length };

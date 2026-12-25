@@ -544,11 +544,11 @@
     return { state, retries: true, ...DOWN[state], ...(state === 'restarting' ? { hint: `${RESTART_WHY[why]} ${BACK}` } : {}), ...(state === 'access' ? { hint: accessHint(answer) } : {}) };
   }
   // A view's place when it has no copy to show: the kickflip mark and down's two lines, as the no-access page has them.
-  const downLanding = (down) => `<div class="down-landing" data-down="${down.state}"><img class="down-landing-mark" src="/_hub/kickflip.png" width="70" height="60" alt="">
+  const downLanding = (down) => `<div class="down-landing" data-down="${down.state}"><img class="down-landing-mark" src="${globalThis.BoardUI.LOGO}" width="70" height="60" alt="">
 <p class="down-landing-line">${esc(down.line)}</p><p class="down-landing-hint">${esc(down.hint)}</p></div>`;
   // The landing for a board that loaded but threw while drawing (docs/adr/2026-11-12-0400-a-board-that-throws-while-drawing-shows-a-landing-with-the-error.md):
   // the error's message, its stack behind Show details, Reload and Copy error (app.js wires them).
-  const drawLanding = (err) => `<div class="down-landing" data-down="draw"><img class="down-landing-mark" src="/_hub/kickflip.png" width="70" height="60" alt="">
+  const drawLanding = (err) => `<div class="down-landing" data-down="draw"><img class="down-landing-mark" src="${globalThis.BoardUI.LOGO}" width="70" height="60" alt="">
 <p class="down-landing-line">This board couldn't draw</p><p class="down-landing-hint">The board loaded, but it threw while drawing. Your data is fine.</p>
 <p class="down-landing-hint"><b>${esc(err?.name || 'Error')}:</b> ${esc(err?.message ?? String(err))}</p>
 <div class="down-landing-buttons"><button type="button" data-draw="reload">Reload</button> <button type="button" data-draw="copy">Copy error</button> <button type="button" data-draw="more">Show details</button></div>
