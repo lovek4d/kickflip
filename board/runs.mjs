@@ -902,8 +902,8 @@ async function startInTurn(site, key, { label, dir, agent, kind, model, eta, wor
     // The refusal's line is written before the task moves back (start-turn.mjs sayRefusal).
     if (e.stopped && dispatch && record.label === 'Builder') await abandonLaunch(site, key, e.message);
     else await refused?.(e);
-    // A task closed or moved while its worktree was made stays where that put it.
-    if (marking && !e.moved) await restore(site, key, was, ['lane', 'lane_at', 'closed_at', 'reopened_at', 'phase', 'todo_phase', 'go_ahead', 'start_cancelled']);
+    // A task closed or moved while its worktree was made stays there.
+    if (marking && !e.moved) await restore(site, key, was, ['lane', 'lane_at', 'closed_at', 'closed', 'reopened_at', 'phase', 'todo_phase', 'go_ahead', 'start_cancelled']);
     throw e;
   }
   if (boardBuild && label !== LANDER) await endLand(site, key);

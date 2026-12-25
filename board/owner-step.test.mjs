@@ -1,8 +1,9 @@
 // [Finished work waits for the owner only when nobody else can check it](../docs/adr/2026-12-21-2127-finished-work-waits-for-the-owner-only-when-nobody-else-can-check-it.md)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { home, at, site, write, read, lines, board, wave, closeCard } from './board-fixture.mjs';
-import { shownCard, setItem } from './store.mjs';
+import { home, at, site, write, read, lines, board, wave } from './board-fixture.mjs';
+import { shownCard } from './store.mjs';
+import { closeCard } from './close.mjs';
 import { builderBrief } from './agent-briefs.mjs';
 import { STAGING_CHECKS } from './staging-next.mjs';
 
@@ -26,7 +27,7 @@ const view = async () => {
   const c = await inHome(() => shownCard(site('orch'), 'w/A1'));
   return [c.lane, c.next, c.finished];
 };
-const land = (extra) => inHome(() => setItem(site('orch'), 'w/A1', { done: true, finishAsk: true, text: 'Checked.', ...extra }));
+const land = (extra) => inHome(() => closeCard(site('orch'), 'w/A1', 'land', { text: 'Checked.', ...extra }));
 const ready = (...flags) => set('--phase', 'ready', '--text', 'Nothing overlaps it.', ...flags);
 const WAITS = `After it lands it waits for you: ${STEP}`;
 const DROPPED = 'Its step for you was taken off';

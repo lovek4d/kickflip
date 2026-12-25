@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { signed } from '../hub/pr-report.mjs';
 import { fakeGh, issueEdit, issueEditRun, issueEdits, prView, writePR, writeIssueComments, writeReviews, writeUser, writeAccounts, calls, tokens } from '../shared/fake-gh.mjs';
-import { answered, withNotes, boardWith, boardsManifest, bin, home, at, site, write, read, lines, run, board, runAsync, wave, launched, readied, ticketCli, record, annReviewer, bobReviewer, hubReviewers, reviewState, slackAnswered, slackOwed, closeCard } from './board-fixture.mjs';
+import { answered, withNotes, boardWith, boardsManifest, bin, home, at, site, write, read, lines, run, board, runAsync, wave, launched, readied, ticketCli, record, annReviewer, bobReviewer, hubReviewers, reviewState, slackAnswered, slackOwed, closeTask } from './board-fixture.mjs';
 import { eventLog, eventLogText } from '../shared/test-helpers.mjs';
 import { fillRefs } from '../shared/refs.mjs';
 
@@ -23,7 +23,7 @@ function ticketClose({ out, err, linear, gh, ghAnswers }) {
     return { status: 0, stdout: `https://github.com/${repo}/issues/42\n` };
   };
   return async (id, text) => {
-    const r = await closeCard('audit', `audit/${id}`, { text, options: { linearFetch: linear.fetch, run } });
+    const r = await closeTask('audit', `audit/${id}`, { text, options: { linearFetch: linear.fetch, run } });
     out.push(...r.out.split('\n').filter(Boolean));
     if (r.err) err.push(r.err.trimEnd());
     return r.code;
@@ -280,7 +280,7 @@ test("a local board files its cards as issues in its entry's GitHub repo as its 
   assert.equal((await cli('settings', 'set', 'github-login', 'owner')).code, 0);
   assert.equal((await cli('item', 'add', 'audit/B2', '--phase', 'grilling', '--parent', 'audit/A1', '--title', 'feat: two', '--new-ticket')).code, 0);
   assert.equal((await cli('item', 'add', 'audit/C3', '--phase', 'grilling', '--parent', 'audit/A1', '--title', 'feat: three', '--ticket', '#9')).code, 0);
-  assert.equal(lastLine(await closeCard('audit', 'audit/B2', { text: 'Done', env })), 'Closed someone/fork#1 on GitHub');
+  assert.equal(lastLine(await closeTask('audit', 'audit/B2', { text: 'Done', env })), 'Closed someone/fork#1 on GitHub');
   assert.equal((await cli('item', 'set', 'audit/C3', '--pr', '7')).code, 0);
   const report = await cli('pr', 'audit/C3');
   assert.equal(report.code, 0, report.err);
@@ -297,7 +297,7 @@ test("a local board files its cards as issues in its entry's GitHub repo as its 
   const issueCalls = () => calls(dir).filter((a) => a[0] === 'issue').length;
   const before = issueCalls();
   assert.deepEqual(await cli('item', 'add', 'audit/D4', '--phase', 'grilling', '--parent', 'audit/A1', '--title', 'feat: four', '--new-ticket'), { code: 1, out: '', err: 'gh has no nobody account; run gh auth login\n' });
-  assert.equal(lastLine(await closeCard('audit', 'audit/C3', { text: 'Done.', env })), "Couldn't close someone/fork#9 on GitHub: gh has no nobody account; run gh auth login");
+  assert.equal(lastLine(await closeTask('audit', 'audit/C3', { text: 'Done.', env })), "Couldn't close someone/fork#9 on GitHub: gh has no nobody account; run gh auth login");
   assert.equal(issueCalls(), before);
   assert.equal((await cli('settings', 'set', 'tickets', '{"source":"github","account":"-bad"}')).code, 1);
 });
@@ -314,7 +314,7 @@ test("a card with an owner step keeps its GitHub issue open when the session clo
   const file = site('audit', 'data', 'items.json');
   write(file, { ...read(file), items: read(file).items.map((it) => ({ ...it, owner_step: 'Tag the first release' })) });
   const closes = () => issueEdits(calls(dir)).length;
-  const session = await closeCard('audit', 'audit/B2', { text: 'Landed.', env });
+  const session = await closeTask('audit', 'audit/B2', { text: 'Landed.', env });
   assert.equal(session.code, 0, session.err);
   assert.equal(closes(), 0);
   assert.equal(read(file).items.at(-1).owner_step, 'Tag the first release');

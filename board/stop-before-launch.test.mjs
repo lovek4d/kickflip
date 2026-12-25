@@ -8,7 +8,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { at, itemOf, newsOf, onHome, read, scratchRepo, site, threadOf, write } from './board-fixture.mjs';
-import { setItem } from './cards.mjs';
+import { closeCard } from './close.mjs';
 import { buildBoard, launchesDue } from './domain.mjs';
 import { landByBuilder, launchRun, launchLives, resumeBuilder } from './headless.mjs';
 import { builderResume } from './resume.mjs';
@@ -76,7 +76,7 @@ test('a stop on a launch a busy host holds puts the task back in Todo, and nothi
   assert.equal(read(data(TRACKED))[KEY], undefined);
 });
 
-const close = () => setItem(orch(), KEY, { done: true, text: 'Not needed.' });
+const close = () => closeCard(orch(), KEY, 'tap', { text: 'Not needed.' });
 /** @param {any} card @param {any} io */
 const launched = (card, io) => launchRun(orch(), card, io);
 

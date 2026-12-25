@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { boardWith, home, at, site, write, read, lines, wave, itemOf, threadOf, closeCard } from './board-fixture.mjs';
+import { boardWith, home, at, site, write, read, lines, wave, itemOf, threadOf, closeTask } from './board-fixture.mjs';
 import { eventLog } from '../shared/test-helpers.mjs';
 import * as store from './store.mjs';
 import { buildBoard, blockWordsOf, landSkipOf, launchesDue, orchestratorWaits, pullOf } from './domain.mjs';
@@ -142,7 +142,7 @@ test('a task filed to block a ready card keeps it ready, and its blocker landing
   assert.deepEqual([itemOf().phase, itemOf().deps], ['ready', ['C1']]);
   assert.deepEqual(await pullableOn(), []);
 
-  await store.setItem(site('orch'), 'w/C1', { done: true, closing: ['handed-closed', {}], landed: 'abc1234' });
+  await closeTask('orch', 'w/C1', { closing: ['handed-closed', {}], landed: 'abc1234' });
   assert.ok(itemOf().unblocked_at);
   assert.deepEqual(orchestratorWaits(await builtBoard(site('orch'))).filter((w) => w.key === 'w/A1').map((w) => w.kind), []);
   assert.deepEqual(await pullableOn(), ['w/A1']);
@@ -238,12 +238,12 @@ test('a wait left on purpose with --blocked-until is off the list until the cond
 test('a blocker that closed without landing unblocks its waiters with a check; one that landed does not ask it', async (t) => {
   asHome(t);
   items({ lane: 'review', prs: [{ number: 7 }], deps: ['B1'] });
-  assert.equal((await closeCard('orch', 'w/B1', { text: 'Dropped: not needed.' })).code, 0);
+  assert.equal((await closeTask('orch', 'w/B1', { text: 'Dropped: not needed.' })).code, 0);
   assert.equal(threadOf().find((l) => l.line === 'unblocked-closed')?.text, 'Unblocked: B1 closed without landing');
   assert.deepEqual([Boolean(itemOf().unblocked_at), itemOf().unblock_check], [true, 'B1']);
 
   items({ lane: 'review', prs: [{ number: 7 }], deps: ['B1'], unblock_check: 'old' });
-  await store.setItem(site('orch'), 'w/B1', { done: true, closing: ['handed-closed', {}], landed: 'abc1234' });
+  await closeTask('orch', 'w/B1', { closing: ['handed-closed', {}], landed: 'abc1234' });
   assert.ok(threadOf().some((l) => l.line === 'unblocked-done'));
   assert.equal(itemOf().unblock_check, undefined);
 });

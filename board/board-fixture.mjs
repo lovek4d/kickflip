@@ -15,6 +15,7 @@ import { issueEditRun } from '../shared/fake-gh.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 import * as store from './store.mjs';
 import { shownCard } from './cards.mjs';
+import { closeCard } from './close.mjs';
 import { landSkipOf } from './domain.mjs';
 import { finishCard } from './finish.mjs';
 import { readyLand } from './ready-land.mjs';
@@ -421,11 +422,12 @@ export function slackOwed(read, now) {
 }
 
 // A close the board makes itself (a land, a merge, the owner's Done, item split): no CLI flag asks for it, so the tests
-// that need a closed card call the store as those do, and get what the CLI would have printed: { code, out, err }.
-// text is the closing line, force closes over an open question, splitInto closes as a split.
-export const closeCard = (route, key, { text, force, splitInto, options, env } = {}) => inCliEnv(env, async () => {
+// that need a closed card close it as those do (close.mjs closeCard), and get what the CLI would have printed:
+// { code, out, err }. by is the cause, a land unless named; details are closeCard's, such as its text.
+/** @param {string} route @param {string} key @param {Record<string, any>} [given] */
+export const closeTask =(route, key, { by = 'land', options, env, ...details } = {}) => inCliEnv(env, async () => {
   try {
-    const { lines } = await store.setItem(site(route), key, { done: true, finishAsk: true, force, splitInto, text }, options);
+    const { lines } = await closeCard(site(route), key, by, details, options);
     return { code: 0, out: lines.map((l) => `${l}\n`).join(''), err: '' };
   } catch (e) {
     if (!(e instanceof store.BoardError)) throw e;

@@ -34,6 +34,8 @@ import { overnightOn } from './overnight.mjs';
 import { githubStateFile, wakeStateFile, wavesDir, listBoards, eachBoard, appendEvent, prKey, readState, saveJSON } from './boards.mjs';
 import { sureRead } from '../shared/sure-read.mjs';
 import { appendMessage, appendRecord, appendStatus, setItem, shownCard, prsInputs } from '../board/cards.mjs';
+import { closeCard, waitForDone } from '../board/close.mjs';
+import { mergedBefore } from '../board/close-cause.mjs';
 import { endOutsideDep } from '../board/outside-deps.mjs';
 import { queuePRComment } from '../board/pr-comments.mjs';
 import { mergeCard } from '../board/merge-card.mjs';
@@ -340,9 +342,10 @@ function queued(e, findings, { who, link, p }) {
 }
 
 // docs/adr/2026-11-02-2335-the-hubs-poll-records-merges-and-pr-comments-on-the-card.md. siblings is every PR on the card, this one
-// included, with its summary as next; once every one has merged or closed the card moves to Done, each merged PR marked
-// with its merge (docs/adr/2026-11-07-1400-a-card-stores-its-lane-and-facts-replace-statuses.md), its line naming the
-// merged ones, or the closed ones when none merged. → true when this check recorded the card merged (shared/card-prs.mjs
+// included, with its summary as next; once every one has merged or closed, at least one merged, the card moves to Done,
+// each merged PR marked with its merge (docs/adr/2026-11-07-1400-a-card-stores-its-lane-and-facts-replace-statuses.md),
+// its line naming them. With none merged, or none since the card was given it, the card waits In Review for the owner's
+// Done, once (board/close.mjs waitForDone). → true when this check recorded the card merged (shared/card-prs.mjs
 // allLanded), on any board showing it. The owner's own comment clears each recommended reply it answers: one in an
 // inline thread that thread's, one on the PR's conversation every one on that PR ([A message that wants the owner's answer gets a private recommended reply](../docs/adr/2026-12-08-2330-a-message-that-wants-the-owners-answer-gets-a-private-recommended-reply.md)).
 async function recordOnCard(board, { p, key, recipient }, report, siblings, { state, merged, failed }) {
@@ -372,19 +375,25 @@ async function recordOnCard(board, { p, key, recipient }, report, siblings, { st
   }
   if (written.size) (state.threaded[key] ||= {})[recipient] = [...written];
   // A card the owner reopened goes back to Done on their Done alone, whatever its PRs read.
-  if (itemFile?.items.find((i) => i.id === p.id)?.reopened_at) return false;
+  const item = itemFile?.items.find((i) => i.id === p.id);
+  if (item?.reopened_at) return false;
   const states = siblings.map((c) => c.next);
   if (!PR_ENDED.includes(report.state) || !states.every((s) => PR_ENDED.includes(s?.state))) return false;
   const landed = allLanded(states);
   const file = JSON.stringify([board.kind === 'waves' ? wavesDir() : board.dir, p.file, p.id]);
   if (!merged.has(file)) {
     const repo = board.github || board.files.find((w) => w.slug === p.file)?.itemFile.repo;
-    const prs = siblings.filter((c) => c.next.state === 'MERGED').map((c) => ({ repo: c.p.repo, number: c.p.pr }));
-    const closedPRs = siblings.map((c) => ({ repo: c.p.repo, number: c.p.pr }));
-    // A merge closes with the board's merged line (board/cards.mjs closingLine).
-    const closing = landed ? undefined : ['prs-closed', prsInputs(closedPRs, repo)];
-    try { await setItem(board.dir, card, { merged: prs, force: true, closing }); merged.set(file, landed); }
-    catch (err) { failed.push(`${board.route}: could not record ${card} ${landed ? 'merged' : 'closed'} (${err.message})`); merged.set(file, false); }
+    const prsOf = (ended) => ended.map((c) => ({ repo: c.p.repo, number: c.p.pr }));
+    const mergedPRs = siblings.filter((c) => c.next.state === 'MERGED');
+    // A PR that ended before the task was given it is no work of the task's.
+    const closes = landed && !mergedBefore(item ?? {}, mergedPRs.map((c) => ({ at: c.next.mergedAt })));
+    merged.set(file, false);
+    try {
+      // A merge closes with the board's merged line (board/cards.mjs closingLine).
+      if (closes) await closeCard(board.dir, card, 'merge', { merged: prsOf(mergedPRs) });
+      else if (!item?.nothing_landed_at) await waitForDone(board.dir, card, landed ? ['prs-merged-before', prsInputs(prsOf(mergedPRs), repo)] : ['prs-unmerged', prsInputs(prsOf(siblings), repo)]);
+      merged.set(file, closes);
+    } catch (err) { failed.push(`${board.route}: could not record ${card} ${landed ? 'merged' : 'closed'} (${err.message})`); }
   }
   return merged.get(file);
 }

@@ -8,7 +8,7 @@ import path from 'node:path';
 import { stampEnv } from './actor.mjs';
 import { fileAsk } from './asks.mjs';
 import { board, boardWith, home, lines, onHome, read, site, write } from './board-fixture.mjs';
-import { moveCard } from './cards.mjs';
+import { closeCard } from './close.mjs';
 import { orchestratorWaits, threadOf } from './domain.mjs';
 import { MIGRATIONS, runMigrations } from './migrations.mjs';
 import { startBeside } from './planner-runs.mjs';
@@ -153,7 +153,7 @@ test("a staged task asked for a visual is back in its conversation; the owner's 
   assert.deepEqual([a1().phase, a1().staged_at], ['backlog', undefined]);
   await stageImplement(audit(), KEY, {}, 'tap');
   assert.deepEqual([a1().phase, open()], ['staging', ['e1']]);
-  await moveCard(audit(), KEY, 'done', 'the owner closed it', 'closed');
+  await closeCard(audit(), KEY, 'tap', { text: 'Done.' });
   assert.deepEqual([a1().lane, open()], ['done', []]);
 });
 

@@ -35,10 +35,10 @@ const lastLine = () => threadOf().at(-1);
 
 test('item reopen takes a Done task back to In Review, its line naming the orchestrator and why', async (t) => {
   onHome(t);
-  setA1({ lane: 'done', phase: 'closed', closed_at: ago(5), owner_closed: true });
+  setA1({ lane: 'done', phase: 'closed', closed_at: ago(5), closed: { by: 'tap', at: ago(5) } });
   const r = await ok('item', 'reopen', 'w/A1', '--text', 'its release note names the old flag');
   assert.equal(r.out, 'A1: reopened, In Review\n');
-  assert.deepEqual([itemOf().lane, typeof itemOf().reopened_at, itemOf().owner_closed], ['review', 'string', undefined]);
+  assert.deepEqual([itemOf().lane, typeof itemOf().reopened_at, itemOf().closed], ['review', 'string', undefined]);
   assert.deepEqual([lastLine().kind, lastLine().text, lastLine().who, lastLine().actor], ['move', 'Moved to In Review: reopened, its release note names the old flag', 'claude', { role: 'orchestrator' }]);
   await settledIn('review');
 });
@@ -54,15 +54,19 @@ test("item reopen reopens the task's ticket, as the owner's Reopen does", async 
   assert.equal(item('R1').lane, 'review');
 });
 
-test('item reopen refuses a task not in Done, one whose every PR closed unmerged, no reason, and any agent but the orchestrator', async () => {
+test('item reopen takes back a task whose every PR closed unmerged, which then waits In Review', async (t) => {
+  onHome(t);
+  setA1({ lane: 'done', phase: 'closed', closed_at: ago(5), closed: { by: 'tap', at: ago(5) }, prs: [{ repo: 'o/r', number: 100 }] });
+  write(path.join(home, '.claude', 'kickflip', 'github-state.json'), { prs: { 'o/r#100': { state: 'CLOSED', isDraft: false, checks: { total: 0, fail: 0, pending: 0, state: 'none' }, reviews: {} } } });
+  await ok('item', 'reopen', 'w/A1', '--text', 'one more look');
+  await settledIn('review');
+});
+
+test('item reopen refuses a task not in Done, no reason, and any agent but the orchestrator', async () => {
   setA1({ lane: 'review', phase: null, nothing_landed_at: ago(5) });
   await refused(['item', 'reopen', 'w/A1', '--text', 'x'], /A1 is In Review, not Done, so there is nothing to reopen/);
   setA1({ lane: 'done', phase: 'closed', closed_at: ago(5), nothing_landed_at: undefined });
   await refused(['item', 'reopen', 'w/A1'], /--text/);
-  setA1({ prs: [{ repo: 'o/r', number: 100 }] });
-  write(path.join(home, '.claude', 'kickflip', 'github-state.json'), { prs: { 'o/r#100': { state: 'CLOSED', isDraft: false, checks: { total: 0, fail: 0, pending: 0, state: 'none' }, reviews: {} } } });
-  await refused(['item', 'reopen', 'w/A1', '--text', 'x'], /every PR of A1 closed unmerged, so it can't reopen; send it back to a builder with builder resume/);
-  setA1({ prs: undefined });
   const r = await boardWith(['--site', 'orch', 'item', 'reopen', 'w/A1', '--text', 'x'], stampEnv('builder', { key: 'w/A1', agent: 'main', label: 'Builder' }));
   assert.equal(r.code, 1);
   assert.match(r.err, /only the orchestrator/);

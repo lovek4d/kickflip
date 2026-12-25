@@ -9,8 +9,9 @@ import { ANSWER, BRIEF_KINDS, PLANNER_MODEL, READER, REPORT, REVIEWER, SKILL, VI
 import { agentName } from './agent-names.mjs';
 import { askedCard, authorOf, byOf, handedLine, outsideOf, routedLine, sourceOf } from './ask-from.mjs';
 import { agentsOf } from './card-agents.mjs';
-import { HUB, asDrawn, faultOf, hubLineOf, hubText, reasonOf, waitsOver } from './hub-lines.mjs';
+import { HUB, asDrawn, faultOf, hubLineOf, hubText, reasonOf } from './hub-lines.mjs';
 import { closedAt, landUnderWay, lastClosedAt } from './land-records.mjs';
+import { waitsOver } from './landing-line.mjs';
 import { ACT, REPLY, WORDS, endsOn, handedAt, pendingState, recordOf } from './message-state.mjs';
 import { claudeAtOf, orchestratorLine } from './orchestrator-words.mjs';
 import { isSent } from './page-enums.mjs';
@@ -290,7 +291,7 @@ const voiceOf = (a) => (a.kind === REVIEWER ? { reviewer: a.target } : plans(a) 
 // closed is when the task closed, null while it is open, which ends its runs (endedBy); the messages it answers are those
 // from before clearedAt (closeBound).
 export function threadOf(key, { lines = [], events = [], owner = {}, delivered = {}, messages = /** @type {import('./stored.d.ts').MessagesFile} */ ({}), actedAt = '', closed = null, clearedAt = '', lastClose = '', noReply = {}, fromAsk = null, sorted = false, links = [], agents = {}, subagents = {}, reports = {}, landUnderWay = false, moved = [], cards = new Map(), index = threadIndex(events, owner) }) {
-  // A wait line draws grey once its wait is over (hub-lines.mjs waitsOver).
+  // A wait line draws grey once its wait is over (landing-line.mjs waitsOver).
   const waitsEnded = waitsOver(lines);
   const askIds = key.startsWith('ask:') ? [key.slice(4)] : [fromAsk, ...moved].filter(Boolean);
   const keys = [...new Set([key, ...askIds.map((id) => `ask:${id}`)])];

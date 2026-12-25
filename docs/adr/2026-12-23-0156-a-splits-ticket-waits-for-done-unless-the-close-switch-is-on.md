@@ -2,6 +2,8 @@
 
 Superseded in part by [a split only splits, and each switch does its own half](2026-12-25-0240-a-split-only-splits-and-each-switch-does-its-own-half.md): with the Close switch off the Parent stays open for the owner's Done, so none comes back to In Review.
 
+Amended by [every close goes through one place, which stores why](2026-12-25-2330-every-close-goes-through-one-place-which-stores-why.md): a Parent whose every PR closed unmerged reopens like any other task.
+
 Status: accepted, 2026-12-23 (lovek4d/kickflip#1909). Changes "The Parent's ticket closes with its last slice" in [a split's slice gets its own ticket](2026-12-14-0350-a-splits-slice-gets-its-own-ticket.md).
 
 ## Context

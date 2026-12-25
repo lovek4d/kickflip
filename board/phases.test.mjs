@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
-import { closeCard, at, site, write, read, lines, board, wave, launched, readied } from './board-fixture.mjs';
+import { closeTask, at, site, write, read, lines, board, wave, launched, readied } from './board-fixture.mjs';
 import { moveCard } from './store.mjs';
 import { footerOf, buildBoard, movesOf, PHASES } from './domain.mjs';
 import { boardCss as css } from './board-css.mjs';
@@ -71,14 +71,13 @@ test("the store's own moves write the phase: a build's start reads reading, a bl
   const blocked = await board('item', 'set', 'audit/A4', '--site', 'audit', '--blocked-until', 'the API ships');
   assert.equal(blocked.code, 0, blocked.err);
   assert.deepEqual([auditItem('A4').lane, auditItem('A4').phase], ['progress', 'checking'], 'a handed-back task stays where it is');
-  assert.equal((await closeCard('audit', 'audit/A2', { text: 'Dropped: superseded.' })).code, 0);
+  assert.equal((await closeTask('audit', 'audit/A2', { text: 'Dropped: superseded.' })).code, 0);
   assert.deepEqual([auditItem('A2').lane, auditItem('A2').phase], ['done', 'closed']);
 });
 
 test('a merge closes the card merged', async () => {
   write(site('audit', 'data', 'items.json'), { ...wave(), items: [{ id: 'A3', title: 'Three', lane: 'review', phase: 'reviewers', prs: [{ number: 5 }] }] });
-  const { setItem } = await import('./store.mjs');
-  await setItem(site('audit'), 'audit/A3', { merged: [{ number: 5 }], force: true });
+  assert.equal((await closeTask('audit', 'audit/A3', { by: 'merge', merged: [{ number: 5 }] })).code, 0);
   assert.deepEqual([auditItem('A3').lane, auditItem('A3').phase], ['done', 'merged']);
 });
 

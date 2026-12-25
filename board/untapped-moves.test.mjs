@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { at, boardWorktree, branches, commit, git, heldBoard, home, itemOf, launched, onHome, onOrch, read, scratchRepo, site, wave, worktree, write } from './board-fixture.mjs';
+import { at, boardWorktree, branches, commit, git, heldBoard, home, itemOf, launched, onHome, onOrch, read, scratchRepo, site, tapMerge, wave, worktree, write } from './board-fixture.mjs';
 import * as runs from './runs.mjs';
 import { movesOf } from './domain.mjs';
 import { shownCard } from './cards.mjs';
@@ -101,6 +101,24 @@ test('land --dir on a board task holds for the owner’s Merge with Auto-merge o
   assert.equal(landed.code, 0, landed.err);
   assert.equal(itemOf().lane, 'done');
   assert.deepEqual([fs.existsSync(tree), branches(repo)], [false, ['main']]);
+});
+
+test("the owner's Merge on a task held by land --dir lands that folder's build", async () => {
+  const repo = scratchRepo();
+  heldBoard();
+  card({ phase: 'ready' });
+  launched('orch', 'w/A1');
+  const off = path.join(home, 'off');
+  assert.equal((await onOrch('builder', 'start', 'w/A1', '--worktree', '--repo', repo, '--dir', off)).code, 0);
+  const tree = [worktree(), boardWorktree()].find((dir) => fs.existsSync(dir));
+  commit(tree, 'work.txt', 'built\n', 'feat(board): work');
+  assert.equal((await onOrch('land', 'w/A1', '--dir', off, '--text', 'Checked.')).code, 0);
+  assert.equal(itemOf().merge_ready.dir, off);
+  tapMerge();
+  const merged = await onOrch('merge', 'w/A1');
+  assert.equal(merged.code, 0, merged.err);
+  assert.equal(git(repo, 'show', 'main:work.txt'), 'built');
+  assert.deepEqual([itemOf().lane, itemOf().closed.by], ['done', 'land']);
 });
 
 test('land --dir refuses while the folder’s build has judgment calls nobody verified', async () => {

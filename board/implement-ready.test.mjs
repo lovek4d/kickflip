@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { buildBoard, HAD_IMPLEMENT, LANES, OWES_IMPLEMENT, PHASES, resolvedByOf } from './domain.mjs';
 import { hadImplement } from './questions.mjs';
-import { board, home, site, read, closeCard } from './board-fixture.mjs';
+import { board, home, site, read, closeTask } from './board-fixture.mjs';
 
 function built(item = {}) {
   return buildBoard({
@@ -119,12 +119,12 @@ test('a finished ask card (stored In Review, close mark, no build) reads Action 
   assert.equal(c.action.kind, 'close');
 });
 
-test('a close of an ask card no build ran on is refused, pointing at reply --close; reply --close keeps it in Todo until the owner\'s Done closes it', async () => {
+test('with Auto close off an agent\'s close is refused, pointing at reply --close; reply --close keeps the task in Todo until the owner\'s Done closes it', async () => {
   fs.appendFileSync(audit('data', 'events.jsonl'), JSON.stringify(ask) + '\n');
   const s = await store();
   await s.fileAsk(audit(), 'a1');
   await triage('audit/T-1');
-  const r = await closeCard('audit', 'audit/T-1', { text: 'Answered: yes.' });
+  const r = await closeTask('audit', 'audit/T-1', { by: 'switch', text: 'Answered: yes.' });
   assert.notEqual(r.code, 0);
   assert.match(r.err, /reply .*--close/);
   assert.deepEqual([t1().waits_on_owner, t1().closed_at], [undefined, undefined]);
@@ -133,22 +133,6 @@ test('a close of an ask card no build ran on is refused, pointing at reply --clo
   assert.notEqual(t1().lane, 'review');
   await s.recordOwnerTap(audit(), 'card-done', { key: 'audit/T-1' });
   assert.deepEqual([t1().lane, t1().waits_on_owner], ['done', undefined]);
-});
-
-test('a close is refused on an ask only a planner ran on, and goes through once a build record exists', async () => {
-  fs.appendFileSync(audit('data', 'events.jsonl'), JSON.stringify(ask) + '\n');
-  const s = await store();
-  await s.fileAsk(audit(), 'a1');
-  await triage('audit/T-1');
-  const agent = audit('data', 'agents', 'T-1.json');
-  fs.mkdirSync(path.dirname(agent), { recursive: true });
-  fs.writeFileSync(agent, JSON.stringify({ kind: 'grill', started: '2026-11-09T10:05:00Z', done: '2026-11-09T10:10:00Z' }));
-  const planned = await closeCard('audit', 'audit/T-1', { text: 'Answered: yes.' });
-  assert.notEqual(planned.code, 0);
-  assert.match(planned.err, /reply .*--close/);
-  fs.writeFileSync(agent, JSON.stringify({ kind: 'build', started: '2026-11-09T10:05:00Z', done: '2026-11-09T10:10:00Z' }));
-  const built = await closeCard('audit', 'audit/T-1', { text: 'Built.' });
-  assert.doesNotMatch(built.err, /no build ran on/);
 });
 
 // docs/adr/2026-12-05-0100-a-prototype-pick-is-the-design-and-the-final-visual-goes.md

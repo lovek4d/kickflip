@@ -56,7 +56,7 @@ test('a push whose test fails on main another way, or on its own account, is ref
 const ENDS = { pass: passing, fail: (during) => ({ runTests: async () => { await during(); return failing().runTests(); } }) };
 const orch = () => site('orch');
 const CANCELS = {
-  closed: { cancel: () => editItem(orch(), 'w/A1', (item) => { placeIn(item, 'done'); dropLand(item); }), why: 'closed' },
+  closed: { cancel: () => editItem(orch(), 'w/A1', (item) => { placeIn(item, 'done', undefined, undefined, 'tap'); dropLand(item); }), why: 'closed' },
   'sent back': { cancel: () => endLand(orch(), 'w/A1'), why: 'sent back' },
   'taken back by its builder': { cancel: () => landTo(orch(), 'w/A1', 'fixing', { from: 'orchestrator', reason: 'Rename it' }), why: 'stopped' },
 };

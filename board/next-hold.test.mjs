@@ -1,8 +1,9 @@
 // docs/adr/2026-12-05-1444-a-next-set-on-a-landed-task-holds-it-in-review.md
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { boardWith, home, at, site, write, read, board, wave, git, commit, scratchRepo, worktree, closeCard } from './board-fixture.mjs';
-import { shownCard, recordOwnerTap, passOwnerCheck, setItem } from './store.mjs';
+import { boardWith, home, at, site, write, read, board, wave, git, commit, scratchRepo, worktree, closeTask } from './board-fixture.mjs';
+import { shownCard, recordOwnerTap, passOwnerCheck } from './store.mjs';
+import { closeCard } from './close.mjs';
 
 const LEFT = 'Turn on the connector';
 const items = (...more) => write(at('waves', 'w', 'wave.json'), { ...wave(), items: [{ id: 'A1', title: 'One' }, ...more] });
@@ -20,11 +21,11 @@ const set = async (...flags) => {
   assert.equal(r.code, 0, r.err);
 };
 const close = async () => {
-  const r = await closeCard('orch', 'w/A1', { text: 'Checked.' });
+  const r = await closeTask('orch', 'w/A1', { text: 'Checked.' });
   assert.equal(r.code, 0, r.err);
 };
 // A close that also sets what the card leaves: the store reads the board in this process.
-const closeWith = (extra) => inHome(() => setItem(site('orch'), 'w/A1', { done: true, finishAsk: true, text: 'Checked.', ...extra }));
+const closeWith = (extra) => inHome(() => closeCard(site('orch'), 'w/A1', 'land', { text: 'Checked.', ...extra }));
 const look = (c) => [c.lane, c.waitsOn, c.next, c.action?.label ?? null, c.finished];
 const closed = ['done', null, null, null, true];
 const held = (words, finished = true) => ['review', 'owner', words, words, finished];

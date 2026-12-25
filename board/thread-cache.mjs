@@ -3,7 +3,7 @@
 // reads changed. threadsOf (thread.mjs) calls the cache in threadOf's place (its stored.threadOf), with the same
 // arguments.
 import { createHash } from 'node:crypto';
-import { waitsOver } from './hub-lines.mjs';
+import { waitsOver } from './landing-line.mjs';
 import { threadOf as computeThread } from './thread.mjs';
 import { routeRecord } from '../hub/routes.mjs';
 

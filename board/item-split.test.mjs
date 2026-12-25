@@ -7,7 +7,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { splitItem } from './store.mjs';
-import { setItem, shownCard } from './cards.mjs';
+import { shownCard } from './cards.mjs';
+import { closeCard } from './close.mjs';
 import { ITEM_COMMANDS } from './item-commands.mjs';
 import { intoParts } from './bin/board.mjs';
 import { issueEdit, issueEditRun } from '../shared/fake-gh.mjs';
@@ -54,9 +55,9 @@ async function splitTwo(t, { board, phase, whole } = {}) {
   const ids = result.keys.map((k) => k.split('/')[1]);
   return {
     ...w, result, ids, closed, into,
-    finishParts: async () => { for (const id of ids) await setItem(w.site, `t/${id}`, { done: true, force: true, text: 'Landed.' }, { run }); },
+    finishParts: async () => { for (const id of ids) await closeCard(w.site, `t/${id}`, 'land', { text: 'Landed.' }, { run }); },
     // The owner's Done, as recordOwnerTap closes it, with this gh.
-    tapDone: () => setItem(w.site, 't/A1', { done: true, force: true, ownerDone: true, ownerClosed: true, text: 'Marked done', who: 'love', command: 'done' }, { run }),
+    tapDone: () => closeCard(w.site, 't/A1', 'tap', { text: 'Marked done', who: 'love', command: 'done' }, { run }),
   };
 }
 

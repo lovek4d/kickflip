@@ -1,5 +1,8 @@
 # The Close switch lets the orchestrator mark a task Done
 
+Amended by [every close goes through one place, which stores why](2026-12-25-2330-every-close-goes-through-one-place-which-stores-why.md):
+a split's Parent and a replaced task close by the same switch, and the refusal for an ask no build ran on is gone.
+
 [The orchestrator cannot close a task](2026-12-06-2100-the-orchestrator-cannot-close-a-task.md) removed the close and
 left it for "an Autonomous permission ... behind one permissions seam" later. That seam now exists
 ([the Autonomous switches are one permissions seam](2026-12-12-1107-the-autonomous-switches-are-one-permissions-seam.md)),

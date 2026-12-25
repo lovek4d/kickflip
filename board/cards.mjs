@@ -58,6 +58,8 @@ import { setBlockedUntil, setDeps, announceBlockers, moveWaiters, nameOf, nearby
 import { pageServed, cardOfTopic, noteStamp, appendNotes, refuseCardNotes, DRAFT_HINT, clearOwnerWait, markWaiting, refuseCloseWhileAsking, readiedText, resolveAnswered } from './questions.mjs';
 import { refuseStarted } from './implement-on-record.mjs';
 import { cancelStart } from './go-ahead.mjs';
+import { closeCard } from './close.mjs';
+import { storeClose } from './close-cause.mjs';
 import { dropOwed, moveTodo } from './todo-phase.mjs';
 import { showing } from './visual-answers.mjs';
 import { askSourceOf, createItem } from './create-item.mjs';
@@ -342,7 +344,7 @@ export async function appendRecord(site, key, { call, result, reason, inputs }, 
 }
 export const readRecords = async (site, key) => (await readLog(threadFile(site, key))).filter((m) => m.kind === AUDIT);
 // The one reader of a thread file for everything that reads it as speech, status and state: its lines without the
-// data-only RECORDS, which carry no who, each wait line a wait's end names marked over (hub-lines.mjs waitsOver). Only
+// data-only RECORDS, which carry no who, each wait line a wait's end names marked over (waitsOver). Only
 // readRecords, appendRecord and a thread's move read the file whole.
 /** @returns {Promise<ThreadLine[]>} */
 export async function readThreadLog(file) {
@@ -538,14 +540,15 @@ export async function checkAsk(site, eventId, name = '--from-ask') {
 }
 
 // docs/adr/2026-11-07-1400-a-card-stores-its-lane-and-facts-replace-statuses.md
-// A card's stored lane (todo, progress, review, done), written only here, with lane_at. A move to Done writes closed_at,
-// drops the briefs owed and clears the ready state; one out of it writes reopened_at, which the next close clears.
+// A card's stored lane (todo, progress, review, done), written only here, with lane_at. A move to Done takes its cause, by
+// (close-cause.mjs), writes closed_at, drops the briefs owed and clears the ready state; one out writes reopened_at, which the next close clears.
 // docs/adr/2026-11-11-1200-every-lane-has-phases.md: its phase is written with the lane (setPhase), the one given, else:
 // back in Todo the phase it left (todo_phase, which every card leaving Todo keeps), staying there its own, a build's start reading, a close merged when a PR
 // of its merged or it landed (landed), else closed; In Review's waits for the settle pass (domain.mjs movesOf).
 // → the lane it left, undefined for a card never placed.
-export function placeIn(item, to, now = new Date().toISOString(), phase = movedPhase(item, to)) {
+export function placeIn(item, to, now = new Date().toISOString(), phase = movedPhase(item, to), by = undefined) {
   if (!LANES[to]) throw new Error(`no lane "${to}"`);
+  if (to === 'done') storeClose(item, by, now);
   const from = item.lane;
   if (to === 'todo') delete item.todo_phase;
   else if (!leftTodo(item)) item.todo_phase = item.phase ?? backInTodo(item);
@@ -553,7 +556,7 @@ export function placeIn(item, to, now = new Date().toISOString(), phase = movedP
   item.lane = to;
   item.lane_at = now;
   if (to === 'done') { if (from !== 'done') item.last_reopened_at = item.reopened_at; item.closed_at = now; delete item.reopened_at; delete item.nothing_landed_at; dropOwed(item); clearReady(item); }
-  else if (from === 'done') { item.reopened_at = now; delete item.owner_closed; }
+  else if (from === 'done') { item.reopened_at = now; delete item.closed; }
   markRework(item, from, to);
   return from;
 }
@@ -687,19 +690,17 @@ function closingLine(site, key, merged, text, repo, closing) {
 }
 const RISKS = ['low', 'medium', 'high'];
 // docs/adr/2026-11-07-1400-a-card-stores-its-lane-and-facts-replace-statuses.md
-// → the item file, and when a dep finishes the items it unblocked as `unblocked: <key>` lines; closing (done) adds a
-// `resolved: <id>` line per question it resolved (closeQuestions), and moves the card to Done. merged, a merge's close,
+// → the item file, and when a dep finishes the items it unblocked as `unblocked: <key>` lines. close, what closes the
+// card, is close.mjs closeCard's alone to pass: it adds a `resolved: <id>` line per question it resolved
+// (closeQuestions), and moves the card to Done. merged, with a merge's close,
 // is the PRs that merged [{repo?, number, at?}], each marked on the card with its merged_at. start, a build's start
 // (startBuilder), moves the card to In Progress after the checks a build's start makes; handBack, builder done's with
 // judgment calls, closes its open records marked handed_back for the orchestrator's check. A handover (--pr, --pushed,
 // --merge-ready) moves it to In Review, and a block on a card In Progress back to Todo.
 // text is the closing line (closingLine), the orchestrator's words, or closing the board's ([kind, inputs], a status
 // line of hub-lines.mjs); with fromAsk text is the item's first thread line.
-// ownerStep is the owner step builder done or land records, and ownerDone the owner's Done, which alone clears it
-// (docs/adr/2026-11-04-0158-a-card-whose-code-landed-stays-in-review-while-an-owner-step-remains.md). ownerClosed is
-// the owner's own Done, which also clears the Next left on the card and, until a reopen, refuses another
-// (docs/adr/2026-12-05-1444-a-next-set-on-a-landed-task-holds-it-in-review.md). check is the
-// step's code check (--check "<name> <args>", "" to remove it), kept as owner_check {check, since, broken?} while the
+// ownerStep is the owner step builder done or land records
+// (docs/adr/2026-11-04-0158-a-card-whose-code-landed-stays-in-review-while-an-owner-step-remains.md), check the step's code check (--check "<name> <args>", "" to remove it), kept as owner_check {check, since, broken?} while the
 // step remains (docs/adr/2026-11-04-2308-an-owner-step-can-carry-a-code-check.md). risk is the builder's judgment of its
 // change, low, medium or high, which builder done records and the PR's Slack link shows (slack-store.mjs prLink). replyOn (--reply-on)
 // is the orchestrator's reply on a card this call links or unlinks while its owner waits on that reply (replyFirst).
@@ -708,9 +709,9 @@ const RISKS = ['low', 'medium', 'high'];
 // [Adding and updating a task saves once](../docs/adr/2026-12-22-1440-adding-and-updating-a-task-saves-once.md): the slow
 // work and the reads of other tasks come first, then one edit checks and makes the change (apply-change.mjs), then the
 // lines and moves it leaves.
-async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status, clearStatus, done, splitInto, merged, landed, start, pulled, handBack, nothingLanded, next, clearNext, pr, unpr, pushed, base, mergeReady, ghSince, fromAsk, phase, state, unblock, deps, gainDeps, loseDeps, blockedUntil, blockReason, parent, split: splitOfParent,related, relate, unrelate, install, installSha, installLabel, clearInstall, title, size, model, force, text: said, refs = [], closing, who, command, sendId, ownerStep, ownerDone, ownerClosed, check, finishAsk, triaged, release, landedTree, tapLine, by, noTicket }, options) {
+async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status, clearStatus, close, splitInto, merged, landed, start, pulled, handBack, nothingLanded, next, clearNext, pr, unpr, pushed, base, mergeReady, ghSince, fromAsk, phase, state, unblock, deps, gainDeps, loseDeps, blockedUntil, blockReason, parent, split: splitOfParent,related, relate, unrelate, install, installSha, installLabel, clearInstall, title, size, model, text: said, refs = [], closing, who, command, sendId, ownerStep, check, triaged, release, landedTree, tapLine, by, noTicket }, options) {
   if (status !== undefined || clearStatus) fail(`--status${clearStatus ? ' and --clear-status are' : ' is'} gone: a task's lane is stored and moves itself. A task ends with reply --close, which waits for the owner's Done`);
-  if (merged) done = true;
+  let done = close !== undefined;
   if (related !== undefined && (relate !== undefined || unrelate !== undefined)) fail('pass --related, or --relate and --unrelate, not both');
   // Staging is the board's: here, item triage keeping the owner's Start (triageItem).
   checkPhase(triaged && phase === 'staging' ? undefined : phase, state);
@@ -748,7 +749,7 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   const repo = boardRepoOf(site, itemFile);
   const stepOff = ownerStep === '';
   // A landed task that waited on its step closes, its line saying the step came off.
-  if (stepOff && read.owner_step && read.lane === 'done' && !read.release) [done, closing] = [true, ['owner-step-dropped']];
+  if (stepOff && read.owner_step && read.lane === 'done' && !read.release) [done, close, closing] = [true, 'step', ['owner-step-dropped']];
 
   // What takes a wait, or reads other tasks, comes before the save, which takes only what it found.
   if (gainDeps || loseDeps) deps = [...(read.deps || []).filter((d) => !loseDeps?.includes(nameOf(file, d))), ...gainDeps || []].join(',');
@@ -763,7 +764,7 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   const relating = relate === undefined ? null : await relatedKeys(site, key, relate, '--relate');
   const unrelating = unrelate === undefined ? null : await relatedKeys(site, key, unrelate, '--unrelate');
 
-  const changes = { risk, newTicket, done, split, merged, landed, start, pulled, nothingLanded, next, clearNext, pr, unpr, pushed, base, mergeReady, ghSince, ask, phase, blockedUntil, blockReason, splitOfParent, built, title, size, model, force, said, fromAsk, closing, ownerStep, ownerDone, ownerClosed, spec, finishAsk, triaged, release, hold, noTicket };
+  const changes = { risk, newTicket, done, close, split, merged, landed, start, pulled, nothingLanded, next, clearNext, pr, unpr, pushed, base, mergeReady, ghSince, ask, phase, blockedUntil, blockReason, splitOfParent, built, title, size, model, said, fromAsk, ownerStep, spec, triaged, release, hold, noTicket };
   const facts = { read, shown, dir: source.dir, repo, parent: toParent, blockers, splitParent, related: replacing, relating, unrelating, tickets, made: undefined, shared: false };
   // On a copy first, so what is refused is refused before a ticket is made, and the checks below read the task as it will be.
   const draft = structuredClone(read);
@@ -792,7 +793,7 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
     facts.made = { ticket: draft.ticket, created: Boolean(draft.ticket_created) };
   }
   facts.shared = done && await sharedOpen(site, { file: source.file, id: read.id }, draft.ticket, repo);
-  const offered = done && !ownerClosed && site ? await waitingScript(site, key) : null;
+  const offered = done && close !== 'tap' && site ? await waitingScript(site, key) : null;
 
   const { item, records, wasFinished, depsBefore, changed, lifted, resolve, handover, readied, left, moveLine, moveRefs, pulledMoved, target } = await editItem(site, key, (now) => applyChange(site, key, now, changes, facts))
     .catch((e) => { throw facts.made?.created ? stranded(e, facts.made.ticket, `item set ${key} --ticket ${facts.made.ticket}`) : e; });
@@ -1151,7 +1152,7 @@ export async function recordOwnerTap(site, kind, data, /** @type {{blockEnds?: b
   // to write.
   const stillOpen = kind === 'card-done' && Boolean(item.owner_step || item.release || nextLeft(item));
   if (!stillOpen && item.lane === 'done') return null;
-  if (kind === 'card-done') return setItem(site, key, { done: true, force: true, ownerDone: true, ownerClosed: true, ...said });
+  if (kind === 'card-done') return closeCard(site, key, 'tap', said);
   const until = data.hold ? (typeof data.until === 'string' ? new Date(data.until).toISOString() : null) : undefined;
   const wasHeld = await editItem(site, key, (now) => {
     if (now.lane === 'done') return null;
@@ -1535,7 +1536,7 @@ export async function issueClosedUpstream(site, key, ticket) {
   const started = item.lane !== 'todo' || records.some((r) => r && builds(r)) || item.branch || hasPR(item) || item.pushed || item.merge_ready;
   const named = { ticket: ticketRef(ticket, boardRepoOf(site, itemFile)) ?? ticket };
   if (!started) {
-    await setItem(site, key, { done: true, force: true, closing: ['issue-closed', named] });
+    await closeCard(site, key, 'issue', { closing: ['issue-closed', named] });
     return 'closed';
   }
   if ((await readThreadLog(threadFile(site, key))).some((m) => m.line === 'issue-closed-started')) return null;

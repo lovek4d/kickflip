@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { eventLog, eventLogText, until } from '../shared/test-helpers.mjs';
 import { fillRefs } from '../shared/refs.mjs';
-import { home, at, site, write, read, lines, run, runAsync, board, closeCard, wave, launched, readied, question, recordPrototype, addPrototypeQuestion, git, commit, scratchRepo, boardsManifest, addEvents, STARTED } from './board-fixture.mjs';
+import { home, at, site, write, read, lines, run, runAsync, board, closeTask, wave, launched, readied, question, recordPrototype, addPrototypeQuestion, git, commit, scratchRepo, boardsManifest, addEvents, STARTED } from './board-fixture.mjs';
 
 test('item add records creation on a card placed in Todo, and refuses a taken id, an unknown dep, or a --summary', async () => {
   const before = Date.now();
@@ -87,7 +87,7 @@ test('item set edits the item in a waves board and in a file board', async () =>
     assert.equal((await board('item', 'set', key, '--site', route, '--pr', '7')).code, 0);
     assert.deepEqual([read(file).items[0].lane, read(file).items[0].blocked_until], ['review', 'the API ships']);
     assert.equal((await board('item', 'set', key, '--site', route, '--blocked-until', '')).code, 0);
-    assert.equal((await closeCard(route, key, { text: 'Done.' })).code, 0);
+    assert.equal((await closeTask(route, key, { text: 'Done.' })).code, 0);
     assert.equal(read(file).items[0].lane, 'done');
   }
   assert.equal((await board('item', 'set', 'w/A1', '--site', 'orch', '--from-ask', 'e9', '--phase', 'ready', '--text', 'On it.')).code, 1);
@@ -98,9 +98,10 @@ test('item set edits the item in a waves board and in a file board', async () =>
   assert.equal((await board('item', 'set', 'w/A1', '--site', 'orch', '--next', '')).code, 0);
   assert.deepEqual([read(at('waves', 'w', 'wave.json')).items[0].lane, 'next' in read(at('waves', 'w', 'wave.json')).items[0]], ['done', false]);
   assert.equal((await board('item', 'set', 'audit/A1', '--site', 'audit', '--clear-next')).code, 0);
-  const { lane_at, closed_at, review_since: _r, handed_over_at: _o, unblocked_at: _u, ...audit } = read(site('audit', 'data', 'items.json')).items[0];
+  const { lane_at, closed_at, closed, review_since: _r, handed_over_at: _o, unblocked_at: _u, ...audit } = read(site('audit', 'data', 'items.json')).items[0];
   assert.equal(closed_at, lane_at);
-  assert.deepEqual(audit, { id: 'A1', title: 'feat: one', lane: 'done', phase: 'closed', prs: [{ number: 7 }], ...STARTED });
+  assert.equal(closed.by, 'land');
+  assert.deepEqual(audit,{ id: 'A1', title: 'feat: one', lane: 'done', phase: 'closed', prs: [{ number: 7 }], ...STARTED });
   assert.equal((await board('item', 'set', 'w/A1', '--site', 'audit', '--blocked-until', 'the API ships')).code, 1);
   assert.equal((await board('item', 'set', 'audit/A1', '--site', 'audit', '--phase', 'shipped')).code, 1);
   assert.equal((await board('item', 'set', 'audit/A1', '--site', 'audit', '--pr', 'abc')).code, 1);
@@ -515,7 +516,7 @@ test("closing a card resolves its answered questions, refuses while one has no a
   const owner = () => Object.fromEntries(read(site('orch', 'data', 'owner.json')).items.map((q) => [q.id, q]));
   const notes = () => Object.fromEntries(Object.values(owner()).map((q) => [q.id, q.resolved ?? null]));
 
-  const done = await closeCard('orch', 'w/A1', { text: 'Done.' });
+  const done = await closeTask('orch', 'w/A1', { text: 'Done.' });
   assert.equal(done.code, 0, done.err);
   assert.deepEqual(done.out.split('\n').filter((l) => l.startsWith('resolved')), ['resolved: q1', 'resolved: q2']);
   assert.deepEqual(notes(), { q1: 'Closed with the task', q2: 'Closed with the task', q3: 'Old.', q4: null, q5: null, q6: null, q7: null, q8: null, q9: null });
@@ -527,15 +528,15 @@ test("closing a card resolves its answered questions, refuses while one has no a
     ['w/A2', 'Dropped.', /^close: w\/A2 has open questions q6, q7 with no answer yet; the owner's Done resolves them with the task/],
     ['w/ENG-1', 'Done.', /^close: w\/ENG-1 has an open question q9 with no answer yet; the owner's Done resolves it with the task/],
   ]) {
-    const r = await closeCard('orch', key, { text });
+    const r = await closeTask('orch', key, { text });
     assert.equal(r.code, 1, key);
     assert.match(r.err, err, key);
     assert.equal(r.err.trim().split('\n').length, 1, key);
     unchanged();
   }
 
-  assert.equal((await closeCard('orch', 'w/A2', { force: true, text: 'Dropped.' })).code, 0);
-  const forced = await closeCard('orch', 'w/ENG-1', { force: true, text: 'Done.' });
+  assert.equal((await closeTask('orch', 'w/A2', { by: 'tap', text: 'Dropped.' })).code, 0);
+  const forced = await closeTask('orch', 'w/ENG-1', { by: 'tap', text: 'Done.' });
   assert.equal(forced.code, 0, forced.err);
   assert.deepEqual(forced.out.split('\n').filter((l) => l.startsWith('resolved')), ['resolved: q8', 'resolved: q9']);
   const wave = read(at('waves', 'w', 'wave.json'));
@@ -601,7 +602,7 @@ test('item set refuses to start a blocked item, and finishing a dep prints, thre
   assert.deepEqual(lanes(), ['progress', undefined, undefined, 'done', undefined]);
   assert.equal(fs.existsSync(at('waves', 'd', 'agents', 'A3.json')), false);
   assert.deepEqual(events(), []);
-  const done = await closeCard('orch', 'd/A1', { text: 'Done.' });
+  const done = await closeTask('orch', 'd/A1', { text: 'Done.' });
   assert.equal(done.code, 0);
   assert.deepEqual(done.out.split('\n').filter((l) => l.startsWith('unblocked')), ['unblocked: d/A2']);
   assert.deepEqual(lines(site('orch', 'data', 'threads', 'd__A2.jsonl')).map(({ ts, ...m }) => m), [{ who: 'claude', kind: 'hub', line: 'unblocked-closed', text: 'Unblocked: A1 closed without landing', actor: { role: 'board' } }]);
@@ -610,7 +611,7 @@ test('item set refuses to start a blocked item, and finishing a dep prints, thre
   assert.ok(events()[0].id);
   assert.ok(Date.parse(events()[0].ts));
   for (const again of ['Again.', 'Still done.']) {
-    const repeated = await closeCard('orch', 'd/A1', { text: again });
+    const repeated = await closeTask('orch', 'd/A1', { text: again });
     assert.equal(repeated.code, 0);
     assert.doesNotMatch(repeated.out, /unblocked:/);
   }
@@ -618,11 +619,11 @@ test('item set refuses to start a blocked item, and finishing a dep prints, thre
   assert.equal(lines(site('orch', 'data', 'threads', 'd__A2.jsonl')).length, 1);
   assert.equal((await board('builder', 'start', 'd/A2', '--site', 'orch', '--kind', 'claude')).code, 0);
   assert.equal(lanes()[1], 'progress');
-  const merged = await closeCard('orch', 'd/A2', { text: 'Merged.' });
+  const merged = await closeTask('orch', 'd/A2', { text: 'Merged.' });
   assert.deepEqual(merged.out.split('\n').filter((l) => l.startsWith('unblocked')), ['unblocked: d/A3']);
   assert.deepEqual(events().map((e) => e.data.key), ['d/A2', 'd/A3']);
   assert.deepEqual(lines(site('orch', 'data', 'threads', 'd__A2.jsonl')).filter((m) => m.kind !== 'audit').map((m) => m.text), ['Unblocked: A1 closed without landing', 'Merged.']);
-  const dropped = await closeCard('orch', 'd/A3', { text: 'Dropped: A5 covers it.' });
+  const dropped = await closeTask('orch', 'd/A3', { text: 'Dropped: A5 covers it.' });
   assert.equal(dropped.code, 0);
   assert.match(dropped.out, /unblocked: d\/A5/);
   assert.equal(lines(site('orch', 'data', 'threads', 'd__A3.jsonl')).at(-1).text, 'Dropped: A5 covers it.');
@@ -631,9 +632,9 @@ test('item set refuses to start a blocked item, and finishing a dep prints, thre
     { id: 'A1', lane: 'progress' }, { id: 'A2', lane: 'review' },
     { id: 'A3', deps: ['A1', 'audit/A2'] },
   ] });
-  assert.equal((await closeCard('audit', 'audit/A1', { text: 'Done.' })).code, 0);
+  assert.equal((await closeTask('audit', 'audit/A1', { text: 'Done.' })).code, 0);
   assert.equal(eventLogText(site('audit')), '');
-  assert.equal((await closeCard('audit', 'audit/A2', { text: 'Merged.' })).code, 0);
+  assert.equal((await closeTask('audit', 'audit/A2', { text: 'Merged.' })).code, 0);
   assert.deepEqual(eventLog(site('audit')).map((e) => [e.kind, e.data]), [['card-unblocked', { key: 'audit/A3' }]]);
 });
 
@@ -654,7 +655,7 @@ test('a hand-back unblocks nothing, and closing a handed-back card unblocks as u
   assert.equal(typeof read(at('waves', 'd', 'agents', 'A1.json')).handed_back, 'string');
   assert.equal(read(at('waves', 'd', 'wave.json')).items[0].lane, 'progress');
   assert.equal((await board('builder', 'start', 'd/A2', '--site', 'orch', '--kind', 'claude')).code, 1);
-  assert.deepEqual(unblocked(await closeCard('orch', 'd/A1', { text: 'Done.' })), ['unblocked: d/A2']);
+  assert.deepEqual(unblocked(await closeTask('orch', 'd/A1', { text: 'Done.' })), ['unblocked: d/A2']);
 });
 
 // docs/adr/2026-11-24-0100-a-block-holds-every-transition-and-its-end-moves-the-card-or-opens-a-wait.md: the owner's
@@ -667,7 +668,7 @@ test('an owner-blocked item stays blocked when its dep finishes, and never start
   ] });
   const start = (key) => { launched('orch', key); return board('builder', 'start', key, '--site', 'orch', '--kind', 'claude'); };
   const items = () => read(at('waves', 'd', 'wave.json')).items;
-  const done = await closeCard('orch', 'd/A1', { text: 'Done.' });
+  const done = await closeTask('orch', 'd/A1', { text: 'Done.' });
   assert.deepEqual(done.out.split('\n').filter((l) => l.startsWith('unblocked')), []);
   const unblocked = () => eventLog(site('orch')).filter((e) => e.kind === 'card-unblocked').map((e) => e.data.key);
   assert.deepEqual(unblocked(), []);
@@ -987,7 +988,7 @@ test('a card records when its lane last changed, and only then', async () => {
   assert.ok(Date.parse(first));
   await board('item', 'set', 'w/A1', '--next', 'Later', '--site', 'orch');
   assert.equal(read(at('waves', 'w', 'wave.json')).items[0].lane_at, first);
-  await closeCard('orch', 'w/A1', { text: 'Done.' });
+  await closeTask('orch', 'w/A1', { text: 'Done.' });
   const closed = read(at('waves', 'w', 'wave.json')).items[0];
   assert.ok(closed.lane_at > first);
   assert.equal(closed.closed_at, closed.lane_at);
@@ -1000,7 +1001,7 @@ test('there is no wave command, no wave:<slug> dep or split target, and no wave,
   for (const sub of ['create', 'add', 'set', 'remove', 'finish']) assert.match((await board('--site', 'audit', 'wave', sub, 'mon')).err, /^unknown command "wave /, sub);
   assert.notEqual((await board('--site', 'audit', 'item', 'set', 'audit/A2', '--blocked-by', 'wave:mon')).code, 0);
   assert.equal(read(file).items[1].deps, undefined);
-  assert.notEqual((await closeCard('audit', 'audit/A1', { splitInto: 'wave:mon' })).code, 0);
+  assert.notEqual((await closeTask('audit', 'audit/A1', { by: 'split', splitInto: 'wave:mon' })).code, 0);
   assert.equal(read(file).items[0].lane, undefined);
   const q = path.join(home, 'q.json');
   // docs/adr/2026-12-16-1333-every-question-sits-on-a-task.md
@@ -1019,13 +1020,13 @@ test('a close clears the owner\'s block and pick-up time; a hand-back or a PR ke
   const nine = new Date(Date.now() + 864e5).toISOString();
   write(at('waves', 'd', 'wave.json'), { items: ['A1', 'A2', 'A3', 'A4', 'A5'].map((id) => ({ id, title: id, held: true, pick_up_at: nine })) });
   const items = () => read(at('waves', 'd', 'wave.json')).items;
-  assert.equal((await closeCard('orch', 'd/A1', { text: 'Dropped.' })).code, 0);
+  assert.equal((await closeTask('orch', 'd/A1', { text: 'Dropped.' })).code, 0);
   // A builder still open on the held card hands it back.
   write(at('waves', 'd', 'agents', 'A2.json'), { label: 'Builder', kind: 'claude', started: new Date().toISOString() });
   assert.equal((await board('builder', 'call', 'd/A2', 'Kept the old header', '--site', 'orch')).code, 0);
   assert.match((await board('builder', 'done', 'd/A2', '--summary', 'Built it.', '--site', 'orch')).out, /^handed back: Next/m);
   assert.equal((await board('item', 'set', 'd/A3', '--pr', '7', '--site', 'orch')).code, 0);
-  assert.equal((await closeCard('orch', 'd/A4', { text: 'Done.' })).code, 0);
+  assert.equal((await closeTask('orch', 'd/A4', { text: 'Done.' })).code, 0);
   assert.deepEqual(items().map((it) => [it.held, it.pick_up_at]), [[undefined, undefined], [true, nine], [true, nine], [undefined, undefined], [true, nine]]);
 });
 
@@ -1058,9 +1059,9 @@ test("a Next set while the card has an open question clears once its questions a
 
 test('closing a done card with a message on it succeeds', async () => {
   write(at('waves', 'w', 'wave.json'), { title: 'W', items: [{ id: 'A1', title: 'One', lane: 'done', lane_at: '2026-10-23T10:00:00Z', closed_at: '2026-10-23T10:00:00Z' }] });
-  assert.equal((await closeCard('orch', 'w/A1', { text: 'Still done.' })).code, 0);
+  assert.equal((await closeTask('orch', 'w/A1', { text: 'Still done.' })).code, 0);
   fs.appendFileSync(site('orch', 'data', 'events.jsonl'), JSON.stringify({ id: 'm1', ts: new Date(Date.now() + 1000).toISOString(), kind: 'item-message', data: { key: 'w/A1', text: 'One more thing' } }) + '\n');
-  assert.equal((await closeCard('orch', 'w/A1', { text: 'Answered.' })).code, 0);
+  assert.equal((await closeTask('orch', 'w/A1', { text: 'Answered.' })).code, 0);
 });
 
 test('item set --done is refused as an unknown flag, and closes nothing', async () => {
@@ -1093,7 +1094,7 @@ test('item set blocks a card until a condition with a reason, refuses its start 
 
   // A dep finishing leaves a card its condition still blocks blocked: no unblocking.
   assert.equal((await board('item', 'set', 'd/A3', '--site', 'orch', '--blocked-until', 'the API is deployed')).code, 0);
-  assert.doesNotMatch((await closeCard('orch', 'd/A1', { text: 'Done.' })).out, /unblocked/);
+  assert.doesNotMatch((await closeTask('orch', 'd/A1', { text: 'Done.' })).out, /unblocked/);
   assert.deepEqual(events(), []);
 
   const cleared = await board('item', 'set', 'd/A2', '--site', 'orch', '--blocked-until', '');
@@ -1115,7 +1116,10 @@ test('item set blocks a card until a condition with a reason, refuses its start 
   assert.equal(thread('A2').at(-1), 'Unblocked: no task blocks it now');
 });
 
+const autoCloseOn = () => write(site('audit', 'board.json'), { ...read(site('audit', 'board.json')), auto_close: true });
+
 test('a split moves every open card waiting on the card onto the cards it split into, with a line in each thread, and writes the Split into line', async () => {
+  autoCloseOn();
   const file = site('audit', 'data', 'items.json');
   write(file, { title: 'W', items: [
     { id: 'A1', title: 'Big' }, { id: 'N1', title: 'Part one', parent: 'A1' }, { id: 'N2', title: 'Part two', parent: 'A1' },
@@ -1125,33 +1129,35 @@ test('a split moves every open card waiting on the card onto the cards it split 
   const b = (...args) => board('--site', 'audit', ...args);
   const deps = () => Object.fromEntries(read(file).items.map((it) => [it.id, it.deps || []]));
 
-  assert.notEqual((await closeCard('audit', 'audit/A1', { splitInto: 'N9' })).code, 0);
-  assert.match((await closeCard('audit', 'audit/A1', { splitInto: 'A1,N1' })).err, /audit\/A1 can't be split into itself/);
+  assert.notEqual((await closeTask('audit', 'audit/A1', { by: 'split', splitInto: 'N9' })).code, 0);
+  assert.match((await closeTask('audit', 'audit/A1', { by: 'split', splitInto: 'A1,N1' })).err, /audit\/A1 can't be split into itself/);
   assert.equal(read(file).items[0].lane, undefined);
 
-  const split = await closeCard('audit', 'audit/A1', { splitInto: 'N1,N2' });
+  const split = await closeTask('audit', 'audit/A1', { by: 'split', splitInto: 'N1,N2' });
   assert.equal(split.code, 0, split.err);
   assert.doesNotMatch(split.out, /unblocked/);
   assert.equal(read(file).items[0].lane, 'done');
   assert.deepEqual(deps().B1, ['B3', 'N1', 'N2']);
   assert.deepEqual(deps().B2, ['A1']);
-  assert.equal(lines(site('audit', 'data', 'threads', 'audit__A1.jsonl')).at(-1).text, 'Split into N1, N2');
+  const splitLine = (id) => lines(site('audit', 'data', 'threads', `audit__${id}.jsonl`)).find((m) => m.text?.startsWith('Split into')).text;
+  assert.equal(splitLine('A1'), 'Split into N1, N2');
   assert.deepEqual(lines(site('audit', 'data', 'threads', 'audit__B1.jsonl')).map(({ ts, ...m }) => m), [{ who: 'claude', kind: 'hub', line: 'split-moved', text: 'Split: A1 became N1, N2, so it waits on those now', actor: { role: 'board' } }]);
 
-  assert.match((await closeCard('audit', 'audit/A1', { splitInto: 'N1,N2' })).err, /audit\/A1 is already Done, so the tasks waiting on it were unblocked then/);
+  assert.match((await closeTask('audit', 'audit/A1', { by: 'split', splitInto: 'N1,N2' })).err, /A1 is already Done/);
 
   // Into cards by key, stored as bare ids in the waiting card's own item file.
-  const keys = await closeCard('audit', 'audit/C1', { splitInto: 'M1,audit/N2' });
+  const keys = await closeTask('audit', 'audit/C1', { by: 'split', splitInto: 'M1,audit/N2' });
   assert.equal(keys.code, 0, keys.err);
   assert.deepEqual(deps().C2, ['M1', 'N2']);
-  assert.equal(lines(site('audit', 'data', 'threads', 'audit__C1.jsonl')).at(-1).text, 'Split into M1, N2');
+  assert.equal(splitLine('C1'), 'Split into M1, N2');
   assert.equal(lines(site('audit', 'data', 'threads', 'audit__C2.jsonl')).at(-1).text, 'Split: C1 became M1, N2, so it waits on those now');
 });
 
 test('a split refuses when a card waiting on it is one of the tasks it splits into', async () => {
+  autoCloseOn();
   const file = site('audit', 'data', 'items.json');
   write(file, { title: 'W', items: [{ id: 'A1', title: 'Big' }, { id: 'N1', title: 'Part', deps: ['A1'] }, { id: 'N2', title: 'Part two' }] });
-  const r = await closeCard('audit', 'audit/A1', { splitInto: 'N1,N2' });
+  const r = await closeTask('audit', 'audit/A1', { by: 'split', splitInto: 'N1,N2' });
   assert.match(r.err, /audit\/N1 waits on audit\/A1 and is one of the tasks it splits into, so it would wait on itself/);
   assert.equal(read(file).items[0].lane, undefined);
 });

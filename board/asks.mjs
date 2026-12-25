@@ -229,10 +229,9 @@ async function askItemOf(site, { source }, ask, title, events, vetted) {
 // which also holds an archived card's own ask), not moved to another board (its thread's ask-moved line), and no live
 // card's from_ask. One answered before every ask was a card (a reply, an orchestrator line, a done mark in the retired
 // data/ask-progress.json, or the owner's retired ask-done) becomes a Done card closed at its answer time: its newest
-// reply or line, else that mark. One still New becomes its New card, as fileAsk files it. Each takes the title triage
+// reply or line, else that mark. One still New becomes its card, as fileAsk files it. Each takes the title triage
 // gave it in the retired data/ask-titles.json, else its first line, and its item:ask:<id> questions move to its card's
-// topic. Then both retired files go. The server runs it at start and when its board lists an
-// unfiled ask. → keys filed.
+// topic. Then both retired files go. The server runs it at start or when an ask is unfiled. → keys filed.
 export const fileAsks = (site) => ticketWrite(site, async () => {
   needSite(site);
   const data = (...p) => path.join(site, 'data', ...p);
@@ -258,7 +257,7 @@ export const fileAsks = (site) => ticketWrite(site, async () => {
     target ||= await askFile(site);
     const item = await askItemOf(site, target, ask, routeRecord(titles, ask.id) || askTitle(ask, events), events, false);
     item.created = ask.ts;
-    if (answeredAt) placeIn(item, 'done', answeredAt);
+    if (answeredAt) placeIn(item, 'done', answeredAt, 'closed', 'earlier');
     const key = await createItem(site, target, item, askNotes(ask, events));
     carded.set(ask.id, key);
     await postAskLinks(site, key, ask.data);

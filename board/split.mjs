@@ -1,10 +1,10 @@
 // item split: a whole split filed in one call, checked whole first.
-import { addItem, cardName, loadToChange, openKeys, parseKey, refuseUnborn, setItem, shownCard, splitPlan } from './cards.mjs';
+import { addItem, cardName, loadToChange, openKeys, parseKey, refuseUnborn, shownCard, splitPlan } from './cards.mjs';
 import { closeQuestions, refuseCardNotes, DRAFT_HINT } from './questions.mjs';
 import { allowed } from './autonomous.mjs';
 import { moveWaiters } from './blockers.mjs';
 import { editItem } from './edit-item.mjs';
-import { closeRefusal, saySwitchClosed } from './switch-close.mjs';
+import { closeCard, switchCloses } from './close.mjs';
 import { offerDone } from './todo-phase.mjs';
 import { fail } from './checks.mjs';
 import { fillRefs, refLink, refsFault } from '../shared/refs.mjs';
@@ -52,11 +52,10 @@ export async function splitItem(site, parent, { into, chain = false, refs = [] }
   const keys = [];
   for (const slice of slices) keys.push(await file(slice, { deps: chain && keys.length ? parseKey(keys.at(-1)).id : undefined }));
   const plan = await splitPlan(site, parent, keys.join(','));
-  const closed = await allowed(site, 'close') && !await closeRefusal(site, parent);
-  if (closed) {
-    await setItem(site, parent, { done: true, splitInto: keys.join(',') }, options);
-    await saySwitchClosed(site, parent, `Split into ${plan.words}`);
-  } else {
+  const { on, refusal } = await switchCloses(site, parent);
+  const closed = on && !refusal;
+  if (closed) await closeCard(site, parent, 'split', { splitInto: keys.join(','), reason: `Split into ${plan.words}` }, options);
+  else {
     await editItem(site, parent, (item) => {
       item.split_into = keys;
       offerDone(item);

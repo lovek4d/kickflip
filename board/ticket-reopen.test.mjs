@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ticketCli, site, write, read, lines } from './board-fixture.mjs';
+import { closeCard } from './close.mjs';
 import { issueEdit, issueEditRun, issueEdits } from '../shared/fake-gh.mjs';
 import { fillRefs } from '../shared/refs.mjs';
 
@@ -13,7 +14,7 @@ const board = () => ({ kind: 'file', route: 'audit', dir: site('audit'), tickets
 // A board on GitHub whose card R1 holds issue #60, assigned to assignee, the fake gh keeping the issue's state.
 async function githubCard(t, { assignee = 'love' } = {}) {
   const { saveBoardSettings, ghAnswers, cli, err } = await ticketCli(t);
-  const { setItem, recordOwnerTap } = await import('./cards.mjs');
+  const { recordOwnerTap } = await import('./cards.mjs');
   await saveBoardSettings(site('audit'), { tickets: { source: 'github' } });
   write(waveFile(), { ...read(waveFile()), repo: 'o/r' });
   ghAnswers.view = { state: 'OPEN', assignees: [{ login: 'love' }] };
@@ -29,7 +30,7 @@ async function githubCard(t, { assignee = 'love' } = {}) {
     if (argv[0] === 'api') return { status: 0, stdout: 'love\n' };
     return { status: 0, stdout: JSON.stringify({ state: gh.state, assignees: [{ login: gh.assignee }] }) };
   };
-  const close = () => setItem(site('audit'), 'audit/R1', { done: true, force: true, text: 'Done.' }, { run });
+  const close = () => closeCard(site('audit'), 'audit/R1', 'tap', { text: 'Done.' }, { run });
   const reopen = () => recordOwnerTap(site('audit'), 'card-reopen', { key: 'audit/R1' }, { run });
   // The next poll: the repo's open issues, as GitHub lists them now.
   const poll = async () => {
@@ -84,12 +85,11 @@ test('a Reopen leaves an open issue alone, and one assigned to someone else clos
 
 test("a reopen whose work starts puts the card's Linear issue in In Progress, a closed one or one already in review", async (t) => {
   const { saveBoardSettings, world, linear, cli, err } = await ticketCli(t);
-  const { setItem } = await import('./cards.mjs');
   const { reopenCardTicket } = await import('./task-ticket.mjs');
   await saveBoardSettings(site('audit'), { tickets: { source: 'linear', workspace: 'acme', team: 'ENG', project: 'proj-audit' } });
   world.issues['ENG-61'] = { team: 'ENG', project: 'proj-audit', state: 's-todo', assignee: world.viewer.id };
   assert.equal(await cli('item', 'add', 'audit/ENG-61', '--phase', 'grilling', '--title', 'feat: crash on start', '--ticket', 'ENG-61', '--relate', 'audit/A1'), 0, err.join('\n'));
-  await setItem(site('audit'), 'audit/ENG-61', { done: true, force: true, text: 'Done.' }, { linearFetch: linear.fetch });
+  await closeCard(site('audit'), 'audit/ENG-61', 'tap', { text: 'Done.' }, { linearFetch: linear.fetch });
   const restart = () => reopenCardTicket(site('audit'), 'audit/ENG-61', { linearFetch: linear.fetch }, 'restart');
   await restart();
   assert.equal(world.issues['ENG-61'].state, 's-prog');
@@ -102,11 +102,11 @@ test("a reopen whose work starts puts the card's Linear issue in In Progress, a 
 
 test("a Reopen moves the card's closed Linear issue back to In Review", async (t) => {
   const { saveBoardSettings, world, linear, cli, err } = await ticketCli(t);
-  const { setItem, recordOwnerTap } = await import('./cards.mjs');
+  const { recordOwnerTap } = await import('./cards.mjs');
   await saveBoardSettings(site('audit'), { tickets: { source: 'linear', workspace: 'acme', team: 'ENG', project: 'proj-audit' } });
   world.issues['ENG-61'] = { team: 'ENG', project: 'proj-audit', state: 's-todo', assignee: world.viewer.id };
   assert.equal(await cli('item', 'add', 'audit/ENG-61', '--phase', 'grilling', '--title', 'feat: crash on start', '--ticket', 'ENG-61', '--relate', 'audit/A1'), 0, err.join('\n'));
-  await setItem(site('audit'), 'audit/ENG-61', { done: true, force: true, text: 'Done.' }, { linearFetch: linear.fetch });
+  await closeCard(site('audit'), 'audit/ENG-61', 'tap', { text: 'Done.' }, { linearFetch: linear.fetch });
   assert.equal(world.issues['ENG-61'].state, 's-done');
   await recordOwnerTap(site('audit'), 'card-reopen', { key: 'audit/ENG-61' }, { linearFetch: linear.fetch });
   assert.equal(world.issues['ENG-61'].state, 's-rev');

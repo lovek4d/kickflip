@@ -3,8 +3,9 @@
 // docs/adr/2026-11-04-2308-an-owner-step-can-carry-a-code-check.md
 import { checkText, parseCheck } from '../shared/owner-check.mjs';
 import { appendEvent } from '../hub/boards.mjs';
-import { appendStatus, loadToChange, setItem } from './cards.mjs';
+import { appendStatus, loadToChange } from './cards.mjs';
 import { fail } from './checks.mjs';
+import { closeCard } from './close.mjs';
 import { editItem } from './edit-item.mjs';
 
 // --check's text → its stored form, or refuses it (shared/owner-check.mjs parseCheck).
@@ -18,7 +19,7 @@ export function checkSpec(value) {
 export async function passOwnerCheck(site, key, check, found) {
   const { item } = await loadToChange(site, key);
   if (!item.owner_step || item.owner_check?.check !== check) return null;
-  return setItem(site, key, { done: true, force: true, ownerDone: true, closing: ['check-passed', { found }] });
+  return closeCard(site, key, 'check', { closing: ['check-passed', { found }] });
 }
 
 // The hub's poll couldn't run the owner step's check several times in a row: the card reads it broken, the poll stops

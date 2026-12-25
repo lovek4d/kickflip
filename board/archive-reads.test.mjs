@@ -124,9 +124,9 @@ test('a builder that hands back a call after its task closed leaves it Done with
   assert.equal((await onOrch('builder', 'start', 'w/A1', '--kind', 'build')).code, 0);
   commit(boardWorktree(), 'work.txt', 'built\n', 'feat: work\n\nRefs: A1');
   assert.equal((await onOrch('builder', 'call', 'w/A1', 'Found nothing to do')).code, 0);
-  for (const closed of [{}, { owner_closed: true }]) {
+  for (const by of ['land', 'tap']) {
     const w = read(waveFile());
-    Object.assign(w.items[0], { lane: 'done', phase: 'closed', closed_at: new Date().toISOString(), ...closed });
+    Object.assign(w.items[0], { lane: 'done', phase: 'closed', closed_at: new Date().toISOString(), closed: { by, at: new Date().toISOString() } });
     delete w.items[0].next;
     write(waveFile(), w);
     const r = await onOrch('builder', 'done', 'w/A1', '--summary', 'Nothing to do.', '--text', 'Looked.');

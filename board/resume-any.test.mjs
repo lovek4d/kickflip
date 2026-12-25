@@ -57,7 +57,7 @@ async function pass() {
 
 const LANES = {
   'In Review': {},
-  Done: { lane: 'done', phase: 'closed', closed_at: new Date().toISOString(), owner_closed: true },
+  Done: { lane: 'done', phase: 'closed', closed_at: new Date().toISOString(), closed: { by: 'tap', at: new Date().toISOString() } },
 };
 for (const [lane, fields] of Object.entries(LANES)) {
   test(`from ${lane}, a build that never landed resumes in its own session and worktree`, async (t) => {
@@ -258,7 +258,7 @@ test('a stop, or the owner marking the task Done, drops the words that wait', as
   setA1({ resume_waits: { said: [said] } });
   await ok('agent', 'stop', KEY);
   assert.equal(itemOf().resume_waits, undefined);
-  setA1({ owner_closed: true, closed_at: '2026-12-24T11:00:00.000Z', resume_waits: { said: [said] } });
+  setA1({ closed: { by: 'tap', at: '2026-12-24T11:00:00.000Z' }, closed_at: '2026-12-24T11:00:00.000Z', resume_waits: { said: [said] } });
   const { prompts, logged } = await pass();
   assert.deepEqual([prompts, itemOf().resume_waits, itemOf().lane], [[], undefined, 'done']);
   assert.deepEqual(logged.filter((e) => e.call === 'builder-resume').map((e) => e.result), ['dropped']);
@@ -267,9 +267,10 @@ test('a stop, or the owner marking the task Done, drops the words that wait', as
 test("words wait for a last run still going, whose place a new build would take", async (t) => {
   await built(t);
   await finish();
-  // The closed run's process, still up, is this test's own.
+  // The closed run's process, still up, is this test's own, launched when this one started: a run counts as its process
+  // only within a minute of its launch (headless.mjs launchedAgents), and on a busy host this file takes longer.
   write(path.join(home, '.claude', 'kickflip', 'logs', 's1.log'), '{"type":"assistant"}\n');
-  write(recordFile(), { ...record(), session: { id: 's1', pid: process.pid, log: 's1.log', at: new Date().toISOString() } });
+  write(recordFile(), { ...record(), session: { id: 's1', pid: process.pid, log: 's1.log', at: new Date(performance.timeOrigin).toISOString() } });
   assert.match((await resume()).out, /its last run is still going, so the board keeps your words/);
   await pass();
   assert.deepEqual([itemOf().lane, itemOf().resume_waits.said.length], ['done', 1]);

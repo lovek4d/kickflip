@@ -17,7 +17,9 @@ import path from 'node:path';
 import { ghFailure } from '../shared/failure.mjs';
 import { ghSync, limitWords } from '../shared/gh.mjs';
 import { BoardError, nothingToLand } from './checks.mjs';
-import { landRetry, saysSame, withUnpushed } from './hub-lines.mjs';
+import { closeCard, waitForDone } from './close.mjs';
+import { saysSame, withUnpushed } from './hub-lines.mjs';
+import { landRetry } from './landing-line.mjs';
 import { routeRecord } from '../hub/routes.mjs';
 import { readThreadLog, threadFile, readAskLinks, askCardOf, messageText, cardName, shownCard, loadToChange, heldMerge, appendStatus, appendWaitOver, setItem, appendMessage, builderModel, cardTitleOf, boardSource, commitRefs, refuseCites, openKeys, parseKey, depCards } from './cards.mjs';
 import { checkClose, hasOpenQuestion } from './questions.mjs';
@@ -224,7 +226,7 @@ export async function finishCard(site, key, { text, closing, ownerStep, check, r
   // release): a card its owner step or release holds in In Review isn't landed again, and a reopened card's build,
   // whose landed commit is still its earlier land's, lands.
   const landedBefore = (await loadToChange(site, key)).item.landed_sha;
-  const landing = () => landCard(site, key, { tree: { ...tree, title }, ref, base, remote, text, closing, closedBy, ownerStep, check, lockWait, callsVerified, lastCheck, tests })
+  const landing = () => landCard(site, key, { tree: { ...tree, title }, ref, base, remote, repo: given, dir, text, closing, closedBy, ownerStep, check, lockWait, callsVerified, lastCheck, tests })
     .catch(async (e) => { await landTries(site, key).over(landEndOf(e)); throw e; });
   const ran = await landingAlone(ref, () => refusable(landing), { merge });
   if (!ran.joined) return ran;
@@ -259,14 +261,13 @@ async function waitAfresh(site, key, text, fields, said) {
 async function waitUnlanded(site, key, text) {
   await dropPRBody(site, key);
   await appendMessage(site, key, { text });
-  const { lines } = await setItem(site, key, { nothingLanded: true, clearNext: true });
-  await appendStatus(site, key, 'nothing-landed');
+  const { lines } = await waitForDone(site, key, ['nothing-landed']);
   return { said: "nothing to land; waits In Review for the owner's Done", lines };
 }
 
 // The wait lines a land writes, one for each card it waits on; the wait line before one, or the last, is ended by
 // over() (hub-lines.mjs WAIT_OVER): when its wait is over, whether the land got its turn or stopped. A test wait after
-// the card's land failed its tests reads as the land's retry (hub-lines.mjs landRetry). A test wait is one line however
+// the card's land failed its tests reads as the land's retry (landing-line.mjs landRetry). A test wait is one line however
 // often its place moves: each move is a live status line of report, the land's testReport (landing-line.mjs atLastPlace).
 export function waitLines(site, key, kind, report) {
   let open = null;
@@ -371,7 +372,7 @@ function syncBase({ dir: repo, branch }, base) {
   if (!moved.ok) fail(`${base} in ${repo} doesn't fast-forward to origin's (${moved.err}); bring it level with origin/${base} and land again`);
 }
 
-async function landCard(site, key, { tree, ref, base, remote, text, closing, closedBy, ownerStep, check, lockWait, callsVerified, lastCheck, tests }) {
+async function landCard(site, key, { tree, ref, base, remote, repo: given, dir, text, closing, closedBy, ownerStep, check, lockWait, callsVerified, lastCheck, tests }) {
   const inItsWords = (write) => (closedBy ? asActor(closedBy, write) : write());
   // Auto merge lands only a task that had its Start (go-ahead.mjs); any other waits for the owner's Merge.
   const { item } = await loadToChange(site, key);
@@ -423,7 +424,7 @@ async function landCard(site, key, { tree, ref, base, remote, text, closing, clo
   if (!go) {
     await lastCheck();
     await tries.over('held');
-    const set = await setItem(site, key, { mergeReady: tree.branch, ownerStep, check });
+    const set = await setItem(site, key, { mergeReady: { branch: tree.branch, ...(given ? { repo: given } : {}), ...(dir ? { dir } : {}) }, ownerStep, check });
     await inItsWords(() => appendMessage(site, key, { text }));
     return { said: 'verified; waits for your Merge', lines: set.lines };
   }
@@ -434,7 +435,7 @@ async function landCard(site, key, { tree, ref, base, remote, text, closing, clo
   await dropPRBody(site, key);
   if (landed.behind) await appendStatus(site, key, 'folder-behind', { base, folder: tree.lands.folder, onto: tree.lands.branch, ...landed.behind, hub: samePath(tree.lands.folder, skillRepo()) });
   const release = landed.release ? { version: landed.release.version, pkg: landed.release.pkg, untagged: pushes && !permissions.runRelease } : undefined;
-  const closed = await inItsWords(() => setItem(site, key, { done: true, landed: landed.commit, landedTree: { path: tree.path, branch: tree.branch, repo: tree.repo }, release, ...(closing ? { closing } : { text }), ownerStep, check }));
+  const closed = await inItsWords(() => closeCard(site, key, 'land', { landed: landed.commit, landedTree: { path: tree.path, branch: tree.branch, repo: tree.repo }, release, ...(closing ? { closing } : { text }), ownerStep, check }));
   const { owner_step: step } = (await loadToChange(site, key)).item;
   return {
     said: release ? `landed; waits until release ${release.version} is published`
@@ -454,10 +455,11 @@ async function mergeHeld(site, key, launch) {
   const held = await heldMerge(site, key);
   if (!held?.tapped) fail(`${key} isn't waiting on a Merge tap`);
   try {
-    const { base } = builderRepo(site, { repo: (await recordedWorktree(site, key))?.repo, id: key.split('/')[1] });
+    const { repo, dir } = held;
+    const { base } = builderRepo(site, { repo: repo ?? (await recordedWorktree(site, key, { dir }))?.repo, id: key.split('/')[1] });
     const waits = waitLines(site, key, 'land-waiting');
     try {
-      return await finishCard(site, key, { text: `Landed on ${base} on your Merge.`, closing: ['landed-on-merge', { base }], lockWait: { onWait: waits.onWait, onTurn: waits.over }, merge: true });
+      return await finishCard(site, key, { text: `Landed on ${base} on your Merge.`, closing: ['landed-on-merge', { base }], repo, dir, lockWait: { onWait: waits.onWait, onTurn: waits.over }, merge: true });
     } finally {
       await waits.over();
     }

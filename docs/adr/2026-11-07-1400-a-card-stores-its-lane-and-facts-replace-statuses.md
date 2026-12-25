@@ -1,5 +1,7 @@
 # A card stores its lane, and facts replace statuses
 
+Amended by [every close goes through one place, which stores why](2026-12-25-2330-every-close-goes-through-one-place-which-stores-why.md): a card whose PRs all closed unmerged waits In Review for the owner's Done, and reopens like any other once closed.
+
 A card has no `status` any more. It stores its **lane**, `todo`, `progress`, `review` or `done`, with `lane_at`, and one writer moves it: store.mjs `placeIn`, called by `moveCard(site, key, to, why)` and by `item set`'s own moves. Each move of a stored lane writes a quiet thread line, kind `move`: "Moved to In Review: PR #12 opened". A card's first placement writes none. That covers every card the migration places, since `item add` stores `todo` on each new card (#340, the owner's model A).
 
 What `status` used to hold is now a set of facts beside the lane:

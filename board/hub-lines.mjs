@@ -96,7 +96,7 @@ export const HUB_LINES = {
   'land-moved-first': { tone: 'orange', mark: MOVE, text: ({ words }) => words, longest: { words: 'land moved first by orchestrator' } },
   'builder-stopped': { tone: 'grey', mark: HELD, text: () => 'Stopped its builder' },
   'land-waiting': { tone: 'orange', mark: HELD, text: ({ card }) => say('Waiting for ', card, ' to land') },
-  // retry: the card's newest test run was its land's and failed (landRetry), so this wait is the land's retry.
+  // retry: the card's newest test run was its land's and failed (landing-line.mjs landRetry), so this wait is the land's retry.
   'test-waiting': { tone: 'orange', mark: HELD, text: ({ place, retry }) => say(retry ? 'Retrying: waiting to test, ' : 'Waiting to test: ', place), longest: { retry: true, place: "12th in line, after the nightly suite's tests" } },
   // [Each repo's test time limit adjusts itself](../docs/adr/2026-12-22-0700-each-repos-test-time-limit-adjusts-itself.md):
   // a task's run past the limit, open with the owner's Stop until it ends, and what became of it (test-watch.mjs).
@@ -260,9 +260,14 @@ export const HUB_LINES = {
   // docs/adr/2026-11-18-0200-a-release-card-waits-in-in-review-until-its-release-is-published.md, linking the run.
   'release-published': { tone: 'green', mark: DONE, text: ({ version, target }) => `Published ${version}${target ? ` to ${target}` : ''}`, longest: { version: VERSION, target: 'npm' } },
   'release-publishing': { tone: 'orange', mark: MOVE, text: ({ version, words }) => say(`Release ${version} publishing: `, words), longest: { version: VERSION } },
-  // Nothing writes findings-settled or arch-review now: both give the lines of past architecture reviews their mark.
-  'findings-settled': { tone: 'green', mark: DONE, text: ({ filed }) => say('Every finding is settled: ', filed ? `filed ${filed}` : 'none filed') },
   'branch-merged': { tone: 'green', mark: DONE, text: ({ branch, into, host }) => say('', `${branch} is merged into ${into} on ${host}`, ', so this task is Done') },
+  // [Every close goes through one place, which stores why](../docs/adr/2026-12-25-2330-every-close-goes-through-one-place-which-stores-why.md):
+  // work that ended with nothing landed, or whose PRs had merged before the task was given them, waits for the owner.
+  'prs-unmerged': { tone: 'blue', mark: MOVE, text: ({ prs }) => say('', prs, ' closed without merging, so this task waits for your Done'), longest: { prs: [PR, PR] } },
+  'prs-merged-before': { tone: 'blue', mark: MOVE, text: ({ prs, many }) => say('', prs, ` merged before ${many ? 'they were' : 'it was'} put on this task, so it waits for your Done`), longest: { prs: [PR, PR], many: true } },
+  'branch-unmerged': { tone: 'blue', mark: MOVE, text: ({ branch, into, host }) => say('', `${branch} is gone from ${host} and isn't in ${into}`, ', so this task waits for your Done') },
+  // Nothing writes these now: they give past lines their mark.
+  'findings-settled': { tone: 'green', mark: DONE, text: ({ filed }) => say('Every finding is settled: ', filed ? `filed ${filed}` : 'none filed') },
   'branch-gone': { tone: 'green', mark: DONE, text: ({ branch, host }) => say('', `${branch} is gone from ${host}`, ', so this task is Done') },
   'prs-closed': { tone: 'grey', mark: DONE, text: ({ prs }) => say('Closed: ', prs, ' closed unmerged'), longest: { prs: [PR, PR] } },
   // A land's push to origin: base fast-forwarded when this land moved it, how many commits under the landed one it took
@@ -430,17 +435,6 @@ export const WAIT_OVER = 'wait-over';
 export const AUDIT = 'audit';
 // The kinds of line a thread keeps as data, which no thread draws and no one reads as a voice.
 export const RECORDS = [WAIT_OVER, AUDIT];
-// docs/adr/2026-11-19-0559-a-landing-cards-live-line-says-what-its-land-waits-on.md
-// Whether a land's test wait on thread, a card's stored lines, is a retry: the newest test result there
-// (run-lines.mjs testReport's {test: 'end', failed}) is a land's, and it failed.
-export function landRetry(thread) {
-  const end = thread.filter((m) => m.kind === 'status' && m.test === 'end').sort((a, b) => String(a.ts).localeCompare(String(b.ts))).pop();
-  return end?.phase === 'landing' && end.failed > 0;
-}
-const pidAlive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
-// thread is a card's lines as cards.mjs readThreadLog reads them, a wait line whose land recorded its end marked over.
-// → the ts of the wait lines whose wait is over, by that mark or by the land's process gone.
-export const waitsOver = (thread) => new Set(thread.filter((m) => m.kind === HUB && WAIT_LINES.includes(m.line) && (m.over || !pidAlive(m.pid))).map((m) => m.ts));
 // A launch line written before lines carried a log field ends "; its log is <path>." with the path under the logs folder:
 // the thread reads it without the clause.
 const LEGACY_LOG = /; its log is \S*\/\.claude\/kickflip\/logs\/[^/\s]+\.log\.$/;

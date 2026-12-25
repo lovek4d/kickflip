@@ -4,10 +4,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { removeClosedWorktree } from './worktree.mjs';
-import { git, commit, scratchRepo, boardWorktree as worktree, branches, onOrch, launched, threadOf, write, closeCard } from './board-fixture.mjs';
+import { git, commit, scratchRepo, boardWorktree as worktree, branches, onOrch, launched, threadOf, write, closeTask } from './board-fixture.mjs';
 
 const BRANCH = 'me/orch/a1';
-const close = () => closeCard('orch', 'w/A1', { text: 'Closed without landing.' });
+const close = () => closeTask('orch', 'w/A1', { text: 'Closed without landing.' });
 const kept = () => threadOf().filter((m) => m.line === 'worktree-kept').map((m) => m.text);
 
 test('a task closing without a land removes the worktree its build kept, and its branch, when it holds no work', async () => {

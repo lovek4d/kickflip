@@ -1538,7 +1538,7 @@ test("a card's PRs across repos each carry their own state and link, and the lea
   const landed = card({ 'o/r#6': { state: 'CLOSED' }, 'o/site#1': { state: 'MERGED', mergedAt: '2026-11-03T10:00:00Z' } });
   assert.deepEqual([landed.lane, landed.storedLane, landed.pr.status, landed.prs.map((p) => p.status), landed.closedAt], ['done', null, 'merged', ['closed', 'merged'], '2026-11-03T10:00:00Z']);
   const closed = card({ 'o/r#6': { state: 'CLOSED' }, 'o/site#1': { state: 'CLOSED' } });
-  assert.deepEqual([closed.lane, closed.pr.status], ['done', 'closed']);
+  assert.deepEqual([closed.lane, closed.pr.status], ['review', 'closed']);
   const older = buildBoard({ fromWaves: false, events: [], owner: {}, prs: { 'o/r#7': greenDraft }, files: [{ slug: 'w', itemFile: { repo: 'o/r', items: [{ id: 'A1', title: 'One', prs: [{ number: 7 }] }] } }] }).items[0];
   assert.deepEqual([older.prs.length, older.pr.number, older.pr.repo, older.waitsOn], [1, 7, 'o/r', 'ready']);
 });
@@ -1904,7 +1904,7 @@ test("an item file's Done cards, landed or not, stay in the one newest-first Don
   const at = (d) => new Date(now - d * 86400000).toISOString();
   const prs = { 'o/r#1': { state: 'MERGED', mergedAt: at(1) }, 'o/r#2': { state: 'CLOSED', updatedAt: at(3) }, 'o/r#3': { state: 'MERGED', mergedAt: at(20) } };
   const files = (open) => [
-    { slug: 'x', itemFile: { repo: 'o/r', items: [{ id: 'X1', title: 'a', prs: [{ number: 1 }] }, { id: 'X2', title: 'b', prs: [{ number: 2 }] }, { id: 'X3', title: 'c', lane: 'done' }, { id: 'X4', title: 'd', prs: [{ number: 3 }] },
+    { slug: 'x', itemFile: { repo: 'o/r', items: [{ id: 'X1', title: 'a', prs: [{ number: 1 }] }, { id: 'X2', title: 'b', prs: [{ number: 2 }], lane: 'done', closed_at: at(3) }, { id: 'X3', title: 'c', lane: 'done' }, { id: 'X4', title: 'd', prs: [{ number: 3 }] },
       { id: 'ENG-1', title: 'f', lane: 'done', closed_at: at(2), parent: 'X1' }, { id: 'ENG-2', title: 'g', ...(open ? {} : { lane: 'done', closed_at: at(2) }), parent: 'X1' }] } },
     { slug: 'site', itemFile: { internal: true, items: [{ id: 'S1', title: 's', lane: 'done' }] } },
     { slug: 'open', agents: runningBuilders('O2'), itemFile: { items: [{ id: 'O1', title: 'o', lane: 'done' }, { id: 'O2', title: 'p', lane: 'progress' }] } },

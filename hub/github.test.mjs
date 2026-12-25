@@ -394,17 +394,33 @@ test('the poll reads the PRs a card is blocked by: a merge or a close unblocks i
   assert.deepEqual(board.thread('p/A1').map((l) => l.text), ['Unblocked: o/r#60 merged']);
 });
 
-test('a card whose only PR closed unmerged moves to Done with a Closed line, and wakes no merge', async () => {
+// [Every close goes through one place, which stores why](../docs/adr/2026-12-25-2330-every-close-goes-through-one-place-which-stores-why.md)
+test("a card whose only PR closed unmerged waits In Review for the owner's Done, said once, and wakes no merge", async () => {
   const board = fileBoard('closes', { slug: 'x' }, [{ id: 'A1', lane: 'review', prs: [{ number: 52 }] }]);
   writePR(home, 52, prView({ state: 'CLOSED' }));
-  const first = await board.poll();
-  assert.deepEqual(first.failed, []);
-  assert.deepEqual(first.merged, []);
-  const [item] = board.wave().items;
-  assert.equal(item.lane, 'done');
-  assert.equal(typeof item.closed_at, 'string');
-  assert.deepEqual(item.prs.map((p) => [p.number, p.merged_at]), [[52, undefined]]);
-  assert.deepEqual(board.thread('x/A1').map((l) => l.text), ['Closed: o/r#52 closed unmerged']);
+  for (let poll = 0; poll < 2; poll += 1) {
+    const { failed, merged } = await board.poll();
+    assert.deepEqual([failed, merged], [[], []]);
+    const [item] = board.wave().items;
+    assert.deepEqual([item.lane, item.closed_at, item.closed, typeof item.nothing_landed_at], ['review', undefined, undefined, 'string']);
+    assert.deepEqual(item.prs.map((p) => [p.number, p.merged_at]), [[52, undefined]]);
+    assert.deepEqual(board.thread('x/A1').map((l) => l.text), ['o/r#52 closed without merging, so this task waits for your Done']);
+  }
+});
+
+test("a merge closes its task as a merge; one from before the task was handed over leaves it waiting for the owner's Done", async () => {
+  const handed = '2026-12-20T10:00:00.000Z';
+  const board = fileBoard('late', { slug: 'x' }, [
+    { id: 'A1', lane: 'review', prs: [{ number: 153 }], handed_over_at: handed },
+    { id: 'A2', lane: 'review', prs: [{ number: 154 }], handed_over_at: handed },
+  ]);
+  writePR(home, 153, prView({ state: 'MERGED', mergedAt: '2026-12-21T10:00:00Z' }));
+  writePR(home, 154, prView({ state: 'MERGED', mergedAt: '2026-12-01T10:00:00Z' }));
+  assert.deepEqual((await board.poll()).failed, []);
+  const [now, before] = board.wave().items;
+  assert.deepEqual([now.lane, now.closed?.by], ['done', 'merge']);
+  assert.deepEqual([before.lane, before.closed], ['review', undefined]);
+  assert.deepEqual(board.thread('x/A2').map((l) => l.text), ['o/r#154 merged before it was put on this task, so it waits for your Done']);
 });
 
 // docs/adr/2026-11-04-1913-a-board-can-skip-the-draft.md

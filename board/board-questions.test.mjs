@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { addPrototype } from './store.mjs';
-import { closeCard, home, at, site, write, read, run, board, question, optionPath, recordPrototype, addPrototypeQuestion, addConfirm, prototypeRefusal, record, addEvents, itemOf, threadOf } from './board-fixture.mjs';
+import { closeTask, home, at, site, write, read, run, board, question, optionPath, recordPrototype, addPrototypeQuestion, addConfirm, prototypeRefusal, record, addEvents, itemOf, threadOf } from './board-fixture.mjs';
 
 test('question add appends valid questions and rejects the whole file otherwise', async () => {
   const drawn = (more = {}) => ({ id: 'A', label: 'Keep', diagram: [[{ text: 'Hub' }, { text: 'Board', tone: 'info', to: [0] }], [{ text: 'Owner', tone: 'success' }]], practice: ['One place to change.'], ...more });
@@ -59,7 +59,7 @@ test('question add appends valid questions and rejects the whole file otherwise'
   Object.assign(merged.items[0], { lane: 'done', lane_at: '2026-10-23T10:00:00Z', closed_at: '2026-10-23T10:00:00Z', prs: [{ number: 5, merged_at: '2026-10-23T10:00:00Z' }] });
   write(at('waves', 'w', 'wave.json'), merged);
   assert.equal((await onCard('q-merged')).code, 0);
-  assert.equal((await closeCard('orch', 'w/ENG-1', { force: true, text: 'Done.' })).code, 0);
+  assert.equal((await closeTask('orch', 'w/ENG-1', { by: 'tap', text: 'Done.' })).code, 0);
   write(path.join(home, 'card.json'), question('q-done', { topic: 'item:w/ENG-1' }));
   assert.equal((await board('question', 'add', '--site', 'orch', '--file', path.join(home, 'card.json'))).code, 0);
   const added = read(site('orch', 'data', 'owner.json')).items;

@@ -148,6 +148,8 @@ test("a line naming a PR, issue or ticket holds it as {refN} with the ref stored
   assert.deepEqual(hubLine('merged', { prs: [pr] }), { text: 'Merged PR {ref1}', refs: [pr] });
   assert.deepEqual(hubLine('merged', { prs: [] }), { text: 'Merged', refs: [] });
   assert.deepEqual(hubLine('prs-closed', { prs: [pr] }), { text: 'Closed: {ref1} closed unmerged', refs: [pr] });
+  assert.deepEqual(hubLine('prs-unmerged', { prs: [pr, other] }), { text: '{ref1}, {ref2} closed without merging, so this task waits for your Done', refs: [pr, other] });
+  assert.deepEqual(hubLine('prs-merged-before', { prs: [pr, other], many: true }), { text: '{ref1}, {ref2} merged before they were put on this task, so it waits for your Done', refs: [pr, other] });
   // A ref read twice is placed once; a line with none stores none.
   assert.deepEqual(hubLine('ticket-closed', { ticket: pr, source: 'github' }), { text: 'Closed {ref1} on GitHub', refs: [pr] });
   assert.deepEqual(hubLine('held-ended'), { text: 'Resumed', refs: [] });
@@ -278,7 +280,7 @@ test('the CSS colours every tone a status line can take, merged purple from the 
 
 // docs/adr/2026-11-19-0559-a-landing-cards-live-line-says-what-its-land-waits-on.md
 test("a land's test wait reads Retrying once the card's newest test run was a land's and failed", async () => {
-  const { landRetry } = await import('./hub-lines.mjs');
+  const { landRetry } = await import('./landing-line.mjs');
   const place = "2nd in line, after #1074's tests";
   assert.equal(hubText('test-waiting', { place }), "Waiting to test: 2nd in line, after #1074's tests");
   assert.equal(hubText('test-waiting', { place, retry: true }), "Retrying: waiting to test, 2nd in line, after #1074's tests");

@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { site, write, read, wave, onHome, closeCard } from './board-fixture.mjs';
+import { site, write, read, wave, onHome, closeTask } from './board-fixture.mjs';
 import * as store from './store.mjs';
 import { placeIn } from './cards.mjs';
 import { backInTodo } from './lane-of.mjs';
@@ -22,7 +22,7 @@ const stored = (id) => read(file()).items.find((i) => i.id === id);
 
 test('a move to Done clears the ready and staged state and every blocker, from Todo or from In Progress', () => {
   for (const item of [{ lane: 'todo', ...held() }, { lane: 'progress', ...held(), phase: 'reading' }]) {
-    placeIn(item, 'done');
+    placeIn(item, 'done', undefined, undefined, 'land');
     assert.deepEqual([kept(item), item.phase], [[], 'closed']);
     placeIn(item, 'review');
     assert.equal(backInTodo({ ...item, talked_at: '2026-12-01T00:00:00.000Z' }), 'discussing', 'a reopened task needs a fresh Implement');
@@ -39,7 +39,7 @@ test("the owner's Done on a ready, blocked task clears them", async (t) => {
 test('a close still names the ready task it was waiting on, whose brief may need the change', async (t) => {
   onHome(t);
   cards({ id: 'T1', title: 'feat: one', lane: 'progress', phase: 'reading', deps: ['T2'] });
-  const r = await closeCard('audit', 'audit/T1', { text: 'Done.' });
+  const r = await closeTask('audit', 'audit/T1', { text: 'Done.' });
   assert.equal(r.code, 0, r.err);
   assert.deepEqual(r.out.split('\n').filter((l) => l.startsWith('related ready:')), ['related ready: audit/T2']);
   assert.equal(stored('T1').deps, undefined);

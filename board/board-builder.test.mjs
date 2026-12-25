@@ -7,7 +7,7 @@ import { PACKAGE_DIRS } from '../shared/package-dirs.mjs';
 import { eventLog } from '../shared/test-helpers.mjs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { boardsManifest, boardWith, closeCard, home, at, site, write, read, lines, run, runAsync, board, onOrch, launched, threadOf, wave, question, git, commit, scratchRepo, worktree, boardWorktree, land, branches, record, itemOf, toolUse, toolResult, stopHook, ago, onHome, pollClock } from './board-fixture.mjs';
+import { boardsManifest, boardWith, closeTask, home, at, site, write, read, lines, run, runAsync, board, onOrch, launched, threadOf, wave, question, git, commit, scratchRepo, worktree, boardWorktree, land, branches, record, itemOf, toolUse, toolResult, stopHook, ago, onHome, pollClock } from './board-fixture.mjs';
 import * as store from './store.mjs';
 import { startRebase } from './runs.mjs';
 import { builtBoard } from './snapshot.mjs';
@@ -94,7 +94,7 @@ test('a hand-back closes ordinary builders while an install survives until expli
   assert.equal(typeof read(install).done, 'string');
   assert.equal('eta' in read(install), false);
   assert.equal((await board('builder', 'start', 'w/A1', '--agent', 'install', '--kind', 'install')).code, 0);
-  assert.equal((await closeCard('orch', 'w/A1', { text: 'Closed.' })).code, 0);
+  assert.equal((await closeTask('orch', 'w/A1', { text: 'Closed.' })).code, 0);
   assert.equal(typeof read(install).done, 'string');
 });
 

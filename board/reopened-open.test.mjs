@@ -8,7 +8,7 @@ import { launchLanders } from './land-pass.mjs';
 import { tapPRMerge } from './merge-card.mjs';
 import { readyLand } from './ready-land.mjs';
 import { outsideData, readSnapshot } from './snapshot.mjs';
-import { autoMergeBoard, boardWorktree, closeCard, commit, itemOf, launched, onHome, onOrch, read, record, scratchRepo, site, threadOf, at, write } from './board-fixture.mjs';
+import { autoMergeBoard, boardWorktree, closeTask, commit, itemOf, launched, onHome, onOrch, read, record, scratchRepo, site, threadOf, at, write } from './board-fixture.mjs';
 
 const waveFile = () => at('waves', 'w', 'wave.json');
 const setA1 = (fields) => { const w = read(waveFile()); Object.assign(w.items.find((i) => i.id === 'A1'), fields); write(waveFile(), w); };
@@ -104,6 +104,6 @@ test('a block on a reopened task in progress is told, and so is its end', async 
   await ok('builder', 'start', 'w/A1');
   await ok('item', 'set', 'w/A1', '--blocked-by', 'ENG-1');
   assert.equal(threadOf().at(-1).line, 'blocked-stays', 'the block on its build is told');
-  await closeCard('orch', 'w/ENG-1', { text: 'Done.' });
+  await closeTask('orch', 'w/ENG-1', { text: 'Done.' });
   assert.ok(itemOf().unblocked_at);
 });

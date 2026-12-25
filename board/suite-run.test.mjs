@@ -121,13 +121,14 @@ test('a test file gone the per-file limit with no test finishing, held open afte
   manualFileTimers(t);
   const tree = path.join(dir, 'tree');
   fs.mkdirSync(tree);
-  // Each stuck file moves its own clock past the limit once it is where it stays.
-  const moveOn = 'setImmediate(() => advanceTimers(4000))';
+  // Each stuck file moves its own clock past the limit once it is where it stays. The runner's kill, a minute past the
+  // limit, is on real time, so the limit is long enough for a loaded host to start each file.
+  const moveOn = 'setImmediate(() => advanceTimers(600_000))';
   fs.writeFileSync(path.join(tree, 'held.test.mjs'), `import test from 'node:test';\ntest('done', () => { ${moveOn}; });\nsetInterval(() => {}, 1000);\n`);
   fs.writeFileSync(path.join(tree, 'stalls.test.mjs'), `import test from 'node:test';\ntest('first', () => {});\ntest('waits', () => new Promise(() => { setInterval(() => {}, 1000); ${moveOn}; }));\n`);
   fs.writeFileSync(path.join(tree, 'stuck.test.mjs'), `import test from 'node:test';\n${moveOn};\nawait new Promise(() => setInterval(() => {}, 1000));\ntest('never', () => {});\n`);
   fs.writeFileSync(path.join(tree, 'fine.test.mjs'), "import test from 'node:test';\ntest('fine', () => {});\n");
-  const r = await nodeTests(tree, { fileLimit: 4000 });
+  const r = await nodeTests(tree, { fileLimit: 600_000 });
   assert.equal(r.ok, false);
   assert.equal(r.hung, undefined);
   assert.equal(r.pass, 3);
@@ -135,9 +136,9 @@ test('a test file gone the per-file limit with no test finishing, held open afte
   const failures = r.failures.filter((f) => /^\S*\.test\.mjs\n/.test(f)).toSorted();
   assert.equal(failures.length, 3);
   const said = (name, words) => new RegExp(`^\\S*${name}\\.test\\.mjs\\n.*${name}\\.test\\.mjs:\\d+:\\d+\\n  Error: test file still running ${words}, held open by .*Timeout`);
-  assert.match(failures[0], said('held', '4 seconds after its last finished test'));
-  assert.match(failures[1], said('stalls', '4 seconds after its last finished test, in "waits"'));
-  assert.match(failures[2], said('stuck', 'after 4 seconds'));
+  assert.match(failures[0], said('held', '10 minutes after its last finished test'));
+  assert.match(failures[1], said('stalls', '10 minutes after its last finished test, in "waits"'));
+  assert.match(failures[2], said('stuck', 'after 10 minutes'));
 });
 
 // docs/adr/2026-12-04-1350-the-test-limits-are-tested-on-a-clock-the-test-moves.md
@@ -148,8 +149,8 @@ test('a test file still finishing tests past its limit is not cut off', async (t
   manualFileTimers(t);
   const tree = path.join(dir, 'tree');
   fs.mkdirSync(tree);
-  fs.writeFileSync(path.join(tree, 'steady.test.mjs'), "import test from 'node:test';\nfor (const n of [1, 2, 3]) test(`step ${n}`, () => { advanceTimers(5000); });\n");
-  assert.deepEqual(await nodeTests(tree, { fileLimit: 7000 }), { ok: true, pass: 3, fail: 0 });
+  fs.writeFileSync(path.join(tree, 'steady.test.mjs'), "import test from 'node:test';\nfor (const n of [1, 2, 3]) test(`step ${n}`, () => { advanceTimers(400_000); });\n");
+  assert.deepEqual(await nodeTests(tree, { fileLimit: 600_000 }), { ok: true, pass: 3, fail: 0 });
 });
 
 // One real process shows exit-with-run.mjs wires the per-file limit: a ps that never answers is cut short, so the file

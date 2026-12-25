@@ -14,6 +14,7 @@ import { landAsWritten } from './land-state.mjs';
 import { startTitleFault } from './commit-message.mjs';
 import { fail, cardTitle, text } from './checks.mjs';
 import { changeDeps, setBlockedUntil } from './blockers.mjs';
+import { causeOf, closedByOwner, storeClose } from './close-cause.mjs';
 import { letStart } from './go-ahead.mjs';
 import { moveTodo } from './todo-phase.mjs';
 import { cardQuestions, hasOpenQuestion, setNext, closeQuestions, undrawnOn, clip } from './questions.mjs';
@@ -75,7 +76,8 @@ function refuseMovedOn(key, item, read, { phase, start, nothingLanded, mergeRead
  * @returns {Promise<any>} what the lines and moves after the save need
  */
 export async function applyChange(site, key, item, changes, { read, shown, dir, repo, parent, blockers, splitParent, related, relating, unrelating, tickets, made, shared }) {
-  const { risk, newTicket, done, split, merged, landed, start, pulled, nothingLanded, next, clearNext, pr, unpr, pushed, base, mergeReady, ghSince, ask, blockedUntil, blockReason, splitOfParent, built, title, size, model, force, said, fromAsk, closing, ownerStep, ownerDone, ownerClosed, spec, finishAsk, triaged, release, hold, noTicket } = changes;
+  const { risk, newTicket, done, close, split, merged, landed, start, pulled, nothingLanded, next, clearNext, pr, unpr, pushed, base, mergeReady, ghSince, ask, blockedUntil, blockReason, splitOfParent, built, title, size, model, said, fromAsk, ownerStep, spec, triaged, release, hold, noTicket } = changes;
+  const { takesQuestions = false, endsStep = false } = done ? causeOf(close) : {};
   const { file } = parseKey(key);
   // The lane and whether it finished, as drawn, or as stored once that changed.
   const lane = item.lane === read.lane ? shown.lane : item.lane;
@@ -90,24 +92,20 @@ export async function applyChange(site, key, item, changes, { read, shown, dir, 
   if (ask && item.from_ask && item.from_ask !== ask) fail(`${key} came from ask "${item.from_ask}", so ask "${ask}" can't be its from-ask; to fold it in: item relate-ask ${ask} ${key} --summary "<line>"`);
   // docs/adr/2026-11-03-0516-a-new-card-is-ready-grilling-or-prototyping.md
   if (ask && phase === undefined && !sortedPhase(item.phase) && !blockedUntil && !blockers?.list.length) fail(FROM_ASK_PHASE);
-  if (next !== undefined && !done && item.lane === 'done' && item.owner_closed) fail(`${key} was closed by the owner's Done, so a Next can't keep it open again; only a reopen takes it back, and a Next set after that keeps it open`);
+  if (next !== undefined && !done && item.lane === 'done' && closedByOwner(item)) fail(`${key} was closed by the owner's Done, so a Next can't keep it open again; only a reopen takes it back, and a Next set after that keeps it open`);
   if (split && wasFinished) fail(`${key} is already Done, so the tasks waiting on it were unblocked then; move them with item set <key> --blocked-by`);
   if (split) item.split_into = split.entries;
   if (ownerStep && wasFinished) fail(`${key} is already Done, so its ticket closed; an owner step goes on the command that finishes the task: land --owner-step, or item set --owner-step or builder done before the merge`);
   if (stepOff && !item.owner_step) fail(`${key} has no owner step to take off`);
   if (ownerStep) item.owner_step = text(ownerStep, '--owner-step');
-  if (ownerDone || stepOff) delete item.owner_step;
+  if (nothingLanded && item.lane === 'done') fail(`${key} is already Done, so it waits for no Done`);
+  if (endsStep || stepOff) delete item.owner_step;
   if (spec !== undefined && !item.owner_step) fail(`--check goes with an owner step, which ${key} doesn't have: pass --owner-step "<the step>" with it on builder done or land`);
   // Setting the same check again clears its broken mark and keeps when it was attached.
   if (spec) item.owner_check = { check: spec, since: item.owner_check?.check === spec ? item.owner_check.since : new Date().toISOString() };
   if (spec === '' || !item.owner_step) delete item.owner_check;
   const records = await Promise.all((await builderFiles(dir, item.id)).map((f) => readJSON(f, null)));
   const unbuilt = () => !records.some((r) => r && builds(r)) && !item.branch && !hasPR(item) && !item.pushed && !item.merge_ready;
-  // docs/adr/2026-11-12-2300-a-finished-ask-waits-in-todo-with-an-orange-close.md: nothing landed for an ask no build
-  // ran on, so the board's close of it (item split's) is refused; it waits in Todo for the owner's Done (reply --close).
-  if (finishAsk && done && item.from_ask && !merged && !landed && !ownerDone && !closing && !split && !wasFinished && unbuilt()) {
-    fail(`${key} is an ask no build ran on, so nothing landed to mark Done; post the answer with reply ${key} --text "<answer>" --close (or thread ${key} --close) and it waits in Todo for the owner's Done`);
-  }
   const owedBefore = owesNext(item, records);
   if (title !== undefined) Object.assign(item, cardTitle(title));
   setBuildChoice(item, { size, model });
@@ -149,12 +147,11 @@ export async function applyChange(site, key, item, changes, { read, shown, dir, 
   }
   const undrawn = (start || phase === 'ready') && site ? await undrawnOn(site, key) : null;
   if (undrawn) fail(`${key} waits on a prototype the owner asked for on ${undrawn.id}${undrawn.note ? ` ("${clip(undrawn.note)}")` : ''}, which isn't drawn yet: write its brief with item brief ${key} --kind prototype, whose round's question names round_of ${undrawn.id}; the owner's Start skips it`);
-  const resolve = done ? await closeQuestions(site, key, 'close', force) : async () => [];
+  const resolve = done ? await closeQuestions(site, key, 'close', takesQuestions) : async () => [];
   if (merged) item.prs = markedMerged(item, merged, repo);
   // docs/adr/2026-12-05-1444-a-next-set-on-a-landed-task-holds-it-in-review.md: a close clears the Next the card had
   // while it was open, as the owner's own Done does one left on it since.
-  if (clearNext || (done && (item.lane !== 'done' || ownerClosed))) { delete item.next; delete item.next_at; delete item.next_on_questions; }
-  if (ownerClosed) item.owner_closed = true;
+  if (clearNext || (done && (item.lane !== 'done' || close === 'tap'))) { delete item.next; delete item.next_at; delete item.next_on_questions; }
   if (next !== undefined) setNext(item, next, await hasOpenQuestion(site, key));
   // A build starting acts on whatever a Next set during the card's questions waited on.
   if (start && next === undefined && item.next_on_questions) { delete item.next; delete item.next_at; delete item.next_on_questions; }
@@ -164,9 +161,9 @@ export async function applyChange(site, key, item, changes, { read, shown, dir, 
   if (pr !== undefined || pushed !== undefined) item.handed_over_at = new Date().toISOString();
   landAsWritten(item, { done, landed, nothingLanded, mergeReady, pr, pushed });
   // docs/adr/2026-12-05-1500-a-verified-build-with-nothing-to-land-waits-for-your-done.md: since when the card has waited
-  // for the owner's Done on a build that landed nothing; a close (placeIn) or the next build's start ends it.
+  // for the owner's Done on work that landed nothing; a close (placeIn), the next build's start or a handover ends it.
   if (nothingLanded) { item.nothing_landed_at = new Date().toISOString(); delete item.merge_ready; }
-  if (start) delete item.nothing_landed_at;
+  if (start || handover) delete item.nothing_landed_at;
   if (pr !== undefined) addPRs(item, pr, repo);
   const dropped = unpr === undefined ? null : dropPR(key, item, unpr, repo);
   // A card In Review on nothing now goes back to Todo.
@@ -182,8 +179,8 @@ export async function applyChange(site, key, item, changes, { read, shown, dir, 
   if (base === '') delete item.base; else if (base !== undefined) item.base = base;
   // docs/adr/2026-11-04-2100-a-land-waits-for-your-merge.md: a verified branch that waits for the owner's Merge.
   if (mergeReady !== undefined) {
-    item.merge_ready = { branch: mergeReady, at: new Date().toISOString() };
-    item.branch = mergeReady;
+    item.merge_ready = { ...mergeReady, at: new Date().toISOString() };
+    item.branch = mergeReady.branch;
   }
   if (done) { delete item.merge_ready; delete item.waits_on_owner; }
   // docs/adr/2026-11-18-0200-a-release-card-waits-in-in-review-until-its-release-is-published.md: a land that is a
@@ -237,9 +234,13 @@ export async function applyChange(site, key, item, changes, { read, shown, dir, 
   const moveRefs = [];
   let pulledMoved = false;
   const laneAtBefore = item.lane_at;
-  const moveTo = (to, why) => { if (item.lane !== to && placeIn(item, to, undefined, movedPhase(item, to, landed)) !== undefined && why) moveLine = `Moved to ${LANES[to]}: ${why}`; };
+  const moveTo = (to, why) => { if (item.lane !== to && placeIn(item, to, undefined, movedPhase(item, to, landed), close) !== undefined && why) moveLine = `Moved to ${LANES[to]}: ${why}`; };
   const placed = (ref) => (isRef(ref) ? `{ref${moveRefs.push(ref)}}` : ref);
-  if (done) moveTo('done', null);
+  if (done) {
+    // A task already in Done keeps the cause it closed for, unless this close ends what held it In Review.
+    if (item.lane === 'done' && endsStep) storeClose(item, close);
+    moveTo('done', null);
+  }
   // item review's why (lane-moves.mjs), or true: finish.mjs waitUnlanded's own status line says it.
   else if (nothingLanded) moveTo('review', nothingLanded === true ? null : nothingLanded);
   else if (handover && item.lane !== 'done') {
@@ -260,9 +261,8 @@ export async function applyChange(site, key, item, changes, { read, shown, dir, 
     if (made.created) item.ticket_created = true; else delete item.ticket_created;
   }
   // The ticket stays open while the card waits on its owner step or its release, while another open card on any board
-  // shares it, and when the card closed on a PR closed unmerged.
-  // The ticket is already closed when the card closed on its issue closing upstream.
-  const keepsTicket = done && (split || item.owner_step || item.release || ['prs-closed', 'issue-closed'].includes(closing?.[0]) || shared);
+  // shares it. The ticket is already closed when the card closed on its issue closing upstream.
+  const keepsTicket = done && (split || item.owner_step || item.release || close === 'issue' || shared);
   // docs/adr/2026-11-28-0400-a-pulled-tasks-wont-do-closes-its-issue-and-an-issue-closed-upstream-closes-its-task.md: a
   // pulled task closed with no build behind it closes its issue as not planned, unless its split's tasks built it.
   const wontdo = Boolean(item.ticket_pulled) && !item.split_into && !merged && !landed && !item.landed_sha && unbuilt();

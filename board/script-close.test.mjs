@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { boardWith, closeCard, onHome, at, site, write, wave, lines, itemOf, threadOf } from './board-fixture.mjs';
+import { boardWith, closeTask, onHome, at, site, write, wave, lines, itemOf, threadOf } from './board-fixture.mjs';
 import { eventLog, listBoard } from '../shared/test-helpers.mjs';
 import { startBoard } from '../shared/start-board.mjs';
 import * as store from './store.mjs';
@@ -35,7 +35,7 @@ test("the orchestrator's close ends the waiting script, naming the task, with no
   const first = await w.offer();
   assert.equal(await w.stateOf(first), 'waiting');
 
-  const r = await closeCard('orch', 'w/A1', { text: 'Done.' });
+  const r = await closeTask('orch', 'w/A1', { text: 'Done.' });
   assert.equal(r.code, 0, r.err);
   assert.match(r.out, /^A1: its script wasn't run/m);
   assert.equal(await w.stateOf(first), 'closed');
@@ -49,8 +49,7 @@ test("the orchestrator's close ends the waiting script, naming the task, with no
 test("the owner's own Done ends the script with no line about it", async (t) => {
   const w = await world(t);
   const s = await w.offer();
-  const { lines: said } = await store.setItem(site('orch'), 'w/A1', { done: true, force: true, ownerDone: true, ownerClosed: true, text: 'Done.' });
-  assert.doesNotMatch(said.join('\n'), NOT_RUN);
+  assert.doesNotMatch((await closeTask('orch', 'w/A1', { by: 'tap', text: 'Done.' })).out, NOT_RUN);
   assert.equal(await w.stateOf(s), 'closed');
 });
 
@@ -72,7 +71,7 @@ test('a script offered in the same millisecond as the close is ended, and one of
 test('a reopened task keeps its old script ended',async (t) => {
   const w = await world(t);
   const s = await w.offer();
-  assert.equal((await closeCard('orch', 'w/A1', { text: 'Done.' })).code, 0);
+  assert.equal((await closeTask('orch', 'w/A1', { text: 'Done.' })).code, 0);
   await moveCard(site('orch'), 'w/A1', 'review', 'reopened');
   assert.equal(typeof itemOf().reopened_at, 'string');
   assert.equal(await w.stateOf(s), 'closed');
@@ -82,7 +81,7 @@ test('a script running as its task closes goes on and reports its result', async
   const w = await world(t);
   const s = await w.offer();
   await appendEvent({ dir: site('orch') }, 'script-run', { key: 'w/A1', id: s.id });
-  const r = await closeCard('orch', 'w/A1', { text: 'Done.' });
+  const r = await closeTask('orch', 'w/A1', { text: 'Done.' });
   assert.equal(r.code, 0, r.err);
   assert.doesNotMatch(r.out, NOT_RUN);
   assert.equal(await w.stateOf(s), 'running');
@@ -93,7 +92,7 @@ test('a script running as its task closes goes on and reports its result', async
 test("an archived task's script reads ended, and the read leaves it in the archive", async (t) => {
   const w = await world(t);
   const s = await w.offer();
-  assert.equal((await closeCard('orch', 'w/A1', { text: 'Done.' })).code, 0);
+  assert.equal((await closeTask('orch', 'w/A1', { text: 'Done.' })).code, 0);
   await archiveCards(site('orch'), [{ key: 'w/A1', closed_at: itemOf().closed_at }]);
   assert.equal(await w.stateOf(s), 'closed');
   assert.deepEqual((await readArchive(site('orch'))).map((a) => a.key), ['w/A1']);
@@ -102,7 +101,7 @@ test("an archived task's script reads ended, and the read leaves it in the archi
 test("a Run or Decline tapped on an ended script is refused and runs nothing", async (t) => {
   const w = await world(t);
   const s = await w.offer();
-  assert.equal((await closeCard('orch', 'w/A1', { text: 'Done.' })).code, 0);
+  assert.equal((await closeTask('orch', 'w/A1', { text: 'Done.' })).code, 0);
   listBoard(site('orch'));
   const started = [];
   const { base } = await startBoard(t, { site: site('orch'), startScript: (...args) => { started.push(args); } });

@@ -244,7 +244,8 @@ export interface Item {
   ready_first?: string;
   round_at?: string;
   closed_at?: string;
-  owner_closed?: boolean;
+  /** what closed it, one of CLOSES, and when, until it leaves Done (close-cause.mjs) */
+  closed?: { by: string; at: string };
   landed_sha?: string;
   nothing_landed_at?: string;
   land?: Land;
@@ -300,7 +301,8 @@ export interface Item {
   gh_since?: string;
   /** its PRs are being merged by process pid since at; no pid once that ended at at with its outcome unknown, failed why, or none when gh got no answer from GitHub (merge-card.mjs) */
   merging?: { at: string; pid?: number; failed?: string };
-  merge_ready?: { branch: string; at: string; tapped?: string; stopped?: string };
+  /** repo and dir are its land's --repo and --dir, which the Merge lands from */
+  merge_ready?: { branch: string; at: string; repo?: string; dir?: string; tapped?: string; stopped?: string };
   rebase_run?: { pr: number; base: string; conflict?: string; at: string };
   rebased?: { from: string; to: string; base: string; replayed?: unknown; at: string }[];
   fix_run?: { pr: number; fix: string; failing: string[]; at: string };

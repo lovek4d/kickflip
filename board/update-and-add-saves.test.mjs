@@ -8,6 +8,7 @@ import { atOnce } from '../shared/test-helpers.mjs';
 import { at, onHome, question, read, site, STARTED, threadOf, write } from './board-fixture.mjs';
 import { fileAsk } from './asks.mjs';
 import { addItem, recordOwnerTap, setItem } from './cards.mjs';
+import { closeCard } from './close.mjs';
 import { editItem } from './edit-item.mjs';
 
 process.env.KICKFLIP_LOCK_RETRY_MS = '0';
@@ -119,11 +120,11 @@ test('an agent\'s close refuses a task asked a question while it waited', async 
   onHome(t);
   seed();
   owner();
-  await assert.rejects(atOnce(file(), [() => setItem(orch(), KEY, { done: true, text: 'Finished.' })], () => owner(question('q1', { asked_at: TS }))), /w\/A1 has an open question q1 with no answer yet/);
+  await assert.rejects(atOnce(file(), [() => closeCard(orch(), KEY, 'land', { text: 'Finished.' })], () => owner(question('q1', { asked_at: TS }))), /w\/A1 has an open question q1 with no answer yet/);
   assert.equal(stored().lane, 'todo');
 });
 
-for (const [name, changes] of Object.entries({ "a build's start": { start: true }, 'a verified build': { mergeReady: 'b' }, 'a build with nothing to land': { nothingLanded: true, clearNext: true }, 'a Next': { next: 'Look' } })) {
+for (const [name, changes] of Object.entries({ "a build's start": { start: true }, 'a verified build': { mergeReady: { branch: 'b' } }, 'a build with nothing to land': { nothingLanded: true, clearNext: true }, 'a Next': { next: 'Look' } })) {
   test(`${name} leaves a task closed meanwhile Done`, async (t) => {
     onHome(t);
     seed({ phase: 'ready' });

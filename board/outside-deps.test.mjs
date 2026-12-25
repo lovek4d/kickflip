@@ -5,10 +5,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { boardsManifest, boardWith, home, site, write, read, lines, wave, closeCard } from './board-fixture.mjs';
+import { boardsManifest, boardWith, home, site, write, read, lines, wave, closeTask } from './board-fixture.mjs';
 import { eventLog } from '../shared/test-helpers.mjs';
 import { fakeGh, prView, writePR } from '../shared/fake-gh.mjs';
-import * as store from './store.mjs';
 import { buildBoard, blockWordsOf, pullOf } from './domain.mjs';
 import { builtBoard } from './snapshot.mjs';
 import { parseDep } from './deps.mjs';
@@ -65,7 +64,7 @@ test("a card blocked by another board's task goes ready, the pull skips it, and 
   assert.deepEqual({ key, ref, url }, { key: 'orch:w/A1', ref: 'Orch A1', url: '/orch/#selectedCard=w%2FA1' });
   assert.deepEqual(pullOf((await builtBoard(site('audit'))).items).pullable, []);
 
-  const done = await closeCard('orch', 'w/A1', { text: 'Dropped: not needed.' });
+  const done = await closeTask('orch', 'w/A1', { text: 'Dropped: not needed.' });
   assert.equal(done.code, 0, done.err);
   assert.equal(auditItem().deps_ended['orch:w/A1'].how, 'closed');
   assert.deepEqual(auditThread().map((l) => [l.line, l.text]).at(-1), ['unblocked-closed', 'Unblocked: Orch A1 closed without landing']);
@@ -76,7 +75,7 @@ test("a card blocked by another board's task goes ready, the pull skips it, and 
 test("another board's task that landed unblocks with its done line", async (t) => {
   asHome(t);
   write(auditFile(), { ...wave(), items: [{ id: 'A1', title: 'feat: one', lane: 'review', prs: [{ number: 7 }], deps: ['orch:w/A1'] }] });
-  await store.setItem(site('orch'), 'w/A1', { done: true, closing: ['handed-closed', {}], landed: 'abc1234' });
+  await closeTask('orch', 'w/A1', { closing: ['handed-closed', {}], landed: 'abc1234' });
   assert.equal(auditThread().at(-1).text, 'Unblocked: Orch A1 is done');
   assert.equal(auditItem().unblock_check, undefined);
 });

@@ -330,7 +330,8 @@ test("a Merge tap's finish that joins a release card's land returns once that la
   process.env.HOME = home;
   t.after(() => { process.env.HOME = old; });
   const { finishCard } = await import('./finish.mjs');
-  const { cardName, setItem } = await import('./cards.mjs');
+  const { cardName } = await import('./cards.mjs');
+  const { closeCard } = await import('./close.mjs');
   // Another finish of the card is landing: its marker, held by this live process. Once the tap's finish joins it, that
   // land records its commit and the card's release, and ends.
   const marker = at('kickflip', 'landing', encodeURIComponent(await cardName(site('orch'), 'w/A1')));
@@ -340,7 +341,7 @@ test("a Merge tap's finish that joins a release card's land returns once that la
   t.mock.method(fs, 'watch', (file, ...rest) => {
     const watcher = watch(file, ...rest);
     if (file === marker && !landed) {
-      landed = setItem(site('orch'), 'w/A1', { done: true, landed: 'f'.repeat(40), release: { version: '0.7.0', pkg: 'x' }, text: 'Landed.' })
+      landed = closeCard(site('orch'), 'w/A1', 'land', { landed: 'f'.repeat(40), release: { version: '0.7.0', pkg: 'x' }, text: 'Landed.' })
         .then(() => fs.rmSync(marker));
     }
     return watcher;

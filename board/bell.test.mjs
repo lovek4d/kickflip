@@ -254,7 +254,7 @@ test("the owner's own Done ends the bell with no push, landed or not, and anothe
   for (const more of [{}, { landed_sha: 'abc1234def' }]) {
     const check = following();
     check(1, { item: START });
-    assert.deepEqual(check(31, { item: { lane: 'done', closed_at: at(30), owner_closed: true, ...more }, out: true }), []);
+    assert.deepEqual(check(31, { item: { lane: 'done', closed_at: at(30), closed: { by: 'tap', at: at(30) }, ...more }, out: true }), []);
     assert.deepEqual([check.last.quiet, check.seen(), check.waits()], [['w/A1'], {}, []]);
   }
   const closed = following();

@@ -85,7 +85,7 @@ test("the owner's !kf done closes the task as the Done button does, with its mes
   b.say('ENG-2', '!kf done looks right on my phone');
   await b.heard();
   assert.deepEqual([b.task('T-1').lane, b.task('T-2').lane], ['done', 'done']);
-  assert.deepEqual([b.task('T-1').owner_closed, b.task('T-2').owner_closed], [true, true]);
+  assert.deepEqual([b.task('T-1').closed.by, b.task('T-2').closed.by], ['tap', 'tap']);
   assert.deepEqual(b.messages().map((m) => [m.key, m.text]), [['cmd-done/T-2', 'looks right on my phone']]);
   assert.deepEqual([b.posts('ENG-1'), b.posts('ENG-2')], [['Done'], ['Done']]);
 });

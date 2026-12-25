@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { boardWith, home, at, site, write, read, lines, run, wave, commit, git, scratchRepo, worktree, boardWorktree, itemOf, threadOf, record, closeCard, autoMergeBoard } from './board-fixture.mjs';
+import { boardWith, home, at, site, write, read, lines, run, wave, commit, git, scratchRepo, worktree, boardWorktree, itemOf, threadOf, record, closeTask, autoMergeBoard } from './board-fixture.mjs';
 import { eventLog } from '../shared/test-helpers.mjs';
 import { fakeGh, prView, writePR, calls } from '../shared/fake-gh.mjs';
 import * as store from './store.mjs';
@@ -84,7 +84,7 @@ test("a blocked card's held Merge can't be tapped, and the lander skips its veri
 
 test('a finishing dep unblocks a card In Review, waking the orchestrator', async () => {
   write(waveFile(), { ...wave(), items: [{ id: 'A1', title: 'One', prs: [{ number: 7 }], lane: 'review', deps: ['ENG-1'] }, { id: 'ENG-1', title: 'Later', lane: 'progress' }] });
-  const r = await closeCard('orch', 'w/ENG-1', { text: 'Done.' });
+  const r = await closeTask('orch', 'w/ENG-1', { text: 'Done.' });
   assert.equal(r.code, 0, r.err);
   assert.match(r.out, /unblocked: w\/A1/);
   assert.ok(events().some((e) => e.kind === 'card-unblocked' && e.data.key === 'w/A1'));
@@ -93,7 +93,7 @@ test('a finishing dep unblocks a card In Review, waking the orchestrator', async
 
 test('a finishing dep records unblocked_at on a staging card', async () => {
   write(waveFile(), { ...wave(), items: [{ id: 'A1', title: 'feat: one', phase: 'staging', staged_at: '2026-11-16T10:00:00.000Z', deps: ['ENG-1'] }, { id: 'ENG-1', title: 'Later', lane: 'progress' }] });
-  assert.equal((await closeCard('orch', 'w/ENG-1', { text: 'Done.' })).code, 0);
+  assert.equal((await closeTask('orch', 'w/ENG-1', { text: 'Done.' })).code, 0);
   assert.ok(itemOf().unblocked_at);
 });
 
@@ -107,7 +107,7 @@ test("a landed dep ends a staged card's block, its Start tap kept, and it can go
   write(waveFile(), { ...wave(), items: [{ id: 'A1', title: 'feat: one', phase: 'staging', staged_at: '2026-11-16T10:00:00.000Z', size: 'small', plan: 'a1-notes.md', deps: ['ENG-1'] }, { id: 'ENG-1', title: 'Later', lane: 'progress' }] });
   write(site('orch', 'data', 'events.jsonl'), '');
   fs.appendFileSync(site('orch', 'data', 'events.jsonl'), `${JSON.stringify({ id: 'b1', ts: now(), kind: 'card-bump', data: { key: 'w/A1' }, reply: null })}\n`);
-  await store.setItem(site('orch'), 'w/ENG-1', { done: true, closing: ['handed-closed', {}], landed: 'abc1234' });
+  await closeTask('orch', 'w/ENG-1', { closing: ['handed-closed', {}], landed: 'abc1234' });
   assert.ok(events().some((e) => e.kind === 'card-unblocked' && e.data.key === 'w/A1'));
   const unblocked = threadOf().find((l) => l.line === 'unblocked-done');
   assert.deepEqual([itemOf().phase, itemOf().staged_at, itemOf().unblocked_at], ['staging', '2026-11-16T10:00:00.000Z', unblocked.ts]);
@@ -134,7 +134,7 @@ test("the staging re-judge answers a stale question again with question settle, 
 
 test('an unblock outside ready leaves the phase, and records when the block ended', async () => {
   write(waveFile(), { ...wave(), items: [{ id: 'A1', title: 'One' }, { id: 'A2', title: 'Two', phase: 'grilling', deps: ['ENG-1'] }, { id: 'ENG-1', title: 'Later', lane: 'progress' }] });
-  assert.equal((await closeCard('orch', 'w/ENG-1', { text: 'Done.' })).code, 0);
+  assert.equal((await closeTask('orch', 'w/ENG-1', { text: 'Done.' })).code, 0);
   assert.equal(itemOf('A2').phase, 'grilling', 'its grill goes on; staging judges it after');
   assert.ok(itemOf('A2').unblocked_at);
 });

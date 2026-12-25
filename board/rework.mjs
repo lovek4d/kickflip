@@ -14,7 +14,7 @@ import { reopenCardTicket } from './task-ticket.mjs';
 import { boardWorktree, branchWorktree, builderRepo, removeClosedWorktree } from './worktree.mjs';
 
 // The fields restartBuild's move changes, which a start that refuses puts back.
-const MOVED = ['lane', 'lane_at', 'phase', 'todo_phase', 'reopened_at', 'last_reopened_at', 'closed_at', 'owner_closed', 'waits_on_owner', 'reworks', 'rework_run', 'pushed', 'merge_ready', 'nothing_landed_at', 'land', 'past_lands', 'prs', 'closed_prs'];
+const MOVED = ['lane', 'lane_at', 'phase', 'todo_phase', 'reopened_at', 'last_reopened_at', 'closed_at', 'closed', 'waits_on_owner', 'reworks', 'rework_run', 'pushed', 'merge_ready', 'nothing_landed_at', 'land', 'past_lands', 'prs', 'closed_prs'];
 
 // Why a task goes back after its build was over, as its move line says it.
 const ASKED = 'its check failed or more was asked';

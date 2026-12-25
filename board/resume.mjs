@@ -9,6 +9,7 @@ import { blockWordsOf } from './domain.mjs';
 import { builds, buildsCard } from './agent-kinds.mjs';
 import { BoardError, fail, needSite, optional, text } from './checks.mjs';
 import { appendStatus, cardName, loadToChange, moveCard, parseKey, shownCard } from './cards.mjs';
+import { closedByOwner } from './close-cause.mjs';
 import { earlierRun, endEarlierRun } from './earlier-run.mjs';
 import { refuseNoStart } from './go-ahead.mjs';
 import { runningLand } from './land-marker.mjs';
@@ -219,7 +220,7 @@ export async function resumeWaiting(site, io, pass) {
 async function resumeWaited(site, key, item, io, pass) {
   const { said, failed } = item.resume_waits;
   const log = (result, reason) => io.log({ call: 'builder-resume', key, result, reason, inputs: { said } });
-  if (item.lane === 'todo' || (item.owner_closed && String(item.closed_at) > said.at(-1).at)) {
+  if (item.lane === 'todo' || (closedByOwner(item) && item.closed.at > said.at(-1).at)) {
     await takeOff(site, key, said.at(-1).at);
     return log('dropped', 'Its task closed or went back to Todo while the words waited.');
   }

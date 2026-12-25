@@ -1,16 +1,16 @@
-// A ticket closes only when every card sharing it is done, on any board the hub lists, and never on a PR closed
-// unmerged: the board's close path leaves it open otherwise (board/shared-ticket.mjs sharedOpen), where the hub's poll
-// already waits for every card.
+// A ticket closes only when every card sharing it is done, on any board the hub lists: the board's close path leaves it
+// open otherwise (board/shared-ticket.mjs sharedOpen), where the hub's poll already waits for every card.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ticketCli, closeCard, site, at, write, read, lines } from './board-fixture.mjs';
+import { waitForDone } from './close.mjs';
+import { ticketCli, closeTask, site, at, write, read, lines } from './board-fixture.mjs';
 import { issueEditRun, issueEdits } from '../shared/fake-gh.mjs';
 
 test('a done card leaves a ticket another open card shares, and the last card to finish closes it', async (t) => {
   const { saveBoardSettings, out, gh, ghAnswers, cli } = await ticketCli(t);
   const close = async (id, text) => {
     const run = async (cmd, argv) => { gh.push(argv); return issueEditRun(argv) ?? { status: 0, stdout: argv[0] === 'api' ? 'love\n' : argv[1] === 'view' ? JSON.stringify(ghAnswers.view) : '' }; };
-    const r = await closeCard('audit', `audit/${id}`, { text, options: { run } });
+    const r = await closeTask('audit', `audit/${id}`, { text, options: { run } });
     out.push(...r.out.split('\n').filter(Boolean));
     return r.code;
   };
@@ -30,17 +30,19 @@ test('a done card leaves a ticket another open card shares, and the last card to
   assert.equal(out.at(-1), 'Closed o/r#50 on GitHub');
 });
 
-test('a card whose PR closed unmerged leaves its ticket open', async (t) => {
+test("a card whose PR closed unmerged leaves its ticket open while it waits, and the owner's Done closes both", async (t) => {
   const { saveBoardSettings, gh, ghAnswers, cli } = await ticketCli(t);
-  const { setItem } = await import('./cards.mjs');
   await saveBoardSettings(site('audit'), { tickets: { source: 'github' } });
   const waveFile = site('audit', 'data', 'items.json');
   write(waveFile, { ...read(waveFile), repo: 'o/r' });
   ghAnswers.view = { state: 'OPEN', assignees: [{ login: 'love' }] };
   assert.equal(await cli('item', 'add', 'audit/U1', '--phase', 'grilling', '--relate', 'audit/A1', '--title', 'feat: U1', '--ticket', '#51'), 0);
-  await setItem(site('audit'), 'audit/U1', { merged: [], force: true, closing: ['prs-closed', { prs: '#9' }] }, { run: async (cmd, argv) => { gh.push(argv); return { status: 0, stdout: argv[0] === 'api' ? 'love\n' : argv[1] === 'view' ? JSON.stringify(ghAnswers.view) : '' }; } });
-  assert.equal(read(waveFile).items.find((it) => it.id === 'U1').lane, 'done');
-  assert.deepEqual(issueEdits(gh), []);
+  const lane = () => read(waveFile).items.find((it) => it.id === 'U1').lane;
+  await waitForDone(site('audit'), 'audit/U1', ['prs-unmerged', { prs: '#9' }]);
+  assert.deepEqual([lane(), issueEdits(gh)], ['review', []]);
+  const run = async (cmd, argv) => { gh.push(argv); return issueEditRun(argv) ?? { status: 0, stdout: argv[0] === 'api' ? 'love\n' : argv[1] === 'view' ? JSON.stringify(ghAnswers.view) : '' }; };
+  assert.equal((await closeTask('audit', 'audit/U1', { by: 'tap', text: 'Done.', options: { run } })).code, 0);
+  assert.deepEqual([lane(), issueEdits(gh)], ['done', [['close', 51, 'COMPLETED']]]);
 });
 
 test("a Linear ticket two boards' cards share stays open when the first closes, and the last card on any board closes it", async (t) => {
@@ -57,7 +59,7 @@ test("a Linear ticket two boards' cards share stays open when the first closes, 
   const entry = (route) => ({ dir: site(route), port: 1, cmd: ['node', '/x/board/server.mjs'] });
   write(at('kickflip', 'manifest.json'), { sites: { audit: entry('audit'), beta: entry('beta'), gamma: entry('gamma') } });
   world.issues['ENG-60'] = { team: 'ENG', assignee: world.viewer.id, state: 's-rev' };
-  const close = async (route, id) => assert.equal((await closeCard(route, `${route}/${id}`, { text: 'Done.', options: { linearFetch: linear.fetch } })).code, 0);
+  const close = async (route, id) => assert.equal((await closeTask(route, `${route}/${id}`, { text: 'Done.', options: { linearFetch: linear.fetch } })).code, 0);
   await close('audit', 'L1');
   assert.equal(world.issues['ENG-60'].state, 's-rev', "beta's open card keeps the ticket");
   await close('beta', 'L2');

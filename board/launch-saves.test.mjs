@@ -159,7 +159,7 @@ const asked = () => read(at('waves', 'w', 'wave.json')).items.filter((i) => i.fr
 const ENDS = { pass: passing, fail: (during) => ({ runTests: async () => { await during(); return failing().runTests(); } }), "fail on main's own failure": (during) => failingOnMain(['scan.test.mjs'], { same: false, during }) };
 // How the task loses its land meanwhile, and what its thread then says.
 const CANCELS = {
-  'closed': { cancel: () => editItem(orch(), 'w/A1', (item) => { placeIn(item, 'done'); dropLand(item); }), says: 'Not landed: the task was closed while its build landed' },
+  'closed': { cancel: () => editItem(orch(), 'w/A1', (item) => { placeIn(item, 'done', undefined, undefined, 'tap'); dropLand(item); }), says: 'Not landed: the task was closed while its build landed' },
   'sent back to Todo': { cancel: () => editItem(orch(), 'w/A1', (item) => { placeIn(item, 'todo'); dropLand(item); }), says: 'Not landed: the task was sent back while its build landed' },
   'sent back to its builder': { cancel: () => endLand(orch(), 'w/A1'), says: 'Not landed: the task was sent back while its build landed' },
   'stopped': { cancel: () => landTo(orch(), 'w/A1', 'failed', { reason: 'its land was stopped' }), says: 'Not landed: the task was stopped while its build landed' },
@@ -304,7 +304,7 @@ test("a rebase run's tests end once its task closes, and its record keeps no fai
   t.mock.method(console, 'log', () => {});
   const refused = assert.rejects(testHandBack(orch(), 'w/A1'), { message: /^not pushed: .* was closed, sent back or stopped while its build was tested$/, cancelled: 'closed' });
   const script = (await written(pids)).split(' ').map(Number);
-  await editItem(orch(), 'w/A1', (item) => { placeIn(item, 'done'); });
+  await editItem(orch(), 'w/A1', (item) => { placeIn(item, 'done', undefined, undefined, 'tap'); });
   await Promise.all([refused, ended(script)]);
   assert.equal((await readRecord(agent('A1'))).failing, undefined);
 });

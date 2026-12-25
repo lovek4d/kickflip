@@ -1,10 +1,10 @@
 {
   "board/asks.mjs": 51154,
-  "board/cards.mjs": 126314,
-  "board/domain.mjs": 154468,
+  "board/cards.mjs": 126149,
+  "board/domain.mjs": 154384,
   "board/public/view-settings.js": 50216,
   "board/questions.mjs": 58906,
-  "board/runs.mjs": 108032,
+  "board/runs.mjs": 108030,
   "board/server.mjs": 127745,
   "hub/hub.mjs": 125243,
   "hub/try.mjs": 54944

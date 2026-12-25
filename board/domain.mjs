@@ -21,7 +21,7 @@ import { cardPRs, ghOf, hasPR, leastReady, prComments, prKeyOf, prURL } from '..
 import { backInTodo, CONVERSATION, laneOf } from './lane-of.mjs';
 import { checkWords, parseCheck } from '../shared/owner-check.mjs';
 import { buildNameOf, buildScriptOf } from './build-script.mjs';
-import { HUB, HUB_LINES, WAIT_LINES, hubLineOf, oneLineOf, timeWords, timedUntil, waitsOver } from './hub-lines.mjs';
+import { HUB, HUB_LINES, WAIT_LINES, hubLineOf, oneLineOf, timeWords, timedUntil } from './hub-lines.mjs';
 import { providerOf } from '../shared/run-log.mjs';
 import { bumpedFirst } from '../shared/turns.mjs';
 import { NOT_THE_OWNER, OUTSIDE, TRIAGING, askedBy, fromPerson, intakeFrom, outsideOf } from './ask-from.mjs';
@@ -43,8 +43,9 @@ import { agentsOf } from './card-agents.mjs';
 import { isRequest, planningOf } from './planner-requests.mjs';
 import { startOf } from './ask-start.mjs';
 import { checkingSince, closedAt, handedBackAt, landRests, landRound, newestBuild, unverifiedCalls } from './land-records.mjs';
+import { closedByOwner } from './close-cause.mjs';
 import { openLand, readLand } from './land-state.mjs';
-import { atLastPlace, byTime, isMove, landingOf } from './landing-line.mjs';
+import { atLastPlace, byTime, isMove, landingOf, waitsOver } from './landing-line.mjs';
 import { LAND_HOLDS, landWait, shownLand } from './land-step.mjs';
 import { reviewed, mergeOwed, stepsOwed, mergeAnywayOf } from './merge-wait.mjs';
 import { fixesDue, redOf } from './ci-fix.mjs';
@@ -185,7 +186,7 @@ export const nextLeft = (item) => (item.lane === 'done' && item.next && item.nex
 // The board's lines of a land still under way, which leave the card merging.
 const STILL_MERGING = [...WAIT_LINES, 'lander-handoff', 'tests-normal', 'tests-leave'];
 function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder, quiet, reachedPhase, agents, allRuns, worktree, landing, eta, thread, events, scriptEvents, working, said, slackWords, askedAt, prSlack, reviewers, extras, now, bumpedAt, holdAsk, closedAt, autoMerge, skipDraft, tickets, landers, landHeld, landSkips, landSession, plannerQueued }) {
-  // A wait line whose wait is over no longer shows in the merging Next (hub-lines.mjs waitsOver).
+  // A wait line whose wait is over no longer shows in the merging Next (landing-line.mjs waitsOver).
   const waitsEnded = waitsOver(thread);
   // An archived PR the board no longer reads the hub's check for draws what it kept (cards.mjs keptPRs). A hub record
   // read without its url (a Done card's PR) keeps the one its repo and number give.
@@ -202,14 +203,12 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
   const closed = [it.closed_at, ...prs.flatMap((p) => [p.merged_at, p.gh?.mergedAt])].filter(Boolean).map(String).sort().pop() || null;
   // Only a reopen takes a Done card, or one whose PR merged, out of Done: a message or question on it stays
   // there for the orchestrator to answer. A reopened card stays open until it moves to Done again
-  // (docs/adr/2026-11-18-2359-a-done-card-stays-done-when-commented-and-only-reopen-moves-it-back.md). A card that
-  // never landed, every PR closed unmerged, doesn't reopen
-  // (docs/adr/2026-11-07-1400-a-card-stores-its-lane-and-facts-replace-statuses.md).
+  // (docs/adr/2026-11-18-2359-a-done-card-stays-done-when-commented-and-only-reopen-moves-it-back.md).
   const doneAt = String(closed || '');
   const neverLanded = views.length > 0 && views.every((v) => v.status === PR_STATE.closed);
-  const reopenedAt = it.reopened_at && !neverLanded ? it.reopened_at : undefined;
-  // docs/adr/2026-12-05-1500-a-verified-build-with-nothing-to-land-waits-for-your-done.md: a card whose verified build
-  // landed nothing waits as a reopened card does, though unlike one it hasn't finished for the cards waiting on it.
+  const reopenedAt = it.reopened_at;
+  // docs/adr/2026-12-05-1500-a-verified-build-with-nothing-to-land-waits-for-your-done.md: a card whose work landed
+  // nothing (close.mjs waitForDone) waits as a reopened one does, but hasn't finished for the cards waiting on it.
   const reopenAt = reopenedAt || it.nothing_landed_at;
   // docs/adr/2026-11-04-0158-a-card-whose-code-landed-stays-in-review-while-an-owner-step-remains.md: the owner step
   // holds a card whose code landed (Done, or its PR merged) in In Review until the owner's Done.
@@ -235,7 +234,7 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
   const heard = thread.filter(countsUnread);
   const othersAt = [...heard.map((m) => m.ts), ...events.map((e) => e.reply?.at)].filter(Boolean).sort();
   // A branch pushed to a plain git remote, which has no PR (docs/adr/2026-11-02-1850-a-board-can-work-on-any-git-remote.md).
-  const pushed = !hasPR(it) && it.pushed?.branch ? { branch: it.pushed.branch, at: it.pushed.at || null, host: remote?.host || null } : null;
+  const pushed = !hasPR(it) && it.pushed?.branch && !it.nothing_landed_at ? { branch: it.pushed.branch, at: it.pushed.at || null, host: remote?.host || null } : null;
   // A verified branch waiting for the owner's Merge (docs/adr/2026-11-04-2100-a-land-waits-for-your-merge.md).
   const mergeReady = !hasPR(it) && it.merge_ready?.branch ? { branch: it.merge_ready.branch, at: it.merge_ready.at || null, base } : null;
   // docs/adr/2026-11-06-0200-the-board-rebases-a-conflicting-pr-with-a-headless-run.md: the run the server started
@@ -263,7 +262,7 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
   const offeredAt = [closeMarked && it.waits_on_owner.at, stepWaits ? [closed, leftNext && it.next_at] : release ? it.release.since : reopenAt].flat().filter(Boolean).map(String).sort().pop() || '';
   const doneTaken = [...said.map((m) => m.ts), ...askedAt, ...thread.filter((m) => m.script || m.line === 'merge-refused').map((m) => m.ts)].some((t) => String(t) > offeredAt);
   // A reopened card Claude has answered waits on the owner's Done.
-  const awaitsDone = stepWaits || release?.state === 'published' || (!doneTaken && Boolean(reopenAt) && lane === 'progress' && !waitsOn && !redReady && !ownerPending && !followUp);
+  const awaitsDone = stepWaits || release?.state === 'published' || (neverLanded && lane === 'review' && !reopenAt) || (!doneTaken && Boolean(reopenAt) && lane === 'progress' && !waitsOn && !redReady && !ownerPending && !followUp);
   if (awaitsDone) waitsOn = 'owner';
   // docs/adr/2026-11-09-1804-in-progress-means-a-builder-runs.md: In Progress is a builder running on the card. A ready
   // PR gone red, and a reopened card nothing has built since its reopening, the owner's reply unanswered or a follow-up
@@ -354,7 +353,7 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
     stagedAt: lane === 'todo' && it.phase === 'staging' ? it.staged_at || null : null,
     // When a ready Todo card was last readied, from which it waits on the pull (busyHolds).
     readiedAt: lane === 'todo' && it.phase === 'ready' ? it.ready_at || null : null,
-    deps: it.deps || [], depsEnded: it.deps_ended || {}, blockedUntil: until ? timeWords(until) : it.blocked_until || null, blockedUntilAt: until, blockedUntilSetAt: it.blocked_until_at, blockReason: it.block_reason || null, ownerBlock, risk: it.risk || null, tags: it.tags || [], remindWhen: it.remind_when || null, bell: Boolean(it.bell), bellSummary: it.bell_summary || null, ownerClosed: Boolean(it.owner_closed), bumpable, bumpedAt: bumpable && bumpStands ? bumpedAt : null,
+    deps: it.deps || [], depsEnded: it.deps_ended || {}, blockedUntil: until ? timeWords(until) : it.blocked_until || null, blockedUntilAt: until, blockedUntilSetAt: it.blocked_until_at, blockReason: it.block_reason || null, ownerBlock, risk: it.risk || null, tags: it.tags || [], remindWhen: it.remind_when || null, bell: Boolean(it.bell), bellSummary: it.bell_summary || null, ownerClosed: closedByOwner(it), bumpable, bumpedAt: bumpable && bumpStands ? bumpedAt : null,
     holdable: lane !== 'done', hasNotes: Boolean(it.plan || String(it.notes || '').trim()),
     finishable: lane !== 'done',
     merging, mergeAnyway: mergeAnywayOf(thread, views), refusal, refusedAt, refusedWhy: refusal && newest.detail, manualSteps: it.manual_steps || [], fromAsk: it.from_ask || null, goAhead: it.go_ahead, unfiled: Boolean(it.unfiled), filedHeld: Boolean(it.filed_held), next: changing || lane === 'done' || waitsOn === 'checking' ? null : idle && ownerPending ? REPLY_WAITS : red ? red.next : rebasedNext || reviewNext || it.next || draftNext || null,

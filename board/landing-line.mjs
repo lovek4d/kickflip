@@ -1,7 +1,8 @@
 // docs/adr/2026-11-19-0559-a-landing-cards-live-line-says-what-its-land-waits-on.md
 // What a running build's land is doing, as its card's live line reads it (domain.mjs builderOf).
-import { HUB, WAIT_LINES, hubLine, waitsOver } from './hub-lines.mjs';
+import { HUB, WAIT_LINES, hubLine } from './hub-lines.mjs';
 import { retestWords } from './land-state.mjs';
+import { pidAlive } from '../shared/process-tree.mjs';
 import { withRefs } from '../shared/refs.mjs';
 
 const LAND_WAITS = {
@@ -10,6 +11,15 @@ const LAND_WAITS = {
   'tests-past-limit': (m) => ['Testing', m.text],
 };
 export const byTime =(a, b) => String(a.ts).localeCompare(String(b.ts));
+// thread is a card's lines as cards.mjs readThreadLog reads them, a wait line whose land recorded its end marked over.
+// → the ts of the wait lines whose wait is over, by that mark or by the land's process gone.
+export const waitsOver = (thread) => new Set(thread.filter((m) => m.kind === HUB && WAIT_LINES.includes(m.line) && (m.over || !pidAlive(m.pid))).map((m) => m.ts));
+// Whether a land's test wait on thread, a card's stored lines, is a retry: the newest test result there
+// (run-lines.mjs testReport's {test: 'end', failed}) is a land's, and it failed.
+export function landRetry(thread) {
+  const end = thread.filter((m) => m.kind === 'status' && m.test === 'end').sort(byTime).pop();
+  return end?.phase === 'landing' && end.failed > 0;
+}
 // Whether m is a move of a land's test wait: a live status line holding its new place (finish.mjs waitLines). It counts
 // only while that wait is open, through atLastPlace.
 export const isMove = (m) => Boolean(m.live && m.waitFor);

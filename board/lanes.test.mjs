@@ -1,7 +1,7 @@
 // docs/adr/2026-11-07-1400-a-card-stores-its-lane-and-facts-replace-statuses.md
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { at, site, write, read, lines, board, wave, launched, readied, closeCard } from './board-fixture.mjs';
+import { at, site, write, read, lines, board, wave, launched, readied, closeTask } from './board-fixture.mjs';
 import { moveCard } from './store.mjs';
 import { buildBoard, movesOf } from './domain.mjs';
 import { withFileLock } from '../hub/locks.mjs';
@@ -17,7 +17,7 @@ test('item set refuses --status and --clear-status, and a close puts the card in
     assert.equal(r.code, 1);
     assert.match(r.err, /--(clear-)?status (and --clear-status )?(is|are) gone: .* A task ends with reply --close, which waits for the owner's Done/);
   }
-  const r = await closeCard('audit', 'audit/A1', { text: 'Dropped: superseded by A2.' });
+  const r = await closeTask('audit', 'audit/A1', { text: 'Dropped: superseded by A2.' });
   assert.equal(r.code, 0, r.err);
   const item = auditItem();
   assert.equal(item.lane, 'done');
@@ -49,16 +49,17 @@ test("moveCard places a card silently the first time, writes a move line after, 
   assert.deepEqual(moveLines('A1'), []);
   assert.equal(await moveCard(dir, 'audit/A1', 'todo', 'again'), null);
   assert.equal(await moveCard(dir, 'audit/A1', 'review', 'it waits on review'), 'Moved to In Review: it waits on review');
-  await moveCard(dir, 'audit/A1', 'done', 'its PR merged');
+  await assert.rejects(moveCard(dir, 'audit/A1', 'done', 'its PR merged'), /a close names what closes the task/);
+  assert.equal((await closeTask('audit', 'audit/A1', { by: 'merge', text: 'Merged.' })).code, 0);
   const closed = auditItem();
   assert.equal(closed.closed_at, closed.lane_at);
   await moveCard(dir, 'audit/A1', 'progress', 'a message or question reopened it');
   const reopened = auditItem();
   assert.equal(reopened.reopened_at, reopened.lane_at);
   assert.equal(reopened.closed_at, closed.closed_at);
-  await moveCard(dir, 'audit/A1', 'done', 'the owner tapped Done');
+  assert.equal((await closeTask('audit', 'audit/A1', { by: 'tap', text: 'Done.' })).code, 0);
   assert.equal(auditItem().reopened_at, undefined);
-  assert.deepEqual(moveLines('A1'), ['Moved to In Review: it waits on review', 'Moved to Done: its PR merged', 'Moved to In Progress: a message or question reopened it', 'Moved to Done: the owner tapped Done']);
+  assert.deepEqual(moveLines('A1'), ['Moved to In Review: it waits on review', 'Moved to In Progress: a message or question reopened it']);
   await assert.rejects(moveCard(dir, 'audit/A1', 'stale', 'x'), /no lane "stale"/);
 });
 

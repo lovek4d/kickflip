@@ -6,7 +6,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { recordOwnerTap, setItem } from './cards.mjs';
+import { recordOwnerTap } from './cards.mjs';
+import { closeCard } from './close.mjs';
 import { runTicketRetries } from '../hub/ticket-retry.mjs';
 import { issueEdit, issueEditRun } from '../shared/fake-gh.mjs';
 import { unreadable } from '../shared/test-helpers.mjs';
@@ -43,7 +44,7 @@ function board(items, { close = false } = {}) {
   return {
     site, data, gh, edits, item, settings,
     texts: (id) => thread(id).filter((m) => m.line || m.kind === 'move').map((m) => m.line ?? m.text),
-    close: (id) => setItem(site, `t/${id}`, { done: true, force: true, text: 'Landed.' }, { run }),
+    close: (id) => closeCard(site, `t/${id}`, 'land', { text: 'Landed.' }, { run }),
     check: async () => { const failed = []; await runTicketRetries([{ dir: site, route: 'shop', files: [] }], failed, { run }); return failed; },
   };
 }

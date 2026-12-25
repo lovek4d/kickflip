@@ -1,5 +1,7 @@
 # A board can work on any git remote
 
+Amended by [every close goes through one place, which stores why](2026-12-25-2330-every-close-goes-through-one-place-which-stores-why.md): a card whose branch is gone from the remote and isn't in the board's branch waits In Review for the owner's Done.
+
 The owner asked on hub/INT-188 for a pasted git link to make a board, even for a repo gh can't see, and settled the shape on hub/INT-189: plain git only, a finished card pushes its branch and is Done once that branch is merged, and the open card says where it went (take A of `remote-card`). This amends [a pasted GitHub link picks any reachable repo](2026-11-01-1307-a-pasted-github-link-picks-any-reachable-repo.md), which refused other hosts, and [the hub trusts the clones it makes](2026-11-02-1549-the-hub-trusts-the-clones-it-makes.md)'s clone shape.
 
 - **Identity.** A board on another host stores `remote: <link>` in the manifest and no `github`. A GitHub link still makes a `github` board. The link is `https://host/path`, `ssh://[user@]host[:port]/path` or `user@host:path`, nested groups allowed; a password or token in it, a query, a local path, `file://`, a github.com host and a host without a dot are refused (`remoteFromInput` in `hub/repos.mjs`). A host without a dot is refused so that a clone folder never looks like a GitHub owner's.

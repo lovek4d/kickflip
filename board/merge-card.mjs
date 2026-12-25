@@ -18,7 +18,9 @@ import { boardRepoOf } from './settings.mjs';
 import { ownerWords } from './owner-words.mjs';
 import { onlyRebased } from './runs.mjs';
 import { BoardError, fail, needSite, text } from './checks.mjs';
-import { appendCommand, appendMessage, appendStatus, commitRefs, loadToChange, prsInputs, readThreadLog, setItem, shownCard, threadFile } from './cards.mjs';
+import { appendCommand, appendMessage, appendStatus, commitRefs, loadToChange, prsInputs, readThreadLog, shownCard, threadFile } from './cards.mjs';
+import { closeCard } from './close.mjs';
+import { mergedBefore } from './close-cause.mjs';
 
 // The reasons a merge leaves to the owner's judgment, in the owner's words on a tap's refusal.
 const AFTER_APPROVAL = 'commits after the approval';
@@ -128,7 +130,7 @@ async function settleMerge(site, key, now) {
   let states;
   try { states = (await Promise.all(prs.map((p) => fetchPR({ repo: p.repo, pr: p.number, since: undefined, comments: false })))).map(({ view }) => view); } catch { return; }
   if (allLanded(states)) {
-    if (await endMerge(site, key)) await setItem(site, key, { merged: mergedOf(prs, states) });
+    if (await endMerge(site, key)) await closeCard(site, key, 'merge', { merged: mergedOf(prs, states) });
     return;
   }
   const { at, failed } = item.merging ?? {};
@@ -177,7 +179,8 @@ async function runMerge(site, key, { afterApproval, confirmed, tapped, anyway } 
   const states = fetched.map(({ view }) => view);
   if (allLanded(states)) {
     const merged = mergedOf(prs, states);
-    return setItem(site, key, { merged, closing: ['already-merged', prsInputs(merged, repo)] });
+    if (!tapped && mergedBefore(item, merged)) notMerged(`${prNames(merged, repo)} merged before ${key} was given it, so the task closes on the owner's Done`);
+    return closeCard(site, key, 'merge', { merged, closing: ['already-merged', prsInputs(merged, repo)] });
   }
   const open = prs.map((p, i) => ({ ...p, ...fetched[i] })).filter(({ view }) => view.state === 'OPEN');
   // docs/adr/2026-11-04-2100-a-land-waits-for-your-merge.md: a card no reviewer is on merges with no approval.
@@ -242,7 +245,7 @@ async function runMerge(site, key, { afterApproval, confirmed, tapped, anyway } 
   // past, and the orchestrator's words on it, when it gave any, its message after.
   const said = [afterApproval !== undefined && `After the approval: ${text(afterApproval, '--after-approval')}`,
     rebasedOnly && `After the approval: only the board's rebase onto ${item.rebased.at(-1).base}.`].filter(Boolean);
-  const set = await setItem(site, key, { merged: done });
+  const set = await closeCard(site, key, 'merge', { merged: done });
   if (steps) await appendStatus(site, key, 'steps-words', { words: steps });
   if (judged.length) await appendStatus(site, key, 'merged-anyway', { why: judged.join('; ') });
   if (said.length) await appendMessage(site, key, { text: said.join(' ') });

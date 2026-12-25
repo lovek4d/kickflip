@@ -22,6 +22,7 @@ import { routeRecord } from '../hub/routes.mjs';
 import { settleConversation, talk } from './lane-of.mjs';
 import { outsideData, readSnapshot, shownEvents } from './snapshot.mjs';
 import { ownerTalk } from './talked.mjs';
+import { storeCloses } from './close-migration.mjs';
 import { storeStarts } from './go-ahead-migration.mjs';
 import { runningLand } from './land-marker.mjs';
 import { waitsToLand } from './land-records.mjs';
@@ -99,6 +100,7 @@ export const MIGRATIONS = [
   { id: 'drop-late-nexts', scope: 'board', run: ({ site }) => dropLateNexts(site) },
   // Again, for the kind skill, a past reader since the step ran first.
   { id: 'skill-to-reader', scope: 'board', run: ({ site }) => toReader(site) },
+  { id: 'closes', scope: 'board', run: ({ site }) => storeCloses(site) },
   { id: 'codex-share-on', scope: 'hub', run: () => codexShareOn() },
   // After stored-state, which stores the onboarding it reads.
   { id: 'no-ticket', scope: 'board', run: ({ site }) => storeNoTicket(site) },

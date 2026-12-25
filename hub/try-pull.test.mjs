@@ -104,7 +104,7 @@ test("a merge's Main refresh covers only its board and runs after a tick already
   assert.equal(mostInFlight, 1);
 });
 
-test('on a plain git remote board the poll moves a pushed card to Done once its branch is merged or gone from the remote, and leaves an unmerged one In Review', async () => {
+test('on a plain git remote board the poll moves a pushed card to Done once its branch is merged, and leaves one unmerged, gone from the remote or never there In Review', async () => {
   const remote = path.join(site, 'remote.git');
   git(repo, 'clone', '--quiet', '--bare', repo, remote);
   git(repo, 'remote', 'set-url', 'origin', remote);
@@ -115,17 +115,23 @@ test('on a plain git remote board the poll moves a pushed card to Done once its 
   git(repo, 'merge', '--quiet', '--no-ff', '-m', 'merge', 'merged-one');
   git(repo, 'push', '--quiet', 'origin', 'main', ':merged-one', ':dropped-one');
   const pushed = (b) => ({ branch: b, at: '2026-11-02T10:00:00Z' });
-  write(path.join(site, 'data', 'items.json'), { items: [{ id: 'A1', lane: 'review', pushed: pushed('merged-one') }, { id: 'A2', lane: 'review', pushed: pushed('open-one') }, { id: 'A3', lane: 'review', pushed: pushed('dropped-one') }] });
+  write(path.join(site, 'data', 'items.json'), { items: [{ id: 'A1', lane: 'review', pushed: pushed('merged-one') }, { id: 'A2', lane: 'review', pushed: pushed('open-one') }, { id: 'A3', lane: 'review', pushed: pushed('dropped-one') }, { id: 'A4', lane: 'review', pushed: pushed('never-there') }] });
   delete manifest.sites.orch.github;
   manifest.sites.orch.remote = 'git@gitlab.example.com:acme/project.git';
   await fetchTryBranches({ manifest, log() {} });
-  assert.deepEqual(read(path.join(site, 'data', 'items.json')).items.map((it) => it.lane), ['done', 'review', 'done']);
+  const items = () => read(path.join(site, 'data', 'items.json')).items;
+  assert.deepEqual(items().map((it) => [it.lane, it.closed?.by]), [['done', 'merge'], ['review', undefined], ['review', undefined], ['review', undefined]]);
   assert.equal(thread().at(-1).text, 'merged-one is merged into main on gitlab.example.com, so this task is Done');
-  assert.equal(fs.readFileSync(path.join(site, 'data', 'threads', 'w__A3.jsonl'), 'utf8').includes('dropped-one is gone from gitlab.example.com, so this task is Done'), true);
+  const waits = (id, branch) => assert.deepEqual(fs.readFileSync(path.join(site, 'data', 'threads', `w__${id}.jsonl`), 'utf8').trim().split('\n').map((l) => JSON.parse(l).text),
+    [`${branch} is gone from gitlab.example.com and isn't in main, so this task waits for your Done`]);
+  waits('A3', 'dropped-one');
+  waits('A4', 'never-there');
   git(repo, 'merge', '--quiet', '--no-ff', '-m', 'merge', 'open-one');
-  git(repo, 'push', '--quiet', 'origin', 'main');
+  git(repo, 'merge', '--quiet', '--no-ff', '-m', 'merge', 'dropped-one');
+  git(repo, 'push', '--quiet', 'origin', 'main', 'dropped-one');
   await fetchTryBranches({ manifest, log() {} });
-  assert.equal(read(path.join(site, 'data', 'items.json')).items[1].lane, 'done');
+  assert.deepEqual(items().map((it) => it.lane), ['done', 'done', 'done', 'review'], 'a branch found merged later still closes its task');
+  waits('A4', 'never-there');
 });
 
 // A local board whose folder's origin is a bare repo here, with a second clone that pushes to it. → push(file) commits

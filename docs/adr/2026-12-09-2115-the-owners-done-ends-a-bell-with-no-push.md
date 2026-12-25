@@ -1,5 +1,7 @@
 # The owner's Done ends a bell with no push
 
+Amended by [every close goes through one place, which stores why](2026-12-25-2330-every-close-goes-through-one-place-which-stores-why.md): `owner_closed` is now the stored cause `tap`.
+
 Superseded by [a bell pushes every change on its task, and little else pushes](2026-12-20-2050-a-bell-pushes-every-change-on-its-task-and-little-else-pushes.md), which keeps this rule.
 
 [A bell on a card pushes at every stage of its task](2026-11-26-2300-a-bell-on-a-card-pushes-at-every-stage-of-its-task.md)

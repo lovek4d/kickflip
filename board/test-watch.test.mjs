@@ -10,7 +10,7 @@ import { manualClock } from './manual-clock.mjs';
 import { ANSWER_MS, LOOK_MS, stopTests, withinLimit } from './test-watch.mjs';
 import { limitOf, pastLimitWaits, pastRunsOf } from './test-limits.mjs';
 import { readThreadLog, threadFile } from './cards.mjs';
-import { waitsOver } from './hub-lines.mjs';
+import { waitsOver } from './landing-line.mjs';
 import { passTests } from './test-runs.mjs';
 
 const MINUTE = 60_000;

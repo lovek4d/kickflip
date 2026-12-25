@@ -8,6 +8,9 @@ Amended by [a reopened task whose work restarts goes straight to In Progress](20
 Amended by [builder resume takes any task In Review or Done back](2026-12-25-0245-builder-resume-takes-any-task-in-review-or-done-back.md):
 it no longer refuses a build that landed, or whose worktree is gone, and one that is landing keeps the words.
 
+Amended by [every close goes through one place, which stores why](2026-12-25-2330-every-close-goes-through-one-place-which-stores-why.md):
+`item reopen` takes back a task whose every PR closed unmerged.
+
 Amends:
 
 - [the board CLI is one allowed command](2026-12-05-0040-the-board-cli-is-one-allowed-command.md), which allowed the

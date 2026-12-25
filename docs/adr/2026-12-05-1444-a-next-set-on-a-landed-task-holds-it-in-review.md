@@ -1,5 +1,7 @@
 # A Next set on a landed task holds it In Review
 
+Amended by [every close goes through one place, which stores why](2026-12-25-2330-every-close-goes-through-one-place-which-stores-why.md): `owner_closed` is now the stored cause `tap`.
+
 A card whose code landed went to Done with work still owed on it. Owner: "Maybe a convenient rule is any next remaining holds an in review out of done?" [An owner step](2026-11-04-0158-a-card-whose-code-landed-stays-in-review-while-an-owner-step-remains.md) already held such a card; a Next didn't. Asked what else should, the owner chose "Its Next line too".
 
 - **A close clears the Next.** A Next is set all through a build ("waits on review"), so one from before the land can't mean something is left, or every card would be held. The move to Done drops it.
