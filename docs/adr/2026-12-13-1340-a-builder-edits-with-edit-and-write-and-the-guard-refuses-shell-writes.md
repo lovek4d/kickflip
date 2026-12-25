@@ -4,7 +4,7 @@ Nearly every auto-mode denial from 12/10 to 12/13 was "Undermining Oversight", a
 
 Nothing in kickflip suggested shell edits: auto mode's own instructions allow small changes with `sed`, heredocs or scripts, and a move of code between files is tedious by hand. So the default is set and enforced.
 
-- **The briefs say it.** A build, lander and rebase brief: change files only with Edit and Write, and on a refusal or a denial redo the step with them. A call goes to the orchestrator only when no allowed route exists.
+- **The briefs say it.** A build, lander and rebase brief: change files with Edit and Write, git as usual, and redo an edit auto mode denied with them. The guard's refusal says the rest ([A builder's brief leaves out what is enforced](2026-12-24-1757-a-builders-brief-leaves-out-what-is-enforced.md)).
 - **The worktree guard refuses a shell write** (`board/builder-shell-writes.mjs`, from the hook of [A builder's push and git outside its worktree are refused](2026-12-12-2215-a-builders-push-and-git-outside-its-worktree-are-refused.md)): `echo`, `printf`, or a heredoc or herestring `cat` copies, written to any file; any output redirected into the worktree; `sd`, `sed -i`, `perl -i`, `patch`; `tee`, `cp`, `mv` or `install` into the worktree; and a python or node script on the command line or on stdin that writes. Output captured to a file outside the worktree, such as a log, passes, as do `git mv` and reads.
 - **That refusal is no denied action.** A hook's deny is instant, and the builder redoes the step, so nothing goes on the thread. The git refusals are still recorded.
 - **The skill says the same** for the orchestrator's own edits, and a builder's denied edit is resumed, not offered to the owner as a Run card.

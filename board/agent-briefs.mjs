@@ -18,8 +18,10 @@ export const SUMMARY_HINT = 'what you built, in a few plain sentences: what chan
 // A progress line's text, as each brief asks for it.
 const PLAIN = `<plain, ${LINE_WORDS}>`;
 // docs/adr/2026-12-13-1340-a-builder-edits-with-edit-and-write-and-the-guard-refuses-shell-writes.md: said in each brief
-// whose run has the worktree's allow rules and guard.
-const EDITS = 'Change files only with the Edit and Write tools (apply_patch in Codex), which your worktree allows: never with python, node, sd, cat, tee, cp or mv in the shell, and stage no script in /tmp; to move code between files, Read it, then Write or Edit each. The shell guard refuses such a write. On that refusal, or an auto mode denial, redo the step with Edit or Write. Record a call only when no allowed route exists, and say which step.';
+// whose run has the worktree's allow rules and guard. Those briefs leave out what a guard or a command's refusal says as
+// it matters, a push among it (docs/adr/2026-12-24-1757-a-builders-brief-leaves-out-what-is-enforced.md). Auto mode's own
+// denial tells a session to stop and ask, so the redo is said here.
+const EDITS = 'Change files with Edit and Write (apply_patch in Codex), not a shell script; git works as usual. If auto mode denies an edit, redo it with Edit or Write.';
 const rebase = (base) => `git -c core.commentChar=';' rebase ${base}`;
 // docs/adr/2026-11-09-1100-the-board-owns-a-cards-notes-file.md: the board writes every card's notes; an agent hands it
 // a draft.
@@ -50,7 +52,7 @@ const threadLine = (c, key) => `The task's thread is the owner's record: ${threa
 // [Only the board's land pass starts a land](../docs/adr/2026-12-21-2345-only-the-boards-land-pass-starts-a-land.md):
 // a fix run's done (fix) pushes to its open PR.
 const finishSteps = (c, { key, worktree, base, fix = null }) => [
-  ...(fix ? [] : [`- With no unverified calls, done leaves the build ready to land and returns; stop there. The board lands it: it rebases onto ${base} once, runs the tests the change affects once, fast-forwards ${base} and closes the task (on a board with pull requests it pushes the branch and opens a draft PR instead, titled by ${c.flag('builder done', 'title', '<type>(<scope>): <what the PR does>')}, a Conventional subject of at most 100 characters written from the whole diff, else the task's title; with Auto merge off the task waits for the owner's Merge).`]),
+  ...(fix ? [] : [`- With no unverified calls, done leaves the build ready to land and returns; stop there. The board lands it: it rebases onto ${base} once, runs the tests the change affects once, fast-forwards ${base} and closes the task (on a board with pull requests it pushes the branch and opens a draft PR instead, titled by ${c.flag('builder done', 'title', '<type>(<scope>): <what the PR does>')}, written from the whole diff, else the task's title; with Auto merge off the task waits for the owner's Merge).`]),
   `- ${fix ? 'On a conflict' : 'A refused land resumes you with why. On a conflict'}, run \`${rebase(base)}\` in ${worktree}, resolve each conflict keeping both sides' intent, continue with \`git -c core.commentChar=';' rebase --continue\`, and run done again.`,
   '- On failing tests, fix them, commit, and run done again.',
   `- Finishing never goes to the orchestrator. If done refuses for a reason you can't fix, record it with ${c.call('builder call', { key, text: '<why>' })} and run done again: with the call it hands the task back.`,
@@ -91,7 +93,7 @@ export function builderBrief({ route, tools, key, ref, ticket = null, title, not
   const done = c.named('builder done');
   const doneFlag = (name, value) => c.flag('builder done', name, value);
   return [
-    `You are the headless builder for task ${ref} (${key}, "${title}") on the kickflip board /${route}. The board launched you; nobody watches this session, so never wait on a person. Work only in ${worktree}. Never restart the hub or a board server, and never push.`,
+    `You are the headless builder for task ${ref} (${key}, "${title}") on the kickflip board /${route}. The board launched you; nobody watches this session, so never wait on a person. Work only in ${worktree}. Never restart the hub or a board server.`,
     '',
     ...(fix ? [
       `This run fixes red CI. The task's PR #${fix.pr} is open and failing ${fix.failing.length ? `the check${fix.failing.length === 1 ? '' : 's'} ${fix.failing.join(', ')}` : 'a check'}: your Next is to make it pass. Read the failing run's log (\`gh pr checks ${fix.pr}\`, then \`gh run view <run id> --log-failed\`), reproduce the failure locally where you can, and fix its cause on the PR's branch in ${worktree}. A failure the change didn't cause (a flake, an outage, main's own broken test) is not yours to fix: record it with ${c.call('builder call', { key, text: '<why>', kind: 'not-caused', check: "<check's exact name>" })}, naming each check in ${c.flag('builder call', 'check')}, and finish. ${done} pushes your commits to the PR's branch and opens no new PR.`,
@@ -111,7 +113,7 @@ export function builderBrief({ route, tools, key, ref, ticket = null, title, not
     notes ? `Spec: the task's notes, ${notes}, all sections, where later sections override earlier ones.` : `The task has no notes file: build from its title, and record what you had to decide as calls.`,
     ...(rework ? [`This task was Done and is reopened for more work, on a new branch from ${base}: its earlier build is in ${base} already, so change only what these words ask, reading them with the notes: ${rework}`] : []),
     ...(takeover ? takeoverLines(c, { ...takeover, worktree, base }) : []),
-    `${threadLine(c, key)} Read it with the notes: a message of the owner's is an instruction, and where a later one contradicts the notes, the owner's message wins. What reaches the task while you build (the orchestrator's words, which quote the owner's relevant messages as "Owner, verbatim: …", a new notes section) prints after a command or tool call as "New on ${key} while you build: …": take it in before you hand back. The owner's messages on the thread during your build reach you only that way; the orchestrator relays what belongs in your build, and ${done} waits until it has handled each.`,
+    `${threadLine(c, key)} Read it with the notes: a message of the owner's is an instruction, and where a later one contradicts the notes, the owner's message wins. What reaches the task while you build (the orchestrator's words, which quote the owner's relevant messages as "Owner, verbatim: …", a new notes section) prints after a command or tool call as "New on ${key} while you build: …": take it in before you hand back. The owner's messages on the thread during your build reach you only that way; the orchestrator relays what belongs in your build.`,
     `In checking, list the deliverables the card asks for (the notes and the thread name them: a table, a before/after timing, a doc, a test) and tick each against evidence in your diff or output. A deliverable you could not produce, such as one that needs a local stack a headless run lacks, is a call "Missing: <deliverable>, <why>", never a quiet gap.`,
     `${heavyLine(c)} A timing you measure while the host is busy, without it or with a run beside it, is provisional: say so wherever you report it, and record the call as "Provisional: <timing>, taken while the host was busy".`,
     askBoardLine(c, key),
@@ -121,25 +123,22 @@ export function builderBrief({ route, tools, key, ref, ticket = null, title, not
     'Commit as soon as the change and its tests are written, before you run the tests or any other long check: the owner sees each commit at once and can build it. Each fix is a further commit.',
     `When new words reach you, the \`test\` run you have going stops with no result. Make the change they ask for, commit it, then run the checks once, on the final commit.`,
     `Write tests first, and run only the test files you write or change, with ${c.call('test', { dir: worktree ?? '<your worktree>', base })}, as part of building: it runs just those, or the repo's test script whole where it has one. Run no other test set, the full suite above all, and don't rebase before you finish: the board runs the full suite itself when the task lands, so a run of yours would only do it twice and slow every other build and land on this host. ${fix ? `Before it hands the task back, ${done} runs your change's own tests and the repo-wide checks (a repo's own test script whole) and refuses naming each failing test, so you fix them, commit and run it again.` : `${done} runs no test: it hands the build off and returns at once, and the board then runs your change's own tests and the repo-wide checks (a repo's own test script whole). When one fails there, or as the task lands, the board brings you back with the failing tests, for you to fix and rerun.`} Where the repo keeps ADRs, write one named with a timestamp: docs/adr/YYYY-MM-DD-HHMM-<slug>.md.`,
-    `A process you start in the background (CPU load such as \`yes\` to reproduce a flake, a server, a watcher) you stop before the command that started it returns, with a \`trap\` or an explicit \`kill\`: never leave one running detached. ${done} refuses while one still runs in your worktree, and names it.`,
-    'A board you copy under another HOME, to test or profile it, runs inert: it pulls, builds, lands and runs nothing and calls no hub, and its Build, Land and Run refuse, saying it is a copy.',
+    `A process you start in the background (CPU load such as \`yes\` to reproduce a flake, a server, a watcher) you stop before the command that started it returns, with a \`trap\` or an explicit \`kill\`: never leave one running detached.`,
+    'A board you copy under another HOME, to test or profile it, runs inert: it pulls, builds, lands and runs nothing and calls no hub.',
     EDITS,
-    `Commit with \`git -c core.commentChar=';' commit -F <file>\`: ${standardWords(ticket)}. Land refuses any other shape.`,
+    `Commit with \`git -c core.commentChar=';' commit -F <file>\`: ${standardWords(ticket)}.`,
     '',
-    `To finish, run ${c.call('builder done', { key, risk: 'low|medium|high', calls: '<n>', summary: SUMMARY_HINT, text: '<what you checked>', 'body-file': fix ? undefined : '<path>' })}, picking one risk word. Run it by itself, once every ${c.named('builder call')} has answered.`,
-    `- ${doneFlag('calls')} is how many judgment calls you recorded, 0 for none; done refuses a count that isn't what the record holds (${c.named('builder calls')} lists them).`,
-    `- ${doneFlag('summary')} is the owner's plain account of the build: it posts as the Builder's message in the thread, above your judgment calls, and done refuses without it.`,
+    `To finish, run ${c.call('builder done', { key, risk: 'low|medium|high', calls: '<n>', summary: SUMMARY_HINT, text: '<what you checked>', 'body-file': fix ? undefined : '<path>' })}.`,
+    `- ${doneFlag('summary')} is the owner's plain account of the build: it posts as the Builder's message in the thread, above your judgment calls.`,
     bodyLine(c, worktree, fix),
     ...(fix ? [] : [`- A land squashes the branch into one commit, with its first commit's subject unless you pass ${doneFlag('title')}. Before you finish, check that this subject and your ${doneFlag('body-file')} describe the finished change, not an approach you left; where the subject doesn't, pass ${doneFlag('title', '<type>(<scope>): <summary>')}.`]),
-    `- The PR's title and body, like a commit message, leave the board: cite earlier work by its ticket, PR or commit, never by a task key such as ${key.split('/')[1]}, and work that never left the board not at all. ${done} refuses a task key in them.`,
+    "- The PR's title and body, like a commit message, leave the board: name no work in them that never left it.",
     '- Your words on the board (calls, the summary) name a PR, issue or Linear ticket in full, owner/repo#12 or ENG-12, never a bare #12, which can link to the wrong repo. Task keys stay T-12.',
     `- ${doneFlag('risk')} is your judgment of how likely your change is to break something, from what it touches and how well the tests cover it: it colours the PR's Slack message for its reviewers.`,
     `- Pass no ${doneFlag('owner-step')} for what you or the Orchestrator can check with a test, a command or a screenshot: it keeps the finished task waiting on the owner. What only they can check (a real phone, their own account, a step only they can take) you record as a judgment call and pass as ${doneFlag('owner-step', '<the step>')}.`,
     `- If you recorded a judgment call, it hands the task ${fix ? 'back, once those tests pass,' : 'off'} for the orchestrator to verify your calls; stop there: the orchestrator's verification finishes the task.`,
     "- If your change touches the page (board/public, shared/colors.css), it hands the task off for the orchestrator's check, with calls or none; stop there: the orchestrator checks the build and its verification lands the task.",
     ...finishSteps(c, { key, worktree, base, fix }),
-    '',
-    'Never push.',
   ].join('\n');
 }
 
@@ -149,8 +148,8 @@ export function landerBrief({ route, tools, key, ref, ticket = null, title, thre
   const c = commandsFor({ route, role: 'builder', tools });
   return [
     resumed
-      ? `The board resumes you, the builder of task ${ref} (${key}, "${title}") on the kickflip board /${route}, to land your build: ${why ?? 'the orchestrator verified your judgment calls'}, and it waits only to land. Nobody watches this session, so never wait on a person. Work only in ${worktree}, never restart the hub or a board server, and never push.`
-      : `You are the headless lander for task ${ref} (${key}, "${title}") on the kickflip board /${route}. Its build is done and the orchestrator verified its judgment calls; it waits only to land. Nobody watches this session, so never wait on a person. Work only in ${worktree}, never restart the hub or a board server, and never push.`,
+      ? `The board resumes you, the builder of task ${ref} (${key}, "${title}") on the kickflip board /${route}, to land your build: ${why ?? 'the orchestrator verified your judgment calls'}, and it waits only to land. Nobody watches this session, so never wait on a person. Work only in ${worktree}, and never restart the hub or a board server.`
+      : `You are the headless lander for task ${ref} (${key}, "${title}") on the kickflip board /${route}. Its build is done and the orchestrator verified its judgment calls; it waits only to land. Nobody watches this session, so never wait on a person. Work only in ${worktree}, and never restart the hub or a board server.`,
     '',
     `1. Run ${c.call('builder start', { key, kind: 'build', label: 'Lander', phase: 'landing', progress: 'taking up the verified build' })}. If it refuses, stop.`,
     `2. Report progress with ${c.call('builder progress', { key, phase: 'landing', text: PLAIN })}. The board adds the phase word; don't start the text with it.`,
@@ -161,12 +160,10 @@ export function landerBrief({ route, tools, key, ref, ticket = null, title, thre
     '',
     threadLine(c, key),
     EDITS,
-    `Commit with \`git -c core.commentChar=';' commit -F <file>\`: ${standardWords(ticket)}. Land refuses any other shape, so reword a commit the build left in another.`,
+    `Commit with \`git -c core.commentChar=';' commit -F <file>\`: ${standardWords(ticket)}.`,
     '',
     `To finish, run ${finishCommand(c, key)}.`,
     ...finishSteps(c, { key, worktree, base }),
-    '',
-    'Never push.',
   ].join('\n');
 }
 
@@ -178,7 +175,7 @@ export function rebaseBrief({ route, tools, key, ref, title, thread, worktree, b
   const c = commandsFor({ route, role: 'builder', tools });
   return [
     ...(resumed ? [`The board resumes you, the builder of task ${ref}, for this run: the lines below are your brief for it.`] : []),
-    `You are the headless rebase run for task ${ref} (${key}, "${title}") on the kickflip board /${route}. Its PR #${pr} conflicts with ${base}; rebase its branch onto ${base} so the PR is clean again. Nobody watches this session, so never wait on a person. Work only in ${worktree}, never restart the hub or a board server, and never push.`,
+    `You are the headless rebase run for task ${ref} (${key}, "${title}") on the kickflip board /${route}. Its PR #${pr} conflicts with ${base}; rebase its branch onto ${base} so the PR is clean again. Nobody watches this session, so never wait on a person. Work only in ${worktree}, and never restart the hub or a board server.`,
     '',
     `1. Run ${c.call('builder start', { key, kind: 'build', label: 'Rebase', phase: 'building', progress: `Rebase run started · fetching ${base}` })}. If it refuses, stop.`,
     `2. Run \`git fetch origin\`, then \`${rebase(`origin/${base}`)}\`. Resolve each conflict keeping both sides' intent, \`git add\` it and continue with \`git -c core.commentChar=';' rebase --continue\`. Report each step with ${c.call('builder progress', { key, phase: 'building', text: '<line>' })}, the board adds the phase word, in these words: "Rebasing onto ${base} · resolving <n> files".`,
@@ -191,8 +188,6 @@ export function rebaseBrief({ route, tools, key, ref, title, thread, worktree, b
     `To finish, run ${finishCommand(c, key)}, the text saying what you resolved. It runs the tests the change affects once before it pushes the branch to PR #${pr} with --force-with-lease; the PR stays as it is.`,
     `- If it refuses because someone pushed to the branch since your fetch, fetch and rebase again (step 2), then run done again.`,
     '- On a failing typecheck or tests, fix, commit, and run done again (else step 4).',
-    '',
-    'Never push.',
   ].join('\n');
 }
 

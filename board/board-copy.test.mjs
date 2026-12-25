@@ -45,5 +45,5 @@ test("a board made or joined is stamped with this HOME, and a join of a board st
 
 test("a builder's brief tells it a board it copies under another HOME runs inert", () => {
   const brief = builderBrief({ route: 'shop', key: 'w/A1', ref: '#1', title: 'feat: go', notes: '/n.md', worktree: '/wt/A1', base: 'main' });
-  assert.match(brief, /A board you copy under another HOME, to test or profile it, runs inert: it pulls, builds, lands and runs nothing and calls no hub, and its Build, Land and Run refuse, saying it is a copy\./);
+  assert.match(brief, /A board you copy under another HOME, to test or profile it, runs inert: it pulls, builds, lands and runs nothing and calls no hub\.$/m);
 });

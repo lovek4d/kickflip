@@ -102,7 +102,7 @@ test("a headless builder's brief names its card, notes, worktree and rules, and 
   for (const want of [
     'ENG-1', 'Make it go', '/s/waves/w/a1.md', 'Work only in /wt/A1', 'Use Node 22+',
     `${b} builder start w/A1 --kind build`, `${b} builder progress w/A1 --phase`, `${b} builder call w/A1`, `${b} builder ask w/A1`,
-    `${b} builder asks w/A1`, `${b} builder done w/A1 --risk low|medium|high --calls <n> --summary "${SUMMARY_HINT}" --text`, 'posts as the Builder\'s message in the thread, above your judgment calls', 'New on w/A1 while you build: …": take it in before you hand back.', 'If your change touches the page (board/public, shared/colors.css), it hands the task off for the orchestrator\'s check', "git -c core.commentChar=';' rebase main", 'Never push',
+    `${b} builder asks w/A1`, `${b} builder done w/A1 --risk low|medium|high --calls <n> --summary "${SUMMARY_HINT}" --text`, 'posts as the Builder\'s message in the thread, above your judgment calls', 'New on w/A1 while you build: …": take it in before you hand back.', 'If your change touches the page (board/public, shared/colors.css), it hands the task off for the orchestrator\'s check', "git -c core.commentChar=';' rebase main",
   ]) assert.ok(brief.includes(want), `the brief has ${want}`);
   assert.ok(!brief.includes('node --test'), 'the brief runs the affected tests, not the full suite');
   for (const phase of ['reading', 'building', 'checking', 'landing']) assert.ok(brief.includes(`- ${phase}:`), `the brief says what ${phase} means`);
@@ -179,14 +179,17 @@ test("a builder's PR guide reads AGENTS.md per item: a wrapped item keeps its li
 
 // docs/adr/2026-11-16-1915-the-hub-status-opens-the-load-sheet-at-any-load-collapsed.md
 test("a builder's brief has it stop any process it starts in the background before the command returns, never leaving one detached", () => {
-  assert.match(builderBrief(card), /A process you start in the background \(CPU load such as `yes` to reproduce a flake, a server, a watcher\) you stop before the command that started it returns, with a `trap` or an explicit `kill`: never leave one running detached\. builder done refuses while one still runs in your worktree, and names it\./);
+  assert.match(builderBrief(card), /A process you start in the background \(CPU load such as `yes` to reproduce a flake, a server, a watcher\) you stop before the command that started it returns, with a `trap` or an explicit `kill`: never leave one running detached\.$/m);
 });
 
 // docs/adr/2026-12-13-1340-a-builder-edits-with-edit-and-write-and-the-guard-refuses-shell-writes.md
-test("a build, lander and rebase brief have the agent change files with Edit and Write and redo a refused step, not hand it back", () => {
-  for (const brief of [builderBrief(card), landerBrief({ ...card, why: undefined }), rebaseBrief({ ...card, pr: 3 })]) {
-    assert.match(brief, /Change files only with the Edit and Write tools.*never with python, node, sd, cat, tee, cp or mv in the shell.*stage no script in \/tmp/);
-    assert.match(brief, /redo the step with Edit or Write\. Record a call only when no allowed route exists, and say which step\./);
+// docs/adr/2026-12-24-1757-a-builders-brief-leaves-out-what-is-enforced.md
+test("a build, lander and rebase brief say in a line how files change, and leave out what a guard or a command's refusal says", () => {
+  const briefs = [builderBrief(card), builderBrief({ ...card, fix: { pr: 3, failing: [] } }), landerBrief({ ...card, why: undefined }), rebaseBrief({ ...card, pr: 3 })];
+  for (const brief of briefs) {
+    assert.match(brief, /^Change files with Edit and Write \(apply_patch in Codex\), not a shell script; git works as usual\. If auto mode denies an edit, redo it with Edit or Write\.$/m);
+    assert.doesNotMatch(brief, /never push/i, 'the worktree guard refuses a push');
+    assert.doesNotMatch(brief, /Land refuses|done refuses (without|a count|a task key|while)|done waits until/);
   }
 });
 
@@ -220,7 +223,7 @@ test("a rebase run's brief takes up the card, rebases its PR's branch onto origi
   for (const want of [
     `${b} builder start w/A1 --kind build --label Rebase --phase building --progress "Rebase run started · fetching main"`,
     'PR #31', 'Work only in /wt/A1', 'git fetch origin', "git -c core.commentChar=';' rebase origin/main", "keeping both sides' intent",
-    '"Rebasing onto main · resolving', `${b} builder call w/A1 "Rebase failed in`, `${b} builder done w/A1 --text`, '--force-with-lease', 'Never push',
+    '"Rebasing onto main · resolving', `${b} builder call w/A1 "Rebase failed in`, `${b} builder done w/A1 --text`, '--force-with-lease',
     'runs the tests the change affects once before it pushes',
   ]) assert.ok(brief.includes(want), `the rebase brief has ${want}`);
   assert.ok(!brief.includes(`${b} test`), 'its builder done runs the tests, so the run itself runs none');
@@ -233,7 +236,7 @@ test("a fix run's brief is the builder's with the PR's failing checks as its nex
   const brief = builderBrief({ ...card, fix: { pr: 31, failing: ['lint', 'unit'] } });
   for (const want of [
     'This run fixes red CI', 'PR #31 is open and failing the checks lint, unit', 'gh run view <run id> --log-failed', '--kind not-caused --check',
-    `${b} builder start w/A1 --kind build --label "Fix CI"`, `${b} builder done w/A1 --risk`, 'opens no new PR', 'Never push',
+    `${b} builder start w/A1 --kind build --label "Fix CI"`, `${b} builder done w/A1 --risk`, 'opens no new PR',
   ]) assert.ok(brief.includes(want), `the fix brief has ${want}`);
   assert.ok(builderBrief({ ...card, fix: { pr: 31, failing: [] } }).includes('failing a check'), 'a PR with no named check');
   const plain = builderBrief(card);
@@ -245,14 +248,14 @@ test("a resumed builder's land brief speaks to the builder, says why the land ne
   const b = 'kickflip board --site shop';
   assert.match(brief, /^The board resumes you, the builder of task ENG-1 .* to land your build: rebasing A1 onto main conflicts in a\.txt/);
   assert.ok(!brief.includes('You are the headless lander'));
-  for (const want of [`${b} builder start w/A1 --kind build --label Lander --phase landing`, `${b} builder done w/A1 --text`, 'Never push']) assert.ok(brief.includes(want), `it has ${want}`);
+  for (const want of [`${b} builder start w/A1 --kind build --label Lander --phase landing`, `${b} builder done w/A1 --text`]) assert.ok(brief.includes(want), `it has ${want}`);
   assert.match(rebaseBrief({ ...card, pr: 31, resumed: true }), /^The board resumes you, the builder of task ENG-1/);
 });
 
 test("a lander's brief takes up the card's verified build, acts on the owner's answers, and finishes it with builder done", () => {
   const brief = landerBrief({ ...card, answers: [{ ask: 'ask1', question: 'Keep the badge?', answer: 'Drop it: too loud' }] });
   const b = 'kickflip board --site shop';
-  for (const want of [`${b} builder start w/A1 --kind build`, 'ask1 "Keep the badge?": Drop it: too loud', "git -c core.commentChar=';' rebase main", `${b} builder done w/A1 --text`, 'Never push']) {
+  for (const want of [`${b} builder start w/A1 --kind build`, 'ask1 "Keep the badge?": Drop it: too loud', "git -c core.commentChar=';' rebase main", `${b} builder done w/A1 --text`]) {
     assert.ok(brief.includes(want), `the lander's brief has ${want}`);
   }
   assert.ok(brief.includes("don't start the text with it"), 'the lander brief says not to lead with the phase word');
@@ -1928,7 +1931,7 @@ test("a card with no ticket gets a brief with no Refs line, and a builder's brie
     assert.ok(brief.includes(standardWords(null)), brief);
     assert.ok(!brief.includes('"Refs: '), brief);
   }
-  assert.match(builderBrief(card), /The PR's title and body, like a commit message, leave the board: cite earlier work by its ticket, PR or commit, never by a task key such as A1/);
+  assert.match(builderBrief(card), /The PR's title and body, like a commit message, leave the board: name no work in them that never left it\./);
 });
 
 // docs/adr/2026-11-13-1126-the-implementer-limit-counts-cards-in-progress.md

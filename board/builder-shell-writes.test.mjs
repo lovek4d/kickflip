@@ -64,6 +64,14 @@ test('sd, sed -i, perl -i, patch, tee, cp, mv and install that change a file are
   ], false);
 });
 
+// docs/adr/2026-12-24-1757-a-builders-brief-leaves-out-what-is-enforced.md
+test('git brings whole files and commits over, while cp and patch are refused and a patch can not be written by hand from the shell', () => {
+  all([
+    'git checkout abc1234 -- board/a.mjs board/b.mjs', 'git restore --source=abc1234 board/a.mjs', 'git cherry-pick abc1234', `git apply ${outside}/x.diff`,
+  ], false);
+  all([`cp ${outside}/a.mjs board/a.mjs`, `patch -p1 < ${outside}/x.diff`, `cat > ${outside}/x.diff <<'EOF'\n--- a\nEOF\ngit apply ${outside}/x.diff`], true);
+});
+
 test('a python or node script that writes a file is refused, and one that only reads passes', () => {
   all([
     "python3 - <<'EOF'\np='board/lander.mjs'\ns=open(p).read()\nopen(p,'w').write(s)\nEOF",
