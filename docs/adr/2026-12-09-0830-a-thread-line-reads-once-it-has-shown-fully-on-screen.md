@@ -15,5 +15,5 @@ Opening a card, a banner tap and the open-card update only keep the mark from be
 card never read still starts read at its newest line. The New task dismiss and the banner's answered questions stay
 the owner's own taps.
 
-An open card's questions' asks sit on the card, not in the thread, so they count as shown with the card while the
-page is visible and the owner is not away.
+A card's open questions read by their line in the thread, as a message does
+([A thing is new until its line has been on screen](2026-12-25-0610-a-thing-is-new-until-its-line-has-been-on-screen.md)).

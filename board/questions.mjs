@@ -150,8 +150,10 @@ export async function settleQuestion(site, id, note, answeredBy) {
   return ownerFile(site);
 }
 
-// Posts questions, checked, to owner.json in one edit, which checks again what of them its questions decide, and a
-// questions-added line on each card they are on. → {file, lines}
+const addedLine = (site, key, ids) => appendStatus(site, key, 'questions-added', { count: ids.length }, { link: `questions.html#${encodeURIComponent(ids[0])}`, questions: ids });
+
+// Posts checked questions to owner.json in one edit, which rechecks what its questions decide of them, then each card's
+// added line. → {file, lines}
 export async function publishQuestions(site, questions) {
   const replaced = [];
   const resolved = [];
@@ -187,10 +189,8 @@ export async function publishQuestions(site, questions) {
     }
     owner.items.push(...questions.map((q) => ({ ...q, asked_at: at })));
   });
-  // docs/adr/2026-11-13-0130-a-questions-added-line-is-stored-and-stays-in-the-thread.md
   for (const key of new Set(questions.map((q) => cardOfTopic(q.topic)).filter(Boolean))) {
-    const ids = questions.filter((q) => cardOfTopic(q.topic) === key).map((q) => q.id);
-    await appendStatus(site, key, 'questions-added', { count: ids.length }, { link: `questions.html#${encodeURIComponent(ids[0])}`, questions: ids });
+    await addedLine(site, key, questions.filter((q) => cardOfTopic(q.topic) === key).map((q) => q.id));
     await grillAgain(site, key);
   }
   return { file: ownerFile(site), lines: [...replaced.map((id) => `replaced: ${id}`), ...resolved.map((id) => `resolved: ${id}`)] };
@@ -725,10 +725,9 @@ export async function settleRequested(site, kind, { question, note, choice }) {
 }
 
 // docs/adr/2026-11-05-1000-a-question-for-several-cards-moves-to-the-card-built-first.md
-// The triage's merge of questions that ask one thing. ids are open questions, the first the one that stays: it moves
-// onto card `to` (topic item:<to>). The others resolve "Duplicate of <to's ref>'s question <first>". Each card in
-// `block`, in order, is blocked by the one before it (the first by `to`) and related to `to`, before the questions move:
-// one answered meanwhile then moves none of them.
+// Triage's merge of questions asking one thing. ids are open ones: the first stays, moving onto card `to`, and the rest
+// resolve as its duplicates. Each card in `block`, in order, is first blocked by the one before it (the first by `to`)
+// and related to `to`: a question answered meanwhile then moves none.
 export async function moveQuestions(site, ids, to, block = []) {
   needSite(site);
   const [kept, ...others] = [...new Set(ids)];
@@ -748,12 +747,15 @@ export async function moveQuestions(site, ids, to, block = []) {
     await setItem(site, key, { gainDeps: [chain[i]], relate: to });
   }
   const ref = await cardName(site, to);
+  let from;
   await editOwner(site, async (owner) => {
     const at = new Date().toISOString();
     refuseUnopen(await askedOf(site, owner));
-    owner.items.find((x) => x.id === kept).topic = `item:${to}`;
+    const q = owner.items.find((x) => x.id === kept);
+    [from, q.topic] = [q.topic, `item:${to}`];
     setResolved(owner, others, `Duplicate of ${ref}'s question ${kept}`, at);
   });
+  if (from !== `item:${to}`) await addedLine(site, to, [kept]);
   return ownerFile(site);
 }
 

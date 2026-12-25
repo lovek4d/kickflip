@@ -7104,7 +7104,8 @@ test("a card's count of unread messages ends its time line and stays after the c
 test("an open card reads up to the newest message that has shown on screen: opening posts nothing, then the page posts that mark to the board for every device; a redraw with nothing newer posts nothing", async () => {
   const at = (n) => `2020-01-01T10:${String(n).padStart(2, '0')}:00.000Z`;
   const board = boardOf([workCard('A1', { othersAt: [at(5)] }), workCard('A2', { othersAt: [at(3)], questions: { askedAt: [at(7)] } })]);
-  const b = boardOnDom({ seen: { 'w/A1': at(2), 'w/A2': at(2) }, board, threads: { 'w/A1': [{ ts: at(5), who: 'claude', text: 'Five' }], 'w/A2': [{ ts: at(3), who: 'claude', text: 'Three' }] } });
+  const asked = { ts: at(8), who: 'claude', kind: 'hub', line: 'questions-added', text: '1 question added', link: 'questions.html#q1', questions: ['q1'], open: true };
+  const b = boardOnDom({ seen: { 'w/A1': at(2), 'w/A2': at(2) }, board, threads: { 'w/A1': [{ ts: at(5), who: 'claude', text: 'Five' }], 'w/A2': [{ ts: at(3), who: 'claude', text: 'Three' }, asked] } });
   await b.settle();
   const card = (key) => b.root.querySelector(`details.item[data-key="${key}"]`);
   const reads = () => b.posts.filter(([p]) => p.endsWith('/api/read')).map(([, body]) => body);
@@ -7114,7 +7115,7 @@ test("an open card reads up to the newest message that has shown on screen: open
   assert.deepEqual(reads(), [], 'opening reads nothing');
   b.page.onScreen();
   await b.settle();
-  assert.deepEqual(reads(), [{ marks: { 'w/A1': at(5) } }, { marks: { 'w/A2': at(7) } }], "a question's ask counts as shown");
+  assert.deepEqual(reads(), [{ marks: { 'w/A1': at(5) } }, { marks: { 'w/A2': at(8) } }], "a question reads as its line shows");
   await b.change({ board: { ...board, version: 'v2' } });
   assert.equal(reads().length, 2);
   assert.deepEqual([...b.storage.keys()].filter((k) => /seenThreads|dismissedAnswers/.test(k)), []);

@@ -287,8 +287,7 @@ BoardView.part((B) => {
 
   // An open thread's unread lines (ui-threads.js threadMessages data-unread) read as read once each has shown fully on
   // screen, the page visible and the owner not away, and the card's mark moves up to the newest line whose older
-  // unread lines have all shown (BoardUI.readMark). A line taller than the screen shows once it fills it. Its open
-  // questions' asks are on the card itself and show with it.
+  // unread lines have all shown (BoardUI.readMark). A line taller than the screen shows once it fills it.
   const watching = new Map();
   const FULL = Array.from({ length: 101 }, (_, i) => i / 100);
   const fills = (e) => e.intersectionRatio >= 0.99 || (e.rootBounds && e.intersectionRect.height >= e.rootBounds.height - 1);
@@ -314,11 +313,8 @@ BoardView.part((B) => {
     if (!w || !el) return;
     const eyes = { visible: document.visibilityState === 'visible', away: Boolean(B.away?.()) };
     w.shown = BoardUI.shownNow(w.shown, w.inView, eyes);
-    const asks = (state.board?.items.find((i) => i.key === key)?.questions?.askedAt || []).map(String);
-    const seenAt = B.seen[key] || '';
-    for (const ts of asks) if (ts > seenAt && !eyes.away && eyes.visible) w.shown.add(ts);
-    const stamps = [...new Set([...BoardUI.unreadStamps(state.threadCache.get(key) || [], B.seenBefore.get(key) ?? seenAt), ...asks.filter((ts) => ts > seenAt)])].sort();
     const before = B.seen[key];
+    const stamps = BoardUI.unreadStamps(state.threadCache.get(key) || [], before || '');
     B.markRead([[key, BoardUI.readMark(stamps, w.shown)]]);
     if (B.seen[key] !== before) B.render();
   }

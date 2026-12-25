@@ -432,9 +432,9 @@
   // Every kind of system line; each leads with a mark, and a test renders each, so a new kind needs an entry in ui.js MARK_ICONS.
   const SYSTEM_KINDS = ['status', 'agent', 'calls', 'ask-link', 'visual', 'prototype', 'report', 'command', 'move', 'hub', 'builder-ask', 'builder-answer'];
   const { isMessage } = globalThis.BoardUI;
-  // Only Claude's messages, an agent's answer, GitHub's messages and the board's fault lines are unread, as on the badge
-  // (domain.mjs othersAt, ui-cards.js unreadCount).
-  const unread = (m, seenAt) => Boolean(seenAt) && (m.fault || (isMessage(m) && (m.who === 'claude' || m.who === 'external' || m.kind === 'agent-answer' || m.via === 'github' || m.via === 'board'))) && String(m.ts) > seenAt;
+  // Only Claude's messages, an agent's answer, GitHub's messages, the board's fault lines and a questions-added line with
+  // a question still open are unread, as on the badge (domain.mjs othersAt, ui-cards.js unreadCount).
+  const unread = (m, seenAt) => Boolean(seenAt) && (m.fault || (m.line === 'questions-added' && m.open) || (isMessage(m) && (m.who === 'claude' || m.who === 'external' || m.kind === 'agent-answer' || m.via === 'github' || m.via === 'board'))) && String(m.ts) > seenAt;
   // The window opens from the oldest unread message, at most UNREAD_CAP messages back.
   function threadWindow(lines, { seenAt = null, more = 0, upto = null, from = null }) {
     const counted = lines.flatMap((m, i) => (isMessage(m) && (!upto || String(m.ts) <= upto) ? [i] : []));
@@ -445,7 +445,11 @@
     const edge = from ? lines.findIndex((m) => m.place >= placeOf(from)) : -1;
     const before = counted.filter((i) => i < edge);
     const back = STEP * more;
-    const top = edge < 0 ? (counted.length > want ? counted[counted.length - want] : 0) : back && before.length >= back ? before[before.length - back] : back ? 0 : edge;
+    // An unread line that is no message, a fault's or a question's, is older than the messages counted from it, so the
+    // window reaches back to it too.
+    const oldest = counted.length > want ? counted[counted.length - want] : 0;
+    const opened = firstUnread >= 0 && unreadSpan <= UNREAD_CAP ? Math.min(oldest, firstUnread) : oldest;
+    const top = edge < 0 ? opened : back && before.length >= back ? before[before.length - back] : back ? 0 : edge;
     const hidden = lines.filter((m, i) => i < top && isMessage(m) && !waitingRun(m)).length;
     return { start: hidden ? top : 0, hidden };
   }

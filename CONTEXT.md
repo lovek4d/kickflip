@@ -735,11 +735,11 @@ An owner message's footer starts with its time. A message typed into a thread bo
 _Avoid_: comments, chat
 
 **Unread message**:
-A message in a task's thread from Claude (replies included) or GitHub, newer than the task's **read mark**. The owner's own lines, their copied-in answers included, other people's Slack lines, and builder, status and ask-link lines are never unread. Their count reads in bold blue (info) in every lane as "3 new messages" on the row under the task's footer, after any Action needed, until the task is opened.
+A message in a task's thread from Claude (replies included) or GitHub, newer than the task's **read mark**. The owner's own lines, their copied-in answers included, other people's Slack lines, and builder, status and ask-link lines are never unread. Their count reads in bold blue (info) in every lane as "3 new messages" on the row under the task's footer, after any Action needed, until their lines have been on screen. A task's new questions count as one more, until their line has been ([a thing is new until its line has been on screen](docs/adr/2026-12-25-0610-a-thing-is-new-until-its-line-has-been-on-screen.md)).
 _Avoid_: inbox, notification. "New" names it only in that count's "N new messages"; a New task is an unsorted ask.
 
 **Read mark**:
-How far the owner has read a task: the time of the newest message, question or answer it showed when they last opened it, kept on the board in `data/read.json`, one set for every device, so a task opened on the phone reads on the Mac too. A task new to the board is read up to when the server first sees it, so it badges only what comes after; a task leaving the board, dropped or past the newest 100 Done, loses its mark ([read marks live on the board](docs/adr/2026-11-05-0910-read-marks-live-on-the-board.md)). Every board answer carries it as the task's `readAt`.
+How far the owner has read a task: the time of the newest unread line such that it and every older one have been on screen, kept on the board in `data/read.json`, one set for every device, so a task opened on the phone reads on the Mac too. A task new to the board is read up to when the server first sees it, so it badges only what comes after; a task leaving the board, dropped or past the newest 100 Done, loses its mark ([read marks live on the board](docs/adr/2026-11-05-0910-read-marks-live-on-the-board.md)). Every board answer carries it as the task's `readAt`.
 _Avoid_: seen mark, last seen
 
 **Last visit**:

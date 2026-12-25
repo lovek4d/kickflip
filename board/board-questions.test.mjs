@@ -412,6 +412,19 @@ test('question move puts a merged question on one card, resolves the duplicates 
   assert.deepEqual([card('B2').related, card('C3').related], [['w/A1'], ['w/A1']]);
 });
 
+test('question move writes a Questions added line on the task the question arrives on, and none when it was already there', async () => {
+  const move = async (...args) => { const r = await board('question', 'move', ...args, '--site', 'orch'); assert.equal(r.code, 0, r.err); };
+  await board('item', 'add', 'w/B2', '--parent', 'w/A1', '--title', 'feat: two', '--site', 'orch');
+  write(site('orch', 'data', 'owner.json'), { topics: [], items: [question('q1', { topic: 'item:w/A1' }), question('q2', { topic: 'item:w/A1' }), question('q3', { topic: 'item:w/B2' })] });
+  const added = (id) => threadOf(id).filter((m) => m.line === 'questions-added').map(({ text, link, questions }) => ({ text, link, questions }));
+
+  await move('q1,q2', '--to', 'w/A1');
+  assert.equal(fs.existsSync(site('orch', 'data', 'threads', 'w__A1.jsonl')), false, 'no line, so no thread yet');
+
+  await move('q3', '--to', 'w/A1');
+  assert.deepEqual(added('A1'), [{ text: '1 question added', link: 'questions.html#q3', questions: ['q3'] }]);
+});
+
 // docs/adr/2026-11-13-0130-a-questions-added-line-is-stored-and-stays-in-the-thread.md
 test("each batch of questions published on a card stores one Questions added line in its thread, holding its ids and linking to its first", async () => {
   write(path.join(home, 'q.json'), [question('qa', { topic: 'item:w/A1' }), question('qb', { topic: 'item:w/A1' }), question('qc', { topic: 'item:w/ENG-1' })]);
