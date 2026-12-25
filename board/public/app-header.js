@@ -15,7 +15,7 @@ BoardView.part((B) => {
   // The status line, and the moon right of the title while the owner reads away (hub/presence.mjs ownerTracker).
   const renderStatus = () => {
     B.root.classList.toggle('quiet', quiet(state.fresh?.at));
-    $('#status').innerHTML = statusLine(state.fresh?.at, { link: state.link, watcher: state.board?.checks?.watcher, pause: B.pause?.() });
+    $('#status').innerHTML = statusLine(state.fresh?.at, { link: state.link, orchestrator: state.board?.orchestrator, pause: B.pause?.() });
     renderFaults();
     renderPause(B.pause?.());
     renderJoin();
@@ -108,7 +108,7 @@ BoardView.part((B) => {
   let exitFailed = null;
   const gone = () => Boolean(exited) && state.board?.join?.command === exited;
   const session = () => (gone() ? null : state.board?.join ?? null);
-  const joinNow = () => BoardUI.joinState({ watcher: gone() ? 'asleep' : state.board?.checks?.watcher, link: state.link, working: state.board?.items.some((it) => it.working), wakingSince: state.board?.wakingSince });
+  const joinNow = () => BoardUI.joinState({ orchestrator: gone() ? 'asleep' : state.board?.orchestrator, link: state.link });
   const menuOptions = () => {
     const waits = BoardUI.waitsRows(state.board?.orchestratorWaits || []);
     return {

@@ -4,6 +4,7 @@ import { actionNeeded, needsSummary } from './needs.mjs';
 import { requestedAt } from './board-checks.mjs';
 import { needsOrchestrator } from './domain.mjs';
 import { orchestratorWaits } from './wait-order.mjs';
+import { CACHE_TTL } from '../hub/session-activity.mjs';
 
 // docs/adr/2026-11-13-1800-every-wait-is-listed-and-working-is-display-only.md: a listen state that isn't listening, or
 // a session that is idle (busy false), thinks about nothing: each New ask and the topic's thread messages read waiting,
@@ -29,14 +30,26 @@ const STARTS = (x) => (x.state === 'waiting' ? { ...x, state: 'starting' } : x);
 const startsLine = (wait) => (m) => (String(m.ts) === wait.since || m.wait === wait.kind ? STARTS(m) : m);
 const wakingCard = (it, wait) => ({ ...it, waking: true, ...(it.ask && wait.kind === 'intake' ? { ask: STARTS(it.ask) } : {}) });
 
+// [One status says how the orchestrator is, in the sidebar too](../docs/adr/2026-12-25-0106-one-status-says-how-the-orchestrator-is-in-the-sidebar-too.md)
+// The orchestrator's state, which the board's header, menu and panel and the hub's sidebar all read: 'waking' while a wait
+// (firstWait) starts one that isn't running, 'asleep' and 'starting' as listen says, 'deaf' for one that hears nothing;
+// while it listens 'working' on a task, else 'asleep' once its last turn is over CACHE_TTL old with nothing to take up
+// and no step under way, else 'awake'.
+function orchestratorState({ listen, busy, wait, working, lastTurn, now }) {
+  if (listen !== 'listening') return wait ? 'waking' : ['asleep', 'starting'].includes(listen) ? listen : 'deaf';
+  if (working) return 'working';
+  return !wait && !busy && lastTurn != null && now - lastTurn > CACHE_TTL ? 'asleep' : 'awake';
+}
+
 /**
- * listen (hub/boards.mjs listenState) names the watcher's state, and held says whether something keeps the orchestrator
- * from waking (hub/sessions.mjs wakeHeld). wakingSince is when the wait that reads waking up began, and waitingSince
+ * listen (hub/boards.mjs listenState) names the watcher's state, held says whether something keeps the orchestrator
+ * from waking (hub/sessions.mjs wakeHeld), and lastTurn is its session's (hub/session-activity.mjs), null when unread.
+ * orchestrator is its state (orchestratorState). wakingSince is when the wait that reads waking up began, and waitingSince
  * when the first wait a running orchestrator hasn't taken up did, each null with none.
  * @param {any} built
- * @param {{ listen?: string, busy?: boolean, held?: boolean, now?: number }} [hub]
+ * @param {{ listen?: string, busy?: boolean, held?: boolean, lastTurn?: number | null, now?: number }} [hub]
  */
-export function withHub(built, { listen, busy, held = false, now = Date.now() } = {}) {
+export function withHub(built, { listen, busy, held = false, lastTurn = null, now = Date.now() } = {}) {
   const quiet = notListening(listen, busy);
   let items = quiet ? built.items.map((it) => (it.working || it.ask?.state === 'working' ? NOT_WORKING(it) : it)) : built.items;
   let boardAsks = quiet ? built.boardAsks.map(ASK_WAITS) : built.boardAsks;
@@ -49,5 +62,6 @@ export function withHub(built, { listen, busy, held = false, now = Date.now() } 
     items = items.map((it) => (it.key === waking.key ? wakingCard(it, waking) : it));
     threadViews = { ...threadViews, [waking.key]: threadViews[waking.key].map(startsLine(waking)) };
   }
-  return { ...built, items, boardAsks, threadViews, wakingSince: waking?.since ?? null, waitingSince: (!waking && wait?.since) || null, needsSummary: needsSummary(built.needs), actionNeeded: actionNeeded(items, built.reviews), checks: { ...built.checks, watcher: { listening: 'running', asleep: 'asleep', starting: 'starting' }[listen] || 'stopped', requested: requestedAt(built.checks.requested, now) } };
+  const orchestrator = orchestratorState({ listen, busy, wait, working: items.some((it) => it.working), lastTurn, now });
+  return { ...built, items, boardAsks, threadViews, orchestrator, wakingSince: waking?.since ?? null, waitingSince: (!waking && wait?.since) || null, needsSummary: needsSummary(built.needs), actionNeeded: actionNeeded(items, built.reviews), checks: { ...built.checks, requested: requestedAt(built.checks.requested, now) } };
 }

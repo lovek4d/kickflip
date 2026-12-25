@@ -31,7 +31,7 @@ function mount() {
   const card = { key: 'w/T-21', id: 'T-21', ref: 'T-21', kind: 'work', lane: 'progress', title: 'Audit log filters keep their place on reload', internal: true, working: true,
     deps: [], blockedBy: [], manualSteps: [], othersAt: [], tags: [], reviewers: [], extraReviewers: [], prs: [], footer: [], next: 'Land it' };
   const answer = () => ({ title: 'Shop', generatedAt: new Date().toISOString(), items: [card], files: [], needs: [], answers: [], owner: [], ownerTopics: [], doneArchived: 0, holdChoices: [],
-    join: { command: 'claude attach 3f9a1c7e' }, checks: { watcher: 'running' }, wakingSince: null, ...win.after });
+    join: { command: 'claude attach 3f9a1c7e', running: true }, checks: {}, orchestrator: 'working', wakingSince: null, ...win.after });
   win.fetch = async (to, init) => {
     const p = new URL(String(to), location.href).pathname;
     if (p.startsWith('/_hub/exit-orchestrator')) {
@@ -47,7 +47,7 @@ function mount() {
   root.innerHTML = win.BoardView.markup({ title: 'Shop' });
   let changed;
   win.wake = () => {
-    win.after = { join: null, checks: { watcher: 'asleep' }, wakingSince: new Date().toISOString(), items: [{ ...card, working: false }] };
+    win.after = { join: null, orchestrator: 'waking', wakingSince: new Date().toISOString(), items: [{ ...card, working: false }] };
     changed({});
   };
   win.BoardView.create(root, '/shop', { signal: (fn) => { changed = fn; return () => {}; }, streaming: () => true, context: () => ({ window: 84, tone: 'notice', at: new Date().toISOString() }) }).mount();

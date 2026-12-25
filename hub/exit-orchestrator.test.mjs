@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { freePorts, signInFetches } from '../shared/test-helpers.mjs';
 import { exitOrchestrator } from './exit-orchestrator.mjs';
 import { startOrchestrator } from './sessions.mjs';
+import { nodeBin, storedPath } from '../bin/install.mjs';
 
 const boardServer = fileURLToPath(new URL('../board/server.mjs', import.meta.url));
 const SHOP = '12345678-1234-1234-1234-123456789abc';
@@ -75,7 +76,9 @@ test('on a real hub and boards, exit stops the session alone; a wait it had read
     write(path.join(site(route), 'board.json'), { title: route, items: 'data/cards.json', slug: 'w' });
     write(path.join(site(route), 'data', 'cards.json'), { items });
     write(path.join(site(route), 'data', 'watcher.json'), {});
-    return { dir: site(route), title: route, port, cmd: [process.execPath, ...signal.args, boardServer, site(route)], watch: ['data/events.jsonl'], owner: { session, repo, label: route } };
+    // cmd is the one a start writes (board-site.mjs boardFiles), so the start changes nothing the hub restarts a server
+    // for; the readiness signal rides env, which a start leaves alone.
+    return { dir: site(route), title: route, port, cmd: [nodeBin(), storedPath(boardServer), site(route)], env: { NODE_OPTIONS: signal.args.join(' ') }, watch: ['data/events.jsonl'], owner: { session, repo, label: route } };
   };
   const at = (minutes) => new Date(Date.now() - 60_000 * minutes).toISOString();
   write(manifestFile, { version: 1, sites: {
@@ -114,14 +117,15 @@ test('on a real hub and boards, exit stops the session alone; a wait it had read
   assert.deepEqual(calls(), ['stop', 'stop'], 'each session stopped, and none started by the exit itself');
   assert.deepEqual(read(manifestFile).sites.shop.owner, { repo }, 'the stopped session is off the record');
   const [exited, asleep] = [await shown('shop'), await shown('quiet')];
-  assert.deepEqual([exited.join, exited.checks.watcher, typeof exited.wakingSince], [null, 'asleep', 'string'], 'the panel reads Waking up');
-  assert.deepEqual([asleep.join, asleep.checks.watcher, asleep.wakingSince], [null, 'asleep', null], 'the panel reads Asleep');
+  assert.deepEqual([exited.join, exited.orchestrator, typeof exited.wakingSince], [null, 'waking', 'string'], 'the panel reads Waking up');
+  assert.deepEqual([asleep.join, asleep.orchestrator, asleep.wakingSince], [null, 'asleep', null], 'the panel reads Asleep');
 
   await hub.tick();
   await hub.reconcile();
   assert.deepEqual(calls().filter((c) => c === '--bg' || c === '--resume'), ['--bg'], 'one new session, never the stopped one resumed');
   const { sites } = read(manifestFile);
   assert.deepEqual([sites.shop.owner.session, sites.quiet.owner.session], [NEW, undefined]);
+  assert.deepEqual(hub.lines.filter((line) => /restarting it/.test(line)), [], 'the start restarts no server');
   assert.equal((await shown('shop')).join.command, 'claude attach aaaaaaaa');
   assert.deepEqual([servers(), sites.shop.restart_at, sites.quiet.restart_at], [before, undefined, undefined], 'both board servers ran on');
 });

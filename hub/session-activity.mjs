@@ -7,6 +7,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { routeRecord } from './routes.mjs';
 
+// docs/adr/2026-11-17-2330-an-idle-orchestrator-restarts-fresh-once-its-prompt-cache-lapses.md
+// The prompt cache's lifetime: a session idle past it re-reads its whole context uncached on its next turn. So the hub
+// resumes a session only inside it (sessions.mjs), stops a listening one idle past it, and an orchestrator idle past it
+// reads asleep (board/with-hub.mjs orchestratorState).
+export const CACHE_TTL = 60 * 60_000;
+
 // The tail read for the last step: a step's line can be long, but the last one sits within it.
 const TAIL_BYTES = 256 * 1024;
 const ING = { run: 'running', read: 'reading', edit: 'editing', write: 'writing', fetch: 'fetching', search: 'searching', use: 'using' };

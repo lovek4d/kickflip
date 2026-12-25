@@ -26,14 +26,15 @@ test("a row's status line is data: its status, whether it is stale, and its chip
 });
 
 // [Waking up is only an orchestrator that isn't running](../docs/adr/2026-12-22-1617-waking-up-is-only-an-orchestrator-that-isnt-running.md)
-test("a board's row says working while an agent runs, else thinking, else waking up, else waiting, else idle, each start with it", () => {
+test("a board's row says working while an agent runs, else thinking, else waking up, else waiting, else asleep, else idle, each start with it", () => {
   const [built, thought, woke, asked] = ['2026-12-17T10:03:00.000Z', '2026-12-17T10:04:00.000Z', '2026-12-17T10:05:00.000Z', '2026-12-17T10:06:00.000Z'];
-  const all = { building: true, buildingSince: built, thinking: true, thinkingSince: thought, waking: true, wakingSince: woke, waiting: true, waitingSince: asked };
+  const all = { building: true, buildingSince: built, thinking: true, thinkingSince: thought, waking: true, wakingSince: woke, waiting: true, waitingSince: asked, orchestrator: 'asleep' };
   assert.deepEqual(boardStatus(all), { shape: 'pulse', colour: 'orange', word: 'working', since: built });
   assert.deepEqual(boardStatus({ ...all, building: false }), { shape: 'pulse', colour: 'blue', word: 'thinking', since: thought });
   assert.deepEqual(boardStatus({ ...all, building: false, thinking: false }), { shape: 'pulse', colour: 'grey', word: 'waking up', since: woke });
   assert.deepEqual(boardStatus({ ...all, building: false, thinking: false, waking: false }), { shape: 'pulse', colour: 'grey', word: 'waiting', since: asked });
-  assert.deepEqual(boardStatus({ ...all, building: false, thinking: false, waking: false, waiting: false }), { shape: 'dot', colour: 'grey', word: 'idle' });
+  assert.deepEqual(boardStatus({ ...all, building: false, thinking: false, waking: false, waiting: false }), { shape: 'dot', colour: 'grey', word: 'asleep' });
+  for (const orchestrator of ['working', 'awake', 'starting', 'deaf', undefined]) assert.deepEqual(boardStatus({ orchestrator }), { shape: 'dot', colour: 'grey', word: 'idle' });
   assert.deepEqual(boardStatus(null), { shape: 'dot', colour: 'grey', word: 'idle' }, 'a board that never answered');
 });
 

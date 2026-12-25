@@ -6,7 +6,7 @@ import vm from 'node:vm';
 import { joinOf } from '../hub/sessions.mjs';
 
 const context = vm.createContext({ Date, location: { hostname: 'mac.ts.net', host: 'mac.ts.net:443' }, navigator: { onLine: true }, setTimeout, clearTimeout, AbortController });
-for (const file of ['ui-icon-text.js', 'ui.js', 'ui-progress-bar.js', 'ui-header.js', 'ui-page-header.js', 'ui-sidebar.js']) {
+for (const file of ['ui-icon-text.js', 'ui.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-header.js', 'ui-page-header.js', 'ui-sidebar.js']) {
   vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), context);
 }
 const ui = context.BoardUI;
@@ -14,30 +14,25 @@ const text = (html) => html.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').repl
 const plain = (v) => JSON.parse(JSON.stringify(v));
 
 const SESSION = '3f9a1c7e-0b1d-4c55-9e2a-7d1f00aa1234';
-const BG = { command: 'claude attach 3f9a1c7e' };
+const BG = { command: 'claude attach 3f9a1c7e', running: true };
+const STOPPED = { ...BG, running: false };
 
-test("a board's join command is claude attach with the session id's first 8 characters, the hub board's too, and none without a session", () => {
-  assert.deepEqual(joinOf({ route: 'hub-orchestrator', hub: true, owner: { session: SESSION } }), BG);
-  assert.deepEqual(joinOf({ route: 'ios', owner: { session: SESSION } }), BG);
-  assert.equal(joinOf({ route: 'ios', owner: null }), null);
-  assert.equal(joinOf({ route: 'hub-orchestrator', hub: true, owner: {} }), null);
+test("a board's join command is claude attach with the session id's first 8 characters, the hub board's too, with whether that session runs, and none without a session", () => {
+  const runs = new Map([[SESSION, {}]]);
+  assert.deepEqual(joinOf({ route: 'hub-orchestrator', hub: true, owner: { session: SESSION } }, runs), BG);
+  assert.deepEqual(joinOf({ route: 'ios', owner: { session: SESSION } }, runs), BG);
+  assert.deepEqual(joinOf({ route: 'ios', owner: { session: SESSION } }, new Map()), STOPPED);
+  assert.deepEqual(joinOf({ route: 'ios', owner: { session: SESSION } }, null), BG, 'ps gave no answer');
+  assert.equal(joinOf({ route: 'ios', owner: null }, runs), null);
+  assert.equal(joinOf({ route: 'hub-orchestrator', hub: true, owner: {} }, runs), null);
 });
 
-test("the orchestrator's state reads the server's link first, then a wait it wakes for, then its watcher, and Working only while it runs", () => {
-  const st = ui.joinState;
-  assert.equal(st({ watcher: 'running', working: true }), 'working');
-  assert.equal(st({ watcher: 'asleep', working: true }), 'asleep');
-  assert.equal(st({ watcher: 'stopped', working: true }), 'deaf');
-  assert.equal(st({ watcher: 'asleep', link: 'offline' }), 'down');
-  assert.equal(st({ watcher: 'running', link: 'online' }), 'awake');
-  assert.equal(st({ watcher: 'running', link: 'reconnecting' }), 'awake');
-  assert.equal(st({ watcher: 'asleep', link: 'online' }), 'asleep');
-  assert.equal(st({ watcher: 'starting', link: 'online' }), 'starting');
-  assert.equal(st({ watcher: 'stopped', link: 'online' }), 'deaf');
-  const wakingSince = new Date().toISOString();
-  assert.deepEqual(['asleep', 'starting'].map((watcher) => st({ watcher, wakingSince })), ['waking', 'waking']);
-  assert.equal(st({ watcher: 'asleep', wakingSince, link: 'offline' }), 'down');
-  assert.equal(st({ watcher: 'asleep', wakingSince: null }), 'asleep');
+test("the orchestrator's state is the board's own, but while its server doesn't answer the page", () => {
+  const states = Object.keys(ui.JOIN_STATES).filter((s) => s !== 'down');
+  for (const orchestrator of states) {
+    assert.deepEqual(['online', 'reconnecting', 'offline'].map((link) => ui.joinState({ orchestrator, link })), [orchestrator, orchestrator, 'down']);
+  }
+  assert.equal(ui.joinState({ link: 'online' }), 'deaf', 'before a board has loaded');
 });
 
 test('an awake session shows its command with Copy and how to leave it running', () => {
@@ -54,7 +49,7 @@ test('an awake session shows its command with Copy and how to leave it running',
 
 // docs/adr/2026-12-09-0300-one-flow-starts-an-orchestrator-when-a-wait-needs-one.md
 test('an asleep session shows its command greyed with no button, since only a wait starts it, and starting shows the standard spinner with no text', () => {
-  const asleep = ui.joinSheet(BG, 'asleep');
+  const asleep = ui.joinSheet(STOPPED, 'asleep');
   assert.match(asleep, /class="join-cmd asleep"/);
   assert.doesNotMatch(asleep, /<button[^>]*class="join-(wake|copy)"/);
   assert.match(text(asleep), /^Asleep To join.* The hub starts it when something waits on it\./);
@@ -99,9 +94,10 @@ test('the panel says how full the context window is under the state, in its tone
 });
 
 // [Exit stops the orchestrator, and the next wait starts a new one](../docs/adr/2026-12-24-2120-exit-stops-the-orchestrator-and-the-next-wait-starts-a-new-one.md)
-test('the panel ends in a red Exit under its one hint while there is a session to stop, not asleep, waking or starting; while it goes it reads Exiting…, disabled, and a failure says why below it', () => {
+test('the panel ends in a red Exit under its one hint while a session runs, whatever its state, or one that stopped left the board not listening; while it goes it reads Exiting…, disabled, and a failure says why below it', () => {
   const offers = (join, state) => /data-exit/.test(ui.joinSheet(join, state));
-  assert.deepEqual(['working', 'awake', 'deaf', 'down', 'asleep', 'waking', 'starting'].map((s) => offers(BG, s)), [true, true, true, true, false, false, false]);
+  assert.ok(Object.keys(ui.JOIN_STATES).every((s) => offers(BG, s)));
+  assert.deepEqual(['deaf', 'down', 'asleep', 'waking', 'starting'].map((s) => offers(STOPPED, s)), [true, false, false, false, false]);
   assert.deepEqual(['asleep', 'waking', 'down', 'deaf'].map((s) => offers(null, s)), [false, false, false, false]);
   const panel = ui.joinSheet(BG, 'awake');
   assert.match(text(panel), /It will restart automatically when needed\. Exit$/);
@@ -115,7 +111,7 @@ test('the panel ends in a red Exit under its one hint while there is a session t
 
 test('while a wait starts it the panel and the menu row read Waking up with the grey pulsing dot, counted from when the wait began', () => {
   const wakingSince = new Date(Date.now() - 3.3 * 60_000).toISOString();
-  const waking = ui.joinSheet(BG, 'waking', { wakingSince, context: '<p>CTX</p>' });
+  const waking = ui.joinSheet(STOPPED, 'waking', { wakingSince, context: '<p>CTX</p>' });
   const mark = /<span class="gray-pulse" data-since="[^"]+" data-word="Waking up">[^]*?it-pulse[^]*?Waking up \(3m\)<\/span>/;
   assert.match(waking, mark);
   assert.match(ui.boardMenu('waking', { wakingSince }), mark);

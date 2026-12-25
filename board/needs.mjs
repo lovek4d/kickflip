@@ -26,7 +26,7 @@ export function actionNeeded(items, reviews) {
 // lanes counts each lane as its header does, so a task still in the New strip is in none. building is
 // any agent's open record, whatever it runs; thinking is any task, New ask or other board's question that reads thinking…;
 // waking is whether one reads waking up, and waiting whether a running orchestrator has yet to take one up (with-hub.mjs
-// wakingSince, waitingSince).
+// wakingSince, waitingSince). orchestrator is its state, as the board's own menu reads it (with-hub.mjs orchestratorState).
 export function needsAnswer(b) {
   const count = (lane) => b.items.filter((i) => !i.isNew && i.lane === lane).length;
   const first = (times) => times.filter(Boolean).map(String).sort()[0] ?? null;
@@ -39,5 +39,6 @@ export function needsAnswer(b) {
     thinking: thinking.length > 0, thinkingSince: first(thinking),
     waking: Boolean(b.wakingSince), wakingSince: b.wakingSince ?? null,
     waiting: Boolean(b.waitingSince), waitingSince: b.waitingSince ?? null,
+    orchestrator: b.orchestrator,
   };
 }

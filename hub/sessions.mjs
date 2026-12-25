@@ -29,12 +29,12 @@ import { fileURLToPath } from 'node:url';
 import { joinName, routeRecord, validRoute } from './routes.mjs';
 import { withFileLock } from './locks.mjs';
 import { cursorPast, unseen } from '../shared/retention.mjs';
-import { resumeStateFile, cantStart, carryCursor, claimStart, markStart, hubBoard, isListening, listBoards, readManifest, readJSON, readState, samePath, saveJSON, watchedCursors, watchedParts, watcherCursor, withManifestLock, writeManifest } from './boards.mjs';
+import { resumeStateFile, cantStart, carryCursor, claimStart, markStart, hubBoard, isListening, listBoards, listenState, sessionBusy, readManifest, readJSON, readState, samePath, saveJSON, watchedCursors, watchedParts, watcherCursor, withManifestLock, writeManifest } from './boards.mjs';
 import { readUsageGate, heldUsageEvent } from '../shared/usage-gate.mjs';
 import { liveSessions, sessionRecords, processStarts, verifiedProcess } from './live.mjs';
 import { readOrchestratorModel, setOrchestratorModel } from '../shared/hub-settings.mjs';
 import { BG_SETTINGS } from '../board/agents.mjs';
-import { lastTurn as transcriptWrite } from './session-activity.mjs';
+import { CACHE_TTL, lastTurn as transcriptWrite } from './session-activity.mjs';
 import { claudeEnv, loggedOutRoutes } from './claude-login.mjs';
 import { storedPath, watcherCommand } from '../bin/install.mjs';
 import { joinHandshake, setUpBoard } from './board-join.mjs';
@@ -74,11 +74,21 @@ export function claudeBin() {
 // The short id `claude attach` and `claude stop` take for a background session: its session id's first 8 characters.
 const shortId = (session) => session.slice(0, 8);
 // docs/adr/2026-11-17-1500-the-board-menu-shows-how-to-join-the-orchestrator-in-a-terminal.md
-// The command that opens a board's orchestrator session in a terminal, live. → {command}, null while the board has no
-// session recorded.
-export function joinOf(board) {
+// The command that opens a board's orchestrator session in a terminal, live, and whether that session runs, which Exit is
+// offered by; ps giving no answer (a null live.mjs liveSessions) counts as running. → {command, running}, null while the
+// board has no session recorded.
+export function joinOf(board, sessions = liveSessions()) {
   const session = board.owner?.session;
-  return session ? { command: `claude attach ${shortId(session)}` } : null;
+  return session ? { command: `claude attach ${shortId(session)}`, running: sessions?.has(session) ?? true } : null;
+}
+// What a board's server adds to its built board of its orchestrator, each read now: withHub's hub (board/with-hub.mjs)
+// and join. board is null for one the hub doesn't list, which nothing hears.
+export function orchestratorNow(board) {
+  if (!board) return { listen: 'deaf', busy: true, held: false, lastTurn: null, join: null };
+  const running = liveSessions();
+  const listen = listenState(board, { running });
+  const { repo, session } = board.owner ?? {};
+  return { listen, busy: sessionBusy(board), held: wakeHeld(board, listen), lastTurn: repo ? transcriptWrite(repo, session) : null, join: joinOf(board, running) };
 }
 
 // Runs claude with argv in cwd. → {status, stdout, stderr}. A process `claude --bg` leaves behind can hold our pipes
@@ -306,10 +316,6 @@ export async function changeOrchestratorModel(value, { manifest = readManifest()
   return { model, applies: 'now' };
 }
 
-// docs/adr/2026-11-17-2330-an-idle-orchestrator-restarts-fresh-once-its-prompt-cache-lapses.md
-// The prompt cache's lifetime: a session idle past it re-reads its whole context uncached on its next turn, so the
-// start flow resumes a session only inside it and starts fresh past it, and a listening one idle past it is stopped.
-export const CACHE_TTL = 60 * 60_000;
 // How long a wait may go unpicked and still be a listening session's to pick up, rather than holding it from its idle stop.
 const PICKUP_GRACE = 60_000;
 const freshStateFile = () => path.join(os.homedir(), '.claude', 'kickflip', 'fresh-state.json');

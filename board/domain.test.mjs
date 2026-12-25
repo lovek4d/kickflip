@@ -847,7 +847,7 @@ test('the needs answer counts open cards by lane and says when a builder works o
   const quiet = needsAnswer(board());
   assert.deepEqual(quiet, {
     items: [{ kind: 'Tap Ready', text: 'A1: One · Ready on GitHub', url: '#selectedCard=w%2FA1' }], summary: '1 draft waiting on Ready',
-    actionNeeded: 1, lanes: { review: 1, progress: 0, todo: 1 }, building: false, buildingSince: null, thinking: false, thinkingSince: null, waking: false, wakingSince: null, waiting: false, waitingSince: null,
+    actionNeeded: 1, lanes: { review: 1, progress: 0, todo: 1 }, building: false, buildingSince: null, thinking: false, thinkingSince: null, waking: false, wakingSince: null, waiting: false, waitingSince: null, orchestrator: 'deaf',
   });
   const started = { label: 'Opus builder', started: '2026-10-23T10:00:00Z' };
   const fixing = needsAnswer(board({ pr: { ...greenDraft, isDraft: false }, agents: { A1: { main: started } } }));
@@ -919,14 +919,14 @@ test("withHub reads no thinking on the topic once the session stops listening, i
 });
 
 // docs/adr/2026-12-08-0200-new-board-is-the-clone-and-the-board-opens-after-it.md
-test("withHub reads an orchestrator that is booting as starting: its watcher reads starting, and the first New ask wakes it while the next waits", () => {
+test("withHub reads an orchestrator that is booting for a wait as waking, the first New ask waking it while the next waits", () => {
   const ask = (id) => ({ id, ts: '2026-10-23T08:00:00Z', kind: 'ask', data: { text: 'Hi' }, reply: null });
   const files = [{ slug: 'w', itemFile: { items: [{ id: 'T-1', title: 'Hi', from_ask: 'a1' }, { id: 'T-2', title: 'Hi', from_ask: 'a2' }, { id: 'T-3', title: 'Plain' }] } }];
   const built = buildBoard({ fromWaves: false, files, events: [ask('a1'), ask('a2')], delivered: { events: { a2: '2026-10-23T08:01:00Z' } } });
   const shown = withHub(built, { listen: 'starting' });
-  assert.equal(shown.checks.watcher, 'starting');
+  assert.equal(shown.orchestrator, 'waking');
   assert.deepEqual(shown.items.map((i) => [i.id, i.ask?.state ?? null, i.working ?? false]), [['T-1', 'starting', false], ['T-2', 'waiting', false], ['T-3', null, false]]);
-  assert.equal(withHub(built, { listen: 'deaf' }).checks.watcher, 'stopped');
+  assert.equal(withHub(built, { listen: 'deaf' }).orchestrator, 'deaf');
   assert.equal(withHub(built, { listen: 'deaf' }).items[0].ask.state, 'waiting');
 });
 
@@ -1922,17 +1922,15 @@ test("an item file's Done cards, landed or not, stay in the one newest-first Don
   ]);
 });
 
-test('the board says when GitHub was last checked, late past twice the interval but never while idle, and whether it is listening', () => {
+test('the board says when GitHub was last checked, late past twice the interval but never while idle', () => {
   const now = Date.parse('2026-10-23T12:00:00Z');
-  const checks = (checked, listening) => buildBoard({ now, fromWaves: false, files: [], checked, listen: listening === true ? 'listening' : listening === false ? 'deaf' : listening }).checks;
+  const checks = (checked) => buildBoard({ now, fromWaves: false, files: [], checked, listen: 'listening' }).checks;
   const at = (min) => new Date(now - min * 60000).toISOString();
-  assert.deepEqual(checks(null, true), { at: null, every: 30, idle: false, late: false, watcher: 'running', requested: null });
-  assert.deepEqual(checks({ at: at(12), every: 30 }, true), { at: at(12), every: 30, idle: false, late: false, watcher: 'running', requested: null });
-  assert.deepEqual(checks({ at: at(61), every: 30 }, true), { at: at(61), every: 30, idle: false, late: true, watcher: 'running', requested: null });
-  assert.deepEqual(checks({ at: at(61), every: 60 }, false), { at: at(61), every: 60, idle: false, late: false, watcher: 'stopped', requested: null });
-  assert.equal(checks({ at: at(12), every: 30 }, 'asleep').watcher, 'asleep');
-  assert.equal(checks({ at: at(12), every: 30 }, 'starting').watcher, 'starting');
-  assert.deepEqual(checks({ at: at(300), every: null, idle: true }, true), { at: at(300), every: null, idle: true, late: false, watcher: 'running', requested: null });
+  assert.deepEqual(checks(null), { at: null, every: 30, idle: false, late: false, requested: null });
+  assert.deepEqual(checks({ at: at(12), every: 30 }), { at: at(12), every: 30, idle: false, late: false, requested: null });
+  assert.deepEqual(checks({ at: at(61), every: 30 }), { at: at(61), every: 30, idle: false, late: true, requested: null });
+  assert.deepEqual(checks({ at: at(61), every: 60 }), { at: at(61), every: 60, idle: false, late: false, requested: null });
+  assert.deepEqual(checks({ at: at(300), every: null, idle: true }), { at: at(300), every: null, idle: true, late: false, requested: null });
 });
 
 test("the board reads a page's GitHub check request from its event: pending until a check lands at or after it, gave-up five minutes on, and a daily wake's check-github is no request", () => {

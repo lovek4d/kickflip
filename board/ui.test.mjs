@@ -224,35 +224,34 @@ test("the PR badge alone shows the PR's state, linking to the PR: a purple check
 });
 
 test('the header reads the time since the last change signal or refresh, and the In Review header when GitHub was checked, each saying when it needs a look', () => {
-  const checks = { at: ago(4 / 60), every: 30, late: false, watcher: 'running' };
+  const checks = { at: ago(4 / 60), every: 30, late: false };
   const fresh = ago(30 / 3600);
   assert.equal(text(ui.statusLine(fresh)), 'now');
   assert.match(ui.statusLine(fresh), /title="Updated [^"]*"/);
   assert.equal(text(ui.statusLine(ago(2 / 60))), '2 min');
   assert.equal(text(ui.statusLine(ago(0))), 'now');
-  assert.equal(text(ui.statusLine(ago(2), { watcher: 'running' })), '2 h');
+  assert.equal(text(ui.statusLine(ago(2), { orchestrator: 'awake' })), '2 h');
   assert.equal(ui.statusLine(null), '');
   // The time never changes to words: only the span's class (red, orange) and title move.
   const cls = (html) => /class="([^"]*)"/.exec(html)[1];
-  for (const opts of [{ watcher: 'stopped' }, { link: 'offline' }, { link: 'reconnecting' }, { watcher: 'asleep' }, { watcher: 'starting' }, { pause: { paused: true, resets_at: ago(-1) } }, { watcher: 'stopped' }]) {
+  for (const opts of [{ orchestrator: 'deaf' }, { link: 'offline' }, { link: 'reconnecting' }, { orchestrator: 'asleep' }, { orchestrator: 'starting' }, { pause: { paused: true, resets_at: ago(-1) } }]) {
     assert.equal(text(ui.statusLine(fresh, opts)), 'now', JSON.stringify(opts));
   }
-  assert.equal(cls(ui.statusLine(fresh, { watcher: 'stopped' })), 'fresh', 'never coloured: the logo dot says it');
-  assert.match(ui.statusLine(fresh, { watcher: 'stopped' }), /title="Claude not listening\. Updated /);
+  assert.equal(cls(ui.statusLine(fresh, { orchestrator: 'deaf' })), 'fresh', 'never coloured: the logo dot says it');
+  assert.match(ui.statusLine(fresh, { orchestrator: 'deaf' }), /title="Claude not listening\. Updated /);
   assert.equal(cls(ui.statusLine(fresh, { link: 'offline' })), 'fresh');
   assert.equal(cls(ui.statusLine(fresh, { pause: { paused: true, resets_at: ago(-1) } })), 'fresh');
-  assert.equal(cls(ui.statusLine(fresh, { watcher: 'stopped', pause: { paused: true, resets_at: ago(-1) } })), 'fresh');
+  assert.equal(cls(ui.statusLine(fresh, { orchestrator: 'deaf', pause: { paused: true, resets_at: ago(-1) } })), 'fresh');
   assert.equal(cls(ui.statusLine(fresh, { link: 'reconnecting' })), 'fresh');
   assert.match(ui.statusLine(fresh, { link: 'reconnecting' }), /title="Reconnecting…\. Updated /);
-  assert.match(ui.statusLine(fresh, { watcher: 'asleep' }), /title="Asleep: [^"]*waits on it\. Updated /);
-  assert.match(ui.statusLine(fresh, { watcher: 'starting' }), /title="Starting: /);
-  assert.match(ui.statusLine(fresh, { watcher: 'asleep', starting: true }), /title="Asleep: /, 'a client flag no longer says starting');
+  assert.match(ui.statusLine(fresh, { orchestrator: 'asleep' }), /title="Asleep: [^"]*waits on it\. Updated /);
+  for (const orchestrator of ['starting', 'waking']) assert.match(ui.statusLine(fresh, { orchestrator }), /title="Starting: /);
   // The time and the arrow go orange (class late) only once the data is more than 60 s old, whatever else the header says.
   const sec = (n) => new Date(NOW - n * 1000).toISOString();
   assert.equal(cls(ui.statusLine(sec(59))), 'fresh');
   assert.equal(cls(ui.statusLine(sec(61))), 'fresh late');
-  assert.equal(cls(ui.statusLine(sec(61), { watcher: 'stopped', link: 'offline' })), 'fresh late');
-  assert.equal(cls(ui.statusLine(sec(59), { watcher: 'stopped', pause: { paused: true, resets_at: ago(-1) } })), 'fresh');
+  assert.equal(cls(ui.statusLine(sec(61), { orchestrator: 'deaf', link: 'offline' })), 'fresh late');
+  assert.equal(cls(ui.statusLine(sec(59), { orchestrator: 'deaf', pause: { paused: true, resets_at: ago(-1) } })), 'fresh');
   assert.equal(text(ui.statusLine(undefined, { link: 'offline' })), '');
   assert.equal(text(ui.githubLine(checks)), 'GitHub 4 min');
   assert.match(ui.githubLine(checks), /<svg class="gh-mark"[^>]*aria-label="GitHub"/);
@@ -3000,7 +2999,7 @@ test('the rules editor sends the whole list with the ids it loaded, tags Claude\
 });
 
 test('the GitHub mark opens the Hub links sheet, with a red dot while a link is broken, and a new board shows its setup checklist', () => {
-  const checks = { at: ago(4 / 60), every: 30, late: false, watcher: 'running' };
+  const checks = { at: ago(4 / 60), every: 30, late: false };
   const links = [{ link: 'github', ok: true, detail: '1 open PR, all in the last check.' }, { link: 'events', ok: false, detail: 'No watcher is running <now>.' }];
   assert.match(ui.githubLine(checks), /<button class="ghost gh-links" type="button" data-hub-links [^>]*aria-label="Hub links"/);
   assert.doesNotMatch(ui.githubLine(checks, { links: [links[0]] }), /links-dot/);

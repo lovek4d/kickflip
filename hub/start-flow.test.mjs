@@ -14,8 +14,9 @@ process.env.HOME = home;
 after(() => { process.env.HOME = originalHome; });
 const {
   checkSessions, orchestratorStep, idleStopDue, needsOrchestrator, startOrchestrator, clearOutage, freshFor, wakeHeld, orchestratorOut,
-  CACHE_TTL, COMEBACK_WAIT, RESTART_AFTER,
+  COMEBACK_WAIT, RESTART_AFTER,
 } = await import('./sessions.mjs');
+const { CACHE_TTL } = await import('./session-activity.mjs');
 const { readRestarts, autoRestartsFile } = await import('./auto-restarts.mjs');
 const { boardAt } = await import('./boards.mjs');
 const { tellOnWrite } = await import('../board/files.mjs');

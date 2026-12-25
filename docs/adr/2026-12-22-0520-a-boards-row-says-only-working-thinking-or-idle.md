@@ -1,6 +1,6 @@
 # A board's row says only working, thinking or idle
 
-Superseded in part by [waking up is the phase before thinking](2026-12-22-1130-waking-up-is-the-phase-before-thinking.md): the row reads waking up, above idle, while something waits on an orchestrator that thinks about nothing yet.
+Superseded in part by [waking up is the phase before thinking](2026-12-22-1130-waking-up-is-the-phase-before-thinking.md): the row reads waking up, above idle, while something waits on an orchestrator that thinks about nothing yet. Also by [one status says how the orchestrator is, in the sidebar too](2026-12-25-0106-one-status-says-how-the-orchestrator-is-in-the-sidebar-too.md): the row reads asleep in place of idle while the orchestrator is.
 
 lovek4d/kickflip#1790. The owner found "main failed test: …" in the sidebar obtrusive: "Sidebar board status should only be (in priority order) working, then thinking, then idle. No other text goes there, simplify it. Always have one of these states present."
 

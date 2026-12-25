@@ -4290,8 +4290,7 @@ test("a changed board comes as a patch from the version on screen, a reload's an
 
 // docs/adr/2026-12-09-0300-one-flow-starts-an-orchestrator-when-a-wait-needs-one.md
 test('a tap anywhere on an asleep board, refresh included, asks the hub for nothing, and the header keeps reading the age of the data while its title says asleep, then starting until it listens', async () => {
-  const checks = (watcher) => ({ at: '2026-10-30T10:00:00.000Z', every: 30, late: false, watcher });
-  const b = boardOnDom({ board: { ...boardOf([workCard('A1')]), checks: checks('asleep') }, threads: {} });
+  const b = boardOnDom({ board: { ...boardOf([workCard('A1')]), orchestrator: 'asleep' }, threads: {} });
   await b.settle();
   const status = () => b.root.querySelector('#status').textContent;
   const title = () => b.root.querySelector('#status .fresh').getAttribute('title');
@@ -4304,14 +4303,14 @@ test('a tap anywhere on an asleep board, refresh included, asks the hub for noth
   b.page.fire(b.root, 'submit', { target: b.root });
   await b.settle();
   assert.deepEqual(b.posts.filter(([p]) => p === '/_hub/wake'), []);
-  await b.change({ board: { ...b.view.B.state.board, checks: checks('starting') } });
+  await b.change({ board: { ...b.view.B.state.board, orchestrator: 'starting' } });
   assert.match(title(), /^Starting/);
-  await b.change({ board: { ...b.view.B.state.board, checks: checks('running') } });
+  await b.change({ board: { ...b.view.B.state.board, orchestrator: 'awake' } });
   assert.doesNotMatch(title(), /^Starting/);
   b.page.fire(b.root, 'click', { target: b.root.querySelector('#refresh') });
   await b.settle();
   assert.equal(b.posts.filter(([p]) => p === '/_hub/wake').length, 0);
-  await b.change({ board: { ...b.view.B.state.board, checks: checks('stopped') } });
+  await b.change({ board: { ...b.view.B.state.board, orchestrator: 'deaf' } });
   assert.equal(status(), 'now');
   assert.match(title(), /^Claude not listening/);
   assert.equal(b.root.querySelector('#status .fresh').getAttribute('class'), 'fresh', 'never coloured');
@@ -10639,9 +10638,8 @@ test('Board settings has no Sharing, and the board opens with no shared strip', 
 
 // docs/adr/2026-11-17-1500-the-board-menu-shows-how-to-join-the-orchestrator-in-a-terminal.md
 test("the board's name opens the board menu, whose Orchestrator opens its panel: Working while a task is its topic, the command with Copy, greyed with no button while asleep, and the saved command while the server is down", async () => {
-  const checks = (watcher) => ({ at: '2026-10-30T10:00:00.000Z', every: 30, late: false, watcher });
-  const join = { command: 'claude attach 3f9a1c7e' };
-  const b = boardOnDom({ board: { ...boardOf([workCard('A1')]), checks: checks('running'), join }, threads: {} });
+  const join = { command: 'claude attach 3f9a1c7e', running: true };
+  const b = boardOnDom({ board: { ...boardOf([workCard('A1')]), orchestrator: 'awake', join }, threads: {} });
   await b.settle();
   const $ = (s) => b.root.querySelector(s);
   const open = $('#boardMenuOpen');
@@ -10649,14 +10647,14 @@ test("the board's name opens the board menu, whose Orchestrator opens its panel:
   b.page.fire(open, 'click', { target: open });
   assert.deepEqual([$('#boardMenu').hidden, open.getAttribute('aria-expanded')], [false, 'true']);
   assert.match($('#boardMenu').textContent, /Orchestrator\s*Running/);
-  await b.change({ board: { ...b.view.B.state.board, items: [workCard('A1', { working: true })] } });
+  await b.change({ board: { ...b.view.B.state.board, orchestrator: 'working' } });
   assert.match($('#boardMenu').textContent, /Orchestrator\s*Working/);
   b.page.fire($('#boardMenu'), 'click', { target: $('[data-join-open]') });
   assert.deepEqual([$('#boardMenu').hidden, open.getAttribute('aria-expanded'), $('#joinSheet').open], [true, 'false', true]);
   assert.equal($('#joinBody code').textContent, 'claude attach 3f9a1c7e');
   assert.ok($('#joinBody [data-join-copy]'));
   assert.match($('#joinBody').textContent, /Ctrl\+Z \(shell\) leaves it running/);
-  await b.change({ board: { ...b.view.B.state.board, checks: checks('asleep') } });
+  await b.change({ board: { ...b.view.B.state.board, orchestrator: 'asleep', join: { ...join, running: false } } });
   assert.equal($('#joinBody button.join-wake'), null);
   assert.equal($('#joinBody [data-join-copy]'), null);
   assert.match($('#joinBody').textContent, /^Asleep[^]*The hub starts it when something waits on it\./);
@@ -10686,7 +10684,7 @@ const openPanel = (b) => {
 };
 const tapExit = (b) => b.page.fire(b.root.querySelector('#joinSheet'), 'click', { target: b.root.querySelector('[data-exit]') });
 // A board whose orchestrator runs.
-const running = () => ({ ...boardOf([workCard('A1')]), checks: { at: '2026-10-30T10:00:00.000Z', every: 30, late: false, watcher: 'running' }, wakingSince: null, join: { command: 'claude attach 3f9a1c7e' } });
+const running = () => ({ ...boardOf([workCard('A1')]), checks: { at: '2026-10-30T10:00:00.000Z', every: 30, late: false }, orchestrator: 'awake', wakingSince: null, join: { command: 'claude attach 3f9a1c7e', running: true } });
 test("the Orchestrator panel's Exit confirms in red, posts the board's own route to the hub and reads Exiting… until it answers; cancel posts nothing, and an exit shows no toast and reads Asleep, or Waking up while something waits", async () => {
   let release;
   const b = boardOnDom({ board: running(), threads: {}, exit: { answer: () => new Promise((resolve) => { release = resolve; }) } });
@@ -10712,11 +10710,10 @@ test("the Orchestrator panel's Exit confirms in red, posts the board's own route
   // The board on screen is still the one from before the exit.
   assert.match($('#joinBody').textContent, /^Asleep\s*The hub starts it when something waits on it\./);
   assert.deepEqual([$('#joinBody code'), $('[data-exit]'), b.root.querySelectorAll('.toast').length], [null, null, 0]);
-  const exited = { ...running(), join: null, checks: { ...running().checks, watcher: 'asleep' } };
-  await b.change({ board: { ...exited, wakingSince: new Date().toISOString() } });
+  await b.change({ board: { ...running(), join: null, orchestrator: 'waking', wakingSince: new Date().toISOString() } });
   assert.match($('#joinBody').textContent, /^Waking up[^]*A new session is starting\./);
   assert.ok($('.join-state .gray-pulse'));
-  await b.change({ board: { ...running(), join: { command: 'claude attach b84e10d5' } } });
+  await b.change({ board: { ...running(), join: { command: 'claude attach b84e10d5', running: true } } });
   assert.deepEqual([$('.join-state').textContent, $('#joinBody code').textContent, $('[data-exit]').textContent], ['Running', 'claude attach b84e10d5', 'Exit']);
   b.view.unmount();
 });
@@ -10741,7 +10738,7 @@ test('an exit that fails says why in red under Exit until the next tap, and in a
   assert.deepEqual(toasts(), ['session 1234 did not stop']);
   openPanel(b);
   assert.equal($('.orch-failed').textContent, 'session 1234 did not stop', 'and it is still there on reopening');
-  await b.change({ board: { ...running(), join: { command: 'claude attach b84e10d5' } } });
+  await b.change({ board: { ...running(), join: { command: 'claude attach b84e10d5', running: true } } });
   assert.equal($('.orch-failed'), null, 'a new session has no failed exit');
   b.view.unmount();
 });

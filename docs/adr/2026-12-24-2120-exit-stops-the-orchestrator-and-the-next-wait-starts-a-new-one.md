@@ -1,5 +1,7 @@
 # Exit stops the orchestrator, and the next wait starts a new one
 
+Superseded in part by [one status says how the orchestrator is, in the sidebar too](2026-12-25-0106-one-status-says-how-the-orchestrator-is-in-the-sidebar-too.md): the button shows while a session runs, whatever the state's word.
+
 lovek4d/kickflip#2003. Supersedes in part [one Orchestrator row holds its state, joining it and Restart](2026-12-24-1303-one-orchestrator-row-holds-its-state-joining-it-and-restart.md) and [a board restarts from its menu, below Pause](2026-12-18-1250-a-board-restarts-from-its-menu.md). Amends [the restart card lists what a restart stops](2026-12-24-0400-the-restart-card-lists-what-a-restart-stops.md), [a restart always starts a new session](2026-12-24-1302-a-restart-always-starts-a-new-session.md) and [a red line per hub fault tops every board](2026-12-21-1453-a-red-line-per-hub-fault-tops-every-board.md).
 
 The Orchestrator panel's Restart stopped the session, restarted the board's server, waited for it and toasted that the board was back. No orchestrator was back by then: the hub starts one only when something waits on it. The owner asked whether it should "just kill it then let it restart on its own", then picked the word: "Use exit instead of kill, and make the button danger color".

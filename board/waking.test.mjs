@@ -78,19 +78,19 @@ test("a New task's ask reads waking up in the New strip and in its thread, and w
   assert.deepEqual([running.items[0].ask.state, footer(running, 'a1')], ['waiting', 'waiting']);
 });
 
-test('nothing reads waking up or waiting while the start is held, Claude is logged out or the board stopped listening, and the row is idle', () => {
+test('nothing reads waking up or waiting while the start is held, Claude is logged out or the board stopped listening, and the row is idle, or asleep with its session stopped', () => {
   for (const hub of [{ listen: 'asleep', held: true }, { listen: 'starting', held: true }, { listen: 'listening', held: true }, { listen: 'deaf' }]) {
     const b = withHub(board([says('m1', 'T-1', 0)]), hub);
     assert.equal(footer(b, 'm1'), 'waiting', JSON.stringify(hub));
     assert.equal(b.items.some((i) => i.waking), false);
-    assert.equal(row(b).word, 'idle');
+    assert.equal(row(b).word, hub.listen === 'asleep' ? 'asleep' : 'idle');
   }
 });
 
-test('a board nothing waits on reads idle, a ready task a pause holds and the backlog included', () => {
+test('a board nothing waits on reads idle, or asleep with its session stopped, a ready task a pause holds and the backlog included', () => {
   const files = [{ slug: 'w', itemFile: { items: [{ id: 'T-1', title: 'One', phase: 'ready' }] } }];
-  assert.equal(row(withHub(buildBoard({ fromWaves: false, files, events: [] }), { listen: 'asleep', held: true })).word, 'idle');
-  for (const listen of ['asleep', 'listening']) assert.equal(row(withHub(board([]), { listen })).word, 'idle', listen);
+  assert.equal(row(withHub(buildBoard({ fromWaves: false, files, events: [] }), { listen: 'asleep', held: true })).word, 'asleep');
+  for (const [listen, word] of [['asleep', 'asleep'], ['listening', 'idle']]) assert.equal(row(withHub(board([]), { listen })).word, word, listen);
 });
 
 test('a message thought about before the orchestrator went down reads waking up while it boots again', () => {

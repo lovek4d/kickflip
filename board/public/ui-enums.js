@@ -49,5 +49,18 @@
   // locked, and a questions-added line is orange until each question it holds is sent.
   const isSent = (q) => ['answered', 'replied', 'requested', 'resolved'].includes(q.state);
 
-  Object.assign(globalThis.BoardUI ||= {}, { BUTTON, ACTION_KIND, ASKING, needsAction, resolvedByOf, BUILDER_KIND, PR_STATE, PHASES, isMessage, builderTalkWords, isSent });
+  // Each of the orchestrator's states (board/with-hub.mjs orchestratorState, and 'down' while the board's server doesn't
+  // answer the page) as its dot's colour and word, and the menu row's word where it differs (AGENTS.md colour priority).
+  // The sidebar's row takes its asleep from here (hub/home.mjs boardStatus).
+  const JOIN_STATES = Object.freeze({
+    working: { colour: 'orange', word: 'Working' },
+    awake: { colour: 'green', word: 'Running' },
+    waking: { colour: 'grey', word: 'Waking up' },
+    asleep: { colour: 'grey', word: 'Asleep' },
+    starting: { colour: 'orange', word: 'Starting' },
+    down: { colour: 'red', word: 'Server not answering', row: 'Not answering' },
+    deaf: { colour: 'red', word: 'Not listening' },
+  });
+
+  Object.assign(globalThis.BoardUI ||= {}, { JOIN_STATES, BUTTON, ACTION_KIND, ASKING, needsAction, resolvedByOf, BUILDER_KIND, PR_STATE, PHASES, isMessage, builderTalkWords, isSent });
 })();

@@ -1,0 +1,1 @@
+The board carries `orchestrator`, its orchestrator's state, in place of `checks.watcher`, and `join.running`. A copy saved before has neither, so its menu, header and panel would read Not listening until the board answered.

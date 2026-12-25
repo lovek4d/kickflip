@@ -1429,11 +1429,12 @@ test('a watcher that just exited on an event still counts as listening, until it
   await heard(path.join(site, 'data', 'watcher.json'), path.join(site, 'data', 'delivered.json'));
   const w = JSON.parse(fs.readFileSync(path.join(site, 'data', 'watcher.json'), 'utf8'));
   assert.ok(Date.parse(w.exited_at) >= Date.parse(w.since));
-  assert.equal((await (await fetch(`${base}/api/board`)).json()).checks.watcher, 'running');
+  const heardNow = async () => { const { orchestrator, join } = await (await fetch(`${base}/api/board`)).json(); return [orchestrator, join.running]; };
+  assert.deepEqual(await heardNow(), ['awake', true]);
   const stopped = new Promise((resolve) => session.once('exit', resolve));
   session.kill();
   await stopped;
-  assert.equal((await (await fetch(`${base}/api/board`)).json()).checks.watcher, 'stopped');
+  assert.deepEqual(await heardNow(), ['deaf', false]);
 });
 
 // docs/adr/2026-11-17-1500-the-board-menu-shows-how-to-join-the-orchestrator-in-a-terminal.md
@@ -1447,7 +1448,7 @@ test("the board carries the command that joins its orchestrator in a terminal: c
     return (await (await fetch(`${base}/api/board`)).json()).join;
   };
   try {
-    for (const hub of [{}, { hub: true }]) assert.deepEqual(await join({ ...hub, owner: { session: '3f9a1c7e-0b1d-4c55-9e2a-7d1f00aa1234' } }), { command: 'claude attach 3f9a1c7e' });
+    for (const hub of [{}, { hub: true }]) assert.deepEqual(await join({ ...hub, owner: { session: '3f9a1c7e-0b1d-4c55-9e2a-7d1f00aa1234' } }), { command: 'claude attach 3f9a1c7e', running: false });
     assert.equal(await join({}), null);
   } finally {
     if (before === null) fs.rmSync(manifest, { force: true }); else fs.writeFileSync(manifest, before);

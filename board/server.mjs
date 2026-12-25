@@ -385,9 +385,9 @@ import { fireSchedules, readSchedules, setSchedule, removeSchedule } from './sch
 import { recordEvents } from './talked.mjs';
 import { boardConfig, eventId, readEvents, readJSON, replaceJSON, tellOnWrite } from './files.mjs';
 import { changed as rulesChanged, readHubRules } from '../hub/rules.mjs';
-import { boardAt, listenState, sessionBusy, sessionTurn, linksOf, samePath, MISDIRECTED } from '../hub/boards.mjs';
+import { boardAt, sessionTurn, linksOf, samePath, MISDIRECTED } from '../hub/boards.mjs';
 import { issueBacklog } from '../tickets/issue-pull.mjs';
-import { joinOf, orchestratorOut, wakeHeld } from '../hub/sessions.mjs';
+import { orchestratorNow, orchestratorOut } from '../hub/sessions.mjs';
 import { nodeBin } from '../bin/install.mjs';
 import { routeRecord } from '../hub/routes.mjs';
 import { FOREVER, HOLD_CHOICES, durationEnd } from '../hub/duration.mjs';
@@ -672,8 +672,8 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // The shared build as the hub reads it now (with-hub.mjs).
   async function heardBoard() {
     const self = boardAt(here);
-    const listen = self ? listenState(self) : 'deaf';
-    return { self, listen, built: withHub(await sharedBoard(), { listen, busy: self ? sessionBusy(self) : true, held: Boolean(self && wakeHeld(self, listen)), now: now().getTime() }) };
+    const { join, ...hub } = orchestratorNow(self);
+    return { self, join, listen: hub.listen, built: withHub(await sharedBoard(), { ...hub, now: now().getTime() }) };
   }
 
   // generatedAt is when the board began reading, so of two boards the later one holds every change the earlier one does.
@@ -681,11 +681,10 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     const generatedAt = now().toISOString();
     const cfg = await config();
     const picks = new Set(cfg.reviewer_picks || []);
-    const { self, listen, built } = await heardBoard();
+    // join: the Orchestrator panel's command (hub/sessions.mjs joinOf), in the board so the saved copy holds it.
+    const { self, join, listen, built } = await heardBoard();
     built.items = built.items.map((it) => (it.worktree && !existsSync(it.worktree) ? { ...it, worktree: null } : it));
     const links = self ? linksOf(self, { listen }) : null;
-    // The Orchestrator panel's join command (hub/sessions.mjs joinOf), in the board so the saved copy holds it.
-    const join = self ? joinOf(self) : null;
     return { generatedAt, title: cfg.title, reviewers: readReviewerList().map(({ id, name, slack_user, github }) => ({ id, name, slack_user, github, picked: picks.has(id) })), ...built, links, join, setup: await setupOf(here, links),
       holdChoices: HOLD_CHOICES, orchestratorWaits: shownWaits(await readJSON(path.join(data, 'orchestrator-waits.json'), null)) };
   }
