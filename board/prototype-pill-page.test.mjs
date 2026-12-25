@@ -334,7 +334,18 @@ for (const [options, phone] of /** @type {[string, boolean][]} */ ([['A', true],
 }
 
 // Chrome raises no keyboard here, so the outermost page's visual viewport is given what one, or a zoom, would leave it.
-const show = (v, view) => v.ev(`for (const [k, value] of Object.entries(${JSON.stringify(view)})) Object.defineProperty(visualViewport, k, { value, configurable: true }); visualViewport.dispatchEvent(new Event('resize')); 0`);
+const show = (v, view) => v.ev(`for (const [k, value] of Object.entries({ ...${JSON.stringify(view)}, pageLeft: scrollX + ${view.offsetLeft}, pageTop: scrollY + ${view.offsetTop} })) Object.defineProperty(visualViewport, k, { value, configurable: true }); visualViewport.dispatchEvent(new Event('resize')); 0`);
+// The keyboard up on an iPhone, the view slid down the page: the outermost page's client rects are measured from the top
+// of what is in view and its scrollY moves with the view, so what the owner sees is 0 to height in those rects.
+const slideAsAnIPhone = (v, slid, height) => v.ev(`(() => {
+  const real = Element.prototype.getBoundingClientRect;
+  Element.prototype.getBoundingClientRect = function () { const r = real.call(this); return new DOMRect(r.x, r.y - ${slid}, r.width, r.height); };
+  const page = scrollY + ${slid};
+  Object.defineProperty(window, 'scrollY', { get: () => page, configurable: true });
+  for (const [k, value] of Object.entries({ offsetLeft: 0, offsetTop: ${slid}, pageLeft: scrollX, pageTop: page, width: innerWidth, height: ${height} })) Object.defineProperty(visualViewport, k, { value, configurable: true });
+  visualViewport.dispatchEvent(new Event('resize'));
+  return 0;
+})()`);
 const WHOLE = { offsetLeft: 0, offsetTop: 0, width: 390, height: 844 };
 const holds = (view, box) => box.x >= view.offsetLeft && box.y >= view.offsetTop && box.x + box.w <= view.offsetLeft + view.width && box.y + box.h <= view.offsetTop + view.height;
 
@@ -355,6 +366,23 @@ test('the pill and the note stay above the keyboard, and in the part a zoom show
     assert.deepEqual(await v.at(`box('.ps-pill')`), rest);
   });
 });
+
+for (const framed of [true, false]) {
+  test(`on an iPhone with the keyboard up and the view slid, ${framed ? 'in the reader sheet' : 'alone in the tab'}, the pill and the note stay whole, the pill at the bottom or the top`, { skip: !chromeInstalled }, async () => {
+    for (const slid of [120, 250, 336]) {
+      for (const where of ['bottom', 'top']) {
+        await withViewer({ phone: framed, options: 'AB', width: 390, height: 844 }, async (v) => {
+          if (where === 'top') { const from = await v.middle('.ps-name'); await v.press(from, { x: from.x, y: 60 }); }
+          await v.tap(NOTE);
+          await slideAsAnIPhone(v, slid, 508);
+          const [pill, note] = [await v.at(`box('.ps-pill')`), await v.at(`box('.ps-note')`)];
+          const seen = { offsetLeft: 0, offsetTop: 0, width: 390, height: 508 };
+          assert.ok(holds(seen, pill) && holds(seen, note), `slid ${slid}, ${where}: ${JSON.stringify({ pill, note })}`);
+        });
+      }
+    }
+  });
+}
 
 test('in a frame larger than what shows of it, and scrolled, the pill is whole where the owner sees it, as it loads, scrolls and is dragged to each edge', { skip: !chromeInstalled }, async () => {
   await withViewer({ phone: true, options: 'AB' }, async (v) => {

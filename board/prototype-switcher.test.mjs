@@ -144,7 +144,7 @@ function prototypePage(url, { framed = false, inSheet = false, pillBoard = null,
   // An element with no layout; one found in another's HTML starts hidden when its tag says so.
   const el = () => {
     const e = { hidden: false, value: '', textContent: '', innerHTML: '', parts: {}, style: {}, dataset: {}, classList: { add() {}, remove() {}, toggle() {} },
-      addEventListener: (type, fn) => listeners.push({ target: e, type, fn }), append() {}, focus() {}, contains: () => false, querySelectorAll: () => [],
+      addEventListener: (type, fn) => listeners.push({ target: e, type, fn }), append() {}, focus() {}, contains: () => false, querySelectorAll: () => [], getBoundingClientRect: () => ({ left: 0, top: 0 }),
       querySelector: (sel) => (e.parts[sel] ||= Object.assign(el(), { hidden: new RegExp(`class="${sel.slice(1)}" hidden`).test(e.innerHTML) })) };
     return e;
   };
@@ -168,7 +168,7 @@ function prototypePage(url, { framed = false, inSheet = false, pillBoard = null,
   const u = new URL(url);
   const win = {
     URL, URLSearchParams, Map, Set, JSON, AbortController,
-    visualViewport: { offsetLeft: 0, offsetTop: 0, width: 390, height: 800, addEventListener() {} },
+    visualViewport: { offsetLeft: 0, offsetTop: 0, pageLeft: 0, pageTop: 0, width: 390, height: 800, addEventListener() {} }, scrollX: 0, scrollY: 0,
     DOMMatrixReadOnly: class { e = 0; f = 0; },
     ResizeObserver: class { observe() {} },
     setTimeout: () => 0,

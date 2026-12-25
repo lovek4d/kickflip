@@ -39,7 +39,8 @@ reaching the top of the scroll to dismiss".
   and the sheet at its top, the pull drags the sheet. A pull that starts lower only scrolls and stops at the top; closing
   takes a new pull.
 - The head always drags, a stuck one over a scrolled form included.
-- While the slid view hides the sheet's top, a pull doesn't close it.
+- While the slid view hides the sheet's top, a pull doesn't close it. [Where the view starts is read in client rects'
+  measure](2026-12-25-1438-where-the-view-starts-is-read-in-client-rects-measure.md).
 - A pull that starts on a text box never drags.
 
 This supersedes [a drag that starts mid-scroll takes over at the top](2026-11-18-1500-a-drag-that-starts-mid-scroll-takes-over-at-the-top.md).

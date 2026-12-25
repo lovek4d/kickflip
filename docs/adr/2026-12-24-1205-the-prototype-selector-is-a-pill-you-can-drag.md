@@ -23,7 +23,7 @@ The selector was a solid dark strip across the bottom in both themes. It showed 
 - The pill can cover a design's own bottom buttons, since a real design can't be padded to clear it: the owner drags it away.
 - The design is a frame, so its taps reach the viewer only as focus leaving it. That is how a tap on the design closes the note.
 - The frame also takes a mouse move that leaves the pill, even one the page captured with `setPointerCapture`: Chrome starts the capture only at the next move the page itself gets, so a drag whose first move was already past the pill was lost. While the mouse is on the pill or holds it, the pill's own full-page layer covers the design (lovek4d/kickflip#2008). A touch needs none of this: its moves stay with what it started on.
-- A page framed in the reader sheet reads the keyboard from the outermost page's visual viewport, the only one that knows of it.
+- A page framed in the reader sheet reads the keyboard from the outermost page's visual viewport, the only one that knows of it. An iPhone's rectangles already include the view's slide, so [where the view starts is read in client rects' measure](2026-12-25-1438-where-the-view-starts-is-read-in-client-rects-measure.md).
 - A viewer with no board around it, such as one opened on a board server's own port, draws the pill at once with the heart and the note off, their places kept, and fetches the board for them.
 - A resolved question is left out of the board's page, so its pick is fetched and fills in, in its place, after the first paint.
 - Until the server has answered, the board's page holds its saved copy, which may be behind: a question it lacks is called gone only after that answer.

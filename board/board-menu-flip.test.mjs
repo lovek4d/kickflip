@@ -16,7 +16,7 @@ const FIXTURE = `<!doctype html><html><head><meta name="viewport" content="width
 <body><header class="top"><div class="brand"><h1><button class="title-menu" id="boardMenuOpen">Board</button></h1>
 <div id="boardMenu" class="board-menu" role="menu"><button class="board-menu-item">Orchestrator</button><button class="board-menu-item">Settings</button></div></div><div class="nav"></div></header>
 <main style="height:2000px"></main>
-<script src="${pub}popup.js"></script>
+<script src="${pub}ui-icon-text.js"></script><script src="${pub}ui.js"></script><script src="${pub}popup.js"></script>
 <script>{
   Popup.open(document.getElementById('boardMenu'), document.querySelector('.top .brand'));
   const top = document.querySelector('.top').getBoundingClientRect();

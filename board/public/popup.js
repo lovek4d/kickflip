@@ -22,16 +22,19 @@
   let open = null;
   const kept = [];
 
-  // The room the popup may use: the visual viewport in the layout viewport's coordinates, less each side's margin.
-  // .popup's scroll-margin is max(8px, that side's safe-area inset) (base.css), which reads back here in px.
+  // The room the popup may use: the visual viewport in client rects' measure, less each side's margin, and at, that
+  // viewport's corner there. .popup's scroll-margin is max(8px, that side's safe-area inset) (base.css), which reads back
+  // here in px.
   function screenBox(el) {
     const s = getComputedStyle(el);
-    const v = visualViewport;
+    const { width, height } = visualViewport;
+    const at = globalThis.BoardUI.viewCorner(window);
     return {
-      left: v.offsetLeft + parseFloat(s.scrollMarginLeft),
-      right: v.offsetLeft + v.width - parseFloat(s.scrollMarginRight),
-      top: v.offsetTop + parseFloat(s.scrollMarginTop),
-      bottom: v.offsetTop + v.height - parseFloat(s.scrollMarginBottom),
+      at,
+      left: at.left + parseFloat(s.scrollMarginLeft),
+      right: at.left + width - parseFloat(s.scrollMarginRight),
+      top: at.top + parseFloat(s.scrollMarginTop),
+      bottom: at.top + height - parseFloat(s.scrollMarginBottom),
     };
   }
   function place() {
@@ -51,8 +54,9 @@
     el.scrollTop = scrolled;
     const top = down ? a.bottom + GAP : a.top - GAP - shown;
     const left = align === 'end' ? a.right - width : a.left;
-    el.style.top = `${Math.max(box.top, Math.min(top, box.bottom - shown))}px`;
-    el.style.left = `${Math.max(box.left, Math.min(left, box.right - width))}px`;
+    // A fixed box is placed from the layout viewport, which an iPhone's rectangles put above the view it has slid.
+    el.style.top = `${Math.max(box.top, Math.min(top, box.bottom - shown)) + visualViewport.offsetTop - box.at.top}px`;
+    el.style.left = `${Math.max(box.left, Math.min(left, box.right - width)) + visualViewport.offsetLeft - box.at.left}px`;
   }
 
   // The page changed: a popup whose element left closed with its owner's redraw; one whose anchor left closes.

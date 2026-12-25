@@ -633,10 +633,15 @@
     }
   }
 
+  // Where the part of win's page in view starts, {left, top}, in the measure of its getBoundingClientRect. Chrome
+  // measures that from the layout viewport, so this is the visual viewport's offset in it; an iPhone measures it from the
+  // top of what is in view, so this is 0 there however far the view slid.
+  const viewCorner = (win) => ({ left: Math.round(win.visualViewport.pageLeft - win.scrollX), top: Math.round(win.visualViewport.pageTop - win.scrollY) });
+
   // After ui-icon-text.js, whose iconText, ICON_SHAPES and ICON_COLOURS stay on BoardUI. ui-sheet.js adds the sheet stack.
   globalThis.BoardUI = {
     ...globalThis.BoardUI,
-    LINK_ARROW, escText,
+    LINK_ARROW, escText, viewCorner,
     esc, record, time, ago, lasted, since, clock, etaLine, cardTime, replyBody, setHTML, clamped, closeDetails, BUSY, SENDING, waitOn, pending, fetchJSON, RESTARTING, restartNotice, downOf, downLanding, drawLanding, copyNote, SEND_LIMIT_MS, sendWithin, heldAt, throughRestart, hubChange,
     attachments, pictureUrls, attachButton, dropZone, sendButton, sendNth, keyedSend, pendingFiles, uploadTiles, sentFiles, protoButton, grillButton, visualButton, REQUEST_BUTTON, requestRow, requestShown, keyedRequest, requestOf, boxSkill, requestWords, mark, statusMark, MARK_ICONS, WORKING_DOT, AGENT_DOT, withdrawButton, PAUSED, BADGE_TONES, badge,
   };

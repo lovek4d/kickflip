@@ -12,7 +12,7 @@ import { tempDir } from '../shared/temp-dir.mjs';
 
 const chrome = sharedChrome();
 const pub = fileURLToPath(new URL('./public/', import.meta.url));
-const SCRIPTS = ['ui-progress-bar.js', 'ui-icon-text.js', 'ui-page-header.js', 'ui-sidebar.js', 'popup.js', 'col-resize.js', 'sidebar.js'];
+const SCRIPTS = ['ui-progress-bar.js', 'ui-icon-text.js', 'ui.js', 'ui-page-header.js', 'ui-sidebar.js', 'popup.js', 'col-resize.js', 'sidebar.js'];
 
 const FIXTURE = (collapsed) => `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="${pub}style.css"><link rel="stylesheet" href="${pub}sidebar.css"><link rel="stylesheet" href="${pub}page.css"></head>

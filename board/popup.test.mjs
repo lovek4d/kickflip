@@ -14,12 +14,12 @@ const chrome = sharedChrome();
 const pub = fileURLToPath(new URL('./public/', import.meta.url));
 const ROWS = (n) => Array.from({ length: n }, (_, i) => `<button type="button" class="board-menu-item">Row ${i}</button>`).join('');
 
-// Loads body with style.css, popup.js and then script, at width × height, once script has run.
+// Loads body with style.css, popup.js over the ui.js it reads and then script, at width × height, once script has run.
 // → {run(expr), report(), key(name), tap(x, y), close()}; report() reads #pop and #modal.
 async function load(body, script, width = 390, height = 700) {
   const file = path.join(tempDir('popup-'), 'page.html');
   fs.writeFileSync(file, `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="stylesheet" href="${pub}style.css"></head><body>${body}<script src="${pub}popup.js"></script><script>
+<link rel="stylesheet" href="${pub}style.css"></head><body>${body}<script src="${pub}ui-icon-text.js"></script><script src="${pub}ui.js"></script><script src="${pub}popup.js"></script><script>
 window.shut = 0;
 window.report = () => { const pop = document.getElementById('pop'); const r = pop.getBoundingClientRect(); const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
   return { open: pop.matches(':popover-open'), onTop: pop.contains(top), left: r.left, right: r.right, top: r.top, bottom: r.bottom, scrolls: pop.scrollHeight > pop.clientHeight, closed: window.shut, modal: document.getElementById('modal')?.open ?? null, w: innerWidth, h: innerHeight }; };
@@ -91,6 +91,26 @@ test('a popup anchored at the top-left opens under its anchor, its right edge on
     assert.equal(got.left, 8, 'pushed right of the screen edge, though its right edge would line up with the anchor’s');
   } finally { await p.close(); }
 });
+
+// The view slid 300px down the page, as a phone's keyboard does it. Chrome measures client rects from the layout viewport,
+// which fixed boxes hang on; an iPhone from the top of what is in view, its scrollY moving with the view.
+for (const iPhone of [false, true]) {
+  test(`with the view slid, in ${iPhone ? "an iPhone's" : "Chrome's"} measure, a popup opens under its anchor`, { skip: !chromeInstalled }, async () => {
+    const p = await load('<button id="anchor" style="position:fixed;left:20px;top:400px">More</button><div id="pop" class="board-menu">' + ROWS(3) + '</div>', `
+      const view = Object.assign(new EventTarget(), { offsetLeft: 0, offsetTop: 300, pageLeft: 0, pageTop: 300, width: 390, height: 400 });
+      Object.defineProperty(window, 'visualViewport', { value: view });
+      if (${iPhone}) {
+        const real = Element.prototype.getBoundingClientRect;
+        Element.prototype.getBoundingClientRect = function () { const r = real.call(this); return new DOMRect(r.x, r.y - 300, r.width, r.height); };
+        Object.defineProperty(window, 'scrollY', { value: 300, configurable: true });
+      }
+      ${OPEN()}`);
+    try {
+      const [pop, anchor] = await p.run(`['pop', 'anchor'].map((id) => { const r = document.getElementById(id).getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; })`);
+      assert.ok(Math.abs(pop.top - anchor.bottom - 4) <= 1, `the popup's top ${pop.top} is under the anchor's foot ${anchor.bottom}`);
+    } finally { await p.close(); }
+  });
+}
 
 test('a tap outside the popup closes it and goes on; a tap inside keeps it; its anchor leaving the page closes it', { skip: !chromeInstalled }, async () => {
   const p = await load(`<button id="anchor" style="position:fixed;left:20px;top:20px">Menu</button><div id="pop" class="board-menu">${ROWS(3)}</div>`, OPEN());

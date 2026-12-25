@@ -195,8 +195,9 @@
       win = win.frameElement.ownerDocument.defaultView;
       if (win.frameElement) cut({ left: 0, top: 0, right: win.innerWidth, bottom: win.innerHeight });
     }
-    const { offsetLeft, offsetTop, width, height } = win.visualViewport;
-    cut({ left: offsetLeft, top: offsetTop, right: offsetLeft + width, bottom: offsetTop + height });
+    const { left, top } = globalThis.BoardUI.viewCorner(win);
+    const { width, height } = win.visualViewport;
+    cut({ left, top, right: left + width, bottom: top + height });
     return seen;
   }
   // Runs fn as what inView reads changes: a zoom, the browser's bar, the keyboard, or a scroll or resize of a page
@@ -391,7 +392,10 @@ main.proto-main { padding-top:calc(60px + env(safe-area-inset-top)); }
       const clear = getComputedStyle(layer);
       const [t, r, b, l] = [clear.paddingTop, clear.paddingRight, clear.paddingBottom, clear.paddingLeft].map(parseFloat);
       const view = inView();
-      return { left: Math.max(l, view.left + 8), right: Math.min(width - r, view.right - 8), top: Math.max(t, view.top + 8), bottom: Math.min(height - b, view.bottom - 8) };
+      // The pill is placed from the layer's corner, which an iPhone's rectangles put above the view it has slid.
+      const from = layer.getBoundingClientRect();
+      return { left: Math.max(l, view.left - from.left + 8), right: Math.min(width - r, view.right - from.left - 8),
+        top: Math.max(t, view.top - from.top + 8), bottom: Math.min(height - b, view.bottom - from.top - 8) };
     }
     function put(el, { left, top }) { el.style.left = `${left}px`; el.style.top = `${top}px`; }
     function putPill(corner) {

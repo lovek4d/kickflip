@@ -424,7 +424,7 @@
     if (target.closest(SHEET_HEAD)) return true;
     if (target.closest(SWIPE_NEVER)) return false;
     // An iPhone slides the view down the page to show a tapped field, which can take the sheet's top off the screen.
-    if (sheet.getBoundingClientRect().top < globalThis.visualViewport.offsetTop) return false;
+    if (sheet.getBoundingClientRect().top < globalThis.BoardUI.viewCorner(globalThis).top) return false;
     // A finger in a same-origin frame walks up the frame's page, then on from the frame element in the sheet.
     for (let el = target; el && el !== sheet.parentElement; el = el.parentElement || el.ownerDocument?.defaultView?.frameElement) if (el.scrollTop > 0) return false;
     // The board behind the sheet scrolls on its own: only a frame's page, a document other than the sheet's, counts.

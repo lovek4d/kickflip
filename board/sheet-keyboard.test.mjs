@@ -15,12 +15,22 @@ const KEYBOARD = 300;
 const GAP = 12; // the gap at a sheet's top
 
 const rows = (n) => Array.from({ length: n }, (_, i) => `<p class="line" style="height:40px;margin:0">line ${i}</p>`).join('');
-const PAGE = `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+// The phones' two measures of a slid view. Chrome measures client rects from the layout viewport, which fixed boxes hang
+// on; an iPhone measures them from the top of what is in view, and its scrollY moves with the view.
+const BROWSERS = ['Chrome', 'an iPhone'];
+const page = (browser) => `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="${pub}../../shared/colors.css"><link rel="stylesheet" href="${pub}style.css"><style>*, ::backdrop { animation: none !important; transition: none !important; }</style></head>
 <body class="view-board"><main>the board</main>
 <script>
-  const vv = Object.assign(new EventTarget(), { height: innerHeight, offsetTop: 0, scale: 1 });
+  const iPhone = ${browser === 'an iPhone'};
+  const vv = Object.assign(new EventTarget(), { height: innerHeight, offsetTop: 0, offsetLeft: 0, scale: 1 });
+  Object.defineProperties(vv, { pageLeft: { get: () => scrollX }, pageTop: { get: () => (iPhone ? scrollY : scrollY + vv.offsetTop) } });
   Object.defineProperty(window, 'visualViewport', { value: vv });
+  const realRect = Element.prototype.getBoundingClientRect;
+  if (iPhone) {
+    Object.defineProperty(window, 'scrollY', { get: () => vv.offsetTop, configurable: true });
+    Element.prototype.getBoundingClientRect = function () { const r = realRect.call(this); return new DOMRect(r.x, r.y - vv.offsetTop, r.width, r.height); };
+  }
   window.BoardView = { part() {} };
 </script>
 ${['ui-icon-text', 'ui', 'ui-sheet', 'dialogs', 'app-questions-sheet'].map((f) => `<script src="${pub}${f}.js"></script>`).join('')}
@@ -39,8 +49,10 @@ ${['ui-icon-text', 'ui', 'ui-sheet', 'dialogs', 'app-questions-sheet'].map((f) =
   window.open_ = (id) => BoardUI.openSheet(document.getElementById(id));
   // The keyboard covering \`covered\` px, the view slid \`slid\` px down the page.
   window.view = (covered, slid = 0) => { vv.height = innerHeight - covered; vv.offsetTop = slid; vv.dispatchEvent(new Event('resize')); };
-  window.rect = (sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return { top: r.top, bottom: r.bottom, height: r.height }; };
+  // Where a box stands in the tab, which the stand-in never slides.
+  window.rect = (sel) => { const r = realRect.call(document.querySelector(sel)); return { top: r.top, bottom: r.bottom, height: r.height }; };
 </script></body></html>`;
+const PAGE = page('Chrome');
 
 // Each sheet, its scroller, its head, the last thing at its foot and its box near the foot.
 const SHEETS = [
@@ -136,17 +148,34 @@ test('a pull that starts on a text box never drags the sheet', { skip: !chromeIn
   });
 });
 
-// With less covered than a keyboard the sheet keeps its place, so a slid view can hide its head.
-test('while the slid view hides the sheet\'s top a pull does not close it; slid back, it does', { skip: !chromeInstalled }, async () => {
-  await onPhone(PAGE, async ({ tab, ev }) => {
-    await ev(`open_('questions')`);
-    const pull = async () => { await drag(tab, { x: 200, y: 300 }, 220); await settle(tab); return ev(`document.getElementById('questions').open`); };
-    await ev(`view(55, 150)`);
-    assert.equal(await pull(), true);
-    await ev(`view(55, 0)`);
-    assert.equal(await pull(), false);
+for (const browser of BROWSERS) {
+  for (const { id } of SHEETS) {
+    test(`in ${browser}'s measure a pull from the top of the ${id} sheet's content closes it, however far the view slid`, { skip: !chromeInstalled }, async () => {
+      for (const slid of [0, 13, 150, 300]) {
+        await onPhone(page(browser), async ({ tab, ev }) => {
+          await ev(`open_('${id}')`);
+          await ev(`view(${KEYBOARD}, ${slid})`);
+          const sheet = await ev(`rect('#${id}')`);
+          await drag(tab, { x: 200, y: sheet.top + 130 }, 220);
+          await settle(tab);
+          assert.equal(await ev(`document.getElementById('${id}').open`), false, `slid ${slid}`);
+        });
+      }
+    });
+  }
+
+  // With less covered than a keyboard the sheet keeps its place, so a slid view can hide its head.
+  test(`in ${browser}'s measure, while the slid view hides the sheet's top a pull does not close it; slid back, it does`, { skip: !chromeInstalled }, async () => {
+    await onPhone(page(browser), async ({ tab, ev }) => {
+      await ev(`open_('questions')`);
+      const pull = async () => { await drag(tab, { x: 200, y: 300 }, 220); await settle(tab); return ev(`document.getElementById('questions').open`); };
+      await ev(`view(55, 150)`);
+      assert.equal(await pull(), true);
+      await ev(`view(55, 0)`);
+      assert.equal(await pull(), false);
+    });
   });
-});
+}
 
 test('a sheet with no form keeps its own scroller, above the keyboard', { skip: !chromeInstalled }, async () => {
   await onPhone(PAGE, async ({ ev }) => {
