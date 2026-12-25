@@ -39,7 +39,11 @@ test('a script offer reads running with its live log, finished with its output f
 
   assert.match(text(offer({ state: 'declined' })), /Declined · nothing ran \d/);
   assert.match(text(offer({ state: 'replaced' })), /Replaced by a newer script · nothing ran \d/);
-  for (const state of ['running', 'finished', 'failed', 'declined', 'replaced']) assert.doesNotMatch(offer({ state, exit: 1, output: '' }), /data-script-run|data-script-decline/, state);
+  const closed = offer({ state: 'closed' });
+  assert.match(text(closed), /Not run: task closed \d/);
+  assert.match(closed, /class="script-status mute">Not run/);
+  assert.ok(text(closed).includes(body.replace(/\n/g, ' ')));
+  for (const state of ['running', 'finished', 'failed', 'declined', 'replaced', 'closed']) assert.doesNotMatch(offer({ state, exit: 1, output: '' }), /data-script-run|data-script-decline/, state);
 });
 
 const at = (i) => new Date(Date.UTC(2026, 10, 14, 12, i)).toISOString();

@@ -143,7 +143,7 @@
   // docs/adr/2026-11-14-2359-the-orchestrator-offers-a-script-and-the-owner-holds-run.md
   // A script offer under the orchestrator's message (domain.mjs threadOf's script): where it runs, the whole script, and
   // by its state Run, held to confirm, and Decline (app-threads.js); running with a link to its live log; finished, its
-  // output folded; failed in red with its output's tail; declined; or replaced by a newer offer.
+  // output folded; failed in red with its output's tail; declined; replaced by a newer offer; or ended by its task's close.
   const TAIL_LINES = 20;
   const seconds = (ms) => (ms == null ? '' : ` · ${(ms / 1000).toFixed(1)} s`);
   const logLink = (log, words) => (log ? `<a class="small" href="log.html?file=${encodeURIComponent(log)}">${words}</a>` : '');
@@ -156,6 +156,7 @@
     failed: (s) => `<div class="script-status bad">✕ Failed · ${s.died ? 'its runner died' : `exit ${esc(s.exit)}`}${seconds(s.ms)}${s.timedOut ? ' · stopped at its time limit' : ''}</div>${s.output ? `<pre class="script-pre script-out">${esc(linesOf(s.output).slice(-TAIL_LINES).join('\n'))}</pre>` : ''}${logLink(s.log, 'Full output')}`,
     declined: () => '<div class="script-status mute">Declined · nothing ran</div>',
     replaced: () => '<div class="script-status mute">Replaced by a newer script · nothing ran</div>',
+    closed: () => '<div class="script-status mute">Not run: task closed</div>',
   };
   const scriptCard = (s) => `<div class="script-offer ${esc(s.state)}" data-script="${esc(s.id)}">
       <div class="script-warn">⚠ Runs on ${esc(s.host)} as ${esc(s.user)}</div>

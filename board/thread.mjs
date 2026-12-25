@@ -10,7 +10,7 @@ import { agentName } from './agent-names.mjs';
 import { askedCard, authorOf, byOf, handedLine, outsideOf, routedLine, sourceOf } from './ask-from.mjs';
 import { agentsOf } from './card-agents.mjs';
 import { HUB, asDrawn, faultOf, hubLineOf, hubText, waitsOver } from './hub-lines.mjs';
-import { closedAt, landUnderWay } from './land-records.mjs';
+import { closedAt, landUnderWay, lastClosedAt } from './land-records.mjs';
 import { ACT, REPLY, WORDS, endsOn, handedAt, pendingState, recordOf } from './message-state.mjs';
 import { claudeAtOf, orchestratorLine } from './orchestrator-words.mjs';
 import { isSent } from './page-enums.mjs';
@@ -86,6 +86,7 @@ export function threadsOf(stored) {
     const closed = closedAt(item) ?? (tap && String(tap) > String(item.reopened_at ?? '') ? tap : null);
     const thread = draw(key, { lines, events, owner, delivered, messages, index, cards, agents, subagents: routeRecord(subagents, key) || {}, landUnderWay: !closed && landUnderWay(item),
       actedAt: routeRecord(actedOn, key) || '', closed, clearedAt: closeBound([closedAt(item), tap].filter(Boolean).map(String).sort().pop(), item.reopened_at ?? item.last_reopened_at),
+      lastClose: lastClosedAt(item, tap),
       noReply: item.no_reply || {}, fromAsk, moved: folded, links: own ? linksOf(fromAsk) : [],
       // An ask the orchestrator sorted (todo-phase.mjs), or whose card left Todo or closed before it was.
       sorted: Boolean(item.sorted_at || item.todo_phase || item.closed_at) });
@@ -105,10 +106,12 @@ export const onTopic = (thread, topic) => thread.map((m) => {
 });
 
 const SCRIPT_VALUES = Object.values(SCRIPT_EVENTS);
-// An offer's state from its events and the newest offer on its card (live): finished or failed once its result is in,
-// declined, running from the Run tap, waiting while it is the card's newest offer, else replaced by a newer one.
+// An offer's state from its events, the card's offer lines (offers, the newest last) and when the card last closed
+// (lastClose, land-records.mjs lastClosedAt): finished or failed once its result is in, declined, running from the Run
+// tap, replaced by a newer offer, closed when made before that close, else waiting.
+// docs/adr/2026-12-24-1800-a-tasks-close-ends-its-waiting-script.md
 // → {state, since?, exit?, output?, timedOut?, log?, ms?}
-export function scriptStateOf(offer, events, live) {
+export function scriptStateOf(offer, events, offers, lastClose) {
   const mine = events.filter((e) => e.data?.id === offer.id);
   const result = mine.find((e) => e.kind === SCRIPT_EVENTS.result);
   if (result) {
@@ -118,7 +121,9 @@ export function scriptStateOf(offer, events, live) {
   if (mine.some((e) => e.kind === SCRIPT_EVENTS.decline)) return { state: 'declined' };
   const ran = mine.find((e) => e.kind === SCRIPT_EVENTS.run);
   if (ran) return { state: 'running', since: ran.ts, log: scriptLogName(offer.id) };
-  return { state: offer.id === live ? 'waiting' : 'replaced' };
+  const newest = offers.at(-1);
+  if (offer.id !== newest.script.id) return { state: 'replaced' };
+  return { state: String(newest.ts) < lastClose ? 'closed' : 'waiting' };
 }
 
 // docs/adr/2026-11-28-1200-a-close-leaves-an-unanswered-message-waiting.md
@@ -260,7 +265,7 @@ const voiceOf = (a) => (a.kind === REVIEWER ? { reviewer: a.target } : plans(a) 
 // which, like status lines, answer no message.
 // closed is when the task closed, null while it is open, which ends its runs (endedBy); the messages it answers are those
 // from before clearedAt (closeBound).
-export function threadOf(key, { lines = [], events = [], owner = {}, delivered = {}, messages = /** @type {import('./stored.d.ts').MessagesFile} */ ({}), actedAt = '', closed = null, clearedAt = '', noReply = {}, fromAsk = null, sorted = false, links = [], agents = {}, subagents = {}, landUnderWay = false, moved = [], cards = new Map(), index = threadIndex(events, owner) }) {
+export function threadOf(key, { lines = [], events = [], owner = {}, delivered = {}, messages = /** @type {import('./stored.d.ts').MessagesFile} */ ({}), actedAt = '', closed = null, clearedAt = '', lastClose = '', noReply = {}, fromAsk = null, sorted = false, links = [], agents = {}, subagents = {}, landUnderWay = false, moved = [], cards = new Map(), index = threadIndex(events, owner) }) {
   // A wait line draws grey once its wait is over (hub-lines.mjs waitsOver).
   const waitsEnded = waitsOver(lines);
   const askIds = key.startsWith('ask:') ? [key.slice(4)] : [fromAsk, ...moved].filter(Boolean);
@@ -285,8 +290,8 @@ export function threadOf(key, { lines = [], events = [], owner = {}, delivered =
   const isOpen = (id) => asked.has(id) && !isSent(ownerQuestion(asked.get(id), answers, requests));
   // A script offer carries its state (scriptStateOf); the card's newest offer is the one that can still wait.
   const scriptEvents = index.scripts.get(key) || [];
-  const liveScript = lines.filter((m) => m.script).at(-1)?.script.id;
-  const scriptView = (s) => ({ id: s.id, body: s.body, sha: s.sha, host: s.host, user: s.user, ...scriptStateOf(s, scriptEvents, liveScript) });
+  const offers = lines.filter((m) => m.script);
+  const scriptView = (s) => ({ id: s.id, body: s.body, sha: s.sha, host: s.host, user: s.user, ...scriptStateOf(s, scriptEvents, offers, lastClose) });
   const msgs = [
     // First, so a start sorts above the status line `builder start` writes at the same moment.
     // A planner's lines are marked planner, which the thread draws in the owner's blue; a past reviewer's carry what it

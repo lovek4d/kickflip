@@ -3,12 +3,12 @@
 // (addItem), merges, and the Done archive. A site is a directory under ~/.claude/kickflip/sites; `site` null means a
 // board over ~/.claude/waves alone. Written through files.mjs (docs/adr/2026-11-17-1137-cards-questions-asks-and-settings-leave-store-mjs.md).
 import fs from 'node:fs/promises';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { nodeBin } from '../bin/install.mjs';
 import { fileURLToPath } from 'node:url';
-import { COMMANDS, LANES, MOVE, PHASES, SCRIPT_EVENTS, scriptStateOf, blockWordsOf, refOf, keyRef, implementAsk, liveTags, nextLeft, stateOf } from './domain.mjs';
+import { COMMANDS, LANES, MOVE, PHASES, blockWordsOf, refOf, keyRef, implementAsk, liveTags, nextLeft, stateOf } from './domain.mjs';
 import { endsAsk } from './owner-ask.mjs';
 import { entriesOf, filedFromOf } from './ask-from.mjs';
 import { builds, HELPER } from './agent-kinds.mjs';
@@ -33,11 +33,12 @@ import { applyChange, copyGates, setRelated } from './apply-change.mjs';
 import { editItem, editOwner } from './edit-item.mjs';
 import { reviewItem } from './card-reviewers.mjs';
 import { inProgress } from './land-records.mjs';
+import { readScriptOffer, scriptOf, waitingScript } from './script-offers.mjs';
+export { readScriptOffer };
 import { readDelivered } from './marks.mjs';
 import { answer, handOver, readMessages, readText } from './messages.mjs';
 import { textReadAt } from './message-state.mjs';
 export { readActedOn, readDelivered } from './marks.mjs';
-import { SCRIPT_LIMIT, runsAs, scriptLogName, scriptSha } from './scripts.mjs';
 import { HUB, WAIT_OVER, AUDIT, RECORDS, MESSAGE_LIMIT, hubLine, keptDetail, keptInputs, saysSame, timeWords } from './hub-lines.mjs';
 import { marked } from '../hub/pr-report.mjs';
 import { cardPRs, hasPR, prRefOf, storedPRs } from '../shared/card-prs.mjs';
@@ -50,7 +51,7 @@ import { orchestratorLine } from './orchestrator-words.mjs';
 import { installOf } from './install-link.mjs';
 import { BoardError, fail, needSite, text, optional, cardTitle, pageUrl, domId, VISUAL_PAGE } from './checks.mjs';
 import { allowed } from './autonomous.mjs';
-import { storedTickets, settingsOf, markDescription, refuseSecondProposal, boardRepoOf, boardTarget } from './settings.mjs';
+import { storedTickets, settingsOf, markDescription, refuseSecondProposal, boardRepoOf } from './settings.mjs';
 import { refuseFiled, inIntake, IMPLEMENT_NOT_FILED, refuseMoved } from './asks.mjs';
 import { setBlockedUntil, setDeps, announceBlockers, moveWaiters, nameOf, nearby, clearReady, checkNextDeps } from './blockers.mjs';
 import { pageServed, cardOfTopic, noteStamp, appendNotes, refuseCardNotes, DRAFT_HINT, clearOwnerWait, markWaiting, refuseCloseWhileAsking, readiedText, resolveAnswered } from './questions.mjs';
@@ -420,36 +421,6 @@ export async function appendMessage(site, key, { text: body, refs, link, log, wh
   if (close || implement) await markWaiting(site, key, close ? 'close' : 'implement');
   await appendThreadLine(site, key, line, { marked: marked || close || implement });
   return { file };
-}
-function scriptOf(file) {
-  const body = readFileSync(String(file), 'utf8');
-  if (!body.trim()) fail(`--script ${file} is empty: offer the script the owner should run`);
-  if (body.length > SCRIPT_LIMIT) fail(`--script runs to ${body.length} characters, past a script's ${SCRIPT_LIMIT}: offer a shorter one`);
-  return { id: `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, body, sha: scriptSha(body), ...runsAs() };
-}
-// The script offer id on card key as the board reads it (domain.mjs scriptStateOf): {offer: the line's script, state}.
-export async function readScriptOffer(site, key, id) {
-  const offers = (await readThreadLog(threadFile(site, key))).filter((m) => m.script);
-  const offer = offers.find((m) => m.script.id === id)?.script;
-  if (!offer) fail(`${key} has no script ${id}`);
-  const events = (await readEvents(site)).filter((e) => e.data?.key === key && e.data?.id === id);
-  return { offer, state: scriptStateOf(offer, events, offers.at(-1).script.id).state };
-}
-// Closing card key declines the offer still waiting on its Run (the card's newest, never run or declined), so a Done
-// card never asks for a run. A script offered after the close waits again.
-async function declineWaitingScript(site, key) {
-  const offers = (await readThreadLog(threadFile(site, key))).filter((m) => m.script);
-  if (!offers.length) return;
-  const id = offers.at(-1).script.id;
-  const { state } = await readScriptOffer(site, key, id);
-  if (state !== 'waiting') return;
-  await appendEvent(boardTarget(site), SCRIPT_EVENTS.decline, { key, id });
-  await appendCommand(site, key, { command: 'script-declined', text: 'Declined the script: the task closed' });
-}
-// A finished run of script id on card key ({exit, output, timedOut, ms}) as its script-result event, through the board
-// server so it wakes the watcher (hub/boards.mjs appendEvent).
-export async function recordScriptResult(site, key, id, result) {
-  return appendEvent(boardTarget(site), SCRIPT_EVENTS.result, { key, id, ...result, log: scriptLogName(id) });
 }
 // A message's words, refused past MESSAGE_LIMIT, which a command checks before it changes anything.
 export function messageText(body) {
@@ -852,6 +823,7 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
     facts.made = { ticket: draft.ticket, created: Boolean(draft.ticket_created) };
   }
   facts.shared = done && await sharedOpen(site, { file: source.file, id: read.id }, draft.ticket, repo);
+  const offered = done && !ownerClosed && site ? await waitingScript(site, key) : null;
 
   const { item, records, wasFinished, depsBefore, changed, lifted, resolve, handover, readied, left, moveLine, moveRefs, pulledMoved, target } = await editItem(site, key, (now) => applyChange(site, key, now, changes, facts))
     .catch((e) => { throw facts.made?.created ? stranded(e, facts.made.ticket, `item set ${key} --ticket ${facts.made.ticket}`) : e; });
@@ -896,7 +868,10 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
     else if (lastLine.status) await appendStatus(site, key, ...lastLine.status);
     else await appendMessage(site, key, { text: lastLine.text, refs });
   }
-  if (done && site) await declineWaitingScript(site, key);
+  // The owner reads an ended script on their own Done; the orchestrator hears of one any other close ends.
+  if (offered && (await readScriptOffer(site, key, offered)).state === 'closed') {
+    resolved.push(`${await cardName(site, key)}: its script wasn't run, since the task closed. Offer it again if it's still wanted`);
+  }
   if (title !== undefined && site && item.lane === 'todo') await clearRefusal(site, key);
   // A builder that forgot builder done would keep the card In Progress after it was handed back; a hand-back's records
   // close marked handed_back, and a handover or a close ends the hand-back.

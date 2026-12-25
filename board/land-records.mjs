@@ -62,6 +62,11 @@ const waitsOnMerge = ({ merge_ready: held }, records) => Boolean(held) && [held.
 /** @param {{closed_at?: string, reopened_at?: string}} item */
 export const closedAt = (item) => (item.reopened_at ? null : item.closed_at ?? null);
 
+// When the card last closed, a reopen or not, or '' for one never closed: its stored closed_at, or the owner's newest
+// Done tap (tap), which closes it before the board stores the close.
+/** @param {{closed_at?: string}} item @param {string} [tap] */
+export const lastClosedAt = (item, tap) => [item.closed_at, tap].filter(Boolean).map(String).sort().pop() || '';
+
 // [The board says whether a run's row is still running](../docs/adr/2026-12-22-0700-the-board-says-whether-a-runs-row-is-still-running.md)
 // Whether the card's land is under way: its build is being checked, the land runs, its builder is fixing what either hit,
 // or its verified build waits its turn.
