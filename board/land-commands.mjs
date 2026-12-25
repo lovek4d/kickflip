@@ -117,6 +117,12 @@ export const LAND_COMMANDS = {
       return (await import('./test-watch.mjs')).answerTests(site, target, choice, f.text, f.fix);
     },
   },
+  'main fix': {
+    says: "Names the open task that fixes the failing main, which answers that wait. The wait comes back when main fails another test, or still fails an hour after the task is done. A release is refused until main passes.",
+    args: [KEY],
+    needsSite: true,
+    run: async (site, [key]) => (await import('./main-wait.mjs')).answerMain(site, key),
+  },
   build: {
     says: "Asks the hub to run the task's build script; prints started and exits. Only on the owner's ask, which asked names.",
     more: "install is an alias. Only the owner's Build starts a task run otherwise. The owner's words go in a thread line on the task. The hub records data/try/<file>__<id>.log and writes failures to the thread. Web Visit opens https://<host>:<try port>/ at its root.",

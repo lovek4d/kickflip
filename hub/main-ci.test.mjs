@@ -68,7 +68,7 @@ test("a failed run on a board repo's main opens one fault naming the run and its
   w.runs['o/r'].push(run(11, 'test', 'failure', '2026-12-17T03:10:00Z'));
   w.logs['11'] = LOG;
   assert.deepEqual(await w.check(), []);
-  const red = { repo: 'o/r', branch: 'main', workflow: 'test', url: 'https://github.com/o/r/actions/runs/11', failure: "the owner's last answer leaves it discussing (board/server.test.mjs:148)", since: '2026-12-17T03:20:00.000Z' };
+  const red = { repo: 'o/r', branch: 'main', workflow: 'test', url: 'https://github.com/o/r/actions/runs/11', failure: "the owner's last answer leaves it discussing (board/server.test.mjs:148)", since: '2026-12-17T03:20:00.000Z', failed_since: '2026-12-17T03:20:00.000Z', board: 'app' };
   assert.deepEqual(faults(), { 'o/r@main': red });
 
   w.runs['o/r'].push(run(12, 'test', '', '2026-12-17T03:30:00Z', 'in_progress'));
@@ -112,4 +112,31 @@ test("a gh that can't read the runs says so and leaves the fault as it stood", a
   await runMainCI([{ route: 'app', github: 'o/r', branch: 'main' }, { route: 'app-two', github: 'o/r', branch: 'main' }], failed, { exec, now: new Date('2026-12-17T03:30:00Z') });
   assert.deepEqual(failed, ["o/r: could not read main's runs: gh run failed: HTTP 502"]);
   assert.deepEqual(faults(), before);
+});
+
+// [A failing main waits on one board's orchestrator](../docs/adr/2026-12-25-1700-a-failing-main-waits-on-one-boards-orchestrator.md)
+// A check of boards (routes, all on o/r) whose newest run is world w's, at 03:<min>. → the fault
+const checked = async (w, min, routes = ['app']) => {
+  const exec = async (cmd, args) => (args[1] === 'list' ? JSON.stringify(w.runs['o/r']) : w.logs[args[2]] ?? '');
+  await runMainCI(routes.map((route) => ({ route, github: 'o/r' })), [], { exec, now: new Date(`2026-12-17T03:${min}:00Z`) });
+  return faults()['o/r@main'];
+};
+
+test('a newer run of the same failing test keeps when it began, and another failing test begins again', async () => {
+  const w = world();
+  for (const [id, name] of Object.entries({ 40: 'a', 41: 'a', 42: 'b' })) w.logs[id] = LOG.replace("the owner's last answer leaves it discussing", name);
+  const after = async (id, min) => { w.runs['o/r'] = [run(id, 'test', 'failure', `2026-12-17T03:${min}:00Z`)]; return checked(w, min); };
+  await after(40, 20);
+  assert.equal((await after(41, 25)).failed_since, '2026-12-17T03:20:00.000Z');
+  const fault = await after(42, 30);
+  assert.deepEqual([fault.failed_since, fault.since], ['2026-12-17T03:30:00.000Z', '2026-12-17T03:20:00.000Z']);
+});
+
+test('one board is told of a repo: the first the hub lists, kept while it is still on the repo', async () => {
+  const w = world();
+  w.runs['o/r'] = [run(50, 'test', 'failure', '2026-12-17T03:10:00Z')];
+  const told = async (...routes) => (await checked(w, 20, routes)).board;
+  assert.equal(await told('app', 'app-two'), 'app');
+  assert.equal(await told('new', 'app'), 'app');
+  assert.equal(await told('new', 'app-two'), 'new');
 });

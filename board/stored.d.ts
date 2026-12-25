@@ -158,6 +158,10 @@ export interface Resume {
 // data/main-fixes.json (finish.mjs mainFix): each ask filed for tests failing on a base branch, by its event id.
 export type MainFixes = Record<string, { base: string; files: string[] }>;
 
+// data/main-fix.json (main-wait.mjs answerMain): by <repo>@<branch>, the task named to fix its failing main, and since
+// when the failure it answers had stood.
+export type MainAnswers = Record<string, { failed_since: string; task: string }>;
+
 // A stretch a task waited on the owner (owner-waits.mjs): on, the kind of its action (ACTION_KIND), and no to while it
 // still waits. A wait on a question's answer is in the question's own times.
 export interface OwnerWait {

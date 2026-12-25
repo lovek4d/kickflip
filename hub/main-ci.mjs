@@ -4,7 +4,11 @@
 // failed opens a fault (faults.mjs), with the run's link and its first failing test
 // (../shared/ci-runs.mjs firstFailingTest); a newer failed run takes its place, a run still going leaves the last result
 // standing, and every workflow passing ends it.
-// main-ci.json {<repo>@<branch>: {repo, branch, workflow, url, failure, since}} holds each open fault.
+// main-ci.json {<repo>@<branch>: {repo, branch, workflow, url, failure, since, failed_since, board}} holds each open
+// fault. failed_since: since when this failure has been the one it fails with. board: the route of the one board whose
+// orchestrator waits on it (../board/main-wait.mjs), the first the hub lists on the repo and branch, kept while it is
+// still one of them
+// ([A failing main waits on one board's orchestrator](../docs/adr/2026-12-25-1700-a-failing-main-waits-on-one-boards-orchestrator.md)).
 import os from 'node:os';
 import path from 'node:path';
 import { readState, saveJSON } from './boards.mjs';
@@ -25,11 +29,14 @@ export async function runMainCI(boards, failed, { exec = execArgv, now = new Dat
   for (const board of boards) {
     if (!board.github) continue;
     const branch = board.branch || 'main';
-    watched.set(`${board.github}@${branch}`, { repo: board.github, branch });
+    const id = `${board.github}@${branch}`;
+    if (!watched.has(id)) watched.set(id, { repo: board.github, branch, routes: [] });
+    watched.get(id).routes.push(board.route);
   }
   const next = {};
-  for (const [id, { repo, branch }] of watched) {
+  for (const [id, { repo, branch, routes }] of watched) {
     const was = stored[id];
+    const told = routes.includes(was?.board) ? was.board : routes[0];
     let verdict;
     try {
       const runs = JSON.parse(await exec('gh', ['run', 'list', '--repo', repo, '--branch', branch, '--event', 'push', '--limit', '20', '--json', RUN_FIELDS]) || '[]');
@@ -39,13 +46,15 @@ export async function runMainCI(boards, failed, { exec = execArgv, now = new Dat
       }
     } catch (e) {
       failed.push(`${repo}: could not read ${branch}'s runs: ${e.message}`);
-      if (was) next[id] = was;
+      if (was) next[id] = { ...was, board: told };
       continue;
     }
     if (verdict.state !== 'failed') continue;
     const { run } = verdict;
-    next[id] = was?.url === run.url ? was
-      : { repo, branch, workflow: run.workflowName, url: run.url, failure: verdict.failure, since: was?.since ?? now.toISOString() };
+    if (was?.url === run.url) { next[id] = { ...was, board: told }; continue; }
+    const same = was && was.failure === verdict.failure;
+    next[id] = { repo, branch, workflow: run.workflowName, url: run.url, failure: verdict.failure, since: was?.since ?? now.toISOString(),
+      failed_since: same ? was.failed_since : now.toISOString(), board: told };
   }
   if (JSON.stringify(next) !== JSON.stringify(stored)) saveJSON(file, next);
 }
