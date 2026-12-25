@@ -48,7 +48,7 @@ const AUTO = {
   // docs/adr/2026-12-14-1010-auto-implement-stages-any-task-the-orchestrator-judges-ready.md
   auto_start: ['Auto start', {
     off: 'A task is staged only on your Start or your build words.',
-    on: 'The orchestrator stages any task it judges ready, and each split of a task you started, without your Start.',
+    on: 'The orchestrator stages any task it judges ready, and each part of a task it splits, without your Start.',
   }],
   // docs/adr/2026-11-27-2345-a-board-pulls-in-open-github-issues-no-task-names.md
   pull_issues: ['Pull in issues', {

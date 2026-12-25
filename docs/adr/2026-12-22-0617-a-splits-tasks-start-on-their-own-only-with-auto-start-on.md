@@ -1,5 +1,7 @@
 # A split's tasks start on their own only with Auto start on
 
+Superseded in part by [a split only splits, and each switch does its own half](2026-12-25-0240-a-split-only-splits-and-each-switch-does-its-own-half.md): Auto start stages a split's parts whether or not the original was staged.
+
 Supersedes [an approved task's splits land in Todo as staging](2026-11-22-2221-an-approved-tasks-splits-land-in-todo-as-staging.md).
 
 "Automatically stage split tickets" and Auto start both decided whether work starts without the owner's Start, and the

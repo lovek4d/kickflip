@@ -645,7 +645,7 @@ const AGENT_PHASES = ['ready', 'discussing', 'grilling', 'prototyping', 'reading
 const AGENT_PHASE_LIST = 'ready, discussing, grilling, prototyping or reading';
 function checkPhase(phase, state) {
   if (state !== undefined) fail(`--state is now --phase: pass --phase ${AGENT_PHASES.includes(state) ? state : AGENT_PHASE_LIST}`);
-  if (phase === 'staging') fail(`--phase staging is set by the board, on an owner action, or with --parent --split on item add for a split of a staged task; pass ${AGENT_PHASE_LIST}`);
+  if (phase === 'staging') fail(`--phase staging is set by the board, on an owner action, or with --parent --split on item add for a split; pass ${AGENT_PHASE_LIST}`);
   if (phase !== undefined && !AGENT_PHASES.includes(phase)) fail(`--phase takes ${AGENT_PHASE_LIST}`);
 }
 const PHASE_OR_LATER = 'pass --phase discussing, grilling, prototyping or reading, or --blocked-until "<condition>"|<time> or --blocked-by to file it for later';
@@ -663,11 +663,11 @@ async function unblockedBy(site, key) {
     .filter((c) => c.lane !== 'done' && !c.blocked && c.blockers.some((d) => d.key === key)).map((c) => c.key);
 }
 
-// docs/adr/2026-11-14-1200-waves-are-dropped-deps-and-related-carry-order-and-grouping.md: splitInto for card key, closing as a split: a comma
+// docs/adr/2026-11-14-1200-waves-are-dropped-deps-and-related-carry-order-and-grouping.md: splitInto for card key, being split: a comma
 // list of cards (deps entries), none of them key. → {entries: each card's full key, words: what it split into, "#a, #b",
 // waiters: the keys of the open cards with a dep on key}. It refuses a waiter that is one of the cards it splits into,
 // which would wait on itself.
-async function splitPlan(site, key, splitInto) {
+export async function splitPlan(site, key, splitInto) {
   const slug = parseKey(key).file;
   const entries = depCards(slug, await depList(site, slug, splitInto));
   if (!entries.length) fail('a split close takes the tasks the split filed, <id>,<file>/<id>');
@@ -1322,16 +1322,13 @@ export async function relatedKeys(site, key, value, flag) {
   return list;
 }
 
-// [A split's tasks start on their own only with Auto start on](../docs/adr/2026-12-22-0617-a-splits-tasks-start-on-their-own-only-with-auto-start-on.md):
-// a split of a staged task, one the owner approved, files straight into Todo as staging while the board's Auto start is
-// on (autonomous.mjs allowed); else it files as a task of its own, in backlog. parent is the split task's full key.
-export const stagesSplits = async (site, parent) => (await loadItem(site, parent)).item.phase === 'staging' && await allowed(site, 'start');
-// A split of parent filed in the form the board doesn't take now: staged while its splits don't stage, or not while they do.
+// [A split only splits, and each switch does its own half](../docs/adr/2026-12-25-0240-a-split-only-splits-and-each-switch-does-its-own-half.md)
+// A split of parent files as staging while the board's Auto start is on, else in backlog; the other form is refused.
 async function refuseSplitForm(site, slug, parent, staged) {
   const form = (phase) => `item add ${slug} --title "<its title>" --notes-from <its slice.md> --parent ${parent} --split --phase ${phase}`;
-  const { phase } = (await loadItem(site, parent)).item;
-  if (await stagesSplits(site, parent)) { if (!staged) fail(`${parent} is staged and Auto start is on: file it staged, ${form('staging')}`); }
-  else if (staged) fail(`${phase === 'staging' ? 'Auto start is off on this board' : `${parent} reads ${phase || 'new'}, not staging`}: file its split discussing, ${form('discussing --text "<first message>"')}`);
+  const stages = await allowed(site, 'start');
+  if (stages && !staged) fail(`Auto start is on: file the split staged, ${form('staging')}`);
+  if (!stages && staged) fail(`Auto start is off on this board: file its split discussing, ${form('discussing --text "<first message>"')}`);
 }
 const SPLIT_NEEDS_PARENT ="--split copies the Parent's gates, so it goes with --parent <the task split>";
 const gatesOf = async (site, key) => (await loadItem(site, key)).item.gates;

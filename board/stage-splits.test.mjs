@@ -1,6 +1,6 @@
-// [A split's tasks start on their own only with Auto start on](../docs/adr/2026-12-22-0617-a-splits-tasks-start-on-their-own-only-with-auto-start-on.md):
-// with Auto start on, a split of a staged task files straight into Todo as staging, with its Parent and copied gates;
-// off, it files in backlog.
+// [A split only splits, and each switch does its own half](../docs/adr/2026-12-25-0240-a-split-only-splits-and-each-switch-does-its-own-half.md):
+// with Auto start on, a split files straight into Todo as staging, whatever its Parent's phase, with its Parent and copied
+// gates; off, it files in backlog.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -36,9 +36,11 @@ function world(t, { board = {}, hub } = {}) {
 const slice = (fields = {}) => ({ title: 'feat(board): slice one', notes: 'Slice one of t/A1.', parent: 't/A1', split: true, phase: 'staging', intake: true, filed: true, ...fields });
 const on = { hub: { auto_start: true } };
 
-test('with Auto start on, by the hub or by the board, a split of a staged task files into Todo as staging with its Parent and gates, and needs no --relate', async (t) => {
+test('with Auto start on, by the hub or by the board, a split files into Todo as staging with its Parent and gates, and needs no --relate', async (t) => {
   for (const setup of [on, { board: { auto_start: true } }]) {
     const w = world(t, setup);
+    const { key: grilled } = await addItem(w.site, 't', slice({ parent: 't/B1', notes: 'Slice of t/B1.' }));
+    assert.equal(w.read(grilled.split('/')[1]).phase, 'staging', 'its Parent need not be staged');
     const { key } = await addItem(w.site, 't', slice());
     const card = w.read(key.split('/')[1]);
     assert.deepEqual([card.lane, card.phase, card.parent, card.gates], ['todo', 'staging', 't/A1', { prototype: 'no' }]);
@@ -49,9 +51,8 @@ test('with Auto start on, by the hub or by the board, a split of a staged task f
   }
 });
 
-test('a staged split is refused for a Parent not staging, without --split, or with no Parent', async (t) => {
+test('a staged task is refused without --split, or with no Parent', async (t) => {
   const w = world(t, on);
-  await assert.rejects(addItem(w.site, 't', slice({ parent: 't/B1' })), /t\/B1 reads grilling, not staging/);
   await assert.rejects(addItem(w.site, 't', slice({ split: undefined })), /--phase staging is set by the board/);
   await assert.rejects(addItem(w.site, 't', slice({ parent: undefined, split: undefined, relate: 't/A1' })), /--phase staging is set by the board/);
 });
@@ -65,13 +66,11 @@ test('with Auto start off, saved nowhere, by the hub or by the board, a staged s
   }
 });
 
-test('with Auto start on, a discussing split of a staged task is refused for the staged form; a split of an unstaged task, and a follow-up, file in Backlog', async (t) => {
+test('with Auto start on, a discussing split is refused for the staged form; a follow-up files in Backlog', async (t) => {
   const w = world(t, { hub: { auto_start: false }, board: { auto_start: true } });
   await assert.rejects(addItem(w.site, 't', slice({ phase: 'discussing' })),
-    /t\/A1 is staged and Auto start is on: file it staged, item add t --title "<its title>" --notes-from <its slice\.md> --parent t\/A1 --split --phase staging/);
-  for (const fields of [{ parent: 't/B1', notes: 'Slice of t/B1.' }, { split: undefined }]) {
-    const { key } = await addItem(w.site, 't', slice({ phase: 'discussing', ...fields }));
-    const card = w.read(key.split('/')[1]);
-    assert.deepEqual([card.phase, card.parent, card.from_ask], ['backlog',fields.parent ?? 't/A1', undefined]);
-  }
+    /Auto start is on: file the split staged, item add t --title "<its title>" --notes-from <its slice\.md> --parent t\/A1 --split --phase staging/);
+  const { key } = await addItem(w.site, 't', slice({ phase: 'discussing', split: undefined }));
+  const card = w.read(key.split('/')[1]);
+  assert.deepEqual([card.phase, card.parent, card.from_ask], ['backlog', 't/A1', undefined]);
 });

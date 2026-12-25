@@ -3,7 +3,7 @@
 // [A split's slice gets its own ticket](../docs/adr/2026-12-14-0350-a-splits-slice-gets-its-own-ticket.md)
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { doneCloses, resolveTicket, ticketIn, moveTicket, reopenTicket } from '../tickets/tickets.mjs';
+import { resolveTicket, ticketIn, moveTicket, reopenTicket } from '../tickets/tickets.mjs';
 import { renderCites } from './cites.mjs';
 import { BoardError, fail } from './checks.mjs';
 import { boardRepoOf } from './settings.mjs';
@@ -15,8 +15,7 @@ import { isFailedRead, sureRead } from '../shared/sure-read.mjs';
 import { holderOf } from './shared-ticket.mjs';
 import { ticketPlace } from './lane-of.mjs';
 import { allowed } from './autonomous.mjs';
-import { LANES, MOVE } from './domain.mjs';
-import { appendStatus, appendThreadLine, boardSource, boardTasks, loadItem, placeIn } from './cards.mjs';
+import { appendStatus, boardSource, boardTasks, loadItem } from './cards.mjs';
 
 const NO_SOURCE = 'this board has no ticket source, so its tasks get no tickets; pick GitHub issues or Linear in Board settings first';
 
@@ -104,11 +103,11 @@ const markSplitClose = (site, key, due) => editJSON(splitCloses(site), (marks) =
   else if (marks[key] !== 'refused') marks[key] = due;
 });
 
-// [A split's ticket waits for Done unless the Close switch is on](../docs/adr/2026-12-23-0156-a-splits-ticket-waits-for-done-unless-the-close-switch-is-on.md)
-// Once split slice item has closed and its Parent, split and closed, has every slice closed: with the Close switch on
-// the Parent's ticket closes, with its line on the Parent's thread; with it off a Parent whose ticket Done would close
-// comes back to In Review for the owner's Done. A Parent that is itself a slice and stays closed is weighed the same way
-// next. What a failed read or the tracker stopped leaves the Parent marked for retrySplitCloses. ctx is moveTicket's.
+// [A split only splits, and each switch does its own half](../docs/adr/2026-12-25-0240-a-split-only-splits-and-each-switch-does-its-own-half.md)
+// Once split slice item has closed and its Parent, in Done, has every slice closed, the Parent's ticket closes while the
+// Close switch is on, with its line on the Parent's thread; a ticket the owner's Done closed already stays as it is. A
+// Parent that is itself a slice is weighed the same way next. What a failed read or the tracker stopped leaves the Parent
+// marked for retrySplitCloses. ctx is moveTicket's.
 export async function closeSplitTicket(site, item, ctx) {
   if (item.split && item.parent) await closeParentTicket(site, item.parent, ctx);
 }
@@ -118,9 +117,8 @@ async function closeParentTicket(site, key, ctx) {
   try {
     const due = await sureRead(`whether ${key}'s slices are all closed isn't known, and its ticket was left open`, async () => {
       const built = await builtCards(site);
-      const card = built.get(key);
-      // One back in In Review, for its step, its Next or its reopening, closes its ticket on its own Done.
-      if (card?.lane !== 'done') return 'open';
+      // An open one closes its ticket on its own Done, and with the switch off only the owner closes one.
+      if (built.get(key)?.lane !== 'done' || !(await allowed(site, 'close'))) return 'open';
       for (const s of await itemSources(site)) {
         for (const it of (await readJSON(s.file, null))?.items || []) {
           if (!it.split || it.parent !== key) continue;
@@ -128,7 +126,7 @@ async function closeParentTicket(site, key, ctx) {
           if (!own?.finished || own.reopened) return 'open slice';
         }
       }
-      return { closes: await allowed(site, 'close'), card, refused: (await readJSON(splitCloses(site), {}))[key] === 'refused' };
+      return { refused: (await readJSON(splitCloses(site), {}))[key] === 'refused' };
     });
     // Its last slice's close asks again.
     if (due === 'open slice') return;
@@ -139,18 +137,10 @@ async function closeParentTicket(site, key, ctx) {
     if (['done', 'wontdo'].includes(String(parent.ticket_retry))) return await markSplitClose(site, key, false);
     const at = { ...ctx, repo: boardRepoOf(site, loaded.itemFile) };
     const source = await boardSource(site);
-    if (due.closes) {
-      const moved = await moveTicket(source, parent, 'done', at);
-      const refused = moved?.kind === 'ticket-failed';
-      if (moved && !(refused && due.refused)) await appendStatus(site, key, moved.kind, moved.inputs);
-      await markSplitClose(site, key, refused ? 'refused' : false);
-    } else {
-      const closes = await doneCloses(source, parent, at);
-      if (closes === null) return await markSplitClose(site, key, true);
-      const back = closes && !neverLanded(due.card) && await bringBack(site, key);
-      await markSplitClose(site, key, false);
-      if (back) return;
-    }
+    const moved = await moveTicket(source, parent, 'done', at);
+    const refused = moved?.kind === 'ticket-failed';
+    if (moved && !(refused && due.refused)) await appendStatus(site, key, moved.kind, moved.inputs);
+    await markSplitClose(site, key, refused ? 'refused' : false);
     // Its own Parent was weighed when the tracker first refused.
     if (due.refused) return;
   } catch (e) {
@@ -158,24 +148,6 @@ async function closeParentTicket(site, key, ctx) {
     throw e;
   }
   await closeSplitTicket(site, parent, ctx);
-}
-
-// A card whose every PR closed unmerged shows in Done whatever lane it is stored in (domain.mjs workItem), so it can't
-// come back.
-const neverLanded = (card) => card.prs.length > 0 && card.prs.every((p) => p.status === 'closed');
-
-// A Done Parent comes back to In Review for the owner's Done, its ticket left as it is. parts_done has that Done close
-// the ticket as completed, though the Parent built nothing itself (apply-change.mjs). → whether it moved
-async function bringBack(site, key) {
-  const now = new Date().toISOString();
-  const moved = await editItem(site, key, (item) => {
-    if (item.lane !== 'done') return false;
-    placeIn(item, 'review', now);
-    item.parts_done = now;
-    return true;
-  });
-  if (moved) await appendThreadLine(site, key, { ts: now, who: 'claude', kind: MOVE, text: `Moved to ${LANES.review}: every task it split into is done, and your Done closes its ticket` });
-  return moved;
 }
 
 // Each marked Parent's close, tried again on the hub's check (hub/ticket-retry.mjs).

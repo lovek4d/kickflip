@@ -22,6 +22,6 @@
   { key: 'auto_close', autonomous: true, label: 'Close', sub: () => 'The orchestrator marks a task Done without your tap, with a thread line saying so.',
     saved: (on) => (on ? 'Saved. The orchestrator may mark a task Done.' : 'Saved. Only your Done closes a task.') },
   // docs/adr/2026-12-14-1010-auto-implement-stages-any-task-the-orchestrator-judges-ready.md
-  { key: 'auto_start', autonomous: true, label: 'Auto start', sub: () => 'The orchestrator stages any task it judges ready, and each split of a task you started, without your Start.',
+  { key: 'auto_start', autonomous: true, label: 'Auto start', sub: () => 'The orchestrator stages any task it judges ready, and each part of a task it splits, without your Start.',
     saved: (on) => (on ? 'Saved. The orchestrator stages the tasks it judges ready.' : 'Saved. Tasks wait for your Start.') },
 ];

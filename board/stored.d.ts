@@ -188,7 +188,7 @@ export interface Item {
   size?: string;
   risk?: string;
   parent?: string;
-  /** a split of its Parent (item split, --parent --split): its ticket is part of the Parent's, which closes with its last slice */
+  /** a split of its Parent (item split, --parent --split): its ticket is part of the Parent's */
   split?: boolean;
   deps?: string[];
   related?: string[];
@@ -250,8 +250,8 @@ export interface Item {
   remind_when?: string;
   last_reopened_at?: string;
   reopened_at?: string;
-  // When a split Parent last came back for the owner's Done, every task it split into done (task-ticket.mjs bringBack).
-  parts_done?: string;
+  /** the keys of the tasks it was split into, by its newest item split (split.mjs) */
+  split_into?: string[];
   // How many times a landed card reopened, counting its first round, which names its next branch (lane-of.mjs countRework).
   reworks?: number;
   // The builder resume that restarted a reopened card's work, its words in the build's brief, until Done (rework.mjs).

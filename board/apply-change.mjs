@@ -91,6 +91,7 @@ export async function applyChange(site, key, item, changes, { read, shown, dir, 
   if (ask && phase === undefined && !sortedPhase(item.phase) && !blockedUntil && !blockers?.list.length) fail(FROM_ASK_PHASE);
   if (next !== undefined && !done && item.lane === 'done' && item.owner_closed) fail(`${key} was closed by the owner's Done, so a Next can't hold it again; only a reopen takes it back, and a Next set after that keeps it open`);
   if (split && wasFinished) fail(`${key} is already Done, so the tasks waiting on it were unblocked then; move them with item set <key> --blocked-by`);
+  if (split) item.split_into = split.entries;
   if (ownerStep && wasFinished) fail(`${key} is already Done, so its ticket closed; an owner step goes on the command that finishes the task: land --owner-step, or item set --owner-step or builder done before the merge`);
   if (stepOff && !item.owner_step) fail(`${key} has no owner step to take off`);
   if (ownerStep) item.owner_step = text(ownerStep, '--owner-step');
@@ -257,7 +258,7 @@ export async function applyChange(site, key, item, changes, { read, shown, dir, 
   const keepsTicket = done && (split || item.owner_step || item.release || ['prs-closed', 'issue-closed'].includes(closing?.[0]) || shared);
   // docs/adr/2026-11-28-0400-a-pulled-tasks-wont-do-closes-its-issue-and-an-issue-closed-upstream-closes-its-task.md: a
   // pulled task closed with no build behind it closes its issue as not planned, unless its split's tasks built it.
-  const wontdo = Boolean(item.ticket_pulled) && !item.parts_done && !merged && !landed && !item.landed_sha && unbuilt();
+  const wontdo = Boolean(item.ticket_pulled) && !item.split_into && !merged && !landed && !item.landed_sha && unbuilt();
   const target = keepsTicket ? null : ticketTarget({ start, done, handover, wontdo });
   // docs/adr/2026-12-02-1430-a-land-closes-its-task-before-it-cleans-up.md: a close's write names the ticket move it
   // still owes, so a process that dies before that move returns leaves it to the hub's poll.

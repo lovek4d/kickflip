@@ -911,7 +911,7 @@ test("the hub page's Board defaults section, right under Usage, opens with Build
   assert.deepEqual([selected('auto_start'), desc('auto_start')], ['off', 'A task is staged only on your Start or your build words.']);
   await submit('on', 'auto_start');
   assert.deepEqual([posts.at(-1).url, posts.at(-1).opts.body.toString(), selected('auto_start'), desc('auto_start')],
-    ['/_hub/settings/auto-start', 'value=on', 'on', 'The orchestrator stages any task it judges ready, and each split of a task you started, without your Start.']);
+    ['/_hub/settings/auto-start', 'value=on', 'on', 'The orchestrator stages any task it judges ready, and each part of a task it splits, without your Start.']);
   // docs/adr/2026-11-27-2345-a-board-pulls-in-open-github-issues-no-task-names.md: Off, Assigned only or All; turning it
   // on from Off asks with the count, and posts the answer as from; a change between on words asks nothing.
   assert.deepEqual(control('pull_issues').querySelectorAll('button').map((b) => [b.textContent, b.getAttribute('aria-pressed')]), [['Off', 'true'], ['Assigned only', 'false'], ['All', 'false']]);

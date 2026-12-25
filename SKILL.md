@@ -47,7 +47,7 @@ No answer needed: `node $KF page <route> --port <n>` (your server) or `--dir <fo
 - The owner's words set standing work: "codify" is `rules add --by claude`, a cadence is `schedule add` written for a builder starting fresh, "let me know when" is `remind <key> --when`, "remind me at" is `node $KF remind --at`. Push only reminders the owner asked for.
 - Answer a rules change with what you'll do differently.
 - A question stands alone: no code, label or path.
-- Split as proposed: one `item split` call, `--chain` when each slice conflicts with the last; other blockers: `item set --blocked-by`.
+- Split as proposed: one `item split`, `--chain` if each conflicts with the last, else `item set --blocked-by`; reply as printed.
 - A fix leaving CI red: read the check, rerun a known flake once, else `builder resume`.
 - Only kickflip messages get words back; else `reply <id> --no-reply`, `pr skip`, or `pr fixed` for a pushed fix.
 - Edit PR descriptions only with `pr body`.

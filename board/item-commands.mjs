@@ -49,7 +49,7 @@ export const ITEM_COMMANDS = {
       relate: { ...RELATE, more: 'Shown as Related to on both: worth reading together, neither causing the other. Nothing is inherited.' },
       parent: { ...PARENT, more: 'A split, a follow-up, something found while building it. Its Parent lists it in Children, and the threads read Created ticket and Created from, blue. A task from the + or New task has none.' },
       'from-event': value('the suite-passed event a release task is filed from, in place of parent', { value: '<eventId>', more: 'Refuses any other kind of event, and --parent or --from-ask beside it.' }),
-      split: on('with parent, a split of that task', { more: "It copies the Parent's gates, the owner's prototype answer, so its grill never asks it again. It takes --phase staging, with a Marked as staged line, for your judgment, while the Parent is staged and Auto start is on, else --phase discussing; the other form is refused." }),
+      split: on('with parent, a split of that task', { more: "It copies the Parent's gates, the owner's prototype answer, so its grill never asks it again. It takes --phase staging, with a Marked as staged line, for your judgment, while Auto start is on, else --phase discussing; the other form is refused." }),
       'blocked-by': value('the tasks it waits on, as item set takes them', { value: IDS }),
       blocks: value('the tasks that wait on it', { value: IDS, more: 'Each gains it as Blocked by.' }),
       ticket: TICKET,
@@ -92,8 +92,8 @@ export const ITEM_COMMANDS = {
   },
   // docs/adr/2026-12-05-0040-the-board-cli-is-one-allowed-command.md
   'item split': {
-    says: 'Splits a task in one call: files each slice as a split of it (staged while the split stages, else in backlog), then closes it as split into them. Prints "<file>/<id> split into <keys>".',
-    more: 'Each slice is filed as item add with --title, --notes-from, --parent and --split would. The split stages while Auto start is on and the task is staging. The task closes as Done, "Split into" those, each open task waiting on it moving to wait on them. Every notes file is read before any slice is filed.',
+    says: 'Splits a task in one call: files each slice as a split of it, and each open task waiting on it moves to wait on them. Auto start on, the slices are staged; off, each offers Start. Close on, the task closes as Done; off, it stays open and offers Done. Prints "<file>/<id> split into <keys>", then which.',
+    more: 'Each slice is filed as item add with --title, --notes-from, --parent and --split would. A task left open goes back to discussing, so nothing builds it, and the last line gives the reply to post there. One the Close switch may not close (waiting on an owner step, an agent still on it) is left open too. Every notes file is read before any slice is filed, and a task with an open part from an earlier split is refused.',
     args: [KEY],
     flags: {
       into: value('each slice as "<title>|<notes.md>", the notes an absolute path', { value: '"<title>|<notes.md>"', required: true, list: true }),
@@ -101,7 +101,8 @@ export const ITEM_COMMANDS = {
       ref: { ...REF, more: "One set serves all the slices' notes." },
     },
     needsSite: true,
-    said: async (site, [key], f, { keys }) => `${key} split into ${keys.join(', ')}`,
+    said: async (site, [key], f, { keys, names, closed }) => `${key} split into ${keys.join(', ')}${closed ? ' and closed as Done'
+      : `. It stays open and offers Done: name its parts there with thread ${key} --text "<what it became: ${names}>" --close`}`,
     run: (site, [key], f, options) => store.splitItem(site, key, { into: intoParts(f.into || []), chain: f.chain, refs: refsGiven(f) }, options),
   },
   // docs/adr/2026-12-01-1706-a-tasks-notes-lead-with-original-task-triage-and-working-notes.md

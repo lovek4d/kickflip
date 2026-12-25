@@ -275,18 +275,6 @@ export async function moveTicket(source, item, target, ctx = {}) {
   } catch (e) { return failed(e); }
 }
 
-// Whether moveTicket to done would close item's ticket now, by arbitrate's policy: it is open, and the owner's. → null
-// when the source can't say. Moves nothing. Never throws.
-export async function doneCloses(source, item, ctx = {}) {
-  if (!source || !item.ticket || !ticketIn(source, item.ticket)) return false;
-  try {
-    const calls = await PROVIDERS[source.source].open(source, ctx);
-    if (!calls) return null;
-    const issue = await calls.read(item.ticket);
-    return issue.open && (Boolean(item.ticket_created) || issue.assignee === 'mine');
-  } catch { return null; }
-}
-
 // [A Reopen reopens the card's ticket](../docs/adr/2026-12-16-1631-a-reopen-reopens-the-cards-ticket.md)
 // Reopens a card's closed ticket, for a reopen of its card. A ticket someone else holds is left, unless
 // kickflip made it or the card was pulled from it. ctx.working, a reopen whose work starts, takes it to the started

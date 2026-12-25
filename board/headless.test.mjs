@@ -343,6 +343,8 @@ test("a headless planner's brief names its card and its notes so far, spells its
   assert.ok(grill.includes('the earlier proposed tasks it waits on, or none'));
   assert.ok(grill.includes('only when it builds on that task or shares its seam'));
   assert.ok(!grill.includes('which tasks build side by side'));
+  // [A split only splits, and each switch does its own half](../docs/adr/2026-12-25-0240-a-split-only-splits-and-each-switch-does-its-own-half.md): the parts are in the task's notes, the question plain.
+  assert.ok(grill.includes('Your notes section lists the parts whole') && !grill.includes("The question's context lists each proposed task"));
   assert.ok(!proto.includes('Split as proposed'));
   // A grill sets no ready itself: the owner's Start tap moves the card; the owner asking for prototypes ends it prototyping.
   assert.ok(grill.includes(`end the task \`${b} item set w/A1 --phase prototyping\` instead and skip the Start ask`));
