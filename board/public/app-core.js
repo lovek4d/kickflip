@@ -49,6 +49,7 @@ BoardView.part((B) => {
   const column = () => (matchMedia('(min-width: 900px)').matches ? B.root.querySelector('.split > main') : null);
   const scrollNow = () => column()?.scrollTop ?? scrollY;
   const scrollByY = (dy) => (column() || window).scrollBy(0, dy);
+  const scrollToY = (y) => { if (column()) column().scrollTop = y; else scrollTo(0, y); };
   const topOf = (el) => el.getBoundingClientRect().top;
   const laneOf = (card) => card.closest('details.lane')?.dataset.lane;
   // On screen: any part of the card's box is in the viewport. A card in a closed lane or fold has an empty box.
@@ -111,7 +112,7 @@ BoardView.part((B) => {
     const field = fieldAnchor();
     if (field) return field;
     const el = pinned?.find();
-    if (el) return (pinned = { find: pinned.find, top: topOf(el) });
+    if (el) return (pinned = { ...pinned, top: topOf(el) });
     pinned = null;
     const [over] = hovered();
     if (over) return over;
@@ -123,10 +124,18 @@ BoardView.part((B) => {
   let anchor = null;
   let anchorY = 0;
   const take = (next) => { anchor = next; anchorY = scrollNow(); };
-  // → whether anchor is still shown, after scrolling the page by however far it moved.
-  function hold({ find, top }) {
+  // Scrolls el's top to the top of the screen, a gap clear of the status bar or the header above it, or as near as the
+  // page goes.
+  function alignTop(el) {
+    el.style.scrollMarginTop = 'calc(env(safe-area-inset-top) + 8px)';
+    el.scrollIntoView({ block: 'start' });
+  }
+  // → whether anchor is still shown, after scrolling the page by however far it moved. A landing the owner hasn't
+  // scrolled or pressed since (rise is moves as it landed) is aligned again instead, so it rises as the page grows below.
+  function hold({ find, top, rise }) {
     const el = find();
     if (!el) return false;
+    if (rise === moves) { alignTop(el); return true; }
     const after = topOf(el);
     if (after !== top) scrollByY(after - top);
     return true;
@@ -240,7 +249,7 @@ BoardView.part((B) => {
     place = null;
     if (!p || linked) return;
     BoardUI.opening('stack', () => { for (const { name, state } of p.sheets || []) sheetParts.get(name)?.reopen(state); });
-    if (column()) column().scrollTop = p.y; else scrollTo(0, p.y);
+    scrollToY(p.y);
     // After a reload the cards may have changed, so the place is a card's, the scroll above its fallback.
     if (p.reloaded) returnToCard(p.tops);
     const box = p.box && $(p.box.selector);
@@ -260,16 +269,23 @@ BoardView.part((B) => {
   }
 
   // docs/adr/2026-12-09-1400-a-card-link-lands-through-one-focuscard-and-the-anchor-holds-it.md
-  // Lands the page on el, a card or a New task's row, as a link to it does: its top comes to the top of the screen, a
-  // gap clear of the status bar or the header above it, on screen already or not, and it is the anchor, which find
-  // finds again after a repaint, held through any growth above it, until the owner scrolls or presses. The room below
-  // the lanes (cards.css #lanes) lets the last card get there.
-  // docs/adr/2026-12-24-0326-a-task-link-always-lands-its-task-at-the-top.md
+  // Lands the page on el, a card or a New task's row, as a link to it does: its top comes to the top of the screen
+  // (alignTop), on screen already or not, and it is the anchor, which find finds again after a repaint, until the owner
+  // scrolls or presses. No room is added for it: one near the end lands as high as the page goes, and rises as the page
+  // grows below, such as by its own thread arriving.
+  // docs/adr/2026-12-24-1714-no-room-is-added-under-the-lanes.md
   function land(el, find = findCard(el.dataset.key)) {
-    el.style.scrollMarginTop = 'calc(env(safe-area-inset-top) + 8px)';
-    el.scrollIntoView({ block: 'start' });
-    pinned = { find, top: topOf(el) };
+    alignTop(el);
+    pinned = { find, top: topOf(el), rise: moves };
     take(pinned);
+  }
+
+  // Puts the board's scroll at its top, as a search does as its words change, and takes the anchor there, so the next
+  // repaint holds nothing from where the page was.
+  function toTop() {
+    scrollToY(0);
+    pinned = null;
+    take(anchorNow());
   }
 
   // docs/adr/2026-12-09-1340-the-page-follows-a-card-the-owner-just-acted-on.md
@@ -330,5 +346,5 @@ BoardView.part((B) => {
   const confirm = (message, labels) => dialogs.confirm(message, { ...labels, signal: controller.signal });
   const notice = dialogs.notice;
 
-  Object.assign(B, { land, ownerMoves, scrollInto, pinCard,steady, holdBelow, holdTitle, restorePlace, plural, seen, seenBefore, takeMarks, markRead, markSeen, links, svg, confirm, notice });
+  Object.assign(B, { land, toTop, ownerMoves, scrollInto, pinCard,steady, holdBelow, holdTitle, restorePlace, plural, seen, seenBefore, takeMarks, markRead, markSeen, links, svg, confirm, notice });
 });

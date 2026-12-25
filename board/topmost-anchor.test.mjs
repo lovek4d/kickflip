@@ -291,6 +291,8 @@ function linkScenario() {
       return { top: titleTop(id), scroll: scrollNow(), lane: el(id).closest('details.lane')?.dataset.lane };
     },
     scrollNow,
+    // How far the board can still scroll.
+    room: () => { const box = desk() ? root.querySelector('.split > main') : document.documentElement; return box.scrollHeight - box.clientHeight - scrollNow(); },
     // The last card shown on the page.
     last: () => [...root.querySelectorAll('details.item')].filter((d) => d.getBoundingClientRect().height > 0).at(-1).dataset.key.slice(2),
     // Where New task id's row sits below the screen's top, once it is tinted.
@@ -360,10 +362,11 @@ for (const width of [390, 1280]) {
         atTop((await ev(`T.landed('t15')`)).top, 't15, on screen,');
         const held = await ev(`T.growAbove('t15')`);
         assert.ok(Math.abs(held.after - held.before) <= 1, `t15 moved from ${held.before} to ${held.after} as ${held.above} grew`);
-        // The last card on the page reaches the top.
+        // A card near the end of the page lands as high as the page goes: at the top, or with the page at its end.
+        const asHigh = async (top, what) => assert.ok((top >= 0 && top <= 40) || (await ev('T.room()')) <= 1, `${what} landed ${top}px below the screen's top with the page able to scroll on`);
         const last = await ev('T.last()');
         await tap({ to: last });
-        atTop((await ev(`T.landed('${last}')`)).top, `${last}, the last card,`);
+        await asHigh((await ev(`T.landed('${last}')`)).top, `${last}, the last card,`);
         // A New task's row comes to the top too.
         await tap({ to: 'n1' });
         atTop(await ev(`T.row('n1')`), "n1's New row");
@@ -376,7 +379,7 @@ for (const width of [390, 1280]) {
         await tap({ to: 'gone1' });
         const gone = await ev(`T.landed('gone1')`);
         assert.equal(gone.lane, 'done', 'the archived card opens in Done');
-        assert.ok(gone.top >= 0 && gone.top <= 40, `gone1 landed ${gone.top}px below the screen's top`);
+        await asHigh(gone.top, 'gone1');
         const archive = await ev('T.archive()');
         assert.deepEqual([countBefore, archive.count], ['325', '325'], "Done's count stays the board's and the archive's cards");
         assert.ok(archive.asks.includes('?key=w%2Fgone1'), `the card came by its exact key: ${archive.asks}`);
@@ -385,7 +388,7 @@ for (const width of [390, 1280]) {
         // The last card with Done open.
         const lastDone = await ev('T.last()');
         await tap({ to: lastDone });
-        atTop((await ev(`T.landed('${lastDone}')`)).top, `${lastDone}, the last card with Done open,`);
+        await asHigh((await ev(`T.landed('${lastDone}')`)).top, `${lastDone}, the last card with Done open,`);
         // A key nothing holds shows a notice and leaves the address.
         await tap({ to: 'nope' });
         const none = await ev('T.archive()');

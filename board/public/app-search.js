@@ -37,17 +37,19 @@ BoardView.part((B) => {
     bar.hidden = true;
     opener.setAttribute('aria-expanded', 'false');
     if (!words.length) return;
-    words = [];
+    narrow([]);
+  }
+  // Each change of the words shows the results from the first, and so does ending the search.
+  function narrow(next) {
+    words = next;
     B.findArchived(words);
     draw();
+    B.toTop();
   }
   B.on(B.root, 'input', (ev) => {
     if (ev.target !== field) return;
     const next = typedWords();
-    if (next.join(' ') === words.join(' ')) return;
-    words = next;
-    B.findArchived(words);
-    draw();
+    if (next.join(' ') !== words.join(' ')) narrow(next);
   });
   // The × ends the search on pointerdown, held from blurring the field: on a phone the touch would otherwise drop the
   // keyboard first, and the viewport resizing under the finger would swallow the click. A click still ends it from the
