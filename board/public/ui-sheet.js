@@ -1,6 +1,7 @@
 // The one shared sheet every modal is: the sheet stack (openSheet, closeSheet, pushPage), its one Escape, its backdrop
-// and strip taps, its focus, its swipe to dismiss, and sheetHead, the header every sheet draws. Load it right after
-// ui.js; it adds to BoardUI. The lightbox and BoardDialogs' confirm card are the only dialogs outside it
+// and strip taps, its focus, its swipe to dismiss, the page's dim behind every modal (dimPage), and
+// sheetHead, the header every sheet draws. Load it right after ui.js; it adds to BoardUI. The lightbox and
+// BoardDialogs' confirm card are the only dialogs outside the stack, opened by showApart
 // (docs/adr/2026-12-16-1227-every-modal-is-the-one-shared-sheet.md).
 (function () {
   // Whether a click dismisses a modal: it landed on the backdrop element and the press that made it began there too, so a
@@ -11,6 +12,52 @@
   // Whether a click's point is outside the modal's own box. A bottom sheet is its own backdrop target, so a tap on its
   // padding reads as a backdrop click; only the dim area around the box counts as one.
   const outsideBox = (ev, box) => { const r = box.getBoundingClientRect(); return ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom; };
+
+  // docs/adr/2026-12-25-1652-nothing-we-open-puts-a-fixed-box-at-the-top-edge-of-a-phone.md
+  // The one dim behind every modal, a cover that is part of the page and scrolls with it (html::after, sheets.css). Each
+  // modal darkens what is beneath it by its --dim, less as it is pulled down (--swipe): the modals beneath by a filter,
+  // the page by --page-dim on html. still: the change follows a finger, so nothing fades into it.
+  function dimPage({ still = false } = {}) {
+    // The open modals, bottom first: the stack's, then those outside it, which open over the stack.
+    const modals = [...shown.filter((sheet) => shownModal.get(sheet)), ...apart].filter((dialog) => dialog.open && dialog.isConnected !== false);
+    let light = 1;
+    for (const modal of modals.reverse()) {
+      modal.style.filter = light < 1 ? `brightness(${light.toFixed(3)})` : '';
+      const style = getComputedStyle(modal);
+      light *= 1 - Number(style.getPropertyValue('--dim')) * (1 - Number(style.getPropertyValue('--swipe')));
+    }
+    const root = document.documentElement;
+    root.toggleAttribute('data-dim-still', still);
+    root.style.setProperty('--page-dim', (1 - light).toFixed(3));
+  }
+  // The modals outside the stack, the image viewer (app-lightbox.js) and the confirm card (dialogs.js), open over it by
+  // showApart, dimming what is beneath until they close. --page-y is where the page is scrolled to: the viewer is placed
+  // in the page there, not fixed (threads.css).
+  const apart = [];
+  function showApart(dialog) {
+    if (dialog.open) return;
+    dialog.style.setProperty('--page-y', `${globalThis.scrollY}px`);
+    dialog.showModal();
+    apart.push(dialog);
+    dialog.addEventListener('close', () => { apart.splice(apart.indexOf(dialog), 1); dimPage(); }, { once: true });
+    dimPage();
+    focusIn(dialog);
+  }
+  // A modal's ::backdrop, which takes the taps outside it, starts this many px down the screen (sheets.css). A click in
+  // the sliver above it, pressed there too, goes to the top modal as one on its ::backdrop. A script's click(), which
+  // reads as one at 0,0, is no tap there.
+  const BACKDROP_TOP = 8;
+  if (typeof document !== 'undefined') {
+    document.addEventListener('click', (ev) => {
+      if (!ev.isTrusted || ev.clientY >= BACKDROP_TOP || [ev.target, pressedOn].some((el) => el?.closest?.('dialog'))) return;
+      const modal = document.elementFromPoint?.(ev.clientX, BACKDROP_TOP + 1)?.closest('dialog:modal');
+      if (!modal) return;
+      pressedOn = modal;
+      modal.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: ev.clientX, clientY: ev.clientY }));
+    }, true);
+    // The reader's --dim changes with the width.
+    globalThis.addEventListener?.('resize', () => dimPage());
+  }
 
   // A sheet's header: its title, an h2 the dialog's aria-labelledby names by id, and the ghost ✕ that closes it, which
   // close's attributes (an id or a data- hook) let its sheet find. title is HTML, escaped by the caller. focus: the title
@@ -69,12 +116,13 @@
     sheet.removeAttribute('data-over');
     sheet.style.removeProperty('--depth');
     sheet.style.removeProperty('--below');
+    sheet.style.filter = '';
   };
   // Each sheet shows at its topmost layer: from the first one out of that order, or shown the other way, each shows
   // again, in order, its scroll kept. A non-modal sheet stacks by its --layer (sheets.css .reader-sheet); over a modal
   // one it shows modal, else it would lie under it, out of reach. Each one beneath the top is a peek
   // strip (data-under, --depth its count from the top), and each one over another stands below the strips (data-over,
-  // --below the count beneath it). Each modal one's backdrop dims what is beneath it.
+  // --below the count beneath it). Each modal one dims what is beneath it (dimPage).
   function restack() {
     const order = layers.map((l) => l.sheet).filter((sheet, i, all) => all.lastIndexOf(sheet) === i);
     for (const sheet of shown) {
@@ -115,6 +163,7 @@
       sheet.style.setProperty('--below', String(Math.max(at, 0)));
     });
     shown = order;
+    dimPage();
     focusTop();
   }
   // A dialog takes the keyboard focus when it opens, modal or not: its autofocus field, else its heading, else the dialog
@@ -354,6 +403,7 @@
       sheet.style.transition = animate ? 'transform .2s ease-out' : 'none';
       sheet.style.transform = y ? `translateY(${y}px)` : '';
       sheet.style.setProperty('--swipe', String(Math.min(1, y / sheet.offsetHeight)));
+      dimPage({ still: !animate });
     };
     const clear = () => { sheet.style.transition = ''; sheet.style.transform = ''; sheet.style.removeProperty('--swipe'); };
     const start = (e) => {
@@ -434,6 +484,6 @@
   }
 
   Object.assign(globalThis.BoardUI, {
-    onBackdrop, outsideBox, sheetHead, makeSheet, closeSheet, openSheet, openBeneath, focusIn, paneShows, focusLeftPane, pushPage, popPage, isTopSheet, openSheets, anchored, owned, cutClose, swipeToDismiss, swipeVerdict,
+    onBackdrop, outsideBox, showApart, sheetHead, makeSheet, closeSheet, openSheet, openBeneath, focusIn, paneShows, focusLeftPane, pushPage, popPage, isTopSheet, openSheets, anchored, owned, cutClose, swipeToDismiss, swipeVerdict,
   });
 })();

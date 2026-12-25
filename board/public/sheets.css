@@ -14,7 +14,24 @@
 html:has(dialog:modal) { overflow: hidden; }
 /* The Hub page scrolls with the window, so a classic scrollbar vanishing under that lock would widen the page as a sheet opens: its gutter stays reserved. */
 html:has(.view-hub) { scrollbar-gutter: stable; }
-.sheet::backdrop { background: rgba(0,0,0,calc(.35 * (1 - var(--swipe, 0)))); touch-action: none; }
+/* docs/adr/2026-12-25-1652-nothing-we-open-puts-a-fixed-box-at-the-top-edge-of-a-phone.md: Safari tests the point 4px
+   under the middle of the screen's top edge, and a fixed box or a ::backdrop there makes it drop its blur under the
+   clock. So a modal's ::backdrop only takes the taps outside it, from 8px down (ui-sheet.js BACKDROP_TOP), and the dim is
+   html::after, a cover over the whole page that scrolls with it. ui-sheet.js dimPage sets --page-dim from each open
+   modal's --dim. Past the page's ends no cover reaches: Safari fills them, under the clock too, with the body's
+   background colour, so that and html's darken with the cover, the body's own area painted plain over it by an image.
+   Neither property inherits, so a finger's pull restyles little. */
+dialog::backdrop { top: 8px; background: transparent; touch-action: none; }
+@property --page-dim { syntax: '<number>'; inherits: false; initial-value: 0; }
+@property --drawer-dim { syntax: '<number>'; inherits: false; initial-value: 0; }
+html::after { --page-dim: inherit; content: ''; position: absolute; inset: 0; z-index: 1000; background: #000; opacity: var(--page-dim); pointer-events: none; transition: opacity .18s ease-out; }
+html { --drawer-dim: 0; background: var(--bg); transition: background-color .18s ease-out; }
+html:has(dialog:modal, .sidebar.open) { background: color-mix(in srgb, color-mix(in srgb, var(--bg), #000 calc(var(--drawer-dim) * 100%)), #000 calc(var(--page-dim) * 100%)); }
+body { background: linear-gradient(var(--bg), var(--bg)); background-color: inherit; }
+html[data-dim-still], html[data-dim-still]::after { transition: none; }
+/* A view swapped away takes its open modals with it, closing none: with no modal left, nothing is dimmed. */
+html:not(:has(dialog:modal)) { --page-dim: 0 !important; }
+.sheet { --dim: .35; }
 /* A phone sheet sits above the bottom bar, which already pads the safe area (--app-bottom). */
 .sheet form { padding: 10px 16px max(12px, calc(env(safe-area-inset-bottom) - var(--app-bottom, 0px))); }
 /* Modals never scroll sideways: content wraps at its width; overflow-x hidden is the last guard. */
@@ -32,8 +49,8 @@ html:has(.view-hub) { scrollbar-gutter: stable; }
    the card's box, so a tap outside the card lands on its backdrop; a long message scrolls inside the card. */
 .confirm-modal { padding: 0; border: 0; background: transparent; color: var(--text); width: calc(100% - 32px); max-width: 380px;
   max-height: calc(100dvh - 32px); overflow: visible; }
-.confirm-modal::backdrop { background: rgba(0,0,0,.45); }
-.confirm-modal[open], .confirm-modal[open]::backdrop { animation: fade-in .15s ease-out; }
+.confirm-modal { --dim: .45; }
+.confirm-modal[open] { animation: fade-in .15s ease-out; }
 .confirm-card { display: flex; flex-direction: column; box-sizing: border-box; max-height: calc(100dvh - 32px); padding: 16px;
   border: 1px solid var(--line); border-radius: 14px; background: var(--panel); box-shadow: 0 12px 40px rgba(0,0,0,.35); }
 .confirm-message { margin: 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; white-space: pre-line; overflow-wrap: anywhere; }
@@ -54,11 +71,7 @@ html:has(.view-hub) { scrollbar-gutter: stable; }
 .sheet-head h2 { font-size: 15px; margin: 0; }
 .sheet textarea { resize: none; min-height: 96px; }
 .sheet[open] { animation: sheet-in .22s ease-out; }
-.sheet[open]::backdrop { animation: fade-in .22s ease-out; }
 .sheet.closing { animation: sheet-out .18s ease-in forwards; }
-.sheet.closing::backdrop { animation: fade-in .18s ease-in reverse forwards; }
-.settings-modal[open]::backdrop { animation: fade-in .22s ease-out; }
-.settings-modal.closing::backdrop { animation: fade-in .18s ease-in reverse forwards; }
 @media (max-width: 699px) {
   /* iOS's reported bottom edge can sit above the visible bottom; the form scrolls so the dialog can paint past it. */
   .sheet.keyboard-sheet { max-width: none; overflow: visible; padding: 0; max-height: none;
@@ -82,7 +95,8 @@ html:has(.view-hub) { scrollbar-gutter: stable; }
   .sheet form { padding-bottom: 14px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .sheet[open], .sheet.reader-sheet[open], .sheet[open]::backdrop, .sheet.closing, .sheet.reader-sheet.closing, .sheet.closing::backdrop, .settings-modal[open]::backdrop, .settings-modal.closing::backdrop { animation: none; }
+  .sheet[open], .sheet.reader-sheet[open], .sheet.closing, .sheet.reader-sheet.closing { animation: none; }
+  html, html::after { transition: none; }
 }
 .view-settings.down .settings-body > :not(.down-landing) { display: none; }
 /* The sheet of what waits on the orchestrator (docs/adr/2026-11-15-0930-the-board-header-counts-what-waits-on-the-orchestrator.md; ui-waits.js). */
@@ -195,7 +209,7 @@ button.waits-open:hover .waits-title { text-decoration: underline; }
 
 .settings-modal { padding: 0; border: 1px solid var(--line); background: var(--panel); color: var(--text); overflow: hidden; }
 .settings-modal[open] { display: flex; flex-direction: column; }
-.settings-modal::backdrop { background: rgba(0,0,0,calc(.4 * (1 - var(--swipe, 0)))); touch-action: none; }
+.settings-modal { --dim: .4; }
 /* The standard sheet (questions, prototypes, logs, transcripts, visuals, notes, a card page and
    settings): below 900px it is full height, the screen less the status bar, on the bottom edge or above the bar;
    from 900px it is the right pane (the desktop block below). Its body scrolls inside. */
@@ -208,10 +222,10 @@ button.waits-open:hover .waits-title { text-decoration: underline; }
 }
 /* A stack reads as stacked (ui-sheet.js restack): each sheet beneath the top one is a peek strip, its top edge --peek above
    the sheet over it, scaled back and fainter by its --depth, its head's title drawn up into the strip and its buttons
-   hidden. Each sheet over another stands that much lower by its --below. Each modal layer's backdrop dims what is
-   beneath it, so the board and the strips grow darker the deeper they are. */
+   hidden. Each sheet over another stands that much lower by its --below. Each modal layer dims what is
+   beneath it (dimPage), so the board and the strips grow darker the deeper they are. */
 :root { --peek: 24px; }
-.sheet, .settings-modal { transform-origin: 50% 0; transition: transform .2s ease-out, opacity .2s ease-out; }
+.sheet, .settings-modal { transform-origin: 50% 0; transition: transform .2s ease-out, opacity .2s ease-out, filter .18s ease-out; }
 .sheet[data-under], .settings-modal[data-under] { transform: scale(calc(1 - var(--depth, 0) * .05)); opacity: calc(1.12 - var(--depth, 0) * .12); }
 :is(.sheet, .settings-modal)[data-under] :is(.reader-head, .sheet-head) { align-items: flex-start; padding-top: 4px; }
 :is(.sheet, .settings-modal)[data-under] :is(.reader-head, .sheet-head) button { visibility: hidden; }
@@ -362,7 +376,7 @@ button.waits-open:hover .waits-title { text-decoration: underline; }
   /* Settings is not a board item: a centred modal over the board and any card in the pane (docs/adr/2026-11-25-0100-board-settings-and-repo-review-open-centred.md). */
   .settings-modal { inset: 0; margin: auto; width: min(680px, calc(100% - 48px)); height: fit-content; max-height: calc(100dvh - 48px); border-width: 1px; border-radius: 18px; box-shadow: 0 20px 70px #0004; }
   .settings-modal[open], .settings-modal.closing { animation: none; }
-  .reader-sheet::backdrop { background: transparent; }
+  .reader-sheet { --dim: 0; }
   .sheet.reader-sheet[data-over] { top: calc(56px + var(--below, 0) * var(--peek)); }
   .sheet.reader-sheet:is([data-over], [data-under]) { border-top-width: 1px; border-top-left-radius: 12px; }
   /* With the pane collapsed, the reader family opens in the phone style: full height on the bottom edge, over the dimmed board. */
@@ -372,7 +386,7 @@ button.waits-open:hover .waits-title { text-decoration: underline; }
   html.pane-collapsed .sheet.reader-sheet[data-over] { height: calc(var(--standard-height) - var(--below, 0) * var(--peek)); max-height: calc(var(--standard-height) - var(--below, 0) * var(--peek)); }
   html.pane-collapsed .sheet.reader-sheet[open] { animation: sheet-in .22s ease-out; }
   html.pane-collapsed .sheet.reader-sheet.closing { animation: sheet-out .18s ease-in forwards; }
-  html.pane-collapsed .reader-sheet::backdrop { background: rgba(0,0,0,calc(.35 * (1 - var(--swipe, 0)))); }
+  html.pane-collapsed .reader-sheet { --dim: .35; }
   /* A card page in the reader sheet (app-reader.js openPage) takes the same width, the lanes still beside it; a wide visual
      scrolls inside its frame. */
 }

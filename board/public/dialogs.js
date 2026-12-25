@@ -543,8 +543,7 @@
       });
       el.addEventListener('cancel', (e) => { e.preventDefault(); finish(false); });
       document.body.appendChild(el);
-      el.showModal();
-      BoardUI.focusIn(el);
+      BoardUI.showApart(el);
     });
   }
   // confirm(message, {signal, ok, cancel, title, after, danger}) → true or false; notice(message) → resolves once dismissed.

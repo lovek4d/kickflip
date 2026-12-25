@@ -192,7 +192,9 @@ test('at 390, the sheets beneath show as peek strips above the top one, scaled b
     assert.ok(bc.top - ba.top >= 24, 'the strips have room to read');
     assert.ok(ba.width < bb.width && bb.width < bc.width, `deeper is scaled further back: ${ba.width} < ${bb.width} < ${bc.width}`);
     assert.equal(ba.top, alone.top, 'the bottom sheet stands where it stood alone');
-    for (const id of ['a', 'b', 'c']) assert.equal(await p.run(`getComputedStyle(${id}, '::backdrop').backgroundColor`), 'rgba(0, 0, 0, 0.35)', `${id} dims what is beneath it`);
+    // c takes .35 of b's light, and b that much again of a's: ui-sheet.js dimPage.
+    for (const [id, light] of [['a', 'brightness(0.423)'], ['b', 'brightness(0.65)'], ['c', '']]) assert.equal(await p.run(`${id}.style.filter`), light, `${id} is dimmed by the sheets over it`);
+    assert.equal(await p.run(`document.documentElement.style.getPropertyValue('--page-dim')`), '0.725', 'the board by all three');
     await p.tapAt(ba.left + ba.width / 2, ba.top + 4);
     assert.deepEqual((await p.state()).open, ['a'], 'the tap on a’s strip closed b and c');
     assert.deepEqual(await p.box('a'), alone, 'alone again, a has no strip and stands as before');
@@ -238,7 +240,7 @@ for (const width of [390, 1280]) {
     try {
       await p.run('BoardUI.openSheet(m, { centred: true })');
       await p.run('BoardUI.openSheet(n, { centred: true })');
-      assert.equal(await p.run(`getComputedStyle(n, '::backdrop').backgroundColor`), 'rgba(0, 0, 0, 0.4)', 'the top modal dims the one beneath');
+      assert.equal(await p.run('m.style.filter'), 'brightness(0.6)', 'the top modal dims the one beneath');
       await p.tapAt(5, 5);
       assert.deepEqual((await p.state()).open, ['m']);
     } finally { await p.close(); }

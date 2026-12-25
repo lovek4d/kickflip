@@ -13,12 +13,12 @@ import { tempDir } from '../shared/temp-dir.mjs';
 
 const pub = fileURLToPath(new URL('./public/', import.meta.url));
 
-// The dialogs that open with a raw showModal(), by file, and how many: the stack itself, and the two outside it by
+// The raw showModal() calls, by file, and how many: the stack itself, and showApart for the two dialogs outside it by
 // design, the lightbox (a full-window image, no sheet) and BoardDialogs' confirm card (it stands in for window.confirm
 // and window.alert, above any sheet).
-const RAW = { 'ui-sheet.js': 1, 'app-lightbox.js': 1, 'dialogs.js': 1 };
+const RAW = { 'ui-sheet.js': 2 };
 
-test('no modal opens with a raw showModal() outside the shared sheet, save the lightbox and the confirm card', () => {
+test('no modal opens with a raw showModal() outside the shared sheet', () => {
   const found = {};
   for (const file of fs.readdirSync(pub).filter((f) => /\.(m?js|html)$/.test(f) && !f.includes('.test.'))) {
     const n = (fs.readFileSync(path.join(pub, file), 'utf8').match(/\.showModal\(/g) || []).length;
@@ -104,8 +104,8 @@ window.ready = true;
   return { run, tap, escape, state: () => run('state()'), close: () => tab.close() };
 }
 
-// Whether the top sheet's own backdrop dims what is beneath it.
-const DIMS = `getComputedStyle([...document.querySelectorAll('dialog[data-over]')].at(-1), '::backdrop').backgroundColor !== 'rgba(0, 0, 0, 0)'`;
+// Whether the top sheet dims the one beneath it.
+const DIMS = `document.querySelector('dialog[data-under]').style.filter.startsWith('brightness(')`;
 
 test('on a phone, a sheet opened from settings stacks on it: dims it, settings a peek strip, Escape back to settings', { skip: !chromeInstalled }, async () => {
   const page = await load(390);

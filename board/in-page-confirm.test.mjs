@@ -34,7 +34,7 @@ window.card = () => {
   return { role: d.getAttribute('role'), message: d.querySelector('.confirm-message').textContent,
     buttons: [...d.querySelectorAll('button')].map((b) => b.textContent), active: document.activeElement.textContent,
     centre: [Math.round(box.left + box.width / 2), Math.round(box.top + box.height / 2)], width: Math.round(box.width),
-    dim: getComputedStyle(d, '::backdrop').backgroundColor };
+    dim: document.documentElement.style.getPropertyValue('--page-dim') };
 };
 // Resolves once no card is in the page: a link's card closes after its click.
 window.cardGone = () =>new Promise((resolve) => {
@@ -84,7 +84,7 @@ test('a tapped Done asks in a centred card over the dimmed page, focused on its 
     assert.equal(card.active, 'OK', 'the confirm button takes the focus');
     assert.deepEqual(card.centre, [195, 350], 'centred on the phone');
     assert.ok(card.width <= 380, `at most 380 wide, was ${card.width}`);
-    assert.notEqual(card.dim, 'rgba(0, 0, 0, 0)', 'the page beneath is dimmed');
+    assert.equal(card.dim, '0.450', 'the page beneath is dimmed');
     await p.key('Enter');
     await p.settle();
     assert.equal(await p.card(), null, 'the card closed');

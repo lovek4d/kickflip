@@ -103,10 +103,11 @@
 .files .file-thumb .unattach { position: absolute; top: 4px; right: 4px; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%;
   background: rgba(0,0,0,.6); color: #fff; font-size: 12px; line-height: 24px; }
 .files .file-link .unattach { margin-left: 6px; padding: 0 4px; border: 0; background: none; color: var(--muted); font-size: 12px; }
-/* The image viewer (app-lightbox.js): the image full size on a dark ground, its name and ✕ above, ‹ n of N › below. */
-.lightbox { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: rgba(0,0,0,.9); color: #fff; }
+/* The image viewer (app-lightbox.js): the image full size over the page dimmed dark (--dim), its name and ✕ above, ‹ n of N › below.
+   Placed in the page where it is scrolled to (ui-sheet.js showApart), not fixed
+   (docs/adr/2026-12-25-1652-nothing-we-open-puts-a-fixed-box-at-the-top-edge-of-a-phone.md). */
+.lightbox { --dim: .9; position: absolute; inset: var(--page-y, 0px) auto auto 0; width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: transparent; color: #fff; }
 .lightbox[open] { display: flex; flex-direction: column; }
-.lightbox::backdrop { background: transparent; }
 .lightbox-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px; padding-top: max(10px, env(safe-area-inset-top)); }
 .lightbox-name { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: 600; font-size: 14px; }
 .lightbox button { color: #fff; }

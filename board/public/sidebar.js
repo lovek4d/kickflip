@@ -152,9 +152,14 @@
     }
 
     const isOpen = () => aside.classList.contains('open');
+    // The open drawer is placed in the page, not fixed (sidebar.css), so it follows a scroll the page's lock doesn't stop:
+    // a turned phone, a view opened under it.
+    const stand = () => aside.style.setProperty('--page-y', `${globalThis.scrollY}px`);
+    globalThis.addEventListener?.('scroll', () => { if (isOpen()) stand(); }, { passive: true });
     function open() {
       if (rail.matches || isOpen()) return;
       globalThis.Popup.cover();
+      stand();
       aside.classList.add('open');
       const list = aside.querySelector('.sb-scroll');
       if (list) list.scrollTop = list.scrollHeight;

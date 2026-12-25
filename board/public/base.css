@@ -2,7 +2,10 @@
    search bar, toasts, the +, popups, banners and the loading and down screens. The first of the board's stylesheets, which
    link in one order (docs/adr/2026-12-19-0545-the-boards-stylesheet-is-six-files-linked-in-one-order.md). */
 * { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; }
+/* The page's cover while a modal or the drawer is open (html::after, sheets.css; .sidebar-scrim, sidebar.css) spans html,
+   so the body is at least the screen's height. */
+html { -webkit-text-size-adjust: 100%; position: relative; }
+body { min-height: 100dvh; }
 /* clip, not hidden: hidden makes body a scroll container and breaks the sticky header. */
 body { overflow-x: clip; }
 /* app-core.js steady scrolls the board after a repaint; the browser's scroll anchoring would correct the shift twice. */
@@ -123,6 +126,9 @@ a.hub { display: inline-flex; flex: none; }
    from each screen edge, which popup.js reads back. */
 .popup[popover] { position: fixed; inset: auto; margin: 0; box-sizing: border-box; overflow: auto; color: var(--text);
   scroll-margin: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)); }
+/* Safari takes a popover's ::backdrop, though transparent, for a header fixed to the top of the screen, and drops its
+   blur there for a flat strip (https://bugs.webkit.org/show_bug.cgi?id=300965). popup.js hears a tap outside without it. */
+.popup::backdrop { display: none; }
 .popup[popover]:not(:popover-open), .board-menu:not(:popover-open) { display: none; }
 /* A working dot (ui.js WORKING_DOT) is the orange one unless its line sets a colour, which the dot then takes: the
    lines in cards.css and threads.css set `color: inherit` on it. */

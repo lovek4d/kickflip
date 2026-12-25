@@ -12,9 +12,8 @@ test('at phone width New task opens with no slide, and not while it is closing',
   assert.ok(rule, 'a phone-width rule takes the animation off #sheet while it is open and not closing');
 });
 
-test('New task still fades its backdrop in and every sheet keeps its slide', () => {
+test('the page still fades dark behind New task and every sheet keeps its slide', () => {
   assert.match(css, /\.sheet\[open\] \{ animation: sheet-in \.22s ease-out; \}/);
-  assert.match(css, /\.sheet\[open\]::backdrop \{ animation: fade-in \.22s ease-out; \}/);
-  assert.doesNotMatch(css, /#sheet\[open\]::backdrop/);
+  assert.match(css, /\nhtml::after \{[^}]*transition: opacity \.18s ease-out/);
   assert.match(css, /\.sheet\.closing \{ animation: sheet-out/);
 });

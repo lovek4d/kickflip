@@ -23,9 +23,10 @@ const pop = () => { history.at--; popstate(); };
 const land = () => { history.backs--; pop(); };
 // The document: its capture keydown listeners, the focused element, and the dialog an Escape would reach natively.
 const keys = [];
-const doc = { addEventListener: (type, fn, capture) => { if (type === 'keydown' && capture) keys.push(fn); }, activeElement: null, querySelector: () => null };
+const doc = { addEventListener: (type, fn, capture) => { if (type === 'keydown' && capture) keys.push(fn); }, activeElement: null, querySelector: () => null,
+  documentElement: { toggleAttribute() {}, style: { setProperty() {} } } };
 const context = vm.createContext({
-  document: doc, location: { hostname: 'mac.ts.net', host: 'mac.ts.net:443', href: 'https://mac.ts.net/board-a/' }, navigator: { onLine: true },
+  document: doc, getComputedStyle: () => ({ getPropertyValue: () => '' }), location: { hostname: 'mac.ts.net', host: 'mac.ts.net:443', href: 'https://mac.ts.net/board-a/' }, navigator: { onLine: true },
   setTimeout: (fn, ms) => timers.push({ fn, ms }), clearTimeout, matchMedia: () => reduced, history, Event,
   addEventListener: (type, fn) => page.addEventListener(type, fn),
 });
@@ -330,10 +331,16 @@ test('a dialog takes focus in its heading when it has no autofocus field, modal 
   assert.equal(doc.activeElement, null, 'a closed dialog takes none');
 });
 
-test('every hand-built modal focuses itself through focusIn after it opens', () => {
-  for (const [file, count] of [['dialogs.js', 1], ['app-lightbox.js', 1]]) {
-    assert.ok((src(file).match(/BoardUI\.focusIn\(/g) || []).length >= count, file);
+test('every hand-built modal opens through showApart, which gives it the focus', () => {
+  for (const file of ['dialogs.js', 'app-lightbox.js']) {
+    assert.match(src(file), /BoardUI\.showApart\(/, file);
+    assert.doesNotMatch(src(file), /\.showModal\(/, file);
   }
+  const box = sheetEl('box');
+  doc.activeElement = null;
+  context.BoardUI.showApart(box);
+  assert.deepEqual([box.modal, doc.activeElement], [true, box]);
+  box.close();
 });
 
 test('a sheet takes focus when it opens or comes back on top: its autofocus field, else itself', async () => {
