@@ -76,16 +76,22 @@
   // device lacks saves its answer, the request it is saved under (opened, before the task's key). fields are what the
   // first board leaves out of each question. board/sync.mjs reads, stamps and sends by it (keptOf); the page saves and
   // cleans up by it (ui-snapshot.js). Threads stay On the board: a part of the sync has come once its tasks' threads are
-  // here (ui-snapshot.js owedParts).
+  // here (ui-snapshot.js owedParts), and a reader's report comes in its thread line. A row of files (at) is no part of the
+  // sync: at is where they are under the board, a task's are those its thread names, and the page fetches the ones it
+  // lacks once the sync is in (ui-snapshot.js keepFiles), in the order of the rows.
+  // [A device keeps the visuals and pictures of active tasks](../../docs/adr/2026-12-25-1800-a-device-keeps-the-visuals-and-pictures-of-active-tasks.md)
   const KEPT = Object.freeze({
     threads: { keep: 'onBoard', sent: 'lines' },
     notes: { keep: 'onBoard', sent: 'text', opened: 'api/notes?item=' },
     prototypes: { keep: 'activeLanes', sent: 'packs' },
+    visuals: { keep: 'activeLanes', at: 'visuals/' },
+    pictures: { keep: 'activeLanes', at: 'uploads/' },
     questions: { keep: 'unresolved', fields: ['context', 'options'] },
   });
   const TASK_KEPT = Object.keys(KEPT).filter((name) => KEPT[name].sent);
+  const FILES_KEPT = Object.keys(KEPT).filter((name) => KEPT[name].at);
   // Whether the row name keeps its thing of this task or question now.
   const keeps = (name, of) => KEEPS[KEPT[name].keep](of);
 
-  Object.assign(globalThis.BoardUI ||= {}, { KEEPS, KEPT, TASK_KEPT, keeps, JOIN_STATES, BUTTON, ACTION_KIND, ASKING, needsAction, resolvedByOf, BUILDER_KIND, PR_STATE, PHASES, isMessage, builderTalkWords, isSent });
+  Object.assign(globalThis.BoardUI ||= {}, { KEEPS, KEPT, TASK_KEPT, FILES_KEPT, keeps, JOIN_STATES, BUTTON, ACTION_KIND, ASKING, needsAction, resolvedByOf, BUILDER_KIND, PR_STATE, PHASES, isMessage, builderTalkWords, isSent });
 })();

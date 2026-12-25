@@ -571,7 +571,7 @@ window.BoardView = (function () {
         B.linkDown();
         if (state.view !== 'fresh' && B.alive()) showDown(BoardUI.downOf(e.answer || null));
       }
-      B.fillBoard().then(synced);
+      B.fillBoard().then(() => { synced(); if (landed) B.keepShownFiles(); });
       await Promise.all(threads);
       if (landed) { B.landed(); B.cleanUp(); }
       if (state.view === 'fresh') B.endFlash();

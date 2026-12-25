@@ -223,7 +223,7 @@ const CEILINGS = {
   'hub/start-signals.test.mjs': 11,
   'hub/stream.mjs': 3,
   'hub/sw.js': 30,
-  'hub/sw.test.mjs': 30,
+  'hub/sw.test.mjs': 4,
   'hub/try-fixture.mjs': 8,
   'hub/try-main.test.mjs': 2,
   'hub/try-run.test.mjs': 3,

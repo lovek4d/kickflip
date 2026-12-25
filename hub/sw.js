@@ -6,7 +6,9 @@
 // It keeps the app shell and its files, network first, so the app opens from the last copy while the host is asleep
 // (docs/adr/2026-10-29-2005-one-app-for-the-whole-hub.md). Nothing else is cached: API calls, streams, uploads and frames always
 // go to the network, except a served page opened in a frame and its own files, which go network first the same way
-// (docs/adr/2026-11-17-1900-served-pages-open-from-the-workers-copy.md).
+// (docs/adr/2026-11-17-1900-served-pages-open-from-the-workers-copy.md), and a board's visuals and pictures, which its page
+// saves in the same cache (board/public/ui-snapshot.js keepFiles) and which answer from there first
+// (docs/adr/2026-12-25-1800-a-device-keeps-the-visuals-and-pictures-of-active-tasks.md).
 // A {forget: 'shell'} message drops the saved shell before the owner's reload and replies on its port.
 const CACHE = 'hub-app';
 const SHELL = new URL('/', self.registration.scope).href;
@@ -28,6 +30,8 @@ const isAsset = (url) => url.pathname.startsWith('/_hub/app/') || url.pathname =
 // A served page's files: scripts, styles, images and fonts of a site's own path, not its API, events or uploads.
 const isSiteFile = (url, req) => ['script', 'style', 'image', 'font'].includes(req.destination)
   && !/^\/(_hub|[^/]+\/(api|_claude|uploads)(\/|$))/.test(url.pathname) && url.pathname !== '/sw.js' && url.pathname !== '/manifest.webmanifest';
+const isVisual = (url) => /^\/[^/]+\/visuals\/[^/]+\/[^/]+\.html$/.test(url.pathname);
+const isPicture = (url, req) => req.destination === 'image' && /^\/[^/]+\/uploads\/[^/]+$/.test(url.pathname);
 const isHtml = (res) => res.ok && res.headers.get('x-app-shell') !== '1' && /^text\/html/.test(res.headers.get('content-type') || '');
 const isShell = (res) => res.ok && res.headers.get('x-app-shell') === '1';
 
@@ -64,6 +68,13 @@ function networkFirst(event, request, key, keep) {
   });
 }
 
+// The copy saved under key at once, else otherwise's answer. behind runs beside a copy that answered.
+const savedFirst = (key, otherwise, behind = () => {}) => saved(key).catch(() => undefined).then((hit) => {
+  if (!hit) return otherwise();
+  behind();
+  return hit;
+});
+
 // The shell from `/` and the files it links, so one visit is enough to open offline.
 async function saveShell() {
   const res = await fetch(SHELL, { cache: 'no-store' });
@@ -97,8 +108,10 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
   if (req.mode === 'navigate') {
     // A frame's page load goes network first under its own URL, so a frame never shows the shell in place of its page.
+    // A visual's saved copy answers first, and the network's answer behind it is the next opening's copy.
     if (req.destination === 'iframe') {
-      event.respondWith(networkFirst(event, req, url.href, isHtml));
+      const load = () => networkFirst(event, req, url.href, isHtml);
+      event.respondWith(isVisual(url) ? savedFirst(url.href, load, () => { load().catch(() => {}); }) : load());
       return;
     }
     if (req.destination !== 'document' || !isShellPage(url)) return;
@@ -107,7 +120,9 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(networkFirst(event, page, SHELL, isShell));
     return;
   }
-  if (isAsset(url) || isSiteFile(url, req)) event.respondWith(networkFirst(event, req, url.href, (res) => res.ok));
+  // An upload never changes under its name, so a saved picture asks the network nothing. Opening one saves nothing.
+  const picture = isPicture(url, req);
+  if (picture || isAsset(url) || isSiteFile(url, req)) event.respondWith(picture ? savedFirst(url.href, () => fetch(req)) : networkFirst(event, req, url.href, (res) => res.ok));
 });
 
 // The worker's version, in each report to the hub, so the push log tells an old worker from this one.

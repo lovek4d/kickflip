@@ -9218,6 +9218,38 @@ test("at 390px and 1280px a reader's report opens from its line in the board's s
   }
 });
 
+// [A device keeps the visuals and pictures of active tasks](../docs/adr/2026-12-25-1800-a-device-keeps-the-visuals-and-pictures-of-active-tasks.md)
+test("a report opens from its thread line with the board out of reach, its Notes and Activity say Loading until the board answers, and a newer report takes its place then", async () => {
+  const r = readerOnDom('');
+  await r.settle();
+  const agent = 'Claude Opus reader';
+  const started = { ...r.launch, agent, text: `${agent} started`, planner: true, running: false };
+  const line = { ts: '2026-10-30T09:02:00.000Z', who: 'Reader', kind: 'report', run: 'r1', text: `${agent}'s report`, link: 'notes.html?run=r1&report=1', report: '# The lock is dropped' };
+  r.threadIs([started, line, { ...started, ts: '2026-10-30T09:03:00.000Z', text: `${agent} finished`, finished: true, waiting: true }]);
+  const { fetch } = r.page.win;
+  const failing = (answer) => { r.page.win.fetch = /** @type {any} */ (async (url, opts) => (String(url).includes('api/run') ? answer() : /** @type {any} */ (fetch)(url, opts))); };
+  failing(() => { throw new TypeError('Failed to fetch'); });
+  r.tap(r.root.querySelector('[data-thread="w/A1"] .msg.report .link.report a, [data-thread="w/A1"] .link.report a'));
+  await r.settle();
+  const heading = () => r.inSheet('.reader-md h1')?.textContent;
+  assert.equal(heading(), 'The lock is dropped');
+  failing(() => ({ ok: false, status: 503, json: async () => ({ error: 'The board is down.' }) }));
+  r.page.runTimers(3000);
+  await r.settle();
+  assert.equal(heading(), 'The lock is dropped', "the hub's word that the board is down leaves it");
+  r.page.fire(r.sheet(), 'click', { target: r.inSheet('[data-view="notes"]') });
+  assert.equal(r.inSheet('.reader-body').textContent, 'Loading…');
+  r.page.fire(r.sheet(), 'click', { target: r.inSheet('[data-view="report"]') });
+  r.runNotes.report = '# Both locks are dropped';
+  r.page.win.fetch = fetch;
+  r.page.runTimers(3000);
+  await r.settle();
+  assert.equal(heading(), 'Both locks are dropped');
+  r.page.fire(r.sheet(), 'click', { target: r.inSheet('[data-view="notes"]') });
+  assert.equal(heading(), 'Run notes');
+  r.view.unmount();
+});
+
 // docs/adr/2026-12-25-0830-a-skill-runs-as-a-reader-and-a-report-that-fits-a-message-shows-in-the-thread.md
 test("Stop on a running reader's or skill's row asks first, then sends that run's stop; no other run's row has one", async () => {
   const run = (id, more) => ({ ts: '2026-10-30T09:00:00.000Z', who: 'claude', kind: 'agent', run: id, agent: 'Claude Opus reader', text: 'Claude Opus reader started', finished: false, running: true, planner: true, reader: true, ...more });

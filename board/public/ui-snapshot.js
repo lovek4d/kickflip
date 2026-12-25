@@ -4,7 +4,7 @@
 // docs/adr/2026-11-15-1200-notes-ride-the-boards-sync.md).
 // Needs ui.js and ui-enums.js.
 (function () {
-  const { KEEPS, KEPT, TASK_KEPT, keeps } = globalThis.BoardUI;
+  const { KEEPS, KEPT, TASK_KEPT, FILES_KEPT, keeps } = globalThis.BoardUI;
   // [One table says what a device keeps](../../docs/adr/2026-12-25-1050-one-table-says-what-a-device-keeps.md)
   // kept, on the page and here: {<row>: Map of a task's key → its thing}, a row for each of TASK_KEPT, as threads maps
   // keys to messages and notes to markdown. from holds the same as plain objects, a saved copy or nothing.
@@ -126,19 +126,68 @@
     const cache = await globalThis.caches?.open('hub-app');
     for (const { url } of (await cache?.keys()) || []) if (drops(new URL(url))) await cache.delete(url);
   }
-  // The same clean-up of the worker's copies: a prototype's or a visual's page goes once its task isn't in the active
-  // lanes, but for those in shown, the URLs an open sheet shows.
+  // The same clean-up of the worker's copies: a prototype's page goes once its task isn't in the active lanes, but for
+  // those in shown, the URLs an open sheet shows. keepFiles cleans up the visuals'.
   const dropPages = (key, items, shown = []) => {
-    const active = items.filter(KEEPS.activeLanes);
-    const ids = new Set(active.map((i) => i.key.split('/').pop()));
-    const pages = new Set(active.filter((i) => i.prototypes).flatMap((i) => i.prototypes.pages.map((p) => new URL(p.url, key).pathname)));
+    const pages = new Set(items.filter(KEEPS.activeLanes).filter((i) => i.prototypes).flatMap((i) => i.prototypes.pages.map((p) => new URL(p.url, key).pathname)));
     return dropSaved((url) => {
       if (!url.href.startsWith(key) || shown.includes(url.href)) return false;
-      const rest = url.pathname.slice(new URL(key).pathname.length);
-      const visual = /^visuals\/([^/]+)\//.exec(rest)?.[1];
-      return visual ? !ids.has(visual) : /^prototype-[^/]+\.html$/.test(rest) && !pages.has(url.pathname);
+      return /^prototype-[^/]+\.html$/.test(url.pathname.slice(new URL(key).pathname.length)) && !pages.has(url.pathname);
     }).catch(() => {});
   };
+
+  // [A device keeps the visuals and pictures of active tasks](../../docs/adr/2026-12-25-1800-a-device-keeps-the-visuals-and-pictures-of-active-tasks.md)
+  // The files of each of KEPT's rows of files that a thread line names, by URL under the board: a message's pictures are
+  // its own and those of each reply to it, or to each answer of a folded submit (thread.mjs foldSubmits).
+  const NAMED = {
+    visuals: (m) => (m.kind === 'visual' ? [m.link] : []),
+    pictures: (m) => [m, ...(m.answers || [m]).flatMap((a) => a.replies || [])].flatMap((said) => globalThis.BoardUI.pictureUrls(said.files)),
+  };
+  // The URLs of the files the table calls for of the board at key's items, each row's in turn.
+  const filesOf = (key, items, threads) => new Set(FILES_KEPT.flatMap((name) => items.filter((i) => keeps(name, i))
+    .flatMap((i) => (threads.get(i.key) || []).flatMap(NAMED[name])).map((url) => new URL(url, key).href).filter((url) => url.startsWith(key + KEPT[name].at))));
+  // What the files leave free of the browser's storage, for the boards' own copies.
+  const FILES_LEAVE = 50 * 1024 * 1024;
+  const FILE_WAIT_MS = 120_000;
+  // The files not asked for again while the page lives: one the browser refused to save, the board doesn't have or that
+  // took too long, so no sync downloads it anew.
+  const passed = new Set();
+  // Makes the worker's copies of the files of the board at key those the table calls for: deletes the rest, but for those
+  // in shown, then fetches each it lacks, one at a time. It stops where the host can't be reached or the browser has
+  // little room, and once a newer call for the board waits; the next sync goes on from there.
+  async function matchFiles(key, items, threads, shown, newer) {
+    const cache = await globalThis.caches?.open('hub-app');
+    if (!cache) return;
+    const wanted = filesOf(key, items, threads);
+    for (const { url } of await cache.keys()) {
+      if (wanted.delete(url) || shown.includes(url) || !FILES_KEPT.some((name) => url.startsWith(key + KEPT[name].at))) continue;
+      await cache.delete(url);
+    }
+    for (const url of wanted) {
+      if (passed.has(url)) continue;
+      const { quota, usage } = await globalThis.navigator.storage?.estimate?.() ?? {};
+      if (newer() || quota - usage < FILES_LEAVE) return;
+      try {
+        const r = await fetch(url, { signal: AbortSignal.timeout(FILE_WAIT_MS), priority: 'low' });
+        if (r.status >= 500) return;
+        if (r.ok) await cache.put(url, r); else passed.add(url);
+      } catch (e) {
+        if (!['QuotaExceededError', 'TimeoutError'].includes(e.name)) return;
+        passed.add(url);
+      }
+    }
+  }
+  // Every board's files take one turn, so the device loads one file at a time.
+  let filesTurn = Promise.resolve();
+  const filesAsked = new Map();
+  // threads: the board's, all of them here. → a promise of the turn's end
+  function keepFiles(key, items, threads, shown = []) {
+    const ask = {};
+    filesAsked.set(key, ask);
+    const newer = () => filesAsked.get(key) !== ask;
+    filesTurn = filesTurn.then(() => (newer() ? undefined : matchFiles(key, items, threads, shown, newer))).catch(() => {});
+    return filesTurn;
+  }
   // Everything saved here of a site the hub no longer lists, one closed or removed. routes: those it lists.
   async function dropGone(routes) {
     const gone = (url) => {
@@ -187,6 +236,8 @@
     await copyStore('boards', 'readwrite', (store) => store.put(copyOf(board, kept, { shape, savedAt: board.generatedAt }), key));
     await dropOpened(key, board.items);
     await dropPages(key, board.items);
+    // Not waited for: the next board's copy needn't wait for this one's files.
+    keepFiles(key, board.items, kept.threads);
     return board.version;
   }
 
@@ -306,5 +357,5 @@
   const updateSign = (it) => JSON.stringify([it.threadCount ?? 0, it.lane ?? null, it.builder?.progress ?? null, it.working ?? null, it.keptAt ?? null, it.waitsOn ?? null,
     it.next ?? null, it.ownerNext ?? null, it.ask?.state ?? null, ...(it.prs || []).map((pr) => [pr.state, pr.isDraft, pr.reviewDecision, pr.checks?.state ?? null])]);
 
-  Object.assign(globalThis.BoardUI, { keptMaps, WHOLE, takeWhole, takeAnswer, dropUnkept, dropOpened, dropPages, dropGone, copyOf, readCopy, copyStore, syncCopy, pageCopy, boardCopy, SYNC_PARTS, syncUrl, owedParts, withQuestions, tapped, answered, changedLines, updateSign });
+  Object.assign(globalThis.BoardUI, { keptMaps, WHOLE, takeWhole, takeAnswer, dropUnkept, dropOpened, dropPages, keepFiles, dropGone, copyOf, readCopy, copyStore, syncCopy, pageCopy, boardCopy, SYNC_PARTS, syncUrl, owedParts, withQuestions, tapped, answered, changedLines, updateSign });
 })();

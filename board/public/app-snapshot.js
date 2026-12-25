@@ -5,7 +5,7 @@
 // Needs app-core.js and ui-snapshot.js; app.js paints it.
 BoardView.part((B) => {
   const { $$, state } = B;
-  const { WHOLE, takeWhole, takeAnswer, dropUnkept, dropOpened, dropPages, copyOf, boardCopy, copyStore, changedLines, updateSign, SYNC_PARTS, syncUrl, owedParts, withQuestions } = BoardUI;
+  const { WHOLE, takeWhole, takeAnswer, dropUnkept, dropOpened, dropPages, keepFiles, copyOf, boardCopy, copyStore, changedLines, updateSign, SYNC_PARTS, syncUrl, owedParts, withQuestions } = BoardUI;
   // The hub serves every site from one origin, so each board keeps its own key in the one store.
   const KEY = B.site.url('');
   const SHAPE = document.documentElement.dataset.shape;
@@ -77,6 +77,11 @@ BoardView.part((B) => {
     if (state.view !== 'fresh') return;
     dropOpened(KEY, state.board.items, B.notesShown());
     dropPages(KEY, state.board.items, B.pagesShown());
+  };
+  // After the sync that follows such a load: the visuals and pictures the table calls for, by the threads, which must all
+  // be here.
+  const keepShownFiles = () => {
+    if (state.view === 'fresh' && !state.owes.length && B.alive()) keepFiles(KEY, state.board.items, state.threadCache, B.pagesShown());
   };
 
   // docs/adr/2026-12-21-1500-the-board-draws-first-and-the-sync-fills-in-the-rest.md
@@ -186,5 +191,5 @@ BoardView.part((B) => {
     }
   }
 
-  Object.assign(B, { readCopy, copyNumber, saveCopySoon, takePatch, cleanUp, fillBoard, setView, holdForFlash, flashChanged, endFlash, highlight, sentHere, signCards });
+  Object.assign(B, { readCopy, copyNumber, saveCopySoon, takePatch, cleanUp, keepShownFiles, fillBoard, setView, holdForFlash, flashChanged, endFlash, highlight, sentHere, signCards });
 });

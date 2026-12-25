@@ -30,9 +30,10 @@ BoardView.part((B) => {
   const dot = sheet.querySelector('.reader-live');
   // The script log the sheet shows, its file's name, else null.
   let logFile = null;
-  // The run the sheet shows, {key, run, view, report, markdown, told, activity, more, gone, subagents} as readRun keeps them, activity
-  // the steps from the oldest it has read to the newest and more whether there may be earlier ones, and lane, the
-  // lane its Activity narrows to (all, main or a subagent's), else null.
+  // The run the sheet shows, {key, run, view, loaded, report, markdown, told, activity, more, gone, subagents} as readRun
+  // keeps them, loaded whether the board has answered it yet, activity the steps from the oldest it has read to the newest
+  // and more whether there may be earlier ones, and lane, the lane its Activity narrows to (all, main or a subagent's),
+  // else null.
   let runView = null;
   // How what the sheet shows follows its end: {following, unseen, lines, html, live, source}, lines how many it holds
   // and html what it drew, unseen how many came while scrolled up, live whether a run it shows works on, source whether
@@ -224,10 +225,14 @@ BoardView.part((B) => {
       return;
     }
     const n = show('notes', '');
-    runView = { key, run, section, view, report: null, markdown: null, told: [], activity: null, more: false, gone: false, subagents: [], lane: back?.lane ?? 'all' };
+    runView = { key, run, section, view, loaded: false, report: threadReport(key, run), markdown: null, told: [], activity: null, more: false, gone: false, subagents: [], lane: back?.lane ?? 'all' };
     flow = newFlow({ source: back?.source ?? false, back });
     readRun(n);
   }
+  // [A device keeps the visuals and pictures of active tasks](../../docs/adr/2026-12-25-1800-a-device-keeps-the-visuals-and-pictures-of-active-tasks.md)
+  // The report the run posted, from its line in the thread (thread-posts.mjs postReport), or null for none: the Report
+  // view draws it at once, with the board out of reach too.
+  const threadReport = (key, run) => (state.threadCache.get(key) || []).find((m) => m.kind === 'report' && m.link === `notes.html?run=${encodeURIComponent(run)}&report=1`)?.report ?? null;
   const runOf = () => BoardUI.runsOf(state.threadCache.get(runView.key) || []).find((r) => r.run === runView.run && r.section === runView.section);
   const fetchRun = async (view, more = '') => {
     const r = await fetch(B.site.url(`api/run?key=${encodeURIComponent(view.key)}&run=${encodeURIComponent(view.run)}${more}`), { cache: 'no-store' });
@@ -278,22 +283,26 @@ BoardView.part((B) => {
     const view = runView;
     let answer = null;
     let steps = null;
+    if (run && !view.loaded && view.view === 'report' && view.report !== null) paintRun(run);
     try {
       answer = await fetchRun(view);
       if (answer.ok) steps = await joined(view, answer, flow.back?.from);
     } catch { answer = null; }
     if (n !== opened) return;
+    // A refusal, such as the hub's word that the board is down, leaves a report from the thread as it is.
+    if (answer && !answer.ok && view.report !== null) answer = null;
     if (answer && !answer.ok) { body.innerHTML = `<p class="muted">${esc(answer.error || 'Could not load this run.')}</p>`; return; }
     if (answer) {
-      Object.assign(runView, { report: answer.report ?? null, markdown: answer.notes, told: answer.told ?? [], ...steps, gone: answer.activityGone, subagents: answer.subagents || [] });
+      Object.assign(runView, { loaded: true, report: answer.report ?? null, markdown: answer.notes, told: answer.told ?? [], ...steps, gone: answer.activityGone, subagents: answer.subagents || [] });
       runView.view ??= answer.notes === null && !runView.told.length ? 'activity' : 'notes';
     }
-    // A thread still loading (a sheet reopened with the page) holds no run yet: it reads again.
-    if (run && runView.view) {
+    // A thread still loading (a sheet reopened with the page) holds no run yet: it reads again, as does one the board
+    // hasn't answered.
+    if (run && runView.loaded) {
       flow.live = run.state === 'running';
       paintRun(run);
     }
-    if (!run || !runView.view || flow.live) stopReading = B.later(3000, () => readRun(n)); // poll: run
+    if (!run || !runView.loaded || flow.live) stopReading = B.later(3000, () => readRun(n)); // poll: run
   }
   function paintRun(run, prepended = false) {
     const { view } = runView;
@@ -307,6 +316,7 @@ BoardView.part((B) => {
       if (first) { body.scrollTop = 0; flow.following = atEnd(); drawFlowTools(); }
       return;
     }
+    if (!runView.loaded) { drawFlow('<p class="muted">Loading…</p>', 0); return; }
     const ended = run.state === 'running' ? null : `Run ${run.state === 'failed' ? 'failed' : 'finished'}`;
     if (view === 'activity') {
       const activity = runView.activity && runActivity(runView.activity, runView.subagents, { lane: runView.lane, links: B.links(runView.key) });

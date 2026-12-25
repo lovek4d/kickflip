@@ -155,14 +155,14 @@ test('whatever a task or a round goes through, the device holds the prototypes o
   }
 });
 
-test("the worker's copies of prototypes and visuals go with their task, but for one an open sheet shows, and a closed board's all go", async () => {
+test("the worker's copies of prototypes go with their task, but for one an open sheet shows, and a closed board's all go", async () => {
   const at = 'https://mac.ts.net/shop/';
-  const [cart, old, shown, visual, doneVisual] = ['prototype-cart.html?q=q1&variant=B', 'prototype-old.html?q=q2', 'prototype-shown.html', 'visuals/A/look.html', 'visuals/D/look.html'].map((p) => at + p);
+  const [cart, old, shown, visual, picture] = ['prototype-cart.html?q=q1&variant=B', 'prototype-old.html?q=q2', 'prototype-shown.html', 'visuals/A/look.html', 'uploads/1-shot.png'].map((p) => at + p);
   const others = [`${at}ui.js?v=1`, 'https://mac.ts.net/', 'https://mac.ts.net/_hub/app/bundle.js?v=1', 'https://mac.ts.net/learn/visuals/D/x.html'];
-  const { ui, urls } = pageScripts([cart, old, shown, visual, doneVisual, ...others]);
+  const { ui, urls } = pageScripts([cart, old, shown, visual, picture, ...others]);
   const items = [{ key: 'w/A', lane: 'todo', prototypes: { pages: [{ url: 'prototype-cart.html?q=q1' }] } }, { key: 'w/D', lane: 'done', prototypes: { pages: [{ url: 'prototype-old.html?q=q2' }] } }];
   await ui.dropPages(at, items, [shown]);
-  assert.deepEqual([...urls], [cart, shown, visual, ...others]);
+  assert.deepEqual([...urls], [cart, shown, visual, picture, ...others]);
   await ui.dropGone(new Set(['learn']));
   assert.deepEqual([...urls], others.slice(1));
 });

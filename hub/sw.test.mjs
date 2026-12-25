@@ -11,6 +11,7 @@ const ORIGIN = 'https://mac.tail.ts.net';
 const SHELL = `${ORIGIN}/`;
 const flush = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); };
 const shellAnswer = (body) => new Response(body, { headers: { 'content-type': 'text/html', 'x-app-shell': '1' } });
+const pageAnswer = (body) => new Response(body, { headers: { 'content-type': 'text/html; charset=utf-8' } });
 const offline = () => Promise.reject(new TypeError('Failed to fetch'));
 const hanging = () => new Promise(() => {});
 
@@ -22,7 +23,7 @@ function worker() {
   let nextTimer = 1;
   const calls = [];
   const w = {
-    network: offline,
+    network: /** @type {any} */ (offline),
     calls,
     sent: [],
     // The bodies the worker posts, each {url, body}.
@@ -86,6 +87,7 @@ function worker() {
       openWindow: async (url) => { w.opened.push(url); },
     },
   };
+  w.caches = cacheStorage;
   const context = vm.createContext({
     self, caches: cacheStorage, URL, Request, Response, MessageChannel, TextDecoder, queueMicrotask,
     fetch: (input, init) => { const url = keyOf(input); calls.push(url); w.sent.push(input); if (init?.body) w.posts.push({ url, body: init.body }); return Promise.resolve().then(() => w.network(url, init)); },
@@ -222,14 +224,46 @@ test("the worker answers with the saved shell exactly the page loads hub/shell.m
   for (const p of ['/learn/?alone=1', '/hub-orchestrator/prototype-a.html?q=q1&alone=1']) assert.equal((await w.page(p).done).text, 'the shell', `an old Open alone link opens in the app: ${p}`);
 });
 
-test("API calls, the hub's stream, uploads, posts and other origins are never cached or answered by the worker", async () => {
+// [A device keeps the visuals and pictures of active tasks](../docs/adr/2026-12-25-1800-a-device-keeps-the-visuals-and-pictures-of-active-tasks.md)
+test("a visual with a saved copy opens from it at once, the network's answer behind it replacing the copy; one with none goes network first", async () => {
+  const w = worker();
+  const at = '/shop/visuals/A1/flow.html';
+  w.network = () => pageAnswer('v1');
+  assert.equal((await w.page(at, { destination: 'iframe' }).done).text, 'v1');
+  w.network = hanging;
+  assert.equal((await w.page(at, { destination: 'iframe' }).done).text, 'v1', 'a host that never answers holds nothing up');
+  w.network = offline;
+  assert.equal((await w.page(at, { destination: 'iframe' }).done).text, 'v1');
+  w.network = () => new Response('Bad Gateway', { status: 502, headers: { 'content-type': 'text/html' } });
+  await w.page(at, { destination: 'iframe' }).done;
+  assert.deepEqual(await w.saved(), { [ORIGIN + at]: 'v1' }, 'a failed answer leaves the copy');
+  w.network = () => pageAnswer('v2');
+  assert.equal((await w.page(at, { destination: 'iframe' }).done).text, 'v1');
+  await flush();
+  assert.deepEqual(await w.saved(), { [ORIGIN + at]: 'v2' });
+});
+
+test('a picture the board saved answers from its copy with nothing asked of the network, and any other loads and is not saved', async () => {
+  const w = worker();
+  const cache = await w.caches.open('hub-app');
+  await cache.put(`${ORIGIN}/shop/uploads/1-shot.png`, new Response('the picture'));
+  w.network = () => new Response('from the host');
+  assert.equal((await w.request('/shop/uploads/1-shot.png', { destination: 'image' }).done).text, 'the picture');
+  assert.deepEqual(w.calls, []);
+  assert.equal((await w.request('/shop/uploads/2-other.png', { destination: 'image' }).done).text, 'from the host');
+  assert.deepEqual(Object.keys(await w.saved()), [`${ORIGIN}/shop/uploads/1-shot.png`]);
+  w.network = offline;
+  assert.ok((await w.request('/shop/uploads/2-other.png', { destination: 'image' }).done).error);
+});
+
+test("API calls, the hub's stream, uploads that are no picture, posts and other origins are never cached or answered by the worker", async () => {
   const w = worker();
   w.network = () => new Response('net', { headers: { 'x-app-shell': '1' } });
   const untouched = [
     ['https://mac.ts.net:8500/', { mode: 'navigate', destination: 'document' }],
     ['/_hub/stream'], ['/_hub/sidebar.json'], ['/_hub/api/hub'], ['/_hub/needs.json'],
     ['/hub-orchestrator/api/board'], ['/hub-orchestrator/api/thread?key=w/1'], ['/hub-orchestrator/api/stream'],
-    ['/hub-orchestrator/_claude/events'], ['/hub-orchestrator/uploads/1-shot.png', { destination: 'image' }],
+    ['/hub-orchestrator/_claude/events'], ['/hub-orchestrator/uploads/1-shot.png'], ['/hub-orchestrator/uploads/1-run.log', { destination: 'iframe' }],
     ['/hub-orchestrator/api/upload', { method: 'POST' }], ['/_hub/settings/notifications', { method: 'POST' }],
     ['/_hub/settings', { method: 'POST', mode: 'navigate', destination: 'document' }],
     ['https://cdn.example.com/_hub/app/ui.js', { destination: 'script' }],
@@ -241,8 +275,6 @@ test("API calls, the hub's stream, uploads, posts and other origins are never ca
   assert.deepEqual(w.calls, []);
   assert.deepEqual(await w.saved(), {});
 });
-
-const pageAnswer = (body) => new Response(body, { headers: { 'content-type': 'text/html; charset=utf-8' } });
 
 test("a framed page's load goes to the network first, and its answer is the copy when the network fails", async () => {
   const w = worker();

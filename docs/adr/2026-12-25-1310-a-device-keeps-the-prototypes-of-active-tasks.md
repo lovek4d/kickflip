@@ -1,5 +1,7 @@
 # A device keeps the prototypes of active tasks
 
+Amended by [a device keeps the visuals and pictures of active tasks](2026-12-25-1800-a-device-keeps-the-visuals-and-pictures-of-active-tasks.md): `keepFiles` cleans up the visuals, by the task's thread.
+
 Adds the row `prototypes` to [One table says what a device keeps, and for which tasks](2026-12-25-1050-one-table-says-what-a-device-keeps.md).
 Amends [Served pages open from the worker's copy](2026-11-17-1900-served-pages-open-from-the-workers-copy.md): the
 worker's copies of a board's prototypes and visuals go once their task leaves the active lanes.

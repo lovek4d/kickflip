@@ -328,7 +328,7 @@ test("each category keeps a thing by its task's lane now, and a question's detai
   assert.deepEqual([...lanes, undefined].map((task) => onBoard(task)), [true, true, true, true, false]);
   assert.deepEqual([...lanes, undefined].map((task) => activeLanes(task)), [true, true, true, false, false]);
   assert.deepEqual(['open', 'answered', 'resolved'].map((state) => unresolved({ state })), [true, true, false]);
-  assert.deepEqual(plain(Object.entries(ui.KEPT).map(([name, row]) => [name, row.keep])), [['threads', 'onBoard'], ['notes', 'onBoard'], ['prototypes', 'activeLanes'], ['questions', 'unresolved']]);
+  assert.deepEqual(plain(Object.entries(ui.KEPT).map(([name, row]) => [name, row.keep])), [['threads', 'onBoard'], ['notes', 'onBoard'], ['prototypes', 'activeLanes'], ['visuals', 'activeLanes'], ['pictures', 'activeLanes'], ['questions', 'unresolved']]);
 });
 
 test("moving a row to the active tasks' category is one word: a Done task's leaves the page and the saved copy, an active one's stays", () => {

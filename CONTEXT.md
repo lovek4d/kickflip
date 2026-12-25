@@ -480,7 +480,7 @@ _Avoid_: open task (that is the one opened up on the page)
 
 **Kept on the device**:
 What a phone or computer stores of a board's tasks beside the board itself, such as their threads and notes, so that they open with no signal.
-Rules: [one table says what a device keeps](docs/adr/2026-12-25-1050-one-table-says-what-a-device-keeps.md), [a device keeps the prototypes of active tasks](docs/adr/2026-12-25-1310-a-device-keeps-the-prototypes-of-active-tasks.md).
+Rules: [one table says what a device keeps](docs/adr/2026-12-25-1050-one-table-says-what-a-device-keeps.md), [a device keeps the prototypes of active tasks](docs/adr/2026-12-25-1310-a-device-keeps-the-prototypes-of-active-tasks.md), [a device keeps the visuals and pictures of active tasks](docs/adr/2026-12-25-1800-a-device-keeps-the-visuals-and-pictures-of-active-tasks.md).
 _Avoid_: cached, preloaded
 
 **Checking**:

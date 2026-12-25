@@ -1,5 +1,7 @@
 # Served pages open from the worker's copy
 
+Amended by [a device keeps the visuals and pictures of active tasks](2026-12-25-1800-a-device-keeps-the-visuals-and-pictures-of-active-tasks.md): a visual's copy answers before the network, and a picture under `uploads/` answers from the copy its board saved.
+
 Amended by [a device keeps the prototypes of active tasks](2026-12-25-1310-a-device-keeps-the-prototypes-of-active-tasks.md): the copy of a prototype or a visual goes once its task leaves the active lanes.
 
 Amended by [notes, prototypes and visuals open only in the board's sheet](2026-12-18-1857-notes-prototypes-and-visuals-open-only-in-the-sheet.md): `?alone=1` means nothing, so the worker answers such a page load as any other.
