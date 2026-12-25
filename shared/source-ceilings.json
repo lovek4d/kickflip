@@ -6,7 +6,7 @@
   "board/public/view-settings.js": 50483,
   "board/questions.mjs": 59069,
   "board/runs.mjs": 108410,
-  "board/server.mjs": 131346,
+  "board/server.mjs": 131170,
   "hub/hub.mjs": 127756,
   "hub/try.mjs": 54944
 }

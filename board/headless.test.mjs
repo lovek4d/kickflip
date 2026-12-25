@@ -1590,15 +1590,16 @@ test('stopAgents stops only the agents whose process started when their session 
   const at = '2026-11-05T10:00:00.000Z';
   const starts = (pids) => new Map(pids.map((p) => [p, p === 3 ? Date.parse('2026-11-01T00:00:00Z') : Date.parse(at) - 5000]));
   const asked = [];
-  await stopAgents([{ pid: 1, at }, { pid: 2, at }, { pid: 3, at }, { pid: null, at: null }], { starts, stop: async (leaders) => { asked.push(leaders); return []; } });
+  const site = tempDir('unstopped-');
+  await stopAgents(site, [{ pid: 1, at }, { pid: 2, at }, { pid: 3, at }, { pid: null, at: null }], { starts, stop: async (leaders) => { asked.push(leaders); return []; } });
   assert.deepEqual(asked, [[1, 2]], 'pid 3 started long before the session, so it is a reused pid; the record with no pid only closes');
-  await stopAgents([{ pid: 9, at }], { starts: () => null, stop: () => assert.fail('ps gave no answer') });
+  await stopAgents(site, [{ pid: 9, at }], { starts: () => null, stop: () => assert.fail('ps gave no answer') });
 
   // An agent's shell command, in a session of its own as Claude Code gives it.
   const agent = spawn(process.execPath, ['-e', "const c = require('node:child_process').spawn('sleep', ['600'], { detached: true, stdio: 'ignore' }); console.log(c.pid); setInterval(() => {}, 1000)"], { detached: true, stdio: ['ignore', 'pipe', 'ignore'] });
   t.after(() => { try { process.kill(-agent.pid, 'SIGKILL'); } catch {} });
   const command = await new Promise((resolve) => agent.stdout.once('data', (d) => resolve(Number(d))));
-  await stopAgents([{ pid: agent.pid, at }], { starts });
+  await stopAgents(site, [{ pid: agent.pid, at }], { starts });
   assert.throws(() => process.kill(command, 0), 'its command is gone with it');
 });
 

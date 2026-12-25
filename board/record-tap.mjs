@@ -19,7 +19,7 @@ export async function recordTap(here, key, ref, kind, body, { nothing, stops }) 
   const open = await openRuns(here, key);
   agents = agents.filter((a) => !open.some((o) => o.pid === a.pid));
   if (agents.length) {
-    stopAgents(agents);
+    stopAgents(here, agents);
     await appendStatus(here, key, 'builder-stopped');
   }
 }

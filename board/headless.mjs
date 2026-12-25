@@ -18,6 +18,7 @@ import { claimed, claimLaunch, claimOf, release, releaseLaunched as releaseClaim
 import { appendHoldEnd, appendStatus, loadItem } from './cards.mjs';
 import { readBoardRules } from './settings.mjs';
 import { editRecord } from './edit-item.mjs';
+import { editJSON, readJSON } from './files.mjs';
 import { markTold, tell } from './run-notes.mjs';
 import { briefFacts, builderFile, readRecord, recordedSession, recordSession } from './runs.mjs';
 import { AGENT_KINDS, HELPER, kindOf, LANDER_AGENT, REBASE_LABEL, SKILL } from './agent-kinds.mjs';
@@ -62,12 +63,37 @@ export function hasBuilder(runs, { starts = processStarts } = {}) {
   return runs.some((r) => !r.pid || agentMayRun(r, { starts }));
 }
 
-// Stops the agents launchRun started (launchedAgents), each with everything it started (shared/process-tree.mjs), and
-// none when ps gave no answer.
-/** @param {{pid: number | null, at: string | null}[]} agents */
-export async function stopAgents(agents, { starts = processStarts, stop = stopAll } = {}) {
-  const mine = (launchedAgents(agents, { starts }) ?? []).map((a) => a.pid);
-  if (mine.length) await stop(mine, { unread: (why) => console.error(`stopping agent ${mine.join(', ')}: ${why}`) });
+// [An agent ps couldn't look for is kept and stopped once it answers](../docs/adr/2026-12-25-0059-an-agent-ps-couldnt-look-for-is-kept-and-stopped-once-it-answers.md)
+// {agents: [{pid, at}]}: the agents of closed records that ps gave no answer about, still to stop.
+const unstoppedFile = (site) => path.join(site, 'data', 'unstopped-agents.json');
+const agentId = (a) => `${a.pid} ${a.at}`;
+const stopLaunched = async (launched, stop) => {
+  const pids = launched.map((a) => a.pid);
+  if (pids.length) await stop(pids, { unread: (why) => console.error(`stopping agent ${pids.join(', ')}: ${why}`) });
+};
+
+// Stops the agents launchRun started (launchedAgents) of the board at site, each with everything it started
+// (shared/process-tree.mjs). When ps gives no answer it keeps them for the board server to stop (stopUnstopped).
+/** @param {string} site @param {{pid: number | null, at: string | null}[]} agents */
+export async function stopAgents(site, agents, { starts = processStarts, stop = stopAll } = {}) {
+  const launched = launchedAgents(agents, { starts });
+  if (launched) return stopLaunched(launched, stop);
+  const kept = agents.filter((a) => a.pid && a.at);
+  console.error(`ps gave no answer, so agent ${kept.map((a) => a.pid).join(', ')} is stopped once it does`);
+  await editJSON(unstoppedFile(site), (file) => { file.agents = [...(file.agents || []), ...kept]; }, { told: false });
+}
+
+// The board server's look at the agents stopAgents kept: once ps answers it stops those still running and drops the
+// whole lot it asked about, after the stop, so a restart meanwhile stops them again.
+/** @param {string} site */
+export async function stopUnstopped(site, { starts = processStarts, stop = stopAll } = {}) {
+  const { agents = [] } = await readJSON(unstoppedFile(site), {});
+  if (!agents.length) return;
+  const launched = launchedAgents(agents, { starts });
+  if (!launched) return;
+  await stopLaunched(launched, stop);
+  const asked = new Set(agents.map(agentId));
+  await editJSON(unstoppedFile(site), (file) => { file.agents = (file.agents || []).filter((a) => !asked.has(agentId(a))); }, { told: false });
 }
 
 // A new run's log (run-log.mjs logName).

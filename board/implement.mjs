@@ -19,7 +19,7 @@ export async function implementItem(site, key) {
   await clearStall(site, key);
   // Before the staging, so "Marked as staged" stays the newest line.
   await appendStatus(site, key, 'implement-switch', {});
-  stopAgents(await stageImplement(site, key, {}, 'switch'));
+  stopAgents(site, await stageImplement(site, key, {}, 'switch'));
   await appendRecord(site, key, { call: 'implement-override', result: 'staged', reason: 'Auto start is on', inputs: { switch: 'start' } }, { once: false });
   return { lines: [] };
 }

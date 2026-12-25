@@ -362,7 +362,8 @@ import { launchAgent } from './agents.mjs';
 import { answerMcp, roles as mcpRoles } from './mcp.mjs';
 import { BOARD, OWNER, actorNow, asActor, mcpActor } from './actor.mjs';
 import { MARK_FILES, askedBy, createRebuildStats } from './rebuild-stats.mjs';
-import { BOARD_CLI, pidAlive, stopAgents, stopAll } from './headless.mjs';
+import { BOARD_CLI, stopAgents, stopAll, stopUnstopped } from './headless.mjs';
+import { failDeadScriptRuns } from './script-offers.mjs';
 import { BoardError } from './checks.mjs';
 import { recordTap } from './record-tap.mjs';
 import { UNLOGGED_TAPS } from './unlogged-taps.mjs';
@@ -406,7 +407,7 @@ import { compareAToZ } from '../shared/a-to-z.mjs';
 import { readOutput } from './build-output.mjs';
 import { listBuildTargets, listKickflipTargets } from './build-script.mjs';
 import { scriptsRequest } from './script-homes.mjs';
-import { diedRuns, logTail, readRunnerPid, scriptLogName, scriptSha, startScriptRunner } from './scripts.mjs';
+import { scriptSha, startScriptRunner } from './scripts.mjs';
 import { logsDir, readTail } from '../shared/run-log.mjs';
 import { readReviewerList } from '../shared/reviewer-list.mjs';
 import { permissionsView, setPermission } from './permissions.mjs';
@@ -867,8 +868,8 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
       else if (effect.do === 'clearStall') await clearStall(here, key);
       else if (effect.do === 'clearOwnerWait') await clearOwnerWait(here, key);
       else if (effect.do === 'startAsk') await startAsk(here, key);
-      else if (effect.do === 'stage' && effect.as === 'asIs') stopAgents(await implementAsIs(here, key, sendId));
-      else if (effect.do === 'stage' && effect.as === 'implement') stopAgents(await stageImplement(here, key, body, 'tap'));
+      else if (effect.do === 'stage' && effect.as === 'asIs') stopAgents(here, await implementAsIs(here, key, sendId));
+      else if (effect.do === 'stage' && effect.as === 'implement') stopAgents(here, await stageImplement(here, key, body, 'tap'));
       else if (effect.do === 'record') await recordTap(here, key, ref || key, kind, body, effect);
       else if (effect.do === 'resume' && !(await copy())) heldIf(await runs.resume(here, key, runIo));
       else if (effect.do === 'merge' && effect.held) {
@@ -1456,14 +1457,8 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     pausesLive = work.ask.length > 0 || items.some((i) => i.builder?.pause);
   }
 
-  // Once a minute: a tapped script run whose runner died (a reboot, a kill) is recorded failed, with the log's tail as its
-  // output so far (scripts.mjs diedRuns).
-  async function failDeadScriptRuns() {
-    for (const { key, id, ms } of diedRuns(await readEvents(here), { pidOf: readRunnerPid, alive: pidAlive, now: now().getTime() })) {
-      await appendEvent(SCRIPT_EVENTS.result, { key, id, exit: null, died: true, timedOut: false, output: logTail(path.join(logsDir(), scriptLogName(id))), ms, log: scriptLogName(id) });
-      dataVersion++;
-    }
-  }
+  // At start and each minute: the agents a tap couldn't look for are stopped once ps answers (headless.mjs).
+  const checkUnstopped = boardPass('Unstopped agents check', async () => (await copy()) || stopUnstopped(here));
   // At start and each minute: a merge whose process died ends (merge-card.mjs).
   const checkMerges = async () => (await copy()) || settleMerges(here, now());
   // The script offers whose Run or Decline is being recorded, so two taps at once record one.
@@ -1630,6 +1625,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   track(checkActions());
   track(checkWaits());
   track(checkMerges());
+  track(checkUnstopped());
   started();
 
   // A write no one told the server of (a git or hand edit, a write outside board.mjs and this server, a lost POST) sends no change signal,
@@ -1648,7 +1644,8 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     track(checkPrototypeWaits());
     track(copy().then((copied) => copied || relaunch(async () => buildBoard(await readSnapshot(here, await outsideData(), { items: true })).items)));
     track(checkMerges());
-    track(failDeadScriptRuns().catch((err) => console.error('Script run check failed:', err.message)));
+    track(failDeadScriptRuns(here, now().getTime(), appendEvent).then((died) => { if (died) dataVersion++; }).catch((err) => console.error('Script run check failed:', err.message)));
+    track(checkUnstopped());
     track(checkPickUps());
     track(checkSchedules());
     for (const check of changeChecks) if (check.stopped()) track(check());
