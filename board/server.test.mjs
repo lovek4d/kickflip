@@ -1506,7 +1506,7 @@ test("a review-answer on a held review is applied by the server: Skip records it
     fs.writeFileSync(path.join(site, 'data', 'incoming.json'), JSON.stringify({ at: 'x', repo: null, prs: [pr] }));
     fs.writeFileSync(reviewsFile, JSON.stringify({ 437: held }));
     const refused = await send({ kind: 'review-answer', pr: 438, answer: 'skip' });
-    assert.deepEqual([refused.status, (await refused.json()).error], [400, 'PR #438 has no held review to answer']);
+    assert.deepEqual([refused.status, (await refused.json()).error], [400, 'PR #438 has no review to answer']);
     await ok200(send({ kind: 'review-answer', pr: 437, answer: 'skip' }));
     const skipped = JSON.parse(fs.readFileSync(reviewsFile, 'utf8'))[437];
     assert.deepEqual([skipped.state, skipped.text], ['posted', 'Clashes with #47.']);

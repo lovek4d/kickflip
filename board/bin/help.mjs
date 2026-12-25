@@ -26,7 +26,7 @@ Topic: the orchestrator works on one task at a time, its topic, the only one tha
 commands on a task takes it; your answer there releases it in the same write: a thread line or reply (unless --keep), an
 item brief, a question, a builder answer or resume, or item set, item reopen or item review with --text; notes alone don't.
 A message you read there reads thinking… until one of those answers it, whatever else you run. Until then a
-command that would take another task is refused, and your turn's end is held once: "checking T-N first, back after" is
+command that would take another task is refused, and your turn's end is refused once: "checking T-N first, back after" is
 answer enough. With --keep the line answers and reads working… while you go on, until your next line there, an agent's
 start or your turn's end; commands on other tasks don't take them meanwhile.
 

@@ -25,7 +25,7 @@ test('a ready card with free slots that the pull skips for over 10 minutes raise
   assert.deepEqual([wait.key, wait.kind, wait.since, wait.picked], ['w/T1', 'passed-over', t0.toISOString(), null]);
   assert.match(wait.next, /not blocked/);
   assert.match(wait.next, /2 of 3 slots free/);
-  assert.match(wait.next, /1 held/);
+  assert.match(wait.next, /1 taken/);
   const taken = passedOverStep(late.seen, [{ ...items[0], lane: 'progress', buildable: false }, items[1]], { cap: 3, gate, now: later(PASSED_OVER_AFTER + 1) });
   assert.deepEqual([taken.seen, taken.waits], [{}, []], 'taken, it drops out and its wait ends');
 });

@@ -23,7 +23,7 @@ export function passedOverStep(seen, items, { cap, hold = [], gate, now }) {
   const waits = due.filter((key) => now - Date.parse(next[key]) >= PASSED_OVER_AFTER).map((key) => {
     const card = byKey.get(key);
     return { key, ref: card.ref, title: card.title, kind: 'passed-over', since: next[key], picked: null, bumpedAt: card.bumpedAt || null,
-      next: `Ready, not blocked, held by no triage or pause, with ${free} of ${cap} slots free and ${held} held, yet no pull has taken it for ${PASSED_OVER_AFTER / 60000} minutes: read the pull's audit lines on its thread, fix what keeps the pull off it, or take it out of ready` };
+      next: `Ready, not blocked, waiting on no triage or pause, with ${free} of ${cap} slots free and ${held} taken, yet no pull has taken it for ${PASSED_OVER_AFTER / 60000} minutes: read the pull's audit lines on its thread, fix what keeps the pull off it, or take it out of ready` };
   });
   return { seen: next, waits };
 }

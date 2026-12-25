@@ -106,7 +106,7 @@ export async function heldNow(site, pass, { key, kind, bumped, planner }) {
   const held = heldFor(gate, kind, bumped, planner);
   if (!held) return held;
   pass.held = true;
-  if (key) await appendHold(site, key, 'held', { words: `Launch held: ${planner ? pausedWords(gate) : launchHeldWords(gate, kind, bumped)}` });
+  if (key) await appendHold(site, key, 'held', { words: `Launch paused: ${planner ? pausedWords(gate) : launchHeldWords(gate, kind, bumped)}` });
   return held;
 }
 // Whether gate holds a launch of kind on the card key, a planner's when planner, reading its standing bump (isBumped)
@@ -260,7 +260,7 @@ export async function resume(site, key, io) {
 async function resumeHeld(site, key, io) {
   const run = await takeHoldStopped(site, key);
   if (!run) return { held: false };
-  io.log({ call: 'resume', key, result: run.kind, reason: 'Its hold stopped this run.', inputs: run });
+  io.log({ call: 'resume', key, result: run.kind, reason: 'A block or pause ended it.', inputs: run });
   const kind = kindNow(run.kind);
   if (PLANNER_PHASE[kind]) return start(site, key, kind, { ...io, kept: run.brief });
   if (run.label === 'Builder') return start(site, key, 'build', io);
@@ -653,7 +653,7 @@ async function reviveHeadless(site, built, io) {
       await attemptLaunch(site, {
         key,
         entry: { call: 'relaunch', inputs: was,
-          reason: was.pid === null ? 'Its launch was held by a pause or a busy host, which has lifted, or refused its claim.' : 'Its builder exited with its record open, for the first time.' },
+          reason: was.pid === null ? 'A pause or busy host stopped its launch, now over, or its claim was refused.' : 'Its builder exited with its record open, for the first time.' },
         retries: { of: (await readRecord(await builderFile(site, key)))?.started },
         open: () => card,
         launch: () => launchRun(site, card, { launch: io.launch }),
@@ -976,7 +976,7 @@ export async function startTappedBuild(site, key, worktree, dispatch = 'tap', { 
     } catch (e) {
       // A hold that began since tapRefusals read the gate.
       const todo = !leftTodo((await loadItem(site, key)).item);
-      if (e.hold && todo) return await leaveReady(site, key, e.message);
+      if (e.hold && todo) return await leaveReady(site, key, e.message, e.hold);
       if (held && todo) await restore(site, key, held);
       throw e;
     }

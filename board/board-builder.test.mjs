@@ -922,7 +922,7 @@ test('builder start refuses a build of every kind while the host is busy, starts
   for (const kind of ['build', 'claude']) {
     const r = await board('--site', 'orch', 'builder', 'start', 'w/A1', '--kind', kind);
     assert.equal(r.code, 1);
-    assert.match(r.err, /Work is held: the host is busy \(load high\)\. It starts again when the host eases\./);
+    assert.match(r.err, /Work is paused: the host is busy \(load high\)\. It starts again when the host eases\./);
   }
   assert.equal(fs.existsSync(at('waves', 'w', 'agents')), false);
   for (const kind of ['grill', 'prototype', 'visual', 'reader']) {

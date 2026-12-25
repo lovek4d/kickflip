@@ -43,7 +43,7 @@
 //   usage paused <iso> <window> <used>%  while Claude is paused, after rules/settings; hub work events wait for reset;
 //                             `usage paused <iso|forever> manual hub` under Pause hub
 //   host busy <reason>        while the host is busy (../shared/machine-gate.mjs)
-//   held: <text>              after either, the fixed line saying the board starts the held work itself (HELD)
+//   paused: <text>            after either, the fixed line saying the board starts the paused work itself (HELD)
 //   link <name> <detail>: <LINK_FIX>  each hub link that doesn't reach the board (../hub/boards.mjs linksOf), the list its
 //                             Hub links sheet shows (docs/adr/2026-10-29-1639-one-board-registry-for-every-hub-feature.md), at
 //                             once, while the sheet still reads it settling
@@ -97,7 +97,7 @@ const cursorsAt = (seen) => Object.fromEntries(Object.entries(seen).map(([f, par
 const UPDATED = "watcher-updated: kickflip's code changed; relaunch the watcher";
 const REMOVED = "site-removed: the route left the hub, so stop and don't relaunch the watcher";
 // What the session does about a pause or a busy host, and about a hub link that doesn't reach the board.
-const HELD = 'held: the board starts the work a pause or a busy host holds once it lifts, so start no build, lander or helper by hand';
+const HELD = 'paused: the board starts the work a pause or a busy host stopped once it lifts, so start no build, lander or helper by hand';
 const LINK_FIX = 'fix it now if it is yours (a missing reviewer link, a stopped watcher), else tell the owner';
 
 const parsed = (line) => { try { return JSON.parse(line); } catch { return null; } };

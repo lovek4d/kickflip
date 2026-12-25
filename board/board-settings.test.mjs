@@ -628,8 +628,8 @@ test("applyReviewAnswer records a held review posted for Skip, posts its held te
   write(site('orch', 'data', 'reviews.json'), { 437: held });
   await applyReviewAnswer(site('orch'), 437, 'skip');
   assert.deepEqual([rec().state, rec().text, rec().review_url, posts().length], ['posted', 'Clashes with #47.', undefined, 0]);
-  await assert.rejects(heldReview(site('orch'), 437), /PR #437 has no held review/);
-  await assert.rejects(applyReviewAnswer(site('orch'), 437, 'post'), /no held review/);
+  await assert.rejects(heldReview(site('orch'), 437), /PR #437 has no review to answer/);
+  await assert.rejects(applyReviewAnswer(site('orch'), 437, 'post'), /no review to answer/);
 
   write(site('orch', 'data', 'reviews.json'), { 437: held });
   await applyReviewAnswer(site('orch'), 437, 'post');

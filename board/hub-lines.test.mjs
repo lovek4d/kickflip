@@ -149,7 +149,7 @@ test("a line naming a PR, issue or ticket holds it as {refN} with the ref stored
   assert.deepEqual(hubLine('prs-closed', { prs: [pr] }), { text: 'Closed: {ref1} closed unmerged', refs: [pr] });
   // A ref read twice is placed once; a line with none stores none.
   assert.deepEqual(hubLine('ticket-closed', { ticket: pr, source: 'github' }), { text: 'Closed {ref1} on GitHub', refs: [pr] });
-  assert.deepEqual(hubLine('held-ended'), { text: 'Hold ended', refs: [] });
+  assert.deepEqual(hubLine('held-ended'), { text: 'Resumed', refs: [] });
   const long = { type: 'pr', project: `o/${'r'.repeat(60)}`, id: 1 };
   assert.deepEqual(hubLine('ci-passed', { pr: long }), { text: 'CI passed, so PR {ref1} is marked ready for review', refs: [long] }, 'a long line is written');
   assert.throws(() => hubLine('held', { words: ' ' }), /the "held" status line is empty/);
@@ -233,7 +233,7 @@ test('every mark a status line kind names has an icon in ui.js MARK_ICONS', () =
 });
 
 test('the host-busy hold reads in the owner\'s words, and a path reads whole, from ~ in the home folder', () => {
-  assert.equal(hubText('host-busy'), 'Host is busy, work will resume when the host recovers');
+  assert.equal(hubText('host-busy'), 'Paused: host is busy, work will resume when the host recovers');
   assert.equal(hubText('unblocked', { lifted: '#12' }), 'Unblocked: #12');
   assert.equal(hubText('land-failed', { why: `${os.homedir()}/repo is gone` }), 'Not merged: ~/repo is gone');
   const spawned = `spawn /var/folders/${'q'.repeat(80)}/no-such-claude ENOENT`;

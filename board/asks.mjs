@@ -716,7 +716,7 @@ export async function postIncomingReview(site, number, { words, readAt, task }) 
 // answered. Refuses a PR with no held review.
 export async function heldReview(site, number) {
   const rec = await readReview(site, number);
-  if (rec?.state !== 'needs') fail(`PR #${number} has no held review to answer`);
+  if (rec?.state !== 'needs') fail(`PR #${number} has no review to answer`);
   return rec;
 }
 

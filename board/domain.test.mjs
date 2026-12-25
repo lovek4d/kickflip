@@ -61,7 +61,7 @@ const heldBoard = (items, { agents = {}, ...more } = {}) => Object.fromEntries(b
 const readyItem = (id, more) => ({ id, title: `feat: ${id}`, phase: 'ready', ready_at: '2026-12-04T04:00:00.000Z', ...more });
 const progressItem = (id) => ({ id, title: `feat: ${id}`, lane: 'progress' });
 const mainRun = (more) => ({ main: { kind: 'claude', started: '2026-12-04T05:30:00.000Z', ...more } });
-const words = (cause) => `Held: this Mac is busy (${cause}). Starts when it's normal.`;
+const words = (cause) => `Paused: this Mac is busy (${cause}). Starts when it's normal.`;
 // A tracked build whose launch was held (runs.mjs launchState's tracked entry): pid null, never launched.
 const unlaunched = (kind = 'claude') => ({ kind, pid: null, relaunched: false, alive: false, limited: false });
 
@@ -188,12 +188,12 @@ test("a verified card's status line and its wait on the orchestrator print what 
   assert.equal(since({}), LAND_V);
   assert.equal(since({ landers: { 'w/A1': { verified: LAND_V, at: launched, pid: 7, alive: true } } }), launched);
   assert.equal(since({ landSkips: { 'w/A1': { step: 'running' } } }), LAND_V);
-  assert.deepEqual(read({}), { hold: null, words: 'Verified, waiting to land', waits: [['checking', 'The board lands the verified build once nothing holds it']] }, 'the old Next no longer speaks');
+  assert.deepEqual(read({}), { hold: null, words: 'Verified, waiting to land', waits: [['checking', 'The board lands the verified build once nothing blocks or pauses it']] }, 'the old Next no longer speaks');
   const dead = { 'w/A1': { verified: LAND_V, pid: 7, alive: false, limited: false } };
   assert.equal(read({ landers: dead, landHeld: { claude: 'host busy' } }).hold, null, "a hold keeps no land's own process");
   const landSessions = { 'w/A1': true };
   assert.deepEqual(read({ landers: dead, landHeld: { claude: 'host busy' }, landSessions }),
-    { hold: 'held', words: 'Landing held: host busy', waits: [['checking', 'Landing held: host busy; the board launches a lander once that clears']] });
+    { hold: 'held', words: 'Landing paused: host busy', waits: [['checking', 'Landing paused: host busy; the board launches a lander once that clears']] });
   // docs/adr/2026-11-19-0242-a-bump-goes-first-in-every-queue.md: a bumped card reads the bumped holds, which a busy host is not.
   const busy = { claude: 'host busy', bumped: { claude: null } };
   assert.equal(read({ landers: dead, landHeld: busy, landSessions }).hold, 'held');
@@ -2561,8 +2561,8 @@ test("a held incoming-PR review is in the Auto Review lane, in Needs you and amo
     now: Date.parse('2026-11-03T12:00:00Z'),
   });
   assert.deepEqual(built.reviews.cards.map((c) => [c.number, c.state, c.touches.map((t) => t.key)]), [[437, 'needs', ['w/A1']]]);
-  assert.deepEqual(needsAnswer(built).items.at(-1), { kind: 'Review', text: 'PR #437 One endpoint · review held for you', url: '#review=437' });
-  assert.match(built.needsSummary, /1 review held/);
+  assert.deepEqual(needsAnswer(built).items.at(-1), { kind: 'Review', text: 'PR #437 One endpoint · review waiting for you', url: '#review=437' });
+  assert.match(built.needsSummary, /1 review waiting/);
   assert.equal(needsAnswer(built).actionNeeded, 1, 'a held review is Action needed');
   assert.deepEqual(ownerActions(built).map((a) => a.tag), ['review-437']);
 });
@@ -3506,7 +3506,7 @@ test("a refusal a hold wrote doesn't stand: the card shows none and the pull tak
     const held = card('any words', hold);
     assert.deepEqual([held.refusal, pullOf([held]).pullable], [null, ['w/T-1']], hold);
   }
-  assert.ok(card('Work is held: words alone are no hold').refusal);
+  assert.ok(card('Work is paused: words alone are no hold').refusal);
 });
 
 test("a hold's kind is the pause its words name first: the owner's, the agent's usage, then the busy host", () => {

@@ -114,7 +114,7 @@ test('a task blocked while its worktree is made goes back to Todo, ready and blo
   await board.settled();
   const { lane, phase, held } = b.item();
   assert.deepEqual([lane, phase, held], ['todo', 'ready', true]);
-  assert.match(b.lines().at(-1).text, /^Start held: .* was blocked by the owner while its worktree was being made$/);
+  assert.match(b.lines().at(-1).text, /^Start blocked: .* was blocked by the owner while its worktree was being made$/);
   assert.deepEqual([b.left(), board.runs], [NOTHING, []]);
 });
 

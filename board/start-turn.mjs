@@ -66,11 +66,11 @@ export const sayRefusal = (site, key, stopping) => async (e) => {
 };
 
 // A Todo card whose start a hold keeps reads ready, with any earlier refusal cleared, so the pull takes it once the
-// hold lifts. → {key, waits: why}
-export async function leaveReady(site, key, why) {
+// hold lifts. hold is what keeps it, 'blocked' or a pause's kind. → {key, waits: why}
+export async function leaveReady(site, key, why, hold) {
   await editItem(site, key, (item) => { if (item.phase !== 'ready' && !leftTodo(item)) moveTodo(item, 'ready'); });
   await clearRefusal(site, key);
-  await appendHold(site, key, 'held', { words: `Start held: ${why}` });
+  await appendHold(site, key, 'held', { words: `Start ${hold === 'blocked' ? 'blocked' : 'paused'}: ${why}` });
   return { key, waits: why };
 }
 

@@ -20,7 +20,7 @@ No answer needed: `node $KF page <route> --port <n>` (your server) or `--dir <fo
 ## Steps
 
 1. Hub-joined (your prompt says so)? Launch its watcher, go to 5. Session id: the directory above your scratchpad. Label: the session's name, else two or three words.
-2. `node $KF doctor`; `doctor --fix` what it can (in a terminal, ask first); yours lines never hold the join.
+2. `node $KF doctor`; `doctor --fix` what it can (in a terminal, ask first); yours lines never stop the join.
 3. `node $KF board "<name>" --session <id> --label <label> --description "<one line>"`, with your first prompt's name and flags. Exit 3: another session owns it; in a terminal, ask, and on yes rerun with `--force`.
 4. A page is done when curl returns 200 and it renders at 390px without sideways scroll, following the prefix rule.
 5. **Watch.** Run a printed `brief` first. Handle the wake's events and waits top-down; each line's Next says what to do. Then relaunch the watcher.

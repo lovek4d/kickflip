@@ -57,7 +57,7 @@ export const LAND_COMMANDS = {
   },
   'land stop': {
     says: "Stops the task's land and its suite, and the board lands it no more until lander restarts it; refuses while the land fast-forwards main.",
-    more: "The task reads its land failed. One a headless lander or fix run runs stops that agent as agent stop does. The land a held task's Merge tap started stops alone, leaving the land queue, and the task's Merge shows again, reading \"land stopped by orchestrator\". Refuses a land in a session the board didn't launch.",
+    more: "The task reads its land failed. One a headless lander or fix run runs stops that agent as agent stop does. The land that the Merge tap of a task waiting on it started stops alone, leaving the land queue, and the task's Merge shows again, reading \"land stopped by orchestrator\". Refuses a land in a session the board didn't launch.",
     args: [KEY],
     needsSite: true,
     run: async (site, [key], f, { ps, grace }) => (await stop()).stopLand(site, key, { ps, grace }),

@@ -21,7 +21,7 @@ const LAUNCHES = {
 // A card that owes one of these waits has its stuck launch said already.
 const SAID = new Set(['resuming', 'stale', 'unowned', 'refused']);
 
-const overdue = (key, step, hand) => `The board hasn't ${step} in ${REMIND_AFTER / 60000} minutes, though nothing holds it: find why in audit ${key}, ${hand}, fix what kept the board from it, and file the cause with item add`;
+const overdue = (key, step, hand) => `The board hasn't ${step} in ${REMIND_AFTER / 60000} minutes, though nothing blocks or pauses it: find why in audit ${key}, ${hand}, fix what kept the board from it, and file the cause with item add`;
 
 const RESUME_WORDS = '--text "<what to carry on with>"';
 const rerunOf = (card) => card.agents.find((a) => a.name === 'main' && a.rerun)?.rerun ?? null;

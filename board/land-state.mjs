@@ -23,7 +23,7 @@ export const LAND_STATES = {
     mover: 'the board',
     tone: 'live',
     card: () => 'Verified, waiting to land',
-    next: () => 'The board lands the verified build once nothing holds it',
+    next: () => 'The board lands the verified build once nothing blocks or pauses it',
     commands: ['lander', 'land', 'builder resume'],
     to: ['checking', 'landing', 'verified', 'fixing', 'failed', 'unpushed', 'landed'],
   },
@@ -119,7 +119,7 @@ export function moveLand(item, to, fields = {}) {
 /** @type {Record<string, string>} */
 export const LAND_ENDS = {
   landed: 'landed',
-  held: 'held for your Merge',
+  held: 'waiting for your Merge',
   nothing: 'nothing to land',
   'tests-failed': 'failed its tests',
   conflicts: 'conflicted',

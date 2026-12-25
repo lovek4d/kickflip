@@ -42,9 +42,9 @@ export function landStep({ land = null, verified, entry, alive = false, held = n
 // only waits).
 export const LAND_HOLDS = {
   running: { tone: 'live', card: () => 'Lander running', next: () => 'A lander is landing the verified build' },
-  held: { tone: 'quiet', card: ({ held }) => `Landing held: ${held}`, next: ({ held }) => `Landing held: ${held}; the board launches a lander once that clears` },
+  held: { tone: 'quiet', card: ({ held }) => `Landing paused: ${held}`, next: ({ held }) => `Landing paused: ${held}; the board launches a lander once that clears` },
   blocked: { tone: 'quiet', card: ({ blocked, check }) => saying(blocked, (by) => `${check ? 'Check' : 'Landing'} blocked ${by}`), next: ({ blocked, check }) => `${check ? 'Check' : 'Landing'} blocked ${spoken(blocked)}; the board ${check ? 'checks' : 'lands'} it once nothing blocks it` },
-  'rate-limited': { tone: 'quiet', card: ({ words }) => `Landing held: ${words}`, next: ({ words }) => `Landing held: ${words}; the board lands it after that` },
+  'rate-limited': { tone: 'quiet', card: ({ words }) => `Landing paused: ${words}`, next: ({ words }) => `Landing paused: ${words}; the board lands it after that` },
   asking: { tone: 'quiet', card: () => 'Landing waits on its open question', next: () => 'Landing waits on its open question; the board lands it once it is answered' },
   'worktree-gone': { tone: 'danger', card: () => "Can't land: its worktree is gone", next: (_, { key, stall }) => `Its worktree is gone, so it can't land: restore ${key}'s worktree from its branch, or ${stall}` },
 };

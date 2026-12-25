@@ -825,15 +825,15 @@ test('a lander that exited without landing on a checked card is relaunched once 
   await board.settled();
   assert.equal(runs.length, 0, 'none launches while the host is busy');
   assert.deepEqual(landers()['t/H4'], { verified, session: true, pid: 2 ** 22 + 12345 },'and the card stays due');
-  assert.equal((await card()).landLine.words, 'Landing held: host busy');
+  assert.equal((await card()).landLine.words, 'Landing paused: host busy');
   const holdLines = () => fs.readFileSync(threadFile(site, 't/H4'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((m) => ['held', 'held-ended'].includes(m.line)).map((m) => [m.line, m.text]);
   board.minute();
   await board.settled();
-  assert.deepEqual(holdLines(), [['held', 'Landing held: host busy']], 'a hold writes one line when it starts, not one per pass');
+  assert.deepEqual(holdLines(), [['held', 'Landing paused: host busy']], 'a hold writes one line when it starts, not one per pass');
   fs.writeFileSync(busy, JSON.stringify({ state: 'normal', reason: null }));
   await wrote(board);
   assert.equal(runs.length, 1, 'the host eased: a lander launches');
-  assert.deepEqual(holdLines(), [['held', 'Landing held: host busy'], ['held-ended', 'Hold ended']], 'and one line when it ends');
+  assert.deepEqual(holdLines(), [['held', 'Landing paused: host busy'], ['held-ended', 'Resumed']], 'and one line when it ends');
   assert.match(runs[0].prompt, /You are the headless lander/, 'a fresh lander, not the builder resumed again');
   assert.deepEqual([landers()['t/H4'].pid, landers()['t/H4'].relaunched], [runs[0].pid, 1]);
   assert.equal((await card()).land.hold.step, 'running');
@@ -875,7 +875,7 @@ test("a bumped card's lander launches while the host is busy, and the unbumped o
   await board.settled();
   assert.equal(runs.length, 1, 'only the bumped card lands');
   assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(path.join(data, 'landers.json'), 'utf8'))), ['t/H6']);
-  assert.equal((await card('t/H5')).landLine.words, 'Landing held: host busy');
+  assert.equal((await card('t/H5')).landLine.words, 'Landing paused: host busy');
   assert.equal((await card('t/H6')).land.hold.step, 'running');
 });
 
@@ -1300,7 +1300,7 @@ test('a launch a busy host holds never launches and reads the hold on its card f
   fs.writeFileSync(path.join(b.data, 'headless-builders.json'), JSON.stringify({ 't/P1': { kind: 'claude', pid: null, relaunched: false } }));
   const { board } = await b.start();
   const holds = async () => (await fetch(`${board.base}/api/board`).then((r) => r.json())).items.map((i) => [i.id, i.busyHold?.words ?? null]).sort();
-  const words = "Held: this Mac is busy (memory). Starts when it's normal.";
+  const words = "Paused: this Mac is busy (memory). Starts when it's normal.";
   assert.deepEqual(await holds(), [['P1', words], ['R1', words], ['S1', words]], 'the pull, the held launch and the stuck build');
   board.minute();
   await board.settled();
@@ -1463,7 +1463,7 @@ test('a server stopping during a pass starts no further task: it stays ready and
   await wrote(first, path.join(b.data, 'items.json'));
   assert.equal(b.runs.length, 1);
   readyAndUnrefused(b, 'P2');
-  assert.equal(b.thread('P2').filter((m) => m.kind !== 'audit').at(-1).text, 'Start held: the board server was restarting');
+  assert.equal(b.thread('P2').filter((m) => m.kind !== 'audit').at(-1).text, 'Start paused: the board server was restarting');
   first.minute();
   await first.settled();
   assert.equal(b.runs.length, 1, 'its minute starts nothing either');
@@ -1487,7 +1487,7 @@ test("a start whose worktree's git dies while the server is stopping leaves the 
   process.env.PATH = saved;
   assert.deepEqual([pass.held, b.runs.length], [true, 0]);
   readyAndUnrefused(b, 'K1');
-  assert.equal(b.thread('K1').filter((m) => m.kind !== 'audit').at(-1).text, 'Start held: the board server was restarting');
+  assert.equal(b.thread('K1').filter((m) => m.kind !== 'audit').at(-1).text, 'Start paused: the board server was restarting');
   await b.start();
   assert.equal(b.runs.length, 1);
   assert.equal(b.item('K1').lane, 'progress');
@@ -1513,7 +1513,7 @@ test('a Start tap on a busy host with In Progress at the cap leaves the task rea
   assert.equal(b.runs.length, 0);
   readyAndUnrefused(b, 'C2');
   assert.ok(b.events().includes('card-bump'));
-  assert.deepEqual(b.thread('C2').map((m) => m.text), ['Start held: Work is held: the host is busy (load high). It starts again when the host eases.', 'Bumped to top of lane']);
+  assert.deepEqual(b.thread('C2').map((m) => m.text), ['Start paused: Work is paused: the host is busy (load high). It starts again when the host eases.', 'Bumped to top of lane']);
   fs.writeFileSync(path.join(b.data, 'items.json'), JSON.stringify({ items: [{ ...b.item('C1'), lane: 'done' }, b.item('C2')] }));
   board.minute();
   await board.settled();

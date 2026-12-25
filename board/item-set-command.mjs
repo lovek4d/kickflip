@@ -103,7 +103,7 @@ const FLAGS = {
   'new-ticket': on('make a ticket from its title and notes', { said: () => 'ticket made', more: 'On a task sharing its ticket it gives it one of its own, part of the shared one.' }),
   'owner-step': value(`a step only the owner can do once it lands, ${LINE_WORDS}; "" takes it off`, {
     value: '"<step>"', said: (f) => `owner step ${f['owner-step'].trim()}`,
-    more: 'The task then waits on it in In Review; a task going ready says so in its thread. "" takes its check off too, and closes a landed task it held.',
+    more: 'The task then waits on it in In Review; a task going ready says so in its thread. "" takes its check off too, and closes a landed task that waited on it.',
   }),
   check: value('the code check "<name> <args>" on its owner step; "" removes it', {
     value: '"<name> <args>"', said: (f) => (f.check.trim() ? `check ${f.check.trim().split(/\s+/).join(' ')}` : 'check removed'),
@@ -121,7 +121,7 @@ export const ITEM_SET = {
   helpHas: 'every flag and refusal',
   more: [
     'It stores its lane, which a build\'s start, a handover and a block move, and the board server moves the rest, each with a thread line; --status and --state, the phase\'s old name, are refused.',
-    'A build\'s start moves the task to In Progress with "Moved to In Progress: a build started", resolving its answered questions, noting "Acted on: build started". It refuses while the owner has blocked the item or a task it waits on isn\'t done, and while a prototype the owner asked for on one of its questions isn\'t drawn yet, which leaves the task prototyping with Next "Prototype"; phase ready refuses that too. No answer to a prototype holds it.',
+    'A build\'s start moves the task to In Progress with "Moved to In Progress: a build started", resolving its answered questions, noting "Acted on: build started". It refuses while the owner has blocked the item or a task it waits on isn\'t done, and while a prototype the owner asked for on one of its questions isn\'t drawn yet, which leaves the task prototyping with Next "Prototype"; phase ready refuses that too. No answer to a prototype blocks it.',
     "A builder's hand-back of work it couldn't land (builder done with judgment calls) keeps the task In Progress, in Orchestrator review, until the owning session lands it; it unblocks nothing.",
     'The owner\'s Done, a land or a merge moves the task to Done and its ticket to Done, and resolves each of its questions (topic item:<file>/<id>) that has an answer, noting "Closed with the task". A land refuses while one has no answer yet; the owner\'s Done resolves it too.',
     'A close prints "unblocked: <file>/<id>" and appends card-unblocked {key} once per unblocking, including tasks the owner blocked: start each task nothing blocks next. It also prints "related ready: <file>/<id>" for each open ready or staged task it relates to, blocks or is blocked by: a ready task never expires, so update its notes with item notes where what landed changes them.',

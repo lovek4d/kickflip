@@ -3,7 +3,7 @@
 
 // docs/adr/2026-12-04-1930-a-busy-host-hold-draws-as-the-cards-live-status-line.md
 const BUSY_CAUSES = { load: 'load', memory: 'memory', both: 'load and memory' };
-const busyWords = (cause) => `Held: this Mac is busy (${BUSY_CAUSES[cause]}). Starts when it's normal.`;
+const busyWords = (cause) => `Paused: this Mac is busy (${BUSY_CAUSES[cause]}). Starts when it's normal.`;
 // Gives each card with a launch due that only the busy host holds its busyHold {words, since}, which the
 // card draws as its live status line: a launch of a kind hostHold.kinds names (no pause would hold it once the host
 // eases), neither a bumped card's nor a planner's, which a busy host lets through. since is when that launch's wait

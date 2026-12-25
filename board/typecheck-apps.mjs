@@ -53,7 +53,7 @@ export const typecheckedRun = (runTests, { since, on, say = console.log }) => as
     const checked = await typecheck(dir, app, { shown, report, watch });
     if (checked.ok) say(checked.passed);
     else if (!checked.hung && await failsOn(dir, git(dir, 'merge-base', 'HEAD', on).out, app, { shown: `${shown} on the base`, report, watch })) {
-      say(`${shown} fails on the base too, so it doesn't hold the rebase; CI still shows it`);
+      say(`${shown} fails on the base too, so it doesn't block the rebase; CI still shows it`);
     } else return checked;
   }
   return runTests(dir, opts);

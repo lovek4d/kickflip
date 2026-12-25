@@ -24,11 +24,11 @@ test('a session hears Pause hub and can launch no agent under it, and hears noth
   assert.equal(run({ hook_event_name: 'PreToolUse', session_id: 's1', tool_name: 'Agent' }), '');
   write(settings, { paused_until: until });
   assert.equal(run({ hook_event_name: 'UserPromptSubmit', session_id: 's1' }).trim(),
-    `The owner paused the hub. Running steps finish; builders and agents are held until ${until}; keep sorting, readying and answering.`);
+    `The owner paused the hub. Running steps finish; builders and agents are paused until ${until}; keep sorting, readying and answering.`);
   const denied = JSON.parse(run({ hook_event_name: 'PreToolUse', session_id: 's1', tool_name: 'Agent' }));
   assert.equal(denied.hookSpecificOutput.permissionDecision, 'deny');
   assert.match(denied.hookSpecificOutput.permissionDecisionReason, /the owner paused the hub/);
   write(settings, { paused_until: 'forever' });
   assert.equal(run({ hook_event_name: 'SessionStart', session_id: 's1' }).trim(),
-    'The owner paused the hub. Running steps finish; builders and agents are held until the owner resumes it; keep sorting, readying and answering.');
+    'The owner paused the hub. Running steps finish; builders and agents are paused until the owner resumes it; keep sorting, readying and answering.');
 });

@@ -11,7 +11,7 @@ export function needsSummary(needs) {
   const reviews = needs.filter((line) => line.review).length;
   const actions = needs.filter((line) => line.action).length;
   return [questions && plural(questions, 'question'), actions && `${plural(actions, 'action')} needed`, drafts && `${plural(drafts, 'draft')} waiting on Ready`,
-    reviews && `${plural(reviews, 'review')} held`].filter(Boolean).join(' · ');
+    reviews && `${plural(reviews, 'review')} waiting`].filter(Boolean).join(' · ');
 }
 
 // [One Action needed count, and a lane's mark is its lane's colour](../docs/adr/2026-12-21-0522-one-action-needed-count-and-a-lanes-mark-is-its-lanes-colour.md)

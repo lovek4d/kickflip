@@ -94,12 +94,12 @@ export const withUnpushed = (count) => (count ? ` with ${count} unpushed commit$
 /** @type {Record<string, {mark: string, text: (inputs: any) => string, tone?: string, fault?: boolean, wait?: string | null, once?: boolean, longest?: any, detail?: (inputs: any) => any, more?: boolean | ((inputs: any) => boolean), lead?: string, reason?: (inputs: any) => string}>} */
 export const HUB_LINES = {
   // Holds and waits.
-  'host-busy': { once: true, tone: 'grey', mark: HELD, text: () => 'Host is busy, work will resume when the host recovers' },
+  'host-busy': { once: true, tone: 'grey', mark: HELD, text: () => 'Paused: host is busy, work will resume when the host recovers' },
   // docs/adr/2026-12-07-2300-a-hold-or-skip-writes-a-line-when-it-starts-and-when-it-ends.md: a hold or skip's start
   // (words say what holds it) and its end, each once per change (cards.mjs appendHold).
   held: { once: true, tone: 'grey', mark: HELD, text: ({ words }) => say('', words) },
-  'held-ended': { tone: 'orange', mark: RESUMED, text: () => 'Hold ended' },
-  'planner-held': { once: true, tone: 'grey', mark: HELD, text: ({ kind }) => `The ${kind} waits and starts when the hold lifts`, longest: { kind: KIND } },
+  'held-ended': { tone: 'orange', mark: RESUMED, text: () => 'Resumed' },
+  'planner-held': { once: true, tone: 'grey', mark: HELD, text: ({ kind }) => `The ${kind} is paused and starts when the pause ends`, longest: { kind: KIND } },
   paused: { tone: 'grey', mark: HELD, text: ({ words }) => (words === 'usage limit' ? 'Paused at usage limit' : say('Paused: ', words)) },
   'run-stopped': { tone: 'grey', mark: HELD, text: ({ words }) => words, longest: { words: 'build stopped by orchestrator, with its tests and push; a push already sent stays sent' } },
   'land-moved-first': { tone: 'orange', mark: MOVE, text: ({ words }) => words, longest: { words: 'land moved first by orchestrator' } },

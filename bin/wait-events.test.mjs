@@ -132,7 +132,7 @@ test("Pause hub holds a board's hub work as a usage pause does and names itself,
   const out = first.out();
   assert.match(out, /^new reply on A1: inbox read w\/A1$/m);
   assert.doesNotMatch(out, /"kind":"github-change"/);
-  assert.match(out, new RegExp(`\\nusage paused ${until} manual hub\\nheld: the board starts the work a pause or a busy host holds once it lifts, so start no build, lander or helper by hand\\n`));
+  assert.match(out, new RegExp(`\\nusage paused ${until} manual hub\\npaused: the board starts the work a pause or a busy host stopped once it lifts, so start no build, lander or helper by hand\\n`));
   const second = inProcess(t, home, { pid: 900002 });
   await second.pass(2);
   assert.equal(second.finished(), false);

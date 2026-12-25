@@ -86,7 +86,7 @@ function overlapLines({ pr, overlap, cite, readAt }) {
   lines.push(`Then write the review: 1. Overlap first: for each task above, say what the PR does to it (builds on it, undoes it, contradicts a decision in its notes, or conflicts with it at land) and triage it: link it by its ticket or PR, never its key, add a note to it, or drop it as unrelated; with none, say "no overlap with this board's work". `
     + "2. What the board's work says to consider that no review or comment above has said. 3. Line-level only as the line above says. "
     + `Repeat no point already made; with nothing to add, post nothing: review record ${pr.number} --state posted, and say so in the reply to a Slack ask. `
-    + `Hold it with review record ${pr.number} --state needs --file <draft.md> instead on a blocker, a disagreement with a task's decision or a clash with a task in progress`);
+    + `Leave it for the owner with review record ${pr.number} --state needs --file <draft.md> instead on a blocker, a disagreement with a task's decision or a clash with a task in progress`);
   return lines;
 }
 

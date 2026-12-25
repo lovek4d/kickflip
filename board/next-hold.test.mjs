@@ -78,7 +78,7 @@ test("the owner's Done closes a held task and clears its Next, and a Next is the
   assert.deepEqual(look(await view()), closed);
   assert.equal(stored().next, undefined);
   const refused = await board('item', 'set', 'w/A1', '--site', 'orch', '--next', LEFT);
-  assert.deepEqual([refused.code, refused.err], [1, "w/A1 was closed by the owner's Done, so a Next can't hold it again; only a reopen takes it back, and a Next set after that keeps it open\n"]);
+  assert.deepEqual([refused.code, refused.err], [1, "w/A1 was closed by the owner's Done, so a Next can't keep it open again; only a reopen takes it back, and a Next set after that keeps it open\n"]);
   assert.equal(stored().next, undefined);
   await tap('card-reopen');
   await set('--next', LEFT);

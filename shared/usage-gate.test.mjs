@@ -132,8 +132,8 @@ test('a busy host holds a build or lander of every kind, lets a planner through,
   // docs/adr/2026-11-19-0242-a-bump-goes-first-in-every-queue.md: a bumped card's launch passes a busy host, never a pause.
   assert.deepEqual(['claude', 'codex', 'grill'].map((k) => heldFor(held, k, true)), [false, false, false], 'a bump passes a busy host');
   assert.equal(heldFor(gate({ machine: busy }), 'claude', true), true, 'a usage pause holds a bump');
-  assert.deepEqual([launchHeldWords(held, 'claude', true), launchHeldWords(gate({ machine: busy }), 'claude', true), launchHeldWords(held, 'claude')], [null, 'usage paused', 'host busy']);
-  const words = 'Work is held: the host is busy (memory pressure critical). It starts again when the host eases.';
+  assert.deepEqual([launchHeldWords(held, 'claude', true), launchHeldWords(gate({ machine: busy }), 'claude', true), launchHeldWords(held, 'claude')], [null, 'usage limit', 'host busy']);
+  const words = 'Work is paused: the host is busy (memory pressure critical). It starts again when the host eases.';
   assert.equal(pauseReason(held), words);
   assert.equal(pauseReasonFor(held, 'claude'), words);
   assert.equal(pauseReasonFor(held, 'codex'), words);

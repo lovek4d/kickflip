@@ -323,7 +323,7 @@ test("a land GitHub's limit refuses waits for the reset with a grey held line, n
 
   assert.equal((await pass()).refused, true, 'the minute check looks again');
   assert.equal(lands.length, 0);
-  assert.equal(threadOf().at(-1).text, `Landing held: GitHub rate limited, resets at ${clock(reset)}`);
+  assert.equal(threadOf().at(-1).text, `Landing paused: GitHub rate limited, resets at ${clock(reset)}`);
   assert.equal((await shownCard(site('orch'), 'w/A1')).landLine.tone, 'quiet');
 
   // The limit still holding when it lands again waits once more, the relaunch unspent.

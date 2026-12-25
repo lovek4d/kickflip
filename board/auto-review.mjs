@@ -69,10 +69,10 @@ export function reviewsOf({ on, incoming, records = {}, events = [], refs = new 
 const held = (reviews) => reviews.cards.filter((c) => c.state === 'needs');
 // One Needs you line per held review ({kind, text, url} is GET /_claude/needs' contract).
 export const reviewNeeds = (reviews) => held(reviews).map((c) => ({
-  kind: 'Review', title: `PR #${c.number} ${c.title}`, text: `PR #${c.number} ${c.title} · review held for you`, url: `#review=${c.number}`, review: c.number,
+  kind: 'Review', title: `PR #${c.number} ${c.title}`, text: `PR #${c.number} ${c.title} · review waiting for you`, url: `#review=${c.number}`, review: c.number,
 }));
-// One push per held review (domain.mjs ownerActions' shape).
+// One push per review waiting on the owner (domain.mjs ownerActions' shape).
 export const reviewActions = (reviews) => held(reviews).map((c) => ({
-  tag: `review-${c.number}`, kind: 'review', title: `PR #${c.number}: review held for you`, body: String(c.text || c.title).split('\n')[0],
+  tag: `review-${c.number}`, kind: 'review', title: `PR #${c.number}: review waiting for you`, body: String(c.text || c.title).split('\n')[0],
   url: `#review=${c.number}`, questions: [],
 }));
