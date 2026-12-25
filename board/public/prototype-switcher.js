@@ -4,30 +4,31 @@
 // docs/adr/2026-11-16-0514-prototypes-and-visuals-open-in-the-reader-sheet.md,
 // docs/adr/2026-12-24-1205-the-prototype-selector-is-a-pill-you-can-drag.md).
 // Load it with a relative src after claude.js, on a page whose header leads with the back arrow, then call
-//   const sw = PrototypeSwitcher.mount({ takes: { A: 'Name', … }, initial: 'A', render(take) {…}, above: el? })
-// render runs at mount and on each switch; sw.take is the current key. The page's header is hidden: a ✕ at the top
+//   const sw = PrototypeSwitcher.mount({ prototypeOptions: { A: 'Name', … }, initial: 'A', render(key) {…}, above: el? })
+// render runs at mount and on each switch; sw.prototypeOption is the current key. A prototypeOption is one of the page's
+// designs, and an option of the question it may be opened for is always question.options'. The page's header is hidden: a ✕ at the top
 // right goes back as its back arrow does. Framed in the board's reader sheet, the sheet's header takes the ✕'s and the
 // Round pill's place. The selector is a pill floating over the design, which drags anywhere on the page by any part of
-// it, whole in the part of the page the owner can see: the current take's name over a letter per take. ←/→ and a sideways swipe switch too, unless a field has focus,
-// and the take stays in ?variant=. With ?q=<owner question id> the pill also holds three tools for that question:
-//   the heart    likes the take, or clears the like: the question's pick, when an option's id equals the take's key
+// it, whole in the part of the page the owner can see: the current option's name over a letter per option. ←/→ and a sideways swipe switch too, unless a field has focus,
+// and the option stays in ?variant=. With ?q=<owner question id> the pill also holds three tools for that question:
+//   the heart    likes the design, or clears the like: the question's pick, when one of its options has the design's key
 //   the pencil   opens the note, and is filled while the note has words
 //   the check    goes back to the question, whose Send sends both
 // Both are the question's draft {choice, note}, shared with the questions sheet and saved as they change; nothing is
-// sent from here. A question already sent shows what was sent and changes nothing. A single take has no name or
-// letters, so a shown prototype, one take and no ?q=, has no pill. A card with more than one prototype, rounds and shown
-// ones, gets a Round pill at the top left, which opens a sheet of them (the board's card prototypes.rounds,
+// sent from here. A question already sent shows what was sent and changes nothing. A single option has no name or
+// letters, so a shown prototype, one option and no ?q=, has no pill. A card with more than one prototype page, rounds and
+// shown versions, gets a Round pill at the top left, which opens a sheet of them (the board's card prototypes.pages,
 // board/prototype-rounds.mjs); a shown page finds its card there by its page. The question, its draft and the card come
 // live from the board's page around this one (ui-questions.js pillBoard), so the first paint is whole. above: a page's own controls, put after
 // its content.
 (function () {
   const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
-  const takeAt = (keys, current, step) => {
+  const optionAt = (keys, current, step) => {
     const n = keys.length;
     return keys[((Math.max(0, keys.indexOf(current)) + step) % n + n) % n];
   };
-  const startTake = (keys, wanted, initial) => (keys.includes(wanted) ? wanted : keys.includes(initial) ? initial : keys[0]);
+  const startOption = (keys, wanted, initial) => (keys.includes(wanted) ? wanted : keys.includes(initial) ? initial : keys[0]);
 
   // The owner's last sent pick is the latest answer that chose an option; a note-only answer keeps the earlier pick.
   const pickedChoice = (question) => [...(question?.answers || [])].reverse().find((a) => a.choice)?.choice ?? null;
@@ -96,30 +97,31 @@
   const PENCIL = 'M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z';
   const CHECK = 'm5 12 5 5 9-10';
 
-  // The pill's inside: the name and the letters of several takes, and the question's tools, when it has them. tools:
-  // null, or {liked, note, locked} as heldOf gives them with canLike, whether the take is one of the question's options.
+  // The pill's inside: the name and the letters of several options, and the question's tools, when it has them. tools:
+  // null, or {liked, note, locked} as heldOf gives them with canLike, whether the question offers the current design.
   // message: a line in place of the tools. An empty string is no pill at all.
-  function pillHtml({ takes, take, tools = null, noteOpen = false, message = '' }) {
-    const keys = Object.keys(takes);
+  function pillHtml({ prototypeOptions, prototypeOption, tools = null, noteOpen = false, message = '' }) {
+    const keys = Object.keys(prototypeOptions);
+    const label = prototypeOptions[prototypeOption];
     const several = keys.length > 1;
     const letter = (k) => {
       const liked = tools?.liked === k;
-      return `<button type="button" class="ps-seg" data-ps="go" data-take="${esc(k)}" aria-pressed="${k === take}" aria-label="${esc(k)}, ${esc(takes[k])}${liked ? ', liked' : ''}">${esc(k)}${liked ? `<span class="ps-liked">${icon(11, HEART, true)}</span>` : ''}</button>`;
+      return `<button type="button" class="ps-seg" data-ps="go" data-option="${esc(k)}" aria-pressed="${k === prototypeOption}" aria-label="${esc(k)}, ${esc(prototypeOptions[k])}${liked ? ', liked' : ''}">${esc(k)}${liked ? `<span class="ps-liked">${icon(11, HEART, true)}</span>` : ''}</button>`;
     };
     const tool = (ps, on, attrs, inside) => `<button type="button" class="ps-tool${on ? ' ps-on' : ''}" data-ps="${ps}" ${attrs}>${inside}</button>`;
     const parts = [];
     if (several) parts.push(`<div class="ps-segs"><span class="ps-glide"></span>${keys.map(letter).join('')}</div>`);
     if (tools) {
-      const liked = tools.liked === take;
+      const liked = tools.liked === prototypeOption;
       const written = Boolean(tools.note.trim());
-      parts.push(`<div class="ps-tools">${tool('like', liked, `aria-pressed="${liked}" aria-label="Like ${esc(takes[take])}"${tools.locked || !tools.canLike ? ' disabled' : ''}`, icon(20, HEART, liked))}${
+      parts.push(`<div class="ps-tools">${tool('like', liked, `aria-pressed="${liked}" aria-label="Like ${esc(label)}"${tools.locked || !tools.canLike ? ' disabled' : ''}`, icon(20, HEART, liked))}${
         tool('note', written, `aria-expanded="${noteOpen}" aria-label="Note${written ? ', written' : ''}"${tools.locked && !written ? ' disabled' : ''}`, icon(20, PENCIL, written))}<span class="ps-divider" aria-hidden="true"></span>${
         tool('back', false, 'aria-label="Back to the question" title="Back to the question"', icon(21, CHECK))}</div>`);
     }
-    return `${several ? `<div class="ps-name">${esc(takes[take])}</div>` : ''}${message ? `<div class="ps-name ps-message">${esc(message)}</div>` : ''}${parts.length ? `<div class="ps-row">${parts.join('')}</div>` : ''}`;
+    return `${several ? `<div class="ps-name">${esc(label)}</div>` : ''}${message ? `<div class="ps-name ps-message">${esc(message)}</div>` : ''}${parts.length ? `<div class="ps-row">${parts.join('')}</div>` : ''}`;
   }
 
-  // A touch from start to end: 1 for a swipe left (the next take), -1 for a swipe right, 0 for anything else: under
+  // A touch from start to end: 1 for a swipe left (the next option), -1 for a swipe right, 0 for anything else: under
   // 50px sideways, more down than across, or starting at the left edge, where the drawer's and the browser's swipes are.
   const swipeStep = (start, end) => {
     const dx = end.x - start.x;
@@ -282,7 +284,7 @@ main.proto-main { padding-top:calc(60px + env(safe-area-inset-top)); }
 .ps-in-sheet .ps-top { display:none; }`;
 
   const typing = (el) => Boolean(el?.closest?.('input, select, textarea, [contenteditable]:not([contenteditable="false"])'));
-  // A touchstart's {x, y}, where a swipe can start: one finger, not in a field, the pill or the rounds sheet, nor in a
+  // A touchstart's {x, y}, where a swipe can start: one finger, not in a field, the pill or the sheet of pages, nor in a
   // box that scrolls sideways, whose swipe is its own scroll; else null.
   function swipeStart(e) {
     const t = e.touches[0];
@@ -333,20 +335,20 @@ main.proto-main { padding-top:calc(60px + env(safe-area-inset-top)); }
     return { click: (e) => { const after = dragged && e.detail > 0; dragged = false; return after; } };
   }
 
-  function mount({ takes, initial, render, above = null }) {
-    const keys = Object.keys(takes);
-    // A single take, a shown prototype's, has nothing to switch to.
+  function mount({ prototypeOptions, initial, render, above = null }) {
+    const keys = Object.keys(prototypeOptions);
+    // A single option, a shown prototype's, has nothing to switch to.
     const single = keys.length < 2;
     const params = pageURL().searchParams;
     const qid = params.get('q');
-    // The page in the card's list of prototypes: its question's round, else the shown prototype-<topic>.html.
+    // The page in the card's list of prototype pages: its question's round, else the shown version's prototype-<topic>.html.
     const here = qid || pageURL().pathname.split('/').pop();
     const site = globalThis.ClaudeSite;
     const around = boardAround(site);
     if (!document.getElementById('ps-style')) document.head.insertAdjacentHTML('beforeend', `<style id="ps-style">${CSS}</style>`);
     // Framed in the board's reader sheet (app-reader.js openPage), whose header holds the ✕ and the Round pill.
     if (window.frameElement?.closest('.reader-sheet')) document.documentElement.classList.add('ps-in-sheet');
-    let take = startTake(keys, params.get('variant'), initial);
+    let prototypeOption = startOption(keys, params.get('variant'), initial);
     let question = null;
     let message = '';
     // A push opened this page (board/store.mjs pushUrl). Read once and dropped from the URL, so a reload stays on the
@@ -363,7 +365,7 @@ main.proto-main { padding-top:calc(60px + env(safe-area-inset-top)); }
     const note = /** @type {HTMLElement} */ (layer.querySelector('.ps-note'));
     const text = /** @type {HTMLTextAreaElement} */ (layer.querySelector('.ps-text'));
     const say = (words) => { layer.querySelector('.ps-say').textContent = words; };
-    // The ✕ and, on a card with earlier rounds, the Round pill and its sheet. boardCard: the board's card the question is on.
+    // The ✕ and, on a card with other rounds or versions, the Round pill and its sheet. boardCard: the board's card the question is on.
     const top = document.createElement('div');
     top.className = 'ps-top';
     document.body.append(top);
@@ -374,9 +376,9 @@ main.proto-main { padding-top:calc(60px + env(safe-area-inset-top)); }
     let topDrawn = null;
     let pillDrawn = null;
     const paintTop = () => {
-      const rounds = boardCard?.prototypes?.rounds;
-      const { roundPill, roundSheet } = globalThis.BoardUI;
-      const html = `${roundPill(rounds, here)}<button type="button" class="ps-close" data-ps-top="close" aria-label="Close">✕</button>${sheet && rounds ? roundSheet({ ref: boardCard.ref, rounds, here }) : ''}`;
+      const pages = boardCard?.prototypes?.pages;
+      const { pagePill, pageSheet } = globalThis.BoardUI;
+      const html = `${pagePill(pages, here)}<button type="button" class="ps-close" data-ps-top="close" aria-label="Close">✕</button>${sheet && pages ? pageSheet({ ref: boardCard.ref, pages, here }) : ''}`;
       if (html !== topDrawn) top.innerHTML = topDrawn = html;
     };
 
@@ -422,28 +424,28 @@ main.proto-main { padding-top:calc(60px + env(safe-area-inset-top)); }
     }
     function paint() {
       const now = held();
-      const tools = qid && !message ? { ...now, canLike: Boolean(question?.options?.some((o) => o.id === take)) } : null;
-      const html = pillHtml({ takes, take, tools, noteOpen: !note.hidden, message });
+      const tools = qid && !message ? { ...now, canLike: Boolean(question?.options?.some((o) => o.id === prototypeOption)) } : null;
+      const html = pillHtml({ prototypeOptions, prototypeOption, tools, noteOpen: !note.hidden, message });
       if (html !== pillDrawn) {
         // Painting replaces the buttons, so the one in focus is found again.
-        const { ps, take: letter } = pill.contains(document.activeElement) ? /** @type {HTMLElement} */ (document.activeElement).dataset : { ps: null, take: null };
+        const { ps, option: letter } = pill.contains(document.activeElement) ? /** @type {HTMLElement} */ (document.activeElement).dataset : { ps: null, option: null };
         pill.innerHTML = pillDrawn = html;
-        if (ps) [...pill.querySelectorAll('button')].find((b) => b.dataset.ps === ps && b.dataset.take === letter)?.focus({ preventScroll: true });
+        if (ps) [...pill.querySelectorAll('button')].find((b) => b.dataset.ps === ps && b.dataset.option === letter)?.focus({ preventScroll: true });
       }
       if (text.value !== now.note) text.value = now.note;
       text.readOnly = now.locked;
       place();
     }
     function go(next) {
-      take = next;
-      setPageURL((asked) => asked.set('variant', take));
+      prototypeOption = next;
+      setPageURL((asked) => asked.set('variant', next));
       paint();
-      render(take);
+      render(next);
     }
     function switchTo(next) {
-      if (next === take) return;
+      if (next === prototypeOption) return;
       go(next);
-      say(`${take}, ${takes[take]}`);
+      say(`${next}, ${prototypeOptions[next]}`);
     }
 
     // Reads the question and its card off the board: before the first paint, and after each change to the board. A
@@ -456,7 +458,7 @@ main.proto-main { padding-top:calc(60px + env(safe-area-inset-top)); }
       if (!board) return;
       if (!qid) {
         // A shown prototype asks nothing: only its card, for the Round pill.
-        boardCard = board.items.find((i) => i.prototypes?.rounds?.some((r) => r.shown && r.url === here)) || null;
+        boardCard = board.items.find((i) => i.prototypes?.pages?.some((p) => p.shown && p.url === here)) || null;
         return;
       }
       const topic = board.ownerTopics.find((t) => t.questions.includes(qid));
@@ -495,9 +497,9 @@ main.proto-main { padding-top:calc(60px + env(safe-area-inset-top)); }
       paint();
     }
     function like() {
-      const liked = held().liked === take;
-      change({ choice: liked ? null : take });
-      say(liked ? 'Like removed' : `Liked ${takes[take]}`);
+      const liked = held().liked === prototypeOption;
+      change({ choice: liked ? null : prototypeOption });
+      say(liked ? 'Like removed' : `Liked ${prototypeOptions[prototypeOption]}`);
     }
     function back() {
       around.save();
@@ -533,7 +535,7 @@ main.proto-main { padding-top:calc(60px + env(safe-area-inset-top)); }
       if (drag.click(e)) return;
       const button = e.target.closest('[data-ps]');
       const act = button?.dataset.ps;
-      if (act === 'go') switchTo(button.dataset.take);
+      if (act === 'go') switchTo(button.dataset.option);
       else if (act === 'like') like();
       else if (act === 'note') openNote(note.hidden);
       else if (act === 'back') back();
@@ -542,17 +544,17 @@ main.proto-main { padding-top:calc(60px + env(safe-area-inset-top)); }
     onViewChange(place);
     // ✕ follows the hidden header's back arrow, so it goes where back goes (ui-page-header.js backStep).
     top.addEventListener('click', (e) => {
-      const round = e.target.closest('[data-ps-round]')?.dataset.psRound;
-      if (round) { replaceWith(site.url(round)); return; }
+      const page = e.target.closest('[data-ps-page]')?.dataset.psPage;
+      if (page) { replaceWith(site.url(page)); return; }
       const act = e.target.closest('[data-ps-top]')?.dataset.psTop;
       if (act === 'close') document.querySelector('header.top a.back').click();
-      else if (act === 'rounds') { sheet = !sheet; paintTop(); }
+      else if (act === 'pages') { sheet = !sheet; paintTop(); }
     });
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && !note.hidden) { openNote(false); pill.querySelector('[data-ps="note"]')?.focus({ preventScroll: true }); return; }
       if (typing(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
-      if (e.key === 'ArrowLeft' && !single) switchTo(takeAt(keys, take, -1));
-      else if (e.key === 'ArrowRight' && !single) switchTo(takeAt(keys, take, 1));
+      if (e.key === 'ArrowLeft' && !single) switchTo(optionAt(keys, prototypeOption,-1));
+      else if (e.key === 'ArrowRight' && !single) switchTo(optionAt(keys, prototypeOption,1));
       else if (e.key === 'Escape' && sheet) { sheet = false; paintTop(); }
     });
     let touch = null;
@@ -561,17 +563,17 @@ main.proto-main { padding-top:calc(60px + env(safe-area-inset-top)); }
       const t = e.changedTouches[0];
       const step = touch && t ? swipeStep(touch, { x: t.clientX, y: t.clientY }) : 0;
       touch = null;
-      if (step && !single) switchTo(takeAt(keys, take, step));
+      if (step && !single) switchTo(optionAt(keys, prototypeOption,step));
     }, { passive: true });
     document.addEventListener('visibilitychange', () => { if (document.hidden) around.save(); else around.load?.(); });
     window.addEventListener('pagehide', () => around.save());
 
     read();
     paintTop();
-    go(take);
+    go(prototypeOption);
     around.load?.();
-    return { takes: keys, get take() { return take; }, go: switchTo };
+    return { prototypeOptions: keys, get prototypeOption() { return prototypeOption; }, go: switchTo };
   }
 
-  globalThis.PrototypeSwitcher = { takeAt, startTake, pickedChoice, heldOf, pillHtml, restOf, cornerOf, noteCorner, swipeStep, swipeStart, typing, keptPage, mount };
+  globalThis.PrototypeSwitcher = { optionAt, startOption, pickedChoice, heldOf, pillHtml, restOf, cornerOf, noteCorner, swipeStep, swipeStart, typing, keptPage, mount };
 })();

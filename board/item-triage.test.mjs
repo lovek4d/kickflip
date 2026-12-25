@@ -63,12 +63,12 @@ test('item triage --phase visual sorts the task into Backlog for the visual\'s b
 
 test('item triage --parent --split sets the Parent and copies its gates', async () => {
   const items = read(audit('data', 'items.json'));
-  items.items.find((i) => i.id === 'A1').gates = { prototype: 'Take B' };
+  items.items.find((i) => i.id === 'A1').gates = { prototype: 'Option B' };
   write(audit('data', 'items.json'), items);
   auditEvents(ask('a1'));
   const key = await fileAsk('a1');
   assert.equal((await board('item', 'triage', key, '--title', 'feat(board): the header half', '--phase', 'discussing', '--parent', 'A1', '--split', '--site', 'audit')).code, 0);
-  assert.deepEqual([item('T-1').parent, item('T-1').gates], ['audit/A1', { prototype: 'Take B' }]);
+  assert.deepEqual([item('T-1').parent, item('T-1').gates], ['audit/A1', { prototype: 'Option B' }]);
   assert.deepEqual(messages('T-1'), []);
 });
 

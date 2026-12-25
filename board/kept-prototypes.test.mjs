@@ -10,28 +10,29 @@ import { fileURLToPath } from 'node:url';
 import { chromeInstalled, sharedChrome } from '../shared/test-helpers.mjs';
 import { openTab } from '../shared/chrome.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
+import { MIGRATIONS } from './migrations.mjs';
 import { cardPrototypesOf, packOf } from './prototype-pack.mjs';
 import { freshSync, keptOf, patchSince, stamp } from './sync.mjs';
 
 const chrome = sharedChrome();
-const takes = (...keys) => keys.map((key) => ({ key, label: `Take ${key}` }));
-function takeFiles(site, files) {
+const designs = (...keys) => keys.map((key) => ({ key, label: `Option ${key}` }));
+function optionFiles(site, files) {
   for (const [file, source] of Object.entries(files)) write(path.join(site, 'public', 'prototypes', file), source);
 }
 
-test('a pack holds each take and every file it imports, another round\'s too, each import naming its file by its kept name', async () => {
+test('a pack holds each option and every file it imports, another prototype\'s too, each import naming its file by its kept name', async () => {
   const site = tempDir('pack-');
-  takeFiles(site, {
+  optionFiles(site, {
     'cart/A.js': "import { row } from './shared.js?v=2';\nexport { x } from \"../old/x.js\";\nexport const render = async (stage) => { await import('./late.js'); stage.innerHTML = row; };",
     'cart/shared.js': "import './A.js';\nexport const row = 'row';",
     'cart/late.js': 'export {};',
     'old/x.js': 'export const x = 1;',
     'old/unused.js': 'export {};',
   });
-  const pack = await packOf(site, { topic: 'cart', title: 'Cart', takes: takes('A', 'B') });
+  const pack = await packOf(site, { topic: 'cart', title: 'Cart', options: designs('A', 'B') });
   assert.deepEqual(pack, {
     title: 'Cart',
-    takes: [{ key: 'A', label: 'Take A', src: 'kept:cart/A.js', file: 'prototypes/cart/A.js' }, { key: 'B', label: 'Take B', src: null, file: 'prototypes/cart/B.js' }],
+    options: [{ key: 'A', label: 'Option A', src: 'kept:cart/A.js', file: 'prototypes/cart/A.js' }, { key: 'B', label: 'Option B', src: null, file: 'prototypes/cart/B.js' }],
     files: {
       'kept:cart/A.js': "import { row } from 'kept:cart/shared.js';\nexport { x } from \"kept:old/x.js\";\nexport const render = async (stage) => { await import('kept:cart/late.js'); stage.innerHTML = row; };",
       'kept:cart/shared.js': "import 'kept:cart/A.js';\nexport const row = 'row';",
@@ -43,7 +44,7 @@ test('a pack holds each take and every file it imports, another round\'s too, ea
 
 test('a prototype whose files only load at an address of their own is not packed, nor is a file outside the prototypes', async () => {
   const site = tempDir('pack-');
-  takeFiles(site, {
+  optionFiles(site, {
     'worked/A.js': 'export const render = () => import(`./x.js?${Date.now()}`);',
     'meta/A.js': 'export const at = import.meta.url;',
     'rooted/A.js': "import '/shop/claude.js';",
@@ -54,22 +55,47 @@ test('a prototype whose files only load at an address of their own is not packed
     'out/A.js': "import '../../secret.js';",
   });
   write(path.join(site, 'public', 'secret.js'), 'export {};');
-  assert.ok(await packOf(site, { topic: 'told', title: 'Told', takes: takes('A') }), 'words are no use of one');
-  for (const topic of ['worked', 'meta', 'rooted', 'asked', 'styled', 'through']) assert.equal(await packOf(site, { topic, title: topic, takes: takes('A') }), null, topic);
-  const out = await packOf(site, { topic: 'out', title: 'Out', takes: takes('A') });
+  assert.ok(await packOf(site, { topic: 'told', title: 'Told', options: designs('A') }), 'words are no use of one');
+  for (const topic of ['worked', 'meta', 'rooted', 'asked', 'styled', 'through']) assert.equal(await packOf(site, { topic, title: topic, options: designs('A') }), null, topic);
+  const out = await packOf(site, { topic: 'out', title: 'Out', options: designs('A') });
   assert.deepEqual(Object.keys(out.files), ['kept:out/A.js']);
 });
 
-test("a task brings each recorded prototype of its rounds and thread, and an edited take file comes with the next read", async () => {
+test("a task brings each recorded prototype of its rounds and thread, and an edited option file comes with the next read", async () => {
   const site = tempDir('pack-');
-  takeFiles(site, { 'one/A.js': 'export const n = 1;', 'two/A.js': 'export const n = 2;' });
-  write(path.join(site, 'data', 'prototypes.json'), { prototypes: ['one', 'two'].map((topic) => ({ id: topic, topic, title: topic, takes: takes('A') })) });
-  const item = (key, ...urls) => ({ key, prototypes: urls.length ? { rounds: urls.map((url) => ({ url })) } : null });
+  optionFiles(site, { 'one/A.js': 'export const n = 1;', 'two/A.js': 'export const n = 2;' });
+  write(path.join(site, 'data', 'prototypes.json'), { prototypes: ['one', 'two'].map((topic) => ({ id: topic, topic, title: topic, options: designs('A') })) });
+  const item = (key, ...urls) => ({ key, prototypes: urls.length ? { pages: urls.map((url) => ({ url })) } : null });
   const items = [item('w/A', 'prototype-one.html?q=q1', 'prototype-two.html', 'prototype-gone.html?q=q2'), item('w/B'), item('w/C', 'prototype-gone.html')];
   const was = await cardPrototypesOf(site, items);
   assert.deepEqual(Object.entries(was).map(([key, packs]) => [key, Object.keys(packs).sort()]), [['w/A', ['one', 'two']]]);
-  takeFiles(site, { 'one/A.js': 'export const n = 100;' });
+  optionFiles(site, { 'one/A.js': 'export const n = 100;' });
   assert.equal((await cardPrototypesOf(site, items))['w/A'].one.files['kept:one/A.js'], 'export const n = 100;');
+});
+
+// [A prototype has options, versions and rounds](../docs/adr/2026-12-25-0540-a-prototype-has-options-versions-and-rounds.md)
+test("a pack made before the migration of a prototype's words is made again after it, and the next sync brings it", async () => {
+  const site = tempDir('pack-');
+  const calls = (args) => `export const render = (stage) => { PrototypeSwitcher.mount({ ${args}: {}, render() {} }); };`;
+  optionFiles(site, { 'demo/A.js': calls('takes') });
+  const record = { id: 'demo', topic: 'demo', title: 'Demo' };
+  write(path.join(site, 'data', 'prototypes.json'), { prototypes: [{ ...record, takes: designs('A') }] });
+  const file = 'kept:demo/A.js';
+  const items = [{ key: 'w/A', lane: 'todo', title: 'A', prototypes: { pages: [{ url: 'prototype-demo.html' }] } }];
+  // As the server from before packed it: the same files, under the old name.
+  const { options, ...rest } = await packOf(site, { ...record, options: designs('A') });
+  assert.equal(rest.files[file], calls('takes'));
+  const old = { 'w/A': { demo: { ...rest, takes: options } } };
+  const stamped = (sync, cardPrototypes) => {
+    const kept = { ...keptOf({ threadViews: {}, cardNotes: {}, cardPrototypes }, items), threads: new Map() };
+    return { ...stamp(sync, { generatedAt: '2026-12-25T10:00:00Z', items, owner: [], ownerTopics: [] }, kept), kept };
+  };
+  const was = stamped(freshSync(1000), old);
+
+  await MIGRATIONS.find((m) => m.id === 'prototype-options').run({ site });
+  const now = stamped(was.sync, await cardPrototypesOf(site, items));
+  const { demo } = patchSince(now.sync, now.board, was.board.version, now.kept).prototypes['w/A'];
+  assert.deepEqual([demo.options, demo.takes, demo.files[file]], [options, undefined, calls('prototypeOptions')]);
 });
 
 // The page's scripts that keep and clean up, over caches the test reads.
@@ -84,7 +110,7 @@ const plain = (v) => JSON.parse(JSON.stringify(v));
 
 test('whatever a task or a round goes through, the device holds the prototypes of the active tasks and no other, asleep meanwhile or not', () => {
   const { ui } = pageScripts();
-  const pack = (n) => ({ cart: { title: 'Cart', takes: [], files: { 'kept:cart/A.js': `export const n = ${n};` } } });
+  const pack = (n) => ({ cart: { title: 'Cart', options: [], files: { 'kept:cart/A.js': `export const n = ${n};` } } });
   const card = (key, lane) => ({ key, lane, title: key });
   const both = { 'w/A': pack(1), 'w/B': pack(2) };
   /** @type {Record<string, any[]>} what the board becomes, in turn: [its items, each task's packs, the tasks whose packs a device then holds] */
@@ -134,20 +160,20 @@ test("the worker's copies of prototypes and visuals go with their task, but for 
   const [cart, old, shown, visual, doneVisual] = ['prototype-cart.html?q=q1&variant=B', 'prototype-old.html?q=q2', 'prototype-shown.html', 'visuals/A/look.html', 'visuals/D/look.html'].map((p) => at + p);
   const others = [`${at}ui.js?v=1`, 'https://mac.ts.net/', 'https://mac.ts.net/_hub/app/bundle.js?v=1', 'https://mac.ts.net/learn/visuals/D/x.html'];
   const { ui, urls } = pageScripts([cart, old, shown, visual, doneVisual, ...others]);
-  const items = [{ key: 'w/A', lane: 'todo', prototypes: { rounds: [{ url: 'prototype-cart.html?q=q1' }] } }, { key: 'w/D', lane: 'done', prototypes: { rounds: [{ url: 'prototype-old.html?q=q2' }] } }];
+  const items = [{ key: 'w/A', lane: 'todo', prototypes: { pages: [{ url: 'prototype-cart.html?q=q1' }] } }, { key: 'w/D', lane: 'done', prototypes: { pages: [{ url: 'prototype-old.html?q=q2' }] } }];
   await ui.dropPages(at, items, [shown]);
   assert.deepEqual([...urls], [cart, shown, visual, ...others]);
   await ui.dropGone(new Set(['learn']));
   assert.deepEqual([...urls], others.slice(1));
 });
 
-// Each take tells the page around it what it drew and what it can reach.
-const take = (key) => `import { drew } from './shared.js';
+// Each option tells the page around it what it drew and what it can reach.
+const optionSource = (key) => `import { drew } from './shared.js';
 export function render(stage) { stage.innerHTML = '<p>${key}</p>'; drew('${key}'); }`;
 const SHARED = `const tries = (fn) => { try { return fn(); } catch { return 'refused'; } };
-export const drew = (take) => top.postMessage({ take, origin: self.origin, page: tries(() => typeof top.document.body), stored: tries(() => localStorage.length) }, '*');`;
+export const drew = (option) => top.postMessage({ option, origin: self.origin, page: tries(() => typeof top.document.body), stored: tries(() => localStorage.length) }, '*');`;
 
-test("a kept prototype opens from the device with the network off, in its sandbox; it goes from the device with its task's close, stays in an open sheet, and comes back with a reopen", { skip: !chromeInstalled }, async (t) => {
+test("a kept prototype opens from the device with the network off, in its sandbox, switches option and lists its rounds; it goes from the device with its task's close, stays in an open sheet, and comes back with a reopen", { skip: !chromeInstalled }, async (t) => {
   const site = path.join(web, 'sites', 'shop');
   const at = new Date(Date.now() - 3600_000).toISOString();
   const items = (lane) => ({ repo: 'o/r', items: [
@@ -157,10 +183,11 @@ test("a kept prototype opens from the device with the network off, in its sandbo
   const itemsFile = path.join(site, 'data', 'items.json');
   write(path.join(site, 'board.json'), { title: 'Shop', items: 'data/items.json', slug: 'shop' });
   write(itemsFile, items('todo'));
-  const question = (id, card, topic) => ({ id, topic: `item:shop/${card}`, question: 'Which?', url: `prototype-${topic}.html?q=${id}`, asked_at: at, options: takes('A', 'B').map((k) => ({ id: k.key, label: k.label })) });
-  write(path.join(site, 'data', 'owner.json'), { topics: [], items: [question('q1', 'B1', 'cart'), question('q2', 'B2', 'shelf')] });
-  write(path.join(site, 'data', 'prototypes.json'), { prototypes: ['cart', 'shelf'].map((topic) => ({ id: topic, topic, title: topic, takes: takes('A', 'B') })) });
-  takeFiles(site, Object.fromEntries(['cart', 'shelf'].flatMap((topic) => [[`${topic}/A.js`, take('A')], [`${topic}/B.js`, take('B')], [`${topic}/shared.js`, SHARED]])));
+  const question = (id, card, topic, more = {}) => ({ id, topic: `item:shop/${card}`, question: 'Which?', url: `prototype-${topic}.html?q=${id}`, asked_at: at, options: designs('A', 'B').map((k) => ({ id: k.key, label: k.label })), ...more });
+  write(path.join(site, 'data', 'owner.json'), { topics: [], items: [question('q1', 'B1', 'cart'), question('q3', 'B1', 'cart-again', { round: 2 }), question('q2', 'B2', 'shelf')] });
+  const topics = ['cart', 'cart-again', 'shelf'];
+  write(path.join(site, 'data', 'prototypes.json'), { prototypes: topics.map((topic) => ({ id: topic, topic, title: topic, options: designs('A', 'B') })) });
+  optionFiles(site, Object.fromEntries(topics.flatMap((topic) => [[`${topic}/A.js`, optionSource('A')], [`${topic}/B.js`, optionSource('B')], [`${topic}/shared.js`, SHARED]])));
   const { startBoard } = await import('../shared/start-board.mjs');
   const board = await startBoard(t, { site });
   write(path.join(web, 'manifest.json'), { sites: { shop: { dir: site, port: Number(new URL(board.base).port), github: 'o/r', cmd: ['node', fileURLToPath(new URL('./server.mjs', import.meta.url)), site] } } });
@@ -175,7 +202,7 @@ test("a kept prototype opens from the device with the network off, in its sandbo
     if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
     return r.result.value;
   };
-  // Resolves once the expression is truthy in the page, read again at each take's message and each write to IndexedDB.
+  // Resolves once the expression is truthy in the page, read again at each option's message and each write to IndexedDB.
   const reached = async (expression, what) => assert.ok(await run(`new Promise((resolve) => {
     const look = async () => { if (await (${expression})) { news.removeEventListener('news', look); resolve(true); } };
     news.addEventListener('news', look);
@@ -186,7 +213,7 @@ test("a kept prototype opens from the device with the network off, in its sandbo
     window.heard = [];
     window.news = new EventTarget();
     const tell = () => news.dispatchEvent(new Event('news'));
-    addEventListener('message', (e) => { if (e.data?.take && e.data.origin) { heard.push(e.data); tell(); } });
+    addEventListener('message', (e) => { if (e.data?.option && e.data.origin) { heard.push(e.data); tell(); } });
     const { transaction } = IDBDatabase.prototype;
     IDBDatabase.prototype.transaction = function (...args) {
       const tx = transaction.apply(this, args);
@@ -198,28 +225,46 @@ test("a kept prototype opens from the device with the network off, in its sandbo
   await tab.cdp('Page.navigate', { url: `${hub.base}/shop/` });
   await loaded;
   const KEPT = "BoardUI.boardCopy(new URL('/shop/', location.href).href).then((c) => JSON.stringify(Object.entries(c?.prototypes || {}).map(([key, packs]) => [key, Object.keys(packs)])))";
-  const CART = '[["shop/B1",["cart"]]]';
-  await reached(`${KEPT}.then((kept) => kept === '${CART}')`, "the active task's prototype is on the device, and the Done task's isn't");
+  const CART = '[["shop/B1",["cart","cart-again"]]]';
+  await reached(`${KEPT}.then((kept) => kept === '${CART}')`, "the active task's prototypes are on the device, and the Done task's isn't");
   await run('BoardUI.prototypeParts().then(() => true)');
+  // The clean-up by the board as the server sends it, of pages the worker saved as they opened.
+  assert.deepEqual(await run(`(async () => {
+    const key = new URL('/shop/', location.href).href;
+    const cache = await caches.open('hub-app');
+    for (const page of ['prototype-cart.html?q=q1', 'prototype-shelf.html?q=q2']) await cache.put(key + page, new Response('saved'));
+    await BoardUI.dropPages(key, (await BoardUI.boardCopy(key)).board.items);
+    return (await cache.keys()).map((r) => r.url.slice(key.length)).filter((page) => page.startsWith('prototype-'));
+  })()`), ['prototype-cart.html?q=q1'], "an open task's saved page stays and a Done task's goes");
 
   const FRAME = "document.querySelector('iframe.reader-frame')";
   const open = (topic, q) => run(`AppShell.open(new URL('/shop/prototype-${topic}.html?q=${q}', location.href).href)`);
   await network(true);
   await open('cart', 'q1');
-  await reached('heard.length', 'the first take draws with the network off');
-  assert.deepEqual(await run('heard'), [{ take: 'A', origin: 'null', page: 'refused', stored: 'refused' }]);
+  await reached('heard.length', 'the first option draws with the network off');
+  assert.deepEqual(await run('heard'), [{ option: 'A', origin: 'null', page: 'refused', stored: 'refused' }]);
   assert.equal(await run(`${FRAME}.contentDocument.querySelector('.kit-frame').getAttribute('sandbox')`), 'allow-scripts');
   assert.equal(await run(`Boolean(${FRAME}.contentDocument.querySelector('[data-ps="like"]:not(:disabled)'))`), true, "the pill reads the board's question");
-  await run(`${FRAME}.contentDocument.querySelector('[data-ps="go"][data-take="B"]').click()`);
-  await reached('heard.length === 2', 'the pill switches the take');
-  assert.equal(await run('heard[1].take'), 'B');
-  assert.match(await run(`${FRAME}.keptPage.url`), /\/shop\/prototype-cart\.html\?q=q1&variant=B$/, 'the page keeps the take in its address');
+  await run(`${FRAME}.contentDocument.querySelector('[data-ps="go"][data-option="B"]').click()`);
+  await reached('heard.length === 2', 'the pill switches the option');
+  assert.equal(await run('heard[1].option'), 'B');
+  assert.match(await run(`${FRAME}.keptPage.url`), /\/shop\/prototype-cart\.html\?q=q1&variant=B$/, 'the page keeps the option in its address');
+  // Its stage opened anew starts at the option it is on, by the data written into it.
+  await run(`heard.length = 0; ${FRAME}.contentDocument.querySelector('.kit-frame').srcdoc = ${FRAME}.keptPage.stage('B')`);
+  await reached('heard.length', 'the stage draws again');
+  assert.equal(await run('heard[0].option'), 'B');
+  const PILL = `document.querySelector('.reader-sheet [data-ps-top="pages"]')`;
+  assert.equal(await run(`${PILL}.textContent`), 'Round 1 of 2 · earlier');
+  await run(`${PILL}.click()`);
+  assert.deepEqual(await run(`[...document.querySelectorAll('.reader-sheet .ps-sheet :is(h3, [data-ps-page])')].map((el) => el.textContent)`),
+    ['Rounds on B1', 'Round 2open', 'Round 1 · showingopen']);
+  await run(`${PILL}.click()`);
   await network(false);
 
   write(itemsFile, items('done'));
   board.changed('data/items.json');
   await reached(`${KEPT}.then((kept) => kept === '[]')`, "a closed task's prototype leaves the device");
-  assert.equal(await run(`${FRAME}.contentDocument.documentElement.dataset.take`), 'B', 'the one being looked at stays');
+  assert.equal(await run(`${FRAME}.contentDocument.documentElement.dataset.option`), 'B', 'the one being looked at stays');
   write(itemsFile, items('todo'));
   board.changed('data/items.json');
   await reached(`${KEPT}.then((kept) => kept === '${CART}')`, "a reopened task's prototype comes back");

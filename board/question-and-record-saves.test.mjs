@@ -154,7 +154,7 @@ test("an old ask's question moves to the ask's task beside one added meanwhile",
 test('two prototypes recorded at once both stay, and one topic is recorded once', async (t) => {
   onHome(t);
   const file = site('orch', 'data', 'prototypes.json');
-  const add = (topic) => () => addPrototype(orch(), { topic, title: topic, takes: ['A:One'] }).then(() => 'added', (e) => e.message);
+  const add = (topic) => () => addPrototype(orch(), { topic, title: topic, options: ['A:One'] }).then(() => 'added', (e) => e.message);
   await atOnce(file, [add('one'), add('two')]);
   assert.deepEqual(read(file).prototypes.map((p) => p.topic).sort(), ['one', 'two']);
   const said = await atOnce(file, [add('three'), add('three')]);

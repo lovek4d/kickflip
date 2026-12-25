@@ -20,14 +20,14 @@ const NAMES = { A: 'Glass', B: 'Solid', C: 'A dock with a very long name that ha
 // What each viewer's board answers, by the first part of its URL's path: its one question and that question's draft, and
 // what the page saved. One of its own, so the save a closing tab sends reaches no later viewer.
 const boards = new Map();
-const pageOf = (template, takes) => {
+const pageOf = (template, options) => {
   const app = appLinks();
-  const data = { topic: 'pill', title: 'Pill', takes: takes.map((key) => ({ key, label: NAMES[key], src: `prototypes/pill/${key}.js`, file: `prototypes/pill/${key}.js` })) };
+  const data = { topic: 'pill', title: 'Pill', options: options.map((key) => ({ key, label: NAMES[key], src: `prototypes/pill/${key}.js`, file: `prototypes/pill/${key}.js` })) };
   return fs.readFileSync(new URL(`./public/${template}`, import.meta.url), 'utf8').replace('{{appStyles}}', app.appStyles).replace('{{appScripts}}', app.appScripts)
     .replace('{{prototypeTitle}}', 'Pill').replace('{{prototypeHeader}}', '<header class="top"><a class="back" href="./">Back</a></header>').replace('{{prototypeData}}', JSON.stringify(data));
 };
 // A dark design, B light: a long page of buttons, each counting its taps in the stage's title.
-const takeSource = (key) => `export const render = (stage) => {
+const optionSource = (key) => `export const render = (stage) => {
   stage.innerHTML = '<div style="padding:16px;background:${key === 'A' ? '#0d1420;color:#eaf0fa' : '#f4f5f2;color:#1c211d'}">' + Array.from({ length: 40 }, (_, i) => '<p><button type="button">Walk ' + i + '</button> along the river and back</p>').join('') + '</div>';
 };`;
 // Runs in every page before its own scripts. In the viewer, window.first says how the design's frame joined it: frames, how
@@ -68,7 +68,7 @@ before(async () => {
     const board = boards.get(id);
     const url = { pathname: rest, searchParams: asked.searchParams };
     const send = (type, body) => { res.setHeader('content-type', type); res.end(body); };
-    const takes = (url.searchParams.get('takes') || 'A').split('');
+    const options = (url.searchParams.get('options') || 'A').split('');
     if (req.method === 'POST') {
       let body = '';
       for await (const chunk of req) body += chunk;
@@ -87,10 +87,10 @@ before(async () => {
     }
     if (url.pathname === '/sheet.html') { send('text/html', sheetPage(url.searchParams)); return; }
     if (url.pathname === '/questions.html') { send('text/html', '<title>questions</title>'); return; }
-    if (url.pathname === '/prototype-pill.html') { send('text/html', pageOf('prototype.html', takes)); return; }
+    if (url.pathname === '/prototype-pill.html') { send('text/html', pageOf('prototype.html', options)); return; }
     if (url.pathname === '/prototype-pill.stage.html') { res.setHeader('content-security-policy', 'sandbox allow-scripts'); send('text/html', pageOf('prototype-stage.html', Object.keys(NAMES))); return; }
-    const take = /^\/prototypes\/pill\/(\w)\.js$/.exec(url.pathname)?.[1];
-    if (take) { res.setHeader('access-control-allow-origin', 'null'); send('text/javascript', takeSource(take)); return; }
+    const option = /^\/prototypes\/pill\/(\w)\.js$/.exec(url.pathname)?.[1];
+    if (option) { res.setHeader('access-control-allow-origin', 'null'); send('text/javascript', optionSource(option)); return; }
     const file = FOLDERS.map((dir) => path.join(dir, path.basename(url.pathname))).find((f) => fs.existsSync(f) && fs.statSync(f).isFile());
     if (!file) { res.writeHead(404).end(); return; }
     send({ '.js': 'text/javascript', '.css': 'text/css' }[path.extname(file)] || 'application/octet-stream', fs.readFileSync(file));
@@ -100,13 +100,13 @@ before(async () => {
 });
 after(() => { server.closeAllConnections(); server.close(); });
 
-const question = (takes, more = {}) => ({ id: 'q1', topic: 'item:w/A1', state: 'open', question: 'Which style?', answers: [], options: takes.split('').map((id) => ({ id, label: NAMES[id] })), ...more });
+const question = (options, more = {}) => ({ id: 'q1', topic: 'item:w/A1', state: 'open', question: 'Which style?', answers: [], options: options.split('').map((id) => ({ id, label: NAMES[id] })), ...more });
 
-// Runs fn with the viewer open on takes (a string of keys), framed in the reader sheet and touched on a phone, alone and
+// Runs fn with the viewer open on options (a string of keys), framed in the reader sheet and touched on a phone, alone and
 // clicked on a desktop. asks: whether its URL names the question. held: a promise the board's answer waits for.
-async function withViewer({ phone, takes, dark = false, more = {}, draft = null, asks = true, held = null, width = phone ? 390 : 1280, height = phone ? 844 : 800 }, fn) {
+async function withViewer({ phone, options, dark = false, more = {}, draft = null, asks = true, held = null, width = phone ? 390 : 1280, height = phone ? 844 : 800 }, fn) {
   const id = String(boards.size + 1);
-  const board = { question: question(takes, more), draft: draft && { id: 'q:q1', files: [], at: '2026-12-24T10:00:00.000Z', ...draft }, saves: [], posts: [], asked: 0, held, heard: (_sent) => {} };
+  const board = { question: question(options, more), draft: draft && { id: 'q:q1', files: [], at: '2026-12-24T10:00:00.000Z', ...draft }, saves: [], posts: [], asked: 0, held, heard: (_sent) => {} };
   boards.set(id, board);
   // The first save with these words, from now on.
   const saved = (words) => new Promise((ok) => { board.heard = (sent) => { if (sent.text === words) ok(sent); }; });
@@ -137,7 +137,7 @@ async function withViewer({ phone, takes, dark = false, more = {}, draft = null,
     await tab.cdp('Page.enable');
     await tab.cdp('Page.addScriptToEvaluateOnNewDocument', { source: FIRST_PAINT });
     const opened = loaded();
-    await tab.cdp('Page.navigate', { url: `${base}/${id}/${phone ? 'sheet' : 'prototype-pill'}.html?${asks ? 'q=q1&' : ''}takes=${takes}` });
+    await tab.cdp('Page.navigate', { url: `${base}/${id}/${phone ? 'sheet' : 'prototype-pill'}.html?${asks ? 'q=q1&' : ''}options=${options}` });
     await opened;
     // Shown with its design, and with its question here, unless the board's answer is held: the heart can be tapped, or
     // shows what was sent.
@@ -185,7 +185,7 @@ async function withViewer({ phone, takes, dark = false, more = {}, draft = null,
       fs.writeFileSync(path.join(shots, `${width}-${dark ? 'dark' : 'light'}-${name}.png`), Buffer.from(data, 'base64'));
     };
     await fn({ board, ev, at, tap, press, flick, middle, key, type, shot, size, settle, phone, width, height,
-      take: () => at('new URL(view.location.href).searchParams.get("variant")'),
+      option: () => at('new URL(view.location.href).searchParams.get("variant")'),
       on: (act) => at(`$('[data-ps="${act}"]').classList.contains('ps-on')`),
       noteOpen: () => at(`!$('.ps-note').hidden`),
       saved, seen,
@@ -199,17 +199,17 @@ async function withViewer({ phone, takes, dark = false, more = {}, draft = null,
 const LIKE = '[data-ps="like"]';
 const NOTE = '[data-ps="note"]';
 const BACK = '[data-ps="back"]';
-const letter = (k) => `[data-take="${k}"]`;
+const letter = (k) => `[data-option="${k}"]`;
 const inside = (box, { width, height }) => box.x >= 0 && box.y >= 0 && box.x + box.w <= width && box.y + box.h <= height;
 
 for (const phone of [true, false]) {
   const where = phone ? 'on a phone, in the reader sheet,' : 'on a desktop';
 
   test(`${where} the heart and the note stay on the design, and the check goes back with both saved and nothing sent`, { skip: !chromeInstalled }, async () => {
-    await withViewer({ phone, takes: 'ABC' }, async (v) => {
+    await withViewer({ phone, options: 'ABC' }, async (v) => {
       await v.shot('start');
       await v.tap(letter('B'));
-      assert.equal(await v.take(), 'B');
+      assert.equal(await v.option(), 'B');
       await v.tap(LIKE);
       assert.deepEqual([await v.on('like'), await v.on('note'), await v.noteOpen(), await v.left()], [true, false, false, null]);
       await v.tap(NOTE);
@@ -225,7 +225,7 @@ for (const phone of [true, false]) {
       assert.equal(await v.on('note'), false, 'an emptied note clears it');
       await v.type('Keep the streak');
       await v.tap(letter('C'));
-      assert.deepEqual([await v.take(), await v.on('like'), await v.at(`$('${letter('B')} .ps-liked') !== null`)], ['C', false, true], 'another take shows which is liked');
+      assert.deepEqual([await v.option(), await v.on('like'), await v.at(`$('${letter('B')} .ps-liked') !== null`)], ['C', false, true], 'another option shows which is liked');
       await v.shot('liked-another');
       const save = v.saved('Keep the streak');
       await v.goBack();
@@ -236,7 +236,7 @@ for (const phone of [true, false]) {
   });
 
   test(`${where} the pill drags by every part of it, which never taps it, and stays whole on the screen`, { skip: !chromeInstalled }, async () => {
-    await withViewer({ phone, takes: 'ABC', draft: { text: 'Kept', choice: 'A' } }, async (v) => {
+    await withViewer({ phone, options: 'ABC', draft: { text: 'Kept', choice: 'A' } }, async (v) => {
       const before = await v.ev('document.documentElement.scrollTop');
       let y = 0;
       for (const part of ['.ps-name', letter('B'), LIKE, NOTE, BACK]) {
@@ -247,11 +247,11 @@ for (const phone of [true, false]) {
         await v.press(from, { x: from.x + by.x, y: from.y + by.y });
         const is = await v.at(`box('.ps-pill')`);
         assert.ok(Math.abs(is.y - was.y - by.y) <= 1, `${part} moved the pill by ${is.y - was.y}, not ${by.y}`);
-        assert.deepEqual([await v.take(), await v.on('like'), await v.noteOpen(), await v.left()], ['A', true, false, null], `a drag from ${part} taps nothing`);
+        assert.deepEqual([await v.option(), await v.on('like'), await v.noteOpen(), await v.left()], ['A', true, false, null], `a drag from ${part} taps nothing`);
       }
       // A tap after a drag still taps.
       await v.tap(letter('B'));
-      assert.equal(await v.take(), 'B');
+      assert.equal(await v.option(), 'B');
       const high = v.phone ? 60 : 1;
       for (const corner of [{ x: 1, y: high }, { x: v.width - 1, y: high }, { x: v.width - 1, y: v.height - 1 }, { x: 1, y: v.height - 1 }]) {
         await v.press(await v.middle('.ps-name'), corner);
@@ -264,7 +264,7 @@ for (const phone of [true, false]) {
   });
 
   test(`${where} a moved pill keeps its place through a switch and a resize, and its note opens on the side with room`, { skip: !chromeInstalled }, async () => {
-    await withViewer({ phone, takes: 'ABC' }, async (v) => {
+    await withViewer({ phone, options: 'ABC' }, async (v) => {
       // At the bottom and in the top half, a name that wraps grows the pill upward from letters that stay.
       for (const y of [null, 200]) {
         const from = await v.middle('.ps-name');
@@ -299,7 +299,7 @@ for (const phone of [true, false]) {
 }
 
 test('on a desktop a drag whose first move is already past the pill, over the design, still moves it, and the design has the mouse after', { skip: !chromeInstalled }, async () => {
-  await withViewer({ phone: false, takes: 'ABC' }, async (v) => {
+  await withViewer({ phone: false, options: 'ABC' }, async (v) => {
     for (const [part, by] of /** @type {[string, number][]} */ ([['.ps-name', -400], [LIKE, 300]])) {
       const from = await v.middle(part);
       const was = await v.at(`box('.ps-pill')`);
@@ -313,20 +313,20 @@ test('on a desktop a drag whose first move is already past the pill, over the de
   });
 });
 
-for (const [takes, phone] of /** @type {[string, boolean][]} */ ([['A', true], ['AB', true], ['ABCDE', true], ['A', false], ['ABCDE', false]])) {
-  test(`${takes.length} version(s) at ${phone ? 390 : 1280}px, light and dark: whole on the screen, nothing cut, each target 44px or more`, { skip: !chromeInstalled }, async () => {
+for (const [options, phone] of /** @type {[string, boolean][]} */ ([['A', true], ['AB', true], ['ABCDE', true], ['A', false], ['ABCDE', false]])) {
+  test(`${options.length} option(s) at ${phone ? 390 : 1280}px, light and dark: whole on the screen, nothing cut, each target 44px or more`, { skip: !chromeInstalled }, async () => {
     for (const dark of [false, true]) {
-      await withViewer({ phone, takes, dark }, async (v) => {
-        const last = takes.at(-1);
-        if (takes.length > 1) await v.tap(letter(last));
+      await withViewer({ phone, options, dark }, async (v) => {
+        const last = options.at(-1);
+        if (options.length > 1) await v.tap(letter(last));
         await v.tap(LIKE);
-        await v.shot(`${takes.length}-versions`);
+        await v.shot(`${options.length}-options`);
         const got = await v.at(`({ pill: box('.ps-pill'), sideways: [...doc.querySelectorAll('.ps-pill, .ps-pill *')].filter((e) => e.clientWidth && e.scrollWidth > e.clientWidth + 1 && !e.matches('button, svg, svg *')).map((e) => e.className),
-          small: [...doc.querySelectorAll('.ps-pill button')].filter((b) => b.offsetWidth < 44 || b.offsetHeight < 44).length, acts: [...doc.querySelectorAll('.ps-pill button')].map((b) => b.dataset.take || b.dataset.ps),
+          small: [...doc.querySelectorAll('.ps-pill button')].filter((b) => b.offsetWidth < 44 || b.offsetHeight < 44).length, acts: [...doc.querySelectorAll('.ps-pill button')].map((b) => b.dataset.option || b.dataset.ps),
           page: doc.documentElement.scrollWidth - view.innerWidth })`);
         assert.ok(inside(got.pill, v), JSON.stringify(got.pill));
         assert.deepEqual([got.sideways, got.small, got.page], [[], 0, 0]);
-        assert.deepEqual(got.acts, [...(takes.length > 1 ? takes : ''), 'like', 'note', 'back']);
+        assert.deepEqual(got.acts, [...(options.length > 1 ? options : ''), 'like', 'note', 'back']);
         assert.equal(await v.on('like'), true);
       });
     }
@@ -339,7 +339,7 @@ const WHOLE = { offsetLeft: 0, offsetTop: 0, width: 390, height: 844 };
 const holds = (view, box) => box.x >= view.offsetLeft && box.y >= view.offsetTop && box.x + box.w <= view.offsetLeft + view.width && box.y + box.h <= view.offsetTop + view.height;
 
 test('the pill and the note stay above the keyboard, and in the part a zoom shows, whether or not the note is typed in, and the pill goes back after', { skip: !chromeInstalled }, async () => {
-  await withViewer({ phone: true, takes: 'AB' }, async (v) => {
+  await withViewer({ phone: true, options: 'AB' }, async (v) => {
     const rest = await v.at(`box('.ps-pill')`);
     await v.tap(NOTE);
     const keyboard = { ...WHOLE, height: 450 };
@@ -357,7 +357,7 @@ test('the pill and the note stay above the keyboard, and in the part a zoom show
 });
 
 test('in a frame larger than what shows of it, and scrolled, the pill is whole where the owner sees it, as it loads, scrolls and is dragged to each edge', { skip: !chromeInstalled }, async () => {
-  await withViewer({ phone: true, takes: 'AB' }, async (v) => {
+  await withViewer({ phone: true, options: 'AB' }, async (v) => {
     const cut = async () => v.ev(`(() => { const r = document.querySelector('.reader-body').getBoundingClientRect(); return { offsetLeft: r.left, offsetTop: r.top, width: r.width, height: Math.min(r.bottom, innerHeight) - r.top }; })()`);
     const whole = async (what) => { const [box, view] = [await v.at(`box('.ps-pill')`), await cut()]; assert.ok(holds(view, box), `${what}: ${JSON.stringify({ box, view })}`); };
     await v.ev(`document.querySelector('.reader-body').style.display = 'block'; document.querySelector('iframe').style.cssText = 'width:700px;height:1600px'; document.querySelector('iframe').contentWindow.location.reload(); 0`);
@@ -376,7 +376,7 @@ test('in a frame larger than what shows of it, and scrolled, the pill is whole w
 });
 
 test("the pill is in place while the sheet still slides in, and a swipe that moves the sheet moves the pill only with it", { skip: !chromeInstalled }, async () => {
-  await withViewer({ phone: true, takes: 'AB' }, async (v) => {
+  await withViewer({ phone: true, options: 'AB' }, async (v) => {
     const place = () => v.at(`$('.ps-pill').style.cssText`);
     const rest = await place();
     await v.ev(`document.querySelector('dialog').style.transform = 'translateY(500px)'; visualViewport.dispatchEvent(new Event('resize')); 0`);
@@ -386,7 +386,7 @@ test("the pill is in place while the sheet still slides in, and a swipe that mov
 
 for (const phone of [true, false]) {
   test(`${phone ? 'in the reader sheet' : 'alone in the tab'} the pill and the ✕ paint before the design's frame joins the page${phone ? ', whole, with nothing fetched' : ''}`, { skip: !chromeInstalled }, async () => {
-    await withViewer({ phone, takes: 'AB', draft: { text: 'Kept', choice: 'B' } }, async (v) => {
+    await withViewer({ phone, options: 'AB', draft: { text: 'Kept', choice: 'B' } }, async (v) => {
       const first = await v.at('view.first');
       assert.ok(first.frames >= 1, `the frame joined ${first.frames} animation frames after the pill`);
       assert.match(first.pill, /data-ps="like"[\s\S]*data-ps="note"[\s\S]*data-ps="back"/);
@@ -402,7 +402,7 @@ for (const phone of [true, false]) {
 test("alone in the tab, with the board's answer held back, the pill and the design are there, nothing moves when it comes, and a tap before it writes nothing over the saved draft", { skip: !chromeInstalled }, async () => {
   let answer = () => {};
   const held = new Promise((ok) => { answer = () => ok(null); });
-  await withViewer({ phone: false, takes: 'AB', draft: { text: 'Kept', choice: 'B' }, held }, async (v) => {
+  await withViewer({ phone: false, options: 'AB', draft: { text: 'Kept', choice: 'B' }, held }, async (v) => {
     const places = () => v.at(`[...doc.querySelectorAll('.ps-pill, .ps-pill button, .ps-close')].map((e) => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; })`);
     const before = await places();
     await v.tap(LIKE);
@@ -416,14 +416,14 @@ test("alone in the tab, with the board's answer held back, the pill and the desi
 });
 
 test('coming back to the design, the pill holds the like and the note the question has', { skip: !chromeInstalled }, async () => {
-  await withViewer({ phone: true, takes: 'AB', draft: { text: 'Kept', choice: 'A' } }, async (v) => {
+  await withViewer({ phone: true, options: 'AB', draft: { text: 'Kept', choice: 'A' } }, async (v) => {
     assert.deepEqual([await v.on('like'), await v.on('note'), await v.at(`$('.ps-text').value`)], [true, true, 'Kept']);
   });
 });
 
 test('on an answered question the pill only looks, and the check goes back', { skip: !chromeInstalled }, async () => {
   const more = { state: 'answered', answers: [{ ts: '2026-12-24T09:00:00Z', choice: 'B', note: 'Sent words' }] };
-  await withViewer({ phone: true, takes: 'AB', more }, async (v) => {
+  await withViewer({ phone: true, options: 'AB', more }, async (v) => {
     await v.shot('answered');
     await v.tap(LIKE);
     assert.equal(await v.on('like'), false);
@@ -435,14 +435,14 @@ test('on an answered question the pill only looks, and the check goes back', { s
   });
 });
 
-test('a shown prototype, one version with no question, has no pill', { skip: !chromeInstalled }, async () => {
-  await withViewer({ phone: false, takes: 'A', asks: false }, async (v) => {
+test('a shown prototype, one option with no question, has no pill', { skip: !chromeInstalled }, async () => {
+  await withViewer({ phone: false, options: 'A', asks: false }, async (v) => {
     assert.equal(await v.at(`view.getComputedStyle($('.ps-pill')).display`), 'none');
   });
 });
 
 test('the keyboard reaches every control: Space and Enter press it and keep it in focus, arrows switch, Escape closes the note onto the pencil', { skip: !chromeInstalled }, async () => {
-  await withViewer({ phone: false, takes: 'AB' }, async (v) => {
+  await withViewer({ phone: false, options: 'AB' }, async (v) => {
     const focused = () => v.at('doc.activeElement.dataset.ps || doc.activeElement.className');
     await v.at(`$('${LIKE}').focus()`);
     await v.key('Enter', 13);
@@ -454,21 +454,21 @@ test('the keyboard reaches every control: Space and Enter press it and keep it i
     await v.key(' ', 32);
     assert.deepEqual([await v.noteOpen(), await focused()], [true, 'ps-text']);
     await v.key('ArrowRight', 39);
-    assert.equal(await v.take(), 'A', 'an arrow in the note moves its cursor');
+    assert.equal(await v.option(), 'A', 'an arrow in the note moves its cursor');
     await v.key('Escape', 27);
     assert.deepEqual([await v.noteOpen(), await focused()], [false, 'note']);
     await v.key('ArrowRight', 39);
-    assert.equal(await v.take(), 'B');
+    assert.equal(await v.option(), 'B');
   });
 });
 
 test("the design's own taps and scrolls outside the pill still work, a swipe on it switches, and a tap on it closes the note", { skip: !chromeInstalled }, async () => {
-  await withViewer({ phone: false, takes: 'AB' }, async (v) => {
+  await withViewer({ phone: false, options: 'AB' }, async (v) => {
     await v.tap(NOTE);
     await v.press({ x: 640, y: 300 });
     await v.seen(`$('.ps-note').hidden`, 'the note closed');
   });
-  await withViewer({ phone: true, takes: 'AB' }, async (v) => {
+  await withViewer({ phone: true, options: 'AB' }, async (v) => {
     await v.press({ x: 300, y: 300 }, { x: 150, y: 300 });
     await v.seen(`new URL(view.location.href).searchParams.get('variant') === 'B'`, 'the swipe switched');
     // The pill is in the way of nothing around it.

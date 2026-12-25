@@ -17,12 +17,12 @@ export const OWNER_WORDS = {
 const counted = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const reviewOne = (n, word) => `Review ${n === 1 ? word : counted(n, word)}`;
 
-// What open, a topic's open questions (domain.mjs ownerQuestion views), asks of the owner: the prototypes to look at, a
-// take per option other than today's design, then the other questions.
+// What open, a topic's open questions (domain.mjs ownerQuestion views), asks of the owner: the prototypes to look at, one
+// per option other than today's design, then the other questions.
 export function reviewWords(open) {
   const picks = open.filter((q) => PICK_URL.test(q.url || ''));
   const others = open.length - picks.length;
   if (!picks.length) return reviewOne(others, 'question');
-  const takes = picks.reduce((n, q) => n + Math.max(1, (q.options || []).filter((o) => !o.existing).length), 0);
-  return [reviewOne(takes, 'prototype'), others && counted(others, 'question')].filter(Boolean).join(', ');
+  const prototypes = picks.reduce((n, q) => n + Math.max(1, (q.options || []).filter((o) => !o.existing).length), 0);
+  return [reviewOne(prototypes,'prototype'), others && counted(others, 'question')].filter(Boolean).join(', ');
 }

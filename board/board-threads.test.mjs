@@ -142,9 +142,9 @@ test("thread appends a line to an item's thread", async () => {
   ]);
   assert.ok(!Number.isNaN(Date.parse(msgs[0].ts)));
   write(site('orch', 'public', 'prototype-x.html'), '<p>Hand-written</p>');
-  const links = ['prototype-x.html', 'prototype-x.html?q=some-id', 'prototype-x.html#take-A', 'prototype-x.html?q=some-id#take-A', 'http://example.com/prototype'];
+  const links = ['prototype-x.html', 'prototype-x.html?q=some-id', 'prototype-x.html#option-A', 'prototype-x.html?q=some-id#option-A', 'http://example.com/prototype'];
   for (const link of links) {
-    const r = await board('thread', 'w/A1', '--site', 'orch', '--text', 'Pick a take.', '--link', link);
+    const r = await board('thread', 'w/A1', '--site', 'orch', '--text', 'Pick an option.', '--link', link);
     assert.equal(r.code, 0, r.err);
   }
   assert.deepEqual(lines(site('orch', 'data', 'threads', 'w__A1.jsonl')).slice(msgs.length).map((m) => m.link), links);

@@ -27,7 +27,7 @@
 //                                docs/adr/2026-10-29-2005-one-app-for-the-whole-hub.md). /index.html redirects to /
 //   GET  /prototype-<topic>.html a topic recorded in data/prototypes.json is public/prototype.html with its record
 //                                filled in (prototypePage); /prototype.html itself is 404
-//   GET  /prototype-<topic>.stage.html a take-file topic's stage, public/prototype-stage.html filled in (prototypeStage),
+//   GET  /prototype-<topic>.stage.html a recorded topic's stage, public/prototype-stage.html filled in (prototypeStage),
 //                                which its viewer frames. It and every file of the site's own public/ carry the sandbox
 //                                header, a script there CORS for that opaque origin, and an HTML page there the
 //                                preview-frame.js script (docs/adr/2026-11-18-0523-previews-run-in-a-sandboxed-opaque-origin.md)
@@ -124,7 +124,7 @@
 //                                or files on a Todo card stages it, its open questions skipped
 //                                (questions.mjs stageImplement), and appends the message. Any other message moves no card
 //                                (docs/adr/2026-12-24-1410-a-message-never-moves-a-staged-or-ready-task.md)
-//                                An owner-answer with a note and no take resolves its question (questions.mjs
+//                                An owner-answer with a note and no pick resolves its question (questions.mjs
 //                                resolveNoteAnswers), a prototype's like any other.
 //                                owner-answers {answers: [owner-answer data]} is the questions sheet's Send, one answer
 //                                to a request, each carrying its sendId (docs/adr/2026-11-16-0500-each-answered-question-shows-at-once-as-sending.md): one owner-answer

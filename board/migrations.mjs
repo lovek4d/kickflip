@@ -26,6 +26,7 @@ import { storeStarts } from './go-ahead-migration.mjs';
 import { runningLand } from './land-marker.mjs';
 import { waitsToLand } from './land-records.mjs';
 import { moveLand } from './land-state.mjs';
+import { takesToOptions } from './prototype-options-migration.mjs';
 import { builderFiles } from './runs.mjs';
 import { fillInRuns } from './run-figures.mjs';
 import { tell } from './run-notes.mjs';
@@ -89,6 +90,7 @@ export const MIGRATIONS = [
   LANDING,
   // After those that change a card's phase, which it reads.
   { id: 'go-aheads', scope: 'board', run: ({ site }) => storeStarts(site) },
+  { id: 'prototype-options', scope: 'board', run: ({ site }) => takesToOptions(site) },
 ];
 
 // [Landing shows on every board on a Git repo](../docs/adr/2026-12-25-0602-landing-shows-on-every-board-on-a-git-repo.md)

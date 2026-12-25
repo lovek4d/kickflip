@@ -16,7 +16,7 @@ import { routeRecord } from '../hub/routes.mjs';
 // - events, owner, index: threadsOf passes index, which threadOf reads its events and the owner's questions through:
 //   the events of the card and of its asks (byKey, asks) in log order with their replies, its topic's answers, its
 //   script events, and the edits of its events; and of its topic's questions the fields threadOf reads (questionKey),
-//   as their other fields (a take's preview, an option's description) are most of owner.json.
+//   as their other fields (an option's diagram and description) are most of owner.json.
 // - delivered, messages: each of those events' stamp and record, delivered.since, and whether messages.since is.
 // - cards: every card's ref, since a line may name any card; hashed once per build, so each thread's key holds the
 //   SHA-256 of their text and not the text.

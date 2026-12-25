@@ -202,7 +202,7 @@ export const THREAD_COMMANDS = {
     args: [KEY],
     flags: {
       kind: value('grill, prototype, visual or reader', { required: true, value: 'grill|prototype|visual|reader' }),
-      file: path("the brief's draft: what is settled, what is open, what the round should cover and the files that matter; for a reader, the job and what its report holds", { required: true, value: '<draft.md>', more: "The round's cover is its questions, takes, page or report." }),
+      file: path("the brief's draft: what is settled, what is open, what the round should cover and the files that matter; for a reader, the job and what its report holds", { required: true, value: '<draft.md>', more: "The round's cover is its questions, options, page or report." }),
       model: value('for a reader, sonnet or opus; opus when left out', { value: 'sonnet|opus' }),
       skills: value('for a reader, the skills it runs for the job, "<name>,<name>", each one of this board\'s', { value: '<name>,<name>' }),
     },

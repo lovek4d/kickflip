@@ -1,5 +1,5 @@
 // Questions and notes: a card's questions to the owner (owner.json), posted as they are added, their gates, answers and
-// resolution, the prototype takes they point at, the card's notes file, and the
+// resolution, the prototypes they point at, the card's notes file, and the
 // planner work around them: staging, discussing, briefs and grill rounds. Written through files.mjs
 // (docs/adr/2026-11-17-1137-cards-questions-asks-and-settings-leave-store-mjs.md).
 import fs from 'node:fs/promises';
@@ -51,7 +51,7 @@ export async function pageServed(site, link, name) {
 // A question file holds one question or an array of them; all are checked before any is added, and they post at once,
 // whatever runs on their card (docs/adr/2026-12-09-0057-a-question-posts-when-it-is-added.md). renderCheck(site, topic)
 // runs for each recorded prototype the questions link, and throws to refuse them, so a prototype question posts only
-// once every take renders (docs/adr/2026-11-07-0900-a-prototype-question-publishes-only-when-every-take-renders.md).
+// once each option renders (docs/adr/2026-11-07-0900-a-prototype-question-publishes-only-when-every-take-renders.md).
 export async function addQuestions(site, input, renderCheck = async () => {}) {
   const questions = await checkQuestions(site, input, renderCheck);
   // asked_by is the actor adding the question (actor.mjs), never a field of the question's JSON (checkQuestions refuses one).
@@ -759,7 +759,7 @@ export async function moveQuestions(site, ids, to, block = []) {
 }
 
 // docs/adr/2026-11-02-1607-a-pick-with-no-note-settles-a-prototype-round.md
-// Each owner answer with a note and no take resolves its question, noting "Answered with a note", in one write.
+// Each owner answer with a note and no pick resolves its question, noting "Answered with a note", in one write.
 export async function resolveNoteAnswers(site, answers) {
   const ids = answers.filter(({ choice, note }) => !choice && String(note || '').trim()).map((a) => a.id);
   await resolveAsked(site, (asked) => asked.filter((q) => ids.includes(q.id)).map((q) => q.id), 'Answered with a note');

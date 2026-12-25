@@ -228,17 +228,17 @@ export async function ticketCli(t) {
   return { saveBoardSettings, main, out, err, world, linear, gh, ghAnswers, cli, item };
 }
 
-export const takePath = (topic, key) => site('orch', 'public', 'prototypes', topic, `${key}.js`);
-export async function recordPrototype(topic = 'site', takes = ['A:Keep', 'B:Drop'], files = true) {
-  const r = await board('prototype', 'add', topic, '--site', 'orch', '--title', 'Site', ...takes.flatMap((t) => ['--take', t]));
+export const optionPath = (topic, key) => site('orch', 'public', 'prototypes', topic, `${key}.js`);
+export async function recordPrototype(topic = 'site', options = ['A:Keep', 'B:Drop'], files = true) {
+  const r = await board('prototype', 'add', topic, '--site', 'orch', '--title', 'Site', ...options.flatMap((o) => ['--option', o]));
   assert.equal(r.code, 0, r.err);
-  if (files) for (const t of takes) write(takePath(topic, t[0]), 'export function render(stage) {}');
+  if (files) for (const o of options) write(optionPath(topic, o[0]), 'export function render(stage) {}');
 }
 export const addPrototypeQuestion = (url = 'prototype-site.html?q=q1', extra = {}) => {
   write(path.join(home, 'q.json'), question('q1', { url, ...extra }));
   return board('question', 'add', '--site', 'orch', '--file', path.join(home, 'q.json'));
 };
-const confirmFor = (id, take = 'A') => ({ id: `${id}-confirm`, question: 'Is this it?', url: `prototype-site.html?q=${id}-confirm`, options: [{ id: take, label: 'Keep' }], round: 1, confirm_of: id });
+const confirmFor = (id, picked = 'A') => ({ id: `${id}-confirm`, question: 'Is this it?', url: `prototype-site.html?q=${id}-confirm`, options: [{ id: picked, label: 'Keep' }], round: 1, confirm_of: id });
 export function addConfirm(id, answered) {
   const file = site('orch', 'data', 'owner.json');
   const owner = read(file);

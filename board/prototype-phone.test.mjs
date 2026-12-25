@@ -25,8 +25,8 @@ test('every input, select and textarea in the stage is 16px', () => {
 });
 
 // Loads the real prototype viewer or stage at 390px in headless Chrome (an iframe, since a headless window is never narrower than 500px)
-// with one made-up take, and reports where its panels landed.
-const TAKE = `
+// with one made-up option, and reports where its panels landed.
+const OPTION = `
 export const render = (stage) => {
   stage.innerHTML = '<style>'
     + '.g { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .f { display: flex; flex-wrap: nowrap; gap: 8px; }'
@@ -35,10 +35,10 @@ export const render = (stage) => {
     + '<div class="f"><div class="p" id="f1" style="flex:1"></div><div class="p" id="f2" style="flex:1"></div></div>'
     + '<div><div class="mock" id="mock"></div></div>';
 };`;
-// The probe runs once the page has loaded and a frame has painted; a stage page also waits for its first take to
-// draw (PrototypeKit.drawn), which the viewer, whose take is in its frame, never resolves.
-const whenDrawn = (awaitTake) => `addEventListener('load', async () => {
-  ${awaitTake ? 'await PrototypeKit.drawn;' : ''}
+// The probe runs once the page has loaded and a frame has painted; a stage page also waits for its first option to
+// draw (PrototypeKit.drawn), which the viewer, whose option is in its frame, never resolves.
+const whenDrawn = (awaitOption) => `addEventListener('load', async () => {
+  ${awaitOption ? 'await PrototypeKit.drawn;' : ''}
   await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));`;
 const PROBE = `<script>${whenDrawn(true)}
   const box = (id) => document.getElementById(id).getBoundingClientRect();
@@ -52,7 +52,7 @@ const PROBE = `<script>${whenDrawn(true)}
 // slot and probe before </body>, and loads it at 390px in headless Chrome; → what the probe posted, parsed.
 async function phoneProbe({ template, header = '', probe }) {
   const pub = fileURLToPath(new URL('./public/', import.meta.url));
-  const data = { topic: 't', title: 't', takes: [{ key: 'A', label: 'A', src: 'prototypes/t/A.js', file: 'prototypes/t/A.js' }] };
+  const data = { topic: 't', title: 't', options: [{ key: 'A', label: 'A', src: 'prototypes/t/A.js', file: 'prototypes/t/A.js' }] };
   const app = appLinks();
   const page = fs.readFileSync(`${pub}${template}`, 'utf8').replace('{{appStyles}}', app.appStyles).replace('{{appScripts}}', app.appScripts)
     .replace('{{prototypeTitle}}', 't').replace('{{prototypeHeader}}', header)
@@ -61,7 +61,7 @@ async function phoneProbe({ template, header = '', probe }) {
     const p = new URL(req.url, 'http://x').pathname;
     if (p === '/frame.html') return res.setHeader('content-type', 'text/html'), res.end('<body><iframe style="width:390px;height:800px;border:0" src="/page.html"></iframe><script>addEventListener("message", (e) => { const d = document.createElement("pre"); d.id = "probe"; d.textContent = e.data; document.body.append(d); })</script>');
     if (p === '/page.html') return res.setHeader('content-type', 'text/html'), res.end(page);
-    if (p === '/prototypes/t/A.js') return res.setHeader('content-type', 'text/javascript'), res.end(TAKE);
+    if (p === '/prototypes/t/A.js') return res.setHeader('content-type', 'text/javascript'), res.end(OPTION);
     const file = path.join(pub, p);
     if (!file.startsWith(pub) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) return res.writeHead(404).end();
     res.setHeader('content-type', { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html' }[path.extname(file)] || 'application/octet-stream');
@@ -73,7 +73,7 @@ async function phoneProbe({ template, header = '', probe }) {
   } finally { server.close(); }
 }
 
-test('at phone width a take that pairs panels with grid or a non-wrapping flex row stacks them, and a 720px mock scrolls in its box without cutting the page off', { skip: !chromeInstalled }, async () => {
+test('at phone width an option that pairs panels with grid or a non-wrapping flex row stacks them, and a 720px mock scrolls in its box without cutting the page off', { skip: !chromeInstalled }, async () => {
   const got = await phoneProbe({ template: 'prototype-stage.html', probe: PROBE });
   assert.equal(got.gridStacked, true, 'the grid pair stacks');
   assert.equal(got.flexStacked, true, 'the non-wrapping flex pair stacks');

@@ -7,7 +7,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { ChromeStartError, startChrome } from '../shared/chrome.mjs';
 import { sharedChrome } from '../shared/test-helpers.mjs';
-import { boardWith, home, site, write, read, run, question, takePath, recordPrototype } from './board-fixture.mjs';
+import { boardWith, home, site, write, read, run, question, optionPath, recordPrototype } from './board-fixture.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
 const CHROME = process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
@@ -16,7 +16,7 @@ const skip = !fs.existsSync(CHROME) && 'no Chrome';
 const chrome = sharedChrome();
 const checkEnv = (env = {}) => ({ KICKFLIP_RENDER_CHECK: 'on', ...(skip ? {} : { KICKFLIP_RENDER_CHROME_PORT: chrome.port }), ...env });
 const add = async (options, env = {}) => {
-  write(path.join(home, 'q.json'), question('q1', { url: 'prototype-site.html?q=q1', options: options.map((id) => ({ id, label: `Take ${id}` })) }));
+  write(path.join(home, 'q.json'), question('q1', { url: 'prototype-site.html?q=q1', options: options.map((id) => ({ id, label: `Option ${id}` })) }));
   return await boardWith(['question', 'add', '--site', 'orch', '--file', path.join(home, 'q.json')], checkEnv(env));
 };
 
@@ -42,64 +42,64 @@ test('a Chrome that fails to start twice is refused as a ChromeStartError, which
   assert.equal(launches, 2);
 });
 
-// #353's round-1 takes drew the board's real threads, which the prototype page did not load.
+// #353's round-1 options drew the board's real threads, which the prototype page did not load.
 const THREADS = `export function render(stage, kit) { stage.innerHTML = BoardUI.threadMessages([{ ts: new Date().toISOString(), who: 'claude', kind: 'status', text: 'Reading' }], {}); }`;
 
-test('a prototype question publishes when every take renders, threads included', { skip }, async () => {
+test('a prototype question publishes when every option renders, threads included', { skip }, async () => {
   await recordPrototype('site', ['A:Plain', 'B:Threads'], false);
-  write(takePath('site', 'A'), 'export function render(stage, kit) { stage.innerHTML = `<p>${kit.esc("hello")}</p>`; }');
-  write(takePath('site', 'B'), THREADS);
+  write(optionPath('site', 'A'), 'export function render(stage, kit) { stage.innerHTML = `<p>${kit.esc("hello")}</p>`; }');
+  write(optionPath('site', 'B'), THREADS);
   const r = await add(['A', 'B']);
   assert.equal(r.code, 0, r.err);
   assert.equal(read(site('orch', 'data', 'owner.json')).items.length, 1);
 });
 
-test('a prototype question is refused, naming each take that throws, logs an error or draws nothing', { skip }, async () => {
+test('a prototype question is refused, naming each option that throws, logs an error or draws nothing', { skip }, async () => {
   await recordPrototype('site', ['A:Fine', 'B:Throws', 'C:Logs', 'D:Empty', 'E:Rejects'], false);
-  write(takePath('site', 'A'), 'export function render(stage) { stage.innerHTML = "<p>ok</p>"; }');
-  write(takePath('site', 'B'), 'export function render() { null.missing; }');
-  write(takePath('site', 'C'), 'export function render(stage) { stage.innerHTML = "<p>ok</p>"; console.error("late boom"); }');
-  write(takePath('site', 'D'), 'export function render() {}');
-  write(takePath('site', 'E'), 'export async function render(stage) { stage.innerHTML = "<p>ok</p>"; Promise.reject(new Error("unhandled boom")); }');
+  write(optionPath('site', 'A'), 'export function render(stage) { stage.innerHTML = "<p>ok</p>"; }');
+  write(optionPath('site', 'B'), 'export function render() { null.missing; }');
+  write(optionPath('site', 'C'), 'export function render(stage) { stage.innerHTML = "<p>ok</p>"; console.error("late boom"); }');
+  write(optionPath('site', 'D'), 'export function render() {}');
+  write(optionPath('site', 'E'), 'export async function render(stage) { stage.innerHTML = "<p>ok</p>"; Promise.reject(new Error("unhandled boom")); }');
   const r = await add(['A', 'B', 'C', 'D', 'E']);
   assert.equal(r.code, 1);
-  for (const want of ['take B at 390px: ', 'take B at 1280px: ', 'take C at 390px: console error: late boom', 'take D at 1280px: renders an empty stage', 'take E at 390px: ']) {
+  for (const want of ['option B at 390px: ', 'option B at 1280px: ', 'option C at 390px: console error: late boom', 'option D at 1280px: renders an empty stage', 'option E at 390px: ']) {
     assert.ok(r.err.includes(want), `${want} in ${r.err}`);
   }
-  assert.ok(!/take A /.test(r.err), r.err);
+  assert.ok(!/option A /.test(r.err), r.err);
   assert.equal(fs.existsSync(site('orch', 'data', 'owner.json')) ? read(site('orch', 'data', 'owner.json')).items.length : 0, 0);
 });
 
 // docs/adr/2026-11-18-0523-previews-run-in-a-sandboxed-opaque-origin.md
-test("the check loads each take in the sandboxed stage, so a take that reads the board's storage is refused", { skip }, async () => {
+test("the check loads each option in the sandboxed stage, so an option that reads the board's storage is refused", { skip }, async () => {
   await recordPrototype('site', ['A:Opaque', 'B:Storage'], false);
-  write(takePath('site', 'A'), 'export function render(stage) { if (self.origin !== "null") throw new Error("on the board origin"); stage.innerHTML = "<p>opaque</p>"; }');
-  write(takePath('site', 'B'), 'export function render(stage) { stage.innerHTML = `<p>${localStorage.getItem("qdraft:x")}</p>`; }');
+  write(optionPath('site', 'A'), 'export function render(stage) { if (self.origin !== "null") throw new Error("on the board origin"); stage.innerHTML = "<p>opaque</p>"; }');
+  write(optionPath('site', 'B'), 'export function render(stage) { stage.innerHTML = `<p>${localStorage.getItem("qdraft:x")}</p>`; }');
   const r = await add(['A', 'B']);
   assert.equal(r.code, 1);
-  assert.match(r.err, /take B at 390px: .*localStorage/);
-  assert.ok(!/take A /.test(r.err), r.err);
+  assert.match(r.err, /option B at 390px: .*localStorage/);
+  assert.ok(!/option A /.test(r.err), r.err);
 });
 
 // docs/adr/2026-11-12-0300-a-prototype-stage-shows-what-the-board-hides-by-width.md
 // T-90's round 3 drew inside a box the board's CSS hid from 900px, so it was blank on a desktop.
-test('a take whose box is hidden at one width is refused naming its class; the stage shows the key hint and the board pane at both', { skip }, async () => {
+test('an option whose box is hidden at one width is refused naming its class; the stage shows the key hint and the board pane at both', { skip }, async () => {
   await recordPrototype('site', ['A:Hint', 'B:Pane', 'C:Hidden'], false);
-  write(takePath('site', 'A'), 'export function render(stage) { stage.innerHTML = `<p><span class="key-hint">⌘K</span></p>`; }');
-  write(takePath('site', 'B'), 'export function render(stage) { stage.innerHTML = `<aside class="board-pane"><p>pane</p></aside>`; }');
-  write(takePath('site', 'C'), 'export function render(stage) { stage.innerHTML = `<style>@media (min-width: 900px) { .gone { display: none; } }</style><p class="gone">x</p><p class="kept">y</p>`; }');
+  write(optionPath('site', 'A'), 'export function render(stage) { stage.innerHTML = `<p><span class="key-hint">⌘K</span></p>`; }');
+  write(optionPath('site', 'B'), 'export function render(stage) { stage.innerHTML = `<aside class="board-pane"><p>pane</p></aside>`; }');
+  write(optionPath('site', 'C'), 'export function render(stage) { stage.innerHTML = `<style>@media (min-width: 900px) { .gone { display: none; } }</style><p class="gone">x</p><p class="kept">y</p>`; }');
   const r = await add(['A', 'B', 'C']);
   assert.equal(r.code, 1);
-  assert.ok(r.err.includes('take C: .gone is hidden at 1280px and shown at 390px'), r.err);
-  assert.ok(!/take [AB]/.test(r.err), r.err);
+  assert.ok(r.err.includes('option C: .gone is hidden at 1280px and shown at 390px'), r.err);
+  assert.ok(!/option [AB]/.test(r.err), r.err);
   assert.ok(!r.err.includes('.kept'), r.err);
 });
 
-// The hub serves these under /_hub/; the check serves the same files, so a take that draws the kit's sidebar or hub header passes.
-test('a prototype question publishes when a take draws the sidebar and one draws the hub with its header', { skip }, async () => {
+// The hub serves these under /_hub/; the check serves the same files, so an option that draws the kit's sidebar or hub header passes.
+test('a prototype question publishes when an option draws the sidebar and one draws the hub with its header', { skip }, async () => {
   await recordPrototype('site', ['A:Sidebar', 'B:Hub'], false);
-  write(takePath('site', 'A'), 'export function render(stage, kit) { stage.innerHTML = kit.sidebar(); }');
-  write(takePath('site', 'B'), 'export function render(stage, kit) { stage.innerHTML = kit.hub(); }');
+  write(optionPath('site', 'A'), 'export function render(stage, kit) { stage.innerHTML = kit.sidebar(); }');
+  write(optionPath('site', 'B'), 'export function render(stage, kit) { stage.innerHTML = kit.hub(); }');
   const r = await add(['A', 'B']);
   assert.equal(r.code, 0, r.err);
   assert.equal(read(site('orch', 'data', 'owner.json')).items.length, 1);

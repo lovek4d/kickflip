@@ -1,12 +1,12 @@
-// What a prototype's take files get, on the stage board/server.mjs serves from prototype-stage.html for each topic recorded
+// What a prototype's option files get, on the stage board/server.mjs serves from prototype-stage.html for each topic recorded
 // with board.mjs prototype add (docs/adr/2026-11-01-1448-the-board-serves-every-prototype-from-one-template.md). The
 // viewer, prototype.html, frames the stage, which runs in an opaque origin of its own (a sandbox header, no
-// allow-same-origin: docs/adr/2026-11-18-0523-previews-run-in-a-sandboxed-opaque-origin.md), so a take reads and sends
-// nothing as the board: no cookies, no localStorage, no same-origin fetch, no reach into the page around it. A take file,
+// allow-same-origin: docs/adr/2026-11-18-0523-previews-run-in-a-sandboxed-opaque-origin.md), so an option reads and sends
+// nothing as the board: no cookies, no localStorage, no same-origin fetch, no reach into the page around it. Its file,
 // public/prototypes/<topic>/<KEY>.js, is a module:
 //   export function render(stage, kit) { stage.innerHTML = kit.hub(); return () => {…} }   // the cleanup is optional
-// A take draws any board class at any width: prototype-stage.html undoes the board's width-gated hides in the stage (.board-pane, .key-hint).
-// render runs on every switch to that take with a fresh, empty stage; it may be async. The stage contains its layout
+// An option draws any board class at any width: prototype-stage.html undoes the board's width-gated hides in the stage (.board-pane, .key-hint).
+// render runs on every switch to that option with a fresh, empty stage; it may be async. The stage contains its layout
 // and paint, and the stage is a frame, so nothing in it, position: fixed included, can cover the viewer's bar or its ✕.
 //   kit.sidebar(data?, {here, switching, device, head, height})  ui-sidebar.js sidebar() as an open drawer card in the
 //                                       page's flow, rail width from 900px; head shows its Kickflip header
@@ -19,9 +19,9 @@
 //   kit.fake                            made-up data: at(ms), sites(), usage({claude, codex}), sidebar(), hub(), items()
 //   kit.esc                             HTML escaping
 // The stage loads every script app.html does, in its order, so BoardUI and HubUI, every real renderer included, are globals too. A link in the stage never navigates and a form never
-// submits: each toasts unless the take's own handler shows a toast. Listeners a take adds to document or window,
+// submits: each toasts unless the option's own handler shows a toast. Listeners an option adds to document or window,
 // and its timers, end on the next switch. Interactions must work on a tap: a phone has no hover.
-// At phone width (under 600px) the page caps every box in the stage to the stage's width and stacks a take's side-by-side
+// At phone width (under 600px) the page caps every box in the stage to the stage's width and stacks an option's side-by-side
 // panels in one column, whether they sit in a grid, a flex row (wrapping or not) or inline-block (phoneFit below).
 // A frame laid out wider than the phone (a 720px or desktop mock) keeps its own layout and scrolls sideways in its box.
 // Fields in the stage are 16px, so iOS Safari doesn't zoom when one gets focus.
@@ -30,14 +30,14 @@
   const wait = globalThis.setTimeout.bind(globalThis);
   const unwait = globalThis.clearTimeout.bind(globalThis);
 
-  // Phone width: the page caps the take's boxes to the stage (prototype.html). Panels the take puts side by side get
-  // data-stack, which CSS stacks in one column, and a frame the take gives a width of 600px or more (a 720px or desktop
+  // Phone width: the page caps the option's boxes to the stage (prototype.html). Panels the option puts side by side get
+  // data-stack, which CSS stacks in one column, and a frame the option gives a width of 600px or more (a 720px or desktop
   // mock) gets data-wide, with its parent data-scroll, so the frame keeps its layout and scrolls sideways in its box.
   const PHONE = '(max-width: 599px)';
   const WIDE = 600;
   const px = (v) => (/^[\d.]+px$/.test(v) ? parseFloat(v) : 0);
   const rulesOf = (list) => [...list].flatMap((r) => (r.selectorText ? [r] : r.cssRules && !(r.media && !matchMedia(r.media.mediaText).matches) ? rulesOf(r.cssRules) : []));
-  // The rules that give a box WIDE or more: the take's own and the stage's. The app's stylesheets are never read: linked,
+  // The rules that give a box WIDE or more: the option's own and the stage's. The app's stylesheets are never read: linked,
   // they are another origin's, and written into a kept prototype's page (ui-prototype.js) they carry data-app.
   const isWide = (r) => Math.max(px(r.style.width), px(r.style.minWidth)) >= WIDE;
   const styleRules = () => [...document.styleSheets].flatMap((sheet) => {
@@ -151,7 +151,7 @@
     toast.t = wait(() => { el.hidden = true; }, 2600);
   }
 
-  // What a take leaves behind: listeners on document and window, and timers, recorded while it shows.
+  // What an option leaves behind: listeners on document and window, and timers, recorded while it shows.
   const ends = [];
   let live = false;
   const nativeAdd = EventTarget.prototype.addEventListener;
@@ -171,12 +171,12 @@
   const on = (target, type, fn, opts) => { nativeAdd.call(target, type, fn, opts); ends.push(() => nativeRemove.call(target, type, fn, opts)); };
 
   const kit = { sidebar, hub, cards, sheet, toast, on, fake, esc };
-  // Resolves once the first take has drawn, or failed to: the render check reads the stage then (render-check.mjs).
+  // Resolves once the first option has drawn, or failed to: the render check reads the stage then (render-check.mjs).
   let firstDrawn;
   const drawn = new Promise((resolve) => { firstDrawn = resolve; });
 
   // [element, place] for each element in stage, its place the tag and class of it and each ancestor up to the stage, with
-  // a count telling apart boxes that share one, so a take drawn again finds the same box.
+  // a count telling apart boxes that share one, so an option drawn again finds the same box.
   function placesIn(stage) {
     const seen = new Map();
     return [...stage.querySelectorAll('*')].map((el) => {
@@ -194,7 +194,7 @@
   const afterPaint = (fn) => requestAnimationFrame(() => wait(fn));
 
   // The viewer (prototype.html): the switcher's pill over the stage's frame, which joins the page once the pill has
-  // painted, loads at the take shown by then and is sent each switch after, {kickflip: 'prototype', take}. The stage sends back the ←/→ keys and
+  // painted, loads at the option shown by then and is sent each switch after, {kickflip: 'prototype', option}. The stage sends back the ←/→ keys and
   // swipes made in it, {kickflip: 'prototype-step', step}, which switch as the viewer's own do, and a pull down at its top,
   // {kickflip: 'pull'} (pull-relay.js), which the viewer passes on to the sheet framing it. The page's dark-mode pick
   // goes in the frame's URL, since the stage can't read the board's localStorage.
@@ -205,18 +205,18 @@
     frame.title = data.title;
     frame.setAttribute('sandbox', 'allow-scripts');
     let at = null;
-    const post = () => frame.contentWindow?.postMessage({ kickflip: 'prototype', take: at }, '*');
+    const post = () => frame.contentWindow?.postMessage({ kickflip: 'prototype', option: at }, '*');
     nativeAdd.call(frame, 'load', post);
     let sw = null;
     nativeAdd.call(window, 'message', (e) => {
       if (e.source === frame.contentWindow && e.data?.kickflip === 'pull' && parent !== window) { parent.postMessage(e.data, '*'); return; }
       if (e.source !== frame.contentWindow || e.data?.kickflip !== 'prototype-step' || ![1, -1].includes(e.data.step)) return;
-      sw?.go(PrototypeSwitcher.takeAt(sw.takes, sw.take, e.data.step));
+      sw?.go(PrototypeSwitcher.optionAt(sw.prototypeOptions, sw.prototypeOption, e.data.step));
     });
-    const takes = Object.fromEntries(data.takes.map((t) => [t.key, t.label]));
-    sw = PrototypeSwitcher.mount({ takes, initial: data.takes[0].key, render(take) {
-      at = take;
-      document.documentElement.dataset.take = take;
+    const prototypeOptions = Object.fromEntries(data.options.map((o) => [o.key, o.label]));
+    sw = PrototypeSwitcher.mount({ prototypeOptions, initial: data.options[0].key, render(key) {
+      at = key;
+      document.documentElement.dataset.option = key;
       if (frame.isConnected) post();
     } });
     afterPaint(() => {
@@ -232,15 +232,15 @@
     return sw;
   }
 
-  // The stage (prototype-stage.html): draws the take data names, a kept prototype's (ui-prototype.js), or the URL's, then
-  // each take the viewer framing it sends.
+  // The stage (prototype-stage.html): draws the option data names, a kept prototype's (ui-prototype.js), or the URL's, then
+  // each option the viewer framing it sends.
   function stage(data) {
-    const keys = data.takes.map((t) => t.key);
+    const keys = data.options.map((o) => o.key);
     let cleanup = null;
     let shown = 0;
     let current = null;
 
-    // In capture, so no handler of the take's sees a link or form go anywhere.
+    // In capture, so no handler of the option's sees a link or form go anywhere.
     const inStage = (e, sel) => e.target.closest?.(`#stage ${sel}`);
     let pending = null;
     nativeAdd.call(document, 'click', (e) => {
@@ -266,8 +266,8 @@
       try { cleanup?.(); } catch (err) { console.error(err); }
       cleanup = null;
       ends.splice(0).forEach((end) => end());
-      // A switch keeps the page where it is: the new stage holds the old one's height until the take has drawn, and
-      // each box scrolled inside the take scrolls where it was once the new take has drawn the same box.
+      // A switch keeps the page where it is: the new stage holds the old one's height until the option has drawn, and
+      // each box scrolled inside the last option scrolls where it was once the new one has drawn the same box.
       const old = document.getElementById('stage');
       const stage = old.cloneNode(false);
       const y = window.scrollY;
@@ -283,24 +283,24 @@
         }
         window.scrollTo(0, y);
       };
-      document.documentElement.dataset.take = key;
-      const take = data.takes.find((t) => t.key === key);
-      if (!take.src) {
-        stage.innerHTML = `<p class="kit-missing">Take ${esc(key)} has no file yet: write public/${esc(take.file)}, exporting render(stage, kit).</p>`;
+      document.documentElement.dataset.option = key;
+      const option = data.options.find((o) => o.key === key);
+      if (!option.src) {
+        stage.innerHTML = `<p class="kit-missing">Option ${esc(key)} has no file yet: write public/${esc(option.file)}, exporting render(stage, kit).</p>`;
         settle();
         firstDrawn();
         return;
       }
       live = true;
       try {
-        const mod = await import(new URL(take.src, location.href).href);
+        const mod = await import(new URL(option.src, location.href).href);
         if (n !== shown) return;
         const out = await mod.render(stage, kit);
         if (n === shown) cleanup = typeof out === 'function' ? out : null;
         else if (typeof out === 'function') out();
       } catch (err) {
         console.error(err);
-        if (n === shown) stage.innerHTML = `<p class="kit-missing">Take ${esc(key)} failed: ${esc(err?.message || err)}</p>`;
+        if (n === shown) stage.innerHTML = `<p class="kit-missing">Option ${esc(key)} failed: ${esc(err?.message || err)}</p>`;
       }
       fitPhone(stage, ends);
       settle();
@@ -308,10 +308,10 @@
     }
 
     nativeAdd.call(window, 'message', (e) => {
-      if (e.source !== parent || e.data?.kickflip !== 'prototype' || !keys.includes(e.data.take) || e.data.take === current) return;
-      render(e.data.take);
+      if (e.source !== parent || e.data?.kickflip !== 'prototype' || !keys.includes(e.data.option) || e.data.option === current) return;
+      render(e.data.option);
     });
-    // ←/→ and a sideways swipe in the stage switch the viewer's take, as they do outside it.
+    // ←/→ and a sideways swipe in the stage switch the viewer's option, as they do outside it.
     const step = (n) => { if (parent !== window) parent.postMessage({ kickflip: 'prototype-step', step: n }, '*'); };
     nativeAdd.call(document, 'keydown', (e) => {
       if (PrototypeSwitcher.typing(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -327,7 +327,7 @@
       touch = null;
       if (n) step(n);
     }, { passive: true });
-    render(PrototypeSwitcher.startTake(keys, data.take ?? new URLSearchParams(location.search).get('variant'), keys[0]));
+    render(PrototypeSwitcher.startOption(keys, data.option ?? new URLSearchParams(location.search).get('variant'), keys[0]));
     return { render };
   }
 

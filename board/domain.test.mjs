@@ -379,7 +379,7 @@ test('a green draft waits on Ready in In Review until a builder works on it', ()
 });
 
 test('a card waiting on its questions stays in Todo with its action until building starts, a started one keeps its lane with it, and either shows Open questions', () => {
-  const q = { id: 'q1', topic: 'item:w/A1', question: 'Which take?', options: [{ id: 'A', label: 'One' }], url: 'prototype-x.html?q=q1' };
+  const q = { id: 'q1', topic: 'item:w/A1', question: 'Which option?', options: [{ id: 'A', label: 'One' }], url: 'prototype-x.html?q=q1' };
   const card = (opts) => board({ pr: null, ...opts }).items.find((i) => i.key === 'w/A1');
   const waiting = card({ owner: { items: [q] } });
   assert.deepEqual([waiting.lane, waiting.waitsOn, waiting.next, waiting.bumpable], ['todo', 'owner', 'Review prototype', true]);
@@ -444,7 +444,7 @@ test("a card keeps the phase its latest build reached after the build ends, from
   const card = (agents, lines) => board({ now: Date.parse('2026-10-23T11:00:00Z'), agents: { A1: agents }, threads: { 'w/A1': lines } }).items.find((i) => i.key === 'w/A1');
   const done = { kind: 'claude', started: '2026-10-23T10:00:00Z', done: '2026-10-23T10:30:00Z' };
   const lines = [status('2026-10-23T09:00:00Z', 'Landing: old build', { phase: 'landing' }), status('2026-10-23T10:05:00Z', 'Reading: spec', { phase: 'reading' }),
-    status('2026-10-23T10:10:00Z', 'Building: the page', { phase: 'building' }), status('2026-10-23T10:12:00Z', 'Asked two questions'), status('2026-10-23T10:15:00Z', 'Testing: takes', { phase: 'testing', planner: true })];
+    status('2026-10-23T10:10:00Z', 'Building: the page', { phase: 'building' }), status('2026-10-23T10:12:00Z', 'Asked two questions'), status('2026-10-23T10:15:00Z', 'Testing: options', { phase: 'testing', planner: true })];
   assert.equal(card({ main: done }, lines).reachedPhase, 'building');
   assert.equal(card({ main: done }, lines.slice(0, 1)).reachedPhase, null);
   assert.equal(card({ main: { ...done, done: undefined } }, lines).reachedPhase, 'building');
@@ -650,10 +650,10 @@ test("an answer after a question was resolved reopens it, but a Done card's topi
 });
 
 // docs/adr/2026-11-04-2130-a-prototype-request-waits-for-its-prototype.md
-test("a prototype request is its question's input until the round arrives: the question reads requested until a round names it, the topic's round reads making, back, then closed with the take of a pick, with a note or none, or of a confirm already on the board", () => {
+test("a prototype request is its question's input until the round arrives: the question reads requested until a round names it, the topic's round reads making, back, then closed with the option of a pick, with a note or none, or of a confirm already on the board", () => {
   const plain = { id: 'plain', topic: 'item:w/A1', question: 'Where does search sit?', options: [{ id: 'A', label: 'Above' }, { id: 'B', label: 'Behind an icon' }] };
-  const takes = { id: 'takes', topic: 'item:w/A1', question: 'Which take?', url: 'prototype-search.html?q=takes', options: [{ id: 'A', label: 'Above' }, { id: 'B', label: 'Icon' }], round: 1, round_of: 'plain' };
-  const confirm = { id: 'takes-confirm', topic: 'item:w/A1', question: 'Is this it?', url: 'prototype-search.html?q=takes-confirm', options: [{ id: 'B', label: 'Icon' }], round: 1, confirm_of: 'takes' };
+  const drawn = { id: 'drawn', topic: 'item:w/A1', question: 'Which option?', url: 'prototype-search.html?q=drawn', options: [{ id: 'A', label: 'Above' }, { id: 'B', label: 'Icon' }], round: 1, round_of: 'plain' };
+  const confirm = { id: 'drawn-confirm', topic: 'item:w/A1', question: 'Is this it?', url: 'prototype-search.html?q=drawn-confirm', options: [{ id: 'B', label: 'Icon' }], round: 1, confirm_of: 'drawn' };
   const resolved = (q, note, at) => ({ ...q, resolved: note, resolved_at: at });
   const request = (question, ts, choice) => ({ id: `r-${question}`, ts, kind: 'prototype-request', data: { key: 'w/A1', question, note: 'show it on a phone', ...(choice ? { choice } : {}) }, reply: null });
   const answer = (id, choice, ts, note = '') => ({ id: `a-${id}`, ts, kind: 'owner-answer', data: { id, choice, note }, reply: null });
@@ -674,17 +674,17 @@ test("a prototype request is its question's input until the round arrives: the q
   const reopened = view([asked], [request('plain', '2026-10-23T10:00:00Z'), answer('plain', 'A', '2026-10-23T11:00:00Z')]);
   assert.deepEqual([reopened.states, reopened.round], [[['plain', 'answered']], null]);
 
-  const back = [resolved(plain, 'Followed by prototype round 1', '2026-10-23T11:00:00Z'), takes];
+  const back = [resolved(plain, 'Followed by prototype round 1', '2026-10-23T11:00:00Z'), drawn];
   assert.deepEqual(view(back, [request('plain', '2026-10-23T10:00:00Z')]),
-    { states: [['plain', 'resolved'], ['takes', 'open']], round: { n: 1, state: 'back' }, open: 1, needs: 1 });
-  assert.deepEqual(view(back, [answer('takes', 'A', '2026-10-23T12:00:00Z')]).round, { n: 1, state: 'closed', take: 'A' });
-  assert.deepEqual(view(back, [answer('takes', null, '2026-10-23T12:00:00Z', 'Neither')]).round, { n: 1, state: 'back' });
-  const confirming = [back[0], resolved(takes, 'Followed by Is this it?', '2026-10-23T12:00:01Z'), confirm];
-  const picked = [answer('takes', 'B', '2026-10-23T12:00:00Z', 'Bigger icon')];
-  assert.deepEqual(view(back, picked), { states: [['plain', 'resolved'], ['takes', 'answered']], round: { n: 1, state: 'closed', take: 'B' }, open: 0, needs: 0 });
+    { states: [['plain', 'resolved'], ['drawn', 'open']], round: { n: 1, state: 'back' }, open: 1, needs: 1 });
+  assert.deepEqual(view(back, [answer('drawn', 'A', '2026-10-23T12:00:00Z')]).round, { n: 1, state: 'closed', option:'A' });
+  assert.deepEqual(view(back, [answer('drawn', null, '2026-10-23T12:00:00Z', 'Neither')]).round, { n: 1, state: 'back' });
+  const confirming = [back[0], resolved(drawn,'Followed by Is this it?', '2026-10-23T12:00:01Z'), confirm];
+  const picked = [answer('drawn', 'B', '2026-10-23T12:00:00Z', 'Bigger icon')];
+  assert.deepEqual(view(back, picked), { states: [['plain', 'resolved'], ['drawn', 'answered']], round: { n: 1, state: 'closed', option:'B' }, open: 0, needs: 0 });
   assert.deepEqual(view(confirming, []).round, { n: 1, state: 'back' });
-  assert.deepEqual(view(confirming, [...picked, answer('takes-confirm', 'B', '2026-10-23T13:00:00Z')]).round, { n: 1, state: 'closed', take: 'B' });
-  assert.deepEqual(view(confirming, [...picked, request('takes-confirm', '2026-10-23T13:00:00Z')]).round, { n: 2, state: 'making' });
+  assert.deepEqual(view(confirming, [...picked, answer('drawn-confirm', 'B', '2026-10-23T13:00:00Z')]).round, { n: 1, state: 'closed', option:'B' });
+  assert.deepEqual(view(confirming, [...picked, request('drawn-confirm', '2026-10-23T13:00:00Z')]).round, { n: 2, state: 'making' });
   assert.deepEqual(view([{ ...plain, url: 'prototype-search.html?q=plain', resolved: 'Picked A', resolved_at: '2026-10-23T11:00:00Z' }], []).round, null);
 
   const thread = threadOf('w/A1', { events: [request('plain', '2026-10-23T10:00:00Z')], owner: { items: [plain] } });
@@ -710,20 +710,20 @@ test("a question's grill or visual request reads in its card's thread as the que
 // docs/adr/2026-11-07-0300-prototypes-have-their-own-button-and-viewer.md
 test("a card's prototypes are its questions on prototype pages, oldest round first, open while one of them waits on the owner's pick", () => {
   const plain = { id: 'plain', topic: 'item:w/A1', question: 'Where does search sit?', options: [{ id: 'A', label: 'Above' }] };
-  const takes = { id: 'takes', topic: 'item:w/A1', question: 'Which take?', url: 'prototype-search.html?q=takes', options: [{ id: 'A', label: 'Above' }, { id: 'B', label: 'Icon' }], round: 1, round_of: 'plain' };
-  const confirm = { id: 'takes-confirm', topic: 'item:w/A1', question: 'Is this it?', url: 'prototype-search.html?q=takes-confirm', options: [{ id: 'B', label: 'Icon' }], round: 1, confirm_of: 'takes' };
-  const again = { id: 'takes-2', topic: 'item:w/A1', question: 'Which now?', url: 'prototype-search-2.html?q=takes-2', options: [{ id: 'A', label: 'Big' }], round: 2, round_of: 'takes' };
+  const drawn = { id: 'drawn', topic: 'item:w/A1', question: 'Which option?', url: 'prototype-search.html?q=drawn', options: [{ id: 'A', label: 'Above' }, { id: 'B', label: 'Icon' }], round: 1, round_of: 'plain' };
+  const confirm = { id: 'drawn-confirm', topic: 'item:w/A1', question: 'Is this it?', url: 'prototype-search.html?q=drawn-confirm', options: [{ id: 'B', label: 'Icon' }], round: 1, confirm_of: 'drawn' };
+  const again = { id: 'drawn-2', topic: 'item:w/A1', question: 'Which now?', url: 'prototype-search-2.html?q=drawn-2', options: [{ id: 'A', label: 'Big' }], round: 2, round_of: 'drawn' };
   const resolved = (q, at) => ({ ...q, resolved: 'Followed by the next round', resolved_at: at });
   const answer = (id, choice, ts) => ({ id: `a-${id}`, ts, kind: 'owner-answer', data: { id, choice, note: '' }, reply: null });
   const card = (items, events = []) => board({ owner: { items }, events }).items.find((i) => i.key === 'w/A1').prototypes;
 
   assert.equal(card([plain]), null);
   assert.equal(board({}).items.find((i) => i.key === 'w/A1').prototypes, null);
-  assert.deepEqual(card([resolved(plain, '2026-10-23T11:00:00Z'), takes]),
-    { open: true, rounds: [{ n: 1, q: 'takes', url: 'prototype-search.html?q=takes', confirm: false, state: 'open', at: undefined }] });
-  assert.deepEqual(card([resolved(plain, '2026-10-23T11:00:00Z'), takes], [answer('takes', 'B', '2026-10-23T12:00:00Z')]).open, false);
-  const later = card([again, resolved(plain, '2026-10-23T11:00:00Z'), resolved(takes, '2026-10-23T12:00:01Z'), resolved(confirm, '2026-10-23T13:00:01Z')]);
-  assert.deepEqual(later.rounds.map((r) => [r.n, r.q, r.confirm, r.state]), [[1, 'takes', false, 'resolved'], [1, 'takes-confirm', true, 'resolved'], [2, 'takes-2', false, 'open']]);
+  assert.deepEqual(card([resolved(plain, '2026-10-23T11:00:00Z'), drawn]),
+    { open: true, pages: [{ n: 1, q: 'drawn', url: 'prototype-search.html?q=drawn', confirm: false, state: 'open', at: undefined }] });
+  assert.deepEqual(card([resolved(plain, '2026-10-23T11:00:00Z'), drawn], [answer('drawn', 'B', '2026-10-23T12:00:00Z')]).open, false);
+  const later = card([again, resolved(plain, '2026-10-23T11:00:00Z'), resolved(drawn,'2026-10-23T12:00:01Z'), resolved(confirm, '2026-10-23T13:00:01Z')]);
+  assert.deepEqual(later.pages.map((r) => [r.n, r.q, r.confirm, r.state]), [[1, 'drawn', false, 'resolved'], [1, 'drawn-confirm', true, 'resolved'], [2, 'drawn-2', false, 'open']]);
   assert.equal(later.open, true);
 });
 
@@ -1347,10 +1347,10 @@ test("an unstarted Todo card that waits on nothing from the owner can Build, a b
 
   // docs/adr/2026-12-24-0815-a-prototype-of-several-takes-asks-which-way-you-lean.md
   // An answer to a prototype question, a pick or a note alone, leaves the card in its stored phase.
-  const takes = { id: 'p1', topic: 'item:w/A1', question: 'Which way do you lean?', url: 'prototype-x.html?q=p1', options: [{ id: 'A', label: 'One' }, { id: 'B', label: 'Two' }] };
+  const lean = { id: 'p1', topic: 'item:w/A1', question: 'Which way do you lean?', url: 'prototype-x.html?q=p1', options: [{ id: 'A', label: 'One' }, { id: 'B', label: 'Two' }] };
   const answer = (n, choice, note) => ({ id: `a${n}`, ts: `2026-10-23T10:0${n}:00Z`, kind: 'owner-answer', data: { id: 'p1', choice, note }, reply: null });
   for (const said of [answer(2, null, 'Neither: try a darker moon'), answer(2, 'B', 'but with the moon on the left')]) {
-    const told = one(card({ item: { phase: 'ready' }, owner: { items: [takes] }, events: [said] }));
+    const told = one(card({ item: { phase: 'ready' }, owner: { items: [lean] }, events: [said] }));
     assert.deepEqual([told.undrawn, told.buildable, told.next, told.phase], [false, true, null, 'ready']);
   }
   // A prototype asked for on any of the card's questions holds it until its round is drawn, whatever its stored phase.
@@ -1360,7 +1360,7 @@ test("an unstarted Todo card that waits on nothing from the owner can Build, a b
   assert.deepEqual([asked.undrawn, asked.next, asked.phase], [true, 'Prototype', 'prototyping']);
   // Drawn, its round is the owner's to answer; asked for again from that round, Next reads the same word.
   const drawn = { ...plain, resolved: 'Followed by prototype round 1', resolved_at: '2026-10-23T10:05:00Z' };
-  const round = { ...takes, round_of: 'q0', round: 1 };
+  const round = { ...lean,round_of: 'q0', round: 1 };
   const back = one(card({ owner: { items: [drawn, round] }, events: [request] }));
   assert.deepEqual([back.undrawn, back.action.kind], [false, 'pick']);
   const more = { ...request, id: 'r6', ts: '2026-10-23T10:06:00Z', data: { key: 'w/A1', question: 'p1', note: 'bolder', choice: null } };
@@ -1804,7 +1804,7 @@ test('a card lists each unfinished dep it is blocked by, a Done one none; one on
   const message = (id, key) => ({ id, ts: '2026-10-23T09:00:00Z', kind: 'item-message', data: { key, text: 'Look at this' }, reply: null });
   const events = [message('m22', 'site/INT-22'), message('m24', 'site/INT-24'), message('m26', 'site/INT-26'), { id: 'a1', ts: '2026-10-23T08:00:00Z', kind: 'ask', data: { text: 'Make it' }, reply: null }];
   const delivered = { events: { m22: '2026-10-23T09:01:00Z', m26: '2026-10-23T09:01:00Z', a1: '2026-10-23T08:01:00Z' } };
-  const prototypes = [{ topic: 'shape', title: 'Shape', card: 'site/INT-23', takes: [{ key: 'A', label: 'One' }] }];
+  const prototypes = [{ topic: 'shape', title: 'Shape', card: 'site/INT-23', options: [{ key: 'A', label: 'One' }] }];
   const owner = { items: ['INT-18', 'INT-19'].map((id) => ({ id: `q${id}`, topic: `item:site/${id}`, question: '?', options: [], resolved: 'Picked.', resolved_at: '2026-10-23T10:00:00Z' })) };
   const finished = (kind) => ({ main: { label: 'Opus', kind, started: '2026-10-23T09:00:00Z', done: '2026-10-23T09:30:00Z' } });
   const agents = { ...runningBuilders('S11', 'INT-15'), 'INT-20': finished('prototype'), 'INT-27': finished('opus'), 'INT-28': finished('opus') };
@@ -2154,10 +2154,10 @@ test("a card owing a brief reads the brief's word, blue, and waits on the orches
   const board = (items, agents = {}) => buildBoard({ fromWaves: false, events: [], owner: {}, prs: {}, now: Date.parse(at(30)), files: [{ slug: 'w', agents, itemFile: { internal: true, items } }] });
   const one = (item, agents) => board([{ id: 'A1', title: 'One', lane: 'todo', ...item }], agents ? { A1: agents } : {}).items[0];
   const owed = (kind) => one({ phase: kind === 'visual' ? 'discussing' : `${kind === 'grill' ? 'grill' : 'prototyp'}ing`, briefs: [{ kind, at: at(5), ask: { text: 'Show me' } }] });
-  for (const [kind, word, output, name] of [['grill', 'preheating', 'questions', 'grill'], ['prototype', 'planning prototype', 'takes', 'prototype'], ['visual', 'planning visual', 'page', 'visual']]) {
+  for (const [kind, word, output, name] of [['grill', 'preheating', 'questions', 'grill'], ['prototype', 'planning prototype', 'design', 'prototype'], ['visual', 'planning visual', 'page', 'visual']]) {
     const it = owed(kind);
     assert.deepEqual([it.briefing, it.planning], [kind, word], kind);
-    assert.deepEqual(it.waits[0], { kind: 'brief', since: at(5), owed: at(5), picked: null, next: `Write the ${name} brief: item_brief w/A1 --kind ${name} --file <draft.md>, with what the discussion settled, what is still open, what the ${output} should cover and the files that matter${kind === 'prototype' ? '; name each prototype to draw as its own round, and each owner request the task owes (a Prototype tap) as a round of its own; each round is one version to show, unless the brief names a real choice in how it looks or behaves, which gets several, each the whole design with only that part differing' : ''}` }, kind);
+    assert.deepEqual(it.waits[0], { kind: 'brief', since: at(5), owed: at(5), picked: null, next: `Write the ${name} brief: item_brief w/A1 --kind ${name} --file <draft.md>, with what the discussion settled, what is still open, what the ${output} should cover and the files that matter${kind === 'prototype' ? '; name each prototype to draw on its own, and each owner request the task owes (a Prototype tap) as one of its own; each is one design to show, unless the brief names a real choice in how it looks or behaves, which gets a round of several options, each the whole design with only that part differing' : ''}` }, kind);
   }
   assert.equal(owed('grill').builder, null);
   const written = one({ phase: 'grilling', briefs: [{ kind: 'grill', at: at(5), brief: { heading: 'Brief for grill round 1', text: 'x', at: at(6) } }] });
@@ -2401,10 +2401,10 @@ test("a running planner's line is the card's builder line, marked planner, until
   const status = (ts, text, extra = {}) => ({ ts, who: 'claude', kind: 'status', text, ...extra });
   const proto = { kind: 'prototype', model: 'sonnet', label: 'Prototype', started: '2026-10-23T10:00:00Z' };
   const build = { kind: 'claude', model: 'opus', label: 'Builder', started: '2026-10-23T10:10:00Z' };
-  const threads = { 'w/A1': [status('2026-10-23T10:05:00Z', 'Prototyping: the notes', { planner: true }), status('2026-10-23T10:12:00Z', 'Building: the page', { phase: 'building' }), status('2026-10-23T10:15:00Z', 'Prototyping: the takes', { planner: true })] };
+  const threads = { 'w/A1': [status('2026-10-23T10:05:00Z', 'Prototyping: the notes', { planner: true }), status('2026-10-23T10:12:00Z', 'Building: the page', { phase: 'building' }), status('2026-10-23T10:15:00Z', 'Prototyping: the options', { planner: true })] };
   const card = (agents, lines = threads) => board({ pr: null, now: Date.parse('2026-10-23T10:20:00Z'), agents: { A1: agents }, threads: lines }).items.find((i) => i.key === 'w/A1');
   const alone = card({ main: proto });
-  assert.deepEqual([alone.lane, alone.builder.planner, alone.builder.kind, alone.builder.progress, alone.builder.phase], ['todo', true, 'prototype', 'Prototyping · the takes', null]);
+  assert.deepEqual([alone.lane, alone.builder.planner, alone.builder.kind, alone.builder.progress, alone.builder.phase], ['todo', true, 'prototype', 'Prototyping · the options', null]);
   const both = card({ main: proto, fix: build });
   assert.deepEqual([both.lane, both.builder.planner, both.builder.kind, both.builder.progress, both.builder.phase], ['progress', false, 'claude', 'Building · the page', 'building']);
   assert.equal(card({ main: build }).builder.planner, false);

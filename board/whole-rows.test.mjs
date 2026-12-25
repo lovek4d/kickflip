@@ -28,7 +28,7 @@ const ROWS = {
   'attached file name': '.pfile .pname',
   'lightbox file name': '.lightbox-name',
   'search hit name': '.grid .add-hit .add-name',
-  'prototype take name': '.ps-name',
+  'prototype option name': '.ps-name',
   'request button word': '.request-row .req .req-word',
 };
 

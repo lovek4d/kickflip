@@ -4393,7 +4393,7 @@ test("an open card shows its workflow buttons below a final details line of GitH
     workCard('A3', { grilling: true, planning: 'preheating' }),
     workCard('A4', { lane: 'done' }),
     workCard('A5', { ...asking, ownerBlock: { until: null }, holdable: true, action: null }),
-    workCard('P1', { ...asking, action: { kind: 'pick', url: 'questions.html#q7', label: 'Prototypes ready: pick a take' } }),
+    workCard('P1', { ...asking, action: { kind: 'pick', url: 'questions.html#q7', label: 'Prototypes ready: pick an option' } }),
     workCard('D1', { lane: 'review', pr: draft, hasNotes: true, install, action: { kind: 'ready', url: draft.url, label: 'Tap Ready on GitHub' } }),
     workCard('R1', { lane: 'review', pr: ready, install }),
     workCard('S1', { lane: 'review', pr: ready, manualSteps: ['Run the backfill'], action: { kind: 'steps', url: '#selectedCard=w%2FS1', label: 'Run the manual steps, then merge' } }),
@@ -7987,9 +7987,9 @@ test('a set a reload left unsent, a failed one included, goes out again once the
 });
 
 // docs/adr/2026-11-05-1302-a-questions-prototypes-open-in-a-full-page-viewer.md
-test('the questions sheet frames no take: a prototype question shows its options and a View prototypes link to the viewer, and a choice only drafts', async () => {
-  const takes = [{ id: 'A', label: 'Badge' }, { id: 'B', label: 'Dot', recommended: true }, { id: 'C', label: 'Thread' }];
-  const q = { id: 'q1', topic: 'item:w/T1', source: '', question: 'Which?', context: '', url: 'prototype-unread.html?q=q1', options: takes, answers: [], state: 'open' };
+test('the questions sheet frames no design: a prototype question shows its options and a View prototypes link to the viewer, and a choice only drafts', async () => {
+  const options = [{ id: 'A', label: 'Badge' }, { id: 'B', label: 'Dot', recommended: true }, { id: 'C', label: 'Thread' }];
+  const q = { id: 'q1', topic: 'item:w/T1', source: '', question: 'Which?', context: '', url: 'prototype-unread.html?q=q1', options, answers: [], state: 'open' };
   const v = questionsOnDom({ topics: [{ id: 'item:w/T1', title: 'INT-1: Unread' }], questions: [q], at: 'q1' });
   await v.settle();
   assert.equal(v.sheet().querySelectorAll('iframe').length, 0);
@@ -10516,7 +10516,7 @@ test("a questions URL or push on an open question of a card opens the card with 
 test("a prototype or a visual opens in the reader sheet: the page framed under its kind, the card's ref and the page's title, and the Round pill; opened again it stays put, a round or a card page it links opens over it, which its ✕ peels back to the page beneath as it was, and any other link or Choose this closes it with every page first", async () => {
   const round = (n, q, state) => ({ n, q, url: `prototype-x${n}.html?q=${q}`, confirm: false, state });
   const board = { ...questionsBoard([openQuestion('q1', 'item:w/T1'), openQuestion('q2', 'item:w/P1', { url: 'prototype-x2.html?q=q2' })], []),
-    items: [workCard('T1'), workCard('P1', { ref: '#287', questions: { topic: 'item:w/P1' }, prototypes: { open: true, rounds: [round(1, 'q0', 'resolved'), round(2, 'q2', 'open')] } })] };
+    items: [workCard('T1'), workCard('P1', { ref: '#287', questions: { topic: 'item:w/P1' }, prototypes: { open: true, pages:[round(1, 'q0', 'resolved'), round(2, 'q2', 'open')] } })] };
   const b = boardOnDom({ board, threads: {}, width: 1280 });
   const { moves } = stackHistory(b.page, { idx: 3 });
   const shown = [];
@@ -10541,15 +10541,15 @@ test("a prototype or a visual opens in the reader sheet: the page framed under i
   assert.deepEqual(head(), ['prototype', '#287']);
   assert.equal(sheet.querySelector('.reader-tools .ps-chip').textContent, 'Round 2 of 2 · earlier');
   assert.equal(sheet.querySelector('.reader-tools a'), null, 'no link opens the page by itself');
-  const linkIn = land(proto, 'Snooze takes');
-  assert.deepEqual(head(), ['prototype', '#287 · Snooze takes'], "the page's title joins the card's ref once it loads");
+  const linkIn = land(proto, 'Snooze options');
+  assert.deepEqual(head(), ['prototype', '#287 · Snooze options'], "the page's title joins the card's ref once it loads");
   const first = frame();
   assert.equal(b.view.B.openPage(proto), true);
   assert.equal(frame(), first, 'opened again it stays put');
 
-  await tap(sheet.querySelector('[data-ps-top="rounds"]'));
+  await tap(sheet.querySelector('[data-ps-top="pages"]'));
   assert.match(sheet.querySelector('.ps-sheet').textContent, /Rounds on #287/);
-  await tap(sheet.querySelector('[data-ps-round="prototype-x1.html?q=q0"]'));
+  await tap(sheet.querySelector('[data-ps-page="prototype-x1.html?q=q0"]'));
   assert.deepEqual([frame().getAttribute('src'), sheet.querySelector('.ps-sheet'), sheet.open], ['https://mac.ts.net/board-a/prototype-x1.html?q=q0', null, true], 'a round opens over the page');
   const roundFrame = frame();
   const linkOut = land('https://mac.ts.net/board-a/prototype-x1.html?q=q0', 'Round 1');
@@ -10561,8 +10561,8 @@ test("a prototype or a visual opens in the reader sheet: the page framed under i
   await tap(sheet.querySelector('[data-reader="close"]'));
   assert.deepEqual([sheet.open, frame(), head()], [true, roundFrame, ['prototype', '#287 · Round 1']], "the visual's ✕ shows the round again as it was");
   await tap(sheet.querySelector('[data-reader="close"]'));
-  assert.deepEqual([sheet.open, frame(), head(), sheet.querySelectorAll('.reader-body').length], [true, first, ['prototype', '#287 · Snooze takes'], 1], "the round's ✕ shows the first page again");
-  assert.equal(linkIn('https://mac.ts.net/board-a/prototype-x2.html?q=q2#take-b').defaultPrevented, false, 'a link within the page is its own');
+  assert.deepEqual([sheet.open, frame(), head(), sheet.querySelectorAll('.reader-body').length], [true, first, ['prototype', '#287 · Snooze options'], 1], "the round's ✕ shows the first page again");
+  assert.equal(linkIn('https://mac.ts.net/board-a/prototype-x2.html?q=q2#option-b').defaultPrevented, false, 'a link within the page is its own');
 
   assert.equal(linkIn('https://mac.ts.net/board-a/#selectedCard=w%2FT1').defaultPrevented, true);
   b.page.runTimers();
@@ -10586,7 +10586,7 @@ test("a prototype or a visual opens in the reader sheet: the page framed under i
 // docs/adr/2026-12-24-1205-the-prototype-selector-is-a-pill-you-can-drag.md
 test("a prototype's frame holds the board its pill reads: live, told of each change with the header's rounds, and one draft with the questions sheet", async () => {
   const rounds = (n) => Array.from({ length: n }, (_, i) => ({ n: i + 1, q: `q${i + 1}`, url: `prototype-x${i + 1}.html?q=q${i + 1}`, confirm: false, state: 'open' }));
-  const card = (n) => workCard('P1', { ref: '#287', questions: { topic: 'item:w/P1' }, prototypes: { open: true, rounds: rounds(n) } });
+  const card = (n) => workCard('P1', { ref: '#287', questions: { topic: 'item:w/P1' }, prototypes: { open: true, pages:rounds(n) } });
   const board = { ...questionsBoard([openQuestion('q1', 'item:w/P1', { url: 'prototype-x1.html?q=q1' })], []), items: [card(1)] };
   const b = boardOnDom({ board, threads: {}, width: 1280 });
   await b.settle();
@@ -10599,7 +10599,7 @@ test("a prototype's frame holds the board its pill reads: live, told of each cha
   const chip = () => sheet.querySelector('.reader-tools .ps-chip')?.textContent ?? null;
   assert.equal(chip(), null);
   await b.change({ board: { ...board, generatedAt: '2026-10-30T10:01:00.000Z', items: [card(2)] } });
-  assert.deepEqual([told > 0, chip(), pillBoard.board().items[0].prototypes.rounds.length], [true, 'Round 1 of 2 · earlier', 2]);
+  assert.deepEqual([told > 0, chip(), pillBoard.board().items[0].prototypes.pages.length], [true, 'Round 1 of 2 · earlier', 2]);
   const { BoardUI } = /** @type {any} */ (b.page.win);
   const redrawn = [];
   BoardUI.questionDrafts.onTake((ids) => redrawn.push(...ids));
@@ -10653,10 +10653,10 @@ test("a visual's versions swap in place from the reader's pill and foot, and one
 
   b.view.B.openPage(url(2));
   assert.deepEqual([pill(), foot()], ['Version 2 of 2', null], 'the newest has no foot');
-  tap('[data-ps-top="rounds"]');
-  const rows = sheet.querySelectorAll('[data-ps-round]').map((r) => r.querySelectorAll('span')[0].textContent);
+  tap('[data-ps-top="pages"]');
+  const rows = sheet.querySelectorAll('[data-ps-page]').map((r) => r.querySelectorAll('span')[0].textContent);
   assert.deepEqual([sheet.querySelector('.ps-sheet h3').textContent, rows], ['Versions on T1', ['Version 2 · showing', 'Version 1 · The flow']]);
-  tap('[data-ps-round="visuals/T1/flow-1.html"]');
+  tap('[data-ps-page="visuals/T1/flow-1.html"]');
   assert.deepEqual([frame().getAttribute('src'), pill(), foot(), sheet.querySelector('.ps-sheet')], [url(1), 'Version 1 of 2', 'Earlier version · Open v2, the newest →', null]);
   assert.equal(sheet.querySelectorAll('.reader-body').length, 1, 'it took the place of the newest, with no page beneath');
 
@@ -10672,10 +10672,10 @@ test("a visual's versions swap in place from the reader's pill and foot, and one
 });
 
 // docs/adr/2026-11-17-0306-a-sheet-opened-from-another-stacks-on-it.md
-test("a prototype or a visual opened from the questions sheet stacks on it, with no history entry; Choose this closes only the prototype, leaving the question with the take picked, and a close returns to the question", async () => {
+test("a prototype or a visual opened from the questions sheet stacks on it, with no history entry; Choose this closes only the prototype, leaving the question with the option picked, and a close returns to the question", async () => {
   const round = { n: 1, q: 'q2', url: 'prototype-x2.html?q=q2', confirm: false, state: 'open' };
   const board = { ...questionsBoard([openQuestion('q2', 'item:w/P1', { url: 'prototype-x2.html?q=q2' })], []),
-    items: [workCard('P1', { ref: '#287', questions: { topic: 'item:w/P1', first: 'q2', open: 1, state: 'open' }, prototypes: { open: true, rounds: [round] } })] };
+    items: [workCard('P1', { ref: '#287', questions: { topic: 'item:w/P1', first: 'q2', open: 1, state: 'open' }, prototypes: { open: true, pages:[round] } })] };
   const proto = 'https://mac.ts.net/board-a/prototype-x2.html?q=q2';
   const visual = 'https://mac.ts.net/board-a/visuals/P1/flow.html';
   for (const width of [390, 1280]) {
@@ -10701,7 +10701,7 @@ test("a prototype or a visual opened from the questions sheet stacks on it, with
     // The pill's heart drafts the pick, and its check (prototype-switcher.js) hands the question's URL to the sheet.
     b.page.win.BoardUI.setDraft('q2', { choice: 'B', note: '' });
     b.page.fire(reader, 'reader-leave', { detail: 'https://mac.ts.net/board-a/questions.html#q2' });
-    assert.deepEqual([top(questions), picked()], [true, true], 'the questions sheet is on top again, the take picked');
+    assert.deepEqual([top(questions), picked()], [true, true], 'the questions sheet is on top again, the option picked');
     b.page.runTimers();
     assert.deepEqual([reader.open, reader.querySelector('iframe.reader-frame'), questions.open, shown], [false, null, true, []], 'only the prototype closed: nothing navigates');
 
@@ -10992,7 +10992,7 @@ test("a card's workflow buttons run quiet first: Block, Notes, Build, then Quest
   const cards = [
     workCard('F1', { ...full, questions: { first: 'q7', open: 1, state: 'open' } }),
     workCard('F2', { ...full }),
-    workCard('F3', { ...full, questions: { first: 'q7', open: 1, state: 'open' }, prototypes: { open: false, rounds: [{ n: 1, q: 'q6', url: 'prototype-x.html?q=q6', confirm: false, state: 'resolved' }] } }),
+    workCard('F3', { ...full, questions: { first: 'q7', open: 1, state: 'open' }, prototypes: { open: false, pages:[{ n: 1, q: 'q6', url: 'prototype-x.html?q=q6', confirm: false, state: 'resolved' }] } }),
   ];
   const b = boardOnDom({ open: cards.map((c) => c.key), board: boardOf(cards), threads: {}, confirm: true });
   await b.settle();
@@ -11023,9 +11023,9 @@ test("a card's Open questions button is orange while it has an open question, be
 test("a card with prototypes has no Prototypes button: its Open questions button opens its questions page, solid orange while a round waits on the owner's pick", async () => {
   const round = (n, q, state) => ({ n, q, url: `prototype-x${n}.html?q=${q}`, confirm: false, state });
   const cards = [
-    workCard('P1', { questions: { first: 'q2', open: 1, state: 'open' }, action: { kind: 'pick', url: 'questions.html#q2', label: 'Prototypes ready: pick a take' },
-      prototypes: { open: true, rounds: [round(1, 'q1', 'resolved'), round(2, 'q2', 'open')] } }),
-    workCard('P3', { lane: 'done', questions: { topic: 'item:w/P3', first: 'q1', open: 0, state: 'resolved' }, prototypes: { open: false, rounds: [round(1, 'q1', 'resolved')] } }),
+    workCard('P1', { questions: { first: 'q2', open: 1, state: 'open' }, action: { kind: 'pick', url: 'questions.html#q2', label: 'Prototypes ready: pick an option' },
+      prototypes: { open: true, pages:[round(1, 'q1', 'resolved'), round(2, 'q2', 'open')] } }),
+    workCard('P3', { lane: 'done', questions: { topic: 'item:w/P3', first: 'q1', open: 0, state: 'resolved' }, prototypes: { open: false, pages:[round(1, 'q1', 'resolved')] } }),
   ];
   const b = boardOnDom({ open: cards.map((c) => c.key), board: boardOf(cards), threads: {} });
   await b.settle();

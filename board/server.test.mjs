@@ -162,7 +162,7 @@ test("the owner's last answer on a grilling card leaves it discussing, held or b
   } finally { fs.writeFileSync(ownerFile, '{"items":[]}'); }
 });
 
-test("an owner answer opens no confirm: a pick settles its round, with a note or none, and a note with no take resolves its question", async () => {
+test("an owner answer opens no confirm: a pick settles its round, with a note or none, and a note with no pick resolves its question", async () => {
   const ownerFile = path.join(site, 'data', 'owner.json');
   const pick = { id: 'pick', topic: 'item:t/A1', question: 'Which?', url: 'prototype-rounds.html?q=pick', options: [{ id: 'A', label: 'Badge' }, { id: 'B', label: 'Dot' }], round: 2 };
   const plain = { id: 'plain', topic: 'item:t/A1', question: 'Keep?', options: [{ id: 'A', label: 'Keep' }] };
@@ -174,10 +174,10 @@ test("an owner answer opens no confirm: a pick settles its round, with a note or
   try {
     await ok200(answer('pick', 'B'));
     const untouched = fs.readFileSync(ownerFile, 'utf8');
-    assert.deepEqual(await round(), { n: 2, state: 'closed', take: 'B' });
+    assert.deepEqual(await round(), { n: 2, state: 'closed', option: 'B' });
     await ok200(answer('pick', 'B', 'Bigger'));
     assert.equal(fs.readFileSync(ownerFile, 'utf8'), untouched);
-    assert.deepEqual(await round(), { n: 2, state: 'closed', take: 'B' });
+    assert.deepEqual(await round(), { n: 2, state: 'closed', option: 'B' });
     const b = await board();
     assert.equal(b.owner.find((q) => q.id === 'pick'), undefined, 'Send folds the answered pick');
     assert.equal(items().find((q) => q.id === 'pick').resolved, 'Answered');
@@ -195,9 +195,9 @@ test("an owner answer opens no confirm: a pick settles its round, with a note or
 test("an answer to a card's prototype with only a note leaves the card discussing, owing the orchestrator's reply and no brief, and a Prototype tap is what asks for another round", async () => {
   const ownerFile = path.join(site, 'data', 'owner.json');
   await putWave(JSON.stringify({ items: [{ id: 'P1', title: 'Moon', phase: 'prototyping' }] }));
-  const takes ={ id: 'moon', topic: 'item:t/P1', question: 'Which?', url: 'prototype-moon.html?q=moon', options: [{ id: 'A', label: 'Light' }, { id: 'B', label: 'Dark' }] };
+  const drawn = { id: 'moon', topic: 'item:t/P1', question: 'Which?', url: 'prototype-moon.html?q=moon', options: [{ id: 'A', label: 'Light' }, { id: 'B', label: 'Dark' }] };
   const plain = { id: 'keep', topic: 'item:t/P1', question: 'Keep?', options: [{ id: 'A', label: 'Keep' }] };
-  fs.writeFileSync(ownerFile, JSON.stringify({ items: [takes, plain] }));
+  fs.writeFileSync(ownerFile, JSON.stringify({ items: [drawn, plain] }));
   const answer = (id, choice, note) => fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'owner-answer', id, choice, note }) });
   const last = () => eventLog(site).at(-1);
   try {
@@ -211,14 +211,14 @@ test("an answer to a card's prototype with only a note leaves the card discussin
     assert.deepEqual([card.phase, card.undrawn, card.waits.filter((w) => w.kind === 'answer').length > 0], ['discussing', false, true]);
     // Every request is its own round: a second one before the brief is written joins the first rather than replacing it
     // (docs/adr/2026-11-14-2300-picked-prototypes-draw-in-parallel-and-their-records-merge-by-topic.md).
-    fs.writeFileSync(ownerFile, JSON.stringify({ items: [takes, plain].map((q) => ({ ...q, id: `${q.id}-2` })) }));
+    fs.writeFileSync(ownerFile, JSON.stringify({ items: [drawn, plain].map((q) => ({ ...q, id: `${q.id}-2` })) }));
     const again = (question, note) => fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'prototype-request', key: 't/P1', question, note }) });
     await ok200(again('moon-2', 'Darker'));
     await ok200(again('keep-2', 'Show both'));
     const asks = [{ question: 'moon-2', note: 'Darker' }, { question: 'keep-2', note: 'Show both' }];
     assert.deepEqual(p1().briefs.map((b) => [b.kind, b.asks]), [['prototype', asks]]);
     const draft = path.join(home, 'brief-P1.md');
-    fs.writeFileSync(draft, 'Neither take landed; try a darker moon.');
+    fs.writeFileSync(draft, 'Neither option landed; try a darker moon.');
     await writeBrief(site, 't/P1', { kind: 'prototype', file: draft });
     await heard(path.join(site, 'data', 'items.json'));
     const record = path.join(site, 'data', 'agents', 'P1.json');
@@ -250,10 +250,10 @@ test("a prototype request on a question keeps its note and pick on the event and
     assert.deepEqual([card.phase, card.next], ['prototyping', 'Prototype']);
 
     // The round drawn for it still links back to the question it was asked on.
-    const { lines } = await addPrototype(site, { topic: 'where', title: 'Search', takes: ['A:Above'] });
-    const take = lines.find((l) => l.startsWith('take A ')).slice('take A '.length);
-    fs.mkdirSync(path.dirname(take), { recursive: true });
-    fs.writeFileSync(take, '<p>Above</p>');
+    const { lines } = await addPrototype(site, { topic: 'where', title: 'Search', options: ['A:Above'] });
+    const drawn = lines.find((l) => l.startsWith('option A ')).slice('option A '.length);
+    fs.mkdirSync(path.dirname(drawn), { recursive: true });
+    fs.writeFileSync(drawn,'<p>Above</p>');
     await addQuestions(site, { id: 'where-2', topic: 'item:t/R1', question: 'Is this it?', url: 'prototype-where.html?q=where-2', round_of: 'where', options: [{ id: 'A', label: 'Above' }] });
     assert.deepEqual(JSON.parse(fs.readFileSync(ownerFile, 'utf8')).items.map((q) => [q.id, q.resolved, q.round_of]), [['where', 'Followed by prototype round 1', undefined], ['where-2', undefined, 'where']]);
   } finally {
@@ -545,7 +545,7 @@ test('a card with a message read or a prototype recorded for it stays in Todo wi
   const lanes = async () => (await (await fetch(`${base}/api/board`)).json()).items.filter((i) => i.id === 'W1' || i.id === 'W2').map((i) => [i.id, i.lane, i.buildable]).sort();
   assert.deepEqual(await lanes(), [['W1', 'todo', true], ['W2', 'todo', true]]);
   await editMessages(site, (messages) => { messages[id] = { read: new Date().toISOString(), taken: null, answered: null }; });
-  fs.writeFileSync(path.join(site, 'data', 'prototypes.json'), JSON.stringify({ prototypes: [{ id: 'w2', topic: 'w2', title: 'W2', card: 't/W2', takes: [{ key: 'A', label: 'One' }] }] }));
+  fs.writeFileSync(path.join(site, 'data', 'prototypes.json'), JSON.stringify({ prototypes: [{ id: 'w2', topic: 'w2', title: 'W2', card: 't/W2', options: [{ key: 'A', label: 'One' }] }] }));
   try {
     assert.deepEqual(await lanes(), [['W1', 'todo', true], ['W2', 'todo', true]]);
   } finally {
@@ -1582,7 +1582,7 @@ test("the board, its Settings, its old questions.html and Notes serve the app sh
 
   const pub = path.join(site, 'public');
   fs.mkdirSync(pub, { recursive: true });
-  fs.writeFileSync(path.join(pub, 'prototype-hdr.html'), '<title>{{title}}</title><!--header {"lead":"back","title":"Take","backHref":"./#selectedCard=t%2FP1"}-->');
+  fs.writeFileSync(path.join(pub, 'prototype-hdr.html'), '<title>{{title}}</title><!--header {"lead":"back","title":"Option","backHref":"./#selectedCard=t%2FP1"}-->');
   try {
     const page = await (await fetch(`${base}/prototype-hdr.html`)).text();
     assert.match(page, /^<title>T<\/title><header class="top"><div class="brand"><a class="hub" href="[^"]*" aria-label="Boards"><img[^>]*><\/a><a class="back" href="\.\/#selectedCard=t%2FP1" aria-label="Back to the board">/);
@@ -1592,23 +1592,23 @@ test("the board, its Settings, its old questions.html and Notes serve the app sh
 
 test('a recorded prototype is the one template with its record filled in, and nothing else is served from it', async () => {
   const pub = path.join(site, 'public');
-  const takes = path.join(pub, 'prototypes', 'moon');
-  fs.mkdirSync(takes, { recursive: true });
-  fs.writeFileSync(path.join(takes, 'A.js'), 'export function render(stage) {}');
+  const files = path.join(pub, 'prototypes', 'moon');
+  fs.mkdirSync(files, { recursive: true });
+  fs.writeFileSync(path.join(files, 'A.js'), 'export function render(stage) {}');
   fs.writeFileSync(path.join(pub, 'prototype-written.html'), '<p>Hand-written</p>');
   fs.writeFileSync(path.join(site, 'data', 'prototypes.json'), JSON.stringify({ prototypes: [
-    { topic: 'moon', title: 'Moon </script><b>', card: 't/P1', takes: [{ key: 'A', label: 'Tap <it>' }, { key: 'B', label: 'Hover' }] },
-    { topic: 'plain', title: 'Plain', takes: [{ key: 'A', label: 'Only' }] },
+    { topic: 'moon', title: 'Moon </script><b>', card: 't/P1', options: [{ key: 'A', label: 'Tap <it>' }, { key: 'B', label: 'Hover' }] },
+    { topic: 'plain', title: 'Plain', options: [{ key: 'A', label: 'Only' }] },
   ] }));
   try {
-    const page = await (await fetch(`${base}/prototype-moon.html?take=A&q=q1`)).text();
+    const page = await (await fetch(`${base}/prototype-moon.html?variant=A&q=q1`)).text();
     assert.match(page, /<title>Moon &lt;\/script&gt;&lt;b&gt; · prototype<\/title>/);
     assert.match(page, /<header class="top"><div class="brand"><a class="hub" href="[^"]*" aria-label="Boards"><img[^>]*><\/a><a class="back" href="\.\/#selectedCard=t%2FP1" aria-label="Back to the board">[\s\S]*<h1>Moon &lt;\/script&gt;&lt;b&gt; · prototype<\/h1>/);
     const json = /<script id="prototypeData" type="application\/json">(.*?)<\/script>/.exec(page)[1];
     assert.doesNotMatch(json, /</);
     const data = JSON.parse(json);
     assert.equal(data.title, 'Moon </script><b>');
-    assert.deepEqual(data.takes.map((t) => [t.key, t.label, /^prototypes\/moon\/A\.js\?v=[\w-]+$/.test(t.src ?? ''), t.file]), [['A', 'Tap <it>', true, 'prototypes/moon/A.js'], ['B', 'Hover', false, 'prototypes/moon/B.js']]);
+    assert.deepEqual(data.options.map((t) => [t.key, t.label, /^prototypes\/moon\/A\.js\?v=[\w-]+$/.test(t.src ?? ''), t.file]), [['A', 'Tap <it>', true, 'prototypes/moon/A.js'], ['B', 'Hover', false, 'prototypes/moon/B.js']]);
     assert.match(page, /<main class="proto-main"><div id="stage"><\/div><\/main>/);
     assert.match(await (await fetch(`${base}/prototype-moon.stage.html`)).text(), /#stage \{[^}]*contain: layout paint; transform: translateZ\(0\); isolation: isolate; overflow-x: clip;/);
     for (const script of ['claude.js', 'ui-page-header.js', 'ui-icon-text.js', 'ui-sidebar.js', 'ui-hub.js', 'ui-cards.js', 'prototype-switcher.js', 'prototype-kit.js']) assert.match(page, new RegExp(`<script src="${script.replace('.', '\\.')}\\?v=`), script);
@@ -1636,7 +1636,7 @@ const raw = (p, headers = {}) => new Promise((resolve, reject) => {
 });
 
 // docs/adr/2026-11-18-0523-previews-run-in-a-sandboxed-opaque-origin.md
-test("a take-file round's stage and every file of the site's own public/ come sandboxed; the viewer and the board's own files don't", async () => {
+test("a prototype's stage and every file of the site's own public/ come sandboxed; the viewer and the board's own files don't", async () => {
   const pub = path.join(site, 'public');
   fs.mkdirSync(path.join(pub, 'prototypes', 'moon'), { recursive: true });
   fs.writeFileSync(path.join(pub, 'prototypes', 'moon', 'A.js'), 'export function render(stage) {}');
@@ -1644,7 +1644,7 @@ test("a take-file round's stage and every file of the site's own public/ come sa
   fs.writeFileSync(path.join(pub, 'visuals', 'P1', 'look.html'), '<title>Look</title><body><a href="#x">x</a></body>');
   fs.writeFileSync(path.join(pub, 'shape.svg'), '<svg xmlns="http://www.w3.org/2000/svg"><script>1</script></svg>');
   fs.writeFileSync(path.join(site, 'data', 'prototypes.json'), JSON.stringify({ prototypes: [
-    { topic: 'moon', title: 'Moon', takes: [{ key: 'A', label: 'Light' }] },
+    { topic: 'moon', title: 'Moon', options: [{ key: 'A', label: 'Light' }] },
   ] }));
   const csp = (r) => r.headers['content-security-policy'];
   try {
@@ -1652,14 +1652,14 @@ test("a take-file round's stage and every file of the site's own public/ come sa
     assert.equal(stage.status, 200);
     assert.equal(csp(stage), 'sandbox allow-scripts');
     const json = /<script id="prototypeData" type="application\/json">(.*?)<\/script>/.exec(stage.body.toString())[1];
-    assert.deepEqual(JSON.parse(json).takes.map((t) => [t.key, /^prototypes\/moon\/A\.js\?v=/.test(t.src)]), [['A', true]]);
+    assert.deepEqual(JSON.parse(json).options.map((t) => [t.key, /^prototypes\/moon\/A\.js\?v=/.test(t.src)]), [['A', true]]);
     assert.match(stage.body.toString(), /PrototypeKit\.stage\(/);
     const viewer = await raw('/prototype-moon.html');
     assert.equal(csp(viewer), undefined);
     assert.match(viewer.body.toString(), /PrototypeKit\.start\(/);
-    const take = await raw('/prototypes/moon/A.js');
-    assert.equal(csp(take), 'sandbox allow-scripts');
-    assert.equal(take.headers['access-control-allow-origin'], 'null');
+    const option = await raw('/prototypes/moon/A.js');
+    assert.equal(csp(option), 'sandbox allow-scripts');
+    assert.equal(option.headers['access-control-allow-origin'], 'null');
     const visual = await raw('/visuals/P1/look.html');
     assert.equal(csp(visual), 'sandbox allow-scripts');
     assert.match(visual.body.toString(), /<a href="#x">x<\/a><script>[\s\S]*kickflip: 'page-link'[\s\S]*<\/script><\/body>/);
@@ -1692,7 +1692,7 @@ test("a visual made from the shell links each of the board's stylesheets by its 
 });
 
 // A board started on a symlink to its site folder, as one whose site lives under another folder is.
-test("a board started through a symlink to its site folder still sends its take modules and pages sandboxed", async () => {
+test("a board started through a symlink to its site folder still sends its option modules and pages sandboxed", async () => {
   const dir = tempDir('board-symlink-');
   const real = path.join(dir, 'real');
   fs.mkdirSync(path.join(real, 'data'), { recursive: true });
@@ -1710,8 +1710,8 @@ test("a board started through a symlink to its site folder still sends its take 
     await linked.settled();
     const { port } = /** @type {import('node:net').AddressInfo} */ (linked.server.address());
     const get = (p) => fetch(`http://127.0.0.1:${port}${p}`);
-    const take = await get('/prototypes/moon/A.js');
-    assert.deepEqual([take.status, take.headers.get('content-security-policy'), take.headers.get('access-control-allow-origin')], [200, 'sandbox allow-scripts', 'null']);
+    const option = await get('/prototypes/moon/A.js');
+    assert.deepEqual([option.status, option.headers.get('content-security-policy'), option.headers.get('access-control-allow-origin')], [200, 'sandbox allow-scripts', 'null']);
     const page = await get('/look.html');
     assert.deepEqual([page.status, page.headers.get('content-security-policy')], [200, 'sandbox allow-scripts']);
     assert.match(await page.text(), /kickflip: 'page-link'/);

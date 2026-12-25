@@ -1,5 +1,5 @@
 // [A device keeps the prototypes of active tasks](../docs/adr/2026-12-25-1310-a-device-keeps-the-prototypes-of-active-tasks.md)
-// A recorded prototype as a device keeps it, so it opens with nothing loaded: its record and the source of its take files
+// A recorded prototype as a device keeps it, so it opens with nothing loaded: its record and the source of its option files
 // and of every file they import. The page opens it (public/ui-prototype.js) in a stage with no address of its own, where
 // a relative import has nothing to be relative to, so each import names its file by keptName, which the stage's import
 // map maps to the file's source.
@@ -13,10 +13,10 @@ import { pageTopic, readPrototypes } from './prototypes.mjs';
 const keptName = (file) => `kept:${file}`;
 // The specifier of an import or export … from, or of an import() of one string.
 const IMPORTED = /(\bfrom\s*|\bimport\s*(?:\(\s*)?)(['"])([^'"\n]+)\2/g;
-// What only a page and files served at addresses of their own give a take: an import() whose name the code works out, an
-// import by a path from the host's root, the file's or the page's address, and the page's stylesheets and scripts as
-// links, which a round that builds a page of its own copies. Read in a comment or in text it only means that the round
-// opens from the host.
+// What only a page and files served at addresses of their own give an option: an import() whose name the code works out,
+// an import by a path from the host's root, the file's or the page's address, and the page's stylesheets and scripts as
+// links, which a prototype that builds a page of its own copies. Read in a comment or in text it only means that the
+// prototype opens from the host.
 const NEEDS_ADDRESS = new RegExp([
   /\bimport\s*\(\s*(?!\s|['"])/, /(?:\bfrom\s*|\bimport\s*(?:\(\s*)?)['"]\//, /\bimport\s*\.\s*meta\b/,
   /\blocation\s*(?:\.\s*(?:href|origin|protocol|host|port|pathname|search|hash|assign|replace|reload|toString)\b|[,)}])/, /\bbaseURI\b/, /\bdocument\s*\.\s*(?:URL|scripts)\b/,
@@ -31,7 +31,7 @@ const readSource = (file) => sources.read(file, async () => {
 });
 class NotPacked extends Error {}
 
-// → {title, takes: [{key, label, src, file}], files: {<kept name>: source}}, src the kept name of a take's file or null
+// → {title, options: [{key, label, src, file}], files: {<kept name>: source}}, src the kept name of an option's file or null
 // while it isn't written; or null for a prototype that opens only from the host.
 export async function packOf(site, proto) {
   const dir = path.join(site, 'public', 'prototypes');
@@ -54,12 +54,12 @@ export async function packOf(site, proto) {
     return true;
   }
   try {
-    const takes = [];
-    for (const { key, label } of proto.takes) {
+    const options = [];
+    for (const { key, label } of proto.options) {
       const rel = `${proto.topic}/${key}.js`;
-      takes.push({ key, label, src: (await pack(rel)) ? keptName(rel) : null, file: `prototypes/${rel}` });
+      options.push({ key, label, src: (await pack(rel)) ? keptName(rel) : null, file: `prototypes/${rel}` });
     }
-    return { title: proto.title, takes, files };
+    return { title: proto.title, options, files };
   } catch (e) {
     // One with a file that went, or can't be read, opens from the host, which says so.
     if (e instanceof NotPacked || e.code) return null;
@@ -67,13 +67,14 @@ export async function packOf(site, proto) {
   }
 }
 
-// What each of items brings to the device, its rounds and the prototypes shown on it: {<task's key>: {<topic>: pack}}, a
-// task with none left out.
+// What each of items brings to the device, the prototype of each of its pages (prototype-rounds.mjs prototypesOf):
+// {<task's key>: {<topic>: pack}}, a task with none left out.
 export async function cardPrototypesOf(site, items) {
   const recorded = new Map((await readPrototypes(site)).map((p) => [p.topic, p]));
   const out = {};
   await Promise.all(items.map(async (it) => {
-    const topics = [...new Set((it.prototypes?.rounds || []).map((r) => pageTopic(r.url)))].filter((t) => recorded.has(t));
+    if (!it.prototypes) return;
+    const topics = [...new Set(it.prototypes.pages.map((p) => pageTopic(p.url)))].filter((t) => recorded.has(t));
     const packs = (await Promise.all(topics.map(async (t) => [t, await packOf(site, recorded.get(t))]))).filter(([, pack]) => pack);
     if (packs.length) out[it.key] = Object.fromEntries(packs);
   }));

@@ -39,7 +39,7 @@ Object.assign(globalThis, {
   MutationObserver: class { observe() {} disconnect() {} }, requestAnimationFrame: (fn) => fn(), document, scrollY: 250, scrollTo: (...args) => scrolls.push(args),
   setTimeout: () => { timers.add(++timerIds); return timerIds; }, clearTimeout: (id) => timers.delete(id),
   setInterval: () => { timers.add(++timerIds); return timerIds; }, clearInterval: (id) => timers.delete(id),
-  PrototypeSwitcher: { startTake: (keys, wanted, initial) => (keys.includes(wanted) ? wanted : initial) },
+  PrototypeSwitcher: { startOption: (keys, wanted, initial) => (keys.includes(wanted) ? wanted : initial) },
 });
 const dir = tempDir('kit-');
 globalThis.location = { href: pathToFileURL(path.join(dir, 'prototype-x.stage.html')).href, search: '' };
@@ -47,9 +47,9 @@ const load = (file) => vm.runInThisContext(fs.readFileSync(new URL(`./public/${f
 for (const file of ['ui-icon-text.js', 'ui.js','ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-try.js', 'ui-card-actions.js', 'ui-cards.js', 'ui-page-header.js', 'ui-icon-text.js', 'ui-sidebar.js', 'ui-hub.js', 'prototype-kit.js']) load(file);
 const kit = globalThis.PrototypeKit;
 
-const takeDir = path.join(dir, 'prototypes', 'x');
-fs.mkdirSync(takeDir, { recursive: true });
-fs.writeFileSync(path.join(takeDir, 'A.js'), `export function render(stage, kit) {
+const optionDir = path.join(dir, 'prototypes', 'x');
+fs.mkdirSync(optionDir, { recursive: true });
+fs.writeFileSync(path.join(optionDir, 'A.js'), `export function render(stage, kit) {
   stage.innerHTML = 'A ' + typeof kit.hub;
   document.addEventListener('keydown', function onKey() {});
   window.addEventListener('resize', () => {});
@@ -57,31 +57,31 @@ fs.writeFileSync(path.join(takeDir, 'A.js'), `export function render(stage, kit)
   kit.on(stage, 'click', () => {});
   return () => { globalThis.cleanedA = (globalThis.cleanedA || 0) + 1; };
 }`);
-fs.writeFileSync(path.join(takeDir, 'B.js'), 'export async function render(stage) { stage.innerHTML = "B"; }');
-fs.writeFileSync(path.join(takeDir, 'D.js'), 'export function render() { throw new Error("no <stage>"); }');
+fs.writeFileSync(path.join(optionDir, 'B.js'), 'export async function render(stage) { stage.innerHTML = "B"; }');
+fs.writeFileSync(path.join(optionDir, 'D.js'), 'export function render() { throw new Error("no <stage>"); }');
 // E and F draw the same page with a scrolled list and a strip; F's strip sits one level deeper.
 const boxes = (deep) => `(stage) => {
   const box = (tagName, className, parentElement) => ({ tagName, className, parentElement, scrollTop: 0, scrollLeft: 0 });
-  const main = box('MAIN', 'take', stage);
+  const main = box('MAIN', 'page', stage);
   const lists = [box('UL', 'list', main), box('UL', 'list', main)];
   const wrap = box('DIV', 'wrap', main);
   const strip = box('DIV', 'strip', ${deep} ? wrap : main);
   stage.boxes = [main, ...lists, wrap, strip];
   stage.innerHTML = 'boxes';
 }`;
-fs.writeFileSync(path.join(takeDir, 'E.js'), `export const render = ${boxes(false)};`);
-fs.writeFileSync(path.join(takeDir, 'F.js'), `export const render = ${boxes(true)};`);
-const takes = [{ key: 'A', label: 'Keys', src: 'prototypes/x/A.js?v=1', file: 'prototypes/x/A.js' }, { key: 'B', label: 'Plain', src: 'prototypes/x/B.js?v=1', file: 'prototypes/x/B.js' },
+fs.writeFileSync(path.join(optionDir, 'E.js'), `export const render = ${boxes(false)};`);
+fs.writeFileSync(path.join(optionDir, 'F.js'), `export const render = ${boxes(true)};`);
+const options = [{ key: 'A', label: 'Keys', src: 'prototypes/x/A.js?v=1', file: 'prototypes/x/A.js' }, { key: 'B', label: 'Plain', src: 'prototypes/x/B.js?v=1', file: 'prototypes/x/B.js' },
   { key: 'C', label: 'Missing', src: null, file: 'prototypes/x/C.js' }, { key: 'D', label: 'Broken', src: 'prototypes/x/D.js?v=1', file: 'prototypes/x/D.js' },
   { key: 'E', label: 'Boxes', src: 'prototypes/x/E.js?v=1', file: 'prototypes/x/E.js' }, { key: 'F', label: 'Deeper', src: 'prototypes/x/F.js?v=1', file: 'prototypes/x/F.js' }];
 
-test('each take renders into a fresh stage, the first the URL names, and switching ends what the last take added and keeps the scroll position', async () => {
+test('each option renders into a fresh stage, the first the URL names, and switching ends what the last option added and keeps the scroll position', async () => {
   const before = listeners.length;
-  mounted = kit.stage({ topic: 'x', title: 'X', takes });
+  mounted = kit.stage({ topic: 'x', title: 'X', options });
   const kitListeners = listeners.slice(before);
   await kit.drawn;
   assert.equal(current.innerHTML, 'A function');
-  assert.equal(document.documentElement.dataset.take, 'A');
+  assert.equal(document.documentElement.dataset.option, 'A');
   const added = listeners.slice(before + kitListeners.length);
   assert.deepEqual(added.map((l) => [l.target === document ? 'document' : l.target === globalThis ? 'window' : 'stage', l.type]), [['document', 'keydown'], ['window', 'resize'], ['stage', 'click']]);
   assert.equal(timers.size, 1);
@@ -96,13 +96,13 @@ test('each take renders into a fresh stage, the first the URL names, and switchi
   assert.deepEqual(scrolls.at(-1), [0, 250]);
 
   await mounted.render('C');
-  assert.equal(current.innerHTML, '<p class="kit-missing">Take C has no file yet: write public/prototypes/x/C.js, exporting render(stage, kit).</p>');
+  assert.equal(current.innerHTML, '<p class="kit-missing">Option C has no file yet: write public/prototypes/x/C.js, exporting render(stage, kit).</p>');
   await mounted.render('D');
-  assert.equal(current.innerHTML, '<p class="kit-missing">Take D failed: no &lt;stage&gt;</p>');
+  assert.equal(current.innerHTML, '<p class="kit-missing">Option D failed: no &lt;stage&gt;</p>');
 });
 
 // docs/adr/2026-11-05-1302-a-questions-prototypes-open-in-a-full-page-viewer.md
-test("a switch keeps each scrolled box inside the take where it was, matched by its place in the stage, as well as the page's scroll", async () => {
+test("a switch keeps each scrolled box inside the option where it was, matched by its place in the stage, as well as the page's scroll", async () => {
   await mounted.render('E');
   const [, , second, , strip] = current.boxes;
   second.scrollTop = 140;
@@ -116,7 +116,7 @@ test("a switch keeps each scrolled box inside the take where it was, matched by 
   assert.equal(current.innerHTML, 'B');
 });
 
-test('a link or form in the stage never navigates or sends, and toasts unless the take showed its own toast', () => {
+test('a link or form in the stage never navigates or sends, and toasts unless the option showed its own toast', () => {
   const fire = (type, target, between = () => {}) => {
     const e = { type, target, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
     for (const l of listeners.filter((x) => x.target === document && x.type === type && x.capture)) l.fn(e);
@@ -165,7 +165,7 @@ test('the filled prototype viewer and stage load every stylesheet and script app
   const styles = [...app.matchAll(/<link rel="stylesheet" href="\/_hub\/(?:app\/)?([^"]+)">/g)].map((m) => m[1]);
   const scripts = [...app.matchAll(/<script src="\/_hub\/app\/([^"]+)"/g)].map((m) => m[1]);
   assert.ok(app.includes(' data-late></script>') && styles.length && scripts.length);
-  const proto = { topic: 't', title: 'T', takes: [] };
+  const proto = { topic: 't', title: 'T', options: [] };
   for (const { html, own } of [
     { html: await prototypePage(tempDir('kit-page-'), proto), own: ['prototype-switcher.js', 'prototype-kit.js'] },
     { html: await prototypeStage(tempDir('kit-stage-'), proto), own: ['prototype-switcher.js', 'pull-relay.js', 'prototype-kit.js'] },

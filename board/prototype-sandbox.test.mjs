@@ -1,5 +1,5 @@
 // docs/adr/2026-11-18-0523-previews-run-in-a-sandboxed-opaque-origin.md
-// Loads a take-file round's viewer in headless Chrome, with its stage served as the board serves it, and follows a
+// Loads a prototype's viewer in headless Chrome, with its stage served as the board serves it, and follows a
 // switch from the viewer's pill into the sandboxed stage and a key in the stage back out to the viewer.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -18,7 +18,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
 
 // A draws; B, once its letter on the viewer's pill has switched to it, notes what it can reach and presses → in the stage; C, which that
 // key switches to, sends B's notes to the viewer, which writes them into <pre id="probe">.
-const TAKES = {
+const OPTIONS = {
   A: 'export function render(stage) { stage.innerHTML = "<p>A</p>"; }',
   B: `export function render(stage) {
   stage.innerHTML = '<p>B</p>';
@@ -30,15 +30,15 @@ const TAKES = {
 };
 const PROBE = `<script>
 addEventListener('message', (e) => { if (typeof e.data !== 'string') return; const d = document.createElement('pre'); d.id = 'probe';
-  d.textContent = JSON.stringify({ ...JSON.parse(e.data), take: document.documentElement.dataset.take, sandbox: document.querySelector('iframe.kit-frame')?.getAttribute('sandbox'),
+  d.textContent = JSON.stringify({ ...JSON.parse(e.data), option: document.documentElement.dataset.option, sandbox: document.querySelector('iframe.kit-frame')?.getAttribute('sandbox'),
     stageRead: (() => { try { return typeof document.querySelector('iframe.kit-frame').contentDocument?.body; } catch { return 'refused'; } })() }); document.body.append(d); });
-addEventListener('load', () => document.querySelector('[data-ps="go"][data-take="B"]').click());
+addEventListener('load', () => document.querySelector('[data-ps="go"][data-option="B"]').click());
 </script>`;
 
-test('a take runs in an opaque origin framed by the viewer: the pill switches it by message, a key in it switches the pill, and it reaches nothing of the board', { skip: !chromeInstalled }, async () => {
+test('an option runs in an opaque origin framed by the viewer: the pill switches it by message, a key in it switches the pill, and it reaches nothing of the board', { skip: !chromeInstalled }, async () => {
   const site = tempDir('sandbox-site-');
-  const proto = { topic: 't', title: 'T', takes: Object.keys(TAKES).map((key) => ({ key, label: `Take ${key}` })) };
-  for (const [key, src] of Object.entries(TAKES)) {
+  const proto = { topic: 't', title: 'T', options: Object.keys(OPTIONS).map((key) => ({ key, label: `Option ${key}` })) };
+  for (const [key, src] of Object.entries(OPTIONS)) {
     fs.mkdirSync(path.join(site, 'public', 'prototypes', 't'), { recursive: true });
     fs.writeFileSync(path.join(site, 'public', 'prototypes', 't', `${key}.js`), src);
   }
@@ -56,7 +56,7 @@ test('a take runs in an opaque origin framed by the viewer: the pill switches it
   await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
   try {
     const got = await chrome.probe(`http://127.0.0.1:${server.address().port}/prototype-t.html`, 1280);
-    assert.deepEqual(got, { origin: 'null', viewer: 'refused', stored: 'refused', cookie: 'refused', now: 'C', take: 'C', sandbox: 'allow-scripts', stageRead: 'undefined' });
+    assert.deepEqual(got, { origin: 'null', viewer: 'refused', stored: 'refused', cookie: 'refused', now: 'C', option: 'C', sandbox: 'allow-scripts', stageRead: 'undefined' });
   } finally {
     server.close();
     fs.rmSync(site, { recursive: true, force: true });

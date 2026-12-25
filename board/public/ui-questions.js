@@ -144,8 +144,8 @@
   // sheet's (on is a view's B.on); changed runs after each write. A radio can't be unchecked natively: a pointer press
   // on a checked radio is noted and its click clears it, and Space clears it on the key, since a browser sends no click
   // for Space on a checked radio.
-  // docs/adr/2026-12-25-0335-the-questions-sheet-is-one-list-with-a-floating-send.md: a tap anywhere in a drawn take's
-  // box is a tap on its option, except on a link or as a drag that selected words.
+  // docs/adr/2026-12-25-0335-the-questions-sheet-is-one-list-with-a-floating-send.md: a tap anywhere in a drawn option's
+  // box is a tap on that option, except on a link or as a drag that selected words.
   function wireAnswerForm(on, root, changed) {
     const draftOf = (el) => { const sec = el.closest('section.q'); return sec && { id: sec.dataset.q, d: getDraft(sec.dataset.q) }; };
     let pressed = null;
@@ -155,12 +155,12 @@
       radio.checked = false;
       at.d.choice = null; setDraft(at.id, at.d); changed();
     };
-    const tappedTake = (el) => {
-      const take = el.closest?.('.take');
-      if (!take || el.closest('label, a')) return null;
+    const tappedOption = (el) => {
+      const box = el.closest?.('.drawn-option');
+      if (!box || el.closest('label, a')) return null;
       const words = globalThis.getSelection();
-      if (!words.isCollapsed && take.contains(words.anchorNode)) return null;
-      return take.querySelector('input[type=radio]:not([disabled])');
+      if (!words.isCollapsed && box.contains(words.anchorNode)) return null;
+      return box.querySelector('input[type=radio]:not([disabled])');
     };
     on(root, 'change', (ev) => {
       const at = ev.target.type === 'radio' && draftOf(ev.target); if (!at) return;
@@ -179,7 +179,7 @@
         pressed = null;
         return;
       }
-      const radio = tappedTake(ev.target);
+      const radio = tappedOption(ev.target);
       if (!radio) return;
       radio.focus({ preventScroll: true });
       if (radio.checked) { unpick(radio); return; }
@@ -219,7 +219,7 @@
     const last = q.answers[q.answers.length - 1];
     return q.state === 'open' || !last.reply ? body : `<details><summary>Your answer and Claude's reply</summary>${body}</details>`;
   }
-  // A prototype page in the site's public/ is the question's full-page viewer: it opens in place, shows one take at a
+  // A prototype page in the site's public/ is the question's full-page viewer: it opens in place, shows one option at a
   // time, and its switcher drafts a pick (board/public/prototype-switcher.js,
   // docs/adr/2026-11-05-1302-a-questions-prototypes-open-in-a-full-page-viewer.md).
   const PROTOTYPE_PAGE = /^prototype-[\w-]+\.html(?:[?#]|$)/;
@@ -253,16 +253,16 @@
   }
   const practice = (lines, links) => `<div class="practice"><b>In practice</b><ul>${lines.map((l) => `<li>${linkText(l, links)}</li>`).join('')}</ul></div>`;
 
-  function takes(q, chosen, links, locked = false) {
+  function drawnOptions(q, chosen, links, locked = false) {
     const name = 'c-' + q.id;
-    return `<div class="takes">${q.options.map((o) => `<article class="take" data-opt="${esc(o.id)}">${option(o, { name, checked: chosen === o.id, locked, suggested: suggestedLine(q, o, links), links })}${o.diagram ? diagram(o.diagram, links) + practice(o.practice || [], links) : ''}</article>`).join('')}</div>`;
+    return `<div class="drawn-options">${q.options.map((o) => `<article class="drawn-option" data-opt="${esc(o.id)}">${option(o, { name, checked: chosen === o.id, locked, suggested: suggestedLine(q, o, links), links })}${o.diagram ? diagram(o.diagram, links) + practice(o.practice || [], links) : ''}</article>`).join('')}</div>`;
   }
-  // A confirm says why it is asked; its View prototypes opens the viewer on its one take (?variant=).
-  const confirmLine = (q) => q.confirm_of && q.state === 'open' ? `<div class="pr-rule">${RULE_ICON}A pick with a note gets a one-take confirm once Claude has updated the take.</div>` : '';
+  // A confirm says why it is asked; its View prototypes opens the viewer on its one option (?variant=).
+  const confirmLine = (q) => q.confirm_of && q.state === 'open' ? `<div class="pr-rule">${RULE_ICON}A pick with a note gets a one-option confirm once Claude has updated the option.</div>` : '';
   // docs/adr/2026-11-05-2331-a-sent-answer-is-resolved-in-place-until-the-page-reloads.md,
   // docs/adr/2026-12-04-1504-the-questions-sheet-is-live-with-resolved-folded-at-the-top.md
   // A sent or resolved question, read-only behind the resolved border: a plain Resolved badge, how Claude resolved it and
-  // when (resolved_at), its last pick checked among locked options, each with its description and a drawn take's diagram,
+  // when (resolved_at), its last pick checked among locked options, each with its description and its diagram, if drawn,
   // and its last note and Claude's reply. reask is a re-ask under way
   // (docs/adr/2026-11-04-2001-a-resolved-question-is-read-only-and-can-be-asked-again.md).
   // sending: the answer outbox's entry for a question the board doesn't have the answer to yet (app-questions-sheet.js),
@@ -293,7 +293,7 @@
       ${q.context ? `<div class="ctx">${markdown(q.context, links)}</div>` : ''}
       ${questionLink(q.url)}
       ${outcome || acted ? `<div class="small muted resolved-line">${outcome}${acted}</div>` : ''}
-      ${drawn(q) ? takes(q, last?.choice, links, true) : q.options.map((o) => option(o, { name: 'c-' + q.id, checked: last?.choice === o.id, locked: true, links })).join('')}
+      ${drawn(q) ? drawnOptions(q, last?.choice, links, true) : q.options.map((o) => option(o, { name: 'c-' + q.id, checked: last?.choice === o.id, locked: true, links })).join('')}
       ${said}
       ${q.reask ? '<div class="small muted reask-line">re-ask requested</div>' : ''}
     </section>`;
@@ -318,32 +318,33 @@
       ${q.context ? `<div class="ctx">${markdown(q.context, links)}</div>` : ''}
       ${questionLink(q.confirm_of && isPrototype(q.url) ? withParam(q.url, 'variant', q.options[0].id) : q.url)}
       ${confirmLine(q)}
-      ${drawn(q) ? takes(q, chosen, links) : q.options.map((o) => option(o, { name: 'c-' + q.id, checked: chosen === o.id, suggested: suggestedLine(q, o, links), links })).join('')}
+      ${drawn(q) ? drawnOptions(q, chosen, links) : q.options.map((o) => option(o, { name: 'c-' + q.id, checked: chosen === o.id, suggested: suggestedLine(q, o, links), links })).join('')}
       ${noteComposer(q, noteOf(q, draft))}
       ${answerHistory(q, links)}
     </section>`;
   }
   // A prototype viewer's Round pill and its sheet, on the full page (prototype-switcher.js) and in the board's right pane
-  // (app-pane.js). rounds: the card's prototypes, oldest first, as /api/board's card prototypes.rounds lists them: its
-  // questions' rounds ({n, q, url, confirm, state}) and the prototypes shown on its thread ({url, shown, title}). here is
-  // the page open: a round's question id, or a shown one's page, prototype-<topic>.html. The pill names it, a round out
-  // of the newest round's number; a card with a single prototype gets none. A visual's versions (ui-threads.js
-  // visualVersions, {v, url, title, ts}) take the same pill and sheet, found by url and called versions.
-  const isHere = (r, here) => (r.shown || r.v ? r.url === here : r.q === here);
-  function roundPill(rounds, here) {
-    const at = (rounds || []).find((r) => isHere(r, here));
-    if (!at || rounds.length < 2) return '';
-    if (at.v) return `<button type="button" class="ps-chip" data-ps-top="rounds">Version ${at.v} of ${rounds.length}</button>`;
-    const name = at.shown ? 'Shown version' : `Round ${at.n} of ${Math.max(...rounds.filter((r) => !r.shown).map((r) => r.n))}`;
-    return `<button type="button" class="ps-chip" data-ps-top="rounds">${name} · earlier</button>`;
+  // (app-pane.js). pages: the card's prototype pages, oldest first, as /api/board's card prototypes.pages lists them: its
+  // rounds ({n, q, url, confirm, state}) and the versions shown on its thread ({url, shown, title}). here is the page
+  // open: a round's question id, or a shown version's page, prototype-<topic>.html. The pill names it, a round out of the
+  // newest round's number; a card with a single page gets none. A visual's versions (ui-threads.js visualVersions,
+  // {v, url, title, ts}) take the same pill and sheet, found by url.
+  const isHere = (p, here) => (p.shown || p.v ? p.url === here : p.q === here);
+  function pagePill(pages, here) {
+    const at = (pages || []).find((p) => isHere(p, here));
+    if (!at || pages.length < 2) return '';
+    if (at.v) return `<button type="button" class="ps-chip" data-ps-top="pages">Version ${at.v} of ${pages.length}</button>`;
+    const name = at.shown ? 'Shown version' : `Round ${at.n} of ${Math.max(...pages.filter((p) => !p.shown).map((p) => p.n))}`;
+    return `<button type="button" class="ps-chip" data-ps-top="pages">${name} · earlier</button>`;
   }
   const ROUND_WORD = { open: 'open', requested: 'prototype requested' };
-  function roundSheet({ ref, rounds, here }) {
-    // A version says its title only where that differs from the newest's.
-    const newest = rounds.at(-1);
-    const name = (r) => (r.v ? `Version ${r.v}${r.title === newest.title ? '' : ` · ${esc(r.title)}`}` : r.shown ? esc(r.title) : `Round ${r.n}${r.confirm ? ' confirm' : ''}`);
-    const rows = [...rounds].reverse().map((r) => `<button type="button" data-ps-round="${esc(r.url)}"><span>${name(r)}${isHere(r, here) ? ' · showing' : ''}</span><span>${r.v ? esc(globalThis.BoardUI.time(r.ts)) : r.shown ? 'shown' : ROUND_WORD[r.state] || 'answered'}</span></button>`);
-    const what = newest.v ? 'Versions' : 'Rounds';
+  function pageSheet({ ref, pages, here }) {
+    // A visual's version says its title only where that differs from the newest's.
+    const newest = pages.at(-1);
+    const name = (p) => (p.v ? `Version ${p.v}${p.title === newest.title ? '' : ` · ${esc(p.title)}`}` : p.shown ? esc(p.title) : `Round ${p.n}${p.confirm ? ' confirm' : ''}`);
+    const rows = [...pages].reverse().map((p) => `<button type="button" data-ps-page="${esc(p.url)}"><span>${name(p)}${isHere(p, here) ? ' · showing' : ''}</span><span>${p.v ? esc(globalThis.BoardUI.time(p.ts)) : p.shown ? 'shown' : ROUND_WORD[p.state] || 'answered'}</span></button>`);
+    const versions = pages.filter((p) => p.v || p.shown).length;
+    const what = !versions ? 'Rounds' : versions === pages.length ? 'Versions' : 'Rounds and versions';
     return `<div class="ps-sheet" role="dialog" aria-label="${what}"><h3>${what} on ${esc(ref)}</h3>${rows.join('')}</div>`;
   }
 
@@ -358,5 +359,5 @@
   const idsOf = (m) => (m.answers ? m.answers.map((a) => a.id) : [m.id]);
   const answerBox = (sendId, id) => `send:${sendId}:${id}`;
 
-  Object.assign(globalThis.BoardUI, { onOutbox, outboxChanged, ANSWER_OUTBOX, idsOf, answerBox, isPrototype, questionDrafts, resolvedQuestions, pillBoard, getDraft, setDraft, choiceLabel, choiceOf, noteOf, lastSent, pendingAnswers, answerOf, wireAnswerForm, option, answerHistory, questionCard, roundPill, roundSheet });
+  Object.assign(globalThis.BoardUI, { onOutbox, outboxChanged, ANSWER_OUTBOX, idsOf, answerBox, isPrototype, questionDrafts, resolvedQuestions, pillBoard, getDraft, setDraft, choiceLabel, choiceOf, noteOf, lastSent, pendingAnswers, answerOf, wireAnswerForm, option, answerHistory, questionCard, pagePill, pageSheet });
 })();

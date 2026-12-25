@@ -10,9 +10,9 @@ const PR = { state: 'OPEN', isDraft: false, reviewDecision: 'REVIEW_REQUIRED', m
 const APPROVED = { ...PR, reviewDecision: 'APPROVED', mergeStateStatus: 'CLEAN' };
 const SCRIPT = { ts: at(5), who: 'claude', text: 'Stops it.', script: { id: 's1', body: 'echo hi', sha: 'x', host: 'h', user: 'u' } };
 const ask = (id, more = {}) => ({ id, topic: 'item:w/A1', question: 'Which?', options: [{ id: 'A', label: 'One' }], ...more });
-const takes = (id, n, existing = false) => ask(id, {
+const round = (id, n, existing = false) => ask(id, {
   url: `prototype-x.html?q=${id}`,
-  options: [...Array.from({ length: n }, (_, i) => ({ id: 'ABCD'[i], label: `Take ${i}` })), ...(existing ? [{ id: 'E', label: 'Today', existing: true }] : [])],
+  options: [...Array.from({ length: n }, (_, i) => ({ id: 'ABCD'[i], label: `Option ${i}` })), ...(existing ? [{ id: 'E', label: 'Today', existing: true }] : [])],
 });
 
 const build = ({ item = {}, pr = null, questions = [], thread = [], autoMerge = false, reviewers = [{ name: 'Ann', github: 'ann' }] } = {}) => buildBoard({
@@ -29,19 +29,19 @@ test('open questions read Review question, or Review 2 questions', () => {
 });
 
 test("a prototype reads Review prototype or Review 3 prototypes, today's design not counted", () => {
-  same({ questions: [takes('p1', 1)] }, 'Review prototype');
-  same({ questions: [takes('p1', 1, true)] }, 'Review prototype');
-  same({ questions: [takes('p1', 3)] }, 'Review 3 prototypes');
-  same({ questions: [takes('p1', 3, true)] }, 'Review 3 prototypes');
+  same({ questions: [round('p1', 1)] }, 'Review prototype');
+  same({ questions: [round('p1', 1, true)] }, 'Review prototype');
+  same({ questions: [round('p1', 3)] }, 'Review 3 prototypes');
+  same({ questions: [round('p1', 3, true)] }, 'Review 3 prototypes');
 });
 
 test('a prototype and other questions open together are both named, whichever was asked first', () => {
-  same({ questions: [takes('p1', 3), ask('q1')] }, 'Review 3 prototypes, 1 question');
-  same({ questions: [ask('q1'), takes('p1', 3, true), ask('q2')] }, 'Review 3 prototypes, 2 questions');
+  same({ questions: [round('p1', 3), ask('q1')] }, 'Review 3 prototypes, 1 question');
+  same({ questions: [ask('q1'), round('p1', 3, true), ask('q2')] }, 'Review 3 prototypes, 2 questions');
 });
 
 test('a resolved question is not counted', () => {
-  same({ questions: [takes('p1', 3), ask('q1', { resolved: 'ANSWERED' })] }, 'Review 3 prototypes');
+  same({ questions: [round('p1', 3), ask('q1', { resolved: 'ANSWERED' })] }, 'Review 3 prototypes');
 });
 
 test('a script reads Review script', () => {
@@ -73,11 +73,11 @@ test('a PR that waits on CI reads so, approved or not', () => {
 });
 
 test('several things join in Next, each in its few words', () => {
-  assert.equal(built({ pr: APPROVED, questions: [takes('p1', 3)], thread: [SCRIPT] }).ownerNext, 'Review script, Merge, Review 3 prototypes');
+  assert.equal(built({ pr: APPROVED, questions: [round('p1', 3)], thread: [SCRIPT] }).ownerNext, 'Review script, Merge, Review 3 prototypes');
 });
 
 test("the Needs you line and the push title read the action's words", () => {
-  const board = build({ questions: [takes('p1', 3), ask('q1')] });
+  const board = build({ questions: [round('p1', 3), ask('q1')] });
   assert.deepEqual(board.needs.map((n) => n.text), ['A1: One · Review 3 prototypes, 1 question']);
   assert.deepEqual(ownerActions(board).map((a) => a.title), ['A1: Review 3 prototypes, 1 question']);
   assert.deepEqual(build({ questions: [ask('q1'), ask('q2')], thread: [SCRIPT] }).needs.map((n) => n.text), ['A1: One · Review 2 questions · Review script']);

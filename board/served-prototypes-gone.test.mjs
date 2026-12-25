@@ -10,7 +10,7 @@ import { MIGRATIONS, runMigrations } from './migrations.mjs';
 const only = (id) => MIGRATIONS.filter((m) => m.id === id);
 const file = () => site('orch', 'data', 'prototypes.json');
 
-test('the drop-served-prototypes migration drops the served records and keeps the take-file ones', async (t) => {
+test('the drop-served-prototypes migration drops the served records and keeps the others', async (t) => {
   onHome(t);
   const files = { id: 'moon', topic: 'moon', title: 'Moon', takes: [{ key: 'A', label: 'Light' }] };
   write(file(), { prototypes: [{ id: 'look', topic: 'look', title: 'Look', served: '/proto/look', takes: [{ key: 'A', label: 'Chips' }], states: [{ key: 'empty', label: 'None' }] }, files] });
@@ -68,7 +68,7 @@ test('the drop-prototype-worktrees migration removes each clean one, a closed bo
 });
 
 test('prototype add takes no served page or states, and there is no prototype base command', async () => {
-  for (const args of [['add', 'look', '--title', 'Look', '--take', 'A:Chips', '--served', '/proto/look'], ['add', 'look', '--title', 'Look', '--take', 'A:Chips', '--state', 'empty:None'], ['base']]) {
+  for (const args of [['add', 'look', '--title', 'Look', '--option', 'A:Chips', '--served', '/proto/look'], ['add', 'look', '--title', 'Look', '--option', 'A:Chips', '--state', 'empty:None'], ['base']]) {
     assert.notEqual((await board('prototype', ...args, '--site', 'orch')).code, 0, args.join(' '));
   }
   assert.equal(fs.existsSync(file()), false);

@@ -983,14 +983,14 @@ test('builder start saves a planner\'s model, Sonnet for a prototype and Opus fo
   assert.equal((await board('builder', 'start', 'w/A1', '--site', 'orch', '--dispatch', '--kind', 'grill', '--model', 'sonnet')).code, 0);
   assert.equal((await board('builder', 'start', 'w/A1', '--site', 'orch', '--kind', 'grill', '--phase', 'reading', '--progress', 'the notes')).code, 0);
   assert.equal(record('main').model, 'sonnet');
-  assert.equal((await board('builder', 'progress', 'w/A1', '--site', 'orch', '--agent', 'prototype', '--phase', 'building', 'the takes')).code, 0);
+  assert.equal((await board('builder', 'progress', 'w/A1', '--site', 'orch', '--agent', 'prototype', '--phase', 'building', 'the options')).code, 0);
   // A planner needs no --phase.
-  const bare = await board('builder', 'progress', 'w/A1', '--site', 'orch', '--agent', 'prototype', 'take B');
+  const bare = await board('builder', 'progress', 'w/A1', '--site', 'orch', '--agent', 'prototype', 'option B');
   assert.equal(bare.code, 0, bare.err);
   assert.equal((await board('builder', 'start', 'w/A1', '--site', 'orch', '--agent', 'fix', '--kind', 'claude', '--phase', 'checking', '--progress', 'the fix')).code, 0);
   assert.equal((await board('builder', 'progress', 'w/A1', '--site', 'orch', '--agent', 'fix', 'no phase')).code, 1);
   assert.deepEqual(lines(site('orch', 'data', 'threads', 'w__A1.jsonl')).filter((m) => m.kind !== 'audit').map(({ text, planner, phase }) => [text, planner, phase]), [
-    ['Grilling: the notes', true, undefined], ['Prototyping: the takes', true, undefined], ['Prototyping: take B', true, undefined], ['Claude Opus checking: the fix', undefined, 'checking'],
+    ['Grilling: the notes', true, undefined], ['Prototyping: the options', true, undefined], ['Prototyping: option B', true, undefined], ['Claude Opus checking: the fix', undefined, 'checking'],
   ]);
 });
 

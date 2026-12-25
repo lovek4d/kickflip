@@ -131,7 +131,7 @@
   const dropPages = (key, items, shown = []) => {
     const active = items.filter(KEEPS.activeLanes);
     const ids = new Set(active.map((i) => i.key.split('/').pop()));
-    const pages = new Set(active.flatMap((i) => (i.prototypes?.rounds || []).map((r) => new URL(r.url, key).pathname)));
+    const pages = new Set(active.filter((i) => i.prototypes).flatMap((i) => i.prototypes.pages.map((p) => new URL(p.url, key).pathname)));
     return dropSaved((url) => {
       if (!url.href.startsWith(key) || shown.includes(url.href)) return false;
       const rest = url.pathname.slice(new URL(key).pathname.length);

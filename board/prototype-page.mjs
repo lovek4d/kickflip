@@ -1,5 +1,5 @@
 // A recorded prototype's pages: board/public/prototype.html, the viewer, and board/public/prototype-stage.html, the stage
-// its takes draw in, each with the prototype's record and the app's stylesheets and scripts filled in. The board server
+// its options draw in, each with the prototype's record and the app's stylesheets and scripts filled in. The board server
 // serves both, and render-check.mjs loads the stage in headless Chrome before a prototype question publishes.
 // docs/adr/2026-12-23-0201-the-prototype-pages-take-the-apps-file-list.md
 // docs/adr/2026-11-18-0523-previews-run-in-a-sandboxed-opaque-origin.md: the stage, and every file of the site's own
@@ -8,7 +8,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { listedFiles } from '../hub/bundle.mjs';
-import { takeFile } from './prototypes.mjs';
+import { prototypeOptionFile } from './prototypes.mjs';
 
 const pub = path.join(path.dirname(fileURLToPath(import.meta.url)), 'public');
 export const PROTOTYPE_TEMPLATE = path.join(pub, 'prototype.html');
@@ -16,7 +16,7 @@ export const STAGE_TEMPLATE = path.join(pub, 'prototype-stage.html');
 // The header a preview's response carries: scripts run, in an origin of their own that reads nothing of the board's,
 // framed or opened alone.
 export const SANDBOX = { 'content-security-policy': 'sandbox allow-scripts' };
-// A preview's module script (a take's file) is fetched with CORS from that opaque origin, whose Origin is null.
+// A preview's module script (an option's file) is fetched with CORS from that opaque origin, whose Origin is null.
 export const SANDBOX_MODULE = { 'access-control-allow-origin': 'null' };
 // The stage of topic: /prototype-<topic>.stage.html, next to its viewer /prototype-<topic>.html.
 export const stagePath = (topic) => `prototype-${topic}.stage.html`;
@@ -37,12 +37,12 @@ export function appLinks() {
 }
 
 async function pageData(site, proto) {
-  const takes = await Promise.all(proto.takes.map(async (t) => {
-    const src = `prototypes/${proto.topic}/${t.key}.js`;
-    const st = await fs.stat(takeFile(site, proto.topic, t.key)).catch(() => null);
-    return { key: t.key, label: t.label, src: st?.isFile() ? `${src}?v=${versionOf(st)}` : null, file: src };
+  const options = await Promise.all(proto.options.map(async (o) => {
+    const src = `prototypes/${proto.topic}/${o.key}.js`;
+    const st = await fs.stat(prototypeOptionFile(site, proto.topic, o.key)).catch(() => null);
+    return { key: o.key, label: o.label, src: st?.isFile() ? `${src}?v=${versionOf(st)}` : null, file: src };
   }));
-  return { topic: proto.topic, title: proto.title, takes };
+  return { topic: proto.topic, title: proto.title, options };
 }
 
 export async function prototypePage(site, proto) {

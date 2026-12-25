@@ -1,6 +1,6 @@
 // docs/adr/2026-11-07-0900-a-prototype-question-publishes-only-when-every-take-renders.md
-// Loads every take of a recorded prototype in headless Chrome, at phone and desktop width, from the stage the board
-// serves, sandboxed as the board serves it (docs/adr/2026-11-18-0523-previews-run-in-a-sandboxed-opaque-origin.md), and refuses naming each take that throws, logs a console error or leaves its stage empty or hides a box at one of the two widths.
+// Loads every option of a recorded prototype in headless Chrome, at phone and desktop width, from the stage the board
+// serves, sandboxed as the board serves it (docs/adr/2026-11-18-0523-previews-run-in-a-sandboxed-opaque-origin.md), and refuses naming each option that throws, logs a console error or leaves its stage empty or hides a box at one of the two widths.
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import http from 'node:http';
@@ -15,14 +15,14 @@ import { SANDBOX, SANDBOX_MODULE, prototypeStage, stagePath } from './prototype-
 const board = path.dirname(fileURLToPath(import.meta.url));
 const WIDTHS = [390, 1280];
 const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml' };
-// Resolves once the page has drawn, read after its load event: a take page once the kit's first take has drawn
-// (prototype-kit.js drawn), which can follow the load event since the take is a dynamic import; a visual at once.
+// Resolves once the page has drawn, read after its load event: a stage once the kit's first option has drawn
+// (prototype-kit.js drawn), which can follow the load event since the option is a dynamic import; a visual at once.
 // The task after it lets an error the drawing left unhandled reach the problems first. No clock decides it
 // (docs/adr/2026-11-13-2233-render-check-reads-a-page-once-it-has-drawn.md).
 const DRAWN = `(async () => { await globalThis.PrototypeKit?.drawn; await new Promise((resolve) => setTimeout(resolve)); })()`;
-// What a take drew.
+// What an option drew.
 const STAGE = `(document.getElementById('stage')?.innerHTML || '').trim()`;
-// Each element of the stage, by position: null where it is shown, else the name a take's author knows it by.
+// Each element of the stage, by position: null where it is shown, else the name an option's author knows it by.
 const HIDDEN = `[...document.querySelectorAll('#stage *')].map((e) => getComputedStyle(e).display !== 'none' ? null : (e.getAttribute('class') || '').trim().split(/\\s+/).filter(Boolean).map((c) => '.' + c).join('') || e.localName)`;
 
 // The board server's static roots, minus the hub's, with the page under check, html() at /<page>, and the site's own files
@@ -57,7 +57,7 @@ async function servePage(site, page, html) {
 const described = (ex) => ex.exception?.description?.split('\n')[0] || ex.text;
 
 // → [problem] for the page at url at this width, [] when it draws.
-async function checkTake({ cdp, on }, url, width, drawn = STAGE) {
+async function checkPage({ cdp, on }, url, width, drawn = STAGE) {
   const problems = [];
   const off = on((m) => {
     if (m.method === 'Runtime.exceptionThrown') problems.push(described(m.params.exceptionDetails));
@@ -76,7 +76,7 @@ async function checkTake({ cdp, on }, url, width, drawn = STAGE) {
   return [...new Set(problems)];
 }
 
-// → [problem] for each stage element hidden at one of the two widths and shown at the other, by the board's own styles or the take's.
+// → [problem] for each stage element hidden at one of the two widths and shown at the other, by the board's own styles or the option's.
 function hiddenAtOneWidth(hidden) {
   const [narrow, wide] = hidden;
   const found = [];
@@ -114,24 +114,24 @@ async function withChrome(fn) {
   }
 }
 
-// Throws a BoardError listing each failing take and width, or returns when every take of prototype topic renders.
-export async function checkTakesRender(site, topic) {
+// Throws a BoardError listing each failing option and width, or returns when every option of prototype topic renders.
+export async function checkOptionsRender(site, topic) {
   const proto = (await readPrototypes(site)).find((p) => p.topic === topic);
   const { url, close } = await servePage(site, stagePath(topic), () => prototypeStage(site, proto));
   try {
     const failures = await withChrome(async (chrome) => {
       const found = [];
-      for (const take of proto.takes) {
+      for (const { key } of proto.options) {
         const hidden = [];
         for (const width of WIDTHS) {
-          for (const p of await checkTake(chrome, `${url}?variant=${take.key}`, width)) found.push(`take ${take.key} at ${width}px: ${p}`);
+          for (const p of await checkPage(chrome, `${url}?variant=${key}`, width)) found.push(`option ${key} at ${width}px: ${p}`);
           hidden.push((await chrome.cdp('Runtime.evaluate', { expression: HIDDEN, returnByValue: true })).result.value || []);
         }
-        for (const p of hiddenAtOneWidth(hidden)) found.push(`take ${take.key}: ${p}`);
+        for (const p of hiddenAtOneWidth(hidden)) found.push(`option ${key}: ${p}`);
       }
       return found;
     });
-    if (failures.length) throw new BoardError(`prototype ${topic} does not render, so its question is not published; fix the take files and ask again:\n${failures.join('\n')}`);
+    if (failures.length) throw new BoardError(`prototype ${topic} does not render, so its question is not published; fix the option files and ask again:\n${failures.join('\n')}`);
   } finally { close(); }
 }
 
@@ -164,7 +164,7 @@ export async function checkVisualReads(site, file) {
     const failures = await withChrome(async (chrome) => {
       const found = [];
       for (const width of WIDTHS) {
-        const problems = await checkTake(chrome, url, width, `(document.body?.innerHTML || '').trim()`);
+        const problems = await checkPage(chrome, url, width, `(document.body?.innerHTML || '').trim()`);
         problems.push(...(await chrome.cdp('Runtime.evaluate', { expression: READS, returnByValue: true })).result.value);
         for (const p of problems) found.push(`at ${width}px: ${p}`);
       }

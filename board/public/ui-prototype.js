@@ -38,12 +38,12 @@
     file ? script(own[file]) : slot ? fill[slot] : `<head>\n<base href="${globalThis.BoardUI.esc(base)}">`));
 
   // The viewer of topic's pack for a frame: {html, page}, html its srcdoc and page what the frame carries as keptPage,
-  // which the viewer's scripts read: {url, stage(take)}, url the address it stands for, which they change as they would
-  // the page's own, and stage the srcdoc of the stage's frame, starting at take. site: the board's URL.
+  // which the viewer's scripts read: {url, stage(option)}, url the address it stands for, which they change as they
+  // would the page's own, and stage the srcdoc of the stage's frame, starting at option. site: the board's URL.
   function keptViewer({ style, app, viewer, stage, own }, { topic, pack, url, site }) {
     const { esc } = globalThis.BoardUI;
-    const data = { topic, title: pack.title, takes: pack.takes };
-    // data-app: prototype-kit.js phoneFit reads a take's own rules, not the app's.
+    const data = { topic, title: pack.title, options: pack.options };
+    // data-app: prototype-kit.js phoneFit reads an option's own rules, not the app's.
     const common = { appStyles: `<style data-app>${style}</style>` };
     const scripts = app.map(script).join('\n');
     const imports = Object.fromEntries(Object.entries(pack.files).map(([name, source]) => [name, `data:text/javascript;charset=utf-8,${encodeURIComponent(source)}`]));
@@ -52,7 +52,7 @@
         appScripts: `${scripts}\n${script(`ClaudeSite = ClaudeSite.site(${json(site)});`)}` }),
       page: {
         url,
-        stage: (take) => pageOf(stage, site, own, { ...common, prototypeTitle: esc(`${pack.title} · stage`), prototypeData: json({ ...data, take }),
+        stage: (option) => pageOf(stage, site, own, { ...common, prototypeTitle: esc(`${pack.title} · stage`), prototypeData: json({ ...data, option }),
           appScripts: `<script type="importmap">${json({ imports })}</script>\n${scripts}` }),
       },
     };

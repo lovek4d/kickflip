@@ -114,7 +114,7 @@ const ANSWER = { ts: AT, choice: 'A', note: SAYS, reply: { md: SAYS }, replies: 
 const QUESTIONS = {
   'an open question': question({}),
   'one answered before': question({ answers: [ANSWER] }),
-  'one whose takes are drawn': question({ options: [option({ diagram: [[{ text: SAYS }], [{ text: SAYS }]], practice: [SAYS] }), option({ id: 'B', diagram: [[{ text: SAYS }]] })] }),
+  'one whose options are drawn': question({ options: [option({ diagram: [[{ text: SAYS }], [{ text: SAYS }]], practice: [SAYS] }), option({ id: 'B', diagram: [[{ text: SAYS }]] })] }),
   'one with a suggested option': question({ suggested: { option: 'A', reason: SAYS } }),
   'a sent one': question({ answers: [ANSWER], state: 'answered' }),
   'a resolved one': question({ answers: [ANSWER], state: 'resolved', resolved: SAYS, resolved_at: AT, resolvedBy: 'T-1, w/T-3 and T-9 builder' }),
@@ -246,8 +246,8 @@ const PLAIN = {
   'ui-hub.js': null,
   // A kept prototype's page title, which names the design, not a task, and can hold no link.
   'ui-prototype.js': ['esc(`${pack.title} · prototype`)', 'esc(`${pack.title} · stage`)'],
-  // And a shown prototype's title in the viewer's rounds sheet, which names the design, not a task.
-  'ui-questions.js': ['esc(sending.request.said)', 'esc(r.title)'],
+  // And a shown prototype's title in the viewer's sheet of pages, which names the design, not a task.
+  'ui-questions.js': ['esc(sending.request.said)', 'esc(p.title)'],
   'ui-sidebar.js': null,
   // A fault's output, a failed land's or check's in a run's notes, and the words a recommended reply would send, each as
   // written.

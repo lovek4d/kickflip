@@ -6,10 +6,10 @@
 <title>{{prototypeTitle}}</title>
 {{appStyles}}
 <style>
-  /* The stage a take-file round's takes draw in, framed by the viewer (prototype.html) and served with a sandbox
-     header, so a take runs in an opaque origin that reads nothing of the board's
+  /* The stage a recorded prototype's options draw in, framed by the viewer (prototype.html) and served with a sandbox
+     header, so an option runs in an opaque origin that reads nothing of the board's
      (docs/adr/2026-11-18-0523-previews-run-in-a-sandboxed-opaque-origin.md; board/server.mjs fills the {{…}} slots,
-     prototype-kit.js documents what a take gets). */
+     prototype-kit.js documents what an option gets). */
   main.proto-main { max-width: none; padding: 16px 0; }
   /* kit.hub() is a whole page with its own gutter and header, so it goes edge to edge. */
   main.proto-main:has(> #stage > .kit-hub) { padding-top: 0; }
@@ -23,8 +23,8 @@
   #protoToast { position: fixed; z-index: 40; left: 50%; top: max(12px, env(safe-area-inset-top)); transform: translateX(-50%); max-width: calc(100vw - 32px); }
   #protoToast[hidden] { display: none; }
 
-  /* A take's own boxes are capped to the stage at phone width, so a fixed-width panel never cuts off. prototype-kit.js
-     (phoneFit) marks what the take lays side by side with data-stack, which stacks in one column whether the take used
+  /* An option's own boxes are capped to the stage at phone width, so a fixed-width panel never cuts off. prototype-kit.js
+     (phoneFit) marks what the option lays side by side with data-stack, which stacks in one column whether it used
      grid, flex (wrapping or not) or inline-block, and a frame 600px or wider with data-wide: it keeps its own layout
      and scrolls sideways inside its data-scroll box. */
   @media (max-width: 599px) {
@@ -40,9 +40,9 @@
     width: min(320px, 100%); height: 640px; margin: 0 auto; padding: 0 8px; border: 1px solid var(--line); border-radius: 14px; }
   #stage .kit-sidebar.sidebar:not(.kit-head) > header.top { display: none; }
   @media (min-width: 900px) { #stage .kit-sidebar.sidebar { width: 272px; } }
-  /* Everything a take draws shows at every width: the board's width-gated hides are undone here (page.css hides
-     .board-pane below 900px, threads.css .key-hint below 600px). render-check.mjs refuses a take whose box is
-     still hidden at one of its two widths, so a gate missed here fails the round instead of drawing blank. */
+  /* Everything an option draws shows at every width: the board's width-gated hides are undone here (page.css hides
+     .board-pane below 900px, threads.css .key-hint below 600px). render-check.mjs refuses an option whose box is
+     still hidden at one of its two widths, so a gate missed here fails the prototype instead of drawing blank. */
   #stage .board-pane { display: block; position: static; height: auto; overflow: visible; border-left: 0; padding: 0; }
   #stage .key-hint { display: inline; }
   #stage .kit-sheet-strip { padding: 32px 0 0; border-radius: 12px; background: rgba(0,0,0,.35); overflow: hidden; }

@@ -85,7 +85,7 @@ const card = { route: 'shop', tools: false, key: 'w/A1', ref: 'ENG-1', title: 'M
 // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md
 test("a grill's, a prototype's and a visual agent's brief open with the orchestrator's brief, before the thread and notes, and none is written without one", () => {
   const briefs = [plannerBrief({ ...card, kind: 'grill', repo: '/r/shop' }), plannerBrief({ ...card, kind: 'prototype', repo: '/r/shop' }), visualBrief({ ...card, repo: '/r/shop', agent: 'visual-1' })];
-  for (const [brief, what] of briefs.map((b, i) => [b, ['questions', 'takes', 'page'][i]])) {
+  for (const [brief, what] of briefs.map((b, i) => [b, ['questions', 'design', 'page'][i]])) {
     assert.ok(brief.includes(`Start from the orchestrator's brief, its notes section "Brief for grill round 1": what the discussion settled, what is still open, and what your ${what} should cover, with the files that matter. Read it before the thread and the notes:\n\nSettled: the footer folds.\nOpen: the phone layout.\n`), what);
     assert.ok(brief.indexOf('Settled: the footer folds.') < brief.indexOf('1. Run') && brief.indexOf('1. Run') < brief.indexOf('item thread w/A1'), what);
   }
@@ -264,26 +264,27 @@ test("a lander's brief takes up the card's verified build, acts on the owner's a
 });
 
 // docs/adr/2026-11-14-2300-picked-prototypes-draw-in-parallel-and-their-records-merge-by-topic.md
-test("a prototype planner draws each prototype the brief names and each of the owner's requests as its own round, one sub-agent each on its own model, all at once, topics given out first", () => {
+test("a prototype planner draws each prototype the brief names and each of the owner's requests on its own, one sub-agent each on its own model, all at once, topics given out first", () => {
   const b = 'kickflip board --site shop';
   const asks = [{ question: 'a1-foot', note: 'Neither: bolder' }, { question: 'a1-head', note: 'On a phone', choice: 'B' }, { text: 'Try a dark mode too', files: [{ name: 'shot.png', path: '/up/shot.png' }] }];
   const proto = plannerBrief({ ...card, kind: 'prototype', repo: '/r/shop', asks });
   for (const want of [
-    'Draw each prototype as its own round, all at once: each prototype the orchestrator\'s brief names, which the owner picked from its suggestions, and each of the owner\'s requests below, one round each.',
-    `Before any round is drawn, give each its own topic, in a-z, 0-9 and "-", that no other round and no prototype \`${b} prototype list\` shows uses.`,
-    'launch one sub-agent per round with the Agent tool, all in one message so they draw in parallel, each on your own model (give it no model), a lone round too',
-    'Brief each sub-agent with its topic, what its round shows, the request it answers and the rest of this step, which it does for its topic alone',
-    `go on to step 5 yourself. A sub-agent never runs builder progress: you alone report progress, and the board shows each sub-agent from the run's log. Each round, in its sub-agent:`,
-    'The owner\'s requests, one round each:',
+    'An option is one of the designs to choose from, a version a redraw of a design, and a round one set of options: use each word only so',
+    'Draw every prototype at once: each one the orchestrator\'s brief names, which the owner picked from its suggestions, and one for each of the owner\'s requests below.',
+    `Before any is drawn, give each its own topic, in a-z, 0-9 and "-", that no prototype \`${b} prototype list\` shows uses.`,
+    'launch one sub-agent per prototype with the Agent tool, all in one message so they draw in parallel, each on your own model (give it no model), a lone one too',
+    'Brief each sub-agent with its topic, what its prototype shows, the request it answers and the rest of this step, which it does for its topic alone',
+    `go on to step 5 yourself. A sub-agent never runs builder progress: you alone report progress, and the board shows each sub-agent from the run's log. Each prototype, in its sub-agent:`,
+    'The owner\'s requests, one prototype each:',
     '- question a1-foot, noting "Neither: bolder": draw that question\'s next round, its question naming round_of a1-foot.',
     '- question a1-head, noting "On a phone", with option B liked: draw that question\'s next round, its question naming round_of a1-head.',
     '- writing "Try a dark mode too", attaching /up/shot.png.',
   ]) assert.ok(proto.includes(want), want);
-  // With no request, the brief's named prototypes are the rounds, or the planner draws the design the notes describe
+  // With no request, the brief's named prototypes are what it draws, or the planner draws the design the notes describe
   // ([A prototype shows the product, and picking is a layer on top](../docs/adr/2026-12-22-1902-a-prototype-shows-the-product-and-picking-is-a-layer-on-top.md)).
   const none = plannerBrief({ ...card, kind: 'prototype', repo: '/r/shop' });
   assert.ok(!none.includes("The owner's requests") && none.includes('When the brief names none and no request names a question, draw the design the notes describe.'));
-  // A grill draws no rounds.
+  // A grill draws nothing.
   assert.ok(!plannerBrief({ ...card, kind: 'grill', repo: '/r/shop' }).includes('Agent tool'));
 });
 
@@ -307,11 +308,11 @@ test("a headless planner's brief names its card and its notes so far, spells its
   for (const brief of [grill, proto]) assert.ok(brief.includes("A question's text is one line of at most 100 characters") && brief.includes('which take markdown'));
   assert.ok(grill.includes(`${b} builder done w/A1`) && !grill.includes(`builder done w/A1 --text`));
   // [A prototype is a static page that acts out its logic](../docs/adr/2026-12-22-1133-a-prototype-is-a-static-page-that-acts-out-its-logic.md)
-  for (const want of ['Invoke the prototype skill with the Skill tool and build the round as take files', `${b} prototype add <topic> --card w/A1 --take <K>:<label>`, "repo's existing components", 'A take is a static page that acts out the logic it proposes', 'small plain-JS simulation inside the take']) {
+  for (const want of ['Invoke the prototype skill with the Skill tool and build it as option files', `${b} prototype add <topic> --card w/A1 --option <K>:<label>`, "repo's existing components", 'An option is a static page that acts out the logic it proposes', 'small plain-JS simulation inside it']) {
     assert.ok(proto.includes(want), `the prototype's brief has ${want}`);
   }
   assert.doesNotMatch(proto, /in situ|prototype base|--served|--state/);
-  // docs/adr/2026-12-05-0100-a-prototype-pick-is-the-design-and-the-final-visual-goes.md: a take is drawn to build from.
+  // docs/adr/2026-12-05-0100-a-prototype-pick-is-the-design-and-the-final-visual-goes.md: an option is drawn to build from.
   for (const want of ['natural size', 'light and the dark theme', 'desktop and phone (390px) width', 'scrolling to its end']) assert.ok(proto.includes(want), `the prototype's brief has ${want}`);
   assert.ok(!proto.includes('Only a repo whose app can'));
   assert.match(proto, /write no output code in .*?\/r\/shop itself/);
@@ -1230,11 +1231,11 @@ test("the owner's Grill and Prototype taps and a card arriving in Todo launch no
   assert.deepEqual([b.item('G1').lane, b.item('G1').briefs], ['todo', undefined], 'a planner never starts the task, and its brief left the task');
 
   await send('prototype-request', { key: 't/P1' });
-  await brief('P1', 'prototype', 'Two takes: a drawer and a sheet.');
+  await brief('P1', 'prototype', 'Two options: a drawer and a sheet.');
   assert.equal(b.runs.length, 2, 'the prototype launches');
   const proto = b.runs[1];
   assert.match(proto.prompt, /builder_start \{"key":"t\/P1","kind":"prototype"/);
-  assert.match(proto.prompt, /Two takes: a drawer and a sheet\./);
+  assert.match(proto.prompt, /Two options: a drawer and a sheet\./);
   assert.equal(proto.model, 'sonnet');
 
   // A card in Todo owes no grill brief of its own accord: only a tap or the orchestrator's brief asks for one.

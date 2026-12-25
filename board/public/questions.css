@@ -1,4 +1,4 @@
-/* The questions sheet (app-questions-sheet.js, ui-questions.js): its questions, options, drawn takes, note boxes, Resolved
+/* The questions sheet (app-questions-sheet.js, ui-questions.js): its questions, options, drawn or not, note boxes, Resolved
    section and the pill with Send. Their markdown is threads.css's, and the sheet's frame is sheets.css's reader sheet, which this
    comes after. The board's stylesheets link in one order
    (docs/adr/2026-12-19-0545-the-boards-stylesheet-is-six-files-linked-in-one-order.md). */
@@ -40,15 +40,15 @@
 .view-questions .q.resolved:has(.not-sent) { border-color: var(--color-danger); }
 /* A tap on the count or on "new below" stops this far under the folded Resolved band. */
 .view-questions .q > .row { scroll-margin-top: 13px; }
-/* A choice is one box, whatever it holds: a plain option's row, or a drawn take with its diagram and notes, whose row
-   inside draws none of its own. */
-.view-questions .opt, .view-questions .take { box-sizing: border-box; min-width: 0; padding: 13px 14px; border: 1px solid var(--q-edge); border-radius: 18px; background: var(--q-ground);
+/* A choice is one box, whatever it holds: a plain option's row, or a drawn option with its diagram and notes, whose
+   row inside draws none of its own. */
+.view-questions .opt, .view-questions .drawn-option { box-sizing: border-box; min-width: 0; padding: 13px 14px; border: 1px solid var(--q-edge); border-radius: 18px; background: var(--q-ground);
   box-shadow: 0 1px 3px rgba(0,0,0,.06); overflow-wrap: anywhere; cursor: pointer; transition: border-color .2s, box-shadow .2s, background .2s; }
 .view-questions .opt { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 10px; min-height: 44px; margin: 8px 0; }
 .view-questions .opt:has(input:checked) { border-color: var(--sel-line); background: var(--sel-bg); box-shadow: 0 0 0 1px var(--sel-line); }
-.view-questions .take:has(input:checked) { border-color: var(--sel-line); background: var(--sel-bg); box-shadow: 0 0 0 1px var(--sel-line); }
-.view-questions :is(.opt, .take):has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
-.view-questions .take .opt.opt { margin: 0; padding: 0; min-height: 0; border: 0; border-radius: 0; background: none; box-shadow: none; outline: 0; transition: none; }
+.view-questions .drawn-option:has(input:checked) { border-color: var(--sel-line); background: var(--sel-bg); box-shadow: 0 0 0 1px var(--sel-line); }
+.view-questions :is(.opt, .drawn-option):has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.view-questions .drawn-option .opt.opt { margin: 0; padding: 0; min-height: 0; border: 0; border-radius: 0; background: none; box-shadow: none; outline: 0; transition: none; }
 .view-questions .opt input { appearance: none; -webkit-appearance: none; box-sizing: border-box; width: 22px; height: 22px; margin: 0; padding: 0; border: 1.5px solid color-mix(in srgb, var(--text) 35%, transparent); border-radius: 50%;
   background: none; outline: 0; display: grid; place-content: center; cursor: inherit; }
 .view-questions .opt input:checked { background: var(--accent); border-color: var(--accent); }
@@ -85,17 +85,17 @@
 .view-questions .q.resolved button.chip { cursor: pointer; font: inherit; font-size: 12px; min-height: 28px; }
 .view-questions .q.resolved button.chip:disabled { cursor: default; }
 .view-questions .q.resolved .resolved-line { margin: 8px 0; }
-.view-questions .q.resolved :is(.opt, .take) { cursor: default; }
+.view-questions .q.resolved :is(.opt, .drawn-option) { cursor: default; }
 .view-questions .q.resolved .reask-line { margin-top: 10px; }
 /* docs/adr/2026-11-02-1332-a-prototype-round-ends-with-a-one-take-confirm.md */
 .view-questions .pr-rule { display: flex; align-items: center; gap: 6px; margin: 0 0 6px; font-size: 12.5px; color: var(--muted); }
 .view-questions .pr-rule svg { flex: none; }
 
-/* A question's drawn takes sit in as many columns as keep each at least 380px wide, one on a phone; each its option above
-   its diagram, and each row's takes top-aligned. */
-.view-questions .takes { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: 10px; align-items: start; margin: 8px 0; }
+/* A question's drawn options sit in as many columns as keep each at least 380px wide, one on a phone; each its row above
+   its diagram, and those beside each other top-aligned. */
+.view-questions .drawn-options { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: 10px; align-items: start; margin: 8px 0; }
 
-/* A take with nothing to see: boxes and arrows, then what it means in practice. */
+/* A drawn option's diagram: boxes and arrows, then what it means in practice. */
 .view-questions .flow { margin: 10px 0 4px; }
 .view-questions .flow-row { display: grid; gap: 6px; }
 .view-questions .flow-row.dense { gap: 4px; }

@@ -406,7 +406,7 @@ const slackOwed = (msgs) => msgs.filter((m) => m.via === 'slack' && m.eventId &&
 const ANSWER_NEXT = (s) => `Reply under the owner's answers: reply ${s.id} --text "<your reply to the answers>"${s.notes.length
   ? `, with --note "<question id>: <answer>" for every note, which makes --text optional. Their notes: ${s.notes.map((n) => `${n.question} (${n.id}): "${n.note}"`).join('; ')}` : ''}; for an answer the owner gave in the thread to an open question, question resolve <id> --note "Answered in the thread: <their words>", or --note "Settled by <what>" for one an answer settles, adding --close or --implement when it ends at the owner's Done or Start${s.leans ? LEANS : ''}`;
 // docs/adr/2026-12-24-0815-a-prototype-of-several-takes-asks-which-way-you-lean.md
-const LEANS = "; the answer to a prototype's takes informs and is no final design: write what you agree in the notes, linking the take, then offer Start, or brief another round when they ask for something different";
+const LEANS = "; the answer to a prototype's round informs and is no final design: write what you agree in the notes, linking the page, then offer Start, or brief another round when they ask for something different";
 const SLACK_NEXT = (s, it) => (s.kickflip
   ? `Handle ${s.by || 'the owner'}'s Slack message, which names kickflip: reply ${s.id} --text "<the outcome: the answer, the review link, the task filed>", which posts to its Slack thread, or reply ${s.id} --no-reply when it needs no words (a thanks)`
   : `Handle ${s.by || 'the owner'}'s Slack message: ${HANDLE}, then reply ${s.id} --no-reply${RECOMMEND(it.key, s.id)}; ${UNNAMED}`);
@@ -438,7 +438,7 @@ function waitFactsOf(it, { quiet, agents, checkingAt, thread, events, scriptEven
     slack: slackWords.map((m) => ({ at: String(m.ts), id: m.eventId, by: m.by || null, kickflip: m.kickflip, picked: m.state === 'working' ? m.since : null })),
     // docs/adr/2026-12-04-2000-every-answer-submission-waits-on-the-orchestrators-reply-under-it.md: each submission of
     // the owner's answers still owed its reply, by its first answer's event, with its notes; leans when one answers a
-    // prototype's takes.
+    // prototype's round.
     answers: said.filter((m) => owesReply(m) && (m.state === 'waiting' || m.state === 'working'))
       .map((m) => ({ at: String(m.ts), id: m.eventId, picked: m.state === 'working' ? m.since : null, notes: m.notes, leans: m.leans })),
     // docs/adr/2026-11-28-2157-each-pr-comment-waits-until-answered-or-skipped.md: each PR comment still waiting.

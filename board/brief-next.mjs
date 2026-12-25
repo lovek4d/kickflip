@@ -3,9 +3,9 @@
 import { READER } from './agent-kinds.mjs';
 import { READER_JOB } from './reader-waits.mjs';
 
-const COVERS = { grill: 'questions', prototype: 'takes', [READER]: 'report', visual: 'page' };
-const PROTOTYPE_ROUNDS = '; name each prototype to draw as its own round, and each owner request the task owes (a Prototype tap) as a round of its own; each round is one version to show, unless the brief names a real choice in how it looks or behaves, which gets several, each the whole design with only that part differing';
-const MORE = { prototype: PROTOTYPE_ROUNDS, [READER]: READER_JOB };
+const COVERS = { grill: 'questions', prototype: 'design', [READER]: 'report', visual: 'page' };
+const EACH_PROTOTYPE = '; name each prototype to draw on its own, and each owner request the task owes (a Prototype tap) as one of its own; each is one design to show, unless the brief names a real choice in how it looks or behaves, which gets a round of several options, each the whole design with only that part differing';
+const MORE = { prototype: EACH_PROTOTYPE,[READER]: READER_JOB };
 
 // owed: the entry of item.briefs with no brief yet; stopped, one an agent stop gave back (stopped-brief.mjs giveBack).
 /** @param {string} key @param {import('./stored.d.ts').ItemBrief} owed */

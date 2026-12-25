@@ -25,7 +25,7 @@ const workLines = (it, opts) => ui.workLines({ footer: footerOf({ blockedBy: [],
 const ENTITIES = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'" };
 const text = (html) => html.replace(/<[^>]+>/g, ' ').replace(/&(amp|lt|gt|quot|#39);/g, (e) => ENTITIES[e]).replace(/\s+/g, ' ').trim();
 const ago = (hours) => new Date(NOW - hours * 3600000).toISOString();
-// The last option and take end where the question's note composer starts.
+// The last option, drawn or not, ends where the question's note composer starts.
 const beforeComposer = (chunk) => chunk.split('<div class="composer"')[0];
 const options = (html) => html.split(/<label class="opt"[^>]*>/).slice(1).map(beforeComposer);
 const plain = (v) => JSON.parse(JSON.stringify(v));
@@ -773,7 +773,7 @@ test("a thread's visual line is a plain link to its card page, so the shell open
 
 test('Action needed shows only while the card waits on the owner, as orange words that link to what they act on', () => {
   assert.equal(ui.actionWords({ questions: { open: 2, first: 'q1' }, action: null }), '');
-  const pick = ui.actionWords({ action: { kind: 'pick', url: 'https://mac.ts.net/r/prototype-x.html?q=q1', label: 'Prototypes ready: pick a take' } });
+  const pick = ui.actionWords({ action: { kind: 'pick', url: 'https://mac.ts.net/r/prototype-x.html?q=q1', label: 'Prototypes ready: pick an option' } });
   assert.match(pick, /^<a class="card-action card-open-items" href="https:\/\/mac\.ts\.net\/r\/prototype-x\.html\?q=q1"[^>]*>1 open question<\/a>$/);
   assert.doesNotMatch(pick, /target=|chip/);
   assert.match(ui.actionWords({ action: { kind: 'ready', url: 'https://github.com/o/r/pull/7', label: 'Tap Ready on GitHub' } }), /href="https:\/\/github\.com\/o\/r\/pull\/7"[^>]*target="_blank"/);
@@ -1059,14 +1059,14 @@ test('a Questions added line is orange exactly while the sheet lists its questio
   }
 });
 
-const takeCards = (html) => html.split('<article class="take"').slice(1).map(beforeComposer);
+const drawnCards = (html) => html.split('<article class="drawn-option"').slice(1).map(beforeComposer);
 const frames = (html) => [...html.matchAll(/<iframe src="([^"]*)"/g)].map((m) => m[1].replace(/&amp;/g, '&'));
 
 // docs/adr/2026-11-05-1302-a-questions-prototypes-open-in-a-full-page-viewer.md
-test("a question on a prototype page shows plain options and one View prototypes button that opens its viewer, with no take framed in the question", () => {
+test("a question on a prototype page shows plain options and one View prototypes button that opens its viewer, with no design framed in the question", () => {
   const proto = ui.questionCard({ ...question, url: 'prototype-hub-snooze.html?q=q1#top' }, { draft: { choice: 'B' } });
   assert.deepEqual(frames(proto), []);
-  assert.doesNotMatch(proto, /class="takes|take-shot|takes-full|See the prototypes|target="_blank"/);
+  assert.doesNotMatch(proto, /class="drawn-option|See the prototypes|target="_blank"/);
   assert.equal((proto.match(/<a class="button proto-view" href="prototype-hub-snooze\.html\?q=q1#top">View prototypes<\/a>/g) || []).length, 1);
   assert.deepEqual(options(proto).map((o) => /\bchecked>/.test(o)), [false, true]);
   assert.deepEqual(options(proto).map((o) => text(o)), ['A. Keep', 'B. Drop recommended Saves a step']);
@@ -1081,7 +1081,7 @@ test("a question on a prototype page shows plain options and one View prototypes
   } finally { context.location = { hostname: 'mac.ts.net', host: 'mac.ts.net:443' }; }
 });
 
-test('a take with nothing to see draws its boxes and arrows, coloured by meaning, and what it means in practice', () => {
+test('an option with nothing to see draws its boxes and arrows, coloured by meaning, and what it means in practice', () => {
   const drawn = {
     ...question, url: 'prototype-seams.html?q=q1',
     options: [
@@ -1090,7 +1090,7 @@ test('a take with nothing to see draws its boxes and arrows, coloured by meaning
     ],
   };
   const html = ui.questionCard(drawn, { links: ui.linkContext(boardItems, null, { base: './' }) });
-  const [a, b] = takeCards(html);
+  const [a, b] = drawnCards(html);
   assert.deepEqual(frames(html), []);
   assert.deepEqual([...a.matchAll(/<div class="flow-box([^"]*)">([^<]*)<\/div>/g)].map((m) => [m[2], m[1].trim()]),
     [['Poll', ''], ['Wake', ''], ['boards.mjs', 'in tone-info'], ['Unused', 'in tone-quiet']]);
@@ -1128,7 +1128,7 @@ test('a question the owner sent to a prototype or the grill reads settled: the r
 });
 
 // docs/adr/2026-11-03-1803-a-question-asked-for-a-prototype-is-resolved.md
-test('an open question has its Prototype on and nothing locked, a resolved one has no Prototype; a confirm opens the viewer on its one take and says why it is asked', () => {
+test('an open question has its Prototype on and nothing locked, a resolved one has no Prototype; a confirm opens the viewer on its one option and says why it is asked', () => {
   assert.match(ui.questionCard(question), /<button type="button" class="req" data-proto="q:q1" aria-label="Ask for a prototype instead" title="Ask for a prototype instead">/);
   assert.doesNotMatch(ui.questionCard(question), /disabled|pr-busy|try-spin|it-spinner/);
   assert.doesNotMatch(ui.questionCard({ ...question, state: 'resolved' }), /data-proto/);
@@ -1162,11 +1162,11 @@ test('an open question has its Prototype on and nothing locked, a resolved one h
   const confirm = { ...question, id: 'c1', question: 'Is this it?', url: 'prototype-search.html?q=c1', options: [{ id: 'B', label: 'Icon' }], round: 1, confirm_of: 'q1' };
   const open = ui.questionCard(confirm);
   assert.match(open, /<a class="button proto-view" href="prototype-search\.html\?q=c1&amp;variant=B">View prototypes<\/a>/);
-  assert.doesNotMatch(open, /pr-open|Open the prototype|[?&]take=/);
-  assert.match(text(open), /A pick with a note gets a one-take confirm once Claude has updated the take\./);
+  assert.doesNotMatch(open, /pr-open|Open the prototype/);
+  assert.match(text(open), /A pick with a note gets a one-option confirm once Claude has updated the option\./);
   assert.deepEqual(frames(open), []);
-  assert.doesNotMatch(ui.questionCard({ ...confirm, state: 'answered', answers: [{ ts: ago(1), choice: 'B', note: '', reply: null }] }), /one-take confirm/);
-  assert.doesNotMatch(ui.questionCard({ ...confirm, url: 'prototype-search.html?q=c1', confirm_of: undefined }), /pr-open|one-take confirm/);
+  assert.doesNotMatch(ui.questionCard({ ...confirm, state: 'answered', answers: [{ ts: ago(1), choice: 'B', note: '', reply: null }] }), /one-option confirm/);
+  assert.doesNotMatch(ui.questionCard({ ...confirm, url: 'prototype-search.html?q=c1', confirm_of: undefined }), /pr-open|one-option confirm/);
 });
 
 test('a resolved question is read-only: its pick checked and locked, no note box or Prototype, how it was resolved and when it was acted on, and the note said once', () => {
@@ -1901,10 +1901,10 @@ test('every In Progress card shows its four phase bars: empty before a phase, fi
 // docs/adr/2026-11-03-1551-planners-and-implementers-are-two-kinds-of-agent.md,
 // docs/adr/2026-11-04-2300-each-lane-is-a-queue-for-the-orchestrator.md
 test("a planner's line on a card is marked planner, keeping its dot, where a running grill or prototype draws no bar; a card owing a brief reads its word in the same blue line, with its dot, until the planner's line takes it", () => {
-  const planner = { progress: 'Prototyping · the takes', words: 'Prototyping · the takes', kind: 'prototype', phase: null, at: null, planner: true };
+  const planner = { progress: 'Prototyping · the options', words: 'Prototyping · the options', kind: 'prototype', phase: null, at: null, planner: true };
   for (const [lane, tone] of [['todo', 'in-todo'], ['progress', 'in-progress']]) {
     const html = workLines({ ...workCard, lane, laneSince: '2020-01-01T10:00:00.000Z', builder: planner });
-    assert.match(html, new RegExp(`<div class="line3 sub agent planner ${tone}"><span><span class="it it-current"><span class="it-i it-pulse" aria-hidden="true"></span></span>Prototyping · the takes</span></div>`));
+    assert.match(html, new RegExp(`<div class="line3 sub agent planner ${tone}"><span><span class="it it-current"><span class="it-i it-pulse" aria-hidden="true"></span></span>Prototyping · the options</span></div>`));
     assert.doesNotMatch(html, /Building/);
   }
   // docs/adr/2026-11-11-1200-every-lane-has-phases.md: a Todo card's grill or prototype reads as its phase word instead.
@@ -1919,7 +1919,7 @@ test("a planner's line on a card is marked planner, keeping its dot, where a run
   assert.equal(blue({ grilling: true }), undefined, 'a request alone reads no word');
   assert.doesNotMatch(workLines({ ...workCard, lane: 'todo', laneSince: '2020-01-01T10:00:00.000Z', grilling: true }), /preheating/);
   assert.equal(line({ grilling: true }), undefined);
-  assert.equal(line({ prototyping: true, planning: 'planning visual', builder: planner }), 'Prototyping · the takes', "a running planner's line wins");
+  assert.equal(line({ prototyping: true, planning: 'planning visual', builder: planner }), 'Prototyping · the options', "a running planner's line wins");
   assert.equal(line({}), undefined);
 });
 
@@ -3830,7 +3830,7 @@ test("an owner line with a by is named by it, the owner's own stays You", () => 
 });
 
 test('a ↗ written in a question, its context and its options draws as the arrow icon, never the character', () => {
-  const q = { ...question, question: 'See Notes ↗ first?', context: 'Open take A↗︎ for more', options: [{ id: 'A', label: 'Notes ↗', detail: 'Open take B ↗' }, { id: 'B', label: 'Drop' }] };
+  const q = { ...question, question: 'See Notes ↗ first?', context: 'Open option A↗︎ for more', options: [{ id: 'A', label: 'Notes ↗', detail: 'Open option B ↗' }, { id: 'B', label: 'Drop' }] };
   const html = ui.questionCard(q);
   assert.doesNotMatch(html, /[↗︎]/);
   assert.equal(html.split('class="link-arrow"').length - 1, 4);

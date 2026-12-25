@@ -18,21 +18,21 @@ const question = {
   id: 'q1', question: 'Which snooze?', state: 'open', answers: [],
   options: [{ id: 'A', label: 'Named chips', recommended: true }, { id: 'B', label: 'One stepper' }],
 };
-const TAKES = { A: 'Named chips', B: 'One stepper' };
+const OPTIONS = { A: 'Named chips', B: 'One stepper' };
 const answered = (choice, note = '') => ({ ...question, state: 'answered', answers: [{ ts: '2026-10-23T10:00:00Z', choice, note, reply: null }] });
 
-test('takes cycle in order and wrap at both ends', () => {
+test('options cycle in order and wrap at both ends', () => {
   const keys = ['now', 'A', 'B', 'C'];
-  assert.equal(sw.takeAt(keys, 'A', 1), 'B');
-  assert.equal(sw.takeAt(keys, 'C', 1), 'now');
-  assert.equal(sw.takeAt(keys, 'now', -1), 'C');
-  assert.equal(sw.takeAt(keys, 'gone', 1), 'A');
+  assert.equal(sw.optionAt(keys, 'A', 1), 'B');
+  assert.equal(sw.optionAt(keys, 'C', 1), 'now');
+  assert.equal(sw.optionAt(keys, 'now', -1), 'C');
+  assert.equal(sw.optionAt(keys, 'gone', 1), 'A');
 });
 
-test('the page opens on the take in ?variant=, else its initial take, else the first', () => {
-  assert.equal(sw.startTake(['now', 'A', 'B'], 'B', 'A'), 'B');
-  assert.equal(sw.startTake(['now', 'A', 'B'], 'Z', 'A'), 'A');
-  assert.equal(sw.startTake(['now', 'A', 'B'], null, undefined), 'now');
+test('the page opens on the option in ?variant=, else its initial option, else the first', () => {
+  assert.equal(sw.startOption(['now', 'A', 'B'], 'B', 'A'), 'B');
+  assert.equal(sw.startOption(['now', 'A', 'B'], 'Z', 'A'), 'A');
+  assert.equal(sw.startOption(['now', 'A', 'B'], null, undefined), 'now');
 });
 
 // docs/adr/2026-12-24-1205-the-prototype-selector-is-a-pill-you-can-drag.md
@@ -55,11 +55,11 @@ test('a question already sent holds what was sent, whatever is drafted, and is l
 });
 
 const tools = (more = {}) => ({ liked: null, note: '', locked: false, canLike: true, ...more });
-// The pill's button for act (and take), its whole tag and inside.
-const button = (html, act, take = null) => [...html.matchAll(/<button [^>]*data-ps="(\w+)"(?: data-take="(\w+)")?.*?<\/button>/g)].find((m) => m[1] === act && (m[2] ?? null) === take)?.[0] || '';
+// The pill's button for act (and option), its whole tag and inside.
+const button = (html, act, option = null) => [...html.matchAll(/<button [^>]*data-ps="(\w+)"(?: data-option="(\w+)")?.*?<\/button>/g)].find((m) => m[1] === act && (m[2] ?? null) === option)?.[0] || '';
 
-test('the pill shows the name whole over a letter per take, then the heart, the pencil and the check', () => {
-  const html = sw.pillHtml({ takes: { A: 'Named <chips>', B: 'One stepper' }, take: 'A', tools: tools() });
+test('the pill shows the name whole over a letter per option, then the heart, the pencil and the check', () => {
+  const html = sw.pillHtml({ prototypeOptions: { A: 'Named <chips>', B: 'One stepper' }, prototypeOption: 'A', tools: tools() });
   assert.equal(text(html), 'Named &lt;chips&gt; A B');
   assert.deepEqual([...html.matchAll(/data-ps="(\w+)"/g)].map((m) => m[1]), ['go', 'go', 'like', 'note', 'back']);
   assert.match(button(html, 'go', 'A'), /aria-pressed="true" aria-label="A, Named &lt;chips&gt;"/);
@@ -68,10 +68,10 @@ test('the pill shows the name whole over a letter per take, then the heart, the 
   assert.match(button(html, 'back'), /aria-label="Back to the question"/);
 });
 
-test('the heart fills for the take liked, whose letter carries a small heart, and never changes the pencil or the check', () => {
-  const none = sw.pillHtml({ takes: TAKES, take: 'A', tools: tools() });
-  const here = sw.pillHtml({ takes: TAKES, take: 'A', tools: tools({ liked: 'A' }) });
-  const other = sw.pillHtml({ takes: TAKES, take: 'A', tools: tools({ liked: 'B' }) });
+test('the heart fills for the option liked, whose letter carries a small heart, and never changes the pencil or the check', () => {
+  const none = sw.pillHtml({ prototypeOptions: OPTIONS, prototypeOption: 'A', tools: tools() });
+  const here = sw.pillHtml({ prototypeOptions: OPTIONS, prototypeOption: 'A', tools: tools({ liked: 'A' }) });
+  const other = sw.pillHtml({ prototypeOptions: OPTIONS, prototypeOption: 'A', tools: tools({ liked: 'B' }) });
   assert.match(button(none, 'like'), /fill="none"/);
   assert.match(button(here, 'like'), /ps-on.*aria-pressed="true".*fill="currentColor"/);
   assert.match(button(other, 'like'), /aria-pressed="false".*fill="none"/);
@@ -81,7 +81,7 @@ test('the heart fills for the take liked, whose letter carries a small heart, an
 });
 
 test('the pencil fills while the note has words, and blank space is no words', () => {
-  const pencil = (note) => button(sw.pillHtml({ takes: TAKES, take: 'A', tools: tools({ note }) }), 'note');
+  const pencil = (note) => button(sw.pillHtml({ prototypeOptions: OPTIONS, prototypeOption: 'A', tools: tools({ note }) }), 'note');
   assert.match(pencil('Bigger'), /ps-on.*aria-label="Note, written".*fill="currentColor"/);
   assert.match(pencil(' \n '), /aria-label="Note".*fill="none"/);
   assert.equal(pencil(' \n '), pencil(''));
@@ -89,20 +89,20 @@ test('the pencil fills while the note has words, and blank space is no words', (
 
 test('on a sent question the heart is off, the pencil opens only a note that was written, and the check still goes back', () => {
   const off = (html, act) => / disabled/.test(button(html, act));
-  const bare = sw.pillHtml({ takes: TAKES, take: 'A', tools: tools({ locked: true, liked: 'A' }) });
+  const bare = sw.pillHtml({ prototypeOptions: OPTIONS, prototypeOption: 'A', tools: tools({ locked: true, liked: 'A' }) });
   assert.deepEqual(['like', 'note', 'back'].map((act) => off(bare, act)), [true, true, false]);
-  assert.equal(off(sw.pillHtml({ takes: TAKES, take: 'A', tools: tools({ locked: true, note: 'Sent' }) }), 'note'), false);
-  // A take the question doesn't offer can't be liked, and the note still can be written.
-  const notOffered = sw.pillHtml({ takes: TAKES, take: 'A', tools: tools({ canLike: false }) });
+  assert.equal(off(sw.pillHtml({ prototypeOptions: OPTIONS, prototypeOption: 'A', tools: tools({ locked: true, note: 'Sent' }) }), 'note'), false);
+  // A prototype's option the question doesn't offer can't be liked, and the note still can be written.
+  const notOffered = sw.pillHtml({ prototypeOptions: OPTIONS, prototypeOption: 'A', tools: tools({ canLike: false }) });
   assert.deepEqual(['like', 'note'].map((act) => off(notOffered, act)), [true, false]);
 });
 
-test('one take has the tools alone, several with no question the letters alone, and one take with no question no pill', () => {
+test('one option has the tools alone, several with no question the letters alone, and one option with no question no pill', () => {
   const one = { A: 'The menu' };
   const acts = (html) => [...html.matchAll(/data-ps="(\w+)"/g)].map((m) => m[1]);
-  assert.deepEqual(acts(sw.pillHtml({ takes: one, take: 'A', tools: tools() })), ['like', 'note', 'back']);
-  assert.deepEqual(acts(sw.pillHtml({ takes: TAKES, take: 'B' })), ['go', 'go']);
-  assert.equal(sw.pillHtml({ takes: one, take: 'A' }), '');
+  assert.deepEqual(acts(sw.pillHtml({ prototypeOptions: one, prototypeOption: 'A', tools: tools() })), ['like', 'note', 'back']);
+  assert.deepEqual(acts(sw.pillHtml({ prototypeOptions: OPTIONS, prototypeOption: 'B' })), ['go', 'go']);
+  assert.equal(sw.pillHtml({ prototypeOptions: one, prototypeOption: 'A' }), '');
 });
 
 const PAGE = { width: 390, height: 800 };
@@ -137,9 +137,9 @@ test('the note opens above the pill, else below it, else beside it', () => {
 // resolved: the questions of its topic /api/board leaves out, which /api/questions answers. drafts: the board's
 // unsent {choice, note} by question id, which /api/board carries as q:<id> drafts; draft(id) is the last the page saved. inSheet: framed in the board's reader sheet
 // (app-reader.js openPage), which takes each reader-leave it is sent as a move. pillBoard: the board that sheet put on
-// the page's frame. takes: the page's takes, by key.
-/** @param {string} url @param {{framed?: boolean, inSheet?: boolean, owner: any[], resolved?: any[], drafts?: any, rounds?: any, takes?: Record<string, string>, [more: string]: any}} page */
-function prototypePage(url, { framed = false, inSheet = false, pillBoard = null, owner, resolved = [], drafts = {}, rounds = null, takes = TAKES }) {
+// the page's frame. pages: its card's rounds and shown versions. prototypeOptions: the page's designs, by key.
+/** @param {string} url @param {{framed?: boolean, inSheet?: boolean, owner: any[], resolved?: any[], drafts?: any, pages?: any, prototypeOptions?: Record<string, string>, [more: string]: any}} page */
+function prototypePage(url, { framed = false, inSheet = false, pillBoard = null, owner, resolved = [], drafts = {}, pages = null, prototypeOptions = OPTIONS }) {
   const listeners = [];
   // An element with no layout; one found in another's HTML starts hidden when its tag says so.
   const el = () => {
@@ -183,7 +183,7 @@ function prototypePage(url, { framed = false, inSheet = false, pillBoard = null,
       createElement: el, querySelector: (sel) => (sel === 'header.top a.back' ? backLink : null), addEventListener: (type, fn) => listeners.push({ target: 'document', type, fn }) },
     fetch: async (to, opts = {}) => {
       if (opts.method === 'POST') { saved.push({ ...JSON.parse(opts.body), keepalive: opts.keepalive }); return { ok: true, json: async () => ({ at: '2026-11-18T10:00:00.000Z' }) }; }
-      fetches++; asked.push(String(to)); return { json: async () => (/api\/questions/.test(to) ? { questions: resolved } : { owner, drafts: Object.fromEntries(Object.entries(drafts).map(([id, d]) => ['q:' + id, { text: d.note, choice: d.choice, files: [], at: '2026-11-18T09:00:00.000Z' }])), ownerTopics: topics, items: [{ key: 'w/A1', ref: 'INT-1', questions: { topic: 'item:w/A1' }, prototypes: rounds && { open: false, rounds } }] }) }; },
+      fetches++; asked.push(String(to)); return { json: async () => (/api\/questions/.test(to) ? { questions: resolved } : { owner, drafts: Object.fromEntries(Object.entries(drafts).map(([id, d]) => ['q:' + id, { text: d.note, choice: d.choice, files: [], at: '2026-11-18T09:00:00.000Z' }])), ownerTopics: topics, items: [{ key: 'w/A1', ref: 'INT-1', questions: { topic: 'item:w/A1' }, prototypes: pages && { open: false, pages } }] }) }; },
     ClaudeSite: { url: (p) => new URL(p, 'https://mac.ts.net/orch/').href, send: async (kind, data) => { sent.push([kind, data]); return {}; } },
   };
   win.window = win;
@@ -198,7 +198,7 @@ function prototypePage(url, { framed = false, inSheet = false, pillBoard = null,
   vm.createContext(win);
   for (const file of ['ui-icon-text.js', 'ui.js', 'draft-box.js','ui-links.js', 'ui-enums.js', 'ui-questions.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), win);
   vm.runInContext(fs.readFileSync(new URL('./public/prototype-switcher.js', import.meta.url), 'utf8'), win);
-  win.PrototypeSwitcher.mount({ takes, initial: 'A', render: (take) => rendered.push(take) });
+  win.PrototypeSwitcher.mount({ prototypeOptions, initial: 'A', render: (key) => rendered.push(key) });
   const part = (sel) => controls[0].parts[sel];
   const settle = () => new Promise((r) => setTimeout(r, 0));
   const fire = async (target, type, event) => {
@@ -207,7 +207,7 @@ function prototypePage(url, { framed = false, inSheet = false, pillBoard = null,
     await settle();
   };
   // A tap on the pill's button for act, as its click event names it.
-  const tap = (act, take) => fire(part('.ps-pill'), 'click', { detail: 1, target: { closest: () => ({ dataset: { ps: act, take } }) } });
+  const tap = (act, option) => fire(part('.ps-pill'), 'click', { detail: 1, target: { closest: () => ({ dataset: { ps: act, option } }) } });
   const type = async (note) => { await settle(); part('.ps-text').value = note; await fire(part('.ps-text'), 'input', {}); };
   const enter = (/** @type {{ metaKey?: boolean, shiftKey?: boolean }} */ ev = { metaKey: true }) => fire(part('.ps-text'), 'keydown', { key: 'Enter', preventDefault() {}, ...ev });
   const withKeyboard = () => { win.matchMedia = (q) => ({ matches: q === '(hover: hover) and (pointer: fine)' }); };
@@ -245,7 +245,7 @@ test('the check with nothing changed only goes back', async () => {
   }
 });
 
-test('a second tap on the heart clears the like, and liking another take keeps the note', async () => {
+test('a second tap on the heart clears the like, and liking another option keeps the note', async () => {
   const page = prototypePage(PAGE_URL, { owner: [onCard(question)], drafts: { q1: { choice: 'A', note: 'Kept' } } });
   await page.settle();
   assert.equal(page.noteBox(), 'Kept');
@@ -319,9 +319,9 @@ test("in the board's reader sheet, the check hands its question's URL to the she
 });
 
 // The board's page around a framed prototype: its board, whether the server sent it, and what the pill wrote.
-function boardPage({ owner = [], rounds = null, drafts = {}, resolved = [], landed = true } = {}) {
+function boardPage({ owner = [], drafts = {}, resolved = [], landed = true } = {}) {
   const topic = { id: 'item:w/A1', questions: ['q1'] };
-  const page = { writes: [], asked: 0, landed, board: { owner, ownerTopics: [topic], items: [{ key: 'w/A1', ref: 'INT-1', questions: { topic: topic.id }, prototypes: rounds && { rounds } }] } };
+  const page = { writes: [], asked: 0, landed, board: { owner, ownerTopics: [topic], items: [{ key: 'w/A1', ref: 'INT-1', questions: { topic: topic.id } }] } };
   page.pillBoard = { board: () => page.board, landed: () => page.landed, draft: (id) => drafts[id] ?? {}, write: (id, d) => { drafts[id] = d; page.writes.push([id, { ...d }]); }, save() {},
     resolved: async () => { page.asked++; return resolved; }, changed: null };
   return page;
@@ -368,7 +368,7 @@ test('a question resolved while its prototype is open is fetched once and locks,
   assert.doesNotMatch(button(page.pill(), 'like'), / disabled/);
 });
 
-test('?take= is no longer an embed: the page keeps its pill, top controls and question at any take', () => {
+test('an old link with ?take= is no embed: the page keeps its pill, top controls and question', () => {
   const page = prototypePage(`${PAGE_URL}&take=B`, { owner: [question] });
   assert.deepEqual(page.classes, []);
   assert.equal(page.controls.length, 2);
@@ -403,18 +403,18 @@ const rounds = [
 ];
 
 test("the viewer's round pill names the round it shows of the card's rounds, and only a card with an earlier round gets one", () => {
-  assert.equal(text(ui.roundPill(rounds, 'q1')), 'Round 2 of 2 · earlier');
-  assert.equal(text(ui.roundPill(rounds, 'q0')), 'Round 1 of 2 · earlier');
-  assert.match(ui.roundPill(rounds, 'q1'), /data-ps-top="rounds"/);
-  assert.equal(ui.roundPill([rounds[2]], 'q1'), '');
-  assert.equal(ui.roundPill(rounds, 'gone'), '');
-  assert.equal(ui.roundPill(null, 'q1'), '');
+  assert.equal(text(ui.pagePill(rounds, 'q1')), 'Round 2 of 2 · earlier');
+  assert.equal(text(ui.pagePill(rounds, 'q0')), 'Round 1 of 2 · earlier');
+  assert.match(ui.pagePill(rounds, 'q1'), /data-ps-top="pages"/);
+  assert.equal(ui.pagePill([rounds[2]], 'q1'), '');
+  assert.equal(ui.pagePill(rounds, 'gone'), '');
+  assert.equal(ui.pagePill(null, 'q1'), '');
 });
 
 test("the rounds sheet lists the card's rounds newest first, the one showing marked, each saying whether it is open or answered", () => {
-  const sheet = ui.roundSheet({ ref: '#287', rounds, here: 'q0' });
+  const sheet = ui.pageSheet({ ref: '#287', pages: rounds, here: 'q0' });
   assert.match(sheet, /<h3>Rounds on #287<\/h3>/);
-  const rows = [...sheet.matchAll(/<button type="button" data-ps-round="([^"]+)">(.*?)<\/button>/g)].map(([, url, body]) => [url, text(body)]);
+  const rows = [...sheet.matchAll(/<button type="button" data-ps-page="([^"]+)">(.*?)<\/button>/g)].map(([, url, body]) => [url, text(body)]);
   assert.deepEqual(rows, [
     ['prototype-snooze-2.html?q=q1', 'Round 2 open'],
     ['prototype-snooze.html?q=q0c', 'Round 1 confirm answered'],
@@ -429,10 +429,13 @@ test("shown versions join the list in time order, each reached from the newest, 
     { n: 1, q: 'q1', url: 'prototype-menu-b.html?q=q1', confirm: false, state: 'resolved', at: '2026-12-22T11:00:00Z' },
     { url: 'prototype-menu-3.html', shown: true, title: 'The menu, wider', at: '2026-12-22T12:00:00Z' },
   ];
-  assert.equal(text(ui.roundPill(shown, 'prototype-menu-3.html')), 'Shown version · earlier');
-  assert.equal(text(ui.roundPill(shown, 'q1')), 'Round 1 of 1 · earlier');
-  assert.equal(ui.roundPill([shown[0]], 'prototype-menu.html'), '');
-  const rows = [...ui.roundSheet({ ref: '#287', rounds: shown, here: 'prototype-menu-3.html' }).matchAll(/data-ps-round="([^"]+)">(.*?)<\/button>/g)].map(([, url, body]) => [url, text(body)]);
+  assert.equal(text(ui.pagePill(shown, 'prototype-menu-3.html')), 'Shown version · earlier');
+  assert.equal(text(ui.pagePill(shown, 'q1')), 'Round 1 of 1 · earlier');
+  assert.equal(ui.pagePill([shown[0]], 'prototype-menu.html'), '');
+  const sheet = (pages) => ui.pageSheet({ ref: '#287', pages, here: 'prototype-menu-3.html' });
+  assert.match(sheet(shown), /<h3>Rounds and versions on #287<\/h3>/);
+  assert.match(sheet([shown[0], shown[2]]), /<h3>Versions on #287<\/h3>/, 'shown versions alone are no rounds');
+  const rows = [...sheet(shown).matchAll(/data-ps-page="([^"]+)">(.*?)<\/button>/g)].map(([, url, body]) => [url, text(body)]);
   assert.deepEqual(rows, [
     ['prototype-menu-3.html', 'The menu, wider · showing shown'],
     ['prototype-menu-b.html?q=q1', 'Round 1 answered'],
@@ -440,7 +443,7 @@ test("shown versions join the list in time order, each reached from the newest, 
   ]);
 });
 
-test('a mostly sideways swipe of 50px or more switches takes, a swipe left to the next one, and one from the left edge or mostly down is left alone', () => {
+test('a mostly sideways swipe of 50px or more switches options, a swipe left to the next one, and one from the left edge or mostly down is left alone', () => {
   assert.equal(sw.swipeStep({ x: 300, y: 400 }, { x: 200, y: 420 }), 1);
   assert.equal(sw.swipeStep({ x: 100, y: 400 }, { x: 200, y: 380 }), -1);
   assert.equal(sw.swipeStep({ x: 300, y: 400 }, { x: 260, y: 400 }), 0);
@@ -449,7 +452,7 @@ test('a mostly sideways swipe of 50px or more switches takes, a swipe left to th
 });
 
 test("the viewer is full bleed: its header hides, ✕ goes back the way the header's back arrow does, and a round in the sheet replaces the page", async () => {
-  const page = prototypePage('https://mac.ts.net/orch/prototype-snooze-2.html?q=q1', { framed: true, owner: [onCard(question)], rounds });
+  const page = prototypePage('https://mac.ts.net/orch/prototype-snooze-2.html?q=q1', { framed: true, owner: [onCard(question)], pages: rounds });
   await page.settle();
   assert.match(page.styles, /body > header\.top\s*\{[^}]*display:none/);
   const top = page.controls[1];
@@ -458,19 +461,19 @@ test("the viewer is full bleed: its header hides, ✕ goes back the way the head
   const click = (target) => page.listeners.filter((l) => l.target === top && l.type === 'click').forEach((l) => l.fn({ target: { closest: (sel) => target[sel] || null } }));
   click({ '[data-ps-top]': { dataset: { psTop: 'close' } } });
   assert.equal(page.backs(), 1);
-  click({ '[data-ps-top]': { dataset: { psTop: 'rounds' } } });
+  click({ '[data-ps-top]': { dataset: { psTop: 'pages' } } });
   assert.match(top.innerHTML, /Rounds on INT-1/);
-  click({ '[data-ps-round]': { dataset: { psRound: 'prototype-snooze.html?q=q0' } } });
+  click({ '[data-ps-page]': { dataset: { psPage:'prototype-snooze.html?q=q0' } } });
   assert.deepEqual(plain(page.moves), [['app', 'https://mac.ts.net/orch/prototype-snooze.html?q=q0', { replace: true }]]);
 });
 
 // docs/adr/2026-12-22-1902-a-prototype-shows-the-product-and-picking-is-a-layer-on-top.md
-test("a shown version's page, with no question, finds its card by its page for the Round pill, and its one take has no pill, arrow keys or swipe", async () => {
+test("a shown version's page, with no question, finds its card by its page for the Round pill, and its one option has no pill, arrow keys or swipe", async () => {
   const versions = [
     { url: 'prototype-menu.html', shown: true, title: 'The menu', at: '2026-12-22T10:00:00Z' },
     { url: 'prototype-menu-2.html', shown: true, title: 'The menu, wider', at: '2026-12-22T12:00:00Z' },
   ];
-  const page = prototypePage('https://mac.ts.net/orch/prototype-menu-2.html', { owner: [], rounds: versions, takes: { A: 'The menu, wider' } });
+  const page = prototypePage('https://mac.ts.net/orch/prototype-menu-2.html', { owner: [], pages: versions, prototypeOptions: { A: 'The menu, wider' } });
   await page.settle();
   assert.match(page.controls[1].innerHTML, /Shown version · earlier/);
   assert.equal(page.pill(), '');

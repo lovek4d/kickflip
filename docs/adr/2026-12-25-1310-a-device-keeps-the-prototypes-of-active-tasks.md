@@ -6,29 +6,29 @@ worker's copies of a board's prototypes and visuals go once their task leaves th
 
 ## Context
 
-Nothing of a prototype loaded until it was opened: the viewer, then its stage, then the take's files, 90 to 130 requests.
+Nothing of a prototype loaded until it was opened: the viewer, then its stage, then the option's files, 90 to 130 requests.
 The stage is sandboxed in an origin of its own ([Previews run in a sandboxed opaque origin](2026-11-18-0523-previews-run-in-a-sandboxed-opaque-origin.md)),
 so neither the service worker nor the browser's cache of the board's files serves it, and with the host asleep it never
 opened. The owner asked for them to be "always ready to run", and for none to stay once a task is done.
 
 ## Decision
 
-- **Every round of every active task, and each prototype shown on its thread, is kept**, by the table's row, category
+- **Every round of every active task, and each version shown on its thread, is kept**, by the table's row, category
   Active lanes. The sync carries it as it does notes, and the table's clean-up deletes it: Done, archived, deleted, folded
   or a round removed need no code of their own, and a device that was away compares when it next opens.
-- **What is kept is a pack** (`board/prototype-pack.mjs`): the round's record, and the source of its takes and of every
-  file they import. A pack changes with its files, so an edited take comes with the next sync.
+- **What is kept is a pack** (`board/prototype-pack.mjs`): the prototype's record, and the source of its options and of every
+  file they import. A pack changes with its files, so an edited option comes with the next sync.
 - **The reader sheet opens it with nothing asked of the host** (`board/public/ui-prototype.js`): the viewer in a `srcdoc`
-  frame, and the stage in a `srcdoc` frame with the same `sandbox="allow-scripts"`, so a take reaches no more than it did.
+  frame, and the stage in a `srcdoc` frame with the same `sandbox="allow-scripts"`, so an option reaches no more than it did.
   The app's scripts and styles are written in from the bundles the page runs. A module with no address can't import a
   relative path, so a pack names each import `kept:<file>` and the stage's import map gives its source.
-- **What can't be packed opens from the host, as before:** a take with a computed import, its own or the page's address,
+- **What can't be packed opens from the host, as before:** an option with a computed import, its own or the page's address,
   or the page's stylesheet links. It is told by the text of its code, which a comment can trip; the cost is only a load.
 - **An open prototype stays as opened** until its sheet closes, whatever becomes of its task: its frame holds all of it.
 - **The worker's copies follow the same rule** (`dropPages`), and once a session everything saved of a site the hub no
   longer lists goes (`dropGone`).
 - `prototype-kit.js` `phoneFit` never reads the app's stylesheet. Linked, it was unreadable from the stage; written in, it
-  isn't, and would have changed how takes lay out and cost seconds on a large one.
+  isn't, and would have changed how options lay out and cost seconds on a large one.
 
 A page from before the row saves copies without it at the board's newest number, so the shape has an entry in
 `board/shapes/`.

@@ -88,20 +88,20 @@ async function withSheet({ width, count = 3, scheme = 'light' }, body) {
   } finally { await tab.close(); }
 }
 const Q = (n) => `section.q[data-q="q${n}"]`;
-const TAKE = `${Q(2)} .take[data-opt="A"]`;
+const DRAWN = `${Q(2)} .drawn-option[data-opt="A"]`;
 
 for (const width of WIDTHS) {
   test(`at ${width}px a tap anywhere in a choice's box picks it, a second unpicks it, and a link in it does neither`, { skip: !chromeInstalled }, async () => {
     await withSheet({ width }, async ({ run, tap }) => {
-      const state = () => run(`[t.$('${TAKE} input').checked, t.draft('q2').choice ?? null, t.$('#qstatus').textContent]`);
+      const state = () => run(`[t.$('${DRAWN} input').checked, t.draft('q2').choice ?? null, t.$('#qstatus').textContent]`);
       for (const part of ['.flow', '.practice li:last-child', '.lbl', '.det']) {
-        await tap(`${TAKE} ${part}`);
+        await tap(`${DRAWN} ${part}`);
         assert.deepEqual(await state(), [true, 'A', '1 of 3 answered'], `a tap on ${part} picks`);
-        await tap(`${TAKE} ${part}`);
+        await tap(`${DRAWN} ${part}`);
         assert.deepEqual(await state(), [false, null, '0 of 3 answered'], `a second tap on ${part} unpicks`);
       }
-      await run(`t.$('${TAKE} a').addEventListener('click', (e) => e.preventDefault())`);
-      await tap(`${TAKE} a`);
+      await run(`t.$('${DRAWN} a').addEventListener('click', (e) => e.preventDefault())`);
+      await tap(`${DRAWN} a`);
       assert.deepEqual(await state(), [false, null, '0 of 3 answered'], 'a link is only a link');
       await tap(`${Q(1)} .opt`);
       assert.equal(await run(`t.draft('q1').choice`), 'A', 'a choice with no diagram picks as before');
@@ -111,14 +111,14 @@ for (const width of WIDTHS) {
   test(`at ${width}px a choice's box holds all it has and is the only box drawn, picked or not, light and dark, and nothing runs off the side`, { skip: !chromeInstalled }, async () => {
     for (const scheme of ['light', 'dark']) {
       await withSheet({ width, scheme }, async ({ run, tap }) => {
-        const look = () => run(`[...t.sheet.querySelectorAll('.take, .view-questions > .q > .opt')].map((box) => {
-          const r = box.getBoundingClientRect(); const row = box.matches('.take') ? getComputedStyle(box.querySelector('.opt')) : null;
+        const look = () => run(`[...t.sheet.querySelectorAll('.drawn-option, .view-questions > .q > .opt')].map((box) => {
+          const r = box.getBoundingClientRect(); const row = box.matches('.drawn-option') ? getComputedStyle(box.querySelector('.opt')) : null;
           const range = document.createRange(); range.selectNodeContents(box);
           return { out: [...range.getClientRects()].filter((c) => c.width && (c.left < r.left - 1 || c.right > r.right + 1 || c.top < r.top - 1 || c.bottom > r.bottom + 1)).length,
             row: row && [row.borderTopWidth, row.backgroundColor, row.boxShadow], ground: getComputedStyle(box).backgroundColor };
         })`);
         const plain = await look();
-        await tap(`${TAKE} .flow`);
+        await tap(`${DRAWN} .flow`);
         await tap(`${Q(1)} .opt`);
         await run('Promise.all(document.getAnimations().map((a) => a.finished)).then(() => null)');
         const picked = await look();

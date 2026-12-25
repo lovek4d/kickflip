@@ -9,7 +9,7 @@ export { readHandshake, ackPing, finishHandshake, pickReviewers, listReviewers, 
 export { ASKERS, askItem } from './ask-item.mjs';
 export { writeReply, fileAsk, fileAsks, retitleAskCard, dropAskCard, withdrawRefused, answerCard, relateAsk, TRIAGE_PHASES, refuseInIntake, triageItem, unfoldAsk, moveAsk, passAsk, askBoard, answerBoardAsk, listBoardAsks, listAllBoards, fileTicketFor, recordReview, postIncomingReview, heldReview, applyReviewAnswer, markNoReply } from './asks.mjs';
 export { handoff } from './handoff.mjs';
-export { takeFile, readPrototypes, addPrototype, listPrototypes, removePrototype, showPrototype } from './prototypes.mjs';
+export { prototypeOptionFile, readPrototypes, addPrototype, listPrototypes, removePrototype, showPrototype } from './prototypes.mjs';
 export { addQuestions, checkQuestions, settleQuestion, settleAnswers, followUp, addNotes, stageImplement, clearOwnerWait, planAgain, oweBrief, writeBrief, restoreBrief, resolveQuestion, moveQuestions, resolveNoteAnswers, resolveSentAnswers, unrecorded, handedOver, topicQuestions, checkClose, readNotes, itemNotes } from './questions.mjs';
 export { landerAgent } from './builder-news.mjs';
 export { builderNotes } from './run-notes.mjs';
