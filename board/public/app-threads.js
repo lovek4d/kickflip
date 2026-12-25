@@ -686,6 +686,15 @@ BoardView.part((B) => {
     const key = b.closest('[data-thread]').dataset.thread;
     waitOn(b, B.send('tests-stop', { key })).catch((e) => { B.failed(e); loadThread(key, { force: true }); });
   });
+  // Stop on a running reader's or skill's row. A refusal, such as a run that ended meanwhile, toasts and draws again.
+  B.on(B.root, 'click', async (ev) => {
+    const b = ev.target.closest('[data-thread] button[data-reader-stop]');
+    if (!b) return;
+    const { readerStop: id, skill } = b.dataset;
+    const key = b.closest('[data-thread]').dataset.thread;
+    if (!(await B.confirm(`Stop ${skill ? `/${skill}` : 'this reader'}? It ends where it is, and posts nothing more.`, { ok: 'Stop', danger: true }) && B.alive())) return;
+    waitOn(b, B.send('reader-stop', { key, id })).catch((e) => { B.failed(e); loadThread(key, { force: true }); });
+  });
 
   Object.assign(B, {
     thread, renderThread, loadThread, takeThreads, threadsFill, resendOutbox, linkChanged, enqueue, tapFromBox, postTap, unsentAsks, heldAsks, deletingIn, startingOf, sendBox, answerChanged,

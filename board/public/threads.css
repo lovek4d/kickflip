@@ -25,6 +25,11 @@
 .clamp.open .clamp-text { display: block; }
 .clamp-toggle { display: none; margin-top: 4px; padding: 0; border: 0; background: none; color: var(--color-info); font-size: 12px; font-weight: 600; cursor: pointer; }
 .clamp.overflows .clamp-toggle { display: block; }
+/* A reader's or skill's report (ui-threads.js reportLine): the message while it fits, else its link line. The message
+   that doesn't fit keeps its width, taking no height, so it is measured again as the thread's width changes
+   (docs/adr/2026-12-25-0830-a-skill-runs-as-a-reader-and-a-report-that-fits-a-message-shows-in-the-thread.md). */
+.report-line:not(:has(> .msg > .clamp.overflows)) > .link { display: none; }
+.report-line:has(> .msg > .clamp.overflows) > .msg.other { height: 0; margin-block: 0; padding-block: 0; overflow: hidden; visibility: hidden; }
 .thread form { margin-top: 8px; }
 .thread-more { display: block; margin: -2px 0 2px -2px; padding: 8px 12px; background: none; border: 0; border-radius: 8px;
   color: var(--accent); font-size: 12.5px; font-weight: 500; text-align: left; }
@@ -200,6 +205,7 @@ div.status-line { padding-left: 33px; text-indent: -23px; }
 .msg.run-row.running.planner { color: var(--accent); }
 .msg.run-row.running.reviewer { color: var(--muted); }
 .msg.run-row.finished { color: var(--color-success); }
+.msg.run-row.stopped { color: var(--muted); }
 .msg.run-row.tone-red { color: var(--color-danger); }
 .msg.run-row.tone-orange { color: var(--color-notice); }
 .msg.run-row.tone-blue { color: var(--accent); }
@@ -209,6 +215,7 @@ div.status-line { padding-left: 33px; text-indent: -23px; }
 .run-row :is(.mark, .run-state) { color: inherit; }
 .run-row .run-state .run-count { color: inherit; }
 .run-row .run-notes { color: var(--accent); }
+.run-row .run-stop { color: var(--color-danger); }
 /* Where a run began, quiet: its live row draws at the bottom of the thread. */
 .msg.run-started { color: var(--muted); }
 /* A reviewer's pulse takes its line's grey, on the card too. */

@@ -27,7 +27,7 @@ const briefsOf = (tools) => {
     ['prototype', 'planner', plannerBrief({ ...c, kind: 'prototype', asks: [{ question: 'q1', note: 'Bigger' }] })],
     ['visual', 'visual', visualBrief({ ...c, agent: 'visual-1' })],
     ['reader', 'reading', readerBrief({ ...c, agent: 'reader-1' })],
-    ['skill', 'skill', skillBrief({ ...c, agent: 'skill-1', skill: 'tdd', cwd: '/r/shop' })],
+    ['skill', 'skill', skillBrief({ ...c, agent: 'reader-1', skill: 'tdd', cwd: '/r/shop' })],
   ];
 };
 const TOOL_CALL = /`mcp__kickflip__(\w+)(?: (\{.*?\}))?`/g;

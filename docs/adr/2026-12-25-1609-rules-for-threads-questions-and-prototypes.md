@@ -1,5 +1,7 @@
 # Rules for threads, questions and prototypes
 
+Amended by [a skill runs as a reader, and a report that fits a message shows in the thread](2026-12-25-0830-a-skill-runs-as-a-reader-and-a-report-that-fits-a-message-shows-in-the-thread.md): a reader's or a skill's report counts as a message, unread until seen, its one-line link included.
+
 These rules were written only in the glossary. Each was checked against the code and moved here as [a glossary entry says what the word means, and its rules are in decisions](2026-12-25-1600-a-glossary-entry-says-what-the-word-means.md) says, under the word it is about.
 
 ### Thread

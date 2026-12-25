@@ -570,6 +570,8 @@ export interface RunRecord {
   target?: string;
   // A reader's report, a markdown file beside the run notes (thread-posts.mjs postReport).
   report?: string;
+  // A reader that ended with none (planner-runs.mjs stopPlanner).
+  no_report?: boolean;
   // A grill or prototype launched past Todo, or a reader anywhere but on a task in Reading (agent-kinds.mjs runsBeside).
   beside?: boolean;
   task?: string;

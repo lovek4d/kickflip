@@ -1,6 +1,7 @@
 // docs/adr/2026-12-22-0015-a-slash-name-runs-a-claude-code-skill-beside-the-work.md
 // /name at the start of the owner's message or New task runs that Claude Code skill as its own agent on the task: only
-// the owner's page sends one, only a listed skill runs, it reads and never edits, and its answer lands in the thread.
+// the owner's page sends one, only a listed skill runs, it reads and never edits, and its report lands in the thread.
+// docs/adr/2026-12-25-0830-a-skill-runs-as-a-reader-and-a-report-that-fits-a-message-shows-in-the-thread.md
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -9,14 +10,16 @@ import vm from 'node:vm';
 import { buildBoard, ITEM_EVENTS, tapPlan, threadOf } from './domain.mjs';
 import { briefsDue } from './briefs-due.mjs';
 import { readEvents } from './files.mjs';
-import { SKILL, beside, plans } from './agent-kinds.mjs';
+import { AGENT_KINDS, READER, SKILL, runsBeside } from './agent-kinds.mjs';
+import { MIGRATIONS } from './migrations.mjs';
 import { skillBrief } from './skill-brief.mjs';
 import { launchAgent } from './agents.mjs';
 import { launchRun } from './headless.mjs';
 import { TOOLS, ROLES } from './mcp-tools.mjs';
-import { listSkills, noteSkills, oweSkill, probeSkills, readSkills, refuseSkill } from './skills.mjs';
+import { listSkills, noteSkills, oweSkill, probeSkills, readSkills, refuseSkill, skillEntry } from './skills.mjs';
 import { describeSkills } from './skill-files.mjs';
 import { ownerKind } from './sign-in-paths.mjs';
+import { storedThread } from './snapshot.mjs';
 import { closeGonePlanners, startBeside } from './planner-runs.mjs';
 import { board, boardWith, home, site, read, write, lines } from './board-fixture.mjs';
 import { EVENT_KINDS, recordOnly } from '../bin/event-lines.mjs';
@@ -55,18 +58,24 @@ test('a name that is no skill is refused, a removed word such as /grill like any
   for (const name of ['grill', 'visual', 'nope']) await assert.rejects(ui.skillIn(`/${name} the flow`, async () => ['grill-me']), (/** @type {any} */ e) => e.reason === `/${name} not found, message not sent`);
 });
 
-test('a skill run is a planner beside the work: it writes no code, starts no card and waits for no slot', () => {
-  assert.deepEqual([plans({ kind: SKILL }), beside({ kind: SKILL })], [true, true]);
-  const due = { kind: SKILL, skill: 'grill-me', at: at(1), brief: { at: at(1) } };
+test('a skill run is a reader that names the skill: it goes beside the work in any phase, and takes turns only with other skills', () => {
+  const due = skillEntry({ skill: 'grill-me', text: '', files: [] }, at(1));
+  assert.deepEqual([due.kind, due.skill], [READER, 'grill-me']);
+  assert.equal(Object.hasOwn(AGENT_KINDS, 'skill'), false, 'it is no kind of its own');
+  assert.equal(runsBeside(READER, { lane: 'todo', storedPhase: 'reading' }, true), true, 'in Reading too');
   const card = (key, more) => ({ key, kind: 'work', lane: 'progress', agents: [], briefs: [due], ...more });
-  const running = (kind) => ({ kind, started: at(3), done: null });
+  const running = (kind, skill) => ({ kind, skill, started: at(3), done: null });
+  const read = { kind: READER, at: at(1), brief: { heading: 'h', text: 't', at: at(1) } };
   assert.deepEqual(briefsDue([
-    card('w/S1', { agents: [running('claude'), running('reader')] }),
+    card('w/S1', { agents: [running('claude'), running(READER)] }),
     card('w/S2', { lane: 'todo', storedPhase: 'staging' }),
     card('w/S3', { lane: 'todo', storedPhase: 'ready' }),
-    card('w/S4', { agents: [running(SKILL)] }),
+    card('w/S4', { agents: [running(READER, 'teach')] }),
     card('w/S5', { lane: 'done' }),
-  ]).map((d) => d.key), ['w/S1', 'w/S2', 'w/S3'], 'one at a time on a task, and none on a Done one');
+    card('w/S6', { agents: [running(SKILL, 'teach')] }),
+    card('w/S7', { agents: [running(READER, 'teach')], briefs: [read, due] }),
+    card('w/S8', { lane: 'todo', storedPhase: 'reading', agents: [running(READER)] }),
+  ]).map((d) => [d.key, Boolean(d.skill)]), [['w/S1', true], ['w/S2', true], ['w/S3', true], ['w/S7', false], ['w/S8', true]], 'one at a time on a task, and none on a Done one');
 });
 
 test("the owner's skill-run records its event and owes the run; a Done task refuses it", () => {
@@ -194,9 +203,10 @@ test("a skill's prompt opens with /name and the owner's words; the board's words
   await noteSkills(audit(), ['old']);
   place({ lane: 'progress', briefs: undefined });
   await oweSkill(audit(), 'audit/A1', { skill: 'grill-me', text: 'the flow', files: [{ path: '/up/a.png', name: 'a.png' }] });
-  const started = await startBeside(audit(), 'audit/A1', SKILL);
-  assert.match(started.agent, /^skill-\d+$/);
-  assert.equal(record(started.agent).brief.skill, 'grill-me', 'the record keeps the name');
+  const started = await startBeside(audit(), 'audit/A1', READER, true);
+  assert.match(started.agent, /^reader-\d+$/);
+  const { kind, beside, brief } = record(started.agent);
+  assert.deepEqual([kind, beside, brief.skill], ['reader', true, 'grill-me'], 'the record keeps the name');
   assert.deepEqual([a1().lane, a1().briefs], ['progress', undefined]);
   let sent;
   const log = path.join(tempDir('log-'), 'skill.log');
@@ -204,8 +214,8 @@ test("a skill's prompt opens with /name and the owner's words; the board's words
   await launchRun(audit(), started, { launch: async (args) => { sent = args; return { pid: process.pid, sessionId: 's1', log }; } });
   assert.equal(sent.prompt, '/grill-me the flow');
   assert.deepEqual([sent.role, sent.run.label, sent.builder, sent.deny], ['skill', '/grill-me', false, ['Edit', 'Write', 'NotebookEdit']]);
-  assert.match(path.basename(sent.log), /^skill-A1-/);
-  assert.match(sent.system, /mcp__kickflip__answer_post \{"key":"audit\/A1"/);
+  assert.match(path.basename(sent.log), /^reader-A1-/);
+  assert.match(sent.system, /mcp__kickflip__report_post \{"key":"audit\/A1"/);
   assert.match(sent.system, /\/up\/a\.png/);
   assert.deepEqual(await readSkills(audit()), ['grill-me', 'tdd'], 'the run brings the list up to date');
   await board('builder', 'done', 'audit/A1', '--agent', started.agent, '--site', 'audit');
@@ -225,40 +235,82 @@ test('claude gets one system prompt holding the MCP line and the board’s words
   assert.equal(argv[argv.indexOf('--disallowedTools') + 1], 'Edit,Write');
 });
 
-test("a skill's brief says where to answer and ask, changes no code and points writing skills to Start", () => {
+test("a skill's brief says where to report and ask, changes no code and points writing skills to Start", () => {
   const b = 'kickflip board --site shop';
   const words = skillBrief({ route: 'shop', tools: false, key: 'w/A1', ref: 'T-1', title: 'Make it go', notes: '/s/a1.md', agent: 'skill-1', skill: 'tdd', cwd: '/r/shop' });
-  for (const want of [`${b} answer post w/A1`, `${b} question add`, 'item:w/A1', `${b} item thread w/A1`, `${b} builder done w/A1 --agent skill-1`, '/s/a1.md', 'Start', 'AskUserQuestion', '/r/shop']) assert.ok(words.includes(want), want);
+  for (const want of [`${b} report post w/A1`, `${b} builder notes w/A1`, `${b} builder progress w/A1`, `${b} question add`, 'item:w/A1', `${b} item thread w/A1`, `${b} builder done w/A1 --agent skill-1`, '/s/a1.md', 'Start', 'AskUserQuestion', '/r/shop']) assert.ok(words.includes(want), want);
   assert.ok(!words.startsWith('/'), 'it is no prompt');
-  for (const name of ['question_add', 'answer_post', 'item_thread', 'builder_done']) assert.ok(ROLES.skill.includes(name) && TOOLS[name], name);
+  assert.doesNotMatch(words, /answer post/);
+  for (const name of ['question_add', 'report_post', 'item_thread', 'builder_done']) assert.ok(ROLES.skill.includes(name) && TOOLS[name], name);
   for (const name of ['item_set', 'agent_launch', 'item_notes']) assert.ok(!ROLES.skill.includes(name), name);
 });
 
 const owed = async (skill) => {
   place({ lane: 'progress', briefs: undefined });
   await oweSkill(audit(), 'audit/A1', { skill, text: '' });
-  return startBeside(audit(), 'audit/A1', SKILL);
+  return startBeside(audit(), 'audit/A1', READER, true);
 };
+const FAILED = (name) => `/${name} ended without posting its report, so it waits on the orchestrator`;
 const actor = (agent, skill) => ({ KICKFLIP_ACTOR: JSON.stringify({ role: 'skill', run: { key: 'audit/A1', agent, label: `/${skill}` } }) });
 
-test('a run answers in the thread under its name, and one that ends with no answer and no question says so', async () => {
+test('a run posts its report under its name, and one that ends with no report and no question says so and reads failed', async () => {
   const silent = await owed('teach');
   assert.equal((await board('builder', 'done', 'audit/A1', '--agent', silent.agent, '--site', 'audit')).code, 0);
-  assert.deepEqual(thread().filter((m) => m.line === 'skill-unanswered').map((m) => m.text), ['/teach ended without an answer']);
+  assert.deepEqual(thread().filter((m) => m.line === 'skill-unanswered').map((m) => m.text), [FAILED('teach')]);
+  assert.equal(record(silent.agent).no_report, true);
 
   const spoke = await owed('teach');
-  const r = await boardWith(['answer', 'post', 'audit/A1', '--text', 'Weekly.', '--site', 'audit'], actor(spoke.agent, 'teach'));
+  const file = path.join(tempDir('report-'), 'report.md');
+  fs.writeFileSync(file, 'Weekly.\n');
+  const r = await boardWith(['report', 'post', 'audit/A1', '--file', file, '--site', 'audit'], actor(spoke.agent, 'teach'));
   assert.deepEqual([r.code, r.err], [0, '']);
-  assert.deepEqual(thread().filter((m) => m.kind === 'agent-answer').map((m) => [m.who, m.text]), [['/teach', 'Weekly.']]);
+  assert.deepEqual(thread().filter((m) => m.kind === 'report').map((m) => [m.who, m.text]), [['/teach', "/teach's report"]]);
+  assert.match((await boardWith(['answer', 'post', 'audit/A1', '--text', 'Weekly.', '--site', 'audit'], actor(spoke.agent, 'teach'))).err, /posts its report with report post/);
   await board('builder', 'done', 'audit/A1', '--agent', spoke.agent, '--site', 'audit');
+  assert.equal(record(spoke.agent).no_report, undefined);
+  // The report's text is on its line, for the page to draw it whole where it fits.
+  const [drawn] = (await storedThread(audit(), 'audit/A1')).filter((m) => m.kind === 'report');
+  assert.deepEqual([drawn.agent, drawn.report], ['/teach', 'Weekly.\n']);
 
   // One whose process went without its done closes the same way.
   const gone = await owed('triage');
-  const file = audit('data', 'agents', `A1@${gone.agent}.json`);
-  write(file, { ...read(file), session: { id: 's', pid: 999999, log: null, at: at(1) } });
+  const kept = audit('data', 'agents', `A1@${gone.agent}.json`);
+  write(kept, { ...read(kept), session: { id: 's', pid: 999999, log: null, at: at(1) } });
   await closeGonePlanners(audit(), { alive: () => false, failure: () => null });
   assert.ok(record(gone.agent).done);
-  assert.deepEqual(thread().filter((m) => m.line === 'skill-unanswered').map((m) => m.text), ['/teach ended without an answer', '/triage ended without an answer']);
+  assert.deepEqual(thread().filter((m) => m.line === 'skill-unanswered').map((m) => m.text), [FAILED('teach'), FAILED('triage')]);
+});
+
+test("the owner's Stop ends a running skill or reader alone, says so in their words, and gives back only what the orchestrator briefed", async (t) => {
+  const run = await owed('teach');
+  write(audit('data', 'agents', 'A1@reader-1.json'), { kind: 'reader', beside: true, label: 'Builder', model: 'opus', dispatched: 'hub', started: at(1), brief: { kind: 'reader', at: at(0), brief: { heading: 'h', text: 't', at: at(0) } } });
+  const { base } = await startBoard(t, { site: audit(), port: 0, launch: async (args) => ({ pid: process.pid, sessionId: 's1', log: args.log }) });
+  const stop = (id) => fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'reader-stop', key: 'audit/A1', id }) });
+  assert.equal(ownerKind('reader-stop', {}), true);
+  assert.equal(EVENT_KINDS['reader-stop'].wakes, false);
+  const first = await stop(record(run.agent).started);
+  assert.equal(first.status, 200, await first.clone().text());
+  assert.ok(record(run.agent).stopped);
+  assert.equal(record('reader-1').done, undefined, 'the reader beside it goes on');
+  assert.equal(thread().at(-1).text, 'You stopped /teach');
+  assert.equal(a1().briefs, undefined, 'nothing is owed');
+  const again = await stop(record(run.agent).started);
+  assert.deepEqual([again.status, /has just ended/.test((await again.json()).error)], [400, true]);
+
+  assert.equal((await stop(at(1))).status, 200);
+  assert.equal(thread().at(-1).text, 'You stopped the reader');
+  assert.deepEqual(a1().briefs.map((b) => [b.kind, Boolean(b.brief), b.stopped]), [['reader', false, true]], "its brief is the orchestrator's again");
+  fs.rmSync(audit('data', 'agents', 'A1@reader-1.json'));
+});
+
+test("the migration turns each stored skill's brief and queued launch into a reader's that names it", async () => {
+  const entry = { kind: 'skill', at: at(1), skill: 'teach', ask: { text: 'x' }, brief: { at: at(1) } };
+  place({ lane: 'progress', briefs: [entry] });
+  write(audit('data', 'queued-planners.json'), { 'audit/A1#skill': { kind: 'skill', kept: entry }, 'audit/A1#reader': { kind: 'reader' } });
+  await MIGRATIONS.find((m) => m.id === 'skill-to-reader').run({ site: audit() });
+  assert.deepEqual(a1().briefs, [{ ...entry, kind: 'reader' }]);
+  assert.deepEqual(read(audit('data', 'queued-planners.json')), { 'audit/A1#skill': { kind: 'reader', kept: { ...entry, kind: 'reader' } }, 'audit/A1#reader': { kind: 'reader' } });
+  fs.rmSync(audit('data', 'queued-planners.json'));
 });
 
 test("agent stop stops the running skill and leaves a session's build beside it", async () => {
@@ -274,23 +326,49 @@ test("agent stop stops the running skill and leaves a session's build beside it"
   fs.rmSync(audit('data', 'agents', 'A1.json'));
 });
 
-test('the task and its thread read "Running /name" while it runs, beside a build, and the thread shows what the owner typed', () => {
-  const agents = { main: { kind: 'claude', model: 'opus', started: at(4) }, 'skill-1': { kind: SKILL, model: 'opus', started: at(20), brief: { skill: 'grill-me' } } };
+test('the task and its thread read "Skill running · /name" while it runs, beside a build and a reader, and its end waits on the orchestrator', () => {
+  const agents = { main: { kind: 'claude', model: 'opus', started: at(4) }, 'reader-0': { kind: READER, model: 'opus', beside: true, started: at(18) }, 'reader-1': { kind: READER, model: 'opus', beside: true, started: at(20), brief: { skill: 'grill-me' } } };
   const events = [{ id: 'e1', ts: at(19), kind: 'skill-run', data: { key: 'w/A1', skill: 'grill-me', text: 'the flow', sendId: 's1' } }];
   const built = (records, item = {}) => buildBoard({ fromWaves: false, events, owner: {}, prs: {}, now: Date.parse(at(30)),
     files: [{ slug: 'w', agents: { A1: records }, itemFile: { internal: true, items: [{ id: 'A1', title: 'feat: one', lane: 'progress', ...item }] } }] }).items[0];
   const it = built(agents);
-  assert.deepEqual(it.skillRun, { skill: 'grill-me', since: at(20) });
+  assert.deepEqual(it.readers, [{ since: at(18) }, { since: at(20), skill: 'grill-me' }]);
   assert.equal(it.lane, 'progress');
   assert.equal(it.waits.some((w) => w.kind === 'reply'), false, 'the message waits on no orchestrator');
-  assert.match(textOf(ui.workLines({ ...it, blockedBy: [] })), /Running \/grill-me \(10m\)/);
-  const over = { ...agents, 'skill-1': { ...agents['skill-1'], done: at(25) } };
-  assert.equal(built(over).skillRun, null);
-  assert.equal(built(over).waits.some((w) => w.kind === 'run'), false, "its answer is the owner's");
+  assert.match(textOf(ui.workLines({ ...it, blockedBy: [] })), /Reader · reading \(12m\) Skill running · \/grill-me \(10m\)/);
+  const over = (more = {}) => ({ ...agents, 'reader-1': { ...agents['reader-1'], done: at(25), ...more } });
+  const next = (records) => built(records).waits.find((w) => w.kind === 'run')?.next;
+  assert.deepEqual(built(over()).readers, [{ since: at(18) }]);
+  assert.match(next(over({ report: 'w__A1-1.report.md' })), /Read \/grill-me's report, data\/run-notes\/w__A1-1\.report\.md, .*fix or file.*nothing in it needs doing; don't repeat what it says/);
+  assert.match(next(over({ no_report: true })), /\/grill-me ended without its report: .*questions/);
+  assert.equal(next(over({ stopped: { run: '/grill-me', at: at(25) } })), undefined, 'a stopped one owes nothing');
+  assert.equal(next({ 'skill-1': { kind: SKILL, started: at(20), done: at(25), brief: { skill: 'grill-me' } } }), undefined, 'one of the past kind waits on nobody');
+  const inReview = built({ 'reader-1': over({ report: 's.md' })['reader-1'] }, { lane: 'review', merge_ready: { branch: 'A1', at: at(12) } });
+  assert.deepEqual([inReview.lane, inReview.waits.find((w) => w.kind === 'run')?.since], ['review', at(25)], 'on a task In Review too');
+  // One answer ends the wait of every run before it, so runs that ended together are all named.
+  assert.match(next({ ...over({ report: 's.md' }), 'reader-0': { ...agents['reader-0'], done: at(24), report: 'r.md' }, 'reader-2': { ...agents['reader-1'], started: at(26), done: at(27), report: 'z.md', brief: { skill: 'audit' } } }),
+    /^Read the .*r\.md.*Then: Read \/grill-me's report.*s\.md.*Then: Read \/audit's report.*z\.md/);
+  // A reader that ended first still waits after the owner starts a skill.
+  assert.match(next({ 'reader-0': { ...agents['reader-0'], done: at(19), report: 'r.md' }, 'reader-1': agents['reader-1'] }), /r\.md/);
 
   const msgs = threadOf('w/A1', { agents, events });
   const typed = msgs.find((m) => m.eventId === 'e1');
   assert.deepEqual([typed.who, typed.text, typed.state], ['love', '/grill-me the flow', 'answered']);
-  assert.match(textOf(ui.threadMessages(msgs)), /Running \/grill-me \(10m\) · notes/);
-  assert.match(textOf(ui.threadMessages(threadOf('w/A1', { agents: over, events }))), /\/grill-me · finished · notes/);
+  const skillRow = (records, more = {}) => ui.threadMessages(threadOf('w/A1', { agents: { 'reader-1': records['reader-1'] ?? records }, events, ...more }));
+  assert.match(textOf(skillRow(agents)), /Skill started · \/grill-me .*Skill running · \/grill-me \(10m\) · notes · Stop/);
+  assert.match(skillRow(agents), /class="link-text run-stop" data-reader-stop="[^"]+" data-skill="grill-me">Stop</);
+  const reader = ui.threadMessages(threadOf('w/A1', { agents: { 'reader-0': agents['reader-0'] } }));
+  assert.match(textOf(reader), /Claude Opus reader · running \(12m\) · notes · Stop/);
+  /** @type {[object, string, RegExp][]} */
+  const ends = [[{ report: 'r.md' }, 'waiting', /Skill waiting · \/grill-me \(5m\) · notes · [^S]*$/], [{ no_report: true }, 'failed', /Skill failed · \/grill-me · notes/], [{ stopped: { run: '/grill-me', at: at(25) } }, 'stopped', /Skill stopped · \/grill-me · notes/]];
+  for (const [more, state, words] of ends) {
+    const html = skillRow(over(more));
+    assert.match(textOf(html), words, state);
+    assert.match(html, new RegExp(`run-row ${state}${state === 'failed' ? ' fault' : ''}`));
+    assert.doesNotMatch(html, /data-reader-stop/, 'only a running one stops');
+  }
+  const answered = [{ ts: at(26), who: 'claude', text: 'Filed it.', actor: { role: 'orchestrator' } }];
+  assert.match(textOf(skillRow(over({ report: 'r.md' }), { lines: answered })), /Skill finished · \/grill-me · notes/);
+  // A record and lines of the past kind draw as they are.
+  assert.match(textOf(skillRow({ kind: SKILL, started: at(20), done: at(25), brief: { skill: 'teach' } }, { lines: [{ ts: at(24), who: '/teach', kind: 'agent-answer', text: 'Weekly.' }] })), /\/teach Weekly\. .*Skill finished · \/teach/);
 });

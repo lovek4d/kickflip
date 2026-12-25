@@ -5,7 +5,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { appendStatus, loadItem, parseKey, readThreadLog, shownCard, threadFile } from './cards.mjs';
-import { ANSWER, beside, besideAgent, inPhaseOf, kindNow, plans, READER, REPORT, RESEARCH, rowOf, SKILL, VISUAL } from './agent-kinds.mjs';
+import { ANSWER, beside, besideAgent, inPhaseOf, inQueue, kindNow, plans, READER, REPORT, RESEARCH, rowOf, SKILL, VISUAL } from './agent-kinds.mjs';
 import { editRecord } from './edit-item.mjs';
 import { itemSources, readJSON } from './files.mjs';
 import { ranFor } from './hub-lines.mjs';
@@ -15,7 +15,7 @@ import { abandonPlanner, builderFile, builderFiles, closeRecord, readRecord, sta
 
 // What a start hands the launch of a planner of kind on model, from the briefs entry on its record: the brief, a skill's
 // name, and the owner's request: a prototype's asks, or the one ask's words, several asks' words and files as one.
-export const launchOf = (key, kind, model, entry) => ({ key, kind, model, brief: entry.brief, ...(kind === SKILL ? { skill: entry.skill } : {}), ...(kind === 'prototype' ? { asks: entry.asks ?? [] } : entry.asks ? asOne(entry.asks) : entry.ask) });
+export const launchOf = (key, kind, model, entry) => ({ key, kind, model, brief: entry.brief, ...(entry.skill ? { skill: entry.skill } : {}), ...(kind === 'prototype' ? { asks: entry.asks ?? [] } : entry.asks ? asOne(entry.asks) : entry.ask) });
 const asOne = (asks) => ({ text: asks.map((a) => a.text).filter(Boolean).join('\n\n'), files: asks.flatMap((a) => a.files ?? []) });
 
 // The board server's start of a planner as a Todo card's work, kind grill, prototype or reader: the main record opens,
@@ -42,16 +42,17 @@ export async function startPlanner(site, key, kind, kept = null) {
 // The board server's start of an agent that runs beside the card's work (agent-kinds.mjs runsBeside), for the card's
 // oldest written brief of its kind: its own record, agent <kind>-<the brief's time in ms>, opens dispatched 'hub' beside
 // any other agent on the card, and the brief moves onto it. A grill's, prototype's or reader's is marked beside, since
-// its kind doesn't say so. A skill's names it. → {key, kind, model, agent, brief, skill?, ...its ask or asks}, or null
-// while one of its kind runs on the card; a card with no brief of the kind is refused.
-export async function startBeside(site, key, kind) {
+// its kind doesn't say so. skill: the reader is one running the owner's skill, which its brief names (agent-kinds.mjs
+// inQueue). → {key, kind, model, agent, brief, skill?, ...its ask or asks}, or null while another in its queue runs on the
+// card; a card with no such brief is refused.
+export async function startBeside(site, key, kind, skill = false) {
   const { source } = await loadItem(site, key);
   const records = await Promise.all((await builderFiles(source.dir, parseKey(key).id)).map((f) => readRecord(f)));
-  if (records.some((r) => kindNow(r?.kind) === kind && r.started && !r.done)) return null;
-  const waiting = await briefOn(site, key, kind) ?? await noBrief(site, key, kind);
+  if (records.some((r) => r?.started && !r.done && inQueue({ kind: r.kind, skill: r.brief?.skill }, kind, skill))) return null;
+  const waiting = await briefOn(site, key, kind, skill) ?? await noBrief(site, key, kind);
   const agent = besideAgent(kind, waiting.brief);
   const started = await startBuilder(site, key, { kind, model: waiting.brief.model, agent, dispatch: 'hub', brief: waiting, ownRecord: !beside({ kind }) });
-  await dropBrief(site, key, kind);
+  await dropBrief(site, key, kind, skill);
   return { ...launchOf(key, kind, started.model, waiting), agent };
 }
 export const startVisual = (site, key) => startBeside(site, key, VISUAL);
@@ -76,8 +77,11 @@ export async function restoreHeldBeside(site, key) {
 // went on the card's thread since started.
 const postedSince = async (site, key, started, kinds) => (await readThreadLog(threadFile(site, key))).some((m) => kinds.includes(m.kind) && String(m.ts) >= started);
 
-// Whether the skill that started then gave the owner anything on the card: its answer, a page, or a question it asked.
-const skillAnswered = async (site, key, started) => await postedSince(site, key, started, [ANSWER, VISUAL])
+// Whether the owner's skill whose record this is gave anything on the card: its report, a question it asked, or the answer
+// one of the past kind posted.
+/** @type {(site: string, key: string, record: import('./stored.d.ts').RunRecord) => Promise<boolean>} */
+const skillAnswered = async (site, key, { report, kind, started }) => Boolean(report)
+  || (kind === SKILL && await postedSince(site, key, started, [ANSWER]))
   || (await cardQuestions(site, key)).asked.some((q) => String(q.asked_at) >= started);
 
 // A planner's `builder done`: closeRecord, then, if the card is still in the planner's phase with no question open for
@@ -88,8 +92,9 @@ const skillAnswered = async (site, key, started) => await postedSince(site, key,
 // (docs/adr/2026-12-23-0100-research-and-review-are-one-reader-agent.md). So does a prototype planner that showed
 // a prototype since it started and left no question open
 // (docs/adr/2026-12-22-1902-a-prototype-shows-the-product-and-picking-is-a-layer-on-top.md). A planner beside the card's work reads
-// and moves no phase: its end waits on the orchestrator as any run's does (domain.mjs runWaits). A skill's waits on
-// nobody, as its answer is the owner's, and one that gave none says so in the thread.
+// and moves no phase: its end waits on the orchestrator as any run's does (domain.mjs runWaits), a reader running the
+// owner's skill among them, which may ask instead of reporting. A reader that ended without its report keeps that on its
+// record (no_report), so its row reads failed.
 // → {file, lines}
 export async function stopPlanner(site, key, flags) {
   const record = await readRecord(await builderFile(site, key, undefined, flags.agent));
@@ -102,9 +107,14 @@ export async function stopPlanner(site, key, flags) {
     const { line } = await appendStatus(site, key, 'visual-unplaced', {});
     return { file, lines: [line.text] };
   }
-  if (kind === SKILL) return { file, lines: record.done || await skillAnswered(site, key, record.started) ? [] : [(await appendStatus(site, key, 'skill-unanswered', { skill: record.brief.skill })).line.text] };
-  const unasked = async () => ({ file, lines: [(await appendStatus(site, key, 'planner-unasked', { kind })).line.text] });
-  const posted = async (kinds) => record?.started && !record.done && await postedSince(site, key, record.started, kinds);
+  const skill = record?.brief?.skill;
+  const unasked = async () => {
+    if (kindNow(kind) === READER) await editRecord(file, (ended) => { ended.no_report = true; });
+    const { line } = await (skill ? appendStatus(site, key, 'skill-unanswered', { skill }) : appendStatus(site, key, 'planner-unasked', { kind }));
+    return { file, lines: [line.text] };
+  };
+  if (skill) return record.done || await skillAnswered(site, key, record) ? { file, lines: [] } : unasked();
+  const posted = async (kinds) => record?.started && !record.done && (kind === READER ? Boolean(record.report) : await postedSince(site, key, record.started, kinds));
   if (record && beside(record)) return kind === READER && !record.done && !await posted([REPORT]) ? unasked() : { file, lines: [] };
   const { item } = await loadItem(site, key);
   const { phase, gates } = item;
@@ -152,7 +162,7 @@ export async function closeGonePlanners(site, { alive, failure, limited = () => 
         continue;
       }
       const failed = failure(record);
-      if (failed) await abandonPlanner(site, key, ['planner-ended', { kind: record.kind === SKILL ? `/${record.brief.skill}` : rowOf(record).name, after: ranFor(Date.now() - Date.parse(record.started)), error: failed }], agent);
+      if (failed) await abandonPlanner(site, key, ['planner-ended', { kind: record.brief?.skill ? `/${record.brief.skill}` : rowOf(record).name, after: ranFor(Date.now() - Date.parse(record.started)), error: failed }], agent);
       else await stopPlanner(site, key, { agent });
       closed.push({ key, kind: record.kind, failed });
     }

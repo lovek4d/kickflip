@@ -1,5 +1,5 @@
-// docs/adr/2026-12-21-0227-a-visual-is-an-html-page-and-a-written-answer-is-a-thread-message.md: a skill's written answer,
-// and a past researcher's or reviewer's, is its own message in the task's thread, whole and under its name, never the
+// docs/adr/2026-12-21-0227-a-visual-is-an-html-page-and-a-written-answer-is-a-thread-message.md: a past
+// researcher's, reviewer's or skill's written answer is its own message in the task's thread, whole and under its name, never the
 // orchestrator's.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -37,7 +37,7 @@ test("the answer of a researcher or reviewer still running from before the reade
 });
 
 test("a grill or the orchestrator posts no answer, and one names nothing the owner can't open or read", async () => {
-  const own = /answer post is a skill's own answer/;
+  const own = /answer post is for a run from before readers posted reports/;
   assert.match((await board('answer', 'post', 'audit/A1', '--file', draft('Mine.'), '--site', 'audit')).err, own);
   assert.match((await post('grill', 'Mine.')).err, own);
   assert.match((await post('research', '  \n')).err, /--file/);

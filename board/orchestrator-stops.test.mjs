@@ -171,7 +171,7 @@ for (const [kind, called] of Object.entries({ grill: 'grill', prototype: 'protot
 
 test('agent stop stops a skill and a helper each with everything it started, and owes nobody a brief', async (t) => {
   onHome(t);
-  for (const [agent, called, fields] of /** @type {[string, string, any][]} */ ([['skill-1', '/teach', { kind: 'skill', brief: { kind: 'skill', skill: 'teach', brief: { at: now() } } }], ['tests', 'helper tests', { kind: 'helper', label: 'tests', task: 'Write them', writes: true }]])) {
+  for (const [agent, called, fields] of /** @type {[string, string, any][]} */ ([['reader-1', '/teach', { kind: 'reader', beside: true, brief: { kind: 'reader', skill: 'teach', brief: { at: now() } } }], ['tests', 'helper tests', { kind: 'helper', label: 'tests', task: 'Write them', writes: true }]])) {
     const run = await fakeRun(t);
     write(besideFile(agent), running(fields.kind, run.root, fields));
     const r = await cli('agent', 'stop', 'w/A1');

@@ -1,0 +1,1 @@
+A card holds `readers`, a list, where it held `reader` and `skillRun`, and a thread's report line holds the report's text. A copy saved before would show no row for a running reader or skill, and a report that fits a message as a link, until the board answered.

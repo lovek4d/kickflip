@@ -5,7 +5,7 @@
 import { routeRecord } from '../hub/routes.mjs';
 import { add, groupBy } from '../shared/group.mjs';
 import { actorWord } from './actor.mjs';
-import { ANSWER, REPORT, REVIEWER, SKILL, VISUAL, builds, plans } from './agent-kinds.mjs';
+import { ANSWER, READER, REPORT, REVIEWER, SKILL, VISUAL, builds, kindNow, plans } from './agent-kinds.mjs';
 import { agentName } from './agent-names.mjs';
 import { askedCard, authorOf, byOf, handedLine, outsideOf, routedLine, sourceOf } from './ask-from.mjs';
 import { agentsOf } from './card-agents.mjs';
@@ -51,7 +51,7 @@ export function inThreads(keys, owner) {
 
 // The board's threads, from its stored data (snapshot.mjs): files, the item files with the cards' run records; threads,
 // the stored lines by key; events with their replies; owner; delivered; messages; actedOn; askLinks; offBoard, the refs of
-// the archived cards (cards.mjs archivedRefs); tickets; subagents, each run's tally; and threadOf, a thread-cache.mjs
+// the archived cards (cards.mjs archivedRefs); tickets; subagents, each run's tally; reports, each reader's markdown; and threadOf, a thread-cache.mjs
 // cache in this module's own threadOf's place.
 // - read(key), of a card in files or an ask (ask:<event id>) → {thread, lines, events}: its thread, in which a message the
 //   orchestrator picked up reads working (onTopic draws it for the page), and the stored lines and the events in it, for
@@ -59,7 +59,7 @@ export function inThreads(keys, owner) {
 // - index: threadIndex's, and cards: {key: {ref}}, every card a line may name.
 /** @param {Record<string, any>} stored */
 export function threadsOf(stored) {
-  const { files = [], threads = {}, events = [], owner = {}, delivered = {}, messages = {}, actedOn = {}, askLinks = {}, subagents, tickets, threadOf: draw = threadOf } = stored;
+  const { files = [], threads = {}, events = [], owner = {}, delivered = {}, messages = {}, actedOn = {}, askLinks = {}, subagents, reports, tickets, threadOf: draw = threadOf } = stored;
   const index = threadIndex(events, owner);
   const entries = new Map(files.flatMap(({ slug, itemFile, agents }) => itemFile.items.map((item) => [`${slug}/${item.id}`, { item, itemFile, agents: routeRecord(agents, item.id) || {} }])));
   const cards = new Map();
@@ -84,7 +84,7 @@ export function threadsOf(stored) {
     const lines = recommendStates(keys.flatMap((k) => routeRecord(threads, k) || []), item.recommends);
     const tap = doneTaps.get(key);
     const closed = closedAt(item) ?? (tap && String(tap) > String(item.reopened_at ?? '') ? tap : null);
-    const thread = draw(key, { lines, events, owner, delivered, messages, index, cards, agents, subagents: routeRecord(subagents, key) || {}, landUnderWay: !closed && landUnderWay(item),
+    const thread = draw(key, { lines, events, owner, delivered, messages, index, cards, agents, subagents: routeRecord(subagents, key) || {}, reports: routeRecord(reports, key) || {}, landUnderWay: !closed && landUnderWay(item),
       actedAt: routeRecord(actedOn, key) || '', closed, clearedAt: closeBound([closedAt(item), tap].filter(Boolean).map(String).sort().pop(), item.reopened_at ?? item.last_reopened_at),
       lastClose: lastClosedAt(item, tap),
       noReply: item.no_reply || {}, fromAsk, moved: folded, links: own ? linksOf(fromAsk) : [],
@@ -144,11 +144,12 @@ const answersRun = (m) => orchestratorLine(m) && (m.command ? true : !m.kind || 
 // When the orchestrator replied to the card's events (reply <event id>), which live on the events, not in the thread.
 export const repliedAt = (events) => events.flatMap((e) => [e?.reply, ...(e?.replies || [])]).map((r) => r?.at).filter(Boolean).map(String);
 // Whether planner run a, among the card's agents, waits on the orchestrator: ended since RUN_WAITS_FROM with no answering
-// line (answersRun), reply (repliedAt) or other agent's start after its end. A build's hand-back has its own waits (calls,
-// checking), a skill's end has none, as its answer is the owner's, and nor has a run the orchestrator stopped.
+// line (answersRun), reply (repliedAt) or other agent's start after its end, the owner's skill answering none. A build's
+// hand-back has its own waits (calls, checking), and a run somebody stopped has none; nor has a skill of the past kind
+// (agent-kinds.mjs SKILL), whose answer went to the owner alone.
 const unanswered = (end, agents, lines, replies) => !lines.some((m) => String(m.ts) > String(end) && answersRun(m))
   && !replies.some((t) => t > String(end))
-  && !agents.some((x) => x.kind !== SKILL && x.started && String(x.started) > String(end));
+  && !agents.some((x) => !x.skill && x.started && String(x.started) > String(end));
 export const runWaits = (a, agents, lines, replies, closed) => plans(a) && a.kind !== SKILL && Boolean(a.done) && !a.stopped && String(a.done) >= RUN_WAITS_FROM && !endedBy(closed, a.started) && unanswered(a.done, agents, lines, replies);
 // Whether the task's closing (closed, its time, null while it is open) ended a run that started at started, and what the
 // run waited on: each one from before it. A task that landed and still owes something can run another since.
@@ -250,7 +251,9 @@ export const inLogOrder = (index, lists) => {
 };
 // On a tie in threadOf a message sorts above the status line it causes.
 const isStatusLine = (m) => Boolean(m.request) || [MOVE, HUB, 'status', 'ask-link'].includes(m.kind);
-const voiceOf = (a) => (a.kind === REVIEWER ? { reviewer: a.target } : plans(a) ? { planner: true, ...(a.skill && { skill: a.skill }) } : {});
+const isReader = (a) => kindNow(a.kind) === READER;
+// reader: the run takes the owner's Stop on its row while it runs (ui-threads.js runRow).
+const voiceOf = (a) => (a.kind === REVIEWER ? { reviewer: a.target } : plans(a) ? { planner: true, ...(isReader(a) && { reader: true }), ...(a.skill && { skill: a.skill }) } : {});
 // A thread drawn from its parts, which threadsOf alone gathers, and thread-cache.mjs keys: Claude's and GitHub's lines,
 // the owner's messages, taps and answers, oldest first.
 // Each owner message has a state: replied (Claude replied to its event), answered (a Claude line, or the reply to
@@ -265,7 +268,7 @@ const voiceOf = (a) => (a.kind === REVIEWER ? { reviewer: a.target } : plans(a) 
 // which, like status lines, answer no message.
 // closed is when the task closed, null while it is open, which ends its runs (endedBy); the messages it answers are those
 // from before clearedAt (closeBound).
-export function threadOf(key, { lines = [], events = [], owner = {}, delivered = {}, messages = /** @type {import('./stored.d.ts').MessagesFile} */ ({}), actedAt = '', closed = null, clearedAt = '', lastClose = '', noReply = {}, fromAsk = null, sorted = false, links = [], agents = {}, subagents = {}, landUnderWay = false, moved = [], cards = new Map(), index = threadIndex(events, owner) }) {
+export function threadOf(key, { lines = [], events = [], owner = {}, delivered = {}, messages = /** @type {import('./stored.d.ts').MessagesFile} */ ({}), actedAt = '', closed = null, clearedAt = '', lastClose = '', noReply = {}, fromAsk = null, sorted = false, links = [], agents = {}, subagents = {}, reports = {}, landUnderWay = false, moved = [], cards = new Map(), index = threadIndex(events, owner) }) {
   // A wait line draws grey once its wait is over (hub-lines.mjs waitsOver).
   const waitsEnded = waitsOver(lines);
   const askIds = key.startsWith('ask:') ? [key.slice(4)] : [fromAsk, ...moved].filter(Boolean);
@@ -302,7 +305,7 @@ export function threadOf(key, { lines = [], events = [], owner = {}, delivered =
       ...(a.started ? [{ ts: a.started, who: 'claude', kind: 'agent', text: `${agentName(a)} started`, agent: agentName(a), run: sectionOf(agentList, a), finished: false, eta: a.done ? null : a.eta, ...voiceOf(a), ...(subagents[a.started] && { subagents: subagents[a.started] }),
         // A lander's start on the build's run resumes it.
         ...(sectionOf(agentList, a) !== a.started && { resume: resumeOf({ from: 'lander', notes_from: null }) }) }] : []),
-      ...(a.done ? [{ ts: a.done, who: 'claude', kind: 'agent', text: `${agentName(a)} finished`, agent: agentName(a), run: sectionOf(agentList, a), finished: true, waiting: runWaits(a, agentList, lines, replies, closed), eta: null, ...voiceOf(a) }] : []),
+      ...(a.done ? [{ ts: a.done, who: 'claude', kind: 'agent', text: `${agentName(a)} finished`, agent: agentName(a), run: sectionOf(agentList, a), finished: true, waiting: runWaits(a, agentList, lines, replies, closed), eta: null, ...voiceOf(a), ...(isReader(a) && { ...(a.stopped && { stopped: true }), ...(a.no_report && { failed: true }) }) }] : []),
       // docs/adr/2026-11-16-0830-a-builder-hands-back-with-a-summary-message.md: a finished build's summary, the
       // Builder's message at its finish, directly above its judgment calls.
       ...(a.done && a.summary ? [{ ts: a.done, who: 'builder', kind: 'builder-summary', text: a.summary, run: sectionOf(agentList, a) }] : []),
@@ -310,7 +313,7 @@ export function threadOf(key, { lines = [], events = [], owner = {}, delivered =
       // (docs/adr/2026-11-03-0514-a-builder-records-its-judgment-calls-and-the-session-verifies-them.md).
       ...(a.calls.length ? [{ ts: a.done || a.calls.at(-1).at, who: 'claude', kind: 'calls', text: agentName(a), calls: a.calls.map((c) => c.text), verified: a.verified, run: sectionOf(agentList, a) }] : []),
     ]),
-    ...lines.filter((m) => !m.live).map(asDrawn).map((m) => namedLine(m, key, cards)).map((m) => ({ ts: m.ts, who: m.who, ...(m.run && m.resume ? { resume: resumeOf(m.resume) } : {}), ...(m.kind === 'status' ? { kind: 'status', ...(m.planner ? { planner: true } : {}), ...faultOf(m), ...agentOfLine(agentList, m) } : {}), ...([ANSWER, REPORT, VISUAL, PROTOTYPE_LINE, MOVE].includes(m.kind) ? { kind: m.kind } : {}), ...(m.kind === REVIEWER ? { kind: m.kind, findings: m.findings || [], ...reviewerRun(agentList, m) } : {}), ...(m.kind === HUB ? { kind: HUB, line: m.line, ...(m.run ? { run: m.run } : {}),...(m.line === 'planner-ended' ? { waiting: !endedBy(closed, m.run ?? m.ts) && unanswered(m.ts, agentList, lines, replies) &&!agentList.some((a) => a.skill && a.started === m.run) } : {}), ...hubLineOf(m), ...(waitsEnded.has(m.ts) ? { tone: 'grey' } : {}), ...(m.detail ? { detail: m.detail } : {}), ...(m.questions ? { questions: m.questions, open: m.questions.some(isOpen), ...(m.questions.some(isOpen) ? { tone: 'orange' } : {}) } : {}) } : {}), ...(m.command ? { ...commandLine(m.command, m.who), ...(m.sendId ? { sendId: m.sendId } : {}) } : {}), ...(m.card ? { card: m.card, words: m.words, ref: m.ref } : {}),
+    ...lines.filter((m) => !m.live).map(asDrawn).map((m) => namedLine(m, key, cards)).map((m) => ({ ts: m.ts, who: m.who, ...(m.run && m.resume ? { resume: resumeOf(m.resume) } : {}), ...(m.kind === 'status' ? { kind: 'status', ...(m.planner ? { planner: true } : {}), ...faultOf(m), ...agentOfLine(agentList, m) } : {}), ...([ANSWER, REPORT, VISUAL, PROTOTYPE_LINE, MOVE].includes(m.kind) ? { kind: m.kind } : {}), ...(m.kind === REPORT ? { agent: agentOfLine(agentList, m).agent, report: reports[m.run] ?? null } : {}), ...(m.kind === REVIEWER ? { kind: m.kind, findings: m.findings || [], ...reviewerRun(agentList, m) } : {}), ...(m.kind === HUB ? { kind: HUB, line: m.line, ...(m.run ? { run: m.run } : {}),...(m.line === 'planner-ended' ? { waiting: !endedBy(closed, m.run ?? m.ts) && unanswered(m.ts, agentList, lines, replies) &&!agentList.some((a) => a.kind === SKILL && a.started === m.run) } : {}), ...hubLineOf(m), ...(waitsEnded.has(m.ts) ? { tone: 'grey' } : {}), ...(m.detail ? { detail: m.detail } : {}), ...(m.questions ? { questions: m.questions, open: m.questions.some(isOpen), ...(m.questions.some(isOpen) ? { tone: 'orange' } : {}) } : {}) } : {}), ...(m.command ? { ...commandLine(m.command, m.who), ...(m.sendId ? { sendId: m.sendId } : {}) } : {}), ...(m.card ? { card: m.card, words: m.words, ref: m.ref } : {}),
       ...(Object.values(BUILDER_ASK).includes(m.kind) ? { kind: m.kind, ask: m.ask, ...(m.deferred ? { deferred: true } : {}), ...(m.summary ? { summary: m.summary } : {}) } : {}), text: m.text, ...(m.refs ? { refs: m.refs } : {}), html: m.html || null, link: m.link || null, ...(m.replaces ? { replaces: m.replaces } : {}), ...(m.ticket ? { ticket: m.ticket } : {}), via: m.via || null, ...(m.by ? { by: m.by } : {}), ...(m.script ? { script: scriptView(m.script) } : {}), ...(m.recommend ? { recommend: m.recommend } : {}),
       // docs/adr/2026-12-07-2300-each-thread-line-names-who-acted.md: for "by"; an older line has none.
       ...(m.actor ? { actedBy: actorWord(m.actor, key), byRun: !!m.actor.run } : {}) })),

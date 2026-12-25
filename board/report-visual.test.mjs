@@ -26,14 +26,14 @@ test('a thread line naming a path the owner cannot open is refused, with the vis
   }
 });
 
-test('visual add takes only an HTML page: a Markdown file is refused, naming the thread message as the place for a written answer', async () => {
+test('visual add takes only an HTML page: a Markdown file is refused, naming the thread message and the report as the places for a written answer', async () => {
   const add = (name, words) => {
     fs.writeFileSync(path.join(home, name), words);
     return board('--site', 'orch', 'visual', 'add', 'w/A1', '--file', path.join(home, name), '--title', 'X');
   };
   const report = await add('report.md', '# Findings\n');
   assert.equal(report.code, 1);
-  assert.match(report.err, /takes an \.html page.*a written answer goes in the task's thread as a message: answer post/);
+  assert.match(report.err, /takes an \.html page.*a written answer goes in the task's thread as a message: thread for the orchestrator's; a reader's or a skill's goes in its report, report post/);
   assert.match((await add('notes.txt', 'hi')).err, /takes an \.html page/);
   assert.match((await add('empty.html', '  \n')).err, /is empty/);
   assert.ok(!fs.existsSync(site('orch', 'public', 'visuals')), 'nothing is placed');

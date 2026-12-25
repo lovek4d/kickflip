@@ -14,6 +14,19 @@
   // docs/adr/2026-11-28-2200-every-thread-message-and-new-strip-row-draws-as-markdown.md: every message's text, whoever
   // wrote it, draws as compact markdown, a single newline kept as a line break.
   const markdown = (src, links) => globalThis.BoardUI.markdown(src, links, { breaks: true });
+  // docs/adr/2026-12-25-0830-a-skill-runs-as-a-reader-and-a-report-that-fits-a-message-shows-in-the-thread.md
+  // How many rendered lines a message shows whole. One with more is cut there under Show more, and a report with more is
+  // a link that opens it.
+  const MESSAGE_LINES = 16;
+  const messageBody = (html, cls = '') => globalThis.BoardUI.clamped(`<div class="body${cls}">${html}</div>`, MESSAGE_LINES);
+  // A reader's or skill's report, both ways: as a message under its agent's name, and as the one line that opens it in the
+  // reader sheet (app-reader.js openRunNotes). ui.js fitClamp measures the message as any other, and threads.css shows
+  // the one that fits. One whose text the board can't read is the line alone.
+  function reportLine(m, links, by) {
+    const link = statusLine('link report', statusMark('report') + linked(m.link, `${refText(m.text, links)} →`), m.ts, { by });
+    if (m.report === null) return link;
+    return `<div class="report-line"><div class="msg other"><div class="who">${linkText(m.agent || m.who, links)}</div>${messageBody(globalThis.BoardUI.markdown(m.report, links), ' md')}${msgFooter(m, [])}</div>${link}</div>`;
+  }
   // A link to a card on this board (#selectedCard=<key>) or on another board (/<route>/#selectedCard=<key>, an ask's move), or ''.
   function cardLink(link) {
     if (!/^(?:\/[\w-]+\/)?#(?:selectedCard|item)=[^&]+/.test(link)) return '';
@@ -201,8 +214,9 @@
     : m.folded ? runRow(m, links)
     : m.began ? startedLine(m, links)
     : m.kind === 'ask-link' ? statusLine('link', statusMark('ask-link') + named(m, links), m.ts)
-    // docs/adr/2026-11-16-0514-prototypes-and-visuals-open-in-the-reader-sheet.md: the link is a card page, which the shell opens in the reader sheet. A reader's report opens there too (app-reader.js openRunNotes).
-    : ['visual', 'prototype', 'report'].includes(m.kind) ? statusLine(`link ${m.kind}${m.earlier ? ' earlier' : ''}`,statusMark(m.kind) + linked(m.link, `${refText(m.text, links)} →`), m.ts, { by: byOf(m, links, folded) })
+    // docs/adr/2026-11-16-0514-prototypes-and-visuals-open-in-the-reader-sheet.md: the link is a card page, which the shell opens in the reader sheet.
+    : m.kind === 'report' ? reportLine(m, links, byOf(m, links, folded))
+    : ['visual', 'prototype'].includes(m.kind) ? statusLine(`link ${m.kind}${m.earlier ? ' earlier' : ''}`, statusMark(m.kind) + linked(m.link, `${refText(m.text, links)} →`), m.ts, { by: byOf(m, links, folded) })
     // A request line's mark is its words' icon, or m.mark's for a line whose words vary; a Full person's names them.
     : m.request && m.card ? statusLine(`request${tone(m)}`, statusMark(m.mark) + named(m, links), m.ts, { by: byOf(m, links, folded) })
     // A bare tap's line, the outbox's or its event's, carries where it is after its time, as a message's footer does; the
@@ -229,7 +243,7 @@
     : m.kind === 'reviewer' ? reviewerMessage(m, links)
     : m.kind === 'agent' ? statusLine(`agent ${m.finished ? 'finished' : 'started'}${m.planner ? ' planner' : ''}`, mark(AGENT_DOT) + linkText(m.text, links), m.ts, { after: m.eta && esc(etaLine(m.eta)) }) : `<div class="msg ${copied(m) ? m.via : fromBuilder(m) ? 'builder' : m.who === 'love' ? 'love' : m.who === 'claude' ? 'claude' : 'other'}"${m.eventId ? ` data-event="${esc(m.eventId)}"` : m.sendId ? ` data-send="${esc(m.sendId)}"` : ''}>
         <div class="who">${copied(m) ? `${esc(m.by)} · via ${VIA[m.via].slice(3)}` : fromBuilder(m) ? 'Builder' : m.who === 'external' ? linkText(m.by, links) : m.who === 'love' ?(m.by ? esc(m.by) : 'You') : m.who === 'claude' ? (m.asked && m.by ? linkText(m.by, links) : 'Orchestrator') : esc(m.who)}</div>
-        ${globalThis.BoardUI.clamped(`<div class="body${m.html ? '' : ' md'}">${m.html ? linkHtml(m.html, links) : markdown(m.text, links)}</div>`, 16)}${m.note ? `<blockquote class="quote">${linkText(m.note, links)}</blockquote>` : ''}${sentFiles(m.files, m.uploads)}${m.script ? scriptCard(m.script) : ''}
+        ${m.html ? messageBody(linkHtml(m.html, links)) : messageBody(markdown(m.text, links), ' md')}${m.note ? `<blockquote class="quote">${linkText(m.note, links)}</blockquote>` : ''}${sentFiles(m.files, m.uploads)}${m.script ? scriptCard(m.script) : ''}
         ${m.link ? `<div class="small">${cardLink(m.link) || anyLink(m.link, m.link)}</div>` : ''}
         ${msgFooter(m, [m.recommend && recommendTag(m),!copied(m) && VIA[m.via]?.slice(3), (m.via || m.byRun) && linkText(actedBy(m), links), m.moved && 'Moved', m.edited && 'Edited'].filter(Boolean))}
       </div>`);
@@ -238,8 +252,9 @@
   // One agent run, its lines as threadOf gives them the same `run` (its started line, status lines, a past
   // reviewer's findings, its finished line and the board's planner-ended line): who ran it and where it is.
   // running while threadOf says so (its lines' running: its agent works or its land is under way); waiting once it ended
-  // and the orchestrator owes its output an answer (threadOf's waiting); failed when it died (the planner-ended line);
-  // else finished.
+  // and the orchestrator owes its output an answer (threadOf's waiting); failed when it died (the planner-ended line) or
+  // was a reader that posted no report (its finished line's failed); stopped when somebody stopped a reader; else
+  // finished.
   const folds = (m) => m.run && (m.kind === 'status' || m.kind === 'agent' || m.kind === 'reviewer' || m.kind === 'hub');
   // [A resumed run opens a new row when other lines came between](../../docs/adr/2026-12-16-2330-a-resumed-run-opens-a-new-row-when-other-lines-came-between.md)
   // A run's row is its run and its section (threadOf's section, a resume's time), the first section having none.
@@ -247,11 +262,11 @@
   // A later section reads resumed and why (its first line's resume) under the agent of the run's first section; ended: a
   // later section of the run follows, so this one reads finished.
   function runSummary(lines, { agent, ended }) {
-    const failed = lines.find((f) => f.line === 'planner-ended');
+    const failed = lines.find((f) => f.line === 'planner-ended' || f.failed);
     // The line whose answer is owed, which the waiting count starts at.
     const end = failed ?? lines.findLast((f) => f.waiting);
     const first = lines[0];
-    const state = failed ? 'failed' : ended ? 'finished' : first.running ? 'running' : end ? 'waiting' : 'finished';
+    const state = failed ? 'failed' : ended ? 'finished' : first.running ? 'running' : end ? 'waiting' : lines.some((f) => f.stopped) ? 'stopped' : 'finished';
     const newest = lines.at(-1);
     // Its subagents' tally, summed over the records whose lines fold into it (a lander's beside its build's), since when
     // the first still running started, else null.
@@ -259,7 +274,7 @@
       .reduce((sum, s) => ({ count: (sum?.count || 0) + s.count, running: (sum?.running || 0) + s.running, failed: (sum?.failed || 0) + s.failed,
         since: [sum?.since, s.since].filter(Boolean).sort()[0] }), null);
     const section = first.section ?? null;
-    return { run: first.run, section, why: section && first.resume.why, agent, planner: Boolean(first.planner), reviewer: Boolean(first.reviewer), skill: first.skill, lines, state, end, subagents,
+    return { run: first.run, section, why: section && first.resume.why, agent, planner: Boolean(first.planner), reviewer: Boolean(first.reviewer), reader: Boolean(first.reader), skill: first.skill, lines, state, end, subagents,
       fault: Boolean(failed || newest.fault), tone: newest.tone && newest.tone !== 'grey' ? newest.tone : null };
   }
   // A thread's runs, each section of one its own, oldest first. A run of several sections gives each its part of the
@@ -332,64 +347,33 @@
   // its agent and its state, and takes the higher colour of itself and them (AGENTS.md colour priority): a failed one
   // reads "subagent failed" in red, and one still running after the run ended reads running in orange, over a planner's
   // blue too.
-  // A resumed row reads "<agent> · resumed · <why> · …", and its notes link names its section. A skill's reads "Running
-  // /name" while it runs, as its card does.
+  // A resumed row reads "<agent> · resumed · <why> · …", and its notes link names its section. A skill's reads "Skill
+  // <state> · /name", as its card does while it runs. A reader's or a skill's takes the owner's Stop while it runs
+  // (app-threads.js [data-reader-stop]).
+  const stopRun = (run) => ` · <button type="button" class="link-text run-stop" data-reader-stop="${esc(run.run)}"${run.skill ? ` data-skill="${esc(run.skill)}"` : ''}>Stop</button>`;
   function runRow(m, links) {
     const run = m.folded;
     const kids = run.subagents;
     const kidsRun = Boolean(kids?.running) && run.state !== 'running';
-    const word = kids?.failed && run.state !== 'failed' ? 'subagent failed' : kidsRun ? counted('run-count', 'running', kids.since, '')
-      : run.state === 'running' ? counted('run-count', 'running', run.lines[0].ts, '') : run.state === 'waiting' ? counted('run-count', 'waiting', run.end.ts, '') : run.state;
+    const says = (state, since) => { const words = run.skill ? `Skill ${state} · /${run.skill}` : state; return since ? counted('run-count', words, since, '') : esc(words); };
+    const word = kids?.failed && run.state !== 'failed' ? says('subagent failed') : kidsRun ? says('running', kids.since)
+      : run.state === 'running' ? says('running', run.lines[0].ts) : run.state === 'waiting' ? says('waiting', run.end.ts) : says(run.state);
     const fault = run.fault || Boolean(kids?.failed);
     const tone = kids?.running && run.tone !== 'red' ? 'orange' : run.tone;
     const classes = ['run-row', run.state, fault ? 'fault' : tone && `tone-${tone}`, !kids?.running && (run.planner ? 'planner' : run.reviewer && 'reviewer')].filter(Boolean).join(' ');
     const notes = `<a class="run-notes" href="notes.html?run=${esc(encodeURIComponent(run.run))}${run.section ? `&amp;section=${esc(encodeURIComponent(run.section))}` : ''}">notes</a>`;
     const count = kids ? `${kids.count} ${kids.count === 1 ? 'subagent' : 'subagents'} · ` : '';
-    const words = run.skill && run.state === 'running' ? `${count}<span class="run-state">${counted('run-count', `Running /${run.skill}`, run.lines[0].ts, '')}</span>`
-      : `${agentWords(run, links)} · ${count}<span class="run-state">${word}</span>`;
-    return statusLine(classes, `${mark(run.state === 'running' || kidsRun ? WORKING_DOT : AGENT_DOT)}${words} · ${notes}`, run.lines.at(-1).ts);
+    const words = `${run.skill ? '' : `${agentWords(run, links)} · `}${count}<span class="run-state">${word}</span>`;
+    return statusLine(classes, `${mark(run.state === 'running' || kidsRun ? WORKING_DOT : AGENT_DOT)}${words} · ${notes}${run.reader && run.state === 'running' ? stopRun(run) : ''}`, run.lines.at(-1).ts);
   }
   const agentWords = (run, links) => `${linkText(run.agent, links)}${run.section ? ` · resumed · ${linkText(run.why, links)}` : ''}`;
   // Where a run, or a resumed section of one, began: quiet, and the same for good.
   function startedLine(m, links) {
     const run = m.began;
-    return statusLine('run-started', `${mark(AGENT_DOT)}${agentWords(run, links)}${run.section ? '' : ' · started'}`, m.ts);
+    return statusLine('run-started', `${mark(AGENT_DOT)}${run.skill ? esc(`Skill started · /${run.skill}`) : `${agentWords(run, links)}${run.section ? '' : ' · started'}`}`, m.ts);
   }
   // A run's lines as its notes sheet draws them under its notes, a status line leaving its dot's place empty.
   const runLines = (lines, links) => lines.map((f) => line(f, links, true)).join('');
-  // docs/adr/2026-12-09-2046-a-runs-subagents-read-from-its-log.md
-  // A run's Activity as its reader sheet draws it (app-reader.js paintRun), from GET /api/run's steps and subagents
-  // (run-read.mjs readRun): {chips, steps, count}. A run that started subagents is one timeline, each step tagged with its
-  // lane, Main or the subagent's S<n> in start order coloured by its state, under chips, All, Main and each subagent by
-  // its description, that narrow it to lane (all, main or a subagent's); a run with none reads untagged, with no chips.
-  // Each step is its text, or the tool it called and that call's main argument; a subagent's start, by its description,
-  // or its end, with its tokens, tool uses, time and hand-back. Each row has its step's time of day (ui-timed-lines.js);
-  // a Codex run's steps have none.
-  // A lane tag's colour by its subagent's state; Main, stopped and retried are grey.
-  const LANE_TONES = { running: 'notice', done: 'ready', failed: 'danger' };
-  function runActivity(steps, subagents, { lane = 'all', links = {} } = {}) {
-    const lanes = new Map(subagents.map((s, i) => [s.lane, { n: `S${i + 1}`, state: s.state }]));
-    const tag = (s) => {
-      if (!lanes.size) return '';
-      const sub = s.lane ? lanes.get(s.lane) : null;
-      return sub ? `<span class="chip act-lane tone-${LANE_TONES[sub.state] || 'quiet'}">${sub.n}</span>` : '<span class="chip act-lane tone-quiet">Main</span>';
-    };
-    const tokens = (n) => (n >= 1000 ? `${Math.round(n / 1000)}k` : String(n));
-    const took = (ms) => `${Math.floor(ms / 60000)}m${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}s`;
-    // A step's rows of timedLines, each at the step's time.
-    const step = (s) => {
-      const at = s.at ? Date.parse(s.at) : null;
-      const row = (kind, html) => ({ at, html, cls: `act-step act-${kind}` });
-      if (s.start !== undefined) return [row('sub', `${tag(s)}started <b>${linkText(s.start, links)}</b>`)];
-      if (s.end !== undefined) return [row('sub', `${tag(s)}${s.end} · ${tokens(s.tokens)} tokens · ${s.tools} tool uses · ${took(s.ms)}`), ...(s.text ? [row('text', linkText(s.text, links))] : [])];
-      if (s.tool === undefined) return [row('text', `${tag(s)}${linkText(s.text, links)}`)];
-      return [row('tool', `${tag(s)}<b>${esc(s.tool)}</b>${s.arg ? ` <code>${esc(s.arg)}</code>` : ''}`)];
-    };
-    const shown = steps.filter((s) => lane === 'all' || (s.lane ?? 'main') === lane);
-    const chip = (key, label) => `<button type="button" class="chip" data-reader="lane" data-lane="${esc(key)}" aria-pressed="${lane === key}">${label}</button>`;
-    const chips = lanes.size ? `<div class="act-lanes">${chip('all', 'All')}${chip('main', 'Main')}${subagents.map((s) => chip(s.lane, `${lanes.get(s.lane).n} ${refText(s.description, links)}`)).join('')}</div>` : '';
-    return { chips, steps: globalThis.BoardUI.timedLines(shown.flatMap(step), { mode: 'clockTime' }), count: shown.length };
-  }
   // A thread's lines with each run (runsOf) folded to: its started line (began) at its first line's place, and its row
   // (folded). Once over, the row is at its newest line's place, and the started line is left out when the row would draw
   // right under it. A running run's row is apart, in live, in start order, to draw last. A run's other lines leave the
@@ -438,9 +422,9 @@
   // Every kind of system line; each leads with a mark, and a test renders each, so a new kind needs an entry in ui.js MARK_ICONS.
   const SYSTEM_KINDS = ['status', 'agent', 'calls', 'ask-link', 'visual', 'prototype', 'report', 'command', 'move', 'hub', 'builder-ask', 'builder-answer'];
   const { isMessage } = globalThis.BoardUI;
-  // Only Claude's messages, an agent's answer, GitHub's messages, the board's fault lines and a questions-added line with
+  // Only Claude's messages, an agent's answer or report, GitHub's messages, the board's fault lines and a questions-added line with
   // a question still open are unread, as on the badge (domain.mjs othersAt, ui-cards.js unreadCount).
-  const unread = (m, seenAt) => Boolean(seenAt) && (m.fault || (m.line === 'questions-added' && m.open) || (isMessage(m) && (m.who === 'claude' || m.who === 'external' || m.kind === 'agent-answer' || m.via === 'github' || m.via === 'board'))) && String(m.ts) > seenAt;
+  const unread = (m, seenAt) => Boolean(seenAt) && (m.fault || (m.line === 'questions-added' && m.open) || (isMessage(m) && (m.who === 'claude' || m.who === 'external' || m.kind === 'agent-answer' || m.kind === 'report' || m.via === 'github' || m.via === 'board'))) && String(m.ts) > seenAt;
   // The window opens from the oldest unread message, at most UNREAD_CAP messages back.
   function threadWindow(lines, { seenAt = null, more = 0, upto = null, from = null }) {
     const counted = lines.flatMap((m, i) => (isMessage(m) && (!upto || String(m.ts) <= upto) ? [i] : []));
@@ -518,5 +502,5 @@
     return sendButton('Done', 1, `${tone ? ` class="${tone}"` : ''} data-confirm="finish" data-key="${esc(it.key)}"${it.sending?.includes('finish') ? globalThis.BoardUI.SENDING : ''}`);
   }
 
-  Object.assign(globalThis.BoardUI, { runsOf, visualVersions, runNotes, runLines, runActivity, DISMISS, pickUp, deletingLine, sendAgain, threadMessages, threadFrom, readMark, shownNow, unreadStamps, withReplies, doneButton, doneTone, SYSTEM_KINDS });
+  Object.assign(globalThis.BoardUI, { runsOf, visualVersions, runNotes, runLines, DISMISS, pickUp, deletingLine, sendAgain, threadMessages, threadFrom, readMark, shownNow, unreadStamps, withReplies, doneButton, doneTone, SYSTEM_KINDS });
 })();

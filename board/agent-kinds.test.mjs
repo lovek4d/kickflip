@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { AGENT_KINDS, BRIEF_KINDS, BRIEF_WORD, PLANNER_PHASE, beside, builds, kindOf, movesCard, plannerWord, plans } from './agent-kinds.mjs';
 
 test('each kind of agent has a row that names it and says what it may do', () => {
-  assert.deepEqual(Object.keys(AGENT_KINDS), ['builder', 'helper', 'lander', 'rebase', 'grill', 'prototype', 'visual', 'reader', 'skill']);
+  assert.deepEqual(Object.keys(AGENT_KINDS), ['builder', 'helper', 'lander', 'rebase', 'grill', 'prototype', 'visual', 'reader']);
   for (const [kind, row] of Object.entries(AGENT_KINDS)) {
     for (const words of ['name', 'title', 'log', 'role']) assert.ok(row[words], `${kind} has its ${words}`);
     assert.ok([true, false, 'if asked'].includes(row.writes), `${kind} says whether it writes`);
@@ -13,11 +13,11 @@ test('each kind of agent has a row that names it and says what it may do', () =>
 });
 
 test('the planners, their phases, their words and the kinds the orchestrator briefs are read off the rows', () => {
-  assert.deepEqual(Object.keys(AGENT_KINDS).filter((kind) => plans({ kind })), ['grill', 'prototype', 'visual', 'reader', 'skill']);
+  assert.deepEqual(Object.keys(AGENT_KINDS).filter((kind) => plans({ kind })), ['grill', 'prototype', 'visual', 'reader']);
   assert.deepEqual(PLANNER_PHASE, { grill: 'grilling', prototype: 'prototyping', reader: 'reading' });
   assert.deepEqual(BRIEF_KINDS, ['grill', 'prototype', 'visual', 'reader']);
   assert.deepEqual(BRIEF_WORD, { grill: 'preheating', prototype: 'planning prototype', visual: 'planning visual', reader: 'planning read' });
-  assert.deepEqual(['grill', 'visual', 'research', 'skill', 'claude'].map(plannerWord), ['grilling', 'visualizing', 'reading', undefined, undefined]);
+  assert.deepEqual(['grill', 'visual', 'research', 'skill', 'claude'].map(plannerWord), ['grilling', 'visualizing', 'reading', 'reading', undefined]);
 });
 
 test("a run's record names its row: its own kind, a lander by its agent, a rebase run by its label, and any provider's build a builder", () => {
@@ -31,5 +31,5 @@ test("a run's record names its row: its own kind, a lander by its agent, a rebas
 });
 
 test('a kind the reader replaced keeps what its records say of it', () => {
-  assert.deepEqual(['research', 'reviewer'].map((kind) => [kindOf({ kind }), plans({ kind }), beside({ kind })]), [['reader', true, false], ['reader', true, true]]);
+  assert.deepEqual(['research', 'reviewer', 'skill'].map((kind) => [kindOf({ kind }), plans({ kind }), beside({ kind })]), [['reader', true, false], ['reader', true, true], ['reader', true, true]]);
 });

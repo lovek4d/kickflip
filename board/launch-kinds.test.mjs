@@ -49,13 +49,14 @@ const KINDS = {
   prototype: [{ kind: 'prototype', agent: 'prototype-1', brief, asks: [{ note: 'Bigger' }] }, {}, { cwd: '<repo>', role: 'planner', label: 'Prototype planner', log: 'planner', opens: /prototype/ }],
   visual: [{ kind: 'visual', agent: 'visual-1', brief }, {}, { cwd: '<repo>', role: 'visual', label: 'Visual planner', log: 'visual', opens: /visual/ }],
   reader: [{ kind: 'reader', agent: 'reader-1', brief }, {}, { cwd: '<repo>', role: 'reading', label: 'Reader', log: 'reader', opens: /reader/ }],
-  skill: [{ kind: 'skill', agent: 'skill-1', brief, skill: 'tdd', text: 'the flow' }, {}, { cwd: '<tree>', role: 'skill', label: '/tdd', log: 'skill', opens: /^\/tdd the flow$/ }],
 };
+/** A reader the owner's /name started, which names the skill. @type {any[]} */
+const SKILL_RUN = [{ kind: 'reader', agent: 'reader-1', brief, skill: 'tdd', text: 'the flow' }, {}, { cwd: '<tree>', role: 'skill', label: '/tdd', log: 'reader', opens: /^\/tdd the flow$/ }];
 
-for (const [kind, [card, options, wants]] of Object.entries(KINDS)) {
+for (const [kind, [card, options, wants]] of Object.entries({ ...KINDS, skill: SKILL_RUN })) {
   test(`a ${kind} launches with its own brief, folder, tools, name and log`, async (t) => {
     const sent = await launchOf(t, card, options);
-    const planner = plans({ kind });
+    const planner = plans({ kind: card.kind });
     assert.deepEqual([sent.cwd, sent.role, sent.run.label, sent.log], [wants.cwd, wants.role, wants.label, wants.log]);
     assert.match(sent.prompt, wants.opens);
     assert.deepEqual([sent.kind, sent.builder], ['claude', planner ? false : undefined]);

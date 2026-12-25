@@ -69,7 +69,8 @@ function leaveNew(item, at) {
 }
 
 // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md
-// A card's briefs, item.briefs [{kind, at, ask?, asks?, brief?: {heading, text, at}}], kind one of BRIEF_KINDS or SKILL.
+// A card's briefs, item.briefs [{kind, at, ask?, asks?, skill?, brief?: {heading, text, at}}], kind one of BRIEF_KINDS. A
+// reader's with skill runs that skill of the owner's, whose words are its brief (skills.mjs skillEntry).
 // An entry with no brief is owed: the orchestrator writes it (item brief, writeBrief). One with a brief waits for the
 // board server to launch its agent (domain.mjs briefsDue), which takes the entry off the card onto the agent's record
 // (startPlanner, startBeside). An owner's request it answers is {text?, files?, question?, note?, choice?}: a prototype

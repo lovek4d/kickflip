@@ -56,7 +56,7 @@ async function workSince(site, key, dir, from) {
 
 /** @param {{failed?: number}} line */
 const resultOf =({ failed }) => (failed === undefined ? 'stopped' : failed ? `${failed} failed` : 'passed');
-const nameOf = (run) => (run.name === LANDER_AGENT ? 'lander' : run.kind === HELPER ? `helper ${run.name}` : plans(run) ? `${kindNow(run.kind)} agent` : 'builder');
+const nameOf = (run) => (run.name === LANDER_AGENT ? 'lander' : run.kind === HELPER ? `helper ${run.name}` : run.skill ? `/${run.skill} skill` : plans(run) ? `${kindNow(run.kind)} agent` : 'builder');
 // Run of card key as a look tells it, at now: how long it has gone since launched, the newest status line it wrote, and
 // since from, its last look or its launch, its work and its task's test runs. A test run's lines, its waits and result
 // among them, are on the card's newest build whichever agent ran it (run-lines.mjs testReport), so they are no run's own.

@@ -115,16 +115,16 @@ test("test runs are told as the task's, since a helper beside the builder takes 
 });
 
 test('every run due is in one look, the runs of one task in one line', async (t) => {
-  const beside = { kind: 'skill', session: { id: 'k', pid: 9, log: 'k.log', at: iso(0) }, brief: { skill: 'audit' } };
-  const dir = site(t, { A1: run(), 'A1@skill-1': run(beside), 'A1@tests': run({ kind: 'helper', label: 'tests' }), A2: run() });
-  const items = [card('A1', { agents: [agent(), agent('skill-1', { kind: 'skill', beside: true, pid: 9, log: 'k.log' }), agent('tests', { kind: 'helper' })] }), card('A2')];
+  const beside = { kind: 'reader', beside: true, session: { id: 'k', pid: 9, log: 'k.log', at: iso(0) }, brief: { skill: 'audit' } };
+  const dir = site(t, { A1: run(), 'A1@reader-1': run(beside), 'A1@tests': run({ kind: 'helper', label: 'tests' }), A2: run() });
+  const items = [card('A1', { agents: [agent(), agent('reader-1', { kind: 'reader', skill: 'audit', beside: true, pid: 9, log: 'k.log' }), agent('tests', { kind: 'helper' })] }), card('A2')];
   const looks = await lookAt(dir, 30, items);
   assert.deepEqual(looks.map((w) => w.key), ['w/A1', 'w/A2']);
   assert.match(looks[0].next, /Its builder, 30m in/);
-  assert.match(looks[0].next, /Its skill agent, 30m in/);
+  assert.match(looks[0].next, /Its \/audit skill, 30m in/);
   assert.match(looks[0].next, /Its helper tests, 30m in/);
   assert.match(looks[0].next, /builder resume w\/A1 --text ".*agent stop w\/A1 --agent main/);
-  assert.match(looks[0].next, /agent stop w\/A1 --agent skill-1/);
+  assert.match(looks[0].next, /agent stop w\/A1 --agent reader-1/);
   assert.match(looks[0].next, /agent stop w\/A1 --agent tests/);
 });
 

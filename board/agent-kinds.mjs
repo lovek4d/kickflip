@@ -11,9 +11,6 @@ export const VISUAL = 'visual';
 // A reader answers a question or finds the faults in a plan or a diff, from the orchestrator's brief, and writes one
 // markdown report. It moves nothing.
 export const READER = 'reader';
-// docs/adr/2026-12-22-0015-a-slash-name-runs-a-claude-code-skill-beside-the-work.md
-// The owner's /name has a skill run that Claude Code skill on the card and answer in the thread, reading and never editing.
-export const SKILL = 'skill';
 // docs/adr/2026-11-06-0425-the-implementer-limit-counts-agents-and-a-card-spawns-helpers.md
 // A helper is an agent another agent on the card asked for (board.mjs agent launch), with a task, under its own name:
 // an implementer, which takes a slot only when it writes (in its own worktree off the card's branch).
@@ -25,7 +22,7 @@ export const REBASE_LABEL = 'Rebase';
  * @typedef {object} AgentKind
  * @property {string} name what the board calls it in a line
  * @property {string} title what its launch calls it, which its own lines and denials are signed with; a helper's adds its
- *   name, and a skill's is the /name the owner typed
+ *   name, and one running the owner's skill is called the /name they typed
  * @property {string} log the first word of its log's file name
  * @property {string} role whose board tools it gets (mcp-tools.mjs ROLES)
  * @property {boolean | 'if asked'} writes whether it changes code: 'if asked', as its record says
@@ -50,15 +47,20 @@ export const AGENT_KINDS = {
   prototype: { name: 'prototype', title: 'Prototype planner', log: 'planner', role: 'planner', writes: false, plans: true, phase: 'prototyping', owed: 'planning prototype' },
   [VISUAL]: { name: 'visual agent', title: 'Visual planner', log: 'visual', role: 'visual', writes: false, plans: true, beside: true, word: 'visualizing', owed: 'planning visual' },
   [READER]: { name: 'reader', title: 'Reader', log: 'reader', role: 'reading', writes: false, plans: true, phase: 'reading', owed: 'planning read' },
-  [SKILL]: { name: 'skill', title: 'Skill', log: 'skill', role: 'skill', writes: false, plans: true, beside: true },
 };
 
-// The two kinds a reader replaced, which the board launches no more: the records and thread lines written then keep
-// them, a run still open when its board updated among them. Each past reviewer ran beside its card's work.
+// The kinds a reader replaced, which the board launches no more: the records and thread lines written then keep them, a
+// run still open when its board updated among them. Each past reviewer and skill ran beside its card's work.
 export const RESEARCH = 'research';
 export const REVIEWER = 'reviewer';
-export const PAST_READERS = [RESEARCH, REVIEWER];
-const PAST_ROWS = { [RESEARCH]: { ...AGENT_KINDS[READER], name: RESEARCH }, [REVIEWER]: { ...AGENT_KINDS[READER], name: REVIEWER, beside: true } };
+export const SKILL = 'skill';
+export const PAST_READERS = [RESEARCH, REVIEWER, SKILL];
+/** @type {Record<string, AgentKind>} */
+const PAST_ROWS = {
+  [RESEARCH]: { ...AGENT_KINDS[READER], name: RESEARCH },
+  [REVIEWER]: { ...AGENT_KINDS[READER], name: REVIEWER, beside: true },
+  [SKILL]: { ...AGENT_KINDS[READER], name: SKILL, beside: true },
+};
 // The kind the board places, launches and waits on a run of kind as.
 export const kindNow = (kind) => (PAST_READERS.includes(kind) ? READER : kind);
 
@@ -92,22 +94,27 @@ export const movesCard = (agent) => { const { writes } = rowOf(agent); return wr
 // reader is one as it was launched (runsBeside), which its record keeps as beside: true
 // ([A planner past Todo runs beside the build](../docs/adr/2026-12-20-2253-a-planner-past-todo-runs-beside-the-build.md)).
 export const beside = (agent) => Boolean(rowOf(agent).beside || agent.beside);
-// Whether a run of kind goes beside the work on a card (inPhaseOf's): any past Todo, and a reader wherever the card isn't
-// in Reading, Todo's phase.
-export const runsBeside = (kind, card) => beside({ kind }) || card.lane !== 'todo' || (kind === READER && !inPhaseOf(READER, card));
+// Whether a run of kind goes beside the work on a card (inPhaseOf's): any past Todo, a reader wherever the card isn't in
+// Reading, Todo's phase, and one running the owner's skill always.
+export const runsBeside = (kind, card, skill = false) => skill || beside({ kind }) || card.lane !== 'todo' || (kind === READER && !inPhaseOf(READER, card));
+// docs/adr/2026-12-22-0015-a-slash-name-runs-a-claude-code-skill-beside-the-work.md
+// The owner's /name is a reader whose briefs entry names the skill. Those take turns among themselves, apart from the
+// readers the orchestrator briefs, so one of each may run at once. Whether run, a briefs entry or a card's agent
+// ({kind, skill?}), is one of kind, and of the owner's skills or not.
+export const inQueue = (run, kind, skill = false) => kindNow(run.kind) === kind && Boolean(run.skill) === skill;
 // Its agent name, from its written brief ({at}).
 export const besideAgent = (kind, brief) => `${kind}-${Date.parse(brief.at)}`;
 
-// data/queued-planners.json keys a waiting agent by its card and kind, so a reader and a grill on one card both wait.
-export const queuedPlannerKey = (card, kind) => `${card}#${kind}`;
+// data/queued-planners.json keys a waiting agent by its card and kind, the owner's skill apart from a reader, so each of
+// them on one card waits.
+export const queuedPlannerKey = (card, kind, skill = false) => `${card}#${skill ? 'skill' : kind}`;
 export const queuedPlannerCard = (queuedKey) => queuedKey.split('#')[0];
 // The thread line kind of a reader's report (thread-posts.mjs postReport).
 export const REPORT = 'report';
 // docs/adr/2026-12-21-0227-a-visual-is-an-html-page-and-a-written-answer-is-a-thread-message.md
-// The thread line kind of an agent's written answer (thread-posts.mjs postAnswer), and the agents that post one: a skill,
-// and a past kind's run still open when its board updated.
+// The thread line kind of a written answer (thread-posts.mjs postAnswer), which only a run of PAST_READERS still open when
+// its board updated posts.
 export const ANSWER = 'agent-answer';
-export const ANSWERS = [SKILL, ...PAST_READERS];
 
 // What each kind whose row has field says there, by kind.
 const said = (field) => Object.fromEntries(Object.entries(AGENT_KINDS).filter(([, row]) => row[field]).map(([kind, row]) => [kind, row[field]]));

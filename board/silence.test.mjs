@@ -79,7 +79,7 @@ test('a build paused, held or waiting on its ask is not quiet, and its count sta
 
 test("a visual agent, a skill and a reader beside a task's work are each judged by their own log", () => {
   const main = run('claude', 'b.log');
-  for (const [kind, name] of [['visual', 'visual-v1'], ['skill', 'skill-1'], ['reader', 'reader-1']]) {
+  for (const [kind, name] of [['visual', 'visual-v1'], ['reader', 'reader-1']]) {
     const agents = { main, [name]: { ...run(kind, 'side.log'), beside: true, brief: { skill: 'audit' } } };
     const at30 = (side) => look(30, agents, { alive: LIVE, sessions: { 'b.log': session(29), 'side.log': side } });
     assert.deepEqual([at30(session(21)).waits, at30(session(21)).it.stale], [[], false], kind);

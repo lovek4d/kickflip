@@ -9218,6 +9218,24 @@ test("at 390px and 1280px a reader's report opens from its line in the board's s
   }
 });
 
+// docs/adr/2026-12-25-0830-a-skill-runs-as-a-reader-and-a-report-that-fits-a-message-shows-in-the-thread.md
+test("Stop on a running reader's or skill's row asks first, then sends that run's stop; no other run's row has one", async () => {
+  const run = (id, more) => ({ ts: '2026-10-30T09:00:00.000Z', who: 'claude', kind: 'agent', run: id, agent: 'Claude Opus reader', text: 'Claude Opus reader started', finished: false, running: true, planner: true, reader: true, ...more });
+  const b = boardOnDom({ open: ['w/A1'], board: boardOf([workCard('A1', { lane: 'progress' })]), threads: { 'w/A1': [run('r1'), run('r2', { agent: '/tdd', skill: 'tdd', text: '/tdd started' }), run('r3', { agent: 'Claude Opus agent', reader: undefined, planner: false })] } });
+  await b.settle();
+  const stops = () => [...b.root.querySelectorAll('[data-thread="w/A1"] button[data-reader-stop]')];
+  assert.deepEqual(stops().map((s) => s.dataset.readerStop), ['r1', 'r2']);
+  const tap = async (i) => { b.page.fire(b.root, 'click', { target: stops()[i] }); await b.settle(); };
+  await tap(0);
+  assert.deepEqual([b.confirms, b.sent], [['Stop this reader? It ends where it is, and posts nothing more.'], []], 'nothing is sent until it is agreed');
+  assert.deepEqual([b.confirmCards[0].ok, b.confirmCards[0].danger], ['Stop', true]);
+  b.answers.confirm = true;
+  await tap(1);
+  assert.equal(b.confirms[1], 'Stop /tdd? It ends where it is, and posts nothing more.');
+  assert.deepEqual(JSON.parse(JSON.stringify(b.sent)), [['reader-stop', { key: 'w/A1', id: 'r2' }]]);
+  b.view.unmount();
+});
+
 // docs/adr/2026-12-09-1154-a-runs-reader-shows-its-notes-and-its-activity.md
 test("a run with no notes yet opens on Activity: its latest steps, each tool call with its argument and each text, following live; Notes says it has none, with its lines", async () => {
   const r = readerOnDom('');

@@ -40,6 +40,7 @@ import { runLoggedOut } from '../hub/login-error.mjs';
 import { ADAPTERS, adapterOf, logsDir } from '../shared/run-log.mjs';
 import { inThreads, onTopic, threadKeys, threadsOf } from './thread.mjs';
 import { threadCache } from './thread-cache.mjs';
+import { runNotesDir } from './run-notes.mjs';
 import { ownLog } from './run-read.mjs';
 import { readOutput } from './build-output.mjs';
 
@@ -178,6 +179,22 @@ export function subagentCounts(files, home = os.homedir()) {
   return out;
 }
 
+// docs/adr/2026-12-25-0830-a-skill-runs-as-a-reader-and-a-report-that-fits-a-message-shows-in-the-thread.md
+// {<key>: {<run start>: markdown}}: the report each reader of the cards, among the files' liveFiles', posted
+// (thread-posts.mjs postReport), which its thread line holds. A file that can't be read is left out, and its line stays a
+// link.
+const reportFiles = keeper();
+async function reportsOf(site, files) {
+  const out = Object.create(null);
+  const posted = files.flatMap(({ slug, agents }) => Object.entries(agents || {}).flatMap(([id, byAgent]) => Object.values(byAgent).filter((r) => r?.report).map((r) => [`${slug}/${id}`, r])));
+  await Promise.all(posted.map(async ([key, { started, report }]) => {
+    const file = path.join(runNotesDir(site), path.basename(report));
+    const text = await reportFiles.read(file, () => fs.readFile(file, 'utf8')).catch(() => null);
+    if (text !== null) (out[key] ||= Object.create(null))[started] = text;
+  }));
+  return out;
+}
+
 // The notes of every card in the item files, files liveFiles', by key: its markdown (questions.mjs itemNotes), or null with
 // none or a notes file it can't read, which GET /api/notes answers 404.
 export async function cardNotesOf(files) {
@@ -250,7 +267,7 @@ export async function storedThreads(site, keys, { subagents = false, home = os.h
   // The archive is read for its cards' refs only when a line or an ask names a card that isn't on the board.
   const named = [...Object.values(threads).flat().map((m) => m.card), ...events.map(askedCard)];
   const offBoard = named.some((key) => key && !cards.has(key)) ? await archivedRefs(here, tickets) : {};
-  const { read } = threadsOf({ files, threads, tickets, askLinks, events, owner, offBoard, ...await threadMarks(here), ...(subagents ? { subagents: subagentCounts(files, home) } : {}) });
+  const { read } = threadsOf({ files, threads, tickets, askLinks, events, owner, offBoard, reports: await reportsOf(here, files), ...await threadMarks(here), ...(subagents ? { subagents: subagentCounts(files, home) } : {}) });
   return new Map(keys.map((key) => [key, onTopic(read(key).thread, null)]));
 }
 export const storedThread = async (site, key, options) => (await storedThreads(site, [key], options)).get(key);
@@ -336,7 +353,7 @@ export async function readSnapshot(site, outside, { archived = [], items: itemsO
   return {
     // docs/adr/2026-11-15-1200-notes-ride-the-boards-sync.md: main's log tail rides the board while its build is failing.
     ...(tries?.main?.state === 'failed' ? await mainOutput(here) : { mainLog: null, mainLogTimes: null }),
-    ...items, events, askLinks, owner: await questionsWith(here, archived), moved, alive, sessions: openSessions(files, landers, home), inLine, loggedOut: await loggedOutCards(files, home), ...(subagents ? { subagents: subagentCounts(files, home) } : {}), try: tries, main: await readJSON(path.join(data, 'main.json'), null), prs, archivedTags: await readArchivedTags(here),
+    ...items, reports: await reportsOf(here, files), events, askLinks, owner:await questionsWith(here, archived), moved, alive, sessions: openSessions(files, landers, home), inLine, loggedOut: await loggedOutCards(files, home), ...(subagents ? { subagents: subagentCounts(files, home) } : {}), try: tries, main: await readJSON(path.join(data, 'main.json'), null), prs, archivedTags: await readArchivedTags(here),
     checked: await readJSON(path.join(data, 'checked.json'), null), watcher: await readJSON(path.join(data, 'watcher.json'), null),
     // [The board sends every archived task's name](../docs/adr/2026-12-24-2328-the-board-sends-every-archived-tasks-name.md):
     // for buildBoard's cards map and the page's linkContext, whichever text names one.

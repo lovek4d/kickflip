@@ -116,7 +116,7 @@ test('report post keeps the markdown with the run and writes one line that opens
   assert.equal(thread().length, 1);
   assert.equal((await readRun(audit(), 'audit/A1', at(1))).report, '# Better\n');
 
-  const own = /report post is a reader's own report/;
+  const own = /report post is a reader's or a skill's own report/;
   assert.match((await board('report', 'post', 'audit/A1', '--file', draft('Mine.'), '--site', 'audit')).err, own);
   write(audit('data', 'agents', 'A1@grill-1.json'), { kind: 'grill', beside: true, started: at(2) });
   assert.match((await report('grill-1', 'Mine.')).err, own);
@@ -141,10 +141,10 @@ const READING = { kind: 'reader', model: 'opus', started: at(20), beside: true }
 
 test("a running reader leaves the task's status line to its work and shows as a row of its own; in Reading the task reads reading", () => {
   const both = built({}, { main: { kind: 'claude', model: 'opus', started: at(4) }, 'reader-1': READING });
-  assert.deepEqual([both.reader, both.builder.planner, both.planning], [{ since: at(20) }, false, null]);
-  assert.equal(built({}, { 'reader-1': { ...READING, done: at(25) } }).reader, null);
+  assert.deepEqual([both.readers, both.builder.planner, both.planning], [[{ since: at(20) }], false, null]);
+  assert.deepEqual(built({}, { 'reader-1': { ...READING, done: at(25) } }).readers, []);
   const own = built({ lane: 'todo', phase: 'reading' }, { main: { ...READING, beside: undefined } });
-  assert.deepEqual([own.reader, own.phase, own.builder.progress], [null, 'reading', 'reading']);
+  assert.deepEqual([own.readers, own.phase, own.builder.progress], [[], 'reading', 'reading']);
 });
 
 test('a brief owed waits on the orchestrator in any open lane, and is the status line only in Reading', () => {
@@ -224,7 +224,7 @@ for (const file of ['ui-icon-text.js', 'ui-requests.js', 'ui.js', 'ui-links.js',
 const ui = context.BoardUI;
 const textOf = (html) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
 
-test("the thread draws the run's row under its model and one line that opens the report, which is no unread message and answers nobody", () => {
+test("the thread draws the run's row under its model and its report, which is unread as a message is and answers nobody", () => {
   const line = { ts: at(24), who: 'Reader', kind: 'report', run: at(20), text: "Claude Opus reader's report", link: `notes.html?run=${encodeURIComponent(at(20))}&report=1` };
   const agents = { 'reader-1': { ...READING, done: at(25), report: 'x.report.md' } };
   const msgs = threadOf('w/A1', { agents, lines: [line] });
@@ -232,11 +232,16 @@ test("the thread draws the run's row under its model and one line that opens the
   assert.match(textOf(html), /Claude Opus reader · waiting/);
   assert.match(html, /class="msg status-line link report"/);
   assert.match(html, /<a href="notes\.html\?run=[^"]+&amp;report=1">Claude Opus reader&#39;s report →<\/a>|<a href="notes\.html\?run=[^"]+&amp;report=1">Claude Opus reader's report →<\/a>/);
-  assert.equal(built({ next: 'x' }, agents, { 'w/A1': [line] }).othersAt.length, 0);
+  assert.deepEqual(built({ next: 'x' }, agents, { 'w/A1': [line] }).othersAt, [line.ts]);
+  assert.deepEqual([...ui.unreadStamps(msgs, at(22))], [line.ts]);
+  // With its text it is that agent's message too, which the page shows in the line's place where it fits (report-limit.test.mjs).
+  const whole = ui.threadMessages(threadOf('w/A1', { agents, lines: [line], reports: { [at(20)]: 'It **holds**.' } }));
+  assert.match(textOf(whole), /Claude Opus reader It holds \./);
+  assert.match(whole, /class="msg status-line link report"/);
   assert.equal(msgs.find((m) => m.finished).waiting, true);
 });
 
 test('the card shows a reader running beside its work as a row under its status line', () => {
-  const it = { key: 'w/A1', kind: 'work', lane: 'progress', title: 'feat: one', ref: 'A1', agents: [], blockedBy: [], reader: { since: at(28) }, next: 'Land it' };
+  const it = { key: 'w/A1', kind: 'work', lane: 'progress', title: 'feat: one', ref: 'A1', agents: [], blockedBy: [], readers: [{ since: at(28) }], next: 'Land it' };
   assert.match(ui.workLines({ footer: footerOf(it), ...it }), /<div class="line3 sub agent planner">[^]*Reader · reading \(2m\)/);
 });

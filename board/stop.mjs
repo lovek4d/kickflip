@@ -14,7 +14,7 @@ import { launchedAgents, landerSession } from './headless.mjs';
 import { earlierRun } from './earlier-run.mjs';
 import { builderFile, builderFiles, bumpCard, closeRecord, isLanding, launchedBuilds, markStalled, openRuns, pidLines, readRecord, startsBy, stopHeldMerge } from './runs.mjs';
 import { boardLaunched, endStart, markStopped, openRecords, startingRecord } from './start-turn.mjs';
-import { builds, buildsCard, HELPER, kindOf, ownsBuild, rowOf, SKILL } from './agent-kinds.mjs';
+import { builds, buildsCard, HELPER, kindOf, kindNow, ownsBuild, READER, rowOf } from './agent-kinds.mjs';
 import { giveBack } from './stopped-brief.mjs';
 import { landLock, landQueue, moveQueuedLand } from './land-queue.mjs';
 import { clearStoppedLand, handBacks, runningLand } from './land-marker.mjs';
@@ -92,7 +92,7 @@ async function runsOf(site, key) {
   return { runs: all.filter(({ record }) => record?.started && !record.done && !record.stopped), waits: Boolean(item.resume_waits) || all.some(({ record }) => record?.rerun) };
 }
 // What a stop calls a run: a skill's is the /name the owner typed, and a helper's has its own.
-const wordsFor = ({ name, record }) => (record.kind === SKILL ? `/${record.brief.skill}` : record.kind === HELPER ? `helper ${name}` : rowOf(record, name).name);
+const wordsFor = ({ name, record }) => (record.brief?.skill ? `/${record.brief.skill}` : record.kind === HELPER ? `helper ${name}` : rowOf(record, name).name);
 const listed = (key, runs) => runs.map((run) => `agent stop ${key} --agent ${run.name} (${wordsFor(run)})`).join(', ');
 
 // [Every agent is a row in one table, and one command stops any of them](../docs/adr/2026-12-25-0045-every-agent-is-a-row-in-one-table-and-one-command-stops-any-of-them.md)
@@ -119,13 +119,22 @@ export async function stopAgent(site, key, { agent, ...runner } = {}) {
   return stopBuild(site, key, runner);
 }
 
-// Stops a run that isn't the card's build, a planner's or a helper's. Its record closes first, marked stopped, so the pass
+// The owner's Stop on the row of a reader or a skill still running in the thread, the one started at started: a stop as
+// agent stop's, in words that name the owner.
+export async function stopReader(site, key, started) {
+  const run = (await runsOf(site, key)).runs.find(({ record }) => kindNow(record.kind) === READER && record.started === started);
+  if (!run) fail(`${await cardName(site, key)} has no reader or skill running from then: it has just ended`);
+  const called = wordsFor(run);
+  return stopRun(site, key, await cardName(site, key), run, {}, `You stopped ${run.record.brief?.skill ? called : `the ${called}`}`);
+}
+
+// Stops a run that isn't the card's build, a planner's or a helper's, words its thread line. Its record closes first, marked stopped, so the pass
 // that finds its process gone writes no line of its own and a launch still to come finds it over (start-turn.mjs
 // launchEnded). A planner the orchestrator briefs hands its request back (stopped-brief.mjs) before its processes stop, so
 // a command that ends partway loses none, and its spawner's agent wait reads that a helper was stopped. ps is asked once
 // for its process: with no answer nothing is stopped.
-/** @param {string} site @param {string} key @param {string} ref @param {Run} run @param {{ps?: any, grace?: number}} runner */
-async function stopRun(site, key, ref, { name, record }, runner) {
+/** @param {string} site @param {string} key @param {string} ref @param {Run} run @param {{ps?: any, grace?: number}} runner @param {string} [words] */
+async function stopRun(site, key, ref, { name, record }, runner, words = stoppedWords(wordsFor({ name, record }))) {
   const { pid = null, at = null } = record.session ?? {};
   const started = startsBy(runner)(pid ? [pid] : []);
   if (!started) fail(NO_PS);
@@ -133,12 +142,13 @@ async function stopRun(site, key, ref, { name, record }, runner) {
   const called = wordsFor({ name, record });
   const file = await closeRecord(site, key, { agent: name, stopped: called, exited: record.kind === HELPER });
   if (!(await readRecord(file))?.stopped) fail(`${ref}'s ${called} has just ended`);
-  const { owed } = rowOf(record, name);
+  // The owner's skill was never the orchestrator's to brief.
+  const owed = rowOf(record, name).owed && !record.brief?.skill;
   if (owed) await giveBack(site, key, /** @type {any} */ (record.brief));
   const { unread, runner: sure } = unrefused(runner);
   const processes = leaders.length ? await stopAll(leaders, sure) : [];
-  await appendStatus(site, key, 'run-stopped', { words: stoppedWords(called) });
-  const lines = [...stoppedLines(ref, stoppedWords(called), processes), ...unread];
+  await appendStatus(site, key, 'run-stopped', { words });
+  const lines = [...stoppedLines(ref, words, processes), ...unread];
   return { lines: owed ? [...lines, `what it was asked is yours again: brief it again with item_brief ${key} --kind ${kindOf(record)}, or answer it in the thread`] : lines };
 }
 

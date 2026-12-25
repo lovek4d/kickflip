@@ -1,5 +1,5 @@
 // The agents due to launch from their written briefs, or from a record whose launch was never made, read from built items.
-import { BRIEF_KINDS, HELPER, SKILL, beside, kindNow, plans, runsBeside } from './agent-kinds.mjs';
+import { BRIEF_KINDS, HELPER, READER, beside, inQueue, plans, runsBeside } from './agent-kinds.mjs';
 import { TRIAGING } from './ask-from.mjs';
 
 // The Todo phases where the card is staged or ready to build: no planner or visual starts there, and the owner's tap for one takes the card out (questions.mjs planAgain).
@@ -11,16 +11,17 @@ const UNBRIEFED = [TRIAGING, ...STAGED_PHASES];
 // One agent per open card and kind with a written brief: one that runs beside the card's work (agent-kinds.mjs
 // runsBeside: a visual, any planner past Todo, and a reader outside Reading) while no other of its kind runs there, so a
 // card's visuals, and its readers, run one after another; a planner that is the card's work, on a Todo card, while nothing but agents
-// beside it runs there. The owner's skill is due in any phase, as it plans nothing. → [{key, kind}]
+// beside it runs there. A reader running the owner's skill is due in any phase, as it plans nothing, and waits only for
+// another skill (agent-kinds.mjs inQueue). → [{key, kind, skill}]
 export function briefsDue(items) {
   const out = [];
   for (const it of items.filter((i) => i.kind === 'work' && i.lane !== 'done')) {
     const running = (it.agents || []).filter((a) => a.started && !a.done);
-    const kinds = it.lane === 'todo' && UNBRIEFED.includes(it.storedPhase) ? [SKILL] : [...BRIEF_KINDS, SKILL];
-    for (const kind of kinds) {
-      if (!(it.briefs || []).some((b) => b.kind === kind && b.brief)) continue;
-      const busy = running.some((a) => kindNow(a.kind) === kind || (!runsBeside(kind, it) && !beside(a)));
-      if (!busy) out.push({ key: it.key, kind });
+    const planned = it.lane === 'todo' && UNBRIEFED.includes(it.storedPhase) ? [] : BRIEF_KINDS.map((kind) => ({ kind, skill: false }));
+    for (const { kind, skill } of [...planned, { kind: READER, skill: true }]) {
+      if (!(it.briefs || []).some((b) => inQueue(b, kind, skill) && b.brief)) continue;
+      const busy = running.some((a) => inQueue(a, kind, skill) || (!runsBeside(kind, it, skill) && !beside(a)));
+      if (!busy) out.push({ key: it.key, kind, ...(skill ? { skill } : {}) });
     }
   }
   return out;

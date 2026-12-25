@@ -36,7 +36,7 @@
   // or tap line carry no words of their own, and what a builder and the orchestrator say to each other is not the owner's,
   // so none of them is a message. The thread's window, its "N previous messages" and the unread count (domain.mjs
   // othersAt) all count by this.
-  const SYSTEM_LINE_KINDS = new Set(['status', 'agent', 'calls', 'ask-link', 'visual', 'prototype', 'report', 'command', 'move', 'hub', 'builder-ask', 'builder-answer']);
+  const SYSTEM_LINE_KINDS = new Set(['status', 'agent', 'calls', 'ask-link', 'visual', 'prototype', 'command', 'move', 'hub', 'builder-ask', 'builder-answer']);
   const isMessage = (m) => !SYSTEM_LINE_KINDS.has(m.kind) && !m.request && !m.command && !m.line;
   // [A builder's question and its answer are status lines](../../docs/adr/2026-12-23-1840-a-builders-question-and-its-answer-are-status-lines.md)
   // The words of a builder's ask (kind builder-ask) or of its answer or deferral (builder-answer), for the thread and

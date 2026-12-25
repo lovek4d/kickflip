@@ -25,8 +25,8 @@ const opened = (site, io) => ({
   failed: (e, started) => abandonPlanner(site, started.key, failedLine(started.kind, started.agent, e.message), started.agent),
 });
 
-// Whether an agent of kind goes beside the work on the card now (agent-kinds.mjs runsBeside).
-export const goesBeside = async (site, key, kind) => runsBeside(kind, await shownCard(site, key));
+// Whether an agent of kind, skill for the owner's, goes beside the work on the card now (agent-kinds.mjs runsBeside).
+export const goesBeside = async (site, key, kind, skill = false) => runsBeside(kind, await shownCard(site, key), skill);
 
 // A planner, kind grill or prototype, opens on the card from its written brief, or from kept, the briefs entry of the
 // run a Block stopped, and launches headless in the board's repo (startPlanner), unless an agent already works
@@ -67,13 +67,13 @@ export async function launchPlanner(site, key, kind, kept, io, pass, queuedKey =
 
 // An agent beside the card's work (agent-kinds.mjs runsBeside), headless in the board's repo
 // (docs/adr/2026-11-05-1921-a-visual-is-a-page-an-agent-draws-for-a-thread.md, startBeside). Its launch claim is named
-// for its brief, which its open reads, so its launch takes it.
-export const launchBeside = (site, key, kind, io, pass) => attemptLaunch(site, {
+// for its brief, which its open reads, so its launch takes it. skill: the reader is one running the owner's skill.
+export const launchBeside = (site, key, kind, io, pass, skill = false) => attemptLaunch(site, {
   ...opened(site, io),
   key,
   planner: true,
-  entry: { call: 'planner', reason: 'Its brief is due beside the work.', inputs: { kind } },
-  open: () => startBeside(site, key, kind),
+  entry: { call: 'planner', reason: 'Its brief is due beside the work.', inputs: { kind, ...(skill ? { skill } : {}) } },
+  open: () => startBeside(site, key, kind, skill),
   refused: (e) => appendStatus(site, key, ...failedLine(kind, null, e.message)),
 }, io, pass);
 
@@ -107,7 +107,8 @@ export const launchUnlaunched = (site, { key, name, planner }, io, pass) => atte
     if (!record || !neverLaunched(record)) return null;
     const kind = kindNow(record.kind);
     if (kind === HELPER) return { key, kind, model: record.model, agent: name, task: record.task, writes: record.writes, worktree: record.worktree?.path ?? null };
-    if ((await briefOn(site, key, kind))?.brief.at === record.brief.brief.at) await dropBrief(site, key, kind);
+    const skill = Boolean(record.brief.skill);
+    if ((await briefOn(site, key, kind, skill))?.brief.at === record.brief.brief.at) await dropBrief(site, key, kind, skill);
     return { ...launchOf(key, kind, record.model, record.brief), agent: name };
   },
 }, io, pass);
@@ -121,7 +122,7 @@ export async function launchQueuedPlanners(site, due, io, pass) {
     io.stale();
     await leaveDue(key, io, pass, async () => {
       // A planner queued on a Todo card that has started since goes beside its build.
-      if (await goesBeside(site, key, kind)) {
+      if (await goesBeside(site, key, kind, Boolean(kept?.skill))) {
         await dropQueued(site, queuedKey);
         await restoreBrief(site, key, kept);
       } else await launchPlanner(site, key, kind, kept, io, pass, queuedKey);
@@ -143,11 +144,11 @@ export function launchBriefs(site, due, io, pass) {
 }
 async function launchBriefed(site, due, io, pass) {
   for (const d of due) {
-    const { key, agent: kind } = d;
+    const { key, agent: kind, skill } = d;
     if (await heldNow(site, pass, d)) return;
     io.stale();
     await leaveDue(key, io, pass, async () => {
-      if (await goesBeside(site, key, kind)) await launchBeside(site, key, kind, io, pass);
+      if (await goesBeside(site, key, kind, skill)) await launchBeside(site, key, kind, io, pass, skill);
       else await launchPlanner(site, key, kind, null, io, pass);
     });
   }

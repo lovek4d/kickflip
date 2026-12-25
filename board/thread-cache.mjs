@@ -22,9 +22,9 @@ import { routeRecord } from '../hub/routes.mjs';
 //   SHA-256 of their text and not the text.
 // - agents: each record as a line is, a frozen one by its identity, which files.mjs readKept keeps until its file's stamp
 //   moves.
-// - the rest whole: actedAt, closed, clearedAt, noReply, fromAsk, sorted, links, subagents, landUnderWay, moved.
+// - the rest whole: actedAt, closed, clearedAt, noReply, fromAsk, sorted, links, subagents, reports, landUnderWay, moved.
 export const THREAD_INPUTS = ['lines', 'events', 'owner', 'index', 'delivered', 'messages', 'cards',
-  'actedAt', 'closed', 'clearedAt', 'lastClose', 'noReply', 'fromAsk', 'sorted', 'links', 'agents', 'subagents', 'landUnderWay', 'moved'];
+  'actedAt', 'closed', 'clearedAt', 'lastClose', 'noReply', 'fromAsk', 'sorted', 'links', 'agents', 'subagents', 'reports', 'landUnderWay', 'moved'];
 
 const ids = new WeakMap();
 let nextId = 0;
@@ -41,14 +41,14 @@ const questionKey = (q) => [q.id, q.question, q.url, q.round_of, q.resolved, q.r
 const frozen = (msgs) => Object.freeze(msgs.map((m) => Object.freeze(m)));
 
 /** @param {string} key @param {any} thread threadOf's @param {string} cardsKey */
-function keyOf(key, { lines = [], index, delivered = {}, messages = {}, actedAt = '', closed = null, clearedAt = '', lastClose = '', noReply = {}, fromAsk = null, sorted = false, links = [], agents = {}, subagents = {}, landUnderWay = false, moved = [] }, cardsKey) {
+function keyOf(key, { lines = [], index, delivered = {}, messages = {}, actedAt = '', closed = null, clearedAt = '', lastClose = '', noReply = {}, fromAsk = null, sorted = false, links = [], agents = {}, subagents = {}, reports = {}, landUnderWay = false, moved = [] }, cardsKey) {
   const askIds = key.startsWith('ask:') ? [key.slice(4)] : [fromAsk, ...moved].filter(Boolean);
   const own = [key, ...askIds.map((id) => `ask:${id}`)].flatMap((k) => index.byKey.get(k) || []).sort((a, b) => index.order.get(a) - index.order.get(b));
   const events = [...own, ...(index.answers.get(`item:${key}`) || []), ...askIds.map((id) => index.asks.get(id)).filter(Boolean)];
   const marks = events.map((e) => [routeRecord(delivered.events || {}, e.id), routeRecord(messages.messages || {}, e.id)]);
   return JSON.stringify([key, lines.map(storedKey), [...waitsOver(lines)], events, marks, delivered.since, Boolean(messages.since),
     (index.questions.get(`item:${key}`) || []).map(questionKey), index.scripts.get(key), events.map((e) => [index.edits.get(e.id), index.editFiles.get(e.id)]),
-    cardsKey, actedAt, closed, clearedAt, lastClose, noReply, fromAsk, sorted, links, Object.entries(agents).map(([name, record]) => [name, storedKey(record)]), subagents, landUnderWay, moved]);
+    cardsKey, actedAt, closed, clearedAt, lastClose, noReply, fromAsk, sorted, links, Object.entries(agents).map(([name, record]) => [name, storedKey(record)]), subagents, reports, landUnderWay, moved]);
 }
 
 // → threadOf(key, thread) that answers from the cache. Each build passes one cards map to all its threads, so a new map

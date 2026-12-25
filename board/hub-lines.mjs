@@ -313,7 +313,7 @@ export const HUB_LINES = {
   'planner-unasked': { mark: FAULT, fault: true, wait: 'unasked', more: false, detail: ({ kind }) => kind, text: ({ kind }) => `Its ${kind === 'reader' ? 'reader ended without posting its report' : `${kind} planner ended without posting ${kind === 'research' ? 'its report' : 'a question'}`}, so it waits on the orchestrator`, longest: { kind: 'prototype' } },
   'visual-unplaced': { mark: FAULT, fault: true, wait: 'visual', text: () => 'Its visual agent ended without placing its page, so it waits on the orchestrator' },
   // docs/adr/2026-12-22-0015-a-slash-name-runs-a-claude-code-skill-beside-the-work.md
-  'skill-unanswered': { mark: FAULT, fault: true, wait: null, more: false, detail: ({ skill }) => skill, text: ({ skill }) => `/${skill} ended without an answer`, longest: { skill: 'x'.repeat(40) } },
+  'skill-unanswered': { mark: FAULT, fault: true, wait: 'run', text: ({ skill }) => `/${skill} ended without posting its report, so it waits on the orchestrator`, longest: { skill: 'x'.repeat(40) } },
   // docs/adr/2026-12-07-1500-a-run-that-dies-mid-work-reads-ended-early-and-its-row-waits-on-the-orchestrator.md
   // A planner run that started and then died (runs.mjs closeGonePlanners), after the time it ran (ranFor); its row reads failed.
   'planner-ended': { mark: FAULT, fault: true, wait: 'run', ...failed(({ kind, after }) => `${kind[0].toUpperCase()}${kind.slice(1)} ended after ${after}: `), longest: { kind: 'visual agent', after: '99 h 59 m' } },

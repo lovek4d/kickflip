@@ -8,7 +8,7 @@ import path from 'node:path';
 import { ACTION_LABELS, HAD_IMPLEMENT, COMMANDS, undrawnPrototype, RESOLVED_AS, ownerQuestion, refOf, OWES_IMPLEMENT, stateOf } from './domain.mjs';
 import { PICK_URL, roundOf, roundSettledBy } from './prototype-rounds.mjs';
 import { STAGED_PHASES } from './briefs-due.mjs';
-import { plans, SKILL, VISUAL, READER, BRIEF_KINDS, PLANNER_PHASE, beside, kindNow, runsBeside } from './agent-kinds.mjs';
+import { plans, VISUAL, READER, BRIEF_KINDS, PLANNER_PHASE, beside, inQueue, kindNow, runsBeside } from './agent-kinds.mjs';
 import { readerRuns } from './skills.mjs';
 import { appendEvent } from '../hub/boards.mjs';
 import { withFileLock } from '../hub/locks.mjs';
@@ -492,7 +492,7 @@ async function endPlanners(site, key) {
   const { source, item } = await loadItem(site, key);
   const now = new Date().toISOString();
   const stopped = [];
-  const toEnd = (record) => record?.started && !record.done && plans(record) && record.kind !== SKILL;
+  const toEnd = (record) => record?.started && !record.done && plans(record) && !record.brief?.skill;
   for (const file of await builderFiles(source.dir, item.id)) {
     if (!toEnd(await readJSON(file, null))) continue;
     await editRecord(file, (record) => {
@@ -502,7 +502,7 @@ async function endPlanners(site, key) {
     });
   }
   await resolveAsked(site, (asked) => asked.filter((q) => q.topic === `item:${key}` && q.state !== 'resolved').map((q) => q.id), 'Skipped: you tapped Start', { resolved_as: RESOLVED_AS.implement });
-  await editItem(site, key, (card) => { if (card.briefs) card.briefs = card.briefs.filter((b) => b.kind === SKILL); });
+  await editItem(site, key, (card) => { if (card.briefs) card.briefs = card.briefs.filter((b) => b.skill); });
   return stopped;
 }
 
@@ -610,10 +610,10 @@ export async function placeBrief(site, key, kind, body, runs = {}) {
   await appendEvent({ dir: site }, 'brief-written', { key, kind });
   return heading;
 }
-// The card's oldest written brief of kind taken off the card, once the agent's record holds it (startPlanner, startVisual).
-export async function dropBrief(site, key, kind) {
+// Takes briefOn's entry off the card, once the agent's record holds it.
+export async function dropBrief(site, key, kind, skill = false) {
   await editItem(site, key, (item) => {
-    const entry = item.briefs?.find((b) => b.kind === kind && b.brief);
+    const entry = item.briefs?.find((b) => inQueue(b, kind, skill) && b.brief);
     if (!entry) return;
     item.briefs = item.briefs.filter((b) => b !== entry);
     if (!item.briefs.length) delete item.briefs;
@@ -623,8 +623,8 @@ export async function dropBrief(site, key, kind) {
 export async function restoreBrief(site, key, entry) {
   await editItem(site, key, (item) => { item.briefs = [...(item.briefs || []), { ...entry, kind: kindNow(entry.kind) }]; });
 }
-// The oldest written brief of kind on the card, left on it, or null.
-export const briefOn = async (site, key, kind) => ((await loadItem(site, key)).item.briefs || []).find((b) => b.kind === kind && b.brief) ?? null;
+// The card's oldest written brief in that queue, left on it, or null.
+export const briefOn = async (site, key, kind, skill = false) => ((await loadItem(site, key)).item.briefs || []).find((b) => inQueue(b, kind, skill) && b.brief) ?? null;
 export const noBrief = async (site, key, kind) => fail(`${await cardName(site, key)} has no ${kind} brief; the orchestrator writes it with item_brief ${key} --kind ${kind} --file <draft.md>`);
 // A question published on a staged or ready card leaves the owner something to decide, so the card is grilling until
 // the answer's Send returns it to discussing, its Start ask waiting.

@@ -8,3 +8,5 @@ import { stopTests } from './test-watch.mjs';
 export const UNLOGGED_TAPS = new Map();
 for (const [kind, tap] of RECOMMEND_TAPS) UNLOGGED_TAPS.set(kind, tap);
 UNLOGGED_TAPS.set('tests-stop', stopTests);
+// Loaded when tapped, as stop.mjs takes in every module that launches an agent.
+UNLOGGED_TAPS.set('reader-stop', async (site, key, id) => (await import('./stop.mjs')).stopReader(site, key, id));

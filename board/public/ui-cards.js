@@ -509,9 +509,8 @@
       : it.landStopped ? `<div class="line3 sub">${countedText('', it.landStopped.words, it.landStopped.at, links, '')}</div>`
       : it.working ? orchestratorStatus(it)
       : nextWords(it) ? `<div class="line3 sub next${it.lane === 'todo' || it.lane === 'done' || it.ownerBlock || it.condition ? ' idle' : it.nextInfo ? ' info' : ''}">Next: ${linkText(nextWords(it), links)}</div>` : '';
-    // The blue rows of a reader and a skill running beside the work, under the status line always.
-    const reader = it.reader ? `<div class="line3 sub agent planner">${countedText('', 'Reader · reading', it.reader.since, links)}</div>` : '';
-    const skill = it.skillRun ? `<div class="line3 sub agent planner">${countedText('', `Running /${it.skillRun.skill}`, it.skillRun.since, links)}</div>` : '';
+    // A blue row for each reader and skill running beside the work, under the status line always.
+    const readers = (it.readers || []).map((r) => `<div class="line3 sub agent planner">${countedText('', r.skill ? `Skill running · /${r.skill}` : 'Reader · reading', r.since, links)}</div>`).join('');
     const eta = it.eta && it.builder ? `<div class="line3 sub eta">${escText(etaLine(it.eta))}</div>` : '';
     // The owner step's code check, which closes the card when it passes (docs/adr/2026-11-04-2308-an-owner-step-can-carry-a-code-check.md).
     const ownerCheck = it.action?.check;
@@ -519,7 +518,7 @@
       : `<div class="line3 sub check">${linkText(`Checks: ${ownerCheck.words}`, links)}</div>`;
     const tags = tagChips(it);
     return `${cardActions(it, links)}<div class="line1 title">${ids ? `${ids} ` : ''}${tags ? `${tags} ` : ''}${markHtml(refText(it.title, links), words)}</div>
-      ${status}${releaseLine(it.release, links)}${reader}${skill}${check}${eta}
+      ${status}${releaseLine(it.release, links)}${readers}${check}${eta}
       ${chips ? `<div class="line2 meta">${chips}</div>` : ''}
       ${timeLine(it, unread, progressBar(phaseStrip(it)), links)}`;
   }

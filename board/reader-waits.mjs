@@ -1,14 +1,13 @@
 // docs/adr/2026-12-23-0100-research-and-review-are-one-reader-agent.md
-// What a card says of its reader (domain.mjs): the row of one running beside its work, and what the orchestrator owes
+// What a card says of its readers (domain.mjs): the rows of those running beside its work, and what the orchestrator owes
 // before a read (its brief) and after it (the report's findings), and the reader it may send for a task it just sorted.
 import { READER, beside, kindNow } from './agent-kinds.mjs';
 import { orchestratorLine } from './orchestrator-words.mjs';
 
-// The reader running beside the card's work as its row reads it, {since}, or null while none runs.
-export function readerOf(agents) {
-  const running = agents.filter((a) => kindNow(a.kind) === READER && beside(a) && a.started && !a.done).at(-1);
-  return running ? { since: running.started } : null;
-}
+// The readers running beside the card's work as its rows read them, oldest first: [{since, skill?}], skill the owner's
+// that one runs.
+export const readersOf = (agents) => agents.filter((a) => kindNow(a.kind) === READER && beside(a) && a.started && !a.done)
+  .map((a) => ({ since: a.started, ...(a.skill ? { skill: a.skill } : {}) }));
 
 export const READER_JOB = '; say the job, a question to answer or faults to find in the plan or the diff, and name any skills to run with --skills';
 
@@ -33,7 +32,18 @@ export const investigateNext = ({ key, fromAsk }) => `Investigate ${key}: write 
 
 // docs/adr/2026-11-21-1530-a-report-card-ends-on-its-report-and-the-owners-done.md
 const REPORT_ENDS = (key) => `A task whose work is the read builds nothing: ask one question per finding worth fixing (File as a task or Skip), file each pick as its own task, and end on thread ${key} --close, never --implement`;
-// The step a reader's ended run {name, report} owes the orchestrator, report its file (thread-posts.mjs postReport).
-export const readNext = (it, { name, report }) => (report
+// docs/adr/2026-12-25-0830-a-skill-runs-as-a-reader-and-a-report-that-fits-a-message-shows-in-the-thread.md
+// The owner asked for a skill's report and reads it themselves.
+const skillNext = ({ name, report }) => (report
+  ? `Read ${name}'s report, data/run-notes/${report}, which the owner ran and reads in the thread: fix or file each clear finding, fold what matters into the notes and ask the owner about the rest, or say in one line that nothing in it needs doing; don't repeat what it says`
+  : `${name} ended without its report: take what it asked the owner from the task's questions, else read its log, then say in the thread what became of it`);
+// The step a reader's ended run {name, skill?, report} owes the orchestrator, report its file (thread-posts.mjs
+// postReport), and skill the owner's skill it ran.
+const readNext = (it, { name, skill, report }) => (skill ? skillNext({ name, report }) : report
   ? `Read the ${name}'s report, data/run-notes/${report}: fold what matters into the notes, answer in the thread in a few lines, fix or file each clear finding, and ask the owner about the rest. ${REPORT_ENDS(it.key)}`
   : `The ${name} ended without its report: read its log, then brief it again or decline it in a thread line`);
+const stepAfter = (it, run) => (run.kind === READER ? readNext(it, run)
+  : `Reply to ${run.name}'s output: read its lines and notes log in the thread, then answer it in the thread, brief the next agent, or decline it in a thread line`);
+// The wait of the card's ended planner runs, oldest first, or null for none. One answer ends the wait of every run that
+// ended before it (thread.mjs runWaits), so it names each one's step.
+export const runWait = (it, runs) => (runs.length ? { kind: 'run', since: runs.at(-1).at, next: runs.map((run) => stepAfter(it, run)).join('. Then: ') } : null);

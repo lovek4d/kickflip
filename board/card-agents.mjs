@@ -1,5 +1,5 @@
 // A card's agents as the board draws them, from its run records.
-import { HELPER, REVIEWER, SKILL } from './agent-kinds.mjs';
+import { HELPER, REVIEWER } from './agent-kinds.mjs';
 import { neverLaunched } from './briefs-due.mjs';
 import { providerOf } from '../shared/run-log.mjs';
 
@@ -12,6 +12,6 @@ export function agentsOf(records = {}, withPast = false) {
     // pid: the headless process the board launched for it (runs.mjs recordSession), none for a session's own agent.
     log: r.session?.log || null, pid: r.session?.pid ?? null, calls: Array.isArray(r.calls) ? r.calls : [], summary: r.summary || null, verified: r.verified || null, finished: r.finished || null, stopped: r.stopped || null, handed_back: r.handed_back || null, ...(r.pause ? { pause: r.pause } : {}), ...(r.rerun ? { rerun: r.rerun } : {}),
     ...(r.kind === HELPER ? { writes: Boolean(r.writes), requested: r.requested || null } : {}), ...(r.waits ? { waits: r.waits } : {}),
-    ...(r.kind === REVIEWER ? { target: r.target || 'plan' } : {}), ...(r.report ? { report: r.report } : {}), ...(r.kind === SKILL ? { skill: r.brief.skill } : {}), ...(r.beside ? { beside: true } : {}), ...(neverLaunched(r) ? { unlaunched: true } : {}),
+    ...(r.kind === REVIEWER ? { target: r.target || 'plan' } : {}), ...(r.report ? { report: r.report } : {}), ...(r.no_report ? { no_report: true } : {}), ...(r.brief?.skill ? { skill: r.brief.skill } : {}), ...(r.beside ? { beside: true } : {}), ...(neverLaunched(r) ? { unlaunched: true } : {}),
   })).sort((a, b) => String(a.started || '').localeCompare(String(b.started || '')) || a.name.localeCompare(b.name));
 }

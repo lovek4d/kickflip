@@ -553,8 +553,8 @@ Rules: [only Grill, Prototype and Visual are the owner's buttons](docs/adr/2026-
 _Avoid_: Grill button, Prototype button (on a task)
 
 **Skill run**:
-A run of one of the owner's Claude Code skills on a task, started by typing /name at the start of a message or a new task. It reads and answers in the task's thread, beside any other work there, and changes no code.
-Rules: [a /name runs a Claude Code skill beside the work](docs/adr/2026-12-22-0015-a-slash-name-runs-a-claude-code-skill-beside-the-work.md), [a planner past Todo runs beside the build](docs/adr/2026-12-20-2253-a-planner-past-todo-runs-beside-the-build.md).
+A run of one of the owner's Claude Code skills on a task, started by typing /name at the start of a message or a new task. It is a **Reader** that works beside anything else there, changes no code, and ends in a report that the owner reads in the thread and the orchestrator acts on.
+Rules: [a skill runs as a reader, and a report that fits a message shows in the thread](docs/adr/2026-12-25-0830-a-skill-runs-as-a-reader-and-a-report-that-fits-a-message-shows-in-the-thread.md), [a /name runs a Claude Code skill beside the work](docs/adr/2026-12-22-0015-a-slash-name-runs-a-claude-code-skill-beside-the-work.md), [a planner past Todo runs beside the build](docs/adr/2026-12-20-2253-a-planner-past-todo-runs-beside-the-build.md).
 _Avoid_: slash command, slash word
 
 **Skill menu**:
@@ -574,7 +574,7 @@ _Avoid_: artifact (its name for a while, still read as visual in old briefs and 
 
 **Reader**:
 An agent that reads for the orchestrator: it answers a question, or finds faults in a plan or a diff, and changes nothing. It ends in one written report, which the orchestrator acts on.
-Rules: [research and review are one reader agent](docs/adr/2026-12-23-0100-research-and-review-are-one-reader-agent.md), [a reader is optional for a new task, and a build reply opens with its solution](docs/adr/2026-12-23-0132-a-reader-is-optional-for-a-new-task-and-a-build-reply-opens-with-its-solution.md), [a planner past Todo runs beside the build](docs/adr/2026-12-20-2253-a-planner-past-todo-runs-beside-the-build.md), [rules for requests, turns and merging](docs/adr/2026-12-25-1606-rules-for-requests-turns-and-merging.md).
+Rules: [a skill runs as a reader, and a report that fits a message shows in the thread](docs/adr/2026-12-25-0830-a-skill-runs-as-a-reader-and-a-report-that-fits-a-message-shows-in-the-thread.md), [research and review are one reader agent](docs/adr/2026-12-23-0100-research-and-review-are-one-reader-agent.md), [a reader is optional for a new task, and a build reply opens with its solution](docs/adr/2026-12-23-0132-a-reader-is-optional-for-a-new-task-and-a-build-reply-opens-with-its-solution.md), [a planner past Todo runs beside the build](docs/adr/2026-12-20-2253-a-planner-past-todo-runs-beside-the-build.md), [rules for requests, turns and merging](docs/adr/2026-12-25-1606-rules-for-requests-turns-and-merging.md).
 _Avoid_: reviewer (a person who reviews a PR: see **Reviewers**), research planner, review (the reviewers' part), reader for the sheet (say **reader sheet**)
 
 **Action button**:
@@ -1082,6 +1082,7 @@ Refs in text that Claude or the owner wrote are linked by the renderer, never by
 | `ui-page-header.js` | `BoardUI.header`, every page's header: the logo (which toggles the sidebar), a back arrow where needed (beside a phone-only logo), the title, or on a board the title as the board menu's button, then the time and ↻, or a page's own trail; `BoardUI.GEAR`, the icon of the board menu's Settings row. On a page of its own, the back arrow's own script goes one step back, or to its href after a push; in the app shell `router.js` does that. Needs nothing else: `server.mjs` renders each page's `<!--header {…}-->` with it, such as a prototype's, and `hub/hub.mjs` the shell's first sidebar, whose head is one too (`ui-sidebar.js`), each in a vm context |
 | `ui-header.js` | The header's time and its tooltip, with the orchestrator's state when it isn't running, and when it moves, the GitHub status line and its Hub links mark, the Hub links list, the setup checklist, when a refresh asks for a GitHub check, which board header controls take taps, and the board menu's rows and its Orchestrator panel: the session's state, its context reading, the command to join it and Exit |
 | `ui-threads.js` | Thread messages, with link, status and agent lines, the open task's window over them with its Show more, and the reply form's Done |
+| `ui-run-activity.js` | A run's Activity in the reader sheet: its steps, and its subagents' lanes |
 | `ui-questions.js` | Owner question tasks with their View prototypes button and drawn options, answer history, prototype status, a confirm's line and the topic head's round chip, and the answer outbox |
 | `ui-markdown.js` | The Markdown subset `app-reader.js` renders a task's notes with |
 | `ui-snapshot.js` | The last visit's stored shape and what reads as one, what of it is **kept on the device** and the clean-up after a sync, the parts it still owes and the sync request for each, which lines flash, and what counts as a task's update |

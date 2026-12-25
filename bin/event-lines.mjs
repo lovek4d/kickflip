@@ -101,7 +101,7 @@ export const EVENT_KINDS = {
   ask: { wakes: true, opens: ['intake'], came: (e, c) => (e.data?.skill || kindNow(e.data?.request) === READER ? null : newTask(e, c)), line: (e, c) => (kindNow(e.data?.request) === READER
     ? `new task ${e.id} received as ${c}, a reader ask: the board filed it reading and launches its reader from its words; nothing to triage`
     : e.data?.skill
-    ? `new task ${e.id} received as ${c}, which the owner filed with /${e.data.skill}: the board runs that skill on it and its answer lands in the thread, so triage it as any task, fold it into none while the skill runs, and leave the question it was asked to the skill`
+    ? `new task ${e.id} received as ${c}, which the owner filed with /${e.data.skill}: the board runs that skill on it and its report waits on you once it ends, so triage it as any task, fold it into none while the skill runs, and leave the question it was asked to the skill`
     : e.data?.asked?.by === 'schedule'
     ? `new task ${e.id} from ${askedBy(e.data.asked)} received as ${c}, to build: item triage <its key> --title --summary and its links and no --phase, which stages it; then judge and size it as any staged task`
     : e.data?.quick === true
@@ -131,12 +131,13 @@ export const EVENT_KINDS = {
   // docs/adr/2026-11-05-1921-a-visual-is-a-page-an-agent-draws-for-a-thread.md
   'visual-request': { wakes: false, line: (e, c) => `visual asked on ${c}: the board launches its visual agent` },
   // docs/adr/2026-12-22-0015-a-slash-name-runs-a-claude-code-skill-beside-the-work.md
-  'skill-run': { wakes: false, line: (e, c) => `the owner ran /${e.data?.skill} on ${c}: the board runs it beside the work and it answers in the thread` },
+  'skill-run': { wakes: false, line: (e, c) => `the owner ran /${e.data?.skill} on ${c}: the board runs it beside the work, and its report waits on you once it ends` },
   // docs/adr/2026-12-08-2330-a-message-that-wants-the-owners-answer-gets-a-private-recommended-reply.md
   'recommend-dismiss': { wakes: false },
   'recommend-send': { wakes: false },
   // [Each repo's test time limit adjusts itself](../docs/adr/2026-12-22-0700-each-repos-test-time-limit-adjusts-itself.md)
   'tests-stop': { wakes: false },
+  'reader-stop': { wakes: false },
   'reviewers-added': { wakes: false },
   'reviewers-removed': { wakes: false },
   settings: { wakes: false },

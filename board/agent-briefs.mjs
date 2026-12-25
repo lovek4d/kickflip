@@ -16,7 +16,7 @@ import { DESIGN_RULES } from './design-rules.mjs';
 // What the summary a build's done owes says (hand-back-calls.mjs recordSummary).
 export const SUMMARY_HINT = 'what you built, in a few plain sentences: what changed for the owner, and what you left out';
 // A progress line's text, as each brief asks for it.
-const PLAIN = `<plain, ${LINE_WORDS}>`;
+export const PLAIN = `<plain, ${LINE_WORDS}>`;
 // docs/adr/2026-12-13-1340-a-builder-edits-with-edit-and-write-and-the-guard-refuses-shell-writes.md: said in each brief
 // whose run has the worktree's allow rules and guard. Those briefs leave out what a guard or a command's refusal says as
 // it matters, a push among it (docs/adr/2026-12-24-1757-a-builders-brief-leaves-out-what-is-enforced.md). Auto mode's own
@@ -25,7 +25,7 @@ const EDITS = 'Change files with Edit and Write (apply_patch in Codex), not a sh
 const rebase = (base) => `git -c core.commentChar=';' rebase ${base}`;
 // docs/adr/2026-11-09-1100-the-board-owns-a-cards-notes-file.md: the board writes every card's notes; an agent hands it
 // a draft.
-const DRAFT = 'a draft .md of your own outside the board\'s data folder (such as in /tmp)';
+export const DRAFT = 'a draft .md of your own outside the board\'s data folder (such as in /tmp)';
 export const ORCHESTRATORS_RULES = "Rules from the hub and this board, written for the orchestrator: where one tells you to push, land, restart the hub or a board server, or do the orchestrator's work, it isn't yours; you never push or restart:";
 export const ruleLines = (rules, heading = 'Rules from the hub and this board:') => (rules.length ? [heading, ...rules.map((r) => `- ${r}`), ''] : []);
 // docs/adr/2026-11-05-0130-the-orchestrator-links-a-new-card-when-it-files-it.md: the cards the card links (briefFacts' links).

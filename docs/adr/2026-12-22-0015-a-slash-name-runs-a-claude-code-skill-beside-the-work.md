@@ -1,5 +1,7 @@
 # A /name runs a Claude Code skill beside the work
 
+Amended by [a skill runs as a reader, and a report that fits a message shows in the thread](2026-12-25-0830-a-skill-runs-as-a-reader-and-a-report-that-fits-a-message-shows-in-the-thread.md): the run is a reader that names the skill, not a kind of its own; it posts a report, not an answer; its end waits on the orchestrator; and its rows read "Skill running · /name (2m)".
+
 Supersedes [a slash word is its button's intent from every source](2026-12-09-0336-a-slash-word-is-its-buttons-intent-from-every-source.md).
 
 A message box read /grill, /prototype, /visual, /review and /research as five words of the board's own, each doing what a button beside it did, and the board's intake read the same words out of Slack messages, handoffs and CLI asks. In Claude Code "/" runs a skill, and the owner has skills worth running on a task. The owner (12/21): "/" in the message box runs a Claude Code skill, as its own agent on that task, which reads and answers and never changes code; the board's own slash words go, and their buttons and keys stay.

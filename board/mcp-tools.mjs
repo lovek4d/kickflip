@@ -16,8 +16,9 @@ export const ROLES = {
   visual: [...CHECK_IN, 'visual_add'],
   // The board's own reader agent (agent-kinds.mjs READER); reader below is a session's.
   reading: [...CHECK_IN, 'turn', 'visual_add', 'report_post'],
-  // The owner's skill (skill-brief.mjs), whose record is open from its launch.
-  skill: ['item_thread', 'question_add', 'answer_post', 'builder_done'],
+  // A reader running the owner's skill (skill-brief.mjs), which may ask the owner. answer_post is for one still open from
+  // before a skill posted a report.
+  skill: [...CHECK_IN, 'turn', 'visual_add', 'report_post', 'question_add', 'answer_post'],
   // A session the board never launched, through the hub's endpoint (hub/mcp-hub.mjs): reads alone.
   reader: ['item_thread', 'waits'],
   get orchestrator() { return Object.keys(TOOLS); },

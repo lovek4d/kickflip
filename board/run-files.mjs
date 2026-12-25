@@ -55,5 +55,5 @@ export async function readLanders(site) {
 // data/queued-planners.json, as the snapshot shows it.
 export const queuedPlanners = (site) => readJSON(fileOf(site, QUEUED), {});
 
-export const queuePlanner = (site, key, kind, entry) => editJSON(fileOf(site, QUEUED), (queued) => { queued[queuedPlannerKey(key, kind)] = { kind, ...entry }; });
+export const queuePlanner = (site, key, kind, entry) => editJSON(fileOf(site, QUEUED), (queued) => { queued[queuedPlannerKey(key, kind, Boolean(entry.kept?.skill))] = { kind, ...entry }; });
 export const dropQueued = (site, queuedKey) => editJSON(fileOf(site, QUEUED), (queued) => { delete queued[queuedKey]; });

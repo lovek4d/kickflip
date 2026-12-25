@@ -56,5 +56,5 @@ test("a skill's run asked for as the task changes phase stays beside the phase's
   task(t);
   await atOnce(set({ phase: 'grilling' }), () => oweSkill(site('orch'), 'w/A1', { skill: 'audit' }));
   assert.equal(itemOf().phase, 'grilling');
-  assert.deepEqual(itemOf().briefs.map((b) => b.kind).sort(), ['grill', 'skill']);
+  assert.deepEqual(itemOf().briefs.map((b) => [b.kind, b.skill]).sort(), [['grill', undefined], ['reader', 'audit']]);
 });

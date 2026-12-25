@@ -1,11 +1,10 @@
-// What an agent posts to a card's thread from a file: a visual agent's page (visual add), a skill's written answer
-// (answer post) and a reader's report (report post). None starts or closes a run, so none lives in
-// runs.mjs.
+// What an agent posts to a card's thread from a file: a visual agent's page (visual add), a reader's or a skill's report
+// (report post) and a past reader's written answer (answer post). None starts or closes a run, so none lives in runs.mjs.
 import fs from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { actorNow } from './actor.mjs';
-import { ANSWER, ANSWERS, READER, REPORT, VISUAL } from './agent-kinds.mjs';
+import { ANSWER, PAST_READERS, READER, REPORT, VISUAL } from './agent-kinds.mjs';
 import { agentName } from './agent-names.mjs';
 import { fail, needSite, pageUrl, text } from './checks.mjs';
 import { appendThreadLine, cardName, loadItem, parseKey, readThreadLog, refuseLocalPaths, refuseQuestionIds, refuseUnborn, threadFile } from './cards.mjs';
@@ -26,7 +25,7 @@ export async function addVisual(site, key, { file, title, replaces }, readsCheck
   needSite(site);
   const name = text(title, '--title');
   const earlier = await earlierVersion(site, key, replaces);
-  if (typeof file !== 'string' || !file.endsWith('.html')) fail("--file takes an .html page, which draws its answer; a written answer goes in the task's thread as a message: answer post for a skill's, thread for the orchestrator's; a reader's goes in its report, report post");
+  if (typeof file !== 'string' || !file.endsWith('.html')) fail("--file takes an .html page, which draws its answer; a written answer goes in the task's thread as a message: thread for the orchestrator's; a reader's or a skill's goes in its report, report post");
   const html = await fs.readFile(path.resolve(file), 'utf8').catch(() => fail(`--file ${file} can't be read`));
   if (!html.trim()) fail(`--file ${file} is empty`);
   await readsCheck(site, path.resolve(file));
@@ -59,13 +58,13 @@ async function earlierVersion(site, key, replaces) {
 }
 
 // docs/adr/2026-12-21-0227-a-visual-is-an-html-page-and-a-written-answer-is-a-thread-message.md
-// `answer post <file/id> --text|--file`: words, the markdown answer of the skill's run that runs the command on its own
-// card (agent-kinds.mjs ANSWERS), as one thread message under that agent's name, whole at any length (the page clamps a
-// long one under Show more), with refs, its --ref values.
+// `answer post <file/id> --text|--file`: words, the markdown answer of a run of a kind the reader replaced, still open
+// when its board updated, on its own card (agent-kinds.mjs PAST_READERS), as one thread message under that agent's name,
+// whole at any length (the page clamps a long one under Show more), with refs, its --ref values.
 export async function postAnswer(site, key, { words, refs }) {
   needSite(site);
   const { run, record } = await ownRun(site, key);
-  if (!ANSWERS.includes(record?.kind)) fail("answer post is a skill's own answer on the task it runs on; the orchestrator writes with thread, and a reader posts its report");
+  if (!PAST_READERS.includes(record?.kind)) fail('answer post is for a run from before readers posted reports; the orchestrator writes with thread, and a reader or a skill posts its report with report post');
   const answer = text(words, 'the answer in --text or --file');
   refuseLocalPaths([answer], key);
   await refuseQuestionIds(site, [answer]);
@@ -77,11 +76,12 @@ export async function postAnswer(site, key, { words, refs }) {
 // docs/adr/2026-12-23-0100-research-and-review-are-one-reader-agent.md
 // `report post <file/id> --file <report.md>`: words, the markdown report of the reader that runs the command on its own
 // card, kept with its run (run-read.mjs readRun) and named by its record (report), with one line in the card's thread
-// that opens it. Posted again, it replaces the report under that line.
+// that opens it, drawn as the report itself where that fits a message (ui-threads.js reportLine). One running the owner's skill posts
+// under the skill's /name. Posted again, it replaces the report under that line.
 export async function postReport(site, key, words) {
   needSite(site);
   const { file, record } = await ownRun(site, key);
-  if (record?.kind !== READER) fail("report post is a reader's own report on the task it runs on; the orchestrator writes with thread");
+  if (record?.kind !== READER) fail("report post is a reader's or a skill's own report on the task it runs on; the orchestrator writes with thread");
   if (!words.trim()) fail('the report in --file is empty');
   refuseLocalPaths([words], key);
   const name = `${key.replace('/', '__')}-${Date.parse(record.started)}.report.md`;
@@ -89,7 +89,8 @@ export async function postReport(site, key, words) {
   await fs.writeFile(path.join(runNotesDir(site), name), words);
   if (!record.report) {
     await editRecord(file, (r) => { r.report = name; });
-    await appendThreadLine(site, key, { ts: new Date().toISOString(), who: 'Reader', kind: REPORT, run: record.started, text: `${agentName(record)}'s report`, link: `notes.html?run=${encodeURIComponent(record.started)}&report=1` });
+    const skill = record.brief?.skill;
+    await appendThreadLine(site, key, { ts: new Date().toISOString(), who: skill ? `/${skill}` : 'Reader', kind: REPORT, run: record.started, text: `${agentName({ ...record, skill })}'s report`, link: `notes.html?run=${encodeURIComponent(record.started)}&report=1` });
   }
   return { lines: [`${await cardName(site, key)}: the report is linked in its thread`] };
 }

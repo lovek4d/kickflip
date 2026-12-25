@@ -94,6 +94,8 @@ export const MIGRATIONS = [
   { id: 'drop-auto-review-hub', scope: 'hub', run: () => dropAutoReviewHub() },
   { id: 'drop-auto-review-board', scope: 'board', run: ({ site }) => dropAutoReviewBoard(site) },
   { id: 'drop-late-nexts', scope: 'board', run: ({ site }) => dropLateNexts(site) },
+  // Again, for the kind skill, a past reader since the step ran first.
+  { id: 'skill-to-reader', scope: 'board', run: ({ site }) => toReader(site) },
 ];
 
 // [Landing shows on every board on a Git repo](../docs/adr/2026-12-25-0602-landing-shows-on-every-board-on-a-git-repo.md)
@@ -285,7 +287,7 @@ const dropAutoReviewBoard = async (site) => [...await dropBoardKey(site, 'auto_r
 
 // [Research and review are one reader agent](../docs/adr/2026-12-23-0100-research-and-review-are-one-reader-agent.md)
 // Each card in or back from Researching is in Reading, in every field that holds a phase, and each brief and queued
-// launch of a researcher or reviewer is a reader's, in the item files, the Done archive and data/queued-planners.json. An
+// launch of a researcher, reviewer or skill is a reader's, in the item files, the Done archive and data/queued-planners.json. An
 // agent's own record keeps its kind, so one running then still ends as what it is. → a line per file changed
 async function toReader(site) {
   const lines = [];
@@ -309,7 +311,7 @@ async function toReader(site) {
   if (past(await readPlain(queue).catch((e) => { if (e.code === 'ENOENT') return {}; throw e; })).length) {
     const moved = await editJSON(queue, (queued) => past(queued).map(([key, entry]) => {
       delete queued[key];
-      queued[queuedPlannerKey(queuedPlannerCard(key), READER)] = { ...entry, kind: READER, ...(entry.kept && { kept: { ...entry.kept, kind: READER } }) };
+      queued[queuedPlannerKey(queuedPlannerCard(key), READER, Boolean(entry.kept?.skill))] = { ...entry, kind: READER, ...(entry.kept && { kept: { ...entry.kept, kind: READER } }) };
       return key;
     }), { told: false });
     lines.push(`queued-planners.json: ${moved.length} launch${moved.length === 1 ? '' : 'es'} to the reader`);

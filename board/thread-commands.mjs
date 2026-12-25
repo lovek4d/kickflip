@@ -178,7 +178,7 @@ export const THREAD_COMMANDS = {
     run: async (site, [key], f) => (await posts()).addVisual(site, key, f, visualCheck()),
   },
   'answer post': {
-    says: "Posts a skill's written answer, text or file, on the task it runs on as one thread message under the agent's name, whole at any length.",
+    says: "Posts the written answer, text or file, of a skill, researcher or reviewer still running from before each posted a report, on the task it runs on as one thread message under the agent's name.",
     args: [KEY],
     flags: { text: words('the answer, markdown'), file: path('the answer, markdown, in place of text', { value: '<answer.md>' }), ref: REF },
     run: async (site, [key], f) => {
@@ -188,7 +188,7 @@ export const THREAD_COMMANDS = {
     },
   },
   'report post': {
-    says: "Keeps a reader's report with its run and links it in the thread of the task it runs on. Posted again, it replaces the report.",
+    says: "Keeps a reader's or a skill's report with its run and puts it in the thread of the task it runs on, whole when it fits a message, else as a link. Posted again, it replaces the report.",
     args: [KEY],
     flags: { file: path('the report, markdown', { required: true, value: '<report.md>' }) },
     run: async (site, [key], f) => {

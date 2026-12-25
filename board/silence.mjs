@@ -37,7 +37,7 @@ export function quietBeside(agents, lines, now, { sessions, inLine }) {
     const said = lines.filter((m) => m.kind === 'status' && m.run === run.started).map((m) => String(m.ts)).sort().pop() ?? run.started;
     const silentSince = lastActivity([run], said, { sessions });
     const gone = processGone(run, { sessions });
-    return { kind: run.kind, name: run.name, silentSince, gone, stale: gone || tooQuiet(silentSince, now, { inLine }) };
+    return { kind: run.kind, name: run.name, skill: run.skill, silentSince, gone, stale: gone || tooQuiet(silentSince, now, { inLine }) };
   }).filter((run) => run.stale);
 }
 
@@ -46,13 +46,13 @@ const QUIET = `no activity for ${REMIND_AFTER / 60000} minutes`;
 // goes on.
 /** @param {string} key @param {{name: string}} run */
 export const endRun = (key, { name }) => `agent stop ${key} --agent ${name}`;
-// A quiet planner's stale wait: run {kind, name, silentSince, gone} on card key.
-/** @param {string} key @param {{kind: string, name: string, silentSince: string, gone: boolean}} run */
-export function plannerStale(key, { kind, name, silentSince, gone }) {
-  const word = `${kindNow(kind)} agent`;
+// A quiet planner's stale wait: run {kind, name, skill?, silentSince, gone} on card key.
+/** @param {string} key @param {{kind: string, name: string, skill?: string, silentSince: string, gone: boolean}} run */
+export function plannerStale(key, { kind, name, skill, silentSince, gone }) {
+  const word = `${skill ? `/${skill}` : kindNow(kind)} agent`;
   const end = endRun(key, { name });
   return { kind: 'stale', since: silentSince, next: gone
-    ? `Its ${word}'s process is gone: read its log, then ${kind === 'skill' ? 'tell the owner in the thread' : 'brief it again'} once the board has closed its run`
+    ? `Its ${word}'s process is gone: read its log, then ${skill ? 'tell the owner in the thread' : 'brief it again'} once the board has closed its run`
     : `Its ${word} shows ${QUIET}: read its log first, and leave it when it still works; when it is stuck, ${end}` };
 }
 // A build's whose process still runs.

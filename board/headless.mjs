@@ -21,7 +21,7 @@ import { editRecord } from './edit-item.mjs';
 import { editJSON, readJSON } from './files.mjs';
 import { markTold, tell } from './run-notes.mjs';
 import { briefFacts, builderFile, readRecord, recordedSession, recordSession } from './runs.mjs';
-import { AGENT_KINDS, HELPER, kindOf, LANDER_AGENT, REBASE_LABEL, SKILL } from './agent-kinds.mjs';
+import { AGENT_KINDS, HELPER, kindOf, LANDER_AGENT, REBASE_LABEL } from './agent-kinds.mjs';
 import { builderBrief, helperBrief, landerBrief, plannerBrief, readerBrief, rebaseBrief, visualBrief } from './agent-briefs.mjs';
 import { SKILL_DENY, skillBrief, skillPrompt } from './skill-brief.mjs';
 import { noteSkills } from './skills.mjs';
@@ -205,14 +205,16 @@ export const LAUNCHES = {
   prototype: { prompt: plannerBrief, folder: inRepo },
   visual: { prompt: async (card, site) => visualBrief({ ...card, visuals: await visualLinks(site, card.key) }), folder: inRepo },
   reader: { prompt: (card) => readerBrief({ ...card, worktree: card.onDisk }), folder: inRepo },
-  skill: { prompt: skillPrompt, folder: ({ onDisk, repo }) => onDisk ?? repo, apart: (card) => ({ system: skillBrief(card), deny: SKILL_DENY }) },
 };
+// docs/adr/2026-12-22-0015-a-slash-name-runs-a-claude-code-skill-beside-the-work.md
+// What a reader takes in place of its row's when it runs the owner's skill, with the tools of role skill (mcp-tools.mjs).
+const SKILL_LAUNCH = { prompt: skillPrompt, folder: ({ onDisk, repo }) => onDisk ?? repo, apart: (card) => ({ role: 'skill', system: skillBrief(card), deny: SKILL_DENY }) };
 
 // Launches the agent of a build startTappedBuild started ({key, kind, model}), the rebase run when the card has one
 // open (runs.mjs startRebase's rebase_run, so a relaunch after a restart briefs it the same), with lander the lander of
 // a verified card, or with planner the planner startPlanner opened ({key, kind: grill|prototype|reader, model, a grill's text? and
-// files?, a prototype's asks [{text?, files?, question?, note?, choice?}]}) or the visual agent startVisual opened ({key, kind: visual, model, agent, text?, files?}), or with skill that skill of the owner's, reading in the card's
-// worktree when it has one (skill-brief.mjs), through the adapter, launch (agents.mjs launchAgent's arguments and answer; launchAgent itself unless a test passes its own): a
+// files?, a prototype's asks [{text?, files?, question?, note?, choice?}]}) or the visual agent startVisual opened ({key, kind: visual, model, agent, text?, files?}), or with skill a reader running that skill of the owner's, in the card's
+// worktree when it has one (SKILL_LAUNCH), through the adapter, launch (agents.mjs launchAgent's arguments and answer; launchAgent itself unless a test passes its own): a
 // build or lander as its record's kind, a planner as Claude. handoff ({why, last}), for a build or lander that carries
 // on from a session past the cap (resumeBuilder), adds handoffLines to its brief, read with the branch's commits and diff
 // stat against the base. claim is the launch claim the caller won (underClaim), when it did. The session id it names
@@ -228,7 +230,7 @@ export async function launchRun(site, { key, kind = 'claude', model, agent: name
   const rules = [...readHubRules(), ...(await readBoardRules(site))].map((r) => r.text);
   const ran = kindOf({ kind, label: facts.rebasePR === null ? null : REBASE_LABEL }, agent);
   const row = AGENT_KINDS[ran];
-  const takes = LAUNCHES[ran];
+  const takes = skill ? SKILL_LAUNCH : LAUNCHES[ran];
   const at = builderRepo(site, { id: key.split('/')[1] });
   const repo = at.lands.dir;
   const base = ran === 'rebase' ? at.base : baseRef(at);
@@ -241,7 +243,7 @@ export async function launchRun(site, { key, kind = 'claude', model, agent: name
   const prompt = handoff
     ? [said, ...handoffLines({ ...handoff, commits: git(cwd, 'log', '--oneline', `${base}..HEAD`).out, stat: git(cwd, 'diff', '--stat', `${base}...HEAD`).out })].join('\n')
     : said;
-  const label = ran === SKILL ? `/${skill}` : ran === HELPER ? `${row.title} ${agent}` : row.title;
+  const label = skill ? `/${skill}` : ran === HELPER ? `${row.title} ${agent}` : row.title;
   const launched = await launchClaimed(site, key, agent, label, launch, { tells: 'brief', kind: provider, model, cwd, site, prompt, log: logFile(key.split('/')[1], row.log), role: row.role, ...(row.plans ? { builder: false } : {}), ...takes.apart?.(card) }, claim);
   if (!launched || launched.runEnded) return launched;
   await recordSession(site, key, launched.sessionId, launched.pid, agent, path.basename(launched.log));
