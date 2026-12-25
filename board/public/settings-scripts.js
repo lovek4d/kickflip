@@ -152,7 +152,6 @@ globalThis.BoardScripts.mount = (B, { answers, buildTarget, showBuildTargets, sc
     if (e.target.closest?.('[data-scripts-close]')) leaving(() => { page.close(); closeSettings(); });
     else if (e.target.closest?.('[data-scripts-back]') || (BoardUI.onBackdrop(e, page) && BoardUI.outsideBox(e, page))) back();
   });
-  B.atUnmount(globalThis.BoardDialogs.fitSheet(page));
   B.atUnmount(BoardUI.swipeToDismiss(page));
   B.atUnmount(() => page.close());
 

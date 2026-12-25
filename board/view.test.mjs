@@ -2994,12 +2994,10 @@ test('modal page locking holds at every width, by CSS alone: a fitted sheet neve
   for (const width of [1280, 390]) {
     win.innerWidth = width;
     win.scrollY = 120;
-    const unfit = win.BoardDialogs.fitSheet(sheet);
-    sheet.showModal();
+    win.BoardUI.openSheet(sheet);
     win.scrollY = 469;
     page.fire(global, 'scroll');
     sheet.close();
-    unfit();
   }
   assert.deepEqual(scrolls, []);
 });
@@ -3070,20 +3068,22 @@ test('ask and New board sheets follow the phone keyboard and release viewport li
       assert.equal(values.size, 0);
       assert.deepEqual(scrolls, []);
       sheet.close();
-      const closed = [page.listenerCount(vv), page.listenerCount(global)];
       values.clear();
       page.fire(vv, 'resize'); page.fire(vv, 'scroll');
       win.scrollY = 300;
       page.fire(global, 'scroll');
       assert.equal(values.size, 0);
       assert.deepEqual(scrolls, []);
-      assert.deepEqual(closed, baseline);
+      // Opening and closing a sheet adds no listener of its own.
+      assert.deepEqual([page.listenerCount(vv), page.listenerCount(global)], baseline);
     }
   }
   page.fire(root.querySelector('#compose'), 'click');
   const values = new Map();
   root.querySelector('#sheet').style.setProperty = (k, v) => values.set(k, v);
+  // As the shell does with a view it leaves (shell.js): unmounted, its root off the page.
   view.unmount();
+  root.remove();
   values.clear();
   page.fire(vv, 'resize'); page.fire(vv, 'scroll');
   assert.equal(values.size, 0);
@@ -10426,7 +10426,7 @@ test("the questions sheet's Send and status sit in a pill outside its scrolling 
   assert.equal(s.sheet().querySelector('#qstatus').textContent, '0 of 2 answered');
   s.pick('qa');
   assert.equal(s.sheet().querySelector('#qstatus').textContent, '1 of 2 answered');
-  assert.ok(s.sheet().classList.contains('keyboard-sheet'), 'the open sheet follows the keyboard (dialogs.js fitSheet)');
+  assert.ok(s.sheet().classList.contains('keyboard-sheet'), 'the open sheet follows the keyboard (ui-sheet.js openSheet)');
   s.view.unmount();
 });
 

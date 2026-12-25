@@ -30,14 +30,8 @@ globalThis.BoardNewTask = (function () {
     });
     // Its draft lives on the site's server (drafts.js), under the box's composer id, ask.
     $('#askText').value = B.drafts.text('ask');
-    let stopFitting = null;
-    const stopFit = () => { stopFitting?.(); stopFitting = null; };
-    B.on(sheet, 'close', stopFit);
-    B.atUnmount(stopFit);
     function openSheet() {
       if (sheet.open) return;
-      stopFit();
-      stopFitting = BoardDialogs.fitSheet(sheet);
       sheet.classList.remove('closing');
       BoardUI.openSheet(sheet);
       B.atUnmount(BoardDialogs.focusField($('#askText')));

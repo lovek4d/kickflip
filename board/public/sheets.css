@@ -3,7 +3,7 @@
    link in one order (docs/adr/2026-12-19-0545-the-boards-stylesheet-is-six-files-linked-in-one-order.md). */
 /* A phone sheet stands on the bottom edge or above the bar. While the keyboard is up it is .resized (below): the part of
    the screen in view. Where only a strip is covered, a hardware keyboard's bar, its content is padded above that (--kb).
-   dialogs.js fitSheet sets both. */
+   ui-sheet.js openSheet sets both on every sheet it opens. */
 .sheet { position: fixed; inset: auto 0 0 0; margin: 0 auto; width: 100%; max-width: 560px;
   max-height: calc(100dvh - env(safe-area-inset-top) - 12px); overflow-y: auto; overscroll-behavior: contain;
   padding: 0 0 var(--kb, 0px); border: 1px solid var(--line); border-bottom: 0; border-radius: 16px 16px 0 0; background: var(--panel); color: var(--text);
@@ -41,7 +41,7 @@ html:not(:has(dialog:modal)) { --page-dim: 0 !important; }
 /* A sheet's last row of buttons stays in view at the foot of its scrolling content. Sticking stops at the scroll
    area's bottom padding, so the shadow covers what scrolls through that padding. */
 .sheet-actions { position: sticky; bottom: 0; z-index: 1; padding-top: 8px; background: var(--panel); box-shadow: 0 40px 0 var(--panel); }
-.sheet.kb form { padding-bottom: 10px; }
+.sheet.kb > form { padding-bottom: 10px; }
 /* BoardDialogs.choose: a question and a row of answers, its first the default. */
 .choose-sheet { padding: 14px 16px; }
 .choose-sheet .sheet-actions { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -74,13 +74,14 @@ html:not(:has(dialog:modal)) { --page-dim: 0 !important; }
 .sheet.closing { animation: sheet-out .18s ease-in forwards; }
 @media (max-width: 699px) {
   /* iOS's reported bottom edge can sit above the visible bottom; the form scrolls so the dialog can paint past it. */
-  .sheet.keyboard-sheet { max-width: none; overflow: visible; padding: 0; max-height: none;
-    --sheet-limit: max(80px, calc(100dvh - max(12px, env(safe-area-inset-top)))); }
-  .sheet.keyboard-sheet::after { content: ''; position: absolute; top: calc(100% - 1px); left: -1px; right: -1px;
+  .sheet.keyboard-sheet { --sheet-limit: max(80px, calc(100dvh - max(12px, env(safe-area-inset-top)))); }
+  /* Only a sheet that scrolls inside, in its form or its reader body, lets its content past its box. */
+  .sheet.keyboard-sheet:where(:has(> form, > .reader-body)) { max-width: none; overflow: visible; padding: 0; max-height: none; }
+  .sheet.keyboard-sheet:where(:has(> form, > .reader-body))::after { content: ''; position: absolute; top: calc(100% - 1px); left: -1px; right: -1px;
     height: 100vh; height: 100lvh; background: var(--panel); pointer-events: none; }
-  .sheet.keyboard-sheet form { margin: 0; max-height: var(--sheet-limit); overflow-y: auto; overscroll-behavior: contain;
+  .sheet.keyboard-sheet > form { margin: 0; max-height: var(--sheet-limit); overflow-y: auto; overscroll-behavior: contain;
     border-radius: 15px 15px 0 0; padding-bottom: calc(max(12px, calc(env(safe-area-inset-bottom) - var(--app-bottom, 0px))) + var(--kb, 0px)); }
-  .sheet.keyboard-sheet.kb form { padding-bottom: calc(10px + var(--kb, 0px)); }
+  .sheet.keyboard-sheet.kb > form { padding-bottom: calc(10px + var(--kb, 0px)); }
   /* The New sheet is full height, its footer at the bottom (sidebar.css). */
   #newBoardSheet .nb-form { display: flex; flex-direction: column; min-height: var(--sheet-limit); box-sizing: border-box; }
 }
@@ -233,7 +234,7 @@ button.waits-open:hover .waits-title { text-decoration: underline; }
 @media (max-width: 899px) {
   .sheet.reader-sheet[data-over], .settings-modal[data-over] {
     height: calc(var(--standard-height) - var(--below, 0) * var(--peek)); max-height: calc(var(--standard-height) - var(--below, 0) * var(--peek)); }
-  /* While the keyboard is up (dialogs.js fitSheet) a sheet stands on the keyboard and is at most the part of the screen
+  /* While the keyboard is up (ui-sheet.js openSheet) a sheet stands on the keyboard and is at most the part of the screen
      in view, less the usual gap at its top, wherever the phone slides that view: a full height sheet takes all of it, a
      short one keeps its own height (docs/adr/2026-12-25-1047-a-sheet-fits-above-the-keyboard-and-only-a-pull-from-its-top-closes-it.md). */
   :is(.sheet.keyboard-sheet, .settings-modal).resized { --view-room: calc(var(--view-height, 100dvh) - max(12px, env(safe-area-inset-top)));

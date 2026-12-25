@@ -111,14 +111,12 @@
     document.body.appendChild(wrap);
     const dialog = wrap.querySelector('dialog');
     const content = wrap.querySelector('.setting-content');
-    const unfit = BoardDialogs.fitSheet(dialog);
     let key = null, closing = false, finished = false, resolve;
     const result = new Promise((r) => { resolve = r; });
     function finish() {
       if (finished) return;
       finished = true;
       key?.destroy();
-      unfit();
       globalThis.BoardUI.closeSheet(dialog);
     }
     dialog.addEventListener('close', () => {

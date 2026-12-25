@@ -117,11 +117,11 @@
 .view-questions .practice li { margin: 3px 0; }
 /* The sheet draws its questions in the reader sheet's frame: they scroll in its body to the sheet's bottom edge, and the
    count and Send float over them in a pill, as in the prototype viewer. The form draws no box, so the sheet's form rules
-   don't reach them. The body ends at the keyboard (--kb, dialogs.js fitSheet) and leaves room under the last question for
+   don't reach them. The body ends at the keyboard (--kb, ui-sheet.js openSheet) and leaves room under the last question for
    the pill (--pill, its height). The pill clears the keyboard and the safe area the bottom bar doesn't (--app-bottom). */
 .qs-form { display: contents; }
 .questions-sheet { --pill-gap: max(10px, calc(env(safe-area-inset-bottom) - var(--app-bottom, 0px))); }
-/* Standing on the keyboard (dialogs.js fitSheet), the sheet has no safe area to clear. */
+/* Standing on the keyboard (ui-sheet.js openSheet), the sheet has no safe area to clear. */
 .questions-sheet.resized { --pill-gap: 10px; }
 /* scroll-padding: the folded Resolved band's height and the pill's room, which whatever scrolls something into view keeps
    it clear of. */

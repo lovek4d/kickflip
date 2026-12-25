@@ -125,7 +125,6 @@
     const answers = globalThis.BoardAnswers.mount(B, { body:$('.settings-body'), reload: () => ctx.reload() });
     const waitIn = (sel) => () => { $(sel).innerHTML = restartNotice(); };
     const previous = document.activeElement;
-    const unfitModal = BoardDialogs.fitSheet(modal);
     let dismissing = false;
     function close() {
       if (tickets) saveTickets();
@@ -139,7 +138,7 @@
       if (e.target.closest?.('[data-settings-dismiss]')) close();
       else if (onBackdrop(e, modal) && outsideBox(e, modal)) close();
     });
-    B.atUnmount(() => { unfitModal(); modal.close(); if (previous?.isConnected) previous.focus({ preventScroll: true }); });
+    B.atUnmount(() => { modal.close(); if (previous?.isConnected) previous.focus({ preventScroll: true }); });
     B.atUnmount(BoardUI.swipeToDismiss(modal));
     BoardUI.openSheet(modal, { centred: true });
     $('#boardSettingsTitle').focus({ preventScroll: true });
@@ -296,7 +295,6 @@
     B.on($('#renameBoardForm'), 'submit', (e) => { e.preventDefault(); renameThisBoard(); });
     B.on($('#renameBoardOpen'), 'click', () => openRenamed(renamed));
     B.on($('#renameBoardCancel'), 'click', () => renameSheet.close());
-    B.atUnmount(globalThis.BoardDialogs.fitSheet(renameSheet)); // its own: inside the modal it would take that one's --kb
     B.atUnmount(BoardUI.swipeToDismiss(renameSheet));
     B.on(renameSheet, 'click', (e) => { if (BoardUI.onBackdrop(e, renameSheet) && !renaming) renameSheet.close(); });
     B.atUnmount(() => renameSheet.close());

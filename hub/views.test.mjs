@@ -148,7 +148,7 @@ test('Hub settings modals keep summaries, turn this device on, pause the hub inl
     URL, URLSearchParams, document,
     Date: class extends Date { static now() { return now.getTime(); } },
     location: new URL('https://mac.ts.net/_hub/'), history: { replaceState() {} },
-    BoardDialogs: { fitSheet: () => () => {}, confirm: async () => confirmed }, BoardUI: { ...BOARD_UI },
+    BoardDialogs: { confirm: async () => confirmed }, BoardUI: { ...BOARD_UI },
     atob: (s) => Buffer.from(s, 'base64').toString('binary'),
     navigator: { userAgent: 'Mac', serviceWorker: { getRegistration: async () => registration, register: async () => registration, ready: Promise.resolve(registration) } },
     PushManager: class {},

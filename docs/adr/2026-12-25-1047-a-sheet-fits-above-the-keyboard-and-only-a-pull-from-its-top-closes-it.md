@@ -14,7 +14,7 @@ closed the sheet.
 
 ## The sheet is the part of the screen in view
 
-Below 900px, while the keyboard is up, `fitSheet` (`board/public/dialogs.js`) puts `.resized` on the sheet with the
+Below 900px, while the keyboard is up, the sheet's fit (`board/public/ui-sheet.js`) puts `.resized` on the sheet with the
 view's `offsetTop` and `height` as `--view-top` and `--view-height`, and `--kb` reads 0. The rules in `sheets.css` stand
 the sheet on the keyboard, at most the view's height less the usual gap, and it follows the view as the phone slides it.
 
@@ -27,8 +27,7 @@ the sheet on the keyboard, at most the view's height less the usual gap, and it 
 - From 900px nothing changes: a sheet there is the pane, a centred modal or a floating card.
 - No height is remembered, as [a sheet's height follows rotation from CSS](2026-11-22-2330-a-sheets-height-follows-rotation-from-css.md)
   decided; this amends its "`fitSheet` measures one value".
-- `--kb` is inherited, so a sheet with a text box inside another sheet's markup, such as Rename board's in Settings,
-  calls `fitSheet` itself.
+- Every sheet is fitted as it opens: [a sheet is fitted above the keyboard because it opened](2026-12-25-1257-a-sheet-is-fitted-above-the-keyboard-because-it-opened.md).
 
 ## One swipe rule, keyboard up or down
 

@@ -281,9 +281,61 @@
       done();
     });
   }
-  // The one way a sheet opens. One that isn't open yet shows (modal unless said otherwise) on top of every open sheet,
-  // with its body and every scroller inside it at the top; one already in the stack moves to the top, the sheets above it
-  // staying open beneath it. One on its way out is left as it is.
+  // A cover this tall is a keyboard; a hardware keyboard's bar of shortcuts is shorter.
+  const KEYBOARD = 100;
+  // Scrolls the text box being typed in, if it is in sheet, to between the header and the row of buttons that stick to
+  // the top and the foot of its scroller, and inside the scroller's scroll-padding, the room it keeps for what covers it.
+  function revealField(sheet) {
+    const field = document.activeElement;
+    if (!field?.matches('textarea, input') || !sheet.contains(field)) return;
+    let scroller = field.parentElement;
+    while (scroller !== sheet && !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+    const box = scroller.getBoundingClientRect();
+    const { scrollPaddingTop, scrollPaddingBottom } = getComputedStyle(scroller);
+    const top = (scroller.querySelector('.sheet-head')?.getBoundingClientRect().bottom ?? box.top) + (parseFloat(scrollPaddingTop) || 0) + 8;
+    const bottom = (scroller.querySelector('.sheet-actions')?.getBoundingClientRect().top ?? box.bottom) - (parseFloat(scrollPaddingBottom) || 0) - 8;
+    const at = field.getBoundingClientRect();
+    if (at.top < top) scroller.scrollTop -= top - at.top;
+    else if (at.bottom > bottom) scroller.scrollTop += Math.min(at.bottom - bottom, at.top - top);
+  }
+  // The view's height as each sheet was last fitted to it.
+  const fittedHeight = new WeakMap();
+  // docs/adr/2026-12-25-1047-a-sheet-fits-above-the-keyboard-and-only-a-pull-from-its-top-closes-it.md
+  // A sheet's height is CSS's 100dvh, which follows rotation and ignores the keyboard. iOS keeps fixed elements on the
+  // layout viewport and slides the view over it, so below 900px, while a keyboard is up, the sheet is .resized: it fills
+  // the part in view, --view-top and --view-height, and follows it (sheets.css). Otherwise --kb, the part of the layout
+  // viewport covered, lifts the sheet's content above it. A pinch zoom also shrinks the view, and is no keyboard. Each
+  // sheet gets its own values, so one inside another's markup never takes its parent's.
+  function fit(sheet) {
+    const vv = window.visualViewport;
+    // innerHeight can read short while iOS slides the view.
+    const covered = Math.max(window.innerHeight, document.documentElement.clientHeight) - vv.height;
+    const resized = covered > KEYBOARD && vv.scale < 1.05 && !window.matchMedia('(min-width: 900px)').matches;
+    const kb = resized ? 0 : Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+    sheet.style.setProperty('--kb', kb + 'px');
+    sheet.style.setProperty('--view-top', vv.offsetTop + 'px');
+    sheet.style.setProperty('--view-height', vv.height + 'px');
+    sheet.classList.toggle('kb', resized || kb > 0);
+    sheet.classList.toggle('resized', resized);
+    if (resized && vv.height !== fittedHeight.get(sheet)) revealField(sheet);
+    fittedHeight.set(sheet, vv.height);
+  }
+  // Every sheet in the stack follows the keyboard: it is fitted as it opens and again as the view changes, and one that
+  // left the stack no longer is.
+  const fitOpen = () => { for (const sheet of openSheets()) if (sheet.isConnected !== false) fit(sheet); };
+  if (typeof document !== 'undefined') {
+    globalThis.visualViewport?.addEventListener('resize', fitOpen);
+    globalThis.visualViewport?.addEventListener('scroll', fitOpen);
+    // A file picker closing returns focus to the window without a resize.
+    globalThis.addEventListener?.('focus', fitOpen);
+    document.addEventListener('focusin', (ev) => {
+      const sheet = /** @type {Element} */ (ev.target).closest?.('dialog');
+      if (sheet?.classList.contains('resized') && openSheets().includes(sheet)) revealField(sheet);
+    });
+  }
+  // The one way a sheet opens, fitted above the phone's keyboard. One that isn't open yet shows (modal unless said
+  // otherwise) on top of every open sheet, with its body and every scroller inside it at the top; one already in the stack
+  // moves to the top, the sheets above it staying open beneath it. One on its way out is left as it is.
   // auto: the board opens it by itself, which it does only while the owner has nothing open. A sheet opened again by hand
   // is the owner's from then on.
   // centred: a modal centred on the page from 900px up (sheets.css), over the pane rather than in it: there the sheets
@@ -309,6 +361,9 @@
     layers.push(layer);
     restack();
     for (const el of [sheet, ...sheet.querySelectorAll('*')]) if (el.scrollTop) el.scrollTop = 0;
+    sheet.classList.add('keyboard-sheet');
+    fittedHeight.delete(sheet);
+    fit(sheet);
   }
   // open() opens sheets as if those apart(sheet) picks weren't in the stack, and they go back on top of what it opened.
   function openBeneath(apart, open) {

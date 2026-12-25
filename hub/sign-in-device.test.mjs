@@ -130,7 +130,7 @@ async function devicesSheet(state) {
   let live;
   const context = pageContext({
     window: {}, history: { replaceState() {}, state: null },
-    BoardDialogs: { fitSheet: () => () => {} }, AppRouter: { urlOf: () => '/_hub/', viewOf: () => ({}) },
+    BoardDialogs: {},AppRouter: { urlOf: () => '/_hub/', viewOf: () => ({}) },
     BoardUI: { ...BOARD_UI, ago: (iso) => AGES[iso] },
     BoardView: { page: (el, site, run) => { const b = B(el); run(b); return b; } },
     HubKit: { durationPicker: () => '', durationPickers: () => ({ painted() {} }), forms() {}, answers: (b, opts) => ({ ...opts, saving: () => false }),

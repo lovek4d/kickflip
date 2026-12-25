@@ -146,10 +146,6 @@ BoardView.part((B) => {
   // What the sheet blocks: the card's key, whether it came from the thread box, whose text the Block sends, the condition
   // the card has already (was), and the field's words once Forever has opened it.
   let holding = null;
-  let stopFitting = null;
-  const stopFit = () => { stopFitting?.(); stopFitting = null; };
-  B.on(holdSheet, 'close', stopFit);
-  B.atUnmount(stopFit);
   const localInput = (d) => {
     const pad = (n) => String(n).padStart(2, '0');
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
@@ -195,8 +191,6 @@ BoardView.part((B) => {
     input.value = input.defaultValue = localInput(new Date(now + 3_600_000));
     if (words !== undefined) openHoldWords(words);
     holdSheet.classList.remove('closing');
-    stopFit();
-    stopFitting = BoardDialogs.fitSheet(holdSheet);
     BoardUI.openSheet(holdSheet);
     $('#holdTitle').focus({ preventScroll: true });
   }

@@ -24,12 +24,15 @@ const land = () => { history.backs--; pop(); };
 // The document: its capture keydown listeners, the focused element, and the dialog an Escape would reach natively.
 const keys = [];
 const doc = { addEventListener: (type, fn, capture) => { if (type === 'keydown' && capture) keys.push(fn); }, activeElement: null, querySelector: () => null,
-  documentElement: { toggleAttribute() {}, style: { setProperty() {} } } };
+  documentElement: { toggleAttribute() {}, style: { setProperty() {} }, clientHeight: 844 } };
 const context = vm.createContext({
   document: doc, getComputedStyle: () => ({ getPropertyValue: () => '' }), location: { hostname: 'mac.ts.net', host: 'mac.ts.net:443', href: 'https://mac.ts.net/board-a/' }, navigator: { onLine: true },
   setTimeout: (fn, ms) => timers.push({ fn, ms }), clearTimeout, matchMedia: () => reduced, history, Event,
   addEventListener: (type, fn) => page.addEventListener(type, fn),
+  // A phone's view with no keyboard up, which every sheet is fitted to as it opens.
+  innerHeight: 844, visualViewport: Object.assign(new EventTarget(), { height: 844, offsetTop: 0, scale: 1 }),
 });
+context.window = context;
 for (const file of ['ui-icon-text.js', 'ui.js', 'ui-sheet.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), context);
 const later = (ms, fn) => timers.push({ fn, ms });
 const { closeSheet: close, cutClose } = context.BoardUI;
@@ -37,7 +40,7 @@ const closeSheet = (sheet, done) => close(sheet, later, done);
 
 const dialog = () => {
   const classes = new Set();
-  return { open: true, classList: { add: (c) => classes.add(c), remove: (c) => classes.delete(c), contains: (c) => classes.has(c) }, close() { this.open = false; } };
+  return { open: true, classList: { add: (c) => classes.add(c), remove: (c) => classes.delete(c), contains: (c) => classes.has(c), toggle: (c, on) => { if (on) classes.add(c); else classes.delete(c); } }, close() { this.open = false; } };
 };
 // A dialog as the stack sees it: shown modal or not, its close event, its --layer, its scroll, and the events it got.
 // showing: the shown dialogs in the order they show, the last on top.

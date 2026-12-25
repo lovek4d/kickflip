@@ -92,9 +92,6 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, onli
   const pending = () => BoardUI.pendingAnswers(openOf().filter((q) => q.options && !entryOf(q.id)), attachedOf);
   const numberOf = (q) => (board().ownerTopics.find((t) => t.id === q.topic)?.questions.indexOf(q.id) ?? -1) + 1;
   const status = (text) => { sheet.querySelector('#qstatus').textContent = text; };
-  // While open, the sheet follows the phone's keyboard (dialogs.js fitSheet): its --kb lifts the pill above it.
-  let unfit = null;
-  const unfitted = () => { unfit?.(); unfit = null; };
   const refusal = (e) => (e.reason ? `Nothing was sent: ${e.reason}` : 'Could not send. Is the host awake?');
   // A question's entry in the outbox as its card draws it: a set's with that question's answer and files.
   const sendingOf = (q) => {
@@ -304,7 +301,7 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, onli
       resolvedOpen = !live;
       rowsOpen = new Set(!live && answered.includes(id) ? [id] : []);
     }
-    if (!sheet.open) { modal = !BoardUI.paneShows(); unfit ||= BoardDialogs.fitSheet(sheet); }
+    if (!sheet.open) modal = !BoardUI.paneShows();
     BoardUI.openSheet(sheet, { modal });
     draw();
     fetchResolvedOf();
@@ -531,9 +528,6 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, onli
   // The view going takes its sheet out of the sheet stack (ui-sheet.js openSheet).
   atUnmount(() => sheet.close());
   on(sheet, 'cancel', (ev) => { ev.preventDefault(); close(); });
-  // A sheet closed and not shown again (ui-sheet.js restack closes and shows it at once) stops following the keyboard.
-  on(sheet, 'close', () => { if (!sheet.open) unfitted(); });
-  atUnmount(unfitted);
 
   // The topic the open sheet shows, else null.
   const save = () => (topic && sheet.open && !sheet.classList.contains('closing') ? { topic } : null);

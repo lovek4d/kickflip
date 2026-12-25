@@ -4,7 +4,6 @@
 // Real touch input in a real Chrome; the keyboard is a stand-in visualViewport, shrunk and slid as an iPhone's.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { chromeInstalled } from '../shared/test-helpers.mjs';
 import { phoneChrome, settle, centreOf, drag } from './phone-page.mjs';
@@ -31,11 +30,13 @@ ${['ui-icon-text', 'ui', 'ui-sheet', 'dialogs', 'app-questions-sheet'].map((f) =
   document.body.insertAdjacentHTML('beforeend', \`
     <dialog class="sheet" id="long"><form>\${head('long')}<input id="longTop">${rows(30)}<textarea id="longBox"></textarea>\${foot}</form></dialog>
     <dialog class="sheet" id="short"><form>\${head('short')}<input id="shortBox">\${foot}</form></dialog>
-    <dialog class="settings-modal" id="settings">\${head('settings')}<div class="settings-body">${rows(30)}<input id="settingsBox"></div><div class="settings-footer"><button>Done</button></div></dialog>\`
+    <dialog class="settings-modal" id="settings">\${head('settings')}<div class="settings-body">${rows(30)}<input id="settingsBox"></div><div class="settings-footer"><button>Done</button></div></dialog>
+    <dialog class="sheet" id="plain"><div class="sheet-body">\${head('plain')}${rows(30)}</div></dialog>
+    <dialog class="sheet reader-sheet" id="reader"><div class="reader-head"><h2>reader</h2></div><div class="reader-body">${rows(30)}<form id="reply"><textarea></textarea></form></div></dialog>\`
     + BoardQuestionsSheet.markup(' id="questions"'));
   document.querySelector('#questions .reader-body').innerHTML = '<div class="view-questions qs-body">${rows(30)}<textarea id="questionsBox"></textarea></div>';
   for (const el of document.querySelectorAll('dialog')) BoardUI.swipeToDismiss(el);
-  window.open_ = (id) => { const el = document.getElementById(id); BoardDialogs.fitSheet(el); BoardUI.openSheet(el); };
+  window.open_ = (id) => BoardUI.openSheet(document.getElementById(id));
   // The keyboard covering \`covered\` px, the view slid \`slid\` px down the page.
   window.view = (covered, slid = 0) => { vv.height = innerHeight - covered; vv.offsetTop = slid; vv.dispatchEvent(new Event('resize')); };
   window.rect = (sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return { top: r.top, bottom: r.bottom, height: r.height }; };
@@ -135,15 +136,36 @@ test('a pull that starts on a text box never drags the sheet', { skip: !chromeIn
   });
 });
 
-// A sheet that doesn't fit itself to the keyboard keeps its place, so the view an iPhone slides can hide its head.
+// With less covered than a keyboard the sheet keeps its place, so a slid view can hide its head.
 test('while the slid view hides the sheet\'s top a pull does not close it; slid back, it does', { skip: !chromeInstalled }, async () => {
   await onPhone(PAGE, async ({ tab, ev }) => {
-    await ev(`BoardUI.openSheet(document.getElementById('questions'))`);
+    await ev(`open_('questions')`);
     const pull = async () => { await drag(tab, { x: 200, y: 300 }, 220); await settle(tab); return ev(`document.getElementById('questions').open`); };
-    await ev(`view(${KEYBOARD}, 150)`);
+    await ev(`view(55, 150)`);
     assert.equal(await pull(), true);
-    await ev(`view(${KEYBOARD}, 0)`);
+    await ev(`view(55, 0)`);
     assert.equal(await pull(), false);
+  });
+});
+
+test('a sheet with no form keeps its own scroller, above the keyboard', { skip: !chromeInstalled }, async () => {
+  await onPhone(PAGE, async ({ ev }) => {
+    await ev(`open_('plain')`);
+    for (const covered of [0, KEYBOARD]) {
+      await ev(`view(${covered})`);
+      const sheet = await ev(`rect('#plain')`);
+      assert.ok(sheet.top >= 0 && sheet.bottom <= HEIGHT - covered + 1, `in view: ${sheet.top} to ${sheet.bottom}`);
+      await ev(`document.getElementById('plain').scrollTop = 200`);
+      assert.equal(await ev(`document.getElementById('plain').scrollTop`), 200, 'it scrolls its own rows');
+    }
+  });
+});
+
+test('a form inside a sheet\'s scrolling body is not made a scroller of its own', { skip: !chromeInstalled }, async () => {
+  await onPhone(PAGE, async ({ ev }) => {
+    await ev(`open_('reader')`);
+    await ev(`view(${KEYBOARD})`);
+    assert.equal(await ev(`getComputedStyle(document.getElementById('reply')).overflowY`), 'visible');
   });
 });
 
@@ -156,11 +178,6 @@ test('a hardware keyboard\'s bar and a pinch zoom resize nothing', { skip: !chro
     await ev('vv.scale = 2; view(350)');
     assert.equal(await ev(`document.getElementById('long').classList.contains('resized')`), false);
   });
-});
-
-// Its sheet is inside the settings modal's markup, whose --kb it would inherit: 0 while that one is resized.
-test('Rename board fits its own sheet to the keyboard', () => {
-  assert.match(fs.readFileSync(`${pub}view-settings.js`, 'utf8'), /BoardDialogs\.fitSheet\(renameSheet\)/);
 });
 
 test('a sheet over another stands a strip lower, both above the keyboard', { skip: !chromeInstalled }, async () => {

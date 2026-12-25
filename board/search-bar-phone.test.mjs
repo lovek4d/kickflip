@@ -1,7 +1,7 @@
 // docs/adr/2026-11-17-0613-a-search-bar-narrows-the-board-as-you-type.md
 // On a 390x844 phone the open search bar sits fixed above the bottom bar; the + and the toast stack sit above the bar and
 // the last card, scrolled to, clears the bar. With the keyboard up, app-search.js measures it from visualViewport (as
-// dialogs.js fitSheet does) and lifts the bar above it; the bar drops back on blur.
+// ui-sheet.js does for a sheet) and lifts the bar above it; the bar drops back on blur.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

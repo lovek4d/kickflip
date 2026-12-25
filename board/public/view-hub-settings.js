@@ -128,9 +128,9 @@
       const deleteSheet = B.$('#deleteSheet');
       const deleteTyped = B.$('#deleteTyped');
       const deleteConfirm = B.$('#deleteConfirm');
-      // The closed board the Delete sheet asks about, and what undoes that sheet's keyboard fit and focus.
+      // The closed board the Delete sheet asks about, and what undoes that sheet's focus.
       let deleting = null;
-      let unfitDelete = null;
+      let unfocusDelete = null;
       // The closed board whose detail sheet is open; the act running, {route, act: 'reopen'|'delete'}; and each route's
       // refused act, {act, error}, shown under its row with Retry.
       let shownClosed = null;
@@ -146,7 +146,6 @@
       let active = null;
       let settingsURL = '/_hub/';
       let returnFocus = null;
-      let unfitModal = null;
       let flash = null;
       let rules = null;
       let rulesJSON = '';
@@ -272,7 +271,6 @@
         if (remindersSheet.open) remindersSheet.close();
         if (deleteSheet.open) deleteSheet.close();
         if (closedSheet.open) closedSheet.close();
-        unfitModal?.(); unfitModal = null;
         modal.close();
         tokenSlot?.destroy(); tokenSlot = null;
         emojiSlot?.destroy(); emojiSlot = null;
@@ -301,7 +299,6 @@
             if (id === 'devices') loadDevices();
             flash = null;
             paint();
-            unfitModal = BoardDialogs.fitSheet(modal);
             ctx.closeSidebar?.();
             BoardUI.openSheet(modal);
             B.$('.settings-body').scrollTop = 0;
@@ -339,7 +336,7 @@
       B.on(remindersSheet, 'click', (e) => { if (BoardUI.onBackdrop(e, remindersSheet)) remindersSheet.close(); });
       B.on(closedSheet, 'click', (e) => { if (BoardUI.onBackdrop(e, closedSheet)) closedSheet.close(); });
       B.on(deleteSheet, 'click', (e) => { if (BoardUI.onBackdrop(e, deleteSheet)) deleteSheet.close(); });
-      const releaseDelete = () => { unfitDelete?.(); unfitDelete = null; };
+      const releaseDelete = () => { unfocusDelete?.(); unfocusDelete = null; };
       B.on(deleteSheet, 'close', releaseDelete);
       B.atUnmount(releaseDelete);
       function askDelete(board) {
@@ -350,10 +347,8 @@
         deleteTyped.value = '';
         deleteConfirm.disabled = true;
         releaseDelete();
-        const unfit = BoardDialogs.fitSheet(deleteSheet);
         BoardUI.openSheet(deleteSheet);
-        const unfocus = BoardDialogs.focusField(deleteTyped);
-        unfitDelete = () => { unfit(); unfocus(); };
+        unfocusDelete = BoardDialogs.focusField(deleteTyped);
       }
       B.on(deleteTyped, 'input', () => { deleteConfirm.disabled = deleteTyped.value !== deleting.title; });
       B.on(B.$('#deleteForm'), 'submit', (e) => {

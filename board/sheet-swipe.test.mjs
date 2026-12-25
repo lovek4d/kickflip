@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 
-const context = vm.createContext({ visualViewport: { offsetTop: 0 }, document: { addEventListener() {}, documentElement: { toggleAttribute() {}, style: { setProperty() {} } } }, location: { hostname: 'mac.ts.net', host: 'mac.ts.net:443' }, navigator: { onLine: true }, setTimeout, clearTimeout, Event });
+const context = vm.createContext({ visualViewport: { offsetTop: 0, addEventListener() {} }, document: { addEventListener() {}, documentElement: { toggleAttribute() {}, style: { setProperty() {} } } }, location: { hostname: 'mac.ts.net', host: 'mac.ts.net:443' }, navigator: { onLine: true }, setTimeout, clearTimeout, Event });
 for (const file of ['ui-icon-text.js', 'ui.js', 'ui-sheet.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), context);
 const { swipeVerdict } = context.BoardUI;
 

@@ -110,7 +110,7 @@ const DIMS = `document.querySelector('dialog[data-under]').style.filter.startsWi
 test('on a phone, a sheet opened from settings stacks on it: dims it, settings a peek strip, Escape back to settings', { skip: !chromeInstalled }, async () => {
   const page = await load(390);
   try {
-    for (const [button, top] of [['#toBranch', 'branchSheet'], ['#toChoose', 'sheet choose-sheet'], ['#toKey', 'linearKeyModal']]) {
+    for (const [button, top] of [['#toBranch', 'branchSheet'], ['#toChoose', 'sheet choose-sheet keyboard-sheet'], ['#toKey', 'linearKeyModal']]) {
       await page.tap(button);
       assert.deepEqual(await page.state(), [{ id: 'settings', over: false, under: true }, { id: top, over: true, under: false }], top);
       assert.equal(await page.run(DIMS), true, `${top} dims settings`);
@@ -123,7 +123,7 @@ test('on a phone, a sheet opened from settings stacks on it: dims it, settings a
 test('on a desktop, a sheet opened from the centred settings opens over it and leaves it open', { skip: !chromeInstalled }, async () => {
   const page = await load(1280);
   try {
-    for (const [button, top] of [['#toBranch', 'branchSheet'], ['#toChoose', 'sheet choose-sheet'], ['#toKey', 'linearKeyModal']]) {
+    for (const [button, top] of [['#toBranch', 'branchSheet'], ['#toChoose', 'sheet choose-sheet keyboard-sheet'], ['#toKey', 'linearKeyModal']]) {
       await page.tap(button);
       assert.deepEqual(await page.state(), [{ id: 'settings', over: false, under: true }, { id: top, over: true, under: false }], `${top}: settings a peek strip`);
       assert.equal(await page.run(DIMS), true, `${top} dims settings`);
