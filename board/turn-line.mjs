@@ -3,27 +3,30 @@
 // a `turn` command (turn.mjs) each hold the one turn while they run (holdingTurn), and so does the hub's restart for new
 // code, until the hub ends (../hub/auto-restarts.mjs restartInLine). Each entry is a file in
 // ~/.claude/kickflip/landtest.queue while it waits and in landtest.running while it runs, named
-// <asked ms>-<count>-<pid>, so one whose process is gone counts for nothing. land-queue.mjs queuedAsks orders the line.
+// <asked ms>-<count>-<pid>. It names a hold (shared/hold.mjs), which its process has, and the keeper of what it runs
+// too, so the system says whether it is alive, and one that isn't counts for nothing. land-queue.mjs queuedAsks orders the line.
 // An entry reads the line and takes the turn under one lock (landtest.lock), so two at its head can't both take it.
 // A run beside the line (now) is in landtest.running too, marked beside, and holds nothing back.
 import fs from 'node:fs';
 import path from 'node:path';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
-import { LINE, alive, kickflipDir, lineMoved, movedFile, queueDir, queuedAsks, readTicket, takeTurn, ticketName, ticketPid, untilGone, writeTicket } from './land-queue.mjs';
+import { LINE, kickflipDir, lineMoved, living, movedFile, queueDir, queuedAsks, readTicket, takeTurn, ticketName, ticketPid, untilGone, writeTicket } from './land-queue.mjs';
 import { pastLimitWaits } from './test-limits.mjs';
 import { samePath } from '../hub/boards.mjs';
 import { withFileLock } from '../hub/locks.mjs';
 import { audit, hubAudit } from '../shared/audit.mjs';
+import { withHold } from '../shared/hold.mjs';
 import { saying, spoken } from '../shared/refs.mjs';
 import { boardTitle, whose } from './task-ref.mjs';
 
 // What each kind of entry is, after "T-9's". A benchmark is the one kind a builder's own small test runs wait for too.
 const WORK = { land: 'tests', check: 'tests', test: 'tests', build: 'build', benchmark: 'benchmark', command: 'command' };
 export const BENCHMARK = 'benchmark';
-// asked orders an entry, a land's from when the land was asked for; queued is when it joined this line.
+// asked orders an entry, a land's from when the land was asked for; queued is when it joined this line. hold is what says
+// it is alive; an entry of an older kickflip has none, and may name its keeper's pid instead (land-queue.mjs living).
 // board is the title of the board at site.
-/** @typedef {{ticket?: string, id: string, card: string, kind: string, site: any, key: any, board?: string, asked: number, queued: number, started?: number, beside?: boolean, behind?: string[], near?: string[], tap?: boolean, place?: number, first?: any, now?: boolean, command?: string | null, dir?: string | null, leader?: {pid: number, at: number}, keeper?: number, stopped?: {by: string, why: string}}} Entry */
+/** @typedef {{ticket?: string, id: string, card: string, kind: string, site: any, key: any, board?: string, asked: number, queued: number, started?: number, beside?: boolean, behind?: string[], near?: string[], tap?: boolean, place?: number, first?: any, now?: boolean, command?: string | null, dir?: string | null, leader?: {pid: number, at: number}, hold?: string, keeper?: number, stopped?: {by: string, why: string}}} Entry */
 // An entry as the board at home says it, another board's task in it a stored ref (shared/refs.mjs Said), and as plain
 // words, where that task reads by its board's name; with no home, as outside every board, every task does.
 /** @param {Entry} entry @param {any} [home] */
@@ -47,8 +50,17 @@ const inside = new AsyncLocalStorage();
 const MARK = 'KICKFLIP_TURN';
 function turnNow() {
   const ticket = inside.getStore() ?? process.env[MARK];
-  return ticket && alive(ticketPid(ticket)) && fs.existsSync(path.join(runningDir(), path.basename(ticket))) ? ticket : null;
+  const entry = ticket ? readTicket(runningDir(), path.basename(ticket)) : {};
+  return entry.card && living(entry, ticketPid(ticket)) ? ticket : null;
 }
+/** @type {AsyncLocalStorage<import('../shared/hold.mjs').Hold>} */
+const holds = new AsyncLocalStorage();
+// entry(name) run with a hold of its own, the name its entry in the line gives.
+/** @template T @param {(name: string) => Promise<T>} entry */
+const onHold = (entry) => withHold((hold) => holds.run(hold, () => entry(hold.name)));
+// The open file of the hold of the entry this is called from, for the keeper of what it starts (kept.mjs) to hold on by,
+// or null outside one and once it has ended.
+export const holdFile = () => holds.getStore()?.fd ?? null;
 export const inTurn = () => turnNow() !== null;
 export const turnEnv = () => { const ticket = turnNow(); return ticket ? { [MARK]: ticket } : {}; };
 
@@ -62,16 +74,16 @@ function record(entry, how) {
     inputs: { id, card, kind, site, task: key, board, command, behind, beside, queued: iso(queued), started: started ? iso(started) : null, ended: iso(Date.now()) } });
 }
 
-// The runs now, the holder and any beside it. One whose process is gone is recorded and dropped as it is read, once its
-// command's keeper (kept.mjs), which is still stopping the command, is gone too. So read it under the lock (lineLocked)
-// but where a glance is enough (peek).
+// The runs now, the holder and any beside it. One that has ended without leaving, killed or crashed, is recorded and
+// dropped as it is read, once the keeper that is still stopping its command (kept.mjs) has ended too. So read it under
+// the lock (lineLocked) but where a glance is enough (peek).
 /** @returns {(Entry & {ticket: string})[]} */
 export function runningNow({ peek = false } = {}) {
   let names = [];
   try { names = fs.readdirSync(runningDir()).filter((t) => !t.endsWith('.tmp')).sort(); } catch {}
   return names.flatMap((ticket) => {
     const entry = readTicket(runningDir(), ticket);
-    if (alive(ticketPid(ticket)) || (entry.keeper && alive(entry.keeper))) return [{ ...entry, ticket }];
+    if (living(entry, ticketPid(ticket))) return [{ ...entry, ticket }];
     if (peek) return [];
     fs.rmSync(path.join(runningDir(), ticket), { force: true });
     if (entry.id) record(entry, 'its process died');
@@ -88,9 +100,8 @@ function noteNear(entry, running) {
   return entry.kind === BENCHMARK ? { near: running.map((e) => nameOf(e, entry.site)) } : {};
 }
 
-/** @typedef {{leads: (pid: number, keeper: number) => Promise<void>, facts: () => {near?: string[], stopped?: {by: string, why: string}}}} Turn
- *  a run's own entry: leads records the process that leads what it runs, which `turn stop` ends, and the keeper above it,
- *  which holds the turn until the command is stopped should this process be killed; facts reads what
+/** @typedef {{leads: (pid: number) => Promise<void>, facts: () => {near?: string[], stopped?: {by: string, why: string}}}} Turn
+ *  a run's own entry: leads records the process that leads what it runs, which `turn stop` ends; facts reads what
  *  was written on it since: what ran beside it, and who stopped it */
 
 // fn(turn) run holding the host's turn; inside a turn already, at once.
@@ -100,15 +111,19 @@ function noteNear(entry, running) {
 // right ahead, and its place in words as the board at site says it (shared/refs.mjs Said), again each time either
 // changes; onTurn once the wait is over. An entry whose
 // signal aborts leaves the line, throwing the signal's reason; one that has the turn keeps it until fn ends.
-/** @param {string} card @param {(turn: Turn) => any} fn
- *  @param {{onWait?: any, onTurn?: any, asked?: number, site?: any, key?: any, first?: any, check?: boolean, blocked?: boolean, kind?: string, tap?: boolean, now?: boolean, command?: string | null, dir?: string | null, signal?: AbortSignal}} [ask] */
-export async function holdingTurn(card, fn, { onWait, onTurn, asked = Date.now(), site = null, key = null, first = false, check = false, blocked = false, kind = check ? 'check' : 'land', tap = false, now = false, command = null, dir = null, signal } = {}) {
+/** @typedef {{onWait?: any, onTurn?: any, asked?: number, site?: any, key?: any, first?: any, check?: boolean, blocked?: boolean, kind?: string, tap?: boolean, now?: boolean, command?: string | null, dir?: string | null, signal?: AbortSignal}} Ask */
+/** @param {string} card @param {(turn: Turn) => any} fn @param {Ask} [ask] */
+export async function holdingTurn(card, fn, ask) {
   if (inTurn()) return fn({ leads: async () => {}, facts: () => ({}) });
+  return onHold((hold) => takingTurn(hold, card, fn, ask));
+}
+/** @param {string} hold the entry's @param {string} card @param {(turn: Turn) => any} fn @param {Ask} [ask] */
+async function takingTurn(hold, card, fn, { onWait, onTurn, asked = Date.now(), site = null, key = null, first = false, check = false, blocked = false, kind = check ? 'check' : 'land', tap = false, now = false, command = null, dir = null, signal } = {}) {
   const queue = queueDir(LINE);
   fs.mkdirSync(queue, { recursive: true });
   fs.mkdirSync(runningDir(), { recursive: true });
   const ticket = ticketName(asked);
-  const entry = { id: randomUUID().slice(0, 4), card, kind, site, key, ...titled(site), asked, queued: Date.now(), first, check, blocked, tap, now, command, dir };
+  const entry = { id: randomUUID().slice(0, 4), card, kind, site, key, ...titled(site), asked, queued: Date.now(), first, check, blocked, tap, now, command, dir, hold };
   writeTicket(queue, ticket, entry);
   lineMoved();
   let behind = null;
@@ -154,7 +169,7 @@ export async function holdingTurn(card, fn, { onWait, onTurn, asked = Date.now()
   const own = () => /** @type {Entry} */ (readTicket(runningDir(), ticket));
   try {
     return await inside.run(ticket, () => fn({
-      leads: (pid, keeper) => lineLocked(() => change({ ...own(), ticket }, { leader: { pid, at: Date.now() }, keeper })),
+      leads: (pid) => lineLocked(() => change({ ...own(), ticket }, { leader: { pid, at: Date.now() } })),
       facts: own,
     }));
   } finally {
@@ -177,13 +192,14 @@ export const heldTurn = (card, ask) => new Promise((resolve, reject) => {
 // fn run outside the line, for a change's own test files, once no benchmark holds the turn: a benchmark that starts
 // while they run is told so, as its numbers may be off. onWait(card, words) is told once of the wait.
 /** @param {string} card @param {() => any} fn @param {{onWait?: any, onTurn?: any, site?: any, key?: any, signal?: AbortSignal}} [ask] */
-export async function besideTheLine(card, fn, { onWait, onTurn, site = null, key = null, signal } = {}) {
-  if (inTurn()) return fn();
+export const besideTheLine = async (card, fn, ask) => (inTurn() ? fn() : onHold((hold) => runningBeside(hold, card, fn, ask)));
+/** @param {string} hold the entry's @param {string} card @param {() => any} fn @param {Parameters<typeof besideTheLine>[2]} [ask] */
+async function runningBeside(hold, card, fn, { onWait, onTurn, site = null, key = null, signal } = {}) {
   fs.mkdirSync(runningDir(), { recursive: true });
   const ticket = ticketName(Date.now());
   const claim = () => {
     const quiet = runningNow().find((e) => e.kind === BENCHMARK);
-    if (!quiet) writeTicket(runningDir(), ticket, { card, kind: 'test', site, key, ...titled(site), beside: true, started: Date.now() });
+    if (!quiet) writeTicket(runningDir(), ticket, { card, kind: 'test', site, key, ...titled(site), beside: true, started: Date.now(), hold });
     return quiet;
   };
   let said = false;

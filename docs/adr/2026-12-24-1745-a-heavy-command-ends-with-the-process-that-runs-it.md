@@ -2,6 +2,9 @@
 
 Status: accepted (lovek4d/kickflip#2017, owner 12/24)
 
+Amended by [the system says whether a run is alive](2026-12-25-0621-the-system-says-whether-a-run-is-alive.md): the keeper
+holds the line from its start, for test runs too, by an open file rather than its recorded pid.
+
 Amends:
 
 - [One heavy job runs at a time on the host](2026-12-24-0130-one-heavy-job-runs-at-a-time-on-the-host.md): a `turn`

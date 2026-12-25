@@ -11,7 +11,7 @@ import { orchestratorDid } from './domain.mjs';
 import { startKept } from './kept.mjs';
 import { isBumped, pidLines, startsBy } from './runs.mjs';
 import { lengthWords } from './test-limits.mjs';
-import { BENCHMARK, holderOf, holdingTurn, lineLocked, markStopped, nameOf, placeEntry, runningNow, sayEntry, startNow, turnEnv, waitingEntry, waitingNow } from './turn-line.mjs';
+import { BENCHMARK, holdFile, holderOf, holdingTurn, lineLocked, markStopped, nameOf, placeEntry, runningNow, sayEntry, startNow, turnEnv, waitingEntry, waitingNow } from './turn-line.mjs';
 import { STOPPED, watchWords } from './words-watch.mjs';
 import { hubAudit, readAudit } from '../shared/audit.mjs';
 import { saying, spoken } from '../shared/refs.mjs';
@@ -51,14 +51,14 @@ async function runCommand(argv, dir, turn, signal) {
   const unread = (why) => console.error(`stopping the command: ${why}`);
   const began = Date.now();
   // Detached, it is no terminal's foreground group, so it can't read one.
-  const { child, started, ended } = startKept(words, { cwd: dir, env: { ...process.env, ...turnEnv() }, stdio: [process.stdin.isTTY ? 'ignore' : 'inherit', 'inherit', 'inherit'], unread });
+  const { started, ended } = startKept(words, { cwd: dir, env: { ...process.env, ...turnEnv() }, stdio: [process.stdin.isTTY ? 'ignore' : 'inherit', 'inherit', 'inherit'], hold: holdFile(), unread });
   const interrupt = async () => { const pid = await started; try { if (pid) process.kill(-pid, 'SIGINT'); } catch { /* it has ended */ } };
   const stop = async () => { const pid = await started; if (pid) await stopAll([pid], { unread }); };
   process.on('SIGINT', interrupt);
   signal?.addEventListener('abort', stop);
   try {
     const pid = await started;
-    if (pid) await turn.leads(pid, child.pid);
+    if (pid) await turn.leads(pid);
     if (signal?.aborted) await stop();
     const { code, signal: by } = await ended.catch((e) => fail(`${words[0]} couldn't start: ${e.message}`));
     return { code: by ? 128 + os.constants.signals[by] : code, began, ended: Date.now() };

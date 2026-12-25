@@ -5,6 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { HOST_BUSY, affectedRun, checksRun, failingOnBase, nodeTests, onCheckout, passTests, testArgs, testConcurrency, testTurn, untilHostEases } from './test-runs.mjs';
+import { runningNow } from './turn-line.mjs';
 import { machineFile } from '../shared/machine-gate.mjs';
 import { ended, nodeWrites, until, written } from '../shared/test-helpers.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
@@ -656,8 +657,35 @@ test('holds', () => {
   starter.kill('SIGKILL');
   await ended(await pids);
 });
-// A process that runs tree's tests.
-const startedRun = (tree) => spawn(process.execPath, ['--input-type=module', '-e', `import { nodeTests } from ${JSON.stringify(new URL('./test-runs.mjs', import.meta.url).href)}; await nodeTests(${JSON.stringify(tree)});`], { stdio: 'ignore' });
+// A process that runs tree's tests, as run says.
+const startedRun = (tree, run = 'nodeTests(tree)') => spawn(process.execPath, ['--input-type=module', '-e', `import { nodeTests, testTurn } from ${JSON.stringify(new URL('./test-runs.mjs', import.meta.url).href)}; const tree = ${JSON.stringify(tree)}; await ${run};`], { stdio: 'ignore' });
+
+// [The system says whether a run is alive](../docs/adr/2026-12-25-0621-the-system-says-whether-a-run-is-alive.md)
+test("a killed land's, check's or own test run keeps its place in the line until its keeper has stopped it", async (t) => {
+  const dir = home(t);
+  for (const [name, ask] of Object.entries({ land: {}, check: { check: true }, own: { outside: true } })) {
+    const tree = path.join(dir, name);
+    fs.mkdirSync(tree);
+    const pidFile = path.join(dir, `${name}.pid`);
+    fs.writeFileSync(path.join(tree, 'holds.test.mjs'), `import test from 'node:test';
+test('holds', () => { ${nodeWrites(pidFile, 'process.pid')} setInterval(() => {}, 1 << 30); return new Promise(() => {}); });
+`);
+    const starter = startedRun(tree, `testTurn('T-1', () => nodeTests(tree), ${JSON.stringify(ask)})`);
+    t.after(() => { starter.kill('SIGKILL'); });
+    const file = Number(await written(pidFile));
+    const keeper = Number(execFileSync('ps', ['-A', '-o', 'pid=,ppid=,args='], { encoding: 'utf8' }).split('\n')
+      .map((row) => row.trim().split(/\s+/)).find(([, ppid, ...args]) => Number(ppid) === starter.pid && args.some((a) => a.endsWith('keeper.mjs')))[0]);
+    // Frozen, the keeper stops nothing until it goes on.
+    process.kill(keeper, 'SIGSTOP');
+    t.after(() => { try { process.kill(keeper, 'SIGCONT'); } catch { /* it has ended */ } });
+    starter.kill('SIGKILL');
+    await ended([starter.pid]);
+    assert.deepEqual([runningNow().map((e) => e.card), alive(file)], [['T-1'], true], name);
+    process.kill(keeper, 'SIGCONT');
+    await ended([keeper, file]);
+    assert.deepEqual(runningNow(), [], name);
+  }
+});
 
 // [A heavy command ends with the process that runs it](../docs/adr/2026-12-24-1745-a-heavy-command-ends-with-the-process-that-runs-it.md)
 // The file blocks its event loop, so it can't end itself, and what it starts isn't node, so it checks nothing: only the

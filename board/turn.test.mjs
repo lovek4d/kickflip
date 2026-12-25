@@ -199,7 +199,33 @@ test("Ctrl-C reaches the command as itself, and the turn waits for its answer", 
   await ended(pids);
 });
 
-test('the entry of a killed turn holds the line while its keeper still stops the command', async (t) => {
+// [The system says whether a run is alive](../docs/adr/2026-12-25-0621-the-system-says-whether-a-run-is-alive.md)
+test('a killed turn holds the line until its keeper has stopped the command, and a command that outlives both holds nothing', async (t) => {
+  onHome(t);
+  const run = turn(t, ['--', `${holds('kept')}; wait`]);
+  const pids = await pidsIn('kept');
+  const keeper = pids[2];
+  // Frozen, the keeper stops nothing until it goes on.
+  process.kill(keeper, 'SIGSTOP');
+  run.child.kill('SIGKILL');
+  await ended([run.child.pid]);
+  assert.deepEqual([runningNow().length, pidAlive(pids[0])], [1, true]);
+  process.kill(keeper, 'SIGCONT');
+  await ended(pids);
+  assert.deepEqual(runningNow(), []);
+
+  const both = turn(t, ['--', `${holds('unkept')}; wait`]);
+  const left = await pidsIn('unkept');
+  t.after(() => { for (const pid of left) { try { process.kill(pid, 'SIGKILL'); } catch { /* it has ended */ } } });
+  // The turn frozen first, it can't stop the command as its keeper ends.
+  both.child.kill('SIGSTOP');
+  process.kill(left[2], 'SIGKILL');
+  both.child.kill('SIGKILL');
+  await ended([both.child.pid, left[2]]);
+  assert.deepEqual([runningNow(), pidAlive(left[0])], [[], true]);
+});
+
+test("an older kickflip's entry, which names no hold, goes by its process's pid and its keeper's", async (t) => {
   onHome(t);
   const gone = spawn(process.execPath, ['-e', ''], { stdio: 'ignore' });
   await once(gone, 'exit');
@@ -225,7 +251,7 @@ test("a stop names a land's, a check's and a build's own stop and ends nothing, 
   }
   const over = gate();
   const led = gate();
-  const run = holdingTurn('T-1', async (own) => { await own.leads(process.pid, process.pid); led.resolve(); await over.promise; }, { kind: 'command' });
+  const run = holdingTurn('T-1', async (own) => { await own.leads(process.pid); led.resolve(); await over.promise; }, { kind: 'command' });
   await led.promise;
   // The process that has the pid now started a day after the command did.
   const later = new Date(Date.now() + 86_400_000).toUTCString().replace(',', '').replace(/^(\w+) (\d+) (\w+) (\d+) ([\d:]+) GMT$/, '$1 $3 $2 $5 $4');

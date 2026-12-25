@@ -5,13 +5,14 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { startKept } from './kept.mjs';
+import { isHeld, takeHold } from '../shared/hold.mjs';
 import { pidAlive } from '../shared/process-tree.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 import { ended, shWrites, written } from '../shared/test-helpers.mjs';
 
 const unread = (why) => assert.fail(why);
 const dir = tempDir('kept-');
-const kept = (script, more = {}) => startKept(['/bin/sh', '-c', script], { cwd: dir, env: process.env, stdio: ['ignore', 'pipe', 'inherit'], unread, ...more });
+const kept = (script, more = {}) => startKept(['/bin/sh', '-c', script], { cwd: dir, env: process.env, stdio: ['ignore', 'pipe', 'inherit'], hold: null, unread, ...more });
 const pidsIn = async (name) => (await written(path.join(dir, name))).trim().split(' ').map(Number);
 
 test('a command has its own output, environment and exit code or signal, and leaves no keeper', async () => {
@@ -25,7 +26,7 @@ test('a command has its own output, environment and exit code or signal, and lea
 });
 
 test("a command that can't start says why, and has no pid", async () => {
-  const run = startKept(['/no/such/command'], { cwd: dir, env: process.env, stdio: ['ignore', 'pipe', 'inherit'], unread });
+  const run = startKept(['/no/such/command'], { cwd: dir, env: process.env, stdio: ['ignore', 'pipe', 'inherit'], hold: null, unread });
   assert.equal(await run.started, null);
   await assert.rejects(run.ended, /ENOENT/);
 });
@@ -38,14 +39,25 @@ test('a keeper whose pipe closes before its command is up, or as it starts, ends
   await once(untold, 'exit');
   const told = keeper();
   // Its own exit waits for its command's, so it proves the command is gone.
-  pipeOf(told).end(`${JSON.stringify({ argv: ['/bin/sleep', '600'], cwd: dir, env: {}, grace: 0 })}\n`);
+  const words = `${JSON.stringify({ argv: ['/bin/sleep', '600'], cwd: dir, env: {}, grace: 0 })}\n`;
+  pipeOf(told).end(words);
   await once(told, 'exit');
+  // Its starter is gone whole before it says the command's pid, so that write fails.
+  const unheard = keeper();
+  pipeOf(unheard).write(words, () => pipeOf(unheard).destroy());
+  assert.deepEqual(await once(unheard, 'exit'), [0, null], 'it stops its command and ends as ever');
 });
 
-test('the command never gets the pipe, so what it leaves behind holds nothing of its starter', async () => {
-  const run = kept('if { true >&3; } 2>/dev/null; then echo open; else echo closed; fi');
+test('the command never gets the pipe or the hold, so what it leaves behind holds nothing of its starter', async (t) => {
+  const home = process.env.HOME;
+  process.env.HOME = dir;
+  t.after(() => { process.env.HOME = home; });
+  const hold = takeHold();
+  const run = kept('for fd in 3 4 5; do if { true >&$fd; } 2>/dev/null; then echo open; else echo closed; fi; done | tr "\\n" " "', { hold: hold.fd });
   const [[out]] = await Promise.all([once(run.child.stdout, 'data'), run.ended]);
-  assert.equal(String(out), 'closed\n');
+  assert.equal(String(out), 'closed closed closed ');
+  hold.letGo();
+  assert.equal(isHeld(hold.name), false);
 });
 
 test('a command whose keeper is killed is stopped by its starter', async () => {

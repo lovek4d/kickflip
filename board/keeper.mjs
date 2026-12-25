@@ -4,7 +4,8 @@
 // pid, and answers in lines: {pid} once it runs or {error} when it can't, {unread} when the process table can't be read
 // as it is stopped, and {code, signal} once it has ended and nothing it started is left.
 // The kernel closes the pipe however the starter ends, a kill or a crash included. The keeper then stops everything the
-// command started (shared/process-tree.mjs) and exits. The command never gets the pipe.
+// command started (shared/process-tree.mjs) and exits. fd 4, when it is given one, is the open file of its starter's hold
+// (shared/hold.mjs), which it keeps by being alive, so the host's line waits for it. The command gets neither.
 import net from 'node:net';
 import readline from 'node:readline';
 import { spawn } from 'node:child_process';
@@ -21,7 +22,8 @@ for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => {
 /** @type {() => any} */
 let gone = () => process.exit();
 starter.once('close', () => gone());
-readline.createInterface({ input: starter }).once('line', (line) => {
+// readline passes its input's errors on as its own, which would end the keeper before it had stopped the command.
+readline.createInterface({ input: starter }).on('error', () => {}).once('line', (line) => {
   const { argv: [cmd, ...args], cwd, env, grace } = JSON.parse(line);
   const command = spawn(cmd, args, { cwd, env, detached: true, stdio: 'inherit' });
   let stopping;

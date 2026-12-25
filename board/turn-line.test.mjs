@@ -4,9 +4,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { moveQueuedLand } from './land-queue.mjs';
+import { holdingLandLock, landLock, moveQueuedLand, queuedAsks } from './land-queue.mjs';
 import { LONG_WAIT_MS, besideTheLine, cardsInLine, heldTurn, holdingTurn, inTurn, lineLocked, lineWaits, nameOf, placeEntry, placeWords, runningNow, startNow, turnEnv, waitingNow } from './turn-line.mjs';
 import { hubAudit, readAudit } from '../shared/audit.mjs';
+import { takeHold } from '../shared/hold.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
 function home(t) {
@@ -135,6 +136,25 @@ test('a holder whose process is gone frees the turn, and the record says so', as
   fs.writeFileSync(path.join(dir, `000000000000001-000000-${2 ** 22 + 1}`), JSON.stringify({ id: 'dead', card: 'T-9', kind: 'command', queued: 1, started: 2 }));
   assert.equal(await holdingTurn('T-1', async () => 'ran'), 'ran');
   assert.deepEqual(readAudit(hubAudit()).map((e) => [e.inputs.id === 'dead', e.result]), [[true, 'its process died'], [false, 'ran']]);
+});
+
+// [The system says whether a run is alive](../docs/adr/2026-12-25-0621-the-system-says-whether-a-run-is-alive.md)
+test("an entry and a queued ask whose hold is over count for nothing, though a process has their pid", async (t) => {
+  const kick = path.join(home(t), '.claude', 'kickflip');
+  const over = takeHold();
+  over.letGo();
+  const live = takeHold();
+  const entry = (hold) => ({ id: hold, card: 'T-9', kind: 'command', queued: 1, started: 2, hold });
+  for (const dir of ['landtest.running', 'landtest.queue', 'land.queue']) {
+    fs.mkdirSync(path.join(kick, dir), { recursive: true });
+    fs.writeFileSync(path.join(kick, dir, `000000000000001-000000-${process.pid}`), JSON.stringify(entry(over.name)));
+    fs.writeFileSync(path.join(kick, dir, `000000000000002-000000-${2 ** 22 + 1}`), JSON.stringify(entry(live.name)));
+  }
+  assert.deepEqual([runningNow({ peek: true }), waitingNow(), queuedAsks('land')].map((of) => of.map((e) => e.hold)), [[live.name], [live.name], [live.name]]);
+  fs.writeFileSync(path.join(kick, 'land.lock'), JSON.stringify({ card: 'T-9', pid: process.pid, hold: over.name, at: 'x' }));
+  assert.equal(landLock(), null);
+  live.letGo();
+  assert.equal(await holdingTurn('T-1', () => holdingLandLock('T-1', async () => 'landed')), 'landed');
 });
 
 test("a change's own test files run beside a land and wait only for a benchmark, which is told of the ones it meets", async (t) => {

@@ -15,7 +15,7 @@ import { sweepOrphanChromes } from '../shared/chrome.mjs';
 import { stopAll } from '../shared/process-tree.mjs';
 import { deadRunDirs, hostTmpEnv, isDeadRunDir, makeRunDir } from '../shared/run-dir.mjs';
 import { readMachineState } from '../shared/machine-gate.mjs';
-import { besideTheLine, holdingTurn, turnEnv } from './turn-line.mjs';
+import { besideTheLine, holdFile, holdingTurn, turnEnv } from './turn-line.mjs';
 import { saying, spoken } from '../shared/refs.mjs';
 import { testSuiteArgv } from './background.mjs';
 import { buildScriptError, scriptFileOf, scriptHomeOf } from './build-script.mjs';
@@ -167,7 +167,7 @@ const minutes = (seconds) => `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
 function startRun(argv, { cwd, env, watch, running, times = () => ({}) }) {
   const wrapped = testSuiteArgv(argv, { normal: readTestsNormalPriority(), atLaunchPriority: process.env.KICKFLIP_TEST_AT_LAUNCH_PRIORITY === '1' });
   const unread = (why) => console.error(`ending a test run: ${why}`);
-  const { child, started, ended } = startKept(wrapped, { cwd, env: { ...env, ...turnEnv() }, stdio: ['pipe', 'pipe', 'pipe'], grace: 0, unread });
+  const { child, started, ended } = startKept(wrapped, { cwd, env: { ...env, ...turnEnv() }, stdio: ['pipe', 'pipe', 'pipe'], hold: holdFile(), grace: 0, unread });
   /** @type {{pid: number | null, stdout: string, stderr: string, both: string, left: string[] | null, closed?: Promise<{status: number, signal: string}>}} */
   const run = { pid: null, stdout: '', stderr: '', both: '', left: null };
   started.then((pid) => { run.pid = pid; });

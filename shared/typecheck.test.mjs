@@ -73,7 +73,6 @@ const CEILINGS = {
   'board/in-page-confirm.test.mjs': 1,
   'board/item-ask.test.mjs': 3,
   'board/item-links.test.mjs': 3,
-  'board/land-queue.mjs': 2,
   'board/land-queue.test.mjs': 1,
   'board/manual-clock.mjs': 1,
   'board/migration-ledger.test.mjs': 3,

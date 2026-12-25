@@ -1,6 +1,6 @@
 // The host's land queue and locks, which lands (land.mjs landInTurn), stops and bumps (stop.mjs) and the hub read and move.
 // One land at a time on the host: ~/.claude/kickflip/land.lock
-// {card, pid, at} names the card landing. A land that finds it held waits its turn across every process, in a file per
+// {card, pid, hold, at} names the card landing. A land that finds it held waits its turn across every process, in a file per
 // ask in ~/.claude/kickflip/land.queue, named <asked ms>-<count>-<pid> and holding {card, site, key, first}, calling
 // onWait(card) with the card it waits for. The queue goes in the hub's turns (queuedAsks): bumped (first) ahead, then
 // the boards in turn, each group and each board's first in first out by asked, when the land was asked for, so a land
@@ -8,19 +8,24 @@
 // (docs/adr/2026-11-05-1809-the-orchestrator-stops-the-boards-own-runs.md,
 // docs/adr/2026-11-19-0242-a-bump-goes-first-in-every-queue.md). A bump never stops the land holding the
 // lock. A waiter wakes when its own ask is moved, the queue's turn moves, or the one file it waits on goes: the lock,
-// or the nearest ask ahead of it. A lock or ask whose process is gone is taken over, found by a slow recheck since a process that dies removes
-// neither.
+// or the nearest ask ahead of it. Each names a hold of its process's (shared/hold.mjs), by which the system says whether
+// it is alive (living). One that isn't is taken over, found by a slow recheck since a process that dies removes neither.
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { inTurns, turnAfter } from '../shared/turns.mjs';
 import { samePath } from '../hub/boards.mjs';
 import { withFileLockSync } from '../hub/locks.mjs';
+import { isHeld, withHold } from '../shared/hold.mjs';
 import { spoken } from '../shared/refs.mjs';
 import { boardTitle, whose } from './task-ref.mjs';
 
 export const kickflipDir = () => path.join(os.homedir(), '.claude', 'kickflip');
 export const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+// Whether the run of an ask, an entry of the line or the land lock is alive: its hold is held, by its process or by the
+// keeper still stopping its command. One an older kickflip wrote names no hold and goes by its pids.
+/** @param {{hold?: string, keeper?: number}} of @param {number} pid */
+export const living = ({ hold, keeper }, pid) => (hold ? isHeld(hold) : alive(pid) || Boolean(keeper && alive(keeper)));
 const RECHECK_MS = 5000;
 // Resolves once any of files is changed, removed or replaced, once signal aborts, or after recheck ms; at once if one is
 // already gone. On macOS a
@@ -73,8 +78,11 @@ export function queuedAsks(name) {
   const queue = queueDir(name);
   let tickets = [];
   try { tickets = fs.readdirSync(queue).filter((t) => !t.endsWith('.tmp')).sort(); } catch {}
-  for (const t of tickets) if (!alive(ticketPid(t))) fs.rmSync(path.join(queue, t), { force: true });
-  const live = tickets.filter((t) => alive(ticketPid(t))).map((ticket) => ({ ticket, ...readTicket(queue, ticket) }));
+  const live = tickets.map((ticket) => ({ ticket, ...readTicket(queue, ticket) })).filter((ask) => {
+    const lives = living(ask, ticketPid(ask.ticket));
+    if (!lives) fs.rmSync(path.join(queue, ask.ticket), { force: true });
+    return lives;
+  });
   const last = lastTurn(name);
   const taps = live.filter((ask) => ask.tap);
   const byHand = live.filter((ask) => !ask.tap && placed(ask)).sort((a, b) => a.place - b.place);
@@ -106,12 +114,13 @@ let asks = 0;
 export const ticketName = (asked) => `${String(asked).padStart(15, '0')}-${String(asks++).padStart(6, '0')}-${process.pid}`;
 // The lock named name (<name>.lock, queue in <name>.queue) held while fn runs; onWait(who) names who it waits for, as the
 // board at site says it (task-ref.mjs whose). site and key name the board card the ask is for, and first whether it is bumped, so a bump can move it.
-async function holdingQueuedLock(name, card, fn, { onWait, onTurn, asked = Date.now(), site = null, key = null, first = false } = {}) {
+const holdingQueuedLock = (name, card, fn, opts = {}) => withHold(async (hold) => {
+  const { onWait, onTurn, asked = Date.now(), site = null, key = null, first = false } = opts;
   const file = path.join(kickflipDir(), `${name}.lock`);
   const queue = queueDir(name);
   fs.mkdirSync(queue, { recursive: true });
   const ticket = ticketName(asked);
-  const own = { card, site, key, ...(site ? { board: boardTitle(site) } : {}) };
+  const own = { card, site, key, ...(site ? { board: boardTitle(site) } : {}), hold: hold.name };
   writeTicket(queue, ticket, { ...own, first });
   turnKept(name);
   let waitingFor = null;
@@ -126,7 +135,7 @@ async function holdingQueuedLock(name, card, fn, { onWait, onTurn, asked = Date.
         catch (e) {
           if (e.code !== 'EEXIST') throw e;
           try { held = JSON.parse(fs.readFileSync(file, 'utf8')); } catch {}
-          if (!(Number.isInteger(held?.pid) && alive(held.pid))) { fs.rmSync(file, { force: true }); continue; }
+          if (!lockLives(held)) { fs.rmSync(file, { force: true }); continue; }
         }
       }
       const who = held ? whose(held, site) : ahead.length ? `the ${name} ahead` : null;
@@ -139,9 +148,9 @@ async function holdingQueuedLock(name, card, fn, { onWait, onTurn, asked = Date.
     if (waitingFor) await onTurn?.();
   }
   try { return await fn(); } finally {
-    try { if (JSON.parse(fs.readFileSync(file, 'utf8')).pid === process.pid) fs.rmSync(file, { force: true }); } catch {}
+    try { if (JSON.parse(fs.readFileSync(file, 'utf8')).hold === hold.name) fs.rmSync(file, { force: true }); } catch {}
   }
-}
+});
 export const holdingLandLock = (card, fn, opts) => holdingQueuedLock('land', card, fn, opts);
 
 // A bump of the card key on the board at site moves its queued lands and everything of it waiting in the host's line:
@@ -170,11 +179,11 @@ export function landQueue() {
 
 // The live land lock {card, pid, at}, or null.
 export function landLock() {
-  try {
-    const held = JSON.parse(fs.readFileSync(path.join(kickflipDir(), 'land.lock'), 'utf8'));
-    return Number.isInteger(held?.pid) && alive(held.pid) ? held : null;
-  } catch { return null; }
+  let held = null;
+  try { held = JSON.parse(fs.readFileSync(path.join(kickflipDir(), 'land.lock'), 'utf8')); } catch {}
+  return lockLives(held) ? held : null;
 }
+const lockLives = (held) => Number.isInteger(held?.pid) && living(held, held.pid);
 
 // After a stop: the queued land asks whose process was one of pids leave, so none reads as waiting.
 export function clearStoppedAsks(pids) {
