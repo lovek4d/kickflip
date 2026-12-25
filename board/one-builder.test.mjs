@@ -6,6 +6,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { untilTestEnds } from '../shared/test-helpers.mjs';
 import { startBoard } from '../shared/start-board.mjs';
+import { launchAgent } from './agents.mjs';
 import { hasBuilder } from './headless.mjs';
 import { reviveBuilders } from './runs.mjs';
 
@@ -29,7 +30,9 @@ test('a tracked builder whose process runs is never relaunched, whatever ps says
   assert.deepEqual(next, tracked);
 });
 
-// A board whose Todo card the pull starts, its builders fake claudes that name a session at once and stay up.
+// A board whose Todo card the pull starts, its builders fake claudes that name a session and stay up. A launch waits
+// for that name however long it takes, so the launches are counted only once each is logged, even on a busy host
+// (docs/adr/2026-11-13-2234-a-limit-a-person-sees-stays-and-its-test-passes-the-runner.md).
 async function pullingBoard(t) {
   const repo = path.join(home, 'repo');
   fs.mkdirSync(repo);
@@ -50,7 +53,7 @@ async function pullingBoard(t) {
   fs.writeFileSync(claude, `#!/usr/bin/env node\nrequire('fs').appendFileSync(${JSON.stringify(log)}, 'x\\n');\nconsole.log(JSON.stringify({ type: 'system', subtype: 'init', session_id: 'sess-' + process.pid }));\n${untilTestEnds()};\n`);
   fs.chmodSync(claude, 0o755);
   process.env.KICKFLIP_CLAUDE = claude;
-  const board = await startBoard(t, { site });
+  const board = await startBoard(t, { site, launch: (args) => launchAgent({ ...args, sessionWait: Infinity }) });
   await board.settled();
   const launches = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).length : 0);
   const pass = async () => { board.changed(wave); await board.settled(); };

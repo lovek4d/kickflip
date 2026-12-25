@@ -7,6 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { eventLog, eventLogText, until, untilTestEnds } from '../shared/test-helpers.mjs';
 import { startBoard } from '../shared/start-board.mjs';
+import { launchAgent } from './agents.mjs';
 
 // docs/adr/2026-11-13-2210-the-board-server-starts-in-process-and-tests-await-settled.md
 // Each test runs the board server in this process (startBoard) on a clock it sets: Date is frozen at clock.at, since
@@ -37,11 +38,14 @@ function scratch(t, name, at, env = {}) {
 
 // The server for siteDir, and the way a test restarts it on the same files: stop() closes it, start() runs it again.
 // minute() runs the minute's checks and awaits every pass they started; changed(...files) tells the server of each
-// write as a store write does and awaits the passes it started.
+// write as a store write does and awaits the passes it started. A launch waits for its agent to name its session
+// however long that takes, so settled() answers only once a fake agent has logged its launch, even on a busy host
+// (docs/adr/2026-11-13-2234-a-limit-a-person-sees-stays-and-its-test-passes-the-runner.md).
 function server(t, siteDir, options = {}) {
   const run = { b: null };
+  const launch = (args) => launchAgent({ ...args, sessionWait: Infinity });
   return {
-    start: async () => { run.b = await startBoard(t, { site: siteDir, ...options }); await run.b.settled(); },
+    start: async () => { run.b = await startBoard(t, { site: siteDir, launch, ...options }); await run.b.settled(); },
     stop: () => run.b.close(),
     minute: async () => { run.b.minute(); await run.b.settled(); },
     changed: async (...files) => { for (const file of files) run.b.changed(file); await run.b.settled(); },
@@ -50,8 +54,8 @@ function server(t, siteDir, options = {}) {
 }
 
 // The board at siteDir as the hub's manifest under HOME records it, building from a git repo of its own, and a fake
-// claude that logs the card and kind of each agent the server launches and names its session at once, as claude's init
-// event does, so no launch waits out the adapter's wait for a session (board/agents.mjs)
+// claude that logs the card and kind of each agent the server launches, then names its session, as claude's init
+// event does, which ends the launch's wait (server() above)
 // (docs/adr/2026-11-04-2130-the-hub-launches-every-agent-from-the-card.md). → {claude, launched(kinds)}: the cards
 // launched with any of kinds, each once, first launch first.
 // stays keeps each launched agent running until the test ends, as a planner does until its own done: the board closes the
