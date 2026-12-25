@@ -66,7 +66,7 @@ function overlapLines({ pr, overlap, cite, readAt }) {
   const named = (t) => `${t.key}${cite(t.key) ? ` (${cite(t.key)})` : ''} "${t.title}"`;
   const lines = [`PR #${pr.number} "${pr.title}" by ${pr.author}, read at ${readAt}: pass that to review post --read-at`];
   lines.push('Overlap with this board\'s work (lead the review with it):');
-  if (!overlap.live.length && !overlap.landed.length) lines.push('- no overlap: no open task\'s worktree and no task landed since the PR branched changes its files');
+  if (!overlap.live.length && !overlap.landed.length) lines.push('- no overlap: no active task\'s worktree and no task landed since the PR branched changes its files');
   for (const t of overlap.live) lines.push(`- open, ${t.lane}: ${named(t)} also changes ${t.shared.join(', ')}; expect a conflict at whichever lands second`);
   for (const t of overlap.landed) lines.push(`- landed since the PR branched (${t.commits.map((c) => c.slice(0, 7)).join(', ')}): ${named(t)} changed ${t.shared.join(', ')}; check the PR builds on it and doesn't undo it`);
   if (overlap.decisions.length) {

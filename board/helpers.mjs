@@ -22,7 +22,7 @@ export async function requestHelper(site, key, { name, task, writes, model }) {
   const job = text(task, '--task');
   if (model !== undefined && !['opus', 'sonnet'].includes(model)) fail('--model takes opus or sonnet');
   refuseUnforced(model);
-  if ((await shownCard(site, key)).lane === 'done') fail(`${await cardName(site, key)} is Done; a helper needs an open task`);
+  if ((await shownCard(site, key)).lane === 'done') fail(`${await cardName(site, key)} is Done; a helper needs an active task`);
   const file = await builderFile(site, key, undefined, agent);
   if (writes && !(await cardWorktree(site, key))) fail(`a helper that writes branches from ${key}'s worktree, and the task has none; start its build first, or drop --writes`);
   await editRecord(file, (record) => {

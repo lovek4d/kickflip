@@ -8,7 +8,7 @@ import { sureRead } from '../shared/sure-read.mjs';
 
 // The open cards on the board at dir that carry a ticket: {file, id, key, ticket, url}, url its issue's (ticketBadge).
 // Refused while a file of that board can't be read: its open cards would read as none, and the ticket as nobody else's.
-const openTicketCards = (dir) => sureRead("which open tasks share the ticket isn't known", async () => {
+const openTicketCards = (dir) => sureRead("which active tasks share the ticket isn't known", async () => {
   const source = storedTickets((await boardConfig(dir)).tickets);
   const built = await builtCards(dir);
   const out = [];

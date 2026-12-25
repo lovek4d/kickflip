@@ -66,7 +66,7 @@ export function routingBoards(manifest = readManifest()) {
 
 // The boards as text, for the router's prompt and for a session choosing its own board (kickflip handoff with no objective).
 export function boardsListing(boards) {
-  return boards.map((b) => `/${b.route} · ${b.title}\nDescription: ${b.description || 'none'}\nRecent open tasks:${b.recent.length ? b.recent.map((t) => `\n- ${t}`).join('') : ' none'}`).join('\n\n');
+  return boards.map((b) => `/${b.route} · ${b.title}\nDescription: ${b.description || 'none'}\nRecent active tasks:${b.recent.length ? b.recent.map((t) => `\n- ${t}`).join('') : ' none'}`).join('\n\n');
 }
 
 export function routePrompt(text, boards) {

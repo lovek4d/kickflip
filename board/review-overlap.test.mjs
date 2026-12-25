@@ -119,7 +119,7 @@ test('review overlap prints the PR against open worktrees and tasks landed since
   writePRFiles(dir, 7, [{ filename: 'z.txt' }]);
   writeIssueComments(dir, 7, [{ user: { login: 'vercel[bot]', type: 'Bot' }, created_at: '2026-11-24T09:10:00Z', body: 'Deployed.', html_url: 'https://github.com/o/r/pull/7#c2' }]);
   const none = await boardWith(['--site', 'audit', 'review', 'overlap', '7'], env);
-  assert.match(none.out, /\n- no overlap: no open task's worktree and no task landed since the PR branched changes its files\nAlready said on the PR \(repeat none of it\):\n/);
+  assert.match(none.out, /\n- no overlap: no active task's worktree and no task landed since the PR branched changes its files\nAlready said on the PR \(repeat none of it\):\n/);
   assert.match(none.out, /- vercel\[bot\] \(bot\), comment, 2026-11-24T09:10:00Z: https:\/\/github\.com\/o\/r\/pull\/7#c2\n/);
   assert.match(none.out, stepsLast(/Line-level review: due, as no automated reviewer has reviewed this PR/), "a deploy bot's comment alone isn't a reviewer");
   assert.match((await boardWith(['--site', 'audit', 'review', 'overlap', 'seven'], env)).err, /review overlap takes the PR's link, owner\/repo#n or its number, not "seven"/);

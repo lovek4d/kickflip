@@ -50,7 +50,7 @@ test('the board listing a session reads is the one inside the router prompt', as
     board('hub', { description: '', items: [], title: 'Hub' }),
   ));
   const listing = boardsListing(boards);
-  assert.match(listing, /^\/shop · Paddock\nDescription: The paddock shop\nRecent open tasks:\n- Fix the basket\n\n\/hub · Hub\nDescription: none\nRecent open tasks: none$/);
+  assert.match(listing, /^\/shop · Paddock\nDescription: The paddock shop\nRecent active tasks:\n- Fix the basket\n\n\/hub · Hub\nDescription: none\nRecent active tasks: none$/);
   assert.ok(routePrompt('anything', boards).includes(listing));
 });
 
@@ -59,8 +59,8 @@ test('the prompt names every board with its description and recent titles, and t
     { route: 'shop', title: 'Paddock', description: 'The paddock shop', recent: ['Fix the basket'] },
     { route: 'hub', title: 'Hub', description: '', recent: [] },
   ]);
-  assert.match(prompt, /\/shop · Paddock\nDescription: The paddock shop\nRecent open tasks:\n- Fix the basket/);
-  assert.match(prompt, /\/hub · Hub\nDescription: none\nRecent open tasks: none/);
+  assert.match(prompt, /\/shop · Paddock\nDescription: The paddock shop\nRecent active tasks:\n- Fix the basket/);
+  assert.match(prompt, /\/hub · Hub\nDescription: none\nRecent active tasks: none/);
   assert.match(prompt, /the checkout 500s/);
 });
 

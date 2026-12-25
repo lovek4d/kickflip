@@ -99,7 +99,7 @@ const FLAGS = {
   'clear-install': on('drop its install', { said: () => 'install cleared' }),
   size: value('small or large; "" clears it', { value: 'small|large', said: (f) => `size ${f.size}`, more: "builder pick reads it while the hub's Claude model is Auto: a small task gets Claude Sonnet, any other Opus." }),
   model: value('opus or sonnet; "" clears it', { value: 'opus|sonnet', said: (f) => `model ${f.model}`, more: 'It wins over --size.' }),
-  ticket: value("links a ticket in the board's source", { value: '<id>', said: (f) => `ticket ${f.ticket}`, more: "The key stays. A ticket is one open task's, so one another open task holds is refused." }),
+  ticket: value("links a ticket in the board's source", { value: '<id>', said: (f) => `ticket ${f.ticket}`, more: "The key stays. A ticket is one active task's, so one another active task holds is refused." }),
   'new-ticket': on('make a ticket from its title and notes', { said: () => 'ticket made', more: 'On a task sharing its ticket it gives it one of its own, part of the shared one.' }),
   'owner-step': value(`a step only the owner can do once it lands, ${LINE_WORDS}; "" takes it off`, {
     value: '"<step>"', said: (f) => `owner step ${f['owner-step'].trim()}`,

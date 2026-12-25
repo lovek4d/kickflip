@@ -92,7 +92,7 @@ export const ITEM_COMMANDS = {
   },
   // docs/adr/2026-12-05-0040-the-board-cli-is-one-allowed-command.md
   'item split': {
-    says: 'Splits a task in one call: files each slice as a split of it, and each open task waiting on it moves to wait on them. Auto start on, the slices are staged; off, each offers Start. Close on, the task closes as Done; off, it stays open and offers Done. Prints "<file>/<id> split into <keys>", then which.',
+    says: 'Splits a task in one call: files each slice as a split of it, and each active task waiting on it moves to wait on them. Auto start on, the slices are staged; off, each offers Start. Close on, the task closes as Done; off, it stays open and offers Done. Prints "<file>/<id> split into <keys>", then which.',
     more: 'Each slice is filed as item add with --title, --notes-from, --parent and --split would. A task left open goes back to discussing, so nothing builds it, and the last line gives the reply to post there. One the Close switch may not close (waiting on an owner step, an agent still on it) is left open too. Every notes file is read before any slice is filed, and a task with an open part from an earlier split is refused.',
     args: [KEY],
     flags: {

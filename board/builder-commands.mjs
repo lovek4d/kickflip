@@ -243,7 +243,7 @@ export const BUILDER_COMMANDS = {
   },
   'agent launch': {
     says: "Asks the board for a helper on the task: an agent it launches headless with the task as its brief, on the task's slot. One that writes gets its own worktree off the task's branch. Wait for it with agent wait.",
-    more: "Any session may ask, on an open task. Its record is <id>@<name>, requested until the launch, which comes at once. Its worktree's branch is <id>-<name>, so one that writes needs the task's worktree. Its lines carry its name. Launch board work and code writers this way; an Agent-tool subagent shares your folder, so it only reads.",
+    more: "Any session may ask, on an active task. Its record is <id>@<name>, requested until the launch, which comes at once. Its worktree's branch is <id>-<name>, so one that writes needs the task's worktree. Its lines carry its name. Launch board work and code writers this way; an Agent-tool subagent shares your folder, so it only reads.",
     args: [KEY],
     flags: {
       name: value('the helper\'s short name: lowercase and "-", not main, visual-… or reader-…', { required: true, value: '<name>' }),
