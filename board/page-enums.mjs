@@ -5,4 +5,4 @@ import vm from 'node:vm';
 
 const enums = vm.createContext({});
 for (const file of ['ui-enums.js', 'ui-order.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), enums);
-export const { JOIN_STATES, ASKING, BUTTON, ACTION_KIND, BUILDER_KIND, PR_STATE, PHASES, resolvedByOf, needsAction, builderTalkWords, laneOrder, isMessage, isSent } = enums.BoardUI;
+export const { JOIN_STATES, ASKING, BUTTON, ACTION_KIND, BUILDER_KIND, PR_STATE, PHASES, resolvedByOf, needsAction, builderTalkWords, laneOrder, isMessage, isSent, KEPT, TASK_KEPT, keeps } = enums.BoardUI;

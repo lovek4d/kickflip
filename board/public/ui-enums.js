@@ -1,7 +1,7 @@
 // A card's button names, which resolvedByOf maps an action's kind to, the kinds of its owner
 // action, the builder kinds the page reads, and the state of a card's PR, which domain.mjs sets as pr.status and its PR
 // badge shows (docs/adr/2026-11-03-1843-a-merged-card-reopens-and-its-pr-badge-shows-the-prs-state.md). Each value is its name,
-// since cards carry it in the board's JSON. Needs nothing else: board/domain.mjs runs this file in a vm context (docs/adr/2026-10-30-1309-an-unstarted-card-waits-on-its-questions-in-todo.md).
+// since cards carry it in the board's JSON. Also the table of what a device keeps, and for which tasks (KEPT). Needs nothing else: board/domain.mjs runs this file in a vm context (docs/adr/2026-10-30-1309-an-unstarted-card-waits-on-its-questions-in-todo.md).
 (function () {
   const BUTTON = Object.freeze({ openQuestions: 'openQuestions', github: 'github', merge: 'merge', reply: 'reply', implement: 'implement', done: 'done', run: 'run', openMessage: 'openMessage' });
   const ACTION_KIND = Object.freeze({ pick: 'pick', questions: 'questions', ready: 'ready', steps: 'steps', merge: 'merge', stalled: 'stalled', implement: 'implement', close: 'close', script: 'script', respond: 'respond' });
@@ -62,5 +62,27 @@
     deaf: { colour: 'red', word: 'Not listening' },
   });
 
-  Object.assign(globalThis.BoardUI ||= {}, { JOIN_STATES, BUTTON, ACTION_KIND, ASKING, needsAction, resolvedByOf, BUILDER_KIND, PR_STATE, PHASES, isMessage, builderTalkWords, isSent });
+  // [One table says what a device keeps](../../docs/adr/2026-12-25-1050-one-table-says-what-a-device-keeps.md)
+  // Each category's rule: whether it keeps a thing of this task now, undefined for one off the board, or of this question.
+  const KEEPS = Object.freeze({
+    activeLanes: (task) => Boolean(task) && task.lane !== 'done',
+    onBoard: (task) => Boolean(task),
+    unresolved: (question) => question.state !== 'resolved',
+  });
+  // What a device keeps beside the board, a row for each kind of thing, with its category (keep). A task's rows also say
+  // how a patch sends one that changed (sent: 'text' whole, or 'lines' the lines added since) and, where opening one the
+  // device lacks saves its answer, the request it is saved under (opened, before the task's key). fields are what the
+  // first board leaves out of each question. board/sync.mjs reads, stamps and sends by it (keptOf); the page saves and
+  // cleans up by it (ui-snapshot.js). Threads stay On the board: a part of the sync has come once its tasks' threads are
+  // here (ui-snapshot.js owedParts).
+  const KEPT = Object.freeze({
+    threads: { keep: 'onBoard', sent: 'lines' },
+    notes: { keep: 'onBoard', sent: 'text', opened: 'api/notes?item=' },
+    questions: { keep: 'unresolved', fields: ['context', 'options'] },
+  });
+  const TASK_KEPT = Object.keys(KEPT).filter((name) => KEPT[name].sent);
+  // Whether the row name keeps its thing of this task or question now.
+  const keeps = (name, of) => KEEPS[KEPT[name].keep](of);
+
+  Object.assign(globalThis.BoardUI ||= {}, { KEEPS, KEPT, TASK_KEPT, keeps, JOIN_STATES, BUTTON, ACTION_KIND, ASKING, needsAction, resolvedByOf, BUILDER_KIND, PR_STATE, PHASES, isMessage, builderTalkWords, isSent });
 })();

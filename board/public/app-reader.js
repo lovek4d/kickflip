@@ -18,7 +18,7 @@
 // the page to another card page of this board opens over it, as any link in the sheet does.
 BoardView.part((B) => {
   const { $, state } = B;
-  const { esc, markdown, linkText, refWords, runActivity, visualVersions, fetchJSON, pageCopy, copyNote, downLanding } = BoardUI;
+  const { KEPT, esc, markdown, linkText, refWords, runActivity, visualVersions, fetchJSON, pageCopy, copyNote, downLanding } = BoardUI;
   const sheet = $('#readerSheet');
   let body = sheet.querySelector('.reader-body');
   const tools = sheet.querySelector('.reader-tools');
@@ -317,7 +317,7 @@ BoardView.part((B) => {
     if (card && !card.hasNotes) { paintNoNotes(card); return; }
     // docs/adr/2026-11-06-0135-a-board-out-of-reach-keeps-its-copy-or-shows-a-landing.md: while the board can't be
     // reached, the notes' last answer on this device shows under its copy line, or with none the landing for why.
-    const url = B.site.url(`api/notes?item=${encodeURIComponent(key)}`);
+    const url = B.site.url(KEPT.notes.opened + encodeURIComponent(key));
     // The copy is read at the first failure and may never answer: the landing shows until it does, but for that failure,
     // which leaves the copy the time to the next try.
     let copy;
@@ -519,33 +519,8 @@ BoardView.part((B) => {
     sheet.classList.remove('reader-page');
   }
 
-  // A board patch's notes ({<key>: markdown, or null for none}) into the cache. Each fill running keeps the keys, so its
-  // answer, which may be older, leaves them as the patch did.
-  const fills = new Set();
-  function takeNotes(notes) {
-    const keys = Object.keys(notes);
-    for (const key of keys) {
-      if (notes[key] === null) state.notesCache.delete(key); else state.notesCache.set(key, notes[key]);
-      for (const patched of fills) patched.add(key);
-    }
-    if (keys.length) repaintNotes(keys);
-  }
-  // A sync answer's notes (app-snapshot.js fillBoard), from before it is asked for until end(): take(keys, notes) puts
-  // those of the cards keys in place of the cache's, a card notes lacks having none.
-  function notesFill() {
-    const patched = new Set();
-    fills.add(patched);
-    return {
-      take(keys, notes) {
-        for (const key of keys) {
-          if (patched.has(key)) continue;
-          if (key in notes) state.notesCache.set(key, notes[key]); else state.notesCache.delete(key);
-        }
-        repaintNotes(keys);
-      },
-      end: () => fills.delete(patched),
-    };
-  }
+  // The tasks whose notes the open sheet holds, those under the page shown included.
+  const notesShown = () => (sheet.open ? [...under.map((view) => view.notesKey), notesKey].filter((key) => key !== null) : []);
   // ✕, Escape, a swipe, a tap on the dim area: back to the page beneath, and with none the sheet closes.
   function close() {
     if (!sheet.open) return;
@@ -582,7 +557,8 @@ BoardView.part((B) => {
   }
   B.keepSheet('reader', sheet, save, reopen);
 
-  Object.assign(B, { takeNotes, refreshNotes, refreshPage, refreshPrototypes, notesFill, focusNotes, openPage, followCardNotes, leaveCardNotes });
+  B.redraws.notes = repaintNotes;
+  Object.assign(B, { notesShown, refreshNotes, refreshPage, refreshPrototypes, focusNotes, openPage, followCardNotes, leaveCardNotes });
 
   const plainTap = (ev) => !ev.defaultPrevented && ev.button === 0 && !ev.metaKey && !ev.ctrlKey && !ev.shiftKey && !ev.altKey;
   B.on(B.root, 'click', (ev) => {

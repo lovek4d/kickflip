@@ -2,6 +2,9 @@
 
 Status: accepted, 2026-12-21 (#1798)
 
+Amended by [One table says what a device keeps](2026-12-25-1050-one-table-says-what-a-device-keeps.md): a thing the table
+keeps for active tasks alone loads when a Done task's is opened.
+
 Amends [Threads ride the board's sync](2026-11-14-1340-threads-ride-the-boards-sync.md) and
 [Notes ride the board's sync](2026-11-15-1200-notes-ride-the-boards-sync.md) on how a whole board's threads and notes
 load, [The shell keeps every sidebar board's saved copy fresh](2026-11-15-1800-the-shell-keeps-every-sidebar-boards-saved-copy-fresh.md)

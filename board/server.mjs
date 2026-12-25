@@ -333,7 +333,8 @@ import { readRun } from './run-read.mjs';
 import { fromHost } from './on-host.mjs';
 import { agentCaller, signedIn as ownerSignedIn } from '../shared/owner-sign-in.mjs';
 import { refuse } from '../hub/front-door.mjs';
-import { readSync, writeSync, stamp, patchSince, firstBoard, syncAnswer } from './sync.mjs';
+import { readSync, writeSync, keptOf, stamp, patchSince, firstBoard, syncAnswer } from './sync.mjs';
+import { keeps } from './page-enums.mjs';
 import { createSharedBuild, notedBuild, watcherStamp, wholeBuild } from './shared-build.mjs';
 import { serverWork } from './server-work.mjs';
 import { sureRead } from '../shared/sure-read.mjs';
@@ -686,25 +687,24 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // (docs/adr/2026-11-04-0307-the-board-keeps-the-newest-100-done-cards.md). A card's question topic leaves its title,
   // summary and askedAt to its card while the card is on the board: the page names the topic from the card
   // (app-questions-sheet.js), so a card's change patches the card alone (docs/adr/2026-11-04-0332-the-board-sends-per-card-patches.md).
-  // It holds nothing of the request's, so every page reads the same board at the same change number. → {board, threads,
-  // notes}: threads maps each card on it to its thread, and notes to its notes or null, carried beside it (sync.mjs).
+  // It holds nothing of the request's, so every page reads the same board at the same change number. → {board, kept}:
+  // kept is what its cards bring to the device beside it (sync.mjs keptOf).
   async function buildPageBoard(req) {
     if (!['GET', 'HEAD'].includes(req.method)) dataVersion++;
     const { threadViews, cardNotes, ...built } = await board();
     const b = { ...built, doneArchived: await archiveCount(here) };
-    b.owner = b.owner.filter((q) => q.state !== 'resolved');
+    b.owner = b.owner.filter((q) => keeps('questions', q));
     const marks = await readMarks(here);
     // Only the build reads these two.
     b.items = b.items.map(({ agents, storedLaneAt, ...i }) => ({ ...(i.lane === 'done' ? slimDone(i) : i), readAt: marks[i.key] || null }));
     b.drafts = await readDrafts(here);
     const shown = new Set(b.items.map((i) => i.key));
     b.ownerTopics = b.ownerTopics.map(({ title, summary, askedAt, ...t }) => (shown.has(t.card) ? t : { ...t, title, summary, ...(askedAt ? { askedAt } : {}) }));
-    return { board: b, threads: new Map(b.items.map((i) => [i.key, threadViews[i.key]])), notes: new Map(b.items.map((i) => [i.key, cardNotes[i.key] ?? null])) };
+    return { board: b, kept: keptOf({ threadViews, cardNotes }, b.items) };
   }
 
   // docs/adr/2026-11-05-1819-the-board-syncs-by-change-number.md: the change numbers (sync.mjs), kept in data/sync.json,
-  // and latest, the newest page board stamped with them, with latestThreads and latestNotes, its cards' threads and notes
-  // stamped beside it. A board built before latest leaves them all as they are, so a slow build can't undo a newer one. No answer names a
+  // and latest, the newest page board stamped with them, with latestKept, what was stamped beside it. A board built before latest leaves them all as they are, so a slow build can't undo a newer one. No answer names a
   // number before data/sync.json holds it, so a restart never counts a number twice. data/sync.json's writes send no
   // change signal (quiet).
   const syncFile = path.join(data, 'sync.json');
@@ -712,8 +712,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   let syncSaved = sync.n;
   let syncWrites = Promise.resolve();
   let latest = null;
-  let latestThreads = new Map();
-  let latestNotes = new Map();
+  let latestKept = null;
   function saveSync() {
     syncWrites = syncWrites.then(async () => {
       const s = sync;
@@ -724,16 +723,15 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     });
     return syncWrites;
   }
-  // → {sync, board, threads, notes}: latest, its threads and notes and the state that stamped them, taken together.
+  // → {sync, board, kept}: latest, what is kept beside it and the state that stamped them, taken together.
   async function pageBoard(req) {
-    const { board: b, threads, notes } = await buildPageBoard(req);
+    const { board: b, kept } = await buildPageBoard(req);
     if (!latest || b.generatedAt >= latest.generatedAt) {
-      ({ sync, board: latest } = stamp(sync, b, threads, notes));
-      latestThreads = threads;
-      latestNotes = notes;
+      ({ sync, board: latest } = stamp(sync, b, kept));
+      latestKept = kept;
     }
     while (syncSaved < sync.n) await saveSync();
-    return { sync, board: latest, threads: latestThreads, notes: latestNotes };
+    return { sync, board: latest, kept: latestKept };
   }
 
   // → undefined for a POST /_claude/events?board=0. since: the page's change number; a patch after it (sync.mjs
@@ -742,9 +740,9 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     const asked = new URL(req.url, 'http://site').searchParams;
     if (asked.get('board') === '0') return undefined;
     const onHost = await fromHost(req);
-    const { sync: at, board: b, threads, notes } = await pageBoard(req);
+    const { sync: at, board: b, kept } = await pageBoard(req);
     req.boardRead = true;
-    const patch = /^\d+$/.test(since) ? patchSince(at, b, Number(since), threads, notes) : null;
+    const patch = /^\d+$/.test(since) ? patchSince(at, b, Number(since), kept) : null;
     return { ...(patch || (asked.has('first') ? firstBoard(b) : b)), onHost };
   }
 
@@ -965,8 +963,8 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
       if (p === '/api/sent') return json(res, 200, { recorded: Boolean(await recordedSend(String(url.searchParams.get('id') || ''), String(url.searchParams.get('key') || ''))) });
       if (p === '/api/thread') return json(res, 200, await thread(String(url.searchParams.get('key') || '')));
       if (p === '/api/sync') {
-        const { board: b, threads, notes } = await pageBoard(req);
-        return json(res, 200, syncAnswer(b, threads, notes, url.searchParams.get('cards')));
+        const { board: b, kept } = await pageBoard(req);
+        return json(res, 200, syncAnswer(b, kept, url.searchParams.get('cards')));
       }
       if (p === '/api/notes') {
         const key = String(url.searchParams.get('item') || '');

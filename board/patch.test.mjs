@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
-import { freshSync, stamp, patchSince, TOMBSTONES_KEPT, THREAD_APPENDS_KEPT } from './sync.mjs';
+import { freshSync, keptOf, stamp, patchSince, syncAnswer, TOMBSTONES_KEPT, THREAD_APPENDS_KEPT } from './sync.mjs';
 
 const context = vm.createContext({});
 vm.runInContext(fs.readFileSync(new URL('./public/ui-patch.js', import.meta.url), 'utf8'), context);
@@ -143,7 +143,7 @@ test('a sync file from when the names were one part gives a page from then the w
 // docs/adr/2026-11-14-1340-threads-ride-the-boards-sync.md
 const { threadPatch } = context.BoardUI;
 const line = (text) => ({ ts: `2026-11-06T00:${text}`, who: 'claude', text });
-const threadsOf = (map) => new Map(Object.entries(map));
+const threadsOf = (map) => ({ threads: new Map(Object.entries(map)) });
 // patchSince with the threads the board was stamped beside.
 const since = (s, map, n) => patchSince(s, board(), n, threadsOf(map));
 const cache = (threads) => new Map(Object.entries(plain(threads)));
@@ -209,9 +209,9 @@ test("the page appends a thread's new lines to the copy it holds, takes a whole 
 });
 
 // docs/adr/2026-11-15-1200-notes-ride-the-boards-sync.md
-const notesOf = (map) => new Map(Object.entries(map));
-const withNotes = (s, notes) => stamp(s, board(), new Map(), notesOf(notes));
-const notesSince = (s, notes, n) => plain(patchSince(s, board(), n, new Map(), notesOf(notes))).notes;
+const notesOf = (map) => ({ notes: new Map(Object.entries(map)) });
+const withNotes = (s, notes) => stamp(s, board(), notesOf(notes));
+const notesSince = (s, notes, n) => plain(patchSince(s, board(), n, notesOf(notes))).notes;
 
 test("each card's notes are stamped beside the board: notes that changed alone step the number, unchanged ones move nothing, and a whole board carries none", () => {
   const one = withNotes(freshSync(START), { 'w/A': '# A', 'w/B': null });
@@ -233,6 +233,27 @@ test('notes a card gains or loses since come in the patch, null for none, and a 
   assert.equal(three.sync.n, two.sync.n + 1);
   assert.deepEqual(Object.keys(three.sync.notes), ['w/B']);
   assert.deepEqual(notesSince(three.sync, { 'w/B': '# B' }, one.board.version), { 'w/B': '# B' });
+});
+
+// [One table says what a device keeps](../docs/adr/2026-12-25-1050-one-table-says-what-a-device-keeps.md)
+test("the server reads each row for the tasks its category calls for: threads and notes for every task on the board, Done too, null for no notes", () => {
+  const items = [card('w/A', 'progress'), card('w/B'), card('w/D', 'done')];
+  const built = { threadViews: { 'w/A': [line('a1')], 'w/B': [], 'w/D': [line('d1')], 'w/gone': [line('x')] }, cardNotes: { 'w/A': '# A', 'w/B': null, 'w/D': '# D', 'w/gone': '# Gone' } };
+  const kept = keptOf(built, items);
+  assert.deepEqual(Object.fromEntries(Object.entries(kept).map(([name, values]) => [name, Object.fromEntries(values)])), {
+    threads: { 'w/A': [line('a1')], 'w/B': [], 'w/D': [line('d1')] },
+    notes: { 'w/A': '# A', 'w/B': null, 'w/D': '# D' },
+  });
+});
+
+test("a row kept for active tasks alone sends nothing more for one that moved to Done, answers none in the Done tasks' part, and sends it whole once the task is reopened", () => {
+  const at = (lane) => ({ items: [card('w/A', lane)], owner: [] });
+  const one = stamp(freshSync(START), board(at('todo')), notesOf({ 'w/A': '# A' }));
+  const done = stamp(one.sync, board(at('done')), notesOf({}));
+  assert.equal(plain(patchSince(done.sync, done.board, one.board.version, notesOf({}))).notes, undefined);
+  assert.deepEqual(plain(syncAnswer(done.board, { ...threadsOf({ 'w/A': [line('a1')] }), ...notesOf({}) }, 'done')), { threads: { 'w/A': [line('a1')] }, notes: {}, questions: {} });
+  const back = stamp(done.sync, board(at('review')), notesOf({ 'w/A': '# A' }));
+  assert.deepEqual(plain(patchSince(back.sync, back.board, done.board.version, notesOf({ 'w/A': '# A' }))).notes, { 'w/A': '# A' });
 });
 
 test('a sync file from before notes were stamped stamps every card\'s notes once, so its first patch carries them all', () => {

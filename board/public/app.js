@@ -158,10 +158,16 @@ window.BoardView = (function () {
     const { store } = B;
     const place = places.get(B.route) || null;
     places.delete(B.route);
+    // What the board's tasks bring beside it, by row and task (ui-enums.js KEPT), which its sync keeps (app-snapshot.js
+    // takePatch, startFill).
+    const kept = globalThis.BoardUI.keptMaps();
+    // Redraws what is open of a row as its things change, by row: fn(keys), the tasks they changed for. Each part adds its own.
+    B.redraws = {};
     // board is the last /api/board; fresh the
     // header's time, ui-header.js nextFresh's {at, sig}.
     const state = {
       board: null,
+      kept,
       // Whether the server has sent or confirmed that board; until then it is the saved copy.
       landed: false,
       fresh: null,
@@ -169,9 +175,8 @@ window.BoardView = (function () {
       openItems: new Set(place?.openItems),
       // Each card's lane as last drawn, to see which cards moved.
       laneOf: new Map(),
-      threadCache: new Map(),
-      // Each card's notes by key, which the board's sync keeps (app-reader.js takeNotes, notesFill).
-      notesCache: new Map(),
+      threadCache: kept.threads,
+      notesCache: kept.notes,
       // The parts of the board's sync still to come (app-snapshot.js fillBoard).
       owes: [],
       // Main's refresh icon (ui-try.js mainPull): a tap waiting on the server, and the failed pull's reason open on touch.
@@ -477,8 +482,7 @@ window.BoardView = (function () {
       try { drawCopy(copy, old); } catch (e) {
         console.error(e);
         state.board = null;
-        state.threadCache.clear();
-        state.notesCache.clear();
+        for (const things of Object.values(state.kept)) things.clear();
         B.setView(null);
         return;
       }
@@ -488,8 +492,7 @@ window.BoardView = (function () {
     function drawCopy(copy, old) {
       state.oldCopy = old;
       state.board = copy.board;
-      for (const [key, msgs] of Object.entries(copy.threads)) state.threadCache.set(key, msgs);
-      for (const [key, notes] of Object.entries(copy.notes)) state.notesCache.set(key, notes);
+      for (const [name, things] of Object.entries(state.kept)) for (const [key, thing] of Object.entries(copy[name])) things.set(key, thing);
       state.owes = copy.owes;
       state.fresh = { at: copy.savedAt, sig: null };
       B.setView('fresh');
@@ -565,7 +568,7 @@ window.BoardView = (function () {
       }
       B.fillBoard().then(synced);
       await Promise.all(threads);
-      if (landed) B.landed();
+      if (landed) { B.landed(); B.cleanUp(); }
       if (state.view === 'fresh') B.endFlash();
     }
 
@@ -625,10 +628,7 @@ window.BoardView = (function () {
       state.board = board;
       state.oldCopy = false;
       state.landed = true;
-      if (answer.since !== undefined) {
-        B.takeThreads(answer.threads || {});
-        B.takeNotes(answer.notes || {});
-      }
+      if (answer.since !== undefined) B.takePatch(answer);
       if (state.down) clearDown();
       B.setView('fresh');
       B.linkUp();

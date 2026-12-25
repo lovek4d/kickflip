@@ -1,8 +1,30 @@
-// The board this device last held, saved in IndexedDB with its change number and every card's thread and notes, which
-// the board page paints live on open and catches up from (docs/adr/2026-11-05-1819-the-board-syncs-by-change-number.md,
-// docs/adr/2026-11-14-1340-threads-ride-the-boards-sync.md, docs/adr/2026-11-15-1200-notes-ride-the-boards-sync.md).
-// Needs ui.js.
+// The board this device last held, saved in IndexedDB with its change number and what its tasks bring beside it (ui-enums.js
+// KEPT), which the board page paints live on open and catches up from
+// (docs/adr/2026-11-05-1819-the-board-syncs-by-change-number.md, docs/adr/2026-11-14-1340-threads-ride-the-boards-sync.md,
+// docs/adr/2026-11-15-1200-notes-ride-the-boards-sync.md).
+// Needs ui.js and ui-enums.js.
 (function () {
+  const { KEPT, TASK_KEPT, keeps } = globalThis.BoardUI;
+  // [One table says what a device keeps](../../docs/adr/2026-12-25-1050-one-table-says-what-a-device-keeps.md)
+  // kept, on the page and here: {<row>: Map of a task's key → its thing}, a row for each of TASK_KEPT, as threads maps
+  // keys to messages and notes to markdown. from holds the same as plain objects, a saved copy or nothing.
+  const keptMaps = (from = {}) => Object.fromEntries(TASK_KEPT.map((name) => [name, new Map(Object.entries(from[name] || {}))]));
+  // The rows a patch sends whole; a thread's lines are ui-patch.js threadPatch's.
+  const WHOLE = TASK_KEPT.filter((name) => KEPT[name].sent !== 'lines');
+  // A patch's things of a row sent whole into its map: null for a task that has none now.
+  function takeWhole(map, things) {
+    for (const [key, thing] of Object.entries(things)) if (thing === null) map.delete(key); else map.set(key, thing);
+  }
+  // A sync answer's things of a row, in place of the map's for the tasks keys: a task things lacks has none. things is
+  // undefined from a board server still running the code from before the row.
+  function takeAnswer(map, keys, things = {}) {
+    for (const key of keys) if (key in things) map.set(key, things[key]); else map.delete(key);
+  }
+  // Drops from kept what the table no longer calls for of the board's items. What the page opened for a task off the
+  // board stays while the page does.
+  function dropUnkept(kept, items) {
+    for (const name of TASK_KEPT) for (const i of items) if (!keeps(name, i)) kept[name].delete(i.key);
+  }
   // docs/adr/2026-12-21-1500-the-board-draws-first-and-the-sync-fills-in-the-rest.md
   // The answers that bring what a whole board leaves out (board/sync.mjs syncAnswer), in the order the page asks for them.
   const SYNC_PARTS = ['open', 'done'];
@@ -13,22 +35,22 @@
   // board with the context and options of its questions that lack them, from a sync answer's questions.
   const withQuestions = (board, questions) => ({ ...board, owner: board.owner.map((q) => (q.options ? q : { ...q, ...questions[q.id] })) });
 
-  // threads maps item keys to thread messages (app.js state.threadCache) and notes to their markdown (state.notesCache),
-  // which the board's sync keeps for every card on it. → {shape, savedAt, board, threads, notes, owes} with those of the
-  // cards on the board, and owes the parts that hadn't come when it was saved; shape is the number of the saved data's
+  // → {shape, savedAt, board, threads, notes, owes}: of each row of kept, what the table calls for of the board's tasks,
+  // and owes the parts that hadn't come when it was saved; shape is the number of the saved data's
   // shape (app.html data-shape), which every copy a page saves carries ([A saved copy is keyed on its shape's number](../../docs/adr/2026-12-21-0856-a-saved-copy-is-keyed-on-its-shapes-number.md)).
-  const copyOf = (board, threads, notes, { shape, savedAt, owes = [] }) => {
-    const onBoard = new Set(board.items.map((i) => i.key));
-    const kept = (map) => Object.fromEntries([...map].filter(([key]) => onBoard.has(key)));
-    return { shape, savedAt, board, threads: kept(threads), notes: kept(notes), owes };
+  const copyOf = (board, kept, { shape, savedAt, owes = [] }) => {
+    const tasks = new Map(board.items.map((i) => [i.key, i]));
+    return { shape, savedAt, board, ...Object.fromEntries(TASK_KEPT.map((name) => [name, Object.fromEntries([...kept[name]].filter(([key]) => keeps(name, tasks.get(key))))])), owes };
   };
+  // What a row's thing reads as in a saved copy, by how it is sent.
+  const READS = { lines: Array.isArray, text: (x) => typeof x === 'string' };
 
   // → {shape, savedAt, board, threads, notes, owes}, or null for anything copyOf didn't write in this shape: the page may read
   // another shape wrong. A copy from before owes reads as owing nothing.
   function readCopy(s, shape) {
     if (!s || s.shape !== shape || !Array.isArray(s.board?.items) || !Number.isInteger(s.board.version) || typeof s.savedAt !== 'string' || !Number.isFinite(Date.parse(s.savedAt))) return null;
     const entries = (v, ok) => Object.fromEntries(Object.entries(v && typeof v === 'object' ? v : {}).filter(([, x]) => ok(x)));
-    return { shape, savedAt: s.savedAt, board: s.board, threads: entries(s.threads, Array.isArray), notes: entries(s.notes, (x) => typeof x === 'string'), owes: s.owes || [] };
+    return { shape, savedAt: s.savedAt, board: s.board, ...Object.fromEntries(TASK_KEPT.map((name) => [name, entries(s[name], READS[KEPT[name].sent])])), owes: s.owes || [] };
   }
 
   // One transaction on a store of the copies' database: 'boards', each board's copy, or 'pages', a side page's answers
@@ -79,6 +101,25 @@
     },
   };
 
+  // The clean-up after a sync of the board at key, the board view's site URL: of the answers opening a task's thing saved
+  // in 'pages' (KEPT's opened), deletes each the table doesn't call for of the board's items now, but for the tasks in
+  // shown, whose sheet is still open. Every other page's copy there stays.
+  const dropOpened = (key, items, shown = []) => {
+    const tasks = new Map(items.map((i) => [i.key, i]));
+    const rows = TASK_KEPT.filter((name) => KEPT[name].opened).map((name) => ({ name, start: key + KEPT[name].opened }));
+    return copyStore('pages', 'readwrite', (store) => {
+      const urls = store.getAllKeys();
+      urls.onsuccess = () => {
+        for (const url of urls.result) {
+          const row = rows.find(({ start }) => url.startsWith(start));
+          const task = row && decodeURIComponent(url.slice(row.start.length));
+          if (row && !shown.includes(task) && !keeps(row.name, tasks.get(task))) store.delete(url);
+        }
+      };
+      return urls;
+    }).catch(() => {});
+  };
+
   // The copy of the board at key, the board view's site URL, whatever its shape. → readCopy's answer
   const boardCopy = (key) => copyStore('boards', 'readonly', (store) => store.get(key)).then((s) => readCopy(s, s?.shape), () => null);
 
@@ -93,26 +134,23 @@
     const copy = readCopy(was, shape);
     const answer = await get(`${key}api/board${copy ? `?since=${copy.board.version}` : ''}`);
     const patched = copy && answer.since !== undefined;
-    const threads = new Map(patched ? Object.entries(copy.threads) : []);
-    const notes = new Map(patched ? Object.entries(copy.notes) : []);
+    const kept = keptMaps(patched ? copy : {});
     let board = patched ? globalThis.BoardUI.applyPatch(copy.board, answer) : answer;
     if (patched) {
-      const patch = globalThis.BoardUI.threadPatch(threads, answer.threads || {});
-      for (const [k, msgs] of patch.set) threads.set(k, msgs);
-      for (const k of patch.stale) threads.set(k, await get(`${key}api/thread?key=${encodeURIComponent(k)}`));
-      for (const [k, md] of Object.entries(answer.notes || {})) if (md === null) notes.delete(k); else notes.set(k, md);
+      const patch = globalThis.BoardUI.threadPatch(kept.threads, answer.threads || {});
+      for (const [k, msgs] of patch.set) kept.threads.set(k, msgs);
+      for (const k of patch.stale) kept.threads.set(k, await get(`${key}api/thread?key=${encodeURIComponent(k)}`));
+      for (const name of WHOLE) takeWhole(kept[name], answer[name] || {});
     }
-    for (const part of patched ? owedParts(board, threads, copy.owes) : SYNC_PARTS) {
+    for (const part of patched ? owedParts(board, kept.threads, copy.owes) : SYNC_PARTS) {
       const rest = await get(key + syncUrl(part));
-      for (const [k, msgs] of Object.entries(rest.threads)) {
-        threads.set(k, msgs);
-        if (k in rest.notes) notes.set(k, rest.notes[k]); else notes.delete(k);
-      }
+      for (const name of TASK_KEPT) takeAnswer(kept[name], Object.keys(rest.threads), rest[name]);
       board = withQuestions(board, rest.questions);
     }
     const now = await read();
     if (now?.savedAt !== was?.savedAt || now?.shape !== was?.shape) return null;
-    await copyStore('boards', 'readwrite', (store) => store.put(copyOf(board, threads, notes, { shape, savedAt: board.generatedAt }), key));
+    await copyStore('boards', 'readwrite', (store) => store.put(copyOf(board, kept, { shape, savedAt: board.generatedAt }), key));
+    await dropOpened(key, board.items);
     return board.version;
   }
 
@@ -232,5 +270,5 @@
   const updateSign = (it) => JSON.stringify([it.threadCount ?? 0, it.lane ?? null, it.builder?.progress ?? null, it.working ?? null, it.keptAt ?? null, it.waitsOn ?? null,
     it.next ?? null, it.ownerNext ?? null, it.ask?.state ?? null, ...(it.prs || []).map((pr) => [pr.state, pr.isDraft, pr.reviewDecision, pr.checks?.state ?? null])]);
 
-  Object.assign(globalThis.BoardUI, { copyOf, readCopy, copyStore, syncCopy, pageCopy, boardCopy, SYNC_PARTS, syncUrl, owedParts, withQuestions, tapped, answered, changedLines, updateSign });
+  Object.assign(globalThis.BoardUI, { keptMaps, WHOLE, takeWhole, takeAnswer, dropUnkept, dropOpened, copyOf, readCopy, copyStore, syncCopy, pageCopy, boardCopy, SYNC_PARTS, syncUrl, owedParts, withQuestions, tapped, answered, changedLines, updateSign });
 })();

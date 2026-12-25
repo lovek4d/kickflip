@@ -5,7 +5,7 @@
 // Needs app-core.js and ui-snapshot.js; app.js paints it.
 BoardView.part((B) => {
   const { $$, state } = B;
-  const { copyOf, boardCopy, copyStore, changedLines, updateSign, SYNC_PARTS, syncUrl, owedParts, withQuestions } = BoardUI;
+  const { WHOLE, takeWhole, takeAnswer, dropUnkept, dropOpened, copyOf, boardCopy, copyStore, changedLines, updateSign, SYNC_PARTS, syncUrl, owedParts, withQuestions } = BoardUI;
   // The hub serves every site from one origin, so each board keeps its own key in the one store.
   const KEY = B.site.url('');
   const SHAPE = document.documentElement.dataset.shape;
@@ -28,7 +28,7 @@ BoardView.part((B) => {
     saveTimer?.();
     saveTimer = null;
     if (state.view !== 'fresh' || !state.board) return;
-    const copy = copyOf(state.board, state.threadCache, state.notesCache, { shape: SHAPE, savedAt: state.board.generatedAt || new Date().toISOString(), owes: state.owes });
+    const copy = copyOf(state.board, state.kept, { shape: SHAPE, savedAt: state.board.generatedAt || new Date().toISOString(), owes: state.owes });
     try {
       await copies('readwrite', (store) => store.put(copy, KEY));
       B.store.set('copyVersion', { shape: SHAPE, version: copy.board.version });
@@ -37,6 +37,43 @@ BoardView.part((B) => {
   const saveCopySoon = () => { if (!saveTimer) saveTimer = B.later(1000, saveCopy); };
   B.on(window, 'pagehide', () => { if (saveTimer) saveCopy(); });
   B.atUnmount(saveCopy);
+
+  // [One table says what a device keeps](../../docs/adr/2026-12-25-1050-one-table-says-what-a-device-keeps.md)
+  // Each fill running keeps the things patches brought meanwhile, as `<row>:<key>`, so its answer, which may be older,
+  // leaves them as the patch did.
+  const fills = new Set();
+  // A board patch's things into state.kept, before the board they came with draws them, and out of it what the table no
+  // longer calls for of the board's tasks.
+  function takePatch(patch) {
+    B.takeThreads(patch.threads || {});
+    for (const name of WHOLE) {
+      const things = patch[name] || {};
+      takeWhole(state.kept[name], things);
+      for (const patched of fills) for (const key of Object.keys(things)) patched.add(`${name}:${key}`);
+      B.redraws[name]?.(Object.keys(things));
+    }
+    dropUnkept(state.kept, state.board.items);
+  }
+  // Called as a sync answer is asked for: → {take(answer), end()}, take putting the answer's things into state.kept but
+  // where a patch, or a thread's own load, has brought one since.
+  function startFill() {
+    const takeThreads = B.threadsFill();
+    const patched = new Set();
+    fills.add(patched);
+    return {
+      take(answer) {
+        takeThreads(answer.threads);
+        for (const name of WHOLE) {
+          const keys = Object.keys(answer.threads).filter((key) => !patched.has(`${name}:${key}`));
+          takeAnswer(state.kept[name], keys, answer[name]);
+          B.redraws[name]?.(keys);
+        }
+      },
+      end: () => fills.delete(patched),
+    };
+  }
+  // After a load reached the board: the copies of things once opened that the table no longer calls for go.
+  const cleanUp = () => { if (state.view === 'fresh') dropOpened(KEY, state.board.items, B.notesShown()); };
 
   // docs/adr/2026-12-21-1500-the-board-draws-first-and-the-sync-fills-in-the-rest.md
   // After a board lands: the parts it still owes (state.owes, ui-snapshot.js owedParts), one answer at a time, each taken
@@ -59,8 +96,7 @@ BoardView.part((B) => {
       const part = state.owes.find((p) => !taken.has(p));
       if (!part) return;
       const asked = landed;
-      const takeThreads = B.threadsFill();
-      const notes = B.notesFill();
+      const filled = startFill();
       try {
         const r = await fetch(B.site.url(syncUrl(part)), { cache: 'no-store' });
         if (!r.ok) return;
@@ -68,14 +104,13 @@ BoardView.part((B) => {
         if (!B.alive()) return;
         if (asked !== landed) { taken.clear(); continue; }
         taken.add(part);
-        takeThreads(answer.threads);
-        notes.take(Object.keys(answer.threads), answer.notes);
+        filled.take(answer);
         state.board = withQuestions(state.board, answer.questions);
         state.owes = state.owes.filter((p) => p !== part);
         B.questionsFilled();
         B.refreshPrototypes();
         saveCopySoon();
-      } finally { notes.end(); }
+      } finally { filled.end(); }
     }
   }
 
@@ -147,5 +182,5 @@ BoardView.part((B) => {
     }
   }
 
-  Object.assign(B, { readCopy, copyNumber, saveCopySoon, fillBoard, setView, holdForFlash, flashChanged, endFlash, highlight, sentHere, signCards });
+  Object.assign(B, { readCopy, copyNumber, saveCopySoon, takePatch, cleanUp, fillBoard, setView, holdForFlash, flashChanged, endFlash, highlight, sentHere, signCards });
 });

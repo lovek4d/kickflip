@@ -4,15 +4,16 @@
 // came after it, and patchSince answers from the current board alone: every record whose number is above it, the
 // removals above it, and each other part of the board, sent whole, that changed above it. server.mjs keeps the state in
 // data/sync.json, so a restart carries on counting; public/ui-patch.js applies the patch on the page.
-// docs/adr/2026-11-14-1340-threads-ride-the-boards-sync.md: each card's thread rides the same counter beside the board.
-// A whole board carries no threads; a patch carries, for each thread changed since, the lines added since, or the whole
-// thread when a line already sent was edited or removed since.
-// docs/adr/2026-11-15-1200-notes-ride-the-boards-sync.md: each card's notes ride it too, sent whole when they changed.
+// [One table says what a device keeps](../docs/adr/2026-12-25-1050-one-table-says-what-a-device-keeps.md): what a task
+// brings to the device beside the board, a row of KEPT (public/ui-enums.js) for each kind, rides the same counter. kept
+// is {<row>: Map of a task's key → its thing} for the tasks the row's category calls for (keptOf). A whole board carries
+// none of it; a patch carries each one changed since, as its row says (SENT).
 // [The board sends every archived task's name](../docs/adr/2026-12-24-2328-the-board-sends-every-archived-tasks-name.md):
 // each name in offBoard ({<key>: <ref>}) is stamped by itself, so a patch carries the names that changed.
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import { replace } from './files.mjs';
+import { KEPT, TASK_KEPT, keeps } from './page-enums.mjs';
 
 // Each list of records and the field that names a record in it.
 const LISTS = { items: 'key', owner: 'id', ownerTopics: 'id' };
@@ -39,65 +40,74 @@ function hashes(board) {
   return out;
 }
 
+// {<row>: fn(row)} for each of a task's rows.
+/** @returns {any} */
+const eachRow = (fn) => Object.fromEntries(TASK_KEPT.map((name) => [name, fn(name)]));
+
 // The state of a sync file that doesn't exist yet. It counts from start, the time in ms it begins, so a number a page
 // holds from an earlier file is below its floor and gets the whole board. floor is the lowest since it can answer.
-export const freshSync = (start) => ({ n: start, floor: start, stamps: {}, hashes: {}, tombstones: [], threads: {}, notes: {} });
+export const freshSync = (start) => ({ n: start, floor: start, stamps: {}, hashes: {}, tombstones: [], ...eachRow(() => ({})) });
 
-// The thread records of the cards in threads (key → its messages), each {n, cut, len, h, appends}: n the number of its
-// last change, h the hash of its len messages, and appends [[n, from], …] each append since cut, the lines from index
-// from on added at n. A since below cut gets the thread whole. → the records, or null when none changed or went.
-function threadRecords(was = {}, threads, n) {
-  let changed = Object.keys(was).some((key) => !threads.has(key));
-  const out = {};
-  for (const [key, msgs] of threads) {
-    const old = was[key];
-    const h = hash(msgs);
-    if (old?.h === h) { out[key] = old; continue; }
-    changed = true;
-    if (old && msgs.length > old.len && hash(msgs.slice(0, old.len)) === old.h) {
+// How each row reads a task's thing off the build (server.mjs sharedBoard): its messages, and its markdown or null for none.
+const READ = {
+  threads: (built, key) => built.threadViews[key],
+  notes: (built, key) => built.cardNotes[key] ?? null,
+};
+// → kept for the board's items
+export const keptOf = (built, items) => eachRow((name) => new Map(items.filter((i) => keeps(name, i)).map((i) => [i.key, READ[name](built, i.key)])));
+
+// How a row's sent keeps the record of a thing whose hash h is new at n, over its old record, and what a patch sends of it
+// since a number below its last change. Every record has n, the number of its last change, and h.
+const SENT = {
+  text: { record: (old, text, h, n) => ({ n, h }), since: (record, text) => text },
+  // docs/adr/2026-11-14-1340-threads-ride-the-boards-sync.md: h is the hash of its len lines, and appends [[n, from], …]
+  // each append since cut, the lines from index from on added at n. A since below cut gets them whole.
+  lines: {
+    record(old, lines, h, n) {
+      if (!old || lines.length <= old.len || hash(lines.slice(0, old.len)) !== old.h) return { n, cut: n, len: lines.length, h, appends: [] };
       const appends = [...old.appends, [n, old.len]];
       const dropped = appends.splice(0, Math.max(0, appends.length - THREAD_APPENDS_KEPT));
-      out[key] = { n, cut: Math.max(old.cut, dropped.at(-1)?.[0] ?? old.cut), len: msgs.length, h, appends };
-    } else out[key] = { n, cut: n, len: msgs.length, h, appends: [] };
-  }
-  return changed ? out : null;
-}
+      return { n, cut: Math.max(old.cut, dropped.at(-1)?.[0] ?? old.cut), len: lines.length, h, appends };
+    },
+    since(record, lines, since) {
+      const from = since < record.cut ? 0 : record.appends.find(([n]) => n > since)[1];
+      return { from, lines: lines.slice(from) };
+    },
+  },
+};
 
-// The notes records of the cards in notes (key → its markdown, or null for none), each {n, h}: n the number of its last
-// change and h the hash of its markdown. → the records, or null when none changed or went.
-function noteRecords(was = {}, notes, n) {
-  let changed = Object.keys(was).some((key) => !notes.has(key));
+// A row's records after was, for its things now (key → thing). → the records, or null when none changed or went.
+function recordsOf(name, was = {}, things = new Map(), n) {
+  let changed = Object.keys(was).some((key) => !things.has(key));
   const out = {};
-  for (const [key, markdown] of notes) {
-    const h = hash(markdown);
+  for (const [key, thing] of things) {
+    const h = hash(thing);
     if (was[key]?.h === h) { out[key] = was[key]; continue; }
     changed = true;
-    out[key] = { n, h };
+    out[key] = SENT[KEPT[name].sent].record(was[key], thing, h, n);
   }
   return changed ? out : null;
 }
 
-// → {sync, board}: sync moved on by board, threads, the messages of each card on it by key, and notes, the markdown of
-// each card on it by key or null for none (n stepped once when anything in them changed or went), and board with n as
-// its version and each record's changed. Leaves sync and board as they were.
-export function stamp(sync, board, threads = new Map(), notes = new Map()) {
+// → {sync, board}: sync moved on by board and kept (n stepped once when anything in them changed or went), and board with
+// n as its version and each record's changed. Leaves sync and board as they were.
+export function stamp(sync, board, kept = {}) {
   const now = hashes(board);
   const changed = [...now].filter(([id, h]) => sync.hashes[id] !== h);
   const gone = Object.keys(sync.hashes).filter((id) => !now.has(id));
-  const threadsNext = threadRecords(sync.threads, threads, sync.n + 1);
-  const notesNext = noteRecords(sync.notes, notes, sync.n + 1);
+  const records = eachRow((name) => recordsOf(name, sync[name], kept[name], sync.n + 1));
   let next = sync;
-  if (changed.length || gone.length || threadsNext || notesNext) {
+  if (changed.length || gone.length || Object.values(records).some(Boolean)) {
     const n = sync.n + 1;
     const stamps = { ...sync.stamps };
-    const kept = { ...sync.hashes };
-    for (const [id, h] of changed) { stamps[id] = n; kept[id] = h; }
-    for (const id of gone) { delete stamps[id]; delete kept[id]; }
+    const held = { ...sync.hashes };
+    for (const [id, h] of changed) { stamps[id] = n; held[id] = h; }
+    for (const id of gone) { delete stamps[id]; delete held[id]; }
     const tombstones = [...sync.tombstones.filter((t) => !now.has(t.id)), ...gone.map((id) => ({ id, n }))];
     const dropped = tombstones.splice(0, Math.max(0, tombstones.length - TOMBSTONES_KEPT));
     // A sync file from when offBoard was one part: a page from then takes the whole board, as its code reads no names patch.
     const wasPart = 'part:offBoard' in sync.hashes ? n : sync.floor;
-    next = { n, floor: Math.max(wasPart, dropped.at(-1)?.n ?? sync.floor), stamps, hashes: kept, tombstones, threads: threadsNext || sync.threads || {}, notes: notesNext || sync.notes || {} };
+    next = { n, floor: Math.max(wasPart, dropped.at(-1)?.n ?? sync.floor), stamps, hashes: held, tombstones, ...eachRow((name) => records[name] || sync[name] || {}) };
   }
   const out = { ...board, version: next.n };
   for (const [name, id] of Object.entries(LISTS)) {
@@ -106,12 +116,12 @@ export function stamp(sync, board, threads = new Map(), notes = new Map()) {
   return { sync: next, board: out };
 }
 
-// board is the one sync last stamped, and threads and notes what it stamped beside it. → {since, version, generatedAt,
+// board is the one sync last stamped, and kept what it stamped beside it. → {since, version, generatedAt,
 // set, unset, lists: {<list>: {set, drop, order?}}, offBoard?: {set: {<key>: ref}, drop: [key]},
 // threads?: {<key>: {from, lines}}, notes?: {<key>: markdown or null}} with what changed after since, or null when since
 // is no number this sync can answer from. A thread's lines take the place of its messages from index from on: from 0 is
-// the whole thread.
-export function patchSince(sync, board, since, threads = new Map(), notes = new Map()) {
+// the whole thread. A task a row stops keeping sends nothing: the page drops it by the same table.
+export function patchSince(sync, board, since, kept = {}) {
   if (!Number.isInteger(since) || since < sync.floor || since > sync.n) return null;
   const after = (id) => sync.stamps[id] > since;
   const gone = sync.tombstones.filter((t) => t.n > since).map((t) => t.id);
@@ -129,31 +139,26 @@ export function patchSince(sync, board, since, threads = new Map(), notes = new 
     };
     if (p.set.length || p.drop.length || p.order) lists[name] = p;
   }
-  const sent = {};
-  for (const [key, t] of Object.entries(sync.threads || {})) {
-    if (t.n <= since) continue;
-    const from = since < t.cut ? 0 : t.appends.find(([n]) => n > since)[1];
-    sent[key] = { from, lines: threads.get(key).slice(from) };
+  const sent = /** @type {any} */ ({});
+  for (const name of TASK_KEPT) {
+    const late = Object.entries(sync[name] || {}).filter(([, record]) => record.n > since);
+    if (late.length) sent[name] = Object.fromEntries(late.map(([key, record]) => [key, SENT[KEPT[name].sent].since(record, kept[name].get(key), since)]));
   }
-  const notesSent = {};
-  for (const [key, t] of Object.entries(sync.notes || {})) if (t.n > since) notesSent[key] = notes.get(key);
-  return { since, version: sync.n, generatedAt: board.generatedAt, set, unset, lists, ...(Object.keys(names.set).length || names.drop.length ? { offBoard: names } : {}), ...(Object.keys(sent).length ? { threads: sent } : {}),
-    ...(Object.keys(notesSent).length ? { notes: notesSent } : {}) };
+  return { since, version: sync.n, generatedAt: board.generatedAt, set, unset, lists, ...(Object.keys(names.set).length || names.drop.length ? { offBoard: names } : {}), ...sent };
 }
 
 // docs/adr/2026-12-21-1500-the-board-draws-first-and-the-sync-fills-in-the-rest.md
 // The whole board as a page first draws it: board without each question's context and options, which syncAnswer brings.
-export const firstBoard = (board) => ({ ...board, owner: board.owner.map(({ context: _, options: __, ...q }) => q) });
+export const firstBoard = (board) => ({ ...board, owner: board.owner.map((q) => Object.fromEntries(Object.entries(q).filter(([field]) => !KEPT.questions.fields.includes(field)))) });
 
 // What a whole board leaves out, for its open cards or its Done ones (cards: 'open' | 'done'), from the same stamped
-// board, threads and notes patchSince reads: {threads: {<key>: messages}, notes: {<key>: markdown}, questions: {<id>:
-// {context, options}}}, a card with no notes left out of notes, and every question's in the open cards' answer.
-export function syncAnswer(board, threads, notes, cards) {
+// board and kept patchSince reads: {threads: {<key>: messages}, notes: {<key>: markdown}, questions: {<id>:
+// {context, options}}}, a card with nothing of a row left out of it, and every question's in the open cards' answer.
+export function syncAnswer(board, kept, cards) {
   const keys = board.items.filter((i) => (i.lane === 'done') === (cards === 'done')).map((i) => i.key);
   return {
-    threads: Object.fromEntries(keys.map((k) => [k, threads.get(k)])),
-    notes: Object.fromEntries(keys.map((k) => [k, notes.get(k)]).filter(([, markdown]) => markdown !== null)),
-    questions: cards === 'done' ? {} : Object.fromEntries(board.owner.map((q) => [q.id, { context: q.context, options: q.options }])),
+    ...eachRow((name) => Object.fromEntries(keys.map((k) => [k, kept[name].get(k)]).filter(([, thing]) => (thing ?? null) !== null))),
+    questions: cards === 'done' ? {} : Object.fromEntries(board.owner.map((q) => [q.id, Object.fromEntries(KEPT.questions.fields.map((field) => [field, q[field]]))])),
   };
 }
 

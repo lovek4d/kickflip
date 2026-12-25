@@ -17,17 +17,16 @@ import { usageGate } from '../shared/usage-gate.mjs';
 // The patch the server sends a page holding from once the board reads to, as board/sync.mjs makes it, between the
 // versions the two boards name. threads, {from, to}, are the cards' threads beside each board.
 function boardPatch(from, to, threads = { from: {}, to: {} }, notes = { from: {}, to: {} }) {
-  const map = (t) => new Map(Object.entries(t));
   // Every card's notes, null for none, as board/server.mjs buildPageBoard stamps them.
-  const notesOf = (board, n) => new Map(board.items.map((i) => [i.key, n[i.key] ?? null]));
-  const held = stamp(freshSync(0), from, map(threads.from), notesOf(from, notes.from));
-  const now = stamp(held.sync, to, map(threads.to), notesOf(to, notes.to));
-  return { ...patchSince(now.sync, now.board, held.sync.n, map(threads.to), notesOf(to, notes.to)), since: from.version, version: to.version };
+  const kept = (board, t, n) => ({ threads: new Map(Object.entries(t)), notes: new Map(board.items.map((i) => [i.key, n[i.key] ?? null])) });
+  const held = stamp(freshSync(0), from, kept(from, threads.from, notes.from));
+  const now = stamp(held.sync, to, kept(to, threads.to, notes.to));
+  return { ...patchSince(now.sync, now.board, held.sync.n, kept(to, threads.to, notes.to)), since: from.version, version: to.version };
 }
 
 // What the server answers GET /api/sync?cards=… (cards) with for a board whose cards' threads and notes are these, by key.
 const syncOf = (board, cards, threads = {}, notes = {}) => syncAnswer({ owner: [], ...board },
-  new Map(board.items.map((i) => [i.key, threads[i.key] || []])), new Map(board.items.map((i) => [i.key, notes[i.key] ?? null])), cards);
+  { threads: new Map(board.items.map((i) => [i.key, threads[i.key] || []])), notes: new Map(board.items.map((i) => [i.key, notes[i.key] ?? null])) }, cards);
 
 // app.html's scripts in its order, but for those that need a real page or its server.
 const LEFT_OUT = ['claude.js', 'attach.js', 'col-resize.js', 'jank.js', 'shell.js'];
@@ -1891,7 +1890,8 @@ function memoryIndexedDB({ broken = false } = {}) {
         later(() => { req.result = fn(); req.onsuccess?.(); if (--open === 0) tx.oncomplete?.(); });
         return req;
       };
-      tx.objectStore = () => ({ get: (k) => ask(() => structuredClone(rows.get(k))), put: (v, k) => ask(() => { rows.set(k, structuredClone(v)); }) });
+      tx.objectStore = () => ({ get: (k) => ask(() => structuredClone(rows.get(k))), put: (v, k) => ask(() => { rows.set(k, structuredClone(v)); }),
+        getAllKeys: () => ask(() => [...rows.keys()]), delete: (k) => ask(() => { rows.delete(k); }) });
       return tx;
     },
   };
@@ -2222,6 +2222,43 @@ test("out of reach, the sheet shows a task's notes the board's copy lacks as the
   b.view.B.focusNotes('w/Z8');
   await drain(() => sheet.querySelector('.down-landing'), 'the landing shows');
   assert.match(text(), /Board offline/);
+  b.view.unmount();
+});
+
+// [One table says what a device keeps](../docs/adr/2026-12-25-1050-one-table-says-what-a-device-keeps.md)
+test("a sync deletes the copies of notes once opened whose task has left the board, but for the ones the sheet still shows, and a load that fails deletes nothing", async () => {
+  const v1 = { ...boardOf([workCard('A1')]), version: 'v1' };
+  /** @type {any} */
+  const b = boardOnDom({ board: v1, threads: {} });
+  const idb = memoryIndexedDB();
+  b.page.win.indexedDB = idb;
+  await b.settle();
+  const online = b.page.win.fetch;
+  let down = false;
+  b.page.win.fetch = async (url, opts) => {
+    const u = new URL(url, 'https://mac.ts.net/');
+    if (down) throw new TypeError('Failed to fetch');
+    if (!u.pathname.endsWith('/api/notes')) return online(url, opts);
+    return { ok: true, status: 200, text: async () => JSON.stringify({ key: 'w/Z9', ref: 'INT-9', title: 'Nine', markdown: '# Plan' }) };
+  };
+  const { pageCopy } = b.page.win.BoardUI;
+  const url = (key, route = 'board-a') => `https://mac.ts.net/${route}/api/notes?item=${encodeURIComponent(key)}`;
+  const others = [url('w/A1'), url('w/Z7', 'other'), 'https://mac.ts.net/board-a/api/settings', '/_hub/api/hub'];
+  for (const u of [...others, url('w/Z7')]) await pageCopy.save(u, { markdown: '# Kept' });
+  b.view.B.focusNotes('w/Z9');
+  await drain(() => idb.pages.has(url('w/Z9')), 'the opened notes are saved');
+
+  down = true;
+  await b.change({});
+  assert.equal(idb.pages.size, 6, 'out of reach, every copy stays');
+  down = false;
+  await b.change({ board: { ...v1, version: 'v2', generatedAt: '2026-10-30T10:00:01.000Z' } });
+  assert.deepEqual([...idb.pages.keys()].sort(), [...others, url('w/Z9')].sort(), "the task off the board loses its copy; the open sheet's, the board's own task's, another board's and the settings' stay");
+
+  b.page.fire(b.root.querySelector('#readerSheet'), 'click', { target: b.root.querySelector('#readerSheet [data-reader="close"]'), button: 0 });
+  b.page.runTimers();
+  await b.change({});
+  assert.deepEqual([...idb.pages.keys()].sort(), [...others].sort(), 'closed, its copy goes with the next sync, though the board did not change');
   b.view.unmount();
 });
 
@@ -9421,11 +9458,11 @@ test("a card's notes in the sheet open at their top, follow their end once read 
   assert.equal(body.scrollTop, 0);
   Object.assign(body, { scrollHeight: 1000, clientHeight: 500, scrollTop: 100 });
   r.page.fire(body, 'scroll', { target: body });
-  r.view.B.takeNotes({ 'w/A1': '# The plan\n\n- One\n- Two\n' });
+  r.view.B.takePatch({ notes: { 'w/A1': '# The plan\n\n- One\n- Two\n' } });
   assert.deepEqual([body.scrollTop, r.inSheet('.reader-new').textContent, r.inSheet('.reader-new').hidden], [100, '↓ 1 new line', false]);
   r.page.fire(r.sheet(), 'click', { target: r.inSheet('.reader-new') });
   assert.deepEqual([body.scrollTop, r.inSheet('.reader-new').hidden], [1000, true]);
-  r.view.B.takeNotes({ 'w/A1': '# The plan\n\n- One\n- Two\n- Three\n' });
+  r.view.B.takePatch({ notes: { 'w/A1': '# The plan\n\n- One\n- Two\n- Three\n' } });
   assert.deepEqual([body.scrollTop, r.inSheet('.reader-new').hidden], [1000, true], 'read at the end, they follow');
   r.page.fire(r.sheet(), 'click', { target: r.inSheet('[data-reader="source"]') });
   assert.equal(r.inSheet('.reader-raw').textContent, '# The plan\n\n- One\n- Two\n- Three\n');
@@ -11241,6 +11278,9 @@ test("the shell keeps every other sidebar board's saved copy current: whole on o
       threads: { 'o/A': { from: 1, lines: [msg(2)] } }, notes: { 'o/A': '# Notes A, edited' } },
   };
   const asked = [];
+  // Notes once opened on it: a task on the board's and one's that has left it.
+  const opened = ['o/A', 'o/gone'].map((key) => `https://mac.ts.net/other/api/notes?item=${encodeURIComponent(key)}`);
+  /** @type {any} */
   const { win, page } = await shellPage('/shop/', {
     indexedDB: idb, storage, EventSource,
     fetch: async (url) => {
@@ -11261,9 +11301,12 @@ test("the shell keeps every other sidebar board's saved copy current: whole on o
   await new Promise(setImmediate);
   assert.deepEqual(syncs(), ['https://mac.ts.net/other/api/board']);
 
+  for (const url of opened) await win.BoardUI.pageCopy.save(url, { markdown: '# Kept' });
   page.advance(61_000);
   sources[0].listeners.get('change')({ data: JSON.stringify({ route: 'other' }) });
   await drain(() => saved().board.version === 6, 'a change a minute on catches up by the changes since');
+  await drain(() => !idb.pages.has(opened[1]), "the notes of the task off that board go");
+  assert.ok(idb.pages.has(opened[0]));
   assert.deepEqual([saved().threads['o/A'].map((m) => m.text), saved().notes['o/A'], saved().board.items[1].changed], [['line 1', 'line 2'], '# Notes A, edited', 6]);
   assert.deepEqual(JSON.parse(storage.storage.get('site:other:copyVersion')), { shape: '1', version: 6 });
 

@@ -303,14 +303,14 @@ test("the saved copy keeps the board whole, its change number included, and the 
   const board = { version: 1762400000123, generatedAt: savedAt, items: [{ key: 'w/A', lane: 'todo', changed: 1762400000120 }, { key: 'w/B', lane: 'done', changed: 1762400000123 }] };
   const threads = new Map([['w/B', [{ text: 'b' }]], ['w/A', [{ text: 'a' }]], ['w/gone', [{ text: 'x' }]]]);
   const notes = new Map([['w/A', '# A'], ['w/gone', '# Gone']]);
-  const copy = ui.copyOf(board, threads, notes, { shape: '1', savedAt, owes: ['done'] });
+  const copy = ui.copyOf(board, { threads, notes }, { shape: '1', savedAt, owes: ['done'] });
   assert.deepEqual(plain(copy), { shape: '1', savedAt, board, threads: { 'w/B': [{ text: 'b' }], 'w/A': [{ text: 'a' }] }, notes: { 'w/A': '# A' }, owes: ['done'] });
   const back = plain(ui.readCopy(plain(copy), '1'));
   assert.deepEqual([back.savedAt, back.board, Object.keys(back.threads), back.notes, back.owes], [savedAt, board, ['w/B', 'w/A'], { 'w/A': '# A' }, ['done']]);
 });
 
 test('a stored copy that is damaged, of another shape, undated or holding no change number reads as none', () => {
-  const good = plain(ui.copyOf({ version: 7, items: [{ key: 'w/A', lane: 'todo' }] }, new Map(), new Map(), { shape: '1', savedAt: '2026-10-23T08:00:00.000Z' }));
+  const good = plain(ui.copyOf({ version: 7, items: [{ key: 'w/A', lane: 'todo' }] }, ui.keptMaps(), { shape: '1', savedAt: '2026-10-23T08:00:00.000Z' }));
   assert.ok(ui.readCopy(good, '1'));
   assert.equal(ui.readCopy(good, '2'), null);
   for (const odd of [null, undefined, 'text', { ...good, shape: undefined }, { ...good, board: { ...good.board, items: undefined } }, { ...good, savedAt: 'soon' }, { ...good, board: { ...good.board, version: 'v1' } }]) {
@@ -319,6 +319,33 @@ test('a stored copy that is damaged, of another shape, undated or holding no cha
   assert.deepEqual(Object.keys(ui.readCopy({ ...good, threads: { 'w/A': 'text', 'w/B': [{ text: 'b' }] } }, '1').threads), ['w/B']);
   assert.deepEqual(plain(ui.readCopy({ ...good, notes: { 'w/A': ['x'], 'w/B': '# B' } }, '1').notes), { 'w/B': '# B' });
   assert.deepEqual(plain(ui.readCopy({ ...good, notes: undefined }, '1').notes), {}, 'a copy saved before notes rode the sync reads as holding none');
+});
+
+// [One table says what a device keeps](../docs/adr/2026-12-25-1050-one-table-says-what-a-device-keeps.md)
+test("each category keeps a thing by its task's lane now, and a question's details follow the question, not a task", () => {
+  const { onBoard, activeLanes, unresolved } = ui.KEEPS;
+  const lanes = ['review', 'progress', 'todo', 'done'].map((lane) => ({ lane }));
+  assert.deepEqual([...lanes, undefined].map((task) => onBoard(task)), [true, true, true, true, false]);
+  assert.deepEqual([...lanes, undefined].map((task) => activeLanes(task)), [true, true, true, false, false]);
+  assert.deepEqual(['open', 'answered', 'resolved'].map((state) => unresolved({ state })), [true, true, false]);
+  assert.deepEqual(plain(Object.entries(ui.KEPT).map(([name, row]) => [name, row.keep])), [['threads', 'onBoard'], ['notes', 'onBoard'], ['questions', 'unresolved']]);
+});
+
+test("moving a row to the active tasks' category is one word: a Done task's leaves the page and the saved copy, an active one's stays", () => {
+  const page = vm.createContext({ location: { hostname: 'mac.ts.net', host: 'mac.ts.net:443' }, navigator: { onLine: true }, setTimeout, clearTimeout });
+  for (const file of ['ui-icon-text.js', 'ui-requests.js', 'ui.js', 'ui-enums.js', 'ui-snapshot.js']) {
+    const code = fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8');
+    vm.runInContext(file === 'ui-enums.js' ? code.replace(/(notes: \{ keep: )'onBoard'/, "$1'activeLanes'") : code, page);
+  }
+  const { BoardUI } = page;
+  assert.equal(BoardUI.KEPT.notes.keep, 'activeLanes');
+  const items = [{ key: 'w/A', lane: 'todo' }, { key: 'w/D', lane: 'done' }];
+  const held = () => BoardUI.keptMaps({ threads: { 'w/A': [], 'w/D': [], 'w/gone': [] }, notes: { 'w/A': '# A', 'w/D': '# D', 'w/gone': '# Gone' } });
+  const copy = plain(BoardUI.copyOf({ version: 1, items }, held(), { shape: '1', savedAt: '2026-12-25T08:00:00.000Z' }));
+  assert.deepEqual([copy.threads, copy.notes], [{ 'w/A': [], 'w/D': [] }, { 'w/A': '# A' }]);
+  const shown = held();
+  BoardUI.dropUnkept(shown, items);
+  assert.deepEqual([[...shown.threads.keys()], [...shown.notes.keys()]], [['w/A', 'w/D', 'w/gone'], ['w/A', 'w/gone']], 'the page keeps what it opened for a task off the board');
 });
 
 // docs/adr/2026-12-21-1500-the-board-draws-first-and-the-sync-fills-in-the-rest.md

@@ -74,7 +74,7 @@ function host() {
   };
   // Saves a copy of board 5 in this browser, as an earlier visit in shape did.
   w.seed = async (shape = '1') => {
-    const copy = w.BoardUI.copyOf(w.board(5, 'From the copy'), new Map([['w/A', []]]), new Map(), { shape, savedAt: '2026-12-21T10:00:05.000Z' });
+    const copy = w.BoardUI.copyOf(w.board(5, 'From the copy'), w.BoardUI.keptMaps({ threads: { 'w/A': [] } }), { shape, savedAt: '2026-12-21T10:00:05.000Z' });
     await w.BoardUI.copyStore('boards', 'readwrite', (store) => store.put(copy, new URL('/shop/', location.origin).href));
     localStorage.setItem('site:shop:copyVersion', JSON.stringify({ shape, version: 5 }));
   };
