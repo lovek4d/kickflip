@@ -68,6 +68,18 @@
     });
     return own;
   }
+  // [A device keeps the prototypes of active tasks](../../docs/adr/2026-12-25-1310-a-device-keeps-the-prototypes-of-active-tasks.md)
+  // What a page opened from the device's copy stands for (ui-prototype.js keptViewer), which the reader sheet put on its
+  // frame: that page has no URL of its own. undefined for a page the host served.
+  const keptPage = () => /** @type {any} */ (window.frameElement)?.keptPage;
+  // This page's URL, and a change to its search in place: change(searchParams).
+  const pageURL = () => new URL(keptPage()?.url ?? location.href);
+  function setPageURL(change) {
+    const url = pageURL();
+    change(url.searchParams);
+    const kept = keptPage();
+    if (kept) kept.url = url.href; else history.replaceState(null, '', url);
+  }
   // In place of this page: framed in the board's reader sheet, the sheet closes, onto the questions sheet under it when
   // that shows the URL's question, else the shell shows the URL's view (app-reader.js reader-leave); framed in the app
   // shell, the shell shows it in place (board/public/shell.js AppShell.open); alone, the page loads it.
@@ -325,10 +337,10 @@ main.proto-main { padding-top:calc(60px + env(safe-area-inset-top)); }
     const keys = Object.keys(takes);
     // A single take, a shown prototype's, has nothing to switch to.
     const single = keys.length < 2;
-    const params = new URLSearchParams(location.search);
+    const params = pageURL().searchParams;
     const qid = params.get('q');
     // The page in the card's list of prototypes: its question's round, else the shown prototype-<topic>.html.
-    const here = qid || new URL(location.href).pathname.split('/').pop();
+    const here = qid || pageURL().pathname.split('/').pop();
     const site = globalThis.ClaudeSite;
     const around = boardAround(site);
     if (!document.getElementById('ps-style')) document.head.insertAdjacentHTML('beforeend', `<style id="ps-style">${CSS}</style>`);
@@ -340,7 +352,7 @@ main.proto-main { padding-top:calc(60px + env(safe-area-inset-top)); }
     // A push opened this page (board/store.mjs pushUrl). Read once and dropped from the URL, so a reload stays on the
     // page; only the first load sends an already-picked question on to its card's thread.
     let fromPush = params.get('from') === 'push';
-    if (fromPush) { const u = new URL(location.href); u.searchParams.delete('from'); history.replaceState(null, '', u); }
+    if (fromPush) setPageURL((asked) => asked.delete('from'));
 
     if (above) document.body.append(above);
     const layer = document.createElement('div');
@@ -424,7 +436,7 @@ main.proto-main { padding-top:calc(60px + env(safe-area-inset-top)); }
     }
     function go(next) {
       take = next;
-      const u = new URL(location.href); u.searchParams.set('variant', take); history.replaceState(null, '', u);
+      setPageURL((asked) => asked.set('variant', take));
       paint();
       render(take);
     }
@@ -561,5 +573,5 @@ main.proto-main { padding-top:calc(60px + env(safe-area-inset-top)); }
     return { takes: keys, get take() { return take; }, go: switchTo };
   }
 
-  globalThis.PrototypeSwitcher = { takeAt, startTake, pickedChoice, heldOf, pillHtml, restOf, cornerOf, noteCorner, swipeStep, swipeStart, typing, mount };
+  globalThis.PrototypeSwitcher = { takeAt, startTake, pickedChoice, heldOf, pillHtml, restOf, cornerOf, noteCorner, swipeStep, swipeStart, typing, keptPage, mount };
 })();

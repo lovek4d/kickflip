@@ -26,7 +26,7 @@ function boardPatch(from, to, threads = { from: {}, to: {} }, notes = { from: {}
 
 // What the server answers GET /api/sync?cards=… (cards) with for a board whose cards' threads and notes are these, by key.
 const syncOf = (board, cards, threads = {}, notes = {}) => syncAnswer({ owner: [], ...board },
-  { threads: new Map(board.items.map((i) => [i.key, threads[i.key] || []])), notes: new Map(board.items.map((i) => [i.key, notes[i.key] ?? null])) }, cards);
+  { threads: new Map(board.items.map((i) => [i.key, threads[i.key] || []])), notes: new Map(board.items.map((i) => [i.key, notes[i.key] ?? null])), prototypes: new Map() }, cards);
 
 // app.html's scripts in its order, but for those that need a real page or its server.
 const LEFT_OUT = ['claude.js', 'attach.js', 'col-resize.js', 'jank.js', 'shell.js'];

@@ -48,18 +48,22 @@ const eachRow = (fn) => Object.fromEntries(TASK_KEPT.map((name) => [name, fn(nam
 // holds from an earlier file is below its floor and gets the whole board. floor is the lowest since it can answer.
 export const freshSync = (start) => ({ n: start, floor: start, stamps: {}, hashes: {}, tombstones: [], ...eachRow(() => ({})) });
 
-// How each row reads a task's thing off the build (server.mjs sharedBoard): its messages, and its markdown or null for none.
+// How each row reads a task's thing off the build (server.mjs buildPageBoard): its messages, its markdown and its
+// prototypes' packs by topic (prototype-pack.mjs), each of the last two null for none.
 const READ = {
   threads: (built, key) => built.threadViews[key],
   notes: (built, key) => built.cardNotes[key] ?? null,
+  prototypes: (built, key) => built.cardPrototypes[key] ?? null,
 };
 // → kept for the board's items
 export const keptOf = (built, items) => eachRow((name) => new Map(items.filter((i) => keeps(name, i)).map((i) => [i.key, READ[name](built, i.key)])));
 
 // How a row's sent keeps the record of a thing whose hash h is new at n, over its old record, and what a patch sends of it
 // since a number below its last change. Every record has n, the number of its last change, and h.
+const WHOLE = { record: (old, thing, h, n) => ({ n, h }), since: (record, thing) => thing };
 const SENT = {
-  text: { record: (old, text, h, n) => ({ n, h }), since: (record, text) => text },
+  text: WHOLE,
+  packs: WHOLE,
   // docs/adr/2026-11-14-1340-threads-ride-the-boards-sync.md: h is the hash of its len lines, and appends [[n, from], …]
   // each append since cut, the lines from index from on added at n. A since below cut gets them whole.
   lines: {
@@ -118,7 +122,7 @@ export function stamp(sync, board, kept = {}) {
 
 // board is the one sync last stamped, and kept what it stamped beside it. → {since, version, generatedAt,
 // set, unset, lists: {<list>: {set, drop, order?}}, offBoard?: {set: {<key>: ref}, drop: [key]},
-// threads?: {<key>: {from, lines}}, notes?: {<key>: markdown or null}} with what changed after since, or null when since
+// threads?: {<key>: {from, lines}}, notes?: {<key>: markdown or null}, prototypes?: {<key>: packs or null}} with what changed after since, or null when since
 // is no number this sync can answer from. A thread's lines take the place of its messages from index from on: from 0 is
 // the whole thread. A task a row stops keeping sends nothing: the page drops it by the same table.
 export function patchSince(sync, board, since, kept = {}) {

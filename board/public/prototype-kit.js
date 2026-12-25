@@ -37,8 +37,14 @@
   const WIDE = 600;
   const px = (v) => (/^[\d.]+px$/.test(v) ? parseFloat(v) : 0);
   const rulesOf = (list) => [...list].flatMap((r) => (r.selectorText ? [r] : r.cssRules && !(r.media && !matchMedia(r.media.mediaText).matches) ? rulesOf(r.cssRules) : []));
-  const styleRules = () => [...document.styleSheets].flatMap((sheet) => { try { return rulesOf(sheet.cssRules); } catch { return []; } });
-  const declaredWidth = (el, rules) => Math.max(px(el.style.width), px(el.style.minWidth), ...rules.filter((r) => el.matches(r.selectorText)).map((r) => Math.max(px(r.style.width), px(r.style.minWidth))));
+  // The rules that give a box WIDE or more: the take's own and the stage's. The app's stylesheets are never read: linked,
+  // they are another origin's, and written into a kept prototype's page (ui-prototype.js) they carry data-app.
+  const isWide = (r) => Math.max(px(r.style.width), px(r.style.minWidth)) >= WIDE;
+  const styleRules = () => [...document.styleSheets].flatMap((sheet) => {
+    if (/** @type {HTMLElement | null} */ (sheet.ownerNode)?.dataset.app !== undefined) return [];
+    try { return rulesOf(sheet.cssRules).filter(isWide); } catch { return []; }
+  });
+  const declaredWidth =(el, rules) => Math.max(px(el.style.width), px(el.style.minWidth), ...rules.filter((r) => el.matches(r.selectorText)).map((r) => Math.max(px(r.style.width), px(r.style.minWidth))));
   const sideBySide = (a, b) => a.right <= b.left + 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 40;
   const isPanel = (el) => el.offsetWidth >= 120 && el.offsetHeight >= 80 && getComputedStyle(el).position !== 'absolute';
   function phoneFit(stage) {
@@ -214,15 +220,20 @@
       if (frame.isConnected) post();
     } });
     afterPaint(() => {
-      const url = new URL(`prototype-${data.topic}.stage.html`, location.href);
-      url.searchParams.set('variant', at);
-      frame.src = url.href;
+      const kept = globalThis.PrototypeSwitcher.keptPage();
+      if (kept) frame.srcdoc = kept.stage(at);
+      else {
+        const url = new URL(`prototype-${data.topic}.stage.html`, location.href);
+        url.searchParams.set('variant', at);
+        frame.src = url.href;
+      }
       stage.replaceChildren(frame);
     });
     return sw;
   }
 
-  // The stage (prototype-stage.html): draws the URL's take, then each take the viewer framing it sends.
+  // The stage (prototype-stage.html): draws the take data names, a kept prototype's (ui-prototype.js), or the URL's, then
+  // each take the viewer framing it sends.
   function stage(data) {
     const keys = data.takes.map((t) => t.key);
     let cleanup = null;
@@ -316,7 +327,7 @@
       touch = null;
       if (n) step(n);
     }, { passive: true });
-    render(PrototypeSwitcher.startTake(keys, new URLSearchParams(location.search).get('variant'), keys[0]));
+    render(PrototypeSwitcher.startTake(keys, data.take ?? new URLSearchParams(location.search).get('variant'), keys[0]));
     return { render };
   }
 

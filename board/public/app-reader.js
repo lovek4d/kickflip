@@ -18,7 +18,7 @@
 // the page to another card page of this board opens over it, as any link in the sheet does.
 BoardView.part((B) => {
   const { $, state } = B;
-  const { KEPT, esc, markdown, linkText, refWords, runActivity, visualVersions, fetchJSON, pageCopy, copyNote, downLanding } = BoardUI;
+  const { KEPT, esc, markdown, linkText, refWords, runActivity, visualVersions, fetchJSON, pageCopy, copyNote, downLanding, prototypeParts, keptViewer } = BoardUI;
   const sheet = $('#readerSheet');
   let body = sheet.querySelector('.reader-body');
   const tools = sheet.querySelector('.reader-tools');
@@ -466,12 +466,30 @@ BoardView.part((B) => {
     const shown = { url, q: new URL(url).searchParams.get('q'), rounds: false, title: '', top: back?.top ?? 0 };
     page = shown;
     sheet.classList.add('reader-page');
-    body.innerHTML = `<iframe class="reader-frame" src="${esc(url)}" title="Card page"></iframe>`;
+    const kept = keptAt(url);
+    body.innerHTML = `<iframe class="reader-frame"${kept ? '' : ` src="${esc(url)}"`} title="Card page"></iframe>`;
     const frame = body.querySelector('iframe.reader-frame');
     // On the frame before its page runs, so a prototype's pill is whole in its first paint (prototype-switcher.js).
     /** @type {any} */ (frame).pillBoard = globalThis.BoardUI.pillBoard(B.site, { board: () => state.board, landed: () => state.landed });
     B.on(frame, 'load', () => framedPage(frame, shown));
+    if (kept) loadKept(frame, url, kept);
     paintPage();
+  }
+  // [A device keeps the prototypes of active tasks](../../docs/adr/2026-12-25-1310-a-device-keeps-the-prototypes-of-active-tasks.md)
+  // The prototype at url as this device keeps it, {topic, pack}, or null for any other page.
+  function keptAt(url) {
+    const topic = /\/prototype-([^/]+)\.html$/.exec(new URL(url).pathname)?.[1];
+    const pack = topic && [...state.kept.prototypes.values()].find((packs) => packs[topic])?.[topic];
+    return pack ? { topic, pack } : null;
+  }
+  // A kept prototype into its frame, which stays as opened whatever the board does after; from the host while what every
+  // prototype needs can't be had.
+  function loadKept(frame, url, kept) {
+    prototypeParts().then((parts) => {
+      const { html, page: keptPage } = keptViewer(parts, { ...kept, url, site: siteHref('') });
+      frame.keptPage = keptPage;
+      frame.srcdoc = html;
+    }, () => { frame.src = url; });
   }
   // The preview shown goes back to the scroll it last sent (preview-frame.js), its frame opened anew or hidden since.
   function returnFrame() {
@@ -547,6 +565,8 @@ BoardView.part((B) => {
 
   // The tasks whose notes the open sheet holds, those under the page shown included.
   const notesShown = () => (sheet.open ? [...under.map((view) => view.notesKey), notesKey].filter((key) => key !== null) : []);
+  // The URLs of the card pages it holds, the same way.
+  const pagesShown = () => (sheet.open ? [...under.map((view) => view.page), page].filter(Boolean).map((p) => p.url) : []);
   // ✕, Escape, a swipe, a tap on the dim area: back to the page beneath, and with none the sheet closes.
   function close() {
     if (!sheet.open) return;
@@ -594,7 +614,9 @@ BoardView.part((B) => {
   B.keepSheet('reader', sheet, save, reopen);
 
   B.redraws.notes = repaintNotes;
-  Object.assign(B, { notesShown, refreshNotes, refreshPage, refreshPrototypes, focusNotes, openPage, followCardNotes, leaveCardNotes });
+  // Readies what opening a kept prototype needs beside its own files, so its tap waits for nothing.
+  const readyPrototypes = () => { if (B.alive() && state.kept.prototypes.size) prototypeParts().catch(() => {}); };
+  Object.assign(B, { notesShown, pagesShown, readyPrototypes, refreshNotes, refreshPage, refreshPrototypes, focusNotes, openPage, followCardNotes, leaveCardNotes });
 
   const plainTap = (ev) => !ev.defaultPrevented && ev.button === 0 && !ev.metaKey && !ev.ctrlKey && !ev.shiftKey && !ev.altKey;
   B.on(B.root, 'click', (ev) => {

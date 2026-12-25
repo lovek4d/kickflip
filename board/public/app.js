@@ -256,6 +256,7 @@ window.BoardView = (function () {
     let synced;
     B.painted = new Promise((resolve) => { painted = resolve; });
     B.synced = new Promise((resolve) => { synced = resolve; });
+    B.synced.then(B.readyPrototypes);
     B.atUnmount(() => { painted(); synced(); });
     function lift() {
       B.root.classList.remove('loading');

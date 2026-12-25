@@ -71,7 +71,8 @@
     unresolved: (question) => question.state !== 'resolved',
   });
   // What a device keeps beside the board, a row for each kind of thing, with its category (keep). A task's rows also say
-  // how a patch sends one that changed (sent: 'text' whole, or 'lines' the lines added since) and, where opening one the
+  // how a patch sends one that changed (sent: 'text' or 'packs' whole, a text or an object, or 'lines' the lines added
+  // since) and, where opening one the
   // device lacks saves its answer, the request it is saved under (opened, before the task's key). fields are what the
   // first board leaves out of each question. board/sync.mjs reads, stamps and sends by it (keptOf); the page saves and
   // cleans up by it (ui-snapshot.js). Threads stay On the board: a part of the sync has come once its tasks' threads are
@@ -79,6 +80,7 @@
   const KEPT = Object.freeze({
     threads: { keep: 'onBoard', sent: 'lines' },
     notes: { keep: 'onBoard', sent: 'text', opened: 'api/notes?item=' },
+    prototypes: { keep: 'activeLanes', sent: 'packs' },
     questions: { keep: 'unresolved', fields: ['context', 'options'] },
   });
   const TASK_KEPT = Object.keys(KEPT).filter((name) => KEPT[name].sent);

@@ -353,6 +353,7 @@ import { summaryWaits } from './bell-step.mjs';
 import { pushTasks, readBellStages } from './bell-pass.mjs';
 import { say, tapPlanSaying } from './tap-say.mjs';
 import { overduePrototypes } from './prototype-waits.mjs';
+import { cardPrototypesOf } from './prototype-pack.mjs';
 import { lookWaits, saveLooks } from './run-looks.mjs';
 import { shownWaits } from './wait-order.mjs';
 import { overnightTriage } from './overnight-triage.mjs';
@@ -638,7 +639,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     build: (parts) => notedBuild(async () => { const s = await snapshot(parts[1]); return { ...buildBoard(s), cardNotes: await cardNotesOf(s.files) }; }),
     started: (before, parts, built) => rebuilds.time(built, before, parts),
   });
-  // The build carries cardNotes, each card's notes by key (null for none), which the board's sync carries beside it
+  // The build carries cardNotes, each card's notes by key (null for none), for the board's sync
   // (docs/adr/2026-11-15-1200-notes-ride-the-boards-sync.md).
   async function sharedBoard() {
     const outside = await outsideData();
@@ -687,8 +688,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // (docs/adr/2026-11-04-0307-the-board-keeps-the-newest-100-done-cards.md). A card's question topic leaves its title,
   // summary and askedAt to its card while the card is on the board: the page names the topic from the card
   // (app-questions-sheet.js), so a card's change patches the card alone (docs/adr/2026-11-04-0332-the-board-sends-per-card-patches.md).
-  // It holds nothing of the request's, so every page reads the same board at the same change number. → {board, kept}:
-  // kept is what its cards bring to the device beside it (sync.mjs keptOf).
+  // Every page reads the same board at the same change number. → {board, kept}: kept is what sync.mjs keptOf takes of it.
   async function buildPageBoard(req) {
     if (!['GET', 'HEAD'].includes(req.method)) dataVersion++;
     const { threadViews, cardNotes, ...built } = await board();
@@ -700,13 +700,14 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     b.drafts = await readDrafts(here);
     const shown = new Set(b.items.map((i) => i.key));
     b.ownerTopics = b.ownerTopics.map(({ title, summary, askedAt, ...t }) => (shown.has(t.card) ? t : { ...t, title, summary, ...(askedAt ? { askedAt } : {}) }));
-    return { board: b, kept: keptOf({ threadViews, cardNotes }, b.items) };
+    const cardPrototypes = await cardPrototypesOf(here, b.items.filter((i) => keeps('prototypes', i)));
+    return { board: b, kept: keptOf({ threadViews, cardNotes, cardPrototypes }, b.items) };
   }
 
   // docs/adr/2026-11-05-1819-the-board-syncs-by-change-number.md: the change numbers (sync.mjs), kept in data/sync.json,
-  // and latest, the newest page board stamped with them, with latestKept, what was stamped beside it. A board built before latest leaves them all as they are, so a slow build can't undo a newer one. No answer names a
-  // number before data/sync.json holds it, so a restart never counts a number twice. data/sync.json's writes send no
-  // change signal (quiet).
+  // and latest, the newest page board stamped with them, with latestKept, stamped beside it. A board built before latest
+  // changes none of them. No answer names a number before data/sync.json holds it, so a restart never counts one twice.
+  // Writing it signals no change.
   const syncFile = path.join(data, 'sync.json');
   let sync = await readSync(syncFile);
   let syncSaved = sync.n;

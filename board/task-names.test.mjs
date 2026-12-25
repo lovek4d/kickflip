@@ -244,6 +244,8 @@ const PLAIN = {
   'ui-cards.js': ['esc(c.label)', 'esc(ask.from.words)', 'esc(from.words)', 'esc(p.reason)', 'esc(a.text)', 'esc(to.title)'],
   'ui-header.js': ['esc(show.words)'],
   'ui-hub.js': null,
+  // A kept prototype's page title, which names the design, not a task, and can hold no link.
+  'ui-prototype.js': ['esc(`${pack.title} · prototype`)', 'esc(`${pack.title} · stage`)'],
   // And a shown prototype's title in the viewer's rounds sheet, which names the design, not a task.
   'ui-questions.js': ['esc(sending.request.said)', 'esc(r.title)'],
   'ui-sidebar.js': null,

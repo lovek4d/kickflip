@@ -5,7 +5,7 @@
 // Needs app-core.js and ui-snapshot.js; app.js paints it.
 BoardView.part((B) => {
   const { $$, state } = B;
-  const { WHOLE, takeWhole, takeAnswer, dropUnkept, dropOpened, copyOf, boardCopy, copyStore, changedLines, updateSign, SYNC_PARTS, syncUrl, owedParts, withQuestions } = BoardUI;
+  const { WHOLE, takeWhole, takeAnswer, dropUnkept, dropOpened, dropPages, copyOf, boardCopy, copyStore, changedLines, updateSign, SYNC_PARTS, syncUrl, owedParts, withQuestions } = BoardUI;
   // The hub serves every site from one origin, so each board keeps its own key in the one store.
   const KEY = B.site.url('');
   const SHAPE = document.documentElement.dataset.shape;
@@ -73,7 +73,11 @@ BoardView.part((B) => {
     };
   }
   // After a load reached the board: the copies of things once opened that the table no longer calls for go.
-  const cleanUp = () => { if (state.view === 'fresh') dropOpened(KEY, state.board.items, B.notesShown()); };
+  const cleanUp = () => {
+    if (state.view !== 'fresh') return;
+    dropOpened(KEY, state.board.items, B.notesShown());
+    dropPages(KEY, state.board.items, B.pagesShown());
+  };
 
   // docs/adr/2026-12-21-1500-the-board-draws-first-and-the-sync-fills-in-the-rest.md
   // After a board lands: the parts it still owes (state.owes, ui-snapshot.js owedParts), one answer at a time, each taken

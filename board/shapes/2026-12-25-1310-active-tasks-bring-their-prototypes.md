@@ -1,0 +1,1 @@
+A copy keeps the prototypes of active tasks (`prototypes`). A page from before leaves them out of what it saves, at the board's newest number, so the page after it would ask only for later changes and never get them.

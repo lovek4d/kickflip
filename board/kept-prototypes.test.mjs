@@ -1,0 +1,233 @@
+// [A device keeps the prototypes of active tasks](../docs/adr/2026-12-25-1310-a-device-keeps-the-prototypes-of-active-tasks.md)
+// What the server packs of a prototype, and a kept one opened in headless Chrome over a real hub and board.
+import { inProcessHub, web, write } from '../hub/hub-fixture.mjs';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+import { fileURLToPath } from 'node:url';
+import { chromeInstalled, sharedChrome } from '../shared/test-helpers.mjs';
+import { openTab } from '../shared/chrome.mjs';
+import { tempDir } from '../shared/temp-dir.mjs';
+import { cardPrototypesOf, packOf } from './prototype-pack.mjs';
+import { freshSync, keptOf, patchSince, stamp } from './sync.mjs';
+
+const chrome = sharedChrome();
+const takes = (...keys) => keys.map((key) => ({ key, label: `Take ${key}` }));
+function takeFiles(site, files) {
+  for (const [file, source] of Object.entries(files)) write(path.join(site, 'public', 'prototypes', file), source);
+}
+
+test('a pack holds each take and every file it imports, another round\'s too, each import naming its file by its kept name', async () => {
+  const site = tempDir('pack-');
+  takeFiles(site, {
+    'cart/A.js': "import { row } from './shared.js?v=2';\nexport { x } from \"../old/x.js\";\nexport const render = async (stage) => { await import('./late.js'); stage.innerHTML = row; };",
+    'cart/shared.js': "import './A.js';\nexport const row = 'row';",
+    'cart/late.js': 'export {};',
+    'old/x.js': 'export const x = 1;',
+    'old/unused.js': 'export {};',
+  });
+  const pack = await packOf(site, { topic: 'cart', title: 'Cart', takes: takes('A', 'B') });
+  assert.deepEqual(pack, {
+    title: 'Cart',
+    takes: [{ key: 'A', label: 'Take A', src: 'kept:cart/A.js', file: 'prototypes/cart/A.js' }, { key: 'B', label: 'Take B', src: null, file: 'prototypes/cart/B.js' }],
+    files: {
+      'kept:cart/A.js': "import { row } from 'kept:cart/shared.js';\nexport { x } from \"kept:old/x.js\";\nexport const render = async (stage) => { await import('kept:cart/late.js'); stage.innerHTML = row; };",
+      'kept:cart/shared.js': "import 'kept:cart/A.js';\nexport const row = 'row';",
+      'kept:cart/late.js': 'export {};',
+      'kept:old/x.js': 'export const x = 1;',
+    },
+  });
+});
+
+test('a prototype whose files only load at an address of their own is not packed, nor is a file outside the prototypes', async () => {
+  const site = tempDir('pack-');
+  takeFiles(site, {
+    'worked/A.js': 'export const render = () => import(`./x.js?${Date.now()}`);',
+    'meta/A.js': 'export const at = import.meta.url;',
+    'rooted/A.js': "import '/shop/claude.js';",
+    'asked/A.js': 'const q = new URLSearchParams(location.search);',
+    'styled/A.js': "export const render = (stage) => document.querySelectorAll('link[rel=\"stylesheet\"]').forEach((l) => stage.append(l.cloneNode()));",
+    'through/A.js': "import '../styled/A.js';",
+    'told/A.js': "// The board's stylesheet at a location of its own.\nexport const render = () => {};",
+    'out/A.js': "import '../../secret.js';",
+  });
+  write(path.join(site, 'public', 'secret.js'), 'export {};');
+  assert.ok(await packOf(site, { topic: 'told', title: 'Told', takes: takes('A') }), 'words are no use of one');
+  for (const topic of ['worked', 'meta', 'rooted', 'asked', 'styled', 'through']) assert.equal(await packOf(site, { topic, title: topic, takes: takes('A') }), null, topic);
+  const out = await packOf(site, { topic: 'out', title: 'Out', takes: takes('A') });
+  assert.deepEqual(Object.keys(out.files), ['kept:out/A.js']);
+});
+
+test("a task brings each recorded prototype of its rounds and thread, and an edited take file comes with the next read", async () => {
+  const site = tempDir('pack-');
+  takeFiles(site, { 'one/A.js': 'export const n = 1;', 'two/A.js': 'export const n = 2;' });
+  write(path.join(site, 'data', 'prototypes.json'), { prototypes: ['one', 'two'].map((topic) => ({ id: topic, topic, title: topic, takes: takes('A') })) });
+  const item = (key, ...urls) => ({ key, prototypes: urls.length ? { rounds: urls.map((url) => ({ url })) } : null });
+  const items = [item('w/A', 'prototype-one.html?q=q1', 'prototype-two.html', 'prototype-gone.html?q=q2'), item('w/B'), item('w/C', 'prototype-gone.html')];
+  const was = await cardPrototypesOf(site, items);
+  assert.deepEqual(Object.entries(was).map(([key, packs]) => [key, Object.keys(packs).sort()]), [['w/A', ['one', 'two']]]);
+  takeFiles(site, { 'one/A.js': 'export const n = 100;' });
+  assert.equal((await cardPrototypesOf(site, items))['w/A'].one.files['kept:one/A.js'], 'export const n = 100;');
+});
+
+// The page's scripts that keep and clean up, over caches the test reads.
+function pageScripts(saved = []) {
+  const urls = new Set(saved);
+  const caches = { open: async () => ({ keys: async () => [...urls].map((url) => ({ url })), delete: async (url) => urls.delete(url) }) };
+  const context = vm.createContext({ caches, URL, location: { href: 'https://mac.ts.net/shop/', hostname: 'mac.ts.net', host: 'mac.ts.net' }, navigator: { onLine: true }, setTimeout, clearTimeout });
+  for (const file of ['ui-icon-text.js', 'ui-requests.js', 'ui.js', 'ui-enums.js', 'ui-patch.js', 'ui-snapshot.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), context);
+  return { ui: context.BoardUI, urls };
+}
+const plain = (v) => JSON.parse(JSON.stringify(v));
+
+test('whatever a task or a round goes through, the device holds the prototypes of the active tasks and no other, asleep meanwhile or not', () => {
+  const { ui } = pageScripts();
+  const pack = (n) => ({ cart: { title: 'Cart', takes: [], files: { 'kept:cart/A.js': `export const n = ${n};` } } });
+  const card = (key, lane) => ({ key, lane, title: key });
+  const both = { 'w/A': pack(1), 'w/B': pack(2) };
+  /** @type {Record<string, any[]>} what the board becomes, in turn: [its items, each task's packs, the tasks whose packs a device then holds] */
+  const states = {
+    start: [[card('w/A', 'progress'), card('w/B', 'todo')], both],
+    'moved to Done': [[card('w/A', 'done'), card('w/B', 'todo')], both, ['w/B']],
+    reopened: [[card('w/A', 'review'), card('w/B', 'todo')], both, ['w/A', 'w/B']],
+    'archived, deleted or folded': [[card('w/B', 'todo')], both, ['w/B']],
+    'back on the board': [[card('w/A', 'todo'), card('w/B', 'todo')], both, ['w/A', 'w/B']],
+    'its round removed': [[card('w/A', 'todo'), card('w/B', 'todo')], { 'w/B': pack(2) }, ['w/B']],
+    'a round changed': [[card('w/A', 'todo'), card('w/B', 'todo')], { 'w/A': pack(3), 'w/B': pack(2) }, ['w/A', 'w/B']],
+  };
+  let sync = freshSync(1000);
+  let at = 0;
+  // The board of a state as the server stamps it, with what it keeps.
+  const served = (/** @type {any} */ [items, cardPrototypes]) => {
+    const kept = keptOf({ threadViews: {}, cardNotes: {}, cardPrototypes }, items);
+    kept.threads = new Map();
+    const stamped = stamp(sync, { generatedAt: `2026-12-25T10:00:${String(at++).padStart(2, '0')}Z`, items, owner: [], ownerTopics: [] }, kept);
+    sync = stamped.sync;
+    return { ...stamped, kept };
+  };
+  // A device's copy caught up from the board as it is now: → the copy it saves.
+  const caughtUp = (copy, now) => {
+    const patch = plain(patchSince(now.sync, now.board, copy.board.version, now.kept));
+    const kept = ui.keptMaps(copy);
+    const board = ui.applyPatch(copy.board, patch);
+    ui.takeWhole(kept.prototypes, patch.prototypes || {});
+    ui.dropUnkept(kept, board.items);
+    return plain(ui.copyOf(board, kept, { shape: '1', savedAt: board.generatedAt }));
+  };
+  const { start, ...rest } = states;
+  const first = served(start);
+  const from = plain(ui.copyOf(first.board, { ...ui.keptMaps(), prototypes: new Map(Object.entries(both)) }, { shape: '1', savedAt: first.board.generatedAt }));
+  let awake = from;
+  for (const [what, state] of Object.entries(rest)) {
+    const now = served(state);
+    awake = caughtUp(awake, now);
+    const wanted = Object.fromEntries(state[2].map((key) => [key, state[1][key]]));
+    assert.deepEqual(awake.prototypes, wanted, what);
+    assert.deepEqual(caughtUp(from, now).prototypes, wanted, `${what}, while the device was away`);
+  }
+});
+
+test("the worker's copies of prototypes and visuals go with their task, but for one an open sheet shows, and a closed board's all go", async () => {
+  const at = 'https://mac.ts.net/shop/';
+  const [cart, old, shown, visual, doneVisual] = ['prototype-cart.html?q=q1&variant=B', 'prototype-old.html?q=q2', 'prototype-shown.html', 'visuals/A/look.html', 'visuals/D/look.html'].map((p) => at + p);
+  const others = [`${at}ui.js?v=1`, 'https://mac.ts.net/', 'https://mac.ts.net/_hub/app/bundle.js?v=1', 'https://mac.ts.net/learn/visuals/D/x.html'];
+  const { ui, urls } = pageScripts([cart, old, shown, visual, doneVisual, ...others]);
+  const items = [{ key: 'w/A', lane: 'todo', prototypes: { rounds: [{ url: 'prototype-cart.html?q=q1' }] } }, { key: 'w/D', lane: 'done', prototypes: { rounds: [{ url: 'prototype-old.html?q=q2' }] } }];
+  await ui.dropPages(at, items, [shown]);
+  assert.deepEqual([...urls], [cart, shown, visual, ...others]);
+  await ui.dropGone(new Set(['learn']));
+  assert.deepEqual([...urls], others.slice(1));
+});
+
+// Each take tells the page around it what it drew and what it can reach.
+const take = (key) => `import { drew } from './shared.js';
+export function render(stage) { stage.innerHTML = '<p>${key}</p>'; drew('${key}'); }`;
+const SHARED = `const tries = (fn) => { try { return fn(); } catch { return 'refused'; } };
+export const drew = (take) => top.postMessage({ take, origin: self.origin, page: tries(() => typeof top.document.body), stored: tries(() => localStorage.length) }, '*');`;
+
+test("a kept prototype opens from the device with the network off, in its sandbox; it goes from the device with its task's close, stays in an open sheet, and comes back with a reopen", { skip: !chromeInstalled }, async (t) => {
+  const site = path.join(web, 'sites', 'shop');
+  const at = new Date(Date.now() - 3600_000).toISOString();
+  const items = (lane) => ({ repo: 'o/r', items: [
+    { id: 'B1', title: 'feat: the cart', created: at, lane, lane_at: at, ...(lane === 'done' ? {} : { phase: 'discussing' }) },
+    { id: 'B2', title: 'feat: the shelf', created: at, lane: 'done', lane_at: at },
+  ] });
+  const itemsFile = path.join(site, 'data', 'items.json');
+  write(path.join(site, 'board.json'), { title: 'Shop', items: 'data/items.json', slug: 'shop' });
+  write(itemsFile, items('todo'));
+  const question = (id, card, topic) => ({ id, topic: `item:shop/${card}`, question: 'Which?', url: `prototype-${topic}.html?q=${id}`, asked_at: at, options: takes('A', 'B').map((k) => ({ id: k.key, label: k.label })) });
+  write(path.join(site, 'data', 'owner.json'), { topics: [], items: [question('q1', 'B1', 'cart'), question('q2', 'B2', 'shelf')] });
+  write(path.join(site, 'data', 'prototypes.json'), { prototypes: ['cart', 'shelf'].map((topic) => ({ id: topic, topic, title: topic, takes: takes('A', 'B') })) });
+  takeFiles(site, Object.fromEntries(['cart', 'shelf'].flatMap((topic) => [[`${topic}/A.js`, take('A')], [`${topic}/B.js`, take('B')], [`${topic}/shared.js`, SHARED]])));
+  const { startBoard } = await import('../shared/start-board.mjs');
+  const board = await startBoard(t, { site });
+  write(path.join(web, 'manifest.json'), { sites: { shop: { dir: site, port: Number(new URL(board.base).port), github: 'o/r', cmd: ['node', fileURLToPath(new URL('./server.mjs', import.meta.url)), site] } } });
+  const hub = await inProcessHub(t);
+
+  const tab = await openTab(chrome.port);
+  t.after(() => tab.close());
+  for (const domain of ['Runtime', 'Page', 'Network']) await tab.cdp(`${domain}.enable`);
+  await tab.cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 800, deviceScaleFactor: 1, mobile: true });
+  const run = async (expression) => {
+    const r = await tab.cdp('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
+    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
+    return r.result.value;
+  };
+  // Resolves once the expression is truthy in the page, read again at each take's message and each write to IndexedDB.
+  const reached = async (expression, what) => assert.ok(await run(`new Promise((resolve) => {
+    const look = async () => { if (await (${expression})) { news.removeEventListener('news', look); resolve(true); } };
+    news.addEventListener('news', look);
+    look();
+  })`), what);
+  const network = (offline) => tab.cdp('Network.emulateNetworkConditions', { offline, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+  await tab.cdp('Page.addScriptToEvaluateOnNewDocument', { source: `if (window === top) {
+    window.heard = [];
+    window.news = new EventTarget();
+    const tell = () => news.dispatchEvent(new Event('news'));
+    addEventListener('message', (e) => { if (e.data?.take && e.data.origin) { heard.push(e.data); tell(); } });
+    const { transaction } = IDBDatabase.prototype;
+    IDBDatabase.prototype.transaction = function (...args) {
+      const tx = transaction.apply(this, args);
+      if (args[1] === 'readwrite') tx.addEventListener('complete', tell);
+      return tx;
+    };
+  }` });
+  const loaded = /** @type {Promise<void>} */ (new Promise((resolve) => { const off = tab.on((m) => { if (m.method === 'Page.loadEventFired') { off(); resolve(); } }); }));
+  await tab.cdp('Page.navigate', { url: `${hub.base}/shop/` });
+  await loaded;
+  const KEPT = "BoardUI.boardCopy(new URL('/shop/', location.href).href).then((c) => JSON.stringify(Object.entries(c?.prototypes || {}).map(([key, packs]) => [key, Object.keys(packs)])))";
+  const CART = '[["shop/B1",["cart"]]]';
+  await reached(`${KEPT}.then((kept) => kept === '${CART}')`, "the active task's prototype is on the device, and the Done task's isn't");
+  await run('BoardUI.prototypeParts().then(() => true)');
+
+  const FRAME = "document.querySelector('iframe.reader-frame')";
+  const open = (topic, q) => run(`AppShell.open(new URL('/shop/prototype-${topic}.html?q=${q}', location.href).href)`);
+  await network(true);
+  await open('cart', 'q1');
+  await reached('heard.length', 'the first take draws with the network off');
+  assert.deepEqual(await run('heard'), [{ take: 'A', origin: 'null', page: 'refused', stored: 'refused' }]);
+  assert.equal(await run(`${FRAME}.contentDocument.querySelector('.kit-frame').getAttribute('sandbox')`), 'allow-scripts');
+  assert.equal(await run(`Boolean(${FRAME}.contentDocument.querySelector('[data-ps="like"]:not(:disabled)'))`), true, "the pill reads the board's question");
+  await run(`${FRAME}.contentDocument.querySelector('[data-ps="go"][data-take="B"]').click()`);
+  await reached('heard.length === 2', 'the pill switches the take');
+  assert.equal(await run('heard[1].take'), 'B');
+  assert.match(await run(`${FRAME}.keptPage.url`), /\/shop\/prototype-cart\.html\?q=q1&variant=B$/, 'the page keeps the take in its address');
+  await network(false);
+
+  write(itemsFile, items('done'));
+  board.changed('data/items.json');
+  await reached(`${KEPT}.then((kept) => kept === '[]')`, "a closed task's prototype leaves the device");
+  assert.equal(await run(`${FRAME}.contentDocument.documentElement.dataset.take`), 'B', 'the one being looked at stays');
+  write(itemsFile, items('todo'));
+  board.changed('data/items.json');
+  await reached(`${KEPT}.then((kept) => kept === '${CART}')`, "a reopened task's prototype comes back");
+
+  // A Done task's opens from the host, as it did.
+  await run('heard.length = 0');
+  await open('shelf', 'q2');
+  await reached('heard.length', 'it draws');
+  assert.equal(await run(`${FRAME}.keptPage === undefined && [...document.querySelectorAll('iframe.reader-frame')].some((f) => f.src.includes('/shop/prototype-shelf.html'))`), true);
+  fs.rmSync(path.join(web, 'manifest.json'));
+});

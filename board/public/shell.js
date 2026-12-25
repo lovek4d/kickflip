@@ -129,6 +129,7 @@ window.AppShell = (function () {
       loadLate().catch(() => {});
       await B.synced;
       othersTurn = true;
+      if (data?.sites?.length) ui.dropGone(new Set([...data.sites, ...(data.starting || [])].map((s) => s.route)));
       if (current.view.kind !== 'hub') ui.pageCopy.refill(HUB_PAGES, SHAPE, getJSON);
       for (const route of boards()) await keepFresh(route);
     }

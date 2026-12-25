@@ -236,13 +236,14 @@ test('notes a card gains or loses since come in the patch, null for none, and a 
 });
 
 // [One table says what a device keeps](../docs/adr/2026-12-25-1050-one-table-says-what-a-device-keeps.md)
-test("the server reads each row for the tasks its category calls for: threads and notes for every task on the board, Done too, null for no notes", () => {
+test("the server reads each row for the tasks its category calls for: threads and notes for every task on the board, Done too, prototypes for the active ones, null for none", () => {
   const items = [card('w/A', 'progress'), card('w/B'), card('w/D', 'done')];
-  const built = { threadViews: { 'w/A': [line('a1')], 'w/B': [], 'w/D': [line('d1')], 'w/gone': [line('x')] }, cardNotes: { 'w/A': '# A', 'w/B': null, 'w/D': '# D', 'w/gone': '# Gone' } };
+  const built = { threadViews: { 'w/A': [line('a1')], 'w/B': [], 'w/D': [line('d1')], 'w/gone': [line('x')] }, cardNotes: { 'w/A': '# A', 'w/B': null, 'w/D': '# D', 'w/gone': '# Gone' }, cardPrototypes: { 'w/A': { cart: {} }, 'w/D': { old: {} } } };
   const kept = keptOf(built, items);
   assert.deepEqual(Object.fromEntries(Object.entries(kept).map(([name, values]) => [name, Object.fromEntries(values)])), {
     threads: { 'w/A': [line('a1')], 'w/B': [], 'w/D': [line('d1')] },
     notes: { 'w/A': '# A', 'w/B': null, 'w/D': '# D' },
+    prototypes: { 'w/A': { cart: {} }, 'w/B': null },
   });
 });
 
@@ -251,7 +252,7 @@ test("a row kept for active tasks alone sends nothing more for one that moved to
   const one = stamp(freshSync(START), board(at('todo')), notesOf({ 'w/A': '# A' }));
   const done = stamp(one.sync, board(at('done')), notesOf({}));
   assert.equal(plain(patchSince(done.sync, done.board, one.board.version, notesOf({}))).notes, undefined);
-  assert.deepEqual(plain(syncAnswer(done.board, { ...threadsOf({ 'w/A': [line('a1')] }), ...notesOf({}) }, 'done')), { threads: { 'w/A': [line('a1')] }, notes: {}, questions: {} });
+  assert.deepEqual(plain(syncAnswer(done.board, { ...threadsOf({ 'w/A': [line('a1')] }), ...notesOf({}), prototypes: new Map() }, 'done')), { threads: { 'w/A': [line('a1')] }, notes: {}, prototypes: {}, questions: {} });
   const back = stamp(done.sync, board(at('review')), notesOf({ 'w/A': '# A' }));
   assert.deepEqual(plain(patchSince(back.sync, back.board, done.board.version, notesOf({ 'w/A': '# A' }))).notes, { 'w/A': '# A' });
 });

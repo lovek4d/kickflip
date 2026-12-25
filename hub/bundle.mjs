@@ -33,11 +33,12 @@ const LINKS = {
   late: /<script src="\/_hub\/app\/([\w.-]+\.js)" data-late><\/script>\n?/g,
   css: /<link rel="stylesheet" href="\/_hub\/(?:app\/)?([\w.-]+\.css)">\n?/g,
 };
-const TYPES = { js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', png: 'image/png' };
+// The html is the prototype pages' templates, which public/ui-prototype.js fills in: text, and no page by itself.
+const TYPES = { js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', png: 'image/png', html: 'text/plain; charset=utf-8' };
 
 // /_hub/app/<name>'s file, or null.
 export function appFile(name) {
-  if (!/^[\w.-]+\.(?:js|css|png)$/.test(name)) return null;
+  if (!/^(?:[\w.-]+\.(?:js|css|png)|prototype(?:-stage)?\.html)$/.test(name)) return null;
   for (const root of APP_ROOTS) { const f = path.join(root, name); try { if (fs.statSync(f).isFile()) return f; } catch {} }
   return null;
 }

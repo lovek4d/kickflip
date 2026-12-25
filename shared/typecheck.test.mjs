@@ -95,7 +95,7 @@ const CEILINGS = {
   'board/public/app-link-hover.js': 3,
   'board/public/app-pane.js': 10,
   'board/public/app-questions-sheet.js': 57,
-  'board/public/app-reader.js': 33,
+  'board/public/app-reader.js': 32,
   'board/public/app-search.js': 4,
   'board/public/app-snapshot.js': 2,
   'board/public/app-threads.js': 47,

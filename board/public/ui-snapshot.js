@@ -4,7 +4,7 @@
 // docs/adr/2026-11-15-1200-notes-ride-the-boards-sync.md).
 // Needs ui.js and ui-enums.js.
 (function () {
-  const { KEPT, TASK_KEPT, keeps } = globalThis.BoardUI;
+  const { KEEPS, KEPT, TASK_KEPT, keeps } = globalThis.BoardUI;
   // [One table says what a device keeps](../../docs/adr/2026-12-25-1050-one-table-says-what-a-device-keeps.md)
   // kept, on the page and here: {<row>: Map of a task's key → its thing}, a row for each of TASK_KEPT, as threads maps
   // keys to messages and notes to markdown. from holds the same as plain objects, a saved copy or nothing.
@@ -43,7 +43,7 @@
     return { shape, savedAt, board, ...Object.fromEntries(TASK_KEPT.map((name) => [name, Object.fromEntries([...kept[name]].filter(([key]) => keeps(name, tasks.get(key))))])), owes };
   };
   // What a row's thing reads as in a saved copy, by how it is sent.
-  const READS = { lines: Array.isArray, text: (x) => typeof x === 'string' };
+  const READS = { lines: Array.isArray, text: (x) => typeof x === 'string', packs: (x) => Boolean(x) && typeof x === 'object' };
 
   // → {shape, savedAt, board, threads, notes, owes}, or null for anything copyOf didn't write in this shape: the page may read
   // another shape wrong. A copy from before owes reads as owing nothing.
@@ -120,6 +120,41 @@
     }).catch(() => {});
   };
 
+  // [A device keeps the prototypes of active tasks](../../docs/adr/2026-12-25-1310-a-device-keeps-the-prototypes-of-active-tasks.md)
+  // Deletes each page the service worker saved as it opened (hub/sw.js CACHE) that drops(url) is true for.
+  async function dropSaved(drops) {
+    const cache = await globalThis.caches?.open('hub-app');
+    for (const { url } of (await cache?.keys()) || []) if (drops(new URL(url))) await cache.delete(url);
+  }
+  // The same clean-up of the worker's copies: a prototype's or a visual's page goes once its task isn't in the active
+  // lanes, but for those in shown, the URLs an open sheet shows.
+  const dropPages = (key, items, shown = []) => {
+    const active = items.filter(KEEPS.activeLanes);
+    const ids = new Set(active.map((i) => i.key.split('/').pop()));
+    const pages = new Set(active.flatMap((i) => (i.prototypes?.rounds || []).map((r) => new URL(r.url, key).pathname)));
+    return dropSaved((url) => {
+      if (!url.href.startsWith(key) || shown.includes(url.href)) return false;
+      const rest = url.pathname.slice(new URL(key).pathname.length);
+      const visual = /^visuals\/([^/]+)\//.exec(rest)?.[1];
+      return visual ? !ids.has(visual) : /^prototype-[^/]+\.html$/.test(rest) && !pages.has(url.pathname);
+    }).catch(() => {});
+  };
+  // Everything saved here of a site the hub no longer lists, one closed or removed. routes: those it lists.
+  async function dropGone(routes) {
+    const gone = (url) => {
+      const route = decodeURIComponent(new URL(url, location.href).pathname.split('/')[1]);
+      return route !== '' && route !== '_hub' && !routes.has(route);
+    };
+    for (const name of ['boards', 'pages']) {
+      await copyStore(name, 'readwrite', (store) => {
+        const urls = store.getAllKeys();
+        urls.onsuccess = () => { for (const url of urls.result) if (gone(url)) store.delete(url); };
+        return urls;
+      }).catch(() => {});
+    }
+    await dropSaved((url) => /^\/[^/]+\//.test(url.pathname) && gone(url.href)).catch(() => {});
+  }
+
   // The copy of the board at key, the board view's site URL, whatever its shape. → readCopy's answer
   const boardCopy = (key) => copyStore('boards', 'readonly', (store) => store.get(key)).then((s) => readCopy(s, s?.shape), () => null);
 
@@ -151,6 +186,7 @@
     if (now?.savedAt !== was?.savedAt || now?.shape !== was?.shape) return null;
     await copyStore('boards', 'readwrite', (store) => store.put(copyOf(board, kept, { shape, savedAt: board.generatedAt }), key));
     await dropOpened(key, board.items);
+    await dropPages(key, board.items);
     return board.version;
   }
 
@@ -270,5 +306,5 @@
   const updateSign = (it) => JSON.stringify([it.threadCount ?? 0, it.lane ?? null, it.builder?.progress ?? null, it.working ?? null, it.keptAt ?? null, it.waitsOn ?? null,
     it.next ?? null, it.ownerNext ?? null, it.ask?.state ?? null, ...(it.prs || []).map((pr) => [pr.state, pr.isDraft, pr.reviewDecision, pr.checks?.state ?? null])]);
 
-  Object.assign(globalThis.BoardUI, { keptMaps, WHOLE, takeWhole, takeAnswer, dropUnkept, dropOpened, copyOf, readCopy, copyStore, syncCopy, pageCopy, boardCopy, SYNC_PARTS, syncUrl, owedParts, withQuestions, tapped, answered, changedLines, updateSign });
+  Object.assign(globalThis.BoardUI, { keptMaps, WHOLE, takeWhole, takeAnswer, dropUnkept, dropOpened, dropPages, dropGone, copyOf, readCopy, copyStore, syncCopy, pageCopy, boardCopy, SYNC_PARTS, syncUrl, owedParts, withQuestions, tapped, answered, changedLines, updateSign });
 })();

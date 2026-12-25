@@ -1,5 +1,7 @@
 # Served pages open from the worker's copy
 
+Amended by [a device keeps the prototypes of active tasks](2026-12-25-1310-a-device-keeps-the-prototypes-of-active-tasks.md): the copy of a prototype or a visual goes once its task leaves the active lanes.
+
 Amended by [notes, prototypes and visuals open only in the board's sheet](2026-12-18-1857-notes-prototypes-and-visuals-open-only-in-the-sheet.md): `?alone=1` means nothing, so the worker answers such a page load as any other.
 
 Learn and the other framed sites (`dir`/`port` sites, a board's prototype pages) opened from the network only, so with the Mac asleep their frame stayed blank. The owner picked the hub's service worker to keep them, over each page keeping its own (T-423).

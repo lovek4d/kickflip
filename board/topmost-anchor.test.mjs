@@ -406,7 +406,7 @@ function loadScenario() {
   const card = (id) => ({ key: `w/${id}`, id, kind: 'work', lane: 'todo', title: `Task ${id}`, ref: `T-${id}`, fromAsk: id, deps: [], manualSteps: [], othersAt: [] });
   const boardOf = (generatedAt, ids) => ({ title: 'A', generatedAt, items: ids.map(card), files: [], needs: [], answers: [], owner: [], ownerTopics: [], doneArchived: 0 });
   const ids = Array.from({ length: 40 }, (_, i) => `t${i}`);
-  const saved = { board: boardOf('2026-10-30T10:00:00.000Z', ids), threads: {}, notes: {}, owes: [], savedAt: '2026-10-30T10:00:00.000Z' };
+  const saved = { board: boardOf('2026-10-30T10:00:00.000Z', ids), threads: {}, notes: {}, prototypes: {}, owes: [], savedAt: '2026-10-30T10:00:00.000Z' };
   const json = (body) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
   /** @type {() => void} */
   let release;
