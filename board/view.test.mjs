@@ -2496,7 +2496,7 @@ test("the page header's logo toggles the sidebar at every width: from 900px it c
       addEventListener: (type, fn) => handlers.push({ type, fn }) } };
   win.window = win;
   vm.createContext(win);
-  for (const file of ['ui-progress-bar.js', 'ui-icon-text.js', 'ui-page-header.js', 'ui-sidebar.js', 'sidebar.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), win);
+  for (const file of ['ui-progress-bar.js', 'ui-icon-text.js', 'ui-page-header.js', 'ui-sidebar.js', 'popup.js', 'sidebar.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), win);
   const data = { sites: [{ route: 'a', title: 'A', board: true, count: 1 }, { route: 'b', title: 'B', board: true, count: 2 }, { route: 'learn', title: 'Learn', board: false, count: 0 }] };
   const sidebar = win.Sidebar.mount({ here: 'a', data, poll: false });
   assert.equal(list.scrollTop, 1200);

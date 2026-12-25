@@ -1,6 +1,8 @@
 // Popup: every popup on the board and the hub opens through here
 // (docs/adr/2026-11-18-0300-every-popup-opens-through-one-seam.md): a card's menu, the board menu, Main's failed-pull reason and the skill menu. Its owner draws it and says when it opens;
-// Popup.open(el, anchor, {align, over, least, most, onClose}) shows it beside the button or box that opened it, and Popup.close(el) hides it.
+// Popup.open(el, anchor, {align, over, least, most, onClose}) shows it beside the button or box that opened it, Popup.close(el) hides it,
+// Popup.cover() closes whichever is open, calling its onClose, for what covers the page from below the top layer, and
+// Popup.keep(leaves) names the taps outside that only move the page, which leave it open.
 // - It shows as a manual popover, in the browser's top layer, so it draws above every sheet and modal open under it
 //   with no z-index.
 // - It sits under its anchor, or above it when it doesn't fit below and there is more room above. Its left edge lines
@@ -8,8 +10,9 @@
 //   (window.visualViewport, less an 8px margin or the safe-area inset, whichever is larger) on both axes, its
 //   max-height the room it has, scrolling past it. With over it is above its anchor, its foot on it however tall it is,
 //   unless the room above is under least px and there is more below; most is the tallest it gets, in px.
-// - It places again on a resize of the window or the visual viewport, a scroll of the visual viewport and any change to
-//   the page's elements while it is open. An owner whose anchor can move otherwise opens it again as it moves.
+// - It places again on a resize of the window, the visual viewport or the body's box, a scroll of the visual viewport
+//   and any change to the page's elements while it is open. An owner whose anchor can move otherwise opens it again as
+//   it moves.
 // - A tap outside it and its anchor, or Escape, closes it and only it: the Escape doesn't reach a sheet under it. So
 //   does its anchor leaving the page. Each then calls the owner's onClose(escaped), which draws the page without it.
 // One popup is open at a time: opening another closes the first without its onClose. An owner redrawing the popup
@@ -17,6 +20,7 @@
 (function () {
   const GAP = 4;
   let open = null;
+  const kept = [];
 
   // The room the popup may use: the visual viewport in the layout viewport's coordinates, less each side's margin.
   // .popup's scroll-margin is max(8px, that side's safe-area inset) (base.css), which reads back here in px.
@@ -58,7 +62,8 @@
     else place();
   }
   function onClick(ev) {
-    if (!open.el.contains(ev.target) && !open.anchor.contains(ev.target)) dismiss(false);
+    if (open.el.contains(ev.target) || open.anchor.contains(ev.target)) return;
+    if (!kept.some((leaves) => leaves(ev.target, open.anchor))) dismiss(false);
   }
   function onKey(ev) {
     if (ev.key !== 'Escape') return;
@@ -72,6 +77,7 @@
   function stop() {
     for (const [target, type, fn, capture] of listeners()) target.removeEventListener(type, fn, capture);
     open.observer.disconnect();
+    open.sizes.disconnect();
     if (open.el.isConnected) open.el.hidePopover();
     open = null;
   }
@@ -95,7 +101,10 @@
     if (!open) {
       const observer = new MutationObserver(changed);
       observer.observe(document.body, { childList: true, subtree: true, characterData: true });
-      open = { el, observer };
+      // The body's box changes as something beside it moves the page, on every frame of a slide.
+      const sizes = new ResizeObserver(() => place());
+      sizes.observe(document.body);
+      open = { el, observer, sizes };
       for (const [target, type, fn, capture] of listeners()) target.addEventListener(type, fn, capture);
     }
     Object.assign(open, { anchor, align, over, least, most, onClose });
@@ -106,5 +115,15 @@
     if (open?.el === el) stop();
   }
 
-  globalThis.Popup = { open: show, close };
+  // Something is about to cover the page: whatever popup is open closes, and its owner hears it, as at a tap outside.
+  function cover() {
+    if (open) dismiss(false);
+  }
+
+  // leaves(target, anchor) says a tap on target only moves the page under the popup of that anchor, so it stays open.
+  function keep(leaves) {
+    kept.push(leaves);
+  }
+
+  globalThis.Popup = { open: show, close, cover, keep };
 })();

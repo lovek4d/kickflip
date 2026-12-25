@@ -4,7 +4,9 @@
 // through setData from its one stream (shell.js). The page header's logo (a.hub) toggles the sidebar at every
 // width, with what waits on the other sites in its accessible label. Below 900px the sidebar is a drawer: the logo or a swipe in from the
 // left edge opens it, and the scrim, Escape, ✕, the drawer's own logo or a swipe back closes it. From 900px it is a
-// rail, which its own logo or a drag past its minimum (col-resize.js) collapses and the page's logo brings back; this device remembers that, and <html> carries
+// rail, which its own logo or a drag past its minimum (col-resize.js) collapses and the page's logo brings back. A
+// sidebar starting to show over the page closes the open popup (popup.js cover); a rail beside the page leaves it
+// open, to follow its anchor (popup.js keep). This device remembers a collapsed rail, and <html> carries
 // sb-collapsed meanwhile (docs/adr/2026-10-29-1639-a-sidebar-of-every-board-replaces-the-hub-home.md).
 // Switch mode: s pressed twice within a second, outside a text field or a contenteditable, over an open sheet too, focuses the board's lanes and shows each
 // row's key (ui-sidebar.js switchKeys), opening the drawer or showing a collapsed rail until it ends; the next key opens
@@ -68,6 +70,10 @@
 
     // The sidebar's head is a page header too, so the page's own logo is the one outside it.
     const pageLogo = (el) => (el && !el.closest('.sidebar') ? el : null);
+    // From 900px the rail's controls move the page beside it and cover nothing, so a tap on one leaves a popup of the
+    // page open (popup.js keep).
+    globalThis.Popup.keep((target, anchor) => rail.matches && !aside.contains(anchor)
+      && Boolean(pageLogo(target.closest?.('.top a.hub')) || target.closest?.('[data-sidebar-close], .col-handle[data-col="sidebar"]')));
     function logoCount() {
       const logo = [...document.querySelectorAll('.top a.hub')].find(pageLogo);
       if (!logo) return;
@@ -148,6 +154,7 @@
     const isOpen = () => aside.classList.contains('open');
     function open() {
       if (rail.matches || isOpen()) return;
+      globalThis.Popup.cover();
       aside.classList.add('open');
       const list = aside.querySelector('.sb-scroll');
       if (list) list.scrollTop = list.scrollHeight;
@@ -375,6 +382,8 @@
       lastS = -Infinity;
       switching = { opened: !rail.matches && !isOpen(), started: performance.now(), timer: setTimeout(() => endSwitch(), IDLE_MS) };
       if (switching.opened) open();
+      // A collapsed rail shows over the page for as long as switch mode runs.
+      if (rail.matches && collapsed) globalThis.Popup.cover();
       aside.classList.add('ks-on');
       paint();
     }
