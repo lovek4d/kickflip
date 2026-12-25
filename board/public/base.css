@@ -24,8 +24,10 @@ button.filled-danger:disabled { opacity: 1; background: color-mix(in srgb, var(-
 a.button, button.button { display: inline-block; border: 1px solid var(--line); border-radius: 7px; padding: 6px 10px; background: var(--panel); color: var(--text); text-decoration: none; }
 button.link-text { background: none; border: 0; padding: 0; font: inherit; color: inherit; text-align: inherit; cursor: pointer; }
 button.link-text:hover { text-decoration: underline; }
-/* resolves: the button that clears a card's action (ui-enums.js resolvedByOf), and Open questions while any is open. */
+/* resolves: the button that clears a card's action (ui-enums.js resolvedByOf). asks: a card's Questions button while any
+   question is open, blue as questions are elsewhere. */
 :is(a, button).resolves, button.unblock, button.closes { border-color: var(--color-notice); background: var(--color-notice); color: #1c1407; }
+:is(a, button).asks { border-color: var(--color-info); background: var(--color-info); color: var(--on-accent); }
 button.ghost { border-color: transparent; background: transparent; font-size: 18px; padding: 2px 8px; }
 textarea, input { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line);
   border-radius: 8px; padding: 8px 10px; width: 100%; resize: vertical; }

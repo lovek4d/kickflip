@@ -4428,14 +4428,14 @@ test("an open card shows its workflow buttons below a final details line of GitH
   }
   const row = (key) => b.root.querySelector(`details.item[data-key="${key}"] .detail`);
   const labels = (els) => els.map((el) => el.textContent.trim());
-  const shown = (key) => ['.action-row.workflow a, .action-row.workflow button', '.external-links a', '.actions .resolves, .external-links .resolves, form[data-reply] .resolves'].map((selector) => labels(row(key)?.querySelectorAll(selector) || []));
+  const shown = (key) => ['.action-row.workflow a, .action-row.workflow button', '.external-links a', '.actions .resolves, .actions .asks, .external-links .resolves, form[data-reply] .resolves'].map((selector) => labels(row(key)?.querySelectorAll(selector) || []));
   assert.deepEqual(Object.fromEntries(cards.map((c) => [c.key, shown(c.key)])), {
-    'w/A1': [['Open questions'], [], ['Open questions']],
-    'w/A2': [['Open questions'], [], []],
-    'w/A3': [['Open questions'], [], []],
+    'w/A1': [['Questions'], [], ['Questions']],
+    'w/A2': [['Questions'], [], []],
+    'w/A3': [['Questions'], [], []],
     'w/A4': [[], [], []],
-    'w/A5': [['Unblock', 'Open questions'], [], ['Open questions']],
-    'w/P1': [['Open questions'], [], ['Open questions']],
+    'w/A5': [['Unblock', 'Questions'], [], ['Questions']],
+    'w/P1': [['Questions'], [], ['Questions']],
     'w/D1': [['Notes'], ['Review draft on GitHub'], ['Review draft on GitHub']],
     'w/R1': [[], ['Review on GitHub'], []],
     'w/S1': [[], ['Review on GitHub'], ['Review on GitHub']],
@@ -5469,7 +5469,7 @@ test("Done is in the ticket actions of a work card in every lane, right of Block
   assert.equal(ticketDone('w/a1').getAttribute('class'), 'resolves');
   assert.equal(ticketDone('w/S1').getAttribute('class'), null);
   for (const key of ['w/T1', 'w/P1']) assert.equal(form(key).querySelector('[data-confirm="finish"]'), null);
-  assert.deepEqual(actions('w/T1'), ['Block', 'Done', 'Notes', 'Open questions']);
+  assert.deepEqual(actions('w/T1'), ['Block', 'Done', 'Notes', 'Questions']);
   assert.deepEqual(actions('w/P1'), ['Block', 'Done']);
   assert.deepEqual(actions('w/R1'), ['Block', 'Done']);
   assert.deepEqual(actions('w/a1'), ['Done']);
@@ -5952,7 +5952,7 @@ test("every bumpable card, closed or open, carries the \"…\" at its top right 
     'w/T1': ['Unbump', true], 'w/T2': ['Unbump', true], 'w/T3': ['Bump', false], 'w/P1': ['Unbump', true], 'w/H1': [null, false],
   });
   for (const key of ['w/T1', 'w/T3', 'w/H1']) assert.equal(card(key).querySelector('.detail .actions [data-card-bump]'), null, key);
-  assert.deepEqual(['w/T1', 'w/T3'].map((key) => card(key).querySelector('.detail .action-row.workflow')?.textContent.trim() ?? null), ['Open questions', 'BlockOpen questions']);
+  assert.deepEqual(['w/T1', 'w/T3'].map((key) => card(key).querySelector('.detail .action-row.workflow')?.textContent.trim() ?? null), ['Questions', 'BlockQuestions']);
 
   b.page.fire(b.root, 'click', { target: icon('w/T3') });
   await b.settle();
@@ -7015,7 +7015,7 @@ test("every owner action kind the board derives makes exactly one of the open ca
     const b = boardOnDom({ open: items.map((i) => i.key), board: { ...built, items, title: 'A', generatedAt: '2026-10-30T10:00:00.000Z' }, threads: { 'w/Z': built.threadViews['w/Z'] } });
     await b.settle();
     const row = (key) => b.root.querySelector(`details.item[data-key="${key}"] .detail`);
-    const counts = Object.fromEntries(items.map((i) => [i.key, [row(i.key)?.querySelectorAll('.action-row.workflow a, .action-row.workflow button').length ?? 0, row(i.key)?.querySelectorAll('.actions .resolves, .external-links .resolves, form[data-reply] .resolves, [data-thread] .script-run.resolves').length ?? 0]]));
+    const counts = Object.fromEntries(items.map((i) => [i.key, [row(i.key)?.querySelectorAll('.action-row.workflow a, .action-row.workflow button').length ?? 0, row(i.key)?.querySelectorAll('.actions .resolves, .actions .asks, .external-links .resolves, form[data-reply] .resolves, [data-thread] .script-run.resolves').length ?? 0]]));
     return { counts, ui: b.page.win.BoardUI };
   };
   const shown = await mounted(built.items);
@@ -10147,12 +10147,12 @@ test("a thread with an older Questions added line that names no questions still 
   s.view.unmount();
 });
 
-test("a card's Open questions button opens that topic's questions sheet in place, with only its questions, leaving the page's URL and scroll alone", async () => {
+test("a card's Questions button opens that topic's questions sheet in place, with only its questions, leaving the page's URL and scroll alone", async () => {
   const base = questionsBoard([openQuestion('qa', 'item:w/A1'), openQuestion('qc', 'item:w/B1')], []);
   const s = sheetOnDom({ board: { ...base, items: [workCard('A1', { lane: 'progress', questions: { topic: 'item:w/A1', first: 'qa', open: 1, state: 'open' } }), workCard('B1')] } });
   await s.settle();
   const button = s.root.querySelector('button.button[data-questions="qa"]');
-  assert.ok(button, 'the card has its Open questions button');
+  assert.ok(button, 'the card has its Questions button');
   assert.equal(button.getAttribute('href'), null, 'it links nowhere');
   s.page.win.scrollY = 700;
   const hash = s.page.win.location.hash;
@@ -10323,7 +10323,7 @@ test("a request sent from the sheet shows at once in its card's thread in the bo
   s.view.unmount();
 });
 
-test("on a wide board a Open questions button opens the sheet beside the pane on the first tap, which stays open, and its ✕ closes it with the URL and history untouched", async () => {
+test("on a wide board a Questions button opens the sheet beside the pane on the first tap, which stays open, and its ✕ closes it with the URL and history untouched", async () => {
   const base = questionsBoard([openQuestion('qa', 'item:w/A1')], []);
   const s = sheetOnDom({ width: 1280, board: { ...base, items: [workCard('A1', { lane: 'progress', questions: { topic: 'item:w/A1', first: 'qa', open: 1, state: 'open' } })] } });
   await s.settle();
@@ -10338,7 +10338,7 @@ test("on a wide board a Open questions button opens the sheet beside the pane on
 });
 
 // docs/adr/2026-12-04-1504-the-questions-sheet-is-live-with-resolved-folded-at-the-top.md
-test("a card's Open questions button opens the sheet on its Resolved section, opened, once every question is answered, its first question's card open, on a phone and from 900px, where opening the card by itself opens none", async () => {
+test("a card's Questions button opens the sheet on its Resolved section, opened, once every question is answered, its first question's card open, on a phone and from 900px, where opening the card by itself opens none", async () => {
   const done = (id) => openQuestion(id, 'item:w/A1', { state: 'answered', answers: [{ ts: '2026-11-14T11:00:00.000Z', choice: 'A', note: '', files: [] }] });
   const base = questionsBoard([done('qa'), done('qb')], []);
   base.ownerTopics[0].answered = 2;
@@ -10359,7 +10359,7 @@ test("a card's Open questions button opens the sheet on its Resolved section, op
 });
 
 // docs/adr/2026-11-04-0128-the-board-download-leaves-out-resolved-questions.md
-test("a card's Open questions button opens the sheet on its resolved questions, fetched by topic and read-only, once the board download holds none", async () => {
+test("a card's Questions button opens the sheet on its resolved questions, fetched by topic and read-only, once the board download holds none", async () => {
   const resolved = (id) => openQuestion(id, 'item:w/A1', { state: 'resolved', answers: [{ ts: '2026-11-14T11:00:00.000Z', choice: 'A', note: `note ${id}`, files: [] }] });
   const base = questionsBoard([], []);
   base.ownerTopics = [{ id: 'item:w/A1', title: 'Topic', state: 'resolved', questions: ['qa', 'qb'], open: 0, answered: 0, resolved: 2 }];
@@ -10484,7 +10484,7 @@ test("opening a card never opens its questions sheet by itself, and a sheet the 
 });
 
 // docs/adr/2026-11-04-0128-the-board-download-leaves-out-resolved-questions.md
-test("a thread's questions line opens the sheet on its resolved questions once every question is resolved, as the card's Open questions button does", async () => {
+test("a thread's questions line opens the sheet on its resolved questions once every question is resolved, as the card's Questions button does", async () => {
   const resolved = (id) => openQuestion(id, 'item:w/A1', { state: 'resolved', answers: [{ ts: '2026-11-14T11:00:00.000Z', choice: 'A', note: `note ${id}`, files: [] }] });
   const base = questionsBoard([], []);
   base.ownerTopics = [{ id: 'item:w/A1', title: 'Topic', state: 'resolved', questions: ['qa', 'qb'], open: 0, answered: 0, resolved: 2 }];
@@ -10495,7 +10495,7 @@ test("a thread's questions line opens the sheet on its resolved questions once e
   s.page.fire(s.root, 'click', { target: s.line(), button: 0 });
   await s.settle();
   assert.deepEqual([s.sheet().open, s.sheet().querySelectorAll('.qs-resolved.open .qs-row').map((r) => r.dataset.qsRow)], [true, ['qa', 'qb']]);
-  assert.equal(s.root.querySelector('button.button[data-questions="item:w/A1"]').textContent.trim(), 'Open questions');
+  assert.equal(s.root.querySelector('button.button[data-questions="item:w/A1"]').textContent.trim(), 'Questions');
   s.view.unmount();
 });
 
@@ -11003,30 +11003,32 @@ test("a card's workflow buttons run quiet first: Block, Notes, Build, then Quest
   const b = boardOnDom({ open: cards.map((c) => c.key), board: boardOf(cards), threads: {}, confirm: true });
   await b.settle();
   const order = (key) => b.root.querySelector(`details.item[data-key="${key}"] .action-row.workflow`).querySelectorAll('a, button').map((el) => el.textContent.trim());
-  assert.deepEqual(order('w/F1'), ['Block', 'Notes', 'Build', 'Open questions', 'Merge']);
+  assert.deepEqual(order('w/F1'), ['Block', 'Notes', 'Build', 'Questions', 'Merge']);
   assert.deepEqual(order('w/F2'), ['Block', 'Notes', 'Build', 'Merge']);
-  assert.deepEqual(order('w/F3'), ['Block', 'Notes', 'Build', 'Open questions', 'Merge']);
+  assert.deepEqual(order('w/F3'), ['Block', 'Notes', 'Build', 'Questions', 'Merge']);
 });
 
-// docs/adr/2026-12-15-1655-the-open-items-button-is-orange-while-anything-is-open.md
-test("a card's Open questions button is orange while it has an open question, beside its action's own orange button, and plain with none open", async () => {
+// docs/adr/2026-12-25-1241-a-tasks-questions-button-says-questions-and-is-blue.md
+test("a card's Questions button is blue while it has an open question, beside its action's own orange button, and plain with none open", async () => {
   const ready = { state: 'OPEN', isDraft: false, number: 7, url: 'https://github.com/o/r/pull/7', checks: { state: 'pass' } };
   const merge = { lane: 'review', pr: ready, action: { kind: 'merge', url: '#selectedCard=w%2FM1', label: 'Merge' } };
   const cards = [
     workCard('O1', { ...merge, questions: { first: 'q7', open: 1, state: 'open' } }),
     workCard('O2', { ...merge, questions: { topic: 'item:w/O2', first: 'q1', open: 0, state: 'resolved' } }),
+    workCard('O3', { ...merge, questions: { first: 'q2', open: 0, answered: 2, state: 'answered' } }),
   ];
   const b = boardOnDom({ open: cards.map((c) => c.key), board: boardOf(cards), threads: {}, confirm: true });
   await b.settle();
   const tones = (key) => [...b.root.querySelectorAll(`details.item[data-key="${key}"] .action-row.workflow button`)]
-    .filter((el) => ['Open questions', 'Merge'].includes(el.textContent.trim())).map((el) => [el.textContent.trim(), el.classList.contains('resolves')]);
-  assert.deepEqual(tones('w/O1'), [['Open questions', true], ['Merge', true]]);
-  assert.deepEqual(tones('w/O2'), [['Open questions', false], ['Merge', true]]);
+    .filter((el) => ['Questions', 'Merge'].includes(el.textContent.trim())).map((el) => [el.textContent.trim(), ['asks', 'resolves'].filter((c) => el.classList.contains(c)).join(' ')]);
+  assert.deepEqual(tones('w/O1'), [['Questions', 'asks'], ['Merge', 'resolves']]);
+  assert.deepEqual(tones('w/O2'), [['Questions', ''], ['Merge', 'resolves']]);
+  assert.deepEqual(tones('w/O3'), [['Questions', ''], ['Merge', 'resolves']]);
   b.view.unmount();
 });
 
 // docs/adr/2026-11-09-1100-needs-you-button-reaches-the-prototypes.md
-test("a card with prototypes has no Prototypes button: its Open questions button opens its questions page, solid orange while a round waits on the owner's pick", async () => {
+test("a card with prototypes has no Prototypes button: its Questions button opens its questions page, solid blue while a round waits on the owner's pick", async () => {
   const round = (n, q, state) => ({ n, q, url: `prototype-x${n}.html?q=${q}`, confirm: false, state });
   const cards = [
     workCard('P1', { questions: { first: 'q2', open: 1, state: 'open' }, action: { kind: 'pick', url: 'questions.html#q2', label: 'Prototypes ready: pick an option' },
@@ -11036,10 +11038,10 @@ test("a card with prototypes has no Prototypes button: its Open questions button
   const b = boardOnDom({ open: cards.map((c) => c.key), board: boardOf(cards), threads: {} });
   await b.settle();
   const buttons = (key) => [...b.root.querySelectorAll(`details.item[data-key="${key}"] .action-row.workflow button`)];
-  assert.deepEqual(buttons('w/P1').map((a) => a.textContent.trim()), ['Open questions']);
+  assert.deepEqual(buttons('w/P1').map((a) => a.textContent.trim()), ['Questions']);
   assert.equal(buttons('w/P1')[0].dataset.questions, 'q2');
-  assert.equal(buttons('w/P1')[0].getAttribute('class'), 'button resolves');
-  assert.deepEqual(buttons('w/P3').map((a) => [a.textContent.trim(), a.dataset.questions]), [['Open questions', 'item:w/P3']]);
+  assert.equal(buttons('w/P1')[0].getAttribute('class'), 'button asks');
+  assert.deepEqual(buttons('w/P3').map((a) => [a.textContent.trim(), a.dataset.questions]), [['Questions', 'item:w/P3']]);
   b.view.unmount();
 });
 
@@ -12096,28 +12098,29 @@ test('on a phone the search bar is fixed just above the bottom bar, mirroring th
 });
 
 // docs/adr/2026-11-17-2100-a-sent-answer-clears-its-cards-questions-marks-at-once.md
-// A card asking `n` questions, as the board draws it: its open questions and an orange Open questions button.
+// A card asking `n` questions, as the board draws it: its open questions and a blue Questions button.
 const asking = (n) => workCard('T1', { questions: { first: 'q1', open: n, answered: 0, replied: 0, state: 'open' }, action: { kind: 'questions', url: 'questions.html#q1', label: `Answer ${n} questions` } });
 const marks = (v) => {
   const card = v.root.querySelector('details.item[data-key="w/T1"]');
   const chip = v.root.querySelector('.pane-chip[data-pane-show="questions"] b')?.textContent;
-  return [card.querySelector('.card-open-items') !== null,card.querySelector('.action-row button[data-questions]')?.getAttribute('class').split(' ').includes('resolves'), chip];
+  return [card.querySelector('.card-open-items') !== null,card.querySelector('.action-row button[data-questions]')?.getAttribute('class').split(' ').includes('asks'), chip];
 };
 
-test("sending answers to every open question of a card clears its open questions and its Open questions button's orange at once, before the board replies, and counts it out of the questions chip", async () => {
+test("sending answers to every open question of a card clears its open questions and its Questions button's blue at once, before the board replies, and counts it out of the questions chip", async () => {
   const gate = { promise: new Promise(() => {}) };
   const v = questionsOnDom({ topics: [{ id: 'item:w/T1', title: 'T1: Search' }], items: [asking(2)], questions: [rowQuestion('q1', 'item:w/T1'), rowQuestion('q2', 'item:w/T1')], at: 'q1', gate });
   await v.settle();
   assert.deepEqual(marks(v), [true, true, '1']);
   v.answer('q1');
   v.answer('q2');
+  assert.deepEqual(marks(v), [true, true, '1'], 'answered but not sent');
   await v.send();
   assert.equal(v.sent.length, 1, 'the board has not replied');
   assert.deepEqual(marks(v), [false, false, '0']);
   v.unmount();
 });
 
-test("answering one of a card's two open questions leaves its open questions and orange button", async () => {
+test("answering one of a card's two open questions leaves its open questions and blue button", async () => {
   const gate = { promise: new Promise(() => {}) };
   const v = questionsOnDom({ topics: [{ id: 'item:w/T1', title: 'T1: Search' }], items: [asking(2)], questions: [rowQuestion('q1', 'item:w/T1'), rowQuestion('q2', 'item:w/T1')], at: 'q1', gate });
   await v.settle();
@@ -12127,7 +12130,7 @@ test("answering one of a card's two open questions leaves its open questions and
   v.unmount();
 });
 
-test("a send that fails brings the card's open questions and orange button back", async () => {
+test("a send that fails brings the card's open questions and blue button back", async () => {
   const gate = { promise: Promise.resolve(), down: true };
   const v = questionsOnDom({ topics: [{ id: 'item:w/T1', title: 'T1: Search' }], items: [asking(1)], questions: [rowQuestion('q1', 'item:w/T1')], at: 'q1', gate });
   await v.settle();
@@ -12144,7 +12147,7 @@ test("a Todo card that has had no question shows Questions disabled, titled No q
   const b = boardOnDom({ open: ['w/Q1'], board: boardOf(cards), threads: {}, confirm: true });
   await b.settle();
   const button = b.root.querySelector('details.item[data-key="w/Q1"] .action-row.workflow button[title="No questions yet"]');
-  assert.equal(button.textContent.trim(), 'Open questions');
+  assert.equal(button.textContent.trim(), 'Questions');
   assert.ok(button.hasAttribute('disabled'));
   assert.equal(button.getAttribute('data-questions'), null);
   b.view.unmount();

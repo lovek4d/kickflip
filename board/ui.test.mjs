@@ -1591,15 +1591,33 @@ test("an open card's action row has no Start, which lives in a Todo card's threa
   const todo = { ...workCard, pr: null, prs: [], reviewers: [], key: 'w/A1', lane: 'todo', action: null, deps: [], manualSteps: [], holdable: true, hasNotes: true,
     try: { kind: 'web', script: true, changes: false }, buildable: true };
   const row = (it) => [...B.detail(it).match(/<div class="action-row workflow">(.*?)<\/div>/)[1].matchAll(/<button[^>]*>(.*?)<\/button>/g)].map(([, label]) => label);
-  assert.deepEqual(row(todo), ['Block', 'Open questions']);
+  assert.deepEqual(row(todo), ['Block', 'Questions']);
   const changed = { ...todo, try: { ...todo.try, changes: true } };
-  assert.deepEqual(row(changed), ['Block', 'Build', 'Open questions']);
-  assert.deepEqual(row({ ...changed, ready: true }), ['Block', 'Build', 'Open questions']);
+  assert.deepEqual(row(changed), ['Block', 'Build', 'Questions']);
+  assert.deepEqual(row({ ...changed, ready: true }), ['Block', 'Build', 'Questions']);
   assert.deepEqual(row({ ...changed, lane: 'progress' }), ['Block', 'Build']);
   const blocked = { ...todo, ownerBlock: { until: null }, blocked: true };
-  assert.deepEqual(row(blocked), ['Unblock', 'Open questions']);
-  assert.deepEqual(row({ ...blocked, buildable: false }), ['Unblock', 'Open questions']);
+  assert.deepEqual(row(blocked), ['Unblock', 'Questions']);
+  assert.deepEqual(row({ ...blocked, buildable: false }), ['Unblock', 'Questions']);
   assert.doesNotMatch(B.detail({ ...blocked, ready: true }), /data-confirm="card-build"/);
+});
+
+// docs/adr/2026-12-25-1241-a-tasks-questions-button-says-questions-and-is-blue.md
+test("the blue button's label reads on it in the light and the dark theme", () => {
+  const sheet = (name) => fs.readFileSync(new URL(name, import.meta.url), 'utf8');
+  assert.match(sheet('./public/base.css'), /:is\(a, button\)\.asks \{ border-color: var\(--color-info\); background: var\(--color-info\); color: var\(--on-accent\); \}/);
+  const colors = sheet('../shared/colors.css');
+  assert.match(colors, /--color-info: var\(--accent\)/);
+  const luminance = (hex) => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16) / 255)
+    .map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
+    .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
+  const all = (name) => [...colors.matchAll(new RegExp(`${name}: (#[0-9a-f]{6})`, 'g'))].map((m) => m[1]);
+  const [fills, labels] = [all('--accent'), all('--on-accent')];
+  assert.deepEqual([fills.length, labels.length], [2, 2], 'light and dark');
+  fills.forEach((fill, theme) => {
+    const [low, high] = [luminance(fill), luminance(labels[theme])].sort((a, b) => a - b);
+    assert.ok((high + 0.05) / (low + 0.05) >= 4.5, `${labels[theme]} on ${fill}`);
+  });
 });
 
 test('the working line reads thinking, in one shared class on the card and in the thread', () => {

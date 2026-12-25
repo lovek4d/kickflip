@@ -360,14 +360,14 @@ BoardView.part((B) => {
   }
 
   // A card with questions, or a Todo work card, has this button (docs/adr/2026-10-30-1309-an-unstarted-card-waits-on-its-questions-in-todo.md),
-  // orange while any of them is open, whatever the card's action (docs/adr/2026-12-15-1655-the-open-items-button-is-orange-while-anything-is-open.md).
+  // blue while any of them is open, whatever the card's action (docs/adr/2026-12-25-1241-a-tasks-questions-button-says-questions-and-is-blue.md).
   // Every prototype round is a question on its card, so this button reaches the prototypes too, Done cards included
   // (docs/adr/2026-11-09-1100-needs-you-button-reaches-the-prototypes.md).
   // The board download leaves resolved questions out, so a card with only those names its topic.
   const onlyResolved = (it) => !it.questions.open && !it.questions.answered && !it.questions.replied;
   const questionsButton = (it) => {
-    if (!it.questions) return it.lane === 'todo' && it.kind === 'work' ? '<button type="button" class="button" disabled title="No questions yet">Open questions</button>' : '';
-    return `<button type="button" class="button${it.questions.open > 0 ? ' resolves' : ''}" data-questions="${esc(onlyResolved(it) ? it.questions.topic : it.questions.first)}">Open questions</button>`;
+    if (!it.questions) return it.lane === 'todo' && it.kind === 'work' ? '<button type="button" class="button" disabled title="No questions yet">Questions</button>' : '';
+    return `<button type="button" class="button${it.questions.open > 0 ? ' asks' : ''}" data-questions="${esc(onlyResolved(it) ? it.questions.topic : it.questions.first)}">Questions</button>`;
   };
 
   // Its open questions asked since this browser last opened it are one more unread message: the thread's "N new

@@ -1,5 +1,7 @@
 # A task's questions are called Open questions everywhere
 
+Amended by [a task's Questions button says Questions, and is blue](2026-12-25-1241-a-tasks-questions-button-says-questions-and-is-blue.md): the task's button says Questions.
+
 The same questions read "Open questions" in the board filter, "3 open items" on the task and "Open Items" on its button, and the glossary called the button "Needs you", which no button says. The owner approved one name in the glossary review.
 
 - **Open questions** names a task's questions on every screen, prompt and help text: the board filter's box, the row under the task's time ("3 open questions") and the task's button. A prototype waiting for the owner's pick counts as one.

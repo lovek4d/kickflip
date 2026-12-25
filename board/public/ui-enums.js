@@ -12,7 +12,7 @@
   const needsAction = (it) => Boolean(it.action) && !ASKING.has(it.action.kind);
   // The open card's button that resolves each action kind, which the board page colours orange: an action button, the
   // PR's Review on GitHub, Merge, a script offer's Run in its thread (public/ui-threads.js scriptCard), or a recommended
-  // reply's Open message in the open card's links (app-cards.js).
+  // reply's Open message in the open card's links (app-cards.js). The Questions button is blue instead.
   const RESOLVED_BY = Object.freeze({
     [ACTION_KIND.pick]: BUTTON.openQuestions, [ACTION_KIND.questions]: BUTTON.openQuestions, [ACTION_KIND.ready]: BUTTON.github,
     [ACTION_KIND.steps]: BUTTON.github, [ACTION_KIND.merge]: BUTTON.merge, [ACTION_KIND.stalled]: BUTTON.reply, [ACTION_KIND.implement]: BUTTON.implement, [ACTION_KIND.close]: BUTTON.done, [ACTION_KIND.script]: BUTTON.run, [ACTION_KIND.respond]: BUTTON.openMessage,
