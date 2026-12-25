@@ -712,7 +712,7 @@ _Avoid_: issue sync, import issues
 
 **Mirror Linear issues**:
 The board setting that copies each task's thread onto its Linear issue as comments, and takes every comment made there as the owner's message.
-Rules: [a board can mirror each task's thread on its Linear issue](docs/adr/2026-12-07-0100-a-board-can-mirror-each-tasks-thread-on-its-linear-issue.md), [on Assigned, the mirror posts only to the owner's issues](docs/adr/2026-12-25-0739-on-assigned-the-mirror-posts-only-to-the-owners-issues.md), [every message wakes the orchestrator; only a kickflip message gets LLM words back](docs/adr/2026-12-08-2304-every-message-wakes-the-orchestrator-and-only-a-kickflip-message-gets-llm-words-back.md).
+Rules: [a board can mirror each task's thread on its Linear issue](docs/adr/2026-12-07-0100-a-board-can-mirror-each-tasks-thread-on-its-linear-issue.md), [on Assigned, the mirror posts only to the owner's issues](docs/adr/2026-12-25-0739-on-assigned-the-mirror-posts-only-to-the-owners-issues.md), [!kf start and !kf done on a Linear issue are the owner's taps](docs/adr/2026-12-25-1521-kf-start-and-kf-done-on-a-linear-issue-are-the-owners-taps.md), [every message wakes the orchestrator; only a kickflip message gets LLM words back](docs/adr/2026-12-08-2304-every-message-wakes-the-orchestrator-and-only-a-kickflip-message-gets-llm-words-back.md).
 _Avoid_: Linear sync, copy to Linear
 
 **Notes**:

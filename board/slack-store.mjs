@@ -304,9 +304,9 @@ export const markHeard = (site, thread, ts) => editJSON(digestFile(site), (all) 
 // docs/adr/2026-11-15-1530-later-replies-in-a-slack-filed-tasks-thread-land-on-the-task.md
 // data/slack-threads.json {threads: {"<channel>:<thread_ts>": ts}}: the newest reply the hub has read in each Slack
 // thread a task was filed from.
-// The Slack threads this board's tasks follow: each ask routed from a Slack @kickflip whose card is not Done, as
-// {key, channel, thread_ts, ts, by, link, heard}: routed.slack, the @kickflip's sender and permalink, and heard, the
-// newest reply read, else the @kickflip's ts, since the replies up to it were its words. A thread is followed once, by
+// The Slack threads this board's tasks follow: each ask routed from a Slack DM whose card is not Done, as
+// {key, channel, thread_ts, ts, by, link, heard}: routed.slack, the message's sender and permalink, and heard, the
+// newest reply read, else the message's ts, since the replies up to it were its words. A thread is followed once, by
 // the first such ask that names it, so each reply is copied to one task once however many asks name the thread.
 export async function followedSlackThreads(site) {
   const { threads: heard = {}, handed = {} } = await readJSON(slackThreadsFile(site), {});

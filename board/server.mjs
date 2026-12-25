@@ -112,6 +112,7 @@
 //                                (docs/adr/2026-11-03-0500-every-owner-tap-the-server-can-apply-draws-at-once.md);
 //                                with since: <n>, which isn't recorded, that board is a patch since n as ?since= gives;
 //                                ?board=0, as the hub posts, answers with no board; x-kickflip-board of another folder: 421
+//                                linear-command is no event: linear-command.mjs
 //                                ask, item-message and owner-answer may carry files: [upload]
 //                                ask may carry request, a brief kind (ui-requests.js REQUESTS): its filed card owes that brief.
 //                                item-message may carry intent: 'reply' or 'build', a Todo card's Reply or Start.
@@ -345,6 +346,8 @@ import { unreadRequest, TAP_KINDS, SCRIPT_EVENTS, BUILD_REFUSED, launchesDue, pa
 import { summaryWaits } from './bell-step.mjs';
 import { pushTasks, readBellStages } from './bell-pass.mjs';
 import { say, tapPlanSaying } from './tap-say.mjs';
+import { sendHolds } from './send-hold.mjs';
+import { LINEAR_COMMAND, runLinearCommand } from './linear-command.mjs';
 import { overduePrototypes } from './prototype-waits.mjs';
 import { cardPrototypesOf } from './prototype-pack.mjs';
 import { lookWaits, saveLooks } from './run-looks.mjs';
@@ -982,6 +985,10 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
         entry.name += ` ${kind}`;
         delete body.kind;
         if (!owner && (ownerKind(kind, body) || body.skill !== undefined)) return refuse(req, res, 'signed-out');
+        if (kind === LINEAR_COMMAND) {
+          try { return json(res, 200, await runLinearCommand(here, body, { holdSend, recordedSend, sharedBoard, applyTap })); }
+          catch (e) { if (e instanceof BoardError) return json(res, 400, { error: e.message }); throw e; }
+        }
         // A Start with no sign-in is dropped.
         if (!owner && kind === 'ask' && body.quick && !(await implementOnRecord(body))) delete body.quick;
         // The version of the board the page holds, so the answer's board is a patch from it.
@@ -993,16 +1000,12 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
         // Any kind, a bare Start's staged line and an answer set's events included
         // (docs/adr/2026-11-30-2305-a-send-is-not-sent-only-once-the-board-holds-nothing-under-its-send-id.md).
         const sendId = body.sendId ? String(body.sendId) : null;
-        // A second copy of a send waits while the first is being recorded, then reads as recorded
-        // (docs/adr/2026-12-02-0700-one-send-applies-once-even-when-two-copies-arrive-together.md).
         const heldId = sendId ?? body.answers?.[0]?.sendId;
-        while (heldId && sendsInFlight.has(heldId)) await sendsInFlight.get(heldId);
-        let release;
-        if (heldId) sendsInFlight.set(heldId, new Promise((r) => { release = () => { sendsInFlight.delete(heldId); r(); }; }));
+        const release = await holdSend(heldId);
         try {
           // Before the send is looked up: a late Start on an ask is its task's, under the task's key.
           const stopped = await askTapRefused(here, kind, body);
-          const recorded = await recordedSend(sendId ?? body.answers?.[0]?.sendId, String(body.key || ''));
+          const recorded = await recordedSend(heldId, String(body.key || ''));
           if (recorded) return json(res, 200, { id: recorded.id, board: await answerBoard(req, since) });
           if (stopped) return json(res, 400, { error: stopped });
           const gone = refusedRequest(kind, body, owner);
@@ -1101,7 +1104,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
           if (kind === 'ask-withdrawn') await setHidden(here, String(body.id || ''), true);
           // docs/adr/2026-11-03-0500-every-owner-tap-the-server-can-apply-draws-at-once.md
           return json(res, 200, { id, board: await answerBoard(req, since) });
-        } finally { release?.(); }
+        } finally { release(); }
       }
       if (p === '/api/skills') {
         const copied = await copy();
@@ -1427,8 +1430,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   const checkMerges = async () => (await copy()) || settleMerges(here, now());
   // The script offers whose Run or Decline is being recorded, so two taps at once record one.
   const scriptTaps = new Set();
-  // The send ids being recorded now, each a promise that settles once its send is written.
-  const sendsInFlight = new Map();
+  const holdSend = sendHolds();
   // Starts card key's offered script id, whose checked text is body, in cwd (startScript), a runner that couldn't start going in the audit log.
   function runOfferedScript(key, id, cwd, body) {
     startScript(here, key, id, cwd, body).on('error', (e) => logCall({ call: 'script-run', key, result: 'failed', reason: e.message, inputs: { id } }));

@@ -208,7 +208,7 @@
 // and the router's route-queue.json and routed.json: every 15 seconds the router files the requests still queued
 // (router.mjs drainRoutes; docs/adr/2026-11-12-2345-a-haiku-router-files-each-incoming-request-on-a-board.md) and Haiku
 // answers each ask every board passed (router.mjs answerUnplaced), and
-// the Slack poll's slack-intake.json, where its @kickflip DM read starts (slack-intake.mjs), slack-queue.json, the
+// the Slack poll's slack-intake.json, where its kickflip DM read starts (slack-intake.mjs), slack-queue.json, the
 // sends no board records (slack-queue.mjs), and slack-call.json, how its calls to Claude's Slack connector go (slack.mjs).
 import { sweepStaleTempsUnder } from './stale-tmp.mjs';
 import { sweepLeftovers } from './leftovers.mjs';

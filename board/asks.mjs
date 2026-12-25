@@ -4,7 +4,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { ANSWERS_WAIT_FOR_REPLY_FROM, LANES, boardAsksOf, OUTSIDE, outsideOf } from './domain.mjs';
-import { filedFromOf, fromPerson, keptAsked, sortedPhase, TRIAGING } from './ask-from.mjs';
+import { filedFromOf, fromPerson, keptAsked, sortedPhase, takesWords, TRIAGING } from './ask-from.mjs';
 import { BRIEF_KINDS, PLANNER_PHASE, READER, builds, kindNow } from './agent-kinds.mjs';
 import { appendEvent, isListening, listBoards, samePath } from '../hub/boards.mjs';
 import { currentRoute, routeRecord } from '../hub/routes.mjs';
@@ -12,7 +12,6 @@ import { appendLine, boardConfig, itemSources, readEvents, readJSON, readLog, re
 import { writeReplyFile } from './reply-files.mjs';
 import { CONVERSATION } from './lane-of.mjs';
 import { notePassed } from '../hub/routed-log.mjs';
-import { namesKickflip } from '../hub/codeword.mjs';
 import { HUB, hubText } from './hub-lines.mjs';
 import { postReview, prHead, reviewsSince, signed, CLAUDE_MARK } from '../hub/pr-report.mjs';
 import { githubSignOffLine } from '../hub/slack.mjs';
@@ -97,7 +96,7 @@ export async function writeReply(site, eventId, md, title, notes = [], allowRefs
   const linearMirrored = outside?.source === 'linear' && await mirrorCovers(site, settingsOf(await boardConfig(site)), taskKey);
   // docs/adr/2026-12-10-1915-a-reply-that-cant-post-to-its-outside-thread-is-refused.md
   if (posts && !linearMirrored && (task?.item || (await loadToChange(site, taskKey)).item).lane === 'done') fail(`${taskKey} is Done, so a reply to "${eventId}" can't post to its ${OUTSIDE[outside.source].place}: answer the asker there yourself, or the owner's Reopen opens the task to post again`);
-  if (posts && !linearMirrored && !namesKickflip(event.data?.text)) {
+  if (posts && !linearMirrored && !takesWords(event)) {
     const slack = outside.source === 'slack';
     fail(`reply posts words back to ${OUTSIDE[outside.source].name} only for a message that names kickflip; ${outside.by ? `${outside.by}'s` : "the owner's message"} names none: act on it and ${slack ? `mark it with reply ${eventId} --no-reply` : 'answer it with a thread line'} instead`);
   }

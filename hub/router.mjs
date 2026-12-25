@@ -1,6 +1,6 @@
 // docs/adr/2026-11-12-2345-a-haiku-router-files-each-incoming-request-on-a-board.md
 // docs/adr/2026-11-21-2300-each-board-takes-a-routed-ask-or-passes-it-down-haikus-ranking.md
-// The hub's router: an incoming request that names no board (a Slack @kickflip, an attached session's, or a
+// The hub's router: an incoming request that names no board (a Slack DM naming kickflip, an attached session's, or a
 // `kickflip handoff` with no board) goes down a ranking of the boards it may fit. One `claude -p --model haiku` call per
 // request, with no tools and started stripped (haikuArgs), reads each board's route, title, manifest description and
 // its 15 most recently changed open card titles, and ranks the boards that may fit, best first, each with a reason.

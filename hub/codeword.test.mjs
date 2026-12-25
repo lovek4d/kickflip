@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { namesKickflip, withoutKickflip } from './codeword.mjs';
 
 const NAMING = ['kickflip, look', 'hey @kickflip', '!kickflip fix it', 'Ask KickFlip.', 'line one\n@Kickflip line two', 'Kickflip', 'KICKFLIP', '@Kickflip', '!kf', '!KF', 'ok !kf please'];
-const NOT_NAMING = ['kickflips', 'kick flip', 'kf', 'kfc', '!kfc', '', undefined];
+const NOT_NAMING = ['kickflips', 'kick flip', 'kf', '@kf', 'kfc', '!kfc', '', undefined];
 
-test('the codeword is kickflip as a word, with or without the @ or !, or !kf, in any case', () => {
+test('the codeword is kickflip as a word, whatever punctuation is against it, or !kf, in any case', () => {
   for (const words of NAMING) assert.equal(namesKickflip(words), true, words);
   for (const words of NOT_NAMING) assert.equal(namesKickflip(words), false, String(words));
 });
@@ -15,7 +15,7 @@ test('a message without its codeword names kickflip no more, and one without a c
   for (const words of NOT_NAMING) assert.equal(withoutKickflip(words), words || '', String(words));
 });
 
-test('dropping the codeword takes its @ or !, a greeting before it and the punctuation after it, and closes up the spaces', () => {
+test('dropping the codeword takes the punctuation around it and a greeting before it, and closes up the spaces', () => {
   assert.equal(withoutKickflip('kickflip, look'), 'look');
   assert.equal(withoutKickflip('hey @kickflip'), '');
   assert.equal(withoutKickflip('Hey @KickFlip, the checkout 500s'), 'the checkout 500s');

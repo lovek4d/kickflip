@@ -9,6 +9,8 @@ Superseded in part by [hubs stop talking over the tailnet](2026-12-05-0202-hubs-
 The link is replaced by a PIN: [a device signs in with a 60-second PIN, and three misses block it](2026-11-19-0130-a-device-signs-in-with-a-60-second-pin-and-three-misses-block-it.md).
 The cookie and what needs it stand as below.
 
+Amended by [!kf start and !kf done on a Linear issue are the owner's taps](2026-12-25-1521-kf-start-and-kf-done-on-a-linear-issue-are-the-owners-taps.md): the owner's Linear comment is a Start or Done with no cookie, read from Linear by the board itself.
+
 Replaces the loopback-is-owner bullets of
 [only the signed-in owner changes permissions or restarts](2026-11-04-0502-only-the-signed-in-owner-changes-permissions-or-restarts.md)
 ("A direct loopback caller is the owner") and

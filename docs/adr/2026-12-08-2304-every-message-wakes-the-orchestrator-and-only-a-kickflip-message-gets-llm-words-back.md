@@ -1,5 +1,7 @@
 # Every message wakes the orchestrator; only a kickflip message gets LLM words back
 
+Amended by [!kf start and !kf done on a Linear issue are the owner's taps](2026-12-25-1521-kf-start-and-kf-done-on-a-linear-issue-are-the-owners-taps.md): the codeword is kickflip or !kf, and no text offers @kickflip or !kickflip.
+
 The owner (12/08): "ALL automated replies should require a kickflip/@kickflip codeword, PRs included", while "all
 items should still be pulled into the thread and inform the orchestrator". Until then a Slack teammate's reply or a
 reviewer's PR comment was owed an answer whatever it said, and some messages (a teammate's Slack reply who hadn't

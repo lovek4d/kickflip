@@ -1,6 +1,7 @@
 // Who an ask is from, and the lines its thread opens with: the router's, a move's from another board, and the author its
 // message is drawn under.
 import { HUB, hubLine, hubLineOf, hubText } from './hub-lines.mjs';
+import { namesKickflip } from '../hub/codeword.mjs';
 import { drawnRef } from './task-ref.mjs';
 import { TASK, fillRefs, spoken } from '../shared/refs.mjs';
 
@@ -102,10 +103,11 @@ export const OUTSIDE = {
   github: { name: 'GitHub', place: 'GitHub issue' },
 };
 // The message event as one from outside the board, {source, link, by?, thread? | issue?}, else null: an ask a Slack
-// @kickflip filed (its routed {by, link, slack}), or a message the hub copied onto a task from outside: a later reply
-// in a task's Slack thread (hub/slack-intake.mjs followSlackAsks, its slack {by?, link, thread}), or a comment on a
-// task's Linear or GitHub issue the hub woke the orchestrator with (tickets/linear-comments.mjs,
-// tickets/github-comments.mjs, its linear or github {by?, link, issue}). by is the sender's name, none for the owner's
+// message naming kickflip filed (its routed {by, link, slack}), or a message the hub copied onto a task from outside: a
+// later reply in a task's Slack thread (hub/slack-intake.mjs followSlackAsks, its slack {by?, link, thread}), or a
+// comment on a task's Linear or GitHub issue the hub woke the orchestrator with (tickets/linear-comments.mjs,
+// tickets/github-comments.mjs, its linear or github {by?, link, issue, command?}), command the start or done it came
+// with (linear-command.mjs). by is the sender's name, none for the owner's
 // own; a Slack message's reply posts into its thread {channel, thread_ts}, another's on its issue.
 export function outsideOf(event) {
   const data = event.data || {};
@@ -118,6 +120,9 @@ export function outsideOf(event) {
   const { by, link, thread, issue } = data[source];
   return { source, link, ...(by ? { by } : {}), ...(source === 'slack' ? { thread } : { issue }) };
 }
+// Whether message event may be answered where it came from: it names kickflip, or came with a command on its Linear
+// issue, whose !kf its text leaves out (linear-command.mjs).
+export const takesWords = ({ data }) => namesKickflip(data?.text) || Boolean(data?.linear?.command);
 // Where intake event e came from, as its wait's from (wait-order.mjs): 'outside', 'board' or 'agent'.
 export const intakeFrom = (e) => (outsideOf(e) ? 'outside' : e.kind === 'ask' && fromPerson(e) ? 'board' : 'agent');
 

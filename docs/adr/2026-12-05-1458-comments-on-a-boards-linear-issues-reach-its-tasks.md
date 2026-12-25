@@ -1,5 +1,7 @@
 # Comments on a board's Linear issues reach its tasks
 
+Amended by [!kf start and !kf done on a Linear issue are the owner's taps](2026-12-25-1521-kf-start-and-kf-done-on-a-linear-issue-are-the-owners-taps.md): those two comments of the owner's are their Start and Done.
+
 Owner, 12/05: Linear can't be the board itself, but a board whose tickets are in Linear can be steered from Linear once it is made. The issue pull (2026-11-28-0330) already files the project's open issues as tasks; the comments on those issues now reach their tasks too, through Hub's Linear key and the same poll, with no MCP. The owner's rules: a comment naming kickflip wakes the orchestrator, from anyone, the owner included, the same rule as Slack in one place; the orchestrator's reply posts back only to a comment that woke it, as in Slack; and only the board's own project is heard.
 
 - **Reading.** The hub's GitHub poll reads, per board, the comments on its Linear project's issues created after the newest one heard (`linear.mjs issueComments`, one `comments` query filtered by the issue's project), while the board has an open task on one of the project's issues and Hub's key works. The mark is the board's `data/linear-comments.json` `heard`; a board's first read hears nothing and starts from then. A comment on an issue no open task of the board holds, a Done task's included, is passed over; another project's issue is never read.

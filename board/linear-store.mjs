@@ -1,9 +1,12 @@
 // docs/adr/2026-12-05-1458-comments-on-a-boards-linear-issues-reach-its-tasks.md
-// Linear comments, from the board's side. data/linear-comments.json {heard, heard_from, heard_ids, replies, mirror}:
+// Linear comments, from the board's side. data/linear-comments.json {heard, heard_from, heard_ids, replies, offered,
+// mirror}:
 // heard, heard_from and heard_ids, the at, from and ids of the hub's cursor (tickets/overlap-cursor.mjs) over the
 // comments on the board's Linear issues (tickets/linear-comments.mjs);
 // replies {"<reply file name>": {key, issue, posted_at?}}, each orchestrator reply to a woken Linear comment, in the
-// order written, for the hub to post on its issue, with posted_at once it has; and mirror {since, at: {<task key>:
+// order written, for the hub to post on its issue, with posted_at once it has, and "linear:<comment id>": {key, issue,
+// text, posted_at?} the board's answer to a command in that comment (linear-command.mjs); offered {<task key>: at}, the
+// ask whose command each task's issue was last offered; and mirror {since, at: {<task key>:
 // ts}, from: {<task key>: ts}, ids: {<task key>: {<line id>: ts}}, mine?: {<task key>: boolean}}, while Mirror Linear
 // issues is on, when the hub first saw it on, each task's cursor over the thread lines it copied and, while Pull in
 // issues is Assigned, whether each task's issue was the owner's when the hub last read it
@@ -27,13 +30,22 @@ export const markLinearHeard = (site, { at, from, ids }) =>editJSON(fileOf(site)
 
 // reply: writeReply's queued for a Linear comment, {key, name, issue}.
 export const queueLinearReply = (site, { key, name, issue }) => editJSON(fileOf(site), (all) => { all.replies = { ...all.replies, [name]: { key, issue } }; });
-// The replies not yet posted, in the order written: [{name, key, issue, text}].
+// The board's own answer to the command in comment name, queued among the replies; linearAnswered: whether it was.
+export const queueLinearAnswer = (site, { key, name, issue, text }) => editJSON(fileOf(site), (all) => { all.replies = { ...all.replies, [name]: { key, issue, text } }; });
+export const linearAnswered = async (site, name) => Boolean((await read(site)).replies?.[name]);
+// The replies not yet posted, in the order written: [{name, key, issue, text, reply: its reply file's name, or
+// undefined for the board's own answer}].
 export async function linearOutbox(site) {
   const { replies = {} } = await read(site);
-  return Promise.all(Object.entries(replies).filter(([, r]) => !r.posted_at)
-    .map(async ([name, r]) => ({ name, key: r.key, issue: r.issue, text: await fs.readFile(path.join(site, 'data', 'replies', `${name}.md`), 'utf8') })));
+  return Promise.all(Object.entries(replies).filter(([, r]) => !r.posted_at).map(async ([name, r]) => (r.text !== undefined ? { name, ...r }
+    : { name, ...r, reply: name, text: await fs.readFile(path.join(site, 'data', 'replies', `${name}.md`), 'utf8') })));
 }
 export const markLinearPosted = (site, name) => editJSON(fileOf(site), (all) => { all.replies[name].posted_at = new Date().toISOString(); });
+
+// When task key was marked as waiting on the ask whose command its issue was last offered, or undefined; markOffered
+// once the comment that offers it is on the issue.
+export const linearOffered = async (site, key) => (await read(site)).offered?.[key];
+export const markOffered = (site, key, at) => editJSON(fileOf(site), (all) => { all.offered = { ...all.offered, [key]: at }; });
 
 // → the mirror as stored while it runs, else null
 export const linearMirror = async (site) => (await read(site)).mirror ?? null;

@@ -139,8 +139,8 @@ export function slackPoll({ boards, log, clock = Date.now, call = slackConnector
     const result = await runOnce(now, retry);
     for (const line of result.posted) log(`slack: posted ${line}`);
     for (const line of result.dropped) log(`slack: gave up on ${line}`);
-    for (const line of result.filed) log(`slack: @kickflip from ${line}, routed`);
-    for (const line of result.skipped) log(`slack: @kickflip not filed, ${line}`);
+    for (const line of result.filed) log(`slack: kickflip message from ${line}, routed`);
+    for (const line of result.skipped) log(`slack: kickflip message not filed, ${line}`);
     for (const line of result.copied) log(`slack: copied a reply onto ${line}`);
     for (const line of result.heard) log(`slack: heard ${line}`);
     if (result.failed.length && clock() - loggedAt > ERROR_LOG_MS) {

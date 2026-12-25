@@ -47,7 +47,7 @@ test("the general skill names the hub's MCP server, how to add it, and the comma
 
 // docs/adr/2026-11-15-0130-an-at-kickflip-in-a-slack-dm-is-filed-as-a-routed-ask.md
 // docs/adr/2026-12-04-0800-slack-goes-through-claudes-slack-connector-once-a-minute.md
-test('the reference says how an @kickflip in a 1:1 Slack DM is filed, and what it needs', () => {
+test('the reference says how a 1:1 Slack DM naming kickflip is filed, and what it needs', () => {
   assert.ok(reference.includes('](adr/2026-11-15-0130-an-at-kickflip-in-a-slack-dm-is-filed-as-a-routed-ask.md)'));
   for (const words of ["Claude's Slack connector", '1:1', 'no backfill', 'group DM']) assert.ok(reference.includes(words), words);
   assert.ok(!reference.includes('search:read'));

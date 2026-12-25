@@ -9,7 +9,7 @@
 // status's emoji (statusEmojis), the reaction the task's status then adds to
 // (docs/adr/2026-11-23-0010-a-slack-message-on-a-task-shows-where-it-stands-as-one-reaction.md).
 // Not filed: a group DM or channel, Slackbot's notices and a bot's or app's posts, our own posts (ours, as the poll marks them),
-// a thread already filed, and a thread one of our posts opened, such as a board's day thread, where an @kickflip is a
+// a thread already filed, and a thread one of our posts opened, such as a board's day thread, where one naming kickflip is a
 // slack-question (review-send.mjs hearReviews). Each is still moved past. A thread is already filed when intake filed
 // it, or when any board's ask came from that thread or permalink, whatever its task became, so nothing is filed twice;
 // the run names those it skips.
@@ -132,7 +132,7 @@ export async function followSlackAsks({ follows, threads }) {
 }
 
 // docs/adr/2026-11-16-1700-replies-to-a-slack-message-post-into-its-slack-thread.md
-// The orchestrator's replies to a Slack-filed task's Slack messages (the @kickflip ask, or a Slack reply copied onto the
+// The orchestrator's replies to a Slack-filed task's Slack messages (the ask it filed, or a Slack reply copied onto the
 // task) post into its Slack thread as the owner, signed off, in the order written, and nothing else posts there: telling
 // the asker where the task stands is the orchestrator's call. Replies post as the Markdown Claude's
 // Slack tool reads (slack.mjs slackMarkdown). A thread's replies go one per call, in order, so a failed one holds back the thread's later

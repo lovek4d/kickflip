@@ -19,8 +19,9 @@ export function tapPlanSaying(card, kind, body, cards) {
 // [A tap's message names the tap it came with](../docs/adr/2026-12-24-1650-a-taps-message-names-the-tap-it-came-with.md)
 // Records what the box held as the owner's message through record(kind, data), saidWith the sendId of the tap it came
 // with; a tap sent again whose message the board holds already records none.
-/** @param {string} site @param {{key?: string, text?: string, files?: string[]}} body @param {string | null} sendId @param {(kind: string, data: any) => Promise<any>} record */
-export async function say(site, { key, text = '', files }, sendId, record) {
+// linear: the comment the tap came in (linear-command.mjs), which its message links.
+/** @param {string} site @param {{key?: string, text?: string, files?: string[], linear?: object}} body @param {string | null} sendId @param {(kind: string, data: any) => Promise<any>} record */
+export async function say(site, { key, text = '', files, linear }, sendId, record) {
   if (sendId && (await sureRead("whether its message was already sent isn't known and nothing was recorded", () => readEvents(site))).some((e) => e.data?.saidWith === sendId)) return;
-  await record('item-message', { key, text, files, ...(sendId ? { saidWith: sendId } : {}) });
+  await record('item-message', { key, text, files, ...(linear ? { linear } : {}), ...(sendId ? { saidWith: sendId } : {}) });
 }

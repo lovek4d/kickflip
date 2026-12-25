@@ -8,7 +8,7 @@ import { sureRead } from '../shared/sure-read.mjs';
 
 export const slackThreadsFile = (site) => path.join(site, 'data', 'slack-threads.json');
 export const slackThreadId = (t) => `${t.channel}:${t.thread_ts}`;
-// The ask a Slack @kickflip filed, whose thread the board follows and replies into.
+// The ask a Slack DM naming kickflip filed, whose thread the board follows and replies into.
 export const isSlackAsk = (e) => e.kind === 'ask' && e.data?.routed?.via === 'slack' && Boolean(e.data.routed.slack);
 
 // → the Slack threads every ask of which was handed away, {"<channel>:<thread_ts>": route}.

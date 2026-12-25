@@ -354,3 +354,13 @@ export function savedClient({ fetch } = {}) {
   const saved = readLinearKey();
   return saved ? { ...linearClient(saved.key, { fetch, checked: (works) => markChecked(saved.key, works) }), saved } : null;
 }
+
+// The comment with this id on ticket's issue, made at at, read from Linear: only one the owner wrote, as the saved key's
+// user, and not one of kickflip's own. → issueComments' comment, or null, with no key saved too
+export async function ownersComment(ticket, { id, at }) {
+  const linear = savedClient();
+  const me = linear?.saved.viewer?.id;
+  if (!me) return null;
+  const comments = await linear.issueComments({ tickets: [ticket] }, { since: new Date(Date.parse(at) - 1).toISOString() });
+  return comments.find((c) => c.id === id && c.issue === ticket && !c.ours && c.author?.id === me) ?? null;
+}

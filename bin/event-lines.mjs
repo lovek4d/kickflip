@@ -64,7 +64,7 @@ const outputTail = (output = '') => String(output).trimEnd().slice(-500).replace
 // docs/adr/2026-11-15-1530-later-replies-in-a-slack-filed-tasks-thread-land-on-the-task.md: who wrote a message the hub
 // copied from card c's Slack thread (data.slack), or '' for a message on the board.
 // docs/adr/2026-11-16-1700-replies-to-a-slack-message-post-into-its-slack-thread.md: a reply to it posts there too.
-const slackWriter = (c, e) => (e.data?.slack ? `${e.data.slack.by ? `${e.data.slack.by} wrote` : 'the owner wrote @kickflip'} in ${c}'s Slack thread, copied into its thread` : '');
+const slackWriter = (c, e) => (e.data?.slack ? `${e.data.slack.by ? `${e.data.slack.by} wrote` : 'the owner wrote to kickflip'} in ${c}'s Slack thread, copied into its thread` : '');
 // [Every message wakes the orchestrator; only a kickflip message gets LLM words back](../docs/adr/2026-12-08-2304-every-message-wakes-the-orchestrator-and-only-a-kickflip-message-gets-llm-words-back.md):
 // a Slack message naming no kickflip is handled and marked, posting nothing.
 const slackLine = (c, e) => (namesKickflip(e.data?.text) ? `${slackWriter(c, e)}: reply to it, which posts into the Slack thread too`
@@ -264,7 +264,7 @@ export function toldAlready(logLines) {
 export async function signalLine(dir, e) {
   const key = await requestKey(dir, e);
   const card = await cardName(dir, key ?? `ask:${e.kind === 'ask' ? e.id : e.data?.id}`).catch(() => key);
-  // An ask from outside the board is one a Slack @kickflip filed.
+  // An ask from outside the board is one a Slack DM filed.
   const slack = e.kind === 'ask' ? outsideOf(e) : null;
   const what = e.kind === 'ask' ? `new ask${slack ? ` from ${slack.by || 'someone'} via Slack` : ''}` : e.kind === 'ask-edited' ? 'ask edited'
     : e.data?.intent === 'build' ? 'Start asked' : e.data?.slack?.by ? `new reply from ${e.data.slack.by} via Slack` : 'new reply';
@@ -302,7 +302,7 @@ export async function readInbox(dir, key = null, now = Date.now()) {
   await (await import('../board/messages.mjs')).handOver(dir, unread.map(({ e }) => e.id));
   const lines = [];
   for (const { line, e } of unread) {
-    // An ask from outside is one a Slack @kickflip filed; a teammate's message from outside (one with a sender's name)
+    // An ask from outside is one a Slack DM filed; a teammate's message from outside (one with a sender's name)
     // is not the owner's.
     const outside = outsideOf(e);
     if (outside && e.kind === 'ask') lines.push(`${outside.by || 'Someone'} sent this via Slack: answer it with reply ${e.id}, which posts to its Slack thread.`);

@@ -15,6 +15,9 @@
 // ([One hub-wide record of our own posts](../docs/adr/2026-12-14-1406-one-hub-wide-record-of-our-own-posts.md)).
 // The owner's own comment on an issue clears each recommended reply waiting on a comment there
 // ([A message that wants the owner's answer gets a private recommended reply](../docs/adr/2026-12-08-2330-a-message-that-wants-the-owners-answer-gets-a-private-recommended-reply.md)).
+// [!kf start and !kf done on a Linear issue are the owner's taps](../docs/adr/2026-12-25-1521-kf-start-and-kf-done-on-a-linear-issue-are-the-owners-taps.md):
+// the owner's comment beginning with either is their tap on the task, a Done task's included, mirror or not, and the
+// comment that leaves a task waiting on that tap ends with the command.
 // [Any session subscribes to a Linear project or ticket](../docs/adr/2026-12-09-0130-any-session-subscribes-to-a-linear-project-or-ticket.md):
 // the same query hears every subscribed session's tickets and projects, a board and a session each a listener with its
 // own writes, and the beat then reads the subscribed projects' new tickets and the subscribed tickets' and projects'
@@ -24,13 +27,14 @@ import { appendEvent, eachBoard } from '../hub/boards.mjs';
 import { passed, readAfter, unread } from './overlap-cursor.mjs';
 import { linearWorks, savedClient } from './linear.mjs';
 import { githubSignOffLine, withSignature } from '../hub/slack.mjs';
-import { namesKickflip } from '../hub/codeword.mjs';
-import { linearProject, openIssueTasks } from './issue-pull.mjs';
+import { kfCommand, namesKickflip } from '../hub/codeword.mjs';
+import { issueTasks, linearProject } from './issue-pull.mjs';
 import { appendMessage, threadsEntries } from '../board/cards.mjs';
 import { BUILDER_ASK, builderTalkWords } from '../board/domain.mjs';
 import { clearRecommends } from '../board/recommend.mjs';
 import { ticketPlace } from '../board/lane-of.mjs';
-import { endMirror, linearHeard, linearMirror, linearOutbox, markLinearHeard, markLinearPosted, markMirrored, mirrorCovers, settleMirror } from '../board/linear-store.mjs';
+import { LINEAR_COMMAND, commandOffer } from '../board/linear-command.mjs';
+import { endMirror, linearAnswered, linearHeard, linearMirror, linearOffered, linearOutbox, markLinearHeard, markLinearPosted, markMirrored, markOffered, mirrorCovers, queueLinearAnswer, settleMirror } from '../board/linear-store.mjs';
 import { hearTicketNews, subscriberHearings } from './subscriptions.mjs';
 import { followTickets } from './ticket-phase.mjs';
 import { recordPost } from '../board/outside-posts.mjs';
@@ -38,11 +42,12 @@ import { ticketRef } from '../shared/refs.mjs';
 
 const signed = (text) => withSignature(text, githubSignOffLine());
 
-// board's open tasks on its Linear project's issues: [{key, ticket, item}], none for a board not on Linear.
-function linearTasks(board) {
+// board's tasks on its Linear project's issues, and the open ones: [{key, ticket, item}], none for a board not on Linear.
+function projectTasks(board) {
   const project = linearProject(board);
-  return project ? openIssueTasks(board, { source: 'linear', team: project.team }) : [];
+  return project ? issueTasks(board, { source: 'linear', team: project.team }) : [];
 }
+const linearTasks = (board) => projectTasks(board).filter(({ item }) => item.lane !== 'done');
 
 // Whether whose an issue is decides if board's mirror covers it.
 const mirrorsMine = (board) => board.linearMirror && board.pullIssues === 'assigned';
@@ -129,11 +134,18 @@ async function boardHearing(board, linear, now) {
     projects: [linearProject(board).project], tickets: [], cursor, failed: `${board.route}: could not write a Linear comment onto its task`,
     mark: (next) => markLinearHeard(board.dir, next),
     async heard(c) {
-      const task = tasks.find((t) => t.ticket === c.issue);
-      if (c.ours || !task) return;
+      if (c.ours) return;
       // The owner's own is their word on an issue the mirror covers or naming kickflip; their other comments carry
       // their name, as anyone's do. An integration's (no author) is a line that wakes no one, but where the mirror covers.
-      const mine = c.author?.id === me;
+      const mine = Boolean(me) && c.author?.id === me;
+      const command = mine ? kfCommand(c.body) : null;
+      const task = [...tasks, ...(command ? projectTasks(board) : [])].find((t) => t.ticket === c.issue);
+      if (!task) return;
+      if (command) {
+        await obey(board, task, c, command);
+        await clearRecommends(board.dir, task.key, { source: 'linear', at: c.createdAt, issue: c.issue });
+        return;
+      }
       const covered = await covers(board, task.key);
       const theirs = mine && (covered || namesKickflip(c.body)) ? null : c.author?.name || 'Linear';
       if (covered || c.author) await appendEvent(board, 'item-message', { key: task.key, text: c.body, sendId: `linear:${c.id}`, linear: { ...(theirs ? { by: theirs } : {}), link: c.url, issue: c.issue } });
@@ -143,20 +155,51 @@ async function boardHearing(board, linear, now) {
   };
 }
 
-// board's posting: each reply the orchestrator wrote to a woken Linear comment, in the order written, as a comment on
-// its issue. Each goes through the one seam for a task's posts (board/outside-posts.mjs recordPost), stamped at now
-// once it went, or a red line on its task once it failed. A failed post stays queued for the next poll, and holds back
-// the replies after it.
+// The owner's !kf start or !kf done in comment c on task's issue: board's server runs it as the button's tap, and what came
+// of it is queued as the board's answer on the issue. A comment answered already is passed over. Throws while the server
+// can't be asked, so the comment is heard again on the next poll.
+const COMMAND_DONE = { start: 'Started', done: 'Done' };
+async function obey(board, task, c, { command }) {
+  const name = `linear:${c.id}`;
+  if (await linearAnswered(board.dir, name)) return;
+  const r = await fetch(`http://127.0.0.1:${board.port}/_claude/events?board=0`, {
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-kickflip-board': encodeURIComponent(board.dir) },
+    body: JSON.stringify({ kind: LINEAR_COMMAND, key: task.key, comment: c.id, at: c.createdAt }), signal: AbortSignal.timeout(30_000),
+  });
+  if (!r.ok) throw new Error(`/${board.route} answered ${r.status} to !kf ${command} on ${c.issue}: ${(await r.text()).slice(0, 300)}`);
+  const { refused } = await r.json();
+  await queueLinearAnswer(board.dir, { key: task.key, name, issue: c.issue, text: refused ?? COMMAND_DONE[command] });
+}
+
+// The words of a comment on task key's issue, ending with the command the task waits for when this is the first comment
+// since it was marked as waiting, on an issue assigned to the owner (board/linear-command.mjs commandOffer).
+// → {text, at: the ask it offers the command for, if it does}
+async function withOffer(board, key, issue, text, linear) {
+  const offer = await commandOffer(board.dir, key);
+  if (!offer || await linearOffered(board.dir, key) === offer.at) return { text };
+  const me = linear.saved.viewer?.id;
+  if (!me || (await linear.issueStates([issue])).get(issue)?.assignee !== me) return { text };
+  return { text: `${text.trimEnd()}\n\n${offer.line}`, at: offer.at };
+}
+
+// board's posting: each reply the orchestrator wrote to a woken Linear comment, and each answer to a command, in the
+// order written, as a comment on its issue, a task's last one with the command it waits for (withOffer). Each goes
+// through the one seam for a task's posts (board/outside-posts.mjs recordPost), stamped at now once it went, or a red
+// line on its task once it failed. A failed post stays queued for the next poll, and holds back the replies after it.
 async function sendLinearReplies(board, failed, now) {
   const replies = await linearOutbox(board.dir);
   if (!replies.length) return;
   if (!linearWorks()) { failed.push(`${board.route}: ${replies.length} Linear ${replies.length === 1 ? 'reply waits' : 'replies wait'} for Hub's Linear key`); return; }
   const linear = savedClient();
   for (const r of replies) {
-    const post = { key: r.key, source: 'linear', what: 'a reply', ticket: ticketRef(r.issue), reply: r.name };
-    let comment;
-    try { comment = await linear.postComment(r.issue, signed(r.text)); } catch (e) { await recordPost(board.dir, { ...post, error: e.message }, new Date(now)); return; }
+    const post = { key: r.key, source: 'linear', what: 'a reply', ticket: ticketRef(r.issue), reply: r.reply };
+    let comment, said;
+    try {
+      said = replies.findLast((other) => other.key === r.key) === r ? await withOffer(board, r.key, r.issue, r.text, linear) : { text: r.text };
+      comment = await linear.postComment(r.issue, signed(said.text));
+    } catch (e) { await recordPost(board.dir, { ...post, error: e.message }, new Date(now)); return; }
     await markLinearPosted(board.dir, r.name);
+    if (said.at) await markOffered(board.dir, r.key, said.at);
     await recordPost(board.dir, { ...post, link: comment.url }, new Date(now));
   }
 }
@@ -184,10 +227,13 @@ async function mirrorThreads(board, failed, now) {
     const lines = threads.get(task.key).filter((m) => unread(cursor, lineId(m), String(m.ts)) && m.via !== 'linear' && m.text);
     if (!lines.length) continue;
     const post = { key: task.key, source: 'linear', what: "the thread's new lines", ticket: ticketRef(task.ticket) };
-    let comment;
-    try { comment = await linear.postComment(task.ticket, signed(lines.map(mirrored).join('\n\n'))); }
-    catch (e) { await recordPost(board.dir, { ...post, error: e.message }, new Date(now)); continue; }
+    let comment, said;
+    try {
+      said = await withOffer(board, task.key, task.ticket, lines.map(mirrored).join('\n\n'), linear);
+      comment = await linear.postComment(task.ticket, signed(said.text));
+    } catch (e) { await recordPost(board.dir, { ...post, error: e.message }, new Date(now)); continue; }
     await markMirrored(board.dir, task.key, passed(cursor, lines.map((m) => [lineId(m), String(m.ts)])));
+    if (said.at) await markOffered(board.dir, task.key, said.at);
     await recordPost(board.dir, { ...post, link: comment.url }, new Date(now));
   }
 }
