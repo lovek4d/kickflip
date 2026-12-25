@@ -261,6 +261,14 @@
     restack();
     for (const el of [sheet, ...sheet.querySelectorAll('*')]) if (el.scrollTop) el.scrollTop = 0;
   }
+  // open() opens sheets as if those apart(sheet) picks weren't in the stack, and they go back on top of what it opened.
+  function openBeneath(apart, open) {
+    const over = layers.filter((l) => apart(l.sheet));
+    for (const layer of over) layers.splice(layers.indexOf(layer), 1);
+    open();
+    layers.push(...over);
+    if (over.length) restack();
+  }
   // The sheet and its pages move to the top of the stack in their order; the sheets above it stay open beneath.
   function raise(sheet) {
     const moved = layers.filter((l) => l.sheet === sheet);
@@ -426,6 +434,6 @@
   }
 
   Object.assign(globalThis.BoardUI, {
-    onBackdrop, outsideBox, sheetHead, makeSheet, closeSheet, openSheet, focusIn, paneShows, focusLeftPane, pushPage, popPage, isTopSheet, openSheets, anchored, owned, cutClose, swipeToDismiss, swipeVerdict,
+    onBackdrop, outsideBox, sheetHead, makeSheet, closeSheet, openSheet, openBeneath, focusIn, paneShows, focusLeftPane, pushPage, popPage, isTopSheet, openSheets, anchored, owned, cutClose, swipeToDismiss, swipeVerdict,
   });
 })();

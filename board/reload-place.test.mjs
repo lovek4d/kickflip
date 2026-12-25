@@ -1,12 +1,15 @@
 // docs/adr/2026-12-24-0900-a-reload-keeps-the-open-cards-and-the-place.md
+// docs/adr/2026-12-25-1110-a-reload-closes-done-tasks-and-keeps-open-sheets.md
 // The real board scripts in headless Chrome over a stub server, reloaded as a browser reloads them: a reload keeps the
-// open cards and the task at the top of the screen, and a tab that opens the board anew starts collapsed.
+// open cards that aren't in Done, the open sheets and the task at the top of the screen, and a tab that opens the board
+// anew starts collapsed.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { SANDBOX } from './prototype-page.mjs';
 import { openTab } from '../shared/chrome.mjs';
 import { chromeInstalled, sharedChrome } from '../shared/test-helpers.mjs';
 
@@ -18,20 +21,43 @@ const SCRIPTS = [...fs.readFileSync(path.join(pub, 'app.html'), 'utf8').matchAll
 // Runs in the page: mounts the board its path names over a stub server, whose cards the test changes through
 // localStorage, which outlives a reload.
 function scenario() {
-  const card = (id, lane) => ({ key: `w/${id}`, id, kind: 'work', lane, title: `Task ${id}`, ref: `T-${id}`, fromAsk: id, deps: [], manualSteps: [], othersAt: [] });
-  const gone = () => JSON.parse(localStorage.getItem('stub:gone') || '[]');
-  const archived = () => JSON.parse(localStorage.getItem('stub:archived') || '[]');
-  const board = () => ({ title: 'A', version: 1, generatedAt: '2026-10-30T10:00:00.000Z',
-    items: Array.from({ length: 30 }, (_, i) => `t${i}`).filter((id) => !gone().includes(id) && !archived().includes(id)).map((id) => card(id, 'todo')),
-    files: [], needs: [], answers: [], owner: [], ownerTopics: [], doneArchived: archived().length });
+  const card = (id, lane) => ({ key: `w/${id}`, id, kind: 'work', lane, title: `Task ${id}`, ref: `T-${id}`, fromAsk: id, deps: [], manualSteps: [], othersAt: [], hasNotes: true });
+  const stub = (name, none) => JSON.parse(localStorage.getItem(`stub:${name}`) || 'null') ?? none;
+  const gone = () => stub('gone', []);
+  const archived = () => stub('archived', []);
+  const ids = () => Array.from({ length: 30 }, (_, i) => `t${i}`).filter((id) => !gone().includes(id) && !archived().includes(id));
+  // t5's one question, open until stub:answered.
+  const question = () => ({ id: 'q5', topic: 'item:w/t5', source: 'Grill', question: 'Which way?', context: 'Two ways', answers: [], state: stub('answered', false) ? 'answered' : 'open',
+    options: [{ id: 'A', label: 'Yes', detail: 'Do it', recommended: true }, { id: 'B', label: 'No', detail: 'Leave it' }] });
+  // A task is in Todo, or the lane stub:lanes gives it. Each board is newer than the one before.
+  let made = Date.now();
+  const board = () => ({ title: 'A', version: 1, generatedAt: new Date(made++).toISOString(),
+    items: ids().map((id) => card(id, stub('lanes', {})[id] || 'todo')),
+    files: [], needs: [], answers: [], owner: [question()], drafts: stub('drafts', {}),
+    ownerTopics: [{ id: 'item:w/t5', title: 'Task t5', state: 'open', questions: ['q5'], open: question().state === 'open' ? 1 : 0, answered: 0, resolved: 0 }], doneArchived: archived().length });
+  const notesOf = (id) => `# Notes of ${id}\n\n${Array.from({ length: 80 }, (_, i) => `Line ${i} of ${id}.`).join('\n\n')}\n`;
   const json = (body) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+  let release;
+  const released = new Promise((r) => { release = r; });
   // The page's globals, the board scripts' among them.
   const win = /** @type {any} */ (window);
-  win.fetch = async (url) => {
+  win.fetch = async (url, opts) => {
     const u = new URL(url, location.href);
-    if (u.pathname.endsWith('/api/board')) return json(board());
+    if (u.pathname.endsWith('/api/board')) {
+      // stub:held holds the board back until T.release, so the saved copy paints first.
+      if (stub('held', false)) await released;
+      return json(board());
+    }
+    if (u.pathname.endsWith('/api/notes')) { const key = u.searchParams.get('item'); const id = key.slice(2); return json({ key, ref: `T-${id}`, title: `Task ${id}`, markdown: notesOf(id) }); }
     if (u.pathname.endsWith('/api/thread')) return json([]);
-    if (u.pathname.endsWith('/api/sync')) return json({ threads: {}, notes: {}, questions: {} });
+    if (u.pathname.endsWith('/api/log')) return json({ text: Array.from({ length: 200 }, (_, i) => `row ${i}`).join('\n') });
+    if (u.pathname.endsWith('/api/drafts')) {
+      const { id, ...draft } = JSON.parse(opts.body);
+      const at = new Date().toISOString();
+      localStorage.setItem('stub:drafts', JSON.stringify({ ...stub('drafts', {}), [id]: { ...draft, at } }));
+      return json({ at });
+    }
+    if (u.pathname.endsWith('/api/sync')) return json({ threads: Object.fromEntries(ids().map((id) => [`w/${id}`, []])), notes: Object.fromEntries(ids().map((id) => [`w/${id}`, notesOf(id)])), questions: {} });
     if (u.pathname.endsWith('/api/done')) return json({ cards: archived().filter((id) => `w/${id}` === u.searchParams.get('key')).map((id) => card(id, 'done')), left: 0 });
     return json({});
   };
@@ -55,12 +81,60 @@ function scenario() {
   const frame = () => new Promise((r) => requestAnimationFrame(r));
   const settle = async (n = 6) => { for (let i = 0; i < n; i++) await frame(); };
   const drawn = async (ok) => { for (let i = 0; i < 600 && !ok(); i++) await frame(); if (!ok()) throw new Error('never drawn'); await settle(); };
+  // As drawn, for a check that answers later.
+  const reached = async (ok, what) => { for (let i = 0; i < 600; i++) { if (await ok()) return; await frame(); } throw new Error(`never ${what}`); };
   const el = (id) => root.querySelector(`details.item[data-key="w/${id}"]`);
   const column = () => (innerWidth >= 900 ? root.querySelector('.split > main') : null);
   const screenTop = () => (column() ? column().getBoundingClientRect().top : 0);
   const open = () => [...root.querySelectorAll('details.item[open]')].map((d) => d.dataset.key.slice(2)).sort();
+  const reader = () => root.querySelector('#readerSheet');
+  const readerBody = () => reader().querySelector('.reader-body:not([hidden])');
+  const NAMES = { readerSheet: 'reader', questionsSheet: 'questions', sheet: 'new task', settings: 'settings' };
+  const follow = (href) => { const a = root.querySelector('#lanes').appendChild(document.createElement('a')); a.href = href; a.click(); a.remove(); };
+  // Board Settings, which the shell opens over the board from the address, before the board loads.
+  const settings = () => win.BoardUI.makeSheet({ id: 'settings', labelledBy: 'st', html: '<h2 id="st">Settings</h2>' });
   win.T = {
     mount,
+    stub: (name, value) => localStorage.setItem(`stub:${name}`, JSON.stringify(value)),
+    settings,
+    // The open sheets, bottom first.
+    sheets: () => win.BoardUI.openSheets().map((s) => NAMES[s.id]),
+    // What the reader shows, and how far down it is read.
+    reading: () => ({ ref: reader().querySelector('.reader-ref').textContent, top: Math.round(readerBody().scrollTop), first: readerBody().textContent.trim().slice(0, 11) }),
+    title: () => reader().querySelector('.reader-ref').textContent,
+    async read(top) { readerBody().scrollTop = top; await settle(); },
+    // The bottom of what the reader shows is on screen.
+    readerAtEnd: () => readerBody().scrollHeight - readerBody().scrollTop - readerBody().clientHeight < 40,
+    // Resolves once the visual the reader shows is at top, scrolling it there when scroll is set.
+    async framedAt(top, { scroll = false } = {}) {
+      let at = null;
+      const heard = (ev) => { if ('test' in ev.data) at = ev.data.test; };
+      addEventListener('message', heard);
+      const ask = () => /** @type {any} */ (readerBody().querySelector('iframe')).contentWindow.postMessage({ test: scroll ? top : null }, '*');
+      await reached(() => { if (at === top) return true; ask(); return false; }, `at ${top}`);
+      // The page's own word of its scroll comes with its next frame, so before its answer to an ask made after that.
+      await settle();
+      at = null;
+      ask();
+      await reached(() => at !== null, 'answered');
+      removeEventListener('message', heard);
+      return at;
+    },
+    async notes(id) { await drawn(() => view.B.state.notesCache.has(`w/${id}`)); follow(`notes.html?item=w%2F${id}`); await settle(); },
+    async log() { follow('log.html?file=build.log'); await drawn(() => reader().querySelector('.reader-text')); },
+    visual: () => view.B.openPage(new URL('/board-a/visuals/t4/page.html', location.origin).href),
+    questions: () => view.B.openQuestionsSheet('item:w/t5'),
+    async newTask(text) { root.querySelector('#compose').click(); const box = root.querySelector('#askText'); box.value = text; box.dispatchEvent(new Event('input', { bubbles: true })); await settle(); },
+    asking: () => root.querySelector('#askText').value,
+    async escape() { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); await drawn(() => !document.querySelector('dialog.closing')); },
+    tap: (id) => el(id).querySelector('summary').click(),
+    // Resolves once this device holds a copy of the board as the server last sent it.
+    async copied() {
+      await drawn(() => view.B.state.landed);
+      await reached(async () => (await view.B.readCopy())?.savedAt === view.B.state.board.generatedAt, 'copied');
+    },
+    // Lets the held board through, and resolves once it lands.
+    async release() { if (view.B.state.landed) throw new Error('landed before its release'); release(); await drawn(() => view.B.state.landed); },
     async ready(id = 't29') { await drawn(() => el(id)); await settle(20); },
     async open(...ids) { for (const id of ids) el(id).open = true; await drawn(() => ids.every((id) => view.B.state.openItems.has(`w/${id}`))); },
     // Puts card id's top `above` px above the top of the screen, as the owner would scroll it.
@@ -80,6 +154,7 @@ function scenario() {
     },
   };
   mount(location.pathname.slice(1).replace(/\/$/, ''));
+  if (stub('settings', false)) settings();
 }
 
 const PAGE = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -87,10 +162,19 @@ const PAGE = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewp
 ${SCRIPTS.map((f) => `<script src="/app/${f}"></script>`).join('\n')}
 <script>(${scenario})()</script></body></html>`;
 
+// A visual as the board serves it, sandboxed with preview-frame.js, which draws most of itself after its load. It scrolls
+// to a test's {test: top}, and answers {test: null} with its scroll.
+const VISUAL = `<!doctype html><title>Flow</title><body>Visual<script>
+const later = (frames, fn) => requestAnimationFrame(() => (frames ? later(frames - 1, fn) : fn()));
+addEventListener('load', () => later(10, () => document.body.insertAdjacentHTML('beforeend', '<div style="height:4000px">long</div>')));
+addEventListener('message', (e) => { if (!('test' in e.data)) return; if (e.data.test !== null) scrollTo(0, e.data.test); parent.postMessage({ test: Math.round(scrollY) }, '*'); });
+</script><script>${['pull-relay.js', 'preview-frame.js'].map((f) => fs.readFileSync(path.join(pub, f), 'utf8')).join('\n')}</script></body>`;
+
 async function serve(run) {
   const server = http.createServer((req, res) => {
     const p = new URL(req.url, 'http://x').pathname;
     if (/^\/board-[ab]\/?$/.test(p)) return res.setHeader('content-type', 'text/html').end(PAGE);
+    if (p === '/board-a/visuals/t4/page.html') return res.writeHead(200, { 'content-type': 'text/html', ...SANDBOX }).end(VISUAL);
     const file = path.join(pub, p.replace(/^\/app\//, ''));
     if (!p.startsWith('/app/') || !file.startsWith(pub) || !fs.existsSync(file)) return res.writeHead(404).end();
     res.setHeader('content-type', { '.js': 'text/javascript', '.css': 'text/css' }[path.extname(file)] || 'application/octet-stream');
@@ -234,10 +318,163 @@ test('a reload keeps the place over the card the address names, and a link to a 
   assert.ok(got.at >= 0 && got.at <= 40, `the link landed t15 at ${got.at}`);
 }));
 
-test('a reload fetches back an open card that the Done archive holds', { skip: !chromeInstalled }, () => inTab(390, async (tab) => {
-  await tab.ev(`T.open('t6')`);
-  await tab.ev(`localStorage.setItem('stub:archived', '["t6"]')`);
-  await tab.ev(`(async () => { localStorage.setItem('site:board-a:lanes', '{"done":true}'); })()`);
-  await tab.reload('t6');
-  assert.deepEqual((await tab.ev(`T.state()`)).open, ['t6']);
+const DONE_OPEN = `localStorage.setItem('site:board-a:lanes', '{"todo":true,"progress":true,"done":true}')`;
+
+test('a reload closes the open tasks in Done, one that got there meanwhile or left for the archive included, and keeps the rest open', { skip: !chromeInstalled }, () => inTab(390, async (tab) => {
+  await tab.ev(`(async () => { ${DONE_OPEN}; T.stub('lanes', { t4: 'done', t7: 'progress', t8: 'review' }); })()`);
+  await tab.reload();
+  await tab.ev(`T.open('t3', 't4', 't6', 't7', 't8', 't9')`);
+  await tab.ev(`(async () => { T.stub('lanes', { t4: 'done', t6: 'done', t7: 'progress', t8: 'review' }); T.stub('archived', ['t9']); })()`);
+  await tab.reload();
+  assert.deepEqual((await tab.ev(`T.state()`)).open, ['t3', 't7', 't8']);
+  // A Done task opened since closes at the next reload too.
+  await tab.ev(`T.open('t4')`);
+  assert.deepEqual((await tab.ev(`T.state()`)).open, ['t3', 't4', 't7', 't8']);
+  await tab.reload();
+  assert.deepEqual((await tab.ev(`T.state()`)).open, ['t3', 't7', 't8']);
+}));
+
+test('a task the saved copy still has in Todo closes as the load finds it in Done, and a Done one opened meanwhile stays open', { skip: !chromeInstalled }, () => inTab(390, async (tab) => {
+  await tab.ev(`(async () => { ${DONE_OPEN}; T.stub('lanes', { t4: 'done' }); })()`);
+  await tab.reload();
+  await tab.ev(`T.open('t3', 't4', 't6')`);
+  await tab.ev(`T.copied()`);
+  await tab.ev(`(async () => { T.stub('lanes', { t4: 'done', t6: 'done' }); T.stub('held', true); })()`);
+  await tab.reload();
+  assert.deepEqual((await tab.ev(`T.state()`)).open, ['t3', 't6'], 'the copy, whose t6 is still in Todo');
+  await tab.ev(`T.open('t4')`);
+  await tab.ev(`T.release()`);
+  assert.deepEqual((await tab.ev(`T.state()`)).open, ['t3', 't4']);
+}));
+
+test('the place holds on a Done task that a reload closed, read from its top or far down it', { skip: !chromeInstalled }, () => inTab(390, async (tab) => {
+  await tab.ev(`(async () => { ${DONE_OPEN}; T.stub('lanes', Object.fromEntries(Array.from({ length: 10 }, (_, i) => ['t' + (i + 5), 'done']))); })()`);
+  await tab.reload();
+  await tab.ev(`T.open('t8')`);
+  const before = await tab.ev(`T.scrollTo('t8', 10)`);
+  await tab.reload();
+  let got = await tab.ev(`T.state('t8')`);
+  assert.deepEqual(got.open, []);
+  near(got.at, before, 't8, closed');
+
+  await tab.ev(`T.open('t8')`);
+  await tab.ev(`T.scrollTo('t8', 150)`);
+  await tab.reload();
+  got = await tab.ev(`T.state('t8')`);
+  near(got.at, 0, 't8, closed, at the top of the screen');
+}));
+
+for (const width of [390, 1280]) {
+  test(`at ${width}px a reload brings back the open sheets in their order, the reader's pages where they were read`, { skip: !chromeInstalled }, () => inTab(width, async (tab) => {
+    await tab.ev(`T.notes('t4')`);
+    await tab.ev(`T.read(700)`);
+    await tab.ev(`T.notes('t6')`);
+    await tab.ev(`T.read(1e6)`);
+    await tab.ev(`T.questions()`);
+    await tab.ev(`T.newTask('Half a thought')`);
+    assert.deepEqual(await tab.ev(`T.sheets()`), ['reader', 'questions', 'new task']);
+    await tab.reload();
+    assert.deepEqual(await tab.ev(`T.sheets()`), ['reader', 'questions', 'new task']);
+    assert.equal(await tab.ev(`T.asking()`), 'Half a thought');
+    await tab.ev(`T.escape()`);
+    assert.deepEqual(await tab.ev(`T.sheets()`), ['reader', 'questions']);
+    await tab.ev(`T.escape()`);
+    assert.equal((await tab.ev(`T.reading()`)).ref, 'T-t6 notes');
+    assert.equal(await tab.ev(`T.readerAtEnd()`), true, 'read to its end');
+    await tab.ev(`T.escape()`);
+    assert.deepEqual(await tab.ev(`T.reading()`), { ref: 'T-t4 notes', top: 700, first: 'Notes of t4' });
+    // The sheet that is closing isn't kept.
+    await tab.ev(`(async () => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); T.hide(); })()`);
+    await tab.reload();
+    assert.deepEqual(await tab.ev(`T.sheets()`), []);
+  }));
+}
+
+test('the sheets come back over the saved copy too, New task with the draft the copy lacks', { skip: !chromeInstalled }, () => inTab(1280, async (tab) => {
+  await tab.ev(`T.newTask('Half')`);
+  await tab.reload();
+  await tab.ev(`T.copied()`);
+  await tab.ev(`T.newTask('Half a thought')`);
+  await tab.ev(`T.stub('held', true)`);
+  await tab.reload();
+  assert.deepEqual(await tab.ev(`T.sheets()`), ['new task']);
+  assert.equal(await tab.ev(`T.asking()`), 'Half', 'as the copy has it');
+  await tab.ev(`T.release()`);
+  assert.equal(await tab.ev(`T.asking()`), 'Half a thought');
+}));
+
+test('a log and a visual come back where they were read, one beneath the other, on a reload and a switch of boards', { skip: !chromeInstalled }, () => inTab(390, async (tab) => {
+  await tab.ev(`T.log()`);
+  await tab.ev(`T.read(500)`);
+  await tab.ev(`T.visual()`);
+  assert.equal(await tab.ev(`T.framedAt(1200, { scroll: true })`), 1200);
+  const back = async (what) => {
+    assert.equal(await tab.ev(`T.framedAt(1200)`), 1200,`the visual after ${what}`);
+    assert.equal((await tab.ev(`T.title()`)), 'T-t4 · Flow');
+  };
+  await tab.reload();
+  await back('a reload');
+  await tab.ev(`(async () => { T.mount('board-b'); await T.ready(); T.mount('board-a'); await T.ready(); })()`);
+  await back('a switch');
+  // Covered by another page through reloads, it is shown again where it was.
+  await tab.ev(`T.notes('t6')`);
+  await tab.reload();
+  await tab.reload();
+  await tab.ev(`T.escape()`);
+  await back('two reloads beneath another page');
+  await tab.ev(`T.escape()`);
+  assert.deepEqual(await tab.ev(`T.reading()`), { ref: 'build.log', top: 500, first: 'row 0\nrow 1' });
+}));
+
+test('notes that opened by themselves come back so, and the next task opened takes their place', { skip: !chromeInstalled }, () => inTab(1280, async (tab) => {
+  await tab.ev(`T.notes('t9')`);
+  await tab.ev(`T.escape()`);
+  await tab.ev(`T.tap('t3')`);
+  assert.equal((await tab.ev(`T.reading()`)).ref, 'T-t3 notes');
+  // The address names t3 too, and opens no second copy.
+  assert.equal((await tab.ev(`T.state()`)).hash, '#selectedCard=w%2Ft3');
+  await tab.reload();
+  assert.deepEqual(await tab.ev(`T.sheets()`), ['reader']);
+  await tab.ev(`T.tap('t6')`);
+  assert.equal((await tab.ev(`T.reading()`)).ref, 'T-t6 notes');
+  await tab.ev(`T.escape()`);
+  assert.deepEqual(await tab.ev(`T.sheets()`), [], 't3 was replaced, not stacked under');
+}));
+
+test('Board Settings, open from the address, stays on top of the sheets a reload brings back, those that opened by themselves included', { skip: !chromeInstalled }, () => inTab(1280, async (tab) => {
+  await tab.ev(`T.notes('t9')`);
+  await tab.ev(`T.escape()`);
+  await tab.ev(`T.tap('t3')`);
+  await tab.ev(`(async () => { T.settings(); T.stub('settings', true); })()`);
+  await tab.reload();
+  assert.deepEqual(await tab.ev(`T.sheets()`), ['reader', 'settings']);
+  assert.equal((await tab.ev(`T.reading()`)).ref, 'T-t3 notes');
+}));
+
+test('a sheet whose subject has gone stays shut, and a new tab starts with none', { skip: !chromeInstalled }, () => serve(async (origin) => {
+  const a = await tabAt(`${origin}/board-a/`, 390);
+  let b;
+  try {
+    await a.ev(`T.notes('t4')`);
+    await a.ev(`T.questions()`);
+    b = await tabAt(`${origin}/board-a/`, 390);
+    assert.deepEqual(await b.ev(`T.sheets()`), []);
+    await a.ev(`(async () => { T.stub('answered', true); localStorage.removeItem('site:board-a:copyVersion'); await new Promise((r) => { const gone = indexedDB.deleteDatabase('kickflip-boards'); gone.onsuccess = gone.onerror = gone.onblocked = r; }); })()`);
+    await a.reload();
+    assert.deepEqual(await a.ev(`T.sheets()`), ['reader']);
+  } finally { await a.close(); await b?.close(); }
+}));
+
+test('a phone that dropped the page in the background brings back its open tasks and sheets', { skip: !chromeInstalled }, () => inTab(390, async (tab) => {
+  await tab.ev(`(async () => { ${DONE_OPEN}; T.stub('lanes', { t4: 'done' }); })()`);
+  await tab.reload();
+  await tab.ev(`T.open('t3', 't4')`);
+  await tab.ev(`T.notes('t4')`);
+  await tab.ev(`T.read(300)`);
+  await tab.ev(`T.hide()`);
+  await tab.asNavigation();
+  await tab.reload();
+  assert.deepEqual((await tab.ev(`T.state()`)).open, ['t3']);
+  assert.deepEqual(await tab.ev(`T.sheets()`), ['reader']);
+  assert.equal((await tab.ev(`T.reading()`)).top, 300);
 }));

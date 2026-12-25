@@ -202,13 +202,15 @@ BoardView.part((B) => {
     return [...B.$$('details.item')].filter(onScreen).map((d) => ({ key: d.dataset.key, lane: laneOf(d), offset: topOf(d) - top }));
   }
   // Puts the first of those still in its lane back where it was, and holds it through any growth above or the page's
-  // live data, until the owner scrolls or presses; with none left, the scroll is left as it is.
+  // live data, until the owner scrolls or presses; with none left, the scroll is left as it is. A card now closed, a
+  // Done one, that would lie whole above the screen, its owner having read far down it, goes to the screen's top.
   function returnToCard(tops = []) {
     for (const { key, lane, offset } of tops) {
       const find = findCard(key, lane);
       const card = find();
       if (!card) continue;
-      const top = screen().top + offset;
+      const above = !card.open && offset + card.getBoundingClientRect().height <= 0;
+      const top = screen().top + (above ? 0 : offset);
       scrollByY(topOf(card) - top);
       pinned = { find, top };
       take(pinned);
@@ -231,9 +233,10 @@ BoardView.part((B) => {
     const selector = field && boxOf(field);
     return { y: scrollNow(), tops: cardsAtTop(), box: selector ? { selector, selection: [field.selectionStart, field.selectionEnd, field.selectionDirection], top: field.scrollTop } : null };
   });
-  // The sheets open as the board unmounts, in stack order: a part registers its sheet with keepSheet(name, sheet, save,
-  // reopen), save() → what it shows or null, reopen(that) opens it again, or leaves it shut when its subject has left the
-  // board; restorePlace reopens each in the same order. Every sheet registers; the lightbox isn't one.
+  // The sheets open as the board unmounts or the page goes, in stack order: a part registers its sheet with
+  // keepSheet(name, sheet, save, reopen), save() → what it shows, as JSON since a reload stores it, or null, reopen(that)
+  // opens it again, or leaves it shut when its subject has left the board; restorePlace reopens each in the same order.
+  // Every sheet registers; the lightbox isn't one.
   const sheetParts = new Map();
   B.keepSheet = (name, sheet, save, reopen) => sheetParts.set(name, { sheet, save, reopen });
   B.keep(() => {
@@ -248,7 +251,12 @@ BoardView.part((B) => {
     const p = place;
     place = null;
     if (!p || linked) return;
-    for (const { name, state } of p.sheets || []) sheetParts.get(name)?.reopen(state);
+    // A sheet that isn't the board's own, such as Board Settings, which its address opens before the board loads, stays
+    // on top.
+    const own = new Set([...sheetParts.values()].map((part) => part.sheet));
+    BoardUI.openBeneath((sheet) => !own.has(sheet), () => {
+      for (const { name, state } of p.sheets || []) sheetParts.get(name)?.reopen(state);
+    });
     scrollToY(p.y);
     // After a reload the cards may have changed, so the place is a card's, the scroll above its fallback.
     if (p.reloaded) returnToCard(p.tops);

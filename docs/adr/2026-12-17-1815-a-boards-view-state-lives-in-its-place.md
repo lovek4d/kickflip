@@ -26,7 +26,8 @@ of view state comes with a test that leaves the board and returns.
   on its card, and asks to reset the filters when they hide it. The shell tells the two apart by how the view was reached.
 
 A reload still starts fresh, but for what the board stores (lanes) and what
-[A reload keeps the open cards and the place](2026-12-24-0900-a-reload-keeps-the-open-cards-and-the-place.md) names.
+[A reload keeps the open cards and the place](2026-12-24-0900-a-reload-keeps-the-open-cards-and-the-place.md) and
+[A reload closes Done tasks and keeps open sheets](2026-12-25-1110-a-reload-closes-done-tasks-and-keeps-open-sheets.md) name.
 
 Storing the place in localStorage was rejected: a reload is the owner's way to start fresh, and a tab opened later would
 inherit another's search.

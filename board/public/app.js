@@ -24,12 +24,13 @@ window.BoardView = (function () {
   const collect = (keepers) => Object.assign({}, ...keepers.map((fn) => fn()));
 
   // docs/adr/2026-12-24-0900-a-reload-keeps-the-open-cards-and-the-place.md
-  // A reload keeps each board's open cards and place: this tab's sessionStorage takes them as the page hides or goes (a
-  // phone drops a hidden page with no pagehide), marking the history entry, and a reload, or a load of a marked entry,
-  // seeds `places` from them. `reloaded` marks a seeded place, and `returns` the board the reload is of, whose address
-  // opens no card.
+  // docs/adr/2026-12-25-1110-a-reload-closes-done-tasks-and-keeps-open-sheets.md
+  // A reload keeps each board's open cards, sheets and place: this tab's sessionStorage takes them as the page hides or
+  // goes (a phone drops a hidden page with no pagehide), marking the history entry, and a reload, or a load of a marked
+  // entry, seeds `places` from them. `reloaded` marks a seeded place, and `returns` the board the reload is of, whose
+  // address opens no card. A sheet's saved state is JSON (app-core.js keepSheet).
   const RELOAD_KEY = 'boardPlaces';
-  const reloadKept = ({ openItems, lanes, threads, y, tops }) => ({ openItems, lanes, threads, y, tops });
+  const reloadKept = ({ openItems, lanes, threads, sheets, y, tops }) => ({ openItems, lanes, threads, sheets, y, tops });
   function keepForReload() {
     const out = {};
     for (const [route, place] of places) out[route] = reloadKept(place);
@@ -263,6 +264,10 @@ window.BoardView = (function () {
       painted();
     }
 
+    // The open cards a reload brought back, until the first load lands: one in Done by then, in the saved copy or the
+    // load, closes.
+    const broughtBack = new Set(B.place?.reloaded ? B.place.openItems : []);
+
     // The spinUntil taps waiting for their change to show.
     const showing = new Set();
     // Renders open threads from state.threadCache, which the board's sync fills (app-threads.js takeThreads, threadsFill).
@@ -283,8 +288,11 @@ window.BoardView = (function () {
       // A card whose thread's box has focus stays open, Done included, and the page follows the box (steady anchors the
       // field typed in; docs/adr/2026-12-09-1340-the-page-follows-a-card-the-owner-just-acted-on.md).
       const typing = document.activeElement?.closest?.('form[data-reply]')?.dataset.reply;
-      const moved = new Set(items.filter((i) => i.key !== typing && state.openItems.has(i.key) && state.laneOf.get(i.key) !== undefined && state.laneOf.get(i.key) !== i.lane).map((i) => i.key));
-      for (const key of moved) state.openItems.delete(key);
+      const movedLane = (i) => state.laneOf.get(i.key) !== undefined && state.laneOf.get(i.key) !== i.lane;
+      const doneOnReload = (i) => i.lane === 'done' && broughtBack.has(i.key);
+      const moved = new Set(items.filter((i) => i.key !== typing && state.openItems.has(i.key) && (movedLane(i) || doneOnReload(i))).map((i) => i.key));
+      // Closed once, so a Done card the owner opens before the load lands stays open.
+      for (const key of moved) { state.openItems.delete(key); broughtBack.delete(key); }
       state.laneOf = new Map(items.map((i) => [i.key, i.lane]));
       steady(() => {
         B.renderHeader(d);
@@ -366,12 +374,12 @@ window.BoardView = (function () {
     // A board this page left goes back to where the owner left it once it first renders, unless a fresh link, not Back,
     // names a card ([a board's view state lives in its place](docs/adr/2026-12-17-1815-a-boards-view-state-lives-in-its-place.md)).
     const returnToPlace = () => B.restorePlace({ linked: Boolean(pending) });
-    // A card left open that the board no longer holds, a Done card the archive took, is fetched back after a reload.
-    function reopenArchived() {
-      for (const key of state.openItems) {
-        if (state.board.items.some((i) => i.key === key)) continue;
-        B.fetchArchived(key).then((card) => { if (card && B.alive()) render(); }, () => {});
-      }
+    // The first load has landed: a card a reload brought back that the board no longer holds, such as a Done one the
+    // archive took, stays closed should Show more page it in.
+    function endBroughtBack() {
+      const onBoard = new Set(state.board.items.map((i) => i.key));
+      for (const key of broughtBack) if (!onBoard.has(key)) state.openItems.delete(key);
+      broughtBack.clear();
     }
     // Every way to a card goes here: a link, a push, a pick in the pane or the search, and the address on load. Opens
     // card key, moved or not, and lands the page on it (app-core.js land), the address naming it; inPlace opens it where
@@ -497,7 +505,8 @@ window.BoardView = (function () {
       state.fresh = { at: copy.savedAt, sig: null };
       B.setView('fresh');
       render();
-      // The saved copy's lanes are not a lane change seen live: a card that moved while the page was closed stays open.
+      // The saved copy's lanes are not a lane change seen live: a card that moved while the page was closed stays open,
+      // unless a reload finds it in Done (broughtBack).
       state.laneOf = new Map();
       runPending();
       returnToPlace();
@@ -637,11 +646,11 @@ window.BoardView = (function () {
       if (first) resend(); else resendOnce();
       if (answer.since === undefined) B.fillBoard({ whole: true });
       if (!loaded) {
+        endBroughtBack();
         returnToPlace();
         loaded = true;
         runPending();
         pending = null;
-        if (B.place?.reloaded) reopenArchived();
       }
       B.site.syncBadge();
       B.saveCopySoon();
@@ -716,7 +725,7 @@ window.BoardView = (function () {
     B.headerWired();
     B.on(document, 'visibilitychange', () => {
       if (document.hidden) return;
-      // Cards that moved while the page was hidden stay open, as on a reload.
+      // Cards that moved while the page was hidden stay open, Done included: it is no reload.
       state.laneOf = new Map();
       if (signalMissed) { signalMissed = false; signalled(); } else loadBoard();
     });

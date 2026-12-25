@@ -31,6 +31,12 @@ globalThis.BoardDrafts = (function () {
     const known = new Map();
     // id → the {text, files} the box last held in step with the server: as drawn, taken or saved.
     const synced = new Map();
+    // The boxes whose synced draft is the board's saved copy's, which the first load may correct in a focused box.
+    const fromCopy = new Set();
+    const sync = (id, draft) => {
+      synced.set(id, draft);
+      if (B.state.landed) fromCopy.delete(id); else fromCopy.add(id);
+    };
     // id → the cancel of the box's pause timer.
     const waiting = new Map();
     // id → the box's saves, one after another.
@@ -55,6 +61,7 @@ globalThis.BoardDrafts = (function () {
     // a newer one has taken its place by then.
     function post(id, draft, keepalive = false) {
       synced.set(id, draft);
+      fromCopy.delete(id);
       const entry = { draft, keepalive };
       unanswered.set(id, entry);
       const request = async () => {
@@ -114,10 +121,11 @@ globalThis.BoardDrafts = (function () {
         const mine = held(id);
         known.set(id, d);
         const ta = box(id);
-        // A box focused before its first draft came, and not yet typed in, has nothing to keep, so it takes it.
-        const typing = ta && document.activeElement === ta && (synced.has(id) || !same(mine, EMPTY));
+        // A box focused before its first draft came from the server, and not yet typed in, has nothing to keep, so it
+        // takes it.
+        const typing = ta && document.activeElement === ta && synced.has(id) && !fromCopy.has(id);
         if (waiting.has(id) || typing || !same(mine, synced.get(id) ?? EMPTY)) continue;
-        synced.set(id, { text: d.text, files: d.files });
+        sync(id, { text: d.text, files: d.files });
         if (ta) ta.value = d.text;
         if (BoardAttach.busy(id, site) || same({ ...mine, text: '' }, { ...d, text: '' })) continue;
         // The box's files change to the draft's, which saves nothing back.
@@ -132,7 +140,7 @@ globalThis.BoardDrafts = (function () {
     function text(id) {
       const d = known.get(id);
       if (!d) return '';
-      synced.set(id, { text: d.text, files: d.files });
+      sync(id, { text: d.text, files: d.files });
       return d.text;
     }
 

@@ -35,14 +35,16 @@ BoardView.part((B) => {
   let runView = null;
   // How what the sheet shows follows its end: {following, unseen, lines, html, live, source}, lines how many it holds
   // and html what it drew, unseen how many came while scrolled up, live whether a run it shows works on, source whether
-  // Source is on (undefined where there is no Source); else null.
+  // Source is on (undefined where there is no Source), back where its first draw goes, as readAt saved it, for one
+  // reopened; else null.
   let flow = null;
   let stopReading = null;
   // The card whose notes the sheet shows, else null.
   let notesKey = null;
   // Whether the open sheet's notes follow the opened card (followCardNotes), as opposed to a view the owner opened.
   let autoNotes = false;
-  // The card page the sheet shows, {url, q, rounds, title}, rounds whether the Round sheet is out, else null.
+  // The card page the sheet shows, {url, q, rounds, title, top}, rounds whether the Round sheet is out, top a preview's
+  // own scroll as it last sent it, else null.
   let page = null;
   // The pages under the one shown, bottom first, each {body, logFile, runView, flow, notesKey, page, title, ref, scroll}:
   // its body kept, hidden, so a framed page keeps running where it was.
@@ -51,7 +53,9 @@ BoardView.part((B) => {
   const atEnd = () => body.scrollHeight - body.scrollTop - body.clientHeight < 40;
   const toEnd = () => { body.scrollTop = body.scrollHeight; };
   const countLines = (text) => text.split('\n').filter((l) => l.trim()).length;
-  const newFlow = (more = {}) => ({ following: true, unseen: 0, lines: null, live: false, source: undefined, ...more });
+  const newFlow = (more = {}) => ({ following: true, unseen: 0, lines: null, live: false, source: undefined, back: null, ...more });
+  // Whether the next draw is a view's first, which opens where the view starts rather than where one was read to.
+  const opening = () => flow.lines === null && !flow.back;
   // The pill, the dot and the Source toggle, as flow has them.
   function drawFlowTools() {
     const pill = Boolean(flow && !flow.following && flow.unseen);
@@ -70,7 +74,10 @@ BoardView.part((B) => {
   function drawFlow(html, lines) {
     if (flow.html === html) return;
     flow.html = html;
-    const top = body.scrollTop;
+    const { back } = flow;
+    if (back) flow.following = back.following;
+    flow.back = null;
+    const top = back ? back.top : body.scrollTop;
     if (flow.lines !== null && !flow.following && lines > flow.lines) flow.unseen += lines - flow.lines;
     flow.lines = lines;
     const open = new Set([...body.querySelectorAll('details[open] > summary')].map((s) => s.textContent));
@@ -117,7 +124,8 @@ BoardView.part((B) => {
     body.remove();
     showView(under.pop());
   }
-  // A view kept beneath, shown again as it was; a log or a live run's notes read on.
+  // A view kept beneath, shown again as it was; a log, a card's notes or a live run read on, as does a run covered
+  // before it first drew.
   function showView(view) {
     opened++;
     stopReading?.();
@@ -130,9 +138,10 @@ BoardView.part((B) => {
     sheet.classList.toggle('reader-page', Boolean(page));
     drawFlowTools();
     foot.hidden = true;
-    if (page) paintPage();
+    if (page) { paintPage(); returnFrame(); }
     if (logFile) readLog(opened);
-    if (runView && flow.live) readRun(opened);
+    if (runView && (flow.live || flow.lines === null)) readRun(opened);
+    if (notesKey) readNotes(opened);
   }
   function dropUnder() {
     for (const view of under.splice(0)) view.body.remove();
@@ -179,11 +188,12 @@ BoardView.part((B) => {
     if (over) BoardUI.pushPage(sheet); else BoardUI.openSheet(sheet, { modal, auto });
     return opened;
   }
-  function openLog(file) {
+  // back: where a reopened view was read, as readAt saved it.
+  function openLog(file, back = null) {
     if (resurface((v) => v.logFile === file)) return;
     const n = show('log', file);
     logFile = file;
-    flow = newFlow();
+    flow = newFlow({ back });
     readLog(n);
   }
   // docs/adr/2026-12-06-1705-every-agent-run-is-one-row-with-a-notes-log-and-waits-on-the-orchestrator.md
@@ -197,7 +207,8 @@ BoardView.part((B) => {
   // Its row opens it on Notes, or on Activity while its notes are empty. GET /api/run answers them all by card and start; read again
   // every 3 seconds while the run works, and once more as it ends, when a closing line ends the view. key: the card;
   // run: the run's start, threadOf's `run`; section: a resumed row's (threadOf's `section`), null for the run's first.
-  function openRunNotes(key, run, section = null, view = null) {
+  // back: as openLog's, with the lane its Activity narrowed to.
+  function openRunNotes(key, run, section = null, view = null, back = null) {
     if (resurface((v) => v.runView?.key === key && v.runView.run === run && v.runView.section === section)) {
       // Asked for in another of its views, such as its report.
       if (view && view !== runView.view) {
@@ -209,8 +220,8 @@ BoardView.part((B) => {
       return;
     }
     const n = show('notes', '');
-    runView = { key, run, section, view, report: null, markdown: null, told: [], activity: null, gone: false, subagents: [], lane: 'all' };
-    flow = newFlow({ source: false });
+    runView = { key, run, section, view, report: null, markdown: null, told: [], activity: null, gone: false, subagents: [], lane: back?.lane ?? 'all' };
+    flow = newFlow({ source: back?.source ?? false, back });
     readRun(n);
   }
   const runOf = () => BoardUI.runsOf(state.threadCache.get(runView.key) || []).find((r) => r.run === runView.run && r.section === runView.section);
@@ -239,11 +250,11 @@ BoardView.part((B) => {
     sheet.querySelector('.reader-ref').textContent = `${run.agent} ${view}`;
     sheet.querySelector('#readerTitle').textContent = view === 'report' ? 'report' : 'notes';
     if (view === 'report') {
-      const opening = flow.lines === null;
+      const first = opening();
       const report = runView.report ?? '';
       drawFlow(!report ? '<p class="muted reader-empty">Could not load this report.</p>'
         : flow.source ? `<pre class="reader-raw">${esc(report)}</pre>` : `<article class="plan reader-md">${markdown(report, B.links(runView.key))}</article>`, countLines(report));
-      if (opening) { body.scrollTop = 0; flow.following = atEnd(); drawFlowTools(); }
+      if (first) { body.scrollTop = 0; flow.following = atEnd(); drawFlowTools(); }
       return;
     }
     const ended = run.state === 'running' ? null : `Run ${run.state === 'failed' ? 'failed' : 'finished'}`;
@@ -257,7 +268,7 @@ BoardView.part((B) => {
     }
     const links = B.links(runView.key);
     const md = runView.markdown;
-    const first = flow.lines === null;
+    const first = opening();
     const { told } = runView;
     const notes = md === null && !told.length ? '<p class="muted reader-empty">Nothing in its notes yet.</p>'
       : BoardUI.runNotes(md, told, { part: run.notes, links, source: flow.source });
@@ -281,7 +292,7 @@ BoardView.part((B) => {
     const html = `<article class="plan reader-md">${markdown(md, links)}</article>`;
     const keys = BoardUI.ringKeys(html);
     drawn = { keys, lanes: BoardUI.ringLanes(keys, links), md, note };
-    const first = flow.lines === null;
+    const first = opening();
     flow.live = cardWorks(key);
     drawFlow(note + (flow.source ? `<pre class="reader-raw">${esc(md)}</pre>` : html), countLines(md));
     if (first) { body.scrollTop = 0; flow.following = atEnd(); drawFlowTools(); }
@@ -297,7 +308,8 @@ BoardView.part((B) => {
   const refOf = (key) => state.board?.items.find((i) => i.key === key)?.ref ?? key;
   // search: ?item=<key>. auto: the notes follow the opened card, and followCardNotes may swap them in place; otherwise the
   // owner opened them, and they stay.
-  async function openNotes(search, { auto = false } = {}) {
+  // back: as openLog's.
+  function openNotes(search, { auto = false, back = null } = {}) {
     const key = new URLSearchParams(search).get('item');
     const shown = sheet.open && !sheet.classList.contains('closing');
     if (auto ? shown && notesKey === key : resurface((v) => v.notesKey === key)) return;
@@ -311,7 +323,12 @@ BoardView.part((B) => {
       notesKey = key;
       autoNotes = auto;
     }
-    flow = newFlow({ source: false });
+    flow = newFlow({ source: back?.source ?? false, back });
+    readNotes(n);
+  }
+  // The notes the sheet shows, from the cache, else loaded.
+  async function readNotes(n) {
+    const key = notesKey;
     if (state.notesCache.has(key)) { paintNotes(key, state.notesCache.get(key), refOf(key)); return; }
     const card = state.board?.items.find((i) => i.key === key);
     if (card && !card.hasNotes) { paintNoNotes(card); return; }
@@ -435,17 +452,18 @@ BoardView.part((B) => {
     if (!visualAt(url) && page.drawn !== cardSign(cardOfPage(url))) paintPage();
   }
   // href: the page's URL. A page already open stays put. → true, the shell's sign that the board took it (shell.js go).
-  function openPage(href) {
+  // back: as openLog's, its top a preview's own scroll.
+  function openPage(href, back = null) {
     const url = new URL(href, location.href).href;
     if (resurface((v) => v.page?.url === url)) return true;
     show('', '');
-    framePage(url);
+    framePage(url, back);
     return true;
   }
   const siteHref = (link) => new URL(B.site.url(link), location.href).href;
   // The page at url in the sheet's body, in place of what it holds.
-  function framePage(url) {
-    const shown = { url, q: new URL(url).searchParams.get('q'), rounds: false, title: '' };
+  function framePage(url, back = null) {
+    const shown = { url, q: new URL(url).searchParams.get('q'), rounds: false, title: '', top: back?.top ?? 0 };
     page = shown;
     sheet.classList.add('reader-page');
     body.innerHTML = `<iframe class="reader-frame" src="${esc(url)}" title="Card page"></iframe>`;
@@ -454,6 +472,10 @@ BoardView.part((B) => {
     /** @type {any} */ (frame).pillBoard = globalThis.BoardUI.pillBoard(B.site, { board: () => state.board, landed: () => state.landed });
     B.on(frame, 'load', () => framedPage(frame, shown));
     paintPage();
+  }
+  // The preview shown goes back to the scroll it last sent (preview-frame.js), its frame opened anew or hidden since.
+  function returnFrame() {
+    if (page.top) /** @type {any} */ (body.querySelector('iframe.reader-frame')).contentWindow.postMessage({ kickflip: 'page-return', top: page.top }, '*');
   }
   // Each load of the page: its title in the header, and its links' taps here. A page of another origin is its own, but
   // for a preview of the site's own, in an opaque origin, which sends both (preview-frame.js, previewMessage below).
@@ -477,9 +499,13 @@ BoardView.part((B) => {
   // would, a board page here and any other web page in the frame. A page can send a link it wasn't tapped on, which
   // opens no more than a view of the board.
   function previewMessage(ev) {
+    // A page that loads beneath another, as a reopened one does, keeps its title for when it shows.
+    const covered = ev.data?.kickflip === 'page' && under.find((v) => v.page && v.body.querySelector('iframe.reader-frame')?.contentWindow === ev.source);
+    if (covered) { covered.page.title = String(ev.data.title ?? ''); return; }
     const frame = body.querySelector('iframe.reader-frame');
     if (!page || !frame || ev.source !== frame.contentWindow) return;
-    if (ev.data?.kickflip === 'page') { page.title = String(ev.data.title ?? ''); paintPage(); return; }
+    if (ev.data?.kickflip === 'page') { page.title = String(ev.data.title ?? ''); paintPage(); returnFrame(); return; }
+    if (ev.data?.kickflip === 'page-scroll') { page.top = Number(ev.data.top) || 0; return; }
     if (ev.data?.kickflip !== 'page-link') return;
     let to;
     try { to = new URL(String(ev.data.href)); } catch { return; }
@@ -535,24 +561,34 @@ BoardView.part((B) => {
     stopReading?.();
   }
 
-  // The views the open sheet shows, bottom first: each a card page's URL, a log's file, a run's or a card's notes.
+  // Where a view is read, {following, top, source, lane}: whether it follows its end, else its scroll, a framed page's
+  // its own; whether Source is on and an Activity's lane, which make it the length top was read at. A view reopened and
+  // not drawn since still has the one it came with.
+  function readAt({ runView, flow, page, scroll }) {
+    if (page) return { top: page.top };
+    if (flow.lines === null) return flow.back;
+    return { following: flow.following, top: scroll, source: flow.source, lane: runView?.lane };
+  }
+  // The views the open sheet shows, bottom first: each a card page's URL, a log's file, a run's or a card's notes, with
+  // where it is read.
   function save() {
     if (!sheet.open || sheet.classList.contains('closing')) return null;
-    const views = [...under, { logFile, runView, notesKey, page }].map((v, i, all) => {
-      if (v.page) return { page: v.page.url };
-      if (v.logFile) return { log: v.logFile };
-      if (v.runView) return { run: { key: v.runView.key, run: v.runView.run, section: v.runView.section, view: v.runView.view === 'report' ? 'report' : null } };
-      return v.notesKey ? { notes: v.notesKey, auto: autoNotes && i === all.length - 1 } : null;
-    }).filter(Boolean);
-    return views.length ? views : null;
+    const views = [...under, { logFile, runView, flow, notesKey, page, scroll: body.scrollTop }].map((v, i, all) => {
+      const back = readAt(v);
+      if (v.page) return { page: v.page.url, back };
+      if (v.logFile) return { log: v.logFile, back };
+      if (v.runView) return { run: { key: v.runView.key, run: v.runView.run, section: v.runView.section, view: v.runView.view }, back };
+      return { notes: v.notesKey, auto: autoNotes && i === all.length - 1, back };
+    });
+    return views;
   }
   // A notes view whose card is gone from the board stays out.
   function reopen(views) {
     for (const v of views) {
-      if (v.page) openPage(v.page);
-      else if (v.log) openLog(v.log);
-      else if (v.run) openRunNotes(v.run.key, v.run.run, v.run.section ?? null, v.run.view ?? null);
-      else if (state.board?.items.some((i) => i.key === v.notes)) openNotes(`?item=${encodeURIComponent(v.notes)}`, { auto: v.auto });
+      if (v.page) openPage(v.page, v.back);
+      else if (v.log) openLog(v.log, v.back);
+      else if (v.run) openRunNotes(v.run.key, v.run.run, v.run.section, v.run.view, v.back);
+      else if (state.board?.items.some((i) => i.key === v.notes)) openNotes(`?item=${encodeURIComponent(v.notes)}`, { auto: v.auto, back: v.back });
     }
   }
   B.keepSheet('reader', sheet, save, reopen);
