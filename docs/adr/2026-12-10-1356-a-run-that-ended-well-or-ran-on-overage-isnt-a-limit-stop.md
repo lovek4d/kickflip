@@ -2,6 +2,8 @@
 
 A headless builder's run ended with a clean `success` result and had handed its task back, yet the revive pass paused the task "Paused at usage limit" until the five-hour reset, with Keep going on for that same window (lovek4d/kickflip#1480). The run's first `rate_limit_event` read `status: "rejected"`, but with `overageInUse: true`: the account went on on extra usage, and the run finished 37 minutes later. `runLimit` read any rejected event as the stop.
 
+Amended by [the usage limit pauses the orchestrator, and the buffer pauses only the agents](2026-12-25-1145-the-usage-limit-pauses-the-orchestrator-and-the-buffer-only-the-agents.md): overage in use whose `overageStatus` reads rejected is spent, so it is a stop.
+
 Amends [the pause line reads every headless agent's usage](2026-11-06-1249-the-pause-line-reads-every-headless-agents-usage.md)'s "a run that hits the limit keeps its relaunch":
 
 - **Overage isn't a stop.** A rejected `rate_limit_event` whose `overageInUse` or `isUsingOverage` is true isn't the run stopping at the limit (`shared/run-log.mjs runLimit`).

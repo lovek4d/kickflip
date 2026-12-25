@@ -2,6 +2,8 @@
 
 lovek4d/kickflip#2014. Amends [a board's row says only working, thinking or idle](2026-12-22-0520-a-boards-row-says-only-working-thinking-or-idle.md), [waking up is only an orchestrator that isn't running](2026-12-22-1617-waking-up-is-only-an-orchestrator-that-isnt-running.md) and [Exit stops the orchestrator, and the next wait starts a new one](2026-12-24-2120-exit-stops-the-orchestrator-and-the-next-wait-starts-a-new-one.md).
 
+Amended by [the usage limit pauses the orchestrator, and the buffer pauses only the agents](2026-12-25-1145-the-usage-limit-pauses-the-orchestrator-and-the-buffer-only-the-agents.md): it has a state more, paused, and the row says paused and not listening too.
+
 A board's row read idle whether its orchestrator was up or not, while the board's menu said asleep once its session had stopped. The owner asked for the word in the sidebar too, "if the orchestrator has idled out its 1hr window", and that it "should be dry with the orchestrator status used in the board menu etc". The page worked its state out from the watcher and the wait, and the hub worked out the row without looking at the orchestrator at all.
 
 - **One function gives the state**: `orchestratorState` in `board/with-hub.mjs`, on the board's server. It answers working, awake, waking, asleep, starting or deaf. `api/board` and `GET /_claude/needs` both carry it as `orchestrator`; the header, the menu, the panel and the sidebar's row read it. The page adds only what it alone knows, that the server doesn't answer. `JOIN_STATES` (`board/public/ui-enums.js`) is the one table of its words and colours, which the hub reads for the row's asleep.

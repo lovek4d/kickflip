@@ -9,10 +9,11 @@ const count = (n) => (Number.isInteger(n) && n > 0 ? n : 0);
 
 // One site's GET /_claude/needs body as the hub keeps it, or null when it isn't the contract
 // (docs/adr/2026-10-29-1639-sites-report-what-waits-through-claude-needs.md). lanes, working, building, thinking, waking,
-// waiting and orchestrator are optional, and so is when each but lanes and orchestrator began. count is the site's Action needed: its own actionNeeded,
+// waiting and orchestrator are optional, and so is when each but lanes and orchestrator began, and limitResets, when
+// the usage limit a paused orchestrator waits on resets. count is the site's Action needed: its own actionNeeded,
 // which a board makes without its open questions (board/needs.mjs), or every item of a site that makes no such count.
 export function readNeeds(body) {
-  const { items, actionNeeded, working, summary, lanes, building, thinking, waking, waiting, orchestrator, workingSince, buildingSince, thinkingSince, wakingSince, waitingSince } = body || {};
+  const { items, actionNeeded, working, summary, lanes, building, thinking, waking, waiting, orchestrator, workingSince, buildingSince, thinkingSince, wakingSince, waitingSince, limitResets } = body || {};
   if (!Array.isArray(items)) return null;
   const kinds = [...new Set(items.map((i) => String(i?.kind || '').trim()).filter(Boolean))];
   const laneOk = lanes && typeof lanes === 'object' && ['review', 'progress', 'todo'].every((k) => lanes[k] === undefined || (Number.isInteger(lanes[k]) && lanes[k] >= 0));
@@ -24,7 +25,7 @@ export function readNeeds(body) {
     building: building === true, thinking: thinking === true, waking: waking === true, waiting: waiting === true,
     ...(typeof orchestrator === 'string' ? { orchestrator } : {}),
     ...(isTime(workingSince) ? { workingSince } : {}), ...(isTime(buildingSince) ? { buildingSince } : {}), ...(isTime(thinkingSince) ? { thinkingSince } : {}),
-    ...(isTime(wakingSince) ? { wakingSince } : {}), ...(isTime(waitingSince) ? { waitingSince } : {}),
+    ...(isTime(wakingSince) ? { wakingSince } : {}), ...(isTime(waitingSince) ? { waitingSince } : {}), ...(isTime(limitResets) ? { limitResets } : {}),
   };
 }
 const isTime = (v) => typeof v === 'string' && Number.isFinite(Date.parse(v));
@@ -34,18 +35,22 @@ const isTime = (v) => typeof v === 'string' && Number.isFinite(Date.parse(v));
 const status = (colour, word, from, shape = 'dot') => ({ shape, colour, word, ...(from ? { since: from } : {}) });
 
 // [Waking up is only an orchestrator that isn't running](../docs/adr/2026-12-22-1617-waking-up-is-only-an-orchestrator-that-isnt-running.md)
-// A board's status from its readNeeds answer, or null for a board that has never answered: working while any agent runs
+// A board's status from its readNeeds answer, or null for a board that has never answered: not listening while its
+// orchestrator is (board/with-hub.mjs orchestratorState), else working while any agent runs
 // on it, else thinking while anything on it reads thinking…, else waking up while anything on it does, else waiting
-// while its running orchestrator has yet to take something up, else asleep while its orchestrator is
-// (board/with-hub.mjs orchestratorState), in the board menu's own colour and word, else idle.
+// while its running orchestrator has yet to take something up, else paused, with the reset the page puts in its own
+// clock, or asleep while its orchestrator is, each in the board menu's own colour and word, else idle.
 export function boardStatus(needs) {
+  if (needs?.orchestrator === 'deaf') return joinStatus('deaf');
   if (needs?.building) return status('orange', 'working', needs.buildingSince, 'pulse');
   if (needs?.thinking) return status('blue', 'thinking', needs.thinkingSince, 'pulse');
   if (needs?.waking) return status('grey', 'waking up', needs.wakingSince, 'pulse');
   if (needs?.waiting) return status('grey', 'waiting', needs.waitingSince, 'pulse');
-  if (needs?.orchestrator === 'asleep') return status(JOIN_STATES.asleep.colour, JOIN_STATES.asleep.word.toLowerCase());
+  if (needs?.orchestrator === 'paused') return { ...joinStatus('paused'), resets: needs.limitResets };
+  if (needs?.orchestrator === 'asleep') return joinStatus('asleep');
   return status('grey', 'idle');
 }
+const joinStatus = (state) => status(JOIN_STATES[state].colour, JOIN_STATES[state].word.toLowerCase());
 
 // The most urgent thing a site that isn't a board is doing, or null when it is calm. state is the hub's process state;
 // listen is a course page's 'asleep' or 'starting' while its session is down or coming back; lessons is its lesson count

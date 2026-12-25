@@ -5,7 +5,9 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import { buildBoard, withHub } from './domain.mjs';
 import { needsAnswer } from './needs.mjs';
+import { shownWaits } from './wait-order.mjs';
 import { holdNeeds, readNeeds, sidebarSites } from '../hub/home.mjs';
+import { usageGate } from '../shared/usage-gate.mjs';
 
 const context = vm.createContext({ Date, location: { hostname: 'mac.ts.net', host: 'mac.ts.net:443' }, navigator: { onLine: true }, setTimeout, clearTimeout, AbortController });
 for (const file of ['ui-icon-text.js', 'ui.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-header.js', 'ui-page-header.js', 'ui-sidebar.js']) {
@@ -42,7 +44,7 @@ const CASES = [
   ['a wait starts it', waits, { listen: 'asleep', busy: false }, false, 'waking', 'Waking up', 'waking up'],
   ['a wait it can’t start for', waits, { listen: 'asleep', busy: false, held: true }, false, 'asleep', 'Asleep', 'asleep'],
   ['booting', {}, { listen: 'starting', busy: false }, true, 'starting', 'Starting', 'idle'],
-  ['not listening', {}, { listen: 'deaf', busy: false, lastTurn: ago(61) }, true, 'deaf', 'Not listening', 'idle'],
+  ['not listening', {}, { listen: 'deaf', busy: false, lastTurn: ago(61) }, true, 'deaf', 'Not listening', 'not listening'],
 ];
 
 test('the menu, the panel and the sidebar read one state, whatever the orchestrator is doing', () => {
@@ -57,6 +59,63 @@ test('the menu, the panel and the sidebar read one state, whatever the orchestra
     assert.ok(text(panel).startsWith(word), `${what}: the panel says ${text(panel)}`);
     assert.equal(row(readNeeds(needsAnswer(b))).status.word, said, `${what}: the sidebar`);
   }
+});
+
+// [The usage limit pauses the orchestrator, and the buffer pauses only the agents](../docs/adr/2026-12-25-1145-the-usage-limit-pauses-the-orchestrator-and-the-buffer-only-the-agents.md)
+const RESETS = new Date(NOW + 4 * 3600_000).toISOString();
+const claudeAt = (used) => usageGate(/** @type {any} */ ({ claude: { five_hour: { used_percentage: used, resets_at: RESETS, state: 'live' } }, now: NOW }));
+// What the header's tooltip, the menu, the panel and the sidebar's row say of a board under gate.
+function places(more, hub, gate) {
+  const b = shown(more, { ...hub, limitResets: gate.limit_resets_at });
+  const now = ui.joinState({ orchestrator: b.orchestrator });
+  const { wakingSince, limitResets } = b;
+  const site = { route: 'shop', title: 'Shop', board: true, icon: '', sub: row(readNeeds(needsAnswer(b))) };
+  return {
+    state: b.orchestrator,
+    header: /title="([^"]*)Updated/.exec(ui.statusLine(new Date(NOW).toISOString(), { orchestrator: b.orchestrator, limitResets }))[1],
+    menu: text(/<button [^>]*data-join-open[^]*?<\/button>/.exec(ui.boardMenu(now, { wakingSince }))[0]),
+    panel: text(ui.joinSheet({ command: COMMAND, running: true }, now, { wakingSince, limitResets })),
+    row: /<span class="sb-status">.*?(?=<span class="lcs">)/.exec(ui.sidebar({ sites: [site], pause: gate }, { here: 'shop' }).split('aria-label="Boards"')[1])[0],
+  };
+}
+
+test('past the pause line, and past 100% on extra usage, every place reads as with no pause', () => {
+  const extra = usageGate(/** @type {any} */ ({ claude: { five_hour: { used_percentage: 100, resets_at: RESETS, state: 'live', extra_usage: { on: true, at: ago(1) } } }, now: NOW }));
+  for (const [what, more, hub] of CASES) for (const gate of [claudeAt(92), extra]) assert.deepEqual(places(more, hub, gate), places(more, hub, claudeAt(20)), what);
+});
+
+test('at the usage limit it reads Paused in grey, with the reset time everywhere but the menu, and the reset brings it back', () => {
+  const clock = ui.usageClock(RESETS);
+  for (const [what, more, hub] of CASES.filter(([, , h]) => h.listen !== 'deaf')) {
+    const at = places(more, hub, claudeAt(100));
+    assert.equal(at.state, 'paused', what);
+    assert.equal(at.header, `Paused: Claude’s usage limit is reached, resets ${clock}. `, what);
+    assert.equal(at.menu, 'Orchestrator Paused', what);
+    assert.ok(at.panel.startsWith(`Paused · resets ${clock} Claude’s usage limit is reached, so it can’t answer until ${clock}. `), `${what}: ${at.panel}`);
+    if (more !== builds) assert.match(at.row, new RegExp(`it-grey.*paused · resets ${clock}`), what);
+  }
+  assert.equal(ui.JOIN_STATES.paused.colour, 'grey');
+  assert.equal(places(waits, idle, claudeAt(0)).state, 'awake');
+});
+
+test('at the limit nothing reads thinking or waking up, and a fault that isn’t the limit’s stays red', () => {
+  const b = shown(thinks, { listen: 'listening', busy: true, limitResets: RESETS });
+  assert.deepEqual([b.items.some((it) => it.working), b.wakingSince, b.waitingSince], [false, null, null]);
+  const fault = places(waits, { listen: 'deaf', busy: false }, claudeAt(100));
+  assert.deepEqual([fault.state, fault.menu], ['deaf', 'Orchestrator Not listening']);
+  assert.match(fault.row, /it-red.*not listening/);
+});
+
+test('a build that has paused leaves the row to the orchestrator, and one still running reads working', () => {
+  const build = (pause) => ({ files: [{ slug: 'w', itemFile: { items: [{ id: 'T-1', title: 'One' }] }, agents: { 'T-1': { main: { label: 'Opus builder', started: at(5), pause } } } }] });
+  const word = (pause) => row(readNeeds(needsAnswer(shown(build(pause), { ...idle, limitResets: RESETS })))).status.word;
+  const asked = { cause: 'usage', words: 'usage limit', at: at(3) };
+  assert.deepEqual([word(asked), word({ ...asked, paused: at(2) })], ['working', 'paused']);
+});
+
+test('at the limit a wait’s age colours nothing', () => {
+  const stored = { waits: [{ key: 'w/T-1', kind: 'reply', tone: 'red' }] };
+  assert.deepEqual(['awake', 'paused'].map((orchestrator) => shownWaits(stored, { orchestrator })[0].tone), ['red', 'grey']);
 });
 
 test('the row says asleep as a plain grey dot with no duration, and keeps saying it, stale, once its board stops answering', () => {

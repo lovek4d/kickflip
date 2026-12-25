@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { usageReader, saveRunUsage, checkUsagePause, contextReading, toneOf } from './usage.mjs';
 import { readUsageGate } from '../shared/usage-gate.mjs';
 import { runLimit } from '../shared/run-log.mjs';
+import { saveClaudeUsage } from '../shared/usage-file.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
 const originalHome = process.env.HOME;
@@ -145,8 +146,8 @@ const stamp = (time) => iso(time).replace(/[:.]/g, '-');
 // Each event was written at its own at, the log's mtime by default; at null leaves its time out, as older logs do.
 function runLog(f, role, start, { events = [], mtime = start, codex = false } = {}) {
   const target = f.file('.claude', 'kickflip', 'logs', `${role}-GH-1-${stamp(start)}.log`);
-  const event = ({ five = 0.5, seven = 0.3, status = 'allowed', fiveStatus = 'allowed', reset = NOW + HOUR, type = 'five_hour', at = mtime }) => JSON.stringify({ type: 'rate_limit_event', ...(at && { written_at: iso(at) }), rate_limit_info: {
-    status, rateLimitType: type, resetsAt: (type === 'seven_day' ? NOW + 24 * HOUR : reset) / 1000,
+  const event = ({ five = 0.5, seven = 0.3, status = 'allowed', fiveStatus = 'allowed', reset = NOW + HOUR, type = 'five_hour', at = mtime, extra = {} }) => JSON.stringify({ type: 'rate_limit_event', ...(at && { written_at: iso(at) }), rate_limit_info: {
+    status, ...extra, rateLimitType: type, resetsAt: (type === 'seven_day' ? NOW + 24 * HOUR : reset) / 1000,
     unifiedWindows: { five_hour: { utilization: five, resetsAt: reset / 1000, status: fiveStatus }, seven_day: { utilization: seven, resetsAt: (NOW + 24 * HOUR) / 1000, status: 'allowed' } },
   } });
   write(target, codex ? 'session id: abc\nworking\n' : [JSON.stringify({ type: 'system', subtype: 'init', session_id: 's' }), ...events.map(event), JSON.stringify({ type: 'assistant' })].join('\n') + '\n');
@@ -279,6 +280,48 @@ test('a run the limit rejected reads 100% for that window, and the run logs alon
   assert.equal(r.five_hour.used_percentage, 100);
   assert.equal(r.seven_day.used_percentage, 30);
   assert.equal(r.at, iso(NOW - 20 * 60_000));
+});
+
+// [The usage limit pauses the orchestrator, and the buffer pauses only the agents](../docs/adr/2026-12-25-1145-the-usage-limit-pauses-the-orchestrator-and-the-buffer-only-the-agents.md)
+const FULL = { five: 1, status: 'rejected', fiveStatus: 'rejected' };
+const ON = { overageStatus: 'allowed', overageInUse: true, isUsingOverage: true };
+const OFF = { overageStatus: 'rejected', overageDisabledReason: 'org_level_disabled', isUsingOverage: false };
+const limitOf = (f, time = NOW) => readUsageGate({ home: f.home, now: time }).limit_resets_at;
+
+test('the gate reads the limit from what the last run said of extra usage in the window', (t) => {
+  const f = fixture(t);
+  const run = (role, event, at) => { runLog(f, role, NOW - HOUR, { events: [{ ...event, at }], mtime: at }); return beat(f); };
+  assert.equal(run('builder', { ...FULL, extra: OFF }, NOW - 9 * MIN).five_hour.extra_usage.on, false);
+  assert.equal(limitOf(f), iso(NOW + HOUR), 'refused');
+  assert.equal(run('planner', { ...FULL, extra: ON }, NOW - 8 * MIN).seven_day.extra_usage.on, false, 'extra usage in one window says nothing of the other');
+  assert.equal(limitOf(f), null, 'a later run went on');
+  assert.equal(run('lander', { ...FULL, extra: { ...ON, overageStatus: 'rejected' } }, NOW - 7 * MIN).five_hour.extra_usage.on, false);
+  assert.equal(limitOf(f), iso(NOW + HOUR), 'the extra usage is spent');
+});
+
+test("a status line's 100% keeps a run's word on extra usage, and a word older than its figure still counts", (t) => {
+  const f = fixture(t);
+  const line = ({ home }, at) => saveClaudeUsage({ five_hour: { used_percentage: 100, resets_at: iso(NOW + HOUR) }, seven_day: null, at: iso(at) }, { home });
+  runLog(f, 'builder', NOW - HOUR, { events: [{ five: 0.97, extra: OFF }], mtime: NOW - 9 * MIN });
+  beat(f);
+  line(f, NOW - 8 * MIN);
+  write(f.file('.claude', 'kickflip', 'settings.json'), { keepGoing: { window: 'five_hour', until: iso(NOW + HOUR) } });
+  assert.equal(limitOf(f), iso(NOW + HOUR), 'extra usage is off, so Keep going lets nothing run');
+  const g = fixture(t);
+  line(g, NOW);
+  assert.equal(limitOf(g), iso(NOW + HOUR));
+  runLog(g, 'builder', NOW - HOUR, { events: [{ ...FULL, extra: ON }], mtime: NOW - MIN });
+  assert.equal(beat(g).at, iso(NOW), "the reading's time never goes back");
+  assert.equal(limitOf(g), null);
+});
+
+test("a window's word on extra usage ends with it", (t) => {
+  const f = fixture(t);
+  runLog(f, 'builder', NOW - HOUR, { events: [{ ...FULL, extra: ON }], mtime: NOW - MIN });
+  beat(f);
+  const next = NOW + 6 * HOUR;
+  saveClaudeUsage({ five_hour: { used_percentage: 100, resets_at: iso(next) }, seven_day: null, at: iso(NOW + 2 * HOUR) }, { home: f.home });
+  assert.equal(limitOf(f, NOW + 2 * HOUR), iso(next));
 });
 
 test("runLimit gives the reset of a run whose last usage event the limit rejected, while that reset is ahead", (t) => {

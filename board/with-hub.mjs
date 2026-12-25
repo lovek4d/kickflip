@@ -17,7 +17,7 @@ const NOT_WORKING = ({ keptAt, ...it }) => ({ ...it, working: false, workingSinc
 // docs/adr/2026-12-22-1617-waking-up-is-only-an-orchestrator-that-isnt-running.md
 // The first wait the orchestrator takes up, {key, kind, since}, while it thinks about nothing: a card's in its own order
 // (wait-order.mjs orchestratorWaits), then another board's question. null while it thinks, while nothing waits on it, or
-// while nothing wakes it: its board stopped listening, or its start is held (hub/sessions.mjs wakeHeld).
+// while nothing wakes it: its board stopped listening, its Claude is logged out or at the usage limit.
 function firstWait(items, boardAsks, listen, held) {
   if (held || !['asleep', 'starting', 'listening'].includes(listen)) return null;
   if (items.some((it) => it.working) || boardAsks.some((a) => a.state === 'working')) return null;
@@ -34,34 +34,37 @@ const wakingCard = (it, wait) => ({ ...it, waking: true, ...(it.ask && wait.kind
 // The orchestrator's state, which the board's header, menu and panel and the hub's sidebar all read: 'waking' while a wait
 // (firstWait) starts one that isn't running, 'asleep' and 'starting' as listen says, 'deaf' for one that hears nothing;
 // while it listens 'working' on a task, else 'asleep' once its last turn is over CACHE_TTL old with nothing to take up
-// and no step under way, else 'awake'.
-function orchestratorState({ listen, busy, wait, working, lastTurn, now }) {
+// and no step under way, else 'awake'. At Claude's usage limit any of them but 'deaf', which the reset doesn't end, is
+// 'paused' ([The usage limit pauses the orchestrator, and the buffer pauses only the agents](../docs/adr/2026-12-25-1145-the-usage-limit-pauses-the-orchestrator-and-the-buffer-only-the-agents.md)).
+function orchestratorState({ listen, busy, wait, working, lastTurn, limitResets, now }) {
+  if (limitResets && listen !== 'deaf') return 'paused';
   if (listen !== 'listening') return wait ? 'waking' : ['asleep', 'starting'].includes(listen) ? listen : 'deaf';
   if (working) return 'working';
   return !wait && !busy && lastTurn != null && now - lastTurn > CACHE_TTL ? 'asleep' : 'awake';
 }
 
 /**
- * listen (hub/boards.mjs listenState) names the watcher's state, held says whether something keeps the orchestrator
- * from waking (hub/sessions.mjs wakeHeld), and lastTurn is its session's (hub/session-activity.mjs), null when unread.
+ * listen (hub/boards.mjs listenState) names the watcher's state, held says whether a logged-out Claude keeps the
+ * orchestrator from waking, limitResets is when Claude's usage limit resets while it is reached, else null
+ * (shared/usage-gate.mjs limit_resets_at), and lastTurn is its session's (hub/session-activity.mjs), null when unread.
  * orchestrator is its state (orchestratorState). wakingSince is when the wait that reads waking up began, and waitingSince
  * when the first wait a running orchestrator hasn't taken up did, each null with none.
  * @param {any} built
- * @param {{ listen?: string, busy?: boolean, held?: boolean, lastTurn?: number | null, now?: number }} [hub]
+ * @param {{ listen?: string, busy?: boolean, held?: boolean, limitResets?: string | null, lastTurn?: number | null, now?: number }} [hub]
  */
-export function withHub(built, { listen, busy, held = false, lastTurn = null, now = Date.now() } = {}) {
-  const quiet = notListening(listen, busy);
+export function withHub(built, { listen, busy, held = false, limitResets = null, lastTurn = null, now = Date.now() } = {}) {
+  const quiet = Boolean(limitResets) || notListening(listen, busy);
   let items = quiet ? built.items.map((it) => (it.working || it.ask?.state === 'working' ? NOT_WORKING(it) : it)) : built.items;
   let boardAsks = quiet ? built.boardAsks.map(ASK_WAITS) : built.boardAsks;
   const topic = quiet && built.items.find((it) => it.working)?.key;
   let threadViews = topic ? { ...built.threadViews, [topic]: built.threadViews[topic].map((/** @type {any} */ { keptAt, ...m }) => (m.state === 'working' ? ASK_WAITS(m) : m)) } : built.threadViews;
-  const wait = firstWait(items, boardAsks, listen, held);
+  const wait = firstWait(items, boardAsks, listen, held || Boolean(limitResets));
   const waking = listen === 'listening' ? null : wait;
   if (waking?.kind === 'board-ask') boardAsks = boardAsks.map((a) => (a.id === waking.key ? STARTS(a) : a));
   else if (waking) {
     items = items.map((it) => (it.key === waking.key ? wakingCard(it, waking) : it));
     threadViews = { ...threadViews, [waking.key]: threadViews[waking.key].map(startsLine(waking)) };
   }
-  const orchestrator = orchestratorState({ listen, busy, wait, working: items.some((it) => it.working), lastTurn, now });
-  return { ...built, items, boardAsks, threadViews, orchestrator, wakingSince: waking?.since ?? null, waitingSince: (!waking && wait?.since) || null, needsSummary: needsSummary(built.needs), actionNeeded: actionNeeded(items, built.reviews), checks: { ...built.checks, requested: requestedAt(built.checks.requested, now) } };
+  const orchestrator = orchestratorState({ listen, busy, wait, working: items.some((it) => it.working), lastTurn, limitResets, now });
+  return { ...built, items, boardAsks, threadViews, orchestrator, limitResets, wakingSince: waking?.since ?? null, waitingSince: (!waking && wait?.since) || null, needsSummary: needsSummary(built.needs), actionNeeded: actionNeeded(items, built.reviews), checks: { ...built.checks, requested: requestedAt(built.checks.requested, now) } };
 }

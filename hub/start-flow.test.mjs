@@ -13,13 +13,14 @@ const home = fs.realpathSync(tempDir('start-flow-'));
 process.env.HOME = home;
 after(() => { process.env.HOME = originalHome; });
 const {
-  checkSessions, orchestratorStep, idleStopDue, needsOrchestrator, startOrchestrator, clearOutage, freshFor, wakeHeld, orchestratorOut,
+  checkSessions, orchestratorStep, idleStopDue, needsOrchestrator, startOrchestrator, clearOutage, freshFor, orchestratorOut,
   COMEBACK_WAIT, RESTART_AFTER,
 } = await import('./sessions.mjs');
 const { CACHE_TTL } = await import('./session-activity.mjs');
 const { readRestarts, autoRestartsFile } = await import('./auto-restarts.mjs');
 const { boardAt } = await import('./boards.mjs');
 const { tellOnWrite } = await import('../board/files.mjs');
+const { usageGate } = await import('../shared/usage-gate.mjs');
 
 const NOW = new Date('2026-12-09T03:00:00.000Z');
 const T0 = NOW.getTime();
@@ -248,47 +249,73 @@ test('outages are kept and started once for routes named after object properties
   clearOutage('__proto__');
 });
 
-test('while its usage is paused, a board starts only for a line its usage does not hold', async () => {
-  const manifest = setup(['paused']);
-  const file = path.join(manifest.sites.paused.dir, 'data', 'events.jsonl');
-  write(path.join(manifest.sites.paused.dir, 'data', '.watch-cursor-s-paused.json'), { 'data/events.jsonl': 0 });
-  const started = [];
-  const check = (state = 'paused') => checkSessions({ manifest, now: NOW, live: () => new Map(), listening: () => false, waits: () => [wait('intake')],
-    gateOf: () => ({ state }), start: async (route) => { started.push(route); return {}; }, push: async () => {} });
-  for (const kind of ['github-change', 'check-github']) fs.appendFileSync(file, JSON.stringify({ kind, ts: NOW.toISOString() }) + '\n');
-  fs.rmSync(web('resume-state.json'), { force: true });
-  await check();
-  assert.deepEqual(started, []);
-  fs.appendFileSync(file, JSON.stringify({ kind: 'item-message', ts: NOW.toISOString() }) + '\n');
-  fs.rmSync(web('resume-state.json'), { force: true });
-  await check();
-  assert.deepEqual(started, ['paused']);
+// [The usage limit pauses the orchestrator, and the buffer pauses only the agents](../docs/adr/2026-12-25-1145-the-usage-limit-pauses-the-orchestrator-and-the-buffer-only-the-agents.md)
+const BUFFER = { state: 'paused', limit_resets_at: null };
+const LIMIT = { state: 'paused', limit_resets_at: new Date(T0 + 60 * MIN).toISOString() };
+// checkSessions over a manifest with every board not listening and one wait each, its session running idle where runs
+// names it. starts holds each start's [route, whether it first stopped a running session].
+function limitCheck(manifest, runs = []) {
+  const starts = [];
+  const check = (ms, gate, more = {}) => checkSessions({
+    manifest, now: new Date(T0 + ms), live: () => new Map(runs.map((route) => [`s-${route}`, { pid: 1, kind: 'bg', status: 'idle' }])), listening: () => false,
+    waits: () => [wait('reply')], start: async (route, o) => { starts.push([route, o.deaf]); return { fresh: false }; }, held: async () => null, gateOf: () => gate, ...more,
+  });
+  return { starts, check, entry: (route) => read(web('resume-state.json'))[route] };
+}
+
+test('a pause under the limit starts and restarts an orchestrator as no pause does, whatever waits', async () => {
+  const manifest = setup(['shop', 'deaf']);
+  const { starts, check } = limitCheck(manifest, ['deaf']);
+  fs.appendFileSync(path.join(manifest.sites.shop.dir, 'data', 'events.jsonl'), JSON.stringify({ kind: 'github-change', ts: NOW.toISOString() }) + '\n');
+  await check(0, BUFFER);
+  await check(RESTART_AFTER, BUFFER);
+  assert.deepEqual(starts, [['shop', false], ['deaf', true]]);
 });
 
-// docs/adr/2026-12-22-1130-waking-up-is-the-phase-before-thinking.md
-test("a wake is held by a pause only while the board is asleep and no message of the owner's is unheard, and by a logged-out Claude always", () => {
-  const manifest = setup(['shop']);
-  const file = path.join(manifest.sites.shop.dir, 'data', 'events.jsonl');
-  write(path.join(manifest.sites.shop.dir, 'data', '.watch-cursor-s-shop.json'), { 'data/events.jsonl': 0 });
-  const shop = boardAt(manifest.sites.shop.dir, manifest);
-  const held = (listen, state, loggedOut = []) => wakeHeld(shop, listen, { gateOf: () => /** @type {any} */ ({ state }), loggedOut: new Set(loggedOut) });
-  fs.appendFileSync(file, JSON.stringify({ kind: 'github-change', ts: NOW.toISOString() }) + '\n');
-  assert.deepEqual([held('asleep', 'normal'), held('asleep', 'paused'), held('starting', 'paused'), held('listening', 'paused')], [false, true, false, false]);
-  fs.appendFileSync(file, JSON.stringify({ kind: 'item-message', ts: NOW.toISOString() }) + '\n');
-  assert.equal(held('asleep', 'paused'), false, "the owner's message lifts the pause");
-  for (const listen of ['asleep', 'starting', 'listening']) {
-    assert.deepEqual([held(listen, 'normal', ['shop']), held(listen, 'normal', ['login']), held(listen, 'normal', ['blog'])], [true, true, false], listen);
+test('at 100% an orchestrator starts and restarts while Claude goes on on extra usage, and not once a run is refused', async () => {
+  const at = (on) => usageGate(/** @type {any} */ ({ now: T0, claude: { five_hour: { used_percentage: 100, resets_at: LIMIT.limit_resets_at, state: 'live', extra_usage: { on, at: NOW.toISOString() } } } }));
+  for (const [on, expected] of /** @type {const} */ ([[false, []], [true, [['shop', false], ['deaf', true]]]])) {
+    const { starts, check } = limitCheck(setup(['shop', 'deaf']), ['deaf']);
+    await check(0, at(on));
+    await check(RESTART_AFTER, at(on));
+    assert.deepEqual(starts, expected);
   }
 });
 
+test('at the limit nothing starts or restarts, and the reset starts each once, an open builder holding neither', async () => {
+  const manifest = setup(['spent', 'deaf']);
+  const { starts, check, entry } = limitCheck(manifest, ['deaf']);
+  for (const ms of [0, RESTART_AFTER, COMEBACK_WAIT, 50 * MIN]) assert.deepEqual((await check(ms, LIMIT)).lost, []);
+  assert.deepEqual(starts, []);
+  assert.deepEqual([entry('deaf').limited, entry('deaf').started_at, entry('deaf').lost_at], [true, undefined, undefined]);
+  const held = readAudit(path.join(manifest.sites.spent.dir, 'data', 'audit.jsonl'), { now: NOW }).filter((e) => e.result === 'held');
+  assert.deepEqual(held.map((e) => [e.call, e.reason]), [['session-start', "Claude's usage limit is reached; the reset starts it."]], 'held once in the audit log');
+  const builder = { held: async () => 'a builder is open' };
+  await check(60 * MIN, BUFFER, builder);
+  await check(61 * MIN, BUFFER, builder);
+  assert.deepEqual(starts, [['spent', false], ['deaf', true]]);
+});
+
+test('a start under way when the limit hits is taken back, never lost, and one that had failed stays failed', async () => {
+  const manifest = setup(['shop', 'broken']);
+  const { starts, check, entry } = limitCheck(manifest);
+  const failing = { start: async (route, o) => { starts.push([route, o.deaf]); if (route === 'broken') throw new Error('no folder'); return {}; } };
+  await check(0, BUFFER, failing);
+  assert.deepEqual((await check(MIN, LIMIT)).lost, ['broken']);
+  assert.deepEqual((await check(COMEBACK_WAIT + MIN, LIMIT)).lost, []);
+  assert.deepEqual([entry('shop').started_at, Boolean(entry('broken').lost_at), entry('broken').limited], [undefined, true, undefined]);
+  await check(61 * MIN, BUFFER);
+  assert.deepEqual(starts, [['shop', false], ['broken', false], ['shop', false]]);
+});
+
 // [A bell pushes one summary each time its task goes idle](../docs/adr/2026-12-23-1015-a-bell-pushes-one-summary-each-time-its-task-goes-idle.md)
-test('an orchestrator is out past the usage line, logged out or when the hub cannot start it, never while only asleep or paused by hand', () => {
+test('an orchestrator is out at the usage limit, logged out or when the hub cannot start it, never while only asleep or its agents are paused', () => {
   const manifest = setup(['shop']);
   const shop = boardAt(manifest.sites.shop.dir, manifest);
-  const out = ({ state = 'normal', manual = null, loggedOut = [], wake = {}, board = shop } = {}) =>
-    orchestratorOut(board, { gate: { state, manual }, loggedOut: new Set(loggedOut), wakes: { shop: wake } });
-  assert.deepEqual([out(), out({ state: 'going' }), out({ state: 'paused', manual: 'hub' }), out({ wake: { started_at: ago(MIN) } })], [false, false, false, false]);
-  assert.deepEqual([out({ state: 'paused' }), out({ loggedOut: ['shop'] }), out({ loggedOut: ['login'] }), out({ wake: { lost_at: ago(MIN) } }), out({ wake: { error: 'no' } }),
+  const out = ({ limit = null, loggedOut = [], wake = {}, board = shop } = {}) =>
+    orchestratorOut(board, { gate: { limit_resets_at: limit }, loggedOut: new Set(loggedOut), wakes: { shop: wake } });
+  assert.deepEqual([out(), out({ wake: { started_at: ago(MIN) } }), out({ loggedOut: ['blog'] })], [false, false, false]);
+  assert.deepEqual([out({ limit: LIMIT.limit_resets_at }), out({ loggedOut: ['shop'] }), out({ loggedOut: ['login'] }), out({ wake: { lost_at: ago(MIN) } }), out({ wake: { error: 'no' } }),
     out({ board: { ...shop, owner: undefined } })], [true, true, true, true, true, true]);
 });
 

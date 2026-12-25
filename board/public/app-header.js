@@ -15,7 +15,7 @@ BoardView.part((B) => {
   // The status line, and the moon right of the title while the owner reads away (hub/presence.mjs ownerTracker).
   const renderStatus = () => {
     B.root.classList.toggle('quiet', quiet(state.fresh?.at));
-    $('#status').innerHTML = statusLine(state.fresh?.at, { link: state.link, orchestrator: state.board?.orchestrator, pause: B.pause?.() });
+    $('#status').innerHTML = statusLine(state.fresh?.at, { link: state.link, orchestrator: state.board?.orchestrator, limitResets: state.board?.limitResets });
     renderFaults();
     renderPause(B.pause?.());
     renderJoin();
@@ -131,7 +131,7 @@ BoardView.part((B) => {
     if (!menu.hidden) BoardUI.setHTML(menu, level === 'show' ? BoardUI.boardShowMenu(showChoices()) : BoardUI.boardMenu(joinNow(), menuOptions()));
     if (!joinSheet.open) return;
     const failed = exitFailed && exitFailed.command === session()?.command ? exitFailed.words : '';
-    BoardUI.setHTML($('#joinBody'), BoardUI.joinSheet(session(), joinNow(), { context: globalThis.BoardUI.contextLine(B.context?.()), wakingSince: state.board?.wakingSince, exiting, failed }));
+    BoardUI.setHTML($('#joinBody'), BoardUI.joinSheet(session(), joinNow(), { context: globalThis.BoardUI.contextLine(B.context?.()), wakingSince: state.board?.wakingSince, limitResets: state.board?.limitResets, exiting, failed }));
   }
   // The page's own toast would show behind the open panel, so the panel has its own.
   let panelToasts = null;

@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { audit, hubAudit } from '../shared/audit.mjs';
 import { FOREVER } from './duration.mjs';
-import { isoOf, lastMatch, lastRateLimit, launchedAt, logsDir } from '../shared/run-log.mjs';
+import { isoOf, lastMatch, lastRateLimit, launchedAt, logsDir, onExtraUsage } from '../shared/run-log.mjs';
 import { saveClaudeUsage, usageFile } from '../shared/usage-file.mjs';
 
 const CODEX_FILES = 6;
@@ -21,13 +21,18 @@ const lastRateLimits = (file) => lastMatch(file, 'rate_limits', (o) => {
 
 // docs/adr/2026-11-06-1249-the-pause-line-reads-every-headless-agents-usage.md
 // A headless Claude run's newest rate_limit_event (shared/run-log.mjs lastRateLimit) as its windows. A rejected window
-// reads 100%.
-function eventWindows(info) {
+// reads 100%. Each window carries what the event, written at `at`, says of extra usage in it, extra_usage {on, at}: on
+// while Claude goes on past that window's 100% on it (run-log.mjs onExtraUsage), off when the event refuses extra usage
+// or the run, and left out when it says neither.
+function eventWindows(info, at) {
+  const goesOn = onExtraUsage(info);
+  const refused = !goesOn && (info.status === 'rejected' || info.overageStatus === 'rejected');
   const window = (key) => {
     const w = info.unifiedWindows?.[key];
     if (!w || num(w.utilization) == null) return null;
     const rejected = w.status === 'rejected' || (info.status === 'rejected' && info.rateLimitType === key);
-    return win(rejected ? 100 : Math.round(num(w.utilization) * 1000) / 10, w.resetsAt);
+    const read = win(rejected ? 100 : Math.round(num(w.utilization) * 1000) / 10, w.resetsAt);
+    return refused || (goesOn && read.used_percentage >= 100) ? { ...read, extra_usage: { on: goesOn, at } } : read;
   };
   return { five_hour: window('five_hour'), seven_day: window('seven_day') };
 }
@@ -56,10 +61,12 @@ export function saveRunUsage({ home = os.homedir(), now = Date.now() } = {}) {
   const open = (w) => w && (!w.resets_at || Date.parse(w.resets_at) > now);
   for (const { file, mtime } of newestLogs(logsDir(home))) {
     const event = lastRateLimit(file);
-    const windows = event && eventWindows(event.rate_limit_info);
-    if (!windows || !(open(windows.five_hour) || open(windows.seven_day))) continue;
+    if (!event) continue;
     const written = isoOf(event.written_at);
-    saveClaudeUsage({ ...windows, at: written ?? new Date(mtime).toISOString(), dated: Boolean(written) }, { home });
+    const at = written ?? new Date(mtime).toISOString();
+    const windows = eventWindows(event.rate_limit_info, at);
+    if (!(open(windows.five_hour) || open(windows.seven_day))) continue;
+    saveClaudeUsage({ ...windows, at, dated: Boolean(written) }, { home });
     return;
   }
 }
@@ -117,7 +124,7 @@ function readingOf(reading, now, line) {
     const state = !at || now - Date.parse(at) > WINDOW_MS[key] ? 'stale'
       : w.resets_at && now >= Date.parse(w.resets_at) ? 'reset' : 'live';
     const used_percentage = state === 'reset' ? 0 : w.used_percentage;
-    return { ...w, used_percentage, state, tone: toneOf(state, used_percentage, line) };
+    return { ...w, used_percentage, state, tone: toneOf(state, used_percentage, line), ...(raw.extra_usage && { extra_usage: raw.extra_usage }) };
   };
   return { at, five_hour: window('five_hour'), seven_day: window('seven_day') };
 }

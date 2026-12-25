@@ -204,9 +204,11 @@
 .hub-view .lk-form input:focus { outline:2px solid var(--accent-soft); border-color:var(--accent); }
 
 .hub-view .ub-banner > button { flex: none; min-height: 32px; }
-/* The usage banner: red while work is paused or going past the buffer; reducing parallel tasks keeps .hold-banner's orange. */
-.hub-view .hold-banner.ub-paused, .hub-view .hold-banner.ub-going { border-color: color-mix(in srgb, var(--color-danger) 45%, transparent); background: color-mix(in srgb, var(--color-danger) 10%, var(--panel)); }
-.hub-view .hold-banner.ub-paused > svg, .hub-view .hold-banner.ub-going > svg { color: var(--color-danger); }
+/* The usage banner: grey while work is paused, red while it goes past the buffer; reducing parallel tasks keeps .hold-banner's orange. */
+.hub-view .hold-banner.ub-paused { border-color: color-mix(in srgb, var(--color-quiet) 45%, transparent); background: color-mix(in srgb, var(--color-quiet) 10%, var(--panel)); }
+.hub-view .hold-banner.ub-paused > svg { color: var(--color-quiet); }
+.hub-view .hold-banner.ub-going { border-color: color-mix(in srgb, var(--color-danger) 45%, transparent); background: color-mix(in srgb, var(--color-danger) 10%, var(--panel)); }
+.hub-view .hold-banner.ub-going > svg { color: var(--color-danger); }
 /* ui-hub.js faultLines: a red line per hub fault, and .hold-banner's own orange for one that only warns. */
 .hub-view .hold-banner.fault { border-color: color-mix(in srgb, var(--color-danger) 45%, transparent); background: color-mix(in srgb, var(--color-danger) 10%, var(--panel)); }
 .hub-view .hold-banner.fault + .hold-banner:is(.fault, .warn) { margin-top: -6px; }

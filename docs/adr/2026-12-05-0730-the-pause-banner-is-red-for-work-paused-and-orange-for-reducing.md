@@ -1,5 +1,7 @@
 # The pause banner is red for work paused and orange for reducing
 
+Superseded in part by [the usage limit pauses the orchestrator, and the buffer pauses only the agents](2026-12-25-1145-the-usage-limit-pauses-the-orchestrator-and-the-buffer-only-the-agents.md): work paused is grey.
+
 The owner (12/04): "work paused should get a red icon, and orange icon for reducing parallel impl". Shown a prototype, they picked red and orange icons with a matching tint, and kept the logo's paused dot grey.
 
 ## Decision

@@ -47,7 +47,8 @@ export function usageGate({ claude, codex, pauseAt = DEFAULT_PAUSE_AT, keepGoing
   const window = past(claude);
   const hit = details(claude, window);
   const covers = (kept, w, resets) => kept?.window === w && sameReset(kept.until, resets) && timeOf(now) < Date.parse(kept.until);
-  const going = window && !keepGoing?.near && covers(keepGoing, window, hit.resets_at);
+  const keepsGoing = (w) => !keepGoing?.near && covers(keepGoing, w, claude[w].resets_at);
+  const going = window && keepsGoing(window);
   const near = window ? null : nearOf(claude, line, now);
   if (near) {
     near.going = Boolean(keepGoing?.near) && covers(keepGoing, near.window, near.resets_at);
@@ -58,7 +59,21 @@ export function usageGate({ claude, codex, pauseAt = DEFAULT_PAUSE_AT, keepGoing
   const gate = hubPausedUntil
     ? { pause_at: line, state: 'paused', manual: 'hub', window: null, used: null, resets_at: hubPausedUntil, near: null, codex: codexDetails, machine }
     : { pause_at: line, state: window ? going ? 'going' : 'paused' : 'normal', manual: null, ...hit, near, codex: codexDetails, machine };
-  return { ...gate, paused: gate.state === 'paused', week: weekTone(claude, line), banner: bannerOf(gate) };
+  return { ...gate, limit_resets_at: limitReset(claude, now, keepsGoing), paused: gate.state === 'paused', week: weekTone(claude, line), banner: bannerOf(gate) };
+}
+
+// [The usage limit pauses the orchestrator, and the buffer pauses only the agents](../docs/adr/2026-12-25-1145-the-usage-limit-pauses-the-orchestrator-and-the-buffer-only-the-agents.md)
+// When Claude can run again, while a live window of its usage is at 100% and it can't go on past it: the last such
+// window's reset, whatever the line or Pause hub say. Null while it can run. It is what pauses an orchestrator; the
+// gate's state, a pause at the line or by hand, holds only agents. Claude goes on past a window on extra usage as the
+// last run to say so in that window did (hub/usage.mjs eventWindows extra_usage); with no word from one, as the owner's
+// Keep going for the window says (keepsGoing).
+function limitReset(claude, now, keepsGoing) {
+  const resets = windows.filter((key) => {
+    const w = claude?.[key];
+    return w?.state === 'live' && w.used_percentage >= 100 && Date.parse(w.resets_at) > timeOf(now) && !(w.extra_usage?.on ?? keepsGoing(key));
+  }).map((key) => claude[key].resets_at);
+  return resets.sort((a, b) => Date.parse(b) - Date.parse(a))[0] ?? null;
 }
 
 // The tone of Claude's week bar in the sidebar, which shows once the week is live within the near band under the line:

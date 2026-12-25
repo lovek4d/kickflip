@@ -4,14 +4,13 @@
   // The header's short time beside refresh: `at` is when the host last answered the page (app-header.js landed). It reads that age;
   // the board's other states only move its title; the logo's dot carries the state, and the span takes `late` past a
   // minute old, which base.css turns orange with the arrow (docs/adr/2026-11-12-1000-the-logo-dot-carries-the-hub-state.md). orchestrator is
-  // /api/board's, the state the menu reads (joinState).
+  // /api/board's, the state the menu reads (joinState), with its limitResets, when the usage limit that pauses it resets.
   // link is 'online', 'offline' (the last board load failed) or 'reconnecting' (a refresh tap is retrying it, and the icon spins).
-  const statusLine = (at, { link = 'online', orchestrator, pause } = {}) => {
-    const paused = Boolean(pause?.paused);
+  const statusLine = (at, { link = 'online', orchestrator, limitResets } = {}) => {
     const reason = link === 'offline' ? "Offline: can't reach the host"
       : orchestrator === 'deaf' ? 'Claude not listening'
-      : paused ? `Paused ${BoardUI.pauseUntilWords(pause.resets_at)}`
       : link === 'reconnecting' ? 'Reconnecting…'
+      : orchestrator === 'paused' ? `Paused: Claude’s usage limit is reached, resets ${globalThis.BoardUI.usageClock(limitResets)}`
       : orchestrator === 'starting' || orchestrator === 'waking' ? 'Starting: the hub is starting its orchestrator'
       : orchestrator === 'asleep' ?'Asleep: the hub starts its orchestrator when something waits on it' : '';
     if (!at && !reason) return '';
@@ -135,13 +134,17 @@
   // The Orchestrator panel's inside: its state; how full its context window is (context: ui-sidebar.js contextLine), while
   // a session holds one; how to join it; and Exit, while there is a session to stop (canExit) or this page's exit is out
   // (exiting), over why the last one failed (failed, plain text). join is /api/board's (hub/sessions.mjs joinOf),
-  // {command, running} or null with no session recorded, which the saved copy holds too.
-  const joinSheet = (join, state, { context = '', wakingSince = null, exiting = false, failed = '' } = {}) => {
+  // {command, running} or null with no session recorded, which the saved copy holds too. Paused at the usage limit, the
+  // state ends with when it resets (limitResets), and a line says nothing is answered until then.
+  const joinSheet = (join, state, { context = '', wakingSince = null, limitResets = null, exiting = false, failed = '' } = {}) => {
     const held = join && state !== 'starting' && state !== 'waking';
-    return `<p class="join-state">${stateMark(state, globalThis.BoardUI.JOIN_STATES[state].word, wakingSince)}</p>${held ? context : ''}<div class="orch-join">${joining(join, state)}</div>`
+    const { word } = globalThis.BoardUI.JOIN_STATES[state];
+    const resets = state === 'paused' && globalThis.BoardUI.usageClock(limitResets);
+    const limit = resets ? `<p class="small muted">Claude’s usage limit is reached, so it can’t answer until ${esc(resets)}. What waits on it waits until then, your messages too.</p>` : '';
+    return `<p class="join-state">${stateMark(state, resets ? `${word} · resets ${resets}` : word, wakingSince)}</p>${limit}${held ? context : ''}<div class="orch-join">${joining(join, state)}</div>`
       + (exiting || canExit(join, state) ? `<div class="orch-exit"><p class="small muted">It will restart automatically when needed.</p><button type="button" class="filled-danger" data-exit${exiting ? ' disabled' : ''}>${DOOR}<span>${exiting ? 'Exiting…' : 'Exit'}</span></button>${failed ? `<p class="orch-failed" role="alert">${esc(failed)}</p>` : ''}</div>` : '');
   };
-  // The command with Copy (greyed with no Copy while waking or asleep with its session stopped, a spinner with no text while starting) and how to
+  // The command with Copy (greyed with no Copy while waking, or asleep or paused with its session stopped, a spinner with no text while starting) and how to
   // leave the session running; with no session recorded, when one comes. Only a wait starts the orchestrator
   // (docs/adr/2026-12-09-0300-one-flow-starts-an-orchestrator-when-a-wait-needs-one.md), and one with no session that
   // reads not listening has a start the hub won't make again by itself (hub/boards.mjs cantStart).
@@ -150,7 +153,7 @@
       return `<p>${state === 'waking' || state === 'starting' ? 'A new session is starting.' : state === 'deaf' ? 'No session is running, and the hub can’t start one.' : 'The hub starts it when something waits on it.'}</p>`
         + '<p class="muted small">The command to join it appears here once it runs.</p>';
     }
-    const stopped = state === 'asleep' && !join.running;
+    const stopped = (state === 'asleep' || state === 'paused') && !join.running;
     const greyed = stopped || state === 'waking' || state === 'starting';
     const button = state === 'starting' ? '<button type="button" class="join-wake" aria-busy="true" aria-label="Starting" disabled></button>'
       : greyed ? '' : `<button type="button" class="join-copy" data-join-copy aria-label="Copy the command">${COPY}<span>Copy</span></button>`;

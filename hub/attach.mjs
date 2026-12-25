@@ -4,7 +4,7 @@
 import { fork, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { withKickflip } from '../shared/board-cli.mjs';
-import { pauseReason, readUsageGate } from '../shared/usage-gate.mjs';
+import { readUsageGate } from '../shared/usage-gate.mjs';
 import { readManifest } from './boards.mjs';
 import { claudeEnv, loggedOutRoutes } from './claude-login.mjs';
 import { liveSessions } from './live.mjs';
@@ -54,10 +54,10 @@ async function wakingUp(route, run, out = process.stdout) {
   }
 }
 
-// What holds the start of route's orchestrator: the login is out, or usage or the owner's Pause hub pauses it. → words, or null
+// What holds the start of route's orchestrator: the login is out, or Claude's usage limit is reached. → words, or null
 function holdOf(route, loggedOut, gate) {
   if (isLoggedOut({ route }, loggedOut)) return 'Claude is logged out. Reauth on the hub page logs it back in.';
-  return gate.state === 'paused' ? pauseReason(gate) : null;
+  return gate.limit_resets_at ? `Claude's usage limit is reached until ${gate.limit_resets_at}.` : null;
 }
 
 // route is an open board's. Refuses one live in a terminal, and with none running, a held or failed start, by which it is.

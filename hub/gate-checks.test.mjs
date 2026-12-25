@@ -45,6 +45,16 @@ test('the usage check tells every board as a pause starts, and as the near band 
   }
 });
 
+test('the usage check tells every board as the usage limit starts and ends, extra usage included, with the pause unchanged', async () => {
+  const c = checks();
+  const at = (used, on) => usageGate({ claude: { five_hour: { ...claude(used).five_hour, extra_usage: { on, at: later } } } });
+  for (const [gate, told, why] of [[at(95, false), ['/a', '/b'], 'the pause'], [at(100, false), ['/a', '/b'], 'the limit'], [at(100, false), [], 'no change'], [at(100, true), ['/a', '/b'], 'going on on extra usage'], [at(95, true), [], 'no limit either way']]) {
+    c.gate = gate;
+    await c.usage();
+    assert.deepEqual(c.heard(), told, String(why));
+  }
+});
+
 test('one machine check runs at a time, and one that fails rejects, telling no board', async () => {
   let runs = 0;
   const c = checks({ check: async () => { runs++; throw new Error('unread'); } });

@@ -583,7 +583,7 @@ test("each board serves its hub links, and the slack link passes once every revi
   const shop = await api('shop');
   assert.deepEqual(linkState(shop.links), { github: true, events: false, wakes: true, slack: true });
   const row = Object.fromEntries((await (await fetch(`${base}/_hub/sidebar.json`)).json()).sites.map((x) => [x.route, x]));
-  assert.deepEqual([row.shop.listen, row.shop.sub.status.word], ['deaf', 'idle'], 'the row never says not listening');
+  assert.deepEqual([row.shop.listen, row.shop.sub.status.word], ['deaf', 'not listening']);
   assert.equal(row.orch.listen, 'listening');
   write(site('orch', 'data', 'pr-slack.json'), { 'o/r#11': { links: { Ann: { ts: '1.1', channel: 'D1' }, Bea: { ts: '1.2', channel: 'D2' } } } });
   assert.equal(linkState((await api('orch')).links).slack, true);
@@ -812,6 +812,15 @@ test('a board whose stopped session the hub can start is asleep, then starting o
   assert.equal(listenState(nap, { running: none, wakes: failed }), 'deaf');
   assert.equal(heard(failed), false);
   assert.deepEqual(checkListening({ manifest: manifest(), running: none, wakes: failed }), ['nap']);
+  // [The usage limit pauses the orchestrator, and the buffer pauses only the agents](../docs/adr/2026-12-25-1145-the-usage-limit-pauses-the-orchestrator-and-the-buffer-only-the-agents.md)
+  fs.rmSync(claude('kickflip', 'deaf-state.json'), { force: true });
+  const atLimit = () => true;
+  assert.equal(listenState(nap, { running: napRuns, wakes: {}, atLimit }), 'asleep', 'left without a watcher at the limit');
+  assert.deepEqual(checkListening({ manifest: manifest(), running: napRuns, wakes: {}, atLimit }), [], 'no outage at the limit');
+  const limited = { nap: { down_since: ago(60), deaf_since: ago(60), limited: true } };
+  assert.equal(listenState(nap, { running: napRuns, wakes: limited }), 'asleep', 'after the reset, until its restart');
+  assert.deepEqual(checkListening({ manifest: manifest(), running: napRuns, wakes: limited }), []);
+  assert.equal(listenState(nap, { running: napRuns, wakes: failed, atLimit }), 'deaf', "a failed start isn't the limit's");
   assert.equal(linksOf(nap, { faults: {}, listen: listenState(nap, { running: none }) }).find((l) => l.link === 'events').ok, true);
 });
 

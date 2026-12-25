@@ -34,7 +34,12 @@ test("a board's row says working while an agent runs, else thinking, else waking
   assert.deepEqual(boardStatus({ ...all, building: false, thinking: false }), { shape: 'pulse', colour: 'grey', word: 'waking up', since: woke });
   assert.deepEqual(boardStatus({ ...all, building: false, thinking: false, waking: false }), { shape: 'pulse', colour: 'grey', word: 'waiting', since: asked });
   assert.deepEqual(boardStatus({ ...all, building: false, thinking: false, waking: false, waiting: false }), { shape: 'dot', colour: 'grey', word: 'asleep' });
-  for (const orchestrator of ['working', 'awake', 'starting', 'deaf', undefined]) assert.deepEqual(boardStatus({ orchestrator }), { shape: 'dot', colour: 'grey', word: 'idle' });
+  // [The usage limit pauses the orchestrator, and the buffer pauses only the agents](../docs/adr/2026-12-25-1145-the-usage-limit-pauses-the-orchestrator-and-the-buffer-only-the-agents.md)
+  const limit = { orchestrator: 'paused', limitResets: asked };
+  assert.deepEqual(boardStatus(limit), { shape: 'dot', colour: 'grey', word: 'paused', resets: asked });
+  assert.equal(boardStatus({ ...limit, building: true }).word, 'working', 'an agent that still runs');
+  assert.deepEqual(boardStatus({ ...all, orchestrator: 'deaf' }), { shape: 'dot', colour: 'red', word: 'not listening' }, 'a fault first');
+  for (const orchestrator of ['working', 'awake', 'starting', undefined]) assert.deepEqual(boardStatus({ orchestrator }), { shape: 'dot', colour: 'grey', word: 'idle' });
   assert.deepEqual(boardStatus(null), { shape: 'dot', colour: 'grey', word: 'idle' }, 'a board that never answered');
 });
 

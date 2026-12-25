@@ -513,21 +513,22 @@ test("attach says why a start failed and exits 1, attaching to nothing", async (
   assert.equal(calls().length, before);
 });
 
-test('attach refuses a session live in a terminal, and with none running a login that is out or a pause, by which it is; a running one it attaches to whatever holds', async () => {
+test('attach refuses a session live in a terminal, and with none running a login that is out or the usage limit, by which it is; a running one it attaches to whatever holds', async () => {
   const { attachBoard } = await import('./attach.mjs');
   const { SessionError } = await import('./sessions.mjs');
   write(web('manifest.json'), twoBoards({ session: BOARD_ID, repo }));
   const attached = [];
-  const open = { state: 'open' };
-  const paused = { state: 'paused', manual: true, resets_at: 'forever' };
+  // Paused by hand, which holds no start.
+  const open = { state: 'paused', manual: 'hub', resets_at: 'forever', limit_resets_at: null };
+  const limit = { ...open, limit_resets_at: '2026-12-25T15:40:00.000Z' };
   const on = (options) => attachBoard('dev-hub', { attach: async (short) => { attached.push(short); return { status: 9 }; }, start: async () => assert.fail('started'),
     waking: (route, run) => run(), live: () => new Map(), loggedOut: new Set(), gate: open, ...options });
   await assert.rejects(on({ live: () => new Map([[BOARD_ID, { pid: 1, kind: 'interactive' }]]) }), { reason: 'live' });
   await assert.rejects(on({ loggedOut: new Set(['dev-hub']) }), { reason: 'held', message: /Claude is logged out/ });
-  await assert.rejects(on({ gate: paused }), { reason: 'held', message: /can't start\. Work is paused: the owner paused the hub/ });
+  await assert.rejects(on({ gate: limit }), { reason: 'held', message: /can't start\. Claude's usage limit is reached until 2026-12-25T15:40:00\.000Z/ });
   await assert.rejects(on({ start: async () => { throw new SessionError('claude --bg failed (1)', 'failed'); } }), { reason: 'failed', message: /didn't start: claude --bg failed/ });
   assert.deepEqual(attached, []);
-  assert.deepEqual(await on({ live: () => new Map([[BOARD_ID, { pid: 1, kind: 'bg' }]]), loggedOut: new Set(['dev-hub']), gate: paused }), { status: 9 });
+  assert.deepEqual(await on({ live: () => new Map([[BOARD_ID, { pid: 1, kind: 'bg' }]]), loggedOut: new Set(['dev-hub']), gate: limit }), { status: 9 });
   assert.deepEqual(attached, [BOARD_ID.slice(0, 8)]);
 });
 

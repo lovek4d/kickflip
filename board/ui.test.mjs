@@ -234,14 +234,13 @@ test('the header reads the time since the last change signal or refresh, and the
   assert.equal(ui.statusLine(null), '');
   // The time never changes to words: only the span's class (red, orange) and title move.
   const cls = (html) => /class="([^"]*)"/.exec(html)[1];
-  for (const opts of [{ orchestrator: 'deaf' }, { link: 'offline' }, { link: 'reconnecting' }, { orchestrator: 'asleep' }, { orchestrator: 'starting' }, { pause: { paused: true, resets_at: ago(-1) } }]) {
+  for (const opts of [{ orchestrator: 'deaf' }, { link: 'offline' }, { link: 'reconnecting' }, { orchestrator: 'asleep' }, { orchestrator: 'starting' }, { orchestrator: 'paused', limitResets: ago(-1) }]) {
     assert.equal(text(ui.statusLine(fresh, opts)), 'now', JSON.stringify(opts));
   }
   assert.equal(cls(ui.statusLine(fresh, { orchestrator: 'deaf' })), 'fresh', 'never coloured: the logo dot says it');
   assert.match(ui.statusLine(fresh, { orchestrator: 'deaf' }), /title="Claude not listening\. Updated /);
   assert.equal(cls(ui.statusLine(fresh, { link: 'offline' })), 'fresh');
-  assert.equal(cls(ui.statusLine(fresh, { pause: { paused: true, resets_at: ago(-1) } })), 'fresh');
-  assert.equal(cls(ui.statusLine(fresh, { orchestrator: 'deaf', pause: { paused: true, resets_at: ago(-1) } })), 'fresh');
+  assert.equal(cls(ui.statusLine(fresh, { orchestrator: 'paused', limitResets: ago(-1) })), 'fresh');
   assert.equal(cls(ui.statusLine(fresh, { link: 'reconnecting' })), 'fresh');
   assert.match(ui.statusLine(fresh, { link: 'reconnecting' }), /title="Reconnecting…\. Updated /);
   assert.match(ui.statusLine(fresh, { orchestrator: 'asleep' }), /title="Asleep: [^"]*waits on it\. Updated /);
@@ -251,7 +250,7 @@ test('the header reads the time since the last change signal or refresh, and the
   assert.equal(cls(ui.statusLine(sec(59))), 'fresh');
   assert.equal(cls(ui.statusLine(sec(61))), 'fresh late');
   assert.equal(cls(ui.statusLine(sec(61), { orchestrator: 'deaf', link: 'offline' })), 'fresh late');
-  assert.equal(cls(ui.statusLine(sec(59), { orchestrator: 'deaf', pause: { paused: true, resets_at: ago(-1) } })), 'fresh');
+  assert.equal(cls(ui.statusLine(sec(59), { orchestrator: 'deaf' })), 'fresh');
   assert.equal(text(ui.statusLine(undefined, { link: 'offline' })), '');
   assert.equal(text(ui.githubLine(checks)), 'GitHub 4 min');
   assert.match(ui.githubLine(checks), /<svg class="gh-mark"[^>]*aria-label="GitHub"/);
@@ -3216,12 +3215,10 @@ test('the pause line stepper, both tools’ ticks, banners and status slots foll
   const degradedPaused = ui.sidebar({ pause, sites: [], hub: { tone: 'wait', word: 'degraded', detail: 'x' } });
   assert.match(degradedPaused, /it-orange"><span class="it-i it-dot" aria-hidden="true"><\/span><span class="it-w">degraded/);
   assert.doesNotMatch(degradedPaused, PAUSED);
-  assert.match(ui.statusLine(ago(0), { pause }), new RegExp(`^<span class="fresh" title="Paused until ${until}\\. Updated [^"]*">now</span>$`));
-  assert.doesNotMatch(ui.statusLine(null, { pause: gateOf(91, keep) }), /paused/i);
 });
 
-// docs/adr/2026-12-05-0730-the-pause-banner-is-red-for-work-paused-and-orange-for-reducing.md
-test("the pause banner's icon and tint are red while work is paused or going, and orange while parallel tasks reduce", () => {
+// [The usage limit pauses the orchestrator, and the buffer pauses only the agents](../docs/adr/2026-12-25-1145-the-usage-limit-pauses-the-orchestrator-and-the-buffer-only-the-agents.md)
+test("the pause banner's icon and tint are grey while work is paused, red while going, and orange while parallel tasks reduce", () => {
   const css = fs.readFileSync(new URL('./public/hub.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
   const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selectors, body]) => ({ selectors: selectors.split(/,(?![^()]*\))/).map((x) => x.trim()), body }));
   // The colour tokens a banner of these classes takes, from the last rule that names each of its box and its icon.
@@ -3238,17 +3235,19 @@ test("the pause banner's icon and tint are red while work is paused or going, an
   };
   const red = { box: ['danger'], icon: ['danger'] };
   const orange = { box: ['notice'], icon: ['notice'] };
+  const grey = { box: ['quiet'], icon: ['quiet'] };
   const later = new Date(NOW + 3600_000).toISOString();
   const gate = (used, more) => usageGate({ claude: { five_hour: { used_percentage: used, resets_at: later, state: 'live' } }, now: NOW, ...more });
   const draw = (pause) => plain(tones(context.HubUI.pauseBanner(pause)));
-  assert.deepEqual(draw(gate(91)), red, 'work paused by usage');
-  assert.deepEqual(draw(usageGate({ hubPause: later, now: NOW })), red, 'work paused by hand');
+  assert.deepEqual(draw(gate(91)), grey, 'work paused by usage');
+  assert.deepEqual(draw(gate(100)), grey, 'at the limit');
+  assert.deepEqual(draw(usageGate({ hubPause: later, now: NOW })), grey, 'work paused by hand');
   assert.deepEqual(draw(gate(84)), orange, 'reducing parallel tasks');
   assert.deepEqual(draw(gate(91, { keepGoing: { window: 'five_hour', until: later } })), red, 'going, as before');
 });
 
 // docs/adr/2026-11-05-1849-pause-board-and-pause-hub-pause-new-work-by-hand.md
-test("Pause hub reads paused on the Hub row and a board's header, with Resume on its banner, and not on a board's row", () => {
+test("Pause hub reads paused on the Hub row, with Resume on its banner, and not on a board's row", () => {
   const resets_at = new Date(NOW + 3600_000).toISOString();
   const until = ui.usageClock(resets_at);
   const pause = usageGate({ hubPause: resets_at, now: NOW });
@@ -3260,11 +3259,10 @@ test("Pause hub reads paused on the Hub row and a board's header, with Resume on
   const sites = [{ route: 'a', title: 'A', board: true, icon: '', sub: working }, { route: 'b', title: 'B', board: true, icon: '', sub: working }];
   const hubPaused = ui.sidebar({ pause, sites, hub: { tone: 'ok', word: 'healthy', detail: 'up' } });
   assert.deepEqual([[...hubPaused.matchAll(PAUSED)].length, [...hubPaused.matchAll(/>working</g)].length], [1, 2], 'the Hub row alone');
-  assert.equal(ui.statusLine(null, { pause }), `<span class="fresh" title="Paused until ${until}"></span>`);
 });
 
 // docs/adr/2026-11-06-0106-a-busy-mac-holds-new-work.md
-test('a busy host reads busy on the Hub row and the logo dot, not on a board or the header, a pause first, and Health has a Machine row', () => {
+test('a busy host reads busy on the Hub row and the logo dot, not on a board, a pause first, and Health has a Machine row', () => {
   const machine = { state: 'busy', busy: true, reason: 'memory pressure critical', since: new Date(NOW - 42 * 60_000).toISOString() };
   const working = { status: { shape: 'pulse', colour: 'orange', word: 'working', since: ago(5 / 60) }, stale: false, chips: [{ lane: 'todo', text: '3 todo' }] };
   const sites = [{ route: 'a', title: 'A', board: true, icon: '', sub: working }, { route: 'p', title: 'P', board: false, icon: '', sub: null }];
@@ -3285,10 +3283,6 @@ test('a busy host reads busy on the Hub row and the logo dot, not on a board or 
   const calm = ui.sidebar({ pause: { state: 'normal', machine: { state: 'normal', reason: null } }, sites, hub: { tone: 'ok', word: 'healthy', detail: 'up' } });
   assert.doesNotMatch(calm, />busy</);
   assert.match(calm, />working \(5m\)</);
-  assert.equal(text(ui.statusLine(ago(0), { pause: { state: 'normal', machine } })), 'now', 'the header keeps reading the age');
-  assert.doesNotMatch(ui.statusLine(ago(0), { pause: { state: 'normal', machine } }), /hold|busy/, 'and does not change colour');
-  assert.equal(ui.statusLine(null, { pause: { state: 'normal', machine } }), '');
-  assert.equal(text(ui.statusLine(ago(0), { pause: { state: 'normal', machine: { state: 'normal', reason: null } } })), 'now');
   const row = context.HubUI.machineRow(machine);
   assert.equal(text(row), 'Machine busy · memory pressure critical (42m)');
   assert.match(row, /<span class="st wait">busy<\/span>/);
@@ -3296,12 +3290,10 @@ test('a busy host reads busy on the Hub row and the logo dot, not on a board or 
   assert.match(context.HubUI.machineRow({ state: 'normal', reason: null }), /<span class="st ok">normal<\/span>/);
 });
 
-test('a Forever Pause hub reads until you resume on the banner, the Hub row and the header', () => {
+test('a Forever Pause hub reads until you resume on the banner and the Hub row', () => {
   const pause = usageGate({ hubPause: 'forever', now: NOW });
   assert.equal(text(context.HubUI.pauseBanner(pause)), 'Work paused: you paused the hub until you resume. Resume');
-  assert.match(text(ui.sidebar({ pause, sites: [], hub: { tone: 'ok', word: 'healthy', detail: 'up' } })), /paused until you resume/);
-  assert.equal(ui.statusLine(null, { pause }), '<span class="fresh" title="Paused until you resume"></span>');
-});
+  assert.match(text(ui.sidebar({ pause, sites: [], hub: { tone: 'ok', word: 'healthy', detail: 'up' } })), /paused until you resume/);});
 
 // docs/adr/2026-11-06-0800-the-update-row-shows-only-new-version-and-reload.md
 test('the update row reads the new version, or New version when none is known, with Reload only, shows nothing otherwise, and spins while reloading', () => {
@@ -4095,10 +4087,9 @@ test('a fault line with an error draws as a closed section: its title shows, the
   assert.doesNotMatch(ui.threadMessages([{ ts: ago(1), who: 'claude', kind: 'hub', line: 'exited-twice', mark: 'Fault', fault: true, text: 'x' }]), /<details/);
 });
 
-test('the header time stays plain while usage is paused, and the hub pause banner with Keep going is the one the board shows', () => {
+test('the hub pause banner with Keep going is the one the board shows', () => {
   const resets_at = new Date(NOW + 3600_000).toISOString();
   const pause = usageGate({ claude: { five_hour: { used_percentage: 95, resets_at, state: 'live' } }, now: NOW });
-  assert.equal(/class="fresh"/.test(ui.statusLine(null, { pause })), true);
   assert.match(context.HubUI.pauseBanner(pause), /action="\/_hub\/settings\/keep-going"><button class="btn quiet" name="value" value="on">Keep going/);
 });
 

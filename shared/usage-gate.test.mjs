@@ -25,8 +25,31 @@ function fixture(t) {
   return { home, dir, write, settings };
 }
 
-test('the line defaults to 90, includes equality, checks the five-hour window first and Off never pauses either tool', () => {
-  assert.deepEqual(gate(), { pause_at: 90, state: 'paused', manual: null, window: 'five_hour', used: 90, resets_at: until, near: null, codex: { past: false, window: null, used: null, resets_at: null }, machine: { state: 'normal', reason: null }, paused: true, week: null, banner: { kind: 'paused', until, text: 'Work paused: Claude’s 5‑hour usage is at 90%. Resumes at {until}.' } });
+// [The usage limit pauses the orchestrator, and the buffer pauses only the agents](../docs/adr/2026-12-25-1145-the-usage-limit-pauses-the-orchestrator-and-the-buffer-only-the-agents.md)
+test('the limit is a live window at 100%, until the last such window resets, whatever the line or Pause hub say', () => {
+  const limit = (claude, extra = {}) => gate({ claude, ...extra }).limit_resets_at;
+  assert.deepEqual([limit(reading(99, 99)), limit(reading(100, 40)), limit(reading(40, 100)), limit(reading(100, 100))], [null, until, week, week]);
+  for (const extra of [{ pauseAt: 100 }, { hubPause: FOREVER }]) assert.equal(limit(reading(100, 40), extra), until);
+  assert.equal(limit(reading(100, 40), { now: Date.parse(until) }), null, 'the reset ends it');
+  assert.equal(limit({ five_hour: win(100, until, 'stale') }), null);
+  assert.equal(limit(null), null);
+});
+
+test("a window Claude goes on past on extra usage is no limit, by the last run's word in it, else by Keep going for it", () => {
+  const limit = (five, seven, extra = {}) => gate({ claude: { five_hour: five, seven_day: seven }, ...extra }).limit_resets_at;
+  const said = (w, on) => ({ ...w, extra_usage: { on, at: until } });
+  const [five, seven, calm] = [win(100), win(100, week), win(40, week)];
+  const keepGoing = { window: 'five_hour', until };
+  assert.deepEqual([limit(said(five, true), calm), limit(said(five, false), calm)], [null, until]);
+  assert.deepEqual([limit(said(five, true), seven), limit(five, said(seven, true))], [week, until], 'each window by itself');
+  assert.equal(limit(five, calm, { keepGoing }), null, 'no run said, so Keep going does');
+  assert.equal(limit(said(five, false), calm, { keepGoing }), until, 'a run refused extra usage, whatever Keep going says');
+  assert.equal(limit(five, calm, { keepGoing: { ...keepGoing, near: true } }), until, 'one near the line lifts only the halved cap');
+  assert.equal(limit(five, seven, { keepGoing }), week, 'it covers its own window only');
+});
+
+test('the line defaults to 90, includes equality,checks the five-hour window first and Off never pauses either tool', () => {
+  assert.deepEqual(gate(), { pause_at: 90, state: 'paused', manual: null, window: 'five_hour', used: 90, resets_at: until, limit_resets_at: null, near: null, codex: { past: false, window: null, used: null, resets_at: null }, machine: { state: 'normal', reason: null }, paused: true, week: null, banner: { kind: 'paused', until, text: 'Work paused: Claude’s 5‑hour usage is at 90%. Resumes at {until}.' } });
   assert.equal(gate({ claude: reading(89, 89) }).state, 'normal');
   assert.equal(gate({ claude: reading(99, 99) }).window, 'five_hour');
   assert.equal(gate({ claude: reading(40, 95) }).window, 'seven_day');
@@ -100,7 +123,7 @@ test("Keep going near the line restores the full cap until the window's reset, a
 test('Pause hub pauses all new work until its end, over the usage pause and Keep going', () => {
   const later = new Date(now + 7200_000).toISOString();
   const calm = { claude: reading(20, 20) };
-  assert.deepEqual(gate({ ...calm, hubPause: later }), { pause_at: 90, state: 'paused', manual: 'hub', window: null, used: null, resets_at: later, near: null, codex: { past: false, window: null, used: null, resets_at: null }, machine: { state: 'normal', reason: null }, paused: true, week: null, banner: { kind: 'manual', until: later, text: 'Work paused: you paused the hub. Resumes at {until}.' } });
+  assert.deepEqual(gate({ ...calm, hubPause: later }), { pause_at: 90, state: 'paused', manual: 'hub', window: null, used: null, resets_at: later, limit_resets_at: null, near: null, codex: { past: false, window: null, used: null, resets_at: null }, machine: { state: 'normal', reason: null }, paused: true, week: null, banner: { kind: 'manual', until: later, text: 'Work paused: you paused the hub. Resumes at {until}.' } });
   assert.equal(gate({ hubPause: later }).manual, 'hub', 'over the usage pause');
   assert.equal(gate({ hubPause: later, keepGoing: { window: 'five_hour', until } }).state, 'paused', 'Keep going lifts only the usage pause');
   for (const ended of [new Date(now).toISOString(), 'bad', null]) assert.equal(gate({ ...calm, hubPause: ended }).state, 'normal');

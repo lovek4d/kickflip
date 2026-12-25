@@ -52,6 +52,9 @@ test('an asleep session shows its command greyed with no button, since only a wa
   assert.match(asleep, /class="join-cmd asleep"/);
   assert.doesNotMatch(asleep, /<button[^>]*class="join-(wake|copy)"/);
   assert.match(text(asleep), /^Asleep To join.* The hub starts it when something waits on it\./);
+  const paused = ui.joinSheet(STOPPED, 'paused', { limitResets: new Date().toISOString() });
+  assert.match(paused, /class="join-cmd asleep"/, 'at the usage limit a stopped session has no command to run either');
+  assert.doesNotMatch(paused, /data-join-copy/);
   const starting = ui.joinSheet(BG, 'starting');
   assert.match(starting, /<button[^>]*aria-busy="true"[^>]*disabled[^>]*><\/button>/);
   assert.match(starting, /aria-label="Starting"/);
@@ -128,7 +131,7 @@ test("the board menu's Orchestrator row carries its state as a coloured dot and 
   assert.match(row('starting'), /it-orange[\s\S]*Starting/);
   assert.match(row('down'), /it-red[\s\S]*Not answering/);
   assert.match(row('deaf'), /it-red[\s\S]*Not listening/);
-  assert.deepEqual(plain(Object.keys(ui.JOIN_STATES).sort()), ['asleep', 'awake', 'deaf', 'down', 'starting', 'waking', 'working']);
+  assert.deepEqual(plain(Object.keys(ui.JOIN_STATES).sort()), ['asleep', 'awake', 'deaf', 'down', 'paused', 'starting', 'waking', 'working']);
 });
 
 test("a header with a title menu draws the title as the menu's button, its text still the title", () => {

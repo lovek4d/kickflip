@@ -37,6 +37,7 @@ import { failedRead, sureRead } from '../shared/sure-read.mjs';
 import { cursorAt, cursorPast, logParts, unseen } from '../shared/retention.mjs';
 import { boardAudit } from '../shared/audit.mjs';
 import { recordManifest } from '../shared/setting-audit.mjs';
+import { readUsageGate } from '../shared/usage-gate.mjs';
 
 const SKILL_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // Paths under $HOME are read on each call, so a process that changes HOME (the in-process CLI tests) sees its own.
@@ -339,10 +340,12 @@ export function cantStart(board, wakes = readJSON(resumeStateFile(), {})) {
 // has started its orchestrator for a wait and still waits for it to listen (resume-state.json started_at, with no error
 // or lost_at yet); 'asleep', its owner session isn't running and the hub starts one when a wait needs it
 // (hub/sessions.mjs checkSessions): a folder is recorded, with or without a session (a New board's before its first
-// start), and no start of this outage has failed or gone unanswered; else 'deaf', as a start that failed or never came back reads. running is live.mjs
+// start), and no start of this outage has failed or gone unanswered, or its session runs with no watcher since its turn
+// ended on Claude's usage limit (atLimit now, or resume-state.json limited until its restart), whose reset does the same;
+// else 'deaf', as a start that failed or never came back reads. running is live.mjs
 // liveSessions' Map and wakes resume-state.json, passed when checking several boards. A null running, ps giving no
 // answer, reads a board with no watcher as asleep. ps names the watcher's command (watcherRunning).
-export function listenState(board, { now = Date.now(), running = liveSessions(), wakes = readJSON(resumeStateFile(), {}), ps: ask = ps, records = sessionRecords } = {}) {
+export function listenState(board, { now = Date.now(), running = liveSessions(), wakes = readJSON(resumeStateFile(), {}), ps: ask = ps, records = sessionRecords, atLimit = usageLimited } = {}) {
   if (isListening(board, { now, running, ps: ask, records })) return 'listening';
   const session = board.owner?.session;
   const wake = routeRecord(wakes, board.route);
@@ -350,8 +353,9 @@ export function listenState(board, { now = Date.now(), running = liveSessions(),
   if (!session) return 'asleep';
   if (running?.has(session) && !fs.existsSync(path.join(board.dir, 'data', 'watcher.json'))) return 'starting';
   if (wake?.started_at) return 'starting';
-  return running?.has(session) ? 'deaf' : 'asleep';
+  return running?.has(session) && !wake?.limited && !atLimit() ? 'deaf' : 'asleep';
 }
+const usageLimited = () => Boolean(readUsageGate().limit_resets_at);
 
 // Whether the board's owner session is working now: its record (records(), live.mjs sessionRecords) says busy. An owner's
 // unanswered message reads thinking only while this holds, and waiting while the session is idle
@@ -448,14 +452,15 @@ export function oldestUnheard(board) {
 // listens again: ~/.claude/kickflip/deaf-state.json {<route>: {at, since}}. An asleep or waking board waits for the
 // hub's wake or restart, which resume-state.json records. The hub runs it after each GitHub check. wakes is
 // resume-state.json's records. → the routes whose outage it recorded
-export function checkListening({ manifest, now = new Date(), running = liveSessions(), wakes = readJSON(resumeStateFile(), {}) } = {}) {
+/** @param {{manifest: any, now?: Date, running?: Map<string, any> | null, wakes?: any, atLimit?: () => boolean}} read */
+export function checkListening({ manifest, now = new Date(), running = liveSessions(), wakes = readJSON(resumeStateFile(), {}), atLimit = usageLimited }) {
   // With ps giving no answer, no board's listen state is known, so the check waits for the next.
   if (!running) return [];
   const state = Object.assign(Object.create(null), readState(deafStateFile(), {}));
   const deaf = [];
   let dirty = false;
   for (const board of listBoards(manifest)) {
-    const listen = listenState(board, { now: now.getTime(), running, wakes });
+    const listen = listenState(board, { now: now.getTime(), running, wakes, atLimit });
     if (listen === 'listening') {
       if (routeRecord(state, board.route)) { delete state[board.route]; dirty = true; }
       continue;
@@ -463,7 +468,7 @@ export function checkListening({ manifest, now = new Date(), running = liveSessi
     // An outage whose start didn't come back is resume-state.json's (sessions.mjs checkSessions).
     if (listen === 'asleep' || listen === 'starting' || routeRecord(wakes, board.route)?.lost_at || routeRecord(state, board.route)) continue;
     const since = oldestUnheard(board);
-    if (!since || now - Date.parse(since) < DEAF_AFTER) continue;
+    if (!since || now.getTime() - Date.parse(since) < DEAF_AFTER) continue;
     state[board.route] = { at: now.toISOString(), since };
     dirty = true;
     deaf.push(board.route);

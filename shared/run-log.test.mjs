@@ -186,6 +186,7 @@ test('runLimit reads a rejected window as the stop, unless the run kept going on
   assert.equal(runLimit(write('overage.log', [limitEvent({ overageStatus: 'allowed', isUsingOverage: true, overageInUse: true })]), now), null);
   assert.equal(runLimit(write('overage-in-use.log', [limitEvent({ overageInUse: true })]), now), null);
   assert.equal(runLimit(write('overage-using.log', [limitEvent({ isUsingOverage: true })]), now), null);
+  assert.equal(runLimit(write('overage-spent.log', [limitEvent({ overageStatus: 'rejected', overageInUse: true })]), now), reset, 'extra usage in use but spent refuses the run');
   assert.equal(runLimit(write('success.log', [limitEvent(), assistant('t1', [{ type: 'text', text: 'Handed back.' }]), result()]), now), null, 'a run that ended well after the event finished');
   assert.equal(runLimit(write('past.log', [limitEvent()]), Date.parse(reset)), null);
 });

@@ -26,9 +26,9 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { joinName, routeRecord, validRoute } from './routes.mjs';
 import { withFileLock } from './locks.mjs';
-import { cursorPast, unseen } from '../shared/retention.mjs';
-import { resumeStateFile, cantStart, carryCursor, claimStart, markStart, isListening, listBoards, listenState, sessionBusy, readManifest, readJSON, readState, samePath, saveJSON, watchedCursors, watchedParts, watcherCursor, withManifestLock, writeManifest } from './boards.mjs';
-import { readUsageGate, heldUsageEvent } from '../shared/usage-gate.mjs';
+import { cursorPast } from '../shared/retention.mjs';
+import { resumeStateFile, cantStart, carryCursor, claimStart, markStart, isListening, listBoards, listenState, sessionBusy, readManifest, readJSON, readState, samePath, saveJSON, watchedCursors, withManifestLock, writeManifest } from './boards.mjs';
+import { readUsageGate } from '../shared/usage-gate.mjs';
 import { liveSessions, sessionRecords, processStarts, verifiedProcess } from './live.mjs';
 import { readOrchestratorModel } from '../shared/hub-settings.mjs';
 import { BG_SETTINGS } from '../board/agents.mjs';
@@ -52,7 +52,7 @@ export const RESTART_AFTER = 2 * 60_000;
 const NOT_LISTENING = 'not listening';
 export class SessionError extends Error {
   // reason: 'none' (no session or folder recorded), 'live' (the session runs), 'unknown' (ps gave no answer, so whether
-  // the session runs is unknown), 'held' (a logged-out Claude or a pause holds its start), 'failed' (claude refused)
+  // the session runs is unknown), 'held' (a logged-out Claude or the usage limit holds its start), 'failed' (claude refused)
   constructor(message, reason) { super(message); this.reason = reason; }
 }
 
@@ -83,11 +83,12 @@ export function joinOf(board, sessions = liveSessions()) {
 // What a board's server adds to its built board of its orchestrator, each read now: withHub's hub (board/with-hub.mjs)
 // and join. board is null for one the hub doesn't list, which nothing hears.
 export function orchestratorNow(board) {
-  if (!board) return { listen: 'deaf', busy: true, held: false, lastTurn: null, join: null };
+  if (!board) return { listen: 'deaf', busy: true, held: false, limitResets: null, lastTurn: null, join: null };
   const running = liveSessions();
-  const listen = listenState(board, { running });
+  const limitResets = readUsageGate().limit_resets_at;
   const { repo, session } = board.owner ?? {};
-  return { listen, busy: sessionBusy(board), held: wakeHeld(board, listen), lastTurn: repo ? transcriptWrite(repo, session) : null, join: joinOf(board, running) };
+  return { listen: listenState(board, { running, atLimit: () => Boolean(limitResets) }), busy: sessionBusy(board), held: isLoggedOut(board, loggedOutRoutes()), limitResets,
+    lastTurn: repo ? transcriptWrite(repo, session) : null, join: joinOf(board, running) };
 }
 
 // Runs claude with argv in cwd. → {status, stdout, stderr}. A process `claude --bg` leaves behind can hold our pipes
@@ -398,7 +399,7 @@ export function clearOutage(route) {
 const landedSince = (mark, cursors) => Boolean(mark && cursors && Object.entries(cursors).some(([f, c]) => cursorPast(c, routeRecord(mark, f))));
 
 // One board's next start step while it isn't listening. entry is its resume-state.json record {down_since, mark?,
-// deaf_since?, deaf_mark?, started_at?, restarted?, error?, lost_at?}, kept while the board isn't listening; mark is
+// deaf_since?, deaf_mark?, started_at?, restarted?, error?, lost_at?, limited?}, kept while the board isn't listening; mark is
 // the watched logs' cursors (boards.mjs watchedCursors) when its session was first seen not running, deaf_since when it
 // was first seen running and not listening (kept after it stops while a start waits to come back) and deaf_mark the
 // cursors then, and restarted marks a start that first stopped a deaf session. counts: the watched logs' cursors now.
@@ -440,27 +441,22 @@ export async function orchestratorStep(entry, { listening, live, waiting, counts
   return { action: 'start', deaf: false, entry: { ...e, started_at: at } };
 }
 
-// Whether a pause (gate, usage-gate.mjs readUsageGate) holds board's start: it does unless a line its session hasn't
-// heard is one a pause doesn't hold (usage-gate.mjs heldUsageEvent), such as the owner's message.
-function pauseHoldsStart(board, gate) {
-  if (gate.state !== 'paused') return false;
-  const heard = watcherCursor(board);
-  return Object.entries(watchedParts(board)).flatMap(([file, parts]) => unseen(parts, routeRecord(heard, file))).every(heldUsageEvent);
-}
 export const isLoggedOut = (board, loggedOut) => loggedOut.has(board.route) || loggedOut.has('login');
 
-// docs/adr/2026-12-22-1130-waking-up-is-the-phase-before-thinking.md
-// Whether something keeps board's orchestrator from waking for a wait: its Claude is logged out, or it is asleep
-// (listen, boards.mjs listenState) and a pause holds its start. checkSessions starts by the same two rules.
-export const wakeHeld = (board, listen, { loggedOut = loggedOutRoutes(), gateOf = readUsageGate } = {}) =>
-  isLoggedOut(board, loggedOut) || (listen === 'asleep' && pauseHoldsStart(board, gateOf()));
 // [A bell pushes one summary each time its task goes idle](../docs/adr/2026-12-23-1015-a-bell-pushes-one-summary-each-time-its-task-goes-idle.md)
-// Whether board's orchestrator is out of usage or down, so it can't write a bell's summary: Claude's usage is past the
-// pause line, it is logged out, or the hub can't start it. Pause hub holds builds, not its words, and one
+// Whether board's orchestrator is out of usage or down, so it can't write a bell's summary: Claude's usage limit is
+// reached, it is logged out, or the hub can't start it. A pause holds builds, not its words, and one
 // that is only asleep, starting or busy writes once it can.
-/** @param {any} board @param {{loggedOut?: Set<string>, gate?: {state: string, manual: string | null}, wakes?: any}} [read] */
+/** @param {any} board @param {{loggedOut?: Set<string>, gate?: {limit_resets_at: string | null}, wakes?: any}} [read] */
 export function orchestratorOut(board, { loggedOut = loggedOutRoutes(), gate = readUsageGate(), wakes } = {}) {
-  return cantStart(board, wakes) || isLoggedOut(board, loggedOut) || (gate.state === 'paused' && !gate.manual);
+  return cantStart(board, wakes) || isLoggedOut(board, loggedOut) || Boolean(gate.limit_resets_at);
+}
+
+// An outage's record without a start that hasn't come back yet, which the usage limit cut off: the reset makes it again.
+function withoutStart(entry) {
+  if (!entry?.started_at || entry.error || entry.lost_at) return entry;
+  const { started_at: _, restarted: __, ...rest } = entry;
+  return rest;
 }
 
 // docs/adr/2026-12-09-0300-one-flow-starts-an-orchestrator-when-a-wait-needs-one.md
@@ -468,7 +464,10 @@ export function orchestratorOut(board, { loggedOut = loggedOutRoutes(), gate = r
 // {<route>: entry}. A listening board whose session idled past CACHE_TTL with nothing holding it (idleStopDue) has its
 // session stopped (stop(board)). A board none listens on takes orchestratorStep: start(route, {mark, deaf}) is
 // startOrchestrator, and held(board, record) says what holds a deaf session's stop (auto-restarts.mjs restartHeld).
-// While its usage is paused, a board starts only for a line the pause doesn't hold (pauseHoldsStart).
+// [The usage limit pauses the orchestrator, and the buffer pauses only the agents](../docs/adr/2026-12-25-1145-the-usage-limit-pauses-the-orchestrator-and-the-buffer-only-the-agents.md):
+// a pause at the line or by hand changes nothing here. At the usage limit (gateOf's limit_resets_at) nothing starts, a
+// start under way is taken back, and each outage is marked limited, so its board reads no fault (boards.mjs
+// listenState) and, after the reset, held doesn't hold its restart: its turns failed, so its session runs nothing.
 // Each start of a deaf session and whether it brought the board back go to auto-restarts.jsonl. loggedOut:
 // the open logged-out episodes' keys (claude-login.mjs loggedOutRoutes); a board among them, or under 'login', starts nothing.
 // → {started: [route], restarted: [route], stopped: [route], lost: [route whose start didn't come back], failed: [message]}
@@ -489,12 +488,14 @@ export async function checkSessions({
   if (!running) return out;
   const state = readState(resumeStateFile(), {});
   const next = Object.create(null);
+  const atLimit = Boolean(gateOf().limit_resets_at);
   for (const board of listBoards(manifest)) {
     const rec = sessionOf(manifest, board.route);
     const record = rec ? running.get(rec.session) : undefined;
     const isLive = Boolean(record);
     const heard = listening(board, running);
-    const was = routeRecord(state, board.route);
+    const stored = routeRecord(state, board.route);
+    const was = atLimit && !heard ? withoutStart(stored) : stored;
     const open = waits(board);
     const waiting = open.some(needsOrchestrator);
     const inputs = { listening: heard, live: isLive, waiting, downSince: was?.down_since ?? null, startedAt: was?.started_at ?? null };
@@ -515,20 +516,21 @@ export async function checkSessions({
     let { action, entry, deaf, landed } = await orchestratorStep(was, {
       listening: heard, live: isLive, waiting, counts: heard ? null : watchedCursors(board), idle: record?.status === 'idle', now: now.getTime(),
       held: async () => {
-        const why = gateOf().state === 'paused' ? 'its usage is paused' : await held(board, record);
+        const why = was?.limited ? null : await held(board, record);
         if (why) logged('session-restart', 'held', `Its session isn't listening, but ${why}.`, { once: true });
         return Boolean(why);
       },
     });
-    if (action === 'start' && !deaf && pauseHoldsStart(board, gateOf())) { action = 'none'; delete entry.started_at; }
-    // A logged-out board starts nothing: each start's prompt would fail and queue up for the session to replay at once
-    // after the login. The new login ends its outage (logged-out.mjs checkLoggedOut), so one start follows.
-    if (action === 'start' && isLoggedOut(board, loggedOut)) {
+    // A board logged out or at the usage limit starts nothing: each start's prompt would fail and queue up for the
+    // session to replay at once afterwards. A new login ends its outage (logged-out.mjs checkLoggedOut) and a reset lets
+    // the next check go on, so one start follows either.
+    const holds = isLoggedOut(board, loggedOut) ? 'Claude is logged out; the next login starts it.' : atLimit ? "Claude's usage limit is reached; the reset starts it." : null;
+    if (action === 'start' && holds) {
       action = 'none';
-      delete entry.started_at;
-      delete entry.restarted;
-      logged(deaf ? 'session-restart' : 'session-start', 'held', "Claude is logged out; the next login starts it.", { once: true });
+      entry = withoutStart(entry);
+      logged(deaf ? 'session-restart' : 'session-start', 'held', holds, { once: true });
     }
+    if (atLimit && entry && !entry.error && !entry.lost_at) entry = { ...entry, limited: true };
     if (action === 'start') {
       const why = !deaf ? 'A wait needed the orchestrator while none listened.'
         : landed ? 'An event landed while its session sat idle without listening.'

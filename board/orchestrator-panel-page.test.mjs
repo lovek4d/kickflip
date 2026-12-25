@@ -50,7 +50,14 @@ function mount() {
     win.after = { join: null, orchestrator: 'waking', wakingSince: new Date().toISOString(), items: [{ ...card, working: false }] };
     changed({});
   };
-  win.BoardView.create(root, '/shop', { signal: (fn) => { changed = fn; return () => {}; }, streaming: () => true, context: () => ({ window: 84, tone: 'notice', at: new Date().toISOString() }) }).mount();
+  // [The usage limit pauses the orchestrator, and the buffer pauses only the agents](../docs/adr/2026-12-25-1145-the-usage-limit-pauses-the-orchestrator-and-the-buffer-only-the-agents.md)
+  // The board at Claude's usage limit, whose session still runs, under the hub's pause banner.
+  win.limit = (until) => {
+    win.after = { join: { command: 'claude attach 8b2d4e61', running: true }, orchestrator: 'paused', limitResets: until, items: [{ ...card, working: false }] };
+    win.pause = { paused: true, banner: { kind: 'paused', until, text: 'Work paused: Claude’s 5‑hour usage is at 100%. Resumes at {until}.' } };
+    changed({});
+  };
+  win.BoardView.create(root, '/shop', { signal: (fn) => { changed = fn; return () => {}; }, streaming: () => true, pause: () => win.pause, context: () => ({ window: 84, tone: 'notice', at: new Date().toISOString() }) }).mount();
 }
 
 /** @type {http.Server} */
@@ -102,7 +109,7 @@ function look(selector) {
 }
 
 for (const [width, height, scheme] of /** @type {[number, number, string][]} */ ([[390, 844, 'light'], [390, 844, 'dark'], [1280, 900, 'light'], [1280, 900, 'dark']])) {
-  test(`at ${width}px ${scheme} the board menu's Orchestrator row opens a panel that holds its state, joining it and a red Exit, says a failed exit's reason in itself, and reads Asleep, then Waking up`, { skip: !chromeInstalled }, async () => {
+  test(`at ${width}px ${scheme} the board menu's Orchestrator row opens a panel that holds its state, joining it and a red Exit, says a failed exit's reason in itself, and reads Asleep, then Waking up, then Paused at the usage limit`, { skip: !chromeInstalled }, async () => {
     const tab = await openTab(chrome.port);
     try {
       const ev = async (expression) => {
@@ -184,6 +191,19 @@ for (const [width, height, scheme] of /** @type {[number, number, string][]} */ 
       await press('#boardMenuOpen');
       assert.match((await at('#boardMenu [data-join-open]')).words[0], /^Orchestrator Waking up/);
       await shot('menu-waking');
+
+      const until = new Date(Date.now() + 3600_000).toISOString();
+      await ev(`window.limit(${JSON.stringify(until)})`);
+      assert.ok(await seen(`document.querySelector('#boardMenu [data-join-open]').innerText.includes('Paused')`), 'the limit pauses it');
+      assert.deepEqual((await at('#boardMenu [data-join-open]')).words, ['Orchestrator Paused'], 'the menu gives no time');
+      await shot('menu-limit');
+      await press('[data-join-open]');
+      const clock = await ev(`BoardUI.usageClock(${JSON.stringify(until)})`);
+      const limit = await at('#joinSheet h2, #joinBody .join-state, #joinBody .join-state + p');
+      assert.deepEqual(limit, { words: ['Orchestrator', `Paused · resets ${clock}`, `Claude’s usage limit is reached, so it can’t answer until ${clock}. What waits on it waits until then, your messages too.`], hidden: [], sideways: 0 });
+      assert.equal(await ev(`document.querySelector('#joinBody .orch-ctx').getBoundingClientRect().top >= document.querySelector('#joinBody .join-state + p').getBoundingClientRect().bottom`), true, 'the context line is clear of the words above it');
+      assert.equal(await ev(`getComputedStyle(document.querySelector('#pauseBanner svg')).color === getComputedStyle(document.querySelector('#joinBody .muted')).color`), true, 'the banner is grey');
+      await shot('limit');
     } finally { await tab.close(); }
   });
 }

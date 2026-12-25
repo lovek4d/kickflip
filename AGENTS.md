@@ -11,7 +11,7 @@ When several statuses compete for one mark (a dot, a badge, a line's colour, a r
 - blue: info for the owner to read or see (updates, review, planners, a card blocked by the owner or by a task, its block and unblock lines).
 - green: done and well.
 - purple: merged, past done.
-- grey: idle and paused, and an integration that is off or still checking.
+- grey: idle and paused, the "Work paused" banner and an orchestrator at the usage limit included, and an integration that is off or still checking.
 
 A button that stops something is red, such as the Orchestrator panel's Exit.
 

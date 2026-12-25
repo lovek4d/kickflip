@@ -12,7 +12,7 @@ Any flags after the route pass on to the command. The route may be the site's na
 
 ## Attach
 
-In the owner's terminal, `kickflip attach <board>` opens that board's own orchestrator, by route or title. With none running it prints "Waking up…", counts the seconds, starts one and attaches to it. Ctrl-C there leaves the start going. When none can start, as when Claude is logged out, usage or the hub is paused, or the start fails, it says which and exits with an error. With no board it lists them ([kickflip attach opens any board's orchestrator, and no board is the hub board](adr/2026-12-25-0601-kickflip-attach-opens-any-boards-orchestrator-and-no-board-is-the-hub-board.md)).
+In the owner's terminal, `kickflip attach <board>` opens that board's own orchestrator, by route or title. With none running it prints "Waking up…", counts the seconds, starts one and attaches to it. Ctrl-C there leaves the start going. When none can start, as when Claude is logged out or at its usage limit, or the start fails, it says which and exits with an error. With no board it lists them ([kickflip attach opens any board's orchestrator, and no board is the hub board](adr/2026-12-25-0601-kickflip-attach-opens-any-boards-orchestrator-and-no-board-is-the-hub-board.md)).
 
 ## Boards in any session
 

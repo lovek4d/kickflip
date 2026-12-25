@@ -26,7 +26,8 @@
   // kept, not a live one: flat grey with its pulse stilled and no duration.
   const siteLine = ({ status, stale, chips }, now) => {
     const lanes = chips === null ? '' : `<span class="lcs">${chips.length ? chips.map((c) => `<span class="lc lc-${esc(c.lane)}">${esc(c.text)}</span>`).join('') : '<span>nothing open</span>'}</span>`;
-    const word = !status ? '' : stale ? iconText('dot', 'grey', status.word) : counted(`it it-${status.colour}`, status.word, status.since, iconText(status.shape, 'current', ''), now);
+    const words = status?.resets ? `${status.word} · resets ${usageClock(status.resets)}` : status?.word;
+    const word = !status ? '' : stale ? iconText('dot', 'grey', words) : counted(`it it-${status.colour}`, words, status.since, iconText(status.shape, 'current', ''), now);
     return `<span class="sb-status${stale ? ' stale' : ''}">${word}${lanes}</span>`;
   };
   // hub/home.mjs hubHealth's tones, and the paused and busy ones the Hub row reads here, in the colour priority (AGENTS.md).

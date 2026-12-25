@@ -167,7 +167,7 @@ const CEILINGS = {
   'hub/auto-restarts.test.mjs': 7,
   'hub/awake.mjs': 4,
   'hub/boards.mjs': 3,
-  'hub/boards.test.mjs': 18,
+  'hub/boards.test.mjs': 12,
   'hub/cellar-node.test.mjs': 3,
   'hub/close-board.mjs': 2,
   'hub/close-board.test.mjs': 22,

@@ -296,14 +296,18 @@ export const isoOf = (v) => {
   return Number.isFinite(new Date(ms).getTime()) ? new Date(ms).toISOString() : null;
 };
 
+// Whether a rate_limit_info says that Claude goes on past the limit on extra usage (overage): it is in use and not itself
+// refused. overageInUse stays true once the extra usage is spent too, and overageStatus then reads rejected.
+export const onExtraUsage = (info) => Boolean(info.overageInUse || info.isUsingOverage) && info.overageStatus !== 'rejected';
+
 // docs/adr/2026-12-10-1356-a-run-that-ended-well-or-ran-on-overage-isnt-a-limit-stop.md
 // When a run whose log is file stopped on the limit: the reset of the window its last rate_limit_event rejected, while
-// that reset is after now, else null. A rejection the run went on past on overage (overageInUse or isUsingOverage) isn't
+// that reset is after now, else null. A rejection the run went on past on overage (onExtraUsage) isn't
 // a stop, and neither is any rejection in a run whose last result is a clean one, as a run that handed back ends.
 // → an ISO time or null.
 export function runLimit(file, now = Date.now()) {
   const info = lastRateLimit(file)?.rate_limit_info;
-  if (info?.status !== 'rejected' || info.overageInUse || info.isUsingOverage) return null;
+  if (info?.status !== 'rejected' || onExtraUsage(info)) return null;
   const ended = lastResult(file);
   if (ended && !ended.is_error) return null;
   const rejected = Object.values(info.unifiedWindows || {}).find((w) => w?.status === 'rejected');

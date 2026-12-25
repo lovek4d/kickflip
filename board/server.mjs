@@ -674,12 +674,12 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     const generatedAt = now().toISOString();
     const cfg = await config();
     const picks = new Set(cfg.reviewer_picks || []);
-    // join: the Orchestrator panel's command (hub/sessions.mjs joinOf), in the board so the saved copy holds it.
+    // join: the Orchestrator panel's command (hub/sessions.mjs joinOf), which the saved copy holds too.
     const { self, join, listen, built } = await heardBoard();
     built.items = built.items.map((it) => (it.worktree && !existsSync(it.worktree) ? { ...it, worktree: null } : it));
     const links = self ? linksOf(self, { listen }) : null;
     return { generatedAt, title: cfg.title, reviewers: readReviewerList().map(({ id, name, slack_user, github }) => ({ id, name, slack_user, github, picked: picks.has(id) })), ...built, links, join, setup: await setupOf(here, links),
-      holdChoices: HOLD_CHOICES, orchestratorWaits: shownWaits(await readJSON(path.join(data, 'orchestrator-waits.json'), null)) };
+      holdChoices: HOLD_CHOICES, orchestratorWaits: shownWaits(await readJSON(path.join(data, 'orchestrator-waits.json'), null), built) };
   }
   // docs/adr/2026-11-04-0128-the-board-download-leaves-out-resolved-questions.md
   // The board a page reads, from /api/board or an events POST's answer: board(), leaving out the resolved questions
