@@ -6,6 +6,8 @@ What the owner sent reads sending… and waiting… with the pulsing grey dot th
 
 A card's **waiting for orchestrator** has the same dot, whoever started the wait, as the sidebar's waiting does (lovek4d/kickflip#1999; the owner: "Why is waiting on staged not given a pulsing dot?").
 
-**No dot** for not sent or waiting for the host, where nothing is moving, nor for a wait the owner didn't send on a thread or New line: another board's question, a builder's calls, the board's own lines and an outside session's messages still read waiting… in words alone.
+Every **waiting…** has it too, whoever's line it is (lovek4d/kickflip#2027; the owner: "Why does staged waiting not have a pulsing dot"): the board's own lines such as Marked as staged, a builder's calls, another board's question and an outside session's messages.
+
+**No dot** for not sent or waiting for the host, where nothing is moving. A script run's waiting waits on the owner's tap, so it stays plain.
 
 A sending tap's status line keeps its command's mark and draws no spinner: the dot is its one moving mark. This replaces the spinner of [a sending tap spins in its status line](2026-11-18-0500-a-sending-tap-spins-in-its-status-line.md).

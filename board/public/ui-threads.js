@@ -38,8 +38,7 @@
     sending: () => globalThis.BoardUI.grayPulse('sending…'),
     held: () => '<span class="held">waiting for the host</span>',
     starting: (m) => globalThis.BoardUI.wakingUp(m.ts),
-    // The dot is for what the owner sent; a builder's calls, the board's lines and others' messages wait without it.
-    waiting: (m) => (m.who === 'love' && !copied(m) ?globalThis.BoardUI.grayPulse('waiting…', m.ts) : counted('', 'waiting…', m.ts, '')),
+    waiting: (m) => globalThis.BoardUI.grayPulse('waiting…', m.ts),
     working: (m) => counted('thinking', 'thinking…', m.since),
     failed: (m) => `<span class="not-sent">not sent</span>${sendAgain(m.sendId, 'Dismiss, its text back in the box')}`,
   };

@@ -363,15 +363,15 @@
     const questions = (d.boardAsks || []).map((q) => ({ id: q.id, sent: q.sent, text: q.text, question: q }));
     return [...asks, ...made, ...added, ...questions].sort((a, b) => String(a.sent).localeCompare(String(b.sent)));
   }
-  // docs/adr/2026-11-07-0115-the-orchestrator-sorts-new-tasks-itself.md: an ask reads a grey "waiting…" (below), its
-  // dot still, until the orchestrator picks it up (the watcher's or the PostToolUse hook's working mark), then
+  // docs/adr/2026-11-07-0115-the-orchestrator-sorts-new-tasks-itself.md: an ask reads a grey "waiting…" (below)
+  // until the orchestrator picks it up (the watcher's or the PostToolUse hook's working mark), then
   // "thinking…", the owner's word, while the orchestrator triages it.
   const thinking = (since) => counted('new-thinking', 'thinking…', since);
   // docs/adr/2026-11-15-0730-a-new-task-is-triaged-in-one-command-before-it-is-investigated.md: what waits for pick-up, a
   // New task, another board's question or a routed row, reads a grey "waiting…", or "waking up" (state starting,
-  // with-hub.mjs), counting up from when it was asked. Only the owner's own (mine) waits with the pulsing dot.
-  const pickupWait = (askedAt, state, mine = true) => (state === 'starting' ? globalThis.BoardUI.wakingUp(askedAt, 'pickup-wait')
-    : mine ? globalThis.BoardUI.grayPulse('waiting…', askedAt, 'pickup-wait') : counted('pickup-wait', 'waiting…', askedAt, ''));
+  // with-hub.mjs), counting up from when it was asked, with the pulsing dot.
+  const pickupWait = (askedAt, state) => (state === 'starting' ? globalThis.BoardUI.wakingUp(askedAt, 'pickup-wait')
+    : globalThis.BoardUI.grayPulse('waiting…', askedAt, 'pickup-wait'));
   // A handed ask's source line links the card it came from, a question's the one that asked, and neither once that board
   // is gone (docs/adr/2026-11-14-2340-handoff-moves-a-ticket-to-another-board-and-leaves-a-pointer.md).
   const sourceLink = (from, lead) => (from.link ? `<a class="new-source" href="${esc(from.link)}">${lead} ${esc(from.words)}</a>` : `<span class="new-source">${lead} ${esc(from.words)}</span>`);
@@ -400,7 +400,7 @@
     // delete, as the orchestrator answers it.
     if (e.question) {
       const q = e.question;
-      const line = [sourceLink(q.from, 'Asked from'), q.state === 'working' ? thinking(q.since) : pickupWait(e.sent, q.state, false)].join(' · ');
+      const line = [sourceLink(q.from, 'Asked from'), q.state === 'working' ? thinking(q.since) : pickupWait(e.sent, q.state)].join(' · ');
       return `<div class="new-entry new-question" data-new="${esc(e.id)}">${newMsg(e.text, words, links)}<div class="new-line sub">${newTime(e.sent)} · ${line}</div></div>`;
     }
     // An ask being deleted (e.deleting, app-threads.js deletingIn) has no trash, its Delete's state after its time.

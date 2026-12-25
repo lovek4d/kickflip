@@ -863,7 +863,7 @@ test("an external session's message is styled apart from the owner's and the orc
   const msg = { ts: ago(1), who: 'external', by: 'External session · checkout fix', via: 'ask', kind: 'ask', text: 'Retry checkout', eventId: 'a1' };
   const html = ui.threadMessages([{ ...msg, state: 'waiting' }]);
   assert.match(html, /<div class="msg other"[^>]*>\s*<div class="who">External session · checkout fix<\/div>/);
-  assert.ok(html.includes(ui.counted('', 'waiting…', msg.ts, '')), 'it waits on pick-up as an ask does, with no dot: the owner did not send it');
+  assert.ok(html.includes(waitingSince(msg.ts)), 'it waits on pick-up as an ask does');
   assert.doesNotMatch(html, /msg love|msg claude|>You</);
 });
 
@@ -898,8 +898,7 @@ test("every sender's message is its name alone, the body, then a footer with its
 test("a Slack message reads waiting or thinking until its reply, which shows in the thread labelled Slack and who it answered", () => {
   const at = ago(2);
   const slack = { ts: at, who: 'love', via: 'slack', by: 'Pete', link: 'https://acme.slack.com/x', eventId: 'e2', kind: 'item-message', text: 'can you look at PR 7' };
-  // Pete's words, not the owner's, so no dot.
-  assert.ok(ui.threadMessages([{ ...slack, state: 'waiting' }]).includes(ui.counted('', 'waiting…', at, '')));
+  assert.ok(ui.threadMessages([{ ...slack, state: 'waiting' }]).includes(waitingSince(at)));
   assert.match(ui.threadMessages([{ ...slack, state: 'working', since: at }]), /thinking/);
   const replied = ui.threadMessages([{ ...slack, state: 'replied', reply: { at: ago(1), md: 'Posted the review.' } }]);
   const reply = replied.slice(replied.indexOf('reply-msg'));
@@ -4317,7 +4316,7 @@ test("a message, a tap's line, a builder's calls, a board's question and a card 
   const calls = (state) => ({ ts: sent, who: 'claude', kind: 'calls', calls: [{ text: 'a call' }], text: 'calls', verified: null, state });
   for (const line of [mine, tap, calls]) {
     assert.ok(ui.threadMessages([line('starting')]).includes(waking), line.name);
-    assert.ok(ui.threadMessages([line('waiting')]).includes(line === calls ? ui.counted('', 'waiting…', sent, '') : waitingSince(sent)), line.name);
+    assert.ok(ui.threadMessages([line('waiting')]).includes(waitingSince(sent)), line.name);
   }
   const question = (state) => ui.newStrip(ui.newEntries({ items: [], merges: [], boardAsks: [{ id: 'q1', sent, text: 'Why?', from: { words: '/other', link: '/other/' }, state }] }, {}));
   assert.ok(question('starting').includes(ui.wakingUp(sent, 'pickup-wait')));

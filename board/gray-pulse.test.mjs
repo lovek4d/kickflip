@@ -50,11 +50,22 @@ test('what the owner sent shows the dot for sending… and waiting… everywhere
   ]) assert.deepEqual(dotted(html), [word], name);
 });
 
+test("every waiting… has the dot, whoever's line it is", () => {
+  for (const [name, html] of [
+    ['Marked as staged', thread({ ts: sent, who: 'claude', kind: 'hub', text: 'Marked as staged', mark: 'code', state: 'waiting' })],
+    ["the board's own line", thread({ ts: sent, who: 'board', kind: 'hub', text: 'Lander failed', mark: 'Fault', tone: 'red', state: 'waiting' })],
+    ["a builder's calls", thread({ ts: sent, who: 'claude', kind: 'calls', calls: [{ text: 'a call' }], text: 'calls', verified: null, state: 'waiting' })],
+    ["a teammate's Slack reply", thread(mine({ via: 'slack', by: 'Pete' }))],
+    ["an outside session's message", thread(mine({ who: 'external', by: 'External session', via: 'ask', kind: 'ask' }))],
+    ["another board's question", strip(ui.newEntries({ items: [], merges: [], boardAsks: [{ id: 'q1', sent, text: 'Why?', from: { words: '/other', link: '/other/' }, state: 'waiting' }] }, {})[0])],
+  ]) assert.deepEqual(dotted(html), ['waiting…'], name);
+});
+
 test('a sending tap shows that dot alone, with no spinner', () => {
   assert.doesNotMatch(thread(tap()), /it-spinner/);
 });
 
-test('not sent, waiting for the host, and waits the owner did not send have no dot', () => {
+test('not sent and waiting for the host have no dot', () => {
   for (const [name, html] of [
     ['a message not sent', thread(queued({ state: 'failed' }))],
     ['a message held', thread(queued({ state: 'held' }))],
@@ -64,9 +75,5 @@ test('not sent, waiting for the host, and waits the owner did not send have no d
     ['a New entry held', strip(unsent('held'))],
     ['answers not sent', answering({ failed: true })],
     ['answers held', answering({ held: true })],
-    ["another board's question", strip(ui.newEntries({ items: [], merges: [], boardAsks: [{ id: 'q1', sent, text: 'Why?', from: { words: '/other', link: '/other/' }, state: 'waiting' }] }, {})[0])],
-    ["a builder's calls", thread({ ts: sent, who: 'claude', kind: 'calls', calls: [{ text: 'a call' }], text: 'calls', verified: null, state: 'waiting' })],
-    ["a teammate's Slack reply", thread(mine({ via: 'slack', by: 'Pete' }))],
-    ["the board's own line", thread({ ts: sent, who: 'board', kind: 'hub', text: 'Lander failed', mark: 'Fault', tone: 'red', state: 'waiting' })],
   ]) assert.doesNotMatch(html, /gray-pulse/, name);
 });
