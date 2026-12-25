@@ -14,7 +14,8 @@ import util from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { routeRecord } from '../hub/routes.mjs';
 import * as store from './store.mjs';
-import { loadItem, loadItemFile } from './cards.mjs';
+import { loadItemFile } from './cards.mjs';
+import { readItem } from './done-archive.mjs';
 import { LANDS, landerStopped, startLander } from './lander.mjs';
 import { itemSources } from './files.mjs';
 import { RENAMED, UsageError, runCommand } from './commands.mjs';
@@ -153,13 +154,13 @@ async function readResource({ site, route }, uri) {
   const m = /^kickflip:\/\/([^/]+)\/([^/]+\/[^/]+?)(?:\/(thread|notes))?$/.exec(uri);
   if (!m || m[1] !== route) throw new RpcError(-32602, `no resource ${uri}`);
   const [, , key, part] = m;
-  let item;
-  try { ({ item } = await loadItem(site, key)); } catch (e) {
+  let item, source;
+  try { ({ item, source } = await readItem(site, key)); } catch (e) {
     if (e instanceof store.BoardError) throw new RpcError(-32602, `no task ${key}`);
     throw e;
   }
   if (part === 'thread') return { mimeType: PARTS.thread, text: (await store.readThread(site, key)).join('\n') };
-  if (part === 'notes') return { mimeType: PARTS.notes, text: (await store.itemNotes(path.dirname((await loadItem(site, key)).source.file), item)) ?? '' };
+  if (part === 'notes') return { mimeType: PARTS.notes, text: (await store.itemNotes(source.dir, item)) ?? '' };
   const { id, title, lane, phase, tags, ticket, next, deps, related, parent, size } = item;
   return { mimeType: 'application/json', text: JSON.stringify({ key, id, title, lane, phase, tags, ticket, next, deps, related, parent, size, parts: Object.keys(PARTS).map((p) => `kickflip://${route}/${key}/${p}`) }) };
 }

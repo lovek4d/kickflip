@@ -7,6 +7,7 @@ import { routeRecord } from '../hub/routes.mjs';
 import { actorNow } from './actor.mjs';
 import { BOARD_COMMANDS } from './board-commands.mjs';
 import { BUILDER_COMMANDS } from './builder-commands.mjs';
+import { inCause } from './cause.mjs';
 import { UsageError, checkInputs, flagsOf } from './command-flags.mjs';
 import { loadStore, store } from './command-store.mjs';
 import { siteDir } from './files.mjs';
@@ -56,7 +57,9 @@ export const unknownCommand = (words) => {
 // Refuses bad arguments with UsageError and what the board refuses with BoardError. options: a test's
 // clock or runner. → the lines it prints: the one naming the card and what it did (the record's said), then its own.
 /** @param {string} name @param {string[]} args @param {Record<string, any>} flags @param {{route?: string, site?: string, options?: any}} [on] */
-export async function runCommand(name, args, flags, { route, site: dir, options = {} } = {}) {
+export const runCommand = (name, args, flags, on = {}) => inCause(name, () => runNamed(name, args, flags, on));
+/** @param {string} name @param {string[]} args @param {Record<string, any>} flags @param {{route?: string, site?: string, options?: any}} on */
+async function runNamed(name, args, flags, { route, site: dir, options = {} }) {
   const command = routeRecord(COMMANDS, name);
   if (!command) throw unknownCommand([name]);
   const { args: params = [], flags: fields = {}, run, noStore, writes, acts, said } = command;

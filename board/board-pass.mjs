@@ -1,5 +1,6 @@
 // The board server's own checks (server.mjs), which read the board and write, send or launch from what they read.
 import { isFailedRead, sureRead } from '../shared/sure-read.mjs';
+import { inCause } from './cause.mjs';
 
 // [A failed read never counts as an empty file](../docs/adr/2026-12-22-1406-a-failed-read-never-counts-as-an-empty-file.md)
 // fn as a check: → () => a promise of its run. One runs at a time, and one asked for meanwhile runs after it. A file that
@@ -16,7 +17,7 @@ export function boardPass(name, fn) {
     do {
       again = false;
       try {
-        await sureRead('this check waits for its next try', fn);
+        await inCause(name, () => sureRead('this check waits for its next try', fn));
         stopped = false;
       } catch (err) {
         stopped = isFailedRead(err);

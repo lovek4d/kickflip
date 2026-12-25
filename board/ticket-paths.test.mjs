@@ -260,7 +260,7 @@ const KNOWN = {
   'board/asks.mjs askNotNew': 'a list of the tasks an ask became, read only',
   'board/slack-store.mjs reviewDigest': "a reviewer's list of PRs",
   'board/questions.mjs publishQuestions': "owner.json's questions",
-  'board/cards.mjs restoreArchived': 'an archived task and its questions back, with the ticket they had',
+  'board/done-archive.mjs putBack':'an archived task and its questions back, with the ticket they had',
   'board/domain.mjs buildBoard': 'the board view, read only',
   'board/review-overlap.mjs reviewOverlap': "the board's tasks with their worktrees, read only, for a PR's overlap",
   'board/snapshot.mjs withArchived': 'archived tasks read beside their wave files to build a Done page, read only',

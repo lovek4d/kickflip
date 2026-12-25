@@ -200,7 +200,7 @@ const descriptionProposalTitle = (route) => `chore(board): update /${route}'s de
 async function openProposal(site, entry) {
   const key = entry.description_proposal;
   if (!key) return null;
-  try { return (await (await cards()).loadItem(site, key)).item.lane === 'done' ? null : key; } catch (e) { if (e instanceof BoardError) return null; throw e; }
+  try { return (await (await import('./done-archive.mjs')).readItem(site, key)).item.lane === 'done' ? null : key; } catch (e) { if (e instanceof BoardError) return null; throw e; }
 }
 // → {description, source, at, checked, proposal}: checked is when a triage last judged it ('' never), proposal the open
 // proposal's task key, else null.

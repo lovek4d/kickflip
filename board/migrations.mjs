@@ -15,7 +15,7 @@ import { PAST_READERS, PLANNER_PHASE, READER, queuedPlannerCard, queuedPlannerKe
 import { BoardError } from './checks.mjs';
 import { archiveFile, archiveWrite, cardName, readThreadLog, threadFile } from './cards.mjs';
 import { clearReady } from './blockers.mjs';
-import { buildBoard, stateEntries, stateOf } from './domain.mjs';
+import { buildBoard, nextLeft, stateEntries, stateOf } from './domain.mjs';
 import { ACT, REPLY, WORDS, endsOn, recordOf } from './message-state.mjs';
 import { editMessages } from './messages.mjs';
 import { routeRecord } from '../hub/routes.mjs';
@@ -93,6 +93,7 @@ export const MIGRATIONS = [
   { id: 'prototype-options', scope: 'board', run: ({ site }) => takesToOptions(site) },
   { id: 'drop-auto-review-hub', scope: 'hub', run: () => dropAutoReviewHub() },
   { id: 'drop-auto-review-board', scope: 'board', run: ({ site }) => dropAutoReviewBoard(site) },
+  { id: 'drop-late-nexts', scope: 'board', run: ({ site }) => dropLateNexts(site) },
 ];
 
 // [Landing shows on every board on a Git repo](../docs/adr/2026-12-25-0602-landing-shows-on-every-board-on-a-git-repo.md)
@@ -433,6 +434,20 @@ async function clearDoneReady(site) {
   await archiveWrite(site, () => clearFile(archiveFile(site), (archive) => (archive.cards ?? []).map((entry) => entry.item)));
   return lines;
 }
+
+// [A read finds an archived task where it lies](../docs/adr/2026-12-25-1610-a-read-finds-an-archived-task-where-it-lies.md)
+// A Next set after its close (domain.mjs nextLeft) goes from each archived task, as a builder that handed back late left
+// it. → a line when any had one
+const dropLateNexts = (site) => archiveWrite(site, async () => {
+  const late = (archive) => (archive.cards ?? []).map((entry) => entry.item).filter(nextLeft);
+  const now = await readPlain(archiveFile(site)).catch((e) => { if (e.code === 'ENOENT') return {}; throw e; });
+  if (!late(now).length) return [];
+  const ids = await editJSON(archiveFile(site), (archive) => late(archive).map((item) => {
+    for (const field of ['next', 'next_at', 'next_on_questions']) delete item[field];
+    return item.id;
+  }), { told: false });
+  return [`done-archive.json: dropped the Next set after the close of ${ids.join(', ')}`];
+});
 
 // [A filed task waits in Backlog until the owner writes on it](../docs/adr/2026-12-21-0100-a-filed-task-waits-in-backlog-until-the-owner-writes-on-it.md)
 // Each open task the owner wrote on, or whose planner's round took it back to discussing (its thread's command line),

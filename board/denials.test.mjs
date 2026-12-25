@@ -11,7 +11,8 @@ import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { deniedCard, noteDenial, recordDenial } from './denials.mjs';
 import { buildBoard, threadOf } from './domain.mjs';
-import { hubText, detailOf, deniedCall } from './hub-lines.mjs';
+import { deniedCall } from './denied-call.mjs';
+import { hubText, detailOf } from './hub-lines.mjs';
 import { board, at as homeAt, home, site, write, read, lines, wave } from './board-fixture.mjs';
 
 // The board's item files live under HOME, which the denials read in this process.

@@ -11,10 +11,11 @@ import { githubSignOffLine } from '../hub/slack.mjs';
 import { cardPRs, hasPR, parsePRRef, prComments, prNames, prRefOf } from '../shared/card-prs.mjs';
 import { onlyRebased } from './runs.mjs';
 import { loadItem, appendStatus, readThreadLog, threadFile } from './cards.mjs';
+import { readItem } from './done-archive.mjs';
 
 // → one report per PR on the card, in its order, each naming its repo.
 export async function prReport(site, key) {
-  const { itemFile, item } = await loadItem(site, key);
+  const { itemFile, item } = await readItem(site, key);
   if (!hasPR(item)) fail(`${key} has no PR`);
   const prs = cardPRs(item, boardRepoOf(site, itemFile));
   if (!prs.length) fail(`${key} has no repo`);

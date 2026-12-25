@@ -3,6 +3,7 @@
 // moved: the data version, the outside data, or the stamp of a file), the request that asked for it, and its time,
 // kept for the last WINDOW_MS as a rolling summary the server serves at /api/rebuilds.
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { inCause } from './cause.mjs';
 
 export const WINDOW_MS = 10 * 60 * 1000;
 const TOP = 5;
@@ -12,8 +13,9 @@ export const MARK_FILES = ['acted-on', 'delivered', 'messages', 'topic'];
 export const KEY_PARTS = ['version', 'outside', 'replies', ...MARK_FILES, 'watcher'];
 const asking = new AsyncLocalStorage();
 
-// Runs fn with label ("GET /api/board") as the request every rebuild it starts is counted against.
-export const askedBy = (label, fn) => asking.run(label, fn);
+// Runs fn with label ("GET /api/board") as the request every rebuild it starts is counted against, and as what it
+// runs for (cause.mjs).
+export const askedBy = (label, fn) => asking.run(label, () => inCause(label, fn));
 
 // The names of the key's parts that differ between the build before and this one; the first build is 'first'.
 export function causesOf(before, now) {

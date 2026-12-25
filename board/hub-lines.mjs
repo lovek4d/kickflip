@@ -14,6 +14,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { firstLine } from '../shared/failure.mjs';
 import { fillRefs, isRef } from '../shared/refs.mjs';
+import { deniedCall } from './denied-call.mjs';
 
 export const MESSAGE_LIMIT = 2000;
 
@@ -43,17 +44,6 @@ const resumedWhy = ({ from, hit, text }) => (from === 'orchestrator' ? 'sent bac
   : hit?.files ? `its ${from} conflicts with ${hit.base} in ${hit.files.map((f) => path.basename(f)).join(', ')}`
     : hit?.tests ? `its ${from} failed on ${hit.tests.length} test${hit.tests.length === 1 ? '' : 's'}: ${hit.tests.join('; ')}`
       : hit?.error ? `its ${from} failed: ${hit.error}` : text);
-
-// A denied call, whole: a Bash command as written, a board MCP tool as its command's words, its task and its flags, or
-// any other tool with its input.
-const MCP_TOOL = 'mcp__kickflip__';
-export function deniedCall(tool, input) {
-  if (tool === 'Bash') return String(input?.command ?? '');
-  if (!String(tool).startsWith(MCP_TOOL)) return `${tool}\n${JSON.stringify(input, null, 2)}`;
-  const { key, ...rest } = input ?? {};
-  const flags = Object.entries(rest).map(([k, v]) => (v === true ? `--${k}` : `--${k} ${JSON.stringify(v)}`));
-  return [tool.slice(MCP_TOOL.length).replaceAll('_', ' '), ...(key ? [key] : []), ...flags].join(' ');
-}
 
 const HELD = 'Held', RESUMED = 'Resumed', BLOCKED = 'Blocked', FAULT = 'Fault', MOVE = 'move', QUESTIONS = 'questions';
 const REMINDER = 'Reminder';
@@ -294,6 +284,8 @@ export const HUB_LINES = {
   'builder-resumed': { tone: 'orange', mark: BUILD, text: () => 'Builder resumed' },
   // docs/adr/2026-11-18-2000-builder-start-takes-up-a-launch.md: a card In Progress with nothing building it (runs.mjs restartStuckBuilds).
   'builder-restarted': { tone: 'orange', mark: BUILD, text: () => 'Restarted its builder in place: nothing was building it' },
+  // A hand-back on a card already in Done (hand-back-calls.mjs handBackLate).
+  'late-hand-back': { tone: 'grey', mark: MOVE, text: () => 'Builder handed back after the task closed, so nobody is asked to check its build or its judgment calls' },
   // docs/adr/2026-11-19-1500-red-ci-on-a-cards-pr-launches-its-builder.md: the fix run on a red PR (runs.mjs launchFixes).
   'fix-run-started': { tone: 'orange', mark: BUILD, text: ({ pr, failing }) => say(`PR ${pr} has red CI, so its builder starts a fix: `, failing), longest: { pr: PR } },
   'fix-run-failed': { mark: FAULT, fault: true, wait: null, ...failed(({ pr }) => `PR ${pr} has red CI, but its fix run couldn't start: `), longest: { pr: PR } },

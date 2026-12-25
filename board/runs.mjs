@@ -88,6 +88,7 @@ export { noteLoggedOut, testReport } from './run-lines.mjs';
 import { BoardError, fail, optional, text } from './checks.mjs';
 import { sureRead } from '../shared/sure-read.mjs';
 import { appendCommand, appendHold, appendRecord, appendStatus, appendThreadLine, blockerNames, cardName, commitRefs, depKey, leftTodo, loadItem, openKeys, parseKey, placeIn, readOwner, readThreadLog, recordOwnerTap, setItem, shownCard, threadFile } from './cards.mjs';
+import { readItem } from './done-archive.mjs';
 import { cardQuestions, clearNext, clearOwnerWait, hasOpenQuestion, resolveAnswered, setNext, stageImplement } from './questions.mjs';
 import { refuseUnready } from './ready-gate.mjs';
 import { excuseChecks } from './ci-fix.mjs';
@@ -732,15 +733,14 @@ export async function revive(site, read, io, { boot = false } = {}) {
 }
 
 // ---- A run's record ----
-// One record per agent on an item: agents/<id>.json for agent main, agents/<id>@<agent>.json for any other
-// (server.mjs readAgents reads both). dir, when given, is the directory holding the item file; the item is not looked up.
+// One record per agent on an item: agents/<id>.json for agent main, agents/<id>@<agent>.json for any other.
+// dir, when given, is the directory holding the item file; the item is not looked up.
 export async function builderFile(site, key, dir, agent = 'main') {
   const { id } = parseKey(key);
   if (!/^[\w-]{1,40}$/.test(agent)) fail(`--agent takes a name of letters, digits, "_" and "-", not "${agent}"`);
   const name = agent === 'main' ? `${id}.json` : `${id}@${agent}.json`;
   if (dir) return path.join(path.resolve(dir), 'agents', name);
-  const { source } = await loadItem(site, key);
-  return path.join(source.dir, 'agents', name);
+  return path.join((await readItem(site, key)).source.dir, 'agents', name);
 }
 // A run's record from its file, or null when it has none.
 /** @type {(file: string) => Promise<import('./stored.d.ts').RunRecord | null>} */

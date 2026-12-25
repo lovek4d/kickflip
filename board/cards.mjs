@@ -3,7 +3,6 @@
 // (addItem), merges, and the Done archive. A site is a directory under ~/.claude/kickflip/sites; `site` null means a
 // board over ~/.claude/waves alone. Written through files.mjs (docs/adr/2026-11-17-1137-cards-questions-asks-and-settings-leave-store-mjs.md).
 import fs from 'node:fs/promises';
-import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { nodeBin } from '../bin/install.mjs';
@@ -59,6 +58,7 @@ import { refuseStarted } from './implement-on-record.mjs';
 import { cancelStart } from './go-ahead.mjs';
 import { dropOwed, moveTodo } from './todo-phase.mjs';
 import { askSourceOf, createItem } from './create-item.mjs';
+import { readItem, restoreArchived } from './done-archive.mjs';
 import { linksOf } from './task-links.mjs';
 import { originOf } from './task-origin.mjs';
 export { linkedWith, linksOf } from './task-links.mjs';
@@ -90,8 +90,8 @@ export async function loadItemFile(site, slug) {
   return { source, itemFile };
 }
 
-// A card in the archive comes back to its item file for any command naming it (restoreArchived), but an external
-// session's reads, which write nothing
+// The card at key, for what changes it: one in the archive comes back to its item file (done-archive.mjs restoreArchived).
+// What only reads it takes readItem there, which moves nothing. An external session, which writes nothing, never moves one
 // ([Any session reads the boards and files through the hub's MCP endpoint](../docs/adr/2026-12-08-1638-any-session-reads-the-boards-and-files-through-the-hubs-mcp-endpoint.md)).
 export async function loadItem(site, key) {
   const { file: slug, id } = parseKey(key);
@@ -463,11 +463,11 @@ export async function unlinkAsk(site, ask) {
 // docs/adr/2026-11-18-2330-agents-read-the-cards-thread-and-notes-stop-copying-it.md
 // A card's thread as the page shows it (snapshot.mjs storedThread), without the entries its run records make: when each
 // agent started and finished, its summary and its judgment calls, which audit <key> prints. Refuses a key with no card on
-// the board.
+// the board or in the archive.
 const RECORD_ENTRIES = ['agent', 'builder-summary', 'calls'];
 const withoutRecords = (thread) => thread.filter((m) => !RECORD_ENTRIES.includes(m.kind));
 async function cardThread(site, key) {
-  await loadItem(site, key);
+  await readItem(site, key);
   return withoutRecords(await storedThread(site, key));
 }
 // The card's thread in order, one "<time> <who>: <text>" line per message and reply, the owner's own with its event id
@@ -1305,7 +1305,7 @@ export async function parentKey(site, slug, key, parent) {
   if (to === key) fail("--parent: a task can't be its own Parent");
   for (let at = to; at;) {
     // Only the new Parent must exist; an ancestor that is gone can't be a descendant of key, so the walk ends there.
-    const loaded = at === to ? await loadItem(site, at) : await loadItem(site, at).catch((e) => { if (e instanceof BoardError) return null; throw e; });
+    const loaded = at === to ? await loadItem(site, at) : await readItem(site, at).catch((e) => { if (e instanceof BoardError) return null; throw e; });
     if (!loaded) break;
     const { item } = loaded;
     if (item.parent && depKey(parseKey(at).file, item.parent) === key) fail(`--parent: ${to} is a child of ${key}, so it can't be its Parent`);
@@ -1726,7 +1726,7 @@ export async function archiveCount(site) {
   return count;
 }
 // change(cards) → the archive's cards, made from the ones its file holds. Run under archiveWrite.
-async function writeArchive(site, change) {
+export async function writeArchive(site, change) {
   const count = await editJSON(archiveFile(site), (archive) => {
     archive.cards = change(archive.cards || []).sort(byClosed);
     return archive.cards.length;
@@ -1786,25 +1786,4 @@ function keptPRs(item, views) {
   });
   const { pr, ...rest } = item;
   return { ...rest, prs };
-}
-
-// Puts archived card key back in its item file, with its questions, for a command that names it. → whether it was
-// archived.
-async function restoreArchived(site, key) {
-  if (!site || !existsSync(archiveFile(site))) return false;
-  return archiveWrite(site, async () => {
-    const entry = (await readArchive(site)).find((a) => a.key === key);
-    if (!entry) return false;
-    const source = (await itemSources(site)).find((s) => s.slug === entry.file);
-    const placed = source && await editJSON(source.file, ({ items }) => {
-      if (!Array.isArray(items)) return false;
-      if (!items.some((it) => it.id === entry.item.id)) items.push(entry.item);
-      return true;
-    });
-    if (!placed) return false;
-    if (entry.questions?.length) await editOwner(site, ({ items }) => { items.push(...entry.questions.filter((q) => !items.some((had) => had.id === q.id))); });
-    if (entry.asks?.length) await editAskLinks(site, (links) => { for (const id of entry.asks) if (links[id] === key) delete links[id]; });
-    await writeArchive(site, (cards) => cards.filter((a) => a.key !== key));
-    return true;
-  });
 }

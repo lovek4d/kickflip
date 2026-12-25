@@ -14,7 +14,6 @@ import { appendEvent } from '../hub/boards.mjs';
 import { withFileLock } from '../hub/locks.mjs';
 import { boardConfig, itemSources, keeper, readEvents, readJSON, replace } from './files.mjs';
 import { CONVERSATION, talk } from './lane-of.mjs';
-import { builtCards } from './snapshot.mjs';
 import { LINE_LENGTH } from './line-length.mjs';
 import { hasPR } from '../shared/card-prs.mjs';
 import { BoardError, fail, needSite, text, optional, pageUrl, bool, domId, onlyKeys, PROTOTYPE_PAGE, VISUAL_PAGE } from './checks.mjs';
@@ -28,7 +27,8 @@ import { askEnded } from './owner-ask.mjs';
 import { actorNow } from './actor.mjs';
 import { passNews, checkAskQuestion, builderFiles } from './runs.mjs';
 import { editItem, editOwner, editRecord } from './edit-item.mjs';
-import { ownerFile, readOwner, parseKey, loadItem,loadItemFile, readReplyIndex, appendStatus, appendMessage, messageText, appendCommand, cardName, askCardOf, askTaskOf, checkAsk, shownCard, leftTodo, checkSpec, namedTasks, linkedWith, ticketWrite, setItem, readArchive } from './cards.mjs';
+import { readItem } from './done-archive.mjs';
+import { ownerFile, readOwner, parseKey, loadItem, loadItemFile, readReplyIndex, appendStatus, appendMessage, messageText, appendCommand, cardName, askCardOf, askTaskOf, checkAsk, shownCard, leftTodo, checkSpec, namedTasks, linkedWith, setItem, readArchive } from './cards.mjs';
 import { checkPageLinked, checkPrototype, pageTopic, readPrototypes } from './prototypes.mjs';
 // The topic a question on a prototype page picks from: its url's, with ?q=; none for a bare page it only links.
 const pickTopic = (url) => (PICK_URL.test(String(url || '')) ? pageTopic(url) : undefined);
@@ -388,7 +388,7 @@ export async function leadNotes(site, key, { original, summary }) {
 
 // Every card that names a notes file, live then archived: [{key, ref, title, created, archived, dir, plan}]. An
 // archived card's folder is its item file's, or the site's data/ once that item file is gone.
-async function cardsWithNotes(site, archived = () => readArchive(site)) {
+async function cardsWithNotes(site) {
   const { tickets } = settingsOf(await boardConfig(site));
   const cards = [];
   const files = new Map();
@@ -397,7 +397,7 @@ async function cardsWithNotes(site, archived = () => readArchive(site)) {
     files.set(source.slug, { source, itemFile: itemFile || {} });
     for (const it of itemFile?.items || []) if (it.plan) cards.push({ key: `${source.slug}/${it.id}`, ref: refOf(itemFile, it, tickets), title: it.title, created: it.created || '', archived: false, dir: source.dir, plan: it.plan });
   }
-  for (const a of site ? await archived() : []) {
+  for (const a of site ? await readArchive(site) : []) {
     if (!a.item?.plan) continue;
     const at = files.get(a.file);
     cards.push({ key: a.key, ref: refOf(at?.itemFile || {}, a.item, tickets), title: a.item.title, created: a.item.created || '', archived: true, dir: at?.source.dir || path.join(site, 'data'), plan: a.item.plan });
@@ -428,7 +428,7 @@ export async function addNotes(site, key, { heading, file, from, section = 'work
   if (from !== undefined) {
     if (refs.length) fail('--ref goes with --file: notes folded with --from are the board\'s own');
     if (from === key) fail(`${key} can't fold its own notes into itself; pass --from <the other task>`);
-    const [into, other] = await Promise.all([loadItem(site, key), loadItem(site, from)]);
+    const [into, other] = await Promise.all([loadItem(site, key), readItem(site, from)]);
     const [a, b] = await Promise.all([into, other].map(({ source, item }) => (item.plan ? fs.realpath(path.resolve(source.dir, item.plan)).catch(() => null) : null)));
     if (a && a === b) fail(`${from} and ${key} name one notes file, ${into.item.plan}, from before the board named each task's own, so there is nothing to fold`);
     body = (await readNotes(site, from)).markdown;
@@ -887,7 +887,7 @@ export const clip = (s) => (s.length > 120 ? `${s.slice(0, 119)}…` : s);
 // → {itemFile, item, markdown}: the item's notes file (stored in `plan`) once it passes planPath's checks, or with no file
 // its short `notes` text, so notes written before the page existed still show; otherwise a BoardError.
 export async function readNotes(site, key) {
-  const { source, itemFile, item } = await loadItem(site, key);
+  const { source, itemFile, item } = await readItem(site, key);
   const markdown = await itemNotes(source.dir, item);
   if (markdown === null) fail(`${key} has no notes`);
   return { itemFile, item, markdown };

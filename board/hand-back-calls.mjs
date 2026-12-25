@@ -5,7 +5,7 @@ import { SUMMARY_HINT } from './agent-briefs.mjs';
 import { ownsBuild, plans, REBASE_LABEL } from './agent-kinds.mjs';
 import { buildersCommands } from './brief-commands.mjs';
 import { fail } from './checks.mjs';
-import { cardName, commitRefs, parseKey, refuseCites, setItem } from './cards.mjs';
+import { appendStatus, cardName, commitRefs, loadItem, parseKey, refuseCites, setItem } from './cards.mjs';
 import { subjectFault, withTicket } from './commit-message.mjs';
 import { LANDER } from './domain.mjs';
 import { editRecord } from './edit-item.mjs';
@@ -79,8 +79,19 @@ export async function checkCallsVerified(site, key, { dir } = {}) {
 const nextOf = (calls) => (calls.some((c) => c.kind === CALL.question) ? "Answer the builder's questions" : "Verify the builder's judgment calls");
 export const handedBack = (next) => `handed back: Next "${next}"`;
 
+// [A read finds an archived task where it lies](../docs/adr/2026-12-25-1610-a-read-finds-an-archived-task-where-it-lies.md)
+// A hand-back on a card already in Done closes its records and sets no Next, which would show the finished card as open
+// (domain.mjs nextLeft): its thread says it came late, and its calls stay on the run's record. → {lines}
+const isClosed = async (site, key) => (await loadItem(site, key)).item.lane === 'done';
+async function handBackLate(site, key) {
+  const set = await setItem(site, key, { handBack: true });
+  const { line } = await appendStatus(site, key, 'late-hand-back');
+  return { lines: [line.text, ...set.lines] };
+}
+
 // Closes the card's records as handed back to the orchestrator with next. → {lines}
 async function handBack(site, key, next) {
+  if (await isClosed(site, key)) return handBackLate(site, key);
   const set = await setItem(site, key, { handBack: true, next });
   await endLand(site, key);
   return { lines: [handedBack(next), ...set.lines] };
@@ -105,6 +116,7 @@ export async function workToCheck(site, key) {
 // land pass checks its commit first (build-check.mjs checkBuild). One with nothing to test goes straight to the
 // orchestrator. → {lines}
 export async function handOff(site, key, next) {
+  if (await isClosed(site, key)) return handBackLate(site, key);
   refuseLanding(await cardName(site, key));
   const work = await workToCheck(site, key);
   if (!work) return handBack(site, key, next);
