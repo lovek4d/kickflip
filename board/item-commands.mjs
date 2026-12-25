@@ -33,6 +33,7 @@ export const ITEM_COMMANDS = {
       'The board makes the task\'s own notes, <id>-notes.md beside its item file, read-only: "# <title>", Original task (the --from-ask words, an imported ticket\'s link, title and body, else From or Split from the --parent task, over the words it came with, or the nightly run --from-event names), Orchestrator triage holding the draft or --notes text, its title line dropped and headings one level down, and an empty Working notes.',
       'On a board a task you file names the task it came from as --parent: the one whose thread or build it came out of. --from-event takes its place for what the board itself reported. Only --from-ask and an imported ticket, which are someone\'s own words, need neither. --relate never stands in for --parent, and a task given as both is kept as the parent only. A link to each named task (T-<n>, GH-<n>, #<ticket>, <file>/<id>; not inside "quotes") may be any link.',
       'A task you file goes to Todo in the phase you give it, which a board requires, so no task an agent adds reads New.',
+      "One filed discussing owes the investigation a task of the owner's does, then a reply, a brief or questions: offer its Start after, with thread <key> --implement. A blocked task, a release (--from-event) and a split of a task that owes none owe none.",
       "A request (--ask) is filed at once in <file>'s Todo as a T-<n> task born with the links it carries, which waits for your item triage. Its thread opens with \"From <ref>'s builder\". It links each task the request names, as notes do; --blocked-by and --blocks only order it. It refuses --title, --notes, --phase and the rest triage decides.",
     ].join(' '),
     args: [{ ...value('the item file, <file>; <file>/<id> only to import a task'), name: 'key', label: 'file[/id]' }],
@@ -45,7 +46,6 @@ export const ITEM_COMMANDS = {
         more: 'As item set\'s --phase, discussing in backlog. A task goes ready only from staging.',
       }),
       text: words("with phase discussing, its first thread line, required; with from-ask, the item's first line", { to: 'owner', more: "It comes after Created from, in the same write, and the task reads the owner's turn." }),
-      implement: on('with phase discussing and text: the first message is the Start ask', { more: 'As thread --implement marks it. Text that asks the owner to tap Start is refused without it.' }),
       relate: { ...RELATE, more: 'Shown as Related to on both: worth reading together, neither causing the other. Nothing is inherited.' },
       parent: { ...PARENT, more: 'A split, a follow-up, something found while building it. Its Parent lists it in Children, and the threads read Created ticket and Created from, blue. A task from the + or New task has none.' },
       'from-event': value('the suite-passed event a release task is filed from, in place of parent', { value: '<eventId>', more: 'Refuses any other kind of event, and --parent or --from-ask beside it.' }),
@@ -73,7 +73,7 @@ export const ITEM_COMMANDS = {
       await store.refuseUnborn(site, f.text);
       if (f.ask !== undefined) {
         if (!store.ASKERS.includes(f.by)) throw new UsageError('--ask takes --by builder|planner and --parent <its task>; file your own with --title, --notes and --phase');
-        const decided = ['title', 'notes', 'notes-from', 'phase', 'state', 'size', 'model', 'ticket', 'new-ticket', 'blocked-until', 'from-ask', 'from-event', 'text', 'implement', 'tag', 'split'].find((k) => f[k] !== undefined);
+        const decided = ['title', 'notes', 'notes-from', 'phase', 'state', 'size', 'model', 'ticket', 'new-ticket', 'blocked-until', 'from-ask', 'from-event', 'text', 'tag', 'split'].find((k) => f[k] !== undefined);
         if (decided) throw new UsageError(`triage titles, notes and sorts a ${f.by}'s request, so drop --${decided}`);
         if (!site) throw new UsageError('item add --ask needs --site <route>');
         const refs = refsWith(f, [f.ask]);
@@ -83,11 +83,12 @@ export const ITEM_COMMANDS = {
       }
       if (f.by !== undefined) throw new UsageError('--by names who asked, with --ask');
       if (f.request !== undefined) throw new UsageError('--request names the agent an ask is for, with --ask');
-      if (f.implement && f.phase !== 'discussing') throw new UsageError('--implement goes with --phase discussing and --text: the first message is the Start ask');
-      store.refuseUnflaggedTap(f.text, f);
+      store.refuseUnflaggedTap(f.text, { implement: false, close: false }, true);
       if (f.phase === 'discussing' && f.text === undefined && f['from-ask'] === undefined) throw new UsageError('item add --phase discussing needs --text "<first message>": the task opens with it, after Created from, and reads the owner\'s turn');
       if (f.notes !== undefined && f['notes-from'] !== undefined) throw new UsageError('pass --notes or --notes-from, not both');
-      return store.addItem(site, key, { title: f.title, notes: f.notes, notesFrom: f['notes-from'], before: f.blocks, deps: f['blocked-by'], ticket: f.ticket, newTicket: f['new-ticket'], blockedUntil: f['blocked-until'], parent: f.parent, split: f.split, size: f.size, model: f.model, phase: f.phase, state: f.state, relate: f.relate, fromAsk: f['from-ask'], fromEvent: f['from-event'], text: f.text, refs: refsGiven(f), implement: f.implement, intake: true, filed: Boolean(site), replyOn: f['reply-on'], tag: f.tag }, options);
+      const added = await store.addItem(site, key, { title: f.title, notes: f.notes, notesFrom: f['notes-from'], before: f.blocks, deps: f['blocked-by'], ticket: f.ticket, newTicket: f['new-ticket'], blockedUntil: f['blocked-until'], parent: f.parent, split: f.split, size: f.size, model: f.model, phase: f.phase, state: f.state, relate: f.relate, fromAsk: f['from-ask'], fromEvent: f['from-event'], text: f.text, refs: refsGiven(f), intake: true, filed: Boolean(site), replyOn: f['reply-on'], tag: f.tag }, options);
+      if (site) await store.oweInvestigation(site, added.key, { phase: f.phase, deps: f['blocked-by'], blockedUntil: f['blocked-until'], fromEvent: f['from-event'], split: f.split });
+      return added;
     },
   },
   // docs/adr/2026-12-05-0040-the-board-cli-is-one-allowed-command.md

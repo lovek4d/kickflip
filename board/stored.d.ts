@@ -210,6 +210,7 @@ export interface Item {
   from_event?: string;
   /** the overnight triage's own task: its notes name tasks without linking them (addNotes) */
   triage?: boolean;
+  /** the investigation it owes, from item triage or item add (reader-waits.mjs investigationOwed) */
   triaged?: { at: string; phase: string; investigated_at?: string };
   sorted_at?: string;
   staged_at?: string;

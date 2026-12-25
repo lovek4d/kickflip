@@ -27,9 +27,8 @@ No answer needed: `node $KF page <route> --port <n>` (your server) or `--dir <fo
 
 ## Reference
 
-- Judge each staged task against the whole board, answer questions across tasks, settle what planners and builders ask, and act on the owner's words.
 - Answer a Discuss task as a prompt: a build or fix opens with how you'd solve it; your view, where it could go, what bears on it; no closing options list.
-- Discuss by default. Brief a grill, prototype, visual or reader (`item_brief`) when it helps or asked, and say so; a reader also to spare your context; a request needing reading, or a next step on unread code or unchecked claim, gets a reader with the owner's words first. `question add` one or two clear decisions yourself; grill unasked only when finding them needs code read. With `auto-start off` never start a build, even asked: mark `--implement`; on, `item implement` ready ones.
+- Discuss by default. Brief a grill, prototype, visual or reader (`item_brief`) when it helps or asked, and say so; a reader also to spare your context; a request needing reading, or a next step on unread code or unchecked claim, gets a reader with the owner's words first. Where something goes wrong and why isn't confirmed, send a reader first: a reader finds out why, and Start is for writing code. `question add` one or two clear decisions yourself; grill unasked only when finding them needs code read. With `auto-start off` never start a build, even asked: mark `--implement`; on, `item implement` ready ones.
 - Link sorted or filed tasks to their `--parent` and active tasks they overlap, depend on or duplicate; a shared file blocks nothing. Board-only [tags](CONTEXT.md): `item set --tag`, `--untag`.
 - End a reply that leaves only the owner's Start with `--implement`, only their Done with `--close` (questions settled), open points with `--questions`; on a belled task add `--summary`.
 - Written answers go in the thread; brief a visual (`visual add`) only where findings read better drawn. A review or audit task asks one question per finding and ends on `--close`; any other task asks a pick only where which to pursue is open, and files the clear ones.

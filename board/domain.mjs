@@ -34,7 +34,7 @@ import { saying, spoken, withRefs } from '../shared/refs.mjs';
 import { sendsAway } from './requests.mjs';
 import { agentName } from './agent-names.mjs';
 import { briefNext } from './brief-next.mjs';
-import { investigateNext, readNext, readerOf } from './reader-waits.mjs';
+import { CAUSE_FIRST, investigateNext, investigationOwed, readNext, readerOf } from './reader-waits.mjs';
 import { ANSWER, BRIEF_KINDS, BRIEF_WORD, HELPER, READER, VISUAL, beside, builds, inPhaseOf, kindNow, movesCard, ownsBuild, plannerOfPhase, plannerWord, plans, queuedPlannerCard } from './agent-kinds.mjs';
 import { PICK_URL, prototypesOf, roundState } from './prototype-rounds.mjs';
 import { OWNER_WORDS, reviewWords } from './next-words.mjs';
@@ -63,7 +63,7 @@ import { blockKeeps, cardWait } from './wait-owed.mjs';
 import { lastActivity, liveStale, plannerStale, processGone, quietBeside, tooQuiet } from './silence.mjs';
 import { buildStarts, busyHolds } from './launch-holds.mjs';
 import { leftIdleAt, wroteLast } from './left-idle.mjs';
-import { claudeAtOf, orchestratorLine, picksUp } from './orchestrator-words.mjs';
+import { claudeAtOf, picksUp } from './orchestrator-words.mjs';
 import { WORDS, endsOn, markKept, ownerWordOf, pendingState, pickedUpAt, textReadAt } from './message-state.mjs';
 import { ACTION_KIND, ASKING, BUILDER_KIND, BUTTON, PHASES, PR_STATE, builderTalkWords, isMessage, laneOrder, needsAction, resolvedByOf } from './page-enums.mjs';
 import { RESOLVED_AS, ownerQuestion } from './question-state.mjs';
@@ -455,11 +455,7 @@ function waitFactsOf(it, { quiet, agents, checkingAt, thread, events, scriptEven
     unverified: unverifiedOf(it, agents),
     // The newest planner run still waiting on the orchestrator's answer (runWaits).
     run: agents.filter((a) => runWaits(a, agents, thread, repliedAt(events), closedAt(it))).map((a) => ({ at: String(a.done), kind: a.kind, name: agentName(a), report: a.report })).sort((a, b) => a.at.localeCompare(b.at)).pop() || null,
-    // docs/adr/2026-11-15-1030-a-triaged-task-owes-an-investigate-wait-until-its-notes-are-written.md
-    // The line of an ask item triage folded into it is no reply. A task triaged into staging owes its staging wait instead (docs/adr/2026-11-17-0543-a-quick-ask-is-triaged-into-staging.md).
-    triagedAt: it.triaged && !it.triaged.investigated_at && it.triaged.phase === it.phase && it.phase !== 'staging'
-      && !thread.some((m) => String(m.ts) > it.triaged.at && orchestratorLine(m) && !m.kind && !m.command && !m.line && !m.triaged)
-      ? it.triaged.at : null,
+    triagedAt: investigationOwed(it, thread),
     wroteAt: orchestratorWroteAt(thread, repliedAt(events)),
     writes: [...lines, ...agents.flatMap((a) => [a.verified?.at, a.started])].filter(Boolean).map(String).sort(),
   };
@@ -1455,7 +1451,7 @@ const ROUTED = (e) => (e.data?.routed?.id ? `The hub's Router filed it here: whe
 const TRIAGE_TASK_NEXT = (key, e) => `The overnight triage of ${e.data.asked.date} filed this as its task: item triage ${key} --title "${e.data.text}" --phase discussing ${TRIAGE_SUMMARY}, then run the overnight triage, its questions on ${key}.`;
 const INTAKE_NEXT = {
   ask: (key, hints, e, goAhead) => e.data?.asked?.by === 'triage' ? TRIAGE_TASK_NEXT(key, e) : ROUTED(e) + (goAhead
-    ? `Triage the new task first, from what you know of the board, reading no code: ${e.data?.asked?.by === 'schedule' ? `${askedBy(e.data.asked)} filed it to build on its cadence` : 'the owner tapped Start'}, so item triage ${key} --title "<type>(<scope>): <summary>" ${TRIAGE_SUMMARY} ${TRIAGE_LINKS} stages it, taking no --phase. Then judge it as any staged task: item notes, then the checks a staged task gets (${STAGING_CHECKS}), then item set ${key} --phase ready --text "<what you checked>" at any size, or --phase grilling or prototyping with a thread line saying why.${hints}`
+    ? `Triage the new task first, from what you know of the board, reading no code: ${e.data?.asked?.by === 'schedule' ? `${askedBy(e.data.asked)} filed it to build on its cadence` : 'the owner tapped Start'}, so item triage ${key} --title "<type>(<scope>): <summary>" ${TRIAGE_SUMMARY} ${TRIAGE_LINKS} stages it, taking no --phase. Then judge it as any staged task: item notes, then the checks a staged task gets (${STAGING_CHECKS}), then item set ${key} --phase ready --text "<what you checked>" at any size, or --phase grilling or prototyping with a thread line saying why. ${CAUSE_FIRST}${hints}`
     : `Triage the new task ${e.data?.asked ? `${askedBy(e.data.asked)} asked, ${NOT_THE_OWNER},` : 'first,'} from what you know of the board, reading no code: ${TRIAGE(key)}. Then investigate: item notes, questions, a reply ${key}.${filedByAgent(e) ? ` ${UNCHECKED_CLAIM(key)}` : ''}${hints}`),
   'card-added': (key, hints) => `Triage the task an agent added, from what you know of the board: ${TRIAGE(key)}. Then investigate: item notes.${hints}`,
 };
@@ -1790,7 +1786,7 @@ function orchestratorWaitsOf(it, facts, { answeredAt, questioned, startFailed, h
     startFailed && { kind: 'resuming', since: startFailed.at, next: `The board couldn't start its builder: ${startFailed.error}. It tries again by itself: fix what stopped it, or start a new build` },
     answeredAt && !facts.writes.some((t) => t > String(answeredAt)) && { kind: 'answer', from: 'board', since: answeredAt, next: "Act on the owner's answer" },
     ...facts.answers.map((s) => ({ kind: 'answer', from: 'board', since: s.at, picked: s.picked, next: ANSWER_NEXT(s) })),
-    facts.triagedAt && { kind: 'investigate', since: facts.triagedAt, next: investigateNext(it.key) },
+    facts.triagedAt && { kind: 'investigate', since: facts.triagedAt, next: investigateNext(it) },
     // docs/adr/2026-11-15-1600-a-card-owing-nobody-or-with-the-owners-word-last-waits-on-the-orchestrator.md: the
     // owner's word last on the card is owed, whatever else the card waits on, until the orchestrator's next line.
     // It is picked up when the message was handed over, not at a line written before that.

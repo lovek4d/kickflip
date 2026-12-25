@@ -2120,7 +2120,7 @@ test('a staging card stays in Todo waiting on the orchestrator, and is neither p
   assert.deepEqual([card('S1').lane, card('S1').staging, card('S1').ready, card('S1').next, card('S1').stagedAt], ['todo', true, false, null, at(1)]);
   const { next: stagingNext, ...staging } = card('S1').waits[0];
   assert.deepEqual(staging, { kind: 'staging', since: at(1), owed: at(1), picked: null, request: true, lead: 'Judge the staged task against the whole board' });
-  assert.match(stagingNext, /^Judge the staged task against the whole board, .*for a discussed task first fold what was agreed into a Build notes section with item notes; .*then item set --phase ready --size <small\|large> --text "<what you checked>", or --phase grilling or prototyping for another round, or reading for a task with no code to change \(research, benchmarks, audits\), which never goes ready; where its notes answer a split question Split as proposed, file the split instead$/);
+  assert.match(stagingNext, /^Judge the staged task against the whole board, .*for a discussed task first fold what was agreed into a Build notes section with item notes; .*then item set --phase ready --size <small\|large> --text "<what you checked>", or --phase grilling or prototyping for another round, or reading for a task with no code to change \(research, benchmarks, audits\), which never goes ready; where its notes answer a split question Split as proposed, file the split instead\. Where something goes wrong and why isn't confirmed, send a reader first: /);
   assert.deepEqual([card('R1').staging, card('R1').ready, card('R1').waits], [false, true, []]);
   assert.deepEqual(pullOf(b.items).pullable, ['w/R1']);
   assert.equal('starts' in pullOf(b.items), false);

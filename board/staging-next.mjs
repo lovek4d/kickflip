@@ -1,3 +1,5 @@
+import { CAUSE_FIRST } from './reader-waits.mjs';
+
 // What the orchestrator is told as it judges a task before it goes ready.
 // docs/adr/2026-11-07-0700-staging-then-ready.md: what a task is checked against before it goes ready, staged or filed
 // from a Start ask.
@@ -6,4 +8,4 @@ export const STAGING_CHECKS = "check that no open or merged task already covers 
 // docs/adr/2026-11-07-1216-a-grill-can-propose-splitting-its-card-into-a-wave.md: a staged card whose split was answered Split is filed as its split, not set ready.
 // lead: the words that stand for the step once the orchestrator was told it whole (../bin/standing-words.mjs).
 const LEAD = 'Judge the staged task against the whole board';
-export const STAGING_STEP = { lead: LEAD, next: `${LEAD}, not only its own notes: read its notes and thread; for a discussed task first fold what was agreed into a Build notes section with item notes; for one whose block ended, read its answered questions against what landed and answer a stale one again with question settle <id> --note; ${STAGING_CHECKS}; then item set --phase ready --size <small|large> --text "<what you checked>", or --phase grilling or prototyping for another round, or reading for a task with no code to change (research, benchmarks, audits), which never goes ready; where its notes answer a split question Split as proposed, file the split instead` };
+export const STAGING_STEP = { lead: LEAD, next: `${LEAD}, not only its own notes: read its notes and thread; for a discussed task first fold what was agreed into a Build notes section with item notes; for one whose block ended, read its answered questions against what landed and answer a stale one again with question settle <id> --note; ${STAGING_CHECKS}; then item set --phase ready --size <small|large> --text "<what you checked>", or --phase grilling or prototyping for another round, or reading for a task with no code to change (research, benchmarks, audits), which never goes ready; where its notes answer a split question Split as proposed, file the split instead. ${CAUSE_FIRST} Such a task goes to --phase discussing for that reader, not to ready` };

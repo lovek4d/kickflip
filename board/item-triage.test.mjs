@@ -191,7 +191,7 @@ test("a Quick build ask's intake wait asks for item triage with no phase, which 
   });
   const wait = orchestratorWaits(b).find((w) => w.kind === 'intake');
   assert.match(wait.next, /^Triage the new task first, from what you know of the board, reading no code: the owner tapped Start, so item triage w\/T-1 --title "<type>\(<scope>\): <summary>" --summary "<your understanding of the task>" \[--relate <keys>\] \[--parent <key> \[--split\]\] \[--blocked-by <keys>\] \[--ticket <id>\] stages it, taking no --phase\. Then judge it as any staged task: item notes, then the checks a staged task gets \(check that no open or merged task/);
-  assert.match(wait.next, /\), then item set w\/T-1 --phase ready --text "<what you checked>" at any size, or --phase grilling or prototyping with a thread line saying why\.$/);
+  assert.match(wait.next, /\), then item set w\/T-1 --phase ready --text "<what you checked>" at any size, or --phase grilling or prototyping with a thread line saying why\. Where something goes wrong and why isn't confirmed, send a reader first: [^.]*\.$/);
   assert.doesNotMatch(wait.next, /--phase discussing\|/);
 });
 

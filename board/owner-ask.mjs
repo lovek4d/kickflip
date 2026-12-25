@@ -19,10 +19,12 @@ export const endsAsk = (line) => (line.kind ? SPOKEN.includes(line.kind) || (lin
 // agree. The orchestrator's reply or thread line asking the owner to tap Start is refused without --implement, and
 // one asking them to tap Done without --close: the flag marks the card, so the board owes the tap and pushes it.
 const TAP_WORDS = /\btap\s+(start|implement|done)\b/i;
-export function refuseUnflaggedTap(words, { implement, close }) {
+// filing: the words are item add's first line, which marks nothing: the tap is offered once the task is filed.
+export function refuseUnflaggedTap(words, { implement, close }, filing = false) {
   const asked = TAP_WORDS.exec(String(words ?? ''))?.[1];
   if (!asked) return;
   const flag = asked.toLowerCase() === 'done' ? 'close' : 'implement';
+  if (filing) fail(`the text asks the owner to tap ${asked}, which a first line can't: reword it, and offer it once investigated with thread <key> --${flag}`);
   if (!(flag === 'implement' ? implement : close)) fail(`the text asks the owner to tap ${asked}: pass --${flag}, which marks the task so its card owes that tap, or reword it`);
 }
 

@@ -27,6 +27,7 @@ export { readScriptOffer, recordScriptResult } from './script-offers.mjs';
 export { endedWords, gatherEnded, refuseUnflaggedTap } from './owner-ask.mjs';
 export { askedGate } from './owner-words.mjs';
 export { splitItem } from './split.mjs';
+export { oweInvestigation } from './owe-investigation.mjs';
 export { mergeCard } from './merge-card.mjs';
 export { archiveMatching } from './done-archive.mjs';
 export { readDelivered, markDelivered, readActedOn, markActedOn } from './marks.mjs';

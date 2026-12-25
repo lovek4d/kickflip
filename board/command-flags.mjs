@@ -23,6 +23,8 @@ export function flagsOf(name, fields, flags) {
   if (unknown.includes('blocked') && fields['blocked-by']) {
     throw new UsageError(`--blocked is gone: a block says what ends it, so pass --blocked-by <task or PR>, or ${fields['blocked-until'] ? '' : 'after this, item set '}--blocked-until "<condition>" or a time`);
   }
+  // docs/adr/2026-12-25-0250-a-filed-task-is-investigated-before-its-start-is-offered.md
+  if (name === 'item add' && unknown.includes('implement')) throw new UsageError('item add takes no --implement: file the task, investigate it, then offer its Start with thread <key> --implement');
   if (unknown.length) throw new UsageError(`${name} does not take ${unknown.map((k) => '--' + k).join(', ')}`);
   return Object.fromEntries(Object.entries(flags).map(([k, v]) => {
     if (v === true || fields[k].list) return [k, v];
