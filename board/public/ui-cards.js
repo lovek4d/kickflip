@@ -57,7 +57,7 @@
   const FILTER_BOXES = Object.freeze([
     { id: 'action', name: 'Action needed', tone: 'notice', matches: needsAction },
     { id: 'questions', name: 'Open questions', tone: 'info', matches: hasOpenQuestions },
-    { id: 'ready', name: 'Ready', tone: 'success', matches: (it) => it.lane === 'todo' && ['ready', 'staging'].includes(it.phase) && !it.blocked },
+    { id: 'ready', name: 'Ready', tone: 'success', matches: (it) => it.lane === 'todo' && it.phase === 'ready' && !it.blocked },
     { id: 'blocked', name: 'Blocked', tone: 'info', matches: (it) => Boolean(it.blocked) },
   ]);
   // off: the unchecked boxes' ids. With none unchecked every card shows; otherwise a card shows only when a checked box

@@ -9704,7 +9704,7 @@ const glanceBoard = () => {
     workCard('P3', { lane: 'progress', stalled: 'tests fail', builder: { phase: 'building', at: minsAgo(10) } }),
     workCard('P4', { lane: 'progress', blocked: true, blockedBy: [{ key: 'w/T1', ref: 'T1', lane: 'todo' }], builder: { phase: 'reading', at: minsAgo(5) } }),
     workCard('T1', { phase: 'ready' }), workCard('T2', { phase: 'ready' }), workCard('T3', { phase: 'discussing' }),
-    workCard('T4', { phase: 'ready', blocked: true, blockedBy: [{ key: 'w/P1', ref: 'P1', lane: 'progress' }] }), workCard('T5', { phase: 'backlog' }),
+    workCard('T4', { phase: 'ready', blocked: true, blockedBy: [{ key: 'w/P1', ref: 'P1', lane: 'progress' }] }), workCard('T5', { phase: 'backlog' }), workCard('T6', { phase: 'staging' }),
     landed('D1', 14), landed('D2', 45, { phase: 'merged', commit: null, pr: { status: 'merged', number: 7 } }), landed('D3', 60), landed('D4', 90),
     landed('D5', 13 * 60), workCard('D6', { lane: 'done', sortAt: minsAgo(5), phase: 'closed' }),
   ]), title: 'Shop', version: 'v1' };
@@ -9730,7 +9730,7 @@ test("under the pane landing's chips the glance lists each lane with its count a
   assert.deepEqual(g.lanes, [
     ['review', 'info', 'In Review1 to review', '1'],
     ['progress', 'notice', 'In Progress1 building · 1 landing · 2 blocked', '4'],
-    ['todo', 'quiet', 'Todo2 ready · 1 backlog · 1 discussing · 1 blocked', '5'],
+    ['todo', 'quiet', 'Todo2 ready · 1 staged · 1 backlog · 1 discussing · 1 blocked', '6'],
     ['done', 'quiet', 'Done4 landed · 1 closed today', '6'],
   ], "a lane's mark is its lane's colour, the stalled card in In Progress red only on its own row; Done's tally names the landed and the closed");
   assert.deepEqual(g.building, [
@@ -9789,8 +9789,8 @@ test("a glance lane line opens its lane if shut and scrolls the board to it, its
   const wide = boardOnDom({ board, threads: {}, width: 1280, filter: ['ready'] });
   await wide.settle();
   const g = glanceOf(wide.root);
-  assert.equal(g.lanes.find((l) => l[0] === 'todo')[3], '1 of 5', "only the blocked card matches a checked box, as Todo's header says");
-  assert.equal(wide.root.querySelector('details.lane[data-lane="todo"] .count').textContent, '1 of 5');
+  assert.equal(g.lanes.find((l) => l[0] === 'todo')[3], '1 of 6', "only the blocked card matches a checked box, as Todo's header says");
+  assert.equal(wide.root.querySelector('details.lane[data-lane="todo"] .count').textContent, '1 of 6');
   assert.equal(g.building.length, 8, 'every In Progress card is listed, with no +N more row');
   // The rows below select cards the filter hides, so it is cleared first.
   wide.view.B.clearFilter();
@@ -11005,13 +11005,13 @@ test("the board menu's Filters row picks one box to show: only its cards stay, i
   assert.deepEqual(m.row(), ['All', false]);
   await m.tap('[data-show-open]');
   assert.equal(m.menu().hidden, false, 'Filters opens its second level in the same menu');
-  assert.deepEqual(m.choices(), [['All', '11', 'true'], ['Action needed', '1', 'false'], ['Open questions', '1', 'false'], ['Ready', '2', 'false'], ['Blocked', '2', 'false']]);
+  assert.deepEqual(m.choices(), [['All', '11', 'true'], ['Action needed', '1', 'false'], ['Open questions', '1', 'false'], ['Ready', '1', 'false'], ['Blocked', '2', 'false']]);
   await m.tap('[data-show-back]');
   assert.deepEqual([m.menu().querySelector('[data-show-back]'), m.row()], [null, ['All', false]], 'the back row returns to the rows');
 
   await m.pick('ready');
   assert.equal(m.menu().hidden, true, 'a pick closes the menu');
-  assert.deepEqual([keys(), todoCount(), banner(), nameLine()], [['R1', 'R2'], '2 of 9', 'Showing Ready · 9 hidden', [true, false]], "the banner shows it, the board's name does not");
+  assert.deepEqual([keys(), todoCount(), banner(), nameLine()], [['R1'], '1 of 9', 'Showing Ready · 10 hidden', [true, false]], "the banner shows it, the board's name does not");
   await m.show();
   assert.deepEqual(m.choices().map((c) => c[2]), ['false', 'false', 'false', 'true', 'false'], 'the shown box is ticked');
   await m.tap('[data-show-back]');

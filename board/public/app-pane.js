@@ -75,7 +75,7 @@ BoardView.part((B) => {
   const tally = (pairs) => pairs.filter(([n]) => n).map(([n, words]) => `${n} ${words}`).join(' · ');
   function breakdown(laneId, cards) {
     const n = (match) => cards.filter(match).length;
-    if (laneId === 'todo') return tally([[n(box('ready')), 'ready'], [n((it) => it.phase === 'triaging'), 'triaging'], [n((it) => it.phase === 'backlog'), 'backlog'], [n(discussing), 'discussing'], [n(box('blocked')), 'blocked']]);
+    if (laneId === 'todo') return tally([[n(box('ready')), 'ready'], [n((it) => it.phase === 'staging' && !it.blocked), 'staged'], [n((it) => it.phase === 'triaging'), 'triaging'], [n((it) => it.phase === 'backlog'), 'backlog'], [n(discussing), 'discussing'], [n(box('blocked')), 'blocked']]);
     if (laneId === 'progress') {
       const kinds = cards.map((it) => buildState(it).kind);
       return tally(['building', 'landing', 'blocked', 'paused'].map((kind) => [kinds.filter((k) => k === kind).length, kind]));
