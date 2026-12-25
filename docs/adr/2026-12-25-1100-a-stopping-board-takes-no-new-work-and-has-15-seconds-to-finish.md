@@ -21,6 +21,9 @@ The owner, on the limit: "make it 15 seconds then. 5 seconds was probably tight,
   - A board restarting alone: the hub holds the change and passes it to the new server (`hub/forward.mjs`), for up to 45 seconds, or 12 for a page's send, which gives up at 15 and sends again itself.
   - The hub restarting: it refuses the same way. The page sends the change again once the hub answers (`ui.js` throughRestart, and the outboxes as before). An agent's tool call is answered "The board is restarting. Nothing was done: run it again in a few seconds."
   - A change is sent a second time only when the refusal says nothing was done, or no server was listening. One whose connection dropped part-way is never repeated, since it may have been done.
+- **The hub's own pages wait it out too** (lovek4d/kickflip#2084, `hub/own-pages.mjs`). A stopping hub refuses a change under `/_hub/` the same way, and waits for the ones already begun. The hub's pages send every change through one call (`ui.js` hubChange), so it goes again once the next hub answers.
+  - Presence and the restart button aren't sent again, since a late one is no use or wrong. A process stopped by its number isn't either, as the number may be another program's by then; its row says the hub was restarting.
+  - The hub still takes the restart button, a hook's note of a refused permission and a service worker's push report, whose senders don't send again. Signing in with a PIN is a plain form and isn't refused.
 - **Each forced stop is recorded.** At the limit the hub asks the server what still runs (`GET /_claude/running`), kills it, logs the names, and writes `server-stop`, result `forced`, to the board's audit log with how long it waited and what ran. `board.mjs audit` lists them, so the limit can be judged by them.
 
 A restart still waits for a land that is landing, as before.

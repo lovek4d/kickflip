@@ -144,7 +144,7 @@ ${pinModalMarkup()}`,
         const b = ev.target.closest('.routed [data-dismiss-row]');
         if (!b || !last) return;
         const id = b.dataset.dismissRow;
-        fetch('/_hub/api/dismiss-row', { method: 'POST', keepalive: true, headers: { accept: 'application/json', 'content-type': 'application/json' }, body: JSON.stringify({ id }) }).catch(() => {});
+        globalThis.BoardUI.hubChange('/_hub/api/dismiss-row', { keepalive: true, headers: { accept: 'application/json', 'content-type': 'application/json' }, body: JSON.stringify({ id }) }).catch(() => {});
         last = { ...last, routed: last.routed.filter((r) => r.id !== id) };
         B.later(0, paint);
       });
@@ -156,7 +156,7 @@ ${pinModalMarkup()}`,
         if (!s?.value) return;
         const route = s.value;
         s.disabled = true;
-        const refused = await fetch('/_hub/api/place-row', { method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/json' }, body: JSON.stringify({ id: s.dataset.placeRow, route }) })
+        const refused = await globalThis.BoardUI.hubChange('/_hub/api/place-row', { headers: { accept: 'application/json', 'content-type': 'application/json' }, body: JSON.stringify({ id: s.dataset.placeRow, route }) })
           .then(async (r) => (r.ok ? null : (await r.json().catch(() => null))?.error || `the hub answered ${r.status}`), () => 'the hub is out of reach');
         if (!B.alive()) return;
         if (refused) { B.toast(`Couldn’t put it on /${route}: ${refused}`); s.disabled = false; s.value = ''; }
@@ -259,7 +259,7 @@ ${pinModalMarkup()}`,
         updateText = { kind: 'checking', text: 'checking…' };
         paint();
         try {
-          const r = await fetch('/_hub/check-update', { method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/json' }, body: '{}' });
+          const r = await globalThis.BoardUI.hubChange('/_hub/check-update', { headers: { accept: 'application/json', 'content-type': 'application/json' }, body: '{}' });
           const out = await r.json();
           if (!r.ok) throw new Error();
           updateText = updateNote(out);
@@ -271,7 +271,7 @@ ${pinModalMarkup()}`,
         if (B.alive()) paint();
       }
       async function forgetDevice(id) {
-        const out = await fetch('/_hub/push/forget', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id }) }).then((r) => r.ok, () => false);
+        const out = await globalThis.BoardUI.hubChange('/_hub/push/forget', { headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id }) }).then((r) => r.ok, () => false);
         if (!out) { flash = { text: 'Could not remove that device. Is the host awake?', error: true }; paint(); return; }
         load();
       }
@@ -282,7 +282,7 @@ ${pinModalMarkup()}`,
       // voids it too (pagehide, with keepalive so the request outlives the page).
       const pinModal = B.$('#pinModal');
       let pin = null, pinError = null, renewed = false, ticker = null, asking = 0;
-      const voidPin = (p, keepalive = false) => fetch(`/_hub/pins/${encodeURIComponent(p.pin)}`, { method: 'DELETE', headers: { accept: 'application/json' }, keepalive }).catch(() => {});
+      const voidPin = (p, keepalive = false) => globalThis.BoardUI.hubChange(`/_hub/pins/${encodeURIComponent(p.pin)}`, { method: 'DELETE', headers: { accept: 'application/json' }, keepalive }).catch(() => {});
       const pinLeft = () => Math.max(0, Math.min(PIN_LIFE, Math.ceil((pin.until - Date.now()) / 1000)));
       const paintPin = () => { B.$('.pin-content').innerHTML = pinBody(pin, pin ? pinLeft() : 0, { renewed, error: pinError }); };
       async function askPin() {
@@ -290,7 +290,7 @@ ${pinModalMarkup()}`,
         pinError = null;
         let out = null;
         try {
-          const r = await fetch('/_hub/pins', { method: 'POST', headers: { accept: 'application/json' } });
+          const r = await globalThis.BoardUI.hubChange('/_hub/pins', { headers: { accept: 'application/json' } });
           out = await r.json().catch(() => null);
           if (!r.ok || !out?.pin) throw new Error();
         } catch {
@@ -366,7 +366,7 @@ ${pinModalMarkup()}`,
         paintLogin();
       };
       const loginPost = async (where, body = {}) => {
-        const r = await fetch(`/_hub/claude-login/${where}`, { method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/json' }, body: JSON.stringify(body) });
+        const r = await globalThis.BoardUI.hubChange(`/_hub/claude-login/${where}`, { headers: { accept: 'application/json', 'content-type': 'application/json' }, body: JSON.stringify(body) });
         const out = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error(out.error || `the hub answered ${r.status}`);
         return out;

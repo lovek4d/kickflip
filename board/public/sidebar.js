@@ -197,7 +197,7 @@
       close();
       BoardDialogs.repoSheet({
         async save(input, selected) {
-          const response = await fetch('/_hub/new-board', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) });
+          const response = await globalThis.BoardUI.hubChange('/_hub/new-board', { headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) });
           if (!response.ok) throw new Error(await response.text());
           const { route } = await response.json();
           setData({ ...data, starting: [...(data?.starting || []).filter((s) => s.route !== route), { route, title: input.name, repo: selected.clone, step: 'cloning', stepAt: new Date().toISOString(), askedAt: new Date().toISOString(), failed: false }] });
@@ -208,7 +208,7 @@
         // A course's Starting row ends Pages (ui-sidebar.js), shown at once and then from the hub's answer; a source repo
         // not cloned yet starts it on cloning.
         async course(input, repo) {
-          const response = await fetch('/_hub/new-course', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) });
+          const response = await globalThis.BoardUI.hubChange('/_hub/new-course', { headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) });
           if (!response.ok) throw new Error(await response.text());
           const { route } = await response.json();
           const now = new Date().toISOString();
@@ -227,7 +227,7 @@
       const href = link.getAttribute('href');
       if (!(await BoardDialogs.confirm(`${link.dataset.title}: its session is down. Resume it for the next lesson?`))) return;
       setData({ ...data, sites: data.sites.map((s) => (s.route === route ? { ...s, listen: 'starting', sub: { stale: false, chips: null, status: { shape: 'dot', colour: 'orange', word: 'starting', since: new Date().toISOString() } } } : s)) });
-      const response = await fetch('/_hub/resume-course', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ route }) });
+      const response = await globalThis.BoardUI.hubChange('/_hub/resume-course', { headers: { 'content-type': 'application/json' }, body: JSON.stringify({ route }) });
       if (!response.ok) await BoardDialogs.notice((await response.json().catch(() => ({}))).error || 'The course could not be resumed.');
       else aside.querySelector(`a.sb-row[href="${CSS.escape(href)}"]`)?.click();
       refresh().catch(() => {});
@@ -298,6 +298,8 @@
         try {
           const request = fetch('/_hub/machine/stop', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pid: Number(button.dataset.stop) }) });
           const response = await BoardUI.waitOn(button, request);
+          // Not sent again: by then the number may be another program's.
+          if (response.headers.get('x-kickflip-restarting')) throw new Error('The hub was restarting. Nothing was stopped.');
           if (!response.ok) throw new Error((await response.json().catch(() => null))?.error || `The hub answered ${response.status}.`);
           await read();
         } catch (err) {
@@ -341,7 +343,7 @@
         const refused = el.querySelector('.fs-refused');
         refused.hidden = true;
         try {
-          const response = await BoardUI.waitOn(button, fetch(`/_hub/new-board/${encodeURIComponent(route)}${request.path || ''}`, request.options), { group: el.querySelectorAll('.fs-actions button') });
+          const response = await BoardUI.waitOn(button, globalThis.BoardUI.hubChange(`/_hub/new-board/${encodeURIComponent(route)}${request.path || ''}`, request.options), { group: el.querySelectorAll('.fs-actions button') });
           if (!response.ok) throw new Error(await response.text());
           after();
           sending = false;

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
-import { miniDom } from './mini-dom.mjs';
+import { miniDom, pageContext } from './mini-dom.mjs';
 import { prEmojiView } from '../hub/views.mjs';
 
 // Hub › Slack's emoji rows (board/public/slack-emoji.js) over a page with no browser: the rows hub/views.mjs
@@ -21,7 +21,7 @@ function page({ picks: start = {}, offline = false } = {}) {
   let picks = start;
   let held = null;
   const viewOf = (/** @type {Record<string, string>} */ { signature, ...prPicks }) => JSON.parse(JSON.stringify(prEmojiView({ picks: prPicks, signOff: signature || 'skateboard', line: `_- written by Claude Opus :${signature || 'skateboard'}:_` })));
-  const context = vm.createContext({
+  const context = pageContext({
     document, URLSearchParams,
     fetch: async (url, opts = {}) => {
       calls.push({ url, body: opts.body?.toString() ?? null });

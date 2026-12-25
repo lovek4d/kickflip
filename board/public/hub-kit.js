@@ -37,7 +37,7 @@
       const work = async () => {
         let failed = null;
         try {
-          const r = await fetch(action, { method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' }, body });
+          const r = await globalThis.BoardUI.hubChange(action, { headers: { accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' }, body });
           const out = await r.json().catch(() => null);
           if (r.ok && out) { await land(out); if (B.alive()) answered(out, action); } else failed = out?.error || FAILED;
         } catch { failed = FAILED; }
@@ -197,7 +197,7 @@
     const standalone = navigator.standalone || globalThis.matchMedia?.('(display-mode: standalone)').matches;
     const ios = /iPhone|iPad|iPod/.test(navigator.userAgent || '');
     const keyBytes = (k) => Uint8Array.from(atob(k.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
-    const post = (p, body) => fetch(p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body || {}) }).then((r) => r.json());
+    const post = (p, body) => globalThis.BoardUI.hubChange(p, { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body || {}) }).then((r) => r.json());
     const show = (next) => { if (!B.alive()) return; state = next; paint(); };
     // The endpoint this device last gave the hub, kept in this browser, so that once the subscription goes (the
     // browser dropped or replaced it, or notifications were blocked) the page tells the hub to forget it

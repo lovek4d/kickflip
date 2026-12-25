@@ -1,3 +1,5 @@
+import vm from 'node:vm';
+
 const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr']);
 const RAW = new Set(['textarea', 'script', 'style']);
 const ENT = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
@@ -78,6 +80,14 @@ function matchParts(el, parts, scope, k = parts.length - 1) {
   return false;
 }
 const matchList = (el, list, scope) => list.some((parts) => matchParts(el, parts, scope));
+
+// A vm context of globals for a page's scripts, with ui.js's BoardUI.hubChange sent through its own fetch and no restart
+// to wait out.
+export function pageContext(globals) {
+  const context = vm.createContext(globals);
+  vm.runInContext("globalThis.BoardUI ||= {}; BoardUI.hubChange = (url, init) => fetch(url, { method: 'POST', ...init });", context);
+  return context;
+}
 
 export function miniDom(Target, document) {
   class Node extends Target {

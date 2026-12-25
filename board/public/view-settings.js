@@ -119,7 +119,7 @@
 
   create: (root, siteRoot, ctx) => BoardView.page(root, siteRoot, (B) => {
     const { $, site } = B;
-    const { esc, restartNotice, onBackdrop, outsideBox } = BoardUI;
+    const { esc, restartNotice, onBackdrop, outsideBox, hubChange } = BoardUI;
     const modal = $('#boardSettingsModal');
     // Each part draws its saved answer, then the live one, and takes no change in between (settings-answers.js).
     const answers = globalThis.BoardAnswers.mount(B, { body:$('.settings-body'), reload: () => ctx.reload() });
@@ -193,7 +193,7 @@
       // Close board waits until the hub has stopped the board's session and server. It names the title the sheet shows,
       // so the hub refuses a board renamed since.
       const post = (async () => {
-        const r = await fetch('/_hub/close-board', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ route, name: closure.title }) });
+        const r = await hubChange('/_hub/close-board', { headers: { 'content-type': 'application/json' }, body: JSON.stringify({ route, name: closure.title }) });
         const out = await r.json();
         if (!r.ok) throw new Error(out.error || 'Could not close board.');
         return out;
@@ -272,7 +272,7 @@
       $('#renameBoardStatus').textContent = '';
       const { to, name } = renameAnswer;
       const post = (async () => {
-        const r = await fetch('/_hub/rename-board', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ route, to, title: name }) });
+        const r = await hubChange('/_hub/rename-board', { headers: { 'content-type': 'application/json' }, body: JSON.stringify({ route, to, title: name }) });
         const out = await r.json();
         if (!r.ok) throw new Error(out.error || 'Could not rename the board.');
         return out;
@@ -340,7 +340,7 @@
     }, { holds: '#boardRepo, #ticketsForm' }).catch(() => { $('#boardRepoValue').textContent = 'Could not load repo.'; });
     B.on($('#boardRepo'), 'click', () => {
       closeRepo = BoardDialogs.branchSheet({ repo, async save(input) {
-        const r = await fetch(repoURL, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) });
+        const r = await hubChange(repoURL, { headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) });
         const out = await r.json();
         if (!r.ok) throw new Error(out.error || 'Could not save branch.');
         repo = out;
@@ -545,7 +545,7 @@
           if (!loaded) ticketsTouched = true;
           if (typing) syncTickets(); else saveTickets();
         }, createProject: async (team, name) => {
-          const r = await fetch('/_hub/linear/projects', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ team, name }) });
+          const r = await hubChange('/_hub/linear/projects', { headers: { 'content-type': 'application/json' }, body: JSON.stringify({ team, name }) });
           const out = await r.json().catch(() => ({}));
           if (!r.ok) throw new Error(out.error || 'Could not create the project. Is the host awake?');
           return out;

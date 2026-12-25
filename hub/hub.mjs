@@ -244,7 +244,8 @@ import { siteIcon } from './icons.mjs';
 import { sidebarSites, startRoute, hubHealth, listenSince, sidebarPause } from './home.mjs';
 import { needsCopies } from './needs-copy.mjs';
 import { checkSessions, sessionOf } from './sessions.mjs';
-import { savedByOwner, valueSettings } from './settings-saves.mjs';
+import { ownPage } from './own-pages.mjs';
+import { valueSettings } from './settings-saves.mjs';
 import { startSignals, startingBoards } from './starting-boards.mjs';
 import { codeRestartHeld, logRestart, restartHeld, restartInLine } from './auto-restarts.mjs';
 import { checkLoggedOut, loggedOutEpisodes } from './logged-out.mjs';
@@ -1384,7 +1385,6 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       } catch (e) { if (e.status) return send(e.status, 'text/plain; charset=utf-8', e.message); throw e; }
     }
     if ((p === '/_hub/build' || p === '/_hub/pull' || p === '/_hub/kill') && req.method === 'POST') {
-      if (shuttingDown) return sendJSON(503, { error: 'The hub is stopping. Try again after it restarts.' });
       if (!fromLoopback(req)) {
         return sendJSON(403, { error: `${p === '/_hub/pull' ? 'Pulls' : 'Builds'} can only be ${p === '/_hub/kill' ? 'killed' : 'started'} from the host over loopback.` });
       }
@@ -1730,7 +1730,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     }
     if (url.pathname === '/favicon.ico') { res.writeHead(301, { location: '/_hub/kickflip.png' }).end(); return; }
     if (url.pathname === '/sw.js' || url.pathname === '/manifest.webmanifest' || url.pathname.startsWith('/_hub/')) {
-      savedByOwner(url, () => hubRoute(req, res, url)).then((handled) => { if (handled === false) res.writeHead(404).end(); })
+      ownPage(req, res, url, { stopping: shuttingDown, track }, () => hubRoute(req, res, url)).then((handled) => { if (handled === false) res.writeHead(404).end(); })
         .catch((e) => { if (!res.headersSent) res.writeHead(e.status || 500, { 'content-type': 'text/plain' }); res.end(String(e.message || e)); });
       return;
     }

@@ -21,7 +21,7 @@
   const summary = (reviewers) => (reviewers.length ? plural(reviewers.length) : 'No reviewers yet');
 
   async function post(url, body) {
-    const r = await fetch(url, { method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    const r = await globalThis.BoardUI.hubChange(url, { headers: { accept: 'application/json', 'content-type': 'application/json' }, body: JSON.stringify(body) });
     const out = await r.json().catch(() => ({}));
     return { ok: r.ok, status: r.status, out };
   }

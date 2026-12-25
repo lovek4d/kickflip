@@ -19,6 +19,7 @@ function setup({ shape = '1', pages = new Map(), answer }) {
     document: { hidden: false, documentElement: { dataset: { shape } } },
     BoardUI: {
       statusLine: () => 'offline',
+      hubChange: (url, init) => context.fetch(url, { method: 'POST', ...init }),
       pageCopy: {
         read: async (url) => pages.get(url) || null,
         saveAnswer: async (url, shape, data) => { pages.set(url, { savedAt: new Date().toISOString(), body: { shape, data } }); },

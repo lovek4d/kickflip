@@ -599,6 +599,9 @@
     }
   }
 
+  // A change to the hub's own pages (a POST under /_hub/, or init's method), sent through throughRestart. → its Response
+  const hubChange = (url, init) => throughRestart(() => fetch(url, { method: 'POST', ...init }));
+
   // While a board restarts, the hub answers its own 502 page, and a request can fail outright. fetchJSON waits that out:
   // on a network error, a 5xx or a body that isn't JSON it calls onWait(waitedMs, down) and retries with a growing backoff,
   // then throws once about limit ms have passed, the error carrying down (downOf). Any other answer resolves
@@ -634,7 +637,7 @@
   globalThis.BoardUI = {
     ...globalThis.BoardUI,
     LINK_ARROW, escText,
-    esc, record, time, ago, lasted, since, clock, etaLine, cardTime, replyBody, setHTML, clamped, closeDetails, BUSY, SENDING, waitOn, pending, fetchJSON, RESTARTING, restartNotice, downOf, downLanding, drawLanding, copyNote, SEND_LIMIT_MS, sendWithin, heldAt, throughRestart,
+    esc, record, time, ago, lasted, since, clock, etaLine, cardTime, replyBody, setHTML, clamped, closeDetails, BUSY, SENDING, waitOn, pending, fetchJSON, RESTARTING, restartNotice, downOf, downLanding, drawLanding, copyNote, SEND_LIMIT_MS, sendWithin, heldAt, throughRestart, hubChange,
     attachments, pictureUrls, attachButton, dropZone, sendButton, sendNth, keyedSend, pendingFiles, uploadTiles, sentFiles, protoButton, grillButton, visualButton, REQUEST_BUTTON, requestRow, requestShown, keyedRequest, requestOf, boxSkill, requestWords, mark, statusMark, MARK_ICONS, WORKING_DOT, AGENT_DOT, withdrawButton, PAUSED, BADGE_TONES, badge,
   };
 })();

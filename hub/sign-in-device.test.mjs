@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
-import { miniDom } from '../board/mini-dom.mjs';
+import { miniDom, pageContext } from '../board/mini-dom.mjs';
 import { DEFAULTS } from './schedule.mjs';
 import { settingsView } from './views.mjs';
 
@@ -38,7 +38,7 @@ test('Show PIN opens Sign in a device on the PIN and the address, drains to oran
   const calls = [];
   const pins = ['48291735', '90164428', '11112222'];
   let held = null;
-  const context = vm.createContext({
+  const context = pageContext({
     navigator: {}, localStorage: { getItem: () => null },
     Date: class extends Date { static now() { return now; } },
     setInterval: (fn) => { tick = fn; return 7; }, clearInterval: (id) => { if (id === 7) tick = null; },
@@ -128,7 +128,7 @@ async function devicesSheet(state) {
   const root = new Element('div');
   const calls = [];
   let live;
-  const context = vm.createContext({
+  const context = pageContext({
     window: {}, history: { replaceState() {}, state: null },
     BoardDialogs: { fitSheet: () => () => {} }, AppRouter: { urlOf: () => '/_hub/', viewOf: () => ({}) },
     BoardUI: { ...BOARD_UI, ago: (iso) => AGES[iso] },

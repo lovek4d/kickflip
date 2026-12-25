@@ -44,7 +44,7 @@ BoardView.part((B) => {
     const body = new URLSearchParams(new FormData(form));
     if (ev.submitter?.name) body.append(ev.submitter.name, ev.submitter.value);
     try {
-      const r = await fetch(action, { method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' }, body });
+      const r = await globalThis.BoardUI.hubChange(action, {headers: { accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' }, body });
       if (!r.ok) throw new Error(String(r.status));
       const out = await r.json().catch(() => null);
       if (out?.pause) renderPause(out.pause);
@@ -195,7 +195,7 @@ BoardView.part((B) => {
     const unreached = `Could not exit ${state.board.title}. Is the host awake?`;
     let failed = '';
     try {
-      const r = await fetch('/_hub/exit-orchestrator', { method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/json' }, body: JSON.stringify({ route: B.route }) });
+      const r = await globalThis.BoardUI.hubChange('/_hub/exit-orchestrator', {headers: { accept: 'application/json', 'content-type': 'application/json' }, body: JSON.stringify({ route: B.route }) });
       if (!r.ok) failed = (await r.json()).error || unreached;
     } catch { failed = unreached; }
     exiting = false;

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
-import { miniDom } from '../board/mini-dom.mjs';
+import { miniDom, pageContext } from '../board/mini-dom.mjs';
 import { DEFAULTS, flushAt } from './schedule.mjs';
 import { durationEnd } from './duration.mjs';
 import { hubView, settingsView, prEmojiView } from './views.mjs';
@@ -147,7 +147,7 @@ test('Hub settings modals keep summaries, turn this device on, pause the hub inl
     getSubscription: async () => subscribed ? subscription : null,
     subscribe: async () => { subscribed = true; return subscription; },
   } };
-  const context = vm.createContext({
+  const context = pageContext({
     URL, URLSearchParams, document,
     Date: class extends Date { static now() { return now.getTime(); } },
     location: new URL('https://mac.ts.net/_hub/'), history: { replaceState() {} },
@@ -515,7 +515,7 @@ test("a device that loses its push subscription tells the hub, which forgets it;
   let current = null;
   let permission = 'default';
   const registration = { pushManager: { getSubscription: async () => current && { toJSON: () => ({ endpoint: current }) } } };
-  const context = vm.createContext({
+  const context = pageContext({
     navigator: { userAgent: 'Mac', serviceWorker: { getRegistration: async () => registration } },
     PushManager: class {},
     get Notification() { return { permission }; },
@@ -554,7 +554,7 @@ test('the hub page shows Health and each integration, escaped', async () => {
   const root = new Element('div');
   let live, loads = 0;
   const listeners = [], opened = [];
-  const context = vm.createContext({
+  const context = pageContext({
     navigator: {}, localStorage: { getItem: () => 'mine' },
     BoardView: { page: (root, site, run) => run({ ...HUB_PAGE(), $: (s) => root.querySelector(s), atUnmount() {}, on: (target, type, fn) => listeners.push({ target, type, fn }) }) },
     HubSettings: { create: () => ({ B: { openSettings: (...args) => opened.push(args) }, mount() {}, unmount() {} }) },
@@ -666,7 +666,7 @@ test("the hub's runs-older-code notice jumps to Restart hub, which confirms, wai
   // Each request waits for the test to answer it.
   const answers = [];
   const answer = (status, body, code) => answers.shift()({ ok: status < 400, status, json: async () => body, headers: { get: (k) => (k === 'x-hub-code' ? code : null) } });
-  const context = vm.createContext({
+  const context = pageContext({
     navigator: {},
     setTimeout: (fn) => Promise.resolve().then(fn),
     BoardView: { page: (root, site, run) => run({ ...HUB_PAGE(),$: (s) => root.querySelector(s), alive: () => true, atUnmount() {}, on: (target, type, fn) => listeners.push({ target, type, fn }) }) },
@@ -750,7 +750,7 @@ test("the hub page's Usage card opens Codex's block with Codex share, bars under
   const reading = { at: now.toISOString(), five_hour: { used_percentage: 42, resets_at: t(20).toISOString(), state: 'live' }, seven_day: null };
   const hub = (codexShare, codex = USABLE) => plain(hubView({ st: status(now, DEFAULTS), rows: [], codexShare, codex,
     sidebar: { pause: CALM_GATE, sites: [], hub: {}, notifications: {}, total: 0, usage: { claude: reading, codex: codex.usable && codexShare !== 'off' ? reading : null } } }));
-  const context = vm.createContext({
+  const context = pageContext({
     URLSearchParams, document, navigator: {},
     FormData: class { *[Symbol.iterator]() {} },
     BoardView: { page: (root, site, run) => run({ ...HUB_PAGE(),root, $: (s) => root.querySelector(s), alive: () => true, atUnmount() {}, on: (target, type, fn) => listeners.push({ target, type, fn }) }) },
@@ -831,7 +831,7 @@ test("the hub page's Board defaults section, right under Usage, opens with Build
   const chosen = [];
   const hub = (claude = reading) => plain(hubView({ st: status(now, DEFAULTS), rows: [], codexShare: 'off', codex: USABLE, ...saved,
     sidebar: { pause: CALM_GATE, sites: [], hub: {}, notifications: {}, total: 0, usage: { claude, codex: null } } }));
-  const context = vm.createContext({
+  const context = pageContext({
     URLSearchParams, document, navigator: {},
     FormData: class { *[Symbol.iterator]() {} },
     BoardView: { page: (root, site, run) => run({ ...HUB_PAGE(),root, $: (s) => root.querySelector(s), alive: () => true, atUnmount() {}, on: (target, type, fn) => listeners.push({ target, type, fn }) }) },
@@ -967,7 +967,7 @@ test("the hub page leads with a banner while the hub is paused, and its Resume e
   let settingsCtx;
   const now = t(10);
   const page = (pause) => plain(hubView({ st: status(now, DEFAULTS), rows: [], sidebar: { pause, sites: [], hub: {}, notifications: {}, total: 0 } }));
-  const context = vm.createContext({
+  const context = pageContext({
     URLSearchParams, document, navigator: {},
     FormData: class { *[Symbol.iterator]() {} },
     BoardView: { page: (root, site, run) => run({ ...HUB_PAGE(),root, $: (s) => root.querySelector(s), alive: () => true, atUnmount() {}, on: (target, type, fn) => listeners.push({ target, type, fn }) }) },
@@ -1012,7 +1012,7 @@ test('the pause stepper and banner forms save in place, refresh the sidebar and 
   const choice = { pauseAt: 90, going: false };
   const gateNow = () => usageGate({ claude: { five_hour }, pauseAt: choice.pauseAt, keepGoing: choice.going ? { window: 'five_hour', until: resets_at } : undefined, machine: CALM_GATE.machine });
   const data = () => ({ integrations: [], capacity: { tasksInProgress: 5, serves: 10 }, priority: { builders: { name: 'builders_priority', label: 'Builders', value: 'background', choices: [], description: '' }, testSuites: { name: 'tests_normal_priority', label: 'Test Suites', value: 'background', choices: [], description: '' } },boardDefaults: plain(hubView({ now: new Date(), st: status(new Date(), DEFAULTS), rows: [], sidebar: { pause: CALM_GATE, sites: [], hub: {}, notifications: {}, total: 0 } })).boardDefaults, pause: gateNow(), usage: { claude: { at: new Date().toISOString(), five_hour } }, hub: {}, groups: [], awake: { on: false, unsupported: null }, update: { latest: null, auto: true, clone: false } });
-  const context = vm.createContext({
+  const context = pageContext({
     URLSearchParams, document, navigator: {}, FormData: class { *[Symbol.iterator]() {} },
     BoardView: { page: (root, site, run) => run({ ...HUB_PAGE(),root, $: (s) => root.querySelector(s), toast: (text) => toasts.push(text), alive: () => true, atUnmount() {}, on: (target, type, fn) => listeners.push({ target, type, fn }) }) },
     HubSettings: { create: () => ({ B: {}, mount() {}, unmount() {} }) },
@@ -1054,7 +1054,7 @@ test("a tap on the footer's version checks npm now and shows the answer beside i
   const root = new Element('div');
   let live;
   const listeners = [], requests = [], answers = [];
-  const context = vm.createContext({
+  const context = pageContext({
     navigator: {},
     setTimeout: (fn) => Promise.resolve().then(fn),
     BoardView: { page: (root, site, run) => run({ ...HUB_PAGE(),$: (s) => root.querySelector(s), alive: () => true, atUnmount() {}, on: (target, type, fn) => listeners.push({ target, type, fn }) }) },
@@ -1138,7 +1138,7 @@ test("the pull's state is the hub's: a page opened mid-pull, or after a failed o
     const { Element } = miniDom(class {}, document);
     const root = new Element('div');
     const page = { reloads: 0, listeners: [], live: null };
-    const context = vm.createContext({
+    const context = pageContext({
       navigator: {},
       setTimeout: (fn) => setImmediate(fn),
       BoardView: { page: (r, site, run) => run({ ...HUB_PAGE(),$: (s) => root.querySelector(s), alive: () => true, atUnmount() {}, on: (target, type, fn) => page.listeners.push({ target, type, fn }) }) },
@@ -1227,7 +1227,7 @@ test("the hub page's New strip sits at the top, drawn by the board's own New str
   const root = new Element('div');
   let live;
   const strips = [];
-  const context = vm.createContext({
+  const context = pageContext({
     navigator: {}, localStorage: { getItem: () => null },
     BoardView: { page: (r, site, run) => run({ ...HUB_PAGE(), $: (s) => r.querySelector(s), alive: () => true, atUnmount() {}, on() {} }) },
     HubSettings: { create: () => ({ B: {}, mount() {}, unmount() {} }) },

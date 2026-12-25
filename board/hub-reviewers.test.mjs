@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
-import { miniDom } from './mini-dom.mjs';
+import { miniDom, pageContext } from './mini-dom.mjs';
 
 const ANN = { id: 'rann', name: 'Ann', slack_user: 'U1', github: 'ann', boards: ['Orch', 'Shop'], cards: [] };
 const BOB = { id: 'rbob', name: 'Bob', slack_user: '', github: 'bob', boards: [], cards: [] };
@@ -22,7 +22,7 @@ function page({ reviewers = [ANN, BOB], answer = () => ({}), confirm = true } = 
   const root = new Element('div');
   const posts = [];
   const asked = [];
-  const context = vm.createContext({
+  const context = pageContext({
     document,
     BoardDialogs: { confirm: async (words) => { asked.push(words); return confirm; } },
     fetch: async (url, opts) => {

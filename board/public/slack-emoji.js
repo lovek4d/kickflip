@@ -63,7 +63,7 @@
     async function save(kind, sent) {
       let why = null;
       try {
-        const r = await fetch('/_hub/settings/slack-emoji', { method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ state: kind, emoji: sent.name }) });
+        const r = await globalThis.BoardUI.hubChange('/_hub/settings/slack-emoji', { headers: { accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ state: kind, emoji: sent.name }) });
         const out = await r.json().catch(() => null);
         if (r.ok && out) { view = out; saved(out); } else why = out?.error || FAILED;
       } catch { why = FAILED; }

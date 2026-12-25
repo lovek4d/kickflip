@@ -243,7 +243,7 @@
             rules: last.rules, buttons: { primary: 'btn', quiet: 'btn quiet', icon: 'btn quiet' },
             empty: 'No rules for every board yet.', placeholder: 'Add a rule, such as: Screenshots in every PR that changes a page',
             async save(body) {
-              const r = await fetch('/_hub/settings/rules', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+              const r = await globalThis.BoardUI.hubChange('/_hub/settings/rules', { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
               const out = await r.json().catch(() => ({}));
               if (!r.ok) throw new Error(out.error || 'Could not save. Is the host awake?');
               const n = out.events.length;
@@ -372,7 +372,7 @@
         flash = null;
         paint();
         try {
-          const r = await fetch(`/_hub/${kind}-board`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ route }) });
+          const r = await globalThis.BoardUI.hubChange(`/_hub/${kind}-board`, { headers: { 'content-type': 'application/json' }, body: JSON.stringify({ route }) });
           const out = await r.json();
           if (!r.ok) throw new Error(out.error || `Could not ${kind} the board.`);
           last.closed = (last.closed || []).filter((b) => b.route !== route);
@@ -403,7 +403,7 @@
         unblocking = key;
         flash = null;
         paint();
-        const r = await fetch(`/_hub/blocked/${encodeURIComponent(key)}`, { method: 'DELETE', headers: { accept: 'application/json' } }).catch(() => null);
+        const r = await globalThis.BoardUI.hubChange(`/_hub/blocked/${encodeURIComponent(key)}`, { method: 'DELETE', headers: { accept: 'application/json' } }).catch(() => null);
         if (!r?.ok && r?.status !== 404) flash = { text: `Could not unblock ${name}. Is the host awake?`, error: true };
         unblocking = null;
         await loadDevices();
@@ -415,7 +415,7 @@
         confirming = null;
         flash = null;
         paint();
-        const r = await fetch(`/_hub/devices/${encodeURIComponent(id)}`, { method: 'DELETE', headers: { accept: 'application/json' } }).catch(() => null);
+        const r = await globalThis.BoardUI.hubChange(`/_hub/devices/${encodeURIComponent(id)}`, { method: 'DELETE', headers: { accept: 'application/json' } }).catch(() => null);
         if (!r?.ok && r?.status !== 404) flash = { text: `Could not remove ${name}. Is the host awake?`, error: true };
         removing = null;
         await loadDevices();

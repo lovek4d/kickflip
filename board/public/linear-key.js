@@ -42,7 +42,7 @@
       flash = null;
       pending = (async () => {
         try {
-          const r = await fetch(`/_hub/settings/${kind}`, { method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' }, body });
+          const r = await globalThis.BoardUI.hubChange(`/_hub/settings/${kind}`, { headers: { accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' }, body });
           const out = await r.json().catch(() => null);
           if (destroyed) return;
           if (r.ok && out) { current = out[kind]; saved(out); } else flash = { text: out?.error || FAILED, error: true };

@@ -18,7 +18,7 @@ const LOOK = 100;
 const KEPT_BODY = 1024 * 1024;
 
 /** @param {import('node:http').IncomingMessage} req @returns {Promise<Buffer>} */
-async function bodyOf(req) {
+export async function bodyOf(req) {
   const chunks = [];
   for await (const chunk of req) chunks.push(chunk);
   return Buffer.concat(chunks);
@@ -27,7 +27,7 @@ async function bodyOf(req) {
 // The answer an MCP caller reads as its tool's: each call in body is refused in words, since an HTTP error can read as
 // the whole server being gone.
 /** @param {any} res @param {Buffer | null} body */
-function refuseMcp(res, body) {
+export function refuseMcp(res, body) {
   const asked = JSON.parse(String(body));
   const answers = [asked].flat().filter((m) => m?.id !== undefined).map(({ id, method }) => ({
     jsonrpc: '2.0', id,
