@@ -23,10 +23,16 @@ const START_WAIT_MS = 45000;
 // with its profile dir as cwd, so stop() takes down whatever it started and nothing is left in a worktree.
 const NO_HELPERS = ['--disable-crash-reporter', '--disable-breakpad', '--disable-component-update', '--disable-background-networking'];
 
+// As a Mac's display sleeps, Chrome counts every window as covered and hides its pages, headless too. A hidden page gets
+// no frames, so a call awaiting one is never answered. With this a covered page stays visible and draws
+// (docs/adr/2026-12-25-0240-a-test-chrome-keeps-drawing-while-the-display-sleeps.md).
+const DRAWS_COVERED = '--disable-backgrounding-occluded-windows';
+
 // The Chromes this process started and has not stopped. The process's exit, including a process.exit from
 // exit-with-run.mjs at a file's limit, kills their groups; a SIGKILL gives no exit, so sweepOrphanChromes ends those.
-const running = new Set();
-process.on('exit', () => { for (const pid of running) { try { process.kill(-pid, 'SIGKILL'); } catch { /* gone */ } } });
+// Each pid's {port, errors}: its DevTools port, once it has one, and the file its error output goes to.
+const running = new Map();
+process.on('exit', () => { for (const pid of running.keys()) { try { process.kill(-pid, 'SIGKILL'); } catch { /* gone */ } } });
 
 const groupAlive = (pgid) => { try { process.kill(-pgid, 0); return true; } catch { return false; } };
 
@@ -56,12 +62,16 @@ async function launchOnce(dir, flags) {
   const env = { ...process.env, HOME: os.userInfo().homedir, TMPDIR: runDir() };
   delete env.CHROME_CRASHPAD_PIPE_NAME;
   // At normal priority on macOS, whatever the caller's: a Chrome in background priority takes seconds to draw a page.
-  const [command, ...args] = testSuiteArgv([chromePath(), '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${dir}`, '--no-first-run', ...NO_HELPERS, ...flags, 'about:blank'], { normal: true });
+  const [command, ...args] = testSuiteArgv([chromePath(), '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${dir}`, '--no-first-run', ...NO_HELPERS, DRAWS_COVERED,...flags, 'about:blank'], { normal: true });
+  const errors = path.join(dir, 'chrome-errors.log');
+  const errorsFd = fs.openSync(errors, 'w');
   // Its own process group, so stop can end every helper at once; its cwd is the profile, not the caller's worktree.
   const chrome = spawn(command, args,
     // The account's own home, not a $HOME a caller pointed elsewhere: Chrome's network stack stalls on a home without its keychain.
-    { stdio: 'ignore', env, cwd: dir, detached: true });
-  running.add(chrome.pid);
+    { stdio: ['ignore', 'ignore', errorsFd], env, cwd: dir, detached: true });
+  fs.closeSync(errorsFd);
+  const record = { port: '', errors };
+  running.set(chrome.pid, record);
   const exited = new Promise((resolve) => chrome.once('exit', resolve));
   const stop = async () => {
     running.delete(chrome.pid);
@@ -75,7 +85,33 @@ async function launchOnce(dir, flags) {
   const portFile = path.join(dir, 'DevToolsActivePort');
   for (let i = 0; i < START_WAIT_MS / 100 && !fs.existsSync(portFile); i++) await sleep(100);
   if (!fs.existsSync(portFile)) { await stop(); throw new ChromeStartError(COULD_NOT_START); }
-  return { port: fs.readFileSync(portFile, 'utf8').split('\n')[0], stop };
+  record.port = fs.readFileSync(portFile, 'utf8').split('\n')[0];
+  return { port: record.port, stop };
+}
+
+// The error output in file, a line logged over and over once, as last logged, with how often. Chrome opens a line it
+// logs with [pid:thread:time:level:source], which differs each time.
+function errorOutput(file) {
+  const lines = new Map();
+  for (const line of fs.readFileSync(file, 'utf8').split('\n').filter(Boolean)) {
+    const text = line.replace(/^\[[^\]]*\] /, '');
+    lines.set(text, { line, times: (lines.get(text)?.times ?? 0) + 1 });
+  }
+  return [...lines.values()].map(({ line, times }) => (times > 1 ? `${line} (${times} times)` : line));
+}
+
+// → the lines saying what the Chrome on port is running and what it wrote to its error output.
+async function chromeState(port) {
+  const [pid, record] = [...running].find(([, chrome]) => chrome.port === String(port)) ?? [];
+  if (!pid) return ['this process has no Chrome running on that port, so its processes and error output are unknown'];
+  const { stdout } = await promisify(execFile)('/bin/ps', ['-A', '-o', 'pgid=,pid=,stat=,%cpu=,rss=,args=']);
+  const processes = stdout.split('\n').flatMap((row) => {
+    const [, pgid, own, stat, cpu, rss, args] = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(\S+)\s+(\d+)\s+(.*)$/.exec(row) ?? [];
+    if (pgid !== String(pid)) return [];
+    const type = /--utility-sub-type=(\S+)/.exec(args)?.[1] ?? /--type=(\S+)/.exec(args)?.[1] ?? 'browser';
+    return [`  ${type}: pid ${own}, state ${stat}, ${cpu}% CPU, ${Math.round(Number(rss) / 1024)} MB in memory`];
+  });
+  return ['processes:', ...(processes.length ? processes : ['  none']), "Chrome's error output:", ...errorOutput(record.errors)];
 }
 
 // → {port, stop} for a Chrome running with its profile in dir. A busy host can leave Chrome without a port, so a launch
@@ -93,6 +129,12 @@ export async function startChrome(dir, flags = [], once = launchOnce) {
 // Far past a slow answer, a call that awaits the page's own promise included
 // (docs/adr/2026-12-22-1444-a-devtools-call-chrome-never-answers-fails-by-name.md).
 const ANSWER_WAIT_MS = 60000;
+class UnansweredError extends Error {}
+
+// How long a page that left a call unanswered has to answer one that needs no frame, and to draw a frame
+// (docs/adr/2026-12-25-0240-a-test-chrome-keeps-drawing-while-the-display-sleeps.md).
+const STATE_WAIT_MS = 5000;
+const FRAME_WAIT_MS = 2000;
 
 // → {cdp(method, params, limit), on(listener) → off, close()} for a new tab in the Chrome listening on port.
 export async function openTab(port) {
@@ -103,15 +145,19 @@ export async function openTab(port) {
   let id = 0;
   const waiting = new Map();
   const listeners = [];
+  let crashed = false;
   ws.onmessage = ({ data }) => {
     const m = JSON.parse(data);
     if (m.id) waiting.get(m.id)?.(m);
-    else listeners.forEach((fn) => fn(m));
+    else {
+      if (m.method === 'Inspector.targetCrashed') crashed = true;
+      listeners.forEach((fn) => fn(m));
+    }
   };
-  const cdp = (method, params = {}, limit = ANSWER_WAIT_MS) => new Promise((resolve, reject) => {
+  const send = (method, params, limit) => new Promise((resolve, reject) => {
     const n = ++id;
     // Unref'd: a call still unanswered once the tab is closed keeps no process open.
-    const timer = setTimeout(() => { waiting.delete(n); reject(new Error(`Chrome did not answer ${method} within ${limit}ms: ${JSON.stringify(params)}`)); }, limit).unref();
+    const timer = setTimeout(() => { waiting.delete(n); reject(new UnansweredError(`Chrome did not answer ${method} within ${limit}ms: ${JSON.stringify(params)}`)); }, limit).unref();
     waiting.set(n, (m) => {
       clearTimeout(timer);
       waiting.delete(n);
@@ -120,6 +166,24 @@ export async function openTab(port) {
     });
     ws.send(JSON.stringify({ id: n, method, params }));
   });
+  // → what the page answers expression with, or how it didn't.
+  const asked = (expression, limit) => send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, limit)
+    .then((answer) => answer.result.value, (e) => (e instanceof UnansweredError ? `no answer within ${limit}ms` : `refused, ${e.message}`));
+  // → the lines saying whether the page still answers and draws.
+  const pageState = async () => {
+    const page = await asked(`[document.visibilityState, document.hasFocus() ? 'focused' : 'not focused', document.readyState].join(', ')`, STATE_WAIT_MS);
+    if (crashed) return ["the page's process crashed"];
+    const frame = await asked(`new Promise((resolve) => requestAnimationFrame(() => resolve('drawn')))`, FRAME_WAIT_MS);
+    return [`the page, asked again without a frame: ${page}`, `a frame asked for now: ${frame}`];
+  };
+  const cdp = async (method, params = {}, limit = ANSWER_WAIT_MS) => {
+    try { return await send(method, params, limit); } catch (e) {
+      if (!(e instanceof UnansweredError)) throw e;
+      throw new Error([e.message, ...await pageState(), ...await chromeState(port)].join('\n'));
+    }
+  };
+  // Chrome reports a crash of the page's process only to a tab that has asked for it.
+  await send('Inspector.enable', {}, ANSWER_WAIT_MS);
   const close = async () => {
     ws.close();
     await fetch(`http://127.0.0.1:${port}/json/close/${target.id}`).catch(() => {});

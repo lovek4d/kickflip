@@ -69,10 +69,70 @@ test('a call Chrome never answers fails by its method and parameters once its li
   const chrome = await startChrome(fs.realpathSync(tempDir('chrome-silent-')));
   try {
     const tab = await openTab(chrome.port);
-    await assert.rejects(tab.cdp('Runtime.evaluate', { expression: 'new Promise(() => {})', awaitPromise: true }, 50),
-      { message: 'Chrome did not answer Runtime.evaluate within 50ms: {"expression":"new Promise(() => {})","awaitPromise":true}' });
+    const { message } = await unanswered(tab, 'new Promise(() => {})');
+    assert.equal(message.split('\n')[0], 'Chrome did not answer Runtime.evaluate within 50ms: {"expression":"new Promise(() => {})","awaitPromise":true}');
     assert.equal((await tab.cdp('Runtime.evaluate', { expression: '1', returnByValue: true })).result.value, 1);
     await tab.close();
+  } finally { await chrome.stop(); }
+});
+
+// docs/adr/2026-12-25-0240-a-test-chrome-keeps-drawing-while-the-display-sleeps.md
+// Reads the flag Chrome runs with: showing what it does takes putting the Mac's display to sleep.
+test('a started Chrome keeps the pages of a covered window visible, as every window is while the display sleeps', { skip }, async () => {
+  const dir = fs.realpathSync(tempDir('chrome-covered-'));
+  const chrome = await startChrome(dir);
+  try {
+    const browser = execFileSync('ps', ['-axo', 'command='], { encoding: 'utf8' }).split('\n').find((row) => row.includes(`--user-data-dir=${dir}`) && !row.includes('--type='));
+    assert.match(browser, / --disable-backgrounding-occluded-windows /);
+  } finally { await chrome.stop(); }
+});
+
+// The error of a call on tab that evaluates expression and is left unanswered for 50 ms.
+const unanswered = (tab, expression) => tab.cdp('Runtime.evaluate', { expression, awaitPromise: true }, 50).then(() => assert.fail('answered'), (e) => e);
+
+test("an unanswered call's failure says the page is visible, answers and draws, and names Chrome's processes and its error output", { skip }, async () => {
+  const chrome = await startChrome(fs.realpathSync(tempDir('chrome-state-')));
+  try {
+    const tab = await openTab(chrome.port);
+    const { message } = await unanswered(tab, 'new Promise(() => {})');
+    assert.match(message, /\nthe page, asked again without a frame: visible, (not )?focused, complete\n/);
+    assert.match(message, /\na frame asked for now: drawn\n/);
+    assert.match(message, /\nprocesses:\n(  .+\n)*  gpu-process: /);
+    assert.match(message, /\n  renderer: /);
+    assert.match(message, /\nChrome's error output:\n(.*\n)*.*DevTools listening on/);
+    await tab.close();
+  } finally { await chrome.stop(); }
+});
+
+test("an unanswered call's failure says a page whose frames have stopped still answers, and that no frame came", { skip }, async () => {
+  const chrome = await startChrome(fs.realpathSync(tempDir('chrome-frames-')));
+  try {
+    const tab = await openTab(chrome.port);
+    // Stands for a page Chrome has stopped drawing: its scripts run and no frame comes.
+    await tab.cdp('Runtime.evaluate', { expression: 'window.requestAnimationFrame = () => 0' });
+    const { message } = await unanswered(tab, 'new Promise((resolve) => requestAnimationFrame(resolve))');
+    assert.match(message, /\nthe page, asked again without a frame: visible, /);
+    assert.match(message, /\na frame asked for now: no answer within 2000ms\n/);
+    await tab.close();
+  } finally { await chrome.stop(); }
+});
+
+test("an unanswered call's failure says a page whose script is stuck answers nothing", { skip }, async () => {
+  const chrome = await startChrome(fs.realpathSync(tempDir('chrome-stuck-')));
+  try {
+    const tab = await openTab(chrome.port);
+    const { message } = await unanswered(tab, 'for (;;);');
+    assert.match(message, /\nthe page, asked again without a frame: no answer within 5000ms\n/);
+  } finally { await chrome.stop(); }
+});
+
+test("an unanswered call's failure says the page's process crashed", { skip }, async () => {
+  const chrome = await startChrome(fs.realpathSync(tempDir('chrome-crashed-')));
+  try {
+    const tab = await openTab(chrome.port);
+    const failed = unanswered(tab, 'new Promise(() => {})');
+    tab.cdp('Page.crash').catch(() => {});
+    assert.match((await failed).message, /\nthe page's process crashed\n/);
   } finally { await chrome.stop(); }
 });
 
