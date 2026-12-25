@@ -169,7 +169,7 @@ Eight digits that sign in one device within 60 seconds, from `kickflip link` or 
 _Avoid_: code, OTP, sign-in link
 
 **Board session**:
-A board's owning session as the manifest records it in the site's owner: its id and its folder (`repo`, where `claude --resume` finds it). Only the hub's start flow records one: it launches the orchestrator in the background, on the line `/kickflip orchestrator '<board name>'`, and resumes the ones it launched, recording the id each comes back under. No other session joins a board as its orchestrator ([Only the hub starts a board's orchestrator](docs/adr/2026-12-25-1300-only-the-hub-starts-a-boards-orchestrator.md)).
+A board's owning session as the manifest records it in the site's owner: its id and its folder (`repo`, where `claude --resume` finds it). Only the hub's start flow records one: it launches the orchestrator in the background, on the line `/kickflip-orchestrator '<board name>'`, and resumes the ones it launched, recording the id each comes back under. No other session joins a board as its orchestrator ([Only the hub starts a board's orchestrator](docs/adr/2026-12-25-1300-only-the-hub-starts-a-boards-orchestrator.md)).
 _Avoid_: orchestrator process, agent
 
 **Attach**:

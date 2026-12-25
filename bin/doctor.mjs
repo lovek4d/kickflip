@@ -133,7 +133,7 @@ export async function doctorReport({ home = os.homedir(), cloneRoot = runningClo
   add('fzf', fzf.status === 0 ? 'ok' : 'optional', fzf.status === 0 ? (fzf.stdout || 'installed').trim().split('\n')[0] : 'not installed; with it, a command given no name offers a list to pick from', hints.fzf);
 
   group = 'setup';
-  const linkItems = ['kickflip skill link', 'kickflip-hooks link', '~/.claude/statusline.sh'];
+  const linkItems = ['kickflip skill link', 'kickflip-hooks link', 'kickflip-orchestrator link', '~/.claude/statusline.sh'];
   for (const [i, entry] of inspectLinks({ home, cloneRoot }).entries()) {
     if (entry.refusal) {
       const stat = fs.lstatSync(entry.link);

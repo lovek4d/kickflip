@@ -254,7 +254,7 @@ test('init --dry-run CLI writes no setup and invokes no service', async () => {
   assert.match(result.stdout, /would leave the tailnet alone: it is off/);
   // The prereq check reads (it asks launchctl print and mdfind); nothing starts a service or maps tailscale.
   assert.deepEqual(fixture.calls().filter(([command, sub]) => (command === 'launchctl' && sub !== 'print') || command === 'systemctl' && sub !== '--user' || command === 'tailscale' && sub === 'serve'), []);
-  for (const written of ['Library', '.config', path.join('.claude', 'settings.json'), path.join('.claude', 'statusline.sh'), path.join('.claude', 'skills', 'kickflip'), path.join('.claude', 'skills', 'kickflip-hooks'), path.join('.claude', 'kickflip', 'settings.json')]) {
+  for (const written of ['Library', '.config', path.join('.claude', 'settings.json'), path.join('.claude', 'statusline.sh'), path.join('.claude', 'skills', 'kickflip'), path.join('.claude', 'skills', 'kickflip-hooks'), path.join('.claude', 'skills', 'kickflip-orchestrator'),path.join('.claude', 'kickflip', 'settings.json')]) {
     assert.equal(fs.existsSync(path.join(fixture.scratch, written)), false, written);
   }
 });
@@ -274,13 +274,20 @@ test('join records the session and its folder: --repo, else the live session\'s 
   assert.deepEqual(owner(), ['s-notes-2', 'Notes', path.join(repo, 'apps')]);
 });
 
+// docs/adr/2026-12-25-1334-two-slim-skills-one-for-any-session-and-one-for-orchestrators.md: an npm update runs no init,
+// so a start and a resume each make the orchestrators' skill link the update brought no install step for.
+const skillLink = () => path.join(home, '.claude', 'skills', 'kickflip-orchestrator');
+const orchestratorSkill = () => path.join(home, '.claude', 'skills', 'kickflip', 'skills', 'kickflip-orchestrator');
+
 test('a start runs claude --bg in the folder, in auto mode with isolation off', async () => {
   json(await cli(['join', '--name', 'Shop', '--session', 's-old', '--repo', repo]));
+  assert.equal(fs.lstatSync(skillLink(), { throwIfNoEntry: false }), undefined);
   const r = json(await runSession('start', 'shop'));
+  assert.equal(fs.readlinkSync(skillLink()), orchestratorSkill());
   const [call] = calls();
   const { id } = call;
   assert.deepEqual(call.argv.slice(0, -1), ['--bg', ...tools('shop'), '--name', 'Shop', '--permission-mode', 'auto', '--settings', BG_SETTINGS, '--model', 'opus']);
-  assert.match(call.argv.at(-1), /^\/kickflip orchestrator 'Shop'\n/);
+  assert.match(call.argv.at(-1), /^\/kickflip-orchestrator 'Shop'\n/);
   const settings = JSON.parse(BG_SETTINGS);
   assert.deepEqual(Object.keys(settings), ['worktree', 'env', 'permissions', 'hooks']);
   // docs/adr/2026-12-22-1055-an-orchestrators-command-goes-to-the-background-at-15-seconds.md
@@ -338,10 +345,12 @@ test("start trusts a clone the hub made under its realpath before claude --bg, s
 test('a resume runs claude --resume <id> --bg in the recorded folder, and a start and a resume refuse a live session', async () => {
   const { session: id } = manifest().sites.shop.owner;
   const before = calls().length;
+  fs.unlinkSync(skillLink());
   const r = json(await runSession('resume', 'shop'));
   const call = calls()[before];
   assert.deepEqual(call.argv.slice(0, -1), ['--resume', id, '--bg', ...tools('shop'), '--name', 'Shop', '--permission-mode', 'auto', '--settings', BG_SETTINGS, '--model', 'opus']);
-  assert.ok(call.argv.at(-1).startsWith("/kickflip orchestrator 'Shop'\n"));
+  assert.ok(call.argv.at(-1).startsWith("/kickflip-orchestrator 'Shop'\n"));
+  assert.equal(fs.readlinkSync(skillLink()), orchestratorSkill());
   assert.ok(call.argv.at(-1).endsWith(`wait-events.mjs shop "$CLAUDE_CODE_SESSION_ID", then go on with what its events ask.`), call.argv.at(-1));
   assert.deepEqual([call.cwd, r.session, r.repo], [repo, id, repo]);
   liveRecord(id, repo);
@@ -379,7 +388,7 @@ test('resume wakes a background session in place with no flags, and records the 
   const call = calls()[before];
   assert.deepEqual(call.argv.slice(0, -1), ['--resume', id, '--bg']);
   // A copy comes back under a new id, so the prompt names the id the session's own shell holds.
-  assert.match(call.argv.at(-1), /^\/kickflip orchestrator 'Audit'\n[^]*wait-events\.mjs audit "\$CLAUDE_CODE_SESSION_ID"/);
+  assert.match(call.argv.at(-1), /^\/kickflip-orchestrator 'Audit'\n[^]*wait-events\.mjs audit "\$CLAUDE_CODE_SESSION_ID"/);
   assert.deepEqual([r.session, r.previous, r.confirmed, manifest().sites.audit.owner.session], [id, id, true, id]);
   write(copyNext, '');
   const copy = json(await runSession('resume', 'audit'));
@@ -397,9 +406,9 @@ test("the hub starts and resumes every board's orchestrator on a line of its own
   // session's one step is its watcher, under the id the session reads from its own environment.
   const watcher = (route) => `${nodeBin()} ${path.join(SKILL, 'bin', 'wait-events.mjs')} ${route} "$CLAUDE_CODE_SESSION_ID"`;
   assert.equal(startArgv({ route: 'bob-s-board', name: "Bob's board", first: undefined }).at(-1),
-    `/kickflip orchestrator 'Bob'\\''s board'\nThe hub started this session as the board's orchestrator: launch its watcher as a background task (run_in_background, never &): ${watcher('bob-s-board')}, then run kickflip board --site bob-s-board brief while it waits, and go on with what the board asks.`);
+    `/kickflip-orchestrator 'Bob'\\''s board'\nThe hub started this session as the board's orchestrator: launch its watcher as a background task (run_in_background, never &): ${watcher('bob-s-board')}, then run kickflip board --site bob-s-board brief while it waits, and go on with what the board asks.`);
   assert.equal(resumePrompt('ops', 'Operations'),
-    `/kickflip orchestrator 'ops'\nThe hub resumed this session, the board's orchestrator, because /ops had nobody listening: relaunch its watcher as a background task (run_in_background, never &): ${watcher('ops')}, then go on with what its events ask.`);
+    `/kickflip-orchestrator 'ops'\nThe hub resumed this session, the board's orchestrator, because /ops had nobody listening: relaunch its watcher as a background task (run_in_background, never &): ${watcher('ops')}, then go on with what its events ask.`);
 });
 
 // One route runs end to end; the route lookups test below covers each property name in-process.
@@ -477,7 +486,7 @@ test("attach says Waking up, resumes the board's session in the background, in i
   assert.deepEqual(r, { status: 0, stdout: 'Waking up…\nforeground stdin: hello\n', stderr: 'foreground stderr\n' });
   const [resume, attach, ...more] = calls().slice(before);
   assert.deepEqual(resume.argv.slice(0, -1), ['--resume', BOARD_ID, '--bg', ...tools('dev-hub'), '--name', 'Dev Hub', '--permission-mode', 'auto', '--settings', BG_SETTINGS, '--model', 'opus']);
-  assert.ok(resume.argv.at(-1).startsWith("/kickflip orchestrator 'Dev Hub'\n"));
+  assert.ok(resume.argv.at(-1).startsWith("/kickflip-orchestrator 'Dev Hub'\n"));
   assert.doesNotMatch(resume.argv.at(-1), /hub session/);
   assert.deepEqual([resume.cwd, resume.isolation, resume.claudecode], [repo, 'none', null]);
   assert.deepEqual([attach.argv, attach.claudecode, more], [['attach', BOARD_ID.slice(0, 8)], null, []]);
@@ -505,7 +514,7 @@ test('attach starts a board with no session yet afresh in its recorded folder, a
   assert.equal(r.status, 0, r.stderr);
   const [start, attach] = calls().slice(before);
   assert.deepEqual([start.argv[0], start.argv.includes('--resume'), start.cwd], ['--bg', false, repo]);
-  assert.ok(start.argv.at(-1).startsWith("/kickflip orchestrator 'Dev Hub'\nThe hub started this session"));
+  assert.ok(start.argv.at(-1).startsWith("/kickflip-orchestrator 'Dev Hub'\nThe hub started this session"));
   assert.deepEqual(attach.argv, ['attach', start.id.slice(0, 8)]);
   assert.equal(manifest().sites['dev-hub'].owner.session, start.id);
 });
@@ -698,7 +707,7 @@ test('a start and a resume keep clone paths under the installed link across a cl
   assert.equal(hook.command, `"${nodeBin()}" "${path.join(link, 'hub', 'permission-denied-hook.mjs')}"`);
   const resumed = json(await runSession('resume', 'linked', {}, { entry: link }));
   assert.equal(resumed.repo, link);
-  assert.ok(calls().at(-1).argv.at(-1).startsWith("/kickflip orchestrator 'linked'\n"));
+  assert.ok(calls().at(-1).argv.at(-1).startsWith("/kickflip-orchestrator 'linked'\n"));
   const moved = clone + '-moved';
   fs.renameSync(clone, moved);
   fs.unlinkSync(link);

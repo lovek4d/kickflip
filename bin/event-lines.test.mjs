@@ -43,8 +43,8 @@ function writtenKinds() {
   for (const k of NO_EVENT) kinds.delete(k);
   return kinds;
 }
-// What a session can read: SKILL.md, and docs/reference.md, which holds the hub's and boards' workings it left out.
-const skill = ['SKILL.md', 'docs/reference.md'].map((f) => fs.readFileSync(path.join(root, f), 'utf8')).join('\n');
+// What a session can read: the two skills, and docs/reference.md, which holds the hub's and boards' workings they leave out.
+const skill = ['SKILL.md', 'skills/kickflip-orchestrator/SKILL.md', 'docs/reference.md'].map((f) => fs.readFileSync(path.join(root, f), 'utf8')).join('\n');
 /** @type {(kind: string, data?: any) => any} */
 const event = (kind, data = { key: 'w/A1' }) => ({ id: 'e1', ts: '2026-11-07T10:00:00Z', kind, data });
 const onCard = (kind, card, e = {}) => EVENT_KINDS[kind].line(e, card, {});

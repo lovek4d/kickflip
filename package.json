@@ -20,6 +20,7 @@
     "board/",
     "hub/",
     "shared/",
+    "skills/",
     "starter/",
     "tickets/",
     "hooks-plugin/",

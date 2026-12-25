@@ -16,6 +16,7 @@ beforeEach(() => {
   home = fs.realpathSync(tempDir('kickflip-starting-'));
   root = path.join(home, 'dev', 'kickflip');
   fs.mkdirSync(path.join(root, 'hooks-plugin'), { recursive: true });
+  fs.mkdirSync(path.join(root, 'skills', 'kickflip-orchestrator'), { recursive: true });
   fs.mkdirSync(path.join(root, 'bin'));
   fs.writeFileSync(path.join(root, 'bin', 'statusline.mjs'), '#!/usr/bin/env node\n', { mode: 0o755 });
 });

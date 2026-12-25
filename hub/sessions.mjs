@@ -34,7 +34,7 @@ import { readOrchestratorModel } from '../shared/hub-settings.mjs';
 import { BG_SETTINGS } from '../board/agents.mjs';
 import { CACHE_TTL, lastTurn as transcriptWrite } from './session-activity.mjs';
 import { claudeEnv, loggedOutRoutes } from './claude-login.mjs';
-import { storedPath, watcherCommand } from '../bin/install.mjs';
+import { ORCHESTRATOR_SKILL, linkOrchestratorSkill, storedPath, watcherCommand } from '../bin/install.mjs';
 import { boardFiles } from './board-site.mjs';
 import { needsOrchestrator } from '../board/domain.mjs';
 import { tellBoard } from '../board/files.mjs';
@@ -161,10 +161,9 @@ export async function stopSession(owner, { live = liveSessions, stop = runSessio
 const common = ({ name, route }) => [...(route ? mcpArgs(route, 'orchestrator') : []), '--name', name, '--permission-mode', 'auto', '--settings', BG_SETTINGS, '--model', readOrchestratorModel()];
 // The board name stays one quoted word of the prompt's command.
 const quote = (s) => `'${s.replaceAll("'", "'\\''")}'`;
-// The hub's own line, which starts and resumes every board's orchestrator alike; it loads the kickflip skill, and
-// /kickflip board, for any other session, is another command
-// (docs/adr/2026-12-25-1300-only-the-hub-starts-a-boards-orchestrator.md).
-const orchestratorLine = (route, title) => `/kickflip orchestrator ${quote(joinName(route, title))}`;
+// The hub's own line, which starts and resumes every board's orchestrator alike. It loads the orchestrators' skill,
+// which no other session is offered (docs/adr/2026-12-25-1334-two-slim-skills-one-for-any-session-and-one-for-orchestrators.md).
+const orchestratorLine = (route, title) => `/${ORCHESTRATOR_SKILL} ${quote(joinName(route, title))}`;
 // docs/adr/2026-12-09-0350-the-hub-joins-a-board-for-the-orchestrator-it-starts.md: the hub records the session as the
 // board's owner, so its one step is its watcher. `claude --bg` picks the session's id, so the command names the one the
 // session's shell holds, $CLAUDE_CODE_SESSION_ID.
@@ -237,6 +236,7 @@ export async function startSession(route, { manifest = readManifest(), repo, fir
   }
   const name = routeRecord(manifest?.sites, route)?.title || routeRecord(manifest?.starting, route)?.title || route;
   const argv = startArgv({ route, name, first, dirs });
+  if (!first) linkOrchestratorSkill();
   const r = await run(argv, { cwd: dir });
   if (r.status !== 0) {
     const output = (r.stderr || '').trim() || (r.stdout || '').trim();
@@ -378,6 +378,7 @@ async function resumeRecordedSession(route, { manifest = readManifest(), run = r
   refuseLive(rec, live);
   const background = await isBackground(rec.session, { run, cwd: rec.repo });
   const argv = resumeArgv({ id: rec.session, route, name: rec.title, background, prompt });
+  if (!prompt) linkOrchestratorSkill();
   const r = await run(argv, { cwd: rec.repo });
   if (r.status !== 0) throw new SessionError(`claude --resume failed (${r.status}): ${(r.stderr || r.stdout).trim().slice(0, 300)}`, 'failed');
   const { session, confirmed } = await startedId(r.stdout, rec.session);

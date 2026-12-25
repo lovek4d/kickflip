@@ -45,11 +45,38 @@ export function storedPath(realPath, { home = os.homedir(), skillsDir = path.joi
   return linked ? path.join(link, relative) : realPath;
 }
 
+// The skill every orchestrator starts with, linked through the kickflip skill's link, so it follows an update or a moved clone
+// (docs/adr/2026-12-25-1334-two-slim-skills-one-for-any-session-and-one-for-orchestrators.md).
+export const ORCHESTRATOR_SKILL = 'kickflip-orchestrator';
+// Each skill link that goes through the kickflip skill's link → its folder in the package.
+const INNER_LINKS = { 'kickflip-hooks': 'hooks-plugin', [ORCHESTRATOR_SKILL]: path.join('skills', ORCHESTRATOR_SKILL) };
+
+// Makes the orchestrator skill's link when nothing is at its path. An npm update runs no init, so the hub calls this
+// before each start and resume of an orchestrator; doctor reports anything else found there.
+export function linkOrchestratorSkill(home = os.homedir()) {
+  const skillsDir = path.join(home, '.claude', 'skills');
+  fs.mkdirSync(skillsDir, { recursive: true });
+  try { fs.symlinkSync(path.join(skillsDir, 'kickflip', INNER_LINKS[ORCHESTRATOR_SKILL]), path.join(skillsDir, ORCHESTRATOR_SKILL), 'dir'); } catch (e) { if (e.code !== 'EEXIST') throw e; }
+}
+
+// Removes the skill link name when it points into the kickflip skill, and leaves anything else at that path. → whether it did
+export function unlinkSkill(name, home = os.homedir()) {
+  const skillsDir = path.join(home, '.claude', 'skills');
+  const link = path.join(skillsDir, name);
+  if (!fs.lstatSync(link, { throwIfNoEntry: false })?.isSymbolicLink()) return false;
+  const into = path.relative(path.join(skillsDir, 'kickflip'), path.resolve(skillsDir, fs.readlinkSync(link)));
+  if (into.startsWith('..') || path.isAbsolute(into)) return false;
+  fs.unlinkSync(link);
+  return true;
+}
+
 export function inspectLinks({ home = os.homedir(), skillsDir = path.join(home, '.claude', 'skills'), cloneRoot = runningClone() } = {}) {
   const root = fs.realpathSync(cloneRoot);
-  const links = [['kickflip', root], ['kickflip-hooks', path.join(root, 'hooks-plugin')]].map(([name, source]) => {
+  const links = ['kickflip', ...Object.keys(INNER_LINKS)].map((name) => {
+    const inner = INNER_LINKS[name];
+    const source = inner ? path.join(root, inner) : root;
     if (!fs.statSync(source, { throwIfNoEntry: false })?.isDirectory()) throw new Error(`not a directory: ${source}`);
-    const target = name === 'kickflip' ? source : path.resolve(skillsDir, 'kickflip', 'hooks-plugin');
+    const target = inner ? path.resolve(skillsDir, 'kickflip', inner) : source;
     const link = path.resolve(skillsDir, name);
     const existing = fs.lstatSync(link, { throwIfNoEntry: false });
     let refusal;
@@ -57,7 +84,8 @@ export function inspectLinks({ home = os.homedir(), skillsDir = path.join(home, 
       let real;
       try { real = fs.realpathSync(link); } catch (e) { if (e.code !== 'ENOENT') throw e; }
       if (existing.isSymbolicLink()) {
-        if (real !== fs.realpathSync(source)) refusal = `refusing to replace link ${link} -> ${fs.readlinkSync(link)}; remove that link explicitly, then rerun kickflip doctor --fix`;
+        // A link that already names target is right, and dangles only until the kickflip link it goes through is made.
+        if (real !== fs.realpathSync(source) && path.resolve(skillsDir, fs.readlinkSync(link)) !== target) refusal = `refusing to replace link ${link} -> ${fs.readlinkSync(link)}; remove that link explicitly, then rerun kickflip doctor --fix`;
       } else if (!existing.isDirectory() || real !== fs.realpathSync(source)) {
         refusal = `refusing to replace real path ${link}; move it aside explicitly, then rerun kickflip doctor --fix`;
       }

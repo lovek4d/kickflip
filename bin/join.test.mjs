@@ -244,7 +244,7 @@ test('kickflip join in a repo makes a local board named as asked, with its GitHu
   const entry = manifest()['my-app'];
   const [call] = claudeCalls();
   assert.deepEqual([call.cwd, call.argv[0]], [repo, '--bg']);
-  assert.match(call.argv.at(-1), /^\/kickflip orchestrator 'My app'\nThe hub started this session as the board's orchestrator/);
+  assert.match(call.argv.at(-1), /^\/kickflip-orchestrator 'My app'\nThe hub started this session as the board's orchestrator/);
   const [record] = fs.readdirSync(path.join(home, '.claude', 'sessions'));
   const { sessionId: session } = JSON.parse(fs.readFileSync(path.join(home, '.claude', 'sessions', record), 'utf8'));
   assert.deepEqual(
@@ -351,7 +351,7 @@ test('kickflip join in a repo with no origin makes a board with no GitHub repo a
   assert.deepEqual(['hub' in entry, entry.local, entry.github, entry.branch, entry.owner.repo], [false, true, undefined, 'main', repo]);
   const [start, ...more] = claudeCalls().slice(before);
   assert.deepEqual([start.argv[0], start.cwd, more], ['--bg', repo, []]);
-  assert.ok(start.argv.at(-1).startsWith("/kickflip orchestrator 'Second'\n"), start.argv.at(-1));
+  assert.ok(start.argv.at(-1).startsWith("/kickflip-orchestrator 'Second'\n"), start.argv.at(-1));
 });
 
 // [Only the hub starts a board's orchestrator](../docs/adr/2026-12-25-1300-only-the-hub-starts-a-boards-orchestrator.md)

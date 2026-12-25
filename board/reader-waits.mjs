@@ -12,7 +12,7 @@ export function readerOf(agents) {
 
 export const READER_JOB = '; say the job, a question to answer or faults to find in the plan or the diff, and name any skills to run with --skills';
 
-// Said wherever Start comes up, in these words, SKILL.md's line on Start included.
+// Said wherever Start comes up, in these words, the orchestrators' skill's line on it included.
 // docs/adr/2026-12-25-0250-a-filed-task-is-investigated-before-its-start-is-offered.md
 export const CAUSE_FIRST = "Where something goes wrong and why isn't confirmed, send a reader first: a reader finds out why, and Start is for writing code.";
 

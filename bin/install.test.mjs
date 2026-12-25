@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
-import { runInstall, installLinks, installClaudeSettings, offerBoardCliRule, removeRetiredState, uninstallStatusLine, storedPath, nodeBin, WATCHER_STOP, BOARD_CLI_RULE } from './install.mjs';
+import { runInstall, installLinks, linkOrchestratorSkill,installClaudeSettings, offerBoardCliRule, removeRetiredState, uninstallStatusLine, storedPath, nodeBin, WATCHER_STOP, BOARD_CLI_RULE } from './install.mjs';
 import { tailnetUrl } from '../shared/tailnet.mjs';
 import { hubService } from '../shared/service.mjs';
 import { cloneRoot } from '../shared/repos.mjs';
@@ -23,13 +23,15 @@ beforeEach(() => {
   root = path.join(home, 'dev', 'kickflip clone');
   skills = path.join(home, '.claude', 'skills');
   fs.mkdirSync(path.join(root, 'hooks-plugin'), { recursive: true });
+  fs.mkdirSync(path.join(root, 'skills', 'kickflip-orchestrator'), { recursive: true });
   fs.mkdirSync(path.join(root, 'bin'));
   fs.writeFileSync(path.join(root, 'bin', 'statusline.mjs'), '#!/usr/bin/env node\n', { mode: 0o755 });
 });
 
 const install = (options = {}) => installLinks({ home, cloneRoot: root, ...options });
-const targets = () => [root, path.join(skills, 'kickflip', 'hooks-plugin'), path.join(skills, 'kickflip', 'bin', 'statusline.mjs')];
-const skillLinks = () => ['kickflip', 'kickflip-hooks'].map((name) => path.join(skills, name));
+const targets = () => [root, path.join(skills, 'kickflip', 'hooks-plugin'), path.join(skills, 'kickflip', 'skills', 'kickflip-orchestrator'), path.join(skills, 'kickflip', 'bin', 'statusline.mjs')];
+const SKILL_LINKS = ['kickflip', 'kickflip-hooks', 'kickflip-orchestrator'];
+const skillLinks = () => SKILL_LINKS.map((name) => path.join(skills, name));
 const statusline = () => path.join(home, '.claude', 'statusline.sh');
 const links = () => [...skillLinks(), statusline()];
 const settingsFile = () => path.join(home, '.claude', 'settings.json');
@@ -77,7 +79,7 @@ test('install accepts correct relative links and a clone root reached through a 
   const alias = path.join(home, 'alias');
   fs.symlinkSync(root, alias);
   assert.ok(install({ cloneRoot: alias }).every(({ created }) => !created));
-  assert.deepEqual(links().map((link) => fs.realpathSync(link)), [root, path.join(root, 'hooks-plugin'), path.join(root, 'bin', 'statusline.mjs')]);
+  assert.deepEqual(links().map((link) => fs.realpathSync(link)), [root, path.join(root, 'hooks-plugin'), path.join(root, 'skills', 'kickflip-orchestrator'), path.join(root, 'bin', 'statusline.mjs')]);
   fs.unlinkSync(links()[1]);
   fs.symlinkSync(path.join(root, 'hooks-plugin'), links()[1]);
   assert.ok(install().every(({ created }) => !created));
@@ -86,8 +88,34 @@ test('install accepts correct relative links and a clone root reached through a 
 
 test('install accepts an injectable skills directory', () => {
   const skillsDir = path.join(home, 'custom skills');
-  assert.deepEqual(install({ skillsDir }).map(({ link }) => link), [...['kickflip', 'kickflip-hooks'].map((name) => path.join(skillsDir, name)), statusline()]);
+  assert.deepEqual(install({ skillsDir }).map(({ link }) => link), [...SKILL_LINKS.map((name) => path.join(skillsDir, name)), statusline()]);
   assert.equal(fs.existsSync(skills), false);
+});
+
+// docs/adr/2026-12-25-1334-two-slim-skills-one-for-any-session-and-one-for-orchestrators.md
+test('a host from before the orchestrator skill gains its link alone, from init or from the hub before a start', () => {
+  const others = () => links().filter((link) => link !== skillLinks()[2]).map((link) => fs.lstatSync(link).ino);
+  install();
+  const before = others();
+  for (const update of [() => assert.deepEqual(install().filter((entry) => entry.created).map(({ link }) => link), [skillLinks()[2]]), () => linkOrchestratorSkill(home)]) {
+    fs.unlinkSync(skillLinks()[2]);
+    update();
+    assert.equal(fs.readlinkSync(skillLinks()[2]), targets()[2]);
+    assert.deepEqual(others(), before);
+  }
+});
+
+test('install keeps the links that go through a missing kickflip link, and makes that one', () => {
+  install();
+  fs.unlinkSync(skillLinks()[0]);
+  assert.deepEqual(install().filter((entry) => entry.created).map(({ link }) => link), [skillLinks()[0]]);
+  assert.ok(links().every((link) => fs.existsSync(link)));
+});
+
+test("the hub leaves what the owner put at the orchestrator skill's path", () => {
+  fs.mkdirSync(skillLinks()[2], { recursive: true });
+  linkOrchestratorSkill(home);
+  assert.ok(fs.lstatSync(skillLinks()[2]).isDirectory());
 });
 
 test('install refuses a real directory or file at any destination before creating any link', () => {
@@ -107,6 +135,7 @@ test('install refuses a real directory or file at any destination before creatin
 test('install leaves a real directory alone when it is the running clone itself', () => {
   const installedRoot = path.join(skills, 'kickflip');
   fs.mkdirSync(path.join(installedRoot, 'hooks-plugin'), { recursive: true });
+  fs.mkdirSync(path.join(installedRoot, 'skills', 'kickflip-orchestrator'), { recursive: true });
   fs.mkdirSync(path.join(installedRoot, 'bin'));
   fs.copyFileSync(path.join(root, 'bin', 'statusline.mjs'), path.join(installedRoot, 'bin', 'statusline.mjs'));
   const result = install({ cloneRoot: installedRoot });
@@ -137,9 +166,9 @@ test('install replaces a dangling dotfiles status line, a site prototype and a l
   fs.writeFileSync(proto, '#!/bin/sh\n', { mode: 0o755 });
   for (const target of [path.join(home, 'dev', 'dotfiles', 'statusline.sh'), proto, path.join(root, 'bin', 'statusline.mjs')]) {
     fs.symlinkSync(target, statusline());
-    assert.equal(install()[2].replaced, true);
-    assert.equal(fs.readlinkSync(statusline()), targets()[2]);
-    assert.equal(install()[2].replaced, undefined);
+    assert.equal(install()[3].replaced, true);
+    assert.equal(fs.readlinkSync(statusline()), targets()[3]);
+    assert.equal(install()[3].replaced, undefined);
     fs.unlinkSync(statusline());
   }
 });
@@ -233,7 +262,7 @@ test('uninstall removes only kickflip status-line links, including its dangling 
   assert.equal(uninstall(), false);
   assert.equal(fs.existsSync(settingsFile()), true);
   assert.ok(skillLinks().every((link) => fs.existsSync(link)));
-  fs.symlinkSync(targets()[2], statusline());
+  fs.symlinkSync(targets()[3], statusline());
   fs.unlinkSync(path.join(root, 'bin', 'statusline.mjs'));
   assert.equal(uninstall(), true);
   fs.symlinkSync(path.join(home, 'other-dangling'), statusline());
@@ -350,6 +379,7 @@ test('the init command configures links and settings before the hub service and 
   assert.match(first.stderr, process.platform === 'darwin' ? /spawnSync launchctl ENOENT/ : /systemctl --user daemon-reload: spawnSync systemctl ENOENT/);
   assert.match(first.stdout, /linked .*skills\/kickflip/);
   assert.match(first.stdout, /linked .*skills\/kickflip-hooks/);
+  assert.match(first.stdout, /linked .*skills\/kickflip-orchestrator -> /);
   assert.match(first.stdout, /linked .*statusline.sh -> .*skills\/kickflip\/bin\/statusline.mjs/);
   assert.match(first.stdout, /set statusLine in/);
   assert.match(first.stdout, /added the watcher Stop hook to/);
@@ -358,7 +388,7 @@ test('the init command configures links and settings before the hub service and 
   const inode = fs.statSync(settingsFile()).ino;
   const second = run();
   assert.equal(second.status, 1);
-  assert.equal(second.stdout.split('\n').filter((line) => line.startsWith('checked ')).length, 3);
+  assert.equal(second.stdout.split('\n').filter((line) => line.startsWith('checked ')).length, links().length);
   assert.doesNotMatch(second.stdout, /^(?:linked |set statusLine|added the watcher|turned on)/m);
   assert.equal(fs.statSync(settingsFile()).ino, inode);
 });
@@ -421,7 +451,7 @@ test('the update command installs the latest package into the prefix that owns t
   assert.equal(fs.existsSync(log), false);
 });
 
-test('the uninstall command removes the owned status-line link and preserves skill links and settings', () => {
+test('the uninstall command removes the owned status-line link and the orchestrator skill link and preserves the other skill links and settings', () => {
   installLinks({ home, cloneRoot: cloneRoot() });
   configure();
   const before = fs.readFileSync(settingsFile(), 'utf8');
@@ -429,9 +459,10 @@ test('the uninstall command removes the owned status-line link and preserves ski
     env: { ...process.env, HOME: home, KICKFLIP_CLAUDE: '/usr/bin/false', PATH: path.join(home, 'no-bin'), KICKFLIP_HUB_PORT: '1' }, encoding: 'utf8',
   });
   assert.equal(result.status, 0, result.stderr);
-  assert.ok(result.stdout.startsWith(`removed ${statusline()}\n`));
+  assert.ok(result.stdout.startsWith(`removed ${statusline()}\nremoved ${skillLinks()[2]}\n`));
   assert.equal(fs.existsSync(statusline()), false);
-  assert.ok(skillLinks().every((link) => fs.existsSync(link)));
+  assert.deepEqual(fs.readdirSync(skills).sort(), ['kickflip', 'kickflip-hooks']);
+  assert.ok(skillLinks().slice(0, 2).every((link) => fs.existsSync(link)));
   assert.equal(fs.readFileSync(settingsFile(), 'utf8'), before);
 });
 
@@ -563,7 +594,7 @@ test('doctor reports every healthy item and the old hub, Tailscale and site deta
   const items = await doctorReport(options);
   assert.deepEqual(items.map(({ group, item }) => `${group} ${item}`), [
     'prereqs git', 'prereqs node on Claude’s PATH', 'prereqs Node 22+', 'prereqs gh', 'prereqs gh signed in', 'prereqs GitHub clone', 'prereqs Claude Code', 'prereqs Claude Code signed in', 'prereqs Claude setup-token', 'prereqs git identity', 'prereqs Tailscale', 'prereqs Tailscale signed in', 'prereqs Codex', 'prereqs mattpocock skills', 'prereqs fzf',
-    'setup kickflip skill link', 'setup kickflip-hooks link', 'setup ~/.claude/statusline.sh', 'setup settings.json statusLine', 'setup settings.json watcher Stop hook', 'setup settings.json autoCompactEnabled', 'setup settings.json board CLI rule', 'setup hub login item', 'setup Spotlight', 'setup install',
+    'setup kickflip skill link', 'setup kickflip-hooks link', 'setup kickflip-orchestrator link', 'setup ~/.claude/statusline.sh', 'setup settings.json statusLine', 'setup settings.json watcher Stop hook', 'setup settings.json autoCompactEnabled', 'setup settings.json board CLI rule', 'setup hub login item', 'setup Spotlight', 'setup install',
     'hub hub', 'hub tailscale /', 'hub try ports', 'hub /shop', 'hub /app repo',
   ]);
   assert.ok(items.every((item) => item.state === 'ok' && item.fix === null));
@@ -739,11 +770,12 @@ test('doctor reads a service that is stopping as a note on both rows, never not 
   assert.equal((await doctorReport(options)).find((entry) => entry.item === 'hub').detail, 'stopping; not answering on 127.0.0.1:19460');
 });
 
-for (const name of ['kickflip skill link', 'kickflip-hooks link', '~/.claude/statusline.sh', 'settings.json statusLine', 'settings.json watcher Stop hook', 'settings.json autoCompactEnabled', 'hub login item', 'hub', 'tailscale /']) {
+for (const name of ['kickflip skill link', 'kickflip-hooks link', 'kickflip-orchestrator link', '~/.claude/statusline.sh', 'settings.json statusLine', 'settings.json watcher Stop hook', 'settings.json autoCompactEnabled', 'hub login item', 'hub', 'tailscale /']) {
   test(`doctor marks ${name} fixable and gives the shared fix command`, async () => {
     const { options, responses, plist } = healthyDoctor();
     if (name === 'kickflip skill link') fs.unlinkSync(skillLinks()[0]);
     if (name === 'kickflip-hooks link') fs.unlinkSync(skillLinks()[1]);
+    if (name === 'kickflip-orchestrator link') fs.unlinkSync(skillLinks()[2]);
     if (name === '~/.claude/statusline.sh') fs.unlinkSync(statusline());
     if (name === 'settings.json statusLine') fs.unlinkSync(settingsFile());
     if (name === 'settings.json watcher Stop hook') writeSettings({ ...readSettings(), hooks: { Stop: [{ hooks: [{ type: 'command', command: 'cc-status' }] }] } });
@@ -913,7 +945,7 @@ test('init creates settings.json for the board CLI rule when none exists, and le
 
 test('doctor agrees with install about foreign skill links and replaceable status lines', async () => {
   const { options } = healthyDoctor();
-  for (const [i, name] of ['kickflip skill link', 'kickflip-hooks link'].entries()) {
+  for (const [i, name] of ['kickflip skill link', 'kickflip-hooks link', 'kickflip-orchestrator link'].entries()) {
     const link = skillLinks()[i];
     fs.unlinkSync(link);
     fs.symlinkSync(path.join(home, 'missing'), link);
@@ -932,7 +964,7 @@ test('doctor agrees with install about foreign skill links and replaceable statu
     fs.unlinkSync(statusline());
     fs.symlinkSync(target, statusline());
     assert.equal(pick(await doctorReport(options), '~/.claude/statusline.sh').state, 'fixable');
-    assert.equal(install()[2].replaced, true);
+    assert.equal(install()[3].replaced, true);
   }
 });
 
@@ -1366,6 +1398,7 @@ test('nodeBin names the Homebrew link only when the running node is the Cellar n
 function npmInstall(prefix, withNode = true) {
   const pkg = path.join(prefix, 'lib', 'node_modules', '@lovek4d', 'kickflip');
   fs.mkdirSync(path.join(pkg, 'hooks-plugin'), { recursive: true });
+  fs.mkdirSync(path.join(pkg, 'skills', 'kickflip-orchestrator'), { recursive: true });
   fs.mkdirSync(path.join(pkg, 'bin'));
   fs.writeFileSync(path.join(pkg, 'bin', 'statusline.mjs'), '#!/usr/bin/env node\n');
   fs.mkdirSync(path.join(prefix, 'bin'), { recursive: true });

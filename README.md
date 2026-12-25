@@ -71,7 +71,7 @@ Updating from a version older than 0.29.2 takes two steps: `npm i -g @lovek4d/ki
 
 Run `kickflip --help` for everything.
 
-For prerequisites in detail, development from a clone and how the hub and boards work, see [docs/reference.md](docs/reference.md); [SKILL.md](SKILL.md) is what a session loads.
+For prerequisites in detail, development from a clone and how the hub and boards work, see [docs/reference.md](docs/reference.md); [SKILL.md](SKILL.md) is what any Claude session can load, and [skills/kickflip-orchestrator/SKILL.md](skills/kickflip-orchestrator/SKILL.md) what a board's orchestrator starts with.
 
 ## License
 

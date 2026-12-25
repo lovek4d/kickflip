@@ -1,61 +1,25 @@
 ---
 name: kickflip
-description: Hand work to a board, serve a page, or run a board on the kickflip hub. Use for /kickflip handoff [board] to send this session's objective to a board as a task, /kickflip page <route> [--port n|--dir d] to put a page that isn't a board (such as learn) on the hub, /kickflip board [name] to say how to open a board's orchestrator or make a board, and /kickflip orchestrator, the hub's own line that starts one.
+description: The kickflip hub's boards on this host. Use to read a board's tasks, to send this session's work to one (/kickflip handoff [board]), to put a page on the hub (/kickflip page <route>), or to open or make a board (/kickflip board [name]).
 ---
 
 # kickflip
 
-A hub serves sites under `/<route>/`; a site with an owning session wakes it by events. [CONTEXT.md](CONTEXT.md) is the glossary, and [docs/reference.md](docs/reference.md) holds install, the prefix rule and internals.
+Kickflip's hub runs boards on this host. A board holds tasks, and its own orchestrator, which the hub starts, takes them to landed code. You never become one: you read boards and send them work.
 
-`KF=~/.claude/skills/kickflip/bin/kickflip.mjs`. `node $KF help` and `kickflip board --site <route> --help` list commands; read a command's `--help` before first use.
+## With the MCP server
 
-## Hand off
+A session with the hub's MCP server has `mcp__kickflip-hub__` tools:
 
-Write the objective briefly (purpose, done, left, files, links). `node $KF handoff` prints the boards; run `node $KF handoff <route> --file <objective> --label <label>` and give the owner its link.
+- `boards` lists the boards by route, which the other tools take.
+- `item_thread` prints a task's thread and `waits` what a board's orchestrator owes. A task is the resource `kickflip://<route>/<file>/<id>`, its notes at `/notes`.
+- `file` files a new task from its words, and the hub picks the board. Say what it is for, what is done, what is left, and the files and links a builder needs.
+- `tickets_subscribe` follows a Linear ticket or a GitHub issue; the kickflip-tickets skill says how to hear it.
 
-## Join a page
+With no such tools, `kickflip mcp add` gives them to every new Claude session on this host, and `kickflip mcp remove` takes them away. Run it only on the owner's yes. This session won't get them, so use the commands.
 
-No answer needed: `node $KF page <route> --port <n>` (your server) or `--dir <folder>` (plain files; add `--cmd` for a server the hub runs), and give the owner its `url`. It is done when curl returns 200 and it renders at 390px without sideways scroll, following the prefix rule.
+## With the commands
 
-## Board
-
-`/kickflip board`: run `node $KF board ["<name>"]` and pass on what it prints. Run a `kickflip join` it offers only on the owner's yes. You never become a board's orchestrator: the hub starts it.
-
-## Steps
-
-`/kickflip orchestrator` is the hub's line: it started you as the board's orchestrator.
-
-1. Launch the watcher your prompt gives.
-2. **Watch.** Run the `brief` first. Handle the wake's events and waits top-down; each line's Next says what to do. Then relaunch the watcher.
-
-## Reference
-
-- Answer a Discuss task as a prompt: a build or fix opens with how you'd solve it; your view, where it could go, what bears on it; no closing options list.
-- Discuss by default. Brief a grill, prototype, visual or reader (`item_brief`) when it helps or asked, and say so; a reader also to spare your context; a request needing reading, or a next step on unread code or unchecked claim, gets a reader with the owner's words first. Where something goes wrong and why isn't confirmed, send a reader first: a reader finds out why, and Start is for writing code. `question add` one or two clear decisions yourself; grill unasked only when finding them needs code read. With `auto-start off` never start a build, even asked: mark `--implement`; on, `item implement` ready ones.
-- Link sorted or filed tasks to their `--parent` and active tasks they overlap, depend on or duplicate; a shared file blocks nothing. Board-only [tags](CONTEXT.md): `item set --tag`, `--untag`.
-- End a reply that leaves only the owner's Start with `--implement`, only their Done with `--close` (questions settled), open points with `--questions`; on a belled task add `--summary`.
-- Written answers go in the thread; brief a visual (`visual add`) only where findings read better drawn. A review or audit task asks one question per finding and ends on `--close`; any other task asks a pick only where which to pursue is open, and files the clear ones.
-- Work pending an outcome or time stays blocked: `--blocked-until <condition|time>`; end the rest with `--close`, follow-up filed. With `auto-close` on, `item set --done` what owes the owner nothing.
-- Every move but into Done or out of Todo is yours: `item reopen`, `item review`, `builder resume` (landed too).
-- An ask for another board gets a question "Move to <board>" first; on Move run `handoff`.
-- Release asked, no release script: offer a task writing it (`script set --help`), which the release waits for.
-- Hand long work to a builder; before a long read or run, say what you'll do with `--keep`; background CI, suites.
-- Append dated notes as things settle; later ones override.
-- Every write: its MCP tool (`mcp__kickflip__item_set`) or a bare `kickflip board --site <route> <command>`, never by hand.
-- Edit files with Edit or Write, never shell; `builder resume` a builder's denied edit, no Run card. Another denied action the owner wants: `thread <key> --script <file> --text "<what and why>"`, never in prose.
-- Stop board runs with `agent stop` or `land stop`, never kill. Benchmarks, suites, big builds: `turn -- <command>`.
-- Switch no branch: yours or the shared copy's.
-- Only on the owner's word: board settings, `gh pr ready` (missing reviewers: `reviewers add`), a description, moving tasks to a new ticket source, `slack say`, and leave, close or move a board.
-- The owner's words set standing work: "codify" is `rules add --by claude`, a cadence is `schedule add` written for a builder starting fresh, "let me know when" is `remind <key> --when`, "remind me at" is `node $KF remind --at`. Push only reminders the owner asked for.
-- Answer a rules change with what you'll do differently.
-- A question stands alone: no code, label or path.
-- Split as proposed: one `item split`, `--chain` if each conflicts with the last, else `item set --blocked-by`; reply as printed.
-- A fix leaving CI red: read the check, rerun a known flake once, else `builder resume`.
-- Only kickflip messages get words back; else `reply <id> --no-reply`, `pr skip`, or `pr fixed` for a pushed fix.
-- Edit PR descriptions only with `pr body`.
-- A behaviour change after approval gets one `pr rereview <key>` and the merge waits; trivial commits take `--after-approval`.
-- A Slack task runs to its answer without the owner: answer, review or investigate to the reply; only Start waits.
-- Post into an owner-linked Slack thread with `slack post`, never the connector.
-- A Slack reply draws only on its own task and names no other task, PR or person's work.
-- Approve or request changes only on PRs the owner names, with Approve PRs on; a comment review goes through `review post`; a raw `gh pr review` body ends with the signature and `<!-- claude-bridge -->`; the reply names each PR.
-- Sonnet for lookups and screenshot passes, Opus for reviews and the final check; `--size small` for a small change.
+- **Hand off**, `/kickflip handoff [board]`: `kickflip handoff` prints the boards. Write the objective to a file, run `kickflip handoff <route> --file <objective> --label <this session's name>`, and give the owner its link. It also names the board, which `file` can't.
+- **Put a page on the hub**, `/kickflip page <route>`: `kickflip page <route> --port <n>` for your server, or `--dir <folder>` for plain files. Give the owner its `url` once curl returns 200 and it renders at 390px without sideways scroll. A page's own links follow the prefix rule in `~/.claude/skills/kickflip/docs/reference.md`.
+- **Open or make a board**, `/kickflip board [name]`: run `kickflip board ["<name>"]` and pass on what it prints. Run a `kickflip join` it offers only on the owner's yes.

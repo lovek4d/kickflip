@@ -77,7 +77,7 @@ test('item add --implement is refused and names thread --implement, as is a firs
 });
 
 test('the investigation, the staging step and the instructions say the same sentence on a cause', () => {
-  const skill = fs.readFileSync(path.join(import.meta.dirname, '..', 'SKILL.md'), 'utf8');
+  const skill = fs.readFileSync(path.join(import.meta.dirname, '..', 'skills', 'kickflip-orchestrator', 'SKILL.md'), 'utf8');
   for (const words of [investigateNext({ key: 'audit/A1' }), STAGING_STEP.next, skill]) assert.ok(words.includes(CAUSE_FIRST), words.slice(0, 60));
 });
 

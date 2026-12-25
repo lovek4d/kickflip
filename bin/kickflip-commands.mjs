@@ -12,7 +12,7 @@ import { currentRoute, routeFromName, routeRecord, validRoute } from '../hub/rou
 import { askStop, auditUpdate, dropStopAsk } from '../hub/hub-runs.mjs';
 import { connects, freePort as findPort } from '../hub/board-site.mjs';
 import { ageOf } from './age-of.mjs';
-import { uninstallStatusLine, nodeBin, watcherCommand, installPrefix, offerBoardCliRule } from './install.mjs';
+import { ORCHESTRATOR_SKILL, uninstallStatusLine, unlinkSkill, nodeBin, watcherCommand, installPrefix, offerBoardCliRule } from './install.mjs';
 import { chooseInstall, ghLogin, initFork, ensureForkBoard, runningCheckout, BOARD_BY_CALLER, switchToBase, dropForkLink } from './fork.mjs';
 import { caffeinate } from '../hub/awake.mjs';
 import { hubService } from '../shared/service.mjs';
@@ -667,6 +667,7 @@ const commands = {
     const { readInstall } = await import('../shared/hub-settings.mjs');
     (await import('./host-mcp.mjs')).removeMcp();
     if (uninstallStatusLine()) out(`removed ${path.join(os.homedir(), '.claude', 'statusline.sh')}`);
+    if (unlinkSkill(ORCHESTRATOR_SKILL)) out(`removed ${path.join(os.homedir(), '.claude', 'skills', ORCHESTRATOR_SKILL)}`);
     const service = hubService();
     service.remove();
     caffeinate({ log: out }).end();

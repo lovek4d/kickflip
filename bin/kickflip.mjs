@@ -160,8 +160,8 @@
 //   kickflip logs [<route>] [--lines <n>]
 //               prints the last lines (40) of a site's server log
 //   kickflip init [--dry-run | --fork | --base]
-//               init is the first-run name for doctor --fix. It links the running package or clone, hooks plugin
-//               and status line, configures Claude settings, starts the hub's service in place of the running one (../shared/service.mjs:
+//               init is the first-run name for doctor --fix. It links the running package or clone, hooks plugin,
+//               orchestrators' skill and status line, configures Claude settings, starts the hub's service in place of the running one (../shared/service.mjs:
 //               a launchd login item on macOS; a systemd user unit on Linux),
 //               and, while the tailnet is on (`tailnet`), maps Tailscale / to the hub. Off, it leaves Tailscale alone.
 //               Conflicting skill links and real paths are refused. A dangling status-line link can be replaced.
@@ -182,7 +182,8 @@
 //   kickflip uninstall
 //               stops the hub and Keep awake's caffeinate and removes its service, kickflip's status-line link and, while the tailnet is on,
 //               Tailscale / and the try ports, and on a fork the npm link;
-//               the kickflip-hub MCP server and the kickflip-tickets skill link go as `mcp remove` does; other Claude settings and skill links are kept
+//               the kickflip-hub MCP server and the kickflip-tickets skill link go as `mcp remove` does, and the
+//               kickflip-orchestrator skill link goes with the hub; other Claude settings and skill links are kept
 //   kickflip update [--no-restart]
 //               installs @lovek4d/kickflip@latest globally with npm. When the version changed it prints
 //               "<old> > <new>" and restarts the hub; otherwise it prints "no new version available" and leaves the hub running.

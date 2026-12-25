@@ -7,6 +7,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { HUB_MCP_NAME } from '../hub/mcp-hub.mjs';
 import { claudeBin } from '../hub/sessions.mjs';
+import { unlinkSkill } from './install.mjs';
 
 const claude = (...argv) => spawnSync(claudeBin(), argv, { encoding: 'utf8' });
 // None registered is the usual refusal here, so the answer is not read.
@@ -32,10 +33,6 @@ export function addMcp(port) {
 // Takes away what addMcp added: the server, and the skill link when it points into kickflip. → the line that says so
 export function removeMcp() {
   unregister();
-  const link = path.join(skillsDir(), 'kickflip-tickets');
-  if (fs.lstatSync(link, { throwIfNoEntry: false })?.isSymbolicLink()) {
-    const into = path.relative(path.join(skillsDir(), 'kickflip'), path.resolve(skillsDir(), fs.readlinkSync(link)));
-    if (!into.startsWith('..') && !path.isAbsolute(into)) fs.unlinkSync(link);
-  }
+  unlinkSkill('kickflip-tickets');
   return `removed: new Claude sessions on this host no longer have the ${HUB_MCP_NAME} MCP server or the kickflip-tickets skill`;
 }

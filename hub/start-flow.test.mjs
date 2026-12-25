@@ -382,7 +382,7 @@ test('a start past the prompt cache, or for a board with no session yet, starts 
   assert.deepEqual([shop.session, shop.previous, shop.fresh], ['aaaaaaaa-1111-4111-8111-111111111111', 's-shop', true]);
   assert.equal(argvs[0][0][0], '--bg');
   assert.equal(argvs[0][1], home);
-  assert.match(argvs[0][0].at(-1), /^\/kickflip orchestrator 'Shop'\nThe hub started this session/);
+  assert.match(argvs[0][0].at(-1), /^\/kickflip-orchestrator 'Shop'\nThe hub started this session/);
   assert.deepEqual(atSpawn[0], { owner: { repo: home }, mark: { 'data/events.jsonl': 5 } }, "the old session's cursor wound back to the outage's mark");
   const owner = read(web('manifest.json')).sites.shop.owner;
   assert.deepEqual(owner, { since: owner.since, label: 'Shop', repo: home, session: shop.session });
@@ -452,7 +452,7 @@ test("a fresh session starts in the background, its prompt the same on every boa
   const r = await startOrchestrator('orch', { now: T0, lastTurn: () => null, live: () => new Map(), run: async (argv) => { argvs.push(argv); return { status: 0, stdout: `backgrounded · ${id.slice(0, 8)} · Orch` }; } });
   assert.equal(argvs.length, 1);
   assert.equal(argvs[0][0], '--bg');
-  assert.match(argvs[0].at(-1), /^\/kickflip orchestrator 'Orch'\nThe hub started this session[^\n]*$/);
+  assert.match(argvs[0].at(-1), /^\/kickflip-orchestrator 'Orch'\nThe hub started this session[^\n]*$/);
   assert.deepEqual([r.session, r.previous, r.fresh, read(web('manifest.json')).sites.orch.owner.session], [id, 's-orch', true, id]);
   assert.deepEqual(read(path.join(manifest.sites.orch.dir, 'data', `.watch-cursor-${id}.json`)), { 'data/events.jsonl': 7 });
 });
