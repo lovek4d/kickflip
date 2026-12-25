@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { startBoard } from '../shared/start-board.mjs';
+import { listBoard } from '../shared/test-helpers.mjs';
 import { COMMANDS } from './commands.mjs';
 import { ROLES, TOOLS, callOf } from './mcp-tools.mjs';
 
@@ -22,6 +23,7 @@ async function withBoard(t, run) {
   fs.writeFileSync(path.join(site, 'data', 'items.json'), JSON.stringify({ items: [{ id: 'A1', title: 'One', lane: 'todo', phase: 'discussing' }] }));
   fs.writeFileSync(path.join(site, 'data', 'owner.json'), '{"items":[]}');
   fs.writeFileSync(path.join(site, 'data', 'threads', 's__A1.jsonl'), JSON.stringify({ ts: '2026-12-05T10:00:00.000Z', who: 'love', text: 'Make it blue' }) + '\n');
+  listBoard(site);
   // The agents the board asked for. None starts: a real one would outlive the test and write in its scratch HOME.
   const asked = [];
   const b = await startBoard(t, { site, launch: async ({ kind, cwd }) => { asked.push({ kind, cwd }); throw new Error('this test launches no agent'); } });

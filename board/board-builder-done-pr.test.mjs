@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { once } from 'node:events';
-import { fakeLinear, linearWorld, until } from '../shared/test-helpers.mjs';
+import { fakeLinear, linearWorld, listBoard, until } from '../shared/test-helpers.mjs';
 import { shownCard } from './store.mjs';
 import { buildBoard } from './domain.mjs';
 import { launchLanders } from './land-pass.mjs';
@@ -172,7 +172,9 @@ test("a task's own base (item set --base) is where its builder branches from on 
   assert.deepEqual([cleared.code, cleared.out, itemOf().base], [0, "A1: base cleared, the board's\n", undefined], cleared.err);
 });
 
-test('--base is refused on a board that lands in its own folder, where no PR opens', async () => {
+test('--base is refused on a board that lands in its own folder, where no PR opens', async (t) => {
+  onHome(t);
+  listBoard(site('orch'), scratchRepo());
   const r = await onOrch('item', 'set', 'w/A1', '--base', 'agent-main');
   assert.deepEqual([r.code, r.err], [1, "--base is for a board whose finish pushes its task's branch (a PR or a remote); this board lands in its own folder\n"]);
   assert.equal(itemOf().base, undefined);

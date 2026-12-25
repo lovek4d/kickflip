@@ -329,7 +329,7 @@ test('the init command refuses conflicting links before touching launchd or hub 
   const link = path.join(skills, 'kickflip');
   fs.symlinkSync(root, link);
   const result = spawnSync(process.execPath, [path.join(cloneRoot(), 'bin', 'kickflip.mjs'), 'init', '--force'], {
-    env: { ...process.env, HOME: home, KICKFLIP_CLAUDE: '/usr/bin/false', PATH: prereqBin(), KICKFLIP_HUB_PORT: '1' }, encoding: 'utf8',
+    env: { ...process.env, HOME: home, KICKFLIP_CLAUDE: 'claude', PATH: prereqBin(), KICKFLIP_HUB_PORT: '1' }, encoding: 'utf8',
   });
   assert.equal(result.status, 1, result.stderr);
   assert.match(result.stderr, /^kickflip: refusing to replace link/);
@@ -343,7 +343,7 @@ test('the init command configures links and settings before the hub service and 
   fs.symlinkSync(path.join(home, 'old-dotfiles-statusline'), statusline());
   writeSettings({ keep: 'untouched', hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'python3 ~/.claude/hooks/no-paths.py' }] }] } });
   const run = () => spawnSync(process.execPath, [path.join(cloneRoot(), 'bin', 'kickflip.mjs'), 'init'], {
-    env: { ...process.env, HOME: home, KICKFLIP_CLAUDE: '/usr/bin/false', PATH: prereqBin(), KICKFLIP_HUB_PORT: '1', KICKFLIP_INSTALL_POLL_MS: '0' }, encoding: 'utf8',
+    env: { ...process.env, HOME: home, KICKFLIP_CLAUDE: 'claude', PATH: prereqBin(), KICKFLIP_HUB_PORT: '1',KICKFLIP_INSTALL_POLL_MS: '0' }, encoding: 'utf8',
   });
   const first = run();
   assert.equal(first.status, 1);
@@ -536,7 +536,7 @@ function healthyDoctor() {
     [`mdfind -onlyin ${path.join(home, '.claude')} kMDItemFSName == "manifest.json"`, path.join(home, '.claude', 'skills', 'other', 'manifest.json') + '\n'],
   ].map(([key, stdout]) => [key, { status: 0, stdout }]));
   const calls = [];
-  const env = { PATH: path.join(home, 'doctor-bin'), HOME: home, KICKFLIP_CLAUDE: '/usr/bin/false' };
+  const env = { PATH: path.join(home, 'doctor-bin'), HOME: home, KICKFLIP_CLAUDE: 'claude' };
   fs.mkdirSync(env.PATH);
   fs.writeFileSync(path.join(env.PATH, 'codex'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
   const options = { home, cloneRoot: root, port, uid: 501, env, platform: 'darwin', tailnet: true, tailscale: CLI, others: [],
@@ -578,6 +578,20 @@ test('doctor reports every healthy item and the old hub, Tailscale and site deta
   assert.equal(pick(items, 'GitHub clone').detail, 'git reaches owner/private over https');
   assert.ok(!calls.some((call) => /^codex |^claude (?!--version$|auth status$)| login$| bootstrap | bootout /.test(call)));
   assert.deepEqual(await runDoctor({ ...options, write: () => {} }), { items, exitCode: 0 });
+});
+
+test('doctor asks the claude the boards run, in ~/.local/bin when PATH has none', async () => {
+  const { options, responses, calls } = healthyDoctor();
+  const local = path.join(home, '.local', 'bin', 'claude');
+  fs.mkdirSync(path.dirname(local), { recursive: true });
+  fs.writeFileSync(local, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+  options.env.KICKFLIP_CLAUDE = '';
+  for (const command of ['--version', 'auth status']) responses.set(`${local} ${command}`, responses.get(`claude ${command}`));
+  try {
+    const items = await doctorReport(/** @type {any} */ (options));
+    assert.deepEqual([pick(items, 'Claude Code').state, pick(items, 'Claude Code signed in').state], ['ok', 'ok']);
+    assert.ok(calls.includes(`${local} auth status`));
+  } finally { fs.rmSync(local); }
 });
 
 test("doctor says whether the hub page's Reauth saved a setup-token and only its owner can read it, never its content", async () => {
@@ -1113,7 +1127,7 @@ test('doctor --fix --dry-run and install preview all steps without runners, netw
   fs.mkdirSync(skills, { recursive: true });
   const before = fs.readdirSync(skills).sort();
   const output = [];
-  const result = await runDoctor({ fix: true, dryRun: true, home, cloneRoot: root, port: 19460, write: (line) => output.push(line), run: (command, argv) => { assert.ok(['git', 'node', 'gh', 'claude'].includes(command), `ran ${command} ${argv.join(' ')}`); return { status: 0, stdout: command === 'claude' ? '2.1.319 (Claude Code)' : 'v24.0.0' }; }, fetch: () => assert.fail('fetched'), wait: () => assert.fail('waited') });
+  const result = await runDoctor({ fix: true, dryRun: true, home, cloneRoot: root, port: 19460, env: { ...process.env, KICKFLIP_CLAUDE: 'claude' }, write: (line) => output.push(line), run: (command, argv) => { assert.ok(['git', 'node', 'gh', 'claude'].includes(command), `ran ${command} ${argv.join(' ')}`); return { status: 0, stdout: command === 'claude' ? '2.1.319 (Claude Code)' : 'v24.0.0' }; }, fetch: () => assert.fail('fetched'), wait: () => assert.fail('waited') });
   assert.equal(result.exitCode, 0);
   assert.deepEqual(fs.readdirSync(skills).sort(), before);
   assert.equal(fs.existsSync(settingsFile()), false);

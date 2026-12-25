@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { startBoard } from '../shared/start-board.mjs';
-import { eventLog } from '../shared/test-helpers.mjs';
+import { eventLog, listBoard } from '../shared/test-helpers.mjs';
 import { appendMessage } from './store.mjs';
 import { ownerActions, ACTION_KIND } from './domain.mjs';
 import { runScript, scriptSha, startScriptRunner, OUTPUT_CAP, SCRIPT_LIMIT } from './scripts.mjs';
@@ -19,6 +19,7 @@ function world(name) {
   fs.writeFileSync(path.join(site, 'board.json'), JSON.stringify({ title: 'T', items: 'data/items.json', slug: 't' }));
   fs.writeFileSync(path.join(data, 'items.json'), JSON.stringify({ items: [{ id: 'A1', title: 'One', lane: 'progress', created: '2026-11-14T00:00:00Z' }] }));
   fs.writeFileSync(path.join(data, 'owner.json'), '{"items":[]}');
+  listBoard(site);
   const events = () => eventLog(site);
   const lines = () => fs.readFileSync(path.join(data, 'threads', 't__A1.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
   const offer = async (body, text = 'Stops the stuck builder; my rules refuse kill.') => {

@@ -18,7 +18,8 @@ test('reposDir is the home state folder whether kickflip runs from a clone or an
 test('the clone paths and default builder repo work directly and through installed links in a temp HOME', () => {
   const home = fs.realpathSync(tempDir('kickflip-paths-'));
   const root = path.join(home, 'dev', 'kickflip clone');
-  const env = { ...process.env, HOME: home };
+  // The clone these run from is this test's own, so they run as no test process does.
+  const env = { ...process.env, KICKFLIP_TEST_HOME: undefined, HOME: home };
   const run = (command, args) => {
     const result = spawnSync(command, args, { env, encoding: 'utf8' });
     assert.equal(result.status, 0, result.stderr);

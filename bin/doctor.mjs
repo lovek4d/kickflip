@@ -6,6 +6,7 @@ import { folderOf } from '../hub/base-worktree.mjs';
 import { githubGitArgv, gitReachFault } from '../hub/repos.mjs';
 import { buildsLocally, isBoardSite } from '../hub/boards.mjs';
 import { tokenFile } from '../hub/claude-login.mjs';
+import { claudeBin } from '../hub/sessions.mjs';
 import { newer } from '../hub/upgrade.mjs';
 import { cloneRoot as runningClone, reposDir } from '../shared/repos.mjs';
 import { codexStatus } from '../shared/codex.mjs';
@@ -100,13 +101,14 @@ export async function doctorReport({ home = os.homedir(), cloneRoot = runningClo
       reach.status === 0 ? `git reaches ${repo} over https` : `git can’t reach ${repo} over https: ${reach.error}`,
       ghAuth ? 'gh auth refresh -h github.com, then kickflip doctor' : 'check this machine reaches https://github.com, then kickflip doctor');
   } else add('GitHub clone', 'yours', 'needs git', hints.git);
-  const claudeRun = execute('claude', ['--version']);
+  const claudeCli = claudeBin({ home, env });
+  const claudeRun = execute(claudeCli, ['--version']);
   const claude = claudeRun.status === 0;
   const claudeVersion = (claudeRun.stdout || '').trim().split('\n')[0];
   if (!claude) add('Claude Code', 'yours', 'not on this session’s PATH', 'npm i -g @anthropic-ai/claude-code');
   else if (newer(MIN_CLAUDE, claudeVersion.split(' ')[0])) add('Claude Code', 'yours', `${claudeVersion} is older than ${MIN_CLAUDE}, so a board session can stop on a permission prompt nobody sees`, 'claude update');
   else add('Claude Code', 'ok', claudeVersion);
-  const claudeAuth = claude && execute('claude', ['auth', 'status']).status === 0;
+  const claudeAuth = claude && execute(claudeCli, ['auth', 'status']).status === 0;
   add('Claude Code signed in', claudeAuth ? 'ok' : 'yours', claudeAuth ? 'signed in' : claude ? 'not signed in' : 'needs Claude Code', 'claude auth login');
   // [Every Claude the hub starts reads kickflip's setup-token](../docs/adr/2026-12-16-1400-every-claude-the-hub-starts-reads-kickflips-setup-token.md):
   // whether the hub page's Reauth saved one and only its owner can read it, never what it holds.

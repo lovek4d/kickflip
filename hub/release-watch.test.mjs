@@ -3,11 +3,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { tempDir } from '../shared/temp-dir.mjs';
-import { eventLog } from '../shared/test-helpers.mjs';
+import { eventLog, listBoard } from '../shared/test-helpers.mjs';
 
 const home = tempDir('release-watch-');
 process.env.HOME = home;
 const { runReleaseWatch } = await import('./release-watch.mjs');
+const { scriptsDirOf } = await import('../board/build-script.mjs');
 const { firstFailingTest } = await import('../shared/ci-runs.mjs');
 const { execArgv } = await import('../shared/owner-check.mjs');
 
@@ -19,6 +20,7 @@ function releaseBoard(route, items, { github = 'o/r', status = false } = {}) {
   const write = (file, value) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(value)); };
   write(path.join(dir, 'board.json'), { items: 'data/items.json', slug: 'r', ...(status ? { release_status: true } : {}) });
   write(path.join(dir, 'data/items.json'), { ...(github ? { repo: github } : {}), items });
+  listBoard(dir);
   const lines = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n').map(JSON.parse) : []);
   const world = { runs: {}, npm: [], logs: {}, calls: [] };
   const exec = async (cmd, args, options) => {
@@ -168,7 +170,7 @@ const scripted = { version: '3.0.0', tag: 'v3.0.0', since: '2026-12-20T20:00:00Z
 test("a release script's status moves its card from publishing to published, reading no GitHub run, on a board with no GitHub repo too", async () => {
   for (const [route, github] of [['status-gh', 'o/r'], ['status-plain', '']]) {
     const board = releaseBoard(route, [{ id: 'S1', lane: 'done', landed_sha: 'abc123', release: { ...scripted, pkg: '@o/kit', state: 'publishing' } }], { github, status: true });
-    const script = releaseScript(path.join(board.dir, 'scripts/release'));
+    const script = releaseScript(path.join(scriptsDirOf(board.dir), 'release'));
     script.says({ state: 'publishing' });
     assert.deepEqual(await board.watch(), []);
     assert.equal(board.item('S1').release.state, 'publishing');
@@ -186,7 +188,7 @@ test("a release script's status moves its card from publishing to published, rea
 
 test("a release script's failed status marks the card red with its reason and link once, with a link or none, and publishing again says so", async () => {
   const board = releaseBoard('status-failed', [{ id: 'S2', lane: 'done', landed_sha: 'abc123', release: { ...scripted, state: 'publishing' } }], { status: true });
-  const script = releaseScript(path.join(board.dir, 'scripts/release'));
+  const script = releaseScript(path.join(scriptsDirOf(board.dir), 'release'));
   script.says({ state: 'publishing', url: 'https://example.com/build' });
   await board.watch();
   script.says({ state: 'failed', failure: 'App Review rejected it' });
@@ -205,7 +207,7 @@ test("a release script's failed status marks the card red with its reason and li
 test("a status that exits non-zero or prints anything but a release state leaves the card as it is, said in failed", async () => {
   const board = releaseBoard('status-bad', [{ id: 'S3', lane: 'done', landed_sha: 'abc123', release: { ...scripted, state: 'publishing' } }], { status: true });
   assert.match((await board.watch())[0], /scripts\/release|\.kickflip\/release/, 'the setting is on and the board has no script it can run');
-  const script = releaseScript(path.join(board.dir, 'scripts/release'));
+  const script = releaseScript(path.join(scriptsDirOf(board.dir), 'release'));
   const bad = [[{ exit: 'no network' }, /no network/], ['nearly there\n', /nearly there/], ['', /printed nothing/], ['null', /null/], [{ state: 'untagged' }, /untagged/],
     [{ state: 'failed', url: 'javascript:alert(1)' }, /javascript/], [{ state: 'failed', failure: 3 }, /failure/]];
   for (const [said, why] of /** @type {[any, RegExp][]} */ (bad)) {
@@ -221,7 +223,7 @@ test("a status that exits non-zero or prints anything but a release state leaves
 
 test("with the board's release-status setting off its release script is never run, and the release is read from GitHub", async () => {
   const board = releaseBoard('no-status', [{ id: 'S4', lane: 'done', landed_sha: 'abc123', release: { ...scripted, state: 'publishing' } }]);
-  const script = releaseScript(path.join(board.dir, 'scripts/release'));
+  const script = releaseScript(path.join(scriptsDirOf(board.dir), 'release'));
   board.world.runs['v3.0.0'] = [{ databaseId: 9, workflowName: 'release', status: 'completed', conclusion: 'success', url: 'u9', createdAt: '2026-12-20T20:01:00Z' }];
   assert.deepEqual(await board.watch(), []);
   assert.equal(board.item('S4').release.state, 'published');
@@ -230,7 +232,7 @@ test("with the board's release-status setting off its release script is never ru
 
 test("an untagged release stays untagged while its script says publishing with no link, and publishes once it says so", async () => {
   const board = releaseBoard('status-untagged', [{ id: 'S5', lane: 'done', landed_sha: 'abc123', release: { ...scripted, state: 'untagged' } }], { status: true });
-  const script = releaseScript(path.join(board.dir, 'scripts/release'));
+  const script = releaseScript(path.join(scriptsDirOf(board.dir), 'release'));
   script.says({ state: 'publishing' });
   await board.watch();
   assert.equal(board.item('S5').release.state, 'untagged');

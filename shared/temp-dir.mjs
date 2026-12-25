@@ -37,6 +37,29 @@ const removeMade = () => {
     }
   }
 };
+
+// docs/adr/2026-12-25-1108-no-test-starts-the-real-claude-or-reaches-the-clone.md
+// A test process has a stand-in claude, which exits 1: KICKFLIP_CLAUDE names it, which claudeBin (hub/sessions.mjs)
+// reads first, and it comes first on PATH. A test that means to start claude sets its own. A call to this one, from the
+// test's process or any it starts, fails the test file by name as it exits, whatever its tests made of the launch.
+if (!process.env.KICKFLIP_CLAUDE) {
+  const bin = tempDir('no-claude-');
+  const calls = path.join(bin, 'calls');
+  const test = path.relative(process.cwd(), process.argv[1] ?? 'a test');
+  const quoted = (text) => `'${text.replaceAll("'", "'\\''")}'`;
+  process.env.KICKFLIP_CLAUDE = path.join(bin, 'claude');
+  fs.writeFileSync(process.env.KICKFLIP_CLAUDE, `#!/bin/sh
+echo "in $PWD" >> ${quoted(calls)}
+echo ${quoted(`${test} started claude with no stand-in of its own`)} >&2
+exit 1
+`, { mode: 0o755 });
+  process.env.PATH = `${bin}${path.delimiter}${process.env.PATH}`;
+  process.on('exit', () => {
+    if (!fs.existsSync(calls)) return;
+    console.error(`Error: ${test} started claude with no stand-in of its own: give what it starts a launch, or KICKFLIP_CLAUDE\n${fs.readFileSync(calls, 'utf8').trim()}`);
+    process.exitCode = 1;
+  });
+}
 process.on('exit', removeMade);
 for (const signal of ['SIGTERM', 'SIGINT']) {
   process.once(signal, () => {

@@ -9,6 +9,7 @@ import { home, scratchRepo } from './board-fixture.mjs';
 import { launchRun, LAUNCHES } from './headless.mjs';
 import { builderRepo } from './worktree.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
+import { listBoard } from '../shared/test-helpers.mjs';
 
 const AT = '2026-12-24T10:00:00.000Z';
 const brief = { heading: 'Brief for round 1', text: 'Settled: the footer folds.', at: AT };
@@ -21,6 +22,7 @@ async function launchOf(t, card, { item = {}, record = {}, ...options } = {}) {
   const site = tempDir('kinds-');
   const data = path.join(site, 'data');
   const repo = scratchRepo();
+  listBoard(site, repo);
   const tree = tempDir('tree-');
   fs.mkdirSync(path.join(data, 'agents'), { recursive: true });
   const write = (name, value) => fs.writeFileSync(path.join(data, name), typeof value === 'string' ? value : JSON.stringify(value));

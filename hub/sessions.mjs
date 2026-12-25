@@ -62,10 +62,11 @@ export function withSessionLock(route, fn) {
     () => fn({ resume: (options) => resumeRecordedSession(route, options) }), { staleAfter: 120_000, timeout: 90_000 });
 }
 
-// The hub's service gives it a PATH without ~/.local/bin, where the Claude Code installer puts claude.
-export function claudeBin() {
-  if (process.env.KICKFLIP_CLAUDE) return process.env.KICKFLIP_CLAUDE;
-  const local = path.join(os.homedir(), '.local', 'bin', 'claude');
+// The hub's service gives it a PATH without ~/.local/bin, where the Claude Code installer puts claude. A test process's
+// KICKFLIP_CLAUDE is a stand-in (../shared/temp-dir.mjs), so everything that runs claude finds it here.
+export function claudeBin({ home = os.homedir(), env = process.env } = {}) {
+  if (env.KICKFLIP_CLAUDE) return env.KICKFLIP_CLAUDE;
+  const local = path.join(home, '.local', 'bin', 'claude');
   return fs.existsSync(local) ? local : 'claude';
 }
 

@@ -555,7 +555,8 @@ test("builder start stores the installed link for the kickflip fallback repo, an
   git(clone, 'commit', '--quiet', '-m', 'kickflip fixture');
   const { installLinks } = await import('../bin/install.mjs');
   const [{ link }] = installLinks({ home, cloneRoot: clone });
-  const start = (...args) => spawnSync(process.execPath, [path.join(link, 'board', 'bin', 'board.mjs'), ...args, 'builder', 'start', 'w/A1', '--worktree'], { env: { ...process.env, HOME: home, KICKFLIP_HUB_PORT: '1' }, encoding: 'utf8' });
+  // The clone it runs from is this test's own, so it runs as no test process does.
+  const start = (...args) => spawnSync(process.execPath, [path.join(link, 'board', 'bin', 'board.mjs'), ...args, 'builder', 'start', 'w/A1', '--worktree'], { env: { ...process.env, KICKFLIP_TEST_HOME: undefined, HOME: home, KICKFLIP_HUB_PORT: '1' }, encoding: 'utf8' });
   const result = start();
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(read(at('waves', 'w', 'agents', 'A1.json')).worktree, { path: worktree(), branch: 'A1', repo: link });

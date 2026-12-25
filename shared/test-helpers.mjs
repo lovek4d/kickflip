@@ -18,6 +18,15 @@ export const eventLogText = (site, log = 'events.jsonl') => logParts(path.join(s
 // Those lines parsed.
 export const eventLog = (site, log) => eventLogText(site, log).split('\n').filter(Boolean).map((l) => JSON.parse(l));
 
+// Lists the board at dir in this HOME's manifest, on a session whose folder is repo, dir unless given, where its agents
+// and scripts then work: an unlisted board has no repo (board/worktree.mjs builderRepo).
+export function listBoard(dir, repo = dir) {
+  const file = path.join(process.env.HOME, '.claude', 'kickflip', 'manifest.json');
+  const { sites } = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : { sites: {} };
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify({ sites: { ...sites, [path.basename(dir).toLowerCase()]: { dir, port: 1, cmd: ['node', '/x/board/server.mjs'], owner: { repo } } } }));
+}
+
 export async function freePorts(count = 1) {
   const servers = [];
   try {

@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { startBoard } from '../shared/start-board.mjs';
-import { eventLog } from '../shared/test-helpers.mjs';
+import { eventLog, listBoard } from '../shared/test-helpers.mjs';
 import { waitsOf } from '../bin/event-lines.mjs';
 import { lookWaits, saveLooks } from './run-looks.mjs';
 import { testReport } from './store.mjs';
@@ -23,6 +23,7 @@ function site(t, agents, threads = {}) {
   const dir = fs.mkdtempSync(path.join(home, 'looks-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   write(path.join(dir, 'board.json'), { items: 'data/items.json', slug: 'w' });
+  listBoard(dir);
   write(path.join(dir, 'data', 'items.json'), { items: ['A1', 'A2'].map((id) => ({ id, title: `feat: ${id}`, lane: 'progress', phase: 'building' })) });
   write(path.join(dir, 'data', 'owner.json'), { items: [] });
   for (const [name, record] of Object.entries(agents)) write(path.join(dir, 'data', 'agents', `${name}.json`), record);

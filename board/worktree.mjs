@@ -1,6 +1,6 @@
 // A builder's git worktree for a site or skill card (docs/adr/2026-10-30-1654-every-builder-works-in-a-worktree.md):
 // A build's `board.mjs builder start` (with or without --worktree) and the board server's Build tap make it, and `board.mjs land` brings its branch into the live repo's main (land.mjs).
-// Worktrees resolve under $HOME and the repo defaults to the running clone, so a scratch HOME and --repo stand in for
+// Worktrees resolve under $HOME, and a repo is the board's or the one named, so a scratch HOME and --repo stand in for
 // the real ones.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -22,6 +22,9 @@ import { registerMergeDrivers } from '../shared/merge-drivers.mjs';
 import { gitApart as git, gitAsync } from './git.mjs';
 
 export const skillRepo = cloneRoot;
+// The repo of a command with no board and no --repo, the running clone. A test process (shared/temp-dir.mjs) has none:
+// its running clone is the owner's checkout, or a worktree of it.
+const offBoardRepo = () => (process.env.KICKFLIP_TEST_HOME ? fail('a test names its repo: with none, this would work in the kickflip clone the tests run from') : skillRepo());
 export const worktreesDir = () => path.join(os.homedir(), '.claude', 'kickflip', 'worktrees');
 // Where card id's worktree lives: worktrees/<route>/<id> for a card on the board at site, so two boards' tasks with the
 // same id never share a path; worktrees/<id> with no board at site.
@@ -37,7 +40,8 @@ const fail = (msg) => { throw new BoardError(msg); };
 // Nothing here holds the event loop, so the board answers while it is made. The worktrees of one repo are made one at a
 // time (inTurn). undo, on one not reattached, takes the worktree back for a start that ended meanwhile
 // (start-turn.mjs unlessEnded).
-export async function makeWorktree(id, { site, repo = skillRepo(), base = 'main', remote = false, lands = { branch: base }, busy = [], branch = id, reattach = false } = {}) {
+/** @param {string} id @param {{repo: string, site?: any, base?: string, remote?: boolean, lands?: {branch: string}, busy?: string[], branch?: string, reattach?: boolean}} of */
+export async function makeWorktree(id, { site, repo, base = 'main', remote = false, lands = { branch: base }, busy = [], branch = id, reattach = false }) {
   const root = path.resolve(repo);
   if (!(await git(root, 'rev-parse', '--git-dir')).ok) fail(`--repo ${root} is not a git repo`);
   if (!(await git(root, 'check-ref-format', '--branch', branch)).ok) fail(`--worktree: "${branch}" can't be a branch name`);
@@ -247,7 +251,8 @@ export async function removeClosedWorktree(tree, { base, lands = { branch: base 
 // whose Landing is Draft PR or Ready PR (settings.mjs opensPRs) branches from origin's branch, fetched first, and
 // finishes with a PR, still in its folder
 // ([Landing shows on every board on a Git repo](../docs/adr/2026-12-25-0602-landing-shows-on-every-board-on-a-git-repo.md)).
-// With no site, or a site that isn't a board, the running kickflip clone's main. repo stands in for the board's folder.
+// With no site, the running kickflip clone's main (offBoardRepo); a site the manifest doesn't list refuses. repo stands
+// in for the board's folder, and for either of those.
 // id names a card: on a board whose finish pushes (remote), the card's own base (item set --base) stands over the
 // board's branch (docs/adr/2026-11-21-2333-a-task-can-keep-its-own-pr-base.md).
 // lands is where a land goes: the folder it fast-forwards and the branch checked out there, which its push sends to base.
@@ -257,7 +262,10 @@ export async function removeClosedWorktree(tree, { base, lands = { branch: base 
 /** @param {any} site @param {{repo?: string, id?: string, manifest?: any}} [opts] @returns {{repo: string, base: any, remote: boolean, lands: {dir: string, branch: string, folder?: string}}} */
 export function builderRepo(site, { repo, id, manifest = readManifest() } = {}) {
   const board = site ? boardAt(site, manifest) : null;
-  if (!board) { const folder = repo ?? skillRepo(); return { repo: folder, base: 'main', remote: false, lands: { dir: folder, branch: 'main' } }; }
+  if (!board) {
+    const folder = repo ?? (site ? fail(`${site} is no board the manifest lists, so its builds have no repo`) : offBoardRepo());
+    return { repo: folder, base: 'main', remote: false, lands: { dir: folder, branch: 'main' } };
+  }
   const chosen = boardRepo(board.route, manifest);
   const folder = repo ?? (chosen.copy || chosen.repo || fail(`/${board.route} has no folder recorded for its session; rejoin it from its repo folder`));
   const { prs } = settingsOf(readJSON(path.join(board.dir, 'board.json'), {}), chosen);

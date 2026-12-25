@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { tapFailures } from '../board/tap-failures.mjs';
 import { tempDir } from './temp-dir.mjs';
 
 const script = `import { tempDir } from ${JSON.stringify(new URL('./temp-dir.mjs', import.meta.url).href)};
@@ -61,7 +62,51 @@ test('a test process that takes a temp dir has a HOME of its own, so no usage or
   assert.match(named.author, /^the account <account@example\.invalid>/);
 });
 
-for (const signal of ['SIGTERM', 'SIGINT']) {
+// docs/adr/2026-12-25-1108-no-test-starts-the-real-claude-or-reaches-the-clone.md
+// Runs a test file of its own, whose one test holds body, as the node test runner does, with nothing of this test's
+// stand-in in its env but a PATH and HOME that hold an "account's" claude, itself a stand-in.
+const sessions = new URL('../hub/sessions.mjs', import.meta.url);
+function runTest(name, body, more = {}) {
+  const account = tempDir('account-');
+  const bin = path.join(account, '.local', 'bin');
+  const real = path.join(account, 'real-ran');
+  fs.mkdirSync(bin, { recursive: true });
+  fs.writeFileSync(path.join(bin, 'claude'), `#!/bin/sh\n: > '${real}'\n`, { mode: 0o755 });
+  const file = path.join(account, `${name}.test.mjs`);
+  fs.writeFileSync(file, `import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import ${JSON.stringify(new URL('./temp-dir.mjs', import.meta.url).href)};
+import { claudeBin } from ${JSON.stringify(sessions.href)};
+test('starts what it starts', () => { ${body} });
+`);
+  const { NODE_TEST_CONTEXT: _, KICKFLIP_CLAUDE: __, KICKFLIP_TEST_HOME: ___, ...env } = process.env;
+  const r = spawnSync(process.execPath, ['--test', '--test-reporter=tap', file], { cwd: account, encoding: 'utf8',
+    env: { ...env, HOME: account, PATH: `${bin}${path.delimiter}/usr/bin${path.delimiter}/bin`, ...more } });
+  return { status: r.status, out: r.stdout, failures: tapFailures(r.stdout, account), real: fs.existsSync(real) };
+}
+
+test("a test that starts claude with no stand-in of its own never reaches the account's, and fails by its file's name though its own checks pass", () => {
+  for (const [name, start] of [
+    ['through-claude-bin', "spawnSync(claudeBin(), ['-p', 'hi'])"],
+    ['by-name', "spawnSync('claude', ['-p', 'hi'])"],
+    ['unset', "delete process.env.KICKFLIP_CLAUDE; spawnSync(claudeBin(), ['-p', 'hi'])"],
+    ['from-a-child', `spawnSync(process.execPath, ['-e', "require('node:child_process').spawnSync('claude')"])`],
+  ]) {
+    const r = runTest(name, `${start};`);
+    assert.equal(r.real, false, name);
+    assert.notEqual(r.status, 0, name);
+    assert.match(r.out, /^ *ok 1 - starts what it starts$/m, name);
+    assert.ok(r.failures.some((f) => f.text.includes(`${name}.test.mjs started claude with no stand-in of its own`)), r.out);
+  }
+});
+
+test('a test that starts no claude passes, as does one with a stand-in of its own', () => {
+  assert.equal(runTest('starts-none', 'assert.notEqual(claudeBin(), "claude");').status, 0);
+  assert.equal(runTest('own', 'assert.equal(spawnSync(claudeBin()).status, 0);', { KICKFLIP_CLAUDE: '/usr/bin/true' }).status, 0);
+});
+
+for (const signal of['SIGTERM', 'SIGINT']) {
   test(`a process ended by ${signal} removes the temp dirs it made, and still ends by that signal`, async () => {
     const child = spawn(process.execPath, ['--input-type=module', '-e', script], { stdio: ['ignore', 'pipe', 'inherit'] });
     const dir = await new Promise((resolve) => child.stdout.setEncoding('utf8').once('data', (d) => resolve(d.trim())));

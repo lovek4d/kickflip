@@ -21,12 +21,13 @@ import { closeGonePlanners, startBeside } from './planner-runs.mjs';
 import { board, boardWith, home, site, read, write, lines } from './board-fixture.mjs';
 import { EVENT_KINDS, recordOnly } from '../bin/event-lines.mjs';
 import { startBoard } from '../shared/start-board.mjs';
+import { listBoard } from '../shared/test-helpers.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 import { fixedDate } from '../shared/fixed-clock.mjs';
 
-beforeEach(() => { process.env.HOME = home; });
-const at = (m) => `2026-12-22T10:${String(m).padStart(2, '0')}:00.000Z`;
 const audit = (...p) => site('audit', ...p);
+beforeEach(() => { process.env.HOME = home; listBoard(audit()); });
+const at = (m) => `2026-12-22T10:${String(m).padStart(2, '0')}:00.000Z`;
 const a1 = () => read(audit('data', 'items.json')).items.find((i) => i.id === 'A1');
 const thread = () => { try { return lines(audit('data', 'threads', 'audit__A1.jsonl')); } catch { return []; } };
 const record = (agent) => read(audit('data', 'agents', `A1@${agent}.json`));

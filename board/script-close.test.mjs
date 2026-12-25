@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { boardWith, closeCard, onHome, at, site, write, wave, lines, itemOf, threadOf } from './board-fixture.mjs';
-import { eventLog } from '../shared/test-helpers.mjs';
+import { eventLog, listBoard } from '../shared/test-helpers.mjs';
 import { startBoard } from '../shared/start-board.mjs';
 import * as store from './store.mjs';
 import { appendEvent } from '../hub/boards.mjs';
@@ -103,6 +103,7 @@ test("a Run or Decline tapped on an ended script is refused and runs nothing", a
   const w = await world(t);
   const s = await w.offer();
   assert.equal((await closeCard('orch', 'w/A1', { text: 'Done.' })).code, 0);
+  listBoard(site('orch'));
   const started = [];
   const { base } = await startBoard(t, { site: site('orch'), startScript: (...args) => { started.push(args); } });
   for (const kind of ['script-run', 'script-decline']) {
