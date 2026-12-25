@@ -50,7 +50,7 @@ export const validateRemote = (remote) => remoteFromInput(remote) || refuse(REMO
 // A board repo string is a GitHub owner/name, which never has a colon, or a remote link, which always does.
 const isRemote = (repo) => typeof repo === 'string' && repo.includes(':');
 // The clone folder's parts under the clone home (../shared/repos.mjs reposDir): <owner>/<repo>, or <host>/<path…> for a remote, lowercased.
-const repoParts = (repo) => (isRemote(repo) ? (({ host, path: p }) => [host, ...p.toLowerCase().split('/')])(validateRemote(repo)) : validateGithub(repo).toLowerCase().split('/'));
+export const repoParts = (repo) => (isRemote(repo) ? (({ host, path: p }) => [host, ...p.toLowerCase().split('/')])(validateRemote(repo)) : validateGithub(repo).toLowerCase().split('/'));
 // owner/name, or host/path for a remote: how the picker and errors name a repo.
 export const repoName = (repo) => (isRemote(repo) ? (({ host, path: p }) => `${host}/${p}`)(validateRemote(repo)) : validateGithub(repo));
 const sameRepo = (a, b) => { try { return repoParts(a).join('/') === repoParts(b).join('/'); } catch { return false; } };

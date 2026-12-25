@@ -9,6 +9,7 @@ import { closeBoardBuilders } from '../board/runs.mjs';
 import { itemSources, sitesDir } from '../board/files.mjs';
 import { removeClosedWorktree } from '../board/worktree.mjs';
 import { isClone } from './repos.mjs';
+import { repoScriptsDir, scriptsUsed } from './repo-scripts.mjs';
 import { copyOf, localSettings, makeBase, removeBase, unpushedOn } from './base-worktree.mjs';
 
 const refuse = (message, status = 400) => { throw Object.assign(new Error(message), { status }); };
@@ -162,7 +163,8 @@ async function boardWork(entry) {
 // docs/adr/2026-11-18-2300-a-closed-board-can-be-deleted.md
 // Deletes the closed board at route for good: its builder worktrees and their local branches,
 // its base worktree (base-worktree.mjs), its site folder, its shared clone under the clone home when no
-// other open, closed or starting board records it, and last its closed entry, so a delete that fails part way can be run again. It refuses, changing nothing, while a
+// other open, closed or starting board records it, the scripts kickflip holds for its repo when no other such board is on
+// that repo (repo-scripts.mjs), and last its closed entry, so a delete that fails part way can be run again. It refuses, changing nothing, while a
 // builder worktree holds uncommitted work or a builder branch holds commits on neither base nor a remote branch, naming
 // each, and for a site folder outside the hub's sites folder. The owner's
 // own folder (`local`, as a join or init --fork's checkout makes, or a base worktree marked folder) even under the
@@ -190,6 +192,8 @@ export async function deleteClosedBoard(route) {
     const faults = [...dirty.map((t) => `${t.path} holds uncommitted work`), ...unlanded.map((b) => `${b.branch} has ${b.count} commit${b.count === 1 ? '' : 's'} not on ${base}`), ...(unpushed ? [`${own.branch} has ${unpushedWords(unpushed, entry.site)}`] : [])];
     if (faults.length) refuse(`${faults.join('; ')}. Land, push or remove it, then delete again.`, 409);
     const run = (cwd, ...args) => { const r = git(cwd, ...args); if (!r.ok) refuse(`git ${args.join(' ')} failed: ${r.err}`, 500); };
+    // Found before the folder it may be named by goes.
+    const scripts = repoScriptsDir(entry.site);
     // --force takes ignored files (node_modules and the like).
     for (const t of trees) {
       run(t.repo, 'worktree', 'remove', '--force', t.path);
@@ -205,6 +209,7 @@ export async function deleteClosedBoard(route) {
       .filter(([other]) => other !== route).map(([, site]) => site && copyOf(site) && real(copyOf(site))).filter(Boolean);
     const cloneRemoved = Boolean(clone && entry.site.local !== true && !entry.site.base?.folder && isClone(clone) && !others.includes(real(clone)));
     if (cloneRemoved) await fs.promises.rm(clone, { recursive: true, force: true });
+    if (scripts && !scriptsUsed(scripts, route, manifest)) await fs.promises.rm(scripts, { recursive: true, force: true });
     delete manifest.closed[route];
     if (!Object.keys(manifest.closed).length) delete manifest.closed;
     await writeManifest(manifest);

@@ -79,7 +79,7 @@ async function openBoard(route, base) {
     const { title, purpose, github, remote, folder, branch, tickets } = pending;
     const repo = base.path;
     const site = {
-      dir, port: await freePort(m), cmd: await boardFiles(dir, { title, items: 'data/items.json', tickets, repo, ref: branch }), watch: ['data/events.jsonl'], title,
+      dir, port: await freePort(m), cmd: await boardFiles(dir, { title, items: 'data/items.json', tickets, repo, ref: branch, github, remote, base }), watch: ['data/events.jsonl'], title,
       ...(purpose ? { description: purpose, description_source: 'new-board', description_at: now } : {}),
       ...(github ? { github } : remote ? { remote } : {}), ...(folder ? { local: true } : {}), branch, base, owner: { repo }, created: now, updated: now,
     };

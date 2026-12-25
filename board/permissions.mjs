@@ -4,14 +4,13 @@
 // off removes only its own rule. The board's data/permission-refusals.json {boardCli: {command, at}}
 // keeps the latest refused board CLI call (recordRefusal). A switch that needs a release script
 // (docs/adr/2026-11-16-0200-a-repos-kickflip-release-replaces-lands-tag-release.md) can't be turned on while the board
-// has none: its site has no scripts/release and the repo's HEAD has no .kickflip/release; that switch's rule names the
+// has none: kickflip holds none for its repo and the repo's HEAD has no .kickflip/release; that switch's rule names the
 // release script the board runs (docs/adr/2026-12-04-2345-onboarding-files-a-task-per-script-missing-from-both-homes.md).
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { BoardError } from './checks.mjs';
 import { editJSON } from './files.mjs';
 import { hasReleaseScript, releaseShownOf } from './release.mjs';
-import { scriptShownOf } from './build-script.mjs';
 import { boardAudit } from '../shared/audit.mjs';
 import { recordSetting } from '../shared/setting-audit.mjs';
 
@@ -80,12 +79,12 @@ export async function setPermission(folder, site, id, on) {
   return readPermissions(folder, site);
 }
 
-// Once the board in site's release script moved home away from `from` ('repo' | 'kickflip'), by a save or a Delete of
-// kickflip's copy, an on Run release script switch stays on: its rule now names the release script that runs. folder is
-// the board's repo, none for a board with no folder recorded, which has no switches.
-export async function followReleaseHome(folder, site, from) {
+// Once the release script the board in site runs moved from was, as releaseShownOf named it, by a save, a Delete or the
+// move to its repo's folder, an on Run release script switch stays on: its rule now names the one that runs. folder is the
+// folder the board works in, none for a board with none recorded, which has no switches.
+export async function followReleaseHome(folder, site, was) {
   if (!folder) return;
-  const old = `Bash(${scriptShownOf(site, 'release', from)} *)`;
+  const old = `Bash(${was} *)`;
   const rule = ruleOf(PERMISSIONS.find((p) => p.needsReleaseScript), site);
   await changeAllow(settingsFile(folder), (settings) => allowOf(settings).map((r) => (r === old ? rule : r)));
 }

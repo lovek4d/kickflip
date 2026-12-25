@@ -11,7 +11,7 @@
 // [data-dirty], and every way off the page asks first, then drops the edits.
 (globalThis.BoardScripts ||= {}).markup = () => `<dialog class="settings-modal scripts-page" id="scriptsPage" aria-labelledby="scriptsTitle">${globalThis.BoardUI.sheetHead({ id: 'scriptsTitle', title: 'Scripts', back: 'data-scripts-back', backLabel: 'Back to Board settings', close: 'data-scripts-close', label: 'Close Scripts and Board settings', focus: true })}
 <div class="set settings-body">
-  <p class="muted small">Each script runs from the repo’s <code>.kickflip/</code>, from each task’s branch, unless kickflip keeps its own copy here: one copy for every task and main, which overrides the repo’s while Use kickflip’s copy is ticked. Build target, in Board settings, picks which build runs.</p>
+  <p class="muted small">Each script runs from the repo’s <code>.kickflip/</code>, from each task’s branch, unless kickflip keeps its own copy here: one copy for every board on the repo, their tasks and main, which overrides the repo’s while Use kickflip’s copy is ticked. Build target, in Board settings, picks which build runs.</p>
   <div class="scripts-cols">
     <div class="scripts-pick"><div id="scriptRows" role="group" aria-label="Scripts"></div>
       <form id="scriptAdd" class="script-add"><label class="muted small" for="scriptTarget">build-</label><input id="scriptTarget" placeholder="target" autocomplete="off" spellcheck="false"><button type="submit">Add build target</button></form>
@@ -50,6 +50,8 @@ globalThis.BoardScripts.mount = (B, { answers, buildTarget, showBuildTargets, sc
     const release = view.scripts.some((s) => s.name === 'release') || inRepo('release') ? ['release'] : [];
     return ['build', ...new Set(builds), ...release, 'test'];
   };
+  // Beside a script a save or a Delete here can change: the other boards on the repo it changes too.
+  const sharedLine = (name) => (view.shared.length && isEdited(name) ? ` Shared with ${esc(new Intl.ListFormat('en-GB').format(view.shared))}: a save or a delete here changes it there too.` : '');
   const homeLine = (name) => {
     if (savedText(name)) return !inRepo(name) ? 'Runs kickflip’s copy. The repo has none.' : isOff(name) ? `Runs the repo’s ${repoPath(name)}.` : `Runs kickflip’s copy, over the repo’s ${repoPath(name)}.`;
     if (!inRepo(name)) return 'None yet, in the repo or here.';
@@ -89,7 +91,7 @@ globalThis.BoardScripts.mount = (B, { answers, buildTarget, showBuildTargets, sc
     const body = !isEdited(name) ? `${repoText(name)}<div class="row"><button type="button" data-script-copy="${esc(name)}">Make a copy for kickflip</button></div>`
       : off ? `<p class="muted small">The repo’s, read only:</p>${repoText(name)}<p class="muted small">kickflip’s copy, off:</p>${editor(name)}` : editor(name);
     return `<div class="script-box${off ? ' both' : ''}" data-script-box="${esc(name)}"><h3>${esc(plainName(name))} <code class="muted small">${esc(name)}</code></h3>
-        <p class="muted small" data-script-home="${esc(name)}">${homeLine(name)}</p>
+        <p class="muted small" data-script-home="${esc(name)}">${homeLine(name)}${sharedLine(name)}</p>
         ${body}
         <p class="muted small" id="script-${esc(name)}Status" role="status">${statusLine(name)}</p></div>`;
   };

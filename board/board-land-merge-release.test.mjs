@@ -265,8 +265,7 @@ test("a repo's .kickflip/release replaces land's release: check before landing r
 });
 
 // docs/adr/2026-12-04-2345-onboarding-files-a-task-per-script-missing-from-both-homes.md
-test("a board checks a release with the repo's .kickflip/release until its site holds its own scripts/release, which then checks and ships it", async () => {
-  const { writeScript } = await import('./build-script.mjs');
+test("a board checks a release with the repo's .kickflip/release until kickflip holds one, which then checks and ships it", async () => {
   const repo = scratchRepo();
   write(at('waves', 'w', 'wave.json'), { title: 'W', items: ['A1', 'A2'].map((id) => ({ id, title: `chore(release): ${id}`, phase: 'ready' })) });
   const origin = path.join(home, 'origin.git');
@@ -281,8 +280,7 @@ test("a board checks a release with the repo's .kickflip/release until its site 
   const manifest = read(at('kickflip', 'manifest.json'));
   manifest.sites.orch.owner = { repo };
   write(at('kickflip', 'manifest.json'), manifest);
-  const script = site('orch', 'scripts', 'release');
-  write(path.join(repo, '.claude', 'settings.local.json'), { permissions: { allow: [`Bash(${script} *)`] } });
+  write(path.join(repo, '.claude', 'settings.local.json'), { permissions: { allow: ['Bash(.kickflip/release *)'] } });
   write(path.join(repo, '.git', 'info', 'exclude'), '.claude\n');
   const release = async (id, version) => {
     launched('orch', `w/${id}`);
@@ -296,7 +294,11 @@ test("a board checks a release with the repo's .kickflip/release until its site 
   assert.match(refused.err, /^land: "chore\(release\): 0\.7\.0" is a release, and \.kickflip\/release check refused it:\n\.kickflip\/release check exited 9\nthe repo script ran\n/);
 
   const calls = path.join(home, 'kickflip-release.log');
-  writeScript(site('orch'), 'release', `#!/bin/sh\necho "$1 $2 $3 $(pwd)" >> ${calls}\necho "$1 ok"\n`);
+  write(path.join(home, 'release.sh'), `#!/bin/sh\necho "$1 $2 $3 $(pwd)" >> ${calls}\necho "$1 ok"\n`);
+  const saved = await onOrch('script', 'set', 'release', '--file', path.join(home, 'release.sh'));
+  const script = saved.out.match(/^saved (.+)$/m)[1];
+  assert.ok(script.startsWith(at('kickflip', 'repos', '.scripts') + path.sep), script);
+  assert.deepEqual(read(path.join(repo, '.claude', 'settings.local.json')).permissions.allow, [`Bash(${script} *)`], 'Run release script stays on, for the script that runs now');
   const shipped = await onOrch('land', 'w/A1', '--text', 'Checked it.');
   assert.equal(shipped.code, 0, shipped.err);
   const landed = git(repo, 'rev-parse', 'main');

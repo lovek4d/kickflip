@@ -31,7 +31,7 @@ const gitRepo = () => {
 test("kickflip's copy runs while Use kickflip's copy is on, the repo's while it is off, and kickflip's again on a branch with no repo copy", async () => {
   const s = tempDir('homes-site-');
   write(path.join(s, 'board.json'), {});
-  writeScript(s, 'build', '#!/bin/sh\n');
+  await writeScript(s, 'build', '#!/bin/sh\n');
   const worktree = tempDir('homes-w-');
   write(path.join(worktree, '.kickflip', 'build'), '#!/bin/sh\n');
   const older = tempDir('homes-old-');
@@ -43,7 +43,7 @@ test("kickflip's copy runs while Use kickflip's copy is on, the repo's while it 
   await useKickflipCopy(s, 'build', true, ['build']);
   assert.equal(scriptHomeOf(s, 'build'), 'kickflip');
   await assert.rejects(useKickflipCopy(s, 'release', false, ['release']), /this board has no release script in kickflip/);
-  writeScript(s, 'release', '#!/bin/sh\n');
+  await writeScript(s, 'release', '#!/bin/sh\n');
   await assert.rejects(useKickflipCopy(s, 'release', false, ['build']), /the repo's main has no \.kickflip\/release, so kickflip's release stays on/);
   await assert.rejects(useKickflipCopy(s, '../x', false, ['build']), /a board's scripts are build/);
 });
@@ -52,9 +52,9 @@ test('Add to repo files its task once, the scripts view links it while open, and
   const { d, commit } = gitRepo();
   commit(['.kickflip/build']);
   const here = site('audit');
-  writeScript(here, 'release', '#!/bin/sh\necho ship\n');
+  await writeScript(here, 'release', '#!/bin/sh\necho ship\n');
   const ask = (body) => scriptsRequest(here, { folder: d, ref: 'main', board: 'Audit', body });
-  assert.deepEqual(await ask(null), { repo: ['build'], repo_text: { build: '#!/bin/sh\n' }, scripts: [{ name: 'build', text: '' }, { name: 'release', text: '#!/bin/sh\necho ship\n' }, { name: 'test', text: '' }], off: [], back_on: [], to_repo: {} });
+  assert.deepEqual(await ask(null), { repo: ['build'], repo_text: { build: '#!/bin/sh\n' }, scripts: [{ name: 'build', text: '' }, { name: 'release', text: '#!/bin/sh\necho ship\n' }, { name: 'test', text: '' }], off: [], back_on: [], to_repo: {}, shared: [] });
   const view = await ask({ name: 'release', to_repo: true });
   const title = toRepoTitle('release', 'Audit');
   assert.equal(title, 'chore(kickflip): release script into the repo for Audit');
@@ -71,7 +71,7 @@ test('Add to repo files its task once, the scripts view links it while open, and
   await assert.rejects(ask({ name: 'release', to_repo: true }), new RegExp(`${title.replace(/[()]/g, '\\$&')} is already filed`));
   assert.deepEqual((await ask(null)).to_repo, { release: { key, title } }, 'the filed line survives reopening');
   await assert.rejects(ask({ name: 'test', to_repo: true }), /this board has no test script in kickflip to add to the repo/);
-  writeScript(here, 'build', '#!/bin/sh\n');
+  await writeScript(here, 'build', '#!/bin/sh\n');
   await assert.rejects(ask({ name: 'build', to_repo: true }), /the repo's main already has \.kickflip\/build/);
   const file = items();
   file.items.find((it) => it.id === card.id).lane = 'done';
@@ -84,16 +84,14 @@ test("turning kickflip's copy off needs main's copy; Delete clears it; main losi
   const { d, commit } = gitRepo();
   commit(['.kickflip/build', '.kickflip/test']);
   const here = site('audit');
-  writeScript(here, 'build', '#!/bin/sh\necho mine\n');
-  writeScript(here, 'test', '#!/bin/sh\necho mine\n');
-  const homes = [];
-  const ask = (body) => scriptsRequest(here, { folder: d, ref: 'main', board: 'Audit', body, afterHome: async (from) => { homes.push(from); } });
+  await writeScript(here, 'build', '#!/bin/sh\necho mine\n');
+  await writeScript(here, 'test', '#!/bin/sh\necho mine\n');
+  const ask = (body) => scriptsRequest(here, { folder: d, ref: 'main', board: 'Audit', body });
   assert.deepEqual((await ask({ name: 'build', use_kickflip: false })).off, ['build']);
   assert.deepEqual((await ask({ name: 'test', use_kickflip: false })).off, ['build', 'test']);
   assert.equal(scriptHomeOf(here, 'build'), 'repo');
   assert.deepEqual((await ask({ name: 'build', text: '#!/bin/sh\necho edited\n' })).off, ['build', 'test'], 'Save keeps the checkbox as it is');
   assert.deepEqual((await ask({ name: 'test', delete: true })).off, ['build'], "Delete drops kickflip's copy and its off");
-  assert.deepEqual(homes, ['repo', 'repo', 'repo', 'repo'], "each POST hands release's home before it");
 
   const board = { dir: here, title: 'Audit', files: [{ itemFile: { items: [] } }] };
   await refileDropped(board, d, 'main');

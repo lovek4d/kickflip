@@ -328,6 +328,17 @@ test("kickflip join records origin's default branch over the checked-out one, an
   assert.deepEqual([same.status, same.stdout], [1, 'This folder already has a board: Legacy (/legacy).\n']);
 });
 
+// docs/adr/2026-12-25-0830-boards-on-one-repo-share-the-scripts-kickflip-holds.md
+test("kickflip join records another host's origin, whose boards share kickflip's scripts for the repo and file no task for them", async () => {
+  const scripts = path.join(state, 'repos', '.scripts', 'git.example.com', 'team', 'firmware');
+  fs.mkdirSync(scripts, { recursive: true });
+  for (const name of ['build', 'test']) fs.writeFileSync(path.join(scripts, name), '#!/bin/sh\n', { mode: 0o700 });
+  const r = await cliIn(gitRepo('firmware', 'https://git.example.com/team/firmware.git'), ['join', '--name', 'Firmware']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual([manifest().firmware.github, manifest().firmware.remote], [undefined, 'https://git.example.com/team/firmware.git']);
+  assert.deepEqual(onboardingOf('firmware').map((it) => it.title), ['chore(repo): write the CONTEXT.md glossary and the first ADR']);
+});
+
 test('kickflip join in a repo with no origin makes a board with no GitHub repo and starts its session in the background; --hub is refused', async () => {
   const repo = gitRepo('second');
   const before = claudeCalls().length;

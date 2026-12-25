@@ -2275,17 +2275,19 @@ test('/api/scripts answers the repo’s scripts at main and kickflip’s, a save
   fs.mkdirSync(path.dirname(manifest), { recursive: true });
   fs.writeFileSync(manifest, JSON.stringify({ sites: { site: { dir: site, port: 1, cmd: ['node', '/x/board/server.mjs'], local: true, owner: { repo: folder } } } }));
   const cfg = JSON.parse(fs.readFileSync(path.join(site, 'board.json'), 'utf8'));
+  const { repoScriptsDir } = await import('../hub/repo-scripts.mjs');
+  const scripts = repoScriptsDir({ owner: { repo: folder } });
   const save = (body) => fetch(`${base}/api/scripts`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   const read = async () => (await fetch(`${base}/api/scripts`)).json();
   try {
-    assert.deepEqual(await read(), { repo: [], repo_text: {}, scripts: [{ name: 'build', text: '' }, { name: 'test', text: '' }], off: [], back_on: [], to_repo: {} });
+    assert.deepEqual(await read(), { repo: [], repo_text: {}, scripts: [{ name: 'build', text: '' }, { name: 'test', text: '' }], off: [], back_on: [], to_repo: {}, shared: [] });
     fs.writeFileSync(path.join(folder, '.kickflip', 'build'), '#!/bin/sh\n', { mode: 0o755 });
     git('add', '.');
     git('commit', '--quiet', '-m', 'build');
     assert.deepEqual((await read()).repo, ['build']);
     const saved = await (await save({ name: 'build-web', text: '#!/bin/sh\necho web\n' })).json();
-    assert.deepEqual(saved, { repo: ['build'], repo_text: { build: '#!/bin/sh\n' }, scripts: [{ name: 'build', text: '' }, { name: 'build-web', text: '#!/bin/sh\necho web\n' }, { name: 'test', text: '' }], off: [], back_on: [], to_repo: {} });
-    assert.equal(fs.statSync(path.join(site, 'scripts', 'build-web')).mode & 0o777, 0o700);
+    assert.deepEqual(saved, { repo: ['build'], repo_text: { build: '#!/bin/sh\n' }, scripts: [{ name: 'build', text: '' }, { name: 'build-web', text: '#!/bin/sh\necho web\n' }, { name: 'test', text: '' }], off: [], back_on: [], to_repo: {}, shared: [] });
+    assert.equal(fs.statSync(path.join(scripts, 'build-web')).mode & 0o777, 0o700);
     assert.deepEqual(await (await fetch(`${base}/api/build-targets`)).json(), { targets: ['web'] });
     await save({ name: 'build', text: '#!/bin/sh\necho local\n' });
     const kept = await save({ name: 'build-web', delete: true });
@@ -2301,7 +2303,7 @@ test('/api/scripts answers the repo’s scripts at main and kickflip’s, a save
     assert.equal((await fetch(`${base}/api/scripts`)).status, 404);
   } finally {
     fs.writeFileSync(path.join(site, 'board.json'), JSON.stringify(cfg));
-    fs.rmSync(path.join(site, 'scripts'), { recursive: true, force: true });
+    fs.rmSync(scripts, { recursive: true, force: true });
     fs.rmSync(path.join(site, 'data', 'scripts-home.json'), { force: true });
     fs.rmSync(manifest, { force: true });
     fs.rmSync(folder, { recursive: true, force: true });

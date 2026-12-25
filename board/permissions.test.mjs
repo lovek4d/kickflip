@@ -149,11 +149,12 @@ test('Run release script is listed only once a release script exists, or while i
 test("Run release script names kickflip's scripts/release once the site holds one, over the repo's, and follows a move of release's home", async () => {
   const { root, folder, site } = scratch();
   try {
-    const kickflipRule = `Bash(${path.join(site, 'scripts', 'release')} *)`;
+    const kickflips = path.join(site, 'scripts', 'release');
+    const kickflipRule = `Bash(${kickflips} *)`;
     const row = async () => (await permissionsView(folder, site)).permissions.find((p) => p.id === 'runRelease');
     assert.equal(await row(), undefined);
     await assert.rejects(setPermission(folder, site, 'runRelease', true), /in this repo, and none in kickflip, so Run release script stays off\.$/);
-    writeScript(site, 'release', '#!/bin/sh\n');
+    await writeScript(site, 'release', '#!/bin/sh\n');
     assert.deepEqual([(await row()).unavailable, (await row()).rule], [null, kickflipRule], 'kickflip’s copy is enough, with none in the repo');
     assert.equal((await setPermission(folder, site, 'runRelease', true)).runRelease, true);
     assert.deepEqual(read(settingsFile(folder)), { permissions: { allow: [kickflipRule] } });
@@ -163,17 +164,17 @@ test("Run release script names kickflip's scripts/release once the site holds on
 
     releaseScriptIn(folder);
     fs.rmSync(path.join(site, 'scripts', 'release'));
-    await followReleaseHome(folder, site, 'kickflip');
+    await followReleaseHome(folder, site, kickflips);
     assert.deepEqual(read(settingsFile(folder)), { permissions: { allow: ['Bash(.kickflip/release *)'] } });
     assert.equal((await readPermissions(folder, site)).runRelease, true, 'still on, for the repo script');
-    await followReleaseHome(folder, site, 'repo');
+    await followReleaseHome(folder, site, '.kickflip/release');
     assert.deepEqual(read(settingsFile(folder)), { permissions: { allow: ['Bash(.kickflip/release *)'] } }, 'no move, no change');
-    writeScript(site, 'release', '#!/bin/sh\n');
-    await followReleaseHome(folder, site, 'repo');
+    await writeScript(site, 'release', '#!/bin/sh\n');
+    await followReleaseHome(folder, site, '.kickflip/release');
     assert.deepEqual(read(settingsFile(folder)), { permissions: { allow: [kickflipRule] } });
     await setPermission(folder, site, 'runRelease', false);
     fs.rmSync(path.join(site, 'scripts', 'release'));
-    await followReleaseHome(folder, site, 'kickflip');
+    await followReleaseHome(folder, site, kickflips);
     assert.deepEqual(read(settingsFile(folder)), { permissions: { allow: [] } }, 'an off switch stays off');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });

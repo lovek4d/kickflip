@@ -17,3 +17,5 @@ Considered:
 - A Delete for a script the repo lacks: refused, as the board would go without it.
 
 Amended by [the release script is set up only when a release is asked for](2026-12-24-0900-the-release-script-is-set-up-only-when-a-release-is-asked-for.md): no task is filed for a missing release script.
+
+Amended by [Boards on one repo share the scripts kickflip holds](2026-12-25-0830-boards-on-one-repo-share-the-scripts-kickflip-holds.md): kickflip's copy is the repo's, so a new board on a repo with its scripts files no task, and a Delete reaches every board on it.

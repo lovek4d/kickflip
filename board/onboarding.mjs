@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { buildScriptError, listKickflipTargets, listRepoScripts, scriptsDirOf } from './build-script.mjs';
+import { buildScriptError, listRepoScripts, scriptsDirOf, targetsHeldIn } from './build-script.mjs';
 import { turnBackOn } from './script-homes.mjs';
 import { appendEvent, editJSON } from './files.mjs';
 import { titleType } from './commit-message.mjs';
@@ -18,7 +18,7 @@ import { askedOriginal, ledNotes } from './lead-notes.mjs';
 
 const BUILD_PART = `### Build script
 
-The hub builds and serves a task's version of this repo by running one script, \`<build> <file>/<id> <worktree>\`, with the task's worktree as its working folder: the board's \`build\` in kickflip, which overrides the repo's \`.kickflip/build\`.
+The hub builds and serves a task's version of this repo by running one script, \`<build> <file>/<id> <worktree>\`, with the task's worktree as its working folder: kickflip's \`build\` for the repo, which overrides the repo's \`.kickflip/build\`.
 
 Contract (docs/adr/2026-11-01-1846-a-boards-build-script-serves-or-builds-each-card-and-main.md):
 - Print exactly \`port <n>\` on stdout to serve a website on that port.
@@ -30,6 +30,10 @@ Show progress: the owner watches the script's output as it runs, each line with 
 - Print them from the script itself, and turn off a tool's output buffering where it can be: many tools hold their output back when it isn't a terminal.
 - Print no such line as exactly \`port <n>\`, which the hub takes for the website's port. The board reads no meaning from any other line, and nothing checks for them.
 
+Packages: the repo's packages are installed in its one shared copy, the parent of the folder \`git rev-parse --path-format=absolute --git-common-dir\` prints in any worktree. Each new worktree, every board's, starts with its own copy of the \`node_modules\` there.
+- Install there once, as this task runs, and never from the script, which tasks of every board run at the same time.
+- The script installs in its own worktree alone, and only when the packages there don't match the task's lockfile.
+
 What this task does:
 - Look at the repo for what it builds: a website or server, an iOS or Android app, a CLI, a library with nothing to serve.
 - If it finds one type, write \`build\` for it.
@@ -39,7 +43,7 @@ What this task does:
 
 const TEST_PART = `### Test script
 
-Every land, PR push and nightly suite runs the board's test script, the board's \`test\` in kickflip, which overrides the repo's \`.kickflip/test\`, as \`<test> <base>\`, with the run's worktree as its working folder (docs/adr/2026-11-21-2310-a-land-runs-its-repos-own-test-script.md). With none it runs the repo's node test files, and a repo with no node test files and no test script refuses to land.
+Every land, PR push and nightly suite runs the board's test script, kickflip's \`test\` for the repo, which overrides the repo's \`.kickflip/test\`, as \`<test> <base>\`, with the run's worktree as its working folder (docs/adr/2026-11-21-2310-a-land-runs-its-repos-own-test-script.md). With none it runs the repo's node test files, and a repo with no node test files and no test script refuses to land.
 - Exit non-zero to refuse the land; its last lines go in the refusal.
 - A stub that exits 0 opts the repo out of tests, and its last line is said on each land.
 - Like the build script, the file is a regular file, executable, writable by no one but its owner.
@@ -52,7 +56,7 @@ What this task does:
 
 // docs/adr/2026-12-04-2345-onboarding-files-a-task-per-script-missing-from-both-homes.md
 // Each script a board is set up with, in the order a land meets them. One missing from both homes, the repo's .kickflip/
-// and the board's site in kickflip, gets a chore(kickflip) task writing kickflip's copy; nothing is asked first. The
+// and the repo's scripts folder in kickflip, gets a chore(kickflip) task writing kickflip's copy; nothing is asked first. The
 // release script is set up only when a release is asked for
 // (docs/adr/2026-12-24-0900-the-release-script-is-set-up-only-when-a-release-is-asked-for.md).
 const SCRIPTS = [
@@ -62,7 +66,7 @@ const SCRIPTS = [
 
 // Each task's onboarding says which it is, kept on its card and its ask: a script's name, target or docs.
 const scriptTask = ({ name, part, without }, board) => ({ onboarding: name, title: `chore(kickflip): ${name} script for ${board}`,
-  notes: `This board has no ${name} script: not the repo's \`.kickflip/${name}\`, and none in kickflip. This task writes kickflip's copy with \`board.mjs script set ${name} --file <file>\`, and adds nothing to the repo. Deleting this task leaves the board without one: ${without}.
+  notes: `This board has no ${name} script: not the repo's \`.kickflip/${name}\`, and none in kickflip. This task writes kickflip's copy with \`board.mjs script set ${name} --file <file>\`, which every board on the repo runs, and adds nothing to the repo. Deleting this task leaves the board without one: ${without}.
 
 ${part}` });
 
@@ -93,7 +97,7 @@ const ADR_PART = `- Write the first ADR in docs/adr/, named docs/adr/YYYY-MM-DD-
 `;
 
 // The cards a repo still needs, given what main already holds (has: test, build, targets, glossary, adr, and
-// kickflip: {test, build, targets}, what the board's site holds): a task per script missing from both homes,
+// kickflip: {test, build, targets}, what kickflip holds for the repo): a task per script missing from both homes,
 // one to pick the build target when there are several and no plain build, and the glossary and ADR card for only the
 // missing parts.
 function cardsFor(has, board) {
@@ -129,18 +133,18 @@ export function repoHas(repo, ref) {
   };
 }
 
-// What the board in site already holds in kickflip: an executable scripts/test, scripts/build and each
-// scripts/build-<target>.
-export function kickflipHas(site) {
-  const ok = (name) => !buildScriptError(path.join(scriptsDirOf(site), name));
-  return { test: ok('test'), build: ok('build'), targets: listKickflipTargets(site) };
+// What kickflip already holds in dir, a repo's scripts folder (build-script.mjs scriptsDirOf): an executable test, build
+// and each build-<target>.
+export function kickflipHas(dir) {
+  const ok = (name) => !buildScriptError(path.join(dir, name));
+  return { test: ok('test'), build: ok('build'), targets: targetsHeldIn(dir) };
 }
 
 // docs/adr/2026-12-04-2345-onboarding-files-a-task-per-script-missing-from-both-homes.md
 // After a land moved main from before to after in repo: each script, test or build, whose .kickflip/ copy
 // after no longer has and kickflip holds none of, so the board goes without it. → [name], in SCRIPTS' order
 export function droppedScripts(repo, before, after, site) {
-  const [was, now, kickflip] = [scriptsIn(lsTree(repo, before, '.kickflip')), scriptsIn(lsTree(repo, after, '.kickflip')), kickflipHas(site)];
+  const [was, now, kickflip] = [scriptsIn(lsTree(repo, before, '.kickflip')), scriptsIn(lsTree(repo, after, '.kickflip')), kickflipHas(scriptsDirOf(site))];
   return SCRIPTS.map(({ name }) => name).filter((name) => holds(was, name) && !holds(now, name) && !holds(kickflip, name));
 }
 

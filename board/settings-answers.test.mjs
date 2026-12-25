@@ -29,7 +29,7 @@ const HOST = () => {
     '/orch/api/permissions': { permissions: [{ id: 'draftPr', name: 'Open draft PRs', allows: 'Opens drafts.', rule: 'Bash(gh pr create --draft *)', on: false }] },
     '/orch/api/description': { description: 'Sells shoes', source: 'settings', at: '2026-12-01T12:00:00Z' },
     '/orch/api/build-targets': { targets: ['ios'] },
-    '/orch/api/scripts': { repo: [], repo_text: {}, scripts: [{ name: 'build', text: 'make' }], off: [], back_on: [], to_repo: {} },
+    '/orch/api/scripts': { repo: [], repo_text: {}, scripts: [{ name: 'build', text: 'make' }], off: [], back_on: [], to_repo: {}, shared: [] },
     '/_hub/board-repo/orch': { github: 'o/r', branch: 'main', repo: '/clone' },
     '/_hub/close-board/orch': { title: 'Orch', prs: [], builders: [] },
     '/_hub/api/linear': { set: true, workspace: 'acme', url_key: 'acme', teams: [{ key: 'ENG', name: 'Engineering' }], projects: [{ id: 'p1', name: 'Saved project', team: 'ENG' }] },
@@ -349,10 +349,10 @@ test('with copies that never answer, Settings still waits out a restart and draw
 // one whose task is filed. The first script runs to a few hundred lines, one line wider than any screen.
 const LONG = Array.from({ length: 300 }, (_, i) => `echo "step ${i + 1} ${i === 9 ? 'wide '.repeat(80) : ''}"`).join('\n');
 const HOMES = {
-  repo: { repo: ['build', 'test'], repo_text: { build: LONG, test: 'npm test\n' }, scripts: [{ name: 'build', text: '' }, { name: 'test', text: '' }], off: [], back_on: [], to_repo: {} },
+  repo: { repo: ['build', 'test'], repo_text: { build: LONG, test: 'npm test\n' }, scripts: [{ name: 'build', text: '' }, { name: 'test', text: '' }], off: [], back_on: [], to_repo: {}, shared: [] },
   mixed: { repo: ['build', 'build-watch', 'release', 'test'], repo_text: { build: 'repo build', 'build-watch': LONG, release: 'repo release', test: 'npm test' },
-    scripts: [{ name: 'build', text: LONG }, { name: 'build-ios', text: 'ios' }, { name: 'build-watch', text: LONG }, { name: 'test', text: '' }], off: ['build-watch'], back_on: ['build-ios'], to_repo: {} },
-  gaps: { repo: [], repo_text: {}, scripts: [{ name: 'build', text: '' }, { name: 'build-ios', text: 'ios' }, { name: 'test', text: '' }], off: [], back_on: [], to_repo: { 'build-ios': { key: 'orch/T-9', title: 'chore(kickflip): build-ios script into the repo for Orch' } } },
+    scripts: [{ name: 'build', text: LONG }, { name: 'build-ios', text: 'ios' }, { name: 'build-watch', text: LONG }, { name: 'test', text: '' }], off: ['build-watch'], back_on: ['build-ios'], to_repo: {}, shared: ['Shop', 'Billing'] },
+  gaps: { repo: [], repo_text: {}, scripts: [{ name: 'build', text: '' }, { name: 'build-ios', text: 'ios' }, { name: 'test', text: '' }], off: [], back_on: [], to_repo: { 'build-ios': { key: 'orch/T-9', title: 'chore(kickflip): build-ios script into the repo for Orch' } }, shared: [] },
 };
 const FACTS = {
   repo: ['Runs the repo’s', 'Runs the repo’s'],

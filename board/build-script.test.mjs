@@ -6,42 +6,41 @@ import { buildScriptError, deleteScript, kickflipScripts, listBuildTargets, list
 import { tempDir } from '../shared/temp-dir.mjs';
 
 // docs/adr/2026-12-04-2345-onboarding-files-a-task-per-script-missing-from-both-homes.md
-test("each script runs from the worktree's .kickflip/ until the board's site holds its own, which overrides it, and the repo's runs again once that is deleted", () => {
+test("each script runs from the worktree's .kickflip/ until kickflip holds its own, which overrides it, and the repo's runs again once that is deleted", async () => {
   const site = tempDir('scripts-site-');
   assert.deepEqual([scriptHomeOf(site, 'build'), scriptHomeOf(undefined, 'build')], ['repo', 'repo'], 'no copy, or no board: the repo');
   assert.deepEqual([scriptFileOf(site, 'build-web', '/w'), scriptShownOf(site, 'release')], ['/w/.kickflip/build-web', '.kickflip/release']);
-  writeScript(site, 'release', '#!/bin/sh\n');
-  assert.deepEqual([scriptHomeOf(site, 'release'), scriptHomeOf(site, 'build')], ['kickflip', 'repo'], 'each script has its own home');
+  await writeScript(site, 'release', '#!/bin/sh\n');
+  assert.deepEqual([scriptHomeOf(site, 'release'),scriptHomeOf(site, 'build')], ['kickflip', 'repo'], 'each script has its own home');
   assert.deepEqual([scriptFileOf(site, 'release', '/w'), scriptShownOf(site, 'release'), scriptFileOf(site, 'build', '/w')], [path.join(site, 'scripts', 'release'), path.join(site, 'scripts', 'release'), '/w/.kickflip/build']);
-  assert.equal(scriptShownOf(site, 'release', 'repo'), '.kickflip/release');
-  assert.throws(() => deleteScript(site, 'release', ['build']), /the repo's main has no \.kickflip\/release, so kickflip's release stays/);
+  await assert.rejects(async () => deleteScript(site, 'release', ['build']), /the repo's main has no \.kickflip\/release, so kickflip's release stays/);
   assert.equal(scriptHomeOf(site, 'release'), 'kickflip');
-  deleteScript(site, 'release', ['release']);
+  await deleteScript(site, 'release', ['release']);
   assert.equal(scriptHomeOf(site, 'release'), 'repo');
-  assert.throws(() => deleteScript(site, 'release', ['release']), /no release script in kickflip/);
+  await assert.rejects(async () => deleteScript(site, 'release', ['release']), /no release script in kickflip/);
 });
 
-test('script set writes a kickflip-held script mode 0700, which the build script checks pass, and a save replaces it; show reads it back', () => {
+test('script set writes a kickflip-held script mode 0700, which the build script checks pass, and a save replaces it; show reads it back', async () => {
   const site = tempDir('scripts-site-');
   assert.throws(() => readScript(site, 'build'), /no build script in kickflip; write one with script set build --file <file>/);
-  const file = writeScript(site, 'build-web', '#!/bin/sh\necho port 1\n');
+  const file = await writeScript(site, 'build-web', '#!/bin/sh\necho port 1\n');
   assert.equal(file, path.join(site, 'scripts', 'build-web'));
   assert.equal(fs.statSync(file).mode & 0o777, 0o700);
   assert.equal(buildScriptError(file), null);
-  writeScript(site, 'build-web', '#!/bin/sh\necho port 2\n');
+  await writeScript(site, 'build-web', '#!/bin/sh\necho port 2\n');
   assert.equal(readScript(site, 'build-web'), '#!/bin/sh\necho port 2\n');
   assert.deepEqual(fs.readdirSync(path.join(site, 'scripts')), ['build-web'], 'no history or temp file is left');
-  for (const bad of ['serve', '../build', 'build-', 'build-a/b']) assert.throws(() => writeScript(site, bad, 'x'), /a board's scripts are build, build-<target>, release and test/, bad);
-  assert.throws(() => writeScript(site, 'release', '  \n'), /needs the script's text/);
+  for (const bad of ['serve', '../build', 'build-', 'build-a/b']) await assert.rejects(async () => writeScript(site, bad, 'x'), /a board's scripts are build, build-<target>, release and test/, bad);
+  await assert.rejects(async () => writeScript(site, 'release', '  \n'), /needs the script's text/);
 });
 
-test('listKickflipTargets lists each executable build-<target> in the scripts folder, sorted, and none with no folder', () => {
+test('listKickflipTargets lists each executable build-<target> in the scripts folder, sorted, and none with no folder', async () => {
   const site = tempDir('scripts-site-');
   assert.deepEqual(listKickflipTargets(site), []);
-  writeScript(site, 'build-web', '#!/bin/sh\n');
-  writeScript(site, 'build-iOS', '#!/bin/sh\n');
-  writeScript(site, 'build', '#!/bin/sh\n');
-  writeScript(site, 'release', '#!/bin/sh\n');
+  await writeScript(site, 'build-web', '#!/bin/sh\n');
+  await writeScript(site, 'build-iOS', '#!/bin/sh\n');
+  await writeScript(site, 'build', '#!/bin/sh\n');
+  await writeScript(site,'release', '#!/bin/sh\n');
   fs.writeFileSync(path.join(site, 'scripts', 'build-docs'), '#!/bin/sh\n', { mode: 0o644 });
   assert.deepEqual(listKickflipTargets(site), ['iOS', 'web']);
 });
@@ -63,13 +62,13 @@ test('listBuildTargets lists none when git cannot read the tree, or the board ha
 });
 
 // Board Settings' Scripts: a code box for build and test always, each build-<target>, and release once kickflip holds it.
-test('kickflipScripts lists build, each build-<target> sorted, release and test with their text, build and test empty while missing and release left out', () => {
+test('kickflipScripts lists build, each build-<target> sorted, release and test with their text, build and test empty while missing and release left out', async () => {
   const site = tempDir('scripts-site-');
   assert.deepEqual(kickflipScripts(site), [{ name: 'build', text: '' }, { name: 'test', text: '' }]);
-  writeScript(site, 'build-web', '#!/bin/sh\necho web\n');
-  writeScript(site, 'build-iOS', '#!/bin/sh\necho ios\n');
-  writeScript(site, 'release', '#!/bin/sh\necho ship\n');
-  writeScript(site, 'test', '#!/bin/sh\nnpm test\n');
+  await writeScript(site, 'build-web', '#!/bin/sh\necho web\n');
+  await writeScript(site, 'build-iOS', '#!/bin/sh\necho ios\n');
+  await writeScript(site, 'release', '#!/bin/sh\necho ship\n');
+  await writeScript(site, 'test', '#!/bin/sh\nnpm test\n');
   fs.writeFileSync(path.join(site, 'scripts', 'notes'), 'not a script');
   assert.deepEqual(kickflipScripts(site), [{ name: 'build', text: '' }, { name: 'build-iOS', text: '#!/bin/sh\necho ios\n' },
     { name: 'build-web', text: '#!/bin/sh\necho web\n' }, { name: 'release', text: '#!/bin/sh\necho ship\n' }, { name: 'test', text: '#!/bin/sh\nnpm test\n' }]);

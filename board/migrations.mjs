@@ -28,6 +28,7 @@ import { moveLand } from './land-state.mjs';
 import { builderFiles } from './runs.mjs';
 import { fillInRuns } from './run-figures.mjs';
 import { tell } from './run-notes.mjs';
+import { scriptsToRepo } from './scripts-to-repo.mjs';
 import { storeRereviews, storeState } from './stored-state-migration.mjs';
 import { repoOf, startLimit } from './test-limits.mjs';
 import { builderRepo, worktreesDir } from './worktree.mjs';
@@ -83,6 +84,7 @@ export const MIGRATIONS = [
   { id: 'drop-working', scope: 'board', run: ({ site }) => dropWorking(site) },
   { id: 'drop-board-pause', scope: 'board', run: ({ site }) => dropBoardPause(site) },
   { id: 'drop-limbo-waits', scope: 'board', run: ({ site }) => dropLimboWaits(site) },
+  { id: 'scripts-to-repo', scope: 'hub', run: ({ manifest }) => scriptsToRepo(manifest) },
   LANDING,
 ];
 

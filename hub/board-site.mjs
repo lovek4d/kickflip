@@ -9,6 +9,7 @@ import { storedPath, nodeBin } from '../bin/install.mjs';
 import { cloneRoot } from '../shared/repos.mjs';
 import { editJSON } from '../board/files.mjs';
 import { homeStamp } from '../board/settings.mjs';
+import { repoScriptsDir } from './repo-scripts.mjs';
 
 const FIRST_SITE_PORT = 4600;
 
@@ -46,11 +47,12 @@ export async function freePort(m) {
 // The board template's files in dir: board.json with its title, its home stamp, this HOME unless it has one
 // (docs/adr/2026-12-08-0430-a-board-copied-under-another-home-runs-inert.md: joining a copy keeps it inert), items ("waves" or an item file, made when missing with
 // the onboarding tasks in Todo, board/onboarding.mjs onboardingItems) and, when given, tickets. repo and ref are where main's test and build scripts, glossary and ADRs are looked for;
-// dir's scripts/ holds the board's own in kickflip. A new board with one build target starts on it.
+// github, remote and base are the site record's, which with repo name the folder kickflip holds the repo's scripts in
+// (repo-scripts.mjs), so a new board on a repo that has them gets no script task. One with one build target starts on it.
 // → the board server's cmd for dir, its server named as storedPath stores it, so the hub and a session that runs
 // kickflip through its link write the same command and the hub never restarts the server between them
-/** @param {string} dir @param {{title: string, items?: string, tickets?: object, repo: string, ref: string}} board */
-export async function boardFiles(dir, { title, items, tickets, repo, ref }) {
+/** @param {string} dir @param {{title: string, items?: string, tickets?: object, repo: string, ref: string, github?: string, remote?: string, base?: object}} board */
+export async function boardFiles(dir, { title, items, tickets, repo, ref, github, remote, base }) {
   fs.mkdirSync(path.join(dir, 'data'), { recursive: true });
   // A board that exists runs meanwhile, so its board.json is edited; one that doesn't parse stops the join.
   const editBoard = (edit) => editJSON(path.join(dir, 'board.json'), edit, { told: false, strict: true });
@@ -63,7 +65,7 @@ export async function boardFiles(dir, { title, items, tickets, repo, ref }) {
   });
   const itemsFile = stored === 'waves' ? null : path.resolve(dir, stored);
   if (itemsFile && !fs.existsSync(itemsFile)) {
-    const has = { ...repoHas(repo, ref), kickflip: kickflipHas(dir) };
+    const has = { ...repoHas(repo, ref), kickflip: kickflipHas(repoScriptsDir({ github, remote, base, owner: { repo } })) };
     // A new board's one build target is its Build target from the start (board/onboarding.mjs onboardingTarget).
     const target = onboardingTarget(has);
     if (target) await editBoard((cfg) => { cfg.build_target = target; });

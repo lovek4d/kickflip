@@ -551,7 +551,7 @@ test('a board whose site holds its own build-<target> runs it for cards and main
   await tick();
   assert.equal(state().cards['w/A1'].script, false, 'the repo has no .kickflip/build-web');
   assert.equal(state().main, null);
-  writeScript(site, 'build-web', record('kickflip v1'));
+  await writeScript(site, 'build-web', record('kickflip v1'));
   await tick();
   assert.equal(state().cards['w/A1'].script, true);
   await manager.settled();
@@ -562,7 +562,7 @@ test('a board whose site holds its own build-<target> runs it for cards and main
   await manager.settled();
   assert.equal(state().cards['w/A1'].state, 'ready');
   assert.deepEqual(read(path.join(worktree, 'ran.json')), { script: 'kickflip v1', cwd: fs.realpathSync(worktree), args: ['w/A1', worktree] });
-  const file = writeScript(site, 'build-web', record('kickflip v2'));
+  const file = await writeScript(site, 'build-web', record('kickflip v2'));
   fs.utimesSync(file, new Date(), new Date(Date.now() + 5000));
   await tick();
   await manager.settled();

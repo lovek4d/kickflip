@@ -285,7 +285,7 @@
 //   GET  /api/issue-backlog?mode=assigned|all  {backlog: {count, more} | null}: the open issues turning Pull in issues on in
 //                                mode would file now (tickets/issue-pull.mjs issueBacklog), null for a board that can't pull; 502 {error} when
 //                                GitHub can't be read (docs/adr/2026-11-27-2345-a-board-pulls-in-open-github-issues-no-task-names.md)
-//   GET  /api/build-targets      {targets}: each executable build-<target> at the board's main tip's .kickflip/ (build-script.mjs listBuildTargets) or in its site's scripts/ (listKickflipTargets), sorted
+//   GET  /api/build-targets      {targets}: each executable build-<target> at the board's main tip's .kickflip/ (build-script.mjs listBuildTargets) or in kickflip (listKickflipTargets), sorted
 //   GET  /api/scripts            Board Settings' Scripts (script-homes.mjs scriptsRequest); 404 off the manifest
 //   POST /api/scripts            {name, text | delete | use_kickflip | to_repo} (scriptsRequest), waking no session. → the same
 //                                answer; a refusal → 400 {error}
@@ -410,7 +410,7 @@ import { scriptsRequest } from './script-homes.mjs';
 import { diedRuns, logTail, readRunnerPid, scriptLogName, scriptSha, startScriptRunner } from './scripts.mjs';
 import { logsDir, readTail } from '../shared/run-log.mjs';
 import { readReviewerList } from '../shared/reviewer-list.mjs';
-import { followReleaseHome, permissionsView, setPermission } from './permissions.mjs';
+import { permissionsView, setPermission } from './permissions.mjs';
 import { agentPath, fileRead, MCP_PATH, ownerKind } from './sign-in-paths.mjs';
 import { describedSkills, oweSkill, refuseSkill } from './skills.mjs';
 import { refusedRequest } from './requests.mjs';
@@ -1184,14 +1184,14 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
         const targets = new Set([...await listBuildTargets(source.repo, mainRefOf(source)), ...listKickflipTargets(here)]);
         return json(res, 200, { targets: [...targets].sort(compareAToZ) });
       }
-      // Board Settings' Scripts (script-homes.mjs). A move of release's home keeps an on Run release script switch on.
+      // Board Settings' Scripts (script-homes.mjs).
       if (p === '/api/scripts' && (req.method === 'GET' || req.method === 'POST')) {
         const self = boardAt(here);
         if (!self) return json(res, 404, { error: 'This board isn’t in the hub’s manifest.' });
         const source = boardRepo(self.route);
         const body = req.method === 'POST' ? (await readBody(req)) ?? {} : null;
         try {
-          return json(res, 200, await scriptsRequest(here, { folder: source.repo, ref: mainRefOf(source), board: self.title, body, afterHome: (from) => followReleaseHome(source.repo, here, from) }));
+          return json(res, 200, await scriptsRequest(here, { folder: source.repo, ref: mainRefOf(source), board: self.title, body }));
         } catch (e) { if (e instanceof BoardError) return json(res, 400, { error: e.message }); throw e; }
       }
       if (p === '/api/permissions') {

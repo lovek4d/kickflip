@@ -8,7 +8,7 @@ import { handshake, readManifest } from './boards.mjs';
 
 // The board's files in site.dir for its title, items and repo, on the board's branch (board-site.mjs boardFiles).
 // → the board server's cmd
-export const setUpBoard = (site, { title, items, repo }) => boardFiles(site.dir, { title, items, repo, ref: site.branch || 'HEAD' });
+export const setUpBoard = (site, { title, items, repo }) => boardFiles(site.dir, { title, items, repo, ref: site.branch || 'HEAD', github: site.github, remote: site.remote, base: site.base });
 
 // The join handshake (boards.mjs handshake) for session, unless it already answered the board's ping, which proved its
 // links. → 'answered before' | {route, ping}

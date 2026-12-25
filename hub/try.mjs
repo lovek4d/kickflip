@@ -444,7 +444,7 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     const error = buildScriptError(script);
     if (error) throw new BuildError(error);
     const kickflip = buildHomeOf(board) === 'kickflip';
-    if (!fs.realpathSync(script).startsWith(fs.realpathSync(kickflip ? scriptsDirOf(board.dir) : worktree) + path.sep)) throw new BuildError(kickflip ? 'Build script must be inside the board’s scripts folder.' : 'Build script must be inside the worktree.');
+    if (!fs.realpathSync(script).startsWith(fs.realpathSync(kickflip ? scriptsDirOf(board.dir) : worktree) + path.sep)) throw new BuildError(kickflip ? 'Build script must be inside the repo’s scripts folder.' : 'Build script must be inside the worktree.');
     const sha = await git(worktree, 'rev-parse', 'HEAD');
     if (stopping) throw new BuildError('The hub is stopping. Try again after it restarts.', 503);
     const { state } = stateOf(board);

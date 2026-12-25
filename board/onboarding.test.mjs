@@ -111,16 +111,17 @@ test('scriptAsks files the same chore(kickflip) task for each named script, as o
   assert.deepEqual(scriptAsks(['build'], 'App'), [{ text: build.title, notes: build.notes, request: 'grill', asked: { by: 'onboarding' }, onboarding: 'build' }]);
 });
 
-test("kickflipHas reads executable test, build and each build-<target> from the site's scripts folder", () => {
+test('kickflipHas reads executable test, build and each build-<target> from a scripts folder', async () => {
   const site = dir();
-  assert.deepEqual(kickflipHas(site), NONE);
-  writeScript(site, 'build-web', '#!/bin/sh\n');
-  assert.deepEqual(kickflipHas(site), { ...NONE, targets: ['web'] });
-  writeScript(site, 'test', '#!/bin/sh\n');
-  writeScript(site, 'build', '#!/bin/sh\n');
-  assert.deepEqual(kickflipHas(site), { test: true, build: true, targets: ['web'] });
-  fs.chmodSync(path.join(site, 'scripts', 'test'), 0o600);
-  assert.deepEqual(kickflipHas(site), { test: false, build: true, targets: ['web'] });
+  const scripts = path.join(site, 'scripts');
+  assert.deepEqual(kickflipHas(scripts), NONE);
+  await writeScript(site, 'build-web', '#!/bin/sh\n');
+  assert.deepEqual(kickflipHas(scripts), { ...NONE, targets: ['web'] });
+  await writeScript(site, 'test', '#!/bin/sh\n');
+  await writeScript(site, 'build', '#!/bin/sh\n');
+  assert.deepEqual(kickflipHas(scripts), { test: true, build: true, targets: ['web'] });
+  fs.chmodSync(path.join(scripts, 'test'), 0o600);
+  assert.deepEqual(kickflipHas(scripts), { test: false, build: true, targets: ['web'] });
 });
 
 const gitRepo = () => {

@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { copyOf, folderOf, localSettings, makeBase, newBase, removeBase } from '../hub/base-worktree.mjs';
 import { boardFiles } from '../hub/board-site.mjs';
 import { isBoardSite, samePath, writeManifest } from '../hub/boards.mjs';
-import { defaultBranch, githubFromOrigin } from '../hub/repos.mjs';
+import { defaultBranch, githubFromOrigin, remoteFromInput } from '../hub/repos.mjs';
 import { nameProblem, routeFromName, routeRecord, routeTaken } from '../hub/routes.mjs';
 import { trustFolder } from '../hub/trust.mjs';
 
@@ -52,6 +52,7 @@ export async function joinFolder(io) {
   const route = routeFromName(title);
   const origin = git(folder, 'remote', 'get-url', 'origin');
   const github = origin ? githubFromOrigin(origin) : null;
+  const remote = origin && !github ? remoteFromInput(origin)?.remote : null;
   // Running join in the folder is the owner's consent to Claude Code's workspace trust for it.
   try { trustFolder(folder); } catch (e) { fail(`Couldn't trust this folder for Claude Code: ${e.message}`); }
   // A repo whose branch has no commit yet has nothing to make a worktree from: the board works in the folder until the
@@ -70,8 +71,8 @@ export async function joinFolder(io) {
       const dir = path.join(os.homedir(), '.claude', 'kickflip', 'sites', route);
       const now = new Date().toISOString();
       const site = {
-        dir, port: await io.freePort(m), cmd: await boardFiles(dir, { title, items: 'data/items.json', repo, ref: branch || 'HEAD' }), watch: ['data/events.jsonl'], title,
-        local: true, ...(github ? { github } : {}), ...(branch ? { branch } : {}), ...(base ? { base } : {}), owner: { repo }, created: now, updated: now,
+        dir, port: await io.freePort(m), cmd: await boardFiles(dir, { title, items: 'data/items.json', repo, ref: branch || 'HEAD', github, remote, base }), watch: ['data/events.jsonl'], title,
+        local: true, ...(github ? { github } : remote ? { remote } : {}), ...(branch ? { branch } : {}), ...(base ? { base } : {}), owner: { repo }, created: now, updated: now,
       };
       m.sites = { ...m.sites, [route]: site };
       await writeManifest(m);

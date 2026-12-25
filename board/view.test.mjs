@@ -546,7 +546,7 @@ function settingsPage({ settings = {}, overrides = {}, defaults = {}, board = {}
   page.win.BoardDialogs.confirm = async (text) => { s.confirms.push(text); return s.confirmAnswer; };
   page.win.BoardDialogs.choose = async (...args) => { s.chosen.push(args); return s.chooseAnswer; };
   page.win.fetch = async (url, opts = {}) => {
-    let body = url.endsWith('/api/board') ? board : Object.entries({ '/api/scripts': { repo: [], repo_text: {}, scripts: [], off: [], back_on: [], to_repo: {} }, ...routes }).find(([end]) => url.endsWith(end))?.[1] ?? {};
+    let body = url.endsWith('/api/board') ? board : Object.entries({ '/api/scripts': { repo: [], repo_text: {}, scripts: [], off: [], back_on: [], to_repo: {}, shared: [] }, ...routes }).find(([end]) => url.endsWith(end))?.[1] ?? {};
     if (url.endsWith('/api/description')) {
       if (opts.method === 'POST') {
         s.descriptionPosts.push(JSON.parse(opts.body));
@@ -759,7 +759,7 @@ test("Board Settings' Build target lists the repo's build scripts with a default
 // docs/adr/2026-12-04-2345-onboarding-files-a-task-per-script-missing-from-both-homes.md
 // A Board Settings page whose server keeps the scripts view: GET and POST api/scripts, a save or a Delete.
 // off, back_on and to_repo are the view's (board/script-homes.mjs): use_kickflip and to_repo POSTs change off and to_repo.
-function scriptsPage({ repo = [], kickflip = {}, off = [], back_on = [], to_repo = {} } = {}) {
+function scriptsPage({ repo = [], kickflip = {}, off = [], back_on = [], to_repo = {}, shared = [] } = {}) {
   const s = settingsPage({ dom: true });
   s.scripts = { ...kickflip };
   s.off = [...off];
@@ -768,7 +768,7 @@ function scriptsPage({ repo = [], kickflip = {}, off = [], back_on = [], to_repo
   s.scriptPosts = [];
   s.reads = { targets: 0, permissions: 0 };
   const view = () => ({ repo, repo_text: Object.fromEntries(repo.map((name) => [name, `#!/bin/sh\necho repo ${name}\n`])), scripts: [...new Set(['build', ...Object.keys(s.scripts).filter((n) => n !== 'release').sort(), ...('release' in s.scripts ? ['release'] : []), 'test'])].map((name) => ({ name, text: s.scripts[name] ?? '' })),
-    off: s.off, back_on: s.backOn.splice(0), to_repo: s.toRepo });
+    off: s.off, back_on: s.backOn.splice(0), to_repo: s.toRepo, shared });
   const answer = (body, ok = true) => ({ ok, status: ok ? 200 : 400, text: async () => JSON.stringify(body), json: async () => body });
   const base = s.page.win.fetch;
   s.page.win.fetch = async (url, opts = {}) => {
@@ -884,6 +884,22 @@ test("Board Settings' Scripts names each script's home, kickflip's copy over the
   await tick();
   assert.deepEqual(repoOnly.listed(), ['build', 'release', 'test'], "the repo's release script is listed");
   repoOnly.view.unmount();
+});
+
+// [Boards on one repo share the scripts kickflip holds](../docs/adr/2026-12-25-0830-boards-on-one-repo-share-the-scripts-kickflip-holds.md)
+test('a script kickflip holds names the other boards on the repo that a save or a delete changes it on, and one read only here names none', async () => {
+  const held = { 'build-web': '#!/bin/sh\necho web\n' };
+  const s = await scriptsPage({ repo: ['build'], kickflip: held, shared: ['Shop', 'Billing'] }).mount();
+  await tick();
+  assert.equal(s.home('build-web'), 'Runs kickflip’s copy. The repo has none. Shared with Shop and Billing: a save or a delete here changes it there too.');
+  assert.doesNotMatch(s.home('build'), /Shared/);
+  await s.tap('[data-script-copy="build"]');
+  assert.match(s.home('build'), /A save here overrides it\. Shared with Shop and Billing: a save or a delete here changes it there too\.$/);
+  s.view.unmount();
+  const alone = await scriptsPage({ kickflip: held }).mount();
+  await tick();
+  assert.equal(alone.home('build-web'), 'Runs kickflip’s copy. The repo has none.');
+  alone.view.unmount();
 });
 
 // [Board Settings opens the scripts on a page of their own](../docs/adr/2026-12-24-1210-board-settings-opens-the-scripts-on-a-page-of-their-own.md)

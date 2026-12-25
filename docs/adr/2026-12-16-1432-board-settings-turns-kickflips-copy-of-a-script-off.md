@@ -13,3 +13,5 @@ Considered:
 - Deleting kickflip's copy when the repo's lands: rejected by the owner for keeping both, with the checkbox.
 - A per-task build target: rejected by the owner ("Don’t want to complicate it yet").
 - Storing off in board.json: rejected, as the hub's tick and the board server would both write it, and board.json's writes are serialised only within one process.
+
+Amended by [Boards on one repo share the scripts kickflip holds](2026-12-25-0830-boards-on-one-repo-share-the-scripts-kickflip-holds.md): the copy is shared by the repo's boards, and off stays each board's own.

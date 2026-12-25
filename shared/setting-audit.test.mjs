@@ -107,11 +107,11 @@ test('a script is kept in full, saved, replaced and deleted, in a log only its u
   // A day file an earlier version made, readable by others.
   fs.writeFileSync(path.join(site, 'data', `audit-${localDay(new Date())}.jsonl`), '', { mode: 0o644 });
   await asActor(OWNER, async () => {
-    writeScript(site, 'build', '#!/bin/sh\none\n');
-    writeScript(site, 'build', '#!/bin/sh\none\n');
-    writeScript(site, 'build', '#!/bin/sh\ntwo\n');
+    await writeScript(site, 'build', '#!/bin/sh\none\n');
+    await writeScript(site, 'build', '#!/bin/sh\none\n');
+    await writeScript(site, 'build', '#!/bin/sh\ntwo\n');
     await useKickflipCopy(site, 'build', false, ['build']);
-    deleteScript(site, 'build', ['build']);
+    await deleteScript(site, 'build', ['build']);
   });
   assert.deepEqual(ofBoard(), [['script build', undefined, '#!/bin/sh\none\n'], ['script build', '#!/bin/sh\none\n', '#!/bin/sh\ntwo\n'],
     ['scripts.off', undefined, ['build']], ['script build', '#!/bin/sh\ntwo\n', undefined]]);

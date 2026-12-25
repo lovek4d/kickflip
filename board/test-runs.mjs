@@ -213,7 +213,7 @@ function saveLog(output, left, extension) {
 
 // docs/adr/2026-11-21-2310-a-land-runs-its-repos-own-test-script.md
 // A repo's tests as passTests' runTests, for a run in a worktree or checkout: the board's test script, found as its
-// release script is (build-script.mjs scriptFileOf: the board in site's scripts/test, else the run's `.kickflip/test`), run
+// release script is (build-script.mjs scriptFileOf: kickflip's for the board's repo, else the run's `.kickflip/test`), run
 // whole and handed base when there is one; else nodeRun, the node test files the change since base affects
 // (affectedRun), or every one with no base; else a refusal naming where the script goes. A script that exits 0 having
 // run nothing opts a repo out.

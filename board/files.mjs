@@ -281,6 +281,16 @@ export const replaceJSON = (file, value, { told = true } = {}) => locked(file, a
   await replace(file, jsonText(value), { told, ready });
 });
 
+// One locked read, edit and write of a text file several processes change, such as a script: edit is given its text, null
+// with no such file, and answers the text it is to have, or null to delete it. mode: the file's mode.
+/** @param {string} file @param {(was: string | null) => string | null} edit @param {{ mode?: number }} [options] */
+export const editText = (file, edit, { mode } = {}) => locked(file, async (ready) => {
+  const text = edit(await textOf(file));
+  if (text !== null) return replace(file, text, { told: false, mode, ready });
+  ready();
+  await fs.rm(file, { force: true });
+});
+
 export async function appendLine(file, value, { told = true } = {}) {
   await fs.mkdir(path.dirname(file), { recursive: true });
   await fs.appendFile(file, JSON.stringify(value) + '\n');

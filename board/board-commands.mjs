@@ -3,12 +3,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { boardAt } from '../hub/boards.mjs';
-import { readScript, savedScriptLines, scriptHomeOf, writeScript } from './build-script.mjs';
+import { readScript, savedScriptLines, writeScript } from './build-script.mjs';
 import { UsageError, readInput } from './command-flags.mjs';
 import { KEY, MINUTES, on, path as file, value, words } from './command-record.mjs';
 import { card, store } from './command-store.mjs';
 import { readEvents } from './files.mjs';
-import { followReleaseHome } from './permissions.mjs';
 import { readBoardSettings } from './settings.mjs';
 
 const schedules = () => import('./schedules.mjs');
@@ -274,9 +273,10 @@ export const BOARD_COMMANDS = {
   },
   // docs/adr/2026-11-17-1451-a-boards-scripts-live-in-its-repo-or-in-kickflip.md,
   // docs/adr/2026-12-04-2345-onboarding-files-a-task-per-script-missing-from-both-homes.md: a save overrides the repo's,
-  // docs/adr/2026-12-16-1432-board-settings-turns-kickflips-copy-of-a-script-off.md: unless Board Settings turned it off.
+  // docs/adr/2026-12-16-1432-board-settings-turns-kickflips-copy-of-a-script-off.md: unless Board Settings turned it off,
+  // docs/adr/2026-12-25-0830-boards-on-one-repo-share-the-scripts-kickflip-holds.md: on every board on the repo.
   'script show': {
-    says: "Prints the board's kickflip-held script: build, build-<target>, release or test.",
+    says: "Prints a script kickflip holds for the board's repo, which every board on it runs: build, build-<target>, release or test.",
     args: [{ ...value("the script's name"), name: 'name' }],
     read: true,
     needsSite: true,
@@ -284,9 +284,9 @@ export const BOARD_COMMANDS = {
     run: (site, [name]) => ({ lines: [readScript(site, name).replace(/\n$/, '')] }),
   },
   'script set': {
-    says: "Replaces the board's kickflip-held script with a file, which then runs over the repo's .kickflip/<name> unless Board Settings turned it off. Saving the build script in use rebuilds main.",
+    says: "Replaces a script kickflip holds for the board's repo with a file, which every board on the repo then runs over the repo's .kickflip/<name>, but one whose Board Settings turned it off. Saving the build script a board uses rebuilds its main.",
     more: [
-      "It is saved with mode 0700, one copy for every task and main, and runs in the run's worktree. An earlier save's text is on its line in audit --settings.",
+      "It is saved with mode 0700, one copy for every board on the repo, their tasks and main, and runs in the run's worktree; the answer names the other boards. An earlier save's text is on its line in audit --settings, on the board that saved it.",
       'A release script is what lands a release task, whose commit subject is chore(release): <version>; a board with none, here or in the repo, refuses that land. Land runs it with no shell: <release> check <version> <commit> before landing, where a non-zero exit refuses the land, and <release> ship <version> <commit> once main reached origin, while Run release script is on in Board Settings, where a non-zero exit says it did not ship and the land stands.',
       'Its check confirms the version is ready (the manifest at <commit> says it, and the tag or release is free); its ship releases, for example by tagging <commit> and pushing the tag.',
       'With no GitHub workflow on the tag push, give it <release> status <version> <commit> too, which only reads, within 60 seconds, and prints one JSON line {"state": "publishing"|"published"|"failed", "url"?, "failure"?}, and turn it on with settings set release-status on once the script is in; else the release task reads publishing for good.',
@@ -296,9 +296,8 @@ export const BOARD_COMMANDS = {
     needsSite: true,
     run: async (site, [name], f) => {
       if (f.file === undefined) throw new UsageError('script set needs --file <script>, or --file - for stdin');
-      const from = scriptHomeOf(site, 'release');
-      const saved = writeScript(site, name, readInput(f.file));
-      await followReleaseHome(boardAt(site)?.folder, site, from);
+      const text = readInput(f.file);
+      const saved = await (await import('./script-homes.mjs')).keepReleaseSwitch(site, () => writeScript(site, name, text));
       return { lines: savedScriptLines(site, name, saved) };
     },
   },

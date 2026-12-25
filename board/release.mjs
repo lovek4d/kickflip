@@ -2,7 +2,7 @@
 // The release step of a land. A landed commit whose subject is "chore(release): <version>" is a release. The board's
 // release script is the repo's release: land runs `<release> check <version> <commit>` before landing, refusing on a
 // non-zero exit, and `<release> ship <version> <commit>` once main reached origin while the board's Run release script
-// box is on. The script is the board's site's scripts/release when it holds one, else the commit's executable
+// box is on. The script is the one kickflip holds for the repo when there is one, else the commit's executable
 // `.kickflip/release` (docs/adr/2026-12-04-2345-onboarding-files-a-task-per-script-missing-from-both-homes.md).
 // Land has no release of its own: a release on a board with no script is refused.
 // On a board whose release-status setting is on, the script also takes `<release> status <version> <commit>`, which the
@@ -113,7 +113,7 @@ function tagOffer(repo, release, shown) {
 
 // After base reached origin: ships release, landRelease's. runRelease is the board's Run release script box
 // (permissions.mjs). The script runs from repo's checkout of base, which the fast-forward left at release.commit; a
-// repo's script must be the landed commit's, a kickflip-held one is the board's one copy.
+// repo's script must be the landed commit's, a kickflip-held one is the repo's one copy.
 // → {line} for the land's output, and failed, what went wrong, when the release didn't ship.
 export function shipRelease(repo, release, { runRelease }, site) {
   const shown = scriptShownOf(site, 'release');
