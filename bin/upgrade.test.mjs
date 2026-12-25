@@ -48,12 +48,20 @@ const thread = (root) => boardCli(root, 'item', 'thread', 'hub/T-1');
 // newer keys: the settings are read as the keys the release prints (`only`), and the checkout's other keys are left out.
 // A setting this checkout dropped on purpose is listed in DROPPED_SETTINGS and left out too
 // (docs/adr/2026-12-21-2230-the-upgrade-test-names-each-setting-dropped-on-purpose.md).
-const DROPPED_SETTINGS = ['auto_build', 'auto_implement', 'stage_splits', 'test_minutes_land', 'test_minutes_nightly'];
+const DROPPED_SETTINGS = ['auto_build', 'auto_implement', 'auto_review','stage_splits', 'test_minutes_land', 'test_minutes_nightly'];
 const readings = (root, only) => {
   const settings = JSON.parse(boardCli(root, 'settings'));
   const keys = only ?? Object.keys(settings).filter((k) => !DROPPED_SETTINGS.includes(k));
   return { thread: thread(root), rules: boardCli(root, 'rules', 'list'), settings: Object.fromEntries(keys.map((k) => [k, settings[k]])) };
 };
+
+// Needs no network, so it fails as a dropped setting lands, not at the nightly suite after it.
+test('each setting a migration drops with dropBoardKey or dropBoardDefault is listed in DROPPED_SETTINGS', () => {
+  const source = fs.readFileSync(path.join(ROOT, 'board', 'migrations.mjs'), 'utf8');
+  const dropped = [...source.matchAll(/\bdropBoard(?:Key\(site, |Default\()'(\w+)'/g)].map((m) => m[1]);
+  assert.ok(dropped.includes('auto_build'), 'the pattern still finds the migrations\' drops');
+  assert.deepEqual(dropped.filter((k) => !DROPPED_SETTINGS.includes(k)), []);
+});
 
 test("a board the last npm release made reads the same under this checkout's server, which runs the migrations the release lacked", { skip: process.env.KICKFLIP_UPGRADE_TEST === '1' ? false : 'set KICKFLIP_UPGRADE_TEST=1 to run it: it installs the last npm release' }, async (t) => {
   const scratch = fs.realpathSync(tempDir('kickflip-upgrade-'));
