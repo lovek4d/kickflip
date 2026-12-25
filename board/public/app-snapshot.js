@@ -73,6 +73,7 @@ BoardView.part((B) => {
         state.board = withQuestions(state.board, answer.questions);
         state.owes = state.owes.filter((p) => p !== part);
         B.questionsFilled();
+        B.refreshPrototypes();
         saveCopySoon();
       } finally { notes.end(); }
     }

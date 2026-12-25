@@ -162,6 +162,8 @@ window.BoardView = (function () {
     // header's time, ui-header.js nextFresh's {at, sig}.
     const state = {
       board: null,
+      // Whether the server has sent or confirmed that board; until then it is the saved copy.
+      landed: false,
       fresh: null,
       // The open cards, by key.
       openItems: new Set(place?.openItems),
@@ -306,6 +308,7 @@ window.BoardView = (function () {
         B.renderNew(d);
         B.refreshNotes();
         B.refreshQuestions();
+        B.refreshPrototypes();
       });
       lift();
       B.flashChanged();
@@ -552,7 +555,7 @@ window.BoardView = (function () {
         let board = await (started?.board || askBoard(since, { tag: shown !== null }).answer);
         if (board && board.since !== undefined && state.view !== 'fresh' && B.alive()) board = await boardFor(board);
         if (board) land(board, load);
-        else { B.linkUp(); resendOnce(); }
+        else { state.landed = true; B.linkUp(); resendOnce(); B.refreshPrototypes(); }
         boardIn();
         landed = true;
       } catch (e) {
@@ -621,6 +624,7 @@ window.BoardView = (function () {
       const first = state.view !== 'fresh';
       state.board = board;
       state.oldCopy = false;
+      state.landed = true;
       if (answer.since !== undefined) {
         B.takeThreads(answer.threads || {});
         B.takeNotes(answer.notes || {});

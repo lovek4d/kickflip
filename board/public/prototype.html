@@ -6,6 +6,8 @@
 <title>{{prototypeTitle}}</title>
 {{appStyles}}
 <style>
+  /* The switcher hides the header too; here so it never paints while the scripts load. */
+  body > header.top { display: none; }
   /* The viewer every recorded prototype is (board/server.mjs fills the {{…}} slots): the stage, a frame of
      prototype-stage.html, a sandboxed document of its own
      (docs/adr/2026-11-18-0523-previews-run-in-a-sandboxed-opaque-origin.md), and the switcher's pill floating over it

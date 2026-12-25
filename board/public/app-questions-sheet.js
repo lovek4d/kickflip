@@ -431,7 +431,7 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, onli
   BoardUI.wireAnswerForm(on, sheet, updateBar);
   on(sheet, 'change', seen);
   on(sheet, 'focusin', (ev) => { if (ev.target.tagName === 'TEXTAREA') seen(ev); });
-  // A pick or note saved on another device draws its card here, except the one whose note box is being typed in.
+  // A pick or note saved on another device, or made in a prototype's pill, draws its card here, except the one whose note box is being typed in.
   atUnmount(BoardUI.questionDrafts.onTake((ids) => {
     if (!sheet.open) return;
     for (const id of ids) if (!sheet.querySelector(`section.q[data-q="${CSS.escape(id)}"] textarea:focus`)) drawOne(id);
@@ -507,7 +507,7 @@ BoardView.part((B) => {
   const qs = BoardQuestionsSheet($('#questionsSheet'), {
     board: () => state.board, threads: (key) => state.threadCache.get(key), send: (kind, data, signal) => B.send(kind, data, null, { signal }),
     online: () => state.link === 'online', unreachable: () => B.linkDown(), toast: (text) => B.toast(text),
-    fetchResolved: async (topic) => (await (await fetch(B.site.url('api/questions?topic=' + encodeURIComponent(topic)), { cache: 'no-store' })).json()).questions,
+    fetchResolved: (topic) => globalThis.BoardUI.resolvedQuestions(B.site, topic),
     on: B.on, atUnmount: B.atUnmount, alive: B.alive, store: B.store, changed: (m, sent) => B.answerChanged(m, sent), siteRoot: B.site.root,
   });
   // A card's Open Items button or a thread's questions line opens it from its first question; a question the board

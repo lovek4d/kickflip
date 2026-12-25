@@ -10431,6 +10431,34 @@ test("a prototype or a visual opens in the reader sheet: the page framed under i
   phone.view.unmount();
 });
 
+// docs/adr/2026-12-24-1205-the-prototype-selector-is-a-pill-you-can-drag.md
+test("a prototype's frame holds the board its pill reads: live, told of each change with the header's rounds, and one draft with the questions sheet", async () => {
+  const rounds = (n) => Array.from({ length: n }, (_, i) => ({ n: i + 1, q: `q${i + 1}`, url: `prototype-x${i + 1}.html?q=q${i + 1}`, confirm: false, state: 'open' }));
+  const card = (n) => workCard('P1', { ref: '#287', questions: { topic: 'item:w/P1' }, prototypes: { open: true, rounds: rounds(n) } });
+  const board = { ...questionsBoard([openQuestion('q1', 'item:w/P1', { url: 'prototype-x1.html?q=q1' })], []), items: [card(1)] };
+  const b = boardOnDom({ board, threads: {}, width: 1280 });
+  await b.settle();
+  b.view.B.openPage('https://mac.ts.net/board-a/prototype-x1.html?q=q1');
+  const sheet = b.root.querySelector('#readerSheet');
+  const { pillBoard } = sheet.querySelector('iframe.reader-frame');
+  assert.deepEqual([pillBoard.board().owner[0].id, pillBoard.landed()], ['q1', true]);
+  let told = 0;
+  pillBoard.changed = () => { told++; };
+  const chip = () => sheet.querySelector('.reader-tools .ps-chip')?.textContent ?? null;
+  assert.equal(chip(), null);
+  await b.change({ board: { ...board, generatedAt: '2026-10-30T10:01:00.000Z', items: [card(2)] } });
+  assert.deepEqual([told > 0, chip(), pillBoard.board().items[0].prototypes.rounds.length], [true, 'Round 1 of 2 · earlier', 2]);
+  const { BoardUI } = /** @type {any} */ (b.page.win);
+  const redrawn = [];
+  BoardUI.questionDrafts.onTake((ids) => redrawn.push(...ids));
+  pillBoard.write('q1', { choice: 'a', note: 'Mine' });
+  assert.deepEqual([{ ...BoardUI.getDraft('q1') }, redrawn], [{ choice: 'a', note: 'Mine' }, ['q1']], 'the questions sheet has it at once');
+  pillBoard.save();
+  await b.settle();
+  assert.deepEqual(b.posts.filter(([p]) => p.endsWith('/api/drafts')).map(([, d]) => [d.id, d.choice, d.text]), [['q:q1', 'a', 'Mine']]);
+  b.view.unmount();
+});
+
 // docs/adr/2026-12-09-0341-visuals-are-visuals-again-and-publish-goes.md
 test("a visual in the reader reads visual with no Publish, and in a thread's box Alt+V presses Visual while Alt+A does nothing", async () => {
   const b = boardOnDom({ open: ['w/T1'], board: boardOf([workCard('T1')]), threads: { 'w/T1': [] }, width: 1280 });

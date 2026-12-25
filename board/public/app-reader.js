@@ -372,10 +372,13 @@ BoardView.part((B) => {
     const topic = state.board?.owner.find((x) => x.id === q)?.topic;
     return items.find((i) => i.prototypes?.rounds?.some((r) => r.q === q) || `item:${i.key}` === topic) || null;
   }
+  // What a prototype's header draws of its card.
+  const cardSign = (card) => JSON.stringify([card?.ref, card?.prototypes?.rounds]);
   function paintPage(title = page.title) {
     page.title = title;
     const url = new URL(page.url);
     const card = cardOfPage(url);
+    page.drawn = cardSign(card);
     const visual = Boolean(visualAt(url));
     const rounds = visual ? versionsAt(url, card) : card?.prototypes?.rounds;
     const newest = visual && rounds.at(-1);
@@ -393,6 +396,14 @@ BoardView.part((B) => {
     if (!page || !visualAt(new URL(page.url)) || cardOfPage(new URL(page.url))?.key !== key) return;
     paintPage();
   }
+  // The board or a draft may have changed: each prototype in the sheet, those beneath included, reads it again, and the
+  // header of the one on top takes a change to its card's ref or rounds.
+  function refreshPrototypes() {
+    for (const frame of sheet.querySelectorAll('iframe.reader-frame')) /** @type {any} */ (frame).pillBoard?.changed?.();
+    if (!page) return;
+    const url = new URL(page.url);
+    if (!visualAt(url) && page.drawn !== cardSign(cardOfPage(url))) paintPage();
+  }
   // href: the page's URL. A page already open stays put. → true, the shell's sign that the board took it (shell.js go).
   function openPage(href) {
     const url = new URL(href, location.href).href;
@@ -409,6 +420,8 @@ BoardView.part((B) => {
     sheet.classList.add('reader-page');
     body.innerHTML = `<iframe class="reader-frame" src="${esc(url)}" title="Card page"></iframe>`;
     const frame = body.querySelector('iframe.reader-frame');
+    // On the frame before its page runs, so a prototype's pill is whole in its first paint (prototype-switcher.js).
+    /** @type {any} */ (frame).pillBoard = globalThis.BoardUI.pillBoard(B.site, { board: () => state.board, landed: () => state.landed });
     B.on(frame, 'load', () => framedPage(frame, shown));
     paintPage();
   }
@@ -541,7 +554,7 @@ BoardView.part((B) => {
   }
   B.keepSheet('reader', sheet, save, reopen);
 
-  Object.assign(B, { takeNotes, refreshNotes, refreshPage, notesFill, focusNotes, openPage, followCardNotes, leaveCardNotes });
+  Object.assign(B, { takeNotes, refreshNotes, refreshPage, refreshPrototypes, notesFill, focusNotes, openPage, followCardNotes, leaveCardNotes });
 
   const plainTap = (ev) => !ev.defaultPrevented && ev.button === 0 && !ev.metaKey && !ev.ctrlKey && !ev.shiftKey && !ev.altKey;
   B.on(B.root, 'click', (ev) => {
@@ -591,6 +604,8 @@ BoardView.part((B) => {
   // A prototype's check, or its push sending a picked question on to its card's thread (prototype-switcher.js
   // replaceWith), leaves through the sheet.
   B.on(sheet, 'reader-leave', (ev) => leave(ev.detail));
+  // The questions sheet closed over a prototype, where the pick or the note may have changed.
+  B.on(sheet, 'sheet-return', refreshPrototypes);
   B.atUnmount(BoardUI.swipeToDismiss(sheet));
   // The view going takes its sheet out of the sheet stack (ui-sheet.js openSheet).
   B.atUnmount(() => sheet.close());

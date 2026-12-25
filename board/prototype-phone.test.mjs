@@ -14,14 +14,6 @@ test('at phone width every box in the stage is capped to the stage, so a fixed-w
   assert.match(read('prototype-stage.html'), /@media \(max-width: 599px\) \{\s*#stage :where\([^)]*div[^)]*\)[^{]*\{[^}]*max-width: 100%[^}]*min-width: 0/);
 });
 
-test('the viewer pill and Round pill stay hidden until the first load settles, then show once', () => {
-  const js = read('prototype-switcher.js');
-  assert.match(js, /\.ps-pending \{ visibility:hidden; \}/);
-  assert.match(js, /layer\.classList\.add\('ps-pending'\)/);
-  assert.match(js, /try \{ await fetchQuestion\(\); \} finally \{ reveal\(\); \}/);
-  assert.match(js, /layer\.classList\.remove\('ps-pending'\);\s*top\.classList\.remove\('ps-pending'\)/);
-});
-
 test('the viewer note field is at least 16px, so iOS Safari does not zoom on focus', () => {
   const rule = read('prototype-switcher.js').match(/\.ps-note \.ps-text \{[^}]*\}/)?.[0] ?? '';
   const px = Number(rule.match(/font:\s*\d+\s+(\d+)px/)?.[1]);

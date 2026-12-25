@@ -8,7 +8,7 @@
 // render runs at mount and on each switch; sw.take is the current key. The page's header is hidden: a ✕ at the top
 // right goes back as its back arrow does. Framed in the board's reader sheet, the sheet's header takes the ✕'s and the
 // Round pill's place. The selector is a pill floating over the design, which drags anywhere on the page by any part of
-// it: the current take's name over a letter per take. ←/→ and a sideways swipe switch too, unless a field has focus,
+// it, whole in the part of the page the owner can see: the current take's name over a letter per take. ←/→ and a sideways swipe switch too, unless a field has focus,
 // and the take stays in ?variant=. With ?q=<owner question id> the pill also holds three tools for that question:
 //   the heart    likes the take, or clears the like: the question's pick, when an option's id equals the take's key
 //   the pencil   opens the note, and is filled while the note has words
@@ -16,8 +16,9 @@
 // Both are the question's draft {choice, note}, shared with the questions sheet and saved as they change; nothing is
 // sent from here. A question already sent shows what was sent and changes nothing. A single take has no name or
 // letters, so a shown prototype, one take and no ?q=, has no pill. A card with more than one prototype, rounds and shown
-// ones, gets a Round pill at the top left, which opens a sheet of them (/api/board's card prototypes.rounds,
-// board/prototype-rounds.mjs); a shown page finds its card there by its page. above: a page's own controls, put after
+// ones, gets a Round pill at the top left, which opens a sheet of them (the board's card prototypes.rounds,
+// board/prototype-rounds.mjs); a shown page finds its card there by its page. The question, its draft and the card come
+// live from the board's page around this one (ui-questions.js pillBoard), so the first paint is whole. above: a page's own controls, put after
 // its content.
 (function () {
   const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -39,9 +40,34 @@
     const sent = lastSent(question);
     return { liked: sent?.choice ?? null, note: sent?.note ?? '', locked: true };
   }
-  // The question's unsent {choice, note} is the board's draft q:<id>, the questions sheet's too (ui-questions.js questionDrafts).
-  const readDraft = (qid) => globalThis.BoardUI.getDraft(qid);
-  const writeDraft = (qid, draft) => globalThis.BoardUI.setDraft(qid, draft);
+  // The board the pill reads and writes (ui-questions.js pillBoard): the one the reader sheet put on this page's frame,
+  // else, with no board around the page, one of its own, which load() fetches.
+  function boardAround(site) {
+    const around = /** @type {any} */ (window.frameElement)?.pillBoard;
+    if (around) return around;
+    const { pillBoard, questionDrafts } = globalThis.BoardUI;
+    if (site) questionDrafts.use(site);
+    let board = null;
+    // The question whose draft changed since save() last ran, saved again as the page goes in a request that outlives it,
+    // which a save already under way might not.
+    let changed = null;
+    const own = Object.assign(pillBoard(site, { board: () => board, landed: () => Boolean(board) }), {
+      write(id, draft) { changed = id; questionDrafts.set(id, draft); },
+      save() {
+        if (!changed) return;
+        questionDrafts.set(changed, questionDrafts.get(changed));
+        changed = null;
+        questionDrafts.flush(true);
+      },
+      async load() {
+        if (!site) return;
+        try { board = await (await fetch(site.url('api/board'), { cache: 'no-store' })).json(); } catch { return; }
+        questionDrafts.take(board.drafts);
+        own.changed();
+      },
+    });
+    return own;
+  }
   // In place of this page: framed in the board's reader sheet, the sheet closes, onto the questions sheet under it when
   // that shows the URL's question, else the shell shows the URL's view (app-reader.js reader-leave); framed in the app
   // shell, the shell shows it in place (board/public/shell.js AppShell.open); alone, the page loads it.
@@ -88,18 +114,19 @@
     return start.x < 24 || Math.abs(dx) < 50 || Math.abs(end.y - start.y) * 2 > Math.abs(dx) ? 0 : dx < 0 ? 1 : -1;
   };
 
-  // Where the pill sits: at, its centre as a share of the page's width (across) and its distance from the nearer of the
-  // top and bottom edges, so it keeps its place through a turn or a resize and grows away from that edge.
+  // Where the pill sits: at, its centre as a share of the page's width (across) and its bottom edge's distance from the
+  // nearer of the page's top and bottom, so it keeps its place through a turn or a resize, and a longer name grows it
+  // upward while the letters stay put.
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(v, hi));
   const START = { across: 0.5, edge: 'bottom', distance: 20 };
   const restOf = ({ left, top, width, height }, page) => {
     const edge = top + height / 2 > page.height / 2 ? 'bottom' : 'top';
-    return { across: (left + width / 2) / page.width, edge, distance: edge === 'bottom' ? page.height - top - height : top };
+    return { across: (left + width / 2) / page.width, edge, distance: edge === 'bottom' ? page.height - top - height : top + height };
   };
-  // The place's corner for a pill of this size, whole within room, {left, top, right, bottom}.
+  // The place's corner for a pill of this size, moved just far enough to be whole within room, {left, top, right, bottom}.
   const cornerOf = (at, { width, height }, page, room) => ({
     left: clamp(at.across * page.width - width / 2, room.left, room.right - width),
-    top: clamp(at.edge === 'bottom' ? page.height - at.distance - height : at.distance, room.top, room.bottom - height),
+    top: clamp((at.edge === 'bottom' ? page.height - at.distance : at.distance) - height, room.top, room.bottom - height),
   });
   // The note's corner beside the pill, on a side that has room for it: above, below, then left or right.
   function noteCorner(pill, note, room, gap = 8) {
@@ -113,14 +140,65 @@
     if (room.right - pill.left - pill.width >= note.width + gap) return { left: pill.left + pill.width + gap, top };
     return { left, top: above > below ? room.top : room.bottom - note.height };
   }
-  // The part of this page a phone's keyboard leaves in view, {top, bottom}: only the outermost page's visual viewport
-  // knows of the keyboard, so a framed page works out its own share from where its frames stand.
+  // A frame's place in the page around it, {left, top}, and the boxes there that cut it off, all as if nothing were
+  // sliding: the reader sheet moves by a transform as it opens or is swiped.
+  function frameIn(frame) {
+    const boxes = [];
+    // Nothing around a fixed box, such as the sheet, cuts it off.
+    for (let el = frame; el && el !== el.ownerDocument.body; el = getComputedStyle(el).position === 'fixed' ? null : el.parentElement) boxes.unshift(el);
+    const cuts = [];
+    let [x, y] = [0, 0];
+    let at = { left: 0, top: 0 };
+    for (const el of boxes) {
+      const { transform, overflow } = getComputedStyle(el);
+      const slid = new DOMMatrixReadOnly(transform);
+      x += slid.e;
+      y += slid.f;
+      const r = el.getBoundingClientRect();
+      at = { left: r.left - x, top: r.top - y };
+      if (overflow !== 'visible') cuts.push({ ...at, right: r.right - x, bottom: r.bottom - y });
+    }
+    return { at, cuts };
+  }
+  // The part of this page the owner can see, {left, top, right, bottom}: what the frames around it, the boxes holding
+  // those and the outermost page's visual viewport leave of it. Only that viewport knows of a phone's keyboard, the
+  // browser's bar and a zoom.
   function inView() {
     let win = window;
-    let down = 0;
-    while (win.frameElement) { down += win.frameElement.getBoundingClientRect().top; win = win.frameElement.ownerDocument.defaultView; }
-    const view = win.visualViewport;
-    return { view, top: view.offsetTop - down, bottom: view.offsetTop + view.height - down };
+    let [x, y] = [0, 0];
+    const seen = { left: -Infinity, top: -Infinity, right: Infinity, bottom: Infinity };
+    const cut = (box) => {
+      seen.left = Math.max(seen.left, box.left - x);
+      seen.top = Math.max(seen.top, box.top - y);
+      seen.right = Math.min(seen.right, box.right - x);
+      seen.bottom = Math.min(seen.bottom, box.bottom - y);
+    };
+    while (win.frameElement) {
+      const { at, cuts } = frameIn(win.frameElement);
+      x += at.left;
+      y += at.top;
+      cuts.forEach(cut);
+      win = win.frameElement.ownerDocument.defaultView;
+      if (win.frameElement) cut({ left: 0, top: 0, right: win.innerWidth, bottom: win.innerHeight });
+    }
+    const { offsetLeft, offsetTop, width, height } = win.visualViewport;
+    cut({ left: offsetLeft, top: offsetTop, right: offsetLeft + width, bottom: offsetTop + height });
+    return seen;
+  }
+  // Runs fn as what inView reads changes: a zoom, the browser's bar, the keyboard, or a scroll or resize of a page
+  // around this one. Those pages outlive this one, so its listeners go as it does.
+  function onViewChange(fn) {
+    const watch = () => {
+      const gone = new AbortController();
+      const on = (target) => { for (const type of ['resize', 'scroll']) target.addEventListener(type, fn, { capture: true, passive: true, signal: gone.signal }); };
+      let win = window;
+      while (win.frameElement) { win = win.frameElement.ownerDocument.defaultView; on(win); }
+      on(win.visualViewport);
+      window.addEventListener('pagehide', () => gone.abort(), { once: true });
+    };
+    watch();
+    // Back out of the browser's page cache.
+    window.addEventListener('pageshow', (e) => { if (e.persisted) { watch(); fn(); } });
   }
 
   const CSS = `
@@ -131,7 +209,6 @@ main.proto-main { padding-top:calc(60px + env(safe-area-inset-top)); }
 .ps-top { position:fixed; left:10px; right:10px; top:calc(10px + env(safe-area-inset-top)); z-index:31; display:flex; justify-content:space-between;
   align-items:flex-start; pointer-events:none; font:600 13px -apple-system, system-ui, sans-serif; }
 .ps-top > * { pointer-events:auto; }
-.ps-pending { visibility:hidden; }
 .ps-chip, .ps-close { color:#fff; background:#000a; border:1px solid #fff4; -webkit-backdrop-filter:blur(12px); backdrop-filter:blur(12px); font:inherit; cursor:pointer; }
 .ps-chip { border-radius:999px; padding:0 14px; min-height:40px; }
 .ps-close { margin-left:auto; width:40px; height:40px; border-radius:50%; font-size:17px; line-height:1; }
@@ -155,8 +232,6 @@ main.proto-main { padding-top:calc(60px + env(safe-area-inset-top)); }
 @media (hover: hover) and (pointer: fine) { .ps-switch:has(.ps-pill:hover, .ps-pill:active) { pointer-events:auto; } }
 .ps-pill:empty { display:none; }
 .ps-pill.ps-moving, .ps-pill.ps-moving button { cursor:grabbing; }
-/* In the page's top half the name goes last, so the letters stay put when a long one wraps. */
-.ps-pill.ps-at-top .ps-name { order:1; }
 .ps-name { contain:inline-size; min-width:200px; box-sizing:border-box; padding:4px 14px 2px; text-align:center; font-size:13px; font-weight:650; line-height:1.3; overflow-wrap:anywhere; }
 .ps-row { display:flex; align-items:center; gap:2px; min-width:0; }
 .ps-pill button { flex:none; box-sizing:border-box; min-width:44px; min-height:44px; margin:0; padding:0 6px; display:flex; align-items:center; justify-content:center; border:0; border-radius:999px;
@@ -255,8 +330,7 @@ main.proto-main { padding-top:calc(60px + env(safe-area-inset-top)); }
     // The page in the card's list of prototypes: its question's round, else the shown prototype-<topic>.html.
     const here = qid || new URL(location.href).pathname.split('/').pop();
     const site = globalThis.ClaudeSite;
-    const { questionDrafts } = globalThis.BoardUI;
-    if (site) questionDrafts.use(site);
+    const around = boardAround(site);
     if (!document.getElementById('ps-style')) document.head.insertAdjacentHTML('beforeend', `<style id="ps-style">${CSS}</style>`);
     // Framed in the board's reader sheet (app-reader.js openPage), whose header holds the ✕ and the Round pill.
     if (window.frameElement?.closest('.reader-sheet')) document.documentElement.classList.add('ps-in-sheet');
@@ -272,26 +346,29 @@ main.proto-main { padding-top:calc(60px + env(safe-area-inset-top)); }
     const layer = document.createElement('div');
     layer.className = 'ps-switch';
     layer.innerHTML = `<div class="ps-pill" role="toolbar" aria-label="Prototype"></div><div class="ps-note" hidden><textarea class="ps-text" maxlength="${globalThis.BoardDraftBox.CAP}" placeholder="Note" aria-label="Note"></textarea></div><span class="ps-say" role="status"></span>`;
-    layer.classList.add('ps-pending');
     document.body.append(layer);
     const pill = /** @type {HTMLElement} */ (layer.querySelector('.ps-pill'));
     const note = /** @type {HTMLElement} */ (layer.querySelector('.ps-note'));
     const text = /** @type {HTMLTextAreaElement} */ (layer.querySelector('.ps-text'));
     const say = (words) => { layer.querySelector('.ps-say').textContent = words; };
-    // The ✕ and, on a card with earlier rounds, the Round pill and its sheet. boardCard: /api/board's card the question is on.
+    // The ✕ and, on a card with earlier rounds, the Round pill and its sheet. boardCard: the board's card the question is on.
     const top = document.createElement('div');
-    top.className = 'ps-top ps-pending';
+    top.className = 'ps-top';
     document.body.append(top);
     let boardCard = null;
     let sheet = false;
+    // The HTML last drawn in the top row and the pill, each drawn only when it differs, so a change on the board never
+    // replaces a button under a finger.
+    let topDrawn = null;
+    let pillDrawn = null;
     const paintTop = () => {
       const rounds = boardCard?.prototypes?.rounds;
       const { roundPill, roundSheet } = globalThis.BoardUI;
-      top.innerHTML = `${roundPill(rounds, here)}<button type="button" class="ps-close" data-ps-top="close" aria-label="Close">✕</button>${sheet && rounds ? roundSheet({ ref: boardCard.ref, rounds, here }) : ''}`;
+      const html = `${roundPill(rounds, here)}<button type="button" class="ps-close" data-ps-top="close" aria-label="Close">✕</button>${sheet && rounds ? roundSheet({ ref: boardCard.ref, rounds, here }) : ''}`;
+      if (html !== topDrawn) top.innerHTML = topDrawn = html;
     };
-    paintTop();
 
-    const held = () => heldOf(question, qid ? readDraft(qid) : {});
+    const held = () => heldOf(question, qid ? around.draft(qid) : {});
     let at = START;
     const pageSize = () => ({ width: layer.clientWidth, height: layer.clientHeight });
     const boxOf = (el) => ({ left: el.offsetLeft, top: el.offsetTop, width: el.offsetWidth, height: el.offsetHeight });
@@ -299,8 +376,8 @@ main.proto-main { padding-top:calc(60px + env(safe-area-inset-top)); }
       const { width, height } = pageSize();
       const clear = getComputedStyle(layer);
       const [t, r, b, l] = [clear.paddingTop, clear.paddingRight, clear.paddingBottom, clear.paddingLeft].map(parseFloat);
-      const view = document.activeElement === text ? inView() : { top: 0, bottom: height };
-      return { left: l, right: width - r, top: Math.max(t, view.top + 8), bottom: Math.min(height - b, view.bottom - 8) };
+      const view = inView();
+      return { left: Math.max(l, view.left + 8), right: Math.min(width - r, view.right - 8), top: Math.max(t, view.top + 8), bottom: Math.min(height - b, view.bottom - 8) };
     }
     function put(el, { left, top }) { el.style.left = `${left}px`; el.style.top = `${top}px`; }
     function putPill(corner) {
@@ -308,7 +385,6 @@ main.proto-main { padding-top:calc(60px + env(safe-area-inset-top)); }
       if (!note.hidden) put(note, noteCorner(boxOf(pill), boxOf(note), room()));
     }
     function place() {
-      pill.classList.toggle('ps-at-top', at.edge === 'top');
       const row = pill.querySelector('.ps-row');
       pill.classList.remove('ps-stacked');
       if (row && row.scrollWidth > row.clientWidth) pill.classList.add('ps-stacked');
@@ -322,6 +398,8 @@ main.proto-main { padding-top:calc(60px + env(safe-area-inset-top)); }
       if (!on) return;
       const el = /** @type {HTMLElement} */ (pill.querySelector('.ps-glide'));
       const to = boxOf(on);
+      // Placed again with the letters as they were: a slide under way runs on.
+      if (el.style.width && Object.keys(to).every((k) => to[k] === glided[k])) return;
       const move = (box) => { Object.assign(el.style, { width: `${box.width}px`, height: `${box.height}px`, transform: `translate(${box.left}px, ${box.top}px)` }); };
       el.style.transition = 'none';
       move(glided || to);
@@ -333,10 +411,13 @@ main.proto-main { padding-top:calc(60px + env(safe-area-inset-top)); }
     function paint() {
       const now = held();
       const tools = qid && !message ? { ...now, canLike: Boolean(question?.options?.some((o) => o.id === take)) } : null;
-      // Painting replaces the buttons, so the one in focus is found again.
-      const { ps, take: letter } = pill.contains(document.activeElement) ? /** @type {HTMLElement} */ (document.activeElement).dataset : { ps: null, take: null };
-      pill.innerHTML = pillHtml({ takes, take, tools, noteOpen: !note.hidden, message });
-      if (ps) [...pill.querySelectorAll('button')].find((b) => b.dataset.ps === ps && b.dataset.take === letter)?.focus({ preventScroll: true });
+      const html = pillHtml({ takes, take, tools, noteOpen: !note.hidden, message });
+      if (html !== pillDrawn) {
+        // Painting replaces the buttons, so the one in focus is found again.
+        const { ps, take: letter } = pill.contains(document.activeElement) ? /** @type {HTMLElement} */ (document.activeElement).dataset : { ps: null, take: null };
+        pill.innerHTML = pillDrawn = html;
+        if (ps) [...pill.querySelectorAll('button')].find((b) => b.dataset.ps === ps && b.dataset.take === letter)?.focus({ preventScroll: true });
+      }
       if (text.value !== now.note) text.value = now.note;
       text.readOnly = now.locked;
       place();
@@ -353,64 +434,53 @@ main.proto-main { padding-top:calc(60px + env(safe-area-inset-top)); }
       say(`${take}, ${takes[take]}`);
     }
 
-    // The pill and the Round pill stay hidden until the first load settles (or 1.5s pass), so they appear complete in one paint.
-    let revealed = false;
-    const reveal = () => {
-      if (revealed) return;
-      revealed = true;
-      layer.classList.remove('ps-pending');
-      top.classList.remove('ps-pending');
-    };
-    setTimeout(reveal, 1500);
-    async function load() {
-      try { await fetchQuestion(); } finally { reveal(); }
-    }
-    async function fetchQuestion() {
-      if (!site) return;
+    // Reads the question and its card off the board: before the first paint, and after each change to the board. A
+    // resolved question is left out of it and named only by its topic
+    // ([The board download leaves out resolved questions](../../docs/adr/2026-11-04-0128-the-board-download-leaves-out-resolved-questions.md)),
+    // so that one is fetched, the pill keeping what it shows until it comes.
+    let fetching = false;
+    function read() {
+      const board = around.board();
+      if (!board) return;
       if (!qid) {
         // A shown prototype asks nothing: only its card, for the Round pill.
-        try {
-          const board = await (await fetch(site.url('api/board'), { cache: 'no-store' })).json();
-          boardCard = board.items.find((i) => i.prototypes?.rounds?.some((r) => r.shown && r.url === here)) || null;
-          paintTop();
-        } catch { /* keep the pill as it was */ }
+        boardCard = board.items.find((i) => i.prototypes?.rounds?.some((r) => r.shown && r.url === here)) || null;
         return;
       }
+      const topic = board.ownerTopics.find((t) => t.questions.includes(qid));
+      const open = board.owner.find((q) => q.id === qid);
+      boardCard = topic && board.items.find((i) => i.questions?.topic === topic.id) || null;
+      if (open) found(open);
+      else if (topic) findResolved(topic.id);
+      else if (around.landed()) found(null);
+    }
+    // q: the question, or null when it is gone.
+    function found(q) {
+      question = q;
+      message = q ? '' : 'This prototype’s question is gone, so there is nothing to pick.';
+      const picked = fromPush && pickedChoice(q);
+      if (picked || around.landed()) fromPush = false;
+      if (!picked) return;
+      const card = /^item:(.+)$/.exec(q.topic || '')?.[1];
+      replaceWith(site.url(card ? `#selectedCard=${encodeURIComponent(card)}` : 'questions.html'));
+    }
+    async function findResolved(topic) {
+      if (fetching || question?.state === 'resolved') return;
+      fetching = true;
       try {
-        const board = await (await fetch(site.url('api/board'), { cache: 'no-store' })).json();
-        questionDrafts.take(board.drafts);
-        // A resolved question is left out of /api/board, and its topic's resolved questions hold it
-        // (docs/adr/2026-11-04-0128-the-board-download-leaves-out-resolved-questions.md).
-        const topic = board.ownerTopics.find((t) => t.questions.includes(qid));
-        question = board.owner.find((q) => q.id === qid)
-          || (topic && (await (await fetch(site.url('api/questions?topic=' + encodeURIComponent(topic.id)), { cache: 'no-store' })).json()).questions.find((q) => q.id === qid))
-          || null;
-        message = question ? '' : 'This prototype’s question is gone, so there is nothing to pick.';
-        boardCard = topic && board.items.find((i) => i.questions?.topic === topic.id) || null;
-        paintTop();
-      } catch { /* keep the last question shown */ }
-      if (fromPush && pickedChoice(question)) {
-        const card = /^item:(.+)$/.exec(question.topic || '')?.[1];
-        replaceWith(site.url(card ? `#selectedCard=${encodeURIComponent(card)}` : 'questions.html'));
-        return;
-      }
-      fromPush = false;
+        const q = (await around.resolved(topic)).find((x) => x.id === qid) || null;
+        // Asked again meanwhile, it is back on the board.
+        if (!around.board().owner.some((x) => x.id === qid) && (q || around.landed())) found(q);
+      } catch { /* keep the last question shown: the board's next change asks again */ }
+      fetching = false;
       paint();
     }
+    around.changed = () => { read(); paintTop(); paint(); };
 
-    // What the heart and the note change, saved after a pause (ui-questions.js questionDrafts). keep() saves what changed
-    // since it last ran in a request that outlives the page, which a save already under way might not.
-    let changed = false;
+    // What the heart and the note change, saved after a pause (ui-questions.js questionDrafts).
     function change(part) {
-      changed = true;
-      writeDraft(qid, { ...readDraft(qid), ...part });
+      around.write(qid, { ...around.draft(qid), ...part });
       paint();
-    }
-    function keep() {
-      if (!changed) return;
-      changed = false;
-      writeDraft(qid, readDraft(qid));
-      questionDrafts.flush(true);
     }
     function like() {
       const liked = held().liked === take;
@@ -418,7 +488,7 @@ main.proto-main { padding-top:calc(60px + env(safe-area-inset-top)); }
       say(liked ? 'Like removed' : `Liked ${takes[take]}`);
     }
     function back() {
-      keep();
+      around.save();
       replaceWith(site.url(`questions.html#${encodeURIComponent(qid)}`));
     }
     function openNote(open) {
@@ -432,20 +502,6 @@ main.proto-main { padding-top:calc(60px + env(safe-area-inset-top)); }
       e.preventDefault();
       back();
     });
-    // While the note is typed in, the pill and the note stay above the phone's keyboard.
-    text.addEventListener('focus', () => {
-      const { view } = inView();
-      const stop = () => {
-        for (const type of ['resize', 'scroll']) view.removeEventListener(type, place);
-        text.removeEventListener('blur', stop);
-        window.removeEventListener('pagehide', stop);
-        place();
-      };
-      for (const type of ['resize', 'scroll']) view.addEventListener(type, place);
-      text.addEventListener('blur', stop);
-      window.addEventListener('pagehide', stop);
-      place();
-    });
     // A tap on the design, which is a frame, closes the note: the page only sees its focus go there.
     window.addEventListener('blur', () => { if (!note.hidden && document.activeElement?.tagName === 'IFRAME') openNote(false); });
 
@@ -454,9 +510,12 @@ main.proto-main { padding-top:calc(60px + env(safe-area-inset-top)); }
       start() { from = boxOf(pill); },
       move(dx, dy) {
         const inside = room();
-        putPill({ left: clamp(from.left + dx, inside.left, inside.right - from.width), top: clamp(from.top + dy, inside.top, inside.bottom - from.height) });
+        const corner = { left: clamp(from.left + dx, inside.left, inside.right - from.width), top: clamp(from.top + dy, inside.top, inside.bottom - from.height) };
+        // Its place from here on, so a repaint mid-drag leaves it under the finger.
+        at = restOf({ ...from, ...corner }, pageSize());
+        putPill(corner);
       },
-      drop() { at = restOf(boxOf(pill), pageSize()); place(); },
+      drop: place,
     });
     pill.addEventListener('click', (e) => {
       if (drag.click(e)) return;
@@ -468,6 +527,7 @@ main.proto-main { padding-top:calc(60px + env(safe-area-inset-top)); }
       else if (act === 'back') back();
     });
     new ResizeObserver(place).observe(layer);
+    onViewChange(place);
     // ✕ follows the hidden header's back arrow, so it goes where back goes (ui-page-header.js backStep).
     top.addEventListener('click', (e) => {
       const round = e.target.closest('[data-ps-round]')?.dataset.psRound;
@@ -491,11 +551,13 @@ main.proto-main { padding-top:calc(60px + env(safe-area-inset-top)); }
       touch = null;
       if (step && !single) switchTo(takeAt(keys, take, step));
     }, { passive: true });
-    document.addEventListener('visibilitychange', () => { if (document.hidden) keep(); else load(); });
-    window.addEventListener('pagehide', keep);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) around.save(); else around.load?.(); });
+    window.addEventListener('pagehide', () => around.save());
 
+    read();
+    paintTop();
     go(take);
-    load();
+    around.load?.();
     return { takes: keys, get take() { return take; }, go: switchTo };
   }
 

@@ -28,7 +28,8 @@
   //   questionDrafts.take(drafts)      a board answer's drafts: each newer than the page's replaces its copy, except one the
   //                                    page has unsaved changes to, which saves over it (the last save wins) → the ids changed
   //   questionDrafts.flush(keepalive)  saves every unsaved one now; keepalive lets the request outlive the page
-  //   questionDrafts.onTake(fn)        fn(ids) after a take changed those ids' copies → off
+  //   questionDrafts.onTake(fn)        fn(ids) after a take changed those ids' copies, or told(id) → off
+  //   questionDrafts.told(id)          id's copy was set outside the questions sheet, which draws it again
   const questionDrafts = (function () {
     const copies = new Map();
     const heard = new Map();
@@ -93,10 +94,28 @@
       },
       flush,
       onTake(fn) { listeners.add(fn); return () => listeners.delete(fn); },
+      told(id) { for (const fn of listeners) fn([id]); },
     };
   })();
   const getDraft = (id) => questionDrafts.get(id);
   const setDraft = (id, v) => questionDrafts.set(id, v);
+  // A topic's resolved questions, which the board download leaves out
+  // ([The board download leaves out resolved questions](../../docs/adr/2026-11-04-0128-the-board-download-leaves-out-resolved-questions.md)).
+  const resolvedQuestions = async (site, topic) => (await (await fetch(site.url('api/questions?topic=' + encodeURIComponent(topic)), { cache: 'no-store' })).json()).questions;
+  // What a prototype's pill (prototype-switcher.js) reads and writes of a board: the reader sheet puts one on each
+  // prototype's frame (app-reader.js framePage), and a viewer with no board around it makes its own.
+  //   board()           the board as this page holds it, null before there is one
+  //   landed()          whether that came from the server, so a question it lacks is gone; a saved copy may be behind
+  //   draft(id), write(id, draft), save()  a question's unsent {choice, note}, the page's one copy; save() sends it now
+  //   resolved(topic)   → the topic's resolved questions
+  //   changed           the pill's own function, called after the board or a draft changed
+  const pillBoard = (site, { board, landed }) => ({
+    board, landed, draft: getDraft,
+    write(id, draft) { setDraft(id, draft); questionDrafts.told(id); },
+    save: () => { questionDrafts.flush(true); },
+    resolved: (topic) => resolvedQuestions(site, topic),
+    changed: /** @type {null | (() => void)} */ (null),
+  });
   // docs/adr/2026-11-15-0030-a-threads-questions-open-in-a-sheet-from-their-line.md
   // The open questions among qs the owner has changed since their last answer, with files attached,
   // or with a suggested option pre-checked and never answered: the ones a Send sends. A sent one is read-only.
@@ -306,5 +325,5 @@
   const idsOf = (m) => (m.answers ? m.answers.map((a) => a.id) : [m.id]);
   const answerBox = (sendId, id) => `send:${sendId}:${id}`;
 
-  Object.assign(globalThis.BoardUI, { onOutbox, outboxChanged, ANSWER_OUTBOX, idsOf, answerBox, isPrototype, questionDrafts, getDraft, setDraft, choiceLabel, choiceOf, noteOf, lastSent, pendingAnswers, answerOf, wireAnswerForm, option, answerHistory, questionCard, roundPill, roundSheet });
+  Object.assign(globalThis.BoardUI, { onOutbox, outboxChanged, ANSWER_OUTBOX, idsOf, answerBox, isPrototype, questionDrafts, resolvedQuestions, pillBoard, getDraft, setDraft, choiceLabel, choiceOf, noteOf, lastSent, pendingAnswers, answerOf, wireAnswerForm, option, answerHistory, questionCard, roundPill, roundSheet });
 })();

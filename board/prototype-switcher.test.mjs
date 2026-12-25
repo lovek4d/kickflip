@@ -118,7 +118,10 @@ test('the pill keeps its share of the width and its distance from the nearer edg
   const corner = sw.cornerOf(at, pill, turned, { left: 8, top: 8, right: 792, bottom: 382 });
   assert.equal(corner.top, 190);
   assert.ok(Math.abs((corner.left + 100) / 800 - 282 / 390) < 0.001);
-  assert.equal(sw.restOf({ left: 0, top: 20, ...pill }, PAGE).edge, 'top');
+  const high = sw.restOf({ left: 0, top: 100, ...pill }, PAGE);
+  assert.equal(high.edge, 'top');
+  assert.equal(sw.cornerOf(high, { width: 200, height: 97 }, PAGE, ROOM).top, 83, 'in the top half a taller pill grows upward too');
+  assert.equal(sw.cornerOf(sw.restOf({ left: 0, top: 8, ...pill }, PAGE), { width: 200, height: 97 }, PAGE, ROOM).top, 8, 'and moves down only with no room above');
   assert.deepEqual(plain(sw.cornerOf({ across: 1, edge: 'bottom', distance: 0 }, pill, PAGE, ROOM)), { left: 182, top: 712 });
 });
 
@@ -133,9 +136,10 @@ test('the note opens above the pill, else below it, else beside it', () => {
 
 // resolved: the questions of its topic /api/board leaves out, which /api/questions answers. drafts: the board's
 // unsent {choice, note} by question id, which /api/board carries as q:<id> drafts; draft(id) is the last the page saved. inSheet: framed in the board's reader sheet
-// (app-reader.js openPage), which takes each reader-leave it is sent as a move. takes: the page's takes, by key.
+// (app-reader.js openPage), which takes each reader-leave it is sent as a move. pillBoard: the board that sheet put on
+// the page's frame. takes: the page's takes, by key.
 /** @param {string} url @param {{framed?: boolean, inSheet?: boolean, owner: any[], resolved?: any[], drafts?: any, rounds?: any, takes?: Record<string, string>, [more: string]: any}} page */
-function prototypePage(url, { framed = false, inSheet = false, owner, resolved = [], drafts = {}, rounds = null, takes = TAKES }) {
+function prototypePage(url, { framed = false, inSheet = false, pillBoard = null, owner, resolved = [], drafts = {}, rounds = null, takes = TAKES }) {
   const listeners = [];
   // An element with no layout; one found in another's HTML starts hidden when its tag says so.
   const el = () => {
@@ -163,7 +167,9 @@ function prototypePage(url, { framed = false, inSheet = false, owner, resolved =
   const backLink = { click: () => { backs++; } };
   const u = new URL(url);
   const win = {
-    URL, URLSearchParams, Map, Set, JSON,
+    URL, URLSearchParams, Map, Set, JSON, AbortController,
+    visualViewport: { offsetLeft: 0, offsetTop: 0, width: 390, height: 800, addEventListener() {} },
+    DOMMatrixReadOnly: class { e = 0; f = 0; },
     ResizeObserver: class { observe() {} },
     setTimeout: () => 0,
     getComputedStyle: () => ({ paddingTop: '8px', paddingRight: '8px', paddingBottom: '8px', paddingLeft: '8px' }),
@@ -184,7 +190,9 @@ function prototypePage(url, { framed = false, inSheet = false, owner, resolved =
   if (inSheet) {
     class CustomEvent { constructor(type, { detail }) { Object.assign(this, { type, detail }); } }
     const sheet = { ownerDocument: { defaultView: { CustomEvent } }, dispatchEvent: (e) => moves.push(['sheet', e.type, e.detail]) };
-    win.frameElement = { closest: (sel) => (sel === '.reader-sheet' ? sheet : null) };
+    const outer = { visualViewport: win.visualViewport, addEventListener() {} };
+    win.frameElement = { closest: (sel) => (sel === '.reader-sheet' ? sheet : null), pillBoard, parentElement: null, ownerDocument: { defaultView: outer },
+      getBoundingClientRect: () => ({ left: 0, top: 0, right: 390, bottom: 800 }) };
   }
   win.top = framed || inSheet ? { AppShell: { open: (to, opts) => { moves.push(['app', to, { ...opts }]); return true; } } } : win;
   vm.createContext(win);
@@ -308,6 +316,56 @@ test("in the board's reader sheet, the check hands its question's URL to the she
   await page.tap('back');
   assert.deepEqual(page.draft('q1'), { choice: 'A', note: '' });
   assert.deepEqual(plain(page.moves), [['sheet', 'reader-leave', QUESTION_URL]]);
+});
+
+// The board's page around a framed prototype: its board, whether the server sent it, and what the pill wrote.
+function boardPage({ owner = [], rounds = null, drafts = {}, resolved = [], landed = true } = {}) {
+  const topic = { id: 'item:w/A1', questions: ['q1'] };
+  const page = { writes: [], asked: 0, landed, board: { owner, ownerTopics: [topic], items: [{ key: 'w/A1', ref: 'INT-1', questions: { topic: topic.id }, prototypes: rounds && { rounds } }] } };
+  page.pillBoard = { board: () => page.board, landed: () => page.landed, draft: (id) => drafts[id] ?? {}, write: (id, d) => { drafts[id] = d; page.writes.push([id, { ...d }]); }, save() {},
+    resolved: async () => { page.asked++; return resolved; }, changed: null };
+  return page;
+}
+
+// docs/adr/2026-12-24-1205-the-prototype-selector-is-a-pill-you-can-drag.md
+test("in the board's reader sheet the pill is whole as it mounts, from the board around it, fetches nothing, writes that board's one draft and follows its changes", async () => {
+  const around = boardPage({ owner: [onCard(question)], drafts: { q1: { choice: 'B', note: 'Kept' } } });
+  const page = prototypePage(PAGE_URL, { inSheet: true, pillBoard: around.pillBoard, owner: [] });
+  assert.match(button(page.pill(), 'go', 'B'), /, liked"/, 'before anything is awaited');
+  assert.match(button(page.pill(), 'note'), /, written"/);
+  await page.tap('like');
+  assert.deepEqual(plain(around.writes), [['q1', { choice: 'A', note: 'Kept' }]]);
+  around.board = { ...around.board, owner: [onCard(answered('B', 'Sent'))] };
+  around.pillBoard.changed();
+  assert.match(button(page.pill(), 'go', 'B'), /, liked"/, 'what was sent shows');
+  assert.match(button(page.pill(), 'like'), / disabled/);
+  await page.fire('document', 'visibilitychange', {});
+  assert.deepEqual([page.asked, page.saved], [[], []]);
+});
+
+test('a question missing from the saved copy of the board is gone only once the server has answered', () => {
+  const around = boardPage({ landed: false });
+  around.board.ownerTopics = [];
+  const page = prototypePage(PAGE_URL, { inSheet: true, pillBoard: around.pillBoard, owner: [] });
+  assert.match(button(page.pill(), 'like'), / disabled/, 'the tools keep their places');
+  around.landed = true;
+  around.pillBoard.changed();
+  assert.match(page.pill(), /question is gone/);
+});
+
+test('a question resolved while its prototype is open is fetched once and locks, and one asked again opens', async () => {
+  const around = boardPage({ owner: [onCard(question)], resolved: [{ ...onCard(answered('B')), state: 'resolved' }] });
+  const page = prototypePage(PAGE_URL, { inSheet: true, pillBoard: around.pillBoard, owner: [] });
+  around.board = { ...around.board, owner: [] };
+  around.pillBoard.changed();
+  await page.settle();
+  around.pillBoard.changed();
+  await page.settle();
+  assert.equal(around.asked, 1);
+  assert.match(button(page.pill(), 'like'), / disabled/);
+  around.board = { ...around.board, owner: [onCard(question)] };
+  around.pillBoard.changed();
+  assert.doesNotMatch(button(page.pill(), 'like'), / disabled/);
 });
 
 test('?take= is no longer an embed: the page keeps its pill, top controls and question at any take', () => {
