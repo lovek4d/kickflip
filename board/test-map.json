@@ -75,6 +75,9 @@
     "shared/temp-dir.test.mjs": [
       "shared/temp-dir.mjs"
     ],
+    "board/kept.mjs": [
+      "board/keeper.mjs"
+    ],
     "board/suite-run.test.mjs": [
       "board/exit-with-run.mjs",
       "board/exit-with-starter.cjs",

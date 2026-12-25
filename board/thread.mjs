@@ -108,7 +108,7 @@ export const onTopic = (thread, topic) => thread.map((m) => {
 const SCRIPT_VALUES = Object.values(SCRIPT_EVENTS);
 // An offer's state from its events, the card's offer lines (offers, the newest last) and when the card last closed
 // (lastClose, land-records.mjs lastClosedAt): finished or failed once its result is in, declined, running from the Run
-// tap, replaced by a newer offer, closed when made before that close, else waiting.
+// tap, replaced by a newer offer, closed when made before that close or in its same millisecond, else waiting.
 // docs/adr/2026-12-24-1800-a-tasks-close-ends-its-waiting-script.md
 // → {state, since?, exit?, output?, timedOut?, log?, ms?}
 export function scriptStateOf(offer, events, offers, lastClose) {
@@ -123,7 +123,7 @@ export function scriptStateOf(offer, events, offers, lastClose) {
   if (ran) return { state: 'running', since: ran.ts, log: scriptLogName(offer.id) };
   const newest = offers.at(-1);
   if (offer.id !== newest.script.id) return { state: 'replaced' };
-  return { state: String(newest.ts) < lastClose ? 'closed' : 'waiting' };
+  return { state: String(newest.ts) <= lastClose ? 'closed' : 'waiting' };
 }
 
 // docs/adr/2026-11-28-1200-a-close-leaves-an-unanswered-message-waiting.md

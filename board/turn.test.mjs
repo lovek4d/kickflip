@@ -5,10 +5,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { at, boardWorktree as worktree, home, launched, onHome, onOrch, read, scratchRepo, site, threadOf, write } from './board-fixture.mjs';
 import { ORCHESTRATOR, asActor, stampEnv } from './actor.mjs';
 import { passNews } from './builder-news.mjs';
+import { kickflipDir, ticketName, writeTicket } from './land-queue.mjs';
 import { lineLines, moveEntry, reportLines, startEntry, stopHolder } from './turn.mjs';
 import { holdingTurn, runningNow, waitingNow } from './turn-line.mjs';
 import { audit, hubAudit } from '../shared/audit.mjs';
@@ -20,7 +22,7 @@ const KEY = 'w/A1';
 const BUILDER = { role: 'builder', run: { key: KEY, agent: 'main', label: 'Builder' } };
 const orchestrator = (fn) => asActor(ORCHESTRATOR, fn);
 
-// turn with words in dir, as the CLI. → {done: {code, out, err} once it ends, says(text): once its lines hold text}
+// turn with words in dir, as the CLI. → {child, done: {code, out, err} once it ends, says(text): once its lines hold text}
 function turn(t, words, { cwd = home, env = {}, on = [] } = {}) {
   const child = spawn(process.execPath, [CLI, ...on, 'turn', ...words], { cwd, env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
   t.after(() => { child.kill('SIGTERM'); });
@@ -35,7 +37,7 @@ function turn(t, words, { cwd = home, env = {}, on = [] } = {}) {
     done.then(() => reject(new Error(`it ended without "${text}": ${err}`)));
     look();
   });
-  return { says, done };
+  return { child, says, done };
 }
 // The pids a command's script writes in the file name, once it has.
 const pidsIn = async (name) => (await written(path.join(home, name))).trim().split(' ').map(Number);
@@ -168,6 +170,50 @@ test('what a command left running as it ended is stopped before the next in line
   assert.equal(await next.done, false, 'nothing of the command was left as the next started');
 });
 
+// [A heavy command ends with the process that runs it](../docs/adr/2026-12-24-1745-a-heavy-command-ends-with-the-process-that-runs-it.md)
+// Each command writes its own pid, its child's and its keeper's.
+const holds = (name) => `sleep 600 & ${shWrites(path.join(home, name), '$$ $! $PPID')}`;
+test('a turn killed as its command starts, or later, by any signal, ends the command, its child and their keeper', async (t) => {
+  onHome(t);
+  // The command kills its own turn, its keeper's parent, as the first thing it does.
+  const early = turn(t, ['--', `${holds('early')}; kill -KILL $(ps -o ppid= -p $PPID); wait`]);
+  await early.done;
+  await ended(await pidsIn('early'));
+  for (const signal of /** @type {NodeJS.Signals[]} */ (['SIGKILL', 'SIGTERM', 'SIGHUP'])) {
+    const run = turn(t, ['--', `${holds(signal)}; wait`]);
+    const pids = await pidsIn(signal);
+    run.child.kill(signal);
+    await run.done;
+    await ended(pids);
+  }
+  assert.deepEqual(runningNow(), [], 'the turn is free');
+});
+
+test("Ctrl-C reaches the command as itself, and the turn waits for its answer", async (t) => {
+  onHome(t);
+  const run = turn(t, ['--', `trap 'echo half done; kill $!; exit 7' INT; ${holds('interrupted')}; wait`]);
+  const pids = await pidsIn('interrupted');
+  run.child.kill('SIGINT');
+  const { code, out } = await run.done;
+  assert.deepEqual([code, out], [7, 'half done\n']);
+  await ended(pids);
+});
+
+test('the entry of a killed turn holds the line while its keeper still stops the command', async (t) => {
+  onHome(t);
+  const gone = spawn(process.execPath, ['-e', ''], { stdio: 'ignore' });
+  await once(gone, 'exit');
+  // The queue's folders are made by a first entry.
+  await (await hold('T-0')).release();
+  const running = path.join(kickflipDir(), 'landtest.running');
+  const ticket = ticketName(1).replace(/\d+$/, String(gone.pid));
+  const entry = { id: 'dead', card: 'T-1', kind: 'command', queued: 1, started: 1 };
+  writeTicket(running, ticket, { ...entry, keeper: process.pid });
+  assert.deepEqual(runningNow().map((e) => e.id), ['dead']);
+  writeTicket(running, ticket, { ...entry, keeper: gone.pid });
+  assert.deepEqual(runningNow(), []);
+});
+
 test("a stop names a land's, a check's and a build's own stop and ends nothing, and leaves a reused pid alone", async (t) => {
   onHome(t);
   await assert.rejects(orchestrator(() => stopHolder('why')), /nothing holds the turn/);
@@ -179,7 +225,7 @@ test("a stop names a land's, a check's and a build's own stop and ends nothing, 
   }
   const over = gate();
   const led = gate();
-  const run = holdingTurn('T-1', async (own) => { await own.leads(process.pid); led.resolve(); await over.promise; }, { kind: 'command' });
+  const run = holdingTurn('T-1', async (own) => { await own.leads(process.pid, process.pid); led.resolve(); await over.promise; }, { kind: 'command' });
   await led.promise;
   // The process that has the pid now started a day after the command did.
   const later = new Date(Date.now() + 86_400_000).toUTCString().replace(',', '').replace(/^(\w+) (\d+) (\w+) (\d+) ([\d:]+) GMT$/, '$1 $3 $2 $5 $4');

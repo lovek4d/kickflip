@@ -9,6 +9,7 @@ import { startBoard } from '../shared/start-board.mjs';
 import * as store from './store.mjs';
 import { appendEvent } from '../hub/boards.mjs';
 import { archiveCards, moveCard, readArchive } from './cards.mjs';
+import { scriptStateOf } from './domain.mjs';
 import { readScriptOffer, recordScriptResult } from './script-offers.mjs';
 
 const onOrch = (...args) => boardWith(['--site', 'orch', ...args]);
@@ -61,7 +62,14 @@ test("the owner's Done ends the script before the board has stored the close", a
   assert.equal(await w.stateOf(s), 'closed');
 });
 
-test('a reopened task keeps its old script ended', async (t) => {
+test('a script offered in the same millisecond as the close is ended, and one offered after it waits', () => {
+  const at = '2026-12-24T18:00:00.000Z';
+  const stateAt = (ts) => scriptStateOf({ id: 's1' }, [], [{ ts, script: { id: 's1' } }], at).state;
+  assert.equal(stateAt(at), 'closed');
+  assert.equal(stateAt('2026-12-24T18:00:00.001Z'), 'waiting');
+});
+
+test('a reopened task keeps its old script ended',async (t) => {
   const w = await world(t);
   const s = await w.offer();
   assert.equal((await closeCard('orch', 'w/A1', { text: 'Done.' })).code, 0);

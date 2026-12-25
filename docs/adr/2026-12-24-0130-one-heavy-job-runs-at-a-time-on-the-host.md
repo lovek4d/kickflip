@@ -53,7 +53,8 @@ each ran beside a land's tests, so the suites went past their time limits and th
 ## Consequences
 
 - A Build can wait behind a land's whole suite. Its button reads Waiting… and its sheet says behind what.
-- A `turn` command killed outright (SIGKILL to the board CLI alone) frees the turn while what it started may still run.
+- A `turn` command killed outright (SIGKILL to the board CLI alone) ends what it started too, and holds the turn until it
+  has ([A heavy command ends with the process that runs it](2026-12-24-1745-a-heavy-command-ends-with-the-process-that-runs-it.md)).
 
 Considered: a guard that refuses a heavy command outside a turn (it would have to read meaning out of a command's text),
 a script of our own for benchmarks (`--quiet` is enough), and letting the owner's tap stop the holder (it throws away a

@@ -4,11 +4,11 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
 import * as store from './store.mjs';
 import { actorNow } from './actor.mjs';
 import { BoardError } from './checks.mjs';
 import { orchestratorDid } from './domain.mjs';
+import { startKept } from './kept.mjs';
 import { isBumped, pidLines, startsBy } from './runs.mjs';
 import { lengthWords } from './test-limits.mjs';
 import { BENCHMARK, holderOf, holdingTurn, lineLocked, markStopped, nameOf, placeEntry, runningNow, sayEntry, startNow, turnEnv, waitingEntry, waitingNow } from './turn-line.mjs';
@@ -42,32 +42,29 @@ async function taskOf(site, checkout) {
   return { key, name: await store.cardName(site, key), say: (words) => report.update(words, { busy: true }), first: await isBumped(site, key) };
 }
 
-const SIGNALS = /** @type {NodeJS.Signals[]} */ (['SIGINT', 'SIGTERM', 'SIGHUP']);
-// argv run in dir with this process's own output, in a process group of its own, which a stop, a signal to this process
-// or signal's abort ends. Whatever it started and left running is stopped as it ends (shared/process-tree.mjs), before
-// the turn is free. One word alone is a shell's line, so it can hold a pipe. → {code, began, ended}
+// argv run in dir with this process's own output, under a keeper (kept.mjs) that stops it with everything it started
+// however this process ends, and stops what it left running as it ends, before the turn is free. A stop, or signal's
+// abort, ends it too. Ctrl-C reaches it as itself, since a command may answer one, such as a benchmark that prints what
+// it has: this process then waits for it. One word alone is a shell's line, so it can hold a pipe. → {code, began, ended}
 async function runCommand(argv, dir, turn, signal) {
-  const [cmd, ...args] = argv.length === 1 ? ['/bin/sh', '-c', argv[0]] : argv;
+  const words = argv.length === 1 ? ['/bin/sh', '-c', argv[0]] : argv;
+  const unread = (why) => console.error(`stopping the command: ${why}`);
   const began = Date.now();
   // Detached, it is no terminal's foreground group, so it can't read one.
-  const child = spawn(cmd, args, { cwd: dir, env: { ...process.env, ...turnEnv() }, detached: true, stdio: [process.stdin.isTTY ? 'ignore' : 'inherit', 'inherit', 'inherit'] });
-  const ended = new Promise((resolve, reject) => {
-    child.once('error', (e) => reject(new BoardError(`${cmd} couldn't start: ${e.message}`)));
-    child.once('exit', (code, by) => resolve(by ? 128 + os.constants.signals[by] : code));
-  });
-  const pass = (sent) => { try { process.kill(-child.pid, sent); } catch {} };
-  const stop = () => stopAll([child.pid], { unread: (why) => console.error(`stopping the command: ${why}`) });
-  for (const sent of SIGNALS) process.on(sent, pass);
+  const { child, started, ended } = startKept(words, { cwd: dir, env: { ...process.env, ...turnEnv() }, stdio: [process.stdin.isTTY ? 'ignore' : 'inherit', 'inherit', 'inherit'], unread });
+  const interrupt = async () => { const pid = await started; try { if (pid) process.kill(-pid, 'SIGINT'); } catch { /* it has ended */ } };
+  const stop = async () => { const pid = await started; if (pid) await stopAll([pid], { unread }); };
+  process.on('SIGINT', interrupt);
   signal?.addEventListener('abort', stop);
   try {
-    if (child.pid) await turn.leads(child.pid);
+    const pid = await started;
+    if (pid) await turn.leads(pid, child.pid);
     if (signal?.aborted) await stop();
-    const code = await ended;
-    return { code, began, ended: Date.now() };
+    const { code, signal: by } = await ended.catch((e) => fail(`${words[0]} couldn't start: ${e.message}`));
+    return { code: by ? 128 + os.constants.signals[by] : code, began, ended: Date.now() };
   } finally {
     signal?.removeEventListener('abort', stop);
-    if (child.pid) await stop();
-    for (const sent of SIGNALS) process.off(sent, pass);
+    process.off('SIGINT', interrupt);
   }
 }
 

@@ -659,26 +659,28 @@ test('holds', () => {
 // A process that runs tree's tests.
 const startedRun = (tree) => spawn(process.execPath, ['--input-type=module', '-e', `import { nodeTests } from ${JSON.stringify(new URL('./test-runs.mjs', import.meta.url).href)}; await nodeTests(${JSON.stringify(tree)});`], { stdio: 'ignore' });
 
-// The file blocks its event loop, so it can't end itself and writes nothing the runner could fail to pass on: only the
-// runner's own check of the starter ends the runner.
-test('the test runner of a killed run ends while a test file of it is still blocked', async (t) => {
+// [A heavy command ends with the process that runs it](../docs/adr/2026-12-24-1745-a-heavy-command-ends-with-the-process-that-runs-it.md)
+// The file blocks its event loop, so it can't end itself, and what it starts isn't node, so it checks nothing: only the
+// run's keeper ends them.
+test('a run whose starter is killed ends a blocked test file and a program it started too', async (t) => {
   const dir = home(t);
   const tree = path.join(dir, 'tree');
   fs.mkdirSync(tree);
   const pidFile = path.join(dir, 'pids');
   fs.writeFileSync(path.join(tree, 'blocked.test.mjs'), `import test from 'node:test';
+import { spawn } from 'node:child_process';
 test('blocks', () => {
-  ${nodeWrites(pidFile, "process.pid + ' ' + process.ppid")}
+  const program = spawn('sleep', ['600'], { stdio: 'ignore' });
+  ${nodeWrites(pidFile, "[process.pid, process.ppid, program.pid].join(' ')")}
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);
 });
 `);
   const starter = startedRun(tree);
   const pids = written(pidFile).then((text) => text.split(' ').map(Number));
   t.after(async () => { starter.kill('SIGKILL'); for (const pid of await pids) { try { process.kill(pid, 'SIGKILL'); } catch {} } });
-  const [file, runner] = await pids;
+  await pids;
   starter.kill('SIGKILL');
-  await ended([runner]);
-  assert.ok(alive(file));
+  await ended(await pids);
 });
 
 // docs/adr/2026-11-22-2345-a-closed-tasks-worktree-goes-and-the-hub-sweeps-what-is-left.md

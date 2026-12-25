@@ -5,7 +5,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { randomUUID } from 'node:crypto';
-import { spawn } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { BoardError, landRefusal } from './checks.mjs';
@@ -20,6 +19,7 @@ import { besideTheLine, holdingTurn, turnEnv } from './turn-line.mjs';
 import { saying, spoken } from '../shared/refs.mjs';
 import { testSuiteArgv } from './background.mjs';
 import { buildScriptError, scriptFileOf, scriptHomeOf } from './build-script.mjs';
+import { startKept } from './kept.mjs';
 import { withinLimit } from './test-watch.mjs';
 import { logsDir } from '../shared/run-log.mjs';
 import { cloneNodeModules } from './node-modules-clone.mjs';
@@ -57,8 +57,9 @@ export const testArgs = (testLimit, files) => ['--test', `--require=${EXIT_WITH_
 
 // The worktree's tests, as a promise, at Hub settings' Test Suites priority (startRun): files, repo-relative, else every
 // *.test.mjs file in it, testConcurrency() of them at once. NODE_TEST_CONTEXT is dropped, since a run started from inside a test would otherwise report to that test's runner instead of exiting with its own result. KICKFLIP_TAILSCALE is a failing
-// stub, so a test's hub never reaches the host's Tailscale; a test with its own stub names it. The runner and every node
-// process of the run exit once this process is gone, the runner by testArgs and the rest by exit-with-run.mjs. Each test fails once it runs past
+// stub, so a test's hub never reaches the host's Tailscale; a test with its own stub names it. The run's keeper kills it
+// with everything it started once this process is gone (startRun); a node process of it that made itself a daemon, which
+// the keeper can't find, exits by itself (exit-with-run.mjs). Each test fails once it runs past
 // testLimit; each test file's process ends once fileLimit passes with no test of it finishing, failed by name with the
 // tests it is in, what holds it open and the commands it waits on, whether a handle its tests left holds it open, a
 // child it awaits runs on, or it is stuck before its tests start, which testLimit never bounds
@@ -155,37 +156,44 @@ function fileTimes(file, dir) {
 }
 const minutes = (seconds) => `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
 
-// A test run's argv run at Hub settings' Test Suites priority (background.mjs testSuiteArgv) in dir. Everything it
-// started (shared/process-tree.mjs) is killed as it exits, or when watch stops the run (test-watch.mjs), which is given
-// what running() still runs and the seconds times() of its test files.
-// → {pid, stdout, stderr, both, left, closed}: the output so far, stdout and stderr each and both as they came; left,
-// null unless the run was stopped, the processes killed then, each its pid and command; closed, a promise of {status,
-// signal} once nothing of the run is left.
+// A test run's argv run at Hub settings' Test Suites priority (background.mjs testSuiteArgv) in dir, under a keeper
+// (kept.mjs). Everything it started (shared/process-tree.mjs) is killed as it exits, once this process is gone, or when
+// watch stops the run (test-watch.mjs), which is given what running() still runs and the seconds times() of its test files.
+// → {pid, stdout, stderr, both, left, closed}: pid, the run's own first process, null until it has started; the output so
+// far, stdout and stderr each and both as they came; left, null unless the run was stopped, the processes killed then,
+// each its pid and command; closed, a promise of {status, signal} once nothing of the run is left. A run that couldn't
+// start exits 127, as a shell's does, and says why on its stderr.
 /** @param {string[]} argv @param {{cwd: string, env: any, watch?: import('./test-watch.mjs').Watch, running: () => string[], times?: () => Record<string, number>}} opts */
 function startRun(argv, { cwd, env, watch, running, times = () => ({}) }) {
-  const [wrapper, ...wrapped] = testSuiteArgv(argv, { normal: readTestsNormalPriority(), atLaunchPriority: process.env.KICKFLIP_TEST_AT_LAUNCH_PRIORITY === '1' });
-  const child = spawn(wrapper, wrapped, { cwd, env: { ...env, ...turnEnv() }, detached: true });
-  const killAll = () => stopAll([child.pid], { grace: 0, unread: (why) => console.error(`ending a test run: ${why}`) });
-  let swept, cut;
-  child.once('exit', () => { swept = killAll(); });
-  /** @type {{pid: number, stdout: string, stderr: string, both: string, left: string[] | null, closed?: Promise<{status: number, signal: string}>}} */
-  const run = { pid: child.pid, stdout: '', stderr: '', both: '', left: null };
-  let ended = false;
+  const wrapped = testSuiteArgv(argv, { normal: readTestsNormalPriority(), atLaunchPriority: process.env.KICKFLIP_TEST_AT_LAUNCH_PRIORITY === '1' });
+  const unread = (why) => console.error(`ending a test run: ${why}`);
+  const { child, started, ended } = startKept(wrapped, { cwd, env: { ...env, ...turnEnv() }, stdio: ['pipe', 'pipe', 'pipe'], grace: 0, unread });
+  /** @type {{pid: number | null, stdout: string, stderr: string, both: string, left: string[] | null, closed?: Promise<{status: number, signal: string}>}} */
+  const run = { pid: null, stdout: '', stderr: '', both: '', left: null };
+  started.then((pid) => { run.pid = pid; });
+  let closed = false;
   child.stdout.setEncoding('utf8').on('data', (d) => { run.stdout += d; run.both += d; });
   child.stderr.setEncoding('utf8').on('data', (d) => { run.stderr += d; run.both += d; });
+  const outputEnds = new Promise((resolve) => { child.once('close', resolve); });
+  const result = ended.then(({ code, signal }) => ({ status: code, signal }), (e) => {
+    const why = `${argv[0]} couldn't start: ${e.message}\n`;
+    run.stderr += why;
+    run.both += why;
+    return { status: 127, signal: null };
+  });
+  let cut;
   const stop = () => {
-    if (ended) return;
+    if (closed) return;
     run.left = [];
-    cut = killAll().then((killed) => { run.left = killed.map((p) => `${p.pid} ${p.args}`); });
+    cut = started.then((pid) => (pid ? stopAll([pid], { grace: 0, unread }) : [])).then((killed) => { run.left = killed.map((p) => `${p.pid} ${p.args}`); });
     // A daemon, which left the run's session and lost its parent, can still hold the output pipes open.
-    const release = () => { child.stdout.destroy(); child.stderr.destroy(); };
-    if (child.exitCode === null && child.signalCode === null) child.once('exit', release); else release();
+    result.then(() => { child.stdout.destroy(); child.stderr.destroy(); });
   };
-  run.closed = new Promise((resolve) => child.on('close', async (status, signal) => {
-    ended = true;
-    await Promise.all([swept, cut]);
-    resolve({ status, signal });
-  }));
+  run.closed = Promise.all([result, outputEnds]).then(async ([answer]) => {
+    closed = true;
+    await cut;
+    return answer;
+  });
   watch?.attach({ stop, output: () => run.both, running, times });
   return run;
 }

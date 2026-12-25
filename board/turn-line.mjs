@@ -23,7 +23,7 @@ const WORK = { land: 'tests', check: 'tests', test: 'tests', build: 'build', ben
 export const BENCHMARK = 'benchmark';
 // asked orders an entry, a land's from when the land was asked for; queued is when it joined this line.
 // board is the title of the board at site.
-/** @typedef {{ticket?: string, id: string, card: string, kind: string, site: any, key: any, board?: string, asked: number, queued: number, started?: number, beside?: boolean, behind?: string[], near?: string[], tap?: boolean, place?: number, first?: any, now?: boolean, command?: string | null, dir?: string | null, leader?: {pid: number, at: number}, stopped?: {by: string, why: string}}} Entry */
+/** @typedef {{ticket?: string, id: string, card: string, kind: string, site: any, key: any, board?: string, asked: number, queued: number, started?: number, beside?: boolean, behind?: string[], near?: string[], tap?: boolean, place?: number, first?: any, now?: boolean, command?: string | null, dir?: string | null, leader?: {pid: number, at: number}, keeper?: number, stopped?: {by: string, why: string}}} Entry */
 // An entry as the board at home says it, another board's task in it a stored ref (shared/refs.mjs Said), and as plain
 // words, where that task reads by its board's name; with no home, as outside every board, every task does.
 /** @param {Entry} entry @param {any} [home] */
@@ -62,15 +62,16 @@ function record(entry, how) {
     inputs: { id, card, kind, site, task: key, board, command, behind, beside, queued: iso(queued), started: started ? iso(started) : null, ended: iso(Date.now()) } });
 }
 
-// The runs now, the holder and any beside it. One whose process is gone is recorded and dropped as it is read, so read
-// it under the lock (lineLocked) but where a glance is enough (peek).
+// The runs now, the holder and any beside it. One whose process is gone is recorded and dropped as it is read, once its
+// command's keeper (kept.mjs), which is still stopping the command, is gone too. So read it under the lock (lineLocked)
+// but where a glance is enough (peek).
 /** @returns {(Entry & {ticket: string})[]} */
 export function runningNow({ peek = false } = {}) {
   let names = [];
   try { names = fs.readdirSync(runningDir()).filter((t) => !t.endsWith('.tmp')).sort(); } catch {}
   return names.flatMap((ticket) => {
     const entry = readTicket(runningDir(), ticket);
-    if (alive(ticketPid(ticket))) return [{ ...entry, ticket }];
+    if (alive(ticketPid(ticket)) || (entry.keeper && alive(entry.keeper))) return [{ ...entry, ticket }];
     if (peek) return [];
     fs.rmSync(path.join(runningDir(), ticket), { force: true });
     if (entry.id) record(entry, 'its process died');
@@ -87,8 +88,9 @@ function noteNear(entry, running) {
   return entry.kind === BENCHMARK ? { near: running.map((e) => nameOf(e, entry.site)) } : {};
 }
 
-/** @typedef {{leads: (pid: number) => Promise<void>, facts: () => {near?: string[], stopped?: {by: string, why: string}}}} Turn
- *  a run's own entry: leads records the process that leads what it runs, which `turn stop` ends, and facts reads what
+/** @typedef {{leads: (pid: number, keeper: number) => Promise<void>, facts: () => {near?: string[], stopped?: {by: string, why: string}}}} Turn
+ *  a run's own entry: leads records the process that leads what it runs, which `turn stop` ends, and the keeper above it,
+ *  which holds the turn until the command is stopped should this process be killed; facts reads what
  *  was written on it since: what ran beside it, and who stopped it */
 
 // fn(turn) run holding the host's turn; inside a turn already, at once.
@@ -152,7 +154,7 @@ export async function holdingTurn(card, fn, { onWait, onTurn, asked = Date.now()
   const own = () => /** @type {Entry} */ (readTicket(runningDir(), ticket));
   try {
     return await inside.run(ticket, () => fn({
-      leads: (pid) => lineLocked(() => change({ ...own(), ticket }, { leader: { pid, at: Date.now() } })),
+      leads: (pid, keeper) => lineLocked(() => change({ ...own(), ticket }, { leader: { pid, at: Date.now() }, keeper })),
       facts: own,
     }));
   } finally {
