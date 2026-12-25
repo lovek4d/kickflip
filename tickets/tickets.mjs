@@ -254,6 +254,11 @@ export function ticketTarget({ start, done, handover, wontdo }) {
   return null;
 }
 
+// Whether item's ticket in source is one kickflip says anything to or hears from: an onboarding task stays on the board, so
+// one holding a ticket made before it got none leaves that issue as it is.
+// [Onboarding tasks never get a ticket or reach one](../docs/adr/2026-12-25-0847-onboarding-tasks-never-get-a-ticket-or-reach-one.md)
+export const trackedTicket = (source, item) => !item.onboarding && Boolean(item.ticket && ticketIn(source, item.ticket));
+
 // The red line of a ticket action that failed, for why: an Error, or words of our own.
 const ticketFailed = (inputs, why) => ({ kind: 'ticket-failed', inputs: { ...inputs, why: why.message ?? why, whole: why.whole } });
 
@@ -263,7 +268,7 @@ const TARGET_WORDS = { todo: 'Todo', started: 'In Progress', review: 'In Review'
 // Moves a card's ticket toward target, one way. → {kind, inputs} of the status line (board/hub-lines.mjs ticket-*) the move
 // writes in the card's thread, or null when there is nothing to say. Never throws.
 export async function moveTicket(source, item, target, ctx = {}) {
-  if (!source || !target || !item.ticket || !ticketIn(source, item.ticket)) return null;
+  if (!source || !target || !trackedTicket(source, item)) return null;
   const provider = PROVIDERS[source.source];
   // A pulled task's won't-do is the owner's call on an issue they chose to pull, whoever it is assigned to.
   const created = Boolean(item.ticket_created) || target === 'wontdo';
@@ -281,7 +286,7 @@ export async function moveTicket(source, item, target, ctx = {}) {
 // state, one already open and in review too. → {kind, inputs} of the status line (ticket-reopened, ticket-moved,
 // ticket-left or ticket-failed), or null when the card has no ticket in the source or nothing moves. Never throws.
 export async function reopenTicket(source, item, ctx = {}) {
-  if (!source || !item.ticket || !ticketIn(source, item.ticket)) return null;
+  if (!source || !trackedTicket(source, item)) return null;
   const provider = PROVIDERS[source.source];
   const line = ticketInputs(source, item.ticket, ctx.repo);
   const failed = (why) => ticketFailed({ ...line, reopen: true }, why);
@@ -306,7 +311,7 @@ export async function reopenTicket(source, item, ctx = {}) {
 // has no ticket in the source. Never throws.
 export async function commentTicket(source, item, { lead, title, url }, { repo = undefined, run = runRepo, linearFetch = undefined } = {}) {
   const ticket = item.ticket;
-  if (!source || !ticket || !ticketIn(source, ticket)) return null;
+  if (!source || !trackedTicket(source, item)) return null;
   const provider = PROVIDERS[source.source];
   try {
     const calls = await provider.open(source, { repo, run, linearFetch });
@@ -358,7 +363,7 @@ export async function followPRs(cards, ctx = {}) {
   const result = { moved: [], failed: [] };
   const tickets = new Map();
   for (const { source, item, key, card, thread, ...carrying } of cards) {
-    const ids = ticketIn(source, item.ticket) ? [[item.ticket, source]] : [];
+    const ids = trackedTicket(source, item) ? [[item.ticket, source]] : [];
     for (const [id, from] of ids) {
       if (!PROVIDERS[from.source].followsPRs) continue;
       if (!tickets.has(id)) tickets.set(id, { source: from, items: new Map(), created: false, cards: [], threads: [] });

@@ -9,7 +9,7 @@ import { fetchPRs, ISSUES_LISTED, openIssueNumbers } from '../hub/pr-report.mjs'
 import { appendEvent, listBoards } from '../hub/boards.mjs';
 import { appendStatus, fileIssues, issueClosedUpstream } from '../board/cards.mjs';
 import { namedTickets } from '../board/named-tickets.mjs';
-import { cardIdOf, ticketIn } from './tickets.mjs';
+import { cardIdOf, trackedTicket } from './tickets.mjs';
 import { linearWorks, savedClient } from './linear.mjs';
 import { placeTask } from './ticket-phase.mjs';
 import { ticketRef } from '../shared/refs.mjs';
@@ -26,7 +26,7 @@ const pullRepo = (board) => (board.pullIssues === 'off' ? null : issueRepo(board
 
 // The tasks of board still open whose ticket is an issue of source (github, or a linear {source, team}): [{key, ticket, item}].
 export const openIssueTasks = (board, source = { source: 'github' }) => board.files.flatMap(({ slug, itemFile }) => itemFile.items
-  .filter((item) => item.lane !== 'done' && ticketIn(source, item.ticket))
+  .filter((item) => item.lane !== 'done' && trackedTicket(source, item))
   .map((item) => ({ key: `${slug}/${item.id}`, ticket: item.ticket, item })));
 // The repo the poll lists open issues of for board: pullRepo, else issueRepo while a task of the board is open on one of
 // its issues, to see it closed. → owner/name, or null

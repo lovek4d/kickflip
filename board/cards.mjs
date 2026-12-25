@@ -28,7 +28,7 @@ import { backInTodo, markRework } from './lane-of.mjs';
 import { sharedOpen } from './shared-ticket.mjs';
 import { assignTicket, closeSplitTicket, keepTicketRetry, reopenCardTicket, stranded, ticketShared } from './task-ticket.mjs';
 export * from './task-ticket.mjs';
-import { applyChange, copyGates, setRelated } from './apply-change.mjs';
+import { applyChange, takeFromParent, setRelated } from './apply-change.mjs';
 import { editItem, editOwner } from './edit-item.mjs';
 import { reviewItem } from './card-reviewers.mjs';
 import { inProgress } from './land-records.mjs';
@@ -179,7 +179,7 @@ export async function boardTasks(site) {
   };
   const taskOf = (key, item, itemRepo) => {
     const ticket = ticketIn(tickets, item.ticket) ? item.ticket : null;
-    return { key, id: refOf(null, item, null), ticket, cited: citedOf(ticket, itemRepo), repo: itemRepo, prs: cardPRs(item, itemRepo), landed: item.landed_sha || null, related: (item.related || []).map((r) => depKey(parseKey(key).file, r)), upstream: item.upstream_merge ? { tag: item.upstream_merge, title: item.title } : null };
+    return { key, id: refOf(null, item, null), ticket, cited: citedOf(ticket, itemRepo), repo: itemRepo, onboarding: item.onboarding, prs: cardPRs(item, itemRepo), landed: item.landed_sha || null, related: (item.related || []).map((r) => depKey(parseKey(key).file, r)), upstream: item.upstream_merge ? { tag: item.upstream_merge, title: item.title } : null };
   };
   const tasks = [];
   for (const s of await itemSources(site)) {
@@ -206,8 +206,9 @@ export async function commitRefs(site, key) {
   const { tasks } = await boardTasks(site);
   const card = tasks.find((t) => t.key === key);
   const related = tasks.filter((t) => t.key !== key && (card?.related.includes(t.key) || t.related.includes(key)));
-  const refs = [...new Set([card?.cited, ...related.map((t) => t.cited)].filter(Boolean))];
-  return { ticket: card?.cited ?? null, refs, cites: (message) => citeFault(tasks, [message]), upstream: card?.upstream ?? null };
+  const cited = (t) => (t?.onboarding ? null : t?.cited);
+  const refs = [...new Set([card, ...related].map(cited).filter(Boolean))];
+  return { ticket: cited(card) ?? null, refs, cites: (message) => citeFault(tasks, [message]), upstream: card?.upstream ?? null };
 }
 
 // The cards owner.json's questions ids are asked on, for the question commands' acts.
@@ -790,14 +791,14 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   const toParent = parent === undefined ? undefined : await parentKey(site, file, key, parent);
   const splitFrom = toParent === undefined ? read.parent : toParent;
   if (splitOfParent && !splitFrom) fail(SPLIT_NEEDS_PARENT);
-  const gates = splitOfParent ? await gatesOf(site, splitFrom) : undefined;
+  const splitParent = splitOfParent ? (await loadItem(site, splitFrom)).item : undefined;
   const linked = parent !== undefined || related !== undefined || relate !== undefined || unrelate !== undefined ? await linksOf(site, key) : null;
   const replacing = related === undefined ? null : await relatedKeys(site, key, related, '--related');
   const relating = relate === undefined ? null : await relatedKeys(site, key, relate, '--relate');
   const unrelating = unrelate === undefined ? null : await relatedKeys(site, key, unrelate, '--unrelate');
 
   const changes = { risk, newTicket, done, split, merged, landed, start, pulled, nothingLanded, next, clearNext, pr, unpr, pushed, base, mergeReady, ghSince, ask, phase, blockedUntil, blockReason, splitOfParent, built, title, size, model, force, said, fromAsk, closing, ownerStep, ownerDone, ownerClosed, spec, finishAsk, triaged, release, hold };
-  const facts = { read, shown, dir: source.dir, repo, parent: toParent, blockers, gates, related: replacing, relating, unrelating, tickets, made: undefined, shared: false };
+  const facts = { read, shown, dir: source.dir, repo, parent: toParent, blockers, splitParent, related: replacing, relating, unrelating, tickets, made: undefined, shared: false };
   // On a copy first, so what is refused is refused before a ticket is made, and the checks below read the task as it will be.
   const draft = structuredClone(read);
   const { judged } = await applyChange(site, key, draft, changes, facts);
@@ -817,7 +818,7 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   // The orchestrator's check is the readied line's words; --from-ask's --text is its own message.
   const readiedLine = judged ? readiedText(fillRefs(said, refs)) : undefined;
   // docs/adr/2026-11-10-1600-tickets-are-made-at-ready.md: a card going ready with no ticket gets one, on a board with a source.
-  const madeAtReady = phase === 'ready' && !read.ticket && ticket === undefined && !newTicket && Boolean(site && tickets);
+  const madeAtReady = phase === 'ready' && !read.ticket && !draft.onboarding && ticket === undefined && !newTicket && Boolean(site && tickets);
   if (madeAtReady) changes.newTicket = true;
   if (changes.newTicket && read.ticket && !await ticketShared(site, source.file, read)) fail(`${key} already has ticket ${read.ticket}`);
   if (ticket !== undefined || changes.newTicket) {
@@ -1333,7 +1334,6 @@ async function refuseSplitForm(site, slug, parent, staged) {
   if (!stages && staged) fail(`Auto start is off on this board: file its split discussing, ${form('discussing --text "<first message>"')}`);
 }
 const SPLIT_NEEDS_PARENT ="--split copies the Parent's gates, so it goes with --parent <the task split>";
-const gatesOf = async (site, key) => (await loadItem(site, key)).item.gates;
 // The cards words name, [{key, name}] in board order: by T-<n>, GH-<n> or another id of that shape, #<ticket>, or
 // <file>/<id>, matching a card's id, ref, ticket or key, or a ref's long form, <owner>/<repo>#<n>, matching the ticket
 // #<n> of a card on that repo: the board writes a --ref's words out in long form, bare or as a link's text
@@ -1641,8 +1641,7 @@ async function fileItem(site, key, { tag, title, notes, notesFrom, before, deps,
   if (intake) Object.assign(item, cardTitle(titled));
   if (parent !== undefined) item.parent = await parentKey(site, slug, null, parent) || fail('--parent takes a task, such as <file>/<id>');
   if (split && intake && site) await refuseSplitForm(site, slug, item.parent, stagedSplit);
-  // docs/adr/2026-11-11-1700-a-cards-gates-are-facts-it-keeps.md: a split child keeps the answers its parent's grill got.
-  if (split) copyGates(item, await gatesOf(site, item.parent));
+  if (split) takeFromParent(Object.assign(item, { split }), (await loadItem(site, item.parent)).item);
   if (notes !== undefined && notesFrom !== undefined) fail('pass --notes or --notes-from, not both');
   // The ticket's body is the draft or the --notes text; the notes file heads the text with the card's title.
   const drafted = notesFrom !== undefined ? await refuseCardNotes(site, notesFrom, '--notes-from', () => `${DRAFT_HINT}, and link that task with --relate`)

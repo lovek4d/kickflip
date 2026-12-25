@@ -24,8 +24,10 @@ const NO_SOURCE = 'this board has no ticket source, so its tasks get no tickets;
 // source has no tickets, so its cards stay tasks (docs/adr/2026-11-09-1500-a-task-is-a-card-with-no-ticket-keyed-t-n.md).
 // The one way a ticket is made or linked (board/ticket-paths.test.mjs). A ticket is one open task's on its board, so
 // linking one another open task holds is refused. A made ticket is part of the one it stands in for: the ticket it
-// replaces, which another open task holds (changeItem's --new-ticket), or a split's Parent's.
+// replaces, which another open task holds (changeItem's --new-ticket), or a split's Parent's. An onboarding task gets none
+// ([Onboarding tasks never get a ticket or reach one](../docs/adr/2026-12-25-0847-onboarding-tasks-never-get-a-ticket-or-reach-one.md)).
 export async function assignTicket(site, itemFile, item, ticket, options, source, body) {
+  if (item.onboarding) fail('an onboarding task stays on the board alone, so it gets no ticket');
   const tickets = (await boardSource(site)) || fail(NO_SOURCE);
   try {
     body ??= ticket === undefined && item.plan ? await fs.readFile(await planPath(source.dir, item.plan), 'utf8') : item.notes || '';

@@ -33,6 +33,7 @@ import { dropCard } from './drop-card.mjs';
 import { editItem, editOwner } from './edit-item.mjs';
 import { boardSource,appendThreadLine, readThreadLog, threadFile, readOwner, parseKey, loadItemFile, loadItem, readAgents, replyFilesOf, appendStatus, appendMessage, messageText, askLinksFile, readAskLinks, editAskLinks, unlinkAsk, cardName, askCardOf, askTaskOf, checkAsk, placeIn, leftTodo, depKey, askWordsOf, refuseUnplaced, linkedWith, linksOf, postLinkLines, ticketWrite, setItem, blockLines, refuseCites, tagItem, liveTagsNamed } from './cards.mjs';
 import { copyUpload } from './uploads.mjs';
+import { takeFromParent } from './apply-change.mjs';
 import { sureRead } from '../shared/sure-read.mjs';
 import { skillEntry } from './skills.mjs';
 import { handedSlackThreads, slackThreadId } from './slack-handed.mjs';
@@ -171,14 +172,11 @@ export const fileAsk = (site, eventId, pending, options) => ticketWrite(site, as
   return key;
 });
 
-// The links an ask carries, set on its card as it is made: its Parent, with a split's gates, its Related to and its
+// The links an ask carries, set on its card as it is made: its Parent, its Related to and its
 // deps, a dep in the card's own item file by its id alone.
 async function askLinks(site, item, slug, links = {}) {
   if (links.parent) item.parent = links.parent;
-  if (links.via === 'split') {
-    const { gates } = (await loadItem(site, links.parent)).item;
-    if (gates) item.gates = { ...gates };
-  }
+  if (links.via === 'split') takeFromParent(item, (await loadItem(site, links.parent)).item);
   if (links.related?.length) item.related = links.related;
   if (links.deps?.length) setDeps(item, slug, { list: links.deps.map((k) => (parseKey(k).file === slug ? parseKey(k).id : k)), ended: {} });
 }

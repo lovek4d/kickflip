@@ -64,7 +64,7 @@ function refuseMovedOn(key, item, read, { phase, start, nothingLanded, mergeRead
  * lock and waits on nothing but the board's own files, so it can run inside the edit of the item file. changeItem runs
  * it on a copy first, so what it refuses is refused before a ticket is made, and then on the entry as the file holds it.
  * facts are what changeItem read before: read, the entry then, and shown, the card as drawn from it; dir, its item
- * file's folder; repo; parent, blockers ({list, ended}), gates (its Parent's, for a split) and the keys of related,
+ * file's folder; repo; parent, blockers ({list, ended}), splitParent (the Parent's item, for a split) and the keys of related,
  * relating and unrelating, each checked; tickets, the board's source; and, for the edit, made, the ticket linked or made
  * ({ticket, created}), and shared, whether another open task carries its ticket.
  * @param {string} site
@@ -74,7 +74,7 @@ function refuseMovedOn(key, item, read, { phase, start, nothingLanded, mergeRead
  * @param {any} facts
  * @returns {Promise<any>} what the lines and moves after the save need
  */
-export async function applyChange(site, key, item, changes, { read, shown, dir, repo, parent, blockers, gates, related, relating, unrelating, tickets, made, shared }) {
+export async function applyChange(site, key, item, changes, { read, shown, dir, repo, parent, blockers, splitParent, related, relating, unrelating, tickets, made, shared }) {
   const { risk, newTicket, done, split, merged, landed, start, pulled, nothingLanded, next, clearNext, pr, unpr, pushed, base, mergeReady, ghSince, ask, blockedUntil, blockReason, splitOfParent, built, title, size, model, force, said, fromAsk, closing, ownerStep, ownerDone, ownerClosed, spec, finishAsk, triaged, release, hold } = changes;
   const { file } = parseKey(key);
   // The lane and whether it finished, as drawn, or as stored once that changed.
@@ -125,7 +125,10 @@ export async function applyChange(site, key, item, changes, { read, shown, dir, 
   }
   if (blockReason === '' || (!item.deps?.length && !item.blocked_until)) delete item.block_reason;
   if (parent) item.parent = parent; else if (parent === null) delete item.parent;
-  if (splitOfParent) copyGates(item, gates);
+  if (splitOfParent) {
+    item.split = true;
+    takeFromParent(item, splitParent);
+  }
   if (related) setRelated(item, related);
   if (relating) setRelated(item, [...new Set([...(item.related || []).map((r) => depKey(file, r)), ...relating])]);
   if (unrelating) setRelated(item, (item.related || []).filter((r) => !unrelating.includes(depKey(file, r))));
@@ -274,7 +277,8 @@ export function setRelated(item, list) {
   if (list.length) item.related = list; else delete item.related;
 }
 // docs/adr/2026-11-11-1700-a-cards-gates-are-facts-it-keeps.md: a split child keeps the answers its Parent's grill got.
-export function copyGates(item, gates) {
-  item.split = true;
-  if (gates) item.gates = { ...gates };
+// An onboarding task's part is onboarding too, so it stays on the board.
+export function takeFromParent(item, parent) {
+  if (parent.gates) item.gates = { ...parent.gates };
+  if (parent.onboarding) item.onboarding = parent.onboarding;
 }
