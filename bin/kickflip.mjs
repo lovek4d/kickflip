@@ -30,7 +30,7 @@
 //               [--dir <path>] [--cmd '<json array>'] [--port <n>]
 //               [--filter <regex>] [--template board [--items <waves|file>]] [--force]
 //               [--icon <key>] [--color <css hex>] [--repo <dir>]
-//               a site with an owning session: events, the watcher, Needs you. --watch is optional with --session;
+//               a site with an owning session: events, the watcher, a badge. --watch is optional with --session;
 //               with files it watches those (relative to the dir) in place of data/events.jsonl
 //               --template board runs the shared board (../board/server.mjs) from the site dir,
 //               writing its board.json; --items is "waves" (default) or an item file, made with no

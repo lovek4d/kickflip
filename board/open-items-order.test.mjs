@@ -8,7 +8,7 @@ const question = { id: 'q1', topic: 'item:w/A1', question: 'Which?', options: [{
 const built = (item) => buildBoard({ now: Date.parse(at(59)), owner: { items: [question] }, events: [], threads: {}, working: {}, prs: {},
   files: [{ slug: 'w', agents: {}, itemFile: { internal: true, items: [{ id: 'A1', title: 'One', created: at(0), phase: 'discussing', lane: 'todo', ...item }] } }] }).items.find((i) => i.key === 'w/A1');
 
-test('open questions alone are open items, and each action a card owes shows ahead of them', () => {
+test('open questions alone are the action of a card, and each action it owes shows ahead of them', () => {
   const alone = built({});
   assert.deepEqual([alone.action.kind, alone.action.label, alone.questions.open], ['questions', 'Review question', 1]);
   const owed = [
@@ -20,7 +20,7 @@ test('open questions alone are open items, and each action a card owes shows ahe
   }
   const stalled = built({ stalled: { reason: 'stuck', at: at(2) } });
   assert.equal(stalled.action.kind, 'stalled');
-  assert.equal(stalled.questions.open, 1, 'open items still counted');
+  assert.equal(stalled.questions.open, 1, 'open questions still counted');
 });
 
 test('a held Done yields to open questions asked before it and returns once they settle', () => {

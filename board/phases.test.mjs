@@ -190,16 +190,16 @@ test('a blocked ready card shows ready, then its block; a grilling card shows it
   assert.doesNotMatch(grilling, /phase-bars/);
 });
 
-test("questions and a pick read their open items on the card's footer row, every other owner action Action needed", async () => {
+test("questions and a pick read their open questions on the card's footer row, every other owner action Action needed", async () => {
   const actionOf = (kind) => card({ lane: 'todo', phase: 'grilling', questions: { open: 1, first: 'q1' }, action: { kind, url: '#x', label: 'Answer' } }).match(/<a class="(card-action[^"]*)"[^>]*>([^<]+)<\/a>/).slice(1);
-  for (const kind of ['questions', 'pick']) assert.deepEqual(actionOf(kind), ['card-action card-open-items', '1 open item'], kind);
-  // An owed action keeps Action needed, and the open questions beside it keep their open items.
-  assert.deepEqual(actionOf('implement'), ['card-action card-open-items', '1 open item']);
+  for (const kind of ['questions', 'pick']) assert.deepEqual(actionOf(kind), ['card-action card-open-items', '1 open question'], kind);
+  // An owed action keeps Action needed, and the open questions beside it keep their open questions.
+  assert.deepEqual(actionOf('implement'), ['card-action card-open-items', '1 open question']);
   const owed = card({ lane: 'todo', phase: 'grilling', questions: { open: 1, first: 'q1' }, action: { kind: 'implement', url: '#x', label: 'Answer' } });
   assert.match(owed, /<a class="card-action" [^>]*>Action needed<\/a>/);
 });
 
-test('new messages and open items read bold blue in every lane; Action needed is the only orange', async () => {
+test('new messages and open questions read bold blue in every lane; Action needed is the only orange', async () => {
   assert.match(css, /\.card-alert \{ font-weight: 600; \}/);
   assert.match(css, /\.card-alert \.card-action \{ color: var\(--color-notice\); \}/);
   assert.match(css, /\.card-alert \.card-action\.card-open-items \{ color: var\(--color-info\); \}/);

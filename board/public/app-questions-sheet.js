@@ -510,7 +510,7 @@ BoardView.part((B) => {
     fetchResolved: (topic) => globalThis.BoardUI.resolvedQuestions(B.site, topic),
     on: B.on, atUnmount: B.atUnmount, alive: B.alive, store: B.store, changed: (m, sent) => B.answerChanged(m, sent), siteRoot: B.site.root,
   });
-  // A card's Open Items button or a thread's questions line opens it from its first question; a question the board
+  // A card's Open questions button or a thread's questions line opens it from its first question; a question the board
   // download left out as resolved still names its topic (topicOf). They are buttons, not links, so the router never sees
   // them and the page and its history stay as they were.
   B.on(B.root, 'click', (ev) => {

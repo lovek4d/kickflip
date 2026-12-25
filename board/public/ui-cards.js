@@ -137,26 +137,27 @@
     });
     return [...mine, ...others].join('');
   }
+  const openQuestionsWords = (n) => `${n} open question${n === 1 ? '' : 's'}`;
   // docs/adr/2026-10-29-1639-the-lane-follows-who-acts-next.md
-  // The card's action as the time line's link to what the owner acts on, which the Next line names: blue "N open items"
+  // The card's action as the time line's link to what the owner acts on, which the Next line names: blue "N open questions"
   // for questions or a pick, which counts as one, else orange Action needed, a tap that blocks the workflow
   // (docs/adr/2026-11-03-0301-build-on-a-blocked-card-queues-it.md,
-  // docs/adr/2026-12-05-1414-questions-alone-read-open-items-not-action-needed.md).
+  // docs/adr/2026-12-05-1414-questions-alone-read-open-items-not-action-needed.md,
+  // docs/adr/2026-12-25-0820-a-tasks-questions-are-called-open-questions.md).
   function actionWords(it, links = {}) {
     if (!it.action) return '';
     const external = [ACTION_KIND.ready, ACTION_KIND.respond].includes(it.action.kind) ? Object.entries(EXTERNAL).map(([k, v]) => ` ${k}="${esc(v)}"`).join('') : '';
     const open = !needsAction(it);
     const count = it.action.kind === ACTION_KIND.pick ? 1 : it.questions?.open;
-    const word = open ? `${count} open item${count === 1 ? '' : 's'}` : 'Action needed';
+    const word = open ? openQuestionsWords(count) : 'Action needed';
     const label = refWords(it.action.label, links);
     return `<a class="card-action${open ? ' card-open-items' : ''}" href="${esc(it.action.url)}" title="${esc(label)}" aria-label="${esc(`${word}: ${label}`)}"${external}>${word}</a>`;
   }
-  // The card's open questions beside an owed action: the blue open items link to the first question, which the owed
+  // The card's open questions beside an owed action: the blue count links to the first question, which the owed
   // action's Action needed no longer replaces (docs/adr/2026-11-12-0630-action-needed-and-new-messages-get-their-own-row.md).
   function besideOpenWords(it) {
     if (!needsAction(it) || !it.questions || it.questions.state === 'resolved' || !(it.questions.open > 0)) return '';
-    const n = it.questions.open;
-    const word = `${n} open item${n === 1 ? '' : 's'}`;
+    const word = openQuestionsWords(it.questions.open);
     const label = it.questions.words;
     return `<a class="card-action card-open-items" href="${esc(`questions.html#${it.questions.first}`)}" title="${esc(label)}" aria-label="${esc(`${word}: ${label}`)}">${word}</a>`;
   }
@@ -312,7 +313,7 @@
   // A card's last two rows. The footer: when it came into its lane (domain.mjs laneSince), its phase word (phaseWord),
   // the server's footer words (footerWord), then an In Progress card's phase bars
   // (docs/adr/2026-11-03-1519-a-building-cards-phase-bars-end-its-time-row.md). The row under it, drawn only when it has
-  // something, in bold: Action needed in orange or the open items in blue, then the unread messages in blue, new
+  // something, in bold: Action needed in orange or the open questions in blue, then the unread messages in blue, new
   // questions counting as one (app-cards.js takes the count away when the card opens), then stalled in red, rightmost
   // (docs/adr/2026-11-06-1252-stale-is-automatic-stalled-is-the-orchestrators-flag.md,
   // docs/adr/2026-11-04-0247-a-builder-asks-the-orchestrator-mid-build.md,
@@ -326,7 +327,7 @@
     const iso = it.laneSince;
     const footer = [iso && `<time datetime="${esc(iso)}">${esc(cardTime(iso))}</time>`, phaseWord(it, links), ...(it.footer || []).map((e) => footerWord(e, links)), bars].filter(Boolean);
     const news = newWords(unread, 'message');
-    // An owed action's Action needed drops to a line of its own under open items or new messages, else leads the row.
+    // An owed action's Action needed drops to a line of its own under open questions or new messages, else leads the row.
     const asks = ASKING.has(it.action?.kind);
     const open = asks ? actionWords(it, links) : besideOpenWords(it);
     const owed = it.action && !asks ? actionWords(it, links) : '';

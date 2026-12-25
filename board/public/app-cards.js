@@ -368,8 +368,8 @@ BoardView.part((B) => {
   // The board download leaves resolved questions out, so a card with only those names its topic.
   const onlyResolved = (it) => !it.questions.open && !it.questions.answered && !it.questions.replied;
   const questionsButton = (it) => {
-    if (!it.questions) return it.lane === 'todo' && it.kind === 'work' ? '<button type="button" class="button" disabled title="No questions yet">Open Items</button>' : '';
-    return `<button type="button" class="button${it.questions.open > 0 ? ' resolves' : ''}" data-questions="${esc(onlyResolved(it) ? it.questions.topic : it.questions.first)}">Open Items</button>`;
+    if (!it.questions) return it.lane === 'todo' && it.kind === 'work' ? '<button type="button" class="button" disabled title="No questions yet">Open questions</button>' : '';
+    return `<button type="button" class="button${it.questions.open > 0 ? ' resolves' : ''}" data-questions="${esc(onlyResolved(it) ? it.questions.topic : it.questions.first)}">Open questions</button>`;
   };
 
   // Its open questions asked since this browser last opened it are one more unread message: the thread's "N new

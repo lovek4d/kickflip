@@ -487,7 +487,7 @@ export const stateOf = (item) => ({ phase: item.phase || 'new', lane: item.lane 
 // auto-merge is off, and always on a verified branch held for it), or, ahead of all of them, stalled (a card the
 // orchestrator stalled, cleared by a message in its thread), then script (an offered script waiting on the owner's Run
 // or Decline in its thread). respond, a recommended reply waiting on the owner's answer at its source, comes after
-// every other owner action and before open items, so the card's own taps stay first. A blocked card has actions like any
+// every other owner action and before questions, so the card's own taps stay first. A blocked card has actions like any
 // other (docs/adr/2026-11-05-0500-held-only-stops-the-automatic-pull.md).
 function actionOf(it, questionById, autoMerge) {
   const thread = `#selectedCard=${encodeURIComponent(it.key)}`;

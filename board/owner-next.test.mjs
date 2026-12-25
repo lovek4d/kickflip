@@ -1,7 +1,7 @@
 // docs/adr/2026-12-05-0249-the-footer-reads-action-needed-and-next-names-whats-yours.md,
 // docs/adr/2026-12-05-1414-questions-alone-read-open-items-not-action-needed.md
 // A card's face through the board's build and the page's card markup: the footer's second row reads Action needed for a
-// tap that blocks the workflow, which only the Next line under the title names, and N open items for questions or a pick.
+// tap that blocks the workflow, which only the Next line under the title names, and N open questions for questions or a pick.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -42,11 +42,11 @@ test('a card waiting only on reviewers keeps its time alone, with no row under i
   assert.deepEqual(look(), ['', null, 'Next: Waiting for PR reviewers']);
 });
 
-test('open questions and a pick read their open items in the footer and what to review in Next, with no Action needed', () => {
-  assert.deepEqual(look({ questions: QUESTIONS }), ['', '2 open items', 'Next: Review 2 questions']);
-  assert.deepEqual(look({ questions: QUESTIONS.slice(1) }), ['', '1 open item', 'Next: Review question']);
-  assert.deepEqual(look({ pr: null, questions: [{ ...QUESTIONS[0], url: 'prototype-x.html?q=q1' }] }), ['new', '1 open item', 'Next: Review prototype']);
-  assert.match(face(built({ questions: QUESTIONS })).html, /<a class="card-action card-open-items" href="questions\.html#q1" title="Review 2 questions" aria-label="2 open items: Review 2 questions">/);
+test('open questions and a pick read their open questions in the footer and what to review in Next, with no Action needed', () => {
+  assert.deepEqual(look({ questions: QUESTIONS }), ['', '2 open questions', 'Next: Review 2 questions']);
+  assert.deepEqual(look({ questions: QUESTIONS.slice(1) }), ['', '1 open question', 'Next: Review question']);
+  assert.deepEqual(look({ pr: null, questions: [{ ...QUESTIONS[0], url: 'prototype-x.html?q=q1' }] }), ['new', '1 open question', 'Next: Review prototype']);
+  assert.match(face(built({ questions: QUESTIONS })).html, /<a class="card-action card-open-items" href="questions\.html#q1" title="Review 2 questions" aria-label="2 open questions: Review 2 questions">/);
 });
 
 test('a waiting script reads Review script in Next, a Done card’s too, which keeps it when slimmed', () => {
@@ -71,8 +71,8 @@ test("the owner's Done reads Done in Next, and an owner step its own words", () 
 
 test('several things of the owner’s are each named, in order', () => {
   // Next reads the order the card's action does: an owed script or Merge goes ahead of the open questions.
-  assert.deepEqual(look({ pr: APPROVED, questions: QUESTIONS }), ['', '2 open items', 'Next: Merge, Review 2 questions']);
-  assert.deepEqual(look({ pr: APPROVED, questions: QUESTIONS, thread: [SCRIPT] }), ['', '2 open items', 'Next: Review script, Merge, Review 2 questions']);
+  assert.deepEqual(look({ pr: APPROVED, questions: QUESTIONS }), ['', '2 open questions', 'Next: Merge, Review 2 questions']);
+  assert.deepEqual(look({ pr: APPROVED, questions: QUESTIONS, thread: [SCRIPT] }), ['', '2 open questions', 'Next: Review script, Merge, Review 2 questions']);
   assert.deepEqual(look({ pr: APPROVED, thread: [SCRIPT] }), ['', 'Action needed', 'Next: Review script, Merge']);
 });
 
@@ -89,14 +89,14 @@ test("Next's first thing is the card's action: an owed Done leads open questions
   assert.deepEqual([script.action.kind, script.ownerNext], ['script', 'Review script']);
 });
 
-test('Action needed drops to its own line under open items and new messages, and leads the single row without them', () => {
+test('Action needed drops to its own line under open questions and new messages, and leads the single row without them', () => {
   const rows = (opts, unread = 0) => alertRows(ui.workLines(built(opts), { unread }));
   assert.deepEqual(rows({ pr: APPROVED }), ['Action needed']);
-  assert.deepEqual(rows({ questions: QUESTIONS }), ['2 open items']);
-  assert.deepEqual(rows({ pr: APPROVED, questions: QUESTIONS }), ['2 open items', 'Action needed']);
+  assert.deepEqual(rows({ questions: QUESTIONS }), ['2 open questions']);
+  assert.deepEqual(rows({ pr: APPROVED, questions: QUESTIONS }), ['2 open questions', 'Action needed']);
   assert.deepEqual(rows({ pr: APPROVED }, 2), ['2 new messages', 'Action needed']);
-  assert.deepEqual(rows({ pr: APPROVED, questions: QUESTIONS }, 1), ['2 open items · 1 new message', 'Action needed']);
-  assert.match(ui.workLines(built({ pr: APPROVED, questions: QUESTIONS })), /<a class="card-action card-open-items" href="questions\.html#q1" title="Review 2 questions"[^>]*>2 open items<\/a><\/div><div class="line6 sub card-alert"><a class="card-action" /);
+  assert.deepEqual(rows({ pr: APPROVED, questions: QUESTIONS }, 1), ['2 open questions · 1 new message', 'Action needed']);
+  assert.match(ui.workLines(built({ pr: APPROVED, questions: QUESTIONS })), /<a class="card-action card-open-items" href="questions\.html#q1" title="Review 2 questions"[^>]*>2 open questions<\/a><\/div><div class="line6 sub card-alert"><a class="card-action" /);
 });
 
 test('a draft card keeps its word on the first line, and a review ten days old has none', () => {
@@ -116,8 +116,8 @@ test('answers sent from the page clear the footer row and the count at once', ()
   assert.deepEqual([face(drawn).alert, face(drawn).next === 'Next: Review 2 questions'], [null, false]);
 });
 
-// The Show row's boxes and Needs you's kind read the same action the footer does.
-test('the filter and Needs you agree with the footer: a Question for questions alone, Action needed once a script waits too', () => {
+// The Show row's boxes and the hub's needs kind read the same action the footer does.
+test('the filter and the needs agree with the footer: a Question for questions alone, Action needed once a script waits too', () => {
   const read = (opts) => {
     const board = build(opts);
     const it = board.items.find((i) => i.key === 'w/A1');
@@ -129,5 +129,5 @@ test('the filter and Needs you agree with the footer: a Question for questions a
 
 test('a change in what the Next line names counts as the card’s update', () => {
   const one = built({ questions: QUESTIONS });
-  assert.notEqual(ui.updateSign(one), ui.updateSign({ ...one, ownerNext: '1 open item' }));
+  assert.notEqual(ui.updateSign(one), ui.updateSign({ ...one, ownerNext: '1 open question' }));
 });
