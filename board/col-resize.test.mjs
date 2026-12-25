@@ -85,7 +85,7 @@ test('the CSS reads the widths from the variables, desktop only', () => {
 test('both handles are in the markup and the page loads the helper', () => {
   assert.match(read('app.html'), /class="col-handle"[^>]*data-col="sidebar"/);
   assert.match(read('app.html'), /col-resize\.js/);
-  assert.match(read('app.js'), /class="col-handle"[^>]*data-col="pane"/);
+  assert.match(read('app-markup.js'), /class="col-handle"[^>]*data-col="pane"/);
 });
 
 // docs/adr/2026-12-02-0615-a-drag-past-a-columns-minimum-collapses-it.md

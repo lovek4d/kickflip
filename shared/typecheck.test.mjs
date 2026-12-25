@@ -103,7 +103,7 @@ const CEILINGS = {
   'board/public/app-snapshot.js': 2,
   'board/public/app-threads.js': 47,
   'board/public/app-waits.js': 5,
-  'board/public/app.js': 30,
+  'board/public/app.js': 25,
   'board/public/attach.js': 17,
   'board/public/col-resize.js': 4,
   'board/public/dialogs.js': 32,
