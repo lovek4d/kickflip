@@ -9,6 +9,8 @@ An agent on a card is a **planner** or an **implementer**. Planners are the gril
 
 This amends [colour says who's waiting](2026-11-01-1817-colour-says-whos-waiting.md), whose orange covered every builder line, and [a new card is ready, grilling or prototyping, and reads ready in green when it is](2026-11-03-0516-a-new-card-is-ready-grilling-or-prototyping.md)'s rule that a running grill or prototype agent keeps the board from being idle.
 
+Amended by [every agent is a row in one table, and one command stops any of them](2026-12-25-0045-every-agent-is-a-row-in-one-table-and-one-command-stops-any-of-them.md): each kind is a row of `AGENT_KINDS` in `board/agent-kinds.mjs`, and planning is a field of it.
+
 The owner (#109's thread, 2026-11-03): "now it appears this item is in to do with builder going on for the prototype and causing a building status in to-do … maybe instead those build statuses for prototype agents come in as human blue. Same thing in the thread, they get blue updates instead of orange updates to signify that we're not really building any output code yet." Settled in the grill: "Maybe call this a planning agent. So implementers and planners."
 
 Considered:

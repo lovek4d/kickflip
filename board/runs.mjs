@@ -7,8 +7,8 @@
 // The interface:
 // - start(site, key, kind, io): opens a run's record and launches it (a build, a grill or prototype, a visual or
 //   reader, a helper).
-// - stop(site, key, {kill}): with kill, the orchestrator's builder stop of the card's board-launched run; without, the
-//   close of an agent's own record (the SubagentStop hook, a closed board).
+// - stop(site, key, flags): the close of an agent's own record (the SubagentStop hook, a closed board). The
+//   orchestrator's stop of a run is stop.mjs stopAgent.
 // - finish(site, key, flags): builder done's close of a helper, planner or builder record that hands back no card.
 // - alive(site): the snapshot's {<key>: true | false | 'held'} of each run's process.
 // - launchState(site, {home, hold, grace}): the run-state files' part of the launches due (domain.mjs launchesDue), as
@@ -44,11 +44,11 @@ import path from 'node:path';
 import { editJSON, itemSources, namesIn, readEvents, readJSON } from './files.mjs';
 import { buildNow, fileOf, FIXES, LANDERS, queuedPlanners, queuePlanner, readLanders, REBASES, saveRun, TRACKED, trackLaunch } from './run-files.mjs';
 import { editItem, editRecord } from './edit-item.mjs';
-import { agentMayRun, hasBuilder, landByBuilder, launchBuilder, launchedAgents, launchLives, pidAlive, releaseLaunch, rerunBrief, resumeBrief, resumeBuilder, sessionIdOf } from './headless.mjs';
+import { agentMayRun, hasBuilder, landByBuilder, launchRun, launchedAgents, launchLives, pidAlive, releaseLaunch, rerunBrief, resumeBrief, resumeBuilder, sessionIdOf } from './headless.mjs';
 import { modelName } from './agent-names.mjs';
 import { builderAsks } from './builder-asks.mjs';
 import { blockWordsOf, BUILD_REFUSED, bumpIn, LANDER, LANES, MOVE, owesNext, PAUSE_CLEARS, PHASES, launchesDue, reviveSets, reviveStep } from './domain.mjs';
-import { beside, BRIEF_KINDS, PLANNER_PHASE, builds, byLatestRun, HELPER, kindNow, LANDER_AGENT, ownsBuild, plans, READER, SKILL, VISUAL } from './agent-kinds.mjs';
+import { beside, BRIEF_KINDS, PLANNER_PHASE, builds, buildsCard, byLatestRun, HELPER, kindNow, LANDER_AGENT, ownsBuild, plans, READER, REBASE_LABEL, SKILL, VISUAL } from './agent-kinds.mjs';
 import { closeGonePlanners, restoreHeldBeside, stopPlanner } from './planner-runs.mjs';
 import { goesBeside, launchBeside, launchBriefs, launchHelper, launchPlanner, launchQueuedPlanners, launchUnlaunched } from './agent-launches.mjs';
 import { attemptLaunch, leaveDue } from './launch-attempt.mjs';
@@ -202,7 +202,7 @@ function launchBuild(site, run, io, pass) {
   const { key } = run;
   const track = ({ kind, model }, { pid, log }) => trackLaunch(site, key, { kind, model, relaunched: false, pid, log });
   return attemptLaunch(site, {
-    launch: (started, claim) => launchBuilder(site, started, { launch: io.launch, claim }),
+    launch: (started, claim) => launchRun(site, started, { launch: io.launch, claim }),
     up: (launched, started) => track(started, launched),
     due: async (why, started) => {
       if (!started) return;
@@ -271,19 +271,15 @@ async function resumeHeld(site, key, io) {
 
 const ARGS_CAP = 120;
 export const pidLines = (stopped) => stopped.map((p) => `stopped ${p.pid} ${p.args.length > ARGS_CAP ? `${p.args.slice(0, ARGS_CAP - 1)}…` : p.args}`);
+/** @param {{ps?: any}} runner */
 export const startsBy = ({ ps }) => (pids) => processStarts(pids, { ps });
 
-// The card's board-launched runs that aren't planners, whose processes launchBuilder started.
-export const launchedBuilds = async (site, key, runner = {}) => launchedAgents((await openRuns(site, key)).filter((r) => !plans(r)), { starts: startsBy(runner) });
+// The card's own builds (agent-kinds.mjs buildsCard) that launchRun started and whose process still runs.
+export const launchedBuilds = async (site, key, runner = {}) => launchedAgents((await openRuns(site, key)).filter(buildsCard), { starts: startsBy(runner) });
 
-// Stops a run on the card.
-// - kill: the orchestrator's `builder stop` (stop.mjs stopBuild; flags {ps, grace}). → {lines}
-// - otherwise: closes the agent's record (closeRecord: flags {dir, agent, startId, note, next,
-//   requireNext}), for the SubagentStop hook and a closed board. → the record's file
-export async function stop(site, key, { kill = false, ...flags } = {}) {
-  if (!kill) return closeRecord(site, key, flags);
-  return (await import('./stop.mjs')).stopBuild(site, key, flags);
-}
+// Closes the agent's record (closeRecord: flags {dir, agent, startId, note, next, requireNext}), for the SubagentStop hook
+// and a closed board. → the record's file
+export const stop = (site, key, flags = {}) => closeRecord(site, key, flags);
 
 // A closed board's open records each stop, with a note that its work is kept. → the records it stopped
 // (openBoardBuilders)
@@ -660,7 +656,7 @@ async function reviveHeadless(site, built, io) {
           reason: was.pid === null ? 'Its launch was held by a pause or a busy host, which has lifted, or refused its claim.' : 'Its builder exited with its record open, for the first time.' },
         retries: { of: (await readRecord(await builderFile(site, key)))?.started },
         open: () => card,
-        launch: () => launchBuilder(site, card, { launch: io.launch }),
+        launch: () => launchRun(site, card, { launch: io.launch }),
         up: ({ pid, log }) => { now = { pid, log }; },
         says: () => (was.pid === null ? 'launched' : 'relaunched'),
         due: async (why, _card, _pid, e) => { now = why === 'claimed' ? await liveSpawn(site, key) : why === 'failed' ? { pid: null, failed: launchFailure(e, was.failed) } : null; },
@@ -1009,8 +1005,6 @@ export async function startRebase(site, key, { pr, conflict, base }, worktree) {
     throw e;
   }
 }
-// The label a rebase run's builder record carries.
-export const REBASE_LABEL = 'Rebase';
 const endRebaseRun = (site, key) => editItem(site, key, (item) => { delete item.rebase_run; });
 // docs/adr/2026-11-19-1500-red-ci-on-a-cards-pr-launches-its-builder.md
 // The board server's fix run on a card whose open PR has red CI (due, of ci-fix.mjs fixesDue): the card's main builder
@@ -1120,7 +1114,7 @@ export async function abandonPlanner(site, key, [kind, inputs], agent = 'main') 
 }
 
 // docs/adr/2026-11-05-0128-one-adapter-launches-claude-or-codex.md
-// The session of the agent just launched on a card (headless.mjs launchBuilder), on its builder
+// The session of the agent just launched on a card (headless.mjs launchRun), on its builder
 // record, the main one unless agent names another, as session {id, pid, log: the log file's name, at}. The agent's own builder start keeps it (launchedSession).
 export async function recordSession(site, key, id, pid, agent = 'main', log = null) {
   const file = await builderFile(site, key, undefined, agent);
@@ -1243,7 +1237,7 @@ export async function isPlanner(site, key, agent = 'main') {
 // that mark. Those records keep the pick's kind and model and the worktree the start made, which the launch's brief
 // names. A session's dispatch ('session') is left alone: the session launches that agent itself
 // (docs/adr/2026-11-14-0730-a-board-server-holds-its-port-before-it-launches-anything.md).
-// → [{key, kind, model}], launchBuilder's card for each.
+// → [{key, kind, model}], launchRun's card for each.
 export async function cutOffBuilds(site) {
   const out = [];
   const open = await openKeys(site);
@@ -1503,7 +1497,7 @@ export async function takeHoldStopped(site, key) {
   });
 }
 
-// Closes an agent's builder record (stop without kill, finish and agent wait reach it from outside). The
+// Closes an agent's builder record (stop, finish, agent stop and agent wait reach it from outside). The
 // record stays, marked done, so the item's thread can show when the agent finished (domain.mjs threadOf).
 // startId leaves a record alone unless that start opened it (startBuilder start_id), so a caller closing an
 // agent's own record never closes one a later agent restarted on the same item. next sets the item's Next. requireNext,
@@ -1511,12 +1505,13 @@ export async function takeHoldStopped(site, key) {
 // (docs/adr/2026-11-03-0237-an-in-progress-card-always-has-a-builder-line-or-a-next.md); the SubagentStop hook and a board's
 // close stop records whatever the card is left with.
 /** @param {any} site @param {string} key @param {import('./stored.d.ts').CloseFlags} flags */
-export async function closeRecord(site, key, { dir, agent, startId, note, next, requireNext = false, exited = false }) {
+export async function closeRecord(site, key, { dir, agent, startId, note, next, requireNext = false, exited = false, stopped }) {
   const file = await builderFile(site, key, dir, agent);
   const record = await readRecord(file);
   const closes = (now) => now && !now.done && !(startId && now.start_id !== startId);
   if (!closes(record)) return file;
-  const end = { done: new Date().toISOString(), ...(note ? { note } : {}), ...(exited ? { exited: true } : {}) };
+  const at = new Date().toISOString();
+  const end = { done: at, ...(note ? { note } : {}), ...(exited ? { exited: true } : {}), ...(stopped ? { stopped: { run: stopped, at } } : {}) };
   const { id } = parseKey(key);
   const fileDir = path.dirname(path.dirname(file));
   const records = await Promise.all((await builderFiles(fileDir, id)).map((f) => (f === file ? { ...record, ...end } : readRecord(f))));

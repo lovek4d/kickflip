@@ -32,6 +32,15 @@ async function bellSaid(site, id, f) {
   return belled ? `; its bell is on: if this leaves it to the owner or done, write their notification with item summary ${key} --text "<what they need to do, then what happened since the last one>"` : '';
 }
 
+// The orchestrator's message on the task named by id, posted, answers what a stop gave back there (stopped-brief.mjs); one
+// with --keep says it is still at work on it. → posted, with a line for each request that ended
+async function answered(site, id, f, posted) {
+  const key = f.keep || !site || id.startsWith('ask:') ? null : await taskOf(site, id);
+  if (!key?.includes('/')) return posted;
+  const ended = await (await import('./stopped-brief.mjs')).answerGivenBack(site, key);
+  return ended.length ? { ...posted, lines: [...(posted?.lines ?? []), ...ended] } : posted;
+}
+
 const QUESTIONS = { value: '<json>', more: 'Checked first, then the message is posted and the questions asked after it, so the thread reads message then questions.' };
 
 /** @type {Record<string, import('./command-record.mjs').Command>} */
@@ -119,7 +128,7 @@ export const THREAD_COMMANDS = {
         if (mark) await (await import('./reply-mark.mjs')).markAfterReply(site, mark);
         return written;
       };
-      return withSummary(site, id, f, refs, () => withQuestions(site, f, questionsWithRefs(asked, refs), post, id.includes('/') ? id : undefined));
+      return answered(site, id, f, await withSummary(site, id, f, refs, () => withQuestions(site, f, questionsWithRefs(asked, refs), post, id.includes('/') ? id : undefined)));
     },
   },
   thread: {
@@ -157,7 +166,8 @@ export const THREAD_COMMANDS = {
         await store.refuseUnborn(site, f.text);
         refs = refsWith(f, [f.text, f.summary, ...questionWords(asked)]);
       } else if (f.ref !== undefined || f.summary !== undefined) throw new UsageError(`${f.ref !== undefined ? '--ref' : '--summary'} goes with your own words; a comment brought in with --via stays as its author wrote it`);
-      return withSummary(site, key, f, refs, () => withQuestions(site, f, questionsWithRefs(asked, refs), () => store.appendMessage(site, key, { ...f, refs })));
+      const posted = await withSummary(site, key, f, refs, () => withQuestions(site, f, questionsWithRefs(asked, refs), () => store.appendMessage(site, key, { ...f, refs })));
+      return ownWords(f) && f.via === undefined ? answered(site, key, f, posted) : posted;
     },
   },
   'visual add': {

@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { BoardError } from '../checks.mjs';
-import { SWITCHES, UsageError, commandOf, runCommand } from '../commands.mjs';
+import { SWITCHES, UsageError, commandOf, runCommand, unknownCommand } from '../commands.mjs';
 import { help, linesOf } from './help.mjs';
 import { actorFromEnv, asActor } from '../actor.mjs';
 
@@ -50,7 +50,7 @@ export async function main(argv, options = {}) {
     if (!argv.length || argv[0] === 'help' || asksHelp(argv)) { console.log(help(wordsOf(argv))); return 0; }
     const { flags, rest, after } = parse(argv);
     const name = commandOf(rest);
-    if (!name) throw new UsageError(rest.length ? `unknown command "${rest.slice(0, 2).join(' ')}"` : 'no command given');
+    if (!name) throw rest.length ? unknownCommand(rest.slice(0, 2)) : new UsageError('no command given');
     const { site: routes, ...given } = flags;
     if (routes?.length > 1) throw new UsageError('--site is given twice');
     // docs/adr/2026-12-07-2300-each-thread-line-names-who-acted.md: the command acts as the agent its launch stamped, or

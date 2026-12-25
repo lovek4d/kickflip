@@ -62,6 +62,7 @@ export async function waitHelper(site, key, { name, agent = 'main', timeout = 9,
     for (;;) {
       const helper = await readRecord(helperFile);
       if (helper?.kind !== HELPER) fail(`${key} has no helper named ${name}`);
+      if (helper.done && helper.stopped) return { lines: [`helper ${name} was stopped by the orchestrator, so it is closed with nothing to merge; go on without it`] };
       if (helper.exited) return { lines: exited };
       if (helper.done) {
         const tree = helper.writes && helper.worktree ? [`branch ${helper.worktree.branch} in ${helper.worktree.path}: merge it with agent merge ${key} --name ${name}`] : [];

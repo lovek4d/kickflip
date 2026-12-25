@@ -94,7 +94,7 @@ test('item review refuses a running or resuming build, a handed-back one, one wa
   const review = ['item', 'review', 'w/A1', '--text', 'x'];
   setA1({ lane: 'progress', phase: 'building' });
   build();
-  await refused(review, /A1's Builder still runs: stop it with builder stop, or wait for it to finish/);
+  await refused(review, /A1's Builder still runs: stop it with agent stop, or wait for it to finish/);
   build({ done: ago(3), handed_back: ago(3), rerun: { at: ago(1), from: 'orchestrator', text: 'Again' } });
   await refused(review, /still runs/);
   build({ done: ago(3), handed_back: ago(3), calls: [{ at: ago(4), text: 'Kept it' }] });

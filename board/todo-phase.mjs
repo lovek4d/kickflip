@@ -60,16 +60,27 @@ function leaveNew(item, at) {
 // board server to launch its agent (domain.mjs briefsDue), which takes the entry off the card onto the agent's record
 // (startPlanner, startBeside). An owner's request it answers is {text?, files?, question?, note?, choice?}: a prototype
 // entry keeps each in asks, every one its own round; any other entry keeps the newest as ask. A kind owed again
-// keeps its first time.
+// keeps its first time, and one a stop gave back (stopped-brief.mjs giveBack) is asked for again beside what it was asked,
+// both in asks.
 // (docs/adr/2026-11-14-2300-picked-prototypes-draw-in-parallel-and-their-records-merge-by-topic.md)
 // Each change to a stored card's briefs is an editItem, so two at once both stay.
 export function owe(item, kind, ask = {}, at = new Date().toISOString(), tap = false) {
   const briefs = item.briefs || [];
   const owed = briefs.find((b) => b.kind === kind && !b.brief);
-  const requested = !Object.keys(ask).length ? {} : kind === 'prototype' ? { asks: [...(owed?.asks || []), ask] } : { ask };
+  const keepsAll = kind === 'prototype' || owed?.stopped || owed?.asks;
+  const requested = Object.keys(ask).length ? withAsks(kind, [...(keepsAll ? asksOf(owed) : []), ask]) : {};
   const asked = { ...requested, ...(tap ? { tap } : {}) };
-  item.briefs = owed ? briefs.map((b) => (b === owed ? { ...b, ...asked } : b)) : [...briefs, { kind, at, ...asked }];
+  if (!owed) { item.briefs = [...briefs, { kind, at, ...asked }]; return; }
+  const { stopped, ...kept } = owed;
+  if (requested.asks) delete kept.ask;
+  item.briefs = briefs.map((b) => (b === owed ? { ...kept, ...asked } : b));
 }
+// The requests a briefs entry holds, oldest first.
+/** @param {any} entry @returns {any[]} */
+export const asksOf = (entry) => entry?.asks ?? (entry?.ask ? [entry.ask] : []);
+// asks as an entry of kind holds them.
+/** @param {string} kind @param {any[]} asks @returns {{ask?: any, asks?: any[]}} */
+export const withAsks = (kind, asks) => (!asks.length ? {} : kind === 'prototype' || asks.length > 1 ? { asks } : { ask: asks[0] });
 // Takes the unwritten briefs off item; the written ones stay for their launch. With keepAsked the owner's own requests
 // (tap) stay too (docs/adr/2026-12-02-1430-an-ask-keeps-its-intent-on-every-path.md).
 export function dropOwed(item, { keepAsked = false } = {}) {

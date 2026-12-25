@@ -44,7 +44,7 @@ export async function sendToReview(site, key, why) {
   if (card.lane !== 'progress') fail(`${name} is ${LANES[card.lane]}, not In Progress, so item review has nothing to send`);
   const records = (await Promise.all((await builderFiles(source.dir, parseKey(key).id)).map((f) => readRecord(f)))).filter((r) => r?.started);
   const running = records.find((r) => (r.rerun || !(r.done || r.stopped)) && movesCard(r) && r.kind !== 'install');
-  if (running) fail(`${name}'s ${running.label === LANDER ? LANDER : 'Builder'} still runs: stop it with builder stop, or wait for it to finish`);
+  if (running) fail(`${name}'s ${running.label === LANDER ? LANDER : 'Builder'} still runs: stop it with agent stop, or wait for it to finish`);
   if (hasPR(item) || item.pushed) fail(`${name} has a PR or a pushed branch, which decides when it is In Review; send its builder back with builder resume`);
   if (openLand(item)?.check) fail(`${name}'s build hasn't passed the board's check: wait for it, or send it back with builder resume`);
   if (openLand(item)?.state === 'landing' || landRests(item, records) || waitsToLand(item, records)) fail(`${name}'s verified build waits to land: land it, or send it back with builder resume`);

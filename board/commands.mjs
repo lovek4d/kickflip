@@ -32,14 +32,24 @@ export const declared = () => Object.entries(COMMANDS).filter(([name, command]) 
 
 // The flags that take no value: argv's --<name> alone, an MCP tool's true. argv is read before its command is known, so
 // a name is a switch on every command that takes it or on none. --blocked is one too, though no command takes it, so
-// its refusal (command-flags.mjs flagsOf) names what to pass instead.
+// its refusal (command-flags.mjs flagsOf) names what to pass instead, and --skill, which went with a renamed command
+// (RENAMED), so that its new name is what the call is refused with.
 const namesOf = (isSwitch) => new Set(Object.values(COMMANDS).flatMap(({ flags = {} }) => Object.keys(flags).filter((flag) => (flags[flag].kind === 'switch') === isSwitch)));
-export const SWITCHES = namesOf(true).add('blocked');
+export const SWITCHES = namesOf(true).add('blocked').add('skill');
 const both = [...namesOf(false)].filter((flag) => SWITCHES.has(flag));
 if (both.length) throw new Error(`${both.map((flag) => `--${flag}`).join(', ')} takes a value on one command and none on another`);
 
 // The command a call's leading words name, the longest of up to three.
 export const commandOf = (words) => [3, 2, 1].map((n) => words.slice(0, n).join(' ')).find((key) => routeRecord(COMMANDS, key));
+
+// The commands that were renamed, by their old names, which a session that learned them before still calls.
+/** @type {Record<string, string>} */
+export const RENAMED = { 'builder stop': 'agent stop' };
+// The refusal of words that name no command, which gives a renamed one's new name.
+export const unknownCommand = (words) => {
+  const old = Object.keys(RENAMED).find((name) => `${words.join(' ')} `.startsWith(`${name} `));
+  return new UsageError(old ? `${old} is now ${RENAMED[old]}: ${RENAMED[old]} <file>/<id> stops any agent the board runs on the task` : `unknown command "${words.join(' ')}"`);
+};
 
 // Runs the command name with its positional args and flags ({<name>: [value, …] | true}, as argv's --<name> gives
 // them) on the board at route (none: the waves), or on the board in the folder site, as its own server calls it.
@@ -48,7 +58,7 @@ export const commandOf = (words) => [3, 2, 1].map((n) => words.slice(0, n).join(
 /** @param {string} name @param {string[]} args @param {Record<string, any>} flags @param {{route?: string, site?: string, options?: any}} [on] */
 export async function runCommand(name, args, flags, { route, site: dir, options = {} } = {}) {
   const command = routeRecord(COMMANDS, name);
-  if (!command) throw new UsageError(`unknown command "${name}"`);
+  if (!command) throw unknownCommand([name]);
   const { args: params = [], flags: fields = {}, run, noStore, writes, acts, said } = command;
   const last = params.at(-1);
   if (last?.rest && args.length > params.length) args = [...args.slice(0, params.length - 1), args.slice(params.length - 1).join(' ')];

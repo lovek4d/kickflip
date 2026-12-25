@@ -12,12 +12,12 @@ import { readEvents } from './files.mjs';
 import { SKILL, beside, plans } from './agent-kinds.mjs';
 import { skillBrief } from './skill-brief.mjs';
 import { launchAgent } from './agents.mjs';
-import { launchBuilder } from './headless.mjs';
+import { launchRun } from './headless.mjs';
 import { TOOLS, ROLES } from './mcp-tools.mjs';
 import { listSkills, noteSkills, oweSkill, probeSkills, readSkills, refuseSkill } from './skills.mjs';
 import { describeSkills } from './skill-files.mjs';
 import { ownerKind } from './sign-in-paths.mjs';
-import { closeGonePlanners, startBeside, stopSkill } from './planner-runs.mjs';
+import { closeGonePlanners, startBeside } from './planner-runs.mjs';
 import { board, boardWith, home, site, read, write, lines } from './board-fixture.mjs';
 import { EVENT_KINDS, recordOnly } from '../bin/event-lines.mjs';
 import { startBoard } from '../shared/start-board.mjs';
@@ -200,7 +200,7 @@ test("a skill's prompt opens with /name and the owner's words; the board's words
   let sent;
   const log = path.join(tempDir('log-'), 'skill.log');
   fs.writeFileSync(log, `${INIT}\n`);
-  await launchBuilder(audit(), started, { launch: async (args) => { sent = args; return { pid: process.pid, sessionId: 's1', log }; } });
+  await launchRun(audit(), started, { launch: async (args) => { sent = args; return { pid: process.pid, sessionId: 's1', log }; } });
   assert.equal(sent.prompt, '/grill-me the flow');
   assert.deepEqual([sent.role, sent.run.label, sent.builder, sent.deny], ['skill', '/grill-me', false, ['Edit', 'Write', 'NotebookEdit']]);
   assert.match(path.basename(sent.log), /^skill-A1-/);
@@ -260,15 +260,16 @@ test('a run answers in the thread under its name, and one that ends with no answ
   assert.deepEqual(thread().filter((m) => m.line === 'skill-unanswered').map((m) => m.text), ['/teach ended without an answer', '/triage ended without an answer']);
 });
 
-test('builder stop --skill stops the running skill and leaves a build beside it', async () => {
+test("agent stop stops the running skill and leaves a session's build beside it", async () => {
   const run = await owed('teach');
   write(audit('data', 'agents', 'A1.json'), { kind: 'claude', model: 'opus', started: at(1) });
-  const { lines: said } = await stopSkill(audit(), 'audit/A1', { stop: async (leaders) => leaders.map((pid) => ({ pid, args: 'claude' })) });
-  assert.match(said[0], /\/teach stopped/);
+  const r = await board('agent', 'stop', 'audit/A1', '--site', 'audit');
+  assert.equal(r.code, 0, r.err);
+  assert.match(r.out, /\/teach stopped/);
   assert.ok(record(run.agent).done);
   assert.equal(read(audit('data', 'agents', 'A1.json')).done, undefined);
   assert.equal(thread().at(-1).text, '/teach stopped by orchestrator');
-  assert.match((await board('builder', 'stop', 'audit/A1', '--skill', '--site', 'audit')).err, /no skill running/);
+  assert.match((await board('agent', 'stop', 'audit/A1', '--agent', run.agent, '--site', 'audit')).err, /has no agent .* running/);
   fs.rmSync(audit('data', 'agents', 'A1.json'));
 });
 

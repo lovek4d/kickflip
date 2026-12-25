@@ -20,7 +20,7 @@ import { readBoardRules } from './settings.mjs';
 import { editRecord } from './edit-item.mjs';
 import { markTold, tell } from './run-notes.mjs';
 import { briefFacts, builderFile, readRecord, recordedSession, recordSession } from './runs.mjs';
-import { HELPER, LANDER_AGENT, plans, READER, SKILL, VISUAL } from './agent-kinds.mjs';
+import { AGENT_KINDS, HELPER, kindOf, LANDER_AGENT, REBASE_LABEL, SKILL } from './agent-kinds.mjs';
 import { builderBrief, helperBrief, landerBrief, plannerBrief, readerBrief, rebaseBrief, visualBrief } from './agent-briefs.mjs';
 import { SKILL_DENY, skillBrief, skillPrompt } from './skill-brief.mjs';
 import { noteSkills } from './skills.mjs';
@@ -34,7 +34,7 @@ export { pidAlive, stopAll };
 
 export const BOARD_CLI = fileURLToPath(new URL('./bin/board.mjs', import.meta.url));
 
-// The agents launchBuilder started, of agents each {pid, at} as runs.mjs openRuns reads them, whose process still
+// The agents launchRun started, of agents each {pid, at} as runs.mjs openRuns reads them, whose process still
 // runs. Pids get reused, so a pid counts only while its process started within LAUNCH_WINDOW before the session was
 // recorded; with no answer from ps, none does.
 const LAUNCH_WINDOW = 60_000;
@@ -47,7 +47,7 @@ export function launchedAgents(agents, { starts = processStarts } = {}) {
   });
 }
 
-// Whether the agent launchBuilder started may still run: false only when ps answered and its process isn't listed.
+// Whether the agent launchRun started may still run: false only when ps answered and its process isn't listed.
 // With no answer from ps its liveness is unknown, so it may run (a closing check never reads a busy Mac as a dead agent).
 export function agentMayRun(agent, { starts = processStarts } = {}) {
   return starts([agent.pid]) === null || launchedAgents([agent], { starts }).length > 0;
@@ -60,7 +60,7 @@ export function hasBuilder(runs, { starts = processStarts } = {}) {
   return runs.some((r) => !r.pid || agentMayRun(r, { starts }));
 }
 
-// Stops the agents launchBuilder started (launchedAgents), each with everything it started (shared/process-tree.mjs).
+// Stops the agents launchRun started (launchedAgents), each with everything it started (shared/process-tree.mjs).
 /** @param {{pid: number | null, at: string | null}[]} agents */
 export async function stopAgents(agents, { starts = processStarts, stop = stopAll } = {}) {
   const mine = launchedAgents(agents, { starts }).map((a) => a.pid);
@@ -94,7 +94,7 @@ export async function landerSession(site, key, { wait = 2000 } = {}) {
 
 // docs/adr/2026-12-02-1510-a-launch-takes-its-cause-under-the-claim-it-won.md
 // Runs step(claim) only if this process wins the exclusive claim on the card's agent, so a step that takes a launch's
-// cause off the card and then launches with the claim (launchBuilder, resumeBuilder, landByBuilder) changes nothing when
+// cause off the card and then launches with the claim (launchRun, resumeBuilder, landByBuilder) changes nothing when
 // the claim is refused. → step's answer, or null when another process holds the claim; a step that launched nothing
 // (null or ENDED) or throws frees it, unless the process it spawned lives.
 export async function underClaim(site, key, agent, step) {
@@ -156,6 +156,29 @@ async function launchClaimed(site, key, agent, label, launch, { tells = null, ..
   return launched;
 }
 
+// The folders a run may work in: repo, the board's own; own, the worktree made for a helper that writes; worktree, the
+// card's newest; onDisk, that one while it is still there.
+/** @typedef {{repo: string, own?: string | null, worktree: string | null, onDisk: string | null}} Folders */
+/** @param {Folders} of */
+const inRepo = ({ repo }) => repo;
+/** @param {Folders} of */
+const inWorktree = ({ worktree }) => worktree;
+// [Every agent is a row in one table, and one command stops any of them](../docs/adr/2026-12-25-0045-every-agent-is-a-row-in-one-table-and-one-command-stops-any-of-them.md)
+// What launching each kind of agent takes beside its row (agent-kinds.mjs AGENT_KINDS): prompt, its first words, built
+// from the card; folder, where it works; and apart, what the adapter gets besides, such as words kept out of the prompt.
+/** @type {Record<string, {prompt: (card: any, site: string) => string | Promise<string>, folder: (of: Folders) => string | null, apart?: (card: any) => any}>} */
+export const LAUNCHES = {
+  builder: { prompt: builderBrief, folder: inWorktree },
+  helper: { prompt: helperBrief, folder: ({ own, worktree, repo }) => own ?? worktree ?? repo },
+  lander: { prompt: landerBrief, folder: inWorktree },
+  rebase: { prompt: rebaseBrief, folder: inWorktree },
+  grill: { prompt: plannerBrief, folder: inRepo },
+  prototype: { prompt: plannerBrief, folder: inRepo },
+  visual: { prompt: async (card, site) => visualBrief({ ...card, visuals: await visualLinks(site, card.key) }), folder: inRepo },
+  reader: { prompt: (card) => readerBrief({ ...card, worktree: card.onDisk }), folder: inRepo },
+  skill: { prompt: skillPrompt, folder: ({ onDisk, repo }) => onDisk ?? repo, apart: (card) => ({ system: skillBrief(card), deny: SKILL_DENY }) },
+};
+
 // Launches the agent of a build startTappedBuild started ({key, kind, model}), the rebase run when the card has one
 // open (runs.mjs startRebase's rebase_run, so a relaunch after a restart briefs it the same), with lander the lander of
 // a verified card, or with planner the planner startPlanner opened ({key, kind: grill|prototype|reader, model, a grill's text? and
@@ -168,34 +191,29 @@ async function launchClaimed(site, key, agent, label, launch, { tells = null, ..
 // its log names by then, become the board's list (skills.mjs).
 // → {pid, sessionId, log}, null when another process holds the launch claim on the card's agent, or {runEnded: true} when its
 // run was stopped or closed first (launchClaimed); rejects when the agent can't start.
-export async function launchBuilder(site, { key, kind = 'claude', model, agent: named = 'main', brief, text, files, asks, task, writes, worktree, skill }, { lander = false, handoff, claim = undefined, launch = launchAgent } = {}) {
+export async function launchRun(site, { key, kind = 'claude', model, agent: named = 'main', brief, text, files, asks, task, writes, worktree: own, skill }, { lander = false, handoff, claim = undefined, launch = launchAgent } = {}) {
   // A lander runs on its own record (agent-kinds.mjs LANDER_AGENT).
   const agent = lander ? LANDER_AGENT : named;
   const facts = await briefFacts(site, key);
   const route = boardAt(site)?.route ?? path.basename(site);
   const rules = [...readHubRules(), ...(await readBoardRules(site))].map((r) => r.text);
-  const planner = plans({ kind });
-  const helper = kind === HELPER;
-  const rebase = !planner && !helper && !lander && facts.rebasePR !== null;
+  const ran = kindOf({ kind, label: facts.rebasePR === null ? null : REBASE_LABEL }, agent);
+  const row = AGENT_KINDS[ran];
+  const takes = LAUNCHES[ran];
   const at = builderRepo(site, { id: key.split('/')[1] });
   const repo = at.lands.dir;
-  const base = rebase ? at.base : baseRef(at);
-  const visual = kind === VISUAL;
-  // The card's worktree while it is on disk.
+  const base = ran === 'rebase' ? at.base : baseRef(at);
   const onDisk = facts.worktree && fs.existsSync(facts.worktree) ? facts.worktree : null;
-  const cwd = kind === SKILL && onDisk ? onDisk : planner ? repo : helper ? worktree ?? facts.worktree ?? repo : facts.worktree;
-  const reader = kind === READER;
-  const card = { ...facts, route, tools: adapterOf(kind).tools, base, repo, rules, kind, agent, brief, text, files, asks, task, writes, cwd, skill, pr: facts.rebasePR, fix: facts.fixRun, rework: (await loadItem(site, key)).item.rework_run?.text, takeover: await takeoverFacts(site, key) };
-  const role = visual ? 'Visual agent' : reader ? 'Reader' : skill ? 'Skill' : helper ? `Helper ${agent}` : planner ? 'Planner' : lander ? 'Lander' : rebase ? 'Rebase run' : 'Builder';
-  const roleBrief = visual ? visualBrief({ ...card, visuals: await visualLinks(site, key) }) : reader ? readerBrief({ ...card, worktree: onDisk }) : skill ? skillPrompt(card) : helper ? helperBrief(card) : planner ? plannerBrief(card) : lander ? landerBrief(card) : rebase ? rebaseBrief(card) : builderBrief(card);
+  const cwd = takes.folder({ repo, own, worktree: facts.worktree, onDisk });
+  // A build's record holds its provider's kind; every other kind of agent is Claude.
+  const provider = ran === kind ? 'claude' : kind;
+  const card = { ...facts, route, tools: adapterOf(provider).tools, base, repo, rules, kind, agent, brief, text, files, asks, task, writes, cwd, onDisk, skill, pr: facts.rebasePR, fix: facts.fixRun, rework: (await loadItem(site, key)).item.rework_run?.text, takeover: await takeoverFacts(site, key) };
+  const said = await takes.prompt(card, site);
   const prompt = handoff
-    ? [roleBrief, ...handoffLines({ ...handoff, commits: git(cwd, 'log', '--oneline', `${base}..HEAD`).out, stat: git(cwd, 'diff', '--stat', `${base}...HEAD`).out })].join('\n')
-    : roleBrief;
-  const log = logFile(key.split('/')[1], role.split(' ')[0].toLowerCase());
-  // The board's MCP tools its brief names (mcp-tools.mjs ROLES): a lander, rebase run and helper call a builder's.
-  const tools = visual ? 'visual' : reader ? 'reading' : skill ? 'skill' : planner ? 'planner' : 'builder';
-  const label = skill ? `/${skill}` : planner && !reader ? `${kind[0].toUpperCase()}${kind.slice(1)} planner` : role;
-  const launched = await launchClaimed(site, key, agent, label, launch, { tells: 'brief', kind: planner || helper ? 'claude' : kind, model, cwd, site, prompt, log, role: tools, ...(planner ? { builder: false } : {}), ...(skill ? { system: skillBrief(card), deny: SKILL_DENY } : {}) }, claim);
+    ? [said, ...handoffLines({ ...handoff, commits: git(cwd, 'log', '--oneline', `${base}..HEAD`).out, stat: git(cwd, 'diff', '--stat', `${base}...HEAD`).out })].join('\n')
+    : said;
+  const label = ran === SKILL ? `/${skill}` : ran === HELPER ? `${row.title} ${agent}` : row.title;
+  const launched = await launchClaimed(site, key, agent, label, launch, { tells: 'brief', kind: provider, model, cwd, site, prompt, log: logFile(key.split('/')[1], row.log), role: row.role, ...(row.plans ? { builder: false } : {}), ...takes.apart?.(card) }, claim);
   if (!launched || launched.runEnded) return launched;
   await recordSession(site, key, launched.sessionId, launched.pid, agent, path.basename(launched.log));
   const skills = fs.existsSync(launched.log) ? skillsOf(fs.readFileSync(launched.log, 'utf8')) : null;
@@ -265,15 +283,15 @@ export function handoffLines({ why, commits, stat, last }) {
 // launched with the handoff, why the sentence saying why it carries on, land whether it lands (a lander or rebase run),
 // and a "Fresh builder" thread line. A build of a kind that doesn't resume (Codex), one with no session (a session's own
 // build, which the board never launched), or one the caller says to take fresh (fresh) is launched anew. freshLaunch is
-// a fresh launch's launchBuilder options. claim and launch are launchBuilder's, either way. agent is the record the
+// a fresh launch's launchRun options. claim and launch are launchRun's, either way. agent is the record the
 // resumed session runs on: main, or a lander's own (LANDER_AGENT). tells is launchClaimed's for brief's words.
-// → launchBuilder's, with resumed, whether the session continued.
+// → launchRun's, with resumed, whether the session continued.
 export async function resumeBuilder(site, { key, kind = 'claude', model, session, brief, why, land = false, fresh = false, freshLaunch = {}, claim, launch = launchAgent, agent = 'main', tells = 'brief' }) {
-  if (!resumes(kind) || !session || fresh) return withResumed(await launchBuilder(site, { key, kind, model }, { ...freshLaunch, claim, launch }), false);
+  if (!resumes(kind) || !session || fresh) return withResumed(await launchRun(site, { key, kind, model }, { ...freshLaunch, claim, launch }), false);
   const state = session.log ? sessionState(path.join(logsDir(), session.log)) : null;
   const choice = resumeChoice(state, { land, model });
   if (!choice.resume) {
-    const launched = await launchBuilder(site, { key, kind, model: choice.model }, { ...freshLaunch, handoff: { why, last: state.last }, claim, launch });
+    const launched = await launchRun(site, { key, kind, model: choice.model }, { ...freshLaunch, handoff: { why, last: state.last }, claim, launch });
     if (launched && !launched.runEnded) await appendStatus(site, key, 'fresh-builder', { cap: CONTEXT_CAP / 1000 });
     return withResumed(launched, false);
   }

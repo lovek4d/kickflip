@@ -12,6 +12,11 @@ import { eventLog, fakePs, until } from '../shared/test-helpers.mjs';
 import { reviveBuilders } from './runs.mjs';
 import { holdingLandLock, moveQueuedLand, landQueue } from './land-queue.mjs';
 import { buildBoard, stoppedWords } from './domain.mjs';
+import { PLANNER_PHASE } from './agent-kinds.mjs';
+import { briefsDue } from './briefs-due.mjs';
+import { stopAgent } from './stop.mjs';
+import { asksOf, owe, withAsks } from './todo-phase.mjs';
+import { launchOf } from './planner-runs.mjs';
 
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
 const kick = (...p) => at('kickflip', ...p);
@@ -71,12 +76,12 @@ async function cli(...args) {
   }
 }
 
-test("the orchestrator's builder stop stops the card's headless builder with everything under it, marks its record, and says so in the status word's own words", async (t) => {
+test("the orchestrator's agent stop stops the card's headless builder with everything under it, marks its record, and says so in the status word's own words", async (t) => {
   const run = await fakeRun(t, { nested: true });
   setA1({ lane: 'progress' });
   const started = new Date(Date.now() - 60_000).toISOString();
   write(recordFile(), { started, kind: 'claude', model: 'opus', session: { id: 's1', pid: run.root, at: now() } });
-  const r = await cli('builder', 'stop', 'w/A1');
+  const r = await cli('agent', 'stop', 'w/A1');
   assert.equal(r.code, 0, r.err);
   assert.match(r.out, /^A1: build stopped by orchestrator\n/);
   assert.match(r.out, new RegExp(`stopped ${run.root} `));
@@ -88,38 +93,210 @@ test("the orchestrator's builder stop stops the card's headless builder with eve
   assert.equal(record.done, undefined, 'the record stays open, so the task stays In Progress');
   assert.deepEqual(thread().map((l) => [l.who, l.text]), [['claude', 'build stopped by orchestrator']]);
   // Nothing left to stop.
-  const again = await cli('builder', 'stop', 'w/A1');
+  const again = await cli('agent', 'stop', 'w/A1');
   assert.equal(again.code, 1);
   assert.match(again.err, /^A1's builder isn't running/);
 });
 
-test('builder stop names its run land while the builder is landing, and refuses a run the board did not launch or a planner', async (t) => {
+test('agent stop names its run land while the builder is landing, and refuses a run the board did not launch, a planner too', async (t) => {
   const run = await fakeRun(t);
   setA1({ lane: 'progress' });
   write(recordFile(), { started: now(), kind: 'claude', session: { pid: run.root, at: now() } });
   write(site('orch', 'data', 'threads', 'w__A1.jsonl'), JSON.stringify({ ts: now(), who: 'claude', kind: 'status', phase: 'landing', text: 'Landing: rebasing onto main and landing' }) + '\n');
-  const r = await cli('builder', 'stop', 'w/A1');
+  const r = await cli('agent', 'stop', 'w/A1');
   assert.equal(r.code, 0, r.err);
   assert.match(r.out, /^A1: land stopped by orchestrator\n/);
   assert.equal(read(recordFile()).stopped.run, 'land');
 
   write(recordFile(), { started: now(), kind: 'claude' });
-  const session = await cli('builder', 'stop', 'w/A1');
+  const session = await cli('agent', 'stop', 'w/A1');
   assert.equal(session.code, 1);
   assert.match(session.err, /^A1's builder wasn't launched by the board/);
 
-  write(recordFile(), { started: now(), kind: 'grill', session: { pid: run.root, at: now() } });
-  const planner = await cli('builder', 'stop', 'w/A1');
+  write(recordFile(), { started: now(), kind: 'grill' });
+  const planner = await cli('agent', 'stop', 'w/A1');
   assert.equal(planner.code, 1);
-  assert.match(planner.err, /^A1 has a grill planner running, not a build/);
+  assert.match(planner.err, /^A1's grill wasn't launched by the board/);
 
   // A pid that has since been reused: its process started more than a minute before the session was recorded.
   const other = await fakeRun(t);
   write(recordFile(), { started: now(), kind: 'claude', session: { pid: other.root, at: new Date(Date.now() + 10 * 60_000).toISOString() } });
-  const reused = await cli('builder', 'stop', 'w/A1');
+  const reused = await cli('agent', 'stop', 'w/A1');
   assert.equal(reused.code, 0, "its own process is gone, so the stop keeps the board from relaunching it");
   assert.equal(read(recordFile()).stopped.run, 'land');
   assert.ok(alive(other.root), 'the process that has its pid now goes on');
+});
+
+// [Every agent is a row in one table, and one command stops any of them](../docs/adr/2026-12-25-0045-every-agent-is-a-row-in-one-table-and-one-command-stops-any-of-them.md)
+// What a test calls in process reads the scratch home, as cli's commands do.
+const onHome = (t) => { const { HOME } = process.env; process.env.HOME = home; t.after(() => { process.env.HOME = HOME; }); };
+const besideFile = (agent) => at('waves', 'w', 'agents', `A1@${agent}.json`);
+const a1 = () => read(waveFile()).items.find((i) => i.id === 'A1');
+const running = (kind, pid, fields = {}) => ({ label: 'Builder', kind, started: now(), session: { id: 's1', pid, at: now() }, ...fields });
+/** @param {string} kind @param {any[]} [asks] */
+const asked = (kind, asks =[{ text: 'Which way does it fold?' }]) => ({ kind, at: '2026-11-05T10:00:00.000Z', ...withAsks(kind, asks), brief: { heading: `Brief for ${kind} round 1`, text: 'Ask about the fold.', at: '2026-11-05T10:01:00.000Z' } });
+
+for (const [kind, called] of Object.entries({ grill: 'grill', prototype: 'prototype', reader: 'reader', visual: 'visual agent' })) {
+  test(`agent stop stops a ${kind} with everything it started, and what it was asked is the orchestrator's again, for a new brief or an answer`, async (t) => {
+    const run = await fakeRun(t, { nested: true });
+    setA1({ lane: 'todo', phase: PLANNER_PHASE[kind] ?? 'discussing' });
+    write(besideFile(`${kind}-1`), running(kind, run.root, { beside: true, brief: asked(kind) }));
+    const r = await cli('agent', 'stop', 'w/A1');
+    assert.equal(r.code, 0, r.err);
+    assert.ok(r.out.startsWith(`A1: ${called} stopped by orchestrator\n`), r.out);
+    assert.match(r.out, new RegExp(`brief it again with item_brief w/A1 --kind ${kind}, or answer it in the thread`));
+    assert.ok(![run.root, run.land, run.suite].some(alive), 'it and what it started are gone');
+    const record = read(besideFile(`${kind}-1`));
+    assert.deepEqual([record.stopped.run, record.stopped.at], [called, record.done]);
+    assert.deepEqual(thread().map((l) => l.text), [`${called} stopped by orchestrator`]);
+
+    // Owed again with no brief, so the board launches nothing from the one it ran on.
+    const [owed, ...more] = a1().briefs;
+    assert.deepEqual([owed.kind, owed.brief, asksOf(owed).map((a) => a.text), owed.stopped, more], [kind, undefined, ['Which way does it fold?'], true, []]);
+    const card = () => buildBoard({ fromWaves: true, now: Date.now(), files: [{ slug: 'w', agents: { A1: { [`${kind}-1`]: record } }, itemFile: read(waveFile()) }] }).items.find((i) => i.key === 'w/A1');
+    assert.deepEqual(briefsDue([card()]), []);
+    const waits = card().waits.filter((w) => ['brief', 'run', 'unasked', 'unplaced'].includes(w.kind));
+    assert.deepEqual(waits.map((w) => w.kind), ['brief'], 'it waits once, as the request');
+    assert.match(waits[0].next, new RegExp(`^You stopped its ${kind} agent.*item_brief w/A1 --kind ${kind} .*or answer it in the thread`));
+
+    assert.equal((await cli('thread', 'w/A1', '--text', 'Reading on first', '--keep')).code, 0);
+    assert.equal(a1().briefs.length, 1, 'a line that says it is at work answers nothing');
+    const answer = await cli('thread', 'w/A1', '--text', 'It folds down');
+    assert.equal(answer.code, 0, answer.err);
+    assert.ok(answer.out.includes(`this line ended the ${kind} request you stopped, "Which way does it fold?": if it is still wanted, brief it again with item_brief w/A1 --kind ${kind} --file <draft.md>; a line with --keep leaves such a request owed\n`), answer.out);
+    assert.doesNotMatch((await cli('thread', 'w/A1', '--text', 'And stays down')).out, /this line ended/);
+    assert.deepEqual([a1().briefs, a1().phase], [undefined, 'discussing']);
+  });
+}
+
+test('agent stop stops a skill and a helper each with everything it started, and owes nobody a brief', async (t) => {
+  onHome(t);
+  for (const [agent, called, fields] of /** @type {[string, string, any][]} */ ([['skill-1', '/teach', { kind: 'skill', brief: { kind: 'skill', skill: 'teach', brief: { at: now() } } }], ['tests', 'helper tests', { kind: 'helper', label: 'tests', task: 'Write them', writes: true }]])) {
+    const run = await fakeRun(t);
+    write(besideFile(agent), running(fields.kind, run.root, fields));
+    const r = await cli('agent', 'stop', 'w/A1');
+    assert.equal(r.code, 0, r.err);
+    assert.ok(r.out.startsWith(`A1: ${called} stopped by orchestrator\n`), r.out);
+    assert.ok(![run.root, run.suite].some(alive));
+    assert.equal(typeof read(besideFile(agent)).done, 'string');
+    assert.equal(a1().briefs, undefined);
+  }
+  const { waitHelper } = await import('./helpers.mjs');
+  const { lines: said } = await waitHelper(site('orch'), 'w/A1', { name: 'tests', alive: () => false });
+  assert.match(said[0], /^helper tests was stopped by the orchestrator/);
+});
+
+test('with several agents running agent stop stops none and names each, and --agent stops one while the rest go on', async (t) => {
+  const build = await fakeRun(t);
+  const grill = await fakeRun(t);
+  const helper = await fakeRun(t);
+  setA1({ lane: 'progress' });
+  write(recordFile(), running('claude', build.root));
+  write(besideFile('grill-1'), running('grill', grill.root, { beside: true, brief: asked('grill') }));
+  write(besideFile('tests'), running('helper', helper.root, { label: 'tests', task: 'Write them' }));
+  const each = 'agent stop w/A1 --agent main (builder), agent stop w/A1 --agent grill-1 (grill), agent stop w/A1 --agent tests (helper tests)';
+  const many = await cli('agent', 'stop', 'w/A1');
+  assert.deepEqual([many.code, many.err], [1, `A1 has several agents running, so say which to stop: ${each}\n`]);
+  const none = await cli('agent', 'stop', 'w/A1', '--agent', 'reader-1');
+  assert.deepEqual([none.code, none.err], [1, `A1 has no agent reader-1 running: stop one with ${each}\n`]);
+  assert.ok([build.root, grill.root, helper.root].every(alive));
+
+  assert.equal((await cli('agent', 'stop', 'w/A1', '--agent', 'grill-1')).code, 0);
+  assert.deepEqual([build.root, grill.root, helper.root].map(alive), [true, false, true]);
+  assert.deepEqual([read(recordFile()).stopped, read(recordFile()).done], [undefined, undefined], 'the builder goes on');
+
+  assert.equal((await cli('agent', 'stop', 'w/A1', '--agent', 'main')).code, 0);
+  assert.deepEqual([build.root, helper.root].map(alive), [false, true]);
+  assert.equal(read(recordFile()).stopped.run, 'build');
+  assert.equal(read(besideFile('tests')).stopped, undefined, 'the helper goes on');
+});
+
+test('a planner ps gives no answer for is left as it was, and an owner asking again makes the request theirs', async (t) => {
+  onHome(t);
+  const run = await fakeRun(t);
+  write(besideFile('grill-1'), running('grill', run.root, { beside: true, brief: asked('grill') }));
+  await assert.rejects(stopAgent(site('orch'), 'w/A1', { ps: () => null }), /ps gave no answer, so nothing was stopped/);
+  assert.equal(read(besideFile('grill-1')).done, undefined);
+  assert.ok(alive(run.root));
+  assert.equal((await cli('agent', 'stop', 'w/A1')).code, 0);
+  const item = a1();
+  owe(item, 'grill', { text: 'And its colour?' }, now(), true);
+  const [{ stopped, ask, asks }, ...more] = item.briefs;
+  assert.deepEqual([stopped, ask, asks.map((a) => a.text), more], [undefined, undefined, ['Which way does it fold?', 'And its colour?'], []], 'both requests stay');
+});
+
+test("ps's one answer finds a planner's process, so it stops even when ps then gives none", async (t) => {
+  onHome(t);
+  const run = await fakeRun(t);
+  write(besideFile('grill-1'), running('grill', run.root, { beside: true, brief: asked('grill') }));
+  let looks = 0;
+  const once = (argv) => (argv.some((a) => a.includes('lstart')) && ++looks > 1 ? null : ps(argv));
+  await stopAgent(site('orch'), 'w/A1', { agent: 'grill-1', ps: once, grace: Infinity });
+  assert.deepEqual([looks, alive(run.root)], [1, false]);
+});
+
+test("a planner's request is back before its processes stop, so a stop that ends partway loses none", async (t) => {
+  onHome(t);
+  const run = await fakeRun(t);
+  write(besideFile('grill-1'), running('grill', run.root, { beside: true, brief: asked('grill') }));
+  let owedAtStop = null;
+  await stopAgent(site('orch'), 'w/A1', { grace: Infinity, ps: (argv) => { if (argv.includes('-A')) owedAtStop ??= a1().briefs; return ps(argv); } });
+  assert.deepEqual(owedAtStop?.map((b) => [b.kind, b.stopped]), [['grill', true]]);
+});
+
+for (const kind of ['grill', 'reader', 'visual', 'prototype']) {
+  test(`a ${kind} asked for while one ran keeps its request beside the stopped one's, and its agent launches from both`, async (t) => {
+    onHome(t);
+    const run = await fakeRun(t);
+    setA1({ briefs: [{ kind, at: '2026-11-05T10:05:00.000Z', tap: true, ...withAsks(kind, [{ text: 'And its colour?', files: [{ path: '/f.png' }] }]) }] });
+    write(besideFile(`${kind}-1`), running(kind, run.root, { beside: true, brief: asked(kind) }));
+    assert.equal((await cli('agent', 'stop', 'w/A1')).code, 0);
+    const [owed, ...more] = a1().briefs;
+    assert.deepEqual([owed.asks.map((a) => a.text), owed.stopped, owed.tap, more], [['Which way does it fold?', 'And its colour?'], undefined, true, []]);
+    const launched = launchOf('w/A1', kind, 'opus', owed);
+    if (kind === 'prototype') assert.equal(launched.asks.length, 2);
+    else assert.deepEqual([launched.text, launched.files], ['Which way does it fold?\n\nAnd its colour?', [{ path: '/f.png' }]]);
+    const said = await cli('thread', 'w/A1', '--text', 'Reading on');
+    assert.doesNotMatch(said.out, /this line ended/, 'a request the owner made since is no stopped one');
+    assert.equal(a1().briefs.length, 1);
+  });
+}
+
+test("the line that ends an owner's stopped Prototype tap says so", async (t) => {
+  const run = await fakeRun(t);
+  write(besideFile('prototype-1'), running('prototype', run.root, { beside: true, brief: { ...asked('prototype', [{ text: 'Show it folded' }, { question: 'q1', note: 'Bigger' }]), tap: true } }));
+  assert.equal((await cli('agent', 'stop', 'w/A1')).code, 0);
+  assert.match((await cli('thread', 'w/A1', '--text', 'No need')).out, /this line ended the owner's prototype request you stopped, "Show it folded" and "Bigger": .*--keep/);
+});
+
+test("a planner whose process table can't be read still stops, with its request given back", async (t) => {
+  onHome(t);
+  const run = await fakeRun(t);
+  write(besideFile('grill-1'), running('grill', run.root, { beside: true, brief: asked('grill') }));
+  const { lines: said } = await stopAgent(site('orch'), 'w/A1', { ps: (argv) => (argv.includes('-A') ? null : ps(argv)), grace: Infinity });
+  assert.equal(alive(run.root), false);
+  assert.ok(said.some((l) => /process table|ps gave no answer/.test(l)), said.join('\n'));
+  assert.equal(a1().briefs[0].stopped, true);
+});
+
+test("item stall stops the build's helpers with it, and leaves a planner beside it running", async (t) => {
+  const [build, helper, grill] = [await fakeRun(t), await fakeRun(t), await fakeRun(t)];
+  setA1({ lane: 'progress' });
+  write(recordFile(), running('claude', build.root));
+  write(besideFile('tests'), running('helper', helper.root, { label: 'tests', task: 'Write them' }));
+  write(besideFile('grill-1'), running('grill', grill.root, { beside: true, brief: asked('grill') }));
+  const r = await cli('item', 'stall', 'w/A1', '--reason', 'Crashed twice');
+  assert.equal(r.code, 0, r.err);
+  assert.deepEqual([build.root, helper.root, grill.root].map(alive), [false, false, true]);
+  assert.equal(read(besideFile('tests')).stopped.run, 'build');
+});
+
+test('the old name answers with the new one, its --skill and its help too', async () => {
+  for (const args of [['builder', 'stop', 'w/A1'], ['builder', 'stop', 'w/A1', '--skill'], ['builder', 'stop', '--help']]) {
+    const r = await cli(...args);
+    assert.equal(r.code, 2);
+    assert.match(r.err, /^builder stop is now agent stop: agent stop <file>\/<id>/);
+  }
 });
 
 test("land stop on the Merge tap's land stops it and its suite, takes it out of the land queue, and the card's Merge shows again", async (t) => {

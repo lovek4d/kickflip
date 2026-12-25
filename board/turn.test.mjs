@@ -171,7 +171,7 @@ test('what a command left running as it ended is stopped before the next in line
 test("a stop names a land's, a check's and a build's own stop and ends nothing, and leaves a reused pid alone", async (t) => {
   onHome(t);
   await assert.rejects(orchestrator(() => stopHolder('why')), /nothing holds the turn/);
-  for (const [kind, own] of Object.entries({ land: /land stop w\/A1/, check: /builder stop w\/A1/, build: /Kill on its task/ })) {
+  for (const [kind, own] of Object.entries({ land: /land stop w\/A1/, check: /agent stop w\/A1/, build: /Kill on its task/ })) {
     const run = await hold('T-1', { kind, site: site('orch'), key: KEY });
     await assert.rejects(orchestrator(() => stopHolder('why')), own);
     assert.equal(runningNow().length, 1);

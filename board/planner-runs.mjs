@@ -1,23 +1,22 @@
 // A planner's run record on its card (a grill, prototype, reader, visual agent or skill), apart from the launch
 // passes and the builds' records (runs.mjs): the board server's start of one, as the card's work on its main record or
-// beside that work on its own, its stop, and the close of one whose process is gone.
+// beside that work on its own, its done, and the close of one whose process is gone. The orchestrator's stop of one is
+// stop.mjs stopAgent.
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { appendStatus, cardName, loadItem, parseKey, readThreadLog, shownCard, threadFile } from './cards.mjs';
-import { ANSWER, beside, besideAgent, inPhaseOf, kindNow, plans, READER, REPORT, RESEARCH, SKILL, VISUAL } from './agent-kinds.mjs';
-import { fail } from './checks.mjs';
-import { orchestratorDid } from './domain.mjs';
+import { appendStatus, loadItem, parseKey, readThreadLog, shownCard, threadFile } from './cards.mjs';
+import { ANSWER, beside, besideAgent, inPhaseOf, kindNow, plans, READER, REPORT, RESEARCH, rowOf, SKILL, VISUAL } from './agent-kinds.mjs';
 import { editRecord } from './edit-item.mjs';
 import { itemSources, readJSON } from './files.mjs';
 import { ranFor } from './hub-lines.mjs';
-import { stopAll } from '../shared/process-tree.mjs';
 import { PROTOTYPE_LINE } from './prototype-rounds.mjs';
 import { briefOn, cardQuestions, discuss, dropBrief, hasOpenQuestion, moveOnAnswered, noBrief, restoreBrief } from './questions.mjs';
-import { abandonPlanner, builderFile, builderFiles, closeRecord, pidLines, readRecord, startBuilder } from './runs.mjs';
+import { abandonPlanner, builderFile, builderFiles, closeRecord, readRecord, startBuilder } from './runs.mjs';
 
 // What a start hands the launch of a planner of kind on model, from the briefs entry on its record: the brief, a skill's
-// name, and the owner's request, a prototype's asks or the one ask's words.
-export const launchOf = (key, kind, model, entry) => ({ key, kind, model, brief: entry.brief, ...(kind === SKILL ? { skill: entry.skill } : {}), ...(kind === 'prototype' ? { asks: entry.asks ?? [] } : entry.ask) });
+// name, and the owner's request: a prototype's asks, or the one ask's words, several asks' words and files as one.
+export const launchOf = (key, kind, model, entry) => ({ key, kind, model, brief: entry.brief, ...(kind === SKILL ? { skill: entry.skill } : {}), ...(kind === 'prototype' ? { asks: entry.asks ?? [] } : entry.asks ? asOne(entry.asks) : entry.ask) });
+const asOne = (asks) => ({ text: asks.map((a) => a.text).filter(Boolean).join('\n\n'), files: asks.flatMap((a) => a.files ?? []) });
 
 // The board server's start of a planner as a Todo card's work, kind grill, prototype or reader: the main record opens,
 // dispatched: 'hub', as builder start --kind <kind> does, from the card's oldest written brief of that kind, which moves
@@ -80,28 +79,6 @@ const postedSince = async (site, key, started, kinds) => (await readThreadLog(th
 // Whether the skill that started then gave the owner anything on the card: its answer, a page, or a question it asked.
 const skillAnswered = async (site, key, started) => await postedSince(site, key, started, [ANSWER, VISUAL])
   || (await cardQuestions(site, key)).asked.some((q) => String(q.asked_at) >= started);
-
-// `builder stop --skill`: the owner's skill running on the card stops with everything it started (process-tree.mjs stopAll,
-// or stop) and its record closes, and whatever else runs there goes on. → {lines}
-/**
- * @param {string} site
- * @param {string} key
- * @param {{ps?: any, grace?: number, stop?: (leaders: number[], runner: {ps?: any, grace?: number}) => Promise<any>}} [runner]
- */
-export async function stopSkill(site, key, { ps, grace, stop = stopAll } = {}) {
-  const { source } = await loadItem(site, key);
-  for (const file of await builderFiles(source.dir, parseKey(key).id)) {
-    const record = await readRecord(file);
-    if (record?.kind !== SKILL || !record.started || record.done) continue;
-    // Closed first, so the pass that finds its process gone writes no line of its own.
-    await closeRecord(site, key, { agent: besideAgent(SKILL, record.brief.brief) });
-    const processes = record.session?.pid ? await stop([record.session.pid], { ps, grace }) : [];
-    const words = orchestratorDid(`/${record.brief.skill}`, 'stopped');
-    await appendStatus(site, key, 'run-stopped', { words });
-    return { lines: [`${await cardName(site, key)}: ${words}`, ...pidLines(processes)] };
-  }
-  return fail(`${await cardName(site, key)} has no skill running`);
-}
 
 // A planner's `builder done`: closeRecord, then, if the card is still in the planner's phase with no question open for
 // it, a fault line (domain.mjs orchestratorWaitOf reads it as a wait). A grill on a card that keeps its
@@ -175,7 +152,7 @@ export async function closeGonePlanners(site, { alive, failure, limited = () => 
         continue;
       }
       const failed = failure(record);
-      if (failed) await abandonPlanner(site, key, ['planner-ended', { kind: record.kind === VISUAL ? 'visual agent' : record.kind === SKILL ? `/${record.brief.skill}` : record.kind, after: ranFor(Date.now() - Date.parse(record.started)), error: failed }], agent);
+      if (failed) await abandonPlanner(site, key, ['planner-ended', { kind: record.kind === SKILL ? `/${record.brief.skill}` : rowOf(record).name, after: ranFor(Date.now() - Date.parse(record.started)), error: failed }], agent);
       else await stopPlanner(site, key, { agent });
       closed.push({ key, kind: record.kind, failed });
     }

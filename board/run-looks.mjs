@@ -68,7 +68,7 @@ async function tellRun(site, key, run, { record, launched, from, now }) {
     ...(record.worktree?.path ? await workSince(site, key, record.worktree.path, from) : []),
     ...(plans(run) ? [] : [tests.length ? `${counted(tests.length, 'test run')} on its task (${tests.map(resultOf).join(', ')})` : 'no test run on its task']),
   ];
-  const stop = plans(run) || run.kind === HELPER ? endRun(key, run) : `${resumeWith(key, 'what to change')}, or builder stop ${key}`;
+  const stop = plans(run) || run.kind === HELPER ? endRun(key, run) : `${resumeWith(key, 'what to change')}, or ${endRun(key, run)}`;
   return `Its ${nameOf(run)}, ${spanWords(now - Date.parse(launched))} in${newest ? `: "${spoken(withRefs(newest.text, newest.refs)).replace(/\s+/g, ' ')}"` : ''}. ${did.length ? `Since ${from === launched ? 'it started' : 'the last look'}: ${did.join(', ')}. ` : ''}`
     + `If it goes in circles: ${stop}${run.log ? ` (its log: ${path.join(logsDir(), run.log)})` : ''}`;
 }

@@ -164,8 +164,8 @@ export async function startEntry(id) {
 // The stop of a run that isn't a `turn` command's, which also ends what the board keeps of it.
 const OWN_STOP = {
   land: ({ key }) => `stop it with land stop ${key}`,
-  check: ({ key }) => (key ? `stop it with builder stop ${key}` : 'it stops by itself at its time limit'),
-  test: ({ key }) => (key ? `stop it with builder stop ${key}` : 'stop it in the session that runs it'),
+  check: ({ key }) => (key ? `stop it with agent stop ${key}` : 'it stops by itself at its time limit'),
+  test: ({ key }) => (key ? `stop it with agent stop ${key}` : 'stop it in the session that runs it'),
   build: ({ key }) => (key ? 'stop it with Kill on its task' : "stop it with Kill on the board's Build sheet"),
   restart: () => 'it restarts the hub once no land is landing and no build runs beside it',
 };

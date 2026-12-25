@@ -30,7 +30,7 @@ test('a planner whose log moves is no wait however long since its last line, and
   assert.deepEqual([at20(15).waits, at20(15).it.stale], [[], false]);
   assert.deepEqual([at20(10).waits, at20(10).it.stale], [[iso(10)], true]);
   assert.ok(footerOf(at20(10).it).some((f) => f.kind === 'stale'));
-  assert.match(at20(10).next, /read its log first, and leave it when it still works; when it is stuck, end its process \(7\)/);
+  assert.match(at20(10).next, /read its log first, and leave it when it still works; when it is stuck, agent stop w\/A1 --agent grill$/);
 });
 
 test('a planner whose process is gone is stale at once', () => {
@@ -51,7 +51,7 @@ test('a build is stale 10 minutes from the newest of its line, its log and its t
     assert.deepEqual([at(12, { thread: moved.thread }).waits, at(13, { thread: moved.thread }).waits], [[], [iso(3)]], 'the line');
   }
   const { next, it } = look(10, main, { alive: LIVE });
-  assert.match(next, /its process still runs: read its log first, and leave it when it still works; when it is stuck, builder stop w\/A1/);
+  assert.match(next, /its process still runs: read its log first, and leave it when it still works; when it is stuck, agent stop w\/A1 --agent main, then/);
   assert.equal(it.stale, true);
   assert.deepEqual(look(1, main, { alive: { 'w/A1': false } }).waits, [iso(0)], 'a gone one at once');
 });

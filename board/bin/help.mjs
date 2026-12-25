@@ -1,7 +1,7 @@
 // The board CLI's --help (bin/board.mjs), made from each command's record (command-record.mjs): its signature, what it
 // does, then a line per argument and flag.
 import { routeRecord } from '../../hub/routes.mjs';
-import { COMMANDS, UsageError, declared } from '../commands.mjs';
+import { COMMANDS, RENAMED, declared, unknownCommand } from '../commands.mjs';
 
 const HEAD = `usage: kickflip board --site <route> <command> ...
 
@@ -83,7 +83,7 @@ export const linesOf = (name) => {
 export function help(words) {
   const index = (under) => declared().filter(([name]) => name.startsWith(under)).map(([name, command]) => signatureOf(name, command));
   if (!words.length) return [...HEAD, ...index(''), ...FOOT].join('\n');
-  const target = [3, 2, 1].map((n) => words.slice(0, n).join(' ')).find((key) => routeRecord(COMMANDS, key) || index(`${key} `).length);
-  if (!target) throw new UsageError(`unknown command "${words.join(' ')}"`);
+  const target = routeRecord(RENAMED, words.slice(0, 2).join(' ')) ? null : [3, 2, 1].map((n) => words.slice(0, n).join(' ')).find((key) => routeRecord(COMMANDS, key) || index(`${key} `).length);
+  if (!target) throw unknownCommand(words);
   return [...(routeRecord(COMMANDS, target) ? [linesOf(target)] : []), ...index(`${target} `)].join('\n');
 }

@@ -192,7 +192,7 @@
 //                                outcome a thread line; one merging, done or blocked → 409 {error}.
 //                                card-build {key} is the owner's Build: the server starts the build itself (runs.mjs
 //                                startTappedBuild, board/worktree.mjs boardWorktree) and launches its builder, Claude
-//                                or Codex, headless in its worktree (headless.mjs launchBuilder), appending no event; a
+//                                or Codex, headless in its worktree (headless.mjs launchRun), appending no event; a
 //                                refusal leaves its reason in the card's thread, a pause or a busy host leaves a Todo
 //                                card ready with none, and a launch that fails puts the card back in Todo with the
 //                                reason (runs.mjs abandonLaunch).

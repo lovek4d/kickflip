@@ -10,7 +10,7 @@ import { once } from 'node:events';
 import { at, itemOf, newsOf, onHome, read, scratchRepo, site, threadOf, write } from './board-fixture.mjs';
 import { setItem } from './cards.mjs';
 import { buildBoard, launchesDue } from './domain.mjs';
-import { landByBuilder, launchBuilder, launchLives, resumeBuilder } from './headless.mjs';
+import { landByBuilder, launchRun, launchLives, resumeBuilder } from './headless.mjs';
 import { builderResume } from './resume.mjs';
 import { launchState, revive, startBuilder, tick } from './runs.mjs';
 import { TRACKED } from './run-files.mjs';
@@ -78,7 +78,7 @@ test('a stop on a launch a busy host holds puts the task back in Todo, and nothi
 
 const close = () => setItem(orch(), KEY, { done: true, text: 'Not needed.' });
 /** @param {any} card @param {any} io */
-const launched = (card, io) => launchBuilder(orch(), card, io);
+const launched = (card, io) => launchRun(orch(), card, io);
 
 for (const [what, end] of /** @type {[string, () => Promise<any>][]} */ ([['stopped', () => stopBuild(orch(), KEY)], ['whose task is closed', close]])) {
   test(`a build ${what} between its record and its launch gets no agent and frees its claim`, async (t) => {

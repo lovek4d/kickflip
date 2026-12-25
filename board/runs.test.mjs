@@ -11,7 +11,8 @@ import { cardName } from './cards.mjs';
 import { handingBack, landingAlone } from './land-marker.mjs';
 import { passNews } from './builder-news.mjs';
 import { asActor,ORCHESTRATOR } from './actor.mjs';
-import { launchBuilder } from './headless.mjs';
+import { launchRun } from './headless.mjs';
+import { stopAgent } from './stop.mjs';
 import { buildBoard, launchesDue } from './domain.mjs';
 import { outsideData, readSnapshot } from './snapshot.mjs';
 import { tellOnWrite } from './files.mjs';
@@ -164,7 +165,7 @@ test("a rebase run whose process is gone isn't relaunched while its hand-back ru
   assert.equal(launched.length, 2);
 });
 
-test('stop with kill stops the board-launched builder and marks it, so revive never relaunches it; stop without kill closes the record', async (t) => {
+test("the orchestrator's stop marks the board-launched builder, so revive never relaunches it; a run's own stop closes its record", async (t) => {
   const { site, data } = board([{ id: 'S1', title: 'fix(board): stop me', lane: 'progress' }, { id: 'S2', title: 'fix(board): close me', lane: 'progress' }]);
   const { launched, launch } = launcher(t);
   const io = { launch };
@@ -172,7 +173,7 @@ test('stop with kill stops the board-launched builder and marks it, so revive ne
   const { pid } = launched[0];
 
   // A grace with no end: the stop returns only once all it stopped is gone.
-  const { lines: said } = await runs.stop(site, 't/S1', { kill: true, grace: Infinity });
+  const { lines: said } = await stopAgent(site, 't/S1', { grace: Infinity });
   assert.match(said[0], /: build stopped by orchestrator$/);
   assert.ok(said.some((l) => l.startsWith(`stopped ${pid} `)), said.join('\n'));
   assert.throws(() => process.kill(pid, 0), 'its process is gone');
@@ -181,9 +182,9 @@ test('stop with kill stops the board-launched builder and marks it, so revive ne
   await runs.revive(site, built(site), io);
   assert.equal(launched.length, 1, 'a stopped run is never relaunched');
   assert.equal(readJSON(path.join(data, 'headless-builders.json'))['t/S1'].handedBack, true);
-  await assert.rejects(runs.stop(site, 't/S1', { kill: true }), /isn't running/);
+  await assert.rejects(stopAgent(site, 't/S1'), /isn't running/);
   /** @type {any} */
-  const again = await launchBuilder(site, /** @type {any} */ ({ key: 't/S1' }), /** @type {any} */ ({ launch }));
+  const again = await launchRun(site, /** @type {any} */ ({ key: 't/S1' }), /** @type {any} */ ({ launch }));
   assert.deepEqual([again.runEnded, launched.length], [true, 1], 'nor by a launch decided before the stop');
 
   await runs.start(site, 't/S2', 'build', io);
@@ -357,13 +358,13 @@ test("finish closes a helper's record with its result as the note, and refuses a
 test('two passes launching the same run at once spawn one agent, and a run whose process is gone launches once again, however many race', async (t) => {
   const { site } = board([{ id: 'C1', title: 'fix(board): claimed', lane: 'progress' }]);
   const { launched, launch, gone } = launcher(t);
-  const results = await Promise.all([launchBuilder(site, { key: 't/C1' }, { launch }), launchBuilder(site, { key: 't/C1' }, { launch })]);
+  const results = await Promise.all([launchRun(site, { key: 't/C1' }, { launch }), launchRun(site, { key: 't/C1' }, { launch })]);
   assert.equal(launched.length, 1, 'two servers pulling one card spawn one builder');
   assert.deepEqual(results.map((r) => r === null).sort(), [false, true], 'the loser is told it launched nothing');
 
-  assert.equal(await launchBuilder(site, { key: 't/C1' }, { launch }), null, 'a later pass finds the builder alive');
+  assert.equal(await launchRun(site, { key: 't/C1' }, { launch }), null, 'a later pass finds the builder alive');
   await gone(launched[0].pid);
-  const again = await Promise.all([launchBuilder(site, { key: 't/C1' }, { launch }), launchBuilder(site, { key: 't/C1' }, { launch })]);
+  const again = await Promise.all([launchRun(site, { key: 't/C1' }, { launch }), launchRun(site, { key: 't/C1' }, { launch })]);
   assert.equal(launched.length, 2, 'its dead claim is taken over by one pass only');
   assert.equal(again.filter(Boolean).length, 1);
 });
@@ -371,16 +372,16 @@ test('two passes launching the same run at once spawn one agent, and a run whose
 test("each agent of a card is its own claim, and a stop or a closed record frees it so the card's next run launches", async (t) => {
   const { site } = board([{ id: 'C2', title: 'fix(board): claims', lane: 'progress' }]);
   const { launched, launch } = launcher(t);
-  await launchBuilder(site, { key: 't/C2' }, { launch });
-  await launchBuilder(site, { key: 't/C2', agent: 'helper-a', kind: 'helper' }, { launch });
+  await launchRun(site, { key: 't/C2' }, { launch });
+  await launchRun(site, { key: 't/C2', agent: 'helper-a', kind: 'helper' }, { launch });
   assert.equal(launched.length, 2, 'a helper beside the builder claims on its own');
 
   await runs.markStopped(site, 't/C2', 'build');
-  await launchBuilder(site, { key: 't/C2' }, { launch });
+  await launchRun(site, { key: 't/C2' }, { launch });
   assert.equal(launched.length, 3, 'a stopped run frees its claim while its process still dies');
 
   await runs.abandonLaunch(site, 't/C2', 'the launch failed');
-  await launchBuilder(site, { key: 't/C2' }, { launch });
+  await launchRun(site, { key: 't/C2' }, { launch });
   assert.equal(launched.length, 4, 'a launch given up frees its claim');
 });
 
@@ -390,9 +391,9 @@ test('a launch tells the agent seam a planner is no builder, so Builders priorit
   const { launch } = launcher(t);
   const asked = [];
   const seen = (args) => { asked.push([args.builder ?? true, args.role, args.run]); return launch(args); };
-  await launchBuilder(site, { key: 't/C4' }, { launch: seen });
-  await launchBuilder(site, { key: 't/C4', agent: 'helper-a', kind: 'helper' }, { launch: seen });
-  await launchBuilder(site, { key: 't/C4', agent: 'grill', kind: 'grill', brief: { heading: 'Brief', text: 'Ask what the roles are.' } }, { launch: seen });
+  await launchRun(site, { key: 't/C4' }, { launch: seen });
+  await launchRun(site, { key: 't/C4', agent: 'helper-a', kind: 'helper' }, { launch: seen });
+  await launchRun(site, { key: 't/C4', agent: 'grill', kind: 'grill', brief: { heading: 'Brief', text: 'Ask what the roles are.' } }, { launch: seen });
   assert.deepEqual(asked.map(([builder]) => builder), [true, true, false]);
   // docs/adr/2026-12-07-2300-each-thread-line-names-who-acted.md: the run each agent is stamped as.
   assert.deepEqual(asked.map(([, role, run]) => [role, run]), [
@@ -405,8 +406,8 @@ test('a launch tells the agent seam a planner is no builder, so Builders priorit
 test('a launch that rejects frees its claim, so the next pass tries again', async (t) => {
   const { site } = board([{ id: 'C3', title: 'fix(board): rejects', lane: 'progress' }]);
   const { launched, launch } = launcher(t);
-  await assert.rejects(launchBuilder(site, { key: 't/C3' }, { launch: async () => { throw new Error('spawn claude ENOENT'); } }), /ENOENT/);
-  assert.ok(await launchBuilder(site, { key: 't/C3' }, { launch }));
+  await assert.rejects(launchRun(site, { key: 't/C3' }, { launch: async () => { throw new Error('spawn claude ENOENT'); } }), /ENOENT/);
+  assert.ok(await launchRun(site, { key: 't/C3' }, { launch }));
   assert.equal(launched.length, 1);
 });
 
@@ -427,7 +428,7 @@ test('a launch cut off before its session id arrives leaves the process and log 
     onSpawn(child.pid);
     return new Promise(() => {});
   };
-  launchBuilder(site, { key: 't/S1' }, { launch: cutOff });
+  launchRun(site, { key: 't/S1' }, { launch: cutOff });
   while (!readJSON(file).session?.pid) await new Promise((resolve) => setImmediate(resolve));
   const record = readJSON(file);
   assert.deepEqual([record.session.id, record.session.pid, record.session.log], [null, child.pid, path.basename(logged)]);

@@ -2,7 +2,7 @@
 // ask for ([A builder records its judgment calls and the session verifies them before land](../docs/adr/2026-11-03-0514-a-builder-records-its-judgment-calls-and-the-session-verifies-them.md)).
 import path from 'node:path';
 import { SUMMARY_HINT } from './agent-briefs.mjs';
-import { ownsBuild, plans } from './agent-kinds.mjs';
+import { ownsBuild, plans, REBASE_LABEL } from './agent-kinds.mjs';
 import { buildersCommands } from './brief-commands.mjs';
 import { fail } from './checks.mjs';
 import { cardName, commitRefs, parseKey, refuseCites, setItem } from './cards.mjs';
@@ -13,7 +13,7 @@ import { git } from './git.mjs';
 import { refuseLanding } from './land-marker.mjs';
 import { endLand, startCheck } from './land-moves.mjs';
 import { CALL, unverifiedCalls } from './land-records.mjs';
-import { builderFile, builderFiles, FIX_LABEL, readRecord, REBASE_LABEL } from './runs.mjs';
+import { builderFile, builderFiles, FIX_LABEL, readRecord } from './runs.mjs';
 import { builderRepo, startRef } from './worktree.mjs';
 
 // `builder done --summary --calls`: the done that ends a build, the main record of a build (no lander, rebase run,

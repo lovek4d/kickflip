@@ -14,7 +14,7 @@ A message box read /grill, /prototype, /visual, /review and /research as five wo
 - **The run is its own kind, `skill`, in the family that runs beside a build** (visual, reviewer): launched from an entry on the task's `briefs` that carries the skill's name, one at a time on a task, taking no build slot and moving no lane or phase. Its record keeps the name. It works in the task's worktree when it has one, else in the board's repo.
 - **The prompt is what the owner typed**, `/name <words>`, since Claude Code runs a skill only from the prompt's start. The board's instructions (where to answer, how to ask, the notes, the files) go in `--append-system-prompt`. Edit, Write and NotebookEdit are denied at launch with `--disallowedTools`.
 - **It answers in the thread** with `answer post`, under its own name, and asks the owner with `question add`. One that ends with neither writes "/name ended without an answer" in the thread. Neither the message nor the finished run waits on the orchestrator.
-- **While it runs** the task and its thread read "Running /name (2m)". `builder stop --skill` stops it, and leaves a build beside it alone. A Start ends the task's planners and leaves a skill running, since it plans nothing.
+- **While it runs** the task and its thread read "Running /name (2m)". `agent stop` stops it, and leaves a build beside it alone ([every agent is a row in one table, and one command stops any of them](2026-12-25-0045-every-agent-is-a-row-in-one-table-and-one-command-stops-any-of-them.md)). A Start ends the task's planners and leaves a skill running, since it plans nothing.
 
 ## Consequences
 

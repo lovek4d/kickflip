@@ -27,7 +27,7 @@ const RESUME_WORDS = '--text "<what to carry on with>"';
 const rerunOf = (card) => card.agents.find((a) => a.name === 'main' && a.rerun)?.rerun ?? null;
 // The Next of card's marked resume that lasts: what it waits on, when its earlier run is still going (earlier-run.mjs).
 const resumeOverdue = ({ key }, { waits_on: pid }) => (pid
-  ? `Its resume has waited ${REMIND_AFTER / 60000} minutes on its last run (pid ${pid}), which handed back and is still going: read that run's log, then builder stop ${key} ends both, and builder resume ${key} ${RESUME_WORDS} starts it again`
+  ? `Its resume has waited ${REMIND_AFTER / 60000} minutes on its last run (pid ${pid}), which handed back and is still going: read that run's log, then agent stop ${key} --agent main ends both, and builder resume ${key} ${RESUME_WORDS} starts it again`
   : overdue(key, 'resumed its builder', `resume it by hand with builder resume ${key} ${RESUME_WORDS}`));
 
 // The card wait w with free, when the step it waits on is the board's to take now.

@@ -13,7 +13,7 @@ import { fallbackLine, mcpArgs } from '../shared/board-cli.mjs';
 const card = { route: 'shop', key: 'w/A1', ref: 'ENG-1', title: 'Make it go', notes: '/n/a1.md', thread: '/t.jsonl', worktree: '/wt/A1', repo: '/r/shop', base: 'main', text: 'Look here',
   brief: { heading: 'Brief for round 1', text: 'Settled: the footer folds.', skills: ['code-review'] } };
 const takeover = { pr: 9, news: ['Rename it'], lines: ['love: go'] };
-// Every kind of brief with the parts each may hold, by the role whose tools its agent gets (headless.mjs launchBuilder).
+// Every kind of brief with the parts each may hold, by the role whose tools its agent gets (headless.mjs launchRun).
 const briefsOf = (tools) => {
   const c = { ...card, tools };
   return [

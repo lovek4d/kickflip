@@ -1,7 +1,7 @@
 // docs/adr/2026-12-09-1154-a-runs-reader-shows-its-notes-and-its-activity.md
 // One agent run as its reader sheet shows it (app-reader.js openRunNotes, through GET /api/run): the notes log its agent
 // keeps and what it was told (run-notes.mjs), and its activity, the latest steps of the log the board launched it with
-// (headless.mjs launchBuilder), read through shared/run-log.mjs. The page names a run by its card and its start, never by a file.
+// (headless.mjs launchRun), read through shared/run-log.mjs. The page names a run by its card and its start, never by a file.
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { loadItemFile, parseKey } from './cards.mjs';

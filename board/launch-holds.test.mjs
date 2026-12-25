@@ -94,7 +94,7 @@ test('a resume that waits on its last run says which one, and how to end both', 
   const main = { ...resumed, rerun: { ...resumed.rerun, waits_on: 31175 } };
   const { woke, waits } = run(minutes(0, REMIND), () => ({ main }));
   assert.deepEqual(woke, [['launch', REMIND]]);
-  assert.match(waits.find((w) => w.kind === 'launch').next, /last run \(pid 31175\).*builder stop w\/A1 ends both/);
+  assert.match(waits.find((w) => w.kind === 'launch').next, /last run \(pid 31175\).*agent stop w\/A1 --agent main ends both/);
   // A failed land's resume, whose wait is the land-fix one.
   const fixing = run(minutes(0, REMIND), () => ({ main, item: { land: { state: 'fixing', since: iso(0), from: 'land', reason: 'a conflict' } } }));
   assert.deepEqual(fixing.woke, [['land-fix', REMIND]]);

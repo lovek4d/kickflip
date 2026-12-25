@@ -23,3 +23,5 @@ Superseded in part by [a bump goes first in every queue](2026-11-19-0242-a-bump-
 Superseded in part by [dead routes, commands and pages go rather than wait for a caller](2026-12-09-1903-dead-routes-commands-and-pages-go-rather-than-wait-for-a-caller.md): there is no `item unbump`; the owner's Unbump is the only unbump.
 
 Amended by [one way to stop everything a run started](2026-12-24-1210-one-way-to-stop-everything-a-run-started.md): `stopRuns` is `shared/process-tree.mjs` `stopAll`, which also takes what shares the run's session.
+
+Amended by [every agent is a row in one table, and one command stops any of them](2026-12-25-0045-every-agent-is-a-row-in-one-table-and-one-command-stops-any-of-them.md): `builder stop` is `agent stop`, which stops a planner, skill or helper too.

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { movesOf } from './domain.mjs';
 import * as store from './store.mjs';
-import { launchBuilder, releaseLaunch } from './headless.mjs';
+import { launchRun, releaseLaunch } from './headless.mjs';
 import { cardPR } from './card-pr.mjs';
 import { addEvents, autoMergeBoard, boardWorktree, commit, git, itemOf, launched, onHome, onOrch, question, read, record, scratchRepo, site, threadOf, at, write } from './board-fixture.mjs';
 import { stopBuild } from './stop.mjs';
@@ -62,7 +62,7 @@ test('builder resume on a Done task moves it straight to In Progress on a fresh 
   let prompt;
   const launch = async (args) => { prompt = args.prompt; return { pid: process.pid, sessionId: 's2', log: 's2.log' }; };
   releaseLaunch(site('orch'), 'w/A1');
-  await launchBuilder(site('orch'), /** @type {any} */ ({ key: 'w/A1', kind: 'claude', model: rec.model }), { launch });
+  await launchRun(site('orch'), /** @type {any} */ ({ key: 'w/A1', kind: 'claude', model: rec.model }), { launch });
   assert.match(prompt, /was Done and is reopened for more work/);
   assert.match(prompt, /Handle the empty list too/);
 

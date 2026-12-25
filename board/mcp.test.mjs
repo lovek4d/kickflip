@@ -44,6 +44,15 @@ test('initialize names the server, echoes a version it speaks, and offers tools 
   assert.match(body.result.instructions, /\/mcpshop/);
 }));
 
+test('a session that lists the old name of a renamed command is told the new one, its tool and how to run it in the shell', (t) => withBoard(t, async ({ call }) => {
+  assert.ok(TOOLS.agent_stop && !TOOLS.builder_stop);
+  assert.equal(TOOLS.agent_stop.command, 'agent stop');
+  const { result } = await call('orchestrator', 'builder_stop', { key: 's/A1', skill: true });
+  assert.equal(result.isError, true);
+  assert.match(result.content[0].text, /^builder_stop is now agent_stop\. .*kickflip board --site mcpshop agent stop s\/A1$/);
+  assert.match((await call('builder', 'builder_stop', { key: 's/A1' })).error.message, /no tool builder_stop for the builder role/);
+}));
+
 test('a notification is accepted with no body, and a path with no role is not found', (t) => withBoard(t, async ({ base }) => {
   const r = await fetch(`${base}/mcp/builder`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) });
   assert.equal(r.status, 202);

@@ -4,10 +4,10 @@
 // each is one attemptLaunch. What it launches from (its brief, its queue entry, its request or its opened record) stands
 // until its record has opened, so one that is still due needs nothing put back; one that can't start or launch is given
 // up, with a thread line and its record, if any, closed.
-import { HELPER, kindNow, runsBeside, VISUAL } from './agent-kinds.mjs';
+import { HELPER, kindNow, rowOf, runsBeside } from './agent-kinds.mjs';
 import { neverLaunched } from './briefs-due.mjs';
 import { appendHold, appendStatus, shownCard } from './cards.mjs';
-import { launchBuilder } from './headless.mjs';
+import { launchRun } from './headless.mjs';
 import { attemptLaunch, leaveDue } from './launch-attempt.mjs';
 import { launchOf, startBeside, startPlanner } from './planner-runs.mjs';
 import { briefOn, dropBrief, restoreBrief } from './questions.mjs';
@@ -17,11 +17,11 @@ import { helperWorktree } from './worktree.mjs';
 
 // The thread line of an agent of kind, a helper's its name, that couldn't start or launch, for error.
 /** @returns {[string, any]} */
-const failedLine = (kind, name, error) => (kind === HELPER ? ['helper-failed', { name, error }] : ['planner-failed', { kind: kind === VISUAL ? 'visual agent' : kind, error }]);
+const failedLine = (kind, name, error) => (kind === HELPER ? ['helper-failed', { name, error }] : ['planner-failed', { kind: rowOf({ kind }).name, error }]);
 
 // How every agent here launches once its record is open, and is given up: attemptLaunch's launch and failed.
 const opened = (site, io) => ({
-  launch: (started, claim) => launchBuilder(site, started, /** @type {any} */ ({ claim, launch: io.launch })),
+  launch: (started, claim) => launchRun(site, started, /** @type {any} */ ({ claim, launch: io.launch })),
   failed: (e, started) => abandonPlanner(site, started.key, failedLine(started.kind, started.agent, e.message), started.agent),
 });
 

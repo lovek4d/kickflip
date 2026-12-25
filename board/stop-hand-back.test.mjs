@@ -62,9 +62,9 @@ async function stopped(b) {
   assert.equal(record().done, undefined);
 }
 
-test("builder stop on a rebase run whose builder done is testing stops that too, so nothing is pushed, and its line says so", async (t) => {
+test("agent stop on a rebase run whose builder done is testing stops that too, so nothing is pushed, and its line says so", async (t) => {
   const b = await handingBackRebase(t);
-  const r = await board('builder', 'stop', 'w/A1');
+  const r = await board('agent', 'stop', 'w/A1');
   assert.equal(r.code, 0, r.err);
   // A hand-back that is testing reads as landing, so the stop's words name a land.
   const words = 'land stopped by orchestrator, with its tests and push; a push already sent stays sent';
@@ -74,12 +74,12 @@ test("builder stop on a rebase run whose builder done is testing stops that too,
   await stopped(b);
 });
 
-test("builder stop stops a rebase run's hand-back that outlived its session", async (t) => {
+test("agent stop stops a rebase run's hand-back that outlived its session", async (t) => {
   const b = await handingBackRebase(t);
   const gone = once(b.agent, 'exit');
   kill(b.agent.pid);
   await gone;
-  const r = await board('builder', 'stop', 'w/A1');
+  const r = await board('agent', 'stop', 'w/A1');
   assert.equal(r.code, 0, r.err);
   await stopped(b);
 });

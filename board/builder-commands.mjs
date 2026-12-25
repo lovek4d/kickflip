@@ -1,5 +1,5 @@
 // The board commands of a task's runs: `builder …`, the agent's own check-in, progress, calls and hand-back and the
-// orchestrator's answers to them, and `agent …`, a run's helpers.
+// orchestrator's answers to them, and `agent …`, a run's helpers and the orchestrator's stop of any run.
 import { boardAt } from '../hub/boards.mjs';
 import { fillRefs } from '../shared/refs.mjs';
 import { UsageError, readInput, refsWith } from './command-flags.mjs';
@@ -232,15 +232,13 @@ export const BUILDER_COMMANDS = {
       return { said: await (await import('./ready-land.mjs')).queuedWords(site, key) };
     },
   },
-  'builder stop': {
-    says: "Stops the task's headless builder, lander or rebase run the board launched, with every process under it and a builder done still testing or pushing; the record stays open, marked stopped, and the task waits on the orchestrator. Refuses a planner or a session's own builder. With skill it stops the owner's skill running there instead, and its record closes.",
-    more: 'The server relaunches nothing, and the task stays In Progress reading "build stopped by orchestrator" ("land …" while it lands); the same words go in its thread, and add that a push already sent stays sent. A done still testing or pushing stops whether its session is gone or not. A build whose builder hasn\'t run yet, its worktree still being made or its launch held, goes back to Todo instead, until a new Start or builder pick. Prints what it stopped, one process a line. Refuses when there is nothing to stop.',
+  'agent stop': {
+    says: "Stops an agent the board launched on the task, with everything it started: its builder, lander or rebase run, a grill, prototype, visual agent or reader, a helper, or the owner's skill. Whatever runs beside it goes on. With several running it stops none and names each, for agent. Refuses a session's own agent.",
+    more: 'A build\'s record stays open, marked stopped, and the task waits on you; its builder done still testing or pushing stops with it. A planner\'s record closes and what it was asked is yours again: brief it again or answer it in the thread, as the board launches nothing from the brief it ran on. A skill\'s or helper\'s record closes, and the agent that asked for the helper reads that it was stopped. The server relaunches nothing. A stopped build\'s task stays In Progress reading "build stopped by orchestrator" ("land …" while it lands); the same words go in its thread, and add that a push already sent stays sent. A done still testing or pushing stops whether its session is gone or not. A build whose builder hasn\'t run yet, its worktree still being made or its launch held, goes back to Todo instead, until a new Start or builder pick. Prints what it stopped, one process a line. Refuses when there is nothing to stop.',
     args: [KEY],
-    flags: { skill: on('stop the /name the owner ran on the task, leaving a build beside it') },
+    flags: { agent: value("the agent to stop, needed when several run: main for the build, else the name the refusal or the task's wait gives", { value: '<name>' }) },
     needsSite: true,
-    run: async (site, [key], f, { ps, grace }) => (f.skill
-      ? (await import('./planner-runs.mjs')).stopSkill(site, key, { ps, grace })
-      : runs.stop(site, key, /** @type {any} */ ({ kill: true, ps, grace }))),
+    run: async (site, [key], f, { ps, grace }) => (await import('./stop.mjs')).stopAgent(site, key, { agent: f.agent, ps, grace }),
   },
   'agent launch': {
     says: "Asks the board for a helper on the task: an agent it launches headless with the task as its brief, on the task's slot. One that writes gets its own worktree off the task's branch. Wait for it with agent wait.",

@@ -1,6 +1,6 @@
 // docs/adr/2026-11-04-0306-builders-launch-headless-check-their-notes-and-land-on-their-own.md
 // docs/adr/2026-11-04-2130-the-hub-launches-every-agent-from-the-card.md
-// The brief each agent the board launches gets (headless.mjs launchBuilder), one builder per role in plain steps either
+// The brief each agent the board launches gets (headless.mjs launchRun), one builder per role in plain steps either
 // agent follows, built from the card: its notes file, the hub's and board's rules, and the board's commands, named as
 // the agent runs them (brief-commands.mjs): its tools, or with tools false the shell's.
 import { fileURLToPath } from 'node:url';

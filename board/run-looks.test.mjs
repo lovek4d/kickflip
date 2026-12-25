@@ -122,9 +122,9 @@ test('every run due is in one look, the runs of one task in one line', async (t)
   assert.match(looks[0].next, /Its builder, 30m in/);
   assert.match(looks[0].next, /Its skill agent, 30m in/);
   assert.match(looks[0].next, /Its helper tests, 30m in/);
-  assert.match(looks[0].next, /builder resume w\/A1 --text ".*builder stop w\/A1/);
-  assert.match(looks[0].next, /builder stop w\/A1 --skill/);
-  assert.match(looks[0].next, /end its process \(7\)/);
+  assert.match(looks[0].next, /builder resume w\/A1 --text ".*agent stop w\/A1 --agent main/);
+  assert.match(looks[0].next, /agent stop w\/A1 --agent skill-1/);
+  assert.match(looks[0].next, /agent stop w\/A1 --agent tests/);
 });
 
 test('a resumed build counts from its resume, not from its first start', async (t) => {

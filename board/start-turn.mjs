@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { builds, LANDER_AGENT, plans } from './agent-kinds.mjs';
+import { builds, buildsCard, LANDER_AGENT } from './agent-kinds.mjs';
 import { appendHold, appendStatus, cardName, leftTodo, loadItem, parseKey, placeIn, shownCard } from './cards.mjs';
 import { moveTodo } from './todo-phase.mjs';
 import { BoardError } from './checks.mjs';
@@ -117,7 +117,7 @@ async function endResume(site, key) {
   return ended;
 }
 
-// Ends what the card's build has coming with no agent yet, for builder stop and item stall, which may run in another
+// Ends what the card's build has coming with no agent yet, for agent stop and item stall, which may run in another
 // process. A resume that waits loses its mark (endResume). A start still making its worktree takes it back and refuses
 // (refuseStopped); one whose record is open is abandoned, and its launch finds the record closed (launchEnded). Either
 // start leaves the task in Todo with a refusal line, which the pull and the restarts leave alone until a new Start or
@@ -168,11 +168,12 @@ export async function openRecords(site, key) {
 // docs/adr/2026-11-05-1809-the-orchestrator-stops-the-boards-own-runs.md
 // The orchestrator's stop of the card's run (build, land), on each open build record as stopped {run, at}: the card
 // reads the stop's words, and the server relaunches neither its builder nor its lander. A pause on it goes, and the rerun
-// mark of a resume under way, so nothing resumes it.
-export async function markStopped(site, key, run) {
+// mark of a resume under way, so nothing resumes it. helpers takes the card's helpers too, which a build's own stop
+// leaves running.
+export async function markStopped(site, key, run, { helpers = false } = {}) {
   const { source } = await loadItem(site, key);
   const at = new Date().toISOString();
-  const running = (record) => isOpen(record) && !plans(record);
+  const running = (record) => isOpen(record) && (helpers ? builds(record) : buildsCard(record));
   for (const file of await builderFiles(source.dir, parseKey(key).id)) {
     if (running(await readRecord(file))) await editRecord(file, (record) => {
       if (!running(record)) return;

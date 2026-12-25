@@ -12,7 +12,7 @@ import { tempDir } from '../shared/temp-dir.mjs';
 import { at, home, launched, onHome, read, scratchRepo, site, write } from './board-fixture.mjs';
 import { checkFailed } from './build-resume.mjs';
 import { buildBoard, launchesDue } from './domain.mjs';
-import { launchBuilder } from './headless.mjs';
+import { launchRun } from './headless.mjs';
 import { builderResume } from './resume.mjs';
 import { readRun } from './run-read.mjs';
 import { launchState, startBuilder, tick } from './runs.mjs';
@@ -61,7 +61,7 @@ const sendLog = (text) => {
 test("a run's notes open with its whole brief, which stays as the agent checks in", async (t) => {
   boardOf(t, { dispatched: 'hub' });
   let prompt;
-  await launchBuilder(orch(), card, { launch: async (args) => {
+  await launchRun(orch(), card, { launch: async (args) => {
     prompt = args.prompt;
     assert.deepEqual((await run()).told.map((e) => [e.from, e.text, Boolean(e.read)]), [['brief', prompt, false]], 'kept before the launch');
     return { pid: process.pid, sessionId: 's1', log: args.log };
@@ -75,8 +75,8 @@ test("a run's notes open with its whole brief, which stays as the agent checks i
 
 test('a launch tried again leaves one brief, the one its agent got', async (t) => {
   boardOf(t, { dispatched: 'hub' });
-  await assert.rejects(launchBuilder(orch(), card, { launch: async () => { throw new Error('no claude'); } }), /no claude/);
-  await launchBuilder(orch(), card, { launch: async ({ log }) => ({ pid: process.pid, sessionId: 's1', log }) });
+  await assert.rejects(launchRun(orch(), card, { launch: async () => { throw new Error('no claude'); } }), /no claude/);
+  await launchRun(orch(), card, { launch: async ({ log }) => ({ pid: process.pid, sessionId: 's1', log }) });
   assert.deepEqual((await told()).map(([from]) => from), ['brief']);
 });
 

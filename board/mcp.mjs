@@ -12,11 +12,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import util from 'node:util';
 import { fileURLToPath } from 'node:url';
+import { routeRecord } from '../hub/routes.mjs';
 import * as store from './store.mjs';
 import { loadItem, loadItemFile } from './cards.mjs';
 import { LANDS, landerStopped, startLander } from './lander.mjs';
 import { itemSources } from './files.mjs';
-import { UsageError, runCommand } from './commands.mjs';
+import { RENAMED, UsageError, runCommand } from './commands.mjs';
 import { ROLES, TOOLS, callOf } from './mcp-tools.mjs';
 import { waitsAgain } from '../bin/event-lines.mjs';
 import { STAMP, asActor, stampEnv } from './actor.mjs';
@@ -179,6 +180,9 @@ const METHODS = {
     tools: ROLES[role].map((name) => ({ name, description: TOOLS[name].description, inputSchema: TOOLS[name].input, annotations: { readOnlyHint: TOOLS[name].read } })),
   }),
   'tools/call': async (board, { name, arguments: input = {} }) => {
+    // A session lists its tools as it opens, so one from before a rename calls the old tool and has no new one.
+    const now = routeRecord(RENAMED, String(name).replaceAll('_', ' '));
+    if (now && ROLES[board.role].includes(now.replace(' ', '_'))) return { isError: true, content: [{ type: 'text', text: `${name} is now ${now.replace(' ', '_')}. A session that lists no such tool runs it in the shell: kickflip board --site ${board.route} ${now} ${/** @type {any} */ (input).key ?? '<file>/<id>'}` }] };
     if (!ROLES[board.role].includes(name)) throw new RpcError(-32602, `no tool ${name} for the ${board.role} role`);
     let call;
     try { call = callOf(name, input); } catch (e) {

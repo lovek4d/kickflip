@@ -36,7 +36,7 @@ const failures = new Map();
  * @property {boolean} [claimed] whether it opens under its launch claim; without, launch takes the claim itself
  * @property {() => any} open opens its run → what launch takes, or null when there is nothing to launch any more
  * @property {(opened: any) => any} [opened] what else its open leaves, once the run is open
- * @property {(opened: any, claim: any) => Promise<any>} launch → headless.mjs launchBuilder's answer
+ * @property {(opened: any, claim: any) => Promise<any>} launch → headless.mjs launchRun's answer
  * @property {(launched: any, opened: any) => any} [up] saves the launch
  * @property {(opened: any) => any} [ended] gives back what its open took, its run having ended first
  * @property {(launched: any) => string} [says] the audit log's result for it; without, its run's

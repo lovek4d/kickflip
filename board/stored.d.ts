@@ -12,6 +12,9 @@ export interface ItemBrief {
   tap?: boolean;
   skill?: string;
   ask?: { text?: string; files?: unknown[] };
+  asks?: unknown[];
+  // The orchestrator stopped the agent that ran on it, so it is owed again (stopped-brief.mjs giveBack).
+  stopped?: boolean;
   // model and skills: a reader's, as item brief --kind reader named them (skills.mjs readerRuns).
   brief?: { heading?: string; text?: string; at: string; model?: string; skills?: string[] };
 }
@@ -565,4 +568,6 @@ export interface CloseFlags {
   next?: string;
   requireNext?: boolean;
   exited?: boolean;
+  // What the orchestrator's stop calls the run it closes (stop.mjs stopAgent).
+  stopped?: string;
 }

@@ -25,7 +25,7 @@ export async function closeOnSwitch(site, key, flags, options) {
   if (item.reopened_at) fail(`${name} was reopened; it closes on the owner's Done`);
   if (item.owner_step) fail(`${name} waits on the owner's step "${item.owner_step}"; it closes on the owner's Done`);
   if (item.release) fail(`${name} waits on its release ${item.release.tag}, so it closes once that publishes`);
-  if ((await openRuns(site, key)).length) fail(`${name} can't close while an agent still runs on it: stop it with builder stop, or wait for it to finish`);
+  if ((await openRuns(site, key)).length) fail(`${name} can't close while an agent still runs on it: stop it with agent stop, or wait for it to finish`);
   const result = await setItem(site, key, { done: true, text, refs }, options);
   await appendStatus(site, key, 'switch-closed');
   await appendRecord(site, key, { call: 'close-on-switch', result: 'closed', reason: text, inputs: { switch: 'close' } }, { once: false });

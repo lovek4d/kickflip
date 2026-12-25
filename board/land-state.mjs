@@ -40,7 +40,7 @@ export const LAND_STATES = {
     tone: 'live',
     card: ({ check }) => (check ? 'Builder fixing what its check found' : 'Builder fixing its land'),
     next: ({ from, reason, check }, { key }) => `${from === 'orchestrator' ? 'Its builder takes your builder resume' : `Its builder fixes what its ${check ? 'check' : 'land'} hit`}: ${reason}. If its builder stopped, builder resume ${key} --text "<what to carry on with>" starts it again, and board.mjs lander ${key} ${check ? 'checks' : 'lands'} the build as it is`,
-    commands: ['lander', 'builder resume', 'builder stop'],
+    commands: ['lander', 'builder resume', 'agent stop'],
     to: ['checking', 'landing', 'verified', 'failed', 'unpushed', 'landed'],
   },
   failed: {

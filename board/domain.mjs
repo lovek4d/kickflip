@@ -33,7 +33,8 @@ import { newBoardAsks } from './board-asks.mjs';
 import { saying, spoken, withRefs } from '../shared/refs.mjs';
 import { sendsAway } from './requests.mjs';
 import { agentName } from './agent-names.mjs';
-import { READER_JOB, investigateNext, readNext, readerOf } from './reader-waits.mjs';
+import { briefNext } from './brief-next.mjs';
+import { investigateNext, readNext, readerOf } from './reader-waits.mjs';
 import { ANSWER, BRIEF_KINDS, BRIEF_WORD, HELPER, READER, VISUAL, beside, builds, inPhaseOf, kindNow, movesCard, ownsBuild, plannerOfPhase, plannerWord, plans, queuedPlannerCard } from './agent-kinds.mjs';
 import { PICK_URL, prototypesOf, roundState } from './prototype-rounds.mjs';
 import { OWNER_WORDS, reviewWords } from './next-words.mjs';
@@ -1735,7 +1736,6 @@ const UNOWNED_NEXT = (key) => `Nothing builds it, and the board restarts its bui
 const RESTART_NEXT = 'restart it once from its worktree with a thread line; if the restarted run goes stale too, item stall it with the reason';
 // docs/adr/2026-11-03-0514-a-builder-records-its-judgment-calls-and-the-session-verifies-them.md
 const CALLS_HOW = (key) => `read each with builder calls ${key} against the task's notes, the owner's words and the other tasks; answer a Question: call they settle, or send back a build you won't verify, with ${resumeWith(key, 'what to change')}; put a call they don't settle, or one that conflicts with the owner's words, to the owner as a question on the task ("ask": "<ask>" in it for a deferred ask); file each "Found:" call as a task (item add), the task it came from closed or not; a rebase run that hands back is yours to try once before the owner; a step only the owner can do once the code lands goes on the task with item set ${key} --owner-step "<the step>" [--check "<check>"]; then builder verified ${key} --note "<what you checked>"; never redo it yourself or with an Agent`;
-const PROTOTYPE_ROUNDS = '; name each prototype to draw as its own round, and each owner request the task owes (a Prototype tap) as a round of its own; each round is one version to show, unless the brief names a real choice in how it looks or behaves, which gets several, each the whole design with only that part differing';
 const UNPLANNED_NEXT =(it) => `${it.ref} is ${it.storedPhase} with no brief, planner or question: item_brief ${it.key} --kind ${plannerOfPhase(it.storedPhase)} --file <draft.md>, or move its phase with item set`;
 // docs/adr/2026-12-02-1430-an-ask-keeps-its-intent-on-every-path.md: a card in a planner's phase that nothing
 // carries: no planner asked for or running, no question open or being written, and nothing else the owner acts on.
@@ -1755,7 +1755,7 @@ function laneSinceOf(it) {
 
 // A stale build's wait: one stopped or gone is restarted, and one whose process runs is looked at. A planner's, its run's.
 function staleOf({ key, builder: b, agents }) {
-  if (b.planner) return plannerStale(key, { ...b, gone: Boolean(b.gone), pid: agents.find((a) => plans(a) && a.started && !a.done && !beside(a)).pid });
+  if (b.planner) return plannerStale(key, { ...b, gone: Boolean(b.gone), name: agents.find((a) => plans(a) && a.started && !a.done && !beside(a)).name });
   if (b.alive) return liveStale(key, b);
   return { kind: 'stale', since: b.silentSince, next: b.stopped ? `${b.stopped}: ${RESTART_NEXT}, or drop the task` : `Find out why the builder went silent, then finish its run or ${RESTART_NEXT}` };
 }
@@ -1812,7 +1812,7 @@ function orchestratorWaitsOf(it, facts, { answeredAt, questioned, startFailed, h
       :`Reply to ${facts.run.name}'s output: read its lines and notes log in the thread, then answer it in the thread, brief the next agent, or decline it in a thread line` },
     // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md: the board launches no grill,
     // prototype, reader or visual agent until the orchestrator writes its brief, whatever else the card asks of the owner.
-    owed && { kind: 'brief', since: owed.at, tap: Boolean(owed.tap), next: `Write the ${owed.kind} brief: item_brief ${it.key} --kind ${owed.kind} --file <draft.md>, with what the discussion settled, what is still open, what the ${{ grill: 'questions', prototype: 'takes', [READER]: 'report', visual: 'page' }[owed.kind]} should cover and the files that matter${{ prototype: PROTOTYPE_ROUNDS, [READER]: READER_JOB }[owed.kind] ?? ''}` },
+    owed && { kind: 'brief', since: owed.at, tap: Boolean(owed.tap), next: briefNext(it.key, owed) },
     ...facts.quiet.map((run) => plannerStale(it.key, run)),
     // While the owner owes the card an answer, the waits below are theirs to unblock.
     ...(ASKING.has(it.action?.kind) ? [] : [
