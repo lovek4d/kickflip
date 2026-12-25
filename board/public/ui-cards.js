@@ -52,12 +52,13 @@
   // The board filter's boxes, in the Filters row's order (docs/adr/2026-11-17-2000-one-board-filter-replaces-waiting-on-you.md,
   // docs/adr/2026-12-04-1107-the-board-filter-is-the-board-menus-show-row.md).
   // The pane's chips use the same list and names. A card may match several boxes or none: Action needed, an owner action
-  // other than its questions; Open questions; Ready, a Todo card by its phase; Blocked. tone colours its chip.
+  // other than its questions; Open questions; Ready, a Todo card by its phase, blocked or not; Blocked. A blocked ready
+  // card is in both and counts in both. tone colours its chip.
   const hasOpenQuestions = (it) => ASKING.has(it.action?.kind) || (it.questions?.state !== 'resolved' && it.questions?.open > 0);
   const FILTER_BOXES = Object.freeze([
     { id: 'action', name: 'Action needed', tone: 'notice', matches: needsAction },
     { id: 'questions', name: 'Open questions', tone: 'info', matches: hasOpenQuestions },
-    { id: 'ready', name: 'Ready', tone: 'success', matches: (it) => it.lane === 'todo' && it.phase === 'ready' && !it.blocked },
+    { id: 'ready', name: 'Ready', tone: 'success', matches: (it) => it.lane === 'todo' && it.phase === 'ready' },
     { id: 'blocked', name: 'Blocked', tone: 'info', matches: (it) => Boolean(it.blocked) },
   ]);
   // off: the unchecked boxes' ids. With none unchecked every card shows; otherwise a card shows only when a checked box

@@ -9841,7 +9841,7 @@ test("under the pane landing's chips the glance lists each lane with its count a
   assert.deepEqual(g.lanes, [
     ['review', 'info', 'In Review1 to review', '1'],
     ['progress', 'notice', 'In Progress1 building · 1 landing · 2 blocked', '4'],
-    ['todo', 'quiet', 'Todo2 ready · 1 staged · 1 backlog · 1 discussing · 1 blocked', '6'],
+    ['todo', 'quiet', 'Todo3 ready · 1 staged · 1 backlog · 1 discussing · 1 blocked', '6'],
     ['done', 'quiet', 'Done4 landed · 1 closed today', '6'],
   ], "a lane's mark is its lane's colour, the stalled card in In Progress red only on its own row; Done's tally names the landed and the closed");
   assert.deepEqual(g.building, [
@@ -11117,19 +11117,19 @@ test("the board menu's Filters row picks one box to show: only its cards stay, i
   assert.deepEqual(m.row(), ['All', false]);
   await m.tap('[data-show-open]');
   assert.equal(m.menu().hidden, false, 'Filters opens its second level in the same menu');
-  assert.deepEqual(m.choices(), [['All', '11', 'true'], ['Action needed', '1', 'false'], ['Open questions', '1', 'false'], ['Ready', '1', 'false'], ['Blocked', '2', 'false']]);
+  assert.deepEqual(m.choices(), [['All', '11', 'true'], ['Action needed', '1', 'false'], ['Open questions', '1', 'false'], ['Ready', '2', 'false'], ['Blocked', '2', 'false']]);
   await m.tap('[data-show-back]');
   assert.deepEqual([m.menu().querySelector('[data-show-back]'), m.row()], [null, ['All', false]], 'the back row returns to the rows');
 
   await m.pick('ready');
   assert.equal(m.menu().hidden, true, 'a pick closes the menu');
-  assert.deepEqual([keys(), todoCount(), banner(), nameLine()], [['R1'], '1 of 9', 'Showing Ready · 10 hidden', [true, false]], "the banner shows it, the board's name does not");
+  assert.deepEqual([keys(), todoCount(), banner(), nameLine()], [['B1', 'R1'], '2 of 9', 'Showing Ready · 9 hidden', [true, false]], "the banner shows it, the board's name does not");
   await m.show();
   assert.deepEqual(m.choices().map((c) => c[2]), ['false', 'false', 'false', 'true', 'false'], 'the shown box is ticked');
   await m.tap('[data-show-back]');
   assert.deepEqual(m.row(), ['Ready', true], 'the row reads it in orange');
   await m.pick('blocked');
-  assert.deepEqual(keys(), ['B1', 'H1'], 'a blocked ready card is Blocked, not Ready, and a pick replaces the last');
+  assert.deepEqual(keys(), ['B1', 'H1'], 'a blocked ready card is Blocked too, and a pick replaces the last');
   await m.pick('questions');
   assert.deepEqual(keys(), ['Q1']);
   await m.pick('action');
