@@ -20,7 +20,7 @@ import { BoardError, nothingToLand } from './checks.mjs';
 import { landRetry, saysSame, withUnpushed } from './hub-lines.mjs';
 import { routeRecord } from '../hub/routes.mjs';
 import { readThreadLog, threadFile, readAskLinks, askCardOf, messageText, cardName, shownCard, loadItem, heldMerge, appendStatus, appendWaitOver, setItem, appendMessage, builderModel, cardTitleOf, boardSource, commitRefs, refuseCites, openKeys, parseKey, depCards } from './cards.mjs';
-import { checkClose } from './questions.mjs';
+import { checkClose, hasOpenQuestion } from './questions.mjs';
 import { editJSON, readJSON } from './files.mjs';
 import { editRecord } from './edit-item.mjs';
 import { withFileLock } from '../hub/locks.mjs';
@@ -199,6 +199,7 @@ export async function finishCard(site, key, { text, closing, ownerStep, check, r
     if (e.lateCalls) return handBackLateCalls(site, key);
     if (e.nothingToLand && await isVerified(site, key)) return waitUnlanded(site, key, text);
     if (resume && e.limited) return waitOutLimit(site, key, e.limited, text);
+    if (resume && e.asking) return waitAfresh(site, key, text, undefined, `not landed: ${e.message}`);
     const why = e.message.split('\n')[0];
     const refused = resume && e instanceof BoardError;
     if (refused && await landFailed(site, key, e.message, e.hit)) e.resumes = true;
@@ -244,10 +245,13 @@ function landEndOf(e) {
 // GitHub's hourly limit refused the card's land, which resets at until: nothing is broken, so its builder isn't resumed
 // and nothing faults. The build stays verified with that time, which holds its land (land-step.mjs), restamped so the
 // land after it is a first launch. → {said, lines}
-async function waitOutLimit(site, key, until, text) {
-  await landTo(site, key, 'verified', { limited: until });
+const waitOutLimit = (site, key, until, text) => waitAfresh(site, key, text, { limited: until }, `not landed: ${limitWords(until)}; the board lands it after that`);
+
+// The build goes back to waiting to land, with fields on its land, its next launch a first one. → {said, lines}
+async function waitAfresh(site, key, text, fields, said) {
+  await landTo(site, key, 'verified', fields);
   await (await import('./ready-land.mjs')).restampReady(site, key, text);
-  return { said: `not landed: ${limitWords(until)}; the board lands it after that`, lines: [] };
+  return { said, lines: [] };
 }
 
 // A verified build whose branch has nothing to land: its builders close, its worktree stays, and the card waits In
@@ -398,7 +402,14 @@ async function landCard(site, key, { tree, ref, base, remote, text, closing, clo
   const push = (commit) => { if (pushes) unpushed = pushBase(tree.lands.dir, base, commit); };
   let landed;
   try {
-    landed = await landInTurn({ ...tree, ref, site, key, commit: { ...await commitRefs(site, key), body: await keptPRBody(site, key) } }, { ...tests, hold: !go, task, lockWait, push, found: (files) => excusedLand(site, key, files, base), sync: async () => { await lastCheck(); await sync(); } });
+    // [Work on main never waits in In Progress](../docs/adr/2026-12-25-1057-work-on-main-never-waits-in-in-progress.md):
+    // a question asked since the land began would refuse the close after main moved, so it holds the land before.
+    const beforeMainMoves = async () => {
+      await lastCheck();
+      if (await hasOpenQuestion(site, key)) throw Object.assign(new BoardError(`${ref} has an open question, so it lands once that is answered`), { asking: true });
+      await sync();
+    };
+    landed = await landInTurn({ ...tree, ref, site, key, commit: { ...await commitRefs(site, key), body: await keptPRBody(site, key) } }, { ...tests, hold: !go, task, lockWait, push, found: (files) => excusedLand(site, key, files, base), sync: beforeMainMoves });
   } catch (e) {
     // docs/adr/2026-11-17-0519-a-land-failing-on-mains-own-test-blocks-on-mains-fix.md
     if (!e.failsOnBase) throw e;

@@ -53,7 +53,7 @@ import { buildFailedWait, buildKind, orchestratorWroteAt, taskBuild } from './ta
 import { checksOf } from './board-checks.mjs';
 import { ASK_WAITS, withHub } from './with-hub.mjs';
 import { needsAnswer } from './needs.mjs';
-import { askNext, callsStep, relayTo, UNBLOCKED_RESTART } from './builder-message-next.mjs';
+import { askNext, callsStep, replyNext, UNBLOCKED_RESTART, UNOWNED_NEXT } from './builder-message-next.mjs';
 import { LINE_WORDS } from './line-length.mjs';
 import { placeInQueue, pullableCard, pullQueue } from './pull-queue.mjs';
 import { STAGING_CHECKS, STAGING_STEP } from './staging-next.mjs';
@@ -266,10 +266,14 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
   if (awaitsDone) waitsOn = 'owner';
   // docs/adr/2026-11-09-1804-in-progress-means-a-builder-runs.md: In Progress is a builder running on the card. A ready
   // PR gone red, and a reopened card nothing has built since its reopening, the owner's reply unanswered or a follow-up
-  // Next set, wait in In Review on the orchestrator until it starts a builder. A build marked rerun is a builder the
-  // board server is about to resume, so its ready PR stays In Progress.
+  // Next set, wait in In Review on the orchestrator until it starts a builder. So does a reopened card with nothing
+  // running whose PRs have all merged or closed, built since or not
+  // ([Work on main never waits in In Progress](../docs/adr/2026-12-25-1057-work-on-main-never-waits-in-in-progress.md)).
+  // A build marked rerun is a builder the board server is about to resume, so its ready PR stays In Progress.
   const builtSinceReopen = Boolean(reopenAt) && agents.some((a) => builds(a) && String(a.started || '') > String(reopenAt));
-  const idle = lane === 'progress' && !waitsOn && !runs.some((a) => a.rerun) && (redReady || (Boolean(reopenAt) && !builtSinceReopen));
+  const prsOver = views.length > 0 && views.every((v) => v.status === PR_STATE.merged || v.status === PR_STATE.closed);
+  const idle = lane === 'progress' && !waitsOn && !runs.some((a) => a.rerun)
+    && (redReady || (Boolean(reopenAt) && (!builtSinceReopen || (prsOver && !runs.length))));
   if (idle) lane = 'review';
   const tapped = holdAsk && String(holdAsk.ts) > String(it.held_at || '');
   // docs/adr/2026-11-15-2230-the-owners-hold-is-a-block.md: the owner's block, stored as the item's held and pick_up_at
@@ -904,7 +908,7 @@ export function buildBoard(snapshot) {
       // by the owner and owing a Next (owesNext), is stuck since the later of its move in and its last record's close,
       // which launchesDue's restart reads.
       const recs = Object.values(runs);
-      card.stuckSince = it.lane === 'progress' && !it.held && it.lane_at && owesNext(it, recs)
+      card.stuckSince = it.lane === 'progress' && !card.finished && !it.held && it.lane_at && owesNext(it, recs)
         ? [String(it.lane_at), ...recs.map((r) => r?.done).filter(Boolean).map(String)].sort().at(-1) : null;
       // An offered script waits on the owner's Run or Decline (actionOf).
       card.archivedTags = card.tags.filter((t) => archivedTags.has(t.toLowerCase()));
@@ -1725,8 +1729,6 @@ export function ownerActions(built) {
 // its wakes (waitsStep) and never clears; buildBoard adds held, its pickup in the session's current turn, which the card
 // reads as thinking. → [{kind, since, picked, next}], next saying what it waits for.
 const STALL_NEXT = "item stall it with the reason when it can't go on";
-// docs/adr/2026-11-18-2000-builder-start-takes-up-a-launch.md: the board restarts the card's builder in place itself.
-const UNOWNED_NEXT = (key) => `Nothing builds it, and the board restarts its builder in place within minutes; if it hasn't, read why in audit ${key}, fix what refused it, or set its Next`;
 // docs/adr/2026-11-06-1653-the-orchestrator-reviews-every-lane-on-a-schedule.md
 const RESTART_NEXT = 'restart it once from its worktree with a thread line; if the restarted run goes stale too, item stall it with the reason';
 const UNPLANNED_NEXT =(it) => `${it.ref} is ${it.storedPhase} with no brief, planner or question: item_brief ${it.key} --kind ${plannerOfPhase(it.storedPhase)} --file <draft.md>, or move its phase with item set`;
@@ -1751,13 +1753,6 @@ function staleOf({ key, builder: b, agents }) {
   if (b.planner) return plannerStale(key, { ...b, gone: Boolean(b.gone), name: agents.find((a) => plans(a) && a.started && !a.done && !beside(a)).name });
   if (b.alive) return liveStale(key, b);
   return { kind: 'stale', since: b.silentSince, next: b.stopped ? `${b.stopped}: ${RESTART_NEXT}, or drop the task` : `Find out why the builder went silent, then finish its run or ${RESTART_NEXT}` };
-}
-// The reply wait's Next: on a card In Progress with a builder, the owner's words reach it only through the orchestrator
-// (docs/adr/2026-11-24-2140-owner-words-reach-a-builder-only-through-the-orchestrator.md).
-function replyNext(it) {
-  const next = "Act on the owner's reply: answer it in the thread, or act and let the action's line answer it";
-  if (it.lane === 'progress' && it.builder) return `${next}. Its builder never sees the owner's words: relay what belongs in the build with ${relayTo(it.key)}, or answer it`;
-  return next;
 }
 function orchestratorWaitsOf(it, facts, { answeredAt, questioned, startFailed, hands }) {
   const running = (kind) => it.agents.some((a) => a.kind === kind && a.started && !a.done);
@@ -1826,7 +1821,7 @@ function orchestratorWaitsOf(it, facts, { answeredAt, questioned, startFailed, h
       // docs/adr/2026-11-14-2015-a-clean-visual-end-with-no-page-reads-unplaced.md: held until a page lands or a newer visual agent starts.
       unplaced && { kind: 'visual', since: unplaced, next: 'Its visual agent ended without placing its page: read its log, then place the page with visual add, or ask for the visual again' },
       it.refusal && facts.refusedAt && { kind: 'refused', since: facts.refusedAt, next: `${it.refusal}: fix what refused the build and start it, or say on the task why it waits` },
-      it.next === NO_NEXT && lastBuild && { kind: 'unowned', since: lastBuild, next: UNOWNED_NEXT(it.key) },
+      it.next === NO_NEXT && lastBuild && { kind: 'unowned', since: lastBuild, next: UNOWNED_NEXT(it) },
       unplanned(it, questioned) && { kind: 'unplanned', since: facts.settledAt, next: UNPLANNED_NEXT(it) },
     ]),
   ];
