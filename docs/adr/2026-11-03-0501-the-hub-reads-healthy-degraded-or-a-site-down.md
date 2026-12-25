@@ -1,5 +1,7 @@
 # The hub reads Healthy, Degraded or a site down, and notifications leave the board links
 
+Superseded in part by commit 54487981: tapping the status no longer jumps to Integrations. The word is plain text, and opens the Restart hub confirm only while the hub runs older code than its files.
+
 Superseded in part by [the Hub page lists no boards or pages](2026-12-19-1200-the-hub-page-lists-no-boards-or-pages.md): the board rows and the failing link named under each go; the Hub row's word and its count of failing links stay.
 
 This supersedes in part [hub links turn red only after a grace period](2026-10-29-1639-hub-links-turn-red-only-after-a-grace-period.md): its push link and that link's grace period go, and a link past its grace period reads amber on the hub page, not red. It also changes the "<n> broken" and "Needs a restart" words of the hub's status ([every builder works in a worktree, and the hub's own fault shows once](2026-10-30-1654-every-builder-works-in-a-worktree.md) keeps its stale-code detail).

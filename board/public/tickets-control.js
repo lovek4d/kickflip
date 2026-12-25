@@ -90,7 +90,7 @@
     function detail(source) {
       if (source === 'github' && !repo()) return `<p class="muted small" role="status">GitHub issues need a repo on GitHub, and ${isNew ? 'the repo chosen above' : 'this board’s repo'} isn’t on GitHub.</p>`;
       if (draft.source !== source) return '';
-      if (source === 'none') return '<p class="muted small">Every task is numbered T-1, T-2… on this board, with no ticket. Its badge reads Task.</p>';
+      if (source === 'none') return '<p class="muted small">Every task is numbered T-1, T-2… on this board, with no ticket. Its badge reads T-&lt;n&gt;.</p>';
       if (source === 'github') return `<div class="who tk-static"><span>Issues in ${esc(repo())}<span class="muted small sub">${isNew ? 'The repo chosen above' : 'The board’s repo, set above'}. A task opens an issue there${draft.account ? ` as gh account ${esc(draft.account)}` : ''} when it goes ready to build; its badge then reads #41.</span></span></div>`;
       return linearDetail();
     }

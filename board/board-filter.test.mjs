@@ -79,8 +79,8 @@ test('a Done task adds to no count, yet the filter still shows it', () => {
   assert.equal(filterHides(done, filterOnly(['questions'])), false);
 });
 
-// docs/adr/2026-12-04-1107-the-board-filter-is-the-board-menus-show-row.md: the Show row, the line under the board's
-// name and the banner read the filter in the same words.
+// docs/adr/2026-12-04-1107-the-board-filter-is-the-board-menus-show-row.md: the Show row and the banner read the filter
+// in the same words.
 test('the filter reads All with no box unchecked, else the shown boxes by name in order, or nothing', () => {
   assert.equal(filterWords([]), 'All');
   assert.equal(filterWords(filterOnly(['ready'])), 'Ready');

@@ -1,5 +1,11 @@
 # Triage runs once overnight on cards waiting on your answers
 
+Superseded in part by [one hub Triage overnight switch replaces the board toggle](2026-11-16-0100-one-hub-triage-overnight-switch-replaces-the-board-toggle.md): the hub's switch turns triage on, not a board's `auto_triage`.
+
+Superseded in part by [overnight triage proposes a stale board description as a task with one question](2026-11-16-2100-overnight-triage-proposes-a-stale-board-description.md): a board description due a check sends the triage even with fewer than two cards waiting on questions.
+
+Superseded in part by [every question sits on a task](2026-12-16-1333-every-question-sits-on-a-task.md): the triage files a task for its night and puts its questions there, with no dated topic.
+
 Supersedes [an idle board triages its Todo once a day when it changed](2026-11-03-1551-an-idle-board-triages-its-todo-once-a-day.md).
 
 The owner, on #190 (11/04), kept auto triage but changed its target: when the cards on hand are waiting on grill questions the owner hasn't answered yet, triage them, merging questions across cards and deduplicating cards, as "an overnight thing, like middle of the overnight. It runs once. So it's just there ready for you in the morning". The #202 grill settled the rest.

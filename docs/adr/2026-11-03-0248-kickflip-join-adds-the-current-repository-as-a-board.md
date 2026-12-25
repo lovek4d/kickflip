@@ -1,5 +1,7 @@
 # kickflip join adds the current repository as a board
 
+Superseded in part by [a New board can anchor on a folder on this Mac](2026-11-18-0724-a-new-board-can-anchor-on-a-folder-on-this-mac.md): the New board sheet has no line pointing to `kickflip join`; it takes the folder itself.
+
 This supersedes in part [a page joins without a session](2026-11-01-1446-a-page-joins-without-a-session.md), on how a join names its site; [the hub trusts the clones it makes](2026-11-02-1549-the-hub-trusts-the-clones-it-makes.md), on which folders the hub marks trusted; [a new board chooses a repo and branch](2026-10-31-1636-a-new-board-chooses-a-repo-and-branch.md), on where a board without a GitHub repo builds; and [the hub starts a new board's session itself](2026-10-31-0137-the-hub-starts-a-new-boards-session.md), on the join flags New board's session gets.
 
 The owner asked on #48: "just make it a short command that interactively joins the current repository to the running hub and if the hub is not running it tells you to do kick flip install", and settled the shape in a grill on #53 (11/03). New board in the app stays clone-from-git; this is the path for a repo already on the host.

@@ -3194,7 +3194,7 @@ test('New board chooses a searchable repo before board details, defaults its bra
     assert.match(sheet.textContent, /External ticketsEvery task is a board task, T-1, T-2…, whatever is picked\. External tickets gives each one a Linear or GitHub issue as well\. You can change it in Board settings\./);
     const pressed = () => control.querySelector('[aria-pressed="true"]').dataset.tkSource;
     assert.equal(pressed(), 'none');
-    assert.match(control.textContent, /Every task is numbered T-1, T-2… on this board, with no ticket/);
+    assert.match(control.textContent, /Every task is numbered T-1, T-2… on this board, with no ticket\. Its badge reads T-<n>\./);
     assert.equal(start.disabled, false);
     page.fire(control, 'click', { target: control.querySelector('[data-tk-source="linear"]') });
     await tick(); await tick();

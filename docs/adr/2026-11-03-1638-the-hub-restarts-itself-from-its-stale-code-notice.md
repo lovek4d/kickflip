@@ -1,5 +1,7 @@
 # The hub restarts itself from its stale-code notice
 
+Superseded in part by commit 54487981: the status word jumps nowhere, to Integrations or to Restart hub. While the hub runs older code it is a button that opens the Restart hub confirm itself; otherwise it is plain text.
+
 The owner asked on #146: "I think the hub needs a restart is kind of broken. Please audit that. … it just scrolls down, but it doesn't seem to scroll to anything in particular. I figure maybe it should just have a confirmation or something."
 
 - **The audit.** While the hub ran older code than its files, the Hub row's Degraded word jumped to `#integrations`, the Integrations heading, as for a failing link; nothing there restarts the hub, and the row only named the `launchctl kickstart` command to run by hand.

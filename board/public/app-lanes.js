@@ -163,9 +163,8 @@ BoardView.part((B) => {
   // docs/adr/2026-12-04-1107-the-board-filter-is-the-board-menus-show-row.md
   // The board filter: the unchecked boxes (ui-cards.js FILTER_BOXES), none until the owner picks what to show from the
   // board menu's Filters row (app-header.js). With any box unchecked only the cards matching a checked box show, in every
-  // lane (a card no box matches hides), and an orange line under the board's name and a banner (app-banner.js
-  // renderFilterBanner) say so. The unchecked boxes are kept until reload (state.boardFilter, which the board's place
-  // carries to another board and back).
+  // lane (a card no box matches hides), and a banner (app-banner.js renderFilterBanner) says so. The unchecked boxes
+  // are kept until reload (state.boardFilter, which the board's place carries to another board and back).
   state.boardFilter = B.place?.boardFilter || [];
   B.keep(() => ({ boardFilter: state.boardFilter }));
   const unchecked = () => state.boardFilter;

@@ -1,8 +1,10 @@
 ---
-status: superseded in part by 2026-11-02-1607-a-pick-with-no-note-settles-a-prototype-round, 2026-11-02-1700-a-confirm-waits-for-claudes-update, 2026-11-02-1822-each-question-has-its-own-prototype-eye and 2026-11-03-0504-a-prototype-pick-is-the-builds-go
+status: superseded in part by 2026-11-02-1607-a-pick-with-no-note-settles-a-prototype-round, 2026-11-02-1700-a-confirm-waits-for-claudes-update, 2026-11-02-1822-each-question-has-its-own-prototype-eye, 2026-11-03-0504-a-prototype-pick-is-the-builds-go and 2026-11-15-1200-waiting-on-you-is-one-list-of-rows-opening-the-questions-sheet
 ---
 
 # A prototype round ends with a one-take confirm
+
+Superseded in part by [Waiting on you is one list of rows, each opening the questions sheet](2026-11-15-1200-waiting-on-you-is-one-list-of-rows-opening-the-questions-sheet.md): there is no topic head, so no "Prototype round N" or "Round N closed" shows in one.
 
 Superseded in part by [a pick with no note settles a prototype round](2026-11-02-1607-a-pick-with-no-note-settles-a-prototype-round.md): a pick with no note settles the round and opens no confirm, and a note with no take resolves its question.
 

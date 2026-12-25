@@ -1,8 +1,14 @@
 ---
-status: superseded in part by 2026-11-01-2347-kickflip-owns-the-reviewer-record and 2026-10-29-1639-pushes-only-when-something-waits-on-the-owner
+status: superseded in part by 2026-11-01-2347-kickflip-owns-the-reviewer-record, 2026-10-29-1639-pushes-only-when-something-waits-on-the-owner, 2026-11-03-0501-the-hub-reads-healthy-degraded-or-a-site-down, 2026-11-05-1000-record-only-events-do-not-wake-the-session and 2026-11-15-0123-the-hub-restarts-a-session-not-listening-and-a-server-not-answering
 ---
 
 # One board registry for every hub feature
+
+Superseded in part by [the hub reads Healthy, Degraded or a site down, and notifications leave the board links](2026-11-03-0501-the-hub-reads-healthy-degraded-or-a-site-down.md): there is no push link among a board's links.
+
+Superseded in part by [record-only events do not wake the session](2026-11-05-1000-record-only-events-do-not-wake-the-session.md): the handshake appends a `ping` that the watcher answers itself, in place of the `hello` event the session answered with `hello-ack`.
+
+Superseded in part by [the hub restarts a session not listening and a server not answering, and logs each restart](2026-11-15-0123-the-hub-restarts-a-session-not-listening-and-a-server-not-answering.md): the not-listening push goes only when no restart already pushed for the outage.
 
 Superseded in part by [kickflip owns the reviewer record](2026-11-01-2347-kickflip-owns-the-reviewer-record.md): reviewer links now use kickflip’s shared item-record reader with legacy topic fallback; monitor.json supplies no board watched state.
 
