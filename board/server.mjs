@@ -1427,11 +1427,11 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   const heldIf = (pass) => { if (pass.held) heldByPause = true; };
 
   // docs/adr/2026-11-09-1300-a-card-pause-stops-its-builder-at-its-next-stopping-point.md
-  // One pass of the card pauses (domain.mjs pauseWork) over the built items, with gate the usage gate: each running build
-  // a usage pause or Pause hub now holds is asked to pause, a pause whose cause cleared before its builder
-  // stopped comes off, and a build still running PAUSE_HARD_STOP after it was asked is marked paused and its
-  // board-launched process stopped. pausesLive keeps the minute check running the pass while any pause stands. The
-  // paused builds due to resume are the launches due's (domain.mjs launchesDue).
+  // One pass of the card pauses (domain.mjs pauseWork) over the built items and the usage gate: each running build a
+  // usage pause or Pause hub now holds is asked to pause, a pause whose cause cleared before its builder stopped comes
+  // off, and a build still running PAUSE_HARD_STOP after it was asked is marked paused and its process stopped, once ps
+  // answers. pausesLive keeps the minute check running while any pause stands. Paused builds due to resume are
+  // launchesDue's (domain.mjs).
   let pausesLive = false;
   async function checkPauses(items, gate) {
     const opts = { usageHeld: (kind) => pausesRunning(gate, kind) };
@@ -1446,9 +1446,10 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
       logCall({ call: 'pause', key, result: 'dropped', reason: 'Its cause cleared before its builder reached a stopping point.', inputs: {} });
     }
     for (const key of work.stop) {
+      const agents = await runs.launchedBuilds(here, key);
+      if (!agents) continue;
       await markPaused(here, key);
-      const agent = (await runs.launchedBuilds(here, key))[0];
-      const stopped = agent ? await stopAll([agent.pid]) : [];
+      const stopped = agents[0] ? await stopAll([agents[0].pid]) : [];
       logCall({ call: 'pause', key, result: 'hard stop', reason: 'Its builder reached no stopping point within 15 minutes of the pause.', inputs: { stopped: stopped.map((p) => p.pid) } });
     }
     if (work.ask.length || work.drop.length || work.stop.length) dataVersion++;

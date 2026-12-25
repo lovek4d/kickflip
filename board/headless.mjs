@@ -36,11 +36,12 @@ export const BOARD_CLI = fileURLToPath(new URL('./bin/board.mjs', import.meta.ur
 
 // The agents launchRun started, of agents each {pid, at} as runs.mjs openRuns reads them, whose process still
 // runs. Pids get reused, so a pid counts only while its process started within LAUNCH_WINDOW before the session was
-// recorded; with no answer from ps, none does.
+// recorded. → those agents, or null when ps gave no answer, so any of them may run
 const LAUNCH_WINDOW = 60_000;
 export function launchedAgents(agents, { starts = processStarts } = {}) {
   const pids = agents.filter((a) => a.pid && a.at).map((a) => a.pid);
-  const started = (pids.length && starts(pids)) || new Map();
+  const started = pids.length ? starts(pids) : new Map();
+  if (!started) return null;
   return agents.filter((a) => {
     const at = started.get(a.pid);
     return at !== undefined && at <= Date.parse(a.at) && at >= Date.parse(a.at) - LAUNCH_WINDOW;
@@ -50,7 +51,8 @@ export function launchedAgents(agents, { starts = processStarts } = {}) {
 // Whether the agent launchRun started may still run: false only when ps answered and its process isn't listed.
 // With no answer from ps its liveness is unknown, so it may run (a closing check never reads a busy Mac as a dead agent).
 export function agentMayRun(agent, { starts = processStarts } = {}) {
-  return starts([agent.pid]) === null || launchedAgents([agent], { starts }).length > 0;
+  const started = starts([agent.pid]);
+  return started === null || launchedAgents([agent], { starts: () => started }).length > 0;
 }
 
 // Whether a card already has a builder, from its open builder records (runs.mjs openRuns): one with no process yet is a
@@ -60,10 +62,11 @@ export function hasBuilder(runs, { starts = processStarts } = {}) {
   return runs.some((r) => !r.pid || agentMayRun(r, { starts }));
 }
 
-// Stops the agents launchRun started (launchedAgents), each with everything it started (shared/process-tree.mjs).
+// Stops the agents launchRun started (launchedAgents), each with everything it started (shared/process-tree.mjs), and
+// none when ps gave no answer.
 /** @param {{pid: number | null, at: string | null}[]} agents */
 export async function stopAgents(agents, { starts = processStarts, stop = stopAll } = {}) {
-  const mine = launchedAgents(agents, { starts }).map((a) => a.pid);
+  const mine = (launchedAgents(agents, { starts }) ?? []).map((a) => a.pid);
   if (mine.length) await stop(mine, { unread: (why) => console.error(`stopping agent ${mine.join(', ')}: ${why}`) });
 }
 

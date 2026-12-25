@@ -14,7 +14,7 @@ import { holdingLandLock, moveQueuedLand, landQueue } from './land-queue.mjs';
 import { buildBoard, stoppedWords } from './domain.mjs';
 import { PLANNER_PHASE } from './agent-kinds.mjs';
 import { briefsDue } from './briefs-due.mjs';
-import { stopAgent } from './stop.mjs';
+import { stallCard, stopAgent, stopLand } from './stop.mjs';
 import { asksOf, owe, withAsks } from './todo-phase.mjs';
 import { launchOf } from './planner-runs.mjs';
 
@@ -277,6 +277,63 @@ test("a planner whose process table can't be read still stops, with its request 
   assert.equal(alive(run.root), false);
   assert.ok(said.some((l) => /process table|ps gave no answer/.test(l)), said.join('\n'));
   assert.equal(a1().briefs[0].stopped, true);
+});
+
+// ps with no answer to the looks fails names, each numbered from 1: a look asks when pids started, and the read of the
+// whole process table is none.
+const failing = (fails) => {
+  let looks = 0;
+  return (argv) => (argv.some((a) => a.includes('lstart')) && fails(++looks) ? null : ps(argv));
+};
+for (const [what, stop] of /** @type {[string, (runner: any) => Promise<any>][]} */ ([
+  ['agent stop', (runner) => stopAgent(site('orch'), 'w/A1', runner)],
+  ['item stall', (runner) => stallCard(site('orch'), 'w/A1', 'Crashed twice', runner)],
+])) {
+  for (const [when, noAnswer] of /** @type {[string, any][]} */ ([
+    ['at all', () => null],
+    ['at the first look', failing((look) => look === 1)],
+  ])) {
+    test(`${what} on a build stops nothing and changes nothing when ps gives no answer ${when}, and works run again`, async (t) => {
+      onHome(t);
+      const run = await fakeRun(t);
+      setA1({ lane: 'progress' });
+      write(recordFile(), running('claude', run.root));
+      const before = [read(recordFile()), read(waveFile()), thread()];
+      await assert.rejects(stop({ ps: noAnswer, grace: Infinity }), /ps gave no answer, so nothing was stopped; run it again/);
+      assert.deepEqual([read(recordFile()), read(waveFile()), thread()], before);
+      assert.ok(alive(run.root));
+      await stop({ ps, grace: Infinity });
+      assert.deepEqual([alive(run.root), read(recordFile()).stopped.run], [false, 'build']);
+    });
+  }
+
+  for (const [when, later] of /** @type {[string, any][]} */ ([
+    ['a later look', failing((look) => look > 1)],
+    ['the process table', (argv) => (argv.includes('-A') ? null : ps(argv))],
+  ])) {
+    test(`${what} on a build its first look found stops it when ps gives no answer for ${when}`, async (t) => {
+      onHome(t);
+      const run = await fakeRun(t);
+      setA1({ lane: 'progress' });
+      write(recordFile(), running('claude', run.root));
+      const { lines: said } = await stop({ ps: later, grace: Infinity });
+      assert.deepEqual([alive(run.root), read(recordFile()).stopped.run], [false, 'build']);
+      assert.equal(said.some((l) => /process table couldn't be read/.test(l)), when === 'the process table', said.join('\n'));
+    });
+  }
+}
+
+test("item stall and land stop on the pass's land change nothing when ps gives no answer", async (t) => {
+  onHome(t);
+  const run = await fakeRun(t);
+  setA1({ lane: 'progress', land: { state: 'landing', since: now(), run: { pid: run.land } } });
+  write(kick('landing', 'A1'), { pid: run.land, at: now() });
+  const before = read(waveFile());
+  for (const noAnswer of [() => null, (argv) => (argv.includes('pgid=') ? null : ps(argv))]) {
+    await assert.rejects(stallCard(site('orch'), 'w/A1', 'Its suite hangs', { ps: noAnswer }), /ps gave no answer, so nothing was stopped/);
+    await assert.rejects(stopLand(site('orch'), 'w/A1', { ps: noAnswer }), /ps gave no answer, so nothing was stopped/);
+  }
+  assert.deepEqual([read(waveFile()), alive(run.land)], [before, true]);
 });
 
 test("item stall stops the build's helpers with it, and leaves a planner beside it running", async (t) => {

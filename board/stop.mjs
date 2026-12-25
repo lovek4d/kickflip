@@ -23,7 +23,18 @@ import { orchestratorDid, stoppedWords } from './domain.mjs';
 import { ps as livePs } from '../hub/live.mjs';
 import { stopAll } from '../shared/process-tree.mjs';
 
+// [A stop that couldn't look stops nothing](../docs/adr/2026-12-25-0543-a-stop-that-couldnt-look-stops-nothing.md)
+// Each stop looks for its processes before it changes anything, and refuses with this when ps gives no answer.
 const NO_PS = 'ps gave no answer, so nothing was stopped; run it again';
+// A second look at the card's agents, for one whose start named its process since the first look, which found those in
+// found: with no answer now, those stand.
+const lookAgain = (agents, found) => agents ?? (found.length ? found : fail(NO_PS));
+// runner for a stop whose record is changed already, so it can't be refused: when the process table can't be read, each
+// leader's own process group stops, and unread gets the words that say so (process-tree.mjs stopAll).
+const unrefused = (runner) => {
+  const unread = [];
+  return { unread, runner: { ...runner, unread: (why) => unread.push(why) } };
+};
 
 // A stall reason that names something to wait for (a quiet host, a landing task) is a block until a condition.
 const WAIT_CONDITION = /\bwaiting\b|\bwait(s)? (for|until|on)\b|\buntil\b|\bonce (the|it|a|all|they|its)\b/i;
@@ -55,7 +66,7 @@ async function stopEarlierRun(site, key, runner) {
 // everything they started (process-tree.mjs stopAll), and writes words as a thread line. → the processes it stopped
 async function stopProcess(site, key, run, leaders, runner, words = stoppedWords(run)) {
   await markStopped(site, key, run);
-  const processes = await stopAll(leaders, runner);
+  const processes = leaders.length ? await stopAll(leaders, runner) : [];
   await settleLand(site, key);
   await appendStatus(site, key, 'run-stopped', { words });
   return processes;
@@ -124,9 +135,8 @@ async function stopRun(site, key, ref, { name, record }, runner) {
   if (!(await readRecord(file))?.stopped) fail(`${ref}'s ${called} has just ended`);
   const { owed } = rowOf(record, name);
   if (owed) await giveBack(site, key, /** @type {any} */ (record.brief));
-  // Closed already, it can't be refused for a process table that can't be read: its own process group stops, and it says so.
-  const unread = [];
-  const processes = leaders.length ? await stopAll(leaders, { ...runner, unread: (why) => unread.push(why) }) : [];
+  const { unread, runner: sure } = unrefused(runner);
+  const processes = leaders.length ? await stopAll(leaders, sure) : [];
   await appendStatus(site, key, 'run-stopped', { words: stoppedWords(called) });
   const lines = [...stoppedLines(ref, stoppedWords(called), processes), ...unread];
   return { lines: owed ? [...lines, `what it was asked is yours again: brief it again with item_brief ${key} --kind ${kindOf(record)}, or answer it in the thread`] : lines };
@@ -140,6 +150,7 @@ async function stopRun(site, key, ref, { name, record }, runner) {
 export async function stopBuild(site, key, runner = {}) {
   const ref = await cardName(site, key);
   const handing = handBackPids(ref, runner);
+  const found = await launchedBuilds(site, key, runner) ?? fail(NO_PS);
   const earlier = await stopEarlierRun(site, key, runner);
   const ended = handing.length ? null : await endStart(site, key);
   if (ended === 'start') return { lines: stoppedLines(ref, `${stoppedWords('build')} before its builder ran`, []) };
@@ -148,21 +159,22 @@ export async function stopBuild(site, key, runner = {}) {
     await appendStatus(site, key, 'run-stopped', { words });
     return { lines: stoppedLines(ref, words, earlier ?? []) };
   }
-  const [agent] = await launchedBuilds(site, key, runner);
+  const [agent] = lookAgain(await launchedBuilds(site, key, runner), found);
+  const { unread, runner: sure } = unrefused(runner);
   if (!agent && !handing.length) {
     const lander = await landerSession(site, key);
     if (lander) {
-      const stopped = await stopLandProcess(site, key, { pid: lander }, runner);
+      const stopped = await stopLandProcess(site, key, { pid: lander }, sure);
       await appendStatus(site, key, 'run-stopped', { words: stoppedWords('land') });
-      return { lines: stoppedLines(ref, stoppedWords('land'), stopped) };
+      return { lines: [...stoppedLines(ref, stoppedWords('land'), stopped), ...unread] };
     }
     await refuseIdle(site, key, ref);
   }
   const run = await isLanding(site, key) ? 'land' : 'build';
   const words = `${stoppedWords(run)}${handing.length ? HAND_BACK_WORDS : ''}`;
-  const processes = [...(earlier ?? []), ...await stopProcess(site, key, run, [...(agent ? [agent.pid] : []), ...handing], runner, words)];
+  const processes = [...(earlier ?? []), ...await stopProcess(site, key, run, [...(agent ? [agent.pid] : []), ...handing], sure, words)];
   clearStoppedLand(ref, processes.map((p) => p.pid));
-  return { lines: stoppedLines(ref, words, processes) };
+  return { lines: [...stoppedLines(ref, words, processes), ...unread] };
 }
 
 // docs/adr/2026-11-06-1252-stale-is-automatic-stalled-is-the-orchestrators-flag.md
@@ -174,27 +186,32 @@ export async function stallCard(site, key, reason, runner = {}) {
   const ref = await cardName(site, key);
   if (WAIT_CONDITION.test(reason ?? '')) fail(`${ref}: "${reason}" is a wait for a condition, which waits on nobody: use item set ${ref} --blocked-until "<condition>". stall is for a stuck task you can't restart`);
   const handing = handBackPids(ref, runner);
+  const agentsNow = async () => launchedAgents((await openRuns(site, key)).filter(builds), { starts: startsBy(runner) });
+  const found = await agentsNow() ?? fail(NO_PS);
+  const land = found.length || handing.length ? null : runningLand(ref);
+  const ownLand = land && !land.merge && startedAs(land, runner) && pgidOf(land.pid, runner) === land.pid;
   const earlier = await stopEarlierRun(site, key, runner);
   const words = await markStalled(site, key, reason);
   if (!handing.length) await endStart(site, key);
+  const agents = lookAgain(await agentsNow(), found);
   await markStopped(site, key, await isLanding(site, key) ? 'land' : 'build', { helpers: true });
-  const agents = launchedAgents((await openRuns(site, key)).filter(builds), { starts: startsBy(runner) });
   const lander = agents.length || handing.length ? null : await landerSession(site, key);
   const leaders = [...agents.map((a) => a.pid), ...handing];
-  const land = runningLand(ref);
-  const processes = leaders.length ? await stopAll(leaders, runner)
-    : lander ? await stopLandProcess(site, key, { pid: lander }, runner)
-    : land && !land.merge && startedAs(land, runner) && pgidOf(land.pid, runner) === land.pid ? await stopLandProcess(site, key, land, runner) : [];
+  const { unread, runner: sure } = unrefused(runner);
+  const processes = leaders.length ? await stopAll(leaders, sure)
+    : lander ? await stopLandProcess(site, key, { pid: lander }, sure)
+    : ownLand ? await stopLandProcess(site, key, land, sure) : [];
   clearStoppedLand(ref, processes.map((p) => p.pid));
   // A failed land stays failed: settled as its verified build's, the next pass would land it again.
   if ((await settledLand(site, key))?.state !== 'failed') await settleLand(site, key);
   await appendMessage(site, key, { text: `stalled by orchestrator: ${words}` });
-  return { lines: [`${ref} stalled: ${words}`, ...pidLines([...(earlier ?? []), ...processes])] };
+  return { lines: [`${ref} stalled: ${words}`, ...pidLines([...(earlier ?? []), ...processes]), ...unread] };
 }
 
-const pgidOf = (pid, { ps = livePs }) => Number(ps(['-o', 'pgid=', '-p', String(pid)])?.trim()) || null;
+// pid's process group, or null once pid no longer runs.
+const pgidOf = (pid, { ps = livePs }) => Number((ps(['-o', 'pgid=', '-p', String(pid)]) ?? fail(NO_PS)).trim()) || null;
 // Whether the process of land, a landing marker, is still the one that wrote it: a pid since reused started after.
-const startedAs = (land, runner) => startsBy(runner)([land.pid])?.get(land.pid) <= Date.parse(land.at) + 2000;
+const startedAs = (land, runner) => (startsBy(runner)([land.pid]) ?? fail(NO_PS)).get(land.pid) <= Date.parse(land.at) + 2000;
 
 // Stops the land process the land pass started (land-pass.mjs startLand). The land is stored as failed first, so no pass
 // finds it stopped and lands it again. → the processes it stopped
@@ -212,20 +229,21 @@ export async function stopLand(site, key, runner = {}) {
   if (!land || !startedAs(land, runner)) fail(`${ref} has no land running`);
   if (landLock()?.pid === land.pid) fail(`${ref} is fast-forwarding main now; it can't be stopped partway`);
   const group = pgidOf(land.pid, runner);
-  const agent = (await launchedBuilds(site, key, runner)).find((a) => a.pid === group);
+  const agent = (await launchedBuilds(site, key, runner) ?? fail(NO_PS)).find((a) => a.pid === group);
+  const { unread, runner: sure } = unrefused(runner);
   let processes;
-  if (agent) processes = await stopProcess(site, key, 'land', [agent.pid], runner);
+  if (agent) processes = await stopProcess(site, key, 'land', [agent.pid], sure);
   else if (land.merge && group === land.pid) {
     await stopHeldMerge(site, key);
-    processes = await stopAll([land.pid], runner);
+    processes = await stopAll([land.pid], sure);
     await settleLand(site, key);
     await appendStatus(site, key, 'run-stopped', { words: stoppedWords('land') });
   } else if (group === land.pid) {
-    processes = await stopLandProcess(site, key, land, runner);
+    processes = await stopLandProcess(site, key, land, sure);
     await appendStatus(site, key, 'run-stopped', { words: stoppedWords('land') });
   } else fail(`${ref}'s land runs in a session the board didn't launch; stop it in that session`);
   clearStoppedLand(ref, processes.map((p) => p.pid));
-  return { lines: stoppedLines(ref, stoppedWords('land'), processes) };
+  return { lines: [...stoppedLines(ref, stoppedWords('land'), processes), ...unread] };
 }
 
 // The orchestrator's bump: the board's bump of the card, and its place in the land queue.

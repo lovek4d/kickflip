@@ -274,7 +274,7 @@ export const pidLines = (stopped) => stopped.map((p) => `stopped ${p.pid} ${p.ar
 /** @param {{ps?: any}} runner */
 export const startsBy = ({ ps }) => (pids) => processStarts(pids, { ps });
 
-// The card's own builds (agent-kinds.mjs buildsCard) that launchRun started and whose process still runs.
+// The card's own builds (agent-kinds.mjs buildsCard) among launchedAgents, or null when ps gave none.
 export const launchedBuilds = async (site, key, runner = {}) => launchedAgents((await openRuns(site, key)).filter(buildsCard), { starts: startsBy(runner) });
 
 // Closes the agent's record (closeRecord: flags {dir, agent, startId, note, next, requireNext}), for the SubagentStop hook
