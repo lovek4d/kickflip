@@ -160,7 +160,7 @@ test('there is no final visual: item brief takes no --final and visual add no --
   await s.clearOwnerWait(audit(), 'audit/T-1');
   const draft = path.join(home, 'final-brief.md');
   fs.writeFileSync(draft, 'Draw the footer as it will be built.');
-  const final = await board('item', 'brief', 'audit/T-1', '--kind', 'visual', '--final', '--file', draft, '--site', 'audit');
+  const final = await board('item', 'brief', 'audit/T-1', '--kind', 'reader', '--final', '--file', draft, '--site', 'audit');
   assert.notEqual(final.code, 0);
   assert.match(final.err, /^item brief takes /);
   assert.doesNotMatch(final.err, /--final/, 'its usage names no --final');

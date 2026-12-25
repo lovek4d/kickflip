@@ -106,7 +106,7 @@ export const EVENT_KINDS = {
     ? `new task ${e.id} from ${askedBy(e.data.asked)} received as ${c}, to build: item triage <its key> --title --summary and its links and no --phase, which stages it; then judge and size it as any staged task`
     : e.data?.quick === true
       ? `${newTask(e, c)}, to build: item triage <its key> --title --summary and its links and no --phase, which stages it; then judge and size it as any staged task`
-      : `${newTask(e, c)}: triage it first, from what you know of the board, reading no code: item triage <its key> --title --phase discussing|grilling|prototyping|reading|visual --summary with its links, or --fold-into <task> for a duplicate; then investigate${['builder', 'planner'].includes(e.data?.asked?.by) ? '; if it rests on a claim nobody has checked, brief a reader first (item_brief <its key> --kind reader)' : ''}`) },
+      : `${newTask(e, c)}: triage it first, from what you know of the board, reading no code: item triage <its key> --title --phase discussing|grilling|prototyping|reading --summary with its links, or --fold-into <task> for a duplicate; then investigate${['builder', 'planner'].includes(e.data?.asked?.by) ? '; if it rests on a claim nobody has checked, brief a reader first (item_brief <its key> --kind reader)' : ''}`) },
   'ask-edited': { wakes: true, line: (e, c) => `${c} edited: use the new text, and say what changed if you had started` },
   'ask-withdrawn': { wakes: true, line: (e, c) => `${c} deleted: drop it` },
   'card-added': { wakes: true, opens: ['intake'], came: (e, c) => `${c} added by an agent`, line: (e, c) => `${c} added by an agent: triage it first with item triage <its key> --title --phase --summary and its links, then item notes` },
@@ -128,8 +128,8 @@ export const EVENT_KINDS = {
   'card-cancel': { wakes: false },
   'grill-more': { wakes: false },
   'prototype-request': { wakes: false, line: (e, c) => `prototype asked on ${c}` },
-  // docs/adr/2026-11-05-1921-a-visual-is-a-page-an-agent-draws-for-a-thread.md
-  'visual-request': { wakes: false, line: (e, c) => `visual asked on ${c}: the board launches its visual agent` },
+  // [Any agent delivers a page, and Visual asks the orchestrator to show it](../docs/adr/2026-12-25-2200-any-agent-delivers-a-page-and-visual-asks-the-orchestrator-to-show-it.md)
+  'visual-request': { wakes: false, line: (e, c) => `visual asked on ${c}: show it with an image, a page or a reader` },
   // docs/adr/2026-12-22-0015-a-slash-name-runs-a-claude-code-skill-beside-the-work.md
   'skill-run': { wakes: false, line: (e, c) => `the owner ran /${e.data?.skill} on ${c}: the board runs it beside the work, and its report waits on you once it ends` },
   // docs/adr/2026-12-08-2330-a-message-that-wants-the-owners-answer-gets-a-private-recommended-reply.md

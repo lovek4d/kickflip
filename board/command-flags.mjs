@@ -11,8 +11,7 @@ export class UsageError extends Error {}
 // commands took before each was named for its row on the card.
 const RENAMED_LINKS = { from: '--parent', 'split-of': '--parent <task> --split', after: '--blocked-by', before: '--blocks', deps: '--blocked-by' };
 // docs/adr/2026-12-09-0341-visuals-are-visuals-again-and-publish-goes.md: artifact, the visual's old name, still
-// reads visual in --kind, --phase and --request, so briefs and notes written with it still run.
-const OLD_VISUAL_FLAGS = ['kind', 'phase', 'request'];
+// reads visual in --request, so notes written with it still run.
 // A command's flags as given, by its record's fields (command-record.mjs): each a value, or a list for one that repeats.
 /** @param {string} name @param {Record<string, import('./command-record.mjs').Field>} fields @param {Record<string, any>} flags */
 export function flagsOf(name, fields, flags) {
@@ -29,7 +28,7 @@ export function flagsOf(name, fields, flags) {
   return Object.fromEntries(Object.entries(flags).map(([k, v]) => {
     if (v === true || fields[k].list) return [k, v];
     if (v.length > 1) throw new UsageError(`--${k} is given twice`);
-    return [k, OLD_VISUAL_FLAGS.includes(k) && v[0] === 'artifact' ? VISUAL : v[0]];
+    return [k, k === 'request' && v[0] === 'artifact' ? VISUAL : v[0]];
   }));
 }
 

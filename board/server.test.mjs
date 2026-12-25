@@ -265,7 +265,7 @@ test("a prototype request on a question keeps its note and pick on the event and
 });
 
 // docs/adr/2026-12-05-1657-a-request-from-a-question-settles-it-on-the-tap.md
-test("a visual request from a question settles it at once, noted with the request, pick and note, and a grilling card it leaves with nothing open goes back to discussing, still owing the brief", async () => {
+test("a visual request from a question settles it at once, noted with the request, pick and note, and a grilling card it leaves with nothing open goes back to discussing, still waiting to be shown", async () => {
   const ownerFile = path.join(site, 'data', 'owner.json');
   await putWave(JSON.stringify({ items: [{ id: 'RV1', title: 'Search', phase: 'grilling' }, { id: 'RV2', title: 'Filter' }] }));
   const ask = (id, key) => ({ id, topic: `item:t/${key}`, question: `${id}?`, options: [{ id: 'A', label: 'Above' }, { id: 'B', label: 'Icon' }] });
@@ -280,7 +280,7 @@ test("a visual request from a question settles it at once, noted with the reques
     assert.ok(stored()[0].resolved_at);
     assert.deepEqual([b.owner.map((q) => q.id), b.ownerTopics.find((t) => t.id === 'item:t/RV1').open], [['look'], 0]);
     const card = b.items.find((i) => i.key === 't/RV1');
-    assert.deepEqual([card.phase, card.briefs.map((x) => x.kind)], ['discussing', ['visual']]);
+    assert.deepEqual([card.phase, card.briefs, card.visualRequests.map((r) => [r.question, r.note])], ['discussing', [], [['audit', "Don't recall, just draw it"]]]);
     await ok200(send({ kind: 'visual-request', key: 't/RV2', question: 'look', note: '', choice: 'B' }));
     assert.equal(stored()[1].resolved, 'Visual requested · B. Icon');
     // docs/adr/2026-12-16-1333-every-question-sits-on-a-task.md: a request naming no task is refused, not dropped.
@@ -734,12 +734,13 @@ test("a Start message stages a Todo card where it is, its words left out of the 
       assert.equal(item(id).phase, phase);
       assert.ok(board.items.find((i) => i.id === id).waits.some((w) => w?.kind === 'reply'), id);
     }
-    // A request drops the staged or ready mark and owes its brief. A visual has no phase of its own: the card is back in
-    // its conversation, which reads backlog while the owner wrote nothing on it.
-    for (const from of ['staging', 'ready']) for (const [kind, phase, brief] of [['grill-more', 'grilling', 'grill'], ['prototype-request', 'prototyping', 'prototype'], ['visual-request', 'backlog', 'visual']]) {
+    // A request drops the staged or ready mark and owes its brief. A visual owes none and has no phase of its own: the
+    // card is back in its conversation, which reads backlog while the owner wrote nothing on it.
+    for (const from of ['staging', 'ready']) for (const [kind, phase, brief] of [['grill-more', 'grilling', 'grill'], ['prototype-request', 'prototyping', 'prototype'], ['visual-request', 'backlog', null]]) {
       const id = `${from}-${kind}`;
-      await post({ kind, key: `t/${id}` });
-      assert.deepEqual([item(id).phase, item(id).staged_at, item(id).ready_at, item(id).briefs.map((b) => [b.kind, b.tap])], [phase, undefined, undefined, [[brief, true]]], id);
+      const { id: event } = await post({ kind, key: `t/${id}` });
+      assert.deepEqual([item(id).phase, item(id).staged_at, item(id).ready_at, item(id).briefs?.map((b) => [b.kind, b.tap]), item(id).visual_requests?.map((r) => r.id)],
+        [phase, undefined, undefined, ...(brief ? [[[brief, true]], undefined] : [undefined, [event]])], id);
     }
   } finally { fs.writeFileSync(ownerFile, '{"items":[]}'); }
 });
@@ -1013,7 +1014,7 @@ test("a Quick build ask carries quick: true to the session, and its thread holds
 });
 
 // docs/adr/2026-11-15-0730-each-question-has-the-threads-request-row.md
-test("a new task sent from its Prototype, Grill or Visual carries its request: its card owes that kind's brief with the task's text, and the ask reads the request in its footer", async () => {
+test("a new task sent from its Prototype, Grill or Visual carries its request: its card owes that kind's brief, or the picture, with the task's text, and the ask reads the request in its footer", async () => {
   const post = (p, body) => fetch(base + p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json());
   const before = fs.readFileSync(path.join(site, 'data', 'items.json'), 'utf8');
   const sent = [];
@@ -1021,8 +1022,11 @@ test("a new task sent from its Prototype, Grill or Visual carries its request: i
     const { id } = await post('/_claude/events', { kind: 'ask', text: `Draw the ${request}`, request });
     sent.push(id);
     const card = JSON.parse(fs.readFileSync(path.join(site, 'data', 'items.json'), 'utf8')).items.find((i) => i.from_ask === id);
-    const owed = card.briefs.find((b) => b.kind === request);
-    assert.deepEqual([owed.tap, owed.asks ?? [owed.ask]], [true, [{ text: `Draw the ${request}` }]], request);
+    if (request === 'visual') assert.deepEqual([card.briefs, card.visual_requests.map((r) => [r.id, r.text])], [undefined, [[id, 'Draw the visual']]]);
+    else {
+      const owed = card.briefs.find((b) => b.kind === request);
+      assert.deepEqual([owed.tap, owed.asks ?? [owed.ask]], [true, [{ text: `Draw the ${request}` }]], request);
+    }
     const key = (await (await fetch(`${base}/api/board`)).json()).moved[`ask:${id}`];
     const shown = (await (await fetch(`${base}/api/thread?key=${encodeURIComponent(key)}`)).json()).find((m) => m.eventId === id);
     assert.deepEqual([shown.text, shown.status], [`Draw the ${request}`, { prototype: 'Prototype requested', grill: 'Grill requested', visual: 'Visual requested' }[request]]);

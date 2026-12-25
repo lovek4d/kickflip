@@ -185,7 +185,7 @@ details.item.linked-root > summary { box-shadow: inset 3px 0 0 var(--accent); ba
 .sub.agent.in-progress { color: var(--color-notice); }
 .sub.agent.in-review { color: var(--color-info); }
 .sub.agent.in-todo .it-pulse, .sub.agent.in-progress .it-pulse, .sub.agent.in-review .it-pulse { color: inherit; }
-/* docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md: a grill, prototype or visual's status
+/* docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md: a grill's or prototype's status
    line, its brief's and its agent's, is blue in every lane, after the lane colours so it wins. */
 .sub.agent.planner { color: var(--color-info); }
 .sub.agent.waiting-gray { color: var(--muted); }

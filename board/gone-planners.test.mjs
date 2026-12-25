@@ -80,24 +80,14 @@ test('the pass reads no record of a Done card or of a card gone from the item fi
   assert.equal(w.record('Z9.json').done, undefined);
 });
 
-test('a gone visual agent that placed no page closes with visual-unplaced, and a builder is never touched', async () => {
+test('a gone visual agent, still running when readers took its work, closes quietly, and a builder is never touched', async () => {
   const w = world();
   w.open('visual', 'A1@visual-1.json');
   w.open('builder');
-  assert.deepEqual(await closeGonePlanners(w.site, gone), [{ key: 't/A1', kind: 'visual', failed: null }]);
+  assert.equal((await closeGonePlanners(w.site, gone)).length, 1);
   assert.ok(w.record('A1@visual-1.json').done);
   assert.equal(w.record().done, undefined);
-  assert.deepEqual(w.thread().map((l) => l.line), ['visual-unplaced']);
-});
-
-test('a gone visual agent whose page is on the thread closes quietly', async () => {
-  const w = world();
-  w.open('visual', 'A1@visual-1.json');
-  fs.mkdirSync(path.join(w.data, 'threads'), { recursive: true });
-  fs.writeFileSync(path.join(w.data, 'threads', 't__A1.jsonl'), JSON.stringify({ ts: new Date(Date.now() + 1000).toISOString(), who: 'claude', kind: 'visual', text: 'Page', link: 'https://x/y' }) + '\n');
-  await closeGonePlanners(w.site, gone);
-  assert.ok(w.record('A1@visual-1.json').done);
-  assert.deepEqual(w.thread().map((l) => l.line), [undefined]);
+  assert.deepEqual(w.thread(), []);
 });
 
 test('a planner or visual agent the usage limit stopped closes with no line and comes back for the server to relaunch after the reset', async () => {

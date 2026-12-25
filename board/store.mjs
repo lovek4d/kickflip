@@ -14,7 +14,7 @@ export { addQuestions, checkQuestions, settleQuestion, settleAnswers, followUp, 
 export { landerAgent } from './builder-news.mjs';
 export { builderNotes } from './run-notes.mjs';
 export { noteLoggedOut, testReport, cardOfWorktree, startBuilder, startTappedBuild, startRebase, recordRebase, implementAsIs, requestPause, markPaused, passNews, takeNews, refuseNews, takeRerun, resumePaused, dropPause, abandonLaunch, abandonPlanner, recordSession, openRuns, markStopped, stopHeldMerge, markStalled, clearStall, isBumped, bumpCard, isLanding, startHelper, isHelper, isPlanner, cutOffBuilds, pickBuilder, recordedWorktree, recordedSession, builderProgress, landingLine, askOrchestrator, answerBuilder, listAsks, verifyCalls, briefFacts, relaunchLander, hasOpenRecord, refuseDetached, verifiedFinish, takeHoldStopped, closeRecord, openBoardBuilders } from './runs.mjs';
-export { startPlanner, startVisual, stopPlanner, closeGonePlanners } from './planner-runs.mjs';
+export { startPlanner, stopPlanner, closeGonePlanners } from './planner-runs.mjs';
 export { auditLog } from './audit-log.mjs';
 export { recordCall, listCalls } from './judgment-calls.mjs';
 export { checkCallsVerified, handBackCalls } from './hand-back-calls.mjs';

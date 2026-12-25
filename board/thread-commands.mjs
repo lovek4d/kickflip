@@ -181,9 +181,9 @@ export const THREAD_COMMANDS = {
   },
   'visual add': {
     says: "Posts an .html page that draws its answer on the task's thread and prints its link; a written answer is a thread message, not a page. The page must read to its end at 390px and 1280px in headless Chrome (it scrolls, opens no modal, is no wider than the screen and throws nothing), else it is refused naming each fault.",
-    more: 'It is copied to public/visuals/<id>/<slug>.html, a new name each time. artifact add, its old name, is the same command.',
+    more: 'Any agent may, on the task it works on. Yours answers the Visual requests open on the task. It is copied to public/visuals/<id>/<slug>.html, a new name each time. artifact add, its old name, is the same command.',
     args: [KEY],
-    flags: { file: path('the page (.html)', { required: true, value: '<page.html>' }), title: words('its title', { required: true }), replaces: value("the page on the task's thread this one is a new version of, which stays as an earlier version", { value: '<page>', more: "Its link as visual add printed it. A visual agent's second add is a version of its own first without it." }) },
+    flags: { file: path('the page (.html)', { required: true, value: '<page.html>' }), title: words('its title', { required: true }), replaces: value("the page on the task's thread this one is a new version of, which stays as an earlier version", { value: '<page>', more: "Its link as visual add printed it. A page's reader adds a version of its own first without it." }) },
     run: async (site, [key], f) => (await posts()).addVisual(site, key, f, visualCheck()),
   },
   'answer post': {
@@ -206,13 +206,14 @@ export const THREAD_COMMANDS = {
     },
   },
   'item brief': {
-    says: "Writes the orchestrator's brief for the task's next agent of a kind, appended to its notes as \"Brief for <kind> round N\"; the board launches that agent from it alone. A grill or prototype brief moves a Todo task to that phase; past Todo its agent runs beside the build and moves nothing. A reader brief moves nothing: its agent answers a question or finds the faults in the plan or diff and posts one markdown report, as the task's work while the task is in reading, else beside it.",
-    more: "MCP only: the CLI refuses it, call the item_brief MCP tool. In reading, the task goes back to discussing with the report. Beside the work, the report then waits on you: fold it into the notes, answer in the thread, fix or file the clear findings, ask about the rest. A reader changes nothing.",
+    says: "Writes the orchestrator's brief for the task's next agent of a kind, appended to its notes as \"Brief for <kind> round N\"; the board launches that agent from it alone. A grill or prototype brief moves a Todo task to that phase; past Todo its agent runs beside the build and moves nothing. A reader brief moves nothing: its agent answers a question or finds the faults in the plan or diff and gives one report, markdown or a page, as the task's work while the task is in reading, else beside it.",
+    more: "MCP only: the CLI refuses it, call the item_brief MCP tool. In reading, the task goes back to discussing with the report. Beside the work, the report then waits on you: fold it into the notes, answer in the thread, fix or file the clear findings, ask about the rest. A reader changes nothing. One whose report is a page takes the Visual requests open on the task, and its page answers them; a prototype brief takes them over, being about how the product should look.",
     args: [KEY],
     flags: {
-      kind: value('grill, prototype, visual or reader', { required: true, value: 'grill|prototype|visual|reader' }),
+      kind: value('grill, prototype or reader', { required: true, value: 'grill|prototype|reader' }),
       file: path("the brief's draft: what is settled, what is open, what the round should cover and the files that matter; for a reader, the job and what its report holds", { required: true, value: '<draft.md>', more: "The round's cover is its questions, options, page or report." }),
-      model: value('for a reader, sonnet or opus; opus when left out', { value: 'sonnet|opus' }),
+      format: value('for a reader, its report as markdown, or as page, one HTML page it draws; markdown when left out', { value: 'markdown|page' }),
+      model: value('for a reader, sonnet or opus; left out, opus, or sonnet for a page', { value: 'sonnet|opus' }),
       skills: value('for a reader, the skills it runs for the job, "<name>,<name>", each one of this board\'s', { value: '<name>,<name>' }),
     },
     writes: onCard,

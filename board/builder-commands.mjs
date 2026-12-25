@@ -27,7 +27,7 @@ export const BUILDER_COMMANDS = {
     args: [KEY],
     flags: {
       agent: AGENT,
-      kind: value("the run: build for a task's build (its kind is builder pick's), else the planner's kind (grill, prototype, visual, reader)", {
+      kind: value("the run: build for a task's build (its kind is builder pick's), else the planner's kind (grill, prototype, reader)", {
         value: '<kind>',
         more: 'build records the pick\'s kind and prints "kind: <kind>. <reason>"; on the open record a Build tap or --dispatch opened, it keeps that record\'s kind and worktree. claude or codex refuses the one builder pick rules out. install is a build of the task\'s install, whose Install badge reads Building… meanwhile.',
       }),
@@ -234,7 +234,7 @@ export const BUILDER_COMMANDS = {
     },
   },
   'agent stop': {
-    says: "Stops an agent the board launched on the task, with everything it started: its builder, lander or rebase run, a grill, prototype, visual agent or reader, a helper, or the owner's skill. Whatever runs beside it goes on. With several running it stops none and names each, for agent. Refuses a session's own agent.",
+    says: "Stops an agent the board launched on the task, with everything it started: its builder, lander or rebase run, a grill, prototype or reader, a helper, or the owner's skill. Whatever runs beside it goes on. With several running it stops none and names each, for agent. Refuses a session's own agent.",
     more: 'A build\'s record stays open, marked stopped, and the task waits on you; its builder done still testing or pushing stops with it. A planner\'s record closes and what it was asked is yours again: brief it again or answer it in the thread, as the board launches nothing from the brief it ran on. A skill\'s or helper\'s record closes, and the agent that asked for the helper reads that it was stopped. The server relaunches nothing. A stopped build\'s task stays In Progress reading "build stopped by orchestrator" ("land …" while it lands); the same words go in its thread, and add that a push already sent stays sent. A done still testing or pushing stops whether its session is gone or not. A build whose builder hasn\'t run yet, its worktree still being made or its launch paused or blocked, goes back to Todo instead, until a new Start or builder pick. Prints what it stopped, one process a line. Refuses when there is nothing to stop.',
     args: [KEY],
     flags: { agent: value("the agent to stop, needed when several run: main for the build, else the name the refusal or the task's wait gives", { value: '<name>' }) },
@@ -246,7 +246,7 @@ export const BUILDER_COMMANDS = {
     more: "Any session may ask, on an active task. Its record is <id>@<name>, requested until the launch, which comes at once. Its worktree's branch is <id>-<name>, so one that writes needs the task's worktree. Its lines carry its name. Launch board work and code writers this way; an Agent-tool subagent shares your folder, so it only reads.",
     args: [KEY],
     flags: {
-      name: value('the helper\'s short name: lowercase and "-", not main, visual-… or reader-…', { required: true, value: '<name>' }),
+      name: value('the helper\'s short name: lowercase and "-", not main, grill-…, prototype-… or reader-…', { required: true, value: '<name>' }),
       task: words('the whole task: the files, and what to hand back', { required: true }),
       writes: on('it changes code or runs tests'),
       model: value('opus or sonnet', { value: '<opus|sonnet>', more: "builder pick's Claude model without it." }),

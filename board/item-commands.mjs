@@ -70,7 +70,7 @@ export const ITEM_COMMANDS = {
       tag: value('live tags to put on it, as item triage; not with ask', { value: '<name>', list: true }),
       'from-ask': value('the ask event it is filed from, with text and phase', { value: '<eventId>', more: "The task takes the ask's place in Todo. Refuses an ask that is already a task, and a Quick build ask: no grill starts before the ask is on the task." }),
       ask: value('a request the builder or planner of parent made, in plain text; refuses title, notes and phase', { value: '<request>' }),
-      request: value('with ask: grill, prototype, visual or reader, the agent whose brief it owes', { value: 'grill|prototype|visual|reader', more: "As the owner's New task does." }),
+      request: value('with ask: grill, prototype or reader, the agent whose brief it owes, or visual, which waits on you to show it', { value: 'grill|prototype|visual|reader', more: "As the owner's New task does." }),
       by: value('with ask, required: builder or planner, who asked', { value: 'builder|planner' }),
       'reply-on': REPLY_ON,
       ref: REF,
@@ -191,7 +191,7 @@ export const ITEM_COMMANDS = {
     args: [KEY],
     flags: {
       title: words('its title, Conventional'),
-      phase: value('discussing, grilling, prototyping, reading or visual', { value: '<phase>', more: "visual files as discussing does, for the visual's brief." }),
+      phase: value('discussing, grilling, prototyping or reading', { value: '<phase>' }),
       summary: words('a summary line'),
       relate: RELATE,
       parent: PARENT,

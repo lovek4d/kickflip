@@ -210,7 +210,7 @@ export const pausedLine = (gate) => `usage paused ${gate.resets_at} ${gate.manua
 // line, any other kind while Claude's work is paused); every kind while the owner paused it by hand. A busy host holds a build,
 // resume, restart, helper, lander, rebase or fix run unless it is a bumped card's
 // (docs/adr/2026-11-19-0242-a-bump-goes-first-in-every-queue.md), and never a planner (domain.mjs plans: a grill,
-// prototype, visual or reviewer; docs/adr/2026-12-03-2307-a-busy-host-holds-builds-and-landers-not-planners.md).
+// prototype or reader; docs/adr/2026-12-03-2307-a-busy-host-holds-builds-and-landers-not-planners.md).
 // pauseReasonFor words the hold.
 export const heldFor = (gate, kind, bumped = false, planner = false) => Boolean(gate.manual) || (gate.machine.state === 'busy' && !bumped && !planner)
   || adapterOf(kind).paused(gate);

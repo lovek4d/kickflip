@@ -5,7 +5,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { ANSWERS_WAIT_FOR_REPLY_FROM, LANES, boardAsksOf, OUTSIDE, outsideOf } from './domain.mjs';
 import { filedFromOf, fromPerson, keptAsked, sortedPhase, takesWords, TRIAGING } from './ask-from.mjs';
-import { BRIEF_KINDS, PLANNER_PHASE, READER, builds, kindNow } from './agent-kinds.mjs';
+import { PLANNER_PHASE, READER, builds } from './agent-kinds.mjs';
+import { showing } from './visual-answers.mjs';
 import { appendEvent, isListening, listBoards, samePath } from '../hub/boards.mjs';
 import { currentRoute, routeRecord } from '../hub/routes.mjs';
 import { appendLine, boardConfig, itemSources, readEvents, readJSON, readLog, remove } from './files.mjs';
@@ -23,7 +24,7 @@ import { settingsOf, boardRepoOf, boardTarget } from './settings.mjs';
 import { cardOfTopic, clearOwnerWait, refuseCloseWhileAsking, resolveAnsweredOn, itemNotes, leadNotes, placeBrief } from './questions.mjs';
 import { IMPLEMENT_STAGES } from './ask-start.mjs';
 import { takeStart } from './implement-on-record.mjs';
-import { moveTodo, owe } from './todo-phase.mjs';
+import { moveTodo, oweRequest, requestOf } from './todo-phase.mjs';
 import { askSource, askSourceOf, createItem } from './create-item.mjs';
 import { askedOriginal } from './lead-notes.mjs';
 import { orchestratorLine } from './orchestrator-words.mjs';
@@ -107,7 +108,8 @@ export async function writeReply(site, eventId, md, title, notes = [], allowRefs
     text(md, 'the reply');
     await markAnswered(site, card, title);
   } else if (title !== undefined) fail(`reply --title titles the New or answered task an ask became; "${eventId}" is not one`);
-  const file = await writeReplyFile(site, eventId, text(md, 'the reply'), images);
+  const words = text(md, 'the reply');
+  const file = await showing(site, taskKey ?? answersOn ?? event.data?.key, { who: 'claude', files: images }, (answers) => writeReplyFile(site, eventId, words, images, answers));
   if (taskKey ?? answersOn) await clearOwnerWait(site, taskKey ?? answersOn);
   // queued is the reply for the caller to queue to post where its message came from, {source, key, name, thread? |
   // issue?} (commands.mjs replyToEvent), else null. On an issue the mirror covers it posts the reply as
@@ -167,7 +169,7 @@ export const fileAsk = (site, eventId, pending, options) => ticketWrite(site, as
   await postAskLinks(site, key, ask.data, options);
   // A reader ask's words are its brief, from which the board launches the reader with no triage.
   const words = askText(ask, events);
-  if (kindNow(ask.data?.request) === READER && words) await placeBrief(site, key, READER, words);
+  if (requestOf(ask) === READER && words) await placeBrief(site, key, READER, words);
   return key;
 });
 
@@ -206,21 +208,17 @@ export async function askFile(site, slug) {
 // What createItem writes in the notes of ask's card: who asked with its words, and under Working notes the notes it came
 // with.
 const askNotes = (ask, events) => ({ from: askSource(ask, askText(ask, events)), working: ask.data?.notes });
-// The fields of a T-<n> card for ask, New for a person's, else Triaging. An ask's request owes that kind's brief, with
-// its words and files, as a card's tap does (docs/adr/2026-12-02-1430-an-ask-keeps-its-intent-on-every-path.md). A
-// reader ask goes straight to reading, owing its brief (fileAsk writes it). A skill's owes its run.
+// The fields of a T-<n> card for ask, New for a person's, else Triaging. A reader ask goes straight to reading, owing its
+// brief (fileAsk writes it). A skill's owes its run.
 async function askItemOf(site, { source }, ask, title, events, vetted) {
   const created = new Date().toISOString();
   const item = { id: undefined, title, created, lane: 'todo', lane_at: created, from_ask: ask.id, onboarding: ask.data?.onboarding, no_ticket: ask.data?.no_ticket };
   await askLinks(site, item, source.slug, ask.data?.links);
   if (ask.data?.asked?.by === 'triage') item.triage = true;
   const words = askText(ask, events);
-  const request = kindNow(ask.data?.request);
-  if (BRIEF_KINDS.includes(request)) {
-    owe(item, request, { ...(words ? { text: words } : {}), ...(ask.data.files?.length ? { files: ask.data.files } : {}) }, ask.ts, true);
-  }
+  oweRequest(item, ask, words);
   if (ask.data?.skill) item.briefs = [skillEntry(ask.data)];
-  if (request === READER) moveTodo(item, PLANNER_PHASE[READER], { at: created });
+  if (requestOf(ask) === READER) moveTodo(item, PLANNER_PHASE[READER], { at: created });
   else if (!fromPerson(ask)) moveTodo(item, TRIAGING);
   await takeStart(item, ask, vetted);
   return item;
@@ -372,9 +370,8 @@ export async function relateAsk(site, eventId, key, summary, refs, triaged) {
 // docs/adr/2026-11-15-0730-a-new-task-is-triaged-in-one-command-before-it-is-investigated.md
 // The orchestrator's first move on a card still in intake (New or Triaging, or one an agent added unfiled): one call
 // sets its title, phase and links, which sorts it and ends its intake wait, and posts nothing in its thread, whose ask
-// reads thinking until the first real reply. visual sorts it as discussing does. foldInto, for a
-// duplicate, merges the card into that task as item relate-ask does.
-export const TRIAGE_PHASES = ['discussing', 'grilling', 'prototyping', 'reading', 'visual'];
+// reads thinking until the first real reply. foldInto, for a duplicate, merges the card into that task.
+export const TRIAGE_PHASES = ['discussing', 'grilling', 'prototyping', 'reading'];
 export const inIntake = (item) => (item.from_ask ? stillNew(item) : Boolean(item.unfiled) && !item.phase);
 // Every command that writes to a card in intake refuses until item triage sorts it. A name without a "/" is an ask's
 // event id, for the card it became, if it has one.
@@ -415,7 +412,7 @@ export async function triageItem(site, key, { title, phase, summary, relate, par
     for (const k of [parent, ...String(relate ?? '').split(','), ...String(deps ?? '').split(',')]) if (k !== undefined && k.trim()) links.add(depKey(file, k.trim()));
     await refuseUnplaced(site, 'the ask', await askWordsOf(site, item.from_ask), { links: [...links], ticket: ticket ?? item.ticket, repo: boardRepoOf(site, (await loadItemFile(site, file)).itemFile), canTicket: true });
   }
-  const sorted = await setItem(site, key, { title, phase: implement ? 'staging' : phase === 'visual' ? 'discussing' : phase, relate, parent, split, deps, ticket, replyOn, noTicket, triaged: true }, options);
+  const sorted = await setItem(site, key, { title, phase: implement ? 'staging' : phase, relate, parent, split, deps, ticket, replyOn, noTicket, triaged: true }, options);
   // docs/adr/2026-12-05-0214-triage-tags-a-new-task-only-with-a-live-tag-that-obviously-fits.md
   if (tags.length) await tagItem(site, key, { tag: tags });
   // docs/adr/2026-12-01-1706-a-tasks-notes-lead-with-original-task-triage-and-working-notes.md

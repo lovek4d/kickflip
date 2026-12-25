@@ -1,21 +1,23 @@
-// A planner's run record on its card (a grill, prototype, reader, visual agent or skill), apart from the launch
+// A planner's run record on its card (a grill, prototype, reader or skill), apart from the launch
 // passes and the builds' records (runs.mjs): the board server's start of one, as the card's work on its main record or
 // beside that work on its own, its done, and the close of one whose process is gone. The orchestrator's stop of one is
 // stop.mjs stopAgent.
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { appendStatus, loadToChange, parseKey, readThreadLog, shownCard, threadFile } from './cards.mjs';
+import { fail } from './checks.mjs';
+import { appendStatus, cardName, loadToChange, parseKey, readThreadLog, shownCard, threadFile } from './cards.mjs';
 import { ANSWER, beside, besideAgent, inPhaseOf, inQueue, kindNow, plans, READER, REPORT, RESEARCH, rowOf, SKILL, VISUAL } from './agent-kinds.mjs';
 import { editRecord } from './edit-item.mjs';
 import { itemSources, readJSON } from './files.mjs';
 import { ranFor } from './hub-lines.mjs';
 import { PROTOTYPE_LINE } from './prototype-rounds.mjs';
-import { briefOn, cardQuestions, discuss, dropBrief, hasOpenQuestion, moveOnAnswered, noBrief, restoreBrief } from './questions.mjs';
+import { briefOn, cardQuestions, discuss, dropBrief, hasOpenQuestion, moveOnAnswered, restoreBrief } from './questions.mjs';
 import { abandonPlanner, builderFile, builderFiles, closeRecord, readRecord, startBuilder } from './runs.mjs';
 
 // What a start hands the launch of a planner of kind on model, from the briefs entry on its record: the brief, a skill's
 // name, and the owner's request: a prototype's asks, or the one ask's words, several asks' words and files as one.
 export const launchOf = (key, kind, model, entry) => ({ key, kind, model, brief: entry.brief, ...(entry.skill ? { skill: entry.skill } : {}), ...(kind === 'prototype' ? { asks: entry.asks ?? [] } : entry.asks ? asOne(entry.asks) : entry.ask) });
+const noBrief = async (site, key, kind) => fail(`${await cardName(site, key)} has no ${kind} brief; the orchestrator writes it with item_brief ${key} --kind ${kind} --file <draft.md>`);
 const asOne = (asks) => ({ text: asks.map((a) => a.text).filter(Boolean).join('\n\n'), files: asks.flatMap((a) => a.files ?? []) });
 
 // The board server's start of a planner as a Todo card's work, kind grill, prototype or reader: the main record opens,
@@ -36,7 +38,6 @@ export async function startPlanner(site, key, kind, kept = null) {
   return launchOf(key, kind, started.model, entry);
 }
 
-// docs/adr/2026-11-05-1921-a-visual-is-a-page-an-agent-draws-for-a-thread.md
 // docs/adr/2026-12-20-2253-a-planner-past-todo-runs-beside-the-build.md
 // docs/adr/2026-12-23-0100-research-and-review-are-one-reader-agent.md
 // The board server's start of an agent that runs beside the card's work (agent-kinds.mjs runsBeside), for the card's
@@ -55,7 +56,6 @@ export async function startBeside(site, key, kind, skill = false) {
   await dropBrief(site, key, kind, skill);
   return { ...launchOf(key, kind, started.model, waiting), agent };
 }
-export const startVisual = (site, key) => startBeside(site, key, VISUAL);
 
 // The runs beside the card's work that a Block stopped (runs.mjs closeBuilders held) end their hold: each one's brief goes
 // back on the card, for the board to launch it again.
@@ -76,6 +76,11 @@ export async function restoreHeldBeside(site, key) {
 // Whether a line of one of kinds, a page's (visual add), a report's (report post) or a written answer's (answer post),
 // went on the card's thread since started.
 const postedSince = async (site, key, started, kinds) => (await readThreadLog(threadFile(site, key))).some((m) => kinds.includes(m.kind) && String(m.ts) >= started);
+
+// Whether the reader whose record this is, run as agent, gave its report: the page it placed, where its brief asks for one.
+/** @type {(site: string, key: string, record: import('./stored.d.ts').RunRecord, agent?: string) => Promise<boolean>} */
+const reported = async (site, key, { report, brief, started }, agent = 'main') => (brief?.brief?.report !== 'page' ? Boolean(report)
+  : (await readThreadLog(threadFile(site, key))).some((m) => m.kind === VISUAL && String(m.ts) >= started && m.actor?.run?.key === key && m.actor.run.agent === agent));
 
 // Whether the owner's skill whose record this is gave anything on the card: its report, a question it asked, or the answer
 // one of the past kind posted.
@@ -100,13 +105,6 @@ export async function stopPlanner(site, key, flags) {
   const record = await readRecord(await builderFile(site, key, undefined, flags.agent));
   const kind = record?.kind;
   const file = await closeRecord(site, key, flags);
-  // docs/adr/2026-11-14-2015-a-clean-visual-end-with-no-page-reads-unplaced.md: a visual agent's page is a visual thread line since its record started.
-  if (kind === VISUAL) {
-    if (!record.started || record.done) return { file, lines: [] };
-    if (await postedSince(site, key, record.started, [VISUAL])) return { file, lines: [] };
-    const { line } = await appendStatus(site, key, 'visual-unplaced', {});
-    return { file, lines: [line.text] };
-  }
   const skill = record?.brief?.skill;
   const unasked = async () => {
     if (kindNow(kind) === READER) await editRecord(file, (ended) => { ended.no_report = true; });
@@ -114,7 +112,7 @@ export async function stopPlanner(site, key, flags) {
     return { file, lines: [line.text] };
   };
   if (skill) return record.done || await skillAnswered(site, key, record) ? { file, lines: [] } : unasked();
-  const posted = async (kinds) => record?.started && !record.done && (kind === READER ? Boolean(record.report) : await postedSince(site, key, record.started, kinds));
+  const posted = async (kinds) => record?.started && !record.done && (kind === READER ? await reported(site, key, record, flags.agent) : await postedSince(site, key, record.started, kinds));
   if (record && beside(record)) return kind === READER && !record.done && !await posted([REPORT]) ? unasked() : { file, lines: [] };
   const { item } = await loadToChange(site, key);
   const { phase, gates } = item;
@@ -134,8 +132,8 @@ export async function stopPlanner(site, key, flags) {
 // docs/adr/2026-11-12-1000-a-planner-whose-process-is-gone-closes-at-once.md
 // Each open planner record of a process the board launched, which alive(record) says is gone,
 // closes now. failure(record) is the words its run failed with, or null for a clean end: a failure closes as
-// planner-failed (abandonPlanner); a clean grill, prototype or visual as `builder done` closes it (stopPlanner, so
-// planner-unasked when no question came, visual-unplaced when no page did). A run the usage limit stopped, which
+// planner-failed (abandonPlanner); a clean grill, prototype or reader as `builder done` closes it (stopPlanner, so
+// planner-unasked when no question or report came). A run the usage limit stopped, which
 // limited(record) says with the limit's reset (else null), closes with no line, for the server to relaunch after the
 // reset. → [{key, kind, failed, limited?: {until, brief}}]
 /** @param {string} site @param {{alive: (record: any) => boolean, failure: (record: any) => string | null, limited?: (record: any) => string | null}} checks */

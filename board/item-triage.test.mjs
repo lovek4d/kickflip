@@ -47,17 +47,17 @@ test('item triage needs a title and a phase it can give, and --fold-into goes al
   const key = await fileAsk('a1');
   assert.match((await board('item', 'triage', key, '--phase', 'discussing', '--site', 'audit')).err, /needs --title/);
   assert.match((await board('item', 'triage', key, '--title', 'fix: x', '--site', 'audit')).err, /needs --title/);
-  assert.match((await board('item', 'triage', key, '--title', 'fix: x', '--phase', 'ready', '--site', 'audit')).err, /--phase takes discussing, grilling, prototyping, reading, visual; ready follows the investigation/);
+  assert.match((await board('item', 'triage', key, '--title', 'fix: x', '--phase', 'ready', '--site', 'audit')).err, /--phase takes discussing, grilling, prototyping, reading; ready follows the investigation/);
   assert.match((await board('item', 'triage', key, '--fold-into', 'audit/A1', '--phase', 'discussing', '--site', 'audit')).err, /--fold-into .* takes only --text/);
   assert.deepEqual([item('T-1').phase, fs.existsSync(audit('data', 'threads', 'audit__T-1.jsonl'))], [undefined, false], 'a refusal writes nothing');
 });
 
-test('item triage --phase visual sorts the task into Backlog for the visual\'s brief, and grilling leaves it to arrive for its grill', async () => {
+test('item triage --phase visual is refused, and grilling leaves the task to arrive for its grill', async () => {
   auditEvents(ask('a1'), ask('a2', 'Try a darker header'));
   const k1 = await fileAsk('a1');
   const k2 = await fileAsk('a2');
-  assert.equal((await board('item', 'triage', k1, '--title', 'feat(board): sketch the header', '--phase', 'visual', '--site', 'audit')).code, 0);
-  assert.deepEqual([item('T-1').phase, messages('T-1')], ['backlog', []]);
+  assert.equal((await board('item', 'triage', k1, '--title', 'feat(board): sketch the header', '--phase', 'visual', '--site', 'audit')).code, 1);
+  assert.deepEqual([item('T-1').phase, messages('T-1')], [undefined, []]);
   assert.equal((await board('item', 'triage', k2, '--title', 'feat(board): a darker header', '--phase', 'grilling', '--site', 'audit')).code, 0);
   assert.deepEqual([item('T-2').phase, messages('T-2')], ['grilling', []]);
 });
@@ -106,7 +106,7 @@ const thread = (id) => (!fs.existsSync(audit('data', 'threads', `audit__${id}.js
 test("item triage on a Quick build ask refuses any phase but staging, and lands it staging with the owner's Start kept", async () => {
   auditEvents(ask('a1', 'Pin the header', { quick: true }));
   const key = await fileAsk('a1');
-  for (const phase of ['discussing', 'grilling', 'prototyping', 'visual', 'ready']) {
+  for (const phase of ['discussing', 'grilling', 'prototyping', 'ready']) {
     const r = await board('item', 'triage', key, '--title', 'fix(board): pin the header', '--phase', phase, '--site', 'audit');
     assert.equal(r.code, 1, phase);
     assert.equal(r.err, `${key} came with the owner's Start, which stages it: run item triage ${key} --title "<type>(<scope>): <summary>" --summary "<your understanding of the task>" with its links and no --phase, then judge it as any staged task: item set ${key} --phase ready --text "<what you checked>", or --phase grilling or prototyping with a thread line saying why\n`, phase);
@@ -144,7 +144,7 @@ test('item triage takes --phase staging on a Quick build ask, and a Start on its
   // docs/adr/2026-11-15-0130-an-at-kickflip-in-a-slack-dm-is-filed-as-a-routed-ask.md: a Slack ask discusses first.
   assert.match((await board('item', 'triage', k3, '--title', 'fix(board): pin the sidebar', '--site', 'audit')).err, /needs --title .* and --phase/);
   assert.equal((await board('item', 'triage', k3, '--title', 'fix(board): pin the sidebar', '--phase', 'discussing', '--site', 'audit')).code, 0);
-  assert.match((await board('item', 'triage', k4, '--title', 'fix(board): pin the nav', '--phase', 'staging', '--site', 'audit')).err, /--phase takes discussing, grilling, prototyping, reading, visual/);
+  assert.match((await board('item', 'triage', k4, '--title', 'fix(board): pin the nav', '--phase', 'staging', '--site', 'audit')).err, /--phase takes discussing, grilling, prototyping, reading;/);
   assert.deepEqual([item('T-3').phase, item('T-4').phase], ['backlog', undefined]);
 });
 
@@ -182,7 +182,7 @@ test("a New task's intake wait asks for item triage first, then investigation, a
   });
   const wait = orchestratorWaits(b).find((w) => w.kind === 'intake');
   assert.equal(wait.key, 'w/T-1');
-  assert.match(wait.next, /^Triage the new task first, from what you know of the board, reading no code: item triage w\/T-1 --title "<type>\(<scope>\): <summary>" --phase discussing\|grilling\|prototyping\|reading\|visual .*--fold-into <task> for a duplicate\. On a board whose repo isn't kickflip's own, [^.]* takes --no-ticket\. Then investigate/);
+  assert.match(wait.next, /^Triage the new task first, from what you know of the board, reading no code: item triage w\/T-1 --title "<type>\(<scope>\): <summary>" --phase discussing\|grilling\|prototyping\|reading .*--fold-into <task> for a duplicate\. On a board whose repo isn't kickflip's own, [^.]* takes --no-ticket\. Then investigate/);
   assert.match(wait.next, /Likely related \(check them, don't hunt\): w\/T-2 "feat\(board\): the header stays pinned on scroll"\. Does w\/T-1 make any of them unnecessary\? Read both, move what is worth keeping with item notes, then item replace <old> --with w\/T-1 --text "<why>"; if none, go on\.$/);
 });
 

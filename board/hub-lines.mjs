@@ -311,7 +311,8 @@ export const HUB_LINES = {
   // as its red status line, with the same detail (denials.mjs recordDenial).
   'tool-denied': { mark: FAULT, fault: true, wait: null, more: true, detail: ({ tool, input, reason }) => `${deniedCall(tool, input)}\n\n${reason}`, text: () => 'Auto mode denied action' },
   'planner-unasked': { mark: FAULT, fault: true, wait: 'unasked', more: false, detail: ({ kind }) => kind, text: ({ kind }) => `Its ${kind === 'reader' ? 'reader ended without posting its report' : `${kind} planner ended without posting ${kind === 'research' ? 'its report' : 'a question'}`}, so it waits on the orchestrator`, longest: { kind: 'prototype' } },
-  'visual-unplaced': { mark: FAULT, fault: true, wait: 'visual', text: () => 'Its visual agent ended without placing its page, so it waits on the orchestrator' },
+  // A past visual agent's, on threads from before.
+  'visual-unplaced': { mark: FAULT, fault: true, wait: null, text: () => 'Its visual agent ended without placing its page, so it waits on the orchestrator' },
   // docs/adr/2026-12-22-0015-a-slash-name-runs-a-claude-code-skill-beside-the-work.md
   'skill-unanswered': { mark: FAULT, fault: true, wait: 'run', text: ({ skill }) => `/${skill} ended without posting its report, so it waits on the orchestrator`, longest: { skill: 'x'.repeat(40) } },
   // docs/adr/2026-12-07-1500-a-run-that-dies-mid-work-reads-ended-early-and-its-row-waits-on-the-orchestrator.md

@@ -66,7 +66,7 @@ export async function launchPlanner(site, key, kind, kept, io, pass, queuedKey =
 }
 
 // An agent beside the card's work (agent-kinds.mjs runsBeside), headless in the board's repo
-// (docs/adr/2026-11-05-1921-a-visual-is-a-page-an-agent-draws-for-a-thread.md, startBeside). Its launch claim is named
+// (docs/adr/2026-12-20-2253-a-planner-past-todo-runs-beside-the-build.md, startBeside). Its launch claim is named
 // for its brief, which its open reads, so its launch takes it. skill: the reader is one running the owner's skill.
 export const launchBeside = (site, key, kind, io, pass, skill = false) => attemptLaunch(site, {
   ...opened(site, io),

@@ -67,7 +67,7 @@
 //               thread's line, and prints "handed to <link>". With no route it posts the objective to the running hub's
 //               /_hub/route, whose router files it on the board it fits at once; when the hub doesn't answer, it queues
 //               it on the file (../hub/router.mjs queueRequest) for the hub's next 15-second tick.
-//               --request is the agent the task owes, as New task's Grill, Prototype or Visual, or a reader.
+//               --request is what the task owes, as New task's Grill, Prototype or Visual, or a reader.
 //               Exit 2 for a route with no board or another --request
 //   A command given no name it needs (attach, export, leave, set, logs, unlink, unblock) offers one to pick with fzf, in
 //   a terminal at both ends: a site's row shows its title and, while the hub runs, what a board's orchestrator is doing

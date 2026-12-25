@@ -140,11 +140,10 @@
 //                                The server appends prototype-overdue {key, request,
 //                                question?, since} once per request still waiting on its prototype after
 //                                PROTOTYPE_WAIT with no prototype agent running or due (prototype-waits.mjs).
-//                                Each owes the orchestrator's brief for its agent, an orchestrator wait, and a grill,
-//                                prototype first moves a discussing or ready Todo card to its phase
-//                                (questions.mjs planAgain). Once the orchestrator writes the brief (item
-//                                brief), the server launches the agent, a Todo card's planner once no build or planner
-//                                runs on it, any other beside the build once none of its kind runs there
+//                                A visual waits on the orchestrator (visual-answers.mjs). A grill or prototype owes
+//                                its brief and moves a Todo card to its phase (questions.mjs planAgain). Once it is
+//                                written, the server launches the agent, a Todo card's planner once no build or
+//                                planner runs, any other beside the build once none of its kind runs
 //                                (runs.mjs tick; docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md)
 //                                skill-run {key, skill, text?, files?} runs a skill of GET /api/skills beside the card's
 //                                work (skills.mjs), as an ask's skill does on its card; another name → 400, and any
@@ -373,6 +372,7 @@ import { saveUpload, sendUpload } from './uploads.mjs';
 import { archivePage } from './done-archive.mjs';
 import { settleMerges, tapPRMerge } from './merge-card.mjs';
 import { stageImplement, clearOwnerWait, planAgain, followUp, readNotes, resolveNoteAnswers, resolveSentAnswers, settleAnswers, settleRequested, unrecorded, handedOver } from './questions.mjs';
+import { askVisual } from './visual-answers.mjs';
 import { readPrototypes } from './prototypes.mjs';
 import { implementOnRecord } from './implement-on-record.mjs';
 import { dropAskCard, fileAsk, fileAsks, retitleAskCard } from './asks.mjs';
@@ -421,8 +421,7 @@ const COPY_TAPS = ['card-build', 'card-merge', SCRIPT_EVENTS.run];
 // docs/adr/2026-11-13-2210-the-board-server-starts-in-process-and-tests-await-settled.md
 // The board server for the site at site, listening on 127.0.0.1:port (0: a port the OS picks) under prefix (/<route>,
 // or '' for none), once its start passes have run. home is the HOME its own reads use; now its clock, read for each
-// time it stamps or compares; launch starts each agent the board launches, a builder, lander, planner, visual
-// agent or helper, taking agents.mjs launchAgent's arguments and answering as it does (launchAgent itself unless a test
+// time it stamps or compares; launch starts each agent the board launches, taking agents.mjs launchAgent's arguments and answering as it does (launchAgent itself unless a test
 // passes its own); startLand starts a land (land-pass.mjs startLand unless a test passes its own); startScript starts an offered script's run, taking startScriptRunner's arguments (itself unless a
 // test passes its own); changeQuiet the quiet window, in ms, before a burst of writes sends its one change signal (a
 // test passes 0). → {server, changed(file), minute(), settled(), close()}:
@@ -874,6 +873,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
         id = null;
       }
       else if (effect.do === 'plan') await planAgain(here, key, effect.kind, effect.ask);
+      else if (effect.do === 'show') await askVisual(here, key, id, effect.ask);
       else if (effect.do === 'skill') await oweSkill(here, key, effect.ask);
       else if (effect.do === 'settle') await settleRequested(here, kind, body);
       else if (effect.do === 'moveLand') moveQueuedLand(here, key, effect.first);

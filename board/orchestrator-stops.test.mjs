@@ -136,10 +136,10 @@ const running = (kind, pid, fields = {}) => ({ label: 'Builder', kind, started: 
 /** @param {string} kind @param {any[]} [asks] */
 const asked = (kind, asks =[{ text: 'Which way does it fold?' }]) => ({ kind, at: '2026-11-05T10:00:00.000Z', ...withAsks(kind, asks), brief: { heading: `Brief for ${kind} round 1`, text: 'Ask about the fold.', at: '2026-11-05T10:01:00.000Z' } });
 
-for (const [kind, called] of Object.entries({ grill: 'grill', prototype: 'prototype', reader: 'reader', visual: 'visual agent' })) {
+for (const [kind, called] of Object.entries({ grill: 'grill', prototype: 'prototype', reader: 'reader' })) {
   test(`agent stop stops a ${kind} with everything it started, and what it was asked is the orchestrator's again, for a new brief or an answer`, async (t) => {
     const run = await fakeRun(t, { nested: true });
-    setA1({ lane: 'todo', phase: PLANNER_PHASE[kind] ?? 'discussing' });
+    setA1({ lane: 'todo', phase: PLANNER_PHASE[kind] });
     write(besideFile(`${kind}-1`), running(kind, run.root, { beside: true, brief: asked(kind) }));
     const r = await cli('agent', 'stop', 'w/A1');
     assert.equal(r.code, 0, r.err);
@@ -244,7 +244,7 @@ test("a planner's request is back before its processes stop, so a stop that ends
   assert.deepEqual(owedAtStop?.map((b) => [b.kind, b.stopped]), [['grill', true]]);
 });
 
-for (const kind of ['grill', 'reader', 'visual', 'prototype']) {
+for (const kind of ['grill', 'reader', 'prototype']) {
   test(`a ${kind} asked for while one ran keeps its request beside the stopped one's, and its agent launches from both`, async (t) => {
     onHome(t);
     const run = await fakeRun(t);

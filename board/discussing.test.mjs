@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { buildBoard, PHASES } from './domain.mjs';
 import { board, home, site, read, write, lines } from './board-fixture.mjs';
+import { startBeside } from './planner-runs.mjs';
 import { eventLog } from '../shared/test-helpers.mjs';
 
 const ask = { id: 'a1', ts: '2026-11-09T10:00:00Z', kind: 'ask', data: { text: 'Rethink the footer' } };
@@ -40,10 +41,10 @@ test("an owner's message on a discussing card makes it the orchestrator's turn, 
 });
 
 // docs/adr/2026-11-15-0730-a-new-task-is-triaged-in-one-command-before-it-is-investigated.md
-test("a New task's intake wait says to triage it first into discussing, a grill, a prototype or a visual, linking a ticket it names, then to discuss it by reply", async () => {
+test("a New task's intake wait says to triage it first into discussing, a grill, a prototype or a reader, linking a ticket it names, then to discuss it by reply", async () => {
   const next = card(built()).waits[0].next;
   assert.match(next, /^Triage the new task first/);
-  assert.match(next, /item triage hub\/T-1 .*--phase discussing\|grilling\|prototyping\|reading\|visual/);
+  assert.match(next, /item triage hub\/T-1 .*--phase discussing\|grilling\|prototyping\|reading --summary/);
   assert.match(next, /--ticket/);
   assert.match(next, /reply hub\/T-1/);
   // docs/adr/2026-11-17-0543-a-quick-ask-is-triaged-into-staging.md: only staging goes ready.
@@ -100,7 +101,7 @@ test('item add --phase discussing files a card in Backlog; ready still comes onl
 });
 
 // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md
-test("item brief writes the orchestrator's brief into the notes as \"Brief for <kind> round N\" and onto what the card owes; a grill or prototype brief moves the card to that phase, a visual's leaves it", async () => {
+test("item brief writes the orchestrator's brief into the notes as \"Brief for <kind> round N\" and onto what the card owes; a grill or prototype brief moves the card to that phase, a reader's leaves it", async () => {
   auditEvents(ask);
   const s = await store();
   await s.fileAsk(audit(), 'a1');
@@ -118,30 +119,28 @@ test("item brief writes the orchestrator's brief into the notes as \"Brief for <
   const [grill] = t1().briefs;
   assert.deepEqual([grill.kind, grill.ask, grill.brief.heading, grill.brief.text], ['grill', { text: 'Ask about mobile' }, 'Brief for grill round 1', 'Settled: the footer folds into the sidebar.\nOpen: how it reads on a phone.']);
 
-  // A brief nobody asked for: the orchestrator's own visual, the phase left as it is; the next of a kind is its round 2.
-  assert.equal((await board('item', 'brief', 'audit/T-1', '--kind', 'visual', '--file', draft, '--site', 'audit')).code, 0);
-  assert.equal((await board('item', 'brief', 'audit/T-1', '--kind', 'visual', '--file', draft, '--site', 'audit')).code, 0);
-  assert.deepEqual(t1().briefs.map((b) => [b.kind, b.brief.heading, 'ask' in b]), [['grill', 'Brief for grill round 1', true], ['visual', 'Brief for visual round 1', false], ['visual', 'Brief for visual round 2', false]]);
+  // A brief nobody asked for: the orchestrator's own reader, the phase left as it is; the next of a kind is its round 2.
+  assert.equal((await board('item', 'brief', 'audit/T-1', '--kind', 'reader', '--file', draft, '--site', 'audit')).code, 0);
+  assert.equal((await board('item', 'brief', 'audit/T-1', '--kind', 'reader', '--format', 'page', '--file', draft, '--site', 'audit')).code, 0);
+  assert.deepEqual(t1().briefs.map((b) => [b.kind, b.brief.heading, b.brief.report, 'ask' in b]), [['grill', 'Brief for grill round 1', undefined, true], ['reader', 'Brief for reader round 1', undefined, false], ['reader', 'Brief for reader round 2', 'page', false]]);
   assert.equal(t1().phase, 'grilling');
   await board('item', 'set', 'audit/T-1', '--phase', 'discussing', '--site', 'audit');
   assert.equal((await board('item', 'brief', 'audit/T-1', '--kind', 'prototype', '--file', draft, '--site', 'audit')).code, 0);
   assert.equal(t1().phase, 'prototyping');
 
-  assert.match((await board('item', 'brief', 'audit/T-1', '--kind', 'build', '--file', draft, '--site', 'audit')).err, /--kind grill, prototype, visual or reader/);
+  for (const kind of ['build', 'visual']) assert.match((await board('item', 'brief', 'audit/T-1', '--kind', kind, '--file', draft, '--site', 'audit')).err, /--kind grill, prototype or reader/);
   assert.match((await board('item', 'brief', 'audit/T-1', '--kind', 'grill', '--site', 'audit')).err, /--file <draft.md>/);
   assert.match((await board('item', 'brief', 'audit/T-9', '--kind', 'grill', '--file', draft, '--site', 'audit')).err, /T-9/);
-  assert.match((await board('item', 'brief', 'audit/T-1', '--kind', 'grill', '--file', path.join(audit('data'), t1().plan), '--site', 'audit')).err, /notes file of/);
-  assert.match((await board('item', 'visual', 'audit/T-1', '--text', 'x', '--site', 'audit')).err, /unknown|item visual/i, 'item visual is gone: item brief --kind visual replaces it');
-});
+  assert.match((await board('item', 'brief', 'audit/T-1', '--kind', 'grill', '--file', path.join(audit('data'), t1().plan), '--site', 'audit')).err, /notes file of/);});
 
-test("the board's start of a planner or visual agent takes the oldest written brief of its kind off the card onto its record, and refuses a card with none", async () => {
+test("the board's start of a planner takes the oldest written brief of its kind off the card onto its record, and refuses a card with none", async () => {
   auditEvents(ask);
   const s = await store();
   await s.fileAsk(audit(), 'a1');
   await triage('audit/T-1');
   await s.planAgain(audit(), 'audit/T-1', 'grill', { text: 'Ask about mobile' });
   await assert.rejects(s.startPlanner(audit(), 'audit/T-1', 'grill'), /has no grill brief; the orchestrator writes it with item_brief audit\/T-1 --kind grill --file <draft.md>/);
-  await assert.rejects(s.startVisual(audit(), 'audit/T-1'), /has no visual brief/);
+  await assert.rejects(startBeside(audit(), 'audit/T-1', 'reader'), /has no reader brief/);
   assert.equal(fs.existsSync(audit('data', 'agents', 'T-1.json')), false, 'a refused start opens no record');
   const draft = path.join(home, 'brief.md');
   fs.writeFileSync(draft, 'Cover the phone layout.');
@@ -155,13 +154,13 @@ test("the board's start of a planner or visual agent takes the oldest written br
   assert.equal((await board('builder', 'start', 'audit/T-1', '--kind', 'grill', '--site', 'audit')).code, 0);
   assert.equal(read(audit('data', 'agents', 'T-1.json')).brief.brief.text, 'Cover the phone layout.');
 
-  await board('item', 'brief', 'audit/T-1', '--kind', 'visual', '--file', draft, '--site', 'audit');
-  const visual = await s.startVisual(audit(), 'audit/T-1');
-  assert.match(visual.agent, /^visual-\d+$/);
-  assert.equal(read(audit('data', 'agents', `T-1@${visual.agent}.json`)).brief.brief.heading, 'Brief for visual round 1');
+  await board('item', 'brief', 'audit/T-1', '--kind', 'reader', '--file', draft, '--site', 'audit');
+  const reader = await startBeside(audit(), 'audit/T-1', 'reader');
+  assert.match(reader.agent, /^reader-\d+$/);
+  assert.equal(read(audit('data', 'agents', `T-1@${reader.agent}.json`)).brief.brief.heading, 'Brief for reader round 1');
 });
 
-test("a planner's or visual agent's record is written once, so no read of it shows a kind without its brief", async () => {
+test("a planner's record is written once, so no read of it shows a kind without its brief", async () => {
   auditEvents(ask);
   const s = await store();
   await s.fileAsk(audit(), 'a1');
@@ -188,9 +187,9 @@ test("a planner's or visual agent's record is written once, so no read of it sho
   await board('item', 'brief', 'audit/T-1', '--kind', 'grill', '--file', draft, '--site', 'audit');
   const grill = await watch(() => s.startPlanner(audit(), 'audit/T-1', 'grill'));
   assert.ok(grill.length && grill.every(Boolean), 'the planner record always has its brief');
-  await board('item', 'brief', 'audit/T-1', '--kind', 'visual', '--file', draft, '--site', 'audit');
-  const visual = await watch(() => s.startVisual(audit(), 'audit/T-1'));
-  assert.ok(visual.every(Boolean), 'the visual record always has its brief');
+  await board('item', 'brief', 'audit/T-1', '--kind', 'reader', '--file', draft, '--site', 'audit');
+  const reader = await watch(() => startBeside(audit(), 'audit/T-1', 'reader'));
+  assert.ok(reader.every(Boolean), 'the reader record always has its brief');
 });
 
 test("the owner's Grill or Prototype tap on a discussing card moves it to that planner's phase; a Start stages it", async () => {
@@ -223,10 +222,10 @@ test('item brief appends a brief-written event and posts "<Kind> started" for a 
   assert.equal((await board('item', 'brief', 'audit/T-1', '--kind', 'grill', '--file', draft, '--site', 'audit')).code, 0);
   assert.equal(events().length, 2);
   assert.equal(thread().filter((l) => l.command === 'grill-started').length, 0, "the owner's tap wrote that line, so the brief adds no started line");
-  // A bare Visual tap (no text) is the owner's request too: its brief adds no second line.
-  await s.planAgain(audit(), 'audit/T-1', 'visual');
-  assert.equal((await board('item', 'brief', 'audit/T-1', '--kind', 'visual', '--file', draft, '--site', 'audit')).code, 0);
-  assert.equal(thread().filter((l) => l.command === 'visual-started').length, 0, "a bare tap's brief posts no line");
+  // A bare Prototype tap (no text) is the owner's request too: its brief adds no second line.
+  await s.planAgain(audit(), 'audit/T-1', 'prototype');
+  assert.equal((await board('item', 'brief', 'audit/T-1', '--kind', 'prototype', '--file', draft, '--site', 'audit')).code, 0);
+  assert.equal(thread().filter((l) => l.command === 'prototype-started').length, 1, "a bare tap's brief posts no line");
 });
 
 test('a card set to discussing, by item set or a reply, drops its unwritten briefs and keeps the written ones', async () => {
@@ -240,9 +239,9 @@ test('a card set to discussing, by item set or a reply, drops its unwritten brie
   await s.oweBrief(audit(), 'audit/T-1', 'grill');
   const draft = path.join(home, 'brief.md');
   fs.writeFileSync(draft, 'Settled.');
-  assert.equal((await board('item', 'brief', 'audit/T-1', '--kind', 'visual', '--file', draft, '--site', 'audit')).code, 0);
+  assert.equal((await board('item', 'brief', 'audit/T-1', '--kind', 'reader', '--file', draft, '--site', 'audit')).code, 0);
   assert.equal((await board('item', 'set', 'audit/T-1', '--phase', 'discussing', '--site', 'audit')).code, 0);
-  assert.deepEqual(t1().briefs.map((b) => b.kind), ['visual'], 'the unwritten grill goes, the written visual stays');
+  assert.deepEqual(t1().briefs.map((b) => b.kind), ['reader'], 'the unwritten grill goes, the written reader stays');
 });
 
 // docs/adr/2026-12-02-1430-an-ask-keeps-its-intent-on-every-path.md

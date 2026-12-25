@@ -7,7 +7,7 @@ import { STAGING_CHECKS } from './staging-next.mjs';
 
 const TRIAGE_LINKS = '[--relate <keys>] [--parent <key> [--split]] [--blocked-by <keys>] [--ticket <id>]';
 const TRIAGE_SUMMARY = '--summary "<your understanding of the task>"';
-const TRIAGE = (key) => `item triage ${key} --title "<type>(<scope>): <summary>" --phase discussing|grilling|prototyping|reading|visual ${TRIAGE_SUMMARY} ${TRIAGE_LINKS}, or --fold-into <task> for a duplicate`;
+const TRIAGE = (key) => `item triage ${key} --title "<type>(<scope>): <summary>" --phase discussing|grilling|prototyping|reading ${TRIAGE_SUMMARY} ${TRIAGE_LINKS}, or --fold-into <task> for a duplicate`;
 // [One stored mark keeps a task off the tracker](../docs/adr/2026-12-25-1340-one-stored-mark-keeps-a-task-off-the-tracker.md)
 const KICKFLIP_TASK = "On a board whose repo isn't kickflip's own, a task about kickflip itself (its scripts, settings, rules or how agents work there), titled with the scope kickflip, takes --no-ticket.";
 // docs/adr/2026-11-23-1800-a-task-resting-on-an-unchecked-claim-starts-a-reviewer-unasked.md: the default next step for a

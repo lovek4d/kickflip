@@ -33,8 +33,9 @@ import { saying, spoken, withRefs } from '../shared/refs.mjs';
 import { sendsAway } from './requests.mjs';
 import { agentName } from './agent-names.mjs';
 import { briefNext } from './brief-next.mjs';
-import { investigateNext,investigationOwed, readersOf, runWait } from './reader-waits.mjs';
-import { ANSWER, BRIEF_KINDS, BRIEF_WORD, HELPER, READER, REPORT, VISUAL, beside, builds, inPhaseOf, inQueue, kindNow, movesCard, ownsBuild, plannerOfPhase, plannerWord, plans, queuedPlannerCard } from './agent-kinds.mjs';
+import { investigateNext, investigationOwed, readersOf, runWait } from './reader-waits.mjs';
+import { visualWait } from './visual-requests.mjs';
+import { ANSWER, BRIEF_KINDS, BRIEF_WORD, HELPER, READER, REPORT, beside, builds, inPhaseOf, inQueue, kindNow, movesCard, ownsBuild, plannerOfPhase, plannerWord, plans, queuedPlannerCard } from './agent-kinds.mjs';
 import { PICK_URL, prototypesOf, roundState } from './prototype-rounds.mjs';
 import { OWNER_WORDS, reviewWords } from './next-words.mjs';
 import { briefsDue, STAGED_PHASES, unlaunched } from './briefs-due.mjs';
@@ -382,8 +383,8 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
     grilling: planningOf('grill', events, allRuns, askedAt), prototyping: planningOf('prototype', events, allRuns, askedAt), reading: planningOf(READER, events, allRuns, askedAt),
     // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md: the card's briefs, owed or
     // waiting to launch, the kind whose brief the orchestrator owes (briefing), and the card's blue status word for them:
-    // the brief's while it is owed, else the word of the visual agent or planner running beside its work.
-    briefs: it.briefs || [], briefing,
+    // the brief's while it is owed, else the word of the planner running beside its work.
+    briefs: it.briefs || [], briefing, visualRequests: it.visual_requests || [],
     planning: owed ? BRIEF_WORD[briefing] : drawing ? plannerWord(drawing.kind) : null, planningSince: (owed ? owed.at : drawing?.started) ?? null,
     // A row for each reader and skill running beside the work.
     readers: readersOf(agents),
@@ -428,8 +429,6 @@ function waitFactsOf(it, { quiet, agents, checkingAt, thread, events, scriptEven
     // The runs beside the work gone quiet (silence.mjs quietBeside).
     quiet, checkingAt, next: it.next || null, ask: ask ? { at: ask.ts, id: ask.ask, text: ask.text } : null,
     unasked: thread.filter((m) => m.line === 'planner-unasked').sort((a, b) => String(a.ts).localeCompare(String(b.ts))).map((m) => ({ at: m.ts, kind: m.detail })).pop() || null,
-    unplaced: thread.filter((m) => m.line === 'visual-unplaced').map((m) => m.ts).sort().pop() || null,
-    pages: thread.filter((m) => m.kind === VISUAL).map((m) => m.ts),
     grillAt: requestAt('grill'), prototypeAt: requestAt('prototype'), refusedAt, unblockedAt: it.unblocked_at || null, unblockCheck: it.unblock_check || null, unblockTimed: it.unblock_timed,
     // When the card's build last resumed from a pause (build-resume.mjs resumePaused's resumed line), for cardWait.
     resumedAt: thread.filter((m) => m.kind === HUB && m.line === 'resumed').map((m) => String(m.ts)).sort().pop() || null,
@@ -458,7 +457,7 @@ function waitFactsOf(it, { quiet, agents, checkingAt, thread, events, scriptEven
       .filter(Boolean).map(String).sort().pop() || null,
     unverified: unverifiedOf(it, agents),
     // The planner runs still waiting on the orchestrator's answer (runWaits), oldest first.
-    runs: agents.filter((a) => runWaits(a, agents, thread, repliedAt(events), closedAt(it))).map((a) => ({ at: String(a.done), kind: a.kind, name: agentName(a), skill: a.skill, report: a.report })).sort((a, b) => a.at.localeCompare(b.at)),
+    runs: agents.filter((a) => runWaits(a, agents, thread, repliedAt(events), closedAt(it))).map((a) => ({ at: String(a.done), kind: a.kind, name: agentName(a), skill: a.skill, report: a.report, drew: a.page && !a.no_report })).sort((a, b) => a.at.localeCompare(b.at)),
     triagedAt: investigationOwed(it, thread),
     wroteAt: orchestratorWroteAt(thread, repliedAt(events)),
     writes: [...lines, ...agents.flatMap((a) => [a.verified?.at, a.started])].filter(Boolean).map(String).sort(),
@@ -1126,7 +1125,7 @@ export function buildBoard(snapshot) {
     // Review (laneOf, workItem), and an owner's message on a Done card from Done; a card the orchestrator stalled waits on the owner alone.
     const startFailed = starts.failed.get(it.key);
     const hands = { startDue: starts.due.has(it.key), workingSince: pickupSince.get(it.key) };
-    const waits = !it.stalled && (['progress', 'todo'].includes(it.lane) || it.waitsOn === 'checking' || (it.lane === 'done' && (it.waitFacts.ownerWord || it.waitFacts.slack.length || it.waitFacts.answers.length || it.waitFacts.prComments.length)) || (it.lane === 'review' && (startFailed || it.stale || it.landLine || it.waitFacts.unblockedAt || it.waitFacts.ownerWord || it.waitFacts.slack.length || it.waitFacts.answers.length || it.waitFacts.prComments.length || it.waitFacts.scriptAt || it.waitFacts.runs.length || it.briefs.some((b) => !b.brief)))) ? orchestratorWaitsOf(it, it.waitFacts, { answeredAt, questioned, startFailed, hands })
+    const waits = !it.stalled && (['progress', 'todo'].includes(it.lane) || it.waitsOn === 'checking' || (it.lane === 'done' && (it.waitFacts.ownerWord || it.waitFacts.slack.length || it.waitFacts.answers.length || it.waitFacts.prComments.length)) || (it.lane === 'review' && (startFailed || it.stale || it.landLine || it.waitFacts.unblockedAt || it.waitFacts.ownerWord || it.waitFacts.slack.length || it.waitFacts.answers.length || it.waitFacts.prComments.length || it.waitFacts.scriptAt || it.waitFacts.runs.length || it.visualRequests.length || it.briefs.some((b) => !b.brief)))) ? orchestratorWaitsOf(it, it.waitFacts, { answeredAt, questioned, startFailed, hands })
       // A closed, split or folded card owes no brief: a Done card holds none, whatever its record still carries.
       : [];
     // The card shows its first wait; the waits list (orchestratorWaits) names every one. A PR comment's wait is never the
@@ -1554,6 +1553,7 @@ export const TAP_KINDS = new Set([...CARD_TAPS, 'item-message', SKILL_RUN, 'card
 //   {do: 'merge', held}              a held Merge starts its land; any other writes its line, then merges the PR
 //   {do: 'build'}                    the card's build starts; its launch is the tap's answer
 //   {do: 'plan', kind, ask}          the card owes kind's brief, answering ask
+//   {do: 'show', ask}                the card's Visual request waits on the orchestrator (visual-answers.mjs askVisual)
 //   {do: 'skill', ask}               the card owes the run of ask's skill (skills.mjs oweSkill)
 //   {do: 'settle'}                   the request's question resolves, noted with it (questions.mjs settleRequested)
 //   {do: 'moveLand', first}          the card's queued lands move to the front, or back
@@ -1628,9 +1628,7 @@ export function tapPlan(card, kind, body, cards = new Map()) {
     return [{ do: 'record', nothing: `${ref} ${body.on ? 'is already blocked by' : 'isn’t blocked by'} ${named}, so nothing changed.`, stops: false }];
   }
   // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md: a request owes the orchestrator's
-  // brief, and ends a Start or Close mark (docs/adr/2026-11-12-0700-reply-implement-marks-a-card-ready-to-implement.md).
-  // docs/adr/2026-12-05-1657-a-request-from-a-question-settles-it-on-the-tap.md
-  const settle = body.question && kind === 'visual-request' ? [{ do: 'settle' }] : [];
+  // brief, or for a visual its answer (visual-requests.mjs), and ends a Start or Close mark (docs/adr/2026-11-12-0700-reply-implement-marks-a-card-ready-to-implement.md).
   // docs/adr/2026-12-16-1333-every-question-sits-on-a-task.md: a request names its task, so one naming none, as from an
   // old question with no task, is refused rather than dropped.
   if (!body.key) return { refuse: { status: 400, words: 'That question isn’t on a task, so the request has nowhere to go; nothing changed.' } };
@@ -1643,7 +1641,9 @@ export function tapPlan(card, kind, body, cards = new Map()) {
     ...(Array.isArray(body.files) && body.files.length ? { files: body.files } : {}),
     ...(body.question ? { question: String(body.question), ...(body.note ? { note: String(body.note) } : {}), ...(body.choice != null ? { choice: body.choice } : {}) } : {}),
   };
-  return [event, { do: 'clearOwnerWait' }, { do: 'plan', kind: REQUEST_BRIEFS[kind], ask }, ...settle];
+  if (kind !== 'visual-request') return [event, { do: 'clearOwnerWait' }, { do: 'plan', kind: REQUEST_BRIEFS[kind], ask }];
+  // docs/adr/2026-12-05-1657-a-request-from-a-question-settles-it-on-the-tap.md
+  return [event, { do: 'clearOwnerWait' }, { do: 'show', ask }, ...(body.question ? [{ do: 'settle' }] : [])];
 }
 
 // The push tag tied to a card's thread: ask-<event id> for ask:<event id>, item-<file>/<id> for a work item.
@@ -1715,8 +1715,6 @@ function orchestratorWaitsOf(it, facts, { answeredAt, questioned, startFailed, h
   const lastBuild = [it.progressSince, ...it.agents.map((a) => a.done)].filter(Boolean).map(String).sort().pop() || null;
   const unasked = facts.unasked && inPhaseOf(facts.unasked.kind, it)
     && !it.agents.some((a) => inQueue(a, kindNow(facts.unasked.kind)) && a.started && (!a.done || String(a.started) > facts.unasked.at)) ? facts.unasked : null;
-  const unplaced = facts.unplaced && !facts.pages.some((t) => String(t) > facts.unplaced)
-    && !it.agents.some((a) => a.kind === VISUAL && a.started && (!a.done || String(a.started) > facts.unplaced)) ? facts.unplaced : null;
   // docs/adr/2026-11-24-0100-a-block-holds-every-transition-and-its-end-moves-the-card-or-opens-a-wait.md: the wait a
   // block's end opens until the session writes on the card. A blocker closed without landing asks, in any lane, if the
   // task still applies; past Todo, a stopped or silent build restarts and a handed-back card is acted on; in Todo, a
@@ -1748,12 +1746,13 @@ function orchestratorWaitsOf(it, facts, { answeredAt, questioned, startFailed, h
     // docs/adr/2026-11-17-0300-a-finished-script-run-waits-on-the-orchestrator.md: held until the orchestrator writes on the card.
     facts.scriptAt && !facts.writes.some((t) => t > facts.scriptAt) && { kind: 'script', since: facts.scriptAt, next: "Read the script's result (the owner ran or declined it): answer it in the thread, or act on it" },
     // docs/adr/2026-12-06-1705-every-agent-run-is-one-row-with-a-notes-log-and-waits-on-the-orchestrator.md: a planner
-    // run's output, until the orchestrator answers it, unless its own unasked or unplaced wait says what it lacks, which
-    // no skill's run has.
-    runWait(it, facts.runs.filter((r) => r.skill || (!unasked && !unplaced))),
+    // run's output, until the orchestrator answers it, unless its own unasked wait says what it lacks, which no skill's
+    // run has.
+    runWait(it, facts.runs.filter((r) => r.skill || !unasked)),
     // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md: the board launches no grill,
-    // prototype, reader or visual agent until the orchestrator writes its brief, whatever else the card asks of the owner.
+    // prototype or reader until the orchestrator writes its brief, whatever else the card asks of the owner.
     owed && { kind: 'brief', since: owed.at, tap: Boolean(owed.tap), next: briefNext(it.key, owed) },
+    visualWait(it),
     ...facts.quiet.map((run) => plannerStale(it.key, run)),
     // While the owner owes the card an answer, the waits below are theirs to unblock.
     ...(ASKING.has(it.action?.kind) ? [] : [
@@ -1771,8 +1770,6 @@ function orchestratorWaitsOf(it, facts, { answeredAt, questioned, startFailed, h
       unasked && { kind: 'unasked', since: unasked.at, next: kindNow(unasked.kind) === READER
         ? "Its reader ended without its report: read its log, then brief the reader again, or move the task's phase"
         : `Its ${unasked.kind} planner ended without its question: read its log, then post the question, start the planner again, or move the task's phase` },
-      // docs/adr/2026-11-14-2015-a-clean-visual-end-with-no-page-reads-unplaced.md: held until a page lands or a newer visual agent starts.
-      unplaced && { kind: 'visual', since: unplaced, next: 'Its visual agent ended without placing its page: read its log, then place the page with visual add, or ask for the visual again' },
       it.refusal && facts.refusedAt && { kind: 'refused', since: facts.refusedAt, next: `${it.refusal}: fix what refused the build and start it, or say on the task why it waits` },
       it.next === NO_NEXT && lastBuild && { kind: 'unowned', since: lastBuild, next: UNOWNED_NEXT(it) },
       unplanned(it, questioned) && { kind: 'unplanned', since: facts.settledAt, next: UNPLANNED_NEXT(it) },

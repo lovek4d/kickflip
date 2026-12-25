@@ -22,7 +22,7 @@ import { editJSON, readJSON } from './files.mjs';
 import { markTold, tell } from './run-notes.mjs';
 import { briefFacts, builderFile, readRecord, recordedSession, recordSession } from './runs.mjs';
 import { AGENT_KINDS, HELPER, kindOf, LANDER_AGENT, REBASE_LABEL } from './agent-kinds.mjs';
-import { builderBrief, helperBrief, landerBrief, plannerBrief, readerBrief, rebaseBrief, visualBrief } from './agent-briefs.mjs';
+import { builderBrief, helperBrief, landerBrief, plannerBrief, readerBrief, rebaseBrief } from './agent-briefs.mjs';
 import { SKILL_DENY, skillBrief, skillPrompt } from './skill-brief.mjs';
 import { noteSkills } from './skills.mjs';
 import { launchEnded } from './start-turn.mjs';
@@ -203,8 +203,7 @@ export const LAUNCHES = {
   rebase: { prompt: rebaseBrief, folder: inWorktree },
   grill: { prompt: plannerBrief, folder: inRepo },
   prototype: { prompt: plannerBrief, folder: inRepo },
-  visual: { prompt: async (card, site) => visualBrief({ ...card, visuals: await visualLinks(site, card.key) }), folder: inRepo },
-  reader: { prompt: (card) => readerBrief({ ...card, worktree: card.onDisk }), folder: inRepo },
+  reader: { prompt: async (card, site) => readerBrief({ ...card, worktree: card.onDisk, visuals: await visualLinks(site, card.key) }), folder: inRepo },
 };
 // docs/adr/2026-12-22-0015-a-slash-name-runs-a-claude-code-skill-beside-the-work.md
 // What a reader takes in place of its row's when it runs the owner's skill, with the tools of role skill (mcp-tools.mjs).
@@ -213,7 +212,7 @@ const SKILL_LAUNCH = { prompt: skillPrompt, folder: ({ onDisk, repo }) => onDisk
 // Launches the agent of a build startTappedBuild started ({key, kind, model}), the rebase run when the card has one
 // open (runs.mjs startRebase's rebase_run, so a relaunch after a restart briefs it the same), with lander the lander of
 // a verified card, or with planner the planner startPlanner opened ({key, kind: grill|prototype|reader, model, a grill's text? and
-// files?, a prototype's asks [{text?, files?, question?, note?, choice?}]}) or the visual agent startVisual opened ({key, kind: visual, model, agent, text?, files?}), or with skill a reader running that skill of the owner's, in the card's
+// files?, a prototype's asks [{text?, files?, question?, note?, choice?}]}), or with skill a reader running that skill of the owner's, in the card's
 // worktree when it has one (SKILL_LAUNCH), through the adapter, launch (agents.mjs launchAgent's arguments and answer; launchAgent itself unless a test passes its own): a
 // build or lander as its record's kind, a planner as Claude. handoff ({why, last}), for a build or lander that carries
 // on from a session past the cap (resumeBuilder), adds handoffLines to its brief, read with the branch's commits and diff

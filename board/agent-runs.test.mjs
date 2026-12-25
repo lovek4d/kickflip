@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import { buildBoard, orchestratorWaits, threadOf, RUN_WAITS_FROM } from './domain.mjs';
 import { REVIEWER } from './agent-kinds.mjs';
-import { builderBrief, plannerBrief, readerBrief, visualBrief, helperBrief } from './agent-briefs.mjs';
+import { builderBrief, plannerBrief, readerBrief, helperBrief } from './agent-briefs.mjs';
 import { readRun } from './run-read.mjs';
 import { subagentCounts } from './snapshot.mjs';
 import { board, at as homeAt, home, site, write, read, wave } from './board-fixture.mjs';
@@ -407,7 +407,7 @@ test("a build's row reads the activity of the lander that lands it after its own
 test('every agent brief but the lander and the rebase run keeps a notes log with builder notes', () => {
   const card = { route: 'r', tools: false, key: 'r/T-1', ref: 'T-1', title: 'feat: one', notes: '/n.md', thread: '/t.jsonl', repo: '/repo', worktree: '/wt', base: 'main', agent: 'a1', brief: { heading: 'Brief for round 1', text: 'Look at it' }, text: '' };
   const briefs = {
-    builder: builderBrief(card), grill: plannerBrief({ ...card, kind: 'grill' }), visual: visualBrief(card),
+    builder: builderBrief(card), grill: plannerBrief({ ...card, kind: 'grill' }), 'page reader': readerBrief({ ...card, brief: { ...card.brief, report: 'page' } }),
     reader: readerBrief(card), helper: helperBrief({ ...card, task: 'Measure', writes: false, cwd: '/repo' }),
   };
   for (const [kind, brief] of Object.entries(briefs)) assert.match(brief, /builder notes r\/T-1 (--agent a1 )?--file <notes\.md>/, kind);

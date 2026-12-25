@@ -926,7 +926,7 @@ test('builder start refuses a build of every kind while the host is busy, starts
     assert.match(r.err, /Work is paused: the host is busy \(load high\)\. It starts again when the host eases\./);
   }
   assert.equal(fs.existsSync(at('waves', 'w', 'agents')), false);
-  for (const kind of ['grill', 'prototype', 'visual', 'reader']) {
+  for (const kind of ['grill', 'prototype', 'reader']) {
     const r = await board('--site', 'orch', 'builder', 'start', 'w/A1', '--agent', kind, '--kind', kind);
     assert.equal(r.code, 0, `${kind}: ${r.err}`);
   }
@@ -1038,7 +1038,7 @@ test('agent launch asks for a helper on an open card, which then starts, reports
 
   for (const [args, err] of [
     [['--name', 'main', '--task', 'x'], /--name takes a short lowercase name/],
-    [['--name', 'visual-e1', '--task', 'x'], /--name takes a short lowercase name/],
+    [['--name', 'reader-1', '--task', 'x'], /--name takes a short lowercase name/],
     [['--name', 'Tests', '--task', 'x'], /--name takes a short lowercase name/],
     [['--name', 'tests'], /--task must be non-empty text/],
     [['--name', 'tests', '--task', 'x', '--model', 'haiku'], /--model takes opus or sonnet/],

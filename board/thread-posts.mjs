@@ -1,4 +1,4 @@
-// What an agent posts to a card's thread from a file: a visual agent's page (visual add), a reader's or a skill's report
+// What an agent posts to a card's thread from a file: any agent's page (visual add), a reader's or a skill's report
 // (report post) and a past reader's written answer (answer post). None starts or closes a run, so none lives in runs.mjs.
 import fs from 'node:fs/promises';
 import { existsSync } from 'node:fs';
@@ -16,13 +16,16 @@ import { sureRead } from '../shared/sure-read.mjs';
 // `visual add <file/id> --file <html> --title <t>` (or artifact add, its old name): a page that draws its answer, which
 // readsCheck (render-check.mjs checkVisualReads) refuses unless it reads to its end, copied to the site's
 // public/visuals/<card id>/<slug of title>.html, a new name each time, and a visual line in the card's thread linking it.
-// replaces: the link of the page this one is a new version of, which its line stores; a visual agent's add with none
-// is a version of its run's newest page.
+// An agent the board launched adds only to the task it works on; the orchestrator adds to any.
+// replaces: the link of the page this one is a new version of, which its line stores; an add with none by a reader whose
+// report is a page is a version of its run's newest page.
 // [A revised visual keeps its earlier versions](../docs/adr/2026-12-24-2055-a-revised-visual-keeps-its-earlier-versions.md)
 // → {lines: [the page's site-relative link]}
 /** @param {string} site @param {string} key @param {{file?: string, title?: string, replaces?: string}} page @param {(site: string, page: string) => Promise<void>} [readsCheck] */
 export async function addVisual(site, key, { file, title, replaces }, readsCheck = async () => {}) {
   needSite(site);
+  const { run } = actorNow();
+  if (run && run.key !== key) fail(`visual add takes the task you work on, ${run.key}, not ${key}`);
   const name = text(title, '--title');
   const earlier = await earlierVersion(site, key, replaces);
   if (typeof file !== 'string' || !file.endsWith('.html')) fail("--file takes an .html page, which draws its answer; a written answer goes in the task's thread as a message: thread for the orchestrator's; a reader's or a skill's goes in its report, report post");
@@ -52,8 +55,8 @@ async function earlierVersion(site, key, replaces) {
     if (visuals.some((m) => m.link === replaces)) return replaces;
     fail(`--replaces names ${replaces}, which is no visual on ${key}; its visuals: ${visuals.map((m) => m.link).join(', ') || 'none'}`);
   }
-  const { role, run } = actorNow();
-  if (role !== VISUAL || !run) return undefined;
+  const { record, run } = await ownRun(site, key);
+  if (record?.brief?.brief?.report !== 'page') return undefined;
   return visuals.findLast((m) => m.actor?.run?.key === run.key && m.actor.run.agent === run.agent)?.link;
 }
 

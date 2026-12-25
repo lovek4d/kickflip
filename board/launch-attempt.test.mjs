@@ -34,7 +34,7 @@ const entry = { kind: 'claude', bumped: false, planner: false, key: KEY, pr: 5, 
 const KINDS = {
   'a planner': { item: { lane: 'todo', phase: 'grilling', briefs: [brief('grill')] }, line: 'planner-failed' },
   'a queued planner': { item: { lane: 'todo', phase: 'grilling' }, files: { 'queued-planners.json': { [`${KEY}#grill`]: { kind: 'grill', kept: brief('grill') } } }, line: 'planner-failed' },
-  'an agent beside the work': { item: { lane: 'todo', phase: 'discussing', briefs: [brief('visual')] }, agent: `visual-${Date.parse(AT)}`, line: 'planner-failed' },
+  'an agent beside the work': { item: { lane: 'todo', phase: 'discussing', briefs: [brief('reader')] }, agent: `reader-${Date.parse(AT)}`, line: 'planner-failed' },
   'a helper': { item: { lane: 'todo', phase: 'discussing' }, ask: (site) => requestHelper(site, KEY, { name: 'scan', task: 'Scan the files.' }), agent: 'scan', line: 'helper-failed' },
   'a planner opened and never launched': { item: { lane: 'todo', phase: 'grilling' }, record: { label: 'Builder', kind: 'grill', dispatched: 'hub', brief: brief('grill'), worktree: undefined }, line: 'planner-failed' },
   'a build': { item: building, start: 'build', line: 'build-refused' },

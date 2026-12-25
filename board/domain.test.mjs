@@ -2128,33 +2128,33 @@ test('a staging card stays in Todo waiting on the orchestrator, and is neither p
 });
 
 // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md
-test("briefsDue names each open card's agent due from a written brief: a grill or prototype on a Todo card nothing but a visual runs on or beside the build past Todo, a visual beside anything but another visual, and nothing from an owed brief", () => {
+test("briefsDue names each open card's agent due from a written brief: a grill or prototype on a Todo card nothing but a reader runs on or beside the build past Todo, a reader beside anything but another reader, and nothing from an owed brief", () => {
   const at = (m) => `2026-11-12T10:${String(m).padStart(2, '0')}:00.000Z`;
   const briefed = (kind) => ({ kind, at: at(1), brief: { heading: `Brief for ${kind} round 1`, text: 'What to cover', at: at(2) } });
   const card = (key, briefs, more = {}) => ({ key, lane: 'todo', kind: 'work', phase: 'grilling', agents: [], briefs, ...more });
   const running = (kind) => ({ kind, started: at(3), done: null });
   const items = [
     card('w/G1', [briefed('grill')]),
-    card('w/P1', [briefed('prototype')], { phase: 'prototyping', agents: [running('visual')] }),
+    card('w/P1', [briefed('prototype')], { phase: 'prototyping', agents: [{ ...running('reader'), beside: true }] }),
     card('w/O1', [{ kind: 'grill', at: at(1) }]),
     card('w/B1', [briefed('grill')], { agents: [running('grill')] }),
     card('w/B2', [briefed('prototype')], { agents: [running('claude')] }),
     card('w/X1', [briefed('grill')], { lane: 'progress' }),
-    card('w/V1', [briefed('visual')], { lane: 'progress', agents: [running('claude')] }),
-    card('w/V2', [briefed('visual')], { agents: [running('visual')] }),
-    card('w/D1', [briefed('visual')], { lane: 'done' }),
-    card('w/S1', [briefed('visual')], { storedPhase: 'staging' }),
+    card('w/R1', [briefed('reader')], { lane: 'progress', agents: [running('claude')] }),
+    card('w/R2', [briefed('reader')], { agents: [running('reader')] }),
+    card('w/D1', [briefed('reader')], { lane: 'done' }),
+    card('w/S1', [briefed('reader')], { storedPhase: 'staging' }),
     card('w/S2', [briefed('grill')], { storedPhase: 'ready' }),
   ];
-  assert.deepEqual(briefsDue(items), [{ key: 'w/G1', kind: 'grill' }, { key: 'w/P1', kind: 'prototype' }, { key: 'w/X1', kind: 'grill' }, { key: 'w/V1', kind: 'visual' }]);
+  assert.deepEqual(briefsDue(items), [{ key: 'w/G1', kind: 'grill' }, { key: 'w/P1', kind: 'prototype' }, { key: 'w/X1', kind: 'grill' }, { key: 'w/R1', kind: 'reader' }]);
 });
 
-test("a card owing a brief reads the brief's word, blue, and waits on the orchestrator to write it, whatever it asks of the owner; a written one or a drawing visual reads its agent's word", () => {
+test("a card owing a brief reads the brief's word, blue, and waits on the orchestrator to write it, whatever it asks of the owner; a written one reads its agent's word, and a visual agent from before readers drew pages shows as a reader", () => {
   const at = (m) => `2026-11-12T10:${String(m).padStart(2, '0')}:00.000Z`;
   const board = (items, agents = {}) => buildBoard({ fromWaves: false, events: [], owner: {}, prs: {}, now: Date.parse(at(30)), files: [{ slug: 'w', agents, itemFile: { internal: true, items } }] });
   const one = (item, agents) => board([{ id: 'A1', title: 'One', lane: 'todo', ...item }], agents ? { A1: agents } : {}).items[0];
-  const owed = (kind) => one({ phase: kind === 'visual' ? 'discussing' : `${kind === 'grill' ? 'grill' : 'prototyp'}ing`, briefs: [{ kind, at: at(5), ask: { text: 'Show me' } }] });
-  for (const [kind, word, output, name] of [['grill', 'preheating', 'questions', 'grill'], ['prototype', 'planning prototype', 'design', 'prototype'], ['visual', 'planning visual', 'page', 'visual']]) {
+  const owed = (kind) => one({ phase: `${kind === 'grill' ? 'grill' : 'prototyp'}ing`, briefs: [{ kind, at: at(5), ask: { text: 'Show me' } }] });
+  for (const [kind, word, output, name] of [['grill', 'preheating', 'questions', 'grill'], ['prototype', 'planning prototype', 'design', 'prototype']]) {
     const it = owed(kind);
     assert.deepEqual([it.briefing, it.planning], [kind, word], kind);
     assert.deepEqual(it.waits[0], { kind: 'brief', since: at(5), owed: at(5), picked: null, next: `Write the ${name} brief: item_brief w/A1 --kind ${name} --file <draft.md>, with what the discussion settled, what is still open, what the ${output} should cover and the files that matter${kind === 'prototype' ? '; name each prototype to draw on its own, and each owner request the task owes (a Prototype tap) as one of its own; each is one design to show, unless the brief names a real choice in how it looks or behaves, which gets a round of several options, each the whole design with only that part differing' : ''}` }, kind);
@@ -2163,13 +2163,13 @@ test("a card owing a brief reads the brief's word, blue, and waits on the orches
   const written = one({ phase: 'grilling', briefs: [{ kind: 'grill', at: at(5), brief: { heading: 'Brief for grill round 1', text: 'x', at: at(6) } }] });
   assert.deepEqual([written.briefing, written.planning, written.waits[0]?.kind], [null, null, undefined]);
   const drawing = one({ phase: 'discussing' }, { 'visual-1': { kind: 'visual', model: 'sonnet', started: at(7) } });
-  assert.deepEqual([drawing.planning, drawing.builder], ['visualizing', null]);
-  for (const kind of ['grill', 'prototype', 'visual', 'reader']) for (const lane of ['progress', 'review']) {
+  assert.deepEqual([drawing.planning, drawing.builder, drawing.readers], [null, null, [{ since: at(7) }]]);
+  for (const kind of ['grill', 'prototype', 'reader']) for (const lane of ['progress', 'review']) {
     const it = one({ lane, briefs: [{ kind, at: at(5) }] });
     assert.deepEqual([it.waits[0]?.kind, it.waits[0]?.since], ['brief', at(5)], `${kind} in ${lane}`);
   }
   // A closed, split or folded card owes no brief, even one its record still carries.
-  for (const kind of ['grill', 'prototype', 'visual', 'reader']) assert.deepEqual(one({ lane: 'done', briefs: [{ kind, at: at(5) }] }).waits, [], `${kind} in done`);
+  for (const kind of ['grill', 'prototype', 'reader']) assert.deepEqual(one({ lane: 'done', briefs: [{ kind, at: at(5) }] }).waits, [], `${kind} in done`);
 });
 
 test('a card-unbump after a card-bump unbumps the card, and a later bump bumps it again', () => {
@@ -2718,7 +2718,7 @@ test("every unsorted new task's card or agent-added card is an intake wait from 
     return `Triage the new task first, from what you know of the board, reading no code: ${triage(key)}. ${kickflipTask} Then investigate: item notes, questions, a reply ${key}.`;
   };
   const kickflipTask = "On a board whose repo isn't kickflip's own, a task about kickflip itself (its scripts, settings, rules or how agents work there), titled with the scope kickflip, takes --no-ticket.";
-  const triage = (key) => `item triage ${key} --title "<type>(<scope>): <summary>" --phase discussing|grilling|prototyping|reading|visual --summary "<your understanding of the task>" [--relate <keys>] [--parent <key> [--split]] [--blocked-by <keys>] [--ticket <id>], or --fold-into <task> for a duplicate`;
+  const triage = (key) => `item triage ${key} --title "<type>(<scope>): <summary>" --phase discussing|grilling|prototyping|reading --summary "<your understanding of the task>" [--relate <keys>] [--parent <key> [--split]] [--blocked-by <keys>] [--ticket <id>], or --fold-into <task> for a duplicate`;
   const cards = [asked('e1'), asked('e2')];
 
   const byBuilder = ask('e1', 1, { data: { text: 'Task e1', asked: { by: 'builder', ref: 'T-9', key: 'w/T-9' } } });
@@ -2757,16 +2757,13 @@ test("a planner's unasked line is an orchestrator wait on a card still in its ph
 });
 
 // docs/adr/2026-11-14-2015-a-clean-visual-end-with-no-page-reads-unplaced.md
-test("a visual-unplaced line is an orchestrator wait held until a page lands or a newer visual agent starts", () => {
+test('an old visual-unplaced line opens no wait: a Visual request still open is the one that waits', () => {
   const at = '2026-11-04T10:00:00Z';
   const line = { ts: at, who: 'claude', kind: 'hub', line: 'visual-unplaced', text: 'Its visual agent ended without placing its page, so it waits on the orchestrator' };
-  const page = { ts: '2026-11-04T10:10:00Z', who: 'claude', kind: 'visual', text: 'Page', link: 'https://x/y' };
-  const waits = ({ thread = [line], agents = {} }) => orchestratorWaits(buildBoard({ now: Date.parse('2026-11-04T11:00:00Z'), owner: {}, events: [], threads: { 'w/A1': thread }, working: {},
-    files: [{ slug: 'w', agents, itemFile: { internal: true, items: [{ id: 'A1', title: 'One', lane: 'todo', phase: 'ready' }] } }] })).map(({ kind, since }) => [kind, since]);
-  const visual = (started, done) => ({ A1: { 'visual-1': { kind: 'visual', started, ...(done ? { done } : {}) } } });
-  assert.deepEqual(waits({ agents: visual('2026-11-04T09:00:00Z', '2026-11-04T09:59:00Z') }), [['visual', at]]);
-  assert.deepEqual(waits({ thread: [line, page], agents: visual('2026-11-04T09:00:00Z', '2026-11-04T09:59:00Z') }), [], 'a page clears it');
-  assert.deepEqual(waits({ agents: visual('2026-11-04T10:55:00Z') }), [], 'a newer visual agent clears it');
+  const waits = (item = {}) => orchestratorWaits(buildBoard({ now: Date.parse('2026-11-04T11:00:00Z'), owner: {}, events: [], threads: { 'w/A1': [line] }, working: {},
+    files: [{ slug: 'w', agents: { A1: { 'visual-1': { kind: 'visual', started: '2026-11-04T09:00:00Z', done: '2026-11-04T09:59:00Z' } } }, itemFile: { internal: true, items: [{ id: 'A1', title: 'One', lane: 'todo', phase: 'ready', ...item }] } }] })).map(({ kind, since }) => [kind, since]);
+  assert.deepEqual(waits(), []);
+  assert.deepEqual(waits({ visual_requests: [{ id: 'e1', at: '2026-11-04T08:00:00Z' }] }), [['visual', '2026-11-04T08:00:00Z']]);
 });
 
 // docs/adr/2026-12-05-0250-a-stalled-card-and-an-idle-board-push-and-needs-you-pushes-go.md
@@ -3639,20 +3636,20 @@ test("tapPlan lands a held card's Merge with the owner's line, merges any other 
   assert.deepEqual(tapPlan(tapCard({ phase: 'ready' }), 'card-build', { key: 'w/A1' }), [{ do: 'build' }]);
 });
 
-test("tapPlan records a planner request, then clears the card's owner mark and owes the kind's brief with what was asked", () => {
+test("tapPlan records a planner request, then clears the card's owner mark and owes the kind's brief with what was asked; a visual one waits to be shown", () => {
   const rows = [
-    // [kind, body, the brief's kind, ask]
+    // [kind, body, the brief's kind, or null for a request to be shown, ask]
     ['grill-more', { text: 'and the edges' }, 'grill', { text: 'and the edges' }],
     ['prototype-request', { files: ['a.png'], text: '' }, 'prototype', { files: ['a.png'] }],
-    ['visual-request', {}, 'visual', {}],
+    ['visual-request', {}, null, {}],
     // docs/adr/2026-12-05-1657-a-request-from-a-question-settles-it-on-the-tap.md: no round follows a visual request,
     // so one from a question settles it; a prototype or grill request holds its question for the round.
-    ['visual-request', { question: 'q1', note: 'n', choice: 0 }, 'visual', { question: 'q1', note: 'n', choice: 0 }, { do: 'settle' }],
+    ['visual-request', { question: 'q1', note: 'n', choice: 0 }, null, { question: 'q1', note: 'n', choice: 0 }, { do: 'settle' }],
     ['grill-more', { question: 'q1', choice: null, files: [] }, 'grill', { question: 'q1' }],
     ['prototype-request', { question: 'q1' }, 'prototype', { question: 'q1' }],
   ];
   for (const phase of ['discussing', 'staging', 'ready']) for (const [kind, body, brief, ask, ...after] of rows) {
-    assert.deepEqual(tapPlan(tapCard({ phase, storedPhase: phase }), kind, { key: 'w/A1', ...body }), [EVENT, { do: 'clearOwnerWait' }, { do: 'plan', kind: brief, ask }, ...after], `${phase} ${kind} ${JSON.stringify(body)}`);
+    assert.deepEqual(tapPlan(tapCard({ phase, storedPhase: phase }), kind, { key: 'w/A1', ...body }), [EVENT, { do: 'clearOwnerWait' }, brief ? { do: 'plan', kind: brief, ask } : { do: 'show', ask }, ...after], `${phase} ${kind} ${JSON.stringify(body)}`);
   }
   // docs/adr/2026-12-16-1333-every-question-sits-on-a-task.md
   const nowhere = { refuse: { status: 400, words: 'That question isn’t on a task, so the request has nowhere to go; nothing changed.' } };

@@ -47,8 +47,9 @@ test('a reader brief keeps its model and skills; a skill this board lacks, anoth
   assert.match((await brief('--skills', 'code-review,nope')).err, /no skill nope on this board/);
   assert.match((await brief('--model', 'haiku')).err, /--model takes sonnet or opus/);
   const grill = await board('item', 'brief', 'audit/A1', '--kind', 'grill', '--file', draft('Ask.'), '--model', 'sonnet', '--site', 'audit');
-  assert.match(grill.err, /--model and --skills go with --kind reader/);
-  assert.match((await board('item', 'brief', 'audit/A1', '--kind', 'research', '--file', draft('Look.'), '--site', 'audit')).err, /--kind grill, prototype, visual or reader/);
+  assert.match(grill.err, /--model, --format and --skills go with --kind reader/);
+  assert.match((await board('item', 'brief', 'audit/A1', '--kind', 'research', '--file', draft('Look.'), '--site', 'audit')).err, /--kind grill, prototype or reader/);
+  assert.match((await brief('--format', 'pdf')).err, /--format takes markdown or page/);
   assert.equal(a1().briefs, undefined);
 
   const r = await brief('--skills', 'code-review, codebase-design', '--model', 'sonnet');
@@ -166,7 +167,7 @@ test('briefsDue launches one reader at a time beside other work, and in Reading 
   const card = (key, more) => ({ key, kind: 'work', lane: 'progress', agents: [], briefs: [{ kind: 'reader', at: at(1), brief: { heading: 'h', text: 't', at: at(2) } }], ...more });
   const running = (kind, more) => ({ kind, started: at(3), done: null, ...more });
   assert.deepEqual(briefsDue([
-    card('w/build', { agents: [running('claude'), running('visual')] }),
+    card('w/build', { agents: [running('claude'), running('grill', { beside: true })] }),
     card('w/busy', { agents: [running('reader', { beside: true })] }),
     card('w/talk', { lane: 'todo', storedPhase: 'discussing', agents: [running('grill')] }),
     card('w/read', { lane: 'todo', storedPhase: 'reading' }),

@@ -5,11 +5,12 @@
 
 export { ASK_REQUESTS } from './requests.mjs';
 
-// docs/adr/2026-11-05-1921-a-visual-is-a-page-an-agent-draws-for-a-thread.md: a visual draws one page for the thread.
+// [Any agent delivers a page, and Visual asks the orchestrator to show it](../docs/adr/2026-12-25-2200-any-agent-delivers-a-page-and-visual-asks-the-orchestrator-to-show-it.md)
+// The thread line kind of a page an agent placed (thread-posts.mjs addVisual), and the past kind of agent that drew one.
 export const VISUAL = 'visual';
 // docs/adr/2026-12-23-0100-research-and-review-are-one-reader-agent.md
-// A reader answers a question or finds the faults in a plan or a diff, from the orchestrator's brief, and writes one
-// markdown report. It moves nothing.
+// A reader answers a question or finds the faults in a plan or a diff, from the orchestrator's brief, and gives one
+// report, markdown or a page as its brief says. It moves nothing.
 export const READER = 'reader';
 // docs/adr/2026-11-06-0425-the-implementer-limit-counts-agents-and-a-card-spawns-helpers.md
 // A helper is an agent another agent on the card asked for (board.mjs agent launch), with a task, under its own name:
@@ -31,7 +32,6 @@ export const REBASE_LABEL = 'Rebase';
  *   (docs/adr/2026-11-03-0202-a-card-moves-to-in-progress-only-once-building-starts.md,
  *   docs/adr/2026-11-03-1551-planners-and-implementers-are-two-kinds-of-agent.md)
  * @property {string} [phase] the Todo phase it works its card in, which its brief moves the card to
- * @property {string} [word] the status word of a planner with no phase to name it by (plannerWord)
  * @property {true} [beside] it always runs beside its card's work rather than as it (beside, below)
  * @property {string} [owed] the board launches it only from the orchestrator's brief, and this is the card's status word
  *   while that is owed, a reader's only for a card in Reading
@@ -45,12 +45,11 @@ export const AGENT_KINDS = {
   rebase: { name: 'rebase run', title: 'Rebase run', log: 'rebase', role: 'builder', writes: true },
   grill: { name: 'grill', title: 'Grill planner', log: 'planner', role: 'planner', writes: false, plans: true, phase: 'grilling', owed: 'preheating' },
   prototype: { name: 'prototype', title: 'Prototype planner', log: 'planner', role: 'planner', writes: false, plans: true, phase: 'prototyping', owed: 'planning prototype' },
-  [VISUAL]: { name: 'visual agent', title: 'Visual planner', log: 'visual', role: 'visual', writes: false, plans: true, beside: true, word: 'visualizing', owed: 'planning visual' },
   [READER]: { name: 'reader', title: 'Reader', log: 'reader', role: 'reading', writes: false, plans: true, phase: 'reading', owed: 'planning read' },
 };
 
 // The kinds a reader replaced, which the board launches no more: the records and thread lines written then keep them, a
-// run still open when its board updated among them. Each past reviewer and skill ran beside its card's work.
+// run still open when its board updated among them. Each past reviewer, skill and visual agent ran beside its card's work.
 export const RESEARCH = 'research';
 export const REVIEWER = 'reviewer';
 export const SKILL = 'skill';
@@ -60,9 +59,12 @@ const PAST_ROWS = {
   [RESEARCH]: { ...AGENT_KINDS[READER], name: RESEARCH },
   [REVIEWER]: { ...AGENT_KINDS[READER], name: REVIEWER, beside: true },
   [SKILL]: { ...AGENT_KINDS[READER], name: SKILL, beside: true },
+  [VISUAL]: { ...AGENT_KINDS[READER], name: 'visual agent', title: 'Visual planner', log: 'visual', role: 'visual', beside: true },
 };
 // The kind the board places, launches and waits on a run of kind as.
-export const kindNow = (kind) => (PAST_READERS.includes(kind) ? READER : kind);
+export const kindNow = (kind) => (PAST_READERS.includes(kind) || kind === VISUAL ? READER : kind);
+// The briefs entry a run launches again from, as a run of the kind it is now: a past visual agent's is a page's reader.
+export const entryNow = (entry) => ({ ...entry, kind: kindNow(entry.kind), ...(entry.kind === VISUAL && entry.brief ? { brief: { model: 'sonnet', ...entry.brief, report: 'page' } } : {}) });
 
 // [A lander keeps its own record, and a direct land refuses unread news](../docs/adr/2026-12-14-2103-a-lander-keeps-its-own-record-and-a-direct-land-refuses-unread-news.md)
 // A lander runs under its own agent name, its record agents/<id>@lander.json beside the build it lands, so the build's
@@ -128,7 +130,7 @@ export const plannerOfPhase = (phase) => Object.keys(PLANNER_PHASE).find((kind) 
 export const inPhaseOf = (kind, { lane, storedLane, storedPhase }) => lane === 'todo' && (storedLane ?? 'todo') === 'todo' && storedPhase === PLANNER_PHASE[kindNow(kind)];
 // A planner's word, never a builder phase: its card reads it before the planner's first line and leads each line with it
 // (docs/adr/2026-11-04-0131-every-new-task-is-grilled-or-prototyped-at-once.md).
-export const plannerWord = (kind) => { const { word, phase } = rowOf({ kind }); return word ?? phase; };
+export const plannerWord = (kind) => rowOf({ kind }).phase;
 // The kinds the orchestrator briefs, and the card's word while each brief is owed.
 export const BRIEF_WORD = said('owed');
 export const BRIEF_KINDS = Object.keys(BRIEF_WORD);

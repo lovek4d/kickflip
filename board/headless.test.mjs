@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { once } from 'node:events';
 import { eventLog, freePorts } from '../shared/test-helpers.mjs';
 import { startBoard } from '../shared/start-board.mjs';
-import { builderBrief, helperBrief, landerBrief, plannerBrief, readerBrief, rebaseBrief, visualBrief, VISUAL_SHELL } from './agent-briefs.mjs';
+import { builderBrief, helperBrief, landerBrief, plannerBrief, readerBrief, rebaseBrief, VISUAL_SHELL } from './agent-briefs.mjs';
 import { stopAgents, agentMayRun, CONTEXT_CAP, handoffLines, landByBuilder, resumeChoice } from './headless.mjs';
 import { sessionState } from '../shared/run-log.mjs';
 import * as runs from './runs.mjs';
@@ -77,19 +77,19 @@ function launcher(t) {
   return { runs, launch, startLand, gone, failWith: (error) => { failure = error; } };
 }
 
-// brief is the orchestrator's, which a grill, prototype or visual agent starts from; a builder's brief ignores it. The
+// brief is the orchestrator's, which a grill, prototype or reader starts from; a builder's brief ignores it. The
 // briefs are read here as an agent with no tools gets them; brief-commands.test.mjs holds the two forms to each other.
 const card = { route: 'shop', tools: false, key: 'w/A1', ref: 'ENG-1', title: 'Make it go', notes: '/s/waves/w/a1.md', worktree: '/wt/A1', base: 'main', rules: ['Use Node 22+'], thread: '/s/data/threads/w__A1.jsonl',
   brief: { heading: 'Brief for grill round 1', text: 'Settled: the footer folds.\nOpen: the phone layout.' } };
 
 // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md
-test("a grill's, a prototype's and a visual agent's brief open with the orchestrator's brief, before the thread and notes, and none is written without one", () => {
-  const briefs = [plannerBrief({ ...card, kind: 'grill', repo: '/r/shop' }), plannerBrief({ ...card, kind: 'prototype', repo: '/r/shop' }), visualBrief({ ...card, repo: '/r/shop', agent: 'visual-1' })];
-  for (const [brief, what] of briefs.map((b, i) => [b, ['questions', 'design', 'page'][i]])) {
+test("a grill's, a prototype's and a reader's brief open with the orchestrator's brief, before the thread and notes, and none is written without one", () => {
+  const briefs = [plannerBrief({ ...card, kind: 'grill', repo: '/r/shop' }), plannerBrief({ ...card, kind: 'prototype', repo: '/r/shop' }), readerBrief({ ...card, repo: '/r/shop', agent: 'reader-1' })];
+  for (const [brief, what] of briefs.map((b, i) => [b, ['questions', 'design', 'report'][i]])) {
     assert.ok(brief.includes(`Start from the orchestrator's brief, its notes section "Brief for grill round 1": what the discussion settled, what is still open, and what your ${what} should cover, with the files that matter. Read it before the thread and the notes:\n\nSettled: the footer folds.\nOpen: the phone layout.\n`), what);
     assert.ok(brief.indexOf('Settled: the footer folds.') < brief.indexOf('1. Run') && brief.indexOf('1. Run') < brief.indexOf('item thread w/A1'), what);
   }
-  for (const write of [() => plannerBrief({ ...card, kind: 'grill', repo: '/r/shop', brief: undefined }), () => visualBrief({ ...card, repo: '/r/shop', agent: 'v', brief: null })]) {
+  for (const write of [() => plannerBrief({ ...card, kind: 'grill', repo: '/r/shop', brief: undefined }), () => readerBrief({ ...card, repo: '/r/shop', agent: 'r', brief: null })]) {
     assert.throws(write, /no orchestrator's brief/);
   }
   assert.ok(!builderBrief(card).includes('Settled: the footer folds.'), "a builder's brief has none");
@@ -370,7 +370,7 @@ test("every brief tells its agent to read the card's thread with item thread, an
   const t = 'item thread w/A1';
   const briefs = {
     builder: builderBrief(card), lander: landerBrief(card), rebase: rebaseBrief({ ...card, pr: 3 }), helper: helperBrief({ ...card, agent: 'h', task: 'x', cwd: '/wt/A1' }),
-    grill: plannerBrief({ ...card, kind: 'grill', repo: '/r/shop' }), visual: visualBrief({ ...card, repo: '/r/shop', agent: 'v' }),
+    grill: plannerBrief({ ...card, kind: 'grill', repo: '/r/shop' }), reader: readerBrief({ ...card, repo: '/r/shop', agent: 'r' }),
   };
   for (const [name, brief] of Object.entries(briefs)) assert.ok(brief.includes(t), `the ${name} brief names the thread command`);
   const builder = briefs.builder;
@@ -1181,11 +1181,11 @@ function oneLaunchBoard(t, items) {
       await wrote(board);
       return answer;
     };
-    // The orchestrator's `item brief` on card id: its words, for an agent of kind.
-    const brief = async (id, kind, words) => {
+    // The orchestrator's `item brief` on card id: its words, for an agent of kind, a reader's report in format.
+    const brief = async (id, kind, words, format = undefined) => {
       const draft = path.join(home, `brief-${id}-${kind}.md`);
       fs.writeFileSync(draft, words);
-      await writeBrief(site, `t/${id}`, { kind, file: draft });
+      await writeBrief(site, `t/${id}`, { kind, file: draft, format });
       await wrote(board, path.join(data, 'items.json'));
     };
     return { board, send, brief };
@@ -1198,7 +1198,7 @@ function oneLaunchBoard(t, items) {
 test("item brief refuses a staged or ready card, naming its phase, and writes nothing to it", async (t) => {
   const b = oneLaunchBoard(t, [{ id: 'S1', title: 'Staged', phase: 'staging' }, { id: 'R1', title: 'Ready', phase: 'ready' }]);
   const { brief } = await b.start();
-  await assert.rejects(brief('S1', 'visual', 'Draw it.'), /is staging, so it gets no visual brief/);
+  await assert.rejects(brief('S1', 'reader', 'Draw it.', 'page'), /is staging, so it gets no reader brief/);
   await assert.rejects(brief('R1', 'grill', 'Ask.'), /is ready, so it gets no grill brief/);
   assert.deepEqual([b.runs.length, b.item('S1').briefs, b.item('R1').briefs], [0, undefined, undefined]);
 });
@@ -1808,23 +1808,24 @@ test('a stale lander entry for an archived Done card is dropped, and the card st
   assert.equal(runs.length, 0);
 });
 
-// docs/adr/2026-11-05-1921-a-visual-is-a-page-an-agent-draws-for-a-thread.md
+// [Any agent delivers a page, and Visual asks the orchestrator to show it](../docs/adr/2026-12-25-2200-any-agent-delivers-a-page-and-visual-asks-the-orchestrator-to-show-it.md)
 // docs/adr/2026-12-09-0341-visuals-are-visuals-again-and-publish-goes.md
-test("a visual agent's brief has it start as its own agent, read the card and thread, fill the shell by the design rules, place it with visual add, which checks it scrolls, and finish, touching nothing else", () => {
+test("a page reader's brief has it start as its own agent, read the card and thread, fill the shell by the design rules, place it with visual add, which checks it scrolls, and finish, touching nothing else", () => {
   const b = 'kickflip board --site shop';
-  const brief = visualBrief({ ...card, repo: '/r/shop', agent: 'visual-e1', text: 'Draw the land queue' });
+  const drawing = { ...card, repo: '/r/shop', agent: 'reader-e1', brief: { ...card.brief, report: 'page' } };
+  const brief = readerBrief({ ...drawing, text: 'Draw the land queue' });
   for (const want of [
-    'ENG-1', 'Make it go', '/s/waves/w/a1.md', `${b} builder start w/A1 --kind visual --agent visual-e1`, 'Draw the land queue',
+    'ENG-1', 'Make it go', '/s/waves/w/a1.md', `${b} builder start w/A1 --kind reader --agent reader-e1`, 'Draw the land queue',
     `Copy the visual shell, ${VISUAL_SHELL}`, 'captioned frame', 'natural size', "the shell's sample markup and the board's real classes", 'never restyle them', 'No board script', 'no dialog', 'nothing fixed or sticky',
     'Design rules', 'one accent colour', '390px and 1280px', 'scrolls to its end',
-    `${b} visual add w/A1 --file`, '--title', `${b} builder done w/A1 --agent visual-e1`, 'CDN', 'Never push',
-  ]) assert.ok(brief.includes(want), `the visual brief has ${want}`);
+    `${b} visual add w/A1 --file`, '--title', `${b} builder done w/A1 --agent reader-e1`, 'CDN', 'Never push',
+  ]) assert.ok(brief.includes(want), `the brief has ${want}`);
+  assert.ok(!brief.includes('report post'), 'its page is its report');
   assert.ok(fs.existsSync(VISUAL_SHELL), 'the shell it names is in the repo');
-  assert.ok(!brief.includes('question add') && !brief.includes('item set'), 'a visual posts no question and moves no task');
-  assert.doesNotMatch(brief, /artifact/i, 'it says visual, not artifact');
+  assert.ok(!brief.includes('question add') && !brief.includes('item set'), 'it posts no question and moves no task');
   assert.ok(!brief.includes('--implement') && !brief.includes('final visual') && !brief.includes('final artifact'), 'a visual marks no Start (docs/adr/2026-12-05-0100-a-prototype-pick-is-the-design-and-the-final-visual-goes.md)');
   assert.ok(brief.indexOf('visual add') < brief.indexOf(`${b} builder done`));
-  assert.doesNotMatch(visualBrief({ ...card, repo: '/r/shop', agent: 'visual-e1' }), /The owner wrote/, 'with no text from the owner, the orchestrator\'s brief says what to draw');
+  assert.doesNotMatch(readerBrief(drawing), /The owner wrote/, 'with no text from the owner, the orchestrator\'s brief says what to draw');
 });
 
 // docs/adr/2026-11-07-0115-the-orchestrator-sorts-new-tasks-itself.md
@@ -1840,7 +1841,7 @@ test('a new task launches no agent: it arrives as a New card that waits on the o
   assert.equal(fs.existsSync(path.join(b.data, 'intake-runs.json')), false);
 });
 
-test("the owner's visual request owes the orchestrator's visual brief, which launches a visual agent on Sonnet beside the card's build, as its own agent, and a second waits for the first to finish", async (t) => {
+test("the owner's visual request launches nothing; a page reader the orchestrator briefs for it launches on Sonnet beside the card's build, with the owner's words, and a second waits for the first to finish", async (t) => {
   const b = oneLaunchBoard(t, [{ id: 'V1', title: 'Show me', lane: 'progress' }]);
   fs.mkdirSync(path.join(b.data, 'agents'), { recursive: true });
   const build = { kind: 'claude', model: 'opus', started: new Date().toISOString(), worktree: { path: b.clone } };
@@ -1848,22 +1849,22 @@ test("the owner's visual request owes the orchestrator's visual brief, which lau
   const { board, send, brief } = await b.start();
   await send('visual-request', { key: 't/V1', text: 'Draw the queue' });
   assert.equal(b.runs.length, 0, 'the tap launches nothing');
-  assert.deepEqual([b.item('V1').lane, b.item('V1').briefs.map((x) => [x.kind, x.ask])], ['progress', [['visual', { text: 'Draw the queue' }]]]);
-  await brief('V1', 'visual', 'The land queue as a flow, oldest first.');
-  assert.equal(b.runs.length, 1, 'the visual agent launches beside the build');
+  assert.deepEqual([b.item('V1').lane, b.item('V1').briefs, b.item('V1').visual_requests.map((r) => r.text)], ['progress', undefined, ['Draw the queue']]);
+  await brief('V1', 'reader', 'The land queue as a flow, oldest first.', 'page');
+  assert.equal(b.runs.length, 1, 'the reader launches beside the build');
   const [run] = b.runs;
-  const agent = /"agent":"(visual-\d+)"/.exec(run.prompt)[1];
+  const agent = /"agent":"(reader-\d+)"/.exec(run.prompt)[1];
   assert.equal(run.cwd, b.clone);
-  assert.ok(run.prompt.includes(`builder_start {"key":"t/V1","kind":"visual","agent":"${agent}"}`));
+  assert.ok(run.prompt.includes(`builder_start {"key":"t/V1","kind":"reader","agent":"${agent}"}`));
   assert.match(run.prompt, /The land queue as a flow, oldest first\.[^]*Draw the queue/);
   assert.equal(run.model, 'sonnet');
-  const visual = b.record(`V1@${agent}`);
-  assert.deepEqual([visual.kind, visual.model, visual.dispatched, visual.brief.brief.heading], ['visual', 'sonnet', 'hub', 'Brief for visual round 1']);
+  const reader = b.record(`V1@${agent}`);
+  assert.deepEqual([reader.kind, reader.model, reader.dispatched, reader.brief.brief.heading, reader.brief.brief.report], ['reader', 'sonnet', 'hub', 'Brief for reader round 1', 'page']);
   assert.deepEqual(b.record('V1'), build, "the build's record is untouched");
-  assert.ok(visual.session?.log, 'the launch records the run');
+  assert.ok(reader.session?.log, 'the launch records the run');
 
   fs.appendFileSync(path.join(b.data, 'threads', 't__V1.jsonl'), JSON.stringify({ ts: new Date().toISOString(), who: 'claude', kind: 'visual', text: 'The land queue', link: 'visuals/V1/the-land-queue.html' }) + '\n');
-  await brief('V1', 'visual', 'Now the review lane.');
+  await brief('V1', 'reader', 'Now the review lane.', 'page');
   assert.equal(b.runs.length, 1, 'the second waits while the first runs');
   fs.writeFileSync(path.join(b.data, 'agents', `V1@${agent}.json`), JSON.stringify({ ...b.record(`V1@${agent}`), done: new Date().toISOString() }));
   await wrote(board, path.join(b.data, 'agents', `V1@${agent}.json`));

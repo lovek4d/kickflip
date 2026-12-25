@@ -4,7 +4,20 @@
 // A field is optional unless every stored record has it. Times are ISO strings. A value typed unknown has no shape
 // written down yet: shape it here when code reads into it.
 
-// A planner's or visual's brief on a card, owed (no brief yet) or written (questions.mjs oweBrief, writeBrief), or the
+// A Visual request on a card, by its event's id (a New task's, its ask's), with what the owner sent with it.
+export interface VisualRequest {
+  id: string;
+  at: string;
+  text?: string;
+  files?: unknown[];
+  question?: string;
+  note?: string;
+  choice?: unknown;
+  /** when each reader's brief that takes it was written, the brief's own at */
+  readers?: string[];
+}
+
+// A planner's brief on a card, owed (no brief yet) or written (questions.mjs oweBrief, writeBrief), or the
 // owner's skill to run (skills.mjs skillEntry), whose words are its ask.
 export interface ItemBrief {
   kind: string;
@@ -15,8 +28,9 @@ export interface ItemBrief {
   asks?: unknown[];
   // The orchestrator stopped the agent that ran on it, so it is owed again (stopped-brief.mjs giveBack).
   stopped?: boolean;
-  // model and skills: a reader's, as item brief --kind reader named them (skills.mjs readerRuns).
-  brief?: { heading?: string; text?: string; at: string; model?: string; skills?: string[] };
+  // model, report and skills: a reader's, as item brief --kind reader named them (skills.mjs readerRuns); report page is
+  // a report that is a page, and none a markdown one.
+  brief?: { heading?: string; text?: string; at: string; model?: string; report?: 'page'; skills?: string[] };
 }
 
 // The land of a card's build, which land-state.mjs alone writes: one of LAND_STATES, since when, and what that state
@@ -302,6 +316,8 @@ export interface Item {
   pushed?: { branch: string; at: string };
   worktree?: { path: string; branch?: string; repo?: string };
   briefs?: ItemBrief[];
+  /** the owner's Visual requests nobody has shown a page or image for, oldest first (visual-requests.mjs) */
+  visual_requests?: VisualRequest[];
   gates?: Record<string, string>;
   release?: { version: string; tag: string; pkg?: string; since: string; state?: string; state_at?: string; url?: string; failure?: string };
   install?: { url: string; sha?: string; label?: string; built_at?: string };
@@ -453,6 +469,8 @@ export interface ThreadLine {
   follows?: string;
   /** a visual's (thread-posts.mjs addVisual): the link of the visual on the thread it is a new version of */
   replaces?: string;
+  /** a page's, or a message's with images: the Visual requests it answers, by event id; none when it was shown unasked */
+  visual_requests?: string[];
 }
 
 // A judgment call a builder recorded on its run.
@@ -540,7 +558,7 @@ export interface RunRecord {
   worktree?: { path: string; branch: string; repo: string };
   /** when the orchestrator was last woken for a look at it (run-looks.mjs) */
   looked_at?: string;
-  brief?: Record<string, unknown>;
+  brief?: ItemBrief;
   calls?: RunCall[];
   verified?: { at: string; note?: string; title?: string };
   // The finish of a build with no calls to verify, made ready to land (ready-land.mjs readyLand), by whom (actor.mjs).

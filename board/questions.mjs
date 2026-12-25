@@ -8,7 +8,7 @@ import path from 'node:path';
 import { ACTION_LABELS, HAD_IMPLEMENT, COMMANDS, undrawnPrototype, RESOLVED_AS, ownerQuestion, refOf, OWES_IMPLEMENT, stateOf } from './domain.mjs';
 import { PICK_URL, roundOf, roundSettledBy } from './prototype-rounds.mjs';
 import { STAGED_PHASES } from './briefs-due.mjs';
-import { plans, VISUAL, READER, BRIEF_KINDS, PLANNER_PHASE, beside, inQueue, kindNow, runsBeside } from './agent-kinds.mjs';
+import { plans, READER, BRIEF_KINDS, PLANNER_PHASE, beside, entryNow, inQueue, runsBeside } from './agent-kinds.mjs';
 import { readerRuns } from './skills.mjs';
 import { appendEvent } from '../hub/boards.mjs';
 import { withFileLock } from '../hub/locks.mjs';
@@ -22,7 +22,7 @@ import { fillRefs, refLink, refsFault } from '../shared/refs.mjs';
 import { settingsOf } from './settings.mjs';
 import { LED, ledNotes, nested, trimmed, untitled, withOriginal, withTriage } from './lead-notes.mjs';
 import { planPath } from './notes-path.mjs';
-import { moveTodo, owe } from './todo-phase.mjs';
+import { moveTodo, owe, withVisuals } from './todo-phase.mjs';
 import { askEnded } from './owner-ask.mjs';
 import { actorNow } from './actor.mjs';
 import { passNews, checkAskQuestion, builderFiles } from './runs.mjs';
@@ -573,11 +573,11 @@ export async function oweBrief(site, key, kind) {
 // `item brief`: the orchestrator's brief for a card's next agent of kind, put in its notes as "Brief for <kind>
 // round N" and on the kind's owed entry, or a new one. A grill's or prototype's moves a Todo card to its phase; a
 // reader's keeps what it runs with (skills.mjs readerRuns). → {heading, lines}
-/** @param {string} site @param {string} key @param {{kind: string, file: string, model?: string, skills?: string}} f */
-export async function writeBrief(site, key, { kind, file, model, skills }) {
+/** @param {string} site @param {string} key @param {{kind: string, file: string, model?: string, format?: string, skills?: string}} f */
+export async function writeBrief(site, key, { kind, file, model, format, skills }) {
   needSite(site);
-  if (!BRIEF_KINDS.includes(kind)) fail(`item brief needs --kind grill, prototype, ${VISUAL} or ${READER}`);
-  const runs = await readerRuns(site, kind, { model, skills });
+  if (!BRIEF_KINDS.includes(kind)) fail('item brief needs --kind grill, prototype or reader');
+  const runs = await readerRuns(site, kind, { model, format, skills });
   if (file === undefined) fail('item brief needs --file <draft.md>: what the discussion settled, what is still open, what the agent should cover and the files that matter');
   const name = await cardName(site, key);
   const card = await shownCard(site, key);
@@ -586,9 +586,10 @@ export async function writeBrief(site, key, { kind, file, model, skills }) {
   const body = (await refuseCardNotes(site, file, '--file', () => `${DRAFT_HINT}, holding only the brief`)).trim();
   if (!body) fail(`${file} is empty`);
   const heading = await placeBrief(site, key, kind, body, runs);
-  return { heading, lines: [`${name}: "${heading}" added to its notes; the board launches its ${{ [VISUAL]: 'visual agent', [READER]: READER }[kind] ?? `${kind} planner`} from it`] };
+  return { heading, lines: [`${name}: "${heading}" added to its notes; the board launches its ${kind === READER ? READER : `${kind} planner`} from it`] };
 }
-// writeBrief's body and runs, put in the card's notes and on the kind's owed entry. → its notes heading
+// writeBrief's body and runs, put in the card's notes and on the kind's owed entry, with the Visual requests it takes.
+// → its notes heading
 export async function placeBrief(site, key, kind, body, runs = {}) {
   const { item } = await loadToChange(site, key);
   const notes = item.plan ? (await readNotes(site, key)).markdown : '';
@@ -600,7 +601,8 @@ export async function placeBrief(site, key, kind, body, runs = {}) {
   const tapped = await editItem(site, key, (briefed) => {
     const owed = briefed.briefs?.find((b) => b.kind === kind && !b.brief);
     if (!owed) owe(briefed, kind, {}, at);
-    briefed.briefs = briefed.briefs.map((b) => (b.kind === kind && !b.brief ? { ...b, brief: { heading, text: body, at, ...runs } } : b));
+    const asked = withVisuals(briefed, { kind, report: runs.report, at, owed });
+    briefed.briefs = briefed.briefs.map((b) => (b.kind === kind && !b.brief ? { ...b, ...asked, brief: { heading, text: body, at, ...runs } } : b));
     if (!runsBeside(kind, card) && briefed.phase !== PLANNER_PHASE[kind]) moveTodo(briefed, PLANNER_PHASE[kind]);
     return owed?.tap;
   });
@@ -621,11 +623,10 @@ export async function dropBrief(site, key, kind, skill = false) {
 }
 // Puts a written brief on the card for its agent to launch from.
 export async function restoreBrief(site, key, entry) {
-  await editItem(site, key, (item) => { item.briefs = [...(item.briefs || []), { ...entry, kind: kindNow(entry.kind) }]; });
+  await editItem(site, key, (item) => { item.briefs = [...(item.briefs || []), entryNow(entry)]; });
 }
 // The card's oldest written brief in that queue, left on it, or null.
 export const briefOn = async (site, key, kind, skill = false) => ((await readItem(site, key)).item.briefs || []).find((b) => inQueue(b, kind, skill) && b.brief) ?? null;
-export const noBrief = async (site, key, kind) => fail(`${await cardName(site, key)} has no ${kind} brief; the orchestrator writes it with item_brief ${key} --kind ${kind} --file <draft.md>`);
 // A question published on a staged or ready card leaves the owner something to decide, so the card is grilling until
 // the answer's Send returns it to discussing, its Start ask waiting.
 async function grillAgain(site, key) {

@@ -9,12 +9,13 @@ import { discuss } from './questions.mjs';
 import { asksOf, withAsks } from './todo-phase.mjs';
 
 // entry is the briefs entry on the stopped run's record. A request of its kind owed on the card already takes this one's
-// asks in before its own, and is no stopped one. A Done card is owed nothing.
+// asks in before its own, and is no stopped one. A Done card is owed nothing, nor is one whose Visual requests the run
+// was drawing for: they wait on the orchestrator again by themselves (visual-requests.mjs visualWait).
 /** @param {string} site @param {string} key @param {import('./stored.d.ts').ItemBrief} entry */
 export async function giveBack(site, key, entry) {
   const kind = kindNow(entry.kind);
   await editItem(site, key, (item) => {
-    if (item.lane === 'done') return;
+    if (item.lane === 'done' || item.visual_requests?.some((r) => r.readers?.includes(entry.brief?.at))) return;
     const briefs = item.briefs ?? [];
     const owed = briefs.find((b) => b.kind === kind && !b.brief);
     const back = { kind, at: owed?.at ?? new Date().toISOString(), ...withAsks(kind, [...asksOf(entry), ...asksOf(owed)]), ...(entry.tap || owed?.tap ? { tap: true } : {}), ...(owed ? {} : { stopped: true }) };

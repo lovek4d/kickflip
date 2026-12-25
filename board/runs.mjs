@@ -1,11 +1,11 @@
 // docs/adr/2026-11-17-2345-a-board-launched-run-lives-in-one-runs-module.md
-// A run the board launches on a card (CONTEXT.md Builder, Landing, Rebase run, Helper, a planner or visual agent): how
-// it starts, relaunches, stops and finishes, and the four run-state files that track it. The
+// A run the board launches on a card (CONTEXT.md Builder, Landing, Rebase run, Helper, a planner): how
+// it starts, relaunches, stops and finishes, and its four run-state files. The
 // launcher is injected (io.launch, agents.mjs launchAgent's arguments and answer), as startServer({launch}) takes it, so
 // a run's lifecycle runs under a fake launcher with no server.
 //
 // The interface:
-// - start(site, key, kind, io): opens a run's record and launches it (a build, a grill or prototype, a visual or
+// - start(site, key, kind, io): opens a run's record and launches it (a build, a grill or prototype, a
 //   reader, a helper).
 // - stop(site, key, flags): the close of an agent's own record (the SubagentStop hook, a closed board). The
 //   orchestrator's stop of a run is stop.mjs stopAgent.
@@ -33,7 +33,7 @@
 //   keeps waiting.
 // - launches/<key>~<agent>: the exclusive claim each launch takes before it spawns, holding the agent's pid, so two
 //   servers launch a run once (docs/adr/2026-11-18-2030-a-launch-is-one-exclusive-claim.md).
-// A run's record, agents/<id>.json on its card (a builder, planner, visual agent, reader, helper, lander or rebase
+// A run's record, agents/<id>.json on its card (a builder, planner, reader, helper, lander or rebase
 // run), is below the launch passes: opening it at a start, the builder's commands on it (progress,
 // calls, asks, summary, done) and closing it, with the card and question writes those make through cards.mjs and
 // questions.mjs (docs/adr/2026-11-17-1137-cards-questions-asks-and-settings-leave-store-mjs.md).
@@ -48,7 +48,7 @@ import { agentMayRun, hasBuilder, landByBuilder, launchRun, launchedAgents, laun
 import { modelName } from './agent-names.mjs';
 import { builderAsks } from './builder-asks.mjs';
 import { blockWordsOf, BUILD_REFUSED, bumpIn, LANDER, LANES, MOVE, owesNext, PAUSE_CLEARS, PHASES, launchesDue, reviveSets, reviveStep } from './domain.mjs';
-import { beside, BRIEF_KINDS, PLANNER_PHASE, builds, buildsCard, byLatestRun, HELPER, kindNow, LANDER_AGENT, ownsBuild, plans, READER, REBASE_LABEL, VISUAL } from './agent-kinds.mjs';
+import { beside, BRIEF_KINDS, PLANNER_PHASE, builds, buildsCard, byLatestRun, HELPER, kindNow, LANDER_AGENT, ownsBuild, plans, READER, REBASE_LABEL } from './agent-kinds.mjs';
 import { closeGonePlanners, restoreHeldBeside, stopPlanner } from './planner-runs.mjs';
 import { goesBeside, launchBeside, launchBriefs, launchHelper, launchPlanner, launchQueuedPlanners, launchUnlaunched } from './agent-launches.mjs';
 import { attemptLaunch, leaveDue } from './launch-attempt.mjs';
@@ -778,8 +778,8 @@ export async function cardOfWorktree(site, dir) {
 }
 
 // A planner's model without --model (owner, #111's grill).
-// A visual agent should be fast (owner, gh298-agent); a reader takes a stronger model unless its brief names one.
-const PLANNER_MODEL = { prototype: 'sonnet', grill: 'opus', [READER]: 'opus', [VISUAL]: 'sonnet' };
+// A reader takes a stronger model unless its brief names one, as a page's does (skills.mjs readerRuns).
+const PLANNER_MODEL = { prototype: 'sonnet', grill: 'opus', [READER]: 'opus' };
 
 // A build marks an open card building first (docs/adr/2026-11-03-0003-the-board-records-what-it-knows-and-commands-make-the-rule-calls.md).
 // ready-gate.mjs checks all build starts but the owner's.
@@ -885,7 +885,7 @@ async function startInTurn(site, key, { label, dir, agent, kind, model, eta, wor
     ...(!resumed && label === LANDER && landed?.verified ? { verified: landed.verified } : {}),
     ...(!resumed && label === LANDER && landed?.finished ? { finished: landed.finished } : {}),
     ...(launchedSession(before) ? { session: before.session } : {}),
-    // A planner's or visual agent's record keeps the brief the board launched it from (startPlanner, startVisual).
+    // A planner's record keeps the brief the board launched it from (startPlanner, startBeside).
     ...((brief ?? takeUp?.brief) && plans({ kind: k }) ? { brief: brief ?? takeUp.brief } : {}),
     ...(besideWork ? { beside: true } : {}),
     ...(k === HELPER && before?.kind === HELPER ? { label: before.label, task: before.task, writes: before.writes, requested: before.requested } : {}),

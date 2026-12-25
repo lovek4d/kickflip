@@ -6,8 +6,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { asActor, ORCHESTRATOR, stampEnv } from './actor.mjs';
-import { visualBrief } from './agent-briefs.mjs';
-import { boardWith, home, lines, onHome, site } from './board-fixture.mjs';
+import { readerBrief } from './agent-briefs.mjs';
+import { at as homeAt, boardWith, home, lines, onHome, site, write } from './board-fixture.mjs';
 import { threadOf } from './domain.mjs';
 import { addVisual, visualLinks } from './thread-posts.mjs';
 
@@ -16,13 +16,20 @@ const page = (words) => { const file = path.join(home, 'drawn.html'); fs.writeFi
 const stored = () => lines(site('orch', 'data', 'threads', 'w__A1.jsonl')).map(({ text, link, replaces }) => [text, link, replaces]);
 const run = (role, agent) => ({ role, run: { key: KEY, agent, label: 'Agent' } });
 const add = (actor, title, more = {}, readsCheck = undefined) => asActor(actor, () => addVisual(site('orch'), KEY, { file: page(title), title, ...more }, readsCheck));
+// The run of a reader briefed to draw a page, its record as the board keeps it.
+const pageReader = (agent) => {
+  const time = '2026-12-24T10:00:00.000Z';
+  write(homeAt('waves', 'w', 'agents', `A1@${agent}.json`), { kind: 'reader', beside: true, started: time, brief: { kind: 'reader', at: time, brief: { heading: 'H', text: 'Draw it.', at: time, report: 'page' } } });
+  return run('reading', agent);
+};
 
-test("a visual agent's second add in one run is a version of its first, whatever its title; another run's is a visual of its own", async (t) => {
+test("a page reader's second add in one run is a version of its first, whatever its title; another run's is a visual of its own", async (t) => {
   onHome(t);
-  await add(run('visual', 'visual-1'), 'The flow');
-  await add(run('visual', 'visual-1'), 'The flow, fixed');
-  await add(run('visual', 'visual-1'), 'The flow');
-  await add(run('visual', 'visual-2'), 'The flow');
+  const first = pageReader('reader-1');
+  await add(first, 'The flow');
+  await add(first, 'The flow, fixed');
+  await add(first, 'The flow');
+  await add(pageReader('reader-2'), 'The flow');
   assert.deepEqual(stored(), [
     ['The flow', 'visuals/A1/the-flow.html', undefined],
     ['The flow, fixed', 'visuals/A1/the-flow-fixed.html', 'visuals/A1/the-flow.html'],
@@ -32,7 +39,7 @@ test("a visual agent's second add in one run is a version of its first, whatever
   assert.match(fs.readFileSync(site('orch', 'public', 'visuals', 'A1', 'the-flow.html'), 'utf8'), /The flow</, 'the first page stays');
 });
 
-test("the orchestrator's and a reader's adds are visuals of their own unless they name the page they replace", async (t) => {
+test("the orchestrator's adds and those of a reader whose report is markdown are visuals of their own unless they name the page they replace", async (t) => {
   onHome(t);
   for (const actor of [ORCHESTRATOR, run('reading', 'reader-1')]) {
     await add(actor, 'One');
@@ -44,12 +51,12 @@ test("the orchestrator's and a reader's adds are visuals of their own unless the
 });
 
 test("visual add --replaces makes a later run's page a version of the one it names, and refuses a page no visual line links", async () => {
-  const cli = (agent, ...flags) => boardWith(['--site', 'orch', 'visual', 'add', KEY, '--file', page('Flow'), '--title', 'Flow', ...flags], stampEnv('visual', run('visual', agent).run));
-  assert.equal((await cli('visual-1')).code, 0);
-  assert.equal((await cli('visual-2', '--replaces', 'visuals/A1/flow.html')).code, 0);
+  const cli = (agent, ...flags) => boardWith(['--site', 'orch', 'visual', 'add', KEY, '--file', page('Flow'), '--title', 'Flow', ...flags], stampEnv('reading', pageReader(agent).run));
+  assert.equal((await cli('reader-1')).code, 0);
+  assert.equal((await cli('reader-2', '--replaces', 'visuals/A1/flow.html')).code, 0);
   const before = stored();
   assert.deepEqual(before.map(([, , replaces]) => replaces), [undefined, 'visuals/A1/flow.html']);
-  const refused = await cli('visual-3', '--replaces', 'visuals/A1/gone.html');
+  const refused = await cli('reader-3','--replaces', 'visuals/A1/gone.html');
   assert.equal(refused.code, 1);
   assert.match(refused.err, /--replaces names visuals\/A1\/gone\.html, which is no visual on w\/A1; its visuals: visuals\/A1\/flow\.html, visuals\/A1\/flow-2\.html/);
   assert.deepEqual(stored(), before);
@@ -58,8 +65,9 @@ test("visual add --replaces makes a later run's page a version of the one it nam
 
 test('a second add that fails its load check leaves the first page and its line alone', async (t) => {
   onHome(t);
-  await add(run('visual', 'visual-1'), 'The flow');
-  await assert.rejects(add(run('visual', 'visual-1'), 'The flow', {}, async () => { throw new Error('it does not scroll'); }), /does not scroll/);
+  const reader = pageReader('reader-1');
+  await add(reader, 'The flow');
+  await assert.rejects(add(reader, 'The flow', {},async () => { throw new Error('it does not scroll'); }), /does not scroll/);
   assert.deepEqual(stored(), [['The flow', 'visuals/A1/the-flow.html', undefined]]);
   assert.deepEqual(await visualLinks(site('orch'), KEY), ['visuals/A1/the-flow.html']);
 });
@@ -98,15 +106,18 @@ test("a run's second add draws on its first's line while it runs and once it is 
   const started = at(1);
   const step = (minute) => ({ ts: at(minute), who: 'claude', kind: 'status', phase: 'reading', text: 'Drawing', run: started });
   const all = [visual(3, 'a'), step(4), visual(5, 'b', 'a')];
-  const agents = (more) => ({ 'visual-1': { kind: 'visual', model: 'sonnet', started, ...more } });
-  assert.deepEqual(drawn({ lines: all, agents: agents() }).filter(Array.isArray), [['b', 'v2', false]]);
-  assert.deepEqual(drawn({ lines: all, agents: agents({ done: at(6) }) }).filter(Array.isArray), [['b', 'v2', false]]);
+  // A visual agent's record from before readers drew pages draws the same.
+  for (const kind of ['reader', 'visual']) {
+    const agents = (more) => ({ [`${kind}-1`]: { kind, model: 'sonnet', started, ...more } });
+    assert.deepEqual(drawn({ lines: all, agents: agents() }).filter(Array.isArray), [['b', 'v2', false]], kind);
+    assert.deepEqual(drawn({ lines: all, agents: agents({ done: at(6) }) }).filter(Array.isArray), [['b', 'v2', false]], kind);
+  }
 });
 
-test("the visual agent's brief says adding again keeps the earlier page, and names the task's pages for a revision", () => {
-  const card = { route: 'shop', tools: true, text: undefined, thread: '/s/data/threads/w__A1.jsonl', key: KEY, ref: 'ENG-1', title: 'Go', notes: null, repo: '/r', agent: 'visual-1', brief: { heading: 'Brief for visual round 1', text: 'Draw it.' } };
-  const revising = visualBrief({ ...card, visuals: ['visuals/A1/a.html', 'visuals/A1/b.html'] });
+test("a page reader's brief says adding again keeps the earlier page, and names the task's pages for a revision", () => {
+  const card = { route: 'shop', tools: true, text: undefined, thread: '/s/data/threads/w__A1.jsonl', key: KEY, ref: 'ENG-1', title: 'Go', notes: null, repo: '/r', worktree: null, base: null, agent: 'reader-1', brief: { heading: 'Brief for reader round 1', text: 'Draw it.', report: 'page' } };
+  const revising = readerBrief({ ...card, visuals: ['visuals/A1/a.html', 'visuals/A1/b.html'] });
   assert.match(revising, /earlier version/);
   assert.match(revising, /"replaces":"<page>"[^\n]*visuals\/A1\/a\.html, visuals\/A1\/b\.html/);
-  assert.doesNotMatch(visualBrief(card), /replaces/, 'a task with no visual has none to revise');
+  assert.doesNotMatch(readerBrief(card), /replaces/, 'a task with no visual has none to revise');
 });

@@ -18,7 +18,7 @@ test('a thread line naming a path the owner cannot open is refused, with the vis
     assert.equal(r.code, 1, text);
     assert.match(r.err, /names a path the owner can't open/, text);
     assert.match(r.err, /visual add/, text);
-    assert.match(r.err, /item_brief w\/A1 --kind visual|item_brief <task> --kind visual/, text);
+    assert.match(r.err, /item_brief (w\/A1|<task>) --kind reader --format page/, text);
   }
   for (const text of ['the /tmp folder is cleared nightly, see visuals/A1/report.html', 'a tmp/ dir and /temporary are fine', 'Summary: 3 findings.']) {
     const r = await board('thread', 'w/A1', '--text', text, '--site', 'orch');

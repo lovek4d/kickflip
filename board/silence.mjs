@@ -29,7 +29,7 @@ export function lastActivity(runs, said, reads) {
 /** @param {string} silentSince @param {number} now @param {Reads} reads */
 export const tooQuiet = (silentSince, now, { inLine = false }) => !inLine && now - Date.parse(silentSince) >= REMIND_AFTER;
 
-// The runs beside a card's work (a visual agent, a skill, a planner past Todo) that are gone or too quiet, each judged by
+// The runs beside a card's work (a reader, a skill, a planner past Todo) that are gone or too quiet, each judged by
 // its own lines and log: the card's builder line passes them by. One the board has yet to launch is no run.
 /** @param {any[]} agents @param {any[]} lines @param {number} now @param {Reads} reads */
 export function quietBeside(agents, lines, now, { sessions, inLine }) {

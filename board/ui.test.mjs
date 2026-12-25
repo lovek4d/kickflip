@@ -1930,13 +1930,13 @@ test("a planner's line on a card is marked planner, keeping its dot, where a run
   const line = (it) => /<div class="line3 sub agent planner in-todo">.*?<\/span><\/span>([^<]*)<\/span><\/div>/.exec(workLines({ ...workCard, lane: 'todo', laneSince: '2020-01-01T10:00:00.000Z', ...it }))?.[1];
   // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md
   const blue = (it) => /<div class="line3 sub agent planner"><span[^>]*><span class="it it-current"><span class="it-i it-pulse" aria-hidden="true"><\/span><\/span>([^<]*)<\/span><\/div>/.exec(workLines({ ...workCard, lane: 'todo', laneSince: '2020-01-01T10:00:00.000Z', ...it }))?.[1];
-  for (const word of ['preheating', 'planning prototype', 'planning visual', 'visualizing']) {
+  for (const word of ['preheating', 'planning prototype']) {
     assert.equal(blue({ planning: word, planningSince: ago(1), waits: [{ kind: 'brief', since: '2020-01-01T10:00:00.000Z', picked: null, next: 'x' }] }), `${word} (1h)`, 'before the wait on the orchestrator');
   }
   assert.equal(blue({ grilling: true }), undefined, 'a request alone reads no word');
   assert.doesNotMatch(workLines({ ...workCard, lane: 'todo', laneSince: '2020-01-01T10:00:00.000Z', grilling: true }), /preheating/);
   assert.equal(line({ grilling: true }), undefined);
-  assert.equal(line({ prototyping: true, planning: 'planning visual', builder: planner }), 'Prototyping · the options', "a running planner's line wins");
+  assert.equal(line({ prototyping: true, planning: 'planning read', builder: planner }), 'Prototyping · the options', "a running planner's line wins");
   assert.equal(line({}), undefined);
 });
 

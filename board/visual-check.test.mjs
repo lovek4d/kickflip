@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { sharedChrome } from '../shared/test-helpers.mjs';
-import { boardWith, board, home, site, write } from './board-fixture.mjs';
+import { boardWith, home, site, write } from './board-fixture.mjs';
 import { checkVisualReads } from './render-check.mjs';
 import { VISUAL_SHELL } from './agent-briefs.mjs';
 
@@ -59,18 +59,4 @@ test('visual add places a page only once it reads to its end; artifact add, its 
   assert.equal(fs.existsSync(site('orch', 'public', 'visuals', 'A1')), false, 'nothing is placed');
   assert.equal((await add('visual', page('fine.html', TALL))).out, 'visuals/A1/the-flow.html\n');
   assert.equal((await add('artifact', page('fine.html', TALL))).out, 'visuals/A1/the-flow-2.html\n');
-});
-
-const asHome = (t) => { const old = process.env.HOME; process.env.HOME = home; t.after(() => { process.env.HOME = old; }); };
-
-test('--kind artifact, the old name, writes a visual brief', async (t) => {
-  asHome(t);
-  assert.equal((await board('--site', 'orch', 'item', 'set', 'w/A1', '--phase', 'discussing')).code, 0);
-  const draft = path.join(home, 'brief.md');
-  fs.writeFileSync(draft, 'Draw the land queue as a flow.');
-  const r = await board('--site', 'orch', 'item', 'brief', 'w/A1', '--kind', 'artifact', '--file', draft);
-  assert.equal(r.code, 0, r.err);
-  assert.match(r.out, /the board launches its visual agent from it/);
-  const wave = JSON.parse(fs.readFileSync(path.join(home, '.claude', 'waves', 'w', 'wave.json'), 'utf8'));
-  assert.deepEqual(wave.items.find((i) => i.id === 'A1').briefs.map((b) => b.kind), ['visual']);
 });

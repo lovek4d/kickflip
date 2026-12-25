@@ -37,9 +37,11 @@ const REPORT_ENDS = (key) => `A task whose work is the read builds nothing: ask 
 const skillNext = ({ name, report }) => (report
   ? `Read ${name}'s report, data/run-notes/${report}, which the owner ran and reads in the thread: fix or file each clear finding, fold what matters into the notes and ask the owner about the rest, or say in one line that nothing in it needs doing; don't repeat what it says`
   : `${name} ended without its report: take what it asked the owner from the task's questions, else read its log, then say in the thread what became of it`);
-// The step a reader's ended run {name, skill?, report} owes the orchestrator, report its file (thread-posts.mjs
-// postReport), and skill the owner's skill it ran.
-const readNext = (it, { name, skill, report }) => (skill ? skillNext({ name, report }) : report
+// The step a reader's ended run {name, skill?, report, drew} owes the orchestrator, report its file (thread-posts.mjs
+// postReport), drew that it placed the page its brief asked for, and skill the owner's skill it ran.
+const readNext = (it, { name, skill, report, drew }) => (skill ? skillNext({ name, report }) : drew
+  ? `Look at the page the ${name} placed in the thread: fix what is wrong in it, then say in the thread in a line or two what it shows`
+  : report
   ? `Read the ${name}'s report, data/run-notes/${report}: fold what matters into the notes, answer in the thread in a few lines, fix or file each clear finding, and ask the owner about the rest. ${REPORT_ENDS(it.key)}`
   : `The ${name} ended without its report: read its log, then brief it again or decline it in a thread line`);
 const stepAfter = (it, run) => (run.kind === READER ? readNext(it, run)

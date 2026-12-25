@@ -1,5 +1,7 @@
 # A visual is a page an agent draws for a thread
 
+Superseded in its trigger, agent and queue by [any agent delivers a page, and Visual asks the orchestrator to show it](2026-12-25-2200-any-agent-delivers-a-page-and-visual-asks-the-orchestrator-to-show-it.md): there is no visual agent. Its pages, and how a thread draws them, stand.
+
 The owner asked to be able to request a visual in a card's thread: a diagram, flow or comparison drawn as a one-off HTML page that answers a question. It is neither a prototype nor a grill, so it asks no question, has no takes and leaves the card's state alone. The grill on #298 settled the shape, and the owner picked take A of the prototype round (gh298-look).
 
 - **Trigger.** An image icon at the end of the thread footer's icons (eye, fire, image) sends `visual-request {key, text?, files?}` at once, with whatever is typed, the way the eye and fire do. `/visual` typed in the box does the same on Reply. With nothing typed, the agent draws what the thread was last discussing. The thread shows the request the way it shows the eye's and fire's: a bare tap is a gray "visual requested" request line led by the image mark, and a tap with text is the owner's message with "visual requested" in its footer.

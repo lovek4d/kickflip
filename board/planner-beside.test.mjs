@@ -145,7 +145,7 @@ test('a planner beside the build whose process is gone closes under its own name
 
 test('beside reads the stored mark or the kind, and no helper takes a planner run its name', () => {
   assert.deepEqual([beside({ kind: 'grill' }), beside({ kind: 'grill', beside: true }), beside({ kind: 'visual' }), beside({ kind: 'claude' })], [false, true, true, false]);
-  for (const kind of [...KINDS, 'visual']) assert.throws(() => helperName(`${kind}-1`), /--name takes/);
+  for (const kind of [...KINDS, 'reader']) assert.throws(() => helperName(`${kind}-1`), /--name takes/);
   assert.equal(helperName('docs-pass'), 'docs-pass');
 });
 

@@ -3,7 +3,8 @@
 // owes, its marks as newly filed and the owner's mark. A task is staged or ready only with its go-ahead (go-ahead.mjs),
 // which any other phase takes off; whether it may move there otherwise is its caller's to check. A move between lanes is
 // cards.mjs placeIn's, and the owner's words move backlog to discussing in lane-of.mjs talk.
-import { plannerOfPhase } from './agent-kinds.mjs';
+import { BRIEF_KINDS, VISUAL, kindNow, plannerOfPhase } from './agent-kinds.mjs';
+import { requestVisual, takeRequests } from './visual-requests.mjs';
 import { sortedPhase } from './ask-from.mjs';
 import { letStart, refuseNoStart } from './go-ahead.mjs';
 import { conversation } from './lane-of.mjs';
@@ -96,9 +97,27 @@ export const asksOf = (entry) => entry?.asks ?? (entry?.ask ? [entry.ask] : []);
 // asks as an entry of kind holds them.
 /** @param {string} kind @param {any[]} asks @returns {{ask?: any, asks?: any[]}} */
 export const withAsks = (kind, asks) => (!asks.length ? {} : kind === 'prototype' || asks.length > 1 ? { asks } : { ask: asks[0] });
+// The kind of agent an ask's request names, or VISUAL, or undefined.
+export const requestOf = ({ data }) => (data?.request === VISUAL ? VISUAL : kindNow(data?.request));
+// ask's request on item, the card it becomes, with words and its files, as a card's tap has them: a Visual request, or a
+// kind's brief owed (docs/adr/2026-12-02-1430-an-ask-keeps-its-intent-on-every-path.md).
+export function oweRequest(item, ask, words) {
+  const request = requestOf(ask);
+  const sent = { ...(words ? { text: words } : {}), ...(ask.data?.files?.length ? { files: ask.data.files } : {}) };
+  if (request === VISUAL) requestVisual(item, { id: ask.id, at: ask.ts, ...sent });
+  else if (BRIEF_KINDS.includes(request)) owe(item, request, sent, ask.ts, true);
+}
+// The asks a brief of kind written at `at` on item holds with the Visual requests it takes (visual-requests.mjs) after
+// owed's, the entry it goes on; {} when it takes none. report is a reader's.
+export function withVisuals(item, { kind, report, at, owed }) {
+  const taken = takeRequests(item, { kind, report, at, tapped: owed?.tap });
+  return taken.length ? { ask: undefined, ...withAsks(kind, [...asksOf(owed), ...taken]) } : {};
+}
 // Takes the unwritten briefs off item; the written ones stay for their launch. With keepAsked the owner's own requests
-// (tap) stay too (docs/adr/2026-12-02-1430-an-ask-keeps-its-intent-on-every-path.md).
+// (tap, and those for a visual, visual-requests.mjs) stay too
+// (docs/adr/2026-12-02-1430-an-ask-keeps-its-intent-on-every-path.md).
 export function dropOwed(item, { keepAsked = false } = {}) {
+  if (!keepAsked) delete item.visual_requests;
   if (!item.briefs) return;
   item.briefs = item.briefs.filter((b) => b.brief || (keepAsked && b.tap));
   if (!item.briefs.length) delete item.briefs;

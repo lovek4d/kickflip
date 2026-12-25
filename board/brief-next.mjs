@@ -3,7 +3,7 @@
 import { READER } from './agent-kinds.mjs';
 import { READER_JOB } from './reader-waits.mjs';
 
-const COVERS = { grill: 'questions', prototype: 'design', [READER]: 'report', visual: 'page' };
+const COVERS = { grill: 'questions', prototype: 'design', [READER]: 'report' };
 const EACH_PROTOTYPE = '; name each prototype to draw on its own, and each owner request the task owes (a Prototype tap) as one of its own; each is one design to show, unless the brief names a real choice in how it looks or behaves, which gets a round of several options, each the whole design with only that part differing';
 const MORE = { prototype: EACH_PROTOTYPE,[READER]: READER_JOB };
 

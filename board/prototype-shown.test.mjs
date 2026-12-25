@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { buildBoard } from './domain.mjs';
-import { plannerBrief, visualBrief } from './agent-briefs.mjs';
+import { plannerBrief, readerBrief } from './agent-briefs.mjs';
 import { undrawnOn } from './questions.mjs';
 import { showPrototype } from './prototypes.mjs';
 import { home, at, site, write, read, lines, board, wave, question, optionPath, recordPrototype, itemOf } from './board-fixture.mjs';
@@ -130,7 +130,7 @@ test("the planner draws one design by default and shows it, several only for a r
   assert.match(prototype, /The question names the choice, such as "Where should the Scripts button sit\?", with no "lean", and never asks which should be built/);
   assert.match(prototype, /pick one, mix parts of several or only write a note; each option's detail says what its page showed/);
   assert.doesNotMatch(prototype, /\btakes? [A-Z]\b|\b(a|one|each|the|several) takes?\b/);
-  const visual = visualBrief({ ...card, agent: 'visual-1' });
+  const visual = readerBrief({ ...card, agent: 'reader-1', worktree: null, brief: { ...card.brief, report: 'page' } });
   assert.doesNotMatch(visual, /screens of a design/);
-  assert.match(visual, /never the product's own screens/);
+  assert.match(visual, /never how the product should look: that is a prototype's/);
 });

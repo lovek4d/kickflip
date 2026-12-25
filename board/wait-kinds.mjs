@@ -5,7 +5,7 @@
 // step: what the orchestrator owes, in the words the Waits sheet draws (public/ui-waits.js).
 // wakes: 'at once', the wait wakes the session as it opens, or 'if it lasts', it opens quietly and joins the reminder.
 // request: the owner did it, so until the orchestrator answers it is reminded of each minute (wait-owed.mjs): 'words',
-// what they wrote, which inbox read hands over, or 'tap', an answer, a Start or a planner they asked for.
+// what they wrote, which inbox read hands over, or 'tap', an answer, a Start, or a planner or visual they asked for.
 // holds: who else can have the wait, beside a pause of the task's own build: 'block', any block on its task; 'restart',
 // the board, about to start the task's build again; 'planner', a planner or reader running on the task.
 // alone: it goes only on a card nothing else waits on.
@@ -24,7 +24,7 @@ export const WAIT_KINDS = {
   grill: { step: 'start the grill', wakes: 'at once', request: 'tap' },
   prototype: { step: 'draw the prototype', wakes: 'at once', request: 'tap' },
   unasked: { step: "post the planner's question", wakes: 'at once' },
-  visual: { step: "place the visual's page", wakes: 'at once' },
+  visual: { step: 'show what the owner asked to see', wakes: 'at once', request: 'tap' },
   run: { step: "answer the agent's output", wakes: 'at once' },
   script: { step: 'read the script result', wakes: 'at once' },
   refused: { step: 'sort out the refused build', wakes: 'at once', holds: ['block'] },

@@ -105,8 +105,8 @@
   // A question's Prototype asks for one instead of the pick; a thread's and the New task's ask for prototypes.
   const protoButton = (id, { label = 'Ask for prototypes' } = {}) => requestButton(`data-proto="${esc(id)}"`, 'Prototype', 'P', label);
   const grillButton = (id) => requestButton(`data-grill="${esc(id)}"`, 'Grill', 'G', 'Ask for a grill');
-  // The visual: a page an agent draws to answer in the thread (app-threads.js;
-  // docs/adr/2026-11-05-1921-a-visual-is-a-page-an-agent-draws-for-a-thread.md; docs/adr/2026-12-09-0341-visuals-are-visuals-again-and-publish-goes.md).
+  // The visual: the orchestrator's answer drawn, an image or a page in the thread (app-threads.js;
+  // [Any agent delivers a page, and Visual asks the orchestrator to show it](../../docs/adr/2026-12-25-2200-any-agent-delivers-a-page-and-visual-asks-the-orchestrator-to-show-it.md)).
   const visualButton = (id) => requestButton(`data-visual="${esc(id)}"`, 'Visual', 'V', 'Ask for a visual');
   const REQUEST_BUTTON = 'button.req';
   // docs/adr/2026-11-15-0730-each-question-has-the-threads-request-row.md

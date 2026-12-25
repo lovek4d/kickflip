@@ -2,15 +2,15 @@
 import { BRIEF_KINDS, HELPER, READER, beside, inQueue, plans, runsBeside } from './agent-kinds.mjs';
 import { TRIAGING } from './ask-from.mjs';
 
-// The Todo phases where the card is staged or ready to build: no planner or visual starts there, and the owner's tap for one takes the card out (questions.mjs planAgain).
+// The Todo phases where the card is staged or ready to build: no planner starts there, and the owner's tap for one takes the card out (questions.mjs planAgain).
 export const STAGED_PHASES = ['staging', 'ready'];
 const UNBRIEFED = [TRIAGING, ...STAGED_PHASES];
 
 // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md
 // docs/adr/2026-12-20-2253-a-planner-past-todo-runs-beside-the-build.md
 // One agent per open card and kind with a written brief: one that runs beside the card's work (agent-kinds.mjs
-// runsBeside: a visual, any planner past Todo, and a reader outside Reading) while no other of its kind runs there, so a
-// card's visuals, and its readers, run one after another; a planner that is the card's work, on a Todo card, while nothing but agents
+// runsBeside: any planner past Todo, and a reader outside Reading) while no other of its kind runs there, so a
+// card's readers run one after another; a planner that is the card's work, on a Todo card, while nothing but agents
 // beside it runs there. A reader running the owner's skill is due in any phase, as it plans nothing, and waits only for
 // another skill (agent-kinds.mjs inQueue). → [{key, kind, skill}]
 export function briefsDue(items) {

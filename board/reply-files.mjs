@@ -1,5 +1,6 @@
 // The replies to events, under data/replies, and the images each carries.
 import path from 'node:path';
+import { actorNow } from './actor.mjs';
 import { namesIn, readJSON, replace, replaceJSON } from './files.mjs';
 import { storeImages } from './message-images.mjs';
 
@@ -36,13 +37,15 @@ const imagesOf = (reply) => `${reply}.files`;
 export const replyImages = (file) => readJSON(imagesOf(file), null);
 
 // Writes the next reply to eventId, md with images (message-images.mjs readImages'), the images' list first, so that a
-// reply that is there has them. → its file
-export async function writeReplyFile(site, eventId, md, images) {
+// reply that is there has them. Each image stores who sent it, actor, and the Visual requests it answers, answers
+// (visual-answers.mjs showing). → its file
+/** @param {string} site @param {string} eventId @param {string} md @param {import('./message-images.mjs').Image[]} [images] @param {{visual_requests?: string[]}} [answers] */
+export async function writeReplyFile(site, eventId, md, images, answers = {}) {
   const dir = path.join(site, 'data', 'replies');
   const earlier = await replyFilesOf(dir, eventId);
   const file = path.join(dir, earlier.length ? `${eventId}~${earlier.at(-1).n + 1}.md` : `${eventId}.md`);
   const files = await storeImages(site, images);
-  if (files) await replaceJSON(imagesOf(file), files);
+  if (files) await replaceJSON(imagesOf(file), files.map((f) => ({ ...f, actor: actorNow(), ...answers })));
   await replace(file, md);
   return file;
 }

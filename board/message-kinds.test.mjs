@@ -58,7 +58,7 @@ test('a message read with no record was answered, but one only its reply ends is
 
 test('the run each tap asks for', () => {
   const asks = (kind, data = {}) => askedRun({ id: 'e', ts: SINCE, kind, data });
-  assert.deepEqual(['grill-more', 'prototype-request', 'visual-request', 'review-request', 'skill-run', 'mark-ready'].map((k) => asks(k)), ['grill', 'prototype', 'visual', 'reader', null, null]);
+  assert.deepEqual(['grill-more', 'prototype-request', 'visual-request', 'review-request', 'skill-run', 'mark-ready'].map((k) => asks(k)), ['grill', 'prototype', 'reader', 'reader', null, null]);
   assert.deepEqual([asks('item-message', { intent: 'build' }), asks('ask', { asked: { by: 'orchestrator' }, request: 'reader' })], ['build', 'reader']);
   assert.deepEqual([asks('item-message', { text: 'Hi' }), asks('ask', { request: 'grill' })], [null, null], 'typed words end at an answer alone');
 });

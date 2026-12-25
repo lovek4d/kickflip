@@ -71,18 +71,22 @@ export async function describedSkills(site) {
   return { skills, descriptions: await describeSkills(skills, { repo }) };
 }
 
-// What a reader runs with, from its brief's flags (item brief --model, and --skills a,b, each one of the board's).
-// → {model?, skills?: names}, none for any other kind of agent, whose brief takes neither.
-export async function readerRuns(site, kind, { model, skills }) {
-  if (kind !== READER && (model ?? skills) !== undefined) fail(`--model and --skills go with --kind ${READER}`);
-  if (![undefined, 'sonnet', 'opus'].includes(model)) fail('--model takes sonnet or opus');
+// What a reader runs with, from its brief's flags (item brief --model, --format page for a report that is a page, which
+// runs on Sonnet unless --model says Opus, and --skills a,b, each one of the board's).
+// → {model?, report?: 'page', skills?: names}, none for any other kind of agent, whose brief takes none of them.
+export async function readerRuns(site, kind, { model: named, format, skills }) {
+  if (kind !== READER && (named ?? format ?? skills) !== undefined) fail(`--model, --format and --skills go with --kind ${READER}`);
+  if (![undefined, 'sonnet', 'opus'].includes(named)) fail('--model takes sonnet or opus');
+  if (![undefined, 'markdown', 'page'].includes(format)) fail('--format takes markdown or page');
+  const page = format === 'page';
+  const model = named ?? (page ? 'sonnet' : undefined);
   const names = (skills ?? '').split(',').map((n) => n.trim()).filter(Boolean);
   if (names.length) {
     const kept = await boardSkills(site).catch((e) => fail(e.message));
     const missing = names.filter((n) => !kept.includes(n));
     if (missing.length) fail(`no skill ${missing.join(', ')} on this board, which has ${kept.join(', ')}`);
   }
-  return { ...(model && { model }), ...(names.length && { skills: names }) };
+  return { ...(model && { model }), ...(page && { report: 'page' }), ...(names.length && { skills: names }) };
 }
 
 export async function refuseSkill(site, name) {

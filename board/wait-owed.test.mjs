@@ -15,7 +15,7 @@ const iso = (min) => at(min).toISOString();
 const OFF_CARD = ['intake', 'launch', 'look','passed-over', 'summary', 'tests', 'turn', 'triage', 'slack-question'];
 const CARD = Object.keys(WAIT_KINDS).filter((kind) => !OFF_CARD.includes(kind));
 // Someone waits on the orchestrator's answer to these, so nothing on the card takes them off it.
-const ANSWERS = ['reply', 'slack', 'answer', 'staging', 'brief', 'grill', 'prototype', 'pr-comment'];
+const ANSWERS = ['reply', 'slack', 'answer', 'staging', 'brief', 'grill', 'prototype', 'visual', 'pr-comment'];
 const WORK = CARD.filter((kind) => !ANSWERS.includes(kind));
 const BLOCKED = ['unplanned', 'refused', 'resuming', 'unblocked', 'unowned', 'calls', 'checking', 'land-fix'];
 const RESTARTED = ['unblocked', 'unowned', 'stale', 'calls', 'checking'];
@@ -96,7 +96,7 @@ test("another's wait wakes and reminds nobody whatever its kind, and the moment 
 test("the owner's act is a request until the orchestrator writes, and words until they are answered", () => {
   const requested = (more, kinds = CARD) => kinds.filter((kind) => cardWait(card(), facts(more), wait(kind)).request);
   assert.deepEqual(requested({}).sort(), ANSWERS.filter((kind) => kind !== 'pr-comment').sort());
-  assert.deepEqual(requested({ writes: [iso(2)] }, ['staging', 'brief', 'grill', 'prototype', 'reply', 'slack']), ['reply', 'slack']);
+  assert.deepEqual(requested({ writes: [iso(2)] }, ['staging', 'brief', 'grill', 'prototype', 'visual', 'reply', 'slack']), ['reply', 'slack']);
   const brief = cardWait(card(), facts(), { ...wait('brief'), tap: false });
   assert.deepEqual([brief.request, 'tap' in brief], [undefined, false], 'a brief no tap asked for is work');
 });

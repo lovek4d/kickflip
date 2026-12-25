@@ -49,7 +49,7 @@ const ENDS = {
     return cli('reply', 'a1', '--text', 'Thanks, noted.');
   },
   'a question': () => addQuestions(audit(), question('q1', { topic: `item:${KEY}` })),
-  'a brief that moves no phase': () => cli('item', 'brief', KEY, '--kind', 'visual', '--file', draft('Draw it.')),
+  'a brief that moves no phase': () => cli('item', 'brief', KEY, '--kind', 'reader', '--format', 'page', '--file', draft('Draw it.')),
   "a planner's brief": () => cli('item', 'brief', KEY, '--kind', 'grill', '--file', draft('Ask.')),
   'an agent starting': async () => {
     await cli('item', 'brief', KEY, '--kind', 'reader', '--file', draft('Read it.'));
@@ -133,10 +133,10 @@ test('the command whose line ended an ask says so and names both flags, to the o
   assert.match(await cli('thread', KEY, '--text', 'One more thought.'), /ended your ask for the owner's Start on .*--implement.*--close/);
   assert.doesNotMatch(await cli('thread', KEY, '--text', 'And another.'), /ended your ask/);
   asked({ waits_on_owner: ask('close') });
-  assert.match(await cli('item', 'brief', KEY, '--kind', 'visual', '--file', draft('Draw it.')), /ended your ask for the owner's Done on /);
+  assert.match(await cli('item', 'brief', KEY, '--kind', 'reader', '--file', draft('Read it.')), /ended your ask for the owner's Done on /);
   asked();
   const page = draft('<!doctype html><title>One</title>', 'one.html');
-  const drawn = await boardWith(['visual', 'add', KEY, '--file', page, '--title', 'One', '--site', 'audit'], stampEnv('visual', { key: KEY, agent: 'visual-1', label: 'Visual' }));
+  const drawn = await boardWith(['visual', 'add', KEY, '--file', page, '--title', 'One', '--site', 'audit'], stampEnv('reading', { key: KEY, agent: 'reader-1', label: 'Reader' }));
   assert.deepEqual([drawn.code, a1().waits_on_owner], [0, undefined]);
   assert.doesNotMatch(drawn.out, /ended your ask/);
 });

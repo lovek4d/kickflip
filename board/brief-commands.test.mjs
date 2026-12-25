@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { builderBrief, helperBrief, landerBrief, plannerBrief, readerBrief, rebaseBrief, visualBrief } from './agent-briefs.mjs';
+import { builderBrief, helperBrief, landerBrief, plannerBrief, readerBrief, rebaseBrief } from './agent-briefs.mjs';
 import { commandsFor } from './brief-commands.mjs';
 import { newsLines } from './builder-news.mjs';
 import { COMMANDS } from './commands.mjs';
@@ -25,8 +25,8 @@ const briefsOf = (tools) => {
     ['grill', 'planner', plannerBrief({ ...c, kind: 'grill' })],
     ['grill beside', 'planner', plannerBrief({ ...c, kind: 'grill', agent: 'grill-1' })],
     ['prototype', 'planner', plannerBrief({ ...c, kind: 'prototype', asks: [{ question: 'q1', note: 'Bigger' }] })],
-    ['visual', 'visual', visualBrief({ ...c, agent: 'visual-1' })],
     ['reader', 'reading', readerBrief({ ...c, agent: 'reader-1' })],
+    ['page reader', 'reading', readerBrief({ ...c, agent: 'reader-1', brief: { ...c.brief, report: 'page' }, visuals: ['visuals/A1/a.html'] })],
     ['skill', 'skill', skillBrief({ ...c, agent: 'reader-1', skill: 'tdd', cwd: '/r/shop' })],
   ];
 };

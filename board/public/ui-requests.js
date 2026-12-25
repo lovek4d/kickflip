@@ -4,8 +4,8 @@
 // docs/adr/2026-12-22-0015-a-slash-name-runs-a-claude-code-skill-beside-the-work.md
 (function () {
   // One row each, in the request row's order: flag, the row's name for it; event, the event a card's or a question's
-  // request sends (domain.mjs REQUEST_COMMANDS); brief, the brief kind an ask carries as its request (domain.mjs
-  // BRIEF_KINDS); words, the board's words for it (domain.mjs COMMANDS). The thread's request row, the questions sheet,
+  // request sends (domain.mjs REQUEST_COMMANDS); brief, what an ask carries as its request (a kind of brief, or visual,
+  // which the orchestrator answers: todo-phase.mjs oweRequest); words, the board's words for it (domain.mjs COMMANDS). The thread's request row, the questions sheet,
   // the New task box and the outbox's lines all read it.
   const REQUESTS = [
     { flag: 'grill', event: 'grill-more', brief: 'grill', words: 'Grill requested' },

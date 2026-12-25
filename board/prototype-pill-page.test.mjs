@@ -31,7 +31,8 @@ const optionSource = (key) => `export const render = (stage) => {
   stage.innerHTML = '<div style="padding:16px;background:${key === 'A' ? '#0d1420;color:#eaf0fa' : '#f4f5f2;color:#1c211d'}">' + Array.from({ length: 40 }, (_, i) => '<p><button type="button">Walk ' + i + '</button> along the river and back</p>').join('') + '</div>';
 };`;
 // Runs in every page before its own scripts. In the viewer, window.first says how the design's frame joined it: frames, how
-// many animation frames had passed since the pill was drawn, and pill and top, the HTML each had by then.
+// many animation frames had passed since the pill was drawn, and pill and top, the HTML each had by then. window.designLoaded
+// is true once that frame has loaded, before which a swipe on it is lost.
 const FIRST_PAINT = `if (location.pathname.endsWith('/prototype-pill.html')) {
   let n = 0; let drawn = null;
   const count = () => { n++; requestAnimationFrame(count); }; requestAnimationFrame(count);
@@ -40,6 +41,7 @@ const FIRST_PAINT = `if (location.pathname.endsWith('/prototype-pill.html')) {
     if (drawn === null && pill?.firstChild) drawn = n;
     if (!window.first && document.querySelector('.kit-frame')) window.first = { frames: n - drawn, pill: pill.innerHTML, top: document.querySelector('.ps-top').innerHTML };
   }).observe(document, { childList: true, subtree: true });
+  document.addEventListener('load', (e) => { if (e.target.className === 'kit-frame') window.designLoaded = true; }, true);
 }`;
 // The board's page: the reader sheet, which a touch drags to dismiss, framing the viewer over a page that can scroll, with
 // its own board on the frame, as app-reader.js framePage puts it there.
@@ -108,8 +110,11 @@ async function withViewer({ phone, options, dark = false, more = {}, draft = nul
   const id = String(boards.size + 1);
   const board = { question: question(options, more), draft: draft && { id: 'q:q1', files: [], at: '2026-12-24T10:00:00.000Z', ...draft }, saves: [], posts: [], asked: 0, held, heard: (_sent) => {} };
   boards.set(id, board);
-  // The first save with these words, from now on.
-  const saved = (words) => new Promise((ok) => { board.heard = (sent) => { if (sent.text === words) ok(sent); }; });
+  // The first save with these words, already made or to come: the page saves by itself after a pause.
+  const saved = (words) => new Promise((ok) => {
+    const made = board.saves.find((sent) => sent.text === words);
+    if (made) ok(made); else board.heard = (sent) => { if (sent.text === words) ok(sent); };
+  });
   const tab = await openTab(chrome.port);
   try {
     const ev = async (expression) => {
@@ -141,7 +146,7 @@ async function withViewer({ phone, options, dark = false, more = {}, draft = nul
     await opened;
     // Shown with its design, and with its question here, unless the board's answer is held: the heart can be tapped, or
     // shows what was sent.
-    await seen(`$('.ps-switch') && $('.kit-frame') && (${!asks || Boolean(held)} || $('[data-ps="like"]:enabled, .ps-liked'))`, 'the viewer showed its pill');
+    await seen(`$('.ps-switch') && view.designLoaded && (${!asks || Boolean(held)} || $('[data-ps="like"]:enabled, .ps-liked'))`, 'the viewer showed its pill');
     await settle();
     let clock = Date.now() / 1000;
     // One finger or the mouse, down at from, through each of the points, and up. Touches carry their own times, so a busy
@@ -388,8 +393,9 @@ test('in a frame larger than what shows of it, and scrolled, the pill is whole w
   await withViewer({ phone: true, options: 'AB' }, async (v) => {
     const cut = async () => v.ev(`(() => { const r = document.querySelector('.reader-body').getBoundingClientRect(); return { offsetLeft: r.left, offsetTop: r.top, width: r.width, height: Math.min(r.bottom, innerHeight) - r.top }; })()`);
     const whole = async (what) => { const [box, view] = [await v.at(`box('.ps-pill')`), await cut()]; assert.ok(holds(view, box), `${what}: ${JSON.stringify({ box, view })}`); };
-    await v.ev(`document.querySelector('.reader-body').style.display = 'block'; document.querySelector('iframe').style.cssText = 'width:700px;height:1600px'; document.querySelector('iframe').contentWindow.location.reload(); 0`);
-    await v.seen(`view.innerWidth === 700 && $('.ps-pill')?.firstChild && $('.kit-frame')`, 'it loaded again in the larger frame');
+    // The page from before the reload has the pill and the width too, until the new one takes its place.
+    await v.ev(`document.querySelector('.reader-body').style.display = 'block'; document.querySelector('iframe').style.cssText = 'width:700px;height:1600px'; const { contentWindow } = document.querySelector('iframe'); contentWindow.beforeReload = true; contentWindow.location.reload(); 0`);
+    await v.seen(`!view.beforeReload && view.innerWidth === 700 && $('.ps-pill')?.firstChild && $('.kit-frame')`, 'it loaded again in the larger frame');
     await v.settle();
     await whole('on load');
     await v.ev(`document.querySelector('.reader-body').scrollTo(250, 600); 0`);

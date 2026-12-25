@@ -130,6 +130,7 @@ export function builderBrief({ route, tools, key, ref, ticket = null, title, not
     `In checking, list the deliverables the card asks for (the notes and the thread name them: a table, a before/after timing, a doc, a test) and tick each against evidence in your diff or output. A deliverable you could not produce, such as one that needs a local stack a headless run lacks, is a call "Missing: <deliverable>, <why>", never a quiet gap.`,
     `${heavyLine(c)} A timing you measure while the host is busy, without it or with a run beside it, is provisional: say so wherever you report it, and record the call as "Provisional: <timing>, taken while the host was busy".`,
     askBoardLine(c, key),
+    pageLine(c, key),
     '',
     ...linkLines(links),
     ...ruleLines(rules),
@@ -205,10 +206,10 @@ export function rebaseBrief({ route, tools, key, ref, title, thread, worktree, b
 }
 
 // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md
-// The orchestrator's brief, {heading, text} as its notes section, which a grill, prototype, reader or visual agent reads before
+// The orchestrator's brief, {heading, text} as its notes section, which a grill, prototype or reader reads before
 // anything else, what naming what the agent makes; an agent with none is a bug, so it throws.
 function orchestratorsBrief(brief, what) {
-  if (!brief?.text) throw new Error("no orchestrator's brief: the board launches a planner or visual agent only from one (item_brief)");
+  if (!brief?.text) throw new Error("no orchestrator's brief: the board launches a planner only from one (item_brief)");
   return [`Start from the orchestrator's brief, its notes section "${brief.heading}": what the discussion settled, what is still open, and what your ${what} should cover, with the files that matter. Read it before the thread and the notes:`, '', brief.text, ''];
 }
 
@@ -268,6 +269,7 @@ export function plannerBrief({ route, tools, key, ref, title, notes, thread, kin
       `6. Where the owner asked for prototypes, or a rule here wants a UI prototype first, end the task ${c.call('item set', { key, phase: 'prototyping' })} instead and skip the Start ask. Otherwise ${prototype === 'yes' ? 'the board' : "the owner's Start tap"} is what moves the task on: never set it ready yourself, and never leave a Next that asks the owner to mark it ready.`,
     ] : []),
     '',
+    pageLine(c, key),
     heavyLine(c),
     ...linkLines(links),
     ...ruleLines(rules, ORCHESTRATORS_RULES),
@@ -280,13 +282,15 @@ export function plannerBrief({ route, tools, key, ref, title, notes, thread, kin
 // docs/adr/2026-12-23-0100-research-and-review-are-one-reader-agent.md
 // The brief for a reader: the orchestrator's says the job, a question to answer or faults to find in the plan or the
 // diff, and what the report holds, and names the skills the reader runs for it (brief.skills). It reads and measures,
-// changes nothing, and ends in one markdown report, which report post keeps with its run. card as plannerBrief's, with
-// worktree the card's while it is on disk, whose diff against base it reads, else null.
-export function readerBrief({ route, tools, key, ref, title, notes, agent = 'main', repo, base, worktree, brief, rules = [], links = [], text, files = [] }) {
+// changes nothing, and ends in one report: markdown, which report post keeps with its run, or with brief.report page an
+// HTML page visual add places. card as plannerBrief's, with worktree the card's while it is on disk, whose diff against
+// base it reads, else null, and visuals the links of the task's visuals.
+export function readerBrief({ route, tools, key, ref, title, notes, agent = 'main', repo, base, worktree, brief, visuals = [], rules = [], links = [], text, files = [] }) {
   const c = commandsFor({ route, role: 'reading', tools });
   const { named } = runOf(agent);
+  const page = brief?.report === 'page';
   return [
-    `You are the headless reader for task ${ref} (${key}, "${title}") on the kickflip board /${route}. You read, and write one report. The board launched you; nobody watches this session, so never wait on a person. Read and run in ${repo}, but change nothing there or in any worktree: never commit, never edit a tracked file, never restart the hub or a board server, and never push. The task keeps its lane and phase, and any other agent on it keeps working.`,
+    `You are the headless reader for task ${ref} (${key}, "${title}") on the kickflip board /${route}. You read, and ${page ? 'draw your report as one page' : 'write one report'}. The board launched you; nobody watches this session, so never wait on a person. Read and run in ${repo}, but change nothing there or in any worktree: never commit, never edit a tracked file, never restart the hub or a board server, and never push. The task keeps its lane and phase, and any other agent on it keeps working.`,
     '',
     ...orchestratorsBrief(brief, 'report'),
     `1. Run ${c.call('builder start', { key, kind: READER, agent: named })}. If it refuses, stop.`,
@@ -297,7 +301,7 @@ export function readerBrief({ route, tools, key, ref, title, notes, agent = 'mai
     ...(files.length ? [`   The owner attached: ${files.map((f) => f.path).join(', ')}.`] : []),
     progressStep(c, key, named),
     `4. Do the job the orchestrator's brief gives.${brief.skills?.length ? ` Run ${brief.skills.map((s) => `\`${s}\``).join(', ')} for it, each invoked with the Skill tool: its findings go in your report, and where it says to edit, commit, post or ask, don't. If one can't be invoked, say so in the report.` : ''} Verify each claim before you keep it, by reading the code or running a read-only command that shows it, and drop what you can't show. Measure (benchmarks, timings, counts) on the real artifact at the real scale, in a scratch folder outside the repo, such as in /tmp. ${heavyLine(c)} Say where each number comes from and how it was taken; a timing taken while the host is busy is provisional, and says so. Stop every process you start before you finish.`,
-    `5. Write one report in markdown, in ${DRAFT}: the conclusion first, then its evidence. Faults go in a section of their own, ranked worst first, each with its severity, its file and line, and the concrete failure in one sentence; when you looked for faults and found none, say so. Post it with ${c.call('report post', { key, file: '<report.md>' })}, which keeps it with this run and links it in the thread; posting again replaces it. Only where a finding reads better drawn (numbers as a chart, a path as a flowchart, a before and after, a screenshot), draw it as well: copy ${VISUAL_SHELL} outside the repo, fill it as its opening comment says, never with pages of prose, and place it with ${visualCall(c, key)}. It must scroll to its end at 390px and 1280px with no dialog, fixed or sticky parts or script errors; fix each fault ${c.named('visual add')} names.`,
+    ...(page ? pageStep(c, key, visuals) : [`5. Write one report in markdown, in ${DRAFT}: the conclusion first, then its evidence. Faults go in a section of their own, ranked worst first, each with its severity, its file and line, and the concrete failure in one sentence; when you looked for faults and found none, say so. Post it with ${c.call('report post', { key, file: '<report.md>' })}, which keeps it with this run and links it in the thread; posting again replaces it. Only where a finding reads better drawn (numbers as a chart, a path as a flowchart, a before and after, a screenshot), draw it as well: copy ${VISUAL_SHELL} outside the repo, fill it as its opening comment says, never with pages of prose, and place it with ${visualCall(c, key)}. It must scroll to its end at 390px and 1280px with no dialog, fixed or sticky parts or script errors; fix each fault ${c.named('visual add')} names.`]),
     '6. Ask no questions, of the owner or in the report: what you could not settle, the report says. The orchestrator reads the report, folds what matters into the task\'s notes and acts on it, so write no notes, task state or Next.',
     '',
     ...linkLines(links),
@@ -308,40 +312,19 @@ export function readerBrief({ route, tools, key, ref, title, notes, agent = 'mai
   ].join('\n');
 }
 
-// docs/adr/2026-11-05-1921-a-visual-is-a-page-an-agent-draws-for-a-thread.md
-// docs/adr/2026-12-05-0243-an-artifact-is-checked-to-scroll-and-publishes-as-a-claude-artifact.md
-// docs/adr/2026-12-09-0341-visuals-are-visuals-again-and-publish-goes.md
-// The page a visual agent copies and fills, styled by the board's own sheets
+// [Any agent delivers a page, and Visual asks the orchestrator to show it](../docs/adr/2026-12-25-2200-any-agent-delivers-a-page-and-visual-asks-the-orchestrator-to-show-it.md)
+// The page an agent copies and fills, styled by the board's own sheets
 // (docs/adr/2026-12-21-0505-a-visual-draws-with-the-boards-live-stylesheets.md).
 export const VISUAL_SHELL = fileURLToPath(new URL('./visual-shell.html', import.meta.url));
 const visualCall = (c, key) => c.call('visual add', { key, file: '<page.html>', title: '<what it shows>' });
-
-// The brief for a visual agent: one HTML page answering the owner's request in the card's thread. card as plannerBrief's, with agent its record's name and the owner's text and files when the
-// request carried them.
-export function visualBrief({ route, tools, key, ref, title, notes, thread, repo, agent, brief, visuals = [], rules = [], links = [], text, files = [] }) {
-  const c = commandsFor({ route, role: 'visual', tools });
-  return [
-    `You are the headless visual agent for task ${ref} (${key}, "${title}") on the kickflip board /${route}. The task's thread wants a visual: one HTML page that shows the owner data, research or a workflow, such as a diagram, a flow or a comparison, and never the product's own screens: what the product will look like is a prototype's. It is not a grill: no question, no options. The board launched you; nobody watches this session, so never wait on a person. Read and run in ${repo}; write no code there, never restart the hub or a board server, and never push.`,
-    '',
-    ...orchestratorsBrief(brief, 'page'),
-    `1. Run ${c.call('builder start', { key, kind: 'visual', agent })}. If it refuses, stop.`,
-    notesStep(c, key, agent),
-    `2. Gather what the page needs: ${notes ? `the task's notes, ${notes}; ` : ''}its thread, ${threadCommand(c, key)}, and the code or docs it is about.`,
-    ...(text ? [`   The owner wrote, asking for it: "${text}"`] : []),
-    ...(files.length ? [`   The owner attached: ${files.map((f) => f.path).join(', ')}.`] : []),
-    `3. Copy the visual shell, ${VISUAL_SHELL}, to a temporary folder outside the repo and fill it as its opening comment says: keep its <link>s and <style> block whole, write the header, and draw each diagram, chart or flow in its own captioned frame at its natural size. Draw a part of the board it points at from the shell's sample markup and the board's real classes, which its links style, and never restyle them. No board script, no dialog, nothing fixed or sticky, and no overflow hidden on html or body. Keep its own CSS, script and images inline; it may load a library such as Mermaid or D3 from a CDN.`,
-    `   ${DESIGN_RULES}`,
-    `4. Place it with ${visualCall(c, key)}, which first loads it in headless Chrome at 390px and 1280px and refuses it, naming each fault, unless it scrolls to its end at both, opens no modal dialog, runs no wider than the screen and throws nothing; fix what it names and add it again. Once placed it is copied to the board and linked in the thread. To fix a placed page, add it again: the first stays as its earlier version.${visuals.length ? ` When yours revises a visual already on the task, add ${c.flag('visual add', 'replaces', '<page>')}, the one it revises: ${visuals.join(', ')}.` : ''}`,
-    '',
-    'Write nothing else: no task notes, questions, task state, Next or progress lines.',
-    '',
-    ...linkLines(links),
-    ...ruleLines(rules, ORCHESTRATORS_RULES),
-    `To finish, run ${c.call('builder done', { key, agent })}.`,
-    '',
-    'Never push.',
-  ].join('\n');
-}
+// What a builder's, grill's or prototype's brief says of a page beside its own work.
+const pageLine = (c, key) => `Where a flow with several steps, a comparison or a change over time reads better drawn, show the owner one page on this task: copy ${VISUAL_SHELL} outside the repo, fill it as its opening comment says, and place it with ${visualCall(c, key)}, fixing each fault it names. What takes a sentence stays a sentence.`;
+// The step of a reader whose report is a page. visuals: the links of those already on the task.
+const pageStep = (c, key, visuals) => [
+  `5. Your report is one HTML page that shows the owner data, research or a workflow, such as a diagram, a flow or a comparison, and never how the product should look: that is a prototype's. Copy the visual shell, ${VISUAL_SHELL}, to a temporary folder outside the repo and fill it as its opening comment says: keep its <link>s and <style> block whole, write the header, and draw each diagram, chart or flow in its own captioned frame at its natural size. Draw a part of the board it points at from the shell's sample markup and the board's real classes, which its links style, and never restyle them. No board script, no dialog, nothing fixed or sticky, and no overflow hidden on html or body. Keep its own CSS, script and images inline; it may load a library such as Mermaid or D3 from a CDN.`,
+  `   ${DESIGN_RULES}`,
+  `   Place it with ${visualCall(c, key)}, which first loads it in headless Chrome at 390px and 1280px and refuses it, naming each fault, unless it scrolls to its end at both, opens no modal dialog, runs no wider than the screen and throws nothing; fix what it names and add it again. Once placed it is copied to the board and linked in the thread. To fix a placed page, add it again: the first stays as its earlier version.${visuals.length ? ` When yours revises a visual already on the task, add ${c.flag('visual add', 'replaces', '<page>')}, the one it revises: ${visuals.join(', ')}.` : ''}`,
+];
 
 // docs/adr/2026-11-06-0425-the-implementer-limit-counts-agents-and-a-card-spawns-helpers.md
 // The brief for a helper another agent on the card asked for (helpers.mjs requestHelper): its task, in cwd, its own

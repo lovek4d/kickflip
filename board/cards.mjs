@@ -59,6 +59,7 @@ import { pageServed, cardOfTopic, noteStamp, appendNotes, refuseCardNotes, DRAFT
 import { refuseStarted } from './implement-on-record.mjs';
 import { cancelStart } from './go-ahead.mjs';
 import { dropOwed, moveTodo } from './todo-phase.mjs';
+import { showing } from './visual-answers.mjs';
 import { askSourceOf, createItem } from './create-item.mjs';
 import { readItem, restoreArchived } from './done-archive.mjs';
 import { linksOf } from './task-links.mjs';
@@ -142,7 +143,7 @@ export async function refuseQuestionIds(site, texts) {
 const LOCAL_PATH = /(?<![\w./-])(?:\/private\/tmp\/|\/tmp\/|(?:~|\/Users\/[^/\s]+|\/home\/[^/\s]+)\/\.claude\/jobs\/)/;
 export function refuseLocalPaths(texts, key) {
   const found = texts.filter((t) => typeof t === 'string').map((t) => LOCAL_PATH.exec(t)?.[0]).find(Boolean);
-  if (found) fail(`the text names a path the owner can't open (${found}…); write the answer in the message itself, or draw it (board.mjs visual add ${key || '<task>'} --file <page.html> --title <t>, or item_brief ${key || '<task>'} --kind visual)`);
+  if (found) fail(`the text names a path the owner can't open (${found}…); write the answer in the message itself, or draw it (board.mjs visual add ${key || '<task>'} --file <page.html> --title <t>, or item_brief ${key || '<task>'} --kind reader --format page)`);
 }
 // docs/adr/2026-11-24-2100-outside-text-cites-only-external-refs-and-a-subject-ends-with-its-ticket.md
 // The board's cards, open and archived, as cites.mjs reads them: {tasks: [{key, id, ticket, cited, prs, landed}]},
@@ -270,9 +271,8 @@ export const markRead = (site, keys, marks = {}) => editJSON(readMarksFile(site)
 // board: an answer another board's orchestrator wrote (answerBoardAsk), who naming that board's route.
 const VIA = ['github', 'slack', 'linear', 'board'];
 // docs/adr/2026-11-09-1200-the-board-writes-status-lines-and-only-the-orchestrator-writes-messages.md
-// A thread takes two kinds of line: the board's status lines (appendStatus) and messages (appendMessage), which the
-// orchestrator writes in its own words, as do the reviewers it names and GitHub's and Slack's comments brought in.
-// Nothing else writes a plain line to a thread; board-threads.test.mjs holds the code to it.
+// A thread takes the board's status lines (appendStatus) and messages (appendMessage), the orchestrator's own words or
+// comments brought in; board-threads.test.mjs holds the code to it.
 // docs/adr/2026-12-07-2300-each-thread-line-names-who-acted.md: every line is written through appendThreadLine, which
 // stamps it with the actor this code runs as (actor.mjs actorNow), so no writer names who acted itself, and ends the
 // task's ask for the owner's tap on a line that does (owner-ask.mjs), but for one marked, which makes the ask.
@@ -280,7 +280,7 @@ const VIA = ['github', 'slack', 'linear', 'board'];
 export async function appendThreadLine(site, key, line, { marked, ...options } = {}) {
   if (!marked && endsAsk(line)) await clearOwnerWait(site, key);
   const file = threadFile(site, key);
-  await appendLine(file, { ...line, actor: actorNow() }, options);
+  await showing(site, key, line, (answers) => appendLine(file, { ...line, ...answers, actor: actorNow() }, options));
 }
 const checkThreadKey = async (site, key) => (String(key).startsWith('ask:') ? checkAsk(site, key.slice(4), 'the ask') : loadToChange(site, key));
 // A status line of a kind in hub-lines.mjs HUB_LINES, its words from inputs.
