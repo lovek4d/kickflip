@@ -99,7 +99,7 @@ function fakePage(localStorage) {
   const intervals = new Map();
   const timeouts = new Map();
   const watches = [];
-  const document = Object.assign(new Target(), { hidden: false, visibilityState: 'visible', activeElement: null, documentElement: Object.assign(new El(), { dataset: { build: 'build-1', shape: '1' } }), querySelector: () => null, createElement: () => new El() });
+  const document = Object.assign(new Target(), { hidden: false, visibilityState: 'visible', activeElement: null, documentElement: Object.assign(new El(), { dataset: { build: 'build-1', shape: '1' }, clientHeight: 844 }), querySelector: () => null, createElement: () => new El() });
   let now = 0;
   const frames = new Map();
   const observers = new Set();
@@ -116,7 +116,7 @@ function fakePage(localStorage) {
     Date: fixedDate(() => NOW + now), URL, URLSearchParams, AbortController, Event, localStorage, document, CSS: { escape: (s) => s }, navigator: { platform: 'MacIntel' },
     location: { hostname: 'mac.ts.net', href: 'https://mac.ts.net/', hash: '', pathname: '/', search: '' }, history: { state: null, replaceState(_state, _title, url) { win.location.hash = url?.includes('#') ? url.slice(url.indexOf('#')) : ''; }, pushState(state) { this.state = state; }, back() {} }, innerHeight: 844,
     scrollX: 0, scrollY: 0, scrollTo(x, y) { win.scrollX = x; win.scrollY = y; },
-    visualViewport: Object.assign(new Target(), { height: 844, offsetTop: 0, width: 390, offsetLeft: 0 }),
+    visualViewport: Object.assign(new Target(), { height: 844, offsetTop: 0, width: 390, offsetLeft: 0, scale: 1 }),
     getComputedStyle: () => ({ scrollMarginTop: '8px', scrollMarginRight: '8px', scrollMarginBottom: '8px', scrollMarginLeft: '8px' }),
     matchMedia: (query) => Object.assign(new Target(), { matches: query === '(min-width: 900px)' && win.innerWidth >= 900 }), MutationObserver, ResizeObserver, IntersectionObserver,
     performance: { now: () => now },
@@ -3021,24 +3021,28 @@ test('ask and New board sheets follow the phone keyboard and release viewport li
       sheet.style.setProperty = (k, v) => values.set(k, v);
       vv.height = 500;
       page.fire(vv, 'resize');
-      assert.deepEqual([...values], [['--kb', '344px']]);
-      assert.equal(sheet.classList.contains('kb'), true);
-      assert.equal(sheet.classList.contains('keyboard-sheet'), true);
+      // The keyboard up, the sheet takes the view's own box, so nothing in it is lifted.
+      assert.deepEqual([...values], [['--kb', '0px'], ['--view-top', '0px'], ['--view-height', '500px']]);
+      for (const name of ['kb', 'resized', 'keyboard-sheet']) assert.equal(sheet.classList.contains(name), true, name);
       vv.offsetTop = 20;
       page.fire(vv, 'scroll');
-      assert.equal(values.get('--kb'), '324px');
-      // The sheet's height is CSS's 100dvh, so the pan changes nothing else.
-      assert.deepEqual([...values.keys()], ['--kb']);
-      vv.height = 844;
+      assert.deepEqual([...values], [['--kb', '0px'], ['--view-top', '20px'], ['--view-height', '500px']]);
+      vv.height = 844; vv.offsetTop = 0;
       page.fire(vv, 'resize');
-      assert.equal(values.get('--kb'), '0px');
-      assert.equal(sheet.classList.contains('kb'), false);
+      for (const name of ['kb', 'resized']) assert.equal(sheet.classList.contains(name), false, name);
+      // A hardware keyboard's bar is no keyboard: the sheet keeps its place and its content is lifted.
+      vv.height = 789;
+      page.fire(vv, 'resize');
+      assert.equal(values.get('--kb'), '55px');
+      assert.equal(sheet.classList.contains('kb'), true);
+      assert.equal(sheet.classList.contains('resized'), false);
       // The file picker's return sends no viewport resize, so the window's focus measures the sheet again.
       vv.height = 500;
       page.fire(global, 'focus');
-      assert.equal(values.get('--kb'), '324px');
+      assert.equal(sheet.classList.contains('resized'), true);
       vv.height = 844;
       page.fire(global, 'focus');
+      assert.equal(sheet.classList.contains('resized'), false);
       assert.equal(values.get('--kb'), '0px');
       // Turning the phone resizes the visual viewport; nothing listens on the window's resize or scroll.
       values.clear();

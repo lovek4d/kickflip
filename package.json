@@ -34,6 +34,7 @@
     "!board/board-fixture.mjs",
     "!board/held-copy.mjs",
     "!board/manual-clock.mjs",
+    "!board/phone-page.mjs",
     "!board/served-build.mjs",
     "!hub/base-boards-fixture.mjs",
     "!hub/fake-device.mjs",

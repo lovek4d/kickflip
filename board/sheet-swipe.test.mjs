@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 
-const context = vm.createContext({ document: { addEventListener() {} }, location: { hostname: 'mac.ts.net', host: 'mac.ts.net:443' }, navigator: { onLine: true }, setTimeout, clearTimeout, Event });
+const context = vm.createContext({ visualViewport: { offsetTop: 0 }, document: { addEventListener() {} }, location: { hostname: 'mac.ts.net', host: 'mac.ts.net:443' }, navigator: { onLine: true }, setTimeout, clearTimeout, Event });
 for (const file of ['ui-icon-text.js', 'ui.js', 'ui-sheet.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), context);
 const { swipeVerdict } = context.BoardUI;
 
@@ -58,7 +58,7 @@ const frameWindow = {};
 const rig = (frameScroll) => {
   const win = listeners();
   const sheet = Object.assign(listeners(), {
-    offsetHeight: 1000, parentElement: null, style: { setProperty() {}, removeProperty() {} }, classList: { contains: () => false },
+    offsetHeight: 1000, getBoundingClientRect: () => ({ top: 0 }), parentElement: null, style: { setProperty() {}, removeProperty() {} }, classList: { contains: () => false },
     matches: () => /** @type {boolean} */ (false), open: true, closed: false, close() { this.closed = true; this.open = false; }, dispatchEvent() { return true; },
     ownerDocument: { defaultView: win }, querySelectorAll: () => [{ contentWindow: frameWindow, scrollTop: 0, parentElement: null, closest: () => null }],
   });
@@ -94,7 +94,7 @@ test('a frame of another origin is skipped without an error', () => {
   assert.doesNotThrow(() => sheet.fire('load', { target: frame }));
 });
 
-// A touch that starts on a scroller scrolled down, and pulls on past its top, takes over the sheet there.
+// A touch that starts on a scroller scrolled down only scrolls it; the next, from its top, drags the sheet.
 const scrollerRig = () => {
   const { sheet } = rig(0);
   const scroller = { scrollTop: 300, parentElement: null, closest: () => null };
@@ -102,24 +102,20 @@ const scrollerRig = () => {
   return { sheet, scroller, touch };
 };
 
-test('a touch that starts mid-scroll drags the sheet once the scroller reaches its top', () => {
+test('a touch that starts mid-scroll never drags the sheet, past the top too; a new one from the top does', () => {
   const { sheet, scroller, touch } = scrollerRig();
   sheet.fire('touchstart', touch(100));
   sheet.fire('touchmove', touch(200));
-  assert.equal(sheet.style.transform, undefined);
   scroller.scrollTop = 0;
   sheet.fire('touchmove', touch(250));
   sheet.fire('touchmove', touch(750));
   sheet.fire('touchend', { ...touch(750), timeStamp: 50, type: 'touchend' });
-  assert.equal(sheet.closed, true);
-});
-
-test('a touch that starts mid-scroll and stays below the top leaves the sheet', () => {
-  const { sheet, touch } = scrollerRig();
+  assert.equal(sheet.style.transform, undefined);
+  assert.equal(sheet.closed, false);
   sheet.fire('touchstart', touch(100));
   sheet.fire('touchmove', touch(600));
   sheet.fire('touchend', { ...touch(600), timeStamp: 50, type: 'touchend' });
-  assert.equal(sheet.closed, false);
+  assert.equal(sheet.closed, true);
 });
 
 test('a drag on the sheet body starts while the board behind it is scrolled', () => {

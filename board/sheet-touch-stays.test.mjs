@@ -3,24 +3,12 @@
 // Real touch input over the DevTools protocol, in a real Chrome, on a board long enough to scroll.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromeInstalled } from '../shared/test-helpers.mjs';
-import { startChrome, openTab } from '../shared/chrome.mjs';
-import { tempDir } from '../shared/temp-dir.mjs';
+import { phoneChrome, settle, centreOf, drag } from './phone-page.mjs';
 
+const onPhonePage = phoneChrome();
 const pub = fileURLToPath(new URL('./public/', import.meta.url));
-
-// Navigates the tab and returns once the page's load event has fired.
-async function load(tab, url) {
-  const loaded = /** @type {Promise<void>} */ (new Promise((resolve) => { const off = tab.on((m) => { if (m.method === 'Page.loadEventFired') { off(); resolve(); } }); }));
-  await tab.cdp('Page.enable');
-  await tab.cdp('Page.navigate', { url });
-  await loaded;
-}
-// Returns once the page has painted three frames, so a scroll has been applied.
-const settle = (tab) => tab.cdp('Runtime.evaluate', { expression: 'new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r))))', awaitPromise: true });
 
 const FIXTURE = (text) => `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="${pub}style.css"><style>html { overflow: visible !important; } .sheet, .sheet * { overscroll-behavior: auto !important; }</style></head>
@@ -49,30 +37,7 @@ const CASES = [
 ];
 
 // Runs fn with a phone-sized tab showing the fixture with text.
-async function onPhone(text, fn) {
-  const file = path.join(tempDir('sheet-touch-'), 'page.html');
-  fs.writeFileSync(file, FIXTURE(text));
-  const chrome = await startChrome(tempDir('sheet-touch-chrome-'), ['--allow-file-access-from-files']);
-  const tab = await openTab(chrome.port);
-  try {
-    const ev = async (expression) => (await tab.cdp('Runtime.evaluate', { expression, returnByValue: true })).result.value;
-    await tab.cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 700, deviceScaleFactor: 1, mobile: true });
-    await tab.cdp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
-    await load(tab, `file://${file}`);
-    await fn({ tab, ev });
-  } finally { await tab.close(); await chrome.stop(); }
-}
-// The middle of an element, near its top for a tall one.
-const centreOf = async (ev, selector) => JSON.parse(await ev(`(() => { const r = document.querySelector('${selector}').getBoundingClientRect(); return JSON.stringify({ x: r.left + r.width / 2, y: r.top + Math.min(r.height / 2, 20) }); })()`));
-// One finger down at (x, y), moving by dy in steps, held still, and up. The events carry their own times, so a busy host
-// cannot space them unevenly, and the hold leaves Chrome no speed to coast on: coasting can run a scroll backwards.
-async function drag(tab, { x, y }, dy) {
-  const start = Date.now() / 1000;
-  const send = (type, ms, ...at) => tab.cdp('Input.dispatchTouchEvent', { type, timestamp: start + ms / 1000, touchPoints: at.map((point) => ({ x, y: point, id: 1 })) });
-  await send('touchStart', 0, y);
-  for (let i = 1; i <= 8; i++) await send('touchMove', i * 16, y + (dy * i) / 8);
-  await send('touchEnd', 8 * 16 + 100);
-}
+const onPhone = (text, fn) => onPhonePage(FIXTURE(text), fn);
 const BOARD_TOP = 'document.documentElement.scrollTop';
 
 // The harness's control: with no sheet open, the same drag scrolls the board, so the cases below that leave it still are real.

@@ -105,6 +105,8 @@
 .qs-round + .q { margin-top: 6px; }
 .qs-foot { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; border-top: 1px solid var(--line); background: var(--panel);
   padding: 10px 16px calc(max(10px, calc(env(safe-area-inset-bottom) - var(--app-bottom, 0px))) + var(--kb, 0px)); }
+/* On the keyboard there is no safe area to clear. */
+.resized .qs-foot { padding-bottom: 10px; }
 .qs-foot #qstatus { min-width: 0; }
 .qs-foot button { min-height: 40px; padding: 0 18px; }
 @media (max-width: 699px) {

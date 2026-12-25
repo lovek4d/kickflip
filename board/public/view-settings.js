@@ -119,7 +119,7 @@
 
   create: (root, siteRoot, ctx) => BoardView.page(root, siteRoot, (B) => {
     const { $, site } = B;
-    const { esc, restartNotice } = BoardUI;
+    const { esc, restartNotice, onBackdrop, outsideBox } = BoardUI;
     const modal = $('#boardSettingsModal');
     // Each part draws its saved answer, then the live one, and takes no change in between (settings-answers.js).
     const answers = globalThis.BoardAnswers.mount(B, { body:$('.settings-body'), reload: () => ctx.reload() });
@@ -137,10 +137,7 @@
     B.on(modal, 'cancel', (e) => { e.preventDefault(); close(); });
     B.on(modal, 'click', (e) => {
       if (e.target.closest?.('[data-settings-dismiss]')) close();
-      else if (BoardUI.onBackdrop(e, modal)) {
-        const rect = modal.getBoundingClientRect();
-        if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom) close();
-      }
+      else if (onBackdrop(e, modal) && outsideBox(e, modal)) close();
     });
     B.atUnmount(() => { unfitModal(); modal.close(); if (previous?.isConnected) previous.focus({ preventScroll: true }); });
     B.atUnmount(BoardUI.swipeToDismiss(modal));
@@ -299,6 +296,7 @@
     B.on($('#renameBoardForm'), 'submit', (e) => { e.preventDefault(); renameThisBoard(); });
     B.on($('#renameBoardOpen'), 'click', () => openRenamed(renamed));
     B.on($('#renameBoardCancel'), 'click', () => renameSheet.close());
+    B.atUnmount(globalThis.BoardDialogs.fitSheet(renameSheet)); // its own: inside the modal it would take that one's --kb
     B.atUnmount(BoardUI.swipeToDismiss(renameSheet));
     B.on(renameSheet, 'click', (e) => { if (BoardUI.onBackdrop(e, renameSheet) && !renaming) renameSheet.close(); });
     B.atUnmount(() => renameSheet.close());

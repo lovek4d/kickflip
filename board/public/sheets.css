@@ -1,8 +1,9 @@
 /* Every sheet and modal: the sheet itself at each width and how a stack of them reads, confirms, the waits, architecture
    review, join, hold and hub links sheets, board Settings and its controls, and the reader sheet. The board's stylesheets
    link in one order (docs/adr/2026-12-19-0545-the-boards-stylesheet-is-six-files-linked-in-one-order.md). */
-/* A phone sheet pads its content above the keyboard (--kb, dialogs.js fitSheet) and stays on the screen's bottom
-   edge while the keyboard covers the bar: iOS reports its height late, so moving the sheet up leaves a strip below. */
+/* A phone sheet stands on the bottom edge or above the bar. While the keyboard is up it is .resized (below): the part of
+   the screen in view. Where only a strip is covered, a hardware keyboard's bar, its content is padded above that (--kb).
+   dialogs.js fitSheet sets both. */
 .sheet { position: fixed; inset: auto 0 0 0; margin: 0 auto; width: 100%; max-width: 560px;
   max-height: calc(100dvh - env(safe-area-inset-top) - 12px); overflow-y: auto; overscroll-behavior: contain;
   padding: 0 0 var(--kb, 0px); border: 1px solid var(--line); border-bottom: 0; border-radius: 16px 16px 0 0; background: var(--panel); color: var(--text);
@@ -217,6 +218,19 @@ button.waits-open:hover .waits-title { text-decoration: underline; }
 @media (max-width: 899px) {
   .sheet.reader-sheet[data-over], .settings-modal[data-over] {
     height: calc(var(--standard-height) - var(--below, 0) * var(--peek)); max-height: calc(var(--standard-height) - var(--below, 0) * var(--peek)); }
+  /* While the keyboard is up (dialogs.js fitSheet) a sheet stands on the keyboard and is at most the part of the screen
+     in view, less the usual gap at its top, wherever the phone slides that view: a full height sheet takes all of it, a
+     short one keeps its own height (docs/adr/2026-12-25-1047-a-sheet-fits-above-the-keyboard-and-only-a-pull-from-its-top-closes-it.md). */
+  :is(.sheet.keyboard-sheet, .settings-modal).resized { --view-room: calc(var(--view-height, 100dvh) - max(12px, env(safe-area-inset-top)));
+    --standard-height: var(--view-room); --sheet-limit: calc(var(--view-room) - var(--below, 0) * var(--peek));
+    bottom: calc(100% - var(--view-top, 0px) - var(--view-height, 100dvh)); }
+  .sheet.keyboard-sheet.resized { max-height: var(--sheet-limit); }
+  /* A plain sheet's header stays in view over its scrolling form. */
+  .sheet.resized form:has(> .sheet-head) { padding-top: 0; }
+  .sheet.resized form > .sheet-head { position: sticky; top: 0; z-index: 2; padding-top: 10px; background: var(--panel); }
+  /* iOS reports the keyboard going late: until then the settings modal's shadow, as its shape again right under it,
+     covers the page below, as .keyboard-sheet::after does for the others. */
+  .settings-modal.resized { box-shadow: 0 calc(var(--sheet-limit) - 16px) 0 var(--panel), 0 -8px 30px rgba(0,0,0,.18); }
 }
 @media (prefers-reduced-motion: reduce) {
   .sheet, .settings-modal { transition: none; }

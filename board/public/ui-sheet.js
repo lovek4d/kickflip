@@ -303,10 +303,16 @@
   const swipeVerdict = (dy, height, ms) => (dy > height * SWIPE.share || (dy > SWIPE.minFlick && dy / Math.max(ms, 1) > SWIPE.flick) ? 'dismiss' : 'back');
   // A finger on one of these never drags the sheet: a text box, or a popup drawn over the sheet, which scrolls itself.
   const SWIPE_NEVER = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), .popup';
-  // A drag may start on the sheet's header, or anywhere once every scroller between the finger and the sheet is at its top.
+  const SHEET_HEAD = '.sheet-head, .reader-head';
+  // Whether a touch that starts on target may drag the sheet: on the sheet's header always, anywhere else only with
+  // every scroller between the finger and the sheet at its top and the sheet's own top in view. A touch that starts
+  // lower down only scrolls, however far it pulls
+  // (docs/adr/2026-12-25-1047-a-sheet-fits-above-the-keyboard-and-only-a-pull-from-its-top-closes-it.md).
   const swipeMayStart = (target, sheet) => {
-    if (target.closest('.sheet-head')) return true;
+    if (target.closest(SHEET_HEAD)) return true;
     if (target.closest(SWIPE_NEVER)) return false;
+    // An iPhone slides the view down the page to show a tapped field, which can take the sheet's top off the screen.
+    if (sheet.getBoundingClientRect().top < globalThis.visualViewport.offsetTop) return false;
     // A finger in a same-origin frame walks up the frame's page, then on from the frame element in the sheet.
     for (let el = target; el && el !== sheet.parentElement; el = el.parentElement || el.ownerDocument?.defaultView?.frameElement) if (el.scrollTop > 0) return false;
     // The board behind the sheet scrolls on its own: only a frame's page, a document other than the sheet's, counts.
@@ -343,27 +349,22 @@
     };
     const clear = () => { sheet.style.transition = ''; sheet.style.transform = ''; sheet.style.removeProperty('--swipe'); };
     const start = (e) => {
-      // A touch on a scroller scrolled down waits (held) and starts dragging where the scroller reaches its top.
-      const mayStart = e.touches.length === 1 && swipeMayStart(e.target, sheet);
-      const held = e.touches.length === 1 && !mayStart && !e.target.closest(SWIPE_NEVER);
-      from = mayStart || held ? { x: e.touches[0].screenX, y: e.touches[0].screenY, at: e.timeStamp, held } : null;
-      dragging = false;
       last = e.touches.length === 1 ? { x: e.touches[0].screenX, y: e.touches[0].screenY } : null;
+      from = last && swipeMayStart(e.target, sheet) ? { y: last.y, at: e.timeStamp } : null;
+      dragging = false;
     };
     const move = (e) => {
       // On a modal sheet a one-finger move that nothing in the sheet can scroll is cancelled, so it never reaches the
       // board behind: an iPhone with its keyboard up scrolls the page whatever the html lock says
       // (docs/adr/2026-12-19-2230-the-board-stays-still-behind-an-open-sheet-at-every-width.md).
+      // A pull down on the header is the drag's too, though the form it sticks to the top of has room to scroll.
       if (e.touches.length === 1 && last && sheet.matches(':modal')) {
         const [dx, dyMove] = [e.touches[0].screenX - last.x, e.touches[0].screenY - last.y];
-        if (!scrollsWith(e.target, sheet, dx, dyMove)) e.preventDefault();
+        const drags = from && dyMove > Math.abs(dx) && e.target.closest(SHEET_HEAD);
+        if (drags || !scrollsWith(e.target, sheet, dx, dyMove)) e.preventDefault();
       }
       if (e.touches.length === 1) last = { x: e.touches[0].screenX, y: e.touches[0].screenY };
       if (!from) return;
-      if (from.held) {
-        if (!swipeMayStart(e.target, sheet)) return;
-        from = { x: e.touches[0].screenX, y: e.touches[0].screenY, at: e.timeStamp, held: false };
-      }
       dy = e.touches[0].screenY - from.y; // screenY: a frame moves with the sheet, so its clientY would not hold still
       if (!dragging && dy < SWIPE.slop) {
         if (dy < -SWIPE.slop) from = null;

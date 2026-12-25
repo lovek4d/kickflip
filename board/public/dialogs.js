@@ -4,27 +4,50 @@
 // the front window's active one. hold is their second mode, for an action a tap must not set off. Load before any page
 // script that asks.
 (function () {
-  // docs/adr/2026-11-22-2330-a-sheets-height-follows-rotation-from-css.md
-  // A sheet's height is CSS's 100dvh, which follows rotation and ignores the keyboard. iOS keeps fixed elements on
-  // the layout viewport, so --kb, the part of it covered by the keyboard, lifts the sheet's content above it.
+  // A cover this tall is a keyboard; a hardware keyboard's bar of shortcuts is shorter.
+  const KEYBOARD = 100;
+  // Scrolls the text box being typed in, if it is in sheet, to between the header and the row of buttons that stick to
+  // the top and the foot of its scroller.
+  function revealField(sheet) {
+    const field = document.activeElement;
+    if (!field?.matches('textarea, input') || !sheet.contains(field)) return;
+    let scroller = field.parentElement;
+    while (scroller !== sheet && !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+    const box = scroller.getBoundingClientRect();
+    const top = (scroller.querySelector('.sheet-head')?.getBoundingClientRect().bottom ?? box.top) + 8;
+    const bottom = (scroller.querySelector('.sheet-actions')?.getBoundingClientRect().top ?? box.bottom) - 8;
+    const at = field.getBoundingClientRect();
+    if (at.top < top) scroller.scrollTop -= top - at.top;
+    else if (at.bottom > bottom) scroller.scrollTop += Math.min(at.bottom - bottom, at.top - top);
+  }
+  // docs/adr/2026-12-25-1047-a-sheet-fits-above-the-keyboard-and-only-a-pull-from-its-top-closes-it.md
+  // A sheet's height is CSS's 100dvh, which follows rotation and ignores the keyboard. iOS keeps fixed elements on the
+  // layout viewport and slides the view over it, so below 900px, while a keyboard is up, the sheet is .resized: it fills
+  // the part in view, --view-top and --view-height, and follows it (sheets.css). Otherwise --kb, the part of the layout
+  // viewport covered, lifts the sheet's content above it. A pinch zoom also shrinks the view, and is no keyboard.
   function fitSheet(sheet) {
     const vv = window.visualViewport;
+    let height = 0; // the view's height as last fitted
     const fit = () => {
-      const kb = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+      // innerHeight can read short while iOS slides the view.
+      const covered = Math.max(window.innerHeight, document.documentElement.clientHeight) - vv.height;
+      const resized = covered > KEYBOARD && vv.scale < 1.05 && !window.matchMedia('(min-width: 900px)').matches;
+      const kb = resized ? 0 : Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
       sheet.style.setProperty('--kb', kb + 'px');
-      sheet.classList.toggle('kb', kb > 0);
+      sheet.style.setProperty('--view-top', vv.offsetTop + 'px');
+      sheet.style.setProperty('--view-height', vv.height + 'px');
+      sheet.classList.toggle('kb', resized || kb > 0);
+      sheet.classList.toggle('resized', resized);
+      if (resized && vv.height !== height) revealField(sheet);
+      height = vv.height;
     };
+    const focused = () => { if (sheet.classList.contains('resized')) revealField(sheet); };
     sheet.classList.add('keyboard-sheet');
     fit();
-    vv.addEventListener('resize', fit);
-    vv.addEventListener('scroll', fit);
     // A file picker closing returns focus to the window without a resize, so the sheet is measured again.
-    window.addEventListener('focus', fit);
-    return () => {
-      vv.removeEventListener('resize', fit);
-      vv.removeEventListener('scroll', fit);
-      window.removeEventListener('focus', fit);
-    };
+    const on = [[vv, 'resize', fit], [vv, 'scroll', fit], [window, 'focus', fit], [sheet, 'focusin', focused]];
+    for (const [target, type, fn] of on) target.addEventListener(type, fn);
+    return () => { for (const [target, type, fn] of on) target.removeEventListener(type, fn); };
   }
   // Focuses a sheet's field without the page scrolling, then scrolls the field into view once the keyboard is up: on the
   // viewport's next resize, or after 400ms when the keyboard was already up and no resize comes. Once. Returns the cancel,

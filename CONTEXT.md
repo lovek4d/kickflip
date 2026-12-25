@@ -47,7 +47,7 @@ The sidebar showing each linked row's key after s is pressed twice outside a tex
 _Avoid_: shortcuts, hotkeys, jump mode
 
 **Sheet**:
-One panel of content opened over the board: New task, questions, settings, a card's notes, a run's notes, a script's log, a prototype, a visual. On a phone it rises from the bottom over the board; it closes by its ✕, a swipe down or Escape.
+One panel of content opened over the board: New task, questions, settings, a card's notes, a run's notes, a script's log, a prototype, a visual. On a phone it rises from the bottom over the board, and while the keyboard is up it is the part of the screen in view; it closes by its ✕, Escape, or a swipe down that starts on its head or with the sheet scrolled to its top ([a sheet fits above the keyboard, and only a pull from its top closes it](docs/adr/2026-12-25-1047-a-sheet-fits-above-the-keyboard-and-only-a-pull-from-its-top-closes-it.md)).
 _Avoid_: drawer, modal (for these)
 
 **Pane**:

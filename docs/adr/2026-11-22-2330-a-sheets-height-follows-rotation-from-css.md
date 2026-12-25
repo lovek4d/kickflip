@@ -1,5 +1,7 @@
 # A sheet's height follows rotation from CSS; the pin and its timer go
 
+Amended by [a sheet fits above the keyboard, and only a pull from its top closes it](2026-12-25-1047-a-sheet-fits-above-the-keyboard-and-only-a-pull-from-its-top-closes-it.md): while a phone's keyboard is up, the sheet takes the height of the view.
+
 A phone sheet's height was measured by `dialogs.js` `fitSheet`: `--sheet-full`, the tallest the viewport had been
 while the sheet was open (the visual viewport's height plus the keyboard), and `--vh`. It only grew, and only a change
 of the window's width reset it. While the phone turns, iOS briefly reports a wrong viewport; the sheet locked onto
