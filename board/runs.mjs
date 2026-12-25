@@ -535,9 +535,9 @@ async function rerunBuild(site, key, io, pass) {
 // docs/adr/2026-12-05-1517-one-launches-due-list-feeds-the-launch-passes-and-the-hold-line.md
 // The board's launch passes on built, the built board's items, over due, its launches due (domain.mjs launchesDue on
 // launchState): lands and checks (land-pass.mjs launchLanders), which no hold keeps but the ones
-// that need an agent, and, while no hold stands, each run of passes below. Each pass takes its bumped cards' launches first and stops at the first launch
-// a hold keeps, marking the pass held so the minute check runs the passes again once it lifts; a hold that keeps
-// bumped cards' launches too (a pause, not a busy host) ends the tick. → {held, refused}
+// that need an agent, and, while no hold stands, each run of passes below. Each takes its bumped cards' launches first and
+// stops at the first a hold keeps, marking the pass held so the minute check runs again; one on bumped cards'
+// launches too (a pause) ends the tick, as does the server's stop. → {held, refused}
 export async function tick(site, built, io, due) {
   io = ioOf(io);
   const pass = { held: false, refused: false };
@@ -547,7 +547,7 @@ export async function tick(site, built, io, due) {
   await launchLanders(site, built, stopped, io, pass);
   const of = (run) => due.filter((d) => d.run === run);
   // Each launch of run in turn, until one is held.
-  const each = (run, launch) => async () => { for (const d of of(run)) { if (await heldNow(site, pass, d)) return; await launch(d); } };
+  const each = (run, launch) => async () => { for (const d of of(run)) { if (io.stopping?.() || await heldNow(site, pass, d)) return; await launch(d); } };
   const passes = [
     () => launchQueuedPlanners(site, of('planner'), io, pass),
     () => launchBriefs(site, of('brief'), io, pass),
@@ -559,7 +559,7 @@ export async function tick(site, built, io, due) {
     each('unlaunched', (d) => { io.stale(); return leaveDue(d.key, io, pass, () => launchUnlaunched(site, d, io, pass)); }),
   ];
   for (const run of passes) {
-    if (await heldNow(site, pass, { kind: 'claude', bumped: true, planner: false })) break;
+    if (io.stopping?.() || await heldNow(site, pass, { kind: 'claude', bumped: true, planner: false })) break;
     await run();
   }
   return pass;

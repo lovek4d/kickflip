@@ -300,6 +300,8 @@ import { reviewerRoutes, reviewersView } from './reviewer-routes.mjs';
 import { linearRoutes } from './linear-routes.mjs';
 import { claudeLoginRoutes, loginView, reauth } from './claude-reauth.mjs';
 import { httpProbe, portHolder, runsSite, tcpProbe } from './port-probes.mjs';
+import { STOP_CAP, STOP_WITHIN, gone, groupExit, stopServer } from './site-stop.mjs';
+import { forwarder } from './forward.mjs';
 import { createAnswering } from './answering.mjs';
 import { askedStop, auditStart, auditStop, auditUpdate, crashed } from './hub-runs.mjs';
 import { audit, boardAudit } from '../shared/audit.mjs';
@@ -343,8 +345,7 @@ function hubCommit() {
   return execFileSync('git', ['-C', cloneRoot(), 'rev-parse', '--short', 'HEAD'], { encoding: 'utf8' }).trim();
 }
 
-// The grace a site the hub stops gets between SIGTERM and SIGKILL, and the restart backoff: 1 s, doubling to 60 s.
-const KILL_AFTER = 5000;
+// The restart backoff: 1 s, doubling to 60 s.
 const restartBackoff = (n) => Math.min(60_000, 1000 * 2 ** Math.min(n, 6));
 
 // Starts the hub on ~/.claude/kickflip of os.homedir(), listening on 127.0.0.1:port (0 picks a free one), and resolves
@@ -362,14 +363,14 @@ const restartBackoff = (n) => Math.min(60_000, 1000 * 2 ** Math.min(n, 6));
 //   log(...parts): each line the hub logs, stamped on stdout by default;
 //   ticks: false runs neither of its clocks (shared/polls.mjs CLOCKS), so no reconcile, tick, hung check, new-code
 //   check or nightly suite of its own, and no poll it wasn't asked for: the caller runs each pass;
-//   killAfter: how long close() gives each site it stops to exit on SIGTERM before it sends SIGKILL;
+//   killAfter: how long a site it stops has to exit (site-stop.mjs stopServer);
 //   backoff(n) → the ms a server waits before its next start after its nth exit or failed start in a row;
 //   exit(code) ends the process once the hub has stopped (shutdown()).
 // → {port, reconcile(), hung(), tick(), poll(options), settled(), close(), shutdown(why)}: reconcile, hung, tick and
 // poll run one pass and resolve when it is done; settled() resolves once every pass started so far, by a call, a timer or a
 // request, is done; close() stops every site and the server; shutdown(why) writes why to the hub's audit and runs
 // close(), at most STOP_WITHIN, then exit(0), as the hub does on SIGTERM and to restart itself.
-export async function startHub({ port: askedPort = 0, now: clock = Date.now, codeRestarts = process.env.KICKFLIP_CODE_RESTARTS !== 'off', log = stampedLog, probe = tcpProbe, answers = httpProbe, readMachine = readMac, gate = hubGate, signedIn = (req) => ownerSignedIn(req), identify = clientIdentity(), awake = caffeinate({ log }), ticks = true, killAfter = KILL_AFTER, backoff = restartBackoff, exit = (code) => process.exit(code) } = {}) {
+export async function startHub({ port: askedPort = 0, now: clock = Date.now, codeRestarts = process.env.KICKFLIP_CODE_RESTARTS !== 'off', log = stampedLog, probe = tcpProbe, answers = httpProbe, readMachine = readMac, gate = hubGate, signedIn = (req) => ownerSignedIn(req), identify = clientIdentity(), awake = caffeinate({ log }), ticks = true, killAfter = STOP_CAP, backoff = restartBackoff, exit = (code) => process.exit(code) } = {}) {
   const HOME = path.join(os.homedir(), '.claude', 'kickflip');
   const MANIFEST = path.join(HOME, 'manifest.json');
   const LOGS = path.join(HOME, 'logs');
@@ -416,10 +417,9 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
   // pid the server's last, and restart {why, crashed} from a stop the hub will start it again after until that start
   // writes it to the board's audit
   const procs = new Map();
-  // Every child spawned and not yet exited, including one whose route has left procs.
-  const children = new Set();
+  // Every child spawned and not yet exited, including one whose route has left procs → its stop: one however often asked.
+  const children = new Map();
   let shuttingDown = false;
-  const STOP_WITHIN = 6000;
   const keyOf = (s) => JSON.stringify([s.cmd, s.cwd || s.dir, s.port, s.env || {}, s.restart_at || 0]);
   const runs = (s) => Array.isArray(s?.cmd) && s.cmd.length > 0 && Boolean(s.port);
   // How a site is served: 'cmd', a server the hub runs; 'port', one it only forwards to; 'files', its dir served by the hub.
@@ -429,19 +429,10 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
 
   function pidFile(route) { return path.join(RUN, route + '.pid'); }
 
-  // Resolves once the process group pgid has no member and port answers nothing: a server's group outlives its leader
-  // while a child still holds the port. A group still there after KILL_AFTER is sent SIGKILL; after twice that the wait
-  // ends and the start's port check names whoever still holds the port.
-  async function groupExit(pgid, port) {
-    const alive = () => { try { process.kill(-pgid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
-    const start = Date.now();
-    let killed = false;
-    while (alive() || await probe(port)) {
-      const waited = Date.now() - start;
-      if (waited >= 2 * KILL_AFTER) return;
-      if (waited >= KILL_AFTER && !killed) { killed = true; try { process.kill(-pgid, 'SIGKILL'); } catch {} }
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    }
+  // Stops a server of route this hub has no child for, and resolves once its group and port are free.
+  async function stopLeft(pid, route, site) {
+    await stopServer({ pid, exited: gone(pid), route, site, log, cap: killAfter, now: clock });
+    await groupExit(pid, site.port, probe);
   }
 
   async function killStale(route, site) {
@@ -451,10 +442,10 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     try {
       const pid = Number(fs.readFileSync(pidFile(route), 'utf8'));
       const cmdline = pid ? execFileSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8' }).trim() : '';
-      if (cmdline && runsSite(cmdline, site)) { process.kill(-pid, 'SIGTERM'); log(`stopped stale ${route} (pgid ${pid})`); stale = pid; }
+      if (cmdline && runsSite(cmdline, site)) { log(`stopped stale ${route} (pgid ${pid})`); stale = pid; }
     } catch {}
     try { fs.unlinkSync(pidFile(route)); } catch {}
-    if (stale) await groupExit(stale, site.port);
+    if (stale) await stopLeft(stale, route, site);
   }
 
   // docs/adr/2026-11-14-0730-a-board-server-holds-its-port-before-it-launches-anything.md
@@ -467,13 +458,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     const holder = portHolder(site.port);
     if (holder && runsSite(holder.command, site)) {
       log(`stopped stray ${route} on port ${site.port} (pid ${holder.pid})`);
-      try { process.kill(holder.pid, 'SIGTERM'); } catch {}
-      const deadline = Date.now() + KILL_AFTER;
-      while (await probe(site.port)) {
-        if (Date.now() >= deadline) { try { process.kill(holder.pid, 'SIGKILL'); } catch {} }
-        if (Date.now() >= deadline + KILL_AFTER) break;
-        await new Promise((resolve) => setTimeout(resolve, 100));
-      }
+      await stopLeft(holder.pid, route, site);
       if (!(await probe(site.port))) return true;
     }
     const p = procs.get(route) || { restarts: 0 };
@@ -509,7 +494,9 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     Object.assign(p, { child, key: keyOf(site), state: 'starting', since: clock(), exitCode: null, up: false });
     procs.set(route, p);
     log(`started ${route} pid ${child.pid}`);
-    if (child.pid) children.add(child);
+    const exited = new Promise((resolve) => child.once('exit', resolve));
+    let stopping = null;
+    if (child.pid) children.set(child, () => (stopping ??= track(stopServer({ pid: child.pid, exited, route, site, log, cap: killAfter, now: clock }))));
     auditRestart(route, site, p, child.pid);
     const ended = (code, sig) => {
       children.delete(child);
@@ -523,7 +510,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       log(`${route} exited (${code ?? sig})`);
       // A new server starts once the old one's group is gone and its port free (a start earlier would lose the port).
       // The reconcile rides the 15 s clock; a child's exit has it start the server again once that and its backoff are over; a stop the hub chose has no backoff.
-      p.draining = groupExit(child.pid, site.port).then(() => {
+      p.draining = groupExit(child.pid, site.port, probe).then(() => {
         p.draining = null;
         if (ticks && !shuttingDown) setTimeout(reconcileLogged, Math.max(0, p.nextStart - clock())).unref(); // poll: none, one reconcile per exit
       });
@@ -538,12 +525,8 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     const p = procs.get(route);
     if (!p || !p.child) { procs.delete(route); return; }
     p.stopping = true;
-    const c = p.child;
-    signal(c, 'SIGTERM');
-    setTimeout(() => { if (children.has(c)) signal(c, 'SIGKILL'); }, KILL_AFTER).unref();
+    children.get(p.child)?.();
   }
-
-  const signal = (child, sig) => { try { process.kill(-child.pid, sig); } catch {} };
 
   // A board server's start after a restart writes it to the board's audit: why, and the pids before and after. A crash
   // is written once per change (shared/audit.mjs once), so a crash loop is one line.
@@ -619,7 +602,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       if (!runs(site)) continue;
       if (first) await killStale(route, site);
       const p = procs.get(route);
-      if (p && p.child && p.key !== keyOf(site)) {
+      if (p?.child && !p.stopping && p.key !== keyOf(site)) {
         log(`${route} entry changed; restarting it`);
         stop(route);
         p.restarts = 0;
@@ -922,8 +905,8 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     ]));
   }
 
-  // Sites run detached, so the hub must not exit while one it started still runs: close() stops each, kills one that
-  // ignores SIGTERM for killAfter, stops the try runs, waits out the passes in flight, and closes the server.
+  // Sites run detached, so the hub must not exit while one it started still runs: close() stops each (stopServer), stops
+  // the try runs, waits out the passes in flight, and closes the server.
   let closing = null;
   function close() {
     closing ||= (async () => {
@@ -933,12 +916,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       // Before the restart's turn is let go, so the run leaves the line and doesn't start under a stopping hub.
       suite.stop();
       for (const p of procs.values()) if (p.child) p.stopping = true;
-      const exits = [...children].map((c) => new Promise((resolve) => {
-        if (c.exitCode !== null || c.signalCode !== null) { resolve(); return; }
-        const kill = setTimeout(() => { log(`pid ${c.pid} ignored SIGTERM; killing it`); signal(c, 'SIGKILL'); }, killAfter);
-        c.once('exit', () => { clearTimeout(kill); resolve(); });
-        signal(c, 'SIGTERM');
-      }));
+      const exits = [...children.values()].map((end) => end());
       const leaveLine = selfRestart.close();
       await Promise.allSettled([stopTries(), ...exits]);
       await leaveLine();
@@ -951,7 +929,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     return closing;
   }
 
-  // Stops the hub through close(), waiting at most STOP_WITHIN, past a site's KILL_AFTER, then exits. The first call
+  // Stops the hub through close(), waiting at most STOP_WITHIN, then exits. The first call
   // writes why to the hub's audit (hub-runs.mjs auditStop).
   let stopped = null;
   function shutdown(why) {
@@ -1787,24 +1765,19 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     const { cookie, ...others } = req.headers;
     const kept = isBoardSite(site) ? cookie : withoutOwnerCookie(cookie);
     const headers = { ...others, ...(kept ? { cookie: kept } : {}), 'x-forwarded-prefix': prefix, 'x-forwarded-host': req.headers['x-forwarded-host'] || req.headers.host, 'x-forwarded-proto': req.headers['x-forwarded-proto'] || 'https' };
-    const up = http.request({ host: '127.0.0.1', port: site.port, method: req.method, path: rest, headers }, (r) => {
-      // A board page tells the board's own failure from the hub's being down by this (board/public/ui.js downOf).
-      const h = { ...r.headers, 'x-kickflip-hub': '1' };
-      if (vary) h.vary = [h.vary, 'sec-fetch-dest'].filter(Boolean).join(', ');
-      if (typeof h.location === 'string' && h.location.startsWith('/') && !h.location.startsWith('//') && !h.location.startsWith(prefix + '/') && h.location !== prefix) h.location = prefix + h.location;
-      res.writeHead(r.statusCode, h);
-      r.pipe(res);
-      // pipe() never ends res when the site dies mid-response, so a board's /api/stream would hang open on the page.
-      r.on('close', () => { if (!r.complete) res.destroy(); });
-    });
-    // A page that leaves a long-lived response, such as a board's /api/stream, would otherwise keep the site's end open.
-    res.on('close', () => { if (!res.writableFinished) up.destroy(); });
-    up.on('error', () => {
-      if (res.headersSent) { res.destroy(); return; }
-      sendDown(res, route, site);
-    });
-    req.pipe(up);
+    // It rejects only when the request itself breaks off.
+    forward(req, res, { route, site, rest, headers, vary }).catch(() => res.destroy());
   }
+  const forward = forwarder({
+    down: sendDown,
+    async up(route) {
+      if (shuttingDown) return undefined;
+      const site = routeRecord(loadManifest().sites, route);
+      const p = procs.get(route);
+      const restarting = p && (p.stopping || p.state === 'stopped' || (p.child && p.state === 'starting' && !(await probe(site.port))));
+      return restarting ? null : site;
+    },
+  });
 
   // WebSockets and other upgrades: pipe the raw sockets through.
   server.on('upgrade', async (req, socket, head) => {

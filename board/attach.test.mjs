@@ -25,10 +25,11 @@ function attachPage() {
   }
   const uploads = [];
   class XMLHttpRequest {
-    constructor() { this.upload = {}; }
+    constructor() { this.upload = {}; this.headers = {}; }
     open(method, url) { this.url = url; }
     setRequestHeader() {}
     send(file) { uploads.push({ url: this.url, file, xhr: this }); }
+    getResponseHeader(name) { return this.headers[name] ?? null; }
     abort() {}
   }
   const win = {
@@ -99,6 +100,23 @@ test('a dropped file uploads to its site like a picked one and shows its chip un
   Object.assign(up, { status: 200, responseText: JSON.stringify({ name: 'shot.png', url: 'uploads/1-shot.png' }) });
   up.onload();
   assert.deepEqual(JSON.parse(JSON.stringify(p.win.BoardAttach.files('ask', '/board-a'))), [{ name: 'shot.png', url: 'uploads/1-shot.png' }]);
+});
+
+// docs/adr/2026-12-25-1100-a-stopping-board-takes-no-new-work-and-has-15-seconds-to-finish.md
+test('an upload a restarting board turned away stays uploading and goes again, unless its file was removed', () => {
+  const p = attachPage();
+  const waits = [];
+  p.win.setTimeout = (fn) => waits.push(fn);
+  p.fire(p.box, 'drop', p.drag(['Files'], [p.file('shot.png', 'image/png')]));
+  const turnAway = () => { const up = p.uploads.at(-1).xhr; Object.assign(up, { status: 503, responseText: 'restarting', headers: { 'x-kickflip-restarting': '1' } }); up.onload(); };
+  turnAway();
+  assert.deepEqual([p.win.BoardAttach.busy('ask', '/board-a'), p.uploads.length], [true, 1]);
+  waits.shift()();
+  assert.deepEqual(p.uploads.map((u) => u.file.name), ['shot.png', 'shot.png']);
+  turnAway();
+  p.win.BoardAttach.clear('ask', '/board-a');
+  waits.shift()();
+  assert.equal(p.uploads.length, 2);
 });
 
 test('pasting an image into a text box attaches it in place of pasting, and a paste with no files pastes as usual', () => {

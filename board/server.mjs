@@ -317,6 +317,7 @@
 //   POST /_claude/changed        {file}: a store write in another process wrote file, under data/ or the item files'
 //                                folder; signals a change (files.mjs wrote). → 204
 //   GET  /_claude/health
+//   GET  /_claude/running        {running: [name]}, what a stop waits for (server-work.mjs)
 //   GET  /api/rebuilds           the board build's rolling summary: count, per minute, p50/p95 ms, top causes and requests
 // Every non-GET/HEAD request passes ../starter/cross-site.mjs before routing (403 plain text).
 // Routes that parse JSON require application/json; /api/upload keeps the file's content type.
@@ -334,7 +335,7 @@ import { agentCaller, signedIn as ownerSignedIn } from '../shared/owner-sign-in.
 import { refuse } from '../hub/front-door.mjs';
 import { readSync, writeSync, stamp, patchSince, firstBoard, syncAnswer } from './sync.mjs';
 import { createSharedBuild, notedBuild, watcherStamp, wholeBuild } from './shared-build.mjs';
-import { boardPass } from './board-pass.mjs';
+import { serverWork } from './server-work.mjs';
 import { sureRead } from '../shared/sure-read.mjs';
 import http from 'node:http';
 import fs from 'node:fs/promises';
@@ -430,9 +431,8 @@ const COPY_TAPS = ['card-build', 'card-merge', SCRIPT_EVENTS.run];
 // - changed(file) signals a write to file (a path, relative to site or absolute), or with no file a change it can't
 //   name, as a store write in this process does.
 // - minute() runs the minute's checks, which the script runs every 60 s.
-// - settled() resolves once every pass a change, a minute or a request started has finished, the passes those
-//   started included.
-// - close() waits for settled(), then stops listening and drops every connection, the page streams included.
+// - settled() resolves once every pass a change, a minute or a request started has finished, and those they started.
+// - close() takes and starts no new work (server-work.mjs), waits for what is under way, then drops every connection.
 // triageNightly turns on the overnight triage (overnight-triage.mjs checkTriage): the script entry turns it on outside
 // node --test, a test opts in, so no test's board files a triage task when its clock is in the night
 // ([A test board runs no overnight triage unless it opts in](../docs/adr/2026-12-17-0430-a-test-board-runs-no-overnight-triage-unless-it-opts-in.md)).
@@ -445,26 +445,18 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   const roots = [path.join(template, 'public'), path.join(template, '..', 'starter', 'public'), path.join(template, '..', 'shared'), siteRoot];
   const data = path.join(here, 'data');
   const replies = path.join(data, 'replies');
-  // Each pass the server starts and doesn't await where it starts it (settled()).
-  const running = new Set();
-  function track(work) {
-    const done = Promise.resolve(work).then(() => {}, () => {}).finally(() => running.delete(done));
-    running.add(done);
-    return work;
-  }
+  const work = serverWork();
+  const { track, settled, pass, stopping } = work;
   // docs/adr/2026-11-05-0913-the-hub-and-each-board-keep-an-audit-log-of-the-calls-their-code-makes.md: each call this
   // server makes on its own, {call, key?, result, reason, inputs}, goes in the board's audit log, or, naming a card, on
   // its thread as a record (docs/adr/2026-12-07-1758-a-call-that-names-a-task-is-a-record-on-its-thread.md). Records
-  // are written one after another, in the order they were made, so each reads the one before it; settled() waits for them.
+  // are written one after another, in the order they were made, so each reads the one before it.
   let recorded = Promise.resolve();
   const logCall = ({ key, ...entry }) => {
     if (!key) return audit(boardAudit(here), entry);
     recorded = recorded.then(() => appendRecord(here, key, entry)).catch((err) => console.error(`Record of ${entry.call} on ${key} failed:`, err.message));
-    track(recorded);
+    track(recorded, { name: 'audit records' });
   };
-  async function settled() {
-    while (running.size) await Promise.all(running);
-  }
   const types = {
     '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
     '.mjs': 'text/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml',
@@ -552,7 +544,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   let afterChain = Promise.resolve();
   function afterSend(work) {
     afterChain = afterChain.then(work).catch((err) => console.error('Send follow-up failed:', err.message));
-    track(afterChain);
+    track(afterChain, { name: "a Send's follow-ups" });
   }
   async function recordAnswers(sent) {
     const answers = await unrecorded(here, sent);
@@ -664,7 +656,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // docs/adr/2026-11-04-2130-a-prototype-request-waits-for-its-prototype.md
   // Raises each prototype request left waiting PROTOTYPE_WAIT with no prototype agent running to the session, once per
   // request: the event log says which went out.
-  const checkPrototypeWaits = boardPass('Prototype check', async () => {
+  const checkPrototypeWaits = pass('Prototype check', async () => {
     const log = await readEvents(here);
     for (const wait of overduePrototypes(await wholeBoard(), log, now().getTime())) await appendEvent('prototype-overdue', wait);
   });
@@ -832,7 +824,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     const at = performance.now();
     if (!changeTimer) {
       changeFirst = at;
-      track(new Promise((resolve) => { changeSent = resolve; }));
+      track(new Promise((resolve) => { changeSent = resolve; }), { read: true });
     }
     clearTimeout(changeTimer);
     // The passes are the board's own work, whoever's write signalled them.
@@ -856,7 +848,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   const ready = new Promise((resolve) => { started = resolve; });
   // docs/adr/2026-12-07-2300-each-thread-line-names-who-acted.md: a request from the owner's signed-in device acts as
   // the owner, every other as the board (an agent's MCP call as its own actor, answerMcpCall).
-  const server = http.createServer((req, res) => track(ready.then(() => asActor(signedIn(req) ? OWNER : BOARD, () => askedBy(`${req.method} ${req.url.split('?')[0]}`, () => answer(req, res))))));
+  const server = http.createServer((req, res) => work.request(req, res, (entry) => ready.then(() => asActor(signedIn(req) ? OWNER : BOARD, () => askedBy(entry.name, () => answer(req, res, entry))))));
   // docs/adr/2026-11-17-2330-a-pure-tap-plan-decides-what-an-owner-tap-does.md
   // Runs a tap's effects (tap-say.mjs). → the tap's event id, a Build's, or null.
   async function applyTap(effects, kind, body, sendId, ref) {
@@ -878,7 +870,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
       }
       else if (effect.do === 'merge') {
         const merge = await tapPRMerge(here, key, { anyway: effect.anyway, sendId });
-        track(merge());
+        track(merge(), { name: `the merge of ${key}` });
       }
       else if (effect.do === 'build') {
         const full = !pullOf((await sharedBoard()).items, { cap: cap(readUsageGate()) }).free;
@@ -900,7 +892,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // An MCP request for role's tools: 404 for no such role, 405 for anything but a POST (no server-sent stream), 202 for
   // notifications alone, else the answers as JSON.
   // run: the URL's run query, the agent the board launched (actor.mjs mcpActor); a malformed one is a 400.
-  async function answerMcpCall(req, res, role, run) {
+  async function answerMcpCall(req, res, role, run, entry) {
     if (!mcpRoles.includes(role)) return json(res, 404, { error: `no MCP tools for a ${role}` });
     if (req.method !== 'POST') { res.writeHead(405, { allow: 'POST', 'cache-control': 'no-store' }).end(); return; }
     let actor;
@@ -908,12 +900,14 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
       if (e instanceof BoardError) return json(res, 400, { error: e.message });
       throw e;
     }
-    const answered = await answerMcp({ site: here, route: boardAt(here)?.route ?? path.basename(here), role, actor }, await readBody(req, 1024 * 1024));
+    const body = await readBody(req, 1024 * 1024);
+    entry.name += [body].flat().map((m) => ` ${m?.params?.name ?? m?.method}`).join('');
+    const answered = await answerMcp({ site: here, route: boardAt(here)?.route ?? path.basename(here), role, actor }, body);
     if (!answered) { res.writeHead(202, { 'cache-control': 'no-store' }).end(); return; }
     return json(res, 200, answered);
   }
 
-  async function answer(req, res) {
+  async function answer(req, res, entry) {
     try {
       if (req.method !== 'GET' && req.method !== 'HEAD') dataVersion++;
       if (req.method !== 'GET' && req.method !== 'HEAD' && crossSite(req.headers)) {
@@ -934,7 +928,8 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
       if (p === '/_claude/health') return json(res, 200, { ok: true });
       if (p === '/api/rebuilds') return json(res, 200, rebuilds.summary());
       const mcp = MCP_PATH.exec(p);
-      if (mcp) return answerMcpCall(req, res, mcp[1], url.searchParams.get('run'));
+      if (mcp) return answerMcpCall(req, res, mcp[1], url.searchParams.get('run'), entry);
+      if (p === '/_claude/running') return json(res, 200, { running: work.names() });
       if (p === '/api/board') {
         const b = await answerBoard(req, String(url.searchParams.get('since') || ''));
         const etag = `W/"${b.version}"`;
@@ -992,6 +987,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
         // Room for a Send carrying every ready answer's note.
         const body = await readBody(req, 512 * 1024);
         const kind = String(body.kind || 'message').slice(0, 64);
+        entry.name += ` ${kind}`;
         delete body.kind;
         if (!owner && (ownerKind(kind, body) || body.skill !== undefined)) return refuse(req, res, 'signed-out');
         // A Start with no sign-in is dropped.
@@ -1324,14 +1320,14 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // docs/adr/2026-11-21-2300-a-schedule-files-a-quick-build-on-a-cadence.md: each minute the board's schedules that are
   // due fire (schedules.mjs fireSchedules), none while work is paused (a usage pause or Pause hub), so
   // the fires a pause held come as one when it lifts.
-  const checkSchedules = boardPass('Schedule check', async () => {
+  const checkSchedules = pass('Schedule check', async () => {
     if (readUsageGate().state === 'paused') return;
     const { lines } = await fireSchedules(here, (await wholeBoard()).items, now());
     for (const line of lines) logCall({ call: 'schedule', result: line });
   });
 
   // docs/adr/2026-11-02-1727-a-card-can-be-held-until-a-time.md
-  const checkPickUps = boardPass('Pick-up check', async () => {
+  const checkPickUps = pass('Pick-up check', async () => {
     const at = now().getTime();
     const due = (await wholeBoard()).items.flatMap((it) => (it.lane === 'done' ? [] : [it.ownerBlock?.until, it.blockedUntilAt])
       .filter((until) => until && Date.parse(until) <= at).map((until) => ({ key: it.key, until })));
@@ -1357,14 +1353,13 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // data. Near the line the pull's cap is halved (tasksInProgressCap). A grill or prototype asked for during a hold launches first. A check asked for while one runs runs again after it.
   // The slots this board could fill if every free one fell to it (build-turns.mjs boardCap).
   const cap = (gate) => boardCap({ home, site: here, gate });
-  let stopping = false;
   let heldByPause = false;
   // Whether the last tick left a launch due that was refused its claim or failed, whose next try no change of the
   // board's data signals: the minute's check runs it.
   let launchDue = false;
-  const checkAuto = boardPass('Auto check', runAuto);
+  const checkAuto = pass('Auto check', runAuto);
   async function runAuto() {
-    if (stopping || await copy()) return;
+    if (await copy()) return;
     // Before the board is read, so a gone planner's line lands now and the card's next brief launches in this pass.
     await runs.closeGone(here, runIo);
     for (const key of Object.keys(await loggedOutCards(await liveFiles(here, (it) => it.lane !== 'done'), home))) await noteLoggedOut(here, key);
@@ -1420,7 +1415,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
 
   // docs/adr/2026-11-17-2345-a-board-launched-run-lives-in-one-runs-module.md: the server's context for runs.mjs, whose
   // launches go through launch, log to the board's audit log, and drop the cached board when they write a card's files.
-  const runIo = { launch, startLand, log: logCall, stale: () => { dataVersion++; }, event: (kind, data) => appendEvent(kind, data), home, stopping: () => stopping };
+  const runIo = { launch, startLand, log: logCall, stale: () => { dataVersion++; }, event: (kind, data) => appendEvent(kind, data), home, stopping };
   // The relaunches (runs.mjs revive), each step stopped by a file it can't read, since a run that file holds may be going.
   const relaunch = (items, options) => sureRead('nothing was relaunched', () => runs.revive(here, items, runIo, options));
   // A pass that found the board's launches held marks the board held, so the minute check brings in the next pass once
@@ -1458,7 +1453,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   }
 
   // At start and each minute: the agents a tap couldn't look for are stopped once ps answers (headless.mjs).
-  const checkUnstopped = boardPass('Unstopped agents check', async () => (await copy()) || stopUnstopped(here));
+  const checkUnstopped = pass('Unstopped agents check', async () => (await copy()) || stopUnstopped(here));
   // At start and each minute: a merge whose process died ends (merge-card.mjs).
   const checkMerges = async () => (await copy()) || settleMerges(here, now());
   // The script offers whose Run or Decline is being recorded, so two taps at once record one.
@@ -1505,7 +1500,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // docs/adr/2026-11-26-2200-a-let-me-know-when-reminder-pushes-once.md
   // Each check keeps the tasks' owner waits, then pushes their bells and reminders. One asked for during another
   // runs after it.
-  const checkActions = boardPass('Action push check', async () => {
+  const checkActions = pass('Action push check', async () => {
     const at = now().toISOString();
     const built = await wholeBoard();
     await keepOwnerWaits(here, built.items, now());
@@ -1521,7 +1516,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // (domain.mjs eventWaits) and other boards' questions; bin/wait-events.mjs prints them on every wake. Once the
   // file is written, a check appends at most one orchestrator-waits {opened, again} and waits-history {opened,
   // cleared}. No build reads the file or log, so a change signals only pages (shownWaits).
-  const checkWaits = boardPass('Orchestrator wait check', stepWaits);
+  const checkWaits = pass('Orchestrator wait check', stepWaits);
   async function stepWaits() {
     const file = path.join(data, 'orchestrator-waits.json');
     const stored = await readJSON(file, null);
@@ -1557,7 +1552,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // docs/adr/2026-11-07-1400-a-card-stores-its-lane-and-facts-replace-statuses.md
   // Each card the build places in a lane other than its stored one moves there (domain.mjs movesOf, cards.mjs moveCard),
   // with a thread line saying why, and each whose phase in its lane changed takes it quietly, as the server starts and after each board change.
-  const settleLanes = boardPass('Lane settle', async () => {
+  const settleLanes = pass('Lane settle', async () => {
     const moves = movesOf(await wholeBoard());
     for (const m of moves) await moveCard(here, m.key, m.to, m.why, m.phase, m.from);
     if (moves.length) dataVersion++;
@@ -1567,7 +1562,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // The Done cards past the newest DONE_KEPT move to the archive with their resolved questions (domain.mjs archivedOf,
   // cards.mjs archiveCards), as the server starts and after each board change, each with when it closed and its PRs as last read. A check asked
   // for while one runs runs again after it.
-  const checkArchive = boardPass('Done archive', async () => {
+  const checkArchive = pass('Done archive', async () => {
     if (!archivedOf(await wholeBoard()).length) return;
     const picks = archivedOf(await board());
     const moved = picks.length ? await archiveCards(here, picks.map((c) => ({ key: c.key, closed_at: c.sortAt, prs: c.prs }))) : [];
@@ -1578,7 +1573,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // Each ask with no card, one another board or the hub wrote, or one from before every ask was a card, is filed as its
   // T-<n> card (asks.mjs fileAsks): as the server starts, and after a board change that leaves one unfiled.
   let starting = true;
-  const fileNewAsks = boardPass('Ask filing', async () => {
+  const fileNewAsks = pass('Ask filing', async () => {
     if (!starting && !(await wholeBoard()).unfiled.length) return;
     for (const key of await fileAsks(here)) console.log(`filed ask task ${key}`);
     starting = false;
@@ -1586,10 +1581,10 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // docs/adr/2026-11-05-0910-read-marks-live-on-the-board.md
   // Each card new to the board is read up to now, and a card gone from it loses its mark (cards.mjs markRead), as the
   // server starts and after each board change.
-  const markNewCards = boardPass('Read marks', async () => markRead(here, (await wholeBoard()).items.map((i) => i.key)));
+  const markNewCards = pass('Read marks', async () => markRead(here, (await wholeBoard()).items.map((i) => i.key)));
   // docs/adr/2026-11-18-1200-composer-drafts-live-on-the-server.md: a reply's draft goes with its card and a question's with
   // its question once resolved, after each board change.
-  const dropGoneDrafts = boardPass('Drafts', async () => {
+  const dropGoneDrafts = pass('Drafts', async () => {
     const board = await wholeBoard();
     const cards = new Set(board.items.map((i) => i.key));
     const open = new Set(board.owner.filter((q) => q.state !== 'resolved').map((q) => q.id));
@@ -1639,6 +1634,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
 
   // The minute's checks.
   function minute() {
+    if (stopping()) return;
     dataVersion++;
     track(signalMissedWrites());
     track(checkPrototypeWaits());
@@ -1658,27 +1654,27 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     track(checkActions());
     track(checkWaits());
   }
-  async function close() {
-    stopping = true;
-    untell();
+  let closing = null;
+  const close = () => (closing ??= (async () => {
+    work.stop();
     stopGrants();
-    await settled();
+    await work.finished();
+    untell();
     leaveTurns({ home, site: here });
     server.closeAllConnections();
     await new Promise((resolve) => server.close(resolve));
-  }
+  })());
   return { server, changed, minute, settled, close };
 }
 
 // Run as a script: the board for site dir argv[2] (else the cwd) on PORT (4600) under PREFIX, with its
-// minute's checks every 60 s. SIGTERM, the hub's stop, exits once the passes and requests it began
-// end (close()), so a restart for new code lands between writes; the hub's SIGKILL after its grace bounds the wait
-// (docs/adr/2026-11-16-1500-new-code-restarts-on-a-busy-board-once-no-land-is-landing.md).
+// minute's checks every 60 s. SIGTERM, the hub's stop, exits once what is under way ends (close())
+// (docs/adr/2026-12-25-1100-a-stopping-board-takes-no-new-work-and-has-15-seconds-to-finish.md).
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const site = path.resolve(process.argv[2] || process.cwd());
   const prefix = (process.env.PREFIX || '').replace(/\/+$/, '');
   const board = await startServer({ site, port: Number(process.env.PORT || 4600), prefix, triageNightly: !process.env.NODE_TEST_CONTEXT });
-  process.once('SIGTERM', () => board.close().then(() => process.exit(0), () => process.exit(1)));
+  process.on('SIGTERM', () => board.close().then(() => process.exit(0), () => process.exit(1)));
   setInterval(board.minute, 60000).unref(); // poll: board-minute
   console.log(`site on http://127.0.0.1:${board.server.address().port}/ (prefix ${prefix || 'none'})`);
 }

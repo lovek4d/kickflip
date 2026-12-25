@@ -7,7 +7,7 @@ import { UNLOGGED_TAPS } from './unlogged-taps.mjs';
 // The paths a process on this host gets with no sign-in cookie, as `<method> <path>`: the hub's probes, needs and
 // sidebar stream, the watcher's stop hook's working list (hooks-plugin/hooks/watcher-stop.mjs), and the CLI's and the
 // hub's writes (files.mjs changed, ../hub/boards.mjs appendEvent).
-const AGENT_PATHS = new Set(['GET /_claude/health', 'GET /_claude/needs', 'GET /api/stream', 'GET /api/working', 'POST /_claude/changed', 'POST /_claude/events']);
+const AGENT_PATHS = new Set(['GET /_claude/health', 'GET /_claude/needs', 'GET /_claude/running', 'GET /api/stream', 'GET /api/working', 'POST /_claude/changed', 'POST /_claude/events']);
 // docs/adr/2026-12-05-1030-agents-call-the-board-through-its-servers-mcp-endpoint.md: an agent session's MCP calls, by
 // its role (mcp.mjs), which a process on this host posts with no cookie as it does an event.
 export const MCP_PATH = /^\/mcp\/([a-z]+)$/;

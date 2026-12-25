@@ -38,6 +38,7 @@ import { sureRead } from '../shared/sure-read.mjs';
 import { skillEntry } from './skills.mjs';
 import { handedSlackThreads, slackThreadId } from './slack-handed.mjs';
 import { mirrorCovers } from './linear-store.mjs';
+import { pollPause } from './stop-scope.mjs';
 
 // docs/adr/2026-12-04-2000-every-answer-submission-waits-on-the-orchestrators-reply-under-it.md: a reply to the
 // owner's answers from ANSWERS_WAIT_FOR_REPLY_FROM on goes under their submission, the first of the answers sent
@@ -607,8 +608,8 @@ export async function listAllBoards() {
 }
 
 // → {lines}: each question this board asked, then its answer, or whether the other board's orchestrator is listening
-// for it. With wait it blocks until none waits, giving up after timeout minutes, polling every ms,
-// as builder asks --wait does (listAsks).
+// for it. With wait it blocks until none waits, for timeout minutes at most, polling every ms, as
+// builder asks --wait does.
 export async function listBoardAsks(site, { wait = false, timeout = 9, every = 2000, now = Date.now } = {}) {
   needSite(site);
   const minutes = Number(timeout);
@@ -629,7 +630,7 @@ export async function listBoardAsks(site, { wait = false, timeout = 9, every = 2
     if (!wait || !waiting.length) return { lines };
     if (now() >= deadline) fail(`${waiting.map((a) => a.id).join(', ')} still waiting on ${[...new Set(waiting.map((a) => named(a.to)))].join(', ')} after ${minutes} minutes; run asks --wait again`);
     // poll: board-asks-wait
-    await new Promise((resolve) => setTimeout(resolve, every));
+    await pollPause(every);
   }
 }
 export const noteOf = (note) => (String(note ?? '').trim() ? { note: String(note).trim() } : {});

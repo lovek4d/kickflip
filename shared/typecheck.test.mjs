@@ -178,7 +178,7 @@ const CEILINGS = {
   'hub/github.test.mjs': 7,
   'hub/hub-fixture.mjs': 4,
   'hub/hub-runs.test.mjs': 2,
-  'hub/hub.mjs': 22,
+  'hub/hub.mjs': 20,
   'hub/icons.mjs': 1,
   'hub/leftovers.test.mjs': 1,
   'hub/machine-load.mjs': 1,

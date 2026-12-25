@@ -7,7 +7,8 @@
 //   BoardDraftBox.fit(text, room)  the first of text that fits in room characters, CAP unless given
 //   BoardDraftBox.insert(box, text)  puts text at box's cursor, as much of it as fits, which setRangeText alone ignores
 //   BoardDraftBox.post(site, draft, keepalive)  saves {id, text, files, choice?} on the site (a ClaudeSite.site), its
-//                              text cut to fit; keepalive lets the request outlive the page → {at}; rejects if unsaved
+//                              text cut to fit; keepalive lets the request outlive the page → {at}; rejects if unsaved,
+//                              with .restarting when a restarting board turned it away (ui.js throughRestart)
 //   BoardDraftBox.onHide(B, flush)  runs flush as the page hides and as the view B unmounts
 // Load this before ui-questions.js, attach.js and drafts.js. board/drafts.mjs imports it for CAP.
 globalThis.BoardDraftBox = (function () {
@@ -29,7 +30,7 @@ globalThis.BoardDraftBox = (function () {
 
   async function post(site, draft, keepalive) {
     const r = await fetch(site.url('api/drafts'), { method: 'POST', keepalive, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...draft, text: fit(draft.text) }) });
-    if (!r.ok) throw new Error(`drafts ${r.status}`);
+    if (!r.ok) throw Object.assign(new Error(`drafts ${r.status}`), { restarting: r.headers?.has('x-kickflip-restarting') === true });
     return r.json();
   }
 

@@ -653,9 +653,11 @@ window.BoardView = (function () {
     // so the tap needs no reload (docs/adr/2026-11-03-0500-every-owner-tap-the-server-can-apply-draws-at-once.md); it names
     // the version on screen, so the answer is a patch from it. Nothing draws
     // before that answer. answered() runs once it comes, before its board lands. A refusal throws, carrying the
-    // server's reason for failed. signal aborts it (ui.js sendWithin).
+    // server's reason for failed. signal aborts it (ui.js sendWithin), and
+    // is an outbox's, which sends one a restart turned away again itself; any other goes again here.
     async function send(kind, data, answered = null, { signal } = {}) {
-      const out = await B.site.send(kind, { ...data, ...(state.view === 'fresh' ? { since: state.board.version } : {}) }, { signal });
+      const post = () => B.site.send(kind, { ...data, ...(state.view === 'fresh' ? { since: state.board.version } : {}) }, { signal });
+      const out = await (signal ? post() : globalThis.BoardUI.throughRestart(post));
       if (!B.alive()) return out;
       answered?.();
       B.landed();

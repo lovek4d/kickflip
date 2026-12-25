@@ -5,7 +5,8 @@
 //   await ClaudeSite.send(kind, data, {signal})
 //                                       sends same-origin application/json, records an event and wakes the owning session → {id};
 //                                       a refusal throws with .status and .reason, the server's {error} or '', and no
-//                                       answer at all (the host out of reach) throws with .unreachable; signal aborts it
+//                                       answer at all (the host out of reach) throws with .unreachable, and one turned away
+//                                       before anything was done, as the board restarts, with .restarting; signal aborts it
 //   await ClaudeSite.events({kind})     events newest first, each with .reply ({html} or {json}) or null
 //   ClaudeSite.watch(fn, {kind})        calls fn(events) now and on change; polls every 10 s while
 //                                       any event waits for a reply, else every 60 s; returns stop()
@@ -24,7 +25,7 @@ window.ClaudeSite = (function () {
       if (!r.ok) {
         // A 5xx that isn't JSON is the hub's own page while a board restarts, so the board is out of reach, not refusing.
         const out = await r.json().catch(() => null);
-        throw Object.assign(new Error('send failed: ' + r.status), { status: r.status, reason: out?.error || '', ...(!out && r.status >= 500 ? { unreachable: true } : {}) });
+        throw Object.assign(new Error('send failed: ' + r.status), { status: r.status, reason: out?.error || '', restarting: r.headers?.has('x-kickflip-restarting') === true, ...(!out && r.status >= 500 ? { unreachable: true } : {}) });
       }
       return r.json();
     }

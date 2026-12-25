@@ -319,7 +319,7 @@ BoardView.part((B) => {
     const marks = Object.fromEntries(pairs.filter(([key, at]) => at && String(at) > (seen[key] || '')));
     if (!Object.keys(marks).length) return;
     Object.assign(seen, marks);
-    fetch(B.site.url('api/read'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ marks }) }).catch(() => {});
+    globalThis.BoardUI.throughRestart(() => fetch(B.site.url('api/read'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ marks }) })).catch(() => {});
   }
   // The newest message card it shows: its counted messages (domain.mjs othersAt) and its questions' asks.
   const newestOf = (it) => [...(it.othersAt || []), ...(it.questions?.askedAt || [])].filter(Boolean).map(String).sort().pop();

@@ -40,9 +40,13 @@
     let moved = false;
     const copyOf = (d) => ({ ...(d.choice === undefined ? {} : { choice: d.choice }), ...(d.text ? { note: d.text } : {}) });
     function save(id, keepalive) {
-      const d = copies.get(id) ?? {};
+      const to = site;
       unsaved.delete(id);
-      return globalThis.BoardDraftBox.post(site, { id: 'q:' + id, text: d.note ?? '', files: [], ...('choice' in d ? { choice: d.choice } : {}) }, keepalive)
+      // Read as it is sent, so one sent again after a restart carries the newest.
+      return globalThis.BoardUI.throughRestart(async () => {
+        const d = copies.get(id) ?? {};
+        return globalThis.BoardDraftBox.post(to, { id: 'q:' + id, text: d.note ?? '', files: [], ...('choice' in d ? { choice: d.choice } : {}) }, keepalive);
+      })
         .then(({ at }) => { if (at > (heard.get(id) || '')) heard.set(id, at); })
         .catch(() => { unsaved.add(id); });
     }

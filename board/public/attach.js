@@ -64,8 +64,10 @@ window.BoardAttach = (function () {
     send(site, p);
   }
 
-  // Sends p's File and paints it uploading; a retry from an error chip runs it again.
-  function send(site, p) {
+  // Sends p's File and paints it uploading; a retry from an error chip runs it again. One a restarting board turned
+  // away goes again while it is still in its box, until the time given
+  // (docs/adr/2026-12-25-1100-a-stopping-board-takes-no-new-work-and-has-15-seconds-to-finish.md).
+  function send(site, p, until = Date.now() + 45_000) {
     const file = p.source;
     p.status = 'uploading'; p.progress = 0; delete p.error;
     paint(p.box, site);
@@ -76,6 +78,10 @@ window.BoardAttach = (function () {
     xhr.setRequestHeader('content-type', p.type);
     xhr.upload.onprogress = (e) => { if (e.lengthComputable) { p.progress = e.loaded / e.total; paint(p.box, site); } };
     xhr.onload = () => {
+      if (xhr.getResponseHeader('x-kickflip-restarting') && Date.now() < until) {
+        setTimeout(() => { if (list(site, p.box).includes(p)) send(site, p, until); }, 2000);
+        return;
+      }
       let body = null;
       try { body = JSON.parse(xhr.responseText); } catch {}
       if (xhr.status === 200 && body) { p.status = 'done'; p.file = body; showStored(site, p); }

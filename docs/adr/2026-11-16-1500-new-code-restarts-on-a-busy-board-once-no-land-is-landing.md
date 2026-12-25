@@ -6,6 +6,8 @@ The bar was grey because the hub still ran code from before #841 moved the bar's
 
 ## What a restart interrupts
 
+Since lovek4d/kickflip#2048 a stopping server [takes no new work and has 15 seconds to finish](2026-12-25-1100-a-stopping-board-takes-no-new-work-and-has-15-seconds-to-finish.md): it alone is signalled, its group once it has exited, and what it refuses goes to the new server. When a restart may begin is as below.
+
 A board server's restart stops its process group, and the hub's restart stops the hub and every board server. Neither touches:
 
 - **board sessions**, which run in tmux or in the background as processes of their own. The CLI and the watcher read and write the board's files directly, not through the server.
@@ -14,7 +16,7 @@ A board server's restart stops its process group, and the hub's restart stops th
 
 A restart does interrupt two things:
 
-- **The server's own passes and requests**, which may be partway through a write. Each JSON write is atomic (temp file, then rename), but a pass can make several writes. The board server now exits on SIGTERM through its `close()`, which waits for every pass and request it has started (`settled()`) before it exits 0. The hub's SIGKILL after its 5-second grace bounds that wait.
+- **The server's own passes and requests**, which may be partway through a write. Each JSON write is atomic (temp file, then rename), but a pass can make several writes. The board server now exits on SIGTERM through its `close()`, which waits for every pass and change it has started before it exits 0. The hub's SIGKILL after 15 seconds bounds that wait.
 - **A land**: a restart while a land fast-forwards main can load files from partway through, and stopping a land mid-push is worse than a late restart.
 
 ## The rule

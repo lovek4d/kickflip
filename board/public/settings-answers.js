@@ -11,7 +11,7 @@
 // Load it after ui-snapshot.js, toasts.js and hub-kit.js. mount(B, {body, reload}) → {load, get, send, keep}.
 (globalThis.BoardAnswers ||= {}).mount = (B, { body, reload }) => {
   const { root, site } = B;
-  const { fetchJSON, pageCopy, copyNote, downLanding, openSheets } = globalThis.BoardUI;
+  const { fetchJSON, pageCopy, copyNote, downLanding, openSheets, throughRestart } = globalThis.BoardUI;
   const shape = document.documentElement.dataset.shape;
 
   let readOnly = false;
@@ -83,7 +83,7 @@
   // POSTs body to url and keeps what kept(answer) takes of the answer, all of it by default. → the answer; a refusal
   // throws its words, none when the host gave none
   async function send(url, body, kept = (out) => out) {
-    const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    const r = await throughRestart(() => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }));
     const out = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(out.error);
     keep(url, kept(out));

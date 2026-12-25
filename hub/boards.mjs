@@ -27,6 +27,7 @@ import { pickedReviewers, readReviewerList } from '../shared/reviewer-list.mjs';
 import { storedPath, relinkCellarNode, nodeBin } from '../bin/install.mjs';
 import { folderOf } from './base-worktree.mjs';
 import { hubService } from '../shared/service.mjs';
+import { RESTARTING } from '../shared/restarting.mjs';
 import { prLinks, reviewersOn } from '../board/review.mjs';
 import { cardPRs } from '../shared/card-prs.mjs';
 import { parseDep } from '../board/deps.mjs';
@@ -237,7 +238,8 @@ export const MISDIRECTED = 421;
 // One event on a board, through its server's own append path, so the line has the server's id scheme and wakes its
 // watcher; it asks for no board in the answer (?board=0), only the id. A board with no port, nothing listening on it, or a
 // port fetch won't connect to gets the same line appended directly, through the append its server uses (talked.mjs),
-// as does one whose port another board's server holds, which answers MISDIRECTED having written nothing. A server that took the request may already have the line, so any other failure
+// as does one whose port another board's server holds, which answers MISDIRECTED having written nothing, and one whose
+// server is stopping. A server that took the request may already have the line, so any other failure
 // throws rather than write it twice: no answer within `timeout` (signal, which a test aborts with a TimeoutError to
 // stand for it), an answer that isn't ok, or a dropped connection
 // (docs/adr/2026-11-05-0820-a-hub-event-a-board-took-is-never-written-twice.md,
@@ -256,7 +258,8 @@ export async function appendEvent(board, kind, data, { timeout = 30000, signal =
       if (e.cause?.code !== 'ECONNREFUSED' && e.cause?.message !== 'bad port') throw new Error(`/${board.route} dropped the ${kind} event's request (${e.cause?.code || e.cause?.message || e.message}), so it may already have it`);
     }
     if (r?.status === MISDIRECTED) console.error(`/${board.route}'s port ${board.port} is held by the board at ${(await r.json().catch(() => ({}))).board}, so the ${kind} event went to its own log`);
-    else if (r) {
+    // Turned away by a server that is stopping, which wrote nothing (shared/restarting.mjs).
+    else if (r && !r.headers.has(RESTARTING)) {
       if (r.ok) return (await r.json()).id;
       const said = await r.json().then((b) => b.error, () => null);
       throw new Error(`/${board.route} answered ${r.status}${said ? ` (${said})` : ''}, so it may already have the ${kind} event`);

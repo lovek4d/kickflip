@@ -60,7 +60,11 @@ globalThis.BoardDrafts = (function () {
       const request = async () => {
         if (unanswered.get(id) !== entry) return;
         try {
-          const { at } = await BoardDraftBox.post(B.site, { id, ...draft }, keepalive);
+          // One a restart turned away goes again, unless a newer save has taken its place.
+          const { at } = await globalThis.BoardUI.throughRestart(async () => {
+            if (unanswered.get(id) !== entry) throw new Error('a newer save took its place');
+            return BoardDraftBox.post(B.site, { id, ...draft }, keepalive);
+          });
           if (at > (known.get(id)?.at || '')) known.set(id, { ...draft, at });
         } catch {
           if (synced.get(id) === draft) synced.delete(id);

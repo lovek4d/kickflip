@@ -19,6 +19,7 @@ import { editRecord } from './edit-item.mjs';
 import { tell } from './run-notes.mjs';
 import { builderFile, builderReply, readRecord } from './runs.mjs';
 import { boardTarget } from './settings.mjs';
+import { pollPause } from './stop-scope.mjs';
 
 const summaryOf = (v) => optional(v, (s) => text(s, '--summary'));
 
@@ -87,7 +88,7 @@ export async function listAsks(site, key, { wait = false, timeout = 9, every = 2
     if (reply.length) return { lines: [...lines, ...reply] };
     if (now() >= deadline) fail(`${waiting.map((a) => a.id).join(', ')} still waiting on the orchestrator after ${minutes} minutes; run builder asks ${key} --wait again`);
     // poll: builder-asks-wait
-    await new Promise((resolve) => setTimeout(resolve, every));
+    await pollPause(every);
   }
 }
 

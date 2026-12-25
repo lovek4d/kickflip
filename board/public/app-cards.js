@@ -82,7 +82,7 @@ BoardView.part((B) => {
     mainReason();
     renderMainLog(state.board.main);
     try {
-      const response = await fetch(B.site.url('api/try'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key: 'main' }) });
+      const response = await globalThis.BoardUI.throughRestart(() => fetch(B.site.url('api/try'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key: 'main' }) }));
       const out = await response.json();
       if (!response.ok) throw new Error(out.error || 'The hub refused the build.');
       if (!B.alive()) return;
@@ -122,7 +122,7 @@ BoardView.part((B) => {
     const before = mainFace(state.board.main);
     let nothingPulled = false;
     const send = async () => {
-      const response = await fetch(B.site.url('api/try/main/pull'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+      const response = await globalThis.BoardUI.throughRestart(() => fetch(B.site.url('api/try/main/pull'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }));
       const out = await response.json();
       if (!response.ok) throw new Error(out.error || 'The hub refused the pull.');
       if (out.error) state.mainPull.open = true;

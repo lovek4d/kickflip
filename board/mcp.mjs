@@ -21,6 +21,7 @@ import { RENAMED, UsageError, runCommand } from './commands.mjs';
 import { ROLES, TOOLS, callOf } from './mcp-tools.mjs';
 import { waitsAgain } from '../bin/event-lines.mjs';
 import { STAMP, asActor, stampEnv } from './actor.mjs';
+import { serverStops } from './stop-scope.mjs';
 
 export const VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 const CLI = path.join(path.dirname(fileURLToPath(import.meta.url)), 'bin', 'board.mjs');
@@ -108,11 +109,14 @@ export async function inLander({ site, route, actor }, call, { cmd, handoff = ha
     run.ended.finally(() => landers.delete(id));
   }
   const release = run.hold();
-  const outcome = await Promise.race([run.ended, handoff().then(() => null)]);
+  // A server that stops hands every call off at once, and the next one knows no run of this one's.
+  let stops = false;
+  const outcome = await Promise.race([run.ended, handoff().then(() => null), serverStops().then(() => { stops = true; return null; })]);
   release();
   // Such a run has no event to say which code it ran on, so an answer from a run already going says so.
   if (outcome) return working && joined ? { ok: outcome.ok, text: `${outcome.text}\nThis is the run that was already going when you called: call ${call.name} again if you changed files since it started.` } : outcome;
   run.handedOff = true;
+  if (stops) return { ok: true, text: `The board is restarting; ${working ? call.name : id} runs on as its own process (log ${run.log}). ${working ? `Read the log for how it ends: calling ${call.name} again starts a new run.` : 'Its outcome arrives as its usual event and thread line.'}` };
   const tool = call.name.replace(' ', '_');
   return { ok: true, text: `${working ? call.name : id} runs on as its own process (log ${run.log}); ${working
     ? `Call ${call.name} again now with the same inputs to wait on it: it joins this run rather than starting another. A call made after the run ends starts a new one, so read the log then.`

@@ -10,9 +10,9 @@ pushes, Slack posts and board server sends cut mid-way (T-635, finding 2).
 Now the hub restarts itself by stopping as a SIGTERM stops it, `shutdown()` in `hub/hub.mjs`:
 
 - `close()` runs: the clocks stop, each board server gets SIGTERM and finishes its passes and requests before it exits
-  (board/server.mjs close(), killed only past `KILL_AFTER`, 5 s), the try runs stop, and the hub's own passes in
+  (board/server.mjs close(), killed only past `STOP_CAP`, [15 s](2026-12-25-1100-a-stopping-board-takes-no-new-work-and-has-15-seconds-to-finish.md)), the try runs stop, and the hub's own passes in
   flight (polls with their Slack sends and pushes, reconciles, checks) settle before the server closes.
-- The wait is bounded by `STOP_WITHIN` (6 s), then the process exits 0.
+- The wait is bounded by `STOP_WITHIN` (17 s), then the process exits 0.
 - The service that keeps the hub running starts it again on that exit: launchd's `KeepAlive` and systemd's
   `Restart=always` both restart a clean exit. Nothing in the hub calls the service manager to restart itself.
 - On a host with no service manager an exit would stop the hub for good, so the restart refuses there, logging the

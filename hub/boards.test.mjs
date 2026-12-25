@@ -15,6 +15,7 @@ import * as tailnet from '../shared/fake-tailnet.mjs';
 import { startFakeDevice } from './fake-device.mjs';
 import { fakeGh, prView, writePR, writeUser, queried } from '../shared/fake-gh.mjs';
 import { eventLog, freePorts, signInFetches, stallingPs, untilTestEnds } from '../shared/test-helpers.mjs';
+import { refuseRestarting } from '../shared/restarting.mjs';
 
 const HUB_DIR = path.dirname(fileURLToPath(import.meta.url));
 // The board servers the hub starts are their own processes, which check the owner's sign-in.
@@ -164,6 +165,13 @@ test("an event for a board that is down is appended directly, and one a board to
     assert.equal(lines().length, 2);
     assert.deepEqual(asked, Array(3).fill('/_claude/events?board=0'));
   } finally { failing.closeAllConnections(); failing.close(); }
+  // A stopping board says it did nothing with the request, so the line is written directly.
+  const stopping = http.createServer((req, res) => refuseRestarting(req, res));
+  await new Promise((resolve) => stopping.listen(0, '127.0.0.1', () => resolve(undefined)));
+  try {
+    await appendEvent({ dir, port: /** @type {import('node:net').AddressInfo} */ (stopping.address()).port, route: 'stopping' }, 'ping', { title: 'Stopping' });
+    assert.deepEqual(lines().map((e) => e.data.title), ['Down', 'Bad port', 'Stopping']);
+  } finally { stopping.closeAllConnections(); stopping.close(); }
 });
 
 // docs/adr/2026-12-18-1500-a-board-refuses-an-event-meant-for-another-board.md
@@ -333,7 +341,7 @@ exit 1
   orchSession = liveSession('s-orch');
   write(site('orch', 'data', 'watcher.json'), { pid: orchWatcher.pid, since: ago(1) });
 
-  // killAfter 0: the last test's close() kills a site that ignores SIGTERM at once rather than after the 5 s grace.
+  // killAfter 0: the last test's close() kills a site that ignores SIGTERM at once rather than after its 15 s.
   hub = await inProcessHub({ after: (close) => hubClosers.push(close) }, { now: () => Date.now() + clock.ahead, killAfter: 0 });
   ({ port, base } = hub);
   process.env.KICKFLIP_HUB_PORT = String(port);
@@ -1131,7 +1139,7 @@ test('stopping the hub stops every site it started, one that ignores SIGTERM and
   // close() resolves once every site it started has exited, the stubborn one by SIGKILL once its grace (killAfter) is over.
   await hub.close();
   try {
-    assert.ok(hub.lines.includes(`pid ${stubborn} ignored SIGTERM; killing it`), hub.lines.join('\n'));
+    assert.ok(hub.lines.some((l) => l.startsWith(`stubborn (pid ${stubborn}) didn't stop within 0 s, so it was killed`)), hub.lines.join('\n'));
     assert.equal(hub.lines.some((l) => l.startsWith('started late')), false);
     assert.deepEqual(pidFiles(), []);
     for (const pid of pids) assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' }, `pid ${pid} still runs`);

@@ -19,6 +19,8 @@ server also pulled another task three seconds after its SIGTERM, while `close()`
   group signal no longer reaches it. Other git calls stay in their caller's group, so stopping a land still stops its
   git.
 
+Since lovek4d/kickflip#2048 the hub signals the server alone and [every pass and change is covered](2026-12-25-1100-a-stopping-board-takes-no-new-work-and-has-15-seconds-to-finish.md), not only the pull's.
+
 ## Consequences
 
 - A held start writes a held line on the task, as a pause or a busy host does; the next server's first pass ends it.

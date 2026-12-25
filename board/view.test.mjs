@@ -12492,6 +12492,8 @@ test("a 5xx that isn't JSON, the hub's page while a board restarts, is a send ou
   assert.equal((await sendWith(page(400))).unreachable, undefined, 'a 4xx is a refusal');
   const refused = await sendWith({ ok: false, status: 500, json: async () => ({ error: 'boom' }) });
   assert.deepEqual([refused.unreachable, refused.reason], [undefined, 'boom']);
+  const restarting = await sendWith({ ...page(503), headers: new Headers({ 'x-kickflip-restarting': '1' }) });
+  assert.deepEqual([restarting.unreachable, restarting.restarting], [true, true], 'the outbox keeps it, and any other sender knows nothing was done');
 });
 
 test("Show more's fetch of older tasks failing reads Couldn’t load. Tap to retry in place, with no toast, and a tap tries again", async () => {

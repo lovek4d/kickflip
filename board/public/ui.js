@@ -583,6 +583,20 @@
     return r.ok && (await r.json()).recorded === true;
   };
 
+  // docs/adr/2026-12-25-1100-a-stopping-board-takes-no-new-work-and-has-15-seconds-to-finish.md
+  // A change that doesn't go through the outbox: run() sends it, → its Response, or ClaudeSite.send's promise. A
+  // restarting board or hub turns it away before doing any of it (x-kickflip-restarting), so it goes again once the hub
+  // answers, for AGAIN_LIMIT_MS at most. Any other failure is run's own and never sent twice. → run's answer
+  const AGAIN_LIMIT_MS = 45000;
+  async function throughRestart(run, { sleep = (ms) => new Promise((r) => setTimeout(r, ms)), hubUp = () => fetch('/_hub/status.json', { cache: 'no-store' }).then((r) => r.ok, () => false) } = {}) {
+    for (let waited = 0; ;) {
+      const { out, refused } = await run().then((answer) => ({ out: answer, refused: null }), (e) => { if (!e?.restarting) throw e; return { out: null, refused: e }; });
+      if (!refused && !out?.headers?.has?.('x-kickflip-restarting')) return out;
+      do { await sleep(1000); waited += 1000; } while (waited < AGAIN_LIMIT_MS && !(await hubUp()));
+      if (waited >= AGAIN_LIMIT_MS) { if (refused) throw refused; return out; }
+    }
+  }
+
   // While a board restarts, the hub answers its own 502 page, and a request can fail outright. fetchJSON waits that out:
   // on a network error, a 5xx or a body that isn't JSON it calls onWait(waitedMs, down) and retries with a growing backoff,
   // then throws once about limit ms have passed, the error carrying down (downOf). Any other answer resolves
@@ -618,7 +632,7 @@
   globalThis.BoardUI = {
     ...globalThis.BoardUI,
     LINK_ARROW, escText,
-    esc, record, time, ago, lasted, since, clock, etaLine, cardTime, replyBody, setHTML, clamped, closeDetails, BUSY, SENDING, waitOn, pending, fetchJSON, RESTARTING, restartNotice, downOf, downLanding, drawLanding, copyNote, SEND_LIMIT_MS, sendWithin, heldAt,
+    esc, record, time, ago, lasted, since, clock, etaLine, cardTime, replyBody, setHTML, clamped, closeDetails, BUSY, SENDING, waitOn, pending, fetchJSON, RESTARTING, restartNotice, downOf, downLanding, drawLanding, copyNote, SEND_LIMIT_MS, sendWithin, heldAt, throughRestart,
     attachments, attachButton, dropZone, sendButton, sendNth, keyedSend, pendingFiles, uploadTiles, sentFiles, protoButton, grillButton, visualButton, REQUEST_BUTTON, requestRow, requestShown, keyedRequest, requestOf, boxSkill, requestWords, mark, statusMark, MARK_ICONS, WORKING_DOT, AGENT_DOT, withdrawButton, PAUSED, BADGE_TONES, badge,
   };
 })();

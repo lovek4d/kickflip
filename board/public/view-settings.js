@@ -387,7 +387,7 @@
     };
     B.on(ticketsForm, 'click', tapped, true);
     B.on(ticketsForm, 'change', tapped, true);
-    // One save at a time: a change made while one is out saves once it lands.
+    // One save at a time: a change made during one saves once it lands.
     function saveTickets() {
       syncTickets();
       if (savingTickets || !unsaved() || !tickets.valid()) return;
@@ -447,7 +447,7 @@
     B.on($('#save'), 'click', async () => {
       const status = $('#saveStatus');
       try {
-        const out = await BoardUI.waitOn($('#save'), site.send('reviewers', { picks: [...ticked] }));
+        const out = await BoardUI.waitOn($('#save'), globalThis.BoardUI.throughRestart(() => site.send('reviewers', { picks: [...ticked] })));
         status.textContent = 'Saved';
         answers.keep(boardURL, { reviewers: out.board.reviewers });
         showReviewers(out.board.reviewers);
@@ -588,7 +588,7 @@
       select.disabled = false;
       $('#buildTargetSub').innerHTML = buildTargetSub(buildTarget);
     };
-    // A new repo brings its own scripts, so a repo save lists them again.
+    // A new repo brings its own scripts: its save lists them again.
     const targetsURL = site.url('api/build-targets');
     const paintBuildTargets = ({ targets }) => { buildTargets = targets; showBuildTargets(); };
     const noBuildTargets = () => { $('#buildTargetStatus').textContent = 'Could not list the repo’s build scripts. Is the host awake?'; };
@@ -610,7 +610,7 @@
     });
 
     // Scripts' row and page (settings-scripts.js). A change to a script or its home lists the build targets and Run release script's
-    // switch again, since both follow the scripts.
+    // switch again.
     const permissionsURL = site.url('api/permissions');
     const reloadPermissions = () => answers.get(permissionsURL).then(({ ok, body }) => { if (ok && B.alive()) drawPermissions(body); }, () => {});
     const scripts = globalThis.BoardScripts.mount(B, { answers, buildTarget: () => buildTarget, showBuildTargets, closeSettings: close, scriptsChanged: () => { loadBuildTargets(); reloadPermissions(); } });

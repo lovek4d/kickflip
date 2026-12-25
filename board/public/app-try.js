@@ -113,7 +113,7 @@ globalThis.BoardView.part((B) => {
     const before = face();
     let capped = null;
     const post = async () => {
-      const r = await fetch(B.site.url(kill ? 'api/try/kill' : 'api/try'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key: of }) });
+      const r = await BoardUI.throughRestart(() => fetch(B.site.url(kill ? 'api/try/kill' : 'api/try'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key: of }) }));
       const out = await r.json();
       if (!r.ok && out.ask === 'cap') capped = out.error;
       else if (!r.ok) throw new Error(out.error || `The hub refused the ${kill ? 'Kill' : 'build'}.`);

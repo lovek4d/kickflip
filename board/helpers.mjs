@@ -7,6 +7,7 @@ import { mergeHelper } from './worktree.mjs';
 import { fail, needSite, text } from './checks.mjs';
 import { appendStatus, cardName, shownCard } from './cards.mjs';
 import { builderFile, cardWorktree, closeRecord, helperName, readRecord, refuseUnforced } from './runs.mjs';
+import { pollPause } from './stop-scope.mjs';
 
 // `agent launch <file/id> --name <n> --task <t> [--writes] [--model opus|sonnet]`: any session asks for a helper on an
 // open card, which the board server launches headless (server.mjs launchHelpers) at once, on its card's task
@@ -76,7 +77,7 @@ export async function waitHelper(site, key, { name, agent = 'main', timeout = 9,
       }
       if (now() >= deadline) fail(`helper ${name} is still ${helper.started ? 'running' : 'waiting to launch'} after ${minutes} minutes; run agent wait again`);
       // poll: helper-wait
-      await new Promise((resolve) => setTimeout(resolve, every));
+      await pollPause(every);
     }
   } finally {
     await mark(null);

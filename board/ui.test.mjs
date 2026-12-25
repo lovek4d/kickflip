@@ -1464,6 +1464,27 @@ test('a send whose connection dropped asks the board whether it holds the send: 
   await assert.rejects(ui.sendWithin(dropped), { unreachable: true }, 'with no check it rejects as before');
 });
 
+// docs/adr/2026-12-25-1100-a-stopping-board-takes-no-new-work-and-has-15-seconds-to-finish.md
+test('a change a restart turned away goes again once the hub answers, for 45 s at most, and any other failure is not sent twice', async () => {
+  const refusal = { ok: false, status: 503, headers: new Headers({ 'x-kickflip-restarting': '1' }) };
+  const taken = { ok: true, status: 200, headers: new Headers() };
+  // Sends run() against answers in turn, the last one again and again. → what came of it, the sends and the seconds slept
+  /** @param {any[]} answers @param {(slept: number) => boolean} [up] */
+  const through = async (answers, up = () => true) => {
+    let sends = 0, slept = 0;
+    const run = async () => { const a = answers[Math.min(sends++, answers.length - 1)]; if (a instanceof Error) throw a; return a; };
+    const out = await ui.throughRestart(run, { sleep: async (ms) => { slept += ms / 1000; }, hubUp: async () => up(slept) }).catch((e) => e);
+    return { out, sends, slept };
+  };
+  assert.deepEqual(await through([taken]), { out: taken, sends: 1, slept: 0 });
+  assert.deepEqual(await through([refusal, refusal, taken], (slept) => slept >= 5), { out: taken, sends: 3, slept: 6 });
+  const turnedAway = Object.assign(new Error('503'), { restarting: true });
+  assert.deepEqual(await through([turnedAway, taken]), { out: taken, sends: 2, slept: 1 });
+  assert.deepEqual(await through([refusal], () => false), { out: refusal, sends: 1, slept: 45 });
+  const dropped = new TypeError('Failed to fetch');
+  assert.deepEqual(await through([dropped, taken]), { out: dropped, sends: 1, slept: 0 }, 'it may have been done');
+});
+
 test('heldAt asks a sent check url, reading only recorded: true as held', async () => {
   const fetches = [];
   const fetch = (body, ok = true) => async (url, opts) => { fetches.push([url, opts.cache]); return { ok, json: async () => body }; };
