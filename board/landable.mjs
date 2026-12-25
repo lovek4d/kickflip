@@ -2,7 +2,7 @@
 import { existsSync } from 'node:fs';
 import { HELPER, builds, byLatestRun } from './agent-kinds.mjs';
 import { cardName } from './cards.mjs';
-import { itemSources, readJSON } from './files.mjs';
+import { itemSources, readKept } from './files.mjs';
 import { runningLand } from './land-marker.mjs';
 import { landRests, landRound, unverifiedCalls } from './land-records.mjs';
 import { openLand, STEPS } from './land-state.mjs';
@@ -27,7 +27,7 @@ import { providerOf } from '../shared/run-log.mjs';
 export async function landable(site) {
   const out = [];
   for (const source of await itemSources(site)) {
-    const itemFile = await readJSON(source.file, null);
+    const itemFile = await readKept(source.file, null);
     for (const item of itemFile?.items || []) {
       const land = openLand(item);
       if (item.lane === 'done' || !STEPS.includes(land?.state)) continue;

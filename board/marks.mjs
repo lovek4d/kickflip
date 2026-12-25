@@ -2,7 +2,7 @@
 // orchestrator's last command on each card (data/acted-on.json), written through files.mjs. Where a message stands is
 // its own record's (messages.mjs).
 import path from 'node:path';
-import { editJSON, readJSON } from './files.mjs';
+import { editJSON, readKept } from './files.mjs';
 import { routeRecord } from '../hub/routes.mjs';
 
 // docs/adr/2026-11-15-1700-a-card-reads-thinking-from-its-events-delivery-until-the-orchestrator-writes.md
@@ -13,7 +13,7 @@ import { routeRecord } from '../hub/routes.mjs';
 // (message-state.mjs handedAt).
 const deliveredFile = (site) => path.join(site, 'data', 'delivered.json');
 export async function readDelivered(site) {
-  return readJSON(deliveredFile(site), {});
+  return readKept(deliveredFile(site), {});
 }
 export async function markDelivered(site, eventIds) {
   const at = new Date().toISOString();
@@ -31,7 +31,7 @@ export async function markDelivered(site, eventIds) {
 // on a board that keeps none yet.
 const actedOnFile = (site) => path.join(site, 'data', 'acted-on.json');
 export async function readActedOn(site) {
-  return (await readJSON(actedOnFile(site), {})).cards || {};
+  return (await readKept(actedOnFile(site), {})).cards || {};
 }
 export async function markActedOn(site, keys) {
   if (!keys.length) return;

@@ -3,7 +3,7 @@
 // board server steps them on each board change and each minute, so whatever ends an action, a tap, a message, a merge on
 // GitHub or a lane move, ends its wait. A question's own times are in owner.json, so its wait isn't kept twice.
 import { ACTION_KIND } from './domain.mjs';
-import { editJSON, itemSources, readJSON } from './files.mjs';
+import { editJSON, itemSources, readKept } from './files.mjs';
 
 /** @typedef {import('./stored.d.ts').Item} Item */
 
@@ -29,14 +29,19 @@ export function stepWait(item, it, at) {
   return true;
 }
 
-// Steps the waits of every card on the board, items being its built cards, and writes only an item file they change in.
+// item as stepWait may change it, the item itself left as it is.
+/** @param {Item} item @returns {Item} */
+const copyOf = (item) => ({ ...item, ...(item.owner_waits ? { owner_waits: item.owner_waits.map((w) => ({ ...w })) } : {}) });
+
+// Steps the waits of every card on the board,items being its built cards, and writes only an item file they change in.
 /** @param {string} site @param {any[]} items @param {Date} now */
 export async function keepOwnerWaits(site, items, now) {
   const at = now.toISOString();
   const waiting = new Map(items.filter((it) => it.lane !== 'done' && it.action && !ASKED.has(it.action.kind)).map((it) => [it.key, it]));
   for (const { slug, file } of await itemSources(site)) {
     const step = (itemFile) => itemFile.items.filter((item) => stepWait(item, waiting.get(`${slug}/${item.id}`), at)).length;
-    const read = await readJSON(file, null);
-    if (read?.items && step(read)) await editJSON(file, step, { told: false });
+    const items = (await readKept(file, null))?.items;
+    // A try on copies says whether the edit is worth its lock, since the kept items are frozen.
+    if (items && step({ items: items.map(copyOf) })) await editJSON(file, step, { told: false });
   }
 }

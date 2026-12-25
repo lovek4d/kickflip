@@ -12,7 +12,7 @@ import { plans, SKILL, VISUAL, READER, BRIEF_KINDS, PLANNER_PHASE, beside, kindN
 import { readerRuns } from './skills.mjs';
 import { appendEvent } from '../hub/boards.mjs';
 import { withFileLock } from '../hub/locks.mjs';
-import { boardConfig, itemSources, readEvents, readJSON, replace } from './files.mjs';
+import { boardConfig, itemSources, keeper, readEvents, readJSON, replace } from './files.mjs';
 import { CONVERSATION, talk } from './lane-of.mjs';
 import { builtCards } from './snapshot.mjs';
 import { LINE_LENGTH } from './line-length.mjs';
@@ -22,6 +22,7 @@ import { checkOptions, checkSuggested } from './question-options.mjs';
 import { fillRefs, refLink, refsFault } from '../shared/refs.mjs';
 import { settingsOf } from './settings.mjs';
 import { LED, ledNotes, nested, trimmed, untitled, withOriginal, withTriage } from './lead-notes.mjs';
+import { planPath } from './notes-path.mjs';
 import { moveTodo, owe } from './todo-phase.mjs';
 import { askEnded } from './owner-ask.mjs';
 import { actorNow } from './actor.mjs';
@@ -883,19 +884,6 @@ export async function undrawnOn(site, key) {
 }
 export const clip = (s) => (s.length > 120 ? `${s.slice(0, 119)}…` : s);
 
-// docs/adr/2026-10-29-1639-a-full-plan-opens-as-a-page-on-the-site.md
-// With missingOk, a notes file that doesn't exist yet gives the path it would have.
-export async function planPath(dir, rel, { missingOk = false } = {}) {
-  const bad = (why) => fail(`a notes file is a .md file inside ${dir}, named relative to it: "${rel}" ${why}`);
-  if (typeof rel !== 'string' || !rel.trim()) bad('is empty');
-  if (path.isAbsolute(rel) || rel.split(/[\\/]/).includes('..')) bad('leaves the folder');
-  if (path.extname(rel).toLowerCase() !== '.md') bad('is not a .md file');
-  const root = await fs.realpath(dir);
-  const real = await fs.realpath(path.resolve(dir, rel)).catch(() => missingOk ? path.resolve(root, rel) : bad('does not exist'));
-  if (!real.startsWith(root + path.sep)) bad('leaves the folder');
-  return real;
-}
-
 // → {itemFile, item, markdown}: the item's notes file (stored in `plan`) once it passes planPath's checks, or with no file
 // its short `notes` text, so notes written before the page existed still show; otherwise a BoardError.
 export async function readNotes(site, key) {
@@ -906,8 +894,12 @@ export async function readNotes(site, key) {
 }
 
 // → the notes of item in the item file at dir, as readNotes reads them, or null for none; a notes file that fails
-// planPath's checks is a BoardError.
+// planPath's checks is a BoardError. Each file's text is kept until the file changes (files.mjs keeper).
+const notesText = keeper();
 export async function itemNotes(dir, item) {
-  if (item.plan) return fs.readFile(await planPath(dir, item.plan), 'utf8');
+  if (item.plan) {
+    const file = await planPath(dir, item.plan);
+    return notesText.read(file, () => fs.readFile(file, 'utf8'));
+  }
   return typeof item.notes === 'string' && item.notes.trim() ? item.notes : null;
 }

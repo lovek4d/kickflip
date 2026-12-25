@@ -37,29 +37,62 @@ export const readJSON = async (f, fallback) => {
   try { return JSON.parse(text); } catch { keepBadBytes(f, text); return fallback; }
 };
 
+// [A file that hasn't changed isn't read again](../docs/adr/2026-12-25-0045-a-file-that-hasnt-changed-isnt-read-again.md)
+// What each caller made of a file, kept in this process until the file's stamp moves: its inode, size, and modified and
+// changed dates (the last moves with its mode too, so a file that can no longer be read is found out). Every read stats
+// the file, so nothing is kept by time.
+// - read(f, make, by): the kept value, else make(st, was)'s, st the file's stat and was the value made of it before. by is
+//   what else make reads, and moves the stamp too. A failed stat or make throws and keeps nothing new.
+// - last(f): the value last made of f, whether or not f still matches it; none once f was found gone.
+// The value is shared by every reader until the file moves, so make gives one nobody can change: a string, or frozen.
+export function keeper() {
+  const kept = new Map();
+  return {
+    async read(f, make, by = '') {
+      try {
+        const st = await fs.stat(f);
+        const stamp = [st.ino, st.size, st.mtimeMs, st.ctimeMs, by].join('\n');
+        const was = kept.get(f);
+        if (was?.stamp === stamp) return was.value;
+        const value = await make(st, was?.value);
+        kept.set(f, { stamp, value });
+        return value;
+      } catch (e) {
+        if (e.code === 'ENOENT') kept.delete(f);
+        throw e;
+      }
+    },
+    last: (f) => kept.get(f)?.value,
+  };
+}
+export const frozen = (v) => {
+  if (v && typeof v === 'object' && !Object.isFrozen(v)) { Object.freeze(v); for (const k of Object.keys(v)) frozen(v[k]); }
+  return v;
+};
+// make of f's JSON value, frozen. Bytes that don't parse are kept beside it (keep-bad.mjs), and throw.
+async function madeOfJSON(f, make = (value) => value) {
+  const text = await fs.readFile(f, 'utf8');
+  let value;
+  try { value = JSON.parse(text); } catch (e) { keepBadBytes(f, text); throw e; }
+  return frozen(make(value));
+}
+// [A task's thread is one module that knows no lane](../docs/adr/2026-12-24-2230-a-tasks-thread-is-one-module-that-knows-no-lane.md)
+// readJSON for a reader that changes nothing in the value, which is kept, frozen, and the same object until the file
+// changes, so the same object is the same content (thread-cache.mjs).
+const values = keeper();
+export async function readKept(f, fallback = null) {
+  try { return await values.read(f, () => madeOfJSON(f)); } catch (e) { failedRead(f, e); return fallback; }
+}
 // [The board sends every archived task's name](../docs/adr/2026-12-24-2328-the-board-sends-every-archived-tasks-name.md)
-// make(value) for f's JSON value ({} with no such file), kept in this process and made again once f's stamp (inode, size,
-// mtime) or by, what else make reads, moves. A failed read is told as every reader's is, and where its fallback stands it
-// gives what the last good read made, else make({}), and keeps nothing. make's answer is shared, so it is frozen.
-const made = new Map();
+// make(value) for f's JSON value ({} with no such file or one that doesn't parse), kept without the value it was made from.
+// by: what else make reads. A failed read is told as every reader's is, and where its fallback stands it gives what the
+// last good read made.
+const made = keeper();
 export async function keptJSON(f, by, make) {
-  const of = (value) => Object.freeze(make(value));
-  let text, stamp;
-  try {
-    const st = await fs.stat(f);
-    stamp = [st.ino, st.size, st.mtimeMs, by].join('\n');
-    if (made.get(f)?.stamp === stamp) return made.get(f).value;
-    text = await fs.readFile(f, 'utf8');
-  } catch (e) {
+  try { return await made.read(f, () => madeOfJSON(f, make), by); } catch (e) {
     failedRead(f, e);
-    if (e.code === 'ENOENT') made.delete(f);
-    return made.get(f)?.value ?? of({});
+    return (e.code && made.last(f)) || frozen(make({}));
   }
-  let parsed;
-  try { parsed = JSON.parse(text); } catch { keepBadBytes(f, text); made.delete(f); return of({}); }
-  const value = of(parsed);
-  made.set(f, { stamp, value });
-  return value;
 }
 
 export const boardConfig = async (site) => ({ title: 'Board', items: 'waves', ...(site ? await readJSON(path.join(site, 'board.json'), {}) : {}) });
@@ -81,46 +114,26 @@ export async function itemSources(site) {
 export const namesIn = (dir) => fs.readdir(dir).catch((e) => { failedRead(dir, e); return []; });
 
 // docs/adr/2026-11-16-0205-the-event-log-and-threads-are-parsed-once-and-archived-cards-agent-files-go-unread.md
-// The lines of an append-only JSON-lines file (a day of the event log, a thread), each parsed once in this process: a read
-// stats the file and parses only the bytes appended since the last, read from the start of the last whole line it
-// kept, so a file rewritten under it shows in bytes that no longer match and is read whole again, as is one replaced
-// (another inode) or rewritten to the same length. A last line with no newline counts once it parses, and is left out
-// while it is still being written. A broken whole line makes the file read as empty. → a new array each call, of
+// The lines of an append-only JSON-lines file (a day of the event log, a thread), each parsed once in this process: once
+// the file's stamp moves (keeper), a read parses only the bytes appended since the last, read from the start of the last
+// whole line it kept, so a file rewritten under it shows in bytes that no longer match and is read whole again, as is
+// one replaced (another inode) or rewritten to the same length. A last line with no newline counts once it parses, and is
+// left out while it is still being written. A broken whole line makes the file read as empty. → a new array each call, of
 // frozen lines, so no caller changes what another reads.
-const logs = new Map();
-const frozen = (v) => {
-  if (v && typeof v === 'object' && !Object.isFrozen(v)) { Object.freeze(v); for (const k of Object.keys(v)) frozen(v[k]); }
-  return v;
-};
+const logs = keeper();
 const parseLines = (text) => text.split('\n').filter(Boolean).map((l) => frozen(JSON.parse(l)));
-
-// [A task's thread is one module that knows no lane](../docs/adr/2026-12-24-2230-a-tasks-thread-is-one-module-that-knows-no-lane.md)
-// f's JSON value, or null as readJSON gives for one it can't read, parsed again only when its stamp (inode, size, mtime)
-// moves: for the many files that seldom change, a run's record above all. The value is frozen and the same object until
-// then, so no caller changes what another reads, and the same object is the same content.
-const values = new Map();
-export async function readKept(f) {
-  let st;
-  try { st = await fs.stat(f); } catch (e) { values.delete(f); failedRead(f, e); return null; }
-  const kept = values.get(f);
-  if (kept && kept.ino === st.ino && kept.size === st.size && kept.mtimeMs === st.mtimeMs) return kept.value;
-  const value = frozen(await readJSON(f, null));
-  if (value) values.set(f, { ino: st.ino, size: st.size, mtimeMs: st.mtimeMs, value });
-  else values.delete(f);
-  return value;
-}
 export async function readLog(file) {
-  let st;
-  try { st = await fs.stat(file); } catch (e) { logs.delete(file); failedRead(file, e); return []; }
-  let kept = logs.get(file);
-  if (kept && (kept.ino !== st.ino || st.size <= kept.size)) {
-    if (st.size === kept.size && st.mtimeMs === kept.mtimeMs) return [...kept.lines, ...kept.open];
-    kept = null;
-  }
+  try {
+    const { lines, open } = await logs.read(file, (st, was) => logRead(file, st, was));
+    return [...lines, ...open];
+  } catch (e) { failedRead(file, e); return []; }
+}
+// What readLog keeps of file, whose stat is st, from was, what it kept before.
+async function logRead(file, st, was) {
+  let kept = was?.ino === st.ino && st.size > was.size ? was : null;
   for (;;) {
     const from = kept ? kept.end - kept.tail.length : 0;
-    let fh;
-    try { fh = await fs.open(file); } catch (e) { logs.delete(file); failedRead(file, e); return []; }
+    const fh = await fs.open(file);
     let buf;
     try {
       buf = Buffer.alloc(Math.max(0, st.size - from));
@@ -129,18 +142,15 @@ export async function readLog(file) {
     if (kept && !buf.subarray(0, kept.tail.length).equals(kept.tail)) { kept = null; continue; }
     const start = kept ? kept.tail.length : 0;
     const lastNewline = buf.lastIndexOf(10);
-    let parsed;
-    try { parsed = lastNewline >= start ? parseLines(buf.subarray(start, lastNewline + 1).toString('utf8')) : []; } catch { logs.delete(file); return []; }
+    const parsed = lastNewline >= start ? parseLines(buf.subarray(start, lastNewline + 1).toString('utf8')) : [];
     let open = [];
     try { open = parseLines(buf.subarray(lastNewline + 1).toString('utf8')); } catch {}
     const tailFrom = lastNewline > 0 ? buf.lastIndexOf(10, lastNewline - 1) + 1 : 0;
-    const next = {
-      ino: st.ino, size: from + buf.length, mtimeMs: st.mtimeMs, end: from + lastNewline + 1,
+    return {
+      ino: st.ino, size: from + buf.length, end: from + lastNewline + 1,
       tail: lastNewline >= 0 ? Buffer.from(buf.subarray(tailFrom, lastNewline + 1)) : Buffer.alloc(0),
       lines: kept ? kept.lines.concat(parsed) : parsed, open,
     };
-    logs.set(file, next);
-    return [...next.lines, ...next.open];
   }
 }
 

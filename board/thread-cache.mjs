@@ -10,7 +10,7 @@ import { routeRecord } from '../hub/routes.mjs';
 // threadOf's inputs, each with the part of the cache key that covers it (thread-cache.test.mjs holds this list to
 // threadOf's parameters, so a new input fails until it has its part):
 // - lines: a frozen line by its identity, any other by its content. files.mjs readLog parses a thread file again only
-//   when its stamp (inode, size, mtime) moves, and hands back the same frozen line objects until then, so the same
+//   when its stamp (files.mjs keeper) moves, and hands back the same frozen line objects until then, so the same
 //   frozen line is the same content; a line cards.mjs readThreadLog marks over is a new copy each read. The processes of
 //   the wait lines, which waitsOver asks whether they still run, are keyed by the lines waitsOver ends.
 // - events, owner, index: threadsOf passes index, which threadOf reads its events and the owner's questions through:

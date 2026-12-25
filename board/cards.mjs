@@ -120,13 +120,13 @@ export async function readReplyIndex(dir) {
   return index;
 }
 
-// → [{name, ext, n}] of event eventId's reply files in dir, oldest first.
+// → [{name, ext, n}] of eventId's reply files in dir, oldest first.
 export async function replyFilesOf(dir, eventId) {
   return (await readReplyIndex(dir)).get(eventId) || [];
 }
 
-// {<item id>: {<agent>: record}} from dir's <id>.json (agent main) and <id>@<agent>.json (builderFile), of the ids in
-// ids, a Set.
+// {<item id>: {<agent>: record}} from dir's <id>.json (main) and <id>@<agent>.json (builderFile), of the
+// Set ids. Frozen.
 /** @returns {Promise<Record<string, Record<string, RunRecord>>>} */
 export async function readAgents(dir, ids) {
   const files = (await namesIn(dir)).filter((f) => f.endsWith('.json') && ids.has(path.basename(f, '.json').split('@')[0]));
@@ -534,7 +534,7 @@ export async function refsOf(site, keys) {
   const want = new Set(keys);
   const refs = new Map();
   for (const source of await itemSources(site)) {
-    const itemFile = await readJSON(source.file, null);
+    const itemFile = await readKept(source.file, null);
     for (const it of Array.isArray(itemFile?.items) ? itemFile.items : []) {
       const key = `${source.slug}/${it.id}`;
       if (want.has(key)) refs.set(key, { ref: refOf(itemFile, it, tickets) });

@@ -90,20 +90,21 @@ test('an orchestrator wait reaches the page and leaves it, each with the one bui
   assert.deepEqual(eventLog(ctx.site, 'waits-history.jsonl').map((e) => e.kind), ['orchestrator-waits', 'waits-history'], 'both are in the log');
 }));
 
-test('a build opens neither the waits file nor its log, so a change to them needs none', (t) => withBoard(t, async (ctx) => {
+test('a build reads neither the waits file nor its log, so a change to them needs none', (t) => withBoard(t, async (ctx) => {
   await appendEvent(ctx.site, 'waits-history', { opened: [], cleared: [] });
   const isWaits = (file) => /^(orchestrator-waits|waits-history)/.test(path.basename(String(file)));
   assert.deepEqual(fs.readdirSync(path.join(ctx.site, 'data')).filter(isWaits).length, 2, 'both are there to be opened');
-  const opened = [];
-  for (const [api, names] of /** @type {[any, string[]][]} */ ([[fsp, ['readFile', 'open']], [fs, ['readFileSync', 'openSync', 'createReadStream']]])) {
+  // A file kept from a read before is only stated while it is unchanged (files.mjs keeper), so a stat counts as a read.
+  const read = [];
+  for (const [api, names] of /** @type {[any, string[]][]} */ ([[fsp, ['readFile', 'open', 'stat']], [fs, ['readFileSync', 'openSync', 'createReadStream', 'statSync']]])) {
     for (const name of names) {
       const real = api[name];
-      t.mock.method(api, name, function (file, ...rest) { opened.push(String(file)); return real.call(this, file, ...rest); });
+      t.mock.method(api, name, function (file, ...rest) { read.push(String(file)); return real.call(this, file, ...rest); });
     }
   }
   const snapshot = await readSnapshot(ctx.site, await outsideData(ctx.site), { subagents: true, home });
   buildBoard(snapshot);
   await cardNotesOf(snapshot.files);
-  assert.ok(opened.some((file) => path.basename(file) === 'items.json'), 'the build reads its files through what is counted');
-  assert.deepEqual(opened.filter(isWaits), []);
+  assert.ok(read.some((file) => path.basename(file) === 'items.json'), 'the build reads its files through what is counted');
+  assert.deepEqual(read.filter(isWaits), []);
 }));

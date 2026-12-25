@@ -7,7 +7,7 @@ import { statSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { boardConfig, itemSources, readEvents, readJSON } from './files.mjs';
+import { boardConfig, frozen, itemSources, keeper, readEvents, readJSON, readKept } from './files.mjs';
 import { heedingReads, notingReads } from '../shared/sure-read.mjs';
 import { outsideTasks } from './outside-deps.mjs';
 import { tasksDrawn } from './task-ref.mjs';
@@ -81,17 +81,22 @@ export async function shownEvents(site) {
 
 // e with its replies oldest first, and reply, the newest ({md|html|json, at, posted?}), or null. A reply to a message
 // from outside the board carries posted once it went there (outside-posts.mjs recordPost).
-// index, when given, is readReplyIndex's of the replies folder: a build lists the folder once for all its events.
+// index, when given, is readReplyIndex's of the replies folder: a build lists the folder once for all its events. Each
+// reply is kept until its file changes (files.mjs keeper), without posted, which another file holds.
+const replyFiles = keeper();
+const readReply = (f, ext) => replyFiles.read(f, async (st) => {
+  const text = await fs.readFile(f, 'utf8');
+  return frozen({ [ext]: ext === 'json' ? JSON.parse(text) : text, at: st.mtime.toISOString() });
+});
 export async function withReply(site, e, index) {
   const replies = repliesOf(site);
   const files = index ? index.get(e.id) || [] : await replyFilesOf(replies, e.id);
   const stamps = files.length && outsideOf(e) ? await postedStamps(site) : {};
   const replied = await Promise.all(files.map(async ({ name, ext }) => {
-    const f = path.join(replies, name);
     const posted = stamps[name.slice(0, -ext.length - 1)];
     try {
-      const [text, st] = await Promise.all([fs.readFile(f, 'utf8'), fs.stat(f)]);
-      return [{ [ext]: ext === 'json' ? JSON.parse(text) : text, at: st.mtime.toISOString(), ...(posted ? { posted } : {}) }];
+      const reply = await readReply(path.join(replies, name), ext);
+      return [posted ? { ...reply, posted } : reply];
     } catch { return []; }
   }));
   const all = replied.flat();
@@ -110,7 +115,7 @@ const prViewOf = (s, limited) => (s ? { title: s.title, url: s.url, state: s.sta
 // and for a build being started the record it is about to write (start-turn.mjs startingRecord).
 export async function liveFiles(site, wants = (_it, _slug) => true) {
   return (await Promise.all((await itemSources(site)).map(async (s) => {
-    const itemFile = await readJSON(s.file, null);
+    const itemFile = await readKept(s.file, null);
     if (!itemFile || !Array.isArray(itemFile.items)) return null;
     const wanted = itemFile.items.filter((it) => wants(it, s.slug));
     const dir = path.join(s.dir, 'agents');
@@ -189,7 +194,7 @@ export async function cardNotesOf(files) {
 async function withArchived(files, entries) {
   for (const a of entries) {
     const into = files.find((w) => w.slug === a.file);
-    if (into) into.itemFile.items.push(a.item);
+    if (into) into.itemFile = { ...into.itemFile, items: [...into.itemFile.items, a.item] };
     else files.push({ slug: a.file, itemFile: { items: [a.item] }, agents: {} });
   }
   await Promise.all(files.filter((w) => w.dir).map(async (w) => {
@@ -220,7 +225,7 @@ async function pageEvents(site, wants = (_e) => true) {
 }
 // The owner's questions, with the archive entries' among them.
 async function questionsWith(site, archived) {
-  const owner = await readJSON(path.join(dataOf(site), 'owner.json'), { items: [] });
+  const owner = await readKept(path.join(dataOf(site), 'owner.json'), { items: [] });
   return { ...owner, items: [...(owner.items || []), ...archived.flatMap((a) => a.questions || [])] };
 }
 

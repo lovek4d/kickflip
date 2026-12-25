@@ -11,7 +11,8 @@ import { fail } from './checks.mjs';
 import { outsideOf } from './domain.mjs';
 import { editJSON, readEvents } from './files.mjs';
 import { askedOriginal, ledNotes, quoted } from './lead-notes.mjs';
-import { freeNotesName, noteStamp, planPath, writeNotesFile } from './questions.mjs';
+import { planPath } from './notes-path.mjs';
+import { freeNotesName, noteStamp, writeNotesFile } from './questions.mjs';
 import { boardRepoOf } from './settings.mjs';
 import { assignTicket, stranded } from './task-ticket.mjs';
 

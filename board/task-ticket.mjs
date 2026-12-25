@@ -7,7 +7,7 @@ import { doneCloses, resolveTicket, ticketIn, moveTicket, reopenTicket } from '.
 import { renderCites } from './cites.mjs';
 import { BoardError, fail } from './checks.mjs';
 import { boardRepoOf } from './settings.mjs';
-import { planPath } from './questions.mjs';
+import { planPath } from './notes-path.mjs';
 import { editItem } from './edit-item.mjs';
 import { editJSON, itemSources, readJSON } from './files.mjs';
 import { builtCards } from './snapshot.mjs';
