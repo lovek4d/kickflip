@@ -3,6 +3,7 @@
 // reads changed. threadsOf (thread.mjs) calls the cache in threadOf's place (its stored.threadOf), with the same
 // arguments.
 import { createHash } from 'node:crypto';
+import { frozen } from './files.mjs';
 import { waitsOver } from './landing-line.mjs';
 import { threadOf as computeThread } from './thread.mjs';
 import { routeRecord } from '../hub/routes.mjs';
@@ -37,8 +38,6 @@ const storedKey = (value) => {
 // A question's fields threadOf reads: its number and words (numbered), url (leans), round_of, its resolution (actedBy,
 // ownerQuestion's state) and its options' ids and labels (actionText).
 const questionKey = (q) => [q.id, q.question, q.url, q.round_of, q.resolved, q.resolved_as, q.resolved_at, (q.options || []).map((o) => [o.id, o.label])];
-// The thread and each message frozen, not what a message shares with the snapshot (an event's files).
-const frozen = (msgs) => Object.freeze(msgs.map((m) => Object.freeze(m)));
 
 /** @param {string} key @param {any} thread threadOf's @param {string} cardsKey */
 function keyOf(key, { lines = [], index, delivered = {}, messages = {}, actedAt = '', closed = null, clearedAt = '', lastClose = '', noReply = {}, fromAsk = null, sorted = false, links = [], agents = {}, subagents = {}, reports = {}, landUnderWay = false, moved = [] }, cardsKey) {
@@ -52,8 +51,9 @@ function keyOf(key, { lines = [], index, delivered = {}, messages = {}, actedAt 
 }
 
 // → threadOf(key, thread) that answers from the cache. Each build passes one cards map to all its threads, so a new map
-// starts a build: what the build before it did not read is dropped then. A kept thread and its messages are frozen, as
-// every build after shares them, so a write into one is an error rather than a mark the next build keeps.
+// starts a build: what the build before it did not read is dropped then. A kept thread is frozen all the way down, with
+// what its messages share with the snapshot (an event's files), as every build after shares them and the sync takes a
+// message that is the same object to read the same (sync.mjs): a write into one is an error.
 export function threadCache(compute = computeThread) {
   let kept = new Map(), last = new Map(), cards = null, cardsKey = '';
   return (key, thread) => {

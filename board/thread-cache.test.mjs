@@ -2,7 +2,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import vm from 'node:vm';
 import { buildBoard, threadOf } from './domain.mjs';
+import { frozen } from './files.mjs';
+import { freshSync, keptOf, patchSince, stamp } from './sync.mjs';
 import { threadCache, THREAD_INPUTS } from './thread-cache.mjs';
 
 const at = (minute) => `2026-12-09T10:${String(minute).padStart(2, '0')}:00.000Z`;
@@ -184,6 +188,96 @@ test('a line that is not frozen, as a wait line marked over is, keys by its cont
   build(s(line));
   line.text = 'Changed.';
   assert.deepEqual(build(s(line)).computed, ['w/A1'], 'the same object, changed in place');
+});
+
+// The board's sync hashes a thread only when a line of it differs from the last one stamped
+// ([A page's update hashes only the threads and notes that changed](../docs/adr/2026-12-26-1010-a-pages-update-hashes-only-what-changed.md)),
+// which a kept line that stays the same object is taken to: so nothing in it may change in place.
+test('a kept thread is frozen all the way down, so a line that is the same object has the same words', () => {
+  const s = /** @type {any} */ (base());
+  const stored = frozen({ ts: at(3), who: 'claude', kind: 'hub', line: 'questions-added', text: '1 question added', questions: ['q1'], refs: [{ key: 'w/B1', at: 0 }], files: ['a.png'] });
+  s.threads['w/A1'] = [...A_LINES, stored];
+  s.events[0].replies = [{ at: at(4), md: 'Yes.', files: ['b.png'] }];
+  s.events[0].reply = s.events[0].replies[0];
+  s.events.push(...['q1', 'q2'].map((id, i) => ({ id: `n${i}`, ts: at(5), kind: 'owner-answer', data: { id, choice: 'A', note: 'Why', files: ['c.png'] }, reply: null, replies: [] })));
+  s.owner.items = [question(), question({ id: 'q2' })];
+  s.files[0].agents = { A1: { main: { kind: 'claude', started: at(7), done: at(8), calls: [{ at: at(8), text: 'Kept A' }] } } };
+  // The cache's own threads: a line a build copies after it is a new object, which the sync compares by value.
+  const cached = threadCache();
+  const kept = new Map();
+  buildBoard({ ...s, threadOf: (key, thread) => { const msgs = cached(key, thread); kept.set(key, msgs); return msgs; } });
+  const msgs = kept.get('w/A1');
+  assert.ok(msgs.some((m) => m.answers?.length === 2 && m.answers[0].replies), 'the answers folded into one');
+  assert.ok(msgs.some((m) => m.kind === 'calls'));
+  assert.ok(msgs.some((m) => m.refs && m.files));
+  const loose = [];
+  const walk = (value, path) => {
+    if (!value || typeof value !== 'object') return;
+    if (!Object.isFrozen(value)) loose.push(path);
+    for (const [k, v] of Object.entries(value)) walk(v, `${path}.${k}`);
+  };
+  for (const [key, thread] of kept) walk(thread, key);
+  assert.deepEqual(loose, []);
+});
+
+const context = vm.createContext({});
+vm.runInContext(fs.readFileSync(new URL('./public/ui-patch.js', import.meta.url), 'utf8'), context);
+const { threadPatch } = context.BoardUI;
+const plain = (v) => JSON.parse(JSON.stringify(v));
+
+test("over a run of edits the page receives the lines and notes that changed, as when every thread and note is hashed", () => {
+  const cached = threadCache();
+  // A frozen line, as a thread file's read gives it.
+  const said = (minute, text, more) => frozen({ ts: at(minute), who: 'claude', text, ...more });
+  const state = {
+    lines: [said(1, 'One'), said(2, 'Marked as staged', { command: 'staged', card: 'w/B1' })],
+    events: [{ id: 'n1', ts: at(3), kind: 'owner-answer', data: { id: 'q1', choice: 'A' }, reply: null, replies: [] }],
+    ticket: undefined,
+    notes: '# A',
+  };
+  const snapshot = () => ({
+    ...base(), tickets: { source: 'github' }, events: plain(state.events), threads: { 'w/A1': state.lines, 'w/B1': B_LINES },
+    files: [{ slug: 'w', agents: {}, itemFile: { internal: true, items: [card('A1'), { ...card('B1'), phase: 'ready', ...(state.ticket && { ticket: state.ticket }) }] } }],
+  });
+  // live keeps the sync in memory, as a server does; cold reads it back before each stamp, so it hashes everything.
+  let live = freshSync(1000), cold = freshSync(1000), page = { version: 1000, threads: new Map(), notes: {} };
+  const step = (what) => {
+    const built = buildBoard({ ...snapshot(), threadOf: cached });
+    const { threadViews, ...b } = built;
+    const board = { ...b, generatedAt: '2026-12-09T10:59:00.000Z' };
+    const kept = keptOf({ threadViews, cardNotes: { 'w/A1': state.notes, 'w/B1': null }, cardPrototypes: {} }, b.items);
+    const now = stamp(live, board, kept);
+    const was = stamp(plain(cold), board, kept);
+    assert.deepEqual(now.sync, was.sync, what);
+    for (const since of [page.version, 1001]) assert.deepEqual(patchSince(now.sync, now.board, since, kept), patchSince(was.sync, was.board, since, kept), what);
+    const patch = plain(patchSince(now.sync, now.board, page.version, kept) ?? {});
+    const { set, stale } = threadPatch(page.threads, patch.threads || {});
+    assert.deepEqual(plain(stale), [], what);
+    page = { version: now.sync.n, threads: new Map([...page.threads, ...set]), notes: { ...page.notes, ...patch.notes } };
+    assert.deepEqual(plain(Object.fromEntries(page.threads)), plain(Object.fromEntries(kept.threads)), what);
+    assert.equal(page.notes['w/A1'], state.notes, what);
+    live = now.sync;
+    cold = was.sync;
+    return patch;
+  };
+  step('the first board');
+  assert.deepEqual(step('nothing changed').threads, undefined);
+  state.lines = [...state.lines, said(10, 'Two')];
+  assert.equal(step('a new line').threads['w/A1'].lines.length, 1);
+  state.lines = state.lines.with(0, said(1, 'One, edited'));
+  assert.equal(step('an edited line').threads['w/A1'].from, 0);
+  state.lines = state.lines.slice(1);
+  assert.equal(step('a removed line').threads['w/A1'].from, 0);
+  state.events[0] = { ...state.events[0], reply: { at: at(11), md: 'Yes.' }, replies: [{ at: at(11), md: 'Yes.' }] };
+  assert.ok(step('a reply added to an old answer').threads['w/A1']);
+  state.events[0] = { ...state.events[0], reply: { at: at(11), md: 'No.' }, replies: [{ at: at(11), md: 'No.' }] };
+  assert.ok(step('the reply edited').threads['w/A1']);
+  state.ticket = '#5';
+  const renamed = step('a reference in an old line').threads['w/A1'];
+  assert.equal(renamed.lines.find((m) => m.command === 'staged').ref, '#5');
+  state.notes = '# A, changed';
+  assert.deepEqual(step('changed notes').notes, { 'w/A1': '# A, changed' });
+  assert.equal(step('nothing changed again').notes, undefined);
 });
 
 test("a question's fields threadOf does not read leave its thread cached", () => {

@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import { freshSync, keptOf, stamp, patchSince, syncAnswer, TOMBSTONES_KEPT, THREAD_APPENDS_KEPT } from './sync.mjs';
@@ -194,6 +195,53 @@ test('a thread keeps the numbers of its newest appends; a since older than them 
   assert.equal(s.threads['w/A'].appends.length, THREAD_APPENDS_KEPT);
   assert.equal(plain(since(s, { 'w/A': lines }, held).threads)['w/A'].from, 0);
   assert.equal(plain(since(s, { 'w/A': lines }, s.n - 1).threads)['w/A'].from, lines.length - 1);
+});
+
+// [A page's update hashes only the threads and notes that changed](../docs/adr/2026-12-26-1010-a-pages-update-hashes-only-what-changed.md)
+// The hashes fn takes.
+const hashed = (t, fn) => {
+  const spy = t.mock.method(crypto, 'createHash');
+  fn();
+  const { length } = spy.mock.calls;
+  spy.mock.restore();
+  return length;
+};
+const bothOf = (threads, notes) => ({ ...threadsOf(threads), ...notesOf(notes) });
+
+test('a stamp hashes no thread or notes that read the same, whether its lines are the same objects or new copies', (t) => {
+  const threads = { 'w/A': [Object.freeze(line('a1')), Object.freeze(line('a2'))], 'w/B': [Object.freeze(line('b1'))] };
+  const notes = { 'w/A': '# A', 'w/B': null };
+  const one = stamp(freshSync(START), board(), bothOf(threads, notes));
+  const boardAlone = hashed(t, () => stamp(one.sync, board()));
+  assert.equal(hashed(t, () => stamp(one.sync, board(), bothOf(threads, notes))), boardAlone);
+  assert.equal(hashed(t, () => stamp(one.sync, board(), bothOf({ 'w/A': [...threads['w/A']], 'w/B': plain(threads['w/B']) }, { ...notes }))), boardAlone, "a line a build makes anew, as a builder's is");
+  assert.equal(stamp(one.sync, board(), bothOf(plain(threads), notes)).sync.n, one.sync.n);
+});
+
+test('a stamp hashes a changed thread once, its old lines not again, and changed notes once', (t) => {
+  const old = Array.from({ length: 100 }, (_, i) => Object.freeze(line(`a${i}`)));
+  const one = stamp(freshSync(START), board(), bothOf({ 'w/A': old, 'w/B': [] }, { 'w/A': '# A' }));
+  const boardAlone = hashed(t, () => stamp(one.sync, board()));
+  const appended = { 'w/A': [...plain(old), line('new')], 'w/B': [] };
+  assert.equal(hashed(t, () => stamp(one.sync, board(), bothOf(appended, { 'w/A': '# A' }))), boardAlone + 1);
+  assert.equal(hashed(t, () => stamp(one.sync, board(), bothOf({ 'w/A': old, 'w/B': [] }, { 'w/A': '# A, changed' }))), boardAlone + 1);
+});
+
+test('a sync file read back hashes every thread and notes once, then none', (t) => {
+  const kept = bothOf({ 'w/A': [line('a1')], 'w/B': [] }, { 'w/A': '# A' });
+  const { sync } = stamp(freshSync(START), board(), kept);
+  const read = plain(sync);
+  const boardAlone = hashed(t, () => stamp(read, board()));
+  assert.equal(hashed(t, () => stamp(read, board(), kept)), boardAlone + 3);
+  assert.equal(hashed(t, () => stamp(read, board(), kept)), boardAlone);
+  assert.equal(stamp(read, board(), kept).sync.n, sync.n);
+});
+
+test("an array of lines the caller adds to after a stamp is still seen to have changed", () => {
+  const lines = [line('a1')];
+  const one = stamp(freshSync(START), board(), threadsOf({ 'w/A': lines }));
+  lines.push(line('a2'));
+  assert.equal(stamp(one.sync, board(), threadsOf({ 'w/A': lines })).sync.n, one.sync.n + 1);
 });
 
 test("the page appends a thread's new lines to the copy it holds, takes a whole thread in place, and names a thread whose copy doesn't end where the lines start as one to fetch", () => {

@@ -12,6 +12,7 @@
 // each name in offBoard ({<key>: <ref>}) is stamped by itself, so a patch carries the names that changed.
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
+import { isDeepStrictEqual } from 'node:util';
 import { replace } from './files.mjs';
 import { KEPT, TASK_KEPT, keeps } from './page-enums.mjs';
 
@@ -67,8 +68,10 @@ const SENT = {
   // docs/adr/2026-11-14-1340-threads-ride-the-boards-sync.md: h is the hash of its len lines, and appends [[n, from], …]
   // each append since cut, the lines from index from on added at n. A since below cut gets them whole.
   lines: {
-    record(old, lines, h, n) {
-      if (!old || lines.length <= old.len || hash(lines.slice(0, old.len)) !== old.h) return { n, cut: n, len: lines.length, h, appends: [] };
+    record(old, lines, h, n, before) {
+      // Whether old's lines still lead the thread: as the lines it was made of, else by their hash.
+      const led = old && lines.length > old.len && (before ? isDeepStrictEqual(before, lines.slice(0, old.len)) : hash(lines.slice(0, old.len)) === old.h);
+      if (!led) return { n, cut: n, len: lines.length, h, appends: [] };
       const appends = [...old.appends, [n, old.len]];
       const dropped = appends.splice(0, Math.max(0, appends.length - THREAD_APPENDS_KEPT));
       return { n, cut: Math.max(old.cut, dropped.at(-1)?.[0] ?? old.cut), len: lines.length, h, appends };
@@ -80,15 +83,30 @@ const SENT = {
   },
 };
 
+// [A page's update hashes only the threads and notes that changed](../docs/adr/2026-12-26-1010-a-pages-update-hashes-only-what-changed.md)
+// The thing each record was last made of in this process, so one that reads the same is not hashed again: a kept line is
+// the same frozen object (thread-cache.mjs), and one a build makes anew is compared by value. A record read from
+// data/sync.json has none, so its thing is hashed once.
+const madeOf = new WeakMap();
+
 // A row's records after was, for its things now (key → thing). → the records, or null when none changed or went.
 function recordsOf(name, was = {}, things = new Map(), n) {
   let changed = Object.keys(was).some((key) => !things.has(key));
   const out = {};
   for (const [key, thing] of things) {
-    const h = hash(thing);
-    if (was[key]?.h === h) { out[key] = was[key]; continue; }
-    changed = true;
-    out[key] = SENT[KEPT[name].sent].record(was[key], thing, h, n);
+    const old = was[key];
+    const before = old && madeOf.get(old);
+    let record = old;
+    if (before === undefined || !isDeepStrictEqual(before, thing)) {
+      const h = hash(thing);
+      if (old?.h !== h) {
+        changed = true;
+        record = SENT[KEPT[name].sent].record(old, thing, h, n, before);
+      }
+    }
+    // A thread's array is copied, so a line its caller adds to it later still shows as one.
+    madeOf.set(record, Array.isArray(thing) ? [...thing] : thing);
+    out[key] = record;
   }
   return changed ? out : null;
 }
