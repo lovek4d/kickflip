@@ -69,7 +69,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { routeRecord } from '../hub/routes.mjs';
-import { boardAt, boardWatch, claimStart, linksOf, stopPreviousWatcher } from '../hub/boards.mjs';
+import { boardAt, boardWatch, claimStart, linksOf, stopPreviousWatcher, withTasks } from '../hub/boards.mjs';
 import { parentOf, sessionGoneWhy } from '../hub/live.mjs';
 import { replace } from '../board/files.mjs';
 import { ackPing, markDelivered, readDelivered } from '../board/store.mjs';
@@ -158,7 +158,7 @@ async function tell(route, dir, session, waits, log) {
 // link reads as reaching the board.
 function linkLines(dir) {
   const self = boardAt(dir);
-  return self ? linksOf(self, { listen: 'listening' }).filter((l) => !l.ok).map((l) => `link ${l.link} ${l.detail}`) : [];
+  return self ? linksOf(withTasks(self), { listen: 'listening' }).filter((l) => !l.ok).map((l) => `link ${l.link} ${l.detail}`) : [];
 }
 
 // Writes through a temp file and a rename, so a reader of the cursor or watcher.json sees the old file or the new one, never half.

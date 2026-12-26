@@ -10,6 +10,7 @@
 // reviewerLogins: {login: name} of its picks (shared/reviewer-list.mjs pickedReviewers) and its unfinished cards' extras
 // (board/review.mjs reviewersOn) with a GitHub login, owner, watch, filter}. prs are the open PRs on any of its cards: every item with a PR that isn't merged or dropped, with no
 // monitor.json opt-in; a card showing a PR is the opt-in.
+// boardAt gives a board without what comes from its tasks: files, prs, depPRs and reviewerLogins.
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -187,25 +188,31 @@ function depPRsOf(files) {
 // time the owner chose to pull only new issues from (tickets/issue-pull.mjs), or null for every open issue.
 const pullSinceOf = (cfg) => (typeof cfg.pull_issues_since === 'string' && Date.parse(cfg.pull_issues_since) ? cfg.pull_issues_since : null);
 
+// A board's own entry: its manifest site and board.json settings, with none of its tasks, so no item file is read
+// (docs/adr/2026-12-26-1020-a-boards-own-entry-is-read-without-its-tasks.md).
 // defaults: Hub settings' Board defaults, which a board.json key overrides (board/settings.mjs settingsOf).
-function boardOf(route, s, defaults = readBoardDefaults()) {
+function entryOf(route, s, defaults = readBoardDefaults()) {
   const cfg = readJSON(path.join(s.dir, 'board.json'), {});
   const auto = (k) => (boardDefaultValue(k, cfg[k]) ? cfg[k] : defaults[k]);
-  const kind = kindOf(cfg);
-  const files = filesOf(s.dir, cfg, kind);
   const github = s.github;
-  const list = readReviewerList();
-  const picked = pickedReviewers(cfg, list);
-  const onCards = { extra_reviewers: files.flatMap(({ itemFile }) => itemFile.items.filter((it) => it && it.lane !== 'done').flatMap((it) => it.extra_reviewers || [])) };
+  const picked = pickedReviewers(cfg, readReviewerList());
   return {
-    route, dir: s.dir, port: s.port, title: cfg.title || s.title || route, kind, files, prs: prsOf(files, github), depPRs: depPRsOf(files), github, ...(s.remote && !github ? { remote: s.remote } : {}), branch: s.branch, ...(buildsLocally(s) ? { local: true } : {}), ...(validBuildTarget(cfg.build_target) ? { build_target: cfg.build_target } : {}), skipDraft: cfg.skip_draft === true, autoMerge: auto('auto_merge'),
+    route, dir: s.dir, port: s.port, title: cfg.title || s.title || route, kind: kindOf(cfg), github, ...(s.remote && !github ? { remote: s.remote } : {}), branch: s.branch, ...(buildsLocally(s) ? { local: true } : {}), ...(validBuildTarget(cfg.build_target) ? { build_target: cfg.build_target } : {}), skipDraft: cfg.skip_draft === true, autoMerge: auto('auto_merge'),
     // docs/adr/2026-11-27-2345-a-board-pulls-in-open-github-issues-no-task-names.md (tickets/issue-pull.mjs)
     pullIssues: auto('pull_issues'), pullSince: pullSinceOf(cfg),
     // docs/adr/2026-12-07-0100-a-board-can-mirror-each-tasks-thread-on-its-linear-issue.md (tickets/linear-comments.mjs)
     linearMirror: auto('linear_mirror'),
     githubLogin: typeof cfg.github_login === 'string' && /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/.test(cfg.github_login) ? cfg.github_login : null,
-    tickets: cfg.tickets, picked, reviewers: picked.filter((r) => r.slack_user).map((r) => r.name), reviewerLogins: reviewerLogins(reviewersOn(onCards, picked, list).reviewers), owner: s.owner || null, folder: folderOf(s), watch: boardWatch(s), filter: s.filter || null,
+    tickets: cfg.tickets, picked, reviewers: picked.filter((r) => r.slack_user).map((r) => r.name), owner: s.owner || null, folder: folderOf(s), watch: boardWatch(s), filter: s.filter || null,
   };
+}
+
+// entry with what its board's tasks give it, read now: files, prs, depPRs and reviewerLogins.
+/** @param {ReturnType<typeof entryOf>} entry */
+export function withTasks(entry) {
+  const files = boardFiles(entry.dir);
+  const onCards = { extra_reviewers: files.flatMap(({ itemFile }) => itemFile.items.filter((it) => it && it.lane !== 'done').flatMap((it) => it.extra_reviewers || [])) };
+  return { ...entry, files, prs: prsOf(files, entry.github), depPRs: depPRsOf(files), reviewerLogins: reviewerLogins(reviewersOn(onCards, entry.picked, readReviewerList()).reviewers) };
 }
 
 // docs/adr/2026-12-08-0300-a-boards-event-log-and-waits-records-are-day-files.md
@@ -216,7 +223,7 @@ export const boardWatch = (s) => [...(Array.isArray(s.watch) && s.watch.length ?
 // Every board site in the manifest (a site whose cmd runs board/server.mjs), in manifest order.
 export function listBoards(manifest = readManifest()) {
   const defaults = readBoardDefaults();
-  return Object.entries(manifest?.sites || {}).filter(([, s]) => isBoardSite(s)).map(([route, s]) => boardOf(route, s, defaults));
+  return Object.entries(manifest?.sites || {}).filter(([, s]) => isBoardSite(s)).map(([route, s]) => withTasks(entryOf(route, s, defaults)));
 }
 
 // Two paths name one folder when they are equal or resolve to the same real folder, as a saved path through a link does.
@@ -225,10 +232,11 @@ export function samePath(a, b) {
   return path.resolve(a) === path.resolve(b) || real(a) === real(b);
 }
 
-// The board served from `dir`, for its own server; null when the manifest has no board there.
+// The entry of the board served from `dir`, without its tasks (withTasks adds them); null when the manifest has no
+// board there.
 export function boardAt(dir, manifest = readManifest()) {
   const found = Object.entries(manifest?.sites || {}).find(([, s]) => isBoardSite(s) && samePath(s.dir, dir));
-  return found ? boardOf(...found) : null;
+  return found ? entryOf(...found) : null;
 }
 
 // What a board server answers an event sent for another board's folder (the x-kickflip-board header), writing nothing: the

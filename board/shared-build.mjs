@@ -2,7 +2,7 @@
 // The board's shared build (server.mjs sharedBoard) and what keys it.
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { fail } from './checks.mjs';
+import { BoardError } from './checks.mjs';
 import { notingReads } from '../shared/sure-read.mjs';
 
 // What the board reads of data/watcher.json: the turn's marks (domain.mjs turnOf, and the since its activity reads), not
@@ -16,11 +16,11 @@ export async function watcherStamp(file) {
 
 // [A failed read never counts as an empty file](../docs/adr/2026-12-22-1406-a-failed-read-never-counts-as-an-empty-file.md)
 // A page draws a build made without a file that couldn't be read; a check that writes from it takes wholeBuild's, which
-// refuses it. The next build, a minute on at most, reads the file again.
+// refuses it as a failed read, so the check runs again. The next build, a minute on at most, reads the file again.
 const missing = new WeakMap();
 /** @template {object} T @param {() => Promise<T>} build @returns {Promise<T>} */
 export async function notedBuild(build) {
-  /** @type {{file: string, error: Error}[]} */
+  /** @type {{file: string, error: NodeJS.ErrnoException}[]} */
   const unread = [];
   const built = await notingReads(unread, build);
   if (unread.length) missing.set(built, unread[0]);
@@ -29,7 +29,7 @@ export async function notedBuild(build) {
 /** @template {object} T @param {T} built @returns {T} */
 export function wholeBuild(built) {
   const unread = missing.get(built);
-  if (unread) fail(`${path.basename(unread.file)} can't be read, so the board isn't whole and this check waits for its next try: ${unread.error.message}`);
+  if (unread) throw Object.assign(new BoardError(`${path.basename(unread.file)} can't be read, so the board isn't whole and this check waits for its next try: ${unread.error.message}`), { code: unread.error.code });
   return built;
 }
 

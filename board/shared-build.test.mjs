@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { tempDir } from '../shared/temp-dir.mjs';
-import { createSharedBuild, watcherStamp } from './shared-build.mjs';
+import { createSharedBuild, notedBuild, watcherStamp, wholeBuild } from './shared-build.mjs';
+import { failedRead, isFailedRead } from '../shared/sure-read.mjs';
 
 const gated = () => {
   const builds = [];
@@ -49,6 +50,14 @@ test('changes while a build runs rebuild once, after it', async () => {
   assert.equal(await c, 'three');
   assert.equal(await get('3', ['3']), 'three');
   assert.equal(builds.length, 2);
+});
+
+test('a build made without a file it could not read is refused as a failed read, so its check runs again', async () => {
+  const built = await notedBuild(async () => {
+    failedRead('/board/data/items.json', Object.assign(new Error('permission denied'), { code: 'EACCES' }));
+    return {};
+  });
+  assert.throws(() => wholeBuild(built), (e) => isFailedRead(e) && /items\.json can't be read/.test(String(e)));
 });
 
 test('a failed build is forgotten', async () => {

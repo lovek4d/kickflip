@@ -376,7 +376,7 @@ import { fireSchedules, readSchedules, setSchedule, removeSchedule } from './sch
 import { recordEvents } from './talked.mjs';
 import { boardConfig, eventId, readEvents, readJSON, replaceJSON, tellOnWrite } from './files.mjs';
 import { changed as rulesChanged, readHubRules } from '../hub/rules.mjs';
-import { boardAt, sessionTurn, linksOf, samePath, MISDIRECTED } from '../hub/boards.mjs';
+import { boardAt, sessionTurn, linksOf, samePath, withTasks, MISDIRECTED } from '../hub/boards.mjs';
 import { issueBacklog } from '../tickets/issue-pull.mjs';
 import { orchestratorNow, orchestratorOut } from '../hub/sessions.mjs';
 import { nodeBin } from '../bin/install.mjs';
@@ -662,10 +662,10 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     const generatedAt = now().toISOString();
     const cfg = await config();
     const picks = new Set(cfg.reviewer_picks || []);
-    // join: the Orchestrator panel's command (hub/sessions.mjs joinOf), which the saved copy holds too.
+    // join: the Orchestrator panel's command (joinOf), in saved copies too.
     const { self, join, listen, built } = await heardBoard();
     built.items = built.items.map((it) => (it.worktree && !existsSync(it.worktree) ? { ...it, worktree: null } : it));
-    const links = self ? linksOf(self, { listen }) : null;
+    const links = self && linksOf(withTasks(self), { listen });
     return { generatedAt, title: cfg.title, reviewers: readReviewerList().map(({ id, name, slack_user, github }) => ({ id, name, slack_user, github, picked: picks.has(id) })), ...built, links, join, setup: await setupOf(here, links),
       holdChoices: HOLD_CHOICES, orchestratorWaits: shownWaits(await readJSON(path.join(data, 'orchestrator-waits.json'), null), built) };
   }
@@ -1129,7 +1129,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
         if (!['assigned', 'all'].includes(mode)) return json(res, 400, { error: 'mode takes assigned or all' });
         const self = boardAt(here);
         if (!self) return json(res, 404, { error: 'This board isn’t in the hub’s manifest.' });
-        try { return json(res, 200, { backlog: await issueBacklog(self, mode) }); } catch (e) { return json(res, 502, { error: `Couldn’t count the open issues: ${e.message}` }); }
+        try { return json(res, 200, { backlog: await issueBacklog(withTasks(self), mode) }); } catch (e) { return json(res, 502, { error: `Couldn’t count the open issues: ${e.message}` }); }
       }
       // Board Settings' Description: the hub's manifest entry, which the router reads (settings.mjs readBoardDescription).
       if (p === '/api/description' && req.method === 'GET') return json(res, 200, readBoardDescription(here));

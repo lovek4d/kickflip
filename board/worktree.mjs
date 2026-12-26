@@ -10,7 +10,7 @@ import { gh } from '../shared/gh.mjs';
 import { BoardError } from './checks.mjs';
 import { settingsOf, storedTickets } from './settings.mjs';
 import { ticketSlug } from '../tickets/tickets.mjs';
-import { boardAt, readJSON, readManifest, samePath } from '../hub/boards.mjs';
+import { boardAt, boardFiles, readJSON, readManifest, samePath, withTasks } from '../hub/boards.mjs';
 import { boardRepo } from '../hub/board-repo.mjs';
 import { followFolder } from '../hub/base-worktree.mjs';
 import { withFileLock } from '../hub/locks.mjs';
@@ -270,7 +270,7 @@ export function builderRepo(site, { repo, id, manifest = readManifest() } = {}) 
   const folder = repo ?? (chosen.copy || chosen.repo || fail(`/${board.route} has no folder recorded; run kickflip join in a clone of its repo`));
   const { prs } = settingsOf(readJSON(path.join(board.dir, 'board.json'), {}), chosen);
   const remote = !chosen.local || prs;
-  const own = remote && id ? board.files.flatMap(({ itemFile }) => itemFile.items).find((it) => it?.id === id)?.base : null;
+  const own = remote && id ? boardFiles(board.dir).flatMap(({ itemFile }) => itemFile.items).find((it) => it?.id === id)?.base : null;
   const base = own || chosen.branch || 'main';
   const inBase = chosen.copy && samePath(folder, chosen.copy) && base === (chosen.branch || 'main');
   return { repo: folder, base, remote, lands: inBase ? { dir: chosen.repo, branch: chosen.on, ...(chosen.folder ? { folder: chosen.copy } : {}) } : { dir: folder, branch: base } };
@@ -319,10 +319,10 @@ const signedInLogin = () => (ghLogin ??= gh(['api', 'user', '--jq', '.login']).t
 // docs/adr/2026-11-18-1220-builder-branches-are-named-by-user-board-and-ticket.md
 export async function branchName(site, id) {
   const board = site ? boardAt(site) : null;
-  return board ? boardBranch(board, id) : id;
+  return board ? boardBranch(withTasks(board), id) : id;
 }
 
-// branchName for a board already read (hub/boards.mjs boardOf).
+// branchName for a board already read with its tasks (hub/boards.mjs listBoards).
 export async function boardBranch(board, id) {
   const item = board.files.flatMap(({ itemFile }) => itemFile.items).find((it) => it?.id === id);
   const tickets = storedTickets(board.tickets);
