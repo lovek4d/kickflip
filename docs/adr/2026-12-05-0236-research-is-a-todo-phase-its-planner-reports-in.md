@@ -1,6 +1,6 @@
 # Research is a Todo phase its planner reports in
 
-Superseded in part by [research and review are one reader agent](2026-12-23-0100-research-and-review-are-one-reader-agent.md): the phase is reading, a reader works it, and its answer is one markdown report.
+Superseded in part by [research and review are one reader agent](2026-12-23-0100-research-and-review-are-one-reader-agent.md): the phase is reading, a reader works it, and its answer is one markdown report. Amended by [a builder's line starts at its briefing](2026-12-26-0930-a-builders-line-starts-at-its-briefing.md): a task in reading reads discussing.
 
 A research task (benchmark the CLI against an MCP server) went through Implement: its builder measured, wrote a report, made no commit, and handed back. Verified, the land refused with nothing to land and resumed the builder to make a commit, and the orchestrator closed the task itself. The owner (12/04): only builders need Implement; Todo tasks may spend tokens, Implement is about code and commits. They then asked for researching as a phase like prototyping, back to discussing once the report is posted, and `/research` in an ask with no new buttons.
 

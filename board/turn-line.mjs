@@ -19,6 +19,7 @@ import { samePath } from '../hub/boards.mjs';
 import { withFileLock } from '../hub/locks.mjs';
 import { audit, hubAudit } from '../shared/audit.mjs';
 import { withHold } from '../shared/hold.mjs';
+import { ordinal } from '../shared/ordinal.mjs';
 import { saying, spoken } from '../shared/refs.mjs';
 import { boardTitle, whose } from './task-ref.mjs';
 
@@ -35,8 +36,6 @@ export const BENCHMARK = 'benchmark';
 export const sayEntry = (entry, home) => (entry.kind === 'restart' ? 'Hub restart, for new code' : saying(whose(entry, home), (name) => `${name}'s ${WORK[entry.kind] ?? 'tests'}`));
 /** @param {Entry} entry @param {any} [home] */
 export const nameOf = (entry, home) => spoken(sayEntry(entry, home));
-const ORDINAL = new Intl.PluralRules('en', { type: 'ordinal' });
-const ordinal = (n) => `${n}${{ one: 'st', two: 'nd', few: 'rd' }[ORDINAL.select(n)] ?? 'th'}`;
 // Where an entry stands in the line, place counting from 1, and what is right ahead of it.
 export const placeWords = (place, after) => `${place === 1 ? 'next' : `${ordinal(place)} in line`}, after ${after}`;
 

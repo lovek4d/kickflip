@@ -1,7 +1,7 @@
 // Work card renderers: the lines and chips of a card in a lane, on the board page. Needs ui.js, ui-enums.js,
 // ui-progress-bar.js, ui-try.js and ui-card-actions.js.
 (function () {
-  const { esc, escText, ago, lasted, clock, cardTime, etaLine, counted, countedText, linkText, refText, refWords, searchText, PAUSED, badge, cardActions, withdrawButton, BUTTON, ACTION_KIND, ASKING, needsAction, BUILDER_KIND, PR_STATE, PHASES, LINK_ARROW, progressBar } = globalThis.BoardUI;
+  const { esc, escText, ago, lasted, clock, cardTime, etaLine, counted, countedText, linkText, refText, refWords, searchText, PAUSED, badge, cardActions, withdrawButton, BUTTON, ACTION_KIND, ASKING, needsAction, BUILDER_KIND, PR_STATE, PHASES, briefsBuilder, LINK_ARROW, progressBar, iconText } = globalThis.BoardUI;
   const EXTERNAL = { target: '_blank', rel: 'noopener' };
   // The PR badge is the one place a PR's state and CI show: its mark and tone, with the state and the CI in its title
   // (docs/adr/2026-11-14-1600-a-prs-one-badge-shows-draft-ready-by-ci-or-merged.md): draft grey ●, ready by CI orange ●,
@@ -238,8 +238,10 @@
   const shownWait = (it) => (it.waits?.[0]?.kind === 'pr-comment' ? null : it.waits?.[0] || null);
   // docs/adr/2026-12-14-2330-the-orchestrator-works-on-one-topic-and-its-line-releases-it.md: a card idle on the
   // orchestrator (domain.mjs orchestratorWaitsOf) reads thinking while it is the orchestrator's topic (working,
-  // workingSince), else waking up (waking), else waiting for orchestrator.
+  // workingSince), else waking up (waking), else waiting for orchestrator. One it prepares for its builder says so as
+  // its stage (phaseWord) alone.
   function orchestratorStatus(it) {
+    if (briefsBuilder(it)) return '';
     if (it.working) return `<div class="line3 sub agent">${counted('thinking', 'thinking…', it.workingSince)}</div>`;
     return `<div class="line3 sub agent${tone(it)} waiting-gray">${it.waking ? globalThis.BoardUI.wakingUp(shownWait(it).since) : globalThis.BoardUI.grayPulse('waiting for orchestrator', shownWait(it).since)}</div>`;
   }
@@ -287,20 +289,24 @@
   }
   // docs/adr/2026-11-11-1200-every-lane-has-phases.md
   // A Todo, In Review or Done card's phase as a word: blue for a New card, grey until the owner's Start, orange once
-  // staged, green once it can go, purple once merged.
+  // staged, green once it can go, purple once merged. The stored phases that say which agent a task is for, grilling,
+  // prototyping and reading, read discussing: the live status says what an agent does.
   // In Progress shows its phase only as its progress bar, and In Review only draft: its reviewer chips and
   // Next line say what else it waits on. A card's block follows it.
   const PHASE_LOOK = {
-    new: ['new', 'info'], triaging: ['triaging', 'quiet'], backlog: ['backlog', 'quiet'], discussing: ['discussing', 'quiet'], grilling: ['grilling', 'quiet'], prototyping: ['prototyping', 'quiet'], reading: ['reading', 'quiet'], staging: ['staged', 'notice'], ready: ['ready', 'success'],
+    new: ['new', 'info'], triaging: ['triaging', 'quiet'], backlog: ['backlog', 'quiet'], discussing: ['discussing', 'quiet'], grilling: ['discussing', 'quiet'], prototyping: ['discussing', 'quiet'], reading: ['discussing', 'quiet'], staging: ['staged', 'notice'], ready: ['ready', 'success'],
     draft: ['draft', 'quiet'],
     merged: ['merged', 'merged'], closed: ['closed', 'quiet'],
   };
   // A triaging card's word names who filed it: a task here by its number now, another board's as written. One of
-  // several ready gives its place (pull-queue.mjs).
-  function phaseWord({ kind, lane, phase, ask, queuePlace: at }, links) {
+  // several ready gives its place (pull-queue.mjs). A staged one reads briefing, its dot pulsing, while the orchestrator
+  // prepares it for its builder.
+  function phaseWord(it, links) {
+    const { kind, lane, phase, ask, queuePlace: at } = it;
     const look = PHASE_LOOK[phase];
     if (kind !== 'work' || lane === 'progress' || !look || !PHASES[lane].includes(phase)) return '';
-    const [word, tone] = look;
+    const [stage, tone] = look;
+    const word = briefsBuilder(it) ? iconText('pulse', 'current', 'briefing') : stage;
     const from = phase === 'triaging' && ask ? `${SEP}<span class="card-from">From ${ask.from ? esc(ask.from.words) : linkText(ask.by, links)}</span>` : '';
     return `<span class="card-phase ph-${tone}">${word}${at?.of > 1 ? ` ${at.n}/${at.of}` : ''}</span>${from}`;
   }

@@ -74,9 +74,9 @@ test("a finished build at the orchestrator's check is verifying", () => {
   assert.match(it.line, /^Verifying · the orchestrator's check/);
 });
 
-test('a verifying run keeps the name it worked under, and a merged one reads its role, model and level', () => {
+test('a build reads its role, model and level while it verifies and once it merged', () => {
   const main = { ...verified, effort: 'high' };
-  assert.match(shown({ land: land('checking', { check: { at: at(10) } }) }, { main }).whole, /^Claude Opus agent · verifying · quick check/);
+  assert.match(shown({ land: land('checking', { check: { at: at(10) } }) }, { main }).whole, /^Builder · verifying · quick check \(\d+m\) · Opus high/);
   assert.match(shown({ lane: 'done', closed_at: at(20), land: land('landed', { since: at(20), sha: 'abc' }) }, { main }).whole, /^Builder · merged · Opus high/);
 });
 

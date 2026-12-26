@@ -31,6 +31,10 @@
     review: Object.freeze(['draft', 'reviewers', 'merge']),
     done: Object.freeze(['merged', 'closed']),
   });
+  // [A builder's line starts at its briefing](../../docs/adr/2026-12-26-0930-a-builders-line-starts-at-its-briefing.md)
+  // Whether the orchestrator is preparing the task for its builder: it is on the staged task (working), and owes no other
+  // agent's brief there. The task's stage and its builder's line (board/builder-line.mjs) read briefing while it is.
+  const briefsBuilder = (it) => it.phase === 'staging' && Boolean(it.working) && !it.planning;
   // A message is a line someone wrote to the owner or the owner wrote: the owner's text, Claude's or a builder's prose, a
   // GitHub comment. A status, agent, calls, ask-link, visual, report, move or hub line, a command line and a bare request
   // or tap line carry no words of their own, and what a builder and the orchestrator say to each other is not the owner's,
@@ -106,5 +110,5 @@
   };
   const stopAsk = (what, name) => STOP_ASKS[what](name);
 
-  Object.assign(globalThis.BoardUI ||= {}, { KEEPS, KEPT, TASK_KEPT, FILES_KEPT, keeps, JOIN_STATES, BUTTON, ACTION_KIND, ASKING, needsAction, resolvedByOf, BUILDER_KIND, PR_STATE, PHASES, isMessage, builderTalkWords, isSent, stopAsk });
+  Object.assign(globalThis.BoardUI ||= {}, { KEEPS, KEPT, TASK_KEPT, FILES_KEPT, keeps, JOIN_STATES, BUTTON, ACTION_KIND, ASKING, needsAction, resolvedByOf, BUILDER_KIND, PR_STATE, PHASES, briefsBuilder, isMessage, builderTalkWords, isSent, stopAsk });
 })();

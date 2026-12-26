@@ -57,6 +57,7 @@ import { ASK_WAITS, withHub } from './with-hub.mjs';
 import { needsAnswer } from './needs.mjs';
 import { askNext, callsStep, replyNext, UNBLOCKED_RESTART, UNOWNED_NEXT } from './builder-message-next.mjs';
 import { placeInQueue, pullableCard, pullQueue } from './pull-queue.mjs';
+import { addBuilderLines } from './builder-line.mjs';
 import { STAGING_STEP } from './staging-next.mjs';
 import { INTAKE_NEXT } from './intake-next.mjs';
 import { orchestratorWaits } from './wait-order.mjs';
@@ -1136,6 +1137,7 @@ export function buildBoard(snapshot) {
   // Items arrive in the order the page shows them (public/ui-order.js).
   items.sort(laneOrder);
   placeInQueue(items);
+  addBuilderLines(items, threadViews, snapshot.plannersHeld);
 
   // Built again after the sort, so the item topics follow the lanes' order.
   const topicList = topicsOf();
@@ -1223,7 +1225,6 @@ const oldestFirst = (a, b) => (a.since && b.since ? a.since.localeCompare(b.sinc
 
 export { needsAnswer };
 
-// docs/adr/2026-12-05-1517-one-launches-due-list-feeds-the-launch-passes-and-the-hold-line.md
 // What the board server does with a tracked headless build (runs.mjs headless-builders.json's entry, with alive whether
 // its process lives and limited whether its run ended on the usage limit) on card key, with sets reviveSets's:
 // drop (its record closed), stopped (the orchestrator stopped it: handed back), keep (paused or blocked, running, or
@@ -1277,7 +1278,6 @@ export function launchesDue(items, { queued = {}, rebases = {}, fixes = {}, base
     ...of('brief', briefsDue(items).map(({ key, kind, skill }) => ({ key, agent: kind, skill })), (d) => ({ planner: plans({ kind: d.agent }), from: byKey.get(d.key).briefs.find((b) => inQueue(b, d.agent, d.skill) && b.brief).brief.at })),
     ...of('rebase', rebasesDue(items, rebases, baseOf), () => ({})),
     ...of('fix', fixesDue(items, fixes), () => ({})),
-    // pauseWork orders the resumes.
     ...pauseWork(items, { now, cap, usageHeld: (kind) => Boolean(pausing[kind]) }).resume.map((key) => {
       const run = mainBuild(byKey.get(key));
       return { run: 'resume', key, kind: providerOf(run.kind) ?? 'claude', bumped: bump(key), planner: false, from: run.pause.paused, failed: run.pause.failed };
@@ -1288,7 +1288,6 @@ export function launchesDue(items, { queued = {}, rebases = {}, fixes = {}, base
     ...of('relaunch', Object.entries(tracked).filter(([key, entry]) => reviveStep(key, entry, sets) === 'launch').map(([key]) => ({ key })),
       (e) => ({ kind: providerOf(tracked[e.key].kind) ?? 'claude', from: mainBuild(byKey.get(e.key))?.started ?? null, failed: tracked[e.key].failed })),
     ...of('restart', items.filter((i) => i.stuckSince && i.stuckSince < stuckBefore && !i.finished && !i.blocked).map((i) => ({ key: i.key })), (e) => ({ from: byKey.get(e.key).stuckSince })),
-    // pullOf orders the pulls.
     ...queue.map((key) => ({ run: 'pull', key, kind: 'claude', bumped: bump(key), planner: false, from: byKey.get(key).readiedAt })),
   ];
 }

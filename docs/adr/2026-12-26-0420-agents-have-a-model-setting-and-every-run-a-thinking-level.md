@@ -1,6 +1,6 @@
 # Agents have a model setting, and every run a thinking level
 
-Status: accepted (lovek4d/kickflip#2121)
+Status: accepted (lovek4d/kickflip#2121). Amended by [a builder's line starts at its briefing](2026-12-26-0930-a-builders-line-starts-at-its-briefing.md): a build's line names its role, model and level while it runs too.
 
 Amends [Models and land tests are hub settings only](2026-11-18-0800-models-and-land-tests-are-hub-settings-only.md), [One line is an agent's whole run, from its brief to its end](2026-12-26-0230-one-line-is-an-agents-whole-run-from-its-brief-to-its-end.md) and [Every agent resumes where it stopped](2026-12-26-0019-every-agent-resumes-where-it-stopped.md), and makes an exception to [A tap waits for the server to record it](2026-11-03-1850-a-tap-waits-for-the-server-to-record-it.md).
 

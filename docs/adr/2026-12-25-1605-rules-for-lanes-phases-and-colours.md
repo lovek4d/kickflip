@@ -16,7 +16,7 @@ These rules were written only in the glossary. Each was checked against the code
 
 ### Phase
 
-- The word for a Todo task in reading is grey, as for the other planning phases (`board/public/ui-cards.js` `PHASE_LOOK`).
+- A Todo task in reading reads discussing, in grey, as the other planning phases do (`board/public/ui-cards.js` `PHASE_LOOK`, [a builder's line starts at its briefing](2026-12-26-0930-a-builders-line-starts-at-its-briefing.md)).
 
 ### Todo phase
 

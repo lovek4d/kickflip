@@ -1,5 +1,7 @@
 # Every lane has phases
 
+Amended by [a builder's line starts at its briefing](2026-12-26-0930-a-builders-line-starts-at-its-briefing.md): grilling, prototyping and reading read discussing, and a staged task reads briefing while the orchestrator prepares it.
+
 A work card stores a `phase` beside its `lane`, and the store writes both in one move (the owner's model A, #382). Each lane has its own phases, shared by the page and the domain in `ui-enums.js` `PHASES`:
 
 - **Todo**: new, grilling, prototyping, staging, ready. This is the old Todo `state`, renamed; "new" is a Todo card with no phase stored.

@@ -344,16 +344,15 @@
   }
   // [A running run's row is pinned to the bottom of its thread](../../docs/adr/2026-12-23-1735-a-running-runs-row-is-pinned-to-the-bottom-of-its-thread.md)
   // [One line is an agent's whole run, from its brief to its end](../../docs/adr/2026-12-26-0230-one-line-is-an-agents-whole-run-from-its-brief-to-its-end.md)
-  // A run's row: "<agent> · <state> · notes · <time>", once it ends "Builder · finished · Sonnet high · notes · …", the whole line coloured by its newest line's tone, else its state
+  // A run's row: "<agent> · <state> · notes · <time>", a build's or an ended run's "Builder · finished · Sonnet high · notes · …", coloured by its newest line's tone, else its state
   // (threads.css .run-row), the state counted while it works or waits, "notes" a link that opens the run's notes and
-  // activity in the reader sheet (app-reader.js openRunNotes), its brief until it has any and none while that is written,
-  // and its newest line's time quiet. Its lines draw only there.
+  // activity in the reader sheet (app-reader.js openRunNotes), its brief until it has any (a builder's: its task's
+  // notes) and none while that is written. Its lines draw only there.
   // docs/adr/2026-12-09-2046-a-runs-subagents-read-from-its-log.md: a run that started subagents counts them between
-  // its agent and its state, and takes the higher colour of itself and them (AGENTS.md colour priority): a failed one
-  // reads "subagent failed" in red, and one still running after the run ended reads working in orange, over a planner's
-  // blue too.
-  // A resumed row reads "<agent> · resumed · <why> · …", and its notes link names its section. A skill's agent is its
-  // /name. One the board can stop takes the owner's stop (resumed-rows.mjs stopsOf, app-threads.js).
+  // its agent and its state, and takes the higher colour of itself and them: a failed one reads "subagent failed", red,
+  // and one still running after the run ended reads working, orange.
+  // A resumed row reads "<agent> · resumed · <why> · …", and its notes link names its section. One the board can stop
+  // takes the owner's stop (resumed-rows.mjs stopsOf, app-threads.js).
   const stopRun = ({ id, what, name }) => ` · <button type="button" class="link-text run-stop" data-agent-stop="${esc(id)}" data-what="${what}"${name ? ` data-name="${esc(name)}"` : ''}>stop</button>`;
   function runRow(m, links) {
     const run = m.folded;
@@ -361,17 +360,20 @@
     const stepped = ['verifying', 'paused'].includes(run.state);
     const kidsRun = Boolean(kids?.running) && run.state !== 'running' && !stepped;
     const says = (state, since) => (since ? counted('run-count', state, since, '') : esc(state));
-    const word = kids?.failed && run.state !== 'failed' ? says('subagent failed') : kidsRun ? says('working', kids.since)
+    const { waitsFor, taskNotes } = run.lines[0];
+    const word = waitsFor ? linkText(`briefed · ${waitsFor}`, links)
+      : kids?.failed && run.state !== 'failed' ? says('subagent failed') : kidsRun ? says('working', kids.since)
       : stepped ? countedText('run-count', run.step.words, run.step.since, links, '')
       : run.state === 'running' ? says('working', run.lines[0].ts) : run.state === 'waiting' ? says('waiting', run.end.ts)
         : says(run.error ? `couldn't start: ${run.error}` : run.held ? `briefed · starts ${run.held.until ? `at ${time(run.held.until)}` : 'when the pause ends'}` : run.state);
     const fault = run.fault || Boolean(kids?.failed);
     const tone = kids?.running && run.tone !== 'red' ? 'orange' : run.tone;
     const classes = ['run-row', run.state, run.held && 'held', fault ? 'fault' : tone && `tone-${tone}`, !kids?.running && (run.planner ? 'planner' : run.reviewer && 'reviewer')].filter(Boolean).join(' ');
-    const notes = run.state === 'briefing' ? '' : ` · <a class="run-notes" href="notes.html?run=${esc(encodeURIComponent(run.run))}${run.section ? `&amp;section=${esc(encodeURIComponent(run.section))}` : ''}">notes</a>`;
+    const query = taskNotes ? `item=${encodeURIComponent(taskNotes)}` : `run=${encodeURIComponent(run.run)}${run.section ? `&section=${encodeURIComponent(run.section)}` : ''}`;
+    const notes = run.state === 'briefing' || taskNotes === null ? '' : ` · <a class="run-notes" href="notes.html?${esc(query)}">notes</a>`;
     const count = kids ? `${kids.count} ${kids.count === 1 ? 'subagent' : 'subagents'} · ` : '';
-    // An ended run is named by its role, its model and level after its state (agent-names.mjs ranAt).
-    const ran = !GOING.includes(run.state) && run.ran;
+    // A build or an ended run is named by its role, its model and level after its state (agent-names.mjs ranAt).
+    const ran = !(GOING.includes(run.state) && (run.planner || run.reviewer)) && run.ran;
     const words = `${agentWords(ran && !run.skill ? { ...run, agent: run.title } : run, links)} · ${count}<span class="run-state">${word}</span>${ran ? ` · ${esc(ran)}` : ''}`;
     return statusLine(classes, `${mark(['briefing', 'running', 'verifying'].includes(run.state) || kidsRun ? WORKING_DOT : AGENT_DOT)}${words}${notes}${run.stops ? stopRun(run.stops) : ''}`, run.lines.at(-1).ts);
   }

@@ -158,7 +158,7 @@ const phaseWord = (html) => [...html.matchAll(/<span class="card-phase ph-(\w+)"
 test("Todo, In Review and Done end a card's last line with its phase word, toned by who acts next; In Progress shows only its bar", async () => {
   const words = [
     ['todo', 'new', 'new', 'info'], ['todo', 'discussing', 'discussing', 'quiet'],
-    ['todo', 'grilling', 'grilling', 'quiet'], ['todo', 'prototyping', 'prototyping', 'quiet'],
+    ['todo', 'grilling', 'discussing', 'quiet'], ['todo', 'prototyping', 'discussing', 'quiet'], ['todo', 'reading', 'discussing', 'quiet'],
     ['todo', 'staging', 'staged', 'notice'], ['todo', 'ready', 'ready', 'success'],
     ['review', 'draft', 'draft', 'quiet'],
     ['done', 'merged', 'merged', 'merged'], ['done', 'closed', 'closed', 'quiet'],
@@ -175,7 +175,7 @@ test("Todo, In Review and Done end a card's last line with its phase word, toned
   assert.match(progress, /phase-bars/);
 });
 
-test('a blocked ready card shows ready, then its block; a grilling card shows its word and no dashes', async () => {
+test('a blocked ready card shows ready, then its block; a grilling card reads discussing, with no dashes', async () => {
   const footerWords = (html) => html.match(/<div class="line6 sub card-time">(.*?)<\/div>/)[1].replace(/<[^>]+>/g, '');
   const blockedBy = [{ key: 'w/B1', ref: '#2' }];
   const blockedReady = card({ lane: 'todo', phase: 'ready', ready: false, blocked: true, blockedBy });
@@ -184,7 +184,7 @@ test('a blocked ready card shows ready, then its block; a grilling card shows it
   assert.match(footerWords(card({ lane: 'todo', phase: 'ready', ready: false, ownerBlock: { until: null } })), / · ready · blocked$/);
   assert.match(footerWords(card({ lane: 'todo', phase: 'staging', staging: true, blocked: true, blockedBy })), / · staged · blocked by #2$/);
   const grilling = card({ lane: 'todo', phase: 'grilling', builder: { planner: true, kind: 'grill', progress: 'Reading', at: '2020-01-01T10:00:00.000Z', alive: true } });
-  assert.deepEqual(phaseWord(grilling), [['grilling', 'quiet']]);
+  assert.deepEqual(phaseWord(grilling), [['discussing', 'quiet']]);
   assert.doesNotMatch(grilling, /phase-bars/);
 });
 
