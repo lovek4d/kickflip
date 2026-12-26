@@ -7,6 +7,8 @@
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
+import { fileMark } from './file-mark.mjs';
+import { failedRead } from './sure-read.mjs';
 
 export const RETENTION = {
   // hub/host-load-log.mjs, ~3 KB a tick: its own days, which its writer sweeps.
@@ -83,7 +85,7 @@ export const dayFilesOf = (base) => {
 export function logParts(base, re = null, { from = '' } = {}) {
   const read = (file) => {
     let lines;
-    try { lines = fs.readFileSync(file, 'utf8').split('\n'); } catch { return null; }
+    try { lines = fs.readFileSync(file, 'utf8').split('\n'); } catch (e) { failedRead(file, e); return null; }
     // What follows the last newline: empty, or a line with none yet.
     const open = lines.pop();
     try { JSON.parse(open); lines.push(open); } catch {}
@@ -93,6 +95,11 @@ export function logParts(base, re = null, { from = '' } = {}) {
   return [...(single ? [{ day: null, file: base, lines: single }] : []), ...dayFilesOf(base).filter(({ day }) => day >= from).map(({ day, file }) => ({ day, file, lines: read(file) || [] }))]
     .map((p) => ({ ...p, lines: re ? p.lines.filter((l) => re.test(l)) : p.lines }));
 }
+
+// What logParts would read, told without reading it: the marks (./file-mark.mjs) of base and of its day files from
+// day from on, which differ once one of them moved or a day file came or went.
+export const logMark = (base, { from = '' } = {}) => [base, ...dayFilesOf(base).filter(({ day }) => day >= from).map((f) => f.file)]
+  .map((file) => `${file} ${fileMark(file)}`).join('\n');
 
 // A watcher's cursor on a log's parts (bin/wait-events.mjs) is {day, line}: every line of the days before day read,
 // and line lines of day's file. A number is the cursor on a log of one file, the lines of it read, or, with no such

@@ -38,6 +38,7 @@ import { cursorAt, cursorPast, logParts, unseen } from '../shared/retention.mjs'
 import { boardAudit } from '../shared/audit.mjs';
 import { recordManifest } from '../shared/setting-audit.mjs';
 import { readUsageGate } from '../shared/usage-gate.mjs';
+import { codeOf } from '../shared/code-stamp.mjs';
 
 const SKILL_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // Paths under $HOME are read on each call, so a process that changes HOME (the in-process CLI tests) sees its own.
@@ -567,25 +568,9 @@ function slackLink(board, state) {
 }
 
 // ---------- hub code ----------
-// The code the hub runs: hub/hub.mjs and every file it imports by a relative path, followed through the skill.
-// → {hash, files: [path from the skill dir]}. entry points elsewhere only in tests.
-const RELATIVE_IMPORT = /\b(?:from|import)\s*['"](\.\.?\/[^'"]+)['"]/g;
-export function hubCode(entry = path.join(SKILL_DIR, 'hub', 'hub.mjs')) {
-  const root = path.dirname(path.dirname(entry));
-  const seen = new Map();
-  const visit = (file) => {
-    if (seen.has(file)) return;
-    let src;
-    try { src = fs.readFileSync(file); } catch { return; }
-    seen.set(file, src);
-    for (const m of src.toString('utf8').matchAll(RELATIVE_IMPORT)) visit(path.resolve(path.dirname(file), m[1]));
-  };
-  visit(entry);
-  const files = [...seen.keys()].map((f) => path.relative(root, f)).sort();
-  const h = crypto.createHash('sha256');
-  for (const f of files) h.update(f).update('\0').update(seen.get(path.join(root, f))).update('\0');
-  return { hash: h.digest('hex').slice(0, 12), files };
-}
+// The code the hub runs: hub/hub.mjs and every file it imports by a relative path, followed through the skill
+// (../shared/code-stamp.mjs codeOf). → {hash, files: [path from the skill dir]}. entry points elsewhere only in tests.
+export const hubCode = (entry = path.join(SKILL_DIR, 'hub', 'hub.mjs')) => codeOf(entry);
 
 // The code a board site's server runs, as hubCode hashes it from the board/server.mjs in its cmd, resolved from the
 // folder the hub starts it in (docs/adr/2026-11-04-0056-a-board-server-whose-code-changed-restarts-between-builders.md).

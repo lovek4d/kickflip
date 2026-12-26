@@ -58,6 +58,8 @@
 // to say whether a watcher runs (docs/adr/2026-10-29-1639-the-board-shows-github-checks-and-watcher-health.md).
 // It exits printing `watcher-updated: …` when wait-events.mjs or a module it imports changed since it started
 // (../shared/code-stamp.mjs), its events left for the next watcher: the session relaunches it, as for any exit.
+// An idle pass reads neither its code nor its logs: each is read again only once a file of it moved
+// (docs/adr/2026-12-26-0945-noticing-new-code-or-lines-reads-only-what-moved.md).
 // It first stops the watcher that file records for the same route and session (../hub/boards.mjs stopPreviousWatcher),
 // and exits printing nothing, its events left for the next watcher, once the session that launched it has died
 // (../hub/live.mjs sessionGone), checked on each wake and again before it prints
@@ -73,9 +75,10 @@ import { replace } from '../board/files.mjs';
 import { ackPing, markDelivered, readDelivered } from '../board/store.mjs';
 import { handOver } from '../board/messages.mjs';
 import { readUsageGate, heldUsageEvent, holdsWork, pausedLine } from '../shared/usage-gate.mjs';
-import { cursorAt, logParts, unseen } from '../shared/retention.mjs';
+import { cursorAt, logMark, logParts, unseen } from '../shared/retention.mjs';
 import { needsOrchestrator } from '../board/domain.mjs';
-import { codeStamp } from '../shared/code-stamp.mjs';
+import { codeOf } from '../shared/code-stamp.mjs';
+import { notingReads } from '../shared/sure-read.mjs';
 import { byTopic, ownerWords, plainLine, recordOnly, saysItAll, signalLine, toldAlready, waitsOf, wasRead } from './event-lines.mjs';
 import { readTold, standingLines, standingWords, toldFile, waitLines } from './standing-words.mjs';
 
@@ -90,6 +93,25 @@ function matching(s, base = {}) {
   const res = Object.create(null);
   for (const f of boardOf(s) ? boardWatch(s) : s.watch || ['data/events.jsonl']) res[f] = logParts(path.resolve(s.dir, f), re, { from: routeRecord(base, f)?.day });
   return res;
+}
+// What matching would read, told without reading it: it moves once a log of its does, or the filter or watch list.
+const logsMark = (s, base) => JSON.stringify([s.filter, ...(boardOf(s) ? boardWatch(s) : s.watch || ['data/events.jsonl'])
+  .map((f) => logMark(path.resolve(s.dir, f), { from: routeRecord(base, f)?.day }))]);
+// → (s, base) => {now, told}: matching's parts and the reader of what each wait record's events already told
+// (./event-lines.mjs toldAlready), both kept until a log moves, so an idle pass reads no log
+// (docs/adr/2026-12-26-0945-noticing-new-code-or-lines-reads-only-what-moved.md). A read that failed isn't kept.
+function logReader() {
+  let mark, kept;
+  return (s, base) => {
+    // Taken before the read, so a line written during it shows on the next pass.
+    const next = logsMark(s, base);
+    if (next !== mark) {
+      const unread = [];
+      kept = { now: notingReads(unread, () => matching(s, base)), told: toldAlready(() => Object.values(matching(s)).flatMap((parts) => parts.flatMap((p) => p.lines))) };
+      mark = unread.length ? undefined : next;
+    }
+    return kept;
+  };
 }
 // Each log's cursor past every line it holds now.
 const cursorsAt = (seen) => Object.fromEntries(Object.entries(seen).map(([f, parts]) => [f, cursorAt(parts)]));
@@ -189,7 +211,8 @@ export async function watch({ route, session, entry = fileURLToPath(import.meta.
   const cursorFile = path.resolve(s0.dir, 'data', `.watch-cursor-${session}.json`);
   const watcherFile = path.resolve(s0.dir, 'data', 'watcher.json');
   stopPreviousWatcher(s0.dir, route, session);
-  const code = codeStamp(entry);
+  const startedOn = codeOf(entry).hash;
+  const readLogs = logReader();
   // A newer watcher may already own the file, so only this watcher's record gets its exit time.
   let goneBy;
   // news: a watched log changed since the last look began; look ends the wait for it.
@@ -253,15 +276,14 @@ export async function watch({ route, session, entry = fileURLToPath(import.meta.
       // The code this watcher runs changed on disk (a land, an update): exit by itself, its events left for the next
       // watcher, so the session relaunches it on the new code
       // (docs/adr/2026-12-09-1230-a-watcher-exits-by-itself-when-its-own-code-changes.md).
-      if (code.changed()) { log(UPDATED); return 0; }
+      if (codeOf(entry).hash !== startedOn) { log(UPDATED); return 0; }
       // Each pass reads the cursor the file holds.
       try { base = JSON.parse(fs.readFileSync(cursorFile, 'utf8')); } catch {}
       const gate = readUsageGate();
       const eligible = (line) => gate.state !== 'paused' || !heldUsageEvent(line);
-      const now = matching(s, base);
       // The board records the wait a message opens about half a second after the message. The message's own wake told of
-      // it, so the record is read past, waking nobody and never printed.
-      const told = toldAlready(() => Object.values(matching(s)).flatMap((parts) => parts.flatMap((p) => p.lines)));
+      // it, so told reads the record past, waking nobody and never printing it.
+      const { now, told } = readLogs(s, base);
       const unread = Object.entries(now).map(([f, parts]) => ({ f, lines: unseen(parts, routeRecord(base, f)) }));
       const added = Object.fromEntries(unread.map(({ f, lines }) => [f, lines.filter((line) => !told(line))]));
       const waiting = Object.fromEntries(Object.keys(now).map((f) => [f, [...(routeRecord(base.$quietHeld, f) || []), ...(routeRecord(base.$usageHeld, f) || []), ...added[f]]]));

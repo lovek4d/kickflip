@@ -10,6 +10,7 @@ import { watch as watchInProcess, confirmed, logChanges } from './wait-events.mj
 import { sessionGone as sessionGoneFor } from '../hub/live.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 import { tellOnWrite } from '../board/files.mjs';
+import { localDay } from '../shared/retention.mjs';
 
 const write = (file, data) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, typeof data === 'string' ? data : JSON.stringify(data)); };
 
@@ -263,6 +264,68 @@ test("a watcher exits by itself when its code or a module it imports changes, an
   write(path.join(code, 'watcher.mjs'), "export { b } from './b.mjs';\n// edited\n");
   assert.equal(await next.run(), 0);
   assert.match(next.out(), /^watcher-updated/, 'the entry file itself counts');
+});
+
+// docs/adr/2026-12-26-0945-noticing-new-code-or-lines-reads-only-what-moved.md
+test('an idle watcher reads its logs again only when one moves, and still sees a lifted pause and a closed session', async (t) => {
+  const { home, dir } = shop(t);
+  const settings = path.join(home, '.claude', 'kickflip', 'settings.json');
+  write(settings, { paused_until: new Date(Date.now() + 3600_000).toISOString() });
+  const dayLog = (date, kind) => {
+    const name = `events-${localDay(date)}.jsonl`;
+    write(path.join(dir, 'data', name), JSON.stringify({ id: kind, kind, ts: new Date().toISOString() }) + '\n');
+    return name;
+  };
+  fs.rmSync(path.join(dir, 'data', 'events.jsonl'));
+  dayLog(new Date(Date.now() - 86400_000), 'github-change');
+  let closed = false;
+  const w = inProcess(t, home, { pid: 900001, gone: () => closed });
+  await w.pass(2);
+  const reads = [];
+  const read = fs.readFileSync;
+  t.mock.method(fs, 'readFileSync', (file, ...rest) => {
+    if (/(events|waits-history)[^/]*\.jsonl$/.test(String(file))) reads.push(path.basename(String(file)));
+    return read(file, ...rest);
+  });
+  await w.pass(3);
+  assert.deepEqual(reads, [], 'nothing moved');
+  const today = dayLog(new Date(), 'card-unblocked');
+  await w.pass();
+  assert.ok(reads.includes(today), 'a new day file is read');
+  // The cursor this pass may move to the new day, which leaves the older files out of the next read.
+  await w.pass();
+  reads.length = 0;
+  await w.pass(2);
+  assert.deepEqual(reads, []);
+  closed = true;
+  await w.pass(2);
+  assert.equal(w.finished(), true, 'a closed session ends it with no log moved');
+  assert.equal(w.out(), '');
+  const next = inProcess(t, home, { pid: 900002 });
+  await next.pass(2);
+  assert.equal(next.finished(), false);
+  write(settings, {});
+  assert.equal(await next.run(), 0);
+  assert.match(next.out(), /"kind":"github-change"/, 'a lifted pause wakes it with no log moved');
+  assert.match(next.out(), /"kind":"card-unblocked"/);
+});
+
+test('a log that could not be read is read again on the next pass, though no log moved', async (t) => {
+  const { home, add } = shop(t);
+  const w = inProcess(t, home, { pid: 900001 });
+  await w.pass(2);
+  const read = fs.readFileSync;
+  let fails = 1;
+  t.mock.method(fs, 'readFileSync', (file, ...rest) => {
+    if (fails && String(file).endsWith('events.jsonl')) { fails -= 1; throw Object.assign(new Error('too many open files'), { code: 'EMFILE' }); }
+    return read(file, ...rest);
+  });
+  add('ask');
+  await w.pass();
+  assert.equal(w.finished(), false);
+  await w.pass();
+  assert.equal(w.finished(), true);
+  assert.match(w.out(), /"kind":"ask"/);
 });
 
 // docs/adr/2026-12-09-0350-the-hub-joins-a-board-for-the-orchestrator-it-starts.md
