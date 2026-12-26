@@ -7378,14 +7378,20 @@ test("opening a building card keeps its unread count until its lines show, and k
   assert.equal(lastChild().getAttribute('class'), 'phase-bars');
 });
 
+// → the window's scroll, which the board reads and sets: scrollY, and in scrolls how far each of the board's own went.
+function pageScroll({ win }) {
+  const view = { scrolls: [], get scrollY() { return win.scrollY; }, set scrollY(y) { win.scrollY = y; } };
+  win.scrollTo = (x, y) => { view.scrolls.push(y - view.scrollY); view.scrollY = y; };
+  return view;
+}
+
 function layOut(b) {
-  const view = { scrollY: 0, scrolls: [] };
+  const view = pageScroll(b.page);
   const all = () => { const out = []; const walk = (n) => { for (const c of n.children) { out.push(c); walk(c); } }; walk(b.doc.body); return out; };
   Object.getPrototypeOf(b.root).getBoundingClientRect = function () {
     const i = all().indexOf(this);
     return { top: i * 2 - view.scrollY, bottom: (i + this.querySelectorAll('*').length + 1) * 2 - view.scrollY };
   };
-  b.page.win.scrollBy = (x, y) => { view.scrolls.push(y); view.scrollY += y; };
   return view;
 }
 
@@ -7455,8 +7461,7 @@ test("with nothing open and no box focused, a card leaving a lane above the scre
 // A block layout of the page: each element 2px tall, or its height in sizes, then its children below it; a closed
 // details shows only its summary, and what it hides has an empty box at 0, as in a browser. scrollY scrolls it.
 function flowOut(b, sizes = new Map()) {
-  // The page's scroll is the window's, which the board reads.
-  const view = { scrolls: [], get scrollY() { return b.page.win.scrollY; }, set scrollY(y) { b.page.win.scrollY = y; } };
+  const view = pageScroll(b.page);
   const boxes = () => {
     const out = new Map();
     let y = 0;
@@ -7474,7 +7479,6 @@ function flowOut(b, sizes = new Map()) {
     const r = boxes().get(this);
     return r ? { top: r.top - view.scrollY, bottom: r.bottom - view.scrollY, height: r.bottom - r.top } : { top: 0, bottom: 0, height: 0 };
   };
-  b.page.win.scrollBy = (x, y) => { view.scrolls.push(y); view.scrollY += y; };
   return view;
 }
 
@@ -11549,7 +11553,7 @@ test("opening or closing a fold in a thread grows it downward with its summary h
   const b = boardOnDom({ open: ['w/A1'], seen: { 'w/A1': at(7) }, board: boardOf([workCard('A1', { lane: 'progress', othersAt: [at(8), at(9)] })]), threads: { 'w/A1': msgs } });
   await b.settle();
   // A closed fold draws only its summary; an open one draws its lines too.
-  const view = { scrollY: 0, scrolls: [] };
+  const view = pageScroll(b.page);
   const drawn = (el) => {
     const out = [];
     const walk = (n) => { for (const c of n.children) { out.push(c); if (c.matches('details') && !c.open) out.push(...c.children.filter((k) => k.matches('summary'))); else walk(c); } };
@@ -11557,7 +11561,6 @@ test("opening or closing a fold in a thread grows it downward with its summary h
     return out;
   };
   Object.getPrototypeOf(b.root).getBoundingClientRect = function () { return { top: drawn().indexOf(this) * 2 - view.scrollY }; };
-  b.page.win.scrollBy = (x, y) => { view.scrolls.push(y); view.scrollY += y; };
   const box = () => b.root.querySelector('form[data-reply="w/A1"] textarea');
   const boxTop = () => box().getBoundingClientRect().top;
   const fold = () => b.root.querySelector('[data-thread="w/A1"] details.calls');

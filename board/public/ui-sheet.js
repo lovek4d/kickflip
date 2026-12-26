@@ -57,6 +57,8 @@
     }, true);
     // The reader's --dim changes with the width.
     globalThis.addEventListener?.('resize', () => dimPage());
+    // The page can scroll under the viewer, as when the phone turns, and the viewer goes with it.
+    globalThis.addEventListener?.('scroll', () => { for (const dialog of apart) dialog.style.setProperty('--page-y', `${globalThis.scrollY}px`); }, { passive: true });
   }
 
   // A sheet's header: its title, an h2 the dialog's aria-labelledby names by id, and the ghost ✕ that closes it, which

@@ -37,8 +37,9 @@ BoardView.part((B) => {
   // the pane's edge; below, the page does.
   const column = () => (matchMedia('(min-width: 900px)').matches ? B.root.querySelector('.split > main') : null);
   const scrollNow = () => column()?.scrollTop ?? scrollY;
-  const scrollByY = (dy) => (column() || window).scrollBy(0, dy);
   const scrollToY = (y) => { if (column()) column().scrollTop = y; else scrollTo(0, y); };
+  // To a position, never by an amount: Safari lands a scrollBy twice on a column that has just begun to scroll.
+  const scrollByY = (dy) => scrollToY(scrollNow() + dy);
   const topOf = (el) => el.getBoundingClientRect().top;
   const laneOf = (card) => card.closest('details.lane')?.dataset.lane;
   // Whether card is in a shut lane or fold, where it shows nowhere, though the browser may still give it a box.
@@ -100,21 +101,31 @@ BoardView.part((B) => {
   // The card the open sheets were opened from, {key, find, top}: the anchor behind them, in any lane it is drawn in, until
   // the last modal sheet closes and puts it back at top (returnToSource). A landing, or a scroll the board makes, forgets it.
   let source = null;
+  // Whether a modal sheet covers the board.
+  let covered = false;
+  // The place kept through a turn of the phone (startTurn), {find, offset, rise, settled}: what the board held as it began,
+  // or the line being read in it, and how far below the screen's top. Kept until the owner's next touch on the board, so
+  // turning back is exact. {atTop: true} is the board's own top.
+  let turned = null;
   // The card last tapped, {key, moves, top}: a scroll or press since voids it.
   let tapped = null;
   const sourceAnchor = () => { const card = source?.find(); return card ? { find: source.find, top: topOf(card) } : null; };
   // When each thing the board holds ends, by what happened. The source ends as the last sheet closes too
   // (returnToSource), and a pinned or opened one once it no longer shows (anchorNow).
   const ended = {
-    press() { pinned = null; moves++; },
-    scroll() { opened = null; moves++; },
+    // One in a sheet over the board leaves the turn's place, as it leaves the source.
+    press() { pinned = null; if (!covered) turned = null; moves++; },
+    scroll() { opened = null; turned = null; moves++; },
     // A landing, or a scroll the board makes itself.
-    boardScroll() { source = null; tapped = null; pinned = null; opened = null; },
+    boardScroll() { source = null; tapped = null; pinned = null; opened = null; turned = null; },
   };
   // docs/adr/2026-12-26-0612-one-order-says-what-the-board-holds.md
   // What the board holds, the first of these that shows: every repaint, size change and end of a search reads this order.
   // A repaint tries each in turn, since it may take the first away; between repaints only the first is read.
   function* holding() {
+    // Itself taken from this order, as the turn began.
+    const place = turned?.find && retop(turned);
+    if (place) yield place;
     const field = fieldAnchor();
     if (field) yield field;
     const from = sourceAnchor();
@@ -169,7 +180,7 @@ BoardView.part((B) => {
     const anchors = [...holding()];
     keepFocus(paint);
     const kept = anchors.find(hold);
-    if (typing) pinned = anchors[0];
+    if (typing) pinned = typing;
     take(anchorNow());
     return kept;
   }
@@ -193,7 +204,7 @@ BoardView.part((B) => {
   // settling) keeps the anchor in place. An anchor that no longer shows, such as a card in a lane just shut, gives way
   // to the topmost card on screen now.
   const watcher = new ResizeObserver(() => {
-    if (!anchor) return;
+    if (holdTurn() || !anchor) return;
     if (hold(anchor)) anchorY = scrollNow(); else take(anchorNow());
   });
   watcher.observe(B.root);
@@ -201,7 +212,10 @@ BoardView.part((B) => {
   B.atUnmount(() => watcher.disconnect());
   // Captured on the window: an element's scroll doesn't bubble, and the page's and the column's both land here.
   B.on(window, 'scroll', () => {
-    if (scrollNow() === anchorY || holdPastKeyboard()) return;
+    if (scrollNow() === anchorY) return;
+    // While the phone turns a scroll is the browser's, and is undone. Behind a sheet none is the owner's either.
+    if (turned && (covered || !turned.settled)) { if (!covered) holdTurn(); return; }
+    if (holdPastKeyboard()) return;
     ended.scroll();
     take(anchorNow());
   }, { capture: true, passive: true });
@@ -214,6 +228,49 @@ BoardView.part((B) => {
   for (const type of ['pointerdown', 'keydown']) B.on(window, type, (ev) => { if (ev.key !== 'Escape' && !within(ev, '#searchBar')) ended.press(); }, { capture: true, passive: true });
   for (const type of ['wheel', 'touchmove']) B.on(window, type, (ev) => { if (!within(ev, '#searchBar[hidden]')) ended.press(); }, { capture: true, passive: true });
   B.on(B.root, 'focusout', () => setTimeout(() => take(anchorNow())));
+  // docs/adr/2026-12-26-1130-a-turned-phone-keeps-the-line-being-read.md
+  // As the phone begins to turn, the old layout still there: the place the last turn kept, else the first thing the board
+  // holds. One that starts above the screen is being read part way down, so the line at the screen's top is kept;
+  // one with no line left on screen, only its last edge, gives way to the next.
+  function startTurn() {
+    if (turned) { turned.settled = false; return; }
+    if (scrollNow() <= 0 && !fieldAnchor()) { turned = { atTop: true }; return; }
+    const { top, bottom } = screen();
+    const places = [...holding()].map(({ find, top: at, rise }) => ({ find, offset: at - top, rise, settled: false }));
+    for (const place of places) {
+      const line = place.offset >= 0 || place.rise === moves ? {} : globalThis.BoardUI.readingLine(place.find, { top, bottom });
+      if (line) { turned = { ...place, ...line }; return; }
+    }
+    // No text on screen, such as a picture filling it.
+    turned = places[0] ?? null;
+  }
+  // → whether the board was put back at the turn's place. A phone on its side shows less than half the height, so what
+  // was further down than that sits at the screen's foot, above the bottom bar and the keyboard.
+  function holdTurn() {
+    if (!turned) return false;
+    if (turned.atTop) scrollToY(0);
+    else {
+      const el = turned.find();
+      if (!el) { turned = null; return false; }
+      const { top, bottom } = screen();
+      const bar = column() ? 0 : parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--bar-h')) || 0;
+      const foot = Math.min(bottom - bar, vv ? vv.offsetTop + vv.height : bottom);
+      const lowest = Math.max(0, foot - top - el.getBoundingClientRect().height);
+      hold({ ...turned, top: top + Math.min(turned.offset, lowest) });
+    }
+    // The source goes back, as its sheets close, to where the turn left it.
+    const from = sourceAnchor();
+    if (from) source.top = from.top;
+    take(anchorNow());
+    return true;
+  }
+  B.atUnmount(globalThis.BoardUI.onTurn({
+    start: startTurn,
+    hold(last) {
+      if (!holdTurn() || !last) return;
+      if (turned.atTop) turned = null; else turned.settled = true;
+    },
+  }));
   // The anchor follows the mouse (docs/adr/2026-11-16-0916-the-topmost-card-on-screen-stays-put-through-any-reorder-or-resize.md).
   // A move can land between a size change and the watcher, so the old anchor is held first, unless the page has scrolled.
   function point(next) {
@@ -289,7 +346,6 @@ BoardView.part((B) => {
     const key = ev.target.closest?.('details.item')?.dataset.key;
     tapped = key ? { key, moves } : null;
   }, true);
-  let covered = false;
   B.atUnmount(globalThis.BoardUI.onStack((modal) => {
     covered = modal;
     // A sheet can close itself in the middle of a repaint, whose own hold comes after, so the card goes back once that
@@ -307,6 +363,7 @@ BoardView.part((B) => {
     if (covered || !source) return;
     const { find, top } = source;
     source = null;
+    if (holdTurn()) return;
     if (!putBack(find, top)) take(anchorNow());
   }
   // Where the owner left the board, kept for its next mount in this page or a reload: the page's scroll, the cards on
