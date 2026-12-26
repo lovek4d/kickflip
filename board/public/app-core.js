@@ -35,8 +35,9 @@ BoardView.part((B) => {
 
   // Runs paint through keepFocus and keeps the anchor where it was on screen, scrolling the page by however far it
   // moved, in the same task so nothing visibly jumps (docs/adr/2026-10-30-1637-an-open-card-moves-at-once-and-the-page-follows-it.md).
-  // The anchor is the field being typed in, Done included, else the pinned field or card, such as the one the owner just
-  // acted on ([the page follows a card the owner just acted on](docs/adr/2026-12-09-1340-the-page-follows-a-card-the-owner-just-acted-on.md)),
+  // The anchor is the field being typed in, Done included, else the card the open sheets were opened from (source), else
+  // the pinned field or card, such as the one the owner just acted on
+  // ([the page follows a card the owner just acted on](docs/adr/2026-12-09-1340-the-page-follows-a-card-the-owner-just-acted-on.md)),
   // else what the mouse is over (hovered),
   // else the card that fills the whole screen, which the page follows so the screen looks the same
   // (docs/adr/2026-11-16-0916-the-topmost-card-on-screen-stays-put-through-any-reorder-or-resize.md), else the topmost
@@ -94,7 +95,7 @@ BoardView.part((B) => {
   }
   // → the anchors in order of preference, each its place on screen and a function finding it again after a repaint.
   function anchorsOf() {
-    const field = fieldAnchor() || pinned;
+    const field = fieldAnchor() || sourceAnchor() || pinned;
     const cards = [...B.$$('details.item')].filter(onScreen);
     return [...(field ? [field] : []), ...hovered({ keepLane: true }),
       ...cards.filter(fillsScreen).map((d) => ({ find: findCard(d.dataset.key), top: topOf(d) })),
@@ -107,11 +108,18 @@ BoardView.part((B) => {
   // Counts the owner's scrolls and presses, so a caller can tell whether they moved since a landing.
   let moves = 0;
   const ownerMoves = () => moves;
-  // The anchor between repaints: the field being typed in, else the pinned one, else what the mouse is over, else the
-  // topmost card on screen, wherever it goes. Taken again after each steady and holdBelow, on each scroll and as the mouse
-  // moves, so the owner's own scrolling and pointing move it.
+  // The card the open sheets were opened from, {key, find, top}: the anchor behind them, in any lane it is drawn in, until
+  // the last modal sheet closes and puts it back at top (returnToSource). A landing, or a scroll the board makes, forgets it.
+  let source = null;
+  // The card last tapped, {key, moves, top}: a scroll or press since voids it.
+  let tapped = null;
+  const sourceAnchor = () => { const card = source?.find(); return card ? { find: source.find, top: topOf(card) } : null; };
+  const forgetSource = () => { source = null; tapped = null; };
+  // The anchor between repaints: the field being typed in, else the open sheets' source, else the pinned one, else what
+  // the mouse is over, else the topmost card on screen, wherever it goes. Taken again after each steady and holdBelow, on
+  // each scroll and as the mouse moves, so the owner's own scrolling and pointing move it.
   function anchorNow() {
-    const field = fieldAnchor();
+    const field = fieldAnchor() || sourceAnchor();
     if (field) return field;
     const el = pinned?.find();
     if (el) return (pinned = { ...pinned, top: topOf(el) });
@@ -203,27 +211,61 @@ BoardView.part((B) => {
     const { top } = screen();
     return [...B.$$('details.item')].filter(onScreen).map((d) => ({ key: d.dataset.key, lane: laneOf(d), offset: topOf(d) - top }));
   }
-  // Puts the first of those still in its lane back where it was, and holds it through any growth above or the page's
-  // live data, until the owner scrolls or presses. With none shown and one of them in Done, which a load starts shut
-  // (docs/adr/2026-12-25-1742-done-starts-shut-on-each-load.md), the page lands on Done's title. With none left, the
-  // scroll is left as it is.
+  // Scrolls the card find finds to top on screen and holds it there, through any growth above or the page's live data,
+  // until the owner scrolls or presses. A card closed since that would lie whole above the screen, its owner having read
+  // far down it, goes to the screen's top. → whether it is drawn.
+  function putBack(find, top) {
+    const card = find();
+    if (!card) return false;
+    const above = !card.open && top + card.getBoundingClientRect().height <= screen().top;
+    const to = above ? screen().top : top;
+    scrollByY(topOf(card) - to);
+    pinned = { find, top: to };
+    take(pinned);
+    return true;
+  }
+  // Puts the first of those still in its lane back where it was. With none shown and one of them in Done, which a load
+  // starts shut (docs/adr/2026-12-25-1742-done-starts-shut-on-each-load.md), the page lands on Done's title. With none
+  // left, the scroll is left as it is.
   function returnToCard(tops = []) {
-    for (const { key, lane, offset } of tops) {
-      const find = findCard(key, lane);
-      const card = find();
-      if (!card) continue;
-      const top = screen().top + offset;
-      scrollByY(topOf(card) - top);
-      pinned = { find, top };
-      take(pinned);
-      return;
-    }
+    if (tops.some(({ key, lane, offset }) => putBack(findCard(key, lane), screen().top + offset))) return;
     if (!tops.some((t) => t.lane === 'done')) return;
     const title = () => $('details.lane[data-lane="done"]:not([open]) > summary');
     const shut = title();
-    if (shut) land(shut, title);  }
+    if (shut) land(shut, title);
+  }
+
+  // docs/adr/2026-12-26-0300-the-card-a-sheet-was-opened-from-stays-in-place-behind-it.md
+  // As the first modal sheet opens from a tap in a card, that card is the source, noted with its top on
+  // screen (tapped's own top, when a reload or a switch of boards brings the sheets back).
+  B.on(B.root, 'click', (ev) => {
+    if (ev.target.closest?.('dialog')) return;
+    const key = ev.target.closest?.('details.item')?.dataset.key;
+    tapped = key ? { key, moves } : null;
+  }, true);
+  let covered = false;
+  B.atUnmount(globalThis.BoardUI.onStack((modal) => {
+    covered = modal;
+    // A sheet can close itself in the middle of a repaint, whose own hold comes after, so the card goes back once that
+    // is done.
+    if (!modal) { if (source) queueMicrotask(returnToSource); return; }
+    if (source || tapped?.moves !== moves) return;
+    const find = findCard(tapped.key);
+    const card = find();
+    if (!card) return;
+    source = { key: tapped.key, find, top: tapped.top ?? topOf(card) };
+    take(anchorNow());
+  }));
+  // Another sheet opened by now keeps the source.
+  function returnToSource() {
+    if (covered || !source) return;
+    const { find, top } = source;
+    source = null;
+    if (!putBack(find, top)) take(anchorNow());
+  }
   // Where the owner left the board, kept for its next mount in this page or a reload: the page's scroll, the cards on
-  // screen and the box they were typing in, as it unmounts or at their last press outside the board, such as on a sidebar row, which takes the focus first.
+  // screen, the card its open sheets were opened from (from) and the box they were typing in, as it unmounts or at their
+  // last press outside the board, such as on a sidebar row, which takes the focus first.
   // The header's logo, which opens the sidebar, counts as outside.
   let held = null;
   B.on(document, 'pointerdown', (e) => {
@@ -233,10 +275,11 @@ BoardView.part((B) => {
   // A board left before its first render keeps the place it hadn't returned to yet.
   let place = B.place;
   B.keep(() => {
-    if (place) return { y: place.y, tops: place.tops, reloaded: place.reloaded, box: place.box };
+    if (place) return { y: place.y, tops: place.tops, from: place.from, reloaded: place.reloaded, box: place.box };
     const field = focusedField() || (held?.isConnected ? held : null);
     const selector = field && boxOf(field);
-    return { y: scrollNow(), tops: cardsAtTop(), box: selector ? { selector, selection: [field.selectionStart, field.selectionEnd, field.selectionDirection], top: field.scrollTop } : null };
+    const from = source && { key: source.key, offset: source.top - screen().top };
+    return { y: scrollNow(), tops: cardsAtTop(), from, box: selector ? { selector, selection: [field.selectionStart, field.selectionEnd, field.selectionDirection], top: field.scrollTop } : null };
   });
   // The sheets open as the board unmounts or the page goes, in stack order: a part registers its sheet with
   // keepSheet(name, sheet, save, reopen), save() → what it shows, as JSON since a reload stores it, or null, reopen(that)
@@ -259,12 +302,17 @@ BoardView.part((B) => {
     // A sheet that isn't the board's own, such as Board Settings, which its address opens before the board loads, stays
     // on top.
     const own = new Set([...sheetParts.values()].map((part) => part.sheet));
+    // The first modal sheet to come back notes the card they were opened from again.
+    tapped = p.from ? { key: p.from.key, moves, top: screen().top + p.from.offset } : null;
     BoardUI.openBeneath((sheet) => !own.has(sheet), () => {
       for (const { name, state } of p.sheets || []) sheetParts.get(name)?.reopen(state);
     });
+    tapped = null;
     scrollToY(p.y);
-    // After a reload the cards may have changed, so the place is a card's, the scroll above its fallback.
-    if (p.reloaded) returnToCard(p.tops);
+    // The card behind the sheets goes back to its own place. Without one, after a reload the cards may have changed, so
+    // the place is a card's, the scroll above its fallback.
+    if (source) putBack(source.find, source.top);
+    else if (p.reloaded) returnToCard(p.tops);
     const box = p.box && $(p.box.selector);
     if (!box || box.closest('details:not([open])') || !matchMedia('(hover: hover) and (pointer: fine)').matches) return;
     box.focus({ preventScroll: true });
@@ -274,9 +322,10 @@ BoardView.part((B) => {
 
   // Scrolls el into view for a scroll the board makes itself, and takes the anchor at the new place at once: a repaint before
   // the scroll's own event would otherwise hold the pinned card at its old place and undo the scroll. The pin is dropped, as
-  // the owner's own scroll drops it.
+  // the owner's own scroll drops it, and so is the card the open sheets came from.
   function scrollInto(el, options) {
     el.scrollIntoView(options);
+    forgetSource();
     pinned = null;
     take(anchorNow());
   }
@@ -289,6 +338,7 @@ BoardView.part((B) => {
   // docs/adr/2026-12-24-1714-no-room-is-added-under-the-lanes.md
   function land(el, find = findCard(el.dataset.key)) {
     alignTop(el);
+    forgetSource();
     pinned = { find, top: topOf(el), rise: moves };
     take(pinned);
   }
@@ -297,6 +347,7 @@ BoardView.part((B) => {
   // repaint holds nothing from where the page was.
   function toTop() {
     scrollToY(0);
+    forgetSource();
     pinned = null;
     take(anchorNow());
   }

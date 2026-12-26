@@ -118,6 +118,14 @@
     sheet.style.removeProperty('--below');
     sheet.style.filter = '';
   };
+  // What onStack added: each is told after every change of the stack whether a modal sheet covers the page, a sheet playing
+  // its close out counting as gone.
+  const watchers = new Set();
+  // Adds fn(modal). → what removes it.
+  function onStack(fn) {
+    watchers.add(fn);
+    return () => watchers.delete(fn);
+  }
   // Each sheet shows at its topmost layer: from the first one out of that order, or shown the other way, each shows
   // again, in order, its scroll kept. A non-modal sheet stacks by its --layer (sheets.css .reader-sheet); over a modal
   // one it shows modal, else it would lie under it, out of reach. Each one beneath the top is a peek
@@ -165,6 +173,7 @@
     shown = order;
     dimPage();
     focusTop();
+    for (const fn of watchers) fn(order.some((sheet) => shownModal.get(sheet)));
   }
   // A dialog takes the keyboard focus when it opens, modal or not: its autofocus field, else its heading, else the dialog
   // itself, so the keys go to it. Focus already inside it stays. Nothing scrolls.
@@ -539,6 +548,6 @@
   }
 
   Object.assign(globalThis.BoardUI, {
-    onBackdrop, outsideBox, showApart, sheetHead, makeSheet, closeSheet, openSheet, openBeneath, focusIn, paneShows, focusLeftPane, pushPage, popPage, isTopSheet, openSheets, anchored, owned, cutClose, swipeToDismiss, swipeVerdict,
+    onBackdrop, outsideBox, showApart, sheetHead, makeSheet, closeSheet, openSheet, openBeneath, onStack, focusIn, paneShows, focusLeftPane, pushPage, popPage, isTopSheet, openSheets, anchored, owned, cutClose, swipeToDismiss, swipeVerdict,
   });
 })();

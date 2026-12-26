@@ -31,7 +31,7 @@ window.BoardView = (function () {
   // and `returns` the board the reload is of, whose address opens no card. A sheet's saved state is JSON (app-core.js
   // keepSheet).
   const RELOAD_KEY = 'boardPlaces';
-  const reloadKept = ({ openItems, threads, sheets, y, tops }) => ({ openItems, threads, sheets, y, tops });
+  const reloadKept = ({ openItems, threads, sheets, y, tops, from }) => ({ openItems, threads, sheets, y, tops, from });
   function keepForReload() {
     const out = {};
     for (const [route, place] of places) out[route] = reloadKept(place);
