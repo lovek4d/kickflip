@@ -26,7 +26,7 @@ const start = (...more) => onOrch('builder', 'start', 'w/A1', ...more);
 
 test('a builder launched before its task closed is told to stop, its run closed and the task left as it was', async (t) => {
   onHome(t);
-  for (const launch of [{ dispatched: 'hub' }, { dispatched: 'tap' }, { dispatched: 'session' }, { session: session(BEFORE) }, {}]) {
+  for (const launch of [{ dispatched: 'hub' },{ dispatched: 'session' }, { session: session(BEFORE) }, {}]) {
     closed();
     write(runFile(), { label: 'Builder', kind: 'claude', started: BEFORE, ...launch });
     const before = stored();

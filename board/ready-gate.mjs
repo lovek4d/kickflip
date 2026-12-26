@@ -1,6 +1,6 @@
 // A build starts on a Todo task only once it reads Ready, and on any task only with its go-ahead (go-ahead.mjs), which
 // one past Todo without a Start, such as one put In Review with a PR of its own, never had: runs.mjs startBuilder asks
-// this of every start but the owner's own tap, whatever its kind, agent or dispatch. A planner, a reader and a read-only
+// this of every start, whatever its kind, agent or dispatch. A planner, a reader and a read-only
 // helper build nothing (agent-kinds.mjs movesCard), a lander lands what is built, and the board's own rebase or CI fix
 // run keeps an open PR able to merge, so each of those passes.
 import { LANDER_AGENT, movesCard } from './agent-kinds.mjs';

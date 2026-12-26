@@ -4544,7 +4544,6 @@ test("a Todo card's Start is in its thread box: enabled while the card owes it; 
   const shape = (key) => [second(key).textContent.replace(/⌥↵$/, ''), second(key).getAttribute('class') || '', second(key).disabled];
   assert.deepEqual([shape('w/Q1'), shape('w/S1'), shape('w/R1')], [['Start', 'build', false], ['Cancel', '', false], ['Cancel', '', false]]);
   assert.ok(b.root.querySelector('form[data-reply="w/R1"] button[data-intent="reply"]'));
-  assert.equal(b.root.querySelector('.actions [data-confirm="card-build"]'), null);
   const form = b.root.querySelector('form[data-reply="w/S1"]');
   b.page.fire(b.root, 'submit', { target: form, submitter: second('w/S1') });
   await b.settle();

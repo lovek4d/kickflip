@@ -1599,7 +1599,6 @@ test("an open card's action row has no Start, which lives in a Todo card's threa
   const blocked = { ...todo, ownerBlock: { until: null }, blocked: true };
   assert.deepEqual(row(blocked), ['Unblock', 'Questions']);
   assert.deepEqual(row({ ...blocked, buildable: false }), ['Unblock', 'Questions']);
-  assert.doesNotMatch(B.detail({ ...blocked, ready: true }), /data-confirm="card-build"/);
 });
 
 // docs/adr/2026-12-25-1241-a-tasks-questions-button-says-questions-and-is-blue.md

@@ -16,6 +16,7 @@ import { fakeGh } from '../shared/fake-gh.mjs';
 import { addPrototype, addQuestions, writeBrief, hiddenFile, setHidden } from './store.mjs';
 import { appendEvents, editJSON } from './files.mjs';
 import { editMessages } from './messages.mjs';
+import { pullBuild } from './pull-build.mjs';
 import { buildLogFile } from './build-script.mjs';
 import { addOutput, startOutput, timesFileOf } from './build-output.mjs';
 
@@ -553,7 +554,7 @@ test('a card with a message read or a prototype recorded for it stays in Todo wi
   }
 });
 
-test("a Build tap starts the build in the board server, moving the card to In Progress reading starting and launching its builder with no event, and a refusal leaves it in Todo with the reason; a blocked card it bumps instead, leaving it in Todo", async () => {
+test("the pull starts a ready task's build in the board server, moving the task to In Progress reading starting and launching its builder with no event, and a refusal leaves it in Todo with the reason; a blocked one stays ready", async () => {
   const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8' }).trim();
   const origin = path.join(home, 'origin');
   fs.mkdirSync(origin);
@@ -572,9 +573,8 @@ test("a Build tap starts the build in the board server, moving the card to In Pr
   const hubSettings = path.join(home, '.claude', 'kickflip', 'settings.json');
   fs.writeFileSync(hubSettings, JSON.stringify({ tasksInProgress: 10 }));
   await putWave(JSON.stringify({ items: [
-    { id: 'B1', title: 'feat: tapped', lane: 'todo', next: 'Start' }, { id: 'B2', title: 'feat: held', lane: 'todo', held: true, pick_up_at: '2099-01-01T00:00:00.000Z' }, { id: 'B3', title: 'feat: blocked', lane: 'todo', deps: ['B4'] }, { id: 'B4', title: 'feat: dep', lane: 'todo' },
-    { id: 'B5', title: 'feat: held and blocked', lane: 'todo', deps: ['B4'], held: true }, { id: 'B6', title: 'feat: leftover worktree', lane: 'todo' }, { id: 'B7', title: 'feat: leftover work', lane: 'todo' },
-    { id: 'B8', title: 'feat: held and unstarted', lane: 'todo', held: true }, { id: 'B9', title: 'feat: held and waiting', lane: 'todo', held: true }, { id: 'B10', title: 'Held and grilled', lane: 'todo', held: true },
+    { id: 'B1', title: 'feat: pulled', lane: 'todo', next: 'Start' }, { id: 'B2', title: 'feat: held', lane: 'todo', held: true, pick_up_at: '2099-01-01T00:00:00.000Z' }, { id: 'B3', title: 'feat: blocked', lane: 'todo', deps: ['B4'] }, { id: 'B4', title: 'feat: dep', lane: 'todo' },
+    { id: 'B6', title: 'feat: leftover worktree', lane: 'todo' }, { id: 'B7', title: 'feat: leftover work', lane: 'todo' }, { id: 'B10', title: 'Held and grilled', lane: 'todo', held: true },
     { id: 'B11', title: 'Ready', lane: 'todo', phase: 'ready' }, { id: 'B12', title: 'Grilling', lane: 'todo', phase: 'grilling', unfiled: true }, { id: 'B13', title: 'Leftover work, prototyping', lane: 'todo', phase: 'prototyping' },
     { id: 'B14', title: 'feat: waits for a slot', lane: 'todo' },
   ] }));
@@ -586,55 +586,36 @@ test("a Build tap starts the build in the board server, moving the card to In Pr
   const worktree = path.join(home, '.claude', 'kickflip', 'worktrees', 'site', 'B1');
   const before = log().length;
   try {
-    await ok200(post({ kind: 'card-build', key: 't/B1' }));
+    await pullBuild(board, site, 'B1');
     const record = JSON.parse(fs.readFileSync(path.join(site, 'data', 'agents', 'B1.json'), 'utf8'));
-    assert.deepEqual([record.kind, record.label, record.dispatched, record.worktree], ['claude', 'Builder', 'tap', { path: worktree, branch: 'me/t/b1', repo: clone }]);
+    assert.deepEqual([record.kind, record.label, record.dispatched, record.worktree], ['claude', 'Builder', 'hub', { path: worktree, branch: 'me/t/b1', repo: clone }]);
     assert.equal(git(worktree, 'rev-parse', 'HEAD'), git(origin, 'rev-parse', 'HEAD'));
     assert.equal(wave().items.find((i) => i.id === 'B1').next, undefined);
     assert.deepEqual(log().slice(before).map((e) => e.kind), []);
     const started = await card('B1');
     assert.deepEqual([started.lane, started.storedLane, started.buildable, started.builder.progress, started.refusal], ['progress', 'progress', false, null, null]);
 
-    const held = await card('B2');
-    assert.deepEqual([Boolean(held.ownerBlock), held.buildable], [true, true]);
-    await ok200(post({ kind: 'card-build', key: 't/B2' }));
-    const unheld = await card('B2');
-    assert.deepEqual([unheld.ownerBlock, unheld.lane, unheld.storedLane, unheld.builder.progress, unheld.refusal], [null, 'progress', 'progress', null, null]);
-    assert.equal(JSON.parse(fs.readFileSync(path.join(site, 'data', 'items.json'), 'utf8')).items[1].pick_up_at, undefined);
-    assert.deepEqual(thread('B2').map((m) => [m.who, m.text.replace(/ in .*/, '')]), [['love', 'Unblocked'], ['claude', 'Moved to In Progress: a build started']]);
-    assert.deepEqual(log().slice(before).map((e) => e.kind), []);
-    // docs/adr/2026-11-05-0500-held-only-stops-the-automatic-pull.md: a held card that has an unstarted status is unheld by Start too.
-    for (const id of ['B8', 'B9']) {
-      await ok200(post({ kind: 'card-build', key: `t/${id}` }));
-      const resumed = await card(id);
-      assert.deepEqual([resumed.ownerBlock, resumed.lane, resumed.storedLane, resumed.refusal], [null, 'progress', 'progress', null], id);
-      assert.deepEqual(thread(id).map((m) => m.text.replace(/ in .*/, '')), ['Unblocked', 'Moved to In Progress: a build started'], id);
-    }
     // Grill leaves the owner's block alone.
     await ok200(post({ kind: 'grill-more', key: 't/B10' }));
     assert.deepEqual((await card('B10')).ownerBlock, { until: null });
-    // docs/adr/2026-11-05-0802-todo-has-no-queue.md
-    const bumpedAnswer = await (await post({ kind: 'card-build', key: 't/B3' })).json();
-    assert.equal(bumpedAnswer.id, null);
-    assert.ok(bumpedAnswer.board.items.find((i) => i.id === 'B3').bumpedAt);
-    const bumped = await card('B3');
-    assert.deepEqual([bumped.lane, 'queued' in bumped, bumped.storedLane, bumped.builder, bumped.next, bumped.buildable, bumped.blockedBy.map((d) => d.ref)], ['todo', false, 'todo', null, null, true, ['B4']]);
-    assert.deepEqual(thread('B3').map((m) => [m.who, m.text]), [['claude', 'Bumped to top of lane']]);
-    assert.equal(fs.existsSync(path.join(site, 'data', 'agents', 'B3.json')), false);
-    assert.equal(fs.existsSync(path.join(home, '.claude', 'kickflip', 'worktrees', 'site', 'B3')), false);
-    await ok200(post({ kind: 'card-build', key: 't/B5' }));
-    const unheldBumped = await card('B5');
-    assert.deepEqual([unheldBumped.ownerBlock, unheldBumped.blocked, unheldBumped.lane, Boolean(unheldBumped.bumpedAt)], [null, true, 'todo', true]);
-    assert.deepEqual(thread('B5').map((m) => m.text), ['Unblocked', 'Bumped to top of lane']);
-    assert.deepEqual(log().slice(before).filter((e) => e.kind === 'card-bump').map((e) => e.data.key), ['t/B3', 't/B5']);
-    assert.deepEqual(log().slice(before).map((e) => e.kind).filter((k) => !['grill-more', 'card-bump'].includes(k)), []);
+
+    // docs/adr/2026-11-05-0802-todo-has-no-queue.md: a blocked task, by the owner or by another task, waits as it is.
+    await pullBuild(board, site, 'B2', 'B3');
+    const [held, blocked] = [await card('B2'), await card('B3')];
+    assert.deepEqual([Boolean(held.ownerBlock), blocked.blockedBy.map((d) => d.ref)], [true, ['B4']]);
+    for (const it of [held, blocked]) {
+      assert.deepEqual([it.lane, it.storedLane, it.phase, it.builder, it.bumpedAt, it.refusal], ['todo', 'todo', 'ready', null, null, null], it.id);
+      assert.equal(fs.existsSync(path.join(site, 'data', 'agents', `${it.id}.json`)), false, it.id);
+      assert.equal(fs.existsSync(path.join(home, '.claude', 'kickflip', 'worktrees', 'site', it.id)), false, it.id);
+    }
+    assert.deepEqual(log().slice(before).map((e) => e.kind), ['grill-more']);
 
     const taken = path.join(home, '.claude', 'kickflip', 'worktrees', 'site', 'B4');
     fs.mkdirSync(taken, { recursive: true });
-    await ok200(post({ kind: 'card-build', key: 't/B4' }));
+    await pullBuild(board, site, 'B4');
     const leftover = await card('B4');
     assert.deepEqual([leftover.lane, leftover.storedLane, leftover.refusal], ['todo', 'todo', `Couldn't start: --worktree: ${taken.replace(home, '~')} already exists; land or remove it first`]);
-    assert.deepEqual(log().slice(before).map((e) => e.kind).filter((k) => !['grill-more', 'card-bump'].includes(k)), []);
+    assert.deepEqual(log().slice(before).map((e) => e.kind), ['grill-more']);
 
     // A leftover worktree holding no work is remade from the board's fetched main; one holding work still refuses.
     git(clone, 'fetch', '--quiet', 'origin');
@@ -646,25 +627,29 @@ test("a Build tap starts the build in the board server, moving the card to In Pr
     fs.writeFileSync(path.join(origin, 'b.txt'), 'b\n');
     git(origin, 'add', '-A');
     git(origin, 'commit', '--quiet', '-m', 'main moved');
-    await ok200(post({ kind: 'card-build', key: 't/B6' }));
+    await pullBuild(board, site, 'B6');
     const remade = await card('B6');
     assert.deepEqual([remade.lane, remade.storedLane, remade.refusal], ['progress', 'progress', null]);
     assert.equal(git(leftover6, 'rev-parse', 'HEAD'), git(origin, 'rev-parse', 'HEAD'));
-    assert.deepEqual(thread('B6').map((m) => [m.who, m.text]), [['claude', 'Moved to In Progress: a build started'], ['claude', 'Remade its leftover worktree: it held no commits or changes']]);
-    await ok200(post({ kind: 'card-build', key: 't/B7' }));
+    assert.deepEqual(thread('B6').map((m) => [m.who, m.text]), [['claude', 'Moved to In Progress: slot available'], ['claude', 'Remade its leftover worktree: it held no commits or changes']]);
+    await pullBuild(board, site, 'B7');
     const kept = await card('B7');
     assert.deepEqual([kept.lane, kept.storedLane, kept.refusal], ['todo', 'todo', `Couldn't start: --worktree: ${leftover7.replace(home, '~')} holds 1 changed file; land or remove it first`]);
 
     // docs/adr/2026-11-13-1126-the-implementer-limit-counts-cards-in-progress.md: with every slot taken by a card In
-    // Progress, the tap starts nothing: the card stays in Todo, bumped to the top for the pull.
+    // Progress, the pull starts nothing: the card stays ready in Todo.
     const inProgress = (await (await fetch(`${base}/api/board`)).json()).items.filter((i) => i.lane === 'progress').length;
     fs.writeFileSync(hubSettings, JSON.stringify({ tasksInProgress: inProgress }));
     try {
-      await ok200(post({ kind: 'card-build', key: 't/B14' }));
+      await pullBuild(board, site, 'B14');
       const waits = await card('B14');
-      assert.deepEqual([waits.lane, waits.storedLane, Boolean(waits.bumpedAt), waits.refusal], ['todo', 'todo', true, null]);
-      assert.deepEqual(thread('B14').map((m) => [m.who, m.text]), [['claude', 'Bumped to top of lane']]);
+      assert.deepEqual([waits.lane, waits.storedLane, waits.phase, waits.bumpedAt, waits.refusal], ['todo', 'todo', 'ready', null, null]);
       assert.equal(fs.existsSync(path.join(site, 'data', 'agents', 'B14.json')), false);
+
+      // An older page's Build tap is refused with what to do, and recorded nowhere.
+      const old = await post({ kind: 'card-build', key: 't/B14' });
+      assert.deepEqual([old.status, await old.json()], [400, { error: 'This page is out of date, so nothing started. Reload it, then tap Start.' }]);
+      assert.deepEqual([(await card('B14')).version, log().slice(before).map((e) => e.kind)], [waits.version, ['grill-more']]);
     } finally {
       fs.writeFileSync(hubSettings, JSON.stringify({ tasksInProgress: 10 }));
     }
@@ -883,7 +868,7 @@ test("an owner tap carries the card version it was drawn from: one whose card ha
   const tapEvents = () => eventLog(site).filter((e) => e.data?.key === 't/VT1');
   const card = async () => (await (await fetch(`${base}/api/board`)).json()).items.find((i) => i.key === 't/VT1');
   assert.equal((await card()).version, 'todo/ready');
-  for (const body of [{ kind: 'item-message', key: 't/VT1', text: '', intent: 'build', version: 'todo/discussing', sendId: 'v-1' }, { kind: 'card-done', key: 't/VT1', version: 'todo/discussing' }, { kind: 'card-build', key: 't/VT1', version: 'todo/staging' }]) {
+  for (const body of [{ kind: 'item-message', key: 't/VT1', text: '', intent: 'build', version: 'todo/discussing', sendId: 'v-1' }, { kind: 'card-done', key: 't/VT1', version: 'todo/discussing' }]) {
     const r = await post(body);
     assert.equal(r.status, 409, body.kind);
     assert.match((await r.json()).error, /already ready.*nothing changed/, body.kind);

@@ -1,5 +1,5 @@
 // A builder's git worktree for a site or skill card (docs/adr/2026-10-30-1654-every-builder-works-in-a-worktree.md):
-// A build's `board.mjs builder start` (with or without --worktree) and the board server's Build tap make it, and `board.mjs land` brings its branch into the live repo's main (land.mjs).
+// A build's `board.mjs builder start` (with or without --worktree) and the board server's pull make it, and `board.mjs land` brings its branch into the live repo's main (land.mjs).
 // Worktrees resolve under $HOME, and a repo is the board's or the one named, so a scratch HOME and --repo stand in for
 // the real ones.
 import fs from 'node:fs';

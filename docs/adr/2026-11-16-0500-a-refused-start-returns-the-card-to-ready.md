@@ -1,5 +1,7 @@
 # A refused start returns the card to ready
 
+Superseded in part by [only the pull starts a ready task](2026-12-26-0430-only-the-pull-starts-a-ready-task.md): no tap starts a held, blocked or slotless card, and a start that finds its task blocked leaves it ready, unbumped.
+
 T-245 and T-503 were pulled and their starts refused. They came back to Todo still reading "reading", which `pullOf` doesn't pull, so they sat until the owner tapped Implement.
 
 - **The phase comes back with the lane.** A start that refuses after marking the card (`startBuilder`'s worktree failure) restores `phase` with `lane` (`restoreLane`), so a card pulled from ready is ready again.

@@ -1,5 +1,7 @@
 # A card reads starting from its tap, with one dispatched mark
 
+Superseded in part by [only the pull starts a ready task](2026-12-26-0430-only-the-pull-starts-a-ready-task.md): the mark `tap` is gone with the tap.
+
 This supersedes in part [a Build tap starts the build in the board server](2026-11-03-0219-a-build-tap-starts-the-build-in-the-board-server.md), on the tapped mark and the "Waiting for orchestrator" line, and [the session opens the builder record when it dispatches an agent](2026-11-03-0513-the-session-opens-the-builder-record-when-it-dispatches-an-agent.md), on the dispatched mark and a dispatch on a tapped card.
 
 The owner asked on #135 why a card whose implementer had already started still read "Waiting for orchestrator". The Build tap opens the record, makes the worktree, puts the card In Progress and wakes the session, so to the owner the build has started; the line said the orchestrator hadn't acted until the agent's own `builder start` took the record up (29 to 92 seconds on that day's taps). An agent started under another `--agent` name never took up main, so the line stayed until a status line came. A record the session opened with `--dispatch` read "starting" for the same gap: two words for one state, decided by who opened the record.

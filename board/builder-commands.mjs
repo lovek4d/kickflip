@@ -23,13 +23,13 @@ const HELPER = value("the helper's name", { required: true, value: '<name>' });
 export const BUILDER_COMMANDS = {
   'builder start': {
     says: "Checks the agent in on its task: run it first. It takes up the record the board opened at launch and refuses when there is none to take up, so stop if it refuses. A build's start prints the task's ref, its kind and its worktree.",
-    more: 'There is one record per agent on the task. On a board a build takes up a record the pull, a tap or --dispatch opened, a launch the board made, or a handed-back build; it refuses one a live headless builder holds, and a handed-back build that is being checked, waits to land or is landing. The pull launches a ready task\'s builder, and the board restarts an In Progress task with nothing building in place. On a Todo task, every start but a planner\'s or a read-only helper\'s refuses until the task reads ready, which follows the owner\'s Start, saying what to run instead. A build on a task not done and not In Progress moves it to In Progress first, refusing while the owner has blocked it, a task it waits on isn\'t done, or a prototype the owner asked for on one of its questions isn\'t drawn yet. A build\'s start clears the task\'s Next, and prints "ref: <ref>", which commits name in a "Refs: <ref>" trailer. It resolves the task\'s answered questions, noting "Acted on: builder started". A start on a record with unverified calls resumes that build, keeping its calls and worktree.',
+    more: 'There is one record per agent on the task. On a board a build takes up a record the pull or --dispatch opened, a launch the board made, or a handed-back build; it refuses one a live headless builder holds, and a handed-back build that is being checked, waits to land or is landing. The pull launches a ready task\'s builder, and the board restarts an In Progress task with nothing building in place. On a Todo task, every start but a planner\'s or a read-only helper\'s refuses until the task reads ready, which follows the owner\'s Start, saying what to run instead. A build on a task not done and not In Progress moves it to In Progress first, refusing while the owner has blocked it, a task it waits on isn\'t done, or a prototype the owner asked for on one of its questions isn\'t drawn yet. A build\'s start clears the task\'s Next, and prints "ref: <ref>", which commits name in a "Refs: <ref>" trailer. It resolves the task\'s answered questions, noting "Acted on: builder started". A start on a record with unverified calls resumes that build, keeping its calls and worktree.',
     args: [KEY],
     flags: {
       agent: AGENT,
       kind: value("the run: build for a task's build (its kind is builder pick's), else the planner's kind (grill, prototype, reader)", {
         value: '<kind>',
-        more: 'build records the pick\'s kind and prints "kind: <kind>. <reason>"; on the open record a Build tap or --dispatch opened, it keeps that record\'s kind and worktree. claude or codex refuses the one builder pick rules out. install is a build of the task\'s install, whose Install badge reads Building… meanwhile.',
+        more: 'build records the pick\'s kind and prints "kind: <kind>. <reason>"; on the open record the pull or --dispatch opened, it keeps that record\'s kind and worktree. claude or codex refuses the one builder pick rules out. install is a build of the task\'s install, whose Install badge reads Building… meanwhile.',
       }),
       label: value('who the thread names, such as "Fix CI"', { value: '<who>', more: 'It carries no model word.' }),
       model: value('opus or sonnet: the model running the agent', {
@@ -45,11 +45,11 @@ export const BUILDER_COMMANDS = {
       }),
       repo: path('the clone a --worktree build branches from', { value: '<dir>' }),
       dispatch: on('the orchestrator opens the record before it launches an agent', {
-        more: "It goes right before the launch of an agent of any kind, so the task reads starting; the agent's own builder start takes the record up. On a record the tap or pull opened it changes nothing, printing \"already open\", and it refuses as a start does. With another --agent it refuses while the tap's main record is open and not taken up.",
+        more: "It goes right before the launch of an agent of any kind, so the task reads starting; the agent's own builder start takes the record up. On a record the pull opened it changes nothing, printing \"already open\", and it refuses as a start does. With another --agent it refuses while the pull's main record is open and not taken up.",
       }),
     },
     refusesCopy: true,
-    said: async (site, [key], f, { alreadyOpen: by }) => `${await card(site, key)}: ${by ? `already open: the ${by === 'hub' ? 'hub opened its record and is starting its headless builder; launch no agent' : 'Start tap opened its record; launch the agent, whose own builder start takes it up'}` : `${builderOf(f)} started`}`,
+    said: async (site, [key], f, { alreadyOpen }) => `${await card(site, key)}: ${alreadyOpen ? 'already open: the hub opened its record and is starting its headless builder; launch no agent' : `${builderOf(f)} started`}`,
     run: (site, [key], { worktree, repo, dispatch, ...f }) => {
       if (repo !== undefined && !worktree) throw new UsageError('--repo goes with --worktree');
       const make = (opts) => worktrees.boardWorktree(site, key.split('/')[1], { repo, ...opts });

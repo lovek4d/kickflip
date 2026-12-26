@@ -10,7 +10,7 @@ import { holdKindOf, pauseReasonFor } from '../shared/usage-gate.mjs';
 
 const fileOf = (site) => path.join(site, 'data', 'held-starts.json');
 
-// The refusal of a start of kind that gate holds, with the hold's kind, which a Todo card's pull or tap waits out
+// The refusal of a start of kind that gate holds, with the hold's kind, which a Todo card's pull waits out
 // (runs.mjs leaveReady).
 export const holdError = (why, gate, kind) => Object.assign(new BoardError(why), { hold: holdKindOf(gate, kind) });
 

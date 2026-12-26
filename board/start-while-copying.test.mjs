@@ -12,12 +12,13 @@ import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { startBoard } from '../shared/start-board.mjs';
 import { shAwaits, shWrites, writeWhole, written } from '../shared/test-helpers.mjs';
-import { BoardError } from './checks.mjs';
 import { pullOf } from './domain.mjs';
+import { editJSON } from './files.mjs';
 import { lockWaits } from '../hub/locks.mjs';
 import { goOn, holdCopy } from './held-copy.mjs';
 import { copies } from './node-modules-clone.mjs';
-import { startBuilder, startTappedBuild } from './runs.mjs';
+import { pullBuild } from './pull-build.mjs';
+import { startBuild, startBuilder } from './runs.mjs';
 import { inStartTurn } from './start-turn.mjs';
 import { stallCard, stopBuild } from './stop.mjs';
 import { boardWorktree, worktreesDir } from './worktree.mjs';
@@ -27,8 +28,10 @@ process.env.KICKFLIP_HUB_PORT = '1';
 const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8' }).trim();
 const write = (file, value) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, typeof value === 'string' ? value : JSON.stringify(value)); };
 
-// A local board, shop, whose repo has packages installed, with task B1 in staging.
-function shop() {
+const READY = { phase: 'ready', go_ahead: { by: 'tap', at: '2026-12-01T09:00:00.000Z' } };
+
+// A local board, shop, whose repo has packages installed, with task B1 in staging, or as fields set it.
+function shop(fields = {}) {
   for (const name of fs.readdirSync(home)) fs.rmSync(path.join(home, name), { recursive: true, force: true });
   const site = path.join(home, 'site');
   const repo = path.join(home, 'repo');
@@ -42,12 +45,12 @@ function shop() {
   write(path.join(home, '.claude', 'kickflip', 'manifest.json'), { sites: { shop: { dir: site, port: 1, cmd: ['node', '/x/board/server.mjs'], branch: 'main', local: true, owner: { repo } } } });
   write(path.join(site, 'board.json'), { title: 'Shop', items: 'data/items.json', slug: 't', github_login: 'Me' });
   write(path.join(site, 'data', 'owner.json'), { items: [] });
-  write(path.join(site, 'data', 'items.json'), { items: [{ id: 'B1', title: 'feat: big project', lane: 'todo', phase: 'staging' }] });
+  write(path.join(site, 'data', 'items.json'), { items: [{ id: 'B1', title: 'feat: big project', lane: 'todo', phase: 'staging', ...fields }] });
   const tree = path.join(worktreesDir(), 'shop', 'B1');
   return {
     site, repo, tree,
     item: () => JSON.parse(fs.readFileSync(path.join(site, 'data', 'items.json'), 'utf8')).items[0],
-    lines: () => fs.readFileSync(path.join(site, 'data', 'threads', 't__B1.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)),
+    lines: () => fs.readFileSync(path.join(site, 'data', 'threads', 't__B1.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((l) => l.kind !== 'audit'),
     left: () => ({ tree: fs.existsSync(tree), staging: fs.readdirSync(path.join(worktreesDir(), '.staging')), branches: git(repo, 'branch', '--format=%(refname:short)').split('\n'), listed: git(repo, 'worktree', 'list').split('\n').length, record: fs.existsSync(path.join(site, 'data', 'agents', 'B1.json')) }),
   };
 }
@@ -75,15 +78,14 @@ test("the board answers while a start copies the project's packages, and the bui
   write(path.join(b.site, 'data', 'agents', 'B1.json'), { label: 'Grill', kind: 'grill', started: '2026-12-01T10:00:00.000Z', done: '2026-12-01T11:00:00.000Z' });
   const board = await served(t, b);
   const copying = holdCopy(t);
-  const tap = board.send('card-build');
+  const pulled = pullBuild(board, b.site, 'B1');
   const cp = await copying;
   const { items } = await fetch(`${board.base}/api/board`).then((r) => r.json());
   const { storedLane, builder, waits } = items.find((i) => i.id === 'B1');
   assert.deepEqual([storedLane, Boolean(builder), waits.map((w) => w.kind)], ['progress', true, []], 'it reads starting');
   assert.deepEqual([fs.existsSync(b.tree), board.runs.length], [false, 0], 'the worktree is still being made');
   goOn(cp);
-  assert.equal((await tap).status, 200);
-  await board.settled();
+  await pulled;
   assert.ok(fs.existsSync(path.join(b.tree, 'node_modules', 'dep', 'index.js')));
   assert.deepEqual(board.runs.map((cwd) => fs.realpathSync(cwd)), [fs.realpathSync(b.tree)]);
 });
@@ -92,12 +94,11 @@ test('a task closed while its worktree is made stays closed, with no builder and
   const b = shop();
   const board = await served(t, b);
   const copying = holdCopy(t);
-  const tap = board.send('card-build');
+  const pulled = pullBuild(board, b.site, 'B1');
   const cp = await copying;
   assert.equal((await board.send('card-done')).status, 200);
   goOn(cp);
-  await tap;
-  await board.settled();
+  await pulled;
   assert.equal(b.item().lane, 'done');
   assert.deepEqual([b.left(), board.runs], [NOTHING, []]);
 });
@@ -106,12 +107,11 @@ test('a task blocked while its worktree is made goes back to Todo, ready and blo
   const b = shop();
   const board = await served(t, b);
   const copying = holdCopy(t);
-  const tap = board.send('card-build');
+  const pulled = pullBuild(board, b.site, 'B1');
   const cp = await copying;
   assert.equal((await board.send('card-hold', { hold: true, for: '1h' })).status, 200);
   goOn(cp);
-  await tap;
-  await board.settled();
+  await pulled;
   const { lane, phase, held } = b.item();
   assert.deepEqual([lane, phase, held], ['todo', 'ready', true]);
   assert.match(b.lines().at(-1).text, /^Start blocked: .* was blocked by the owner while its worktree was being made$/);
@@ -127,15 +127,12 @@ test('a build stopped or stalled while its worktree is made goes back to Todo wi
     const b = shop();
     const board = await served(t, b);
     const copying = holdCopy(t);
-    // Ready, so only the refusal line keeps the pull from it after the stop.
-    write(path.join(b.site, 'data', 'items.json'), { items: [{ ...b.item(), phase: 'ready' }] });
-    const tap = board.send('card-build');
+    const pulled = pullBuild(board, b.site, 'B1');
     const cp = await copying;
     const { lines: [said] } = await stop(b.site);
     assert.match(said, what === 'stop' ? /: build stopped by orchestrator before its builder ran$/ : /stalled: Its packages are broken$/);
     goOn(cp);
-    await tap;
-    await board.settled();
+    await pulled;
     const { lane, phase } = b.item();
     assert.deepEqual([lane, phase], ['todo', 'ready'], what);
     assert.equal(b.lines().filter((l) => l.line === 'build-refused').at(-1).text, "Couldn't start: the orchestrator stopped it before its builder ran");
@@ -165,23 +162,21 @@ function pullsAtRefusals(t, base) {
 for (const [what, start] of /** @type {[string, (t: import('node:test').TestContext, b: ReturnType<typeof shop>, board: Awaited<ReturnType<typeof served>>) => Promise<unknown>][]} */ ([
   ['was stopped while its worktree was made', async (t, b, board) => {
     const copying = holdCopy(t);
-    const tap = board.send('card-build');
+    const pulled = pullBuild(board, b.site, 'B1');
     const cp = await copying;
     await stopBuild(b.site, 't/B1');
     goOn(cp);
-    await tap;
+    await pulled;
   }],
-  ['was refused', (t, b) => startTappedBuild(b.site, 't/B1', () => Promise.reject(new BoardError('no room for a worktree')))],
-  ['failed to launch its agent',(t, b, board) => { board.fail = new Error('no agent'); return board.send('card-build'); }],
+  // A folder in the worktree's place refuses it.
+  ['was refused', (t, b, board) => { fs.mkdirSync(b.tree, { recursive: true }); return pullBuild(board, b.site, 'B1'); }],
+  ['failed to launch its agent', (t, b, board) => { board.fail = new Error('no agent'); return pullBuild(board, b.site, 'B1'); }],
 ])) {
   test(`the pull takes no task whose start ${what}, on either side of its refusal line`, async (t) => {
     const b = shop();
     const board = await served(t, b);
-    // Ready once the server's first pass is over, so only the start below takes it.
-    write(path.join(b.site, 'data', 'items.json'), { items: [{ ...b.item(), phase: 'ready' }] });
     const looks = pullsAtRefusals(t, board.base);
     await start(t, b, board);
-    await board.settled();
     assert.deepEqual(looks, [[], []]);
     assert.deepEqual([b.item().lane, b.item().phase, board.runs], ['todo', 'ready', []]);
   });
@@ -202,9 +197,9 @@ test('a build restarted in place and stopped while its worktree is made goes to 
 });
 
 test('a stop ends only the starts asked for before it', async () => {
-  const b = shop();
+  const b = shop(READY);
   await assert.rejects(stopBuild(b.site, 't/B1'), /isn't running/);
-  const started = await startTappedBuild(b.site, 't/B1', (opts) => boardWorktree(b.site, 'B1', opts));
+  const started = await startBuild(b.site, 't/B1', (opts) => boardWorktree(b.site, 'B1', opts));
   assert.equal(started && 'worktree' in started && started.worktree, b.tree);
 });
 
@@ -212,13 +207,13 @@ test("a server stopped while a worktree is made, its copy stopped with it, leave
   const b = shop();
   const board = await served(t, b);
   const copying = holdCopy(t);
-  const tap = board.send('card-build').catch(() => {});
+  const pulled = pullBuild(board, b.site, 'B1');
   const cp = await copying;
   const closed = board.close();
   // The hub's signal goes to the server's whole process group, so the copy gets it too.
   cp.kill('SIGTERM');
   await closed;
-  await tap;
+  await pulled;
   assert.deepEqual([b.item().lane, b.item().phase], ['todo', 'ready']);
   assert.match(b.lines().at(-1).text, /the board server was restarting/);
   assert.deepEqual([b.left(), board.runs], [NOTHING, []]);
@@ -233,12 +228,12 @@ test("a rework's build, which starts while its task is still in Done, keeps its 
 });
 
 test("two starts of one task at once make one worktree, which both name", async (t) => {
-  const b = shop();
+  const b = shop(READY);
   let made = 0;
   const count = () => { made++; };
   copies.on('copy', count);
   t.after(() => copies.off('copy', count));
-  const start = () => startTappedBuild(b.site, 't/B1', (opts) => boardWorktree(b.site, 'B1', opts));
+  const start = () => startBuild(b.site, 't/B1', (opts) => boardWorktree(b.site, 'B1', opts));
   // The second is asked for once the first is copying, so after the first's turn began.
   const copying = holdCopy(t);
   const first = start();
@@ -287,12 +282,12 @@ test('a server stopped while your GitHub name is looked up, the lookup stopped w
   const b = shop();
   const gh = slowGh(t, b);
   const board = await served(t, b);
-  const tap = board.send('card-build').catch(() => {});
+  const pulled = pullBuild(board, b.site, 'B1');
   const pid = await gh.asked;
   const closed = board.close();
   process.kill(pid, 'SIGTERM');
   await closed;
-  await tap;
+  await pulled;
   assert.deepEqual([b.item().lane, b.item().phase], ['todo', 'ready']);
   assert.match(b.lines().at(-1).text, /the board server was restarting/);
   assert.deepEqual([fs.existsSync(b.tree), git(b.repo, 'branch', '--format=%(refname:short)'), board.runs], [false, 'main', []]);
@@ -300,16 +295,20 @@ test('a server stopped while your GitHub name is looked up, the lookup stopped w
 
 test('the board answers while a start looks up your GitHub name, and two starts at once ask once', async (t) => {
   const b = shop();
-  write(path.join(b.site, 'data', 'items.json'), { items: ['B1', 'B2'].map((id) => ({ id, title: 'feat: big project', lane: 'todo', phase: 'staging' })) });
+  const items = path.join(b.site, 'data', 'items.json');
+  write(items, { items: ['B1', 'B2'].map((id) => ({ id, title: 'feat: big project', lane: 'todo', phase: 'staging' })) });
   const gh = slowGh(t, b);
   const board = await served(t, b);
-  const taps = [board.send('card-build'), board.send('card-build', { key: 't/B2' })];
+  const pulled = pullBuild(board, b.site, 'B1');
   await gh.asked;
-  // The board answers with the lookup still held, and the second start may move its task after the first reaches gh.
+  // The pull takes one task at a time, so the second start is one beside it, as an Unblock's is.
+  await editJSON(items, (file) => { Object.assign(file.items[1], READY); });
+  const second = startBuild(b.site, 't/B2', (opts) => boardWorktree(b.site, 'B2', opts));
+  // The board answers with the lookup still held, while the second start moves its task.
   await inProgress(board.base);
   assert.equal(board.runs.length, 0, 'both starts wait on the lookup');
   gh.release();
-  assert.deepEqual((await Promise.all(taps)).map((r) => r.status), [200, 200]);
+  await Promise.all([pulled, second]);
   await board.settled();
   assert.equal(gh.calls(), 1);
   assert.deepEqual(git(b.repo, 'branch', '--format=%(refname:short)').split('\n').sort(), ['main', 'me/shop/b1', 'me/shop/b2']);

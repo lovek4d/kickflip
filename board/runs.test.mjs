@@ -121,6 +121,23 @@ test("a build's run starts, reads alive, is relaunched once when its process die
   assert.match(lines(site, 't/B1').find((m) => m.line === 'planner-ended')?.text ?? '', /^Builder ended after \d+ s: its process ended without a result$/);
 });
 
+// [Only the pull starts a ready task](../docs/adr/2026-12-26-0430-only-the-pull-starts-a-ready-task.md)
+test('a start on a task blocked since the board was read launches nothing, keeps the block and leaves the task where it was, unbumped', async (t) => {
+  for (const [fields, by] of /** @type {[object, string][]} */ ([
+    [{ phase: 'ready', held: true }, 'by the owner'], [{ phase: 'ready', deps: ['B2'] }, 'by B2'], [{ phase: 'ready', blocked_until: 'the API ships' }, 'until the API ships'],
+    [{ lane: 'progress', phase: 'building', deps: ['B2'] }, 'by B2'],
+  ])) {
+    const { site, data } = board([{ id: 'B1', title: 'fix(board): one', lane: 'todo', ...fields }, { id: 'B2', title: 'fix(board): two', lane: 'todo' }]);
+    const { launched, launch } = launcher(t);
+    const before = readJSON(path.join(data, 'items.json'));
+    const { held, started } = await runs.start(site, 't/B1', 'build', { launch, log: () => {} });
+    assert.deepEqual([held, runs.startResult(started), launched], [true, 'held', []], by);
+    assert.deepEqual(readJSON(path.join(data, 'items.json')), before, by);
+    assert.deepEqual(lines(site, 't/B1').map((m) => m.text), [`Start blocked: it is blocked ${by}`]);
+    assert.equal(fs.existsSync(path.join(data, 'events.jsonl')), false, 'no bump');
+  }
+});
+
 // Each way a card's finish runs in a process of its own, marked (land-marker.mjs).
 /** @type {[string, (card: string, fn: () => Promise<void>) => Promise<unknown>][]} */
 const FINISHES = [['land', landingAlone], ["rebase run's hand-back", handingBack]];

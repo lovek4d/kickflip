@@ -87,7 +87,7 @@ import { newestBuild, statusToThread } from './run-lines.mjs';
 export { noteLoggedOut, testReport } from './run-lines.mjs';
 import { BoardError, fail, optional, text } from './checks.mjs';
 import { sureRead } from '../shared/sure-read.mjs';
-import { appendCommand, appendHold, appendRecord, appendStatus, appendThreadLine, blockerNames, cardName, commitRefs, depKey, leftTodo, loadToChange, openKeys, parseKey, placeIn, readOwner, readThreadLog, recordOwnerTap, setItem, shownCard, threadFile } from './cards.mjs';
+import { appendHold, appendRecord, appendStatus, appendThreadLine, cardName, commitRefs, depKey, leftTodo, loadToChange, openKeys, parseKey, placeIn, readOwner, readThreadLog, setItem, shownCard, threadFile } from './cards.mjs';
 import { readItem } from './done-archive.mjs';
 import { cardQuestions, clearNext, clearOwnerWait, hasOpenQuestion, resolveAnswered, setNext, stageImplement } from './questions.mjs';
 import { refuseUnready } from './ready-gate.mjs';
@@ -183,8 +183,8 @@ export async function liveLogs(site) {
 
 // ---- Starting a run ----
 
-// What a start came to, for the audit log: started, bumped behind its blockers, left ready by a hold, or refused.
-export const startResult = (started) => (!started ? 'refused' : started.bumped ? 'bumped' : started.waits ? 'held' : 'started');
+// What a start came to, for the audit log: started, left ready by a hold, or refused.
+export const startResult = (started) => (!started ? 'refused' : started.waits ? 'held' : 'started');
 
 // The record's own earlier spawn while it lives, {pid, log}, as which a launch refused its claim is tracked (a restart cut
 // the first launch off after it spawned), or null.
@@ -196,9 +196,8 @@ async function liveSpawn(site, key) {
 // docs/adr/2026-11-04-2130-the-hub-launches-every-agent-from-the-card.md
 // [One launch attempt decides what a start that didn't launch leaves](../docs/adr/2026-12-23-1636-one-launch-attempt-decides-what-a-start-that-didnt-launch-leaves.md)
 // A build's launch (run, attemptLaunch's, its open answering {key, kind, model, worktree}), Claude or Codex, tracked in
-// headless-builders.json: with its process, or while it is still due with pid null, for revive to launch. A tap's
-// record opens before its claim. One that fails puts the card back in Todo with
-// the reason (abandonLaunch). A busy Mac says so on the card (docs/adr/2026-11-06-0106-a-busy-mac-holds-new-work.md).
+// headless-builders.json: with its process, or while it is still due with pid null, for revive to launch. One that
+// fails puts the card back in Todo with the reason (abandonLaunch). A busy Mac says so on the card (docs/adr/2026-11-06-0106-a-busy-mac-holds-new-work.md).
 /** @param {string} site @param {Omit<import('./launch-attempt.mjs').Launch, 'launch' | 'failed'>} run @param {any} io @param {any} pass */
 function launchBuild(site, run, io, pass) {
   const { key } = run;
@@ -216,17 +215,16 @@ function launchBuild(site, run, io, pass) {
   }, io, pass);
 }
 
-// Launches the builder of a build started (startTappedBuild's), unless it was refused, bumped or held.
+// Launches the builder of a build started (startBuild's), unless it was refused or held.
 async function handOff(site, started, io) {
   io.stale();
-  if (!started || started.bumped || started.waits) return;
+  if (!started || started.waits) return;
   const entry = { call: 'launch', reason: 'Its build started.', inputs: { kind: started.kind, model: started.model ?? null } };
   await launchBuild(site, { key: started.key, entry, open: () => started }, io, {});
 }
 
 // Starts a run of kind on the card and launches it:
-// - build: the build's record (startTappedBuild, dispatched by io.dispatch, 'hub' unless a tap's, full when
-//   the tap found In Progress full) and its builder. → the start ({key, kind, model, worktree, bumped?}) or null when refused.
+// - build: the build's record (startBuild) and its builder. → the start ({key, kind, model, worktree}) or null when refused.
 // - a planner as its card's work, from its brief.
 // - one that runs beside it (agent-kinds.mjs runsBeside): the agent beside the card's other runs.
 // - helper: the helper io.name.
@@ -235,7 +233,7 @@ export async function start(site, key, kind, io) {
   io = ioOf(io);
   const pass = { held: false, refused: false };
   if (kind === 'build') {
-    const started = await startTappedBuild(site, key, (opts) => boardWorktree(site, key.split('/')[1], opts), io.dispatch ?? 'hub', { ...(io.full === undefined ? {} : { full: io.full }), pull: io.pull, stopping: io.stopping });
+    const started = await startBuild(site, key, (opts) => boardWorktree(site, key.split('/')[1], opts), { pull: io.pull, stopping: io.stopping });
     await handOff(site, started, io);
     return { held: Boolean(started?.waits), started };
   }
@@ -768,24 +766,24 @@ export async function cardOfWorktree(site, dir) {
 }
 
 // A build marks an open card building first (docs/adr/2026-11-03-0003-the-board-records-what-it-knows-and-commands-make-the-rule-calls.md).
-// ready-gate.mjs checks all build starts but the owner's.
-// dispatch marks the record open before its agent runs: 'tap' for the owner's Build tap, 'hub' for the board
-// server's pull or planner, 'session' for a session's --dispatch
+// ready-gate.mjs checks all build starts.
+// dispatch marks the record open before its agent runs: 'hub' for the board server's pull or planner, 'session' for a
+// session's --dispatch
 // (docs/adr/2026-11-04-2130-the-hub-launches-every-agent-from-the-card.md). A builder's own start takes that record up,
 // keeping its kind, Claude model and worktree, undispatched. A session's dispatch
-// leaves a record the tap or the pull opened as it is; a session's start or dispatch on one a live headless builder took
+// leaves a record the board opened as it is; a session's start or dispatch on one a live headless builder took
 // up refuses (docs/adr/2026-12-10-0945-a-session-starts-no-builder-beside-the-hubs.md); one under another agent name
-// until main's tap-opened record is taken up (docs/adr/2026-11-03-0219-a-build-tap-starts-the-build-in-the-board-server.md,
-// docs/adr/2026-11-03-0513-the-session-opens-the-builder-record-when-it-dispatches-an-agent.md,
+// until main's board-opened record is taken up
+// (docs/adr/2026-11-03-0513-the-session-opens-the-builder-record-when-it-dispatches-an-agent.md,
 // docs/adr/2026-11-03-1718-a-card-reads-starting-from-its-tap-with-one-dispatched-mark.md).
-// worktree({busy}) makes the card's worktree once every flag has passed, as --worktree and the tap ask, → {path, branch,
+// worktree({busy}) makes the card's worktree once every flag has passed, as --worktree and the pull ask, → {path, branch,
 // repo, remade, reattached}, the last two lines for the output. ownWorktree makes it only for a main build whose record
 // keeps none, so every build on a board works in a worktree
 // (docs/adr/2026-10-30-1654-every-builder-works-in-a-worktree.md, docs/adr/2026-11-03-1842-more-of-the-skill-moves-into-code.md).
 // A Claude build takes the hub's Claude model when it is Opus or Sonnet, refusing a --model it rules out, and otherwise
 // the pick's, which reads the card's size and model (docs/adr/2026-11-03-1526-usage-picks-opus-auto-or-sonnet-for-claude-builders.md).
 // → {file, lines, kind, model, reason, worktree}: model is the Claude model or null, reason the pick's, worktree the path or null;
-// {file, alreadyOpen: its dispatched, lines: []} for a session's dispatch on a record the tap or pull opened.
+// {file, alreadyOpen: true, lines: []} for a session's dispatch on a record the board opened.
 /** @param {any} site @param {string} key @param {any} flags */
 export async function startBuilder(site, key, flags) {
   const { label, phase, progress, dir, agent = label === LANDER ? LANDER_AGENT : 'main' } = flags;
@@ -808,17 +806,17 @@ async function startInTurn(site, key, { label, dir, agent, kind, model, eta, wor
   const build = ['build', ...Object.keys(ADAPTERS)].includes(asked);
   if (site) await settleRuns(site, { file });
   const before = await readRecord(file);
-  const tapOpen = (record) => ['tap', 'hub'].includes(record?.dispatched) && !record.done;
-  if (dispatch === 'session' && tapOpen(before)) return { file, alreadyOpen: before.dispatched, lines: [] };
+  const hubOpen = (record) => record?.dispatched === 'hub' && !record.done;
+  if (dispatch === 'session' && hubOpen(before)) return { file, alreadyOpen: true, lines: [] };
   // A board start takes a build another wrote while it waited.
-  if (build && ['hub', 'tap'].includes(dispatch) && before && !before.done && before.started !== seen) return{ file, kind: before.kind, model: before.model ?? null, reason: null, worktree: before.worktree?.path ?? null, lines: [] };
+  if (build && dispatch === 'hub' && before && !before.done && before.started !== seen) return{ file, kind: before.kind, model: before.model ?? null, reason: null, worktree: before.worktree?.path ?? null, lines: [] };
   const boardBuild = build && ownsBuild(agent) && site && !dir;
-  if (boardBuild && !['hub', 'tap'].includes(dispatch) && pidAlive(before?.session?.pid) && !before.done && !before.dispatched && !launchedSession(before)) fail(`${key}'s ${before.label} (${[before.kind, before.model].filter(Boolean).join(', ')}) holds its record, the board's headless builder, pid ${before.session.pid}; start no second builder`);
+  if (boardBuild && dispatch !== 'hub' && pidAlive(before?.session?.pid) && !before.done && !before.dispatched && !launchedSession(before)) fail(`${key}'s ${before.label} (${[before.kind, before.model].filter(Boolean).join(', ')}) holds its record, the board's headless builder, pid ${before.session.pid}; start no second builder`);
   // ownRecord marks a grill, prototype or reader beside the card's work (startBeside), whose own start keeps the mark.
-  // An agent beside the work, or a helper, runs beside any other, the tap's record included.
+  // An agent beside the work, or a helper, runs beside any other, the pull's record included.
   const besideWork = ownRecord || Boolean(before?.beside);
   const alongside = beside({ kind: given, beside: besideWork }) || given === HELPER;
-  if (agent !== 'main' && !alongside && tapOpen(await readRecord(await builderFile(site, key, dir)))) fail(`the Start tap opened ${key}'s main builder record and no agent has taken it up; run builder start ${key} without --agent first`);
+  if (agent !== 'main' && !alongside && hubOpen(await readRecord(await builderFile(site, key, dir)))) fail(`the board opened ${key}'s main builder record and no agent has taken it up; run builder start ${key} without --agent first`);
   const takeUp = before?.dispatched && !before.done ? before : null;
   if (site && !dir && !dispatch) await refuseClosedLaunch(site, key, file, before);
   const was = build && !dir ? (await loadToChange(site, key)).item : undefined;
@@ -837,14 +835,14 @@ async function startInTurn(site, key, { label, dir, agent, kind, model, eta, wor
   // A lander takes the worktree and verification of the build it lands, the main record.
   const landed = agent === LANDER_AGENT ? await readRecord(await builderFile(site, key, dir)) : before;
   // docs/adr/2026-11-18-2000-builder-start-takes-up-a-launch.md: on a board a build's start is its agent's check-in, so
-  // it takes up a launch: a record the pull, a tap or a session's dispatch opened, a launch the board made (one that lives,
+  // it takes up a launch: a record the pull or a session's dispatch opened, a launch the board made (one that lives,
   // or whose session it recorded since the record last started or closed), or a handed-back build. With none, nothing
   // was launched, and a start would show a build that isn't running.
   // [Builder done takes the count of the judgment calls](../docs/adr/2026-12-23-1537-builder-done-takes-the-count-of-the-judgment-calls.md)
   if (boardBuild && !dispatch && !takeUp && label !== LANDER && headingToLand(was)) fail(`${key}'s build has handed back and is landing, and builder start would cancel that: put what is left in your last message`);
   if (boardBuild && !(takeUp || resumed || dispatch || launchedSession(before) || launchLives(site, key, agent))) fail(NO_LAUNCH(key));
-  if (site && !dir && dispatch !== 'tap') await refuseUnready(site, key, { agent, kind: given, writes: before?.writes });
-  const pick = takeUp && asked === 'build' ? { kind: providerOf(takeUp.kind), model: takeUp.model, reason: { tap: "The owner's Build tap picked it.", hub: "The board's pull picked it." }[takeUp.dispatched] ?? "The session's dispatch picked it." } : build ? builderPick({ card: was ?? {} }) : null;
+  if (site && !dir) await refuseUnready(site, key, { agent, kind: given, writes: before?.writes });
+  const pick = takeUp && asked === 'build' ? { kind: providerOf(takeUp.kind), model: takeUp.model, reason: takeUp.dispatched === 'hub' ? "The board's pull picked it." : "The session's dispatch picked it." } : build ? builderPick({ card: was ?? {} }) : null;
   if (pick && asked !== 'build' && asked !== pick.kind) fail(`--kind ${asked}: ${pick.kind} builds now. ${pick.reason} Pass --kind ${pick.kind}, or --kind build.`);
   const k = pick ? pick.kind : asked;
   // docs/adr/2026-11-05-0128-one-adapter-launches-claude-or-codex.md: each kind is held by its own usage.
@@ -876,7 +874,7 @@ async function startInTurn(site, key, { label, dir, agent, kind, model, eta, wor
     ...(besideWork ? { beside: true } : {}),
     ...(k === HELPER && before?.kind === HELPER ? { label: before.label, task: before.task, writes: before.writes, requested: before.requested } : {}),
   };
-  const marked = marking ? await setItem(site, key, { start: dispatch === 'tap' ? 'tap' : true, pulled: pull }) : { lines: [] };
+  const marked = marking ? await setItem(site, key, { start: true, pulled: pull }) : { lines: [] };
   let wt, undo, newsReply;
   let remade = null;
   let reattached = null;
@@ -930,43 +928,32 @@ async function startInTurn(site, key, { label, dir, agent, kind, model, eta, wor
   };
 }
 
-// The owner's Build tap, in the board server: it refuses what a build's builder start refuses, in the owner's words,
-// else starts the build as `builder start --kind build --worktree` does, with the record marked dispatched: 'tap', so the
+// A build the board server starts: the pull's (pull), or a resume's on a card already In Progress. It starts as
+// `builder start --kind build --worktree` does, with the record marked dispatched: 'hub', so the
 // card is In Progress reading "starting" until its builder's first status line. A refusal is a status line
-// of kind BUILD_REFUSED, which the Todo card shows while it is the card's newest line. A hold refuses no Todo card: it is
-// left ready, for the pull to take once the hold lifts (leaveReady,
+// of kind BUILD_REFUSED, which the Todo card shows while it is the card's newest line. A hold or a block refuses no Todo
+// card: it is left ready, for the pull to take once that lifts (leaveReady,
 // docs/adr/2026-11-16-0500-a-refused-start-returns-the-card-to-ready.md). worktree makes the worktree, as
 // builder start's does (board/worktree.mjs boardWorktree). → {key, ref, kind, reason, worktree}, {key, waits: the hold's
-// words}, or null when refused (docs/adr/2026-11-03-0219-a-build-tap-starts-the-build-in-the-board-server.md).
-// A card an unfinished dep blocks is bumped instead, with no record and no worktree (bumpBlocked), and so is a tap with
-// every task slot taken (full, domain.mjs pullOf), a held one left ready too, for the pull to take first once one
-// frees. → {key, ref, bumped: [what it waits on], line} (docs/adr/2026-11-05-0802-todo-has-no-queue.md,
-// docs/adr/2026-11-13-1126-the-implementer-limit-counts-cards-in-progress.md).
-// dispatch 'hub' is a pull the board server starts itself, or a resume on a card already In Progress.
-export async function startTappedBuild(site, key, worktree, dispatch = 'tap', { full = false, pull = false, stopping = () => false } = {}) {
+// words}, or null when refused
+// ([Only the pull starts a ready task](../docs/adr/2026-12-26-0430-only-the-pull-starts-a-ready-task.md)).
+export async function startBuild(site, key, worktree, { pull = false, stopping = () => false } = {}) {
   // docs/adr/2026-12-11-1925-a-stopping-board-server-starts-nothing-and-holds-a-start-it-cut-off.md: a stopping server
   // starts nothing, and a start it cut off is held, not refused.
-  const restarting = () => leaveReady(site, key, 'the board server was restarting', dispatch);
+  const restarting = () => leaveReady(site, key, 'the board server was restarting');
   try {
     if (stopping()) return await restarting();
-    const { held, blockers, hold } = await tapRefusals(site, key);
-    // The owner's Start lifts their own block to start the build it held, so no block-ended step follows.
-    if (held) await recordOwnerTap(site, 'card-hold', { key, hold: false }, { blockEnds: false });
-    if (blockers.length) return await bumpBlocked(site, key, blockers);
-    const waiting = hold ? await leaveReady(site, key, hold, dispatch) : null;
-    if (full) return await bumpBlocked(site, key, ['a free task slot']);
-    if (waiting) return waiting;
+    const waits = await startWaits(site, key);
+    if (waits) return await leaveReady(site, key, waits.why, waits.hold);
     try {
       const { lane } = (await loadToChange(site, key)).item;
-      const started = await startBuilder(site, key, { kind: 'build', worktree, dispatch, pull, refused: sayRefusal(site, key, stopping) });
+      const started = await startBuilder(site, key, { kind: 'build', worktree, dispatch: 'hub', pull, refused: sayRefusal(site, key, stopping) });
       // Its move marks any other.
       if (lane === 'progress') await appendStatus(site, key, 'builder-requested');
       return { key, ref: await cardName(site, key), kind: started.kind, ...(started.model ? { model: started.model } : {}), reason: started.reason, worktree: started.worktree };
     } catch (e) {
-      // A hold that began since tapRefusals read the gate.
-      const todo = !leftTodo((await loadToChange(site, key)).item);
-      if (e.hold && todo) return await leaveReady(site, key, e.message, dispatch, e.hold);
-      if (held && todo) await restore(site, key, held);
+      // A hold that began since startWaits read the gate.
+      if (e.hold && !leftTodo((await loadToChange(site, key)).item)) return await leaveReady(site, key, e.message, e.hold);
       throw e;
     }
   } catch (e) {
@@ -983,7 +970,7 @@ export async function startTappedBuild(site, key, worktree, dispatch = 'tap', { 
 // The server's rebase run on a card whose PR conflicts ({pr, conflict}, domain.mjs rebasesDue): the card's
 // main builder record opens dispatched 'hub', labelled Rebase, in its last build's worktree, else the one
 // worktree makes from the PR's branch, and the card records rebase_run {pr, base, conflict, at} until the run's push
-// (recordRebase). → {key, kind, model, worktree}, as startTappedBuild's
+// (recordRebase). → {key, kind, model, worktree}, as startBuild's
 export async function startRebase(site, key, { pr, conflict, base }, worktree) {
   const lane = await editItem(site, key, (item) => { item.rebase_run = { pr, base, conflict, at: new Date().toISOString() }; return item.lane; });
   try {
@@ -1000,7 +987,7 @@ const endRebaseRun = (site, key) => editItem(site, key, (item) => { delete item.
 // The board server's fix run on a card whose open PR has red CI (due, of ci-fix.mjs fixesDue): the card's main builder
 // record opens dispatched 'hub', labelled Fix CI, in its last build's worktree, else the one worktree makes from the PR's
 // branch. The card keeps fix_run until the run pushes or another build starts, and ci_ran unless the start fails.
-// → {key, kind, model, worktree}, as startTappedBuild's
+// → {key, kind, model, worktree}, as startBuild's
 async function startFix(site, key, { pr, fix, failing, ran }, worktree) {
   await editItem(site, key, (item) => { Object.assign(item, { fix_run: { pr, fix, failing, at: new Date().toISOString() }, ci_ran: ran }); });
   try {
@@ -1032,24 +1019,18 @@ export const onlyRebased = (item, approved, head) => {
   return false;
 };
 
-// The refusals of a build's start that the owner can act on, worded for the card; startBuilder still makes every check.
-// A hold refuses only a card past Todo: a Todo card waits it out, unless its title is one builder start would refuse. A
-// busy host holds no bumped card's tap or pull; a pause does
+// What a build's start waits out rather than being refused for, read before startBuilder makes every check: a block (one
+// made since the pull read the card, or one an Unblock left), or a pause or busy host. A hold refuses a card past Todo. A
+// busy host holds no bumped card's start; a pause does
 // (docs/adr/2026-12-02-2210-a-bump-passes-only-a-busy-host-on-every-start.md).
-// A card the owner blocked that hasn't started is no refusal: the tap leaves the block (docs/adr/2026-11-16-1030-implement-stages-a-blocked-card-and-keeps-the-block.md),
-// and nor is a blocked one: the tap bumps it (docs/adr/2026-11-05-0802-todo-has-no-queue.md).
-// → {held: the owner's block as stored, or null, blockers: the names of its unfinished deps and its blocked-until condition
-// (blockerNames), hold: the words of the hold that keeps it, or null}.
-async function tapRefusals(site, key) {
+// → {why, hold: 'blocked' for a block}, or null
+async function startWaits(site, key) {
   const gate = readUsageGate();
-  const hold = (await heldOn(gate, site, key, 'claude')) ? pauseReason(gate) : null;
-  const { item } = await loadToChange(site, key);
-  if (hold && leftTodo(item)) throw holdError(hold, gate, 'claude');
-  const held = item.held ? { held: item.held, pick_up_at: item.pick_up_at, held_at: item.held_at } : null;
-  if (held && leftTodo(item)) fail("it's blocked. Unblock it, then tap Start.");
-  const untitled = hold && startTitleFault(key, item);
-  if (untitled) fail(untitled, startTitleBrief(item));
-  return { held, blockers: blockerNames(await shownCard(site, key)), hold };
+  const paused = (await heldOn(gate, site, key, 'claude')) ? pauseReason(gate) : null;
+  if (paused && leftTodo((await loadToChange(site, key)).item)) throw holdError(paused, gate, 'claude');
+  const blocked = blockWordsOf(await shownCard(site, key));
+  if (blocked) return { why: `it is blocked ${blocked}`, hold: 'blocked' };
+  return paused ? { why: paused } : null;
 }
 
 // docs/adr/2026-11-06-0021-a-button-without-a-text-box-posts-a-keyed-status-line.md
@@ -1057,16 +1038,6 @@ async function tapRefusals(site, key) {
 // "Marked as staged" is the thread's whole answer to the tap (docs/adr/2026-11-12-1100-an-implement-tap-reads-only-marked-as-staging.md).
 export async function implementAsIs(site, key, sendId) {
   return stageImplement(site, key, { sendId }, 'tap');
-}
-
-// docs/adr/2026-11-05-0802-todo-has-no-queue.md
-// A Start on a card that can't start while blockers (their names) are unfinished: the card is bumped to the top of
-// Todo (card-bump), where the pull takes it once nothing blocks it, and its thread says so. → {key, ref, bumped, line}.
-async function bumpBlocked(site, key, blockers) {
-  const names = blockers.join(', ');
-  await appendEvent({ dir: site }, 'card-bump', { key });
-  await appendCommand(site, key, { command: 'bumped' });
-  return { key, ref: await cardName(site, key), bumped: blockers, line: `bumped: ${key} waits on ${names}, so it stays in Todo, bumped to the top` };
 }
 
 // What the board says to the card's own builder or lander after its own command (progress, call, ask, asks --wait): the news
@@ -1221,8 +1192,8 @@ export async function isPlanner(site, key, agent = 'main') {
 }
 
 // docs/adr/2026-11-05-2130-a-restarted-server-launches-the-build-its-pull-left-without-a-builder.md
-// The builds the board server started (a pull, a Build tap, a queued start) whose launch it never made: a card not done
-// whose main build record is open with dispatched still 'tap' or 'hub', since a builder's own `builder start` clears
+// The builds the board server started whose launch it never made: a card not done
+// whose main build record is open with dispatched still 'hub', since a builder's own `builder start` clears
 // that mark. Those records keep the pick's kind and model and the worktree the start made, which the launch's brief
 // names. A session's dispatch ('session') is left alone: the session launches that agent itself
 // (docs/adr/2026-11-14-0730-a-board-server-holds-its-port-before-it-launches-anything.md).
@@ -1235,15 +1206,15 @@ export async function cutOffBuilds(site) {
     for (const item of itemFile?.items || []) {
       if (!open.has(`${source.slug}/${item.id}`)) continue;
       const record = await readJSON(path.join(source.dir, 'agents', `${item.id}.json`), null);
-      if (!record?.started || record.done || !['tap', 'hub'].includes(record.dispatched) || plans(record)) continue;
+      if (!record?.started || record.done || record.dispatched !== 'hub' || plans(record)) continue;
       out.push({ key: `${source.slug}/${item.id}`, kind: providerOf(record.kind), model: record.model });
     }
   }
   return out;
 }
 
-// A build that failed to start puts back its card's lane, or the hold its tap cleared.
-async function restore(site, key, was, fields = Object.keys(was)) {
+// A build that failed to start puts back what its start changed on its card, fields of was.
+async function restore(site, key, was, fields) {
   await editItem(site, key, (item) => { for (const field of fields) if (was[field] === undefined) delete item[field]; else item[field] = was[field]; });
 }
 

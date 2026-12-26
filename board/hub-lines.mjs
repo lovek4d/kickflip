@@ -155,7 +155,7 @@ export const HUB_LINES = {
   'steps-words': { tone: 'green', mark: DONE, text: ({ words }) => say('Manual steps done on your words: “', words, '”') },
   // docs/adr/2026-12-14-1010-auto-implement-stages-any-task-the-orchestrator-judges-ready.md: a staging on the switch.
   'implement-switch': { tone: 'orange', mark: BUILD, text: () => 'Start by Auto start: the orchestrator judged this task ready' },
-  // runs.mjs startTappedBuild and launchRebases.
+  // runs.mjs startBuild and launchRebases.
   'builder-requested': { tone: 'orange', mark: BUILD, text: () => 'Builder requested' },
   'rebase-requested': { tone: 'orange', mark: BUILD, text: ({ pr, base }) => `Rebase requested: PR ${pr} conflicts with ${base}`, longest: { pr: PR } },
   'helper-asked': { tone: 'orange', mark: BUILD, text: ({ agent, writes }) => say('Asked for helper ', agent, writes ? ', which writes code' : ''), longest: { writes: true } },

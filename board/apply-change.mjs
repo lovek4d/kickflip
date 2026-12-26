@@ -15,7 +15,6 @@ import { startTitleFault } from './commit-message.mjs';
 import { fail, cardTitle, text } from './checks.mjs';
 import { changeDeps, setBlockedUntil } from './blockers.mjs';
 import { causeOf, closedByOwner, storeClose } from './close-cause.mjs';
-import { letStart } from './go-ahead.mjs';
 import { moveTodo } from './todo-phase.mjs';
 import { cardQuestions, hasOpenQuestion, setNext, closeQuestions, undrawnOn, clip } from './questions.mjs';
 import { builderFiles } from './runs.mjs';
@@ -246,8 +245,6 @@ export async function applyChange(site, key, item, changes, { read, shown, dir, 
   else if (handover && item.lane !== 'done') {
     moveTo('review', pr !== undefined ? `PR ${[].concat(pr).map((v) => placed(prRefOf(parsePRRef(v), repo))).join(', ')} opened` : pushed !== undefined ? `${pushed} pushed for its merge` : 'verified, it waits for your Merge');
   } else if (start && !wasFinished) {
-    // The owner's own tap on the build is its go-ahead (runs.mjs startInTurn).
-    if (start === 'tap') letStart(item, 'tap');
     // docs/adr/2026-11-15-1500-a-pull-and-its-build-start-are-one-status-line.md: the pull's start writes the pull's line
     // after this move, in place of a move line.
     moveTo('progress', pulled ? null : 'a build started');

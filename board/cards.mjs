@@ -627,8 +627,6 @@ export const depKey =(slug, dep) => (String(dep).includes('/') ? String(dep) : `
 // A dep is a card, by key or by bare id in item file slug, or one outside the board (deps.mjs). → the keys of the cards
 // on this board deps waits on
 export const depCards = (slug, deps) => [...new Set((deps || []).filter((d) => !outside(d)).map((d) => depKey(slug, d)))];
-// The names of what blocks built card from starting: each dep it waits on, then its blocked-until condition.
-export const blockerNames = (card) => [...card.blockedBy.map((d) => d.ref), ...(card.blockedUntil ? [card.blockedUntil] : [])];
 // → the keys of the open cards waiting on key that nothing blocks now: no dep they wait on, no condition and no owner's block.
 async function unblockedBy(site, key) {
   return [...(await builtCards(site)).values()]
@@ -1104,9 +1102,9 @@ export function archiveTag(site, name, archived) {
 // or a row's pick or × (row-taps.mjs, and card-block {key, dep or until, on}), recorded in the item file with a thread
 // line; a Done closes as any close does
 // (docs/adr/2026-11-02-2044-the-cli-and-board-server-do-the-boards-housekeeping.md). An Unblock that leaves nothing
-// blocking it ends its block (blockEnded), unless blockEnds is false: the owner's Start, whose build the
-// block held. A Reopen reopens its ticket, ctx its calls. → the item set result, or null with nothing to write.
-export async function recordOwnerTap(site, kind, data, /** @type {{blockEnds?: boolean, run?: Function, linearFetch?: Function}} */ { blockEnds = true, ...ctx } = {}) {
+// blocking it ends its block (blockEnded). A Reopen reopens its ticket, ctx its calls. → the item set result, or null
+// with nothing to write.
+export async function recordOwnerTap(site, kind, data, /** @type {{run?: Function, linearFetch?: Function}} */ ctx = {}) {
   const key = String(data?.key || '');
   if (kind === 'tag-archive') {
     const command = data.on ? 'tag-archived' : 'tag-restored';
@@ -1175,7 +1173,7 @@ export async function recordOwnerTap(site, kind, data, /** @type {{blockEnds?: b
   }
   const ts = new Date().toISOString();
   await appendCommand(site, key, { who: 'love', command: 'resume', ts, sendId });
-  if (blockEnds && wasHeld && !(await shownCard(site, key)).blocked) await blockEnded(site, key, ts);
+  if (wasHeld && !(await shownCard(site, key)).blocked) await blockEnded(site, key, ts);
   return 'resumed';
 }
 

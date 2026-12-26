@@ -37,7 +37,7 @@ export const startingRecord = (file) => {
 // The worktree make() makes for a start on the card, → its answer. One whose task was closed, blocked or,
 // when the start moved it (marked), moved back to Todo meanwhile is taken back (its undo) and refused: no record
 // names the start yet, so what closed or blocked the task found no build to stop. A task that was so before, as a rework's
-// is in Done, starts. A block refuses as a hold, which leaves a Todo task ready for the pull (runs.mjs startTappedBuild);
+// is in Done, starts. A block refuses as a hold, which leaves a Todo task ready for the pull (runs.mjs startBuild);
 // a close or move refuses as moved, which the start leaves where that put it. A move to In Review is the board's own
 // settle of a run that shows there, as a rebase run does, and ends nothing.
 export async function unlessEnded(site, key, marked, make) {
@@ -67,10 +67,9 @@ export const sayRefusal = (site, key, stopping) => async (e) => {
 };
 
 // A Todo card whose start a hold keeps reads ready, with any earlier refusal cleared, so the pull takes it once the
-// hold lifts. dispatch: whose start it was, startTappedBuild's; the owner's tap is the card's go-ahead. hold is what
-// keeps it, 'blocked' or a pause's kind. → {key, waits: why}
-export async function leaveReady(site, key, why, dispatch, hold) {
-  await editItem(site, key, (item) => { if (item.phase !== 'ready' && !leftTodo(item)) moveTodo(item, 'ready', dispatch === 'tap' ? { by: 'tap' } : {}); });
+// hold lifts. hold is what keeps it, 'blocked' or a pause's kind. → {key, waits: why}
+export async function leaveReady(site, key, why, hold) {
+  await editItem(site, key, (item) => { if (item.phase !== 'ready' && !leftTodo(item)) moveTodo(item, 'ready'); });
   await clearRefusal(site, key);
   await appendHold(site, key, 'held', { words: `Start ${hold === 'blocked' ? 'blocked' : 'paused'}: ${why}` });
   return { key, waits: why };
@@ -90,7 +89,7 @@ export function refuseStopped(file, asked) {
 }
 
 const isOpen = (record) => Boolean(record?.started) && !record.done;
-const dispatched = (record) => ['tap', 'hub'].includes(record.dispatched);
+const dispatched = (record) => record.dispatched === 'hub';
 // Whether the board launched record's agent, or is to.
 export const boardLaunched = (record) => Boolean(record.session?.pid) || dispatched(record);
 // Whether record is a build the board opened whose builder never ran. A rebase or fix run's is not: its task stays In

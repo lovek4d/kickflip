@@ -83,7 +83,7 @@ export { RUN_WAITS_FROM, closeBound, scriptStateOf, stateEntries, threadOf } fro
 // The lanes a card is stored in (its item file entry's `lane`, which cards.mjs placeIn alone writes), and their names in a
 // move's thread line.
 export const LANES = Object.freeze({ todo: 'Todo', progress: 'In Progress', review: 'In Review', done: 'Done' });
-// The status line kind (hub-lines.mjs) for a Build tap the board server refused (runs.mjs startTappedBuild).
+// The status line kind (hub-lines.mjs) for a build's start the board server refused (runs.mjs startBuild).
 export const BUILD_REFUSED = 'build-refused';
 // Done holds closed work cards and answered asks (docs/adr/2026-11-09-1430-answered-asks-fold-into-the-one-done-list.md).
 const closedLane = (i) => i.lane === 'done';
@@ -299,8 +299,7 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
   const lastStatus = thread.filter((m) => (m.kind === 'status' || m.kind === HUB) && String(m.ts) > String(tappedAt) && !waitsEnded.has(m.ts) && !isMove(m)).sort(byTime).at(-1);
   const waits = WAIT_LINES.includes(lastStatus?.line) && atLastPlace(lastStatus, thread);
   const mergingNext = waits ? withRefs(`${OWNER_WORDS.merging} · ${waits.text[0].toLowerCase()}${waits.text.slice(1)}`, waits.refs) : OWNER_WORDS.merging;
-  // A refused Build tap: its reason stays on a Todo card while its line is newest
-  // (docs/adr/2026-11-03-0219-a-build-tap-starts-the-build-in-the-board-server.md). A hold is no refusal
+  // A refused start: its reason stays on a Todo card while its line is newest. A hold is no refusal
   // (docs/adr/2026-11-16-0500-a-refused-start-returns-the-card-to-ready.md).
   const newest = thread.filter((m) => !['status', MOVE].includes(m.kind)).sort(byTime).at(-1);
   const refusal = lane === 'todo' && newest?.line === BUILD_REFUSED && !newest.hold ? oneLineOf(newest) : null;
@@ -1536,7 +1535,7 @@ function moveWhy(i, to) {
 // Where a card is that has had its Start, in words: its phase in Todo, else its lane.
 export const HAD_IMPLEMENT = { staging: 'staged', ready: 'ready', progress: 'in progress', review: 'in review', done: 'done' };
 // The taps that move a card, each carrying the version of the card the page drew it from.
-const CARD_TAPS = ['card-build', 'card-hold', 'card-done', 'card-reopen', 'card-cancel', 'card-merge'];
+const CARD_TAPS = ['card-hold', 'card-done', 'card-reopen', 'card-cancel', 'card-merge'];
 export const TAP_KINDS = new Set([...CARD_TAPS, 'item-message', SKILL_RUN, 'card-bump', 'card-unbump', 'card-block', ...Object.keys(ROW_TAPS), ...Object.keys(REQUEST_BRIEFS)]);
 
 // docs/adr/2026-11-17-2330-a-pure-tap-plan-decides-what-an-owner-tap-does.md
@@ -1550,7 +1549,6 @@ export const TAP_KINDS = new Set([...CARD_TAPS, 'item-message', SKILL_RUN, 'card
 //                                    stops: the agents the write closed are stopped
 //   {do: 'resume'}                   the run a Block stopped starts again
 //   {do: 'merge', held}              a held Merge starts its land; any other writes its line, then merges the PR
-//   {do: 'build'}                    the card's build starts; its launch is the tap's answer
 //   {do: 'plan', kind, ask}          the card owes kind's brief, answering ask
 //   {do: 'show', ask}                the card's Visual request waits on the orchestrator (visual-answers.mjs askVisual)
 //   {do: 'skill', ask}               the card owes the run of ask's skill (skills.mjs oweSkill)
@@ -1609,8 +1607,6 @@ export function tapPlan(card, kind, body, cards = new Map()) {
   // docs/adr/2026-11-04-2100-a-land-waits-for-your-merge.md, docs/adr/2026-11-04-2045-the-merge-tap-and-auto-merge-run-in-code.md:
   // a Merge records no event, so no session wakes.
   if (kind === 'card-merge') return card?.mergeReady ? [{ do: 'merge', held: true }, line('merge')] : [{ do: 'merge', held: false, ...(body.anyway && { anyway: true }) }];
-  // docs/adr/2026-11-03-0219-a-build-tap-starts-the-build-in-the-board-server.md
-  if (kind === 'card-build') return [{ do: 'build' }];
   // docs/adr/2026-11-05-1809-the-orchestrator-stops-the-boards-own-runs.md: a bump moves the card's queued lands.
   if (kind === 'card-bump' || kind === 'card-unbump') return [event, { do: 'moveLand', first: kind === 'card-bump' }, line(kind === 'card-bump' ? 'bumped' : 'unbumped')];
   if (ROW_TAPS[kind]) return [{ do: 'record', nothing: ROW_TAPS[kind](ref, body, (other) => keyRef(other, cards)), stops: false }];

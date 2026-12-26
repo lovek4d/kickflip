@@ -1,5 +1,7 @@
 # A slow tap is recorded under its sendId before its work starts
 
+Superseded in part by [only the pull starts a ready task](2026-12-26-0430-only-the-pull-starts-a-ready-task.md): `card-build` is refused, not recorded.
+
 This amends [A send is not sent only once the board holds nothing under its send id](2026-11-30-2305-a-send-is-not-sent-only-once-the-board-holds-nothing-under-its-send-id.md).
 
 A PR's Merge read "not sent" under the line saying the PR had merged. The board recorded nothing under the tap's sendId and ran `gh pr merge` before answering, so the page's check at 15 s found nothing, and no later line could clear the failed entry.

@@ -1,8 +1,10 @@
 ---
-status: superseded in part by 2026-11-05-2345-new-todo-cards-join-the-bottom
+status: superseded in part by 2026-11-05-2345-new-todo-cards-join-the-bottom and 2026-12-26-0430-only-the-pull-starts-a-ready-task
 ---
 
 # Todo has no queue: Implement starts at once, and the pull takes Todo's top ready card
+
+Superseded in part by [only the pull starts a ready task](2026-12-26-0430-only-the-pull-starts-a-ready-task.md): no tap starts a build at once or bumps a task it can't start.
 
 Superseded in part by [new Todo cards join the bottom, so old ones leave first](2026-11-05-2345-new-todo-cards-join-the-bottom.md): the rest of Todo is oldest first, and the pull takes the oldest ready card.
 

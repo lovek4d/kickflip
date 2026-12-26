@@ -21,7 +21,11 @@ export const PAST_REQUESTS = { 'review-request': 'reviewer', 'research-request':
 // The brief kinds an ask's request names: each button's, and a reader's, which only agents ask for.
 export const ASK_REQUESTS = [...REQUESTS.map((r) => r.brief), 'reader'];
 const NO_BUTTON = ['reader', ...Object.values(PAST_REQUESTS)];
-// Why a send of kind with body is refused, or null: either past button's event, as a page drawn before may still send, and
-// the owner's ask for a brief no button sends. An agent's ask, posted with no sign-in, may name a reader's.
-export const refusedRequest = (kind, body, owner) => (Object.hasOwn(PAST_REQUESTS, kind) || (owner && kind === 'ask' && NO_BUTTON.includes(body.request))
-  ? 'Review and Research aren’t buttons any more, so nothing ran. Ask for one in a message.' : null);
+// Why a send of kind with body is refused, or null: a past button's event, as a page drawn before may still send, and
+// the owner's ask for a brief no button sends. An agent's ask, posted with no sign-in, may name a reader's. card-build is
+// the past Build button's ([Only the pull starts a ready task](../docs/adr/2026-12-26-0430-only-the-pull-starts-a-ready-task.md)).
+export const refusedRequest = (kind, body, owner) => {
+  if (kind === 'card-build') return 'This page is out of date, so nothing started. Reload it, then tap Start.';
+  return Object.hasOwn(PAST_REQUESTS, kind) || (owner && kind === 'ask' && NO_BUTTON.includes(body.request))
+    ? 'Review and Research aren’t buttons any more, so nothing ran. Ask for one in a message.' : null;
+};

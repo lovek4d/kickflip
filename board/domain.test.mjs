@@ -1399,15 +1399,15 @@ test("a Build the board started is In Progress reading starting until its builde
     fromWaves: false, events: [], threads, owner: {}, prs: {}, now: Date.parse('2026-10-29T10:05:00Z'),
     files: [{ slug: 'w', agents, itemFile: { repo: 'o/r', items: [{ id: 'A1', title: 'One', ...item }] } }],
   }).items[0];
-  const tapped = { A1: { main: { label: 'Opus builder', kind: 'opus', started: '2026-10-29T10:00:00Z', dispatched: 'tap' } } };
-  const starting = card({ item: { lane: 'progress' }, agents: tapped });
+  const pulled = { A1: { main: { label: 'Opus builder', kind: 'opus', started: '2026-10-29T10:00:00Z', dispatched: 'hub' } } };
+  const starting = card({ item: { lane: 'progress' }, agents: pulled });
   assert.deepEqual([starting.lane, starting.buildable, starting.builder.progress, starting.builder.at], ['progress', false, null, '2026-10-29T10:00:00Z']);
   assert.equal('waiting' in starting.builder, false);
   const line = { ts: '2026-10-29T10:01:00Z', who: 'claude', kind: 'status', phase: 'reading', text: 'Reading: the notes' };
-  const going = card({ item: { lane: 'progress' }, agents: tapped, threads: { 'w/A1': [line] } });
+  const going = card({ item: { lane: 'progress' }, agents: pulled, threads: { 'w/A1': [line] } });
   assert.equal(going.builder.progress, 'Reading · the notes');
-  // A tap-opened main record and an agent started under another name read the same: starting, then the first line.
-  const other = { A1: { ...tapped.A1, codex: { kind: 'codex', started: '2026-10-29T10:02:00Z' } } };
+  // A pull-opened main record and an agent started under another name read the same: starting, then the first line.
+  const other = { A1: { ...pulled.A1, codex: { kind: 'codex', started: '2026-10-29T10:02:00Z' } } };
   assert.equal(card({ item: { lane: 'progress' }, agents: other }).builder.progress, null);
 
   const refused = { ts: '2026-10-29T10:00:00Z', who: 'claude', kind: 'hub', line: 'build-refused', text: "Couldn't start the build: it's held. Resume it, then tap Build." };
@@ -1417,7 +1417,7 @@ test("a Build the board started is In Progress reading starting until its builde
   assert.deepEqual([after.lane, after.refusal, after.buildable], ['todo', null, true]);
   const status = card({ threads: { 'w/A1': [refused, { ...line, ts: '2026-10-29T10:03:00Z' }] } });
   assert.equal(status.refusal, refused.text);
-  assert.equal(card({ item: { lane: 'progress' }, agents: tapped, threads: { 'w/A1': [refused] } }).refusal, null);
+  assert.equal(card({ item: { lane: 'progress' }, agents: pulled, threads: { 'w/A1': [refused] } }).refusal, null);
 });
 
 test("a card-done moves a card to Done and unblocks dependents at once, unless the card moved lanes after it, and an owner message or question after it leaves it in Done until the owner's Reopen, a merged card too", () => {
@@ -3629,11 +3629,10 @@ test('tapPlan writes a Block, Unblock, Done, Reopen or Cancel before its event, 
   for (const [card, kind, body, effects] of rows) assert.deepEqual(tapPlan(card, kind, { key: 'w/A1', ...body }), effects, `${kind} ${JSON.stringify(card ?? null)}`);
 });
 
-test("tapPlan lands a held card's Merge with the owner's line, merges any other card's PR, and starts a Build, each with no event", () => {
+test("tapPlan lands a held card's Merge with the owner's line, and merges any other card's PR, each with no event", () => {
   assert.deepEqual(tapPlan(tapCard({ lane: 'review', mergeReady: { branch: 'T-1', at: 'x', base: 'main' } }), 'card-merge', { key: 'w/A1' }), [{ do: 'merge', held: true }, { do: 'line', command: 'merge' }]);
   assert.deepEqual(tapPlan(tapCard({ lane: 'review', mergeReady: null }), 'card-merge', { key: 'w/A1' }), [{ do: 'merge', held: false }]);
   assert.deepEqual(tapPlan(undefined, 'card-merge', { key: 'w/A9' }), [{ do: 'merge', held: false }]);
-  assert.deepEqual(tapPlan(tapCard({ phase: 'ready' }), 'card-build', { key: 'w/A1' }), [{ do: 'build' }]);
 });
 
 test("tapPlan records a planner request, then clears the card's owner mark and owes the kind's brief with what was asked; a visual one waits to be shown", () => {
@@ -3661,7 +3660,7 @@ test("tapPlan records a planner request, then clears the card's owner mark and o
 test("tapPlan moves a bumped card's queued lands after its event, then writes the owner's line", () => {
   assert.deepEqual(tapPlan(tapCard(), 'card-bump', { key: 'w/A1' }), [EVENT, { do: 'moveLand', first: true }, { do: 'line', command: 'bumped' }]);
   assert.deepEqual(tapPlan(tapCard(), 'card-unbump', { key: 'w/A1' }), [EVENT, { do: 'moveLand', first: false }, { do: 'line', command: 'unbumped' }]);
-  assert.deepEqual([...TAP_KINDS].sort(), ['card-bell', 'card-block', 'card-build', 'card-bump', 'card-cancel', 'card-done', 'card-hold', 'card-merge', 'card-relate', 'card-reopen', 'card-reviewer', 'card-tag', 'card-unbump', 'grill-more', 'item-message', 'prototype-request', 'skill-run', 'tag-archive', 'visual-request']);
+  assert.deepEqual([...TAP_KINDS].sort(), ['card-bell', 'card-block', 'card-bump', 'card-cancel', 'card-done', 'card-hold', 'card-merge', 'card-relate', 'card-reopen', 'card-reviewer', 'card-tag', 'card-unbump', 'grill-more', 'item-message', 'prototype-request', 'skill-run', 'tag-archive', 'visual-request']);
 });
 
 test("a built card is landing while its own newest status line is the finish step's landing line", () => {

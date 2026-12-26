@@ -191,18 +191,8 @@
 //                                replaces node and board.mjs, called with --site <route> merge <key>. On a card with a
 //                                PR it answers, then merges (merge-card.mjs tapPRMerge; {anyway} is Merge anyway), the
 //                                outcome a thread line; one merging, done or blocked → 409 {error}.
-//                                card-build {key} is the owner's Build: the server starts the build itself (runs.mjs
-//                                startTappedBuild, board/worktree.mjs boardWorktree) and launches its builder, Claude
-//                                or Codex, headless in its worktree (headless.mjs launchRun), appending no event; a
-//                                refusal leaves its reason in the card's thread, a pause or a busy host leaves a Todo
-//                                card ready with none, and a launch that fails puts the card back in Todo with the
-//                                reason (runs.mjs abandonLaunch).
-//                                On a card an unfinished dep blocks, or with every task slot taken (domain.mjs
-//                                pullOf), the tap bumps the card instead (card-bump, a thread line), leaving it in Todo
-//                                for the pull (runs.mjs bumpBlocked; docs/adr/2026-11-05-0802-todo-has-no-queue.md,
-//                                docs/adr/2026-11-13-1126-the-implementer-limit-counts-cards-in-progress.md).
-//                                A
-//                                card whose build is ready to land and that has no open question gets one land,
+//                                A kind only a past page sent → 400 {error} (requests.mjs refusedRequest).
+//                                A card whose build is ready to land and that has no open question gets one land,
 //                                tracked in data/landers.json (land-pass.mjs).
 //                                A card whose open PR conflicts gets one headless rebase run per head and base, tracked
 //                                in data/rebases.json (domain.mjs rebasesDue, runs.mjs startRebase;
@@ -416,8 +406,8 @@ import { describedSkills, oweSkill, refuseSkill } from './skills.mjs';
 import { refusedRequest } from './requests.mjs';
 
 const template = path.dirname(fileURLToPath(import.meta.url));
-// The taps a board copied under another HOME refuses: Build, Merge and Run (startServer's copy).
-const COPY_TAPS = ['card-build', 'card-merge', SCRIPT_EVENTS.run];
+// The taps a board copied under another HOME refuses: Merge and Run (startServer's copy).
+const COPY_TAPS = ['card-merge', SCRIPT_EVENTS.run];
 
 // docs/adr/2026-11-13-2210-the-board-server-starts-in-process-and-tests-await-settled.md
 // The board server for the site at site, listening on 127.0.0.1:port (0: a port the OS picks) under prefix (/<route>,
@@ -838,7 +828,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // the owner, every other as the board (an agent's MCP call as its own actor, answerMcpCall).
   const server = http.createServer((req, res) => work.request(req, res, (entry) => ready.then(() => asActor(signedIn(req) ? OWNER : BOARD, () => askedBy(entry.name, () => answer(req, res, entry))))));
   // docs/adr/2026-11-17-2330-a-pure-tap-plan-decides-what-an-owner-tap-does.md
-  // Runs a tap's effects (tap-say.mjs). → the tap's event id, a Build's, or null.
+  // Runs a tap's effects (tap-say.mjs). → the tap's event id, or null.
   async function applyTap(effects, kind, body, sendId, ref) {
     const key = String(body.key || '');
     let id = null;
@@ -863,12 +853,6 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
       else if (effect.do === 'merge') {
         const merge = await tapPRMerge(here, key, { anyway: effect.anyway, sendId });
         track(merge(), { name: `the merge of ${key}` });
-      }
-      else if (effect.do === 'build') {
-        const full = !pullOf((await sharedBoard()).items, { cap: cap(readUsageGate()) }).free;
-        // A build's launch wakes no session, so the tap answers with no event id.
-        heldIf(await runs.start(here, key, 'build', { ...runIo, dispatch: 'tap', full }));
-        id = null;
       }
       else if (effect.do === 'plan') await planAgain(here, key, effect.kind, effect.ask);
       else if (effect.do === 'show') await askVisual(here, key, id, effect.ask);

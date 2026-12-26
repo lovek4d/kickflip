@@ -9,9 +9,8 @@ import * as runs from './runs.mjs';
 import { movesOf } from './domain.mjs';
 import { shownCard } from './cards.mjs';
 
-const recordFile = () => at('waves', 'w', 'agents', 'A1.json');
-/** The server's own start of A1's build. @param {any} dispatch */
-const startBuild = (dispatch) => runs.startBuilder(site('orch'), 'w/A1', /** @type {any} */ ({ kind: 'build', dispatch }));
+// The server's own start of A1's build.
+const startBuild = () => runs.startBuilder(site('orch'), 'w/A1', { kind: 'build', dispatch: 'hub' });
 const card = (fields) => write(at('waves', 'w', 'wave.json'), { ...wave(), items: [{ id: 'A1', title: 'feat: one', lane: 'todo', ...fields }] });
 
 test('every build start refuses a Todo task that is not ready, saying what makes it so, and leaves it where it was', async () => {
@@ -44,16 +43,13 @@ test('a ready task, a build under way and a planner on a task in discussion stil
   }
 });
 
-test("the server's pull starts a ready task and no other; the owner's own tap starts one that isn't", async (t) => {
+test("the server's pull starts a ready task and no other", async (t) => {
   onHome(t);
   card({ phase: 'discussing' });
-  await assert.rejects(startBuild('hub'), /reads discussing, not ready/);
+  await assert.rejects(startBuild(), /reads discussing, not ready/);
   assert.equal(itemOf().lane, 'todo');
-  await startBuild('tap');
-  assert.equal(itemOf().lane, 'progress');
-  fs.rmSync(recordFile());
   card({ phase: 'ready' });
-  await startBuild('hub');
+  await startBuild();
   assert.equal(itemOf().lane, 'progress');
 });
 
@@ -62,13 +58,13 @@ test('a task back in Todo is in the phase it left, and one never readied or talk
   const returned = async (fields, start) => {
     card(fields);
     fs.rmSync(at('waves', 'w', 'agents'), { recursive: true, force: true });
-    if (start) await startBuild('tap');
+    if (start) await startBuild();
     const shown = { ...await shownCard(site('orch'), 'w/A1'), lane: 'todo' };
     await runs.abandonLaunch(site('orch'), 'w/A1', 'no agent');
     return [itemOf().lane, itemOf().phase, itemOf().todo_phase, shown.todoPhase];
   };
   assert.deepEqual(await returned({ phase: 'ready', ready_at: '2026-12-18T10:00:00.000Z' }, true), ['todo', 'ready', undefined, 'ready']);
-  assert.deepEqual(await returned({ phase: 'discussing' }, true), ['todo', 'discussing', undefined, 'discussing']);
+  assert.deepEqual(await returned({ lane: 'progress', phase: 'building', todo_phase: 'discussing' }), ['todo', 'discussing', undefined, 'discussing']);
   // Cards that left Todo before it was kept: one once readied, and one that never was.
   assert.deepEqual(await returned({ lane: 'progress', phase: 'building', ready_at: '2026-12-18T10:00:00.000Z' }), ['todo', 'ready', undefined, 'ready']);
   assert.deepEqual(await returned({ lane: 'progress', phase: 'building' }), ['todo', 'backlog', undefined, 'backlog']);

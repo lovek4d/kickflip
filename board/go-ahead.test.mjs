@@ -45,7 +45,7 @@ test('a task goes to staging or ready only with its go-ahead, and nothing but a 
   }
 });
 
-test("a build on a task put In Review with a PR of its own, never started, is refused by every start but the owner's tap", async (t) => {
+test("a build on a task put In Review with a PR of its own, never started, is refused by every start", async (t) => {
   onHome(t);
   cards({ phase: 'discussing' });
   assert.equal((await onOrch('item', 'set', 'w/A1', '--pr', 'o/site#1')).code, 0);
@@ -192,10 +192,10 @@ test("Cancel, or a return to the conversation, takes the go-ahead off; the owner
   }
 });
 
-test("the owner's tap on a card's build is its Start, and a task past Todo keeps its go-ahead", async (t) => {
+test('a task past Todo keeps its go-ahead', async (t) => {
   onHome(t);
-  cards({ phase: 'discussing' });
-  await build('build', { dispatch: 'tap' });
+  cards({ phase: 'ready', ...STARTED });
+  await build('build', { dispatch: 'hub' });
   assert.deepEqual([itemOf().lane, itemOf().go_ahead.by], ['progress', 'tap']);
   assert.equal((await onOrch('item', 'set', 'w/A1', '--pr', 'o/site#1')).code, 0);
   assert.equal(itemOf().go_ahead.by, 'tap');

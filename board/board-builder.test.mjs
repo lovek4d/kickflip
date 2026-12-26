@@ -490,12 +490,12 @@ const onBoardRepo = () => {
 const tree = (repo) => ({ path: boardWorktree(), branch: 'me/orch/a1', repo });
 const skipOf = async () => (await store.landable(site('orch'))).find((c) => c.key === 'w/A1')?.skip;
 
-test("an agent's own start with its kind and model keeps the worktree the tap or the session's dispatch made", async (t) => {
+test("an agent's own start with its kind and model keeps the worktree the pull or the session's dispatch made", async (t) => {
   onHome(t);
   write(at('waves', 'w', 'wave.json'), { ...wave(), items: [{ id: 'A1', title: 'feat: one', lane: 'todo', phase: 'ready' }] });
   const repo = onBoardRepo();
-  const tapped = await store.startTappedBuild(site('orch'), 'w/A1', (opts) => makeBoardWorktree(site('orch'), 'A1', opts));
-  assert.equal(tapped?.worktree, boardWorktree(), JSON.stringify(tapped));
+  const pulled = await store.startBuild(site('orch'), 'w/A1', (opts) => makeBoardWorktree(site('orch'), 'A1', opts), { pull: true });
+  assert.equal(pulled?.worktree, boardWorktree(), JSON.stringify(pulled));
   const sonnet = await board('--site', 'orch', 'builder', 'start', 'w/A1', '--kind', 'claude', '--model', 'sonnet');
   assert.equal(sonnet.code, 0, sonnet.err);
   assert.deepEqual(record().worktree, tree(repo));
@@ -764,16 +764,16 @@ test('the SubagentStop hook exits 0 with nothing on stdout when its input or tra
   }
 });
 
-test("a builder's builder start takes up the record the owner's Build tap started: same kind and worktree, its own start time, and no longer dispatched", async () => {
-  const tapped = { label: 'Codex builder', kind: 'codex', started: '2026-11-03T10:00:00.000Z', dispatched: 'tap', worktree: { path: '/w/A1', branch: 'A1', repo: '/r' } };
-  write(at('waves', 'w', 'agents', 'A1.json'), tapped);
+test("a builder's builder start takes up the record the pull started: same kind and worktree, its own start time, and no longer dispatched", async () => {
+  const pulled = { label: 'Codex builder', kind: 'codex', started: '2026-11-03T10:00:00.000Z', dispatched: 'hub', worktree: { path: '/w/A1', branch: 'A1', repo: '/r' } };
+  write(at('waves', 'w', 'agents', 'A1.json'), pulled);
   write(at('waves', 'w', 'wave.json'), { ...wave(), items: [{ id: 'A1', title: 'One', lane: 'progress' }] });
   const r = await board('--site', 'orch', 'builder', 'start', 'w/A1', '--kind', 'build', '--label', 'Codex builder');
   assert.equal(r.code, 0, r.err);
-  assert.match(r.out, /^A1: builder started\nkind: codex\. The owner's Build tap picked it\.\nmodel: Codex\nref: A1\nrecord: \S+\nworktree: \/w\/A1\n/);
+  assert.match(r.out, /^A1: builder started\nkind: codex\. The board's pull picked it\.\nmodel: Codex\nref: A1\nrecord: \S+\nworktree: \/w\/A1\n/);
   const { started, start_id: _, ...record } = read(at('waves', 'w', 'agents', 'A1.json'));
-  assert.deepEqual(record, { label: 'Codex builder', kind: 'codex', worktree: tapped.worktree });
-  assert.ok(started > tapped.started);
+  assert.deepEqual(record, { label: 'Codex builder', kind: 'codex', worktree: pulled.worktree });
+  assert.ok(started > pulled.started);
   launched('orch', 'w/A1');
   assert.equal((await board('--site', 'orch', 'builder', 'start', 'w/A1', '--kind', 'build')).code, 0);
   assert.equal(read(at('waves', 'w', 'agents', 'A1.json')).worktree, undefined);
@@ -845,16 +845,6 @@ test('--dispatch on a record whose worktree the dispatch made keeps it through t
   assert.equal(read(at('waves', 'w', 'agents', 'A1.json')).worktree, undefined);
 });
 
-test("--dispatch on a record the Build tap opened leaves it alone and says it's already open", async () => {
-  const tapped = { label: 'Builder', kind: 'codex', started: '2026-11-03T10:00:00.000Z', dispatched: 'tap', worktree: { path: '/w/A1', branch: 'A1', repo: '/r' } };
-  write(at('waves', 'w', 'agents', 'A1.json'), tapped);
-  write(at('waves', 'w', 'wave.json'), { ...wave(), items: [{ id: 'A1', title: 'One', lane: 'progress' }] });
-  const r = await board('--site', 'orch', 'builder', 'start', 'w/A1', '--dispatch', '--kind', 'build', '--worktree');
-  assert.equal(r.code, 0, r.err);
-  assert.equal(r.out, "A1: already open: the Start tap opened its record; launch the agent, whose own builder start takes it up\n");
-  assert.deepEqual(read(at('waves', 'w', 'agents', 'A1.json')), tapped);
-});
-
 test('--dispatch on a record the pull opened says the hub starts the builder and the session launches none', async () => {
   const pulled = { label: 'Builder', kind: 'claude', model: 'sonnet', started: '2026-11-03T10:00:00.000Z', dispatched: 'hub', worktree: { path: '/w/A1', branch: 'A1', repo: '/r' } };
   write(at('waves', 'w', 'agents', 'A1.json'), pulled);
@@ -878,12 +868,12 @@ test('builder start refuses a record a live headless builder holds, naming it, w
   }
 });
 
-test('builder start under another agent name refuses while the Build tap opened the main record and nobody took it up', async () => {
-  write(at('waves', 'w', 'agents', 'A1.json'), { label: 'Builder', kind: 'codex', started: '2026-11-03T10:00:00.000Z', dispatched: 'tap' });
+test('builder start under another agent name refuses while the pull opened the main record and nobody took it up', async () => {
+  write(at('waves', 'w', 'agents', 'A1.json'), { label: 'Builder', kind: 'codex', started: '2026-11-03T10:00:00.000Z', dispatched: 'hub' });
   write(at('waves', 'w', 'wave.json'), { ...wave(), items: [{ id: 'A1', title: 'One', lane: 'progress' }] });
   const r = await board('--site', 'orch', 'builder', 'start', 'w/A1', '--agent', 'bench', '--kind', 'bench');
   assert.equal(r.code, 1);
-  assert.match(r.err, /the Start tap opened w\/A1's main builder record and no agent has taken it up; run builder start w\/A1 without --agent first/);
+  assert.match(r.err, /the board opened w\/A1's main builder record and no agent has taken it up; run builder start w\/A1 without --agent first/);
   assert.equal(fs.existsSync(at('waves', 'w', 'agents', 'A1@bench.json')), false);
   assert.equal((await board('--site', 'orch', 'builder', 'start', 'w/A1', '--kind', 'build')).code, 0);
   assert.equal((await board('--site', 'orch', 'builder', 'start', 'w/A1', '--agent', 'bench', '--kind', 'bench')).code, 0);
@@ -1296,7 +1286,7 @@ test('one line marks where a build began: its move out of Todo, else one of its 
   onHome(t);
   write(at('waves', 'w', 'wave.json'), { ...wave(), items: [{ id: 'A1', title: 'feat: one', lane: 'todo', phase: 'ready' }] });
   const words = () => threadOf().filter((l) => l.kind !== 'audit').map((l) => l.text);
-  const start = (pull) => store.startTappedBuild(site('orch'), 'w/A1', async () => ({ path: at('wt'), branch: 'A1', repo: 'r' }), 'hub', { pull });
+  const start = (pull) => store.startBuild(site('orch'), 'w/A1', async () => ({ path: at('wt'), branch: 'A1', repo: 'r' }), { pull });
   await start(true);
   assert.deepEqual(words(), ['Moved to In Progress: slot available']);
   write(at('waves', 'w', 'agents', 'A1.json'), { ...record(), done: new Date().toISOString() });
@@ -1312,13 +1302,13 @@ test('a refused start returns the card to ready, and the pull leaves it until bu
   onHome(t);
   write(at('waves', 'w', 'wave.json'), { ...wave(), items: [{ id: 'A1', title: 'feat: one', lane: 'todo', phase: 'ready' }] });
   const refuse = () => Promise.reject(new store.BoardError('--worktree: …/A1 already exists; land or remove it first'));
-  assert.equal(await store.startTappedBuild(site('orch'), 'w/A1', refuse, 'hub'), null);
+  assert.equal(await store.startBuild(site('orch'), 'w/A1', refuse), null);
   assert.deepEqual([itemOf().lane, itemOf().phase], ['todo', 'ready']);
   // The refusal line is the newest, so the pull skips the card; builder pick adds the line that clears it.
   assert.equal(threadOf().at(-1).line, 'build-refused');
   assert.equal((await onOrch('builder', 'pick', 'w/A1')).code, 0);
   assert.equal(threadOf().at(-1).line, 'refusal-cleared');
-  const started = await store.startTappedBuild(site('orch'), 'w/A1', async () => ({ path: at('wt'), branch: 'A1', repo: 'r' }), 'hub');
+  const started = await store.startBuild(site('orch'), 'w/A1', async () => ({ path: at('wt'), branch: 'A1', repo: 'r' }));
   assert.equal(started.key, 'w/A1');
   assert.equal(itemOf().lane, 'progress');
 });

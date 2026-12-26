@@ -1,7 +1,9 @@
 ---
-status: superseded in part by 2026-11-03-1718-a-card-reads-starting-from-its-tap-with-one-dispatched-mark and 2026-11-03-1850-a-tap-waits-for-the-server-to-record-it
+status: superseded by 2026-12-26-0430-only-the-pull-starts-a-ready-task
 ---
 # A Build tap starts the build in the board server
+
+Superseded by [only the pull starts a ready task](2026-12-26-0430-only-the-pull-starts-a-ready-task.md): the tap is gone, and the board's pull starts every Todo task's build.
 
 Superseded in part by [a card reads starting from its tap, with one dispatched mark](2026-11-03-1718-a-card-reads-starting-from-its-tap-with-one-dispatched-mark.md): the tap's record is marked `dispatched: 'tap'`, not `tapped`, and the card reads "preheating" from the tap, not "Waiting for orchestrator".
 

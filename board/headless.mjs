@@ -225,7 +225,7 @@ export const LAUNCHES = {
 // What a reader takes in place of its row's when it runs the owner's skill, with the tools of role skill (mcp-tools.mjs).
 const SKILL_LAUNCH = { prompt: skillPrompt, folder: ({ onDisk, repo }) => onDisk ?? repo, apart: (card) => ({ role: 'skill', system: skillBrief(card), deny: SKILL_DENY }) };
 
-// Launches the agent of a build startTappedBuild started ({key, kind, model}), the rebase run when the card has one
+// Launches the agent of a build startBuild started ({key, kind, model}), the rebase run when the card has one
 // open (runs.mjs startRebase's rebase_run, so a relaunch after a restart briefs it the same), with lander the lander of
 // a verified card, or with planner the planner startPlanner opened ({key, kind: grill|prototype|reader, model, a grill's text? and
 // files?, a prototype's asks [{text?, files?, question?, note?, choice?}]}), or with skill a reader running that skill of the owner's, in the card's

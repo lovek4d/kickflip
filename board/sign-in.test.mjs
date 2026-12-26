@@ -36,7 +36,7 @@ test("an owner's tap straight to the board's port needs the sign-in cookie; a pr
   await start(t);
   for (const body of [
     { kind: 'script-run', key: 't/A1', id: 's1', sha: 'x' }, { kind: 'script-decline', key: 't/A1', id: 's1' },
-    { kind: 'card-done', key: 't/A1' }, { kind: 'card-merge', key: 't/A1' }, { kind: 'card-build', key: 't/A1' },
+    { kind: 'card-done', key: 't/A1' }, { kind: 'card-merge', key: 't/A1' },
     { kind: 'owner-answer', id: 'q1', choice: 'A' }, { kind: 'owner-answers', answers: [] },    { kind: 'reviewers', add: [] }, { kind: 'item-message', key: 't/A1', text: 'go', intent: 'build' }, { kind: 'prototype-request', key: 't/A1' },
   ]) {
     const answer = await post(body);
