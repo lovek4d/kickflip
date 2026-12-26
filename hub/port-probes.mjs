@@ -2,16 +2,21 @@
 // and whether its server answers HTTP.
 import http from 'node:http';
 import net from 'node:net';
-import { execFileAndWait } from '../shared/waiting-command.mjs';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { ps } from './live.mjs';
+
+const execFileAsync = promisify(execFile);
 
 // Whether something listens on the port, within PROBE_TIMEOUT.
 const PROBE_TIMEOUT = 2000;
-// The process listening on 127.0.0.1's port, {pid, command}, as lsof and ps name it; null when neither can.
-export function portHolder(port) {
-  try {
-    const pid = Number(execFileAndWait('lsof', ['-nP', `-iTCP:${port}`, '-sTCP:LISTEN', '-t'], { encoding: 'utf8' }).trim().split('\n')[0]);
-    return { pid, command: execFileAndWait('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8' }).trim() };
-  } catch { return null; }
+// → a promise of the process listening on 127.0.0.1's port, {pid, command}, as lsof and ps name it; null when either
+// can't.
+export async function portHolder(port) {
+  const listed = await execFileAsync('lsof', ['-nP', `-iTCP:${port}`, '-sTCP:LISTEN', '-t'], { encoding: 'utf8' }).then((r) => r.stdout, () => '');
+  const pid = Number(listed.trim().split('\n')[0]);
+  const command = pid ? (await ps(['-o', 'command=', '-p', String(pid)]))?.trim() : null;
+  return command ? { pid, command } : null;
 }
 
 // Whether a process's command line ends in the site's own last argument (its dir), exactly: a server for a folder whose

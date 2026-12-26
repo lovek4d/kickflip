@@ -27,17 +27,17 @@ test('the env of a Claude the hub starts carries the saved setup-token, read at 
   assert.equal(claudeEnv(parent).CLAUDE_CODE_OAUTH_TOKEN, `${TOKEN}B`, 'a new Reauth reaches the next start');
 });
 
-test('a saved token is 0600 with its record beside it, and readLogin reads that record ahead of Claude Code\'s login', () => {
+test('a saved token is 0600 with its record beside it, and readLogin reads that record ahead of Claude Code\'s login', async () => {
   clear();
   const record = saveToken(TOKEN, { now: NOW });
   assert.equal(fs.statSync(tokenFile()).mode & 0o777, 0o600);
   assert.equal(fs.readFileSync(tokenFile(), 'utf8').trim(), TOKEN);
   assert.deepEqual(record, { saved_at: NOW.toISOString(), expires_at: '2027-12-16T22:00:00.000Z' });
   assert.deepEqual(JSON.parse(fs.readFileSync(tokenRecordFile(), 'utf8')), record);
-  assert.deepEqual(readLogin({ platform: 'darwin', run: () => assert.fail('the token file comes first') }), { expires_at: record.expires_at });
+  assert.deepEqual(await readLogin({ platform: 'darwin', run: () => assert.fail('the token file comes first') }), { expires_at: record.expires_at });
   fs.rmSync(tokenFile());
   const keychain = JSON.stringify({ claudeAiOauth: { refreshTokenExpiresAt: Date.parse('2027-01-08T10:18:53.582Z') } });
-  assert.deepEqual(readLogin({ platform: 'darwin', run: () => ({ status: 0, stdout: keychain }) }), { expires_at: '2027-01-08T10:18:53.582Z' }, 'no token file: the saved login');
+  assert.deepEqual(await readLogin({ platform: 'darwin', run: () => ({ status: 0, stdout: keychain }) }), { expires_at: '2027-01-08T10:18:53.582Z' }, 'no token file: the saved login');
 });
 
 test('setup-token\'s link and token are read from its terminal, each only once it shows whole', () => {
@@ -120,7 +120,7 @@ test('a Reauth shows the sign-in link, saves the token at 0600 with its record, 
   assert.equal(fs.readFileSync(tokenFile(), 'utf8').trim(), TOKEN);
   assert.equal(fs.statSync(tokenFile()).mode & 0o777, 0o600);
   assert.equal(JSON.parse(fs.readFileSync(tokenRecordFile(), 'utf8')).expires_at, '2027-12-16T22:00:00.000Z');
-  assert.deepEqual(readLogin(), { expires_at: '2027-12-16T22:00:00.000Z' }, 'the new expiry, which checkLoggedOut takes as a new login');
+  assert.deepEqual(await readLogin(), { expires_at: '2027-12-16T22:00:00.000Z' }, 'the new expiry, which checkLoggedOut takes as a new login');
   assert.deepEqual(checks, ['check']);
   await claudeGone();
 });

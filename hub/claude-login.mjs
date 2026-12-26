@@ -7,21 +7,24 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnAndWait } from '../shared/waiting-command.mjs';
+import { execFile } from 'node:child_process';
 import { readJSON, saveJSON } from './boards.mjs';
 
 const KEYCHAIN_ITEM = 'Claude Code-credentials';
 
 // The saved login's JSON, as text: the Keychain item's on macOS when there is one, else the credentials file's. → string | null
-function savedLogin({ platform, home, run }) {
+async function savedLogin({ platform, home, run }) {
   if (platform === 'darwin') {
-    const r = run('security', ['find-generic-password', '-s', KEYCHAIN_ITEM, '-w']);
+    const r = await run('security', ['find-generic-password', '-s', KEYCHAIN_ITEM, '-w']);
     if (r.status === 0 && r.stdout.trim()) return r.stdout;
   }
   try { return fs.readFileSync(path.join(home, '.claude', '.credentials.json'), 'utf8'); } catch { return null; }
 }
 
-const runSecurity = (cmd, args) => spawnAndWait(cmd, args, { encoding: 'utf8', timeout: 10_000 });
+/** @param {string} cmd @param {string[]} args @returns {Promise<{status: number | null, stdout: string}>} */
+const runSecurity = (cmd, args) => new Promise((resolve) => {
+  execFile(cmd, args, { encoding: 'utf8', timeout: 10_000 }, (e, stdout) => resolve({ status: e ? null : 0, stdout }));
+});
 
 // [Every Claude the hub starts reads kickflip's setup-token](../docs/adr/2026-12-16-1400-every-claude-the-hub-starts-reads-kickflips-setup-token.md):
 // the hub page's Reauth (claude-reauth.mjs) saves a `claude setup-token` token to tokenFile, 0600, and its own record
@@ -62,11 +65,12 @@ export function claudeEnv(env = process.env, { home = os.homedir() } = {}) {
 
 // → {expires_at: ISO time the login runs out} | null when no login is saved or it records no expiry: the setup-token's
 // record while its token is saved, else Claude Code's saved login.
-/** @param {{platform?: string, home?: string, run?: (cmd: string, args: string[]) => {status: number | null, stdout: string}}} [options] */
-export function readLogin({ platform = process.platform, home = os.homedir(), run = runSecurity } = {}) {
+/** @typedef {{status: number | null, stdout: string}} Ran */
+/** @param {{platform?: string, home?: string, run?: (cmd: string, args: string[]) => Ran | Promise<Ran>}} [options] */
+export async function readLogin({ platform = process.platform, home = os.homedir(), run = runSecurity } = {}) {
   const token = fs.existsSync(tokenFile(home)) ? readJSON(tokenRecordFile(home), null) : null;
   if (token?.expires_at) return { expires_at: token.expires_at };
-  const text = savedLogin({ platform, home, run });
+  const text = await savedLogin({ platform, home, run });
   if (!text) return null;
   let at;
   try { at = JSON.parse(text)?.claudeAiOauth?.refreshTokenExpiresAt; } catch { return null; }

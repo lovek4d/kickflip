@@ -175,8 +175,8 @@ function writeAtomic(file, text) {
 // watcher.json as gone_by, not on stdout, which would wake the session with text to act on.
 export function confirmed(check) {
   let before = false;
-  return () => {
-    const why = check();
+  return async () => {
+    const why = await check();
     const again = before && why;
     before = Boolean(why);
     return again || null;
@@ -212,8 +212,8 @@ export async function watch({ route, session, entry = fileURLToPath(import.meta.
   // ran is still reported. Without it, the first run starts from the current counts.
   const cursorFile = path.resolve(s0.dir, 'data', `.watch-cursor-${session}.json`);
   const watcherFile = path.resolve(s0.dir, 'data', 'watcher.json');
-  stopPreviousWatcher(s0.dir, route, session);
   const startedOn = codeOf(entry).hash;
+  await stopPreviousWatcher(s0.dir, route, session);
   const readLogs = logReader();
   // A newer watcher may already own the file, so only this watcher's record gets its exit time.
   let goneBy;
@@ -274,7 +274,7 @@ export async function watch({ route, session, entry = fileURLToPath(import.meta.
       if (s === undefined) continue;
       if (s === null) { log(REMOVED); return 0; }
       if (s.owner?.session && s.owner.session !== session) { log(`handed-over ${JSON.stringify(s.owner)}: another session owns the route now, so stop and don't relaunch the watcher`); return 0; }
-      if ((goneBy = sessionGone())) return 0;
+      if ((goneBy = await sessionGone())) return 0;
       // The code this watcher runs changed on disk (a land, an update): exit by itself, its events left for the next
       // watcher, so the session relaunches it on the new code
       // (docs/adr/2026-12-09-1230-a-watcher-exits-by-itself-when-its-own-code-changes.md).
@@ -309,7 +309,7 @@ export async function watch({ route, session, entry = fileURLToPath(import.meta.
         continue;
       }
       // A second reading before anything prints: a session that died just now leaves its events for the next watcher.
-      if ((goneBy = sessionGone())) return 0;
+      if ((goneBy = await sessionGone())) return 0;
       const held = Object.create(null);
       const delivered = [];
       const heard = new Set(Object.values(base.$quietHeld || {}).flat());
@@ -373,9 +373,9 @@ export async function watch({ route, session, entry = fileURLToPath(import.meta.
 if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href) {
   const [route, session] = process.argv.slice(2);
   if (!route || !session) { console.error('usage: wait-events.mjs <route> <session-id>'); process.exit(2); }
-  const parents = [process.ppid, parentOf(process.ppid)];
-  const sessionGone = confirmed(() => {
-    parents[1] ??= parentOf(parents[0]);
+  const parents = [process.ppid, await parentOf(process.ppid)];
+  const sessionGone = confirmed(async () => {
+    parents[1] ??= await parentOf(parents[0]);
     return sessionGoneWhy(session, parents);
   });
   process.exit(await watch({ route, session, hear: logChanges, sessionGone }));

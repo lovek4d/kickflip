@@ -102,7 +102,7 @@ export async function endLine({ pid, exited }) {
   const end = await Promise.race([exited, sleep(EXIT_WAIT_MS, null, { signal: timer.signal }).catch(() => null)]);
   timer.abort();
   const how = !end ? 'still running, so only the connection went' : end.signal ? `ended by ${end.signal}` : `exited with code ${end.code}`;
-  return `Chrome (pid ${pid}): ${how}; memory pressure: ${readMachine().pressure ?? 'unread'}`;
+  return `Chrome (pid ${pid}): ${how}; memory pressure: ${(await readMachine()).pressure ?? 'unread'}`;
 }
 
 // → the lines saying what the Chrome of group pgid is running, listed, and what it wrote to its error output.

@@ -11,7 +11,6 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
-import { execFileAndWait } from './waiting-command.mjs';
 import { promisify } from 'node:util';
 import { audit, hubAudit } from './audit.mjs';
 
@@ -73,16 +72,16 @@ export function memoryStall(text) {
 }
 
 const readText = (file) => { try { return fs.readFileSync(file, 'utf8'); } catch { return null; } };
-const run = (command, args) => { try { return execFileAndWait(command, args, { encoding: 'utf8', timeout: 2000, stdio: ['ignore', 'pipe', 'ignore'] }); } catch { return null; } };
+const execFileAsync = promisify(execFile);
+const run = (command, args) => execFileAsync(command, args, { encoding: 'utf8', timeout: 2000 }).then(({ stdout }) => stdout, () => null);
 
-// → {load: the 1-minute load average, cores, pressure: normal | warn | critical | null, swapped: bytes swapped out since
+// → a promise of {load: the 1-minute load average, cores, pressure: normal | warn | critical | null, swapped: bytes swapped out since
 // boot or null, stall: Linux's memory stall share or null, used and total: memory bytes, used null when unread}. Linux
 // reads /proc in-process; macOS runs sysctl and vm_stat.
-export function readMachine({ platform = process.platform } = {}) {
+export async function readMachine({ platform = process.platform } = {}) {
   const base = { load: os.loadavg()[0], cores: os.cpus().length, total: os.totalmem() };
   if (platform === 'linux') return { ...base, pressure: null, swapped: procSwapped(readText('/proc/vmstat')), stall: memoryStall(readText('/proc/pressure/memory')), used: procUsed(readText('/proc/meminfo')) };
-  const level = run('sysctl', ['-n', 'kern.memorystatus_vm_pressure_level']);
-  const vmStat = run('vm_stat', []);
+  const [level, vmStat] = await Promise.all([run('sysctl', ['-n', 'kern.memorystatus_vm_pressure_level']), run('vm_stat', [])]);
   return { ...base, pressure: pressureOf(level === null ? null : Number(level.trim())), swapped: vmStatSwapped(vmStat), stall: null, used: vmStatUsed(vmStat) };
 }
 
@@ -109,7 +108,6 @@ export function procHolder(procs) {
   return best;
 }
 
-const execFileAsync = promisify(execFile);
 const HOLDER_TIMEOUT = 15_000;
 
 // → {name, bytes} of the process holding the most memory, or null when it can't be read. macOS's top takes about 3 s,
@@ -205,7 +203,9 @@ const memoryWords = (r) => `Memory pressure is ${r.pressure ?? 'unread'}, ${r.sw
 // samples, and puts each change and one reading every 10 minutes in the hub's audit log (shared/audit.mjs), so the
 // thresholds can be checked against what this host reads. While memory holds it busy it reads holder() once every
 // READING_EVERY and labels the reason with it.
-export async function checkMachine({ home = os.homedir(), reading = readMachine(), now = new Date(), holder = readMemoryHolder } = {}) {
+/** @param {{home?: string, reading?: any, now?: Date, holder?: () => Promise<{name: string, bytes: number} | null>}} [options] */
+export async function checkMachine({ home = os.homedir(), reading: read = readMachine(), now = new Date(), holder = readMemoryHolder } = {}) {
+  const reading = await read;
   const previous = readFile(home);
   const was = previous?.state ?? 'normal';
   const current = { ...reading, swapping: swappingRate(previous?.reading, reading, now.getTime() - Date.parse(previous?.at)) };

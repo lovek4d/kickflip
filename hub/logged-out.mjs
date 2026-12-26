@@ -49,12 +49,13 @@ function headlessLoggedOut(dir, now, open) {
 // orchestrator's last turn failed on the login (session-activity.mjs loginFailedAt), which counts once it is newer than
 // the login the hub last read. A new expiry is a new login: each board logged out before it has its episode and its
 // outage record ended (sessions.mjs clearOutage), so the next session check resumes it as Restart does.
-/** @param {{manifest?: any, now?: Date, logDir?: string, stateFile?: string, push?: Function, login?: () => ({expires_at: string} | null), loginFile?: string, failedAt?: (board: any) => number | null, endOutage?: (route: string) => void}} [options] */
+/** @param {{manifest?: any, now?: Date, logDir?: string, stateFile?: string, push?: Function, login?: () => ({expires_at: string} | null | Promise<{expires_at: string} | null>), loginFile?: string, failedAt?: (board: any) => number | null, endOutage?: (route: string) => void}} [options] */
 export async function checkLoggedOut({
   manifest, now = new Date(), logDir = logsDir(), stateFile = loggedOutFile(), push = deliver,
   login = readLogin, loginFile = loginRecordFile(), failedAt = (board) => loginFailedAt(board.owner?.repo, board.owner?.session),
   endOutage = clearOutage,
 } = {}) {
+  const current = await login();
   const state = readState(stateFile, {});
   const stored = JSON.stringify(state);
   const next = {};
@@ -62,7 +63,6 @@ export async function checkLoggedOut({
   const found = [];
   const boards = listBoards(manifest);
   const saved = readState(loginFile, {});
-  const current = login();
   let record = saved;
   if (current && current.expires_at !== saved.expires_at) {
     record = { expires_at: current.expires_at, seen_at: saved.expires_at ? now.toISOString() : null };

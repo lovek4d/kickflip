@@ -14,7 +14,7 @@ const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'u
 const gate = () => /** @type {PromiseWithResolvers<void>} */ (Promise.withResolvers());
 
 // A scratch HOME, a clone for the hub's code, and a restarter on it: restarted() resolves with its next restart's why.
-function setup(t) {
+async function setup(t) {
   const dir = tempDir('restart-line-');
   const old = process.env.HOME;
   process.env.HOME = dir;
@@ -27,7 +27,7 @@ function setup(t) {
   git(root, 'commit', '-qm', 'one');
   const calls = [];
   const restarted = gate();
-  const hub = restarter({ root, files: ['hub.mjs'], restart: (why) => { calls.push(why); restarted.resolve(); return null; }, ...restartInLine });
+  const hub = await restarter({ root, files: ['hub.mjs'], restart: (why) => { calls.push(why); restarted.resolve(); return null; }, ...restartInLine });
   t.after(async () => { await hub.close()(); process.env.HOME = old; });
   const commit = (text) => { fs.writeFileSync(code, text); git(root, 'commit', '-qam', text); return git(root, 'rev-parse', '--short=7', 'HEAD').trim(); };
   return { hub, commit, calls, restarted: restarted.promise };
@@ -43,7 +43,7 @@ async function held(card, ask) {
 const inLine = () => waitingNow().map((e) => e.kind);
 
 test('new code waits in line behind the build holding the turn, as one entry, and restarts onto the newest, ahead of the build behind it', async (t) => {
-  const { hub, commit, calls, restarted } = setup(t);
+  const { hub, commit, calls, restarted } = await setup(t);
   const release = await held('T-1', { kind: 'build', check: true });
   commit('b');
   await hub.check();
@@ -63,7 +63,7 @@ test('new code waits in line behind the build holding the turn, as one entry, an
 });
 
 test('a build the hub runs beside the line holds the restart too', async (t) => {
-  const { hub, commit, calls } = setup(t);
+  const { hub, commit, calls } = await setup(t);
   const releaseCommand = await held('T-1', { kind: 'command' });
   const releaseBuild = await held('T-2', { kind: 'build', now: true });
   commit('b');
@@ -78,7 +78,7 @@ test('a build the hub runs beside the line holds the restart too', async (t) => 
 });
 
 test('closing the hub takes a waiting restart out of the line', async (t) => {
-  const { hub, commit, calls } = setup(t);
+  const { hub, commit, calls } = await setup(t);
   const release = await held('T-1', { kind: 'build', check: true });
   commit('b');
   await hub.check();
@@ -91,7 +91,7 @@ test('closing the hub takes a waiting restart out of the line', async (t) => {
 });
 
 test('a hub that dies while its restart waits leaves nothing that blocks the line', async (t) => {
-  setup(t);
+  await setup(t);
   const queue = path.join(process.env.HOME, '.claude', 'kickflip', 'landtest.queue');
   fs.mkdirSync(queue, { recursive: true });
   fs.writeFileSync(path.join(queue, `000000000000001-000000-${2 ** 22 + 1}`), JSON.stringify({ id: 'dead', card: 'Hub', kind: 'restart', queued: 1 }));

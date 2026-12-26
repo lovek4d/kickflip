@@ -32,7 +32,8 @@ async function reasonsOf(input, owned) {
   const tasks = Array.isArray(input.background_tasks) ? input.background_tasks : [];
   const launched = (route) => tasks.some((t) => typeof t?.command === 'string'
     && new RegExp(`wait-events\\.mjs['"]?\\s+['"]?${route}['"]?\\s`).test(`${t.command} `));
-  const silent = owned.filter((b) => !launched(b.route) && !watcherRunning(b.dir, Date.now(), { grace: 0 }));
+  const silent = [];
+  for (const b of owned) if (!launched(b.route) && !await watcherRunning(b.dir, Date.now(), { grace: 0 })) silent.push(b);
   const reasons = [];
   if (silent.length) {
     const steps = silent.map((b) => `/${b.route}: ${watcherCommand(b.route, input.session_id)}`);

@@ -50,9 +50,9 @@ const HAND_BACK_WORDS = ', with its tests and push; a push already sent stays se
 
 // The processes of card's hand-backs, each leading its lander's group (lander.mjs), so stopAll takes them as it takes an
 // agent. A pid since reused started after its mark.
-function handBackPids(ref, runner) {
+async function handBackPids(ref, runner) {
   const marks = handBacks(ref);
-  const started = startsBy(runner)(marks.map((m) => m.pid));
+  const started = await startsBy(runner)(marks.map((m) => m.pid));
   if (!started) fail(NO_PS);
   return marks.filter((m) => started.get(m.pid) <= m.at + 2000).map((m) => m.pid);
 }
@@ -61,7 +61,7 @@ function handBackPids(ref, runner) {
 // does, so a stop that fails here leaves the mark and can be run again. → the processes it stopped, or null when none ran
 async function stopEarlierRun(site, key, runner) {
   const record = await readRecord(await builderFile(site, key));
-  const earlier = record?.rerun || (await loadToChange(site, key)).item.resume_waits ? earlierRun(record, runner) : null;
+  const earlier = record?.rerun || (await loadToChange(site, key)).item.resume_waits ? await earlierRun(record, runner) : null;
   if (earlier === undefined) fail(NO_PS);
   return earlier ? stopAll([earlier], runner) : null;
 }
@@ -149,9 +149,7 @@ async function stopStarted(site, key, ref, started, options) {
 /** @param {string} site @param {string} key @param {string} ref @param {Run} run @param {{by?: string, ps?: any, grace?: number}} options */
 async function stopRun(site, key, ref, { name, record }, { by, ...runner }) {
   const { pid = null, at = null } = record.session ?? {};
-  const started = startsBy(runner)(pid ? [pid] : []);
-  if (!started) fail(NO_PS);
-  const leaders = launchedAgents([{ pid, at }], { starts: () => started }).map((a) => a.pid);
+  const leaders = (await launchedAgents([{ pid, at }], { starts: startsBy(runner) }) ?? fail(NO_PS)).map((a) => a.pid);
   const called = wordsFor({ name, record });
   const words = stoppedWords(called, by, record.brief?.skill || record.kind === HELPER ? called : undefined);
   const file = await closeRecord(site, key, { agent: name, stopped: called, by, exited: record.kind === HELPER });
@@ -176,7 +174,7 @@ async function stopRun(site, key, ref, { name, record }, { by, ...runner }) {
 /** @param {string} site @param {string} key @param {{by?: string, ps?: any, grace?: number}} [options] */
 export async function stopBuild(site, key, { by, ...runner } = {}) {
   const ref = await cardName(site, key);
-  const handing = handBackPids(ref, runner);
+  const handing = await handBackPids(ref, runner);
   const found = await launchedBuilds(site, key, runner) ?? fail(NO_PS);
   const earlier = await stopEarlierRun(site, key, runner);
   const ended = handing.length ? null : await endStart(site, key, by);
@@ -212,11 +210,11 @@ export async function stopBuild(site, key, { by, ...runner } = {}) {
 export async function stallCard(site, key, reason, runner = {}) {
   const ref = await cardName(site, key);
   if (WAIT_CONDITION.test(reason ?? '')) fail(`${ref}: "${reason}" is a wait for a condition, which waits on nobody: use item set ${ref} --blocked-until "<condition>". stall is for a stuck task you can't restart`);
-  const handing = handBackPids(ref, runner);
+  const handing = await handBackPids(ref, runner);
   const agentsNow = async () => launchedAgents((await openRuns(site, key)).filter(builds), { starts: startsBy(runner) });
   const found = await agentsNow() ?? fail(NO_PS);
   const land = found.length || handing.length ? null : runningLand(ref);
-  const ownLand = land && !land.merge && startedAs(land, runner) && pgidOf(land.pid, runner) === land.pid;
+  const ownLand = land && !land.merge && await startedAs(land, runner) && await pgidOf(land.pid, runner) === land.pid;
   const earlier = await stopEarlierRun(site, key, runner);
   const words = await markStalled(site, key, reason);
   if (!handing.length) await endStart(site, key);
@@ -236,9 +234,10 @@ export async function stallCard(site, key, reason, runner = {}) {
 }
 
 // pid's process group, or null once pid no longer runs.
-const pgidOf = (pid, { ps = livePs }) => Number((ps(['-o', 'pgid=', '-p', String(pid)]) ?? fail(NO_PS)).trim()) || null;
+/** @param {number} pid @param {{ps?: any}} runner @returns {Promise<number | null>} */
+const pgidOf = async (pid, { ps = livePs }) => Number((await ps(['-o', 'pgid=', '-p', String(pid)]) ?? fail(NO_PS)).trim()) || null;
 // Whether the process of land, a landing marker, is still the one that wrote it: a pid since reused started after.
-const startedAs = (land, runner) => (startsBy(runner)([land.pid]) ?? fail(NO_PS)).get(land.pid) <= Date.parse(land.at) + 2000;
+const startedAs = async (land, runner) => (await startsBy(runner)([land.pid]) ?? fail(NO_PS)).get(land.pid) <= Date.parse(land.at) + 2000;
 
 // Stops the land process the land pass started (land-pass.mjs startLand). The land is stored as failed first, so no pass
 // finds it stopped and lands it again. → the processes it stopped
@@ -256,7 +255,7 @@ async function failLand(site, key, by) {
 // wait for its turn. → {lines}
 async function stopLandUnderWay(site, key, ref, runner, by) {
   const pid = launchedPid(site, key, LANDER_AGENT);
-  if (pid && !startsBy(runner)([pid])) fail(NO_PS);
+  if (pid && !await startsBy(runner)([pid])) fail(NO_PS);
   const { unread, runner: sure } = unrefused(runner);
   await failLand(site, key, by);
   const processes = pid ? await stopAll([pid], sure) : [];
@@ -272,9 +271,9 @@ async function stopLandUnderWay(site, key, ref, runner, by) {
 export async function stopLand(site, key, { by, ...runner } = {}) {
   const ref = await cardName(site, key);
   const land = runningLand(ref);
-  if (!land || !startedAs(land, runner)) return by === BY_OWNER ? stopLandUnderWay(site, key, ref, runner, by) : fail(`${ref} has no land running`);
+  if (!land || !await startedAs(land, runner)) return by === BY_OWNER ? stopLandUnderWay(site, key, ref, runner, by) : fail(`${ref} has no land running`);
   if (landLock()?.pid === land.pid) fail(`${ref} is fast-forwarding main now; it can't be stopped partway`);
-  const group = pgidOf(land.pid, runner);
+  const group = await pgidOf(land.pid, runner);
   const agent = (await launchedBuilds(site, key, runner) ?? fail(NO_PS)).find((a) => a.pid === group);
   const { unread, runner: sure } = unrefused(runner);
   let processes;

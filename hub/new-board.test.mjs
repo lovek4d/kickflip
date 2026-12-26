@@ -115,7 +115,7 @@ test('New board clones, then opens its board with no session, and the start flow
   const items = JSON.parse(fs.readFileSync(path.join(siteDir, 'data', 'items.json'), 'utf8')).items;
   assert.ok(items.length > 0 && items.every((it) => it.lane === 'todo' && it.phase === 'grilling'), 'its onboarding tasks are filed in Todo, grilling');
   assert.deepEqual(eventLog(siteDir), [], 'and wait on no triage');
-  assert.equal(listenState({ ...site, route: 'bob-s-audit' }, { running: new Map(), wakes: {} }), 'asleep', 'until the start flow starts its orchestrator');
+  assert.equal(await listenState({ ...site, route: 'bob-s-audit' }, { running: new Map(), wakes: {} }), 'asleep', 'until the start flow starts its orchestrator');
 
   const started = await startOrchestrator('bob-s-audit', { run, live });
   assert.equal(started.fresh, true);
@@ -515,8 +515,8 @@ test("a New board's orchestrator boots behind the open board, which reads starti
   const { session } = await startOrchestrator('opened', { run: working.run, live });
   const opened = { ...readManifest().sites.opened, route: 'opened' };
   const states = (running) => listenState(opened, { running, wakes: {}, ps: () => '' });
-  assert.equal(states(new Map([[session, {}]])), 'starting', 'its session runs and no watcher has run yet');
-  assert.equal(states(new Map()), 'asleep', 'a session that ended is started again as any board’s is');
+  assert.equal(await states(new Map([[session, {}]])), 'starting', 'its session runs and no watcher has run yet');
+  assert.equal(await states(new Map()), 'asleep', 'a session that ended is started again as any board’s is');
   const items = () => JSON.parse(fs.readFileSync(path.join(opened.dir, 'data', 'items.json'), 'utf8')).items.map((it) => [it.id, it.lane]);
   const filed = items();
 
@@ -530,7 +530,7 @@ test("a New board's orchestrator boots behind the open board, which reads starti
   assert.deepEqual(boardRepo('opened'), { github: 'owner/project', branch: 'develop', repo: own.path, copy: clone, on: own.branch });
   assert.deepEqual(items(), filed, 'a later start files no onboarding again');
   fs.writeFileSync(path.join(site.dir, 'data', 'watcher.json'), JSON.stringify({ pid: 1, exited_at: '2026-01-01T00:00:00.000Z' }));
-  assert.equal(states(new Map([[session, {}]])), 'deaf', 'a board whose watcher has run and stopped is not listening');
+  assert.equal(await states(new Map([[session, {}]])), 'deaf', 'a board whose watcher has run and stopped is not listening');
 });
 
 test('a New board on another git host reserves remote and no github, refuses GitHub issues, and its board has no GitHub link', async () => {

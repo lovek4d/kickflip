@@ -200,7 +200,7 @@ async function lastRunLives(site, key, io) {
   for (const file of await builderFiles(source.dir, parseKey(key).id)) {
     const record = await readRecord(file);
     if (!record?.done || !buildsCard(record)) continue;
-    if (io ? await endEarlierRun(site, key, { file, record }, io) : earlierRun(record) !== null) return true;
+    if (io ? await endEarlierRun(site, key, { file, record }, io) : await earlierRun(record) !== null) return true;
   }
   return false;
 }

@@ -1,11 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileAndWait } from '../shared/waiting-command.mjs';
+import { gitAsync } from './git.mjs';
 import { buildScriptError, listRepoScripts, scriptsDirOf, targetsHeldIn } from './build-script.mjs';
 import { turnBackOn } from './script-homes.mjs';
 import { appendEvent, editJSON } from './files.mjs';
 import { titleType } from './commit-message.mjs';
-import { glossaryIn, lsTree } from './main-tree.mjs';
+import { glossaryIn } from './main-tree.mjs';
 import { freeNotesName, writeNotesFile } from './questions.mjs';
 import { moveTodo } from './todo-phase.mjs';
 import { askedOriginal, ledNotes } from './lead-notes.mjs';
@@ -122,14 +122,16 @@ const scriptsIn = (lines) => {
   return { test: names.includes('test'), build: names.includes('build'),
     targets: names.filter((n) => /^build-./.test(n)).map((n) => n.slice(6)).sort() };
 };
+// → a promise of the listing of the folder p (the root when '') in ref's tree in repo, '' when it has none
+const lsTree = async (repo, ref, p) => (await gitAsync(repo, 'ls-tree', `${ref}:${p}`)).out;
 // What ref's tree in repo already holds: its executable .kickflip/ scripts (scriptsIn), its glossary and a docs/adr
 // directory.
-export function repoHas(repo, ref) {
-  const root = lsTree(repo, ref, '');
+export async function repoHas(repo, ref) {
+  const root = await lsTree(repo, ref, '');
   return {
-    ...scriptsIn(lsTree(repo, ref, '.kickflip')),
+    ...scriptsIn(await lsTree(repo, ref, '.kickflip')),
     glossary: glossaryIn(root),
-    adr: /^040000 tree \S+\tdocs$/m.test(root) && /^040000 tree \S+\tadr$/m.test(lsTree(repo, ref, 'docs')),
+    adr: /^040000 tree \S+\tdocs$/m.test(root) && /^040000 tree \S+\tadr$/m.test(await lsTree(repo, ref, 'docs')),
   };
 }
 
@@ -143,8 +145,8 @@ export function kickflipHas(dir) {
 // docs/adr/2026-12-04-2345-onboarding-files-a-task-per-script-missing-from-both-homes.md
 // After a land moved main from before to after in repo: each script, test or build, whose .kickflip/ copy
 // after no longer has and kickflip holds none of, so the board goes without it. → [name], in SCRIPTS' order
-export function droppedScripts(repo, before, after, site) {
-  const [was, now, kickflip] = [scriptsIn(lsTree(repo, before, '.kickflip')), scriptsIn(lsTree(repo, after, '.kickflip')), kickflipHas(scriptsDirOf(site))];
+export async function droppedScripts(repo, before, after, site) {
+  const [was, now, kickflip] = [scriptsIn(await lsTree(repo, before, '.kickflip')), scriptsIn(await lsTree(repo, after, '.kickflip')), kickflipHas(scriptsDirOf(site))];
   return SCRIPTS.map(({ name }) => name).filter((name) => holds(was, name) && !holds(now, name) && !holds(kickflip, name));
 }
 
@@ -161,8 +163,8 @@ const seenFile = (site) => path.join(site, 'data', 'scripts-main.json');
 // never filed again. Any move, the first sight too, turns kickflip's copy back on for each script main no longer has
 // (script-homes.mjs turnBackOn). board is its listBoards entry. → [name] filed
 export async function refileDropped(board, repo, ref) {
-  let sha;
-  try { sha = execFileAndWait('git', ['-C', repo, 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 3000 }).trim(); } catch { return []; }
+  const { ok, out: sha } = await gitAsync(repo, 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`);
+  if (!ok) return [];
   let seen = null;
   try { seen = JSON.parse(fs.readFileSync(seenFile(board.dir), 'utf8')).sha; } catch {}
   if (seen === sha) return [];
@@ -170,7 +172,7 @@ export async function refileDropped(board, repo, ref) {
   await turnBackOn(board.dir, await listRepoScripts(repo, sha));
   if (!seen || seen === sha) return [];
   const open = new Set(board.files.flatMap(({ itemFile }) => itemFile.items).filter((it) => it.lane !== 'done').map((it) => it.onboarding));
-  const names = droppedScripts(repo, seen, sha, board.dir).filter((name) => !open.has(name));
+  const names = (await droppedScripts(repo, seen, sha, board.dir)).filter((name) => !open.has(name));
   for (const ask of scriptAsks(names, board.title)) await appendEvent(board.dir, 'ask', ask);
   return names;
 }

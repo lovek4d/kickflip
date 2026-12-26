@@ -566,7 +566,7 @@ export async function askBoard(site, route, question, { from } = {}) {
   const id = await appendEvent(target, 'board-ask', { text: words, from: asker });
   await appendLine(boardAsksFile(site), { id, to: route, text: words, ...(from !== undefined ? { key: from } : {}), at: new Date().toISOString() });
   if (from !== undefined) await appendStatus(site, from, 'board-asked', { route, question: words });
-  return { id, lines: isListening(target) ? [] : [`queued: ${named(route)}'s orchestrator isn't listening, so it answers once it is`] };
+  return { id, lines: await isListening(target) ? [] : [`queued: ${named(route)}'s orchestrator isn't listening, so it answers once it is`] };
 }
 
 // The orchestrator's answer to question id another board asked this one: here, a board-ask-answered {id, text} event,
@@ -597,9 +597,8 @@ export async function listAllBoards() {
   return { lines: listBoards().map((b) => `${b.route}: ${b.title}`) };
 }
 
-// → {lines}: each question this board asked, then its answer, or whether the other board's orchestrator is listening
-// for it. With wait it blocks until none waits, for timeout minutes at most, polling every ms, as
-// builder asks --wait does.
+// → {lines}: each question asked, then its answer, or whether the other board's orchestrator is listening
+// for it. With wait it blocks until none waits, for timeout minutes at most, polling every ms.
 export async function listBoardAsks(site, { wait = false, timeout = 9, every = 2000, now = Date.now } = {}) {
   needSite(site);
   const minutes = Number(timeout);
@@ -610,12 +609,13 @@ export async function listBoardAsks(site, { wait = false, timeout = 9, every = 2
     if (!asks.length) return { lines: ['no asks yet'] };
     const answers = new Map((await readEvents(site)).filter((e) => e.kind === 'board-answer').map((e) => [e.data?.id, e.data?.text]));
     const boards = listBoards();
-    const state = (a) => {
+    const state = async (a) => {
       if (answers.has(a.id)) return `answered: ${answers.get(a.id)}`;
       const board = boards.find((b) => b.route === currentRoute(a.to));
-      return board && isListening(board) ? `waiting on /${a.to}'s orchestrator` : `queued: /${a.to}'s orchestrator isn't listening`;
+      return board && await isListening(board) ? `waiting on /${a.to}'s orchestrator` : `queued: /${a.to}'s orchestrator isn't listening`;
     };
-    const lines = asks.flatMap((a) => [`${a.id} ${named(a.to)}: ${a.text}`, `  ${state(a)}`]);
+    const lines = [];
+    for (const a of asks) lines.push(`${a.id} ${named(a.to)}: ${a.text}`, `  ${await state(a)}`);
     const waiting = asks.filter((a) => !answers.has(a.id));
     if (!wait || !waiting.length) return { lines };
     if (now() >= deadline) fail(`${waiting.map((a) => a.id).join(', ')} still waiting on ${[...new Set(waiting.map((a) => named(a.to)))].join(', ')} after ${minutes} minutes; run asks --wait again`);

@@ -104,9 +104,9 @@ const MAY_STILL_MERGE = 3 * 60_000;
 // Whether process pid, which began a merge, or a marking ready (ready-tap.mjs), at at, still runs. A pid is reused, so
 // one whose process started after that is another's; no answer from ps counts as running.
 /** @param {{at: string, pid?: number}} work */
-export function stillRuns({ at, pid }) {
+export async function stillRuns({ at, pid }) {
   if (!pid) return false;
-  const starts = processStarts([pid]);
+  const starts = await processStarts([pid]);
   return starts === null || (starts.has(pid) && starts.get(pid) <= Date.parse(at));
 }
 // Ends each merge of the board at site whose process is gone, by GitHub's own state: its PRs merged records the card
@@ -116,7 +116,8 @@ export function stillRuns({ at, pid }) {
 export async function settleMerges(site, now) {
   for (const { slug, file } of await itemSources(site)) {
     const { items = [] } = await readJSON(file, {});
-    for (const item of items.filter((it) => it.merging && !stillRuns(it.merging))) {
+    for (const item of items.filter((it) => it.merging)) {
+      if (await stillRuns(item.merging)) continue;
       const key = `${slug}/${item.id}`;
       await settleMerge(site, key, now).catch((e) => console.error(`Merge of ${key} not settled:`, e.message));
     }

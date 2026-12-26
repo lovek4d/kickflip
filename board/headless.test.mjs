@@ -1569,11 +1569,11 @@ test('stopAgents stops only the agents whose process started when their session 
 });
 
 // docs/adr/2026-11-12-2100-a-ps-with-no-answer-closes-no-planner.md
-test('an agent may run when ps gave no answer, and not when ps answered without its pid', () => {
+test('an agent may run when ps gave no answer, and not when ps answered without its pid', async () => {
   const agent = { pid: 7, at: new Date().toISOString() };
-  assert.equal(agentMayRun(agent, { starts: () => null }), true);
-  assert.equal(agentMayRun(agent, { starts: () => new Map() }), false);
-  assert.equal(agentMayRun(agent, { starts: () => new Map([[7, Date.parse(agent.at) - 5000]]) }), true);
+  assert.equal(await agentMayRun(agent, { starts: () => null }), true);
+  assert.equal(await agentMayRun(agent, { starts: () => new Map() }), false);
+  assert.equal(await agentMayRun(agent, { starts: () => new Map([[7, Date.parse(agent.at) - 5000]]) }), true);
 });
 
 // docs/adr/2026-11-09-1300-a-card-pause-stops-its-builder-at-its-next-stopping-point.md

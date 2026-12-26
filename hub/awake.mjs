@@ -43,17 +43,19 @@ const COMMAND = 'caffeinate -s';
 // next hub's apply() finds it by its saved pid. apply() starts or ends it to match the setting, and starts another when
 // it has died; end() ends it whatever the setting. Both act on the saved pid only while ps lists it as caffeinate -s, since
 // pids get reused, and while ps gives no answer they leave everything as it is, for the next apply().
+// Each runs once the one before it has ended, so two never start two caffeinates.
 // spawn(command, args, options) → the child process; ps(argv) → ps's answer (live.mjs ps); kill(pid, signal).
+/** @param {{log?: (line: string) => void, platform?: NodeJS.Platform, spawn?: any, ps?: any, kill?: any}} [options] */
 export function caffeinate({ log = () => {}, platform = process.platform, spawn = spawnChild, ps = psAnswer, kill = process.kill } = {}) {
   // {pid: the saved one, or null with none saved, runs: whether it is caffeinate -s, or null when ps gave no answer}
-  function saved() {
+  async function saved() {
     let pid;
     try { pid = Number(fs.readFileSync(pidFile(), 'utf8')); } catch { return { pid: null, runs: false }; }
-    const answer = ps(['-o', 'command=', '-p', String(pid)]);
+    const answer = await ps(['-o', 'command=', '-p', String(pid)]);
     return { pid, runs: answer === null ? null : answer.trim() === COMMAND };
   }
-  function end() {
-    const { pid, runs } = saved();
+  async function end() {
+    const { pid, runs } = await saved();
     if (pid === null) return;
     if (runs === null) { log(`keep awake: ps gave no answer, so caffeinate (pid ${pid}) is left as it is`); return; }
     if (runs) {
@@ -69,8 +71,8 @@ export function caffeinate({ log = () => {}, platform = process.platform, spawn 
       await updateSettings(({ keep_awake_until: old, ...rest }) => (old === 'forever' ? { ...rest, keep_awake: true } : rest));
       return apply();
     }
-    if (awakeUnsupported(platform) || !awakeOn(file)) { end(); return; }
-    if (saved().runs !== false) return;
+    if (awakeUnsupported(platform) || !awakeOn(file)) return end();
+    if ((await saved()).runs !== false) return;
     const [command, ...args] = COMMAND.split(' ');
     const c = spawn(command, args, { stdio: 'ignore', detached: true });
     c.on('error', (e) => log(`keep awake: caffeinate failed: ${e.message}`));
@@ -79,5 +81,7 @@ export function caffeinate({ log = () => {}, platform = process.platform, spawn 
     fs.writeFileSync(pidFile(), String(c.pid));
     log(`keep awake: caffeinate -s (pid ${c.pid}) until turned off`);
   }
-  return { apply, end };
+  let last = Promise.resolve();
+  const inTurn = (step) => () => (last = last.catch(() => {}).then(step));
+  return { apply: inTurn(apply), end: inTurn(end) };
 }

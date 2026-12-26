@@ -12,7 +12,8 @@ import { usagePauseChecks } from './usage.mjs';
 const holdOf = (gate) => JSON.stringify([gate.state, gate.manual, gate.near && gate.near.going, gate.codex.past, gate.machine.state, Boolean(gate.limit_resets_at)]);
 
 // boards() → the hub's boards; readMachine() → a machine-gate.mjs reading.
-// → {usage(), host()}, each a check that rejects when it fails.
+// → {usage(), host(reading)}, each a check that rejects when it fails; reading is readMachine()'s answer, asked for by
+// default.
 export function gateChecks({ boards, readMachine, log, readGate = () => readUsageGate(), check = checkMachine, tell = tellBoard }) {
   let held = holdOf(readGate());
   const turned = () => {
@@ -29,6 +30,6 @@ export function gateChecks({ boards, readMachine, log, readGate = () => readUsag
   let checking = null;
   return {
     usage: () => pauses().then(turned),
-    host: () => (checking ||= (async () => { await check({ reading: readMachine() }); turned(); })().finally(() => { checking = null; })),
+    host: (reading = readMachine()) => (checking ||= (async () => { await check({ reading: await reading }); turned(); })().finally(() => { checking = null; })),
   };
 }

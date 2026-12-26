@@ -18,7 +18,7 @@ const write = (file, data) => { fs.mkdirSync(path.dirname(file), { recursive: tr
 // next, or exits. It reads the home from HOME, so the test points that at its own for its length, and its session
 // never dies unless the test says so. It hears no file change unless the test passes hear, so only its sleeps' ends
 // make it look, as in a folder that can't be watched.
-/** @param {import('node:test').TestContext} t @param {string} home @param {{ pid?: number, session?: string, gone?: () => boolean, links?: () => any[], entry?: string, hear?: (files: string[], heard: () => void) => (() => void) }} [options] */
+/** @param {import('node:test').TestContext} t @param {string} home @param {{ pid?: number, session?: string, gone?: () => any, links?: () => any[], entry?: string, hear?: (files: string[], heard: () => void) => (() => void) }} [options] */
 function inProcess(t, home, { pid, session = 's1', gone = () => false, links = () => [], entry, hear } = {}) {
   const savedHome = process.env.HOME;
   process.env.HOME = home;
@@ -579,10 +579,10 @@ test('an intake wait line carries its whole text on the one line ahead of the ne
   assert.deepEqual(w.out().split('\n').filter((l) => l.startsWith('waits')), ['waits intake T-1 w/T-1 since 2026-11-04T10:00:00.000Z: The ask, whole: Fix it | Also prototype. Next: Act.']);
 });
 
-test('a session reads gone only on a second gone reading in a row, and a reading in between resets it', () => {
+test('a session reads gone only on a second gone reading in a row, and a reading in between resets it', async () => {
   const readings = ['torn read', null, 'torn read', 'torn read', null];
   const gone = confirmed(() => readings.shift());
-  assert.deepEqual([gone(), gone(), gone(), gone(), gone()], [null, null, null, 'torn read', null]);
+  assert.deepEqual([await gone(), await gone(), await gone(), await gone(), await gone()], [null, null, null, 'torn read', null]);
 });
 
 test('a watcher whose session reads gone once, then alive, keeps running; two readings in a row end it and are recorded', async (t) => {

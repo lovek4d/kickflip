@@ -18,9 +18,9 @@ function fixture(t) {
   return home;
 }
 
-test('sysctl pressure levels read normal, warn and critical, and anything else reads unknown', () => {
+test('sysctl pressure levels read normal, warn and critical, and anything else reads unknown', async () => {
   assert.deepEqual([1, 2, 4, 0, NaN, null].map(pressureOf), ['normal', 'warn', 'critical', null, null, null]);
-  const now = readMachine();
+  const now = await readMachine();
   assert.equal(typeof now.load, 'number');
   assert.equal(now.cores, os.cpus().length);
   assert.ok(['normal', 'warn', 'critical', null].includes(now.pressure));

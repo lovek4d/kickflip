@@ -126,8 +126,9 @@ export function claudeSessions(manifest, records = sessionRecords()) {
 }
 
 // The groups now, or null when ps gave no answer in time.
-async function groupsNow({ ps = () => runPs(PS_COLUMNS), builders, sessions, keep = new Set([process.pid]), uid = process.getuid(), home = os.homedir() }) {
-  const text = ps();
+/** @param {any} deps */
+async function groupsNow({ ps = runPs, builders, sessions, keep = new Set([process.pid]), uid = process.getuid(), home = os.homedir() }) {
+  const text = await ps(PS_COLUMNS);
   return text === null ? null : loadGroups(parsePs(text), { builders: await builders, sessions: await sessions, keep, uid, home });
 }
 
@@ -138,7 +139,7 @@ const startedAtRows = (groups, now) => groups && groups.map((g) => ({ ...g, rows
 // holds it, else null)} or null when used memory was not read, samples: [{at, load, used}], groups (loadGroups', or
 // null when ps gave no answer), each row with startedAt (an ISO time, in place of its age, which the page words and counts on)}.
 export async function machineLoad({ reading = readMachine, samples = readMachineSamples, hold = readMachineHold, now: clock = Date.now, ...deps }) {
-  const now = reading();
+  const now = await reading();
   const { busy, reason } = hold();
   return {
     load: now.load, cores: now.cores, busy,
@@ -153,8 +154,8 @@ const refused = (status, message) => Object.assign(new Error(message), { status 
 // The Stop on an orphan's row, after its confirm: reads ps afresh and sends SIGTERM to pid and every process under it,
 // but only while pid still looks orphaned, so a pid that ended or was reused since the sheet drew is never signalled.
 // → {stopped: [pid]}; throws 409 when it no longer looks orphaned, 503 when ps gave no answer.
-export async function stopOrphan(pid, { ps = () => runPs(PS_COLUMNS), kill = process.kill, audit = (entry) => writeAudit(hubAudit(), entry), ...deps }) {
-  const text = ps();
+export async function stopOrphan(pid, { ps = runPs, kill = process.kill, audit = (entry) => writeAudit(hubAudit(), entry), ...deps }) {
+  const text = await ps(PS_COLUMNS);
   if (text === null) throw refused(503, "ps gave no answer in time, as happens on a busy host, so nothing was stopped. Try again in a moment.");
   const procs = parsePs(text);
   const groups = loadGroups(procs, { ...deps, builders: await deps.builders, sessions: await deps.sessions, keep: deps.keep ?? new Set([process.pid]), uid: deps.uid ?? process.getuid() });

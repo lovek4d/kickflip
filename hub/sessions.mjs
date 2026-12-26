@@ -29,7 +29,7 @@ import { withFileLock } from './locks.mjs';
 import { cursorPast } from '../shared/retention.mjs';
 import { resumeStateFile, cantStart, carryCursor, claimStart, markStart, handshake, isListening, listBoards, listenState, sessionBusy, readManifest, readJSON, readState, samePath, saveJSON, watchedCursors, withManifestLock, writeManifest } from './boards.mjs';
 import { readUsageGate } from '../shared/usage-gate.mjs';
-import { liveSessions, sessionRecords, processStarts, verifiedProcess } from './live.mjs';
+import { liveSessions, sessionRecords, processStarts, ps, verifiedProcess } from './live.mjs';
 import { effortArgs, readOrchestratorModel, readThinking } from '../shared/hub-settings.mjs';
 import { BG_SETTINGS } from '../board/agents.mjs';
 import { CACHE_TTL, lastTurn as transcriptWrite } from './session-activity.mjs';
@@ -75,20 +75,20 @@ export function claudeBin({ home = os.homedir(), env = process.env } = {}) {
 export const shortId = (session) => session.slice(0, 8);
 // docs/adr/2026-11-17-1500-the-board-menu-shows-how-to-join-the-orchestrator-in-a-terminal.md
 // The command that opens a board's orchestrator session in a terminal, live, and whether that session runs, which Exit is
-// offered by; ps giving no answer (a null live.mjs liveSessions) counts as running. → {command, running}, null while the
-// board has no session recorded.
-export function joinOf(board, sessions = liveSessions()) {
+// offered by: sessions is live.mjs liveSessions' answer, whose null, ps giving none, counts as running.
+// → {command, running}, null while the board has no session recorded.
+export function joinOf(board, sessions) {
   const session = board.owner?.session;
   return session ? { command: `claude attach ${shortId(session)}`, running: sessions?.has(session) ?? true } : null;
 }
 // What a board's server adds to its built board of its orchestrator, each read now: withHub's hub (board/with-hub.mjs)
 // and join. board is null for one the hub doesn't list, which nothing hears.
-export function orchestratorNow(board) {
+export async function orchestratorNow(board) {
   if (!board) return { listen: 'deaf', busy: true, held: false, limitResets: null, lastTurn: null, join: null };
-  const running = liveSessions();
+  const running = await liveSessions();
   const limitResets = readUsageGate().limit_resets_at;
   const { repo, session } = board.owner ?? {};
-  return { listen: listenState(board, { running, atLimit: () => Boolean(limitResets) }), busy: sessionBusy(board), held: isLoggedOut(board, loggedOutRoutes()), limitResets,
+  return { listen: await listenState(board, { running, atLimit: () => Boolean(limitResets) }), busy: sessionBusy(board), held: isLoggedOut(board, loggedOutRoutes()), limitResets,
     lastTurn: repo ? transcriptWrite(repo, session) : null, join: joinOf(board, running) };
 }
 
@@ -132,26 +132,29 @@ export function runClaude(argv, { cwd, timeout = 60_000, cutoff, settle = Number
 
 const stopFailed = (r) => new SessionError(`claude stop ${r.timedOut ? '' : 'failed: '}${(r.stderr || r.stdout).trim().slice(0, 300)}`, 'failed');
 
+/** @typedef {import('./live.mjs').Live} Live */
+/** @param {any} record @param {{cwd?: string, run?: any, starts?: import('./live.mjs').Starts, signal?: any}} [options] */
 export async function runSessionStop(record, { cwd, run = runClaude, starts = processStarts, signal = process.kill } = {}) {
   if (record.kind === 'bg') {
     const result = await run(['stop', record.jobId || shortId(record.sessionId)], { cwd, timeout: 8000 });
     if (result.status !== 0) throw stopFailed(result);
   } else {
-    if (!verifiedProcess(record, starts)) throw new SessionError(`Cannot verify session ${record.sessionId}'s process identity; refusing to signal pid ${record.pid}.`, 'failed');
+    if (!await verifiedProcess(record, starts)) throw new SessionError(`Cannot verify session ${record.sessionId}'s process identity; refusing to signal pid ${record.pid}.`, 'failed');
     signal(record.pid, 'SIGTERM');
   }
 }
 
+/** @param {any} owner @param {{live?: Live, stop?: any}} [options] */
 export async function stopSession(owner, { live = liveSessions, stop = runSessionStop } = {}) {
   if (!owner?.session) return;
-  const running = live();
+  const running = await live();
   if (!running) throw new SessionError(unknownLiveness(owner.session), 'unknown');
   const record = running.get(owner.session);
   if (!record) return;
   await stop(record, { cwd: owner.repo || record.cwd || os.homedir() });
   const deadline = Date.now() + 5000;
   // A check ps gives no answer for leaves the session running, so the wait goes on to the next.
-  for (let running = live(); !running || running.get(owner.session)?.pid === record.pid; running = live()) {
+  for (let running = await live(); !running || running.get(owner.session)?.pid === record.pid; running = await live()) {
     if (Date.now() >= deadline) throw new SessionError(`session ${owner.session} did not stop`, 'failed');
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
@@ -265,7 +268,7 @@ async function takeUpLate(route, running, now) {
 export async function settlePending(route, { live = liveSessions, run = runClaude } = {}) {
   const { pending, repo } = sessionRecord(readManifest(), route) ?? {};
   if (!pending) return null;
-  const running = live();
+  const running = await live();
   if (!running) throw new SessionError(unknownLiveness(pending), 'unknown');
   const late = await takeUpLate(route, running);
   if (late) return late;
@@ -287,9 +290,9 @@ const isBackground = async (id, options) => Boolean((await backgroundSessions(op
 const unknownLiveness = (session) => `Couldn't tell whether session ${session} is live: ps gave no answer in time, as happens on a busy host. Try again in a moment.`;
 
 // Refuses while rec's session is live, and while ps can't say whether it is, since a second process can't be undone.
-export function refuseLive(rec, live) {
+export async function refuseLive(rec, live) {
   if (!rec) return;
-  const running = live();
+  const running = await live();
   if (!running) throw new SessionError(unknownLiveness(rec.session), 'unknown');
   const l = running.get(rec.session);
   if (l) throw new SessionError(`session ${rec.session} is live (${l.kind === 'bg' ? 'in the background' : 'in a terminal'}, pid ${l.pid}); it gets no second process`, 'live');
@@ -303,7 +306,7 @@ export function refuseLive(rec, live) {
 export async function startSession(route, { manifest = readManifest(), repo, first, dirs, run = runClaude, live = liveSessions, clones = reposDir(), trust = false, pause } = {}) {
   if (routeRecord(manifest.closed, route)) throw new SessionError(`/${route} is closed; reopen it in Hub settings`, 'none');
   const rec = sessionOf(manifest, route);
-  refuseLive(await settlePending(route, { live, run }) ?? rec, live);
+  await refuseLive(await settlePending(route, { live, run }) ?? rec, live);
   const base = routeRecord(manifest.sites, route)?.base;
   const dir = path.resolve(base?.path || repo || rec?.repo || process.cwd());
   if (!fs.statSync(dir, { throwIfNoEntry: false })?.isDirectory()) throw new SessionError(`no folder at ${dir}`, 'none');
@@ -362,7 +365,7 @@ export function idleStopDue({ busy, lastTurn, waits, now }) {
 async function freshBackground(route, site, rec, { live, run, mark, poll, now, pause }) {
   const repo = site.base?.path || rec?.repo || site.owner?.repo;
   if (!repo) throw new SessionError(`/${route} has no folder recorded to start its orchestrator in; run kickflip join --name ${quote(joinName(route, site.title))} in a clone of its repo`, 'none');
-  refuseLive(rec, live);
+  await refuseLive(rec, live);
   await withManifestLock(async () => {
     const m = readManifest();
     const s = routeRecord(m.sites, route);
@@ -392,7 +395,7 @@ export function startOrchestrator(route, {
   lastTurn = transcriptWrite, poll = () => {}, pause,
 } = {}) {
   return withSessionLock(route, async ({ resume }) => {
-    refuseLive(await settlePending(route, { live, run }), live);
+    await refuseLive(await settlePending(route, { live, run }), live);
     const manifest = readManifest();
     const site = routeRecord(manifest.sites, route);
     if (!site) throw new SessionError(`/${route} is not open`, 'none');
@@ -420,7 +423,7 @@ async function resumeRecordedSession(route, { manifest = readManifest(), run = r
   const rec = sessionOf(manifest, route);
   if (!rec) throw new SessionError(`/${route} has no recorded session`, 'none');
   if (!rec.repo) throw new SessionError(`/${route}'s session ${rec.session} has no folder recorded to resume it in`, 'none');
-  refuseLive(rec, live);
+  await refuseLive(rec, live);
   const background = await isBackground(rec.session, { run, cwd: rec.repo });
   const argv = resumeArgv({ id: rec.session, route, name: rec.title, background, prompt });
   if (!prompt) linkOrchestratorSkill();
@@ -527,12 +530,17 @@ function cameLate(entry, now) {
 // a pause at the line or by hand changes nothing here. At the usage limit (gateOf's limit_resets_at) nothing starts, a
 // start under way is taken back, and each outage is marked limited, so its board reads no fault (boards.mjs
 // listenState) and, after the reset, held doesn't hold its restart: its turns failed, so its session runs nothing.
-// Each start of a deaf session and whether it brought the board back go to auto-restarts.jsonl. loggedOut:
+// ps answers which sessions and watchers run as the check begins (the hub's check shares one, live.mjs psOnce); each stop
+// and start asks afresh. Each start of a deaf session and whether it brought the board back go to auto-restarts.jsonl. loggedOut:
 // the open logged-out episodes' keys (claude-login.mjs loggedOutRoutes); a board among them, or under 'login', starts nothing.
 // → {started: [route], restarted: [route], stopped: [route], lost: [route whose start didn't come back], failed: [message]}
+/**
+ * @param {{manifest?: any, now?: Date, live?: Live, ps?: any, listening?: (board: any, running: Map<string, any>) => boolean | Promise<boolean>,
+ *   waits?: any, lastTurn?: any, loggedOut?: Set<string>, poll?: any, start?: any, stop?: any, held?: any, gateOf?: () => any}} [options]
+ */
 export async function checkSessions({
-  manifest = readManifest(), now = new Date(), live = liveSessions,
-  listening = (board, running) => isListening(board, { now: now.getTime(), running }),
+  manifest = readManifest(), now = new Date(), live = liveSessions, ps: ask = ps,
+  listening = (board, running) => isListening(board, { now: now.getTime(), running, ps: ask }),
   waits = waitsOf, lastTurn = (board) => transcriptWrite(board.owner.repo, board.owner.session),
   loggedOut = loggedOutRoutes(),
   poll, start = (route, options) => startOrchestrator(route, { live, now: now.getTime(), poll, ...options }),
@@ -541,7 +549,7 @@ export async function checkSessions({
   gateOf = () => readUsageGate({ now }),
 } = {}) {
   const out = { started: [], restarted: [], stopped: [], lost: [], failed: [] };
-  const running = live();
+  const running = await live({ ps: ask });
   // With ps giving no answer, which sessions run is unknown, so nothing starts or stops and every outage is kept
   // for the next check.
   if (!running) return out;
@@ -560,7 +568,7 @@ export async function checkSessions({
     const rec = sessionOf(manifest, board.route);
     const record = rec ? running.get(rec.session) : undefined;
     const isLive = Boolean(record);
-    const heard = listening(board, running);
+    const heard = await listening(board, running);
     const stored = late.has(board.route) ? cameLate(routeRecord(state, board.route), now) : routeRecord(state, board.route);
     const was = atLimit && !heard ? withoutStart(stored) : stored;
     const open = waits(board);

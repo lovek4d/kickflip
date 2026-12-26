@@ -296,7 +296,7 @@ export async function sendToBoards(boards, kind, data) {
 // command line (live.mjs ps by default). After an exit past the grace, the owner session (session) reads as listening
 // while its record (records(), live.mjs sessionRecords) says busy since the exit, until BUSY_GRACE after the exit
 // (docs/adr/2026-11-14-1400-a-busy-session-reads-as-listening-after-its-watcher-exits.md).
-export function watcherRunning(dir, now = Date.now(), { grace = RELAUNCH_GRACE, ps: ask = ps, session = null, records = sessionRecords } = {}) {
+export async function watcherRunning(dir, now = Date.now(), { grace = RELAUNCH_GRACE, ps: ask = ps, session = null, records = sessionRecords } = {}) {
   const w = readJSON(path.join(dir, 'data', 'watcher.json'), null);
   if (!Number.isInteger(w?.pid)) return false;
   if (typeof w.exited_at === 'string') {
@@ -306,7 +306,7 @@ export function watcherRunning(dir, now = Date.now(), { grace = RELAUNCH_GRACE, 
       && records().some((r) => r.sessionId === session && r.status === 'busy' && r.statusUpdatedAt >= exited);
   }
   try { process.kill(w.pid, 0); } catch (e) { if (e.code !== 'EPERM') return false; }
-  return commandOf(w.pid, ask)?.includes('wait-events.mjs') ?? true;
+  return (await commandOf(w.pid, ask))?.includes('wait-events.mjs') ?? true;
 }
 // pid's command line, or null when ps gave no answer.
 const commandOf = (pid, ask = ps) => ask(['-p', String(pid), '-o', 'command=']);
@@ -317,10 +317,10 @@ const escaped = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // (docs/adr/2026-11-03-2010-a-watcher-exits-when-its-session-dies.md). A record
 // with exited_at is a watcher that exited on an event, and its pid may now be anything's, so it is left alone, as is a
 // pid whose command line isn't wait-events.mjs for this route and session, or that ps gives no answer for. → the pid stopped, or null.
-export function stopPreviousWatcher(dir, route, session, { command = commandOf, kill = process.kill } = {}) {
+export async function stopPreviousWatcher(dir, route, session, { command = commandOf, kill = process.kill } = {}) {
   const w = readJSON(path.join(dir, 'data', 'watcher.json'), null);
   if (!Number.isInteger(w?.pid) || w.pid === process.pid || typeof w.exited_at === 'string') return null;
-  if (!new RegExp(`wait-events\\.mjs['"]?\\s+['"]?${escaped(route)}['"]?\\s+['"]?${escaped(session)}['"]?(\\s|$)`).test(command(w.pid) ?? '')) return null;
+  if (!new RegExp(`wait-events\\.mjs['"]?\\s+['"]?${escaped(route)}['"]?\\s+['"]?${escaped(session)}['"]?(\\s|$)`).test(await command(w.pid) ?? '')) return null;
   try { kill(w.pid, 'SIGTERM'); } catch { return null; }
   return w.pid;
 }
@@ -330,9 +330,12 @@ export function stopPreviousWatcher(dir, route, session, { command = commandOf, 
 // live.mjs liveSessions' Map, passed when checking several boards. When it is null, ps gave no answer, and the watcher
 // alone answers: one that runs exits only once its session is known to be gone (live.mjs sessionGone). ps names the
 // watcher's command (watcherRunning).
-export function isListening(board, { now = Date.now(), running = liveSessions(), ps: ask = ps, records = sessionRecords } = {}) {
+/** @param {any} board @param {{now?: number, running?: Map<string, any> | null, ps?: any, records?: () => any[]}} [options] @returns {Promise<boolean>} */
+export async function isListening(board, { now = Date.now(), running, ps: ask = ps, records = sessionRecords } = {}) {
   const session = board.owner?.session;
-  return Boolean(session && (running?.has(session) ?? true)) && watcherRunning(board.dir, now, { ps: ask, session, records });
+  if (!session) return false;
+  const live = running === undefined ? await liveSessions({ ps: ask, session }) : running;
+  return (live?.has(session) ?? true) && watcherRunning(board.dir, now, { ps: ask, session, records });
 }
 
 // Whether the hub has no way to start the board's orchestrator: no folder recorded to start it in, or this outage's
@@ -353,8 +356,13 @@ export function cantStart(board, wakes = readJSON(resumeStateFile(), {})) {
 // else 'deaf', as a start that failed or never came back reads. running is live.mjs
 // liveSessions' Map and wakes resume-state.json, passed when checking several boards. A null running, ps giving no
 // answer, reads a board with no watcher as asleep. ps names the watcher's command (watcherRunning).
-export function listenState(board, { now = Date.now(), running = liveSessions(), wakes = readJSON(resumeStateFile(), {}), ps: ask = ps, records = sessionRecords, atLimit = usageLimited } = {}) {
-  if (isListening(board, { now, running, ps: ask, records })) return 'listening';
+/**
+ * @param {any} board
+ * @param {{now?: number, running?: Map<string, any> | null, wakes?: any, ps?: any, records?: () => any[], atLimit?: () => boolean}} [options]
+ */
+export async function listenState(board, { now = Date.now(), running: known, wakes = readJSON(resumeStateFile(), {}), ps: ask = ps, records = sessionRecords, atLimit = usageLimited } = {}) {
+  const running = known === undefined ? await liveSessions({ ps: ask }) : known;
+  if (await isListening(board, { now, running, ps: ask, records })) return 'listening';
   const session = board.owner?.session;
   const wake = routeRecord(wakes, board.route);
   if (cantStart(board, wakes)) return 'deaf';
@@ -460,15 +468,17 @@ export function oldestUnheard(board) {
 // listens again: ~/.claude/kickflip/deaf-state.json {<route>: {at, since}}. An asleep or waking board waits for the
 // hub's wake or restart, which resume-state.json records. The hub runs it after each GitHub check. wakes is
 // resume-state.json's records. → the routes whose outage it recorded
-/** @param {{manifest: any, now?: Date, running?: Map<string, any> | null, wakes?: any, atLimit?: () => boolean}} read */
-export function checkListening({ manifest, now = new Date(), running = liveSessions(), wakes = readJSON(resumeStateFile(), {}), atLimit = usageLimited }) {
+/** @param {{manifest: any, now?: Date, running?: Map<string, any> | null, wakes?: any, atLimit?: () => boolean, ps?: any}} read */
+export async function checkListening({ manifest, now = new Date(), ps: ask = ps, running: known, wakes = readJSON(resumeStateFile(), {}), atLimit = usageLimited }) {
+  const running = known === undefined ? await liveSessions({ ps: ask }) : known;
   // With ps giving no answer, no board's listen state is known, so the check waits for the next.
   if (!running) return [];
+  const heard = [];
+  for (const board of listBoards(manifest)) heard.push([board, await listenState(board, { now: now.getTime(), running, wakes, ps: ask, atLimit })]);
   const state = Object.assign(Object.create(null), readState(deafStateFile(), {}));
   const deaf = [];
   let dirty = false;
-  for (const board of listBoards(manifest)) {
-    const listen = listenState(board, { now: now.getTime(), running, wakes, atLimit });
+  for (const [board, listen] of heard) {
     if (listen === 'listening') {
       if (routeRecord(state, board.route)) { delete state[board.route]; dirty = true; }
       continue;
@@ -641,15 +651,17 @@ function settle(route, links, { now, faults }) {
 //   wakes       the last daily wake, at the nightly time, reached the board; off when Daily wake is off
 //   slack       every open, non-draft PR has a Slack link for each of the board's reviewers with a Slack member
 // ctx overrides what is read from disk: github (github-state.json), fetches (repo-fetch.json), settings (push.mjs readSettings, for the nightly time),
-// wakes (wake-state.json), wakeOn (Daily wake in Overnight work), listen (listenState),
+// wakes (wake-state.json), wakeOn (Daily wake in Overnight work),
 // faults (as settle takes them; given, nothing is written) and now (ms).
-export function linksOf(board, ctx = {}) {
+// ctx.listen is the board's listenState, which the caller read.
+/** @param {any} board @param {any} ctx */
+export function linksOf(board, ctx) {
   const state = ctx.github ?? readJSON(githubStateFile(), {});
   const settings = ctx.settings ?? readSettings();
   const links = [
     githubLink(board, state),
     repoFetchLink(routeRecord(ctx.fetches ?? readJSON(repoFetchFile(), {}), board.route)),
-    eventsLink(ctx.listen ?? listenState(board)),
+    eventsLink(ctx.listen),
     wakesLink(board, settings, ctx.wakes ?? readJSON(wakeStateFile(), {}), ctx.wakeOn ?? overnightOn('wake')),
     slackLink(board, state),
   ].filter(Boolean);
@@ -658,9 +670,9 @@ export function linksOf(board, ctx = {}) {
 
 // Brings link-faults.json up to date for every board, so a fault no page or watcher looked at still dates from the
 // poll that first saw it. The hub runs it after each poll.
-export function recordLinkFaults(manifest) {
-  const ctx = { running: liveSessions(), wakes: readJSON(resumeStateFile(), {}) };
+export async function recordLinkFaults(manifest, { ps: ask = ps } = {}) {
+  const ctx = { running: await liveSessions({ ps: ask }), ps: ask, wakes: readJSON(resumeStateFile(), {}) };
   // With ps giving no answer, a fault would be dated from listen states that aren't known; the next poll records it.
   if (!ctx.running) return;
-  for (const board of listBoards(manifest)) linksOf(board, { listen: listenState(board, ctx) });
+  for (const board of listBoards(manifest)) linksOf(board, { listen: await listenState(board, ctx) });
 }

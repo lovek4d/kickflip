@@ -11,7 +11,6 @@
   "board/affected.mjs": 1,
   "board/build-check.mjs": 1,
   "board/ceilings.mjs": 3,
-  "board/detached.mjs": 2,
   "board/finish.mjs": 23,
   "board/hand-back-calls.mjs": 3,
   "board/land.mjs": 46,

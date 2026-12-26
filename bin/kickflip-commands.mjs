@@ -294,7 +294,7 @@ const commands = {
       site.owner = {
         ...(same || { session: args.session, since: now }),
         label: args.label || kept?.label || '',
-        repo: args.repo ? path.resolve(args.repo) : liveSessions()?.get(args.session)?.cwd || kept?.repo || process.cwd(),
+        repo: args.repo ? path.resolve(args.repo) : (await liveSessions())?.get(args.session)?.cwd || kept?.repo || process.cwd(),
       };
       const landing = routeRecord(m.starting, route);
       if (landing) m.starting[route] = { ...landing, joined_at: landing.joined_at || now };
@@ -426,8 +426,8 @@ const commands = {
       // Run in the background: it exits with the news, once there is some, or when the shell that started it, or that
       // shell's parent, the session, is gone (hub/live.mjs sessionGoneWhy, by its processes alone).
       const { parentOf, sessionGoneWhy } = await import(path.join(SKILL, 'hub', 'live.mjs'));
-      const start = [process.ppid, parentOf(process.ppid)];
-      const news = await waitNews(session, { pause: () => new Promise((resolve) => setTimeout(resolve, 2000)), gone: () => sessionGoneWhy(session, start, { live: () => null }) !== null });
+      const start = [process.ppid, await parentOf(process.ppid)];
+      const news = await waitNews(session, { pause: () => new Promise((resolve) => setTimeout(resolve, 2000)), gone: async () => await sessionGoneWhy(session, start, { live: () => null }) !== null });
       if (news.length) return told(news);
       if (!subscriptionsOf(session).length) return out('you follow nothing: subscribe first');
       return;
@@ -479,7 +479,7 @@ const commands = {
     const { sessionOf } = await sessionsModule();
     const { listBoards } = await import(path.join(SKILL, 'hub', 'boards.mjs'));
     const m = readManifest();
-    const live = liveSessions();
+    const live = await liveSessions();
     const routes = [...listBoards(m).map((b) => b.route), ...Object.keys(m.starting || {}).filter((r) => !routeRecord(m.sites, r))];
     const rows = routes.map((route) => {
       const rec = sessionOf(m, route);
@@ -669,7 +669,7 @@ const commands = {
     if (unlinkSkill(ORCHESTRATOR_SKILL)) out(`removed ${path.join(os.homedir(), '.claude', 'skills', ORCHESTRATOR_SKILL)}`);
     const service = hubService();
     service.remove();
-    caffeinate({ log: out }).end();
+    await caffeinate({ log: out }).end();
     // Off leaves the tailnet alone; on unserves / and the try ports (../shared/tailnet.mjs unserveAll).
     const unmapped = tailnetOn() ? await unserveAll() : '';
     out(`hub stopped and removed from ${service.manager ?? 'the host'}${unmapped ? `; ${unmapped}` : ''}. The manifest and sites are kept in ${HOME}`);

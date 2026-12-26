@@ -58,7 +58,8 @@ async function markDrafts(site, key, drafts, sendId) {
 export async function settleReadying(site) {
   for (const { slug, file } of await itemSources(site)) {
     const { items = [] } = await readJSON(file, {});
-    for (const item of items.filter((it) => it.readying && !stillRuns(it.readying))) {
+    for (const item of items.filter((it) => it.readying)) {
+      if (await stillRuns(item.readying)) continue;
       const key = `${slug}/${item.id}`;
       await appendStatus(site, key, 'ready-refused', { why: 'the board stopped before GitHub answered' });
       await editItem(site, key, (it) => { delete it.readying; });

@@ -17,11 +17,11 @@ const EXITS_WITHIN = 60_000;
 // The pid of the closed build record's run while its process lives, null when it has none, or undefined when ps gave no
 // answer, so it may live.
 /** @param {import('./stored.d.ts').RunRecord | null} record @param {any} [runner] */
-export function earlierRun(record, runner = {}) {
+export async function earlierRun(record, runner = {}) {
   if (!record?.done || !record.session?.pid) return null;
   const { pid, at = null } = record.session;
-  const starts = startsBy(runner)([pid]);
-  return starts ? launchedAgents([{ pid, at }], { starts: () => starts })[0]?.pid ?? null : undefined;
+  const launched = await launchedAgents([{ pid, at }], { starts: startsBy(runner) });
+  return launched ? launched[0]?.pid ?? null : undefined;
 }
 
 // When the closed record's run finished, in ms: the later of its hand-back and its log's last write, when that log ends
@@ -40,7 +40,7 @@ function finishedAt({ done, session }) {
 // → whether it may still run, so nothing starts in its place
 /** @param {string} site @param {string} key @param {{file: string, record: import('./stored.d.ts').RunRecord}} build @param {any} io */
 export async function endEarlierRun(site, key, { file, record }, io) {
-  const pid = earlierRun(record);
+  const pid = await earlierRun(record);
   if (pid === null) return false;
   if (pid === undefined) return true;
   const log = (result, reason, more = {}) => io.log({ call: 'end-run', key, result, reason, inputs: { pid, ...more } });

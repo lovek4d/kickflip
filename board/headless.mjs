@@ -40,9 +40,11 @@ export const BOARD_CLI = fileURLToPath(new URL('./bin/board.mjs', import.meta.ur
 // runs. Pids get reused, so a pid counts only while its process started within LAUNCH_WINDOW before the session was
 // recorded. → those agents, or null when ps gave no answer, so any of them may run
 const LAUNCH_WINDOW = 60_000;
-export function launchedAgents(agents, { starts = processStarts } = {}) {
+/** @typedef {import('../hub/live.mjs').Starts} Starts */
+/** @template {{pid?: number | null, at?: string | null}} A @param {A[]} agents @param {{starts?: Starts}} [options] @returns {Promise<A[] | null>} */
+export async function launchedAgents(agents, { starts = processStarts } = {}) {
   const pids = agents.filter((a) => a.pid && a.at).map((a) => a.pid);
-  const started = pids.length ? starts(pids) : new Map();
+  const started = pids.length ? await starts(pids) : new Map();
   if (!started) return null;
   return agents.filter((a) => {
     const at = started.get(a.pid);
@@ -52,16 +54,20 @@ export function launchedAgents(agents, { starts = processStarts } = {}) {
 
 // Whether the agent launchRun started may still run: false only when ps answered and its process isn't listed.
 // With no answer from ps its liveness is unknown, so it may run (a closing check never reads a busy Mac as a dead agent).
-export function agentMayRun(agent, { starts = processStarts } = {}) {
-  const started = starts([agent.pid]);
-  return started === null || launchedAgents([agent], { starts: () => started }).length > 0;
+/** @param {any} agent @param {{starts?: Starts}} [options] */
+export async function agentMayRun(agent, { starts = processStarts } = {}) {
+  const launched = await launchedAgents([agent], { starts });
+  return launched === null || launched.length > 0;
 }
 
 // Whether a card already has a builder, from its open builder records (runs.mjs openRuns): one with no process yet is a
 // start whose launch is still to come, and one with a process counts while agentMayRun says it may run. A card that has
 // one is never started again, so a second pull pass, or a resume, never puts a second builder beside the first.
-export function hasBuilder(runs, { starts = processStarts } = {}) {
-  return runs.some((r) => !r.pid || agentMayRun(r, { starts }));
+/** @param {any[]} runs @param {{starts?: Starts}} [options] */
+export async function hasBuilder(runs, { starts = processStarts } = {}) {
+  if (runs.some((r) => !r.pid)) return true;
+  const launched = await launchedAgents(runs, { starts });
+  return launched === null || launched.length > 0;
 }
 
 // [An agent ps couldn't look for is kept and stopped once it answers](../docs/adr/2026-12-25-0059-an-agent-ps-couldnt-look-for-is-kept-and-stopped-once-it-answers.md)
@@ -75,9 +81,9 @@ const stopLaunched = async (launched, stop) => {
 
 // Stops the agents launchRun started (launchedAgents) of the board at site, each with everything it started
 // (shared/process-tree.mjs). When ps gives no answer it keeps them for the board server to stop (stopUnstopped).
-/** @param {string} site @param {{pid: number | null, at: string | null}[]} agents */
+/** @param {string} site @param {{pid: number | null, at: string | null}[]} agents @param {{starts?: Starts, stop?: any}} [options] */
 export async function stopAgents(site, agents, { starts = processStarts, stop = stopAll } = {}) {
-  const launched = launchedAgents(agents, { starts });
+  const launched = await launchedAgents(agents, { starts });
   if (launched) return stopLaunched(launched, stop);
   const kept = agents.filter((a) => a.pid && a.at);
   console.error(`ps gave no answer, so agent ${kept.map((a) => a.pid).join(', ')} is stopped once it does`);
@@ -86,11 +92,11 @@ export async function stopAgents(site, agents, { starts = processStarts, stop = 
 
 // The board server's look at the agents stopAgents kept: once ps answers it stops those still running and drops the
 // whole lot it asked about, after the stop, so a restart meanwhile stops them again.
-/** @param {string} site */
+/** @param {string} site @param {{starts?: Starts, stop?: any}} [options] */
 export async function stopUnstopped(site, { starts = processStarts, stop = stopAll } = {}) {
   const { agents = [] } = await readJSON(unstoppedFile(site), {});
   if (!agents.length) return;
-  const launched = launchedAgents(agents, { starts });
+  const launched = await launchedAgents(agents, { starts });
   if (!launched) return;
   await stopLaunched(launched, stop);
   const asked = new Set(agents.map(agentId));

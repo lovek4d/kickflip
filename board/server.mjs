@@ -374,6 +374,7 @@ import { askTapRefused, startAsk } from './ask-tap.mjs';
 import { SILENT_DEFAULTS, readBoardRules, readBoardSettings, readBoardDescription, saveBoardDescription, setupOf, writeReviewerPicks, saveBoardRules, saveBoardSettings, settingsOf, overridesOf, readBoardJSON, copyLine } from './settings.mjs';
 import { noteLoggedOut, dropPause, markPaused, requestPause, implementAsIs, clearStall } from './runs.mjs';
 import { requireMigrated, runMigrations } from './migrations.mjs';
+import { everyMinute } from './minute.mjs';
 import { fireSchedules, readSchedules, setSchedule, removeSchedule } from './schedules.mjs';
 import { recordEvents } from './talked.mjs';
 import { boardConfig, eventId, readEvents, readJSON, replaceJSON, tellOnWrite } from './files.mjs';
@@ -422,7 +423,7 @@ const COPY_TAPS = ['card-merge', 'card-ready', SCRIPT_EVENTS.run];
 // test passes 0). → {server, changed(file), minute(), settled(), close()}:
 // - changed(file) signals a write to file (a path, relative to site or absolute), or with no file a change it can't
 //   name, as a store write in this process does.
-// - minute() runs the minute's checks, which the script runs every 60 s.
+// - minute() runs the minute's checks.
 // - settled() resolves once every pass a change, a minute or a request started has finished, and those they started.
 // - close() takes and starts no new work (server-work.mjs), waits for what is under way, then drops every connection.
 // triageNightly turns on the overnight triage (overnight-triage.mjs checkTriage): the script entry turns it on outside
@@ -643,7 +644,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // The shared build as the hub reads it now (with-hub.mjs).
   async function heardBoard() {
     const self = boardAt(here);
-    const { join, ...hub } = orchestratorNow(self);
+    const { join, ...hub } = await orchestratorNow(self);
     return { self, join, listen: hub.listen, built: withHub(await sharedBoard(), { ...hub, now: now().getTime() }) };
   }
 
@@ -1572,7 +1573,6 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     if (sync.n !== stamped) changed({ read: true });
   }
 
-  // The minute's checks.
   function minute() {
     if (stopping()) return;
     dataVersion++;
@@ -1608,13 +1608,13 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
 }
 
 // Run as a script: the board for site dir argv[2] (else the cwd) on PORT (4600) under PREFIX, with its
-// minute's checks every 60 s. SIGTERM, the hub's stop, exits once what is under way ends (close())
+// checks each minute (minute.mjs). SIGTERM, the hub's stop, exits once what is under way ends (close())
 // (docs/adr/2026-12-25-1100-a-stopping-board-takes-no-new-work-and-has-15-seconds-to-finish.md).
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const site = path.resolve(process.argv[2] || process.cwd());
   const prefix = (process.env.PREFIX || '').replace(/\/+$/, '');
   const board = await startServer({ site, port: Number(process.env.PORT || 4600), prefix, triageNightly: !process.env.NODE_TEST_CONTEXT });
   process.on('SIGTERM', () => board.close().then(() => process.exit(0), () => process.exit(1)));
-  setInterval(board.minute, 60000).unref(); // poll: board-minute
+  everyMinute(board.minute, site); // poll: board-minute
   console.log(`site on http://127.0.0.1:${board.server.address().port}/ (prefix ${prefix || 'none'})`);
 }

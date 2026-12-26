@@ -2,7 +2,7 @@
 import { execFileAndWait } from '../shared/waiting-command.mjs';
 
 // → the listing of the folder p (the root when '') in ref's tree in repo, '' when it has none
-export const lsTree = (repo, ref, p) => {
+const lsTree = (repo, ref, p) => {
   try { return execFileAndWait('git', ['-C', repo, 'ls-tree', `${ref}:${p}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 3000 }); } catch { return ''; }
 };
 

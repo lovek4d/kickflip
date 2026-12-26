@@ -53,6 +53,7 @@ export async function answerStops(route) {
 
 // → {busy: whether the session's turn is under way, task: {key, ref, lane, title} it is on or null, helpers: [what each
 // running helper was asked to do]}. Throws when any of it can't be read.
+/** @param {string} route @param {{live?: import('./live.mjs').Live, now?: number, home?: string}} [options] */
 export async function exitStops(route, { live = liveSessions, now = Date.now(), home = os.homedir() } = {}) {
   return sureRead("what an exit stops isn't known", async () => {
     const manifest = readManifest();
@@ -61,7 +62,7 @@ export async function exitStops(route, { live = liveSessions, now = Date.now(), 
     const owner = sessionOf(manifest, route);
     const none = { busy: false, task: null, helpers: [] };
     if (!owner) return none;
-    const running = live();
+    const running = await live();
     if (!running) refuse('ps gave no answer, so what is running isn’t known.', 503);
     const record = running.get(owner.session);
     if (!record) return none;

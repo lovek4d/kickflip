@@ -636,16 +636,16 @@ test("while ps can't answer whether a session runs, no outage is recorded until 
   const m = { sites: { unknown: { dir, port: 1, cmd: boardCmd(dir), owner: { session: 's-unknown', repo, since: '2026-10-30T00:00:00Z' } } } };
   const board = { route: 'unknown', dir, watch: ['data/events.jsonl'], owner: m.sites.unknown.owner };
   write(web('deaf-state.json'), {});
-  assert.deepEqual(checkListening({ manifest: m, running: null }), []);
+  assert.deepEqual(await checkListening({ manifest: m, running: null }), []);
   assert.deepEqual(read(web('deaf-state.json')), {});
-  assert.equal(listenState(board, { running: null, wakes: {} }), 'asleep', 'with no watcher, an unknown session reads asleep, which is no outage');
+  assert.equal(await listenState(board, { running: null, wakes: {} }), 'asleep', 'with no watcher, an unknown session reads asleep, which is no outage');
   // This process stands for the watcher: its pid runs, and ps names it wait-events.mjs, or gives no answer, which
   // leaves it counted as the watcher.
   write(path.join(dir, 'data', 'watcher.json'), { pid: process.pid, since: new Date().toISOString() });
   const named = fakePs([{ pid: process.pid, args: 'node wait-events.mjs unknown s-unknown' }]);
-  assert.equal(listenState(board, { running: null, wakes: {}, ps: named }), 'listening', 'a running watcher vouches for its session');
-  assert.equal(listenState(board, { running: null, wakes: {}, ps: () => null }), 'listening', 'one ps gives no answer for still vouches');
-  assert.equal(listenState(board, { running: null, wakes: {}, ps: fakePs([{ pid: process.pid, args: 'node other.mjs' }]) }), 'asleep', 'a reused pid does not');
+  assert.equal(await listenState(board, { running: null, wakes: {}, ps: named }), 'listening', 'a running watcher vouches for its session');
+  assert.equal(await listenState(board, { running: null, wakes: {}, ps: () => null }), 'listening', 'one ps gives no answer for still vouches');
+  assert.equal(await listenState(board, { running: null, wakes: {}, ps: fakePs([{ pid: process.pid, args: 'node other.mjs' }]) }), 'asleep', 'a reused pid does not');
   fs.rmSync(path.join(dir, 'data', 'watcher.json'));
   await assert.rejects(stopSession({ session: 's-unknown' }, { live: () => null, stop: async () => assert.fail('stopped') }), { reason: 'unknown' });
   write(web('manifest.json'), twoBoards({ session: BOARD_ID, repo }));

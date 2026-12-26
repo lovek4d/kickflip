@@ -304,11 +304,11 @@ test("the saved login's expiry is its refresh token's, from the Keychain on macO
   const calls = [];
   const keychain = (status, stdout) => (cmd, args) => { calls.push([cmd, ...args]); return { status, stdout, stderr: '' }; };
   const dir = fs.mkdtempSync(path.join(home, 'creds-'));
-  assert.deepEqual(readLogin({ platform: 'darwin', home: dir, run: keychain(0, saved(Date.parse('2027-01-08T10:18:53.582Z'))) }), { expires_at: '2027-01-08T10:18:53.582Z' });
+  assert.deepEqual(await readLogin({ platform: 'darwin', home: dir, run: keychain(0, saved(Date.parse('2027-01-08T10:18:53.582Z'))) }), { expires_at: '2027-01-08T10:18:53.582Z' });
   assert.deepEqual(calls[0], ['security', 'find-generic-password', '-s', 'Claude Code-credentials', '-w']);
-  assert.equal(readLogin({ platform: 'darwin', home: dir, run: keychain(44, '') }), null, 'no Keychain item and no file');
+  assert.equal(await readLogin({ platform: 'darwin', home: dir, run: keychain(44, '') }), null, 'no Keychain item and no file');
   fs.mkdirSync(path.join(dir, '.claude'));
   fs.writeFileSync(path.join(dir, '.claude', '.credentials.json'), saved(Date.parse('2027-01-09T08:25:26.310Z')));
-  assert.deepEqual(readLogin({ platform: 'darwin', home: dir, run: keychain(44, '') }), { expires_at: '2027-01-09T08:25:26.310Z' });
-  assert.deepEqual(readLogin({ platform: 'linux', home: dir, run: () => assert.fail('no Keychain off macOS') }), { expires_at: '2027-01-09T08:25:26.310Z' });
+  assert.deepEqual(await readLogin({ platform: 'darwin', home: dir, run: keychain(44, '') }), { expires_at: '2027-01-09T08:25:26.310Z' });
+  assert.deepEqual(await readLogin({ platform: 'linux', home: dir, run: () => assert.fail('no Keychain off macOS') }), { expires_at: '2027-01-09T08:25:26.310Z' });
 });

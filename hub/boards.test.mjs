@@ -716,7 +716,7 @@ test('listening again ends the outage, a watcher whose session is not running do
     try {
       // While ps gives the hub no answer (a null running), which sessions run is unknown, and the outage stays until a
       // check can tell.
-      assert.deepEqual(checkListening({ manifest: read(claude('kickflip', 'manifest.json')), running: null }), []);
+      assert.deepEqual(await checkListening({ manifest: read(claude('kickflip', 'manifest.json')), running: null }), []);
       assert.ok(read(claude('kickflip', 'deaf-state.json')).shop, 'a check ps gave no answer for keeps the outage');
       assert.deepEqual((await poll()).deaf, []);
     } finally { s.kill(); }
@@ -763,13 +763,13 @@ test("a board whose watcher exited reads listening while its session is busy sin
     };
     const busy = (sinceMin) => ({ status: 'busy', statusUpdatedAt: minutesBefore(sinceMin) });
     const idle = { status: 'idle', statusUpdatedAt: NOW };
-    assert.equal(state(5, busy(4)), 'listening', 'busy since after the exit');
-    assert.equal(state(5, idle), 'deaf', 'idle after 2 minutes');
-    assert.equal(state(1, idle), 'listening', 'idle within the 2-minute grace');
-    assert.equal(state(21, busy(20)), 'deaf', 'busy, but past 20 minutes');
-    assert.equal(state(19, busy(18)), 'listening');
-    assert.equal(state(5, busy(6)), 'deaf', 'a busy record older than the exit gives no credit');
-    assert.equal(state(5, null), 'deaf', 'no record');
+    assert.equal(await state(5, busy(4)), 'listening', 'busy since after the exit');
+    assert.equal(await state(5, idle), 'deaf', 'idle after 2 minutes');
+    assert.equal(await state(1, idle), 'listening', 'idle within the 2-minute grace');
+    assert.equal(await state(21, busy(20)), 'deaf', 'busy, but past 20 minutes');
+    assert.equal(await state(19, busy(18)), 'listening');
+    assert.equal(await state(5, busy(6)), 'deaf', 'a busy record older than the exit gives no credit');
+    assert.equal(await state(5, null), 'deaf', 'no record');
   } finally {
     w.kill();
     s.kill();
@@ -786,42 +786,42 @@ test('a board whose stopped session the hub can start is asleep, then starting o
   // The sessions running, as live.mjs liveSessions reads them: none, or s-nap's.
   const none = new Map();
   const napRuns = new Map([['s-nap', { sessionId: 's-nap', cwd: home }]]);
-  assert.equal(listenState(nap, { running: none, wakes: {} }), 'asleep');
-  assert.deepEqual(checkListening({ manifest: manifest(), running: none, wakes: {} }), []);
-  assert.equal(listenState(listBoards(manifest({ ...owner, repo: undefined }))[0], { running: none, wakes: {} }), 'deaf');
-  assert.equal(listenState(listBoards(manifest({ repo: home }))[0], { running: none, wakes: {} }), 'asleep', 'a folder with no session yet waits on the start flow');
+  assert.equal(await listenState(nap, { running: none, wakes: {} }), 'asleep');
+  assert.deepEqual(await checkListening({ manifest: manifest(), running: none, wakes: {} }), []);
+  assert.equal(await listenState(listBoards(manifest({ ...owner, repo: undefined }))[0], { running: none, wakes: {} }), 'deaf');
+  assert.equal(await listenState(listBoards(manifest({ repo: home }))[0], { running: none, wakes: {} }), 'asleep', 'a folder with no session yet waits on the start flow');
   const resumed = { nap: { down_since: ago(1), started_at: ago(1) } };
   // docs/adr/2026-12-08-0200-new-board-is-the-clone-and-the-board-opens-after-it.md: a running session on a board that
   // never had a watcher is its orchestrator booting, through the hub's restart of it too, and is no outage.
-  assert.equal(listenState(nap, { running: napRuns, wakes: {} }), 'starting');
-  assert.equal(listenState(nap, { running: napRuns, wakes: resumed }), 'starting');
-  assert.deepEqual(checkListening({ manifest: manifest(), running: napRuns, wakes: {} }), []);
+  assert.equal(await listenState(nap, { running: napRuns, wakes: {} }), 'starting');
+  assert.equal(await listenState(nap, { running: napRuns, wakes: resumed }), 'starting');
+  assert.deepEqual(await checkListening({ manifest: manifest(), running: napRuns, wakes: {} }), []);
   assert.equal(linksOf(nap, { faults: {}, listen: 'starting' }).find((l) => l.link === 'events').ok, true, 'its events reach the orchestrator once it joins');
   write(site('nap', 'data', 'watcher.json'), { pid: 1, exited_at: ago(60) });
-  assert.equal(listenState(nap, { running: napRuns, wakes: {} }), 'deaf');
-  assert.equal(listenState(nap, { running: napRuns, wakes: resumed }), 'starting');
-  assert.equal(listenState(nap, { running: none, wakes: resumed }), 'starting');
+  assert.equal(await listenState(nap, { running: napRuns, wakes: {} }), 'deaf');
+  assert.equal(await listenState(nap, { running: napRuns, wakes: resumed }), 'starting');
+  assert.equal(await listenState(nap, { running: none, wakes: resumed }), 'starting');
   // The resume records are passed in rather than written to resume-state.json, which the hub's session check rewrites
   // for the boards in its manifest, nap not among them.
-  const heard = (wakes) => linksOf(nap, { faults: {}, listen: listenState(nap, { running: none, wakes }) }).find((l) => l.link === 'events').ok;
-  assert.deepEqual([heard(resumed), checkListening({ manifest: manifest(), running: none, wakes: resumed })], [true, []]);
-  assert.equal(listenState(nap, { running: none, wakes: { nap: { ...resumed.nap, lost_at: ago(0) } } }), 'deaf');
-  assert.deepEqual(checkListening({ manifest: manifest(), running: napRuns, wakes: { nap: { ...resumed.nap, restarted: true, lost_at: ago(0) } } }), [],
+  const heard = async (wakes) => linksOf(nap, { faults: {}, listen: await listenState(nap, { running: none, wakes }) }).find((l) => l.link === 'events').ok;
+  assert.deepEqual([await heard(resumed), await checkListening({ manifest: manifest(), running: none, wakes: resumed })], [true, []]);
+  assert.equal(await listenState(nap, { running: none, wakes: { nap: { ...resumed.nap, lost_at: ago(0) } } }), 'deaf');
+  assert.deepEqual(await checkListening({ manifest: manifest(), running: napRuns, wakes: { nap: { ...resumed.nap, restarted: true, lost_at: ago(0) } } }), [],
     "an outage whose restart didn't come back is resume-state.json's");
   const failed = { nap: { down_since: ago(1), started_at: ago(1), error: 'claude --resume failed' } };
-  assert.equal(listenState(nap, { running: none, wakes: failed }), 'deaf');
-  assert.equal(heard(failed), false);
-  assert.deepEqual(checkListening({ manifest: manifest(), running: none, wakes: failed }), ['nap']);
+  assert.equal(await listenState(nap, { running: none, wakes: failed }), 'deaf');
+  assert.equal(await heard(failed), false);
+  assert.deepEqual(await checkListening({ manifest: manifest(), running: none, wakes: failed }), ['nap']);
   // [The usage limit pauses the orchestrator, and the buffer pauses only the agents](../docs/adr/2026-12-25-1145-the-usage-limit-pauses-the-orchestrator-and-the-buffer-only-the-agents.md)
   fs.rmSync(claude('kickflip', 'deaf-state.json'), { force: true });
   const atLimit = () => true;
-  assert.equal(listenState(nap, { running: napRuns, wakes: {}, atLimit }), 'asleep', 'left without a watcher at the limit');
-  assert.deepEqual(checkListening({ manifest: manifest(), running: napRuns, wakes: {}, atLimit }), [], 'no outage at the limit');
+  assert.equal(await listenState(nap, { running: napRuns, wakes: {}, atLimit }), 'asleep', 'left without a watcher at the limit');
+  assert.deepEqual(await checkListening({ manifest: manifest(), running: napRuns, wakes: {}, atLimit }), [], 'no outage at the limit');
   const limited = { nap: { down_since: ago(60), deaf_since: ago(60), limited: true } };
-  assert.equal(listenState(nap, { running: napRuns, wakes: limited }), 'asleep', 'after the reset, until its restart');
-  assert.deepEqual(checkListening({ manifest: manifest(), running: napRuns, wakes: limited }), []);
-  assert.equal(listenState(nap, { running: napRuns, wakes: failed, atLimit }), 'deaf', "a failed start isn't the limit's");
-  assert.equal(linksOf(nap, { faults: {}, listen: listenState(nap, { running: none }) }).find((l) => l.link === 'events').ok, true);
+  assert.equal(await listenState(nap, { running: napRuns, wakes: limited }), 'asleep', 'after the reset, until its restart');
+  assert.deepEqual(await checkListening({ manifest: manifest(), running: napRuns, wakes: limited }), []);
+  assert.equal(await listenState(nap, { running: napRuns, wakes: failed, atLimit }), 'deaf', "a failed start isn't the limit's");
+  assert.equal(linksOf(nap, { faults: {}, listen: await listenState(nap, { running: none }) }).find((l) => l.link === 'events').ok, true);
 });
 
 test("the handshake sends a ping without a push; the board shows its checklist until the session's watcher answers the ping", async () => {

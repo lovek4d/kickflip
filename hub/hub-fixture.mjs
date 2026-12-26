@@ -44,7 +44,7 @@ export async function placeBoard(title, { session, port = 1, repo = home } = {})
 }
 
 // A Mac with nothing running, so the busy gate never holds work.
-const idleMachine = () => ({ load: 0, cores: 8, pressure: 'normal', swapped: 0, stall: null });
+const idleMachine = async () => ({ load: 0, cores: 8, pressure: 'normal', swapped: 0, stall: null });
 
 // Starts a hub on port 0 with no timers of its own (the test runs each pass) and an idle Mac, closed after the test; a
 // Restart hub or self-restart stops it and leaves the test process running.

@@ -416,7 +416,7 @@ export async function slackStatusDue(site, { emojis, listening }) {
         built ??= await builtBoard(site);
         const shown = built.threadViews[key]?.find((x) => x.eventId === m.id);
         if (!shown) continue;
-        hears ??= listening();
+        hears ??= await listening();
         status = messageStatus(shown, { posted: posted(m.id), owner: waitsOnOwner(built.items.find((i) => i.key === key)), listening: hears });
       }
       const emoji = emojis[status];

@@ -102,7 +102,7 @@ export async function stopPlanner(site, key, flags) {
 // limited(record) says with the limit's reset (else null), or whose process went with no result the first time, which
 // vanished(record) says, closes paused with no line, for the server to resume (planner-resume.mjs): after the reset, or
 // at once. One already paused is being resumed. → [{key, kind, failed, pause?}]
-/** @param {string} site @param {{alive: (record: any) => boolean, failure: (record: any) => string | null, limited?: (record: any) => string | null, vanished?: (record: any) => boolean}} checks */
+/** @param {string} site @param {{alive: (record: any) => boolean | Promise<boolean>, failure: (record: any) => string | null, limited?: (record: any) => string | null, vanished?: (record: any) => boolean}} checks */
 export async function closeGonePlanners(site, { alive, failure, limited = () => null, vanished = () => false }) {
   const closed = [];
   for (const source of await itemSources(site)) {
@@ -116,7 +116,7 @@ export async function closeGonePlanners(site, { alive, failure, limited = () => 
       const [id, ...named] = name.slice(0, -'.json'.length).split('@');
       const file = path.join(source.dir, 'agents', name);
       const record = await readRecord(file);
-      if (!record?.started || record.done || !plans(record) || record.pause || !record.session?.pid || alive(record)) continue;
+      if (!record?.started || record.done || !plans(record) || record.pause || !record.session?.pid || await alive(record)) continue;
       const key = `${source.slug}/${id}`;
       const agent = named.join('@') || 'main';
       const until = limited(record);

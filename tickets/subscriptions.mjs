@@ -137,9 +137,10 @@ const dropFiles = (session) => { for (const file of [feedFile(session), readFile
 // The comment poll's sweep: each subscribed session live (hub/live.mjs liveSessions) no longer lists is forgotten as
 // its last unsubscribe forgets it, record, feed and marks, so a session that died subscribed costs no Linear query and
 // grows no feed. A live that can't tell (null) forgets none. → the sessions forgotten
+/** @param {{live?: import('../hub/live.mjs').Live}} [options] */
 export async function forgetGoneSessions({ live = liveSessions } = {}) {
   if (!Object.keys(readRecord().sessions).length) return [];
-  const running = live();
+  const running = await live();
   if (!running) return [];
   const gone = await changeRecord((record) => {
     const dead = Object.keys(record.sessions).filter((session) => !running.has(session));
@@ -304,7 +305,7 @@ export async function waitNews(session, { pause, gone }) {
   for (;;) {
     if (!subscriptionsOf(session).length) return [];
     const news = readNews(session);
-    if (news.length || gone()) return news;
+    if (news.length || await gone()) return news;
     await pause();
   }
 }

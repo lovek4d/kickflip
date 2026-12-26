@@ -143,21 +143,21 @@ const gitRepo = () => {
   return { d, commit };
 };
 
-test('repoHas reads executable test, build, each build-<target>, CONTEXT.md and docs/adr from a ref', () => {
+test('repoHas reads executable test, build, each build-<target>, CONTEXT.md and docs/adr from a ref', async () => {
   const { d, commit } = gitRepo();
   commit({ '.kickflip/release': 0o755, '.kickflip/test': 0o755, '.kickflip/build-web': 0o755, '.kickflip/build-ios': 0o644, 'CONTEXT.md': 0o644, 'docs/adr/a.md': 0o644 });
-  assert.deepEqual(repoHas(d, 'main'), { test: true, build: false, targets: ['web'], glossary: 'CONTEXT.md', adr: true });
+  assert.deepEqual(await repoHas(d, 'main'), { test: true, build: false, targets: ['web'], glossary: 'CONTEXT.md', adr: true });
 });
 
-test("repoHas names the root's glossary, CONTEXT.md before GLOSSARY.md, and no glossary below the root", () => {
+test("repoHas names the root's glossary, CONTEXT.md before GLOSSARY.md, and no glossary below the root", async () => {
   const { d, commit } = gitRepo();
   commit({ 'apps/web/GLOSSARY.md': 0o644 });
-  assert.equal(repoHas(d, 'main').glossary, null);
+  assert.equal((await repoHas(d, 'main')).glossary, null);
   commit({ 'GLOSSARY.md': 0o644 });
-  assert.equal(repoHas(d, 'main').glossary, 'GLOSSARY.md');
-  assert.deepEqual(titles(onboardingCards({ ...repoHas(d, 'main'), kickflip: { ...NONE, test: true, build: true } }, 'App')), ['chore(repo): write the first ADR']);
+  assert.equal((await repoHas(d, 'main')).glossary, 'GLOSSARY.md');
+  assert.deepEqual(titles(onboardingCards({ ...await repoHas(d, 'main'), kickflip: { ...NONE, test: true, build: true } }, 'App')), ['chore(repo): write the first ADR']);
   commit({ 'CONTEXT.md': 0o644 });
-  assert.equal(repoHas(d, 'main').glossary, 'CONTEXT.md');
+  assert.equal((await repoHas(d, 'main')).glossary, 'CONTEXT.md');
 });
 
 test("the planner and reader briefs name the repo's glossary, CONTEXT.md when it has none", () => {
@@ -173,22 +173,22 @@ test("the planner and reader briefs name the repo's glossary, CONTEXT.md when it
   }
 });
 
-test('a repo with no commits, or a ref that does not exist, has nothing', () => {
+test('a repo with no commits, or a ref that does not exist, has nothing', async () => {
   const none = { ...NONE, glossary: null, adr: false };
-  assert.deepEqual(repoHas(dir(), 'HEAD'), none);
-  assert.deepEqual(repoHas(path.join(dir(), 'missing'), 'main'), none);
+  assert.deepEqual(await repoHas(dir(), 'HEAD'), none);
+  assert.deepEqual(await repoHas(path.join(dir(), 'missing'), 'main'), none);
 });
 
-test('droppedScripts names each script a land took out of the repo that kickflip holds no copy of', () => {
+test('droppedScripts names each script a land took out of the repo that kickflip holds no copy of', async () => {
   const { d, commit } = gitRepo();
   const before = commit({ '.kickflip/test': 0o755, '.kickflip/build-web': 0o755, '.kickflip/release': 0o755 });
   const site = dir();
-  assert.deepEqual(droppedScripts(d, before, commit({ 'README.md': 0o644 }), site), [], 'nothing taken out');
+  assert.deepEqual(await droppedScripts(d, before, commit({ 'README.md': 0o644 }), site), [], 'nothing taken out');
   const after = commit({}, ['.kickflip/test', '.kickflip/build-web', '.kickflip/release']);
-  assert.deepEqual(droppedScripts(d, before, after, site), ['test', 'build'], 'a dropped release script is never named');
+  assert.deepEqual(await droppedScripts(d, before, after, site), ['test', 'build'], 'a dropped release script is never named');
   const back = commit({ '.kickflip/build': 0o755 });
-  assert.deepEqual(droppedScripts(d, before, back, site), ['test'], 'a plain build stands in for the targets');
-  assert.deepEqual(droppedScripts(d, back, commit({}, ['.kickflip/build']), site), ['build']);
+  assert.deepEqual(await droppedScripts(d, before, back, site), ['test'], 'a plain build stands in for the targets');
+  assert.deepEqual(await droppedScripts(d, back, commit({}, ['.kickflip/build']), site), ['build']);
 });
 
 test("refileDropped files a chore task again when main, however it moved, lost a script, once while its task is open, and first only records main", async () => {

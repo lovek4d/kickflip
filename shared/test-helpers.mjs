@@ -336,7 +336,7 @@ export function ownSession(home, session, pid = process.pid) {
 // stall(true) gives no answer at once (it kills itself), which live.mjs's ps() reads as it reads a ps that timed out on
 // a heavily loaded Mac. Given standIn {lstart, ppid}, it answers live.mjs's start-time and parent queries itself,
 // without ps: every running pid started at lstart (ps -o lstart= text) with parent ppid, so a test's own load can't
-// push a real ps past that timeout. → {bin: the folder to put first on PATH, stall(on), stalls(): how many calls have
+// push a real ps past that timeout, and gives that start in ps's table of every process. → {bin: the folder to put first on PATH, stall(on), stalls(): how many calls have
 // given no answer so far}
 export function stallingPs(dir, standIn = null) {
   const bin = path.join(dir, 'stalling-ps');
@@ -350,6 +350,8 @@ export function stallingPs(dir, standIn = null) {
     `    pid=,lstart=) IFS=,; for p in $4; do kill -0 "$p" 2>/dev/null && echo "$p ${standIn.lstart}"; done; exit 0 ;;`,
     '  esac',
     'fi',
+    // The hub's table of every process (hub/live.mjs psOnce): ps's own, with each lstart, its seventh column, made standIn's.
+    `case "$1 $2" in "-axo "*lstart=*) /bin/ps "$@" | sed -E 's/^( *([^ ]+ +){6})([^ ]+ +){4}[^ ]+/\\1${standIn.lstart}/'; exit 0 ;; esac`,
   ] : [];
   const stalled = path.join(dir, 'ps-stalled');
   fs.writeFileSync(path.join(bin, 'ps'), ['#!/bin/sh', `[ -e '${flag}' ] && { echo >> '${stalled}'; kill -9 $$; }`, ...answers, 'exec /bin/ps "$@"', ''].join('\n'), { mode: 0o755 });

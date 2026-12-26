@@ -67,9 +67,9 @@ export async function attachBoard(route, { live = liveSessions, start = startApa
   const recorded = () => sessionOf(readManifest(), route);
   const rec = recorded();
   if (rec) {
-    const record = live()?.get(rec.session);
+    const record = (await live())?.get(rec.session);
     if (record?.kind === 'bg') return attach(record.jobId || shortId(rec.session));
-    refuseLive(rec, live);
+    await refuseLive(rec, live);
   }
   const held = holdOf(route, loggedOut, gate);
   if (held) throw new SessionError(`/${route}'s orchestrator can't start. ${held}`, 'held');

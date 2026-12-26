@@ -557,10 +557,10 @@ export async function tick(site, built, io, due) {
   return pass;
 }
 
-// Whether a pull may start the card: no open record of its work that may still run, and no tracked builder whose process lives.
+// Whether a pull may start the card: no open record of its work that may run, and no tracked builder that lives.
 export async function unstarted(site, key) {
   const tracked = (await readJSON(fileOf(site, TRACKED), {}))[key];
-  return !hasBuilder((await openRuns(site, key)).filter((r) => !beside(r))) && !(tracked?.pid && pidAlive(tracked.pid));
+  return !await hasBuilder((await openRuns(site, key)).filter((r) => !beside(r))) && !(tracked?.pid && pidAlive(tracked.pid));
 }
 
 // docs/adr/2026-11-04-1010-a-dead-headless-builder-is-relaunched-once.md
@@ -1363,7 +1363,7 @@ export async function hasOpenRecord(site, key) {
 export async function refuseDetached(site, key, { agent = 'main' }, find) {
   const record = await readRecord(await builderFile(site, key, undefined, agent));
   if (!record?.started || record.done || !record.worktree?.path) return;
-  const left = find(record.worktree.path, Date.parse(record.started), { session: { pid: record.session?.pid, id: sessionIdOf(record.session) } });
+  const left = await find(record.worktree.path, Date.parse(record.started), { session: { pid: record.session?.pid, id: sessionIdOf(record.session) } });
   if (!left.length) return;
   fail(`builder done refuses while ${key}'s build leaves processes running detached: ${left.map((p) => `${p.pid} ${p.command}`).join('; ')}. `
     + `Stop them (kill ${left.map((p) => p.pid).join(' ')}) and run builder done again.`);

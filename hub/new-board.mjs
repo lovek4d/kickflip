@@ -202,8 +202,9 @@ function failedStart(manifest, route, action, running) {
 // branch, tickets and purpose (docs/adr/2026-11-02-2006-a-failed-start-retries-from-its-sheet.md). The record loses its
 // error, takes a new asked_at, and its repo path again from the repo and the current clone home, so the clone goes to
 // that home; a start on a folder keeps its folder. → {route, started} as requestBoard's.
+/** @param {string} route @param {{live?: import('./live.mjs').Live, repos?: any, changed?: any, opened?: any}} [options] */
 export async function retryBoard(route, { live = liveSessions, repos = repoService(), changed = () => {}, opened = () => {} } = {}) {
-  const running = live();
+  const running = await live();
   const before = failedStart(readManifest(), route, 'retried', running);
   if (!before.branch) refuse('Only a board asked for with New board can be retried; make it again with New board.');
   const board = await withManifestLock(async () => {
@@ -220,7 +221,7 @@ export async function retryBoard(route, { live = liveSessions, repos = repoServi
 // settlePending). One that runs by now is taken up instead, so the start no longer reads as failed and this refuses.
 /** @param {string} route @param {any} [options] */
 export async function dismissBoard(route, { live = liveSessions, run } = {}) {
-  const running = live();
+  const running = await live();
   failedStart(readManifest(), route, 'dismissed', running);
   await withSessionLock(route, () => settlePending(route, { live, run }));
   await withManifestLock(async () => {
@@ -236,12 +237,16 @@ export async function dismissBoard(route, { live = liveSessions, run } = {}) {
 // Drops the Starting records whose session has joined, such as a course's, once the board it joined is
 // listening, or the route is no board (a course's page); a joined record shows no row meanwhile
 // (docs/adr/2026-12-08-0200-new-board-is-the-clone-and-the-board-opens-after-it.md). → the routes dropped
+/** @param {{listening?: (board: any) => boolean | Promise<boolean>}} [options] */
 export async function settleStarts({ listening = isListening } = {}) {
   if (!Object.values(readManifest().starting || {}).some((rec) => rec.joined_at)) return [];
   return withManifestLock(async () => {
     const manifest = readManifest();
     const boards = new Map(listBoards(manifest).map((b) => [b.route, b]));
-    const landed = Object.entries(manifest.starting || {}).filter(([route, rec]) => rec.joined_at && (!boards.has(route) || listening(boards.get(route)))).map(([route]) => route);
+    const landed = [];
+    for (const [route, rec] of Object.entries(manifest.starting || {})) {
+      if (rec.joined_at && (!boards.has(route) || await listening(boards.get(route)))) landed.push(route);
+    }
     if (!landed.length) return [];
     for (const route of landed) delete manifest.starting[route];
     if (!Object.keys(manifest.starting).length) delete manifest.starting;

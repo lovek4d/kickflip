@@ -41,15 +41,15 @@ test('the Stop hook blocks once while a board the session owns has no live watch
 });
 
 // The hook's watcher check, run in process on a ps that answers for this process, which stands for the watcher.
-test("a watcher counts while its pid runs and ps names it wait-events.mjs or gives no answer, and not once it exited", (t) => {
+test("a watcher counts while its pid runs and ps names it wait-events.mjs or gives no answer, and not once it exited", async (t) => {
   const dir = tempDir('watcher-stop-');
   const named = (args) => fakePs([{ pid: process.pid, args }]);
   write(path.join(dir, 'data', 'watcher.json'), { pid: process.pid, since: new Date().toISOString() });
-  assert.equal(watcherRunning(dir, Date.now(), { grace: 0, ps: named('node /skill/bin/wait-events.mjs orch s1') }), true);
-  assert.equal(watcherRunning(dir, Date.now(), { grace: 0, ps: () => null }), true, 'ps giving no answer leaves it unknown, not gone');
-  assert.equal(watcherRunning(dir, Date.now(), { grace: 0, ps: named('node other.mjs') }), false, 'a reused pid is not the watcher');
+  assert.equal(await watcherRunning(dir, Date.now(), { grace: 0, ps: named('node /skill/bin/wait-events.mjs orch s1') }), true);
+  assert.equal(await watcherRunning(dir, Date.now(), { grace: 0, ps: () => null }), true, 'ps giving no answer leaves it unknown, not gone');
+  assert.equal(await watcherRunning(dir, Date.now(), { grace: 0, ps: named('node other.mjs') }), false, 'a reused pid is not the watcher');
   write(path.join(dir, 'data', 'watcher.json'), { pid: process.pid, since: new Date().toISOString(), exited_at: new Date(Date.now() - 1000).toISOString() });
-  assert.equal(watcherRunning(dir, Date.now(), { grace: 0, ps: () => assert.fail('asked ps') }), false);
+  assert.equal(await watcherRunning(dir, Date.now(), { grace: 0, ps: () => assert.fail('asked ps') }), false);
 });
 
 test('the Stop hook also blocks once while a message on a board the session owns reads Working on it with no answer, naming each, and while the task it took up has none', async (t) => {

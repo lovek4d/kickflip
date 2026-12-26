@@ -137,7 +137,7 @@ export async function resumeCourse(route, { manifest = readManifest(), run, live
   if (courseLessons(site?.dir) === null) refuse('That course is not open.', 404);
   const title = site.title || route;
   const session = site.owner?.session;
-  const running = live();
+  const running = await live();
   if (!running) refuse('ps gave no answer, so whether its session runs is unknown. Try again in a moment.', 503);
   if (session && running.has(session)) return { route, started: false, session };
   if (session) {

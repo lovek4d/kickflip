@@ -122,7 +122,7 @@ export async function renameCheck(route, typed) {
 }
 
 async function stopWatcher(board, session) {
-  const pid = session && stopPreviousWatcher(board.dir, board.route, session);
+  const pid = session && await stopPreviousWatcher(board.dir, board.route, session);
   if (!pid) return;
   const alive = () => { try { process.kill(pid, 0); return true; } catch { return false; } };
   for (const deadline = Date.now() + 5000; alive();) {

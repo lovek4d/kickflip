@@ -80,14 +80,14 @@ export async function runsOf(file) {
 
 // Keeps the figures of each open run whose process is gone, or of those of the record at file alone. With no answer from
 // ps it keeps none, and the next minute asks again.
-/** @param {string} site @param {{file?: string, starts?: typeof processStarts, home?: string}} [options] */
+/** @param {string} site @param {{file?: string, starts?: import('../hub/live.mjs').Starts, home?: string}} [options] */
 export async function settleRuns(site, { file, starts = processStarts, home } = {}) {
   const open = Object.entries(/** @type {Record<string, OpenRun>} */ (await readJSON(openFile(site), {})))
     .map(([log, run]) => ({ ...run, log, file: path.resolve(site, run.file) })).filter((run) => !file || run.file === file);
   if (!open.length) return;
-  const found = starts(open.map((run) => run.pid));
-  if (found === null) return;
-  const gone = open.filter((run) => !launchedAgents([run], { starts: () => found }).length);
+  const live = await launchedAgents(open, { starts });
+  if (live === null) return;
+  const gone = open.filter((run) => !live.includes(run));
   if (!gone.length) return;
   for (const run of gone) await keepRun(run.file, run, await runFigures(path.join(logsDir(home), run.log)));
   await editJSON(openFile(site), (runs) => { for (const { log } of gone) delete runs[log]; }, { told: false });
@@ -97,7 +97,7 @@ export async function settleRuns(site, { file, starts = processStarts, home } = 
 // to the record that names it as its own; a resume took the rest off their records, so each of those goes to the main
 // record of the task whose worktree on this board it ran in. A run still going is tracked, and kept as it ends.
 // → a line when it kept any
-/** @param {string} site @param {{starts?: typeof processStarts, home?: string}} [options] */
+/** @param {string} site @param {{starts?: import('../hub/live.mjs').Starts, home?: string}} [options] */
 export async function fillInRuns(site, { starts = processStarts, home } = {}) {
   const logs = logsDir(home);
   // A land process's own log (lander.mjs startLander), lander-<slug>__<id>, is no agent's.
@@ -123,11 +123,11 @@ export async function fillInRuns(site, { starts = processStarts, home } = {}) {
       if (log && left.has(log)) due.push({ file, record, run: { log, at: record.session.at ?? null, ...factsOf(record) } });
     }
   }
-  const found = starts(due.map((d) => d.record.session.pid).filter(Boolean));
+  const running = await launchedAgents(due.map((d) => d.record.session), { starts });
   let kept = 0;
   for (const { file, record, run } of due) {
     // With no answer from ps a run may still go, so it is tracked, and the next minute keeps it.
-    const live = record.session.pid && (found === null || launchedAgents([record.session], { starts: () => found }).length);
+    const live = record.session.pid && (running === null || running.includes(record.session));
     if (live) await trackRun(site, file, record);
     // A record from before each run kept its own log names the next run's (run-read.mjs ownLog).
     else if (!ownLog(record)) continue;

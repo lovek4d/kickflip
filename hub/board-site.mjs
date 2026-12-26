@@ -65,7 +65,7 @@ export async function boardFiles(dir, { title, items, tickets, repo, ref, github
   });
   const itemsFile = stored === 'waves' ? null : path.resolve(dir, stored);
   if (itemsFile && !fs.existsSync(itemsFile)) {
-    const has = { ...repoHas(repo, ref), kickflip: kickflipHas(repoScriptsDir({ github, remote, base, owner: { repo } })) };
+    const has = { ...await repoHas(repo, ref), kickflip: kickflipHas(repoScriptsDir({ github, remote, base, owner: { repo } })) };
     // A new board's one build target is its Build target from the start (board/onboarding.mjs onboardingTarget).
     const target = onboardingTarget(has);
     if (target) await editBoard((cfg) => { cfg.build_target = target; });

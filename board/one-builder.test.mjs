@@ -14,14 +14,14 @@ import { reviveBuilders } from './runs.mjs';
 process.env.KICKFLIP_AGENT_SCAN_MS = '0';
 
 // docs/adr/2026-11-13-2345-a-card-never-gets-a-second-builder-while-its-first-is-alive.md
-test('a card whose open record has no process yet, or a process that may run, has a builder; ps giving no answer reads as may run, not dead', () => {
+test('a card whose open record has no process yet, or a process that may run, has a builder; ps giving no answer reads as may run, not dead', async () => {
   const noPs = () => null;
   const gone = () => new Map();
   const at = new Date().toISOString();
-  assert.equal(hasBuilder([{ pid: null, at: null }], { starts: gone }), true, 'a start whose launch is still to come');
-  assert.equal(hasBuilder([{ pid: process.pid, at }], { starts: noPs }), true, 'a failed ps is unknown, not dead');
-  assert.equal(hasBuilder([{ pid: process.pid, at }], { starts: gone }), false, 'ps answered and the process is not listed');
-  assert.equal(hasBuilder([], { starts: noPs }), false);
+  assert.equal(await hasBuilder([{ pid: null, at: null }], { starts: gone }), true, 'a start whose launch is still to come');
+  assert.equal(await hasBuilder([{ pid: process.pid, at }], { starts: noPs }), true, 'a failed ps is unknown, not dead');
+  assert.equal(await hasBuilder([{ pid: process.pid, at }], { starts: gone }), false, 'ps answered and the process is not listed');
+  assert.equal(await hasBuilder([], { starts: noPs }), false);
 });
 
 test('a tracked builder whose process runs is never relaunched, whatever ps says', async () => {

@@ -170,13 +170,13 @@ const OWN_STOP = {
 // runner is process-tree.mjs stopAll's.
 export async function stopHolder(why, runner = {}) {
   orchestratorOnly('turn stop');
-  const holder = await lineLocked(() => {
+  const holder = await lineLocked(async () => {
     const entry = holderOf(runningNow());
     if (!entry) return fail('nothing holds the turn');
     if (OWN_STOP[entry.kind]) return fail(`${nameOf(entry)} (${entry.id}) holds the turn: ${OWN_STOP[entry.kind](entry)}${boardOf(entry)}`);
     if (!entry.leader) return fail(`${nameOf(entry)} (${entry.id}) is only starting; run it again`);
     const { pid, at } = entry.leader;
-    const starts = startsBy({ ps: runner.ps ?? livePs })([pid]);
+    const starts = await startsBy({ ps: runner.ps ?? livePs })([pid]);
     if (!starts) return fail('ps gave no answer, so nothing was stopped; run it again');
     // A pid since reused started after the command did.
     if (!(starts.get(pid) <= at + 2000)) return fail(`${nameOf(entry)} (${entry.id}) ended already`);

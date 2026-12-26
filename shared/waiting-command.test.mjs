@@ -20,7 +20,6 @@ const readList = (file) => JSON.parse(fs.readFileSync(path.join(ROOT, file), 'ut
 const WAITING = {
   [MODULE]: ['spawnAndWait', 'execFileAndWait', 'sleepAndWait'],
   'board/git.mjs': ['git'],
-  'hub/live.mjs': ['ps'],
   'hub/locks.mjs': ['withFileLockSync'],
   'shared/gh.mjs': ['ghSync'],
   'shared/service.mjs': ['runCommand'],
@@ -81,7 +80,7 @@ test('a new wait is refused, by hand, through the module or through a helper, na
   refused('hub/new.mjs', "import { spawnAndWait } from '../shared/waiting-command.mjs';\nspawnAndWait('git', []);\n");
   refused('hub/new.mjs', "import { git } from '../board/git.mjs';\nconst head = git(dir, 'rev-parse', 'HEAD').out;\n");
   refused('hub/new.mjs', "import { git as run } from '../board/git.mjs';\nconst head = run(dir, 'rev-parse', 'HEAD').out;\n");
-  refused('hub/new.mjs', "import { ps } from './live.mjs';\nexport function starts({ ask = ps } = {}) {}\n");
+  refused('hub/new.mjs', "import { runCommand } from '../shared/service.mjs';\nexport function starts({ run = runCommand } = {}) {}\n");
 });
 
 test("a file past its count is refused in either list, and one at or under it isn't", () => {
