@@ -45,6 +45,7 @@ import { buildNow, fileOf, FIXES, LANDERS, queuedPlanners, readLanders, REBASES,
 import { editItem, editRecord } from './edit-item.mjs';
 import { agentMayRun, hasBuilder, landByBuilder, launchRun, launchedAgents, launchLives, pidAlive, releaseLaunch, rerunBrief, resumeBrief, resumeBuilder, sessionIdOf } from './headless.mjs';
 import { modelName } from './agent-names.mjs';
+import { launchedSession } from './card-agents.mjs';
 import { builderAsks } from './builder-asks.mjs';
 import { blockWordsOf, BUILD_REFUSED, bumpIn, LANDER, LANES, MOVE, owesNext, PAUSE_CLEARS, PHASES, launchesDue, reviveSets, reviveStep } from './domain.mjs';
 import { beside, BRIEF_KINDS, builds, buildsCard, byLatestRun, HELPER, LANDER_AGENT, ownsBuild, plans, REBASE_LABEL } from './agent-kinds.mjs';
@@ -898,7 +899,7 @@ async function startInTurn(site, key, { label, dir, agent, kind, model, eta, wor
   } catch (e) {
     await undo?.();
     // The refusal's line is written before the task moves back (start-turn.mjs sayRefusal).
-    if (e.stopped && dispatch && record.label === 'Builder') await abandonLaunch(site, key, e.message);
+    if (e.stopped && dispatch && record.label === 'Builder') await abandonLaunch(site, key, e.message, e.by);
     else await refused?.(e);
     // A task closed or moved while its worktree was made stays there.
     if (marking && !e.moved) await restore(site, key, was, ['lane', 'lane_at', 'closed_at', 'closed', 'reopened_at', 'phase', 'todo_phase', 'go_ahead', 'start_cancelled']);
@@ -1092,9 +1093,10 @@ export async function recordSession(site, key, id, pid, agent = 'main', log = nu
 export async function openRuns(site, key) {
   return (await openRecords(site, key)).map((r) => ({ kind: r.kind ?? null, ...(r.beside ? { beside: true } : {}), pid: r.session?.pid ?? null, at: r.session?.at ?? null }));
 }
-// The orchestrator's stop of the land a held card's Merge tap started: merge_ready.stopped, read until the next tap.
-export async function stopHeldMerge(site, key) {
-  await editItem(site, key, (item) => { if (item.merge_ready) item.merge_ready.stopped = new Date().toISOString(); });
+// The stop of the land a held card's Merge tap started: merge_ready.stopped, read until the next tap, by whom when the owner.
+/** @param {string} site @param {string} key @param {string} [by] */
+export async function stopHeldMerge(site, key, by) {
+  await editItem(site, key, ({ merge_ready: held }) => { if (held) Object.assign(held, { stopped: new Date().toISOString(), stopped_by: by }); });
 }
 // docs/adr/2026-11-06-1252-stale-is-automatic-stalled-is-the-orchestrators-flag.md
 // The orchestrator's stall of a card (item stall): stalled {reason, at} on its item file entry, which the card reads as red
@@ -1134,9 +1136,6 @@ export async function bumpCard(site, key) {
 export async function isLanding(site, key) {
   return (await readThreadLog(threadFile(site, key))).filter((m) => m.kind === 'status').pop()?.phase === 'landing';
 }
-// A record's session belongs to the agent now starting on it when a launch wrote it since the record last started or
-// closed, or onto a record no run has started, as a lander's first launch is.
-export const launchedSession = (record) => Boolean(record?.session) && record.session.at > (record.done ?? record.started ?? '');
 
 // docs/adr/2026-11-06-0425-the-implementer-limit-counts-agents-and-a-card-spawns-helpers.md
 // A helper's name: lowercase words joined by "-", never main nor a run's beside the build (agent-kinds.mjs besideAgent).
@@ -1470,14 +1469,14 @@ export async function takeHoldStopped(site, key) {
 // (docs/adr/2026-11-03-0237-an-in-progress-card-always-has-a-builder-line-or-a-next.md); the SubagentStop hook and a board's
 // close stop records whatever the card is left with.
 /** @param {any} site @param {string} key @param {import('./stored.d.ts').CloseFlags} flags */
-export async function closeRecord(site, key, { dir, agent, startId, note, next, requireNext = false, exited = false, stopped, pause }) {
+export async function closeRecord(site, key, { dir, agent, startId, note, next, requireNext = false, exited = false, stopped, by, pause }) {
   const file = await builderFile(site, key, dir, agent);
   const record = await readRecord(file);
   // A stop ends a pause too.
   const closes = (now) => now && (!now.done || (stopped && now.pause)) && !(startId && now.start_id !== startId);
   if (!closes(record)) return file;
   const at = new Date().toISOString();
-  const end = { done: record.done ?? at, ...(note ? { note } : {}), ...(exited ? { exited: true } : {}), ...(stopped ? { stopped: { run: stopped, at } } : {}), ...(pause ? { pause } : {}) };
+  const end = { done: record.done ?? at, ...(note ? { note } : {}), ...(exited ? { exited: true } : {}), ...(stopped ? { stopped: { run: stopped, at, ...(by && { by }) } } : {}), ...(pause ? { pause } : {}) };
   const { id } = parseKey(key);
   const fileDir = path.dirname(path.dirname(file));
   const records = await Promise.all((await builderFiles(fileDir, id)).map((f) => (f === file ? { ...record, ...end } : readRecord(f))));

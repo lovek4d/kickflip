@@ -4,23 +4,27 @@
 // each with everything it started, a detached suite too (process-tree.mjs stopAll). The first two end a rebase or CI fix
 // run's hand-back with it, which tests and pushes in a process of its own
 // ([A stop ends the card's hand-back too](../docs/adr/2026-12-22-1330-a-stop-ends-the-cards-hand-back-too.md)). Each marks the run so
-// nothing relaunches it, writes the stop's words (domain.mjs stoppedWords) as a thread line, and says what it
-// stopped. A bump moves the card's queued lands first (land-queue.mjs moveQueuedLand). Each stop takes runner {ps, grace}:
+// nothing relaunches it, writes the stop's words (stop-words.mjs stoppedWords) as a thread line, and says what it
+// stopped. The owner's stop on a running agent's row is agent stop too, by BY_OWNER
+// ([The owner stops any running agent, and it stays stopped](../docs/adr/2026-12-26-0500-the-owner-stops-any-running-agent-and-it-stays-stopped.md)). A bump moves the card's queued lands first (land-queue.mjs moveQueuedLand). Each stop takes runner {ps, grace}:
 // the ps that reads the process table, and the grace stopAll gives a stopped process before SIGKILL.
 import path from 'node:path';
 import { fail } from './checks.mjs';
 import { cardName, appendMessage, appendStatus, loadToChange, parseKey } from './cards.mjs';
 import { readItem } from './done-archive.mjs';
-import { launchedAgents, landerSession } from './headless.mjs';
+import { launchedAgents, launchedPid, landerSession } from './headless.mjs';
 import { earlierRun } from './earlier-run.mjs';
 import { builderFile, builderFiles, bumpCard, closeRecord, isLanding, launchedBuilds, markStalled, openRuns, pidLines, readRecord, startsBy, stopHeldMerge } from './runs.mjs';
-import { boardLaunched, endStart, markStopped, openRecords, startingRecord } from './start-turn.mjs';
-import { builds, buildsCard, HELPER, kindOf, kindNow, ownsBuild, READER, rowOf } from './agent-kinds.mjs';
-import { giveBack } from './stopped-brief.mjs';
+import { endStart, markStopped, openRecords, startingRecord } from './start-turn.mjs';
+import { boardLaunched } from './card-agents.mjs';
+import { builds, buildsCard, HELPER, kindOf, LANDER_AGENT, ownsBuild, rowOf } from './agent-kinds.mjs';
+import { dropAsked, giveBack } from './stopped-brief.mjs';
 import { landLock, landQueue, moveQueuedLand } from './land-queue.mjs';
 import { clearStoppedLand, handBacks, runningLand } from './land-marker.mjs';
 import { landTo, settledLand, settleLand } from './land-moves.mjs';
-import { orchestratorDid, stoppedWords } from './domain.mjs';
+import { landUnderWay, newestBuild } from './land-records.mjs';
+import { readLand } from './land-state.mjs';
+import { BY_OWNER, landStopped, orchestratorDid, stoppedWords } from './stop-words.mjs';
 import { ps as livePs } from '../hub/live.mjs';
 import { stopAll } from '../shared/process-tree.mjs';
 
@@ -65,8 +69,8 @@ async function stopEarlierRun(site, key, runner) {
 // docs/adr/2026-11-05-1809-the-orchestrator-stops-the-boards-own-runs.md
 // Marks the card's run (build or land) stopped, so nothing relaunches it, stops the processes leading leaders with
 // everything they started (process-tree.mjs stopAll), and writes words as a thread line. → the processes it stopped
-async function stopProcess(site, key, run, leaders, runner, words = stoppedWords(run)) {
-  await markStopped(site, key, run);
+async function stopProcess(site, key, run, leaders, runner, by, words = stoppedWords(run, by)) {
+  await markStopped(site, key, run, { by });
   const processes = leaders.length ? await stopAll(leaders, runner) : [];
   await settleLand(site, key);
   await appendStatus(site, key, 'run-stopped', { words });
@@ -84,26 +88,28 @@ async function refuseIdle(site, key, ref) {
 }
 
 /** @typedef {{name: string, record: import('./stored.d.ts').RunRecord}} Run */
-// The card's open runs, each with its agent's name, and the paused planners, which would resume (planner-resume.mjs).
-/** @returns {Promise<{runs: Run[], waits: boolean}>} waits: whether a build of the card's waits to resume */
+// The card's item file entry and its run records (all), each with its agent's name, and of those its open runs and the
+// paused planners, which would resume (planner-resume.mjs).
+/** @returns {Promise<{item: any, all: Run[], runs: Run[], waits: boolean}>} waits: whether a build of the card's waits to resume */
 async function runsOf(site, key) {
   const { source, item } = await readItem(site, key);
   const { id } = parseKey(key);
   const all = await Promise.all((await builderFiles(source.dir, id)).map(async (file) => ({ name: path.basename(file, '.json').slice(id.length + 1) || 'main', record: await readRecord(file) })));
-  return { runs: all.filter(({ record }) => record?.started && (!record.done || record.pause) && !record.stopped), waits: Boolean(item.resume_waits) || all.some(({ record }) => record?.rerun) };
+  return { item, all, runs: all.filter(({ record }) => record?.started && (!record.done || record.pause) && !record.stopped), waits: Boolean(item.resume_waits) || all.some(({ record }) => record?.rerun) };
 }
 // What a stop calls a run: a skill's is the /name the owner typed, and a helper's has its own.
 const wordsFor = ({ name, record }) => (record.brief?.skill ? `/${record.brief.skill}` : record.kind === HELPER ? `helper ${name}` : rowOf(record, name).name);
 const listed = (key, runs) => runs.map((run) => `agent stop ${key} --agent ${run.name} (${wordsFor(run)})`).join(', ');
 
 // [Every agent is a row in one table, and one command stops any of them](../docs/adr/2026-12-25-0045-every-agent-is-a-row-in-one-table-and-one-command-stops-any-of-them.md)
-// The orchestrator's `agent stop`: the board's run on the card stops with everything it started, whatever its kind, and
-// the runs beside it go on. The card's build is one run whichever record it is on, its start, resume and hand-back
-// included (stopBuild). With several running it stops none and names each, for agent, the name of the one to stop.
-// → {lines}
-/** @param {string} site @param {string} key @param {{agent?: string, ps?: any, grace?: number}} [options] */
-export async function stopAgent(site, key, { agent, ...runner } = {}) {
+// `agent stop`: the board's run on the card stops with everything it started, whatever its kind, and the runs beside it go
+// on. The card's build is one run whichever record it is on, its start, resume and hand-back included (stopBuild). With
+// several running the orchestrator's stops none and names each, for agent, the name of the one to stop. The owner's, by
+// BY_OWNER, names its run by its record's start, started, from the run's row in the thread. → {lines}
+/** @param {string} site @param {string} key @param {{agent?: string, started?: string, by?: string, ps?: any, grace?: number}} [options] */
+export async function stopAgent(site, key, { agent, started, by, ...runner } = {}) {
   const ref = await cardName(site, key);
+  if (by === BY_OWNER) return stopStarted(site, key, ref, started, { by, ...runner });
   const { runs, waits } = await runsOf(site, key);
   const beside = runs.filter(({ record }) => !buildsCard(record));
   const ours = beside.filter(({ record }) => boardLaunched(record));
@@ -120,32 +126,41 @@ export async function stopAgent(site, key, { agent, ...runner } = {}) {
   return stopBuild(site, key, runner);
 }
 
-// The owner's Stop on the row of a reader or a skill still running in the thread, the one started at started: a stop as
-// agent stop's, in words that name the owner.
-export async function stopReader(site, key, started) {
-  const run = (await runsOf(site, key)).runs.find(({ record }) => kindNow(record.kind) === READER && record.started === started);
-  if (!run) fail(`${await cardName(site, key)} has no reader or skill running from then: it has just ended`);
-  const called = wordsFor(run);
-  return stopRun(site, key, await cardName(site, key), run, {}, `You stopped ${run.record.brief?.skill ? called : `the ${called}`}`);
+// The stop of the run whose record started at started. The row of the card's newest build runs on past its record, while
+// it waits to resume, hands back or its land is under way, and then the stop ends that.
+async function stopStarted(site, key, ref, started, options) {
+  const { item, all, runs, waits } = await runsOf(site, key);
+  const run = runs.find(({ record }) => record.started === started);
+  if (run && !boardLaunched(run.record)) notOurs(ref, wordsFor(run));
+  if (run && !buildsCard(run.record)) return stopRun(site, key, ref, run, options);
+  if (run || startingRecord(await builderFile(site, key))?.started === started) return stopBuild(site, key, options);
+  if (newestBuild(all.map(({ record }) => record))?.started === started) {
+    if (waits || handBacks(ref).length) return stopBuild(site, key, options);
+    if (landUnderWay(item)) return stopLand(site, key, options);
+  }
+  fail(`${ref} has no agent running from then: it has just ended`);
 }
 
-// Stops a run that isn't the card's build, a planner's or a helper's, words its thread line. Its record closes first, marked stopped, so the pass
+// Stops a run that isn't the card's build, a planner's or a helper's. Its record closes first, marked stopped, so the pass
 // that finds its process gone writes no line of its own and a launch still to come finds it over (start-turn.mjs
 // launchEnded). A planner the orchestrator briefs hands its request back (stopped-brief.mjs) before its processes stop, so
-// a command that ends partway loses none, and its spawner's agent wait reads that a helper was stopped. ps is asked once
-// for its process: with no answer nothing is stopped.
-/** @param {string} site @param {string} key @param {string} ref @param {Run} run @param {{ps?: any, grace?: number}} runner @param {string} [words] */
-async function stopRun(site, key, ref, { name, record }, runner, words = stoppedWords(wordsFor({ name, record }))) {
+// a command that ends partway loses none, or after the owner's stop drops it, and its spawner's agent wait reads that a
+// helper was stopped. ps is asked once for its process: with no answer nothing is stopped.
+/** @param {string} site @param {string} key @param {string} ref @param {Run} run @param {{by?: string, ps?: any, grace?: number}} options */
+async function stopRun(site, key, ref, { name, record }, { by, ...runner }) {
   const { pid = null, at = null } = record.session ?? {};
   const started = startsBy(runner)(pid ? [pid] : []);
   if (!started) fail(NO_PS);
   const leaders = launchedAgents([{ pid, at }], { starts: () => started }).map((a) => a.pid);
   const called = wordsFor({ name, record });
-  const file = await closeRecord(site, key, { agent: name, stopped: called, exited: record.kind === HELPER });
+  const words = stoppedWords(called, by, record.brief?.skill || record.kind === HELPER ? called : undefined);
+  const file = await closeRecord(site, key, { agent: name, stopped: called, by, exited: record.kind === HELPER });
   if (!(await readRecord(file))?.stopped) fail(`${ref}'s ${called} has just ended`);
   // The owner's skill was never the orchestrator's to brief.
-  const owed = rowOf(record, name).owed && !record.brief?.skill;
+  const briefed = rowOf(record, name).owed && !record.brief?.skill;
+  const owed = briefed && by !== BY_OWNER;
   if (owed) await giveBack(site, key, /** @type {any} */ (record.brief));
+  else if (briefed) await dropAsked(site, key, record);
   const { unread, runner: sure } = unrefused(runner);
   const processes = leaders.length ? await stopAll(leaders, sure) : [];
   await appendStatus(site, key, 'run-stopped', { words });
@@ -158,15 +173,16 @@ async function stopRun(site, key, ref, { name, record }, runner, words = stopped
 // run yet ends where its start is, one waiting to resume loses its earlier run, still going (stopEarlierRun), then its
 // mark (start-turn.mjs endStart), and a lander's session that hasn't checked in stops with its land failed. runner
 // {ps, grace} is process-tree.mjs stopAll's. → {lines}
-export async function stopBuild(site, key, runner = {}) {
+/** @param {string} site @param {string} key @param {{by?: string, ps?: any, grace?: number}} [options] */
+export async function stopBuild(site, key, { by, ...runner } = {}) {
   const ref = await cardName(site, key);
   const handing = handBackPids(ref, runner);
   const found = await launchedBuilds(site, key, runner) ?? fail(NO_PS);
   const earlier = await stopEarlierRun(site, key, runner);
-  const ended = handing.length ? null : await endStart(site, key);
-  if (ended === 'start') return { lines: stoppedLines(ref, `${stoppedWords('build')} before its builder ran`, []) };
+  const ended = handing.length ? null : await endStart(site, key, by);
+  if (ended === 'start') return { lines: stoppedLines(ref, `${stoppedWords('build', by)} before its builder ran`, []) };
   if (ended === 'resume') {
-    const words = `${stoppedWords('build')}: its waiting resume${earlier ? ' and its last run, still going' : ''}`;
+    const words = `${stoppedWords('build', by)}: its waiting resume${earlier ? ' and its last run, still going' : ''}`;
     await appendStatus(site, key, 'run-stopped', { words });
     return { lines: stoppedLines(ref, words, earlier ?? []) };
   }
@@ -175,15 +191,15 @@ export async function stopBuild(site, key, runner = {}) {
   if (!agent && !handing.length) {
     const lander = await landerSession(site, key);
     if (lander) {
-      const stopped = await stopLandProcess(site, key, { pid: lander }, sure);
-      await appendStatus(site, key, 'run-stopped', { words: stoppedWords('land') });
-      return { lines: [...stoppedLines(ref, stoppedWords('land'), stopped), ...unread] };
+      const stopped = await stopLandProcess(site, key, { pid: lander }, sure, by);
+      await appendStatus(site, key, 'run-stopped', { words: stoppedWords('land', by) });
+      return { lines: [...stoppedLines(ref, stoppedWords('land', by), stopped), ...unread] };
     }
     await refuseIdle(site, key, ref);
   }
   const run = await isLanding(site, key) ? 'land' : 'build';
-  const words = `${stoppedWords(run)}${handing.length ? HAND_BACK_WORDS : ''}`;
-  const processes = [...(earlier ?? []), ...await stopProcess(site, key, run, [...(agent ? [agent.pid] : []), ...handing], sure, words)];
+  const words = `${stoppedWords(run, by)}${handing.length ? HAND_BACK_WORDS : ''}`;
+  const processes = [...(earlier ?? []), ...await stopProcess(site, key, run, [...(agent ? [agent.pid] : []), ...handing], sure, by, words)];
   clearStoppedLand(ref, processes.map((p) => p.pid));
   return { lines: [...stoppedLines(ref, words, processes), ...unread] };
 }
@@ -226,35 +242,54 @@ const startedAs = (land, runner) => (startsBy(runner)([land.pid]) ?? fail(NO_PS)
 
 // Stops the land process the land pass started (land-pass.mjs startLand). The land is stored as failed first, so no pass
 // finds it stopped and lands it again. → the processes it stopped
-async function stopLandProcess(site, key, land, runner) {
-  await landTo(site, key, 'failed', { reason: 'its land was stopped' });
+/** @param {string} site @param {string} key @param {{pid: number}} land @param {any} runner @param {string} [by] */
+async function stopLandProcess(site, key, land, runner, by) {
+  await failLand(site, key, by);
   return stopAll([land.pid], runner);
+}
+// The card's land fails as stopped, a check that hasn't passed kept on it.
+async function failLand(site, key, by) {
+  const check = readLand((await readItem(site, key)).item)?.check;
+  await landTo(site, key, 'failed', { ...landStopped(by), ...(check && { check }) });
+}
+// The owner's stop of a land under way that no marked land runs: its check, whose process the land pass started, or its
+// wait for its turn. → {lines}
+async function stopLandUnderWay(site, key, ref, runner, by) {
+  const pid = launchedPid(site, key, LANDER_AGENT);
+  if (pid && !startsBy(runner)([pid])) fail(NO_PS);
+  const { unread, runner: sure } = unrefused(runner);
+  await failLand(site, key, by);
+  const processes = pid ? await stopAll([pid], sure) : [];
+  clearStoppedLand(ref, processes.map((p) => p.pid));
+  await appendStatus(site, key, 'run-stopped', { words: stoppedWords('land', by) });
+  return { lines: [...stoppedLines(ref, stoppedWords('land', by), processes), ...unread] };
 }
 
 // The land pass's land process stops, its land failed until the orchestrator restarts it; a land run by the card's
 // headless builder or lander stops that agent whole, since its done would otherwise be run again; the land a held card's
 // Merge tap started stops alone, and the card's Merge shows again.
-export async function stopLand(site, key, runner = {}) {
+/** @param {string} site @param {string} key @param {{by?: string, ps?: any, grace?: number}} [options] */
+export async function stopLand(site, key, { by, ...runner } = {}) {
   const ref = await cardName(site, key);
   const land = runningLand(ref);
-  if (!land || !startedAs(land, runner)) fail(`${ref} has no land running`);
+  if (!land || !startedAs(land, runner)) return by === BY_OWNER ? stopLandUnderWay(site, key, ref, runner, by) : fail(`${ref} has no land running`);
   if (landLock()?.pid === land.pid) fail(`${ref} is fast-forwarding main now; it can't be stopped partway`);
   const group = pgidOf(land.pid, runner);
   const agent = (await launchedBuilds(site, key, runner) ?? fail(NO_PS)).find((a) => a.pid === group);
   const { unread, runner: sure } = unrefused(runner);
   let processes;
-  if (agent) processes = await stopProcess(site, key, 'land', [agent.pid], sure);
+  if (agent) processes = await stopProcess(site, key, 'land', [agent.pid], sure, by);
   else if (land.merge && group === land.pid) {
-    await stopHeldMerge(site, key);
+    await stopHeldMerge(site, key, by);
     processes = await stopAll([land.pid], sure);
     await settleLand(site, key);
-    await appendStatus(site, key, 'run-stopped', { words: stoppedWords('land') });
+    await appendStatus(site, key, 'run-stopped', { words: stoppedWords('land', by) });
   } else if (group === land.pid) {
-    processes = await stopLandProcess(site, key, land, sure);
-    await appendStatus(site, key, 'run-stopped', { words: stoppedWords('land') });
+    processes = await stopLandProcess(site, key, land, sure, by);
+    await appendStatus(site, key, 'run-stopped', { words: stoppedWords('land', by) });
   } else fail(`${ref}'s land runs in a session the board didn't launch; stop it in that session`);
   clearStoppedLand(ref, processes.map((p) => p.pid));
-  return { lines: [...stoppedLines(ref, stoppedWords('land'), processes), ...unread] };
+  return { lines: [...stoppedLines(ref, stoppedWords('land', by), processes), ...unread] };
 }
 
 // The orchestrator's bump: the board's bump of the card, and its place in the land queue.

@@ -23,6 +23,24 @@ export async function giveBack(site, key, entry) {
   });
 }
 
+// [The owner stops any running agent, and it stays stopped](../docs/adr/2026-12-26-0500-the-owner-stops-any-running-agent-and-it-stays-stopped.md)
+// The owner stopped the planner that ran on entry, so nobody owes what it was asked: its Visual requests go, unless a
+// newer reader has them, and a card in its phase, as whose work it ran, is discussing again. A request of its kind made
+// since stays owed.
+/** @param {string} site @param {string} key @param {import('./stored.d.ts').RunRecord} record */
+export async function dropAsked(site, key, { brief: entry, beside }) {
+  const kind = kindNow(entry.kind);
+  const at = entry.brief?.at;
+  const phase = await editItem(site, key, (item) => {
+    if (item.visual_requests) {
+      item.visual_requests = item.visual_requests.filter((r) => !at || r.readers?.at(-1) !== at);
+      if (!item.visual_requests.length) delete item.visual_requests;
+    }
+    return !beside && !item.briefs?.some((b) => b.kind === kind) && item.phase === PLANNER_PHASE[kind] ? item.phase : null;
+  });
+  if (phase) await discuss(site, key, phase);
+}
+
 const givenBack = (b) => b.stopped && !b.brief;
 // The words of the owner's requests on entry, each quoted.
 const quoted = (entry) => asksOf(entry).map((a) => a.text ?? a.note).filter(Boolean).map((words) => `"${words}"`).join(' and ');

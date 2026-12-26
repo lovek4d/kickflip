@@ -22,3 +22,5 @@ The owner (12/25), asked who reads a finished skill: the orchestrator reads ever
 - Records and lines of the kind `skill` still draw, `skill` being a past kind as `research` and `reviewer` are. A finished one waits on nobody, as it did. One still running at the update keeps `answer post`. A migration turns each stored brief and queued launch of the kind into a reader's.
 - A thread carries the whole text of each report posted in it, since only the page knows whether it fits.
 - The same report can be a message on a desktop and a link on a phone, where its lines are shorter.
+
+Amended by [the owner stops any running agent, and it stays stopped](2026-12-26-0500-the-owner-stops-any-running-agent-and-it-stays-stopped.md): every running agent's row has the stop, and a reader the owner stops gives no request back.

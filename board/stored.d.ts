@@ -48,6 +48,8 @@ export interface Land {
   from?: string;
   /** fixing and failed: what the land hit */
   reason?: string;
+  /** failed: BY_OWNER when the owner stopped it (stop-words.mjs) */
+  stopped_by?: string;
   /** verified: the tasks whose fix of the base branch it waits on, by key (finish.mjs waitOnMainFix) */
   fix?: string[];
   /** verified: why its last land was refused, when the board can't resume its builder with that (landable.mjs) */
@@ -304,7 +306,7 @@ export interface Item {
   /** its draft PRs are being marked ready by process pid since at (ready-tap.mjs) */
   readying?: { at: string; pid: number };
   /** repo and dir are its land's --repo and --dir, which the Merge lands from */
-  merge_ready?: { branch: string; at: string; repo?: string; dir?: string; tapped?: string; stopped?: string };
+  merge_ready?: { branch: string; at: string; repo?: string; dir?: string; tapped?: string; stopped?: string; stopped_by?: string };
   rebase_run?: { pr: number; base: string; conflict?: string; at: string };
   rebased?: { from: string; to: string; base: string; replayed?: unknown; at: string }[];
   fix_run?: { pr: number; fix: string; failing: string[]; at: string };
@@ -440,6 +442,8 @@ export interface ThreadLine {
   reason?: string;
   // A build-refused line's: the hold that refused the start (usage-gate.mjs holdKindOf), absent on any other refusal.
   hold?: 'manual' | 'usage' | 'busy';
+  // A build-refused line's: BY_OWNER when the owner stopped the build before its builder ran (stop-words.mjs).
+  stopped_by?: string;
   link?: string;
   log?: string;
   refs?: unknown[];
@@ -584,7 +588,8 @@ export interface RunRecord {
   pause?: { cause?: string; words?: string; at?: string; by?: string; until?: string; paused?: string; phase?: string; taken?: boolean; failed?: { at: string; error: string } };
   // Each pause a planner's run resumed from, oldest first: when it stopped and resumed, and the log of the part it ended.
   pauses?: { cause: string; paused: string; resumed: string; log?: string }[];
-  stopped?: { run: string; at: string };
+  // by: BY_OWNER on the owner's stop, none on the orchestrator's (stop-words.mjs).
+  stopped?: { run: string; at: string; by?: string };
   // pr: the open PR an In Review task's build resumes on (resume.mjs goOn). taken: what came off the record as
   // its resume began, while that is under way (build-resume.mjs takeRerun). summary: the orchestrator's of its words.
   // failed: its last try's failure, and when it first failed. waits_on: the pid of the earlier run it waits on (earlier-run.mjs).
@@ -625,8 +630,9 @@ export interface CloseFlags {
   next?: string;
   requireNext?: boolean;
   exited?: boolean;
-  // What the orchestrator's stop calls the run it closes (stop.mjs stopAgent).
+  // What a stop calls the run it closes (stop.mjs stopAgent), by BY_OWNER when the owner asked for it.
   stopped?: string;
+  by?: string;
   // A planner's, which resumes (planner-runs.mjs plannerPause).
   pause?: RunRecord['pause'];
 }

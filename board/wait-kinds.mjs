@@ -27,6 +27,7 @@ export const WAIT_KINDS = {
   visual: { step: 'show what the owner asked to see', wakes: 'at once', request: 'tap' },
   run: { step: "answer the agent's output", wakes: 'at once' },
   script: { step: 'read the script result', wakes: 'at once' },
+  stopped: { step: 'ask the owner what comes next', wakes: 'at once', request: 'tap' },
   refused: { step: 'sort out the refused build', wakes: 'at once', holds: ['block'] },
   'build-failed': { step: 'fix the failed build', wakes: 'at once' },
   resuming: { step: "fix what stopped its builder's start", wakes: 'at once', holds: ['block'] },

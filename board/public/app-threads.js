@@ -3,7 +3,7 @@
 // ui-patch.js.
 BoardView.part((B) => {
   const { $, store, state, links } = B;
-  const { esc, setHTML, threadMessages, dropZone, sendButton, refWords, requestRow, requestOf, requestShown, requestBy, REQUEST_BUTTON, typedText, boxSkill, fetchJSON, doneButton, doneTone, untilUnblocks, waitOn, BUTTON } = BoardUI;
+  const { esc, setHTML, threadMessages, dropZone, sendButton, refWords, requestRow, requestOf, requestShown, requestBy, REQUEST_BUTTON, typedText, boxSkill, fetchJSON, doneButton, doneTone, untilUnblocks, waitOn, stopAsk, BUTTON } = BoardUI;
 
   const thread = (key) => `<div class="thread" data-thread="${esc(key)}"><div class="muted small">Loading thread…</div></div>`;
 
@@ -661,7 +661,7 @@ BoardView.part((B) => {
     const key = b.closest('[data-thread]').dataset.thread;
     waitOn(b, B.send('recommend-dismiss', { key, id: b.dataset.recommendDismiss })).catch(B.failed);
   });
-  // Stop on tests past their time limit. The line keeps its button until the tests end; a refusal, such as tests that
+  // stop on tests past their time limit. The line keeps its button until the tests end; a refusal, such as tests that
   // ended meanwhile, toasts and draws the thread again.
   B.on(B.root, 'click', async (ev) => {
     const b = ev.target.closest('[data-thread] button[data-tests-stop]');
@@ -669,14 +669,14 @@ BoardView.part((B) => {
     const key = b.closest('[data-thread]').dataset.thread;
     waitOn(b, B.send('tests-stop', { key })).catch((e) => { B.failed(e); loadThread(key, { force: true }); });
   });
-  // Stop on a running reader's or skill's row. A refusal, such as a run that ended meanwhile, toasts and draws again.
+  // stop on a running agent's row. A refusal, such as a run that ended meanwhile, toasts and draws again.
   B.on(B.root, 'click', async (ev) => {
-    const b = ev.target.closest('[data-thread] button[data-reader-stop]');
+    const b = ev.target.closest('[data-thread] button[data-agent-stop]');
     if (!b) return;
-    const { readerStop: id, skill } = b.dataset;
+    const { agentStop: id, what, name } = b.dataset;
     const key = b.closest('[data-thread]').dataset.thread;
-    if (!(await B.confirm(`Stop ${skill ? `/${skill}` : 'this reader'}? It ends where it is, and posts nothing more.`, { ok: 'Stop', danger: true }) && B.alive())) return;
-    waitOn(b, B.send('reader-stop', { key, id })).catch((e) => { B.failed(e); loadThread(key, { force: true }); });
+    if (!(await B.confirm(stopAsk(what, name), { ok: 'Stop', danger: true }) && B.alive())) return;
+    waitOn(b, B.send('agent-stop', { key, id })).catch((e) => { B.failed(e); loadThread(key, { force: true }); });
   });
 
   Object.assign(B, {

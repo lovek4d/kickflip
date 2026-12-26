@@ -201,9 +201,9 @@
     return `<div class="msg reviewer"><div class="who">Reviewer</div><div class="body"><p>${linkText(m.text, links)}</p>${top.length ? findingList(top, links) : ''}${rest.length ? `<details class="findings-more"><summary>Show all ${m.findings.length}</summary>${findingList(rest, links, TOP_FINDINGS + 1)}</details>` : ''}</div>${msgFooter(m, [])}</div>`;
   };
   // [Each repo's test time limit adjusts itself](../../docs/adr/2026-12-22-0700-each-repos-test-time-limit-adjusts-itself.md)
-  // Tests past their limit take the owner's Stop on their line until they end, when the line turns grey (domain.mjs threadOf).
+  // Tests past their limit take the owner's stop on their line until they end, when the line turns grey (domain.mjs threadOf).
   const testsOpen = (m) => m.line === 'tests-past-limit' && m.tone !== 'grey';
-  const STOP_TESTS = '<button type="button" class="link-text" data-tests-stop>Stop</button>';
+  const STOP_TESTS = '<button type="button" class="link-text" data-tests-stop>stop</button>';
   // A line naming a card (domain.mjs namedLine): its words, then the card's reference as it stands (ui-links.js cardRef).
   const named = (m, links) => `${linkText(m.words, links)} ${cardRef(m.card, links, { ref: m.ref })}${linkText(m.after, links)}`;
   // A line with stored refs draws each {refN} in its words from them (ui-links.js storedRef).
@@ -254,7 +254,7 @@
   // briefing or briefed until its agent is up (thread.mjs withBriefs); then running while threadOf says so (its lines'
   // running: its agent works or its land is under way); waiting once it ended and the orchestrator owes its output an
   // answer (threadOf's waiting); failed when it couldn't start (a line's why), died (the planner-ended line) or was a
-  // reader that posted no report (its finished line's failed); stopped when somebody stopped a reader; else finished.
+  // reader that posted no report (its finished line's failed); stopped when somebody stopped it; else finished.
   const folds = (m) => m.run && (m.kind === 'status' || m.kind === 'agent' || m.kind === 'reviewer' || m.kind === 'hub');
   // [A resumed run opens a new row when other lines came between](../../docs/adr/2026-12-16-2330-a-resumed-run-opens-a-new-row-when-other-lines-came-between.md)
   // A run's row is its run and its section (threadOf's section, a resume's time), the first section having none.
@@ -274,7 +274,7 @@
       .reduce((sum, s) => ({ count: (sum?.count || 0) + s.count, running: (sum?.running || 0) + s.running, failed: (sum?.failed || 0) + s.failed,
         since: [sum?.since, s.since].filter(Boolean).sort()[0] }), null);
     const section = first.section ?? null;
-    return { run: first.run, section, why: section && first.resume.why, agent, title, ran: lines.find((f) => f.ran)?.ran, planner: Boolean(first.planner), reviewer: Boolean(first.reviewer), reader: Boolean(first.reader), skill: first.skill, lines, state, end, subagents,
+    return { run: first.run, section, why: section && first.resume.why, agent, title, ran: lines.find((f) => f.ran)?.ran, planner: Boolean(first.planner), reviewer: Boolean(first.reviewer), stops: !failed && !ended && !first.brief && first.stops, skill: first.skill, lines, state, end, subagents,
       briefedAt: first.briefedAt ?? null, held: state === 'briefed' && first.held, error: failed?.why,
       fault: Boolean(failed || newest.fault), tone: newest.tone && newest.tone !== 'grey' ? newest.tone : null };
   }
@@ -350,9 +350,9 @@
   // reads "subagent failed" in red, and one still running after the run ended reads working in orange, over a planner's
   // blue too.
   // A resumed row reads "<agent> · resumed · <why> · …", and its notes link names its section. A skill's reads "Skill
-  // <state> · /name". A reader's or a skill's takes the owner's Stop while it runs
-  // (app-threads.js [data-reader-stop]).
-  const stopRun = (run) => ` · <button type="button" class="link-text run-stop" data-reader-stop="${esc(run.run)}"${run.skill ? ` data-skill="${esc(run.skill)}"` : ''}>Stop</button>`;
+  // <state> · /name". One the board can stop takes the owner's stop while it runs (resumed-rows.mjs stopsOf,
+  // app-threads.js [data-agent-stop]).
+  const stopRun = ({ id, what, name }) => ` · <button type="button" class="link-text run-stop" data-agent-stop="${esc(id)}" data-what="${what}"${name ? ` data-name="${esc(name)}"` : ''}>stop</button>`;
   function runRow(m, links) {
     const run = m.folded;
     const kids = run.subagents;
@@ -369,7 +369,7 @@
     // An ended run is named by its role, its model and level after its state (agent-names.mjs ranAt).
     const ran = !['briefing', 'briefed', 'running'].includes(run.state) && run.ran;
     const words = `${run.skill ? '' : `${agentWords(ran ? { ...run, agent: run.title } : run, links)} · `}${count}<span class="run-state">${word}</span>${ran ? ` · ${esc(ran)}` : ''}`;
-    return statusLine(classes, `${mark(['briefing', 'running'].includes(run.state) || kidsRun ? WORKING_DOT : AGENT_DOT)}${words}${notes}${run.reader && run.state === 'running' ? stopRun(run) : ''}`, run.lines.at(-1).ts);
+    return statusLine(classes, `${mark(['briefing', 'running'].includes(run.state) || kidsRun ? WORKING_DOT : AGENT_DOT)}${words}${notes}${run.stops ? stopRun(run.stops) : ''}`, run.lines.at(-1).ts);
   }
   const agentWords = (run, links) => `${linkText(run.agent, links)}${run.section ? ` · resumed · ${linkText(run.why, links)}` : ''}`;
   // Where a resumed section of a run began: quiet, and the same for good.

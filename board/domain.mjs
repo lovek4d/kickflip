@@ -64,6 +64,7 @@ import { waitKind } from './wait-kinds.mjs';
 import { blockKeeps, cardWait } from './wait-owed.mjs';
 import { lastActivity, liveStale, plannerStale, processGone, quietBeside, tooQuiet } from './silence.mjs';
 import { buildStarts, busyHolds } from './launch-holds.mjs';
+import { ownerStopOf, ownerStopWait, stopOf, stoppedWords } from './stop-words.mjs';
 import { leftIdleAt, wroteLast } from './left-idle.mjs';
 import { claudeAtOf, picksUp } from './orchestrator-words.mjs';
 import { WORDS, endsOn, markKept, ownerWordOf, pendingState, pickedUpAt, textReadAt } from './message-state.mjs';
@@ -372,7 +373,7 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
     // orchestrator's flag (item stall), its reason, until a message on the card.
     stale: lane !== 'done' && Boolean(builder?.stale || quiet.length), stalled: it.stalled?.reason || null, ownerWait: closeMarked && doneTaken ? null : it.waits_on_owner?.on ?? null,
     landStopped: lane === 'review' && mergeReady && it.merge_ready.stopped && String(it.merge_ready.stopped) > String(it.merge_ready.tapped || '')
-      ? { words: stoppedWords('land'), at: it.merge_ready.stopped } : null,
+      ? { words: stoppedWords('land', it.merge_ready.stopped_by), at: it.merge_ready.stopped } : null,
     ticket: ticketOf(tickets, it.ticket, { repo }),
     ticketSource: tickets?.source || null,
     pr: views[least] || null, prs: views,
@@ -458,7 +459,7 @@ function waitFactsOf(it, { quiet, agents, checkingAt, thread, events, scriptEven
     // The planner runs still waiting on the orchestrator's answer (runWaits), oldest first.
     runs: agents.filter((a) => runWaits(a, agents, thread, repliedAt(events), closedAt(it))).map((a) => ({ at: String(a.done), kind: a.kind, name: agentName(a), skill: a.skill, report: a.report, drew: a.page && !a.no_report })).sort((a, b) => a.at.localeCompare(b.at)),
     triagedAt: investigationOwed(it, thread),
-    wroteAt: orchestratorWroteAt(thread, repliedAt(events)),
+    wroteAt: orchestratorWroteAt(thread, repliedAt(events)), ownerStop: ownerStopOf(it, agents, thread, refusedAt),
     writes: [...lines, ...agents.flatMap((a) => [a.verified?.at, a.started])].filter(Boolean).map(String).sort(),
   };
 }
@@ -650,11 +651,6 @@ export function owesNext(item, records) {
   return !agents.some((r) => !r.done && !beside(r)) && started(item.lane, agents);
 }
 
-// docs/adr/2026-11-05-1809-the-orchestrator-stops-the-boards-own-runs.md
-// The words for what the orchestrator did to a card's run (build, land), as its status line and thread line read:
-// "land stopped by orchestrator".
-export const orchestratorDid = (run, act) => `${run} ${act} by orchestrator`;
-export const stoppedWords = (run) => orchestratorDid(run, 'stopped');
 // The worktree path the newest builder record keeping one names (board/worktree.mjs makeWorktree), or null. The board
 // server drops it once land has removed the folder.
 export function worktreeOf(records = {}) {
@@ -705,7 +701,8 @@ function builderOf(agents, stored, lines = [], now, { alive = null, loggedOut = 
   // A helper runs on Claude, and the card's own run names its kind while one runs.
   const own = running.filter((a) => a.kind !== HELPER).at(-1);
   const kind = running.some((a) => a.kind === BUILDER_KIND.install) ? BUILDER_KIND.install : own ? providerOf(own.kind) : 'claude';
-  const stop = planner ? null : running.find((a) => a.stopped && String(a.stopped.at) >= String(a.started))?.stopped;
+  const stop = planner ? null : running.map(stopOf).find(Boolean);
+  const stopped = stop ? stoppedWords(stop.run, stop.by) : null;
   const quiet = line?.ts || since;
   const restarted = planner ? [] : lines.filter((m) => m.line === 'resumed' || m.kind === BUILDER_ASK.answer).map((m) => String(m.ts));
   const silentSince = stop ? stop.at : lastActivity(running, [...restarted, quiet].sort().pop(), reads);
@@ -719,9 +716,9 @@ function builderOf(agents, stored, lines = [], now, { alive = null, loggedOut = 
   const gone = planner && running.every((a) => processGone(a, reads));
   const waits = held || (planner ? running.every((a) => a.unlaunched) : Boolean(openAsk(lines)));
   const stale = live === false || gone || (!waits && tooQuiet(silentSince, now, reads));
-  // The builder line's words (a Said), before its age: a stop's words, else stopped (a gone process) then the progress line, or starting until the first one.
-  const words = loggedOut ? LOGGED_OUT_WORDS : stop ? stoppedWords(stop.run) : live === false ? (progress ? saying(progress, (at) => `stopped · ${at}`) : 'stopped') : progress || 'starting';
-  return { progress, words, ...(loggedOut ? { loggedOut } : {}), phase: stepOf(line?.phase) || null, at: land?.at ?? quiet, ...(land ? { word: land.word } : {}), ...(land?.failed ? { failed: true } : {}), kind, planner, silentSince, stale, alive: live, held, stopped: stop ? stoppedWords(stop.run) : null, ...(gone ? { gone } : {}),
+  // The builder line's words (a Said) before its age: a stop's, else stopped (a gone process) and the progress line, or starting.
+  const words = loggedOut ? LOGGED_OUT_WORDS : stopped ?? (live === false ? (progress ? saying(progress, (at) => `stopped · ${at}`) : 'stopped') : progress || 'starting');
+  return { progress, words, ...(loggedOut ? { loggedOut } : {}), phase: stepOf(line?.phase) || null, at: land?.at ?? quiet, ...(land ? { word: land.word } : {}), ...(land?.failed ? { failed: true } : {}), kind, planner, silentSince, stale, alive: live, held, stopped, ...(stop?.by && { stoppedBy: stop.by }), ...(gone ? { gone } : {}),
     ...(pause ? { pause: { cause: pause.cause, words: pause.words, paused: Boolean(pause.paused) } } : {}) };
 }
 
@@ -1120,7 +1117,7 @@ export function buildBoard(snapshot) {
     // Review (laneOf, workItem), and an owner's message on a Done card from Done; a card the orchestrator stalled waits on the owner alone.
     const startFailed = starts.failed.get(it.key);
     const hands = { startDue: starts.due.has(it.key), workingSince: pickupSince.get(it.key) };
-    const waits = !it.stalled && (['progress', 'todo'].includes(it.lane) || it.waitsOn === 'checking' || (it.lane === 'done' && (it.waitFacts.ownerWord || it.waitFacts.slack.length || it.waitFacts.answers.length || it.waitFacts.prComments.length)) || (it.lane === 'review' && (startFailed || it.stale || it.landLine || it.waitFacts.unblockedAt || it.waitFacts.ownerWord || it.waitFacts.slack.length || it.waitFacts.answers.length || it.waitFacts.prComments.length || it.waitFacts.scriptAt || it.waitFacts.runs.length || it.visualRequests.length || it.briefs.some((b) => !b.brief)))) ? orchestratorWaitsOf(it, it.waitFacts, { answeredAt, questioned, startFailed, hands })
+    const waits = !it.stalled && (['progress', 'todo'].includes(it.lane) || it.waitsOn === 'checking' || (it.lane === 'done' && (it.waitFacts.ownerWord || it.waitFacts.slack.length || it.waitFacts.answers.length || it.waitFacts.prComments.length)) || (it.lane === 'review' && (startFailed || it.stale || it.landLine || it.waitFacts.unblockedAt || it.waitFacts.ownerWord || it.waitFacts.slack.length || it.waitFacts.answers.length || it.waitFacts.prComments.length || it.waitFacts.scriptAt || it.waitFacts.runs.length || it.waitFacts.ownerStop || it.visualRequests.length || it.briefs.some((b) => !b.brief)))) ? orchestratorWaitsOf(it, it.waitFacts, { answeredAt, questioned, startFailed, hands })
       // A closed, split or folded card owes no brief: a Done card holds none, whatever its record still carries.
       : [];
     // The card shows its first wait; the waits list (orchestratorWaits) names every one. A PR comment's wait is never the
@@ -1713,12 +1710,15 @@ function orchestratorWaitsOf(it, facts, { answeredAt, questioned, startFailed, h
   // task still applies; past Todo, a stopped or silent build restarts and a handed-back card is acted on; in Todo, a
   // pick-up time ran out on a card neither staged nor ready (docs/adr/2026-12-10-0201-a-pick-up-time-ending-on-a-todo-task-opens-a-wait.md).
   const idle = Boolean(it.builder?.stale && !it.builder.alive);
+  // The owner stopped its build, theirs to restart.
+  const halted = facts.ownerStop?.build;
   // Its unfinished land's wait, which says more than its stopped builder's.
-  const landing = landWait(it, { idle: idle && !facts.ask, stall: STALL_NEXT });
-  const unblocked = facts.unblockedAt && !facts.writes.some((t) => t > facts.unblockedAt) && (facts.unblockCheck
+  const landing = halted ? null : landWait(it, { idle: idle && !facts.ask, stall: STALL_NEXT });
+  const unblocked = !halted && facts.unblockedAt && !facts.writes.some((t) => t > facts.unblockedAt) && (facts.unblockCheck
     ? { kind: 'unblocked', since: facts.unblockedAt, next: `${facts.unblockCheck} closed without landing, which this task waited on: check it still applies, then carry on, change its notes or blockers, or close it; a thread line ends the wait` }
     : (it.lane === 'todo' ? facts.unblockTimed && !STAGED_PHASES.includes(it.storedPhase) : !landing && (!it.builder || idle)) && { kind: 'unblocked', since: facts.unblockedAt, next: idle ? UNBLOCKED_RESTART(it.key) : `Its ${facts.unblockTimed ? 'pick-up time' : 'block'} ended: act on what it waited for, or set its Next; a thread line ends the wait` });
   const waits = [
+    ownerStopWait(facts.ownerStop, facts.wroteAt),
     facts.ask && { kind: 'ask', since: facts.ask.at, next: askNext(it.key, facts.ask) },
     it.staging && { kind: 'staging', since: it.stagedAt, ...STAGING_STEP },
     // Open until a later try starts it (launch-holds.mjs buildStarts).
@@ -1752,9 +1752,9 @@ function orchestratorWaitsOf(it, facts, { answeredAt, questioned, startFailed, h
       // A block's end the orchestrator acts on: the block-ended step (cards.mjs blockEnded) moved nothing itself.
       unblocked,
       // A gone builder waiting on its own ask is the ask's wait, and one whose block ended the unblocked wait's. A block holds a build, not a planner.
-      it.builder?.stale && !(it.blocked && !it.builder.planner) && !(idle && (facts.ask || unblocked || landing)) && staleOf(it),
+      !halted && it.builder?.stale && !(it.blocked && !it.builder.planner) && !(idle && (facts.ask || unblocked || landing)) && staleOf(it),
       it.waitsOn === 'checking' && (facts.unverified ? { kind: 'calls', since: facts.checkingAt, ...callsStep(it.key, facts.next) }
-        : !landing && { kind: 'checking', since: facts.checkingAt, next: facts.next || 'Land the checked build' }),
+        : !halted && !landing && { kind: 'checking', since: facts.checkingAt, next: facts.next || 'Land the checked build' }),
       landing,
       it.grilling && facts.grillAt && !running('grill') && !briefed('grill') && { kind: 'grill', since: facts.grillAt, next: 'Start the grill asked for' },
       it.prototyping && facts.prototypeAt && !running('prototype') && !briefed('prototype') && { kind: 'prototype', since: facts.prototypeAt, next: 'Draw the prototype asked for' },
@@ -1763,7 +1763,7 @@ function orchestratorWaitsOf(it, facts, { answeredAt, questioned, startFailed, h
       unasked && { kind: 'unasked', since: unasked.at, next: kindNow(unasked.kind) === READER
         ? "Its reader ended without its report: read its log, then brief the reader again, or move the task's phase"
         : `Its ${unasked.kind} planner ended without its question: read its log, then post the question, start the planner again, or move the task's phase` },
-      it.refusal && facts.refusedAt && { kind: 'refused', since: facts.refusedAt, next: `${it.refusal}: fix what refused the build and start it, or say on the task why it waits` },
+      !halted && it.refusal && facts.refusedAt && { kind: 'refused', since: facts.refusedAt, next: `${it.refusal}: fix what refused the build and start it, or say on the task why it waits` },
       it.next === NO_NEXT && lastBuild && { kind: 'unowned', since: lastBuild, next: UNOWNED_NEXT(it) },
       unplanned(it, questioned) && { kind: 'unplanned', since: facts.settledAt, next: UNPLANNED_NEXT(it) },
     ]),

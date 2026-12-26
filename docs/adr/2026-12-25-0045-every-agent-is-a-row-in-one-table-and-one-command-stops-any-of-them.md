@@ -35,3 +35,5 @@ What follows a stop is the kind's:
 - The subagents an agent starts inside its own session get no row. The board doesn't launch them, and they end with the session.
 
 This amends [planners and implementers are two kinds of agent](2026-11-03-1551-planners-and-implementers-are-two-kinds-of-agent.md), whose two kinds are now a field of each row, and [the orchestrator stops the board's own runs](2026-11-05-1809-the-orchestrator-stops-the-boards-own-runs.md), which refused a planner.
+
+Amended by [the owner stops any running agent, and it stays stopped](2026-12-26-0500-the-owner-stops-any-running-agent-and-it-stays-stopped.md): the same stop answers the owner's tap on a running agent's row, names the owner, and gives no request back.

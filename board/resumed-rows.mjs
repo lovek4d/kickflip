@@ -1,10 +1,12 @@
 // [A resumed run opens a new row when other lines came between](../docs/adr/2026-12-16-2330-a-resumed-run-opens-a-new-row-when-other-lines-came-between.md)
 // How thread.mjs threadOf gives a card's lines their runs, says which runs still go, and splits a run's lines into rows
 // at its resumes.
-import { builds, plans, REVIEWER } from './agent-kinds.mjs';
+import { builds, HELPER, plans, REVIEWER, rowOf } from './agent-kinds.mjs';
 import { agentName } from './agent-names.mjs';
+import { boardLaunched, neverRan } from './card-agents.mjs';
 import { newestBuild } from './land-records.mjs';
 import { tryWords } from './land-state.mjs';
+import { stopOf } from './stop-words.mjs';
 import { LANDER, PAUSE_CLEARS } from './thread-words.mjs';
 
 // The agent a status line belongs to, and its run: the line's own run id (the started time of the agent record it was
@@ -31,13 +33,36 @@ export function sectionOf(agentList, a) {
 
 // [The board says whether a run's row is still running](../docs/adr/2026-12-22-0700-the-board-says-whether-a-runs-row-is-still-running.md)
 // Marks each line of a run running or not: a run goes while a record of it is open, and the run of the card's newest
-// build while the card's land is under way (land-records.mjs landUnderWay).
-/** @param {any[]} msgs @param {any[]} agentList @param {boolean} landUnderWay */
-export function markRunning(msgs, agentList, landUnderWay) {
-  const build = landUnderWay && newestBuild(agentList);
-  const going = new Set([...agentList.filter((a) => a.started && !a.done), ...(build ? [build] : [])].map((a) => sectionOf(agentList, a)));
-  for (const m of msgs) if (m.run) m.running = going.has(m.run);
+// build while the card's land is under way (land-records.mjs landUnderWay). A stopped build's record stays open, and its
+// run reads stopped. A line of a run the board can stop carries what its stop ends (stopsOf). records: the card's run
+// records by agent name; landing: its newest status line is a land's, as runs.mjs isLanding reads it.
+/** @param {any[]} msgs @param {any[]} agentList @param {{records: Record<string, any>, landUnderWay: boolean, landing: boolean}} card */
+export function markRunning(msgs, agentList, { records, landUnderWay, landing }) {
+  const open = agentList.filter((a) => a.started && !a.done);
+  const stopped = new Set(open.filter(stopOf).map((a) => sectionOf(agentList, a)));
+  const going = new Map(open.filter((a) => !stopOf(a)).map((a) => [sectionOf(agentList, a), stopsOf(a, records[a.name], landing)]));
+  const build = landUnderWay ? newestBuild(agentList) : null;
+  const row = build && sectionOf(agentList, build);
+  if (build && !going.has(row)) going.set(row, { what: build.rerun ? 'build' : 'land', id: build.started });
+  for (const m of msgs) {
+    if (!m.run) continue;
+    m.running = going.has(m.run);
+    if (going.get(m.run)) m.stops = going.get(m.run);
+    if (!m.running && stopped.has(m.run)) m.stopped = true;
+  }
   return msgs;
+}
+// [The owner stops any running agent, and it stays stopped](../docs/adr/2026-12-26-0500-the-owner-stops-any-running-agent-and-it-stays-stopped.md)
+// What the owner's stop on the row of running agent a ends, or null for one the board didn't launch: id, its record's
+// start, which stop.mjs stopAgent finds it by; what, by which the page says what is lost (public/ui-enums.js stopAsk);
+// and name, for one that isn't the card's build.
+function stopsOf(a, record, landing) {
+  if (!boardLaunched(record)) return null;
+  const id = a.started;
+  if (a.skill) return { what: 'skill', id, name: `/${a.skill}` };
+  if (a.kind === HELPER) return { what: 'helper', id, name: `helper ${a.name}` };
+  if (plans(a)) return { what: 'planner', id, name: rowOf(a).name };
+  return { what: landing || a.label === LANDER ? 'land' : neverRan(record) ? 'start' : a.label === 'Builder' ? 'build' : 'run', id };
 }
 
 // [A land and its retests are resume points of the build's run](../docs/adr/2026-12-22-0510-a-land-and-its-retests-are-resume-points-of-the-builds-run.md)

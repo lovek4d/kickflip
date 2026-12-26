@@ -137,6 +137,7 @@ export const EVENT_KINDS = {
   'recommend-send': { wakes: false },
   // [Each repo's test time limit adjusts itself](../docs/adr/2026-12-22-0700-each-repos-test-time-limit-adjusts-itself.md)
   'tests-stop': { wakes: false },
+  'agent-stop': { wakes: false },
   'reader-stop': { wakes: false },
   'card-ready': { wakes: false },
   'reviewers-added': { wakes: false },

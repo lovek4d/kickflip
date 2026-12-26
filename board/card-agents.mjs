@@ -1,7 +1,17 @@
 // A card's agents as the board draws them, from its run records.
-import { HELPER, REVIEWER } from './agent-kinds.mjs';
+import { builds, HELPER, REVIEWER } from './agent-kinds.mjs';
 import { neverLaunched } from './briefs-due.mjs';
 import { providerOf } from '../shared/run-log.mjs';
+
+// A record's session belongs to the agent now starting on it when a launch wrote it since the record last started or
+// closed, or onto a record no run has started, as a lander's first launch is.
+export const launchedSession = (record) => Boolean(record?.session) && record.session.at > (record.done ?? record.started ?? '');
+const dispatched = (record) => record.dispatched === 'hub';
+// Whether the board launched record's agent, or is to.
+export const boardLaunched = (record) => Boolean(record.session?.pid) || dispatched(record);
+// Whether record is a build the board opened whose builder never ran. A rebase or fix run's is not: its task stays In
+// Review, its record stopped (start-turn.mjs markStopped).
+export const neverRan = (record) => dispatched(record) && builds(record) && record.label === 'Builder' && !launchedSession(record);
 
 // An item's agents, oldest first, from its records by agent name. A past run's record (past-run.mjs, named
 // past-<ms>) is no agent of the card; withPast asks for it too, to read what that run settled: the thread, which folds

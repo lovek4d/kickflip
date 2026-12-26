@@ -12,6 +12,7 @@ import { isBuild, waitsToLand } from './land-records.mjs';
 import { dropLand, endTimes, endTry, endWait, moveLand, readLand, startTry, startWait, WAITING } from './land-state.mjs';
 import { resumeOf } from './resumed-rows.mjs';
 import { builderFiles, landingLine, readRecord } from './runs.mjs';
+import { landStopped } from './stop-words.mjs';
 import { unpushedOf } from './unpushed.mjs';
 
 // change, which moves or drops the land of the item it is given, on the card at key. A change that leaves the land as it
@@ -158,7 +159,7 @@ export async function settleLand(site, key, reason = 'its land stopped before it
     const check = land?.check && { check: land.check };
     if (to === land?.state && !refused) return;
     if (to === 'verified' && refused) moveLand(item, to, { refused });
-    else if (to === 'failed') moveLand(item, to, { reason: 'its run was stopped' });
+    else if (to === 'failed') moveLand(item, to, landStopped(build.stopped.by, 'its run was stopped'));
     else if (to === 'fixing') moveLand(item, to, { from: build.rerun?.from ?? 'land', reason, ...(build.rerun?.from === 'check' ? check : {}) });
     else if (to === 'checking') moveLand(item, to, check);
     else if (to === 'unpushed') moveLand(item, to, { base: unpushed.base, error: unpushed.error ?? 'its land stopped before the push' });

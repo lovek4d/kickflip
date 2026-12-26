@@ -27,6 +27,8 @@ export function memoryFile(repo, { home = os.homedir(), real = mainCheckout } = 
 // A card in progress as the brief says it: its land's line, handed back (with calls to verify, or checked), else its
 // builder's line.
 function progressOf(c) {
+  // Its card words the owner's stop to them, as "You stopped the build".
+  if (c.land?.stopped_by || c.builder?.stoppedBy) return `the owner stopped its ${c.land?.stopped_by ? 'land' : 'build'}`;
   if (c.landLine) return spoken(c.landLine.words);
   if (c.waitsOn === 'checking') return c.waits?.[0]?.kind === 'calls' ? 'handed back with judgment calls to verify' : `handed back, checked: ${c.next || 'land it'}`;
   if (!c.builder) return spoken(c.next || `waits on ${c.waitsOn}`);

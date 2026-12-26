@@ -281,13 +281,12 @@ test('a run posts its report under its name, and one that ends with no report an
   assert.deepEqual(thread().filter((m) => m.line === 'skill-unanswered').map((m) => m.text), [FAILED('teach'), FAILED('triage')]);
 });
 
-test("the owner's Stop ends a running skill or reader alone, says so in their words, and gives back only what the orchestrator briefed", async (t) => {
+test("the owner's stop ends a running skill or reader alone, says so in their words, and leaves nothing owed, from an old page's reader-stop too", async (t) => {
   const run = await owed('teach');
   write(audit('data', 'agents', 'A1@reader-1.json'), { kind: 'reader', beside: true, label: 'Builder', model: 'opus', dispatched: 'hub', started: at(1), brief: { kind: 'reader', at: at(0), brief: { heading: 'h', text: 't', at: at(0) } } });
   const { base } = await startBoard(t, { site: audit(), port: 0, launch: async (args) => ({ pid: process.pid, sessionId: 's1', log: args.log }) });
-  const stop = (id) => fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'reader-stop', key: 'audit/A1', id }) });
-  assert.equal(ownerKind('reader-stop', {}), true);
-  assert.equal(EVENT_KINDS['reader-stop'].wakes, false);
+  const stop = (id, kind = 'agent-stop') => fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind, key: 'audit/A1', id }) });
+  for (const kind of ['agent-stop', 'reader-stop']) assert.deepEqual([ownerKind(kind, {}), EVENT_KINDS[kind].wakes], [true, false]);
   const first = await stop(record(run.agent).started);
   assert.equal(first.status, 200, await first.clone().text());
   assert.ok(record(run.agent).stopped);
@@ -297,9 +296,9 @@ test("the owner's Stop ends a running skill or reader alone, says so in their wo
   const again = await stop(record(run.agent).started);
   assert.deepEqual([again.status, /has just ended/.test((await again.json()).error)], [400, true]);
 
-  assert.equal((await stop(at(1))).status, 200);
+  assert.equal((await stop(at(1), 'reader-stop')).status, 200);
   assert.equal(thread().at(-1).text, 'You stopped the reader');
-  assert.deepEqual(a1().briefs.map((b) => [b.kind, Boolean(b.brief), b.stopped]), [['reader', false, true]], "its brief is the orchestrator's again");
+  assert.equal(a1().briefs, undefined, 'its brief is owed by nobody');
   fs.rmSync(audit('data', 'agents', 'A1@reader-1.json'));
 });
 
@@ -327,7 +326,7 @@ test("agent stop stops the running skill and leaves a session's build beside it"
 });
 
 test('the task and its thread read "Skill running · /name" while it runs, beside a build and a reader, and its end waits on the orchestrator', () => {
-  const agents = { main: { kind: 'claude', model: 'opus', started: at(4) }, 'reader-0': { kind: READER, model: 'opus', beside: true, started: at(18) }, 'reader-1': { kind: READER, model: 'opus', beside: true, started: at(20), brief: { skill: 'grill-me' } } };
+  const agents = { main: { kind: 'claude', model: 'opus', started: at(4) }, 'reader-0': { kind: READER, model: 'opus', beside: true, dispatched: 'hub', started: at(18) }, 'reader-1': { kind: READER, model: 'opus', beside: true, dispatched: 'hub', started: at(20), brief: { skill: 'grill-me' } } };
   const events = [{ id: 'e1', ts: at(19), kind: 'skill-run', data: { key: 'w/A1', skill: 'grill-me', text: 'the flow', sendId: 's1' } }];
   const built = (records, item = {}) => buildBoard({ fromWaves: false, events, owner: {}, prs: {}, now: Date.parse(at(30)),
     files: [{ slug: 'w', agents: { A1: records }, itemFile: { internal: true, items: [{ id: 'A1', title: 'feat: one', lane: 'progress', ...item }] } }] }).items[0];
@@ -355,17 +354,17 @@ test('the task and its thread read "Skill running · /name" while it runs, besid
   const typed = msgs.find((m) => m.eventId === 'e1');
   assert.deepEqual([typed.who, typed.text, typed.state], ['love', '/grill-me the flow', 'answered']);
   const skillRow = (records, more = {}) => ui.threadMessages(threadOf('w/A1', { agents: { 'reader-1': records['reader-1'] ?? records }, events, ...more }));
-  assert.match(textOf(skillRow(agents)), /^You \/grill-me the flow \S+ [ap]m Skill working · \/grill-me \(10m\) · notes · Stop/);
-  assert.match(skillRow(agents), /class="link-text run-stop" data-reader-stop="[^"]+" data-skill="grill-me">Stop</);
+  assert.match(textOf(skillRow(agents)), /^You \/grill-me the flow \S+ [ap]m Skill working · \/grill-me \(10m\) · notes · stop/);
+  assert.match(skillRow(agents), /class="link-text run-stop" data-agent-stop="[^"]+" data-what="skill" data-name="\/grill-me">stop</);
   const reader = ui.threadMessages(threadOf('w/A1', { agents: { 'reader-0': agents['reader-0'] } }));
-  assert.match(textOf(reader), /Claude Opus reader · working \(12m\) · notes · Stop/);
+  assert.match(textOf(reader), /Claude Opus reader · working \(12m\) · notes · stop/);
   /** @type {[object, string, RegExp][]} */
   const ends = [[{ report: 'r.md' }, 'waiting', /Skill waiting · \/grill-me \(5m\) · notes · [^S]*$/], [{ no_report: true }, 'failed', /Skill failed · \/grill-me · notes/], [{ stopped: { run: '/grill-me', at: at(25) } }, 'stopped', /Skill stopped · \/grill-me · notes/]];
   for (const [more, state, words] of ends) {
     const html = skillRow(over(more));
     assert.match(textOf(html), words, state);
     assert.match(html, new RegExp(`run-row ${state}${state === 'failed' ? ' fault' : ''}`));
-    assert.doesNotMatch(html, /data-reader-stop/, 'only a running one stops');
+    assert.doesNotMatch(html, /data-agent-stop/, 'only a running one stops');
   }
   const answered = [{ ts: at(26), who: 'claude', text: 'Filed it.', actor: { role: 'orchestrator' } }];
   assert.match(textOf(skillRow(over({ report: 'r.md' }), { lines: answered })), /Skill finished · \/grill-me · notes/);

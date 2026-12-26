@@ -22,6 +22,7 @@ const OWN_WRITERS = {
   'board/build-turns.mjs': "the host's build turns",
   'board/land-marker.mjs': "the host's landing markers",
   'board/land-queue.mjs': "the host's land queue",
+  'board/start-turn.mjs': "the host's stops of starts under way",
   'board/sync.mjs': "data/sync.json, the board server's own, saved compact",
   'board/test-limits.mjs': "the hub's test limits",
   'board/worktree.mjs': "a worktree's staging folder",

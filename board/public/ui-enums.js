@@ -93,5 +93,18 @@
   // Whether the row name keeps its thing of this task or question now.
   const keeps = (name, of) => KEEPS[KEPT[name].keep](of);
 
-  Object.assign(globalThis.BoardUI ||= {}, { KEEPS, KEPT, TASK_KEPT, FILES_KEPT, keeps, JOIN_STATES, BUTTON, ACTION_KIND, ASKING, needsAction, resolvedByOf, BUILDER_KIND, PR_STATE, PHASES, isMessage, builderTalkWords, isSent });
+  // [The owner stops any running agent, and it stays stopped](../../docs/adr/2026-12-26-0500-the-owner-stops-any-running-agent-and-it-stays-stopped.md)
+  // What the owner's stop of a run asks first, saying what is lost, by what it ends (resumed-rows.mjs stopsOf).
+  const STOP_ASKS = {
+    build: () => 'Stop this build? Its work so far stays, and the task waits in In Progress.',
+    start: () => "Stop this build? Its builder hasn't started, so the task goes back to Todo.",
+    run: () => 'Stop this run? Its work so far stays, and a push already sent stays.',
+    land: () => 'Stop this merge? It ends, and a push already sent stays.',
+    helper: (name) => `Stop ${name}? Its work so far stays, and the agent that asked for it goes on without it.`,
+    skill: (name) => `Stop ${name}? It ends where it is, and posts nothing more.`,
+    planner: (name) => `Stop this ${name}? It ends where it is, and posts nothing more.`,
+  };
+  const stopAsk = (what, name) => STOP_ASKS[what](name);
+
+  Object.assign(globalThis.BoardUI ||= {}, { KEEPS, KEPT, TASK_KEPT, FILES_KEPT, keeps, JOIN_STATES, BUTTON, ACTION_KIND, ASKING, needsAction, resolvedByOf, BUILDER_KIND, PR_STATE, PHASES, isMessage, builderTalkWords, isSent, stopAsk });
 })();

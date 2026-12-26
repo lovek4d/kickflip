@@ -25,3 +25,5 @@ Superseded in part by [dead routes, commands and pages go rather than wait for a
 Amended by [one way to stop everything a run started](2026-12-24-1210-one-way-to-stop-everything-a-run-started.md): `stopRuns` is `shared/process-tree.mjs` `stopAll`, which also takes what shares the run's session.
 
 Amended by [every agent is a row in one table, and one command stops any of them](2026-12-25-0045-every-agent-is-a-row-in-one-table-and-one-command-stops-any-of-them.md): `builder stop` is `agent stop`, which stops a planner, skill or helper too.
+
+Amended by [the owner stops any running agent, and it stays stopped](2026-12-26-0500-the-owner-stops-any-running-agent-and-it-stays-stopped.md): the owner has a stop on each running agent's row, and `stoppedWords` is in `stop-words.mjs`.

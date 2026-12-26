@@ -23,12 +23,13 @@ const worked = [line(5, 'building', 'Writing the test'), line(10, 'landing', 'La
 const land = (state, more = {}) => ({ state, since: at(10), ...more });
 
 /** @param {object} item @param {any} [agents] @param {any[]} [lines] */
-const states = (item, agents = { main: finished }, lines = worked) => {
+const viewOf = (item, agents = { main: finished }, lines = worked) => {
   const card = { id: 'A1', title: 'One', created: at(0), phase: 'ready', lane: 'progress', ...item };
-  const built = buildBoard({ now: NOW, owner: {}, events: [], threads: { 'w/A1': lines }, working: {}, delivered: {},
-    files: [{ slug: 'w', agents: { A1: agents }, itemFile: { internal: true, items: [card] } }] });
-  return Array.from(ui.runsOf(built.threadViews['w/A1']), (r) => r.state);
+  return buildBoard({ now: NOW, owner: {}, events: [], threads: { 'w/A1': lines }, working: {}, delivered: {},
+    files: [{ slug: 'w', agents: { A1: agents }, itemFile: { internal: true, items: [card] } }] }).threadViews['w/A1'];
 };
+/** @param {object} item @param {any} [agents] @param {any[]} [lines] */
+const states = (item, agents, lines) => Array.from(ui.runsOf(viewOf(item, agents, lines)), (r) => r.state);
 
 test("a landed task's rows read finished", () => {
   assert.deepEqual(states({ lane: 'done', closed_at: at(20), land: land('landed', { sha: 'abc' }) }), ['finished']);
@@ -79,4 +80,61 @@ test("an older build's row reads finished while the newest build's land is under
   const old = { ...finished, started: at(1), done: at(2) };
   const first = { ts: at(1), who: 'claude', kind: 'status', phase: 'building', text: 'First go', run: at(1) };
   assert.deepEqual(states({ land: land('landing', { run: { pid: 1 } }) }, { main: finished, 'past-1': old }, [first, ...worked]), ['finished', 'running']);
+});
+
+// [The owner stops any running agent, and it stays stopped](../docs/adr/2026-12-26-0500-the-owner-stops-any-running-agent-and-it-stays-stopped.md)
+const buttons = (html) => [...html.matchAll(/<button type="button" class="link-text run-stop" data-agent-stop="([^"]+)" data-what="(\w+)"(?: data-name="([^"]+)")?>stop<\/button>/g)].map(([, id, what, name]) => [id, what, name]);
+/** @param {object} item @param {any} [agents] @param {any[]} [lines] */
+const drawn = (item, agents, lines) => ui.threadMessages(viewOf(item, agents, lines));
+
+test("each kind of agent the board launched has the owner's stop on its row while it runs, and none after", () => {
+  const session = { session: { id: 's', pid: 5, at: at(5) } };
+  const run = { kind: 'claude', model: 'opus', label: 'Builder', dispatched: 'hub', started: at(4), ...session };
+  const brief = { kind: 'reader', at: at(3), brief: { at: at(3) } };
+  /** @type {[string, any, [string, string | undefined]][]} */
+  const kinds = [
+    ['main', run, ['build', undefined]],
+    ['main', { ...run, session: undefined }, ['start', undefined]],
+    ['main', { ...run, label: 'Rebase' }, ['run', undefined]],
+    ['lander', { ...run, label: 'Lander' }, ['land', undefined]],
+    ['grill-1', { ...run, kind: 'grill' }, ['planner', 'grill']],
+    ['prototype-1', { ...run, kind: 'prototype' }, ['planner', 'prototype']],
+    ['reader-1', { ...run, kind: 'reader', beside: true, brief }, ['planner', 'reader']],
+    ['reader-2', { ...run, kind: 'reader', beside: true, brief: { ...brief, skill: 'teach' } }, ['skill', '/teach']],
+    ['tests', { ...run, kind: 'helper', label: 'tests', dispatched: undefined }, ['helper', 'helper tests']],
+  ];
+  for (const [agent, record, [what, name]] of kinds) {
+    assert.deepEqual(buttons(drawn({}, { [agent]: record }, [])), [[at(4), what, name]], `${agent} ${what}`);
+    assert.deepEqual(buttons(drawn({}, { [agent]: { ...record, done: at(9) } }, [])), [], `${agent} ended`);
+    assert.deepEqual(buttons(drawn({}, { [agent]: { ...record, dispatched: undefined, session: undefined } }, [])), [], `${agent} of a session's own`);
+  }
+});
+
+test("a land's row names its build's record, and a lander's the lander's own", () => {
+  assert.deepEqual(buttons(drawn({ land: land('landing', { run: { pid: 1 } }) })), [[at(4), 'land', undefined]]);
+  const lander = { kind: 'claude', model: 'opus', label: 'Lander', started: at(12), session: { id: 's', pid: 5, at: at(12) } };
+  assert.deepEqual(buttons(drawn({ land: land('fixing', { from: 'land', reason: 'x' }) }, { main: finished, lander })), [[at(12), 'land', undefined]]);
+});
+
+test("a build being verified keeps the stop: its quick check, its wait to test and its full tests, whatever step its row says", () => {
+  const verifying = [land('checking', { check: { at: at(9) } }), land('verified'), land('landing', { run: { pid: 1 } })];
+  for (const stored of verifying) {
+    assert.deepEqual(buttons(drawn({ land: stored })), [[at(4), 'land', undefined]], stored.state);
+    const lines = viewOf({ land: stored }).map((m) => (m.run ? { ...m, step: { state: 'verifying', words: 'verifying', since: at(10) } } : m));
+    assert.deepEqual(buttons(ui.threadMessages(lines)), [[at(4), 'land', undefined]], `${stored.state}, its row reading its step`);
+  }
+});
+
+test('a stopped build reads stopped with no stop, though its record is open, and runs again once resumed', () => {
+  const { done: _, ...open } = { ...finished, session: { id: 's', pid: 5, at: at(5) } };
+  const stopped = { ...open, stopped: { run: 'build', at: at(11), by: 'owner' } };
+  assert.deepEqual([states({}, { main: stopped }), buttons(drawn({}, { main: stopped }))], [['stopped'], []]);
+  assert.deepEqual([states({}, { main: open }), buttons(drawn({}, { main: open })).length], [['running'], 1]);
+});
+
+test('the stop asks first, saying what is lost', () => {
+  assert.equal(ui.stopAsk('build'), 'Stop this build? Its work so far stays, and the task waits in In Progress.');
+  assert.equal(ui.stopAsk('land'), 'Stop this merge? It ends, and a push already sent stays.');
+  assert.equal(ui.stopAsk('planner', 'grill'), 'Stop this grill? It ends where it is, and posts nothing more.');
+  assert.match(ui.stopAsk('helper', 'helper tests'), /^Stop helper tests\?/);
 });

@@ -107,9 +107,9 @@ test('a waiting run is one line reading waiting, counted from its end, with its 
 });
 
 test('a running run reads working, counted from its start, and every run has its notes link, with a notes log or not', () => {
-  const agents = { main: { kind: 'research', model: 'opus', started: at(4) } };
+  const agents = { main: { kind: 'research', model: 'opus', dispatched: 'hub', started: at(4) } };
   const html = ui.threadMessages(threadOf('w/A1', { agents }));
-  assert.match(textOf(rowOf(html)), /^Claude Opus research · working \(6m\) · notes · Stop · \d+:\d\d [ap]m$/);
+  assert.match(textOf(rowOf(html)), /^Claude Opus research · working \(6m\) · notes · stop · \d+:\d\d [ap]m$/);
   assert.match(rowOf(html), /class="run-notes"/);
   assert.match(rowOf(html), /it-pulse/, 'a running run pulses');
   const live = ui.threadMessages(threadOf('w/A1', { agents: { 'reviewer-1': reviewer({ done: null }) } }));

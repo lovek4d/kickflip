@@ -15,7 +15,7 @@ const iso = (min) => at(min).toISOString();
 const OFF_CARD = ['intake', 'launch', 'look','passed-over', 'summary', 'tests', 'turn', 'triage', 'slack-question'];
 const CARD = Object.keys(WAIT_KINDS).filter((kind) => !OFF_CARD.includes(kind));
 // Someone waits on the orchestrator's answer to these, so nothing on the card takes them off it.
-const ANSWERS = ['reply', 'slack', 'answer', 'staging', 'brief', 'grill', 'prototype', 'visual', 'pr-comment'];
+const ANSWERS = ['reply', 'slack', 'answer', 'staging', 'brief', 'grill', 'prototype', 'visual', 'pr-comment', 'stopped'];
 const WORK = CARD.filter((kind) => !ANSWERS.includes(kind));
 const BLOCKED = ['unplanned', 'refused', 'resuming', 'unblocked', 'unowned', 'calls', 'checking', 'land-fix'];
 const RESTARTED = ['unblocked', 'unowned', 'stale', 'calls', 'checking'];

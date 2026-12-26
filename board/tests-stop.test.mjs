@@ -21,7 +21,7 @@ const line = (more = {}) => ({ ts: '2026-12-22T07:00:00.000Z', who: 'claude', ki
 
 test("the thread's line takes the owner's Stop while the tests run, and none once they ended", () => {
   const drawn = (more) => context.BoardUI.threadMessages(threadOf('w/A1', { lines: [line(more)] }));
-  assert.match(drawn({}), /tone-orange[^]*still running: orchestrator asked[^]* · <button type="button" class="link-text" data-tests-stop>Stop<\/button>/);
+  assert.match(drawn({}), /tone-orange[^]*still running: orchestrator asked[^]* · <button type="button" class="link-text" data-tests-stop>stop<\/button>/);
   assert.doesNotMatch(drawn({ over: true }), /data-tests-stop|tone-orange/);
 });
 

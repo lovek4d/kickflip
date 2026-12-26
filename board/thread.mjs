@@ -276,8 +276,7 @@ const isStatusLine = (m) => Boolean(m.request) || [MOVE, HUB, 'status', 'ask-lin
 // The lines of an agent whose launch failed (runs.mjs abandonPlanner).
 const START_FAILED = ['planner-failed', 'helper-failed'];
 const isReader = (a) => kindNow(a.kind) === READER;
-// reader: the run takes the owner's Stop on its row while it runs (ui-threads.js runRow).
-const voiceOf = (a) => (a.kind === REVIEWER ? { reviewer: a.target } : plans(a) ? { planner: true, ...(isReader(a) && { reader: true }), ...(a.skill && { skill: a.skill }) } : {});
+const voiceOf = (a) => (a.kind === REVIEWER ? { reviewer: a.target } : plans(a) ? { planner: true, ...(a.skill && { skill: a.skill }) } : {});
 // A thread drawn from its parts, which threadsOf alone gathers, and thread-cache.mjs keys: Claude's and GitHub's lines,
 // the owner's messages, taps and answers, oldest first.
 // Each owner message has a state: replied (Claude replied to its event), answered (a Claude line, or the reply to
@@ -329,7 +328,7 @@ export function threadOf(key, { lines = [], events = [], owner = {}, delivered =
       ...(a.started ? [{ ts: a.started, who: 'claude', kind: 'agent', text: `${agentName(a)} started`, agent: agentName(a), run: sectionOf(agentList, a), finished: false, eta: a.done ? null : a.eta, ...ranAt(a), ...voiceOf(a), ...(a.briefedAt && { briefedAt: a.briefedAt, ...(a.unlaunched && { brief: 'briefed' }) }),...(subagents[a.started] && { subagents: subagents[a.started] }),
         // A lander's start on the build's run resumes it.
         ...(sectionOf(agentList, a) !== a.started && { resume: resumeOf({ from: 'lander', notes_from: null }) }) }] : []),
-      ...(a.done ? [{ ts: a.done, who: 'claude', kind: 'agent', text: `${agentName(a)} finished`, agent: agentName(a), run: sectionOf(agentList, a), finished: true, waiting: runWaits(a, agentList, lines, replies, closed), eta: null, ...ranAt(a), ...voiceOf(a), ...(isReader(a) && { ...(a.stopped && { stopped: true }), ...(a.no_report && { failed: true }) }) }] : []),
+      ...(a.done ? [{ ts: a.done, who: 'claude', kind: 'agent', text: `${agentName(a)} finished`, agent: agentName(a), run: sectionOf(agentList, a), finished: true, waiting: runWaits(a, agentList, lines, replies, closed), eta: null, ...ranAt(a), ...voiceOf(a), ...(a.stopped && { stopped: true }), ...(isReader(a) && a.no_report && { failed: true }) }] : []),
       // docs/adr/2026-11-16-0830-a-builder-hands-back-with-a-summary-message.md: a finished build's summary, the
       // Builder's message at its finish, directly above its judgment calls.
       ...(a.done && a.summary ? [{ ts: a.done, who: 'builder', kind: 'builder-summary', text: a.summary, run: sectionOf(agentList, a) }] : []),
@@ -390,7 +389,7 @@ export function threadOf(key, { lines = [], events = [], owner = {}, delivered =
         picked: record.read }));
     }
   }
-  return foldSubmits(sectionRuns(markRunning(msgs, agentList, landUnderWay), replies));
+  return foldSubmits(sectionRuns(markRunning(msgs, agentList, { records: agents, landUnderWay, landing: lines.findLast((m) => m.kind === 'status')?.phase === 'landing' }), replies));
 }
 // docs/adr/2026-11-04-2130-a-button-tap-is-a-status-line-or-a-message-footer.md
 // One submit of several answers is one write, so its owner-answer events share a ts: they fold into one message at the

@@ -296,19 +296,18 @@ const checkThreadKey = async (site, key) => (String(key).startsWith('ask:') ? ch
  * @param {string} key
  * @param {string} kind
  * @param {Object} [inputs] the kind's inputs (hub-lines.mjs HUB_LINES)
- * @param {{link?: string, questions?: string[], pid?: number, wait?: {for: string, retry?: boolean}, run?: string, resume?: {from: string, notes_from: number}, anyway?: string[]} & Pick<import('./stored.d.ts').ThreadLine, 'rereview' | 'hold'>} [line]
+ * @param {{link?: string, questions?: string[], pid?: number, wait?: {for: string, retry?: boolean}, run?: string, resume?: {from: string, notes_from: number}, anyway?: string[]} & Pick<import('./stored.d.ts').ThreadLine, 'rereview' | 'hold' | 'stopped_by'>} [line]
  * anyway: the open PRs' heads a merge refusal offers Merge anyway for (merge-card.mjs).
  */
-export async function appendStatus(site, key, kind, inputs = {}, { link, questions, pid, wait, run, resume, anyway, rereview, hold } = {}) {
+export async function appendStatus(site, key, kind, inputs = {}, { link, questions, pid, wait, run, resume, anyway, rereview, hold, stopped_by } = {}) {
   needSite(site);
   await checkThreadKey(site, key);
-  // run: the started time of the agent record the line belongs to, which folds it into that run's row.
-  // resume: on a run's resume line, {from, notes_from}, why it resumed and its notes' length then
-  // (resumed-rows.mjs sectionRuns).
+  // run: its agent record's started, whose row it folds into.
+  // resume: {from, notes_from}, why a run resumed and its notes' length then (resumed-rows.mjs sectionRuns).
   // refs: the PRs, issues and tickets the line names, which its text holds as {refN} (hub-lines.mjs hubLine).
   const { text, refs } = hubLine(kind, inputs);
   const ticket = isRef(inputs.ticket) ? longForm(inputs.ticket) : inputs.ticket;
-  const line = { ts: new Date().toISOString(), who: 'claude', kind: HUB, line: kind, ...(run ? { run } : {}), ...(resume ? { resume } : {}), text, ...keptInputs(kind, inputs), ...(refs.length ? { refs } : {}), ...keptDetail(kind, inputs), ...(link ? { link } : {}), ...(inputs.url ? { ticket: { id: ticket, url: inputs.url } } : {}), ...(questions ? { questions } : {}), ...(pid ? { pid } : {}), ...(anyway ? { anyway } : {}), ...(rereview ? { rereview } : {}), ...(hold ? { hold } : {}), ...(wait ? { waitFor: wait.for, ...(wait.retry ? { retry: true } : {}) } : {}) };
+  const line = { ts: new Date().toISOString(), who: 'claude', kind: HUB, line: kind, ...(run ? { run } : {}), ...(resume ? { resume } : {}), text, ...keptInputs(kind, inputs), ...(refs.length ? { refs } : {}), ...keptDetail(kind, inputs), ...(link ? { link } : {}), ...(inputs.url ? { ticket: { id: ticket, url: inputs.url } } : {}), ...(questions ? { questions } : {}), ...(pid ? { pid } : {}), ...(anyway ? { anyway } : {}), ...(rereview ? { rereview } : {}), ...(hold ? { hold } : {}), ...(stopped_by ? { stopped_by } : {}), ...(wait ? { waitFor: wait.for, ...(wait.retry ? { retry: true } : {}) } : {}) };
   await appendThreadLine(site, key, line);
   return { line };
 }
