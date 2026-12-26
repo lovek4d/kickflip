@@ -7,7 +7,7 @@
 //
 // ~/.claude/kickflip/suite-state.json is {night, last, tonight?}. last is the last finished night's, {at, runs:
 // [{route, ok, href?, error?, chromeLost?}]}, chromeLost being nodeTests'. tonight is there while night is unfinished,
-// {at, runs: {<repo and ref>: {route, starts?, base?, sha?, ok?, text?, error?, href?, chromeLost?}}}, each result saved as it comes, so a hub that restarts takes up
+// {at, runs: {<repo and ref>: {route, starts?, base?, sha?, ok?, text?, error?, href?, chromeLost?}}}, each result saved as its tests end, so a hub that restarts takes up
 // the repos and refs with none. What a board is told is looked for in its events first, so none is told or filed twice.
 import { appendEvent, listBoards, readState, saveJSON, suiteStateFile } from './boards.mjs';
 import { boardRepo, mainRefOf } from './board-repo.mjs';
@@ -47,12 +47,9 @@ function failureText(base, sha, tests) {
 
 const unfinishedText = ({ base, sha, starts }) => `Nightly full suite failed on ${base} at ${sha}: it started ${starts} times tonight with no result.\n\nEach run was cut off by the hub stopping, so the suite may be what stops it.`;
 
-// signal, as the hub stops, takes the run out of the line or ends its tests; starting is called once it holds the turn.
-const nightlyRun = (dir, board, { signal, starting }) => testTurn('the nightly suite', () => {
-  starting();
-  return withinLimit(dir, { site: board.dir, name: 'Nightly full suite', suite: 'nightly' },
-    (watch) => repoRun({ site: board.dir, say: () => {} })(dir, { env: { KICKFLIP_UPGRADE_TEST: '1' }, watch }), (tests) => tests.ok, signal);
-}, { say: () => {}, site: board.dir, check: true, signal });
+// signal, as the hub stops, ends the tests, and the run throws its reason.
+const nightlyRun = (dir, board, { signal }) => withinLimit(dir, { site: board.dir, name: 'Nightly full suite', suite: 'nightly' },
+  (watch) => repoRun({ site: board.dir, say: () => {} })(dir, { env: { KICKFLIP_UPGRADE_TEST: '1' }, watch }), (tests) => tests.ok, signal);
 
 const cardHref = (route, eventId) => `/${route}/#selectedCard=${encodeURIComponent(`ask:${eventId}`)}`;
 
@@ -84,13 +81,15 @@ export function suiteRunner(log) {
   };
 }
 
-// Runs what is left of the night's suite when it is due and Nightly full suite is on. runTests(dir, board, {signal,
-// starting}) is the board's repo's whole run (board/test-runs.mjs repoRun with no base: its test script handed nothing,
-// else every node test file), under its repo's nightly time limit (board/test-watch.mjs withinLimit), in its turn in the
-// host's one line, behind the lands (board/test-runs.mjs testTurn), with KICKFLIP_UPGRADE_TEST=1 for kickflip's upgrade
-// test (bin/upgrade.test.mjs); eases({signal}) waits out a busy host. signal aborts as the hub stops: the run then
-// throws its reason, recording nothing more. A board whose files can't be read or written leaves the night unfinished,
-// and the call throws once the others have run.
+// Runs what is left of the night's suite when it is due and Nightly full suite is on. Each repo's run takes a turn in the
+// host's one line, behind the lands (board/test-runs.mjs testTurn), and counts its start and saves its result while it
+// holds it, so a hub restart, which waits for the turn, can't come between the tests ending and the save.
+// runTests(dir, board, {signal}) is the board's repo's whole run (board/test-runs.mjs repoRun with no base: its test
+// script handed nothing, else every node test file), under its repo's nightly time limit (board/test-watch.mjs
+// withinLimit), with KICKFLIP_UPGRADE_TEST=1 for kickflip's upgrade test (bin/upgrade.test.mjs); eases({signal}) waits
+// out a busy host. signal aborts as the hub stops: a wait or a run it cuts off throws its reason, and so does the call,
+// telling no board more. A board whose files can't be read or written leaves the night unfinished, and the call throws
+// once the others have run.
 // → {night, runs}, or null when nothing was due
 /** @param {{now?: Date, settings: any, manifest: any, runTests?: any, eases?: any, signal?: AbortSignal}} opts */
 export async function runNightlySuite({ now = new Date(), settings, manifest, runTests = nightlyRun, signal = new AbortController().signal, eases = () => untilHostEases({ say: () => {}, signal }) }) {
@@ -127,13 +126,17 @@ export async function runNightlySuite({ now = new Date(), settings, manifest, ru
           else {
             await eases({ signal });
             const base = source.branch || 'main';
-            const { sha, tests } = await onCheckout(source.repo, ref, 'for the nightly suite', async (dir) => {
+            // [A nightly run's result is saved before it gives its turn back](../docs/adr/2026-12-26-1207-a-nightly-runs-result-is-saved-before-it-gives-its-turn-back.md)
+            await onCheckout(source.repo, ref, 'for the nightly suite', async (dir) => {
               const sha = (await gitAsync(dir, 'rev-parse', '--short', 'HEAD')).out;
-              const starting = () => { Object.assign(run, { base, sha, starts: (run.starts || 0) + 1 }); save(); };
-              return { sha, tests: await runTests(dir, board, { signal, starting }) };
+              await testTurn('the nightly suite', async () => {
+                Object.assign(run, { base, sha, starts: (run.starts || 0) + 1 });
+                save();
+                const tests = await runTests(dir, board, { signal });
+                Object.assign(run, { ok: tests.ok }, tests.chromeLost?.length ? { chromeLost: tests.chromeLost } : {}, tests.ok ? {} : { text: failureText(base, sha, tests) });
+                save();
+              }, { say: () => {}, site: board.dir, check: true, signal });
             });
-            signal.throwIfAborted();
-            Object.assign(run, { sha, ok: tests.ok }, tests.chromeLost?.length ? { chromeLost: tests.chromeLost } : {}, tests.ok ? {} : { text: failureText(base, sha, tests) });
           }
         } catch (e) {
           if (signal.aborted || isFailedRead(e)) throw e;
@@ -141,6 +144,7 @@ export async function runNightlySuite({ now = new Date(), settings, manifest, ru
         }
         save();
       }
+      signal.throwIfAborted();
       await tell(board, run, night);
       save();
     } catch (e) {

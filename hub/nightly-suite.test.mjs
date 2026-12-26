@@ -165,16 +165,16 @@ function fresh(...names) {
 }
 const which = (dir) => fs.readFileSync(path.join(dir, 'which.txt'), 'utf8');
 const state = () => JSON.parse(fs.readFileSync(suiteStateFile(), 'utf8'));
-// runTests as the hub's: it says it started, then answers for the board, or for one in `stops` the hub stops under it.
-function runner(answers = {}, { stops = [], waiting = false } = {}) {
+// runTests as the hub's: it answers for the board. For one in `stops` the hub stops under it, which cuts its run off;
+// for one in `ends` the hub stops the moment its tests end.
+function runner(answers = {}, { stops = [], ends = [] } = {}) {
   const ran = [];
   const hub = new AbortController();
-  const runTests = async (dir, _board, { starting }) => {
+  const runTests = async (dir) => {
     const name = which(dir);
-    if (stops.includes(name) && waiting) { hub.abort(); hub.signal.throwIfAborted(); }
-    starting();
     ran.push(name);
-    if (stops.includes(name)) { hub.abort(); return failing; }
+    if (stops.includes(name)) { hub.abort(); hub.signal.throwIfAborted(); }
+    if (ends.includes(name)) hub.abort();
     return answers[name] ?? passing;
   };
   return { ran, runTests, signal: hub.signal };
@@ -182,21 +182,82 @@ function runner(answers = {}, { stops = [], waiting = false } = {}) {
 const night = (sites, { ran: _, ...run }, now = t(3)) => runNightlySuite({ now, settings: DEFAULTS, manifest: { sites }, eases, ...run });
 const note = (now) => overnightJobs(undefined, now).find((j) => j.id === 'suite').note;
 
-test('a restart while the run waits in line files nothing, counts no start, and the next check runs it', async () => {
-  const sites = fresh('waits');
-  const first = runner({}, { stops: ['waits'], waiting: true });
-  await assert.rejects(night(sites, first), { name: 'AbortError' });
+test('a hub that stops while the nightly run waits in line takes it out of the line, files nothing and counts no start, and the next check runs it', async (context) => {
+  const sites = fresh('queued');
+  const over = Promise.withResolvers();
+  const began = Promise.withResolvers();
+  const ahead = holdingTurn('#9', () => { began.resolve(null); return over.promise; });
+  await began.promise;
+  const lines = [];
+  const suite = suiteRunner((line) => lines.push(line));
+  // The run waits behind #9 once it watches that run's file.
+  const waits = Promise.withResolvers();
+  const { watch } = fs;
+  const mocked = context.mock.method(fs, 'watch', (file, ...rest) => {
+    if (String(file).includes('landtest.running')) { mocked.mock.restore(); waits.resolve(null); }
+    return watch(file, ...rest);
+  });
+  const run = suite.run({ now: t(3), settings: DEFAULTS, manifest: { sites }, eases });
+  await waits.promise;
+  assert.equal((await waitingNow()).length, 1);
+  suite.stop();
+  await run;
+  assert.deepEqual([(await waitingNow()).length, lines], [0, ['nightly suite stopped with the hub']]);
+  over.resolve(null);
+  await ahead;
   assert.deepEqual(state().tonight.runs, {});
   assert.equal(note(t(3, 30)), "tonight's is still waiting or running");
   assert.equal(note(t(9)), "last night's didn't finish");
 
   const next = runner();
   const r = await night(sites, next, t(3, 15));
-  assert.deepEqual([next.ran, r.night, r.runs], [['waits'], '2026-10-14', [{ route: 'waits', ok: true }]]);
+  assert.deepEqual([next.ran, r.night, r.runs], [['queued'], '2026-10-14', [{ route: 'queued', ok: true }]]);
   assert.equal(state().tonight, undefined);
   assert.equal(state().last.at, t(3).toISOString(), 'the night is as it began');
   assert.equal(note(t(3, 30)), undefined);
   assert.equal(await night(sites, runner(), t(4)), null, 'the night is done');
+});
+
+// [A nightly run's result is saved before it gives its turn back](../docs/adr/2026-12-26-1207-a-nightly-runs-result-is-saved-before-it-gives-its-turn-back.md)
+test("a hub restart waiting in line takes the turn as the tests end and finds the result saved, and the next hub doesn't run them again", async () => {
+  const repo = makeRepo('gated');
+  // The test script reads a pipe, so the tests run until this test closes it.
+  const gate = path.join(home, 'gate');
+  execFileSync('mkfifo', [gate]);
+  fs.mkdirSync(path.join(repo, '.kickflip'));
+  fs.writeFileSync(path.join(repo, '.kickflip', 'test'), `#!/bin/sh\ncat "${gate}"\n`, { mode: 0o755 });
+  git(repo, 'add', '.kickflip');
+  git(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '--quiet', '-m', 'test script');
+  fs.rmSync(suiteStateFile(), { force: true });
+  const sites = Object.fromEntries([board('gated', repo)]);
+  const hub = new AbortController();
+  const run = runNightlySuite({ now: t(3), settings: DEFAULTS, manifest: { sites }, eases, signal: hub.signal })
+    .catch((e) => assert.equal(e.name, 'AbortError'));
+  const tests = await fs.promises.open(gate, 'w'); // opens once the script reads it
+  const queued = Promise.withResolvers();
+  let found;
+  const restart = holdingTurn('the hub', () => { found = state(); hub.abort(); }, { kind: 'restart', onWait: () => queued.resolve(null) });
+  await queued.promise;
+  await tests.close();
+  await Promise.all([run, restart]);
+  assert.deepEqual(Object.values(found.tonight.runs).map((x) => x.ok), [true], 'saved by the time the restart has the turn');
+
+  const next = runner();
+  await night(sites, next, t(3, 15));
+  assert.deepEqual([next.ran, passed(sites.gated.dir).length], [[], 1]);
+});
+
+test("a hub that stops the moment the tests end keeps the result: the next hub tells the board and doesn't run it again", async () => {
+  const sites = fresh('ended');
+  const first = runner({ ended: failing }, { ends: ['ended'] });
+  await assert.rejects(night(sites, first), { name: 'AbortError' });
+  assert.equal(asks(sites.ended.dir).length, 0, 'a stopping hub tells no board');
+
+  const next = runner();
+  const r = await night(sites, next, t(3, 15));
+  assert.deepEqual(next.ran, []);
+  assert.equal(asks(sites.ended.dir).length, 1);
+  assert.deepEqual(r.runs.map((x) => [x.route, x.ok]), [['ended', false]]);
 });
 
 test('a restart between two boards runs the second alone, and a restart mid-run is no failure', async () => {
@@ -264,29 +325,4 @@ test("a record kept before nights were resumed reads as that night finished", as
   const sites = fresh('old');
   fs.writeFileSync(suiteStateFile(), JSON.stringify({ night: '2026-10-14' }));
   assert.equal(await night(sites, runner()), null);
-});
-
-test('a hub that stops while the nightly run waits in line takes it out of the line', async (t) => {
-  const sites = fresh('queued');
-  const over = Promise.withResolvers();
-  const began = Promise.withResolvers();
-  const ahead = holdingTurn('#9', () => { began.resolve(null); return over.promise; });
-  await began.promise;
-  const lines = [];
-  const suite = suiteRunner((line) => lines.push(line));
-  // The run waits behind #9 once it watches that run's file.
-  const waits = Promise.withResolvers();
-  const { watch } = fs;
-  const mocked = t.mock.method(fs, 'watch', (file, ...rest) => {
-    if (String(file).includes('landtest.running')) { mocked.mock.restore(); waits.resolve(null); }
-    return watch(file, ...rest);
-  });
-  const run = suite.run({ now: new Date(2026, 9, 14, 3), settings: DEFAULTS, manifest: { sites }, eases });
-  await waits.promise;
-  assert.equal((await waitingNow()).length, 1);
-  suite.stop();
-  await run;
-  assert.deepEqual([(await waitingNow()).length, lines], [0, ['nightly suite stopped with the hub']]);
-  over.resolve(null);
-  await ahead;
 });

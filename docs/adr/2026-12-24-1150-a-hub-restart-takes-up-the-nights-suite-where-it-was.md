@@ -4,6 +4,8 @@ Status: accepted (lovek4d/kickflip#1987)
 
 Amends [the nightly full suite runs every board's main](2026-11-15-2300-the-nightly-full-suite-runs-every-boards-main-and-files-a-task-on-failure.md).
 
+Amended by [a nightly run's result is saved before it gives its turn back](2026-12-26-1207-a-nightly-runs-result-is-saved-before-it-gives-its-turn-back.md).
+
 ## Context
 
 The night was saved as done before anything ran, and the run lived only in the hub's memory. On 12/24 the suite was waiting in the host's line when the hub restarted for new code, and that night got no result.
