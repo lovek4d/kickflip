@@ -1935,9 +1935,11 @@ async function drain(done, what) {
 }
 
 // IndexedDB's object stores in memory, as it answers: asynchronously, each value a copy. rows is the boards store, pages
-// the side pages'. broken: every open fails, as in a browser that refuses storage.
+// the side pages', and boardPuts how often a board's copy was written. broken: every open fails, as in a browser that
+// refuses storage.
 function memoryIndexedDB({ broken = false } = {}) {
   const stores = new Map();
+  let boardPuts = 0;
   const later = (fn) => Promise.resolve().then(fn);
   const db = {
     close() {},
@@ -1954,12 +1956,13 @@ function memoryIndexedDB({ broken = false } = {}) {
         later(() => { req.result = fn(); req.onsuccess?.(); if (--open === 0) tx.oncomplete?.(); });
         return req;
       };
-      tx.objectStore = () => ({ get: (k) => ask(() => structuredClone(rows.get(k))), put: (v, k) => ask(() => { rows.set(k, structuredClone(v)); }),
+      tx.objectStore = () => ({ get: (k) => ask(() => structuredClone(rows.get(k))), put: (v, k) => ask(() => { rows.set(k, structuredClone(v)); if (name === 'boards') boardPuts++; }),
         getAllKeys: () => ask(() => [...rows.keys()]), delete: (k) => ask(() => { rows.delete(k); }) });
       return tx;
     },
   };
   return {
+    get boardPuts() { return boardPuts; },
     get rows() { return stores.get('boards'); },
     get pages() { return stores.get('pages'); },
     open() {
@@ -2384,6 +2387,8 @@ test("a whole board carries no threads, so once it has drawn one answer brings t
   assert.deepEqual(asked.filter(([u]) => !u.startsWith('api/drafts')), [['api/board?first=1', undefined], ['api/sync?cards=open', 'fresh'], ['api/sync?cards=done', 'fresh']], 'the board is on screen before the rest is asked for');
   assert.ok(items.every((i) => left.B.state.threadCache.has(i.key)));
   left.unmount();
+  // A browser holds the next view's read until this write ends; the stand-in IndexedDB doesn't.
+  await drain(() => page.win.indexedDB.rows?.size === 1, 'the copy saved');
 
   asked.length = 0;
   page.win.fetch = async (url) => { asked.push(url); return new Promise(() => {}); };
@@ -2439,6 +2444,115 @@ test("a page closed before the Done cards' answer came saves what it still owes,
   back.unmount();
   await drain(() => saved().owes.length === 0, 'the copy owes nothing');
   assert.deepEqual(saved().notes, { 'w/A1': '# Open', 'w/D1': '# Done' });
+});
+
+// [The saved copy waits for the page's own check](../docs/adr/2026-12-26-1345-the-saved-copy-waits-for-the-pages-own-check.md)
+const SAVED_SITE = 'https://mac.ts.net/board-a';
+// A board view that has made and saved its first copy, on a server whose board moves on by one patch at each change().
+// → {page, view, idb, storage, change(), settle(), saved()}
+async function savedBoard() {
+  const { storage, localStorage } = memoryStorage();
+  /** @type {any} */
+  const page = fakePage(localStorage);
+  const idb = memoryIndexedDB();
+  page.win.indexedDB = idb;
+  // The page's check also recounts the document's lanes (app-header.js).
+  page.win.document.querySelectorAll = () => [];
+  const board = { ...boardOf([workCard('A1')]), version: 1 };
+  let version = 1;
+  page.win.fetch = async (url, opts) => {
+    const u = new URL(url);
+    const since = u.searchParams.get('since');
+    if (opts?.headers?.['if-none-match'] === `"${version}"`) return { ok: false, status: 304 };
+    const body = u.pathname.endsWith('/api/sync') ? syncOf(board, u.searchParams.get('cards'))
+      : since ? { since: Number(since), version, generatedAt: board.generatedAt, set: {}, unset: [], lists: {} } : board;
+    return { ok: true, status: 200, json: async () => structuredClone(body) };
+  };
+  let signalled;
+  const open = () => {
+    const view = page.win.BoardView.create(new page.El(), SAVED_SITE, { signal: (fn) => { signalled = fn; return () => {}; } });
+    view.mount();
+    return view;
+  };
+  const view = open();
+  const settle = async () => { for (let i = 0; i < 25; i++) await new Promise(setImmediate); };
+  await view.B.synced;
+  assert.equal(idb.boardPuts, 0, 'a first load saves a second later');
+  page.runTimers(1000);
+  await settle();
+  const saved = () => idb.rows.get(`${SAVED_SITE}/`);
+  assert.deepEqual([idb.boardPuts, saved().board.version, saved().owes, Object.keys(saved().threads)], [1, 1, [], ['w/A1']], 'a first load saves whole after a second, with no check of the page’s');
+  return { page, view, idb, storage, open, settle, saved,
+    async change() { version++; signalled(); await settle(); } };
+}
+
+test("a board already saved takes all that changed in 15 seconds in one save, at the page's check, and none for a quiet 15 seconds", async () => {
+  const b = await savedBoard();
+  for (let i = 0; i < 3; i++) await b.change();
+  b.page.runTimers(1000);
+  await b.settle();
+  assert.equal(b.idb.boardPuts, 1, 'no save before the check');
+  b.page.runIntervals(15000);
+  await b.settle();
+  assert.deepEqual([b.idb.boardPuts, b.saved().board.version], [2, 4]);
+  assert.deepEqual(JSON.parse(b.storage.get('site:board-a:copyVersion')), { shape: '1', version: 4 });
+  b.page.runIntervals(15000);
+  await b.settle();
+  assert.equal(b.idb.boardPuts, 2, 'nothing changed, so nothing is saved');
+  b.view.unmount();
+
+  // Opened again, the page paints its copy and its catch-up answers that nothing came since.
+  const again = b.open();
+  await again.B.synced;
+  b.page.runTimers(1000);
+  b.page.runIntervals(15000);
+  again.unmount();
+  await b.settle();
+  assert.equal(b.idb.boardPuts, 2, 'a catch-up with nothing in it is nothing to save');
+});
+
+test("going to the background, closing or leaving the board saves at once what changed since the last save, and nothing when nothing did", async () => {
+  const ways = {
+    hidden: (b) => { b.page.win.document.hidden = true; b.page.fire(b.page.win.document, 'visibilitychange'); },
+    // `window` as the page's scripts name it, which the vm gives as its global, not page.win.
+    pagehide: (b) => b.page.fire(vm.runInContext('window', b.page.win), 'pagehide'),
+    unmount: (b) => b.view.unmount(),
+  };
+  for (const [name, leave] of Object.entries(ways)) {
+    const quiet = await savedBoard();
+    leave(quiet);
+    await quiet.settle();
+    assert.equal(quiet.idb.boardPuts, 1, `${name} with nothing owed saves nothing`);
+    quiet.view.unmount();
+
+    const b = await savedBoard();
+    await b.change();
+    leave(b);
+    await b.settle();
+    assert.deepEqual([b.idb.boardPuts, b.saved().board.version], [2, 2], `${name} saves what is owed`);
+    b.view.unmount();
+  }
+});
+
+test("a tab whose copy is older than the stored one leaves it, and copyVersion with it", async () => {
+  const b = await savedBoard();
+  const newer = { ...b.saved(), board: { ...b.saved().board, version: 9 } };
+  const put = (copy) => b.page.win.BoardUI.copyStore('boards', 'readwrite', (store) => store.put(copy, `${SAVED_SITE}/`));
+  await put(newer);
+  b.storage.set('site:board-a:copyVersion', JSON.stringify({ shape: '1', version: 9 }));
+  await b.change();
+  b.page.runIntervals(15000);
+  await b.settle();
+  assert.equal(b.saved().board.version, 9);
+  assert.equal(JSON.parse(b.storage.get('site:board-a:copyVersion')).version, 9);
+
+  // A copy of another shape is no copy to this page, whatever its number.
+  await put({ ...newer, shape: '0' });
+  await b.change();
+  b.page.runIntervals(15000);
+  await b.settle();
+  assert.deepEqual([b.saved().shape, b.saved().board.version], ['1', 3]);
+  b.view.unmount();
 });
 
 test("an answer asked before a whole board landed is dropped and asked again, and one that crosses a patch keeps the patch's thread and notes", async () => {

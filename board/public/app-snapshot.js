@@ -21,21 +21,41 @@ BoardView.part((B) => {
     return saved && saved.shape === SHAPE ? saved.version : null;
   }
 
-  // Saves the board on screen. app.html's boot reads copyVersion before any script loads, as copyNumber does for a board
+  // [The saved copy waits for the page's own check](../../docs/adr/2026-12-26-1345-the-saved-copy-waits-for-the-pages-own-check.md)
+  // Whether the board on screen holds what its saved copy lacks, and the timer of a save that doesn't wait for the check.
+  let owed = false;
+  let soon = null;
+  // Saves what is owed. app.html's boot reads copyVersion before any script loads, as copyNumber does for a board
   // opened later, so the first board request asks since the copy's number; it names no number when the save failed.
-  let saveTimer = null;
   async function saveCopy() {
-    saveTimer?.();
-    saveTimer = null;
-    if (state.view !== 'fresh' || !state.board) return;
+    soon?.();
+    soon = null;
+    if (!owed || state.view !== 'fresh' || !state.board) return;
+    owed = false;
     const copy = copyOf(state.board, state.kept, { shape: SHAPE, savedAt: state.board.generatedAt || new Date().toISOString(), owes: state.owes });
+    let older = false;
     try {
-      await copies('readwrite', (store) => store.put(copy, KEY));
-      B.store.set('copyVersion', { shape: SHAPE, version: copy.board.version });
+      // Read and written in one transaction, so a tab that is behind never saves over a newer copy.
+      await copies('readwrite', (store) => {
+        const was = store.get(KEY);
+        was.onsuccess = () => {
+          older = was.result?.shape === SHAPE && copy.board.version < was.result.board.version;
+          if (!older) store.put(copy, KEY);
+        };
+        return was;
+      });
+      if (!older) B.store.set('copyVersion', { shape: SHAPE, version: copy.board.version });
     } catch { B.store.set('copyVersion', null); }
   }
-  const saveCopySoon = () => { if (!saveTimer) saveTimer = B.later(1000, saveCopy); };
-  B.on(window, 'pagehide', () => { if (saveTimer) saveCopy(); });
+  // A change to the board is saved at the page's next check; a board that loads whole, and the answers that fill it in,
+  // after a second.
+  const saveCopyLater = () => { owed = true; };
+  const saveCopySoon = () => { owed = true; soon ||= B.later(1000, saveCopy); };
+  B.tick(saveCopy);
+  // What can't wait for the check: the page going to the background, which iOS may end with no pagehide, or closing,
+  // and leaving the board.
+  B.on(document, 'visibilitychange', () => { if (document.hidden) saveCopy(); });
+  B.on(window, 'pagehide', saveCopy);
   B.atUnmount(saveCopy);
 
   // [One table says what a device keeps](../../docs/adr/2026-12-25-1050-one-table-says-what-a-device-keeps.md)
@@ -191,5 +211,5 @@ BoardView.part((B) => {
     }
   }
 
-  Object.assign(B, { readCopy, copyNumber, saveCopySoon, takePatch, cleanUp, keepShownFiles, fillBoard, setView, holdForFlash, flashChanged, endFlash, highlight, sentHere, signCards });
+  Object.assign(B, { readCopy, copyNumber, saveCopySoon, saveCopyLater, takePatch, cleanUp, keepShownFiles, fillBoard, setView, holdForFlash, flashChanged, endFlash, highlight, sentHere, signCards });
 });

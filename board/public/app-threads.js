@@ -334,7 +334,7 @@ BoardView.part((B) => {
         B.checkShown();
         // Its card's footer reads where the owner's messages in it are (ui-snapshot.js outgoing).
         BoardUI.outboxChanged();
-        B.saveCopySoon?.();
+        B.saveCopyLater?.();
       })
       .catch(() => {})
       .finally(() => { if (inflight.get(key) === p) inflight.delete(key); });

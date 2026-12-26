@@ -677,7 +677,8 @@ window.BoardView = (function () {
         pending = null;
       }
       B.site.syncBadge();
-      B.saveCopySoon();
+      // A patch up to the number it came from brought nothing, so the saved copy lacks nothing for it.
+      if (answer.since === undefined) B.saveCopySoon(); else if (answer.version !== answer.since) B.saveCopyLater();
       return true;
     }
 
