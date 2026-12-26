@@ -67,14 +67,14 @@ import { buildStarts, busyHolds } from './launch-holds.mjs';
 import { leftIdleAt, wroteLast } from './left-idle.mjs';
 import { claudeAtOf, picksUp } from './orchestrator-words.mjs';
 import { WORDS, endsOn, markKept, ownerWordOf, pendingState, pickedUpAt, textReadAt } from './message-state.mjs';
-import { ACTION_KIND, ASKING, BUILDER_KIND, BUTTON, PHASES, PR_STATE, builderTalkWords, isMessage, laneOrder, needsAction, resolvedByOf } from './page-enums.mjs';
+import { ACTION_KIND, ASKING, BUILDER_KIND, BUTTON, PHASES, PR_STATE, isMessage, laneOrder, needsAction, resolvedByOf } from './page-enums.mjs';
 import { RESOLVED_AS, ownerQuestion } from './question-state.mjs';
 import { closeBound, onTopic, owesReply, repliedAt, runWaits, stateEntries, threadsOf } from './thread.mjs';
 import { ANSWERS_WAIT_FOR_REPLY_FROM, BUILDER_ASK, LANDER, MOVE, REQUEST_BRIEFS, SCRIPT_EVENTS, SKILL_RUN, keyRef, refOf } from './thread-words.mjs';
 // The ask thread's line that says its card merged into another (hub-lines.mjs, asks.mjs relateAsk).
 const MERGED_LINE = 'card-merged';
 
-export { BUTTON, ACTION_KIND, BUILDER_KIND, PR_STATE, PHASES, resolvedByOf, needsAction, builderTalkWords };
+export { BUTTON, ACTION_KIND, BUILDER_KIND, PR_STATE, PHASES, resolvedByOf, needsAction };
 export * from './thread-words.mjs';
 export { RESOLVED_AS, ownerQuestion };
 export { RUN_WAITS_FROM, closeBound, scriptStateOf, stateEntries, threadOf } from './thread.mjs';

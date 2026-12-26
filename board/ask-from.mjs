@@ -108,7 +108,8 @@ export const OUTSIDE = {
 // comment on a task's Linear or GitHub issue the hub woke the orchestrator with (tickets/linear-comments.mjs,
 // tickets/github-comments.mjs, its linear or github {by?, link, issue, command?}), command the start or done it came
 // with (linear-command.mjs). by is the sender's name, none for the owner's
-// own; a Slack message's reply posts into its thread {channel, thread_ts}, another's on its issue.
+// own; a Slack message's reply posts into its thread {channel, thread_ts}, another's on its issue, a Linear one's under
+// comment, the first of the thread it was written in.
 export function outsideOf(event) {
   const data = event.data || {};
   if (event.kind === 'ask') {
@@ -117,8 +118,8 @@ export function outsideOf(event) {
   }
   const source = event.kind === 'item-message' ? Object.keys(OUTSIDE).find((s) => data[s]) : null;
   if (!source) return null;
-  const { by, link, thread, issue } = data[source];
-  return { source, link, ...(by ? { by } : {}), ...(source === 'slack' ? { thread } : { issue }) };
+  const { by, link, thread, issue, comment } = data[source];
+  return { source, link, ...(by ? { by } : {}), ...(source === 'slack' ? { thread } : { issue }), ...(comment ? { comment } : {}) };
 }
 // Whether message event may be answered where it came from: it names kickflip, or came with a command on its Linear
 // issue, whose !kf its text leaves out (linear-command.mjs).

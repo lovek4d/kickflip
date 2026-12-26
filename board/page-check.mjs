@@ -3,3 +3,5 @@
 const pageCheck = (name) => (process.env.KICKFLIP_RENDER_CHECK === 'off' ? undefined : async (...args) => (await import('./render-check.mjs'))[name](...args));
 export const renderCheck = () => pageCheck('checkOptionsRender');
 export const visualCheck = () => pageCheck('checkVisualReads');
+// And the pictures of a page that its Linear comment holds (tickets/linear-mirror.mjs).
+export const pagePictures = () => pageCheck('pagePictures');

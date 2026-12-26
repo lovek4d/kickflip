@@ -23,7 +23,7 @@ import { blockSaid } from './block-words.mjs';
 import { validateBranch } from '../hub/repos.mjs';
 import { withFileLock } from '../hub/locks.mjs';
 import { appendLine, boardConfig, editJSON, itemSources, keptJSON, namesIn, readEvents, readJSON, readKept, readLog, remove, replaceJSON, sitesDir, wavesDir } from './files.mjs';
-import { builtCards, storedThread, storedThreads } from './snapshot.mjs';
+import { builtCards, storedThread } from './snapshot.mjs';
 import { backInTodo, markRework } from './lane-of.mjs';
 import { sharedOpen } from './shared-ticket.mjs';
 import { replyFilesOf } from './reply-files.mjs';
@@ -451,10 +451,6 @@ export async function readThread(site, key) {
 }
 // The card's thread in order (ask-from.mjs entriesOf), handing nothing over.
 export const threadEntries = async (site, key) => entriesOf(await cardThread(site, key));
-// [A board can mirror each task's thread on its Linear issue](../docs/adr/2026-12-07-0100-a-board-can-mirror-each-tasks-thread-on-its-linear-issue.md)
-// Those of each of the board's cards in keys, by key, from one read of the files they share (snapshot.mjs storedThreads):
-// what one pass of the hub's Linear mirror copies (tickets/linear-comments.mjs).
-export const threadsEntries = async (site, keys) => new Map([...await storedThreads(site, keys)].map(([key, thread]) => [key, entriesOf(withoutRecords(thread))]));
 
 // docs/adr/2026-12-04-2350-a-slack-reply-draws-only-on-its-own-task.md
 // The words of card key's ask and thread: its messages and the replies to them, without the lines the board writes

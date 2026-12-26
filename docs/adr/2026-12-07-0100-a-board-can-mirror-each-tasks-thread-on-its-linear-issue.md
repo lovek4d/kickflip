@@ -1,6 +1,6 @@
 # A board can mirror each task's thread on its Linear issue
 
-Amended by [On Assigned, the mirror posts only to the owner's issues](2026-12-25-0739-on-assigned-the-mirror-posts-only-to-the-owners-issues.md): while Pull in issues is Assigned, the mirror covers only the issues assigned to the owner.
+Amended by [On Assigned, the mirror posts only to the owner's issues](2026-12-25-0739-on-assigned-the-mirror-posts-only-to-the-owners-issues.md): while Pull in issues is Assigned, the mirror covers only the issues assigned to the owner. Amended by [Linear shows a task's messages, questions and prototypes, each as a comment of its own](2026-12-26-0544-linear-shows-a-tasks-messages-each-as-a-comment-of-its-own.md): only messages cross, each as one comment whose first line says who wrote it, in place of every line in one signed comment.
 
 Owner, 12/05: with [Comments on a board's Linear issues reach its tasks](2026-12-05-1458-comments-on-a-boards-linear-issues-reach-its-tasks.md), only a comment naming kickflip wakes the orchestrator and only its reply to that comment posts back, so the issue shows little of the task. The owner asked for a switch that makes the issue carry the whole history: "This setting would basically mirror linear thread to the kickflip thread. With this on it also no longer needs the kickflip/@kickflip keyword, it responds as if linear comments are messages here". On 12/06 they set the comment read at 15 seconds while present and 30 while away, with room for ten boards under Linear's 2,500 requests an hour.
 

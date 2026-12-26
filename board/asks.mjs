@@ -111,12 +111,12 @@ export async function writeReply(site, eventId, md, title, notes = [], allowRefs
   const words = text(md, 'the reply');
   const file = await showing(site, taskKey ?? answersOn ?? event.data?.key, { who: 'claude', files: images }, (answers) => writeReplyFile(site, eventId, words, images, answers));
   if (taskKey ?? answersOn) await clearOwnerWait(site, taskKey ?? answersOn);
-  // queued is the reply for the caller to queue to post where its message came from, {source, key, name, thread? |
-  // issue?} (commands.mjs replyToEvent), else null. On an issue the mirror covers it posts the reply as
+  // queued is the reply for the caller to queue to post where its message came from, outsideOf's with its key and
+  // name (reply-to-event.mjs), else null. On an issue the mirror covers it posts the reply as
   // it does every line, so none queues
   // ([A board can mirror each task's thread on its Linear issue](../docs/adr/2026-12-07-0100-a-board-can-mirror-each-tasks-thread-on-its-linear-issue.md)).
-  const { source, thread, issue } = outside || {};
-  const queued = posts && !linearMirrored ? { source, key: taskKey, name: path.basename(file, '.md'), ...(thread ? { thread } : {}), ...(issue ? { issue } : {}) } : null;
+  /** @type {{source: string, key: string, name: string, thread?: any} | null} */
+  const queued = outside && posts && !linearMirrored ? { ...outside, key: taskKey, name: path.basename(file, '.md') } : null;
   // docs/adr/2026-11-01-1813-an-answered-question-stops-waiting-once-claude-acts-on-its-card.md
   const lines = card ? await resolveAnsweredOn(site, `item:${card.key}`, 'Acted on: replied') : [];
   return { file, lines, queued };

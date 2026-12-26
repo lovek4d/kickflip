@@ -12,8 +12,8 @@ const { pollLinearComments } = await import('./linear-comments.mjs');
 const { listBoards } = await import('../hub/boards.mjs');
 const { runCommand } = await import('../board/commands.mjs');
 const { addQuestions, appendStatus } = await import('../board/store.mjs');
-const { githubSignOffLine } = await import('../hub/slack.mjs');
 
+process.env.KICKFLIP_RENDER_CHECK = 'off';
 const write = (file, value) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(value)); };
 const read = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
 const lines = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : []);
@@ -51,7 +51,8 @@ async function boardOn(t, route, tasks, { settings = {}, assignees = {} } = {}) 
       return id;
     },
     heard: async () => assert.deepEqual(await poll(), []),
-    posts: (issue) => (world.issues[issue].comments || []).map((c) => c.replace(`\n\n${githubSignOffLine()}`, '')),
+    // The comments on issue, each without its first line, which says who.
+    posts: (issue) => (world.issues[issue].comments || []).map((c) => c.replace(/^🛹 \*\*Kickflip\*\*.*\n\n/, '')),
     task: (id) => read(path.join(dir, 'data/items.json')).items.find((i) => i.id === id),
     stage: (id) => { const { lane, phase } = read(path.join(dir, 'data/items.json')).items.find((i) => i.id === id); return `${lane}/${phase}`; },
     messages: () => eventLog(dir).filter((e) => e.kind === 'item-message').map((e) => e.data),
@@ -75,8 +76,9 @@ test("the owner's !kf start stages the task as the Start button does, with its m
   assert.deepEqual([b.stage('T-1'), b.stage('T-2')], ['todo/staging', 'todo/staging']);
   assert.equal(b.task('T-1').waits_on_owner, undefined);
   assert.deepEqual(b.messages(), [{ key: 'cmd-start/T-2', text: 'keep the old route', intent: 'build', sendId: `linear:${said}`,
-    linear: { link: `https://linear.app/acme/issue/ENG-2#comment-${said}`, issue: 'ENG-2', command: 'start' } }]);
+    linear: { link: `https://linear.app/acme/issue/ENG-2#comment-${said}`, issue: 'ENG-2', comment: said, command: 'start' } }]);
   assert.deepEqual([b.posts('ENG-1'), b.posts('ENG-2')], [['Started'], ['Started']]);
+  assert.deepEqual(b.world.issueComments.filter((c) => c.issue === 'ENG-2').slice(-1).map((c) => [c.body, c.parent]), [['🛹 **Kickflip**\n\nStarted', said]], 'under the command, by kickflip itself');
 });
 
 test("the owner's !kf done closes the task as the Done button does, with its message, and is answered on the issue", async (t) => {
@@ -180,16 +182,16 @@ test('the orchestrator may answer a message that came with a command on its issu
 const START = 'Reply `!kf start <message>` to start this task';
 const DONE = 'Reply `!kf done <message>` to finish this task';
 
-test('the comment that leaves a task waiting on Start or Done ends with the command, before the signature, and no later one does', async (t) => {
+test('the comment that leaves a task waiting on Start or Done ends with the command, and no later one does', async (t) => {
   const b = await boardOn(t, 'cmd-line', [{}, { lane: 'review' }, {}], { settings: { linear_mirror: true } });
   await b.run('thread', ['cmd-line/T-1'], { text: ['It adds one route. Tap Start.'], implement: true });
   await b.run('thread', ['cmd-line/T-2'], { text: ['It works on the page. Tap Done.'], close: true });
   await b.run('thread', ['cmd-line/T-3'], { text: ['Reading the profile.'] });
   await b.heard();
-  assert.ok(b.world.issues['ENG-1'].comments[0].endsWith(`Tap Start.\n\n${START}\n\n${githubSignOffLine()}`), b.world.issues['ENG-1'].comments[0]);
+  assert.equal(b.world.issues['ENG-1'].comments[0], `🛹 **Kickflip** · Orchestrator\n\nIt adds one route. Tap Start.\n\n${START}`);
   assert.ok(b.posts('ENG-2')[0].endsWith(DONE));
   assert.ok(!b.posts('ENG-3').some((p) => p.includes('!kf')));
-  await appendStatus(b.dir, 'cmd-line/T-1', 'implement-switch', {});
+  await b.run('thread', ['cmd-line/T-1'], { text: ['The route is /a.'] });
   await b.heard();
   assert.equal(b.posts('ENG-1').length, 2);
   assert.ok(!b.posts('ENG-1')[1].includes('!kf'), 'once an ask');
@@ -210,7 +212,8 @@ test('with the mirror off, the reply that leaves the task waiting ends with the 
 
 test("no command is offered with its Auto switch on, on an issue that isn't the owner's, or while a question is open", async (t) => {
   const { markWaiting } = await import('../board/questions.mjs');
-  // Each task asked for its Start, or its Done in In Review, then a line the mirror posts. → whether each issue's post offers a command
+  // Each task asked for its Start, or its Done in In Review, by a status line alone, so what is offered is a comment of
+  // its own. → whether each issue has one
   const offered = async (route, tasks, options) => {
     const b = await boardOn(t, route, tasks, { ...options, settings: { linear_mirror: true, ...options.settings } });
     if (options.question) await addQuestions(b.dir, { id: 'q1', topic: `item:${route}/${options.question}`, question: 'Which route?', options: [{ id: 'A', label: 'Old' }, { id: 'B', label: 'New' }] });
@@ -219,10 +222,7 @@ test("no command is offered with its Auto switch on, on an issue that isn't the 
       await appendStatus(b.dir, `${route}/T-${i + 1}`, 'implement-switch', {});
     }
     await b.heard();
-    return tasks.map((_, i) => {
-      assert.equal(b.posts(`ENG-${i + 1}`).length, 1);
-      return b.posts(`ENG-${i + 1}`)[0].includes('!kf');
-    });
+    return tasks.map((_, i) => b.posts(`ENG-${i + 1}`).some((p) => [START, DONE].includes(p)));
   };
   const both = [{}, { lane: 'review' }];
   assert.deepEqual(await offered('cmd-off', both, {}), [true, true]);

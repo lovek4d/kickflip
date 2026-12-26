@@ -25,7 +25,7 @@ async function commandTap(site, { key, comment: id, at }) {
   const said = comment && kfCommand(comment.body);
   if (!said) fail(`no command of the owner's on ${item.ticket} in that comment`);
   const { command, message } = said;
-  const body = { key, text: message, sendId: `linear:${id}`, linear: { link: comment.url, issue: comment.issue, command } };
+  const body = { key, text: message, sendId: `linear:${id}`, linear: { link: comment.url, issue: comment.issue, comment: comment.root, command } };
   return command === 'done' ? { command, kind: 'card-done', body } : { command, kind: 'item-message', body: { ...body, intent: 'build' } };
 }
 

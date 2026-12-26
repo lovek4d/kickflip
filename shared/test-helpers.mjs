@@ -118,8 +118,9 @@ export const ended = (pids) => until(() => !pids.some(pidAlive), `one of ${pids.
 // {<identifier>: {team, assignee, state, project?, title?, createdAt?, creator?, comments?: the bodies posted on it,
 // history?: [{createdAt, actor: {name} or null, fromState?, toState?, fromAssignee?, toAssignee?: {name}, fromTitle?,
 // toTitle?}], its changes as Linear's issue history records them}},
-// comments?: [{id, project, body, createdAt, user}], issueComments?: [{id, issue, body, createdAt, user: {id, name} or
-// null}], every comment on an issue, the posted ones included, now?: the createdAt a new comment gets, historyOrder?:
+// comments?: [{id, project, body, createdAt, user}], issueComments?: [{id, issue, body, createdAt, parent?, user: {id, name} or
+// null}], every comment on an issue, the posted ones included, uploads?: [{filename, bytes, headers}], each picture put,
+// loseAnswer?: make the next comment and fail its answer, now?: the createdAt a new comment gets, historyOrder?:
 // 'oldest' to list each issue's history oldest first, else newest first, failLaterPages?: fail every page of updated
 // issues or of history after the first, failComments?: refuse every issue comment with that message, failStates?:
 // refuse the read of issues' states and assignees with that message, lateHistory?: leave an edit's own history entry out
@@ -138,6 +139,7 @@ export function fakeLinear(world) {
     calls.push({ query, variables });
     if (auth !== world.key) return [401, { errors: [{ message: 'Authentication required', extensions: { type: 'authentication error' } }] }];
     const ok = (data) => [200, { data }];
+    const missing = (what) => [200, { errors: [{ message: `Entity not found: ${what}`, extensions: { type: 'not found' } }] }];
     if (query.includes('viewer')) return ok({ viewer: world.viewer, organization: world.org });
     if (query.includes('projectCreate')) {
       const team = teamOf((t) => t.id === variables.input.teamIds[0]);
@@ -160,10 +162,29 @@ export function fakeLinear(world) {
     }
     if (query.includes('commentCreate')) {
       if (world.failComments) return [200, { errors: [{ message: world.failComments }] }];
-      const { id = crypto.randomUUID(), issueId, body } = variables.input;
+      const { id = crypto.randomUUID(), issueId, body, parentId } = variables.input;
+      const held = world.issueComments ||= [];
+      if (held.some((c) => c.id === id)) return [200, { errors: [{ message: `A comment with the id ${id} exists` }] }];
+      if (parentId && !held.some((c) => c.id === parentId && !c.parent)) return missing('Comment');
       (world.issues[issueId].comments ||= []).push(body);
-      (world.issueComments ||= []).push({ id, issue: issueId, body, createdAt: world.now || new Date().toISOString(), user: world.viewer });
+      held.push({ id, issue: issueId, body, createdAt: world.now || new Date().toISOString(), user: world.viewer, ...(parentId ? { parent: parentId } : {}) });
+      if (world.loseAnswer) { delete world.loseAnswer; return [502, null]; }
       return ok({ commentCreate: { success: true, comment: { id, url: `https://linear.app/${world.org.urlKey}/issue/${issueId}#comment-${id}` } } });
+    }
+    if (query.includes('commentUpdate') || query.includes('comment(id')) {
+      const { id, input } = /** @type {any} */ (variables);
+      const comment = (world.issueComments || []).find((c) => c.id === id);
+      if (!comment) return missing('Comment');
+      if (!input) return ok({ comment: { id, url: `https://linear.app/${world.org.urlKey}/issue/${comment.issue}#comment-${id}` } });
+      if (world.failComments) return [200, { errors: [{ message: world.failComments }] }];
+      const { comments } = world.issues[comment.issue];
+      comments[comments.indexOf(comment.body)] = input.body;
+      comment.body = input.body;
+      return ok({ commentUpdate: { success: true } });
+    }
+    if (query.includes('fileUpload')) {
+      const { filename } = /** @type {any} */ (variables);
+      return ok({ fileUpload: { success: true, uploadFile: { uploadUrl: `${process.env.KICKFLIP_LINEAR_URL}/upload/${filename}`, assetUrl: `https://uploads.linear.app/${filename}`, headers: [{ key: 'x-signed', value: 'yes' }] } } });
     }
     if (query.includes('comments(first') && variables.filter.issue) {
       const { issue: { or: matches }, createdAt } = variables.filter;
@@ -171,7 +192,7 @@ export function fakeLinear(world) {
         : identifier === `${m.team.key.eq}-${m.number.eq}`));
       const nodes = (world.issueComments || []).filter((c) => matching(c.issue) && c.createdAt > createdAt.gt)
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-        .map((c) => ({ id: c.id, body: c.body, createdAt: c.createdAt, url: `https://linear.app/${world.org.urlKey}/issue/${c.issue}#comment-${c.id}`, user: c.user, issue: { identifier: c.issue, project: world.issues[c.issue]?.project ? { id: world.issues[c.issue].project } : null } }));
+        .map((c) => ({ id: c.id, body: c.body, createdAt: c.createdAt, url: `https://linear.app/${world.org.urlKey}/issue/${c.issue}#comment-${c.id}`, parent: c.parent ? { id: c.parent } : null, user: c.user, issue: { identifier: c.issue, project: world.issues[c.issue]?.project ? { id: world.issues[c.issue].project } : null } }));
       const from = Number(/** @type {any} */ (variables).after ?? 0);
       return ok({ comments: { nodes: nodes.slice(from, from + 100), pageInfo: { hasNextPage: from + 100 < nodes.length, endCursor: String(from + 100) } } });
     }
@@ -265,9 +286,15 @@ export function fakeLinear(world) {
     async serve() {
       const http = await import('node:http');
       const server = http.createServer(async (req, res) => {
-        let body = '';
-        for await (const chunk of req) body += chunk;
-        const [status, out] = answer(JSON.parse(body), req.headers.authorization);
+        const chunks = [];
+        for await (const chunk of req) chunks.push(chunk);
+        const bytes = Buffer.concat(chunks);
+        if (req.method === 'PUT') {
+          (world.uploads ||= []).push({ filename: req.url.split('/').pop(), bytes, headers: req.headers });
+          res.writeHead(200).end();
+          return;
+        }
+        const [status, out] = answer(JSON.parse(bytes.toString()), req.headers.authorization);
         res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(out));
       });
       await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));

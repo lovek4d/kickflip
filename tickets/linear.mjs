@@ -167,13 +167,44 @@ export function linearClient(key, { fetch = globalThis.fetch, checked = () => {}
     // so no listener hears it as the owner's, even one that reads it before this returns. A failed post keeps its id
     // noted: Linear may have made the comment all the same
     // ([One hub-wide record of our own posts](../docs/adr/2026-12-14-1406-one-hub-wide-record-of-our-own-posts.md)).
+    // [Linear shows a task's messages, questions and prototypes, each as a comment of its own](../docs/adr/2026-12-26-0544-linear-shows-a-tasks-messages-each-as-a-comment-of-its-own.md)
+    // id: the comment's, a UUID the caller may make from what it posts, so the same words sent again are one comment:
+    // Linear refuses an id it has, and a post that fails is looked up by its id before it counts as failed. parent: the
+    // first comment of the thread this one replies in; when that is gone, the comment goes on the issue itself.
     // → {id, url}
-    async postComment(identifier, body) {
-      const id = crypto.randomUUID();
+    /** @param {string} identifier @param {string} body @param {{id?: string, parent?: string}} [at] */
+    async postComment(identifier, body, { id = crypto.randomUUID(), parent } = {}) {
       await noteOurs('linear', id);
-      const d = await call('mutation($input: CommentCreateInput!) { commentCreate(input: $input) { success comment { id url } } }', { input: { id, issueId: identifier, body } });
-      if (!d.commentCreate.success) throw new LinearError('Linear did not post the comment.');
-      return d.commentCreate.comment;
+      try {
+        const d = await call('mutation($input: CommentCreateInput!) { commentCreate(input: $input) { success comment { id url } } }', { input: { id, issueId: identifier, body, ...(parent ? { parentId: parent } : {}) } });
+        if (!d.commentCreate.success) throw new LinearError('Linear did not post the comment.');
+        return d.commentCreate.comment;
+      } catch (e) {
+        const made = await call('query($id: String!) { comment(id: $id) { id url } }', { id }).catch(() => null);
+        if (made?.comment) return made.comment;
+        if (parent && e.notFound) return this.postComment(identifier, body, { id });
+        throw e;
+      }
+    },
+    // Replaces the words of comment id. → whether Linear still has it
+    async editComment(id, body) {
+      try {
+        const d = await call('mutation($id: String!, $input: CommentUpdateInput!) { commentUpdate(id: $id, input: $input) { success } }', { id, input: { body } });
+        if (!d.commentUpdate.success) throw new LinearError('Linear did not edit the comment.');
+        return true;
+      } catch (e) { if (e.notFound) return false; throw e; }
+    },
+    // Puts a PNG in Linear's own storage, for the workspace to see. → its url, for a comment's Markdown
+    async uploadPicture(filename, png) {
+      const contentType = 'image/png';
+      const d = await call('mutation($contentType: String!, $filename: String!, $size: Int!) { fileUpload(contentType: $contentType, filename: $filename, size: $size) { success uploadFile { uploadUrl assetUrl headers { key value } } } }', { contentType, filename, size: png.length });
+      const file = d.fileUpload.uploadFile;
+      if (!d.fileUpload.success || !file) throw new LinearError('Linear did not take the picture.');
+      const headers = { 'content-type': contentType, 'cache-control': 'public, max-age=31536000', ...Object.fromEntries(file.headers.map((h) => [h.key, h.value])) };
+      let r;
+      try { r = await fetch(file.uploadUrl, { method: 'PUT', headers, body: png, signal: AbortSignal.timeout(30_000) }); } catch (e) { throw new LinearError(`Could not reach Linear's storage: ${e.message}`); }
+      if (!r.ok) throw new LinearError(`Linear's storage answered ${r.status} to the picture.`);
+      return file.assetUrl;
     },
     // docs/adr/2026-12-05-1458-comments-on-a-boards-linear-issues-reach-its-tasks.md
     // [A board can mirror each task's thread on its Linear issue](../docs/adr/2026-12-07-0100-a-board-can-mirror-each-tasks-thread-on-its-linear-issue.md)
@@ -181,18 +212,19 @@ export function linearClient(key, { fetch = globalThis.fetch, checked = () => {}
     // The comments created after since on the issues of projects (each an id, else a name) and on tickets (TEAM-n),
     // every one, oldest first: one query for them all whatever their count, read 100 a page by the page's cursor. Throws
     // when any page fails, so a reader's mark stays put until every page has read.
-    // → [{id, body, createdAt, url, issue: its identifier, project: its issue's project's id or null, author: the
-    // writer's {id, name}, or null, ours: whether kickflip posted it}]
+    // → [{id, body, createdAt, url, issue: its identifier, project: its issue's project's id or null, root: the
+    // first comment of its thread, its own id unless it is a reply, author: the writer's {id, name}, or null, ours:
+    // whether kickflip posted it}]
     async issueComments({ projects = [], tickets = [] }, { since }) {
       const filter = { issue: { or: [...projects.map((p) => ({ project: projectFilter(p) })), ...tickets.map(ticketFilter)] }, createdAt: { gt: since } };
       const nodes = [];
       for (let after = null; ;) {
-        const { comments: page } = await call('query($filter: CommentFilter!, $after: String) { comments(first: 100, after: $after, filter: $filter) { nodes { id body createdAt url user { id name } issue { identifier project { id } } } pageInfo { hasNextPage endCursor } } }', { filter, after });
+        const { comments: page } = await call('query($filter: CommentFilter!, $after: String) { comments(first: 100, after: $after, filter: $filter) { nodes { id body createdAt url parent { id } user { id name } issue { identifier project { id } } } pageInfo { hasNextPage endCursor } } }', { filter, after });
         nodes.push(...page.nodes);
         if (!page.pageInfo.hasNextPage) break;
         after = page.pageInfo.endCursor;
       }
-      return nodes.map((c) => ({ id: c.id, body: c.body, createdAt: c.createdAt, url: c.url, issue: c.issue?.identifier ?? null, project: c.issue?.project?.id ?? null, author: c.user ? { id: c.user.id, name: c.user.name } : null, ours: isOurs({ place: 'linear', id: c.id }) }))
+      return nodes.map((c) => ({ id: c.id, body: c.body, createdAt: c.createdAt, url: c.url, issue: c.issue?.identifier ?? null, project: c.issue?.project?.id ?? null, root: c.parent?.id ?? c.id, author: c.user ? { id: c.user.id, name: c.user.name } : null, ours: isOurs({ place: 'linear', id: c.id }) }))
         .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
     },
     // [The ticket feed carries state, assignee and title changes](../docs/adr/2026-12-09-0224-the-ticket-feed-carries-state-assignee-and-title-changes.md)

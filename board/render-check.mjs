@@ -56,8 +56,18 @@ async function servePage(site, page, html) {
 
 const described = (ex) => ex.exception?.description?.split('\n')[0] || ex.text;
 
+// Resolves once the page at url has drawn in a screen of this size.
+async function openAt({ cdp, on }, url, { width, height = 900, scale = 1 }) {
+  await cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: scale, mobile: width < 600 });
+  const loaded = new Promise((resolve) => { const stop = on((m) => { if (m.method === 'Page.loadEventFired') { stop(); resolve(); } }); });
+  await cdp('Page.navigate', { url });
+  await loaded;
+  await cdp('Runtime.evaluate', { expression: DRAWN, awaitPromise: true });
+}
+
 // → [problem] for the page at url at this width, [] when it draws.
-async function checkPage({ cdp, on }, url, width, drawn = STAGE) {
+async function checkPage(tab, url, width, drawn = STAGE) {
+  const { cdp, on } = tab;
   const problems = [];
   const off = on((m) => {
     if (m.method === 'Runtime.exceptionThrown') problems.push(described(m.params.exceptionDetails));
@@ -65,11 +75,7 @@ async function checkPage({ cdp, on }, url, width, drawn = STAGE) {
     // The browser asks every site for /favicon.ico on its own, so a site without one still draws.
     else if (m.method === 'Log.entryAdded' && m.params.entry.level === 'error' && m.params.entry.source !== 'javascript' && !/\/favicon\.ico$/.test(m.params.entry.url || '')) problems.push(`${m.params.entry.text}${m.params.entry.url ? ` ${m.params.entry.url}` : ''}`);
   });
-  await cdp('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: width < 600 });
-  const loaded = new Promise((resolve) => { const stop = on((m) => { if (m.method === 'Page.loadEventFired') { stop(); resolve(); } }); });
-  await cdp('Page.navigate', { url });
-  await loaded;
-  await cdp('Runtime.evaluate', { expression: DRAWN, awaitPromise: true });
+  await openAt(tab, url, { width });
   const html = (await cdp('Runtime.evaluate', { expression: drawn, returnByValue: true })).result.value;
   off();
   if (!html) problems.push(drawn === STAGE ? 'renders an empty stage' : 'renders an empty page');
@@ -137,6 +143,31 @@ export async function checkOptionsRender(site, topic) {
     });
     if (failures.length) throw new BoardError(`prototype ${topic} does not render, so its question is not published; fix the option files and ask again:\n${failures.join('\n')}`);
   } finally { stage.close(); demo.close(); }
+}
+
+// [Linear shows a task's messages, questions and prototypes, each as a comment of its own](../docs/adr/2026-12-26-0544-linear-shows-a-tasks-messages-each-as-a-comment-of-its-own.md)
+// The pictures a page's Linear comment holds, as [{alt, png}]: a recorded prototype's options, those of keys when given,
+// each as the whole of a phone's screen, and the top of a visual at link.
+const shot = async (tab, url, size) => {
+  await openAt(tab, url, { ...size, scale: 2 });
+  return Buffer.from((await tab.cdp('Page.captureScreenshot', { format: 'png' })).data, 'base64');
+};
+/** @param {string} site @param {{topic?: string, keys?: string[], link?: string, title?: string}} page */
+export async function pagePictures(site, { topic, keys, link, title }) {
+  const proto = topic && (await readPrototypes(site)).find((p) => p.topic === topic);
+  if (topic && !proto) throw new BoardError(`no prototype "${topic}" is recorded`);
+  const { url, close } = proto ? await servePage(site, demoPath(topic), () => prototypeStage(site, proto, 'demo'))
+    : await servePage(site, link, () => fsp.readFile(path.join(site, 'public', link)));
+  try {
+    return await withChrome(async (tab) => {
+      if (!proto) return [{ alt: title, png: await shot(tab, url, { width: 900, height: 1100 }) }];
+      const pictures = [];
+      for (const { key, label } of proto.options.filter((o) => !keys || keys.includes(o.key))) {
+        pictures.push({ alt: proto.options.length > 1 ? `${key}. ${label}` : proto.title, png: await shot(tab, `${url}?variant=${key}`, { width: 390, height: 844 }) });
+      }
+      return pictures;
+    });
+  } finally { close(); }
 }
 
 // docs/adr/2026-12-05-0243-an-artifact-is-checked-to-scroll-and-publishes-as-a-claude-artifact.md

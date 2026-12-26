@@ -1,6 +1,6 @@
 # A builder's question and its answer are status lines
 
-Amended by [a message between agents shows its summary, and a status line's length is asked for, not enforced](2026-12-24-1230-a-message-between-agents-shows-its-summary-and-a-lines-length-is-asked-for.md): each line says its writer's summary, over the whole message.
+Amended by [a message between agents shows its summary, and a status line's length is asked for, not enforced](2026-12-24-1230-a-message-between-agents-shows-its-summary-and-a-lines-length-is-asked-for.md): each line says its writer's summary, over the whole message. Amended by [Linear shows a task's messages, questions and prototypes, each as a comment of its own](2026-12-26-0544-linear-shows-a-tasks-messages-each-as-a-comment-of-its-own.md): the Linear mirror posts neither line.
 
 A builder's ask of the orchestrator, and the orchestrator's answer or deferral of it, draw in the task's thread as status lines with their words whole: "Builder asked: …", "Answered the builder: …" and, for a deferred one, "Left for you: …". They take the mark and the orange of "Passed to the builder: …", a builder's line. This replaces the normal messages of [a builder asks the orchestrator mid-build](2026-11-04-0247-a-builder-asks-the-orchestrator-mid-build.md), whose other rules stay.
 
