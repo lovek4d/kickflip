@@ -61,7 +61,7 @@ function scenario() {
       const { id, ...draft } = JSON.parse(opts.body);
       const at = new Date().toISOString();
       localStorage.setItem('stub:drafts', JSON.stringify({ ...stub('drafts', {}), [id]: { ...draft, at } }));
-      return json({ at });
+      return json({ ...draft, at });
     }
     const launch = { ts: '2026-10-30T09:00:00.000Z', who: 'claude', kind: 'agent', run: 'r1', agent: 'Agent', text: 'Agent started', finished: false, running: false };
     const threadOf = (id) => (id === 't9' ? [launch, { ...launch, ts: '2026-10-30T09:01:00.000Z', text: 'Agent finished', finished: true }] : []);

@@ -10,7 +10,8 @@
 // right goes back as its back arrow does. Framed in the board's reader sheet, the sheet's header takes the ✕'s and the
 // Round pill's place. The selector is a pill floating over the design, which drags anywhere on the page by any part of
 // it, whole in the part of the page the owner can see: the current option's name over a letter per option. ←/→ and a sideways swipe switch too, unless a field has focus,
-// and the option stays in ?variant=. With ?q=<owner question id> the pill also holds two tools for that question:
+// and the option stays in ?variant=. The page opens on the option its address names, else the one it last showed on any
+// device (docs/adr/2026-12-26-0712-every-choice-is-kept-before-its-confirmed.md), else initial. With ?q=<owner question id> the pill also holds two tools for that question:
 //   the pencil   opens the note, and is filled while the note has words
 //   the check    picks the design and goes back to the question, whose Send sends the pick and note. The pick is the
 //                question's, when one of its options has the design's key; the check is green on the design picked,
@@ -51,17 +52,7 @@
     const { pillBoard, questionDrafts } = globalThis.BoardUI;
     if (site) questionDrafts.use(site);
     let board = null;
-    // The question whose draft changed since save() last ran, saved again as the page goes in a request that outlives it,
-    // which a save already under way might not.
-    let changed = null;
     const own = Object.assign(pillBoard(site, { board: () => board, landed: () => Boolean(board) }), {
-      write(id, draft) { changed = id; questionDrafts.set(id, draft); },
-      save() {
-        if (!changed) return;
-        questionDrafts.set(changed, questionDrafts.get(changed));
-        changed = null;
-        questionDrafts.flush(true);
-      },
       async load() {
         if (!site) return;
         try { board = await (await fetch(site.url('api/board'), { cache: 'no-store' })).json(); } catch { return; }
@@ -362,7 +353,14 @@ main.proto-main { padding-top:calc(60px + env(safe-area-inset-top)); }
     if (!document.getElementById('ps-style')) document.head.insertAdjacentHTML('beforeend', `<style id="ps-style">${CSS}</style>`);
     // Framed in the board's reader sheet (app-reader.js openPage), whose header holds the ✕ and the Round pill.
     if (window.frameElement?.closest('.reader-sheet')) document.documentElement.classList.add('ps-in-sheet');
-    let prototypeOption = startOption(keys, params.get('variant'), initial);
+    // This page's file, by which the board keeps the design it last showed: what the owner switches to, and what a link
+    // that opened it in the sheet named.
+    const file = pageURL().pathname.split('/').pop();
+    const named = keys.includes(params.get('variant'));
+    let prototypeOption = startOption(keys, params.get('variant'), startOption(keys, around.shown(file), initial));
+    if (named && !single && !around.load) around.show(file, prototypeOption);
+    // Whether the design last shown is still to come from the server, a saved copy of the board being behind.
+    let awaited = !named && !around.landed();
     let question = null;
     let message = '';
     // A push opened this page (board/store.mjs pushUrl). Read once and dropped from the URL, so a reload stays on the
@@ -456,12 +454,13 @@ main.proto-main { padding-top:calc(60px + env(safe-area-inset-top)); }
     function go(next) {
       prototypeOption = next;
       setPageURL((asked) => asked.set('variant', next));
-      around.showing?.(next);
       paint();
       render(next);
     }
     function switchTo(next) {
       if (next === prototypeOption) return;
+      awaited = false;
+      around.show(file, next);
       go(next);
       say(`${next}, ${prototypeOptions[next]}`);
     }
@@ -507,7 +506,13 @@ main.proto-main { padding-top:calc(60px + env(safe-area-inset-top)); }
       fetching = false;
       paint();
     }
-    around.changed = () => { read(); paintTop(); paint(); };
+    function openOnLast() {
+      if (!awaited) return;
+      awaited = !around.landed();
+      const last = around.shown(file);
+      if (keys.includes(last) && last !== prototypeOption) go(last);
+    }
+    around.changed = () => { read(); paintTop(); paint(); openOnLast(); };
 
     // What the check and the note change, saved after a pause (ui-questions.js questionDrafts).
     function change(part) {

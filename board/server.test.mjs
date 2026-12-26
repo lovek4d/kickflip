@@ -2680,10 +2680,10 @@ test("composer drafts live on the board: POST /api/drafts saves a box's text and
     await putWave(JSON.stringify({ ...wave, items: [...wave.items, { id: 'D1', title: 'Drafted' }] }));
     const reply = await (await ok200(post({ id: 'item:t/D1', text: 'Half a reply', files: [{ ...shot, path: '/etc/passwd' }] }))).json();
     const ask = await (await ok200(post({ id: 'ask', text: 'A new task' }))).json();
-    assert.deepEqual(await drafts(), {
-      'item:t/D1': { text: 'Half a reply', files: [{ ...shot, path: path.join(site, 'data', shot.url) }], at: reply.at },
-      ask: { text: 'A new task', files: [], at: ask.at },
-    });
+    assert.deepEqual([reply.text, reply.files, ask.text], ['Half a reply', [{ ...shot, path: path.join(site, 'data', shot.url) }], 'A new task']);
+    assert.deepEqual(await drafts(), { 'item:t/D1': reply, ask }, 'a save answers with the draft every board answer carries');
+    const late = await (await ok200(post({ id: 'ask', text: 'From before', times: { text: '2026-01-01T00:00:00.000Z' } }))).json();
+    assert.deepEqual(late, ask, 'an older change arriving late loses');
     for (const bad of [{}, { id: 'edit:e1', text: '' }, { id: 'ask', text: 5 }, { id: 'ask', text: '', files: [{ url: '/etc/passwd' }] }]) assert.equal((await post(bad)).status, 400, JSON.stringify(bad));
 
     await putWave(JSON.stringify(wave));
@@ -2706,7 +2706,7 @@ test("a question's unsent pick and note live on the board as q:<id>, with no fil
     await ok200(post({ id: 'q:gone', text: 'Nothing asks this', choice: null }));
     assert.equal((await post({ id: 'q:pq1', text: '', files: [{ url: 'uploads/1-a.png' }] })).status, 400);
     await putWave(JSON.stringify({ ...wave, items: [...wave.items, { id: 'PQ1', title: 'Asked', lane: 'progress' }, { id: 'PQ2', title: 'Another' }] }));
-    assert.deepEqual((await drafts())['q:pq1'], { text: 'Because', files: [], choice: 'A', at: kept.at });
+    assert.deepEqual([(await drafts())['q:pq1'], kept.text, kept.choice], [kept, 'Because', 'A']);
     assert.equal((await drafts())['q:gone'], undefined, 'no open question has it');
 
     fs.writeFileSync(ownerFile, '{"items":[]}');

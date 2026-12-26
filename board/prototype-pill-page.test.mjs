@@ -76,7 +76,13 @@ before(async () => {
       let body = '';
       for await (const chunk of req) body += chunk;
       const sent = JSON.parse(body);
-      if (url.pathname === '/api/drafts') { board.saves.push(sent); board.heard(sent); board.draft = { ...sent, at: new Date().toISOString() }; send('application/json', JSON.stringify({ at: board.draft.at })); return; }
+      if (url.pathname === '/api/drafts') {
+        const kept = { ...sent, at: new Date().toISOString() };
+        // The design last shown is a draft of its own, beside the question's.
+        if (sent.id.startsWith('q:')) { board.saves.push(sent); board.heard(sent); board.draft = kept; }
+        send('application/json', JSON.stringify(kept));
+        return;
+      }
       board.posts.push([url.pathname, sent]);
       send('application/json', '{}');
       return;

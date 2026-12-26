@@ -6,9 +6,13 @@
 //   BoardDraftBox.PAUSE_MS     the pause in typing after which a draft saves
 //   BoardDraftBox.fit(text, room)  the first of text that fits in room characters, CAP unless given
 //   BoardDraftBox.insert(box, text)  puts text at box's cursor, as much of it as fits, which setRangeText alone ignores
-//   BoardDraftBox.post(site, draft, keepalive)  saves {id, text, files, choice?} on the site (a ClaudeSite.site), its
-//                              text cut to fit; keepalive lets the request outlive the page → {at}; rejects if unsaved,
-//                              with .restarting when a restarting board turned it away (ui.js throughRestart)
+//   BoardDraftBox.stamp(draft, field)  the ISO time of a change to a field now, by this device's clock, and past the
+//                              change it was made over: draft is the server's as last heard, if any
+//   BoardDraftBox.post(site, draft, keepalive)  saves {id, text, files, choice?, times} on the site (a ClaudeSite.site),
+//                              times the stamp of each field that changed, its text cut to fit; keepalive lets the
+//                              request outlive the page → the draft as the server keeps it, {text, files, choice?, at,
+//                              times}, each field its newest change; rejects if unsaved, with .restarting when a
+//                              restarting board turned it away (ui.js throughRestart)
 //   BoardDraftBox.onHide(B, flush)  runs flush as the page hides and as the view B unmounts
 // Load this before ui-questions.js, attach.js and drafts.js. board/drafts.mjs imports it for CAP.
 globalThis.BoardDraftBox = (function () {
@@ -28,10 +32,14 @@ globalThis.BoardDraftBox = (function () {
     box.setRangeText(fit(text, CAP - box.value.length + (to - from)), from, to, 'end');
   }
 
+  const stamp = (draft, field) => new Date(Math.max(Date.now(), Date.parse(draft?.times?.[field] || draft?.at || 0) + 1)).toISOString();
+
   async function post(site, draft, keepalive) {
     const r = await fetch(site.url('api/drafts'), { method: 'POST', keepalive, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...draft, text: fit(draft.text) }) });
     if (!r.ok) throw Object.assign(new Error(`drafts ${r.status}`), { restarting: r.headers?.has('x-kickflip-restarting') === true });
-    return r.json();
+    const kept = await r.json();
+    // A board server not yet restarted onto this page's code answers {at} alone, having kept what was sent.
+    return 'text' in kept ? kept : { ...draft, ...kept };
   }
 
   function onHide(B, flush) {
@@ -40,5 +48,5 @@ globalThis.BoardDraftBox = (function () {
     B.atUnmount(flush);
   }
 
-  return { CAP, PAUSE_MS, fit, insert, post, onHide };
+  return { CAP, PAUSE_MS, fit, insert, stamp, post, onHide };
 })();

@@ -254,9 +254,10 @@
 //   POST /api/read               {marks: {card key: time}} → data/read.json (cards.mjs markRead), each mark only moving
 //                                forward, without waking Claude; every board answer carries each card's mark as its
 //                                readAt, and a card new to the board gets one as the server first sees it. A bad body → 400 {error}
-//   POST /api/drafts             {id, text, files, choice?} → data/drafts.json (drafts.mjs saveDraft): a composer's draft, ask or
-//                                item:<card key>, or a question's unsent pick and note, q:<question id>, at the server's time, without waking Claude → {at}; every board answer
-//                                carries them all as drafts, and a reply's goes when its card leaves the board. A bad body → 400 {error}
+//   POST /api/drafts             {id, text, files, choice?, times?} → data/drafts.json (drafts.mjs saveDraft): a composer's draft, ask or
+//                                item:<card key>, a question's unsent pick and note, q:<question id>, or the design a prototype page last
+//                                showed, shown:<page>, each field the newest change by its device's clock, without waking Claude → the draft
+//                                as kept; every board answer carries them all as drafts. A bad body → 400 {error}
 //   GET  /api/rules              {board, hub}: board.json's rules and the hub's from settings.json (hub/rules.mjs)
 //   POST /api/rules              {rules: [{id?, text}], base: [id]} → board.json's rules (settings.mjs saveBoardRules), and
 //                                when anything changed a `rules {scope: "board", added, edited, removed}` event, which
@@ -357,7 +358,7 @@ import { failDeadScriptRuns } from './script-offers.mjs';
 import { BoardError } from './checks.mjs';
 import { recordTap } from './record-tap.mjs';
 import { UNLOGGED_TAPS } from './unlogged-taps.mjs';
-import { draftOf, pruneDrafts, readDrafts, saveDraft } from './drafts.mjs';
+import { draftKeeper, draftOf, pruneDrafts, readDrafts, saveDraft } from './drafts.mjs';
 import { checkBlocker } from './outside-deps.mjs';
 import { cardName, readScriptOffer, tapMerge, appendStatus, appendCommand, archiveCards, archiveCount, readArchive, moveCard, pickUp, sendPush, readMarks, readDelivered, markRead, setHidden, readThreadLog, threadFile as siteThreadFile, appendRecord } from './cards.mjs';
 import { saveUpload, sendUpload } from './uploads.mjs';
@@ -1536,14 +1537,9 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // Each card new to the board is read up to now, and a card gone from it loses its mark (cards.mjs markRead), as the
   // server starts and after each board change.
   const markNewCards = pass('Read marks', async () => markRead(here, (await wholeBoard()).items.map((i) => i.key)));
-  // docs/adr/2026-11-18-1200-composer-drafts-live-on-the-server.md: a reply's draft goes with its card and a question's with
-  // its question once resolved, after each board change.
-  const dropGoneDrafts = pass('Drafts', async () => {
-    const board = await wholeBoard();
-    const cards = new Set(board.items.map((i) => i.key));
-    const open = new Set(board.owner.filter((q) => q.state !== 'resolved').map((q) => q.id));
-    await pruneDrafts(here, (id) => (id.startsWith('item:') ? cards.has(id.slice('item:'.length)) : !id.startsWith('q:') || open.has(id.slice('q:'.length))));
-  });
+  // docs/adr/2026-11-18-1200-composer-drafts-live-on-the-server.md: a draft goes with what it belongs to, after each board
+  // change.
+  const dropGoneDrafts = pass('Drafts', async () => pruneDrafts(here, draftKeeper(await wholeBoard())));
   // The checks only a board change and the server's start run, so the minute's check brings back one a failed read stopped.
   const changeChecks = [fileNewAsks, settleLanes, checkArchive, markNewCards, dropGoneDrafts];
 

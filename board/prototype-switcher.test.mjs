@@ -198,7 +198,7 @@ function prototypePage(url, { framed = false, inSheet = false, pillBoard = null,
     document: { getElementById: () => null, head: { insertAdjacentHTML: (_, html) => { styles += html; } }, body: { append: (el) => controls.push(el) }, documentElement: { style: { setProperty() {} }, classList: { add: (name) => classes.push(name) } },
       createElement: el, querySelector: (sel) => (sel === 'header.top a.back' ? backLink : null), addEventListener: (type, fn) => listeners.push({ target: 'document', type, fn }) },
     fetch: async (to, opts = {}) => {
-      if (opts.method === 'POST') { saved.push({ ...JSON.parse(opts.body), keepalive: opts.keepalive }); return { ok: true, json: async () => ({ at: '2026-11-18T10:00:00.000Z' }) }; }
+      if (opts.method === 'POST') { saved.push({ ...JSON.parse(opts.body), keepalive: opts.keepalive }); return { ok: true, json: async () => ({ ...JSON.parse(opts.body), at: '2026-11-18T10:00:00.000Z' }) }; }
       fetches++; asked.push(String(to)); return { json: async () => (/api\/questions/.test(to) ? { questions: resolved } : { owner, drafts: Object.fromEntries(Object.entries(drafts).map(([id, d]) => ['q:' + id, { text: d.note, choice: d.choice, files: [], at: '2026-11-18T09:00:00.000Z' }])), ownerTopics: topics, items: [{ key: 'w/A1', ref: 'INT-1', questions: { topic: 'item:w/A1' }, prototypes: pages && { open: false, pages } }] }) }; },
     ClaudeSite: { url: (p) => new URL(p, 'https://mac.ts.net/orch/').href, send: async (kind, data) => { sent.push([kind, data]); return {}; } },
   };
@@ -257,7 +257,7 @@ test('the check on the design already picked keeps it, and picking another keeps
   assert.equal(same.noteBox(), 'Kept');
   assert.match(button(same.pill(), 'check'), /ps-picked/);
   await same.tap('check');
-  assert.deepEqual(same.draft('q1'), { choice: 'A', note: 'Kept' });
+  assert.deepEqual(same.saved, [], 'the board has it already');
   assert.deepEqual(plain(same.moves), [['load', QUESTION_URL]]);
   const other = prototypePage(PAGE_URL, { owner: [onCard(question)], drafts: { q1: { choice: 'A', note: 'Kept' } } });
   await other.tap('go', 'B');
@@ -327,14 +327,55 @@ test("in the board's reader sheet, the check hands its question's URL to the she
   assert.deepEqual(plain(page.moves), [['sheet', 'reader-leave', QUESTION_URL]]);
 });
 
-// The board's page around a framed prototype: its board, whether the server sent it, and what the pill wrote.
-function boardPage({ owner = [], drafts = {}, resolved = [], landed = true } = {}) {
+// The board's page around a framed prototype: its board, whether the server sent it, what the pill wrote, and the design
+// each prototype page last showed.
+/** @param {{ owner?: any[], drafts?: any, resolved?: any[], landed?: boolean, shown?: Record<string, string> }} [board] */
+function boardPage({ owner = [], drafts = {}, resolved = [], landed = true, shown = {} } = {}) {
   const topic = { id: 'item:w/A1', questions: ['q1'] };
-  const page = { writes: [], asked: 0, landed, board: { owner, ownerTopics: [topic], items: [{ key: 'w/A1', ref: 'INT-1', questions: { topic: topic.id } }] } };
+  const page = { writes: [], asked: 0, landed, shown,board: { owner, ownerTopics: [topic], items: [{ key: 'w/A1', ref: 'INT-1', questions: { topic: topic.id } }] } };
   page.pillBoard = { board: () => page.board, landed: () => page.landed, draft: (id) => drafts[id] ?? {}, write: (id, d) => { drafts[id] = d; page.writes.push([id, { ...d }]); }, save() {},
+    shown: (file) => shown[file], show: (file, option) => { shown[file] = option; },
     resolved: async () => { page.asked++; return resolved; }, changed: null };
   return page;
 }
+
+// docs/adr/2026-12-26-0712-every-choice-is-kept-before-its-confirmed.md
+test('the picker opens on the design it last showed, unless its address names one or that design is gone, and looking at one picks nothing', async () => {
+  const FILE = 'prototype-snooze.html';
+  const openOn = (shown, url = PAGE_URL) => {
+    const around = boardPage({ owner: [onCard(question)], shown });
+    return { around, page: prototypePage(url, { inSheet: true, pillBoard: around.pillBoard, owner: [] }) };
+  };
+  const first = openOn({});
+  assert.deepEqual([plain(first.page.rendered), first.around.shown], [['A'], {}], 'the first design, which the owner has not chosen to see');
+  await first.page.tap('go', 'B');
+  assert.deepEqual([first.around.shown, first.around.writes], [{ [FILE]: 'B' }, []]);
+  assert.deepEqual(plain(openOn(first.around.shown).page.rendered), ['B'], 'reopened, with no other drawn first');
+  assert.deepEqual(plain(openOn({ [FILE]: 'Z' }).page.rendered), ['A'], 'a design that is gone');
+  const named = openOn({ [FILE]: 'B' }, PAGE_URL + '&variant=A');
+  assert.deepEqual([plain(named.page.rendered), named.around.shown], [['A'], { [FILE]: 'A' }], 'an address that names one');
+});
+
+test("opened over a saved copy of the board, the picker moves to the design another device showed once the server answers, and never after the owner's own switch", async () => {
+  const FILE = 'prototype-snooze.html';
+  const around = boardPage({ owner: [onCard(question)], landed: false });
+  const page = prototypePage(PAGE_URL, { inSheet: true, pillBoard: around.pillBoard, owner: [] });
+  around.landed = true;
+  around.shown[FILE] = 'B';
+  around.pillBoard.changed();
+  assert.deepEqual(plain(page.rendered), ['A', 'B']);
+  around.shown[FILE] = 'A';
+  around.pillBoard.changed();
+  assert.deepEqual(plain(page.rendered), ['A', 'B'], 'an open picker stays where it is');
+
+  const mine = boardPage({ owner: [onCard(question)], landed: false, shown: { [FILE]: 'B' } });
+  const switched = prototypePage(PAGE_URL, { inSheet: true, pillBoard: mine.pillBoard, owner: [] });
+  await switched.tap('go', 'A');
+  mine.landed = true;
+  mine.shown[FILE] = 'B';
+  mine.pillBoard.changed();
+  assert.deepEqual(plain(switched.rendered), ['B', 'A']);
+});
 
 // docs/adr/2026-12-24-1205-the-prototype-selector-is-a-pill-you-can-drag.md
 test("in the board's reader sheet the pill is whole as it mounts, from the board around it, fetches nothing, writes that board's one draft and follows its changes", async () => {

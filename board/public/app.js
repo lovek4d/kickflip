@@ -25,13 +25,14 @@ window.BoardView = (function () {
 
   // docs/adr/2026-12-24-0900-a-reload-keeps-the-open-cards-and-the-place.md
   // docs/adr/2026-12-25-1110-a-reload-closes-done-tasks-and-keeps-open-sheets.md
-  // A reload keeps each board's open cards, sheets and place, and nothing of the Done lane's (app-lanes.js). This tab's
+  // A reload keeps each board's open cards, sheets, place, unsaved picks and notes and the designs its prototypes last
+  // showed, and nothing of the Done lane's (app-lanes.js). This tab's
   // sessionStorage takes them as the page hides or goes (a phone drops a hidden page with no pagehide), marking the
   // history entry, and a reload, or a load of a marked entry, seeds `places` from them. `reloaded` marks a seeded place,
   // and `returns` the board the reload is of, whose address opens no card. A sheet's saved state is JSON (app-core.js
   // keepSheet).
   const RELOAD_KEY = 'boardPlaces';
-  const reloadKept = ({ openItems, threads, sheets, y, tops, from }) => ({ openItems, threads, sheets, y, tops, from });
+  const reloadKept = ({ openItems, threads, sheets, y, tops, from, drafts }) => ({ openItems, threads, sheets, y, tops, from, drafts });
   function keepForReload() {
     const out = {};
     for (const [route, place] of places) out[route] = reloadKept(place);
@@ -213,7 +214,8 @@ window.BoardView = (function () {
       B.drafts = BoardDrafts.create(B);
       // The questions' unsent picks and notes (ui-questions.js questionDrafts) save as a box loses focus and as the page hides.
       const { questionDrafts } = BoardUI;
-      questionDrafts.use(B.site);
+      questionDrafts.use(B.site, place?.drafts);
+      keep(() => ({ drafts: questionDrafts.kept() }));
       B.on(B.root, 'focusout', () => questionDrafts.flush());
       BoardDraftBox.onHide(B, () => questionDrafts.flush(true));
       for (const p of parts) p(B);

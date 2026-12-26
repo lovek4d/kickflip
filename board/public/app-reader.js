@@ -45,8 +45,8 @@ BoardView.part((B) => {
   let notesKey = null;
   // Whether the open sheet's notes follow the opened card (followCardNotes), as opposed to a view the owner opened.
   let autoNotes = false;
-  // The card page the sheet shows, {url, q, listed, title, top, option}, listed whether the Round sheet is out, top a
-  // preview's own scroll as it last sent it and option the one a prototype shows, else null.
+  // The card page the sheet shows, {url, q, listed, title, top}, listed whether the Round sheet is out and top a
+  // preview's own scroll as it last sent it, else null.
   let page = null;
   // The pages under the one shown, bottom first, each {body, logFile, runView, flow, notesKey, page, title, ref, scroll}:
   // its body kept, hidden, so a framed page keeps running where it was.
@@ -519,7 +519,7 @@ BoardView.part((B) => {
     if (!visualAt(url) && page.drawn !== cardSign(cardOfPage(url))) paintPage();
   }
   // href: the page's URL. A page already open stays put. → true, the shell's sign that the board took it (shell.js go).
-  // back: as openLog's, its top a preview's own scroll and its option the one a prototype showed.
+  // back: as openLog's, its top a preview's own scroll.
   function openPage(href, back = null) {
     const url = new URL(href, location.href).href;
     if (resurface((v) => v.page?.url === url)) return true;
@@ -530,19 +530,16 @@ BoardView.part((B) => {
   const siteHref = (link) => new URL(B.site.url(link), location.href).href;
   // The page at url in the sheet's body, in place of what it holds.
   function framePage(url, back = null) {
-    const shown = { url, q: new URL(url).searchParams.get('q'), listed: false, title: '', top: back?.top ?? 0, option: back?.option };
+    const shown = { url, q: new URL(url).searchParams.get('q'), listed: false, title: '', top: back?.top ?? 0 };
     page = shown;
     sheet.classList.add('reader-page');
     const kept = keptAt(url);
-    const from = new URL(url);
-    if (shown.option) from.searchParams.set('variant', shown.option);
-    body.innerHTML = `<iframe class="reader-frame"${kept ? '' : ` src="${esc(from.href)}"`} title="Card page"></iframe>`;
+    body.innerHTML = `<iframe class="reader-frame"${kept ? '' : ` src="${esc(url)}"`} title="Card page"></iframe>`;
     const frame = body.querySelector('iframe.reader-frame');
     // On the frame before its page runs, so a prototype's pill is whole in its first paint (prototype-switcher.js).
-    /** @type {any} */ (frame).pillBoard = Object.assign(globalThis.BoardUI.pillBoard(B.site, { board: () => state.board, landed: () => state.landed }),
-      { showing: (option) => { shown.option = option; } });
+    /** @type {any} */ (frame).pillBoard = globalThis.BoardUI.pillBoard(B.site, { board: () => state.board, landed: () => state.landed });
     B.on(frame, 'load', () => framedPage(frame, shown));
-    if (kept) loadKept(frame, from.href, kept);
+    if (kept) loadKept(frame, url, kept);
     paintPage();
   }
   // [A device keeps the prototypes of active tasks](../../docs/adr/2026-12-25-1310-a-device-keeps-the-prototypes-of-active-tasks.md)
@@ -651,22 +648,23 @@ BoardView.part((B) => {
     stopReading?.();
   }
 
-  // Where a view is read, {following, top, source, lane, from, option}: whether it follows its end, else its scroll, a framed
-  // page's its own, and a prototype's option on screen; whether Source is on, an Activity's lane and, scrolled up, the oldest step it held, which make it the length
+  // Where a view is read, {following, top, source, lane, from}: whether it follows its end, else its scroll, a framed
+  // page's its own; whether Source is on, an Activity's lane and, scrolled up, the oldest step it held, which make it the length
   // top was read at. A view reopened and
   // not drawn since still has the one it came with.
   function readAt({ runView, flow, page, scroll }) {
-    if (page) return { top: page.top, option: page.option };
+    if (page) return { top: page.top };
     if (flow.lines === null) return flow.back;
     return { following: flow.following, top: scroll, source: flow.source, lane: runView?.lane, from: flow.following ? undefined : runView?.activity?.[0]?.id };
   }
   // The views the open sheet shows, bottom first: each a card page's URL, a log's file, a run's or a card's notes, with
-  // where it is read.
+  // where it is read. A prototype comes back on the design it last showed (BoardUI.questionDrafts), so its URL names none.
+  const unnamed = (url) => { const to = new URL(url); if (!to.searchParams.has('variant')) return url; to.searchParams.delete('variant'); return to.href; };
   function save() {
     if (!sheet.open || sheet.classList.contains('closing')) return null;
     const views = [...under, { logFile, runView, flow, notesKey, page, scroll: body.scrollTop }].map((v, i, all) => {
       const back = readAt(v);
-      if (v.page) return { page: v.page.url, back };
+      if (v.page) return { page: unnamed(v.page.url), back };
       if (v.logFile) return { log: v.logFile, back };
       if (v.runView) return { run: { key: v.runView.key, run: v.runView.run, section: v.runView.section, view: v.runView.view }, back };
       return { notes: v.notesKey, auto: autoNotes && i === all.length - 1, back };

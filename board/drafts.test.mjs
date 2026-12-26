@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { tempDir } from '../shared/temp-dir.mjs';
-import { draftOf, draftsFile, pruneDrafts, readDrafts, saveDraft } from './drafts.mjs';
+import { draftKeeper, draftOf, draftsFile, pruneDrafts, readDrafts, saveDraft } from './drafts.mjs';
 
 const shot = { name: 'shot.png', url: 'uploads/1-shot.png', type: 'image/png', size: 3 };
 
@@ -16,7 +16,11 @@ test('draftOf takes a composer id, its text and its uploaded files, rebuilding e
   assert.deepEqual(draftOf(site, { id: 'q:t1-audit', text: 'Note', choice: 'B' }), { id: 'q:t1-audit', text: 'Note', choice: 'B', files: [] });
   assert.deepEqual(draftOf(site, { id: 'q:q1', text: '', choice: null }), { id: 'q:q1', text: '', choice: null, files: [] });
   assert.deepEqual(draftOf(site, { id: 'q:q1', text: '' }), { id: 'q:q1', text: '', files: [] }, 'no choice until one is made');
-  for (const bad of [{ id: 'q:', text: '' }, { id: 'q:q1', text: '', choice: 5 }, { id: 'q:q1', text: '', files: [shot] }, { id: 'ask', text: '', choice: 'A' }, {},{ id: 'edit:e1', text: '' }, { id: 'item:', text: '' }, { id: 'ask', text: 5 }, { id: 'ask', text: 'x'.repeat(20_001) },
+  const times = { choice: '2026-12-25T10:00:00.000Z' };
+  assert.deepEqual(draftOf(site, { id: 'shown:prototype-cart.html', text: '', choice: 'B', times }), { id: 'shown:prototype-cart.html', text: '', choice: 'B', files: [], times });
+  for (const bad of [{ id: 'shown:prototype-cart.html', text: '' }, { id: 'shown:prototype-cart.html', text: '', choice: null }, { id: 'shown:prototype-cart.html', text: 'x', choice: 'B' }, { id: 'shown:../board.json', text: '', choice: 'B' },
+    { id: 'ask', text: '', times: { text: 'soon' } }, { id: 'ask', text: '', times: { at: times.choice } }, { id: 'ask', text: '', times: null },
+    { id: 'q:', text: '' },{ id: 'q:q1', text: '', choice: 5 }, { id: 'q:q1', text: '', files: [shot] }, { id: 'ask', text: '', choice: 'A' }, {},{ id: 'edit:e1', text: '' }, { id: 'item:', text: '' }, { id: 'ask', text: 5 }, { id: 'ask', text: 'x'.repeat(20_001) },
     { id: 'ask', text: '', files: {} }, { id: 'ask', text: '', files: [{ ...shot, url: '../board.json' }] }]) {
     assert.throws(() => draftOf(site, bad), (e) => e.status === 400, JSON.stringify(bad).slice(0, 80));
   }
@@ -27,7 +31,7 @@ test("a draft holds at most the drafted boxes' cap, which at three bytes a chara
   const { CAP } = globalThis.BoardDraftBox;
   assert.equal(CAP, 20_000);
   const files = Array.from({ length: 12 }, (_, n) => ({ ...shot, url: `uploads/${1_700_000_000_000 + n}-shot.png`, path: `/Users/someone/.claude/kickflip/sites/board/data/uploads/${1_700_000_000_000 + n}-shot.png` }));
-  const body = { id: 'item:board/T-1000', text: '漢'.repeat(CAP), files };
+  const body = { id: 'item:board/T-1000', text: '漢'.repeat(CAP), files, times: { text: '2026-12-25T10:00:00.000Z', files: '2026-12-25T10:00:00.000Z' } };
   assert.ok(Buffer.byteLength(JSON.stringify(body)) < 64 * 1024, String(Buffer.byteLength(JSON.stringify(body))));
   assert.equal(draftOf('/s', body).text.length, CAP);
   assert.throws(() => draftOf('/s', { id: 'q:q1', text: 'x'.repeat(CAP + 1) }), (e) => e.status === 400 && /20000 characters/.test(e.message));
@@ -49,10 +53,11 @@ test('saveDraft stamps each save later than the one it replaces, an emptied draf
   assert.ok(two.at > one.at, `${two.at} after ${one.at}`);
   await saveDraft(site, { id: 'ask', text: 'New', files: [] });
   const cleared = await saveDraft(site, { id: 'ask', text: '', files: [] });
-  assert.deepEqual(await readDrafts(site), { 'item:w/T-1': { text: 'Hi there', files: [shot], at: two.at }, ask: { text: '', files: [], at: cleared.at } });
+  assert.deepEqual([two.text, two.files, cleared.text], ['Hi there', [shot], '']);
+  assert.deepEqual(await readDrafts(site), { 'item:w/T-1': two, ask: cleared }, 'a save answers with the draft as kept');
 
   const pick = await saveDraft(site, { id: 'q:q1', text: 'Why', files: [], choice: 'A' });
-  assert.deepEqual((await readDrafts(site))['q:q1'], { text: 'Why', files: [], choice: 'A', at: pick.at });
+  assert.deepEqual([pick.text, pick.choice], ['Why', 'A']);
 
   const written = fs.statSync(draftsFile(site)).mtimeMs;
   await pruneDrafts(site, () => true);
@@ -61,4 +66,64 @@ test('saveDraft stamps each save later than the one it replaces, an emptied draf
   assert.deepEqual(Object.keys(await readDrafts(site)).sort(), ['ask', 'q:q1']);
   await pruneDrafts(site, (id) => id === 'ask');
   assert.deepEqual(Object.keys(await readDrafts(site)), ['ask']);
+});
+
+// docs/adr/2026-12-26-0712-every-choice-is-kept-before-its-confirmed.md
+const HOUR = 3_600_000;
+const STARTED = Date.now();
+const ago = (hours) => new Date(STARTED - hours * HOUR).toISOString();
+const page = 'shown:prototype-cart.html';
+
+test("an older change that arrives late loses, whatever order the saves come in, and the answer is the draft that won", async () => {
+  const site = tempDir('drafts-');
+  const mac = await saveDraft(site, { id: page, text: '', files: [], choice: 'C', times: { choice: ago(1) } });
+  const phone = await saveDraft(site, { id: page, text: '', files: [], choice: 'B', times: { choice: ago(2) } });
+  assert.deepEqual([phone.choice, phone], ['C', mac], 'nothing changed, its time included');
+  const later = await saveDraft(site, { id: page, text: '', files: [], choice: 'A', times: { choice: ago(0.5) } });
+  assert.equal(later.choice, 'A');
+  assert.ok(later.at > mac.at);
+});
+
+test("a clock an hour ahead counts as the server's now, so it holds nothing against a change made after it", async () => {
+  const site = tempDir('drafts-');
+  const ahead = await saveDraft(site, { id: page, text: '', files: [], choice: 'B', times: { choice: ago(-1) } });
+  assert.equal(ahead.times.choice, ahead.at);
+  assert.equal((await saveDraft(site, { id: page, text: '', files: [], choice: 'C', times: { choice: new Date().toISOString() } })).choice, 'C');
+});
+
+test('a pick on one device and a note on another both stay, and a pick taken back goes', async () => {
+  const site = tempDir('drafts-');
+  await saveDraft(site, { id: 'q:q1', text: '', files: [], choice: 'B', times: { choice: ago(2) } });
+  const both = await saveDraft(site, { id: 'q:q1', text: 'Wider', files: [], times: { text: ago(3) } });
+  assert.deepEqual([both.choice, both.text], ['B', 'Wider']);
+  const sent = await saveDraft(site, { id: 'q:q1', text: '', files: [], times: { text: ago(1), choice: ago(1) } });
+  assert.deepEqual(['choice' in sent, sent.text], [false, '']);
+  const late = await saveDraft(site, { id: 'q:q1', text: 'Half typed', files: [], choice: 'A', times: { text: ago(1.5), choice: ago(1.5) } });
+  assert.deepEqual(late, sent, 'a sent draft stays empty against an older save');
+});
+
+test('a draft from before its fields had times changed whole at its at', async () => {
+  const site = tempDir('drafts-');
+  fs.mkdirSync(path.dirname(draftsFile(site)), { recursive: true });
+  fs.writeFileSync(draftsFile(site), JSON.stringify({ drafts: { ask: { text: 'Kept', files: [], at: ago(2) } } }));
+  assert.equal((await saveDraft(site, { id: 'ask', text: 'Older', files: [], times: { text: ago(3) } })).text, 'Kept');
+  assert.equal((await saveDraft(site, { id: 'ask', text: 'Newer', files: [], times: { text: ago(1) } })).text, 'Newer');
+});
+
+test('a save answered with its time alone, by a server from before this one, was kept as sent', async (t) => {
+  const answers = [{ at: ago(0) }, { text: 'Newer', files: [], at: ago(0) }];
+  t.mock.method(globalThis, 'fetch', async () => ({ ok: true, json: async () => answers.shift() }));
+  const site = { url: (p) => p };
+  const draft = { id: 'ask', text: 'Mine', files: [], times: { text: ago(1) } };
+  assert.equal((await globalThis.BoardDraftBox.post(site, draft, false)).text, 'Mine');
+  assert.equal((await globalThis.BoardDraftBox.post(site, draft, false)).text, 'Newer');
+});
+
+test('a draft goes with what it belongs to: a card, an open question, a prototype page of either', () => {
+  const keeps = draftKeeper({
+    items: [{ key: 'w/A1', prototypes: { pages: [{ url: 'prototype-cart.html?q=q1' }, { url: 'prototype-flow.html', shown: true }] } }, { key: 'w/A2' }],
+    owner: [{ id: 'q1', state: 'open', url: 'prototype-cart.html?q=q1' }, { id: 'q2', state: 'resolved', url: 'prototype-old.html?q=q2' }, { id: 'q3', state: 'open', url: '/board/prototype-lone.html?q=q3' }],
+  });
+  const ids = ['ask', 'item:w/A1', 'item:w/A9', 'q:q1', 'q:q2', page, 'shown:prototype-flow.html', 'shown:prototype-old.html', 'shown:prototype-lone.html'];
+  assert.deepEqual(ids.filter(keeps), ['ask', 'item:w/A1', 'q:q1', page, 'shown:prototype-flow.html', 'shown:prototype-lone.html']);
 });

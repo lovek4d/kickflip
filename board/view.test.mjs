@@ -4233,11 +4233,12 @@ function boardOnDom({ open = [], seen = {}, stored = [], filter = null, board, t
   const gets = [];
   const downloads = [];
   const patched = [];
-  // A draft saved answers with the server's time of the save, each later than the last, as board/drafts.mjs saveDraft does.
-  let draftSaves = 0;
+  // A draft saved answers with it as kept, at the server's time of the save, each later than the last, as board/drafts.mjs
+  // saveDraft does.
+  let draftSaved = Date.parse('2026-11-13T12:00:00.000Z');
   page.win.fetch = async (url, opts = {}) => {
     const u = new URL(url, 'https://mac.ts.net/');
-    if (opts.method === 'POST' && u.pathname.endsWith('/api/drafts')) { posts.push([u.pathname, JSON.parse(opts.body)]); const at = `2026-11-13T12:00:00.${String(++draftSaves).padStart(3, '0')}Z`; return { ok: true, status: 200, json: async () => ({ at }) }; }
+    if (opts.method === 'POST' && u.pathname.endsWith('/api/drafts')) { posts.push([u.pathname, JSON.parse(opts.body)]); draftSaved = Math.max(draftSaved, ...Object.values(server.board?.drafts || {}).map((d) => Date.parse(d.at))) + 1; const at = new Date(draftSaved).toISOString(); return { ok: true, status: 200, json: async () => ({ ...JSON.parse(opts.body), at }) }; }
     if (opts.method === 'POST' && u.pathname === '/_hub/exit-orchestrator') { posts.push([u.pathname, JSON.parse(opts.body)]); return exit.answer(); }
     if (u.pathname === '/_hub/exit-orchestrator/board-a') return exit.stops ? exit.stops() : { ok: true, status: 200, json: async () => ({ busy: false, task: null, helpers: [] }) };
     if (opts.method === 'POST') { posts.push([u.pathname, JSON.parse(opts.body)]); return { ok: true, status: 200, json: async () => ({ ok: true }) }; }
@@ -5011,8 +5012,9 @@ test("Reply clears the box and shows the message at once as sending…, its butt
 });
 
 // docs/adr/2026-11-18-1200-composer-drafts-live-on-the-server.md
-// The drafts the page saved on the board (POST api/drafts), in order.
-const draftPosts = (b) => b.posts.filter(([p]) => p.endsWith('/api/drafts')).map(([, d]) => d);
+// The drafts the page saved on the board (POST api/drafts), in order, and the fields each said had changed.
+const draftPosts = (b) => b.posts.filter(([p]) => p.endsWith('/api/drafts')).map(([, { times, ...d }]) => d);
+const draftChanges = (b) => b.posts.filter(([p]) => p.endsWith('/api/drafts')).map(([, d]) => Object.keys(d.times));
 const draftAt = (n) => `2026-11-13T13:00:0${n}.000Z`;
 test("a reply box draws its draft from the board's drafts, and saves what is typed on the board after a 1 s pause, at once as the box loses focus or the page hides, never twice the same; Send empties it there", async () => {
   const board = { ...boardOf([workCard('T1')]), drafts: { 'item:w/T1': { text: 'Begun on the phone', files: [], at: draftAt(1) } } };
@@ -5084,7 +5086,8 @@ test("a draft saved on another device fills its box with the board that brings i
   box().blur();
   b.page.fire(b.root, 'focusout', { target: box() });
   await b.settle();
-  assert.deepEqual(draftPosts(b), [{ id: 'item:w/T1', text: 'Mac words', files: [shot] }], 'the last save wins');
+  assert.deepEqual(draftPosts(b), [{ id: 'item:w/T1', text: 'Mac words', files: [shot] }], 'the newest change wins');
+  assert.deepEqual(draftChanges(b), [['text']], "its files are the phone's to change");
 
   await drafted('Stale', draftAt(1));
   assert.equal(box().value, 'Mac words');
@@ -5092,14 +5095,37 @@ test("a draft saved on another device fills its box with the board that brings i
   b.view.unmount();
 });
 
-// A board whose draft saves wait for the test: held lists each as {body, keepalive, answer()}.
+// docs/adr/2026-12-26-0712-every-choice-is-kept-before-its-confirmed.md
+test("a save that loses to a newer change leaves the box with the words the server kept, once it isn't being typed in", async () => {
+  const b = boardOnDom({ board: { ...boardOf([]), drafts: {} }, threads: {} });
+  await b.settle();
+  const held = holdDraftSaves(b);
+  const box = b.root.querySelector('#askText');
+  box.focus();
+  box.value = 'Typed offline';
+  b.page.fire(b.root, 'input', { target: box });
+  b.page.runTimers(1000);
+  await b.settle();
+  assert.deepEqual(Object.keys(held[0].body.times), ['text']);
+  held[0].answer({ text: 'Typed later, on the phone' });
+  await b.settle();
+  assert.equal(box.value, 'Typed offline', 'a box in focus is left alone');
+  box.blur();
+  b.page.fire(b.root, 'focusout', { target: box });
+  await b.settle();
+  assert.deepEqual([box.value, held.length], ['Typed later, on the phone', 1]);
+  b.view.unmount();
+});
+
+// A board whose draft saves wait for the test: held lists each as {body, keepalive, answer(kept)}, kept what the server
+// has newer than the save.
 function holdDraftSaves(b) {
   const held = [];
   const fetched = b.page.win.fetch;
   b.page.win.fetch = (url, opts = {}) => {
     if (opts.method !== 'POST' || !String(url).endsWith('/api/drafts')) return fetched(url, opts);
     const n = held.length + 1;
-    return new Promise((resolve) => held.push({ body: JSON.parse(opts.body), keepalive: Boolean(opts.keepalive), answer: () => resolve({ ok: true, status: 200, json: async () => ({ at: draftAt(n) }) }) }));
+    return new Promise((resolve) => held.push({ body: JSON.parse(opts.body), keepalive: Boolean(opts.keepalive), answer: (kept = {}) => resolve({ ok: true, status: 200, json: async () => ({ ...JSON.parse(opts.body), ...kept, at: draftAt(n) }) }) }));
   };
   return held;
 }
@@ -8457,7 +8483,9 @@ async function twoBoards({ shop, other = boardOf([workCard('O1')]), path = '/sho
     if (u.pathname.endsWith('/api/notes')) return { notes: {} };
     return [];
   };
-  const fetch = async (url) => ({ ok: true, status: 200, json: async () => structuredClone(answer(new URL(url, 'https://mac.ts.net/'))) });
+  let draftSaves = 0;
+  const kept = (draft) => ({ ...JSON.parse(draft), at: new Date(NOW + ++draftSaves).toISOString() });
+  const fetch = async (url, { body = '' } = {}) => ({ ok: true, status: 200, json: async () => (String(url).endsWith('/api/drafts') ? kept(body) : structuredClone(answer(new URL(url, 'https://mac.ts.net/')))) });
   /** @type {any} */
   const opts = { fetch, storage: memoryStorage(stored), realBoards: true, width };
   /** @type {any} */
@@ -10732,6 +10760,51 @@ test("a prototype's frame holds the board its pill reads: live, told of each cha
   pillBoard.save();
   await b.settle();
   assert.deepEqual(b.posts.filter(([p]) => p.endsWith('/api/drafts')).map(([, d]) => [d.id, d.choice, d.text]), [['q:q1', 'a', 'Mine']]);
+  b.view.unmount();
+});
+
+// docs/adr/2026-12-26-0712-every-choice-is-kept-before-its-confirmed.md
+test("the design a prototype last showed is a draft of its own: one from another device is what the page opens on, a switch saves beside the question's draft, and it is kept over a reload with a save not yet answered", async () => {
+  const shown = (choice, at) => ({ 'shown:prototype-x1.html': { text: '', files: [], choice, at } });
+  const board = { ...questionsBoard([openQuestion('q1', 'item:w/P1', { url: 'prototype-x1.html?q=q1' })], []), items: [workCard('P1', { ref: '#287', questions: { topic: 'item:w/P1' } })], drafts: shown('B', draftAt(1)) };
+  const b = boardOnDom({ board, threads: {}, width: 1280 });
+  await b.settle();
+  const { questionDrafts, getDraft } = /** @type {any} */ (b.page.win).BoardUI;
+  b.view.B.openPage('https://mac.ts.net/board-a/prototype-x1.html?q=q1');
+  const { pillBoard } = b.root.querySelector('#readerSheet iframe.reader-frame');
+  assert.equal(pillBoard.shown('prototype-x1.html'), 'B');
+  pillBoard.show('prototype-x1.html', 'C');
+  assert.deepEqual([pillBoard.shown('prototype-x1.html'), { ...getDraft('q1') }], ['C', {}], 'looking at C picks nothing');
+  const kept = JSON.parse(JSON.stringify(questionDrafts.kept()));
+  assert.deepEqual(kept.map((d) => [d.key, d.copy.choice, Object.keys(d.times)]), [['shown:prototype-x1.html', 'C', ['choice']]]);
+  b.page.runTimers(1000);
+  await b.settle();
+  assert.deepEqual(draftPosts(b), [{ id: 'shown:prototype-x1.html', text: '', files: [], choice: 'C' }]);
+
+  questionDrafts.use({ url: (p) => `https://mac.ts.net/board-a/${p}` }, kept);
+  assert.equal(pillBoard.shown('prototype-x1.html'), 'C', 'as the page left it');
+  await b.settle();
+  assert.equal(draftPosts(b).length, 2, 'and the save it was owed goes again');
+  questionDrafts.take(shown('D', '2027-01-01T00:00:00.000Z'));
+  assert.equal(pillBoard.shown('prototype-x1.html'), 'D');
+  b.view.unmount();
+});
+
+test("a pick here and a note from another device both stay: the pick's save names only the pick, and the page takes the draft the server kept", async () => {
+  const board = { ...questionsBoard([openQuestion('q1', 'item:w/P1')], []), items: [workCard('P1', { questions: { topic: 'item:w/P1' } })], drafts: {} };
+  const b = boardOnDom({ board, threads: {} });
+  await b.settle();
+  const held = holdDraftSaves(b);
+  const { getDraft, setDraft } = /** @type {any} */ (b.page.win).BoardUI;
+  setDraft('q1', { choice: 'a' });
+  await b.change({ board: { ...board, drafts: { 'q:q1': { text: 'From the phone', files: [], at: '2026-11-13T12:59:00.000Z' } } } });
+  assert.deepEqual({ ...getDraft('q1') }, { choice: 'a' }, 'a change the server has yet to answer for stays');
+  b.page.runTimers(1000);
+  await b.settle();
+  assert.deepEqual([held[0].body.choice, Object.keys(held[0].body.times)], ['a', ['choice']]);
+  held[0].answer({ text: 'From the phone' });
+  await b.settle();
+  assert.deepEqual({ ...getDraft('q1') }, { choice: 'a', note: 'From the phone' });
   b.view.unmount();
 });
 

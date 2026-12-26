@@ -295,6 +295,6 @@ test("a kept prototype opens from the device with the network off, in its sandbo
   await reached('heard.length', 'it switches');
   await loads(() => tab.cdp('Page.reload'));
   await reached('heard.length === 2', 'a reload brings it back over the one beneath');
-  assert.deepEqual(await run(`[heard.map((h) => h.option), [...document.querySelectorAll('iframe.reader-frame')].filter((f) => /prototype-shelf\\.html\\?q=q2&variant=B$/.test(f.src)).length]`), [['B', 'B'], 1], 'each on its option, with no other drawn first');
+  assert.deepEqual(await run(`[heard.map((h) => h.option), [...document.querySelectorAll('iframe.reader-frame')].filter((f) => /prototype-shelf\\.html\\?q=q2$/.test(f.src)).length]`), [['B', 'B'], 1], 'each on its option, with no other drawn first');
   fs.rmSync(path.join(web, 'manifest.json'));
 });

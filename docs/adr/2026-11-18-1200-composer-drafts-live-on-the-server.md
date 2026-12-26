@@ -1,5 +1,7 @@
 # Composer drafts live on the server
 
+Amended by [every choice is kept before it's confirmed](2026-12-26-0712-every-choice-is-kept-before-its-confirmed.md): the newest change to each field wins, by the device's clock, in place of the last save to arrive, and the design a prototype page last showed is a draft too.
+
 Amended by [the hub page's New lists only the router's requests](2026-12-24-1220-the-hub-pages-new-lists-only-the-routers-requests.md): the hub page has no New task box, so the hub keeps no draft.
 
 A thread reply's draft and the New task box's draft live on the server of the page they're on, one copy for every

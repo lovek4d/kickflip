@@ -1,6 +1,6 @@
 # A prototype opens full screen from its pill
 
-Status: accepted (lovek4d/kickflip#2120). Amends [notes, prototypes and visuals open only in the board's sheet](2026-12-18-1857-notes-prototypes-and-visuals-open-only-in-the-sheet.md): a prototype still opens in the sheet, and from there one option can take the whole screen.
+Status: accepted (lovek4d/kickflip#2120). Amends [notes, prototypes and visuals open only in the board's sheet](2026-12-18-1857-notes-prototypes-and-visuals-open-only-in-the-sheet.md): a prototype still opens in the sheet, and from there one option can take the whole screen. Amended by [every choice is kept before it's confirmed](2026-12-26-0712-every-choice-is-kept-before-its-confirmed.md): the option a prototype showed is a synced draft, not part of the kept sheet.
 
 A prototype that is about the whole screen, such as a page that scrolls, a sheet over the keyboard or a phone turned sideways, can't be judged inside the sheet's frame under a pill. Two were set up by hand as pages of their own, and opening one from a phone was a nuisance. The owner wanted "an immersive page that just represents the page and you navigate to it and then you swipe back", with little else changed, and picked "Full screen only, no asking" with the icon left of the pencil.
 
