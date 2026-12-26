@@ -205,8 +205,7 @@ export async function askFile(site, slug) {
   await fs.mkdir(sources[0].dir, { recursive: true });
   return { source: sources[0], itemFile: await readJSON(sources[0].file, { items: [] }) };
 }
-// What createItem writes in the notes of ask's card: who asked with its words, and under Working notes the notes it came
-// with.
+// What createItem writes in the notes of ask's card: who asked with its words, and the notes it came with.
 const askNotes = (ask, events) => ({ from: askSource(ask, askText(ask, events)), working: ask.data?.notes });
 // The fields of a T-<n> card for ask, New for a person's, else Triaging. A reader ask goes straight to reading, owing its
 // brief (fileAsk writes it). A skill's owes its run.
@@ -217,7 +216,7 @@ async function askItemOf(site, { source }, ask, title, events, vetted) {
   if (ask.data?.asked?.by === 'triage') item.triage = true;
   const words = askText(ask, events);
   oweRequest(item, ask, words);
-  if (ask.data?.skill) item.briefs = [skillEntry(ask.data)];
+  if (ask.data?.skill) item.briefs = [skillEntry(ask.data, undefined, ask.id)];
   if (requestOf(ask) === READER) moveTodo(item, PLANNER_PHASE[READER], { at: created });
   else if (!fromPerson(ask)) moveTodo(item, TRIAGING);
   await takeStart(item, ask, vetted);

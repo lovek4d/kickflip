@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { actorNow } from './actor.mjs';
-import { ANSWER, PAST_READERS, READER, REPORT, VISUAL } from './agent-kinds.mjs';
+import { ANSWER, BRIEF_KINDS, PAST_READERS, REPORT, rowOf, VISUAL } from './agent-kinds.mjs';
 import { agentName } from './agent-names.mjs';
 import { fail, needSite, pageUrl, text } from './checks.mjs';
 import { appendThreadLine, cardName, loadToChange, parseKey, readThreadLog, refuseLocalPaths, refuseQuestionIds, refuseUnborn, threadFile } from './cards.mjs';
@@ -77,14 +77,14 @@ export async function postAnswer(site, key, { words, refs }) {
 }
 
 // docs/adr/2026-12-23-0100-research-and-review-are-one-reader-agent.md
-// `report post <file/id> --file <report.md>`: words, the markdown report of the reader that runs the command on its own
-// card, kept with its run (run-read.mjs readRun) and named by its record (report), with one line in the card's thread
+// `report post <file/id> --file <report.md>`: words, the markdown report of the agent that runs the command on its own
+// card, a reader's or that of a grill or prototype with something to say and nothing to ask, kept with its run (run-read.mjs readRun) and named by its record (report), with one line in the card's thread
 // that opens it, drawn as the report itself where that fits a message (ui-threads.js reportLine). One running the owner's skill posts
 // under the skill's /name. Posted again, it replaces the report under that line.
 export async function postReport(site, key, words) {
   needSite(site);
   const { file, record } = await ownRun(site, key);
-  if (record?.kind !== READER) fail("report post is a reader's or a skill's own report on the task it runs on; the orchestrator writes with thread");
+  if (!BRIEF_KINDS.includes(record?.kind)) fail("report post is an agent's own report on the task it was briefed for; the orchestrator writes with thread");
   if (!words.trim()) fail('the report in --file is empty');
   refuseLocalPaths([words], key);
   const name = `${key.replace('/', '__')}-${Date.parse(record.started)}.report.md`;
@@ -93,7 +93,7 @@ export async function postReport(site, key, words) {
   if (!record.report) {
     await editRecord(file, (r) => { r.report = name; });
     const skill = record.brief?.skill;
-    await appendThreadLine(site, key, { ts: new Date().toISOString(), who: skill ? `/${skill}` : 'Reader', kind: REPORT, run: record.started, text: `${agentName({ ...record, skill })}'s report`, link: `notes.html?run=${encodeURIComponent(record.started)}&report=1` });
+    await appendThreadLine(site, key, { ts: new Date().toISOString(), who: skill ? `/${skill}` : rowOf(record).title, kind: REPORT, run: record.started, text: `${agentName({ ...record, skill })}'s report`, link: `notes.html?run=${encodeURIComponent(record.started)}&report=1` });
   }
   return { lines: [`${await cardName(site, key)}: the report is linked in its thread`] };
 }

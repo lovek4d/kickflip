@@ -256,7 +256,11 @@ test("a prototype request on a question keeps its note and pick on the event and
     fs.mkdirSync(path.dirname(drawn), { recursive: true });
     fs.writeFileSync(drawn,'<p>Above</p>');
     await addQuestions(site, { id: 'where-2', topic: 'item:t/R1', question: 'Is this it?', url: 'prototype-where.html?q=where-2', round_of: 'where', options: [{ id: 'A', label: 'Above' }] });
-    assert.deepEqual(JSON.parse(fs.readFileSync(ownerFile, 'utf8')).items.map((q) => [q.id, q.resolved, q.round_of]), [['where', 'Followed by prototype round 1', undefined], ['where-2', undefined, 'where']]);
+    assert.deepEqual(JSON.parse(fs.readFileSync(ownerFile, 'utf8')).items.map((q) => [q.id, q.resolved, q.round_of]), [['where', undefined, undefined], ['where-2', undefined, 'where']]);
+    // The request is stored for the agent that answers it, whose hand-back ends it (hand-back.test.mjs).
+    const { briefs } = JSON.parse(fs.readFileSync(path.join(site, 'data', 'items.json'), 'utf8')).items.find((i) => i.id === 'R1');
+    const asked = eventLog(site).filter((e) => e.kind === 'prototype-request' && e.data.key === 't/R1').map((e) => ({ event: e.id, ...(e.data.question ? { question: e.data.question } : {}) }));
+    assert.deepEqual([briefs.map((b) => b.requests), asked.map((r) => r.question)], [[asked], [undefined, 'where']]);
   } finally {
     fs.writeFileSync(ownerFile, '{"items":[]}');
     fs.rmSync(path.join(site, 'data', 'prototypes.json'), { force: true });

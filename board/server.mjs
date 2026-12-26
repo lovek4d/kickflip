@@ -137,7 +137,7 @@
 //                                prototype-request, grill-more and visual-request
 //                                {key, text?, files?, question?, note?, choice?} ask for that of a card or of one
 //                                question. A question's prototype or grill takes it off the open ones at once, reading
-//                                requested until a round_of question or the grill's next ones resolve it; a visual
+//                                requested until its agent hands something back (hand-back.mjs); a visual
 //                                resolves it (docs/adr/2026-12-05-1657-a-request-from-a-question-settles-it-on-the-tap.md).
 //                                The server appends prototype-overdue {key, request,
 //                                question?, since} once per request still waiting on its prototype after
@@ -856,9 +856,9 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
         const merge = await tapPRMerge(here, key, { anyway: effect.anyway, sendId });
         track(merge(), { name: `the merge of ${key}` });
       }
-      else if (effect.do === 'plan') await planAgain(here, key, effect.kind, effect.ask);
+      else if (effect.do === 'plan') await planAgain(here, key, effect.kind, effect.ask, id);
       else if (effect.do === 'show') await askVisual(here, key, id, effect.ask);
-      else if (effect.do === 'skill') await oweSkill(here, key, effect.ask);
+      else if (effect.do === 'skill') await oweSkill(here, key, effect.ask, id);
       else if (effect.do === 'settle') await settleRequested(here, kind, body);
       else if (effect.do === 'moveLand') moveQueuedLand(here, key, effect.first);
       else if (effect.do === 'line') await appendCommand(here, key, { who: 'love', command: effect.command, sendId });

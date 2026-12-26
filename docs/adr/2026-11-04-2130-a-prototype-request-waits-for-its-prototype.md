@@ -1,5 +1,7 @@
 # A prototype request waits for its prototype
 
+Amended by [Whatever an agent hands back ends the request it answers](2026-12-26-1030-whatever-an-agent-hands-back-ends-the-request-it-answers.md): not only a round resolves the question, and `question resolve` takes it.
+
 Amended by [A due launch is the board's until it fails, and the failure is stored](2026-12-24-2345-a-due-launch-is-the-boards-until-it-fails.md): a request whose brief is written, or whose agent a hold queued, is not raised as overdue.
 
 The owner, on #46: "why was a prototype not created for this? Make a work item for making sure that prototypes actually create a prototype." On #46 the owner tapped a question's eye with a question in the note; the session answered the question in the thread and drew nothing, and the question had already resolved as "Prototype requested" with nothing behind it (#207). This supersedes the resolution part of [a question asked for a prototype is resolved, and the page moves on](2026-11-03-1803-a-question-asked-for-a-prototype-is-resolved.md); the page still moves on as a Send does.

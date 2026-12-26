@@ -7,6 +7,7 @@ import { STAGED_PHASES } from './briefs-due.mjs';
 import { VISUAL_PAGE } from './checks.mjs';
 import { readItem } from './done-archive.mjs';
 import { editItem } from './edit-item.mjs';
+import { handsBack } from './hand-back.mjs';
 import { builderFile, readRecord } from './runs.mjs';
 import { moveTodo } from './todo-phase.mjs';
 import { requestVisual } from './visual-requests.mjs';
@@ -36,11 +37,14 @@ async function answeredNow(site, key) {
   const briefed = (await readRecord(await builderFile(site, key, undefined, run.agent)))?.brief?.brief?.at;
   return requests.filter((r) => r.readers?.includes(briefed)).map((r) => r.id);
 }
+// A picture from the orchestrator answers them, and from a reader briefed for them whatever it hands back does
+// (hand-back.mjs).
 // Writes shown on card key with write, given the requests it answers to store with it, which then wait no longer.
 // → write's answer
 /** @template T @param {string} site @param {string | undefined} key @param {Shown} shown @param {(answers: {visual_requests?: string[]}) => Promise<T>} write */
 export async function showing(site, key, shown, write) {
-  const ids = key && !key.startsWith('ask:') && shows(shown) ? await answeredNow(site, key) : [];
+  const answers = shows(shown) || (actorNow().run && handsBack(shown));
+  const ids = key && !key.startsWith('ask:') && answers ? await answeredNow(site, key) : [];
   if (!ids.length) return write({});
   const written = await write({ visual_requests: ids });
   await editItem(site, key, (item) => {

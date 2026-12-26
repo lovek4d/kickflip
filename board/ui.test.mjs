@@ -4458,4 +4458,7 @@ test('a question shows who asked it, and a resolved one who resolved it, in smal
   assert.match(text(resolved), /asked by grill planner/);
   assert.match(text(resolved), /resolved by orchestrator/);
   assert.doesNotMatch(ui.questionCard(question), /asked by|resolved by/);
+  // What an agent handed back opens from the words it resolved the question with.
+  const ended = ui.questionCard({ ...question, state: 'resolved', resolved: 'Answered with the page "How it folds"', resolved_link: 'visuals/A1/how.html', resolved_at: at, answers: [], reask: null });
+  assert.match(ended, /<a href="visuals\/A1\/how\.html">Answered with the page &quot;How it folds&quot; /);
 });

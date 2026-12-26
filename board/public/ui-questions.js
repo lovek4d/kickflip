@@ -330,7 +330,9 @@
     const sentLine = sending ? `<div class="sent-line sending">${sending.request ? `<span>${esc(sending.request.said)}</span><span>·</span>` : ''}<span>${esc(time(sending.ts))}</span><span>·</span>${globalThis.BoardUI.pickUp({ state: sending.failed ? 'failed' : sending.held ? 'held' : 'sending', sendId: sending.sendId })}</div>`
       : last ? '<div class="sent-line">Sent.</div>' : '';
     const resolution = request ? globalThis.BoardUI.requestBy('event', request.kind).words : q.resolved;
-    const outcome = resolution ? `${linkText(resolution, links)}${/[.!?]$/.test(resolution) ? '' : '.'}` : '';
+    // What an agent handed back to end the owner's request opens from its words.
+    const outcome = !resolution ? '' : !request && q.resolved_link ? `<a href="${esc(q.resolved_link)}">${esc(resolution)} ${LINK_ARROW}</a>.`
+      : `${linkText(resolution, links)}${/[.!?]$/.test(resolution) ? '' : '.'}`;
     const acted = (q.resolved_at ? ` <span class="acted" title="${esc(time(q.resolved_at))}">acted on ${esc(ago(q.resolved_at))}</span>.` : '') + byWords('resolved', q.resolvedBy, links);
     const said = last && (last.note || last.reply || last.files?.length || last.uploads) ? `<div class="ans"><div class="muted small">You · ${esc(time(last.ts))}</div>${last.note ? `<div>${linkText(last.note, links)}</div>` : ''}${sentFiles(last.files, last.uploads)}</div>
       ${repliesOf(last, links)}` : '';

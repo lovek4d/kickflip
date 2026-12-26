@@ -22,7 +22,8 @@ import { fillRefs, refLink, refsFault } from '../shared/refs.mjs';
 import { settingsOf } from './settings.mjs';
 import { LED, ledNotes, nested, trimmed, untitled, withOriginal, withTriage } from './lead-notes.mjs';
 import { planPath } from './notes-path.mjs';
-import { moveTodo, owe, withVisuals } from './todo-phase.mjs';
+import { moveTodo, owe, requestsOf, withVisuals } from './todo-phase.mjs';
+import { untakenRequests } from './hand-back.mjs';
 import { askEnded } from './owner-ask.mjs';
 import { actorNow } from './actor.mjs';
 import { passNews, checkAskQuestion, builderFiles } from './runs.mjs';
@@ -162,11 +163,7 @@ export async function publishQuestions(site, questions) {
     checkIds(owner.items, questions);
     for (const q of questions) checkFollows(owner.items, q, `question ${q.id}`);
     // docs/adr/2026-11-02-1332-a-prototype-round-ends-with-a-one-take-confirm.md
-    for (const q of questions.filter((x) => x.round_of)) {
-      q.round = roundOf(owner.items.find((x) => x.id === q.round_of)) + 1;
-      setResolved(owner, [q.round_of], `Followed by prototype round ${q.round}`, at);
-      resolved.push(q.round_of);
-    }
+    for (const q of questions.filter((x) => x.round_of)) q.round = roundOf(owner.items.find((x) => x.id === q.round_of)) + 1;
     // A re-ask resolves its question again, which ends the owner's pending reask-request.
     for (const q of questions.filter((x) => x.reask_of)) {
       setResolved(owner, [q.reask_of], `Asked again as ${q.id}`, at);
@@ -282,7 +279,7 @@ export async function settleAnswers(site, answers) {
 export async function moveOnAnswered(site, key) {
   const { item } = await loadToChange(site, key);
   const { asked } = await cardQuestions(site, key);
-  // A requested question is handed to a prototype or the grill, whose round decides the next phase.
+  // A requested question is handed to a prototype or the grill, whose end decides the phase.
   if (asked.some((q) => q.state === 'open' || q.state === 'requested')) return null;
   if (item.phase === 'grilling' && item.gates?.prototype === 'yes') {
     await setItem(site, key, { phase: 'prototyping' });
@@ -556,15 +553,16 @@ export function readiedText(said) {
 // The owner's request of an agent of kind on an open card: the card owes the orchestrator's brief for it, and a Todo
 // card in conversation, staged or ready moves to a planner's phase. One beside the card's work (agent-kinds.mjs
 // runsBeside) only takes a staged or ready card back to its conversation
-// (docs/adr/2026-12-24-1410-a-message-never-moves-a-staged-or-ready-task.md).
-export async function planAgain(site, key, kind, ask = {}) {
+// (docs/adr/2026-12-24-1410-a-message-never-moves-a-staged-or-ready-task.md). event is the request's, by its id.
+/** @param {string} site @param {string} key @param {string} kind @param {any} [ask] @param {string} [event] */
+export async function planAgain(site, key, kind, ask = {}, event) {
   const card = await shownCard(site, key);
   if (card.lane === 'done') return;
   const own = !runsBeside(kind, card);
   await editItem(site, key, (item) => {
     if (own && [...CONVERSATION, ...STAGED_PHASES].includes(item.phase)) moveTodo(item, PLANNER_PHASE[kind]);
     else if (card.lane === 'todo' && STAGED_PHASES.includes(item.phase)) moveTodo(item, 'discussing');
-    owe(item, kind, ask, undefined, true);
+    owe(item, kind, ask, undefined, { event, ...(ask.question ? { question: ask.question } : {}) });
   });
 }
 // The board's own call for a planner, a card arriving in Todo with no planner yet: it owes the brief, its phase as it is.
@@ -589,8 +587,8 @@ export async function writeBrief(site, key, { kind, file, model, format, skills 
   const heading = await placeBrief(site, key, kind, body, runs);
   return { heading, lines: [`${name}: "${heading}" added to its notes; the board launches its ${kind === READER ? READER : `${kind} planner`} from it`] };
 }
-// writeBrief's body and runs, in the card's notes and the kind's owed entry, with the Visual requests it takes.
-// → its heading
+// writeBrief's body and runs, in the card's notes and the kind's owed entry, with the requests its agent answers: the
+// entry's own, the questions still waiting on that kind with no agent, and the Visual requests it takes. → its heading
 export async function placeBrief(site, key, kind, body, runs = {}) {
   const { item } = await loadToChange(site, key);
   const notes = item.plan ? (await readNotes(site, key)).markdown : '';
@@ -599,12 +597,14 @@ export async function placeBrief(site, key, kind, body, runs = {}) {
   const card = await shownCard(site, key);
   const at = new Date().toISOString();
   await clearOwnerWait(site, key);
+  const untaken = await untakenRequests(site, key, kind);
   const marked = await editItem(site, key, (briefed) => {
     const owed = briefed.briefs?.find((b) => b.kind === kind && !b.brief);
     const shows = (kind === 'prototype' || runs.report === 'page') && briefed.visual_requests?.some((r) => !r.readers);
     if (!owed) owe(briefed, kind, {}, at);
     const asked = withVisuals(briefed, { kind, report: runs.report, at, owed });
-    briefed.briefs = briefed.briefs.map((b) => (b.kind === kind && !b.brief ? { ...b, ...asked, brief: { heading, text: body, at, ...runs } } : b));
+    const requests = [...requestsOf(owed), ...untaken];
+    briefed.briefs = briefed.briefs.map((b) => (b.kind === kind && !b.brief ? { ...b, ...asked, ...(requests.length ? { requests } : {}), brief: { heading, text: body, at, ...runs } } : b));
     if (!runsBeside(kind, card) && briefed.phase !== PLANNER_PHASE[kind]) moveTodo(briefed, PLANNER_PHASE[kind]);
     return owed?.tap || shows;
   });
@@ -638,19 +638,17 @@ async function grillAgain(site, key) {
 }
 
 // The ids of a topic's answered questions that Claude acting on the card resolves.
-function answeredOnClaude(views) {
-  return views.filter((q) => q.state === 'answered' || (q.state === 'requested' && q.request.kind === 'grill-more')).map((q) => q.id);
-}
+const answeredOnClaude = (views) => views.filter((q) => q.state === 'answered').map((q) => q.id);
 
-// The board acts on stored, {resolved_as: one of RESOLVED_AS, filed: a task's key}, never on note.
+// The board acts on stored, {resolved_as: one of RESOLVED_AS, filed: a task's key, resolved_link: a page}, never on note.
 function setResolved(owner, ids, note, at, stored = {}) {
-  for (const q of owner.items || []) if (ids.includes(q.id)) Object.assign(q, { resolved: note, resolved_as: undefined, filed: undefined, resolved_at: at, resolved_by: actorNow() }, stored);
+  for (const q of owner.items || []) if (ids.includes(q.id)) Object.assign(q, { resolved: note, resolved_as: undefined, resolved_link: undefined, filed: undefined, resolved_at: at, resolved_by: actorNow() }, stored);
 }
 
 // Resolves, with note, the questions whose ids pick(asked) names, asked being the board's questions as they stand in the
 // edit. Resolved at a time from before their answers are read, so an answer that comes after reads as a new one
 // (domain.mjs ownerQuestion). None picked saves nothing. → the ids
-async function resolveAsked(site, pick, note, stored) {
+export async function resolveAsked(site, pick, note, stored) {
   if (!pick((await topicQuestionsAll(site)).asked).length) return [];
   return editOwner(site, async (owner) => {
     const at = new Date().toISOString();
@@ -675,9 +673,6 @@ export async function resolveQuestion(site, id, note, { waitsOn, shown, skipAnsw
     const q = asked.find((x) => x.id === id) || fail(`no question "${id}" in owner.json`);
     // A question Send already resolved still takes --close and --implement.
     if (q.state === 'resolved' && !(waitsOn && q.resolved_as === RESOLVED_AS.sent)) return null;
-    // docs/adr/2026-11-04-2130-a-prototype-request-waits-for-its-prototype.md
-    if (q.state === 'requested' && q.request.kind === 'grill-more') fail(`${id} waits on the grill the owner sent it to; the grill's next question add resolves it`);
-    if (q.state === 'requested') fail(`${id} waits on the prototype the owner asked for; question add with round_of ${id} resolves it`);
     return q;
   };
   const q = toClose((await topicQuestionsAll(site)).asked);
@@ -796,12 +791,12 @@ export async function unrecorded(site, answers) {
   const state = new Map(asked.map((q) => [q.id, q.state]));
   return answers.filter((a) => !state.has(String(a.id)) || state.get(String(a.id)) === 'open');
 }
-// Why an answer can't be sent: its question is handed to a prototype or the grill, which resolves it with the next round
+// Why an answer can't be sent: its question is handed to a prototype or the grill, whose hand-back ends it
 // (docs/adr/2026-11-15-1100-grill-more-hands-its-question-to-the-grill.md). → the reason, or null.
 export async function handedOver(site, answers) {
   const { asked } = await topicQuestionsAll(site);
   const waiting = asked.find((q) => q.state === 'requested' && answers.some((a) => String(a.id) === q.id));
-  return waiting ? `${waiting.id} waits on the ${waiting.request.kind === 'grill-more' ? 'grill' : 'prototype'} the owner asked for; its next round resolves it.` : null;
+  return waiting ? `${waiting.id} waits on the ${waiting.request.kind === 'grill-more' ? 'grill' : 'prototype'} the owner asked for; what it hands back resolves it.` : null;
 }
 // owner's questions as the owner's events read them now.
 async function askedOf(site, owner) {
@@ -830,7 +825,7 @@ export function setNext(item, next, waitsOnQuestions) {
 }
 // Clears that Next once none of the card's questions is left unresolved: the card then reads "Next: none set yet".
 // topic is the card's question topic, item:<key>; any other topic, or a card no longer on the board, has no Next to clear.
-async function clearWaitedNext(site, topic) {
+export async function clearWaitedNext(site, topic) {
   const key = topic.startsWith('item:') && !topic.startsWith('item:ask:') ? topic.slice(5) : null;
   if (!key) return;
   let item;

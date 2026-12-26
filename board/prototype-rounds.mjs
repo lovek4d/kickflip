@@ -22,10 +22,10 @@ export function roundSettledBy(qs, n) {
     .filter(([q, a]) => settles(q, a)).map(([, a]) => a)
     .sort((x, y) => String(x.ts).localeCompare(String(y.ts))).at(-1);
 }
-// A topic's latest round: making while a question in it has a request and no later round has arrived, closed once an
-// answer settles it, back while one of its questions is unresolved, else none.
+// A topic's latest round: making while a question in it waits on its prototype and no later round has arrived, closed once
+// an answer settles it, back while one of its questions is unresolved, else none.
 export function roundState(qs) {
-  const req = qs.find((q) => q.request?.kind === 'prototype-request' && !qs.some((x) => roundOf(x) > roundOf(q)));
+  const req = qs.find((q) => q.state === 'requested' && q.request.kind === 'prototype-request' && !qs.some((x) => roundOf(x) > roundOf(q)));
   if (req) return { n: roundOf(req) + 1, state: 'making' };
   const n = Math.max(0, ...qs.map(roundOf));
   if (!n) return null;

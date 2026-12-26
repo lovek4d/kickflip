@@ -197,7 +197,7 @@ export const THREAD_COMMANDS = {
     },
   },
   'report post': {
-    says: "Keeps a reader's or a skill's report with its run and puts it in the thread of the task it runs on, whole when it fits a message, else as a link. Posted again, it replaces the report.",
+    says: "Keeps the report of a reader, a skill, or a grill or prototype with nothing to ask, with its run and puts it in the thread of the task it runs on, whole when it fits a message, else as a link. Posted again, it replaces the report.",
     args: [KEY],
     flags: { file: path('the report, markdown', { required: true, value: '<report.md>' }) },
     run: async (site, [key], f) => {

@@ -118,7 +118,7 @@ test('on a task in Reading the reader is its work: its report takes the task bac
   assert.equal(thread().filter((l) => l.line === 'planner-unasked').length, 1, 'a posted report leaves no fault');
 });
 
-test('report post keeps the markdown with the run and writes one line that opens it; only a reader posts one, on its own task', async () => {
+test('report post keeps the markdown with the run and writes one line that opens it; an agent the orchestrator briefed posts one, on its own task', async () => {
   useHome();
   put({ lane: 'progress', next: 'x' });
   write(audit('data', 'agents', 'A1@reader-1.json'), { kind: 'reader', model: 'sonnet', label: 'Builder', beside: true, started: at(1) });
@@ -135,10 +135,13 @@ test('report post keeps the markdown with the run and writes one line that opens
   assert.equal(thread().length, 1);
   assert.equal((await readRun(audit(), 'audit/A1', at(1))).report, '# Better\n');
 
-  const own = /report post is a reader's or a skill's own report/;
+  const own = /report post is an agent's own report/;
   assert.match((await board('report', 'post', 'audit/A1', '--file', draft('Mine.'), '--site', 'audit')).err, own);
-  write(audit('data', 'agents', 'A1@grill-1.json'), { kind: 'grill', beside: true, started: at(2) });
-  assert.match((await report('grill-1', 'Mine.')).err, own);
+  write(audit('data', 'agents', 'A1@fix.json'), { kind: 'helper', label: 'fix', started: at(2) });
+  assert.match((await report('fix', 'Mine.')).err, own);
+  write(audit('data', 'agents', 'A1@grill-1.json'), { kind: 'grill', model: 'sonnet', beside: true, started: at(2) });
+  assert.equal((await report('grill-1', 'The code settles it.')).code, 0);
+  assert.deepEqual(thread().slice(1).map((l) => [l.who, l.kind, l.text]), [['Grill planner', 'report', "Claude Sonnet grill's report"]]);
   assert.match((await report('reader-1', '  \n')).err, /empty/);
   assert.match((await report('reader-1', 'See /tmp/out.md')).err, /names a path the owner can't open/);
 });

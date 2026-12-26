@@ -79,13 +79,16 @@ function leaveNew(item, at) {
 // keeps its first time, and one a stop gave back (stopped-brief.mjs giveBack) is asked for again beside what it was asked,
 // both in asks.
 // (docs/adr/2026-11-14-2300-picked-prototypes-draw-in-parallel-and-their-records-merge-by-topic.md)
+// request is the owner's own request, {event, question?}, which marks the entry as theirs (tap); its requests keeps every
+// one, and what the agent hands back ends them (hand-back.mjs).
 // Each change to a stored card's briefs is an editItem, so two at once both stay.
-export function owe(item, kind, ask = {}, at = new Date().toISOString(), tap = false) {
+/** @param {any} item @param {string} kind @param {any} [ask] @param {string} [at] @param {import('./stored.d.ts').BriefRequest | null} [request] */
+export function owe(item, kind, ask = {}, at = new Date().toISOString(), request = null) {
   const briefs = item.briefs || [];
   const owed = briefs.find((b) => b.kind === kind && !b.brief);
   const keepsAll = kind === 'prototype' || owed?.stopped || owed?.asks;
   const requested = Object.keys(ask).length ? withAsks(kind, [...(keepsAll ? asksOf(owed) : []), ask]) : {};
-  const asked = { ...requested, ...(tap ? { tap } : {}) };
+  const asked = { ...requested, ...(request ? { tap: true, requests: [...requestsOf(owed), request] } : {}) };
   if (!owed) { item.briefs = [...briefs, { kind, at, ...asked }]; return; }
   const { stopped, ...kept } = owed;
   if (requested.asks) delete kept.ask;
@@ -94,6 +97,10 @@ export function owe(item, kind, ask = {}, at = new Date().toISOString(), tap = f
 // The requests a briefs entry holds, oldest first.
 /** @param {any} entry @returns {any[]} */
 export const asksOf = (entry) => entry?.asks ?? (entry?.ask ? [entry.ask] : []);
+// The owner's requests a briefs entry answers, oldest first. One written before requests were stored has the questions its
+// asks name.
+/** @param {any} entry @returns {import('./stored.d.ts').BriefRequest[]} */
+export const requestsOf = (entry) => entry?.requests ?? asksOf(entry).filter((a) => a.question).map(({ question }) => ({ question }));
 // asks as an entry of kind holds them.
 /** @param {string} kind @param {any[]} asks @returns {{ask?: any, asks?: any[]}} */
 export const withAsks = (kind, asks) => (!asks.length ? {} : kind === 'prototype' || asks.length > 1 ? { asks } : { ask: asks[0] });
@@ -105,7 +112,7 @@ export function oweRequest(item, ask, words) {
   const request = requestOf(ask);
   const sent = { ...(words ? { text: words } : {}), ...(ask.data?.files?.length ? { files: ask.data.files } : {}) };
   if (request === VISUAL) requestVisual(item, { id: ask.id, at: ask.ts, ...sent });
-  else if (BRIEF_KINDS.includes(request)) owe(item, request, sent, ask.ts, true);
+  else if (BRIEF_KINDS.includes(request)) owe(item, request, sent, ask.ts, { event: ask.id });
 }
 // The asks a brief of kind written at `at` on item holds with the Visual requests it takes (visual-requests.mjs) after
 // owed's, the entry it goes on; {} when it takes none. report is a reader's.

@@ -283,8 +283,9 @@ test("a prototype planner draws a single prototype the brief names or the owner 
     'brief each with its topic, what its prototype shows, the request it answers and the rest of this step, which it does for its topic alone, and wait for them all.',
     `A sub-agent never runs builder progress: you alone report progress, and the board shows each sub-agent from the run's log. Each prototype, whoever draws it:`,
     'The owner\'s requests, one prototype each:',
-    '- question a1-foot, noting "Neither: bolder": draw that question\'s next round, its question naming round_of a1-foot.',
-    '- question a1-head, noting "On a phone", with option B picked: draw that question\'s next round, its question naming round_of a1-head.',
+    '- question a1-foot, noting "Neither: bolder": draw that question\'s next round. A question you ask with it names round_of a1-foot.',
+    '- question a1-head, noting "On a phone", with option B picked: draw that question\'s next round. A question you ask with it names round_of a1-head.',
+    "Whatever you hand back ends the owner's request: a question, a prototype, a page or a report.",
     '- writing "Try a dark mode too", attaching /up/shot.png.',
   ]) assert.ok(proto.includes(want), want);
   assert.doesNotMatch(proto, /a lone one too|in its sub-agent/);

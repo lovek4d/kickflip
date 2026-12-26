@@ -9,7 +9,8 @@ import { buildBoard } from './domain.mjs';
 import { plannerBrief, readerBrief } from './agent-briefs.mjs';
 import { undrawnOn } from './questions.mjs';
 import { showPrototype } from './prototypes.mjs';
-import { home, at, site, write, read, lines, board, wave, question, optionPath, recordPrototype, itemOf } from './board-fixture.mjs';
+import { stampEnv } from './actor.mjs';
+import { home, at, site, write, read, lines, board, boardWith, wave, question, optionPath, recordPrototype, itemOf } from './board-fixture.mjs';
 
 const thread = () => (fs.existsSync(site('orch', 'data', 'threads', 'w__A1.jsonl')) ? lines(site('orch', 'data', 'threads', 'w__A1.jsonl')) : []);
 const shownLines = () => thread().filter((l) => l.kind === 'prototype');
@@ -84,7 +85,8 @@ test("a prototype planner that showed one, with no question open, sends the task
   prototyping();
   await recordFor('menu');
   assert.equal((await board('builder', 'start', 'w/A1', '--site', 'orch', '--kind', 'prototype')).code, 0);
-  assert.equal((await show('--topic', 'menu')).code, 0);
+  const planner = stampEnv('planner', { key: 'w/A1', agent: 'main', label: 'Prototype planner' });
+  assert.equal((await boardWith(['prototype', 'show', 'w/A1', '--site', 'orch', '--topic', 'menu'], planner)).code, 0);
   const done = await board('builder', 'done', 'w/A1', '--site', 'orch');
   assert.equal(done.code, 0, done.err);
   assert.deepEqual([itemOf().phase, thread().some((l) => l.line === 'planner-unasked')], ['discussing', false]);

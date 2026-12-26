@@ -62,7 +62,7 @@ import { cancelStart } from './go-ahead.mjs';
 import { closeCard } from './close.mjs';
 import { storeClose } from './close-cause.mjs';
 import { dropOwed, moveTodo } from './todo-phase.mjs';
-import { showing } from './visual-answers.mjs';
+import { handBack } from './hand-back.mjs';
 import { askSourceOf, createItem } from './create-item.mjs';
 import { readItem, restoreArchived } from './done-archive.mjs';
 import { linksOf } from './task-links.mjs';
@@ -283,7 +283,7 @@ const VIA = ['github', 'slack', 'linear', 'board'];
 export async function appendThreadLine(site, key, line, { marked, ...options } = {}) {
   if (!marked && endsAsk(line)) await clearOwnerWait(site, key);
   const file = threadFile(site, key);
-  await showing(site, key, line, (answers) => appendLine(file, { ...line, ...answers, actor: actorNow() }, options));
+  await handBack(site, key, line, (answers) => appendLine(file, { ...line, ...answers, actor: actorNow() }, options));
 }
 const checkThreadKey = async (site, key) => (String(key).startsWith('ask:') ? checkAsk(site, key.slice(4), 'the ask') : loadToChange(site, key));
 // A status line of a kind in hub-lines.mjs HUB_LINES, its words from inputs.

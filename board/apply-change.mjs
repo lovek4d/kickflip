@@ -145,7 +145,7 @@ export async function applyChange(site, key, item, changes, { read, shown, dir, 
     if (item.blocked_until) fail(`${key} is blocked until ${item.blocked_until}; start it once that holds and the block is cleared with --blocked-until ""`);
   }
   const undrawn = (start || phase === 'ready') && site ? await undrawnOn(site, key) : null;
-  if (undrawn) fail(`${key} waits on a prototype the owner asked for on ${undrawn.id}${undrawn.note ? ` ("${clip(undrawn.note)}")` : ''}, which isn't drawn yet: write its brief with item brief ${key} --kind prototype, whose round's question names round_of ${undrawn.id}; the owner's Start skips it`);
+  if (undrawn) fail(`${key} waits on a prototype the owner asked for on ${undrawn.id}${undrawn.note ? ` ("${clip(undrawn.note)}")` : ''}, which isn't drawn yet: write its brief with item brief ${key} --kind prototype, whose agent ends it with what it hands back, or end it yourself with question resolve; the owner's Start skips it`);
   const resolve = done ? await closeQuestions(site, key, 'close', takesQuestions) : async () => [];
   if (merged) item.prs = markedMerged(item, merged, repo);
   // docs/adr/2026-12-05-1444-a-next-set-on-a-landed-task-holds-it-in-review.md: a close clears the Next the card had

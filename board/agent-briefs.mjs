@@ -223,7 +223,7 @@ const runOf = (agent) => (agent === 'main' ? { own: false, named: undefined, pas
 // One of the owner's prototype requests as a line of the planner's brief: for the owner's Prototype on one question, question
 // (its id), note and choice; else the owner's text and files (uploads, {name, path}).
 function requestLine({ text, files = [], question, note, choice }) {
-  if (question) return `   - question ${question}${note ? `, noting "${note}"` : ''}${choice ? `, with option ${choice} picked` : ''}: draw that question's next round, its question naming round_of ${question}.`;
+  if (question) return `   - question ${question}${note ? `, noting "${note}"` : ''}${choice ? `, with option ${choice} picked` : ''}: draw that question's next round. A question you ask with it names round_of ${question}.`;
   return `   - ${[text && `writing "${text}"`, files.length && `attaching ${files.map((f) => f.path).join(', ')}`].filter(Boolean).join(', ')}.`;
 }
 
@@ -275,7 +275,7 @@ export function plannerBrief({ route, tools, key, ref, title, notes, thread, kin
     heavyLine(c),
     ...linkLines(links),
     ...ruleLines(rules, ORCHESTRATORS_RULES),
-    `To finish, run ${c.call('builder done', { key, agent: named })}.`,
+    `Whatever you hand back ends the owner's request: a question, a prototype, a page or a report. Ask only what needs asking. With nothing to ask or show, write what you settled and why as a short report in markdown, in ${DRAFT}, and post it with ${c.call('report post', { key, file: '<report.md>' })}. To finish, run ${c.call('builder done', { key, agent: named })}.`,
     '',
     'Never push.',
   ].join('\n');

@@ -2,7 +2,8 @@
 // card's Prototype tap (prototype-request with no question: a question's reads requested instead).
 import { inQueue } from './agent-kinds.mjs';
 
-const REQUEST_KIND = { grill: 'grill-more', prototype: 'prototype-request' };
+// The event of a request for a planner of each kind.
+export const REQUEST_KIND = { grill: 'grill-more', prototype: 'prototype-request' };
 export const isRequest = (e, kind) => e.kind === REQUEST_KIND[kind] && !(kind === 'prototype' && e.data?.question);
 
 // Whether the card's request of kind is under way: a planner of that kind runs, or the newest request has no reply, no

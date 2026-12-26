@@ -560,7 +560,7 @@ const buildableOf = (it) => it.kind === 'work' && it.lane === 'todo' && !it.acti
 
 // docs/adr/2026-12-24-0815-a-prototype-of-several-takes-asks-which-way-you-lean.md
 // The prototype the owner asked for on one of card key's questions (ownerQuestion views) that isn't drawn yet, which
-// keeps the card from going ready: its round, or the owner's Start, resolves the question. No answer holds the card.
+// keeps the card from going ready: a hand-back, or the owner's Start, ends it. No answer holds the card.
 // → the newest such question's {id, note}, or null.
 export function undrawnPrototype(questions, key) {
   const last = questions.filter((q) => q.topic === `item:${key}` && q.state === 'requested' && q.request.kind === 'prototype-request')

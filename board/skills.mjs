@@ -93,8 +93,11 @@ export async function refuseSkill(site, name) {
   if (!(await readSkills(site))?.includes(name)) fail(`/${name} not found, message not sent`);
 }
 
-// The briefs entry of a skill's run, a reader naming the skill, due at once: the owner's own words are its brief.
-export const skillEntry = ({ skill, text, files }, at = new Date().toISOString()) => ({ kind: READER, at, skill, ask: { text, files }, brief: { at } });
+// The briefs entry of a skill's run, a reader naming the skill, due at once: the owner's own words are its brief. event is
+// the id of the request it answers.
+/** @param {{skill: string, text?: string, files?: any[]}} ask @param {string} [at] @param {string} [event] */
+export const skillEntry = ({ skill, text, files }, at = new Date().toISOString(), event = undefined) => ({ kind: READER, at, skill, ask: { text, files }, ...(event ? { requests: [{ event }] } : {}), brief: { at } });
 
-// The card at key owes the run the owner's skill-run asked for ({skill, text?, files?}).
-export const oweSkill = (site, key, ask) => restoreBrief(site, key, skillEntry(ask));
+// The card at key owes the run the owner's skill-run, event, asked for ({skill, text?, files?}).
+/** @param {string} site @param {string} key @param {{skill: string, text?: string, files?: any[]}} ask @param {string} [event] */
+export const oweSkill = (site, key, ask, event) => restoreBrief(site, key, skillEntry(ask, undefined, event));

@@ -6,13 +6,13 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { agentModel } from '../shared/hub-settings.mjs';
 import { fail } from './checks.mjs';
-import { appendStatus, cardName, loadToChange, parseKey, readThreadLog, shownCard, threadFile } from './cards.mjs';
-import { ANSWER, beside, besideAgent, inPhaseOf, inQueue, kindNow, plans, READER, REPORT, RESEARCH, rowOf, SKILL, VISUAL } from './agent-kinds.mjs';
+import { appendStatus, cardName, loadToChange, parseKey, shownCard } from './cards.mjs';
+import { beside, besideAgent, inPhaseOf, inQueue, kindNow, plans, READER, rowOf } from './agent-kinds.mjs';
 import { editRecord } from './edit-item.mjs';
 import { itemSources, readJSON } from './files.mjs';
+import { endRequests, handedBack } from './hand-back.mjs';
 import { ranFor } from './hub-lines.mjs';
-import { PROTOTYPE_LINE } from './prototype-rounds.mjs';
-import { briefOn, cardQuestions, discuss, dropBrief, hasOpenQuestion, moveOnAnswered } from './questions.mjs';
+import { briefOn, discuss, dropBrief, hasOpenQuestion, moveOnAnswered } from './questions.mjs';
 import { abandonPlanner, builderFile, builderFiles, closeRecord, readRecord, startBuilder } from './runs.mjs';
 
 // The pause a stopped planner's record closes with, for cause: its run resumes (planner-resume.mjs) once until has passed.
@@ -62,33 +62,13 @@ export async function startBeside(site, key, kind, skill = false, kept = null) {
   return { ...launchOf(key, kind, started.model, waiting), agent };
 }
 
-// Whether a line of one of kinds, a page's (visual add), a report's (report post) or a written answer's (answer post),
-// went on the card's thread since started.
-const postedSince = async (site, key, started, kinds) => (await readThreadLog(threadFile(site, key))).some((m) => kinds.includes(m.kind) && String(m.ts) >= started);
-
-// Whether the reader whose record this is, run as agent, gave its report: the page it placed, where its brief asks for one.
-/** @type {(site: string, key: string, record: import('./stored.d.ts').RunRecord, agent?: string) => Promise<boolean>} */
-const reported = async (site, key, { report, brief, started }, agent = 'main') => (brief?.brief?.report !== 'page' ? Boolean(report)
-  : (await readThreadLog(threadFile(site, key))).some((m) => m.kind === VISUAL && String(m.ts) >= started && m.actor?.run?.key === key && m.actor.run.agent === agent));
-
-// Whether the owner's skill whose record this is gave anything on the card: its report, a question it asked, or the answer
-// one of the past kind posted.
-/** @type {(site: string, key: string, record: import('./stored.d.ts').RunRecord) => Promise<boolean>} */
-const skillAnswered = async (site, key, { report, kind, started }) => Boolean(report)
-  || (kind === SKILL && await postedSince(site, key, started, [ANSWER]))
-  || (await cardQuestions(site, key)).asked.some((q) => String(q.asked_at) >= started);
-
-// A planner's `builder done`: closeRecord, then, if the card is still in the planner's phase with no question open for
-// it, a fault line (domain.mjs orchestratorWaitOf reads it as a wait). A grill on a card that keeps its
-// prototype answer (gates.prototype) may have nothing to ask: that card moves on instead (moveOnAnswered). A reader
-// asks nothing: once it posted its report (a past research run, its written answer or a page) its card goes back to
-// discussing, and with none it is the fault, beside the card's work too
-// (docs/adr/2026-12-23-0100-research-and-review-are-one-reader-agent.md). So does a prototype planner that showed
-// a prototype since it started and left no question open
-// (docs/adr/2026-12-22-1902-a-prototype-shows-the-product-and-picking-is-a-layer-on-top.md). A planner beside the card's work reads
-// and moves no phase: its end waits on the orchestrator as any run's does (domain.mjs runWaits), a reader running the
-// owner's skill among them, which may ask instead of reporting. A reader that ended without its report keeps that on its
-// record (no_report), so its row reads failed.
+// A planner's `builder done`: closeRecord, then what is left of the requests it answered ends with whatever it handed back
+// (hand-back.mjs), and its card goes back to discussing, unless a question it asked is open. One that handed back nothing
+// leaves a fault line (domain.mjs orchestratorWaitOf reads it as a wait) and its requests open. A grill on a card that keeps
+// its prototype answer (gates.prototype) may have nothing to ask: that card moves on instead (moveOnAnswered). A planner
+// beside the card's work reads and moves no phase: its end waits on the orchestrator as any run's does (domain.mjs
+// runWaits), and only a reader's, one running the owner's skill among them, leaves the fault. A reader that handed back
+// nothing keeps that on its record (no_report), so its row reads failed.
 // → {file, lines}
 export async function stopPlanner(site, key, flags) {
   const record = await readRecord(await builderFile(site, key, undefined, flags.agent));
@@ -100,22 +80,18 @@ export async function stopPlanner(site, key, flags) {
     const { line } = await (skill ? appendStatus(site, key, 'skill-unanswered', { skill }) : appendStatus(site, key, 'planner-unasked', { kind }));
     return { file, lines: [line.text] };
   };
-  if (skill) return record.done || await skillAnswered(site, key, record) ? { file, lines: [] } : unasked();
-  const posted = async (kinds) => record?.started && !record.done && (kind === READER ? await reported(site, key, record, flags.agent) : await postedSince(site, key, record.started, kinds));
-  if (record && beside(record)) return kind === READER && !record.done && !await posted([REPORT]) ? unasked() : { file, lines: [] };
+  const gave = record?.started && !record.done ? await handedBack(site, key, record, flags.agent) : [];
+  if (gave.length) await endRequests(site, key, record.brief, gave, { done: true });
+  if (skill || (record && beside(record))) return (skill || kind === READER) && !record.done && !gave.length ? unasked() : { file, lines: [] };
   const { item } = await loadToChange(site, key);
   const { phase, gates } = item;
   if (!inPhaseOf(kind, { lane: item.lane, storedPhase: phase })) return { file, lines: [] };
-  const open = await hasOpenQuestion(site, key);
-  const report = { [READER]: [REPORT], [RESEARCH]: [ANSWER, VISUAL], prototype: [PROTOTYPE_LINE] }[kind];
-  // A prototype planner that asked a pick as well as showing one leaves the card waiting on the pick.
-  if (report && !(open && kind === 'prototype') && await posted(report)) {
-    await discuss(site, key, phase);
-    return { file, lines: [] };
-  }
-  if (open) return { file, lines: [] };
-  if (kind === 'grill' && gates?.prototype && await moveOnAnswered(site, key)) return { file, lines: [] };
-  return unasked();
+  // A reader's report moves the card on whatever else is open on it.
+  const waits = await hasOpenQuestion(site, key) && !(kindNow(kind) === READER && gave.length);
+  if (waits || (kind === 'grill' && gates?.prototype && await moveOnAnswered(site, key))) return { file, lines: [] };
+  if (!gave.length) return unasked();
+  await discuss(site, key, phase);
+  return { file, lines: [] };
 }
 
 // docs/adr/2026-11-12-1000-a-planner-whose-process-is-gone-closes-at-once.md

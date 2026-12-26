@@ -17,6 +17,13 @@ export interface VisualRequest {
   readers?: string[];
 }
 
+// An owner's request a brief answers: its event's id (a New task's, its ask's), and the question it was tapped on, if any.
+// One read from a brief written before events were stored has the question alone (todo-phase.mjs requestsOf).
+export interface BriefRequest {
+  event?: string;
+  question?: string;
+}
+
 // A planner's brief on a card, owed (no brief yet) or written (questions.mjs oweBrief, writeBrief), or the
 // owner's skill to run (skills.mjs skillEntry), whose words are its ask.
 export interface ItemBrief {
@@ -26,6 +33,8 @@ export interface ItemBrief {
   skill?: string;
   ask?: { text?: string; files?: unknown[] };
   asks?: unknown[];
+  // The owner's requests its agent answers, which what it hands back ends (hand-back.mjs), oldest first.
+  requests?: BriefRequest[];
   // The orchestrator stopped the agent that ran on it, so it is owed again (stopped-brief.mjs giveBack).
   stopped?: boolean;
   // model, and a reader's report and skills, as item brief named them (skills.mjs briefRuns); report page is a report that
@@ -370,6 +379,8 @@ export interface Question {
   filed?: string;
   resolved_at?: string;
   resolved_by?: unknown;
+  /** what an agent handed back to answer the owner's request on it, a page or a place on the board (hand-back.mjs) */
+  resolved_link?: string;
   round?: number;
   round_of?: string;
   reask_of?: string;

@@ -6,7 +6,7 @@ import { kindNow, PLANNER_PHASE } from './agent-kinds.mjs';
 import { actorNow } from './actor.mjs';
 import { editItem } from './edit-item.mjs';
 import { discuss } from './questions.mjs';
-import { asksOf, withAsks } from './todo-phase.mjs';
+import { asksOf, requestsOf, withAsks } from './todo-phase.mjs';
 
 // entry is the briefs entry on the stopped run's record. A request of its kind owed on the card already takes this one's
 // asks in before its own, and is no stopped one. A Done card is owed nothing, nor is one whose Visual requests the run
@@ -18,7 +18,8 @@ export async function giveBack(site, key, entry) {
     if (item.lane === 'done' || item.visual_requests?.some((r) => r.readers?.includes(entry.brief?.at))) return;
     const briefs = item.briefs ?? [];
     const owed = briefs.find((b) => b.kind === kind && !b.brief);
-    const back = { kind, at: owed?.at ?? new Date().toISOString(), ...withAsks(kind, [...asksOf(entry), ...asksOf(owed)]), ...(entry.tap || owed?.tap ? { tap: true } : {}), ...(owed ? {} : { stopped: true }) };
+    const requests = [...requestsOf(entry), ...requestsOf(owed)];
+    const back = { kind, at: owed?.at ?? new Date().toISOString(), ...withAsks(kind, [...asksOf(entry), ...asksOf(owed)]), ...(requests.length ? { requests } : {}),...(entry.tap || owed?.tap ? { tap: true } : {}), ...(owed ? {} : { stopped: true }) };
     item.briefs = [...briefs.filter((b) => b !== owed), back];
   });
 }

@@ -15,10 +15,8 @@ export const actedBy = (q, ts) => resolvedSince(q, ts) && q.resolved_as !== RESO
 // prototype was asked for it), resolved (owner.json sets `resolved` and `resolved_at`). An answer newer than
 // `resolved_at` reopens it; without `resolved_at` it stays resolved. Each answer is acted on once the question's
 // resolution covers it. request is the owner's newest prototype-request or grill-more for it after its last answer: the
-// question reads requested until a question naming it in round_of (a prototype's) or the grill's next questions on its
-// card (a grill-more's) resolve it
-// (docs/adr/2026-11-04-2130-a-prototype-request-waits-for-its-prototype.md,
-// docs/adr/2026-11-15-1100-grill-more-hands-its-question-to-the-grill.md). answerEvents and requestEvents (those two
+// question reads requested until what its agent hands back resolves it (hand-back.mjs), or the orchestrator does
+// (docs/adr/2026-12-26-1030-whatever-an-agent-hands-back-ends-the-request-it-answers.md). answerEvents and requestEvents (those two
 // kinds) come oldest first.
 // reask is the owner's newest reask-request for a resolved question while it is newer than `resolved_at`: question add
 // with reask_of resolves the question again once the session asks it again.

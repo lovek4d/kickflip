@@ -1,5 +1,7 @@
 # Grill more hands its question to the grill
 
+Amended by [Whatever an agent hands back ends the request it answers](2026-12-26-1030-whatever-an-agent-hands-back-ends-the-request-it-answers.md): anything the grill hands back resolves the question, and `question resolve` takes it.
+
 The owner, on T-190: one Grill deeper tap and a Send on the same question 3s later. The Send closed a question the grill still owed a round on, and `moveOnAnswered` staged the grilling card. "But grill should block the question (or resolve it) like prototype does."
 
 - **Grill more reads like a prototype request.** `ownerQuestion` reads `grill-more` events beside `prototype-request` ones: the question reads `requested`, with `request.kind` saying which. The page shows "Grilling deeper" with the spinner, locked at the pick and note the tap sent.

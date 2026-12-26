@@ -153,27 +153,23 @@ test('question resolve on a prototype question with a pick resolves it, and one 
   assert.deepEqual(read(file), noted);
 });
 
-// docs/adr/2026-11-04-2130-a-prototype-request-waits-for-its-prototype.md
-test('question resolve refuses a question the owner asked a prototype of; the round naming it in round_of resolves it', async () => {
+// [Whatever an agent hands back ends the request it answers](../docs/adr/2026-12-26-1030-whatever-an-agent-hands-back-ends-the-request-it-answers.md)
+test("the orchestrator's question add ends no request of the owner's, a round of it or not, and its question resolve does", async () => {
   await recordPrototype();
   const add = async (q) => { write(path.join(home, 'q.json'), q); return await board('question', 'add', '--site', 'orch', '--file', path.join(home, 'q.json')); };
-  assert.equal((await add(question('asked', { topic: 'item:w/A1' }))).code, 0);
-  addEvents({ id: 'r-asked', ts: '2026-10-23T10:00:00Z', kind: 'prototype-request', data: { key: 'w/A1', question: 'asked', note: '' } });
-  assert.deepEqual(await board('question', 'resolve', 'asked', '--site', 'orch', '--note', 'Answered in the thread.'),
-    { code: 1, out: '', err: 'asked waits on the prototype the owner asked for; question add with round_of asked resolves it\n' });
-  assert.equal((await add(question('r1', { topic: 'item:w/A1', url: 'prototype-site.html?q=r1', round_of: 'asked' }))).code, 0);
-  assert.equal(read(site('orch', 'data', 'owner.json')).items[0].resolved, 'Followed by prototype round 1');
-});
-
-// docs/adr/2026-11-15-1100-grill-more-hands-its-question-to-the-grill.md
-test("question resolve refuses a question the owner sent to the grill with Grill more; the grill's next question add resolves it", async () => {
-  const add = async (q) => { write(path.join(home, 'q.json'), q); return await board('question', 'add', '--site', 'orch', '--file', path.join(home, 'q.json')); };
-  assert.equal((await add(question('deeper', { topic: 'item:w/A1' }))).code, 0);
-  addEvents({ id: 'g-deeper', ts: '2026-10-23T10:00:00Z', kind: 'grill-more', data: { key: 'w/A1', question: 'deeper', note: 'More' } });
-  assert.deepEqual(await board('question', 'resolve', 'deeper', '--site', 'orch', '--note', 'Answered in the thread.'),
-    { code: 1, out: '', err: "deeper waits on the grill the owner sent it to; the grill's next question add resolves it\n" });
-  assert.equal((await add(question('next', { topic: 'item:w/A1' }))).code, 0);
-  assert.equal(read(site('orch', 'data', 'owner.json')).items[0].resolved, 'Followed by next');
+  const resolved = (id) => read(site('orch', 'data', 'owner.json')).items.find((q) => q.id === id).resolved;
+  for (const { id, kind, next } of [
+    { id: 'asked', kind: 'prototype-request', next: question('r1', { url: 'prototype-site.html?q=r1', round_of: 'asked' }) },
+    { id: 'deeper', kind: 'grill-more', next: question('r2') },
+  ]) {
+    assert.equal((await add(question(id))).code, 0);
+    addEvents({ id: `r-${id}`, ts: '2026-10-23T10:00:00Z', kind, data: { key: 'w/A1', question: id, note: 'More' } });
+    const added = await add(next);
+    assert.equal(added.code, 0, added.err);
+    assert.equal(resolved(id), undefined, id);
+    assert.deepEqual(await board('question', 'resolve', id, '--site', 'orch', '--note', 'Answered in the thread.'), { code: 0, out: `question ${id} resolved\n`, err: '' });
+    assert.equal(resolved(id), 'Answered in the thread.');
+  }
 });
 
 // docs/adr/2026-11-13-2030-question-resolve-takes-close-so-implement-never-flashes.md
@@ -208,7 +204,7 @@ test('question add refuses a question text past the briefLine limit, naming its 
   assert.equal((await add('x'.repeat(100))).code, 0);
 });
 
-test('question add with round_of starts the next prototype round on the question it answers, resolving that one as followed by the round', async () => {
+test('question add with round_of is numbered as the next prototype round of the question it names, and leaves that one as it is', async () => {
   await recordPrototype();
   await recordPrototype('next');
   const add = async (q) => { write(path.join(home, 'q.json'), q); return await board('question', 'add', '--site', 'orch', '--file', path.join(home, 'q.json')); };
@@ -223,13 +219,13 @@ test('question add with round_of starts the next prototype round on the question
   assert.deepEqual(read(file).items.map((q) => q.id), ['plain']);
 
   const first = await add(on('r1', { url: 'prototype-site.html?q=r1', round_of: 'plain' }));
-  assert.deepEqual(first.out.split('\n').slice(1), ['resolved: plain', '']);
+  assert.deepEqual(first.out.split('\n').slice(1), ['']);
   addConfirm('r1', false);
   const second = await add(on('r2', { url: 'prototype-next.html?q=r2', round_of: 'r1-confirm' }));
-  assert.deepEqual(second.out.split('\n').slice(1), ['resolved: r1-confirm', '']);
+  assert.deepEqual(second.out.split('\n').slice(1), ['']);
   const items = read(file).items;
-  assert.deepEqual(items.map((q) => [q.id, q.round ?? null, q.resolved ?? null]), [
-    ['plain', null, 'Followed by prototype round 1'], ['r1', 1, null], ['r1-confirm', 1, 'Followed by prototype round 2'], ['r2', 2, null]]);
+  assert.deepEqual(items.map((q) => [q.id, q.round ?? null, q.round_of ?? null, q.resolved ?? null]), [
+    ['plain', null, null, null], ['r1', 1, 'plain', null], ['r1-confirm', 1, null, null], ['r2', 2, 'r1-confirm', null]]);
 });
 
 test('question add with reask_of asks a resolved question again on its topic, resolving the old one again as asked again', async () => {

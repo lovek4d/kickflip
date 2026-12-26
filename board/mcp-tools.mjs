@@ -12,7 +12,7 @@ export const TOOLS = Object.fromEntries(declared().filter(([, command]) => comma
 const CHECK_IN = ['builder_start', 'builder_progress', 'builder_notes', 'builder_done', 'builder_call', 'item_thread', 'ask', 'asks', 'boards'];
 export const ROLES = {
   builder: [...CHECK_IN, 'builder_calls', 'builder_ask', 'builder_asks', 'agent_launch', 'agent_wait', 'agent_merge', 'test', 'turn', 'visual_add'],
-  planner: [...CHECK_IN, 'turn', 'question_add', 'item_notes', 'item_set', 'prototype_add', 'prototype_show', 'prototype_list', 'visual_add'],
+  planner: [...CHECK_IN, 'turn', 'question_add', 'item_notes', 'item_set', 'prototype_add', 'prototype_show', 'prototype_list', 'visual_add', 'report_post'],
   // A past visual agent's, still open when its board updated.
   visual: [...CHECK_IN, 'visual_add'],
   // The board's own reader agent (agent-kinds.mjs READER); reader below is a session's.

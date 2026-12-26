@@ -221,9 +221,10 @@ test('a planner ps gives no answer for is left as it was, and an owner asking ag
   assert.ok(alive(run.root));
   assert.equal((await cli('agent', 'stop', 'w/A1')).code, 0);
   const item = a1();
-  owe(item, 'grill', { text: 'And its colour?' }, now(), true);
-  const [{ stopped, ask, asks }, ...more] = item.briefs;
+  owe(item, 'grill', { text: 'And its colour?' }, now(), { event: 'e2' });
+  const [{ stopped, ask, asks, tap, requests }, ...more] = item.briefs;
   assert.deepEqual([stopped, ask, asks.map((a) => a.text), more], [undefined, undefined, ['Which way does it fold?', 'And its colour?'], []], 'both requests stay');
+  assert.deepEqual([tap, requests], [true, [{ event: 'e2' }]]);
 });
 
 test("ps's one answer finds a planner's process, so it stops even when ps then gives none", async (t) => {
