@@ -26,6 +26,8 @@ reply, and the stop buttons. Its timing, its one clock and what counts as a refu
   one device never undoes a newer one from another. The page then loads what the server holds. The rules for times are
   those of [Every choice is kept before it's confirmed](2026-12-26-0712-every-choice-is-kept-before-its-confirmed.md): a
   time ahead of the server's counts as its now, and a page stamps past the latest time it was shown.
+- **A request that names no change waits on no file.** The latest time taken, which every answer tells, is kept in memory
+  from the server's start, so a page's stream joins as it is asked for and hears the next change.
 - **A change made from the CLI has no such time,** so an older one from a page that arrives after it still applies.
 
 ## Taps the page alone holds

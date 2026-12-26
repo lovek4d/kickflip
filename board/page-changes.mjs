@@ -7,16 +7,22 @@
 //                        answers {already: 'changed'} and changes nothing.
 // x-kickflip-changed on every answer to a page is the latest time taken, which a page whose clock is behind stamps past.
 // Kept as {sends: {<send id>: ISO time taken}, made: {<setting>: ISO time made}}, each for KEPT_DAYS.
+import fs from 'node:fs';
 import { editJSON, readJSON } from './files.mjs';
 import { sureRead } from '../shared/sure-read.mjs';
 
 const KEPT_DAYS = 30;
 const header = (req, name) => { const v = req.headers[`x-kickflip-${name}`]; return v ? decodeURIComponent(String(v)) : null; };
+const newest = (made) => Object.values(made ?? {}).sort().at(-1);
 
 /** @param {string} file @param {{now?: () => number}} [options] */
 export function pageChanges(file, { now = Date.now } = {}) {
   const read = async () => ({ sends: {}, made: {}, ...await readJSON(file, {}) });
   const sure = () => sureRead('nothing was changed', read);
+  // The latest time taken, for the answers that wait on no file. Only record moves the file's times while the server
+  // runs. A file that can't be read here gives none to tell; a change still reads the file itself (sure).
+  let latest;
+  try { latest = newest(JSON.parse(fs.readFileSync(file, 'utf8')).made); } catch { /* none kept yet */ }
   const lines = new Map();
   // fn after every earlier one of the same name has ended.
   function inLine(name, fn) {
@@ -30,6 +36,7 @@ export function pageChanges(file, { now = Date.now } = {}) {
     for (const part of ['sends', 'made']) held[part] = Object.fromEntries(Object.entries(held[part] ?? {}).filter(([, at]) => at > oldest));
     held.sends[id] = new Date(now()).toISOString();
     if (setting) held.made[setting] = made;
+    latest = newest(held.made);
   }, { told: false });
 
   // Runs run(), which answers res, unless the request is a repeat or older than what is held. It is recorded once run has
@@ -38,7 +45,6 @@ export function pageChanges(file, { now = Date.now } = {}) {
   async function take(req, res, run) {
     const id = header(req, 'send');
     if (!id) {
-      const latest = Object.values((await read()).made).sort().at(-1);
       if (latest) res.setHeader('x-kickflip-changed', latest);
       return run();
     }
@@ -48,8 +54,8 @@ export function pageChanges(file, { now = Date.now } = {}) {
       const asked = Date.parse(header(req, 'made') ?? '');
       const made = new Date(Math.min(Number.isNaN(asked) ? now() : asked, now())).toISOString();
       const already = held.sends[id] ? 'sent' : setting && made < (held.made[setting] ?? '') ? 'changed' : null;
-      const latest = [...Object.values(held.made), ...(already ? [] : [made])].sort().at(-1);
-      if (latest) res.setHeader('x-kickflip-changed', latest);
+      const told = [...Object.values(held.made), ...(already ? [] : [made])].sort().at(-1);
+      if (told) res.setHeader('x-kickflip-changed', told);
       if (already) {
         req.resume();
         res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });

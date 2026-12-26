@@ -2,6 +2,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import fs from 'node:fs';
+import fsp from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
 import { tempDir } from '../shared/temp-dir.mjs';
@@ -80,6 +82,18 @@ test('a time ahead of the server counts as now, and every answer tells the lates
   at.now += 1000;
   assert.equal((await post('off', { id: 's2', setting: 'pause', made: iso(601) })).value, 'off');
   assert.equal((await fetch(url)).headers.get('x-kickflip-changed'), iso(601));
+});
+
+test('a request that names no change runs at once, waiting on no file, with the latest time held from before the server started', async (t) => {
+  const file = path.join(tempDir('page-changes-'), 'page-changes.json');
+  fs.writeFileSync(file, JSON.stringify({ sends: { s1: iso(600) }, made: { pause: iso(20), codex: iso(10) } }));
+  const changes = pageChanges(file);
+  t.mock.method(fsp, 'readFile', () => new Promise(() => {}));
+  const headers = {};
+  let ran = false;
+  changes.take({ headers: {} }, { setHeader: (name, value) => { headers[name] = value; } }, async () => { ran = true; });
+  assert.equal(ran, true);
+  assert.deepEqual(headers, { 'x-kickflip-changed': iso(20) });
 });
 
 test('once runs a body\'s send id one time', async (t) => {
