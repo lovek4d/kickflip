@@ -70,8 +70,8 @@ function inChild(route, actor, call) {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [CLI, '--site', route, ...argvOf(call)], { env, stdio: ['ignore', 'pipe', 'pipe'] });
     let text = '';
-    child.stdout.on('data', (d) => { text += d; });
-    child.stderr.on('data', (d) => { text += d; });
+    child.stdout.setEncoding('utf8').on('data', (d) => { text += d; });
+    child.stderr.setEncoding('utf8').on('data', (d) => { text += d; });
     child.once('error', reject);
     child.once('close', (code) => resolve({ ok: code === 0, text: text.trimEnd() || `exit ${code}` }));
   });

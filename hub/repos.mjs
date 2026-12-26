@@ -77,8 +77,8 @@ export function runRepo(command, argv, { onStderr, ...options } = {}) {
   return new Promise((resolve) => {
     const child = spawn(command, argv, { ...options, shell: false, stdio: ['ignore', 'pipe', 'pipe'] });
     let stdout = '', stderr = '';
-    child.stdout.on('data', (d) => { stdout += d; });
-    child.stderr.on('data', (d) => { stderr += d; onStderr?.(String(d)); });
+    child.stdout.setEncoding('utf8').on('data', (d) => { stdout += d; });
+    child.stderr.setEncoding('utf8').on('data', (d) => { stderr += d; onStderr?.(d); });
     child.on('error', (e) => resolve({ status: 1, stdout, stderr: e.message }));
     child.on('close', (status) => resolve({ status, stdout, stderr }));
   });

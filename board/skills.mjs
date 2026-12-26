@@ -40,7 +40,7 @@ export function probeSkills(cwd, { bin = claudeBin(), timeout = PROBE_MS } = {})
     const end = (settle, value) => { clearTimeout(cap); child.kill(); settle(value); };
     const none = (why) => end(reject, new Error(`Couldn’t list Claude Code’s skills: ${why}`));
     const cap = setTimeout(() => none(`it took over ${timeout / 1000} seconds`), timeout);
-    child.stdout.on('data', (chunk) => {
+    child.stdout.setEncoding('utf8').on('data', (chunk) => {
       out += chunk;
       const names = skillsOf(out);
       if (names) end(resolve, names);

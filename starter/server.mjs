@@ -44,6 +44,7 @@ const json = (res, code, body) => { res.writeHead(code, { 'content-type': types[
 
 async function readBody(req, limit = 64 * 1024) {
   if (!isJSON(req.headers)) throw Object.assign(new Error('Send the body as application/json.'), { status: 403 });
+  req.setEncoding('utf8');
   let body = '';
   for await (const chunk of req) { body += chunk; if (body.length > limit) throw Object.assign(new Error('too large'), { status: 413 }); }
   return body ? JSON.parse(body) : {};

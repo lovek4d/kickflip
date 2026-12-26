@@ -35,6 +35,7 @@ export function refusalOf(command, cwd, worktree) {
 
 async function main(args) {
   const [site, key, agent, worktree, tools] = args;
+  process.stdin.setEncoding('utf8');
   let raw = '';
   for await (const chunk of process.stdin) raw += chunk;
   const input = JSON.parse(raw);

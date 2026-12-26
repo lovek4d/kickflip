@@ -120,6 +120,20 @@ test('a HEIC upload that cannot be converted is stored as sent', async () => {
   assert.deepEqual(stored(site).map((f) => f.replace(/^\d+-/, '')), ['broken.heic']);
 });
 
+test('a body past the limit with no length is read to its end only when asked, and none of it is kept', async () => {
+  for (const drain of [false, true]) {
+    const site = tempDir('uploads-site-');
+    let ended = false;
+    async function* body() {
+      for (let i = 0; i < 25; i++) yield Buffer.alloc(1024 * 1024);
+      ended = true;
+    }
+    await assert.rejects(saveUpload(site, body(), { name: 'big.bin', type: '', length: 0, drain }), { status: 413 });
+    assert.equal(ended, drain);
+    assert.deepEqual(stored(site), []);
+  }
+});
+
 test('any other upload is stored as sent', async () => {
   const site = tempDir('uploads-site-');
   const file = await save(site, PNG, 'shot.png', 'image/png');

@@ -756,10 +756,10 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   async function upload(req, res) {
     try {
       const name = decodeURIComponent(String(req.headers['x-filename'] || ''));
-      return json(res, 200, await saveUpload(here, req, { name, type: req.headers['content-type'], length: Number(req.headers['content-length']) || 0 }));
+      return json(res, 200, await saveUpload(here, req, { name, type: req.headers['content-type'], length: Number(req.headers['content-length']) || 0, drain: true }));
     } catch (e) {
       if (!(e instanceof BoardError) && !(e instanceof URIError)) throw e;
-      // Drain, not close: closing mid-body makes the hub's proxy fail with 502 before it reads this 413.
+      // Drain, not close: a close mid-body gets the hub's proxy a 502, not this 413.
       req.resume();
       return json(res, e.status || 400, { error: e.message });
     }

@@ -121,8 +121,8 @@ export function runClaude(argv, { cwd, timeout = 60_000, cutoff, settle = Number
     // docs/adr/2026-11-30-1651-cutoffs-are-decided-from-numbers-and-fired-by-a-trigger.md
     const timer = cutoff ? null : setTimeout(expire, timeout);
     cutoff?.().then(expire);
-    child.stdout.on('data', (d) => { stdout += d; });
-    child.stderr.on('data', (d) => { stderr += d; });
+    child.stdout.setEncoding('utf8').on('data', (d) => { stdout += d; });
+    child.stderr.setEncoding('utf8').on('data', (d) => { stderr += d; });
     child.on('error', (e) => { stderr += e.message; done(1); });
     child.on('close', (code) => done(code ?? 1));
     child.on('exit', (code) => { settled = setTimeout(() => setImmediate(() => done(code ?? 1)), settle); });

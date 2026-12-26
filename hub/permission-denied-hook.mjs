@@ -5,6 +5,7 @@
 // reverse the refusal, so it prints nothing and always exits 0, whether or not the hub answered.
 const BASE = `http://127.0.0.1:${Number(process.env.KICKFLIP_HUB_PORT || 4500)}`;
 
+process.stdin.setEncoding('utf8');
 let raw = '';
 for await (const chunk of process.stdin) raw += chunk;
 await fetch(`${BASE}/_hub/permission-denied`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: raw, signal: AbortSignal.timeout(5000) }).catch(() => {});

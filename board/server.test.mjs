@@ -537,6 +537,18 @@ test('an upload over 20 MB is refused and leaves no file', async () => {
   assert.equal(fs.readdirSync(uploads()).length, before);
 });
 
+test('an upload over 20 MB that gives no length is refused too, and leaves no file', async () => {
+  const before = fs.readdirSync(uploads()).length;
+  // A stream is sent in chunks, with no content-length, and runs on well past the limit.
+  const body = new Blob([new Uint8Array(20 * 1024 * 1024 + 1), new Uint8Array(4 * 1024 * 1024)]).stream();
+  // duplex, which fetch needs for a stream, is not in RequestInit's type.
+  const init = /** @type {any} */ ({ method: 'POST', headers: { 'x-filename': 'big.bin', 'content-type': 'application/octet-stream' }, body, duplex: 'half' });
+  const r = await fetch(`${base}/api/upload`, init);
+  assert.equal(r.status, 413);
+  assert.match((await r.json()).error, /at most 20 MB/);
+  assert.equal(fs.readdirSync(uploads()).length, before);
+});
+
 test('only stored uploads are served, never other files under data', async () => {
   for (const p of ['/uploads/..%2fowner.json', '/uploads/%2e%2e/owner.json', '/data/owner.json', '/uploads/.meta']) {
     assert.equal((await fetch(base + p)).status, 404, p);

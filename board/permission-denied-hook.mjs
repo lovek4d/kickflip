@@ -6,6 +6,7 @@
 import { recordDenial } from './denials.mjs';
 
 const [site, key, agent] = process.argv.slice(2);
+process.stdin.setEncoding('utf8');
 let raw = '';
 for await (const chunk of process.stdin) raw += chunk;
 await recordDenial(site, key, agent, JSON.parse(raw)).catch(() => {});

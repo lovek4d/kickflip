@@ -85,9 +85,10 @@ async function asPNG(site, original, name) {
 }
 
 // Streams body (an async iterable of chunks) to data/uploads/<ms>-<safe name>. Past UPLOAD_LIMIT bytes it
-// removes the partial file and throws a BoardError with status 413. → {name, url, path, type, size}, the PNG's for a
-// HEIC or HEIF file.
-export async function saveUpload(site, body, { name, type, length }) {
+// removes the partial file and throws a BoardError with status 413. drain reads the rest of such a body first, keeping
+// none of it, for a request sent to us: leaving the loop early destroys it, so its sender sees a dropped connection and
+// no refusal. → {name, url, path, type, size}, the PNG's for a HEIC or HEIF file.
+export async function saveUpload(site, body, { name, type, length, drain = false }) {
   needSite(site);
   if (length > UPLOAD_LIMIT) throw tooLarge();
   const shown = String(name || '').trim().slice(0, 200) || 'file';
@@ -99,9 +100,10 @@ export async function saveUpload(site, body, { name, type, length }) {
   try {
     for await (const chunk of body) {
       size += chunk.length;
-      if (size > UPLOAD_LIMIT) throw tooLarge();
-      await stored.handle.write(chunk);
+      if (size <= UPLOAD_LIMIT) await stored.handle.write(chunk);
+      else if (!drain) break;
     }
+    if (size > UPLOAD_LIMIT) throw tooLarge();
   } catch (e) {
     await stored.handle.close();
     await fs.rm(stored.full, { force: true });
