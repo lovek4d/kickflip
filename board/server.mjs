@@ -206,8 +206,8 @@
 //                                in data/rebases.json (domain.mjs rebasesDue, runs.mjs startRebase;
 //                                docs/adr/2026-11-06-0200-the-board-rebases-a-conflicting-pr-with-a-headless-run.md).
 //                                card-hold and card-done are written to the item file first, with the owner's thread
-//                                line, and a Done unblocks blocked cards (cards.mjs recordOwnerTap); an Unblock relaunches
-//                                the run its Block stopped (runs.mjs resume). card-reopen {key} is a Done card's Reopen: it
+//                                line, and a Done unblocks blocked cards (cards.mjs recordOwnerTap); an Unblock restarts
+//                                the build its Block stopped (runs.mjs resume). card-reopen {key} is a Done card's Reopen: it
 //                                moves the card back to In Review before its event (cards.mjs recordOwnerTap),
 //                                and one on a card not in Done → 400 {error}. card-cancel {key} is a staged or ready Todo card's Cancel: moves the card back to its conversation before its event, its Start owed again, the mark re-set so no wait opens on the orchestrator, and one on any other card → 400 {error}. None of them wakes a session, nor do card-unbump,
 //                                grill-more, prototype-request or visual-request
@@ -856,7 +856,11 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
       else if (effect.do === 'startAsk') await startAsk(here, key);
       else if (effect.do === 'stage' && effect.as === 'asIs') stopAgents(here, await implementAsIs(here, key, sendId));
       else if (effect.do === 'stage' && effect.as === 'implement') stopAgents(here, await stageImplement(here, key, body, 'tap'));
-      else if (effect.do === 'record') await recordTap(here, key, ref || key, kind, body, effect);
+      else if (effect.do === 'record') {
+        const { stopping } = await recordTap(here, key, ref || key, kind, body, effect);
+        // A resume waits for that.
+        if (stopping) track(stopping.then(() => changed()));
+      }
       else if (effect.do === 'resume' && !(await copy())) heldIf(await runs.resume(here, key, runIo));
       else if (effect.do === 'merge' && effect.held) {
         await tapMerge(here, key);
@@ -1330,7 +1334,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // review to the next pass. None but a land goes out while usage is paused; a busy Mac holds the pull, resumes and lander agents unless the card is bumped, and no
   // planner (shared/usage-gate.mjs heldFor), each launch checking
   // again (runs.mjs heldNow); the minute check runs the jobs again once the hold lifts, since it lives outside the board's
-  // data. Near the line the pull's cap is halved (tasksInProgressCap). A grill or prototype asked for during a hold launches first. A check asked for while one runs runs again after it.
+  // data. Near the line the pull's cap is halved (tasksInProgressCap). A stopped planner resumes first. A check asked for while one runs runs again after it.
   // The slots this board could fill if every free one fell to it (build-turns.mjs boardCap).
   const cap = (gate) => boardCap({ home, site: here, gate });
   let heldByPause = false;
@@ -1395,11 +1399,9 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   const heldIf = (pass) => { if (pass.held) heldByPause = true; };
 
   // docs/adr/2026-11-09-1300-a-card-pause-stops-its-builder-at-its-next-stopping-point.md
-  // One pass of the card pauses (domain.mjs pauseWork) over the built items and the usage gate: each running build a
-  // usage pause or Pause hub now holds is asked to pause, a pause whose cause cleared before its builder stopped comes
-  // off, and a build still running PAUSE_HARD_STOP after it was asked is marked paused and its process stopped, once ps
-  // answers. pausesLive keeps the minute check running while any pause stands. Paused builds due to resume are
-  // launchesDue's (domain.mjs).
+  // One pass of the card pauses (domain.mjs pauseWork) over the built items and the usage gate: each running build one
+  // now holds is asked to pause, a pause that cleared before its builder stopped comes off, and a build still running
+  // PAUSE_HARD_STOP after it was asked is marked paused and stopped, once ps answers. pausesLive keeps the minute check on.
   let pausesLive = false;
   async function checkPauses(items, gate) {
     const opts = { usageHeld: (kind) => pausesRunning(gate, kind) };
@@ -1421,7 +1423,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
       logCall({ call: 'pause', key, result: 'hard stop', reason: 'Its builder reached no stopping point within 15 minutes of the pause.', inputs: { stopped: stopped.map((p) => p.pid) } });
     }
     if (work.ask.length || work.drop.length || work.stop.length) dataVersion++;
-    pausesLive = work.ask.length > 0 || items.some((i) => i.builder?.pause);
+    pausesLive = work.ask.length > 0 || items.some((i) => i.builder?.pause || i.plannerQueued);
   }
 
   // At start and each minute: the agents a tap couldn't look for are stopped once ps answers (headless.mjs).

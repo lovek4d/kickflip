@@ -145,12 +145,12 @@ const answersRun = (m) => orchestratorLine(m) && (m.command ? true : !m.kind || 
 export const repliedAt = (events) => events.flatMap((e) => [e?.reply, ...(e?.replies || [])]).map((r) => r?.at).filter(Boolean).map(String);
 // Whether planner run a, among the card's agents, waits on the orchestrator: ended since RUN_WAITS_FROM with no answering
 // line (answersRun), reply (repliedAt) or other agent's start after its end, the owner's skill answering none. A build's
-// hand-back has its own waits (calls, checking), and a run somebody stopped has none; nor has a skill of the past kind
+// hand-back has its own waits (calls, checking), and a run somebody stopped, or that is to resume, has none; nor has a skill of the past kind
 // (agent-kinds.mjs SKILL), whose answer went to the owner alone.
 const unanswered = (end, agents, lines, replies) => !lines.some((m) => String(m.ts) > String(end) && answersRun(m))
   && !replies.some((t) => t > String(end))
   && !agents.some((x) => !x.skill && x.started && String(x.started) > String(end));
-export const runWaits = (a, agents, lines, replies, closed) => plans(a) && a.kind !== SKILL && Boolean(a.done) && !a.stopped && String(a.done) >= RUN_WAITS_FROM && !endedBy(closed, a.started) && unanswered(a.done, agents, lines, replies);
+export const runWaits = (a, agents, lines, replies, closed) => plans(a) && a.kind !== SKILL && Boolean(a.done) && !a.stopped && !a.pause && String(a.done) >= RUN_WAITS_FROM && !endedBy(closed, a.started) && unanswered(a.done, agents, lines, replies);
 // Whether the task's closing (closed, its time, null while it is open) ended a run that started at started, and what the
 // run waited on: each one from before it. A task that landed and still owes something can run another since.
 const endedBy = (closed, started) => Boolean(closed) && String(started || '') < String(closed);

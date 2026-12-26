@@ -84,13 +84,13 @@ async function refuseIdle(site, key, ref) {
 }
 
 /** @typedef {{name: string, record: import('./stored.d.ts').RunRecord}} Run */
-// The card's open runs, each with its agent's name.
+// The card's open runs, each with its agent's name, and the paused planners, which would resume (planner-resume.mjs).
 /** @returns {Promise<{runs: Run[], waits: boolean}>} waits: whether a build of the card's waits to resume */
 async function runsOf(site, key) {
   const { source, item } = await readItem(site, key);
   const { id } = parseKey(key);
   const all = await Promise.all((await builderFiles(source.dir, id)).map(async (file) => ({ name: path.basename(file, '.json').slice(id.length + 1) || 'main', record: await readRecord(file) })));
-  return { runs: all.filter(({ record }) => record?.started && !record.done && !record.stopped), waits: Boolean(item.resume_waits) || all.some(({ record }) => record?.rerun) };
+  return { runs: all.filter(({ record }) => record?.started && (!record.done || record.pause) && !record.stopped), waits: Boolean(item.resume_waits) || all.some(({ record }) => record?.rerun) };
 }
 // What a stop calls a run: a skill's is the /name the owner typed, and a helper's has its own.
 const wordsFor = ({ name, record }) => (record.brief?.skill ? `/${record.brief.skill}` : record.kind === HELPER ? `helper ${name}` : rowOf(record, name).name);

@@ -90,7 +90,7 @@ test('a gone visual agent, still running when readers took its work, closes quie
   assert.deepEqual(w.thread(), []);
 });
 
-test('a planner or visual agent the usage limit stopped closes with no line and comes back for the server to relaunch after the reset', async () => {
+test('a planner or visual agent the usage limit stopped closes paused until the reset, with no line, for the server to resume', async () => {
   const until = new Date(Date.now() + 3600e3).toISOString();
   for (const [kind, file, phase] of [['grill', 'A1.json', 'grilling'], ['visual', 'A1@visual-1.json', 'grilling']]) {
     const w = world(phase);
@@ -98,8 +98,10 @@ test('a planner or visual agent the usage limit stopped closes with no line and 
     const rec = w.record(file);
     fs.writeFileSync(path.join(w.data, 'agents', file), JSON.stringify({ ...rec, brief: { kind, at: 'b', brief: { heading: 'h' } } }));
     const closed = await closeGonePlanners(w.site, { alive: () => false, failure: () => 'Limit reached', limited: () => until });
-    assert.deepEqual(closed, [{ key: 't/A1', kind, failed: null, limited: { until, brief: { kind, at: 'b', brief: { heading: 'h' } } } }]);
-    assert.ok(w.record(file).done);
+    const { done, pause } = w.record(file);
+    assert.ok(done);
+    assert.deepEqual([pause.cause, pause.until], ['usage', until]);
+    assert.deepEqual(closed, [{ key: 't/A1', kind, failed: null, pause }]);
     assert.equal(w.thread().length, 0, kind);
   }
 });

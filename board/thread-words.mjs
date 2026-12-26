@@ -33,6 +33,7 @@ export const PAUSE_CLEARS = {
   held: ['you unblock it', 'unblocked'],
   usage: ['the usage pause lifts', 'the usage pause lifted'],
   bumped: ['a slot frees', 'a slot freed'],
+  gone: ['the board resumes it', 'its process had ended'],
 };
 
 // docs/adr/2026-12-04-2000-every-answer-submission-waits-on-the-orchestrators-reply-under-it.md

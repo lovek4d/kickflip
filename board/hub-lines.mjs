@@ -105,6 +105,9 @@ export const HUB_LINES = {
   'tests-stopped': { tone: 'orange', mark: HELD, text: ({ why }) => say('Stopped its tests past their limit: ', why) },
   // Resumes and unblocks.
   resumed: { tone: 'orange', mark: RESUMED, text: ({ clear }) => `Resumed: ${clear}`, longest: { clear: 'the usage pause lifted' } },
+  // A planner's (planner-resume.mjs).
+  'planner-resumed': { tone: 'blue', mark: RESUMED, text: ({ clear }) => `Resumed: ${clear}`, longest: { clear: 'the usage pause lifted' } },
+  'fresh-agent': { tone: 'blue', mark: RESUMED, text: ({ kind, cap }) => `Fresh ${kind}: its session was over ${cap}k`, longest: { kind: KIND, cap: 1000 } },
   // 'prototype-round', 'discussing-start' and 'new-question' are no longer written: a phase change within
   // Todo is silent (docs/adr/2026-11-16-1800-a-phase-change-within-todo-writes-no-thread-line.md). They stay so threads
   // written before still render.

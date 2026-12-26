@@ -1,5 +1,7 @@
 # A planner past Todo runs beside the build
 
+Amended by [every agent resumes where it stopped](2026-12-26-0019-every-agent-resumes-where-it-stopped.md): the Unblock resumes the runs a Block stopped, in their own sessions, and puts no brief back.
+
 A grill, prototype or research run was Todo's alone. The owner's typed /grill on an In Progress task was recorded and owed the orchestrator a brief ([a requested brief is owed in every lane](2026-11-16-1900-a-requested-brief-is-owed-in-every-lane.md)), but the brief was refused, and one written by another way never launched. The owner asked for all of them on any open task, by typed word or by request.
 
 Past Todo, such a run goes beside the task's work, on its own record named `<kind>-<its brief's time in ms>`, as a visual or a reviewer does. It moves no lane or phase, and it doesn't stop, hold or replace the builder. Its questions and findings go to the task's thread, and the orchestrator passes what changes the build to the builder with `builder resume`. One of a kind runs on a task at a time. In Todo nothing changes: the planner is the task's work, on the main record, and moves its phase, and a staged or ready task takes no brief.

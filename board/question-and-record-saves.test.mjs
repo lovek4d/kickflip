@@ -15,7 +15,6 @@ import { archiveCards, loadToChange } from './cards.mjs';
 import { editOwner } from './edit-item.mjs';
 import { requestHelper, waitHelper } from './helpers.mjs';
 import { addCall } from './judgment-calls.mjs';
-import { restoreHeldBeside } from './planner-runs.mjs';
 import { addPrototype } from './prototypes.mjs';
 import { addQuestions, moveQuestions, resolveAnswered, resolveNoteAnswers, resolveQuestion, resolveSentAnswers, settleQuestion, settleRequested, stageImplement } from './questions.mjs';
 import { restampReady } from './ready-land.mjs';
@@ -193,8 +192,8 @@ test('each change to a build record keeps a judgment call recorded meanwhile', a
   assert.ok((await withCall(recorded({ kind: 'grill' }), () => stageImplement(orch(), 'w/A1', {}, 'tap'))).done);
   const brief = { kind: 'reader', at: TS, brief: { heading: 'H', text: 'T', at: TS } };
   fs.rmSync(recordFile());
-  assert.equal((await withCall(recorded({ kind: 'reader', beside: true, done: TS, hold_stopped: true, brief }, 'reader-1'), () => restoreHeldBeside(orch(), 'w/A1'))).hold_stopped, undefined);
-  assert.deepEqual(card().briefs, [brief]);
+  assert.equal((await withCall(recorded({ kind: 'reader', beside: true, brief }, 'reader-1'), () => closeBuilders(agents, 'A1', false, { held: true }))).pause.cause, 'held');
+  assert.equal((await withCall(recorded({ kind: 'reader', beside: true, done: TS, brief, pause: { cause: 'held', paused: TS } }, 'reader-1'), () => closeBuilders(agents, 'A1', true))).pause, undefined);
 });
 
 test('a rerun mark comes off a build beside a call recorded meanwhile', async (t) => {

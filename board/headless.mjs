@@ -22,14 +22,14 @@ import { editJSON, readJSON } from './files.mjs';
 import { markTold, tell } from './run-notes.mjs';
 import { briefFacts, builderFile, readRecord, recordedSession, recordSession } from './runs.mjs';
 import { AGENT_KINDS, HELPER, kindOf, LANDER_AGENT, REBASE_LABEL } from './agent-kinds.mjs';
-import { builderBrief, helperBrief, landerBrief, plannerBrief, readerBrief, rebaseBrief } from './agent-briefs.mjs';
+import { builderBrief, helperBrief, landerBrief, plannerBrief, readerBrief, rebaseBrief, threadCommand } from './agent-briefs.mjs';
 import { SKILL_DENY, skillBrief, skillPrompt } from './skill-brief.mjs';
 import { noteSkills } from './skills.mjs';
 import { launchEnded } from './start-turn.mjs';
 import { takeoverFacts } from './takeover.mjs';
 import { visualLinks } from './thread-posts.mjs';
-import { buildersCommands } from './brief-commands.mjs';
-import { adapterOf, logName, logsDir, resumes, sessionId, sessionState, skillsOf } from '../shared/run-log.mjs';
+import { buildersCommands, commandsFor } from './brief-commands.mjs';
+import { adapterOf, logName, logsDir, resumes, runCwd, sessionId, sessionState, skillsOf } from '../shared/run-log.mjs';
 
 export { pidAlive, stopAll };
 
@@ -214,14 +214,34 @@ const SKILL_LAUNCH = { prompt: skillPrompt, folder: ({ onDisk, repo }) => onDisk
 // a verified card, or with planner the planner startPlanner opened ({key, kind: grill|prototype|reader, model, a grill's text? and
 // files?, a prototype's asks [{text?, files?, question?, note?, choice?}]}), or with skill a reader running that skill of the owner's, in the card's
 // worktree when it has one (SKILL_LAUNCH), through the adapter, launch (agents.mjs launchAgent's arguments and answer; launchAgent itself unless a test passes its own): a
-// build or lander as its record's kind, a planner as Claude. handoff ({why, last}), for a build or lander that carries
-// on from a session past the cap (resumeBuilder), adds handoffLines to its brief, read with the branch's commits and diff
-// stat against the base. claim is the launch claim the caller won (underClaim), when it did. The session id it names
+// build or lander as its record's kind, a planner as Claude. handoff ({why, last}), for one that carries on from a
+// session past the cap (carryOn), adds to its brief a planner's runHandoff, or handoffLines, read with the branch's
+// commits and diff stat against the base. claim is the launch claim the caller won (underClaim), when it did. The session id it names
 // goes on the agent's builder record and, with the log, in a thread line saying so. The skills a Claude run loaded, which
 // its log names by then, become the board's list (skills.mjs).
 // → {pid, sessionId, log}, null when another process holds the launch claim on the card's agent, or {runEnded: true} when its
 // run was stopped or closed first (launchClaimed); rejects when the agent can't start.
-export async function launchRun(site, { key, kind = 'claude', model, agent: named = 'main', brief, text, files, asks, task, writes, worktree: own, skill }, { lander = false, handoff, claim = undefined, launch = launchAgent } = {}) {
+/** @param {string} site @param {any} run @param {{lander?: boolean, handoff?: {why?: string, last?: string}, claim?: any, launch?: any}} [opts] */
+export async function launchRun(site, run, { lander = false, handoff, claim = undefined, launch = launchAgent } = {}) {
+  const { key } = run;
+  const { card, agent, label, args, base, plans, takes } = await launchFacts(site, run, lander);
+  const said = await takes.prompt(card, site);
+  const lines = !handoff ? [] : plans ? runHandoff(handoff)
+    : handoffLines({ ...handoff, commits: git(args.cwd, 'log', '--oneline', `${base}..HEAD`).out, stat: git(args.cwd, 'diff', '--stat', `${base}...HEAD`).out });
+  // A skill's prompt is the owner's own words, so its handoff goes with the board's.
+  const words = args.system ? { prompt: said, system: [args.system, ...lines].join('\n') } : { prompt: [said, ...lines].join('\n') };
+  const launched = await launchClaimed(site, key, agent, label, launch, { tells: 'brief', ...args, ...words }, claim);
+  if (!launched || launched.runEnded) return launched;
+  await recordSession(site, key, launched.sessionId, launched.pid, agent, path.basename(launched.log));
+  const skills = fs.existsSync(launched.log) ? skillsOf(fs.readFileSync(launched.log, 'utf8')) : null;
+  if (skills) await noteSkills(site, skills);
+  await appendHoldEnd(site, key);
+  return launched;
+}
+
+// What launching a run (launchRun's) takes, whether it starts or carries on: the card its words are built from, its
+// agent and label, whether it plans, its row's launch (LAUNCHES or SKILL_LAUNCH), and args, launchClaimed's but for the words.
+async function launchFacts(site, { key, kind = 'claude', model, agent: named = 'main', brief, text, files, asks, task, writes, worktree: own, skill }, lander = false) {
   // A lander runs on its own record (agent-kinds.mjs LANDER_AGENT).
   const agent = lander ? LANDER_AGENT : named;
   const facts = await briefFacts(site, key);
@@ -238,18 +258,9 @@ export async function launchRun(site, { key, kind = 'claude', model, agent: name
   // A build's record holds its provider's kind; every other kind of agent is Claude.
   const provider = ran === kind ? 'claude' : kind;
   const card = { ...facts, route, tools: adapterOf(provider).tools, base, repo, rules, kind, agent, brief, text, files, asks, task, writes, cwd, onDisk, skill, pr: facts.rebasePR, fix: facts.fixRun, rework: (await loadToChange(site, key)).item.rework_run, takeover: await takeoverFacts(site, key) };
-  const said = await takes.prompt(card, site);
-  const prompt = handoff
-    ? [said, ...handoffLines({ ...handoff, commits: git(cwd, 'log', '--oneline', `${base}..HEAD`).out, stat: git(cwd, 'diff', '--stat', `${base}...HEAD`).out })].join('\n')
-    : said;
   const label = skill ? `/${skill}` : ran === HELPER ? `${row.title} ${agent}` : row.title;
-  const launched = await launchClaimed(site, key, agent, label, launch, { tells: 'brief', kind: provider, model, cwd, site, prompt, log: logFile(key.split('/')[1], row.log), role: row.role, ...(row.plans ? { builder: false } : {}), ...takes.apart?.(card) }, claim);
-  if (!launched || launched.runEnded) return launched;
-  await recordSession(site, key, launched.sessionId, launched.pid, agent, path.basename(launched.log));
-  const skills = fs.existsSync(launched.log) ? skillsOf(fs.readFileSync(launched.log, 'utf8')) : null;
-  if (skills) await noteSkills(site, skills);
-  await appendHoldEnd(site, key);
-  return launched;
+  return { card, agent, label, base, takes, plans: Boolean(row.plans),
+    args: { kind: provider, model, cwd, site, log: logFile(key.split('/')[1], row.log), role: row.role, ...(row.plans ? { builder: false } : {}), ...takes.apart?.(card) } };
 }
 
 // The session id a record's session names: its id, else the id its log names (run-log.mjs sessionId), which a launch
@@ -283,9 +294,9 @@ export const rerunBrief = ({ ref, worktree, news, from, pr }) => [
 export const CONTEXT_CAP = 150_000;
 const WARM = 60 * 60_000;
 
-// Whether a card's builder session resumes, from its run log's sessionState (run-log.mjs) (null: its size is unknown, so it resumes, as before
+// Whether a run's session resumes, from its log's sessionState (run-log.mjs) (null: its size is unknown, so it resumes, as before
 // the cap): under CONTEXT_CAP, or with its last turn under WARM old, it does. Otherwise a fresh agent carries on: a land
-// (a lander or rebase run) on Sonnet, and a build's carry-on on the build's own model.
+// (a lander or rebase run) on Sonnet, and any other on the run's own model.
 // → {resume: true} or {resume: false, model}.
 export function resumeChoice(state, { now = Date.now(), land, model }) {
   if (!state || state.context < CONTEXT_CAP || now - Date.parse(state.at) < WARM) return { resume: true };
@@ -294,6 +305,7 @@ export function resumeChoice(state, { now = Date.now(), land, model }) {
 
 // The handoff a fresh agent past the cap reads after its brief: why it carries on (a sentence, when the caller has one),
 // the branch's commits and diff stat against the base, and the old session's last message.
+/** @param {{why?: string, commits: string, stat: string, last?: string | null}} from */
 export function handoffLines({ why, commits, stat, last }) {
   return [
     '',
@@ -303,6 +315,59 @@ export function handoffLines({ why, commits, stat, last }) {
     'Diff stat against the base:', stat || '(none)',
     "The old session's last message:", last || '(none)',
   ];
+}
+
+// The handoff of a run that changes no code, a planner's: what it did is on the task, and its old session's last message.
+/** @param {{why?: string, last?: string}} from */
+const runHandoff = ({ why, last }) => [
+  '',
+  `Handoff: an earlier session of this run ran past ${CONTEXT_CAP / 1000}k tokens of context, so you carry on in its place. What it posted, such as questions, drafts, prototypes or a report, stands: find it on the task before you start, and never post it again.`,
+  `Why it carries on: ${why}`,
+  "The old session's last message:", last || '(none)',
+];
+
+// How a run whose session is {id, log} carries on, the rule every agent goes by: in that session (resume), or as a fresh
+// agent on model, with the handoff it reads after its brief when it takes over from a session past the cap. land and
+// model are resumeChoice's, why the handoff's.
+// → {resume: true} or {resume: false, model, handoff?}
+/** @param {any} session @param {{land?: boolean, model?: string, why?: string}} [opts] @returns {{resume: boolean, model?: string, handoff?: {why?: string, last?: string}}} */
+export function carryOn(session, { land = false, model, why } = {}) {
+  if (!session?.id) return { resume: false, model };
+  const state = session.log ? sessionState(path.join(logsDir(), session.log)) : null;
+  const choice = resumeChoice(state, { land, model });
+  return choice.resume ? choice : { ...choice, handoff: { why, last: state.last } };
+}
+
+// Puts session back to work on brief, as the card's agent called label; args are launchClaimed's but for the words.
+// → launchClaimed's, with resumed: true
+async function resumeSession(site, { key, agent, label, session, tells, brief, args, claim, launch }) {
+  const launched = await launchClaimed(site, key, agent, label, launch, { tells, ...args, prompt: brief, resume: session.id }, claim);
+  if (!launched || launched.runEnded) return launched;
+  await recordSession(site, key, launched.sessionId ?? session.id, launched.pid, agent, path.basename(launched.log));
+  return { ...launched, resumed: true };
+}
+
+// [Every agent resumes where it stopped](../docs/adr/2026-12-26-0019-every-agent-resumes-where-it-stopped.md)
+// What stopped a planner, by its pause's cause (thread-words.mjs PAUSE_CLEARS), in the words it resumes with.
+const STOPPED_BY = { held: 'the owner blocked the task, and has unblocked it', usage: "Claude's usage limit stopped you, and has reset", gone: 'your process ended before you were done' };
+// The words a stopped planner's own session is resumed with. c names its role's commands.
+const plannerResumeBrief = ({ ref, key, notes, cause }, c) => [
+  `The board resumes your run on task ${ref}: ${STOPPED_BY[cause]}. Carry on where you stopped, following your brief as before.`,
+  `First read what is new since then, as the owner may have written: ${notes ? `the task's notes, ${notes}, and ` : ''}its thread, ${threadCommand(c, key)}. A later word of the owner's wins over your brief.`,
+  'What you already posted, such as questions, drafts, prototypes or a report, stands: check the thread for it, and never post it again.',
+  `Your record is still open, so don't run ${c.named('builder start')} again. ${notesGoOn()}`,
+].join('\n');
+
+// Resumes the session of a stopped planner's run, launchRun's run, with the role, tools and denials it was launched with
+// and in the folder it ran in, where alone its session is found. cause is its pause's.
+// → launchRun's, with resumed: true
+export async function resumePlannerRun(site, run, { session, cause, claim, launch = launchAgent }) {
+  const { card, agent, label, args } = await launchFacts(site, run);
+  const cwd = (session.log && runCwd(path.join(logsDir(), session.log))) ?? args.cwd;
+  const brief = plannerResumeBrief({ ...card, cause }, commandsFor({ route: card.route, role: args.role, tools: card.tools }));
+  const launched = await resumeSession(site, { key: run.key, agent, label, session, tells: 'pause', brief, args: { ...args, cwd }, claim, launch });
+  if (launched?.resumed) await appendHoldEnd(site, run.key);
+  return launched;
 }
 
 // The one seam where the board puts a card's builder session back to work: every resume (a cleared pause, a verified
@@ -318,18 +383,15 @@ export function handoffLines({ why, commits, stat, last }) {
 // → launchRun's, with resumed, whether the session continued.
 export async function resumeBuilder(site, { key, kind = 'claude', model, session, brief, why, land = false, fresh = false, freshLaunch = {}, claim, launch = launchAgent, agent = 'main', tells = 'brief' }) {
   if (!resumes(kind) || !session || fresh) return withResumed(await launchRun(site, { key, kind, model }, { ...freshLaunch, claim, launch }), false);
-  const state = session.log ? sessionState(path.join(logsDir(), session.log)) : null;
-  const choice = resumeChoice(state, { land, model });
-  if (!choice.resume) {
-    const launched = await launchRun(site, { key, kind, model: choice.model }, { ...freshLaunch, handoff: { why, last: state.last }, claim, launch });
-    if (launched && !launched.runEnded) await appendStatus(site, key, 'fresh-builder', { cap: CONTEXT_CAP / 1000 });
+  const next = carryOn(session, { land, model, why });
+  if (!next.resume) {
+    const launched = await launchRun(site, { key, kind, model: next.model }, { ...freshLaunch, handoff: next.handoff, claim, launch });
+    if (launched && !launched.runEnded && next.handoff) await appendStatus(site, key, 'fresh-builder', { cap: CONTEXT_CAP / 1000 });
     return withResumed(launched, false);
   }
   const facts = await briefFacts(site, key);
-  const launched = await launchClaimed(site, key, agent, land ? 'Lander' : 'Builder', launch, { tells, kind, model, cwd: session.worktree ?? facts.worktree, site, prompt: brief(facts), resume: session.id, role: 'builder', log: logFile(key.split('/')[1], 'builder') }, claim);
-  if (!launched || launched.runEnded) return launched;
-  await recordSession(site, key, launched.sessionId ?? session.id, launched.pid, agent, path.basename(launched.log));
-  return { ...launched, resumed: true };
+  return resumeSession(site, { key, agent, label: land ? 'Lander' : 'Builder', session, tells, brief: brief(facts), claim, launch,
+    args: { kind, model, cwd: session.worktree ?? facts.worktree, site, role: 'builder', log: logFile(key.split('/')[1], 'builder') } });
 }
 const withResumed = (launched, resumed) => launched && { ...launched, resumed };
 

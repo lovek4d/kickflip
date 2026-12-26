@@ -570,8 +570,11 @@ export interface RunRecord {
   note?: string;
   // The file beside the run notes that holds what the run was told (run-notes.mjs tell): {entries: Told[]}.
   told?: string;
-  // taken: its resume is under way (build-resume.mjs resumePaused).
+  // taken: its resume is under way (build-resume.mjs resumePaused). A planner's stands on its closed record until its run
+  // resumes (planner-resume.mjs).
   pause?: { cause?: string; words?: string; at?: string; by?: string; until?: string; paused?: string; phase?: string; taken?: boolean; failed?: { at: string; error: string } };
+  // Each pause a planner's run resumed from, oldest first: when it stopped and resumed, and the log of the part it ended.
+  pauses?: { cause: string; paused: string; resumed: string; log?: string }[];
   stopped?: { run: string; at: string };
   // pr: the open PR an In Review task's build resumes on (resume.mjs goOn). taken: what came off the record as
   // its resume began, while that is under way (build-resume.mjs takeRerun). summary: the orchestrator's of its words.
@@ -615,4 +618,6 @@ export interface CloseFlags {
   exited?: boolean;
   // What the orchestrator's stop calls the run it closes (stop.mjs stopAgent).
   stopped?: string;
+  // A planner's, which resumes (planner-runs.mjs plannerPause).
+  pause?: RunRecord['pause'];
 }

@@ -1,5 +1,7 @@
 # Only typed thread messages wake the orchestrator
 
+Amended by [every agent resumes where it stopped](2026-12-26-0019-every-agent-resumes-where-it-stopped.md): a grill or prototype a Hold stopped resumes its own session instead of launching again.
+
 Card #392. Amends [record-only events do not wake the session](2026-11-05-1000-record-only-events-do-not-wake-the-session.md), and supersedes the Unhold bullet of [Done and Hold stop the card's headless builder](2026-11-05-0900-done-and-hold-stop-the-cards-headless-builder.md) where it left the fresh builder to the session.
 
 The owner (#378, 11/06): "I want thread messages to explicitly be messages to the orchestrator on a direct line that wake it upon receipt as opposed to a lot of the other options such as grill or prototype or implement or hold or unhold that really just change the status of a card mechanically or kick off a another subagent mechanically."

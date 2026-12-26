@@ -21,9 +21,10 @@ export function takeRequests(item, { kind, report, at, tapped }) {
     .map(({ text = undefined, note = undefined, files = undefined }) => ({ ...(text || note ? { text: text || note } : {}), ...(files?.length ? { files } : {}) }));
 }
 
-// The wait of built card it's oldest request no reader has, or null. A reader has it from its brief until its run ends.
+// The wait of built card it's oldest request no reader has, or null. A reader has it from its brief until its run ends,
+// a paused one's too, which resumes (planner-resume.mjs).
 export function visualWait(it) {
-  const has = (at) => it.briefs.some((b) => b.brief?.at === at) || it.agents.some((a) => a.page === at && (!a.done || it.plannerQueued));
+  const has = (at) => it.briefs.some((b) => b.brief?.at === at) || it.agents.some((a) => a.page === at && (!a.done || a.pause));
   const open = it.lane === 'done' ? [] : it.visualRequests.filter((r) => !r.readers?.some(has));
   if (!open.length) return null;
   const words = open.map((r) => r.text || r.note).filter(Boolean).map((w) => `"${w}"`).join(' and ');

@@ -1,6 +1,6 @@
 # A clean visual end with no page reads unplaced; a usage-limit planner relaunches
 
-Superseded in its first half by [any agent delivers a page, and Visual asks the orchestrator to show it](2026-12-25-2200-any-agent-delivers-a-page-and-visual-asks-the-orchestrator-to-show-it.md): the owner's request itself waits until something is shown. The usage-limit relaunch stands.
+Superseded in its first half by [any agent delivers a page, and Visual asks the orchestrator to show it](2026-12-25-2200-any-agent-delivers-a-page-and-visual-asks-the-orchestrator-to-show-it.md): the owner's request itself waits until something is shown. Its usage-limit half is superseded by [every agent resumes where it stopped](2026-12-26-0019-every-agent-resumes-where-it-stopped.md): a run the limit stopped keeps a pause on its record and resumes its own session after the reset, and no queue holds its brief.
 
 A visual agent's job is one page on the card's thread. When its record closes, by its own `builder done` or because its process is gone (closeGonePlanners), a `visual` thread line since the record started is its page. With none, the card gets the red `visual-unplaced` line, and a `visual` wait on the orchestrator that a later page or a newer visual agent clears. No relaunch: a visual faults at once, as a planner does (T-86).
 

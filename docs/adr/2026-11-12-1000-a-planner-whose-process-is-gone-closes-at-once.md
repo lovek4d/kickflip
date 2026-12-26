@@ -1,5 +1,7 @@
 # A planner whose process is gone closes at once
 
+Amended by [every agent resumes where it stopped](2026-12-26-0019-every-agent-resumes-where-it-stopped.md): one whose process vanished with no result resumes its session the first time, and closes as a failure the second.
+
 Card #580. Case: T-186's prototype planner exited after one refused command. Its record stayed open, so the card read stale, the orchestrator's round-2 brief counted it as a running planner and launched nothing, and the "ended without posting a question" line came 17 minutes late, when the orchestrator closed the record by hand.
 
 ## Decision

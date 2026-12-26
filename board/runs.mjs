@@ -29,8 +29,7 @@
 //   its launch, with session when it is an agent's rather than the land's own process (land-pass.mjs).
 // - rebases.json {<key>: {conflict, at, pid, log?, relaunched?, handedBack?, limited?}}: the rebase run of each conflict
 //   (docs/adr/2026-11-06-0200-the-board-rebases-a-conflicting-pr-with-a-headless-run.md).
-// - queued-planners.json {<key>#<kind>: {kind, kept?, until?}}: the planners a hold, the usage limit or a refused claim
-//   keeps waiting.
+// - queued-planners.json {<key>#<kind>: {kind}}: the planners whose first launch a hold keeps waiting.
 // - launches/<key>~<agent>: the exclusive claim each launch takes before it spawns, holding the agent's pid, so two
 //   servers launch a run once (docs/adr/2026-11-18-2030-a-launch-is-one-exclusive-claim.md).
 // A run's record, agents/<id>.json on its card (a builder, planner, reader, helper, lander or rebase
@@ -42,14 +41,15 @@ import { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { editJSON, itemSources, namesIn, readEvents, readJSON } from './files.mjs';
-import { buildNow, fileOf, FIXES, LANDERS, queuedPlanners, queuePlanner, readLanders, REBASES, saveRun, TRACKED, trackLaunch } from './run-files.mjs';
+import { buildNow, fileOf, FIXES, LANDERS, queuedPlanners, readLanders, REBASES, saveRun, TRACKED, trackLaunch } from './run-files.mjs';
 import { editItem, editRecord } from './edit-item.mjs';
 import { agentMayRun, hasBuilder, landByBuilder, launchRun, launchedAgents, launchLives, pidAlive, releaseLaunch, rerunBrief, resumeBrief, resumeBuilder, sessionIdOf } from './headless.mjs';
 import { modelName } from './agent-names.mjs';
 import { builderAsks } from './builder-asks.mjs';
 import { blockWordsOf, BUILD_REFUSED, bumpIn, LANDER, LANES, MOVE, owesNext, PAUSE_CLEARS, PHASES, launchesDue, reviveSets, reviveStep } from './domain.mjs';
-import { beside, BRIEF_KINDS, PLANNER_PHASE, builds, buildsCard, byLatestRun, HELPER, kindNow, LANDER_AGENT, ownsBuild, plans, READER, REBASE_LABEL } from './agent-kinds.mjs';
-import { closeGonePlanners, restoreHeldBeside, stopPlanner } from './planner-runs.mjs';
+import { beside, BRIEF_KINDS, builds, buildsCard, byLatestRun, HELPER, LANDER_AGENT, ownsBuild, plans, READER, REBASE_LABEL } from './agent-kinds.mjs';
+import { closeGonePlanners, plannerPause, stopPlanner } from './planner-runs.mjs';
+import { resumePlanner } from './planner-resume.mjs';
 import { goesBeside, launchBeside, launchBriefs, launchHelper, launchPlanner, launchQueuedPlanners, launchUnlaunched } from './agent-launches.mjs';
 import { attemptLaunch, leaveDue } from './launch-attempt.mjs';
 import { newsBuild, newsLines, openBuild, passNews, refuseNews, takeNews, writeStart } from './builder-news.mjs';
@@ -73,7 +73,7 @@ import { builderPick, heldFor, launchHeldWords, limitStop, pausedWords, pauseRea
 import { boardCap } from './build-turns.mjs';
 import { spoken } from '../shared/refs.mjs';
 import { readClaudeModel } from '../shared/hub-settings.mjs';
-import { ADAPTERS, logsDir, NO_RESULT, providerOf, resumes, runFailure, runLimit } from '../shared/run-log.mjs';
+import { ADAPTERS, lastResult, logsDir, NO_RESULT, providerOf, resumes, runFailure, runLimit } from '../shared/run-log.mjs';
 import { heldStarts, holdError, refuseHeld, stoppedByHold } from './held-starts.mjs';
 import { routeRecord } from '../hub/routes.mjs';
 import { processStarts } from '../hub/live.mjs';
@@ -226,7 +226,7 @@ async function handOff(site, started, io) {
 // Starts a run of kind on the card and launches it:
 // - build: the build's record (startTappedBuild, dispatched by io.dispatch, 'hub' unless a tap's, full when
 //   the tap found In Progress full) and its builder. → the start ({key, kind, model, worktree, bumped?}) or null when refused.
-// - a planner as its card's work: from its brief, or io.kept (a Block's stopped briefs entry).
+// - a planner as its card's work, from its brief.
 // - one that runs beside it (agent-kinds.mjs runsBeside): the agent beside the card's other runs.
 // - helper: the helper io.name.
 // → {held, started?}
@@ -242,30 +242,21 @@ export async function start(site, key, kind, io) {
   await leaveDue(key, io, pass, async () => {
     if (kind === 'helper') await launchHelper(site, key, io.name, io, pass);
     else if (await goesBeside(site, key, kind)) await launchBeside(site, key, kind, io, pass);
-    else await launchPlanner(site, key, kind, io.kept ?? null, io, pass);
+    else await launchPlanner(site, key, kind, io, pass);
   });
   return pass;
 }
 
 // docs/adr/2026-11-06-1100-only-typed-thread-messages-wake-the-orchestrator.md
-// An unblocked card (the owner's Unblock, or its pick-up time) gets back the run its block stopped, with no session: a grill
-// or prototype launches again, and a build starts afresh as the pull starts one. A card whose block stopped nothing is
-// the pull's. A lander or rebase run is left to tick. A start the board refuses is its thread line, and a card left with
-// nothing running is the orchestrator's wait (domain.mjs orchestratorWaitOf). The runs beside the work that the block
-// stopped launch again after it (restoreHeldBeside), so none is taken for the work a build's restart waits on. → {held}
+// An unblocked card (the owner's Unblock, or its pick-up time) gets back the build its block stopped, with no session: it
+// starts afresh as the pull starts one. A card whose block stopped nothing is the pull's. A lander or rebase run is left
+// to tick, as is each planner, which resumes there (planner-resume.mjs). A start the board refuses is its thread line,
+// and a card left with nothing running is the orchestrator's wait (domain.mjs orchestratorWaitOf). → {held}
 export async function resume(site, key, io) {
-  const resumed = await resumeHeld(site, key, ioOf(io));
-  await restoreHeldBeside(site, key);
-  return resumed;
-}
-async function resumeHeld(site, key, io) {
   const run = await takeHoldStopped(site, key);
   if (!run) return { held: false };
-  io.log({ call: 'resume', key, result: run.kind, reason: 'A block or pause ended it.', inputs: run });
-  const kind = kindNow(run.kind);
-  if (PLANNER_PHASE[kind]) return start(site, key, kind, { ...io, kept: run.brief });
-  if (run.label === 'Builder') return start(site, key, 'build', io);
-  return { held: false };
+  ioOf(io).log({ call: 'resume', key, result: run.kind, reason: 'A block or pause ended it.', inputs: run });
+  return run.label === 'Builder' ? start(site, key, 'build', io) : { held: false };
 }
 
 // ---- Stopping and finishing a run ----
@@ -336,9 +327,8 @@ export async function restartLander(site, key) {
 // busy host, which holds no bumped card's launch, lets the bumped ones through and holds the rest.
 
 // docs/adr/2026-11-12-1000-a-planner-whose-process-is-gone-closes-at-once.md
-// Each open planner record whose process is gone closes now (closeGonePlanners): one the usage limit stopped
-// queues to relaunch after the reset. Run before the board is read, so the line lands now and the card's next brief
-// launches in this pass. → whether any closed
+// Each open planner record whose process is gone closes now (closeGonePlanners), some paused. Run before
+// the board is read, so what is due then launches in this pass. → whether any closed
 export async function closeGone(site, io) {
   io = ioOf(io);
   const logs = logsDir(io.home);
@@ -347,10 +337,10 @@ export async function closeGone(site, io) {
     alive: (record) => agentMayRun({ pid: record.session.pid, at: record.session.at }),
     failure: (record) => runFailure(path.join(logs, record.session.log ?? '')),
     limited: (record) => (record.session.log ? runLimit(path.join(logs, record.session.log)) : null),
+    vanished: (record) => !lastResult(path.join(logs, record.session.log ?? '')),
   });
   for (const c of gone) {
-    if (c.limited) await queuePlanner(site, c.key, kindNow(c.kind), { kept: c.limited.brief, until: c.limited.until });
-    io.log({ call: 'planner-gone', key: c.key, result: c.limited ? 'queued' : c.failed ? 'failed' : 'closed', reason: c.limited ? `Its ${c.kind} run stopped at the usage limit, which resets at ${c.limited.until}; it relaunches then.` : `Its ${c.kind} planner's process was gone with its record open.`, inputs: c });
+    io.log({ call: 'planner-gone', key: c.key, result: c.pause ? 'paused' : c.failed ? 'failed' : 'closed', reason: c.pause?.until ? `Its ${c.kind} run stopped at the usage limit, which resets at ${c.pause.until}; it resumes then.` : `Its ${c.kind} planner's process was gone with its record open.`, inputs: c });
   }
   if (gone.length) io.stale();
   return gone.length > 0;
@@ -550,6 +540,7 @@ export async function tick(site, built, io, due) {
   // Each launch of run in turn, until one is held.
   const each = (run, launch) => async () => { for (const d of of(run)) { if (io.stopping?.() || await heldNow(site, pass, d)) return; await launch(d); } };
   const passes = [
+    each('planner-resume', (d) => { io.stale(); return leaveDue(d.key, io, pass, () => resumePlanner(site, d.key, d.name, io, pass)); }),
     () => launchQueuedPlanners(site, of('planner'), io, pass),
     () => launchBriefs(site, of('brief'), io, pass),
     () => launchRebases(site, built, of('rebase'), stopped, io, pass),
@@ -1107,7 +1098,7 @@ export { abandonLaunch, markStopped };
 export async function abandonPlanner(site, key, [kind, inputs], agent = 'main') {
   const file = await builderFile(site, key, undefined, agent);
   const record = await readRecord(file);
-  if (record && !record.done) await editRecord(file, (open) => { open.done ??= new Date().toISOString(); });
+  if (record && !record.done) await editRecord(file, (open) => { open.done ??= new Date().toISOString(); delete open.pause; });
   releaseLaunch(site, key, agent);
   await appendStatus(site, key, kind, inputs, { run: kind === 'planner-ended' ? record?.started : undefined });
 }
@@ -1436,20 +1427,24 @@ export async function builderFiles(fileDir, id) {
 // Closes the card's open builder records: an install build only with the card finished, and an agent beside the build
 // (agent-kinds.mjs beside) only then or when held, so a hand-back or a handover leaves it running. handedBack marks each record it
 // closes as handed back at that time (land-records.mjs handedBackAt); endHandBack takes the mark off every record, so the
-// hand-back ends. held marks each started record it closes hold_stopped, for the Unblock that relaunches it (takeHoldStopped, restoreHeldBeside),
-// and leaves open a build a pause rides on (requestPause).
+// hand-back ends. held marks each started record it closes hold_stopped, for the Unblock that restarts a build
+// (takeHoldStopped), pauses a planner the board briefed (plannerPause), and leaves open a build a pause rides on
+// (requestPause). A finished card's stopped planners resume no more.
 /** @param {string} fileDir @param {string} id @param {boolean} cardFinished @param {{handedBack?: string, endHandBack?: boolean, held?: boolean}} [opts] */
 export async function closeBuilders(fileDir, id, cardFinished, { handedBack, endHandBack = false, held = false } = {}) {
   const now = new Date().toISOString();
   // Makes a record's change on it. → whether it has one
   const close = (record) => {
+    const planner = plans(record);
+    if (cardFinished && planner && record.done && record.pause) return delete record.pause;
     if (record.done || (!cardFinished && (record.kind === 'install' || (beside(record) && !held)))) {
       return endHandBack && Boolean(record.handed_back) && delete record.handed_back;
     }
-    if (held && record.pause) return false;
+    if (held && record.pause && !planner) return false;
+    if (planner) delete record.pause;
     delete record.eta;
     delete record.handed_back;
-    Object.assign(record, { done: now }, handedBack && { handed_back: handedBack }, held && record.started && { hold_stopped: true });
+    Object.assign(record, { done: now }, handedBack && { handed_back: handedBack }, held && record.started && { hold_stopped: true, ...(planner && record.brief && { pause: plannerPause('held', {}, now) }) });
     return true;
   };
   for (const file of await builderFiles(fileDir, id)) {
@@ -1484,15 +1479,16 @@ export async function removeCardWorktrees(site, key, fileDir, item, { landed, ow
 }
 
 // docs/adr/2026-11-06-1100-only-typed-thread-messages-wake-the-orchestrator.md
-// The run a Block stopped on the card's main record, taken off it for the Unblock that relaunches it: → {kind, label,
-// brief}, brief a planner's briefs entry (startPlanner) or null, or null when the hold stopped none.
+// The build a Block stopped on the card's main record, taken off it for the Unblock that restarts it: → {kind, label}, or
+// null when the hold stopped none.
 export async function takeHoldStopped(site, key) {
   const file = await builderFile(site, key);
-  if (!(await readRecord(file))?.hold_stopped) return null;
+  const taken = (record) => record?.hold_stopped && !plans(record);
+  if (!taken(await readRecord(file))) return null;
   return editRecord(file, (record) => {
-    if (!record.hold_stopped) return null;
+    if (!taken(record)) return null;
     delete record.hold_stopped;
-    return { kind: record.kind ?? null, label: record.label ?? null, brief: record.brief ?? null };
+    return { kind: record.kind ?? null, label: record.label ?? null };
   });
 }
 
@@ -1504,13 +1500,14 @@ export async function takeHoldStopped(site, key) {
 // (docs/adr/2026-11-03-0237-an-in-progress-card-always-has-a-builder-line-or-a-next.md); the SubagentStop hook and a board's
 // close stop records whatever the card is left with.
 /** @param {any} site @param {string} key @param {import('./stored.d.ts').CloseFlags} flags */
-export async function closeRecord(site, key, { dir, agent, startId, note, next, requireNext = false, exited = false, stopped }) {
+export async function closeRecord(site, key, { dir, agent, startId, note, next, requireNext = false, exited = false, stopped, pause }) {
   const file = await builderFile(site, key, dir, agent);
   const record = await readRecord(file);
-  const closes = (now) => now && !now.done && !(startId && now.start_id !== startId);
+  // A stop ends a pause too.
+  const closes = (now) => now && (!now.done || (stopped && now.pause)) && !(startId && now.start_id !== startId);
   if (!closes(record)) return file;
   const at = new Date().toISOString();
-  const end = { done: at, ...(note ? { note } : {}), ...(exited ? { exited: true } : {}), ...(stopped ? { stopped: { run: stopped, at } } : {}) };
+  const end = { done: record.done ?? at, ...(note ? { note } : {}), ...(exited ? { exited: true } : {}), ...(stopped ? { stopped: { run: stopped, at } } : {}), ...(pause ? { pause } : {}) };
   const { id } = parseKey(key);
   const fileDir = path.dirname(path.dirname(file));
   const records = await Promise.all((await builderFiles(fileDir, id)).map((f) => (f === file ? { ...record, ...end } : readRecord(f))));
@@ -1530,6 +1527,7 @@ export async function closeRecord(site, key, { dir, agent, startId, note, next, 
   const closed = await editRecord(file, (now) => {
     if (!closes(now)) return false;
     delete now.eta;
+    if (plans(now)) delete now.pause;
     Object.assign(now, end);
     return true;
   });

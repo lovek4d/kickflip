@@ -10,7 +10,7 @@ import { appendHold, appendStatus, shownCard } from './cards.mjs';
 import { launchRun } from './headless.mjs';
 import { attemptLaunch, leaveDue } from './launch-attempt.mjs';
 import { launchOf, startBeside, startPlanner } from './planner-runs.mjs';
-import { briefOn, dropBrief, restoreBrief } from './questions.mjs';
+import { briefOn, dropBrief } from './questions.mjs';
 import { dropQueued, queuePlanner } from './run-files.mjs';
 import { abandonPlanner, builderFile, heldNow, readRecord, startHelper } from './runs.mjs';
 import { helperWorktree } from './worktree.mjs';
@@ -28,17 +28,15 @@ const opened = (site, io) => ({
 // Whether an agent of kind, skill for the owner's, goes beside the work on the card now (agent-kinds.mjs runsBeside).
 export const goesBeside = async (site, key, kind, skill = false) => runsBeside(kind, await shownCard(site, key), skill);
 
-// A planner, kind grill or prototype, opens on the card from its written brief, or from kept, the briefs entry of the
-// run a Block stopped, and launches headless in the board's repo (startPlanner), unless an agent already works
-// on it. One that can't start or launch leaves a thread line and its record closed. One due while the board's launches
+// A planner, kind grill or prototype, opens on the card from its written brief and launches headless in the board's repo
+// (startPlanner), unless an agent already works on it. One that can't start or launch leaves a thread line and its record closed. One due while the board's launches
 // are held waits in queued-planners.json, with a thread line saying so, and launches when the hold lifts
 // (launchQueuedPlanners); another of the same kind on the card replaces it. Only a pause holds it: a busy host holds
 // no planner (docs/adr/2026-12-03-2307-a-busy-host-holds-builds-and-landers-not-planners.md).
 // (docs/adr/2026-11-06-1249-the-pause-line-reads-every-headless-agents-usage.md)
 // It opens under its launch claim, where its queue entry (queuedKey, when it has one) drops too, once its record holds
-// what the entry kept. Still due before its record opened, its written brief or queue entry stands, and a kept brief with
-// neither is queued.
-export async function launchPlanner(site, key, kind, kept, io, pass, queuedKey = null) {
+// its brief. Still due before its record opened, its written brief and any queue entry stand.
+export async function launchPlanner(site, key, kind, io, pass, queuedKey = null) {
   const dropEntry = async () => { if (queuedKey) await dropQueued(site, queuedKey); };
   await attemptLaunch(site, {
     ...opened(site, io),
@@ -47,7 +45,7 @@ export async function launchPlanner(site, key, kind, kept, io, pass, queuedKey =
     claimed: true,
     entry: { call: 'planner', reason: queuedKey ? 'What it waited on has lifted.' : 'Its brief is due.', inputs: { kind } },
     open: async () => {
-      const started = await startPlanner(site, key, kind, kept);
+      const started = await startPlanner(site, key, kind);
       // An agent already works on the card.
       if (!started) await dropEntry();
       return started;
@@ -55,8 +53,9 @@ export async function launchPlanner(site, key, kind, kept, io, pass, queuedKey =
     opened: dropEntry,
     says: queuedKey ? () => 'launched' : undefined,
     due: async (why, started) => {
-      if (why === 'held') await appendHold(site, key, 'planner-held', { kind });
-      if (!started && !queuedKey && (kept || why === 'held')) await queuePlanner(site, key, kind, kept ? { kept } : {});
+      if (why !== 'held') return;
+      await appendHold(site, key, 'planner-held', { kind });
+      if (!started && !queuedKey) await queuePlanner(site, key, kind);
     },
     refused: async (e) => {
       await dropEntry();
@@ -117,15 +116,13 @@ export const launchUnlaunched = (site, { key, name, planner }, io, pass) => atte
 // oldest asked first, each once, until a launch is held again.
 export async function launchQueuedPlanners(site, due, io, pass) {
   for (const d of due) {
-    const { queuedKey, key, agent: kind, kept } = d;
+    const { queuedKey, key, agent: kind } = d;
     if (await heldNow(site, pass, d)) return;
     io.stale();
     await leaveDue(key, io, pass, async () => {
-      // A planner queued on a Todo card that has started since goes beside its build.
-      if (await goesBeside(site, key, kind, Boolean(kept?.skill))) {
-        await dropQueued(site, queuedKey);
-        await restoreBrief(site, key, kept);
-      } else await launchPlanner(site, key, kind, kept, io, pass, queuedKey);
+      // A planner queued on a Todo card that has started since goes beside its build, from its brief (launchBriefs).
+      if (await goesBeside(site, key, kind)) await dropQueued(site, queuedKey);
+      else await launchPlanner(site, key, kind, io, pass, queuedKey);
     });
     io.stale();
   }
@@ -148,8 +145,10 @@ async function launchBriefed(site, due, io, pass) {
     if (await heldNow(site, pass, d)) return;
     io.stale();
     await leaveDue(key, io, pass, async () => {
+      // Its queued planner took the brief earlier in this pass.
+      if (!await briefOn(site, key, kind, skill)) return;
       if (await goesBeside(site, key, kind, skill)) await launchBeside(site, key, kind, io, pass, skill);
-      else await launchPlanner(site, key, kind, null, io, pass);
+      else await launchPlanner(site, key, kind, io, pass);
     });
   }
 }

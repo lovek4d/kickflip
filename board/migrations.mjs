@@ -31,6 +31,7 @@ import { builderFiles } from './runs.mjs';
 import { fillInRuns } from './run-figures.mjs';
 import { tell } from './run-notes.mjs';
 import { scriptsToRepo } from './scripts-to-repo.mjs';
+import { pauseStopped } from './stopped-planners-migration.mjs';
 import { storeNoTicket, storeRereviews, storeState } from './stored-state-migration.mjs';
 import { repoOf, startLimit } from './test-limits.mjs';
 import { visualRequests } from './visual-requests-migration.mjs';
@@ -102,6 +103,8 @@ export const MIGRATIONS = [
   // After stored-state, which stores the onboarding it reads.
   { id: 'no-ticket', scope: 'board', run: ({ site }) => storeNoTicket(site) },
   { id: 'visual-requests', scope: 'board', run: ({ site }) => visualRequests(site) },
+  // After visual-requests, which takes the visual agents' queued briefs.
+  { id: 'stopped-planners', scope: 'board', run: ({ site }) => pauseStopped(site) },
 ];
 
 // [Landing shows on every board on a Git repo](../docs/adr/2026-12-25-0602-landing-shows-on-every-board-on-a-git-repo.md)

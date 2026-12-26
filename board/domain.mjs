@@ -38,7 +38,7 @@ import { visualWait } from './visual-requests.mjs';
 import { ANSWER, BRIEF_KINDS, BRIEF_WORD, HELPER, READER, REPORT, beside, builds, inPhaseOf, inQueue, kindNow, movesCard, ownsBuild, plannerOfPhase, plannerWord, plans, queuedPlannerCard } from './agent-kinds.mjs';
 import { PICK_URL, prototypesOf, roundState } from './prototype-rounds.mjs';
 import { OWNER_WORDS, reviewWords } from './next-words.mjs';
-import { briefsDue, STAGED_PHASES, unlaunched } from './briefs-due.mjs';
+import { briefsDue, resumesDue, STAGED_PHASES, unlaunched } from './briefs-due.mjs';
 import { agentsOf } from './card-agents.mjs';
 import { isRequest, planningOf } from './planner-requests.mjs';
 import { startOf } from './ask-start.mjs';
@@ -344,9 +344,8 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
     // finished for the cards waiting on it, which every process reads here (snapshot.mjs builtCards). So has one only
     // a Next holds, which was set on it once it had closed.
     finished: lane === 'done' || Boolean(reopenedAt) || Boolean(leftNext && !ownerStep && !release),
-    // A planner of the card waits in the server's queue for a launch hold to lift (server.mjs launchPlanner): the
-    // card's footer reads paused.
-    plannerQueued,
+    // A planner waits for a hold to lift or to resume: the footer reads paused.
+    plannerQueued: plannerQueued || (!ownerBlock && agents.some((a) => plans(a) && a.pause)),
     release,
     // The owner's Done the card waits on, which actionOf makes its close action, buildBoard dropping it after: the owner
     // step's words, and the step's code check (docs/adr/2026-11-04-2308-an-owner-step-can-carry-a-code-check.md).
@@ -1263,8 +1262,8 @@ export const reviveSets = (items) => ({
 // docs/adr/2026-12-05-1517-one-launches-due-list-feeds-the-launch-passes-and-the-hold-line.md
 // The board's launches due on built items, the one list the server's launch passes launch from (runs.mjs tick and
 // revive, and the pull) and the cards' hold line reads (busyHolds), each run's bumped first (bumpedFirst), the pulls in pullOf's:
-// - planner: a planner a hold, the usage limit or a refused claim queued (queued, queued-planners.json), once its
-//   until has passed: {queuedKey, agent: its kind, kept}.
+// - planner-resume: a stopped planner's run, {name} (resumesDue).
+// - planner: one a hold queued (queued-planners.json): {queuedKey, agent: its kind}.
 // - brief: an agent due from a written brief (briefsDue), {agent: its kind}, a planner unless it builds.
 // - rebase: a rebase run on a card whose PR conflicts (rebasesDue, rebases the conflict each run was started for,
 //   baseOf(key) the card's base).
@@ -1285,9 +1284,10 @@ export function launchesDue(items, { queued = {}, rebases = {}, fixes = {}, base
   const of = (run, list, more) => bumpedFirst(list, (e) => bump(e.key)).map((e) => ({ run, kind: 'claude', bumped: bump(e.key), planner: false, from: null, ...e, ...more(e) }));
   const sets = reviveSets(items);
   const { queue, helpers } = pullOf(items, { cap, hold });
-  const queuedDue = Object.entries(queued).filter(([, q]) => !(q.until && Date.parse(q.until) > now)).map(([queuedKey, q]) => ({ queuedKey, key: queuedPlannerCard(queuedKey), agent: q.kind, kept: q.kept ?? null }));
+  const queuedDue = Object.entries(queued).map(([queuedKey, q]) => ({ queuedKey, key: queuedPlannerCard(queuedKey), agent: q.kind }));
   const reruns = items.filter((i) => i.kind === 'work' && i.lane === 'progress' && !i.blocked && i.agents?.some((a) => a.name === 'main' && a.rerun));
   return [
+    ...of('planner-resume', resumesDue(items, now), () => ({ planner: true })),
     ...of('planner', queuedDue, () => ({ planner: true })),
     ...of('brief', briefsDue(items).map(({ key, kind, skill }) => ({ key, agent: kind, skill })), (d) => ({ planner: plans({ kind: d.agent }), from: byKey.get(d.key).briefs.find((b) => inQueue(b, d.agent, d.skill) && b.brief).brief.at })),
     ...of('rebase', rebasesDue(items, rebases, baseOf), () => ({})),

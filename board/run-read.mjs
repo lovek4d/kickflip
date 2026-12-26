@@ -37,7 +37,9 @@ export async function readRun(site, key, run, { steps = STEPS, before = null } =
   const record = records.find((r) => r.started === run);
   if (!record) return null;
   // Each log with its run's kind, whose adapter reads it (run-log.mjs adapterOf), and whether its run is over.
-  const logs = [...new Map(records.filter((r) => sectionOf(records, r) === run && ownLog(r)).map((r) => [ownLog(r), { kind: r.kind, over: Boolean(r.done) }]))];
+  // A run that resumed has the log of each part before, too.
+  const partsOf = (r) => [...(r.pauses ?? []).filter((p) => p.log).map((p) => [p.log, { kind: r.kind, over: true }]), ...(ownLog(r) ? [[ownLog(r), { kind: r.kind, over: Boolean(r.done) }]] : [])];
+  const logs = [...new Map(records.filter((r) => sectionOf(records, r) === run).flatMap(partsOf))];
   const fileOf = (log) => path.join(logsDir(), path.basename(log));
   if (before !== null) return await stepsOf(logs, fileOf, steps, before) ?? { activity: [], more: false };
   const kept = async (name) => (name ? readMissing(path.join(runNotesDir(site), path.basename(name))) : null);

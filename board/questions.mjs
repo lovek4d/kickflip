@@ -485,19 +485,20 @@ export async function discuss(site, key, from) {
 const messageWords = ({ text: said, files }) => [String(said || '').trim(), ...(Array.isArray(files) ? files : []).map((f) => `Attached: ${f?.path || f?.name || f}`)].filter(Boolean).join('\n');
 
 // docs/adr/2026-11-15-0110-an-implement-tap-stops-the-card-s-planners-and-stages-it.md
-// A Start ends what plans the card: open planner records close, owed briefs and unresolved questions go
-// ("Skipped: you tapped Start"), one waiting on a prototype (domain.mjs undrawnPrototype) included. A skill stays.
+// A Start ends what plans the card: its planners, stopped ones too, owed briefs and unresolved questions, any that wait
+// on a prototype too. A skill stays.
 // → the closed planners' {pid, at}, for the board server to stop.
 async function endPlanners(site, key) {
   const { source, item } = await loadToChange(site, key);
   const now = new Date().toISOString();
   const stopped = [];
-  const toEnd = (record) => record?.started && !record.done && plans(record) && !record.brief?.skill;
+  const toEnd = (record) => record?.started && (!record.done || record.pause) && plans(record) && !record.brief?.skill;
   for (const file of await builderFiles(source.dir, item.id)) {
     if (!toEnd(await readJSON(file, null))) continue;
     await editRecord(file, (record) => {
       if (!toEnd(record)) return;
-      Object.assign(record, { done: now, note: 'Stopped by your Start tap' });
+      Object.assign(record, { done: record.done ?? now, note: 'Stopped by your Start tap' });
+      delete record.pause;
       stopped.push({ pid: record.session?.pid ?? null, at: record.session?.at ?? null });
     });
   }

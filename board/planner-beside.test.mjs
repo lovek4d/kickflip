@@ -126,13 +126,14 @@ test('a hand-back leaves the planner running, and the verification after it is n
   assert.ok(w.record('A1@grill-1').done, 'the finished task closes it');
 });
 
-test("an Unblock puts a stopped planner's brief back on the task, for the board to launch it beside the build again", async () => {
+test("a Block pauses the planner beside the build, for the board to resume, and the Unblock's restart takes none of it", async () => {
   const brief = { kind: 'grill', at: at(1), brief: { heading: 'Brief for grill round 1', text: 'Cover it.', at: at(2) } };
   const w = world({ lane: 'progress', next: 'x' }, { A1: { ...build, done: at(4) }, 'A1@grill-1': planner('grill', { brief }) });
   await closeBuilders(w.data, 'A1', false, { held: true });
-  assert.equal(w.record('A1@grill-1').hold_stopped, true);
-  await resume(w.site, 't/A1', { log: () => {} });
-  assert.deepEqual([w.item().briefs, w.record('A1@grill-1').hold_stopped], [[brief], undefined]);
+  const { done, pause } = w.record('A1@grill-1');
+  assert.deepEqual(pause, { cause: 'held', at: done, paused: done });
+  assert.deepEqual(await resume(w.site, 't/A1', { log: () => {} }), { held: false });
+  assert.deepEqual([w.item().briefs, w.record('A1@grill-1').pause], [undefined, pause]);
   assert.equal(await takeHoldStopped(w.site, 't/A1'), null);
 });
 

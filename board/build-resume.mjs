@@ -98,14 +98,14 @@ export async function dropRerun(site, key) {
 // pause's cause), and where the resumed part of its notes begins: how many lines its log held as it resumed, and how
 // many entries of what it was told (run-notes.mjs) came before the first it hadn't read. Taken before the launch, so the
 // words it resumes with and the resumed agent's first notes fall after it.
-async function resumeOf(site, record, from) {
+export async function resumeOf(site, record, from) {
   const told = await toldOf(site, record);
   const unread = told.findIndex((e) => !e.read);
   return { run: record.started, resume: { from, notes_from: await logLines(site, record), told_from: unread < 0 ? told.length : unread } };
 }
 // A resume line's run and resume when the run's own session carried on (session), else none: a fresh agent in its
 // place is a run of its own.
-const resumedRun = (session, resume) => (session ? resume : {});
+export const resumedRun = (session, resume) => (session ? resume : {});
 
 // [An agent's notes show everything it was told](../docs/adr/2026-12-24-0200-an-agents-notes-show-everything-it-was-told.md)
 // The board server's take of a handed-back build marked rerun, under its launch claim (resumeFor): the record opens

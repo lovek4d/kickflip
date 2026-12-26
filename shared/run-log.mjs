@@ -171,6 +171,13 @@ export function sessionId(file) {
   return null;
 }
 
+// The folder a Claude run worked in, which its log's init event names, while the folder and the log are there, else null.
+export function runCwd(file) {
+  const init = readText(file)?.split('\n').find((l) => l.includes('"subtype":"init"'));
+  const cwd = init && parse(init)?.cwd;
+  return cwd && fs.existsSync(cwd) ? cwd : null;
+}
+
 // The skills a Claude run loaded, which its init event names, from its log's text or its first part: their names, or null
 // while the text holds no whole init event that lists them.
 export function skillsOf(text) {

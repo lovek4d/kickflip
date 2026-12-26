@@ -692,16 +692,14 @@ test('a dead builder whose relaunch is refused its claim keeps its one relaunch'
   assert.deepEqual(next, tracked);
 });
 
-test("a planner refused its card's claim opens no record and leaves its brief due, or its stopped run's brief queued, and launches once the claim is free", async (t) => {
+test("a planner refused its card's claim opens no record and leaves its brief due, and its stopped run paused, and goes on once the claim is free", async (t) => {
   const { site, data } = board([{ id: 'G1', title: 'Grill me', phase: 'grilling' }]);
   const { launched, launch } = launcher(t);
   const draft = path.join(home, 'brief.md');
   fs.writeFileSync(draft, 'Cover the footer.');
   await writeBrief(site, 't/G1', { kind: 'grill', file: draft });
   const briefs = () => readJSON(path.join(data, 'items.json')).items[0].briefs;
-  const [kept] = briefs();
   const record = path.join(data, 'agents', 'G1.json');
-  const queued = () => readJSON(path.join(data, 'queued-planners.json'));
   const claim = heldClaim(data, 't/G1');
   const tick = async () => tickOver(site, await built(site)(), { launch });
   claim.hold();
@@ -712,16 +710,15 @@ test("a planner refused its card's claim opens no record and leaves its brief du
   assert.equal(launched.length, 1);
   assert.match(launched[0].prompt, /Cover the footer\./);
 
-  fs.writeFileSync(record, JSON.stringify({ ...readJSON(record), done: new Date().toISOString() }));
+  const at = new Date().toISOString();
+  const pause = { cause: 'held', at, paused: at };
+  fs.writeFileSync(record, JSON.stringify({ ...readJSON(record), done: at, pause }));
   claim.hold();
-  await runs.start(site, 't/G1', 'grill', { launch, kept });
-  assert.deepEqual(queued()['t/G1#grill'].kept, kept);
   assert.equal((await tick()).refused, true);
-  assert.ok(queued()['t/G1#grill'], 'it stays queued while refused');
+  assert.deepEqual([launched.length, readJSON(record).done, readJSON(record).pause], [1, at, pause], 'it stays paused while refused');
   claim.free();
   await tick();
-  assert.equal(launched.length, 2);
-  assert.deepEqual(queued(), {});
+  assert.deepEqual([launched.length, launched[1].resume, readJSON(record).done, readJSON(record).pause], [2, 'sess-1', undefined, undefined]);
 });
 
 // docs/adr/2026-12-10-0530-a-verified-build-left-in-landing-lands-again.md

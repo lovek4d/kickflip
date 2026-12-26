@@ -1773,7 +1773,8 @@ test("a land past the cap on a cold session goes to a fresh lander on Sonnet wit
 });
 
 // docs/adr/2026-11-06-1100-only-typed-thread-messages-wake-the-orchestrator.md
-test("Resume relaunches the grill a Hold stopped from the brief it ran on, and neither tap wakes a session", async (t) => {
+// [Every agent resumes where it stopped](../docs/adr/2026-12-26-0019-every-agent-resumes-where-it-stopped.md)
+test("Resume carries on the session of the grill a Hold stopped, and neither tap wakes a session", async (t) => {
   const b = oneLaunchBoard(t, [{ id: 'G2', title: 'Grill me', phase: 'grilling' }]);
   const { send, brief } = await b.start();
   await send('grill-more', { key: 't/G2', text: 'Ask about the footer' });
@@ -1783,9 +1784,11 @@ test("Resume relaunches the grill a Hold stopped from the brief it ran on, and n
   await send('card-hold', { key: 't/G2', hold: true, for: '1h' });
   assert.ok(b.record('G2').done, 'the hold closed the grill');
   await send('card-hold', { key: 't/G2', hold: false });
-  assert.equal(b.runs.length, 2, 'the resume launches the grill again');
-  assert.match(b.runs[1].prompt, /builder_start \{"key":"t\/G2","kind":"grill"/);
-  assert.match(b.runs[1].prompt, /Cover the footer on a phone\.[^]*Ask about the footer/, 'with its brief and the ask it answered');
+  assert.equal(b.runs.length, 2, 'the resume puts the grill back to work');
+  assert.equal(b.runs[1].resume, b.runs[0].sessionId, 'in the session it had');
+  assert.match(b.runs[1].prompt, /unblocked it\. Carry on where you stopped/);
+  assert.doesNotMatch(b.runs[1].prompt, /Cover the footer on a phone\./, 'which has read its brief already');
+  assert.deepEqual([b.record('G2').done, b.record('G2').pause], [undefined, undefined]);
 });
 
 test('a stale lander entry for an archived Done card is dropped, and the card stays archived', async (t) => {

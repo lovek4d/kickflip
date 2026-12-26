@@ -732,7 +732,7 @@ _Avoid_: held (the owner's block is a block), waits on (who the task waits for);
 
 **Paused**:
 Stopped by something about the Mac or a limit, such as a busy Mac, the usage limit or GitHub's hourly limit. Paused work, running or about to start, carries on by itself once that ends.
-Rules: [work that isn't moving is blocked, paused or waiting](docs/adr/2026-12-25-0654-work-that-isnt-moving-is-blocked-paused-or-waiting.md), [a card pause stops its builder at its next stopping point](docs/adr/2026-11-09-1300-a-card-pause-stops-its-builder-at-its-next-stopping-point.md).
+Rules: [work that isn't moving is blocked, paused or waiting](docs/adr/2026-12-25-0654-work-that-isnt-moving-is-blocked-paused-or-waiting.md), [a card pause stops its builder at its next stopping point](docs/adr/2026-11-09-1300-a-card-pause-stops-its-builder-at-its-next-stopping-point.md), [every agent resumes where it stopped](docs/adr/2026-12-26-0019-every-agent-resumes-where-it-stopped.md).
 _Avoid_: held, hold, on hold
 
 **Waiting**:
@@ -762,7 +762,7 @@ _Avoid_: worker, bot, sub-agent
 
 **Planner**:
 An agent that works toward a build and writes no code of its own: a grill, a prototype, a **Reader** or a **Skill run**.
-Rules: [planners and implementers are two kinds of agent](docs/adr/2026-11-03-1551-planners-and-implementers-are-two-kinds-of-agent.md), [every planner launches from the orchestrator's brief](docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md), [one human blue](docs/adr/2026-11-03-1627-one-human-blue.md), [every run takes its lane's colour](docs/adr/2026-11-06-0145-every-run-takes-its-lanes-colour.md), [the implementer limit counts cards In Progress](docs/adr/2026-11-13-1126-the-implementer-limit-counts-cards-in-progress.md).
+Rules: [planners and implementers are two kinds of agent](docs/adr/2026-11-03-1551-planners-and-implementers-are-two-kinds-of-agent.md), [every planner launches from the orchestrator's brief](docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md), [one human blue](docs/adr/2026-11-03-1627-one-human-blue.md), [every run takes its lane's colour](docs/adr/2026-11-06-0145-every-run-takes-its-lanes-colour.md), [the implementer limit counts cards In Progress](docs/adr/2026-11-13-1126-the-implementer-limit-counts-cards-in-progress.md), [every agent resumes where it stopped](docs/adr/2026-12-26-0019-every-agent-resumes-where-it-stopped.md).
 _Avoid_: builder, planning agent
 
 **Lander**:

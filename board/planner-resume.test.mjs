@@ -1,0 +1,285 @@
+// [Every agent resumes where it stopped](../docs/adr/2026-12-26-0019-every-agent-resumes-where-it-stopped.md)
+// Each kind of planner, launched by a board server in this process, stopped by each thing that stops one.
+import { home } from '../shared/scratch-home.mjs';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawn, execFileSync } from 'node:child_process';
+import { once } from 'node:events';
+import { startBoard } from '../shared/start-board.mjs';
+import { resumesDue } from './briefs-due.mjs';
+import { carryOn, CONTEXT_CAP, pidAlive } from './headless.mjs';
+import { MIGRATIONS } from './migrations.mjs';
+import { skillEntry } from './skills.mjs';
+import { stopAgent } from './stop.mjs';
+import { stageImplement, writeBrief } from './store.mjs';
+import { visualWait } from './visual-requests.mjs';
+
+process.env.KICKFLIP_HUB_PORT = '1';
+
+const AT = '2026-12-26T00:00:00.000Z';
+const HOUR = 3600_000;
+const brief = (kind) => ({ kind, at: AT, brief: { heading: `Brief for ${kind} round 1`, text: `Cover the ${kind}.`, at: AT } });
+// Each kind on a card where it launches from its brief, and the words that brief hands it.
+const KINDS = {
+  grill: { item: { phase: 'grilling', briefs: [brief('grill')] }, says: /Cover the grill\./ },
+  prototype: { item: { phase: 'prototyping', briefs: [brief('prototype')] }, says: /Cover the prototype\./ },
+  'page reader': { item: { phase: 'discussing', visual_requests: [{ id: 'e1', at: AT, readers: [AT] }], briefs: [{ ...brief('reader'), brief: { ...brief('reader').brief, model: 'sonnet', report: 'page' } }] }, says: /Cover the reader\./ },
+  reader:{ item: { phase: 'discussing', briefs: [brief('reader')] }, says: /Cover the reader\./ },
+  skill: { item: { phase: 'discussing', briefs: [skillEntry({ skill: 'tidy', text: 'Look at the footer', files: undefined }, AT)] }, says: /^\/tidy Look at the footer/ },
+};
+
+// A board of one task, P1, and its server. runs holds each launch's arguments, its pid, and whether the launch before it
+// still ran; a launch's process idles until it is stopped, and with lingers it ends only once let go, however it is asked.
+async function started(t, item, { lingers = false } = {}) {
+  for (const name of fs.readdirSync(home)) fs.rmSync(path.join(home, name), { recursive: true, force: true });
+  const site = path.join(home, 'site');
+  const data = (...p) => path.join(site, 'data', ...p);
+  const clone = path.join(home, 'clone');
+  fs.mkdirSync(data('threads'), { recursive: true });
+  fs.mkdirSync(clone);
+  const git = (...args) => execFileSync('git', ['-C', clone, ...args]);
+  git('init', '--quiet', '-b', 'main');
+  git('-c', 'user.name=Test', '-c', 'user.email=t@example.com', 'commit', '--quiet', '--allow-empty', '-m', 'base');
+  fs.mkdirSync(path.join(home, '.claude', 'kickflip'), { recursive: true });
+  fs.writeFileSync(path.join(home, '.claude', 'kickflip', 'manifest.json'), JSON.stringify({ sites: { shop: { dir: site, port: 1, cmd: ['node', '/x/board/server.mjs'], branch: 'main', local: true, owner: { repo: clone } } } }));
+  fs.writeFileSync(path.join(site, 'board.json'), JSON.stringify({ title: 'Shop', items: 'data/items.json', slug: 't' }));
+  fs.writeFileSync(data('items.json'), JSON.stringify({ items: [{ id: 'P1', title: 'Plan me', lane: 'todo', ...item }] }));
+
+  const runs = [];
+  const children = new Map();
+  let failure = null;
+  const launch = async (args) => {
+    if (failure) throw failure;
+    const before = runs.at(-1);
+    const child = spawn(process.execPath, ['-e', `process.on('SIGTERM', () => { if (${!lingers}) process.exit(); }); process.stdin.on('data', () => process.exit()); console.log('up'); setInterval(() => {}, 1 << 30)`], { detached: true, stdio: ['pipe', 'pipe', 'ignore'] });
+    children.set(child.pid, child);
+    await once(child.stdout, 'data');
+    const sessionId = args.resume ?? `sess-${runs.length + 1}`;
+    fs.mkdirSync(path.dirname(args.log), { recursive: true });
+    fs.appendFileSync(args.log, JSON.stringify({ type: 'system', subtype: 'init', session_id: sessionId, cwd: args.cwd }) + '\n');
+    runs.push({ ...args, pid: child.pid, besideOld: Boolean(before && pidAlive(before.pid)) });
+    return { pid: child.pid, sessionId, log: args.log };
+  };
+  const gone = async (pid) => {
+    const child = children.get(pid);
+    if (child.exitCode !== null || child.signalCode !== null) return;
+    const exited = once(child, 'exit');
+    child.kill('SIGKILL');
+    await exited;
+  };
+  t.after(() => Promise.all([...children.keys()].map(gone)));
+  const board = await startBoard(t, { site, launch });
+  await board.settled();
+  const post = async (kind, body = {}) => {
+    const sent = { kind, key: 't/P1', ...(body.hold ? { for: '1h' } : {}), ...body };
+    const answer = await fetch(`${board.base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(sent) }).then((r) => r.json());
+    assert.equal(answer.error, undefined);
+  };
+  const wrote = async () => { board.changed(); await board.settled(); };
+  const files = () => fs.readdirSync(data('agents')).filter((n) => n.endsWith('.json') && !n.includes('@past-')).sort();
+  const read = (name) => JSON.parse(fs.readFileSync(data('agents', name), 'utf8'));
+  const only = () => { assert.equal(files().length, 1, 'one run, one record'); return read(files()[0]); };
+  return {
+    site, data, clone, board, runs, gone, post, wrote, files, read, only,
+    send: async (kind, body) => { await post(kind, body); await wrote(); },
+    letGo: (pid) => children.get(pid).stdin.write('go'),
+    failWith: (error) => { failure = error; },
+    // The newest launch's log, as Claude's would go on.
+    logged: (...events) => fs.appendFileSync(runs.at(-1).log, events.map((e) => JSON.stringify(e)).join('\n') + '\n'),
+    edit: (name, change) => { const record = read(name); change(record); fs.writeFileSync(data('agents', name), JSON.stringify(record)); },
+    thread: () => (fs.existsSync(data('threads', 't__P1.jsonl')) ? fs.readFileSync(data('threads', 't__P1.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : []),
+  };
+}
+const turn = (at, context, text) => ({ type: 'assistant', timestamp: new Date(at).toISOString(), message: { content: [{ type: 'text', text }], usage: { input_tokens: context, output_tokens: 9 } } });
+// The second launch carried on the first's session, as the same agent and run. was is the record before it stopped.
+function resumedSame(b, was, { cause, words }) {
+  const [first, again] = b.runs;
+  assert.equal(b.runs.length, 2);
+  assert.equal(again.resume, 'sess-1', 'its own session');
+  for (const fact of ['kind', 'model', 'role', 'cwd', 'builder']) assert.equal(again[fact], first[fact], fact);
+  assert.deepEqual(again.deny, first.deny, 'its own refusals');
+  assert.notEqual(again.role, 'builder');
+  assert.match(again.prompt, words);
+  assert.match(again.prompt, /First read what is new[^]*its thread[^]*never post it again/);
+  const record = b.only();
+  assert.deepEqual([record.started, record.done, record.pause, record.hold_stopped, record.session.id], [was.started, undefined, undefined, undefined, 'sess-1']);
+  assert.deepEqual(record.pauses.map((p) => [p.cause, p.log, p.paused <= p.resumed]), [[cause, path.basename(first.log), true]]);
+  assert.equal(b.thread().filter((m) => m.line === 'planner-resumed' && m.run === was.started).length, 1);
+}
+
+for (const [name, { item, says }] of Object.entries(KINDS)) {
+  test(`${name}: Resume after a Hold carries on in its own session, as the same run`, async (t) => {
+    const b = await started(t, item);
+    const was = b.only();
+    assert.match(b.runs[0].prompt, says);
+    await b.send('card-hold', { hold: true });
+    assert.equal(pidAlive(b.runs[0].pid), false, 'the Hold stops it');
+    assert.deepEqual([b.runs.length, Boolean(b.only().done), b.only().pause.cause], [1, true, 'held']);
+    await b.wrote();
+    assert.equal(b.runs.length, 1, 'nothing launches while it is held');
+    await b.send('card-hold', { hold: false });
+    resumedSame(b, was, { cause: 'held', words: /the owner blocked the task, and has unblocked it/ });
+  });
+
+  test(`${name}: the usage limit's stop resumes at the reset, and no sooner`, async (t) => {
+    const b = await started(t, item);
+    const was = b.only();
+    const resetsAt = Math.floor(new Date(Date.now() + HOUR).getTime() / 1000);
+    b.logged({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', rateLimitType: 'five_hour', resetsAt } }, { type: 'result', is_error: true, result: 'Limit reached' });
+    await b.gone(b.runs[0].pid);
+    await b.wrote();
+    assert.deepEqual([b.runs.length, b.only().pause.cause, Date.parse(b.only().pause.until) / 1000], [1, 'usage', resetsAt]);
+    b.edit(b.files()[0], (record) => { record.pause.until = new Date(Date.now() - 1000).toISOString(); });
+    await b.wrote();
+    resumedSame(b, was, { cause: 'usage', words: /usage limit stopped you, and has reset/ });
+  });
+
+  test(`${name}: one whose process vanished resumes at once, and a second time ends as a failure`, async (t) => {
+    const b = await started(t, item);
+    const was = b.only();
+    await b.gone(b.runs[0].pid);
+    await b.wrote();
+    resumedSame(b, was, { cause: 'gone', words: /your process ended before you were done/ });
+    await b.gone(b.runs[1].pid);
+    await b.wrote();
+    assert.deepEqual([b.runs.length, Boolean(b.only().done), b.only().pause], [2, true, undefined]);
+    assert.equal(b.thread().filter((m) => m.line === 'planner-ended').length, 1);
+  });
+
+  test(`${name}: past the cap with an old last turn, a fresh agent starts from the brief with the handoff`, async (t) => {
+    const b = await started(t, item);
+    const [file] = b.files();
+    const was = b.only();
+    b.logged(turn(Date.now() - 2 * HOUR, CONTEXT_CAP + 1, 'Two questions are up.'));
+    await b.send('card-hold', { hold: true });
+    await b.send('card-hold', { hold: false });
+    assert.equal(b.runs.length, 2);
+    const fresh = b.runs[1];
+    assert.deepEqual([fresh.resume, fresh.role, fresh.deny, fresh.model], [undefined, b.runs[0].role, b.runs[0].deny, b.runs[0].model]);
+    assert.match(fresh.prompt, says);
+    const words = `${fresh.system ?? ''}\n${fresh.prompt}`;
+    assert.match(words, /Handoff: an earlier session of this run[^]*never post it again[^]*as unblocked\.[^]*The old session's last message:\nTwo questions are up\./);
+    assert.doesNotMatch(words, /Commits on the branch|Diff stat/);
+    assert.equal(b.thread().filter((m) => m.line === 'fresh-agent').length, 1);
+    const open = b.files().map(b.read).filter((r) => !r.done);
+    assert.equal(open.length, 1);
+    assert.notEqual(open[0].started, was.started, 'a run of its own');
+    if (b.files().length === 2) assert.equal(b.read(file).pause, undefined, 'the stopped one resumes no more');
+    await b.wrote();
+    assert.equal(b.runs.length, 2);
+  });
+}
+
+test('Resume while the old process is still ending starts it once, when that ends, with no minute check', async (t) => {
+  const b = await started(t, KINDS.grill.item, { lingers: true });
+  const was = b.only();
+  await b.post('card-hold', { hold: true });
+  await b.post('card-hold', { hold: false });
+  assert.equal(pidAlive(b.runs[0].pid), true, 'the taps answer while it still ends');
+  assert.equal(b.runs.length, 1);
+  b.letGo(b.runs[0].pid);
+  await b.board.settled();
+  assert.deepEqual([b.runs.length, b.runs[1].besideOld], [2, false]);
+  resumedSame(b, was, { cause: 'held', words: /unblocked/ });
+});
+
+test('a stopped planner whose task is Done resumes no more', async (t) => {
+  const b = await started(t, KINDS.reader.item);
+  await b.send('card-hold', { hold: true });
+  await b.send('card-done');
+  assert.equal(b.only().pause, undefined);
+  await b.send('card-reopen');
+  await b.wrote();
+  assert.equal(b.runs.length, 1);
+});
+
+test('agent stop ends a paused planner, whose request goes back to the orchestrator', async (t) => {
+  const b = await started(t, KINDS.grill.item);
+  await b.send('card-hold', { hold: true });
+  const { done } = b.only();
+  const { lines } = await stopAgent(b.site, 't/P1');
+  assert.match(lines[0], /grill stopped/);
+  assert.deepEqual([b.only().done, b.only().pause, b.only().stopped.run], [done, undefined, 'grill']);
+  await b.send('card-hold', { hold: false });
+  assert.equal(b.runs.length, 1);
+});
+
+test('a Start on the task ends its stopped planner for good', async (t) => {
+  const b = await started(t, KINDS.grill.item);
+  await b.send('card-hold', { hold: true });
+  await stageImplement(b.site, 't/P1', {}, 'tap');
+  assert.equal(b.only().pause, undefined);
+  await b.send('card-hold', { hold: false });
+  assert.ok(b.runs.every((r) => r.resume === undefined));
+});
+
+test("a resume that can't launch is given up with its line, and leaves nothing due", async (t) => {
+  const b = await started(t, KINDS.grill.item);
+  await b.send('card-hold', { hold: true });
+  b.failWith(Object.assign(new Error('spawn claude ENOENT'), { code: 'ENOENT' }));
+  await b.send('card-hold', { hold: false });
+  await b.wrote();
+  assert.deepEqual([Boolean(b.only().done), b.only().pause, b.thread().filter((m) => m.line === 'planner-failed').length], [true, undefined, 1]);
+});
+
+test('a brief written after the stop starts a fresh round of its own, and the stopped run resumes once that one ends', async (t) => {
+  const b = await started(t, KINDS.reader.item);
+  await b.send('card-hold', { hold: true });
+  const draft = path.join(home, 'draft.md');
+  fs.writeFileSync(draft, 'Draw the second one.');
+  await writeBrief(b.site, 't/P1', { kind: 'reader', file: draft });
+  await b.wrote();
+  await b.send('card-hold', { hold: false });
+  assert.deepEqual(b.runs.map((r) => r.resume), [undefined, undefined]);
+  assert.match(b.runs[1].prompt, /Draw the second one\./);
+  b.logged({ type: 'result', is_error: false, result: 'Drawn.' });
+  await b.gone(b.runs[1].pid);
+  await b.wrote();
+  assert.deepEqual(b.runs.map((r) => r.resume), [undefined, undefined, 'sess-1']);
+});
+
+const agent = (more = {}) => ({ name: 'main', kind: 'grill', started: AT, done: AT, pause: { cause: 'held', paused: AT }, ...more });
+test('a stopped planner is due once its pause runs out, nothing blocks it by the owner and no other run is in its place', () => {
+  const now = Date.parse(AT) + HOUR;
+  const due = (agents, more = {}) => resumesDue([{ key: 't/P1', kind: 'work', lane: 'todo', storedPhase: 'grilling', ownerBlock: null, agents, ...more }], now).map((d) => d.name);
+  const limited = (at) => ({ pause: { cause: 'usage', paused: AT, until: new Date(at).toISOString() } });
+  assert.deepEqual(due([agent()]), ['main']);
+  assert.deepEqual(due([agent({ pause: undefined })]), []);
+  assert.deepEqual([due([agent(limited(now + 1))]), due([agent(limited(now))])], [[], ['main']]);
+  assert.deepEqual(due([agent()], { ownerBlock: { until: null } }), []);
+  assert.deepEqual(due([agent()], { lane: 'done' }), []);
+  for (const more of [{ storedPhase: 'staging' }, { storedPhase: 'ready' }, { lane: 'progress' }]) {
+    assert.deepEqual(due([agent()], more), [], 'the work of Todo is over');
+    assert.deepEqual(due([agent({ name: 'grill-1', beside: true })], more), ['grill-1'], 'one beside the work goes on');
+  }
+  assert.deepEqual(due([agent({ name: 'reader-1', kind: 'reader', beside: true }), agent({ name: 'reader-2', kind: 'reader', beside: true })]), ['reader-1'], 'one of a queue at a time');
+  assert.deepEqual(due([agent(), { name: 'x', kind: 'prototype', started: AT, done: null }]), []);
+});
+
+test("a paused page reader keeps the owner's Visual request, blocked or not, and one that ended gives it back", () => {
+  const wait = (more) => visualWait({ key: 't/P1', lane: 'todo', briefs: [], visualRequests: [{ id: 'e1', at: AT, readers: [AT] }], agents: [agent({ kind: 'reader', page: AT, ...more })] });
+  assert.equal(wait(), null);
+  assert.equal(wait({ pause: undefined }).kind, 'visual');
+});
+
+test('carryOn resumes a session unless it is past the cap with an old last turn, for a build and a planner alike', () => {
+  assert.deepEqual(carryOn(null, { model: 'opus' }), { resume: false, model: 'opus' });
+  assert.deepEqual(carryOn({ id: 's', log: 'none.log' }, { model: 'opus' }), { resume: true });
+});
+
+test('the migration pauses the planners a block stopped and puts the queued briefs back on their tasks, once', async (t) => {
+  const b = await started(t, { phase: 'discussing', held: true });
+  const stopped = { label: 'Builder', kind: 'grill', model: 'opus', started: AT, done: AT, hold_stopped: true, brief: brief('grill') };
+  fs.mkdirSync(b.data('agents'), { recursive: true });
+  fs.writeFileSync(b.data('agents', 'P1.json'), JSON.stringify(stopped));
+  fs.writeFileSync(b.data('agents', 'P1@scan.json'), JSON.stringify({ ...stopped, kind: 'helper' }));
+  fs.writeFileSync(b.data('queued-planners.json'), JSON.stringify({ 't/P1#reader': { kind: 'reader', kept: brief('reader'), until: AT }, 't/P1#prototype': { kind: 'prototype' }, 't/Z9#grill': { kind: 'grill', kept: brief('grill') } }));
+  const migrate = () => MIGRATIONS.find((m) => m.id === 'stopped-planners').run({ site: b.site });
+  assert.equal((await migrate()).length, 3);
+  assert.deepEqual([b.read('P1.json').pause, b.read('P1@scan.json').pause], [{ cause: 'held', at: AT, paused: AT }, undefined]);
+  assert.deepEqual(JSON.parse(fs.readFileSync(b.data('queued-planners.json'), 'utf8')), { 't/P1#prototype': { kind: 'prototype' } });
+  assert.deepEqual(JSON.parse(fs.readFileSync(b.data('items.json'), 'utf8')).items[0].briefs, [brief('reader')]);
+  assert.deepEqual(await migrate(), []);
+});
