@@ -192,7 +192,7 @@ Rules: [New starts a board or a /teach course](docs/adr/2026-11-18-0600-new-star
 
 **Plain page**:
 A site that isn't a board and has no owning session: a folder of files the hub serves, or a server somebody else runs. It has no events, watcher or badge.
-Rules: [a page joins without a session](docs/adr/2026-11-01-1446-a-page-joins-without-a-session.md), [kickflip join adds the current repository as a board](docs/adr/2026-11-03-0248-kickflip-join-adds-the-current-repository-as-a-board.md), [/kickflip is handoff, page and board](docs/adr/2026-11-15-0014-kickflip-is-handoff-page-and-board.md).
+Rules: [a page joins without a session](docs/adr/2026-11-01-1446-a-page-joins-without-a-session.md), [kickflip join adds the current repository as a board](docs/adr/2026-11-03-0248-kickflip-join-adds-the-current-repository-as-a-board.md), [/kickflip is handoff, page and board](docs/adr/2026-11-15-0014-kickflip-is-handoff-page-and-board.md), [putting up a page never turns a board into one](docs/adr/2026-12-25-1608-putting-up-a-page-never-turns-a-board-into-one.md).
 _Avoid_: minimal site, unwatched site
 
 **Owner**:

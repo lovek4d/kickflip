@@ -431,6 +431,47 @@ test('an imported board refuses a clone of another repo and one without its bran
   assert.equal(claudeCalls().length, started);
 });
 
+test("putting up a page on a board's name is refused, open, with a session or not, and closed, changing nothing; a page's own name still updates it", async () => {
+  await importBoards('Paged shop');
+  const folder = path.join(home, 'paged-folder');
+  fs.mkdirSync(folder, { recursive: true });
+  const file = path.join(state, 'manifest.json');
+  const entries = () => JSON.parse(fs.readFileSync(file, 'utf8'));
+  const tries = [
+    ['join', '--name', 'Paged shop', '--dir', folder],
+    ['join', '--name', 'paged-shop', '--port', String(pagePort)],
+    ['join', '--name', 'Paged shop', '--cmd', JSON.stringify([process.execPath, '/x.mjs'])],
+    ['page', 'Paged shop', '--port', String(pagePort)],
+  ];
+  const refused = async (words) => {
+    const before = fs.readFileSync(file, 'utf8');
+    for (const args of tries) {
+      const r = await cli(...args);
+      assert.deepEqual([r.status, r.stderr, r.stdout], [2, `kickflip: ${words}\n`, ''], args.join(' '));
+    }
+    assert.equal(fs.readFileSync(file, 'utf8'), before);
+  };
+  const board = '/paged-shop is a board; kickflip board paged-shop says how to open it';
+  assert.equal(entries().sites['paged-shop'].owner?.session, undefined);
+  await refused(board);
+
+  const m = entries();
+  m.sites['paged-shop'].owner = { session: 's-paged' };
+  fs.writeFileSync(file, JSON.stringify(m));
+  await refused(board);
+
+  m.closed = { ...m.closed, 'paged-shop': m.sites['paged-shop'] };
+  delete m.sites['paged-shop'];
+  fs.writeFileSync(file, JSON.stringify(m));
+  await refused('/paged-shop is closed; reopen it in Hub settings');
+
+  assert.equal((await cli('page', 'Own page', '--port', String(pagePort))).status, 0);
+  const again = await cli('page', 'own-page', '--dir', folder);
+  assert.equal(again.status, 0, again.stderr);
+  const { title, dir, port } = entries().sites['own-page'];
+  assert.deepEqual([title, dir, port], ['Own page', folder, undefined]);
+});
+
 // docs/adr/2026-11-16-2000-board-settings-edits-the-boards-description.md
 test('kickflip join --description records new-board and when, and a rejoin with the same text keeps the time', async () => {
   const repo = gitRepo('described');

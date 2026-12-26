@@ -190,6 +190,7 @@ async function joinPage() {
     if (routeRecord(m.closed, route)) fail(`/${route} is closed; reopen it in Hub settings`, 2);
     if (routeRecord(m.starting, route)) fail(`/${route} is a board that is starting; pick another route`, 2);
     const existing = routeRecord(m.sites, route);
+    if (isBoardSite(existing)) fail(`/${route} is a board; kickflip board ${route} says how to open it`, 2);
     if (existing?.owner?.session) {
       out({ error: 'owned', route, owner: existing.owner, hint: 'a session owns this route: pick another route, or that session leaves it first' });
       throw new Exit('', 3);
@@ -324,8 +325,6 @@ const commands = {
     if (!args.session && !['port', 'dir', 'cmd'].some((k) => args[k] !== undefined)) {
       fail('page needs --port <n> or --dir <folder> for a plain page, or --session <id> for a page this session answers', 2);
     }
-    const { route } = named();
-    if (isBoardSite(routeRecord(readManifest().sites, route) || {})) fail(`/${route} is a board; kickflip board ${route} says how to open it`, 2);
     if (args.session) args.watch ??= true;
     return commands.join();
   },
