@@ -9,6 +9,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openTab } from '../shared/chrome.mjs';
+import { untilInPage } from '../shared/page-wait.mjs';
 import { chromeInstalled, sharedChrome } from '../shared/test-helpers.mjs';
 import { appLinks } from './prototype-page.mjs';
 
@@ -129,9 +130,8 @@ async function withViewer({ phone, options, dark = false, more = {}, draft = nul
     const inViewer = (expression) => `(() => { const view = ${VIEW}; const doc = view.document; const $ = (s) => doc.querySelector(s); const down = view.frameElement?.getBoundingClientRect() ?? { left: 0, top: 0 };
       const box = (s) => { const r = $(s).getBoundingClientRect(); return { x: r.left + down.left, y: r.top + down.top, w: r.width, h: r.height }; }; return (${expression}); })()`;
     const at = (expression) => ev(inViewer(expression));
-    // Returns in the first frame the expression is truthy in the viewer, and fails after 1800 frames without one.
-    const seen = async (expression, what) => assert.ok(await ev(`new Promise((ok, no) => { let frames = 1800; const look = () => { try {
-      if (${inViewer(expression)}) ok(true); else if (!frames--) ok(false); else requestAnimationFrame(look); } catch (e) { no(e); } }; look(); })`), what);
+    // Returns in the first frame the expression is truthy in the viewer, and fails once the wait runs out.
+    const seen = async (expression, what) => assert.ok(await ev(untilInPage(`Boolean(${inViewer(expression)})`, 'false')), what);
     const loaded = () => new Promise((ok) => { const off = tab.on((m) => { if (m.method === 'Page.loadEventFired') { off(); ok(null); } }); });
     const size = (w, h) => tab.cdp('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: phone });
     // Returns once what the page last changed is drawn. Chrome sends a press or a move to the page or to the design's frame

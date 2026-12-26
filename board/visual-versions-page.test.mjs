@@ -9,6 +9,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openTab } from '../shared/chrome.mjs';
+import { STILL, untilInPage } from '../shared/page-wait.mjs';
 import { chromeInstalled, sharedChrome } from '../shared/test-helpers.mjs';
 
 const chrome = sharedChrome();
@@ -111,13 +112,9 @@ for (const [width, height] of [[390, 844], [1280, 900]]) for (const scheme of ['
         assert.equal(exceptionDetails, undefined, exceptionDetails?.exception?.description);
         return result.value;
       };
-      // The page as measured in the first frame the condition holds of it with nothing sliding, or as it stands after
-      // 1800 frames, for the assertions to name.
-      const reach = (condition) => ev(`new Promise((ok, no) => { let frames = 1800; const look = () => { try {
-        const still = document.getAnimations().every((a) => a.playState !== 'running' || a.effect.getComputedTiming().endTime === Infinity);
-        const at = (${measure})();
-        if ((still && (${condition})(at)) || !frames--) ok(at); else requestAnimationFrame(look);
-      } catch (e) { no(e); } }; look(); })`);
+      // The page as measured in the first frame the condition holds of it with nothing sliding, or as it stands once the
+      // wait runs out, for the assertions to name.
+      const reach = (condition) => ev(untilInPage(`((at) => ${STILL} && (${condition})(at) && at)((${measure})())`, `(${measure})()`));
       const shot = async (name) => {
         if (!shots) return;
         const { data } = await tab.cdp('Page.captureScreenshot', { format: 'png' });

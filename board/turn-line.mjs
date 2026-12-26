@@ -7,12 +7,14 @@
 // too, so the system says whether it is alive, and one that isn't counts for nothing. land-queue.mjs queuedAsks orders the line.
 // An entry reads the line and takes the turn under one lock (landtest.lock), so two at its head can't both take it.
 // A run beside the line (now) is in landtest.running too, marked beside, and holds nothing back.
+// An entry that has the turn holds the Mac from idle sleep until it ends (../hub/awake.mjs holdAwake).
 import fs from 'node:fs';
 import path from 'node:path';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import { LINE, kickflipDir, lineMoved, living, movedFile, queueDir, queuedAsks, readTicket, takeTurn, ticketName, ticketPid, untilGone, writeTicket } from './land-queue.mjs';
 import { pastLimitWaits } from './test-limits.mjs';
+import { holdAwake } from '../hub/awake.mjs';
 import { samePath } from '../hub/boards.mjs';
 import { withFileLock } from '../hub/locks.mjs';
 import { audit, hubAudit } from '../shared/audit.mjs';
@@ -167,12 +169,14 @@ async function takingTurn(hold, card, fn, { onWait, onTurn, asked = Date.now(), 
     if (said) await onTurn?.();
   }
   const own = () => /** @type {Entry} */ (readTicket(runningDir(), ticket));
+  const release = holdAwake();
   try {
     return await inside.run(ticket, () => fn({
       leads: (pid) => lineLocked(() => change({ ...own(), ticket }, { leader: { pid, at: Date.now() } })),
       facts: own,
     }));
   } finally {
+    release();
     await lineLocked(() => fs.rmSync(path.join(runningDir(), ticket), { force: true }));
     record(ran);
   }

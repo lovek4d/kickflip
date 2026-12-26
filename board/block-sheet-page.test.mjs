@@ -10,6 +10,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HOLD_CHOICES } from '../hub/duration.mjs';
 import { openTab } from '../shared/chrome.mjs';
+import { STILL, untilInPage } from '../shared/page-wait.mjs';
 import { chromeInstalled, sharedChrome } from '../shared/test-helpers.mjs';
 
 const chrome = sharedChrome();
@@ -95,12 +96,8 @@ for (const [width, height] of [[390, 844], [1280, 900]]) {
         assert.equal(exceptionDetails, undefined, exceptionDetails?.exception?.description);
         return result.value;
       };
-      // What the page expression answers in the first frame it is truthy with nothing sliding, or null after 1800 frames.
-      const seen = (expression) => ev(`new Promise((ok, no) => { let frames = 1800; const look = () => { try {
-        const still = document.getAnimations().every((a) => a.playState !== 'running' || a.effect.getComputedTiming().endTime === Infinity);
-        const found = still && (${expression});
-        if (found || !frames--) ok(found || null); else requestAnimationFrame(look);
-      } catch (e) { no(e); } }; look(); })`);
+      // What the page expression answers in the first frame it is truthy with nothing sliding, or null once the wait runs out.
+      const seen = (expression) => ev(untilInPage(`${STILL} && (${expression})`));
       // The sheet as measured once the condition holds of it, or as it stands when it never does.
       const reach = async (condition) => await seen(`((at) => (${condition})(at) && at)((${measure})())`) || ev(`(${measure})()`);
       const shot = async (name) => {

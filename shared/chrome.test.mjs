@@ -136,6 +136,38 @@ test("an unanswered call's failure says the page's process crashed", { skip }, a
   } finally { await chrome.stop(); }
 });
 
+// docs/adr/2026-12-25-1930-a-stuck-test-page-says-why-and-the-heavy-line-holds-the-mac-awake.md
+test("an unanswered call's failure carries the socket, a second connection, the browser, a new tab, stacks and the power log", { skip }, async () => {
+  const chrome = await startChrome(fs.realpathSync(tempDir('chrome-probes-')));
+  try {
+    const tab = await openTab(chrome.port);
+    const { message } = await unanswered(tab, 'for (;;);');
+    assert.match(message, /\nsent at \d{4}-\d\d-\d\dT[\d:.]+Z\n/);
+    assert.match(message, /\nthe page's socket: open\n/);
+    assert.match(message, /\nthe page, asked on a second connection: no answer within 5000ms\n/);
+    assert.match(message, /\nthe browser, asked its version: Chrome\/[\d.]+\n/);
+    assert.match(message, /\na new tab: answers, a frame drawn\n/);
+    if (process.platform === 'darwin') {
+      assert.match(message, /\nsample of gpu-process \(pid \d+\), main and compositor threads:\n(.*\n)*?.*com\.apple\.main-thread/);
+      assert.match(message, /\nsample of renderer \(pid \d+\), main and compositor threads:\n/);
+      assert.match(message, /\npower log, display and sleep lines since two minutes before the call:/);
+    }
+  } finally { await chrome.stop(); }
+});
+
+test('a call on a page whose socket is closed under it fails at once and says so, and so does the next', { skip }, async () => {
+  const chrome = await startChrome(fs.realpathSync(tempDir('chrome-lost-')));
+  try {
+    const tab = await openTab(chrome.port);
+    const failed = tab.cdp('Runtime.evaluate', { expression: 'new Promise(() => {})', awaitPromise: true }).then(() => assert.fail('answered'), (e) => e);
+    const targets = await (await fetch(`http://127.0.0.1:${chrome.port}/json/list`)).json();
+    for (const { id, type } of targets) if (type === 'page') await fetch(`http://127.0.0.1:${chrome.port}/json/close/${id}`).catch(() => {});
+    const closed = /^Chrome's DevTools connection closed \(code \d+\) before it answered Runtime\.evaluate: \{"expression":/;
+    assert.match((await failed).message, closed);
+    assert.match((await tab.cdp('Runtime.evaluate', { expression: '1' }).then(() => assert.fail('answered'), (e) => e)).message, closed);
+  } finally { await chrome.stop(); }
+});
+
 // docs/adr/2026-11-22-2350-a-test-files-headless-chrome-ends-with-it.md
 // A node process that starts a Chrome and is then killed outright, as a run's cutoff kills a test file's group.
 async function startedThenKilled() {

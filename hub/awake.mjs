@@ -14,6 +14,17 @@ const OS_NAMES = { linux: 'Linux', win32: 'Windows', freebsd: 'FreeBSD' };
 export const awakeUnsupported = (platform = process.platform) => (platform === 'darwin' ? null
   : `macOS only · this host runs ${OS_NAMES[platform] || platform}`);
 
+// Holds the Mac from idle sleep, half asleep (DarkWake) included, until release is called or process pid ends, whichever
+// comes first: the host's turn holds it for as long as a heavy job runs (../board/turn-line.mjs). Apart from Keep awake's
+// -s, which it leaves as it is. → release(); off macOS it holds nothing.
+export function holdAwake(pid = process.pid, { platform = process.platform, spawn = spawnChild } = {}) {
+  if (awakeUnsupported(platform)) return () => {};
+  const c = spawn('caffeinate', ['-i', '-w', String(pid)], { stdio: 'ignore' });
+  c.on('error', (e) => console.error(`awake: caffeinate failed: ${e.message}`));
+  c.unref();
+  return () => { c.kill(); };
+}
+
 // Whether Keep awake is on.
 export const awakeOn = (file = readSettingsFile()) => file.keep_awake === true;
 

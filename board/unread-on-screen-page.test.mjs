@@ -8,6 +8,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openTab } from '../shared/chrome.mjs';
+import { untilInPage } from '../shared/page-wait.mjs';
 import { chromeInstalled, sharedChrome } from '../shared/test-helpers.mjs';
 
 const chrome = sharedChrome();
@@ -104,12 +105,9 @@ async function onPage(data, fn) {
       assert.equal(exceptionDetails, undefined, exceptionDetails?.exception?.description);
       return result.value;
     };
-    // The page as measured in the first frame the condition holds of it, or as it stands after 300 frames, for the
+    // The page as measured in the first frame the condition holds of it, or as it stands once the wait runs out, for the
     // assertions to name.
-    const reach = (condition) => ev(`new Promise((ok) => { let frames = 300; const look = () => {
-      const at = (${measure})();
-      if ((${condition})(at) || !frames--) ok(at); else requestAnimationFrame(look);
-    }; look(); })`);
+    const reach = (condition) => ev(untilInPage(`((at) => (${condition})(at) && at)((${measure})())`, `(${measure})()`));
     // Chrome reports to observers in the order they were made, so once a new one has its first report the page's own
     // have had theirs of the layout as it now is.
     const settled = () => ev('new Promise((ok) => { const last = new IntersectionObserver(() => { last.disconnect(); ok(); }); last.observe(document.body); })');
