@@ -35,7 +35,7 @@
     if (h < 24) return `(${h}h${m % 60 ? ` ${m % 60}m` : ''})`;
     return `(${Math.floor(h / 24)}d${h % 24 ? ` ${h % 24}h` : ''})`;
   };
-  // The one way a live status line ends with its age: its words and the time it started, as "working… (5m)".
+  // The one way a live status line ends with its age: its words and the time it started, as "thinking… (5m)".
   const withCount = (words, since, now) => [words, liveFor(since, now)].filter(Boolean).join(' ');
   // A live status line as an element that keeps its own count: it holds the time it counts from (data-since) and its
   // words (data-word), plain text that is escaped here, and recount words it again each half-minute, so a redraw is no

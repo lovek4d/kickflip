@@ -103,7 +103,7 @@ test('a land that touches an uncommitted edit lands and leaves the folder as it 
   assert.deepEqual([head(folder), on(folder), git(folder, 'status', '--porcelain'), fs.readFileSync(path.join(folder, 'notes.txt'), 'utf8')], [at, 'main', 'M notes.txt', 'the owner’s edit']);
   assert.equal(head(base.path, 'HEAD~1'), at, 'the work landed');
   const [line] = behindLines('edited');
-  assert.equal(line.text, 'Landed, but your folder is behind main: your edits are in the way in notes.txt');
+  assert.equal(line.text, 'Merged, but your folder is behind main: your edits are in the way in notes.txt');
   assert.equal(line.detail, `${folder} is behind main.\nYour uncommitted edits are in the way in notes.txt. Stash them and the folder catches up on the next pull.`);
 
   const second = await buildTask('beside');
@@ -133,7 +133,7 @@ test('a land that adds a file git ignores in the folder leaves the owner’s cop
   commit(tree.path, 'sample.txt', 'feat: sample keys');
   await lands('ignored', tree);
   assert.equal(fs.readFileSync(path.join(folder, '.env'), 'utf8'), 'the owner’s keys');
-  assert.equal(behindLines('ignored')[0]?.text, 'Landed, but your folder is behind main: your edits are in the way in .env');
+  assert.equal(behindLines('ignored')[0]?.text, 'Merged, but your folder is behind main: your edits are in the way in .env');
 });
 
 test('commits of the owner’s own while the folder is behind keep it as it is, naming what brings them together', async () => {

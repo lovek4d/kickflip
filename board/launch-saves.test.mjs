@@ -118,7 +118,7 @@ const landPass = async (io) => tick(orch(), await items(), io, []);
 test('a land stopped while the pass starts another is not started', async (t) => {
   onHome(t);
   boardOf({ A1: waits, A2: waits }, { A1: verified, A2: verified });
-  const io = launches(() => landTo(orch(), 'w/A2', 'failed', { reason: 'its land was stopped' }));
+  const io = launches(() => landTo(orch(), 'w/A2', 'failed', { reason: 'its merge was stopped' }));
   await landPass(io);
   assert.deepEqual([io.launched, itemOf('A2').land.state], [['w/A1'], 'failed']);
   assert.deepEqual(Object.keys(read(data(LANDERS))), ['w/A1']);
@@ -159,10 +159,10 @@ const asked = () => read(at('waves', 'w', 'wave.json')).items.filter((i) => i.fr
 const ENDS = { pass: passing, fail: (during) => ({ runTests: async () => { await during(); return failing().runTests(); } }), "fail on main's own failure": (during) => failingOnMain(['scan.test.mjs'], { same: false, during }) };
 // How the task loses its land meanwhile, and what its thread then says.
 const CANCELS = {
-  'closed': { cancel: () => editItem(orch(), 'w/A1', (item) => { placeIn(item, 'done', undefined, undefined, 'tap'); dropLand(item); }), says: 'Not landed: the task was closed while its build landed' },
-  'sent back to Todo': { cancel: () => editItem(orch(), 'w/A1', (item) => { placeIn(item, 'todo'); dropLand(item); }), says: 'Not landed: the task was sent back while its build landed' },
-  'sent back to its builder': { cancel: () => endLand(orch(), 'w/A1'), says: 'Not landed: the task was sent back while its build landed' },
-  'stopped': { cancel: () => landTo(orch(), 'w/A1', 'failed', { reason: 'its land was stopped' }), says: 'Not landed: the task was stopped while its build landed' },
+  'closed': { cancel: () => editItem(orch(), 'w/A1', (item) => { placeIn(item, 'done', undefined, undefined, 'tap'); dropLand(item); }), says: 'Not merged: the task was closed while its build merged' },
+  'sent back to Todo': { cancel: () => editItem(orch(), 'w/A1', (item) => { placeIn(item, 'todo'); dropLand(item); }), says: 'Not merged: the task was sent back while its build merged' },
+  'sent back to its builder': { cancel: () => endLand(orch(), 'w/A1'), says: 'Not merged: the task was sent back while its build merged' },
+  'stopped': { cancel: () => landTo(orch(), 'w/A1', 'failed', { reason: 'its merge was stopped' }), says: 'Not merged: the task was stopped while its build merged' },
 };
 for (const [end, tests] of Object.entries(ENDS)) {
   for (const [how, { cancel, says }] of Object.entries(CANCELS)) {
@@ -253,7 +253,7 @@ test("a land's wait that moves three times is one thread line, and its live stat
   await Promise.all([holder, ...ahead]);
   assert.deepEqual(threadOf().filter((m) => m.line === 'test-waiting').map((m) => m.text), ["Waiting to test: 4th in line, after T-3's tests"]);
   assert.deepEqual(threadOf().filter((m) => m.live && m.waitFor).map((m) => m.waitFor), ["3rd in line, after T-2's tests", "2nd in line, after T-1's tests", "next, after T-9's tests"]);
-  assert.equal(status.words, "Waiting to test · next, after T-9's tests");
+  assert.equal(status.words, "Verifying · waiting to test · next, after T-9's tests");
 });
 
 test("two lands failing at once on the same red main file main's fix once, and both wait on it", async (t) => {

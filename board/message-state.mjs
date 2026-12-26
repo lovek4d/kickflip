@@ -96,7 +96,7 @@ export function pendingState({ replied = false, cleared = false, handed = '', an
 }
 
 // [The orchestrator's line on a longer job reads working… until its answer](../docs/adr/2026-12-24-0246-the-orchestrators-line-on-a-longer-job-reads-working-until-its-answer.md)
-// A card's drawn thread (threadOf) with keptAt, the time of the orchestrator's message that reads working…, on that thread
+// A card's drawn thread (threadOf) with keptAt, the time of the orchestrator's message that reads thinking…, on that thread
 // line, or on the owner's message it replies to: its first message from kept on, when the command that held the card with
 // --keep began (topic.mjs kept_at). → the thread as it is with no kept.
 export function markKept(thread, kept) {

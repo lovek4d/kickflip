@@ -208,7 +208,7 @@ test('a land whose main moves while it tests keeps both tries on the landed card
   }));
   assert.equal(seen.length, 2);
   assert.deepEqual(seen[0].tries.map((r) => [r.why, r.result]), [['first', undefined]]);
-  assert.equal(LAND_STATES.landing.card(seen[1]), 'Landing: testing (try 2), main moved');
+  assert.equal(LAND_STATES.landing.card(seen[1]), 'Verifying · full tests (try 2), main moved');
   assert.equal(land().state, 'landed');
   assert.deepEqual(tries(), [{ why: 'first', result: 'passed' }, { why: 'base-moved', base: 'main', result: 'passed' }]);
   assert.deepEqual(ends(), [['landed', 2]], 'one land, which waited before each of its runs');
@@ -231,7 +231,7 @@ test("a land's start, and its retest once main moved, are stored as resume point
     write(at('waves', 'w', 'wave.json'), wave);
   }));
   assert.deepEqual(points(), [{ from: 'landing', notes_from: null }, { from: 'retest', notes_from: null, why: 'base-moved', base: 'main', landed: ['w/Z9'] }]);
-  assert.equal(threadOf().filter((m) => m.resume).at(-1).text, 'Landing: testing again, main moved (w/Z9 landed)');
+  assert.equal(threadOf().filter((m) => m.resume).at(-1).text, 'Verifying: testing again, main moved (w/Z9 merged)');
 });
 
 test("a land's commit is on its card once it is on main, before the card closes", async (t) => {
@@ -248,7 +248,7 @@ test('a land refused by its tests is being fixed by the builder the board resume
   write(recordFile(), { ...record(), session: { id: 's9', pid: null, log: 's9.log' } });
   setCard({ lane: 'progress' });
   assert.equal((await finishWith(failing())).code, 1);
-  assert.deepEqual(land(), { state: 'fixing', from: 'land', reason: `tests failed in ${worktree()} (1 failing); nothing landed` });
+  assert.deepEqual(land(), { state: 'fixing', from: 'land', reason: `tests failed in ${worktree()} (1 failing); nothing merged` });
   assert.deepEqual(tries(), [{ why: 'first', result: 'failed' }]);
   assert.ok(await takeRerun(site('orch'), 'w/A1'));
   commit(worktree(), 'fix.txt', 'fixed\n', 'fix: work\n\nRefs: A1');

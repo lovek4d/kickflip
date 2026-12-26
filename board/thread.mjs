@@ -20,7 +20,7 @@ import { PICK_URL, PROTOTYPE_LINE } from './prototype-rounds.mjs';
 import { actedBy, ownerQuestion } from './question-state.mjs';
 import { recommendStates } from './recommend-state.mjs';
 import { sendOf, sendsAway, typedText } from './requests.mjs';
-import { agentOfLine, markRunning, resumeOf, reviewerRun, sectionOf, sectionRuns } from './resumed-rows.mjs';
+import { agentOfLine, markRunning, resumeOf, reviewerRun, sectionOf, sectionRuns, withMerged } from './resumed-rows.mjs';
 import { scriptLogName } from './scripts.mjs';
 import { ACTION_LABELS, ANSWERS_SUBMITTED, ANSWERS_WAIT_FOR_REPLY_FROM, BUILDER_ASK, COMMANDS, COMMAND_TONES, INTENT_LABELS, ITEM_EVENTS, MOVE, REQUEST_COMMANDS, REQUEST_EVENTS, SCRIPT_EVENTS, SKILL_RUN, keyRef, refOf } from './thread-words.mjs';
 
@@ -92,7 +92,8 @@ export function threadsOf(stored) {
       noReply: item.no_reply || {}, fromAsk, moved: folded, links: own ? linksOf(fromAsk) : [],
       // An ask the orchestrator sorted (todo-phase.mjs), or whose card left Todo or closed before it was.
       sorted: Boolean(item.sorted_at || item.todo_phase || item.closed_at) });
-    return { thread: closed ? thread : withBriefs(thread, item.briefs, stored.plannersHeld, stored.agentModel), lines, events: [...inLogOrder(index, keys.map((k) => index.byKey.get(k))), ...askIds.flatMap((id) => index.asks.get(id) ?? [])] };
+    const merged = withMerged(thread, item, agents);
+    return { thread: closed ? merged : withBriefs(merged, item.briefs, stored.plannersHeld, stored.agentModel), lines, events: [...inLogOrder(index, keys.map((k) => index.byKey.get(k))), ...askIds.flatMap((id) => index.asks.get(id) ?? [])] };
   }
   return { index, cards, read };
 }

@@ -26,7 +26,7 @@ test("the thread's line takes the owner's Stop while the tests run, and none onc
 });
 
 test("a landing task's live line says its tests are past their limit, until they end", () => {
-  assert.deepEqual(landingOf([line()], null, null), { word: 'Testing', words: line().text, at: line().ts });
+  assert.deepEqual(landingOf([line()], null, null), { word: 'Verifying', words: `Verifying · ${line().text}`, at: line().ts });
   assert.equal(landingOf([line({ over: true })], null, null), null);
 });
 

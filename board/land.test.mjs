@@ -54,7 +54,7 @@ test('a land refuses a branch with no commits beyond main, or whose commits chan
 test('a land refuses a worktree with uncommitted changes, and one whose tests fail', async (t) => {
   const { refuses } = built(t);
   commit(worktree(), 'work.txt', 'built\n', 'feat: work');
-  await refuses(`tests failed in ${worktree()} (1 failing); nothing landed\nwork breaks`, { tests: failing() });
+  await refuses(`tests failed in ${worktree()} (1 failing); nothing merged\nwork breaks`, { tests: failing() });
   write(path.join(worktree(), 'work.txt'), 'more\n');
   await refuses(`${worktree()} has uncommitted changes; commit them there first`);
   assert.equal(fs.readFileSync(path.join(worktree(), 'work.txt'), 'utf8'), 'more\n');

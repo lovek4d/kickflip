@@ -47,7 +47,7 @@ import { agentMayRun, hasBuilder, landByBuilder, launchRun, launchedAgents, laun
 import { modelName } from './agent-names.mjs';
 import { launchedSession } from './card-agents.mjs';
 import { builderAsks } from './builder-asks.mjs';
-import { blockWordsOf, BUILD_REFUSED, bumpIn, LANDER, LANES, MOVE, owesNext, PAUSE_CLEARS, PHASES, launchesDue, reviveSets, reviveStep } from './domain.mjs';
+import { blockWordsOf, BUILD_REFUSED, bumpIn, LANDER, LANES, MOVE, owesNext, PAUSE_CLEARS, launchesDue, reviveSets, reviveStep } from './domain.mjs';
 import { beside, BRIEF_KINDS, builds, buildsCard, byLatestRun, HELPER, LANDER_AGENT, ownsBuild, plans, REBASE_LABEL } from './agent-kinds.mjs';
 import { closeGonePlanners, plannerPause, stopPlanner } from './planner-runs.mjs';
 import { resumePlanner } from './planner-resume.mjs';
@@ -737,9 +737,8 @@ export const readRecord = (file) => readJSON(file, null);
 const isoTime = (v, name) => (typeof v === 'string' && /^\d{4}-\d\d-\d\dT/.test(v) && !Number.isNaN(Date.parse(v)) ? new Date(v).toISOString() : fail(`${name} takes an ISO time such as 2026-10-23T16:30:00-07:00`));
 
 // A progress line is a phase and a detail, whole at any length
-// (docs/adr/2026-11-03-0128-a-builder-status-line-is-a-phase-and-a-short-detail.md). The phases are In Progress's
-// (domain.mjs PHASES).
-const BUILD_PHASES = PHASES.progress;
+// (docs/adr/2026-11-03-0128-a-builder-status-line-is-a-phase-and-a-short-detail.md) (run-steps.mjs).
+const BUILD_PHASES = ['reading', 'building', 'checking', 'landing'];
 const PHASE_LIST = 'reading, building, checking or landing';
 // A planner's line takes no phase: it reads its kind's word, and a --phase passed for one is dropped
 // (docs/adr/2026-11-04-0131-every-new-task-is-grilled-or-prototyped-at-once.md).
@@ -1267,8 +1266,8 @@ export async function builderProgress(site, key, progress, { phase, dir, agent =
 }
 
 // A land's own line on the build's run, at its start and each retest. resume makes it a resume point (resumed-rows.mjs).
-export async function landingLine(site, key, words = 'rebasing onto main and landing', resume = { from: 'landing', notes_from: null }) {
-  await appendThreadLine(site, key, { ts: new Date().toISOString(), who: 'claude', kind: 'status', phase: 'landing', text: `Landing: ${words}`, run: (await newestBuild(site, key)).started, resume });
+export async function landingLine(site, key, words = 'rebasing onto main and testing', resume = { from: 'landing', notes_from: null }) {
+  await appendThreadLine(site, key, { ts: new Date().toISOString(), who: 'claude', kind: 'status', phase: 'landing', text: `Verifying: ${words}`, run: (await newestBuild(site, key)).started, resume });
 }
 
 // Whether `builder verified` has stamped any of the card's records, a lander's carrying the mark of the build it lands.

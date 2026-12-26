@@ -2829,7 +2829,7 @@ test("the owner's bell on a task: one push under one tag once it waits on them, 
     fs.writeFileSync(ownerFile, '{"items":[]}');
     await heard(ownerFile);
     await putWave(JSON.stringify({ items: [card({ lane: 'done', closed_at: '2026-11-26T10:00:00.000Z', landed_sha: 'abc1234' })] }));
-    assert.deepEqual(bells().slice(1), [['item-t/WB', 'WB landed', 'Ring the bell']]);
+    assert.deepEqual(bells().slice(1), [['item-t/WB', 'WB merged', 'Ring the bell']]);
     assert.equal('bell' in stored('WB'), false, "a done task's bell ends");
     await putWave(JSON.stringify({ items: [{ id: 'WC', title: 'Cancel it', lane: 'progress', bell: true }] }));
     const [off] = await post({ kind: 'card-bell', key: 't/WC', on: false, sendId: 'bell-2' });

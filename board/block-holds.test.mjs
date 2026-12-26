@@ -239,7 +239,7 @@ test('a blocker that closed without landing unblocks its waiters with a check; o
   asHome(t);
   items({ lane: 'review', prs: [{ number: 7 }], deps: ['B1'] });
   assert.equal((await closeTask('orch', 'w/B1', { text: 'Dropped: not needed.' })).code, 0);
-  assert.equal(threadOf().find((l) => l.line === 'unblocked-closed')?.text, 'Unblocked: B1 closed without landing');
+  assert.equal(threadOf().find((l) => l.line === 'unblocked-closed')?.text, 'Unblocked: B1 closed without merging');
   assert.deepEqual([Boolean(itemOf().unblocked_at), itemOf().unblock_check], [true, 'B1']);
 
   items({ lane: 'review', prs: [{ number: 7 }], deps: ['B1'], unblock_check: 'old' });

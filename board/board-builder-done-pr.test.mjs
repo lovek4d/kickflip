@@ -325,7 +325,7 @@ test("a land GitHub's limit refuses waits for the reset with a grey held line, n
 
   assert.equal((await pass()).refused, true, 'the minute check looks again');
   assert.equal(lands.length, 0);
-  assert.equal(threadOf().at(-1).text, `Landing paused: GitHub rate limited, resets at ${clock(reset)}`);
+  assert.equal(threadOf().at(-1).text, `Merge paused: GitHub rate limited, resets at ${clock(reset)}`);
   assert.equal((await shownCard(site('orch'), 'w/A1')).landLine.tone, 'quiet');
 
   // The limit still holding when it lands again waits once more, the relaunch unspent.
@@ -534,7 +534,7 @@ test('with PRs off on a GitHub board, a finish lands in the shared clone on main
   const landedSha = git(origin, 'rev-parse', 'main');
   const posted = calls(ghDir).filter((a) => a[1] === 'comment');
   assert.deepEqual(posted.map((a) => a.slice(0, 6)), [['issue', 'comment', '7', '--repo', 'owner/project', '--body']]);
-  assert.ok(posted[0][6].startsWith(`Landed on main: [feat: work (owner/project#7)](https://github.com/owner/project/commit/${landedSha})\n`) && posted[0][6].endsWith('<!-- claude-bridge -->'), 'a ticket comment is signed and marked, so the poll never reads it as the owner’s');
+  assert.ok(posted[0][6].startsWith(`Merged into main: [feat: work (owner/project#7)](https://github.com/owner/project/commit/${landedSha})\n`) && posted[0][6].endsWith('<!-- claude-bridge -->'), 'a ticket comment is signed and marked, so the poll never reads it as the owner’s');
   assert.deepEqual(threadOf().filter((m) => m.line === 'ticket-commented').map((m) => m.text), ['Commented on {ref1} on GitHub']);
   assert.ok(r.out.includes('\npushed main to origin\n'), r.out);
   assert.equal(git(origin, 'show', 'main:work.txt'), 'built');

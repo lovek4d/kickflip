@@ -111,11 +111,11 @@ test("a move in the line while it waits keeps the line and names who is ahead no
     const { items } = await builtBoard(site('audit'));
     return visible(ui.workLines(items.find((i) => i.key === 'audit/A1'), { links: ui.linkContext(items) }));
   };
-  assert.match(await status(), /Waiting to test · 2nd in line, after Notes A1's tests/);
+  assert.match(await status(), /Verifying · waiting to test · 2nd in line, after Notes A1's tests/);
   await lineLocked(() => placeEntry(waitingNow().find((e) => e.key === 'audit/A1'), null));
   await land.moved;
   assert.equal(thread().filter((m) => m.line === 'test-waiting').length, 1);
-  assert.match(await status(), /Waiting to test · next, after Orch #1987's tests/);
+  assert.match(await status(), /Verifying · waiting to test · next, after Orch #1987's tests/);
   await first.release();
   await Promise.all([second, land.done]);
 });

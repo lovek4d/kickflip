@@ -24,7 +24,7 @@ const FIX = 'fix them, commit and run builder done again';
 const PURPOSES = {
   land: {
     turn: {},
-    undone: 'nothing landed',
+    undone: 'nothing merged',
     marks: () => true,
     lost: (name) => `not landed: ${name} was closed, sent back or stopped while its land ran`,
   },

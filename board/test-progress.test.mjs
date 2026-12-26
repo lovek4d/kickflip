@@ -49,15 +49,15 @@ test("a card's test report writes live lines that replace each other: only the s
   await report.end('3 passed, 0 failed in 0m 9s');
   const thread = lines(site('audit', 'data', 'threads', 'audit__A1.jsonl')).filter((m) => m.kind === 'status');
   assert.deepEqual(thread.map((m) => [m.text, Boolean(m.live), m.phase]), [
-    ['Building: full suite, 3 test files', false, 'building'],
-    ['Building: 1 tests run, 0 failing', true, 'building'],
-    ['Building: 2 tests run, 0 failing', true, 'building'],
-    ['Building: 3 passed, 0 failed in 0m 9s', false, 'building'],
+    ['Working: full suite, 3 test files', false, 'building'],
+    ['Working: 1 tests run, 0 failing', true, 'building'],
+    ['Working: 2 tests run, 0 failing', true, 'building'],
+    ['Working: 3 passed, 0 failed in 0m 9s', false, 'building'],
   ]);
   const landing = await store.testReport(site('audit'), 'audit/A1', { phase: 'landing' });
   await landing.start('12 test files');
-  assert.equal(lines(site('audit', 'data', 'threads', 'audit__A1.jsonl')).at(-1).text, 'Landing: 12 test files');
-  // Each line says which part of the run it is, and the result how many failed (domain.mjs builderOf reads Testing and Land failed).
+  assert.equal(lines(site('audit', 'data', 'threads', 'audit__A1.jsonl')).at(-1).text, 'Verifying: 12 test files');
+  // Each line says which part of the run it is, and the result how many failed, which domain.mjs builderOf reads.
   // A wait for a busy host is no part of the run.
   await landing.update('3 tests run, 1 failing');
   await landing.update('waiting: the host is busy', { busy: true });
@@ -73,7 +73,7 @@ test("a test report's result reaches the thread whole at any length", async () =
   const report = await store.testReport(site('audit'), 'audit/A1', { phase: 'landing' });
   const last = `.kickflip/test passed in 0m 9s: ${'x'.repeat(3000)}END`;
   await report.end(last, { failed: 0 });
-  assert.equal(lines(site('audit', 'data', 'threads', 'audit__A1.jsonl')).at(-1).text, `Landing: ${last}`);
+  assert.equal(lines(site('audit', 'data', 'threads', 'audit__A1.jsonl')).at(-1).text, `Verifying: ${last}`);
 });
 
 test('a test report on a worktree finds the card whose open build keeps it', async () => {

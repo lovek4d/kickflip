@@ -44,7 +44,7 @@ test("a resume after the owner's message opens a new row reading resumed and why
   const [first, second] = rows(html);
   assert.equal(rows(html).length, 2);
   assert.match(textOf(first), /^Claude Opus agent · finished · notes · /);
-  assert.match(textOf(second), /^Claude Opus agent · resumed · land failed · working \(18m\) · notes · /);
+  assert.match(textOf(second), /^Claude Opus agent · resumed · not merged · working \(18m\) · notes · /);
   assert.ok(html.indexOf(first) < html.indexOf('Check the bursts too') && html.indexOf('Check the bursts too') < html.indexOf(second), 'the new row draws below the message');
   assert.deepEqual(plain(ui.runsOf(msgs).map((r) => [r.run, r.section, r.state, r.lines.length])), [[at(4), null, 'finished', 3], [at(4), at(12), 'running', 2]]);
 });
@@ -66,19 +66,19 @@ test("the orchestrator's message, another agent's line or a reply in between ope
 test('the why comes from the stored field, never from the line words', () => {
   const said = { ts: at(10), who: 'love', text: 'Hm' };
   const why = (resume) => textOf(rows(ui.threadMessages(threadOf('w/A1', { agents: build, lines: [...worked, said, rerun(12, resume, 'Resumed: Its land failed: but the words say otherwise')] })))[1]);
-  assert.match(why({ from: 'land' }), /· resumed · land failed ·/);
+  assert.match(why({ from: 'land' }), /· resumed · not merged ·/);
   assert.match(why({ from: 'orchestrator' }), /· resumed · sent back ·/);
   assert.match(why({ from: 'pr' }), /· resumed · PR rework ·/);
   assert.match(why({ from: 'held' }), /· resumed · unblocked ·/);
   assert.match(why({ from: 'usage' }), /· resumed · the usage pause lifted ·/);
 });
 
-test("a lander on the builder's run, after other lines, opens a resumed row to land", () => {
+test("a lander on the builder's run, after other lines, opens a resumed row to merge", () => {
   const agents = { ...build, lander: { kind: 'claude', model: 'opus', label: 'Lander', started: at(12), done: at(15) } };
   agents.main = { ...build.main, done: at(9) };
   const verified = { ts: at(10), who: 'claude', text: 'Verified.' };
   const html = ui.threadMessages(threadOf('w/A1', { agents, lines: [...worked, verified] }));
-  assert.deepEqual(rows(html).map((r) => textOf(r).split(' · notes')[0]), ['Claude Opus agent · finished', 'Claude Opus agent · resumed · to land · finished']);
+  assert.deepEqual(rows(html).map((r) => textOf(r).split(' · notes')[0]), ['Claude Opus agent · finished', 'Claude Opus agent · resumed · to merge · finished']);
   assert.equal(rows(ui.threadMessages(threadOf('w/A1', { agents, lines: worked }))).length, 1, 'right after its build');
 });
 
@@ -89,19 +89,19 @@ const retest = (minute, tried) => landing(minute, 'Landing: the words say otherw
 const rowWords = (lines) => rows(ui.threadMessages(threadOf('w/A1', { agents: build, lines }))).map((r) => textOf(r).replace(/ (?:\(\d+m\) )?· notes.*/, ''));
 const saidAt = (minute) => ({ ts: at(minute), who: 'love', text: 'Why so long?' });
 
-test("a land after another entry opens a new row reading landing, and one right after its build's lines stays in the build's row", () => {
-  assert.deepEqual(rowWords([...worked, saidAt(10), landStart(12), landing(13, 'Landing: 12 test files')]), ['Claude Opus agent · finished', 'Claude Opus agent · resumed · landing · working']);
+test("a land after another entry opens a new row reading to merge, and one right after its build's lines stays in the build's row", () => {
+  assert.deepEqual(rowWords([...worked, saidAt(10), landStart(12), landing(13, 'Landing: 12 test files')]), ['Claude Opus agent · finished', 'Claude Opus agent · resumed · to merge · working']);
   assert.deepEqual(rowWords([...worked, landStart(12), landing(13, 'Landing: 12 test files')]), ['Claude Opus agent · working']);
 });
 
 test('a retest after an owner message opens a new row naming why and the task that landed, and one with nothing between stays in its row', () => {
   const moved = { why: 'base-moved', base: 'main', landed: ['w/A2'] };
   const before = [...worked, landStart(10), landing(11, 'Landing: 12 test files')];
-  assert.deepEqual(rowWords([...before, saidAt(12), retest(13, moved)]), ['Claude Opus agent · finished', 'Claude Opus agent · resumed · testing again, main moved (w/A2 landed) · working']);
+  assert.deepEqual(rowWords([...before, saidAt(12), retest(13, moved)]), ['Claude Opus agent · finished', 'Claude Opus agent · resumed · testing again, main moved (w/A2 merged) · working']);
   assert.deepEqual(rowWords([...before, retest(13, moved)]), ['Claude Opus agent · working']);
   const why = (tried) => rowWords([...before, saidAt(12), retest(13, tried)])[1];
   assert.match(why({ why: 'base-moved', base: 'trunk', landed: [] }), /resumed · testing again, trunk moved ·/);
-  assert.match(why({ ...moved, landed: ['w/A2', 'w/A3'] }), /main moved \(w\/A2, w\/A3 landed\)/);
+  assert.match(why({ ...moved, landed: ['w/A2', 'w/A3'] }), /main moved \(w\/A2, w\/A3 merged\)/);
   assert.match(why({ why: 'build-changed', landed: [] }), /resumed · testing again, the build changed ·/);
 });
 

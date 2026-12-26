@@ -239,9 +239,9 @@ test("tick starts a verified card's land as its own process, starts it again onc
   await tick();
   assert.equal(launched.length, 2, 'its second exit launches nothing');
   const stored = () => readJSON(path.join(data, 'items.json')).items[0].land;
-  assert.deepEqual([stored().state, stored().reason], ['failed', 'its lander exited twice without landing']);
+  assert.deepEqual([stored().state, stored().reason], ['failed', 'its merge stopped twice before it finished']);
   await tick();
-  assert.deepEqual(lines(site, 't/H1').filter((m) => m.line === 'exited-twice').map((m) => m.text), ['Its lander exited twice unfinished; it waits on the orchestrator'], 'said once');
+  assert.deepEqual(lines(site, 't/H1').filter((m) => m.line === 'exited-twice').map((m) => m.text), ['Its merge run exited twice unfinished; it waits on the orchestrator'], 'said once');
   await runs.restartLander(site, 't/H1');
   assert.deepEqual([stored().state, landers()], ['verified', undefined], 'the lander command puts it back to land');
   await tick();
@@ -299,7 +299,7 @@ test("an unpushed land whose lander exits twice reads failed with what kept it f
   const b = landedOn({ state: 'unpushed', base: 'main', error: 'no route' });
   fs.writeFileSync(path.join(b.data, 'landers.json'), JSON.stringify({ 't/R1': { verified: '2026-12-20T09:30:00.000Z', pid: 2 ** 22 + 12345, relaunched: 1 } }));
   await tickOver(b.site, buildBoard(await readSnapshot(b.site, await outsideData(b.site))).items, { launch: () => assert.fail('no third launch') });
-  assert.deepEqual([b.land().state, b.land().reason], ['failed', "its lander exited twice, and main didn't reach origin: no route"]);
+  assert.deepEqual([b.land().state, b.land().reason], ['failed', "its merge stopped twice, and main didn't reach origin: no route"]);
 });
 
 // [A lander keeps its own record, and a direct land refuses unread news](../docs/adr/2026-12-14-2103-a-lander-keeps-its-own-record-and-a-direct-land-refuses-unread-news.md)
@@ -572,7 +572,7 @@ async function failedLand(t) {
 test("a failed land resumes its builder with the failure, not a lander, and the build stays verified", async (t) => {
   const b = await failedLand(t);
   const card = buildBoard(await readSnapshot(b.site, await outsideData(b.site))).items.find((i) => i.key === 't/R1');
-  assert.deepEqual([card.land.state, card.land.reason, card.landLine.words], ['fixing', LAND_FAILED, 'Builder fixing its land']);
+  assert.deepEqual([card.land.state, card.land.reason, card.landLine.words], ['fixing', LAND_FAILED, 'Builder fixing what stopped its merge']);
   await b.tick();
   assert.deepEqual([b.launched.length, b.launched[1].resume], [2, 'sess-1']);
   assert.match(b.launched[1].prompt, /^The board resumes your handed-back build of task R1: its land failed\. Carry on in /);
@@ -581,7 +581,7 @@ test("a failed land resumes its builder with the failure, not a lander, and the 
   assert.equal(b.logged.find((e) => e.call === 'rerun').result, 'resumed');
   const { done, handed_back, rerun, verified } = b.record();
   assert.deepEqual([done, handed_back, rerun, waitingNews(b.site, b.record()), typeof verified.at], [undefined, undefined, undefined, [], 'string']);
-  assert.deepEqual(b.resumedLines(), ['Resumed: its land failed on 1 test: a holds']);
+  assert.deepEqual(b.resumedLines(), ['Resumed: its merge failed on 1 test: a holds']);
 });
 
 test("the orchestrator's builder resume after a failed land joins its words to the builder's resume, in the same tick", async (t) => {

@@ -826,15 +826,15 @@ test('a lander that exited without landing on a checked card is relaunched once 
   await board.settled();
   assert.equal(runs.length, 0, 'none launches while the host is busy');
   assert.deepEqual(landers()['t/H4'], { verified, session: true, pid: 2 ** 22 + 12345 },'and the card stays due');
-  assert.equal((await card()).landLine.words, 'Landing paused: host busy');
+  assert.equal((await card()).landLine.words, 'Merge paused: host busy');
   const holdLines = () => fs.readFileSync(threadFile(site, 't/H4'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((m) => ['held', 'held-ended'].includes(m.line)).map((m) => [m.line, m.text]);
   board.minute();
   await board.settled();
-  assert.deepEqual(holdLines(), [['held', 'Landing paused: host busy']], 'a hold writes one line when it starts, not one per pass');
+  assert.deepEqual(holdLines(), [['held', 'Merge paused: host busy']], 'a hold writes one line when it starts, not one per pass');
   fs.writeFileSync(busy, JSON.stringify({ state: 'normal', reason: null }));
   await wrote(board);
   assert.equal(runs.length, 1, 'the host eased: a lander launches');
-  assert.deepEqual(holdLines(), [['held', 'Landing paused: host busy'], ['held-ended', 'Resumed']], 'and one line when it ends');
+  assert.deepEqual(holdLines(), [['held', 'Merge paused: host busy'], ['held-ended', 'Resumed']], 'and one line when it ends');
   assert.match(runs[0].prompt, /You are the headless lander/, 'a fresh lander, not the builder resumed again');
   assert.deepEqual([landers()['t/H4'].pid, landers()['t/H4'].relaunched], [runs[0].pid, 1]);
   assert.equal((await card()).land.hold.step, 'running');
@@ -843,9 +843,9 @@ test('a lander that exited without landing on a checked card is relaunched once 
   await wrote(board);
   assert.equal(runs.length, 1, 'the relaunched lander exited too: no third launch');
   const faults = fs.readFileSync(threadFile(site, 't/H4'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((m) => m.line === 'exited-twice');
-  assert.deepEqual(faults.map((m) => m.text), ['Its lander exited twice unfinished; it waits on the orchestrator']);
+  assert.deepEqual(faults.map((m) => m.text), ['Its merge run exited twice unfinished; it waits on the orchestrator']);
   const faulted = await card();
-  assert.deepEqual([faulted.land.state, faulted.landLine.words, faulted.waits[0].kind], ['failed', 'Land failed: its lander exited twice without landing', 'stale']);
+  assert.deepEqual([faulted.land.state, faulted.landLine.words, faulted.waits[0].kind], ['failed', 'Not merged: its merge stopped twice before it finished', 'stale']);
 });
 
 // docs/adr/2026-11-19-0242-a-bump-goes-first-in-every-queue.md
@@ -876,7 +876,7 @@ test("a bumped card's lander launches while the host is busy, and the unbumped o
   await board.settled();
   assert.equal(runs.length, 1, 'only the bumped card lands');
   assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(path.join(data, 'landers.json'), 'utf8'))), ['t/H6']);
-  assert.equal((await card('t/H5')).landLine.words, 'Landing paused: host busy');
+  assert.equal((await card('t/H5')).landLine.words, 'Merge paused: host busy');
   assert.equal((await card('t/H6')).land.hold.step, 'running');
 });
 
@@ -908,7 +908,7 @@ test('builder verified on a no-call handed-back build lets the next pass start i
   await wrote(board, recordFile);
   assert.equal(runs.length, 0, 'its worktree is gone: no land');
   const gone = await card();
-  assert.deepEqual([gone.land.hold.step, gone.landLine.words, gone.waits[0].kind], ['worktree-gone', "Can't land: its worktree is gone", 'stale']);
+  assert.deepEqual([gone.land.hold.step, gone.landLine.words, gone.waits[0].kind], ['worktree-gone', "Can't merge: its worktree is gone", 'stale']);
   fs.mkdirSync(worktree);
   await wrote(board, recordFile);
   assert.deepEqual(runs.map((r) => r.kind), ['land'], 'the next pass starts its land');

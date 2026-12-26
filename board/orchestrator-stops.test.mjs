@@ -106,7 +106,7 @@ test('agent stop names its run land while the builder is landing, and refuses a 
   write(site('orch', 'data', 'threads', 'w__A1.jsonl'), JSON.stringify({ ts: now(), who: 'claude', kind: 'status', phase: 'landing', text: 'Landing: rebasing onto main and landing' }) + '\n');
   const r = await cli('agent', 'stop', 'w/A1');
   assert.equal(r.code, 0, r.err);
-  assert.match(r.out, /^A1: land stopped by orchestrator\n/);
+  assert.match(r.out, /^A1: merge stopped by orchestrator\n/);
   assert.equal(read(recordFile()).stopped.run, 'land');
 
   write(recordFile(), { started: now(), kind: 'claude' });
@@ -364,14 +364,14 @@ test("land stop on the Merge tap's land stops it and its suite, takes it out of 
   write(kick('land.queue', `${String(Date.now()).padStart(15, '0')}-000000-${run.land}`), { card: 'A1' });
   const r = await cli('land', 'stop', 'w/A1');
   assert.equal(r.code, 0, r.err);
-  assert.match(r.out, /^A1: land stopped by orchestrator\n/);
+  assert.match(r.out, /^A1: merge stopped by orchestrator\n/);
   assert.ok(![run.land, run.suite].some(alive), 'the land and its suite are gone');
   assert.equal(fs.existsSync(kick('landing', 'A1')), false);
   assert.deepEqual(fs.readdirSync(kick('land.queue')), []);
   const item = read(waveFile()).items.find((i) => i.id === 'A1');
   assert.ok(item.merge_ready.stopped > item.merge_ready.tapped);
   assert.equal(item.land.state, 'verified', "it waits for the owner's Merge again");
-  assert.deepEqual(thread().map((l) => l.text), ['land stopped by orchestrator']);
+  assert.deepEqual(thread().map((l) => l.text), ['merge stopped by orchestrator']);
   const again = await cli('land', 'stop', 'w/A1');
   assert.equal(again.code, 1);
   assert.match(again.err, /^A1 has no land running/);
@@ -390,10 +390,10 @@ test("land stop and item stall on a land the pass started stop its process and i
     assert.ok(![run.land, run.suite].some(alive), 'the land and its suite are gone');
     assert.equal(fs.existsSync(kick('landing', 'A1')), false);
     const { land } = read(waveFile()).items.find((i) => i.id === 'A1');
-    assert.deepEqual([land.state, land.reason], ['failed', 'its land was stopped'], command.join(' '));
+    assert.deepEqual([land.state, land.reason], ['failed', 'its merge was stopped'], command.join(' '));
     assert.equal(read(recordFile()).rerun, undefined, 'its builder is not resumed');
   }
-  assert.deepEqual(thread().map((l) => l.text), ['land stopped by orchestrator', 'stalled by orchestrator: Its suite hangs']);
+  assert.deepEqual(thread().map((l) => l.text), ['merge stopped by orchestrator', 'stalled by orchestrator: Its suite hangs']);
 });
 
 test("land stop on a headless builder's land stops that builder, and refuses a land that is fast-forwarding main or runs in a session the board did not launch", async (t) => {
@@ -416,7 +416,7 @@ test("land stop on a headless builder's land stops that builder, and refuses a l
   write(recordFile(), { started: now(), kind: 'claude', session: { pid: run.root, at: now() } });
   const r = await cli('land', 'stop', 'w/A1');
   assert.equal(r.code, 0, r.err);
-  assert.match(r.out, /^A1: land stopped by orchestrator\n/);
+  assert.match(r.out, /^A1: merge stopped by orchestrator\n/);
   assert.ok(![run.root, run.land, run.suite].some(alive), 'the builder, its land and its suite are gone');
   assert.equal(read(recordFile()).stopped.run, 'land');
   const { land } = read(waveFile()).items.find((i) => i.id === 'A1');
@@ -464,7 +464,7 @@ test('item bump moves a queued land first with a thread line, and land queue lis
   assert.equal(bumped.code, 0, bumped.err);
   assert.equal(bumped.out, 'A1 bumped: its land moved first\n');
   assert.deepEqual(eventLog(site('orch')).slice(-1).map((e) => [e.kind, e.data.key]), [['card-bump', 'w/A1']]);
-  assert.deepEqual(thread().map((l) => l.text), ['land moved first by orchestrator']);
+  assert.deepEqual(thread().map((l) => l.text), ['merge moved first by orchestrator']);
   assert.equal((await cli('land', 'queue')).out, 'C3 landing now\n1. A1 (bumped)\n2. B9\n');
   fs.rmSync(kick('land.lock'));
   fs.rmSync(kick('land.queue'), { recursive: true });
@@ -474,7 +474,7 @@ test('item bump moves a queued land first with a thread line, and land queue lis
 });
 
 test('one function words every stop, and a stopped build reads it as its status, waiting on the orchestrator from the stop', async () => {
-  assert.equal(stoppedWords('land'), 'land stopped by orchestrator');
+  assert.equal(stoppedWords('land'), 'merge stopped by orchestrator');
   assert.equal(stoppedWords('build'), 'build stopped by orchestrator');
   const started = '2026-11-05T10:00:00.000Z';
   const stop = '2026-11-05T10:20:00.000Z';
@@ -490,15 +490,15 @@ test('one function words every stop, and a stopped build reads it as its status,
   assert.deepEqual([restarted.builder.stopped, restarted.builder.alive], [null, true]);
 });
 
-test("a held card's stopped land reads land stopped by orchestrator in In Review until the next Merge tap", async () => {
+test("a held card's stopped land reads merge stopped by orchestrator in In Review until the next Merge tap", async () => {
   const card = (merge_ready) => buildBoard({
     fromWaves: true, branch: 'main',
     files: [{ slug: 'w', agents: {}, itemFile: { items: [{ id: 'A1', title: 'One', branch: 'A1', merge_ready }] } }],
-    threads: { 'w/A1': [{ ts: '2026-11-05T11:01:00.000Z', who: 'claude', text: 'land stopped by orchestrator' }] },
+    threads: { 'w/A1': [{ ts: '2026-11-05T11:01:00.000Z', who: 'claude', text: 'merge stopped by orchestrator' }] },
   }).items[0];
   const stopped = card({ branch: 'A1', at: '2026-11-05T10:00:00.000Z', tapped: '2026-11-05T11:00:00.000Z', stopped: '2026-11-05T11:01:00.000Z' });
   assert.deepEqual([stopped.lane, stopped.merging, stopped.action?.kind], ['review', false, 'merge']);
-  assert.deepEqual(stopped.landStopped, { words: 'land stopped by orchestrator', at: '2026-11-05T11:01:00.000Z' });
+  assert.deepEqual(stopped.landStopped, { words: 'merge stopped by orchestrator', at: '2026-11-05T11:01:00.000Z' });
   assert.equal(card({ branch: 'A1', at: '2026-11-05T10:00:00.000Z', tapped: '2026-11-05T11:02:00.000Z', stopped: '2026-11-05T11:01:00.000Z' }).landStopped, null);
 });
 

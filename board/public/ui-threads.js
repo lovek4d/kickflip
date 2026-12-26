@@ -1,7 +1,7 @@
 // A card's thread: the orchestrator's lines (who claude, named Orchestrator), the board's status lines, its builders'
 // asks, the owner's messages and their replies. Needs ui.js, ui-links.js, ui-enums.js and ui-markdown.js.
 (function () {
-  const { esc, escText, time, etaLine, replyBody, sentFiles, sendButton, linkText, refText, linkHtml, anyLink, mark, statusMark, cardRef, counted, badge, WORKING_DOT, AGENT_DOT, LINK_ARROW, builderTalkWords } = globalThis.BoardUI;
+  const { esc, escText, time, etaLine, replyBody, sentFiles, sendButton, linkText, refText, linkHtml, anyLink, mark, statusMark, cardRef, counted, countedText, badge, WORKING_DOT, AGENT_DOT, LINK_ARROW, builderTalkWords } = globalThis.BoardUI;
   const VIA = { slack: ' · Slack', github: ' · GitHub', linear: ' · Linear' };
   // A reply the hub copied from a task's Slack thread, or a Linear comment naming kickflip (domain.mjs slackOf), written
   // by someone other than the owner: its own grey tint, headed "<name> · via Slack" or "<name> · via Linear".
@@ -67,10 +67,10 @@
   const deletingLine = (d) => DELETING[d.state](d);
   // Where an owner's message or a New strip row the page hasn't sent yet (ui-cards.js newEntry) is, by its state.
   const pickUp = (m) => PICK_UP[stateOf(m)]?.(m);
-  // [The orchestrator's line on a longer job reads working… until its answer](../../docs/adr/2026-12-24-0246-the-orchestrators-line-on-a-longer-job-reads-working-until-its-answer.md)
+  // [One line runs from an agent's brief to its merge](../../docs/adr/2026-12-26-0430-one-line-runs-from-an-agents-brief-to-its-merge.md)
   // The orchestrator's message that says what it goes on to do (message-state.mjs markKept's keptAt): a thread line of
   // its own, or the reply of that time to the owner's message carrying the mark.
-  const goesOn = (m) => m.who === 'claude' && m.keptAt === m.ts && counted('working-now', 'working…', m.ts);
+  const goesOn = (m) => m.who === 'claude' && m.keptAt === m.ts && counted('thinking', 'thinking…', m.ts);
   // Every message's footer: its time, its own tags (via, Moved, Edited), the tap, for the owner's own message where it is,
   // and for the orchestrator's whether it is still at work.
   const msgFooter = (m, tags) => {
@@ -250,11 +250,12 @@
 
   // docs/adr/2026-12-07-1557-a-run-is-one-line-and-its-notes-open-in-the-reader-sheet.md
   // One agent run, its lines as threadOf gives them the same `run` (its started line, status lines, a past
-  // reviewer's findings, its finished line and the board's planner-ended line): who ran it and where it is.
-  // briefing or briefed until its agent is up (thread.mjs withBriefs); then running while threadOf says so (its lines'
-  // running: its agent works or its land is under way); waiting once it ended and the orchestrator owes its output an
-  // answer (threadOf's waiting); failed when it couldn't start (a line's why), died (the planner-ended line) or was a
-  // reader that posted no report (its finished line's failed); stopped when somebody stopped it; else finished.
+  // reviewer's findings, its finished and planner-ended lines): who ran it and where it is.
+  // briefing or briefed until its agent is up (thread.mjs withBriefs); then running, verifying or paused while it goes
+  // on (its lines' running and step, run-steps.mjs); waiting once it ended and the orchestrator owes its output an answer
+  // (threadOf's waiting); failed when it couldn't start (a line's why), died (the planner-ended line) or was a reader
+  // that posted no report (its finished line's failed); stopped when somebody stopped it; merged; else finished.
+  const GOING = ['briefing', 'briefed', 'running', 'verifying', 'paused'];
   const folds = (m) => m.run && (m.kind === 'status' || m.kind === 'agent' || m.kind === 'reviewer' || m.kind === 'hub');
   // [A resumed run opens a new row when other lines came between](../../docs/adr/2026-12-16-2330-a-resumed-run-opens-a-new-row-when-other-lines-came-between.md)
   // A run's row is its run and its section (threadOf's section, a resume's time), the first section having none.
@@ -266,7 +267,9 @@
     // The line whose answer is owed, which the waiting count starts at.
     const end = failed ?? lines.findLast((f) => f.waiting);
     const first = lines[0];
-    const state = failed ? 'failed' : ended ? 'finished' : first.running ? first.brief ?? 'running' : end ? 'waiting' : lines.some((f) => f.stopped) ? 'stopped' : 'finished';
+    const { step } = first;
+    const going = step && step.state !== 'working' ? step.state : 'running';
+    const state = failed ? 'failed' : ended ? 'finished' : first.running ? first.brief ?? going : end ? 'waiting' : lines.some((f) => f.stopped) ? 'stopped' : first.merged ? 'merged' : 'finished';
     const newest = lines.at(-1);
     // Its subagents' tally, summed over the records whose lines fold into it (a lander's beside its build's), since when
     // the first still running started, else null.
@@ -274,9 +277,9 @@
       .reduce((sum, s) => ({ count: (sum?.count || 0) + s.count, running: (sum?.running || 0) + s.running, failed: (sum?.failed || 0) + s.failed,
         since: [sum?.since, s.since].filter(Boolean).sort()[0] }), null);
     const section = first.section ?? null;
-    return { run: first.run, section, why: section && first.resume.why, agent, title, ran: lines.find((f) => f.ran)?.ran, planner: Boolean(first.planner), reviewer: Boolean(first.reviewer), stops: !failed && !ended && !first.brief && first.stops, skill: first.skill, lines, state, end, subagents,
+    return { run: first.run, section, why: section && first.resume.why, agent, title, ran: lines.find((f) => f.ran)?.ran, planner: Boolean(first.planner), reviewer: Boolean(first.reviewer), stops: !failed && !ended && !first.brief && first.stops, skill: first.skill, lines, state, step, end, subagents,
       briefedAt: first.briefedAt ?? null, held: state === 'briefed' && first.held, error: failed?.why,
-      fault: Boolean(failed || newest.fault), tone: newest.tone && newest.tone !== 'grey' ? newest.tone : null };
+      fault: Boolean(failed || (newest.fault && state !== 'paused')), tone: newest.tone && newest.tone !== 'grey' && !['paused', 'merged'].includes(state) ? newest.tone : null };
   }
   // A thread's runs, each section of one its own, oldest first. A run of several sections gives each its part of the
   // run's one notes file, notes {from, to}: lines from where it resumed (its resume's notesFrom, 0 for the first) to
@@ -300,7 +303,7 @@
   // Who sent each thing a run is told, by its from (run-notes.mjs).
   const TOLD_BY = {
     brief: 'Brief', pause: 'The board: its pause cleared', ask: 'Its question to the orchestrator', orchestrator: 'The orchestrator', owner: 'The owner',
-    notes: "The orchestrator added to the task's notes", land: 'The board: its land failed', check: 'The board: its check failed',
+    notes: "The orchestrator added to the task's notes", land: "The board: it couldn't merge", check: 'The board: its quick check failed',
   };
   // An entry's heading: who sent it and when, and whether its agent has yet to read it. The brief that opens the notes is
   // headed Brief alone.
@@ -350,15 +353,16 @@
   // reads "subagent failed" in red, and one still running after the run ended reads working in orange, over a planner's
   // blue too.
   // A resumed row reads "<agent> · resumed · <why> · …", and its notes link names its section. A skill's reads "Skill
-  // <state> · /name". One the board can stop takes the owner's stop while it runs (resumed-rows.mjs stopsOf,
-  // app-threads.js [data-agent-stop]).
+  // <state> · /name". One the board can stop takes the owner's stop (resumed-rows.mjs stopsOf, app-threads.js).
   const stopRun = ({ id, what, name }) => ` · <button type="button" class="link-text run-stop" data-agent-stop="${esc(id)}" data-what="${what}"${name ? ` data-name="${esc(name)}"` : ''}>stop</button>`;
   function runRow(m, links) {
     const run = m.folded;
     const kids = run.subagents;
-    const kidsRun = Boolean(kids?.running) && run.state !== 'running';
+    const stepped = ['verifying', 'paused'].includes(run.state);
+    const kidsRun = Boolean(kids?.running) && run.state !== 'running' && !stepped;
     const says = (state, since) => { const words = run.skill ? `Skill ${state} · /${run.skill}` : state; return since ? counted('run-count', words, since, '') : esc(words); };
     const word = kids?.failed && run.state !== 'failed' ? says('subagent failed') : kidsRun ? says('working', kids.since)
+      : stepped && !run.skill ? countedText('run-count', run.step.words, run.step.since, links, '')
       : run.state === 'running' ? says('working', run.lines[0].ts) : run.state === 'waiting' ? says('waiting', run.end.ts)
         : says(run.error ? `couldn't start: ${run.error}` : run.held ? `briefed · starts ${run.held.until ? `at ${time(run.held.until)}` : 'when the pause ends'}` : run.state);
     const fault = run.fault || Boolean(kids?.failed);
@@ -367,9 +371,9 @@
     const notes = run.state === 'briefing' ? '' : ` · <a class="run-notes" href="notes.html?run=${esc(encodeURIComponent(run.run))}${run.section ? `&amp;section=${esc(encodeURIComponent(run.section))}` : ''}">notes</a>`;
     const count = kids ? `${kids.count} ${kids.count === 1 ? 'subagent' : 'subagents'} · ` : '';
     // An ended run is named by its role, its model and level after its state (agent-names.mjs ranAt).
-    const ran = !['briefing', 'briefed', 'running'].includes(run.state) && run.ran;
+    const ran = !GOING.includes(run.state) && run.ran;
     const words = `${run.skill ? '' : `${agentWords(ran ? { ...run, agent: run.title } : run, links)} · `}${count}<span class="run-state">${word}</span>${ran ? ` · ${esc(ran)}` : ''}`;
-    return statusLine(classes, `${mark(['briefing', 'running'].includes(run.state) || kidsRun ? WORKING_DOT : AGENT_DOT)}${words}${notes}${run.stops ? stopRun(run.stops) : ''}`, run.lines.at(-1).ts);
+    return statusLine(classes, `${mark(['briefing', 'running', 'verifying'].includes(run.state) || kidsRun ? WORKING_DOT : AGENT_DOT)}${words}${notes}${run.stops ? stopRun(run.stops) : ''}`, run.lines.at(-1).ts);
   }
   const agentWords = (run, links) => `${linkText(run.agent, links)}${run.section ? ` · resumed · ${linkText(run.why, links)}` : ''}`;
   // Where a resumed section of a run began: quiet, and the same for good.
@@ -387,7 +391,7 @@
     for (const run of runsOf(all)) {
       const first = run.lines[0];
       if (run.section) starts.set(first, run);
-      if (['briefing', 'briefed', 'running'].includes(run.state)) live.push({ ...first, folded: run });
+      if (GOING.includes(run.state)) live.push({ ...first, folded: run });
       else ends.set(run.lines.at(-1), run);
     }
     const lines = all.flatMap((m) => (!folds(m) ? [m] : ends.has(m) ? [{ ...m, folded: ends.get(m) }] : starts.has(m) ? [{ ...m, began: starts.get(m) }] : []));

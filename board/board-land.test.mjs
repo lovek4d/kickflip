@@ -42,7 +42,7 @@ test('a land whose suite fails prints each failure and the full output it saved,
   commit(worktree(), 'crash.test.mjs', "throw new Error('fixture module crash');\n");
   const failing = await land();
   assert.equal(failing.code, 1);
-  assert.match(failing.err, /tests failed in .* \(4 failing\); nothing landed/);
+  assert.match(failing.err, /tests failed in .* \(4 failing\); nothing merged/);
   assert.match(failing.err, /fixture suite > bad fixture/);
   assert.match(failing.err, /other failing fixture/);
   assert.match(failing.err, /other fixture error/);

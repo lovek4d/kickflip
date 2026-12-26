@@ -72,7 +72,7 @@ test('a board server whose code changed on disk waits while a land is landing, i
   write(path.join(pkg, 'board', 'dep.mjs'), `export const v = 2;\nawait fetch('http://127.0.0.1:' + process.env.SIGNALS + '/release');\n`);
   await hub.reconcile();
   await hub.reconcile();
-  assert.deepEqual(hub.lines.filter((l) => l.includes('older code')), ['shop runs older code than its files; its restart waits, since a land is landing'], 'the hub sees the stale server, waits on the land and says so once');
+  assert.deepEqual(hub.lines.filter((l) => l.includes('older code')), ['shop runs older code than its files; its restart waits, since a task is merging'], 'the hub sees the stale server, waits on the land and says so once');
   assert.equal(await pid(), first, 'a land mid-flight keeps the old server');
   assert.equal('newServer' in (await (await fetch(`${hub.base}/_hub/sidebar.json`)).json()).sites.find((s) => s.route === 'shop'), false, 'the sidebar offers no Restart meanwhile');
   assert.equal((await fetch(`${hub.base}/_hub/restart-server`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"route":"shop"}' })).status, 404, 'there is no manual restart route');
@@ -108,7 +108,7 @@ test('a board server whose code changed on disk waits while a land is landing, i
   await hub.reconcile();
   clock.ms += 24 * 60 * 60_000;
   await hub.reconcile();
-  assert.equal(hub.lines.filter((l) => l === 'shop runs older code than its files; its restart waits, since a land is landing').length, 2);
+  assert.equal(hub.lines.filter((l) => l === 'shop runs older code than its files; its restart waits, since a task is merging').length, 2);
   assert.equal(await pid(), second, 'a day on, the land still running keeps the old server');
   assert.equal(hub.lines.filter((l) => l.includes('restarting it')).length, 1);
 });

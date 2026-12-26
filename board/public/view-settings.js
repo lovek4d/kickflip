@@ -50,12 +50,12 @@
   <form id="ticketsForm" class="tk-section"><div id="boardTickets">Loading…</div></form>
   <p class="muted small" id="ticketsStatus" role="status"></p>
   <div id="landingSection" hidden>
-  <h2>Landing</h2>
+  <h2>Merging</h2>
   <p class="muted small" id="landingSub"></p>
-  <div class="tk-seg landing-seg" id="landing" role="group" aria-label="Landing">
+  <div class="tk-seg landing-seg" id="landing" role="group" aria-label="Merging">
     <button type="button" data-landing="draft" aria-pressed="false" disabled><span>Draft PR</span><span class="small sub">Opens a draft; you mark it ready.</span></button>
     <button type="button" data-landing="ready" aria-pressed="false" disabled><span>Ready PR</span><span class="small sub">Opens ready for review once CI passes.</span></button>
-    <button type="button" data-landing="merge" aria-pressed="false" disabled><span>Merge</span><span class="small sub">No PR; lands on the base branch.</span></button>
+    <button type="button" data-landing="merge" aria-pressed="false" disabled><span>Merge</span><span class="small sub">No PR; merges into the base branch.</span></button>
   </div>
   <p class="muted small" id="landingStatus" role="status"></p>
   </div>
@@ -301,12 +301,11 @@
     const repoURL = `/_hub/board-repo/${encodeURIComponent(B.route)}`;
     let repo = {}, closeRepo = () => {};
     let tickets, savedTickets, savingTickets = null, ticketsTouched = false;
-    // Landing shows on every board on a Git repo; off GitHub only Merge can be picked. Reviewers show only
-    // while cards open PRs (docs/adr/2026-12-25-0602-landing-shows-on-every-board-on-a-git-repo.md).
+    // Merging shows on every board on a Git repo; off GitHub only Merge can be picked. Reviewers need PRs (docs/adr/2026-12-25-0602-landing-shows-on-every-board-on-a-git-repo.md).
     const LANDING = {
       draft: { set: { prs: true, skip_draft: false }, sub: 'Each task opens a draft PR and waits for you to mark it ready for review.', saved: 'Saved. Each task opens a draft PR.' },
       ready: { set: { prs: true, skip_draft: true }, sub: 'Each task opens a PR ready for review, without waiting for you.', saved: 'Saved. Each task opens a PR ready for review.' },
-      merge: { set: { prs: false }, sub: 'No PR opens: each task lands on the base branch and the base branch is pushed.', saved: 'Saved. Each task lands on the base branch with no PR.' },
+      merge: { set: { prs: false }, sub: 'No PR opens: each task merges into the base branch and the base branch is pushed.', saved: 'Saved. Each task merges into the base branch with no PR.' },
     };
     let landing = 'draft', landingRead = false;
     const landingButtons = () => Object.keys(LANDING).map((value) => $(`[data-landing="${value}"]`));
@@ -316,7 +315,7 @@
       $('#landingSection').hidden = !repo.facts?.git;
       $('#reviewersSection').hidden = !opensPRs();
       $('#landingSub').textContent = repo.github ? LANDING[landing].sub
-        : `No PR opens: each task ${repo.remote ? 'pushes its branch for you to merge' : 'lands on the base branch'}. Draft PR and Ready PR need the repo on GitHub.`;
+        : `No PR opens: each task ${repo.remote ? 'pushes its branch for you to merge' : 'merges into the base branch'}. Draft PR and Ready PR need the repo on GitHub.`;
       for (const value of Object.keys(LANDING)) {
         const button = $(`[data-landing="${value}"]`);
         button.setAttribute('aria-pressed', String(value === landing));
@@ -324,7 +323,7 @@
       }
     };
     const showRepo = () => {
-      $('#boardRepoValue').textContent = repo.github || repo.remote ? `${repo.github || repo.remote} · ${repo.branch || 'Branch not recorded'}` : `Local only, lands don’t push · ${repo.branch || 'main'}`;
+      $('#boardRepoValue').textContent = repo.github || repo.remote ? `${repo.github || repo.remote} · ${repo.branch || 'Branch not recorded'}` : `Local only, merges don’t push · ${repo.branch || 'main'}`;
       $('#repoFacts').innerHTML = BoardUI.repoFacts(repo.facts);
       syncPRs();
     };
@@ -512,7 +511,7 @@
       const on = want === 'default' ? auto.defaults[key] : valueOf(row, want);
       const status = $(`#${key}Status`);
       const ask = opensPRs() ? 'Turn on Auto merge? Claude merges each approved PR on this board once CI is green and it merges cleanly, without asking you.'
-        : 'Turn on Auto merge? Each verified task lands on the base branch without asking you.';
+        : 'Turn on Auto merge? Each verified task merges into the base branch without asking you.';
       if (key === 'auto_merge' && on && !auto.settings.auto_merge && !(await BoardDialogs.confirm(ask))) return;
       if (!B.alive()) return;
       const change = { [key]: want === 'default' ? null : on };

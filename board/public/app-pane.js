@@ -25,8 +25,8 @@ BoardView.part((B) => {
   // are (docs/adr/2026-12-21-0522-one-action-needed-count-and-a-lanes-mark-is-its-lanes-colour.md); a tap opens the
   // lane and scrolls the board to it. In Progress: that lane's cards, red first, then orange, then grey, each colour
   // by when its build started, so a row holds its place while it builds; each reads its phase, its block or its fault.
-  // Every one is listed, and the whole pane scrolls. Done: the last LANDED_SHOWN cards that reached Done today on this device's clock, newest first: landed (green),
-  // merged (purple) or closed without landing (grey), a Show more row opening that many more in place and
+  // Every one is listed, and the whole pane scrolls. Done: the last LANDED_SHOWN cards that reached Done today on this device's clock, newest first: merged, with or
+  // without a PR (purple), or closed without merging (grey), a Show more row opening that many more in place and
   // Show less folding back once open (landedShown, kept until a reload), a Done card's sortAt being when it closed (domain.mjs
   // buildBoard) and its commit what it landed. An In Progress or done row selects its card. In Progress
   // and Done show the whole board, whatever the filter hides: they are its activity. Each block with nothing to
@@ -41,7 +41,7 @@ BoardView.part((B) => {
   function faultOf(it) {
     if (it.stalled) return 'Stalled';
     if (it.rebaseFailed) return 'Rebase failed';
-    if (it.landLine?.tone === 'danger') return it.land?.check ? 'Check failed' : 'Land failed';
+    if (it.landLine?.tone === 'danger') return it.land?.check ? 'Quick check failed' : 'Not merged';
     if (it.refusal) return 'Refused';
     if (it.builder?.loggedOut) return 'Logged out';
     return null;
@@ -56,12 +56,14 @@ BoardView.part((B) => {
     if (fault) return { kind: 'blocked', tone: 'danger', word: fault };
     if (it.blocked) return { kind: 'blocked', tone: blockedTone(it), word: it.blockedBy?.length ? `Blocked by ${it.blockedBy.map((b) => b.ref).join(', ')}` : 'Blocked' };
     if (builder?.pause?.paused) return { kind: 'paused', tone: 'quiet', word: 'Paused' };
-    if (it.landLine && !it.land?.check) return { kind: 'landing', tone: 'notice', word: 'Landing' };
-    if (it.waitsOn === 'checking' || (!builder && globalThis.BoardUI.shownWait(it))) return { kind: 'building', tone: 'notice', word: 'Checking' };
-    // A landing build's word says what its land does (domain.mjs builderOf landingOf): red once it failed.
+    if (it.landLine?.tone === 'quiet') return { kind: 'paused', tone: 'quiet', word: 'Paused' };
+    if (it.land?.state === 'fixing' && it.landLine) return { kind: 'working', tone: 'notice', word: 'Working' };
+    if (it.waitsOn === 'checking') return { kind: 'verifying', tone: 'notice', word: 'Verifying' };
+    if (!builder && globalThis.BoardUI.shownWait(it)) return { kind: 'working', tone: 'notice', word: it.working ? 'Thinking' : 'Waiting' };
+    // A running land's word (domain.mjs builderOf landingOf): red once it failed.
     if (builder?.failed) return { kind: 'blocked', tone: 'danger', word: builder.word };
-    if (builder?.word) return { kind: 'landing', tone: 'notice', word: builder.word };
-    if (builder) return { kind: builder.phase === 'landing' ? 'landing' : 'building', tone: 'notice', word: builder.phase ? capital(builder.phase) : 'Starting' };
+    if (builder?.word) return { kind: 'verifying', tone: 'notice', word: builder.word };
+    if (builder) return { kind: builder.phase === 'verifying' ? 'verifying' : 'working', tone: 'notice', word: builder.phase ? capital(builder.phase) : 'Starting' };
     return { kind: 'paused', tone: 'quiet', word: 'Stopped' };
   }
   const today = (iso) => Boolean(iso) && new Date(iso).toDateString() === new Date().toDateString();
@@ -78,10 +80,10 @@ BoardView.part((B) => {
     if (laneId === 'todo') return tally([[n(box('ready')), 'ready'], [n((it) => it.phase === 'staging' && !it.blocked), 'staged'], [n((it) => it.phase === 'triaging'), 'triaging'], [n((it) => it.phase === 'backlog'), 'backlog'], [n(discussing), 'discussing'], [n(box('blocked')), 'blocked']]);
     if (laneId === 'progress') {
       const kinds = cards.map((it) => buildState(it).kind);
-      return tally(['building', 'landing', 'blocked', 'paused'].map((kind) => [kinds.filter((k) => k === kind).length, kind]));
+      return tally(['working', 'verifying', 'blocked', 'paused'].map((kind) => [kinds.filter((k) => k === kind).length, kind]));
     }
     if (laneId === 'review') return tally([[cards.length, 'to review']]);
-    const done = tally([[n(landedToday), 'landed'], [n(closedToday), 'closed']]);
+    const done = tally([[n(landedToday), 'merged'], [n(closedToday), 'closed']]);
     return done && `${done} today`;
   }
 
@@ -114,7 +116,7 @@ BoardView.part((B) => {
     const buildingRows = building.map(({ it, state: { tone, word } }) => row('b', it, tone, word)).join('');
     const moreRow = (id, words) => `<button type="button" class="glance-row glance-more" id="${id}" data-glance-landed="${id}"><span class="glance-text">${words}</span></button>`;
     const doneRows = landed.map((it) => {
-      const [tone, word] = closedToday(it) ? ['quiet', 'closed'] : merged(it) ? ['merged', 'merged'] : ['success', 'landed'];
+      const [tone, word] = closedToday(it) ? ['quiet', 'closed'] : ['merged', 'merged'];
       return row('l', it, tone, word, ' landed', it.sortAt);
     }).join('')
       + (landedAll.length > landed.length ? moreRow('glance-show-more', `Show more (${landedAll.length - landed.length} more)`) : '')

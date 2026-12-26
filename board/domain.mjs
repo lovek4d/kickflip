@@ -46,6 +46,7 @@ import { checkingSince, closedAt, handedBackAt, landRests, landRound, newestBuil
 import { closedByOwner } from './close-cause.mjs';
 import { openLand, readLand } from './land-state.mjs';
 import { atLastPlace, byTime, isMove, landingOf, waitsOver } from './landing-line.mjs';
+import { reachedPhaseOf, reviewLine, runSteps, stageOf, withSteps } from './run-steps.mjs';
 import { LAND_HOLDS, landWait, shownLand } from './land-step.mjs';
 import { reviewed, mergeOwed, placeMergeWait, stepsOwed, mergeAnywayOf } from './merge-wait.mjs';
 import { fixesDue, redOf } from './ci-fix.mjs';
@@ -333,7 +334,7 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
     now, verified: landRound(agents, land), entry: lander, alive: lander?.alive, limited: lander?.limited, skip: routeRecord(landSkips, key) ?? null, session: landSession,
     held: routeRecord(bumpable && bumpStands ? landHeld.bumped ?? {} : landHeld, providerOf(newestBuild(agents)?.kind) ?? 'claude') ?? null,
     heldAt: thread.filter((m) => m.line === 'held' || m.line === 'held-ended').map((m) => String(m.ts)).sort().at(-1),
-    rests: landRests(it, agents) && !unverifiedOf(it, agents),
+    rests: landRests(it, agents) && !unverifiedOf(it, agents), lines: thread, rerun: runs.some((a) => a.rerun),
   };
   return {
     land: lane === 'done' ? null : land, landLine: null, landFrom,
@@ -662,16 +663,6 @@ export function worktreeOf(records = {}) {
 // (docs/adr/2026-11-03-0128-a-builder-status-line-is-a-phase-and-a-short-detail.md). Before the first line a build's
 // progress is null, which the card reads as starting. While a build runs, its line wins over a running planner's; with
 // only planners running the line is theirs (docs/adr/2026-11-03-1551-planners-and-implementers-are-two-kinds-of-agent.md).
-// The phase the card's latest build reached: its newest phased line since that build started, kept after the build ends,
-// never a planner's (docs/adr/2026-11-03-2024-every-in-progress-card-shows-its-phase-bars.md).
-function reachedPhaseOf(agents, lines = []) {
-  const since = agents.filter(builds).map((a) => String(a.started || '')).filter(Boolean).sort().pop();
-  if (since === undefined) return null;
-  return stepOf(lines.filter((m) => m.kind === 'status' && m.phase && !m.planner && String(m.ts) >= since).sort((a, b) => String(a.ts).localeCompare(String(b.ts))).pop()?.phase) || null;
-}
-// docs/adr/2026-11-14-0600-builders-run-only-their-own-tests-and-the-land-runs-affected-once.md: a line's build step,
-// a line written in the testing step, which a builder's own tests in building replaced, reading building.
-const stepOf = (phase) => (phase === 'testing' ? 'building' : phase);
 
 // The words of a card whose run's log ends on Claude's login error, as its live line and its thread's status line.
 export const LOGGED_OUT_WORDS = 'Claude is logged out: tap Reauth on the hub page';
@@ -707,6 +698,8 @@ function builderOf(agents, stored, lines = [], now, { alive = null, loggedOut = 
   const restarted = planner ? [] : lines.filter((m) => m.line === 'resumed' || m.kind === BUILDER_ASK.answer).map((m) => String(m.ts));
   const silentSince = stop ? stop.at : lastActivity(running, [...restarted, quiet].sort().pop(), reads);
   const land = planner ? null : landingOf(lines, line, stored);
+  // A failed verify is the builder's work again.
+  const stage = stageOf(line ?? {});
   const progress = land ? land.words : line ? withRefs(line.phase || line.planner ? line.text.replace(': ', ' · ') : line.text || null, line.refs) : planner ? plannerWord(kind) : null;
   // Once a build asked to pause has paused it is neither live nor stale, since the board
   // resumes it when its cause clears (docs/adr/2026-11-09-1300-a-card-pause-stops-its-builder-at-its-next-stopping-point.md).
@@ -718,7 +711,7 @@ function builderOf(agents, stored, lines = [], now, { alive = null, loggedOut = 
   const stale = live === false || gone || (!waits && tooQuiet(silentSince, now, reads));
   // The builder line's words (a Said) before its age: a stop's, else stopped (a gone process) and the progress line, or starting.
   const words = loggedOut ? LOGGED_OUT_WORDS : stopped ?? (live === false ? (progress ? saying(progress, (at) => `stopped · ${at}`) : 'stopped') : progress || 'starting');
-  return { progress, words, ...(loggedOut ? { loggedOut } : {}), phase: stepOf(line?.phase) || null, at: land?.at ?? quiet, ...(land ? { word: land.word } : {}), ...(land?.failed ? { failed: true } : {}), kind, planner, silentSince, stale, alive: live, held, stopped, ...(stop?.by && { stoppedBy: stop.by }), ...(gone ? { gone } : {}),
+  return { progress, words, ...(loggedOut ? { loggedOut } : {}), phase: stage === 'verifying' && (land?.failed || stored?.state === 'fixing') ? 'working' : stage, at: land?.at ?? quiet, ...(land ? { word: land.word } : {}), ...(land?.failed ? { failed: true } : {}), kind, planner, silentSince, stale, alive: live, held, stopped, ...(stop?.by && { stoppedBy: stop.by }), ...(gone ? { gone } : {}),
     ...(pause ? { pause: { cause: pause.cause, words: pause.words, paused: Boolean(pause.paused) } } : {}) };
 }
 
@@ -750,7 +743,7 @@ export function pauseWork(items, { now = Date.now(), usageHeld, cap = MAX_IMPLEM
     if (!run || run.stopped) continue;
     const { pause } = run;
     if (!pause) {
-      if (it.builder?.phase !== 'landing' && usageHeld(run.kind ?? 'claude')) out.ask.push(it.key);
+      if (!it.landing && usageHeld(run.kind ?? 'claude')) out.ask.push(it.key);
       continue;
     }
     const still = stillPaused(it, pause, run.kind, { now, usageHeld });
@@ -1130,7 +1123,7 @@ export function buildBoard(snapshot) {
   }
   intakeWaits(items, events, { delivered, messages }, moved, snapshot);
   // docs/adr/2026-12-14-2330-the-orchestrator-works-on-one-topic-and-its-line-releases-it.md: the topic alone reads
-  // thinking…, from when it was taken, or working… from its line with --keep (keptAt). Every other card reads its wait,
+  // thinking…, from when it was taken, or from its line with --keep (keptAt). Every other card reads its wait,
   // or nothing, and a New task's ask picked up reads thinking only on it.
   for (const it of items) {
     const topic = topicFor(it.key);
@@ -1139,7 +1132,10 @@ export function buildBoard(snapshot) {
     const keptAt = held?.kept_at;
     Object.assign(it, { working: Boolean(held), workingSince: keptAt || held?.since || null, ...(keptAt && { keptAt }) });
     if (it.ask?.state === 'working' && !held) it.ask = ASK_WAITS(it.ask);
-    if (it.kind === 'work') threadViews[it.key] = markKept(markWaitStarts(onTopic(threadViews[it.key], topic), it.waits, topic), keptAt);
+    if (it.kind !== 'work') continue;
+    const steps = runSteps(it);
+    it.verifying = reviewLine(it, steps);
+    threadViews[it.key] = withSteps(markKept(markWaitStarts(onTopic(threadViews[it.key], topic), it.waits, topic), keptAt), steps);
   }
   // Items arrive in the order the page shows them (public/ui-order.js).
   items.sort(laneOrder);
@@ -1497,7 +1493,7 @@ function phaseOf(it) {
     if (it.undrawn) return 'prototyping';
     return (it.storedLane ?? 'todo') === 'todo' && PHASES.todo.includes(it.storedPhase) ? it.storedPhase : it.todoPhase;
   }
-  if (it.lane === 'progress') return it.waitsOn === 'checking' ? (it.landLine && !it.land.check ? 'landing' : 'checking') : (it.builder && !it.builder.planner && it.builder.kind !== BUILDER_KIND.install && it.builder.phase) || it.reachedPhase || 'reading';
+  if (it.lane === 'progress') return it.waitsOn === 'checking' ? 'verifying' : (it.builder && !it.builder.planner && it.builder.kind !== BUILDER_KIND.install && it.builder.phase) || it.reachedPhase || 'reading';
   if (it.lane === 'review') return it.waitsOn === 'owner' && it.pushed ? 'merge' : REVIEW_PHASE[it.waitsOn] ?? null;
   if (it.storedLane === 'done' && PHASES.done.includes(it.storedPhase)) return it.storedPhase;
   return it.prs.some((p) => p.status === PR_STATE.merged) ? 'merged' : 'closed';

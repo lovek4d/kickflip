@@ -49,7 +49,7 @@ test('a land with no summary wakes the orchestrator once, and its summary is the
   assert.deepEqual([woken(), pushes()], [['t/WB'], []], 'once, and its reminder waits for the bell too');
   await runCommand('item summary', ['t/WB'], { text: ['Nothing to do. The bell rings once now.'] }, { site });
   await heard();
-  assert.deepEqual(pushes(), [['bell', 'WB landed', 'Nothing to do. The bell rings once now.']]);
+  assert.deepEqual(pushes(), [['bell', 'WB merged', 'Nothing to do. The bell rings once now.']]);
   assert.deepEqual(waits(), []);
   const { bell, bell_summary: summary, remind_when: when } = stored('WB');
   assert.deepEqual([bell, summary, when], [undefined, undefined, undefined], 'Done ends the bell, its summary and the reminder');
@@ -73,5 +73,5 @@ test('a start of the orchestrator that never came back sends the plain words the
   assert.deepEqual(pushes(), []);
   write(web('resume-state.json'), { site: { down_since: '2026-12-23T08:00:00.000Z', lost_at: '2026-12-23T08:05:00.000Z' } });
   await heard();
-  assert.deepEqual([pushes(), waits()], [[['bell', 'WD landed', 'Ring the bell']], []]);
+  assert.deepEqual([pushes(), waits()], [[['bell', 'WD merged', 'Ring the bell']], []]);
 });

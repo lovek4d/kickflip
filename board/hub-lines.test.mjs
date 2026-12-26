@@ -180,10 +180,10 @@ test('a run that died reads "ended after", how long it ran, and a launch that ne
 test('a resumed build says who sent it back, or what its land or check hit, from the stored fields', () => {
   const resumed = (inputs) => hubText('builder-rerun', { text: 'Its land failed: the words', ...inputs });
   assert.equal(resumed({ from: 'orchestrator', text: 'Make it a button' }), 'Resumed: sent back by the orchestrator');
-  assert.equal(resumed({ from: 'land', hit: { base: 'main', files: ['board/runs.mjs'] } }), 'Resumed: its land conflicts with main in runs.mjs');
-  assert.equal(resumed({ from: 'land', hit: { base: 'main', files: ['board/runs.mjs', 'hub/hub.mjs'] } }), 'Resumed: its land conflicts with main in runs.mjs, hub.mjs');
+  assert.equal(resumed({ from: 'land', hit: { base: 'main', files: ['board/runs.mjs'] } }), 'Resumed: its merge conflicts with main in runs.mjs');
+  assert.equal(resumed({ from: 'land', hit: { base: 'main', files: ['board/runs.mjs', 'hub/hub.mjs'] } }), 'Resumed: its merge conflicts with main in runs.mjs, hub.mjs');
   assert.equal(resumed({ from: 'check', hit: { tests: ['a holds'] } }), 'Resumed: its check failed on 1 test: a holds');
-  assert.equal(resumed({ from: 'land', hit: { tests: ['a holds', 'b holds'] } }), 'Resumed: its land failed on 2 tests: a holds; b holds');
+  assert.equal(resumed({ from: 'land', hit: { tests: ['a holds', 'b holds'] } }), 'Resumed: its merge failed on 2 tests: a holds; b holds');
   assert.equal(resumed({ from: 'check', hit: { error: 'exit 1' } }), 'Resumed: its check failed: exit 1');
   assert.equal(resumed({ from: 'land' }), 'Resumed: Its land failed: the words', 'a refusal that keeps none says its words');
 });
@@ -201,10 +201,10 @@ test('words passed to a builder show their summary whole, short or long, over th
 test('a land that left the owner’s folder behind says why, plainly that the hub runs older code when it runs from there, and its detail names every file whatever their number', () => {
   const files = Array.from({ length: 300 }, (_, i) => `board/a-file-${i}.mjs`);
   const at = { base: 'main', folder: '/dev/kickflip', onto: 'kickflip/base/hub', files: ['a.txt'], split: false, why: 'git said so', hub: false };
-  assert.equal(hubText('folder-behind', at), 'Landed, but your folder is behind main: your edits are in the way in a.txt');
-  assert.equal(hubText('folder-behind', { ...at, hub: true }), 'Landed, but the hub runs older code than main: your edits are in the way in a.txt');
-  assert.equal(hubText('folder-behind', { ...at, files: [], split: true }), 'Landed, but your folder is behind main: its main has commits of its own');
-  assert.equal(hubText('folder-behind', { ...at, files: [] }), 'Landed, but your folder is behind main: git said so');
+  assert.equal(hubText('folder-behind', at), 'Merged, but your folder is behind main: your edits are in the way in a.txt');
+  assert.equal(hubText('folder-behind', { ...at, hub: true }), 'Merged, but the hub runs older code than main: your edits are in the way in a.txt');
+  assert.equal(hubText('folder-behind', { ...at, files: [], split: true }), 'Merged, but your folder is behind main: its main has commits of its own');
+  assert.equal(hubText('folder-behind', { ...at, files: [] }), 'Merged, but your folder is behind main: git said so');
   const detail = detailOf('folder-behind', { ...at, files, hub: true });
   assert.match(detail, /^\/dev\/kickflip is behind main\. The hub runs from this folder, so it runs older code than main until the folder catches up\.\n/);
   assert.ok(files.every((file) => detail.includes(file)));

@@ -106,7 +106,7 @@ function tagOffer(repo, release, shown) {
   const quote = (word) => `'${word.replaceAll("'", `'\\''`)}'`;
   const verb = (v) => `${quote(shown)} ${v} ${release.version} ${release.commit}`;
   return {
-    text: `${release.version} landed but isn't tagged: Run release script is off, so the land stopped short of the tag. Run this to tag it and push the tag, which sends ${release.version} out to npm.`,
+    text: `${release.version} merged but isn't tagged: Run release script is off, so the merge stopped short of the tag. Run this to tag it and push the tag, which sends ${release.version} out to npm.`,
     body: `cd ${quote(repo)} && git fetch -q origin && ${verb('check')} && ${verb('ship')}\n`,
   };
 }

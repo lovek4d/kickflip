@@ -140,7 +140,7 @@ test("a stop on a lander's session before it checks in ends its process, and its
   await stopBuild(orch(), KEY, { grace: Infinity });
   await landing;
   const { state, reason } = itemOf('A1').land;
-  assert.deepEqual([alive(pid()), state, reason], [false, 'failed', 'its land was stopped']);
+  assert.deepEqual([alive(pid()), state, reason], [false, 'failed', 'its merge was stopped']);
   assert.equal((await landByBuilder(orch(), { key: KEY }, { launch: never })).runEnded, true, 'a launch that comes after the stop is not made');
 });
 

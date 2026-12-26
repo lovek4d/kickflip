@@ -26,10 +26,10 @@ test("a build's failed check, and its builder's fix, read as the check's and not
   const { check } = FIELDS.checking;
   const words = (state) => { const land = { ...held(state).land, check }; return [LAND_STATES[state].card(land), LAND_STATES[state].next(land, ways)]; };
   const [failed, next] = words('failed');
-  assert.equal(failed, 'Check failed: tests failed');
+  assert.equal(failed, 'Quick check failed: tests failed');
   assert.match(next, /^Its check failed: tests failed\. .*board\.mjs lander w\/A1 to check it again/);
   const [fixing, fix] = words('fixing');
-  assert.equal(fixing, 'Builder fixing what its check found');
+  assert.equal(fixing, 'Builder fixing what its quick check found');
   assert.match(fix, /^Its builder fixes what its check hit: tests failed\. .*board\.mjs lander w\/A1 checks the build as it is$/);
 });
 
@@ -63,21 +63,21 @@ test('a land keeps each test run as a try with why it ran, and its card says so 
     assert.equal(ended >= at, Boolean(rest.result), 'a try with a result has its end');
     return rest;
   };
-  assert.equal(words(), 'Landing');
+  assert.equal(words(), 'Verifying · full tests');
   startTry(item, null);
-  assert.deepEqual([newest(), words()], [{ why: 'first' }, 'Landing']);
+  assert.deepEqual([newest(), words()], [{ why: 'first' }, 'Verifying · full tests']);
   endTry(item, 'passed');
   startTry(item, 'main');
-  assert.deepEqual([newest(), words()], [{ why: 'base-moved', base: 'main' }, 'Landing: testing (try 2), main moved']);
+  assert.deepEqual([newest(), words()], [{ why: 'base-moved', base: 'main' }, 'Verifying · full tests (try 2), main moved']);
   endTry(item, 'failed');
-  assert.deepEqual([newest(), words()], [{ why: 'base-moved', base: 'main', result: 'failed' }, 'Landing']);
+  assert.deepEqual([newest(), words()], [{ why: 'base-moved', base: 'main', result: 'failed' }, 'Verifying · full tests']);
   startTry(item, 'main');
-  assert.deepEqual([newest(), words()], [{ why: 'tests-failed' }, 'Landing: testing (try 3), after failing tests'], 'the failure is why, whatever the base did since');
+  assert.deepEqual([newest(), words()], [{ why: 'tests-failed' }, 'Verifying · full tests (try 3), after failing tests'], 'the failure is why, whatever the base did since');
   startTry(item, null);
-  assert.deepEqual([newest(), words()], [{ why: 'stopped' }, 'Landing: testing (try 4), after a stopped run'], 'a try with no result never ended');
+  assert.deepEqual([newest(), words()], [{ why: 'stopped' }, 'Verifying · full tests (try 4), after a stopped run'], 'a try with no result never ended');
   endTry(item, 'passed');
   startTry(item, null);
-  assert.deepEqual([newest(), words()], [{ why: 'build-changed' }, 'Landing: testing (try 5), the build changed']);
+  assert.deepEqual([newest(), words()], [{ why: 'build-changed' }, 'Verifying · full tests (try 5), the build changed']);
   assert.deepEqual([item.land.state, item.land.since], ['landing', held('landing').land.since], 'a try moves no land');
 });
 

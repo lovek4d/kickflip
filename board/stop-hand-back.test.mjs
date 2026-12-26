@@ -66,8 +66,8 @@ test("agent stop on a rebase run whose builder done is testing stops that too, s
   const b = await handingBackRebase(t);
   const r = await board('agent', 'stop', 'w/A1');
   assert.equal(r.code, 0, r.err);
-  // A hand-back that is testing reads as landing, so the stop's words name a land.
-  const words = 'land stopped by orchestrator, with its tests and push; a push already sent stays sent';
+  // A hand-back that is testing reads as landing, so the stop's words name a merge.
+  const words = 'merge stopped by orchestrator, with its tests and push; a push already sent stays sent';
   assert.ok(r.out.startsWith(`A1: ${words}\n`), r.out);
   assert.match(r.out, new RegExp(`stopped ${b.done.pid} `));
   assert.equal(threadOf().at(-1).text, words);

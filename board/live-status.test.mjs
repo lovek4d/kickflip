@@ -32,7 +32,7 @@ const cardLine = (facts) => {
   const it = { ...card, ...facts };
   return /<div class="line3[^]*?<\/div>/.exec(ui.workLines({ footer: footerOf(it), ...it }))[0];
 };
-const builder = { kind: 'claude', words: 'Building · the header', at: SINCE, phase: 'building' };
+const builder = { kind: 'claude', words: 'Working · the header', at: SINCE, phase: 'working' };
 const wait = { kind: 'reply', since: SINCE };
 const threadLine = (line) => ui.threadMessages([{ ts: SINCE, who: 'love', text: 'Hello', files: [], ...line }]);
 const siteRow = (status) => /<span class="sb-status">[^]*?<\/a>/.exec(ui.sidebar({ sites: [{ route: 'a', title: 'A', board: true, icon: '', sub: { status, stale: false, chips: null } }] }, { now: NOW }))[0];
@@ -40,16 +40,17 @@ const siteRow = (status) => /<span class="sb-status">[^]*?<\/a>/.exec(ui.sidebar
 // Each kind of live line with the words it ends on, whatever is drawn after it.
 /** @type {Record<string, [() => string, string]>} */
 const LINES = {
-  'a builder': [() => cardLine({ builder }), 'Building · the header'],
+  'a builder': [() => cardLine({ builder }), 'Working · the header'],
+  "a build at the orchestrator's check": [() => cardLine({ waits: [wait], waitsOn: 'checking', verifying: { words: 'Verifying · its check', since: SINCE } }), 'Verifying · its check'],
   'a planner': [() => cardLine({ lane: 'todo', builder: { ...builder, planner: true, words: 'Reading the code' } }), 'Reading the code'],
   'a brief being written': [() => cardLine({ lane: 'todo', planning: 'preheating', planningSince: SINCE }), 'preheating'],
-  'a lander': [() => cardLine({ landLine: { tone: 'live', words: 'Landing', since: SINCE } }), 'Landing'],
+  'a lander': [() => cardLine({ landLine: { tone: 'live', words: 'Verifying · full tests', since: SINCE } }), 'Verifying · full tests'],
   'a held land': [() => cardLine({ landLine: { tone: 'quiet', words: 'Landing held: host busy', since: SINCE } }), 'Landing held: host busy'],
   'a failed land': [() => cardLine({ landLine: { tone: 'danger', words: 'Lander failed', since: SINCE } }), 'Lander failed'],
   'a busy host hold': [() => cardLine({ busyHold: { words: 'Held: host busy', since: SINCE } }), 'Held: host busy'],
   'the orchestrator thinking': [() => cardLine({ waits: [wait], working: true, workingSince: SINCE }), 'thinking…'],
-  'the orchestrator at work after its line': [() => cardLine({ working: true, workingSince: SINCE, keptAt: SINCE }), 'working…'],
-  "the orchestrator's line it goes on from": [() => threadLine({ who: 'claude', keptAt: SINCE }), 'working…'],
+  'the orchestrator at work after its line': [() => cardLine({ working: true, workingSince: SINCE, keptAt: SINCE }), 'thinking…'],
+  "the orchestrator's line it goes on from": [() => threadLine({ who: 'claude', keptAt: SINCE }), 'thinking…'],
   'a wait on the orchestrator': [() => cardLine({ waits: [wait] }), 'waiting for orchestrator'],
   'a refused build': [() => cardLine({ refusal: 'Could not start', refusedAt: SINCE }), 'Could not start'],
   'a reader': [() => cardLine({ lane: 'review', readers: [{ since: SINCE }] }), 'Reader · reading'],

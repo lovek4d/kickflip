@@ -144,7 +144,7 @@ export function buildCheck(site, key, { at }) {
 // for when the board can't resume its builder with it, kept on the land for the lander session the pass starts
 // (landable.mjs).
 /** @param {string} site @param {string} key @param {string} [reason] @param {{file?: string, record?: any, refused?: string}} [as] */
-export async function settleLand(site, key, reason = 'its land stopped before it finished', { file, record, refused } = {}) {
+export async function settleLand(site, key, reason = 'its merge stopped before it finished', { file, record, refused } = {}) {
   const running = runningLand(await cardName(site, key));
   if (running && running.pid !== process.pid) return;
   const { source, item: stored } = await loadToChange(site, key);
@@ -162,7 +162,7 @@ export async function settleLand(site, key, reason = 'its land stopped before it
     else if (to === 'failed') moveLand(item, to, landStopped(build.stopped.by, 'its run was stopped'));
     else if (to === 'fixing') moveLand(item, to, { from: build.rerun?.from ?? 'land', reason, ...(build.rerun?.from === 'check' ? check : {}) });
     else if (to === 'checking') moveLand(item, to, check);
-    else if (to === 'unpushed') moveLand(item, to, { base: unpushed.base, error: unpushed.error ?? 'its land stopped before the push' });
+    else if (to === 'unpushed') moveLand(item, to, { base: unpushed.base, error: unpushed.error ?? 'its merge stopped before the push' });
     else if (to) moveLand(item, to);
     else if (!build) dropLand(item);
   });

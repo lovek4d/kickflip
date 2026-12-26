@@ -1900,36 +1900,36 @@ test("every pulse beats on one clock: a pulse animation starting anywhere on the
 });
 
 // docs/adr/2026-11-03-2024-every-in-progress-card-shows-its-phase-bars.md
-test('every In Progress card shows its four phase bars: empty before a phase, filled to the phase reached, all filled in review or reopened, dimmed while it waits on something other than a builder', () => {
+test('every In Progress card shows its three phase bars: empty before a phase, filled to the phase reached, all filled in review or reopened, dimmed while it waits on something other than a builder', () => {
   const laneSince = '2020-01-01T10:00:00.000Z';
   const card = { ...workCard, lane: 'progress', laneSince, builder: null, next: null };
-  const building = { progress: 'Building · the limiter', words: 'Building · the limiter', phase: 'building', at: null };
+  const working = { progress: 'Working · the limiter', words: 'Working · the limiter', phase: 'working', at: null };
   const questions = { questions: { open: 2, first: 'q1' }, action: { kind: 'questions', url: 'questions.html#q1', label: 'Answer 2 questions' } };
   const strip = (it) => {
-    const m = workLines(it).match(/<span class="phase-bars( dim)?" role="img" aria-label="([^"]*)" title="\2">((?:<i class="\w*"><\/i>){4})<\/span>/);
+    const m = workLines(it).match(/<span class="phase-bars( dim)?" role="img" aria-label="([^"]*)" title="\2">((?:<i class="\w*"><\/i>){3})<\/span>/);
     return m && { dim: Boolean(m[1]), label: m[2], bars: [...m[3].matchAll(/class="(\w*)"/g)].map((b) => b[1] || '-').join(' ') };
   };
   const cases = [
-    [{ builder: { progress: null, words: 'starting', phase: null, at: null } }, { dim: false, label: 'Starting, no step yet', bars: '- - - -' }],
-    [{ builder: { ...building, phase: 'reading' } }, { dim: false, label: 'Reading, step 1 of 4', bars: 'now - - -' }],
-    [{ builder: building }, { dim: false, label: 'Building, step 2 of 4', bars: 'done now - -' }],
-    [{ builder: { ...building, phase: 'landing' } }, { dim: false, label: 'Landing, step 4 of 4', bars: 'done done done now' }],
-    [{ builder: { ...building, stale: true } }, { dim: false, label: 'Building, step 2 of 4', bars: 'done now - -' }],
-    [{ waitsOn: 'checking' }, { dim: false, label: 'Orchestrator review, step 3 of 4', bars: 'done done now -' }],
-    [{ builder: building, ...questions }, { dim: true, label: 'Building, step 2 of 4, waiting on your answers', bars: 'done done - -' }],
-    [{ reachedPhase: 'building', ...questions }, { dim: true, label: 'Stopped at building, step 2 of 4, waiting on your answers', bars: 'done done - -' }],
-    [{ reopened: true, reachedPhase: 'building' }, { dim: true, label: 'Reopened, all 4 steps done', bars: 'done done done done' }],
-    [{ reachedPhase: 'landing', next: 'Fix the failing CI' }, { dim: true, label: 'Stopped at landing, step 4 of 4', bars: 'done done done done' }],
-    [{}, { dim: true, label: 'No step yet', bars: '- - - -' }],
-    [{ builder: { kind: 'install', progress: null, words: 'starting', phase: null, at: null }, reachedPhase: 'landing' }, { dim: false, label: 'Stopped at landing, step 4 of 4', bars: 'done done done done' }],
+    [{ builder: { progress: null, words: 'starting', phase: null, at: null } }, { dim: false, label: 'Starting, no step yet', bars: '- - -' }],
+    [{ builder: { ...working, phase: 'reading' } }, { dim: false, label: 'Reading, step 1 of 3', bars: 'now - -' }],
+    [{ builder: working }, { dim: false, label: 'Working, step 2 of 3', bars: 'done now -' }],
+    [{ builder: { ...working, phase: 'verifying' } }, { dim: false, label: 'Verifying, step 3 of 3', bars: 'done done now' }],
+    [{ builder: { ...working, stale: true } }, { dim: false, label: 'Working, step 2 of 3', bars: 'done now -' }],
+    [{ waitsOn: 'checking' }, { dim: false, label: 'Verifying, step 3 of 3', bars: 'done done now' }],
+    [{ builder: working, ...questions }, { dim: true, label: 'Working, step 2 of 3, waiting on your answers', bars: 'done done -' }],
+    [{ reachedPhase: 'working', ...questions }, { dim: true, label: 'Stopped at working, step 2 of 3, waiting on your answers', bars: 'done done -' }],
+    [{ reopened: true, reachedPhase: 'working' }, { dim: true, label: 'Reopened, all 3 steps done', bars: 'done done done' }],
+    [{ reachedPhase: 'verifying', next: 'Fix the failing CI' }, { dim: true, label: 'Stopped at verifying, step 3 of 3', bars: 'done done done' }],
+    [{}, { dim: true, label: 'No step yet', bars: '- - -' }],
+    [{ builder: { kind: 'install', progress: null, words: 'starting', phase: null, at: null }, reachedPhase: 'verifying' }, { dim: false, label: 'Stopped at verifying, step 3 of 3', bars: 'done done done' }],
   ];
   for (const [extra, want] of cases) assert.deepEqual(strip({ ...card, ...extra }), want, JSON.stringify(extra));
-  for (const off of [{ lane: 'todo', builder: building }, { lane: 'done', reopened: false }, { lane: 'review' }, { builder: { ...building, planner: true } }]) {
+  for (const off of [{ lane: 'todo', builder: working }, { lane: 'done', reopened: false }, { lane: 'review' }, { builder: { ...working, planner: true } }]) {
     assert.doesNotMatch(workLines({ ...card, ...off }), /phase-bars/, JSON.stringify(off));
   }
   assert.match(workLines(card, { unread: 1 }), /<\/time><span class="sep"> · <\/span><span class="phase-bars dim"[^>]*>.*<\/span><\/div><div class="line6 sub card-alert"><span class="card-unread">1 new message<\/span><\/div>/);
-  const drawn = workLines({ ...card, builder: building }, { unread: 2 });
-  assert.match(drawn, /<div class="line3 sub agent in-progress"><span><span class="it it-current"><span class="it-i it-pulse" aria-hidden="true"><\/span><\/span>Building · the limiter<\/span><\/div>/);
+  const drawn = workLines({ ...card, builder: working }, { unread: 2 });
+  assert.match(drawn, /<div class="line3 sub agent in-progress"><span><span class="it it-current"><span class="it-i it-pulse" aria-hidden="true"><\/span><\/span>Working · the limiter<\/span><\/div>/);
   assert.equal(drawn.match(/phase-bars/g).length, 1);
 });
 
@@ -2308,18 +2308,18 @@ test("a ready card's time line reads ready in green ahead of its block and befor
 // docs/adr/2026-11-09-1300-a-card-pause-stops-its-builder-at-its-next-stopping-point.md
 test('a paused build reads "pausing · <cause>" in orange, then "paused · <cause>" in grey, its bars dimmed at the phase it stopped at, in place of the block it names', () => {
   const laneSince = ago(40);
-  const builder = { kind: 'claude', phase: 'building', progress: 'Building · Writing the limiter test', words: 'Building · Writing the limiter test', at: ago(3), alive: true, stale: false };
+  const builder = { kind: 'claude', phase: 'working', progress: 'Working · Writing the limiter test', words: 'Working · Writing the limiter test', at: ago(3), alive: true, stale: false };
   const card = { ...workCard, lane: 'progress', pr: null, prs: [], reviewers: [], next: null, laneSince, deps: ['w/B1'], blockedBy: [{ key: 'w/B1', ref: '#61' }], blocked: true };
   const pausing = workLines({ ...card, builder: { ...builder, pause: { cause: 'blocked', words: 'blocked by #61', paused: false } } });
   assert.match(lines(pausing).at(-1), new RegExp(`^${ui.cardTime(laneSince)} · pausing · blocked by #61 ·`));
   assert.match(pausing, /<span class="card-pausing">pausing · blocked by #61<\/span><span class="sep"> · <\/span><span class="phase-bars"/);
-  assert.match(pausing, /Building · Writing the limiter test/, 'its progress line stays');
+  assert.match(pausing, /Working · Writing the limiter test/, 'its progress line stays');
   const paused = workLines({ ...card, builder: { ...builder, held: true, alive: null, pause: { cause: 'blocked', words: 'blocked by #61', paused: true } } });
   assert.match(paused, /<span class="card-paused">paused · blocked by #61<\/span>/);
-  assert.match(paused, /aria-label="Building, step 2 of 4"/);
+  assert.match(paused, /aria-label="Working, step 2 of 3"/);
   assert.match(workLines({ ...card, builder: { ...builder, pause: { cause: 'blocked', words: 'blocked by #61', paused: false } } }), /<span class="phase-bars"/, 'a pausing build runs on, its bars lit');
   const pausedAwake = workLines({ ...card, builder: { ...builder, pause: { cause: 'blocked', words: 'blocked by #61', paused: true } } });
-  assert.match(pausedAwake, /<span class="phase-bars dim"[^>]*aria-label="Building, step 2 of 4"/, 'a paused build dims its bars at the phase it stopped at');
+  assert.match(pausedAwake, /<span class="phase-bars dim"[^>]*aria-label="Working, step 2 of 3"/, 'a paused build dims its bars at the phase it stopped at');
   const held = workLines({ ...card, blockedBy: [], ownerBlock: { until: null }, builder: { ...builder, pause: { cause: 'held', words: 'blocked', paused: true } } });
   assert.match(lines(held).at(-1), new RegExp(`^${ui.cardTime(laneSince)} · paused · blocked ·`), "the owner's block reads once");
 });
@@ -3164,7 +3164,7 @@ test('the sidebar shows Claude’s week as a second bar once it is within the ne
 test('Capacity, its own section, draws Maximum tasks in progress then Maximum parallel builds, steppers posting one fewer or one more, from 1 to 99', () => {
   const card = (tasksInProgress, serves = 10) => context.HubUI.capacityCard({ tasksInProgress, serves });
   const both = card(4, 6);
-  assert.match(text(both), /^Capacity Maximum tasks in progress − 4 \+ Hub-wide\. Each counts from its build starting until it lands\. Boards take turns, one task each\. Maximum parallel builds − 6 \+ Hub-wide\. Each task you build keeps one build up\. Installs aren’t counted\.$/);
+  assert.match(text(both), /^Capacity Maximum tasks in progress − 4 \+ Hub-wide\. Each counts from its build starting until it merges\. Boards take turns, one task each\. Maximum parallel builds − 6 \+ Hub-wide\. Each task you build keeps one build up\. Installs aren’t counted\.$/);
   assert.match(both, /action="\/_hub\/settings\/serves"[^]*value="5" aria-label="One fewer">[^]*value="7" aria-label="One more">/);
   assert.match(both, /<section class="capacity"><h2 class="label">Capacity<\/h2><div class="group"><div class="block">/);
   assert.match(both, /form class="segments ub-step" method="post" action="\/_hub\/settings\/tasks-in-progress" role="group" aria-label="Maximum tasks in progress"><button name="value" value="3" aria-label="One fewer">/);
@@ -3359,16 +3359,16 @@ test("the sidebar's update slot holds only Reload: new server or hub code adds n
 // docs/adr/2026-11-03-2024-every-in-progress-card-shows-its-phase-bars.md
 test("a card's phase bars enter as it lands in In Progress, empty or not, fill as it reaches more phases, leave as it goes, and are still otherwise", () => {
   const reached = (it) => ui.phaseStrip(it)?.done ?? null;
-  assert.equal(reached({ lane: 'progress', builder: { phase: 'building' } }), 2);
+  assert.equal(reached({ lane: 'progress', builder: { phase: 'working' } }), 2);
   assert.equal(reached({ lane: 'progress', builder: { phase: null } }), 0);
   assert.equal(reached({ lane: 'progress', waitsOn: 'checking' }), 3);
-  assert.equal(ui.phaseStrip({ lane: 'progress', waitsOn: 'checking' }).label, 'Orchestrator review, step 3 of 4');
-  const landing = ui.phaseStrip({ lane: 'progress', waitsOn: 'checking', landLine: { words: 'Verified, waiting to land', tone: 'live', since: ago(1) } });
-  assert.deepEqual([landing.done, landing.now, landing.label], [4, 3, 'Landing, step 4 of 4'], 'a verified land is past the review');
-  const check = ui.phaseStrip({ lane: 'progress', waitsOn: 'checking', land: { check: { commit: 'abc1234' } }, landLine: { words: 'Checking the build', tone: 'live', since: ago(1) } });
-  assert.deepEqual([check.done, check.now, check.label], [3, 2, 'Board check, step 3 of 4'], "the board's check comes before the review");
-  assert.equal(reached({ lane: 'todo', builder: { phase: 'building' } }), null);
-  assert.equal(reached({ lane: 'progress', builder: { planner: true, phase: 'building' } }), null);
+  // The quick check, the orchestrator's check and the full tests are one stage.
+  for (const more of [{}, { land: { check: { commit: 'abc1234' } }, landLine: { words: 'Verifying · quick check', tone: 'live', since: ago(1) } }, { landLine: { words: 'Verifying · full tests', tone: 'live', since: ago(1) } }]) {
+    const strip = ui.phaseStrip({ lane: 'progress', waitsOn: 'checking', ...more });
+    assert.deepEqual([strip.done, strip.now, strip.label], [3, 2, 'Verifying, step 3 of 3']);
+  }
+  assert.equal(reached({ lane: 'todo', builder: { phase: 'working' } }), null);
+  assert.equal(reached({ lane: 'progress', builder: { planner: true, phase: 'working' } }), null);
   assert.equal(ui.phaseMotion(undefined, 0), 'enter');
   assert.equal(ui.phaseMotion(null, 5), 'enter');
   assert.equal(ui.phaseMotion(0, 1), 'fill');

@@ -118,9 +118,9 @@ test("a land that fails a test the hand-back didn't run resumes the builder with
   assert.equal(refused.code, 1, refused.out);
   const [[from, words]] = newsOf(record());
   assert.equal(from, 'land');
-  assert.match(words,/^tests failed in .* \(1 failing\); nothing landed\na is one\n .*shared\/lib\.test\.mjs:/);
+  assert.match(words, /^tests failed in .* \(1 failing\); nothing merged\na is one\n .*shared\/lib\.test\.mjs:/);
   const [first] = words.split('\n');
-  assert.deepEqual([record().rerun.text, itemOf().land.reason], [`Its land failed: ${first}`, first]);
+  assert.deepEqual([record().rerun.text, itemOf().land.reason], [`Its merge failed: ${first}`, first]);
 });
 
 // A repo's own test script, as the scratch repo's stub is, runs whole, so its hand-back is a land's run: in a turn,

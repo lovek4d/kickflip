@@ -32,7 +32,7 @@ test("a lander's start, progress and done act on its own record, which keeps the
   assert.equal(started.code, 0, started.err);
   assert.deepEqual(record(), build);
   assert.deepEqual([lander().label, lander().done, lander().worktree, lander().verified], ['Lander', undefined, build.worktree, build.verified]);
-  assert.equal(threadOf().filter((m) => m.kind === 'status').at(-1).text, 'Landing: taking up the verified build');
+  assert.equal(threadOf().filter((m) => m.kind === 'status').at(-1).text, 'Verifying: taking up the verified build');
 
   assert.equal((await onOrch('builder', 'progress', 'w/A1', '--phase', 'landing', 'rebasing onto main')).code, 0);
   assert.equal(threadOf().filter((m) => m.kind === 'status').at(-1).run, lander().started);

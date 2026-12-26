@@ -67,7 +67,7 @@ test("a card blocked by another board's task goes ready, the pull skips it, and 
   const done = await closeTask('orch', 'w/A1', { text: 'Dropped: not needed.' });
   assert.equal(done.code, 0, done.err);
   assert.equal(auditItem().deps_ended['orch:w/A1'].how, 'closed');
-  assert.deepEqual(auditThread().map((l) => [l.line, l.text]).at(-1), ['unblocked-closed', 'Unblocked: Orch A1 closed without landing']);
+  assert.deepEqual(auditThread().map((l) => [l.line, l.text]).at(-1), ['unblocked-closed', 'Unblocked: Orch A1 closed without merging']);
   assert.deepEqual([Boolean(auditItem().unblocked_at), auditItem().unblock_check], [true, 'Orch A1']);
   assert.ok(auditEvents().some((e) => e.kind === 'card-unblocked' && e.data.key === 'audit/A1'));
 });

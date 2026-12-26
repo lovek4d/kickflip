@@ -73,7 +73,7 @@ test('a build held for a known reason never wakes', () => {
 test('a land held for GitHub\'s limit says when it resets by the board\'s day, not the clock\'s', () => {
   const land = { state: 'verified', since: iso(-60), limited: iso(600) };
   const [card] = built({ land }).items;
-  assert.equal(card.landLine.words, `Landing paused: GitHub rate limited, resets at ${clock(at(600), at(0))}`);
+  assert.equal(card.landLine.words, `Merge paused: GitHub rate limited, resets at ${clock(at(600), at(0))}`);
 });
 
 test('a check the board has running never wakes', () => {

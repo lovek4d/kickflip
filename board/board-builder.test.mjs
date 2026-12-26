@@ -638,9 +638,9 @@ test("builder start and progress on --site write each new status line to the ite
   const msgs = lines(site('orch', 'data', 'threads', 'w__A1.jsonl')).filter((m) => m.kind !== 'audit');
   assert.deepEqual(msgs.map(({ who, kind, phase, text }) => [who, kind, phase, text]), [
     ['claude', 'status', 'reading', 'Reading: the plan'],
-    ['claude', 'status', 'checking', 'Claude Opus checking: the benchmark'],
-    ['claude', 'status', 'building', 'Building: the limiter'],
-    ['claude', 'status', 'checking', 'Checking: the page at phone width'],
+    ['claude', 'status', 'checking', 'Claude Opus working: the benchmark'],
+    ['claude', 'status', 'building', 'Working: the limiter'],
+    ['claude', 'status', 'checking', 'Working: the page at phone width'],
   ]);
   assert.deepEqual(['progress' in read(at('waves', 'w', 'agents', 'A1.json')), 'progress_at' in read(at('waves', 'w', 'agents', 'A1@bench.json'))], [false, false]);
   assert.ok(msgs.every((m) => !Number.isNaN(Date.parse(m.ts))));
@@ -651,7 +651,7 @@ test("a status line drops a detail's repeat of its own phase label", async () =>
   assert.equal((await board('builder', 'progress', 'w/A1', '--phase', 'landing', '--site', 'orch', '--text', 'Landing: x')).code, 0);
   assert.equal((await board('builder', 'progress', 'w/A1', '--phase', 'landing', '--site', 'orch', '--text', 'landing rebase')).code, 0);
   assert.equal((await board('builder', 'start', 'w/A1', '--site', 'orch', '--agent', 'bench', '--kind', 'claude', '--phase', 'landing', '--progress', 'Landing: y')).code, 0);
-  assert.deepEqual(lines(site('orch', 'data', 'threads', 'w__A1.jsonl')).filter((m) => m.kind !== 'audit').map((m) => m.text), ['Landing: x', 'Landing: rebase', 'Claude Opus landing: y']);
+  assert.deepEqual(lines(site('orch', 'data', 'threads', 'w__A1.jsonl')).filter((m) => m.kind !== 'audit').map((m) => m.text), ['Verifying: x', 'Verifying: rebase', 'Claude Opus verifying: y']);
 });
 
 test('builder progress and start --progress refuse a missing or unknown phase, writing nothing, and show a detail whole at any length', async () => {
@@ -672,7 +672,7 @@ test('builder progress and start --progress refuse a missing or unknown phase, w
   assert.deepEqual([bare.code, bare.err.trim()], [1, 'builder progress needs --phase reading, building, checking or landing']);
   for (const detail of ['the plan', 'x'.repeat(300)]) {
     assert.equal((await board('builder', 'progress', 'w/A1', detail, '--phase', 'landing', '--site', 'orch')).code, 0);
-    assert.equal(lines(site('orch', 'data', 'threads', 'w__A1.jsonl')).at(-1).text, `Landing: ${detail}`);
+    assert.equal(lines(site('orch', 'data', 'threads', 'w__A1.jsonl')).at(-1).text, `Verifying: ${detail}`);
   }
 });
 
@@ -981,7 +981,7 @@ test('builder start saves a planner\'s model, Sonnet by default, and its status 
   assert.equal((await board('builder', 'start', 'w/A1', '--site', 'orch', '--agent', 'fix', '--kind', 'claude', '--phase', 'checking', '--progress', 'the fix')).code, 0);
   assert.equal((await board('builder', 'progress', 'w/A1', '--site', 'orch', '--agent', 'fix', 'no phase')).code, 1);
   assert.deepEqual(lines(site('orch', 'data', 'threads', 'w__A1.jsonl')).filter((m) => m.kind !== 'audit').map(({ text, planner, phase }) => [text, planner, phase]), [
-    ['Grilling: the notes', true, undefined], ['Prototyping: the options', true, undefined], ['Prototyping: option B', true, undefined], ['Claude Opus checking: the fix', undefined, 'checking'],
+    ['Grilling: the notes', true, undefined], ['Prototyping: the options', true, undefined], ['Prototyping: option B', true, undefined], ['Claude Opus working: the fix', undefined, 'checking'],
   ]);
 });
 
@@ -1065,7 +1065,7 @@ test('agent launch asks for a helper on an open card, which then starts, reports
   const taken = read(helperFile);
   assert.deepEqual([taken.label, taken.task, taken.writes, taken.model, taken.worktree.path, 'dispatched' in taken], ['tests', 'Write the scroll tests', true, 'sonnet', tree, false]);
   assert.equal((await onOrch('builder', 'progress', 'w/A1', '--agent', 'tests', '--phase', 'building', 'the first test')).code, 0);
-  assert.equal(threadOf().filter((m) => m.kind === 'status').at(-1).text, 'Tests building: the first test', 'its lines carry its name');
+  assert.equal(threadOf().filter((m) => m.kind === 'status').at(-1).text, 'Tests working: the first test', 'its lines carry its name');
   commit(tree, 'scroll.test.mjs', 'test', 'feat: scroll tests\n\nRefs: #1');
   assert.equal((await onOrch('builder', 'done', 'w/A1', '--agent', 'tests')).code, 2, 'a helper hands back with --text');
   assert.equal((await onOrch('builder', 'done', 'w/A1', '--agent', 'tests', '--text', 'Added the scroll tests')).code, 0);
@@ -1149,7 +1149,7 @@ test('noteLoggedOut puts the login words in the thread once, and again after ano
   assert.deepEqual(said(), ['Claude is logged out: tap Reauth on the hub page']);
   assert.equal((await board('builder', 'progress', 'audit/A1', '--site', 'audit', '--phase', 'building', 'Back at it')).code, 0);
   await store.noteLoggedOut(site('audit'), 'audit/A1');
-  assert.deepEqual(said(), ['Claude is logged out: tap Reauth on the hub page', 'Building: Back at it', 'Claude is logged out: tap Reauth on the hub page']);
+  assert.deepEqual(said(), ['Claude is logged out: tap Reauth on the hub page', 'Working: Back at it', 'Claude is logged out: tap Reauth on the hub page']);
 });
 
 // docs/adr/2026-11-12-1300-builder-done-posts-no-line-to-the-thread.md

@@ -1,6 +1,6 @@
 // [The board says whether a run's row is still running](../docs/adr/2026-12-22-0700-the-board-says-whether-a-runs-row-is-still-running.md)
-// A run's row in the thread reads running while its builder works or its land is under way, and finished once both are
-// over, whatever lines a land wrote after the builder finished.
+// A run's row in the thread reads running while its builder works, verifying while its land is under way, and merged or
+// finished once both are over, whatever lines a land wrote after the builder finished.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -31,12 +31,13 @@ const viewOf = (item, agents = { main: finished }, lines = worked) => {
 /** @param {object} item @param {any} [agents] @param {any[]} [lines] */
 const states = (item, agents, lines) => Array.from(ui.runsOf(viewOf(item, agents, lines)), (r) => r.state);
 
-test("a landed task's rows read finished", () => {
-  assert.deepEqual(states({ lane: 'done', closed_at: at(20), land: land('landed', { sha: 'abc' }) }), ['finished']);
+test("a landed task's newest row reads merged, and one that merged nothing finished", () => {
+  assert.deepEqual(states({ lane: 'done', closed_at: at(20), land: land('landed', { sha: 'abc' }) }), ['merged']);
   assert.deepEqual(states({ lane: 'done', closed_at: at(20) }), ['finished'], 'a task closed with no land kept');
   const said = { ts: at(11), who: 'claude', text: 'Verified.' };
   const resumed = line(12, 'landing', 'Landing: rebasing onto main and landing', { resume: { from: 'landing', notes_from: null } });
-  assert.deepEqual(states({ lane: 'done', closed_at: at(20), land: land('landed') }, { main: finished }, [...worked, said, resumed]), ['finished', 'finished'], "a land's own row");
+  assert.deepEqual(states({ lane: 'done', closed_at: at(20), land: land('landed', { sha: 'abc' }) }, { main: finished }, [...worked, said, resumed]), ['finished', 'merged'], "a land's own row");
+  assert.deepEqual(states({ lane: 'done', closed_at: at(20), land: land('landed') }), ['finished'], 'a land with nothing to merge');
 });
 
 test('a failed or stopped land reads finished', () => {
@@ -45,18 +46,18 @@ test('a failed or stopped land reads finished', () => {
   assert.deepEqual(states({ land: land('unpushed', { base: 'main', error: 'refused' }) }), ['finished']);
 });
 
-test('a build handed back reads finished', () => {
-  assert.deepEqual(states({}, { main: { ...finished, handed_back: at(9) } }), ['finished']);
+test("a build handed back reads verifying, at the orchestrator's check", () => {
+  assert.deepEqual(states({}, { main: { ...finished, handed_back: at(9) } }), ['verifying']);
 });
 
-test('a land still running reads running', () => {
-  assert.deepEqual(states({ land: land('landing', { run: { pid: 1 } }) }), ['running']);
+test('a land still running reads verifying', () => {
+  assert.deepEqual(states({ land: land('landing', { run: { pid: 1 } }) }), ['verifying']);
 });
 
-test('a land waiting its turn reads running', () => {
+test('a land waiting its turn reads verifying', () => {
   const waiting = { ts: at(11), who: 'claude', kind: 'hub', line: 'land-waiting', run: at(4), text: 'Waiting for B1 to land', waitFor: 'w/B1' };
-  assert.deepEqual(states({ land: land('landing', { run: { pid: 1 } }) }, { main: finished }, [...worked, waiting]), ['running']);
-  assert.deepEqual(states({ land: land('verified') }), ['running'], 'verified, waiting for the land pass');
+  assert.deepEqual(states({ land: land('landing', { run: { pid: 1 } }) }, { main: finished }, [...worked, waiting]), ['verifying']);
+  assert.deepEqual(states({ land: land('verified') }), ['verifying'], 'verified, waiting for the land pass');
 });
 
 test("a build held for the owner's Merge reads finished", () => {
@@ -79,7 +80,7 @@ test("a lander's own record keeps its build's row running until it ends", () => 
 test("an older build's row reads finished while the newest build's land is under way", () => {
   const old = { ...finished, started: at(1), done: at(2) };
   const first = { ts: at(1), who: 'claude', kind: 'status', phase: 'building', text: 'First go', run: at(1) };
-  assert.deepEqual(states({ land: land('landing', { run: { pid: 1 } }) }, { main: finished, 'past-1': old }, [first, ...worked]), ['finished', 'running']);
+  assert.deepEqual(states({ land: land('landing', { run: { pid: 1 } }) }, { main: finished, 'past-1': old }, [first, ...worked]), ['finished', 'verifying']);
 });
 
 // [The owner stops any running agent, and it stays stopped](../docs/adr/2026-12-26-0500-the-owner-stops-any-running-agent-and-it-stays-stopped.md)

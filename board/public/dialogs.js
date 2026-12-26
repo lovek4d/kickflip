@@ -82,13 +82,13 @@
     // repo yet (AGENTS.md colour priority).
     const found = () => (place.github ? ['green', `Git repo · github.com/${place.github} · ${place.branch}`]
       : place.remote ? ['green', `Git repo · ${place.remote} · ${place.branch}`]
-        : place.git ? ['blue', 'Git repo · no remote · lands won’t push']
-          : gitInit ? ['blue', 'Will be a git repo · no remote · lands won’t push'] : ['orange', 'Not a git repo']);
+        : place.git ? ['blue', 'Git repo · no remote · merges won’t push']
+          : gitInit ? ['blue', 'Will be a git repo · no remote · merges won’t push'] : ['orange', 'Not a git repo']);
     const initToggle = () => `<label class="nb-box nb-init"><span><strong>Make it a git repo</strong><span class="nb-help">git init, and commit what’s there as the first commit. Applies when you tap Start.</span></span><input type="checkbox" class="toggle" name="git-init"${gitInit ? ' checked' : ''}></label>`;
     function folderLine() {
       if (use === 'course') return okLine(place.folder, 'Folder', place.git ? 'git repo' : 'plain folder', `/teach reads ${place.folder}; lessons are written to the course’s pages folder.`);
       const [colour, text] = found();
-      const meaning = `Board works in its own worktree of ${place.folder}: no clone. Lands update the folder while it’s on the board’s branch.`;
+      const meaning = `Board works in its own worktree of ${place.folder}: no clone. Merges update the folder while it’s on the board’s branch.`;
       return `${line(colour, `<strong>${esc(place.folder)}</strong><span class="nb-repo-tag">Folder</span> · <span data-folder-line>${esc(text)}</span>${place.git || gitInit ? `<small>${esc(meaning)}</small>` : ''}`)}${place.git ? '' : initToggle()}`;
     }
     // Looks a typed path up after wait ms: the folders under it (/_hub/folders) and, unless it ends in a slash, what is
@@ -284,8 +284,8 @@
     const dotLine = (colour, text) => BoardUI.iconText('dot', colour, text);
     const foundLine = (found) => (found.github ? dotLine('green', `Git repo · github.com/${found.github} · ${found.branch}`)
       : found.remote ? dotLine('green', `Git repo · ${found.remote} · ${found.branch}`)
-        : found.git ? dotLine('blue', 'Git repo · no remote · lands won’t push')
-          : dotLine('blue', 'Will be a git repo · no remote · lands won’t push'));
+        : found.git ? dotLine('blue', 'Git repo · no remote · merges won’t push')
+          : dotLine('blue', 'Will be a git repo · no remote · merges won’t push'));
     // Step 2 for a folder: its line, its branch (main for a folder git init makes a repo), and the board's details.
     function folderDetails() {
       leave();
@@ -293,8 +293,8 @@
       selected = { clone: place.path, cloned: true };
       if (!edited) draft.name = place.folder.split('/').at(-1);
       next.hidden = true;
-      const lands = place.github || place.remote ? `lands fast-forward ${place.branch} in this folder` : `lands fast-forward ${place.branch} and never push`;
-      content.innerHTML = `${back()}${stepTwo('Board details')}<div class="nb-selected"><strong>${esc(place.folder)}</strong><span class="nb-help">${foundLine(place)}</span></div><label class="nb-field"><span>Default branch for this board</span><select name="branch"${place.git ? '' : ' disabled'}>${place.branches.map((b) => `<option value="${esc(b)}"${b === draft.branch ? ' selected' : ''}>${esc(b)}</option>`).join('')}</select><span class="nb-help" data-branch-help>${place.git ? `Read from the folder. New agents branch from ${esc(draft.branch)}.` : 'A new repo starts on main.'}</span></label>${detailFields()}<p class="nb-next">On this board, ${lands}. Agents work in worktrees off this folder.</p>`;
+      const merges = place.github || place.remote ? `merges fast-forward ${place.branch} in this folder` : `merges fast-forward ${place.branch} and never push`;
+      content.innerHTML = `${back()}${stepTwo('Board details')}<div class="nb-selected"><strong>${esc(place.folder)}</strong><span class="nb-help">${foundLine(place)}</span></div><label class="nb-field"><span>Default branch for this board</span><select name="branch"${place.git ? '' : ' disabled'}>${place.branches.map((b) => `<option value="${esc(b)}"${b === draft.branch ? ' selected' : ''}>${esc(b)}</option>`).join('')}</select><span class="nb-help" data-branch-help>${place.git ? `Read from the folder. New agents branch from ${esc(draft.branch)}.` : 'A new repo starts on main.'}</span></label>${detailFields()}<p class="nb-next">On this board, ${merges}. Agents work in worktrees off this folder.</p>`;
       mountTickets();
       start.hidden = false;
       sync();

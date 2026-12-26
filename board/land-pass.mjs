@@ -96,8 +96,8 @@ export async function launchLanders(site, items, stopped, io, pass) {
       const { base, error, check } = c.land;
       io.log({ call: 'lander', key: c.key, result: 'handed back', reason: check ? 'Its check was started again and stopped again before it finished.' : 'Its lander was relaunched and exited again without landing.', inputs });
       await landTo(site, c.key, 'failed', check ? { check, reason: 'its check stopped twice before it finished' }
-        : { reason: `its lander exited twice${base ? `, and ${base} didn't reach origin: ${error}` : ' without landing'}` });
-      await appendStatus(site, c.key, 'exited-twice', { run: check ? 'check' : 'lander' });
+        : { reason: `its merge stopped twice${base ? `, and ${base} didn't reach origin: ${error}` : ' before it finished'}` });
+      await appendStatus(site, c.key, 'exited-twice', { run: check ? 'quick check' : 'merge run' });
     }
     if (step.step !== 'launch') continue;
     const line = { call: 'lander', key: c.key, reason: c.land.check ? (step.relaunched ? 'Its check stopped before it finished, the first time.' : 'Its handed-off build waits for its check.')

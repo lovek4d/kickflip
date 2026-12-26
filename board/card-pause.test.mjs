@@ -144,7 +144,7 @@ test('pauseWork asks every running build to pause while usage holds its kind, an
     card('w/F', OWNER_BLOCKED, { pause: { cause: 'held', at: '2026-11-09T11:30:00.000Z' } }),
     card('w/G', {}, { pause: { cause: 'bumped', at: '2026-11-09T10:30:00.000Z', paused: '2026-11-09T10:40:00.000Z' } }),
     card('w/H', {}, { pause: { cause: 'usage', until: '2026-11-09T13:00:00.000Z', at: '2026-11-09T11:00:00.000Z', paused: '2026-11-09T11:00:00.000Z' } }),
-    card('w/L', { builder: { phase: 'landing' } }),
+    card('w/L', { landing: true }),
     card('w/P', {}, { kind: 'grill' }),
   ];
   assert.deepEqual(pauseWork(items, { now: at, cap: 20, usageHeld: () => false }), { ask: [], drop: ['w/E'], stop: ['w/F'], resume: ['w/G', 'w/C'] });

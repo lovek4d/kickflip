@@ -59,10 +59,10 @@ export const BUILDER_COMMANDS = {
   },
   'builder progress': {
     says: 'One status line on the task: its phase and what the agent is doing now, which the owner reads at a glance on the card. Report at least every 10 minutes.',
-    more: 'The text goes after the task or as --text. The thread line reads "Building: <text>", "Codex building: <text>" for another agent, and the task "Building · <text>": its live status shows the newest line from an agent still working. Needs --site, and an open record for that agent.',
+    more: 'The text goes after the task or as --text. The owner reads its phase as a stage: Reading, Working for building and checking, or Verifying for landing. The thread line reads "Working: <text>", "Codex working: <text>" for another agent, and the task "Working · <text>": its live status shows the newest line from an agent still working. Needs --site, and an open record for that agent.',
     args: [KEY, { ...value('the text, in place of --text'), name: 'words', label: 'text', rest: true, optional: true, tool: false }],
     flags: {
-      phase: oneOf(['reading', 'building', 'checking', 'landing'], 'the board adds this word to the line, so the text never starts with it', { required: true }),
+      phase: oneOf(['reading', 'building', 'checking', 'landing'], 'the board adds its stage to the line, so the text never starts with it', { required: true }),
       text: words(`present tense, plain words, ${LINE_WORDS}: no hashes, test counts or file names`, { required: true, more: 'The rest goes in the hand-back.' }),
       agent: AGENT,
       eta: ETA,

@@ -219,7 +219,7 @@ test("a failure's output shows as it was written, and a fence it leaves open swa
 test("a resumed row's part holds the words it resumed with, and one from before words were kept its lines alone", () => {
   const entries = [entry(0, 'brief', 'Build it.'), entry(2, 'orchestrator', 'Told while it ran'), entry(2, 'land', 'It failed')];
   const partOf = (part, list = entries) => textOf(/<div class="reader-resumed">([^]*?)<\/div>/.exec(runNotes(log, list, { part }))[1]);
-  assert.match(partOf({ from: 2, to: 4, toldFrom: 2 }), /^The board: its land failed .* It failed two$/);
+  assert.match(partOf({ from: 2, to: 4, toldFrom: 2 }), /^The board: it couldn't merge .* It failed two$/);
   assert.equal(partOf({ from: 2, to: null }, []), 'two three');
   assert.match(partOf({ from: 0, to: 2, toldTo: 2 }), /^Brief Build it\. one The orchestrator .* Told while it ran$/);
 });

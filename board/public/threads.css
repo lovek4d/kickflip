@@ -163,9 +163,7 @@ button.attach { border: 0; background: transparent; padding: 0; }
 button.attach:disabled { opacity: .35; }
 /* The orchestrator's topic, "thinking", on card and thread. */
 .thinking { color: var(--accent); font-size: 12px; font-weight: 600; }
-/* "working…", on the orchestrator's message that says what it goes on to do and on its card. */
-.working-now { color: var(--color-notice); font-weight: 600; }
-.thinking .it-pulse, .working-now .it-pulse, .planner .it-pulse, .new-entry .new-thinking .it-pulse { color: inherit; }
+.thinking .it-pulse, .planner .it-pulse, .new-entry .new-thinking .it-pulse { color: inherit; }
 /* sending…, waiting… and waking up (ui-progress-bar.js grayPulse), words and dot grey on every line. */
 .gray-pulse, .gray-pulse .it-pulse { color: var(--muted); }
 /* A New card's "waiting", until the orchestrator picks it up: grey. */
@@ -200,14 +198,16 @@ div.status-line { padding-left: 33px; text-indent: -23px; }
 .msg.calls[open] summary .mark .it-i { transform: rotate(90deg); }
 /* docs/adr/2026-12-07-1557-a-run-is-one-line-and-its-notes-open-in-the-reader-sheet.md: a run's line, dot, agent and
    state, takes one colour: its newest line's tone, else its state's by the colour priority (AGENTS.md): orange while
-   it runs or waits on the orchestrator, a planner's blue and a reviewer's grey while they run, green once finished.
+   it runs, is verified or waits on the orchestrator, a planner's blue and a reviewer's grey while they run, green once
+   finished, purple once merged, grey while paused.
    Orange while its brief is written and until its agent starts, grey when that waits out a pause.
    Red only when it failed or its newest line is a fault. Its notes link is a link. */
 .msg.run-row { overflow-wrap: anywhere; color: var(--color-notice); }
 .msg.run-row.running.planner { color: var(--accent); }
 .msg.run-row.running.reviewer { color: var(--muted); }
 .msg.run-row.finished { color: var(--color-success); }
-.msg.run-row:is(.stopped, .held) { color: var(--muted); }
+.msg.run-row.merged { color: var(--color-merged); }
+.msg.run-row:is(.stopped, .held, .paused) { color: var(--muted); }
 .msg.run-row.tone-red { color: var(--color-danger); }
 .msg.run-row.tone-orange { color: var(--color-notice); }
 .msg.run-row.tone-blue { color: var(--accent); }

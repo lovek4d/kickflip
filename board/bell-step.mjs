@@ -47,7 +47,7 @@ export function bellStep(items, actions, seen, { at, out = false }) {
     const title = refsIn(it.title, refs, it.file);
     const card = `#selectedCard=${encodeURIComponent(it.key)}`;
     const action = actions.find((a) => a.tag === pushTag(it.key)) ?? { title: `${it.ref}: ${spoken(it.next)}`, body: title, url: card };
-    pushes.push(done ? { key: it.key, stage: standing, title: `${it.ref} ${it.commit ? 'landed' : 'is done'}`, body: summary ?? title, url: card, unseen: true }
+    pushes.push(done ? { key: it.key, stage: standing, title: `${it.ref} ${it.commit ? 'merged' : 'is done'}`, body: summary ?? title, url: card, unseen: true }
       : { key: it.key, stage: standing, title: action.title, body: summary ?? action.body, url: action.url, unseen: false });
     if (!done) next[it.key] = { busyAt: at, idle: standing, told: true };
   }

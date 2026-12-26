@@ -28,7 +28,7 @@ test('builder done ends before any test runs, and the card reads that it is bein
   const { state, check } = b.item().land;
   assert.deepEqual([state, check.commit], ['checking', git(b.worktree, 'rev-parse', 'HEAD')]);
   const shown = await card(b);
-  assert.deepEqual([shown.landLine.words, shown.landLine.tone, shown.phase], ['Checking the build', 'live', 'checking']);
+  assert.deepEqual([shown.landLine.words, shown.landLine.tone, shown.phase], ['Verifying · quick check · .kickflip/test', 'live', 'verifying']);
   assert.deepEqual(await owed(b), []);
   const early = await command('builder', 'verified', 's/L1');
   assert.equal(early.code, 1);
@@ -76,7 +76,7 @@ test("a check that fails on a build the board can't resume says why, with the fa
   await b.testing;
   await b.lands[0].ended;
   const line = b.thread().find((m) => m.line === 'check-failed');
-  assert.match(line.text, /^Check failed: tests failed in .*$/);
+  assert.match(line.text, /^Quick check failed: tests failed in .*$/);
   assert.ok(line.fold && line.detail.startsWith(line.reason) && line.detail.includes('\n'), line.detail);
   assert.equal(b.item().land.reason, line.reason);
 });
@@ -108,7 +108,7 @@ test('a check whose process is killed starts again once, and the second kill is 
   await kill(b.lands[1]);
   await passes(b.board);
   assert.deepEqual([b.lands.length, b.item().land.state, b.item().land.reason], [2, 'failed', 'its check stopped twice before it finished']);
-  assert.deepEqual([(await card(b)).landLine.words, await owed(b)], ['Check failed: its check stopped twice before it finished', ['stale']]);
+  assert.deepEqual([(await card(b)).landLine.words, await owed(b)], ['Quick check failed: its check stopped twice before it finished', ['stale']]);
   assert.equal(b.thread().filter((m) => m.line === 'exited-twice').length, 1);
 
   const third = b.nextTest();

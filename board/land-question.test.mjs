@@ -51,7 +51,7 @@ test("a question asked while a land's tests run holds the build with nothing on 
   assert.equal(itemOf().land.refused, undefined);
   assert.ok(!threadOf().some((m) => ['land-failed', 'push-failed'].includes(m.line)), 'no failure line');
   assert.deepEqual(await landPass(), [], 'no land while the question is open');
-  assert.ok(threadOf().some((m) => m.text === 'Landing waits on its open question'), 'the card says why it waits');
+  assert.ok(threadOf().some((m) => m.text === 'Merge waits on its open question'), 'the card says why it waits');
 
   answer('q1');
   assert.deepEqual(await landPass(), ['w/A1']);

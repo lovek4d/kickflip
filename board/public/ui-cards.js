@@ -38,7 +38,7 @@
   // orange as Claude's work; the waits sheet lists each.
   const commentsChip = (it) => (it.queuedComments ? badge('notice', plural(it.queuedComments, 'comment'), { title: `${plural(it.queuedComments, 'PR comment')} waiting for a reply` }) : '');
   // docs/adr/2026-11-15-0715-a-merge-mode-done-card-shows-its-commit-as-a-badge.md: in the PR badge's place.
-  const commitChip = (it) => !it.commit ? '' : badge('merged', `<code>${esc(it.commit.sha)}</code>`, { href: it.commit.url, title: 'Landed commit', attrs: it.commit.url ? EXTERNAL : {} });
+  const commitChip = (it) => !it.commit ? '' : badge('merged', `<code>${esc(it.commit.sha)}</code>`, { href: it.commit.url, title: 'Merged commit', attrs: it.commit.url ? EXTERNAL : {} });
   // docs/adr/2026-11-17-0613-a-search-bar-narrows-the-board-as-you-type.md
   // The board search's words: what was typed, lowercased, split on spaces. Something matches when every word appears in
   // one of its fields, any case, a whole key ("T-33") being text like any other.
@@ -193,8 +193,8 @@
   // One the orchestrator stopped reads the stop's words and how long ago it stopped
   // (docs/adr/2026-11-05-1809-the-orchestrator-stops-the-boards-own-runs.md).
   const builderLine = (b, links, dot) => countedText('', b.words, b.stopped ? b.silentSince : b.at, links, dot);
-  // Five bars at the end of an In Progress card's time row: reached phases filled, a running one marked. The phases are
-  // store.mjs PHASES (docs/adr/2026-11-03-0128-a-builder-status-line-is-a-phase-and-a-short-detail.md,
+  // The bars at the end of an In Progress card's time row: reached stages filled, a running one marked. The stages are
+  // ui-enums.js PHASES (docs/adr/2026-11-03-0128-a-builder-status-line-is-a-phase-and-a-short-detail.md,
   // docs/adr/2026-11-03-1519-a-building-cards-phase-bars-end-its-time-row.md).
   const BUILD_PHASES = PHASES.progress;
   const stepWords = (phase) => `step ${BUILD_PHASES.indexOf(phase) + 1} of ${BUILD_PHASES.length}`;
@@ -207,14 +207,9 @@
   function phaseStrip(it) {
     if (it.lane !== 'progress' || it.builder?.planner) return null;
     const all = BUILD_PHASES.length;
-    // The board's check of the build, then the orchestrator's review, are the checking phase, before landing
-    // (docs/adr/2026-11-04-2130-the-hub-launches-every-agent-from-the-card.md).
-    if (it.waitsOn === 'checking') {
-      const landing = it.landLine && !it.land?.check;
-      const phase = landing ? 'landing' : 'checking';
-      const step = BUILD_PHASES.indexOf(phase);
-      return { count: all, done: step + 1, now: step, label: `${landing ? 'Landing' : it.landLine ? 'Board check' : 'Orchestrator review'}, ${stepWords(phase)}` };
-    }
+    // The board's quick check, the orchestrator's check and the full tests are one stage, verifying
+    // ([One line runs from an agent's brief to its merge](../../docs/adr/2026-12-26-0430-one-line-runs-from-an-agents-brief-to-its-merge.md)).
+    if (it.waitsOn === 'checking') return { count: all, done: all, now: all - 1, label: `Verifying, ${stepWords('verifying')}` };
     const asking = it.action?.kind === ACTION_KIND.questions || it.action?.kind === ACTION_KIND.pick;
     const answers = asking ? ', waiting on your answers' : '';
     const name = (phase) => `${phase[0].toUpperCase()}${phase.slice(1)}`;
@@ -242,11 +237,10 @@
   // The wait a card shows (domain.mjs shownWait): its first, but for a PR comment's.
   const shownWait = (it) => (it.waits?.[0]?.kind === 'pr-comment' ? null : it.waits?.[0] || null);
   // docs/adr/2026-12-14-2330-the-orchestrator-works-on-one-topic-and-its-line-releases-it.md: a card idle on the
-  // orchestrator (domain.mjs orchestratorWaitsOf) reads thinking, or working once a line of its own said what it goes on
-  // to do (keptAt), while it is the orchestrator's topic (working, workingSince), else waking up (waking), else waiting
-  // for orchestrator.
+  // orchestrator (domain.mjs orchestratorWaitsOf) reads thinking while it is the orchestrator's topic (working,
+  // workingSince), else waking up (waking), else waiting for orchestrator.
   function orchestratorStatus(it) {
-    if (it.working) return `<div class="line3 sub agent">${it.keptAt ? counted('working-now', 'working…', it.workingSince) : counted('thinking', 'thinking…', it.workingSince)}</div>`;
+    if (it.working) return `<div class="line3 sub agent">${counted('thinking', 'thinking…', it.workingSince)}</div>`;
     return `<div class="line3 sub agent${tone(it)} waiting-gray">${it.waking ? globalThis.BoardUI.wakingUp(shownWait(it).since) : globalThis.BoardUI.grayPulse('waiting for orchestrator', shownWait(it).since)}</div>`;
   }
   // docs/adr/2026-12-20-1900-every-surface-reads-the-stored-land-state.md
@@ -510,6 +504,7 @@
     const status = it.busyHold ? busyStatus(it.busyHold, links)
       : it.planning && !it.builder && !(it.briefing && it.working) ? `<div class="line3 sub agent planner">${countedText('', it.planning, it.planningSince, links)}</div>`
       : it.landLine ? landStatus(it, links)
+      : it.verifying && !it.rebaseFailed ? `<div class="line3 sub agent${tone(it)}">${countedText('', it.verifying.words, it.verifying.since, links)}</div>`
       : shownWait(it) && !it.builder ? `${it.rebaseFailed ? `<div class="line3 sub">${countedText('', it.rebaseFailed, it.rebaseFailedAt, links, '')}</div>` : ''}${orchestratorStatus(it)}`
       : it.builder ? builderStatus(it, links)
       : it.refusal ? `<div class="line3 sub refused">${countedText('', it.refusal, it.refusedAt, links, '')}</div>`

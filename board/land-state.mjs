@@ -6,7 +6,8 @@
 
 /** @typedef {{key: string, stall: string}} Ways the card's key, and the words of the orchestrator's stall, a wait's way out when no fix comes */
 
-// Each state: mover, who acts next; card, the words on the card; tone, how the card draws them: live (a run has it or is
+// Each state: mover, who acts next; card, the words on the card, a checking, verified or landing one's before its newest
+// step (landing-line.mjs verifyStep); tone, how the card draws them: live (a run has it or is
 // due), or danger, a fault; next, the Next of the orchestrator's waits line; commands, the board commands that act on
 // it; to, the states it may move to. card and next take the stored land, and next the Ways too.
 /** @type {Record<string, {mover: string, tone: string, card: (land: any) => string, next: (land: any, ways: Ways) => string, commands: string[], to: string[]}>} */
@@ -14,7 +15,7 @@ export const LAND_STATES = {
   checking: {
     mover: 'the board',
     tone: 'live',
-    card: () => 'Checking the build',
+    card: () => 'Verifying · quick check',
     next: () => 'The board checks the handed-off build, and resumes its builder if a test fails',
     commands: ['lander', 'builder resume'],
     to: ['checking', 'verified', 'fixing', 'failed', 'landed'],
@@ -22,7 +23,7 @@ export const LAND_STATES = {
   verified: {
     mover: 'the board',
     tone: 'live',
-    card: () => 'Verified, waiting to land',
+    card: () => 'Verifying · waiting to test',
     next: () => 'The board lands the verified build once nothing blocks or pauses it',
     commands: ['lander', 'land', 'builder resume'],
     to: ['checking', 'landing', 'verified', 'fixing', 'failed', 'unpushed', 'landed'],
@@ -30,7 +31,7 @@ export const LAND_STATES = {
   landing: {
     mover: 'the land',
     tone: 'live',
-    card: (land) => retestWords(land) ?? 'Landing',
+    card: (land) => `Verifying · ${retestWords(land) ?? 'full tests'}`,
     next: () => 'The verified build is landing',
     commands: ['land stop'],
     to: ['checking', 'landing', 'verified', 'fixing', 'failed', 'unpushed', 'landed'],
@@ -38,7 +39,7 @@ export const LAND_STATES = {
   fixing: {
     mover: 'the builder',
     tone: 'live',
-    card: ({ check }) => (check ? 'Builder fixing what its check found' : 'Builder fixing its land'),
+    card: ({ check }) => (check ? 'Builder fixing what its quick check found' : 'Builder fixing what stopped its merge'),
     next: ({ from, reason, check }, { key }) => `${from === 'orchestrator' ? 'Its builder takes your builder resume' : `Its builder fixes what its ${check ? 'check' : 'land'} hit`}: ${reason}. If its builder stopped, builder resume ${key} --text "<what to carry on with>" starts it again, and board.mjs lander ${key} ${check ? 'checks' : 'lands'} the build as it is`,
     commands: ['lander', 'builder resume', 'agent stop'],
     to: ['checking', 'landing', 'verified', 'failed', 'unpushed', 'landed'],
@@ -46,7 +47,7 @@ export const LAND_STATES = {
   failed: {
     mover: 'the orchestrator',
     tone: 'danger',
-    card: ({ reason, check }) => `${check ? 'Check' : 'Land'} failed: ${reason}`,
+    card: ({ reason, check }) => `${check ? 'Quick check failed' : 'Not merged'}: ${reason}`,
     next: ({ reason, check }, { key, stall }) => `Its ${check ? 'check' : 'land'} failed: ${reason}. Read its log, then file the fix with item add ${key.split('/')[0]} --title "<the fix>" --notes "<what its log says>" --parent ${key} --blocks ${key} --phase discussing --text "<first message>" (it blocks this task until the fix lands), board.mjs lander ${key} to ${check ? 'check' : 'land'} it again, builder resume ${key} --text "<what to fix>" to send it back to its builder, or ${stall}`,
     commands: ['lander', 'builder resume', 'item stall'],
     to: ['checking', 'landing', 'verified', 'fixing', 'failed', 'unpushed', 'landed'],
@@ -62,7 +63,7 @@ export const LAND_STATES = {
   landed: {
     mover: 'nobody',
     tone: 'live',
-    card: ({ sha }) => (sha ? 'Landed' : 'Nothing to land'),
+    card: ({ sha }) => (sha ? 'Merged' : 'Nothing to merge'),
     next: ({ sha }) => (sha ? 'Its build landed' : "Its build had nothing to land; it waits for the owner's Done"),
     commands: [],
     to: ['landing', 'landed'],
@@ -175,7 +176,7 @@ export function endTry(item, result) { Object.assign(item.land.tries.at(-1), { e
 export function retestWords(land) {
   const last = land?.tries?.at(-1);
   if (land?.state !== 'landing' || !last || last.result || land.tries.length === 1) return null;
-  return `Landing: testing (try ${land.tries.length}), ${tryWords(last)}`;
+  return `full tests (try ${land.tries.length}), ${tryWords(last)}`;
 }
 
 // The card has no land any more: its build isn't verified, its work went to review, the card closed another way, or a

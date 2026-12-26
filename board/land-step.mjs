@@ -23,6 +23,7 @@
 import { limitWords } from '../shared/gh.mjs';
 import { saying, spoken } from '../shared/refs.mjs';
 import { LAND_STATES, STEPS } from './land-state.mjs';
+import { VERIFYING, verifyStep } from './landing-line.mjs';
 
 export function landStep({ land = null, verified, entry, alive = false, held = null, session = false, limited = false, skip = null, now = Date.now() }) {
   const again = Boolean(entry) && entry.verified === verified;
@@ -37,22 +38,23 @@ export function landStep({ land = null, verified, entry, alive = false, held = n
   return { step: 'launch', fresh: again, relaunched: again && !limited ? count + 1 : count };
 }
 
-// What keeps the land pass from a land that waits, by the land step that says so: its words on the card (card), the
-// Next of the orchestrator's wait (next, with land-state.mjs's Ways) and how the card draws it (tone, quiet for one that
-// only waits).
+// What keeps the land pass from a land that waits, by the land step that says so: its words on the card (card), those its
+// run's row says after its state (step), the Next of the orchestrator's wait (next, with land-state.mjs's Ways) and how
+// the card draws it (tone, quiet for one that only waits).
 export const LAND_HOLDS = {
-  running: { tone: 'live', card: () => 'Lander running', next: () => 'A lander is landing the verified build' },
-  held: { tone: 'quiet', card: ({ held }) => `Landing paused: ${held}`, next: ({ held }) => `Landing paused: ${held}; the board launches a lander once that clears` },
-  blocked: { tone: 'quiet', card: ({ blocked, check }) => saying(blocked, (by) => `${check ? 'Check' : 'Landing'} blocked ${by}`), next: ({ blocked, check }) => `${check ? 'Check' : 'Landing'} blocked ${spoken(blocked)}; the board ${check ? 'checks' : 'lands'} it once nothing blocks it` },
-  'rate-limited': { tone: 'quiet', card: ({ words }) => `Landing paused: ${words}`, next: ({ words }) => `Landing paused: ${words}; the board lands it after that` },
-  asking: { tone: 'quiet', card: () => 'Landing waits on its open question', next: () => 'Landing waits on its open question; the board lands it once it is answered' },
-  'worktree-gone': { tone: 'danger', card: () => "Can't land: its worktree is gone", next: (_, { key, stall }) => `Its worktree is gone, so it can't land: restore ${key}'s worktree from its branch, or ${stall}` },
+  running: { tone: 'live', card: () => 'Verifying · starting the full tests', step: () => 'starting the full tests', next: () => 'A lander is landing the verified build' },
+  held: { tone: 'quiet', card: ({ held }) => `Merge paused: ${held}`, step: ({ held }) => held, next: ({ held }) => `Landing paused: ${held}; the board launches a lander once that clears` },
+  blocked: { tone: 'quiet', card: ({ blocked, check }) => saying(blocked, (by) => `${check ? 'Quick check' : 'Merge'} blocked ${by}`), step: ({ blocked }) => saying(blocked, (by) => `blocked ${by}`), next: ({ blocked, check }) => `${check ? 'Check' : 'Landing'} blocked ${spoken(blocked)}; the board ${check ? 'checks' : 'lands'} it once nothing blocks it` },
+  'rate-limited': { tone: 'quiet', card: ({ words }) => `Merge paused: ${words}`, step: ({ words }) => words, next: ({ words }) => `Landing paused: ${words}; the board lands it after that` },
+  asking: { tone: 'quiet', card: () => 'Merge waits on its open question', step: () => 'its open question', next: () => 'Landing waits on its open question; the board lands it once it is answered' },
+  'worktree-gone': { tone: 'danger', card: () => "Can't merge: its worktree is gone", step: () => 'its worktree is gone', next: (_, { key, stall }) => `Its worktree is gone, so it can't land: restore ${key}'s worktree from its branch, or ${stall}` },
 };
 
 // A built card's unfinished stored land as its surfaces read it: land with hold, the step that keeps the land pass from
-// it ({step, held?, blocked?}) or null; and landLine, what the card's status line draws, {words (a Said), since, tone}, or null
-// while a run of the card's says more. from is landStep's inputs with heldAt, the thread's newest hold line, and rests,
-// whether the land is in the board's hands (land-records.mjs landRests). An unpushed land keeps its own words under a
+// it ({step, held?, blocked?}) or null; and landLine, what the card's status line draws, {words (a Said), step, since, tone}, step what
+// its run's row says after its state (run-steps.mjs), or null while a run of the card's says more. from is landStep's inputs
+// with heldAt, the thread's newest hold line, lines, the thread's own, rerun, whether the board is to resume its builder,
+// and rests, whether the land is in the board's hands (land-records.mjs landRests). An unpushed land keeps its own words under a
 // hold: origin still lacks its commit. A check's own run holds nothing: its state says it.
 export function shownLand(land, from) {
   const { relaunched: _, fresh: __, ...step } = STEPS.includes(land.state) ? landStep({ ...from, land }) : { step: 'none' };
@@ -60,10 +62,15 @@ export function shownLand(land, from) {
   // free: the board could take the step now (board-steps.mjs times it).
   const shown = { ...land, hold, ...(step.step === 'launch' && { free: true }) };
   if (!from.rests && land.state !== 'failed') return { land: shown, landLine: null };
+  const heldSince = [land.since, from.heldAt].filter(Boolean).sort().at(-1);
+  // What a failed land resumes its builder for waits out what holds the builders' launches.
+  if (land.state === 'fixing' && from.held && from.rerun) return { land: shown, landLine: { words: `Builder paused: ${from.held}`, step: from.held, since: heldSince, tone: 'quiet' } };
   const own = !hold || (land.state === 'unpushed' && hold.step !== 'running');
-  const row = own ? LAND_STATES[land.state] : LAND_HOLDS[hold.step];
-  const since = hold?.step === 'running' ? from.entry?.at ?? land.since : hold ? [land.since, from.heldAt].filter(Boolean).sort().at(-1) : land.since;
-  return { land: shown, landLine: { words: row.card(own ? land : hold), since, tone: row.tone } };
+  if (!own) return { land: shown, landLine: { words: LAND_HOLDS[hold.step].card(hold), step: LAND_HOLDS[hold.step].step(hold), since: hold.step === 'running' ? from.entry?.at ?? land.since : heldSince, tone: LAND_HOLDS[hold.step].tone } };
+  const { card, tone } = LAND_STATES[land.state];
+  if (!['checking', 'verified', 'landing'].includes(land.state)) return { land: shown, landLine: { words: card(land), since: hold ? heldSince : land.since, tone } };
+  const verifying = verifyStep(land, from.lines);
+  return { land: shown, landLine: { words: VERIFYING(verifying.words), step: verifying.words, since: verifying.at ?? land.since, tone } };
 }
 
 // The orchestrator's wait on built card it for its land, or null while a run of the card's has it: land-fix for one its

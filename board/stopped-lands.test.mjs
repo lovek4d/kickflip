@@ -30,7 +30,7 @@ function world(t, record) {
   fs.writeFileSync(path.join(data, 'agents', 'A1.json'), JSON.stringify({ started: '2026-12-11T09:00:00.000Z', kind: 'claude', verified: { at: '2026-12-11T09:30:00.000Z' }, ...record }));
   const thread = () => fs.existsSync(path.join(data, 'threads', 't__A1.jsonl'))
     ? fs.readFileSync(path.join(data, 'threads', 't__A1.jsonl'), 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [];
-  const built = [{ key: 't/A1', lane: 'progress', builder: { phase: 'landing' } }];
+  const built = [{ key: 't/A1', lane: 'progress', landing: true, builder: { phase: 'verifying' } }];
   return { site, thread, built, record: () => JSON.parse(fs.readFileSync(path.join(data, 'agents', 'A1.json'), 'utf8')) };
 }
 
@@ -70,7 +70,7 @@ test("a land killed with its caller's process tree gets a fault line and its sto
   assert.equal(await closeStoppedLands(w.site, w.built, io), 1);
   const fault = w.thread().filter((m) => m.line === 'land-failed');
   assert.equal(fault.length, 1);
-  assert.match(fault[0].detail, /^its land stopped before it finished \(process \d+ is gone\)$/);
+  assert.match(fault[0].detail, /^its merge stopped before it finished \(process \d+ is gone\)$/);
   assert.equal(runningLand(card), null);
   assert.ok(w.record().done && w.record().handed_back, 'the verified build waits to land again');
   assert.equal(await closeStoppedLands(w.site, w.built, io), 0, 'one line for one stop');

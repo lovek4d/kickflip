@@ -38,12 +38,12 @@ const failed = (head, input = 'error') => ({
 });
 
 // Why a build resumed, from its rerun mark (build-resume.mjs markRerun): from, who or what sent it back; hit, what its
-// land or check hit, by the refusal's own fields (checks.mjs landRefusal), files by name alone as its notes hold their
-// paths; text, the mark's words, for a refusal that keeps none.
-const resumedWhy = ({ from, hit, text }) => (from === 'orchestrator' ? 'sent back by the orchestrator'
-  : hit?.files ? `its ${from} conflicts with ${hit.base} in ${hit.files.map((f) => path.basename(f)).join(', ')}`
-    : hit?.tests ? `its ${from} failed on ${hit.tests.length} test${hit.tests.length === 1 ? '' : 's'}: ${hit.tests.join('; ')}`
-      : hit?.error ? `its ${from} failed: ${hit.error}` : text);
+// land or check hit, by the refusal's own fields (checks.mjs landRefusal), files by name; text, the mark's words, for one
+// that keeps none.
+const resumedWhy = ({ from, hit, text }, run = from === 'land' ? 'merge' : from) => (from === 'orchestrator' ? 'sent back by the orchestrator'
+  : hit?.files ? `its ${run} conflicts with ${hit.base} in ${hit.files.map((f) => path.basename(f)).join(', ')}`
+    : hit?.tests ? `its ${run} failed on ${hit.tests.length} test${hit.tests.length === 1 ? '' : 's'}: ${hit.tests.join('; ')}`
+      : hit?.error ? `its ${run} failed: ${hit.error}` : text);
 
 const HELD = 'Held', RESUMED = 'Resumed', BLOCKED = 'Blocked', FAULT = 'Fault', MOVE = 'move', QUESTIONS = 'questions';
 const REMINDER = 'Reminder';
@@ -93,9 +93,9 @@ export const HUB_LINES = {
   'planner-held': { once: true, tone: 'grey', mark: HELD, text: ({ kind }) => `The ${kind} is paused and starts when the pause ends`, longest: { kind: KIND } },
   paused: { tone: 'grey', mark: HELD, text: ({ words }) => (words === 'usage limit' ? 'Paused at usage limit' : say('Paused: ', words)) },
   'run-stopped': { tone: 'grey', mark: HELD, text: ({ words }) => words, longest: { words: 'build stopped by orchestrator, with its tests and push; a push already sent stays sent' } },
-  'land-moved-first': { tone: 'orange', mark: MOVE, text: ({ words }) => words, longest: { words: 'land moved first by orchestrator' } },
+  'land-moved-first': { tone: 'orange', mark: MOVE, text: ({ words }) => words, longest: { words: 'merge moved first by orchestrator' } },
   'builder-stopped': { tone: 'grey', mark: HELD, text: () => 'Stopped its builder' },
-  'land-waiting': { tone: 'orange', mark: HELD, text: ({ card }) => say('Waiting for ', card, ' to land') },
+  'land-waiting': { tone: 'orange', mark: HELD, text: ({ card }) => say('Waiting for ', card, ' to merge') },
   // retry: the card's newest test run was its land's and failed (landing-line.mjs landRetry), so this wait is the land's retry.
   'test-waiting': { tone: 'orange', mark: HELD, text: ({ place, retry }) => say(retry ? 'Retrying: waiting to test, ' : 'Waiting to test: ', place), longest: { retry: true, place: "12th in line, after the nightly suite's tests" } },
   // [Each repo's test time limit adjusts itself](../docs/adr/2026-12-22-0700-each-repos-test-time-limit-adjusts-itself.md):
@@ -111,7 +111,7 @@ export const HUB_LINES = {
   'fresh-agent': { tone: 'blue', mark: RESUMED, text: ({ kind, cap }) => `Fresh ${kind}: its session was over ${cap}k`, longest: { kind: KIND, cap: 1000 } },
   // docs/adr/2026-11-16-1800-a-phase-change-within-todo-writes-no-thread-line.md: 'prototype-round', 'discussing-start'
   // and 'new-question' draw the lines already in threads.
-  'ready-expired': { tone: 'grey', mark: MOVE, text: () => 'Ready expired after a day unpulled: re-checking against what landed since' },
+  'ready-expired': { tone: 'grey', mark: MOVE, text: () => 'Ready expired after a day unpulled: re-checking against what merged since' },
   // docs/adr/2026-11-26-2200-a-let-me-know-when-reminder-pushes-once.md: a task's reminder set, cancelled, pushed or
   // ended with its task closed.
   'reminder-set': { tone: 'blue', mark: REMINDER, text: ({ when }) => `Reminder set: one push when ${REMIND_WORDS[when]}`, longest: { when: 'needs-you' } },
@@ -126,7 +126,7 @@ export const HUB_LINES = {
   'recheck-released': { tone: 'grey', mark: RESUMED, text: ({ card }) => say('Stays ready: ', card, " touched none of this task's files") },
   unblocked: { tone: 'blue', mark: RESUMED, text: ({ lifted }) => say('Unblocked: ', lifted) },
   'unblocked-done': { tone: 'blue', mark: RESUMED, text: ({ card }) => say('Unblocked: ', card, ' is done') },
-  'unblocked-closed': { tone: 'blue', mark: RESUMED, text: ({ card }) => say('Unblocked: ', card, ' closed without landing') },
+  'unblocked-closed': { tone: 'blue', mark: RESUMED, text: ({ card }) => say('Unblocked: ', card, ' closed without merging') },
   // docs/adr/2026-11-28-2300-blocked-by-names-another-boards-task-or-a-pr.md: a PR the card waited on, its ref.
   'unblocked-merged': { tone: 'blue', mark: RESUMED, text: ({ card }) => say('Unblocked: ', card, ' merged'), longest: { card: PR } },
   'unblocked-pr-closed': { tone: 'blue', mark: RESUMED, text: ({ card }) => say('Unblocked: ', card, ' closed without merging'), longest: { card: PR } },
@@ -135,15 +135,15 @@ export const HUB_LINES = {
   'blocked-stays': { tone: 'blue', mark: BLOCKED, text: ({ blocked }) => say('Blocked ', blocked, ': it stays In Progress') },
   'split-moved': { tone: 'grey', mark: BLOCKED, text: ({ card, to }) => say('Split: ', `${card} became ${to}`, ', so it waits on those now') },
   // docs/adr/2026-11-17-0519-a-land-failing-on-mains-own-test-blocks-on-mains-fix.md
-  'land-held-on-base': { tone: 'orange', mark: BLOCKED, text: ({ card, files }) => say('Not landed: main fails it too, so it waits on main’s fix ', `${card} (${files})`) },
+  'land-held-on-base': { tone: 'orange', mark: BLOCKED, text: ({ card, files }) => say('Not merged: main fails it too, so it waits on main’s fix ', `${card} (${files})`) },
   // [A launch pass saves each launch as it makes it](../docs/adr/2026-12-22-1438-a-launch-pass-saves-each-launch-as-it-makes-it.md):
   // a land, or with push a pull request's push, that ended because its task no longer wanted it, for why (land-moves.mjs
   // landLost, pushLost).
-  'land-cancelled': { tone: 'orange', mark: HELD, text: ({ why, push }) => (push ? `Not pushed: the task was ${why} while its build was tested` : `Not landed: the task was ${why} while its build landed`), longest: { why: 'sent back', push: true } },
+  'land-cancelled': { tone: 'orange', mark: HELD, text: ({ why, push }) => (push ? `Not pushed: the task was ${why} while its build was tested` : `Not merged: the task was ${why} while its build merged`), longest: { why: 'sent back', push: true } },
   // [A land files main's fix once per failure](../docs/adr/2026-12-10-2350-a-land-files-mains-fix-once-per-failure.md): on
   // the task covering main's failing test files, as another land goes on past them: info, never a fault, since that
   // task is already main's fix.
-  'main-still-fails': { once: true, tone: 'blue', mark: 'Filed', text: ({ files }) => say('Another land went on: main still fails ', files) },
+  'main-still-fails': { once: true, tone: 'blue', mark: 'Filed', text: ({ files }) => say('Another merge went on: main still fails ', files) },
   'merge-blocked': { tone: 'blue', mark: BLOCKED, text: ({ blocked }) => say('Not merged: blocked ', blocked) },
   // Launches, requests and moves.
   pulled: { tone: 'orange', mark: BUILD, text: () => 'Moved to In Progress: slot available' },
@@ -241,7 +241,7 @@ export const HUB_LINES = {
   // docs/adr/2026-11-16-0500-a-refused-start-returns-the-card-to-ready.md: builder pick on a refused card clears the refusal.
   'refusal-cleared': { tone: 'grey', mark: MOVE, text: () => 'Cleared the refused start: the next pull may take it' },
   // docs/adr/2026-12-05-1500-a-verified-build-with-nothing-to-land-waits-for-your-done.md
-  'nothing-landed': { tone: 'blue', mark: MOVE, text: () => 'Nothing landed: its branch has nothing to land, so it waits for your Done' },
+  'nothing-landed': { tone: 'blue', mark: MOVE, text: () => 'Nothing merged: its branch changes nothing, so it waits for your Done' },
   // The PRs a merge merged, each a ref (cards.mjs prsInputs); "Merged" with none.
   merged: { tone: 'purple', mark: DONE, text: ({ prs, many }) => (prs.length ? say(`Merged PR${many ? 's' : ''} `, prs) : 'Merged'), longest: { prs: [PR, PR], many: true } },
   // docs/adr/2026-12-10-1210-a-refused-merge-tap-offers-merge-anyway-for-the-owners-judgment.md: what the owner's Merge
@@ -255,7 +255,7 @@ export const HUB_LINES = {
   'check-passed': { tone: 'green', mark: DONE, text: ({ found }) => say('Check passed: ', found) },
   // [Finished work waits for the owner only when nobody else can check it](../docs/adr/2026-12-21-2127-finished-work-waits-for-the-owner-only-when-nobody-else-can-check-it.md):
   // the step a task going ready will wait on, which item set holds to this line's room, and the step taken off.
-  'owner-step-waits': { tone: 'blue', mark: MOVE, text: ({ step }) => say('After it lands it waits for you: ', step) },
+  'owner-step-waits': { tone: 'blue', mark: MOVE, text: ({ step }) => say('After it merges it waits for you: ', step) },
   'owner-step-dropped': { tone: 'grey', mark: MOVE, text: () => 'Its step for you was taken off' },
   // docs/adr/2026-11-18-0200-a-release-card-waits-in-in-review-until-its-release-is-published.md, linking the run.
   'release-published': { tone: 'green', mark: DONE, text: ({ version, target }) => `Published ${version}${target ? ` to ${target}` : ''}`, longest: { version: VERSION, target: 'npm' } },
@@ -284,10 +284,10 @@ export const HUB_LINES = {
         : split ? `Its ${base} has commits of its own. Bring them together with git -C ${folder} merge ${onto}`
           : `Git couldn't move it: ${why}. The next pull tries again.`,
     ].join('\n'),
-    text: ({ base, files, split, why, hub }) => say(hub ? `Landed, but the hub runs older code than ${base}: ` : `Landed, but your folder is behind ${base}: `,
+    text: ({ base, files, split, why, hub }) => say(hub ? `Merged, but the hub runs older code than ${base}: ` : `Merged, but your folder is behind ${base}: `,
       files.length ? `your edits are in the way in ${files.join(', ')}` : split ? `its ${base} has commits of its own` : why),
     longest: { base: 'a-long-base-branch', files: [], split: false, hub: true } },
-  'landed-on-merge': { tone: 'green', mark: DONE, text: ({ base }) => say('Landed on ', base, ' on your Merge') },
+  'landed-on-merge': { tone: 'green', mark: DONE, text: ({ base }) => say('Merged into ', base, ' on your Merge') },
   // A land a lander takes over: the card still reads merging (domain.mjs workItem).
   'lander-handoff': { tone: 'orange', mark: BUILD, text: ({ why }) => `Not merged yet: ${why}`, longest: { why: 'rebase conflicts' } },
   // Draws the lines already in threads.
@@ -307,7 +307,7 @@ export const HUB_LINES = {
   // resumed (rerun).
   'builder-told': told('Passed to the builder: '),
   // [Builder resume takes any task In Review or Done back](../docs/adr/2026-12-25-0245-builder-resume-takes-any-task-in-review-or-done-back.md)
-  'resume-after-land': told('Goes to a builder once its land ends: '),
+  'resume-after-land': told('Goes to a builder once its merge ends: '),
   'resume-after-run': told('Goes to a builder once its last run ends: '),
   'builder-rerun': { tone: 'orange', mark: BUILD, ...led('Resumed: ', 'text'), text: (inputs) => say('Resumed: ', resumedWhy(inputs)) },
   // docs/adr/2026-11-15-0040-a-cold-resume-past-150k-starts-a-fresh-agent-with-a-handoff.md: cap, in thousands of tokens.
@@ -330,11 +330,11 @@ export const HUB_LINES = {
   'planner-ended': { mark: FAULT, fault: true, wait: 'run', ...failed(({ kind, after }) => `${kind[0].toUpperCase()}${kind.slice(1)} ended after ${after}: `), longest: { kind: 'visual agent', after: '99 h 59 m' } },
   'planner-failed': { mark: FAULT, fault: true, wait: 'run', ...failed(({ kind }) => `Couldn't start the ${kind}: `), longest: { kind: 'visual agent' } },
   'helper-failed': { mark: FAULT, fault: true, wait: null, ...failed(({ name }) => `Couldn't start helper ${name}: `), longest: { name: 'a-helper-name-of-24-char' } },
-  // run names what exited: the builder, the lander, the check or the rebase run (runs.mjs reviveHeadless and launchRebases, land-pass.mjs).
-  'exited-twice': { mark: FAULT, fault: true, wait: 'stale', text: ({ run = 'builder' }) => `Its ${run} exited twice unfinished; it waits on the orchestrator`, longest: { run: 'rebase run' } },
+  // run names what exited: the builder, the merge, the quick check or the rebase (runs.mjs reviveHeadless and launchRebases, land-pass.mjs).
+  'exited-twice': { mark: FAULT, fault: true, wait: 'stale', text: ({ run = 'builder' }) => `Its ${run} exited twice unfinished; it waits on the orchestrator`, longest: { run: 'quick check' } },
   'resume-failed': { mark: FAULT, fault: true, wait: 'resuming', ...failed("Couldn't resume the builder headless: ") },
   'relaunch-failed': { mark: FAULT, fault: true, wait: 'resuming', ...failed("Couldn't relaunch the builder headless: ") },
-  'lander-failed': { mark: FAULT, fault: true, wait: 'stale', ...failed("Couldn't launch the lander; land it by hand: ") },
+  'lander-failed': { mark: FAULT, fault: true, wait: 'stale', ...failed("Couldn't start its merge; merge it by hand: ") },
   'rebase-failed': { mark: FAULT, fault: true, wait: null, ...failed(({ pr }) => `PR ${pr} conflicts, but the rebase run couldn't start: `), longest: { pr: PR } },
   'rebase-launch-failed': { mark: FAULT, fault: true, wait: 'stale', ...failed("Couldn't launch the rebase run; it reads stopped: ") },
   // docs/adr/2026-11-09-1626-gh-refuses-while-githubs-hourly-limit-holds.md: a merge or a finish's PR that GitHub's limit refused.
@@ -342,9 +342,9 @@ export const HUB_LINES = {
   'merge-refused': { mark: FAULT, fault: true, wait: null, ...failed('Not merged: ', 'why') },
   'ready-refused': { mark: FAULT, fault: true, wait: null, ...failed('Not marked ready: ', 'why') },
   'land-failed': { mark: FAULT, fault: true, wait: 'stale', ...failed('Not merged: ', 'why') },
-  // A handed-off build's check failed and the board can't resume its builder (build-check.mjs checkBuild).
-  'check-failed': { mark: FAULT, fault: true, wait: 'stale', ...failed('Check failed: ', 'why') },
-  'push-failed': { mark: FAULT, fault: true, wait: 'stale', ...failed(({ base }) => `Landed, but ${base} didn't reach origin: `), longest: { base: 'a-long-base-branch' } },
+  // A handed-off build's check failed and its builder can't resume (build-check.mjs checkBuild).
+  'check-failed': { mark: FAULT, fault: true, wait: 'stale', ...failed('Quick check failed: ', 'why') },
+  'push-failed': { mark: FAULT, fault: true, wait: 'stale', ...failed(({ base }) => `Merged, but ${base} didn't reach origin: `), longest: { base: 'a-long-base-branch' } },
   // [Every outgoing post of a task goes through one seam](../docs/adr/2026-12-09-0855-every-outgoing-post-of-a-task-goes-through-one-seam.md):
   // a post's first failure, where it went and why (outside-posts.mjs recordPost).
   'post-failed': { mark: FAULT, fault: true, wait: null, ...failed((post) => `Couldn't post ${post.what} to ${placeOf(post)}: `), longest: POST },

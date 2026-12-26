@@ -220,7 +220,7 @@ test("a Linear board creates and checks issues through Hub's key, and each card 
   assert.deepEqual(issueEdits(gh), [['close', 42, 'COMPLETED']]);
   assert.deepEqual(thread('F6'), [['ticket-closed', 'Closed o/r#42 on GitHub']]);
   // The line on the card it unblocked names the finished card by its ticket, not its id.
-  assert.deepEqual(lines(site('audit', 'data', 'threads', 'audit__H8.jsonl')).map((m) => m.text).slice(-1), ['Unblocked: #42 closed without landing']);
+  assert.deepEqual(lines(site('audit', 'data', 'threads', 'audit__H8.jsonl')).map((m) => m.text).slice(-1), ['Unblocked: #42 closed without merging']);
   assert.equal(await close('G7', 'Merged.'), 0);
   assert.equal(out.at(-1), 'Left o/r#41 as it is on GitHub: assigned to someone else');
   assert.equal(issueEdits(gh).some(([, number]) => number === 41), false);

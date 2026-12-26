@@ -189,7 +189,7 @@ test("at 390px the Repo section's facts sit under the repo row, each whole on it
         over: lines.filter((l) => l.scrollWidth > l.clientWidth || l.getBoundingClientRect().right > innerWidth).length, stacked: lines.every((l, i) => !i || l.getBoundingClientRect().top >= lines[i - 1].getBoundingClientRect().bottom),
         red: getComputedStyle(box.querySelector('.bad a')).color === getComputedStyle(box.querySelector('.bad')).color && getComputedStyle(box.querySelector('.bad')).color !== getComputedStyle(lines[0]).color };
     })()`);
-    assert.deepEqual(seen, { names: ['Folder', 'Boards', 'Land test time limit', 'Nightly test time limit', 'Last tests on main', 'Last nightly', 'The same on every board of this repo.'], controls: 0, under: true, over: 0, stacked: true, red: true });
+    assert.deepEqual(seen, { names: ['Folder', 'Boards', 'Merge test time limit', 'Nightly test time limit', 'Last tests on main', 'Last nightly', 'The same on every board of this repo.'], controls: 0, under: true, over: 0, stacked: true, red: true });
     if (process.env.KICKFLIP_SETTINGS_SHOTS) await p.shot('#boardRepo', path.join(process.env.KICKFLIP_SETTINGS_SHOTS, 'repo-facts-390.png'));
   } finally { await p.close(); }
 });

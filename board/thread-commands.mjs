@@ -91,7 +91,7 @@ export const THREAD_COMMANDS = {
         more: "A reply that posts to a Slack thread draws only on its task: it is refused when it names a PR or ticket (#n, owner/repo#n, a Linear id or either's URL) that isn't the task's ticket or PR, or named in its ask or thread. No flag lets a task key through.",
       }),
       summary: SUMMARY,
-      keep: on('you go on working: the reply reads working… until your next one without it'),
+      keep: on('you go on working: the reply reads thinking… until your next one without it'),
       ref: REF,
     },
     writes: (site, [id]) => [id],
@@ -156,7 +156,7 @@ export const THREAD_COMMANDS = {
         more: 'The task gets a card with the whole script, "Runs on <host> as <user>", and Run (held) and Decline, and reads Action needed until the owner runs or declines it; a newer offer replaces it. It runs 10 minutes at most, and a script-result event brings back its exit code and output tail.',
       }),
       summary: SUMMARY,
-      keep: on('you go on working: the line reads working… until your next one without it, while commands on other tasks go through', {
+      keep: on('you go on working: the line reads thinking… until your next one without it, while commands on other tasks go through', {
         more: "It says what you will do before a long read or run. An agent's start on the task, --keep on another task, item set --let-go and your turn's end stop it too.",
       }),
       ref: REF,

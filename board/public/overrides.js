@@ -14,9 +14,9 @@
     sub: () => `Mirrors each task’s conversation between Linear and kickflip${settings().pull_issues === 'assigned' ? ', on issues assigned to you' : ''}.`,
     // On, the saved line says what the row does.
     saved(on) { return `Saved. ${on ? this.sub() : 'Responds on Linear only to comments that say kickflip or !kf.'}`; } },
-  { key: 'auto_merge', autonomous: true, label: 'Auto merge', sub: () => 'Claude merges a PR once it is approved, green and merges cleanly, and lands a build waiting to merge into the base branch.',
+  { key: 'auto_merge', autonomous: true, label: 'Auto merge', sub: () => 'Claude merges a PR once it is approved, green and merges cleanly, and a verified build with no PR into the base branch.',
     saved: (on) => (opensPRs() ? (on ? 'Saved. Claude merges approved, green PRs itself.' : 'Saved. Approved, green PRs wait for your Merge.')
-      : on ? 'Saved. Each verified task lands on the base branch by itself.' : 'Saved. Each verified task waits for your Merge.') },
+      : on ? 'Saved. Each verified task merges into the base branch by itself.' : 'Saved. Each verified task waits for your Merge.') },
   // [The Close switch lets the orchestrator mark a task Done](../../docs/adr/2026-12-14-0230-the-close-switch-lets-the-orchestrator-mark-a-task-done.md)
   { key: 'auto_close', autonomous: true, label: 'Close', sub: () => 'The orchestrator marks a task Done without your tap, with a thread line saying so.',
     saved: (on) => (on ? 'Saved. The orchestrator may mark a task Done.' : 'Saved. Only your Done closes a task.') },

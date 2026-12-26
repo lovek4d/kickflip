@@ -18,11 +18,11 @@ export async function closeStoppedLands(site, items, io) {
   for (const item of items) {
     if (item.lane === 'done') continue;
     if (item.land?.state === 'landing') await settledLand(site, item.key);
-    if (item.builder?.phase !== 'landing') continue;
+    if (!item.builder || !item.landing) continue;
     const marker = takeStoppedLand(await cardName(site, item.key));
     if (!marker) continue;
     stopped++;
-    await appendStatus(site, item.key, 'land-failed', { why: `its land stopped before it finished (process ${marker.pid} is gone)` });
+    await appendStatus(site, item.key, 'land-failed', { why: `its merge stopped before it finished (process ${marker.pid} is gone)` });
     let handed = false;
     if (marker.merge) await stopHeldMerge(site, item.key);
     else if (await hasOpenRecord(site, item.key) && !(await openRuns(site, item.key)).some((r) => builds(r) && Number.isInteger(r.pid) && pidAlive(r.pid))) {

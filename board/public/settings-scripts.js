@@ -129,7 +129,7 @@ globalThis.BoardScripts.mount = (B, { answers, buildTarget, showBuildTargets, sc
     showRow();
   };
   const savedWords = (name) => (isOff(name) ? `Saved. kickflip’s copy is off, so the repo’s .kickflip/${name} still runs.`
-    : name === 'release' ? 'Saved. The next release task’s land runs it.' : name === 'test' ? 'Saved. The next land runs it.'
+    : name === 'release' ? 'Saved. The next release task’s merge runs it.' : name === 'test' ? 'Saved. The next merge runs it.'
       : name === buildNameOf(buildTarget()) ? 'Saved. Main rebuilds with it; each task takes it from its next build.' : 'Saved. Pick it under Build target, in Board settings, to run it.');
   const url = site.url('api/scripts');
   answers.load(url, (body, ok) => {

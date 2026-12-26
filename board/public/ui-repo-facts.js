@@ -23,7 +23,7 @@
   const lines = ({ folder, boards, branch, limits, main, nightly }) => [
     folder && ['Folder', esc(folder)],
     boards.length > 1 && ['Boards', boards.map((route) => `/${esc(route)}`).join(', ')],
-    ['Land test time limit', limitWords(limits.land)],
+    ['Merge test time limit', limitWords(limits.land)],
     ['Nightly test time limit', limitWords(limits.nightly)],
     main && [`Last tests on ${esc(branch)}`, endWords(main)],
     nightly && ['Last nightly', endWords(nightly)],

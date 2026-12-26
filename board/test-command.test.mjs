@@ -52,7 +52,7 @@ test('words that reach the task stop its test run, with no failure recorded, and
   await building(t);
   const out = await testing(async () => { await running(); await say('Make it a button'); });
   assert.match(out, stopped);
-  assert.deepEqual([lastEnd().text, lastEnd().failed], [`Building: ${STOPPED}`, undefined]);
+  assert.deepEqual([lastEnd().text, lastEnd().failed], [`Working: ${STOPPED}`, undefined]);
   assert.deepEqual(logs(), []);
   assert.deepEqual(newsOf(record()), [['orchestrator', 'Make it a button']], 'the stop leaves them for the builder to read');
   assert.match((await takeNews(site('orch'), KEY)).join('\n'), /the orchestrator wrote: Make it a button/);

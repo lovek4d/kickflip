@@ -884,7 +884,7 @@ test("the hub page's Board defaults section, right under Usage, opens with a row
   assert.equal(control('auto_merge').getAttribute('action'), '/_hub/settings/auto-merge');
   await submit('on', 'auto_merge');
   assert.deepEqual([posts.at(-1).url, posts.at(-1).opts.body.toString()], ['/_hub/settings/auto-merge', 'value=on']);
-  assert.deepEqual([selected('auto_merge'), desc('auto_merge')], ['on', 'Claude merges a PR once it is approved, green and merges cleanly, and lands a build waiting to merge into the base branch.']);
+  assert.deepEqual([selected('auto_merge'), desc('auto_merge')], ['on', 'Claude merges a PR once it is approved, green and merges cleanly, and a verified build with no PR into the base branch.']);
   // docs/adr/2026-12-14-1010-auto-implement-stages-any-task-the-orchestrator-judges-ready.md: off until the owner turns it on.
   assert.deepEqual([selected('auto_start'), desc('auto_start')], ['off', 'Only your Start starts a task.']);
   await submit('on', 'auto_start');

@@ -605,7 +605,7 @@ test('item set refuses to start a blocked item, and finishing a dep prints, thre
   const done = await closeTask('orch', 'd/A1', { text: 'Done.' });
   assert.equal(done.code, 0);
   assert.deepEqual(done.out.split('\n').filter((l) => l.startsWith('unblocked')), ['unblocked: d/A2']);
-  assert.deepEqual(lines(site('orch', 'data', 'threads', 'd__A2.jsonl')).map(({ ts, ...m }) => m), [{ who: 'claude', kind: 'hub', line: 'unblocked-closed', text: 'Unblocked: A1 closed without landing', actor: { role: 'board' } }]);
+  assert.deepEqual(lines(site('orch', 'data', 'threads', 'd__A2.jsonl')).map(({ ts, ...m }) => m), [{ who: 'claude', kind: 'hub', line: 'unblocked-closed', text: 'Unblocked: A1 closed without merging', actor: { role: 'board' } }]);
   assert.equal(fs.existsSync(site('orch', 'data', 'threads', 'd__A3.jsonl')), false);
   assert.deepEqual(events().map((e) => e.data), [{ key: 'd/A2' }]);
   assert.ok(events()[0].id);
@@ -622,7 +622,7 @@ test('item set refuses to start a blocked item, and finishing a dep prints, thre
   const merged = await closeTask('orch', 'd/A2', { text: 'Merged.' });
   assert.deepEqual(merged.out.split('\n').filter((l) => l.startsWith('unblocked')), ['unblocked: d/A3']);
   assert.deepEqual(events().map((e) => e.data.key), ['d/A2', 'd/A3']);
-  assert.deepEqual(lines(site('orch', 'data', 'threads', 'd__A2.jsonl')).filter((m) => m.kind !== 'audit').map((m) => m.text), ['Unblocked: A1 closed without landing', 'Merged.']);
+  assert.deepEqual(lines(site('orch', 'data', 'threads', 'd__A2.jsonl')).filter((m) => m.kind !== 'audit').map((m) => m.text), ['Unblocked: A1 closed without merging', 'Merged.']);
   const dropped = await closeTask('orch', 'd/A3', { text: 'Dropped: A5 covers it.' });
   assert.equal(dropped.code, 0);
   assert.match(dropped.out, /unblocked: d\/A5/);

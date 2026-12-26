@@ -29,7 +29,7 @@ const view = async () => {
 };
 const land = (extra) => inHome(() => closeCard(site('orch'), 'w/A1', 'land', { text: 'Checked.', ...extra }));
 const ready = (...flags) => set('--phase', 'ready', '--text', 'Nothing overlaps it.', ...flags);
-const WAITS = `After it lands it waits for you: ${STEP}`;
+const WAITS = `After it merges it waits for you: ${STEP}`;
 const DROPPED = 'Its step for you was taken off';
 
 test('a task made ready with an owner step says in its thread that it will wait for the owner, and for what', async () => {
@@ -56,7 +56,7 @@ test('a step and a ready check past the length asked for are taken, and their li
   const [step, check] = ['x'.repeat(190), 'y'.repeat(190)];
   const r = await set('--phase', 'ready', '--text', check, '--owner-step', step);
   assert.equal(r.code, 0, r.err);
-  assert.deepEqual(thread().slice(-2), [`Marked as ready · ${check}`, `After it lands it waits for you: ${step}`]);
+  assert.deepEqual(thread().slice(-2), [`Marked as ready · ${check}`, `After it merges it waits for you: ${step}`]);
 });
 
 test('an empty --owner-step takes the step and its check off, and the task then closes at its land', async () => {

@@ -9,7 +9,7 @@
 // effectOf's, applied here and nowhere else.
 // [The orchestrator's line on a longer job reads working… until its answer](../docs/adr/2026-12-24-0246-the-orchestrators-line-on-a-longer-job-reads-working-until-its-answer.md)
 // A line with --keep answers and holds the card: kept says no answer is owed, until a read of new words there, and
-// kept_at is when that line's command began, which the line and the card read working… from. Its next line without
+// kept_at is when that line's command began, which the line and the card read thinking… from. Its next line without
 // --keep, --let-go, a --keep on another card, an agent's start there and the turn's end (releaseKept) end it.
 import path from 'node:path';
 import { editJSON, itemSources, readJSON, readEvents } from './files.mjs';
@@ -61,7 +61,7 @@ export async function unansweredTopic(site) {
 const empty = (topic) => { for (const k of Object.keys(topic)) delete topic[k]; };
 // Card key becomes the topic, releasing any other; again (key is the topic already) keeps its since. keptAt, when its line
 // with --keep began, holds it as answered. read says its words were handed over: on a kept topic they owe an answer of
-// their own, thought about from now, beside the line that still reads working….
+// their own, thought about from now, beside the line that still reads thinking….
 function takeTopic(site, key, { again = false, keptAt = null, read = false } = {}) {
   return editJSON(topicFile(site), (topic) => {
     const now = new Date().toISOString();
@@ -75,7 +75,7 @@ async function releaseTopic(site, keys) {
   if (!keys.includes((await readTopic(site))?.key)) return;
   await editJSON(topicFile(site), empty);
 }
-// Ends the working… of the line held with --keep, and the topic with it. With key, an agent that started there, only that
+// Ends the thinking… of the line held with --keep, and the topic with it. With key, an agent that started there, only that
 // card's, and a topic with newer words unanswered stays the topic; without it the session's turn ended, and nothing is held.
 export async function releaseKept(site, key = null) {
   if (!(await readTopic(site))?.kept_at) return;
@@ -194,7 +194,7 @@ export async function refuseUnrepliedAnswer(site, name, args, f) {
 }
 
 // After command name, started at began, ran with args and flags f, acting on the cards actedOn. A run's own start does what
-// a tap asked for and ends its card's working…, whoever runs it; the rest is the orchestrator's alone, by the command's effect. Any of its commands
+// a tap asked for and ends its card's thinking…, whoever runs it; the rest is the orchestrator's alone, by the command's effect. Any of its commands
 // takes up what its cards hold of the messages words don't end, and ends those any act does. Its answer ends the ones
 // words end too, or the one it replies to; the topic ends with it unless a message there is still owed words, and passes
 // to the next. Any other command takes the last of the cards, a read what readTakes or threadTakes says. A topic held

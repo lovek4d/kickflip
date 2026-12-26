@@ -240,7 +240,7 @@ test("a repo's .kickflip/release replaces land's release: check before landing r
   const head = git(repo, 'rev-parse', 'main');
   assert.ok(failed.out.includes(`\npushed main to origin\nlanded, but release 0.9.0 didn't ship: .kickflip/release ship exited 1\nregistry said no\nrun .kickflip/release ship 0.9.0 ${head} in ${repo}\n`), failed.out);
   assert.equal(itemOf('A3').lane, 'done');
-  assert.match(threadOf('A3').at(-1).text, /^Landed, but release 0\.9\.0 didn't reach origin: \.kickflip\/release ship exited 1/);
+  assert.match(threadOf('A3').at(-1).text, /^Merged, but release 0\.9\.0 didn't reach origin: \.kickflip\/release ship exited 1/);
   fs.rmSync(calls);
 
   allow();
@@ -253,7 +253,7 @@ test("a repo's .kickflip/release replaces land's release: check before landing r
   // with the box off the card reads untagged and its thread offers the check and ship as a Run card.
   assert.equal(itemOf('A4').release.state, 'untagged');
   const offer = threadOf('A4').at(-1);
-  assert.match(offer.text, /^1\.0\.0 landed but isn't tagged: Run release script is off/);
+  assert.match(offer.text, /^1\.0\.0 merged but isn't tagged: Run release script is off/);
   const sha = git(repo, 'rev-parse', 'main');
   assert.equal(offer.script.body, `cd '${repo}' && git fetch -q origin && '.kickflip/release' check 1.0.0 ${sha} && '.kickflip/release' ship 1.0.0 ${sha}\n`);
   assert.equal(itemOf('A2').release, undefined);

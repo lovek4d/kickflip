@@ -47,12 +47,12 @@ test('builder done on a build that keeps a worktree finishes the card: it needs 
   assert.deepEqual([untexted.code, untexted.err], [1, 'builder_done finishes w/A1: pass `"text":"<what you checked>"`, or `"next":"<what happens next>"` to stop without finishing\n']);
   const failed = await onOrch('builder', 'done', 'w/A1', '--summary', 'Built it.', '--text', 'Checked it.');
   assert.equal(failed.code, 1);
-  assert.match(failed.err, /^tests failed in .*; nothing landed\n\.kickflip\/test exited 1\n/);
+  assert.match(failed.err, /^tests failed in .*; nothing merged\n\.kickflip\/test exited 1\n/);
   assert.deepEqual([git(repo, 'rev-parse', 'main'), typeof record().done, itemOf().lane, itemOf().land.state], [main, 'string', undefined, 'verified']);
   assert.match(itemOf().land.refused, /^tests failed in /, "a session's own build has no session the board can resume");
   const line = threadOf().findLast((m) => m.line === 'land-failed');
-  assert.match(line.text, /^Not merged: tests failed in .*; nothing landed$/);
-  assert.match(line.detail, /^tests failed in .*; nothing landed\n\.kickflip\/test exited 1/, 'the whole refusal folds under it');
+  assert.match(line.text, /^Not merged: tests failed in .*; nothing merged$/);
+  assert.match(line.detail, /^tests failed in .*; nothing merged\n\.kickflip\/test exited 1/, 'the whole refusal folds under it');
 
   assert.equal((await onOrch('builder', 'start', 'w/A1')).code, 0);
   stubTests(worktree());
@@ -198,7 +198,7 @@ test('a push that fails refuses the finish with its reason and keeps the worktre
   assert.equal(failed.code, 1);
   assert.match(failed.err, /^main didn't reach origin: .+; its worktree is kept, and finishing again pushes main without testing again\n$/);
   const line = threadOf('A1').at(-1);
-  assert.match(line.text, /^Landed, but main didn't reach origin: fatal: .*gone\.git' does not appear to be a git repository$/);
+  assert.match(line.text, /^Merged, but main didn't reach origin: fatal: .*gone\.git' does not appear to be a git repository$/);
   assert.deepEqual([line.fold, line.reason], [true, itemOf('A1').land.error]);
   assert.match(line.detail, /^fatal: .*\nfatal: Could not read from remote repository\./, "git's whole error folds under it");
   assert.deepEqual([fs.existsSync(treeOf('A1')), itemOf('A1').lane, typeof record('A1').done], [true, 'progress', 'string']);
@@ -461,7 +461,7 @@ test("builder verified leaves a card handed back while one of its questions is o
   const resumes = await onOrch('builder', 'verified', 'w/A1');
   assert.equal(resumes.code, 1, resumes.out);
   assert.equal(resumes.err, `${conflict}\nThe board resumes its builder with that.\n`);
-  assert.deepEqual([record().rerun.text, newsOf(record()), typeof record().verified.at], [`Its land failed: ${conflict}`, [['land', conflict]], 'string']);
+  assert.deepEqual([record().rerun.text, newsOf(record()), typeof record().verified.at], [`Its merge failed: ${conflict}`, [['land', conflict]], 'string']);
 });
 
 // A verified build with nothing to land, its card In Progress as the board settled it, whose build record keeps the
@@ -542,7 +542,7 @@ test("a failed land's resume mark is on disk before its landing marker goes, so 
   });
   assert.match((await finishWith(failing())).err, /^tests failed in /);
   assert.equal(seen.length, 1, 'the landing marker went once');
-  assert.match(seen[0], /^Its land failed: tests failed in /);
+  assert.match(seen[0], /^Its merge failed: tests failed in /);
 });
 
 test("with Auto-merge off, builder done on a local board verifies the build and holds it for the owner's Merge; merge after the tap rebases onto main as it is, lands it, closes the card and pushes main", async () => {
@@ -576,7 +576,7 @@ test("with Auto-merge off, builder done on a local board verifies the build and 
   assert.equal(git(repo, 'show', 'main:later.txt'), 'main moved');
   assert.equal(git(origin, 'rev-parse', 'main'), git(repo, 'rev-parse', 'main'));
   assert.deepEqual([itemOf().lane, itemOf().merge_ready], ['done', undefined]);
-  assert.deepEqual(threadOf().slice(-2).map((m) => m.text), ['Landed on main on your Merge', 'Fast-forwarded and pushed main to origin with 1 unpushed commit']);
+  assert.deepEqual(threadOf().slice(-2).map((m) => m.text), ['Merged into main on your Merge', 'Fast-forwarded and pushed main to origin with 1 unpushed commit']);
   assert.equal(fs.existsSync(worktree()), false);
 });
 

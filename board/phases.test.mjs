@@ -12,12 +12,11 @@ const auditItem = (id = 'A1') => read(site('audit', 'data', 'items.json')).items
 const auditThread = (id = 'A1') => { try { return lines(site('audit', 'data', 'threads', `audit__${id}.jsonl`)); } catch { return []; } };
 const moveLines = (id) => auditThread(id).filter((m) => m.kind === 'move').map((m) => m.text);
 
-// docs/adr/2026-11-14-0600-builders-run-only-their-own-tests-and-the-land-runs-affected-once.md: no testing step; a
-// builder's tests are part of building, and the land's run is part of landing.
-test("each lane's phases, in order: Todo's, the four build steps, In Review's and Done's", async () => {
+// [One line runs from an agent's brief to its merge](../docs/adr/2026-12-26-0430-one-line-runs-from-an-agents-brief-to-its-merge.md)
+test("each lane's phases, in order: Todo's, a build's stages, In Review's and Done's", async () => {
   assert.deepEqual(JSON.parse(JSON.stringify(PHASES)), {
     todo: ['new', 'triaging', 'backlog', 'discussing', 'grilling', 'prototyping', 'reading', 'staging', 'ready'],
-    progress: ['reading', 'building', 'checking', 'landing'],
+    progress: ['reading', 'working', 'verifying'],
     review: ['draft', 'reviewers', 'merge'],
     done: ['merged', 'closed'],
   });
@@ -51,9 +50,9 @@ test('moveCard writes the lane and its phase together; a phase change inside a l
   await moveCard(dir, 'audit/A1', 'todo', 'nothing builds it');
   assert.equal(await moveCard(dir, 'audit/A1', 'progress', 'a build started', 'reading'), 'Moved to In Progress: a build started');
   assert.deepEqual([auditItem().lane, auditItem().phase], ['progress', 'reading']);
-  assert.equal(await moveCard(dir, 'audit/A1', 'progress', 'a build started', 'building'), null);
-  assert.deepEqual([auditItem().lane, auditItem().phase], ['progress', 'building']);
-  assert.equal(await moveCard(dir, 'audit/A1', 'progress', 'a build started', 'building'), null);
+  assert.equal(await moveCard(dir, 'audit/A1', 'progress', 'a build started', 'working'), null);
+  assert.deepEqual([auditItem().lane, auditItem().phase], ['progress', 'working']);
+  assert.equal(await moveCard(dir, 'audit/A1', 'progress', 'a build started', 'working'), null);
   await assert.rejects(moveCard(dir, 'audit/A1', 'progress', 'x', 'testing'), /no In Progress phase "testing"/);
   assert.equal(await moveCard(dir, 'audit/A1', 'review', 'PR #5 opened', 'draft'), 'Moved to In Review: PR #5 opened');
   assert.equal(await moveCard(dir, 'audit/A1', 'review', 'x', 'reviewers'), null);
@@ -102,23 +101,23 @@ test("the board gives each card its lane's phase: Todo's stored, the build's ste
   ], { P1: { main: open }, C1: { main: checked } }, { 'o/r#1': pr({ isDraft: true }), 'o/r#2': pr({ reviewDecision: 'REVIEW_REQUIRED' }), 'o/r#3': pr({ reviewDecision: 'APPROVED' }) });
   assert.deepEqual(phases(b), {
     N1: ['todo', 'new'], G1: ['todo', 'grilling'], S1: ['todo', 'staging'],
-    P1: ['progress', 'reading'], C1: ['progress', 'checking'],
+    P1: ['progress', 'reading'], C1: ['progress', 'verifying'],
     R1: ['review', 'draft'], R2: ['review', 'reviewers'], R3: ['review', 'merge'],
     D1: ['done', 'merged'], D2: ['done', 'closed'],
   });
 });
 
-test("an In Progress card's phase is its builder's step; a merged PR not yet closed reads merged", async () => {
+test("an In Progress card's phase is its builder's stage, its look over its own diff being its work; a merged PR not yet closed reads merged", async () => {
   const thread = [{ ts: '2026-11-04T09:05:00Z', kind: 'status', who: 'claude', text: 'Checking: the diff', phase: 'checking' }];
   const b = built([
     { id: 'P1', title: 'Checking', lane: 'progress', phase: 'reading' },
     { id: 'M1', title: 'Merged', lane: 'review', prs: [{ number: 4 }] },
   ], { P1: { main: { started: '2026-11-04T09:00:00Z', kind: 'claude' } } }, { 'o/r#4': { state: 'MERGED', mergedAt: '2026-11-04T09:00:00Z' } }, { threads: { 'w/P1': thread } });
-  assert.deepEqual(phases(b), { P1: ['progress', 'checking'], M1: ['done', 'merged'] });
+  assert.deepEqual(phases(b), { P1: ['progress', 'working'], M1: ['done', 'merged'] });
 });
 
 // docs/adr/2026-11-14-0600-builders-run-only-their-own-tests-and-the-land-runs-affected-once.md
-test("a status line written in the gone testing step reads building, as the card's step and the step it reached", async () => {
+test("a status line written in the gone testing step reads working, as the card's stage and the stage it reached", async () => {
   const thread = [{ ts: '2026-11-04T09:05:00Z', kind: 'status', who: 'claude', text: 'Testing: the suite', phase: 'testing' }];
   const open = { started: '2026-11-04T09:00:00Z', kind: 'claude' };
   const done = { ...open, done: '2026-11-04T10:00:00Z' };
@@ -126,9 +125,9 @@ test("a status line written in the gone testing step reads building, as the card
     { id: 'P1', title: 'Running', lane: 'progress', phase: 'reading' },
     { id: 'P2', title: 'Stopped', lane: 'progress', phase: 'reading' },
   ], { P1: { main: open }, P2: { main: done } }, {}, { threads: { 'w/P1': thread, 'w/P2': thread } });
-  assert.deepEqual(phases(b), { P1: ['progress', 'building'], P2: ['progress', 'building'] });
+  assert.deepEqual(phases(b), { P1: ['progress', 'working'], P2: ['progress', 'working'] });
   const card = (id) => b.items.find((i) => i.id === id);
-  assert.deepEqual([card('P1').builder.phase, card('P1').reachedPhase, card('P2').builder, card('P2').reachedPhase], ['building', 'building', null, 'building']);
+  assert.deepEqual([card('P1').builder.phase, card('P1').reachedPhase, card('P2').builder, card('P2').reachedPhase], ['working', 'working', null, 'working']);
 });
 
 test('the settle pass writes each In Progress and In Review phase change quietly, carries the phase on a lane move, and leaves Todo and Done phases to their writers', async () => {

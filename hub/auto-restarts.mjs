@@ -25,7 +25,7 @@ export const readRestarts = ({ now = new Date() } = {}) => readDayLines(autoRest
 // queued land never hold it, since each runs in a process of its own that the restart leaves running. → the reason, or
 // null.
 export function codeRestartHeld({ lands = landQueue } = {}) {
-  return lands().some((l) => l.running) ? 'a land is landing' : null;
+  return lands().some((l) => l.running) ? 'a task is merging' : null;
 }
 
 // docs/adr/2026-12-24-0230-a-hub-restart-for-new-code-takes-its-turn-in-the-line.md
@@ -43,6 +43,6 @@ export const restartInLine = {
 export async function restartHeld({ dir, record = null, builders = openBoardBuilders, lands = landQueue }) {
   if (record?.status === 'busy') return 'its session is busy';
   if ((await builders(dir)).length) return 'a builder is open';
-  if (lands().length) return 'a land is queued or landing';
+  if (lands().length) return 'a merge is queued or running';
   return null;
 }

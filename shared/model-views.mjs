@@ -45,7 +45,7 @@ const view = (name, label, words, value) => ({
 const AUTO = {
   auto_merge: ['Auto merge', {
     off: 'Approved, green PRs and verified builds wait for your Merge.',
-    on: 'Claude merges a PR once it is approved, green and merges cleanly, and lands a build waiting to merge into the base branch.',
+    on: 'Claude merges a PR once it is approved, green and merges cleanly, and a verified build with no PR into the base branch.',
   }],
   // [The Close switch lets the orchestrator mark a task Done](../docs/adr/2026-12-14-0230-the-close-switch-lets-the-orchestrator-mark-a-task-done.md)
   auto_close: ['Close', {

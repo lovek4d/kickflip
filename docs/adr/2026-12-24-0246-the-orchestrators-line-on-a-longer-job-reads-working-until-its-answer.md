@@ -1,6 +1,6 @@
 # The orchestrator's line on a longer job reads working… until its answer
 
-Status: accepted (lovek4d/kickflip#1961). Amends [the orchestrator works on one topic, and its line releases it](2026-12-14-2330-the-orchestrator-works-on-one-topic-and-its-line-releases-it.md) and [every card the orchestrator takes up is answered before it moves on](2026-12-21-0810-every-card-the-orchestrator-takes-up-is-answered-before-it-moves-on.md).
+Status: accepted (lovek4d/kickflip#1961). Amended by [One line runs from an agent's brief to its merge](2026-12-26-0430-one-line-runs-from-an-agents-brief-to-its-merge.md): the kept line reads thinking…, since working is an agent's. Amends [the orchestrator works on one topic, and its line releases it](2026-12-14-2330-the-orchestrator-works-on-one-topic-and-its-line-releases-it.md) and [every card the orchestrator takes up is answered before it moves on](2026-12-21-0810-every-card-the-orchestrator-takes-up-is-answered-before-it-moves-on.md).
 
 ## Context
 

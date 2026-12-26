@@ -31,7 +31,7 @@ const at = new Date().toISOString();
 test("the shell's task card, thread and sidebar row are the board's own markup", () => {
   holds(ui.workLines({ key: 'w/C1', id: 'C1', kind: 'work', ref: 'T-12', lane: 'progress', title: 'Rate limits per API key', footer: [], tags: ['billing'], blockedBy: [], reviewers: [],
     prs: [{ number: 312, url: 'https://github.com/o/app/pull/312', status: 'open', state: 'OPEN', checks: { state: 'pass' } }],
-    builder: { progress: 'Writing the limiter test', words: 'Writing the limiter test', at, started: at, phase: 'building' } }), 'task card');
+    builder: { progress: 'Writing the limiter test', words: 'Writing the limiter test', at, started: at, phase: 'working' } }), 'task card');
   holds(ui.threadMessages([
     { ts: at, who: 'love', text: 'Can a key go over its limit?' },
     { ts: at, who: 'claude', text: 'Yes, for one minute. The limiter counts **whole minutes**.' },

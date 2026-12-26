@@ -665,7 +665,7 @@ BoardView.part((B) => {
   // ended meanwhile, toasts and draws the thread again.
   B.on(B.root, 'click', async (ev) => {
     const b = ev.target.closest('[data-thread] button[data-tests-stop]');
-    if (!b || !(await B.confirm('Stop these tests? Their land or hand-back fails, and the builder picks it up.', { ok: 'Stop' }) && B.alive())) return;
+    if (!b || !(await B.confirm('Stop these tests? The merge or hand-back they are for fails, and the builder picks it up.', { ok: 'Stop' }) && B.alive())) return;
     const key = b.closest('[data-thread]').dataset.thread;
     waitOn(b, B.send('tests-stop', { key })).catch((e) => { B.failed(e); loadThread(key, { force: true }); });
   });

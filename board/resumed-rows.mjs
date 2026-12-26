@@ -65,10 +65,24 @@ function stopsOf(a, record, landing) {
   return { what: landing || a.label === LANDER ? 'land' : neverRan(record) ? 'start' : a.label === 'Builder' ? 'build' : 'run', id };
 }
 
+// [One line runs from an agent's brief to its merge](../docs/adr/2026-12-26-0430-one-line-runs-from-an-agents-brief-to-its-merge.md)
+// thread with the lines of each build whose work merged marked so, by the task's landed land and the ones before it.
+/** @param {any[]} thread @param {any} item @param {Record<string, any>} records */
+export function withMerged(thread, item, records) {
+  const landed = [
+    ...(item.land?.state === 'landed' && item.land.sha ? [item.land.since] : []),
+    ...(item.past_lands ?? []).flatMap((land) => land.times.filter((t) => t.end === 'landed').map((t) => t.ended)),
+  ];
+  if (!landed.length) return thread;
+  const runs = Object.values(records).filter((r) => r?.started);
+  const merged = new Set(landed.map((at) => newestBuild(runs.filter((r) => String(r.started) < String(at)))).filter(Boolean).map((r) => sectionOf(runs, r)));
+  return thread.map((m) => (merged.has(m.run) ? { ...m, merged: true } : m));
+}
+
 // [A land and its retests are resume points of the build's run](../docs/adr/2026-12-22-0510-a-land-and-its-retests-are-resume-points-of-the-builds-run.md)
 // A retest's why: its try's (land-state.mjs startTry), then the tasks that moved the base branch, by key.
 /** @param {import('./stored.d.ts').Resume} resume */
-const retestWhy = ({ why, base, landed }) => `testing again, ${tryWords({ why, base })}${landed?.length ? ` (${landed.join(', ')} landed)` : ''}`;
+const retestWhy = ({ why, base, landed }) => `testing again, ${tryWords({ why, base })}${landed?.length ? ` (${landed.join(', ')} merged)` : ''}`;
 
 /** A resume (build-resume.mjs, a lander's start on the build's run, or a land's start or retest) as its row reads it:
  * why, by its stored from, notesFrom, its notes' length then (null for a lander or a land, which keeps no notes), and
@@ -78,7 +92,7 @@ export function resumeOf(resume) {
   const { from, notes_from: notesFrom, told_from: toldFrom } = resume;
   const cleared = PAUSE_CLEARS[/** @type {keyof typeof PAUSE_CLEARS} */ (from)];
   const why = from === 'retest' ? retestWhy(resume)
-    : { land: 'land failed', check: 'check failed', orchestrator: 'sent back', pr: 'PR rework', lander: 'to land', landing: 'landing' }[from] || cleared?.[1];
+    : { land: 'not merged', check: 'quick check failed', orchestrator: 'sent back', pr: 'PR rework', lander: 'to merge', landing: 'to merge' }[from] || cleared?.[1];
   return { why, notesFrom, ...(toldFrom === undefined ? {} : { toldFrom }) };
 }
 

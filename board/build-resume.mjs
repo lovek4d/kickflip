@@ -35,7 +35,7 @@ export const rerunRefused = (file, error) => editRecord(file, (record) => { if (
 // [A rerun mark is written with its words](../docs/adr/2026-12-20-2130-a-rerun-mark-is-written-with-its-words.md)
 // [A live run never carries a rerun mark](../docs/adr/2026-12-22-0320-a-live-run-never-carries-a-rerun-mark.md)
 export async function markRerun(site, key, { agent, file }, news, pr) {
-  const failed = { land: 'Its land failed: ', check: 'Its check failed: ' }[news.from];
+  const failed = { land: 'Its merge failed: ', check: 'Its check failed: ' }[news.from];
   const why = failed ? news.text.split('\n')[0] : news.text;
   const mark = { at: new Date().toISOString(), from: news.from, text: `${failed ?? ''}${why}`, ...(news.summary ? { summary: news.summary } : {}), ...(news.hit ? { hit: news.hit } : {}), ...(pr ? { pr } : {}) };
   const before = await readRecord(file);

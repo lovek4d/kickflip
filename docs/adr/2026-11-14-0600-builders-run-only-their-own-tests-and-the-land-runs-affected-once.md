@@ -1,6 +1,6 @@
 # Builders run only their own tests; the land runs affected once
 
-Status: accepted (owner's answer t321-shape, "Quick gate, then full affected", 11/13; T-210 folded in by t321-fold, 11/13)
+Status: accepted (owner's answer t321-shape, "Quick gate, then full affected", 11/13; T-210 folded in by t321-fold, 11/13). Its build steps are now stages: [One line runs from an agent's brief to its merge](2026-12-26-0430-one-line-runs-from-an-agents-brief-to-its-merge.md).
 
 Supersedes the builder half of [lands and builders run only the tests a change affects](2026-11-12-2104-lands-and-builders-run-only-the-tests-a-change-affects.md)
 (a builder ran the affected set before hand-back), the "testing is the full suite" bar of

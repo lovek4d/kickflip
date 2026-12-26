@@ -1,0 +1,1 @@
+A build's phase is `reading`, `working` or `verifying`, a run's lines carry `step` and `merged`, and a task carries `verifying`. A copy saved before has the old phases, which the progress bar no longer knows and would draw as no step yet, and a run being verified would read working, until the board answered.

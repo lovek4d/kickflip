@@ -22,7 +22,7 @@ import { failing, failingOnMain, git, home, onHome, passing, scratchRepo, write 
 const NOT_PUSHED = /^not pushed: #1 was closed, sent back or stopped while its build was tested$/;
 /** @type {Record<string, {turn: boolean, marks: [boolean, boolean], toLand: boolean, undone: RegExp, lost: RegExp}>} */
 const RULES = {
-  land: { turn: true, marks: [true, true], toLand: false, undone: /; nothing landed/, lost: /^not landed: #1 was closed, sent back or stopped while its land ran$/ },
+  land: { turn: true, marks: [true, true], toLand: false, undone: /; nothing merged/, lost: /^not landed: #1 was closed, sent back or stopped while its land ran$/ },
   push: { turn: true, marks: [true, true], toLand: false, undone: /; nothing was pushed/, lost: NOT_PUSHED },
   check: { turn: false, marks: [false, false], toLand: true, undone: /; fix them, commit and run builder done again/, lost: NOT_PUSHED },
   'whole check': { turn: true, marks: [true, false], toLand: true, undone: /; fix them, commit and run builder done again/, lost: NOT_PUSHED },

@@ -31,7 +31,7 @@ test('an automatic restart waits while its session is busy, a builder of the boa
   assert.equal(await restartHeld({ dir: '/b', record: null, ...none }), null);
   assert.equal(await restartHeld({ dir: '/b', record: { status: 'busy' }, ...none }), 'its session is busy');
   assert.equal(await restartHeld({ dir: '/b', builders: async (dir) => (dir === '/b' ? [{ key: 'a/1' }] : []), lands: () => [] }), 'a builder is open');
-  assert.equal(await restartHeld({ dir: '/b', builders: async () => [], lands: () => [{ card: 'x', running: true }] }), 'a land is queued or landing');
+  assert.equal(await restartHeld({ dir: '/b', builders: async () => [], lands: () => [{ card: 'x', running: true }] }), 'a merge is queued or running');
 });
 
 // A restart for new code stops a board server or the hub, whose builders, sessions and lands run in processes of their
@@ -39,5 +39,5 @@ test('an automatic restart waits while its session is busy, a builder of the boa
 test('a restart for new code waits only while a land is landing, not on a queued land, a builder or a busy session', async () => {
   assert.equal(await codeRestartHeld({ lands: () => [] }), null);
   assert.equal(await codeRestartHeld({ lands: () => [{ card: 'x', running: false }] }), null);
-  assert.equal(await codeRestartHeld({ lands: () => [{ card: 'x', running: true }, { card: 'y', running: false }] }), 'a land is landing');
+  assert.equal(await codeRestartHeld({ lands: () => [{ card: 'x', running: true }, { card: 'y', running: false }] }), 'a task is merging');
 });

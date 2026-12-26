@@ -222,7 +222,7 @@ const landing = (tests) => finishWith({ runTests: async () => {
   assert.match(first.out, /^A1: it is landing, so the board keeps your words and starts its builder with them once that ends/);
   await resume('And blue');
   assert.deepEqual(itemOf().resume_waits.said.map((s) => s.text), ['Make it a button', 'And blue'], 'kept on the task, so a server restart loses none');
-  assert.ok(threadOf().some((m) => m.text === 'Goes to a builder once its land ends: Make it a button'));
+  assert.ok(threadOf().some((m) => m.text === 'Goes to a builder once its merge ends: Make it a button'));
   return tests.runTests();
 } });
 

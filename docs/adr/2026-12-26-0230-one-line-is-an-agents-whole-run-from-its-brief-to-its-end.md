@@ -2,7 +2,7 @@
 
 Amended by [agents have a model setting, and every run a thinking level](2026-12-26-0420-agents-have-a-model-setting-and-every-run-a-thinking-level.md): an ended run's line names its role, model and level.
 
-Status: accepted (lovek4d/kickflip#2099)
+Status: accepted (lovek4d/kickflip#2099). Amended by [One line runs from an agent's brief to its merge](2026-12-26-0430-one-line-runs-from-an-agents-brief-to-its-merge.md): a build's line goes on through verifying to merged, and a held run reads paused.
 
 Amends [A running run's row is pinned to the bottom of its thread](2026-12-23-1735-a-running-runs-row-is-pinned-to-the-bottom-of-its-thread.md), [A run is one line and its notes open in the reader sheet](2026-12-07-1557-a-run-is-one-line-and-its-notes-open-in-the-reader-sheet.md) and [A hold or skip writes a line when it starts and when it ends](2026-12-07-2300-a-hold-or-skip-writes-a-line-when-it-starts-and-when-it-ends.md).
 

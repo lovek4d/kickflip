@@ -1,5 +1,5 @@
-// [The orchestrator's line on a longer job reads working… until its answer](../docs/adr/2026-12-24-0246-the-orchestrators-line-on-a-longer-job-reads-working-until-its-answer.md)
-// A line or reply posted with --keep reads working… on the thread and on its card, and each thing that ends it ends both.
+// [One line runs from an agent's brief to its merge](../docs/adr/2026-12-26-0430-one-line-runs-from-an-agents-brief-to-its-merge.md)
+// A line or reply posted with --keep reads thinking… on the thread and on its card, and each thing that ends it ends both.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -53,10 +53,10 @@ async function kept(t) {
   await asked(t);
   await ok('thread', 'w/A1', '--text', SAID, '--keep');
 }
-const WORKING = { messages: [['Message m1', null], [SAID, 'working…']], card: 'working…' };
+const WORKING = { messages: [['Message m1', null], [SAID, 'thinking…']], card: 'thinking…' };
 const QUIET = [['Message m1', null], [SAID, null]];
 
-test("the owner's message reads thinking…, then the kept line reads working… with its card, until the answer", async (t) => {
+test("the owner's message reads thinking…, then the kept line reads it with its card, until the answer", async (t) => {
   await asked(t);
   assert.deepEqual(await page(), { messages: [['Message m1', 'thinking…']], card: 'thinking…' });
   await ok('thread', 'w/A1', '--text', SAID, '--keep');
@@ -72,7 +72,7 @@ test("the owner's message reads thinking…, then the kept line reads working…
   assert.doesNotMatch(String((await page()).card), /working|thinking/);
 });
 
-test('a reply with --keep reads working… on the reply, not on the message it answers', async (t) => {
+test('a reply with --keep reads thinking… on the reply, not on the message it answers', async (t) => {
   await asked(t);
   await ok('reply', 'm1', '--text', SAID, '--keep');
   assert.deepEqual(await page(), WORKING);
@@ -80,25 +80,25 @@ test('a reply with --keep reads working… on the reply, not on the message it a
   assert.deepEqual((await page()).messages, [...QUIET, ['It asks every minute.', null]]);
 });
 
-test('a quick answer never reads working…', async (t) => {
+test('a quick answer never reads thinking…', async (t) => {
   await asked(t);
   await ok('thread', 'w/A1', '--text', 'Every minute.');
   assert.deepEqual((await page()).messages, [['Message m1', null], ['Every minute.', null]]);
 });
 
-test('a second kept line takes working… from the first', async (t) => {
+test('a second kept line takes thinking… from the first', async (t) => {
   await kept(t);
   await ok('thread', 'w/A1', '--text', 'Still on it.', '--keep');
-  assert.deepEqual(await page(), { messages: [...QUIET, ['Still on it.', 'working…']], card: 'working…' });
+  assert.deepEqual(await page(), { messages: [...QUIET, ['Still on it.', 'thinking…']], card: 'thinking…' });
 });
 
-test("a newer message of the owner's reads waiting…, then thinking… below the line that still reads working…, and a reply to one of two ends it", async (t) => {
+test("a newer message of the owner's reads waiting…, then thinking… below the line that still reads it, and a reply to one of two ends it", async (t) => {
   await kept(t);
   message('m2');
-  assert.deepEqual(await page(), { messages: [...WORKING.messages, ['Message m2', 'waiting…']], card: 'working…' });
+  assert.deepEqual(await page(), { messages: [...WORKING.messages, ['Message m2', 'waiting…']], card: 'thinking…' });
   message('m3');
   await ok('inbox', 'read');
-  assert.deepEqual(await page(), { messages: [...WORKING.messages, ['Message m2', 'thinking…'], ['Message m3', 'thinking…']], card: 'working…' });
+  assert.deepEqual(await page(), { messages: [...WORKING.messages, ['Message m2', 'thinking…'], ['Message m3', 'thinking…']], card: 'thinking…' });
   await ok('reply', 'm2', '--text', 'Yes.');
   const { messages, card } = await page();
   assert.deepEqual(messages.filter(([, live]) => live), [['Message m3', 'thinking…']]);
@@ -115,7 +115,7 @@ const ENDS = {
   "the turn's end": () => releaseKept(site('orch')),
 };
 for (const [what, end] of Object.entries(ENDS)) {
-  test(`${what} ends working… on the line and the card, which stand as they are`, async (t) => {
+  test(`${what} ends thinking… on the line and the card, which stand as they are`, async (t) => {
     await kept(t);
     await end();
     const { messages, card } = await page();
@@ -124,13 +124,13 @@ for (const [what, end] of Object.entries(ENDS)) {
   });
 }
 
-test('a --keep on another task moves working… there, and a plain command or line there leaves it', async (t) => {
+test('a --keep on another task moves thinking… there, and a plain command or line there leaves it', async (t) => {
   await kept(t);
   await ok('thread', 'w/ENG-1', '--text', 'Noted.');
   await ok('item', 'set', 'w/ENG-1', '--tag', 'ui');
   assert.deepEqual(await page(), WORKING);
   await ok('thread', 'w/ENG-1', '--text', 'Reading this one.', '--keep');
-  assert.deepEqual(await page(undefined, 'w/ENG-1'), { messages: [['Noted.', null], ['Reading this one.', 'working…']], card: 'working…' });
+  assert.deepEqual(await page(undefined, 'w/ENG-1'), { messages: [['Noted.', null], ['Reading this one.', 'thinking…']], card: 'thinking…' });
 });
 
 test('an agent starting there, or a turn ending, leaves a message still unanswered: thinking… while it is the topic, else waiting…', async (t) => {
@@ -164,7 +164,7 @@ test('it goes while the orchestrator is not listening or idle, and the shared bu
   assert.deepEqual(shown(built), WORKING);
 });
 
-test('a line kept on a Done task reads working… on its card too, and a task closed after the line reads none', async (t) => {
+test('a line kept on a Done task reads thinking… on its card too, and a task closed after the line reads none', async (t) => {
   await kept(t);
   const wave = inHome('waves', 'w', 'wave.json');
   const close = (at) => { const file = read(wave); Object.assign(file.items.find((i) => i.id === 'A1'), { lane: 'done', closed_at: at }); write(wave, file); };
@@ -178,7 +178,7 @@ const chrome = sharedChrome();
 const pub = fileURLToPath(new URL('./public/', import.meta.url));
 const cssOf = (file) => fs.readFileSync(file, 'utf8');
 for (const theme of ['light', 'dark']) {
-  test(`at 390px in ${theme}, working… is orange on the line and the card, thinking… is not, and nothing scrolls sideways`, { skip: !chromeInstalled }, async (t) => {
+  test(`at 390px in ${theme}, thinking… is blue on the kept line, the message below it and the card, and nothing scrolls sideways`, { skip: !chromeInstalled }, async (t) => {
     await kept(t);
     message('m2');
     await ok('inbox', 'read');
@@ -188,15 +188,14 @@ for (const theme of ['light', 'dark']) {
     const colors = cssOf(fileURLToPath(new URL('../shared/colors.css', import.meta.url))).replaceAll('(prefers-color-scheme: dark)', theme === 'dark' ? 'all' : 'not all');
     const file = path.join(tempDir('working-line-'), 'page.html');
     fs.writeFileSync(file, `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>${colors}</style>
-<style>${cssOf(`${pub}base.css`)}</style><style>${cssOf(`${pub}cards.css`)}</style><style>${cssOf(`${pub}threads.css`)}</style></head><body><i id="notice" style="color:var(--color-notice)"></i>
+<style>${cssOf(`${pub}base.css`)}</style><style>${cssOf(`${pub}cards.css`)}</style><style>${cssOf(`${pub}threads.css`)}</style></head><body><i id="accent" style="color:var(--accent)"></i>
 <div class="list"><details class="item" open><summary class="work"><span class="status ${it.lane}"></span><div class="title-wrap">${ui.workLines({ footer: footerOf(it), ...it })}</div></summary></details></div><div class="thread">${ui.threadMessages(built.threadViews['w/A1'])}</div>
 <script>{ const color = (el) => getComputedStyle(el).color; const probe = document.createElement('pre'); probe.id = 'probe';
-probe.textContent = JSON.stringify({ scroll: document.documentElement.scrollWidth, wide: [...document.querySelectorAll('body *')].filter((el) => el.getBoundingClientRect().right > 390).map((el) => el.className), notice: color(document.getElementById('notice')), working: [...document.querySelectorAll('.working-now, .working-now .it-pulse')].map(color), thinking: [...document.querySelectorAll('.msg .thinking')].map(color) }); document.body.append(probe); }</script></body></html>`);
+probe.textContent = JSON.stringify({ scroll: document.documentElement.scrollWidth, wide: [...document.querySelectorAll('body *')].filter((el) => el.getBoundingClientRect().right > 390).map((el) => el.className), accent: color(document.getElementById('accent')), card: [...document.querySelectorAll('.item .thinking, .item .thinking .it-pulse')].map(color), thread: [...document.querySelectorAll('.msg .thinking, .msg .thinking .it-pulse')].map(color) }); document.body.append(probe); }</script></body></html>`);
     const got = await chrome.probe(`file://${file}`, 390);
     assert.ok(got.scroll <= 390, `scrollWidth ${got.scroll}px: ${got.wide.join(', ')}`);
-    assert.equal(got.working.length, 4, 'the words and the dot, on the card and on the line');
-    assert.deepEqual([...new Set(got.working)], [got.notice]);
-    assert.equal(got.thinking.length, 1);
-    assert.notEqual(got.thinking[0], got.notice);
+    assert.equal(got.card.length, 2, 'the words and the dot on the card');
+    assert.ok(got.thread.length >= 3, 'the kept line with its dot, and the message below it');
+    assert.deepEqual([...new Set([...got.card, ...got.thread])], [got.accent]);
   });
 }

@@ -459,7 +459,7 @@ async function mergeHeld(site, key, launch) {
     const { base } = builderRepo(site, { repo: repo ?? (await recordedWorktree(site, key, { dir }))?.repo, id: key.split('/')[1] });
     const waits = waitLines(site, key, 'land-waiting');
     try {
-      return await finishCard(site, key, { text: `Landed on ${base} on your Merge.`, closing: ['landed-on-merge', { base }], repo, dir, lockWait: { onWait: waits.onWait, onTurn: waits.over }, merge: true });
+      return await finishCard(site, key, { text: `Merged into ${base} on your Merge.`, closing: ['landed-on-merge', { base }], repo, dir, lockWait: { onWait: waits.onWait, onTurn: waits.over }, merge: true });
     } finally {
       await waits.over();
     }
@@ -471,7 +471,7 @@ async function mergeHeld(site, key, launch) {
       await appendStatus(site, key, 'lander-handoff', { why: { tests: 'tests failed', conflicts: 'rebase conflicts' }[refusal] });
       await landTo(site, key, 'fixing', { from: 'land', reason: why });
       try { await launch(site, { key, model: await builderModel(site, key) }, { why }); } catch (err) {
-        await landTo(site, key, 'failed', { reason: `its lander didn't launch: ${err.message}` });
+        await landTo(site, key, 'failed', { reason: `its merge didn't start: ${err.message}` });
         await appendStatus(site, key, 'lander-failed', { error: err.message });
       }
     } else if (!pushFailed) await appendStatus(site, key, 'land-failed', { why: e.message, whole });
@@ -505,7 +505,7 @@ async function afterPush(site, key, repo, base, { release, commit, fastForwarded
   const github = boardRepo(boardAt(site).route).github;
   if (github) {
     const subject = git(repo, 'log', '-1', '--format=%s', commit).out;
-    const posted = await commentTicket(await boardSource(site), (await loadToChange(site, key)).item, { lead: `Landed on ${base}`, title: subject, url: `https://github.com/${github}/commit/${commit}` }, { repo: github });
+    const posted = await commentTicket(await boardSource(site), (await loadToChange(site, key)).item, { lead: `Merged into ${base}`, title: subject, url: `https://github.com/${github}/commit/${commit}` }, { repo: github });
     if (posted) lines.push(wordsOf((await appendStatus(site, key, posted.kind, posted.inputs)).line));
   }
   // One line on the task for the push: whether this land fast-forwarded base, the unpushed commits it took along, and a

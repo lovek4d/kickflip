@@ -640,7 +640,7 @@ test("Board Settings' collapsed Overrides group counts the board's overrides in 
   assert.deepEqual([s.confirms.length, s.posts.length, row('auto_merge')[0][1]], [1, posted, 'true']);
   s.confirmAnswer = true;
   await tap('auto_merge', 'on');
-  assert.deepEqual([s.posts.at(-1), $('#auto_mergeStatus').textContent], [{ auto_merge: true }, 'Saved. Each verified task lands on the base branch by itself.']);
+  assert.deepEqual([s.posts.at(-1), $('#auto_mergeStatus').textContent], [{ auto_merge: true }, 'Saved. Each verified task merges into the base branch by itself.']);
   s.refuse = 'Cannot save';
   await tap('auto_close', 'on');
   assert.deepEqual([row('auto_close')[0][1], $('#auto_closeStatus').textContent], ['true', 'Cannot save']);
@@ -975,7 +975,7 @@ test("Board Settings' Scripts code box shows each kickflip script, Save sends an
   assert.equal(s.$('#scriptsList').hasAttribute('data-dirty'), false);
   s.type('test', '#!/bin/sh\nnpm test\n');
   await s.save('test');
-  assert.equal(s.$('#script-testStatus').textContent, 'Saved. The next land runs it.');
+  assert.equal(s.$('#script-testStatus').textContent, 'Saved. The next merge runs it.');
   s.view.unmount();
 });
 
@@ -1051,9 +1051,9 @@ test('Board Settings opens with Description and has no Pause', () => {
 const FACTS = { folder: '~/dev/app', git: true, boards: ['orch'], branch: 'main', limits: { land: { minutes: 5, runs: 0 }, nightly: { minutes: 5, runs: 0 } } };
 
 // docs/adr/2026-12-25-0602-landing-shows-on-every-board-on-a-git-repo.md
-test('Board Settings shows Landing above Overrides on every board on a Git repo, with Reviewers while it opens PRs, its choice read from prs and skip_draft; with no GitHub repo only Merge can be picked', async () => {
+test('Board Settings shows Merging above Overrides on every board on a Git repo, with Reviewers while it opens PRs, its choice read from prs and skip_draft; with no GitHub repo only Merge can be picked', async () => {
   const markup = fakePage(memoryStorage().localStorage).win.AppViews.settings.markup({}, {});
-  assert.ok(markup.indexOf('<h2>Landing</h2>') > markup.indexOf('<h2>External tickets</h2>') && markup.indexOf('<h2>Landing</h2>') < markup.indexOf('<h2>Overrides'));
+  assert.ok(markup.indexOf('<h2>Merging</h2>') > markup.indexOf('<h2>External tickets</h2>') && markup.indexOf('<h2>Merging</h2>') < markup.indexOf('<h2>Overrides'));
   assert.match(markup, /Every task on this board is a board task, T-1, T-2…, whatever is picked\. External tickets gives each one a Linear or GitHub issue as well\./);
   assert.deepEqual([...markup.matchAll(/data-landing="(\w+)"/g)].map((m) => m[1]), ['draft', 'ready', 'merge']);
   assert.doesNotMatch(markup, /id="prs"|id="skipDraft"/);
@@ -3574,7 +3574,7 @@ test('a path in the source field suggests folders as you type, shows what the hu
   page.fire(form, 'click', { target: sheet.querySelector('[data-source-pick="~/dev/diary"]') });
   await tick(); await tick();
   assert.equal(sheet.querySelector('[name="source"]').value, '~/dev/diary');
-  assert.equal(line(), '~/dev/diaryFolder · Git repo · no remote · lands won’t pushBoard works in its own worktree of ~/dev/diary: no clone. Lands update the folder while it’s on the board’s branch.');
+  assert.equal(line(), '~/dev/diaryFolder · Git repo · no remote · merges won’t pushBoard works in its own worktree of ~/dev/diary: no clone. Merges update the folder while it’s on the board’s branch.');
   assert.equal(next.disabled, false);
   await type('~/dev/poems');
   assert.match(line(), /^~\/dev\/poemsFolder · Not a git repoMake it a git repogit init, and commit what’s there as the first commit\. Applies when you tap Start\./);
@@ -3582,12 +3582,12 @@ test('a path in the source field suggests folders as you type, shows what the hu
   const toggle = sheet.querySelector('[name="git-init"]');
   toggle.checked = true;
   page.fire(form, 'change', { target: toggle });
-  assert.equal(sheet.querySelector('[data-folder-line]').textContent, 'Will be a git repo · no remote · lands won’t push');
+  assert.equal(sheet.querySelector('[data-folder-line]').textContent, 'Will be a git repo · no remote · merges won’t push');
   assert.equal(next.disabled, false);
   click('[data-nb-next]');
   assert.match(sheet.querySelector('.nb-selected').textContent, /^~\/dev\/poemsWill be a git repo/);
   assert.equal(sheet.querySelector('[name="branch"]').disabled, true);
-  assert.match(sheet.textContent, /A new repo starts on main\..*On this board, lands fast-forward main and never push\./s);
+  assert.match(sheet.textContent, /A new repo starts on main\..*On this board, merges fast-forward main and never push\./s);
   assert.equal(sheet.querySelector('[name="name"]').value, 'poems');
   assert.equal(sheet.querySelector('[data-tk-source="github"]').getAttribute('aria-disabled'), 'true');
   sheet.querySelector('[name="purpose"]').value = 'Poems';
@@ -3606,7 +3606,7 @@ test('a path in the source field suggests folders as you type, shows what the hu
   assert.equal(again.querySelector('[data-folder-line]').textContent, 'Git repo · github.com/acme/shop · trunk');
   page.fire(again.querySelector('form'), 'click', { target: again.querySelector('[data-nb-next]') });
   assert.deepEqual([...again.querySelectorAll('[name="branch"] option')].map((o) => o.value), ['trunk', 'alpha']);
-  assert.match(again.textContent, /Read from the folder\. New agents branch from trunk\..*On this board, lands fast-forward trunk in this folder\./s);
+  assert.match(again.textContent, /Read from the folder\. New agents branch from trunk\..*On this board, merges fast-forward trunk in this folder\./s);
   assert.notEqual(again.querySelector('[data-tk-source="github"]').getAttribute('aria-disabled'), 'true', 'a GitHub clone can file GitHub issues');
   page.fire(again.querySelector('form'), 'click', { target: again.querySelector('[data-back-repos]') });
   await tick(); await tick();
@@ -3988,14 +3988,14 @@ test('the branch sheet lists the fixed repo’s branches, keeps Use branch off u
   assert.equal(doc.getElementById('branchSheet'), null);
 });
 
-test("Board Settings' repo row reads Local only, lands don't push, for a board with no remote", async () => {
+test("Board Settings' repo row reads Local only, merges don't push, for a board with no remote", async () => {
   const page = fakePage(memoryStorage().localStorage);
   const root = new page.El();
   page.win.fetch = async (url) => repoResponse(url === '/_hub/board-repo/diary' ? { github: '', branch: 'trunk', repo: '/home/o/dev/diary', local: true } : {});
   const view = page.win.AppViews.settings.create(root, 'https://mac.ts.net/diary', { reload() {} });
   view.mount();
   await tick();
-  assert.equal(root.querySelector('#boardRepoValue').textContent, 'Local only, lands don’t push · trunk');
+  assert.equal(root.querySelector('#boardRepoValue').textContent, 'Local only, merges don’t push · trunk');
   view.unmount();
 });
 
@@ -7167,7 +7167,7 @@ test('Stop on tests past their limit confirms first, then sends once, waiting un
   const tap = () => b.root.querySelector('[data-thread="w/Z"] button[data-tests-stop]');
   b.page.fire(b.root, 'click', { target: tap(), detail: 1 });
   await b.settle();
-  assert.deepEqual([b.confirms, JSON.parse(JSON.stringify(b.sent)), tap().disabled], [['Stop these tests? Their land or hand-back fails, and the builder picks it up.'], [['tests-stop', { key: 'w/Z' }]], true]);
+  assert.deepEqual([b.confirms, JSON.parse(JSON.stringify(b.sent)), tap().disabled], [['Stop these tests? The merge or hand-back they are for fails, and the builder picks it up.'], [['tests-stop', { key: 'w/Z' }]], true]);
   sends.answer();
   await b.settle();
   b.view.unmount();
@@ -7298,7 +7298,7 @@ test("a mark made on another device reaches the page with the board, taking away
 test("opening a building card keeps its unread count until its lines show, and keeps the phase bars, which then end its time line", async () => {
   const at = (n) => `2020-01-01T10:${String(n).padStart(2, '0')}:00.000Z`;
   const b = boardOnDom({ seen: { 'w/A1': at(2) },
-    board: boardOf([workCard('A1', { lane: 'progress', laneSince: at(6), othersAt: [at(5)], builder: { progress: 'Checking · the limiter', phase: 'checking', at: null } })]) });
+    board: boardOf([workCard('A1', { lane: 'progress', laneSince: at(6), othersAt: [at(5)], builder: { progress: 'Working · the limiter', phase: 'working', at: null } })]) });
   await b.settle();
   const card = b.root.querySelector('details.item[data-key="w/A1"]');
   const row = () => card.querySelector('summary .card-time');
@@ -7307,7 +7307,7 @@ test("opening a building card keeps its unread count until its lines show, and k
   const alert = () => card.querySelector('summary .card-alert');
   assert.equal(row().textContent, `${time} · `);
   assert.equal(alert().textContent, '1 new message');
-  assert.equal(row().querySelector('.phase-bars').getAttribute('aria-label'), 'Checking, step 3 of 4');
+  assert.equal(row().querySelector('.phase-bars').getAttribute('aria-label'), 'Working, step 2 of 3');
   card.open = true; b.page.fire(b.root, 'toggle', { target: card });
   await b.settle();
   assert.equal(row().textContent, `${time} · `);
@@ -9052,7 +9052,7 @@ test('Board Settings holds every automatic job in one collapsed Overrides group,
   const page = fakePage(memoryStorage().localStorage);
   const html = page.win.AppViews.settings.markup({}, { siteTitle: 'Orch' });
   assert.match(html, /<details class="overrides" id="overrides"><summary><h2>Overrides<span class="count" id="overridesCount"><\/span><\/h2><\/summary>/);
-  assert.doesNotMatch(html, /<h2>(Auto|Merging|Builds|Todo)<\/h2>/);
+  assert.doesNotMatch(html, /<h2>(Auto|Builds|Todo)<\/h2>/);
   assert.doesNotMatch(html, /type="checkbox" class="toggle" id="autoMerge"/);
 });
 
@@ -9963,9 +9963,9 @@ const glanceBoard = () => {
   const landed = (id, m, extra = {}) => workCard(id, { lane: 'done', sortAt: minsAgo(m), phase: 'closed', commit: { sha: 'abc1234', url: null }, ...extra });
   return { ...boardOf([
     workCard('V1', { lane: 'review' }),
-    workCard('P1', { lane: 'progress', builder: { phase: 'building', at: minsAgo(30) } }),
-    workCard('P2', { lane: 'progress', builder: { phase: 'landing', at: minsAgo(60) } }),
-    workCard('P3', { lane: 'progress', stalled: 'tests fail', builder: { phase: 'building', at: minsAgo(10) } }),
+    workCard('P1', { lane: 'progress', builder: { phase: 'working', at: minsAgo(30) } }),
+    workCard('P2', { lane: 'progress', builder: { phase: 'verifying', at: minsAgo(60) } }),
+    workCard('P3', { lane: 'progress', stalled: 'tests fail', builder: { phase: 'working', at: minsAgo(10) } }),
     workCard('P4', { lane: 'progress', blocked: true, blockedBy: [{ key: 'w/T1', ref: 'T1', lane: 'todo' }], builder: { phase: 'reading', at: minsAgo(5) } }),
     workCard('T1', { phase: 'ready' }), workCard('T2', { phase: 'ready' }), workCard('T3', { phase: 'discussing' }),
     workCard('T4', { phase: 'ready', blocked: true, blockedBy: [{ key: 'w/P1', ref: 'P1', lane: 'progress' }] }), workCard('T5', { phase: 'backlog' }), workCard('T6', { phase: 'staging' }),
@@ -9986,48 +9986,48 @@ const glanceOf = (root) => {
   };
 };
 
-test("under the pane landing's chips the glance lists each lane with its count and its mark in board order, the cards In Progress red first then by when they started with their phase or block, and the last five landed today newest first, green landed and purple merged", async () => {
+test("under the pane landing's chips the glance lists each lane with its count and its mark in board order, the cards In Progress red first then by when they started with their phase or block, and the last five done today newest first, purple merged and grey closed", async () => {
   const wide = boardOnDom({ board: glanceBoard(), threads: {}, width: 1280 });
   await wide.settle();
   const g = glanceOf(wide.root);
   assert.deepEqual(g.heads, ['Lanes', 'In Progress', 'Done today']);
   assert.deepEqual(g.lanes, [
     ['review', 'info', 'In Review1 to review', '1'],
-    ['progress', 'notice', 'In Progress1 building · 1 landing · 2 blocked', '4'],
+    ['progress', 'notice', 'In Progress1 working · 1 verifying · 2 blocked', '4'],
     ['todo', 'quiet', 'Todo3 ready · 1 staged · 1 backlog · 1 discussing · 1 blocked', '6'],
-    ['done', 'quiet', 'Done4 landed · 1 closed today', '6'],
-  ], "a lane's mark is its lane's colour, the stalled card in In Progress red only on its own row; Done's tally names the landed and the closed");
+    ['done', 'quiet', 'Done4 merged · 1 closed today', '6'],
+  ], "a lane's mark is its lane's colour, the stalled card in In Progress red only on its own row; Done's tally names the merged and the closed");
   assert.deepEqual(g.building, [
     ['w/P3', 'danger', 'P3Work P3', 'Stalled'],
-    ['w/P2', 'notice', 'P2Work P2', 'Landing'],
-    ['w/P1', 'notice', 'P1Work P1', 'Building'],
+    ['w/P2', 'notice', 'P2Work P2', 'Verifying'],
+    ['w/P1', 'notice', 'P1Work P1', 'Working'],
     ['w/P4', 'info', 'P4Work P4', 'Blocked by T1'],
   ]);
   assert.deepEqual(g.landed, [
     ['w/D6', 'quiet', 'D6Work D6', 'closed 5m ago'],
-    ['w/D1', 'success', 'D1Work D1', 'landed 14m ago'],
+    ['w/D1', 'merged', 'D1Work D1', 'merged 14m ago'],
     ['w/D2', 'merged', 'D2Work D2', 'merged 45m ago'],
-    ['w/D3', 'success', 'D3Work D3', 'landed 1h ago'],
-    ['w/D4', 'success', 'D4Work D4', 'landed 2h ago'],
-  ], "yesterday's isn't listed; a card closed without landing reads a grey mark and closed");
+    ['w/D3', 'merged', 'D3Work D3', 'merged 1h ago'],
+    ['w/D4', 'merged', 'D4Work D4', 'merged 2h ago'],
+  ], "yesterday's isn't listed; a card closed without merging reads a grey mark and closed");
   wide.view.unmount();
 });
 
 // docs/adr/2026-12-20-1900-every-surface-reads-the-stored-land-state.md
-test("the glance reads a card's land line: Landing in orange, Land failed in red, and Checking for a build the board checks or nobody verified yet", async () => {
+test("the glance reads Verifying in orange from the quick check to the full tests, Paused in grey for a held merge, and a failure in red", async () => {
   const checking = (id, m, landLine = null, land = null) => workCard(id, { lane: 'progress', waitsOn: 'checking', landLine, land, progressSince: minsAgo(m), waits: [{ kind: 'checking', since: minsAgo(m) }] });
   const line = (tone, words) => ({ tone, words, since: minsAgo(1) });
   const check = { check: { commit: 'abc1234' } };
   const wide = boardOnDom({ board: { ...boardOf([
-    checking('P1', 5, line('live', 'Verified, waiting to land')), checking('P2', 6, line('quiet', 'Landing held: host busy')),
-    checking('P3', 7, line('danger', 'Land failed: tests failed')), checking('P4', 8),
-    checking('P5', 9, line('live', 'Checking the build'), check), checking('P6', 10, line('danger', 'Check failed: tests failed'), check),
+    checking('P1', 5, line('live', 'Verifying · waiting to test')), checking('P2', 6, line('quiet', 'Merge paused: host busy')),
+    checking('P3', 7, line('danger', 'Not merged: tests failed')), checking('P4', 8),
+    checking('P5', 9, line('live', 'Verifying · quick check'), check), checking('P6', 10, line('danger', 'Quick check failed: tests failed'), check),
   ]), title: 'Shop', version: 'v1' }, threads: {}, width: 1280 });
   await wide.settle();
-  assert.equal(glanceOf(wide.root).lanes.find(([lane]) => lane === 'progress')[2], 'In Progress2 building · 2 landing · 2 blocked', 'the tally counts each row as it reads');
+  assert.equal(glanceOf(wide.root).lanes.find(([lane]) => lane === 'progress')[2], 'In Progress3 verifying · 2 blocked · 1 paused', 'the tally counts each row as it reads');
   assert.deepEqual(glanceOf(wide.root).lanes.find(([lane]) => lane === 'review').slice(2), ['In Review', '0']);
   assert.deepEqual(glanceOf(wide.root).building.map(([key, tone, , word]) => [key, tone, word]).sort(),
-    [['w/P1', 'notice', 'Landing'], ['w/P2', 'notice', 'Landing'], ['w/P3', 'danger', 'Land failed'], ['w/P4', 'notice', 'Checking'], ['w/P5', 'notice', 'Checking'], ['w/P6', 'danger', 'Check failed']]);
+    [['w/P1', 'notice', 'Verifying'], ['w/P2', 'quiet', 'Paused'], ['w/P3', 'danger', 'Not merged'], ['w/P4', 'notice', 'Verifying'], ['w/P5', 'notice', 'Verifying'], ['w/P6', 'danger', 'Quick check failed']]);
   wide.view.unmount();
 });
 
@@ -10095,7 +10095,7 @@ test("the glance repaints with the board's stream: a card that starts building j
   const row = pane.querySelector('.glance-landed [data-glance-open="w/P2"]');
   assert.deepEqual([row.classList.contains('fresh'), row.classList.contains('landed')], [true, true], 'the landed wash is green');
   assert.equal(pane.querySelector('.glance-building [data-glance-open="w/P2"]'), null);
-  assert.equal(g.lanes.find((l) => l[0] === 'done')[2], 'Done5 landed · 1 closed today');
+  assert.equal(g.lanes.find((l) => l[0] === 'done')[2], 'Done5 merged · 1 closed today');
   wide.view.unmount();
 });
 
@@ -12272,31 +12272,31 @@ test("a Todo card that has had no question shows Questions disabled, titled No q
 });
 
 // docs/adr/2026-11-19-0559-a-landing-cards-live-line-says-what-its-land-waits-on.md
-test("a landing card's glance row and live line read what its land waits on: Waiting to test, Testing and Retrying in orange, Land failed in red", async () => {
-  const landing = (id, word, words, more = {}) => workCard(id, { lane: 'progress', builder: { phase: 'landing', at: minsAgo(6), word, words, progress: words, ...more } });
+test("a landing card's glance row reads Verifying in orange with its live line saying what its merge waits on, and Not merged in red", async () => {
+  const landing = (id, word, words, more = {}) => workCard(id, { lane: 'progress', builder: { phase: 'verifying', at: minsAgo(6), word, words, progress: words, ...more } });
   const board = { ...boardOf([
-    landing('L1', 'Waiting to test', 'Waiting to test · #1068 is testing first'),
-    landing('L2', 'Testing', 'Testing · 250 tests run, 0 failing'),
-    landing('L3', 'Land failed', 'Land failed: 6 tests', { failed: true }),
-    landing('L4', 'Retrying', 'Retrying: waiting to test · #1074 is testing first'),
-    landing('L5', null, 'Landing · rebasing onto main and landing'),
+    landing('L1', 'Verifying', 'Verifying · waiting to test · #1068 is testing first'),
+    landing('L2', 'Verifying', 'Verifying · full tests · 250 tests run, 0 failing'),
+    landing('L3', 'Not merged', 'Not merged: 6 tests failed', { phase: 'working', failed: true }),
+    landing('L4', 'Verifying', 'Verifying · waiting to test again · #1074 is testing first'),
+    landing('L5', null, 'Verifying · rebasing onto main and testing'),
   ]), title: 'Shop', version: 'v1' };
   const wide = boardOnDom({ board, threads: {}, width: 1280 });
   await wide.settle();
   const g = glanceOf(wide.root);
   assert.deepEqual(g.building.map((r) => [r[0], r[1], r[3]]), [
-    ['w/L3', 'danger', 'Land failed'],
-    ['w/L1', 'notice', 'Waiting to test'],
-    ['w/L2', 'notice', 'Testing'],
-    ['w/L4', 'notice', 'Retrying'],
-    ['w/L5', 'notice', 'Landing'],
+    ['w/L3', 'danger', 'Not merged'],
+    ['w/L1', 'notice', 'Verifying'],
+    ['w/L2', 'notice', 'Verifying'],
+    ['w/L4', 'notice', 'Verifying'],
+    ['w/L5', 'notice', 'Verifying'],
   ]);
-  assert.equal(g.lanes.find((l) => l[0] === 'progress')[2], 'In Progress4 landing · 1 blocked');
+  assert.equal(g.lanes.find((l) => l[0] === 'progress')[2], 'In Progress4 verifying · 1 blocked');
   const line = (id) => wide.root.querySelector(`details.item[data-key="w/${id}"] summary .line3`);
-  assert.match(line('L1').textContent, /^Waiting to test · #1068 is testing first \(6m\)$/);
+  assert.match(line('L1').textContent, /^Verifying · waiting to test · #1068 is testing first \(6m\)$/);
   assert.ok(line('L1').classList.contains('in-progress') && !line('L1').classList.contains('refused'));
   assert.ok(line('L3').classList.contains('refused'), 'a failed land reads red');
-  assert.match(line('L3').textContent, /^Land failed: 6 tests/);
+  assert.match(line('L3').textContent, /^Not merged: 6 tests failed/);
   wide.view.unmount();
 });
 
@@ -12668,7 +12668,7 @@ test("a questions sheet's set with no answer in 15 s that the board holds ends a
   }
 });
 
-test("the Done lane's tally drops a part with a zero count: only landings read 3 landed today, only closings 2 closed today, a grey mark", async () => {
+test("the Done lane's tally drops a part with a zero count: only merges read 3 merged today, only closings 2 closed today, a grey mark", async () => {
   const done = (id, m, extra = {}) => workCard(id, { lane: 'done', sortAt: minsAgo(m), phase: 'closed', ...extra });
   const tallyOf = async (items) => {
     const wide = boardOnDom({ board: { ...boardOf(items), version: 'v1' }, threads: {}, width: 1280 });
@@ -12678,7 +12678,7 @@ test("the Done lane's tally drops a part with a zero count: only landings read 3
     return row;
   };
   const sha = { commit: { sha: 'abc1234', url: null } };
-  assert.deepEqual(await tallyOf([done('A', 5, sha), done('B', 6, sha), done('C', 7, sha)]), ['done', 'quiet', 'Done3 landed today', '3']);
+  assert.deepEqual(await tallyOf([done('A', 5, sha), done('B', 6, sha), done('C', 7, sha)]), ['done', 'quiet', 'Done3 merged today', '3']);
   assert.deepEqual(await tallyOf([done('A', 5), done('B', 6)]), ['done', 'quiet', 'Done2 closed today', '2']);
 });
 
@@ -12688,10 +12688,10 @@ test("a Done row's time counts up on the page's tick with no repaint: the row st
   const pane = wide.root.querySelector('#boardPane');
   const d1 = pane.querySelector('.glance-landed [data-glance-open="w/D1"]');
   const time = () => d1.querySelector('.glance-end').textContent;
-  assert.equal(time(), 'landed 14m ago');
+  assert.equal(time(), 'merged 14m ago');
   wide.page.advance(10 * 60_000);
   wide.page.runIntervals(15000);
-  assert.equal(time(), 'landed 24m ago');
+  assert.equal(time(), 'merged 24m ago');
   assert.equal(pane.querySelector('.glance-landed [data-glance-open="w/D1"]'), d1, 'no redraw');
   wide.view.unmount();
 });

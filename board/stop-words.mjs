@@ -8,18 +8,19 @@ export const BY_OWNER = 'owner';
 
 // docs/adr/2026-11-05-1809-the-orchestrator-stops-the-boards-own-runs.md
 // The words for what the orchestrator did to a card's run (build, land), as its status line and thread line read:
-// "land stopped by orchestrator".
-export const orchestratorDid = (run, act) => `${run} ${act} by orchestrator`;
-// The owner's stop reads "You stopped the build", a land as the merge the owner knows it by.
+// "merge stopped by orchestrator" for a land, which the owner knows as the merge.
+const ownerName = (run) => (run === 'land' ? 'merge' : run);
+export const orchestratorDid = (run, act) => `${ownerName(run)} ${act} by orchestrator`;
+// The owner's stop reads "You stopped the build".
 /** @param {string} run @param {string} [by] @param {string} [name] how the owner's words name it */
-export const stoppedWords = (run, by, name = `the ${run === 'land' ? 'merge' : run}`) => (by === BY_OWNER ? `You stopped ${name}` : orchestratorDid(run, 'stopped'));
+export const stoppedWords = (run, by, name = `the ${ownerName(run)}`) => (by === BY_OWNER ? `You stopped ${name}` : orchestratorDid(run, 'stopped'));
 
 // The stop a run's record, or its card's agent, stands on: one made since it last started, or null.
 export const stopOf = ({ stopped, started }) => (stopped && String(stopped.at) >= String(started) ? stopped : null);
 
 // The fields a stopped land fails with (land-state.mjs), reason the one after the orchestrator's stop.
 /** @param {string} [by] */
-export const landStopped = (by, reason = 'its land was stopped') => (by === BY_OWNER ? { reason: 'you stopped it', stopped_by: BY_OWNER } : { reason });
+export const landStopped = (by, reason = 'its merge was stopped') => (by === BY_OWNER ? { reason: 'you stopped it', stopped_by: BY_OWNER } : { reason });
 
 // The newest of the owner's stops that still stand, of what the orchestrator would else carry on with: {at, run, build},
 // build whether one of them is of the card's build or land. From its card's item file entry, agents and stored thread

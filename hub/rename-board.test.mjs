@@ -169,7 +169,7 @@ test('a rename waits for builders and lands, changing nothing, and refuses a sha
   await assert.rejects(renameBoard('shop', 'store', hooks), { status: 409, message: 'shop can’t be renamed now: a builder is open.' });
   fs.rmSync(path.join(site('shop'), 'data', 'agents'), { recursive: true });
   write(path.join(web, 'land.queue', `1-${Date.now()}-${process.pid}`), { card: 'T-1' });
-  await assert.rejects(renameBoard('shop', 'store', hooks), { status: 409, message: 'shop can’t be renamed now: a land is queued or landing.' });
+  await assert.rejects(renameBoard('shop', 'store', hooks), { status: 409, message: 'shop can’t be renamed now: a merge is queued or running.' });
   fs.rmSync(path.join(web, 'land.queue'), { recursive: true });
   await assert.rejects(renameBoard('a', 'store', hooks), { status: 409, message: 'This session is also recorded by b (/b); rename refused.' });
   await assert.rejects(renameBoard('shop', 'a', hooks), { status: 409, message: '/a is taken; pick another name.' });

@@ -89,7 +89,7 @@ test('a resumed section reads resumed and why where it began, quiet, with its ow
   const rerun = { ts: at(12), who: 'claude', kind: 'hub', line: 'builder-rerun', run: at(4), resume: { from: 'land', notes_from: 4 }, text: 'Resumed: Its land failed' };
   const lines = [status(5, 'Reading'), said(10, 'Hm'), rerun, said(14, 'And?')];
   assert.deepEqual(draw({ agents: { main: build }, lines }), [
-    `row ${NAME} · finished`, 'Hm', `resumed ${NAME} · resumed · land failed`, 'And?', `row ${NAME} · resumed · land failed · working (18m)`]);
+    `row ${NAME} · finished`, 'Hm', `resumed ${NAME} · resumed · not merged`, 'And?', `row ${NAME} · resumed · not merged · working (18m)`]);
   const [resumed] = /<div class="msg status-line run-started[^"]*">.*?<\/div>/.exec(ui.threadMessages(threadOf('w/A1', { agents: { main: build }, lines })));
   assert.doesNotMatch(resumed, /notes|it-pulse|data-since/, 'no notes link, pulse or count');
 });

@@ -168,7 +168,7 @@ test('a land with no summary opens one wait and pushes once its summary is writt
   assert.deepEqual(check.waits(), [['w/A1', 'summary', at(31)]]);
   assert.deepEqual(check(32, { item: LANDED }), []);
   assert.deepEqual(check.waits(), [['w/A1', 'summary', at(31)]], 'the same wait');
-  assert.deepEqual(check(33, { item: { ...LANDED, ...summed(33, 'Nothing to do. The bell now rings once.') } }), [['A1 landed', 'Nothing to do. The bell now rings once.']]);
+  assert.deepEqual(check(33, { item: { ...LANDED, ...summed(33, 'Nothing to do. The bell now rings once.') } }), [['A1 merged', 'Nothing to do. The bell now rings once.']]);
   assert.equal(check.last.pushes[0].unseen, true, 'Done goes only unseen');
   assert.deepEqual(check.seen(), {});
 });
@@ -185,7 +185,7 @@ test("with the orchestrator out of usage or down, the board's plain words go at 
   const lands = following();
   lands(10, { item: { lane: 'progress' }, agents: { main: { kind: 'claude', started: at(5) } } });
   assert.deepEqual(lands(31, { item: LANDED }), [], 'it waits while the orchestrator can write');
-  assert.deepEqual(lands(32, { item: LANDED, out: true }), [['A1 landed', 'Ship the bell']], 'and goes plain once it cannot');
+  assert.deepEqual(lands(32, { item: LANDED, out: true }), [['A1 merged', 'Ship the bell']], 'and goes plain once it cannot');
 });
 
 test('a task queued, blocked, building, paused or left to a teammate pushes nothing', () => {

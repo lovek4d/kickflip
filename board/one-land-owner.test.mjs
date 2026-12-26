@@ -76,6 +76,6 @@ test('a failed test resumes the builder once, and nothing lands', async (t) => {
   assert.deepEqual([launches.map((l) => l.resume), lands.length], [['sess-b'], 1]);
   assert.match(launches[0].prompt, /failed/);
   assert.deepEqual([item().lane, item().land.state, record().done], ['progress', 'fixing', undefined]);
-  assert.deepEqual(thread().filter((m) => m.line === 'builder-rerun').map((m) => /^Its land failed: tests failed in /.test(m.detail)), [true], 'the thread says what the land hit');
+  assert.deepEqual(thread().filter((m) => m.line === 'builder-rerun').map((m) => /^Its merge failed: tests failed in /.test(m.detail)), [true], 'the thread says what the land hit');
   assert.equal(fs.existsSync(path.join(repo, 'broken.txt')), false);
 });

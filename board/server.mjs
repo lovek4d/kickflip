@@ -1428,7 +1428,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     const cmd = process.env.KICKFLIP_MERGE_CMD ? JSON.parse(process.env.KICKFLIP_MERGE_CMD) : [nodeBin(), BOARD_CLI];
     const child = spawn(cmd[0], [...cmd.slice(1), '--site', route, 'merge', key], { detached: true, stdio: ['ignore', out, out] });
     closeSync(out);
-    child.on('error', (e) => appendStatus(here, key, 'land-failed', { why: `the land couldn't start (${e.message})` }).catch(() => {}));
+    child.on('error', (e) => appendStatus(here, key, 'land-failed', { why: `the merge couldn't run (${e.message})` }).catch(() => {}));
     child.unref();
   }
 
