@@ -29,7 +29,7 @@
     action: '/_hub/settings/hub-pause', name: 'pause', choices: p.choices, on: p.on, button: 'Resume' });
   function notificationRows(d) {
     const { tile } = HubUI;
-    const onRow = `<form class="row field" method="post" action="/_hub/settings/notifications">${tile('power', d.on.on ? '#22c55e' : '#6b7280')}<label class="body"><span class="text"><span class="title">Push notifications</span></span><input type="checkbox" name="value" value="on" class="toggle" id="notifyOn" data-confirm="${esc(d.on.confirm)}"${d.on.on ? ' checked' : ''}></label></form>`;
+    const onRow = `<form class="row field" method="post" action="/_hub/settings/notifications">${tile('power', d.on.on ? 'var(--color-success)' : 'var(--color-quiet)')}<label class="body"><span class="text"><span class="title">Push notifications</span></span><input type="checkbox" name="value" value="on" class="toggle" id="notifyOn" data-confirm="${esc(d.on.confirm)}"${d.on.on ? ' checked' : ''}></label></form>`;
     const reminders = d.reminders.summary ? `<span class="sub">${esc(d.reminders.summary)}</span>` : '';
     const remindersRow = `<button type="button" class="row" data-reminders-open aria-haspopup="dialog">${tile('clock', 'var(--color-info)')}<span class="body"><span class="text"><span class="title">Reminders</span>${reminders}</span><span class="chev" aria-hidden="true">›</span></span></button>`;
     return `${onRow}\n${remindersRow}`;

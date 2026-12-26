@@ -118,7 +118,7 @@
     const usage = d.usageCard ?? HubUI.usageCard(d.usage);
     const header = d.header ? BoardUI.header({ lead: 'logo', title: 'Hub', time: 'now', logoHref: '/_hub/' }) : '';
     return `<div class="hub-view view-hub kit-hub">${header}<main class="has-top"><div class="hub-status">${usage}${d.afterUsage || ''}<h2 class="label">Health</h2>
-<div class="group">${row({ icon: tile('power', { ok: '#22c55e', wait: '#f59e0b' }[d.hub.tone] || '#ef4444'), title: 'Hub', sub: `<span class="st ${esc(d.hub.tone)}">${esc(d.hub.word)}</span> · ${esc(d.hub.detail)}` })}</div>
+<div class="group">${row({ icon: tile('power', { ok: 'var(--color-success)', wait: 'var(--color-notice)' }[d.hub.tone] || 'var(--color-danger)'), title: 'Hub', sub: `<span class="st ${esc(d.hub.tone)}">${esc(d.hub.word)}</span> · ${esc(d.hub.detail)}` })}</div>
 <p class="note">The hub runs every site and restarts one that stops. A board's links are what the hub owes it: GitHub polling, events (its session and a watcher run, or the hub can start it), daily wakes, pushes and reviewer links.</p></div>
 <section class="hub-settings"><h2 class="label">Hub settings</h2>${settings}</section>
 <div class="hub-foot"><footer><span class="host">mac.example.ts.net</span><br><span class="brand"><a href="https://kickflip.sh">kickflip.sh</a> / v0.4.2</span></footer></div></main></div>`;

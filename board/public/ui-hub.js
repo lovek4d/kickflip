@@ -20,7 +20,8 @@
     key: '<circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/>',
     merge: '<circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M6 8.5v7"/><path d="M6 8.5a9 9 0 0 0 9.5 9.5"/>',
   };
-  const tile = (key, color) => `<span class="icon sm solid" style="--c:${color}"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${TILE_PATHS[key]}</svg></span>`;
+  // color: one of colors.css's, by name. An orange tile is marked for hub.css, which darkens its glyph in dark mode.
+  const tile = (key, color) => `<span class="icon sm solid${color === 'var(--color-notice)' ? ' notice' : ''}" style="--c:${color}"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${TILE_PATHS[key]}</svg></span>`;
   const CHEVRON = '<span class="chev" aria-hidden="true">›</span>';
 
   function row({ icon = '', title, sub = '', trail = '', attrs = '' }) {
@@ -65,7 +66,7 @@
   // (docs/adr/2026-11-06-0106-a-busy-mac-holds-new-work.md).
   const machineRow = (machine) => {
     const busy = machine.state === 'busy';
-    return row({ icon: tile('power', busy ? '#f59e0b' : '#22c55e'), title: 'Machine',
+    return row({ icon: tile('power', busy ? 'var(--color-notice)' : 'var(--color-success)'), title: 'Machine',
       sub: busy ? `<span class="st wait">busy</span> · ${globalThis.BoardUI.counted('', machine.reason, machine.since, '')}` : '<span class="st ok">normal</span>' });
   };
 

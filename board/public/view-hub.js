@@ -70,7 +70,7 @@
       : `<span class="st ${esc(d.hub.tone)}">${esc(d.hub.word)}</span>`;
     const top = `${HubUI.flash(flash)}${HubUI.pauseBanner(d.pause)}${neverSentHtml(unsent)}${routedHtml(d.routed || [], open)}`;
     return `${top}${usage}<h2 class="label"${top || usage ? '' : ' style="margin-top:4px"'}>Health</h2>
-<div class="group">${row({ icon: tile('power', { ok: '#22c55e', wait: '#f59e0b' }[d.hub.tone] || '#ef4444'), title: 'Hub', sub: `${word} ·${esc(d.hub.detail)}`,
+<div class="group">${row({ icon: tile('power', { ok: 'var(--color-success)', wait: 'var(--color-notice)' }[d.hub.tone] || 'var(--color-danger)'), title: 'Hub', sub: `${word} ·${esc(d.hub.detail)}`,
     trail:d.hub.restart ? restartHubButton(restartingHub) : '' })}
 ${HubUI.machineRow(d.pause.machine)}
 ${awakeRow(d.awake)}
