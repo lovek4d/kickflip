@@ -32,7 +32,7 @@ export const awakeOn = (file = readSettingsFile()) => file.keep_awake === true;
 export async function setKeepAwake(on, { platform = process.platform } = {}) {
   const unsupported = awakeUnsupported(platform);
   if (unsupported) throw Object.assign(new Error(`Keep awake runs caffeinate, ${unsupported}.`), { status: 409 });
-  await updateSettings(({ keep_awake: _, keep_awake_until: __, ...rest }) => (on ? { ...rest, keep_awake: true } : rest));
+  await updateSettings(({ keep_awake: _, keep_awake_until: __, ...rest }) => (on ? { ...rest, keep_awake: true } : rest), undefined, {}, ['keep-awake']);
 }
 
 // The pid of the caffeinate that holds the Mac awake, saved while Keep awake is on.

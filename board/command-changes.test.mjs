@@ -1,0 +1,144 @@
+// A setting a command changes records when (page-changes.mjs), under the name the page's change to it sends, so an older
+// one still on its way from a page never undoes it.
+import { afterEach, beforeEach, mock, test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { tempDir } from '../shared/temp-dir.mjs';
+import { boardTimes, hubTimes, pageChanges, savedSettings } from './page-changes.mjs';
+import { addRuleTo, editRuleIn, pickReviewers, saveBoardDescription, saveBoardSettings, setBoardSetting } from './settings.mjs';
+import { addSchedule, removeSchedule, setSchedule } from './schedules.mjs';
+import { writeScript } from './build-script.mjs';
+import { setCodexShare } from '../shared/hub-settings.mjs';
+import { setKeepGoing, setPauseAt } from '../shared/usage-gate.mjs';
+import { setNotifications } from '../hub/push.mjs';
+
+let home;
+let site;
+const kf = (...p) => path.join(home, '.claude', 'kickflip', ...p);
+const read = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
+const write = (file, value) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(value)); };
+// The clock stands at T0 until a test moves it.
+const T0 = Date.parse('2026-12-26T12:00:00.000Z');
+const at = (seconds) => new Date(T0 + seconds * 1000).toISOString();
+afterEach(() => mock.timers.reset());
+beforeEach(() => {
+  mock.timers.enable({ apis: ['Date'], now: T0 });
+  home = fs.realpathSync(tempDir('command-changes-'));
+  process.env.HOME = home;
+  site = kf('sites', 'shop');
+  write(path.join(site, 'board.json'), { title: 'Shop', items: 'data/items.json' });
+  write(path.join(site, 'data', 'items.json'), { title: 'Shop', items: [] });
+  write(kf('manifest.json'), { sites: { shop: { dir: site, cmd: ['node', '/k/board/server.mjs', site], title: 'Shop' } } });
+});
+
+// A server over file whose every POST runs save(body), as a route does once the change is taken.
+async function serve(t, file, save) {
+  const changes = pageChanges(file);
+  const server = http.createServer((req, res) => changes.take(req, res, async () => {
+    let body = '';
+    for await (const part of req) body += part;
+    if (req.method === 'POST') await save(body);
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end('{}');
+  }));
+  await new Promise((up) => server.listen(0, '127.0.0.1', () => up(null)));
+  t.after(() => { server.close(); server.closeAllConnections(); });
+  const url = `http://127.0.0.1:${/** @type {any} */ (server.address()).port}/`;
+  let sends = 0;
+  const post = async (setting, made, body) => {
+    const r = await fetch(url, { method: 'POST', body: JSON.stringify(body), headers: { 'x-kickflip-send': `s${sends++}`, 'x-kickflip-setting': encodeURIComponent(setting), 'x-kickflip-made': made } });
+    return r.json();
+  };
+  const changedNow = async () => (await fetch(url)).headers.get('x-kickflip-changed');
+  return { post, changedNow };
+}
+
+// Board Settings names its changes by the address it reached the board at.
+const LANDING = 'https://mac.tail.ts.net/shop/api/settings prs';
+
+test("a page's change made before a command's and arriving after it changes nothing, one made after it applies, even where the command changed no value", async (t) => {
+  const { post } = await serve(t, boardTimes(site), (body) => saveBoardSettings(site, JSON.parse(body)));
+  // Off already: the page's change to on never arrived.
+  await setBoardSetting(site, 'skip-draft', 'off');
+  assert.deepEqual(await post(LANDING, at(-60), { skip_draft: true }), { already: 'changed' });
+  assert.notEqual(read(path.join(site, 'board.json')).skip_draft, true);
+  mock.timers.tick(1000);
+  assert.deepEqual(await post(LANDING, at(1), { skip_draft: true }), {});
+  assert.equal(read(path.join(site, 'board.json')).skip_draft, true);
+});
+
+test("a page's own change is recorded at the time it was made, not the time it arrived", async (t) => {
+  const { post } = await serve(t, boardTimes(site), (body) => saveBoardSettings(site, JSON.parse(body)));
+  await post(LANDING, at(-60), { skip_draft: true });
+  assert.equal(read(boardTimes(site)).made['api/settings prs'], at(-60));
+  assert.deepEqual(await post(LANDING, at(-30), { skip_draft: false }), {});
+  assert.equal(read(path.join(site, 'board.json')).skip_draft, false);
+});
+
+test("a command's change made while an older one from a page is being taken stays the later of the two", async (t) => {
+  let go = () => {};
+  let started = () => {};
+  const running = new Promise((resolve) => { started = () => resolve(null); });
+  const { post } = await serve(t, boardTimes(site), () => new Promise((resolve) => { go = () => resolve(null); started(); }));
+  const first = post('api/rules', at(-60), {});
+  await running;
+  await savedSettings(boardTimes(site), ['api/rules']);
+  go();
+  await first;
+  assert.equal(read(boardTimes(site)).made['api/rules'], at(0));
+});
+
+test('a server already running tells the time of a command made after it started', async (t) => {
+  const { changedNow } = await serve(t, boardTimes(site), async () => {});
+  assert.equal(await changedNow(), null);
+  await setBoardSetting(site, 'skip-draft', 'on');
+  assert.equal(await changedNow(), at(0));
+});
+
+const names = (file) => Object.keys(read(file).made).sort();
+const forget = (file) => fs.rmSync(file, { force: true });
+
+test("each command that changes a board's setting records it under the name Board Settings sends", async () => {
+  const file = boardTimes(site);
+  const records = async (change, expected) => {
+    forget(file);
+    await change();
+    assert.deepEqual(names(file), expected);
+  };
+  await records(() => setBoardSetting(site, 'pull-issues', 'default'), ['api/settings pull_issues']);
+  await records(() => setBoardSetting(site, 'pull-issues-since', 'all'), ['api/settings pull_issues']);
+  await records(() => setBoardSetting(site, 'build-target', 'default'), ['api/settings build_target']);
+  await records(() => setBoardSetting(site, 'tickets', '{"source":"none"}'), ['api/settings tickets']);
+  await records(() => pickReviewers(site, 'set', []), ['api/reviewers']);
+  let rule = '';
+  await records(async () => { rule = (await addRuleTo(site, { text: 'Ask first', by: 'owner' })).lines[0].slice(3); }, ['api/rules']);
+  await records(() => editRuleIn(site, rule, { text: 'Ask' }), ['api/rules']);
+  await records(() => saveBoardDescription(site, 'Sells things', 'triage'), ['api/description']);
+  await addSchedule(site, 'tidy', { text: 'Tidy up', cadence: 'every 1h' });
+  await records(() => setSchedule(site, 'tidy', { text: 'Tidy', cadence: undefined }), ['api/schedules tidy']);
+  await records(() => removeSchedule(site, 'tidy'), ['api/schedules tidy']);
+  await records(() => writeScript(site, 'build', '#!/bin/sh\n'), ['api/scripts build delete', 'api/scripts build text']);
+});
+
+test("each command that changes a hub setting records it under the name Hub settings sends", async () => {
+  const file = hubTimes(home);
+  const records = async (change, expected) => {
+    forget(file);
+    await change();
+    assert.deepEqual(names(file), expected);
+  };
+  await records(() => setPauseAt('80'), ['/_hub/settings/pause-at']);
+  await records(() => setKeepGoing('off'), ['/_hub/settings/keep-going']);
+  await records(() => setNotifications(false), ['/_hub/settings/notifications']);
+  await records(() => setCodexShare('off', { usable: true, reason: '', words: '', fix: '' }), ['/_hub/settings/codex']);
+  await records(() => addRuleTo(site, { text: 'Ask first', hub: true, by: 'owner' }), ['/_hub/settings/rules']);
+});
+
+test("a command's change to a hub setting keeps an older one from a page out", async (t) => {
+  const { post } = await serve(t, hubTimes(home), (body) => setPauseAt(JSON.parse(body).value));
+  await setPauseAt('100');
+  assert.deepEqual(await post('/_hub/settings/pause-at', at(-60), { value: 60 }), { already: 'changed' });
+  assert.equal(read(kf('settings.json')).pauseAt, 100);
+});

@@ -361,7 +361,7 @@ import { BoardError } from './checks.mjs';
 import { recordTap } from './record-tap.mjs';
 import { UNLOGGED_TAPS } from './unlogged-taps.mjs';
 import { buildTap } from './build-taps.mjs';
-import { pageChanges } from './page-changes.mjs';
+import { boardTimes, pageChanges } from './page-changes.mjs';
 import { answerDrafts, draftKeeper, pruneDrafts, readDrafts } from '../shared/drafts.mjs';
 import { checkBlocker } from './outside-deps.mjs';
 import { cardName, readScriptOffer, tapMerge, appendStatus, appendCommand, archiveCards, archiveCount, readArchive, moveCard, pickUp, sendPush, readMarks, readDelivered, markRead, setHidden, appendRecord } from './cards.mjs';
@@ -822,7 +822,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // docs/adr/2026-12-07-2300-each-thread-line-names-who-acted.md: a request from the owner's signed-in device acts as
   // the owner, every other as the board (an agent's MCP call as its own actor, answerMcpCall).
   const server = http.createServer((req, res) => work.request(req, res, (entry) => ready.then(() => asActor(signedIn(req) ? OWNER : BOARD, () => askedBy(entry.name, () => pageSends.take(req, res, () => answer(req, res, entry)))))));
-  const pageSends = pageChanges(path.join(data, 'page-changes.json'));
+  const pageSends = pageChanges(boardTimes(here));
   // docs/adr/2026-11-17-2330-a-pure-tap-plan-decides-what-an-owner-tap-does.md
   // Runs a tap's effects (tap-say.mjs). → the tap's event id, or null.
   async function applyTap(effects, kind, body, sendId, ref) {

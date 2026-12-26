@@ -3,9 +3,7 @@
 // [A stopping board takes no new work and has 15 seconds to finish](../docs/adr/2026-12-25-1100-a-stopping-board-takes-no-new-work-and-has-15-seconds-to-finish.md)
 // From the stop on, a change is turned away before anything reads it (shared/restarting.mjs), and the page sends it again
 // to the next hub. One already begun is tracked, so the stop waits for it.
-import os from 'node:os';
-import path from 'node:path';
-import { pageChanges } from '../board/page-changes.mjs';
+import { hubTimes, pageChanges } from '../board/page-changes.mjs';
 import { changes, refuseRestarting } from '../shared/restarting.mjs';
 import { bodyOf, refuseMcp } from './forward.mjs';
 import { savedByOwner } from './settings-saves.mjs';
@@ -27,7 +25,7 @@ let kept = null;
  */
 export function ownPage(req, res, url, { stopping, track }, run) {
   const answer = () => {
-    kept ??= pageChanges(path.join(os.homedir(), '.claude', 'kickflip', 'page-changes.json'));
+    kept ??= pageChanges(hubTimes());
     return kept.take(req, res, () => Promise.resolve(savedByOwner(url, run)));
   };
   if (!changes(req)) return url.pathname.startsWith('/_hub/api/') ? answer() : Promise.resolve(run());

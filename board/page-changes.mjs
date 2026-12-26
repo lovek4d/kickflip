@@ -1,4 +1,5 @@
 // [A change sent again runs once and never undoes a newer one](../docs/adr/2026-12-26-1400-a-change-sent-again-runs-once-and-never-undoes-a-newer-one.md)
+// [A command records when it changed a setting](../docs/adr/2026-12-26-1227-a-command-records-when-it-changed-a-setting.md)
 // The changes a page sends by itself until they are in (public/changes.js), on the server that takes them: a board's, or
 // the hub's for its own pages. Each names itself in headers, so no route reads them:
 //   x-kickflip-send      its send id. One already taken answers {already: 'sent'} and changes nothing.
@@ -6,23 +7,66 @@
 //   x-kickflip-made      when the owner made it, by the page's clock. One older than the last taken for its setting
 //                        answers {already: 'changed'} and changes nothing.
 // x-kickflip-changed on every answer to a page is the latest time taken, which a page whose clock is behind stamps past.
+// A setting changed any other way, such as by a command, records its time here too (savedSettings).
 // Kept as {sends: {<send id>: ISO time taken}, made: {<setting>: ISO time made}}, each for KEPT_DAYS.
+import { AsyncLocalStorage } from 'node:async_hooks';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { editJSON, readJSON } from './files.mjs';
+import { fileMark } from '../shared/file-mark.mjs';
 import { sureRead } from '../shared/sure-read.mjs';
 
 const KEPT_DAYS = 30;
 const header = (req, name) => { const v = req.headers[`x-kickflip-${name}`]; return v ? decodeURIComponent(String(v)) : null; };
 const newest = (made) => Object.values(made ?? {}).sort().at(-1);
+// A setting's name as it is kept. Board Settings names a change by the address it reached the board at, which differs
+// from device to device, so a board's name starts at its api/.
+const kept = (setting) => setting?.replace(/^https?:\/\/\S*?\/(?=api\/)/, '') ?? null;
+
+// Where a board's times are kept, and the hub's.
+export const boardTimes = (site) => path.join(site, 'data', 'page-changes.json');
+export const hubTimes = (home = os.homedir()) => path.join(home, '.claude', 'kickflip', 'page-changes.json');
+
+// One edit of file's times, which drops those older than KEPT_DAYS.
+const keep = (file, now, edit) => editJSON(file, (held) => {
+  const oldest = new Date(now() - KEPT_DAYS * 86_400_000).toISOString();
+  for (const part of ['sends', 'made']) held[part] = Object.fromEntries(Object.entries(held[part] ?? {}).filter(([, at]) => at > oldest));
+  edit(held);
+}, { told: false });
+// A change made at `made` never moves a setting's time back.
+const later = (held, setting, made) => { if (!(held.made[setting] > made)) held.made[setting] = made; };
+
+// The change a page sent that the running code is taking, open until it has run.
+/** @type {AsyncLocalStorage<{open: boolean}>} */
+const taking = new AsyncLocalStorage();
+
+// Records in file that the settings named, each as the page's change to it names it, changed now. Every function that
+// saves a setting calls it, so no command has to. It does nothing while a page's change is being taken, which records
+// the time the page made it.
+/** @param {string} file @param {string[]} settings */
+export async function savedSettings(file, settings) {
+  if (!settings.length || taking.getStore()?.open) return;
+  await keep(file, Date.now, (held) => { const at = new Date().toISOString(); for (const setting of settings) later(held, setting, at); });
+}
 
 /** @param {string} file @param {{now?: () => number}} [options] */
 export function pageChanges(file, { now = Date.now } = {}) {
   const read = async () => ({ sends: {}, made: {}, ...await readJSON(file, {}) });
   const sure = () => sureRead('nothing was changed', read);
-  // The latest time taken, for the answers that wait on no file. Only record moves the file's times while the server
-  // runs. A file that can't be read here gives none to tell; a change still reads the file itself (sure).
-  let latest;
-  try { latest = newest(JSON.parse(fs.readFileSync(file, 'utf8')).made); } catch { /* none kept yet */ }
+  // The latest time taken, for the answers that wait on no file: read again only once the file has moved, as this
+  // server's saves and a command's move it, and without giving up the turn. A file that can't be read here gives none to
+  // tell; a change still reads the file itself (sure).
+  let latest, mark;
+  function latestTaken() {
+    const moved = fileMark(file);
+    if (moved !== mark) {
+      mark = moved;
+      try { latest = newest(JSON.parse(fs.readFileSync(file, 'utf8')).made); } catch { latest = undefined; }
+    }
+    return latest;
+  }
+  latestTaken();
   const lines = new Map();
   // fn after every earlier one of the same name has ended.
   function inLine(name, fn) {
@@ -31,13 +75,10 @@ export function pageChanges(file, { now = Date.now } = {}) {
     lines.set(name, ended);
     return run;
   }
-  const record = (id, setting, made) => editJSON(file, (held) => {
-    const oldest = new Date(now() - KEPT_DAYS * 86_400_000).toISOString();
-    for (const part of ['sends', 'made']) held[part] = Object.fromEntries(Object.entries(held[part] ?? {}).filter(([, at]) => at > oldest));
+  const record = (id, setting, made) => keep(file, now, (held) => {
     held.sends[id] = new Date(now()).toISOString();
-    if (setting) held.made[setting] = made;
-    latest = newest(held.made);
-  }, { told: false });
+    if (setting) later(held, setting, made);
+  });
 
   // Runs run(), which answers res, unless the request is a repeat or older than what is held. It is recorded once run has
   // taken it (a 2xx or 3xx), before the page hears so; a refused or failed one leaves no trace and may come again.
@@ -45,10 +86,11 @@ export function pageChanges(file, { now = Date.now } = {}) {
   async function take(req, res, run) {
     const id = header(req, 'send');
     if (!id) {
-      if (latest) res.setHeader('x-kickflip-changed', latest);
+      const told = latestTaken();
+      if (told) res.setHeader('x-kickflip-changed', told);
       return run();
     }
-    const setting = header(req, 'setting');
+    const setting = kept(header(req, 'setting'));
     return inLine(setting ?? id, async () => {
       const held = await sure();
       const asked = Date.parse(header(req, 'made') ?? '');
@@ -65,11 +107,13 @@ export function pageChanges(file, { now = Date.now } = {}) {
       const end = res.end;
       let answer = null;
       res.end = (...args) => { answer = args; return res; };
+      const own = { open: true };
       try {
-        const out = await run();
+        const out = await taking.run(own, run);
         if (answer && res.statusCode < 400) await record(id, setting, made);
         return out;
       } finally {
+        own.open = false;
         res.end = end;
         if (answer) res.end(...answer);
       }

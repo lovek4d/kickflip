@@ -138,13 +138,13 @@ export function limitStop(file, { home = os.homedir(), now = Date.now() } = {}) 
 // Pause hub: a pauseEnd choice, or off. Settings writes keep other keys. → the stored end, or null.
 export async function setHubPause(choice, { home = os.homedir(), now = new Date() } = {}) {
   const end = pauseEnd(choice, now);
-  await updateSettings(({ paused_until: _, ...rest }) => (end ? { ...rest, paused_until: end } : rest), home);
+  await updateSettings(({ paused_until: _, ...rest }) => (end ? { ...rest, paused_until: end } : rest), home, {}, ['hub-pause']);
   return end;
 }
 
 export async function setPauseAt(value, { home = os.homedir() } = {}) {
   if (!/^(?:50|55|60|65|70|75|80|85|90|95|100)$/.test(String(value))) throw Object.assign(new Error('pause-at takes 50..100 in steps of 5'), { status: 400 });
-  await updateSettings((settings) => ({ ...settings, pauseAt: Number(value) }), home);
+  await updateSettings((settings) => ({ ...settings, pauseAt: Number(value) }), home, {}, ['pause-at']);
 }
 
 export async function setKeepGoing(value, { home = os.homedir(), now = Date.now() } = {}) {
@@ -156,7 +156,7 @@ export async function setKeepGoing(value, { home = os.homedir(), now = Date.now(
     if (gate.state === 'paused') return { ...settings, keepGoing: { window: gate.window, until: gate.resets_at } };
     if (gate.near) return { ...settings, keepGoing: { window: gate.near.window, until: gate.near.resets_at, near: true } };
     throw Object.assign(new Error('Nothing is paused.'), { status: 409 });
-  }, home);
+  }, home, {}, ['keep-going']);
 }
 
 export const heldUsageEvent = (line) => {

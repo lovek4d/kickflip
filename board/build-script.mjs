@@ -9,6 +9,7 @@ import { samePath } from '../hub/boards.mjs';
 import { boardsSharing, scriptsDirAt } from '../hub/repo-scripts.mjs';
 import { BoardError } from './checks.mjs';
 import { editText } from './files.mjs';
+import { boardTimes, savedSettings } from './page-changes.mjs';
 
 const execFileAsync = promisify(execFile);
 
@@ -79,7 +80,15 @@ export async function writeScript(site, name, text) {
   let was;
   await editText(file, (now) => { was = now ?? undefined; return text; }, { mode: 0o700 });
   recordSetting(boardAudit(site), `script ${name}`, was, text);
+  await scriptSaved(site, name);
   return file;
+}
+
+// A save or a Delete of kickflip's script name, recorded on each board that shares it under both changes Board Settings
+// sends for a script's text (page-changes.mjs).
+async function scriptSaved(site, name) {
+  const boards = new Set([site, ...boardsSharing(site).map((board) => board.dir)]);
+  for (const dir of boards) await savedSettings(boardTimes(dir), [`api/scripts ${name} text`, `api/scripts ${name} delete`]);
 }
 
 // The output of the latest run of a task's build script, key <file>/<id>, or of main's, key main, which the hub writes
@@ -114,6 +123,7 @@ export async function deleteScript(site, name, repo) {
     return null;
   });
   recordSetting(boardAudit(site), `script ${name}`, was, undefined);
+  await scriptSaved(site, name);
 }
 
 // The scripts in dir, a scripts folder, sorted: a save's lock there and a copy the move kept (scripts-to-repo.mjs) are none.

@@ -33,8 +33,18 @@ const write = (change, home, extra) => {
 };
 
 // change(current) → the whole next file, built from the file as it is on disk under the lock; a throw writes nothing.
-// Each setting it moved gets its line in the hub's audit (setting-audit.mjs), with extra on it. → the file written.
-export const update = (change, home = os.homedir(), extra = {}) => withFileLock(settingsFile(home), () => write(change, home, extra));
+// Each setting it moved gets its line in the hub's audit (setting-audit.mjs), with extra on it. names: the settings the
+// change saves, each as its change on a page names it after /_hub/settings/, recorded as changed now, moved or not: an
+// older change may still be on its way from a page (board/page-changes.mjs). → the file written.
+export async function update(change, home = os.homedir(), extra = {}, names = []) {
+  const next = await withFileLock(settingsFile(home), () => write(change, home, extra));
+  if (names.length) {
+    // Loaded here, as page-changes.mjs's imports lead back to this file.
+    const { hubTimes, savedSettings } = await import('../board/page-changes.mjs');
+    await savedSettings(hubTimes(home), names.map((name) => `/_hub/settings/${name}`));
+  }
+  return next;
+}
 
 // What a new install's settings.json starts with, where that differs from the built-ins below
 // ([A new install's settings are written once](../docs/adr/2026-12-22-0712-a-new-installs-settings-are-written-once.md)).
@@ -58,7 +68,7 @@ export const readCodexShare = (status = codexStatus(), home = os.homedir()) => e
 export async function setCodexShare(value, status = codexStatus(), home = os.homedir()) {
   if (!CODEX_SHARE_VALUES.includes(value)) throw Object.assign(new Error('codex-share takes off or on'), { status: 400 });
   if (!status.usable) throw Object.assign(new Error(`${status.words} Run ${status.fix}, then choose again.`), { status: 409 });
-  await update((file) => ({ ...file, codexShare: value }), home);
+  await update((file) => ({ ...file, codexShare: value }), home, {}, ['codex']);
   return value;
 }
 
@@ -67,7 +77,7 @@ export async function setCodexShare(value, status = codexStatus(), home = os.hom
 export const readAutoUpdate = (home = os.homedir()) => read(home).autoUpdate !== false;
 
 export async function setAutoUpdate(on, home = os.homedir()) {
-  await update(({ autoUpdate: _, ...rest }) => (on ? rest : { ...rest, autoUpdate: false }), home);
+  await update(({ autoUpdate: _, ...rest }) => (on ? rest : { ...rest, autoUpdate: false }), home, {}, ['auto-update']);
 }
 
 // Install choice (docs/adr/2026-11-30-1200-init-asks-fork-or-base-and-records-the-choice.md): `fork` or `base`, what kickflip init
@@ -92,7 +102,7 @@ const normalPriority = (key, route) => ({
   async set(value, home = os.homedir()) {
     if (value !== 'background' && value !== 'normal') throw Object.assign(new Error(`${route} takes background or normal`), { status: 400 });
     const normal = value === 'normal';
-    await update((file) => ({ ...file, [key]: normal }), home);
+    await update((file) => ({ ...file, [key]: normal }), home, {}, [route]);
     return normal;
   },
 });
@@ -113,7 +123,7 @@ export const readTasksInProgress = (home = os.homedir()) => {
 export async function setTasksInProgress(value, home = os.homedir()) {
   const n = /^\d+$/.test(String(value)) ? Number(value) : value;
   if (!validCount(n)) throw Object.assign(new Error('tasks-in-progress takes a whole number from 1 to 99'), { status: 400 });
-  await update((file) => ({ ...file, tasksInProgress: n }), home);
+  await update((file) => ({ ...file, tasksInProgress: n }), home, {}, ['tasks-in-progress']);
   return n;
 }
 
@@ -129,7 +139,7 @@ export const readServes = (home = os.homedir()) => {
 export async function setServes(value, home = os.homedir()) {
   const n = /^\d+$/.test(String(value)) ? Number(value) : value;
   if (!validCount(n)) throw Object.assign(new Error('serves takes a whole number from 1 to 99'), { status: 400 });
-  await update((file) => ({ ...file, serves: n }), home);
+  await update((file) => ({ ...file, serves: n }), home, {}, ['serves']);
   return n;
 }
 
@@ -164,7 +174,7 @@ export async function setBoardDefault(key, value, home = os.homedir(), extra = {
   const saved = words ? (words.includes(value) ? value : null)
     : value === true || value === 'on' ? true : value === false || value === 'off' ? false : null;
   if (saved === null) throw Object.assign(new Error(`${key.replace(/_/g, '-')} takes ${words ? `${words.slice(0, -1).join(', ')} or ${words.at(-1)}` : 'on or off'}`), { status: 400 });
-  await update((file) => ({ ...file, boardDefaults: { ...file.boardDefaults, [key]: saved } }), home, extra);
+  await update((file) => ({ ...file, boardDefaults: { ...file.boardDefaults, [key]: saved } }), home, extra, [key.replace(/_/g, '-')]);
   return saved;
 }
 
@@ -180,7 +190,7 @@ export const readClaudeModel = (home = os.homedir()) => {
 // Throws {status: 400} for a value that isn't a choice.
 export async function setClaudeModel(value, home = os.homedir()) {
   if (!CLAUDE_MODEL_VALUES.includes(value)) throw Object.assign(new Error('claude-model takes opus, auto or sonnet'), { status: 400 });
-  await update((file) => ({ ...file, claudeModel: value }), home);
+  await update((file) => ({ ...file, claudeModel: value }), home, {}, ['claude-model']);
   return value;
 }
 
@@ -193,7 +203,7 @@ export const readOrchestratorModel = (home = os.homedir()) => {
 // Throws {status: 400} for a value that isn't a choice.
 export async function setOrchestratorModel(value, home = os.homedir()) {
   if (!ORCHESTRATOR_MODEL_VALUES.includes(value)) throw Object.assign(new Error('orchestrator-model takes opus or sonnet'), { status: 400 });
-  await update((file) => ({ ...file, orchestratorModel: value }), home);
+  await update((file) => ({ ...file, orchestratorModel: value }), home, {}, ['orchestrator-model']);
   return value;
 }
 
@@ -207,7 +217,7 @@ export const readAgentModel = (home = os.homedir()) => {
 // Throws {status: 400} for a value that isn't a choice.
 export async function setAgentModel(value, home = os.homedir()) {
   if (!CLAUDE_MODEL_VALUES.includes(value)) throw Object.assign(new Error('agent-model takes opus, auto or sonnet'), { status: 400 });
-  await update((file) => ({ ...file, agentModel: value }), home);
+  await update((file) => ({ ...file, agentModel: value }), home, {}, ['agent-model']);
   return value;
 }
 // The model setting (readAgentModel's) gives an agent whose brief names the model named, or none: a fixed one always, and
@@ -236,7 +246,7 @@ export async function setThinking(runs, model, value, home = os.homedir()) {
   await update((file) => {
     const { [`${runs}.${model}`]: _, ...others } = file.thinking ?? {};
     return { ...file, thinking: value === DEFAULT_LEVEL ? others : { ...others, [`${runs}.${model}`]: value } };
-  }, home);
+  }, home, {}, [`${runs}-${model}-thinking`]);
   return value;
 }
 // The flags that give a claude launch level, none for DEFAULT_LEVEL.

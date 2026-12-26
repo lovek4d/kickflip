@@ -66,7 +66,7 @@ export async function setOvernight(id, on) {
     const { [id]: _, ...others } = overnight;
     const next = on ? others : { ...others, [id]: false };
     return Object.keys(next).length ? { ...rest, overnight: next } : rest;
-  });
+  }, undefined, {}, [`overnight ${id}`]);
 }
 
 // The jobs as views.mjs settingsView's overnight: each with whether it's on, its last run and any note on one unfinished.

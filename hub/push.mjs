@@ -298,7 +298,7 @@ export async function migrateSettings(home) {
 export async function saveSettings(input, home = os.homedir()) {
   const { settings, error } = validate({ ...readSettings(home), ...input });
   if (error) throw Object.assign(new Error(error), { status: 400 });
-  await updateSettings(({ quiet, push, polling, ...rest }) => ({ ...rest, ...settings }), home);
+  await updateSettings(({ quiet, push, polling, ...rest }) => ({ ...rest, ...settings }), home, {}, Object.keys(input));
   return settings;
 }
 

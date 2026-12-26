@@ -10,6 +10,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { BoardError } from './checks.mjs';
 import { editJSON } from './files.mjs';
+import { boardTimes, savedSettings } from './page-changes.mjs';
 import { hasReleaseScript, releaseShownOf } from './release.mjs';
 import { boardAudit } from '../shared/audit.mjs';
 import { recordSetting } from '../shared/setting-audit.mjs';
@@ -77,6 +78,7 @@ export async function setPermission(folder, site, id, on) {
     return !on ? allow.filter((r) => r !== rule) : allow.includes(rule) ? allow : [...allow, rule];
   });
   recordSetting(boardAudit(site), `permission ${id}`, was, on);
+  await savedSettings(boardTimes(site), [`api/permissions ${id}`]);
   return readPermissions(folder, site);
 }
 

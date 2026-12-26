@@ -28,7 +28,8 @@ reply, and the stop buttons. Its timing, its one clock and what counts as a refu
   time ahead of the server's counts as its now, and a page stamps past the latest time it was shown.
 - **A request that names no change waits on no file.** The latest time taken, which every answer tells, is kept in memory
   from the server's start, so a page's stream joins as it is asked for and hears the next change.
-- **A change made from the CLI has no such time,** so an older one from a page that arrives after it still applies.
+- **A change made by a command records its time too**
+  ([A command records when it changed a setting](2026-12-26-1227-a-command-records-when-it-changed-a-setting.md)).
 
 ## Taps the page alone holds
 

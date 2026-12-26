@@ -159,7 +159,8 @@
       if (e.submitter?.name) body.append(e.submitter.name, e.submitter.value);
       const field = form.querySelector('input:not([type="hidden"]), select');
       const value = e.submitter ? e.submitter.value : field?.getAttribute('type') === 'checkbox' ? field.checked : field?.value;
-      const which = [...form.querySelectorAll('input[type="hidden"][value]')].map((i) => i.value);
+      // A duration's hidden field holds the time picked, not which setting it is.
+      const which = [...form.querySelectorAll('input[type="hidden"][value]:not([data-dur-value])')].map((i) => i.value);
       return answers.save(e.submitter || field, action, body, { name: [action, ...which].join(' '), value, land: land && ((out) => land(out, action)), answered });
     });
     const save = (el) => { if (el.value && el.value !== el.defaultValue && el.checkValidity()) el.form.requestSubmit(); };
@@ -273,7 +274,7 @@
     if (on) return `<div class="row dur-on">${icon}<span class="body"><span class="text title">${esc(on.title)}</span><form method="post" action="${action}"><button class="btn quiet" name="${name}" value="off">${button}</button></form></span></div>`;
     if (!choices) return '';
     const chips = choices.map((c) => `<button class="btn quiet" name="${name}" value="${esc(c.value)}" aria-label="${esc(`${c.label}, ${c.until}`)}">${esc(c.label)}</button>`).join('');
-    return `<div class="block" role="group" aria-labelledby="${id}Title"><div class="dur-head">${icon}<span class="title" id="${id}Title">${title}</span></div><div class="dur-chips"><form class="dur-choices" method="post" action="${action}">${chips}</form><form class="dur-custom" method="post" action="${action}"><input type="hidden" name="${name}"><span class="btn quiet" aria-hidden="true">Custom</span><input type="datetime-local" data-dur-at required aria-label="Custom ${title.toLowerCase()} until a date and time"></form></div></div>`;
+    return `<div class="block" role="group" aria-labelledby="${id}Title"><div class="dur-head">${icon}<span class="title" id="${id}Title">${title}</span></div><div class="dur-chips"><form class="dur-choices" method="post" action="${action}">${chips}</form><form class="dur-custom" method="post" action="${action}"><input type="hidden" name="${name}" data-dur-value><span class="btn quiet" aria-hidden="true">Custom</span><input type="datetime-local" data-dur-at required aria-label="Custom ${title.toLowerCase()} until a date and time"></form></div></div>`;
   }
 
   // Wires every duration picker under B.root: Custom opens its picker, and closing it submits its form with the time

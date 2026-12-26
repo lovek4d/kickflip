@@ -10,6 +10,7 @@ import { ticketSource } from '../tickets/tickets.mjs';
 import { LINEAR_NEEDS_KEY, linearStatus, linearWorks } from '../tickets/linear.mjs';
 import { HUB, asActor } from './actor.mjs';
 import { editJSON, readEvents, readJSON } from './files.mjs';
+import { boardTimes, savedSettings } from './page-changes.mjs';
 import { MAIN_BUILD_STARTED, validBuildTarget } from './build-script.mjs';
 import { RuleError, rulesOf, addRule, editRule, removeRule, applyRules, readHubRules, writeHubRules } from '../hub/rules.mjs';
 import { BoardError, fail, needSite, bool, domId, onlyKeys } from './checks.mjs';
@@ -101,18 +102,34 @@ export async function listReviewers(site) {
 const ruleCall = (fn) => { try { return fn(); } catch (e) { if (e instanceof RuleError) fail(e.message); throw e; } };
 export const readBoardRules = async (site) => rulesOf(await readJSON(path.join(site, 'board.json'), {}));
 
+// The name Board Settings' change to each board.json key sends (public/view-settings.js). A key with no control there,
+// and schedules, whose changes name their schedule (schedules.mjs), have none here.
+const PAGE_NAMES = {
+  ...Object.fromEntries([...BOARD_DEFAULT_KEYS, 'prs', 'tickets', 'build_target'].map((key) => [key, `api/settings ${key}`])),
+  // Landing's one control saves both.
+  skip_draft: 'api/settings prs',
+  // Sent with the tap that turns Pull in issues on.
+  pull_issues_since: 'api/settings pull_issues',
+  reviewer_picks: 'api/reviewers',
+  rules: 'api/rules',
+};
 let boardWrites = Promise.resolve();
 export const readBoardJSON = (site) => readJSON(path.join(needSite(site), 'board.json'), {});
 // change(cfg), on board.json as it is under its lock → {set: the keys to set in it, ...anything else to return}. options
-// are editJSON's.
+// are editJSON's. Each setting named in set is recorded as changed now (page-changes.mjs), moved or not: an older change
+// to it may still be on its way from a page.
 export function writeBoardJSON(site, change, options) {
-  const write = boardWrites.then(() => {
+  const write = boardWrites.then(async () => {
     const file = path.join(needSite(site), 'board.json');
-    return editJSON(file, (cfg) => {
+    let names = [];
+    const out = await editJSON(file, (cfg) => {
       const { set, ...result } = change(cfg);
+      names = Object.keys(set).flatMap((key) => PAGE_NAMES[key] ?? []);
       Object.assign(cfg, set);
       return { file, ...result };
     }, options);
+    await savedSettings(boardTimes(site), names);
+    return out;
   });
   boardWrites = write.catch(() => {});
   return write;
@@ -188,6 +205,7 @@ export async function saveBoardDescription(site, text, source = 'settings', now 
   if (description.length > DESCRIPTION_LIMIT) fail(`A description is at most ${DESCRIPTION_LIMIT} characters`);
   if (!['settings', 'triage'].includes(source)) fail('a description is set from settings or triage');
   await markDescription(site, { description, description_source: source, description_at: now.toISOString() });
+  await savedSettings(boardTimes(site), ['api/description']);
   return readBoardDescription(site);
 }
 

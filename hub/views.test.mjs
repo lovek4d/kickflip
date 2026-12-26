@@ -199,6 +199,10 @@ test('Hub settings modals keep summaries, turn this device on, pause the hub inl
     vm.runInContext(fs.readFileSync(new URL(`../board/public/${file}`, import.meta.url), 'utf8'), context);
   }
   heldLive(context, (opts) => { live = opts; });
+  // The setting each change names.
+  const named = [];
+  const { send } = context.BoardUI.changes;
+  context.BoardUI.changes.send = (change) => { named.push(change.name ?? change.url); return send(change); };
   const view = context.HubSettings;
   root.innerHTML = view.markup();
   context.window = context;
@@ -312,6 +316,8 @@ test('Hub settings modals keep summaries, turn this device on, pause the hub inl
   for (const l of listeners.filter((l) => l.target === root && l.type === 'focusout')) l.fn({ target: input });
   await saving;
   assert.equal(posts.at(-1).opts.body.get('pause'), t(15, 30, 15).toISOString());
+  // A custom time names the same setting as a chip and Resume, so they keep their order (changes.js).
+  assert.equal(named.at(-1), '/_hub/settings/hub-pause');
   assert.equal(root.querySelector('.dur-on .title').textContent, 'Paused until 3:30pm tomorrow');
   await resume();
   const suggestedInput = root.querySelector('[data-dur-at]');

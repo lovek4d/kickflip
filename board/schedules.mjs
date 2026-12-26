@@ -6,6 +6,7 @@
 import { fail, text, domId } from './checks.mjs';
 import { fileAsk } from './asks.mjs';
 import { appendEvents, eventId } from './files.mjs';
+import { boardTimes, savedSettings } from './page-changes.mjs';
 import { readBoardJSON, writeBoardJSON } from './settings.mjs';
 
 // The shortest `every`, so a schedule can't flood the board with tasks.
@@ -66,21 +67,22 @@ export function addSchedule(site, id, { text: words, cadence }, now = new Date()
   });
 }
 
+// An edit or removal of schedule id, which Board Settings sends too, recorded as made now (page-changes.mjs).
+async function changeSchedule(site, id, change) {
+  const out = await writeSchedules(site, (list) => change(list, known(list, id)));
+  await savedSettings(boardTimes(site), [`api/schedules ${id}`]);
+  return out;
+}
+
 // Rewords a schedule or changes its cadence, which restarts its count from now; its pointer stays.
 export function setSchedule(site, id, { text: words, cadence }, now = new Date()) {
   if (words === undefined && cadence === undefined) fail('schedule set takes --text, --cadence or both');
   const changes = { ...(words !== undefined ? { text: text(words, '--text') } : {}) };
   if (cadence !== undefined) Object.assign(changes, { cadence: text(cadence, '--cadence'), due_at: firstDue(cadence, now).toISOString() });
-  return writeSchedules(site, (list) => {
-    const old = known(list, id);
-    return list.map((s) => (s === old ? { ...s, ...changes } : s));
-  });
+  return changeSchedule(site, id, (list, old) => list.map((s) => (s === old ? { ...s, ...changes } : s)));
 }
 
-export const removeSchedule = (site, id) => writeSchedules(site, (list) => {
-  const old = known(list, id);
-  return list.filter((s) => s !== old);
-});
+export const removeSchedule = (site, id) => changeSchedule(site, id, (list, old) => list.filter((s) => s !== old));
 
 // The schedules as `schedule list` prints them, one line each.
 export async function listSchedules(site) {

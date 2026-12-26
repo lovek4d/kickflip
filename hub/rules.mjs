@@ -90,7 +90,7 @@ export async function writeHubRules(rules) {
   let raw = null;
   try { raw = fs.readFileSync(file, 'utf8'); } catch {}
   if (raw !== null) { try { JSON.parse(raw); } catch { fail(`${file} is not valid JSON; fix it before changing the hub rules`); } }
-  await updateSettings((settings) => ({ ...settings, rules }));
+  await updateSettings((settings) => ({ ...settings, rules }), undefined, {}, ['rules']);
 }
 
 // The watcher's lines, without its `rule ` lead: `<scope> <text>` for each hub rule, then each board rule. A
