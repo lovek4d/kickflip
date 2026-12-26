@@ -160,7 +160,12 @@ for (const width of WIDTHS) {
       assert.ok(rest.foot.left > rest.sheet.left + 8 && rest.foot.right < rest.sheet.right - 8 && rest.foot.width < rest.sheet.width, 'a pill, not a bar');
       assert.ok(Math.abs((rest.foot.left + rest.foot.right) - (rest.sheet.left + rest.sheet.right)) <= 2, 'in the middle');
       assert.ok(rest.body.bottom > rest.foot.bottom, 'the list runs on under it');
-      // No keyboard, a hardware one's thin bar, which only --kb answers, and a phone's.
+      // With nothing typed in, a thin cover at the foot of the view gets no room.
+      await run(`view(55)`);
+      await frames();
+      assert.ok(Math.abs((await at()).foot.bottom - (rest.sheet.bottom - 10)) <= 1, 'nothing typed in, no room made');
+      // With a box typed in: no keyboard, a hardware one's thin bar, which only --kb answers, and a phone's.
+      await run(`t.$('${Q(13)} textarea').focus({ preventScroll: true })`);
       for (const covered of [0, 55, 300]) {
         await run(`view(${covered})`);
         await frames();

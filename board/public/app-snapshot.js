@@ -39,7 +39,7 @@ BoardView.part((B) => {
       await copies('readwrite', (store) => {
         const was = store.get(KEY);
         was.onsuccess = () => {
-          older = was.result?.shape === SHAPE && copy.board.version < was.result.board.version;
+          older = Boolean(was.result) && was.result.shape === SHAPE && copy.board.version < was.result.board.version;
           if (!older) store.put(copy, KEY);
         };
         return was;
