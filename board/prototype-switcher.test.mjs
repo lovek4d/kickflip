@@ -36,48 +36,48 @@ test('the page opens on the option in ?variant=, else its initial option, else t
 });
 
 // docs/adr/2026-12-24-1205-the-prototype-selector-is-a-pill-you-can-drag.md
-test('an open question holds its draft, over its last pick or the suggested one, and a cleared like stays cleared', () => {
+test('an open question holds its draft, over its last pick or the suggested one, and a cleared pick stays cleared', () => {
   const held = (q, draft) => plain(sw.heldOf(q, draft));
-  assert.deepEqual(held(null), { liked: null, note: '', locked: true });
-  assert.deepEqual(held(question, {}), { liked: null, note: '', locked: false });
-  assert.deepEqual(held(question, { choice: 'B', note: 'Bigger' }), { liked: 'B', note: 'Bigger', locked: false });
+  assert.deepEqual(held(null), { picked: null, note: '', locked: true });
+  assert.deepEqual(held(question, {}), { picked: null, note: '', locked: false });
+  assert.deepEqual(held(question, { choice: 'B', note: 'Bigger' }), { picked: 'B', note: 'Bigger', locked: false });
   const suggested = { ...question, suggested: { option: 'B' } };
-  assert.equal(held(suggested, {}).liked, 'B');
-  assert.equal(held(suggested, { choice: null }).liked, null);
+  assert.equal(held(suggested, {}).picked, 'B');
+  assert.equal(held(suggested, { choice: null }).picked, null);
 });
 
 test('a question already sent holds what was sent, whatever is drafted, and is locked', () => {
   const held = (q) => plain(sw.heldOf(q, { choice: 'A', note: 'Drafted' }));
-  assert.deepEqual(held(answered('B', 'Sent')), { liked: 'B', note: 'Sent', locked: true });
-  assert.deepEqual(held({ ...answered('B'), state: 'resolved' }), { liked: 'B', note: '', locked: true });
-  assert.deepEqual(held({ ...question, state: 'requested', request: { choice: 'B', note: 'Again' } }), { liked: 'B', note: 'Again', locked: true });
-  assert.deepEqual(held({ ...question, state: 'resolved' }), { liked: null, note: '', locked: true });
+  assert.deepEqual(held(answered('B', 'Sent')), { picked: 'B', note: 'Sent', locked: true });
+  assert.deepEqual(held({ ...answered('B'), state: 'resolved' }), { picked: 'B', note: '', locked: true });
+  assert.deepEqual(held({ ...question, state: 'requested', request: { choice: 'B', note: 'Again' } }), { picked: 'B', note: 'Again', locked: true });
+  assert.deepEqual(held({ ...question, state: 'resolved' }), { picked: null, note: '', locked: true });
 });
 
-const tools = (more = {}) => ({ liked: null, note: '', locked: false, canLike: true, ...more });
+const tools = (more = {}) => ({ picked: null, note: '', locked: false, canPick: true, ...more });
 // The pill's button for act (and option), its whole tag and inside.
 const button = (html, act, option = null) => [...html.matchAll(/<button [^>]*data-ps="(\w+)"(?: data-option="(\w+)")?.*?<\/button>/g)].find((m) => m[1] === act && (m[2] ?? null) === option)?.[0] || '';
 
-test('the pill shows the name whole over a letter per option, then the heart, the pencil and the check', () => {
+test('the pill shows the name whole over a letter per option, then the pencil and the check', () => {
   const html = sw.pillHtml({ prototypeOptions: { A: 'Named <chips>', B: 'One stepper' }, prototypeOption: 'A', tools: tools() });
   assert.equal(text(html), 'Named &lt;chips&gt; A B');
-  assert.deepEqual([...html.matchAll(/data-ps="(\w+)"/g)].map((m) => m[1]), ['go', 'go', 'like', 'note', 'back']);
+  assert.deepEqual([...html.matchAll(/data-ps="(\w+)"/g)].map((m) => m[1]), ['go', 'go', 'note', 'check']);
   assert.match(button(html, 'go', 'A'), /aria-pressed="true" aria-label="A, Named &lt;chips&gt;"/);
   assert.match(button(html, 'go', 'B'), /aria-pressed="false" aria-label="B, One stepper"/);
-  assert.match(button(html, 'like'), /aria-pressed="false" aria-label="Like Named &lt;chips&gt;"/);
-  assert.match(button(html, 'back'), /aria-label="Back to the question"/);
+  assert.match(button(html, 'check'), /aria-label="Pick Named &lt;chips&gt;"/);
+  assert.match(html, /ps-divider.*data-ps="check"/, 'the separator stays before the check');
 });
 
-test('the heart fills for the option liked, whose letter carries a small heart, and never changes the pencil or the check', () => {
+test('the check is green on the option picked, whose letter carries a small check, and never changes the pencil', () => {
   const none = sw.pillHtml({ prototypeOptions: OPTIONS, prototypeOption: 'A', tools: tools() });
-  const here = sw.pillHtml({ prototypeOptions: OPTIONS, prototypeOption: 'A', tools: tools({ liked: 'A' }) });
-  const other = sw.pillHtml({ prototypeOptions: OPTIONS, prototypeOption: 'A', tools: tools({ liked: 'B' }) });
-  assert.match(button(none, 'like'), /fill="none"/);
-  assert.match(button(here, 'like'), /ps-on.*aria-pressed="true".*fill="currentColor"/);
-  assert.match(button(other, 'like'), /aria-pressed="false".*fill="none"/);
-  assert.match(button(other, 'go', 'B'), /aria-label="B, One stepper, liked".*ps-liked/);
-  assert.doesNotMatch(button(other, 'go', 'A'), /liked/);
-  for (const act of ['note', 'back']) assert.equal(button(here, act), button(none, act));
+  const here = sw.pillHtml({ prototypeOptions: OPTIONS, prototypeOption: 'A', tools: tools({ picked: 'A' }) });
+  const other = sw.pillHtml({ prototypeOptions: OPTIONS, prototypeOption: 'A', tools: tools({ picked: 'B' }) });
+  assert.doesNotMatch(button(none, 'check'), /ps-picked/);
+  assert.match(button(here, 'check'), /ps-picked.*aria-label="Picked, back to the question"/);
+  assert.doesNotMatch(button(other, 'check'), /ps-picked/);
+  assert.match(button(other, 'go', 'B'), /aria-label="B, One stepper, picked".*ps-mark/);
+  assert.doesNotMatch(button(other, 'go', 'A'), /picked|ps-mark/);
+  assert.equal(button(here, 'note'), button(none, 'note'));
 });
 
 test('the pencil fills while the note has words, and blank space is no words', () => {
@@ -87,20 +87,22 @@ test('the pencil fills while the note has words, and blank space is no words', (
   assert.equal(pencil(' \n '), pencil(''));
 });
 
-test('on a sent question the heart is off, the pencil opens only a note that was written, and the check still goes back', () => {
+test('on a sent question the pencil opens only a note that was written, and the check still goes back, green on what was sent', () => {
   const off = (html, act) => / disabled/.test(button(html, act));
-  const bare = sw.pillHtml({ prototypeOptions: OPTIONS, prototypeOption: 'A', tools: tools({ locked: true, liked: 'A' }) });
-  assert.deepEqual(['like', 'note', 'back'].map((act) => off(bare, act)), [true, true, false]);
+  const bare = sw.pillHtml({ prototypeOptions: OPTIONS, prototypeOption: 'A', tools: tools({ locked: true, picked: 'A', canPick: false }) });
+  assert.deepEqual(['note', 'check'].map((act) => off(bare, act)), [true, false]);
+  assert.match(button(bare, 'check'), /ps-picked.*aria-label="Back to the question"/);
   assert.equal(off(sw.pillHtml({ prototypeOptions: OPTIONS, prototypeOption: 'A', tools: tools({ locked: true, note: 'Sent' }) }), 'note'), false);
-  // A prototype's option the question doesn't offer can't be liked, and the note still can be written.
-  const notOffered = sw.pillHtml({ prototypeOptions: OPTIONS, prototypeOption: 'A', tools: tools({ canLike: false }) });
-  assert.deepEqual(['like', 'note'].map((act) => off(notOffered, act)), [true, false]);
+  // A prototype's option the question doesn't offer can't be picked, and the note still can be written.
+  const notOffered = sw.pillHtml({ prototypeOptions: OPTIONS, prototypeOption: 'A', tools: tools({ canPick: false }) });
+  assert.deepEqual(['check', 'note'].map((act) => off(notOffered, act)), [true, false]);
+  assert.match(button(notOffered, 'check'), /aria-label="The question doesn’t offer this design"/);
 });
 
 test('one option has the tools alone, several with no question the letters alone, and one option with no question no pill', () => {
   const one = { A: 'The menu' };
   const acts = (html) => [...html.matchAll(/data-ps="(\w+)"/g)].map((m) => m[1]);
-  assert.deepEqual(acts(sw.pillHtml({ prototypeOptions: one, prototypeOption: 'A', tools: tools() })), ['like', 'note', 'back']);
+  assert.deepEqual(acts(sw.pillHtml({ prototypeOptions: one, prototypeOption: 'A', tools: tools() })), ['note', 'check']);
   assert.deepEqual(acts(sw.pillHtml({ prototypeOptions: OPTIONS, prototypeOption: 'B' })), ['go', 'go']);
   assert.equal(sw.pillHtml({ prototypeOptions: one, prototypeOption: 'A' }), '');
 });
@@ -220,15 +222,14 @@ const QUESTION_URL = 'https://mac.ts.net/orch/questions.html#q1';
 const onCard = (q) => ({ ...q, topic: 'item:w/A1' });
 
 // docs/adr/2026-12-24-1205-the-prototype-selector-is-a-pill-you-can-drag.md
-test('the heart and the note stay on the design, and the check goes back to the question with both drafted and nothing sent, through the app shell around a framed page', async () => {
+test('the check picks the design and goes back to the question with the pick and note drafted and nothing sent, through the app shell around a framed page', async () => {
   for (const framed of [false, true]) {
     const page = prototypePage(PAGE_URL, { framed, owner: [onCard(question)] });
     await page.settle();
     assert.match(page.controls[0].innerHTML, /<textarea class="ps-text"[^>]* maxlength="20000"/);
-    await page.tap('like');
     await page.type('On a phone');
     assert.deepEqual(plain(page.moves), []);
-    await page.tap('back');
+    await page.tap('check');
     assert.deepEqual(page.sent, []);
     assert.deepEqual(page.draft('q1'), { choice: 'A', note: 'On a phone' });
     assert.equal(page.saved.at(-1).keepalive, true, 'the save outlives the page');
@@ -236,36 +237,31 @@ test('the heart and the note stay on the design, and the check goes back to the 
   }
 });
 
-test('the check with nothing changed only goes back', async () => {
-  for (const drafts of [{}, { q1: { choice: 'B', note: 'Kept' } }]) {
-    const page = prototypePage(PAGE_URL, { owner: [onCard(question)], drafts });
-    await page.tap('back');
-    assert.deepEqual(page.saved, []);
-    assert.deepEqual(plain(page.moves), [['load', QUESTION_URL]]);
-  }
+test('the check on the design already picked keeps it, and picking another keeps the note', async () => {
+  const same = prototypePage(PAGE_URL, { owner: [onCard(question)], drafts: { q1: { choice: 'A', note: 'Kept' } } });
+  await same.settle();
+  assert.equal(same.noteBox(), 'Kept');
+  assert.match(button(same.pill(), 'check'), /ps-picked/);
+  await same.tap('check');
+  assert.deepEqual(same.draft('q1'), { choice: 'A', note: 'Kept' });
+  assert.deepEqual(plain(same.moves), [['load', QUESTION_URL]]);
+  const other = prototypePage(PAGE_URL, { owner: [onCard(question)], drafts: { q1: { choice: 'A', note: 'Kept' } } });
+  await other.tap('go', 'B');
+  assert.deepEqual(other.rendered, ['A', 'B']);
+  await other.tap('check');
+  assert.deepEqual(other.draft('q1'), { choice: 'B', note: 'Kept' });
 });
 
-test('a second tap on the heart clears the like, and liking another option keeps the note', async () => {
-  const page = prototypePage(PAGE_URL, { owner: [onCard(question)], drafts: { q1: { choice: 'A', note: 'Kept' } } });
+test("the check can't pick a design the question doesn't offer", async () => {
+  const page = prototypePage(PAGE_URL, { owner: [onCard({ ...question, options: [{ id: 'B', label: 'One stepper' }] })] });
   await page.settle();
-  assert.equal(page.noteBox(), 'Kept');
-  assert.match(button(page.pill(), 'like'), /aria-pressed="true"/);
-  await page.tap('like');
-  assert.match(button(page.pill(), 'like'), /aria-pressed="false"/);
-  await page.tap('go', 'B');
-  assert.deepEqual(page.rendered, ['A', 'B']);
-  await page.tap('like');
-  await page.tap('back');
-  assert.deepEqual(page.draft('q1'), { choice: 'B', note: 'Kept' });
-  const cleared = prototypePage(PAGE_URL, { owner: [onCard(question)], drafts: { q1: { choice: 'A', note: '' } } });
-  await cleared.tap('like');
-  await cleared.tap('back');
-  assert.deepEqual(cleared.draft('q1'), { choice: null, note: '' });
+  assert.match(button(page.pill(), 'check'), / disabled/);
+  assert.deepEqual(page.saved, []);
 });
 
 test('the note opens and closes from the pencil alone, and an emptied one drafts empty', async () => {
-  const page = prototypePage(PAGE_URL, { owner: [onCard(question)], drafts: { q1: { choice: 'A', note: 'Dropped' } } });
-  await page.tap('like');
+  const page = prototypePage(PAGE_URL, { owner: [onCard(question)], drafts: { q1: { choice: null, note: 'Dropped' } } });
+  await page.settle();
   assert.equal(page.noteHidden(), true);
   await page.tap('note');
   assert.equal(page.noteHidden(), false);
@@ -273,11 +269,11 @@ test('the note opens and closes from the pencil alone, and an emptied one drafts
   assert.doesNotMatch(button(page.pill(), 'note'), /ps-on/);
   await page.tap('note');
   assert.equal(page.noteHidden(), true);
-  await page.tap('back');
+  await page.fire('window', 'pagehide', {});
   assert.deepEqual(page.draft('q1'), { choice: null, note: '' });
 });
 
-test('⌘/Ctrl+Enter in the note, or Enter with a keyboard, goes back as the check does, and Shift+Enter does not', async () => {
+test('⌘/Ctrl+Enter in the note, or Enter with a keyboard, goes back and picks nothing, and Shift+Enter does not', async () => {
   const keyed = prototypePage(PAGE_URL, { owner: [onCard(question)] });
   await keyed.type('By keyboard');
   await keyed.enter();
@@ -312,8 +308,7 @@ test("framed in the board's reader sheet, the page hides its ✕ and Round pill,
 
 test("in the board's reader sheet, the check hands its question's URL to the sheet, which closes before the shell opens it", async () => {
   const page = prototypePage(PAGE_URL, { inSheet: true, owner: [onCard(question)] });
-  await page.tap('like');
-  await page.tap('back');
+  await page.tap('check');
   assert.deepEqual(page.draft('q1'), { choice: 'A', note: '' });
   assert.deepEqual(plain(page.moves), [['sheet', 'reader-leave', QUESTION_URL]]);
 });
@@ -331,14 +326,14 @@ function boardPage({ owner = [], drafts = {}, resolved = [], landed = true } = {
 test("in the board's reader sheet the pill is whole as it mounts, from the board around it, fetches nothing, writes that board's one draft and follows its changes", async () => {
   const around = boardPage({ owner: [onCard(question)], drafts: { q1: { choice: 'B', note: 'Kept' } } });
   const page = prototypePage(PAGE_URL, { inSheet: true, pillBoard: around.pillBoard, owner: [] });
-  assert.match(button(page.pill(), 'go', 'B'), /, liked"/, 'before anything is awaited');
+  assert.match(button(page.pill(), 'go', 'B'), /, picked"/, 'before anything is awaited');
   assert.match(button(page.pill(), 'note'), /, written"/);
-  await page.tap('like');
+  await page.tap('check');
   assert.deepEqual(plain(around.writes), [['q1', { choice: 'A', note: 'Kept' }]]);
   around.board = { ...around.board, owner: [onCard(answered('B', 'Sent'))] };
   around.pillBoard.changed();
-  assert.match(button(page.pill(), 'go', 'B'), /, liked"/, 'what was sent shows');
-  assert.match(button(page.pill(), 'like'), / disabled/);
+  assert.match(button(page.pill(), 'go', 'B'), /, picked"/, 'what was sent shows');
+  assert.match(button(page.pill(), 'check'), /aria-label="Back to the question"/);
   await page.fire('document', 'visibilitychange', {});
   assert.deepEqual([page.asked, page.saved], [[], []]);
 });
@@ -347,7 +342,7 @@ test('a question missing from the saved copy of the board is gone only once the 
   const around = boardPage({ landed: false });
   around.board.ownerTopics = [];
   const page = prototypePage(PAGE_URL, { inSheet: true, pillBoard: around.pillBoard, owner: [] });
-  assert.match(button(page.pill(), 'like'), / disabled/, 'the tools keep their places');
+  assert.match(button(page.pill(), 'note'), / disabled/, 'the tools keep their places');
   around.landed = true;
   around.pillBoard.changed();
   assert.match(page.pill(), /question is gone/);
@@ -362,10 +357,10 @@ test('a question resolved while its prototype is open is fetched once and locks,
   around.pillBoard.changed();
   await page.settle();
   assert.equal(around.asked, 1);
-  assert.match(button(page.pill(), 'like'), / disabled/);
+  assert.match(button(page.pill(), 'note'), / disabled/);
   around.board = { ...around.board, owner: [onCard(question)] };
   around.pillBoard.changed();
-  assert.doesNotMatch(button(page.pill(), 'like'), / disabled/);
+  assert.doesNotMatch(button(page.pill(), 'note'), / disabled/);
 });
 
 test('an old link with ?take= is no embed: the page keeps its pill, top controls and question', () => {
@@ -381,9 +376,9 @@ test("a prototype page for a resolved question, which /api/board leaves out, loa
   const page = prototypePage(PAGE_URL, { owner: [], resolved: [done] });
   await page.settle();
   assert.deepEqual(page.asked, ['https://mac.ts.net/orch/api/board', 'https://mac.ts.net/orch/api/questions?topic=item%3Aw%2FA1']);
-  assert.match(button(page.pill(), 'go', 'B'), /, liked"/);
-  assert.match(button(page.pill(), 'like'), / disabled/);
-  await page.tap('back');
+  assert.match(button(page.pill(), 'go', 'B'), /, picked"/);
+  assert.match(button(page.pill(), 'note'), / disabled/);
+  await page.tap('check');
   assert.deepEqual(page.saved, []);
   assert.deepEqual(plain(page.moves), [['load', QUESTION_URL]]);
 });
@@ -392,7 +387,7 @@ test('a page whose question is gone says so in place of the tools', async () => 
   const page = prototypePage(PAGE_URL, { owner: [] });
   await page.settle();
   assert.match(page.pill(), /This prototype’s question is gone, so there is nothing to pick\./);
-  assert.doesNotMatch(page.pill(), /data-ps="(like|note|back)"/);
+  assert.doesNotMatch(page.pill(), /data-ps="(note|check)"/);
 });
 
 // docs/adr/2026-11-07-0300-prototypes-have-their-own-button-and-viewer.md

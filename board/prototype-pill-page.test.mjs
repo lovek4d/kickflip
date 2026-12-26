@@ -144,9 +144,9 @@ async function withViewer({ phone, options, dark = false, more = {}, draft = nul
     const opened = loaded();
     await tab.cdp('Page.navigate', { url: `${base}/${id}/${phone ? 'sheet' : 'prototype-pill'}.html?${asks ? 'q=q1&' : ''}options=${options}` });
     await opened;
-    // Shown with its design, and with its question here, unless the board's answer is held: the heart can be tapped, or
-    // shows what was sent.
-    await seen(`$('.ps-switch') && view.designLoaded && (${!asks || Boolean(held)} || $('[data-ps="like"]:enabled, .ps-liked'))`, 'the viewer showed its pill');
+    // Shown with its design, and with its question here, unless the board's answer is held: the pencil can be tapped, or
+    // a letter shows what was sent.
+    await seen(`$('.ps-switch') && view.designLoaded && (${!asks || Boolean(held)} || $('[data-ps="note"]:enabled, .ps-mark'))`, 'the viewer showed its pill');
     await settle();
     let clock = Date.now() / 1000;
     // One finger or the mouse, down at from, through each of the points, and up. Touches carry their own times, so a busy
@@ -197,54 +197,60 @@ async function withViewer({ phone, options, dark = false, more = {}, draft = nul
       // Where the page has gone: the URL the sheet was handed, or the page the tab now shows.
       left: () => ev(phone ? 'window.left || null' : 'location.pathname.endsWith("questions.html") ? location.href : null'),
       // Taps the check and waits for the page to go.
-      goBack: async () => { const from = await middle(BACK); const went = phone ? null : loaded(); await stroke(from); await (went ?? ev(`new Promise((ok) => { if (window.left) ok(); else document.querySelector('dialog').addEventListener('reader-leave', () => ok()); })`)); } });
+      goBack: async () => { const from = await middle(CHECK); const went = phone ? null : loaded(); await stroke(from); await (went ?? ev(`new Promise((ok) => { if (window.left) ok(); else document.querySelector('dialog').addEventListener('reader-leave', () => ok()); })`)); } });
   } finally { await tab.close(); }
 }
 
-const LIKE = '[data-ps="like"]';
 const NOTE = '[data-ps="note"]';
-const BACK = '[data-ps="back"]';
-const letter = (k) => `[data-option="${k}"]`;
+const CHECK = '[data-ps="check"]';
+// The pill's letter: the viewer's page carries data-option too, for the design on screen.
+const letter = (k) => `.ps-seg[data-option="${k}"]`;
 const inside = (box, { width, height }) => box.x >= 0 && box.y >= 0 && box.x + box.w <= width && box.y + box.h <= height;
 
 for (const phone of [true, false]) {
   const where = phone ? 'on a phone, in the reader sheet,' : 'on a desktop';
 
-  test(`${where} the heart and the note stay on the design, and the check goes back with both saved and nothing sent`, { skip: !chromeInstalled }, async () => {
+  test(`${where} the check picks the design on screen and goes back with the pick and note saved and nothing sent`, { skip: !chromeInstalled }, async () => {
     await withViewer({ phone, options: 'ABC' }, async (v) => {
       await v.shot('start');
       await v.tap(letter('B'));
       assert.equal(await v.option(), 'B');
-      await v.tap(LIKE);
-      assert.deepEqual([await v.on('like'), await v.on('note'), await v.noteOpen(), await v.left()], [true, false, false, null]);
       await v.tap(NOTE);
       assert.equal(await v.at(`doc.activeElement === $('.ps-text')`), true, 'the note takes the focus');
       await v.type('Bigger');
       assert.equal(await v.on('note'), true, 'the pencil fills');
-      const [like, pencil] = await v.at(`[...doc.querySelectorAll('.ps-on')].map((b) => view.getComputedStyle(b).color)`);
-      assert.equal(pencil, like, 'in the blue of the heart');
       assert.ok(inside(await v.at(`box('.ps-note')`), v), 'the note is whole on the screen');
       await v.shot('note');
       await v.at(`$('.ps-text').select()`);
       await v.key('Backspace', 8);
       assert.equal(await v.on('note'), false, 'an emptied note clears it');
       await v.type('Keep the streak');
-      await v.tap(letter('C'));
-      assert.deepEqual([await v.option(), await v.on('like'), await v.at(`$('${letter('B')} .ps-liked') !== null`)], ['C', false, true], 'another option shows which is liked');
-      await v.shot('liked-another');
       const save = v.saved('Keep the streak');
       await v.goBack();
       assert.match(await v.left(), /questions\.html#q1$/);
-      assert.equal((await save).choice, 'B', 'the note is saved with the like');
+      assert.equal((await save).choice, 'B', 'the note is saved with the pick');
       assert.deepEqual(v.board.posts, [], 'nothing is sent');
     });
+  });
+
+  test(`${where} the picked design's check and letter are green, and another design shows the letter alone`, { skip: !chromeInstalled }, async () => {
+    for (const dark of [false, true]) {
+      await withViewer({ phone, options: 'ABC', dark, draft: { text: '', choice: 'A' } }, async (v) => {
+        const [check, mark, green] = await v.at(`((probe) => { probe.style.color = 'var(--color-success)'; doc.body.append(probe); const got = [$('${CHECK}'), $('${letter('A')} .ps-mark'), probe].map((e) => view.getComputedStyle(e).color); probe.remove(); return got; })(doc.createElement('i'))`);
+        assert.deepEqual([check, mark], [green, green]);
+        await v.shot('picked');
+        await v.tap(letter('B'));
+        assert.deepEqual(await v.at(`[$('${letter('A')} .ps-mark') !== null, $('${letter('B')} .ps-mark') !== null, $('${CHECK}').classList.contains('ps-picked')]`), [true, false, false]);
+        await v.shot('picked-another');
+      });
+    }
   });
 
   test(`${where} the pill drags by every part of it, which never taps it, and stays whole on the screen`, { skip: !chromeInstalled }, async () => {
     await withViewer({ phone, options: 'ABC', draft: { text: 'Kept', choice: 'A' } }, async (v) => {
       const before = await v.ev('document.documentElement.scrollTop');
       let y = 0;
-      for (const part of ['.ps-name', letter('B'), LIKE, NOTE, BACK]) {
+      for (const part of ['.ps-name', letter('B'), NOTE, CHECK]) {
         const from = await v.middle(part);
         const was = await v.at(`box('.ps-pill')`);
         const by = { x: y % 2 ? 40 : -40, y: y % 2 ? 90 : -90 };
@@ -252,7 +258,7 @@ for (const phone of [true, false]) {
         await v.press(from, { x: from.x + by.x, y: from.y + by.y });
         const is = await v.at(`box('.ps-pill')`);
         assert.ok(Math.abs(is.y - was.y - by.y) <= 1, `${part} moved the pill by ${is.y - was.y}, not ${by.y}`);
-        assert.deepEqual([await v.option(), await v.on('like'), await v.noteOpen(), await v.left()], ['A', true, false, null], `a drag from ${part} taps nothing`);
+        assert.deepEqual([await v.option(), await v.noteOpen(), await v.left(), v.board.saves], ['A', false, null, []], `a drag from ${part} taps nothing`);
       }
       // A tap after a drag still taps.
       await v.tap(letter('B'));
@@ -305,12 +311,12 @@ for (const phone of [true, false]) {
 
 test('on a desktop a drag whose first move is already past the pill, over the design, still moves it, and the design has the mouse after', { skip: !chromeInstalled }, async () => {
   await withViewer({ phone: false, options: 'ABC' }, async (v) => {
-    for (const [part, by] of /** @type {[string, number][]} */ ([['.ps-name', -400], [LIKE, 300]])) {
+    for (const [part, by] of /** @type {[string, number][]} */ ([['.ps-name', -400], [CHECK, 300]])) {
       const from = await v.middle(part);
       const was = await v.at(`box('.ps-pill')`);
       await v.flick(from, { x: from.x, y: from.y + by });
       assert.equal((await v.at(`box('.ps-pill')`)).y, was.y + by, `from ${part}`);
-      assert.equal(await v.on('like'), false, 'a drag taps nothing');
+      assert.equal(await v.left(), null, 'a drag taps nothing');
     }
     await v.tap(NOTE);
     await v.press({ x: 200, y: 300 });
@@ -321,18 +327,17 @@ test('on a desktop a drag whose first move is already past the pill, over the de
 for (const [options, phone] of /** @type {[string, boolean][]} */ ([['A', true], ['AB', true], ['ABCDE', true], ['A', false], ['ABCDE', false]])) {
   test(`${options.length} option(s) at ${phone ? 390 : 1280}px, light and dark: whole on the screen, nothing cut, each target 44px or more`, { skip: !chromeInstalled }, async () => {
     for (const dark of [false, true]) {
-      await withViewer({ phone, options, dark }, async (v) => {
+      await withViewer({ phone, options, dark, draft: { text: '', choice: options.at(-1) } }, async (v) => {
         const last = options.at(-1);
         if (options.length > 1) await v.tap(letter(last));
-        await v.tap(LIKE);
         await v.shot(`${options.length}-options`);
         const got = await v.at(`({ pill: box('.ps-pill'), sideways: [...doc.querySelectorAll('.ps-pill, .ps-pill *')].filter((e) => e.clientWidth && e.scrollWidth > e.clientWidth + 1 && !e.matches('button, svg, svg *')).map((e) => e.className),
           small: [...doc.querySelectorAll('.ps-pill button')].filter((b) => b.offsetWidth < 44 || b.offsetHeight < 44).length, acts: [...doc.querySelectorAll('.ps-pill button')].map((b) => b.dataset.option || b.dataset.ps),
           page: doc.documentElement.scrollWidth - view.innerWidth })`);
         assert.ok(inside(got.pill, v), JSON.stringify(got.pill));
         assert.deepEqual([got.sideways, got.small, got.page], [[], 0, 0]);
-        assert.deepEqual(got.acts, [...(options.length > 1 ? options : ''), 'like', 'note', 'back']);
-        assert.equal(await v.on('like'), true);
+        assert.deepEqual(got.acts, [...(options.length > 1 ? options : ''), 'note', 'check']);
+        assert.equal(await v.at(`$('${CHECK}').classList.contains('ps-picked')`), true);
       });
     }
   });
@@ -423,11 +428,11 @@ for (const phone of [true, false]) {
     await withViewer({ phone, options: 'AB', draft: { text: 'Kept', choice: 'B' } }, async (v) => {
       const first = await v.at('view.first');
       assert.ok(first.frames >= 1, `the frame joined ${first.frames} animation frames after the pill`);
-      assert.match(first.pill, /data-ps="like"[\s\S]*data-ps="note"[\s\S]*data-ps="back"/);
+      assert.match(first.pill, /data-ps="note"[\s\S]*data-ps="check"/);
       assert.match(first.top, /aria-label="Close"/);
       if (!phone) return;
       assert.deepEqual(await v.at(`[$('.kit-frame').getAttribute('sandbox'), 'pillBoard' in $('.kit-frame')]`), ['allow-scripts', false], "the design gets none of the board's data");
-      assert.match(first.pill, /Solid, liked[\s\S]*Note, written/);
+      assert.match(first.pill, /Solid, picked[\s\S]*Note, written/);
       assert.equal(v.board.asked, 0);
     });
   });
@@ -439,19 +444,18 @@ test("alone in the tab, with the board's answer held back, the pill and the desi
   await withViewer({ phone: false, options: 'AB', draft: { text: 'Kept', choice: 'B' }, held }, async (v) => {
     const places = () => v.at(`[...doc.querySelectorAll('.ps-pill, .ps-pill button, .ps-close')].map((e) => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; })`);
     const before = await places();
-    await v.tap(LIKE);
     await v.tap(NOTE);
     assert.equal(await v.noteOpen(), false);
     answer();
-    await v.seen(`$('.ps-liked') && $('[data-ps="like"]:enabled')`, 'the answer came');
+    await v.seen(`$('.ps-mark') && $('[data-ps="note"]:enabled')`, 'the answer came');
     assert.deepEqual(await places(), before);
     assert.deepEqual([await v.on('note'), await v.at(`$('.ps-text').value`), v.board.saves], [true, 'Kept', []]);
   });
 });
 
-test('coming back to the design, the pill holds the like and the note the question has', { skip: !chromeInstalled }, async () => {
+test('coming back to the design, the pill holds the pick and the note the question has', { skip: !chromeInstalled }, async () => {
   await withViewer({ phone: true, options: 'AB', draft: { text: 'Kept', choice: 'A' } }, async (v) => {
-    assert.deepEqual([await v.on('like'), await v.on('note'), await v.at(`$('.ps-text').value`)], [true, true, 'Kept']);
+    assert.deepEqual([await v.at(`$('${CHECK}').classList.contains('ps-picked')`), await v.on('note'), await v.at(`$('.ps-text').value`)], [true, true, 'Kept']);
   });
 });
 
@@ -459,8 +463,6 @@ test('on an answered question the pill only looks, and the check goes back', { s
   const more = { state: 'answered', answers: [{ ts: '2026-12-24T09:00:00Z', choice: 'B', note: 'Sent words' }] };
   await withViewer({ phone: true, options: 'AB', more }, async (v) => {
     await v.shot('answered');
-    await v.tap(LIKE);
-    assert.equal(await v.on('like'), false);
     await v.tap(NOTE);
     assert.deepEqual(await v.at(`[$('.ps-text').value, $('.ps-text').readOnly]`), ['Sent words', true]);
     await v.goBack();
@@ -478,11 +480,13 @@ test('a shown prototype, one option with no question, has no pill', { skip: !chr
 test('the keyboard reaches every control: Space and Enter press it and keep it in focus, arrows switch, Escape closes the note onto the pencil', { skip: !chromeInstalled }, async () => {
   await withViewer({ phone: false, options: 'AB' }, async (v) => {
     const focused = () => v.at('doc.activeElement.dataset.ps || doc.activeElement.className');
-    await v.at(`$('${LIKE}').focus()`);
+    await v.at(`$('${letter('B')}').focus()`);
     await v.key('Enter', 13);
-    assert.deepEqual([await v.on('like'), await focused()], [true, 'like']);
+    assert.deepEqual([await v.option(), await focused()], ['B', 'go']);
+    await v.at(`$('${letter('A')}').focus()`);
     await v.key(' ', 32);
-    assert.deepEqual([await v.on('like'), await focused()], [false, 'like']);
+    assert.deepEqual([await v.option(), await focused()], ['A', 'go']);
+    await v.key('Tab', 9);
     await v.key('Tab', 9);
     assert.equal(await focused(), 'note');
     await v.key(' ', 32);

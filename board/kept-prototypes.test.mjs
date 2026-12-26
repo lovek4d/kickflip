@@ -244,7 +244,7 @@ test("a kept prototype opens from the device with the network off, in its sandbo
   await reached('heard.length', 'the first option draws with the network off');
   assert.deepEqual(await run('heard'), [{ option: 'A', origin: 'null', page: 'refused', stored: 'refused' }]);
   assert.equal(await run(`${FRAME}.contentDocument.querySelector('.kit-frame').getAttribute('sandbox')`), 'allow-scripts');
-  assert.equal(await run(`Boolean(${FRAME}.contentDocument.querySelector('[data-ps="like"]:not(:disabled)'))`), true, "the pill reads the board's question");
+  assert.equal(await run(`Boolean(${FRAME}.contentDocument.querySelector('[data-ps="check"]:not(:disabled)[aria-label^="Pick "]'))`), true, "the pill reads the board's question");
   await run(`${FRAME}.contentDocument.querySelector('[data-ps="go"][data-option="B"]').click()`);
   await reached('heard.length === 2', 'the pill switches the option');
   assert.equal(await run('heard[1].option'), 'B');

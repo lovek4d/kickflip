@@ -277,7 +277,7 @@ test("a prototype planner draws each prototype the brief names and each of the o
     `go on to step 5 yourself. A sub-agent never runs builder progress: you alone report progress, and the board shows each sub-agent from the run's log. Each prototype, in its sub-agent:`,
     'The owner\'s requests, one prototype each:',
     '- question a1-foot, noting "Neither: bolder": draw that question\'s next round, its question naming round_of a1-foot.',
-    '- question a1-head, noting "On a phone", with option B liked: draw that question\'s next round, its question naming round_of a1-head.',
+    '- question a1-head, noting "On a phone", with option B picked: draw that question\'s next round, its question naming round_of a1-head.',
     '- writing "Try a dark mode too", attaching /up/shot.png.',
   ]) assert.ok(proto.includes(want), want);
   // With no request, the brief's named prototypes are what it draws, or the planner draws the design the notes describe

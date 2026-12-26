@@ -10,10 +10,11 @@
 // right goes back as its back arrow does. Framed in the board's reader sheet, the sheet's header takes the ✕'s and the
 // Round pill's place. The selector is a pill floating over the design, which drags anywhere on the page by any part of
 // it, whole in the part of the page the owner can see: the current option's name over a letter per option. ←/→ and a sideways swipe switch too, unless a field has focus,
-// and the option stays in ?variant=. With ?q=<owner question id> the pill also holds three tools for that question:
-//   the heart    likes the design, or clears the like: the question's pick, when one of its options has the design's key
+// and the option stays in ?variant=. With ?q=<owner question id> the pill also holds two tools for that question:
 //   the pencil   opens the note, and is filled while the note has words
-//   the check    goes back to the question, whose Send sends both
+//   the check    picks the design and goes back to the question, whose Send sends the pick and note. The pick is the
+//                question's, when one of its options has the design's key; the check is green on the design picked,
+//                whose letter carries a small green check
 // Both are the question's draft {choice, note}, shared with the questions sheet and saved as they change; nothing is
 // sent from here. A question already sent shows what was sent and changes nothing. A single option has no name or
 // letters, so a shown prototype, one option and no ?q=, has no pill. A card with more than one prototype page, rounds and
@@ -33,13 +34,13 @@
   // The owner's last sent pick is the latest answer that chose an option; a note-only answer keeps the earlier pick.
   const pickedChoice = (question) => [...(question?.answers || [])].reverse().find((a) => a.choice)?.choice ?? null;
   // What the question holds, as the questions sheet shows it (ui-questions.js): once sent, what was sent, and locked;
-  // else its draft over its last answer's pick or the overnight triage's suggestion. liked is an option's id or null.
+  // else its draft over its last answer's pick or the overnight triage's suggestion. picked is an option's id or null.
   function heldOf(question, draft = {}) {
     const { isSent, lastSent, choiceOf, noteOf } = globalThis.BoardUI;
-    if (!question) return { liked: null, note: '', locked: true };
-    if (!isSent(question)) return { liked: choiceOf(question, draft), note: noteOf(question, draft), locked: false };
+    if (!question) return { picked: null, note: '', locked: true };
+    if (!isSent(question)) return { picked: choiceOf(question, draft), note: noteOf(question, draft), locked: false };
     const sent = lastSent(question);
-    return { liked: sent?.choice ?? null, note: sent?.note ?? '', locked: true };
+    return { picked: sent?.choice ?? null, note: sent?.note ?? '', locked: true };
   }
   // The board the pill reads and writes (ui-questions.js pillBoard): the one the reader sheet put on this page's frame,
   // else, with no board around the page, one of its own, which load() fetches.
@@ -92,31 +93,32 @@
     if (!app?.open?.(String(url), { replace: true })) location.replace(url);
   }
 
-  const icon = (size, path, filled = false) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="${filled ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`;
-  const HEART = 'M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21.2l8.8-8.8a5.5 5.5 0 0 0 0-7.8z';
+  const icon = (size, path, { filled = false, width = 2 } = {}) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="${filled ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`;
   const PENCIL = 'M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z';
   const CHECK = 'm5 12 5 5 9-10';
 
   // The pill's inside: the name and the letters of several options, and the question's tools, when it has them. tools:
-  // null, or {liked, note, locked} as heldOf gives them with canLike, whether the question offers the current design.
+  // null, or {picked, note, locked} as heldOf gives them with canPick, whether the question offers the current design.
   // message: a line in place of the tools. An empty string is no pill at all.
   function pillHtml({ prototypeOptions, prototypeOption, tools = null, noteOpen = false, message = '' }) {
     const keys = Object.keys(prototypeOptions);
     const label = prototypeOptions[prototypeOption];
     const several = keys.length > 1;
     const letter = (k) => {
-      const liked = tools?.liked === k;
-      return `<button type="button" class="ps-seg" data-ps="go" data-option="${esc(k)}" aria-pressed="${k === prototypeOption}" aria-label="${esc(k)}, ${esc(prototypeOptions[k])}${liked ? ', liked' : ''}">${esc(k)}${liked ? `<span class="ps-liked">${icon(11, HEART, true)}</span>` : ''}</button>`;
+      const picked = tools?.picked === k;
+      return `<button type="button" class="ps-seg" data-ps="go" data-option="${esc(k)}" aria-pressed="${k === prototypeOption}" aria-label="${esc(k)}, ${esc(prototypeOptions[k])}${picked ? ', picked' : ''}">${esc(k)}${picked ? `<span class="ps-mark">${icon(11, CHECK, { width: 3.5 })}</span>` : ''}</button>`;
     };
-    const tool = (ps, on, attrs, inside) => `<button type="button" class="ps-tool${on ? ' ps-on' : ''}" data-ps="${ps}" ${attrs}>${inside}</button>`;
+    const tool = (ps, state, attrs, inside) => `<button type="button" class="ps-tool${state}" data-ps="${ps}" ${attrs}>${inside}</button>`;
     const parts = [];
     if (several) parts.push(`<div class="ps-segs"><span class="ps-glide"></span>${keys.map(letter).join('')}</div>`);
     if (tools) {
-      const liked = tools.liked === prototypeOption;
+      const mine = tools.picked === prototypeOption;
       const written = Boolean(tools.note.trim());
-      parts.push(`<div class="ps-tools">${tool('like', liked, `aria-pressed="${liked}" aria-label="Like ${esc(label)}"${tools.locked || !tools.canLike ? ' disabled' : ''}`, icon(20, HEART, liked))}${
-        tool('note', written, `aria-expanded="${noteOpen}" aria-label="Note${written ? ', written' : ''}"${tools.locked && !written ? ' disabled' : ''}`, icon(20, PENCIL, written))}<span class="ps-divider" aria-hidden="true"></span>${
-        tool('back', false, 'aria-label="Back to the question" title="Back to the question"', icon(21, CHECK))}</div>`);
+      // A sent question's check only goes back, on any design.
+      const does = tools.locked ? 'Back to the question' : mine ? 'Picked, back to the question' : tools.canPick ? `Pick ${label}` : 'The question doesn’t offer this design';
+      parts.push(`<div class="ps-tools">${
+        tool('note', written ? ' ps-on' : '', `aria-expanded="${noteOpen}" aria-label="Note${written ? ', written' : ''}"${tools.locked && !written ? ' disabled' : ''}`, icon(20, PENCIL, { filled: written }))}<span class="ps-divider" aria-hidden="true"></span>${
+        tool('check', mine ? ' ps-picked' : '', `aria-label="${esc(does)}" title="${esc(does)}"${!tools.locked && !tools.canPick ? ' disabled' : ''}`, icon(21, CHECK, { width: mine ? 3 : 2 }))}</div>`);
     }
     return `${several ? `<div class="ps-name">${esc(label)}</div>` : ''}${message ? `<div class="ps-name ps-message">${esc(message)}</div>` : ''}${parts.length ? `<div class="ps-row">${parts.join('')}</div>` : ''}`;
   }
@@ -260,9 +262,10 @@ main.proto-main { padding-top:calc(60px + env(safe-area-inset-top)); }
 .ps-pill .ps-seg[aria-pressed="true"] { font-weight:800; }
 .ps-glide { position:absolute; top:0; left:0; border-radius:999px; pointer-events:none; background:var(--panel); box-shadow:0 0 0 1px color-mix(in srgb, var(--text) 26%, transparent), 0 1px 8px rgba(0,0,0,.22);
   transition:transform .28s cubic-bezier(.3,.8,.3,1), width .28s cubic-bezier(.3,.8,.3,1); }
-.ps-liked { position:absolute; top:3px; right:3px; color:var(--accent); }
+.ps-mark { position:absolute; top:3px; right:3px; color:var(--color-success); }
 .ps-tools { display:flex; align-items:center; justify-content:center; gap:2px; }
 .ps-pill .ps-on { color:var(--accent); }
+.ps-pill .ps-picked { color:var(--color-success); }
 .ps-pill .ps-tool[aria-expanded="true"] { background:color-mix(in srgb, var(--text) 10%, transparent); }
 .ps-divider { flex:none; width:1px; height:22px; margin:0 3px; background:color-mix(in srgb, var(--text) 22%, transparent); }
 /* Too wide for one row: the letters, on as many lines as they need, then the tools. */
@@ -428,7 +431,7 @@ main.proto-main { padding-top:calc(60px + env(safe-area-inset-top)); }
     }
     function paint() {
       const now = held();
-      const tools = qid && !message ? { ...now, canLike: Boolean(question?.options?.some((o) => o.id === prototypeOption)) } : null;
+      const tools = qid && !message ? { ...now, canPick: Boolean(question?.options?.some((o) => o.id === prototypeOption)) } : null;
       const html = pillHtml({ prototypeOptions, prototypeOption, tools, noteOpen: !note.hidden, message });
       if (html !== pillDrawn) {
         // Painting replaces the buttons, so the one in focus is found again.
@@ -495,19 +498,19 @@ main.proto-main { padding-top:calc(60px + env(safe-area-inset-top)); }
     }
     around.changed = () => { read(); paintTop(); paint(); };
 
-    // What the heart and the note change, saved after a pause (ui-questions.js questionDrafts).
+    // What the check and the note change, saved after a pause (ui-questions.js questionDrafts).
     function change(part) {
       around.write(qid, { ...around.draft(qid), ...part });
       paint();
     }
-    function like() {
-      const liked = held().liked === prototypeOption;
-      change({ choice: liked ? null : prototypeOption });
-      say(liked ? 'Like removed' : `Liked ${prototypeOptions[prototypeOption]}`);
-    }
     function back() {
       around.save();
       replaceWith(site.url(`questions.html#${encodeURIComponent(qid)}`));
+    }
+    // The check: a sent question has nothing to pick.
+    function check() {
+      if (!held().locked) change({ choice: prototypeOption });
+      back();
     }
     function openNote(open) {
       note.hidden = !open;
@@ -540,9 +543,8 @@ main.proto-main { padding-top:calc(60px + env(safe-area-inset-top)); }
       const button = e.target.closest('[data-ps]');
       const act = button?.dataset.ps;
       if (act === 'go') switchTo(button.dataset.option);
-      else if (act === 'like') like();
       else if (act === 'note') openNote(note.hidden);
-      else if (act === 'back') back();
+      else if (act === 'check') check();
     });
     new ResizeObserver(place).observe(layer);
     onViewChange(place);

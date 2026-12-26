@@ -223,7 +223,7 @@ const runOf = (agent) => (agent === 'main' ? { own: false, named: undefined, pas
 // One of the owner's prototype requests as a line of the planner's brief: for the owner's Prototype on one question, question
 // (its id), note and choice; else the owner's text and files (uploads, {name, path}).
 function requestLine({ text, files = [], question, note, choice }) {
-  if (question) return `   - question ${question}${note ? `, noting "${note}"` : ''}${choice ? `, with option ${choice} liked` : ''}: draw that question's next round, its question naming round_of ${question}.`;
+  if (question) return `   - question ${question}${note ? `, noting "${note}"` : ''}${choice ? `, with option ${choice} picked` : ''}: draw that question's next round, its question naming round_of ${question}.`;
   return `   - ${[text && `writing "${text}"`, files.length && `attaching ${files.map((f) => f.path).join(', ')}`].filter(Boolean).join(', ')}.`;
 }
 
