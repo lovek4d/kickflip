@@ -2773,8 +2773,12 @@ test("the page header's logo toggles the sidebar at every width: from 900px it c
   assert.equal(html.classList.contains('sb-collapsed'), true);
 });
 
+// boot: runs app.html's head script, which asks for the stream and the first board, before the shell's scripts, then
+// boot() as what happens while those load.
+const BOOT_SCRIPT = /<script>\n([\s\S]*?)<\/script>/.exec(fs.readFileSync(new URL('./public/app.html', import.meta.url), 'utf8'))[1];
+/** @param {string} path @param {any} [options] */
 async function shellPage(path, { fetch, sidebarData = { sites: [{ route: 'shop', title: 'The Shop', board: true, icon: '' }, { route: 'other', title: 'Other', board: true, icon: '' }] },
-  EventSource, reload, storage = memoryStorage(), realBoards = false, width = 390, indexedDB = null } = {}) {
+  EventSource, reload, storage = memoryStorage(), realBoards = false, width = 390, indexedDB = null, boot = null } = {}) {
   const page = fakePage(storage.localStorage);
   const { win } = page;
   if (indexedDB) win.indexedDB = indexedDB;
@@ -2821,6 +2825,7 @@ async function shellPage(path, { fetch, sidebarData = { sites: [{ route: 'shop',
   win.HashChangeEvent = class { constructor(type) { this.type = type; } };
   win.dispatchEvent = (e) => page.fire(win, e.type, e);
   win.top = win;
+  if (boot) { vm.runInContext(BOOT_SCRIPT, win); await boot(page); }
   // The page's recorder needs a real browser (jank.test.mjs); jank holds the events the next beat takes.
   const jank = [];
   win.Jank = { start() {}, take: () => jank.splice(0), giveBack: (list) => jank.unshift(...list) };
@@ -2970,6 +2975,157 @@ test("the hub stream's hub event has a shown hub page read again, and a board pa
       assert.deepEqual(asked, [], 'a hub page left reads nothing');
     }
   }
+});
+
+// The hub's stream, which the test opens, drops and sends on by hand.
+class HandSource {
+  static CLOSED = 2;
+  constructor() { this.readyState = 0; this.fns = new Map(); }
+  addEventListener(type, fn) { if (!this.fns.has(type)) this.fns.set(type, new Set()); this.fns.get(type).add(fn); }
+  removeEventListener(type, fn) { this.fns.get(type)?.delete(fn); }
+  emit(type, data) {
+    this.readyState = type === 'error' ? 0 : 1;
+    for (const fn of this.fns.get(type) || []) fn({ type, data: JSON.stringify(data) });
+  }
+  close() { this.readyState = HandSource.CLOSED; }
+}
+
+// A page of /shop/ or /_hub/, booted as app.html does it. asked: the stream's and the first view's reads, in order, and
+// atOnce those the head script itself made. The board has one task, titled as retitle says, and /_hub/api/hub is offline.
+// With hold, the reads stay unanswered until release(). before(page) runs while the shell's scripts load.
+/** @param {{path?: string, hold?: boolean, before?: (page: any) => any}} [options] */
+async function bootedPage({ path = '/shop/', hold = false, before = () => {} } = {}) {
+  let title = 'Before';
+  let version = 1;
+  let release = () => {};
+  const held = hold ? new Promise((resolve) => { release = () => resolve(undefined); }) : null;
+  const asked = [];
+  const sources = [];
+  class EventSource extends HandSource { constructor(url) { super(); sources.push(this); asked.push(url); } }
+  const shop = () => ({ ...boardOf([workCard('A1', { title })]), version });
+  const fetch = async (url) => {
+    const u = new URL(url, 'https://mac.ts.net/');
+    if (u.pathname === '/_hub/api/hub') { asked.push(u.pathname); await held; throw new Error('offline'); }
+    if (u.pathname !== '/shop/api/board' && u.pathname !== '/shop/api/sync') return new Promise(() => {});
+    if (u.pathname === '/shop/api/board') asked.push(u.pathname);
+    const body = structuredClone(u.pathname === '/shop/api/board' ? shop() : syncOf(shop(), u.searchParams.get('cards')));
+    await held;
+    return { ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body) };
+  };
+  const page = {
+    asked, release, sources, stream: () => sources.at(-1),
+    retitle: (to) => { title = to; version++; },
+    // The hub page's answers are also read in the background beside a board (shell.js background), so each counts its own.
+    reads: () => asked.filter((u) => u === (path === '/_hub/' ? '/_hub/api/hub' : '/shop/api/board')).length,
+    shows: (words) => Boolean(page.shell?.doc.querySelector('.view-board #lanes')?.textContent.includes(words)),
+  };
+  page.shell = await shellPage(path, { fetch, EventSource, realBoards: true, boot: (dom) => {
+    page.atOnce = [...asked];
+    dom.runTimers(0);
+    return before(page);
+  } });
+  return page;
+}
+
+test("the page asks for the hub's stream before the first board, and one that opens first brings no second request; after a drop it asks once more", async () => {
+  for (const when of ['before the shell runs', 'with the board still out']) {
+    const late = when !== 'before the shell runs';
+    const page = await bootedPage({ hold: late, before: (p) => { if (!late) p.stream().emit('open'); } });
+    // A browser connects the stream a task after it is made, so the board is asked for a task later.
+    assert.deepEqual([page.atOnce, page.asked.slice(0, 2)], [['/_hub/stream'], ['/_hub/stream', '/shop/api/board']], when);
+    if (late) { page.stream().emit('open'); page.release(); }
+    await drain(() => page.shows('Before'), when);
+    await hubSettle();
+    assert.equal(page.reads(), 1, when);
+
+    page.retitle('After');
+    page.stream().emit('error');
+    page.stream().emit('open');
+    await drain(() => page.shows('After'), 'a stream that reconnects asks again');
+    assert.equal(page.reads(), 2, when);
+  }
+});
+
+test('a change made after the board answered and before the stream opened shows by itself, however late the shell runs', async () => {
+  for (const shell of ['has run', 'is still loading']) {
+    const loading = shell === 'is still loading';
+    const page = await bootedPage({ before: async (p) => {
+      if (!loading) return;
+      await hubSettle();
+      p.retitle('After');
+      p.stream().emit('open');
+    } });
+    if (!loading) {
+      await drain(() => page.shows('Before'), 'the board draws with no stream');
+      page.retitle('After');
+      page.stream().emit('open');
+    }
+    await drain(() => page.shows('After'), `the shell ${shell}: the stream opening asks once more`);
+    await hubSettle();
+    assert.equal(page.reads(), 2, shell);
+  }
+});
+
+test('a change heard while the first board is still out is kept, and brings one more load once that one ends', async () => {
+  for (const shell of ['has run', 'is still loading']) {
+    const hear = (p) => {
+      p.retitle('After');
+      p.stream().emit('open');
+      for (let i = 0; i < 3; i++) p.stream().emit('change', { route: 'shop' });
+    };
+    const page = await bootedPage({ hold: true, before: (p) => { if (shell === 'is still loading') hear(p); } });
+    if (shell === 'has run') hear(page);
+    await hubSettle();
+    assert.equal(page.reads(), 1, `the shell ${shell}: none beside the one that is out`);
+    page.release();
+    await drain(() => page.shows('After'), `the shell ${shell}: the change shows`);
+    await hubSettle();
+    assert.equal(page.reads(), 2, shell);
+  }
+});
+
+test('a stream that never opens leaves the page loading as before, and one that gave up is asked for again', async () => {
+  const page = await bootedPage({ before: (p) => { p.stream().readyState = HandSource.CLOSED; for (const fn of p.stream().fns.get('error')) fn({ type: 'error' }); } });
+  await drain(() => page.shows('Before'), 'the board draws');
+  assert.equal(page.sources.length, 2);
+  await hubSettle();
+  assert.equal(page.reads(), 1);
+});
+
+test('a page back from the back-forward cache, its stream closed as it left, asks once more as its new stream opens', async () => {
+  const page = await bootedPage({ before: (p) => p.stream().emit('open') });
+  await drain(() => page.shows('Before'), 'the board draws');
+  page.retitle('After');
+  page.shell.page.fire(page.shell.win, 'pagehide', { persisted: true });
+  page.shell.page.fire(page.shell.win, 'pageshow', { persisted: true });
+  assert.equal(page.sources.length, 2);
+  page.stream().emit('open');
+  await drain(() => page.shows('After'), 'the new stream opening asks once more');
+});
+
+test("the hub page's stream is asked for first too: a change heard while its first read is out brings one more, and one that only opens none", async () => {
+  const read = '/_hub/api/hub';
+  const open = await bootedPage({ path: '/_hub/', before: (p) => p.stream().emit('open') });
+  await hubSettle();
+  assert.deepEqual(open.asked, ['/_hub/stream', read]);
+
+  const heard = await bootedPage({ path: '/_hub/', hold: true, before: (p) => { p.stream().emit('open'); p.stream().emit('hub', {}); } });
+  await hubSettle();
+  assert.equal(heard.reads(), 1);
+  heard.release();
+  await drain(() => heard.reads() === 2, 'the change heard brings one more read');
+});
+
+test('a page app.html asked no stream for, such as in a frame with no shell around it, asks once more as its stream opens', async () => {
+  const sources = [];
+  class EventSource extends HandSource { constructor() { super(); sources.push(this); } }
+  const asked = [];
+  await shellPage('/_hub/', { EventSource, fetch: async (url) => { asked.push(url); throw new Error('offline'); } });
+  await hubSettle();
+  const reads = () => asked.filter((u) => u === '/_hub/api/hub').length;
+  assert.equal(reads(), 1);
+  sources[0].emit('open');
+  await drain(() => reads() === 2, 'the stream followed the load');
 });
 
 test('a reload forgets the saved shell and waits for the worker reply or one second, keeping the URL and dirty-view guard', async () => {

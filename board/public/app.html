@@ -5,6 +5,16 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Claude</title>
 <script>
+// The hub's stream is asked for first, so that no change goes by between the first load and the stream
+// ([The page asks for the stream before its first load](../../docs/adr/2026-12-26-1248-the-page-asks-for-the-stream-before-its-first-load.md)).
+// shell.js takes it over once the first view listens: held is what it said until then, and unheard that a board's
+// answer came before it opened, so a change may have gone by. A framed page has the shell's around it.
+window.HubStream = (function () {
+  if (window !== window.top || !('EventSource' in window)) return null;
+  const stream = { source: new EventSource('/_hub/stream'), held: [], unheard: false, hold: (e) => stream.held.push(e) };
+  for (const type of ['open', 'error', 'change', 'hub', 'sidebar']) stream.source.addEventListener(type, stream.hold);
+  return stream;
+})();
 // The board this URL opens, or `/`'s last board, starts loading here, beside the scripts below; app.js loadBoard takes
 // the loads over when it mounts that board. With a saved copy of the board whose shape is this page's (app-snapshot.js
 // copyVersion), it asks only for the changes since the copy's number, which carry the threads that changed
@@ -20,7 +30,10 @@ window.BoardBoot = (function () {
   const base = '/' + encodeURIComponent(route) + '/';
   // A failed answer rides on the error, for the board view's BoardUI.downOf.
   const unanswered = (r) => Object.assign(new Error(String(r.status)), { answer: r });
-  const get = (u) => { const p = fetch(base + u, { cache: 'no-store' }).then((r) => (r.ok ? r.json().catch(() => { throw unanswered(r); }) : Promise.reject(unanswered(r)))); p.catch(() => {}); return p; };
+  const answered = (r) => { const s = window.HubStream; if (s && s.source.readyState !== 1) s.unheard = true; return r; };
+  // An EventSource connects a task after it is made, so these loads go a task later to follow the stream's request.
+  const turn = new Promise((resolve) => setTimeout(resolve, 0));
+  const get = (u) => { const p = turn.then(() => fetch(base + u, { cache: 'no-store' })).then(answered).then((r) => (r.ok ? r.json().catch(() => { throw unanswered(r); }) : Promise.reject(unanswered(r)))); p.catch(() => {}); return p; };
   const focus = /[#&](?:selectedCard|item)=([^&]+)/.exec(location.hash);
   const open = focus ? [decodeURIComponent(focus[1])] : [];
   let since = null;

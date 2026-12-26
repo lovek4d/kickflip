@@ -713,13 +713,17 @@ window.BoardView = (function () {
     let reloading = null;
     let reloadAgain = false;
     let signalMissed = false;
+    // A signal that comes while one of these loads is out, the first included, brings one more once it ends.
+    function loadInTurn(via) {
+      reloading = loadBoard({ via }).finally(() => {
+        reloading = null;
+        if (reloadAgain && B.alive()) { reloadAgain = false; signalled(); }
+      });
+    }
     function signalled() {
       if (document.hidden) { signalMissed = true; return; }
       if (reloading) { reloadAgain = true; return; }
-      reloading = loadBoard({ via: 'signal' }).finally(() => {
-        reloading = null;
-        if (reloadAgain) { reloadAgain = false; signalled(); }
-      });
+      loadInTurn('signal');
     }
 
     // The toast for a tap the server refused, with its reason, or that never reached it.
@@ -758,7 +762,7 @@ window.BoardView = (function () {
     });
     if (!B.returning) readFragment();
     B.readCopy().then((copy) => { saved = copy; paintCopy(); });
-    loadBoard();
+    loadInTurn('poll');
     B.signal?.(signalled);
     // The board's change signal reloads it; the page's down-check does too while the stream is down
     // (docs/adr/2026-11-15-1921-the-browsers-polls-ride-the-change-stream.md).

@@ -171,41 +171,62 @@ window.AppShell = (function () {
       for (const route of boards()) await keepFresh(route);
     }
 
-    let es = null;
-    let opened = false;
+    // app.html asks for the stream ahead of the first load
+    // (docs/adr/2026-12-26-1248-the-page-asks-for-the-stream-before-its-first-load.md). unheard: a change may have gone by
+    // unheard, as a load beat the stream or while one was down, so the view shown is signalled as the next one opens.
+    // Without app.html's, such as in a frame with no shell around it, the stream follows the first load.
+    const stream = /** @type {any} */ (window).HubStream || { source: null, held: [], unheard: true };
+    let es = stream.source;
     let tries = 0;
     let retry = null;
     // While the stream is open a view's change signal stands in for its timer
     // (docs/adr/2026-11-15-1921-the-browsers-polls-ride-the-change-stream.md).
     const streaming = () => es?.readyState === 1;
-    // An EventSource retries a dropped stream by itself, but gives up on an answer that isn't a stream, such as while
-    // the hub restarts, so a closed one reopens here with a growing backoff.
-    function openStream() {
-      if (!('EventSource' in window) || (es && es.readyState !== EventSource.CLOSED)) return;
-      clearTimeout(retry);
-      const cur = es = new EventSource('/_hub/stream');
-      cur.addEventListener('open', () => {
+    const heard = {
+      open() {
         tries = 0;
-        if (opened && current) changed(current.route);
-        opened = true;
-      });
-      cur.addEventListener('change', (e) => {
+        if (stream.unheard) changed(current.route);
+        stream.unheard = false;
+      },
+      change(e) {
         let d = null;
         try { d = JSON.parse(e.data); } catch { return; }
         if (typeof d?.route === 'string') { changed(d.route); keepFresh(d.route); }
-      });
+      },
       // The hub page's signal (hub/stream.mjs); its views are the ones with no route.
-      cur.addEventListener('hub', () => changed(undefined));
-      cur.addEventListener('sidebar', (e) => {
+      hub() { changed(undefined); },
+      sidebar(e) {
         try { data = JSON.parse(e.data); } catch { return; }
         codeSeen(data.code);
         sidebar.setData(data);
         current?.v?.B?.renderStatus?.();
-      });
-      cur.addEventListener('error', () => {
-        if (cur.readyState !== EventSource.CLOSED || es !== cur) return;
+      },
+      // An EventSource retries a dropped stream by itself, but gives up on an answer that isn't a stream, such as while
+      // the hub restarts, so a closed one reopens here with a growing backoff.
+      error() {
+        stream.unheard = true;
+        if (es.readyState !== EventSource.CLOSED) return;
+        clearTimeout(retry);
         retry = setTimeout(openStream, Math.min(30000, 1000 * 2 ** tries++)); // poll: stream-reopen
-      });
+      },
+    };
+    const listen = (source) => { for (const [type, fn] of Object.entries(heard)) source.addEventListener(type, fn); };
+    function openStream() {
+      if (!('EventSource' in window) || (es && es.readyState !== EventSource.CLOSED)) return;
+      clearTimeout(retry);
+      // One closed as the page left says no error.
+      if (es) stream.unheard = true;
+      es = new EventSource('/_hub/stream');
+      listen(es);
+    }
+    // Hands app.html's stream to the views, once the first one listens: what it said until now, then what it says next.
+    function takeStream() {
+      if (es) {
+        for (const type of Object.keys(heard)) es.removeEventListener(type, stream.hold);
+        listen(es);
+        for (const e of stream.held.splice(0)) heard[e.type](e);
+      }
+      openStream();
     }
 
     // A tap, key or scroll on any page tells the hub the owner is here and which board they see (hub/presence.mjs
@@ -462,7 +483,7 @@ window.AppShell = (function () {
     Jank.start({ page: () => (settings ? 'settings' : current.view.kind) });
     show(first);
     if (pane) askPane(pane);
-    openStream();
+    takeStream();
     background();
     addEventListener('visibilitychange', () => { if (!document.hidden) openStream(); });
     addEventListener('pageshow', openStream);
