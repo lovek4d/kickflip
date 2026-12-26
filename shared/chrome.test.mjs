@@ -232,24 +232,43 @@ test('the sweep leaves a Chrome whose test file still runs', { skip }, async () 
   } finally { await chrome.stop(); }
 });
 
-// docs/adr/2026-12-01-2200-stop-quits-chrome-before-it-kills-the-group.md
-// macOS copies Chrome.app to a code_sign_clone dir for each launch and removes it only on a clean quit.
+// docs/adr/2026-12-26-1221-a-test-chrome-makes-no-copy-of-the-app.md
+// Where macOS keeps Chrome's copies of itself: one folder for the whole account, whatever TMPDIR a Chrome has.
 const cloneDir = process.platform === 'darwin'
   && path.join(execFileSync('getconf', ['DARWIN_USER_TEMP_DIR'], { encoding: 'utf8' }).trim(), '..', 'X', 'com.google.Chrome.code_sign_clone');
-const clones = () => { try { return fs.readdirSync(cloneDir); } catch { return []; } };
 
-// Chrome removes its own clone about a second after launch, so one is left only by a Chrome stopped before then, and a
-// Chrome another process launches meanwhile has a clone that goes by itself: a clone of ours is one still there after 5 s.
-test('a Chrome stopped right after its launch leaves no code-sign clone of Chrome.app behind', { skip: skip || (!cloneDir && 'not macOS') }, async () => {
-  const before = new Set(clones());
-  const chrome = await startChrome(fs.realpathSync(tempDir('chrome-clone-')));
-  await chrome.stop();
-  let left = clones().filter((c) => !before.has(c));
-  for (let i = 0; i < 50 && left.length; i++) {
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    left = clones().filter((c) => !before.has(c));
+// → the copies that appeared while a Chrome was started and stopped. Chrome removes a copy within a second of making it,
+// so the folder is watched, not listed. A folder of our own, made once Chrome has exited, is reported after every change
+// before it.
+async function copiesMadeByOneLaunch() {
+  fs.mkdirSync(cloneDir, { recursive: true, mode: 0o700 });
+  const before = new Set(fs.readdirSync(cloneDir));
+  const mark = `kickflip-test-${process.pid}`;
+  const made = new Set();
+  let marked;
+  const markSeen = new Promise((resolve) => { marked = resolve; });
+  const watcher = fs.watch(cloneDir, (_, name) => {
+    if (name === mark) marked();
+    else if (!before.has(name)) made.add(name);
+  });
+  try {
+    const chrome = await startChrome(fs.realpathSync(tempDir('chrome-clone-')));
+    await chrome.stop();
+    fs.mkdirSync(path.join(cloneDir, mark));
+    await markSeen;
+  } finally {
+    watcher.close();
+    fs.rmSync(path.join(cloneDir, mark), { recursive: true, force: true });
   }
-  assert.deepEqual(left, []);
+  return [...made];
+}
+
+// Another process's Chrome can make a copy during a launch of ours, so one launch with none is enough: a Chrome that
+// copies itself does so every time.
+test('a started Chrome makes no copy of the app', { skip: skip || (!cloneDir && 'not macOS') }, async () => {
+  let made = await copiesMadeByOneLaunch();
+  for (let again = 0; again < 2 && made.length; again++) made = await copiesMadeByOneLaunch();
+  assert.deepEqual(made, []);
 });
 
 // docs/adr/2026-12-20-1700-every-temp-folder-is-a-run-folder-the-hub-sweeps.md

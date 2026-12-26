@@ -33,6 +33,12 @@ const NO_HELPERS = ['--disable-crash-reporter', '--disable-breakpad', '--disable
 // (docs/adr/2026-12-25-0240-a-test-chrome-keeps-drawing-while-the-display-sleeps.md).
 const DRAWS_COVERED = '--disable-backgrounding-occluded-windows';
 
+// At each launch a Mac's Chrome copies its whole app, so that one updated on disk meanwhile still passes macOS's
+// signature check. A Chrome here lives too briefly to need that. Chrome takes the last --disable-features of its command
+// line, so another feature to turn off joins this list
+// (docs/adr/2026-12-26-1221-a-test-chrome-makes-no-copy-of-the-app.md).
+const NO_APP_COPY = '--disable-features=MacAppCodeSignClone';
+
 // The Chromes this process started and has not stopped. The process's exit, including a process.exit from
 // exit-with-run.mjs at a file's limit, kills their groups; a SIGKILL gives no exit, so sweepOrphanChromes ends those.
 // Each pid's {port, errors, exited}: its DevTools port, once it has one, the file its error output goes to, and a promise
@@ -70,7 +76,7 @@ async function launchOnce(dir, flags) {
   const env = { ...process.env, HOME: os.userInfo().homedir, TMPDIR: runDir() };
   delete env.CHROME_CRASHPAD_PIPE_NAME;
   // At normal priority on macOS, whatever the caller's: a Chrome in background priority takes seconds to draw a page.
-  const [command, ...args] = await testSuiteArgv([chromePath(), '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${dir}`, '--no-first-run', ...NO_HELPERS, DRAWS_COVERED,...flags, 'about:blank'], { normal: true });
+  const [command, ...args] = await testSuiteArgv([chromePath(), '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${dir}`, '--no-first-run', ...NO_HELPERS, DRAWS_COVERED, NO_APP_COPY, ...flags, 'about:blank'], { normal: true });
   const errors = path.join(dir, 'chrome-errors.log');
   const errorsFd = fs.openSync(errors, 'w');
   // Its own process group, so stop can end every helper at once; its cwd is the profile, not the caller's worktree.
@@ -84,7 +90,7 @@ async function launchOnce(dir, flags) {
   const stop = async () => {
     stopping.add(record.port);
     running.delete(chrome.pid);
-    // A clean quit removes the code-sign clone of Chrome.app that macOS made for the launch; a SIGKILL leaves it.
+    // A clean quit has Chrome remove what it put in its TMPDIR; a SIGKILL leaves that until the run folder goes.
     await quit(path.join(dir, 'DevToolsActivePort'), exited);
     try { process.kill(-chrome.pid, 'SIGKILL'); } catch { /* the group is already gone */ }
     await exited;
