@@ -285,7 +285,7 @@
     return `<span class="sb-steps">${progressBar({ count: 1, done: 0, percent, label: `cloning, ${percent}%` })}</span>`;
   }
 
-  // The update row, only while the app's code is old: the version the hub now runs, as the Hub page's footer writes it (v0.5.1), or New version
+  // The update row, the sidebar's one banner, only while the app's code is old: the version the hub now runs, as the Hub page's footer writes it (v0.5.1), or New version
   // when no version is known (a clone whose commit moved but not its version). update: the app's reload, null | 'ready' | 'reloading'. Nothing
   // else draws a row: the hub pulls a new version and restarts itself, and a pull or restart that fails shows nothing
   // (docs/adr/2026-11-06-0800-the-update-row-shows-only-new-version-and-reload.md). A reload waits (ui.js BUSY): the pill keeps
@@ -365,12 +365,14 @@
       leadAttrs: { 'aria-label': 'Hide boards', title: 'Hide boards', 'data-sidebar-close': '' } });
     const boardsLabel = `<div class="sb-label ks-label"><span class="ks-label-text">Boards</span>${hint}</div>`;
     return top
-      + `<div class="sb-scroll"><section class="sb-utility" aria-label="Hub"><div class="sb-update" role="status">${updateRow(update)}</div><div class="sb-group">`
+      // The update strip is beside the list, not in it, so it stays while the list scrolls under it.
+      + `<div class="sb-body"><div class="sb-update" role="status">${updateRow(update)}</div>`
+      + `<div class="sb-scroll"><section class="sb-utility" aria-label="Hub"><div class="sb-group">`
       + UTILITY.map((f) => row({ ...f, on: f.href.replace(/\/$/, '') === selected, sub: subs[f.href], ...(f.href === '/_hub/' && usage ? { extra: usage, cls: 'sb-hub-usage' } : {}), key: keys?.get(f.href) })).join('')
       + `</div>${turnOn}</section>`
       + (pages.length || courses ? `<section class="sb-pages" aria-label="Pages"><div class="sb-label">Pages</div><div class="sb-group">${pages.map(siteRow).join('')}${courses}</div></section>` : '')
       + `<section class="sb-boards" aria-label="Boards">${boardsLabel}`
-      + `<div class="sb-group">${boards.map(siteRow).join('')}${pending}${newBoard}</div></section></div>`;
+      + `<div class="sb-group">${boards.map(siteRow).join('')}${pending}${newBoard}</div></section></div></div>`;
   }
 
   Object.assign(globalThis.BoardUI ||= {}, { sidebar, contextLine, failedStart, loadSheet, loadTop, loadWindows, startCaption, updateRow, othersWaiting, switchKeys, shortcuts, repoLabel, usageProducts, usageNames, usageClock, pauseUntilWords, usageTone, usageBar, usageWords, hubDot });

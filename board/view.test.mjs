@@ -2552,7 +2552,7 @@ test("the page header's logo toggles the sidebar at every width: from 900px it c
     setAttribute(k, v) { this.attrs[k] = v; }, querySelector(sel) { return this.kids.find((k) => k.className === sel.slice(1)) || null; },
     append(k) { this.kids.push(k); }, closest: () => null });
   const aside = Object.assign(el(), { style: { setProperty() {} } });
-  const list = { scrollTop: 150, scrollHeight: 1200 };
+  const list = { classList: classes(), scrollTop: 0, scrollHeight: 1200 };
   const update = { innerHTML: '', replaceWith() {} };
   aside.querySelector = (sel) => sel === '.sb-scroll' ? list : sel === '.sb-update' ? update : null;
   const scrim = el();
@@ -2570,7 +2570,7 @@ test("the page header's logo toggles the sidebar at every width: from 900px it c
   for (const file of ['ui-progress-bar.js', 'ui-icon-text.js', 'ui-page-header.js', 'ui-sidebar.js', 'popup.js', 'sidebar.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), win);
   const data = { sites: [{ route: 'a', title: 'A', board: true, count: 1 }, { route: 'b', title: 'B', board: true, count: 2 }, { route: 'learn', title: 'Learn', board: false, count: 0 }] };
   const sidebar = win.Sidebar.mount({ here: 'a', data, poll: false });
-  assert.equal(list.scrollTop, 1200);
+  assert.equal(list.scrollTop, 0);
   const tap = (target) => { for (const h of handlers.filter((x) => x.type === 'click')) h.fn({ target: { closest: (sel) => (sel === target ? (sel === '.top a.hub' ? logo : {}) : null) }, preventDefault() {} }); };
   const state = () => ({ collapsed: html.classList.contains('sb-collapsed'), stored: storage.get('hub:sidebarCollapsed') ?? null, drawer: aside.classList.contains('open') });
 
@@ -2595,9 +2595,10 @@ test("the page header's logo toggles the sidebar at every width: from 900px it c
   handlers.find((h) => h.type === 'sidebar-collapse').fn();
   assert.deepEqual(state(), { collapsed: true, stored: '1', drawer: false }, "a drag past the rail's minimum, let go, collapses it as the logo does");
   wide.matches = false;
+  list.scrollTop = 150;
   tap('.top a.hub');
   assert.deepEqual(state(), { collapsed: true, stored: '1', drawer: true });
-  assert.equal(list.scrollTop, 1200);
+  assert.equal(list.scrollTop, 0);
   list.scrollTop = 420;
   sidebar.setData(data);
   assert.equal(list.scrollTop, 420);

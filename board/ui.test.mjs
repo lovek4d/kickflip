@@ -3331,7 +3331,7 @@ test('the update row reads the new version, or New version when none is known, w
 // docs/adr/2026-11-17-1015-new-code-restarts-by-itself-with-no-restart-row.md
 test("the sidebar's update slot holds only Reload: new server or hub code adds no Restart row", () => {
   const data = { sites: [{ route: 'shop', title: 'Shop', board: true, newServer: true }], newHub: true };
-  const slot = (html) => /<div class="sb-update" role="status">(.*?)<\/div><div class="sb-group">/s.exec(html)[1];
+  const slot = (html) => /<div class="sb-update" role="status">(.*?)<\/div><div class="sb-scroll">/s.exec(html)[1];
   assert.equal(slot(ui.sidebar(data, { here: 'shop' })), '');
   assert.equal(slot(ui.sidebar(data, { here: '_hub/' })), '');
   assert.equal(text(slot(ui.sidebar(data, { here: 'shop', update: 'ready' }))), 'New version Reload');

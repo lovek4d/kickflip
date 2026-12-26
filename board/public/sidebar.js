@@ -8,6 +8,8 @@
 // sidebar starting to show over the page closes the open popup (popup.js cover); a rail beside the page leaves it
 // open, to follow its anchor (popup.js keep). This device remembers a collapsed rail, and <html> carries
 // sb-collapsed meanwhile (docs/adr/2026-10-29-1639-a-sidebar-of-every-board-replaces-the-hub-home.md).
+// The drawer and the rail open at their top, and a repaint keeps the place
+// (docs/adr/2026-12-26-0200-a-banner-lives-on-the-board-or-in-the-sidebar.md).
 // Switch mode: s pressed twice within a second, outside a text field or a contenteditable, over an open sheet too, focuses the board's lanes and shows each
 // row's key (ui-sidebar.js switchKeys), opening the drawer or showing a collapsed rail until it ends; the next key opens
 // that row through open(href). Escape, a click, a held modifier, typing in a field or 3 seconds with no key end it
@@ -91,7 +93,6 @@
     }
     // switching: {opened, started, timer} while switch mode shows, opened when it opened the drawer, started on performance.now().
     let switching = null;
-    let painted = false;
     // joined: when each board that was starting joined, by route, through its fade.
     const joined = new Map();
     const startsRunning = () => (data?.starting || []).filter((s) => !s.failed);
@@ -112,12 +113,22 @@
       for (const d of ['update', 'busy', 'down', 'paused']) html.classList.toggle(`sb-dot-${d}`, dot === d);
     }
     globalThis.BoardUI.repaintLogoDot = () => { paintDot(); logoCount(); };
+    // The list's bottom edge fades while more of it follows (sidebar.css sb-more).
+    function markMore() {
+      const list = aside.querySelector('.sb-scroll');
+      list?.classList.toggle('sb-more', list.scrollTop + list.clientHeight < list.scrollHeight - 1);
+    }
+    // The sidebar opens at its top, wherever it was left.
+    function toTop() {
+      const list = aside.querySelector('.sb-scroll');
+      if (list) list.scrollTop = 0;
+      markMore();
+    }
     // A repaint keeps the drawer's scroll, so a new copy doesn't move the list under a finger.
     function paint() {
       paintDot();
       if (!data) return;
-      const scroll = aside.querySelector('.sb-scroll');
-      const top = painted ? scroll?.scrollTop : undefined;
+      const top = aside.querySelector('.sb-scroll')?.scrollTop;
       // Screen readers announce a role="status" node only when its own content changes, so the node outlives the repaint.
       const held = aside.querySelector('.sb-update');
       aside.innerHTML = sidebar(data, { here, device, switching: Boolean(switching) });
@@ -132,9 +143,9 @@
       if (!held || row !== updateHTML) (held || fresh).innerHTML = row;
       updateHTML = row;
       const list = aside.querySelector('.sb-scroll');
-      if (list) list.scrollTop = top ?? list.scrollHeight;
+      if (list) list.scrollTop = top ?? 0;
+      markMore();
       paintJoined();
-      painted = true;
       logoCount();
     }
     function setData(next) {
@@ -161,8 +172,7 @@
       globalThis.Popup.cover();
       stand();
       aside.classList.add('open');
-      const list = aside.querySelector('.sb-scroll');
-      if (list) list.scrollTop = list.scrollHeight;
+      toTop();
       scrim?.classList.add('on');
     }
     function close() {
@@ -174,6 +184,7 @@
     // doesn't slide it.
     let settle = null;
     function collapse(on, { slide = true } = {}) {
+      if (collapsed && !on) toTop();
       collapsed = on;
       write(COLLAPSED_KEY, on ? '1' : '0');
       html.classList.toggle('sb-anim', slide);
@@ -393,6 +404,7 @@
       if (rail.matches && collapsed) globalThis.Popup.cover();
       aside.classList.add('ks-on');
       paint();
+      if (rail.matches && collapsed) toTop();
     }
     function endSwitch({ keepDrawer = false } = {}) {
       if (!switching) return;
@@ -468,6 +480,9 @@
     }, { passive: true });
 
     const checkDevice = () => deviceState().then((d) => { device = d; paint(); });
+    // Scroll doesn't bubble, so it is heard on the way down; a turned phone or a dragged rail resizes the list.
+    aside.addEventListener('scroll', markMore, true);
+    if (globalThis.ResizeObserver) new ResizeObserver(markMore).observe(aside);
     paint();
     checkDevice();
     setInterval(() => { if (!document.hidden) recount(aside); }, 30_000); // poll: sidebar-counts
