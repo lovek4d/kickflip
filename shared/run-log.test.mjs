@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { tempDir } from './temp-dir.mjs';
+import { AGENT_KINDS } from '../board/agent-kinds.mjs';
 import { ADAPTERS, AGENT_LOG, adapterOf, lastResult, lastSteps, launchedAt, logExitSignal, logName, logsDir, providerOf, readTail, runFigures, runLimit, sessionId, subagentsOf } from './run-log.mjs';
 
 const dir = tempDir('run-log-');
@@ -26,6 +27,12 @@ test("a run's log name carries its role, card id and launch time, which launched
   assert.ok(Number.isNaN(launchedAt('hub-orchestrator.log')));
   assert.ok(AGENT_LOG.test(name));
   assert.ok(!AGENT_LOG.test('script-1.log'));
+});
+
+test("AGENT_LOG matches the log of every kind of agent, a reader's among them, and of the kinds there were before", () => {
+  for (const [kind, row] of Object.entries(AGENT_KINDS)) assert.ok(AGENT_LOG.test(logName(row.log, 'T-1')), `${kind}'s log`);
+  for (const word of ['visual', 'reviewer', 'skill', 'intake']) assert.ok(AGENT_LOG.test(logName(word, 'T-1')), `a past ${word}'s log`);
+  for (const name of ['script-1.log', 'kickflip-update-1.log', 'hub-orchestrator.log', 'land-0f8fad5b.log']) assert.ok(!AGENT_LOG.test(name), name);
 });
 
 // docs/adr/2026-12-18-2030-every-agent-run-keeps-its-figures-for-good.md

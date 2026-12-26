@@ -61,6 +61,9 @@ const PAST_ROWS = {
   [SKILL]: { ...AGENT_KINDS[READER], name: SKILL, beside: true },
   [VISUAL]: { ...AGENT_KINDS[READER], name: 'visual agent', title: 'Visual planner', log: 'visual', role: 'visual', beside: true },
 };
+// The first word of every agent log there may be (shared/run-log.mjs AGENT_LOG): each row's, then those no row writes
+// now, a past reviewer's, skill's and intake triage run's.
+export const LOG_WORDS = [...new Set([...Object.values({ ...AGENT_KINDS, ...PAST_ROWS }).map((row) => row.log), REVIEWER, SKILL, 'intake'])];
 // The kind the board places, launches and waits on a run of kind as.
 export const kindNow = (kind) => (PAST_READERS.includes(kind) || kind === VISUAL ? READER : kind);
 // The briefs entry a run launches again from, as a run of the kind it is now: a past visual agent's is a page's reader.

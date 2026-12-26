@@ -81,17 +81,21 @@ test("the sweep deletes agent logs and land logs and taps and each update's log 
   const logs = at('kickflip', 'logs');
   boardsManifest();
   const names = {
-    old: ['builder-A1-2026-11-01T10-00-00-000Z.log', 'planner-A2-2026-11-01T10-00-00-000Z.log', 'visual-A1-x.log', 'reviewer-A1-x.log', 'lander-A1-x.log', 'helper-A1-x.log', 'rebase-A1-x.log', 'land-0f8fad5b-d9cb-469f-a165-70867728950e.tap', 'land-7c9e6679-7425-40de-944b-e07fc1f90ae7.log', 'kickflip-update.log', 'kickflip-update-2026-11-01T10-00-00-000Z.log'],
+    old: ['builder-A1-2026-11-01T10-00-00-000Z.log', 'planner-A2-2026-11-01T10-00-00-000Z.log', 'visual-A1-x.log', 'reviewer-A1-x.log', 'lander-A1-x.log', 'helper-A1-x.log', 'rebase-A1-x.log', 'land-0f8fad5b-d9cb-469f-a165-70867728950e.tap', 'land-7c9e6679-7425-40de-944b-e07fc1f90ae7.log', 'kickflip-update.log', 'kickflip-update-2026-11-01T10-00-00-000Z.log', 'reader-A1-x.log', 'reader-A7-gone.log', 'skill-A1-x.log', 'intake-E1-x.log'],
     month: ['script-a1.log', 'script-a1.pid'],
-    kept: ['kickflip-update-2026-12-01T10-00-00-000Z.log', 'kickflip-update-edge.log', 'builder-A1-new.log', 'builder-A1-edge.log', 'land-6fa459ea-ee8a-3ca4-894e-db77e160355e.tap', 'builder-A9-live.log', 'script-x.log', 'script-x.pid', 'orch.log', 'host-load-2026-11-01.jsonl'],
+    kept: ['kickflip-update-2026-12-01T10-00-00-000Z.log', 'kickflip-update-edge.log', 'builder-A1-new.log', 'builder-A1-edge.log', 'land-6fa459ea-ee8a-3ca4-894e-db77e160355e.tap', 'builder-A9-live.log', 'reader-A8-live.log', 'script-x.log', 'script-x.pid', 'orch.log', 'host-load-2026-11-01.jsonl'],
   };
   for (const name of [...names.old, ...names.month, ...names.kept]) write(path.join(logs, name), 'x');
   for (const name of names.old) age(path.join(logs, name), 7.01);
   for (const name of names.month) age(path.join(logs, name), 30.01);
   for (const name of ['builder-A1-edge.log', 'kickflip-update-edge.log']) age(path.join(logs, name), 6.99);
   for (const name of ['script-x.log', 'script-x.pid']) age(path.join(logs, name), 29.99);
-  for (const name of ['builder-A9-live.log', 'orch.log', 'host-load-2026-11-01.jsonl']) age(path.join(logs, name), 30.01);
+  for (const name of ['builder-A9-live.log', 'reader-A8-live.log', 'orch.log', 'host-load-2026-11-01.jsonl']) age(path.join(logs, name), 30.01);
   write(site('orch', 'data', 'headless-builders.json'), { 'w/A9': { pid: process.pid, log: path.join(logs, 'builder-A9-live.log') } });
+  // A planner, reader or helper is tracked only as an open run (board/run-figures.mjs trackRun); 2 ** 30 is no process.
+  write(site('orch', 'data', 'open-runs.json'), { 'reader-A8-live.log': { pid: process.pid }, 'reader-A7-gone.log': { pid: 2 ** 30 } });
+  await unreadable(site('orch', 'data', 'open-runs.json'), () => assert.rejects(sweepLeftovers(), /open-runs\.json can't be read/));
+  assert.ok(fs.existsSync(path.join(logs, 'reader-A8-live.log')));
 
   const swept = await sweepLeftovers();
   assert.deepEqual(swept.logs.sort(), [...names.old, ...names.month].sort());

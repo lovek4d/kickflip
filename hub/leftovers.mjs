@@ -12,7 +12,7 @@ import path from 'node:path';
 import { isBoardSite, readManifest } from './boards.mjs';
 import { buildLogFile } from '../board/build-script.mjs';
 import { timesFileOf } from '../board/build-output.mjs';
-import { liveLogs } from '../board/runs.mjs';
+import { liveLogs } from '../board/run-figures.mjs';
 import { eventsLog, itemSources, namesIn, readJSON, waitsLog } from '../board/files.mjs';
 import { sureRead } from '../shared/sure-read.mjs';
 import { readArchive } from '../board/cards.mjs';
@@ -70,8 +70,8 @@ async function listed(dir) {
 }
 
 // The per-run logs in logs, each deleted once last written over its days in the retention table ago: the agent logs
-// (shared/run-log.mjs AGENT_LOG) and land logs and taps (board/test-runs.mjs LAND_LOG) but for one a board's tracked live
-// run writes (board/runs.mjs liveLogs), a script run's log and pid (board/scripts.mjs scriptLogName, scriptPidName), and
+// (shared/run-log.mjs AGENT_LOG) and land logs and taps (board/test-runs.mjs LAND_LOG) but for one a board's live run
+// writes (board/run-figures.mjs liveLogs), a script run's log and pid (board/scripts.mjs scriptLogName, scriptPidName), and
 // each kickflip update's log (hub/hub.mjs runUpdate; kickflip-update.log is the one log all updates shared before).
 // → their names
 const SCRIPT_LOG = /^script-.+\.(?:log|pid)$/;
@@ -80,7 +80,9 @@ const runLogDays = (name) => (AGENT_LOG.test(name) || LAND_LOG.test(name) ? RETE
   : SCRIPT_LOG.test(name) ? RETENTION['script-logs'] : UPDATE_LOG.test(name) ? RETENTION['kickflip-update'] : null);
 async function expireLogs(logs, now, manifest) {
   const live = new Set();
-  for (const site of Object.values(manifest.sites || {}).filter(isBoardSite)) for (const name of await liveLogs(site.dir)) live.add(name);
+  for (const site of Object.values(manifest.sites || {}).filter(isBoardSite)) {
+    for (const name of await sureRead('the sweep waits for its next run', () => liveLogs(site.dir))) live.add(name);
+  }
   const expired = [];
   for (const name of await list(logs)) {
     const days = runLogDays(name);

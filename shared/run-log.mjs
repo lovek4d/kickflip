@@ -7,14 +7,15 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { LOG_WORDS } from '../board/agent-kinds.mjs';
 
 // The folder of every run log, the board servers' and scripts' logs beside them.
 export const logsDir = (home = os.homedir()) => path.join(home, '.claude', 'kickflip', 'logs');
 
-// A run's log name, <role>-<card id>-<launch time, ":" and "." as "-">.log, role the first word of the run's role
-// (Builder, Lander, Helper tests…) lower-cased, which AGENT_LOG matches.
+// A run's log name, <role>-<card id>-<launch time, ":" and "." as "-">.log, role its kind's log word (board/agent-kinds.mjs
+// AGENT_KINDS), which AGENT_LOG matches, a past kind's too (LOG_WORDS).
 export const logName = (role, id, at = new Date()) => `${role}-${id}-${at.toISOString().replace(/[:.]/g, '-')}.log`;
-export const AGENT_LOG = /^(?:builder|visual|reviewer|helper|planner|lander|rebase|skill)-.+\.log$/;
+export const AGENT_LOG = new RegExp(`^(?:${LOG_WORDS.join('|')})-.+\\.log$`);
 // When the run whose log is name was launched, from its name (logName): ms, NaN for another name.
 export function launchedAt(name) {
   const [, day, h, m, s, ms] = /(\d{4}-\d\d-\d\d)T(\d\d)-(\d\d)-(\d\d)-(\d{3})Z\.log$/.exec(name) || [];

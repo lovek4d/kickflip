@@ -7,7 +7,8 @@ import fs from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { editJSON, itemSources, readJSON } from './files.mjs';
-import { launchedAgents } from './headless.mjs';
+import { launchedAgents, pidAlive } from './headless.mjs';
+import { fileOf, LANDERS, REBASES, TRACKED } from './run-files.mjs';
 import { HELPER, plans } from './agent-kinds.mjs';
 import { ownLog } from './run-read.mjs';
 import { worktreePath } from './worktree.mjs';
@@ -28,6 +29,15 @@ const factsOf = (record) => (record?.started
   ? { role: plans(record) || record.kind === HELPER ? record.kind : (record.label ?? 'Builder').toLowerCase(), kind: providerOf(record.kind) ?? null,
     model: record.model ?? (providerOf(record.kind) === record.kind ? null : record.kind) ?? null, ...(record.effort && { effort: record.effort }) }
   : { role: null, kind: null, model: null, ...(record?.effort && { effort: record.effort }) });
+
+// The log file names (in ~/.claude/kickflip/logs) of the runs of the board at site whose process lives: its open runs,
+// the one place a planner, reader or helper is tracked, and its tracked builders, landers and rebase runs, as a land's
+// own process is in landers.json alone.
+export async function liveLogs(site) {
+  const open = Object.entries(await readJSON(openFile(site), {})).map(([log, run]) => ({ ...run, log }));
+  const tracked = await Promise.all([TRACKED, LANDERS, REBASES].map(async (name) => Object.values(await readJSON(fileOf(site, name), {}))));
+  return [...open, ...tracked.flat()].filter((run) => Number.isInteger(run?.pid) && run.log && pidAlive(run.pid)).map((run) => path.basename(run.log));
+}
 
 // Notes the run just launched on the record at file, whose process and log its session names.
 export async function trackRun(site, file, record) {
