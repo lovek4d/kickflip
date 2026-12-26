@@ -22,7 +22,7 @@ const MESSAGES = [
   unsent(1, 'sending'), unsent(2, 'retrying'), { ...unsent(3, 'refused'), why: 'It moved on' },
   owner(4, { state: 'starting' }), owner(5), owner(6, { state: 'working', since: AT }),
   owner(7, { status: 'answers submitted', moved: true, edited: true, byRun: true, actedBy: 'T-12 lander' }),
-  recommend(8, 'open'), recommend(9, 'sending'), recommend(10, 'sent'), recommend(11, 'failed'), recommend(12, 'gone'),
+  recommend(8, 'open'), recommend(9, 'sending'), recommend(10, 'sent'), recommend(11, 'failed'), recommend(12, 'gone'), recommend(13, 'unsure'),
   { ts: AT, who: 'claude', text: 'On it.', keptAt: AT },
   { ts: AT, who: 'claude', kind: 'reply', outside: 'slack', to: 'Sam', reply: { text: 'Yes.', posted: { source: 'slack', at: AT, link: 'https://example.com' } } },
 ];
@@ -39,7 +39,7 @@ const feet = [...document.querySelectorAll('.msg-foot')]; const tap = document.q
 probe.textContent = JSON.stringify({ words: feet.map((f) => f.textContent).join(' '), feet: [...new Set(feet.map(size))], tap: [size(tap), size(tap.closest('.status-line'))],
 odd: feet.flatMap((f) => [...f.querySelectorAll('*')].filter((el) => size(el) !== size(f)).map((el) => el.tagName + '.' + el.getAttribute('class') + ' ' + size(el) + ' ' + el.textContent)) }); document.body.append(probe); }</script></body></html>`);
     const got = await chrome.probe(`file://${file}`, width);
-    for (const word of ['sending…', 'retrying…', 'refused: It moved on','waking up', 'waiting…', 'thinking…', 'answers submitted', 'Moved', 'Edited', 'by T-12 lander', 'send', 'skip', 'Sent to Slack', 'Retry', 'not posted', 'Posted to Slack', 'to Sam']) {
+    for (const word of ['sending…', 'retrying…', 'refused: It moved on','waking up', 'waiting…', 'thinking…', 'answers submitted', 'Moved', 'Edited', 'by T-12 lander', 'send', 'skip', 'Sent to Slack', 'not sent', 'may have been sent', 'not posted', 'Posted to Slack', 'to Sam']) {
       assert.ok(got.words.includes(word), `a footer reads ${word}`);
     }
     assert.deepEqual(got.feet, ['11px']);

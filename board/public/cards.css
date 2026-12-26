@@ -164,7 +164,8 @@ details.item.linked-root > summary { box-shadow: inset 3px 0 0 var(--accent); ba
 .undo-ring { position: absolute; inset: 0; width: 24px; height: 24px; transform: rotate(-90deg); fill: none; stroke: color-mix(in srgb, var(--color-danger) 18%, transparent); stroke-width: 1.6; pointer-events: none; }
 .undo-ring .left { stroke: color-mix(in srgb, var(--color-danger) 70%, var(--text)); stroke-dasharray: 100; }
 @media (prefers-reduced-motion: no-preference) { .undo-ring .left { transition: stroke-dashoffset .1s linear; } }
-.chip-said { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* top: 0: where it would fall by itself, after the board, its 1px would add to the page's scroll. */
+.chip-said { position: absolute; top: 0; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .grid .add-sub { display: block; margin-top: 1px; color: var(--muted); font-size: var(--size-status); }
 .grid .add-hit:disabled { cursor: default; color: var(--muted); }
 .grid .add-hit:disabled:hover { background: none; }
