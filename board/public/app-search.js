@@ -34,22 +34,36 @@ BoardView.part((B) => {
   function endSearch() {
     field.value = '';
     field.blur();
-    bar.hidden = true;
-    opener.setAttribute('aria-expanded', 'false');
-    if (!words.length) return;
-    narrow([]);
+    const close = () => {
+      bar.hidden = true;
+      opener.setAttribute('aria-expanded', 'false');
+    };
+    if (words.length) bringBack(close); else B.steadyPastKeyboard(close);
   }
-  // Each change of the words shows the results from the first, and so does ending the search.
+  // Each change of the words shows the results from the first.
   function narrow(next) {
     words = next;
     B.findArchived(words);
     draw();
     B.toTop();
   }
+  // docs/adr/2026-12-26-0612-one-order-says-what-the-board-holds.md
+  // With no words left, the hidden tasks come back around what the board holds. The bar closes in the same step, since its
+  // height moves the lanes. With nothing to hold, the board goes to its top.
+  function bringBack(close = () => {}) {
+    const held = B.steadyPastKeyboard(() => {
+      close();
+      words = [];
+      B.findArchived(words);
+      draw();
+    });
+    if (!held) B.toTop();
+  }
   B.on(B.root, 'input', (ev) => {
     if (ev.target !== field) return;
     const next = typedWords();
-    if (next.join(' ') !== words.join(' ')) narrow(next);
+    if (next.join(' ') === words.join(' ')) return;
+    if (next.length) narrow(next); else bringBack();
   });
   // The × ends the search on pointerdown, held from blurring the field: on a phone the touch would otherwise drop the
   // keyboard first, and the viewport resizing under the finger would swallow the click. A click still ends it from the

@@ -73,7 +73,6 @@ function scenario() {
       field.dispatchEvent(new Event('input', { bubbles: true }));
       await settle(20);
     },
-    async clear() { /** @type {HTMLElement} */ (root.querySelector('[data-search-clear]')).click(); await settle(20); },
     // The first result's title below the screen's top, whether it shows, and the page's scroll, room and spare.
     results() {
       const first = /** @type {HTMLElement} */ (shown()[0]);
@@ -142,7 +141,7 @@ async function inTab(width, run) {
 }
 
 for (const width of [390, 1280]) {
-  test(`at ${width}px a search from the bottom of a long board shows its first result with no empty screen under the last, and ending it leaves the top`, { skip: !chromeInstalled }, async () => {
+  test(`at ${width}px a search from the bottom of a long board shows its first result with no empty screen under the last`, { skip: !chromeInstalled }, async () => {
     await inTab(width, async (ev) => {
       for (const [words, first] of [['even', 'w/t0'], ['even task', 'w/t0'], ['rare', 'w/t5']]) {
         assert.ok(await ev('T.toBottom()') > 0, `the board is long enough to scroll before "${words}"`);
@@ -151,10 +150,6 @@ for (const width of [390, 1280]) {
         assert.deepEqual([got.first, got.seen, got.scroll], [first, true, 0], `"${words}" shows its first result at the top`);
         assert.ok(got.spare <= 1, `"${words}" leaves ${got.spare}px of empty space under the lanes`);
       }
-      await ev(`T.type('even')`);
-      await ev('T.toBottom()');
-      await ev('T.clear()');
-      assert.equal(await ev('T.scrollNow()'), 0, 'ending the search leaves the page at the top');
     });
   });
 

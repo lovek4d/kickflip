@@ -69,7 +69,7 @@ test('a touch tap on the × ends the search and no click reaches the + or a card
   window.clicks = [];
   document.addEventListener('click', (ev) => { if (!ev.target.closest('[data-search-clear]')) clicks.push(ev.target.className || ev.target.tagName); }, true);
   window.BoardUI = { searchWords: (v) => v.split(' ').filter(Boolean) };
-  window.BoardView = { part(fn) { fn({ $: (s) => document.querySelector(s), state: { found: {} }, keep() {}, root: document, on: (t, e, f, o) => t.addEventListener(e, f, o), findArchived() {}, render() {} }); } };
+  window.BoardView = { part(fn) { fn({ $: (s) => document.querySelector(s), state: { found: {} }, keep() {}, root: document, on: (t, e, f, o) => t.addEventListener(e, f, o), findArchived() {}, render() {}, steadyPastKeyboard: (paint) => paint() }); } };
 </script><script src="${pub}app-search.js"></script></body></html>`);
   const tab = await openTab(chrome.port);
   try {

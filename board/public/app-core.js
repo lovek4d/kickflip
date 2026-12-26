@@ -33,18 +33,6 @@ BoardView.part((B) => {
     if (sel[0] != null) el.setSelectionRange(...sel);
   }
 
-  // Runs paint through keepFocus and keeps the anchor where it was on screen, scrolling the page by however far it
-  // moved, in the same task so nothing visibly jumps (docs/adr/2026-10-30-1637-an-open-card-moves-at-once-and-the-page-follows-it.md).
-  // The anchor is the field being typed in, Done included, else the card the open sheets were opened from (source), else
-  // the pinned field or card, such as the one the owner just acted on
-  // ([the page follows a card the owner just acted on](docs/adr/2026-12-09-1340-the-page-follows-a-card-the-owner-just-acted-on.md)),
-  // else what the mouse is over (hovered),
-  // else the card that fills the whole screen, which the page follows so the screen looks the same
-  // (docs/adr/2026-11-16-0916-the-topmost-card-on-screen-stays-put-through-any-reorder-or-resize.md), else the topmost
-  // card on screen that is still in its lane after the paint, since a card that changed lane is the one leaving
-  // (docs/adr/2026-11-15-1030-a-card-moving-off-screen-leaves-the-visible-cards-where-they-were.md); with none of
-  // those the page stays where it was. A field that left the page gives way to the same cards. A field in a
-  // dialog doesn't move with the page, so the cards anchor then.
   // The board's scroll: from 900px the column beside the pane scrolls itself (page.css .split > main), so its bar sits on
   // the pane's edge; below, the page does.
   const column = () => (matchMedia('(min-width: 900px)').matches ? B.root.querySelector('.split > main') : null);
@@ -68,43 +56,44 @@ BoardView.part((B) => {
     const r = card.getBoundingClientRect();
     return r.bottom > r.top && (lane === undefined || laneOf(card) === lane) ? card : null;
   };
+  const shownEl = (el) => (el && el.getBoundingClientRect().height > 0 ? el : null);
+  // An anchor is {find, top}: a function finding it again after a repaint, null once it doesn't show, and its top on
+  // screen. A card's finds it only in the lane it is in now, since a card that changed lane is the one leaving
+  // (docs/adr/2026-11-15-1030-a-card-moving-off-screen-leaves-the-visible-cards-where-they-were.md).
+  const cardAnchor = (card) => ({ find: findCard(card.dataset.key, laneOf(card)), top: topOf(card) });
+  function laneTitleAnchor(title) {
+    const selector = `details.lane[data-lane="${CSS.escape(title.parentElement.dataset.lane)}"] > summary`;
+    return { find: () => shownEl($(selector)), top: topOf(title) };
+  }
+  // A field in a dialog doesn't move with the page, nor does the search's in its bar, so neither is held.
   function fieldAnchor() {
     const field = focusedField();
-    return field && !field.closest('dialog') ? { find: finder(field), top: topOf(field) } : null;
+    return field && !field.closest('dialog, #searchBar') ? { find: finder(field), top: topOf(field) } : null;
   }
   // The mouse's last position, null once it leaves the window or a touch takes over.
   let cursor = null;
-  const shownEl = (el) => (el && el.getBoundingClientRect().height > 0 ? el : null);
   // → the anchors for what is under the mouse in the board's scroll area, read now since the page moves under a still
-  // cursor: the thread line, then its card, or a lane's title; none over a sheet or a menu. With keepLane the line and
-  // card are found only in the lane the card is in now.
-  function hovered({ keepLane = false } = {}) {
+  // cursor: the thread line, then its card, or a lane's title; none over a sheet or a menu.
+  function hovered() {
     const hit = cursor && document.elementFromPoint(cursor.x, cursor.y);
     if (!hit || !(column() || B.root).contains(hit) || hit.closest('dialog, .popup, .skill-menu')) return [];
     const card = hit.closest('details.item');
     if (card) {
-      const find = findCard(card.getAttribute('data-key'), keepLane ? laneOf(card) : undefined);
+      const over = cardAnchor(card);
       const line = hit.closest('[data-line]');
       const selector = line && `[data-line="${CSS.escape(line.getAttribute('data-line'))}"]`;
-      return [...(line ? [{ find: () => shownEl(find()?.querySelector(selector)), top: topOf(line) }] : []), { find, top: topOf(card) }];
+      return [...(line ? [{ find: () => shownEl(over.find()?.querySelector(selector)), top: topOf(line) }] : []), over];
     }
     const title = hit.closest('details.lane > summary');
-    if (!title) return [];
-    const selector = `details.lane[data-lane="${CSS.escape(title.parentElement.dataset.lane)}"] > summary`;
-    return [{ find: () => shownEl($(selector)), top: topOf(title) }];
-  }
-  // → the anchors in order of preference, each its place on screen and a function finding it again after a repaint.
-  function anchorsOf() {
-    const field = fieldAnchor() || sourceAnchor() || pinned;
-    const cards = [...B.$$('details.item')].filter(onScreen);
-    return [...(field ? [field] : []), ...hovered({ keepLane: true }),
-      ...cards.filter(fillsScreen).map((d) => ({ find: findCard(d.dataset.key), top: topOf(d) })),
-      ...cards.map((d) => ({ find: findCard(d.dataset.key, laneOf(d)), top: topOf(d) }))];
+    return title ? [laneTitleAnchor(title)] : [];
   }
   // The field a repaint blurred, which stays the anchor, drawn anew or not yet, until the owner scrolls or presses
   // something: a phone doesn't raise its keyboard for the refocus, and the keyboard closing resizes and scrolls the page
-  // without the owner doing either. A card a link landed on (land) or the owner just acted on (pinCard) is pinned the same way.
+  // without the owner doing either. A card a link landed on (land) or the owner just acted on (pinCard) is pinned the same
+  // way, and so is what the end of a search held while the keyboard closes (keyboard, set by steadyPastKeyboard).
   let pinned = null;
+  // The card, lane or fold whose title the owner last tapped (holdTitle), until they scroll.
+  let opened = null;
   // Counts the owner's scrolls and presses, so a caller can tell whether they moved since a landing.
   let moves = 0;
   const ownerMoves = () => moves;
@@ -114,20 +103,41 @@ BoardView.part((B) => {
   // The card last tapped, {key, moves, top}: a scroll or press since voids it.
   let tapped = null;
   const sourceAnchor = () => { const card = source?.find(); return card ? { find: source.find, top: topOf(card) } : null; };
-  const forgetSource = () => { source = null; tapped = null; };
-  // The anchor between repaints: the field being typed in, else the open sheets' source, else the pinned one, else what
-  // the mouse is over, else the topmost card on screen, wherever it goes. Taken again after each steady and holdBelow, on
-  // each scroll and as the mouse moves, so the owner's own scrolling and pointing move it.
+  // When each thing the board holds ends, by what happened. The source ends as the last sheet closes too
+  // (returnToSource), and a pinned or opened one once it no longer shows (anchorNow).
+  const ended = {
+    press() { pinned = null; moves++; },
+    scroll() { opened = null; moves++; },
+    // A landing, or a scroll the board makes itself.
+    boardScroll() { source = null; tapped = null; pinned = null; opened = null; },
+  };
+  // docs/adr/2026-12-26-0612-one-order-says-what-the-board-holds.md
+  // What the board holds, the first of these that shows: every repaint, size change and end of a search reads this order.
+  // A repaint tries each in turn, since it may take the first away; between repaints only the first is read.
+  function* holding() {
+    const field = fieldAnchor();
+    if (field) yield field;
+    const from = sourceAnchor();
+    if (from) yield from;
+    if (pinned) yield pinned;
+    yield* hovered();
+    if (opened) yield opened;
+    const cards = [...B.$$('details.item')].filter(onScreen);
+    // Followed into any lane, so the screen looks the same.
+    for (const card of cards.filter(fillsScreen)) yield { find: findCard(card.dataset.key), top: topOf(card) };
+    yield* cards.map(cardAnchor);
+  }
+  // → held with its top as it is now, null once it doesn't show.
+  function retop(held) {
+    const el = held?.find();
+    return el ? { ...held, top: topOf(el) } : null;
+  }
+  // The anchor between repaints. Taken again after each steady and holdBelow, on each scroll and as the mouse moves, so
+  // the owner's own scrolling and pointing move it. A pin keeps its top while a phone's keyboard closes under it.
   function anchorNow() {
-    const field = fieldAnchor() || sourceAnchor();
-    if (field) return field;
-    const el = pinned?.find();
-    if (el) return (pinned = { ...pinned, top: topOf(el) });
-    pinned = null;
-    const [over] = hovered();
-    if (over) return over;
-    const card = [...B.$$('details.item')].find(onScreen);
-    return card ? { find: findCard(card.dataset.key), top: topOf(card) } : null;
+    if (!pinned?.keyboard || !pinned.find()) pinned = retop(pinned);
+    opened = retop(opened);
+    return holding().next().value ?? null;
   }
   // anchor, and the page's scroll it was taken at or held to. A scroll event at that same scroll moved nothing: Chrome
   // sends one late, after a size change in the same frame, so taking the anchor then would take the shifted layout.
@@ -150,14 +160,35 @@ BoardView.part((B) => {
     if (after !== top) scrollByY(after - top);
     return true;
   }
+  // Runs paint, a repaint, through keepFocus and keeps what the board holds where it was on screen, scrolling the page by
+  // however far it moved, in the same task so nothing visibly jumps
+  // (docs/adr/2026-10-30-1637-an-open-card-moves-at-once-and-the-page-follows-it.md). With nothing to hold the page stays
+  // where it was. → the anchor it held.
   function steady(paint) {
     const typing = fieldAnchor();
-    const anchors = anchorsOf();
+    const anchors = [...holding()];
     keepFocus(paint);
-    anchors.some(hold);
+    const kept = anchors.find(hold);
     if (typing) pinned = anchors[0];
     take(anchorNow());
+    return kept;
   }
+  // steady for the end of a search. A phone's keyboard may close with it, which resizes the page and can scroll it, so
+  // what was held is pinned at its top until the keyboard is down.
+  const vv = window.visualViewport;
+  const keyboardUp = () => Boolean(vv) && window.innerHeight - vv.height - vv.offsetTop >= 1;
+  function steadyPastKeyboard(paint) {
+    const kept = steady(paint);
+    if (kept && keyboardUp()) { pinned = { ...kept, keyboard: true }; take(pinned); }
+    return kept;
+  }
+  // → whether such a pin was put back at its top, the keyboard having moved the page.
+  function holdPastKeyboard() {
+    if (!pinned?.keyboard || !hold(pinned)) return false;
+    anchorY = scrollNow();
+    return true;
+  }
+  if (vv) B.on(vv, 'resize', () => { if (holdPastKeyboard() && !keyboardUp()) pinned = { ...pinned, keyboard: false }; });
   // A size change on the board outside a repaint (a card or lane opening or shutting, an image loading, a font
   // settling) keeps the anchor in place. An anchor that no longer shows, such as a card in a lane just shut, gives way
   // to the topmost card on screen now.
@@ -169,11 +200,19 @@ BoardView.part((B) => {
   watcher.observe($('#lanes'));
   B.atUnmount(() => watcher.disconnect());
   // Captured on the window: an element's scroll doesn't bubble, and the page's and the column's both land here.
-  B.on(window, 'scroll', () => { if (scrollNow() !== anchorY) { moves++; take(anchorNow()); } }, { capture: true, passive: true });
+  B.on(window, 'scroll', () => {
+    if (scrollNow() === anchorY || holdPastKeyboard()) return;
+    ended.scroll();
+    take(anchorNow());
+  }, { capture: true, passive: true });
   // A text box taking focus becomes the anchor at once, so a size change above it, outside a repaint, moves the page
   // with it. Leaving it gives the anchor back to the topmost card on screen.
   B.on(B.root, 'focusin', () => take(anchorNow()));
-  for (const type of ['pointerdown', 'wheel', 'keydown']) B.on(window, type, () => { pinned = null; moves++; }, { capture: true, passive: true });
+  // A press or a key in the search bar isn't the owner moving on the board, nor is Esc anywhere, which only closes what is
+  // open. A wheel or a drag is, from the bar too, but for a finger still on the × of a bar it closed.
+  const within = (ev, selector) => Boolean(ev.target.closest?.(selector));
+  for (const type of ['pointerdown', 'keydown']) B.on(window, type, (ev) => { if (ev.key !== 'Escape' && !within(ev, '#searchBar')) ended.press(); }, { capture: true, passive: true });
+  for (const type of ['wheel', 'touchmove']) B.on(window, type, (ev) => { if (!within(ev, '#searchBar[hidden]')) ended.press(); }, { capture: true, passive: true });
   B.on(B.root, 'focusout', () => setTimeout(() => take(anchorNow())));
   // The anchor follows the mouse (docs/adr/2026-11-16-0916-the-topmost-card-on-screen-stays-put-through-any-reorder-or-resize.md).
   // A move can land between a size change and the watcher, so the old anchor is held first, unless the page has scrolled.
@@ -186,9 +225,16 @@ BoardView.part((B) => {
   const mouseAt = (ev) => point(ev.pointerType === 'mouse' ? { x: ev.clientX, y: ev.clientY } : null);
   for (const type of ['pointermove', 'pointerdown']) B.on(window, type, mouseAt, { capture: true, passive: true });
   B.on(window, 'pointerout', (ev) => { if (ev.pointerType === 'mouse' && !ev.relatedTarget) point(null); }, { capture: true, passive: true });
-  // A tapped card's, lane's or Done fold's title anchors the change its tap makes, so opening a lane above the topmost
-  // card leaves the title where it was tapped, as do a thread's folds (app-threads.js). Show more holds the reply form instead (holdBelow).
-  const holdTitle = (title) => take({ find: () => (title.isConnected ? title : null), top: topOf(title) });
+  // A tapped card's, lane's or Done fold's title is held until the owner scrolls, as is a thread's fold's
+  // (app-threads.js), so opening a lane above the topmost card leaves the title where it was tapped. It anchors its own
+  // tap's change whatever the mouse is over, since a key opens it too. Show more holds the reply form instead (holdBelow).
+  function holdTitle(title) {
+    const parent = title.parentElement;
+    if (parent.matches('details.item')) opened = cardAnchor(parent);
+    else if (parent.matches('details.lane')) opened = laneTitleAnchor(title);
+    else opened = { find: () => (title.isConnected && !tucked(parent) ? shownEl(title) : null), top: topOf(title) };
+    take(opened);
+  }
   B.on(B.root, 'click', (ev) => {
     const title = ev.target.closest?.('details.item > summary, details.lane > summary, details.fold > summary');
     if (title) holdTitle(title);
@@ -321,12 +367,11 @@ BoardView.part((B) => {
   }
 
   // Scrolls el into view for a scroll the board makes itself, and takes the anchor at the new place at once: a repaint before
-  // the scroll's own event would otherwise hold the pinned card at its old place and undo the scroll. The pin is dropped, as
-  // the owner's own scroll drops it, and so is the card the open sheets came from.
+  // the scroll's own event would otherwise hold the pinned card at its old place and undo the scroll. Whatever was held is
+  // dropped.
   function scrollInto(el, options) {
     el.scrollIntoView(options);
-    forgetSource();
-    pinned = null;
+    ended.boardScroll();
     take(anchorNow());
   }
 
@@ -338,17 +383,18 @@ BoardView.part((B) => {
   // docs/adr/2026-12-24-1714-no-room-is-added-under-the-lanes.md
   function land(el, find = findCard(el.dataset.key)) {
     alignTop(el);
-    forgetSource();
+    ended.boardScroll();
     pinned = { find, top: topOf(el), rise: moves };
     take(pinned);
   }
 
   // Puts the board's scroll at its top, as a search does as its words change, and takes the anchor there, so the next
-  // repaint holds nothing from where the page was.
+  // repaint holds nothing from where the page was. It counts as the owner's move, so a link still landing on load leaves
+  // the page to them.
   function toTop() {
     scrollToY(0);
-    forgetSource();
-    pinned = null;
+    ended.boardScroll();
+    moves++;
     take(anchorNow());
   }
 
@@ -410,5 +456,5 @@ BoardView.part((B) => {
   const confirm = (message, labels) => dialogs.confirm(message, { ...labels, signal: controller.signal });
   const notice = dialogs.notice;
 
-  Object.assign(B, { land, toTop, ownerMoves, scrollInto, pinCard,steady, holdBelow, holdTitle, restorePlace, plural, seen, seenBefore, takeMarks, markRead, markSeen, links, svg, confirm, notice });
+  Object.assign(B, { land, toTop, ownerMoves, scrollInto, pinCard, steady, steadyPastKeyboard, holdBelow, holdTitle, restorePlace, plural, seen, seenBefore, takeMarks, markRead, markSeen, links, svg, confirm, notice });
 });

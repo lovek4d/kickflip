@@ -24,3 +24,5 @@ Update (#1970): with a mouse, what the cursor is over holds its place. The owner
 - **What holds.** The thread line under the cursor, so a long open card growing above it doesn't move it; else its card; else the lane's title. A thread line is found again by its `data-line`, a name `ui-threads.js` makes from its stored fields, and a card by its key.
 - **When.** For a mouse (`pointerType`) over the board's scroll area, never over a sheet or a menu. What is under the cursor is read from its last position each time the anchor is taken, since the page moves under a still cursor; a move takes it again. It ends as the cursor leaves the window, or a touch takes over.
 - **A hovered card that changes lane** isn't followed, as the topmost one isn't: the next in order holds.
+
+Amended by [one order says what the board holds, and the end of a search follows it](2026-12-26-0612-one-order-says-what-the-board-holds.md): the whole order is there, and a tapped title is held through repaints too, until the owner scrolls.

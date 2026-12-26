@@ -7409,7 +7409,7 @@ function flowOut(b, sizes = new Map()) {
   };
   Object.getPrototypeOf(b.root).getBoundingClientRect = function () {
     const r = boxes().get(this);
-    return r ? { top: r.top - view.scrollY, bottom: r.bottom - view.scrollY } : { top: 0, bottom: 0 };
+    return r ? { top: r.top - view.scrollY, bottom: r.bottom - view.scrollY, height: r.bottom - r.top } : { top: 0, bottom: 0, height: 0 };
   };
   b.page.win.scrollBy = (x, y) => { view.scrolls.push(y); view.scrollY += y; };
   return view;

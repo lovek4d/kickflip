@@ -11,3 +11,5 @@ Before this, a card that changed lane was the one leaving ([a card moving off sc
 - **The anchor order** on a repaint: the focused text box; else the pinned field or card (a blurred box, a link's card, the card just acted on); else a card filling the whole screen, wherever it goes ([the topmost card on screen stays put through any reorder or resize](2026-11-16-0916-the-topmost-card-on-screen-stays-put-through-any-reorder-or-resize.md)); else the topmost card on screen that kept its lane.
 
 Supersedes [a card moving off screen leaves the visible cards where they were](2026-11-15-1030-a-card-moving-off-screen-leaves-the-visible-cards-where-they-were.md) for a card the owner just acted on, and its Update (#1195) and that of [the topmost card on screen stays put through any reorder or resize](2026-11-16-0916-the-topmost-card-on-screen-stays-put-through-any-reorder-or-resize.md) for Done: a focused box's card no longer closes there.
+
+Amended by [one order says what the board holds, and the end of a search follows it](2026-12-26-0612-one-order-says-what-the-board-holds.md): the whole order is there, and a press or key in the search bar, and Esc, leave the pin.
