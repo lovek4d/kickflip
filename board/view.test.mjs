@@ -4575,6 +4575,7 @@ test('the New task sheet has two buttons and no Send: Discuss (↵) sends the as
   const form = b.root.querySelector('#askForm');
   const buttons = () => [...form.querySelectorAll('button[type="submit"]')].map((el) => [el.dataset.intent, el.textContent]);
   assert.deepEqual(buttons(), [['quick', 'Start⌥↵'], ['discuss', 'Discuss↵']]);
+  assert.deepEqual([...form.querySelectorAll('button[type="submit"]')].map((el) => el.getAttribute('class')), ['resolves', 'primary'], 'Start is always orange here');
   assert.equal(form.querySelector('.ask-seg'), null);
   const send = async (text, submitter) => {
     b.root.querySelector('#askText').value = text;

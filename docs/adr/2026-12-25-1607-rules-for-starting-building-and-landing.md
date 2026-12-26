@@ -28,7 +28,7 @@ These rules were written only in the glossary. Each was checked against the code
 
 - Start sits beside Reply in a Todo task's thread box, whether or not the task is blocked, until the task is staged or ready.
 - Its confirm reads "Start #92? Claude takes it from here and stages it for the orchestrator's review.", the same on a blocked task.
-- It is orange only while Start is the task's next step.
+- It is orange only while Start is the task's next step. In the New task sheet it is always orange.
 
 ### Auto-triage
 

@@ -8,7 +8,7 @@ globalThis.BoardNewTask = (function () {
     ${globalThis.BoardUI.sheetHead({ id: 'sheetTitle', title: 'New task', close: 'id="sheetClose"' })}
     ${BoardUI.dropZone(`<textarea id="askText" rows="4" maxlength="${BoardDraftBox.CAP}" placeholder="Ask a question or give me a task…" autofocus></textarea>`)}
     <div class="note-tools"><div class="pending-files" data-files></div>${BoardUI.requestRow('ask')}</div>
-    <div class="send-actions">${BoardUI.sendButton('Start', 1, ' data-intent="quick"')}${BoardUI.sendButton('Discuss', 0, ' data-intent="discuss"')}</div>
+    <div class="send-actions">${BoardUI.sendButton('Start', 1, ' data-intent="quick"', 'resolves')}${BoardUI.sendButton('Discuss', 0, ' data-intent="discuss"')}</div>
   </form>
 </dialog>`;
 
