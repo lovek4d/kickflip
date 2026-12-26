@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileAndWait } from '../shared/waiting-command.mjs';
 import { buildScriptError, listRepoScripts, scriptsDirOf, targetsHeldIn } from './build-script.mjs';
 import { turnBackOn } from './script-homes.mjs';
 import { appendEvent, editJSON } from './files.mjs';
@@ -162,7 +162,7 @@ const seenFile = (site) => path.join(site, 'data', 'scripts-main.json');
 // (script-homes.mjs turnBackOn). board is its listBoards entry. → [name] filed
 export async function refileDropped(board, repo, ref) {
   let sha;
-  try { sha = execFileSync('git', ['-C', repo, 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 3000 }).trim(); } catch { return []; }
+  try { sha = execFileAndWait('git', ['-C', repo, 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 3000 }).trim(); } catch { return []; }
   let seen = null;
   try { seen = JSON.parse(fs.readFileSync(seenFile(board.dir), 'utf8')).sha; } catch {}
   if (seen === sha) return [];

@@ -1,11 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFile, execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
+import { execFileAndWait } from './waiting-command.mjs';
 import { promisify } from 'node:util';
 import { runDir } from './run-dir.mjs';
 
 const run = promisify(execFile);
-const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+const git = (cwd, ...args) => execFileAndWait('git', ['-C', cwd, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 const PROBE_FILE = 'probe.txt';
 const PROBE_MS = 120_000;
 

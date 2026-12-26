@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { sureRead } from '../shared/sure-read.mjs';
+import { sleepAndWait } from '../shared/waiting-command.mjs';
 
 // What takers of a lock in this process do, each with the lock's file, so a test makes two meet without timing them. A
 // listener runs before the step it names, so one of withFileLockSync's, which blocks the thread, can still act.
@@ -107,11 +108,10 @@ export function withFileLockSync(file, fn, {
   const holder = newHolder();
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const deadline = performance.now() + timeout;
-  const nap = new Int32Array(new SharedArrayBuffer(4));
   while (!take(file, holder, staleAfter)) {
     if (performance.now() > deadline) throw lockedError(file);
     lockWaits.emit('wait', file);
-    Atomics.wait(nap, 0, 0, retryMs());
+    sleepAndWait(retryMs());
   }
   try { return sureRead(STOPPED, () => fn(heldCheck(file, holder))); } finally { letGo(file, holder); }
 }

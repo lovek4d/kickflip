@@ -4,7 +4,7 @@
 // directory, or a path on their command line, inside it), and not git's or the calling command's own ancestors (a
 // resumed builder's session is left to launchd and works in its worktree, yet is the one finishing, whichever process
 // makes the call: the record's session pid or id skips it too).
-import { execFileSync } from 'node:child_process';
+import { execFileAndWait } from '../shared/waiting-command.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { ps as runPs } from '../hub/live.mjs';
@@ -15,7 +15,7 @@ const realpath = (dir) => { try { return fs.realpathSync(dir); } catch { return 
 // pids → lsof's -Fpn output naming each one's working directory. lsof exits 1 when it can't read some process, so its
 // output is read either way.
 function lsofCwds(pids) {
-  try { return execFileSync('lsof', ['-a', '-d', 'cwd', '-Fpn', '-p', pids.join(',')], { encoding: 'utf8', timeout: 5000 }); }
+  try { return execFileAndWait('lsof', ['-a', '-d', 'cwd', '-Fpn', '-p', pids.join(',')], { encoding: 'utf8', timeout: 5000 }); }
   catch (e) { return e.stdout || ''; }
 }
 

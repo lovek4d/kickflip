@@ -7,7 +7,7 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { HOST_BUSY, affectedRun, checksRun, failingOnBase, nodeTests, onCheckout, passTests, repoRun, testArgs, testConcurrency, testTurn, untilHostEases } from './test-runs.mjs';
 import { runningNow } from './turn-line.mjs';
 import { machineFile } from '../shared/machine-gate.mjs';
-import { ended, nodeWrites, until, written } from '../shared/test-helpers.mjs';
+import { ended, nodeWrites, until, writeWhole, written } from '../shared/test-helpers.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
 // docs/adr/2026-11-05-0725-land-suites-run-side-by-side-under-a-time-limit.md
@@ -650,6 +650,29 @@ test('a base checkout removes the checkouts a killed run left, and keeps one a l
   const listed = git('worktree', 'list', '--porcelain');
   assert.ok(!listed.includes(fs.realpathSync(path.dirname(killed)) + path.sep + path.basename(killed)) && !listed.includes(during), 'git forgets them');
   assert.ok(listed.includes(fs.realpathSync(live)) && listed.includes(fs.realpathSync(other)));
+});
+
+// [Every wait on a command is listed, and the list only shrinks](../docs/adr/2026-12-26-1040-every-wait-on-a-command-is-listed-and-the-list-only-shrinks.md)
+test("making a base checkout never holds the process that asked for it, the hub's in a nightly run", async (t) => {
+  const dir = home(t);
+  const repo = path.join(dir, 'repo');
+  const bins = path.join(dir, 'bin');
+  const [began, release] = ['began', 'release'].map((name) => path.join(dir, name));
+  for (const folder of [repo, bins]) fs.mkdirSync(folder);
+  const git = (...a) => execFileSync('git', ['-C', repo, '-c', 'user.name=T', '-c', 'user.email=t@t', ...a], { encoding: 'utf8' });
+  git('init', '--quiet', '-b', 'main');
+  git('commit', '--quiet', '--allow-empty', '-m', 'base');
+  // git worktree list, its first command, goes on only once this process has seen it begin, and gives up on a process it
+  // holds still; worktree add does the same.
+  const real = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+  const held = (name) => `touch '${began}-${name}'; n=0; while [ ! -e '${release}-${name}' ]; do n=$((n+1)); [ $n -gt 1200 ] && exit 9; sleep 0.05; done`;
+  fs.writeFileSync(path.join(bins, 'git'), `#!/bin/sh\ncase " $* " in *" worktree list "*) ${held('list')} ;; *" worktree add "*) ${held('add')} ;; esac\nexec '${real}' "$@"\n`, { mode: 0o755 });
+  const old = process.env.PATH;
+  process.env.PATH = `${bins}:${old}`;
+  t.after(() => { process.env.PATH = old; });
+  const seen = ['list', 'add'].map((name) => written(`${began}-${name}`).then(() => writeWhole(`${release}-${name}`, '')));
+  assert.equal(await onCheckout(repo, 'main', 'to test', async (wt) => fs.existsSync(path.join(wt, '.git'))), true);
+  await Promise.all(seen);
 });
 
 // docs/adr/2026-11-14-1217-test-runs-wait-while-the-host-is-busy-and-leave-nothing-behind.md

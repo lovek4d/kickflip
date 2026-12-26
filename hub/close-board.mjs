@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawnAndWait } from '../shared/waiting-command.mjs';
 import { carryCursor, isBoardSite, listBoards, readManifest, watcherCursor, withManifestLock, writeManifest } from './boards.mjs';
 import { currentRoute, routeRecord, validRoute } from './routes.mjs';
 import { clearOutage, settlePending, stopSession, withSessionLock } from './sessions.mjs';
@@ -122,7 +122,7 @@ const reopenEntry = (route) =>
   });
 
 const git = (cwd, ...args) => {
-  const r = spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf8' });
+  const r = spawnAndWait('git', ['-C', cwd, ...args], { encoding: 'utf8' });
   return { ok: r.status === 0, out: (r.stdout || '').trim(), err: (r.stderr || '').trim().split('\n')[0] };
 };
 const real = (p) => { try { return fs.realpathSync(p); } catch { return null; } };

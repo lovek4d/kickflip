@@ -25,7 +25,7 @@ import { withinLimit } from './test-watch.mjs';
 import { logsDir } from '../shared/run-log.mjs';
 import { cloneNodeModules } from './node-modules-clone.mjs';
 import { tapFailures } from './tap-failures.mjs';
-import { git, gitAsync } from './git.mjs';
+import { gitAsync } from './git.mjs';
 
 const fail = (msg) => { throw new BoardError(msg); };
 
@@ -254,14 +254,14 @@ function saveLog(output, left, extension) {
 // (affectedRun), or every one with no base; else a refusal naming where the script goes. A script that exits 0 having
 // run nothing opts a repo out.
 /** @param {{site?: any, base?: string, say?: any, nodeRun?: any}} opts */
-export const repoRun = ({ site, base, say = console.log, nodeRun = base ? affectedRun(base, say) : (dir, opts) => nodeTests(dir, opts) }) => (dir, opts = {}) => {
+export const repoRun = ({ site, base, say = console.log, nodeRun = base ? affectedRun(base, say) : (dir, opts) => nodeTests(dir, opts) }) => async (dir, opts = {}) => {
   const file = scriptFileOf(site, 'test', dir);
   if (fs.existsSync(file)) {
     say(`testing with ${testShown(site)}${base ? `, handed ${base}` : ''}`);
     return scriptTests(dir, { site, file, args: base ? [base] : [], ...opts });
   }
   if (!testFiles(dir).length) {
-    const name = path.basename(path.dirname(git(dir, 'rev-parse', '--path-format=absolute', '--git-common-dir').out));
+    const name = path.basename(path.dirname((await gitAsync(dir, 'rev-parse', '--path-format=absolute', '--git-common-dir')).out));
     fail(`no test command for ${name}: add an executable .kickflip/test, or write kickflip's with board.mjs script set test, handed the base; one that exits 0 lands untested`);
   }
   return nodeRun(dir, opts);
@@ -338,7 +338,7 @@ const runStage = (dir, stage, files, { report, watch, env = undefined }) => node
 export const affectedRun = (base, say = console.log) => async (dir, { report, watch } = {}) => {
   const { files, full, touched, early, stage, what } = stagedTests(dir, base, say);
   const others = files.filter((f) => !early.includes(f));
-  const release = Boolean(releaseVersion(git(dir, 'log', '-1', '--format=%s').out));
+  const release = Boolean(releaseVersion((await gitAsync(dir, 'log', '-1', '--format=%s')).out));
   const left = release ? 0 : browserTests(dir, others).length;
   const leaving = left ? `, ${left} without ${left === 1 ? 'its' : 'their'} browser tests, which the nightly runs` : '';
   const env = left ? { KICKFLIP_BROWSER_TESTS: 'off' } : undefined;
@@ -377,22 +377,22 @@ export function failingOnBase(repo, base, files, { watch, env } = {}) {
 
 // Removes repo's base checkouts no running process holds: each is a run folder (shared/run-dir.mjs), so one whose process
 // is gone was left by a killed run.
-function pruneLeftBaseCheckouts(repo) {
-  const folders = git(repo, 'worktree', 'list', '--porcelain').out.split('\n').filter((l) => l.startsWith('worktree ')).map((l) => l.slice('worktree '.length));
+async function pruneLeftBaseCheckouts(repo) {
+  const folders = (await gitAsync(repo, 'worktree', 'list', '--porcelain')).out.split('\n').filter((l) => l.startsWith('worktree ')).map((l) => l.slice('worktree '.length));
   for (const folder of folders) {
     if (!isDeadRunDir(folder)) continue;
-    git(repo, 'worktree', 'remove', '--force', folder);
-    fs.rmSync(folder, { recursive: true, force: true });
+    await gitAsync(repo, 'worktree', 'remove', '--force', folder);
+    await fs.promises.rm(folder, { recursive: true, force: true });
   }
-  git(repo, 'worktree', 'prune');
+  await gitAsync(repo, 'worktree', 'prune');
 }
 
 // fn(dir) on a detached checkout of ref in repo, in a run folder of its own removed once fn settles (and, as it starts, those a
 // killed run left); refuses when ref can't be checked out, naming why it was wanted ("to rerun …"). → fn's answer
 export async function onCheckout(repo, ref, why, fn) {
-  pruneLeftBaseCheckouts(repo);
+  await pruneLeftBaseCheckouts(repo);
   const dir = makeRunDir();
-  const added = git(repo, 'worktree', 'add', '--quiet', '--detach', dir, ref);
+  const added = await gitAsync(repo, 'worktree', 'add', '--quiet', '--detach', dir, ref);
   if (!added.ok) { fs.rmSync(dir, { recursive: true, force: true }); fail(`could not check out ${ref} ${why}: ${added.err}`); }
   try {
     await cloneNodeModules(dir);

@@ -2,7 +2,7 @@
 // ([A command given no name offers a pick](../docs/adr/2026-12-25-0445-a-command-given-no-name-offers-a-pick.md)).
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawnAndWait } from '../shared/waiting-command.mjs';
 
 // Looked for without starting it, so a command that can't pick never runs fzf.
 const hasFzf = () => (process.env.PATH || '').split(path.delimiter).some((dir) => {
@@ -12,7 +12,7 @@ const hasFzf = () => (process.env.PATH || '').split(path.delimiter).some((dir) =
 // rows: [{line}], line the tab-separated columns fzf shows; byName: typing filters on the first column alone.
 // → {row}, the picked row, or null for Escape; null when fzf failed to run.
 function pickWithFzf(rows, { prompt, header, byName = false }) {
-  const picked = spawnSync('fzf', ['--delimiter', '\t', '--with-nth', '2..', '--prompt', `${prompt} > `, '--header', header, '--no-sort', ...(byName ? ['--nth', '1'] : [])], {
+  const picked = spawnAndWait('fzf', ['--delimiter', '\t', '--with-nth', '2..', '--prompt', `${prompt} > `, '--header', header, '--no-sort', ...(byName ? ['--nth', '1'] : [])], {
     input: rows.map((r, i) => `${i}\t${r.line}`).join('\n'), stdio: ['pipe', 'pipe', 'inherit'], encoding: 'utf8',
   });
   // 130 is Escape or Ctrl-C, 1 an enter with nothing matching.

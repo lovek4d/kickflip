@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawnAndWait } from '../shared/waiting-command.mjs';
 import { isBoardSite, writeManifest } from '../hub/boards.mjs';
 import { routeRecord, validRoute } from '../hub/routes.mjs';
 import { cloneRoot } from '../shared/repos.mjs';
@@ -46,7 +46,7 @@ const boardCmd = (dir) => [nodeBin(), path.join(SKILL, 'board', 'server.mjs'), d
 
 // COPYFILE_DISABLE and --no-xattrs keep macOS's ._ files and extended attributes out, which GNU tar warns about.
 function tar(argv, io) {
-  const r = spawnSync('tar', argv[0] === '-czf' ? ['--no-xattrs', ...argv] : argv, { encoding: 'utf8', env: { ...process.env, COPYFILE_DISABLE: '1' } });
+  const r = spawnAndWait('tar', argv[0] === '-czf' ? ['--no-xattrs', ...argv] : argv, { encoding: 'utf8', env: { ...process.env, COPYFILE_DISABLE: '1' } });
   if (r.status !== 0) io.fail(`tar ${argv[0]} failed: ${(r.stderr || r.error?.message || '').trim()}`);
 }
 

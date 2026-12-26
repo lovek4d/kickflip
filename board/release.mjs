@@ -10,7 +10,7 @@
 // (docs/adr/2026-12-21-0720-a-release-script-reports-its-releases-state.md).
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawnAndWait } from '../shared/waiting-command.mjs';
 import { execArgv } from '../shared/owner-check.mjs';
 import { BoardError } from './checks.mjs';
 import { releaseVersion } from './commit-message.mjs';
@@ -22,7 +22,7 @@ const OUTPUT_LINES = 20;
 
 const fail = (msg) => { throw new BoardError(msg); };
 function git(cwd, ...args) {
-  const r = spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf8' });
+  const r = spawnAndWait('git', ['-C', cwd, ...args], { encoding: 'utf8' });
   return { ok: r.status === 0, out: (r.stdout || '').trim(), err: (r.stderr || '').trim() };
 }
 
@@ -44,7 +44,7 @@ function runScript(site, dir, verb, version, commit) {
   const shown = scriptShownOf(site, 'release');
   const invalid = buildScriptError(file);
   if (invalid) return { ok: false, output: invalid.replace(/^Build script/, shown) };
-  const r = spawnSync(file, [verb, version, commit], { cwd: dir, encoding: 'utf8', timeout: SCRIPT_TIME_LIMIT_MS });
+  const r = spawnAndWait(file, [verb, version, commit], { cwd: dir, encoding: 'utf8', timeout: SCRIPT_TIME_LIMIT_MS });
   const printed = `${r.stdout || ''}\n${r.stderr || ''}`.split('\n').map((l) => l.trimEnd()).filter(Boolean).slice(-OUTPUT_LINES).join('\n');
   if (r.error) return { ok: false, output: [`${shown} ${verb} could not run: ${r.error.message}`, printed].filter(Boolean).join('\n') };
   if (r.status !== 0) return { ok: false, output: [`${shown} ${verb} exited ${r.status ?? r.signal}`, printed].filter(Boolean).join('\n') };

@@ -2,6 +2,8 @@
 
 Superseded in part by [Auto Review comes out until it is designed again](2026-12-25-1400-auto-review-comes-out-until-it-is-designed-again.md): `review overlap` serves a review someone asked for, `pr-review` and `hub/incoming.mjs` are gone, and a serious review the owner asked for is shown to them as a draft first.
 
+Amended by [Every wait on a command is listed, and the list only shrinks](2026-12-26-1040-every-wait-on-a-command-is-listed-and-the-list-only-shrinks.md): the fetch of the base stops after 30 s, and the answer then says the landed tasks weren't checked.
+
 Asked to "take a look" at a teammate's PR, the board ran a full line-level review and posted seven findings. The repo
 already had an automated reviewer, a GitHub Actions bot that had reviewed the same PR three times. Both found the one
 blocking point; the board's other findings were the kind the bot exists for; and neither said how the PR touched the

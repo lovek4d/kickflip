@@ -10,7 +10,8 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFile, execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
+import { execFileAndWait } from './waiting-command.mjs';
 import { promisify } from 'node:util';
 import { audit, hubAudit } from './audit.mjs';
 
@@ -72,7 +73,7 @@ export function memoryStall(text) {
 }
 
 const readText = (file) => { try { return fs.readFileSync(file, 'utf8'); } catch { return null; } };
-const run = (command, args) => { try { return execFileSync(command, args, { encoding: 'utf8', timeout: 2000, stdio: ['ignore', 'pipe', 'ignore'] }); } catch { return null; } };
+const run = (command, args) => { try { return execFileAndWait(command, args, { encoding: 'utf8', timeout: 2000, stdio: ['ignore', 'pipe', 'ignore'] }); } catch { return null; } };
 
 // → {load: the 1-minute load average, cores, pressure: normal | warn | critical | null, swapped: bytes swapped out since
 // boot or null, stall: Linux's memory stall share or null, used and total: memory bytes, used null when unread}. Linux

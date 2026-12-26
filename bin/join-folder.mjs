@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawnAndWait } from '../shared/waiting-command.mjs';
 import { copyOf, localSettings, makeBase, newBase, removeBase } from '../hub/base-worktree.mjs';
 import { boardFiles } from '../hub/board-site.mjs';
 import { isBoardSite, samePath, writeManifest } from '../hub/boards.mjs';
@@ -15,7 +15,7 @@ import { joinName, nameProblem, routeFromName, routeRecord, routeTaken } from '.
 import { trustFolder } from '../hub/trust.mjs';
 import { homeStamp, writeBoardJSON } from '../board/settings.mjs';
 
-const git = (cwd, ...argv) => { const r = spawnSync('git', ['-C', cwd, ...argv], { encoding: 'utf8' }); return r.status === 0 ? r.stdout.trim() : null; };
+const git = (cwd, ...argv) => { const r = spawnAndWait('git', ['-C', cwd, ...argv], { encoding: 'utf8' }); return r.status === 0 ? r.stdout.trim() : null; };
 const holds = (folder, ref) => git(folder, 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`) !== null;
 const named = ([route, site]) => `${site.title || route} (/${route})`;
 const quote = (s) => (/^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.replaceAll("'", "'\\''")}'`);

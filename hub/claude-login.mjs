@@ -7,7 +7,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawnAndWait } from '../shared/waiting-command.mjs';
 import { readJSON, saveJSON } from './boards.mjs';
 
 const KEYCHAIN_ITEM = 'Claude Code-credentials';
@@ -21,7 +21,7 @@ function savedLogin({ platform, home, run }) {
   try { return fs.readFileSync(path.join(home, '.claude', '.credentials.json'), 'utf8'); } catch { return null; }
 }
 
-const runSecurity = (cmd, args) => spawnSync(cmd, args, { encoding: 'utf8', timeout: 10_000 });
+const runSecurity = (cmd, args) => spawnAndWait(cmd, args, { encoding: 'utf8', timeout: 10_000 });
 
 // [Every Claude the hub starts reads kickflip's setup-token](../docs/adr/2026-12-16-1400-every-claude-the-hub-starts-reads-kickflips-setup-token.md):
 // the hub page's Reauth (claude-reauth.mjs) saves a `claude setup-token` token to tokenFile, 0600, and its own record

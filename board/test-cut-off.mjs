@@ -1,6 +1,6 @@
 // Ending a test file's process that is stuck, and the words it fails with: exit-with-run.mjs ends its own process,
 // test-file-times.cjs one of its run's.
-import { spawnSync } from 'node:child_process';
+import { spawnAndWait } from '../shared/waiting-command.mjs';
 
 // [A stuck test file's process is killed](../docs/adr/2026-12-24-0442-a-stuck-test-files-process-is-killed.md)
 // How long a test file's process has to end once a limit of its own should have ended it: the per-test limit, for one
@@ -31,7 +31,7 @@ const COMMAND_CAP = 160;
 const PS = process.env.KICKFLIP_PS ?? '/bin/ps';
 const PS_TIMEOUT = Math.min(5000, Number(process.env.KICKFLIP_TEST_FILE_LIMIT) / 8);
 export function processesUnder(pid) {
-  const r = spawnSync(PS, ['-A', '-o', 'pid=,ppid=,args='], { encoding: 'utf8', timeout: PS_TIMEOUT });
+  const r = spawnAndWait(PS, ['-A', '-o', 'pid=,ppid=,args='], { encoding: 'utf8', timeout: PS_TIMEOUT });
   if (r.status !== 0) return [];
   const rows = r.stdout.split('\n').map((line) => /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line)).filter(Boolean).map(([, id, ppid, args]) => ({ pid: Number(id), ppid: Number(ppid), args }));
   const mine = new Set([pid]);

@@ -212,7 +212,8 @@
 import { sweepStaleTempsUnder } from './stale-tmp.mjs';
 import { sweepLeftovers } from './leftovers.mjs';
 import http from 'node:http';
-import { spawn, execFileSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
+import { execFileAndWait } from '../shared/waiting-command.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -342,7 +343,7 @@ function fromLoopback(req) {
 const hubVersion = () => JSON.parse(fs.readFileSync(path.join(cloneRoot(), 'package.json'), 'utf8')).version;
 function hubCommit() {
   if (!fs.existsSync(path.join(cloneRoot(), '.git'))) return null;
-  return execFileSync('git', ['-C', cloneRoot(), 'rev-parse', '--short', 'HEAD'], { encoding: 'utf8' }).trim();
+  return execFileAndWait('git', ['-C', cloneRoot(), 'rev-parse', '--short', 'HEAD'], { encoding: 'utf8' }).trim();
 }
 
 // The restart backoff: 1 s, doubling to 60 s.
@@ -443,7 +444,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     let stale = 0;
     try {
       const pid = Number(fs.readFileSync(pidFile(route), 'utf8'));
-      const cmdline = pid ? execFileSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8' }).trim() : '';
+      const cmdline = pid ? execFileAndWait('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8' }).trim() : '';
       if (cmdline && runsSite(cmdline, site)) { log(`stopped stale ${route} (pgid ${pid})`); stale = pid; }
     } catch {}
     try { fs.unlinkSync(pidFile(route)); } catch {}
@@ -1311,7 +1312,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       try {
         await readJSONBody(req);
         const out = await upgrade.check();
-        if (out.state === 'clone') out.commit = execFileSync('git', ['-C', cloneRoot(), 'rev-parse', '--short', 'HEAD'], { encoding: 'utf8' }).trim();
+        if (out.state === 'clone') out.commit = hubCommit();
         return sendJSON(200, out);
       } catch (e) { return sendJSON(e.status || 400, { error: e.message }); }
     }

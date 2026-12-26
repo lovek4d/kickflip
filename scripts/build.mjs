@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { execFileSync } from 'node:child_process';
+import { execFileAndWait } from '../shared/waiting-command.mjs';
 import { transform } from 'esbuild';
 import { BUNDLES, minified as bundled, sourcesOf } from '../hub/bundle.mjs';
 
@@ -10,7 +10,7 @@ const dist = path.join(root, 'dist');
 await fs.rm(dist, { recursive: true, force: true });
 await fs.mkdir(dist, { recursive: true });
 // npm 11 prints an array of packed packages, npm 12 an object keyed by package name.
-const packed = JSON.parse(execFileSync('npm', ['pack', '--dry-run', '--json', '--ignore-scripts'], { cwd: root, encoding: 'utf8' }));
+const packed = JSON.parse(execFileAndWait('npm', ['pack', '--dry-run', '--json', '--ignore-scripts'], { cwd: root, encoding: 'utf8' }));
 const [{ files }] = Object.values(packed);
 let minified = 0;
 for (const { path: file } of files) {

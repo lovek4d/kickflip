@@ -14,7 +14,7 @@ import { boardRepo, mainRefOf } from './board-repo.mjs';
 import { localDay, nightAt } from './schedule.mjs';
 import { overnightOn } from './overnight.mjs';
 import { readEvents } from '../board/files.mjs';
-import { git } from '../board/git.mjs';
+import { gitAsync } from '../board/git.mjs';
 import { chromeLostWords, onCheckout, repoRun, stoppedTests, testTurn, untilHostEases } from '../board/test-runs.mjs';
 import { withinLimit } from '../board/test-watch.mjs';
 import { isFailedRead, sureRead } from '../shared/sure-read.mjs';
@@ -128,7 +128,7 @@ export async function runNightlySuite({ now = new Date(), settings, manifest, ru
             await eases({ signal });
             const base = source.branch || 'main';
             const { sha, tests } = await onCheckout(source.repo, ref, 'for the nightly suite', async (dir) => {
-              const sha = git(dir, 'rev-parse', '--short', 'HEAD').out;
+              const sha = (await gitAsync(dir, 'rev-parse', '--short', 'HEAD')).out;
               const starting = () => { Object.assign(run, { base, sha, starts: (run.starts || 0) + 1 }); save(); };
               return { sha, tests: await runTests(dir, board, { signal, starting }) };
             });

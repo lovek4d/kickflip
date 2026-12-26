@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawnAndWait } from '../shared/waiting-command.mjs';
 import { isBoardSite, listBoards, readManifest, samePath, saveJSON, stopPreviousWatcher, withManifestLock, writeManifest } from './boards.mjs';
 import { currentRoute, nameProblem, routeFromName, routeRecord, routeTaken, validRoute } from './routes.mjs';
 import { clearOutage, sessionOf, settlePending, stopSession, withSessionLock } from './sessions.mjs';
@@ -177,7 +177,7 @@ async function follow(route, to, title, moves) {
     for (const tree of dest === path.join(worktreesDir(), to) ? names(dest).map((name) => path.join(dest, name)) : [dest]) {
       if (!fs.existsSync(path.join(tree, '.git'))) continue;
       await attempt(tree, () => {
-        const r = spawnSync('git', ['-C', tree, 'worktree', 'repair'], { encoding: 'utf8' });
+        const r = spawnAndWait('git', ['-C', tree, 'worktree', 'repair'], { encoding: 'utf8' });
         if (r.status !== 0) throw new Error((r.stderr || r.error?.message || '').trim());
       });
     }

@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { spawnSync } from 'node:child_process';
+import { spawnAndWait } from './waiting-command.mjs';
 
 const heldDir = () => path.join(os.homedir(), '.claude', 'kickflip', 'held');
 const { O_RDONLY, O_RDWR, O_CREAT, O_EXCL, O_NONBLOCK } = fs.constants;
@@ -22,7 +22,7 @@ const MAC = process.platform === 'darwin';
 // Off macOS, util-linux's flock locks the open file fd, which stays locked for this process once flock has ended.
 // → whether it got the lock, which with no --nonblock it waits for
 function flocked(fd, ...how) {
-  const { error, status, stderr } = spawnSync('flock', [...how, '3'], { stdio: ['ignore', 'ignore', 'pipe', fd], encoding: 'utf8' });
+  const { error, status, stderr } = spawnAndWait('flock', [...how, '3'], { stdio: ['ignore', 'ignore', 'pipe', fd], encoding: 'utf8' });
   if (error) throw new Error(`flock, which says whether a run is alive, couldn't run: ${error.message}. Install util-linux`);
   if (status === 0) return true;
   if (status === 1) return false;

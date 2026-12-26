@@ -4,12 +4,12 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawnAndWait } from '../shared/waiting-command.mjs';
 import { HUB_MCP_NAME } from '../hub/mcp-hub.mjs';
 import { claudeBin } from '../hub/sessions.mjs';
 import { unlinkSkill } from './install.mjs';
 
-const claude = (...argv) => spawnSync(claudeBin(), argv, { encoding: 'utf8' });
+const claude = (...argv) => spawnAndWait(claudeBin(), argv, { encoding: 'utf8' });
 // None registered is the usual refusal here, so the answer is not read.
 const unregister = () => { claude('mcp', 'remove', '--scope', 'user', HUB_MCP_NAME); };
 const skillsDir = () => path.join(os.homedir(), '.claude', 'skills');

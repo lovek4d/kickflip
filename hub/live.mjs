@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { execFileSync } from 'node:child_process';
+import { execFileAndWait } from '../shared/waiting-command.mjs';
 
 const sessionsDir = () => path.join(os.homedir(), '.claude', 'sessions');
 const START_SLACK = 2000;
@@ -53,7 +53,7 @@ export const sessionRecords = (dir = sessionsDir()) => readSessionRecords(dir).r
 // 1 when a pid it was asked about doesn't run, and that is still its answer; a spawn error (code set, such as the
 // ETIMEDOUT a timeout throws with status 0 and no stdout) is no answer. Each function here that asks ps takes
 // its ps as an option, this one by default, so a test answers for it in process.
-export function ps(argv, run = execFileSync) {
+export function ps(argv, run = execFileAndWait) {
   try { return run('ps', argv, { encoding: 'utf8', timeout: 3000, env: { ...process.env, TZ: 'UTC' } }); }
   catch (e) { return typeof e.status === 'number' && !e.signal && !e.code ? e.stdout || '' : null; }
 }

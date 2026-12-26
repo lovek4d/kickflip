@@ -7,7 +7,7 @@
 // docs/adr/2026-12-04-1130-every-init-on-a-fork-host-sees-to-the-kickflip-board.md).
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawnAndWait } from '../shared/waiting-command.mjs';
 import { runCommand } from '../shared/service.mjs';
 import { reposDir } from '../shared/repos.mjs';
 import { githubFromOrigin, repoPath } from '../hub/repos.mjs';
@@ -25,7 +25,7 @@ const sameRepo = (a, b) => a.toLowerCase() === b.toLowerCase();
 // anything else spawned directly.
 function runIn(command, argv, { cwd, stdio, env } = {}) {
   if (command === 'gh') return runCommand(command, argv, { timeout: 600_000 });
-  const r = spawnSync(command, argv, { encoding: 'utf8', cwd, stdio, env });
+  const r = spawnAndWait(command, argv, { encoding: 'utf8', cwd, stdio, env });
   return { status: r.status ?? 1, stdout: r.stdout || '', error: (r.error?.message || r.stderr || `exit ${r.status}`).trim().split('\n')[0] };
 }
 

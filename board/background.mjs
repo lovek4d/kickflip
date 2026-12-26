@@ -8,7 +8,7 @@
 // process group spawn gives it.
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawnAndWait } from '../shared/waiting-command.mjs';
 
 // → the executable file command names, a path or a name looked up on PATH, or null when there is none
 export function onPath(command, PATH = process.env.PATH || '') {
@@ -21,7 +21,7 @@ export function onPath(command, PATH = process.env.PATH || '') {
   return null;
 }
 
-const scopeStarts = (options) => spawnSync('systemd-run', ['--user', '--scope', '-q', ...options, 'true'], { stdio: 'ignore', timeout: 3000 }).status === 0;
+const scopeStarts = (options) => spawnAndWait('systemd-run', ['--user', '--scope', '-q', ...options, 'true'], { stdio: 'ignore', timeout: 3000 }).status === 0;
 
 // → the options a systemd user scope on this host needs to hand its command the arguments as they are, or false where
 // no scope starts. A current systemd-run expands $ in them unless told not to; one before 254 refuses the flag and

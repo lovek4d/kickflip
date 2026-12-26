@@ -3,13 +3,13 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileAndWait } from '../shared/waiting-command.mjs';
 import { fileURLToPath } from 'node:url';
 import { saveClaudeUsage } from '../shared/usage-file.mjs';
 
 // Each git call has 500 ms, so a slow repo drops the branch rather than hold up the redraw
 // (docs/adr/2026-11-13-2234-a-limit-a-person-sees-stays-and-its-test-passes-the-runner.md). → stdout; throws when git fails
-const timedGit = (cwd, args) => execFileSync('git', ['-C', cwd, ...args], {
+const timedGit = (cwd, args) => execFileAndWait('git', ['-C', cwd, ...args], {
   encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 500,
   env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' },
 });

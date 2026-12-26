@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFile, spawnSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
+import { spawnAndWait } from './waiting-command.mjs';
 import { promisify } from 'node:util';
 import { read as readSettingsFile, updateSync as updateSettings } from './hub-settings.mjs';
 import { runCommand } from './service.mjs';
@@ -38,7 +39,7 @@ export function tailscaleDaemons({ env = process.env, platform = process.platfor
 export const tailscaleArgv = (daemon, args) => [daemon.cli, [...(daemon.socket ? ['--socket', daemon.socket] : []), ...args]];
 
 const readJson = (daemon, args) => {
-  const r = spawnSync(...tailscaleArgv(daemon, args), { encoding: 'utf8', timeout: 3000, stdio: ['ignore', 'pipe', 'ignore'] });
+  const r = spawnAndWait(...tailscaleArgv(daemon, args), { encoding: 'utf8', timeout: 3000, stdio: ['ignore', 'pipe', 'ignore'] });
   try { return JSON.parse(r.stdout); } catch { return null; }
 };
 // → daemon's `status --json`, or null when it doesn't answer.

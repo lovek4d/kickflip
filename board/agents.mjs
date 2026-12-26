@@ -8,7 +8,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { spawn, execFileSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
+import { execFileAndWait } from '../shared/waiting-command.mjs';
 import { claudeBin } from '../hub/sessions.mjs';
 import { claudeEnv, inherited } from '../hub/claude-login.mjs';
 import { nodeBin, storedPath } from '../bin/install.mjs';
@@ -26,7 +27,7 @@ import { ownsBuild } from './agent-kinds.mjs';
 // → absolute paths, none twice, or [] outside git.
 function gitDirs(cwd) {
   let out;
-  try { out = execFileSync('git', ['-C', cwd, 'rev-parse', '--git-common-dir', '--git-dir'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch { return []; }
+  try { out = execFileAndWait('git', ['-C', cwd, 'rev-parse', '--git-common-dir', '--git-dir'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch { return []; }
   return [...new Set(out.trim().split('\n').map((dir) => path.resolve(cwd, dir)))];
 }
 

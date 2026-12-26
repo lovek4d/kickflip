@@ -8,7 +8,7 @@
 // [A red test run on main is a hub fault, and a release refuses it](../docs/adr/2026-12-17-1153-a-red-test-run-on-main-is-a-hub-fault-and-a-release-refuses-it.md):
 // in a checkout whose origin is on GitHub, the commit it releases (HEAD) must have passed GitHub's push runs first. It
 // waits while one is still going, up to WAIT_MS, and refuses, changing nothing, when one failed or none ran.
-import { execFileSync } from 'node:child_process';
+import { execFileAndWait } from '../shared/waiting-command.mjs';
 import fs from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { releaseMessage } from '../board/commit-message.mjs';
@@ -30,7 +30,7 @@ if (fork) {
   console.error(fork);
   process.exit(1);
 }
-const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
+const git = (...args) => execFileAndWait('git', args, { encoding: 'utf8' }).trim();
 const last = git('describe', '--tags', '--abbrev=0', '--match', 'v*');
 const subjects = git('log', '--reverse', '--no-merges', '--format=%s', `${last}..HEAD`).split('\n').filter(Boolean);
 if (!subjects.length) {
@@ -65,6 +65,6 @@ const bumped = (tag, part) => {
   return part === 'major' ? `${major + 1}.0.0` : part === 'minor' ? `${major}.${minor + 1}.0` : `${major}.${minor}.${patch + 1}`;
 };
 const version = BUMPS.includes(asked) ? bumped(last, asked) : asked;
-execFileSync('npm', ['version', version, '--no-git-tag-version'], { stdio: 'inherit' });
+execFileAndWait('npm', ['version', version, '--no-git-tag-version'], { stdio: 'inherit' });
 git('add', ...['package.json', 'package-lock.json'].filter((f) => fs.existsSync(f)));
-execFileSync('git', ['commit', '--quiet', '-F', '-'], { input: releaseMessage(version, subjects, ref) });
+execFileAndWait('git', ['commit', '--quiet', '-F', '-'], { input: releaseMessage(version, subjects, ref) });

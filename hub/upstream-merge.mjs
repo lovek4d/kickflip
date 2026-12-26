@@ -7,7 +7,8 @@
 // a version is filed once, however often the hub checks or restarts.
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFile, spawnSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
+import { spawnAndWait } from '../shared/waiting-command.mjs';
 import { promisify } from 'node:util';
 import { listBoards, readState, readManifest, saveJSON, samePath } from './boards.mjs';
 import { copyOf } from './base-worktree.mjs';
@@ -17,7 +18,7 @@ import { fileUpstreamMerge } from '../board/cards.mjs';
 
 const FETCH_MS = 120_000;
 const remote = (root, name) => {
-  const r = spawnSync('git', ['-C', root, 'remote', 'get-url', name], { encoding: 'utf8' });
+  const r = spawnAndWait('git', ['-C', root, 'remote', 'get-url', name], { encoding: 'utf8' });
   return r.status === 0 ? githubFromOrigin(r.stdout)?.toLowerCase() ?? null : null;
 };
 // The tag fetched into root off the hub's event loop, killed past FETCH_MS.

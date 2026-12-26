@@ -1,8 +1,9 @@
 // git run in a folder, for the board and the hub: git() holding the event loop while it runs, gitApart() and gitAsync()
 // not.
 import os from 'node:os';
-import { execFile, spawn, spawnSync } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
+import { spawnAndWait } from '../shared/waiting-command.mjs';
 
 const execFileAsync = promisify(execFile);
 // A file list or a diff grows with the repo, past Node's 1 MiB default. This caps the output; only what git prints is
@@ -17,7 +18,7 @@ const answerOf = (r) => {
   const whole = (r.error?.message || r.stderr || '').trim() || killedWords(r);
   return { ok: r.status === 0, out: (r.stdout || '').trim(), err: whole.split('\n')[0], whole };
 };
-export const git = (cwd, ...args) => answerOf(spawnSync('git', argsIn(cwd, args), { encoding: 'utf8', maxBuffer }));
+export const git = (cwd, ...args) => answerOf(spawnAndWait('git', argsIn(cwd, args), { encoding: 'utf8', maxBuffer }));
 // git in its own process group, so a signal to its caller's group passes it by: the hub's SIGTERM to a board server's
 // group, stopping it for new code, never cuts off the worktree a start is making
 // (docs/adr/2026-12-11-1925-a-stopping-board-server-starts-nothing-and-holds-a-start-it-cut-off.md). It holds no event
@@ -47,11 +48,18 @@ export const pushReason = (whole) => {
   return lines.find((l) => PUSH_REASON.test(l)) ?? (lines.length === 1 && !lines[0].startsWith('To ') ? lines[0] : 'git gave no reason');
 };
 
-// git as git() runs it, without holding the event loop while it runs, for the hub (hub/leftovers.mjs). → a promise of
-// {ok, out, err}
+// git as git() runs it, without holding the event loop while it runs, stopped if signal aborts first.
+// → a promise of {ok, out, err, stopped: whether signal stopped it}
+/** @param {AbortSignal | undefined} signal @param {string} cwd @param {string[]} args */
+export async function gitUnless(signal, cwd, ...args) {
+  const r = await execFileAsync('git', argsIn(cwd, args), { encoding: 'utf8', maxBuffer, signal }).then((x) => ({ ...x, ok: true, stopped: false }),
+    (e) => ({ ok: false, stdout: e.stdout, stderr: e.stderr || e.message, stopped: e.name === 'AbortError' }));
+  return { ok: r.ok, out: (r.stdout || '').trim(), err: (r.stderr || '').trim().split('\n')[0], stopped: r.stopped };
+}
+// gitUnless with nothing to stop it, for what never leaves this host. → a promise of {ok, out, err}
 export async function gitAsync(cwd, ...args) {
-  const r = await execFileAsync('git', ['-C', cwd, '-c', 'core.commentChar=;', ...args], { encoding: 'utf8', maxBuffer }).then((x) => ({ ...x, ok: true }), (e) => ({ ok: false, stdout: e.stdout, stderr: e.stderr || e.message }));
-  return { ok: r.ok, out: (r.stdout || '').trim(), err: (r.stderr || '').trim().split('\n')[0] };
+  const { ok, out, err } = await gitUnless(undefined, cwd, ...args);
+  return { ok, out, err };
 }
 
 // Whether the repo at dir has an origin, which a land on its base branch then pushes to. → a promise of true or false

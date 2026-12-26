@@ -8,7 +8,8 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFile, spawnSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
+import { spawnAndWait } from './waiting-command.mjs';
 import { clock } from '../hub/schedule.mjs';
 import { NO_GH_REASON } from './failure.mjs';
 
@@ -107,13 +108,13 @@ export async function gh(args, { env = process.env, account = PRIMARY, file = ga
   return limits.status === 0 && record(file, account, limits.stdout) ? gated(result, args, account, file) : result;
 }
 
-// gh's synchronous form, for a caller that runs gh with spawnSync. → as gh
+// gh's synchronous form, for a caller that runs gh with spawnAndWait. → as gh
 /** @param {string[]} args @param {GhOptions} [options] */
 export function ghSync(args, { env = process.env, account = PRIMARY, file = gateFile(), ...options } = {}) {
   const refused = refusal(args, account, file);
   if (refused) return refused;
   const run = (argv) => {
-    const r = spawnSync('gh', argv, { encoding: 'utf8', ...options, env });
+    const r = spawnAndWait('gh', argv, { encoding: 'utf8', ...options, env });
     return { status: r.status ?? 1, stdout: r.stdout || '', ...(r.status === 0 ? { stderr: r.stderr || '' } : errorOf(argv, { stderr: r.stderr, stdout: r.stdout, error: r.error?.message, signal: r.signal })) };
   };
   const result = run(args);

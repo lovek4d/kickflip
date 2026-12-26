@@ -1,1 +1,1 @@
-shared/source-ceilings.json merge=ceilings
+shared/*-ceilings.json merge=ceilings

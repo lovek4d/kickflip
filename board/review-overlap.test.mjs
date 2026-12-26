@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { commitNames, overlapOf, lineLevelOf } from './review-overlap.mjs';
+import { commitNames, overlapOf, lineLevelOf, reviewOverlap } from './review-overlap.mjs';
+import { writeWhole, written } from '../shared/test-helpers.mjs';
 import { fakeGh, prView, writePR, writePRFiles, writeMergeBase, writeReviews, writeIssueComments, writeAccounts, writeUser, tokens } from '../shared/fake-gh.mjs';
 import { addEvents, home, site, write, read, lines as entries, boardWith, bin, wave } from './board-fixture.mjs';
 
@@ -142,6 +143,63 @@ test('review overlap prints the PR against open worktrees and tasks landed since
   assert.match(none.out, /- vercel\[bot\] \(bot\), comment, 2026-11-24T09:10:00Z: https:\/\/github\.com\/o\/r\/pull\/7#c2\n/);
   stepsLast(none.out, /^Line-level review: due, as no automated reviewer has reviewed this PR/, "a deploy bot's comment alone isn't a reviewer");
   assert.match((await boardWith(['--site', 'audit', 'review', 'overlap', 'seven'], env)).err, /review overlap takes the PR's link, owner\/repo#n or its number, not "seven"/);
+});
+
+// A board on GitHub whose clone lacks PR o/r#7's base commit, so review overlap fetches it: git, first on the PATH, runs
+// script at a fetch, then the real git. → the command's env
+function fetching(name, script) {
+  const dir = path.join(home, `fake-gh-${name}`);
+  const bins = path.join(home, `${name}-bin`);
+  const real = spawnSync('which', ['git'], { encoding: 'utf8' }).stdout.trim();
+  write(path.join(bins, 'git'), `#!/bin/sh\ncase " $* " in *" fetch "*) ${script} ;; esac\nexec '${real}' "$@"\n`);
+  fs.chmodSync(path.join(bins, 'git'), 0o755);
+  writeAccounts(dir, { owner: 'token-owner' });
+  const origin = path.join(home, `${name}-origin`);
+  const clone = path.join(home, `${name}-clone`);
+  fs.mkdirSync(origin, { recursive: true });
+  sh(origin, 'init', '-q', '-b', 'main');
+  sh(origin, 'commit', '-q', '--allow-empty', '-m', 'chore: start');
+  sh(home, 'clone', '-q', origin, clone);
+  fs.writeFileSync(path.join(origin, 'a.txt'), 'a\n');
+  sh(origin, 'add', '.');
+  sh(origin, 'commit', '-qm', 'chore: the PR branched here');
+  const base = sh(origin, 'rev-parse', 'HEAD');
+  fs.writeFileSync(path.join(origin, 'b.txt'), 'b\n');
+  sh(origin, 'add', '.');
+  sh(origin, 'commit', '-qm', 'feat: b (#41)');
+  write(home + '/.claude/kickflip/manifest.json', { sites: { audit: { dir: site('audit'), github: 'o/r', owner: { repo: clone }, cmd: [process.execPath, bin('../server.mjs')] } } });
+  write(site('audit', 'board.json'), { ...read(site('audit', 'board.json')), tickets: { source: 'github' } });
+  write(site('audit', 'data', 'items.json'), { title: 'W', items: [{ id: 'T-2', title: 'feat: b', lane: 'done', ticket: '#41' }] });
+  writePR(dir, 7, { ...prView(), title: 'Touch b', author: { login: 'quinn' } });
+  writePRFiles(dir, 7, [{ filename: 'b.txt' }]);
+  writeMergeBase(dir, 7, base);
+  return { PATH: `${bins}:${fakeGh(dir)}:${process.env.PATH}` };
+}
+
+// [Every wait on a command is listed, and the list only shrinks](../docs/adr/2026-12-26-1040-every-wait-on-a-command-is-listed-and-the-list-only-shrinks.md)
+test('a slow fetch of the base holds nothing else in the process, and its commits are then read', async () => {
+  const [began, release] = ['began', 'release'].map((name) => path.join(home, `fetch-${name}`));
+  // The fetch goes on only once this process has seen it begin, and gives up on a process it holds still.
+  const env = fetching('slow', `touch '${began}'; n=0; while [ ! -e '${release}' ]; do n=$((n+1)); [ $n -gt 1200 ] && exit 9; sleep 0.05; done`);
+  const seen = written(began).then(() => writeWhole(release, ''));
+  const r = await boardWith(['--site', 'audit', 'review', 'overlap', '7'], env);
+  await seen;
+  assert.equal(r.code, 0, r.err);
+  assert.match(r.out, /\n- landed since the PR branched \([0-9a-f]{7}\): audit\/T-2 \(o\/r#41\) "feat: b" changed b\.txt; /);
+});
+
+test("a fetch past its limit is stopped, and the answer says the landed tasks weren't checked, never that there is no overlap", async (t) => {
+  const began = path.join(home, 'stuck-began');
+  const { PATH } = fetching('stuck', `touch '${began}'; exec sleep 600`);
+  const old = { PATH: process.env.PATH, HOME: process.env.HOME };
+  t.after(() => { Object.assign(process.env, old); });
+  Object.assign(process.env, { PATH, HOME: home });
+  const cutoff = new AbortController();
+  const fired = written(began).then(() => cutoff.abort());
+  const { lines } = await reviewOverlap(site('audit'), '7', { fetchCutoff: () => cutoff.signal });
+  await fired;
+  assert.equal(lines[2], "- tasks landed since the PR branched weren't checked: fetching main from GitHub ran past its limit of 30 s. Run review overlap again before you write the review, and if it says this again, say in the review that they weren't checked. No active task's worktree changes its files");
+  assert.ok(!lines.some((l) => l.startsWith('- no overlap')));
 });
 
 // [Auto Review comes out until it is designed again](../docs/adr/2026-12-25-1400-auto-review-comes-out-until-it-is-designed-again.md)

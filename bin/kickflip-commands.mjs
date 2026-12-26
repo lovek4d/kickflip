@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import readline from 'node:readline/promises';
-import { spawnSync } from 'node:child_process';
+import { spawnAndWait } from '../shared/waiting-command.mjs';
 import { fileURLToPath } from 'node:url';
 import { ICON_KEYS } from '../hub/icons.mjs';
 import { liveSessions } from '../hub/live.mjs';
@@ -648,7 +648,7 @@ const commands = {
     const prefix = path.resolve(SKILL, ...layout.map(() => '..'));
     // Each run writes its line in the hub's audit; the hub's pull names its log in KICKFLIP_UPDATE_LOG.
     const audited = (outcome, to, error) => auditUpdate({ from: before, to, outcome, error, log: process.env.KICKFLIP_UPDATE_LOG ?? null });
-    const result = spawnSync('npm', ['i', '-g', '--prefix', prefix, '@lovek4d/kickflip@latest'], { stdio: 'inherit' });
+    const result = spawnAndWait('npm', ['i', '-g', '--prefix', prefix, '@lovek4d/kickflip@latest'], { stdio: 'inherit' });
     if (result.status !== 0) {
       const error = `npm update failed${result.error ? ': ' + result.error.message : ''}`;
       audited('failed', null, error);
@@ -769,7 +769,7 @@ const commands = {
     const opening = process.platform === 'darwin' && !args.print;
     if (opening) out('Opening GitHub…');
     out(url);
-    if (opening) spawnSync('open', [url], { stdio: 'ignore' });
+    if (opening) spawnAndWait('open', [url], { stdio: 'ignore' });
   },
 
   async 'poll-now'() {

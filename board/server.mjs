@@ -312,7 +312,6 @@ import { pickedUpAt } from './message-state.mjs';
 import { unansweredTopic } from './topic.mjs';
 import { cardNotesOf, liveFiles, loggedOutCards, outsideData as readOutside, readSnapshot, storedThread, shownEvents as readShownEvents, withReply as eventWithReply } from './snapshot.mjs';
 import { builderRepo } from './worktree.mjs';
-import { git } from './git.mjs';
 import { moveQueuedLand } from './land-queue.mjs';
 import * as runs from './runs.mjs';
 import { readRun } from './run-read.mjs';

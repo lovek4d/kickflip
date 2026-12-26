@@ -10,7 +10,7 @@
 // restarts once per new code; a restart that fails logs why once and leaves the Hub row's Restart hub.
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileAndWait } from '../shared/waiting-command.mjs';
 
 const OPERATION_MARKERS = ['index.lock', 'MERGE_HEAD', 'rebase-merge', 'rebase-apply', 'CHERRY_PICK_HEAD', 'REVERT_HEAD'];
 
@@ -19,7 +19,7 @@ const OPERATION_MARKERS = ['index.lock', 'MERGE_HEAD', 'rebase-merge', 'rebase-a
 // the hub's code files from root (boards.mjs hubCode); restart(why) → null | why it failed, where why is the stop's for
 // the hub's audit; turn({signal, onWait(words)}) → {release()} once the turn is this restart's; idle() → what holds a
 // restart, or null.
-export function restarter({ root, files, restart, turn = null, idle = async () => null, log = /** @type {(line: string) => void} */ (() => {}), git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }) }) {
+export function restarter({ root, files, restart, turn = null, idle = async () => null, log = /** @type {(line: string) => void} */ (() => {}), git = (...args) => execFileAndWait('git', args, { cwd: root, encoding: 'utf8' }) }) {
   const clone = fs.existsSync(path.join(root, '.git'));
   let unreadable = false;
   // HEAD, or null when git can't say; that is logged once and the hub carries on without restarting itself.
