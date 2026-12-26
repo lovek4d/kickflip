@@ -6,7 +6,7 @@
 globalThis.BoardView.part((B) => {
   const { $ } = B;
   const BoardUI = globalThis.BoardUI;
-  const UNDO_MS = 5000;
+  const UNDO_MS = 3000;
   const TICK_MS = 100;
   const SHRINK_MS = 240;
   // A second tap this soon is the end of a double tap on the ×, so the chip stays removed.
@@ -59,7 +59,7 @@ globalThis.BoardView.part((B) => {
     }
     chips.add({ row, key, value, name, sendId: B.enqueue(to, { ...tap, heldUntil }), at: now, left: UNDO_MS, heldUntil, going: false, shrink: null });
     B.render();
-    say(`Removed ${name}. Undo button. It goes 5 seconds after you move away.`);
+    say(`Removed ${name}. Undo button. It goes 3 seconds after you move away.`);
   }
 
   function bringBack(c) {

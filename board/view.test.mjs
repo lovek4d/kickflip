@@ -6112,7 +6112,7 @@ test("an open card's Tags row sits above its Related to: its × turns the tag re
   await undoTimePasses(b);
   assert.deepEqual([sentNoIds(b), b.confirms], [[], []], 'undone, it sends nothing');
   remove();
-  await undoTimePasses(b, 4900);
+  await undoTimePasses(b, 2900);
   assert.deepEqual([red(), sentNoIds(b)], [['perf'], []], 'red until its time is up');
   await undoTimePasses(b, 100);
   assert.deepEqual(sentNoIds(b), [['card-tag', { key: 'w/T1', tag: 'perf', on: false }]]);
@@ -6255,8 +6255,8 @@ test("an open card's + Add link turns into a search field in its Related to row;
 function sentNoIds(b) {
   return JSON.parse(JSON.stringify(b.sent)).map(([kind, { sendId, ...data }]) => [kind, data]);
 }
-// ms of a removed chip's 5 s undo time (app-chip-undo.js), whose clock ticks every 100 ms.
-async function undoTimePasses(b, ms = 5000) {
+// ms of a removed chip's 3 s undo time (app-chip-undo.js), whose clock ticks every 100 ms.
+async function undoTimePasses(b, ms = 3000) {
   b.page.advance(ms);
   b.page.runTimers(100);
   // The shrink.

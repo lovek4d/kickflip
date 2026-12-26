@@ -2,11 +2,11 @@
 
 The × of a chip in an open card's Tags, Reviewers, Related to, Blocked by and Blocks rows asked the board's confirm
 dialog first. That guarded one stray tap with a dialog on every removal, and once it was answered there was no way back.
-The owner tried two takes in a prototype and picked "About 5 seconds, then it goes".
+The owner tried two takes in a prototype and picked "About 5 seconds, then it goes". Once it was live they made it 3 seconds.
 
 - **The × asks nothing.** The chip turns red in its place: a red tint, its name struck through, and an undo icon in the
   ×'s own button, so no chip beside it moves. A tap anywhere on it brings it back, and its name opens nothing until then.
-- **It goes after 5 seconds.** A ring round the icon runs down that time, then the chip shrinks away. A resting mouse or
+- **It goes after 3 seconds.** A ring round the icon runs down that time, then the chip shrinks away. A resting mouse or
   keyboard focus stops the time; a touch doesn't, since it leaves its hover behind. Each chip has its own time, which a
   live update neither restarts nor ends. With reduced motion the ring steps once a second and nothing shrinks.
 - **A double tap removes.** A tap within 400 ms of the removal is the end of a double tap on the ×, so it brings nothing
@@ -22,7 +22,7 @@ The owner tried two takes in a prototype and picked "About 5 seconds, then it go
   time, which the page holding it moves on while the chip rests. A page that loads leaves an entry alone until then, so
   a second tab never sends one the owner can still undo in the first.
 - **A condition's removal names its words**, and the board clears the condition only while it still has them. The owner
-  or the orchestrator can put another on in those 5 seconds, which the removal was never about.
+  or the orchestrator can put another on in those 3 seconds, which the removal was never about.
 - **Picking a red chip's value in its row's search brings it back**, as an undo does.
 - **Focus stays on the undo button**, where Enter or Space brings the chip back. When a chip with the focus goes, the next
   × in its row takes it, else the one before, else the add chip. A live region says what was removed and brought back.

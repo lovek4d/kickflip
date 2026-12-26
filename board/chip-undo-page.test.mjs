@@ -232,7 +232,7 @@ describe('a removed chip', { skip: !chromeInstalled, concurrency: 4 }, () => {
     });
   }
 
-  test('a double tap leaves it removed, and 5 seconds later it shrinks away and is sent, its focus going to the next ×', async () => {
+  test('a double tap leaves it removed, and 3 seconds later it shrinks away and is sent, its focus going to the next ×', async () => {
     const page = await openBoard('goes', { width: 390, height: 844 });
     try {
       const at = await page.spot(removal('glossary'));
@@ -242,13 +242,13 @@ describe('a removed chip', { skip: !chromeInstalled, concurrency: 4 }, () => {
       assert.deepEqual(await page.red(), ['glossary']);
       await page.ev(`document.querySelector(${JSON.stringify(removal('glossary'))}).focus({ focusVisible: false })`);
       assert.equal(await page.ev(`document.querySelector(${JSON.stringify(removal('glossary'))}).getAttribute('aria-label')`), 'Undo removing the tag glossary');
-      await page.clock(3000);
+      await page.clock(1500);
       await page.shot('390-halfway');
-      await page.clock(4999);
+      await page.clock(2999);
       assert.deepEqual([await page.red(), boardAt('goes').sent], [['glossary'], []]);
-      await page.clock(5239);
+      await page.clock(3239);
       assert.deepEqual([await page.going(), boardAt('goes').sent], [['glossary'], []], 'it shrinks');
-      await page.clock(5240);
+      await page.clock(3240);
       assert.deepEqual(await sentOn('goes', 1), [TAG_OFF('glossary')]);
       assert.equal(await page.ev(`document.querySelector(${JSON.stringify(chipAt('glossary'))})`), null);
       assert.equal(await page.ev('document.activeElement.dataset.chipRemove'), 'one plain sentence for every entry');
