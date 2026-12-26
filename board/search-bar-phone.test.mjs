@@ -54,6 +54,50 @@ for (const kb of [0, 300]) {
   });
 }
 
+// docs/adr/2026-12-26-0027-the-phones-search-bar-hides-while-another-box-is-typed-in.md
+// shell.js's own focus listeners decide what counts as typing, so the page runs them as the file writes them.
+const typingListeners = () => {
+  const source = fs.readFileSync(path.join(pub, 'shell.js'), 'utf8')
+    .match(/document\.addEventListener\('focusin'[\s\S]*?document\.addEventListener\('focusout'.*\n/);
+  assert.ok(source, 'shell.js holds the listeners that set :root.typing');
+  return source[0];
+};
+const typingFixture = () => `<!doctype html><html><head><link rel="stylesheet" href="${pub}colors.css"><link rel="stylesheet" href="${pub}style.css"></head>
+<body class="view-board"><header class="top"><nav class="nav"><button style="min-height:44px;padding:0">a</button></nav></header>
+<main>${Array.from({ length: 12 }, (_, i) => `<div class="card" style="height:80px">card ${i}</div>`).join('')}<textarea id="reply"></textarea></main>
+<div class="search-bar" id="searchBar"><input type="search" id="searchField"><button class="search-clear">×</button></div>
+<script>
+  ${typingListeners()}
+  const bar = document.querySelector('#searchBar');
+  const seen = () => ({ bar: bar.getBoundingClientRect().height > 0, page: document.documentElement.scrollHeight });
+  const idle = seen();
+  // A headless tab may not hold the page's focus, so the events are sent rather than left to focus().
+  const send = (type, id) => document.querySelector(id).dispatchEvent(new FocusEvent(type, { bubbles: true }));
+  send('focusin', '#reply');
+  const elsewhere = seen();
+  send('focusout', '#reply');
+  const after = seen();
+  send('focusin', '#searchField');
+  const own = seen();
+  const probe = document.createElement('pre'); probe.id = 'probe';
+  probe.textContent = JSON.stringify({ idle, elsewhere, after, own });
+  document.body.append(probe);
+</script></body></html>`;
+
+for (const width of [390, 700]) {
+  const phone = width < 700;
+  test(`at ${width}px the search bar ${phone ? 'hides' : 'stays'} while another box is typed in`, { skip: !chromeInstalled }, async () => {
+    const file = path.join(tempDir('search-bar-typing-'), 'page.html');
+    fs.writeFileSync(file, typingFixture());
+    const { idle, elsewhere, after, own } = await chrome.probe(`file://${file}`, width);
+    assert.equal(idle.bar, true, 'shown with nothing typed in');
+    assert.equal(elsewhere.bar, !phone, 'while another box is typed in');
+    assert.equal(elsewhere.page, idle.page, 'the page keeps its height, so it does not move');
+    assert.equal(after.bar, true, 'back once the other box is left');
+    assert.equal(own.bar, true, 'shown while its own field has focus');
+  });
+}
+
 // A finger on the × ends the search on pointerdown and the bar goes, so the touch's own click would land on what is then
 // under the finger: the card behind, or the + that drops onto the × 's spot. The × cancels that click.
 test('a touch tap on the × ends the search and no click reaches the + or a card behind it', { skip: !chromeInstalled }, async () => {

@@ -25,6 +25,8 @@
   :root.typing .fab { display: none; }
   /* The board page bottom bar hides too; --app-bottom stays, so the page does not move. */
   :root.typing body > .top, :root.typing body.has-sidebar > :not(.sidebar) > .top { display: none; }
+  /* The search bar sits on that bar, so it hides with it; its own field doesn't set typing. */
+  :root.typing .search-bar { display: none; }
 }
 
 .try-spin { display: inline-block; width: 10px; height: 10px; border: 1.5px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: try-spin .8s linear infinite; flex: none; }
