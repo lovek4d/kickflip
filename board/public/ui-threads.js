@@ -496,7 +496,7 @@
   const doneTone = (it) => (globalThis.BoardUI.resolvedByOf(it.action) === globalThis.BoardUI.BUTTON.done ? 'closes' : '');
   function doneButton(it) {
     const tone = doneTone(it);
-    return sendButton('Done', 1, `${tone ? ` class="${tone}"` : ''} data-confirm="finish" data-key="${esc(it.key)}"${it.sending?.includes('finish') ? globalThis.BoardUI.SENDING : ''}`);
+    return sendButton('Done', 1, `${tone ? ` class="${tone}"` : ''} data-confirm="finish" data-key="${esc(it.key)}"${globalThis.BoardUI.tapBusy(it, 'finish') ? globalThis.BoardUI.SENDING : ''}`);
   }
 
   Object.assign(globalThis.BoardUI, { runsOf, visualVersions, runNotes, runLines, DISMISS, pickUp, threadMessages, threadFrom, readMark, shownNow, unreadStamps, withReplies, doneButton, doneTone, SYSTEM_KINDS });

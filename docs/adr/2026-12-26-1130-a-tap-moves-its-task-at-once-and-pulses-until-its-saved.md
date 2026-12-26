@@ -1,0 +1,58 @@
+# A tap moves its task at once and pulses until it's saved
+
+lovek4d/kickflip#2133. The owner (12/24), on the bump: "it just immediately moves. Well rather it still pulses, but it
+moves to the new position first and then starts pulsing. And if it fails, it stays there and continues to retry, but it
+goes red and it keeps pulsing red", and "I would like to apply that logic to everywhere in the app".
+
+Supersedes [A sending card button spins, and the lane waits for the board](2026-11-17-1335-a-sending-card-button-spins-and-the-lane-waits-for-the-board.md).
+Its lanes waited because an earlier move at the tap left the task in Done still reading "Action needed". Here the whole
+task draws as the tap leaves it, and a failed send stays put and retries
+([A failed send retries by itself, and an X takes it back](2026-12-26-1045-a-failed-send-retries-by-itself-and-an-x-takes-it-back.md)),
+so only a refusal moves it back.
+
+## The task draws as the board will have it
+
+- **One seam.** `ui-snapshot.js` `tapped` draws the board's tasks with this browser's outbox over them: the lane, the
+  phase, the block, the bump, the bell, the chips, the Action needed and its Next line. The tasks then sort by the
+  board's own order, `BoardUI.laneOrder`.
+- **What the page can't know waits for the board's answer:** what a Done unblocks elsewhere, queue places, and where in
+  In Review a reopened task goes, which is last until then.
+- **A merge moves nothing.** Its "Next: Merge" goes at the tap.
+- **A task marked Done while Done is folded** shows under the folded lane until it is saved. So does a Done task whose
+  tap the board refused.
+- **An open task that changes lane closes**, as on any move.
+
+## What pulses
+
+What the tap changed pulses in its place and shape, in its own colour while it saves and in red while it retries.
+
+| Tap | Mark | A tap on the mark |
+|---|---|---|
+| Done, Reopen, Start, Cancel, Block, Unblock | the lane icon | tries now while it retries, else opens the task |
+| Bump, Unbump | the arrow, grey coming off | takes it off, or bumps again |
+| Notify me, a reminder, Stop notifying me | the bell, a grey outline coming off, its label kept | takes it off, or keeps it |
+| A tag or a reviewer, on or off | its chip, struck through coming off, dashed too while that retries | tries now while it retries |
+| Merge, Ready | each open or draft PR's badge | tries now while it retries |
+
+- **Two taps on one mark** show the earlier one's retry, since it holds up the later one.
+- **A tap that takes another back** goes through that send's take-back, never as a second send beside it, as the board
+  may hold the first.
+- **A retrying chip on its way off** has no undo icon, which belongs to a removal the owner can still undo.
+- **An agent's dot** pulses on its own line. The lane icon beside it is still unless a tap is on its way.
+- **Buttons with words** are disabled while a tap that moves the task is on its way, and never pulse.
+- **Touch areas** are 44 by 44 on the lane icon and chips while they retry, and 38 by 44 on the header's icons. They are
+  drawn outside the layout, so nothing shifts between saving and retrying.
+
+## A refusal
+
+The tap goes back at once, and the task carries a red line saying what didn't happen and the board's reason, such as "Not
+done: It moved on.", beside any status line, with an X. A toast says it when the task isn't on screen. The next tap on
+the same part takes the line away.
+
+## The page stays where it is
+
+A tapped task isn't followed. It has already moved by the time the board answers, and the owner knows where it went. The
+page holds what [one order](2026-12-26-0612-one-order-says-what-the-board-holds.md) names, passing over the tasks the tap
+moved. This replaces the pin in
+[The page follows a card the owner just acted on](2026-12-09-1340-the-page-follows-a-card-the-owner-just-acted-on.md). A
+task a link landed on is still pinned, and a focused text box is still followed.

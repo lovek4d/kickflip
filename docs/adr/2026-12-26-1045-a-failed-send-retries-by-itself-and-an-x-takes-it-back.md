@@ -43,8 +43,10 @@ name, and taking the file off sends it. A send that is too long is read to its e
 - **Words come back only once the board says they are gone.** A message goes back in its box, a New task in the New task
   box, and an answer's questions open again with their picks, notes and files. Before that the owner could send the same
   words twice.
-- **A tap is undone by its opposite**: Bump by Unbump, Done by Reopen, a Start by Cancel, a tag on by the tag off. A tap
-  with no opposite stays: Merge, Cancel, Unblock, Mark ready, a skill's run and a script's.
+- **A tap is undone by its opposite**: Bump by Unbump, a Start by Cancel, a tag on by the tag off. A Done puts the task
+  back in the lane and phase it was in, or reopens it where the board kept neither (`board/undo-done.mjs`). It doesn't
+  restart a builder it stopped. A request taken back leaves the others on its task. A tap with no opposite stays: Merge,
+  Cancel, Unblock, Mark ready, a skill's run and a script's.
 
 ## Looks
 
@@ -53,7 +55,8 @@ name, and taking the file off sends it. A send that is too long is read to its e
 - The icon keeps its place and shape. It pulses every 1.4 seconds and never drops under half strength. With reduced
   motion it is still, at half strength while it saves and red at full strength while it retries.
 - A task's footer says where the owner's messages and answers on it are: a red "retrying…" or "refused" first, then
-  "sending…", "waiting…" and "thinking…". A tap counts as none of these, since its own button says it. The footer
+  "sending…", "waiting…" and "thinking…". A tap counts as none of these, since its own mark on the task says it
+  ([A tap moves its task at once and pulses until it's saved](2026-12-26-1130-a-tap-moves-its-task-at-once-and-pulses-until-its-saved.md)). The footer
   leaves out waiting… and thinking… when the task's status line has them.
 
 ## Not covered

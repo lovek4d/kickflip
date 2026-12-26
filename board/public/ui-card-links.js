@@ -2,7 +2,7 @@
 // The open card's rows of chips (app-cards.js detail), Tags, the card links, Blocked by and Blocks, and their searches'
 // hits. Load it after ui-cards.js.
 (function () {
-  const { esc, linkText, refText, taskLink, laneRing, searchWords, matchesWords, cardMatches, marked, markHtml } = globalThis.BoardUI;
+  const { esc, linkText, refText, taskLink, laneRing, searchWords, matchesWords, cardMatches, marked, markHtml, tagMark, triesNow, markClass, markAttrs, markRole, attrsHtml } = globalThis.BoardUI;
   // [A removed chip turns red with an undo, and is sent as it goes](../../docs/adr/2026-12-26-0345-a-removed-chip-turns-red-with-an-undo.md)
   // The ring round a red chip's undo icon, left (0 to 1) of it still drawn, and how far its line is offset for that.
   const ringOffset = (left) => String(Math.round(1000 * (1 - left)) / 10);
@@ -11,13 +11,21 @@
   // One chip {html, value?, name?, remove?, cls?, held?}. With name, what it is in words, it has a × that takes value
   // off the row at names, labelled remove. held {left, going} is a removed one the owner can still bring back: red, its
   // html inert, and the undo in the ×'s own button, so it is as wide as it was; going, it is shrinking away.
-  /** @param {{html: string, value?: string, name?: string, remove?: string, cls?: string, held?: {left: number, going: boolean} | null}} chip @param {string} [at] */
-  function chipHtml({ html, value, name, remove = `Remove ${name}`, cls, held }, at) {
-    const classes = ['add-chip', cls, held && 'leaving', held?.going && 'going'].filter(Boolean).join(' ');
+  // mark is where its pick or removal is while the board doesn't have it (ui-snapshot.js tapped); one coming off has no ×.
+  /** @param {{html: string, value?: string, name?: string, remove?: string, cls?: string, mark?: any, held?: {left: number, going: boolean} | null}} chip @param {string} [at] */
+  function chipHtml({ html, value, name, remove = `Remove ${name}`, cls, mark, held }, at) {
+    const classes = ['add-chip', cls, mark && !held && markClass(mark), held && 'leaving', held?.going && 'going'].filter(Boolean).join(' ');
     if (!name) return `<span class="${classes}">${html}</span>`;
+    if (mark?.off) return `<span class="${classes}">${html}<button type="button" disabled aria-hidden="true">×</button></span>`;
     const button = `<button type="button" data-chip-remove="${esc(value)}" data-add-row=${at} aria-label="${esc(held ? `Undo removing ${name}` : remove)}">${held ? undoIcon(held.left) : '×'}</button>`;
     return `<span class="${classes}" data-chip="${esc(value)}" data-name="${esc(name)}">${held ? `<span class="chip-name" inert>${html}</span>` : html}${button}</span>`;
   }
+  // A row's chips of list, each through chip(entry, mark), markOf giving its mark. One the owner removed has shrunk away,
+  // so it is left out while its removal is on its first try, and is back, coming off, once that failed.
+  const markedChips = (list, markOf, chip) => list.map((e) => ({ e, mark: markOf(e) })).filter(({ mark }) => !(mark?.off && mark.state === 'sending' && !mark.back))
+    .map(({ e, mark }) => ({ ...chip(e, mark), mark }));
+  // A chip's name with its mark's words, a button while a tap on it tries now, else with attrs.
+  const chipName = (name, mark, attrs = '') => `<span${triesNow(mark) ? '' : attrs}${mark ? attrsHtml({ ...(triesNow(mark) || !attrs ? markRole(mark) : {}), ...markAttrs(mark) }) : ''}>${esc(name)}</span>`;
   // A linked task's chip, opening it with its lane ring; another board's task or a PR links out and wraps.
   const linkChip = (l, words = {}) => ({ value: l.key, cls: l.url !== undefined ? 'outside' : '', html: taskLink(l.key, l.ref, l.lane, { cls: 'card-link', url: l.url }), ...words });
   // Parent's and Children's row: those links are set elsewhere, so a chip only opens its task.
@@ -41,7 +49,7 @@
   }
   // The open card's Tags row: each tag whole, its name opening the tag's banner (app-search.js showTag), then + Add tag.
   const tagRow = (it, search) => searchAddChip({ row: 'tags', key: it.key, add: 'Add tag', label: `Tag ${it.ref}`, search, held: it.held,
-    chips: (it.tags || []).map((t) => ({ value: t, html: `<span role="button" tabindex="0" data-tag-filter="${esc(t)}">${esc(t)}</span>`, name: `the tag ${t}` })) });
+    chips: markedChips(it.tagsDrawn ?? it.tags ?? [], (t) => tagMark(it, t), (t, mark) => ({ value: t, html: chipName(t, mark, ` role="button" tabindex="0" data-tag-filter="${esc(t)}"`), name: `the tag ${t}` })) });
   // The board's tags for the Tags row's search, each with the count of work cards carrying it, most used first, then by name.
   // Names differing only in case are one tag, spelled as first met.
   // archived is the board's archived tag names (board.archivedTags): each is flagged archived, and one no card carries is
@@ -175,5 +183,5 @@
     const hits = taskHits(open, words, links, left, () => 'Tasks');
     return { hits, note: hits.length ? '' : 'No task matches.' };
   }
-  Object.assign(globalThis.BoardUI, { chipHtml, ringOffset, linkRow, searchAddChip, addHits, boardTags, tagHits, tagRow, relatedRow, linkHits, UNTIL, blockedRow, blockHits, blocksRow, blocksHits });
+  Object.assign(globalThis.BoardUI, { chipHtml, markedChips, chipName, ringOffset, linkRow, searchAddChip, addHits, boardTags, tagHits, tagRow, relatedRow, linkHits, UNTIL, blockedRow, blockHits, blocksRow, blocksHits });
 })();

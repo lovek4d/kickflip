@@ -147,7 +147,7 @@ test('the settle pass writes each In Progress and In Review phase change quietly
 
 // The page's card markup (ui-cards.js), run as the page runs it.
 const context = vm.createContext({ location: { hostname: 'mac.ts.net', host: 'mac.ts.net:443' }, navigator: { onLine: true }, setTimeout, clearTimeout });
-for (const file of ['ui-icon-text.js', 'ui-requests.js', 'ui.js','ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-try.js', 'ui-card-actions.js', 'ui-cards.js', 'ui-snapshot.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), context);
+for (const file of ['ui-icon-text.js', 'ui-requests.js', 'ui.js','ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-try.js', 'ui-order.js', 'ui-card-actions.js', 'ui-cards.js', 'ui-snapshot.js', 'app-sends.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), context);
 const ui = context.BoardUI;
 const card = (it) => {
   const full = { key: 'w/A1', id: 'A1', kind: 'work', ref: '#1', title: 'One', laneSince: '2020-01-01T10:00:00.000Z', deps: [], blockedBy: [], reviewers: [], review: {}, pr: null, builder: null, next: null, ...it };
@@ -217,9 +217,9 @@ test('a card outside In Progress draws no word for a build step phase, and every
   for (const lane of ['todo', 'review', 'done']) for (const phase of PHASES[lane]) assert.equal(phaseWord(card({ lane, phase })).length, ['reviewers', 'merge'].includes(phase) ? 0 : 1, `${lane} ${phase}`);
 });
 
-// docs/adr/2026-11-17-1335-a-sending-card-button-spins-and-the-lane-waits-for-the-board.md
-test('a Done tap in the outbox leaves the card in its lane with its phase, sending its Done, until the board moves it', () => {
+// [A tap moves its task at once and pulses until it's saved](../docs/adr/2026-12-26-1130-a-tap-moves-its-task-at-once-and-pulses-until-its-saved.md)
+test('a Done tap in the outbox draws the card in Done, closed, sending its Done', () => {
   const items = [{ key: 'w/A1', lane: 'progress', phase: 'checking' }, { key: 'w/B1', lane: 'todo', phase: 'ready' }];
   const drawn = ui.tapped(items, [{ kind: 'card-done', key: 'w/A1' }, { kind: 'card-done', key: 'w/B1' }]);
-  assert.deepEqual(drawn.map((i) => [i.lane, i.phase, [...i.sending]]), [['progress', 'checking', ['finish']], ['todo', 'ready', ['finish']]]);
+  assert.deepEqual(drawn.map((i) => [i.lane, i.phase, [...i.sending]]), [['done', 'closed', ['finish']], ['done', 'closed', ['finish']]]);
 });

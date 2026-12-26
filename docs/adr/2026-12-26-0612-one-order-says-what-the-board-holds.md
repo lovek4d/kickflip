@@ -2,6 +2,8 @@
 
 lovek4d/kickflip#2104. Amends [no room is added under the lanes](2026-12-24-1714-no-room-is-added-under-the-lanes.md), [the topmost card on screen stays put through any reorder or resize](2026-11-16-0916-the-topmost-card-on-screen-stays-put-through-any-reorder-or-resize.md) and [the page follows a card the owner just acted on](2026-12-09-1340-the-page-follows-a-card-the-owner-just-acted-on.md).
 
+Amended by [A tap moves its task at once and pulses until it's saved](2026-12-26-1130-a-tap-moves-its-task-at-once-and-pulses-until-its-saved.md): a task the owner just acted on is no longer pinned, and the order passes over the tasks a tap moves.
+
 ## Context
 
 The owner: "Clearing a search should keep the topmost card on screen in the same position as well", and: "It should also follow other existing rules, like if hovering a task that stays on screen, if one was just opened and hasn't scrolled yet, if the modal was opened from it and interaction hasn't returned to the main pane yet. These should already exist, let's make a dry seam for it".

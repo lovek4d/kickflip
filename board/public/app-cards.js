@@ -3,7 +3,7 @@
 // app-core.js, app-threads.js and app-chip-undo.js.
 BoardView.part((B) => {
   const { $, store, state, markSeen, seen, toast, links } = B;
-  const { esc, ago, unreadCount, workLines, BUILD_PHASES, phaseStrip, phaseMotion, heldUntilWords, holdPicker, linkText, refWords, mergeButton, buildButton, outputLines, timedLines, prName, BUTTON, LINK_ARROW, takesReviewers, reviewerRow, reviewerHits, linkRow, blocksRow, blocksHits, SENDING, doneTone, untilUnblocks } = BoardUI;
+  const { esc, ago, unreadCount, workLines, BUILD_PHASES, phaseStrip, phaseMotion, heldUntilWords, holdPicker, linkText, refWords, mergeButton, buildButton, outputLines, timedLines, prName, BUTTON, LINK_ARROW, takesReviewers, reviewerRow, reviewerHits, linkRow, blocksRow, blocksHits, SENDING, doneTone, tapBusy, laneIcon } = BoardUI;
 
   const mainSheet = $('#mainLogSheet');
   const mainRetry = $('#mainLogRetry');
@@ -207,7 +207,8 @@ BoardView.part((B) => {
     closeHold();
     if (fromBox) B.tapFromBox(key, tap, options); else B.enqueue(key, tap);
   }
-  const hold = (choice) => sendHold({ kind: 'card-hold', fields: { hold: true, for: choice } });
+  // until: when it ends, as this device's clock has it.
+  const hold = (choice, until) => sendHold({ kind: 'card-hold', fields: { hold: true, for: choice }, until: until.toISOString() });
   B.on(holdWords, 'input', () => setHoldWords(holdWords.value));
   // The thread box's text became the field's words, so the box empties and the thread says it once, in the block's line.
   B.on($('#holdForm'), 'submit', (ev) => {
@@ -218,7 +219,11 @@ BoardView.part((B) => {
   B.on(holdSheet, 'click', (ev) => {
     if (BoardUI.onBackdrop(ev, holdSheet)) { closeHold(); return; }
     const chip = ev.target.closest('[data-hold-for]');
-    if (chip) { if (chip.value === 'forever') askHoldWords(); else hold(chip.value); return; }
+    if (chip) {
+      const { ms } = state.board.holdChoices.find((c) => c.value === chip.value);
+      if (ms === null) askHoldWords(); else hold(chip.value, new Date(Date.now() + ms));
+      return;
+    }
     const input = ev.target.closest('[data-hold-at]');
     if (!input) return;
     holdPicking = input;
@@ -240,7 +245,7 @@ BoardView.part((B) => {
     if (Number.isNaN(at.getTime())) return;
     holdPicking = null;
     input.defaultValue = input.value;
-    hold(at.toISOString());
+    hold(at.toISOString(), at);
   }
   B.on(holdSheet, 'change', (ev) => { if (ev.target.matches?.('[data-hold-at]') && document.activeElement !== ev.target) holdCustom(ev.target); });
   B.on(holdSheet, 'focusout', (ev) => { if (ev.target.matches?.('[data-hold-at]')) holdCustom(ev.target); });
@@ -343,11 +348,11 @@ BoardView.part((B) => {
 
   function actions(it) {
     const key = esc(it.key);
-    // A button whose tap is sending is disabled (ui.js SENDING) until the board answers (ui-snapshot.js tapped).
-    const ask = (act, label, cls = '') => `<button${cls ? ` class="${cls}"` : ''} data-confirm="${act}" data-key="${key}"${it.sending?.includes(act) ? SENDING : ''}>${label}</button>`;
+    // A button is disabled (ui.js SENDING) while its tap, or one that moves the task, is on its way.
+    const ask = (act, label, cls = '') => `<button${cls ? ` class="${cls}"` : ''} data-confirm="${act}" data-key="${key}"${tapBusy(it, act) ? SENDING : ''}>${label}</button>`;
     // Block stays beside a condition's Unblock, since the sheet changes the condition too.
     const hold = it.kind !== 'work' || !it.holdable ? ''
-      : it.ownerBlock ? ask('resume', 'Unblock', 'unblock') : ask('hold', 'Block') + (untilUnblocks(it) ? ask('resume', 'Unblock') : '');
+      : it.ownerBlock ? ask('resume', 'Unblock', 'unblock') : ask('hold', 'Block') + (it.condition ? ask('resume', 'Unblock') : '');
     // The ticket actions row: a work card's Done, right of Block, in every lane but Done. An In Review card's Done is
     // also among its thread actions (app-threads.js; docs/adr/2026-11-16-2359-done-is-a-ticket-action-in-every-lane.md).
     const close = it.kind === 'work' && it.finishable ? ask('finish', 'Done', doneTone(it) ? 'resolves' : '') : '';
@@ -374,7 +379,7 @@ BoardView.part((B) => {
     const unread = unseen(it.othersAt) + Math.min(1, unseen(it.questions?.askedAt));
     return `<details class="item${B.linkedTo()?.key === it.key ? ' linked-root' : ''}" data-key="${esc(it.key)}" ${state.openItems.has(it.key) ? 'open' : ''}>
           <summary class="work">
-            <span class="status ${it.lane}"></span>
+            ${laneIcon(it)}
             <div class="title-wrap">${workLines(it, { unread, words: B.searchWords(), links: links(it.key) })}</div>
           </summary>
           ${state.openItems.has(it.key) ? detail(it) : ''}
@@ -446,7 +451,7 @@ BoardView.part((B) => {
   // not the toggle.
   B.on(B.root, 'click', (ev) => {
     const card = ev.target.closest?.('details.item > summary')?.parentNode;
-    if (!card || ev.target.closest('button[data-card-menu], button[data-card-bell], button[data-card-bump], button[data-confirm], button[data-build-unread]')) return;
+    if (!card || ev.target.closest('button[data-card-menu], button[data-card-bell], button[data-card-bump], button[data-confirm], button[data-build-unread], [data-try], [data-unsend]')) return;
     if (card.open) { B.leaveCardNotes(card.dataset.key); return; }
     B.saveFragment({ selectedCard: card.dataset.key });
     B.followCardNotes(card.dataset.key);
@@ -458,7 +463,7 @@ BoardView.part((B) => {
     const key = el.dataset.key;
     if (el.open) {
       state.openItems.add(key);
-      const it = state.board.items.find((i) => i.key === key) || state.archived.cards.find((i) => i.key === key) || state.archived.linked.find((i) => i.key === key) || state.found.cards.find((i) => i.key === key);
+      const it = menuCard(key);
       markSeen(it);
       if (it && !el.querySelector('.detail')) { el.insertAdjacentHTML('beforeend', detail(it)); }
       // docs/adr/2026-11-14-1340-threads-ride-the-boards-sync.md: the board's sync keeps every card's thread, so a card
@@ -485,8 +490,7 @@ BoardView.part((B) => {
   // closes it once the card's "…" is gone.
   let menuKey = null;
   const moreOf = (key) => $(`details.item[data-key="${CSS.escape(key)}"] button[data-card-menu]`);
-  const menuCard = (key) => BoardUI.tapped(state.board.items, store.get('outbox', [])).find((i) => i.key === key)
-    || state.archived.cards.find((i) => i.key === key) || state.archived.linked.find((i) => i.key === key) || state.found.cards.find((i) => i.key === key);
+  const menuCard = (key) => cardOf(key) || state.archived.cards.find((i) => i.key === key) || state.archived.linked.find((i) => i.key === key) || state.found.cards.find((i) => i.key === key);
   function drawCardMenu(button) {
     const menu = $('#cardMenu');
     menu.dataset.key = menuKey;
@@ -546,14 +550,14 @@ BoardView.part((B) => {
       hits: (it, typed) => BoardUI.tagHits(it, BoardUI.boardTags(drawnItems(), state.board.archivedTags), typed),
       pick(key, tag) {
         if (B.tagArchived(tag)) B.showTag(tag, key);
-        else B.enqueue(key, { kind: 'card-tag', fields: { tag, on: true } });
+        else B.flip(key, { kind: 'card-tag', fields: { tag, on: true } });
       },
       has: (it, tag) => Boolean(it.tags?.includes(tag)),
       removal: (key, tag) => ({ to: key, kind: 'card-tag', fields: { tag, on: false } }),
     },
     reviewers: {
       hits: (it, typed) => reviewerHits(it, state.board.reviewers, typed),
-      pick: (key, id) => B.enqueue(key, { kind: 'card-reviewer', fields: { reviewer: id, name: state.board.reviewers.find((r) => r.id === id).name, on: true } }),
+      pick: (key, id) => B.flip(key, { kind: 'card-reviewer', fields: { reviewer: id, name: state.board.reviewers.find((r) => r.id === id).name, on: true } }),
       has: (it, id) => Boolean(it.extraReviewers?.some((r) => r.id === id)),
       removal: (key, id) => ({ to: key, kind: 'card-reviewer', fields: { reviewer: id, name: menuCard(key).extraReviewers.find((r) => r.id === id).name, on: false } }),
     },
@@ -574,7 +578,7 @@ BoardView.part((B) => {
     // "key blocks other" is other's blocker key, so a pick or × here is other's card-block.
     blocks: {
       hits: (it, typed) => blocksHits(it, drawnItems(), typed, links(it.key)),
-      pick: (key, other) => B.enqueue(other, { kind: 'card-block', fields: { dep: key, on: true }, pin: key }),
+      pick: (key, other) => B.enqueue(other, { kind: 'card-block', fields: { dep: key, on: true } }),
       has: (it, other) => linkedTo(it.blocks, other),
       removal: (key, other) => ({ to: other, kind: 'card-block', fields: { dep: key, on: false } }),
     },
@@ -639,7 +643,10 @@ BoardView.part((B) => {
     if (red) B.undoChip(red);
     else if (remove) {
       const { addRow, key, chipRemove } = remove.dataset;
-      B.removeChip(addRow, key, chipRemove, ADD_ROWS[addRow].removal(key, chipRemove));
+      const { to, ...tap } = ADD_ROWS[addRow].removal(key, chipRemove);
+      // One still being added comes off at once, with no undo.
+      if (remove.parentElement.matches('.trying')) B.flip(to, tap);
+      else B.removeChip(addRow, key, chipRemove, { to, ...tap });
     }
     if (add) { openSearch(add.dataset.addOpen, add.dataset.key); return; }
     // The "…" menu's Add reviewer opens the card on its Reviewers row's search.
@@ -678,26 +685,24 @@ BoardView.part((B) => {
 
   // A card's Bump bumps it, and its Unbump or its chevron unbumps it, with no confirm
   // (docs/adr/2026-11-03-0301-build-on-a-blocked-card-queues-it.md). It goes through the card's outbox, so its line shows
-  // in the card's thread, sending…, until the board has it, and the card moves as its answer lands
+  // in the card's thread, and the card moves at the tap
   // (docs/adr/2026-11-16-1600-owner-taps-wait-for-the-host-in-the-outbox.md,
-  // docs/adr/2026-11-18-2100-a-card-tap-logs-a-sending-line-and-its-button-just-disables.md).
+  // [A tap moves its task at once and pulses until it's saved](../../docs/adr/2026-12-26-1130-a-tap-moves-its-task-at-once-and-pulses-until-its-saved.md)).
   B.on(B.root, 'click', (ev) => {
     const b = ev.target.closest('button[data-card-bump]');
     if (!b) return;
     ev.preventDefault();
-    const key = b.dataset.cardBump;
-    B.enqueue(key, { kind: b.hasAttribute('data-bumped') ? 'card-unbump' : 'card-bump' });
+    B.flip(b.dataset.cardBump, { kind: b.hasAttribute('data-bumped') ? 'card-unbump' : 'card-bump' });
   });
 
   // [A bell pushes every change on its task](docs/adr/2026-12-20-2050-a-bell-pushes-every-change-on-its-task-and-little-else-pushes.md)
   // A card's Notify me sets its bell, and its lit bell or Stop notifying me takes bell and reminder off (data-on), with no
-  // confirm, through the card's outbox as Bump does. The header's bell pulses until the board answers: one put on draws
-  // at once, one taken off stays.
+  // confirm, through the card's outbox as Bump does.
   B.on(B.root, 'click', (ev) => {
     const b = ev.target.closest('button[data-card-bell]');
     if (!b) return;
     ev.preventDefault();
-    B.enqueue(b.dataset.cardBell, { kind: 'card-bell', fields: { on: !b.hasAttribute('data-on') } });
+    B.flip(b.dataset.cardBell, { kind: 'card-bell', fields: { on: !b.hasAttribute('data-on') } });
   });
 
   B.on(B.root, 'click', (ev) => {
@@ -707,19 +712,17 @@ BoardView.part((B) => {
     confirmTap(b);
   });
   // A data-confirm button's tap, the action row's or the thread box's (on ⌥↵ too): Block's sheet, or its confirm, then
-  // its event through the card's outbox, its line in the thread at once and its button busy until the board answers
+  // its event through the card's outbox, its line in the thread and its card as the tap leaves it at once
   // (docs/adr/2026-11-14-0530-every-reply-box-tap-shows-its-line-at-once-and-retries-in-place.md,
   // docs/adr/2026-11-16-1600-owner-taps-wait-for-the-host-in-the-outbox.md).
   async function confirmTap(b) {
     const { key, confirm: act } = b.dataset;
-    const it = state.board.items.find((i) => i.key === key);
+    const it = cardOf(key);
     // docs/adr/2026-12-17-2330-every-button-under-a-thread-box-sends-its-text.md: a button in the thread box sends the
     // box's text with its tap, once the confirm or the Block sheet's pick is through; a No leaves the text in the box.
     const fromBox = Boolean(b.closest('form[data-reply]'));
     if (it && act === 'hold') { openHold(it, fromBox); return; }
     if (!it || (!['cancel', 'ready'].includes(act) && !(await B.confirm(refWords(CONFIRM[act](it, it.ref), links(key)))))) return;
-    // The card stays where it is, open or closed, its button busy, until the board moves it
-    // (docs/adr/2026-11-17-1335-a-sending-card-button-spins-and-the-lane-waits-for-the-board.md).
     // Merge: docs/adr/2026-10-29-1752-auto-merge-is-a-board-setting-off-by-default.md.
     // An Unblock takes off the owner's block, else clears the condition, as its chip's × does.
     const unblock = it.ownerBlock ? { kind: 'card-hold', fields: { hold: false } } : { kind: 'card-block', fields: { until: '', on: false } };
@@ -727,7 +730,7 @@ BoardView.part((B) => {
     if (fromBox) B.tapFromBox(key, tap); else B.enqueue(key, tap);
   }
 
-  function cardOf(key) { return state.board.items.find((i) => i.key === key); }
+  function cardOf(key) { return drawnItems().find((i) => i.key === key); }
 
   Object.assign(B, { captureStrips, moveStrips, detail, card, confirmTap, keepCardMenu, paintMain });
 });

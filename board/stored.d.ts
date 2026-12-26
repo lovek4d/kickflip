@@ -255,8 +255,9 @@ export interface Item {
   ready_first?: string;
   round_at?: string;
   closed_at?: string;
-  /** what closed it, one of CLOSES, and when, until it leaves Done (close-cause.mjs) */
-  closed?: { by: string; at: string };
+  /** what closed it, one of CLOSES, and when, until it leaves Done (close-cause.mjs). was: each field the owner's Done
+   *  changed, as it found it, null for one the task lacked, which taking that Done back restores (undo-done.mjs) */
+  closed?: { by: string; at: string; was?: Record<string, unknown> };
   landed_sha?: string;
   nothing_landed_at?: string;
   land?: Land;

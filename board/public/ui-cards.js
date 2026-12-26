@@ -1,39 +1,9 @@
 // Work card renderers: the lines and chips of a card in a lane, on the board page. Needs ui.js, ui-enums.js,
 // ui-progress-bar.js, ui-try.js and ui-card-actions.js.
 (function () {
-  const { esc, escText, ago, lasted, clock, cardTime, etaLine, counted, countedText, linkText, refText, refWords, searchText, PAUSED, badge, cardActions, withdrawButton, BUTTON, ACTION_KIND, ASKING, needsAction, BUILDER_KIND, PR_STATE, PHASES, briefsBuilder, LINK_ARROW, progressBar, iconText } = globalThis.BoardUI;
+  const { esc, escText, ago, lasted, clock, cardTime, etaLine, counted, countedText, linkText, refText, refWords, searchText, PAUSED, badge, cardActions, prChips, tagChips, reviewChips, tapBusy, dismissSend, withdrawButton, BUTTON, ACTION_KIND, ASKING, needsAction, BUILDER_KIND, PR_STATE, PHASES, briefsBuilder, LINK_ARROW, progressBar, iconText } = globalThis.BoardUI;
   const EXTERNAL = { target: '_blank', rel: 'noopener' };
-  // The PR badge is the one place a PR's state and CI show: its mark and tone, with the state and the CI in its title
-  // (docs/adr/2026-11-14-1600-a-prs-one-badge-shows-draft-ready-by-ci-or-merged.md): draft grey ●, ready by CI orange ●,
-  // red ✗ or green ✓, merged purple ✓, closed grey ✗. A card with several PRs shows a badge for each, in its order
-  // (docs/adr/2026-11-03-1904-a-card-holds-several-prs-across-repos.md).
-  const READY_BY_CI = { pass: { tone: 'ready', mark: ' ✓' }, none: { tone: 'ready', mark: ' ✓' }, fail: { tone: 'danger', mark: ' ✗' }, pending: { tone: 'notice', mark: ' ●' } };
-  const PR_LOOK = {
-    [PR_STATE.draft]: { tone: 'quiet', mark: ' ●', label: 'Draft' },
-    [PR_STATE.merged]: { tone: 'merged', mark: ' ✓', label: 'Merged' },
-    [PR_STATE.closed]: { tone: 'quiet', mark: ' ✗', label: 'Closed' },
-  };
-  // docs/adr/2026-11-06-1547-a-cards-pr-badges-stay-once-added.md: a PR no longer open keeps its reviewer chips at their
-  // last state, gray.
-  const keeps = (pr) => pr?.status === PR_STATE.merged || pr?.status === PR_STATE.closed;
   const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
-  const ciWords = (c) => !c ? '' : { pass: 'CI passed', none: 'no CI checks', fail: `CI failing: ${plural(c.fail, 'check')}`, pending: `CI waiting: ${c.pending} of ${plural(c.total, 'check')}` }[c.state] || '';
-  const prChips = (it) => (it.prs || []).map(prChip).join('');
-  // A PR's short name, its repo's name and number: kickflip#6.
-  const prName = (pr) => `${(pr.url.match(/github\.com\/[^/]+\/([^/]+)\//) || [])[1] || ''}#${pr.number}`;
-  function prChip(pr) {
-    const open = pr.status === PR_STATE.open;
-    const look = open ? { ...(READY_BY_CI[pr.checks?.state] || READY_BY_CI.pending), label: 'Ready' } : PR_LOOK[pr.status] || { tone: 'quiet', mark: '', label: '' };
-    const ci = ciWords(pr.checks) || (open ? 'CI not read yet' : '');
-    // docs/adr/2026-11-09-1626-gh-refuses-while-githubs-hourly-limit-holds.md: while GitHub's limit holds the hub's check
-    // (pr.limited, its reset), the badge dims and its title says when it resets.
-    const note = pr.limited ? `GitHub rate limited, resets at ${clock(new Date(pr.limited))}` : '';
-    const title = [look.label, ci, note].filter(Boolean).join(' · ');
-    const dim = pr.limited ? { 'data-limited': '' } : {};
-    const name = prName(pr);
-    const label = look.label ? { title, attrs: { ...EXTERNAL, 'aria-label': `${name}: ${title}`, ...dim } } : { title: note || undefined, attrs: { ...EXTERNAL, ...dim } };
-    return badge(look.tone, `${esc(name)}${look.mark}`, { href: pr.url, ...label });
-  }
   // docs/adr/2026-11-28-2157-each-pr-comment-waits-until-answered-or-skipped.md: beside the PR badges,
   // orange as Claude's work; the waits sheet lists each.
   const commentsChip = (it) => (it.queuedComments ? badge('notice', plural(it.queuedComments, 'comment'), { title: `${plural(it.queuedComments, 'PR comment')} waiting for a reply` }) : '');
@@ -103,41 +73,6 @@
   // docs/adr/2026-11-17-0300-a-task-with-no-ticket-shows-its-t-n-on-the-badge.md: a card with no ticket is a task, its
   // T-<n> on the quiet badge.
   const taskChip = (it) => badge('quiet', esc(it.ref), { title: `${it.ref} · a task, no ticket` });
-  // docs/adr/2026-12-15-1720-a-list-on-the-board-shows-every-entry.md: all of a card's tags as chips right of its
-  // ticket badge. An archived tag (it.archivedTags, the card's tags the board archived) is drawn grey.
-  function tagChips(it) {
-    const tagChip = (name) => `<span class="tag-chip${(it.archivedTags || []).includes(name) ? ' archived' : ''}" role="button" tabindex="0" data-tag-filter="${esc(name)}" title="${esc(name)}">${esc(name)}</span>`;
-    return (it.tags || []).map(tagChip).join('');
-  }
-  // docs/adr/2026-11-12-1400-a-chip-per-pr-reviewer-and-git-approved-waits-for-githubs-decision.md: gray ● pending,
-  // orange ● commented, red ✗ changes, green ✓ approved.
-  const REVIEW = {
-    approved: { tone: 'ready', mark: '✓', label: 'approved' },
-    changes: { tone: 'danger', mark: '✗', label: 'asked for changes' },
-    commented: { tone: 'notice', mark: '●', label: 'commented' },
-    sent: { tone: 'quiet', mark: '●', label: 'sent, not reviewed yet' },
-    unsent: { tone: 'quiet', mark: '●', label: 'not sent yet' },
-  };
-  const reviewAge = (rv) => {
-    const days = rv?.since ? Math.floor((Date.now() - new Date(rv.since).getTime()) / 86400000) : 0;
-    return days >= 1 ? ` ${days}d` : '';
-  };
-  // A chip per person on the PR: the card's reviewers, then each other GitHub login that reviewed it, Codex's bot among them.
-  function reviewChips(it) {
-    const live = it.pr?.state === 'OPEN';
-    if (!live && !keeps(it.pr)) return '';
-    const mine = (it.reviewers || []).map((r) => {
-      const rv = globalThis.BoardUI.record(it.review, r);
-      const s = REVIEW[rv?.state || 'unsent'];
-      const age = live ? reviewAge(rv).trim() : '';
-      return badge(live ? s.tone : 'quiet', `${esc(rv?.github || r)}${age ? ` (${age})` : ''} ${s.mark}`, { title: `${r}${rv?.github ? ` (${rv.github})` : ''}: ${s.label}` });
-    });
-    const others = (it.otherReviews || []).map(({ github, state }) => {
-      const s = REVIEW[state];
-      return badge(live ? s.tone : 'quiet', `${esc(github)} ${s.mark}`, { title: `${github} (not a board reviewer): ${s.label}` });
-    });
-    return [...mine, ...others].join('');
-  }
   const openQuestionsWords = (n) => `${n} open question${n === 1 ? '' : 's'}`;
   // docs/adr/2026-10-29-1639-the-lane-follows-who-acts-next.md
   // The card's action as the time line's link to what the owner acts on, which the Next line names: blue "N open questions"
@@ -183,9 +118,9 @@
       return button(` aria-disabled="true" title="${wait}" data-tip="${wait}"`, draft ? 'Ready' : 'Merge');
     }
     const tap = (act, busy) => ` data-confirm="${act}" data-key="${esc(it.key)}"${busy ? BoardUI.SENDING : ''}`;
-    if (draft) return button(tap('ready', it.readying || it.sending?.includes('ready')), 'Ready');
+    if (draft) return button(tap('ready', it.readying || tapBusy(it, 'ready')), 'Ready');
     const why = it.mergeAnyway ? ` title="${esc(`Not merged: ${refWords(it.mergeAnyway, links)}`)}"` : '';
-    return button(`${tap('merge', it.merging)}${why}`, `Merge${it.mergeAnyway ? ' anyway' : ''}`);
+    return button(`${tap('merge', it.merging || tapBusy(it, 'merge'))}${why}`, `Merge${it.mergeAnyway ? ' anyway' : ''}`);
   }
   // A builder reads "starting" until its first status line, from the Start tap or the session's dispatch on, and
   // ends with how long ago that line was set. One whose process is gone leads with stopped; one whose live process
@@ -283,8 +218,9 @@
   // (formatted on this device), in grey, ahead of what else blocks the card (blockedWords).
   function ownerBlockWords(e) {
     const d = e.until && new Date(e.until);
+    // e.then, what happens then, comes with the board's own entry, not one the page draws at the tap.
     const title = !d ? 'Blocked until you unblock it.'
-      : `Blocked until ${d.toLocaleDateString([], { weekday: 'short', month: 'numeric', day: 'numeric' })}, ${clock(d)}. ${e.then}`;
+      : [`Blocked until ${d.toLocaleDateString([], { weekday: 'short', month: 'numeric', day: 'numeric' })}, ${clock(d)}.`, e.then].filter(Boolean).join(' ');
     return `<span class="card-owner-block" title="${esc(title)}">${esc(d ? `blocked until ${heldUntilWords(e.until)}` : 'blocked')}</span>`;
   }
   // docs/adr/2026-11-11-1200-every-lane-has-phases.md
@@ -525,12 +461,14 @@
     const ownerCheck = it.action?.check;
     const check = !ownerCheck ? '' : ownerCheck.broken ? `<div class="line3 sub refused">${linkText(`Check can't run: ${ownerCheck.broken}`, links)}</div>`
       : `<div class="line3 sub check">${linkText(`Checks: ${ownerCheck.words}`, links)}</div>`;
+    // Why the board refused a tap (ui-snapshot.js tapped), beside any status line, until its X.
+    const refusals = (it.refusals || []).map((r) => `<div class="line3 sub refused" data-send="${esc(r.sendId)}">${linkText(r.words, links)}${dismissSend(r.sendId, 'Dismiss')}</div>`).join('');
     const tags = tagChips(it);
     return `${cardActions(it, links)}<div class="line1 title">${ids ? `${ids} ` : ''}${tags ? `${tags} ` : ''}${markHtml(refText(it.title, links), words)}</div>
-      ${status}${releaseLine(it.release, links)}${besides}${check}${eta}
+      ${status}${releaseLine(it.release, links)}${besides}${check}${eta}${refusals}
       ${chips ? `<div class="line2 meta">${chips}</div>` : ''}
       ${timeLine(it, unread, progressBar(phaseStrip(it)), links, Boolean(orchestrator) && status.endsWith(orchestrator))}`;
   }
 
-  Object.assign(globalThis.BoardUI, { matchesWords, shownWait, markHtml, prChips, commitChip, prName, ticketChip, REVIEW, reviewAge, reviewChips, actionWords, mergeButton, builderLine, BUILD_PHASES, phaseStrip, phaseMotion, unreadCount, heldUntilWords, holdPicker, workLines, RISK_TONES, newEntries, noOpenTasks, newStrip, askLine, searchWords, cardMatches, FILTER_BOXES, filterHides, filterOnly, filterCounts, filterShowsOnly, filterWords, marked, tagChips });
+  Object.assign(globalThis.BoardUI, { matchesWords, shownWait, markHtml, commitChip, ticketChip, actionWords, mergeButton, builderLine, BUILD_PHASES, phaseStrip, phaseMotion, unreadCount, heldUntilWords, holdPicker, workLines, RISK_TONES, newEntries, noOpenTasks, newStrip, askLine, searchWords, cardMatches, FILTER_BOXES, filterHides, filterOnly, filterCounts, filterShowsOnly, filterWords, marked });
 })();

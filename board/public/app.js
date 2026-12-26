@@ -279,6 +279,9 @@ window.BoardView = (function () {
 
     // The spinUntil taps waiting for their change to show.
     const showing = new Set();
+    // The cards as last drawn, by key, and what gives one its place among them (ui-order.js).
+    let placed = new Map();
+    const place = (i) => `${i.lane} ${Boolean(i.bumpedAt)} ${i.sortAt}`;
     // Renders open threads from state.threadCache, which the board's sync fills (app-threads.js takeThreads, threadsFill).
     function render(load = null) {
       const d = state.board;
@@ -303,6 +306,12 @@ window.BoardView = (function () {
       // Closed once, so a Done card the owner opens before the load lands stays open.
       for (const key of moved) { state.openItems.delete(key); broughtBack.delete(key); }
       state.laneOf = new Map(items.map((i) => [i.key, i.lane]));
+      // The cards the owner's own taps move, as one is made, saved or refused.
+      const byTap = new Set(items.filter((i) => {
+        const was = placed.get(i.key);
+        return was && (was.trying || i.trying) && place(was) !== place(i);
+      }).map((i) => i.key));
+      placed = new Map(items.map((i) => [i.key, i]));
       steady(() => {
         B.renderHeader(d);
         B.renderBuild();
@@ -331,15 +340,14 @@ window.BoardView = (function () {
         B.refreshNotes();
         B.refreshQuestions();
         B.refreshPrototypes();
-      });
+      }, byTap);
       lift();
       B.flashChanged();
       B.signCards(load);
       checkShown();
     }
 
-    // A Done, Merge or bump entering or leaving the outbox redraws the lanes at once, the card as the tap has it or,
-    // refused, back as it was.
+    // A tap entering or leaving the outbox, its first failed try or its refusal redraws the lanes at once.
     // A card whose questions all have a sent answer set in the answer outbox draws answered the same way.
     // Each says where the owner's messages and answers on it are (outgoing).
     const drawn = (d) => {
@@ -348,7 +356,7 @@ window.BoardView = (function () {
       const sets = store.get(ANSWER_OUTBOX, []);
       return outgoing(answered(tapped(d.items, outbox), sets, d.owner), { outbox, sets, threads: state.threadCache });
     };
-    const tapSign = (items, board) => JSON.stringify(items.filter((i, n) => i !== board[n]).map((i) => [i.key, i.sending, i.outgoing, i.action?.kind, i.questions?.open]));
+    const tapSign = (items, board) => { const same = new Set(board); return JSON.stringify(items.filter((i) => !same.has(i))); };
     const doneTaps = () => tapSign(drawn(state.board), state.board.items);
     let drawnDone = '';
     B.atUnmount(BoardUI.onOutbox(() => {

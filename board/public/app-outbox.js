@@ -8,8 +8,9 @@ globalThis.BoardView.part((B) => {
   // docs/adr/2026-11-14-0530-every-reply-box-tap-shows-its-line-at-once-and-retries-in-place.md
   // The outbox: the taps of a card's reply box that the board hasn't recorded yet, in send order, kept in this browser
   // under the board's own keys, so a reload keeps them. Each is {sendId, key, kind?, text, files, intent?, fields?, ts,
-  // heldUntil?, atOnce?}, with what its tries leave on it (app-sends.js): kind is its event (item-message when absent),
-  // fields the rest of its event's data (a Block's hold and for). The board records a sendId once (server.mjs), so a
+  // heldUntil?, atOnce?, until?}, with what its tries leave on it (app-sends.js): kind is its event (item-message when
+  // absent), fields the rest of its event's data (a Block's hold and for), until when a timed Block ends, for the page to
+  // draw. The board records a sendId once (server.mjs), so a
   // resend never doubles a tap.
   // docs/adr/2026-11-16-1600-owner-taps-wait-for-the-host-in-the-outbox.md: every tap the board records goes through it,
   // whatever the link. A tap tied to a card, its bump included, draws in its thread; one
@@ -98,6 +99,6 @@ globalThis.BoardView.part((B) => {
   const clock = BoardUI.retryClock({ later: B.later, online: () => state.link === 'online', shown });
   B.on(document, 'visibilitychange', () => { if (document.hidden) clock.hide(); else clock.look(); });
 
-  B.outbox = { outbox, setOutbox, sendBox, queuedFor, startsAsk, isOnAsk, waits, nextOf, eventOf, bodyOf, heldUrl, takeBack, shown, clock, sendLapsed };
+  B.outbox = { outbox, setOutbox, sendBox, queuedFor, startsAsk, isOnAsk, partOf, waits, nextOf, eventOf, bodyOf, heldUrl, takeBack, shown, clock, sendLapsed };
   Object.assign(B, { sendHeld, dropHeld, holdOn });
 });

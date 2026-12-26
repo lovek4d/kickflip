@@ -78,10 +78,6 @@
 .fold-list { border-top: 1px solid var(--line); background: color-mix(in srgb, var(--chip) 35%, transparent); }
 .ask-actions { float: right; display: flex; gap: 2px; margin: -6px -6px 0 8px; }
 .ask-actions .icon { padding: 6px; color: var(--muted); }
-/* A header icon is disabled only while its tap sends: it pulses in its own colour, or with reduced motion stays fainter
-   (docs/adr/2026-12-24-1157-every-header-icon-pulses-while-its-tap-sends.md). */
-.ask-actions .icon:disabled { opacity: .35; }
-@media (prefers-reduced-motion: no-preference) { .ask-actions .icon:disabled { opacity: 1; animation: pulse 1.4s ease-in-out infinite; } }
 /* A lit bell is info for the owner, blue and filled
    (docs/adr/2026-12-20-2050-a-bell-pushes-every-change-on-its-task-and-little-else-pushes.md); an orchestrator's reminder names its one event beside it. A bumped card's arrow is orange. */
 .ask-actions .icon.card-bell, .ask-actions .icon.card-bump { color: var(--color-info); display: inline-flex; align-items: center; gap: 4px; }
@@ -184,6 +180,39 @@ details.item.linked-root > summary { box-shadow: inset 3px 0 0 var(--accent); ba
 @media (max-width: 699px) { .skill-menu .add-hit { min-height: 44px; } }
 .line2.meta { justify-content: flex-start; margin-top: 4px; }
 .line3 { margin-top: 3px; }
+/* What a tap made or changed on a card (ui-progress-bar.js markClass) keeps its place and shape while the board doesn't
+   have it: it pulses, never under half strength, in its own colour, and in red once a try failed. What comes off is grey,
+   its bell an outline, a chip struck through, and dashed too while that retries. With reduced motion it is still, at half
+   strength while it saves. A header icon with no such mark, as a New row's Start, is disabled only while its tap sends.
+   ([A tap moves its task at once and pulses until it's saved](../../docs/adr/2026-12-26-1130-a-tap-moves-its-task-at-once-and-pulses-until-its-saved.md),
+   docs/adr/2026-12-24-1157-every-header-icon-pulses-while-its-tap-sends.md) */
+.trying, .ask-actions .icon:disabled { opacity: 1; animation: send-pulse 1.4s ease-in-out infinite; }
+.trying { position: relative; }
+.trying.off:is(.chip, .tag-chip, .add-chip), .ask-actions .icon.trying.off { color: var(--muted); }
+.trying.off:is(.chip, .tag-chip), .add-chip.trying.off > span { text-decoration: line-through; }
+.ask-actions .icon.card-bell.off svg { fill: none; }
+.add-chip.off > button { visibility: hidden; }
+.trying.retrying:is(.chip, .tag-chip, .add-chip), .ask-actions .icon.trying.retrying { color: var(--color-danger); }
+.status.trying.retrying { border-color: var(--color-danger); }
+.status.trying.retrying.progress { background: conic-gradient(var(--color-danger) 0 50%, transparent 50% 100%); }
+.status.trying.retrying.review { background: conic-gradient(var(--color-danger) 0 75%, transparent 75% 100%); }
+.status.trying.retrying.done { background: var(--color-danger); }
+.trying.retrying:is(.tag-chip, .grid .add-chip) { border-color: var(--color-danger); }
+.trying.off.retrying:is(.tag-chip, .add-chip) { border-style: dashed; }
+.chip.trying.off.retrying:not(:focus-visible) { outline: 1px dashed; outline-offset: -1px; }
+/* Each reaches 44px each way for a finger, a header icon as far as the one beside it, and grows nothing. */
+[data-try]:is(.status, .chip, .tag-chip, .add-chip > span) { position: relative; cursor: pointer; }
+[data-try]:is(.status, .chip, .tag-chip, .add-chip > span)::after { content: ""; position: absolute; top: 50%; left: 50%; width: max(100%, 44px); height: 44px; transform: translate(-50%, -50%); }
+/* From the card's corner, past which the lane's list clips it: the summary's padding and the icon's own border. */
+.status.trying[data-try] { z-index: 1; }
+.status.trying[data-try]::after { top: -13px; left: -14px; transform: none; }
+.add-chip.trying > button { position: relative; z-index: 1; }
+.ask-actions .icon.trying { z-index: 1; }
+.ask-actions .icon.trying::after { content: ""; position: absolute; inset: -7px -4px; }
+@media (prefers-reduced-motion: reduce) {
+  .trying, .ask-actions .icon:disabled { animation: none; }
+  .trying:not(.retrying), .ask-actions .icon:disabled { opacity: .5; }
+}
 /* The active bar blinks its fill, not its opacity: an opacity animation gives it its own layer, which Safari can snap a
    pixel off its siblings (docs/adr/2026-11-03-1519-a-building-cards-phase-bars-end-its-time-row.md). */
 .card-time .phase-bars { display: inline-flex; gap: 2px; vertical-align: middle; position: relative; top: -1px; }

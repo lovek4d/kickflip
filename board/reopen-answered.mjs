@@ -12,7 +12,9 @@ export async function answersActedOn(site, answers) {
   return ((await readOwner(site, { items: [] })).items || []).some((q) => ids.includes(q.id) && q.prototype_gate);
 }
 
+// Takes off stored question q what resolving it wrote.
+export const reopenFields = (q) => { for (const field of RESOLVED) delete q[field]; };
 export const reopenQuestions = (site, ids) => editOwner(site, (owner) => {
-  for (const q of owner.items || []) if (ids.includes(q.id)) for (const field of RESOLVED) delete q[field];
+  for (const q of owner.items || []) if (ids.includes(q.id)) reopenFields(q);
 });
 export const reopenAnswered = (site, answers) => reopenQuestions(site, idsOf(answers));

@@ -57,6 +57,7 @@ const CARDS = {
   'a builder': { lane: 'progress', builder: { words: SAYS, at: AT, phase: 'building' } },
   'a failed builder': { lane: 'progress', builder: { words: SAYS, at: AT, phase: 'building', failed: true } },
   'a refusal': { refusal: SAYS, refusedAt: AT },
+  'a refused tap': { refusals: [{ sendId: 's1', words: `Not done: ${SAYS}` }] },
   'a stopped land': { landStopped: { words: SAYS, at: AT } },
   'a failed release': { release: { state: 'failed', version: '1.2.0', failure: SAYS, since: AT } },
 };

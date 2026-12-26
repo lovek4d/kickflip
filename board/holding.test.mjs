@@ -217,7 +217,7 @@ for (const width of [390, 1280]) {
     'the task filling the screen': { held: 't40', set: ({ ev }) => ev(`T.tall('t40')`).then(() => ev(`T.place('t40', -30)`)), changes: 't38' },
     'the task just opened': { held: 't44', set: ({ tap }) => tap(of('t44', '> summary')) },
     'what the mouse is over': { held: 't44', set: ({ point }) => point(of('t44', '> summary')), end: escape },
-    'the task just acted on': { held: 't44', set: async ({ tap }) => { await tap(of('t44', 'button[data-card-menu]')); await tap('#cardMenu button[data-card-bump]'); } },
+    'the topmost task, not one just bumped': { held: 't40', set: async ({ tap }) => { await tap(of('t44', 'button[data-card-menu]')); await tap('#cardMenu button[data-card-bump]'); } },
     'the task a sheet was opened from': {
       held: 't44',
       set: async ({ ev, tap }) => { await ev(`T.open('t44')`); await tap(of('t44', 'a[href^="notes.html"]')); },

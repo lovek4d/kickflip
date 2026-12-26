@@ -1,5 +1,7 @@
 # A sending card button spins, and the lane waits for the board
 
+Superseded by [A tap moves its task at once and pulses until it's saved](2026-12-26-1130-a-tap-moves-its-task-at-once-and-pulses-until-its-saved.md).
+
 Card #1006 (T-555). On T-552 a Done tap drew its card in Done at once, while the card's orange Action needed, drawn from
 the board, still read as if nothing had been tapped. The owner (11/17): "The buttons should also disable (always on any
 spinner or status like sending… type wait). Actually how about we always do that (disable + spinner while sending)", and

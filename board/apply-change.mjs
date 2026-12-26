@@ -16,6 +16,7 @@ import { fail, cardTitle, text } from './checks.mjs';
 import { changeDeps, setBlockedUntil } from './blockers.mjs';
 import { causeOf, closedByOwner, storeClose } from './close-cause.mjs';
 import { moveTodo } from './todo-phase.mjs';
+import { changedFrom } from './undo-done.mjs';
 import { cardQuestions, hasOpenQuestion, setNext, closeQuestions, undrawnOn, clip } from './questions.mjs';
 import { builderFiles } from './runs.mjs';
 import { FROM_ASK_PHASE, NOT_STAGED, depCards, depKey, movedPhase, parseKey, placeIn, setBuildChoice, setHold, untilOf } from './cards.mjs';
@@ -78,6 +79,8 @@ export async function applyChange(site, key, item, changes, { read, shown, dir, 
   const { risk, newTicket, done, close, split, merged, landed, start, pulled, nothingLanded, next, clearNext, pr, unpr, pushed, base, mergeReady, ghSince, ask, blockedUntil, blockReason, splitOfParent, built, title, size, model, said, fromAsk, ownerStep, spec, triaged, release, hold, noTicket } = changes;
   const { takesQuestions = false, endsStep = false } = done ? causeOf(close) : {};
   const { file } = parseKey(key);
+  // The task as the owner's Done finds it, which taking that Done back restores (undo-done.mjs).
+  const before = done && close === 'tap' && item.lane !== 'done' ? structuredClone(item) : null;
   // The lane and whether it finished, as drawn, or as stored once that changed.
   const lane = item.lane === read.lane ? shown.lane : item.lane;
   const wasFinished = item.lane === read.lane ? shown.finished : lane === 'done';
@@ -267,6 +270,7 @@ export async function applyChange(site, key, item, changes, { read, shown, dir, 
   // docs/adr/2026-12-02-1430-a-land-closes-its-task-before-it-cleans-up.md: a close's write names the ticket move it
   // still owes, so a process that dies before that move returns leaves it to the hub's poll.
   if (done && target && ticketIn(tickets, item.ticket)) item.ticket_retry = target;
+  if (before) item.closed.was = changedFrom(before, item);
   return { item, records, wasFinished, depsBefore, changed, lifted, resolve, handover, judged, readied, left, moveLine, moveRefs, pulledMoved, target };
 }
 

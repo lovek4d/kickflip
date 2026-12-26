@@ -75,6 +75,20 @@
   // tries at once. icon: ui.js statusMark's.
   const tapMark = ({ sendId, state }, icon) => (state === 'sending' ? `<span class="saving" role="img" aria-label="Sending">${icon}</span>`
     : state === 'retrying' ? tryButton(sendId, 'saving retrying', icon) : icon);
+  // [A tap moves its task at once and pulses until it's saved](../../docs/adr/2026-12-26-1130-a-tap-moves-its-task-at-once-and-pulses-until-its-saved.md)
+  // What a tap made or changed on a card while the board doesn't have it (ui-snapshot.js tapped's trying): markClass is the
+  // classes its element takes, which pulses (cards.css), and markAttrs what a screen reader says of it, after lead, the
+  // element's own words, with the send it is about. A tap on a retrying one tries now, unless the mark flips.
+  const triesNow = (mark) => mark?.state === 'retrying' && !mark.flips;
+  const markClass = ({ state, off }) => `trying${state === 'retrying' ? ' retrying' : ''}${off ? ' off' : ''}`;
+  function markAttrs(mark, lead = '') {
+    const { sendId, state, words, flips } = mark;
+    const said = [lead, `${words}: ${state === 'retrying' ? 'not sent, retrying' : 'sending'}`, flips || (triesNow(mark) && 'Tap to try now')].filter(Boolean).join('. ');
+    return { 'data-send': sendId, ...(triesNow(mark) ? { 'data-try': sendId } : {}), 'aria-label': said, title: said };
+  }
+  const attrsHtml = (attrs) => Object.entries(attrs).map(([k, v]) => ` ${k}="${esc(v)}"`).join('');
+  // What a mark on plain text is: a button while a tap on it tries now, else one thing to read out.
+  const markRole = (mark) => (triesNow(mark) ? { role: 'button', tabindex: '0' } : { role: 'img' });
   // The word on a card's footer for where the owner's messages and answers on it are (ui-snapshot.js outgoing). A red one
   // is a tap away from the send it is about (app-threads.js).
   function outgoingWord({ state, back, since }) {
@@ -91,7 +105,7 @@
       el.replaceChildren(...nodes.slice(0, nodes.findLastIndex((n) => n.nodeType === 1) + 1), withCount(el.dataset.word, el.dataset.since, now));
     }
   };
-  Object.assign(globalThis.BoardUI ||= {}, { progressBar, onePulse, liveFor, withCount, counted, grayPulse, wakingUp, sendState, tapMark, outgoingWord, recount });
+  Object.assign(globalThis.BoardUI ||= {}, { progressBar, onePulse, liveFor, withCount, counted, grayPulse, wakingUp, sendState, dismissSend, tapMark, triesNow, markClass, markAttrs, markRole, attrsHtml, outgoingWord, recount });
   // hub/hub.mjs runs this with no document, only to render the sidebar.
   globalThis.document?.addEventListener('animationstart', onePulse);
 })();

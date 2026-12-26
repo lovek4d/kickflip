@@ -213,14 +213,14 @@ for (const width of [390, 1280]) {
         await ev(`T.ungrow()`);
         await ev(`T.blurBox()`);
 
-        // A tapped card wins over the cursor, until the next press or scroll.
+        // A card just bumped is not followed: the one under the cursor stays.
         await ev(`T.place(${json({ card: 't24' })}, 200)`);
         await click(await ev(`T.more('t24')`));
         await click(await ev('T.bump()'));
         await hover({ card: 't26' });
-        was = await topOf({ card: 't24' });
+        was = await topOf({ card: 't26' });
         await ev(`T.move('t24', 'progress')`);
-        await near({ card: 't24' }, was, 'the tapped card was followed');
+        await near({ card: 't26' }, was, 'the hovered card held as the bumped one moved');
 
         // With the cursor off the board, over a sheet or out of the window, the topmost card holds; so for a touch.
         const fallsBack = async (name, leave) => {

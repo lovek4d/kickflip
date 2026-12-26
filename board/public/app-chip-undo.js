@@ -108,7 +108,6 @@ globalThis.BoardView.part((B) => {
     const focus = focused && nextFocus(focused);
     const [on, off] = [true, false].map((want) => going.filter((c) => B.chipOn(c.row, c.key, c.value) === want));
     if (off.length) B.dropHeld(off.map((c) => c.sendId));
-    if (!atOnce) for (const c of on) B.pinCard(c.key);
     B.sendHeld(on.map((c) => c.sendId), { atOnce });
     B.render();
     focus?.focus({ preventScroll: true });

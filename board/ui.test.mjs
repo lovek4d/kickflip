@@ -14,7 +14,7 @@ import { boardCss, boardSheets } from './board-css.mjs';
 const NOW = new Date(2026, 10, 13, 12).getTime();
 const PageDate = fixedDate(() => NOW);
 const context = vm.createContext({ Date: PageDate, location: { hostname: 'mac.ts.net', host: 'mac.ts.net:443' }, navigator: { onLine: true }, setTimeout, clearTimeout, AbortController });
-for (const file of ['ui-icon-text.js', 'ui-requests.js', 'ui.js', 'ui-sheet.js', 'draft-box.js','ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-try.js', 'ui-card-actions.js', 'ui-cards.js', 'ui-card-links.js', 'ui-header.js', 'ui-threads.js', 'ui-questions.js', 'ui-markdown.js', 'ui-page-header.js', 'ui-snapshot.js', 'app-sends.js', 'ui-icon-text.js', 'ui-sidebar.js', 'ui-hub.js']) {
+for (const file of ['ui-icon-text.js', 'ui-requests.js', 'ui.js', 'ui-sheet.js', 'draft-box.js','ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-try.js', 'ui-order.js', 'ui-card-actions.js', 'ui-cards.js', 'ui-card-links.js', 'ui-header.js', 'ui-threads.js', 'ui-questions.js', 'ui-markdown.js', 'ui-page-header.js', 'ui-snapshot.js', 'app-sends.js', 'ui-icon-text.js', 'ui-sidebar.js', 'ui-hub.js']) {
   vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), context);
 }
 const ui = context.BoardUI;
@@ -1537,10 +1537,10 @@ test('a side page names the board it holds by its version, and an unchanged boar
 
 // docs/adr/2026-11-18-2100-a-card-tap-logs-a-sending-line-and-its-button-just-disables.md: its thread line carries the
 // tap's sending…, so a sending card button is only disabled (ui.js SENDING), dimmed as any disabled button, with no spinner.
-test('a sending card button, Done, the owner check, Merge and the menu’s Bump, is disabled with no spinner', () => {
-  const it = { key: 'w/A1', sending: ['finish', 'merge', 'bump'], merging: true, action: { kind: 'close', url: '#selectedCard=w%2FA1&reply', label: 'Deploy it', step: 'Deploy it' }, release: null };
+test('a sending card button, Done, the owner check and Merge, is disabled with no spinner', () => {
+  const it = { key: 'w/A1', sending: ['finish', 'merge'], merging: true, action: { kind: 'close', url: '#selectedCard=w%2FA1&reply', label: 'Deploy it', step: 'Deploy it' }, release: null };
   assert.equal(ui.SENDING, ' disabled');
-  for (const html of [ui.doneButton(it), ui.mergeButton(it), ui.cardBumpItem('w/A1', false, true)]) {
+  for (const html of [ui.doneButton(it), ui.mergeButton(it)]) {
     assert.match(html, / disabled/);
     assert.doesNotMatch(html, /aria-busy|try-spin|it-spinner/);
   }
@@ -2247,7 +2247,6 @@ test('a work card reads its title, then its next step or builder, its chips, and
   assert.match(workLines(waiting), more);
   assert.match(workLines(waiting), /<button type="button" class="ghost icon card-bump" data-card-bump="w\/B5" data-bumped aria-label="Bumped · tap to unbump" title="Bumped · tap to unbump"><span class="it it-current"><span class="it-i it-arrow-to-bar"[^]*?<path d="M5 3h14"\/><path d="m18 13-6-6-6 6"\/><path d="M12 7v14"\/>[^]*?<\/button><button type="button" class="ghost icon card-more"/);
   assert.match(workLines({ ...waiting, remindWhen: 'done' }), /card-bell[^]*card-bump[^]*card-more/, 'the bell, then the arrow, then the "…"');
-  assert.match(workLines({ ...waiting, sending: ['bump'] }), /class="ghost icon card-bump"[^>]* disabled /, 'the arrow waits out its own send');
   assert.doesNotMatch(workLines(waiting), /disabled|data-confirm="bump"/);
   assert.match(workLines({ ...waiting, bumpedAt: null }), more);
   assert.doesNotMatch(workLines({ ...waiting, bumpedAt: null }), /data-card-bump|card-bump/);
@@ -3740,7 +3739,7 @@ test("an extra reviewer's pick or × in the outbox draws on its card at once, di
   const items = [{ key: 'w/A1', reviewers: ['Ann', 'Zoe'], extraReviewers: [zoe] }, { key: 'w/B1', reviewers: [], extraReviewers: [] }, { key: 'w/C1', reviewers: [], extraReviewers: [] }];
   const tap = (key, on, extra = {}) => ({ kind: 'card-reviewer', key, fields: { reviewer: 'rzoe', name: 'Zoe', on }, ...extra });
   const drawn = ui.tapped(items, [tap('w/A1', false), tap('w/B1', true), tap('w/C1', true, { refused: 'No' })]);
-  assert.deepEqual(plain(drawn.map((i) => [i.reviewers, i.extraReviewers])), [[['Ann'], []], [[], [zoe]], [[], []]]);
+  assert.deepEqual(plain(drawn.map((i) => [i.reviewers, i.extraReviewers])), [[['Ann'], []], [['Zoe'], [zoe]], [[], []]]);
   assert.equal(drawn[0].sending, undefined);
 });
 
@@ -3762,42 +3761,74 @@ test("a card with a bell or a reminder draws a lit bell on its row before the \"
 
 test("a bell in the outbox draws its card's bell lit at once when put on and keeps it until the board answers when taken off", () => {
   const items = [{ ...workCard, bell: false, remindWhen: null }, { ...workCard, key: 'w/B6', bell: false, remindWhen: 'done' }];
-  const lit = (list) => list.map((i) => [i.bell, i.remindWhen, i.sending && [...i.sending]]);
+  const lit = (list) => list.map((i) => [i.bell, i.remindWhen, i.trying?.bell?.off]);
   const drawn = ui.tapped(items, [{ key: 'w/B5', kind: 'card-bell', fields: { on: true } }, { key: 'w/B6', kind: 'card-bell', fields: { on: false } }]);
-  assert.deepEqual(lit(drawn), [[true, null, ['bell']], [false, 'done', ['bell']]]);
+  assert.deepEqual(lit(drawn), [[true, null, false], [false, null, true]]);
   assert.deepEqual(lit(ui.tapped(items, [{ key: 'w/B5', kind: 'card-bell', fields: { on: true }, refused: 'No' }])), [[false, null, undefined], [false, 'done', undefined]], 'a refused bell draws the board as it is');
 });
 
-// docs/adr/2026-12-24-1157-every-header-icon-pulses-while-its-tap-sends.md
-test("each header icon whose tap is in the outbox is drawn disabled, Bump's arrow and the bell drawn until the board answers, its retries included; a refused send or no send draws it as the board has it", () => {
-  const start = { kind: 'implement', url: '#selectedCard=w%2FB5', label: 'Start' };
-  const done = { kind: 'close', url: '#selectedCard=w%2FB5', label: 'Done' };
-  const bumpable = { bumpable: true };
-  /** @type {[name: string, extra: object, tap: object, cls: string][]} */
+// [A tap moves its task at once and pulses until it's saved](../docs/adr/2026-12-26-1130-a-tap-moves-its-task-at-once-and-pulses-until-its-saved.md)
+test("each tap in the outbox marks the one thing it is on, saying sending or not sent, retrying and what a tap on it does; a refused one or none marks nothing", () => {
+  const pr = (number, status) => ({ url: `https://github.com/o/r/pull/${number}`, number, status, state: 'OPEN', checks: { state: 'pass' } });
+  const withPR = { lane: 'review', prs: [pr(1, 'open'), pr(2, 'open'), pr(3, 'merged')], pr: pr(1, 'open') };
+  const zoe = { id: 'rz', name: 'Zoe' };
+  const reviewed = { reviewers: [], extraReviewers: [], review: {}, pr: null, prs: [] };
+  const reviewer = (on) => ({ kind: 'card-reviewer', fields: { reviewer: 'rz', name: 'Zoe', on } });
+  const tag = (on) => ({ kind: 'card-tag', fields: { tag: 'ui', on } });
+  const bell = (on) => ({ kind: 'card-bell', fields: { on } });
+  const NOW = '. Tap to try now';
+  // Each: the card, the tap, what is marked, its words, and what a tap on it does while it sends and while it retries.
+  /** @type {[string, object, object, string[], string, string, string][]} */
   const rows = [
-    ['Start', { action: start }, { intent: 'build' }, 'owner-done'],
-    ['Done', { action: done }, { kind: 'card-done' }, 'owner-done'],
-    ['Bump', bumpable, { kind: 'card-bump' }, 'card-bump'],
-    ['Unbump', { ...bumpable, bumpedAt: ago(1) }, { kind: 'card-unbump' }, 'card-bump'],
-    ['Notify me', {}, { kind: 'card-bell', fields: { on: true } }, 'card-bell'],
-    ['bell off', { bell: true }, { kind: 'card-bell', fields: { on: false } }, 'card-bell'],
-    ['reminder off', { remindWhen: 'done' }, { kind: 'card-bell', fields: { on: false } }, 'card-bell'],
+    ['Done', {}, { kind: 'card-done' }, ['status done trying'], 'Done', '', NOW],
+    ['Reopen', { lane: 'done' }, { kind: 'card-reopen' }, ['status review trying'], 'Reopen', '', NOW],
+    ['Start', {}, { intent: 'build' }, ['status todo trying'], 'Start', '', NOW],
+    ['Cancel', { staging: true }, { kind: 'card-cancel' }, ['status todo trying'], 'Cancel', '', NOW],
+    ['Block', {}, { kind: 'card-hold', fields: { hold: true } }, ['status todo trying'], 'Block', '', NOW],
+    ['Unblock', { ownerBlock: { until: null } }, { kind: 'card-hold', fields: { hold: false } }, ['status todo trying'], 'Unblock', '', NOW],
+    ['a reviewer with no PR', reviewed, reviewer(true), ['status todo trying'], 'Reviewer Zoe added', '', NOW],
+    ['a reviewer', { ...reviewed, ...withPR }, reviewer(true), ['chip tone-quiet trying'], 'Reviewer Zoe added', '', NOW],
+    ['a reviewer off', { ...withPR, reviewers: ['Zoe'], extraReviewers: [zoe], review: {} }, reviewer(false), ['chip tone-quiet trying off'], 'Reviewer Zoe removed', '', NOW],
+    ['a tag', {}, tag(true), ['tag-chip trying'], 'Tag ui added', '', NOW],
+    ['a tag off', { tags: ['ui'] }, tag(false), ['tag-chip trying off'], 'Tag ui removed', '', NOW],
+    ['Bump', { bumpable: true }, { kind: 'card-bump' }, ['ghost icon card-bump trying'], 'Bump', '. Tap to take it off', '. Tap to take it off'],
+    ['Unbump', { bumpable: true, bumpedAt: ago(1) }, { kind: 'card-unbump' }, ['ghost icon card-bump trying off'], 'Unbump', '. Tap to bump again', '. Tap to bump again'],
+    ['Notify me', {}, bell(true), ['ghost icon card-bell trying'], 'Notify me', '. Tap to take it off', '. Tap to take it off'],
+    ['bell off', { bell: true }, bell(false), ['ghost icon card-bell trying off'], 'Stop notifying me', '. Tap to keep notifying', '. Tap to keep notifying'],
+    ['reminder off', { remindWhen: 'done' }, bell(false), ['ghost icon card-bell trying off'], 'Stop notifying me', '. Tap to keep notifying', '. Tap to keep notifying'],
+    ['Merge', withPR, { kind: 'card-merge' }, ['chip tone-ready trying', 'chip tone-ready trying'], 'Merge', '', NOW],
   ];
-  for (const [name, extra, tap, cls] of rows) {
-    const card = { ...workCard, ...extra };
-    const button = (m) => {
-      const [it] = ui.tapped([card], m ? [{ key: 'w/B5', fields: {}, ...m }] : []);
-      return new RegExp(`<button [^>]*class="ghost icon ${cls}"[^>]*>`).exec(workLines(it))?.[0] ?? null;
+  for (const [name, extra, tap, marked, words, sends, retries] of rows) {
+    const marks = (m) => {
+      const [it] = ui.tapped([{ ...workCard, lane: 'todo', ...extra }], m ? [{ key: 'w/B5', sendId: 's1', ts: ago(0), fields: {}, ...m }] : []);
+      return [...(ui.laneIcon(it) + workLines(it)).matchAll(/<[^>]*class="([^"]*\btrying\b[^"]*)"[^>]*>/g)].map(([el, cls]) => ({ cls, label: /aria-label="([^"]*)"/.exec(el)[1], tries: /data-try="s1"/.test(el), sendId: /data-send="s1"/.test(el) }));
     };
-    assert.match(button(tap), / disabled[ >]/, `${name}: sending`);
-    const asTheBoardHasIt = name === 'Bump' || name === 'Notify me' ? null : button();
-    assert.match(button({ ...tap, tries: 2 }), / disabled[ >]/, `${name}: retrying`);
-    assert.equal(button({ ...tap, refused: 'No' }), asTheBoardHasIt, `${name}: refused`);
-    assert.doesNotMatch(button() ?? '', / disabled/, `${name}: no tap`);
+    const saving = marks(tap);
+    assert.deepEqual(saving.map((m) => m.cls), marked, `${name}: sending`);
+    for (const m of saving) assert.deepEqual([m.label.replace(/^r#\d: [^.]*\. /, ''), m.tries, m.sendId], [`${words}: sending${sends}`, false, true], name);
+    const retrying = marks({ ...tap, tries: 2 });
+    assert.deepEqual(retrying.map((m) => m.cls), marked.map((cls) => cls.replace('trying', 'trying retrying')), `${name}: retrying`);
+    for (const m of retrying) assert.deepEqual([m.label.replace(/^r#\d: [^.]*\. /, ''), m.tries], [`${words}: not sent, retrying${retries}`, retries === NOW], name);
+    assert.deepEqual([marks({ ...tap, refused: 'No' }), marks()], [[], []], `${name}: refused, and no tap`);
   }
-  const [off] = ui.tapped([{ ...workCard, remindWhen: 'done' }], [{ key: 'w/B5', kind: 'card-bell', fields: { on: false } }]);
+  const [off] = ui.tapped([{ ...workCard, remindWhen: 'done' }], [{ key: 'w/B5', sendId: 's1', kind: 'card-bell', fields: { on: false } }]);
   assert.match(workLines(off), /<span class="card-bell-label">when it&#39;s done<\/span>/, "a reminder's label stays with its bell");
-  assert.match(ui.cardMenu(off), /data-card-bell="w\/B5" data-on disabled>/, "the menu's item can't be tapped again either");
+  assert.match(ui.cardMenu(off), /data-card-bell="w\/B5">.*Notify me/, "the menu's item puts it back");
+});
+
+test("a refused tap says why on its card, beside its status line, with an X, and its card draws as the board has it", () => {
+  const [it] = ui.tapped([workCard], [{ key: 'w/B5', sendId: 's1', kind: 'card-tag', fields: { tag: 'ui', on: true }, refused: 'No <tags>.' }, { key: 'w/B5', sendId: 's2', kind: 'card-done', refused: 'It moved on.' }]);
+  assert.deepEqual([it.lane, it.trying], [workCard.lane, undefined]);
+  const html = workLines(it);
+  assert.match(html, /<div class="line3 sub refused" data-send="s1">Tag not added: No &lt;tags&gt;\.<button [^>]*data-unsend="s1"/);
+  assert.match(html, /<div class="line3 sub refused" data-send="s2">Not done: It moved on\./);
+});
+
+test("of two taps on a card, one retrying and one saving, each keeps its own mark; a later tap of the same state waits behind the retrying one's", () => {
+  const tap = (sendId, kind, extra = {}) => ({ key: 'w/B5', sendId, kind, ts: ago(0), fields: { hold: true }, ...extra });
+  const states = (list) => Object.fromEntries(Object.entries(ui.tapped([{ ...workCard, bumpable: true }], list)[0].trying).map(([at, m]) => [at, [m.sendId, m.state]]));
+  assert.deepEqual(states([tap('s1', 'card-bump', { tries: 1 }), tap('s2', 'card-hold')]), { bump: ['s1', 'retrying'], state: ['s2', 'sending'] });
+  assert.deepEqual(states([tap('s1', 'card-hold', { tries: 1 }), tap('s2', 'card-done')]), { state: ['s1', 'retrying'] });
 });
 
 test("a menu drawn while the board is narrowed to the card's chain marks the matching Linked item on, whose tap ends it", () => {

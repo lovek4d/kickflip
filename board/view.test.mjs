@@ -5316,9 +5316,8 @@ test("a message the board never recorded survives a reload: the page shows it as
   b.view.unmount();
 });
 
-// docs/adr/2026-11-17-1335-a-sending-card-button-spins-and-the-lane-waits-for-the-board.md,
-// docs/adr/2026-11-18-2100-a-card-tap-logs-a-sending-line-and-its-button-just-disables.md
-test("a tapped Start is disabled, with no spinner, while its send is in the outbox, so a second tap can't send it again", async () => {
+// [A tap moves its task at once and pulses until it's saved](../docs/adr/2026-12-26-1130-a-tap-moves-its-task-at-once-and-pulses-until-its-saved.md)
+test("a tapped Start gives way to Cancel at once, disabled while the send is in the outbox, so a second tap can't send it again", async () => {
   const sends = heldSends();
   const b = boardOnDom({ open: ['w/T1'], board: boardOf([workCard('T1')]), threads: { 'w/T1': [] }, send: sends.send });
   await b.settle();
@@ -5327,8 +5326,8 @@ test("a tapped Start is disabled, with no spinner, while its send is in the outb
   assert.equal(second(), 'Start');
   b.page.fire(b.root, 'submit', { target: form(), submitter: form().querySelector('button[data-intent="build"]') });
   await b.settle();
-  assert.equal(second(), 'Start');
-  assert.deepEqual(waitState(form().querySelector('button[data-intent="build"]')), [true, false, null]);
+  assert.equal(second(), 'Cancel');
+  assert.deepEqual([form().querySelector('button[data-intent="build"]'), waitState(form().querySelector('[data-confirm="cancel"]'))], [null, [true, false, null]]);
   assert.equal(sentNoIds(b).filter(([, d]) => d.intent === 'build').length, 1);
   b.view.unmount();
 });
@@ -5361,6 +5360,9 @@ test("a Done with the box's text that the board refuses as moved (409) keeps the
   form().querySelector('textarea').value = 'ship it';
   b.page.fire(b.root, 'submit', { target: form(), submitter: form().querySelector('[data-confirm="finish"]') });
   await b.settle();
+  assert.equal(laneOfCard(b, 'w/R1'), 'review', 'back where it was');
+  assert.match(b.root.querySelector('details.item[data-key="w/R1"] .sub.refused').textContent, /^Not done: It moved on\./);
+  await openAgain(b, 'w/R1');
   assert.deepEqual([threadLines(b, 'w/R1'), form().querySelector('textarea').value], [['ship it (refused: It moved on.)'], '']);
   b.page.fire(b.root, 'click', { target: b.root.querySelector('[data-thread="w/R1"] button[data-unsend]') });
   await b.settle();
@@ -5392,6 +5394,7 @@ test("a tap's message that reaches the thread while the tap still sends is drawn
       b.page.fire(b.root.querySelector('#holdSheet'), 'click', { target: b.root.querySelector('#holdSheet [data-hold-for]') });
       await b.settle();
     }
+    await openAgain(b, key);
     assert.deepEqual(threadLines(b, key), ['my words (sending…)'], `${words}: before the board has either`);
     const { sendId } = b.sent[0][1];
     // The board stores the message after the tap was made.
@@ -5402,6 +5405,7 @@ test("a tap's message that reaches the thread while the tap still sends is drawn
     assert.deepEqual(lines(), ['my words (waiting)', words], `${words}: the message once`);
     sends.refuse('It moved on.');
     await b.settle();
+    await openAgain(b, key);
     assert.deepEqual(lines(), ['my words (waiting)', `${words} · refused: It moved on.`]);
     b.page.fire(b.root, 'click', { target: b.root.querySelector(`[data-thread="${key}"] button[data-unsend="${sendId}"]`) });
     await b.settle();
@@ -5411,18 +5415,19 @@ test("a tap's message that reaches the thread while the tap still sends is drawn
 });
 
 // docs/adr/2026-11-14-0530-every-reply-box-tap-shows-its-line-at-once-and-retries-in-place.md
-test("Start shows its line at once and its button is disabled from the tap: an empty box's line reads Marked as staged, its icon pulsing, and the board's line, matched by sendId, takes its place; with text the message's footer reads Start · sending…", async () => {
+test("Start shows its line at once and gives way to a disabled Cancel from the tap: an empty box's line reads Marked as staged, its icon pulsing, and the board's line, matched by sendId, takes its place; with text the message's footer reads Start · sending…", async () => {
   const sends = heldSends();
   const b = boardOnDom({ open: ['w/T1', 'w/T2'], board: boardOf([workCard('T1'), workCard('T2')]), threads: { 'w/T1': [], 'w/T2': [] }, send: sends.send });
   await b.settle();
   const form = (key) => b.root.querySelector(`form[data-reply="${key}"]`);
   const implement = (key) => form(key).querySelector('button[data-intent="build"]');
+  const cancel = (key) => form(key).querySelector('[data-confirm="cancel"]');
   const tap = async (key, text) => { form(key).querySelector('textarea').value = text; b.page.fire(b.root, 'submit', { target: form(key), submitter: implement(key) }); await b.settle(); };
   await tap('w/T1', 'Use the blue');
-  assert.deepEqual([form('w/T1').querySelector('textarea').value, threadLines(b, 'w/T1'), waitState(implement('w/T1'))], ['', ['Use the blue (Start · sending…)'], [true, false, null]]);
+  assert.deepEqual([form('w/T1').querySelector('textarea').value, threadLines(b, 'w/T1'), waitState(cancel('w/T1'))], ['', ['Use the blue (Start · sending…)'], [true, false, null]]);
   assert.equal(b.sent[0][1].intent, 'build');
   await tap('w/T2', '');
-  assert.deepEqual([threadLines(b, 'w/T2'), unsentTaps(b, 'w/T2'), waitState(implement('w/T2'))], [['Marked as staged'], [['Marked as staged', 'sending']], [true, false, null]]);
+  assert.deepEqual([threadLines(b, 'w/T2'), unsentTaps(b, 'w/T2'), waitState(cancel('w/T2'))], [['Marked as staged'], [['Marked as staged', 'sending']], [true, false, null]]);
   const sendId = b.sent.at(-1)[1].sendId;
   b.server.threads['w/T2'] = [{ ts: '2026-10-30T10:06:00.000Z', who: 'claude', kind: 'command', command: 'staged', request: true, mark: 'Marked as staged', text: 'Marked as staged', sendId }];
   sends.answer();
@@ -5568,6 +5573,7 @@ test("an In Progress card's quiet Block opens the Block sheet and its orange Unb
   for (const key of ['w/H1', 'w/D1']) {
     b.page.fire(b.root, 'submit', { target: form(key), submitter: form(key).querySelector('[data-confirm]') });
     await b.settle();
+    await openAgain(b, key);
   }
   assert.deepEqual(b.confirms.slice(-2), ['Unblock H1? It can start again once nothing else blocks it.', 'Reopen D1? It moves back to In Review.']);
   assert.deepEqual(sentNoIds(b), [['card-hold', { key: 'w/H1', hold: false }], ['card-reopen', { key: 'w/D1' }]]);
@@ -5595,6 +5601,7 @@ test("a Block, Unblock, Done, Reopen or Cancel under the thread box sends the bo
   const tap = async (key) => {
     b.page.fire(b.root, 'submit', { target: form(key), submitter: form(key).querySelector('[data-confirm]') });
     await b.settle();
+    await openAgain(b, key);
   };
   // Done and Unblock, Reopen and Cancel: the text rides in the same entry as the tap.
   for (const [key, text] of [['w/R1', 'ship it'], ['w/H1', 'back on'], ['w/D1', 'one more'], ['w/S1', 'not yet']]) {
@@ -6117,9 +6124,6 @@ test("an open card's Blocks adds and takes off a task as that task's Blocked by 
   const detail = (key) => b.root.querySelector(`details.item[data-key="${key}"] .detail`);
   const chips = (key, row) => detail(key).querySelectorAll(`[data-add-row="${row}"]`).map((x) => x.dataset.chipRemove);
   const both = () => [chips('w/T1', 'blocks'), chips('w/T2', 'blocked')];
-  // The page holds the card the owner tapped on, not the one the tap is sent on.
-  const pinned = [];
-  b.view.B.pinCard = (key) => pinned.push(key);
   b.page.fire(b.root, 'click', { target: detail('w/T1').querySelector('button[data-add-open="blocks"]') });
   const field = () => detail('w/T1').querySelector('[data-add-field="blocks"]');
   field().value = 'second';
@@ -6132,7 +6136,6 @@ test("an open card's Blocks adds and takes off a task as that task's Blocked by 
   await undoTimePasses(b);
   assert.deepEqual(sentNoIds(b).at(-1), ['card-block', { key: 'w/T2', dep: 'w/T1', on: false }]);
   assert.deepEqual(both(), [[], []]);
-  assert.deepEqual(pinned, ['w/T1', 'w/T1']);
 });
 
 test("an open card's Tags row sits above its Related to: its × turns the tag red, a tap on it brings it back with nothing sent, and left alone it goes and is sent", async () => {
@@ -6335,6 +6338,15 @@ function bumpItem(b, key) {
   if (menu.hidden || menu.dataset.key !== key) b.page.fire(b.root, 'click', { target: b.root.querySelector(`details.item[data-key="${key}"] button[data-card-menu]`) });
   return menu.querySelector('button[data-card-bump]');
 }
+// Opens card key where it is shut, as a card that changed lane is.
+async function openAgain(b, key) {
+  const el = b.root.querySelector(`details.item[data-key="${key}"]`);
+  if (el.open) return;
+  el.open = true;
+  b.page.fire(b.root, 'toggle', { target: el });
+  await b.settle();
+}
+const laneOfCard = (b, key) => b.root.querySelector(`details.item[data-key="${key}"]`).closest('.lane').dataset.lane;
 // A waiting button is disabled, marked busy, and keeps its content, which page.css hides behind a spinner.
 const waitState = (el) => [el.disabled, el.classList.contains('tap-waiting'), el.getAttribute('aria-busy')];
 const WAITING = [true, true, 'true'];
@@ -6405,9 +6417,8 @@ test("waitOn on a toggle, select or field keeps its face, disabled, with a spinn
 });
 
 // docs/adr/2026-11-16-1600-owner-taps-wait-for-the-host-in-the-outbox.md
-// docs/adr/2026-11-17-1335-a-sending-card-button-spins-and-the-lane-waits-for-the-board.md,
-// docs/adr/2026-11-18-2100-a-card-tap-logs-a-sending-line-and-its-button-just-disables.md
-test("a bump or unbump goes through the card's outbox: its menu item is disabled, its arrow shows disabled and the card keeps its place, and its line's icon pulses in the card's thread until the POST's board moves the card with no reload of its own; one that failed stays drawn as it retries, and a refusal says why and draws the card as the board has it", async () => {
+// [A tap moves its task at once and pulses until it's saved](../docs/adr/2026-12-26-1130-a-tap-moves-its-task-at-once-and-pulses-until-its-saved.md)
+test("a bump or unbump goes through the card's outbox: its card moves and its arrow pulses at once, and its line's icon pulses in the card's thread until the POST's board lands with no reload of its own; one that failed stays drawn as it retries, and a refusal says why on the card and draws it as the board has it", async () => {
   const T1 = workCard('T1', { bumpable: true, bumpedAt: '2026-10-30T09:00:00.000Z', sortAt: '2026-10-01T00:00:00.000Z', order: 0 });
   const T2 = workCard('T2', { bumpable: true, sortAt: '2026-10-03T00:00:00.000Z', order: 1 });
   const T3 = workCard('T3', { bumpable: true, sortAt: '2026-10-02T00:00:00.000Z', order: 2 });
@@ -6423,28 +6434,30 @@ test("a bump or unbump goes through the card's outbox: its menu item is disabled
 
   b.page.fire(b.root, 'click', { target: bumpItem(b, 'w/T3') });
   await b.settle();
-  assert.deepEqual([order(), arrow('w/T3').disabled, rows()], [['w/T1', 'w/T2', 'w/T3'], true, ['w/T3 Bumped to top of lane sending']], 'the arrow shows at once, disabled');
+  const marks = (key) => ['trying', 'retrying', 'off'].filter((c) => arrow(key).classList.contains(c));
+  assert.deepEqual([order(), marks('w/T3'), rows()], [['w/T1', 'w/T3', 'w/T2'], ['trying'], ['w/T3 Bumped to top of lane sending']], 'it moves at once');
   assert.equal(b.root.querySelectorAll('#newStrip .new-entry[data-send]').length, 0, 'no New strip row');
-  assert.deepEqual(waitState(bumpItem(b, 'w/T3')), [true, false, null]);
+  assert.match(bumpItem(b, 'w/T3').textContent, /Unbump/);
   b.page.fire(b.root, 'click', { target: icon('w/T3') });
   const loads = boardGets(b);
   b.server.board = boardOf([{ ...T3, bumpedAt: '2026-10-30T10:00:00.000Z' }, T1, T2]);
   sends.answer();
   await b.settle();
-  assert.deepEqual([order(), Boolean(arrow('w/T3')), rows()], [['w/T3', 'w/T1', 'w/T2'], true, []]);
+  assert.deepEqual([order(), marks('w/T3'), rows()], [['w/T3', 'w/T1', 'w/T2'], [], []]);
   assert.equal(boardGets(b), loads);
 
   b.page.fire(b.root, 'click', { target: bumpItem(b, 'w/T1') });
   await b.settle();
-  assert.deepEqual([waitState(icon('w/T1')), arrow('w/T1').disabled], [IDLE, true], 'the arrow stays, disabled, while its unbump sends');
+  assert.deepEqual([waitState(icon('w/T1')), marks('w/T1')], [IDLE, ['trying', 'off']], 'the arrow stays while its unbump sends');
   sends.answer(false);
   await b.settle();
-  assert.deepEqual([arrow('w/T1').disabled, rows()], [true, ['w/T1 Unbumped retrying']]);
+  assert.deepEqual([marks('w/T1'), rows()], [['trying', 'retrying', 'off'], ['w/T1 Unbumped retrying']]);
   await retried(b);
   sends.refuse('It moved on.');
   await b.settle();
-  assert.deepEqual([order(), arrow('w/T1').disabled, rows()], [['w/T3', 'w/T1', 'w/T2'], false, ['w/T1 Unbumped refused: It moved on.']]);
-  assert.deepEqual(waitState(bumpItem(b, 'w/T1')), IDLE, 'a refusal brings the menu item back');
+  assert.deepEqual([order(), marks('w/T1'), rows()], [['w/T3', 'w/T1', 'w/T2'], [], ['w/T1 Unbumped refused: It moved on.']]);
+  assert.match(b.root.querySelector('details.item[data-key="w/T1"] .sub.refused').textContent, /^Not unbumped: It moved on\./);
+  assert.match(bumpItem(b, 'w/T1').textContent, /Unbump/, 'a refusal brings the menu item back');
   b.page.fire(b.root, 'click', { target: icon('w/T1') });
   b.page.fire(b.root, 'click', { target: b.root.querySelector('[data-thread="w/T1"] button[data-unsend]') });
   await b.settle();
@@ -6786,29 +6799,29 @@ test("a tap on a Merge that can't happen yet toasts what it waits for and sends 
   b.view.unmount();
 });
 
-// docs/adr/2026-11-17-1335-a-sending-card-button-spins-and-the-lane-waits-for-the-board.md, as
-// docs/adr/2026-11-18-2100-a-card-tap-logs-a-sending-line-and-its-button-just-disables.md amends it: every card button
-// that sends is disabled, with no spinner (ui.js SENDING), while its tap is in the outbox, its thread shows the tap's line
-// with the one spinner, the card stays in its lane, open as it was, and the Action needed that tap resolves clears at
-// once; a refused tap (409) brings both back.
+// [A tap moves its task at once and pulses until it's saved](../docs/adr/2026-12-26-1130-a-tap-moves-its-task-at-once-and-pulses-until-its-saved.md):
+// while a tap is in the outbox its card draws as it leaves it, in the lane it goes to (to), shut there, with the button
+// that now stands for its state (next) disabled and with no spinner, its thread shows the tap's line, and the Action needed that tap
+// resolves clears at once; a refused tap (409) brings it all back and says why on the card.
 const CLOSE = { kind: 'close', url: '#selectedCard=w%2FR1', label: 'Done' };
+const REOPEN = 'form[data-reply] [data-confirm="reopen"]';
+/** @type {{name: string, card: any, button: string, submit?: boolean, sheet?: boolean, clears?: boolean, to?: string, next?: string, not?: string}[]} */
 const SENDING_TAPS = [
-  { name: "the thread box's Done", card: workCard('R1', { lane: 'review', finishable: true, action: CLOSE }), button: 'form[data-reply] [data-confirm="finish"]', submit: true, clears: true },
-  { name: "the ticket actions' Done", card: workCard('R1', { lane: 'review', finishable: true, action: CLOSE }), button: '.detail .actions [data-confirm="finish"]', clears: true },
-  { name: 'the owner check', card: workCard('R1', { lane: 'review', finishable: true, action: { ...CLOSE, label: 'Deploy it', step: 'Deploy it' } }), button: '.owner-done', clears: true },
-  { name: 'Start', card: workCard('T1', { action: { kind: 'implement', url: '#selectedCard=w%2FT1', label: 'Start' } }), button: 'form[data-reply] [data-intent="build"]', submit: true, clears: true },
-  { name: 'Cancel', card: workCard('S1', { staging: true }), button: 'form[data-reply] [data-confirm="cancel"]', submit: true },
-  { name: 'Block', card: workCard('P1', { lane: 'progress', holdable: true }), button: 'form[data-reply] [data-confirm="hold"]', submit: true, sheet: true },
-  { name: 'Unblock', card: workCard('H1', { lane: 'progress', holdable: true, ownerBlock: { until: null }, blocked: true }), button: '.detail .actions [data-confirm="resume"]' },
-  { name: 'Reopen', card: workCard('D1', { lane: 'done' }), button: 'form[data-reply] [data-confirm="reopen"]', submit: true },
-  { name: 'Merge', card: workCard('M1', { lane: 'review', action: { kind: 'merge', url: '#selectedCard=w%2FM1', label: 'Merge' } }), button: '[data-confirm="merge"]', clears: true },
-  { name: 'Ready', card: workCard('M1', { lane: 'review', prs: [{ url: 'https://github.com/o/r/pull/7', number: 7, status: 'draft' }], action: { kind: 'ready', url: 'https://github.com/o/r/pull/7', label: 'Review draft PR #7' } }), button: '[data-confirm="ready"]', clears: true },
-  { name: 'Bump', card: workCard('B1', { bumpable: true, sortAt: '2026-10-01T00:00:00.000Z', order: 1 }), bump: true },
+  { name: "the thread box's Done", card: workCard('R1', { lane: 'review', finishable: true, action: CLOSE }), button: 'form[data-reply] [data-confirm="finish"]', submit: true, clears: true, to: 'done', next: REOPEN, not: 'Not done' },
+  { name: "the ticket actions' Done", card: workCard('R1', { lane: 'review', finishable: true, action: CLOSE }), button: '.detail .actions [data-confirm="finish"]', clears: true, to: 'done', next: REOPEN, not: 'Not done' },
+  { name: 'the owner check', card: workCard('R1', { lane: 'review', finishable: true, action: { ...CLOSE, label: 'Deploy it', step: 'Deploy it' } }), button: '.owner-done', clears: true, to: 'done', next: REOPEN, not: 'Not done' },
+  { name: 'Start', card: workCard('T1', { action: { kind: 'implement', url: '#selectedCard=w%2FT1', label: 'Start' } }), button: 'form[data-reply] [data-intent="build"]', submit: true, clears: true, next: 'form[data-reply] [data-confirm="cancel"]', not: 'Not started' },
+  { name: 'Cancel', card: workCard('S1', { staging: true }), button: 'form[data-reply] [data-confirm="cancel"]', submit: true, next: 'form[data-reply] [data-intent="build"]', not: 'Not cancelled' },
+  { name: 'Block', card: workCard('P1', { lane: 'progress', holdable: true }), button: 'form[data-reply] [data-confirm="hold"]', submit: true, sheet: true, next: 'form[data-reply] [data-confirm="resume"]', not: 'Not blocked' },
+  { name: 'Unblock', card: workCard('H1', { lane: 'progress', holdable: true, ownerBlock: { until: null }, blocked: true }), button: '.detail .actions [data-confirm="resume"]', next: '.detail .actions [data-confirm="hold"]', not: 'Not unblocked' },
+  { name: 'Reopen', card: workCard('D1', { lane: 'done' }), button: 'form[data-reply] [data-confirm="reopen"]', submit: true, to: 'review', next: 'form[data-reply] [data-confirm="finish"]', not: 'Not reopened' },
+  { name: 'Merge', card: workCard('M1', { lane: 'review', action: { kind: 'merge', url: '#selectedCard=w%2FM1', label: 'Merge' } }), button: '[data-confirm="merge"]', clears: true, not: 'Not merged' },
+  { name: 'Ready', card: workCard('M1', { lane: 'review', prs: [{ url: 'https://github.com/o/r/pull/7', number: 7, status: 'draft' }], action: { kind: 'ready', url: 'https://github.com/o/r/pull/7', label: 'Review draft PR #7' } }), button: '[data-confirm="ready"]', clears: true, not: 'Not marked ready' },
   ...[['Grill', 'grill'], ['Prototype', 'proto'], ['Visual', 'visual']].map(([name, attr]) => ({ name, card: workCard('A1'), button: `form[data-reply] button[data-${attr}]` })),
 ];
 const PENDING = [true, false, null];
 for (const row of SENDING_TAPS) {
-  test(`${row.name} is disabled, not spinning, while its tap's line sends in its thread, its card staying in its lane${row.clears ? ' with its Action needed cleared' : ''}, and a refused tap (409) brings the button back`, async () => {
+  test(`${row.name} draws its card as the tap leaves it at once${row.to ? `, in ${row.to}` : ''}${row.clears ? ', its Action needed cleared' : ''}, its button disabled, not spinning, while the tap's line sends in its thread, and a refused tap (409) brings it all back`, async () => {
     let refuse;
     const send = () => new Promise((resolve, reject) => { refuse = () => reject(Object.assign(new Error('send failed: 409'), { status: 409, reason: 'It moved on.' })); });
     const other = workCard('Z9', { lane: row.card.lane, bumpable: true, sortAt: '2026-09-01T00:00:00.000Z', order: 0 });
@@ -6816,8 +6829,8 @@ for (const row of SENDING_TAPS) {
     const b = boardOnDom({ open: [row.card.key], board: { ...boardOf(cards), holdChoices: HOLD_CHOICES }, threads: { [row.card.key]: [] }, send, confirm: true });
     await b.settle();
     const card = () => b.root.querySelector(`details.item[data-key="${row.card.key}"]`);
-    const button = () => (row.bump ? bumpItem(b, row.card.key) : card().querySelector(row.button));
-    const face = () => [card().closest('.lane').dataset.lane, card().open, b.root.querySelectorAll('details.item').map((el) => el.dataset.key), Boolean(card().querySelector('.card-action'))];
+    const button = () => card().querySelector(row.button);
+    const face = () => [card().closest('.lane').dataset.lane, card().open, Boolean(card().querySelector('.card-action'))];
     const before = face();
     assert.deepEqual(waitState(button()), IDLE);
     const tapped = button();
@@ -6826,13 +6839,17 @@ for (const row of SENDING_TAPS) {
     if (row.sheet) b.page.fire(b.root.querySelector('#holdSheet'), 'click', { target: b.root.querySelector('#holdSheet [data-hold-for]') });
     await b.settle();
     assert.equal(b.sent.length, 1);
-    assert.deepEqual(waitState(button()), PENDING, 'the button is disabled, with no spinner');
-    assert.equal(button().outerHTML.includes('it-spinner'), false);
+    assert.deepEqual(face(), [row.to ?? before[0], !row.to, row.clears ? false : before[2]], 'the card as the tap leaves it');
+    await openAgain(b, row.card.key);
+    const next = card().querySelector(row.next ?? row.button);
+    assert.deepEqual(waitState(next), PENDING, 'the button is disabled, with no spinner');
+    assert.equal(next.outerHTML.includes('it-spinner'), false);
     assert.deepEqual(unsentTaps(b, row.card.key).map(([, state]) => state), ['sending'], "the tap's one line, its icon pulsing");
     assert.equal(card().querySelectorAll('.thread .msg[data-send] .it-pulse').length, 0, 'and no dot beside it');
-    assert.deepEqual(face(), [...before.slice(0, 3), row.clears ? false : before[3]], 'the card keeps its lane, open state and place');
     refuse();
     await b.settle();
+    assert.equal(card().querySelector('.sub.refused')?.textContent.startsWith(`${row.not}: It moved on.`) ?? null, row.not ? true : null, 'why, on the card');
+    await openAgain(b, row.card.key);
     assert.deepEqual(waitState(button()), IDLE, 'a refused tap brings the button back');
     assert.deepEqual(face(), before);
     b.view.unmount();
@@ -6843,24 +6860,32 @@ for (const row of SENDING_TAPS) {
 for (const row of [
   { name: "a Bump's arrow shows at once", card: workCard('B1', { bumpable: true }), cls: 'card-bump', tap: (b) => bumpItem(b, 'w/B1'), before: null },
   { name: "a Notify me's bell shows at once", card: workCard('B1', {}), cls: 'card-bell', tap: (b) => { bumpItem(b, 'w/B1'); return b.root.querySelector('#cardMenu button[data-card-bell]'); }, before: null },
-  { name: "a lit bell taken off stays", card: workCard('B1', { bell: true }), cls: 'card-bell', tap: (b) => b.root.querySelector('details.item[data-key="w/B1"] summary button.card-bell'), before: false },
+  { name: "a lit bell taken off stays", card: workCard('B1', { bell: true }), cls: 'card-bell', tap: (b) => b.root.querySelector('details.item[data-key="w/B1"] summary button.card-bell'), before: '' },
 ]) {
-  test(`${row.name} in the card's header, disabled while its tap sends, and a refusal draws it as the board has it`, async () => {
+  test(`${row.name} in the card's header, pulsing while its tap sends and retries, a second tap taking it back, and a refusal draws it as the board has it`, async () => {
     const sends = heldSends();
     const b = boardOnDom({ board: boardOf([row.card]), threads: {}, send: sends.send, confirm: true });
     await b.settle();
-    const icon = () => b.root.querySelector(`details.item[data-key="w/B1"] summary .ask-actions button.${row.cls}`)?.disabled ?? null;
+    const button = () => b.root.querySelector(`details.item[data-key="w/B1"] summary .ask-actions button.${row.cls}`);
+    const icon = () => (button() ? ['trying', 'retrying', 'off'].filter((c) => button().classList.contains(c)).join(' ') : null);
+    const off = row.before === null ? '' : ' off';
     assert.equal(icon(), row.before);
     b.page.fire(b.root, 'click', { target: row.tap(b) });
     await b.settle();
-    assert.equal(icon(), true);
+    assert.equal(icon(), `trying${off}`);
     sends.answer(false);
     await b.settle();
-    assert.equal(icon(), true, 'still on its way');
+    assert.equal(icon(), `trying retrying${off}`, 'still on its way');
     await retried(b);
     sends.refuse(REFUSED);
     await b.settle();
     assert.equal(icon(), row.before);
+    b.page.fire(b.root, 'click', { target: row.tap(b) });
+    await b.settle();
+    assert.equal(b.root.querySelector('.sub.refused'), null, 'another tap answers the refusal');
+    b.page.fire(b.root, 'click', { target: button() });
+    await b.settle();
+    assert.deepEqual([icon(), b.sent.at(-1)[0]], [`trying${off ? '' : ' off'}`, 'take-back'], 'it goes the other way at once');
     b.view.unmount();
   });
 }
@@ -7079,7 +7104,7 @@ test("the reply box's text fills Forever's field and leaves the box on Block, sa
   assert.deepEqual(sentNoIds(b), [['card-block', { key: 'w/P1', until: 'the API ships', on: true }]]);
   assert.deepEqual(unsentTaps(b, 'w/P1'), [['Blocked until the API ships', 'sending']]);
   const button = form('w/P1').querySelector('[data-confirm]');
-  assert.deepEqual([button.dataset.confirm, waitState(button)], ['hold', PENDING]);
+  assert.deepEqual([button.dataset.confirm, waitState(button)], ['resume', PENDING]);
   b.view.unmount();
 });
 
@@ -7104,7 +7129,7 @@ test("a condition's card has a quiet Unblock that clears it, in its actions besi
   b.page.runTimers();
   await fromRow('w/T1', 'resume');
   assert.deepEqual(b.confirms, ["Unblock T1? It's blocked until the API ships. It can start again once nothing else blocks it."]);
-  assert.deepEqual(waitState(at('details.item[data-key="w/T1"] .detail .actions [data-confirm="resume"]')), PENDING);
+  assert.deepEqual([row('w/T1'), waitState(at('details.item[data-key="w/T1"] .detail .actions [data-confirm="hold"]'))], [['hold'], PENDING]);
   form('w/P1').querySelector('textarea').value = 'it shipped';
   await fromBox('w/P1');
   assert.deepEqual(waitState(boxed()), PENDING);
@@ -7599,13 +7624,11 @@ test("Done closes the card as the board moves it to Done and holds the cards sti
   board.items[1] = { ...board.items[1], lane: 'done', finishable: false };
   b.page.fire(b.root, 'click', { target: card().querySelector('.detail button[data-confirm="finish"]') });
   await b.settle();
-  // The tap's thread line grows the open card first, and the move then holds the cards that kept their lane still. layOut
-  // counts 2px per element, so the sending line's mark icon (an svg and its shapes) counts more here than
-  // their real height, which the fixed 18x12 .mark box and the one line of text set.
+  // The move holds the cards that kept their lane still. layOut counts 2px per element.
   // Every card's "…" (its actions box, button, svg and three dots) counts 12px more than its real height there too, and
   // the open card's Tags, Related to, Blocked by and Blocks rows (each its dt, dd and add chip) 6px more each.
   assert.deepEqual([card().closest('details.lane').dataset.lane, card().open, [...b.view.B.state.openItems], view.scrolls],
-    ['done', false, [], [-130]]);
+    ['done', false, [], [-114]]);
   assert.deepEqual(tinting(), []);
 
   board.items[0] = { ...board.items[0], lane: 'review' };
@@ -9829,7 +9852,7 @@ test('a New task still waiting with a Review or Research from before reads as se
 });
 
 // docs/adr/2026-11-14-0530-every-reply-box-tap-shows-its-line-at-once-and-retries-in-place.md
-// docs/adr/2026-11-17-1335-a-sending-card-button-spins-and-the-lane-waits-for-the-board.md
+// docs/adr/2026-11-18-2100-a-card-tap-logs-a-sending-line-and-its-button-just-disables.md
 test("Prototype, Grill and Visual show their line at once, each button disabled while its own request sends; the board's line takes its place, and a failed one goes again in place under its send id, its button disabled until it is through", async () => {
   const sends = heldSends();
   const b = boardOnDom({ open: ['w/A1'], board: boardOf([workCard('A1')]), threads: { 'w/A1': [] }, send: sends.send, confirm: true });
@@ -9869,8 +9892,8 @@ test("Prototype, Grill and Visual show their line at once, each button disabled 
 });
 
 // docs/adr/2026-11-14-0530-every-reply-box-tap-shows-its-line-at-once-and-retries-in-place.md
-// docs/adr/2026-11-17-1335-a-sending-card-button-spins-and-the-lane-waits-for-the-board.md
-test("a reply box's Block, after its sheet, and Unblock, Done and Reopen, after their confirm, show their line at once, its icon pulsing, their button disabled and their card in its lane, end plain once the board has them, and a failed one retries in place", async () => {
+// [A tap moves its task at once and pulses until it's saved](../docs/adr/2026-12-26-1130-a-tap-moves-its-task-at-once-and-pulses-until-its-saved.md)
+test("a reply box's Block, after its sheet, and Unblock, Done and Reopen, after their confirm, show their line at once, its icon pulsing, their button disabled and their card where it will be, end plain once the board has them, and a failed one retries in place", async () => {
   const cards = [
     workCard('P1', { lane: 'progress', holdable: true }),
     workCard('H1', { lane: 'progress', holdable: true, ownerBlock: { until: null }, blocked: true }),
@@ -9887,8 +9910,8 @@ test("a reply box's Block, after its sheet, and Unblock, Done and Reopen, after 
   b.page.fire(b.root.querySelector('#holdSheet'), 'click', { target: b.root.querySelector('#holdSheet [data-hold-for]') });
   await b.settle();
   for (const key of ['w/H1', 'w/R1', 'w/D1']) await tap(key);
-  const R1 = b.root.querySelector('details.item[data-key="w/R1"]');
-  assert.deepEqual([R1.closest('details.lane').dataset.lane, R1.open], ['review', true]);
+  assert.deepEqual(['w/R1', 'w/D1'].map((key) => laneOfCard(b, key)), ['done', 'review']);
+  for (const key of ['w/R1', 'w/D1']) await openAgain(b, key);
   const PENDING = [true, false, null];
   assert.deepEqual(cards.map((c) => [...unsentTaps(b, c.key), waitState(second(c.key))]), ['Blocked', 'Unblocked', 'Marked done', 'Reopened'].map((words) => [[words, 'sending'], PENDING]));
   assert.deepEqual(sentNoIds(b), [['card-hold', { key: 'w/P1', hold: true, for: '1h' }], ['card-hold', { key: 'w/H1', hold: false }], ['card-done', { key: 'w/R1' }], ['card-reopen', { key: 'w/D1' }]]);
@@ -9906,7 +9929,7 @@ test("a reply box's Block, after its sheet, and Unblock, Done and Reopen, after 
   b.view.unmount();
 });
 
-test("a tap whose POST board cannot land because a reload won the race stays sending until a board made after the tap is drawn", async () => {
+test("a tap whose POST board cannot land because a reload won the race stays sending, its card moved, until a board made after the tap is drawn", async () => {
   const T1 = workCard('T1', { bumpable: true, sortAt: '2026-10-01T00:00:00.000Z', order: 0 });
   const T2 = workCard('T2', { bumpable: true, sortAt: '2026-10-02T00:00:00.000Z', order: 1 });
   const v1 = { ...boardOf([T1, T2]), version: 'v1', generatedAt: '2026-10-30T10:00:00.000Z' };
@@ -9928,7 +9951,7 @@ test("a tap whose POST board cannot land because a reload won the race stays sen
   const sending = () => unsentTaps(b, 'w/T2');
   b.page.fire(b.root, 'click', { target: bump() });
   await b.settle();
-  assert.deepEqual([order(), sending()], [['w/T1', 'w/T2'], [['Bumped to top of lane', 'sending']]], "the board on screen lacks the bump, so its line's icon still pulses");
+  assert.deepEqual([order(), sending()], [['w/T2', 'w/T1'], [['Bumped to top of lane', 'sending']]], "the board's own copy lacks the bump, so its line's icon still pulses");
   b.release();
   hold = null;
   await b.settle();

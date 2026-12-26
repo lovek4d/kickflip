@@ -74,7 +74,7 @@ import { WORDS, endsOn, markKept, ownerWordOf, pendingState, pickedUpAt, textRea
 import { ACTION_KIND, ASKING, BUILDER_KIND, BUTTON, PHASES, PR_STATE, isMessage, laneOrder, needsAction, resolvedByOf } from './page-enums.mjs';
 import { RESOLVED_AS, ownerQuestion } from './question-state.mjs';
 import { closeBound, onTopic, owesReply, repliedAt, runWaits, stateEntries, threadsOf } from './thread.mjs';
-import { ANSWERS_WAIT_FOR_REPLY_FROM, BUILDER_ASK, LANDER, MOVE, REQUEST_BRIEFS, SCRIPT_EVENTS, SKILL_RUN, keyRef, refOf } from './thread-words.mjs';
+import { ANSWERS_WAIT_FOR_REPLY_FROM, BUILDER_ASK, LANDER, MOVE, REQUEST_BRIEFS, SCRIPT_EVENTS, SKILL_RUN, keyRef, refOf, requestAsk } from './thread-words.mjs';
 // The ask thread's line that says its card merged into another (hub-lines.mjs, asks.mjs relateAsk).
 const MERGED_LINE = 'card-merged';
 
@@ -1615,11 +1615,7 @@ export function tapPlan(card, kind, body, cards = new Map()) {
   // there is refused rather than left as a line nothing follows.
   if (card && closedLane(card)) return { refuse: { status: 409, words: `${ref} is Done, so nothing can run on it. Reopen it to ask for one; nothing changed.` } };
   if (kind === SKILL_RUN) return [event, { do: 'skill', ask: { skill: body.skill, text: body.text, files: body.files } }];
-  const ask = {
-    ...(body.text ? { text: String(body.text) } : {}),
-    ...(Array.isArray(body.files) && body.files.length ? { files: body.files } : {}),
-    ...(body.question ? { question: String(body.question), ...(body.note ? { note: String(body.note) } : {}), ...(body.choice != null ? { choice: body.choice } : {}) } : {}),
-  };
+  const ask = requestAsk(body);
   if (kind !== 'visual-request') return [event, { do: 'clearOwnerWait' }, { do: 'plan', kind: REQUEST_BRIEFS[kind], ask }];
   // docs/adr/2026-12-05-1657-a-request-from-a-question-settles-it-on-the-tap.md
   return [event, { do: 'clearOwnerWait' }, { do: 'show', ask }, ...(body.question ? [{ do: 'settle' }] : [])];

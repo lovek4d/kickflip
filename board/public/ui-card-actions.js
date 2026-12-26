@@ -1,7 +1,108 @@
-// A card's top right and its "…" menu: the owner's next glyph, the lit bell, a bumped card's up arrow, the "…", and the
-// menu's items, with the links the menu's Linked narrows to. Needs ui.js, ui-links.js and ui-enums.js; load it before ui-cards.js.
+// What a tap changes on a card: its lane icon, its PR, reviewer and tag chips, and its top right with its "…" menu: the
+// owner's next glyph, the lit bell, a bumped card's up arrow, the "…", and the menu's items, with the links the menu's
+// Linked narrows to. Needs ui.js, ui-links.js, ui-enums.js and ui-progress-bar.js; load it before ui-cards.js.
 (function () {
-  const { esc, iconText, ACTION_KIND, SENDING } = globalThis.BoardUI;
+  const { esc, badge, clock, record, iconText, ACTION_KIND, PR_STATE, SENDING, triesNow, markClass, markAttrs, markRole, attrsHtml } = globalThis.BoardUI;
+
+  // [A tap moves its task at once and pulses until it's saved](../../docs/adr/2026-12-26-1130-a-tap-moves-its-task-at-once-and-pulses-until-its-saved.md)
+  // Whether the button for act waits: its own tap is on its way (ui-snapshot.js tapped's sending), a Block's for Unblock
+  // and the other way round, or one that moves the task, as the board refuses a tap drawn before a move it has since made.
+  const MOVING = ['finish', 'reopen', 'build', 'cancel'];
+  const BLOCKING = ['hold', 'resume'];
+  const tapBusy = (it, act) => Boolean(it?.sending?.some((a) => a === act || MOVING.includes(a) || (BLOCKING.includes(a) && BLOCKING.includes(act))));
+  const openPR = (it) => it.pr?.state === 'OPEN';
+  // A card's lane icon, which pulses in its own shape while a tap of the task's state, or a reviewer's where no open PR
+  // has a chip for it, is on its way.
+  function laneIcon(it) {
+    const trying = it.trying ?? {};
+    const mark = trying.state ?? (openPR(it) ? null : Object.entries(trying).find(([at]) => at.startsWith('reviewer '))?.[1]);
+    if (!mark) return `<span class="status ${it.lane}"></span>`;
+    return `<span class="status ${it.lane} ${markClass({ ...mark, off: false })}"${attrsHtml({ ...markRole(mark), ...markAttrs(mark) })}></span>`;
+  }
+
+  // The PR badge is the one place a PR's state and CI show: its mark and tone, with the state and the CI in its title
+  // (docs/adr/2026-11-14-1600-a-prs-one-badge-shows-draft-ready-by-ci-or-merged.md): draft grey ●, ready by CI orange ●,
+  // red ✗ or green ✓, merged purple ✓, closed grey ✗. A card with several PRs shows a badge for each, in its order
+  // (docs/adr/2026-11-03-1904-a-card-holds-several-prs-across-repos.md).
+  const READY_BY_CI = { pass: { tone: 'ready', mark: ' ✓' }, none: { tone: 'ready', mark: ' ✓' }, fail: { tone: 'danger', mark: ' ✗' }, pending: { tone: 'notice', mark: ' ●' } };
+  const PR_LOOK = {
+    [PR_STATE.draft]: { tone: 'quiet', mark: ' ●', label: 'Draft' },
+    [PR_STATE.merged]: { tone: 'merged', mark: ' ✓', label: 'Merged' },
+    [PR_STATE.closed]: { tone: 'quiet', mark: ' ✗', label: 'Closed' },
+  };
+  const checks = (n) => `${n} check${n === 1 ? '' : 's'}`;
+  const ciWords = (c) => !c ? '' : { pass: 'CI passed', none: 'no CI checks', fail: `CI failing: ${checks(c.fail)}`, pending: `CI waiting: ${c.pending} of ${checks(c.total)}` }[c.state] || '';
+  // A PR's short name, its repo's name and number: kickflip#6.
+  const prName = (pr) => `${(pr.url.match(/github\.com\/[^/]+\/([^/]+)\//) || [])[1] || ''}#${pr.number}`;
+  // mark: the tap on its way for the card's PRs, on the badge of each it is for. While it retries the badge is no link.
+  function prChip(pr, mark) {
+    const open = pr.status === PR_STATE.open;
+    const look = open ? { ...(READY_BY_CI[pr.checks?.state] || READY_BY_CI.pending), label: 'Ready' } : PR_LOOK[pr.status] || { tone: 'quiet', mark: '', label: '' };
+    const ci = ciWords(pr.checks) || (open ? 'CI not read yet' : '');
+    // docs/adr/2026-11-09-1626-gh-refuses-while-githubs-hourly-limit-holds.md: while GitHub's limit holds the hub's check
+    // (pr.limited, its reset), the badge dims and its title says when it resets.
+    const note = pr.limited ? `GitHub rate limited, resets at ${clock(new Date(pr.limited))}` : '';
+    const title = [look.label, ci, note].filter(Boolean).join(' · ');
+    const dim = pr.limited ? { 'data-limited': '' } : {};
+    const name = prName(pr);
+    const external = { target: '_blank', rel: 'noopener' };
+    const html = `${esc(name)}${look.mark}`;
+    if (mark?.status === pr.status) {
+      return badge(look.tone, html, { cls: markClass(mark), ...(triesNow(mark) ? {} : { href: pr.url }), attrs: { ...(triesNow(mark) ? markRole(mark) : external), ...markAttrs(mark, `${name}: ${title}`), ...dim } });
+    }
+    const label = look.label ? { title, attrs: { ...external, 'aria-label': `${name}: ${title}`, ...dim } } : { title: note || undefined, attrs: { ...external, ...dim } };
+    return badge(look.tone, html, { href: pr.url, ...label });
+  }
+  const prChips = (it) => (it.prs || []).map((pr) => prChip(pr, it.trying?.prs)).join('');
+
+  // docs/adr/2026-12-15-1720-a-list-on-the-board-shows-every-entry.md: all of a card's tags as chips right of its
+  // ticket badge, one coming off too until the board has it. An archived tag (it.archivedTags, the card's tags the board
+  // archived) is drawn grey.
+  const tagMark = (it, name) => it.trying?.[`tag ${name.toLowerCase()}`];
+  function tagChips(it) {
+    return (it.tagsDrawn ?? it.tags ?? []).map((name) => {
+      const mark = tagMark(it, name);
+      const cls = ['tag-chip', (it.archivedTags || []).includes(name) && 'archived', mark && markClass(mark)].filter(Boolean).join(' ');
+      return `<span class="${cls}" role="button" tabindex="0"${triesNow(mark) ? '' : ` data-tag-filter="${esc(name)}"`}${attrsHtml(mark ? markAttrs(mark) : { title: name })}>${esc(name)}</span>`;
+    }).join('');
+  }
+
+  // docs/adr/2026-11-12-1400-a-chip-per-pr-reviewer-and-git-approved-waits-for-githubs-decision.md: gray ● pending,
+  // orange ● commented, red ✗ changes, green ✓ approved.
+  const REVIEW = {
+    approved: { tone: 'ready', mark: '✓', label: 'approved' },
+    changes: { tone: 'danger', mark: '✗', label: 'asked for changes' },
+    commented: { tone: 'notice', mark: '●', label: 'commented' },
+    sent: { tone: 'quiet', mark: '●', label: 'sent, not reviewed yet' },
+    unsent: { tone: 'quiet', mark: '●', label: 'not sent yet' },
+  };
+  const reviewAge = (rv) => {
+    const days = rv?.since ? Math.floor((Date.now() - new Date(rv.since).getTime()) / 86400000) : 0;
+    return days >= 1 ? ` ${days}d` : '';
+  };
+  const reviewerMark = (it, name) => it.trying?.[`reviewer ${name}`];
+  // docs/adr/2026-11-06-1547-a-cards-pr-badges-stay-once-added.md: a PR no longer open keeps its reviewer chips at their
+  // last state, gray.
+  const keeps = (pr) => pr?.status === PR_STATE.merged || pr?.status === PR_STATE.closed;
+  // A chip per person on the PR: the card's reviewers, one coming off among them until the board has it, then each other
+  // GitHub login that reviewed it, Codex's bot among them.
+  function reviewChips(it) {
+    const live = openPR(it);
+    if (!live && !keeps(it.pr)) return '';
+    const mine = ((live && it.reviewersDrawn) || it.reviewers || []).map((r) => {
+      const rv = record(it.review, r);
+      const s = REVIEW[rv?.state || 'unsent'];
+      const age = live ? reviewAge(rv).trim() : '';
+      const mark = live && reviewerMark(it, r);
+      return badge(live ? s.tone : 'quiet', `${esc(rv?.github || r)}${age ? ` (${age})` : ''} ${s.mark}`,
+        mark ? { cls: markClass(mark), attrs: { ...markRole(mark), ...markAttrs(mark) } } : { title: `${r}${rv?.github ? ` (${rv.github})` : ''}: ${s.label}` });
+    });
+    const others = (it.otherReviews || []).map(({ github, state }) => {
+      const s = REVIEW[state];
+      return badge(live ? s.tone : 'quiet', `${esc(github)} ${s.mark}`, { title: `${github} (not a board reviewer): ${s.label}` });
+    });
+    return [...mine, ...others].join('');
+  }
 
   // A card's top right holds one bare orange glyph for the owner's next, before its "…", following the card's action (the
   // action flag): Start while the orchestrator's offer is open (the action is Tap Start), which confirms, then sends
@@ -13,12 +114,10 @@
   const CHECK = glyph('<path d="M20 6 9 17l-5-5"/>');
   const START = glyph('<path d="M8 5v14l11-7z"/>');
   const ownerNext = (it, links) => {
-    const sending = (act) => (it.sending?.includes(act) ? SENDING : '');
-    const button = (attrs, label, title, icon) => `<button type="button" class="ghost icon owner-done" ${attrs} aria-label="${label}" title="${esc(title)}">${icon}</button>`;
-    // A tapped action the page cleared while its tap sends (ui-snapshot.js tapped) keeps its glyph, disabled.
-    const action = it.action ?? it.resolved;
-    if (action?.kind === ACTION_KIND.implement) return button(`data-confirm="implement" data-key="${esc(it.key)}"${sending('build')}`, 'Start', 'Start', START);
-    if (action?.kind === ACTION_KIND.close) return button(`data-confirm="finish" data-key="${esc(it.key)}"${sending('finish')}`, 'Done', action.step ? `Done: ${globalThis.BoardUI.refWords(action.step, links)}` : it.release?.state === 'published' ? `Done: published ${it.release.version}` : 'Done', CHECK);
+    const button = (act, label, title, icon) => `<button type="button" class="ghost icon owner-done" data-confirm="${act}" data-key="${esc(it.key)}" aria-label="${label}" title="${esc(title)}">${icon}</button>`;
+    const { action } = it;
+    if (action?.kind === ACTION_KIND.implement) return button('implement', 'Start', 'Start', START);
+    if (action?.kind === ACTION_KIND.close) return button('finish', 'Done', action.step ? `Done: ${globalThis.BoardUI.refWords(action.step, links)}` : it.release?.state === 'published' ? `Done: published ${it.release.version}` : 'Done', CHECK);
     return '';
   };
 
@@ -38,39 +137,45 @@
   const moreButton = (it) => `<button type="button" class="ghost icon card-more" data-card-menu="${esc(it.key)}" aria-haspopup="menu" aria-expanded="false" aria-label="More" title="More">${DOTS}</button>`;
   // docs/adr/2026-12-14-1240-a-bumped-card-shows-an-orange-double-chevron.md
   // A bumped card's orange up arrow, between the lit bell and the "…", and the icon of the menu's Bump and Unbump.
-  // Its tap, like the menu's Unbump, sends card-unbump {key} with no confirm (app-cards.js).
+  // Its tap, like the menu's Unbump, unbumps with no confirm (app-cards.js). One coming off stays, grey, till it is saved,
+  // and its tap bumps again.
   const BUMP = iconText('arrow-to-bar', 'current', '');
-  const bumpAttrs = (key, bumped, sending) => `data-card-bump="${esc(key)}"${bumped ? ' data-bumped' : ''}${sending ? SENDING : ''}`;
-  const UNBUMP_WORDS = 'Bumped · tap to unbump';
-  // A Bump on its way draws the arrow at once.
+  const bumpAttrs = (key, bumped) => `data-card-bump="${esc(key)}"${bumped ? ' data-bumped' : ''}`;
+  // An icon's classes and words while its tap is on its way (mark), or its words when none is.
+  const iconMark = (cls, mark, words) => [mark ? `${cls} ${markClass(mark)}` : cls, attrsHtml(mark ? markAttrs(mark) : { 'aria-label': words, title: words })];
   const bumpButton = (it) => {
-    const sending = it.sending?.includes('bump');
-    return it.bumpedAt || sending ? `<button type="button" class="ghost icon card-bump" ${bumpAttrs(it.key, true, sending)} aria-label="${UNBUMP_WORDS}" title="${UNBUMP_WORDS}">${BUMP}</button>` : '';
+    const mark = it.trying?.bump;
+    if (!it.bumpedAt && !mark) return '';
+    const [cls, said] = iconMark('card-bump', mark, 'Bumped · tap to unbump');
+    return `<button type="button" class="ghost icon ${cls}" ${bumpAttrs(it.key, Boolean(it.bumpedAt))}${said}>${BUMP}</button>`;
   };
   // A card's Bump, an item of its "…" menu: app-cards.js sends card-bump {key} with no confirm, and on a bumped card
   // Unbump sends card-unbump {key}
   // (docs/adr/2026-10-29-1639-a-card-that-hasnt-started-can-be-bumped.md,
   // docs/adr/2026-11-03-0301-build-on-a-blocked-card-queues-it.md,
   // docs/adr/2026-11-17-1100-a-cards-menu-narrows-the-board-to-its-chain.md).
-  const cardBumpItem = (key, bumped, sending = false) => `<button type="button" role="menuitem" ${bumpAttrs(key, bumped, sending)}>${BUMP}<span>${bumped ? 'Unbump' : 'Bump'}</span></button>`;
+  const cardBumpItem = (key, bumped) => `<button type="button" role="menuitem" ${bumpAttrs(key, bumped)}>${BUMP}<span>${bumped ? 'Unbump' : 'Bump'}</span></button>`;
   // [A bell pushes every change on its task, and little else pushes](docs/adr/2026-12-20-2050-a-bell-pushes-every-change-on-its-task-and-little-else-pushes.md)
   // A task's bell or reminder (its bell, its remindWhen) as a lit bell on its card row, before the "…": blue and filled,
-  // bare for the owner's bell, else labelled with the one event the reminder waits on. Its tap (app-cards.js) sends
-  // card-bell {key, on: false}, taking off both. A card with neither draws no bell.
+  // bare for the owner's bell, else labelled with the one event the reminder waits on. Its tap (app-cards.js) takes off
+  // both. One coming off stays, a grey outline with its label, till that is saved, and its tap keeps it. A card with
+  // neither draws no bell.
   const BELL = iconText('bell', 'current', '');
   const BELL_EVENTS = { done: "when it's done", 'needs-you': 'when it needs you' };
   const bellButton = (it) => {
-    if (!it.bell && !it.remindWhen) return '';
-    const label = !it.bell && BELL_EVENTS[it.remindWhen];
-    const words = `Bell on${label ? ` · ${label}` : ''} · tap to cancel`;
-    return `<button type="button" class="ghost icon card-bell" data-card-bell="${esc(it.key)}" data-on${it.sending?.includes('bell') ? SENDING : ''} aria-label="${esc(words)}" title="${esc(words)}">${BELL}${label ? `<span class="card-bell-label">${esc(label)}</span>` : ''}</button>`;
+    const mark = it.trying?.bell;
+    const on = Boolean(it.bell || it.remindWhen);
+    if (!on && !mark) return '';
+    const label = !it.bell && BELL_EVENTS[it.remindWhen ?? mark?.reminder];
+    const [cls, said] = iconMark('card-bell', mark, `Bell on${label ? ` · ${label}` : ''} · tap to cancel`);
+    return `<button type="button" class="ghost icon ${cls}" data-card-bell="${esc(it.key)}"${on ? ' data-on' : ''}${said}>${BELL}${label ? `<span class="card-bell-label">${esc(label)}</span>` : ''}</button>`;
   };
   // The menu's Notify me sets the owner's bell on a card not Done; on a card with a bell or a reminder it reads checked,
   // Stop notifying me, and takes them off as the lit bell does.
   const bellItem = (it) => {
     const on = Boolean(it.bell || it.remindWhen);
     if (it.lane === 'done' && !on) return '';
-    return `<button type="button" role="${on ? 'menuitemcheckbox' : 'menuitem'}"${on ? ' aria-checked="true"' : ''} data-card-bell="${esc(it.key)}"${on ? ' data-on' : ''}${it.sending?.includes('bell') ? SENDING : ''}>${BELL}<span>${on ? 'Stop notifying me' : 'Notify me'}</span></button>`;
+    return `<button type="button" role="${on ? 'menuitemcheckbox' : 'menuitem'}"${on ? ' aria-checked="true"' : ''} data-card-bell="${esc(it.key)}"${on ? ' data-on' : ''}>${BELL}<span>${on ? 'Stop notifying me' : 'Notify me'}</span></button>`;
   };
   // A card's menu (app-cards.js opens it): Bump or Unbump when it can be bumped, Notify me or Stop notifying me
   // (bellItem), Add reviewer (reviewersItem), then Linked when it has links, which narrows the board to its chain (app-search.js showLinked).
@@ -88,7 +193,7 @@
   const PERSON = iconText('person', 'current', '');
   const reviewersItem = (key) => `<button type="button" role="menuitem" data-card-reviewers="${esc(key)}">${PERSON}<span>Add reviewer</span></button>`;
   function cardMenu(it, narrowed = null) {
-    const bump = it.bumpable ? cardBumpItem(it.key, Boolean(it.bumpedAt), it.sending?.includes('bump')) : '';
+    const bump = it.bumpable ? cardBumpItem(it.key, Boolean(it.bumpedAt)) : '';
     return bump + bellItem(it) + (takesReviewers(it) ? reviewersItem(it.key) : '') + (hasLinks(it) ? linkedItem(it.key, narrowed) : '');
   }
   // links: ui-links.js linkContext.
@@ -117,11 +222,5 @@
     return { button: `<button type="button" class="ghost icon ask-start${on ? ' owner-done' : ''}"${tap} aria-label="${label}" title="${label}">${ASK_START}</button>`, line };
   }
 
-  // [A block says what ends it](../../docs/adr/2026-12-24-1115-a-block-says-what-ends-it.md)
-  // Whether a card with no owner's block has an Unblock for its condition. The outbox draws the condition put on or gone
-  // at once (ui-snapshot.js tapped), so while a tap sends its own button stays, disabled: Block for one put on, Unblock
-  // for one cleared.
-  const untilUnblocks = (it) => Boolean(it.sending?.includes('resume') || (it.condition && !it.sending?.includes('hold')));
-
-  Object.assign(globalThis.BoardUI, { untilUnblocks, linkedKeys, hasLinks, takesReviewers, cardMenu, cardActions, cardBumpItem, LINK, askStart });
+  Object.assign(globalThis.BoardUI, { tapBusy, laneIcon, prName, prChips, tagMark, tagChips, REVIEW, reviewAge, reviewerMark, reviewChips, linkedKeys, hasLinks, takesReviewers, cardMenu, cardActions, cardBumpItem, LINK, askStart });
 })();

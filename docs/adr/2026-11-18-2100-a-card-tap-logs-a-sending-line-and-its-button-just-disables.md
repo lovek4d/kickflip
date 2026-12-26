@@ -6,7 +6,9 @@ taps (visuals/T-701/button-audit.html) found some left no line in the thread: Bu
 Decline, a Serve or Kill that the hub took, and a held card's Merge.
 
 Amends [a sending card button spins, and the lane waits for the board](2026-11-17-1335-a-sending-card-button-spins-and-the-lane-waits-for-the-board.md):
-its "The button waits" now reads as below. Its Action needed and lane rules stand. Also amends
+its "The button waits" now reads as below. Its lane rule is replaced by
+[A tap moves its task at once and pulses until it's saved](2026-12-26-1130-a-tap-moves-its-task-at-once-and-pulses-until-its-saved.md),
+which pulses the tap's mark on the task too. Also amends
 [a sending tap spins in its status line](2026-11-18-0500-a-sending-tap-spins-in-its-status-line.md): the thread line's
 spinner is now the only one, since the button no longer spins.
 

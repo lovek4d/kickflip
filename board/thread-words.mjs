@@ -96,6 +96,12 @@ export const COMMAND_TONES = {
 };
 // A tap that asks for a planner, and the brief it owes.
 export const REQUEST_BRIEFS = Object.fromEntries(REQUESTS.map((r) => [r.event, r.brief]));
+// What the owner sent with a request, from its event's data: the ask its brief holds (todo-phase.mjs owe), {} for a bare tap.
+export const requestAsk = ({ text, files, question, note, choice }) => ({
+  ...(text ? { text: String(text) } : {}),
+  ...(Array.isArray(files) && files.length ? { files } : {}),
+  ...(question ? { question: String(question), ...(note ? { note: String(note) } : {}), ...(choice != null ? { choice } : {}) } : {}),
+});
 export const REQUEST_COMMANDS = { ...REQUEST_BRIEFS, ...PAST_REQUESTS, 'reask-request': 'reask' };
 export const ACTION_LABELS = { 'mark-ready': 'Mark ready', ...Object.fromEntries(Object.entries(REQUEST_COMMANDS).map(([kind, key]) => [kind, COMMANDS[key]])) };
 export const ANSWERS_SUBMITTED = 'answers submitted';

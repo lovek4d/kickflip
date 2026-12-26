@@ -3,7 +3,7 @@
 // ui-patch.js.
 BoardView.part((B) => {
   const { $, store, state, links } = B;
-  const { esc, setHTML, threadMessages, dropZone, sendButton, requestRow, requestOf, requestShown, requestBy, REQUEST_BUTTON, typedText, boxSkill, fetchJSON, doneButton, doneTone, untilUnblocks, waitOn, stopAsk, BUTTON } = BoardUI;
+  const { esc, setHTML, threadMessages, dropZone, sendButton, requestRow, requestOf, requestShown, requestBy, REQUEST_BUTTON, typedText, boxSkill, fetchJSON, doneButton, doneTone, tapBusy, waitOn, stopAsk, BUTTON } = BoardUI;
 
   const thread = (key) => `<div class="thread" data-thread="${esc(key)}"><div class="muted small">Loading thread…</div></div>`;
 
@@ -21,15 +21,15 @@ BoardView.part((B) => {
   const replyTone = (item) => (BoardUI.resolvedByOf(item?.action) === BUTTON.reply ? 'resolves' : undefined);
   const laneSends = (item) => (item?.lane === 'todo' ? (item.ready ? 'todo-ready' : item.staging ? 'todo-staged' : 'todo')
     : item?.lane === 'review' ? ['review', doneTone(item)].filter(Boolean).join(' ')
-    : item?.lane === 'progress' ? (item.ownerBlock ? 'progress-blocked' : untilUnblocks(item) ? 'progress-until' : 'progress')
+    : item?.lane === 'progress' ? (item.ownerBlock ? 'progress-blocked' : item.condition ? 'progress-until' : 'progress')
     : item?.lane === 'done' ? 'done' : 'one');
   const sendsOf = (item) => [laneSends(item), BoardUI.resolvedByOf(item?.action) === BUTTON.implement && 'implement-resolves', replyTone(item) && 'reply-resolves', item?.sending && `sending-${item.sending.join("-")}`].filter(Boolean).join(' ');
   const pair = (kind, html) => `<span class="send-actions" data-sends="${kind}">${html}</span>`;
   // docs/adr/2026-12-17-2330-every-button-under-a-thread-box-sends-its-text.md: each button here sends the box's text with its tap.
   const sends = (kind, item) => {
     const reply = sendButton('Reply', 0, ' data-intent="reply"', replyTone(item));
-    // A second button whose tap is sending is disabled (ui.js SENDING) until the board answers (ui-snapshot.js tapped).
-    const busy = (act) => (item?.sending?.includes(act) ? BoardUI.SENDING : '');
+    // A second button is disabled (ui.js SENDING) while its tap, or one that moves the task, is on its way.
+    const busy = (act) => (tapBusy(item, act) ? BoardUI.SENDING : '');
     const card = (label, act, cls = '') => sendButton(label, 1, `${cls ? ` class="${cls}"` : ''} data-confirm="${act}" data-key="${esc(item.key)}"${busy(act)}`);
     const second = kind.startsWith('todo-') ? card('Cancel', 'cancel')
       : kind.startsWith('todo') ? sendButton('Start', 1, ` class="build${kind.includes('implement-resolves') ? ' resolves' : ''}" data-intent="build"${busy('build')}`)
@@ -51,7 +51,7 @@ BoardView.part((B) => {
     // outside New and Todo (threads.css), disabled while Start or its own request sends (ui.js SENDING).
     el.dataset.requestWords = requestShown(item) ? 'shown' : 'hidden';
     for (const b of el.querySelectorAll('.request-row button')) {
-      b.disabled = Boolean(item?.sending?.includes('build') || item?.sending?.includes(requestOf(b)));
+      b.disabled = tapBusy(item, requestOf(b));
     }
   }
 
@@ -92,7 +92,7 @@ BoardView.part((B) => {
   });
 
   // The outbox's entries (app-outbox.js), which this file draws, sends and takes back.
-  const { outbox, setOutbox, sendBox, queuedFor, startsAsk, isOnAsk, waits, nextOf, eventOf, bodyOf, heldUrl, takeBack, clock, sendLapsed } = B.outbox;
+  const { outbox, setOutbox, sendBox, queuedFor, startsAsk, isOnAsk, partOf, waits, nextOf, eventOf, bodyOf, heldUrl, takeBack, clock, sendLapsed } = B.outbox;
   const { stateOf, outboxSends } = BoardUI;
   // An entry's box as the drawing helpers read it (BoardUI.sentFiles), drawn from the box's files as they are now.
   const uploadsOf = (m) => ({ box: sendBox(m), list: BoardAttach.list(sendBox(m), B.site.root) });
@@ -410,9 +410,8 @@ BoardView.part((B) => {
 
   // [A failed send retries by itself, and an X takes it back](../../docs/adr/2026-12-26-1045-a-failed-send-retries-by-itself-and-an-x-takes-it-back.md)
   // Each card's sends go in order (app-sends.js outboxSends): each leaves the outbox once the board has it, and the
-  // thread loads with it in place while the next one goes. A card tap's button waits while the tap is in the outbox
-  // (ui-snapshot.js tapped), and its card changes lane only with the board's answer; a card tap's change of lane or hold
-  // changes the box's send buttons. The New task box's asks (no key) go the same way; the board their answer lands holds
+  // thread loads with it in place while the next one goes. Its card draws as a tap leaves it from the start
+  // (ui-snapshot.js tapped), the box's send buttons with it. The New task box's asks (no key) go the same way; the board their answer lands holds
   // each one's own New strip row.
   // patchedAt: by sendId, the last thread patch of its card when a send's try went.
   const patchedAt = new Map();
@@ -490,21 +489,29 @@ BoardView.part((B) => {
   // A tap goes into the outbox and shows at once, and its button is free for the next. attached names a composer whose
   // files the tap takes into its own box, to send once they are all up.
   // A tap keeps the version of the card it was drawn on (domain.mjs version), which the board checks the card against.
-  // said: a keyless tap's words in the New strip. pin: the card the page holds on screen, when the owner tapped on
-  // another than key. heldUntil: when a tap the owner can still take back goes by itself (app-outbox.js sendLapsed),
-  // should the page never send it. → the tap's sendId
-  function enqueue(key, { kind, text = '', files = [], intent, fields, attached, said, pin = key, heldUntil } = {}) {
+  // said: a keyless tap's words in the New strip. until: when a timed Block ends. heldUntil: when a tap the owner can
+  // still take back goes by itself (app-outbox.js sendLapsed), should the page never send it. The card's refused taps of
+  // the same part, whose reason this one answers, go; one with words of the owner's stays till its X. → the tap's sendId
+  /** @param {string | undefined} key @param {{kind?: string, text?: string, files?: any[], intent?: string | null, fields?: any, attached?: string, said?: string, until?: string, heldUntil?: number}} [tap] */
+  function enqueue(key, { kind, text = '', files = [], intent, fields, attached, said, until, heldUntil } = {}) {
     const version = key && state.board?.items.find((i) => i.key === key)?.version;
-    const m = { sendId: newSendId(), key, ...(kind ? { kind } : {}), text, files, ...(intent ? { intent } : {}), ...(fields ? { fields } : {}), ...(said ? { said } : {}), ...(version ? { version } : {}), ...(heldUntil ? { heldUntil } : {}), ts: new Date().toISOString() };
+    const m = { sendId: newSendId(), key, ...(kind ? { kind } : {}), text, files, ...(intent ? { intent } : {}), ...(fields ? { fields } : {}), ...(said ? { said } : {}), ...(until ? { until } : {}), ...(version ? { version } : {}), ...(heldUntil ? { heldUntil } : {}), ts: new Date().toISOString() };
     if (attached) {
       BoardAttach.move(attached, sendBox(m), B.site.root);
       m.uploads = BoardAttach.saved(sendBox(m), B.site.root);
     }
-    setOutbox([...outbox(), m]);
-    if (heldUntil) return m.sendId;
-    if (pin && kind !== 'card-done') B.pinCard(pin);
-    sendQueued(key);
+    const part = key ? partOf(m) : null;
+    const answered = (o) => part !== null && o.refused && o.key === key && partOf(o) === part && !typed(o) && !o.files.length && !o.uploads;
+    setOutbox([...outbox().filter((o) => !answered(o)), m]);
+    if (!heldUntil) sendQueued(key);
     return m.sendId;
+  }
+  // [A tap moves its task at once and pulses until it's saved](../../docs/adr/2026-12-26-1130-a-tap-moves-its-task-at-once-and-pulses-until-its-saved.md)
+  // The owner's tap on what goes on or off, a bump, a bell, a tag or a reviewer: one still on its way is taken back, as
+  // the board may have it already, and any other sends tap, the other way.
+  function flip(key, tap) {
+    const last = queuedFor(key).findLast((m) => !m.refused && partOf(m) === partOf(tap));
+    if (last && !last.back) outgoing.dismiss(last.sendId); else enqueue(key, tap);
   }
   // Sends before it draws: a page being left is ended soon after its pagehide starts.
   function sendQueued(key) {
@@ -529,14 +536,26 @@ BoardView.part((B) => {
     const card = ev.target.closest('[data-not-sent]')?.closest('details.item[open]');
     if (!card) return;
     ev.preventDefault();
-    const send = card.querySelector('[data-try], [data-unsend]');
+    const send = card.querySelector('[data-thread] :is([data-try], [data-unsend])');
     if (send) B.scrollInto(send, { block: 'center' });
   });
 
-  // A tap on a retrying send's red mark tries it at once, and its X takes it back.
+  // A tap on a retrying send's red mark, in a thread, the New strip or on its card, tries it at once, and its X takes it
+  // back; on a card's title it leaves the card open or shut.
+  const tryMark = (ev) => {
+    const mark = ev.target.closest?.('[data-try], [data-unsend]');
+    return mark?.closest('details.item, [data-thread], #newStrip') ? mark : null;
+  };
+  B.on(B.root, 'keydown', (ev) => {
+    const mark = (ev.key === 'Enter' || ev.key === ' ') && tryMark(ev);
+    if (!mark || mark.matches('button')) return;
+    ev.preventDefault();
+    mark.click();
+  });
   B.on(B.root, 'click', (ev) => {
-    const b = ev.target.closest('button[data-try], button[data-unsend]');
-    if (!b?.closest('[data-thread], #newStrip')) return;
+    const b = tryMark(ev);
+    if (!b) return;
+    ev.preventDefault();
     const sendId = b.dataset.try || b.dataset.unsend;
     const from = scripts.some((m) => m.sendId === sendId) ? scriptTaps : outbox().some((m) => m.sendId === sendId) ? outgoing : B.answerSends;
     if (b.dataset.try) from.tryNow(sendId); else from.dismiss(sendId);
@@ -653,7 +672,7 @@ BoardView.part((B) => {
   });
 
   Object.assign(B, {
-    thread, renderThread, loadThread, takeThreads, threadsFill, resendOutbox, linkChanged, enqueue, sendQueued, tapFromBox, postTap, unsentAsks, heldAsks, deletingIn, startingOf, sendBox, answerChanged,
+    thread, renderThread, loadThread, takeThreads, threadsFill, resendOutbox, linkChanged, enqueue, flip, sendQueued, tapFromBox, postTap, unsentAsks, heldAsks, deletingIn, startingOf, sendBox, answerChanged,
     repaintThread: (key) => { if (state.threadCache.has(key)) renderThread(key, state.threadCache.get(key)); },
     syncSends: (key) => { const el = $(`[data-thread="${CSS.escape(key)}"]`); if (el) syncSends(el, key); },
   });

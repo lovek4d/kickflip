@@ -2,7 +2,7 @@
 // KEPT), which the board page paints live on open and catches up from
 // (docs/adr/2026-11-05-1819-the-board-syncs-by-change-number.md, docs/adr/2026-11-14-1340-threads-ride-the-boards-sync.md,
 // docs/adr/2026-11-15-1200-notes-ride-the-boards-sync.md).
-// Needs ui.js and ui-enums.js.
+// Needs ui.js and ui-enums.js; the outbox's drawing, tapped, needs ui-order.js and app-sends.js too.
 (function () {
   const { KEEPS, KEPT, TASK_KEPT, FILES_KEPT, keeps } = globalThis.BoardUI;
   // [One table says what a device keeps](../../docs/adr/2026-12-25-1050-one-table-says-what-a-device-keeps.md)
@@ -242,64 +242,106 @@
   }
 
   // The board's items as this browser's outbox has them drawn
-  // (docs/adr/2026-11-17-1335-a-sending-card-button-spins-and-the-lane-waits-for-the-board.md): a card with a tap in the
-  // outbox, on its way or retrying, carries its tapped buttons as sending, a list of acts ('finish', 'build',
-  // 'merge', 'ready', 'hold', 'resume', 'reopen', 'cancel', 'bump', 'bell', and each request's flag from ui-requests.js REQUESTS),
-  // which draws each of those buttons disabled (ui.js SENDING; its thread line carries the spinner,
-  // docs/adr/2026-11-18-2100-a-card-tap-logs-a-sending-line-and-its-button-just-disables.md), and drops the Action needed a tapped button resolves,
-  // keeping it as resolved for the card's top-right glyph, which stays drawn, disabled (ui-cards.js ownerNext). Its lane,
-  // phase and order stay as the board has them until the board answers. A Merge also reads merging (ui-cards.js mergeButton).
+  // ([A tap moves its task at once and pulses until it's saved](../../docs/adr/2026-12-26-1130-a-tap-moves-its-task-at-once-and-pulses-until-its-saved.md)):
+  // a card with a tap in the outbox, on its way or retrying, draws whole as the board will have it, in the place it will
+  // have, with
+  //   trying     its marks still to be saved, by what each is on ('state', the lane icon, 'prs', 'bump', 'bell', 'tag <name>',
+  //              'reviewer <name>'), each as app-sends.js stateOf has its send, with its words, off for one coming off, and
+  //              flips, what a tap on it does where that isn't trying now (ui-progress-bar.js markAttrs)
+  //   sending    the tapped buttons' acts ('finish', 'build', 'merge', 'ready', 'hold', 'resume', 'reopen', 'cancel', and each
+  //              request's flag from ui-requests.js REQUESTS), which are disabled meanwhile (ui-card-actions.js tapBusy)
+  //   refusals   {sendId, words} of each tap the board refused, until its X or another tap of the same part
   // A condition put on or cleared is Block's or Unblock's tap, from its Blocked by chip too; a blocker's is no button's.
   const TAP_ACTS = { 'card-done': () => 'finish', 'card-merge': () => 'merge', 'card-ready': () => 'ready', 'card-hold': (m) => (m.fields.hold ? 'hold' : 'resume'), 'card-reopen': () => 'reopen',
     'card-block': (m) => (m.fields.until === undefined ? null : m.fields.on ? 'hold' : 'resume'),
-    'card-cancel': () => 'cancel', 'card-bump': () => 'bump', 'card-unbump': () => 'bump', 'card-bell': () => 'bell',
+    'card-cancel': () => 'cancel',
     ...Object.fromEntries(globalThis.BoardUI.REQUESTS.map((r) => [r.event, () => r.flag])) };
   const tapAct = (m) => (m.intent === 'build' ? 'build' : TAP_ACTS[m.kind]?.(m));
+  const TAP_WORDS = { finish: 'Done', reopen: 'Reopen', build: 'Start', cancel: 'Cancel', hold: 'Block', resume: 'Unblock', merge: 'Merge', ready: 'Ready' };
+  // What a tap the board refused reads on its card, before the board's reason.
+  const onOff = (on, off) => (m) => (m.fields.on ? on : off);
+  const NOT_DONE = { finish: 'Not done', reopen: 'Not reopened', build: 'Not started', cancel: 'Not cancelled', hold: 'Not blocked', resume: 'Not unblocked', merge: 'Not merged', ready: 'Not marked ready' };
+  const NOT_CHANGED = { 'card-bump': () => 'Not bumped', 'card-unbump': () => 'Not unbumped', 'card-bell': onOff('Notify me not set', 'Bell not taken off'), 'card-tag': onOff('Tag not added', 'Tag not removed'),
+    'card-reviewer': onOff('Reviewer not added', 'Reviewer not removed'), 'card-relate': onOff('Link not added', 'Link not removed'), 'card-block': onOff('Blocker not added', 'Blocker not removed') };
+  const notDone = (m) => NOT_DONE[tapAct(m)] ?? NOT_CHANGED[m.kind]?.(m);
+
+  // The footer of card it with the owner's block and the condition given; what else blocks it stays.
+  function blockedAs(it, { ownerBlock, condition }) {
+    const was = (it.footer || []).find((e) => e.kind === 'blocked');
+    const deps = was?.deps || [];
+    const tail = condition ? `${deps.length ? ' and until' : 'blocked until'} ${condition}` : '';
+    const blocked = condition === (it.condition ?? null) ? was : (deps.length || tail) && { kind: 'blocked', lead: 'blocked by ', deps, tail };
+    return { ownerBlock, condition, blocked: Boolean(ownerBlock || blocked),
+      footer: [ownerBlock && { kind: 'owner-block', until: ownerBlock.until }, blocked, ...(it.footer || []).filter((e) => !['owner-block', 'blocked'].includes(e.kind))].filter(Boolean) };
+  }
+  // A clear that names its condition leaves any other, as the board does (cards.mjs blockItem).
+  const cleared = (condition, until) => (until && until !== condition ? condition : null);
+  const untilTap = (it, { until, on }) => blockedAs(it, { ownerBlock: it.ownerBlock ?? null, condition: on ? until.trim() : cleared(it.condition, until) });
+  // Nothing works on a closed task or waits on anyone (domain.mjs), so it draws no status line, footer word or action.
+  const CLOSED = { action: null, next: null, footer: [], ownerBlock: null, blocked: false, bumpable: false, bumpedAt: null, holdable: false, finishable: false, ready: false, staging: false, stalled: null, plannerQueued: false,
+    waits: [], working: false, busyHold: null, planning: null, landLine: null, verifying: null, rebaseFailed: null, builder: null, refusal: null, landStopped: null, release: null, beside: [], queuePlace: null };
+  // What each tap of the task's state leaves of card it, as the board will have it. What the page can't know, such as what
+  // a Done unblocks elsewhere, comes with the board's answer.
+  const TAPPED = {
+    finish: (it, m) => ({ ...CLOSED, lane: 'done', phase: (it.prs || []).some((p) => p.status === globalThis.BoardUI.PR_STATE.merged) ? 'merged' : 'closed', laneSince: m.ts, sortAt: m.ts,
+      ...(it.questions ? { questions: { ...it.questions, open: 0, answered: 0, replied: 0, state: 'resolved' } } : {}) }),
+    // The board places it in In Review by when it was made, which a Done card doesn't carry, so it is last there till then.
+    reopen: (it, m) => ({ lane: 'review', phase: null, action: null, next: null, commit: null, bumpable: true, holdable: true, finishable: true, laneSince: m.ts, sortAt: null }),
+    build: () => ({ phase: 'staging', storedPhase: 'staging', staging: true, ready: false }),
+    cancel: () => ({ phase: 'discussing', storedPhase: 'discussing', staging: false, ready: false, queuePlace: null }),
+    hold: (it, m) => (m.fields.until === undefined ? blockedAs(it, { ownerBlock: { until: m.until ?? null }, condition: it.condition ?? null }) : untilTap(it, m.fields)),
+    resume: (it, m) => (m.fields.until === undefined ? blockedAs(it, { ownerBlock: null, condition: it.condition ?? null }) : untilTap(it, m.fields)),
+    merge: () => ({ merging: true }),
+    ready: () => ({}),
+  };
+  const same = (a, b) => a.toLowerCase() === b.toLowerCase();
+  // [A tap moves its task at once and pulses until it's saved](../../docs/adr/2026-12-26-1130-a-tap-moves-its-task-at-once-and-pulses-until-its-saved.md)
+  // Card it as tap m of its state leaves it: the action the tap resolves, and its Next, go at once, a Done clearing any.
+  // An Action needed cleared is kept as resolved, which the board's count still holds (ui-cards.js filterCounts).
+  function stateTap(it, m, act) {
+    const { BUTTON, PR_STATE, resolvedByOf, needsAction, stateOf } = globalThis.BoardUI;
+    const resolves = { build: BUTTON.implement, merge: BUTTON.merge, ready: BUTTON.github };
+    const clears = act === 'finish' || (Boolean(it.action) && resolves[act] === resolvedByOf(it.action));
+    // A Merge and a Ready pulse on the badges of the PRs they are for, everything else on the lane icon.
+    const prs = { merge: PR_STATE.open, ready: PR_STATE.draft }[act];
+    const at = (it.prs || []).some((p) => p.status === prs) ? 'prs' : 'state';
+    // One retrying holds up those after it, so the mark stays its.
+    const was = it.trying?.[at];
+    const mark = was?.state === 'retrying' ? was : { ...stateOf(m), words: TAP_WORDS[act], ...(at === 'prs' ? { status: prs } : {}) };
+    return { ...(clears ? { action: null, next: null, ...(needsAction(it) ? { resolved: it.action } : {}) } : {}), ...TAPPED[act](it, m),
+      trying: { ...it.trying, [at]: mark } };
+  }
+  // The taps that go on or off, by kind: what each leaves of card it, on the way it now goes, and its mark: under at, with
+  // its words, and flips, what a tap on the mark does. One being taken back (back) goes the other way.
+  const FLIPS = {
+    bump: (it, on, m) => ({ bumpedAt: on ? m.ts : null, at: 'bump', words: on ? 'Bump' : 'Unbump', flips: on ? 'Tap to take it off' : 'Tap to bump again' }),
+    // A reminder's label stays with its bell while that comes off.
+    bell: (it, on) => ({ ...(!on ? { bell: false, remindWhen: null } : it.bell || it.remindWhen ? {} : { bell: true }), at: 'bell', words: on ? 'Notify me' : 'Stop notifying me',
+      flips: on ? 'Tap to take it off' : 'Tap to keep notifying', ...(on || it.bell ? {} : { reminder: it.remindWhen }) }),
+    // tagsDrawn, reviewersDrawn and extrasDrawn: every one its card draws, those coming off too, in place.
+    tag: (it, on, { fields: { tag } }) => {
+      const tags = it.tags || [];
+      const drawn = it.tagsDrawn ?? tags;
+      const has = (list) => list.some((t) => same(t, tag));
+      return { tags: !on ? tags.filter((t) => !same(t, tag)) : has(tags) ? tags : [...tags, tag], tagsDrawn: has(drawn) ? drawn : [...drawn, tag], at: `tag ${tag.toLowerCase()}`, words: `Tag ${tag} ${on ? 'added' : 'removed'}` };
+    },
+    reviewer: (it, on, { fields: { reviewer: id, name } }) => {
+      const put = (list, one, is) => (list.some(is) ? list : [...list, one]);
+      const [isId, isName] = [(r) => r.id === id, (n) => n === name];
+      const them = { id, name };
+      return { extraReviewers: on ? put(it.extraReviewers, them, isId) : it.extraReviewers.filter((r) => !isId(r)), extrasDrawn: put(it.extrasDrawn ?? it.extraReviewers, them, isId),
+        reviewers: on ? put(it.reviewers, name, isName) : it.reviewers.filter((n) => !isName(n)), reviewersDrawn: put(it.reviewersDrawn ?? it.reviewers, name, isName),
+        at: `reviewer ${name}`, words: `Reviewer ${name} ${on ? 'added' : 'removed'}` };
+    },
+  };
+  const FLIP_OF = { 'card-bump': 'bump', 'card-unbump': 'bump', 'card-bell': 'bell', 'card-tag': 'tag', 'card-reviewer': 'reviewer' };
+  function flipTap(it, m) {
+    const on = (m.kind === 'card-bump' || Boolean(m.fields?.on)) !== Boolean(m.back);
+    const { at, words, flips, reminder, ...drawn } = FLIPS[FLIP_OF[m.kind]](it, on, m);
+    return { ...drawn, trying: { ...it.trying, [at]: { ...globalThis.BoardUI.stateOf(m), words, off: !on, ...(flips ? { flips } : {}), ...(reminder ? { reminder } : {}) } } };
+  }
+
   const tapped = (items, outbox) => {
-    const sending = new Map();
-    // docs/adr/2026-11-22-0200-a-card-carries-board-only-tags.md: a tag's pick or × (card-tag) disables nothing; its card
-    // draws with the tag put on or taken off at once.
-    const picks = new Map();
-    // An extra reviewer's pick or × (card-reviewer) draws the same way.
-    const reviewing = new Map();
-    // docs/adr/2026-11-25-0405-the-owner-links-and-unlinks-a-cards-related-to-by-hand.md: a link's pick or × (card-relate)
-    // disables nothing either; both cards draw with the link made or gone at once, as a link shows on both.
-    const relinks = new Map();
-    const relink = (key, other, on) => relinks.set(key, [...(relinks.get(key) || []), { other, on }]);
-    // docs/adr/2026-12-04-2330-the-owner-adds-and-removes-blockers-by-hand.md: a blocker's pick or × (card-block)
-    // disables nothing either, a condition's only Block or Unblock (TAP_ACTS); its card's Blocked by row and the blocker's Blocks row draw it put on or
-    // taken off at once, and its footer as the board answers.
-    const reblocks = new Map();
-    const reblocking = new Map();
-    // A bell put on (card-bell) draws lit at once; one taken off stays as the board has it until the board answers.
-    const bells = new Set();
-    for (const m of outbox) {
-      // One the owner can still take back (app-outbox.js), one the board refused and one being taken back leave their card
-      // as the board has it. One that retries stays drawn.
-      if (m.heldUntil || m.refused || m.back) continue;
-      const key = m.key ?? m.fields?.key;
-      if (m.kind === 'card-tag') picks.set(key, [...(picks.get(key) || []), m.fields]);
-      if (m.kind === 'card-reviewer') reviewing.set(key, [...(reviewing.get(key) || []), m.fields]);
-      if (m.kind === 'card-bell' && m.fields.on) bells.add(key);
-      if (m.kind === 'card-block') {
-        reblocks.set(key, [...(reblocks.get(key) || []), m.fields]);
-        const { dep, on } = m.fields;
-        if (dep) reblocking.set(dep, [...(reblocking.get(dep) || []), { other: key, on }]);
-      }
-      if (m.kind === 'card-relate') {
-        relink(key, m.fields.other, m.fields.on);
-        relink(m.fields.other, key, m.fields.on);
-      }
-      const act = tapAct(m);
-      if (!act) continue;
-      sending.set(key, [...new Set([...(sending.get(key) || []), act])]);
-    }
-    if (!sending.size && !picks.size && !reviewing.size && !relinks.size && !reblocks.size) return items;
-    const { BUTTON, resolvedByOf } = globalThis.BoardUI;
-    const resolves = { finish: BUTTON.done, build: BUTTON.implement, merge: BUTTON.merge, ready: BUTTON.github };
-    const same = (a, b) => a.toLowerCase() === b.toLowerCase();
-    const picked = (tags, { tag, on }) => (on ? (tags.some((t) => same(t, tag)) ? tags : [...tags, tag]) : tags.filter((t) => !same(t, tag)));
-    const reviewed = (extras, { reviewer, name, on }) => [...extras.filter((r) => r.id !== reviewer), ...(on ? [{ id: reviewer, name }] : [])];
     const byKey = new Map(items.map((i) => [i.key, i]));
     const linked = (related, { other, on }) => {
       const kept = related.filter((l) => l.key !== other);
@@ -313,24 +355,43 @@
       const card = byKey.get(dep);
       return card ? { key: dep, ref: card.ref, lane: card.lane } : { key: dep, ref: dep.slice(dep.indexOf('/') + 1) };
     };
-    // A clear that names its condition leaves any other, as the board does (cards.mjs blockItem).
-    const cleared = (condition, until) => (until && until !== condition ? condition : null);
-    const reblocked = ({ blockers, condition }, pick) => (pick.until !== undefined ? { blockers, condition: pick.on ? pick.until.trim() : cleared(condition, pick.until) }
-      : { blockers: [...blockers.filter((b) => b.key !== pick.dep), ...(pick.on ? [blockerOf(pick)] : [])], condition });
-    return items.map((it) => {
-      const acts = sending.get(it.key);
-      const tags = picks.get(it.key)?.reduce(picked, it.tags || []);
-      const related = relinks.get(it.key)?.reduce(linked, it.related || []);
-      const blocked = reblocks.get(it.key)?.reduce(reblocked, { blockers: it.blockers || [], condition: it.condition ?? null });
-      const blocks = reblocking.get(it.key)?.reduce(linked, it.blocks || []);
-      const extraReviewers = reviewing.get(it.key)?.reduce(reviewed, it.extraReviewers);
-      // An extra taken off leaves the card's reviewers too, as one put on has no PR face to draw until the board answers.
-      const reviewers = extraReviewers && it.reviewers.filter((n) => !it.extraReviewers.some((r) => r.name === n) || extraReviewers.some((r) => r.name === n));
-      const drawn = { ...(tags ? { tags } : {}), ...(extraReviewers ? { extraReviewers, reviewers } : {}), ...(related ? { related } : {}), ...blocked, ...(blocks ? { blocks } : {}), ...(bells.has(it.key) ? { bell: true } : {}) };
-      if (!acts) return Object.keys(drawn).length ? { ...it, ...drawn } : it;
-      const clears = acts.some((act) => resolves[act] === resolvedByOf(it.action));
-      return { ...it, ...drawn, sending: acts, ...(acts.includes('merge') ? { merging: true } : {}), ...(clears ? { action: null, resolved: it.action } : {}) };
-    });
+    // What the outbox changes of each card, by its key, in the order sent: each a function of the card, giving the fields it changes.
+    const changes = new Map();
+    const change = (key, fn) => changes.set(key, [...(changes.get(key) || []), fn]);
+    for (const m of outbox) {
+      const key = m.key ?? m.fields?.key;
+      // One the owner can still take back (app-outbox.js) leaves its card as the board has it.
+      if (m.heldUntil) continue;
+      // So does one the board refused, its reason on the card.
+      if (m.refused) {
+        const words = notDone(m);
+        if (words) change(key, (it) => ({ refusals: [...(it.refusals || []), { sendId: m.sendId, words: `${words}: ${m.refused}` }] }));
+        continue;
+      }
+      if (Object.hasOwn(FLIP_OF, m.kind ?? '')) { change(key, (it) => flipTap(it, m)); continue; }
+      // And one being taken back.
+      if (m.back) continue;
+      // docs/adr/2026-11-25-0405-the-owner-links-and-unlinks-a-cards-related-to-by-hand.md: a link shows on both its cards.
+      if (m.kind === 'card-relate') {
+        change(key, (it) => ({ related: linked(it.related || [], m.fields) }));
+        change(m.fields.other, (it) => ({ related: linked(it.related || [], { other: key, on: m.fields.on }) }));
+      }
+      // docs/adr/2026-12-04-2330-the-owner-adds-and-removes-blockers-by-hand.md: a blocker shows on its card's Blocked by row
+      // and the blocker's Blocks row, and in the footer once the board answers.
+      if (m.kind === 'card-block' && m.fields.until === undefined) {
+        const { dep, on } = m.fields;
+        change(key, (it) => ({ blockers: [...(it.blockers || []).filter((b) => b.key !== dep), ...(on ? [blockerOf(m.fields)] : [])] }));
+        change(dep, (it) => ({ blocks: linked(it.blocks || [], { other: key, on }) }));
+      }
+      const act = tapAct(m);
+      if (!act) continue;
+      change(key, (it) => ({ sending: [...new Set([...(it.sending || []), act])], ...(TAPPED[act] ? stateTap(it, m, act) : {}) }));
+    }
+    if (!changes.size) return items;
+    const drawn = items.map((it) => (changes.get(it.key) || []).reduce((card, fn) => ({ ...card, ...fn(card) }), it));
+    // A card that moves takes the place the board will give it.
+    const moved = drawn.some((it, n) => it.lane !== items[n].lane || Boolean(it.bumpedAt) !== Boolean(items[n].bumpedAt));
+    return moved ? drawn.sort(globalThis.BoardUI.laneOrder) : drawn;
   };
 
   // The board's items as the answer outbox has them drawn: a card whose open questions all have an answer set in it,

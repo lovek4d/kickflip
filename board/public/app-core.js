@@ -41,7 +41,7 @@ BoardView.part((B) => {
   // To a position, never by an amount: Safari lands a scrollBy twice on a column that has just begun to scroll.
   const scrollByY = (dy) => scrollToY(scrollNow() + dy);
   const topOf = (el) => el.getBoundingClientRect().top;
-  const laneOf = (card) => card.closest('details.lane')?.dataset.lane;
+  const laneOf = (card) => card.closest('[data-lane]')?.dataset.lane;
   // Whether card is in a shut lane or fold, where it shows nowhere, though the browser may still give it a box.
   const tucked = (card) => Boolean(card.parentElement.closest('details:not([open])'));
   // On screen: any part of a shown card's box is in the viewport. The screen is the scrolling column below the header
@@ -58,10 +58,10 @@ BoardView.part((B) => {
     return r.bottom > r.top && (lane === undefined || laneOf(card) === lane) ? card : null;
   };
   const shownEl = (el) => (el && el.getBoundingClientRect().height > 0 ? el : null);
-  // An anchor is {find, top}: a function finding it again after a repaint, null once it doesn't show, and its top on
-  // screen. A card's finds it only in the lane it is in now, since a card that changed lane is the one leaving
-  // (docs/adr/2026-11-15-1030-a-card-moving-off-screen-leaves-the-visible-cards-where-they-were.md).
-  const cardAnchor = (card) => ({ find: findCard(card.dataset.key, laneOf(card)), top: topOf(card) });
+  // An anchor is {find, top, key?}: a function finding it again after a repaint, null once it doesn't show, its top on
+  // screen, and the card it is of or in. A card's finds it only in the lane it is in now, since a card that changed lane is
+  // the one leaving (docs/adr/2026-11-15-1030-a-card-moving-off-screen-leaves-the-visible-cards-where-they-were.md).
+  const cardAnchor = (card) => ({ key: card.dataset.key, find: findCard(card.dataset.key, laneOf(card)), top: topOf(card) });
   function laneTitleAnchor(title) {
     const selector = `details.lane[data-lane="${CSS.escape(title.parentElement.dataset.lane)}"] > summary`;
     return { find: () => shownEl($(selector)), top: topOf(title) };
@@ -83,15 +83,15 @@ BoardView.part((B) => {
       const over = cardAnchor(card);
       const line = hit.closest('[data-line]');
       const selector = line && `[data-line="${CSS.escape(line.getAttribute('data-line'))}"]`;
-      return [...(line ? [{ find: () => shownEl(over.find()?.querySelector(selector)), top: topOf(line) }] : []), over];
+      return [...(line ? [{ key: over.key, find: () => shownEl(over.find()?.querySelector(selector)), top: topOf(line) }] : []), over];
     }
     const title = hit.closest('details.lane > summary');
     return title ? [laneTitleAnchor(title)] : [];
   }
   // The field a repaint blurred, which stays the anchor, drawn anew or not yet, until the owner scrolls or presses
   // something: a phone doesn't raise its keyboard for the refocus, and the keyboard closing resizes and scrolls the page
-  // without the owner doing either. A card a link landed on (land) or the owner just acted on (pinCard) is pinned the same
-  // way, and so is what the end of a search held while the keyboard closes (keyboard, set by steadyPastKeyboard).
+  // without the owner doing either. A card a link landed on (land) or opened in place (pinCard) is pinned the same way,
+  // and so is what the end of a search held while the keyboard closes (keyboard, set by steadyPastKeyboard).
   let pinned = null;
   // The card, lane or fold whose title the owner last tapped (holdTitle), until they scroll.
   let opened = null;
@@ -103,13 +103,13 @@ BoardView.part((B) => {
   let source = null;
   // Whether a modal sheet covers the board.
   let covered = false;
-  // The place kept through a turn of the phone (startTurn), {find, offset, rise, settled}: what the board held as it began,
+  // The place kept through a turn of the phone (startTurn), {key?, find, offset, rise, settled}: what the board held as it began,
   // or the line being read in it, and how far below the screen's top. Kept until the owner's next touch on the board, so
   // turning back is exact. {atTop: true} is the board's own top.
   let turned = null;
   // The card last tapped, {key, moves, top}: a scroll or press since voids it.
   let tapped = null;
-  const sourceAnchor = () => { const card = source?.find(); return card ? { find: source.find, top: topOf(card) } : null; };
+  const sourceAnchor = () => { const card = source?.find(); return card ? { key: source.key, find: source.find, top: topOf(card) } : null; };
   // When each thing the board holds ends, by what happened. The source ends as the last sheet closes too
   // (returnToSource), and a pinned or opened one once it no longer shows (anchorNow).
   const ended = {
@@ -135,7 +135,7 @@ BoardView.part((B) => {
     if (opened) yield opened;
     const cards = [...B.$$('details.item')].filter(onScreen);
     // Followed into any lane, so the screen looks the same.
-    for (const card of cards.filter(fillsScreen)) yield { find: findCard(card.dataset.key), top: topOf(card) };
+    for (const card of cards.filter(fillsScreen)) yield { key: card.dataset.key, find: findCard(card.dataset.key), top: topOf(card) };
     yield* cards.map(cardAnchor);
   }
   // → held with its top as it is now, null once it doesn't show.
@@ -174,10 +174,15 @@ BoardView.part((B) => {
   // Runs paint, a repaint, through keepFocus and keeps what the board holds where it was on screen, scrolling the page by
   // however far it moved, in the same task so nothing visibly jumps
   // (docs/adr/2026-10-30-1637-an-open-card-moves-at-once-and-the-page-follows-it.md). With nothing to hold the page stays
-  // where it was. → the anchor it held.
-  function steady(paint) {
+  // where it was. moved: the keys of the cards the owner's own tap moves in this repaint, which the page doesn't follow, so
+  // the cards around them stay ([A tap moves its task at once and pulses until it's saved](../../docs/adr/2026-12-26-1130-a-tap-moves-its-task-at-once-and-pulses-until-its-saved.md));
+  // the box typed in is held even in one of them. → the anchor it held.
+  function steady(paint, moved = new Set()) {
     const typing = fieldAnchor();
-    const anchors = [...holding()];
+    if (moved.has(source?.key)) source = null;
+    if (moved.has(opened?.key)) opened = null;
+    if (moved.has(turned?.key)) turned = null;
+    const anchors = [...holding()].filter((a) => !moved.has(a.key));
     keepFocus(paint);
     const kept = anchors.find(hold);
     if (typing) pinned = typing;
@@ -236,7 +241,7 @@ BoardView.part((B) => {
     if (turned) { turned.settled = false; return; }
     if (scrollNow() <= 0 && !fieldAnchor()) { turned = { atTop: true }; return; }
     const { top, bottom } = screen();
-    const places = [...holding()].map(({ find, top: at, rise }) => ({ find, offset: at - top, rise, settled: false }));
+    const places = [...holding()].map(({ key, find, top: at, rise }) => ({ key, find, offset: at - top, rise, settled: false }));
     for (const place of places) {
       const line = place.offset >= 0 || place.rise === moves ? {} : globalThis.BoardUI.readingLine(place.find, { top, bottom });
       if (line) { turned = { ...place, ...line }; return; }
@@ -455,16 +460,11 @@ BoardView.part((B) => {
     take(anchorNow());
   }
 
-  // docs/adr/2026-12-09-1340-the-page-follows-a-card-the-owner-just-acted-on.md
-  // Pins card key, on screen, as the owner taps one of its actions (app-threads.js enqueue): the repaint that moves it
-  // holds it where it was, so the page follows it to its new place, until the owner scrolls or presses. A card moving
-  // into Done gives the pin up; one tapped in Done, as Reopen is, is followed out of it.
+  // Pins card key, on screen, as it opens where it is (app.js show), until the owner scrolls or presses.
   function pinCard(key) {
     const card = findCard(key)();
     if (!card || !onScreen(card)) return;
-    const from = laneOf(card);
-    const find = () => { const el = findCard(key)(); return el && (from === 'done' || laneOf(el) !== 'done') ? el : null; };
-    pinned = { find, top: topOf(card) };
+    pinned = cardAnchor(card);
     take(pinned);
   }
 

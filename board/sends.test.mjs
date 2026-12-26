@@ -123,6 +123,44 @@ test('a Start taken back leaves staging, with its message', async (t) => {
   assert.deepEqual(await b.words('t/A2'), [], 'a bare Start leaves no line');
 });
 
+test('a request taken back leaves the brief the others it answers, each with its own words', async (t) => {
+  const b = await board(t, [task('A1')]);
+  const grill = (sendId, text) => ({ kind: 'grill-more', key: 't/A1', text, sendId });
+  const owed = (kind) => b.item().briefs?.find((x) => x.kind === kind);
+  await b.send(grill('s1', 'How does it fold?'));
+  await b.send(grill('s2', 'What does it cost?'));
+  assert.equal(owed('grill').requests.length, 2);
+  assert.deepEqual(await b.takeBack('s2'), ['removed']);
+  assert.deepEqual([owed('grill').requests.length, owed('grill').ask, b.item().phase], [1, { text: 'How does it fold?' }, 'grilling']);
+  assert.deepEqual(await b.takeBack('s1'), ['removed']);
+  assert.deepEqual([owed('grill'), b.item().phase], [undefined, 'backlog']);
+
+  const draw = (sendId, text) => ({ kind: 'prototype-request', key: 't/A1', text, sendId });
+  for (const [id, text] of [['s3', 'The menu'], ['s4', 'The sheet'], ['s5', 'The menu']]) await b.send(draw(id, text));
+  assert.deepEqual(await b.takeBack('s3'), ['removed']);
+  assert.deepEqual([owed('prototype').requests.length, owed('prototype').asks.map((a) => a.text)], [2, ['The sheet', 'The menu']]);
+});
+
+test('a Done taken back puts the task back as it was, its question open', async (t) => {
+  const asked = { id: 'q1', topic: 'item:t/A3', question: 'Which blue?', asked_at: '2026-12-26T08:00:00.000Z' };
+  const items = [
+    task('A1', { phase: 'ready', ready_at: '2026-12-26T07:00:00.000Z', lane_at: '2026-12-25T07:00:00.000Z', go_ahead: { by: 'tap', at: '2026-12-26T07:00:00.000Z' }, held: true, deps: ['A4'] }),
+    task('A2', { lane: 'review', phase: undefined, lane_at: '2026-12-25T07:00:00.000Z', next: 'Try it on the phone' }),
+    task('A3'), task('A4'),
+  ];
+  const b = await board(t, items, [asked]);
+  for (const id of ['A1', 'A2', 'A3']) {
+    const [before, said] = [b.item(id), await b.words(`t/${id}`)];
+    assert.equal((await b.send({ kind: 'card-done', key: `t/${id}`, sendId: id })).status, 200);
+    await b.settled();
+    assert.equal(b.item(id).lane, 'done');
+    assert.deepEqual(await b.takeBack(id, { key: `t/${id}`, kind: 'card-done' }), ['removed']);
+    assert.deepEqual(b.item(id), before);
+    assert.deepEqual(await b.words(`t/${id}`), said);
+  }
+  assert.deepEqual(b.question('q1'), asked);
+});
+
 test('an answer taken back opens its question again, and the same question takes another answer', async (t) => {
   const asked = { id: 'q1', topic: 'item:t/A1', question: 'Which blue?', options: [{ id: 'a', label: 'Sky' }, { id: 'b', label: 'Navy' }], asked_at: '2026-12-26T08:00:00.000Z' };
   const b = await board(t, [task('A1')], [asked]);

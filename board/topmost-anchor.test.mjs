@@ -89,7 +89,8 @@ function scenario() {
     // The card just above the topmost one, open, collapses.
     const above = el('t24');
     above.open = true;
-    await settle();
+    // Drawn whole first: a script's scroll in the frame it grows in is undone, as the page holds the card from before it.
+    await drawn(() => above.querySelector('form[data-reply] textarea'));
     [id, before] = await scrollTo('t25');
     const tall = above.getBoundingClientRect().height;
     above.open = false;
@@ -488,10 +489,8 @@ for (const width of [390, 1280]) {
   });
 }
 
-// docs/adr/2026-12-09-1340-the-page-follows-a-card-the-owner-just-acted-on.md
-// A card the owner taps an action on is followed when it moves lane, unless they scrolled since or it went to Done;
-// a focused reply box follows its card into Done; and the acted-on card outranks a card filling the screen. Runs in the
-// page: mounts board-a over a stub server and leaves T, the steps the test drives with real clicks, wheels and typing.
+// [A tap moves its task at once and pulses until it's saved](../docs/adr/2026-12-26-1130-a-tap-moves-its-task-at-once-and-pulses-until-its-saved.md)
+// A card the owner bumps or marks done is not followed, and a focused reply box is, into Done too. Runs in the page: mounts board-a over a stub server and leaves T, the steps the test drives with real clicks, wheels and typing.
 function followScenario() {
   const card = (id, lane) => ({ key: `w/${id}`, id, kind: 'work', lane, title: `Task ${id}`, ref: `T-${id}`, fromAsk: id, deps: [], manualSteps: [], othersAt: [], bumpable: true, holdable: true, finishable: true });
   const ids = Array.from({ length: 40 }, (_, i) => `t${i}`);
@@ -506,8 +505,13 @@ function followScenario() {
     if (p.endsWith('/api/sync')) return json({ threads: {}, notes: {}, questions: {} });
     return json({});
   };
+  // The board closes a task marked done; a bumped one stays put until the test moves it.
+  const send = async (kind, { key }) => {
+    if (kind === 'card-done') lanes[key.slice(2)] = 'done';
+    return { board: board() };
+  };
   Object.assign(window, {
-    ClaudeSite: { site: (root) => ({ root, url: (p) => new URL(`${root}/${p}`, location.origin).href, send: async () => ({}), events: async () => [], syncBadge() {}, watch: () => ({ stop() {} }) }) },
+    ClaudeSite: { site: (root) => ({ root, url: (p) => new URL(`${root}/${p}`, location.origin).href, send, events: async () => [], syncBadge() {}, watch: () => ({ stop() {} }) }) },
     BoardAttach: { files: () => [], busy: () => false, settled: async () => true, restore() {}, clear() {}, paint() {}, paintAll() {}, list: () => [], move() {}, saved: () => [], retryFailed() {}, onChange: () => () => {} },
   });
   const BoardView = window['BoardView'];
@@ -538,12 +542,12 @@ function followScenario() {
     ready: () => drawn(() => el('t39')),
     // Scrolls card id to y px below the screen's top, as a script does, with no press or wheel.
     async place(id, y) { scroller().scrollBy(0, top(id) - screen().top - y); await settle(); },
-    // → the centre of card id's "…", of the open menu's Bump, of its title row, of its Done, of the confirm's OK, of its reply box.
+    // → the centre of card id's "…", of the open menu's Bump, of its title row, of its Done, of its reply box. yes taps the confirm's OK, moving no mouse.
     more: (id) => centre(el(id).querySelector('button[data-card-menu]')),
     bump: () => centre(root.querySelector('#cardMenu button[data-card-bump]')),
     title: (id) => centre(el(id).querySelector('summary')),
     async done(id) { await drawn(() => el(id).querySelector('button[data-confirm="finish"]')); return centre(el(id).querySelector('button[data-confirm="finish"]')); },
-    async yes() { await drawn(() => document.querySelector('dialog[open] [data-confirm-yes]')); return centre(document.querySelector('dialog[open] [data-confirm-yes]')); },
+    async yes() { const ok = () => /** @type {HTMLElement} */ (document.querySelector('dialog[open] [data-confirm-yes]')); await drawn(ok); ok().click(); await settle(); },
     async box(id) { await drawn(() => el(id).querySelector('form[data-reply] textarea')); return centre(el(id).querySelector('form[data-reply] textarea')); },
     settle,
     scrollNow,
@@ -577,20 +581,11 @@ function followScenario() {
       link.remove();
       return { before, jumped, after: scrollNow() };
     },
-    // Card id fills the screen from now on: taller than it, its top `over` px above the screen's top.
-    async fill(id, over) {
-      document.head.append(Object.assign(document.createElement('style'), { textContent: `details.item[data-key="w/${id}"] { min-height: 150vh; }` }));
-      await settle();
-      scroller().scrollBy(0, top(id) - screen().top + over);
-      await settle();
-      const r = el(id).getBoundingClientRect();
-      return r.top <= screen().top && r.bottom >= screen().bottom;
-    },
   };
 }
 
 for (const width of [390, 1280]) {
-  test(`at ${width}px the page follows a card the owner just tapped Bump on as it moves, unless they scrolled first or it went to Done, and a focused reply box follows its card into Done`, { skip: !chromeInstalled }, async () => {
+  test(`at ${width}px the page doesn't follow a card the owner just tapped Bump or Done on as it moves, and a focused reply box follows its card into Done`, { skip: !chromeInstalled }, async () => {
     await serve(followScenario, async (url) => {
       const tab = await openTab(chrome.port);
       try {
@@ -613,12 +608,16 @@ for (const width of [390, 1280]) {
         const bump = async (id) => { await click(`T.more('${id}')`); await click('T.bump()'); };
         const near = (a, b, what) => assert.ok(Math.abs(a - b) <= 1, `${what}: ${a} → ${b}`);
 
-        // Bump, no scroll, the card moves up to In Progress: the page follows it.
+        // Bump, no scroll, the card moves up to In Progress: the page stays with the card under the mouse.
         await ev(`T.place('t10', 100)`);
-        await bump('t10');
-        let was = await ev(`T.where('t10')`);
+        await click(`T.more('t10')`);
+        const at = await ev('T.bump()');
+        await click('T.bump()');
+        const beneath = await ev(`T.under(${at.x}, ${at.y})`);
+        const beneathWas = await ev(`T.top('${beneath}')`);
+        let was;
         assert.deepEqual(await ev(`T.move([['t10', 'progress']])`), ['progress']);
-        near(was.top, (await ev(`T.where('t10')`)).top, 'the bumped card followed into In Progress');
+        near(beneathWas, await ev(`T.top('${beneath}')`), 'the bumped card is not followed into In Progress');
 
         // Bump, then a wheel scroll, then the move: the page keeps the topmost card on screen, not the bumped one.
         await ev(`T.place('t20', 300)`);
@@ -640,8 +639,10 @@ for (const width of [390, 1280]) {
         await ev(`T.place('t30', 300)`);
         await click(`T.title('t30')`);
         await click(`T.done('t30')`);
-        await click('T.yes()');
+        // With the mouse off the board, as what it is over would be held first.
+        await tab.cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 });
         was = await ev(`T.where('t30')`);
+        await ev('T.yes()');
         await ev(`T.move([['t30', 'done']])`);
         near(was.otherTop, await ev(`T.top('${was.other}')`), `after Done the topmost card ${was.other} held`);
 
@@ -659,16 +660,7 @@ for (const width of [390, 1280]) {
         near(typed.top, kept.top, 'the box followed its card into Done');
         await ev('document.activeElement.blur()');
 
-        // Bump on one card, then a script scroll leaves a different card filling the screen; both move: the bumped one is followed.
-        await ev(`T.place('t35', 100)`);
-        await bump('t35');
-        assert.equal(await ev(`T.fill('t36', 10)`), true, 't36 fills the screen');
-        was = { pinned: await ev(`T.top('t35')`), fills: await ev(`T.top('t36')`) };
-        await ev(`T.move([['t35', 'review'], ['t36', 'progress']])`);
-        near(was.pinned, await ev(`T.top('t35')`), 'the bumped card outranks the card filling the screen');
-        assert.ok(Math.abs((await ev(`T.top('t36')`)) - was.fills) > 1, 'the card filling the screen was not the anchor');
-
-        // Bump pins a card; the board then scrolls itself to a lane and a repaint lands before that scroll's event: the scroll stays.
+        // The board scrolls itself to a lane and a repaint lands before that scroll's event: the scroll stays.
         await ev(`T.place('t20', 100)`);
         await bump('t20');
         const jump = await ev('T.jump()');

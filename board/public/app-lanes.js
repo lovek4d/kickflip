@@ -232,12 +232,16 @@ BoardView.part((B) => {
       const done = lane.id === 'done';
       const { cards, count } = laneCards(d, lane.id, shown);
       if ((chain || tagged) && !cards.length) return '';
-      const rows = done ? doneRows(d, cards) : lane.capped ? cappedRows(lane.id, cards) : cardsHtml(cards);
       const expanded = narrowed && cards.length ? true : isLaneOpen(lane);
+      // [A tap moves its task at once and pulses until it's saved](../../docs/adr/2026-12-26-1130-a-tap-moves-its-task-at-once-and-pulses-until-its-saved.md)
+      // While Done is shut, a task with a tap on its way there, or one the board refused, shows under it.
+      const unsaved = done && !expanded ? cards.filter((it) => it.trying?.state || it.refusals) : [];
+      const listed = unsaved.length ? cards.filter((it) => !unsaved.includes(it)) : cards;
+      const rows = done ? doneRows(d, listed) : lane.capped ? cappedRows(lane.id, listed) : cardsHtml(listed);
       return `<details class="lane" data-lane="${lane.id}" ${expanded ? 'open' : ''}>
         <summary><span class="lane-name">${lane.name}</span><span class="count">${count}</span>${lane.id === 'review' ? B.githubHeader(d) : ''}</summary>
         <div class="list">${rows || (words.length ? '' : '<div class="empty">Nothing here.</div>')}</div>
-      </details>`;
+      </details>${unsaved.length ? `<div class="lane unsaved" data-lane="${lane.id}"><div class="list">${cardsHtml(unsaved)}</div></div>` : ''}`;
     }).join('');
   }
 
@@ -245,7 +249,11 @@ BoardView.part((B) => {
   B.on(B.root, 'toggle', (ev) => {
     const el = ev.target;
     if ((B.searchWords().length || B.linkedTo() || B.taggedName() !== null) && el.matches?.('details.lane, details.fold')) return;
-    if (el.matches?.('details.lane')) setLaneOpen(el.dataset.lane, el.open);
+    if (el.matches?.('details.lane')) {
+      setLaneOpen(el.dataset.lane, el.open);
+      // Done's tasks with a tap on its way move in or out of it with its fold.
+      if (el.dataset.lane === 'done' && store.get('outbox', []).length) B.render();
+    }
     else if (el.matches?.('details.fold')) store.set(FOLDS[el.dataset.fold].store, el.open);
   }, true);
 

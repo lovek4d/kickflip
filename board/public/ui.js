@@ -206,11 +206,11 @@
   const PAUSED = '<span class="paused">paused</span>';
   // html is markup the caller has escaped; href, title and attrs values are escaped here.
   const BADGE_TONES = Object.freeze(['quiet', 'normal', 'notice', 'danger', 'ready', 'merged']);
-  function badge(tone, html, { href, title, button = false, attrs = {} } = {}) {
+  function badge(tone, html, { href, title, button = false, cls = '', attrs = {} } = {}) {
     if (!BADGE_TONES.includes(tone)) throw new Error(`unknown badge tone: ${tone}`);
     const extra = Object.entries({ href, title, ...attrs }).filter(([, v]) => v != null).map(([k, v]) => ` ${k}="${esc(v)}"`).join('');
     const tag = button ? 'button' : href == null ? 'span' : 'a';
-    return `<${tag} class="chip tone-${tone}"${extra}>${html}</${tag}>`;
+    return `<${tag} class="chip tone-${tone}${cls && ` ${cls}`}"${extra}>${html}</${tag}>`;
   }
   // A composer's files before sending (attach.js): {id, name, type, preview, status: uploading|done|error, progress (0–1),
   // error, final}. An errored chip retries on click, except a final one ("Over 20 MB", or lost in a reload), which a

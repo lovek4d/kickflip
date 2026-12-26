@@ -23,7 +23,7 @@ for (const motion of ['no-preference', 'reduce']) {
 <script>{ const probe = document.createElement('pre'); probe.id = 'probe';
 probe.textContent = JSON.stringify([...document.querySelectorAll('.ask-actions button')].map((el) => { const s = getComputedStyle(el); return [s.animationName, s.animationName === 'none' ? s.opacity : 'moving']; })); document.body.append(probe); }</script></body></html>`);
     const got = await chrome.probe(`file://${file}`, 390);
-    const sending = motion === 'reduce' ? ['none', '0.35'] : ['pulse', 'moving'];
+    const sending = motion === 'reduce' ? ['none', '0.5'] : ['send-pulse', 'moving'];
     assert.deepEqual(got, [...ICONS.map(() => sending), ...ICONS.map(() => ['none', '1'])]);
   });
 }
