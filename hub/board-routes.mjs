@@ -60,7 +60,7 @@ export function boardRoutes({ readJSONBody, closing, busyRoutes, renaming, sessi
       return work;
     },
     '/_hub/reopen-board': (input, tap) => once(tap, () => reopenBoard(input.route)),
-    '/_hub/delete-board': (input, tap) => once(tap, () => deleteClosedBoard(input.route)),
+    '/_hub/delete-board': (input, tap) => once(tap, () => deleteClosedBoard(input.route, { whileStopped: rename.whileStopped })),
     '/_hub/rename-board': (input, tap) => (busyRoutes.has(input.route) && !running.has(tap)
       ? refused('That board is already being renamed, or its orchestrator is exiting.')
       : once(tap, () => renamed(input))),

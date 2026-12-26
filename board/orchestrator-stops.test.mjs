@@ -432,13 +432,16 @@ test('a bump orders the land queue: a bumped land goes ahead of the ones asked b
   // #1 holds the lock until the bump is made, however long a loaded host takes to queue the rest.
   let release;
   const held = new Promise((resolve) => { release = resolve; });
-  const lands = [holdingLandLock('#1', () => held.then(() => order.push('#1')))];
+  const holding = Promise.withResolvers();
+  const lands = [holdingLandLock('#1', () => { holding.resolve(null); return held.then(() => order.push('#1')); })];
   // A failed assertion still lets every land through, so none is left waiting.
   t.after(async () => {
     release();
     await Promise.all(lands);
     process.env.HOME = old;
   });
+  // Of asks made together, the first whose hold the system has given it may take a free lock, whatever their order.
+  await holding.promise;
   for (const card of ['#2', '#3', '#4', '#5']) {
     lands.push(holdingLandLock(card, async () => { order.push(card); }, { site: '/s', key: `w/${card.slice(1)}`, first: ['#3', '#5'].includes(card) }));
   }

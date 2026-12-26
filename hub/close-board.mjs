@@ -168,7 +168,10 @@ async function boardWork(entry) {
 // each, and for a site folder outside the hub's sites folder. The owner's
 // own folder (`local`, as a join or init --fork's checkout makes, or a base worktree marked folder) even under the
 // clone home, and GitHub, are never touched.
-export async function deleteClosedBoard(route) {
+// The hub stops a closed board's server on its next pass, so it may still be saving into the folder: whileStopped(route,
+// fn) runs fn, which removes the folder, once that server is gone (hub.mjs).
+/** @param {string} route @param {{whileStopped?: (route: string, fn: () => any) => Promise<any>}} [options] */
+export async function deleteClosedBoard(route, { whileStopped = async (_route, fn) => fn() } = {}) {
   checkRoute(route);
   return withSessionLock(route, async () => {
     const entry = routeRecord(readManifest().closed, route);
@@ -203,7 +206,7 @@ export async function deleteClosedBoard(route) {
     }
     for (const b of branches) await run(b.repo, 'branch', '--quiet', '-D', b.branch);
     if (own) await removeBase(own);
-    await fs.promises.rm(dir, { recursive: true, force: true });
+    await whileStopped(route, () => fs.promises.rm(dir, { recursive: true, force: true }));
     // The names it had before a rename (rename-board.mjs) are free again.
     for (const name of await fs.promises.readdir(sitesDir())) if (name !== route && currentRoute(name) === route) await fs.promises.unlink(path.join(sitesDir(), name));
     return { route, worktreesRemoved: trees.length, cloneRemoved: await dropClosed(route, entry.site, scripts) };

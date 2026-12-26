@@ -426,7 +426,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
   // pid the server's last, and restart {why, crashed} from a stop the hub will start it again after until that start
   // writes it to the board's audit
   const procs = new Map();
-  // Every child spawned and not yet exited, including one whose route has left procs → its stop: one however often asked.
+  // Every child not yet exited, its route in procs or not → {route, p, end: its stop, one however often asked}.
   const children = new Map();
   let shuttingDown = false;
   const keyOf = (s) => JSON.stringify([s.cmd, s.cwd || s.dir, s.port, s.env || {}, s.restart_at || 0]);
@@ -505,7 +505,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     log(`started ${route} pid ${child.pid}`);
     const exited = new Promise((resolve) => child.once('exit', resolve));
     let stopping = null;
-    if (child.pid) children.set(child, () => (stopping ??= track(stopServer({ pid: child.pid, exited, route, site, log, cap: killAfter, now: clock }))));
+    if (child.pid) children.set(child, { route, p, end: () => (stopping ??= track(stopServer({ pid: child.pid, exited, route, site, log, cap: killAfter, now: clock }))) });
     auditRestart(route, site, p, child.pid);
     const ended = (code, sig) => {
       children.delete(child);
@@ -518,7 +518,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       p.stopping = false;
       log(`${route} exited (${code ?? sig})`);
       stream.check();
-      // A new server starts once the old one's group is gone and its port free (a start earlier would lose the port).
+      // A new server starts once the old one's group is gone and its port free.
       // The reconcile rides the 15 s clock; a child's exit has it start the server again once that and its backoff are over; a stop the hub chose has no backoff.
       p.draining = groupExit(child.pid, site.port, probe).then(() => {
         p.draining = null;
@@ -535,7 +535,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     const p = procs.get(route);
     if (!p || !p.child) { procs.delete(route); return; }
     p.stopping = true;
-    children.get(p.child)?.();
+    children.get(p.child)?.end();
   }
 
   // A board server's start after a restart writes it to the board's audit: why, and the pids before and after. A crash
@@ -575,19 +575,19 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       await new Promise((resolve) => setTimeout(resolve, 250));
     }
   }
-  // One reconcile at a time: a call while one runs waits for it, then runs its own, so each call's pass reads the
-  // manifest and ports as they are after the call.
+  // One reconcile at a time: each call's own pass runs once the one running ends, so it reads what the call left.
   let reconciled = Promise.resolve();
   function reconcile() {
     reconciled = reconciled.then(reconcilePass, reconcilePass);
     return drawn(reconciled);
   }
-  // Stops route's server and, once it is gone, runs fn before any reconcile pass can start one. → fn's answer
+  // Stops route's server, in procs or not, and once it is gone runs fn before a pass starts one. → fn's answer
   function whileStopped(route, fn) {
     const run = async () => {
       const p = procs.get(route);
+      const ending = [...children.values()].filter((c) => c.route === route);
       stop(route);
-      while (p?.child) await new Promise((resolve) => setTimeout(resolve, 50));
+      await Promise.all(ending.map((c) => c.end().then(() => c.p.draining)));
       await p?.draining;
       return fn();
     };
@@ -924,7 +924,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       // Before the restart's turn is let go, so the run leaves the line and doesn't start under a stopping hub.
       suite.stop();
       for (const p of procs.values()) if (p.child) p.stopping = true;
-      const exits = [...children.values()].map((end) => end());
+      const exits = [...children.values()].map((c) => c.end());
       const leaveLine = selfRestart.close();
       await Promise.allSettled([stopTries(), ...exits]);
       await leaveLine();
