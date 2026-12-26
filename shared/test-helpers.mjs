@@ -98,9 +98,18 @@ export function writeWhole(file, text) {
   fs.writeFileSync(`${file}.part`, text);
   fs.renameSync(`${file}.part`, file);
 }
-// The file's text, once it is there.
-export async function written(file) {
-  await until(() => fs.existsSync(file), `${file} was never written`);
+// The file's text, once it is there. done, if given, is the end of the process that writes it, with its exit code and
+// stderr: one that ends without the file fails at once, with what it said.
+/** @param {string} file @param {Promise<{code: number | null, err: string}>} [done] */
+export async function written(file, done) {
+  /** @type {{code: number | null, err: string} | null} */
+  let over = null;
+  done?.then((end) => { over = end; });
+  await until(() => {
+    if (fs.existsSync(file)) return true;
+    if (over) assert.fail(`${file} was never written, as its process ended with ${over.code}: ${over.err}`);
+    return false;
+  }, `${file} was never written`);
   return fs.readFileSync(file, 'utf8');
 }
 export const shWrites = (file, words) => `echo ${words} > '${file}.part' && mv '${file}.part' '${file}'`;

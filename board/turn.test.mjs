@@ -9,7 +9,7 @@ import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { at, boardWorktree as worktree, home, launched, onHome, onOrch, read, scratchRepo, site, threadOf, write } from './board-fixture.mjs';
 import { ORCHESTRATOR, asActor, stampEnv } from './actor.mjs';
-import { passNews } from './builder-news.mjs';
+import { passNews, takeNews } from './builder-news.mjs';
 import { kickflipDir, ticketName, writeTicket } from './land-queue.mjs';
 import { lineLines, moveEntry, reportLines, startEntry, stopHolder } from './turn.mjs';
 import { holdingTurn, runningNow, waitingNow } from './turn-line.mjs';
@@ -39,8 +39,8 @@ function turn(t, words, { cwd = home, env = {}, on = [] } = {}) {
   });
   return { child, says, done };
 }
-// The pids a command's script writes in the file name, once it has.
-const pidsIn = async (name) => (await written(path.join(home, name))).trim().split(' ').map(Number);
+// The pids the script of run's command writes in the file name, once it has.
+const pidsIn = async (name, run) => (await written(path.join(home, name), run.done)).trim().split(' ').map(Number);
 const gate = () => /** @type {PromiseWithResolvers<void>} */ (Promise.withResolvers());
 // The turn held in this process until its release.
 /** @param {string} card @param {any} [ask] */
@@ -126,9 +126,11 @@ test("a builder's command writes its waits on its task's live line, and new word
   assert.deepEqual([left.code, left.out], [75, '']);
   assert.match(left.err, /^stopped: new words arrived, no result\./m);
   await first.release();
+  // The builder reads the words before its next command, as its hook has it do: words still unread would stop that one too.
+  assert.match((await takeNews(site('orch'), KEY)).join('\n'), /Make it a button/);
 
   const running = turn(t, ['--quiet', '--', `sleep 600 & ${shWrites(path.join(home, 'running'), '$$ $!')}; wait`], opts);
-  const pids = await pidsIn('running');
+  const pids = await pidsIn('running', running);
   await say('And make it blue');
   const stopped = await running.done;
   assert.equal(stopped.code, 75);
@@ -142,7 +144,7 @@ test("a stop ends a child of the holder's child, says who and why on its task, a
   await building();
   // The brackets are a shell of their own, whose child the sleep is.
   const run = turn(t, ['--', `(sleep 600 & ${shWrites(path.join(home, 'stopped'), '$$ $!')}; wait); echo after`], { cwd: worktree(), env: stampEnv('builder', BUILDER.run), on: ['--site', 'orch'] });
-  const pids = await pidsIn('stopped');
+  const pids = await pidsIn('stopped', run);
   // The command runs a moment before its turn records what leads it, which a stop needs.
   await until(async () => (await runningNow())[0]?.leader, "the command's leader was never recorded");
   const next = await queued('T-9', async () => 'ran');
@@ -163,7 +165,7 @@ test('what a command left running as it ended is stopped before the next in line
   // The one left is in a process group of its own by the time it writes its pid.
   const write = 'setpgrp(0, 0); my $f = shift; open(F, ">", "$f.part"); print F $$; close(F); rename("$f.part", $f); exec @ARGV';
   const run = turn(t, ['--', `perl -e '${write}' '${path.join(home, 'left')}' sleep 600 & ${shAwaits(go)}`]);
-  const [left] = await pidsIn('left');
+  const [left] = await pidsIn('left', run);
   const next = await queued('T-9', async () => pidAlive(left));
   writeWhole(go, '');
   assert.equal((await run.done).code, 0);
@@ -178,10 +180,10 @@ test('a turn killed as its command starts, or later, by any signal, ends the com
   // The command kills its own turn, its keeper's parent, as the first thing it does.
   const early = turn(t, ['--', `${holds('early')}; kill -KILL $(ps -o ppid= -p $PPID); wait`]);
   await early.done;
-  await ended(await pidsIn('early'));
+  await ended(await pidsIn('early', early));
   for (const signal of /** @type {NodeJS.Signals[]} */ (['SIGKILL', 'SIGTERM', 'SIGHUP'])) {
     const run = turn(t, ['--', `${holds(signal)}; wait`]);
-    const pids = await pidsIn(signal);
+    const pids = await pidsIn(signal, run);
     run.child.kill(signal);
     await run.done;
     await ended(pids);
@@ -192,7 +194,7 @@ test('a turn killed as its command starts, or later, by any signal, ends the com
 test("Ctrl-C reaches the command as itself, and the turn waits for its answer", async (t) => {
   onHome(t);
   const run = turn(t, ['--', `trap 'echo half done; kill $!; exit 7' INT; ${holds('interrupted')}; wait`]);
-  const pids = await pidsIn('interrupted');
+  const pids = await pidsIn('interrupted', run);
   run.child.kill('SIGINT');
   const { code, out } = await run.done;
   assert.deepEqual([code, out], [7, 'half done\n']);
@@ -203,7 +205,7 @@ test("Ctrl-C reaches the command as itself, and the turn waits for its answer", 
 test('a killed turn holds the line until its keeper has stopped the command, and a command that outlives both holds nothing', async (t) => {
   onHome(t);
   const run = turn(t, ['--', `${holds('kept')}; wait`]);
-  const pids = await pidsIn('kept');
+  const pids = await pidsIn('kept', run);
   const keeper = pids[2];
   // Frozen, the keeper stops nothing until it goes on.
   process.kill(keeper, 'SIGSTOP');
@@ -215,7 +217,7 @@ test('a killed turn holds the line until its keeper has stopped the command, and
   assert.deepEqual(await runningNow(), []);
 
   const both = turn(t, ['--', `${holds('unkept')}; wait`]);
-  const left = await pidsIn('unkept');
+  const left = await pidsIn('unkept', both);
   t.after(() => { for (const pid of left) { try { process.kill(pid, 'SIGKILL'); } catch { /* it has ended */ } } });
   // The turn frozen first, it can't stop the command as its keeper ends.
   both.child.kill('SIGSTOP');
