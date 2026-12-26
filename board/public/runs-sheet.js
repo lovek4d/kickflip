@@ -109,7 +109,7 @@
       const level = levelOf(el.dataset.drag);
       const start = stepAt(level, el, e.clientX);
       drag = { action: level.action, level, el, id: e.pointerId, x: e.clientX, y: e.clientY, start, value: level.steps[start], moved: false };
-      el.querySelectorAll('button')[start].focus({ preventScroll: true, focusVisible: false });
+      el.querySelectorAll('button')[start].focus({ preventScroll: true });
       draw();
     });
     B.on(dialog, 'pointermove', (/** @type {any} */ e) => {

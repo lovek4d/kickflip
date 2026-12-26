@@ -192,10 +192,11 @@
     if (top) focusIn(top);
   }
   // A shortcut's key puts the focus on the board's lanes, the left pane, before it acts, wherever the focus was; a page
-  // with no lanes leaves it. Open sheets stay open.
+  // with no lanes leaves it. Open sheets stay open. The focus moved by keyboard, so it shows (keyboard-focus.js).
   function focusLeftPane(root = document) {
     const lanes = root.querySelector('#lanes');
     if (!lanes) return;
+    globalThis.KeyboardFocus.on();
     lanes.tabIndex = -1;
     lanes.focus({ preventScroll: true });
   }

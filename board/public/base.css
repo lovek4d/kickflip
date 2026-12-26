@@ -10,6 +10,14 @@
   --size-field: 16px; --size-title: 16px; --size-icon: 16px; --size-headline: 20px; --size-display: 46px;
 }
 @media (min-width: 900px) { :root { --size-display: 56px; } }
+/* A focus outline shows only while the owner moves by keyboard (keyboard-focus.js), whatever the browser guesses; a text
+   box keeps its own as it is typed in. The second list is each place a parent draws it, and the one rule wins over every
+   sheet's (docs/adr/2026-12-26-1305-a-focus-outline-shows-only-while-moving-by-keyboard.md). */
+:root[data-pointer] :is(:focus-visible, input:focus, select:focus,
+  .opt:has(input:focus-visible), .drawn-option:has(input:focus-visible), .add-chip:has(> button:focus-visible), .dur-custom:focus-within
+):not(textarea, input:not([type="radio"], [type="checkbox"]), [contenteditable]:not([contenteditable="false"])) { outline: none !important; }
+/* A header, or a dialog with none, takes the focus only for Escape and the screen reader. */
+:is(h1, h2, dialog)[tabindex="-1"]:focus { outline: none !important; }
 * { box-sizing: border-box; }
 /* The page's cover while a modal or the drawer is open (html::after, sheets.css; .sidebar-scrim, sidebar.css) spans html,
    so the body is at least the screen's height. */
