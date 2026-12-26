@@ -28,8 +28,10 @@ const loginFailure = [said('Not logged in · Please run /login', { error: 'authe
 const jsonl = (events) => events.map((e) => `${JSON.stringify(e)}\n`).join('');
 
 test("a run is logged out by Claude's own error field, never by words that read like the login prompt", () => {
-  const log = path.join(fs.mkdtempSync(path.join(home, 'field-')), 'run.log');
-  const reads = (...events) => { fs.writeFileSync(log, jsonl(events)); return runLoggedOut(log); };
+  const dir = fs.mkdtempSync(path.join(home, 'field-'));
+  let runs = 0;
+  // A log of its own for each case: a run's log is only ever appended to.
+  const reads = (...events) => { const log = path.join(dir, `run-${runs++}.log`); fs.writeFileSync(log, jsonl(events)); return runLoggedOut(log); };
   assert.equal(reads(...loginFailure), true);
   assert.equal(reads(said('Login reached its time limit', { error: 'authentication_failed' }), { type: 'result', is_error: true, result: '' }), true, 'whatever the words');
   assert.equal(reads(said('Not logged in · Please run /login'), { type: 'result', is_error: true, result: 'Not logged in · Please run /login' }), false, 'the words alone');
@@ -88,6 +90,125 @@ test("a board whose open run's log ends on the login error holds the episode und
   fs.writeFileSync(record, JSON.stringify({ started: '2026-11-14T11:00:00Z', done: '2026-11-14T11:30:00Z', session: { log: 'builder-T-9-x.log' } }));
   fs.rmSync(log);
   assert.deepEqual((await check()).loggedOut, []);
+});
+
+// [The logged-out check reads only what a log gained](../docs/adr/2026-12-26-0940-the-logged-out-check-reads-only-what-a-log-gained.md)
+const freshLog = () => path.join(fs.mkdtempSync(path.join(home, 'gain-')), 'run.log');
+const failed = jsonl(loginFailure);
+const worked = jsonl([said('Working')]);
+// The paths fs opens, and the bytes it reads from them, while work runs.
+function reading(t, work) {
+  const opened = [];
+  let bytes = 0;
+  const open = fs.openSync;
+  const read = fs.readSync;
+  const openSpy = t.mock.method(fs, 'openSync', (...args) => { opened.push(args[0]); return Reflect.apply(open, fs, args); });
+  const readSpy = t.mock.method(fs, 'readSync', (...args) => { const n = Reflect.apply(read, fs, args); bytes += n; return n; });
+  try { work(); } finally { openSpy.mock.restore(); readSpy.mock.restore(); }
+  return { opened, bytes };
+}
+
+test('an unchanged log is opened no more, and a grown one is read only past where the last look ended', (t) => {
+  const log = freshLog();
+  fs.writeFileSync(log, worked);
+  assert.equal(runLoggedOut(log), false);
+  assert.deepEqual(reading(t, () => { for (let i = 0; i < 3; i++) assert.equal(runLoggedOut(log), false); }), { opened: [], bytes: 0 });
+  fs.appendFileSync(log, failed);
+  assert.deepEqual(reading(t, () => assert.equal(runLoggedOut(log), true, 'written after several unchanged looks')), { opened: [log], bytes: Buffer.byteLength(failed) });
+  assert.deepEqual(reading(t, () => assert.equal(runLoggedOut(log), true)), { opened: [], bytes: 0 });
+});
+
+test("what a log's earlier part said still counts when its later part says nothing", () => {
+  const log = freshLog();
+  fs.writeFileSync(log, jsonl([loginFailure[0]]));
+  assert.equal(runLoggedOut(log), false);
+  fs.appendFileSync(log, jsonl([loginFailure[1]]));
+  assert.equal(runLoggedOut(log), true, "the result's gain holds no assistant event");
+  fs.appendFileSync(log, jsonl([{ type: 'system', subtype: 'status' }]));
+  assert.equal(runLoggedOut(log), true);
+  fs.appendFileSync(log, worked);
+  assert.equal(runLoggedOut(log), false, 'a later turn without the error');
+});
+
+test('a final line cut in two by a look counts once it is whole', () => {
+  const log = freshLog();
+  const cut = failed.length - 20;
+  fs.writeFileSync(log, failed.slice(0, cut));
+  assert.equal(runLoggedOut(log), false);
+  fs.appendFileSync(log, failed.slice(cut));
+  assert.equal(runLoggedOut(log), true);
+});
+
+test('a log that got shorter, or was replaced, is read whole', () => {
+  const log = freshLog();
+  fs.writeFileSync(log, worked.repeat(20) + failed);
+  assert.equal(runLoggedOut(log), true);
+  fs.writeFileSync(log, worked);
+  assert.equal(runLoggedOut(log), false, 'shorter: nothing of the longer log still counts');
+  const replace = (text) => {
+    const other = `${log}.new`;
+    fs.writeFileSync(other, text);
+    fs.renameSync(other, log);
+  };
+  replace(worked.repeat(20) + failed);
+  assert.equal(runLoggedOut(log), true, 'longer, but another file');
+  replace(worked.repeat(40));
+  assert.equal(runLoggedOut(log), false);
+  fs.rmSync(log);
+  assert.equal(runLoggedOut(log), false, 'gone');
+});
+
+// One board with one agent record, its run logs in a folder of its own.
+function oneRun() {
+  const dir = fs.mkdtempSync(path.join(home, 'run-'));
+  const site = path.join(dir, 'app');
+  const logDir = path.join(dir, 'logs');
+  fs.mkdirSync(path.join(site, 'data', 'agents'), { recursive: true });
+  fs.mkdirSync(logDir);
+  fs.writeFileSync(path.join(site, 'data', 'board.json'), '{}');
+  const record = path.join(site, 'data', 'agents', 'T9.json');
+  const log = path.join(logDir, 'builder-T-9-x.log');
+  const open = (fields = {}) => fs.writeFileSync(record, JSON.stringify({ started: '2026-11-14T11:00:00Z', session: { log: path.basename(log) }, ...fields }));
+  const written = (text, at = NOW) => { fs.appendFileSync(log, text); fs.utimesSync(log, at, at); };
+  const check = () => checkLoggedOut({ manifest: { sites: { app: { route: 'app', title: 'App', cmd: ['node', 'board/server.mjs'], dir: site } } }, now: NOW, logDir, stateFile: path.join(dir, 'state.json'), loginFile: path.join(dir, 'login.json'), login: () => null, push: async () => {} });
+  return { record, log, logDir, open, written, check };
+}
+
+test('a run that logs out and ends between two looks is still seen, even one that was long silent', async () => {
+  const { open, written, check } = oneRun();
+  open();
+  written(worked, new Date(NOW.getTime() - 3_600_000));
+  assert.deepEqual((await check()).loggedOut, []);
+  assert.deepEqual((await check()).loggedOut, []);
+  written(failed);
+  open({ done: '2026-11-14T12:00:00Z' });
+  assert.deepEqual((await check()).loggedOut, ['headless']);
+});
+
+test('a look reads an agent record again only once it changes, and dates a long-unwritten log once', async (t) => {
+  const { record, log, logDir, open, written, check } = oneRun();
+  open({ done: '2026-11-14T11:30:00Z' });
+  written(worked, new Date(NOW.getTime() - 3_600_000));
+  await check();
+  const read = t.mock.method(fs, 'readFileSync');
+  const stat = t.mock.method(fs, 'statSync');
+  await check();
+  const paths = (spy) => spy.mock.calls.map((c) => c.arguments[0]).filter((f) => f === record || String(f).startsWith(logDir));
+  assert.deepEqual([paths(read), paths(stat)], [[], [record]], `only the record is dated, not ${path.basename(log)}`);
+  open();
+  assert.deepEqual((await check()).loggedOut, []);
+  written(failed);
+  assert.deepEqual((await check()).loggedOut, ['app'], 'the changed record names it open again');
+});
+
+test("the look for a headless run opens only logs, not the log folder's other files", async (t) => {
+  const { logDir, check } = oneRun();
+  const other = path.join(logDir, 'host-load.jsonl');
+  fs.writeFileSync(other, failed);
+  fs.utimesSync(other, NOW, NOW);
+  const stat = t.mock.method(fs, 'statSync');
+  assert.deepEqual((await check()).loggedOut, []);
+  assert.ok(!stat.mock.calls.some((c) => c.arguments[0] === other));
 });
 
 // The login checks: no run logs, a fresh state and login record, and login() → the saved login's expiry.

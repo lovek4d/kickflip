@@ -4,6 +4,7 @@
 // file of the write's own, JSON-lines appends, the event log's one append, and the change signal each write sends the
 // board servers that show the file (wrote).
 import { AsyncLocalStorage } from 'node:async_hooks';
+import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
@@ -43,24 +44,32 @@ export const readJSON = async (f, fallback) => {
 // the file, so nothing is kept by time.
 // - read(f, make, by): the kept value, else make(st, was)'s, st the file's stat and was the value made of it before. by is
 //   what else make reads, and moves the stamp too. A failed stat or make throws and keeps nothing new.
+// - readSync(f, make): read for a caller that can't wait, make(st, was) giving the value itself.
 // - last(f): the value last made of f, whether or not f still matches it; none once f was found gone.
 // The value is shared by every reader until the file moves, so make gives one nobody can change: a string, or frozen.
 export function keeper() {
   const kept = new Map();
+  const stampOf = (st, by) => [st.ino, st.size, st.mtimeMs, st.ctimeMs, by].join('\n');
+  const keep = (f, stamp, value) => { kept.set(f, { stamp, value }); return value; };
+  const gone = (f, e) => { if (e.code === 'ENOENT') kept.delete(f); throw e; };
   return {
     async read(f, make, by = '') {
       try {
         const st = await fs.stat(f);
-        const stamp = [st.ino, st.size, st.mtimeMs, st.ctimeMs, by].join('\n');
+        const stamp = stampOf(st, by);
         const was = kept.get(f);
         if (was?.stamp === stamp) return was.value;
-        const value = await make(st, was?.value);
-        kept.set(f, { stamp, value });
-        return value;
-      } catch (e) {
-        if (e.code === 'ENOENT') kept.delete(f);
-        throw e;
-      }
+        return keep(f, stamp, await make(st, was?.value));
+      } catch (e) { return gone(f, e); }
+    },
+    readSync(f, make) {
+      try {
+        const st = fsSync.statSync(f);
+        const stamp = stampOf(st, '');
+        const was = kept.get(f);
+        if (was?.stamp === stamp) return was.value;
+        return keep(f, stamp, make(st, was?.value));
+      } catch (e) { return gone(f, e); }
     },
     last: (f) => kept.get(f)?.value,
   };

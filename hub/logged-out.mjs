@@ -17,17 +17,27 @@ export { loggedOutEpisodes, loggedOutRoutes } from './claude-login.mjs';
 const HEADLESS_RECENT_MS = 10 * 60_000;
 const WARN_AHEAD_MS = 24 * 3_600_000;
 
-// Whether a log written in the last HEADLESS_RECENT_MS, other than those in skip (the logs a board's open runs name),
+// The logs of each log folder found unwritten for longer than HEADLESS_RECENT_MS. A run's log is written only while its
+// run goes, so their dates aren't read again. A log an open run names leaves the set, so it is dated once more when that
+// run ends.
+const quietLogs = new Map();
+
+// Whether a log written in the last HEADLESS_RECENT_MS, other than those in open (the logs a board's open runs name),
 // ends on Claude's login failure.
-function headlessLoggedOut(dir, now, skip) {
+function headlessLoggedOut(dir, now, open) {
   let names;
   try { names = fs.readdirSync(dir); } catch { return false; }
+  const quiet = quietLogs.get(dir) ?? new Set();
+  quietLogs.set(dir, quiet);
+  for (const name of open) quiet.delete(name);
   return names.some((name) => {
-    if (skip.has(name)) return false;
+    // Every run log ends ".log" (run-log.mjs logName).
+    if (!name.endsWith('.log') || open.has(name) || quiet.has(name)) return false;
     try {
       const file = path.join(dir, name);
-      if (now.getTime() - fs.statSync(file).mtimeMs > HEADLESS_RECENT_MS) return false;
-      return runLoggedOut(file);
+      if (now.getTime() - fs.statSync(file).mtimeMs <= HEADLESS_RECENT_MS) return runLoggedOut(file);
+      quiet.add(name);
+      return false;
     } catch { return false; }
   });
 }

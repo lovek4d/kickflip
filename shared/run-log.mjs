@@ -102,6 +102,13 @@ function subagentEvent(e) {
   return null;
 }
 
+// The file's bytes from `from` to before `to`, or to its end where that comes first.
+function bytesOf(file, from, to) {
+  const buf = Buffer.alloc(to - from);
+  const fd = fs.openSync(file, 'r');
+  try { return buf.subarray(0, fs.readSync(fd, buf, 0, buf.length, from)); } finally { fs.closeSync(fd); }
+}
+
 // docs/adr/2026-12-09-2046-a-runs-subagents-read-from-its-log.md
 // The subagents of the Claude run whose log is file, in start order: {lane, description, at, state, tokens, tools,
 // ms}. state is running until its end, then done, failed or stopped; one with no end reads stopped once over (its run
@@ -116,9 +123,7 @@ export function subagentsOf(file, { over = false } = {}) {
   try { size = fs.statSync(file).size; } catch { subagentReads.delete(file); return []; }
   if (!read || size < read.offset) read = { offset: 0, subs: new Map(), tasks: new Map() };
   if (size > read.offset) {
-    const buf = Buffer.alloc(size - read.offset);
-    const fd = fs.openSync(file, 'r');
-    try { fs.readSync(fd, buf, 0, buf.length, read.offset); } finally { fs.closeSync(fd); }
+    const buf = bytesOf(file, read.offset, size);
     const whole = buf.lastIndexOf(10) + 1;
     read.offset += whole;
     // Only the lines that hold SUBAGENT_LINE are made text: a log is megabytes, and few of its lines do.
@@ -286,6 +291,43 @@ export function lastMatch(file, needle, pick) {
 
 // A run's newest result event, else null.
 export const lastResult = (file) => lastMatch(file, '"type":"result"', (e) => (e?.type === 'result' ? e : null));
+
+// The newest event among lines, a buffer of whole lines, whose line holds needle and that is wanted, or null.
+function newestEvent(lines, needle, wanted) {
+  for (let hit = lines.lastIndexOf(needle); hit >= 0;) {
+    const from = lines.lastIndexOf(10, hit) + 1;
+    const e = parse(lines.toString('utf8', from, lines.indexOf(10, hit)));
+    if (e && wanted(e)) return e;
+    hit = from ? lines.lastIndexOf(needle, from - 1) : -1;
+  }
+  return null;
+}
+
+// [The logged-out check reads only what a log gained](../docs/adr/2026-12-26-0940-the-logged-out-check-reads-only-what-a-log-gained.md)
+// What the log at file ends on: {failed, whether its newest result event is an error, and error, the error field of its
+// newest top-level assistant event}, each left out with no such event, and both for a log that is gone or can't be read.
+// Kept by file while its inode, size and modified date stay. A log that grew is read from the end of the last whole line
+// read, so a line counts once its newline is written; one that got shorter or was replaced is read whole.
+const endings = new Map();
+export function logEnding(file) {
+  try {
+    const { ino, size, mtimeMs } = fs.statSync(file);
+    const was = endings.get(file);
+    if (was?.ino === ino && was.size === size && was.mtimeMs === mtimeMs) return was.ending;
+    const grew = was?.ino === ino && size > was.size;
+    const from = grew ? was.offset : 0;
+    const buf = bytesOf(file, from, size);
+    const lines = buf.subarray(0, buf.lastIndexOf(10) + 1);
+    const result = newestEvent(lines, '"type":"result"', (e) => e.type === 'result');
+    const said = newestEvent(lines, '"type":"assistant"', (e) => e.type === 'assistant' && !e.parent_tool_use_id);
+    const ending = { ...(grew && was.ending), ...(result && { failed: Boolean(result.is_error) }), ...(said && { error: said.error }) };
+    endings.set(file, { ino, size, mtimeMs, offset: from + lines.length, ending });
+    return ending;
+  } catch {
+    endings.delete(file);
+    return {};
+  }
+}
 
 // docs/adr/2026-11-06-1249-the-pause-line-reads-every-headless-agents-usage.md
 // A run's newest rate_limit_event, {written_at, rate_limit_info: {status, rateLimitType, resetsAt, unifiedWindows:
