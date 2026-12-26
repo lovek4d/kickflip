@@ -8823,7 +8823,7 @@ test('Done preloads its next archive page once its shown cards come within one s
   const day = (n) => new Date(Date.parse('2026-11-04T10:00:00Z') - n * 60000).toISOString();
   const card = (n) => workCard(`D${n}`, { lane: 'done', sortAt: day(n) });
   const archive = Array.from({ length: 130 }, (_, n) => card(100 + n));
-  const b = boardOnDom({ stored: [['site:board-a:lanes', JSON.stringify({ done: true })]], board: { ...boardOf(Array.from({ length: 100 }, (_, n) => card(n))), doneArchived: 130 } });
+  const b = boardOnDom({ board: { ...boardOf(Array.from({ length: 100 }, (_, n) => card(n))), doneArchived: 130 } });
   const asked = [];
   b.server.done = (params) => {
     asked.push(params.get('before'));
@@ -8831,6 +8831,8 @@ test('Done preloads its next archive page once its shown cards come within one s
   };
   await b.settle();
   const lane = () => b.root.querySelector('#lanes details.lane[data-lane="done"]');
+  lane().open = true;
+  b.page.fire(b.root, 'toggle', { target: lane() });
   const more = () => lane().querySelector('[data-lane-more]');
   const tap = async (n = 1) => { for (let i = 0; i < n; i++) { b.page.fire(b.root, 'click', { target: more() }); await b.settle(); } };
   await tap(8);
@@ -9981,7 +9983,8 @@ test("a glance lane line opens its lane if shut and scrolls the board to it, its
   assert.equal(done().open, false, 'Done starts shut');
   wide.page.fire(wide.root, 'click', { target: wide.root.querySelector('[data-glance-lane="done"] .glance-text') });
   await wide.settle();
-  assert.deepEqual([done().open, scrolled.at(-1), JSON.parse(wide.page.win.localStorage.getItem('site:board-a:lanes')).done], [true, 'done', true]);
+  // Done's opening lasts until the next load, so nothing of it is stored.
+  assert.deepEqual([done().open, scrolled.at(-1), JSON.parse(wide.page.win.localStorage.getItem('site:board-a:lanes') || '{}').done], [true, 'done', undefined]);
   wide.page.fire(wide.root, 'click', { target: wide.root.querySelector('[data-glance-open="w/P1"]') });
   await wide.settle();
   assert.equal(wide.page.win.location.hash, '#selectedCard=w%2FP1');

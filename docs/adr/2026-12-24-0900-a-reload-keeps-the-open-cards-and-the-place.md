@@ -1,7 +1,8 @@
 # A reload keeps the open cards and the place
 
 Amended by [A reload closes Done tasks and keeps open sheets](2026-12-25-1110-a-reload-closes-done-tasks-and-keeps-open-sheets.md):
-open cards in Done close, open sheets come back, and no archived card is fetched back.
+open cards in Done close, open sheets come back, and no archived card is fetched back. And by
+[Done starts shut on each load](2026-12-25-1742-done-starts-shut-on-each-load.md): Done and its Show more taps aren't kept.
 
 "Let's go back to keeping the scroll position and open cards through a reload." (owner, 12/24). A reload returns the
 owner to the same task with the same cards open. Opening the app anew, or in a new tab, still starts collapsed

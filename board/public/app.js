@@ -25,12 +25,13 @@ window.BoardView = (function () {
 
   // docs/adr/2026-12-24-0900-a-reload-keeps-the-open-cards-and-the-place.md
   // docs/adr/2026-12-25-1110-a-reload-closes-done-tasks-and-keeps-open-sheets.md
-  // A reload keeps each board's open cards, sheets and place: this tab's sessionStorage takes them as the page hides or
-  // goes (a phone drops a hidden page with no pagehide), marking the history entry, and a reload, or a load of a marked
-  // entry, seeds `places` from them. `reloaded` marks a seeded place, and `returns` the board the reload is of, whose
-  // address opens no card. A sheet's saved state is JSON (app-core.js keepSheet).
+  // A reload keeps each board's open cards, sheets and place, and nothing of the Done lane's (app-lanes.js). This tab's
+  // sessionStorage takes them as the page hides or goes (a phone drops a hidden page with no pagehide), marking the
+  // history entry, and a reload, or a load of a marked entry, seeds `places` from them. `reloaded` marks a seeded place,
+  // and `returns` the board the reload is of, whose address opens no card. A sheet's saved state is JSON (app-core.js
+  // keepSheet).
   const RELOAD_KEY = 'boardPlaces';
-  const reloadKept = ({ openItems, lanes, threads, sheets, y, tops }) => ({ openItems, lanes, threads, sheets, y, tops });
+  const reloadKept = ({ openItems, threads, sheets, y, tops }) => ({ openItems, threads, sheets, y, tops });
   function keepForReload() {
     const out = {};
     for (const [route, place] of places) out[route] = reloadKept(place);
@@ -417,7 +418,7 @@ window.BoardView = (function () {
         return;
       }
       state.openItems.add(it.key);
-      const s = store.get('lanes', {}); s[it.lane] = true; store.set('lanes', s);
+      B.setLaneOpen(it.lane, true);
       render();
       const el = $(`details.item[data-key="${CSS.escape(it.key)}"]`);
       if (!el) { if (loaded) unshown(it); return; }

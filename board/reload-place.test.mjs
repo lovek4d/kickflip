@@ -1,8 +1,8 @@
 // docs/adr/2026-12-24-0900-a-reload-keeps-the-open-cards-and-the-place.md
 // docs/adr/2026-12-25-1110-a-reload-closes-done-tasks-and-keeps-open-sheets.md
 // The real board scripts in headless Chrome over a stub server, reloaded as a browser reloads them: a reload keeps the
-// open cards that aren't in Done, the open sheets and the task at the top of the screen, and a tab that opens the board
-// anew starts collapsed.
+// open cards that aren't in Done, the open sheets and the task at the top of the screen, a tab that opens the board anew
+// starts collapsed, and Done starts shut on each load.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -154,6 +154,15 @@ function scenario() {
     asking: () => root.querySelector('#askText').value,
     async escape() { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); await drawn(() => !document.querySelector('dialog.closing')); },
     tap: (id) => el(id).querySelector('summary').click(),
+    // Taps lane id's title, as the owner does to open or shut it.
+    async lane(id) { root.querySelector(`details.lane[data-lane="${id}"] > summary`).click(); await settle(); },
+    // The lanes that are open.
+    lanes: () => [...root.querySelectorAll('details.lane[open]')].map((d) => d.dataset.lane).sort(),
+    // How far below the screen's top Done's title starts.
+    doneTitle: () => Math.round(root.querySelector('details.lane[data-lane="done"] > summary').getBoundingClientRect().top - screenTop()),
+    drawnIn: (lane) => root.querySelectorAll(`details.lane[data-lane="${lane}"] details.item`).length,
+    async search(words) { root.querySelector('#searchOpen').click(); const field = root.querySelector('#searchField'); field.value = words; field.dispatchEvent(new Event('input', { bubbles: true })); await settle(); },
+    async showMore() { root.querySelector('[data-lane-more="done"]').click(); await settle(); },
     // Resolves once this device holds a copy of the board as the server last sent it.
     async copied() {
       await drawn(() => view.B.state.landed);
@@ -344,16 +353,73 @@ test('a reload keeps the place over the card the address names, and a link to a 
   assert.ok(got.at >= 0 && got.at <= 40, `the link landed t15 at ${got.at}`);
 }));
 
-const DONE_OPEN = `localStorage.setItem('site:board-a:lanes', '{"todo":true,"progress":true,"done":true}')`;
+// docs/adr/2026-12-25-1742-done-starts-shut-on-each-load.md
+test('Done starts shut on each load, a new tab included, though a device stored it open; a switch of boards keeps it, and the other lanes keep theirs', { skip: !chromeInstalled }, () => serve(async (origin) => {
+  const a = await tabAt(`${origin}/board-a/`, 390);
+  let b;
+  try {
+    await a.ev(`(async () => { localStorage.setItem('site:board-a:lanes', '{"done":true}'); T.stub('lanes', Object.fromEntries(Array.from({ length: 24 }, (_, i) => ['t' + (i + 5), 'done']))); })()`);
+    await a.reload();
+    assert.deepEqual(await a.ev(`T.lanes()`), ['progress', 'review', 'todo']);
+    await a.ev(`T.lane('done')`);
+    await a.ev(`T.lane('review')`);
+    await a.ev(`T.showMore()`);
+    const opened = ['done', 'progress', 'todo'];
+    assert.deepEqual([await a.ev(`T.lanes()`), await a.ev(`T.drawnIn('done')`)], [opened, 20]);
+
+    await a.ev(`(async () => { T.mount('board-b'); await T.ready('t0'); })()`);
+    assert.deepEqual(await a.ev(`T.lanes()`), ['progress', 'review', 'todo'], 'board b has its own');
+    await a.ev(`(async () => { T.mount('board-a'); await T.ready('t0'); })()`);
+    assert.deepEqual([await a.ev(`T.lanes()`), await a.ev(`T.drawnIn('done')`)], [opened, 20], 'as it was left');
+    assert.equal(await a.ev(`JSON.parse(localStorage.getItem('site:board-a:lanes')).review`), false);
+
+    b = await tabAt(`${origin}/board-a/`, 390);
+    assert.deepEqual(await b.ev(`T.lanes()`), ['progress', 'todo'], 'a new tab');
+
+    await a.reload('t0');
+    assert.deepEqual(await a.ev(`T.lanes()`), ['progress', 'todo']);
+    await a.ev(`T.lane('done')`);
+    assert.equal(await a.ev(`T.drawnIn('done')`), 10, 'Show more starts over');
+    // iOS reloading a page it dropped is a load too.
+    await a.ev(`T.hide()`);
+    await a.asNavigation();
+    await a.reload('t0');
+    assert.deepEqual(await a.ev(`T.lanes()`), ['progress', 'todo']);
+
+    await a.ev(`(async () => { location.hash = '#selectedCard=w%2Ft7'; })()`);
+    assert.deepEqual((await a.ev(`T.state()`)).open, ['t7']);
+    assert.deepEqual(await a.ev(`T.lanes()`), opened, 'a link to a Done task opens Done');
+
+    await a.reload();
+    await a.ev(`T.search('Task t7')`);
+    assert.ok((await a.ev(`T.lanes()`)).includes('done'), 'a search opens Done');
+  } finally { await a.close(); await b?.close(); }
+}));
+
+for (const width of [390, 1280]) {
+  test(`at ${width}px a reload from deep in Done goes to Done's title`, { skip: !chromeInstalled }, () => inTab(width, async (tab) => {
+    await tab.ev(`(async () => { T.stub('lanes', Object.fromEntries(Array.from({ length: 10 }, (_, i) => ['t' + (i + 5), 'done']))); })()`);
+    await tab.reload('t0');
+    await tab.ev(`T.lane('done')`);
+    await tab.ev(`T.open('t8')`);
+    await tab.ev(`T.scrollTo('t8', 150)`);
+    await tab.reload('t0');
+    assert.deepEqual((await tab.ev(`T.state()`)).open, []);
+    const at = await tab.ev(`T.doneTitle()`);
+    assert.ok(at >= 0 && at <= 10, `Done's title is at ${at}`);
+  }));
+}
 
 test('a reload closes the open tasks in Done, one that got there meanwhile or left for the archive included, and keeps the rest open', { skip: !chromeInstalled }, () => inTab(390, async (tab) => {
-  await tab.ev(`(async () => { ${DONE_OPEN}; T.stub('lanes', { t4: 'done', t7: 'progress', t8: 'review' }); })()`);
+  await tab.ev(`(async () => { T.stub('lanes', { t4: 'done', t7: 'progress', t8: 'review' }); })()`);
   await tab.reload();
+  await tab.ev(`T.lane('done')`);
   await tab.ev(`T.open('t3', 't4', 't6', 't7', 't8', 't9')`);
   await tab.ev(`(async () => { T.stub('lanes', { t4: 'done', t6: 'done', t7: 'progress', t8: 'review' }); T.stub('archived', ['t9']); })()`);
   await tab.reload();
   assert.deepEqual((await tab.ev(`T.state()`)).open, ['t3', 't7', 't8']);
   // A Done task opened since closes at the next reload too.
+  await tab.ev(`T.lane('done')`);
   await tab.ev(`T.open('t4')`);
   assert.deepEqual((await tab.ev(`T.state()`)).open, ['t3', 't4', 't7', 't8']);
   await tab.reload();
@@ -361,33 +427,18 @@ test('a reload closes the open tasks in Done, one that got there meanwhile or le
 }));
 
 test('a task the saved copy still has in Todo closes as the load finds it in Done, and a Done one opened meanwhile stays open', { skip: !chromeInstalled }, () => inTab(390, async (tab) => {
-  await tab.ev(`(async () => { ${DONE_OPEN}; T.stub('lanes', { t4: 'done' }); })()`);
+  await tab.ev(`(async () => { T.stub('lanes', { t4: 'done' }); })()`);
   await tab.reload();
+  await tab.ev(`T.lane('done')`);
   await tab.ev(`T.open('t3', 't4', 't6')`);
   await tab.ev(`T.copied()`);
   await tab.ev(`(async () => { T.stub('lanes', { t4: 'done', t6: 'done' }); T.stub('held', true); })()`);
   await tab.reload();
   assert.deepEqual((await tab.ev(`T.state()`)).open, ['t3', 't6'], 'the copy, whose t6 is still in Todo');
+  await tab.ev(`T.lane('done')`);
   await tab.ev(`T.open('t4')`);
   await tab.ev(`T.release()`);
   assert.deepEqual((await tab.ev(`T.state()`)).open, ['t3', 't4']);
-}));
-
-test('the place holds on a Done task that a reload closed, read from its top or far down it', { skip: !chromeInstalled }, () => inTab(390, async (tab) => {
-  await tab.ev(`(async () => { ${DONE_OPEN}; T.stub('lanes', Object.fromEntries(Array.from({ length: 10 }, (_, i) => ['t' + (i + 5), 'done']))); })()`);
-  await tab.reload();
-  await tab.ev(`T.open('t8')`);
-  const before = await tab.ev(`T.scrollTo('t8', 10)`);
-  await tab.reload();
-  let got = await tab.ev(`T.state('t8')`);
-  assert.deepEqual(got.open, []);
-  near(got.at, before, 't8, closed');
-
-  await tab.ev(`T.open('t8')`);
-  await tab.ev(`T.scrollTo('t8', 150)`);
-  await tab.reload();
-  got = await tab.ev(`T.state('t8')`);
-  near(got.at, 0, 't8, closed, at the top of the screen');
 }));
 
 for (const width of [390, 1280]) {
@@ -512,8 +563,9 @@ test('a sheet whose subject has gone stays shut, and a new tab starts with none'
 }));
 
 test('a phone that dropped the page in the background brings back its open tasks and sheets', { skip: !chromeInstalled }, () => inTab(390, async (tab) => {
-  await tab.ev(`(async () => { ${DONE_OPEN}; T.stub('lanes', { t4: 'done' }); })()`);
+  await tab.ev(`(async () => { T.stub('lanes', { t4: 'done' }); })()`);
   await tab.reload();
+  await tab.ev(`T.lane('done')`);
   await tab.ev(`T.open('t3', 't4')`);
   await tab.ev(`T.notes('t4')`);
   await tab.ev(`T.read(300)`);

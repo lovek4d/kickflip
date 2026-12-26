@@ -16,11 +16,20 @@ BoardView.part((B) => {
   const cardsHtml = (cards) => cards.map((it) => B.card(it)).join('');
   // docs/adr/2026-11-09-1430-answered-asks-fold-into-the-one-done-list.md
   // A capped lane shows STEP cards, and each Show more tap adds STEP more, kept in memory per lane and over a switch to
-  // another board and back. An open card stays shown past the cap. Show more says how many are left
+  // another board and back, but not over a reload. An open card stays shown past the cap. Show more says how many are left
   // (docs/adr/2026-10-29-1639-lists-never-cut-silently.md).
   // older is how many cards wait past `cards` in the archive; the tap that would show past `cards` fetches them first.
   const STEP = 10;
-  const moreTaps = new Map(B.place?.lanes.moreTaps);
+  const moreTaps = new Map(B.place?.done?.moreTaps);
+  // docs/adr/2026-12-25-1742-done-starts-shut-on-each-load.md
+  // Done starts shut on each load: its open state is the page's, kept over a switch of boards. The other lanes' is this
+  // device's.
+  let doneOpen = Boolean(B.place?.done?.open);
+  const isLaneOpen = (lane) => (lane.id === 'done' ? doneOpen : store.get('lanes', {})[lane.id] ?? lane.open);
+  function setLaneOpen(id, open) {
+    if (id === 'done') doneOpen = open;
+    else store.set('lanes', { ...store.get('lanes', {}), [id]: open });
+  }
   function shownCount(laneId, cards) {
     const lastOpen = cards.findLastIndex((it) => state.openItems.has(it.key));
     return Math.max(STEP * (1 + (moreTaps.get(laneId) || 0)), lastOpen + 1);
@@ -58,7 +67,7 @@ BoardView.part((B) => {
   function doneRows(d, cards) {
     const searching = B.searchWords().length > 0;
     const older = B.linkedTo() || B.taggedName() !== null ? 0 : searching ? found.left : olderThanBoard(d);
-    if (older > 0 && !searching && store.get('lanes', {}).done && shownCount('done', cards) + STEP >= cards.length) preloadOlder();
+    if (older > 0 && !searching && doneOpen && shownCount('done', cards) + STEP >= cards.length) preloadOlder();
     return cappedRows('done', cards, older);
   }
   function doneCount(d, items) {
@@ -150,10 +159,10 @@ BoardView.part((B) => {
   // A fold's open state lives in storage, not in setHTML's summary-text match, because its row's count changes.
   const FOLDS = new Proxy({}, { get: (_, id) => ({ store: `foldOpen:${String(id)}` }) });
 
-  B.keep(() => ({ lanes: { moreTaps: [...moreTaps] } }));
+  B.keep(() => ({ done: { open: doneOpen, moreTaps: [...moreTaps] } }));
   // Opens lane id if shut and scrolls the board to it, for the pane glance's lane lines.
   function openLane(id) {
-    const s = store.get('lanes', {}); s[id] = true; store.set('lanes', s);
+    setLaneOpen(id, true);
     B.render();
     const lane = $(`details.lane[data-lane="${id}"]`);
     if (lane) B.scrollInto(lane, { block: 'start' });
@@ -215,7 +224,6 @@ BoardView.part((B) => {
     return { cards, count: narrowed ? `${cards.length} of ${total}` : `${total}` };
   }
   function lanesHtml(d, shown) {
-    const laneState = store.get('lanes', {});
     const words = B.searchWords();
     const chain = B.linkedKeys();
     const tagged = B.taggedName() !== null;
@@ -225,7 +233,7 @@ BoardView.part((B) => {
       const { cards, count } = laneCards(d, lane.id, shown);
       if ((chain || tagged) && !cards.length) return '';
       const rows = done ? doneRows(d, cards) : lane.capped ? cappedRows(lane.id, cards) : cardsHtml(cards);
-      const expanded = narrowed && cards.length ? true : laneState[lane.id] ?? lane.open;
+      const expanded = narrowed && cards.length ? true : isLaneOpen(lane);
       return `<details class="lane" data-lane="${lane.id}" ${expanded ? 'open' : ''}>
         <summary><span class="lane-name">${lane.name}</span><span class="count">${count}</span>${lane.id === 'review' ? B.githubHeader(d) : ''}</summary>
         <div class="list">${rows || (words.length ? '' : '<div class="empty">Nothing here.</div>')}</div>
@@ -237,9 +245,8 @@ BoardView.part((B) => {
   B.on(B.root, 'toggle', (ev) => {
     const el = ev.target;
     if ((B.searchWords().length || B.linkedTo() || B.taggedName() !== null) && el.matches?.('details.lane, details.fold')) return;
-    if (el.matches?.('details.lane')) {
-      const s = store.get('lanes', {}); s[el.dataset.lane] = el.open; store.set('lanes', s);
-    } else if (el.matches?.('details.fold')) store.set(FOLDS[el.dataset.fold].store, el.open);
+    if (el.matches?.('details.lane')) setLaneOpen(el.dataset.lane, el.open);
+    else if (el.matches?.('details.fold')) store.set(FOLDS[el.dataset.fold].store, el.open);
   }, true);
 
   B.on(B.root, 'click', async (ev) => {
@@ -254,5 +261,5 @@ BoardView.part((B) => {
     }
   });
 
-  Object.assign(B, { LANES, FOLDS, fetchArchived, lanesHtml, laneCards, openLane, hiddenOnBoard, resetFilterToShow, showOnly, clearFilter, showsOnly });
+  Object.assign(B, { LANES, FOLDS, fetchArchived, lanesHtml, laneCards, openLane, setLaneOpen, hiddenOnBoard, resetFilterToShow, showOnly, clearFilter, showsOnly });
 });

@@ -1,15 +1,14 @@
 # A reload closes Done tasks and keeps open sheets
 
 "tasks in the done lane should still collapse on reload. only active tasks stay open. also sheets should stay open
-through reload as well" (owner, 12/24, lovek4d/kickflip#2052). Amends
+through reload as well" (owner, 12/24, lovek4d/kickflip#2052). Amended by
+[Done starts shut on each load](2026-12-25-1742-done-starts-shut-on-each-load.md): the Done lane itself starts shut. Amends
 [A reload keeps the open cards and the place](2026-12-24-0900-a-reload-keeps-the-open-cards-and-the-place.md), which kept
 every open card and left the sheets out. Where the place is kept, and which loads read it, stay as they are there.
 
 - **Done closes.** Of the open cards a reload brings back, one in Done closes: as the saved copy paints, and again as the
   first load lands, so one that reached Done meanwhile closes too. A Done card opened between the two stays open. One the
   board no longer holds stays closed, so nothing is fetched back from the archive.
-- **The place still holds on a closed Done card.** Read so far down that closing it leaves none of it on screen, it goes
-  to the screen's top.
 - **Sheets come back** through the way a switch of boards uses
   ([A board keeps its open sheets while another shows](2026-11-19-1100-a-board-keeps-its-open-sheets-while-another-shows.md)):
   in stack order, one whose subject has gone staying shut, one that opened by itself still giving way to the next. What a

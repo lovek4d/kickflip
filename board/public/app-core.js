@@ -52,16 +52,18 @@ BoardView.part((B) => {
   const scrollToY = (y) => { if (column()) column().scrollTop = y; else scrollTo(0, y); };
   const topOf = (el) => el.getBoundingClientRect().top;
   const laneOf = (card) => card.closest('details.lane')?.dataset.lane;
-  // On screen: any part of the card's box is in the viewport. A card in a closed lane or fold has an empty box.
-  // The screen is the scrolling column below the header from 900px, the window below that.
+  // Whether card is in a shut lane or fold, where it shows nowhere, though the browser may still give it a box.
+  const tucked = (card) => Boolean(card.parentElement.closest('details:not([open])'));
+  // On screen: any part of a shown card's box is in the viewport. The screen is the scrolling column below the header
+  // from 900px, the window below that.
   const screen = () => { const r = column()?.getBoundingClientRect(); return { top: Math.max(r?.top ?? 0, 0), bottom: Math.min(r?.bottom ?? innerHeight, innerHeight) }; };
-  const onScreen = (card) => { const r = card.getBoundingClientRect(); const s = screen(); return r.bottom > Math.max(r.top, s.top) && r.top < s.bottom; };
+  const onScreen = (card) => { const r = card.getBoundingClientRect(); const s = screen(); return !tucked(card) && r.bottom > Math.max(r.top, s.top) && r.top < s.bottom; };
   // Filling the screen: the card's box spans all of it, so the card moving leaves the screen looking the same.
   const fillsScreen = (card) => { const r = card.getBoundingClientRect(); const s = screen(); return r.top <= s.top && r.bottom >= s.bottom; };
   // → a function finding card key after a repaint while it shows, in lane when lane is given.
   const findCard = (key, lane) => () => {
     const card = $(`details.item[data-key="${CSS.escape(key)}"]`);
-    if (!card) return null;
+    if (!card || tucked(card)) return null;
     const r = card.getBoundingClientRect();
     return r.bottom > r.top && (lane === undefined || laneOf(card) === lane) ? card : null;
   };
@@ -202,21 +204,24 @@ BoardView.part((B) => {
     return [...B.$$('details.item')].filter(onScreen).map((d) => ({ key: d.dataset.key, lane: laneOf(d), offset: topOf(d) - top }));
   }
   // Puts the first of those still in its lane back where it was, and holds it through any growth above or the page's
-  // live data, until the owner scrolls or presses; with none left, the scroll is left as it is. A card now closed, a
-  // Done one, that would lie whole above the screen, its owner having read far down it, goes to the screen's top.
+  // live data, until the owner scrolls or presses. With none shown and one of them in Done, which a load starts shut
+  // (docs/adr/2026-12-25-1742-done-starts-shut-on-each-load.md), the page lands on Done's title. With none left, the
+  // scroll is left as it is.
   function returnToCard(tops = []) {
     for (const { key, lane, offset } of tops) {
       const find = findCard(key, lane);
       const card = find();
       if (!card) continue;
-      const above = !card.open && offset + card.getBoundingClientRect().height <= 0;
-      const top = screen().top + (above ? 0 : offset);
+      const top = screen().top + offset;
       scrollByY(topOf(card) - top);
       pinned = { find, top };
       take(pinned);
       return;
     }
-  }
+    if (!tops.some((t) => t.lane === 'done')) return;
+    const title = () => $('details.lane[data-lane="done"]:not([open]) > summary');
+    const shut = title();
+    if (shut) land(shut, title);  }
   // Where the owner left the board, kept for its next mount in this page or a reload: the page's scroll, the cards on
   // screen and the box they were typing in, as it unmounts or at their last press outside the board, such as on a sidebar row, which takes the focus first.
   // The header's logo, which opens the sidebar, counts as outside.
