@@ -62,6 +62,43 @@ window.AppShell = (function () {
   }
   const needsLate = (view) => ['settings', 'hub'].includes(view.kind) && !AppViews[view.kind];
 
+  // docs/adr/2026-12-26-1057-an-iphones-home-screen-page-goes-back-once-the-keyboard-has-closed.md
+  // An iPhone's Home Screen app can leave the view slid over the page once the keyboard has closed (WebKit bug 297779):
+  // the page then goes back by as far as iOS slid it, so the owner's own scrolling while typing stays. Only the view's
+  // height says whether a keyboard is up, since a box in a frame gives this page no focus event.
+  function goBackAfterKeyboard(view) {
+    // Where the page last stood with no keyboard up, and how far iOS has slid it from there for the one up now: by the
+    // view, and by the page under it too once the view can slide no further. Read as the view slides, so what else scrolls
+    // the page stays. Once the owner's finger moves, what moves the page is theirs, and the slide stays as it was.
+    let rest = /** @type {number | null} */ (scrollY);
+    let slid = 0;
+    let offset = 0;
+    let theirs = false;
+    const forget = () => { slid = 0; offset = 0; theirs = false; };
+    // → whether a keyboard is up.
+    const read = () => {
+      if (!globalThis.BoardUI.keyboardUp(window)) {
+        if (!view.offsetTop) rest = scrollY;
+        return false;
+      }
+      if (!theirs && rest !== null && view.offsetTop !== offset) { offset = view.offsetTop; slid = scrollY - rest; }
+      return true;
+    };
+    addEventListener('scroll', read, { passive: true });
+    view.addEventListener('scroll', read);
+    view.addEventListener('resize', () => {
+      if (read()) return;
+      // With no place to go back to, after a turn, only what is left of the slide goes.
+      const back = rest === null ? view.offsetTop : slid;
+      if (/** @type {any} */ (navigator).standalone && back && view.offsetTop > 0 && !(view.scale >= 1.05)) scrollTo(0, scrollY - back);
+      forget();
+    });
+    addEventListener('touchmove', () => { if (globalThis.BoardUI.keyboardUp(window)) theirs = true; }, { capture: true, passive: true });
+    // A turn of the phone: a place on the page at the other width is none to go back to.
+    globalThis.BoardUI.onTurn({ start: () => { rest = null; forget(); }, hold: read });
+  }
+  if (window.visualViewport) goBackAfterKeyboard(window.visualViewport);
+
   // The app shell around this page when it is framed in one.
   function outer() {
     try { return window.top !== window && typeof window.top.AppShell?.open === 'function' ? window.top.AppShell : null; } catch { return null; }

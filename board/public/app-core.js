@@ -192,7 +192,7 @@ BoardView.part((B) => {
   // steady for the end of a search. A phone's keyboard may close with it, which resizes the page and can scroll it, so
   // what was held is pinned at its top until the keyboard is down.
   const vv = window.visualViewport;
-  const keyboardUp = () => Boolean(vv) && window.innerHeight - vv.height - vv.offsetTop >= 1;
+  const keyboardUp = () => Boolean(vv) && globalThis.BoardUI.keyboardUp(window);
   function steadyPastKeyboard(paint) {
     const kept = steady(paint);
     if (kept && keyboardUp()) { pinned = { ...kept, keyboard: true }; take(pinned); }

@@ -4,6 +4,8 @@ status: accepted
 
 # A sheet fits above the keyboard, and only a pull from its top closes it
 
+Amended by [an iPhone's Home Screen page goes back once the keyboard has closed](2026-12-26-1057-an-iphones-home-screen-page-goes-back-once-the-keyboard-has-closed.md): `--kb` lifts a sheet's content only while a text box is typed in.
+
 Owner (12/24): "When I'm swiping down on a modal and the keyboard is up and so the modal is shifted up a bunch, it feels
 like it's shifted way too high. … it's very easy to accidentally swipe the modal away by trying to scroll down to view
 the top of the modal. I'm wondering if we can resize the modal instead of pushing it upward like that."

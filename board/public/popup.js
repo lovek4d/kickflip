@@ -27,7 +27,8 @@
   // here in px.
   function screenBox(el) {
     const s = getComputedStyle(el);
-    const { width, height } = visualViewport;
+    const { width } = visualViewport;
+    const height = globalThis.BoardUI.viewHeight(window);
     const at = globalThis.BoardUI.viewCorner(window);
     return {
       at,

@@ -656,10 +656,28 @@
   // top of what is in view, so this is 0 there however far the view slid.
   const viewCorner = (win) => ({ left: Math.round(win.visualViewport.pageLeft - win.scrollX), top: Math.round(win.visualViewport.pageTop - win.scrollY) });
 
+  // docs/adr/2026-12-26-1057-an-iphones-home-screen-page-goes-back-once-the-keyboard-has-closed.md
+  // Whether a keyboard covers win's page: it leaves out more than a hardware keyboard's bar of shortcuts does, and a pinch
+  // zoom is none. innerHeight can read short while iOS slides the view.
+  const pageHeight = (win) => Math.max(win.innerHeight, win.document.documentElement.clientHeight);
+  const keyboardUp = (win) => !(win.visualViewport.scale >= 1.05) && pageHeight(win) - win.visualViewport.height > 100;
+  // Whether a text box has focus in doc or in a frame of it. A frame this page can't read into may hold one.
+  const typingIn = (doc) => {
+    const at = doc.activeElement;
+    if (at?.tagName === 'IFRAME') return !at.contentDocument || typingIn(at.contentDocument);
+    return at?.tagName === 'TEXTAREA' || at?.tagName === 'INPUT' || Boolean(at?.isContentEditable);
+  };
+  // The height of win's view. An iPhone's Home Screen app goes on reading it short once the keyboard has closed, so there,
+  // with no keyboard up and nothing typed in, it is the page's.
+  const viewHeight = (win) => {
+    const { height, scale } = win.visualViewport;
+    return win.navigator?.standalone && !(scale >= 1.05) && !keyboardUp(win) && !typingIn(win.document) ? pageHeight(win) : height;
+  };
+
   // After ui-icon-text.js, whose iconText, ICON_SHAPES and ICON_COLOURS stay on BoardUI. ui-sheet.js adds the sheet stack.
   globalThis.BoardUI = {
     ...globalThis.BoardUI,
-    LINK_ARROW, escText, viewCorner,
+    LINK_ARROW, escText, viewCorner, keyboardUp, typingIn, viewHeight,
     esc, record, time, ago, lasted, since, clock, etaLine, cardTime, replyBody, setHTML, clamped, closeDetails, BUSY, SENDING, waitOn, pending, fetchJSON, RESTARTING, restartNotice, downOf, downLanding, drawLanding, copyNote, SEND_LIMIT_MS, sendWithin, heldAt, retryGap, refusedWhy, throughRestart, hubChange,
     attachments, pictureUrls, attachButton, dropZone, sendButton, sendNth, keyedSend, pendingFiles, uploadTiles, sentFiles, protoButton, grillButton, visualButton, REQUEST_BUTTON, requestRow, requestShown, keyedRequest, requestOf, boxSkill, requestWords, mark, statusMark, MARK_ICONS, WORKING_DOT, AGENT_DOT, withdrawButton, PAUSED, BADGE_TONES, badge,
   };

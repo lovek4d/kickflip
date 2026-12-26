@@ -403,6 +403,16 @@ for (const framed of [true, false]) {
   });
 }
 
+test('in a Home Screen app whose view still reads short once the keyboard has closed, the pill goes down to the foot of the screen', { skip: !chromeInstalled }, async () => {
+  await withViewer({ phone: false, options: 'AB', width: 390, height: 844 }, async (v) => {
+    await v.ev(`Object.defineProperty(navigator, 'standalone', { get: () => true, configurable: true }); 0`);
+    await show(v, { ...WHOLE, height: 844 - 68 });
+    await v.press(await v.middle('.ps-name'), { x: 195, y: 843 });
+    const pill = await v.at(`box('.ps-pill')`);
+    assert.ok(pill.y + pill.h > 844 - 68 && pill.y + pill.h <= 844, JSON.stringify(pill));
+  });
+});
+
 test('in a frame larger than what shows of it, and scrolled, the pill is whole where the owner sees it, as it loads, scrolls and is dragged to each edge', { skip: !chromeInstalled }, async () => {
   await withViewer({ phone: true, options: 'AB' }, async (v) => {
     const cut = async () => v.ev(`(() => { const r = document.querySelector('.reader-body').getBoundingClientRect(); return { offsetLeft: r.left, offsetTop: r.top, width: r.width, height: Math.min(r.bottom, innerHeight) - r.top }; })()`);

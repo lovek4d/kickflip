@@ -218,3 +218,153 @@ test('a sheet over another stands a strip lower, both above the keyboard', { ski
     near(over.bottom, 80 + HEIGHT - KEYBOARD, 'the upper one\'s bottom');
   });
 });
+
+// [An iPhone's Home Screen page goes back once the keyboard has closed](../docs/adr/2026-12-26-1057-an-iphones-home-screen-page-goes-back-once-the-keyboard-has-closed.md)
+// The stand-in is that app as iOS has it: scrollY is where the view's top is on the page, the layout's scroll plus how far
+// the view slid, and a scroll to a place puts the view back over the page. The keyboard closed, the view stays SHORT.
+const SHORT = 68;
+const HOME_SCREEN = `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="${pub}../../shared/colors.css"><link rel="stylesheet" href="${pub}style.css"><style>*, ::backdrop { animation: none !important; transition: none !important; }</style></head>
+<body class="view-board"><main style="height:3000px">the board<button id="opener" style="position:fixed;left:10px;bottom:10px">menu</button></main>
+<script>
+  const vv = Object.assign(new EventTarget(), { height: innerHeight, width: innerWidth, offsetTop: 0, offsetLeft: 0, scale: 1 });
+  const page = () => document.documentElement.scrollTop;
+  Object.defineProperties(vv, { pageLeft: { get: () => scrollX }, pageTop: { get: () => page() + vv.offsetTop } });
+  Object.defineProperty(window, 'visualViewport', { value: vv });
+  Object.defineProperty(window, 'scrollY', { get: () => page() + vv.offsetTop, configurable: true });
+  window.scrollTo = (x, y) => { vv.offsetTop = 0; document.documentElement.scrollTop = y; };
+  window.standalone = true;
+  Object.defineProperty(navigator, 'standalone', { get: () => window.standalone, configurable: true });
+</script>
+${['ui-icon-text', 'ui', 'ui-sheet', 'ui-turn', 'popup', 'shell'].map((f) => `<script src="${pub}${f}.js"></script>`).join('')}
+<dialog class="sheet" id="sheet"><form><textarea id="box"></textarea></form></dialog>
+<textarea id="pageBox"></textarea><iframe id="frame" srcdoc="<textarea></textarea>"></iframe><iframe id="opaque" sandbox srcdoc="<textarea></textarea>"></iframe>
+<div id="menu">${rows(30)}</div>
+<script>
+  // The view \`covered\` px short and \`slid\` px down the layout, its top \`top\` px down the page.
+  window.view = (covered, slid, top, type = 'resize') => {
+    vv.height = innerHeight - covered; vv.offsetTop = slid;
+    if (top !== undefined) document.documentElement.scrollTop = top - slid;
+    vv.dispatchEvent(new Event(type));
+  };
+  window.frameBox = () => document.getElementById('frame').contentDocument.querySelector('textarea');
+</script></body></html>`;
+const onHomeScreen = (fn) => onPhone(HOME_SCREEN, async (on) => {
+  await on.ev('document.documentElement.scrollTop = 223');
+  // The page hears of its own scroll a frame later.
+  await settle(on.tab);
+  await fn(on);
+});
+// The keyboard up, iOS having slid the view 166px, then closed with the view still short and slid.
+const up = (ev) => ev(`view(${KEYBOARD}, 166, 223 + 166)`);
+const closed = (ev, top = 223 + 166) => ev(`view(${SHORT}, ${SHORT}, ${top})`);
+
+test('once the keyboard has closed with the view still slid, the page goes back by as far as iOS slid it', { skip: !chromeInstalled }, async () => {
+  await onHomeScreen(async ({ ev }) => {
+    await ev(`BoardUI.openSheet(document.getElementById('sheet')); document.getElementById('box').focus({ preventScroll: true })`);
+    await up(ev);
+    await ev(`document.getElementById('box').blur()`);
+    await closed(ev);
+    assert.deepEqual([await ev('scrollY'), await ev('vv.offsetTop')], [223, 0]);
+    // The view still reads short, and the sheet takes that for no keyboard.
+    await ev(`view(${SHORT}, 0)`);
+    assert.equal(await ev(`document.getElementById('sheet').style.getPropertyValue('--kb')`), '0px');
+  });
+});
+
+test('typing in a box inside a frame moves nothing, though this page gets no focus event for it', { skip: !chromeInstalled }, async () => {
+  await onHomeScreen(async ({ ev }) => {
+    await ev('frameBox().focus({ preventScroll: true })');
+    await up(ev);
+    await ev(`view(${KEYBOARD}, 200, 223 + 200, 'scroll')`);
+    await ev(`view(${KEYBOARD}, 200, 223 + 200)`);
+    assert.equal(await ev('scrollY'), 423);
+  });
+});
+
+test('the owner\'s own scroll while typing stays, the page going back only by what iOS slid', { skip: !chromeInstalled }, async () => {
+  await onHomeScreen(async ({ ev }) => {
+    await up(ev);
+    await ev(`dispatchEvent(new Event('touchmove'))`);
+    await ev(`view(${KEYBOARD}, 266, 489, 'scroll')`);
+    await closed(ev, 489);
+    assert.equal(await ev('scrollY'), 323);
+  });
+});
+
+test('where iOS scrolled the page under the view as well as sliding it, the page goes back all the way', { skip: !chromeInstalled }, async () => {
+  await onHomeScreen(async ({ ev }) => {
+    // A box at the very foot: the view slides by the whole keyboard, and the page by 111 more.
+    await ev(`view(${KEYBOARD}, ${KEYBOARD}, 223 + ${KEYBOARD} + 111)`);
+    await closed(ev, 223 + KEYBOARD + 111);
+    assert.equal(await ev('scrollY'), 223);
+  });
+});
+
+test('a scroll of the board\'s own while typing, such as room made above it, stays', { skip: !chromeInstalled }, async () => {
+  await onHomeScreen(async ({ tab, ev }) => {
+    await up(ev);
+    await ev('document.documentElement.scrollTop += 50');
+    await settle(tab);
+    await closed(ev, 223 + 166 + 50);
+    assert.equal(await ev('scrollY'), 273);
+  });
+});
+
+test('after a turn of the phone with the keyboard up, no place from the other width is gone back to, only the slide left', { skip: !chromeInstalled }, async () => {
+  await onHomeScreen(async ({ ev }) => {
+    await up(ev);
+    await ev(`dispatchEvent(new Event('touchmove')); dispatchEvent(new Event('orientationchange'))`);
+    await closed(ev);
+    assert.deepEqual([await ev('scrollY'), await ev('vv.offsetTop')], [389 - SHORT, 0]);
+  });
+});
+
+test('in Safari, under a pinch zoom and over a hardware keyboard\'s bar, the page is left where it is', { skip: !chromeInstalled }, async () => {
+  await onHomeScreen(async ({ ev }) => {
+    await ev('window.standalone = false');
+    await up(ev);
+    await closed(ev);
+    assert.equal(await ev('scrollY'), 389, 'Safari');
+    await ev('window.standalone = true; vv.scale = 2');
+    await up(ev);
+    await closed(ev);
+    assert.equal(await ev('scrollY'), 389, 'zoomed');
+    await ev('vv.scale = 1');
+    await ev('view(55, 40, 263)');
+    await ev('view(0, 40, 263)');
+    assert.equal(await ev('scrollY'), 263, 'a bar is no keyboard');
+  });
+});
+
+test('a sheet keeps its lift over a hardware keyboard\'s bar while a box is typed in, in a frame too, and none with nothing typed in', { skip: !chromeInstalled }, async () => {
+  await onHomeScreen(async ({ ev }) => {
+    await ev(`BoardUI.openSheet(document.getElementById('sheet'), { modal: false })`);
+    const lift = async (focus) => {
+      await ev(focus);
+      await ev(`view(0, 0); view(55, 0)`);
+      return ev(`document.getElementById('sheet').style.getPropertyValue('--kb')`);
+    };
+    assert.equal(await lift(`document.getElementById('box').focus({ preventScroll: true })`), '55px', 'its own box');
+    assert.equal(await lift('frameBox().focus({ preventScroll: true })'), '55px', 'a box in a frame');
+    assert.equal(await lift(`document.getElementById('opaque').focus({ preventScroll: true })`), '55px', 'a frame the page cannot read');
+    assert.equal(await lift('document.activeElement.blur()'), '0px', 'nothing typed in');
+    assert.equal(await lift(`frameBox().focus({ preventScroll: true }); frameBox().blur()`), '0px', 'a frame with no box typed in');
+  });
+});
+
+test('once the keyboard has closed, what is sized by the view takes the whole screen again', { skip: !chromeInstalled }, async () => {
+  await onHomeScreen(async ({ ev }) => {
+    const height = () => ev('BoardUI.viewHeight(window)');
+    await ev(`view(${SHORT}, 0)`);
+    assert.equal(await height(), HEIGHT, 'short with nothing typed in');
+    await ev(`Popup.open(document.getElementById('menu'), document.getElementById('opener'))`);
+    assert.ok(await ev(`document.getElementById('menu').getBoundingClientRect().height`) > HEIGHT - SHORT - 40, 'a popup has that room');
+    await ev(`Popup.close(document.getElementById('menu')); document.getElementById('pageBox').focus({ preventScroll: true })`);
+    assert.equal(await height(), HEIGHT - SHORT, 'a box typed in: a bar may be there');
+    await ev(`document.activeElement.blur(); view(${KEYBOARD}, 0)`);
+    assert.equal(await height(), HEIGHT - KEYBOARD, 'a keyboard up');
+    await ev(`window.standalone = false; view(${SHORT}, 0)`);
+    assert.equal(await height(), HEIGHT - SHORT, 'Safari');
+  });
+});

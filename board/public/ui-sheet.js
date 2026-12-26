@@ -292,8 +292,6 @@
       done();
     });
   }
-  // A cover this tall is a keyboard; a hardware keyboard's bar of shortcuts is shorter.
-  const KEYBOARD = 100;
   // Scrolls the text box being typed in, if it is in sheet, to between the header and the row of buttons that stick to
   // the top and the foot of its scroller, and inside the scroller's scroll-padding, the room it keeps for what covers it.
   function revealField(sheet) {
@@ -315,14 +313,13 @@
   // A sheet's height is CSS's 100dvh, which follows rotation and ignores the keyboard. iOS keeps fixed elements on the
   // layout viewport and slides the view over it, so below 900px, while a keyboard is up, the sheet is .resized: it fills
   // the part in view, --view-top and --view-height, and follows it (sheets.css). Otherwise --kb, the part of the layout
-  // viewport covered, lifts the sheet's content above it. A pinch zoom also shrinks the view, and is no keyboard. Each
-  // sheet gets its own values, so one inside another's markup never takes its parent's.
+  // viewport covered, lifts the sheet's content above it. A pinch zoom also shrinks the view, and is no keyboard. With no
+  // text box typed in nothing covers it, though an iPhone's Home Screen app can read the view short once its keyboard has
+  // closed. Each sheet gets its own values, so one inside another's markup never takes its parent's.
   function fit(sheet) {
     const vv = window.visualViewport;
-    // innerHeight can read short while iOS slides the view.
-    const covered = Math.max(window.innerHeight, document.documentElement.clientHeight) - vv.height;
-    const resized = covered > KEYBOARD && vv.scale < 1.05 && !window.matchMedia('(min-width: 900px)').matches;
-    const kb = resized ? 0 : Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+    const resized = globalThis.BoardUI.keyboardUp(window) && !window.matchMedia('(min-width: 900px)').matches;
+    const kb = resized || !globalThis.BoardUI.typingIn(document) ? 0 : Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
     sheet.style.setProperty('--kb', kb + 'px');
     sheet.style.setProperty('--view-top', vv.offsetTop + 'px');
     sheet.style.setProperty('--view-height', vv.height + 'px');

@@ -3093,7 +3093,8 @@ test('ask and New board sheets follow the phone keyboard and release viewport li
       vv.height = 844; vv.offsetTop = 0;
       page.fire(vv, 'resize');
       for (const name of ['kb', 'resized']) assert.equal(sheet.classList.contains(name), false, name);
-      // A hardware keyboard's bar is no keyboard: the sheet keeps its place and its content is lifted.
+      // A hardware keyboard's bar is no keyboard: the sheet keeps its place and the content over its typed-in box is lifted.
+      sheet.querySelector('textarea, input').focus();
       vv.height = 789;
       page.fire(vv, 'resize');
       assert.equal(values.get('--kb'), '55px');

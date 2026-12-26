@@ -12,4 +12,6 @@ The search bar is fixed just above the bottom bar. While another box was typed i
 
 The bar can't stay anchored to the bottom bar, as asked, while that bar is itself hidden.
 
+Amended by [an iPhone's Home Screen page goes back once the keyboard has closed](2026-12-26-1057-an-iphones-home-screen-page-goes-back-once-the-keyboard-has-closed.md): while the search's own field has focus the bottom bar hides too, and the search bar sits on the keyboard.
+
 Not checked on a phone.

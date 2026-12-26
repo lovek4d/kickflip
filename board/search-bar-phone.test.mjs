@@ -98,6 +98,45 @@ for (const width of [390, 700]) {
   });
 }
 
+// At the very end of the page an iPhone slides its view up by the whole keyboard, so --kb reads 0 and the layout's foot is
+// the keyboard's top: the bottom bar goes and the search bar takes its place there.
+for (const slid of [0, 300]) {
+  test(`while its own field has focus the search bar sits on the keyboard, the bottom bar gone, the view slid ${slid}`, { skip: !chromeInstalled }, async () => {
+    const file = path.join(tempDir('search-bar-field-'), 'page.html');
+    fs.writeFileSync(file, `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="${pub}colors.css"><link rel="stylesheet" href="${pub}style.css"></head>
+<body class="view-board"><header class="top"><nav class="nav"><button style="min-height:44px;padding:0">a</button></nav></header>
+<main>${Array.from({ length: 40 }, (_, i) => `<div class="card" style="height:80px">card ${i}</div>`).join('')}</main>
+<div class="search-bar" id="searchBar"><input type="search" id="searchField"><button class="search-clear">×</button></div>
+<button class="fab">+</button>
+<script>
+  const vv = Object.assign(new EventTarget(), { height: innerHeight, offsetTop: 0 });
+  Object.defineProperty(window, 'visualViewport', { value: vv });
+  window.BoardUI = { searchWords: (v) => v.split(' ').filter(Boolean) };
+  window.BoardView = { part(fn) { fn({ $: (s) => document.querySelector(s), state: { found: {} }, keep() {}, root: document, on: (t, e, f, o) => t.addEventListener(e, f, o), findArchived() {}, render() {} }); } };
+</script><script src="${pub}app-search.js"></script></body></html>`);
+    const tab = await openTab(chrome.port);
+    try {
+      await tab.cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+      await tab.cdp('Emulation.setFocusEmulationEnabled', { enabled: true });
+      await tab.cdp('Page.enable');
+      const loaded = /** @type {Promise<void>} */ (new Promise((resolve) => { const off = tab.on((m) => { if (m.method === 'Page.loadEventFired') { off(); resolve(); } }); }));
+      await tab.cdp('Page.navigate', { url: `file://${file}` });
+      await loaded;
+      const run = async (expression) => (await tab.cdp('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })).result.value;
+      const seen = () => run(`(() => { const b = (s) => document.querySelector(s).getBoundingClientRect(); return { bar: b('#searchBar').bottom, barTop: b('#searchBar').top, fab: b('.fab').bottom, nav: b('.top').height, navTop: b('.top').top, vh: innerHeight }; })()`);
+      await run(`document.querySelector('#searchField').focus({ preventScroll: true }); vv.height = innerHeight - 300; vv.offsetTop = ${slid}; vv.dispatchEvent(new Event('resize'))`);
+      const up = await seen();
+      assert.equal(up.nav, 0, 'the bottom bar is gone');
+      if (slid) assert.ok(up.fab <= up.barTop && up.barTop - up.fab < 40, `the + came down with the bar: ${up.fab}, ${up.barTop}`);
+      assert.ok(Math.abs(up.bar - (up.vh - 300 + slid)) <= 1, `the bar's foot ${up.bar} is on the keyboard's top, ${up.vh - 300 + slid}`);
+      await run(`document.querySelector('#searchField').blur(); vv.height = innerHeight; vv.offsetTop = 0; vv.dispatchEvent(new Event('resize'))`);
+      const down = await seen();
+      assert.ok(down.nav > 0 && Math.abs(down.bar - down.navTop) <= 1, `left, the bar is back on the bottom bar: ${down.bar}, ${down.navTop}`);
+    } finally { await tab.close(); }
+  });
+}
+
 // A finger on the × ends the search on pointerdown and the bar goes, so the touch's own click would land on what is then
 // under the finger: the card behind, or the + that drops onto the × 's spot. The × cancels that click.
 test('a touch tap on the × ends the search and no click reaches the + or a card behind it', { skip: !chromeInstalled }, async () => {

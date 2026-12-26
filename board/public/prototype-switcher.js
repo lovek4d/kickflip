@@ -199,8 +199,7 @@
       if (win.frameElement) cut({ left: 0, top: 0, right: win.innerWidth, bottom: win.innerHeight });
     }
     const { left, top } = globalThis.BoardUI.viewCorner(win);
-    const { width, height } = win.visualViewport;
-    cut({ left, top, right: left + width, bottom: top + height });
+    cut({ left, top, right: left + win.visualViewport.width, bottom: top + globalThis.BoardUI.viewHeight(win) });
     return seen;
   }
   // Runs fn as what inView reads changes: a zoom, the browser's bar, the keyboard, or a scroll or resize of a page

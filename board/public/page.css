@@ -27,6 +27,11 @@
   :root.typing body > .top, :root.typing body.has-sidebar > :not(.sidebar) > .top { display: none; }
   /* The search bar sits on that bar, so it hides with it; its own field doesn't set typing. */
   :root.typing .search-bar { display: none; }
+  /* Its own field: the bottom bar hides and the search bar takes its place, on the keyboard. */
+  :root:has(#searchField:focus) body > .top, :root:has(#searchField:focus) body.has-sidebar > :not(.sidebar) > .top { display: none; }
+  :root:has(#searchField:focus) .search-bar { bottom: var(--kb, 0px); }
+  /* The + sits above the search bar, so it comes down with it. */
+  :root:has(#searchField:focus) .fab { bottom: calc(var(--search-lift, 0px) + var(--fab-edge)); }
 }
 
 .try-spin { display: inline-block; width: 10px; height: 10px; border: 1.5px solid currentColor; border-right-color: transparent; border-radius: var(--radius-round); animation: try-spin .8s linear infinite; flex: none; }
