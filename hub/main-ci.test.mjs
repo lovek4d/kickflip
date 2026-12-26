@@ -55,6 +55,47 @@ test("the newest run of each workflow decides: none, running while one is going,
   assert.deepEqual(runsVerdict([other, failed]), { state: 'failed', run: failed }, 'a passing workflow never hides a failed one');
 });
 
+// [A cancelled run is no result](../docs/adr/2026-12-26-1446-a-cancelled-run-is-no-result.md)
+test("a cancelled run is no result: the newest run that wasn't cancelled speaks for its workflow, and a workflow with only cancelled runs never reads as passed", () => {
+  const passed = run(1, 'test', 'success', '2026-12-17T01:00:00Z');
+  const failed = run(2, 'test', 'failure', '2026-12-17T02:00:00Z');
+  const cancelled = run(3, 'test', 'cancelled', '2026-12-17T03:00:00Z');
+  const going = run(4, 'test', '', '2026-12-17T04:00:00Z', 'in_progress');
+  assert.deepEqual(runsVerdict([cancelled, passed]), { state: 'passed', run: passed });
+  assert.deepEqual(runsVerdict([cancelled, failed]), { state: 'failed', run: failed });
+  assert.deepEqual(runsVerdict([cancelled, going]), { state: 'running', run: going });
+  assert.deepEqual(runsVerdict([cancelled]), { state: 'cancelled', run: cancelled });
+  const lint = (conclusion, status) => run(5, 'lint', conclusion, '2026-12-17T05:00:00Z', status);
+  assert.deepEqual(runsVerdict([cancelled, lint('success')]), { state: 'cancelled', run: cancelled }, 'a passing workflow never hides a cancelled one');
+  assert.equal(runsVerdict([cancelled, lint('failure')]).state, 'failed');
+  assert.equal(runsVerdict([cancelled, lint('', 'queued')]).state, 'running');
+  for (const conclusion of ['timed_out', 'startup_failure', 'action_required']) assert.equal(runsVerdict([run(6, 'test', conclusion, '2026-12-17T06:00:00Z')]).state, 'failed', conclusion);
+});
+
+test('a cancelled run on main opens no fault, keeps one that stands, and a run that passed before it still clears one', async () => {
+  const w = world();
+  const cancelled = run(61, 'test', 'cancelled', '2026-12-17T03:12:00Z');
+  w.runs['o/r'] = [cancelled, run(62, 'test', '', '2026-12-17T03:13:00Z', 'in_progress')];
+  assert.deepEqual(await w.check(), []);
+  assert.deepEqual(faults(), {}, 'the run that took over is still going');
+
+  const failed = run(60, 'test', 'failure', '2026-12-17T03:10:00Z');
+  w.runs['o/r'] = [failed];
+  await w.check();
+  const red = faults();
+  assert.equal(red['o/r@main'].url, failed.url);
+  w.runs['o/r'] = [cancelled, failed];
+  await w.check();
+  assert.deepEqual(faults(), red, 'the failure before it still speaks');
+  w.runs['o/r'] = [cancelled];
+  await w.check();
+  assert.deepEqual(faults(), red, 'no run with a result in what was read');
+  w.runs['o/r'] = [cancelled, run(59, 'test', 'success', '2026-12-17T03:11:00Z'), failed];
+  await w.check();
+  assert.deepEqual(faults(), {});
+  assert.equal(w.calls.filter((c) => c.includes('run view 61')).length, 0);
+});
+
 test("a failed run on a board repo's main opens one fault naming the run and its first failing test, however many boards share it, and a green run clears it", async () => {
   const w = world();
   w.runs['o/r'] = [run(10, 'test', 'success', '2026-12-17T01:00:00Z')];

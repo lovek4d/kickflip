@@ -7,7 +7,8 @@
 // the commit once it lands. A fork's checkout refuses (../bin/fork.mjs releaseRefusal), changing nothing.
 // [A red test run on main is a hub fault, and a release refuses it](../docs/adr/2026-12-17-1153-a-red-test-run-on-main-is-a-hub-fault-and-a-release-refuses-it.md):
 // in a checkout whose origin is on GitHub, the commit it releases (HEAD) must have passed GitHub's push runs first. It
-// waits while one is still going, up to WAIT_MS, and refuses, changing nothing, when one failed or none ran.
+// waits while one is still going, up to WAIT_MS, and refuses, changing nothing, when one failed, was cancelled or none
+// ran ([A cancelled run is no result](../docs/adr/2026-12-26-1446-a-cancelled-run-is-no-result.md)).
 import { execFileAndWait } from '../shared/waiting-command.mjs';
 import fs from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -53,7 +54,8 @@ if (github) {
     if (state === 'passed') break;
     if (state === 'none') refuse(`GitHub has run no tests on ${short}: push main, then release.`);
     if (state === 'failed') refuse(`main is red: ${run.workflowName} failed on ${short} (${run.url}). Fix main, then release.`);
-    if (Date.now() >= until) refuse(`${run.workflowName} is still running on ${short} after ${WAIT_MS / 60_000} minutes (${run.url}): release once it ends.`);
+    if (state === 'cancelled') refuse(`${run.workflowName}'s run on ${short} was cancelled (${run.url}): run it again, then release.`);
+    if (Date.now() >= until)refuse(`${run.workflowName} is still running on ${short} after ${WAIT_MS / 60_000} minutes (${run.url}): release once it ends.`);
     if (!said) console.log(`waiting on ${run.workflowName} on ${short}: ${run.url}`);
     said = true;
     await sleep(POLL_MS);

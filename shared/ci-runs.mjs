@@ -5,18 +5,27 @@
 export const RUN_FIELDS = 'databaseId,workflowName,headSha,status,conclusion,url,createdAt';
 const PASSED = ['success', 'skipped', 'neutral'];
 
-// gh run list's runs → {state: 'none'} with none, else {state, run} from the newest run of each workflow: running (the
-// first still going) while one is, failed (the first that failed) when one did, else passed (the newest).
-/** @param {any[]} runs @returns {{ state: 'none' | 'running' | 'failed' | 'passed', run?: any }} */
+// gh run list's runs → {state: 'none'} with none, else {state, run} from the newest run of each workflow that wasn't
+// cancelled, a workflow with only cancelled runs keeping its newest: running (the first still going) while one is, failed
+// (the first that failed) when one did, cancelled (the first with only cancelled runs) when one has no result, else
+// passed (the newest).
+// [A cancelled run is no result](../docs/adr/2026-12-26-1446-a-cancelled-run-is-no-result.md)
+/** @param {any[]} runs @returns {{ state: 'none' | 'running' | 'failed' | 'cancelled' | 'passed', run?: any }} */
 export function runsVerdict(runs) {
+  const cancelled = (r) => r.conclusion === 'cancelled';
   const newest = new Map();
-  for (const r of [...runs].sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)))) newest.set(r.workflowName, r);
+  for (const r of [...runs].sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)))) {
+    const before = newest.get(r.workflowName);
+    if (!before || !cancelled(r) || cancelled(before)) newest.set(r.workflowName, r);
+  }
   const latest = [...newest.values()];
   if (!latest.length) return { state: 'none' };
   const going = latest.find((r) => r.status !== 'completed');
   if (going) return { state: 'running', run: going };
-  const failed = latest.find((r) => !PASSED.includes(r.conclusion));
-  return failed ? { state: 'failed', run: failed } : { state: 'passed', run: latest.at(-1) };
+  const failed = latest.find((r) => !cancelled(r) && !PASSED.includes(r.conclusion));
+  if (failed) return { state: 'failed', run: failed };
+  const unread = latest.find(cancelled);
+  return unread ? { state: 'cancelled', run: unread } : { state: 'passed', run: latest.at(-1) };
 }
 
 // A failed run's --log-failed text → "<test> (<file>:<line>)", its first `not ok` line under node --test's TAP report

@@ -120,7 +120,26 @@ test("a failed tag run marks the card red with the run's link and its first fail
   assert.equal(board.item('F1').release.failure, undefined);
 });
 
-test("a release with no package publishes on its tag's runs alone, and a gh that can't run leaves the card as it is, said in failed", async () => {
+// [A cancelled run is no result](../docs/adr/2026-12-26-1446-a-cancelled-run-is-no-result.md)
+test("a tag's cancelled run fails its release, saying it was cancelled, with no log read, and a passing rerun publishes it", async () => {
+  const release = { version: '1.2.0', tag: 'v1.2.0', since: '2026-11-17T19:00:00Z', state: 'publishing' };
+  const board = releaseBoard('cancelled', [{ id: 'C1', lane: 'done', release }]);
+  const url = 'https://github.com/o/r/actions/runs/70';
+  const cancelled = { databaseId: 70, workflowName: 'release', status: 'completed', conclusion: 'cancelled', url, createdAt: '2026-11-17T19:01:00Z' };
+  board.world.runs['v1.2.0'] = [cancelled];
+  assert.deepEqual(await board.watch(), []);
+  const { state_at: _, ...failed } = board.item('C1').release;
+  assert.deepEqual(failed, { ...release, state: 'failed', url, failure: 'its run was cancelled' });
+  assert.deepEqual(board.thread('r/C1').map((l) => [l.line, l.text, l.link]), [['release-failed', 'Release 1.2.0 failed: its run was cancelled', url]]);
+  await board.watch();
+  assert.equal(board.events().length, 1, 'the orchestrator wakes once');
+  assert.deepEqual(board.world.calls.filter((c) => c.startsWith('gh run view')), []);
+  board.world.runs['v1.2.0'] = [{ ...cancelled, conclusion: 'success' }];
+  await board.watch();
+  assert.equal(board.item('C1').release.state, 'published');
+});
+
+test("a release with no package publishes on its tag's runs alone,and a gh that can't run leaves the card as it is, said in failed", async () => {
   const board = releaseBoard('nopkg', [{ id: 'N1', lane: 'done', release: { version: '2.0.0', tag: 'v2.0.0', since: '2026-11-17T19:00:00Z', state: 'publishing' } }]);
   board.world.runs['v2.0.0'] = [{ databaseId: 9, workflowName: 'release', status: 'completed', conclusion: 'success', url: 'u9', createdAt: '2026-11-17T19:01:00Z' }];
   await board.watch();

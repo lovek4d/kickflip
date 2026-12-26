@@ -3,7 +3,9 @@
 // however many boards share them, has its push runs read, and the newest finished run of each workflow decides. One
 // failed opens a fault (faults.mjs), with the run's link and its first failing test
 // (../shared/ci-runs.mjs firstFailingTest); a newer failed run takes its place, a run still going leaves the last result
-// standing, and every workflow passing ends it.
+// standing, and every workflow passing ends it. A cancelled run is no result
+// ([A cancelled run is no result](../docs/adr/2026-12-26-1446-a-cancelled-run-is-no-result.md)): a workflow with only
+// cancelled runs opens no fault and keeps one that stands.
 // main-ci.json {<repo>@<branch>: {repo, branch, workflow, url, failure, since, failed_since, board}} holds each open
 // fault. failed_since: since when this failure has been the one it fails with. board: the route of the one board whose
 // orchestrator waits on it (../board/main-wait.mjs), the first the hub lists on the repo and branch, kept while it is
@@ -49,6 +51,7 @@ export async function runMainCI(boards, failed, { exec = execArgv, now = new Dat
       if (was) next[id] = { ...was, board: told };
       continue;
     }
+    if (verdict.state === 'cancelled' && was) next[id] = { ...was, board: told };
     if (verdict.state !== 'failed') continue;
     const { run } = verdict;
     if (was?.url === run.url) { next[id] = { ...was, board: told }; continue; }

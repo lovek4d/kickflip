@@ -121,6 +121,17 @@ test("the release script refuses while GitHub's push run on the commit it releas
   r.done();
 });
 
+// [A cancelled run is no result](../docs/adr/2026-12-26-1446-a-cancelled-run-is-no-result.md)
+test("the release script refuses a commit whose run was cancelled, saying to run it again, and changes nothing", () => {
+  const r = upstreamRelease('release-cancelled-', [[ghRun(1, 'test', 'completed', 'cancelled')]]);
+  const out = r.run();
+  assert.equal(out.status, 1);
+  assert.equal(out.stderr, `test's run on ${r.head.slice(0, 8)} was cancelled (https://github.com/lovek4d/kickflip/actions/runs/1): run it again, then release.\n`);
+  assert.equal(r.git('log', '-1', '--format=%s'), 'fix: one');
+  assert.equal(r.git('status', '--porcelain'), '');
+  r.done();
+});
+
 test('the release script waits while the run on its commit is going, and releases once every workflow passed', () => {
   const r = upstreamRelease('release-wait-', [[ghRun(1, 'test', 'in_progress', '')], [ghRun(1, 'test', 'in_progress', '')], [ghRun(1, 'test', 'completed', 'success')]]);
   const out = r.run();

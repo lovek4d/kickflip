@@ -2,6 +2,8 @@
 
 Amended by [a failing main waits on one board's orchestrator](2026-12-25-1700-a-failing-main-waits-on-one-boards-orchestrator.md): one board's orchestrator is told too.
 
+Amended by [a cancelled run is no result](2026-12-26-1446-a-cancelled-run-is-no-result.md): a cancelled run neither fails main nor passes a release.
+
 Superseded in part by [a bell pushes every change on its task, and little else pushes](2026-12-20-2050-a-bell-pushes-every-change-on-its-task-and-little-else-pushes.md): a red main pushes nothing.
 
 Superseded in part by [a board's row says only working, thinking or idle](2026-12-22-0520-a-boards-row-says-only-working-thinking-or-idle.md): the sidebar row says nothing of a red main; the red line at the top of every board does.

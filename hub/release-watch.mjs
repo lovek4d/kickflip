@@ -14,14 +14,15 @@ import { firstFailingTest, runsVerdict } from '../shared/ci-runs.mjs';
 
 const RUN_FIELDS = 'databaseId,workflowName,status,conclusion,url,createdAt';
 
-// The newest run of each workflow the tag started (../shared/ci-runs.mjs runsVerdict) → markRelease's found: publishing
-// while none shows or one runs, or while npm lacks the version of a release that names a package; a failed run's
-// failure is its first failing test.
+// The runs the tag started (../shared/ci-runs.mjs runsVerdict) → markRelease's found: publishing while none shows or one
+// runs, or while npm lacks the version of a release that names a package; a failed run's failure is its first failing
+// test. A cancelled run fails the release too: no newer push replaces a tag's run.
 async function readGitHub(repo, release, exec) {
   const runs = JSON.parse(await exec('gh', ['run', 'list', '--repo', repo, '--branch', release.tag, '--event', 'push', '--limit', '20', '--json', RUN_FIELDS]) || '[]');
   const { state, run } = runsVerdict(runs);
   const publishing = { state: 'publishing', url: run?.url, words: release.state === 'failed' ? 'its run is rerunning' : 'its tag has a run' };
   if (state === 'none' || state === 'running') return publishing;
+  if (state === 'cancelled') return { state: 'failed', url: run.url, failure: 'its run was cancelled' };
   if (state === 'failed') {
     // The log is read once per failed run: a card already showing this run's failure keeps it.
     const failure = release.state === 'failed' && release.url === run.url ? release.failure ?? null
