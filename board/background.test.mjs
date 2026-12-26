@@ -16,32 +16,32 @@ process.env.HOME = tempDir('background-home-');
 
 // docs/adr/2026-11-18-0400-builds-run-at-background-priority.md
 const argv = ['claude', '-p', 'Build it.'];
-const scopes = (starts) => () => starts && ['--expand-environment=no'];
+const scopes = (starts) => async () => starts && ['--expand-environment=no'];
 
-test('on macOS a build runs under taskpolicy -b, at background priority', () => {
-  assert.deepEqual(backgroundArgv(argv, { platform: 'darwin', scopes: scopes(true) }), ['taskpolicy', '-b', ...argv]);
+test('on macOS a build runs under taskpolicy -b, at background priority', async () => {
+  assert.deepEqual(await backgroundArgv(argv, { platform: 'darwin', scopes: scopes(true) }), ['taskpolicy', '-b', ...argv]);
 });
 
-test('on Linux where a systemd user scope starts, a build runs in its own scope at a fifth of the CPU and IO weight', () => {
-  assert.deepEqual(backgroundArgv(argv, { platform: 'linux', scopes: scopes(true) }),
+test('on Linux where a systemd user scope starts, a build runs in its own scope at a fifth of the CPU and IO weight', async () => {
+  assert.deepEqual(await backgroundArgv(argv, { platform: 'linux', scopes: scopes(true) }),
     ['systemd-run', '--user', '--scope', '-q', '--expand-environment=no', '-p', 'CPUWeight=20', '-p', 'IOWeight=20', ...argv]);
 });
 
 // [A systemd scope passes a command's arguments as they are](../docs/adr/2026-12-21-2105-a-systemd-scope-passes-a-commands-arguments-as-they-are.md)
-test('a scope is asked to leave arguments as they are where systemd-run takes that, and asked nothing where it does not', () => {
-  const host = (accepts) => (options) => accepts.some((a) => a.join() === options.join());
-  assert.deepEqual(scopeOptions(host([['--expand-environment=no'], []])), ['--expand-environment=no']);
-  assert.deepEqual(scopeOptions(host([[]])), [], 'a systemd before 254 refuses the flag, and expands nothing in a scope');
-  assert.equal(scopeOptions(host([])), false, 'no user scope starts');
+test('a scope is asked to leave arguments as they are where systemd-run takes that, and asked nothing where it does not', async () => {
+  const host = (accepts) => async (options) => accepts.some((a) => a.join() === options.join());
+  assert.deepEqual(await scopeOptions(host([['--expand-environment=no'], []])), ['--expand-environment=no']);
+  assert.deepEqual(await scopeOptions(host([[]])), [], 'a systemd before 254 refuses the flag, and expands nothing in a scope');
+  assert.equal(await scopeOptions(host([])), false, 'no user scope starts');
 });
 
-test("on Linux where a user scope doesn't start, and elsewhere, a build runs at the lowest nice", () => {
-  assert.deepEqual(backgroundArgv(argv, { platform: 'linux', scopes: scopes(false) }), ['nice', '-n', '19', ...argv]);
-  assert.deepEqual(backgroundArgv(argv, { platform: 'freebsd', scopes: scopes(true) }), ['nice', '-n', '19', ...argv]);
+test("on Linux where a user scope doesn't start, and elsewhere, a build runs at the lowest nice", async () => {
+  assert.deepEqual(await backgroundArgv(argv, { platform: 'linux', scopes: scopes(false) }), ['nice', '-n', '19', ...argv]);
+  assert.deepEqual(await backgroundArgv(argv, { platform: 'freebsd', scopes: scopes(true) }), ['nice', '-n', '19', ...argv]);
 });
 
-test('a host without systemd-run starts no user scope', { skip: process.platform === 'linux' && 'a Linux host may have one' }, () => {
-  assert.equal(userScopes(), false);
+test('a host without systemd-run starts no user scope', { skip: process.platform === 'linux' && 'a Linux host may have one' }, async () => {
+  assert.equal(await userScopes(), false);
 });
 
 test('onPath finds a command by name on PATH or as an executable path, and nothing for a missing or non-executable file', () => {
@@ -62,7 +62,7 @@ test('onPath finds a command by name on PATH or as an executable path, and nothi
 
 // The host's wrapper, and a fake of it first on PATH for a test: it logs how it was called and execs the command, the
 // first argument that is an absolute path, as the real one does. → the lines it logged
-const wrapper = backgroundArgv([])[0];
+const [wrapper] = await backgroundArgv([]);
 function fakeWrapper(t) {
   const dir = tempDir('wrappers-');
   const log = path.join(dir, 'wrapped.log');
@@ -148,27 +148,27 @@ test("with Test Suites at Normal, a board's test script and a node test run star
 });
 
 // docs/adr/2026-12-05-1445-a-test-run-lifts-itself-out-of-its-builders-background-priority.md
-test("a test run's argv is wrapped for background at Background; at Normal, on macOS it lifts itself out of background first, and elsewhere starts as itself", () => {
+test("a test run's argv is wrapped for background at Background; at Normal, on macOS it lifts itself out of background first, and elsewhere starts as itself", async () => {
   const run = (normal, platform) => testSuiteArgv(argv, { normal, platform, scopes: scopes(false) });
-  assert.deepEqual(run(false, 'darwin'), ['taskpolicy', '-b', ...argv]);
-  assert.deepEqual(run(false, 'linux'), ['nice', '-n', '19', ...argv]);
-  assert.deepEqual(run(true, 'linux'), argv);
-  const lifted = run(true, 'darwin');
+  assert.deepEqual(await run(false, 'darwin'), ['taskpolicy', '-b', ...argv]);
+  assert.deepEqual(await run(false, 'linux'), ['nice', '-n', '19', ...argv]);
+  assert.deepEqual(await run(true, 'linux'), argv);
+  const lifted = await run(true, 'darwin');
   assert.deepEqual([lifted[0], lifted[1], lifted.slice(3)], ['/usr/bin/perl', '-e', argv]);
   assert.match(lifted[2], /syscall\(96, 4, 0, 0\)/, 'setpriority(PRIO_DARWIN_PROCESS, self, 0)');
 });
 
 // docs/adr/2026-12-17-2230-a-codex-build-names-its-worktrees-git-dir-writable.md
-test('a test run under a launch made at its priority runs bare, with no wrapper and no lift, at either setting', () => {
+test('a test run under a launch made at its priority runs bare, with no wrapper and no lift, at either setting', async () => {
   for (const normal of [false, true]) for (const platform of /** @type {const} */ (['darwin', 'linux'])) {
-    assert.deepEqual(testSuiteArgv(argv, { normal, platform, scopes: scopes(true), atLaunchPriority: true }), argv);
+    assert.deepEqual(await testSuiteArgv(argv, { normal, platform, scopes: scopes(true), atLaunchPriority: true }), argv);
   }
 });
 
 // Whether the process running this is in macOS's background priority: getpriority(PRIO_DARWIN_PROCESS, self), 1 or 0.
 const IN_BACKGROUND = 'print syscall(100, 4, 0)';
 
-test("on macOS a builder's own test runs take the Test Suites priority, whichever priority the builder has", { skip: process.platform !== 'darwin' && 'only macOS lifts a run out of its builder\'s priority' }, (t) => {
+test("on macOS a builder's own test runs take the Test Suites priority, whichever priority the builder has", { skip: process.platform !== 'darwin' && 'only macOS lifts a run out of its builder\'s priority' }, async (t) => {
   const dir = tempDir('priority-pairs-');
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const url = (file) => JSON.stringify(pathToFileURL(path.join(import.meta.dirname, file)).href);
@@ -193,7 +193,7 @@ process.exitCode = results.every((r) => r.ok) ? 0 : 1;
       fs.mkdirSync(path.join(dir, '.claude', 'kickflip'), { recursive: true });
       fs.writeFileSync(settingsFile(dir), JSON.stringify({ testsNormalPriority: testsNormal }));
       // A Normal builder is lifted here too, as this file's own run may be in the background.
-      const [command, ...args] = buildersNormal ? testSuiteArgv([process.execPath, builder], { normal: true }) : backgroundArgv([process.execPath, builder]);
+      const [command, ...args] = await (buildersNormal ? testSuiteArgv([process.execPath, builder], { normal: true }) : backgroundArgv([process.execPath, builder]));
       execFileSync(command, args, { env: { ...process.env, HOME: dir, NODE_TEST_CONTEXT: undefined } });
       const suites = testsNormal ? '0' : '1';
       assert.deepEqual([read('builder'), read('script'), read('node')], [buildersNormal ? '0' : '1', suites, suites],

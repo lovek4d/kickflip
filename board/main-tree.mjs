@@ -1,10 +1,5 @@
 // What a ref's tree in a repo holds, read with git ls-tree.
-import { execFileAndWait } from '../shared/waiting-command.mjs';
-
-// → the listing of the folder p (the root when '') in ref's tree in repo, '' when it has none
-const lsTree = (repo, ref, p) => {
-  try { return execFileAndWait('git', ['-C', repo, 'ls-tree', `${ref}:${p}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 3000 }); } catch { return ''; }
-};
+import { gitUnless } from './git.mjs';
 
 // docs/adr/2026-12-15-1429-a-root-glossary-md-is-the-repos-glossary.md
 // A repo's glossary is a file at its root, the first of these it has.
@@ -14,5 +9,6 @@ export const glossaryIn = (root) => {
   const blobs = root.split('\n').filter((line) => /^100\d+ blob /.test(line));
   return GLOSSARIES.find((name) => blobs.some((line) => line.endsWith(`\t${name}`))) ?? null;
 };
-// → the glossary's file name at the root of ref's tree in repo, or null
-export const glossaryOf = (repo, ref) => glossaryIn(lsTree(repo, ref, ''));
+const LOOK_MS = 3000;
+// → a promise of the glossary's file name at the root of ref's tree in repo, null with none or no answer in LOOK_MS
+export const glossaryOf = async (repo, ref) => glossaryIn((await gitUnless(AbortSignal.timeout(LOOK_MS), repo, 'ls-tree', `${ref}:`)).out);

@@ -75,7 +75,7 @@ async function moveCopy(repo, old, { repos, run }) {
     const repaired = await gitAsync(dest, 'worktree', 'repair');
     if (!repaired.ok) throw new Error(`git worktree repair failed in ${dest}: ${repaired.err}`);
     if (!fs.lstatSync(old, { throwIfNoEntry: false })) fs.symlinkSync(dest, old);
-    const memory = (folder) => path.dirname(memoryFile(folder, { real: (p) => p }));
+    const memory = (folder) => path.dirname(memoryFile(folder));
     const was = memory(path.join(fs.realpathSync(path.dirname(old)), path.basename(old)));
     if (fs.existsSync(was) && !fs.existsSync(memory(dest))) fs.cpSync(was, memory(dest), { recursive: true });
     return dest;

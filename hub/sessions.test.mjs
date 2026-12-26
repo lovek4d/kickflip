@@ -148,7 +148,7 @@ function doctorCLI(name, { healthy = false, installed = false } = {}) {
   }
   const tailscale = path.join(scratch, 'doctor-bin', 'tailscale');
   if (healthy) {
-    // doctor finds tailscale on PATH (../shared/tailscale.mjs); the patched spawnSync below answers for it.
+    // doctor finds tailscale on PATH (../shared/tailscale.mjs); the patched commands below answer for it.
     write(tailscale, '#!/bin/sh\nexit 1\n');
     fs.chmodSync(tailscale, 0o755);
     write(path.join(scratch, '.codex', 'auth.json'), '{}');
@@ -167,6 +167,7 @@ function doctorCLI(name, { healthy = false, installed = false } = {}) {
     import cp from 'node:child_process';
     import os from 'node:os';
     import { syncBuiltinESMExports } from 'node:module';
+    import { promisify } from 'node:util';
     let bootedOut = false;
     cp.spawnSync = (bin, args, options) => {
       const command = bin === ${JSON.stringify(tailscale)} ? 'tailscale' : bin;
@@ -188,6 +189,10 @@ function doctorCLI(name, { healthy = false, installed = false } = {}) {
       if (command === 'tailscale' && argv[0] === 'serve' && argv[1] === 'status') stdout = JSON.stringify({ Web: { host: { Handlers: { '/': { Proxy: 'http://127.0.0.1:${port}' } } } } });
       return { status: 0, stdout, stderr: '' };
     };
+    // Tailscale is run in the background, by the same answers.
+    const { execFile } = cp;
+    cp.execFile = Object.assign((bin, args, options, done) => (bin === ${JSON.stringify(tailscale)} ? done(null, cp.spawnSync(bin, args).stdout, '') : execFile(bin, args, options, done)),
+      { [promisify.custom]: execFile[promisify.custom] });
     syncBuiltinESMExports();
     globalThis.fetch = async (url) => {
       if (url !== 'http://127.0.0.1:${port}/_hub/status.json') throw new Error('unexpected URL: ' + url);

@@ -303,7 +303,7 @@ async function itemSnapshot(site, { cfg, github, local, remote, branch }, files)
 // host's line, or the card's land or hand-back, which may hold no place there. alive is runs.mjs alive's answer.
 // → {<key>: true}
 export async function keptInLine(site, alive) {
-  const inLine = cardsInLine(site);
+  const inLine = await cardsInLine(site);
   for (const key of Object.keys(alive)) if (alive[key] === true && runningFinish(await cardName(site, key))) inLine[key] = true;
   return inLine;
 }

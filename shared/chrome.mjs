@@ -70,7 +70,7 @@ async function launchOnce(dir, flags) {
   const env = { ...process.env, HOME: os.userInfo().homedir, TMPDIR: runDir() };
   delete env.CHROME_CRASHPAD_PIPE_NAME;
   // At normal priority on macOS, whatever the caller's: a Chrome in background priority takes seconds to draw a page.
-  const [command, ...args] = testSuiteArgv([chromePath(), '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${dir}`, '--no-first-run', ...NO_HELPERS, DRAWS_COVERED,...flags, 'about:blank'], { normal: true });
+  const [command, ...args] = await testSuiteArgv([chromePath(), '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${dir}`, '--no-first-run', ...NO_HELPERS, DRAWS_COVERED,...flags, 'about:blank'], { normal: true });
   const errors = path.join(dir, 'chrome-errors.log');
   const errorsFd = fs.openSync(errors, 'w');
   // Its own process group, so stop can end every helper at once; its cwd is the profile, not the caller's worktree.

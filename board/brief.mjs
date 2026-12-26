@@ -4,24 +4,25 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { git } from './git.mjs';
+import { gitAsync } from './git.mjs';
 import { LANES } from './domain.mjs';
 import { spoken } from '../shared/refs.mjs';
 
 const DAY = 24 * 60 * 60_000;
 
 // The checkout whose .git dir shares, for a git worktree, else dir; each its real path.
-function mainCheckout(dir) {
-  const own = git(dir, 'rev-parse', '--path-format=absolute', '--git-common-dir');
+export async function mainCheckout(dir) {
+  const own = await gitAsync(dir, 'rev-parse', '--path-format=absolute', '--git-common-dir');
   const main = own.ok && fs.lstatSync(path.join(dir, '.git'), { throwIfNoEntry: false })?.isFile() ? path.dirname(own.out) : dir;
   try { return fs.realpathSync(main); } catch { return main; }
 }
 
-// Claude Code's memory index for sessions in repo: <home>/.claude/projects/<its main checkout's real path, each
-// character but a letter or digit a dash>/memory/MEMORY.md, as session-activity.mjs names a transcript's folder. Claude
-// Code keeps one memory for a repo's checkout and all its worktrees, such as boards' base worktrees.
-export function memoryFile(repo, { home = os.homedir(), real = mainCheckout } = {}) {
-  return path.join(home, '.claude', 'projects', real(repo).replace(/[^a-zA-Z0-9]/g, '-'), 'memory', 'MEMORY.md');
+// Claude Code's memory index for sessions in a repo: <home>/.claude/projects/<checkout, its main checkout's real path
+// (mainCheckout), each character but a letter or digit a dash>/memory/MEMORY.md, as session-activity.mjs names a
+// transcript's folder. Claude Code keeps one memory for a repo's checkout and all its worktrees, such as boards' base
+// worktrees.
+export function memoryFile(checkout, { home = os.homedir() } = {}) {
+  return path.join(home, '.claude', 'projects', checkout.replace(/[^a-zA-Z0-9]/g, '-'), 'memory', 'MEMORY.md');
 }
 
 // A card in progress as the brief says it: its land's line, handed back (with calls to verify, or checked), else its

@@ -4,7 +4,7 @@
 // once it is answered or closed. No status line crosses. A comment's id is made from the line it shows, so a line posted
 // again, by a poll that overlaps or after a write that failed, is the comment that is there (linear.mjs postComment).
 import { createHash } from 'node:crypto';
-import { hubUrl, localUrl } from '../shared/tailnet.mjs';
+import { anyUrl } from '../shared/tailnet.mjs';
 import { ticketRef } from '../shared/refs.mjs';
 import { commandOffer } from '../board/linear-command.mjs';
 import { linearMirror, linearOffered, markMessageComment, markMirrored, markOffered, markQuestionComment } from '../board/linear-store.mjs';
@@ -31,11 +31,7 @@ export async function offerOn(board, key, issue, linear) {
   return me && (await linear.issueStates([issue])).get(issue)?.assignee === me ? offer : null;
 }
 
-const linkOf = (board, link) => {
-  if (/^https?:/.test(link)) return { url: link, own: false };
-  const base = (() => { try { return hubUrl(board.route); } catch { return localUrl(board.route); } })();
-  return { url: `${base}${link}`, own: true };
-};
+const linkOf = async (board, link) => (/^https?:/.test(link) ? { url: link, own: false } : { url: `${await anyUrl(board.route)}${link}`, own: true });
 const picksOf = (q) => PICK_URL.test(q.url || '');
 
 // board's mirror, over tasks, those whose issue it covers: what their threads hold since the last poll. The mirror starts
@@ -103,7 +99,7 @@ async function postLine(on, { id: line, said }, offer) {
   }
   const pictures = said.link ? await uploaded(on, id, { topic: said.topic, link: said.link, title: said.title ?? 'The page' }) : [];
   const words = said.title ? `**${said.title}**` : said.report ? reportWords(said.text) : said.text;
-  const body = comment(said.by, words, picturesIn(pictures), said.link && pageLink(linkOf(board, said.link), name), offer);
+  const body = comment(said.by, words, picturesIn(pictures), said.link && pageLink(await linkOf(board, said.link), name), offer);
   return (await linear.postComment(ticket, body, { id, parent: threadOf(said.to, { lines, questions, comments: comments[key] }) })).url;
 }
 
@@ -125,12 +121,12 @@ async function postQuestions(on, ids) {
     const at = commentId(board.route, key, 'question', id);
     const topic = picksOf(q) ? pageTopic(q.url) : undefined;
     const pictures = topic ? await uploaded(on, at, { topic, keys: q.options.map((o) => o.id) }) : [];
-    link = (await linear.postComment(ticket, wordsOf(on, q, pictures), { id: at })).url;
+    link = (await linear.postComment(ticket, await wordsOf(on, q, pictures), { id: at })).url;
     await markQuestionComment(board.dir, id, { key, comment: at, question: q.question, pictures, outcome: outcomeOf(q, { name: on.name, picks: picksOf(q) }) });
   }
   return link;
 }
-const wordsOf = ({ board, name }, q, pictures) => questionComment(q, { name, by: q.asked_by?.run?.label ?? 'Orchestrator', picks: picksOf(q), pictures, ...(q.url ? { link: linkOf(board, q.url) } : {}) });
+const wordsOf = async ({ board, name }, q, pictures) => questionComment(q, { name, by: q.asked_by?.run?.label ?? 'Orchestrator', picks: picksOf(q), pictures, ...(q.url ? { link: await linkOf(board, q.url) } : {}) });
 
 // Edits the comment of each of the task's questions that ended, or was answered again, since the comment last said how.
 // One that is gone from Linear is left at that. → the task's issue once something was edited
@@ -142,7 +138,7 @@ async function editQuestions(on) {
     if (!q) continue;
     const outcome = outcomeOf(q, { name, picks: picksOf(q) });
     if (outcome === kept.outcome) continue;
-    await linear.editComment(kept.comment, wordsOf(on, q, kept.pictures));
+    await linear.editComment(kept.comment, await wordsOf(on, q, kept.pictures));
     await markQuestionComment(board.dir, id, { ...kept, outcome });
     link = task.ticket;
   }

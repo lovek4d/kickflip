@@ -122,7 +122,7 @@ export async function joinFolder(io) {
     m.sites = { ...m.sites, [route]: site };
     await writeManifest(m);
   }));
-  out(`Made ${title} at ${io.siteUrl(route)}, ${workingIn(place, folder)}${origin.github ? ` (${origin.github})` : ''}.`);
+  out(`Made ${title} at ${await io.siteUrl(route)}, ${workingIn(place, folder)}${origin.github ? ` (${origin.github})` : ''}.`);
   await startBoard(io, route);
 }
 
@@ -146,7 +146,7 @@ async function takeFolder(io, route, site, { folder, branch: checkedOut, origin 
     await writeBoardJSON(current.dir, () => ({ set: { home: homeStamp() } }), { told: false, strict: true });
     await writeManifest(m);
   }));
-  out(`${title} (/${route}) is ${workingIn(place, folder)} now, at ${io.siteUrl(route)}.`);
+  out(`${title} (/${route}) is ${workingIn(place, folder)} now, at ${await io.siteUrl(route)}.`);
   await startBoard(io, route);
 }
 

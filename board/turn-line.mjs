@@ -49,10 +49,10 @@ export const lineLocked = (fn) => withFileLock(path.join(kickflipDir(), LINE), a
 // names holds a turn under this HOME: a server that outlives its build, or a test's own HOME, is in no turn.
 const inside = new AsyncLocalStorage();
 const MARK = 'KICKFLIP_TURN';
-function turnNow() {
+async function turnNow() {
   const ticket = inside.getStore() ?? process.env[MARK];
   const entry = ticket ? readTicket(runningDir(), path.basename(ticket)) : {};
-  return entry.card && living(entry, ticketPid(ticket)) ? ticket : null;
+  return entry.card && await living(entry, ticketPid(ticket)) ? ticket : null;
 }
 /** @type {AsyncLocalStorage<import('../shared/hold.mjs').Hold>} */
 const holds = new AsyncLocalStorage();
@@ -62,8 +62,9 @@ const onHold = (entry) => withHold((hold) => holds.run(hold, () => entry(hold.na
 // The open file of the hold of the entry this is called from, for the keeper of what it starts (kept.mjs) to hold on by,
 // or null outside one and once it has ended.
 export const holdFile = () => holds.getStore()?.fd ?? null;
-export const inTurn = () => turnNow() !== null;
-export const turnEnv = () => { const ticket = turnNow(); return ticket ? { [MARK]: ticket } : {}; };
+export const inTurn = async () => await turnNow() !== null;
+/** @returns {Promise<Record<string, string>>} */
+export const turnEnv = async () => { const ticket = await turnNow(); return ticket ? { [MARK]: ticket } : {}; };
 
 // One audit line for each entry that ran, or left the line without running, on the hub's audit log (`turn --report`).
 const iso = (ms) => new Date(ms).toISOString();
@@ -78,13 +79,15 @@ function record(entry, how) {
 // The runs now, the holder and any beside it. One that has ended without leaving, killed or crashed, is recorded and
 // dropped as it is read, once the keeper that is still stopping its command (kept.mjs) has ended too. So read it under
 // the lock (lineLocked) but where a glance is enough (peek).
-/** @returns {(Entry & {ticket: string})[]} */
-export function runningNow({ peek = false } = {}) {
+/** @returns {Promise<(Entry & {ticket: string})[]>} */
+export async function runningNow({ peek = false } = {}) {
   let names = [];
   try { names = fs.readdirSync(runningDir()).filter((t) => !t.endsWith('.tmp')).sort(); } catch {}
-  return names.flatMap((ticket) => {
-    const entry = readTicket(runningDir(), ticket);
-    if (living(entry, ticketPid(ticket))) return [{ ...entry, ticket }];
+  const entries = names.map((ticket) => readTicket(runningDir(), ticket));
+  const lives = await Promise.all(entries.map((entry, i) => living(entry, ticketPid(names[i]))));
+  return names.flatMap((ticket, i) => {
+    const entry = entries[i];
+    if (lives[i]) return [{ ...entry, ticket }];
     if (peek) return [];
     fs.rmSync(path.join(runningDir(), ticket), { force: true });
     if (entry.id) record(entry, 'its process died');
@@ -92,7 +95,7 @@ export function runningNow({ peek = false } = {}) {
   });
 }
 const change = ({ ticket, ...entry }, more) => writeTicket(runningDir(), ticket, { ...entry, ...more });
-export const waitingNow = () => /** @type {(Entry & {ticket: string})[]} */ (queuedAsks(LINE));
+export const waitingNow = () => /** @type {Promise<(Entry & {ticket: string})[]>} */ (queuedAsks(LINE));
 export const holderOf = (running) => running.find((e) => !e.beside) ?? null;
 
 // The benchmarks among running are told what started beside them, and entry, when it is one, what it starts beside.
@@ -115,26 +118,28 @@ function noteNear(entry, running) {
 /** @typedef {{onWait?: any, onTurn?: any, asked?: number, site?: any, key?: any, first?: any, check?: boolean, blocked?: boolean, kind?: string, tap?: boolean, now?: boolean, command?: string | null, dir?: string | null, signal?: AbortSignal}} Ask */
 /** @param {string} card @param {(turn: Turn) => any} fn @param {Ask} [ask] */
 export async function holdingTurn(card, fn, ask) {
-  if (inTurn()) return fn({ leads: async () => {}, facts: () => ({}) });
-  return onHold((hold) => takingTurn(hold, card, fn, ask));
+  // Named before anything is awaited, so entries made at once keep their order.
+  const asked = ask?.asked ?? Date.now();
+  const ticket = ticketName(asked);
+  if (await inTurn()) return fn({ leads: async () => {}, facts: () => ({}) });
+  return onHold((hold) => takingTurn(hold, ticket, card, fn, { ...ask, asked }));
 }
-/** @param {string} hold the entry's @param {string} card @param {(turn: Turn) => any} fn @param {Ask} [ask] */
-async function takingTurn(hold, card, fn, { onWait, onTurn, asked = Date.now(), site = null, key = null, first = false, check = false, blocked = false, kind = check ? 'check' : 'land', tap = false, now = false, command = null, dir = null, signal } = {}) {
+/** @param {string} hold the entry's @param {string} ticket @param {string} card @param {(turn: Turn) => any} fn @param {Ask} ask */
+async function takingTurn(hold, ticket, card, fn, { onWait, onTurn, asked, site = null, key = null, first = false, check = false, blocked = false, kind = check ? 'check' : 'land', tap = false, now = false, command = null, dir = null, signal }) {
   const queue = queueDir(LINE);
   fs.mkdirSync(queue, { recursive: true });
   fs.mkdirSync(runningDir(), { recursive: true });
-  const ticket = ticketName(asked);
   const entry = { id: randomUUID().slice(0, 4), card, kind, site, key, ...titled(site), asked, queued: Date.now(), first, check, blocked, tap, now, command, dir, hold };
   writeTicket(queue, ticket, entry);
   lineMoved();
   let behind = null;
   let ran = null;
   // Takes the turn, → null, or {next, file, place}: the entry right ahead and the file whose end may give this one its turn.
-  const claim = () => {
-    const all = waitingNow();
+  const claim = async () => {
+    const all = await waitingNow();
     const mine = all.findIndex((a) => a.ticket === ticket);
     const ahead = all.slice(0, mine);
-    const running = runningNow();
+    const running = await runningNow();
     const holder = holderOf(running);
     behind ??= [...(holder ? [holder] : []), ...ahead].map((e) => nameOf(e));
     const { ticket: _, ...me } = all[mine];
@@ -187,21 +192,23 @@ async function takingTurn(hold, card, fn, { onWait, onTurn, asked = Date.now(), 
 /** @param {string} card @param {Parameters<typeof holdingTurn>[2]} ask @returns {Promise<{env: Record<string, string>, release: () => Promise<void>}>} */
 export const heldTurn = (card, ask) => new Promise((resolve, reject) => {
   /** @type {Promise<void>} */
-  const held = holdingTurn(card, () => new Promise((/** @type {(value?: any) => void} */ free) => { resolve({ env: turnEnv(), release: () => { free(); return held; } }); }),
-    { ...ask, onWait: (who, place) => ask?.onWait?.(who, spoken(place)) });
+  const held = holdingTurn(card, async () => {
+    const env = await turnEnv();
+    return new Promise((/** @type {(value?: any) => void} */ free) => { resolve({ env, release: () => { free(); return held; } }); });
+  }, { ...ask, onWait: (who, place) => ask?.onWait?.(who, spoken(place)) });
   held.catch(reject);
 });
 
 // fn run outside the line, for a change's own test files, once no benchmark holds the turn: a benchmark that starts
 // while they run is told so, as its numbers may be off. onWait(card, words) is told once of the wait.
 /** @param {string} card @param {() => any} fn @param {{onWait?: any, onTurn?: any, site?: any, key?: any, signal?: AbortSignal}} [ask] */
-export const besideTheLine = async (card, fn, ask) => (inTurn() ? fn() : onHold((hold) => runningBeside(hold, card, fn, ask)));
+export const besideTheLine = async (card, fn, ask) => (await inTurn() ? fn() : onHold((hold) => runningBeside(hold, card, fn, ask)));
 /** @param {string} hold the entry's @param {string} card @param {() => any} fn @param {Parameters<typeof besideTheLine>[2]} [ask] */
 async function runningBeside(hold, card, fn, { onWait, onTurn, site = null, key = null, signal } = {}) {
   fs.mkdirSync(runningDir(), { recursive: true });
   const ticket = ticketName(Date.now());
-  const claim = () => {
-    const quiet = runningNow().find((e) => e.kind === BENCHMARK);
+  const claim = async () => {
+    const quiet = (await runningNow()).find((e) => e.kind === BENCHMARK);
     if (!quiet) writeTicket(runningDir(), ticket, { card, kind: 'test', site, key, ...titled(site), beside: true, started: Date.now(), hold });
     return quiet;
   };
@@ -220,10 +227,10 @@ async function runningBeside(hold, card, fn, { onWait, onTurn, site = null, key 
 
 // The entry id waits as, or a refusal by fail naming what became of it, such as "T-9's tests (4f2a) ended already".
 /** @param {string} id @param {(message: string) => never} fail @param {any[]} log the hub's audit */
-export function waitingEntry(id, fail, log) {
-  const entry = waitingNow().find((e) => e.id === id);
+export async function waitingEntry(id, fail, log) {
+  const entry = (await waitingNow()).find((e) => e.id === id);
   if (entry) return entry;
-  const running = runningNow({ peek: true }).find((e) => e.id === id);
+  const running = (await runningNow({ peek: true })).find((e) => e.id === id);
   if (running) return fail(`${nameOf(running)} (${id}) is running already`);
   const ended = log.findLast((e) => e.call === 'turn' && e.inputs.id === id);
   return fail(ended ? `${nameOf(ended.inputs)} (${id}) ended already` : `nothing in the line has the id ${id}`);
@@ -232,8 +239,8 @@ export function waitingEntry(id, fail, log) {
 // Puts entry right before target, or first with none, and keeps it there until it runs: each entry up to it is placed
 // where it stands now, so no bump or board's turn changes that part of the line. The owner's taps on Build stay ahead.
 // Run under the lock.
-export function placeEntry(entry, target) {
-  const rest = waitingNow().filter((e) => !e.tap && e.ticket !== entry.ticket);
+export async function placeEntry(entry, target) {
+  const rest = (await waitingNow()).filter((e) => !e.tap && e.ticket !== entry.ticket);
   const at = target ? rest.findIndex((e) => e.ticket === target.ticket) : 0;
   const upTo = [...rest.slice(0, at), entry];
   const last = Math.max(upTo.length, rest.findLastIndex((e) => e.place !== undefined) + 2);
@@ -251,7 +258,7 @@ export const markStopped = (entry, stopped) => change(entry, { stopped });
 // How long a task's entry waits before its board's orchestrator is told, once.
 export const LONG_WAIT_MS = 30 * 60_000;
 /** @param {string} site @param {any[]} items */
-const longWaits = (site, items, now = Date.now()) => waitingNow().flatMap((entry, i) => {
+const longWaits = async (site, items, now = Date.now()) => (await waitingNow()).flatMap((entry, i) => {
   if (!entry.key || !samePath(entry.site, site) || now - entry.queued < LONG_WAIT_MS) return [];
   const item = items.find((it) => it.key === entry.key);
   return [{ key: entry.key, ref: item?.ref ?? entry.card, title: item?.title ?? entry.card, kind: 'turn', since: iso(entry.queued + LONG_WAIT_MS), picked: null, bumpedAt: item?.bumpedAt || null,
@@ -259,12 +266,12 @@ const longWaits = (site, items, now = Date.now()) => waitingNow().flatMap((entry
 });
 // {<key>: true} of the cards of the board at site with a command of their agents waiting or running in the line, or a land
 // in the land queue: what a quiet agent waits on (silence.mjs). The owner's Build of a card is no agent's.
-/** @param {string} site @returns {Record<string, true>} */
-export function cardsInLine(site) {
-  const entries = [...waitingNow(), ...runningNow({ peek: true }), ...queuedAsks('land')];
+/** @param {string} site @returns {Promise<Record<string, true>>} */
+export async function cardsInLine(site) {
+  const entries = (await Promise.all([waitingNow(), runningNow({ peek: true }), queuedAsks('land')])).flat();
   return Object.fromEntries(entries.filter((e) => e.key && e.kind !== 'build' && samePath(e.site, site)).map((e) => [e.key, true]));
 }
 // What the line owes the orchestrator of the board at site, whose built items are given: its runs past their time limit,
 // which hold the turn, then its long waits.
 /** @param {string} site @param {any[]} items */
-export const lineWaits = (site, items) => [...pastLimitWaits(site, items), ...longWaits(site, items)];
+export const lineWaits = async (site, items) => [...pastLimitWaits(site, items), ...await longWaits(site, items)];

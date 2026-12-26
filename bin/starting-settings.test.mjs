@@ -46,7 +46,7 @@ test("a host's first init writes the starting settings before the hub starts, wi
 
 test('a first init keeps what settings.json already holds, the install choice and a set value alike', async () => {
   fs.mkdirSync(path.dirname(settingsFile(home)), { recursive: true });
-  setInstall('base', home);
+  await setInstall('base', home);
   await update((file) => ({ ...file, codexShare: 'on', boardDefaults: { auto_merge: true } }), home);
   await init();
   assert.deepEqual(read(home), { ...STARTING, install: 'base', codexShare: 'on',boardDefaults: { pull_issues: 'assigned', auto_merge: true } });

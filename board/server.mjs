@@ -2,7 +2,7 @@
 // Shared board server for kickflip sites: node board/server.mjs <site dir>. The hub
 // runs it with PORT and PREFIX (/<route>) set, and strips the prefix before forwarding.
 // It writes page events, hidden events, uploads, the owner's card taps and its own passes' files; agent sessions write
-// the other files below through board/bin/board.mjs's commands (store.mjs). Every write goes through files.mjs, as every process's does.
+// the other files below through board/bin/board.mjs's commands (store.mjs). Every write goes through files.mjs.
 // <site dir>/board.json: {title, items, slug, reviewer_picks, rules, auto_merge, auto_close, auto_start, pull_issues, pull_issues_since, linear_mirror, skip_draft, prs, github_login, build_target}.
 // build_target names the script, build-<target>, else build; each script runs from the site's scripts/ when it holds one,
 // else from the repo's .kickflip/ (build-script.mjs scriptFileOf).
@@ -16,7 +16,7 @@
 // and next is Claude's next step for it. install {url, label?, built_at, sha?} is a device build the card's Install
 // button opens (board.mjs item set --install); public/installs/ holds its files, served without a login like all of
 // public/, since iOS's installer fetches the manifest and .ipa with no cookies. A builder working on an item has a record in
-// agents/<id>.json (or agents/<id>@<agent>.json for each further agent) beside the item file. An item's parent is the key of the card it was spun out of, which makes it a follow-up, and
+// agents/<id>.json (or agents/<id>@<agent>.json for each further agent) beside the item file. An item's parent is the key of the card it is a follow-up of, and
 // its related the keys of cards it is Related to. Item files are storage only: deps order the cards, and parent and related group
 // them (docs/adr/2026-11-14-1200-waves-are-dropped-deps-and-related-carry-order-and-grouping.md). domain.mjs decides lanes and card state from what snapshot.mjs reads, for this server and the CLI alike.
 // Every request needs the owner's sign-in cookie (../shared/owner-sign-in.mjs), but a process on this host's agent paths (sign-in-paths.mjs agentPath),
@@ -324,6 +324,7 @@ import { keeps } from './page-enums.mjs';
 import { createSharedBuild, notedBuild, watcherStamp, wholeBuild } from './shared-build.mjs';
 import { serverWork } from './server-work.mjs';
 import { isFailedRead, sureRead } from '../shared/sure-read.mjs';
+import { refuseWaits } from '../shared/waiting-command.mjs';
 import http from 'node:http';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -850,7 +851,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
       else if (effect.do === 'show') await askVisual(here, key, id, effect.ask);
       else if (effect.do === 'skill') await oweSkill(here, key, effect.ask, id);
       else if (effect.do === 'settle') await settleRequested(here, kind, body);
-      else if (effect.do === 'moveLand') moveQueuedLand(here, key, effect.first);
+      else if (effect.do === 'moveLand') await moveQueuedLand(here, key, effect.first);
       else if (effect.do === 'line') await appendCommand(here, key, { who: 'love', command: effect.command, sendId });
       else throw new Error(`tapPlan gave an effect applyTap doesn't run: ${effect.do}`);
     }
@@ -1478,7 +1479,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     // holds, after the triage; one with a from goes with the outside messages.
     const unhandled = eventWaits(log);
     const gate = readUsageGate();
-    const ordered = orchestratorWaits(built, { pastLimit: hubWaits(here, built.items), outside: unhandled.filter((w) => w.from) });
+    const ordered = orchestratorWaits(built, { pastLimit: await hubWaits(here, built.items), outside: unhandled.filter((w) => w.from) });
     const cardWaits = boardSteps(ordered, built.items, launchesDue(built.items, await runs.launchState(here, { home })), gate);
     const passed = await passedOverWaits(data, built.items, { cap: cap(gate), hold: await triageHold(log), gate, now: now() });
     const looks = await lookWaits(here, built, previous, { now });
@@ -1607,10 +1608,10 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   return { server, changed, minute, settled, close };
 }
 
-// Run as a script: the board for site dir argv[2] (else the cwd) on PORT (4600) under PREFIX, with its
-// checks each minute (minute.mjs). SIGTERM, the hub's stop, exits once what is under way ends (close())
+// Run as a script: the board for argv[2], else the cwd. SIGTERM, the hub's stop, exits once what is under way ends (close())
 // (docs/adr/2026-12-25-1100-a-stopping-board-takes-no-new-work-and-has-15-seconds-to-finish.md).
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  refuseWaits('a board server');
   const site = path.resolve(process.argv[2] || process.cwd());
   const prefix = (process.env.PREFIX || '').replace(/\/+$/, '');
   const board = await startServer({ site, port: Number(process.env.PORT || 4600), prefix, triageNightly: !process.env.NODE_TEST_CONTEXT });

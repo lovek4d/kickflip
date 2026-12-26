@@ -151,7 +151,7 @@ export async function initFork({ run = runIn, base = reposDir(), prefix, node, r
   const linked = run('npm', ['link', ...(prefix ? ['--prefix', prefix] : [])], { cwd: dir });
   if (linked.status !== 0) throw new Error(`npm link in ${dir} failed: ${linked.error}`);
   log(`npm linked ${dir} over the global install`);
-  record();
+  await record();
   // init's own report says what it fixed and what is left; its exit 1 for a line still yours doesn't stop the join,
   // which refuses on its own while the hub isn't running.
   run(node, [path.join(dir, 'bin', 'kickflip.mjs'), 'init'], { stdio: 'inherit', env: { ...process.env, [BOARD_BY_CALLER]: '1' } });

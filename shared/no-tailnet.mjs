@@ -5,7 +5,7 @@ export const name = 'no tailnet';
 export const refusalWords = { account: 'tailnet account', subject: 'The tailnet' };
 const refused = () => Object.assign(new Error('This kickflip has no tailnet adapter'), { code: 'NO_TAILNET' });
 
-export const address = () => { throw refused(); };
+export const address = async () => { throw refused(); };
 export const serveHub = async () => { throw refused(); };
 export const unserveHub = async () => '';
 export const servePort = async () => { throw refused(); };

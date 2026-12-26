@@ -1,5 +1,7 @@
 # Every wait on a command is listed, and the list only shrinks
 
+The first of the two lists below is empty and gone, and a server throws where it would wait: [A server that would wait on a command throws](2026-12-26-1230-a-server-that-would-wait-on-a-command-throws.md). The second list and its test stand.
+
 A board server and the hub each answer everyone from one thread. A command run synchronously holds that thread until it ends, so nobody gets an answer meanwhile. An audit found such commands across the board, the hub and what they share, and new ones came in unnoticed. The owner asked for a test that keeps them out.
 
 ## Decision

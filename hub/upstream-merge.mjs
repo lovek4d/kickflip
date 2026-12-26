@@ -8,8 +8,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
-import { spawnAndWait } from '../shared/waiting-command.mjs';
 import { promisify } from 'node:util';
+import { gitAsync } from '../board/git.mjs';
 import { listBoards, readState, readManifest, saveJSON, samePath } from './boards.mjs';
 import { copyOf } from './base-worktree.mjs';
 import { githubFromOrigin } from './repos.mjs';
@@ -17,9 +17,9 @@ import { UPSTREAM } from '../bin/fork.mjs';
 import { fileUpstreamMerge } from '../board/cards.mjs';
 
 const FETCH_MS = 120_000;
-const remote = (root, name) => {
-  const r = spawnAndWait('git', ['-C', root, 'remote', 'get-url', name], { encoding: 'utf8' });
-  return r.status === 0 ? githubFromOrigin(r.stdout)?.toLowerCase() ?? null : null;
+const remote = async (root, name) => {
+  const { ok, out } = await gitAsync(root, 'remote', 'get-url', name);
+  return ok ? githubFromOrigin(out)?.toLowerCase() ?? null : null;
 };
 // The tag fetched into root off the hub's event loop, killed past FETCH_MS.
 async function fetchTag(root, tag) {
@@ -31,9 +31,10 @@ async function fetchTag(root, tag) {
 }
 
 // Whether root is a fork's checkout: its upstream remote is lovek4d/kickflip and its origin is not.
-export function forkOf(root) {
+export async function forkOf(root) {
   if (!fs.existsSync(path.join(root, '.git'))) return false;
-  return remote(root, 'upstream') === UPSTREAM && remote(root, 'origin') !== UPSTREAM;
+  const [upstream, origin] = await Promise.all([remote(root, 'upstream'), remote(root, 'origin')]);
+  return upstream === UPSTREAM && origin !== UPSTREAM;
 }
 
 const cardHref = (route, key) => `/${route}/#selectedCard=${encodeURIComponent(key)}`;

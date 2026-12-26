@@ -24,8 +24,9 @@ export const readRestarts = ({ now = new Date() } = {}) => readDayLines(autoRest
 // and it holds for as long as it runs, each land being bounded by its own run. A busy session, an open builder and a
 // queued land never hold it, since each runs in a process of its own that the restart leaves running. → the reason, or
 // null.
-export function codeRestartHeld({ lands = landQueue } = {}) {
-  return lands().some((l) => l.running) ? 'a task is merging' : null;
+/** @param {{lands?: () => any[] | Promise<any[]>}} [options] */
+export async function codeRestartHeld({ lands = landQueue } = {}) {
+  return (await lands()).some((l) => l.running) ? 'a task is merging' : null;
 }
 
 // docs/adr/2026-12-24-0230-a-hub-restart-for-new-code-takes-its-turn-in-the-line.md
@@ -34,8 +35,8 @@ export function codeRestartHeld({ lands = landQueue } = {}) {
 // Build of this hub's running beside the line, which the restart would stop.
 export const restartInLine = {
   turn: ({ signal, onWait }) => heldTurn('Hub', { kind: 'restart', signal, onWait: (_, words) => onWait(words) }),
-  idle: async () => codeRestartHeld()
-    ?? (runningNow({ peek: true }).some((e) => e.beside && e.kind === 'build' && ticketPid(e.ticket) === process.pid) ? 'a build is running beside the line' : null),
+  idle: async () => await codeRestartHeld()
+    ?? ((await runningNow({ peek: true })).some((e) => e.beside && e.kind === 'build' && ticketPid(e.ticket) === process.pid) ? 'a build is running beside the line' : null),
 };
 
 // Why an automatic restart of the board at dir waits: its session is busy (record, its live session record), a builder
@@ -43,6 +44,6 @@ export const restartInLine = {
 export async function restartHeld({ dir, record = null, builders = openBoardBuilders, lands = landQueue }) {
   if (record?.status === 'busy') return 'its session is busy';
   if ((await builders(dir)).length) return 'a builder is open';
-  if (lands().length) return 'a merge is queued or running';
+  if ((await lands()).length) return 'a merge is queued or running';
   return null;
 }

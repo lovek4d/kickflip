@@ -8,7 +8,7 @@
 // process group spawn gives it.
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawnAndWait } from '../shared/waiting-command.mjs';
+import { execFile } from 'node:child_process';
 
 // → the executable file command names, a path or a name looked up on PATH, or null when there is none
 export function onPath(command, PATH = process.env.PATH || '') {
@@ -21,18 +21,23 @@ export function onPath(command, PATH = process.env.PATH || '') {
   return null;
 }
 
-const scopeStarts = (options) => spawnAndWait('systemd-run', ['--user', '--scope', '-q', ...options, 'true'], { stdio: 'ignore', timeout: 3000 }).status === 0;
+/** @returns {Promise<boolean>} */
+const scopeStarts = (options) => new Promise((resolve) => {
+  execFile('systemd-run', ['--user', '--scope', '-q', ...options, 'true'], { timeout: 3000 }, (error) => resolve(!error));
+});
 
 // → the options a systemd user scope on this host needs to hand its command the arguments as they are, or false where
 // no scope starts. A current systemd-run expands $ in them unless told not to; one before 254 refuses the flag and
 // expands nothing in a scope. starts: whether a scope running `true` with these options exits 0, which needs
 // systemd-run and a user manager to reach.
 // [A systemd scope passes a command's arguments as they are](../docs/adr/2026-12-21-2105-a-systemd-scope-passes-a-commands-arguments-as-they-are.md)
-export function scopeOptions(starts = scopeStarts) {
-  return [['--expand-environment=no'], []].find(starts) ?? false;
+export async function scopeOptions(starts = scopeStarts) {
+  for (const options of [['--expand-environment=no'], []]) if (await starts(options)) return options;
+  return false;
 }
 
 // scopeOptions, asked once per process.
+/** @type {ReturnType<typeof scopeOptions> | undefined} */
 let scopes;
 export function userScopes() {
   scopes ??= scopeOptions();
@@ -42,9 +47,9 @@ export function userScopes() {
 // argv wrapped to run at background priority on platform: macOS's background QoS (efficiency cores, throttled disk),
 // a systemd user scope at a fifth of the default CPU and IO weight where one starts (scopes), else nice 19.
 // → the argv to spawn
-export function backgroundArgv(argv, { platform = process.platform, scopes = userScopes } = {}) {
+export async function backgroundArgv(argv, { platform = process.platform, scopes = userScopes } = {}) {
   if (platform === 'darwin') return ['taskpolicy', '-b', ...argv];
-  const options = platform === 'linux' && scopes();
+  const options = platform === 'linux' && await scopes();
   if (options) return ['systemd-run', '--user', '--scope', '-q', ...options, '-p', 'CPUWeight=20', '-p', 'IOWeight=20', ...argv];
   return ['nice', '-n', '19', ...argv];
 }
@@ -58,7 +63,7 @@ const LIFT = 'syscall(96, 4, 0, 0) == 0 or die "cannot leave background priority
 // elsewhere it runs at its starter's priority. atLaunchPriority: the process starting it was itself launched at the
 // test priority (agents.mjs launchAgent for a Codex builder, whose sandbox refuses the lift), so it runs bare.
 // → the argv to spawn
-export function testSuiteArgv(argv, { normal, platform = process.platform, scopes = userScopes, atLaunchPriority = false }) {
+export async function testSuiteArgv(argv, { normal, platform = process.platform, scopes = userScopes, atLaunchPriority = false }) {
   if (atLaunchPriority) return argv;
   if (!normal) return backgroundArgv(argv, { platform, scopes });
   return platform === 'darwin' ? ['/usr/bin/perl', '-e', LIFT, ...argv] : argv;

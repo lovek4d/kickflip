@@ -442,13 +442,13 @@ test('a bump orders the land queue: a bumped land goes ahead of the ones asked b
   for (const card of ['#2', '#3', '#4', '#5']) {
     lands.push(holdingLandLock(card, async () => { order.push(card); }, { site: '/s', key: `w/${card.slice(1)}`, first: ['#3', '#5'].includes(card) }));
   }
-  await until(() => landQueue().length === 5, 'every land is queued');
+  await until(async () => (await landQueue()).length === 5, 'every land is queued');
   // Read outside any board, each queued land names its board.
-  assert.deepEqual(landQueue().map((q) => [q.card, q.running, Boolean(q.first)]), [['#1', true, false], ['s #3', false, true], ['s #5', false, true], ['s #2', false, false], ['s #4', false, false]]);
+  assert.deepEqual((await landQueue()).map((q) => [q.card, q.running, Boolean(q.first)]), [['#1', true, false], ['s #3', false, true], ['s #5', false, true], ['s #2', false, false], ['s #4', false, false]]);
   // The orchestrator's bump of a land already waiting moves it ahead of the unbumped, among the bumped by when it was
   // asked for; #1 keeps running.
-  assert.equal(moveQueuedLand('/s', 'w/4', true), 1);
-  assert.equal(moveQueuedLand('/s', 'w/9', true), 0);
+  assert.equal(await moveQueuedLand('/s', 'w/4', true), 1);
+  assert.equal(await moveQueuedLand('/s', 'w/9', true), 0);
   release();
   await Promise.all(lands);
   assert.deepEqual(order, ['#1', '#3', '#4', '#5', '#2']);

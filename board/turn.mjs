@@ -49,9 +49,11 @@ async function taskOf(site, checkout) {
 async function runCommand(argv, dir, turn, signal) {
   const words = argv.length === 1 ? ['/bin/sh', '-c', argv[0]] : argv;
   const unread = (why) => console.error(`stopping the command: ${why}`);
+  const env = { ...process.env, ...await turnEnv() };
+  signal?.throwIfAborted();
   const began = Date.now();
   // Detached, it is no terminal's foreground group, so it can't read one.
-  const { started, ended } = startKept(words, { cwd: dir, env: { ...process.env, ...turnEnv() }, stdio: [process.stdin.isTTY ? 'ignore' : 'inherit', 'inherit', 'inherit'], hold: holdFile(), unread });
+  const { started, ended } = startKept(words, { cwd: dir, env, stdio: [process.stdin.isTTY ? 'ignore' : 'inherit', 'inherit', 'inherit'], hold: holdFile(), unread });
   const interrupt = async () => { const pid = await started; try { if (pid) process.kill(-pid, 'SIGINT'); } catch { /* it has ended */ } };
   const stop = async () => { const pid = await started; if (pid) await stopAll([pid], { unread }); };
   process.on('SIGINT', interrupt);
@@ -113,15 +115,15 @@ const boardOf = ({ site, key, board }) => (site && !(key && board) ? ` on /${pat
 /** @param {{command?: string | null}} entry */
 const commandWords = ({ command }) =>(command ? `: ${command}` : '');
 // `turn` alone: what holds the turn and since when, what runs beside it, then the line in its order.
-export function lineLines(now = Date.now()) {
-  const running = runningNow({ peek: true });
+export async function lineLines(now = Date.now()) {
+  const running = await runningNow({ peek: true });
   const holder = holderOf(running);
   const ran = (e) => `since ${clock(e.started)} (${span(now - e.started)})${commandWords(e)}`;
   const why = (e) => (e.tap ? "the owner's tap" : e.place !== undefined ? 'placed by hand' : e.first ? 'bumped' : e.blocked ? 'its task is blocked' : null);
   return [
     holder ? `running: ${nameOf(holder)} (${holder.id})${boardOf(holder)}, ${ran(holder)}` : 'nothing holds the turn',
     ...running.filter((e) => e.beside).map((e) => `beside it: ${nameOf(e)}${e.id ? ` (${e.id})` : ''}${boardOf(e)}, ${ran(e)}`),
-    ...waitingNow().map((e, i) => `${i + 1}. ${nameOf(e)} (${e.id})${boardOf(e)}, waiting ${[span(now - e.queued), why(e)].filter(Boolean).join(', ')}${commandWords(e)}`),
+    ...(await waitingNow()).map((e, i) => `${i + 1}. ${nameOf(e)} (${e.id})${boardOf(e)}, waiting ${[span(now - e.queued), why(e)].filter(Boolean).join(', ')}${commandWords(e)}`),
   ];
 }
 
@@ -131,23 +133,23 @@ function orchestratorOnly(name) {
 // The thread line on an entry's own task, on whichever board that is.
 const tell = (entry, kind, words) => entry.key && store.appendStatus(entry.site, entry.key, kind, { words });
 // act(entry) on the waiting entry id under the line's lock. → what act answers
-const onWaiting = (id, act) => lineLocked(() => act(waitingEntry(id, fail, readAudit(hubAudit()))));
+const onWaiting = (id, act) => lineLocked(async () => act(await waitingEntry(id, fail, readAudit(hubAudit()))));
 
 // `turn move <id> --first | --before <id>`
 /** @param {string} id @param {{first?: boolean, before?: string}} to */
 export async function moveEntry(id, { first = false, before }) {
   orchestratorOnly('turn move');
   if (id === before) fail(`${id} can't go before itself`);
-  const [entry, target] = await onWaiting(id, (moving) => {
+  const [entry, target] = await onWaiting(id, async (moving) => {
     if (moving.tap) fail(`${nameOf(moving)} (${id}) is the owner's tap, which goes first already`);
-    const ahead = first ? null : waitingEntry(before, fail, readAudit(hubAudit()));
+    const ahead = first ? null : await waitingEntry(before, fail, readAudit(hubAudit()));
     if (ahead?.tap) fail(`${nameOf(ahead)} (${before}) is the owner's tap, which nothing goes before`);
-    placeEntry(moving, ahead);
+    await placeEntry(moving, ahead);
     return [moving, ahead];
   });
   const to = (home) => (target ? saying(sayEntry(target, home), (name) => `before ${name}`) : 'first in line');
   await tell(entry, 'land-moved-first', saying(to(entry.site), (where) => orchestratorDid(nameOf(entry, entry.site), `moved ${where}`)));
-  return { lines: [`${nameOf(entry)} moved ${spoken(to(null))}`, ...lineLines()] };
+  return { lines: [`${nameOf(entry)} moved ${spoken(to(null))}`, ...await lineLines()] };
 }
 
 // `turn now <id>`
@@ -171,7 +173,7 @@ const OWN_STOP = {
 export async function stopHolder(why, runner = {}) {
   orchestratorOnly('turn stop');
   const holder = await lineLocked(async () => {
-    const entry = holderOf(runningNow());
+    const entry = holderOf(await runningNow());
     if (!entry) return fail('nothing holds the turn');
     if (OWN_STOP[entry.kind]) return fail(`${nameOf(entry)} (${entry.id}) holds the turn: ${OWN_STOP[entry.kind](entry)}${boardOf(entry)}`);
     if (!entry.leader) return fail(`${nameOf(entry)} (${entry.id}) is only starting; run it again`);
@@ -202,13 +204,13 @@ const median = (sorted) => (sorted.length % 2 ? sorted[(sorted.length - 1) / 2] 
 const DAY_MS = 86_400_000;
 // `turn --report`: what the last days' records (turn-line.mjs record) and the line now say, by kind: how many ran, their
 // waits, how many ran beside the line; then how long the host sat with work waiting and nothing holding the turn.
-export function reportLines(days, now = Date.now()) {
+export async function reportLines(days, now = Date.now()) {
   const from = now - days * DAY_MS;
   const ms = (at) => (at === null ? null : Date.parse(at));
   const kept = readAudit(hubAudit(), { now: new Date(now) }).filter((e) => e.call === 'turn' && Date.parse(e.at) >= from)
     .map(({ inputs }) => ({ ...inputs, queued: ms(inputs.queued), started: ms(inputs.started), ended: ms(inputs.ended) }));
-  const running = runningNow({ peek: true }).filter((e) => e.id).map((e) => ({ ...e, ended: now }));
-  const waiting = waitingNow().map((e) => ({ ...e, started: null, ended: now }));
+  const running = (await runningNow({ peek: true })).filter((e) => e.id).map((e) => ({ ...e, ended: now }));
+  const waiting = (await waitingNow()).map((e) => ({ ...e, started: null, ended: now }));
   const all = [...kept, ...running, ...waiting];
   const ran = all.filter((e) => e.started !== null);
   if (!all.length) return [`nothing used the line in the last ${days} day${days === 1 ? '' : 's'}`];

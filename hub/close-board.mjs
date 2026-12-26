@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawnAndWait } from '../shared/waiting-command.mjs';
+import { gitAsync } from '../board/git.mjs';
 import { carryCursor, isBoardSite, listBoards, readManifest, watcherCursor, withManifestLock, writeManifest } from './boards.mjs';
 import { currentRoute, routeRecord, validRoute } from './routes.mjs';
 import { clearOutage, settlePending, stopSession, withSessionLock } from './sessions.mjs';
@@ -57,7 +57,7 @@ const closeEntry = (route, name, { live, stop }) =>
     const cursor = watcherCursor(board);
     await stopSession(site.owner, { live, stop });
     const builders = await closeBoardBuilders(board.dir);
-    const base = site.base && { at: git(site.base.path, 'rev-parse', 'HEAD').out, settings: localSettings(site.base.path) };
+    const base = site.base && { at: (await gitAsync(site.base.path, 'rev-parse', 'HEAD')).out, settings: localSettings(site.base.path) };
     manifest.closed = { ...manifest.closed, [route]: { site, title: board.title, cursor, closed_at: new Date().toISOString(), ...(base ? { base } : {}) } };
     delete manifest.sites[route];
     await writeManifest(manifest);
@@ -121,15 +121,12 @@ const reopenEntry = (route) =>
     return { route, session: entry.site.owner.session ?? null };
   });
 
-const git = (cwd, ...args) => {
-  const r = spawnAndWait('git', ['-C', cwd, ...args], { encoding: 'utf8' });
-  return { ok: r.status === 0, out: (r.stdout || '').trim(), err: (r.stderr || '').trim().split('\n')[0] };
-};
 const real = (p) => { try { return fs.realpathSync(p); } catch { return null; } };
+const branchAt = async (repo, branch) => (await gitAsync(repo, 'rev-parse', '--verify', '--quiet', `refs/heads/${branch}`)).ok;
 
 // The worktrees git lists for repo, each {path: its real path, branch: the branch checked out, or null when detached}.
-function worktreesOf(repo) {
-  return git(repo, 'worktree', 'list', '--porcelain').out.split('\n\n').map((entry) => {
+async function worktreesOf(repo) {
+  return (await gitAsync(repo, 'worktree', 'list', '--porcelain')).out.split('\n\n').map((entry) => {
     const lines = entry.split('\n');
     const at = lines.find((l) => l.startsWith('worktree '))?.slice('worktree '.length);
     const branch = lines.find((l) => l.startsWith('branch refs/heads/'))?.slice('branch refs/heads/'.length) ?? null;
@@ -153,11 +150,11 @@ async function boardWork(entry) {
   const trees = new Map();
   const branches = new Map();
   const listed = new Map();
-  const listOf = (repo) => { if (!listed.has(repo)) listed.set(repo, real(repo) ? worktreesOf(repo) : []); return listed.get(repo); };
+  const listOf = async (repo) => { if (!listed.has(repo)) listed.set(repo, real(repo) ? await worktreesOf(repo) : []); return listed.get(repo); };
   for (const wt of records.filter((w) => w?.repo && w.branch)) {
     const at = real(wt.path);
-    if (at && listOf(wt.repo).some((w) => w.path === at && w.branch === wt.branch)) trees.set(at, { repo: wt.repo, path: at, branch: wt.branch });
-    else if (real(wt.repo) && git(wt.repo, 'rev-parse', '--verify', '--quiet', `refs/heads/${wt.branch}`).ok) branches.set(`${wt.repo}\0${wt.branch}`, { repo: wt.repo, branch: wt.branch });
+    if (at && (await listOf(wt.repo)).some((w) => w.path === at && w.branch === wt.branch)) trees.set(at, { repo: wt.repo, path: at, branch: wt.branch });
+    else if (real(wt.repo) && await branchAt(wt.repo, wt.branch)) branches.set(`${wt.repo}\0${wt.branch}`, { repo: wt.repo, branch: wt.branch });
   }
   return { trees: [...trees.values()], branches: [...branches.values()] };
 }
@@ -173,9 +170,8 @@ async function boardWork(entry) {
 // clone home, and GitHub, are never touched.
 export async function deleteClosedBoard(route) {
   checkRoute(route);
-  return withSessionLock(route, () => withManifestLock(async () => {
-    const manifest = readManifest();
-    const entry = routeRecord(manifest.closed, route);
+  return withSessionLock(route, async () => {
+    const entry = routeRecord(readManifest().closed, route);
     if (!isBoardSite(entry?.site)) refuse('That board is not closed.', 404);
     const dir = path.resolve(entry.site.dir);
     if (path.dirname(dir) !== path.resolve(sitesDir())) refuse(`Its folder ${dir} is outside the hub’s sites folder; delete refused.`, 409);
@@ -183,38 +179,49 @@ export async function deleteClosedBoard(route) {
     // Builders never push, so commits on a builder branch that are on neither the base branch nor any remote branch
     // exist nowhere else: they refuse the delete as uncommitted work does.
     const base = entry.site.branch || 'main';
-    const unlanded = [...trees, ...branches].map((b) => {
-      const local = [base, entry.site.base?.branch].filter(Boolean).map((name) => `refs/heads/${name}`).filter((ref) => git(b.repo, 'rev-parse', '--verify', '--quiet', ref).ok);
-      return { ...b, count: Number(git(b.repo, 'rev-list', '--count', `refs/heads/${b.branch}`, '--not', '--remotes', ...local).out) };
-    }).filter((b) => b.count);
-    const dirty = trees.filter((t) => git(t.path, 'status', '--porcelain').out);
+    const unlanded = [];
+    for (const b of [...trees, ...branches]) {
+      const local = [];
+      for (const name of [base, entry.site.base?.branch].filter(Boolean)) if (await branchAt(b.repo, name)) local.push(`refs/heads/${name}`);
+      const count = Number((await gitAsync(b.repo, 'rev-list', '--count', `refs/heads/${b.branch}`, '--not', '--remotes', ...local)).out);
+      if (count) unlanded.push({ ...b, count });
+    }
+    const dirty = [];
+    for (const t of trees) if ((await gitAsync(t.path, 'status', '--porcelain')).out) dirty.push(t);
     // A copy already gone from disk took the base worktree's branch with it.
     const own = entry.site.base && real(entry.site.base.copy) ? entry.site.base : null;
     const unpushed = own ? await unpushedOn(own, base) : 0;
     const faults = [...dirty.map((t) => `${t.path} holds uncommitted work`), ...unlanded.map((b) => `${b.branch} has ${b.count} commit${b.count === 1 ? '' : 's'} not on ${base}`), ...(unpushed ? [`${own.branch} has ${unpushedWords(unpushed, entry.site)}`] : [])];
     if (faults.length) refuse(`${faults.join('; ')}. Land, push or remove it, then delete again.`, 409);
-    const run = (cwd, ...args) => { const r = git(cwd, ...args); if (!r.ok) refuse(`git ${args.join(' ')} failed: ${r.err}`, 500); };
+    const run = async (cwd, ...args) => { const r = await gitAsync(cwd, ...args); if (!r.ok) refuse(`git ${args.join(' ')} failed: ${r.err}`, 500); };
     // Found before the folder it may be named by goes.
     const scripts = repoScriptsDir(entry.site);
     // --force takes ignored files (node_modules and the like).
     for (const t of trees) {
-      run(t.repo, 'worktree', 'remove', '--force', t.path);
-      run(t.repo, 'branch', '--quiet', '-D', t.branch);
+      await run(t.repo, 'worktree', 'remove', '--force', t.path);
+      await run(t.repo, 'branch', '--quiet', '-D', t.branch);
     }
-    for (const b of branches) run(b.repo, 'branch', '--quiet', '-D', b.branch);
+    for (const b of branches) await run(b.repo, 'branch', '--quiet', '-D', b.branch);
     if (own) await removeBase(own);
     await fs.promises.rm(dir, { recursive: true, force: true });
     // The names it had before a rename (rename-board.mjs) are free again.
     for (const name of await fs.promises.readdir(sitesDir())) if (name !== route && currentRoute(name) === route) await fs.promises.unlink(path.join(sitesDir(), name));
-    const clone = copyOf(entry.site);
-    const others = [...Object.entries(manifest.sites || {}), ...Object.entries(manifest.closed || {}).map(([r, e]) => [r, e?.site]), ...Object.entries(manifest.starting || {}).map(([r, s]) => [r, { owner: { repo: s?.repo } }])]
-      .filter(([other]) => other !== route).map(([, site]) => site && copyOf(site) && real(copyOf(site))).filter(Boolean);
-    const cloneRemoved = Boolean(clone && entry.site.local !== true && !entry.site.base?.folder && isClone(clone) && !others.includes(real(clone)));
-    if (cloneRemoved) await fs.promises.rm(clone, { recursive: true, force: true });
-    if (scripts && !scriptsUsed(scripts, route, manifest)) await fs.promises.rm(scripts, { recursive: true, force: true });
-    delete manifest.closed[route];
-    if (!Object.keys(manifest.closed).length) delete manifest.closed;
-    await writeManifest(manifest);
-    return { route, worktreesRemoved: trees.length, cloneRemoved };
-  }));
+    return { route, worktreesRemoved: trees.length, cloneRemoved: await dropClosed(route, entry.site, scripts) };
+  });
 }
+
+// Drops route's closed entry, and what no other board uses: its shared clone and its repo's scripts. The manifest's lock
+// is held from the look at the other boards on, so no board can start on either meanwhile. → whether the clone went
+const dropClosed = (route, own, scripts) => withManifestLock(async () => {
+  const manifest = readManifest();
+  const clone = copyOf(own);
+  const others = [...Object.entries(manifest.sites || {}), ...Object.entries(manifest.closed || {}).map(([r, e]) => [r, e?.site]), ...Object.entries(manifest.starting || {}).map(([r, s]) => [r, { owner: { repo: s?.repo } }])]
+    .filter(([other]) => other !== route).map(([, site]) => site && copyOf(site) && real(copyOf(site))).filter(Boolean);
+  const cloneRemoved = Boolean(clone && own.local !== true && !own.base?.folder && isClone(clone) && !others.includes(real(clone)));
+  if (cloneRemoved) await fs.promises.rm(clone, { recursive: true, force: true });
+  if (scripts && !scriptsUsed(scripts, route, manifest)) await fs.promises.rm(scripts, { recursive: true, force: true });
+  delete manifest.closed[route];
+  if (!Object.keys(manifest.closed).length) delete manifest.closed;
+  await writeManifest(manifest);
+  return cloneRemoved;
+});

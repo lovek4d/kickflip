@@ -42,20 +42,20 @@ function fork() {
   return { root, dir, manifest, items: () => read(path.join(dir, 'data/items.json')).items };
 }
 
-test('a fork is a checkout whose upstream remote is lovek4d/kickflip and whose origin is not', () => {
+test('a fork is a checkout whose upstream remote is lovek4d/kickflip and whose origin is not', async () => {
   const root = repo('fork');
-  assert.equal(forkOf(root), false, 'no remotes');
+  assert.equal(await forkOf(root), false, 'no remotes');
   git(root, 'remote', 'add', 'origin', 'https://github.com/ann/kickflip.git');
-  assert.equal(forkOf(root), false, 'no upstream remote');
+  assert.equal(await forkOf(root), false, 'no upstream remote');
   git(root, 'remote', 'add', 'upstream', 'https://github.com/lovek4d/kickflip.git');
-  assert.equal(forkOf(root), true);
+  assert.equal(await forkOf(root), true);
   const own = repo('own');
   git(own, 'remote', 'add', 'origin', 'git@github.com:lovek4d/kickflip.git');
   git(own, 'remote', 'add', 'upstream', 'https://github.com/lovek4d/kickflip.git');
-  assert.equal(forkOf(own), false, "upstream's own clone merges nothing");
+  assert.equal(await forkOf(own), false, "upstream's own clone merges nothing");
   const plain = path.join(home, 'npm-install');
   write(path.join(plain, 'package.json'), { version: '0.4.0' });
-  assert.equal(forkOf(plain), false, 'an npm install has no .git');
+  assert.equal(await forkOf(plain), false, 'an npm install has no .git');
 });
 
 test('with auto update on, a new release fetches its tag and files one ready Merge upstream task, once per version', async () => {

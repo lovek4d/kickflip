@@ -281,7 +281,7 @@ test("a suite's tests get a failing tailscale stub, so no hub they start reaches
   fs.writeFileSync(path.join(tree, 'env.test.mjs'), `import test from 'node:test';
 import assert from 'node:assert/strict';
 import { tailscaleDaemon } from ${JSON.stringify(new URL('../shared/tailscale.mjs', import.meta.url).href)};
-test('stub', () => assert.deepEqual(tailscaleDaemon(), { kind: 'cli', cli: '/usr/bin/false' }));
+test('stub', async () => assert.deepEqual(await tailscaleDaemon(),{ kind: 'cli', cli: '/usr/bin/false' }));
 `);
   assert.deepEqual(await nodeTests(tree), { ok: true, pass: 1, fail: 0 });
 });
@@ -768,10 +768,10 @@ test('holds', () => { ${nodeWrites(pidFile, 'process.pid')} setInterval(() => {}
     t.after(() => { try { process.kill(keeper, 'SIGCONT'); } catch { /* it has ended */ } });
     starter.kill('SIGKILL');
     await ended([starter.pid]);
-    assert.deepEqual([runningNow().map((e) => e.card), alive(file)], [['T-1'], true], name);
+    assert.deepEqual([(await runningNow()).map((e) => e.card), alive(file)], [['T-1'], true], name);
     process.kill(keeper, 'SIGCONT');
     await ended([keeper, file]);
-    assert.deepEqual(runningNow(), [], name);
+    assert.deepEqual(await runningNow(), [], name);
   }
 });
 

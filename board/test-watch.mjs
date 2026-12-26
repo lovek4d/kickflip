@@ -31,12 +31,14 @@ function lastActiveAt(site) {
 // task's key when it is a task's, and the name its waits and refusals give it; none runs fn with no limit, as nobody
 // could answer for it. clock and lastActive are a test's own.
 // fn attaches each process it starts, and says which test files it covers: null for a script, which is the whole suite.
-// signal, when it aborts, stops the run as the limit does, whatever the run's time, with no line in the task's thread.
+// signal, when it aborts, stops the run as the limit does, whatever the run's time, with no line in the task's thread;
+// before fn is called, its reason is thrown and fn never runs.
 /** @template T @param {string} dir @param {Whose | undefined} whose @param {(watch?: Watch) => Promise<T>} fn @param {(answer: T) => boolean} passed @param {AbortSignal} [signal] @returns {Promise<T>} */
 export async function withinLimit(dir, whose, fn, passed, signal) {
   if (!whose) return fn();
   const { site, key = null, name, suite = 'land', clock = REAL_CLOCK, lastActive = () => lastActiveAt(site) } = whose;
-  const repo = repoOf(site, dir);
+  const repo = await repoOf(site, dir);
+  signal?.throwIfAborted();
   const { minutes, runs } = limitOf(repo, suite);
   const began = clock.now();
   /** @type {Part[]} */

@@ -5,6 +5,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { droppedScripts, kickflipHas, onboardingCards, onboardingItems, onboardingTarget, refileDropped, repoHas, scriptAsks } from './onboarding.mjs';
 import { plannerBrief, readerBrief } from './agent-briefs.mjs';
+import { glossaryOf } from './main-tree.mjs';
 import { writeScript } from './build-script.mjs';
 import { cardTitleFault } from './commit-message.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
@@ -160,14 +161,17 @@ test("repoHas names the root's glossary, CONTEXT.md before GLOSSARY.md, and no g
   assert.equal((await repoHas(d, 'main')).glossary, 'CONTEXT.md');
 });
 
-test("the planner and reader briefs name the repo's glossary, CONTEXT.md when it has none", () => {
+test("the planner and reader briefs name the repo's glossary, CONTEXT.md when it has none", async () => {
   const { d, commit } = gitRepo();
   const card = { route: 'shop', tools: true, key: 'w/A1', ref: '#7', title: 't', notes: '/n/A1.md', thread: '/n/A1.jsonl', text: '', repo: d, base: 'main', worktree: '/wt', agent: 'reader-1', brief: { heading: 'Brief', text: 'x' } };
-  const briefs = () => [plannerBrief({ ...card, kind: 'grill' }), plannerBrief({ ...card, kind: 'prototype' }), readerBrief(card)];
+  const briefs = async () => {
+    const read = { ...card, glossary: await glossaryOf(d, 'main') };
+    return [plannerBrief({ ...read, kind: 'grill' }), plannerBrief({ ...read, kind: 'prototype' }), readerBrief(read)];
+  };
   commit({ 'README.md': 0o644 });
-  for (const brief of briefs()) assert.match(brief, /CONTEXT\.md/);
+  for (const brief of await briefs()) assert.match(brief, /CONTEXT\.md/);
   commit({ 'GLOSSARY.md': 0o644 });
-  for (const brief of briefs()) {
+  for (const brief of await briefs()) {
     assert.match(brief, /GLOSSARY\.md/);
     assert.doesNotMatch(brief, /CONTEXT\.md/);
   }

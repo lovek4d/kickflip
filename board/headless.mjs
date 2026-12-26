@@ -12,7 +12,8 @@ import { processStarts } from '../hub/live.mjs';
 import { boardAt } from '../hub/boards.mjs';
 import { readHubRules } from '../hub/rules.mjs';
 import { baseRef, builderRepo } from './worktree.mjs';
-import { git } from './git.mjs';
+import { gitAsync } from './git.mjs';
+import { glossaryOf } from './main-tree.mjs';
 import { DEFAULT_LEVEL, readThinking } from '../shared/hub-settings.mjs';
 import { pidAlive, stopAll } from '../shared/process-tree.mjs';
 import { claimed, claimLaunch, claimOf, release, releaseLaunched as releaseClaim } from '../shared/launch-claim.mjs';
@@ -214,6 +215,7 @@ async function launchClaimed(site, key, agent, label, launch, { tells = null, ..
 const inRepo = ({ repo }) => repo;
 /** @param {Folders} of */
 const inWorktree = ({ worktree }) => worktree;
+const withGlossary = async (card) => ({ ...card, glossary: await glossaryOf(card.repo, card.base) });
 // [Every agent is a row in one table, and one command stops any of them](../docs/adr/2026-12-25-0045-every-agent-is-a-row-in-one-table-and-one-command-stops-any-of-them.md)
 // What launching each kind of agent takes beside its row (agent-kinds.mjs AGENT_KINDS): prompt, its first words, built
 // from the card; folder, where it works; and apart, what the adapter gets besides, such as words kept out of the prompt.
@@ -223,9 +225,9 @@ export const LAUNCHES = {
   helper: { prompt: helperBrief, folder: ({ own, worktree, repo }) => own ?? worktree ?? repo },
   lander: { prompt: landerBrief, folder: inWorktree },
   rebase: { prompt: rebaseBrief, folder: inWorktree },
-  grill: { prompt: plannerBrief, folder: inRepo },
-  prototype: { prompt: plannerBrief, folder: inRepo },
-  reader: { prompt: async (card, site) => readerBrief({ ...card, worktree: card.onDisk, visuals: await visualLinks(site, card.key) }), folder: inRepo },
+  grill: { prompt: async (card) => plannerBrief(await withGlossary(card)), folder: inRepo },
+  prototype: { prompt: async (card) => plannerBrief(await withGlossary(card)), folder: inRepo },
+  reader: { prompt: async (card, site) => readerBrief({ ...await withGlossary(card), worktree: card.onDisk, visuals: await visualLinks(site, card.key) }), folder: inRepo },
 };
 // docs/adr/2026-12-22-0015-a-slash-name-runs-a-claude-code-skill-beside-the-work.md
 // What a reader takes in place of its row's when it runs the owner's skill, with the tools of role skill (mcp-tools.mjs).
@@ -248,8 +250,11 @@ export async function launchRun(site, run, { lander = false, handoff, claim = un
   const { key } = run;
   const { card, agent, label, args, base, plans, takes } = await launchFacts(site, run, lander);
   const said = await takes.prompt(card, site);
-  const lines = !handoff ? [] : plans ? runHandoff(handoff)
-    : handoffLines({ ...handoff, commits: git(args.cwd, 'log', '--oneline', `${base}..HEAD`).out, stat: git(args.cwd, 'diff', '--stat', `${base}...HEAD`).out });
+  const work = async () => {
+    const [commits, stat] = await Promise.all([gitAsync(args.cwd, 'log', '--oneline', `${base}..HEAD`), gitAsync(args.cwd, 'diff', '--stat', `${base}...HEAD`)]);
+    return { commits: commits.out, stat: stat.out };
+  };
+  const lines = !handoff ? [] : plans ? runHandoff(handoff) : handoffLines({ ...handoff, ...await work() });
   // A skill's prompt is the owner's own words, so its handoff goes with the board's.
   const words = args.system ? { prompt: said, system: [args.system, ...lines].join('\n') } : { prompt: [said, ...lines].join('\n') };
   const launched = await launchClaimed(site, key, agent, label, launch, { tells: 'brief', ...args, ...words }, claim);

@@ -47,8 +47,8 @@ async function line(asks, during = async () => {}) {
   await Promise.all([first.done, ...runs]);
   return order;
 }
-const entryOf = (card) => waitingNow().find((e) => e.card === card);
-const place = (card, target) => lineLocked(() => placeEntry(entryOf(card), target ? entryOf(target) : null));
+const entryOf = async (card) => (await waitingNow()).find((e) => e.card === card);
+const place = (card, target) => lineLocked(async () => placeEntry(await entryOf(card), target ? await entryOf(target) : null));
 
 test('no two kinds of heavy work ever overlap, whichever boards they are of', async (t) => {
   home(t);
@@ -59,7 +59,7 @@ test('no two kinds of heavy work ever overlap, whichever boards they are of', as
     await new Promise(setImmediate);
     running--;
   }, { kind, check: kind !== 'land', site, key: `w/${kind}` }))));
-  assert.deepEqual(runningNow(), []);
+  assert.deepEqual(await runningNow(), []);
 });
 
 test("the order: the owner's taps as tapped, those placed by hand, the bumped, the hub's restart, lands, then checks, scripts, builds and commands as asked", async (t) => {
@@ -96,8 +96,8 @@ test('a tap goes next and stops nothing', async (t) => {
   const first = held('T-1');
   await first.started;
   const said = [];
-  const tap = await queued('T-2', async () => { said.push(`ran after ${runningNow().length}`); }, { kind: 'build', check: true, tap: true, onWait: (_, words) => { said.push(words); } });
-  assert.deepEqual([said, runningNow().map((e) => e.card)], [["next, after T-1's tests"], ['T-1']]);
+  const tap = await queued('T-2', async () => { said.push(`ran after ${(await runningNow()).length}`); }, { kind: 'build', check: true, tap: true, onWait: (_, words) => { said.push(words); } });
+  assert.deepEqual([said, (await runningNow()).map((e) => e.card)], [["next, after T-1's tests"], ['T-1']]);
   first.release();
   await Promise.all([first.done, tap.done]);
   assert.equal(said.at(-1), 'ran after 1');
@@ -126,7 +126,7 @@ test('a moved entry keeps its place whatever is bumped after it', async (t) => {
     ['T-2', { site: '/s', key: 'w/2' }],
     ['T-3', { site: '/s', key: 'w/3' }],
     ['T-4', { site: '/s', key: 'w/4' }],
-  ], async () => { await place('T-3', 'T-2'); moveQueuedLand('/s', 'w/4', true); });
+  ], async () => { await place('T-3', 'T-2'); await moveQueuedLand('/s', 'w/4', true); });
   assert.deepEqual(order, ['T-1', 'T-3', 'T-4', 'T-2']);
 });
 
@@ -141,18 +141,18 @@ test('a holder whose process is gone frees the turn, and the record says so', as
 // [The system says whether a run is alive](../docs/adr/2026-12-25-0621-the-system-says-whether-a-run-is-alive.md)
 test("an entry and a queued ask whose hold is over count for nothing, though a process has their pid", async (t) => {
   const kick = path.join(home(t), '.claude', 'kickflip');
-  const over = takeHold();
+  const over = await takeHold();
   over.letGo();
-  const live = takeHold();
+  const live = await takeHold();
   const entry = (hold) => ({ id: hold, card: 'T-9', kind: 'command', queued: 1, started: 2, hold });
   for (const dir of ['landtest.running', 'landtest.queue', 'land.queue']) {
     fs.mkdirSync(path.join(kick, dir), { recursive: true });
     fs.writeFileSync(path.join(kick, dir, `000000000000001-000000-${process.pid}`), JSON.stringify(entry(over.name)));
     fs.writeFileSync(path.join(kick, dir, `000000000000002-000000-${2 ** 22 + 1}`), JSON.stringify(entry(live.name)));
   }
-  assert.deepEqual([runningNow({ peek: true }), waitingNow(), queuedAsks('land')].map((of) => of.map((e) => e.hold)), [[live.name], [live.name], [live.name]]);
+  assert.deepEqual([await runningNow({ peek: true }), await waitingNow(), await queuedAsks('land')].map((of) => of.map((e) => e.hold)), [[live.name], [live.name], [live.name]]);
   fs.writeFileSync(path.join(kick, 'land.lock'), JSON.stringify({ card: 'T-9', pid: process.pid, hold: over.name, at: 'x' }));
-  assert.equal(landLock(), null);
+  assert.equal(await landLock(), null);
   live.letGo();
   assert.equal(await holdingTurn('T-1', () => holdingLandLock('T-1', async () => 'landed')), 'landed');
 });
@@ -192,11 +192,11 @@ test('an entry started now runs beside the holder, tells its benchmark, and leav
   const order = [];
   const runs = [];
   for (const card of ['T-2', 'T-3', 'T-4']) runs.push((await queued(card, async () => { order.push(card); }, { kind: 'command' })).done);
-  await lineLocked(() => startNow(entryOf('T-3')));
+  await lineLocked(async () => startNow(await entryOf('T-3')));
   await runs[1];
   assert.deepEqual([order, turn.facts().near], [['T-3'], ["T-3's command"]]);
   await holdingTurn('T-5', async () => { order.push('T-5'); }, { kind: 'command', now: true });
-  assert.deepEqual([order, waitingNow().map((e) => e.card)], [['T-3', 'T-5'], ['T-2', 'T-4']]);
+  assert.deepEqual([order, (await waitingNow()).map((e) => e.card)], [['T-3', 'T-5'], ['T-2', 'T-4']]);
   benchmark.release();
   await Promise.all([benchmark.done, ...runs]);
   assert.deepEqual(order, ['T-3', 'T-5', 'T-2', 'T-4']);
@@ -209,13 +209,13 @@ test('a run inside a turn never waits for one, in this process or one it starts'
     assert.equal(await holdingTurn('T-1', async () => 'inner'), 'inner');
     return turnEnv();
   });
-  assert.deepEqual([Object.keys(env), inTurn()], [['KICKFLIP_TURN'], false]);
+  assert.deepEqual([Object.keys(env), await inTurn()],[['KICKFLIP_TURN'], false]);
   const outer = held('T-1');
   await outer.started;
   Object.assign(process.env, env);
   t.after(() => { delete process.env.KICKFLIP_TURN; });
-  assert.equal(inTurn(), false, 'the mark of a turn that ended counts for nothing');
-  process.env.KICKFLIP_TURN = runningNow()[0].ticket;
+  assert.equal(await inTurn(), false, 'the mark of a turn that ended counts for nothing');
+  process.env.KICKFLIP_TURN = (await runningNow())[0].ticket;
   assert.equal(await holdingTurn('T-1', async () => 'nested'), 'nested');
   outer.release();
   await outer.done;
@@ -238,9 +238,9 @@ test('a run whose signal aborts leaves the line, and the rest go on', async (t) 
 test('a turn held across calls is free once its release settles', async (t) => {
   home(t);
   const turn = await heldTurn('T-1', { kind: 'build', check: true });
-  assert.deepEqual([runningNow().map((e) => e.kind), Object.keys(turn.env), inTurn()], [['build'], ['KICKFLIP_TURN'], false]);
+  assert.deepEqual([(await runningNow()).map((e) => e.kind), Object.keys(turn.env), await inTurn()],[['build'], ['KICKFLIP_TURN'], false]);
   await turn.release();
-  assert.deepEqual(runningNow(), []);
+  assert.deepEqual(await runningNow(), []);
 });
 
 // [A run with no activity for 10 minutes is stale, its process alive or not](../docs/adr/2026-12-24-1323-a-run-with-no-activity-for-10-minutes-is-stale-its-process-alive-or-not.md)
@@ -250,11 +250,11 @@ test("a board's tasks in the line are those with a command waiting or running, b
   await first.started;
   const second = await queued('T-2', async () => {}, { site: '/sites/a', key: 'w/2', kind: 'command', check: true });
   const build = await queued('T-3', async () => {}, { site: '/sites/a', key: 'w/3', kind: 'build', check: true });
-  assert.deepEqual(cardsInLine('/sites/a'), { 'w/1': true, 'w/2': true });
-  assert.deepEqual(cardsInLine('/sites/b'), {});
+  assert.deepEqual(await cardsInLine('/sites/a'), { 'w/1': true, 'w/2': true });
+  assert.deepEqual(await cardsInLine('/sites/b'), {});
   first.release();
   await Promise.all([first.done, second.done, build.done]);
-  assert.deepEqual(cardsInLine('/sites/a'), {});
+  assert.deepEqual(await cardsInLine('/sites/a'), {});
 });
 
 test("a task's wait past 30 minutes is its own board's orchestrator's", async (t) => {
@@ -262,14 +262,14 @@ test("a task's wait past 30 minutes is its own board's orchestrator's", async (t
   const first = held('T-1');
   await first.started;
   const second = await queued('T-2', async () => {}, { site: '/sites/a', key: 'w/2', kind: 'build', check: true });
-  assert.deepEqual(lineWaits('/sites/a', []), []);
+  assert.deepEqual(await lineWaits('/sites/a', []), []);
   const queue = path.join(process.env.HOME, '.claude', 'kickflip', 'landtest.queue');
-  const { ticket, ...entry } = waitingNow()[0];
+  const { ticket, ...entry } = (await waitingNow())[0];
   fs.writeFileSync(path.join(queue, ticket), JSON.stringify({ ...entry, queued: entry.queued - LONG_WAIT_MS }));
-  const [wait, ...more] = lineWaits('/sites/a', [{ key: 'w/2', ref: '#2', title: 'feat: two' }]);
+  const [wait, ...more] = await lineWaits('/sites/a', [{ key: 'w/2', ref: '#2', title: 'feat: two' }]);
   assert.deepEqual([wait.kind, wait.key, wait.ref, wait.title, more], ['turn', 'w/2', '#2', 'feat: two', []]);
   assert.ok(wait.next.startsWith(`Its build (${entry.id}) waited over 30 minutes`), wait.next);
-  assert.deepEqual(lineWaits('/sites/b', []), []);
+  assert.deepEqual(await lineWaits('/sites/b', []), []);
   first.release();
   await Promise.all([first.done, second.done]);
 });

@@ -131,7 +131,7 @@ for (const [purpose, rules] of Object.entries(RULES)) {
       const { end, task } = watchedTask();
       await testTurn('#9', async () => {
         await apart(() => refusedUntouched(purpose, {}, { ...task, testWait: { onWait: () => end('closed'), onTurn: () => {} } }));
-        assert.deepEqual(queuedAsks('landtest'), []);
+        assert.deepEqual(await queuedAsks('landtest'), []);
       }, { say: () => {} });
     });
   }
@@ -160,7 +160,7 @@ for (const [purpose, rules] of Object.entries(RULES)) {
     end('closed');
     await Promise.all([lost, gone]);
     assert.equal(await next, 'its turn');
-    assert.deepEqual([told, logs(), limitOf(repoOf(home, repo), 'land').runs, marked()], [['start', 'began'], [], [], false]);
+    assert.deepEqual([told, logs(), limitOf(await repoOf(home, repo), 'land').runs, marked()], [['start', 'began'], [], [], false]);
   });
 }
 

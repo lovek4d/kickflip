@@ -3,10 +3,9 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { sureRead } from '../shared/sure-read.mjs';
-import { sleepAndWait } from '../shared/waiting-command.mjs';
 
 // What takers of a lock in this process do, each with the lock's file, so a test makes two meet without timing them. A
-// listener runs before the step it names, so one of withFileLockSync's, which blocks the thread, can still act.
+// listener runs before the step it names.
 // - 'wait': a taker found the lock held and waits for it.
 // - 'takeover': a taker found the holder dead, or its lock stale, and takes the lock over.
 export const lockWaits = new EventEmitter();
@@ -98,20 +97,4 @@ export async function withFileLock(file, fn, {
   // poll: lock-heartbeat
   const timer = heartbeat ? setInterval(() => { try { const at = new Date(); fs.utimesSync(path.join(`${file}.lock`, holder), at, at); } catch {} }, 5000) : null;
   try { return await sureRead(STOPPED, () => fn(heldCheck(file, holder))); } finally { clearInterval(timer); letGo(file, holder); }
-}
-
-// withFileLock for a caller that can't await: the same lock and stale rules, so it excludes the async one, but it waits
-// by blocking the thread, so keep fn short. staleAfter, timeout and fn's checkHeld are as withFileLock's.
-export function withFileLockSync(file, fn, {
-  staleAfter = 30_000, timeout = Number(process.env.KICKFLIP_LOCK_TIMEOUT_MS) || 10_000,
-} = {}) {
-  const holder = newHolder();
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const deadline = performance.now() + timeout;
-  while (!take(file, holder, staleAfter)) {
-    if (performance.now() > deadline) throw lockedError(file);
-    lockWaits.emit('wait', file);
-    sleepAndWait(retryMs());
-  }
-  try { return sureRead(STOPPED, () => fn(heldCheck(file, holder))); } finally { letGo(file, holder); }
 }

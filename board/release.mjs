@@ -13,6 +13,7 @@ import path from 'node:path';
 import { spawnAndWait } from '../shared/waiting-command.mjs';
 import { execArgv } from '../shared/owner-check.mjs';
 import { BoardError } from './checks.mjs';
+import { gitAsync } from './git.mjs';
 import { releaseVersion } from './commit-message.mjs';
 import { buildScriptError, scriptFileOf, scriptHomeOf, scriptShownOf } from './build-script.mjs';
 
@@ -26,8 +27,8 @@ function git(cwd, ...args) {
   return { ok: r.status === 0, out: (r.stdout || '').trim(), err: (r.stderr || '').trim() };
 }
 
-// Whether the board in site has a release script: its kickflip-held one, or one in ref's tree in repo.
-export const hasReleaseScript = (repo, ref, site) => scriptHomeOf(site, 'release') === 'kickflip' || git(repo, 'cat-file', '-e', `${ref}:${RELEASE_SCRIPT}`).ok;
+// → a promise of whether the board in site has a release script: its kickflip-held one, or one in ref's tree in repo
+export const hasReleaseScript = async (repo, ref, site) => scriptHomeOf(site, 'release') === 'kickflip' || (await gitAsync(repo, 'cat-file', '-e', `${ref}:${RELEASE_SCRIPT}`)).ok;
 // → how the board's messages name its release script
 export const releaseShownOf = (site) => scriptShownOf(site, 'release');
 
@@ -78,11 +79,11 @@ export async function releaseStatus(site, dir, version, commit, { exec = execArg
 }
 
 // Before landing commit, checked out in dir: refuses a release on a board with no script, or one its script refuses.
-export function checkRelease(repo, dir, commit, site) {
+export async function checkRelease(repo, dir, commit, site) {
   const { subject, version } = versionOf(repo, commit);
   if (!version) return;
   const shown = scriptShownOf(site, 'release');
-  if (!hasReleaseScript(repo, commit, site)) {
+  if (!await hasReleaseScript(repo, commit, site)) {
     fail(`land: "${subject}" is a release. This board has no ${shown} in the repo and none in kickflip, so land can't ship it. Offer the owner a task that writes one (board.mjs script set release), block this task on it, and land again`);
   }
   const checked = runScript(site, dir, 'check', version, commit);

@@ -28,29 +28,29 @@ test('a tapped Build waits its turn, saying behind what, then builds the newest 
   setScript(SERVER);
   const release = await hold('T-9');
   await start({ tap: true });
-  assert.deepEqual([card().state, card().waits, waitingNow().map((e) => [e.kind, e.tap, e.key])], ['running', "next, after T-9's tests", [['build', true, 'w/A1']]]);
+  assert.deepEqual([card().state, card().waits, (await waitingNow()).map((e) => [e.kind, e.tap, e.key])], ['running', "next, after T-9's tests", [['build', true, 'w/A1']]]);
   await assert.rejects(start(), /already running/);
   write(path.join(worktree, 'more'), 'newer');
   const head = commit(worktree, 'newer');
   await release();
   await asked(32123);
   assert.deepEqual([card().waits, card().sha, card().head], [undefined, head, head]);
-  assert.deepEqual(runningNow().map((e) => e.kind), ['build'], 'it holds the turn while it builds');
+  assert.deepEqual((await runningNow()).map((e) => e.kind), ['build'], 'it holds the turn while it builds');
   const next = holdingTurn('T-8', async () => card().state);
   up = true;
   assert.equal(await next, 'ready', 'the next in line starts once it answers');
-  assert.deepEqual(runningNow(), [], 'a build that is up holds nothing');
+  assert.deepEqual(await runningNow(), [],'a build that is up holds nothing');
 });
 
 test('an app build holds the turn until its script ends, and a failed one lets it go', async () => {
   setScript('process.exit(0);');
   await start();
   await manager.settled();
-  assert.deepEqual([card().state, runningNow()], ['ready', []]);
+  assert.deepEqual([card().state, await runningNow()], ['ready', []]);
   setScript('process.exit(3);');
   await start();
   await manager.settled();
-  assert.deepEqual([card().state, runningNow()], ['failed', []]);
+  assert.deepEqual([card().state, await runningNow()], ['failed', []]);
 });
 
 test('Kill takes a waiting Build out of the line, and its script never runs', async () => {
@@ -58,7 +58,7 @@ test('Kill takes a waiting Build out of the line, and its script never runs', as
   const release = await hold('T-9');
   await start({ tap: true });
   await kill();
-  assert.deepEqual([card().state, card().sha, waitingNow()], [undefined, undefined, []]);
+  assert.deepEqual([card().state, card().sha, await waitingNow()], [undefined, undefined, []]);
   await release();
   await manager.settled();
   assert.equal(fs.existsSync(path.join(site, 'ran')), false);
@@ -71,10 +71,10 @@ test("a hub that stops while a tapped Build waits leaves it for the next hub, wh
   const release = await hold('T-9');
   await start({ tap: true });
   await manager.stop();
-  assert.deepEqual([card().state, waitingNow()], ['running', []]);
+  assert.deepEqual([card().state, await waitingNow()], ['running', []]);
   answering(() => true);
   await tick();
-  assert.deepEqual(waitingNow().map((e) => [e.key, e.tap]), [['w/A1', true]]);
+  assert.deepEqual((await waitingNow()).map((e) => [e.key, e.tap]), [['w/A1', true]]);
   await release();
   await manager.settled();
   assert.equal(card().state, 'ready');
@@ -89,8 +89,8 @@ test('a Build and Main waiting when the hub restarts keep their places in the li
   const release = await hold('T-9');
   await start();
   await manager.tick({ manifest });
-  const places = () => Object.fromEntries(waitingNow().map((e) => [e.card, e.asked]));
-  assert.equal(Object.keys(places()).length, 2);
+  const places = async () => Object.fromEntries((await waitingNow()).map((e) => [e.card, e.asked]));
+  assert.equal(Object.keys(await places()).length, 2);
   await manager.stop();
   // Asked long before the next hub, so a place it takes anew would read otherwise.
   const saved = state();
@@ -99,7 +99,7 @@ test('a Build and Main waiting when the hub restarts keep their places in the li
   write(path.join(site, 'data', 'try.json'), saved);
   answering(() => true);
   await manager.tick({ manifest });
-  assert.deepEqual(places(), { '/orch main': 1000, [waitingNow().find((e) => e.key === 'w/A1').card]: 2000 });
+  assert.deepEqual(await places(), { '/orch main': 1000, [(await waitingNow()).find((e) => e.key === 'w/A1').card]: 2000 });
   await release();
   await manager.settled();
 });
@@ -116,11 +116,11 @@ test('a tip that lands while Main waits its turn takes its place, so Main builds
   tip('one');
   const release = await hold('T-9');
   await manager.tick({ manifest });
-  const [first] = waitingNow();
+  const [first] = await waitingNow();
   assert.equal(first.card, '/orch main');
   const second = tip('two');
   await manager.tick({ manifest });
-  assert.deepEqual(waitingNow().map((e) => [e.card, e.asked]), [['/orch main', first.asked]]);
+  assert.deepEqual((await waitingNow()).map((e) => [e.card, e.asked]), [['/orch main', first.asked]]);
   await release();
   await manager.settled();
   assert.deepEqual([state().main.state, state().main.sha], ['ready', second]);

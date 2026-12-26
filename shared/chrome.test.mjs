@@ -35,7 +35,7 @@ test('a started Chrome has no crash helper, none holds the worktree as its cwd, 
 
 // docs/adr/2026-11-18-0400-builds-run-at-background-priority.md
 // The starter runs as a builder or a Background test run does. macOS shows a process in background priority at pri 4.
-test('a Chrome started by a process in background priority runs at normal priority', { skip: skip || (process.platform !== 'darwin' && 'only macOS lifts Chrome') }, () => {
+test('a Chrome started by a process in background priority runs at normal priority', { skip: skip || (process.platform !== 'darwin' && 'only macOS lifts Chrome') }, async () => {
   const dir = fs.realpathSync(tempDir('chrome-priority-'));
   const code = `import { execFileSync } from 'node:child_process';
     import { openTab, startChrome } from ${JSON.stringify(new URL('./chrome.mjs', import.meta.url).href)};
@@ -54,7 +54,7 @@ test('a Chrome started by a process in background priority runs at normal priori
     await tab.close();
     await chrome.stop();
     console.log(JSON.stringify({ own, background, renderers, others }));`;
-  const [command, ...args] = backgroundArgv([process.execPath, '--input-type=module', '-e', code]);
+  const [command, ...args] = await backgroundArgv([process.execPath, '--input-type=module', '-e', code]);
   const { own, background, renderers, others } = JSON.parse(execFileSync(command, args, { encoding: 'utf8' }));
   // The flag, not ps's pri: pri is the scheduler's current priority, which a momentary boost can raise above 4 under load.
   assert.equal(background, 1, `the starter is in background priority (ps pri ${own})`);

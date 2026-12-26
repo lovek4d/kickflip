@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
-import { execFileAndWait } from '../shared/waiting-command.mjs';
+import { gitAsync } from './git.mjs';
 import { claudeBin } from '../hub/sessions.mjs';
 import { claudeEnv, inherited } from '../hub/claude-login.mjs';
 import { nodeBin, storedPath } from '../bin/install.mjs';
@@ -25,10 +25,9 @@ import { ownsBuild } from './agent-kinds.mjs';
 // The git folders a commit at cwd writes: the repo's shared .git, where objects and refs land, then a worktree's own
 // git dir under it (.git/worktrees/<name>: its index, HEAD, FETCH_HEAD), which is the shared one in the main checkout.
 // → absolute paths, none twice, or [] outside git.
-function gitDirs(cwd) {
-  let out;
-  try { out = execFileAndWait('git', ['-C', cwd, 'rev-parse', '--git-common-dir', '--git-dir'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch { return []; }
-  return [...new Set(out.trim().split('\n').map((dir) => path.resolve(cwd, dir)))];
+async function gitDirs(cwd) {
+  const { ok, out } = await gitAsync(cwd, 'rev-parse', '--git-common-dir', '--git-dir');
+  return ok ? [...new Set(out.split('\n').map((dir) => path.resolve(cwd, dir)))] : [];
 }
 
 // The board's own folders a Codex build writes: every run log (the test step's saved output among them), and its
@@ -158,9 +157,9 @@ const AGENTS = {
   // Its log is plain text, whose banner names the session. Its guards are codexGuards.
   codex: {
     bin: () => process.env.KICKFLIP_CODEX || 'codex',
-    args: ({ prompt, cwd, site, role, run }) => [
+    args: async ({ prompt, cwd, site, role, run }) => [
       'exec', '--color', 'never', '--cd', cwd, '--sandbox', 'workspace-write',
-      ...[site, ...gitDirs(cwd), ...codexBoardDirs(site)].filter(Boolean).flatMap((dir) => ['--add-dir', dir]),
+      ...[site, ...await gitDirs(cwd), ...codexBoardDirs(site)].filter(Boolean).flatMap((dir) => ['--add-dir', dir]),
       '-c', 'sandbox_workspace_write.network_access=true', ...codexGuards(site, cwd, role, run), prompt,
     ],
     session: ADAPTERS.codex.session,
@@ -207,13 +206,10 @@ function sessionOf(child, log, offset, session, wait) {
 // id. onSpawn(pid) is called as the process starts, before it names its session. → {pid, sessionId, log} once it has named its session (sessionId null if it exited or took too long first); rejects
 // when it can't start.
 /** @param {{ kind: string, model?: string, effort?: string, cwd: string, site: string, prompt: string, log: string, bin?: string, resume?: string, role?: string, run?: { key: string, agent: string, label?: string }, system?: string, deny?: string[], builder?: boolean, sessionWait?: number, onSpawn?: (pid: number) => void }} options */
-export function launchAgent({ kind, model, effort, cwd, site, prompt, log, bin, resume, role, run, system, deny, builder = true, sessionWait = SESSION_WAIT_MS, onSpawn }) {
+export async function launchAgent({ kind, model, effort, cwd, site, prompt, log, bin, resume, role, run, system, deny, builder = true, sessionWait = SESSION_WAIT_MS, onSpawn }) {
   const agent = AGENTS[kind];
   if (!agent) throw new Error(`no agent of kind ${kind}`);
   const command = bin ?? agent.bin();
-  fs.mkdirSync(path.dirname(log), { recursive: true });
-  const out = fs.openSync(log, 'a');
-  const offset = fs.fstatSync(out).size;
   const env = agent.env();
   // docs/adr/2026-12-07-2300-each-thread-line-names-who-acted.md: the run's stamp, which every board command it runs
   // reads as its actor (actor.mjs actorFromEnv).
@@ -221,11 +217,14 @@ export function launchAgent({ kind, model, effort, cwd, site, prompt, log, bin, 
   env.PATH = withKickflip(env.PATH);
   if (path.isAbsolute(command)) env.PATH = `${path.dirname(command)}:${env.PATH}`;
   // The background wrapper starts whatever it's given, so a missing agent is caught here, not as the wrapper's exit.
-  if (!onPath(command, env.PATH)) { fs.closeSync(out); return Promise.reject(Object.assign(new Error(`spawn ${command} ENOENT`), { code: 'ENOENT' })); }
+  if (!onPath(command, env.PATH)) throw Object.assign(new Error(`spawn ${command} ENOENT`), { code: 'ENOENT' });
   // docs/adr/2026-12-20-1700-every-temp-folder-is-a-run-folder-the-hub-sweeps.md: its TMPDIR is a run folder of its pid.
-  const argv = inRunDir([command, ...agent.args({ prompt, model, effort, cwd, site, resume, role, run, system, deny })]);
+  const argv = inRunDir([command, ...await agent.args({ prompt, model, effort, cwd, site, resume, role, run, system, deny })]);
   // docs/adr/2026-12-04-2008-hub-settings-priority-and-the-pull-takes-the-oldest-first.md
-  const [wrapper, ...wrapped] = builder && (agent.normalPriority ?? readBuildersNormalPriority)() ? argv : backgroundArgv(argv);
+  const [wrapper, ...wrapped] = builder && (agent.normalPriority ?? readBuildersNormalPriority)() ? argv : await backgroundArgv(argv);
+  fs.mkdirSync(path.dirname(log), { recursive: true });
+  const out = fs.openSync(log, 'a');
+  const offset = fs.fstatSync(out).size;
   return new Promise((resolve, reject) => {
     const child = spawn(wrapper, wrapped, { cwd, env, detached: true, stdio: ['ignore', out, out] });
     // A run that outlives this process leaves its signal unread.

@@ -94,9 +94,9 @@ function landUpstreamMerge(dir, repo, onto, branch, { base, commit }) {
 // The worktree dir's branch rebased onto onto (a ref in repo, which base names in messages) when it isn't on it yet, a
 // land's own step and that of a hand-back that runs the whole set (finish.mjs testHandBack). A conflict is refused, naming the files, with the
 // rebase undone; again is what the refusal tells the builder to run next.
-export function rebaseOnto(dir, repo, onto, { branch, base, say = console.log, again }) {
+export async function rebaseOnto(dir, repo, onto, { branch, base, say = console.log, again }) {
   if (git(repo, 'merge-base', '--is-ancestor', onto, branch).ok) return;
-  registerMergeDrivers(dir);
+  await registerMergeDrivers(dir);
   const rebased = git(dir, 'rebase', '--quiet', onto);
   if (!rebased.ok) {
     const conflicted = git(dir, 'diff', '--name-only', '--diff-filter=U').out.split('\n').filter(Boolean);
@@ -138,7 +138,7 @@ export function checkLandable(tree) {
 // since}; a branch whose tested commit an earlier land already fast-forwarded base to is answered as it is, for its
 // land to finish (docs/adr/2026-12-02-1100-a-land-pushes-before-it-cleans-up.md). site is the card's board, whose
 // release script the check runs.
-function prepareLand(tree, { say = console.log } = {}) {
+async function prepareLand(tree, { say = console.log } = {}) {
   const { path: dir, branch, base, commit, title, site } = tree;
   const { repo, onto } = landsIn(tree);
   const landed = checkLandable(tree);
@@ -149,14 +149,14 @@ function prepareLand(tree, { say = console.log } = {}) {
   if (commit?.upstream) landUpstreamMerge(dir, repo, onto, branch, { base, commit });
   else squash(dir, repo, onto, branch, { base, commit, title });
 
-  rebaseOnto(dir, repo, onto, { branch, base, say, again: 'land again' });
+  await rebaseOnto(dir, repo, onto, { branch, base, say, again: 'land again' });
 
   const head = git(repo, 'rev-parse', branch).out;
   // The commit base names now, the one the change sits on and is tested on: main's failures are rerun there, however
   // base moves while the tests run
   // ([A land reruns main's failures on the commit it tested on](../docs/adr/2026-12-10-2041-a-land-reruns-mains-failures-on-the-commit-it-tested-on.md)).
   const testedOn = git(repo, 'rev-parse', onto).out;
-  checkRelease(repo, dir, head, site);
+  await checkRelease(repo, dir, head, site);
   const tested = testedAsIs(repo, branch, head, onto);
   if (tested) say(`${branch} was tested on ${base} as it is now; not testing it again`);
   const moved = git(repo, 'merge-base', '--is-ancestor', testedOn, testedRef(branch)).ok ? null : base;

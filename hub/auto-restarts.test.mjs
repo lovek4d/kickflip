@@ -26,12 +26,12 @@ test("each automatic restart is one line of the hub's log", () => {
 });
 
 test('an automatic restart waits while its session is busy, a builder of the board is open, or a land is queued or landing', async () => {
-  const none = { builders: async () => [], lands: () => [] };
+  const none = { builders: async () => [], lands: async () => [] };
   assert.equal(await restartHeld({ dir: '/b', record: { status: 'idle' }, ...none }), null);
   assert.equal(await restartHeld({ dir: '/b', record: null, ...none }), null);
   assert.equal(await restartHeld({ dir: '/b', record: { status: 'busy' }, ...none }), 'its session is busy');
-  assert.equal(await restartHeld({ dir: '/b', builders: async (dir) => (dir === '/b' ? [{ key: 'a/1' }] : []), lands: () => [] }), 'a builder is open');
-  assert.equal(await restartHeld({ dir: '/b', builders: async () => [], lands: () => [{ card: 'x', running: true }] }), 'a merge is queued or running');
+  assert.equal(await restartHeld({ dir: '/b', builders: async (dir) => (dir === '/b' ? [{ key: 'a/1' }] : []), lands: async () => [] }), 'a builder is open');
+  assert.equal(await restartHeld({ dir: '/b', builders: async () => [], lands: async () => [{ card: 'x', running: true, first: false }] }), 'a merge is queued or running');
 });
 
 // A restart for new code stops a board server or the hub, whose builders, sessions and lands run in processes of their

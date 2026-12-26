@@ -10,7 +10,7 @@ import { HUB, ORCHESTRATOR, OWNER, actorFromEnv, asActor, kickflipActor, stampEn
 import { audit, boardAudit, hubAudit, settingLines } from './audit.mjs';
 import { dayFilesOf, localDay, sweepDays } from './retention.mjs';
 import { SETTING, readSettingLines } from './setting-audit.mjs';
-import { setAgentModel, setBoardDefault, setThinking, update, updateSync } from './hub-settings.mjs';
+import { setAgentModel, setBoardDefault, setThinking, update } from './hub-settings.mjs';
 import { addReviewer, editReviewer, removeReviewer } from './reviewer-list.mjs';
 import { readManifest, writeManifest } from '../hub/boards.mjs';
 import { writeSecret } from '../hub/secrets.mjs';
@@ -79,7 +79,7 @@ test('Hub settings get theirs, each Board default and overnight job by its name,
 });
 
 test("the code's own running state gets no line: the Tailscale pick, the install, a board's home and a schedule firing", async () => {
-  updateSync((file) => ({ ...file, tailscale: { cli: 'ts' }, install: 'fork' }));
+  await update((file) => ({ ...file, tailscale: { cli: 'ts' }, install: 'fork' }));
   await editJSON(path.join(site, 'board.json'), (cfg) => { cfg.home = home; });
   await asActor(OWNER, () => addSchedule(site, 'tidy', { text: 'Tidy up', cadence: 'every 1h' }));
   assert.deepEqual((await fireSchedules(site, [])).lines.length, 1);

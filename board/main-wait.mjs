@@ -46,7 +46,7 @@ export function mainWaits(site, items, now = Date.now()) {
 
 // What waits ahead of the board's other work: a failing main, then what the host's line owes.
 /** @param {string} site @param {any[]} items */
-export const hubWaits = (site, items) => [...mainWaits(site, items), ...lineWaits(site, items)];
+export const hubWaits = async (site, items) => [...mainWaits(site, items), ...await lineWaits(site, items)];
 
 // main fix: task, open on this board, is the fix of the failing main that waits on it.
 /** @param {string} site @param {string} task */

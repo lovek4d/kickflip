@@ -52,12 +52,12 @@ test('the command never gets the pipe or the hold, so what it leaves behind hold
   const home = process.env.HOME;
   process.env.HOME = dir;
   t.after(() => { process.env.HOME = home; });
-  const hold = takeHold();
+  const hold = await takeHold();
   const run = kept('for fd in 3 4 5; do if { true >&$fd; } 2>/dev/null; then echo open; else echo closed; fi; done | tr "\\n" " "', { hold: hold.fd });
   const [[out]] = await Promise.all([once(run.child.stdout, 'data'), run.ended]);
   assert.equal(String(out), 'closed closed closed ');
   hold.letGo();
-  assert.equal(isHeld(hold.name), false);
+  assert.equal(await isHeld(hold.name), false);
 });
 
 test('a command whose keeper is killed is stopped by its starter', async () => {

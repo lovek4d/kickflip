@@ -84,5 +84,5 @@ test("the brief holds none of the owner's words, and an unanswered message or as
 });
 
 test("memory sits under Claude Code's project folder for the session's repo, each character but a letter or digit a dash", () => {
-  assert.equal(memoryFile('/Users/me/dev/kick.flip', { home: '/h', real: (p) => p }), '/h/.claude/projects/-Users-me-dev-kick-flip/memory/MEMORY.md');
+  assert.equal(memoryFile('/Users/me/dev/kick.flip', { home: '/h' }), '/h/.claude/projects/-Users-me-dev-kick-flip/memory/MEMORY.md');
 });

@@ -51,7 +51,7 @@ test('a bumped land test run goes ahead of the ones asked before it', async (t) 
   await second.waits;
   const third = waiting('#3', { site: '/s', key: 'w/3' }, order);
   await third.waits;
-  assert.equal(moveQueuedLand('/s', 'w/3', true), 1);
+  assert.equal(await moveQueuedLand('/s', 'w/3', true), 1);
   first.release();
   await Promise.all([first.done, second.done, third.done]);
   assert.deepEqual(order, ['#3', '#2']);
@@ -71,7 +71,7 @@ test('bumped land test runs go in the order they were asked, however each was bu
     runs.push(run);
   }
   // The newest ask bumped again moves nothing.
-  assert.equal(moveQueuedLand('/s', 'w/4', true), 1);
+  assert.equal(await moveQueuedLand('/s', 'w/4', true), 1);
   first.release();
   await Promise.all([first.done, ...runs.map((r) => r.done)]);
   assert.deepEqual(order, ['#3', '#4', '#2']);
@@ -110,7 +110,7 @@ test("a bump moves a waiting hand-back's test run and counts only the lands it m
   await landing.waits;
   const check = waiting('#3', { site: '/s', key: 'w/3', check: true }, order);
   await check.waits;
-  assert.equal(moveQueuedLand('/s', 'w/3', true), 0);
+  assert.equal(await moveQueuedLand('/s', 'w/3', true), 0);
   first.release();
   await Promise.all([first.done, landing.done, check.done]);
   assert.deepEqual(order, ['#3', '#2']);

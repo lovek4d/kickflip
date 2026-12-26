@@ -75,20 +75,13 @@ export const testArgs = (testLimit, files) => ['--test', `--require=${EXIT_WITH_
 // left behind are swept at its end, and those of runs that were killed at its start (docs/adr/2026-11-22-2350-a-test-files-headless-chrome-ends-with-it.md),
 // and the temp folder its TMPDIR names is removed.
 /** @param {string} dir @param {{files?: string[], testLimit?: number, fileLimit?: number, watch?: import('./test-watch.mjs').Watch, report?: any, every?: number, env?: any}} [opts] @returns {Promise<any>} */
-function runFiles(dir, { files: chosen, testLimit = 5 * 60 * 1000, fileLimit = 10 * 60 * 1000, watch, report, every = REPORT_EVERY, env: added } = {}) {
+async function runFiles(dir, { files: chosen, testLimit = 5 * 60 * 1000, fileLimit = 10 * 60 * 1000, watch, report, every = REPORT_EVERY, env: added } = {}) {
   sweepOrphanChromes(deadRunDirs()).catch(() => {}); // a ps that fails leaves the sweep for the next run
   const files = chosen ? chosen.map((f) => path.join(dir, f)) : testFiles(dir);
-  if (!files.length) return Promise.resolve({ ok: true, pass: 0, fail: 0 });
+  if (!files.length) return { ok: true, pass: 0, fail: 0 };
   watch?.covers(files.map((f) => path.relative(dir, f)), chosen ? testFiles(dir).length : files.length);
   const began = Date.now();
   const said = [report?.start(chosen ? `${files.length} test files` : `full suite, ${files.length} test files`)];
-  // The runner's TAP lists every test of every file at the top level, each with its own "ok" or "not ok" line, and
-  // names no total before the run ends, so progress counts the tests that have run.
-  const testsDone = (tap) => [...tap.matchAll(new RegExp(TEST_DONE, 'gm'))].map((m) => Boolean(m[1]));
-  const ticker = report && setInterval(() => { // poll: test-progress
-    const done = testsDone(run.stdout);
-    said.push(report.update(`${done.length} tests run, ${done.filter(Boolean).length} failing`));
-  }, every);
   // Without KICKFLIP_HOST_TMPDIR a land a test starts keeps the run's TMPDIR (shared/run-dir.mjs hostTmpEnv).
   const { NODE_TEST_CONTEXT: _, KICKFLIP_HOST_TMPDIR: __, KICKFLIP_BROWSER_TESTS: ___, ...rest } = process.env;
   // A run started from inside a run's test has an import already, maybe another checkout's copy: this run's replaces it.
@@ -100,7 +93,14 @@ function runFiles(dir, { files: chosen, testLimit = 5 * 60 * 1000, fileLimit = 1
   const env = { ...rest, TMPDIR: tmp, KICKFLIP_TAILSCALE: '/usr/bin/false', KICKFLIP_TEST_RUN: String(process.pid), KICKFLIP_TEST_FILE_LIMIT: String(fileLimit), KICKFLIP_TEST_TIMES: path.join(tmp, TIMES_FILE), NODE_OPTIONS: options, ...added };
   let ended = null;
   const timed = () => ended ?? fileTimes(path.join(tmp, TIMES_FILE), dir);
-  const run = startRun([nodeBin(), ...testArgs(testLimit, files)], { cwd: dir, env, watch, running: () => timed().running, times: () => timed().times });
+  const run = await startRun([nodeBin(), ...testArgs(testLimit, files)], { cwd: dir, env, watch, running: () => timed().running, times: () => timed().times });
+  // The runner's TAP lists every test of every file at the top level, each with its own "ok" or "not ok" line, and
+  // names no total before the run ends, so progress counts the tests that have run.
+  const testsDone = (tap) => [...tap.matchAll(new RegExp(TEST_DONE, 'gm'))].map((m) => Boolean(m[1]));
+  const ticker = report && setInterval(() => { // poll: test-progress
+    const done = testsDone(run.stdout);
+    said.push(report.update(`${done.length} tests run, ${done.filter(Boolean).length} failing`));
+  }, every);
   return run.closed.then(async ({ status, signal }) => {
     ended = timed();
     await sweepOrphanChromes([tmp]).catch(() => {});
@@ -200,10 +200,11 @@ const minutes = (seconds) => `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
 // each its pid and command; closed, a promise of {status, signal} once nothing of the run is left. A run that couldn't
 // start exits 127, as a shell's does, and says why on its stderr.
 /** @param {string[]} argv @param {{cwd: string, env: any, watch?: import('./test-watch.mjs').Watch, running: () => string[], times?: () => Record<string, number>}} opts */
-function startRun(argv, { cwd, env, watch, running, times = () => ({}) }) {
-  const wrapped = testSuiteArgv(argv, { normal: readTestsNormalPriority(), atLaunchPriority: process.env.KICKFLIP_TEST_AT_LAUNCH_PRIORITY === '1' });
+async function startRun(argv, { cwd, env, watch, running, times = () => ({}) }) {
+  const wrapped = await testSuiteArgv(argv, { normal: readTestsNormalPriority(), atLaunchPriority: process.env.KICKFLIP_TEST_AT_LAUNCH_PRIORITY === '1' });
+  const turn = await turnEnv();
   const unread = (why) => console.error(`ending a test run: ${why}`);
-  const { child, started, ended } = startKept(wrapped, { cwd, env: { ...env, ...turnEnv() }, stdio: ['pipe', 'pipe', 'pipe'], hold: holdFile(), grace: 0, unread });
+  const { child, started, ended } = startKept(wrapped, { cwd, env: { ...env, ...turn }, stdio: ['pipe', 'pipe', 'pipe'], hold: holdFile(), grace: 0, unread });
   /** @type {{pid: number | null, stdout: string, stderr: string, both: string, left: string[] | null, closed?: Promise<{status: number, signal: string}>}} */
   const run = { pid: null, stdout: '', stderr: '', both: '', left: null };
   started.then((pid) => { run.pid = pid; });
@@ -291,7 +292,7 @@ export async function commandTests(dir, { argv, shown, watch, report }) {
   const began = Date.now();
   await report?.start(shown);
   const { NODE_TEST_CONTEXT: _, ...env } = process.env;
-  const run = startRun(argv, { cwd: dir, env: hostTmpEnv(env), watch, running: () => [shown] });
+  const run = await startRun(argv,{ cwd: dir, env: hostTmpEnv(env), watch, running: () => [shown] });
   const { status, signal } = await run.closed;
   watch?.signal?.throwIfAborted();
   const printed = run.both.split('\n').map((line) => line.trimEnd()).filter(Boolean);

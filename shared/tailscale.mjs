@@ -2,10 +2,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
-import { spawnAndWait } from './waiting-command.mjs';
 import { promisify } from 'node:util';
-import { read as readSettingsFile, updateSync as updateSettings } from './hub-settings.mjs';
-import { runCommand } from './service.mjs';
+import { read as readSettingsFile, update as updateSettings } from './hub-settings.mjs';
 
 // The Tailscale daemon kickflip talks to, and how it reaches it
 // (docs/adr/2026-11-17-0311-kickflip-records-the-tailscale-daemon-it-uses.md). A Mac can run two at once: brew's
@@ -38,8 +36,13 @@ export function tailscaleDaemons({ env = process.env, platform = process.platfor
 // → [file, argv] that runs `tailscale <args>` against daemon.
 export const tailscaleArgv = (daemon, args) => [daemon.cli, [...(daemon.socket ? ['--socket', daemon.socket] : []), ...args]];
 
-const readJson = (daemon, args) => {
-  const r = spawnAndWait(...tailscaleArgv(daemon, args), { encoding: 'utf8', timeout: 3000, stdio: ['ignore', 'pipe', 'ignore'] });
+// → a promise of {status, stdout, error: why it failed, its first line}; never rejects.
+const runCommand = (command, argv, { env = process.env, timeout = 10_000 } = {}) => new Promise((resolve) => {
+  execFile(command, argv, { env, timeout }, (error, stdout, stderr) => resolve({ status: error ? 1 : 0, stdout, error: (stderr || error?.message || '').trim().split('\n')[0] }));
+});
+
+const readJson = async (daemon, args) => {
+  const r = await runCommand(...tailscaleArgv(daemon, args), { timeout: 3000 });
   try { return JSON.parse(r.stdout); } catch { return null; }
 };
 // → daemon's `status --json`, or null when it doesn't answer.
@@ -63,9 +66,9 @@ const hubPort = (env) => Number(env.KICKFLIP_HUB_PORT || 4500);
 
 // The running daemons, each with its status. One that answers as an earlier one's node is that daemon reached by a
 // fall-through (the app quit), so it isn't running. → [{daemon, status}]
-function runningDaemons(daemons, status) {
+async function runningDaemons(daemons, status) {
   const seen = new Set();
-  return daemons.map((daemon) => ({ daemon, status: status(daemon) })).filter(({ status: s }) => {
+  return (await Promise.all(daemons.map(async (daemon) => ({ daemon, status: await status(daemon) })))).filter(({ status: s }) => {
     if (!isRunning(s)) return false;
     const fresh = !seen.has(s.Self?.ID);
     seen.add(s.Self?.ID);
@@ -76,30 +79,31 @@ function runningDaemons(daemons, status) {
 // Init's rule (owner, gh481-pick-rule): of the running daemons, the one serving / to the hub, else the app's, else the
 // first. With none running, the app's, else the first, with no node. serves(daemon) → whether it serves the hub.
 // → daemon with its node, or null.
-export function pickDaemon(daemons, { status = daemonStatus, serves }) {
-  const up = runningDaemons(daemons, status);
-  const chosen = up.find(({ daemon }) => serves(daemon)) ?? up.find(({ daemon }) => daemon.kind === 'app') ?? up[0];
+export async function pickDaemon(daemons, { status = daemonStatus, serves }) {
+  const up = await runningDaemons(daemons, status);
+  const serving = await Promise.all(up.map(({ daemon }) => serves(daemon)));
+  const chosen = up.find((_, i) => serving[i]) ??up.find(({ daemon }) => daemon.kind === 'app') ?? up[0];
   if (chosen) return { ...chosen.daemon, node: chosen.status.Self?.ID };
   return daemons.find((daemon) => daemon.kind === 'app') ?? daemons[0] ?? null;
 }
 
-const defaults = ({ env = process.env, home = os.homedir(), port = hubPort(env), status = daemonStatus, serves = (daemon) => servesHub(readJson(daemon, ['serve', 'status', '--json']), port), ...options } = {}) => ({ env, home, status, serves, ...options });
+const defaults = ({ env = process.env, home = os.homedir(), port = hubPort(env), status = daemonStatus, serves = async (daemon) => servesHub(await readJson(daemon, ['serve', 'status', '--json']), port), ...options } = {}) => ({ env, home, status, serves, ...options });
 
 // Picks by init's rule and records the pick in the hub's settings.json as `tailscale`, for doctor --fix and init while
 // the tailnet is on, and kickflip tailnet on (./tailnet.mjs). A pick
 // with no daemon running has no node and isn't recorded, so a recorded daemon stays until another runs.
 // → the pick, or null.
-export function repickDaemon(options) {
+export async function repickDaemon(options) {
   const { env, home, status, serves, ...rest } = defaults(options);
   if (env.KICKFLIP_TAILSCALE) return tailscaleDaemons({ env, ...rest })[0];
-  const daemon = pickDaemon(tailscaleDaemons({ env, ...rest }), { status, serves });
-  if (daemon?.node) updateSettings((settings) => ({ ...settings, tailscale: daemon }), home);
+  const daemon = await pickDaemon(tailscaleDaemons({ env, ...rest }), { status, serves });
+  if (daemon?.node) await updateSettings((settings) => ({ ...settings, tailscale: daemon }), home);
   return daemon;
 }
 
 // The daemon every kickflip call runs: the recorded one, down or not (owner, gh481-recorded-down), else a pick made and
 // recorded now (gh481-no-record). Read on every call, since doctor --fix can record another. → daemon, or null.
-export function tailscaleDaemon(options) {
+export async function tailscaleDaemon(options) {
   const { env, home } = defaults(options);
   const recorded = readSettingsFile(home).tailscale;
   if (!env.KICKFLIP_TAILSCALE && recorded?.cli && recorded.node) return recorded;
@@ -124,9 +128,9 @@ export function recordedFault(daemon, stdout) {
 
 // The running daemons other than chosen, for doctor's line; one answering as chosen's node is chosen reached by a
 // fall-through. → [{daemon, machine}]
-export function otherDaemons(chosen, { status = daemonStatus, ...options } = {}) {
-  const own = chosen && (chosen.node ?? status(chosen)?.Self?.ID);
-  return runningDaemons(tailscaleDaemons(options).filter((daemon) => !sameDaemon(daemon, chosen)), status)
+export async function otherDaemons(chosen, { status = daemonStatus, ...options } = {}) {
+  const own = chosen && (chosen.node ?? (await status(chosen))?.Self?.ID);
+  return (await runningDaemons(tailscaleDaemons(options).filter((daemon) => !sameDaemon(daemon, chosen)), status))
     .filter(({ status: s }) => !own || s.Self?.ID !== own)
     .map(({ daemon, status: s }) => ({ daemon, machine: machineOf(s) }));
 }
@@ -150,7 +154,7 @@ export const tailscaleInstallHint = (platform = process.platform) => platform ==
 // The Tailscale adapter: the interface shared/tailnet.mjs loads
 // (docs/adr/2026-12-05-0221-the-tailnet-sits-behind-one-removable-adapter.md). Each call runs the daemon kickflip
 // recorded, and checks first that the recorded daemon answers, so nothing reads or lands on another. Every option
-// below is for tests: tailscale, the daemon; run, how a command runs.
+// below is for tests: tailscale, the daemon or a promise of it; run, how a command runs.
 export const name = 'Tailscale';
 export const refusalWords = { account: 'Tailscale account', subject: 'Tailscale' };
 const noTailnet = (message) => Object.assign(new Error(message), { code: 'NO_TAILNET' });
@@ -159,9 +163,11 @@ const execAsync = promisify(execFile);
 
 // → https://<this host's tailnet name>. Throws the one-line reason when Tailscale isn't installed or running, or the
 // tailnet has no HTTPS certificate for this host.
-export function address({ run = runCommand, platform = process.platform, tailscale = tailscaleDaemon({ platform }) } = {}) {
+/** @param {Record<string, any>} [options] */
+export async function address({ run = runCommand, platform = process.platform, tailscale: daemon = tailscaleDaemon({ platform }) } = {}) {
+  const tailscale = await daemon;
   if (!tailscale) throw missing(platform);
-  const r = run(...tailscaleArgv(tailscale, ['status', '--json']));
+  const r = await run(...tailscaleArgv(tailscale, ['status', '--json']));
   let status = null;
   try { status = r.status === 0 ? JSON.parse(r.stdout) : null; } catch {}
   const fault = recordedFault(tailscale, r.stdout);
@@ -175,36 +181,40 @@ export function address({ run = runCommand, platform = process.platform, tailsca
 // Maps tailscale / to the hub on port, and unmaps each old per-site mount the manifest still names. pick: init's pick
 // made again and recorded (repickDaemon), for kickflip tailnet on and init; else the recorded daemon. Throws the
 // recorded-daemon fault, or serve's error.
-export async function serveHub({ port = hubPort(process.env), home = os.homedir(), run = runCommand, env = process.env, platform = process.platform, pick = false, tailscale = (pick ? repickDaemon : tailscaleDaemon)({ env, platform, home, port }) } = {}) {
+/** @param {Record<string, any>} [options] */
+export async function serveHub({ port = hubPort(process.env), home = os.homedir(), run = runCommand, env = process.env, platform = process.platform, pick = false, tailscale: daemon = (pick ? repickDaemon : tailscaleDaemon)({ env, platform, home, port }) } = {}) {
+  const tailscale = await daemon;
   if (!tailscale) throw missing(platform);
-  const fault = tailscale.node && recordedFault(tailscale, run(...tailscaleArgv(tailscale, ['status', '--json']), { env }).stdout);
+  const fault = tailscale.node && recordedFault(tailscale, (await run(...tailscaleArgv(tailscale, ['status', '--json']), { env })).stdout);
   if (fault) throw new Error(fault);
-  const mapped = run(...tailscaleArgv(tailscale, ['serve', '--bg', String(port)]), { env });
+  const mapped = await run(...tailscaleArgv(tailscale, ['serve', '--bg', String(port)]), { env });
   if (mapped.status !== 0) throw new Error(mapped.error || 'tailscale serve failed');
   let config;
-  try { config = JSON.parse(run(...tailscaleArgv(tailscale, ['serve', 'status', '--json']), { env }).stdout); } catch { return; }
+  try { config = JSON.parse((await run(...tailscaleArgv(tailscale, ['serve', 'status', '--json']), { env })).stdout); } catch { return; }
   let sites = {};
   try { sites = JSON.parse(fs.readFileSync(path.join(home, '.claude', 'kickflip', 'manifest.json'), 'utf8')).sites || {}; } catch (e) { if (e.code !== 'ENOENT') throw e; }
   for (const route of tailscaleRoot(config).paths) {
-    if (route !== '/' && Object.hasOwn(sites, route.replace(/^\//, '').replace(/\/$/, ''))) run(...tailscaleArgv(tailscale, ['serve', '--https=443', '--set-path=' + route, 'off']), { env });
+    if (route !== '/' && Object.hasOwn(sites, route.replace(/^\//, '').replace(/\/$/, ''))) await run(...tailscaleArgv(tailscale, ['serve', '--https=443', '--set-path=' + route, 'off']), { env });
   }
 }
 
 // Unmaps tailscale / and every served port ports(port) names. → the words saying what it did, '' with no daemon.
-export async function unserveHub({ ports = () => false, run = runCommand, env = process.env, platform = process.platform, home = os.homedir(), port = hubPort(env), tailscale = tailscaleDaemon({ env, platform, home, port }) } = {}) {
+export async function unserveHub({ ports = () => false, run = runCommand, env = process.env, platform = process.platform, home = os.homedir(), port = hubPort(env), tailscale: daemon = tailscaleDaemon({ env, platform, home, port }) } = {}) {
+  const tailscale = await daemon;
   if (!tailscale) return '';
-  const fault = tailscale.node && recordedFault(tailscale, run(...tailscaleArgv(tailscale, ['status', '--json']), { env }).stdout);
+  const fault = tailscale.node && recordedFault(tailscale, (await run(...tailscaleArgv(tailscale, ['status', '--json']), { env })).stdout);
   if (fault) return `tailscale / left mapped: ${fault}`;
-  run(...tailscaleArgv(tailscale, ['serve', '--https=443', '--set-path=/', 'off']), { env });
+  await run(...tailscaleArgv(tailscale, ['serve', '--https=443', '--set-path=/', 'off']), { env });
   let config = null;
-  try { config = JSON.parse(run(...tailscaleArgv(tailscale, ['serve', 'status', '--json']), { env }).stdout); } catch {}
+  try { config = JSON.parse((await run(...tailscaleArgv(tailscale, ['serve', 'status', '--json']), { env })).stdout); } catch {}
   const unmapped = Object.keys(config?.TCP || {}).filter(ports);
-  for (const port of unmapped) run(...tailscaleArgv(tailscale, ['serve', `--https=${port}`, 'off']), { env });
+  for (const port of unmapped) await run(...tailscaleArgv(tailscale, ['serve', `--https=${port}`, 'off']), { env });
   return `tailscale /${unmapped.length ? ` and try port${unmapped.length > 1 ? 's' : ''} ${unmapped.join(', ')}` : ''} unmapped`;
 }
 
 // Runs `tailscale <args>` on the recorded daemon, once it answers as itself. → {stdout}; throws.
-async function served(args, { exec = execAsync, tailscale = tailscaleDaemon() } = {}) {
+async function served(args, { exec = execAsync, tailscale: daemon = tailscaleDaemon() } = {}) {
+  const tailscale = await daemon;
   if (!tailscale) throw missing(process.platform);
   const options = { encoding: 'utf8', timeout: 10_000 };
   if (tailscale.node) {
@@ -228,7 +238,8 @@ export async function servedPorts(options) {
 
 // `tailscale status --json` from the recorded daemon, or null when it isn't installed, doesn't answer, or another
 // daemon answers for it.
-async function readStatus({ exec = execAsync, tailscale = tailscaleDaemon() } = {}) {
+async function readStatus({ exec = execAsync, tailscale: daemon = tailscaleDaemon() } = {}) {
+  const tailscale = await daemon;
   if (!tailscale) return null;
   try {
     const status = JSON.parse((await exec(...tailscaleArgv(tailscale, ['status', '--json']), { timeout: 5000 })).stdout);
@@ -259,7 +270,9 @@ export const visitor = (req) => req.headers['tailscale-user-login'] || '';
 // What doctor and the Tailnet readiness row check: installed, signed in, the operator on Linux, and / serving the hub.
 // thorough: doctor's full check, which also names the other running daemons. elsewhere: the machine of another daemon
 // that answered for the recorded one, which then isn't running. → {prereqs: doctor's rows, root: the / row, ...state}
-export async function check({ thorough = false, run = runCommand, env = process.env, home = os.homedir(), platform = process.platform, uid = process.getuid(), username = os.userInfo().username, port = hubPort(env), tailscale = tailscaleDaemon({ env, home, platform, port }), others = thorough ? otherDaemons(tailscale, { env, platform }) : [] } = {}) {
+export async function check({ thorough = false, run = runCommand, env = process.env, home = os.homedir(), platform = process.platform, uid = process.getuid(), username = os.userInfo().username, port = hubPort(env), tailscale: daemon = tailscaleDaemon({ env, home, platform, port }), others: known } = {}) {
+  const tailscale = await daemon;
+  const others = known ?? (thorough ? await otherDaemons(tailscale, { env, platform }) : []);
   const execute = async (args) => {
     try { return await run(...tailscaleArgv(tailscale, args)); } catch (e) { return { status: 1, error: e.message }; }
   };

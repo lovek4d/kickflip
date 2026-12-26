@@ -23,18 +23,21 @@ beforeEach(() => {
 });
 afterEach(() => { process.env.HOME = savedHome; });
 
-// A run of w/A1's tests on the orch board. after(ms) moves the clock and waits for the step that falls due; end(answer)
+// A run of w/A1's tests on the orch board, once they have started, so its limit is set on the clock. after(ms) moves the clock and waits for the step that falls due; end(answer)
 // ends its tests, and stopped says they were stopped. active is when the orchestrator last did anything.
 /** @param {{route?: string, key?: string | null, name?: string, suite?: 'land' | 'nightly', active?: () => number | null, files?: Record<string, number>}} [of] */
-function run({ route = 'orch', key = 'w/A1', name = 'A1', suite, active = () => null, files = {} } = {}) {
+async function run({ route = 'orch', key = 'w/A1', name = 'A1', suite, active = () => null, files = {} } = {}) {
   const clock = manualClock();
-  let end, stopped = false;
+  let end, start, stopped = false;
   const tests = new Promise((resolve) => { end = resolve; });
+  const started = new Promise((resolve) => { start = resolve; });
   const began = withinLimit(home, { site: site(route), key, name, suite, clock, lastActive: active }, (watch) => {
     watch.covers(['a.test.mjs'], 1);
     watch.attach({ stop: () => { stopped = true; end({ ok: false, hung: watch.stopped() }); }, output: () => 'one\n\nok 2 - two\n', running: () => ['a.test.mjs'], times: () => files });
+    start();
     return tests;
   }, (answer) => answer.ok);
+  await started;
   return {
     began, end: (ok = true) => { end({ ok }); return began; },
     after(ms) { const next = clock.timerSet(); clock.advance(ms); return next; },
@@ -48,7 +51,7 @@ const answer = (...args) => board('--site', 'orch', 'test', 'answer', ...args);
 const land = () => limitOf('o/r', 'land').minutes;
 
 test('a run within its limit asks nobody, and its length is kept', async () => {
-  const r = run({ files: { 'a.test.mjs': 61 } });
+  const r = await run({ files: { 'a.test.mjs': 61 } });
   r.advance(5 * MINUTE - 1000);
   await r.end();
   assert.deepEqual(pastRunsOf(site('orch')), []);
@@ -56,7 +59,7 @@ test('a run within its limit asks nobody, and its length is kept', async () => {
 });
 
 test('past its limit a run goes on, its thread says so and the orchestrator is asked; its end closes the line', async () => {
-  const r = run();
+  const r = await run();
   await r.after(5 * MINUTE);
   assert.equal(r.stopped, false);
   assert.deepEqual(await hubLines(), [['tests-past-limit', 'Tests past their 5 minute limit, still running: orchestrator asked']]);
@@ -68,7 +71,7 @@ test('past its limit a run goes on, its thread says so and the orchestrator is a
 });
 
 test('normal lets the run go on, and its length plus 25% is the limit once it ends', async () => {
-  const r = run();
+  const r = await run();
   await r.after(5 * MINUTE);
   const said = await answer('w/A1', 'normal', '--text', 'more tests');
   assert.equal(said.code, 0, said.err);
@@ -81,7 +84,7 @@ test('normal lets the run go on, and its length plus 25% is the limit once it en
 });
 
 test('leave lets this run go on past any time, and keeps the limit', async () => {
-  const r = run();
+  const r = await run();
   await r.after(5 * MINUTE);
   await answer('w/A1', 'leave', '--text', 'a busy host');
   await r.after(ANSWER_MS * 3);
@@ -92,7 +95,7 @@ test('leave lets this run go on past any time, and keeps the limit', async () =>
 });
 
 test('stop ends the run within a look, naming why', async () => {
-  const r = run();
+  const r = await run();
   await r.after(5 * MINUTE);
   await answer('w/A1', 'stop', '--text', 'a.test.mjs waits on a timer');
   r.advance(LOOK_MS);
@@ -126,7 +129,7 @@ test("a stop's fix is in the refusal its builder gets, and not on the thread's l
 });
 
 test("the owner's Stop ends the run, and says who", async () => {
-  const r = run();
+  const r = await run();
   await r.after(5 * MINUTE);
   await stopTests(site('orch'), 'w/A1');
   r.advance(LOOK_MS);
@@ -135,8 +138,17 @@ test("the owner's Stop ends the run, and says who", async () => {
   await assert.rejects(stopTests(site('orch'), 'w/A1'), { message: 'w/A1 has no tests past their time limit' });
 });
 
+test("a signal that aborts while the run's repo is looked up stops it before its tests start", async () => {
+  const words = new AbortController();
+  let started = false;
+  const ran = withinLimit(home, { site: site('orch'), key: 'w/A1', name: 'A1', clock: manualClock(), lastActive: () => null }, async () => { started = true; }, () => true, words.signal);
+  words.abort(new Error('new words'));
+  await assert.rejects(ran, { message: 'new words' });
+  assert.equal(started, false);
+});
+
 test('with no answer, and the orchestrator quiet from the start, the run is stopped 15 minutes after it asked', async () => {
-  const r = run();
+  const r = await run();
   await r.after(5 * MINUTE);
   await r.after(ANSWER_MS - LOOK_MS);
   assert.equal(r.stopped, false);
@@ -146,7 +158,7 @@ test('with no answer, and the orchestrator quiet from the start, the run is stop
 });
 
 test('an orchestrator idle since long before the wait still gets its 15 minutes', async () => {
-  const r = run({ active: () => 1 });
+  const r = await run({ active: () => 1 });
   await r.after(5 * MINUTE);
   await r.after(ANSWER_MS - LOOK_MS);
   assert.equal(r.stopped, false);
@@ -156,7 +168,7 @@ test('an orchestrator idle since long before the wait still gets its 15 minutes'
 
 test('an active orchestrator holds the stop off until it has been quiet 15 minutes', async () => {
   let active = 0;
-  const r = run({ active: () => active });
+  const r = await run({ active: () => active });
   await r.after(5 * MINUTE);
   active = 19 * MINUTE;
   await r.after(15 * MINUTE);
@@ -167,7 +179,7 @@ test('an active orchestrator holds the stop off until it has been quiet 15 minut
 });
 
 test('a run that ends as its answer comes is settled by that answer', async () => {
-  const r = run();
+  const r = await run();
   await r.after(5 * MINUTE);
   await Promise.all([answer('w/A1', 'normal', '--text', 'just over'), r.end()]);
   assert.equal(land(), 7, '300 seconds plus 25%, whichever came first');
@@ -175,7 +187,7 @@ test('a run that ends as its answer comes is settled by that answer', async () =
 });
 
 test('two boards on one repo share its limit, and each run waits on its own board', async () => {
-  const one = run(), two = run({ route: 'audit', key: 'audit/A1' });
+  const one = await run(), two = await run({route: 'audit', key: 'audit/A1' });
   await one.after(5 * MINUTE);
   await two.after(5 * MINUTE);
   assert.deepEqual([pastLimitWaits(site('orch'), []), pastLimitWaits(site('audit'), [])].map((w) => w.map((x) => x.key)), [['w/A1'], ['audit/A1']]);
@@ -184,14 +196,14 @@ test('two boards on one repo share its limit, and each run waits on its own boar
   await one.end();
   await two.end(false);
   assert.equal(land(), 13);
-  const next = run({ route: 'audit', key: 'audit/A1' });
+  const next = await run({ route: 'audit', key: 'audit/A1' });
   next.advance(12 * MINUTE);
   await next.end();
   assert.deepEqual(pastRunsOf(site('audit')), []);
 });
 
 test("the nightly has its own limit, and its wait no thread line; its answer goes by the run's id", async () => {
-  const r = run({ key: null, name: 'Nightly full suite', suite: 'nightly' });
+  const r = await run({ key: null, name: 'Nightly full suite', suite: 'nightly' });
   await r.after(5 * MINUTE);
   const [wait] = pastLimitWaits(site('orch'), []);
   await answer(wait.key, 'normal', '--text', 'a full suite');

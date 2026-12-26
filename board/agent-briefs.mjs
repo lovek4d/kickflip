@@ -9,7 +9,6 @@ import { guideWords } from './pr-guide.mjs';
 import { standardWords } from './commit-message.mjs';
 import { READER } from './agent-kinds.mjs';
 import { commandsFor } from './brief-commands.mjs';
-import { glossaryOf } from './main-tree.mjs';
 import { DESIGN_RULES } from './design-rules.mjs';
 
 // docs/adr/2026-11-16-0830-a-builder-hands-back-with-a-summary-message.md
@@ -45,8 +44,9 @@ const askBoardLine = (c, key) => `When this repo doesn't explain why something i
 // docs/adr/2026-11-18-2330-agents-read-the-cards-thread-and-notes-stop-copying-it.md: the thread is the owner's record,
 // read with item thread; the notes hold the orchestrator's and planners' decisions and never quote it.
 export const threadCommand = (c, key) => c.call('item thread', { key });
-// The glossary a brief tells its agent to read: the one at base's root, CONTEXT.md in a repo with none.
-const glossaryName = (repo, base) => glossaryOf(repo, base) ?? 'CONTEXT.md';
+// The glossary a brief tells its agent to read: the card's, its repo's own (main-tree.mjs glossaryOf), or CONTEXT.md in a
+// repo with none.
+const glossaryName = (glossary) => glossary ?? 'CONTEXT.md';
 const threadLine = (c, key) => `The task's thread is the owner's record: ${threadCommand(c, key)} prints it in order, the owner's messages (who: love), their Start and Reply words, their answers, and the board's and agents' lines. Read it first, and live; the notes never quote it.`;
 
 // [Only the board's land pass starts a land](../docs/adr/2026-12-21-2345-only-the-boards-land-pass-starts-a-land.md):
@@ -237,12 +237,11 @@ function requestLine({ text, files = [], question, note, choice }) {
 // prototype is the card's kept prototype answer (briefFacts), which the grill then never asks
 // (docs/adr/2026-11-11-1700-a-cards-gates-are-facts-it-keeps.md). A grill ends with no Start ask and never on a
 // question offering one; a kept yes moves the card to prototyping (docs/adr/2026-11-18-0100-implement-is-only-the-cards-tap.md).
-export function plannerBrief({ route, tools, key, ref, title, notes, thread, kind, agent = 'main', repo, base, brief, rules = [], links = [], text, files = [], asks = [], prototype = null }) {
+export function plannerBrief({ route, tools, key, ref, title, notes, thread, kind, agent = 'main', repo, glossary = null, brief, rules = [], links = [], text, files = [], asks = [], prototype = null }) {
   const c = commandsFor({ route, role: 'planner', tools });
   const add = c.named('question add');
   const addCall = c.call('question add', { file: '<json>' });
   const { own, named, past } = runOf(agent);
-  const glossary = glossaryName(repo, base);
   const grill = kind === 'grill';
   return [
     `You are the headless ${grill ? 'grill' : 'prototype'} planner for task ${ref} (${key}, "${title}") on the kickflip board /${route}. The board launched you; nobody watches this session, so never wait on a person: the owner answers on the board, and a later planner or builder picks up from their answers. Read and run in ${repo}; write no output code ${grill ? 'there' : `in ${repo} itself`}, never restart the hub or a board server, and never push.`,
@@ -251,7 +250,7 @@ export function plannerBrief({ route, tools, key, ref, title, notes, thread, kin
     ...orchestratorsBrief(brief, grill ? 'questions' : 'design'),
     `1. Run ${c.call('builder start', { key, kind, agent: named })}. If it refuses, stop.`,
     notesStep(c, key, named),
-    `2. Gather the context yourself: ${notes ? `the task's notes, ${notes}, all sections, where later sections override earlier ones; ` : 'the task has no notes file yet; '}its thread, ${threadCommand(c, key)} (the owner's record, which the notes never quote), the repo's docs/adr and ${glossary}, and the tasks its notes and thread link. ${askBoardLine(c, key)}`,
+    `2. Gather the context yourself: ${notes ? `the task's notes, ${notes}, all sections, where later sections override earlier ones; ` : 'the task has no notes file yet; '}its thread, ${threadCommand(c, key)} (the owner's record, which the notes never quote), the repo's docs/adr and ${glossaryName(glossary)}, and the tasks its notes and thread link. ${askBoardLine(c, key)}`,
     progressStep(c, key, named),
     grill
       ? `4. Find every decision the task leaves open: read the code it touches and answer what the code answers yourself. Post each decision left as a question for the owner with ${addCall} on topic item:${key}, one per decision, your recommendation first. ${standalone(c)} ${refsLine(c, 'question add')} Each question reaches the owner as you add it, so add one once it is final; the orchestrator settles any the board already answers.`
@@ -287,7 +286,7 @@ export function plannerBrief({ route, tools, key, ref, title, notes, thread, kin
 // changes nothing, and ends in one report: markdown, which report post keeps with its run, or with brief.report page an
 // HTML page visual add places. card as plannerBrief's, with worktree the card's while it is on disk, whose diff against
 // base it reads, else null, and visuals the links of the task's visuals.
-export function readerBrief({ route, tools, key, ref, title, notes, agent = 'main', repo, base, worktree, brief, visuals = [], rules = [], links = [], text, files = [] }) {
+export function readerBrief({ route, tools, key, ref, title, notes, agent = 'main', repo, base, glossary = null, worktree, brief, visuals = [], rules = [], links = [], text, files = [] }) {
   const c = commandsFor({ route, role: 'reading', tools });
   const { named } = runOf(agent);
   const page = brief?.report === 'page';
@@ -297,7 +296,7 @@ export function readerBrief({ route, tools, key, ref, title, notes, agent = 'mai
     ...orchestratorsBrief(brief, 'report'),
     `1. Run ${c.call('builder start', { key, kind: READER, agent: named })}. If it refuses, stop.`,
     notesStep(c, key, named),
-    `2. Gather the context the job needs: ${notes ? `the task's notes, ${notes}, all sections, where later sections override earlier ones; ` : 'the task has no notes file yet; '}its thread, ${threadCommand(c, key)}, the repo's docs/adr and ${glossaryName(repo, base)}, and the tasks its notes and thread link.${worktree ? ` The task's worktree is ${worktree}: \`git -C ${worktree} diff ${base}\` is its diff, the branch's commits and any uncommitted work against ${base}.` : ''} ${askBoardLine(c, key)}`,
+    `2. Gather the context the job needs: ${notes ? `the task's notes, ${notes}, all sections, where later sections override earlier ones; ` : 'the task has no notes file yet; '}its thread, ${threadCommand(c, key)}, the repo's docs/adr and ${glossaryName(glossary)}, and the tasks its notes and thread link.${worktree ? ` The task's worktree is ${worktree}: \`git -C ${worktree} diff ${base}\` is its diff, the branch's commits and any uncommitted work against ${base}.` : ''} ${askBoardLine(c, key)}`,
     // A reader ask's words are its brief already.
     ...(text && text !== brief?.text ? [`   The owner wrote, asking for it: "${text}"`] : []),
     ...(files.length ? [`   The owner attached: ${files.map((f) => f.path).join(', ')}.`] : []),

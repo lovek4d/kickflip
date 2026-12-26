@@ -36,9 +36,9 @@ export const BOARD_COMMANDS = {
     read: true,
     needsSite: true,
     run: async (site) => {
-      const { briefLines, memoryFile } = await import('./brief.mjs');
+      const { briefLines, mainCheckout, memoryFile } = await import('./brief.mjs');
       const repo = boardAt(site)?.owner?.repo;
-      const memory = repo ? memoryFile(repo) : null;
+      const memory = repo ? memoryFile(await mainCheckout(repo)) : null;
       return { lines: briefLines({
         route: path.basename(site), cards: [...(await (await import('./snapshot.mjs')).builtCards(site)).values()],
         memory: memory ? { file: memory, exists: fs.existsSync(memory) } : { file: 'none, since the board session has no folder recorded', exists: true }, now: new Date(),

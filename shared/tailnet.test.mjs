@@ -48,11 +48,11 @@ test('off, the hub’s and a site’s address are on this host and no tailscale 
   assert.equal(localUrl(undefined, PORT), `http://127.0.0.1:${PORT}/`);
   assert.equal(localUrl('shop', PORT), `http://127.0.0.1:${PORT}/shop/`);
   const { run, calls } = tailscale({ 'status --json': RUNNING });
-  assert.equal(hubUrl('shop', { home, port: PORT, run, tailscale: CLI }), `http://127.0.0.1:${PORT}/shop/`);
+  assert.equal(await hubUrl('shop', { home, port: PORT, run, tailscale: CLI }), `http://127.0.0.1:${PORT}/shop/`);
   assert.deepEqual(calls, []);
   await setTailnet(true, home);
-  assert.equal(hubUrl('shop', { home, port: PORT, run, tailscale: CLI }), 'https://mac.tail.ts.net/shop/');
-  assert.equal(hubUrl(undefined, { home, port: PORT, run, tailscale: CLI }), 'https://mac.tail.ts.net/');
+  assert.equal(await hubUrl('shop', { home, port: PORT, run, tailscale: CLI }), 'https://mac.tail.ts.net/shop/');
+  assert.equal(await hubUrl(undefined, { home, port: PORT, run, tailscale: CLI }), 'https://mac.tail.ts.net/');
 });
 
 test('mapping / serves the hub on the recorded daemon and removes old site mounts, and refuses when another daemon answers', async () => {
@@ -103,9 +103,9 @@ test('tailnet off records off when another daemon answers, leaving / mapped with
 
 test('tailnet status says off with the local address and the command, and on with the tailnet address or why it has none', async () => {
   const { run, calls } = tailscale({ 'status --json': RUNNING });
-  assert.equal(tailnetStatus({ home, port: PORT, run, tailscale: CLI }), `off: the hub serves this host only, at http://127.0.0.1:${PORT}/; kickflip tailnet on adds it to your tailnet`);
+  assert.equal(await tailnetStatus({ home, port: PORT, run, tailscale: CLI }), `off: the hub serves this host only, at http://127.0.0.1:${PORT}/; kickflip tailnet on adds it to your tailnet`);
   assert.deepEqual(calls, []);
   await setTailnet(true, home);
-  assert.equal(tailnetStatus({ home, port: PORT, run, tailscale: CLI }), 'on: the hub is at https://mac.tail.ts.net/');
-  assert.throws(() => tailnetStatus({ home, port: PORT, run: tailscale({ 'status --json': '{"BackendState":"Stopped"}' }).run, tailscale: CLI }), /^Error: on, but Tailscale isn't running on this host; start it, or run tailscale up$/);
+  assert.equal(await tailnetStatus({ home, port: PORT, run, tailscale: CLI }), 'on: the hub is at https://mac.tail.ts.net/');
+  await assert.rejects(tailnetStatus({ home, port: PORT, run: tailscale({ 'status --json': '{"BackendState":"Stopped"}' }).run, tailscale: CLI }),/^Error: on, but Tailscale isn't running on this host; start it, or run tailscale up$/);
 });

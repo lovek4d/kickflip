@@ -12,12 +12,15 @@
   "board/build-check.mjs": 1,
   "board/ceilings.mjs": 3,
   "board/finish.mjs": 23,
+  "board/git.mjs": 1,
   "board/hand-back-calls.mjs": 3,
   "board/land.mjs": 46,
+  "board/release.mjs": 2,
   "board/test-cut-off.mjs": 1,
   "board/test-gate.mjs": 4,
   "board/typecheck-apps.mjs": 2,
   "scripts/build.mjs": 1,
   "scripts/release.mjs": 3,
-  "shared/gh.mjs": 1
+  "shared/gh.mjs": 1,
+  "shared/service.mjs": 2
 }

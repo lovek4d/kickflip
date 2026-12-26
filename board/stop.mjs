@@ -272,7 +272,7 @@ export async function stopLand(site, key, { by, ...runner } = {}) {
   const ref = await cardName(site, key);
   const land = runningLand(ref);
   if (!land || !await startedAs(land, runner)) return by === BY_OWNER ? stopLandUnderWay(site, key, ref, runner, by) : fail(`${ref} has no land running`);
-  if (landLock()?.pid === land.pid) fail(`${ref} is fast-forwarding main now; it can't be stopped partway`);
+  if ((await landLock())?.pid === land.pid) fail(`${ref} is fast-forwarding main now; it can't be stopped partway`);
   const group = await pgidOf(land.pid, runner);
   const agent = (await launchedBuilds(site, key, runner) ?? fail(NO_PS)).find((a) => a.pid === group);
   const { unread, runner: sure } = unrefused(runner);
@@ -295,14 +295,14 @@ export async function stopLand(site, key, { by, ...runner } = {}) {
 export async function bump(site, key) {
   const ref = await cardName(site, key);
   await bumpCard(site, key);
-  const moved = moveQueuedLand(site, key, true);
+  const moved = await moveQueuedLand(site, key, true);
   if (moved) await appendStatus(site, key, 'land-moved-first', { words: orchestratorDid('land', 'moved first') });
   return { lines: [`${ref} bumped${moved ? ': its land moved first' : ''}`] };
 }
 
 // The host's land queue, one line each: the land running, then the waiting ones in their order.
-export function queueLines() {
-  const queue = landQueue();
+export async function queueLines() {
+  const queue = await landQueue();
   if (!queue.length) return { lines: ['no land queued'] };
   const waiting = queue.filter((q) => !q.running);
   return { lines: [...queue.filter((q) => q.running).map((q) => `${q.card} landing now`), ...waiting.map((q, i) => `${i + 1}. ${q.card}${q.first ? ' (bumped)' : ''}`)] };

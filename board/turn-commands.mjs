@@ -26,7 +26,7 @@ export const TURN_COMMANDS = {
         if (f.quiet || f.now || f.dir) throw new UsageError('turn needs its command: turn -- <command>');
         const days = Number(f.days ?? 1);
         if (!Number.isInteger(days) || days < 1 || days > 30) throw new UsageError(`turn --days takes a whole number from 1 to 30, not "${f.days}"`);
-        return { lines: f.report ? reportLines(days) : lineLines() };
+        return { lines: await (f.report ? reportLines(days) : lineLines()) };
       }
       if (f.report) throw new UsageError('turn --report takes no command');
       if (f.quiet && f.now) throw new UsageError('a benchmark runs alone, so --quiet and --now go apart');

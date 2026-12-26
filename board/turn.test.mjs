@@ -76,13 +76,13 @@ test('a command from any folder, with no task or board, has its own output and e
   const ran = await turn(t, ['--', process.execPath, '-e', 'console.log("out", ...process.argv.slice(1)); console.error("err"); process.exit(3)', '--', '--quiet', 'move']).done;
   assert.deepEqual([ran.code, ran.out], [3, 'out --quiet move\n'], 'its flags are its own');
   assert.match(ran.err, /^err$/m);
-  assert.deepEqual(runningNow(), []);
+  assert.deepEqual(await runningNow(), []);
   const piped = await turn(t, ['--', 'echo one two | tr a-z A-Z']).done;
   assert.deepEqual([piped.code, piped.out], [0, 'ONE TWO\n'], 'one word alone is a shell line');
   const missing = await turn(t, ['--', '/no/such/command', 'x']).done;
   assert.equal(missing.code, 1);
   assert.match(missing.err, /couldn't start/);
-  assert.deepEqual(runningNow(), []);
+  assert.deepEqual(await runningNow(), []);
 });
 
 test('a command waits its turn, saying where, and a command it starts waits for nothing', async (t) => {
@@ -134,7 +134,7 @@ test("a builder's command writes its waits on its task's live line, and new word
   assert.equal(stopped.code, 75);
   assert.doesNotMatch(stopped.err, /ran alone/);
   await ended(pids);
-  assert.deepEqual(runningNow(), []);
+  assert.deepEqual(await runningNow(), []);
 });
 
 test("a stop ends a child of the holder's child, says who and why on its task, and the next in line starts", async (t) => {
@@ -144,7 +144,7 @@ test("a stop ends a child of the holder's child, says who and why on its task, a
   const run = turn(t, ['--', `(sleep 600 & ${shWrites(path.join(home, 'stopped'), '$$ $!')}; wait); echo after`], { cwd: worktree(), env: stampEnv('builder', BUILDER.run), on: ['--site', 'orch'] });
   const pids = await pidsIn('stopped');
   // The command runs a moment before its turn records what leads it, which a stop needs.
-  await until(() => runningNow()[0]?.leader, "the command's leader was never recorded");
+  await until(async () => (await runningNow())[0]?.leader, "the command's leader was never recorded");
   const next = await queued('T-9', async () => 'ran');
   const { lines } = await orchestrator(() => stopHolder('it hangs'));
   assert.match(lines[0], /'s command stopped by orchestrator: it hangs$/);
@@ -186,7 +186,7 @@ test('a turn killed as its command starts, or later, by any signal, ends the com
     await run.done;
     await ended(pids);
   }
-  assert.deepEqual(runningNow(), [], 'the turn is free');
+  assert.deepEqual(await runningNow(), [], 'the turn is free');
 });
 
 test("Ctrl-C reaches the command as itself, and the turn waits for its answer", async (t) => {
@@ -209,10 +209,10 @@ test('a killed turn holds the line until its keeper has stopped the command, and
   process.kill(keeper, 'SIGSTOP');
   run.child.kill('SIGKILL');
   await ended([run.child.pid]);
-  assert.deepEqual([runningNow().length, pidAlive(pids[0])], [1, true]);
+  assert.deepEqual([(await runningNow()).length, pidAlive(pids[0])], [1, true]);
   process.kill(keeper, 'SIGCONT');
   await ended(pids);
-  assert.deepEqual(runningNow(), []);
+  assert.deepEqual(await runningNow(), []);
 
   const both = turn(t, ['--', `${holds('unkept')}; wait`]);
   const left = await pidsIn('unkept');
@@ -222,7 +222,7 @@ test('a killed turn holds the line until its keeper has stopped the command, and
   process.kill(left[2], 'SIGKILL');
   both.child.kill('SIGKILL');
   await ended([both.child.pid, left[2]]);
-  assert.deepEqual([runningNow(), pidAlive(left[0])], [[], true]);
+  assert.deepEqual([await runningNow(), pidAlive(left[0])], [[], true]);
 });
 
 test("an older kickflip's entry, which names no hold, goes by its process's pid and its keeper's", async (t) => {
@@ -235,9 +235,9 @@ test("an older kickflip's entry, which names no hold, goes by its process's pid 
   const ticket = ticketName(1).replace(/\d+$/, String(gone.pid));
   const entry = { id: 'dead', card: 'T-1', kind: 'command', queued: 1, started: 1 };
   writeTicket(running, ticket, { ...entry, keeper: process.pid });
-  assert.deepEqual(runningNow().map((e) => e.id), ['dead']);
+  assert.deepEqual((await runningNow()).map((e) => e.id), ['dead']);
   writeTicket(running, ticket, { ...entry, keeper: gone.pid });
-  assert.deepEqual(runningNow(), []);
+  assert.deepEqual(await runningNow(), []);
 });
 
 test("a stop names a land's, a check's and a build's own stop and ends nothing, and leaves a reused pid alone", async (t) => {
@@ -246,7 +246,7 @@ test("a stop names a land's, a check's and a build's own stop and ends nothing, 
   for (const [kind, own] of Object.entries({ land: /land stop w\/A1/, check: /agent stop w\/A1/, build: /Kill on its task/ })) {
     const run = await hold('T-1', { kind, site: site('orch'), key: KEY });
     await assert.rejects(orchestrator(() => stopHolder('why')), own);
-    assert.equal(runningNow().length, 1);
+    assert.equal((await runningNow()).length, 1);
     await run.release();
   }
   const over = gate();
@@ -256,7 +256,7 @@ test("a stop names a land's, a check's and a build's own stop and ends nothing, 
   // The process that has the pid now started a day after the command did.
   const later = new Date(Date.now() + 86_400_000).toUTCString().replace(',', '').replace(/^(\w+) (\d+) (\w+) (\d+) ([\d:]+) GMT$/, '$1 $3 $2 $5 $4');
   await assert.rejects(orchestrator(() => stopHolder('why', { ps: () => `${process.pid} ${later}\n` })), /ended already/);
-  assert.equal(runningNow()[0].stopped, undefined);
+  assert.equal((await runningNow())[0].stopped, undefined);
   over.resolve();
   await run;
 });
@@ -270,13 +270,14 @@ test("an orchestrator moves any board's entry or starts it now, a builder is ref
   for (const [card, ask] of /** @type {[string, any][]} */ ([['T-1', {}], ['T-2', { site: site('orch'), key: KEY }], ['T-3', {}]])) {
     runs.push((await queued(card, async () => { order.push(card); }, { kind: 'command', ...ask })).done);
   }
-  const id = (card) => waitingNow().find((e) => e.card === card).id;
+  const ids = Object.fromEntries((await waitingNow()).map((e) => [e.card, e.id]));
+  const id = (card) => ids[card];
   for (const act of [() => moveEntry(id('T-3'), { first: true }), () => startEntry(id('T-3')), () => stopHolder('why')]) await assert.rejects(asActor(BUILDER, act), /is an orchestrator's/);
   await orchestrator(() => moveEntry(id('T-2'), { first: true }));
   assert.equal(threadOf().findLast((m) => m.line === 'land-moved-first').text, "T-2's command moved first in line by orchestrator");
   await orchestrator(() => moveEntry(id('T-3'), { before: id('T-1') }));
-  assert.deepEqual(waitingNow().map((e) => e.card), ['T-2', 'T-3', 'T-1']);
-  const listed = lineLines();
+  assert.deepEqual((await waitingNow()).map((e) => e.card), ['T-2', 'T-3', 'T-1']);
+  const listed = await lineLines();
   assert.match(listed[0], /^running: T-0's tests \(\w{4}\), since /);
   assert.match(listed[1], /^1\. Orch T-2's command \(\w{4}\), waiting \d+s, placed by hand$/);
   const gone = id('T-1');
@@ -301,7 +302,7 @@ test('the report counts each kind, its waits, what ran beside the line, and how 
   ran('command', 15, 21, 30);
   // One that left the line before its turn waited too, but not once anything held it.
   ran('build', 32, null, 35);
-  assert.deepEqual(reportLines(1, now), [
+  assert.deepEqual(await reportLines(1, now), [
     'command: 2 ran · waited 4m 30s median, 6m 0s longest · 1 beside the line',
     'land: 2 ran · waited 3m 30s median, 7m 0s longest · 0 beside the line',
     'the host sat 6m 0s with work waiting and nothing holding the turn',

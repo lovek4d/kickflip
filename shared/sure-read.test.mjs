@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { failedRead, notingReads, plainRead, sureRead } from './sure-read.mjs';
 import { eventLog, unreadable } from './test-helpers.mjs';
-import { withFileLock, withFileLockSync } from '../hub/locks.mjs';
+import { withFileLock } from '../hub/locks.mjs';
 import { eachBoard, readState } from '../hub/boards.mjs';
 import { appendEvents, editJSON, itemSources, readEvents, readJSON, wavesDir } from '../board/files.mjs';
 import { boardPass } from '../board/board-pass.mjs';
@@ -53,13 +53,11 @@ test("a lock's work stops at a read that fails in it and writes nothing, and the
   const copy = async () => fs.writeFileSync(out, JSON.stringify(await readJSON(file, { n: 0 })));
   await unreadable(file, async () => {
     await assert.rejects(withFileLock(out, copy), denied('this change stopped there'));
-    assert.throws(() => withFileLockSync(out, () => readStateless(file)), denied('this change stopped there'));
   });
   assert.equal(fs.existsSync(out), false);
   await withFileLock(out, copy);
   assert.deepEqual(JSON.parse(fs.readFileSync(out, 'utf8')), { n: 1 });
 });
-const readStateless = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch (e) { failedRead(f, e); return ''; } };
 
 test('an edit of a file made from another that failed to read leaves it as it was', async () => {
   const other = path.join(home, 'other.json');

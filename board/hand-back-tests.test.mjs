@@ -129,8 +129,10 @@ test("a hand-back in a repo with its own test script waits in the lands' line, a
   onHome(t);
   const repo = scratchRepo();
   await started(repo);
-  let release;
-  const ahead = testTurn('#9', () => new Promise((resolve) => { release = resolve; }), {});
+  const turn = Promise.withResolvers();
+  const over = Promise.withResolvers();
+  const ahead = testTurn('#9', () => { turn.resolve(null); return over.promise; }, {});
+  await turn.promise;
   // The hand-back's ask joins the line behind #9's run: main moves there, and #9's run ends.
   let ask;
   const { renameSync } = fs;
@@ -139,7 +141,7 @@ test("a hand-back in a repo with its own test script waits in the lands' line, a
     if (ask || !String(to).includes('landtest.queue')) return;
     ask = JSON.parse(fs.readFileSync(to, 'utf8'));
     commit(repo, 'later.txt', 'main moved\n');
-    release();
+    over.resolve(null);
   });
   const handed = await done();
   mocked.mock.restore();

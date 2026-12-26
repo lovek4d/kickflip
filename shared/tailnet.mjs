@@ -17,7 +17,7 @@ const hubPort = () => Number(process.env.KICKFLIP_HUB_PORT || 4500);
 // What every adapter exports. name: how it's named; refusalWords: {account, subject}, how the refusal pages
 // (../hub/front-door.mjs) name the owner's account on it, and name it opening a sentence, account in plain ASCII since
 // a refusal also sends it as a header to the board page;
-// address(): https://<this host's tailnet name>, throwing the reason it has none; serveHub({port, pick}): serves / on
+// address() → a promise of https://<this host's tailnet name>, rejecting with the reason it has none; serveHub({port, pick}): serves / on
 // the tailnet to the hub;
 // unserveHub({ports}): undoes it and unserves each port ports(port) names, → the words saying what it did;
 // servePort(port, target), unservePort(port), servedPorts() → {port: target}: the try ports; node() → {login,
@@ -45,10 +45,13 @@ export const localUrl = (route, port = hubPort()) => `http://127.0.0.1:${port}/$
 
 // The HTTPS address the phone opens: the tailnet's / is the hub, so the hub is at https://<host>/ and a site at
 // https://<host>/<route>/. Throws the adapter's one-line reason when it has none. options go to the adapter.
-export const tailnetUrl = (route, options) => `${adapter.address(options)}/${route ? route + '/' : ''}`;
+export const tailnetUrl = async (route, options) => `${await adapter.address(options)}/${route ? route + '/' : ''}`;
 
 // The hub's or a site's address: the tailnet's while it's on, else this host's. Off asks no adapter.
-export const hubUrl = (route, { home = os.homedir(), port = hubPort(), ...options } = {}) => (tailnetOn(home) ? tailnetUrl(route, options) : localUrl(route, port));
+export const hubUrl = async (route, { home = os.homedir(), port = hubPort(), ...options } = {}) => (tailnetOn(home) ? tailnetUrl(route, options) : localUrl(route, port));
+
+// hubUrl, or this host's address while the tailnet has none.
+export const anyUrl = (route, { port = hubPort() } = {}) => hubUrl(route, { port }).catch(() => localUrl(route, port));
 
 // The tailnet's / and every try port (../hub/try.mjs) unserved. → the words saying what it did.
 export async function unserveAll(options) {
@@ -62,7 +65,7 @@ export async function unserveAll(options) {
 export async function turnOn({ home = os.homedir(), port = hubPort(), ...options } = {}) {
   await adapter.serveHub({ ...options, home, port, pick: true });
   await setTailnet(true, home);
-  try { return `tailnet on: the hub is at ${tailnetUrl(undefined, options)}`; } catch (e) { return `tailnet on; ${e.message}`; }
+  try { return `tailnet on: the hub is at ${await tailnetUrl(undefined, options)}`; } catch (e) { return `tailnet on; ${e.message}`; }
 }
 
 // kickflip tailnet off: unserves / and the try ports, then records off. → the line to print.
@@ -73,7 +76,7 @@ export async function turnOff({ home = os.homedir(), port = hubPort(), ...option
 }
 
 // kickflip tailnet status. → the line to print; throws the reason when it's on with no tailnet address.
-export function tailnetStatus({ home = os.homedir(), port = hubPort(), ...options } = {}) {
+export async function tailnetStatus({ home = os.homedir(), port = hubPort(), ...options } = {}) {
   if (!tailnetOn(home)) return `off: the hub serves this host only, at ${localUrl(undefined, port)}; kickflip tailnet on adds it to your tailnet`;
-  try { return `on: the hub is at ${tailnetUrl(undefined, options)}`; } catch (e) { throw new Error(`on, but ${e.message}`); }
+  try { return `on: the hub is at ${await tailnetUrl(undefined, options)}`; } catch (e) { throw new Error(`on, but ${e.message}`); }
 }

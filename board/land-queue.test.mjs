@@ -74,10 +74,10 @@ test('a bump that arrives while a land says whom it waits for counts at once: th
   });
   const third = holdingLandLock('#3', async () => { order.push('#3'); }, {
     site: '/s', key: 'w/3',
-    onWait: (card) => {
+    onWait: async (card) => {
       steps.push(`waits for ${card}`);
       if (card === '#1') release();
-      else moveQueuedLand('/s', 'w/3', true);
+      else await moveQueuedLand('/s', 'w/3', true);
     },
   });
   await Promise.all([hold, second, third]);
@@ -97,13 +97,13 @@ test('a lock or queued ask left by a process that is gone is taken over', async 
   assert.deepEqual(fs.readdirSync(path.join(kick, 'land.queue')), []);
 });
 
-test('reading a queue removes a dead process\'s ticket and keeps a live one', (t) => {
+test('reading a queue removes a dead process\'s ticket and keeps a live one', async (t) => {
   const queue = path.join(home(t), '.claude', 'kickflip', 'land.queue');
   fs.mkdirSync(queue, { recursive: true });
   fs.writeFileSync(path.join(queue, `000000000000001-000000-${2 ** 22 + 1}`), '{}');
   const live = `000000000000002-000000-${process.pid}`;
   fs.writeFileSync(path.join(queue, live), '{"card":"#1"}');
-  assert.deepEqual(queuedAsks('land').map((a) => a.ticket), [live]);
+  assert.deepEqual((await queuedAsks('land')).map((a) => a.ticket), [live]);
   assert.deepEqual(fs.readdirSync(queue), [live]);
 });
 
@@ -313,12 +313,19 @@ test("a Merge tap's land asked for a card already landing joins that land: it wa
 // The waiter's 5 s recheck can never fire (setTimeout is mocked), so a waiter that finishes was woken by the watch or the
 // immediate recheck, not the timer.
 const noRecheck = (t) => t.mock.timers.enable({ apis: ['setTimeout'] });
+// A land of card, once it holds the lock, till release(). → {done, release}
+async function holder(card) {
+  const began = Promise.withResolvers();
+  const over = Promise.withResolvers();
+  const done = holdingLandLock(card, () => { began.resolve(null); return over.promise; });
+  await began.promise;
+  return { done, release: () => over.resolve(null) };
+}
 
 test('a land waiting for the lock wakes when it frees, not on a timer', async (t) => {
   home(t);
   noRecheck(t);
-  let release;
-  const first = holdingLandLock('#1', () => new Promise((r) => { release = r; }));
+  const { done: first, release } = await holder('#1');
   let ran = false;
   await Promise.all([first, holdingLandLock('#2', async () => { ran = true; }, { onWait: () => release() })]);
   assert.equal(ran, true);
@@ -337,8 +344,7 @@ test('a lock freed the moment its waiter starts watching still wakes the waiter'
   churnWatches(t);
   noRecheck(t);
   for (let i = 0; i < 5; i++) {
-    let release;
-    const first = holdingLandLock('#1', () => new Promise((r) => { release = r; }));
+    const { done: first, release } = await holder('#1');
     let ran = false;
     await Promise.all([first, holdingLandLock('#2', async () => { ran = true; }, { onWait: () => release() })]);
     assert.equal(ran, true);
@@ -350,9 +356,8 @@ test('an ask ahead that leaves the moment its waiter starts watching still wakes
   churnWatches(t);
   noRecheck(t);
   for (let i = 0; i < 5; i++) {
-    let release;
     let left = false;
-    const hold = holdingLandLock('#0', () => new Promise((r) => { release = r; }));
+    const { done: hold, release } = await holder('#0');
     const ahead = holdingLandLock('#1', async () => {});
     // #2 waits behind #1's ask; the lock frees the moment it starts waiting, so #1 takes it and its ask leaves.
     let ran = false;
@@ -386,8 +391,7 @@ test('lands from separate processes go first in, first out', { timeout: 20000 },
   });
   const queue = path.join(dir, '.claude', 'kickflip', 'land.queue');
   const queued = async (n) => { while ((fs.existsSync(queue) ? fs.readdirSync(queue).length : 0) < n) await sleep(20); };
-  let release;
-  const hold = holdingLandLock('#0', () => new Promise((r) => { release = r; }));
+  const { done: hold, release } = await holder('#0');
   const runs = [];
   for (const [i, card] of ['#1', '#2', '#3'].entries()) { runs.push(child(card)); await queued(i + 1); }
   release();
@@ -399,8 +403,7 @@ test('lands from separate processes go first in, first out', { timeout: 20000 },
 test('a land says its wait is over once it has its turn, and says nothing when it never waited', async (t) => {
   home(t);
   const said = [];
-  let release;
-  const first = holdingLandLock('#210', () => new Promise((r) => { release = r; }));
+  const { done: first, release } = await holder('#210');
   const second = holdingLandLock('#250', async () => { said.push('ran'); }, { onWait: () => { said.push('wait'); release(); }, onTurn: () => said.push('turn') });
   await Promise.all([first, second]);
   assert.deepEqual(said, ['wait', 'turn', 'ran']);

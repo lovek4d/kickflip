@@ -283,10 +283,10 @@ test('a hub that stops while the nightly run waits in line takes it out of the l
   });
   const run = suite.run({ now: new Date(2026, 9, 14, 3), settings: DEFAULTS, manifest: { sites }, eases });
   await waits.promise;
-  assert.equal(waitingNow().length, 1);
+  assert.equal((await waitingNow()).length, 1);
   suite.stop();
   await run;
-  assert.deepEqual([waitingNow().length, lines], [0, ['nightly suite stopped with the hub']]);
+  assert.deepEqual([(await waitingNow()).length, lines], [0, ['nightly suite stopped with the hub']]);
   over.resolve(null);
   await ahead;
 });

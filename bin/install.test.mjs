@@ -1235,7 +1235,7 @@ test('Linux doctor requires the current non-root user as Tailscale operator', as
   assert.equal(pick(await doctorReport(options), 'Tailscale operator'), undefined);
 });
 
-test('tailnetUrl gives the hub or a site at this host’s tailnet name, and says why when Tailscale or HTTPS is off', () => {
+test('tailnetUrl gives the hub or a site at this host’s tailnet name, and says why when Tailscale or HTTPS is off', async () => {
   const calls = [];
   const runner = (status) => (command, argv) => {
     calls.push([command, ...argv].join(' '));
@@ -1243,28 +1243,28 @@ test('tailnetUrl gives the hub or a site at this host’s tailnet name, and says
   };
   const on = { BackendState: 'Running', CertDomains: ['mac.tailnet-name.ts.net'], Self: { DNSName: 'mac.tailnet-name.ts.net.' } };
   const url = (route, status) => tailnetUrl(route, { run: runner(status), tailscale: CLI });
-  assert.equal(url(undefined, on), 'https://mac.tailnet-name.ts.net/');
-  assert.equal(url('kickflip', on), 'https://mac.tailnet-name.ts.net/kickflip/');
+  assert.equal(await url(undefined, on), 'https://mac.tailnet-name.ts.net/');
+  assert.equal(await url('kickflip', on), 'https://mac.tailnet-name.ts.net/kickflip/');
   assert.deepEqual([...new Set(calls)], ['tailscale status --json']);
-  assert.throws(() => url(undefined, null), /^Error: Tailscale isn't running on this host/);
-  assert.throws(() => url(undefined, { ...on, BackendState: 'Stopped' }), /^Error: Tailscale isn't running on this host/);
-  assert.throws(() => url(undefined, { ...on, CertDomains: null }), /^Error: HTTPS isn't on for this tailnet/);
+  await assert.rejects(url(undefined, null), /^Error: Tailscale isn't running on this host/);
+  await assert.rejects(url(undefined, { ...on, BackendState: 'Stopped' }), /^Error: Tailscale isn't running on this host/);
+  await assert.rejects(url(undefined, { ...on, CertDomains: null }), /^Error: HTTPS isn't on for this tailnet/);
   calls.length = 0;
-  assert.throws(() => tailnetUrl(undefined, { run: runner(on), tailscale: null, platform: 'darwin' }),
+  await assert.rejects(tailnetUrl(undefined, { run: runner(on), tailscale: null, platform: 'darwin' }),
     /^Error: Tailscale isn't installed on this host; install Tailscale from https:\/\/tailscale\.com\/download, or brew install --cask tailscale-app$/);
   assert.deepEqual(calls, []);
-  assert.equal(tailnetUrl('kickflip', { run: runner(on), tailscale: APP }), 'https://mac.tailnet-name.ts.net/kickflip/');
+  assert.equal(await tailnetUrl('kickflip', { run: runner(on), tailscale: APP }), 'https://mac.tailnet-name.ts.net/kickflip/');
   assert.deepEqual(calls, [`${APP_CLI} status --json`]);
   calls.length = 0;
-  assert.equal(tailnetUrl('kickflip', { run: runner(on), tailscale: BREW }), 'https://mac.tailnet-name.ts.net/kickflip/');
+  assert.equal(await tailnetUrl('kickflip', { run: runner(on), tailscale: BREW }), 'https://mac.tailnet-name.ts.net/kickflip/');
   assert.deepEqual(calls, [`${BREW_CLI} --socket ${DARWIN_SOCKET} status --json`]);
 });
 
-test('tailnetUrl refuses when another daemon answers for the recorded one, naming that machine and the re-pick', () => {
+test('tailnetUrl refuses when another daemon answers for the recorded one, naming that machine and the re-pick', async () => {
   const run = () => ({ status: 0, stdout: JSON.stringify({ BackendState: 'Running', CertDomains: ['brew.ts.net'], Self: { ID: 'nBrew', HostName: 'brew-mac', DNSName: 'brew.ts.net.' } }) });
-  assert.throws(() => tailnetUrl(undefined, { run, tailscale: { ...APP, node: 'nApp' } }),
+  await assert.rejects(tailnetUrl(undefined, { run, tailscale: { ...APP, node: 'nApp' } }),
     /^Error: Tailscale's recorded daemon isn't running \(brew-mac answered in its place\); start it, or run kickflip doctor --fix to pick again$/);
-  assert.equal(tailnetUrl(undefined, { run, tailscale: { ...BREW, node: 'nBrew' } }), 'https://brew.ts.net/');
+  assert.equal(await tailnetUrl(undefined, { run, tailscale: { ...BREW, node: 'nBrew' } }), 'https://brew.ts.net/');
 });
 
 const APP_CLI = '/Applications/Tailscale.app/Contents/MacOS/Tailscale';

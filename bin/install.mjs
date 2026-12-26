@@ -171,7 +171,7 @@ export async function runInstall({ home = os.homedir(), cloneRoot = runningClone
     return;
   }
   for (const { link, target, created, replaced } of installLinks({ home, cloneRoot })) log(`${created || replaced ? 'linked' : 'checked'} ${link} -> ${target}`);
-  if (registerMergeDrivers(cloneRoot)) log(`registered the ceilings merge driver in ${cloneRoot}`);
+  if (await registerMergeDrivers(cloneRoot)) log(`registered the ceilings merge driver in ${cloneRoot}`);
   for (const note of installClaudeSettings({ home })) log(note);
   for (const note of removeRetiredState({ home })) log(note);
   const missing = missingSkills(home);

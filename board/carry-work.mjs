@@ -61,7 +61,7 @@ export async function carryWork(site, id, tree, sent) {
       throw e;
     }
   }
-  registerMergeDrivers(dir);
+  await registerMergeDrivers(dir);
   const rebased = (await git(dir, 'rebase', '--quiet', ...(sent ? ['--onto', onto, sent] : [onto]))).ok;
   if (!rebased) await git(dir, 'rebase', '--abort');
   if (dirty && await run('log', '-1', '--format=%s') === subject) await run('reset', '--quiet', '--mixed', 'HEAD~1');

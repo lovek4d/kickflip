@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { withFileLock, withFileLockSync } from '../hub/locks.mjs';
+import { withFileLock } from '../hub/locks.mjs';
 import { CODEX_SHARE_VALUES, codexStatus, effectiveCodexShare } from './codex.mjs';
 import { hubAudit } from './audit.mjs';
 import { recordFile } from './setting-audit.mjs';
@@ -35,9 +35,6 @@ const write = (change, home, extra) => {
 // change(current) → the whole next file, built from the file as it is on disk under the lock; a throw writes nothing.
 // Each setting it moved gets its line in the hub's audit (setting-audit.mjs), with extra on it. → the file written.
 export const update = (change, home = os.homedir(), extra = {}) => withFileLock(settingsFile(home), () => write(change, home, extra));
-
-// update for the one caller that can't await (tailscale.mjs repickDaemon): the same lock, held by blocking the thread.
-export const updateSync = (change, home = os.homedir()) => withFileLockSync(settingsFile(home), () => write(change, home));
 
 // What a new install's settings.json starts with, where that differs from the built-ins below
 // ([A new install's settings are written once](../docs/adr/2026-12-22-0712-a-new-installs-settings-are-written-once.md)).
@@ -81,11 +78,9 @@ export const readInstall = (home = os.homedir()) => {
   return INSTALL_CHOICES.includes(install) ? install : null;
 };
 
-// Synchronous (updateSync), so the choice is on disk before the init that --fork runs next reads it; waits out a held lock
-// and throws once the lock times out.
-export function setInstall(value, home = os.homedir()) {
+export async function setInstall(value, home = os.homedir()) {
   if (!INSTALL_CHOICES.includes(value)) throw Object.assign(new Error('install takes fork or base'), { status: 400 });
-  updateSync((file) => ({ ...file, install: value }), home);
+  await update((file) => ({ ...file, install: value }), home);
 }
 
 // docs/adr/2026-12-04-2008-hub-settings-priority-and-the-pull-takes-the-oldest-first.md

@@ -16,7 +16,7 @@ import { ORCHESTRATOR_SKILL, uninstallStatusLine, unlinkSkill, nodeBin, watcherC
 import { chooseInstall, ghLogin, initFork, ensureForkBoard, runningCheckout, BOARD_BY_CALLER, switchToBase, dropForkLink } from './fork.mjs';
 import { caffeinate } from '../hub/awake.mjs';
 import { hubService } from '../shared/service.mjs';
-import { tailnetOn, localUrl, hubUrl, unserveAll, turnOn, turnOff, tailnetStatus } from '../shared/tailnet.mjs';
+import { tailnetOn, anyUrl, hubUrl, unserveAll, turnOn, turnOff, tailnetStatus } from '../shared/tailnet.mjs';
 import { blockedClients, devicesOf, makePin, pinState, removeDevice, signOutEverywhere, unblock, voidPin } from '../shared/owner-sign-in.mjs';
 import { runDoctor } from './doctor.mjs';
 import { cloneRoot, reposDir } from '../shared/repos.mjs';
@@ -96,7 +96,7 @@ async function withLock(fn) {
 const freePort = (m) => findPort(m).catch((e) => fail(e.message));
 
 // A site's address: the tailnet's while it's on and has one (../shared/tailnet.mjs), else loopback.
-const siteUrl = (route) => { try { return hubUrl(route, { port: HUB_PORT }); } catch { return localUrl(route, HUB_PORT); } };
+const siteUrl = (route) => anyUrl(route, { port: HUB_PORT });
 
 const { pickRow, pickSite } = pickers({ fail, out, terminal: () => canAsk(), port: HUB_PORT });
 const siteTitles = (keep = (route, site) => true) => Object.entries(readManifest().sites).filter(([route, site]) => keep(route, site)).map(([route, site]) => [route, site.title || route]);
@@ -216,7 +216,7 @@ async function joinPage() {
   const serves = result.cmd ? 'cmd' : result.port ? 'port' : 'files';
   const hub = await hubStatus();
   out({
-    route, url: siteUrl(route), serves,
+    route, url: await siteUrl(route), serves,
     ...(result.port ? { port: result.port } : {}), ...(result.dir ? { dir: result.dir } : {}),
     ...(serves === 'port' ? { answering: await connects(result.port) } : {}),
     hub: hub ? 'running' : 'NOT running: run `kickflip doctor --fix`',
@@ -305,7 +305,7 @@ const commands = {
     });
     const hub = await hubStatus();
     out({
-      route, url: siteUrl(route), dir: result.site.dir, port: result.site.port, owner: result.site.owner,
+      route, url: await siteUrl(route), dir: result.site.dir, port: result.site.port, owner: result.site.owner,
       createdFromStarter: result.created, previousOwner: result.previousOwner,
       log: path.join(LOGS, route + '.log'),
       watcher: watcherCommand(route, args.session, SKILL),
@@ -525,7 +525,7 @@ const commands = {
   async url() {
     const route = args._[0];
     if (route && !routeRecord(readManifest().sites, route)) fail('no site at /' + route, 2);
-    try { out(hubUrl(route, { port: HUB_PORT })); } catch (e) { fail(e.message); }
+    try { out(await hubUrl(route, { port: HUB_PORT })); } catch (e) { fail(e.message); }
   },
 
   async tailnet() {
@@ -534,7 +534,7 @@ const commands = {
     try {
       if (word === 'on') out(await turnOn({ port: HUB_PORT }));
       else if (word === 'off') out(await turnOff({ port: HUB_PORT }));
-      else out(tailnetStatus({ port: HUB_PORT }));
+      else out(await tailnetStatus({ port: HUB_PORT }));
     } catch (e) { fail(e.message); }
   },
 
@@ -546,7 +546,7 @@ const commands = {
   // KICKFLIP_LINK_TICK_MS, which a test sets to 0 (docs/adr/2026-12-06-0030-cli-sleeps-take-their-delay-from-the-environment.md).
   async link() {
     const LINK_TICK_MS = Number(process.env.KICKFLIP_LINK_TICK_MS ?? 1000);
-    out(siteUrl(''));
+    out(await siteUrl(''));
     const tty = process.stdout.isTTY;
     const spaced = (pin) => `${pin.slice(0, 4)} ${pin.slice(4)}`;
     const line = (text) => (tty ? process.stdout.write(`\r\x1b[2K${text}`) : out(text));
@@ -632,7 +632,7 @@ const commands = {
         try { switchToBase({ node: nodeBin(), log: out }); } catch (e) { fail(e.message); }
         return;
       }
-      setInstall('base');
+      await setInstall('base');
     }
     args.fix = true;
     return commands.doctor();

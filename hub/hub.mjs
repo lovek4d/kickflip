@@ -213,7 +213,8 @@ import { sweepStaleTempsUnder } from './stale-tmp.mjs';
 import { sweepLeftovers } from './leftovers.mjs';
 import http from 'node:http';
 import { spawn } from 'node:child_process';
-import { execFileAndWait } from '../shared/waiting-command.mjs';
+import { refuseWaits } from '../shared/waiting-command.mjs';
+import { gitAsync } from '../board/git.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -258,8 +259,8 @@ import { boardRepo, changeBoardRepo } from './board-repo.mjs';
 import { repoFacts } from './repo-facts.mjs';
 import { requestBoard, retryBoard, dismissBoard, clonePercent, settleStarts } from './new-board.mjs';
 import { requestCourse, resumeCourse, courseLessons } from './new-course.mjs';
-import { boardClosure, closeBoard, closedBoards, deleteClosedBoard, reopenBoard } from './close-board.mjs';
-import { renameBoard, renameCheck } from './rename-board.mjs';
+import { closedBoards } from './close-board.mjs';
+import { boardRoutes } from './board-routes.mjs';
 import { answerExit } from './exit-orchestrator.mjs';
 import { answerStops } from './exit-stops.mjs';
 import { crossSite, isJSON } from '../starter/cross-site.mjs';
@@ -289,7 +290,7 @@ import { requireMigrated, runMigrations } from '../board/migrations.mjs';
 import { recordRefusal } from '../board/permissions.mjs';
 import { noteDenial } from '../board/denials.mjs';
 import { clientIdentity, hubGate } from '../board/on-host.mjs';
-import { hubUrl, localUrl } from '../shared/tailnet.mjs';
+import { anyUrl } from '../shared/tailnet.mjs';
 import { pipeUpgrade, refuse, refuseUpgrade, safeNext } from './front-door.mjs';
 import { agentCaller, blockedClients, deviceIdOf, devicesOf, isBlocked, makePin, noteSeen, redeemPin, removeDevice, signInCookie, signedIn as ownerSignedIn, unblock, voidPin, withoutOwnerCookie } from '../shared/owner-sign-in.mjs';
 import { hubService } from '../shared/service.mjs';
@@ -344,10 +345,7 @@ function fromLoopback(req) {
 
 // The version of kickflip the hub runs, read from disk each call, and the commit of its clone, or null for an npm install.
 const hubVersion = () => JSON.parse(fs.readFileSync(path.join(cloneRoot(), 'package.json'), 'utf8')).version;
-function hubCommit() {
-  if (!fs.existsSync(path.join(cloneRoot(), '.git'))) return null;
-  return execFileAndWait('git', ['-C', cloneRoot(), 'rev-parse', '--short', 'HEAD'], { encoding: 'utf8' }).trim();
-}
+const hubCommit = async () => (fs.existsSync(path.join(cloneRoot(), '.git')) ? (await gitAsync(cloneRoot(), 'rev-parse', '--short', 'HEAD')).out : null);
 
 // The restart backoff: 1 s, doubling to 60 s.
 const restartBackoff = (n) => Math.min(60_000, 1000 * 2 ** Math.min(n, 6));
@@ -551,7 +549,8 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
   }
 
   let first = true;
-  const closingResponses = new Set();
+  // How many answers each closing route still owes (board-routes.mjs), whose server the reconcile leaves till they are sent.
+  const closingResponses = new Map();
   // Whether the hub page's Restart hub is out (/_hub/restart-hub).
   let hubRestarting = false;
   // Routes whose orchestrator is exiting (exit-orchestrator.mjs) or that are being renamed; the session wake waits them out.
@@ -626,7 +625,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       const onDisk = codeRestarts && p?.child && p.code && !p.stopping && !busyRoutes.has(route) && !closingResponses.has(route) ? boardCode(site) : null;
       if (onDisk) p.newCode = onDisk === p.code ? null : onDisk;
       if (onDisk && p.newCode) {
-        const held = codeRestartHeld();
+        const held = await codeRestartHeld();
         if (!held) {
           log(`${route} runs older code than its files; restarting it`);
           restartForCode(route);
@@ -1084,7 +1083,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
   const upgrade = upgrader({
     root: cloneRoot(),
     run: runUpdate,
-    merge: forkOf(cloneRoot()) ? upstreamMerger({ root: cloneRoot(), ready: readAutoUpdate }) : undefined,
+    merge: await forkOf(cloneRoot()) ? upstreamMerger({ root: cloneRoot(), ready: readAutoUpdate }) : undefined,
     log,
     pulled: () => selfRestart.restartNow(),
     autoUpdate: readAutoUpdate,
@@ -1180,6 +1179,9 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
   const loginRoute = claudeLoginRoutes(reauth({ check: runSessionCheck }), readBody);
   const reviewerRoute = reviewerRoutes({ readJSONBody, log });
   const linearRoute = linearRoutes({ readJSONBody });
+  const boardRoute = boardRoutes({ readJSONBody, closing: closingResponses, busyRoutes, renaming, sessionCheck, changed: stream.refresh, log, rename: { whileStopped, serverUp: serverAnswers,
+    // A tick already running may hold the board; the next one stops its runs.
+    stopTries: async () => { await tryTick({ manifest: tryManifest() }); await tryTick({ manifest: tryManifest() }); } } });
   const presenceRoute = presenceRoutes({ beat: (route) => presenceChanged(owner.beat(route)), readJSONBody });
 
   async function hubRoute(req, res, url) {
@@ -1198,11 +1200,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     const p = url.pathname;
     stream.afterSave(req, res, p);
     // docs/adr/2026-11-19-0130-a-device-signs-in-with-a-60-second-pin-and-three-misses-block-it.md
-    if (p === '/_hub/pins' && req.method === 'POST') {
-      let address;
-      try { address = hubUrl('', { port: PORT }); } catch { address = localUrl('', PORT); }
-      return sendJSON(200, { ...await makePin(), address });
-    }
+    if (p === '/_hub/pins' && req.method === 'POST') return sendJSON(200, { address: await anyUrl('', { port: PORT }), ...await makePin() });
     const pin = /^\/_hub\/pins\/(\d{8})$/.exec(p);
     if (pin && req.method === 'DELETE') return sendJSON(200, { voided: await voidPin(pin[1]) });
     if (p === '/_hub/devices' && req.method === 'GET') {
@@ -1214,70 +1212,11 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     if (device && req.method === 'DELETE') return await removeDevice(device[1]) ? sendJSON(200, { removed: true }) : sendJSON(404, { error: 'That device isn’t signed in.' });
     const block = /^\/_hub\/blocked\/([^/]+)$/.exec(p);
     if (block && req.method === 'DELETE') return await unblock(decodeURIComponent(block[1])) ? sendJSON(200, { unblocked: true }) : sendJSON(404, { error: 'That device isn’t blocked.' });
-    const closing = /^\/_hub\/close-board\/([a-z0-9-]+)$/.exec(p);
-    if (closing && req.method === 'GET') {
-      try { return sendJSON(200, await boardClosure(closing[1])); }
-      catch (e) { return sendJSON(e.status || 400, { error: e.message }); }
-    }
-    if (p === '/_hub/delete-board' && req.method === 'POST') {
-      try {
-        const result = await deleteClosedBoard((await readJSONBody(req)).route);
-        stream.refresh();
-        return sendJSON(200, result);
-      } catch (e) { return sendJSON(e.status || 400, { error: e.message }); }
-    }
-    if (['/_hub/close-board', '/_hub/reopen-board'].includes(p) && req.method === 'POST') {
-      let route;
-      try {
-        const input = await readJSONBody(req);
-        route = input.route;
-        if (p === '/_hub/reopen-board') {
-          const result = await reopenBoard(route);
-          stream.refresh();
-          return sendJSON(200, result);
-        }
-        if (closingResponses.has(route)) return sendJSON(409, { error: 'That board is already closing.' });
-        closingResponses.add(route);
-        // The hub owns this response; reconciliation waits until it is flushed before stopping the site's server.
-        const release = () => closingResponses.delete(route);
-        res.once('finish', release);
-        res.once('close', release);
-        await sessionCheck.running;
-        const result = await closeBoard(route, input.name);
-        stream.refresh();
-        return sendJSON(200, result);
-      } catch (e) { return sendJSON(e.status || 400, { error: e.message }); }
-    }
-    if (p === '/_hub/exit-orchestrator' && req.method === 'POST') {
+    if (p === '/_hub/exit-orchestrator'&& req.method === 'POST') {
       return sendJSON(...await answerExit(() => readJSONBody(req), { busyRoutes, sessionCheck, stream, log }));
     }
     const stops = /^\/_hub\/exit-orchestrator\/([a-z0-9-]+)$/.exec(p);
     if (stops && req.method === 'GET') return sendJSON(...await answerStops(stops[1]));
-    const renameAsk = /^\/_hub\/rename-board\/([a-z0-9-]+)$/.exec(p);
-    if (renameAsk && req.method === 'GET') {
-      try { return sendJSON(200, await renameCheck(renameAsk[1], url.searchParams.get('name') ?? undefined)); }
-      catch (e) { return sendJSON(e.status || 400, { error: e.message }); }
-    }
-    if (p === '/_hub/rename-board' && req.method === 'POST') {
-      let route;
-      try {
-        const input = await readJSONBody(req);
-        if (busyRoutes.has(input.route)) return sendJSON(409, { error: 'That board is already being renamed, or its orchestrator is exiting.' });
-        route = input.route;
-        busyRoutes.add(route);
-        if (typeof input.to === 'string' && input.to !== route) renaming.add(route);
-        await sessionCheck.running;
-        const result = await renameBoard(route, input.to, { title: input.title, whileStopped, serverUp: serverAnswers,
-          // A tick already running may hold the board; the next one stops its runs.
-          stopTries: async () => { await tryTick({ manifest: tryManifest() }); await tryTick({ manifest: tryManifest() }); } });
-        log(`renamed /${route} to /${result.route}: ${result.title}`);
-        for (const line of result.left || []) log(`renamed /${route}: left ${line}`);
-        return sendJSON(200, result);
-      } catch (e) {
-        if (route) log(`rename /${route} failed: ${e.message}`);
-        return sendJSON(e.status || 400, { error: e.message });
-      } finally { busyRoutes.delete(route); renaming.delete(route); stream.refresh(); }
-    }
     if (p === '/_hub/restart-hub' && req.method === 'POST') {
       try {
         await readJSONBody(req);
@@ -1298,7 +1237,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       try {
         await readJSONBody(req);
         const out = await upgrade.check();
-        if (out.state === 'clone') out.commit = hubCommit();
+        if (out.state === 'clone') out.commit = await hubCommit();
         return sendJSON(200, out);
       } catch (e) { return sendJSON(e.status || 400, { error: e.message }); }
     }
@@ -1505,7 +1444,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       }
       return json ? sendJSON(200, await settingsData()) : redirect(res, '/_hub/#linear');
     }
-    if (await slackRoute(req, res, p, json, sendJSON) || await loginRoute(req, res, p, sendJSON) || await reviewerRoute(req, res, p, sendJSON) || await linearRoute(req, res, p, sendJSON)) return;
+    if (await slackRoute(req, res, p, json, sendJSON) || await loginRoute(req, res, p, sendJSON) || await reviewerRoute(req, res, p, sendJSON) || await linearRoute(req, res, p, sendJSON) || await boardRoute(req, res, url, sendJSON)) return;
     if (p === '/_hub/api/issue-backlog' && req.method === 'GET') {
       const mode = url.searchParams.get('mode');
       if (!['assigned', 'all'].includes(mode)) return sendJSON(400, { error: 'mode takes assigned or all' });
@@ -1812,11 +1751,12 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
 // kickflip update left, and an uncaught exception or rejection prints its stack, writes its error and exits 1 as Node does.
 if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href) {
   actAs(HUB_ACTOR);
+  refuseWaits('the hub');
   process.on('uncaughtException', (error) => {
     console.error(error);
     try { crashed(error, { version: hubVersion() }); } finally { process.exit(1); }
   });
-  auditStart({ version: hubVersion(), commit: hubCommit() });
+  auditStart({ version: hubVersion(), commit: await hubCommit() });
   const hub = await startHub({ port: Number(process.env.KICKFLIP_HUB_PORT || 4500) });
   process.on('SIGTERM', () => hub.shutdown(askedStop() ?? 'a SIGTERM from outside the hub'));
   process.on('SIGINT', () => hub.shutdown('a SIGINT'));

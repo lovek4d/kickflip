@@ -10,7 +10,7 @@ import { boardRepo, githubFromOrigin, mainRefOf } from './board-repo.mjs';
 import { originGitBy, pullSource } from './pull-main.mjs';
 import { buildFailure, namesWorktree } from './build-log.mjs';
 import { readiness } from './readiness.mjs';
-import { tailnetOn, hubUrl, localUrl, adapter } from '../shared/tailnet.mjs';
+import { tailnetOn, anyUrl, adapter } from '../shared/tailnet.mjs';
 import { buildNameOf, buildScriptError, scriptFileOf, scriptHomeOf, scriptsDirOf } from '../board/build-script.mjs';
 import { addOutput, beginOutput, startOutput } from '../board/build-output.mjs';
 import { appendStatus, cardName, setItem } from '../board/cards.mjs';
@@ -132,7 +132,7 @@ export async function installWorktree(board, key, manifest, { run = execFileAsyn
 // tailnet: whether the tailnet is on (../shared/tailnet.mjs), read on each call; while it's off the adapter serves
 // no try port. relayPort(port): the port a run's relay listens on for its try port, that port itself. signedIn(req):
 // whether a request carries a signed-in device's cookie (../shared/owner-sign-in.mjs signedIn).
-export function createTryManager({ now = Date.now, answers = probe, lingers = probe, log = console.log, waiting = async () => null, event = appendEvent, gate = hubGate, run: exec = execFileAsync, ps = undefined, grace = 4000, tailnet = () => tailnetOn(), relayPort = (port) => port, signedIn = (req) => ownerSignedIn(req), hubAddress = () => { try { return hubUrl(''); } catch { return localUrl(''); } } } = {}) {
+export function createTryManager({ now = Date.now, answers = probe, lingers = probe, log = console.log, waiting = async () => null, event = appendEvent, gate = hubGate, run: exec = execFileAsync, ps = undefined, grace = 4000, tailnet = () => tailnetOn(), relayPort = (port) => port, signedIn = (req) => ownerSignedIn(req), hubAddress = () => anyUrl('') } = {}) {
   const git = gitBy(exec);
   const boards = new Map();
   const runs = new Map();
@@ -293,7 +293,7 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     run.relay = http.createServer(async (req, res) => {
       const verdict = await gate(req);
       if (verdict !== 'owner') { log(refusalLine(req, verdict, run.https)); refuse(req, res, verdict); return; }
-      if (!signedIn(req)) { refuse(req, res, 'signed-out', { hub: hubAddress() }); return; }
+      if (!signedIn(req)) { refuse(req, res, 'signed-out', { hub: await hubAddress() }); return; }
       const headers = appHeaders(req, run.port);
       const up = http.request({ host: '127.0.0.1', port: run.port, method: req.method, path: req.url, headers }, (answer) => {
         res.writeHead(answer.statusCode, answer.headers);
@@ -470,9 +470,10 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
         });
         // Its branch may have moved on while it waited.
         if (waited && isCard(key)) run.sha = await git(worktree, 'rev-parse', 'HEAD');
+        const argv = await backgroundArgv([script, key, worktree]);
         signal.throwIfAborted();
         if (waited) update(board, key, { sha: run.sha, waits: undefined, asked: undefined, since: stamp(), ...(isCard(key) ? { head: run.sha } : {}) });
-        begin(run, script);
+        begin(run, argv);
       } catch (e) {
         await run.turn?.release();
         await closePort(run);
@@ -487,13 +488,13 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     await Promise.race([started, waits.promise]);
     return { status: 'started' };
   }
-  // Runs the build script of run, which holds the host's turn.
-  function begin(run, script) {
+  // Runs run's build script, by its argv, in the host's turn.
+  /** @param {any} run @param {any[]} argv */
+  function begin(run, [wrapper, ...wrapped]) {
     const { board, key, worktree, logFile, finish } = run;
     const { state } = stateOf(board);
     const id = runKey(board, key);
     beginOutput(logFile);
-    const [wrapper, ...wrapped] = backgroundArgv([script, key, worktree]);
     const child = run.child = spawn(wrapper, wrapped, { cwd: worktree, detached: true, stdio: ['ignore', 'pipe', 'pipe'],
       env: { ...process.env, ...run.turn.env, KICKFLIP_BOARD: board.route, HOST: '127.0.0.1' } });
     recordGroup(run);

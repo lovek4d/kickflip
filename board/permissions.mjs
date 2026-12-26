@@ -66,11 +66,12 @@ export async function setPermission(folder, site, id, on) {
   if (!permission || typeof on !== 'boolean') throw new BoardError(`Send {id, on} with id one of ${PERMISSIONS.map((p) => p.id).join(', ')} and on true or false.`);
   const file = settingsFile(folder);
   const rule = ruleOf(permission, site);
+  const why = on ? await unavailable(folder, site, permission) : null;
   // The switch in the file the change was last made from, which is the one saved over.
   let was = on;
   await changeAllow(file, (settings) => {
     if (settings.permissions !== undefined && (typeof settings.permissions !== 'object' || Array.isArray(settings.permissions) || settings.permissions === null)) throw new BoardError(`${file}’s permissions isn’t an object, so the hub leaves it as it is. Fix it by hand first.`);
-    if (on && unavailable(folder, site, permission)) throw new BoardError(`${unavailable(folder, site, permission)}, so ${permission.name} stays off.`);
+    if (why) throw new BoardError(`${why}, so ${permission.name} stays off.`);
     const allow = allowOf(settings);
     was = allow.includes(rule);
     return !on ? allow.filter((r) => r !== rule) : allow.includes(rule) ? allow : [...allow, rule];
@@ -114,8 +115,8 @@ export async function recordRefusal(folder, site, input, now = new Date()) {
 const boardCliCall = (command) => typeof command === 'string' && /(?:^|[\s;&|(])(?:kickflip board --site|node \S*board\.mjs)\s/.test(command);
 
 // Why permission can't be turned on for the board in site, whose repo is folder, or null.
-const unavailable = (folder, site, permission) => {
-  if (!permission.needsReleaseScript || hasReleaseScript(folder, 'HEAD', site)) return null;
+const unavailable = async (folder, site, permission) => {
+  if (!permission.needsReleaseScript || await hasReleaseScript(folder, 'HEAD', site)) return null;
   return `No ${releaseShownOf(site)} in this repo, and none in kickflip`;
 };
 
@@ -123,6 +124,6 @@ const unavailable = (folder, site, permission) => {
 // that can't be turned on is listed only while it is on, so a board with no release script sees no word of one.
 export async function permissionsView(folder, site) {
   const on = await readPermissions(folder, site);
-  const switches = PERMISSIONS.map(({ needsReleaseScript, ...p }) => ({ ...p, rule: ruleOf({ needsReleaseScript, rule: p.rule }, site), on: on[p.id], unavailable: unavailable(folder, site, { needsReleaseScript }) }));
+  const switches = await Promise.all(PERMISSIONS.map(async ({ needsReleaseScript, ...p }) => ({ ...p, rule: ruleOf({ needsReleaseScript, rule: p.rule }, site), on: on[p.id], unavailable: await unavailable(folder, site, { needsReleaseScript }) })));
   return { file: settingsFile(folder), permissions: switches.filter((p) => p.on || !p.unavailable) };
 }

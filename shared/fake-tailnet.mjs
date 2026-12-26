@@ -23,7 +23,7 @@ export const serve = (served) => save({ ...state(), served });
 export const calls = () => { try { return fs.readFileSync(file('tailnet.calls'), 'utf8').split('\n').filter(Boolean); } catch { return []; } };
 export const reset = () => { save({}); fs.writeFileSync(file('tailnet.calls'), ''); };
 
-export function address() {
+export async function address() {
   const { node } = state();
   if (!node?.name) throw refused('the fake tailnet has no node');
   return `https://${node.name}`;

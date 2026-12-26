@@ -390,7 +390,7 @@ async function minutesToRepo(site) {
   const cfg = await readPlain(file);
   const suites = /** @type {('land' | 'nightly')[]} */ (['land', 'nightly']).filter((suite) => `test_minutes_${suite}` in cfg);
   if (!suites.length) return [];
-  for (const suite of suites) await startLimit(repoOf(site, site), suite, cfg[`test_minutes_${suite}`]);
+  for (const suite of suites) await startLimit(await repoOf(site, site), suite, cfg[`test_minutes_${suite}`]);
   await editJSON(file, (now) => { for (const suite of suites) delete now[`test_minutes_${suite}`]; }, { told: false });
   return suites.map((suite) => `board.json: moved test_minutes_${suite} to its repo's limit`);
 }

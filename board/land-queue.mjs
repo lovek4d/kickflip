@@ -15,7 +15,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { inTurns, turnAfter } from '../shared/turns.mjs';
 import { samePath } from '../hub/boards.mjs';
-import { withFileLockSync } from '../hub/locks.mjs';
+import { withFileLock } from '../hub/locks.mjs';
 import { isHeld, withHold } from '../shared/hold.mjs';
 import { spoken } from '../shared/refs.mjs';
 import { boardTitle, whose } from './task-ref.mjs';
@@ -24,8 +24,8 @@ export const kickflipDir = () => path.join(os.homedir(), '.claude', 'kickflip');
 export const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
 // Whether the run of an ask, an entry of the line or the land lock is alive: its hold is held, by its process or by the
 // keeper still stopping its command. One an older kickflip wrote names no hold and goes by its pids.
-/** @param {{hold?: string, keeper?: number}} of @param {number} pid */
-export const living = ({ hold, keeper }, pid) => (hold ? isHeld(hold) : alive(pid) || Boolean(keeper && alive(keeper)));
+/** @param {{hold?: string, keeper?: number}} of @param {number} pid @returns {Promise<boolean>} */
+export const living = async ({ hold, keeper }, pid) => (hold ? isHeld(hold) : alive(pid) || Boolean(keeper && alive(keeper)));
 const RECHECK_MS = 5000;
 // Resolves once any of files is changed, removed or replaced, once signal aborts, or after recheck ms; at once if one is
 // already gone. On macOS a
@@ -74,14 +74,15 @@ const placed = (ask) => ask.place !== undefined;
 // The live asks of queue name (a dead process's ticket is removed as it is read), group by group (groupOf), each in the
 // hub's turn order (shared/turns.mjs inTurns), each board's by name, which starts with asked, each {ticket, card, site,
 // key, first, check, blocked, tap, place}.
-export function queuedAsks(name) {
+export async function queuedAsks(name) {
   const queue = queueDir(name);
   let tickets = [];
   try { tickets = fs.readdirSync(queue).filter((t) => !t.endsWith('.tmp')).sort(); } catch {}
-  const live = tickets.map((ticket) => ({ ticket, ...readTicket(queue, ticket) })).filter((ask) => {
-    const lives = living(ask, ticketPid(ask.ticket));
-    if (!lives) fs.rmSync(path.join(queue, ask.ticket), { force: true });
-    return lives;
+  const all = tickets.map((ticket) => ({ ticket, ...readTicket(queue, ticket) }));
+  const lives = await Promise.all(all.map((ask) => living(ask, ticketPid(ask.ticket))));
+  const live = all.filter((ask, i) => {
+    if (!lives[i]) fs.rmSync(path.join(queue, ask.ticket), { force: true });
+    return lives[i];
   });
   const last = lastTurn(name);
   const taps = live.filter((ask) => ask.tap);
@@ -109,24 +110,25 @@ export const writeTicket = (queue, ticket, content) => writeJSON(path.join(queue
 // Written on every change of the host's line for heavy work, so each entry waiting there reads its place again.
 export const movedFile = () => path.join(kickflipDir(), `${LINE}.moved`);
 export const lineMoved = () => writeJSON(movedFile(), { at: Date.now() });
+const lockText = (file) => { try { return fs.readFileSync(file, 'utf8'); } catch { return null; } };
 let asks = 0;
 // The name of an ask made at asked (ms) by this process, by which the asks of a queue sort first in, first out.
 export const ticketName = (asked) => `${String(asked).padStart(15, '0')}-${String(asks++).padStart(6, '0')}-${process.pid}`;
 // The lock named name (<name>.lock, queue in <name>.queue) held while fn runs; onWait(who) names who it waits for, as the
 // board at site says it (task-ref.mjs whose). site and key name the board card the ask is for, and first whether it is bumped, so a bump can move it.
-const holdingQueuedLock = (name, card, fn, opts = {}) => withHold(async (hold) => {
-  const { onWait, onTurn, asked = Date.now(), site = null, key = null, first = false } = opts;
+// The ask is named before its hold is taken, so asks made at once keep their order.
+const holdingQueuedLock = (name, card, fn, opts = {}, ticket = ticketName(opts.asked ?? Date.now())) => withHold(async (hold) => {
+  const { onWait, onTurn, site = null, key = null, first = false } = opts;
   const file = path.join(kickflipDir(), `${name}.lock`);
   const queue = queueDir(name);
   fs.mkdirSync(queue, { recursive: true });
-  const ticket = ticketName(asked);
   const own = { card, site, key, ...(site ? { board: boardTitle(site) } : {}), hold: hold.name };
   writeTicket(queue, ticket, { ...own, first });
   turnKept(name);
   let waitingFor = null;
   try {
     for (;;) {
-      const all = queuedAsks(name);
+      const all = await queuedAsks(name);
       const mine = all.findIndex((a) => a.ticket === ticket);
       const ahead = all.slice(0, mine);
       let held = null;
@@ -134,8 +136,13 @@ const holdingQueuedLock = (name, card, fn, opts = {}) => withHold(async (hold) =
         try { fs.writeFileSync(file, JSON.stringify({ ...own, pid: process.pid, at: new Date().toISOString() }), { flag: 'wx' }); takeTurn(name, all[mine]); break; }
         catch (e) {
           if (e.code !== 'EEXIST') throw e;
-          try { held = JSON.parse(fs.readFileSync(file, 'utf8')); } catch {}
-          if (!lockLives(held)) { fs.rmSync(file, { force: true }); continue; }
+          const found = lockText(file);
+          try { held = JSON.parse(found); } catch {}
+          if (!await lockLives(held)) {
+            // Another waiter may have taken the dead one's lock over while the system was asked about it.
+            if (lockText(file) === found) fs.rmSync(file, { force: true });
+            continue;
+          }
         }
       }
       const who = held ? whose(held, site) : ahead.length ? `the ${name} ahead` : null;
@@ -156,34 +163,36 @@ export const holdingLandLock = (card, fn, opts) => holdingQueuedLock('land', car
 // A bump of the card key on the board at site moves its queued lands and everything of it waiting in the host's line:
 // first puts them ahead of every ask not bumped, and false puts them back among those; either group goes in ask order.
 // → how many of a land's asks it moved
-export function moveQueuedLand(site, key, first) {
-  const move = (name) => {
-    const mine = queuedAsks(name).filter((a) => a.key === key && a.site && samePath(a.site, site));
+export async function moveQueuedLand(site, key, first) {
+  const move = async (name) => {
+    // One that left the queue while the system was asked who is alive isn't written back.
+    const mine = (await queuedAsks(name)).filter((a) => a.key === key && a.site && samePath(a.site, site) && fs.existsSync(path.join(queueDir(name), a.ticket)));
     for (const { ticket, ...content } of mine) writeTicket(queueDir(name), ticket, { ...content, first });
     if (name === LINE && mine.length) lineMoved();
     return mine.filter((a) => !a.check).length;
   };
+  const lands = await move('land');
   // Under the line's lock (turn-line.mjs lineLocked), so an entry that leaves meanwhile isn't written back.
-  return move('land') + (fs.existsSync(queueDir(LINE)) ? withFileLockSync(path.join(kickflipDir(), LINE), () => move(LINE)) : 0);
+  return lands + (fs.existsSync(queueDir(LINE)) ? await withFileLock(path.join(kickflipDir(), LINE), () => move(LINE)) : 0);
 }
 
 // The host's land queue in its order: the land holding the lock, running, then the asks waiting, each {card, running,
 // first}, card as said outside every board (task-ref.mjs whose).
-export function landQueue() {
-  const holder = landLock();
+export async function landQueue() {
+  const holder = await landLock();
   return [
     ...(holder ? [{ card: spoken(whose(holder)), running: true, first: false }] : []),
-    ...queuedAsks('land').map((ask) => ({ card: spoken(whose(ask)), running: false, first: Boolean(ask.first) })),
+    ...(await queuedAsks('land')).map((ask) => ({ card: spoken(whose(ask)), running: false, first: Boolean(ask.first) })),
   ];
 }
 
 // The live land lock {card, pid, at}, or null.
-export function landLock() {
+export async function landLock() {
   let held = null;
   try { held = JSON.parse(fs.readFileSync(path.join(kickflipDir(), 'land.lock'), 'utf8')); } catch {}
-  return lockLives(held) ? held : null;
+  return await lockLives(held) ? held : null;
 }
-const lockLives = (held) => Number.isInteger(held?.pid) && living(held, held.pid);
+const lockLives = async (held) => Number.isInteger(held?.pid) && living(held, held.pid);
 
 // After a stop: the queued land asks whose process was one of pids leave, so none reads as waiting.
 export function clearStoppedAsks(pids) {

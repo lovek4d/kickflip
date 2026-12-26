@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnAndWait } from '../shared/waiting-command.mjs';
+import { gitAsync } from '../board/git.mjs';
 import { isBoardSite, listBoards, readManifest, samePath, saveJSON, stopPreviousWatcher, withManifestLock, writeManifest } from './boards.mjs';
 import { currentRoute, nameProblem, routeFromName, routeRecord, routeTaken, validRoute } from './routes.mjs';
 import { clearOutage, sessionOf, settlePending, stopSession, withSessionLock } from './sessions.mjs';
@@ -176,9 +176,9 @@ async function follow(route, to, title, moves) {
   for (const [, dest] of trees) {
     for (const tree of dest === path.join(worktreesDir(), to) ? names(dest).map((name) => path.join(dest, name)) : [dest]) {
       if (!fs.existsSync(path.join(tree, '.git'))) continue;
-      await attempt(tree, () => {
-        const r = spawnAndWait('git', ['-C', tree, 'worktree', 'repair'], { encoding: 'utf8' });
-        if (r.status !== 0) throw new Error((r.stderr || r.error?.message || '').trim());
+      await attempt(tree, async () => {
+        const r = await gitAsync(tree, 'worktree', 'repair');
+        if (!r.ok) throw new Error(r.err);
       });
     }
   }

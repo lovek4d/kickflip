@@ -235,16 +235,17 @@ test("a land's wait that moves three times is one thread line, and its live stat
     const words = new AbortController();
     ahead.push(assert.rejects(holdingTurn(card, () => assert.fail(`${card} never runs`), { first: true, signal: words.signal, onWait: () => waits.resolve() })));
     await waits.promise;
-    leaves.set(waitingNow().at(-1).ticket, () => words.abort(new Error('left')));
+    leaves.set((await waitingNow()).at(-1).ticket, () => words.abort(new Error('left')));
   }
   let status;
-  leaves.set(runningNow()[0].ticket, () => { status = landingOf(threadOf(), null, null); over.resolve(); });
+  leaves.set((await runningNow())[0].ticket, () => { status = landingOf(threadOf(), null, null); over.resolve(); });
   // An entry that waits watches the one it is behind, then its own.
   const { watch } = fs;
   let behind = null;
   t.mock.method(fs, 'watch', (file, ...rest) => {
     const ticket = path.basename(String(file));
-    if (waitingNow().find((e) => e.key === 'w/A1')?.ticket === ticket) leaves.get(behind)?.();
+    const queued = path.basename(path.dirname(String(file))) === 'landtest.queue';
+    if (queued && JSON.parse(fs.readFileSync(file, 'utf8')).key === 'w/A1') leaves.get(behind)?.();
     behind = ticket;
     return watch(file, ...rest);
   });

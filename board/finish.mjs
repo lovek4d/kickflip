@@ -115,7 +115,7 @@ export async function testHandBack(site, key, check) {
     runTests,
     prepare: async () => {
       if (whole && !remote) {
-        rebaseOnto(tree.path, tree.repo, on, { branch: tree.branch, base, again: 'run builder done again' });
+        await rebaseOnto(tree.path, tree.repo, on, { branch: tree.branch, base, again: 'run builder done again' });
         await check?.testing(git(tree.path, 'rev-parse', 'HEAD').out);
       }
       return under(tree.path, on);

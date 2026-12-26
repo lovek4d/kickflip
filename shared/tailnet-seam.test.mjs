@@ -47,7 +47,7 @@ test('the refusal pages name the tailnet in the words of the adapter that is loa
 
 test('with no tailnet adapter, every serve refuses with NO_TAILNET, nobody is named, and doctor and readiness say why', async () => {
   const none = await import('./no-tailnet.mjs');
-  assert.throws(() => none.address(), (e) => e.code === 'NO_TAILNET');
+  await assert.rejects(none.address(), (e) => e.code === 'NO_TAILNET');
   await assert.rejects(none.serveHub({ port: 1 }), (e) => e.code === 'NO_TAILNET');
   await assert.rejects(none.servePort(8500, 'http://127.0.0.1:1'), (e) => e.code === 'NO_TAILNET');
   assert.equal(await none.unserveHub({}), '');
@@ -69,9 +69,9 @@ test('the fake adapter keeps what it serves in its home, records each call, and 
   process.env.HOME = home;
   try {
     const fake = await import('./fake-tailnet.mjs');
-    assert.throws(() => fake.address(), (e) => e.code === 'NO_TAILNET');
+    await assert.rejects(fake.address(), (e) => e.code === 'NO_TAILNET');
     fake.setNode({ login: 'love@github', addresses: ['100.81.98.101'], name: 'mac.ts.net', names: { '100.70.1.2': 'phone' } });
-    assert.equal(fake.address(), 'https://mac.ts.net');
+    assert.equal(await fake.address(), 'https://mac.ts.net');
     await fake.servePort(8500, 'http://127.0.0.1:4');
     await fake.servePort(8501, 'http://127.0.0.1:5');
     await fake.unservePort(8501);

@@ -1,12 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
-import { execFileAndWait } from './waiting-command.mjs';
 import { promisify } from 'node:util';
 import { runDir } from './run-dir.mjs';
 
 const run = promisify(execFile);
-const git = (cwd, ...args) => execFileAndWait('git', ['-C', cwd, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+const git = async (cwd, ...args) => (await run('git', ['-C', cwd, ...args])).stdout.trim();
 const PROBE_FILE = 'probe.txt';
 const PROBE_MS = 120_000;
 
@@ -27,17 +26,18 @@ export async function codexSandboxFault({ bin, launchArgs, timeout = PROBE_MS })
     const worktree = path.join(dir, 'worktree');
     fs.mkdirSync(repo);
     try {
-      git(repo, 'init', '-q');
-      git(repo, '-c', 'user.name=kickflip', '-c', 'user.email=kickflip@localhost', 'commit', '-q', '--allow-empty', '-m', 'probe');
-      git(repo, 'worktree', 'add', '-q', '-b', 'probe', worktree);
+      await git(repo, 'init', '-q');
+      await git(repo, '-c', 'user.name=kickflip', '-c', 'user.email=kickflip@localhost', 'commit', '-q', '--allow-empty', '-m', 'probe');
+      await git(repo,'worktree', 'add', '-q', '-b', 'probe', worktree);
     } catch {
       return null;
     }
     fs.writeFileSync(path.join(worktree, PROBE_FILE), 'probe\n');
-    const lock = path.join(git(worktree, 'rev-parse', '--absolute-git-dir'), 'index.lock');
+    const lock = path.join(await git(worktree,'rev-parse', '--absolute-git-dir'), 'index.lock');
     const prompt = `Run exactly this shell command and nothing else: git add ${PROBE_FILE}`;
-    await run(bin, launchArgs({ prompt, cwd: worktree, site: path.join(dir, 'site') }), { cwd: worktree, timeout }).catch(() => {});
-    if (git(worktree, 'ls-files').split('\n').includes(PROBE_FILE)) return null;
+    const args = await launchArgs({ prompt, cwd: worktree, site: path.join(dir, 'site') });
+    await run(bin, args, { cwd: worktree, timeout }).catch(() => {});
+    if ((await git(worktree, 'ls-files')).split('\n').includes(PROBE_FILE)) return null;
     const version = await codexVersion(bin);
     return { version, path: lock, words: `${version}'s sandbox refused git add: it can't write ${lock}.` };
   } finally {

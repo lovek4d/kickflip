@@ -132,7 +132,7 @@ async function buildAside(card) {
     fail(`--worktree: git ${step} failed: ${r.err}`);
   }
   try { await cloneNodeModules(tree); } catch (e) { await clearBuild(aside); fail(`--worktree: ${e.message}`); }
-  registerMergeDrivers(tree);
+  await registerMergeDrivers(tree);
   return aside;
 }
 

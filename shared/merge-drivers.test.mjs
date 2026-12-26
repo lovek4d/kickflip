@@ -31,9 +31,9 @@ function repoWith(base) {
 }
 
 // main and a branch each change base's ceilings; the branch then rebases onto main. → the rebase's result
-function rebase({ base, main, branch }) {
+async function rebase({ base, main, branch }) {
   const repo = repoWith(base);
-  registerMergeDrivers(repo);
+  await registerMergeDrivers(repo);
   git(repo, 'switch', '--quiet', '-c', 'branch');
   write(repo, branch);
   commit(repo, 'branch');
@@ -47,46 +47,46 @@ function rebase({ base, main, branch }) {
 
 const BASE = { 'a.mjs': 60000, 'b.mjs': 70000, 'c.mjs': 80000 };
 
-test('two branches lowering different ceilings rebase with no conflict, each lowered', () => {
-  const { repo, rebased } = rebase({ base: BASE, main: { ...BASE, 'a.mjs': 55000 }, branch: { ...BASE, 'b.mjs': 65000 } });
+test('two branches lowering different ceilings rebase with no conflict, each lowered', async () => {
+  const { repo, rebased } = await rebase({ base: BASE, main: { ...BASE, 'a.mjs': 55000 }, branch: { ...BASE, 'b.mjs': 65000 } });
   assert.equal(rebased.status, 0, rebased.stderr);
   assert.deepEqual(read(repo), { 'a.mjs': 55000, 'b.mjs': 65000, 'c.mjs': 80000 });
   assert.equal(git(repo, 'status', '--porcelain'), '');
 });
 
-test('both sides lowering one ceiling keep the lower', () => {
-  const { repo, rebased } = rebase({ base: BASE, main: { ...BASE, 'b.mjs': 65000 }, branch: { ...BASE, 'b.mjs': 68000, 'a.mjs': 59000 } });
+test('both sides lowering one ceiling keep the lower', async () => {
+  const { repo, rebased } = await rebase({ base: BASE, main: { ...BASE, 'b.mjs': 65000 }, branch: { ...BASE, 'b.mjs': 68000, 'a.mjs': 59000 } });
   assert.equal(rebased.status, 0, rebased.stderr);
   assert.deepEqual(read(repo), { 'a.mjs': 59000, 'b.mjs': 65000, 'c.mjs': 80000 });
 });
 
-test('a ceiling one side deleted stays deleted though the other lowered it', () => {
+test('a ceiling one side deleted stays deleted though the other lowered it', async () => {
   const { 'b.mjs': _, ...dropped } = BASE;
-  const { repo, rebased } = rebase({ base: BASE, main: { ...dropped, 'c.mjs': 79000 }, branch: { ...BASE, 'b.mjs': 60000 } });
+  const { repo, rebased } = await rebase({ base: BASE, main: { ...dropped, 'c.mjs': 79000 }, branch: { ...BASE, 'b.mjs': 60000 } });
   assert.equal(rebased.status, 0, rebased.stderr);
   assert.deepEqual(read(repo), { 'a.mjs': 60000, 'c.mjs': 79000 });
   assert.deepEqual(Object.keys(read(repo)), ['a.mjs', 'c.mjs']);
 });
 
-test('a ceiling only one side added keeps its value, written sorted one per line', () => {
-  const { repo, rebased } = rebase({ base: BASE, main: { 'z.mjs': 50000, ...BASE, 'a.mjs': 58000 }, branch: { ...BASE, 'c.mjs': 70000 } });
+test('a ceiling only one side added keeps its value, written sorted one per line', async () => {
+  const { repo, rebased } = await rebase({ base: BASE, main: { 'z.mjs': 50000, ...BASE, 'a.mjs': 58000 }, branch: { ...BASE, 'c.mjs': 70000 } });
   assert.equal(rebased.status, 0, rebased.stderr);
   assert.equal(fs.readFileSync(path.join(repo, FILE), 'utf8'), '{\n  "a.mjs": 58000,\n  "b.mjs": 70000,\n  "c.mjs": 70000,\n  "z.mjs": 50000\n}\n');
 });
 
-test('registering writes the driver once into the repo config its worktrees share', () => {
+test('registering writes the driver once into the repo config its worktrees share', async () => {
   const repo = repoWith(BASE);
   const tree = path.join(tempDir('ceilings-tree-'), 'tree');
   git(repo, 'worktree', 'add', '--quiet', '--detach', tree);
-  assert.equal(registerMergeDrivers(tree), true);
-  assert.equal(registerMergeDrivers(tree), false);
+  assert.equal(await registerMergeDrivers(tree), true);
+  assert.equal(await registerMergeDrivers(tree), false);
   assert.equal(git(repo, 'config', '--get', 'merge.ceilings.driver'), CEILINGS_DRIVER);
 });
 
-test('a checkout without the driver script registers nothing', () => {
+test('a checkout without the driver script registers nothing', async () => {
   const repo = tempDir('no-ceilings-');
   git(repo, 'init', '--quiet');
-  assert.equal(registerMergeDrivers(repo), false);
+  assert.equal(await registerMergeDrivers(repo), false);
   assert.equal(spawnSync('git', ['-C', repo, 'config', '--get', 'merge.ceilings.driver']).status, 1);
 });
 

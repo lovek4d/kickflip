@@ -9,7 +9,7 @@ import path from 'node:path';
 import { builderFile, recordedWorktree } from './runs.mjs';
 import { parseKey } from './cards.mjs';
 import { builderRepo } from './worktree.mjs';
-import { git } from './git.mjs';
+import { gitAsync } from './git.mjs';
 import { replaceJSON } from './files.mjs';
 
 const fileOf = async (site, key, ext) => path.join(path.dirname(await builderFile(site, key)), `${parseKey(key).id}.${ext}`);
@@ -20,16 +20,19 @@ async function branchMessages(site, key) {
   const tree = await recordedWorktree(site, key);
   if (!tree?.path) return [];
   const { base, lands } = builderRepo(site, { repo: tree.repo, id: parseKey(key).id });
-  const bases = [`refs/heads/${base}`, `refs/heads/${lands.branch}`, `refs/remotes/origin/${base}`].filter((ref) => git(tree.path, 'rev-parse', '--verify', '--quiet', ref).ok);
-  const out = git(tree.path, 'log', '--format=%B%x00', 'HEAD', '--not', ...bases).out;
+  const refs = [`refs/heads/${base}`, `refs/heads/${lands.branch}`, `refs/remotes/origin/${base}`];
+  const there = await Promise.all(refs.map((ref) => gitAsync(tree.path, 'rev-parse', '--verify', '--quiet', ref)));
+  const { out } = await gitAsync(tree.path, 'log', '--format=%B%x00', 'HEAD', '--not', ...refs.filter((_, i) => there[i].ok));
   return out.split('\0').map((m) => m.trim()).filter(Boolean);
 }
 
 export async function keepPRBody(site, key, body) {
   const file = await fileOf(site, key, 'pr-body.md');
+  // Read before either file is written, so the body is never beside an earlier one's commits while git runs.
+  const messages = await branchMessages(site, key);
   await fs.mkdir(path.dirname(file), { recursive: true });
   await fs.writeFile(file, body);
-  await replaceJSON(await fileOf(site, key, 'pr-body.commits.json'), await branchMessages(site, key), { told: false });
+  await replaceJSON(await fileOf(site, key, 'pr-body.commits.json'), messages, { told: false });
 }
 
 // → the kept body while each commit it was kept with is still on the branch, by its message (commits added since keep

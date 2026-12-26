@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { BoardError } from './checks.mjs';
-import { git } from './git.mjs';
+import { gitAsync } from './git.mjs';
 import { alive } from './land-queue.mjs';
 import { LINE_WORDS } from './line-length.mjs';
 import { boardAt, readJSON, samePath, saveJSON } from '../hub/boards.mjs';
@@ -45,9 +45,10 @@ const isOpen = (run) => Boolean(run.ended) || alive(run.pid);
 // The name a repo's limits are kept under: its GitHub name, else its remote, else its folder. source is boardRepo's.
 export const repoKey = (source) => source.github || source.remote || source.copy || source.repo;
 // The repo a run in dir for the board at site is of: the board's, or for a site off the manifest the checkout's own.
-export function repoOf(site, dir) {
+/** @returns {Promise<string>} */
+export async function repoOf(site, dir) {
   const board = boardAt(site);
-  return board ? repoKey(boardRepo(board.route)) : path.dirname(git(dir, 'rev-parse', '--path-format=absolute', '--git-common-dir').out);
+  return board ? repoKey(boardRepo(board.route)) : path.dirname((await gitAsync(dir, 'rev-parse', '--path-format=absolute', '--git-common-dir')).out);
 }
 
 /** @returns {TestLimit} */

@@ -28,7 +28,7 @@ The tailnet was a stand-in and neither copy was a git checkout, so the hub's loo
 
 ## What still waits
 
-`shared/waiting-ceilings.json` lists it. None of it ran in either minute.
+What a tap ran, none of it in either minute. It has since stopped too: [A server that would wait on a command throws](2026-12-26-1230-a-server-that-would-wait-on-a-command-throws.md).
 
 ## Considered
 
