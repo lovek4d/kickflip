@@ -113,6 +113,7 @@
   //   draft(id), write(id, draft), save()  a question's unsent {choice, note}, the page's one copy; save() sends it now
   //   resolved(topic)   → the topic's resolved questions
   //   changed           the pill's own function, called after the board or a draft changed
+  //   showing(option)   the reader sheet's own, told the option on screen, first and at each switch
   const pillBoard = (site, { board, landed }) => ({
     board, landed, draft: getDraft,
     write(id, draft) { setDraft(id, draft); questionDrafts.told(id); },

@@ -81,6 +81,17 @@ test("the check loads each option in the sandboxed stage, so an option that read
   assert.ok(!/option A /.test(r.err), r.err);
 });
 
+// docs/adr/2026-12-26-0215-a-prototype-opens-full-screen-from-its-pill.md
+test('an option that breaks only full screen is refused, saying so', { skip }, async () => {
+  await recordPrototype('site', ['A:Fine', 'B:Framed'], false);
+  write(optionPath('site', 'A'), 'export function render(stage) { stage.innerHTML = "<p>ok</p>"; }');
+  write(optionPath('site', 'B'), 'export function render(stage) { if (parent === window && getComputedStyle(stage).transform === "none") throw new Error("not framed"); stage.innerHTML = "<p>ok</p>"; }');
+  const r = await add(['A', 'B']);
+  assert.equal(r.code, 1);
+  for (const width of [390, 1280]) assert.match(r.err, new RegExp(`option B full screen at ${width}px: .*not framed`));
+  assert.ok(!/option A |option B at/.test(r.err), r.err);
+});
+
 // docs/adr/2026-11-12-0300-a-prototype-stage-shows-what-the-board-hides-by-width.md
 // T-90's round 3 drew inside a box the board's CSS hid from 900px, so it was blank on a desktop.
 test('an option whose box is hidden at one width is refused naming its class; the stage shows the key hint and the board pane at both', { skip }, async () => {

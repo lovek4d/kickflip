@@ -51,8 +51,12 @@ window.BoardView = (function () {
       if (places.has(here)) history.scrollRestoration = 'manual';
     }
   } catch { /* no navigation timing or storage: a fresh load */ }
-  globalThis.addEventListener?.('pagehide', keepForReload);
-  globalThis.document?.addEventListener?.('visibilitychange', () => { if (document.hidden) keepForReload(); });
+  // A prototype's viewer, framed in the reader sheet, runs this file too and shares the tab's storage, but holds no board:
+  // only the page around it keeps the places.
+  if (globalThis.top === globalThis.window) {
+    globalThis.addEventListener?.('pagehide', keepForReload);
+    globalThis.document?.addEventListener?.('visibilitychange', () => { if (document.hidden) keepForReload(); });
+  }
 
   // Every board shares the hub's one origin, so each keeps its keys under site:<route>:. Thread drafts from before
   // drafts lived on the server (drafts.js) are per card and keep their own keys.

@@ -28,7 +28,9 @@
 //   GET  /prototype-<topic>.html a topic recorded in data/prototypes.json is public/prototype.html with its record
 //                                filled in (prototypePage); /prototype.html itself is 404
 //   GET  /prototype-<topic>.stage.html a recorded topic's stage, public/prototype-stage.html filled in (prototypeStage),
-//                                which its viewer frames. It and every file of the site's own public/ carry the sandbox
+//                                which its viewer frames
+//   GET  /prototype-<topic>.demo that stage as the whole screen, showing the option in ?variant= (recordedPage).
+//                                Both and every file of the site's own public/ carry the sandbox
 //                                header, a script there CORS for that opaque origin, and an HTML page there the
 //                                preview-frame.js script (docs/adr/2026-11-18-0523-previews-run-in-a-sandboxed-opaque-origin.md)
 //   GET  /...                    the site's public/, then this template's public/, then the
@@ -355,7 +357,7 @@ import { overnightTriage } from './overnight-triage.mjs';
 import { startTitleBrief, startTitleFault } from './commit-message.mjs';
 import { realFileUnder } from '../hub/files.mjs';
 import { closeSync, existsSync, mkdirSync, openSync, realpathSync } from 'node:fs';
-import { PROTOTYPE_TEMPLATE, STAGE_TEMPLATE, SANDBOX, SANDBOX_MODULE, esc, prototypePage, prototypeStage, versionOf } from './prototype-page.mjs';
+import { SANDBOX, SANDBOX_MODULE, esc, recordedPage, versionOf } from './prototype-page.mjs';
 import { launchAgent } from './agents.mjs';
 import { answerMcp, roles as mcpRoles } from './mcp.mjs';
 import { BOARD, OWNER, actorNow, asActor, mcpActor } from './actor.mjs';
@@ -373,7 +375,6 @@ import { archivePage } from './done-archive.mjs';
 import { settleMerges, tapPRMerge } from './merge-card.mjs';
 import { stageImplement, clearOwnerWait, planAgain, followUp, readNotes, resolveNoteAnswers, resolveSentAnswers, settleAnswers, settleRequested, unrecorded, handedOver } from './questions.mjs';
 import { askVisual } from './visual-answers.mjs';
-import { readPrototypes } from './prototypes.mjs';
 import { implementOnRecord } from './implement-on-record.mjs';
 import { dropAskCard, fileAsk, fileAsks, retitleAskCard } from './asks.mjs';
 import { askTapRefused, startAsk } from './ask-tap.mjs';
@@ -759,13 +760,6 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     return null;
   }
 
-  // A recorded prototype's page is the template with its record filled in, and its stage the stage template: → {proto,
-  // stage}. An unrecorded topic falls to the site's own files, so hand-written pages still open.
-  async function recordedPrototype(p) {
-    const [, topic, stage] = /^\/prototype-([a-z0-9-]+)(\.stage)?\.html$/.exec(p) || [];
-    const proto = topic ? (await readPrototypes(here)).find((r) => r.topic === topic) : null;
-    return proto ? { proto, stage: Boolean(stage) } : null;
-  }
   // docs/adr/2026-11-18-0523-previews-run-in-a-sandboxed-opaque-origin.md: an HTML page of the site's own tells the
   // reader sheet framing it its title and its link taps by message, since the sheet can't reach into its opaque origin.
   async function withPreviewFrame(html) {
@@ -1271,18 +1265,18 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
       if (p === '/index.html') { res.writeHead(302, { location: `./${url.search}`, 'cache-control': 'no-store' }).end(); return; }
 
       const shell = VIEW_PAGES.has(p.slice(1));
-      const recorded = shell ? null : await recordedPrototype(p);
+      const recorded = shell ? null : await recordedPage(here, p);
       const found = shell || recorded || ['/prototype.html', '/prototype-stage.html'].includes(p) ? null : await staticFile(decodeURIComponent(p));
-      const file = recorded ? (recorded.stage ? STAGE_TEMPLATE : PROTOTYPE_TEMPLATE) : found?.file;
+      const file = recorded?.template ?? found?.file;
       // The words show where a page opens: a link in an old thread can name one the board no longer has.
       if (!shell && !file) { res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }).end('This page isn’t on the board.'); return; }
       const ext = shell ? '.html' : path.extname(file).toLowerCase();
       if (!owner && ext === '.html') return refuse(req, res, 'signed-out');
       const st = shell ? null : await fs.stat(file);
-      // A preview: a stage, or any file of the site's own public/, which agents write.
-      const preview = Boolean(recorded?.stage || found?.own);
+      // A preview: a stage, a demo, or any file of the site's own public/, which agents write.
+      const preview = Boolean(recorded?.preview || found?.own);
       let body = shell ? Buffer.from(shellHtml({ touchIcon: await touchIcon() }))
-        : recorded ? Buffer.from(await (recorded.stage ? prototypeStage : prototypePage)(here, recorded.proto)) : await fs.readFile(file);
+        : recorded ? Buffer.from(await recorded.html()) : await fs.readFile(file);
       if (!shell && ext === '.html') body = (await pageHeaders(body.toString('utf8'))).replaceAll('{{title}}', esc((await config()).title)).replaceAll('{{touchIcon}}', await touchIcon());
       if (preview && !recorded && ext === '.html') body = await withPreviewFrame(body);
       if (!shell && ext === '.html') body = Buffer.from(await versionAssets(body, p));

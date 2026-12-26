@@ -214,7 +214,7 @@
       sw?.go(PrototypeSwitcher.optionAt(sw.prototypeOptions, sw.prototypeOption, e.data.step));
     });
     const prototypeOptions = Object.fromEntries(data.options.map((o) => [o.key, o.label]));
-    sw = PrototypeSwitcher.mount({ prototypeOptions, initial: data.options[0].key, render(key) {
+    sw = PrototypeSwitcher.mount({ prototypeOptions, initial: data.options[0].key, demo: `prototype-${data.topic}.demo`, render(key) {
       at = key;
       document.documentElement.dataset.option = key;
       if (frame.isConnected) post();
@@ -233,7 +233,7 @@
   }
 
   // The stage (prototype-stage.html): draws the option data names, a kept prototype's (ui-prototype.js), or the URL's, then
-  // each option the viewer framing it sends.
+  // each option the viewer framing it sends. A demo is the stage as a page of its own, so it shows its URL's alone.
   function stage(data) {
     const keys = data.options.map((o) => o.key);
     let cleanup = null;

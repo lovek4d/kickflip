@@ -18,6 +18,7 @@ before(async () => {
   write(path.join(site, 'data', 'owner.json'), { items: [] });
   write(path.join(site, 'public', 'visual.html'), '<html><body>A visual</body></html>');
   write(path.join(site, 'public', 'prototypes', 'p', 'A.js'), 'export function render() {}');
+  write(path.join(site, 'data', 'prototypes.json'), { prototypes: [{ topic: 'p', title: 'P', options: [{ key: 'A', label: 'Only' }] }] });
   // eslint-disable-next-line no-undef
   process.env.KICKFLIP_CLAUDE = 'true';
   cookie = `${SIGN_IN_COOKIE}=${(await redeemPin((await makePin({ home })).pin, { key: 'ip:test' }, { home })).device}`;
@@ -54,7 +55,7 @@ test("an owner's tap straight to the board's port needs the sign-in cookie; a pr
 
 test("the board's reads and pages need the sign-in; the agent paths and the app's code and preview files don't", async (t) => {
   await start(t);
-  for (const p of ['/api/board', '/api/thread?key=t%2FA1', '/api/sync?cards=open', '/_claude/events', '/uploads/x.png', '/', '/settings.html', '/visual.html']) {
+  for (const p of ['/api/board', '/api/thread?key=t%2FA1', '/api/sync?cards=open', '/_claude/events', '/uploads/x.png', '/', '/settings.html', '/visual.html', '/prototype-p.demo?variant=A']) {
     const answer = await fetch(base + p, { headers: { accept: 'text/html', 'sec-fetch-site': 'same-origin' } });
     assert.equal(answer.status, 401, p);
     assert.match(await answer.text(), /Sign in to open this kickflip\./, p);
@@ -66,5 +67,7 @@ test("the board's reads and pages need the sign-in; the agent paths and the app'
   // A sandboxed preview, an opaque origin, loads these with no cookie.
   const opaque = { origin: 'null', 'sec-fetch-site': 'cross-site' };
   for (const p of ['/ui.js', '/prototype-kit.js', '/colors.css', '/prototypes/p/A.js']) assert.equal((await fetch(base + p, { headers: opaque })).status, 200, p);
-  for (const p of ['/api/board', '/', '/visual.html']) assert.equal((await fetch(base + p, { headers: { cookie } })).status, 200, p);
+  for (const p of ['/api/board', '/', '/visual.html', '/prototype-p.demo?variant=A']) assert.equal((await fetch(base + p, { headers: { cookie } })).status, 200, p);
+  // What such a page sends is refused, even where the browser adds the cookie.
+  assert.equal((await post({ kind: 'ask', text: 'x' }, { ...opaque, cookie })).status, 403);
 });

@@ -20,10 +20,10 @@ const NAMES = { A: 'Glass', B: 'Solid', C: 'A dock with a very long name that ha
 // What each viewer's board answers, by the first part of its URL's path: its one question and that question's draft, and
 // what the page saved. One of its own, so the save a closing tab sends reaches no later viewer.
 const boards = new Map();
-const pageOf = (template, options) => {
+const pageOf = (template, options, stageKind = 'framed') => {
   const app = appLinks();
   const data = { topic: 'pill', title: 'Pill', options: options.map((key) => ({ key, label: NAMES[key], src: `prototypes/pill/${key}.js`, file: `prototypes/pill/${key}.js` })) };
-  return fs.readFileSync(new URL(`./public/${template}`, import.meta.url), 'utf8').replace('{{appStyles}}', app.appStyles).replace('{{appScripts}}', app.appScripts)
+  return fs.readFileSync(new URL(`./public/${template}`, import.meta.url), 'utf8').replace('{{appStyles}}', app.appStyles).replace('{{appScripts}}', app.appScripts).replace('{{stageKind}}', stageKind)
     .replace('{{prototypeTitle}}', 'Pill').replace('{{prototypeHeader}}', '<header class="top"><a class="back" href="./">Back</a></header>').replace('{{prototypeData}}', JSON.stringify(data));
 };
 // A dark design, B light: a long page of buttons, each counting its taps in the stage's title.
@@ -90,7 +90,8 @@ before(async () => {
     if (url.pathname === '/sheet.html') { send('text/html', sheetPage(url.searchParams)); return; }
     if (url.pathname === '/questions.html') { send('text/html', '<title>questions</title>'); return; }
     if (url.pathname === '/prototype-pill.html') { send('text/html', pageOf('prototype.html', options)); return; }
-    if (url.pathname === '/prototype-pill.stage.html') { res.setHeader('content-security-policy', 'sandbox allow-scripts'); send('text/html', pageOf('prototype-stage.html', Object.keys(NAMES))); return; }
+    const stageKind = { '/prototype-pill.stage.html': 'framed', '/prototype-pill.demo': 'demo' }[url.pathname];
+    if (stageKind) { res.setHeader('content-security-policy', 'sandbox allow-scripts'); send('text/html', pageOf('prototype-stage.html', Object.keys(NAMES), stageKind)); return; }
     const option = /^\/prototypes\/pill\/(\w)\.js$/.exec(url.pathname)?.[1];
     if (option) { res.setHeader('access-control-allow-origin', 'null'); send('text/javascript', optionSource(option)); return; }
     const file = FOLDERS.map((dir) => path.join(dir, path.basename(url.pathname))).find((f) => fs.existsSync(f) && fs.statSync(f).isFile());
@@ -193,7 +194,7 @@ async function withViewer({ phone, options, dark = false, more = {}, draft = nul
       option: () => at('new URL(view.location.href).searchParams.get("variant")'),
       on: (act) => at(`$('[data-ps="${act}"]').classList.contains('ps-on')`),
       noteOpen: () => at(`!$('.ps-note').hidden`),
-      saved, seen,
+      saved, seen, loaded, stroke,
       // Where the page has gone: the URL the sheet was handed, or the page the tab now shows.
       left: () => ev(phone ? 'window.left || null' : 'location.pathname.endsWith("questions.html") ? location.href : null'),
       // Taps the check and waits for the page to go.
@@ -336,7 +337,7 @@ for (const [options, phone] of /** @type {[string, boolean][]} */ ([['A', true],
           page: doc.documentElement.scrollWidth - view.innerWidth })`);
         assert.ok(inside(got.pill, v), JSON.stringify(got.pill));
         assert.deepEqual([got.sideways, got.small, got.page], [[], 0, 0]);
-        assert.deepEqual(got.acts, [...(options.length > 1 ? options : ''), 'note', 'check']);
+        assert.deepEqual(got.acts, [...(options.length > 1 ? options : ''), 'demo', 'note', 'check']);
         assert.equal(await v.at(`$('${CHECK}').classList.contains('ps-picked')`), true);
       });
     }
@@ -471,11 +472,58 @@ test('on an answered question the pill only looks, and the check goes back', { s
   });
 });
 
-test('a shown prototype, one option with no question, has no pill', { skip: !chromeInstalled }, async () => {
-  await withViewer({ phone: false, options: 'A', asks: false }, async (v) => {
-    assert.equal(await v.at(`view.getComputedStyle($('.ps-pill')).display`), 'none');
-  });
+// docs/adr/2026-12-26-0215-a-prototype-opens-full-screen-from-its-pill.md
+const DEMO = '[data-ps="demo"]';
+test('a shown prototype, one option with no question, has a pill of the full screen button alone', { skip: !chromeInstalled }, async () => {
+  for (const phone of [true, false]) {
+    await withViewer({ phone, options: 'A', asks: false }, async (v) => {
+      await v.shot('shown');
+      assert.deepEqual(await v.at(`[...doc.querySelectorAll('.ps-pill button')].map((b) => b.getAttribute('aria-label'))`), ['Open Glass full screen']);
+      const pill = await v.at(`box('.ps-pill')`);
+      assert.ok(inside(pill, v) && pill.w < 60, JSON.stringify(pill));
+    });
+  }
 });
+
+test('the full screen button leaves two, three and four options on one row at 390px, and at 320px four take two', { skip: !chromeInstalled }, async () => {
+  for (const [width, options, stacked] of /** @type {[number, string, boolean][]} */ ([[390, 'AB', false], [390, 'ABD', false], [390, 'ABDE', false], [320, 'AB', false], [320, 'ABD', false], [320, 'ABDE', true]])) {
+    await withViewer({ phone: true, options, width }, async (v) => {
+      await v.shot(`row-${options.length}`);
+      const [pill, isStacked] = await v.at(`[box('.ps-pill'), $('.ps-pill').classList.contains('ps-stacked')]`);
+      assert.ok(inside(pill, v), JSON.stringify(pill));
+      assert.equal(isStacked, stacked, `${options.length} options at ${width}px, ${pill.w}px wide`);
+    });
+  }
+});
+
+for (const phone of [true, false]) {
+  test(`${phone ? 'in the reader sheet' : 'alone in the tab'} the full screen button opens the option on screen as the whole window, walled off, with nothing written${phone ? '' : ', and back returns to that option'}`, { skip: !chromeInstalled }, async () => {
+    await withViewer({ phone, options: 'AB', draft: { text: 'Kept', choice: 'A' } }, async (v) => {
+      await v.tap(letter('B'));
+      const entries = await v.ev('history.length');
+      const from = await v.middle(DEMO);
+      // A lock held keeps the page out of the browser's page cache, so back loads it anew.
+      await v.ev(`(navigator.locks.request('held', () => new Promise(() => {})), true)`);
+      const opened = v.loaded();
+      // Not press, whose screenshot after the tap may never come from a page on its way out.
+      await v.stroke(from);
+      await opened;
+      await v.ev('PrototypeKit.drawn');
+      assert.match(await v.ev('location.href'), /\/prototype-pill\.demo\?variant=B$/);
+      assert.deepEqual(await v.ev(`[self.origin, document.documentElement.dataset.option, document.querySelectorAll('.ps-pill, iframe').length, history.length]`), ['null', 'B', 0, entries + 1]);
+      // What an option fixes to the bottom is at the screen's, not at the end of a long design.
+      assert.equal(await v.ev(`(() => { const bar = document.createElement('div'); bar.style.cssText = 'position:fixed;bottom:0;height:10px'; document.getElementById('stage').append(bar); return innerHeight - bar.getBoundingClientRect().bottom; })()`), 0);
+      assert.deepEqual([v.board.saves, v.board.posts], [[], []]);
+      if (phone) return;
+      await v.shot('demo');
+      const back = v.loaded();
+      await v.ev('(history.back(), true)');
+      await back;
+      assert.equal(await v.option(), 'B');
+      assert.equal(await v.at(`$('.ps-seg[aria-pressed="true"]').dataset.option`), 'B');
+    });
+  });
+}
 
 test('the keyboard reaches every control: Space and Enter press it and keep it in focus, arrows switch, Escape closes the note onto the pencil', { skip: !chromeInstalled }, async () => {
   await withViewer({ phone: false, options: 'AB' }, async (v) => {
@@ -487,6 +535,8 @@ test('the keyboard reaches every control: Space and Enter press it and keep it i
     await v.key(' ', 32);
     assert.deepEqual([await v.option(), await focused()], ['A', 'go']);
     await v.key('Tab', 9);
+    await v.key('Tab', 9);
+    assert.equal(await focused(), 'demo');
     await v.key('Tab', 9);
     assert.equal(await focused(), 'note');
     await v.key(' ', 32);

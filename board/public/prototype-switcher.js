@@ -4,7 +4,7 @@
 // docs/adr/2026-11-16-0514-prototypes-and-visuals-open-in-the-reader-sheet.md,
 // docs/adr/2026-12-24-1205-the-prototype-selector-is-a-pill-you-can-drag.md).
 // Load it with a relative src after claude.js, on a page whose header leads with the back arrow, then call
-//   const sw = PrototypeSwitcher.mount({ prototypeOptions: { A: 'Name', … }, initial: 'A', render(key) {…}, above: el? })
+//   const sw = PrototypeSwitcher.mount({ prototypeOptions: { A: 'Name', … }, initial: 'A', render(key) {…}, demo: page?, above: el? })
 // render runs at mount and on each switch; sw.prototypeOption is the current key. A prototypeOption is one of the page's
 // designs, and an option of the question it may be opened for is always question.options'. The page's header is hidden: a ✕ at the top
 // right goes back as its back arrow does. Framed in the board's reader sheet, the sheet's header takes the ✕'s and the
@@ -16,8 +16,9 @@
 //                question's, when one of its options has the design's key; the check is green on the design picked,
 //                whose letter carries a small green check
 // Both are the question's draft {choice, note}, shared with the questions sheet and saved as they change; nothing is
-// sent from here. A question already sent shows what was sent and changes nothing. A single option has no name or
-// letters, so a shown prototype, one option and no ?q=, has no pill. A card with more than one prototype page, rounds and
+// sent from here. A question already sent shows what was sent and changes nothing. demo: the page that shows ?variant='s
+// option as the whole screen, which a button left of the pencil opens in this window, question or none; without it there
+// is no button. A single option has no name or letters, so a shown prototype, one option and no ?q=, has that button alone. A card with more than one prototype page, rounds and
 // shown versions, gets a Round pill at the top left, which opens a sheet of them (the board's card prototypes.pages,
 // board/prototype-rounds.mjs); a shown page finds its card there by its page. The question, its draft and the card come
 // live from the board's page around this one (ui-questions.js pillBoard), so the first paint is whole. above: a page's own controls, put after
@@ -96,11 +97,13 @@
   const icon = (size, path, { filled = false, width = 2 } = {}) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="${filled ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`;
   const PENCIL = 'M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z';
   const CHECK = 'm5 12 5 5 9-10';
+  const CORNERS = 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5';
 
-  // The pill's inside: the name and the letters of several options, and the question's tools, when it has them. tools:
-  // null, or {picked, note, locked} as heldOf gives them with canPick, whether the question offers the current design.
-  // message: a line in place of the tools. An empty string is no pill at all.
-  function pillHtml({ prototypeOptions, prototypeOption, tools = null, noteOpen = false, message = '' }) {
+  // The pill's inside: the name and the letters of several options, the full screen button where the page has a demo, and
+  // the question's tools, when it has them. tools: null, or {picked, note, locked} as heldOf gives them with canPick,
+  // whether the question offers the current design. message: a line in place of the question's tools. An empty string is
+  // no pill at all.
+  function pillHtml({ prototypeOptions, prototypeOption, demo = false, tools = null, noteOpen = false, message = '' }) {
     const keys = Object.keys(prototypeOptions);
     const label = prototypeOptions[prototypeOption];
     const several = keys.length > 1;
@@ -111,15 +114,22 @@
     const tool = (ps, state, attrs, inside) => `<button type="button" class="ps-tool${state}" data-ps="${ps}" ${attrs}>${inside}</button>`;
     const parts = [];
     if (several) parts.push(`<div class="ps-segs"><span class="ps-glide"></span>${keys.map(letter).join('')}</div>`);
+    const buttons = [];
+    if (demo) {
+      const opens = `Open ${label} full screen`;
+      buttons.push(tool('demo', '', `aria-label="${esc(opens)}" title="${esc(opens)}"`, icon(20, CORNERS)));
+    }
     if (tools) {
       const mine = tools.picked === prototypeOption;
       const written = Boolean(tools.note.trim());
       // A sent question's check only goes back, on any design.
       const does = tools.locked ? 'Back to the question' : mine ? 'Picked, back to the question' : tools.canPick ? `Pick ${label}` : 'The question doesn’t offer this design';
-      parts.push(`<div class="ps-tools">${
-        tool('note', written ? ' ps-on' : '', `aria-expanded="${noteOpen}" aria-label="Note${written ? ', written' : ''}"${tools.locked && !written ? ' disabled' : ''}`, icon(20, PENCIL, { filled: written }))}<span class="ps-divider" aria-hidden="true"></span>${
-        tool('check', mine ? ' ps-picked' : '', `aria-label="${esc(does)}" title="${esc(does)}"${!tools.locked && !tools.canPick ? ' disabled' : ''}`, icon(21, CHECK, { width: mine ? 3 : 2 }))}</div>`);
+      buttons.push(
+        tool('note', written ? ' ps-on' : '', `aria-expanded="${noteOpen}" aria-label="Note${written ? ', written' : ''}"${tools.locked && !written ? ' disabled' : ''}`, icon(20, PENCIL, { filled: written })),
+        '<span class="ps-divider" aria-hidden="true"></span>',
+        tool('check', mine ? ' ps-picked' : '', `aria-label="${esc(does)}" title="${esc(does)}"${!tools.locked && !tools.canPick ? ' disabled' : ''}`, icon(21, CHECK, { width: mine ? 3 : 2 })));
     }
+    if (buttons.length) parts.push(`<div class="ps-tools">${buttons.join('')}</div>`);
     return `${several ? `<div class="ps-name">${esc(label)}</div>` : ''}${message ? `<div class="ps-name ps-message">${esc(message)}</div>` : ''}${parts.length ? `<div class="ps-row">${parts.join('')}</div>` : ''}`;
   }
 
@@ -339,7 +349,7 @@ main.proto-main { padding-top:calc(60px + env(safe-area-inset-top)); }
     return { click: (e) => { const after = dragged && e.detail > 0; dragged = false; return after; } };
   }
 
-  function mount({ prototypeOptions, initial, render, above = null }) {
+  function mount({ prototypeOptions, initial, render, demo = null, above = null }) {
     const keys = Object.keys(prototypeOptions);
     // A single option, a shown prototype's, has nothing to switch to.
     const single = keys.length < 2;
@@ -432,7 +442,7 @@ main.proto-main { padding-top:calc(60px + env(safe-area-inset-top)); }
     function paint() {
       const now = held();
       const tools = qid && !message ? { ...now, canPick: Boolean(question?.options?.some((o) => o.id === prototypeOption)) } : null;
-      const html = pillHtml({ prototypeOptions, prototypeOption, tools, noteOpen: !note.hidden, message });
+      const html = pillHtml({ prototypeOptions, prototypeOption, demo: Boolean(demo), tools, noteOpen: !note.hidden, message });
       if (html !== pillDrawn) {
         // Painting replaces the buttons, so the one in focus is found again.
         const { ps, option: letter } = pill.contains(document.activeElement) ? /** @type {HTMLElement} */ (document.activeElement).dataset : { ps: null, option: null };
@@ -446,6 +456,7 @@ main.proto-main { padding-top:calc(60px + env(safe-area-inset-top)); }
     function go(next) {
       prototypeOption = next;
       setPageURL((asked) => asked.set('variant', next));
+      around.showing?.(next);
       paint();
       render(next);
     }
@@ -512,6 +523,13 @@ main.proto-main { padding-top:calc(60px + env(safe-area-inset-top)); }
       if (!held().locked) change({ choice: prototypeOption });
       back();
     }
+    // [A prototype opens full screen from its pill](../../docs/adr/2026-12-26-0215-a-prototype-opens-full-screen-from-its-pill.md)
+    // The option on screen in place of the whole app, a history entry of its own, so back returns here.
+    function openDemo() {
+      const url = new URL(demo, pageURL());
+      url.searchParams.set('variant', prototypeOption);
+      window.top.location.assign(url.href);
+    }
     function openNote(open) {
       note.hidden = !open;
       paint();
@@ -543,6 +561,7 @@ main.proto-main { padding-top:calc(60px + env(safe-area-inset-top)); }
       const button = e.target.closest('[data-ps]');
       const act = button?.dataset.ps;
       if (act === 'go') switchTo(button.dataset.option);
+      else if (act === 'demo') openDemo();
       else if (act === 'note') openNote(note.hidden);
       else if (act === 'check') check();
     });

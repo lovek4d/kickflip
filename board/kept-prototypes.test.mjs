@@ -221,9 +221,13 @@ test("a kept prototype opens from the device with the network off, in its sandbo
       return tx;
     };
   }` });
-  const loaded = /** @type {Promise<void>} */ (new Promise((resolve) => { const off = tab.on((m) => { if (m.method === 'Page.loadEventFired') { off(); resolve(); } }); }));
-  await tab.cdp('Page.navigate', { url: `${hub.base}/shop/` });
-  await loaded;
+  // Does what loads another page, and waits for its load.
+  const loads = async (act) => {
+    const loaded = /** @type {Promise<void>} */ (new Promise((resolve) => { const off = tab.on((m) => { if (m.method === 'Page.loadEventFired') { off(); resolve(); } }); }));
+    await act();
+    await loaded;
+  };
+  await loads(() => tab.cdp('Page.navigate', { url: `${hub.base}/shop/` }));
   const KEPT = "BoardUI.boardCopy(new URL('/shop/', location.href).href).then((c) => JSON.stringify(Object.entries(c?.prototypes || {}).map(([key, packs]) => [key, Object.keys(packs)])))";
   const CART = '[["shop/B1",["cart","cart-again"]]]';
   await reached(`${KEPT}.then((kept) => kept === '${CART}')`, "the active task's prototypes are on the device, and the Done task's isn't");
@@ -261,6 +265,19 @@ test("a kept prototype opens from the device with the network off, in its sandbo
   await run(`${PILL}.click()`);
   await network(false);
 
+  // [A prototype opens full screen from its pill](../docs/adr/2026-12-26-0215-a-prototype-opens-full-screen-from-its-pill.md)
+  // Its option takes the whole window, and back returns to it in the sheet, though the browser dropped the board's page:
+  // a lock held keeps a page out of the browser's page cache.
+  await run(`(navigator.locks.request('held', () => new Promise(() => {})), true)`);
+  await loads(() => run(`(${FRAME}.contentDocument.querySelector('[data-ps="demo"]').click(), true)`));
+  await reached('heard.length', 'the demo draws');
+  assert.deepEqual(await run('[location.pathname + location.search, heard[0].option, heard[0].origin, heard[0].stored]'), ['/shop/prototype-cart.demo?variant=B', 'B', 'null', 'refused']);
+  await loads(() => run('(history.back(), true)'));
+  assert.equal(await run(`performance.getEntriesByType('navigation')[0].type`), 'back_forward', 'the board loaded anew');
+  await reached('heard.length', 'the prototype draws again');
+  assert.deepEqual(await run(`[location.pathname,heard[0].option, ${FRAME}.contentDocument.querySelector('.ps-seg[aria-pressed="true"]').dataset.option]`), ['/shop/', 'B', 'B']);
+  await reached(`${KEPT}.then((kept) => kept === '${CART}')`, 'its device copy is as it was');
+
   write(itemsFile, items('done'));
   board.changed('data/items.json');
   await reached(`${KEPT}.then((kept) => kept === '[]')`, "a closed task's prototype leaves the device");
@@ -274,5 +291,10 @@ test("a kept prototype opens from the device with the network off, in its sandbo
   await open('shelf', 'q2');
   await reached('heard.length', 'it draws');
   assert.equal(await run(`${FRAME}.keptPage === undefined && [...document.querySelectorAll('iframe.reader-frame')].some((f) => f.src.includes('/shop/prototype-shelf.html'))`), true);
+  await run(`heard.length = 0; ${FRAME}.contentDocument.querySelector('[data-ps="go"][data-option="B"]').click()`);
+  await reached('heard.length', 'it switches');
+  await loads(() => tab.cdp('Page.reload'));
+  await reached('heard.length === 2', 'a reload brings it back over the one beneath');
+  assert.deepEqual(await run(`[heard.map((h) => h.option), [...document.querySelectorAll('iframe.reader-frame')].filter((f) => /prototype-shelf\\.html\\?q=q2&variant=B$/.test(f.src)).length]`), [['B', 'B'], 1], 'each on its option, with no other drawn first');
   fs.rmSync(path.join(web, 'manifest.json'));
 });

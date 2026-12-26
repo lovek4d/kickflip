@@ -17,6 +17,11 @@
      clip its paint. */
   #stage { position: relative; max-width: 1180px; min-width: 0; margin: 0 auto; contain: layout paint; transform: translateZ(0); isolation: isolate; overflow-x: clip; padding: 0 16px; }
   #stage:has(> .kit-hub) { padding: 0; }
+  /* A demo (board/prototype-page.mjs) is the whole screen: the stage holds nothing in, so position: fixed is the screen's, and
+     the page keeps clear of the phone's safe areas. */
+  .demo #stage { contain: none; transform: none; isolation: auto; }
+  .demo main.proto-main { padding: calc(16px + env(safe-area-inset-top)) env(safe-area-inset-right) calc(16px + env(safe-area-inset-bottom)) env(safe-area-inset-left); }
+  .demo main.proto-main:has(> #stage > .kit-hub) { padding-top: env(safe-area-inset-top); }
   #stage .top { position: static; }
   #stage .hub-view main { padding-bottom: 16px; }
   .kit-missing { margin: 0; padding: 16px; border: 1px dashed var(--line); border-radius: 12px; color: var(--muted); overflow-wrap: anywhere; }
@@ -51,7 +56,7 @@
   #stage .kit-sheet-body { padding: 6px 16px 16px; }
 </style>
 </head>
-<body>
+<body class="{{stageKind}}">
 <main class="proto-main"><div id="stage"></div></main>
 <div class="toast" id="protoToast" role="status" hidden></div>
 <script id="prototypeData" type="application/json">{{prototypeData}}</script>

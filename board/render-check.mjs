@@ -1,6 +1,6 @@
 // docs/adr/2026-11-07-0900-a-prototype-question-publishes-only-when-every-take-renders.md
-// Loads every option of a recorded prototype in headless Chrome, at phone and desktop width, from the stage the board
-// serves, sandboxed as the board serves it (docs/adr/2026-11-18-0523-previews-run-in-a-sandboxed-opaque-origin.md), and refuses naming each option that throws, logs a console error or leaves its stage empty or hides a box at one of the two widths.
+// Loads every option of a recorded prototype in headless Chrome, at phone and desktop width, from the stage and the demo the
+// board serves, sandboxed as the board serves it (docs/adr/2026-11-18-0523-previews-run-in-a-sandboxed-opaque-origin.md), and refuses naming each option that throws, logs a console error or leaves its stage empty or hides a box at one of the two widths.
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import http from 'node:http';
@@ -10,7 +10,7 @@ import { chromePath, ChromeStartError, openTab, startChrome } from '../shared/ch
 import { runDir } from '../shared/run-dir.mjs';
 import { BoardError } from './checks.mjs';
 import { readPrototypes } from './prototypes.mjs';
-import { SANDBOX, SANDBOX_MODULE, prototypeStage, stagePath } from './prototype-page.mjs';
+import { SANDBOX, SANDBOX_MODULE, demoPath, prototypeStage, stagePath } from './prototype-page.mjs';
 
 const board = path.dirname(fileURLToPath(import.meta.url));
 const WIDTHS = [390, 1280];
@@ -117,22 +117,26 @@ async function withChrome(fn) {
 // Throws a BoardError listing each failing option and width, or returns when every option of prototype topic renders.
 export async function checkOptionsRender(site, topic) {
   const proto = (await readPrototypes(site)).find((p) => p.topic === topic);
-  const { url, close } = await servePage(site, stagePath(topic), () => prototypeStage(site, proto));
+  const stage = await servePage(site, stagePath(topic), () => prototypeStage(site, proto));
+  const demo = await servePage(site, demoPath(topic), () => prototypeStage(site, proto, 'demo'));
   try {
     const failures = await withChrome(async (chrome) => {
       const found = [];
       for (const { key } of proto.options) {
         const hidden = [];
         for (const width of WIDTHS) {
-          for (const p of await checkPage(chrome, `${url}?variant=${key}`, width)) found.push(`option ${key} at ${width}px: ${p}`);
+          const problems = await checkPage(chrome, `${stage.url}?variant=${key}`, width);
+          found.push(...problems.map((p) => `option ${key} at ${width}px: ${p}`));
           hidden.push((await chrome.cdp('Runtime.evaluate', { expression: HIDDEN, returnByValue: true })).result.value || []);
+          // One that already fails in its viewer would fail the same way here.
+          if (!problems.length) found.push(...(await checkPage(chrome, `${demo.url}?variant=${key}`, width)).map((p) => `option ${key} full screen at ${width}px: ${p}`));
         }
         for (const p of hiddenAtOneWidth(hidden)) found.push(`option ${key}: ${p}`);
       }
       return found;
     });
     if (failures.length) throw new BoardError(`prototype ${topic} does not render, so its question is not published; fix the option files and ask again:\n${failures.join('\n')}`);
-  } finally { close(); }
+  } finally { stage.close(); demo.close(); }
 }
 
 // docs/adr/2026-12-05-0243-an-artifact-is-checked-to-scroll-and-publishes-as-a-claude-artifact.md

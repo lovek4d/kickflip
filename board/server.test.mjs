@@ -1631,6 +1631,11 @@ test("a prototype's stage and every file of the site's own public/ come sandboxe
     const json = /<script id="prototypeData" type="application\/json">(.*?)<\/script>/.exec(stage.body.toString())[1];
     assert.deepEqual(JSON.parse(json).options.map((t) => [t.key, /^prototypes\/moon\/A\.js\?v=/.test(t.src)]), [['A', true]]);
     assert.match(stage.body.toString(), /PrototypeKit\.stage\(/);
+    // docs/adr/2026-12-26-0215-a-prototype-opens-full-screen-from-its-pill.md
+    assert.match(stage.body.toString(), /<body class="framed">/);
+    const demo = await raw('/prototype-moon.demo?variant=A');
+    assert.deepEqual([demo.status, csp(demo), demo.headers['content-type']], [200, 'sandbox allow-scripts', stage.headers['content-type']]);
+    assert.match(demo.body.toString(), /<title>Moon<\/title>[\s\S]*<body class="demo">[\s\S]*PrototypeKit\.stage\(/);
     const viewer = await raw('/prototype-moon.html');
     assert.equal(csp(viewer), undefined);
     assert.match(viewer.body.toString(), /PrototypeKit\.start\(/);
@@ -1645,7 +1650,7 @@ test("a prototype's stage and every file of the site's own public/ come sandboxe
       const own = await raw(p);
       assert.deepEqual([own.status, csp(own), own.headers['access-control-allow-origin']], [200, undefined, undefined], p);
     }
-    for (const p of ['/prototype-stage.html', '/prototype-gone.stage.html']) assert.equal((await raw(p)).status, 404, p);
+    for (const p of ['/prototype-stage.html', '/prototype-gone.stage.html', '/prototype-gone.demo']) assert.equal((await raw(p)).status, 404, p);
   } finally {
     fs.rmSync(path.join(site, 'data', 'prototypes.json'));
     for (const p of ['prototypes', 'visuals', 'shape.svg']) fs.rmSync(path.join(pub, p), { recursive: true });

@@ -107,6 +107,20 @@ test('one option has the tools alone, several with no question the letters alone
   assert.equal(sw.pillHtml({ prototypeOptions: one, prototypeOption: 'A' }), '');
 });
 
+// docs/adr/2026-12-26-0215-a-prototype-opens-full-screen-from-its-pill.md
+test('a page with a demo has the full screen button left of the pencil, named for the option on screen, question or none, sent or not', () => {
+  const one = { A: 'The <menu>' };
+  const acts = (more) => [...sw.pillHtml({ prototypeOptions: OPTIONS, prototypeOption: 'B', demo: true, ...more }).matchAll(/data-ps="(\w+)"/g)].map((m) => m[1]);
+  assert.deepEqual(acts({ tools: tools() }), ['go', 'go', 'demo', 'note', 'check']);
+  assert.deepEqual(acts({ tools: tools({ locked: true, picked: 'A' }) }), ['go', 'go', 'demo', 'note', 'check']);
+  assert.deepEqual(acts({}), ['go', 'go', 'demo']);
+  assert.deepEqual(acts({ message: 'Gone' }), ['go', 'go', 'demo']);
+  const alone = sw.pillHtml({ prototypeOptions: one, prototypeOption: 'A', demo: true });
+  assert.match(button(alone, 'demo'), /aria-label="Open The &lt;menu&gt; full screen"/);
+  assert.equal(text(alone), '', 'the button alone');
+  assert.doesNotMatch(alone, /ps-divider/);
+});
+
 const PAGE = { width: 390, height: 800 };
 const ROOM = { left: 8, top: 8, right: 382, bottom: 792 };
 

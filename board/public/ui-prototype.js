@@ -52,7 +52,7 @@
         appScripts: `${scripts}\n${script(`ClaudeSite = ClaudeSite.site(${json(site)});`)}` }),
       page: {
         url,
-        stage: (option) => pageOf(stage, site, own, { ...common, prototypeTitle: esc(`${pack.title} · stage`), prototypeData: json({ ...data, option }),
+        stage: (option) => pageOf(stage, site, own, { ...common, stageKind: 'framed', prototypeTitle: esc(`${pack.title} · stage`), prototypeData: json({ ...data, option }),
           appScripts: `<script type="importmap">${json({ imports })}</script>\n${scripts}` }),
       },
     };
