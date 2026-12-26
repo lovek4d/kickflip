@@ -13,7 +13,7 @@
   inside its frame, so the board's styles don't reach it. A table goes in <div class="table-wrap">.
 
   Colours are the board's variables (shared/colors.css): var(--text), var(--muted), var(--bg), var(--panel), var(--line),
-  var(--chip) and var(--accent). Images, CSS and script are inline. No board script, no dialog, nothing fixed or sticky,
+  var(--chip) and var(--accent). A corner is one of its steps: var(--radius-s), -m, -l or -xl. Images, CSS and script are inline. No board script, no dialog, nothing fixed or sticky,
   no overflow hidden on html or body.
 -->
 <html lang="en">
@@ -47,9 +47,9 @@ figure.frame figcaption b { color: var(--text); font-weight: 600; }
 .table-wrap table { border-collapse: collapse; width: 100%; font-size: 15px; }
 .table-wrap :is(th, td) { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
 .table-wrap th { font-weight: 600; color: var(--muted); font-size: 13px; }
-:is(header.decided, section.part > p, figcaption, .table-wrap) code { background: var(--chip); border-radius: 4px; padding: .1em .35em; font: .9em ui-monospace, Menlo, monospace; }
+:is(header.decided, section.part > p, figcaption, .table-wrap) code { background: var(--chip); border-radius: var(--radius-s); padding: .1em .35em; font: .9em ui-monospace, Menlo, monospace; }
 /* A frame is the board's ground, with the board's own text size. */
-.frame-body { background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 16px; overflow-x: auto; font-size: 14px; line-height: 1.45; }
+.frame-body { background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius-l); padding: 16px; overflow-x: auto; font-size: 14px; line-height: 1.45; }
 .frame-body > :is(img, svg, video, canvas) { max-width: 100%; height: auto; }
 /* The sidebar and a sheet sit in their frame, where the board pins them to the screen's edge. */
 .frame-body :is(.sidebar, .sheet) { position: static; transform: none; visibility: visible; max-height: none; }

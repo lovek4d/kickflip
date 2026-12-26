@@ -42,7 +42,7 @@ body { display: grid; place-content: center; justify-items: center; gap: 10px; p
 .rf-sub { margin: 0; font-size: var(--size-body); color: var(--muted); }
 .rf-form { width: min(420px, 100%); margin-top: 14px; }
 .rf-boxes { position: relative; display: flex; justify-content: center; gap: 6px; cursor: text; }
-.rf-box { flex: 1; max-width: 40px; height: 50px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); font-size: var(--size-headline); font-weight: 600; font-variant-numeric: tabular-nums; }
+.rf-box { flex: 1; max-width: 40px; height: 50px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: var(--radius-m); background: var(--panel); font-size: var(--size-headline); font-weight: 600; font-variant-numeric: tabular-nums; }
 .rf-box:nth-child(4) { margin-right: 10px; }
 .rf-boxes:focus-within .rf-box.cur { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .rf-boxes:focus-within .rf-box.cur::after { content: ""; width: 2px; height: 24px; background: var(--accent); animation: rf-caret 1s steps(2) infinite; }
@@ -55,7 +55,7 @@ body { display: grid; place-content: center; justify-items: center; gap: 10px; p
 .rf-status.bad { color: var(--bad); }
 .rf-status.info { color: var(--accent); }
 body a { color: var(--accent); }
-body code { background: var(--chip); padding: 2px 6px; border-radius: 6px; font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: inherit; }`;
+body code { background: var(--chip); padding: 2px 6px; border-radius: var(--radius-s); font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: inherit; }`;
 
 const escAttr = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 

@@ -24,7 +24,7 @@
   .demo main.proto-main:has(> #stage > .kit-hub) { padding-top: env(safe-area-inset-top); }
   #stage .top { position: static; }
   #stage .hub-view main { padding-bottom: 16px; }
-  .kit-missing { margin: 0; padding: 16px; border: 1px dashed var(--line); border-radius: 12px; color: var(--muted); overflow-wrap: anywhere; }
+  .kit-missing { margin: 0; padding: 16px; border: 1px dashed var(--line); border-radius: var(--radius-l); color: var(--muted); overflow-wrap: anywhere; }
   #protoToast { position: fixed; z-index: 40; left: 50%; top: max(12px, env(safe-area-inset-top)); transform: translateX(-50%); max-width: calc(100vw - 32px); }
   #protoToast[hidden] { display: none; }
 
@@ -42,7 +42,7 @@
   /* iOS Safari zooms the page when it focuses a field under 16px. */
   #stage :where(input, select, textarea) { font-size: var(--size-field); }
   #stage .kit-sidebar.sidebar { position: relative; inset: auto; z-index: auto; transform: none; visibility: visible; transition: none;
-    width: min(320px, 100%); height: 640px; margin: 0 auto; padding: 0 8px; border: 1px solid var(--line); border-radius: 14px; }
+    width: min(320px, 100%); height: 640px; margin: 0 auto; padding: 0 8px; border: 1px solid var(--line); border-radius: var(--radius-xl); }
   #stage .kit-sidebar.sidebar:not(.kit-head) > header.top { display: none; }
   @media (min-width: 900px) { #stage .kit-sidebar.sidebar { width: 272px; } }
   /* Everything an option draws shows at every width: the board's width-gated hides are undone here (page.css hides
@@ -50,8 +50,8 @@
      still hidden at one of its two widths, so a gate missed here fails the prototype instead of drawing blank. */
   #stage .board-pane { display: block; position: static; height: auto; overflow: visible; border-left: 0; padding: 0; }
   #stage .key-hint { display: inline; }
-  #stage .kit-sheet-strip { padding: 32px 0 0; border-radius: 12px; background: rgba(0,0,0,.35); overflow: hidden; }
-  #stage .kit-sheet { max-width: 560px; margin: 0 auto; border: 1px solid var(--line); border-bottom: 0; border-radius: 16px 16px 0 0; background: var(--panel); color: var(--text); box-shadow: 0 -8px 30px rgba(0,0,0,.18); }
+  #stage .kit-sheet-strip { padding: 32px 0 0; border-radius: var(--radius-l); background: rgba(0,0,0,.35); overflow: hidden; }
+  #stage .kit-sheet { max-width: 560px; margin: 0 auto; border: 1px solid var(--line); border-bottom: 0; border-radius: var(--radius-xl) var(--radius-xl) 0 0; background: var(--panel); color: var(--text); box-shadow: 0 -8px 30px rgba(0,0,0,.18); }
   #stage .kit-sheet .sheet-head { padding: 10px 16px 0; }
   #stage .kit-sheet-body { padding: 6px 16px 16px; }
 </style>

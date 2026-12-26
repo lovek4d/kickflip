@@ -12,7 +12,7 @@ test('the reader takes the right pane: below the header, to the right edge, at t
   assert.match(panel, /width: var\(--sheet-w\)/);
   assert.match(wide, /\n  body \{ --sheet-w: var\(--pane-w, calc\(\(100vw - var\(--sidebar-w, 0px\)\) \/ 2\)\)/);
   assert.match(panel, /max-width: none/);
-  assert.match(panel, /border-radius: 0/);
+  assert.match(panel, /border-radius: var\(--radius-none\)/);
 });
 
 test('the board stays visible beside it and it slides in from the right', () => {
@@ -70,7 +70,7 @@ test('from 900px the reader is stacked by --layer, and settings leaves the pane 
   const centred = wide.match(/\n\s*\.settings-modal \{[^}]*\}/)?.[0] ?? '';
   assert.match(centred, /inset: 0; margin: auto/);
   assert.match(centred, /width: min\(680px, calc\(100% - 48px\)\)/);
-  assert.match(centred, /border-radius: 18px/);
+  assert.match(centred, /border-radius: var\(--radius-xl\);/);
   assert.match(wide, /\.settings-modal\[open\][^{]*\{ animation: none/);
 });
 
@@ -88,7 +88,7 @@ test('opening or closing the rail re-fits the pane', () => {
 test('while the pane is collapsed the reader family stands on the bottom edge in the phone style, dimming the board', () => {
   const sheet = wide.match(/\n  html\.pane-collapsed \.sheet\.reader-sheet \{[^}]*\}/)?.[0] ?? '';
   assert.match(sheet, /inset: auto 0 0 0; margin: 0 auto; width: 100%; max-width: 560px;/);
-  assert.match(sheet, /border-radius: 16px 16px 0 0/);
+  assert.match(sheet, /border-radius: var\(--radius-xl\) var\(--radius-xl\) 0 0/);
   assert.match(wide, /html\.pane-collapsed \.reader-sheet \{ --dim: \.35; \}/);
   assert.match(wide, /html\.pane-collapsed \.sheet\.reader-sheet\[open\] \{ animation: sheet-in/);
   assert.match(wide, /html\.pane-collapsed \.sheet\.reader-sheet\.closing \{ animation: sheet-out/);

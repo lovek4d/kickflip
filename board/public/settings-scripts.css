@@ -17,7 +17,7 @@
 .view-settings .script-box h3 { margin: 0; font-size: var(--size-title); overflow-wrap: anywhere; }
 .view-settings .script-code { box-sizing: border-box; width: 100%; margin: 0; overflow: auto; overscroll-behavior: contain; tab-size: 2; white-space: pre; overflow-wrap: normal; font-family: ui-monospace, Menlo, monospace; line-height: 1.45; }
 .view-settings textarea.script-code { height: 56dvh; min-height: 220px; resize: vertical; }
-.view-settings pre.script-code { max-height: 56dvh; padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--chip); font-size: var(--size-control); }
+.view-settings pre.script-code { max-height: 56dvh; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius-m); background: var(--chip); font-size: var(--size-control); }
 .view-settings .both textarea.script-code { height: 30dvh; min-height: 160px; }
 .view-settings .both pre.script-code { max-height: 30dvh; }
 .view-settings .script-box p { margin: 0; }

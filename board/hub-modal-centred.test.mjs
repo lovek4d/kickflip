@@ -8,7 +8,7 @@ const block = desktopCss.match(/\n  \.settings-modal \{[^]*?\n  \.settings-modal
 test('from 900px a hub modal is centred, width capped, with its backdrop kept', () => {
   assert.match(block, /inset: 0; margin: auto/);
   assert.match(block, /width: min\(680px/);
-  assert.match(block, /border-radius: 18px/);
+  assert.match(block, /border-radius: var\(--radius-xl\);/);
   assert.doesNotMatch(block, /::backdrop/);
 });
 

@@ -2,7 +2,7 @@
    attachments, request row and send buttons, and the image viewer. The board's stylesheets link in one order
    (docs/adr/2026-12-19-0545-the-boards-stylesheet-is-six-files-linked-in-one-order.md). */
 .thread { border-top: 1px dashed var(--line); padding-top: 8px; }
-.msg { margin: 8px 0; padding: 7px 10px; border-radius: 10px; max-width: 100%; }
+.msg { margin: 8px 0; padding: 7px 10px; border-radius: var(--radius-l); max-width: 100%; }
 .msg.claude { background: var(--claude); }
 .msg.love { background: var(--accent-soft); }
 /* Grey is every voice neither the owner's nor the orchestrator's: a teammate's Slack reply or Linear comment, a builder, any other; its header names it. */
@@ -31,7 +31,7 @@
 .report-line:not(:has(> .msg > .clamp.overflows)) > .link { display: none; }
 .report-line:has(> .msg > .clamp.overflows) > .msg.other { height: 0; margin-block: 0; padding-block: 0; overflow: hidden; visibility: hidden; }
 .thread form { margin-top: 8px; }
-.thread-more { display: block; margin: -2px 0 2px -2px; padding: 8px 12px; background: none; border: 0; border-radius: 8px;
+.thread-more { display: block; margin: -2px 0 2px -2px; padding: 8px 12px; background: none; border: 0; border-radius: var(--radius-m);
   color: var(--accent); font-size: var(--size-control); font-weight: 500; text-align: left; }
 .thread-more:hover { text-decoration: underline; }
 .thread-more:active { background: var(--accent-soft); }
@@ -39,14 +39,14 @@
 .thread-more .n { color: var(--muted); font-weight: 400; }
 .thread-more[data-lane-more] { color: var(--muted); font-weight: 700; }
 /* [answered asks fold into the one Done list](docs/adr/2026-11-09-1430-answered-asks-fold-into-the-one-done-list.md): Done's Show more, the thread's look as a row of the lane's list */
-.list > .thread-more { width: 100%; margin: 0; border-top: 1px solid var(--line); border-radius: 0; }
+.list > .thread-more { width: 100%; margin: 0; border-top: 1px solid var(--line); border-radius: var(--radius-none); }
 
 .calls ul { margin: 4px 0 8px; padding-left: 18px; font-size: var(--size-control); }
 .msg .reply, .msg .small, .rep, .sent { overflow-wrap: anywhere; }
 
 /* Attachments */
 .attach { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px;
-  border-radius: 8px; color: var(--muted); cursor: pointer; flex: none; overflow: hidden; }
+  border-radius: var(--radius-m); color: var(--muted); cursor: pointer; flex: none; overflow: hidden; }
 .attach:hover, .attach:focus-within { color: var(--text); background: var(--chip); }
 /* A file input draws its "Choose File" text at the 16px coarse-pointer size, wider than the button; iOS Safari widens the page to fit it. */
 .attach input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; padding: 0; border: 0; font-size: 0; }
@@ -54,23 +54,23 @@
 /* A composer's text box (BoardUI.dropZone), its attach button inside at the bottom right with the text kept clear of it:
    while files are dragged over the composer, attach.js marks it .dragging and the box gets a dashed accent outline
    with Drop to attach over it. */
-.dz { position: relative; clear: both; border-radius: 8px; }
+.dz { position: relative; clear: both; border-radius: var(--radius-m); }
 .dz > textarea { display: block; padding-bottom: 40px; }
 .dz > .attach { position: absolute; right: 6px; bottom: 6px; width: 32px; height: 32px; z-index: 1; }
 .paste-chip { display: none; position: absolute; left: 6px; bottom: 6px; z-index: 1; align-items: center; background: var(--chip); color: var(--muted);
-  border: 0; border-radius: 999px; padding: 3px 10px; font-size: var(--size-status); cursor: pointer; }
+  border: 0; border-radius: var(--radius-pill); padding: 3px 10px; font-size: var(--size-status); cursor: pointer; }
 /* The drawn pill is small; its hit area is 44px tall. */
 .paste-chip::after { content: ''; position: absolute; inset: -10px -4px; }
 .paste-chip:hover { color: var(--text); }
 .dz:has(> textarea:placeholder-shown) > .paste-chip { display: inline-flex; }
-.dz-hint { display: none; position: absolute; inset: 0; align-items: center; justify-content: center; border-radius: 8px; pointer-events: none;
+.dz-hint { display: none; position: absolute; inset: 0; align-items: center; justify-content: center; border-radius: var(--radius-m); pointer-events: none;
   background: color-mix(in srgb, var(--panel) 80%, transparent); color: var(--accent); font-weight: 600; font-size: var(--size-body); }
 [data-composer].dragging .dz { outline: 2px dashed var(--accent); outline-offset: 3px; }
 [data-composer].dragging .dz-hint { display: flex; }
 .pending-files { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .pending-files:empty { display: none; }
 .pfile { position: relative; display: inline-flex; flex-direction: column; justify-content: center; width: 64px; height: 64px;
-  border: 1px solid var(--line); border-radius: 8px; background: var(--chip); overflow: hidden; font-size: var(--size-small); }
+  border: 1px solid var(--line); border-radius: var(--radius-m); background: var(--chip); overflow: hidden; font-size: var(--size-small); }
 .pfile img { width: 100%; height: 100%; object-fit: cover; }
 /* A chip without a picture grows to its whole file name, its ✕ clear of the name and why it failed under it. */
 .pfile:has(.pname) { width: auto; min-width: 64px; max-width: 100%; height: auto; min-height: 64px; }
@@ -81,12 +81,12 @@
 .pfile.error { border-color: var(--color-danger); }
 .pfile .perr { position: absolute; left: 0; right: 0; bottom: 0; background: var(--color-danger); color: #fff; font-size: var(--size-small); text-align: center; padding: 1px 2px; }
 .pfile:has(.pname) .perr { position: static; }
-.pfile .unattach { position: absolute; top: 2px; right: 2px; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%;
+.pfile .unattach { position: absolute; top: 2px; right: 2px; width: 22px; height: 22px; padding: 0; border: 0; border-radius: var(--radius-round);
   background: rgba(0,0,0,.6); color: #fff; font-size: var(--size-small); line-height: 22px; }
 .files { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px; margin-top: 6px; }
-.file-thumb { display: block; width: 96px; height: 96px; border-radius: 8px; overflow: hidden; border: 1px solid var(--line); background: var(--chip); }
+.file-thumb { display: block; width: 96px; height: 96px; border-radius: var(--radius-m); overflow: hidden; border: 1px solid var(--line); background: var(--chip); }
 .file-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.file-link { display: inline-flex; align-items: center; max-width: 100%; padding: 3px 8px; border-radius: 6px; background: var(--chip);
+.file-link { display: inline-flex; align-items: center; max-width: 100%; padding: 3px 8px; border-radius: var(--radius-s); background: var(--chip);
   font-size: var(--size-status); overflow-wrap: anywhere; }
 .file-link::before { content: "📎"; margin-right: 6px; }
 /* A New task's files while its row sends (ui.js uploadTiles): dimmed under the composer chip's progress bar while
@@ -100,7 +100,7 @@
 .files .file-link.error { box-shadow: inset 0 0 0 1px var(--color-danger); }
 .files .file-thumb .perr { position: absolute; left: 0; right: 0; bottom: 0; background: var(--color-danger); color: #fff; font-size: var(--size-small); text-align: center; padding: 1px 2px; }
 .files .file-link .perr { margin-left: 8px; color: var(--color-danger);font-weight: 600; }
-.files .file-thumb .unattach { position: absolute; top: 4px; right: 4px; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%;
+.files .file-thumb .unattach { position: absolute; top: 4px; right: 4px; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--radius-round);
   background: rgba(0,0,0,.6); color: #fff; font-size: var(--size-status); line-height: 24px; }
 .files .file-link .unattach { margin-left: 6px; padding: 0 4px; border: 0; background: none; color: var(--muted); }
 /* The image viewer (app-lightbox.js): the image full size over the page dimmed dark (--dim), its name and ✕ above, ‹ n of N › below.
@@ -137,7 +137,7 @@ form[data-reply] .request-row { margin-top: 0; }
 form[data-reply] .row > .send-actions, .note-tools + .send-actions { margin-top: 0; }
 [data-request-words="hidden"] .request-row { display: none; }
 .request-row .req { flex: 1 1 0; min-width: 0; margin: 0; padding: 6px 8px; min-height: 36px; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-  border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--text); font-size: var(--size-control); }
+  border: 1px solid var(--line); border-radius: var(--radius-m); background: transparent; color: var(--text); font-size: var(--size-control); }
 .request-row .req .req-word { min-width: 0; overflow-wrap: anywhere; }
 .request-row .req .key-hint { color: var(--muted); flex: none; }
 .request-row .req:hover { background: var(--chip); }
@@ -228,9 +228,9 @@ div.status-line { padding-left: 33px; text-indent: -23px; }
 .msg.fault-detail summary::-webkit-details-marker { display: none; }
 .msg.fault-detail[open] summary .mark .it-i { transform: rotate(90deg); }
 /* The whole error of a fault line, monospace, wrapping at any width. */
-.fault-error { margin: 4px 0 4px 23px; padding: 8px; font: var(--size-status)/1.4 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--bg-soft, rgba(127,127,127,.12)); border-radius: 6px; color: var(--fg, inherit); }
+.fault-error { margin: 4px 0 4px 23px; padding: 8px; font: var(--size-status)/1.4 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--bg-soft, rgba(127,127,127,.12)); border-radius: var(--radius-s); color: var(--fg, inherit); }
 /* The whole of a message between agents, under the line that says its summary. */
-.line-message { margin: 4px 0 4px 23px; padding: 8px; white-space: normal; overflow-wrap: anywhere; background: var(--bg-soft, rgba(127,127,127,.12)); border-radius: 6px; color: var(--fg, inherit); }
+.line-message { margin: 4px 0 4px 23px; padding: 8px; white-space: normal; overflow-wrap: anywhere; background: var(--bg-soft, rgba(127,127,127,.12)); border-radius: var(--radius-s); color: var(--fg, inherit); }
 .msg.calls ol { margin: 4px 0; padding-left: 23px; }
 /* Every thread status line's leading mark, icon or dot, sits centred in one 18px box, so the text after it always starts
    at the same place; the box is 12px tall so line heights stay
@@ -257,11 +257,11 @@ div.status-line { padding-left: 33px; text-indent: -23px; }
 button.attach[aria-pressed="true"] { color: var(--accent); background: var(--chip); }
 /* A script offer (ui-threads.js scriptCard; docs/adr/2026-11-14-2359-the-orchestrator-offers-a-script-and-the-owner-holds-run.md):
    Run fills while held (app-threads.js), and only a full hold sends it. */
-.script-offer { margin-top: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+.script-offer { margin-top: 8px; padding: 10px; border: 1px solid var(--line); border-radius: var(--radius-l); background: var(--panel); }
 .script-offer.waiting { margin-bottom: 12px; border-color: color-mix(in srgb, var(--color-notice) 60%, var(--line)); }
 .script-offer.failed { border-color: color-mix(in srgb, var(--color-danger) 60%, var(--line)); }
 .script-warn { font-weight: 600; font-size: var(--size-control); color: var(--color-notice); }
-.script-pre { margin: 6px 0; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); font: var(--size-status)/1.45 ui-monospace, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.script-pre { margin: 6px 0; padding: 10px; border: 1px solid var(--line); border-radius: var(--radius-m); background: var(--bg); font: var(--size-status)/1.45 ui-monospace, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 .script-out { border-color: color-mix(in srgb, var(--color-danger) 60%, var(--line)); }
 .script-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .script-actions button { padding: 9px 14px; }

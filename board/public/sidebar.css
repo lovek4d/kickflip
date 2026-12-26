@@ -25,7 +25,7 @@
 /* The head is the page header itself (ui-page-header.js), edge to edge across the sidebar and pinned while the list
    scrolls, so its logo and title sit where the page header's do. Its ✕ mirrors the logo's 44px box on the right. */
 .sidebar > .top { flex: none; margin: 0 -8px 0 calc(-1 * max(8px, env(safe-area-inset-left))); min-height: 53px; background: var(--panel); }
-.sidebar .sb-close { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin: 0 -10px 0 0; padding: 0; border: 0; border-radius: 10px; background: none; color: var(--muted); cursor: pointer; }
+.sidebar .sb-close { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin: 0 -10px 0 0; padding: 0; border: 0; border-radius: var(--radius-m); background: none; color: var(--muted); cursor: pointer; }
 .sidebar .sb-close:active { background: var(--chip); }
 @media (hover: hover) { .sidebar .sb-close:hover { background: var(--chip); color: var(--text); } }
 .sidebar .sb-label { margin: 12px 8px 4px; font-size: var(--size-small); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
@@ -39,7 +39,7 @@
 /* The pages ride with the boards at the bottom, the gap under the Hub. */
 .sidebar .sb-boards, .sidebar .sb-pages { margin-top: auto; }
 .sidebar .sb-pages + .sb-boards { margin-top: 0; }
-.sidebar .sb-row { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 6px 8px; border-radius: 10px; color: var(--text); text-decoration: none; }
+.sidebar .sb-row { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 6px 8px; border-radius: var(--radius-l); color: var(--text); text-decoration: none; }
 .sidebar .sb-row:active { background: var(--chip); }
 @media (hover: hover) { .sidebar .sb-row:hover { background: color-mix(in srgb, var(--chip) 70%, transparent); text-decoration: none; } }
 .sidebar .sb-row.on { background: var(--accent-soft); }
@@ -51,12 +51,12 @@
   background: linear-gradient(color-mix(in srgb, var(--accent) 13%, transparent) 0 0), color-mix(in srgb, var(--panel) 68%, transparent);
   -webkit-backdrop-filter: blur(18px) saturate(1.8); backdrop-filter: blur(18px) saturate(1.8); border-bottom: 1px solid color-mix(in srgb, var(--accent) 40%, transparent); }
 .sidebar .sb-update:not(:empty) ~ .sb-scroll { padding-top: var(--sb-strip); scroll-padding-top: var(--sb-strip); }
-.sidebar .sb-update-row { width: 100%; min-height: 44px; gap: 9px; margin: 0; padding: 5px 10px 5px 14px; border: 0; border-radius: 0; text-align: left; font: inherit; color: var(--text); background: none; cursor: pointer; }
+.sidebar .sb-update-row { width: 100%; min-height: 44px; gap: 9px; margin: 0; padding: 5px 10px 5px 14px; border: 0; border-radius: var(--radius-none); text-align: left; font: inherit; color: var(--text); background: none; cursor: pointer; }
 .sidebar .sb-update-row:disabled { opacity: 1; cursor: default; }
 .sidebar .sb-update .sb-update-row .icon { width: 18px; height: 18px; background: none; color: var(--accent); }
 .sidebar .sb-update-row .icon svg { width: 18px; height: 18px; }
 .sidebar .sb-update-row .sb-title { font-size: var(--size-control); }
-.sidebar .sb-go { flex: none; padding: 4px 10px; border-radius: 15px; background: var(--accent); color: var(--on-accent); font-size: var(--size-control); font-weight: 600; }
+.sidebar .sb-go { flex: none; padding: 4px 10px; border-radius: var(--radius-m); background: var(--accent); color: var(--on-accent); font-size: var(--size-control); font-weight: 600; }
 .sidebar .sb-update-row:disabled .sb-go { background: transparent; color: var(--muted); padding-right: 0; font-weight: 400; }
 /* While Reload or Upgrade runs, its pill keeps its blue with a spinner in place of its word (page.css, ui.js BUSY). */
 .sidebar .sb-update-row[aria-busy="true"] .sb-go { background: var(--accent); color: var(--on-accent); padding-right: 10px; font-weight: 600; }
@@ -73,7 +73,7 @@
 /* A new version is ready: a dot on the page header's logo, since a closed drawer hides the sidebar's strip. Its place
    clears the skateboard and the lower arrow. */
 html.sb-update .hub:not(.sidebar .hub) { position: relative; }
-html.sb-update .hub:not(.sidebar .hub)::after { content: ''; position: absolute; width: 10px; height: 10px; bottom: 0; right: 1px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--bg); }
+html.sb-update .hub:not(.sidebar .hub)::after { content: ''; position: absolute; width: 10px; height: 10px; bottom: 0; right: 1px; border-radius: var(--radius-round); background: var(--accent); box-shadow: 0 0 0 2px var(--bg); }
 .sidebar .sb-text { flex: 1; min-width: 0; }
 .sidebar .sb-title { display: block; font-weight: 600; overflow-wrap: anywhere; }
 .sidebar .sb-sub { display: block; font-size: var(--size-status); color: var(--muted); overflow-wrap: anywhere; }
@@ -104,7 +104,7 @@ html.sb-update .hub:not(.sidebar .hub)::after { content: ''; position: absolute;
 @media (hover: hover) { .sidebar .sb-failed:hover { background: color-mix(in srgb, var(--chip) 70%, transparent); } }
 
 #failedStartSheet .sheet-head h2 { overflow-wrap: anywhere; }
-#failedStartSheet .fs-error { margin: 4px 0 12px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--color-danger) 40%, var(--line)); border-radius: 10px;
+#failedStartSheet .fs-error { margin: 4px 0 12px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--color-danger) 40%, var(--line)); border-radius: var(--radius-l);
   color: var(--color-danger); font-size: var(--size-control); overflow-wrap: anywhere; }
 #failedStartSheet .fs-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 0 0 14px; font-size: var(--size-control); }
 #failedStartSheet .fs-facts dt { color: var(--muted); }
@@ -117,7 +117,7 @@ html.sb-update .hub:not(.sidebar .hub)::after { content: ''; position: absolute;
   #failedStartSheet { inset: 0; margin: auto; height: fit-content; max-height: calc(100dvh - 48px); }
 }
 /* The Hub row's status word, a button with the detail beside it as plain text, opens host load (ui-sidebar.js loadSheet), a sheet like a failed start's. */
-.sidebar .sb-load { margin: 0; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; border-radius: 6px; }
+.sidebar .sb-load { margin: 0; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; border-radius: var(--radius-s); }
 @media (hover: hover) { .sidebar .sb-load:hover .it-w { text-decoration: underline; } }
 .sidebar .sb-load:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 #loadSheet .ls-note { margin: 4px 0 8px; color: var(--muted); font-size: var(--size-body); }
@@ -140,9 +140,9 @@ html.sb-update .hub:not(.sidebar .hub)::after { content: ''; position: absolute;
 /* The window: its words in the text's own colour with a dotted underline, no button look; a tap goes to the next. */
 #loadSheet .ls-window { all: unset; cursor: pointer; padding: 6px 0; color: inherit; font-size: var(--size-small); text-decoration: underline dotted; text-underline-offset: 2px; }
 #loadSheet .ls-window:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-#loadSheet .ls-groups { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+#loadSheet .ls-groups { border: 1px solid var(--line); border-radius: var(--radius-l); overflow: hidden; }
 #loadSheet .ls-group + .ls-group { border-top: 1px solid var(--line); }
-#loadSheet .ls-fold { width: 100%; min-height: 44px; display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 0; border-radius: 0; background: none; text-align: left; }
+#loadSheet .ls-fold { width: 100%; min-height: 44px; display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 0; border-radius: var(--radius-none); background: none; text-align: left; }
 #loadSheet .ls-name { flex: 1; }
 #loadSheet .ls-sum { color: var(--muted); font-size: var(--size-status); font-variant-numeric: tabular-nums; }
 #loadSheet .ls-chev { color: var(--muted); transition: transform .15s; }
@@ -171,8 +171,8 @@ html.sb-update .hub:not(.sidebar .hub)::after { content: ''; position: absolute;
 #newBoardSheet .nb-form { min-width: 0; }
 #newBoardSheet .nb-field { display: block; padding: 0 0 16px; margin: 0; }
 /* New's Board | Course switch, hub.css's segments. */
-#newBoardSheet .nb-kind { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 3px; margin: 0 0 16px; padding: 3px; border: 1px solid var(--line); border-radius: 9px; background: var(--chip); }
-#newBoardSheet .nb-kind button { min-width: 0; min-height: 44px; padding: 6px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--muted); font: inherit; cursor: pointer; }
+#newBoardSheet .nb-kind { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 3px; margin: 0 0 16px; padding: 3px; border: 1px solid var(--line); border-radius: var(--radius-l); background: var(--chip); }
+#newBoardSheet .nb-kind button { min-width: 0; min-height: 44px; padding: 6px; border: 1px solid transparent; border-radius: calc(var(--radius-l) - 3px); background: transparent; color: var(--muted); font: inherit; cursor: pointer; }
 #newBoardSheet .nb-kind button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 /* The one source field (dialogs.js sourceField): its line under it, a dot in the colour of what it says, and its
    suggestions grouped by kind. */
@@ -194,20 +194,20 @@ html.sb-update .hub:not(.sidebar .hub)::after { content: ''; position: absolute;
 #newBoardSheet .nb-init input.toggle { flex: none; width: 1.4rem; height: 1.4rem; min-height: 0; padding: 0; margin: 0; accent-color: var(--accent); }
 #newBoardSheet .nb-field > span:first-child { display: block; margin-bottom: 6px; font-weight: 600; font-size: var(--size-control); }
 #newBoardSheet :is(input, select, textarea) { display: block; width: 100%; min-width: 0; min-height: 44px; padding: 8px 10px;
-  color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; font: inherit; font-size: var(--size-field); text-align: left; box-sizing: border-box; }
+  color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-m); font: inherit; font-size: var(--size-field); text-align: left; box-sizing: border-box; }
 #newBoardSheet select { text-overflow: ellipsis; }
 #newBoardSheet textarea { min-height: 72px; line-height: 1.4; }
 #newBoardSheet :is(input, select, textarea):focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
 #newBoardSheet .nb-repo-list { display: grid; gap: 8px; }
-#newBoardSheet .nb-repo { display: block; width: 100%; text-align: left; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--text); }
+#newBoardSheet .nb-repo { display: block; width: 100%; text-align: left; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius-l); background: var(--panel); color: var(--text); }
 #newBoardSheet .nb-repo:hover, #newBoardSheet .nb-repo:focus-visible { border-color: var(--accent); }
 #newBoardSheet .nb-repo strong { overflow-wrap: anywhere; }
-#newBoardSheet .nb-repo-tag { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 6px; background: var(--chip); color: var(--muted); font-size: var(--size-small); font-weight: 600; vertical-align: 1px; white-space: nowrap; }
-#newBoardSheet .nb-box { display: flex; gap: 10px; align-items: flex-start; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+#newBoardSheet .nb-repo-tag { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: var(--radius-s); background: var(--chip); color: var(--muted); font-size: var(--size-small); font-weight: 600; vertical-align: 1px; white-space: nowrap; }
+#newBoardSheet .nb-box { display: flex; gap: 10px; align-items: flex-start; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius-l); background: var(--panel); }
 #newBoardSheet .nb-box > span { min-width: 0; }
 #newBoardSheet .nb-box strong { display: block; overflow-wrap: anywhere; }
 #newBoardSheet .nb-local { display: block; margin-top: 8px; font-size: var(--size-status); color: var(--muted); }
-#newBoardSheet .nb-selected { padding: 12px; border: 1px solid var(--line); border-radius: 10px; }
+#newBoardSheet .nb-selected { padding: 12px; border: 1px solid var(--line); border-radius: var(--radius-l); }
 #newBoardSheet .nb-clone { display: block; margin-top: 6px; overflow-wrap: anywhere; font-size: var(--size-status); }
 #newBoardSheet [hidden] { display: none; }
 #newBoardSheet .nb-help { display: block; margin-top: 5px; color: var(--muted); font-size: var(--size-status); font-weight: 400; }
@@ -234,9 +234,8 @@ html.sb-update .hub:not(.sidebar .hub)::after { content: ''; position: absolute;
 }
 
 /* The site tiles hub/icons.mjs siteIcon draws, and the hub rows' solid tiles. */
-.sidebar .icon { flex: none; width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; color: var(--c);
+.sidebar .icon { flex: none; width: 32px; height: 32px; border-radius: var(--radius-m); display: grid; place-items: center; color: var(--c);
   background: color-mix(in srgb, var(--c) 18%, transparent); font-weight: 700; font-size: var(--size-icon); line-height: 1; }
-.sidebar .icon.sm { width: 32px; height: 32px; border-radius: 8px; }
 .sidebar .icon.solid { color: #fff; background: var(--c); }
 @media (prefers-color-scheme: dark) { .sidebar .icon:not(.solid) { color: color-mix(in srgb, var(--c) 70%, #fff); } }
 .sidebar .icon svg { display: block; }
@@ -279,7 +278,7 @@ html.sb-update .hub:not(.sidebar .hub)::after { content: ''; position: absolute;
 .sidebar .sb-ctx.danger { color: var(--color-danger); font-weight: 600; }
 .sidebar .sb-ctx.stale { opacity: .6; }
 .sidebar .lcs { order: -1; flex: 1 1 100%; min-width: 0; display: flex; flex-wrap: wrap; gap: 4px; }
-.sidebar .lc { flex: none; font-size: var(--size-small); font-weight: 600; border-radius: 6px; padding: 0 6px; line-height: 18px; color: var(--tone); background: color-mix(in srgb, var(--tone) 14%, transparent); }
+.sidebar .lc { flex: none; font-size: var(--size-small); font-weight: 600; border-radius: var(--radius-s); padding: 0 6px; line-height: 18px; color: var(--tone); background: color-mix(in srgb, var(--tone) 14%, transparent); }
 .sidebar .lc-action { --tone: var(--color-danger); } .sidebar .lc-review { --tone: var(--accent); } .sidebar .lc-progress { --tone: var(--color-notice); } .sidebar .lc-todo { --tone: var(--muted); }
 /* The one icon and word (ui-icon-text.js iconText): the shape fixes the icon, its size and the gap, on the helper's own
    inline-flex box, so no parent has to be flex; the colour colours the icon and the word alike. */
@@ -307,8 +306,8 @@ html.sb-update .hub:not(.sidebar .hub)::after { content: ''; position: absolute;
   .it-current:has(> :is(.it-dot, .it-pulse, .it-spinner)), .mark:has(:is(.it-dot, .it-pulse, .it-spinner)) { vertical-align: baseline; }
 }
 .it:has(> :is(.it-dot, .it-pulse, .it-spinner)), .it:has(> .it > :is(.it-dot, .it-pulse, .it-spinner)) { align-items: baseline; }
-.it-dot::before, .it-pulse::before { content: ""; position: absolute; width: 8px; height: 8px; border-radius: 50%; background: var(--it); }
-.it-spinner::before { content: ""; position: absolute; width: 10px; height: 10px; box-sizing: border-box; border: 1.5px solid var(--it); border-right-color: transparent; border-radius: 50%; }
+.it-dot::before, .it-pulse::before { content: ""; position: absolute; width: 8px; height: 8px; border-radius: var(--radius-round); background: var(--it); }
+.it-spinner::before { content: ""; position: absolute; width: 10px; height: 10px; box-sizing: border-box; border: 1.5px solid var(--it); border-right-color: transparent; border-radius: var(--radius-round); }
 @keyframes sb-pulse { 50% { opacity: .35; } }
 @keyframes it-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: no-preference) {
@@ -366,7 +365,7 @@ html.sb-update .hub:not(.sidebar .hub)::after { content: ''; position: absolute;
 .sidebar .sb-usage .u-name { color: var(--text); font-weight: 600; }
 
 /* The shortcuts sheet (sidebar.js, h h): centred near the top of the window over the dimmed page, never on a phone. */
-.sheet.shortcuts-sheet { inset: 12vh 0 auto; max-width: 440px; max-height: 76vh; padding: 0; border: 1px solid var(--line); border-radius: 14px;
+.sheet.shortcuts-sheet { inset: 12vh 0 auto; max-width: 440px; max-height: 76vh; padding: 0; border: 1px solid var(--line); border-radius: var(--radius-xl);
   box-shadow: 0 10px 30px rgba(0,0,0,.18); }
 .shortcuts-sheet .sheet-body { padding: 14px 18px; }
 .shortcuts-sheet .sc-group { margin-top: 12px; }
@@ -376,7 +375,7 @@ html.sb-update .hub:not(.sidebar .hub)::after { content: ''; position: absolute;
 .shortcuts-sheet .sc-sub { display: block; font-size: var(--size-status); color: var(--muted); }
 .shortcuts-sheet .sc-keys { flex: none; display: inline-flex; align-items: center; gap: 4px; }
 .shortcuts-sheet .sc-key { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; height: 24px; padding: 0 6px; box-sizing: border-box;
-  border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 6px; background: var(--chip); color: var(--text);
+  border: 1px solid var(--line); border-bottom-width: 2px; border-radius: var(--radius-s); background: var(--chip); color: var(--text);
   font: 600 var(--size-status)/1 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; }
 .shortcuts-sheet .sc-foot { margin: 14px 0 0; padding-top: 10px; border-top: 1px solid var(--line); font-size: var(--size-status); color: var(--muted); }
 @media (prefers-reduced-motion: reduce) { .sheet.shortcuts-sheet[open] { animation: none; } }

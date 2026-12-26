@@ -1,4 +1,4 @@
-/* The one colour set for the hub and every board (docs/adr/2026-10-29-1639-one-colour-constants-file-shared-by-the-hub-and-every-board.md).
+/* The one colour set, and the one set of corner radii, for the hub and every board (docs/adr/2026-10-29-1639-one-colour-constants-file-shared-by-the-hub-and-every-board.md).
    board/server.mjs serves it as colors.css and hub/hub.mjs as /_hub/colors.css, linked before each page's own CSS.
    --accent is the one human blue: new messages, links, buttons, focus rings, the owner's bubble (--accent-soft) and
    planner lines; --on-accent is the label on an accent fill (docs/adr/2026-11-03-1627-one-human-blue.md). */
@@ -9,6 +9,14 @@
   --color-quiet: var(--muted); --color-info: var(--accent); --color-notice: var(--warn); --color-danger: var(--bad); --color-success: var(--ok);
   --color-merged: var(--purple);
   color-scheme: light;
+}
+/* Every corner is one of these (docs/adr/2026-12-26-0920-every-corner-takes-a-named-radius-step.md; radius.test.mjs).
+   s: labels, inline code, keys, tooltips. m: buttons, text boxes, icon tiles, code blocks, small boxes. l: cards, rows,
+   menus, a segmented control. xl: sheets and dialogs. A piece that hugs a rounder box's corner is that step less the gap
+   between them, calc(var(--radius-l) - 4px). */
+:root {
+  --radius-s: 8px; --radius-m: 12px; --radius-l: 16px; --radius-xl: 22px;
+  --radius-pill: 999px; --radius-round: 50%; --radius-none: 0;
 }
 @media (prefers-color-scheme: dark) {
   /* Dark mode is OLED black (docs/adr/2026-12-08-1500-dark-mode-is-oled-black-with-surfaces-a-step-closer-to-it.md): a pure-black ground,

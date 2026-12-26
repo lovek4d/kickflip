@@ -86,7 +86,7 @@ test("the shell's samples take the board's own look at 390px and 1280px, in the 
   for (const width of [390, 1280]) {
     for (const [scheme, bg] of [['light', 'rgb(242, 242, 247)'], ['dark', 'rgb(0, 0, 0)']]) {
       assert.deepEqual(await look(url, width, scheme, LOOK), {
-        ground: true, card: true, owner: true, working: true, resolves: true, text: '14px', button: '7px', sidebar: true, bg, fits: true,
+        ground: true, card: true, owner: true, working: true, resolves: true, text: '14px', button: '12px', sidebar: true, bg, fits: true,
       }, `${scheme} at ${width}px`);
     }
   }
@@ -103,7 +103,7 @@ test('a sheet draws inside its frame, a page of lanes still scrolls, and a scree
   })()`);
   assert.equal(seen.sheet, true);
   assert.equal(seen.scroll, 'visible');
-  assert.notEqual(seen.app, '7px');
+  assert.notEqual(seen.app, '12px');
 });
 
 test("the shell links the shared colours, the board's sheets in their one order, then the sidebar's", () => {
