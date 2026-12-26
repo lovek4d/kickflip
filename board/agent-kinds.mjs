@@ -64,7 +64,7 @@ const PAST_ROWS = {
 // The kind the board places, launches and waits on a run of kind as.
 export const kindNow = (kind) => (PAST_READERS.includes(kind) || kind === VISUAL ? READER : kind);
 // The briefs entry a run launches again from, as a run of the kind it is now: a past visual agent's is a page's reader.
-export const entryNow = (entry) => ({ ...entry, kind: kindNow(entry.kind), ...(entry.kind === VISUAL && entry.brief ? { brief: { model: 'sonnet', ...entry.brief, report: 'page' } } : {}) });
+export const entryNow = (entry) => ({ ...entry, kind: kindNow(entry.kind), ...(entry.kind === VISUAL && entry.brief ? { brief: { ...entry.brief, report: 'page' } } : {}) });
 
 // [A lander keeps its own record, and a direct land refuses unread news](../docs/adr/2026-12-14-2103-a-lander-keeps-its-own-record-and-a-direct-land-refuses-unread-news.md)
 // A lander runs under its own agent name, its record agents/<id>@lander.json beside the build it lands, so the build's
@@ -134,10 +134,6 @@ export const plannerWord = (kind) => rowOf({ kind }).phase;
 // The kinds the orchestrator briefs, and the card's word while each brief is owed.
 export const BRIEF_WORD = said('owed');
 export const BRIEF_KINDS = Object.keys(BRIEF_WORD);
-
-// A planner's model when its launch names none (owner, #111's grill). A reader takes a stronger model unless its brief
-// names one, as a page's does (skills.mjs readerRuns).
-export const PLANNER_MODEL = { prototype: 'sonnet', grill: 'opus', [READER]: 'opus' };
 
 // [The build that closed last is the card's newest](../docs/adr/2026-12-17-2320-the-build-that-closed-last-is-the-cards-newest.md)
 // Sorts a card's run records oldest first: an open one last, else the one that closed last, since a resumed run keeps

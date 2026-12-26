@@ -213,7 +213,7 @@ export const THREAD_COMMANDS = {
       kind: value('grill, prototype or reader', { required: true, value: 'grill|prototype|reader' }),
       file: path("the brief's draft: what is settled, what is open, what the round should cover and the files that matter; for a reader, the job and what its report holds", { required: true, value: '<draft.md>', more: "The round's cover is its questions, options, page or report." }),
       format: value('for a reader, its report as markdown, or as page, one HTML page it draws; markdown when left out', { value: 'markdown|page' }),
-      model: value('for a reader, sonnet or opus; left out, opus, or sonnet for a page', { value: 'sonnet|opus' }),
+      model: value("sonnet or opus; left out, sonnet", { value: 'sonnet|opus', more: "It counts while Hub settings' Agents is Auto: a model fixed there wins." }),
       skills: value('for a reader, the skills it runs for the job, "<name>,<name>", each one of this board\'s', { value: '<name>,<name>' }),
     },
     writes: onCard,

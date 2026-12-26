@@ -1,7 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { autoViews } from './model-views.mjs';
-import { BOARD_DEFAULT_BUILT_INS } from './hub-settings.mjs';
+import { autoViews, runsViews } from './model-views.mjs';
+import { BOARD_DEFAULT_BUILT_INS, DEFAULT_THINKING } from './hub-settings.mjs';
+
+// [Agents have a model setting, and every run a thinking level](../docs/adr/2026-12-26-0420-agents-have-a-model-setting-and-every-run-a-thinking-level.md)
+test("a row's second line says both levels on Auto and the fixed model's alone, and its sheet keeps both levels", () => {
+  const thinking = { ...DEFAULT_THINKING, builders: { opus: 'high', sonnet: 'default' } };
+  const builders = (claudeModel) => runsViews({ claudeModel, agentModel: 'auto', orchestratorModel: 'opus', thinking }).builders;
+  assert.deepEqual(['auto', 'opus', 'sonnet'].map((m) => builders(m).sub), ['Auto · Opus high · Sonnet default', 'Opus · high', 'Sonnet · default']);
+  assert.deepEqual(builders('sonnet').levels.map((l) => [l.label, l.value, l.action]), [['Opus thinking', 'high', '/_hub/settings/builders-opus-thinking'], ['Sonnet thinking', 'default', '/_hub/settings/builders-sonnet-thinking']]);
+});
 
 const mirror = (over) => autoViews({ ...BOARD_DEFAULT_BUILT_INS, ...over }).find((v) => v.name === 'linear_mirror').description;
 

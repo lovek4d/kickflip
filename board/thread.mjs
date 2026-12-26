@@ -5,8 +5,9 @@
 import { routeRecord } from '../hub/routes.mjs';
 import { add, groupBy } from '../shared/group.mjs';
 import { actorWord } from './actor.mjs';
-import { ANSWER, BRIEF_KINDS, PLANNER_MODEL, READER, REPORT, REVIEWER, SKILL, VISUAL, builds, kindNow, plans } from './agent-kinds.mjs';
-import { agentName } from './agent-names.mjs';
+import { ANSWER, BRIEF_KINDS, READER, REPORT, REVIEWER, SKILL, VISUAL, builds, kindNow, plans } from './agent-kinds.mjs';
+import { agentModelFor } from '../shared/hub-settings.mjs';
+import { agentName, ranAt } from './agent-names.mjs';
 import { askedCard, authorOf, byOf, handedLine, outsideOf, routedLine, sourceOf } from './ask-from.mjs';
 import { agentsOf } from './card-agents.mjs';
 import { HUB, asDrawn, faultOf, hubLineOf, hubText, reasonOf } from './hub-lines.mjs';
@@ -91,7 +92,7 @@ export function threadsOf(stored) {
       noReply: item.no_reply || {}, fromAsk, moved: folded, links: own ? linksOf(fromAsk) : [],
       // An ask the orchestrator sorted (todo-phase.mjs), or whose card left Todo or closed before it was.
       sorted: Boolean(item.sorted_at || item.todo_phase || item.closed_at) });
-    return { thread: closed ? thread : withBriefs(thread, item.briefs, stored.plannersHeld), lines, events: [...inLogOrder(index, keys.map((k) => index.byKey.get(k))), ...askIds.flatMap((id) => index.asks.get(id) ?? [])] };
+    return { thread: closed ? thread : withBriefs(thread, item.briefs, stored.plannersHeld, stored.agentModel), lines, events: [...inLogOrder(index, keys.map((k) => index.byKey.get(k))), ...askIds.flatMap((id) => index.asks.get(id) ?? [])] };
   }
   return { index, cards, read };
 }
@@ -100,12 +101,13 @@ export function threadsOf(stored) {
 // thread with the line of each run whose agent hasn't started, from the task's briefs (todo-phase.mjs owe): briefing while
 // the orchestrator owes one, briefed once written. held, {until: ISO or null}, is the pause that keeps planners from
 // starting, which a briefed run waits out, one whose record is open and not launched (threadOf) too. A brief a stop gave
-// back may be answered in the thread instead, and the owner's skill is briefed by nobody: neither has a line.
-function withBriefs(thread, briefs = [], held = null) {
+// back may be answered in the thread instead, and the owner's skill is briefed by nobody: neither has a line. agentModel
+// is Hub settings' Agents, whose model a run will take: on Auto it is known once the brief is written.
+function withBriefs(thread, briefs = [], held = null, agentModel = 'auto') {
   const waits = held ? { held } : {};
   const runs = briefs.filter((b) => !b.skill && !b.stopped).map(({ at, brief, ...b }) => {
     const kind = kindNow(b.kind);
-    const agent = agentName({ kind, model: brief?.model ?? (kind === READER && !brief ? null : PLANNER_MODEL[kind]) });
+    const agent = agentName({ kind, model: brief || agentModel !== 'auto' ? agentModelFor(agentModel, brief?.model) : null });
     const state = brief ? 'briefed' : 'briefing';
     return { ts: brief?.at ?? at, who: 'claude', kind: 'agent', text: `${agent} ${state}`, agent, run: brief?.at ?? at, finished: false, planner: true, running: true, brief: state, ...(brief ? { briefedAt: brief.at, ...waits } : {}) };
   });
@@ -324,10 +326,10 @@ export function threadOf(key, { lines = [], events = [], owner = {}, delivered =
     ...agentList.flatMap((a) => [
       // Its started line carries its subagents' tally (snapshot.mjs subagentCounts); its finished line, whether it waits
       // on the orchestrator (runWaits).
-      ...(a.started ? [{ ts: a.started, who: 'claude', kind: 'agent', text: `${agentName(a)} started`, agent: agentName(a), run: sectionOf(agentList, a), finished: false, eta: a.done ? null : a.eta, ...voiceOf(a), ...(a.briefedAt && { briefedAt: a.briefedAt, ...(a.unlaunched && { brief: 'briefed' }) }),...(subagents[a.started] && { subagents: subagents[a.started] }),
+      ...(a.started ? [{ ts: a.started, who: 'claude', kind: 'agent', text: `${agentName(a)} started`, agent: agentName(a), run: sectionOf(agentList, a), finished: false, eta: a.done ? null : a.eta, ...ranAt(a), ...voiceOf(a), ...(a.briefedAt && { briefedAt: a.briefedAt, ...(a.unlaunched && { brief: 'briefed' }) }),...(subagents[a.started] && { subagents: subagents[a.started] }),
         // A lander's start on the build's run resumes it.
         ...(sectionOf(agentList, a) !== a.started && { resume: resumeOf({ from: 'lander', notes_from: null }) }) }] : []),
-      ...(a.done ? [{ ts: a.done, who: 'claude', kind: 'agent', text: `${agentName(a)} finished`, agent: agentName(a), run: sectionOf(agentList, a), finished: true, waiting: runWaits(a, agentList, lines, replies, closed), eta: null, ...voiceOf(a), ...(isReader(a) && { ...(a.stopped && { stopped: true }), ...(a.no_report && { failed: true }) }) }] : []),
+      ...(a.done ? [{ ts: a.done, who: 'claude', kind: 'agent', text: `${agentName(a)} finished`, agent: agentName(a), run: sectionOf(agentList, a), finished: true, waiting: runWaits(a, agentList, lines, replies, closed), eta: null, ...ranAt(a), ...voiceOf(a), ...(isReader(a) && { ...(a.stopped && { stopped: true }), ...(a.no_report && { failed: true }) }) }] : []),
       // docs/adr/2026-11-16-0830-a-builder-hands-back-with-a-summary-message.md: a finished build's summary, the
       // Builder's message at its finish, directly above its judgment calls.
       ...(a.done && a.summary ? [{ ts: a.done, who: 'builder', kind: 'builder-summary', text: a.summary, run: sectionOf(agentList, a) }] : []),

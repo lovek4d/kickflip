@@ -13,6 +13,7 @@ import { boardAt } from '../hub/boards.mjs';
 import { readHubRules } from '../hub/rules.mjs';
 import { baseRef, builderRepo } from './worktree.mjs';
 import { git } from './git.mjs';
+import { DEFAULT_LEVEL, readThinking } from '../shared/hub-settings.mjs';
 import { pidAlive, stopAll } from '../shared/process-tree.mjs';
 import { claimed, claimLaunch, claimOf, release, releaseLaunched as releaseClaim } from '../shared/launch-claim.mjs';
 import { appendHoldEnd, appendStatus, loadToChange } from './cards.mjs';
@@ -144,6 +145,19 @@ export async function underClaim(site, key, agent, step) {
 // answers with an ended of its own (lander.mjs startLander), its exit.
 const ENDED = Object.freeze({ runEnded: true });
 
+// [Agents have a model setting, and every run a thinking level](../docs/adr/2026-12-26-0420-agents-have-a-model-setting-and-every-run-a-thinking-level.md)
+// The thinking level a launch of the card's agent takes: effort when the caller carries one, the level a session started
+// at; else its run's, once launched on this model, which its record keeps; else the default for a session from before
+// records kept one, and Hub settings' for a new one. → a level, or undefined for a kind that takes no model
+/** @param {string} site @param {string} key @param {string} agent @param {any} args */
+async function launchLevel(site, key, agent, { kind, model = adapterOf(kind).model, effort, resume, builder = true }) {
+  if (!adapterOf(kind).model) return undefined;
+  if (effort) return effort;
+  const run = await readRecord(await builderFile(site, key, undefined, agent));
+  if (run?.effort && run.model === model && (resume || !run.done)) return run.effort;
+  return resume ? DEFAULT_LEVEL : readThinking(builder ? 'builders' : 'agents', model);
+}
+
 // Launches through launch, with args, under claim, or under one it wins itself (underClaim), so two servers or passes
 // deciding to launch the same run launch it once. The claim holds the launched process's pid from its spawn. The run is
 // the card's agent, which a Claude agent's denials name and its stamp carries with label, the run's name (Builder,
@@ -157,23 +171,25 @@ const ENDED = Object.freeze({ runEnded: true });
 // Its prompt is kept with the run's notes before the launch, as tells (run-notes.mjs: brief, or pause for a cleared
 // pause's words), and read once it is up; none for a prompt that only carries news, which is kept already. A lander's
 // goes on the build it lands, whose row its lines are in.
-// → launch's answer, null when another process holds the claim, or ENDED.
+// → launch's answer with ran, the {model, effort} it was launched with, null when another process holds the claim, or ENDED.
 async function launchClaimed(site, key, agent, label, launch, { tells = null, ...args }, claim) {
   if (!claim) return underClaim(site, key, agent, (won) => launchClaimed(site, key, agent, label, launch, { tells, ...args }, won));
   const ended = () => launchEnded(site, key, agent);
   if (await ended()) return ENDED;
   const file = await builderFile(site, key, undefined, agent === LANDER_AGENT ? 'main' : agent);
   const told = tells && await editRecord(file, (record) => (record.started ? tell(site, key, record, { from: tells, text: args.prompt }) : null));
+  const effort = await launchLevel(site, key, agent, args);
+  const ran = effort && { model: args.model ?? adapterOf(args.kind).model, effort };
   const onRecord = async (pid) => {
     if (!await ended()) {
-      await recordSession(site, key, args.resume ?? null, pid, agent, path.basename(args.log));
+      await recordSession(site, key, args.resume ?? null, pid, agent, path.basename(args.log), ran);
       if (!await ended()) return true;
     }
     await stopAll([pid]);
     return false;
   };
   let atSpawn = Promise.resolve(true);
-  const launched = await launch({ ...args, run: { key, agent, label }, onSpawn: (pid) => {
+  const launched = await launch({ ...args, effort, run: { key, agent, label }, onSpawn: (pid) => {
     claim.settle(pid, true);
     atSpawn = onRecord(pid);
     // Its failure is thrown below, once the launch has answered.
@@ -182,7 +198,7 @@ async function launchClaimed(site, key, agent, label, launch, { tells = null, ..
   if (!await atSpawn) return ENDED;
   claim.settle(launched.pid, true);
   if (told) await markTold(site, await readRecord(file), [told.id]);
-  return launched;
+  return { ...launched, ran };
 }
 
 // The folders a run may work in: repo, the board's own; own, the worktree made for a helper that writes; worktree, the
@@ -232,7 +248,7 @@ export async function launchRun(site, run, { lander = false, handoff, claim = un
   const words = args.system ? { prompt: said, system: [args.system, ...lines].join('\n') } : { prompt: [said, ...lines].join('\n') };
   const launched = await launchClaimed(site, key, agent, label, launch, { tells: 'brief', ...args, ...words }, claim);
   if (!launched || launched.runEnded) return launched;
-  await recordSession(site, key, launched.sessionId, launched.pid, agent, path.basename(launched.log));
+  await recordSession(site, key, launched.sessionId, launched.pid, agent, path.basename(launched.log), launched.ran);
   const skills = fs.existsSync(launched.log) ? skillsOf(fs.readFileSync(launched.log, 'utf8')) : null;
   if (skills) await noteSkills(site, skills);
   await appendHoldEnd(site, key);
@@ -241,7 +257,7 @@ export async function launchRun(site, run, { lander = false, handoff, claim = un
 
 // What launching a run (launchRun's) takes, whether it starts or carries on: the card its words are built from, its
 // agent and label, whether it plans, its row's launch (LAUNCHES or SKILL_LAUNCH), and args, launchClaimed's but for the words.
-async function launchFacts(site, { key, kind = 'claude', model, agent: named = 'main', brief, text, files, asks, task, writes, worktree: own, skill }, lander = false) {
+async function launchFacts(site, { key, kind = 'claude', model, effort, agent: named = 'main', brief, text, files, asks, task, writes, worktree: own, skill }, lander = false) {
   // A lander runs on its own record (agent-kinds.mjs LANDER_AGENT).
   const agent = lander ? LANDER_AGENT : named;
   const facts = await briefFacts(site, key);
@@ -260,7 +276,7 @@ async function launchFacts(site, { key, kind = 'claude', model, agent: named = '
   const card = { ...facts, route, tools: adapterOf(provider).tools, base, repo, rules, kind, agent, brief, text, files, asks, task, writes, cwd, onDisk, skill, pr: facts.rebasePR, fix: facts.fixRun, rework: (await loadToChange(site, key)).item.rework_run, takeover: await takeoverFacts(site, key) };
   const label = skill ? `/${skill}` : ran === HELPER ? `${row.title} ${agent}` : row.title;
   return { card, agent, label, base, takes, plans: Boolean(row.plans),
-    args: { kind: provider, model, cwd, site, log: logFile(key.split('/')[1], row.log), role: row.role, ...(row.plans ? { builder: false } : {}), ...takes.apart?.(card) } };
+    args: { kind: provider, model, effort, cwd, site, log: logFile(key.split('/')[1], row.log), role: row.role, ...(row.plans ? { builder: false } : {}), ...takes.apart?.(card) } };
 }
 
 // The session id a record's session names: its id, else the id its log names (run-log.mjs sessionId), which a launch
@@ -343,7 +359,7 @@ export function carryOn(session, { land = false, model, why } = {}) {
 async function resumeSession(site, { key, agent, label, session, tells, brief, args, claim, launch }) {
   const launched = await launchClaimed(site, key, agent, label, launch, { tells, ...args, prompt: brief, resume: session.id }, claim);
   if (!launched || launched.runEnded) return launched;
-  await recordSession(site, key, launched.sessionId ?? session.id, launched.pid, agent, path.basename(launched.log));
+  await recordSession(site, key, launched.sessionId ?? session.id, launched.pid, agent, path.basename(launched.log), launched.ran);
   return { ...launched, resumed: true };
 }
 
@@ -391,7 +407,7 @@ export async function resumeBuilder(site, { key, kind = 'claude', model, session
   }
   const facts = await briefFacts(site, key);
   return resumeSession(site, { key, agent, label: land ? 'Lander' : 'Builder', session, tells, brief: brief(facts), claim, launch,
-    args: { kind, model, cwd: session.worktree ?? facts.worktree, site, role: 'builder', log: logFile(key.split('/')[1], 'builder') } });
+    args: { kind, model, effort: session.model === model ? session.effort : undefined, cwd: session.worktree ?? facts.worktree, site, role: 'builder', log: logFile(key.split('/')[1], 'builder') } });
 }
 const withResumed = (launched, resumed) => launched && { ...launched, resumed };
 

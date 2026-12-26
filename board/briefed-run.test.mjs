@@ -38,7 +38,7 @@ test('an owed brief has no line until the orchestrator is on its task, then read
   assert.deepEqual(rows({ briefs: [owed('grill')] }), []);
   assert.deepEqual(rows({ briefs: [owed('grill')], topic: { key: 'w/B2', since: at(3) } }), []);
   assert.deepEqual(rows({ briefs: [owed('grill')], topic: TOPIC }), [
-    { cls: 'run-row briefing planner', words: `Claude Opus grill · briefing · ${ui.time(at(3))}`, pulses: true, notes: null }]);
+    { cls: 'run-row briefing planner', words: `Grill · briefing · ${ui.time(at(3))}`, pulses: true, notes: null }]);
 });
 
 test('a written brief reads briefed, still, its notes link on the brief, on its topic or off it', () => {
@@ -50,15 +50,21 @@ test('a written brief reads briefed, still, its notes link on the brief, on its 
 
 test('a brief that waits out a pause says when its agent starts, grey; one with no known end, that it starts when the pause ends', () => {
   const [held] = rows({ briefs: [written('grill')], plannersHeld: HELD });
-  assert.deepEqual([held.cls, stateOf(held.words), held.pulses], ['run-row briefed held planner', `Claude Opus grill · briefed · starts at ${ui.time(at(50))}`, false]);
-  assert.equal(stateOf(rows({ briefs: [written('grill')], plannersHeld: { until: null } })[0].words), 'Claude Opus grill · briefed · starts when the pause ends');
-  assert.equal(stateOf(rows({ briefs: [owed('grill')], topic: TOPIC, plannersHeld: HELD })[0].words), 'Claude Opus grill · briefing', 'a brief being written waits for nothing');
+  assert.deepEqual([held.cls, stateOf(held.words), held.pulses], ['run-row briefed held planner', `Claude Sonnet grill · briefed · starts at ${ui.time(at(50))}`, false]);
+  assert.equal(stateOf(rows({ briefs: [written('grill')], plannersHeld: { until: null } })[0].words), 'Claude Sonnet grill · briefed · starts when the pause ends');
+  assert.equal(stateOf(rows({ briefs: [owed('grill')], topic: TOPIC, plannersHeld: HELD })[0].words), 'Grill · briefing', 'a brief being written waits for nothing');
 });
 
-test("each kind reads so: a reader names the model its brief does, none before it is written, and the owner's skill, which nobody briefs, has no line", () => {
-  assert.equal(stateOf(rows({ briefs: [owed('reader')], topic: TOPIC })[0].words), 'Reader · briefing');
-  assert.equal(stateOf(rows({ briefs: [written('reader', { model: 'sonnet' })] })[0].words), 'Claude Sonnet reader · briefed');
-  assert.equal(stateOf(rows({ briefs: [written('reader')] })[0].words), 'Claude Opus reader · briefed');
+// [Agents have a model setting, and every run a thinking level](../docs/adr/2026-12-26-0420-agents-have-a-model-setting-and-every-run-a-thinking-level.md)
+test("each kind names the model Hub settings' Agents gives it: on Auto its brief's, none before it is written, else the fixed one; and the owner's skill, which nobody briefs, has no line", () => {
+  for (const kind of ['grill', 'prototype', 'reader']) {
+    const line = (brief, agentModel) => stateOf(rows({ briefs: [brief], topic: TOPIC, agentModel })[0].words);
+    assert.equal(line(owed(kind), 'auto'), `${kind[0].toUpperCase()}${kind.slice(1)} · briefing`);
+    assert.equal(line(written(kind), 'auto'), `Claude Sonnet ${kind} · briefed`);
+    assert.equal(line(written(kind, { model: 'opus' }), 'auto'), `Claude Opus ${kind} · briefed`);
+    assert.equal(line(owed(kind), 'opus'), `Claude Opus ${kind} · briefing`);
+    assert.equal(line(written(kind, { model: 'opus' }), 'sonnet'), `Claude Sonnet ${kind} · briefed`);
+  }
   assert.deepEqual(rows({ briefs: [{ ...written('reader'), skill: 'tdd' }], topic: TOPIC }), []);
   assert.deepEqual(rows({ briefs: [owed('grill', { stopped: true })], topic: TOPIC }), [], 'one a stop gave back may be answered in the thread instead');
 });
@@ -74,7 +80,7 @@ test('a record opened and not launched reads briefed; its agent up, the same one
 test('a message between the brief and the start draws above the one row, last in the thread, and nothing reads started', () => {
   const lines = [{ ts: at(6), who: 'claude', text: 'Mid' }];
   const last = (snapshot) => { const html = ui.threadMessages(threadWith({ lines, ...snapshot })); assert.doesNotMatch(textOf(html), /started/); return textOf(html).split('Mid')[1]; };
-  assert.match(last({ briefs: [written('grill')] }), /Claude Opus grill · briefed/);
+  assert.match(last({ briefs: [written('grill')] }), /Claude Sonnet grill · briefed/);
   assert.match(last({ agents: { main: { kind: 'grill', model: 'opus', started: at(8), session: { id: 's' } } } }), /Claude Opus grill · working/);
 });
 

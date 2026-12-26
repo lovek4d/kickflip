@@ -28,8 +28,8 @@ export interface ItemBrief {
   asks?: unknown[];
   // The orchestrator stopped the agent that ran on it, so it is owed again (stopped-brief.mjs giveBack).
   stopped?: boolean;
-  // model, report and skills: a reader's, as item brief --kind reader named them (skills.mjs readerRuns); report page is
-  // a report that is a page, and none a markdown one.
+  // model, and a reader's report and skills, as item brief named them (skills.mjs briefRuns); report page is a report that
+  // is a page, and none a markdown one.
   brief?: { heading?: string; text?: string; at: string; model?: string; report?: 'page'; skills?: string[] };
 }
 
@@ -501,6 +501,8 @@ export interface RunFigures {
   role: string;
   kind: string | null;
   model: string | null;
+  /** the thinking level it ran at, "default" for none passed; missing: not kept */
+  effort?: string;
   started: string | null;
   ended: string | null;
   /** the time it worked, its waits on background tasks left out */
@@ -522,6 +524,7 @@ export interface OpenRun {
   role: string | null;
   kind: string | null;
   model: string | null;
+  effort?: string;
 }
 
 // data/orchestrator-usage.json (orchestrator-usage.mjs): the calls of the board's orchestrator by local day, and how far
@@ -554,6 +557,8 @@ export interface RunRecord {
   start_id?: string;
   kind?: string;
   model?: string;
+  /** the thinking level its session started at, "default" when Claude Code decides (headless.mjs launchLevel) */
+  effort?: string;
   done?: string;
   eta?: string;
   session?: { id?: string; pid?: number; log?: string; at?: string };

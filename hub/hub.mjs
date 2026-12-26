@@ -95,7 +95,8 @@
 //                     (docs/adr/2026-11-05-1849-pause-board-and-pause-hub-pause-new-work-by-hand.md)
 //   /_hub/settings/codex POST value=auto|always|off → /_hub/api/hub's JSON, or 400 {error}, or 409 {error} with the
 //                     fix while Codex isn't installed or logged in, checked afresh
-//   /_hub/settings/claude-model POST value=opus|auto|sonnet, Builders → /_hub/api/hub's JSON, or 400 {error}
+//   /_hub/settings/claude-model|agent-model|orchestrator-model, <runs>-<model>-thinking POST value=<a model or level>
+//                     (settings-saves.mjs) → /_hub/api/hub's JSON, or 400 {error}
 //   /_hub/settings/<an Autonomous switch> POST value=on|off, a Board default
 //                     (board/settings.mjs saveBoardDefault) → /_hub/api/hub's JSON, or 400 {error}
 //   /_hub/settings/pull-issues POST value=off|assigned|all [from=now|all], Pull in issues' Board default, from the backlog
@@ -103,8 +104,6 @@
 //                     → /_hub/api/hub's JSON, or 400 {error}
 //   /_hub/api/issue-backlog GET ?mode=assigned|all → {backlog: {count, more, boards} | null}, the open issues the boards
 //                     taking Pull in issues' default would file (tickets/issue-pull.mjs defaultBacklog), or 502 {error}
-//   /_hub/settings/orchestrator-model POST value=opus|sonnet, Orchestrators, taken at each session's next start
-//                     → /_hub/api/hub's JSON, or 400 {error}
 //   /_hub/settings/tasks-in-progress POST value=1..99, Maximum tasks in progress (hub-settings.mjs setTasksInProgress)
 //                     → /_hub/api/hub's JSON, or 400 {error}
 //   /_hub/settings/serves POST value=1..99, Maximum parallel builds (hub-settings.mjs setServes) → /_hub/api/hub's
@@ -222,7 +221,7 @@ import vm from 'node:vm';
 import zlib from 'node:zlib';
 import { currentRoute, routeRecord } from './routes.mjs';
 import { publicKey, reportPush, addSubscription, removeSubscription, removeSubscriptionById, sendAll, flushQueue, queueStatus, saveSettings, readSettings, migrateSettings, setNotifications } from './push.mjs';
-import { readCodexShare, setCodexShare, readClaudeModel, readOrchestratorModel, readBuildersNormalPriority, readTestsNormalPriority, readTasksInProgress, readServes, readAutoUpdate, setAutoUpdate, readBoardDefaults } from '../shared/hub-settings.mjs';
+import { readCodexShare, setCodexShare, readModels, readBuildersNormalPriority, readTestsNormalPriority, readTasksInProgress, readServes, readAutoUpdate, setAutoUpdate, readBoardDefaults } from '../shared/hub-settings.mjs';
 import { ownerTracker } from './presence.mjs';
 import { presenceRoutes } from './presence-routes.mjs';
 import { checkEvery, nextCheckAt } from './schedule.mjs';
@@ -1176,7 +1175,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       stamp,
       ...hubView({
         st: queueStatus(now), sidebar: data, rows, rules: readHubRules(), integrations: await readiness.rows(),
-        code, version: VERSION, update: { latest: upgrade.available(), pull: upgrade.pull(), auto: readAutoUpdate(), clone: upgrade.clone, merge: upgrade.merging() }, host: req.headers['x-forwarded-host'] || req.headers.host || '', codexShare: readCodexShare(readCodex()), claudeModel: readClaudeModel(), orchestratorModel: readOrchestratorModel(), boardDefaults: readBoardDefaults(), buildersNormalPriority: readBuildersNormalPriority(), testsNormalPriority: readTestsNormalPriority(), tasksInProgress: readTasksInProgress(), serves: readServes(), codex: readCodex(), awake: { on: awakeOn(), unsupported: awakeUnsupported() },
+        code, version: VERSION, update: { latest: upgrade.available(), pull: upgrade.pull(), auto: readAutoUpdate(), clone: upgrade.clone, merge: upgrade.merging() }, host: req.headers['x-forwarded-host'] || req.headers.host || '', codexShare: readCodexShare(readCodex()), ...readModels(), boardDefaults: readBoardDefaults(), buildersNormalPriority: readBuildersNormalPriority(), testsNormalPriority: readTestsNormalPriority(), tasksInProgress: readTasksInProgress(), serves: readServes(), codex: readCodex(), awake: { on: awakeOn(), unsupported: awakeUnsupported() },
         routed: await routedRows({ manifest: loadManifest() }),
       }),
       login: loginView(),

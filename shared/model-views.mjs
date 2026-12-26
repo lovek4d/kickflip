@@ -1,33 +1,44 @@
-// The Board defaults section's controls, drawn by ui-hub.js modelControl in Hub settings: Builders and Orchestrators,
-// the hub's picks, which every board takes (docs/adr/2026-11-18-0800-models-and-land-tests-are-hub-settings-only.md),
-// and the Auto settings and Pull in issues, which a board can override
-// (docs/adr/2026-11-22-0130-the-auto-settings-are-hub-defaults-a-board-can-override.md).
+// The Board defaults section's controls in Hub settings: Builders, Agents and Orchestrators, the hub's picks, which every
+// board takes (docs/adr/2026-11-18-0800-models-and-land-tests-are-hub-settings-only.md), each a row and the sheet it opens
+// (runsViews), and the Auto settings and Pull in issues, which a board can override
+// (docs/adr/2026-11-22-0130-the-auto-settings-are-hub-defaults-a-board-can-override.md), drawn by ui-hub.js modelControl:
 // → {name, label, value: the choice on, choices: [{value, label, on}], description}
+import { DEFAULT_LEVEL, THINKING_LEVELS, THINKING_MODELS } from './hub-settings.mjs';
 
 const NAMES = { opus: 'Opus', auto: 'Auto', sonnet: 'Sonnet', on: 'On', off: 'Off', assigned: 'Assigned only', all: 'All', background: 'Background', normal: 'Normal' };
 
-// docs/adr/2026-11-03-1526-usage-picks-opus-auto-or-sonnet-for-claude-builders.md
-const BUILDERS = {
-  opus: 'Always Opus. Auto would give small tasks to Sonnet.',
-  auto: 'Auto: small tasks get Sonnet, the rest get Opus.',
-  sonnet: 'Always Sonnet. Auto would give large tasks to Opus.',
+// The runs that take a model and a level, in the section's order: each one's setting among hubView's (hub/views.mjs), its
+// route, its model choices and the lines under them. Auto never switches an orchestrator: its session is long-lived, and
+// a change reaches it only at its next start.
+const RUNS = {
+  builders: { label: 'Builders', setting: 'claudeModel', route: 'claude-model', choices: ['opus', 'auto', 'sonnet'],
+    hints: ['Auto: small tasks get Sonnet, the rest Opus, unless a task names a model.'] },
+  agents: { label: 'Agents', setting: 'agentModel', route: 'agent-model', choices: ['opus', 'auto', 'sonnet'],
+    hints: ['Auto: Sonnet, or Opus where the orchestrator asks for it.', 'Agents are grills, readers, prototypes and typed skills.'] },
+  orchestrators: { label: 'Orchestrators', setting: 'orchestratorModel', route: 'orchestrator-model', choices: ['opus', 'sonnet'], hints: [] },
 };
-// Auto never switches an orchestrator: its session is long-lived, and a change reaches it only at its next start.
-const ORCHESTRATORS = {
-  opus: 'Each board’s own session runs on Opus. A running session takes a change when it next starts.',
-  sonnet: 'Each board’s own session runs on Sonnet. A running session takes a change when it next starts.',
-};
+const FOOT = [`Tap the picked bar again for ${DEFAULT_LEVEL}: Claude Code decides.`, 'A running session takes a change at its next start.'];
+const post = (setting) => `/_hub/settings/${setting}`;
+// [Agents have a model setting, and every run a thinking level](../docs/adr/2026-12-26-0420-agents-have-a-model-setting-and-every-run-a-thinking-level.md)
+// A row for each of RUNS and what its sheet holds (board/public/runs-sheet.js), by name. models: hub-settings.mjs
+// readModels. → {<runs>: {name, label, sub: the row's second line, model: {value, choices, action}, hints, levels: [{model,
+// label, value, none: the value of no pick, steps, action}], foot}}, each action the route its value posts to
+export const runsViews = (models) => Object.fromEntries(Object.entries(RUNS).map(([name, { label, setting, route, choices, hints }]) => {
+  const value = models[setting];
+  const level = models.thinking[name];
+  return [name, {
+    name, label, hints, foot: FOOT,
+    sub: value === 'auto' ? ['Auto', ...THINKING_MODELS.map((m) => `${NAMES[m]} ${level[m]}`)].join(' · ') : `${NAMES[value]} · ${level[value]}`,
+    model: { value, choices: choices.map((c) => ({ value: c, label: NAMES[c] })), action: post(route) },
+    levels: THINKING_MODELS.map((m) => ({ model: m, label: `${NAMES[m]} thinking`, value: level[m], none: DEFAULT_LEVEL, steps: THINKING_LEVELS, action: post(`${name}-${m}-thinking`) })),
+  }];
+}));
 
 const view = (name, label, words, value) => ({
   name, label, value,
   choices: Object.keys(words).map((m) => ({ value: m, label: NAMES[m], on: m === value })),
   description: words[value],
 });
-
-// value: hub/push.mjs readClaudeModel.
-export const buildersView = (value) => view('builders', 'Builders', BUILDERS, value);
-// value: hub/push.mjs readOrchestratorModel.
-export const orchestratorsView = (value) => view('orchestrators', 'Orchestrators', ORCHESTRATORS, value);
 
 // The Auto settings by board.json key, in the section's order: each one's label and words for its choices, in the
 // order the control draws them, Off left of On. Words that depend on another default are a function of the defaults.

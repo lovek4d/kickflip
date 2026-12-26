@@ -155,6 +155,21 @@ test("a run's row counts its subagents between its agent and its state, and take
   assert.equal(classOf(failed), 'run-row finished fault', 'red over orange');
 });
 
+// [Agents have a model setting, and every run a thinking level](../docs/adr/2026-12-26-0420-agents-have-a-model-setting-and-every-run-a-thinking-level.md)
+test("a finished run's row says the model and thinking level it ran on, default included; one still working or with no level kept reads as before", () => {
+  const row = (run, tally = undefined) => textOf(rowOf(ui.threadMessages(threadOf('w/A1', { agents: { main: { started: at(4), done: at(8), ...run } }, lines: [{ ts: at(9), who: 'claude', text: 'Read it.' }], ...(tally && { subagents: { [at(4)]: tally } }) })))).replace(/ · \d+:\d\d [ap]m$/, '');
+  assert.equal(row({ kind: 'claude', model: 'sonnet', label: 'Builder', effort: 'high' }), 'Builder · finished · Sonnet high · notes');
+  assert.equal(row({ kind: 'claude', model: 'opus', label: 'Builder', effort: 'default' }), 'Builder · finished · Opus default · notes');
+  assert.match(row({ kind: 'grill', model: 'opus', effort: 'max' }, { count: 4, running: 0, failed: 0 }), /^Grill[^·]* · 4 subagents · finished · Opus max · notes$/);
+  assert.match(row({ kind: 'reader', model: 'sonnet', effort: 'low', brief: { skill: 'tdd' } }), /\/tdd · Sonnet low · notes$/);
+  assert.equal(row({ kind: 'grill', model: 'opus' }), 'Claude Opus grill · finished · notes');
+  assert.match(row({ kind: 'grill', model: 'opus', effort: 'max', done: null }), /^Claude Opus grill · working/);
+  const agents = { main: { kind: 'claude', model: 'opus', label: 'Builder', effort: 'high', started: at(4), done: at(8) }, lander: { kind: 'claude', model: 'sonnet', label: 'Lander', effort: 'low', started: at(10), done: at(12) } };
+  const rows = ui.threadMessages(threadOf('w/A1', { agents, lines: [{ ts: at(13), who: 'claude', text: 'Landed.' }] }));
+  assert.match(textOf(rowOf(rows)), /^Builder · finished · Opus high · notes/, "a build's row keeps the build's, whatever landed it");
+  assert.doesNotMatch(textOf(rows), /Builder[^M]*Sonnet low/);
+});
+
 test("a run's Activity is one timeline: each step tagged Main or its subagent's S<n> in its state's colour, its starts and ends, and chips that narrow it to a lane", () => {
   const subagents = [
     { lane: 'toolu_a', description: 'State pass', state: 'done' },

@@ -30,7 +30,7 @@ import { cursorPast } from '../shared/retention.mjs';
 import { resumeStateFile, cantStart, carryCursor, claimStart, markStart, handshake, isListening, listBoards, listenState, sessionBusy, readManifest, readJSON, readState, samePath, saveJSON, watchedCursors, withManifestLock, writeManifest } from './boards.mjs';
 import { readUsageGate } from '../shared/usage-gate.mjs';
 import { liveSessions, sessionRecords, processStarts, verifiedProcess } from './live.mjs';
-import { readOrchestratorModel } from '../shared/hub-settings.mjs';
+import { effortArgs, readOrchestratorModel, readThinking } from '../shared/hub-settings.mjs';
 import { BG_SETTINGS } from '../board/agents.mjs';
 import { CACHE_TTL, lastTurn as transcriptWrite } from './session-activity.mjs';
 import { claudeEnv, loggedOutRoutes } from './claude-login.mjs';
@@ -156,12 +156,15 @@ export async function stopSession(owner, { live = liveSessions, stop = runSessio
   }
 }
 
-// Every board's orchestrator runs on Hub settings' Orchestrators (push.mjs readOrchestratorModel), read at each start
+// Every board's orchestrator runs on Hub settings' Orchestrators, its model and that model's thinking level, read at each start
 // (docs/adr/2026-11-18-0800-models-and-land-tests-are-hub-settings-only.md). A board's, with its route, gets the board's
 // MCP tools, every one, none allowed by name: BG_SETTINGS allows only Bash(kickflip doctor), and auto mode checks
 // the tools; a course's session, with none, the CLI alone
 // (docs/adr/2026-12-05-1030-agents-call-the-board-through-its-servers-mcp-endpoint.md).
-const common = ({ name, route }) => [...(route ? mcpArgs(route, 'orchestrator') : []), '--name', name, '--permission-mode', 'auto', '--settings', BG_SETTINGS, '--model', readOrchestratorModel()];
+const common = ({ name, route }) => {
+  const model = readOrchestratorModel();
+  return [...(route ? mcpArgs(route, 'orchestrator') : []), '--name', name, '--permission-mode', 'auto', '--settings', BG_SETTINGS, '--model', model, ...effortArgs(readThinking('orchestrators', model))];
+};
 // The board name stays one quoted word of the prompt's command.
 const quote = (s) => `'${s.replaceAll("'", "'\\''")}'`;
 // The hub's own line, which starts and resumes every board's orchestrator alike. It loads the orchestrators' skill,

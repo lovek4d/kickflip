@@ -558,7 +558,7 @@ test('the hub page shows Health and each integration, escaped', async () => {
     BoardUI: { ...BOARD_UI, ago: (iso) => (Date.now() - Date.parse(iso) > 3600_000 ? '2h ago' : '5m ago') },
     HubKit: kit((opts) => { live = opts; }, () => { loads += 1; }),
   });
-  for (const file of ['ui-sidebar.js', 'ui-hub.js', 'view-hub.js']) vm.runInContext(fs.readFileSync(new URL(`../board/public/${file}`, import.meta.url), 'utf8'), context);
+  for (const file of ['ui-sidebar.js', 'ui-hub.js', 'runs-sheet.js', 'view-hub.js']) vm.runInContext(fs.readFileSync(new URL(`../board/public/${file}`, import.meta.url), 'utf8'), context);
   root.innerHTML = '<main><div class="hub-status"></div><section class="hub-settings"></section><div class="hub-foot"></div></main>';
   context.AppViews.hub.create(root, '/_hub', {});
   const now = t(19);
@@ -674,7 +674,7 @@ test("the hub's runs-older-code notice jumps to Restart hub, which confirms, wai
     BoardUI: { ...BOARD_UI },
     HubKit: kit((opts) => { live = opts; }),
   });
-  for (const file of ['ui-sidebar.js', 'ui-hub.js', 'view-hub.js']) vm.runInContext(fs.readFileSync(new URL(`../board/public/${file}`, import.meta.url), 'utf8'), context);
+  for (const file of ['ui-sidebar.js', 'ui-hub.js', 'runs-sheet.js', 'view-hub.js']) vm.runInContext(fs.readFileSync(new URL(`../board/public/${file}`, import.meta.url), 'utf8'), context);
   root.innerHTML = '<main><div class="hub-status"></div><section class="hub-settings"></section><div class="hub-foot"></div></main>';
   document.body = root;
   context.AppViews.hub.create(root, '/_hub', {});
@@ -758,7 +758,7 @@ test("the hub page's Usage card opens Codex's block with Codex share, bars under
       return { ok: !refused, json: async () => refused ? { error: 'codex-share takes off or on' } : hub(opts.body.get('value')) };
     },
   });
-  for (const file of ['ui-sidebar.js', 'ui-hub.js', 'hub-kit.js', 'view-hub.js']) vm.runInContext(fs.readFileSync(new URL(`../board/public/${file}`, import.meta.url), 'utf8'), context);
+  for (const file of ['ui-sidebar.js', 'ui-hub.js', 'hub-kit.js', 'runs-sheet.js', 'view-hub.js']) vm.runInContext(fs.readFileSync(new URL(`../board/public/${file}`, import.meta.url), 'utf8'), context);
   heldLive(context, (opts) => { live = opts; });
   root.innerHTML = '<main><div class="hub-status"></div><section class="hub-settings"></section><div class="hub-foot"></div></main>';
   context.AppViews.hub.create(root, '/_hub', { sidebarChanged: () => sidebarChanges++ });
@@ -813,7 +813,7 @@ test("the hub page's Usage card opens Codex's block with Codex share, bars under
 // docs/adr/2026-11-03-1526-usage-picks-opus-auto-or-sonnet-for-claude-builders.md,
 // docs/adr/2026-11-16-1030-builders-and-orchestrators-each-take-a-hub-default-a-board-can-override.md,
 // docs/adr/2026-11-22-0130-the-auto-settings-are-hub-defaults-a-board-can-override.md
-test("the hub page's Board defaults section, right under Usage, opens with Builders, Opus, Auto and Sonnet, whose helper says what Auto does, then Orchestrators, Opus and Sonnet, then each Auto setting Off or On, and saves each choice or shows a refusal", async () => {
+test("the hub page's Board defaults section, right under Usage, opens with a row each for Builders, Agents and Orchestrators, then each Auto setting Off or On, and saves each choice or shows a refusal", async () => {
   const document = { documentElement: { dataset: {} } };
   const { Element } = miniDom(class {}, document);
   const root = new Element('div');
@@ -841,39 +841,34 @@ test("the hub page's Board defaults section, right under Usage, opens with Build
       const auto = Object.keys(AUTO).find((tail) => url.endsWith(tail));
       if (!refused && auto) saved.boardDefaults = { ...saved.boardDefaults, [AUTO[auto]]: auto === '/pull-issues' ? opts.body.get('value') : opts.body.get('value') === 'on' };
       else if (!refused && url.endsWith('-normal-priority')) saved[url.endsWith('/builders-normal-priority') ? 'buildersNormalPriority' : 'testsNormalPriority'] = opts.body.get('value') === 'normal';
-      else if (!refused) Object.assign(saved, url.endsWith('/tasks-in-progress') ? { tasksInProgress: Number(opts.body.get('value')) } : url.endsWith('/serves') ? { serves: Number(opts.body.get('value')) } : { [url.endsWith('/claude-model') ? 'claudeModel' : 'orchestratorModel']: opts.body.get('value') });
-      return { ok: !refused, json: async () => refused ? { error: 'claude-model takes opus, auto or sonnet' } : hub() };
+      else if (!refused) Object.assign(saved, url.endsWith('/tasks-in-progress') ? { tasksInProgress: Number(opts.body.get('value')) } : url.endsWith('/serves') ? { serves: Number(opts.body.get('value')) } : {});
+      return { ok: !refused, json: async () => refused ? { error: 'auto-merge takes on or off' } : hub() };
     },
   });
-  for (const file of ['ui-sidebar.js', 'ui-hub.js', 'hub-kit.js', 'view-hub.js']) vm.runInContext(fs.readFileSync(new URL(`../board/public/${file}`, import.meta.url), 'utf8'), context);
+  for (const file of ['ui-sidebar.js', 'ui-hub.js', 'hub-kit.js', 'runs-sheet.js', 'view-hub.js']) vm.runInContext(fs.readFileSync(new URL(`../board/public/${file}`, import.meta.url), 'utf8'), context);
   heldLive(context, (opts) => { live = opts; });
   root.innerHTML = '<main><div class="hub-status"></div><section class="hub-settings"></section><div class="hub-foot"></div></main>';
   context.AppViews.hub.create(root, '/_hub', {});
   const claude = () => root.querySelectorAll('.usage .u-block')[0];
   const defaults = () => root.querySelector('section.board-defaults');
   const control = (name) => root.querySelector(`[data-model="${name}"]`);
-  const selected = (name = 'builders') => control(name).querySelector('button[aria-pressed="true"]').value;
+  const rows = () => defaults().querySelectorAll('[data-runs-open]').map((r) => [r.getAttribute('data-runs-open'), r.querySelector('.title').textContent, r.querySelector('.sub').textContent]);
+  const selected = (name) => control(name).querySelector('button[aria-pressed="true"]').value;
   const desc = (name) => control(name).parentNode.querySelector('.u-share-desc').textContent;
-  const submit = (value, name = 'builders') => {
+  const submit = (value, name) => {
     const form = control(name);
     const button = form.querySelector(`button[value="${value}"]`);
     // Every submit listener, as the page runs them: HubKit.forms, and the Pull in issues ask, which takes that form while it is Off.
     const e = { target: form, submitter: { name: button.getAttribute('name'), value: button.value }, defaultPrevented: false, preventDefault() { e.defaultPrevented = true; } };
     return Promise.all(listeners.filter((l) => l.target === root && l.type === 'submit').map((l) => l.fn(e)));
   };
-  const HELP = {
-    opus: 'Always Opus. Auto would give small tasks to Sonnet.',
-    auto: 'Auto: small tasks get Sonnet, the rest get Opus.',
-    sonnet: 'Always Sonnet. Auto would give large tasks to Opus.',
-  };
-  const SWITCH = 'A running session takes a change when it next starts.';
 
   live.paint(hub());
   assert.equal(claude().querySelector('.u-head .title').textContent, 'Claude');
   assert.equal(claude().querySelectorAll('.model-label').length, 0, 'Usage keeps no model control');
   assert.equal(root.querySelector('section.usage').nextSibling, defaults());
   assert.equal(defaults().querySelector('h2').textContent, 'Board defaults');
-  assert.deepEqual(defaults().querySelectorAll('.model-label').map((el) => el.textContent), ['Builders', 'Orchestrators', 'Pull in issues', 'Mirror Linear issues']);
+  assert.deepEqual(defaults().querySelectorAll('.model-label').map((el) => el.textContent), ['Pull in issues', 'Mirror Linear issues']);
   // docs/adr/2026-12-12-1107-the-autonomous-switches-are-one-permissions-seam.md: the Autonomous section, right under
   // Board defaults, holds the switches that let a board act without the owner's tap.
   const autonomous = root.querySelector('section.autonomous');
@@ -881,23 +876,9 @@ test("the hub page's Board defaults section, right under Usage, opens with Build
   assert.equal(autonomous.querySelector('h2').textContent, 'Autonomous');
   assert.deepEqual(autonomous.querySelectorAll('.model-label').map((el) => el.textContent), ['Auto merge', 'Close', 'Auto start']);
   assert.match(autonomous.textContent, /Only you change these, here or in a board’s Board settings, which can override each\.$/);
-  assert.deepEqual([control('builders').getAttribute('aria-label'), control('builders').getAttribute('action')], ['Builders', '/_hub/settings/claude-model']);
-  assert.deepEqual([control('orchestrators').getAttribute('aria-label'), control('orchestrators').getAttribute('action')], ['Orchestrators', '/_hub/settings/orchestrator-model']);
-  assert.deepEqual(control('builders').querySelectorAll('button').map((b) => b.textContent), ['Opus', 'Auto', 'Sonnet']);
-  assert.deepEqual(control('orchestrators').querySelectorAll('button').map((b) => b.textContent), ['Opus', 'Sonnet']);
   assert.match(claude().textContent, /^Claude.*5-hour42%/);
-  assert.match(defaults().textContent, /^Board defaultsBuildersOpusAutoSonnetAuto: small tasks get Sonnet, the rest get Opus\.OrchestratorsOpusSonnetEach board’s own session runs on Opus\..*Pull in issues/);
-  assert.deepEqual([selected(), selected('orchestrators')], ['auto', 'opus']);
-  for (const value of ['opus', 'sonnet', 'auto']) {
-    await submit(value);
-    const { url, opts } = posts.at(-1);
-    assert.deepEqual([url, opts.method, opts.body.toString()], ['/_hub/settings/claude-model', 'POST', `value=${value}`]);
-    assert.equal(selected(), value);
-    assert.equal(desc('builders'), HELP[value]);
-  }
-  await submit('sonnet', 'orchestrators');
-  assert.deepEqual([posts.at(-1).url, posts.at(-1).opts.body.toString()], ['/_hub/settings/orchestrator-model', 'value=sonnet']);
-  assert.deepEqual([selected(), selected('orchestrators'), desc('orchestrators')], ['auto', 'sonnet', `Each board’s own session runs on Sonnet. ${SWITCH}`]);
+  // The sheet each row opens is hub/runs-sheet-page.test.mjs's.
+  assert.deepEqual(rows(), [['builders', 'Builders', 'Auto · Opus default · Sonnet default'], ['agents', 'Agents', 'Auto · Opus default · Sonnet default'], ['orchestrators', 'Orchestrators', 'Opus · default']]);
   // An Auto setting saves On or Off for every board that doesn't override it.
   assert.deepEqual(control('auto_merge').querySelectorAll('button').map((b) => [b.textContent, b.getAttribute('aria-pressed')]), [['Off', 'true'], ['On', 'false']]);
   assert.equal(control('auto_merge').getAttribute('action'), '/_hub/settings/auto-merge');
@@ -940,15 +921,15 @@ test("the hub page's Board defaults section, right under Usage, opens with Build
   assert.deepEqual(await priority('/_hub/settings/builders-normal-priority', 'normal'), ['/_hub/settings/builders-normal-priority', 'value=normal', 'normal']);
   assert.deepEqual(await priority('/_hub/settings/tests-normal-priority', 'normal'), ['/_hub/settings/tests-normal-priority', 'value=normal', 'normal']);
   refused = true;
-  await submit('opus');
-  assert.equal(selected(), 'auto');
-  assert.equal(TOASTS.at(-1), 'claude-model takes opus, auto or sonnet');
+  await submit('off', 'auto_merge');
+  assert.equal(selected('auto_merge'), 'on');
+  assert.equal(TOASTS.at(-1), 'auto-merge takes on or off');
 
-  // With no Claude reading yet, the Claude block still shows, and Board defaults keeps the controls.
+  // With no Claude reading yet, the Claude block still shows, and Board defaults keeps the rows.
   saved.claudeModel = 'sonnet';
   live.paint(hub(null));
   assert.deepEqual(root.querySelectorAll('.usage .u-head .title').map((el) => el.textContent), ['Claude', 'Codex']);
-  assert.deepEqual([selected(), selected('orchestrators')], ['sonnet', 'sonnet']);
+  assert.equal(rows()[0][2], 'Sonnet · default');
 });
 
 test("the hub page leads with a banner while the hub is paused, and its Resume ends the pause", async () => {
@@ -972,7 +953,7 @@ test("the hub page leads with a banner while the hub is paused, and its Resume e
     BoardUI: { ...BOARD_UI },
     fetch: async (url, opts) => { posts.push({ url, opts }); return { ok: true, json: async () => ({}) }; },
   });
-  for (const file of ['ui-sidebar.js', 'ui-hub.js', 'hub-kit.js', 'view-hub.js']) vm.runInContext(fs.readFileSync(new URL(`../board/public/${file}`, import.meta.url), 'utf8'), context);
+  for (const file of ['ui-sidebar.js', 'ui-hub.js', 'hub-kit.js', 'runs-sheet.js', 'view-hub.js']) vm.runInContext(fs.readFileSync(new URL(`../board/public/${file}`, import.meta.url), 'utf8'), context);
   heldLive(context, (opts) => { live = opts; }, () => { loads++; });
   root.innerHTML = '<main><div class="hub-status"></div><section class="hub-settings"></section><div class="hub-foot"></div></main>';
   context.AppViews.hub.create(root, '/_hub', { sidebarChanged: () => sidebarChanges++ });
@@ -1021,7 +1002,7 @@ test('the pause stepper and banner forms save in place, refresh the sidebar and 
       return { ok: true, json: async () => data() };
     },
   });
-  for (const file of ['ui-sidebar.js', 'ui-hub.js', 'hub-kit.js', 'view-hub.js']) vm.runInContext(fs.readFileSync(new URL(`../board/public/${file}`, import.meta.url), 'utf8'), context);
+  for (const file of ['ui-sidebar.js', 'ui-hub.js', 'hub-kit.js', 'runs-sheet.js', 'view-hub.js']) vm.runInContext(fs.readFileSync(new URL(`../board/public/${file}`, import.meta.url), 'utf8'), context);
   heldLive(context, (opts) => { live = opts; });
   root.innerHTML = '<main><div class="hub-status"></div><section class="hub-settings"></section><div class="hub-foot"></div></main>';
   context.AppViews.hub.create(root, '/_hub', { sidebarChanged: () => changed++ });
@@ -1062,7 +1043,7 @@ test("a tap on the footer's version checks npm now and shows the answer beside i
     BoardUI: { ...BOARD_UI },
     HubKit: kit((opts) => { live = opts; }),
   });
-  for (const file of ['ui-sidebar.js', 'ui-hub.js', 'view-hub.js']) vm.runInContext(fs.readFileSync(new URL(`../board/public/${file}`, import.meta.url), 'utf8'), context);
+  for (const file of ['ui-sidebar.js', 'ui-hub.js', 'runs-sheet.js', 'view-hub.js']) vm.runInContext(fs.readFileSync(new URL(`../board/public/${file}`, import.meta.url), 'utf8'), context);
   root.innerHTML = '<main><div class="hub-status"></div><section class="hub-settings"></section><div class="hub-foot"></div></main>';
   document.body = root;
   context.AppViews.hub.create(root, '/_hub', {});
@@ -1150,7 +1131,7 @@ test("the pull's state is the hub's: a page opened mid-pull, or after a failed o
       BoardUI: { ...BOARD_UI },
       HubKit: kit((opts) => { page.live = opts; }),
     });
-    for (const file of ['ui-sidebar.js', 'ui-hub.js', 'view-hub.js']) vm.runInContext(fs.readFileSync(new URL(`../board/public/${file}`, import.meta.url), 'utf8'), context);
+    for (const file of ['ui-sidebar.js', 'ui-hub.js', 'runs-sheet.js', 'view-hub.js']) vm.runInContext(fs.readFileSync(new URL(`../board/public/${file}`, import.meta.url), 'utf8'), context);
     root.innerHTML = '<main><div class="hub-status"></div><section class="hub-settings"></section><div class="hub-foot"></div></main>';
     document.body = root;
     context.AppViews.hub.create(root, '/_hub', {});
@@ -1231,7 +1212,7 @@ test("the hub page's New strip sits at the top, drawn by the board's own New str
     BoardUI: { ...BOARD_UI, newStrip: (entries, opts) => { strips.push({ entries, opts }); return `<i class="strip">${entries.length}</i>`; } },
     HubKit: kit((opts) => { live = opts; }),
   });
-  for (const file of ['ui-sidebar.js', 'ui-hub.js', 'view-hub.js']) vm.runInContext(fs.readFileSync(new URL(`../board/public/${file}`, import.meta.url), 'utf8'), context);
+  for (const file of ['ui-sidebar.js', 'ui-hub.js', 'runs-sheet.js', 'view-hub.js']) vm.runInContext(fs.readFileSync(new URL(`../board/public/${file}`, import.meta.url), 'utf8'), context);
   root.innerHTML = '<main><div class="hub-status"></div><section class="hub-settings"></section><div class="hub-foot"></div></main>';
   document.body = root;
   context.AppViews.hub.create(root, '/_hub', {});

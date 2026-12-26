@@ -264,7 +264,7 @@ test("hub Settings edits the hub rules, and a save that changes them sends every
       const post = (body, json = true) => fetch(`${base}/_hub/settings/orchestrator-model`, {
         method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', ...(json ? { accept: 'application/json' } : {}) }, body, redirect: 'manual',
       });
-      const on = (hub) => hub.boardDefaults.orchestrators.choices.find((c) => c.on).value;
+      const on = (hub) => hub.boardDefaults.runs.orchestrators.model.value;
       assert.equal(on(await getHub()), 'opus');
       const settingsBefore = JSON.parse(fs.readFileSync(file, 'utf8'));
       for (const value of ['sonnet', 'opus']) {
@@ -277,6 +277,27 @@ test("hub Settings edits the hub rules, and a save that changes them sends every
       assert.deepEqual([bad.status, await bad.json()], [400, { error: 'orchestrator-model takes opus or sonnet' }]);
       const redirect = await post('value=opus', false);
       assert.deepEqual([redirect.status, redirect.headers.get('location')], [303, '/_hub/']);
+    });
+    // [Agents have a model setting, and every run a thinking level](../docs/adr/2026-12-26-0420-agents-have-a-model-setting-and-every-run-a-thinking-level.md)
+    await t.test('the Agents route saves its model, each level route its level, default removing it, and each refuses anything else', async () => {
+      const post = (name, value) => fetch(`${base}/_hub/settings/${name}`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' }, body: `value=${value}` });
+      const saved = () => { const { agentModel, thinking } = JSON.parse(fs.readFileSync(file, 'utf8')); return { agentModel, thinking }; };
+      const agents = await (await post('agent-model', 'opus')).json();
+      assert.equal(agents.boardDefaults.runs.agents.model.value, 'opus');
+      const { runs } = (await getHub()).boardDefaults;
+      for (const { action, value } of Object.values(runs).flatMap((r) => r.levels)) {
+        assert.equal(value, 'default');
+        const r = await post(action.replace('/_hub/settings/', ''), 'xhigh');
+        assert.equal(r.status, 200, action);
+      }
+      assert.deepEqual(saved(), { agentModel: 'opus', thinking: Object.fromEntries(['builders', 'agents', 'orchestrators'].flatMap((r) => ['opus', 'sonnet'].map((m) => [`${r}.${m}`, 'xhigh']))) });
+      const dropped = await (await post('agents-opus-thinking', 'default')).json();
+      assert.deepEqual([dropped.boardDefaults.runs.agents.sub, saved().thinking['agents.opus']], ['Opus · default', undefined]);
+      for (const [name, value, error] of [['agent-model', 'haiku', 'agent-model takes opus, auto or sonnet'], ['builders-opus-thinking', 'auto', 'builders-opus-thinking takes low, medium, high, xhigh, max or default']]) {
+        const bad = await post(name, value);
+        assert.deepEqual([bad.status, await bad.json()], [400, { error }]);
+      }
+      assert.equal((await post('builders-haiku-thinking', 'low')).status, 404);
     });
     // docs/adr/2026-11-22-0130-the-auto-settings-are-hub-defaults-a-board-can-override.md
     await t.test('each Board defaults Auto route saves on or off in boardDefaults and refuses anything else', async () => {

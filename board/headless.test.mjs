@@ -22,6 +22,7 @@ import { briefFacts, archiveCards, builderProgress, builderResume, handBackCalls
 import { standardWords } from './commit-message.mjs';
 import { SUMMARY_HINT } from './agent-briefs.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
+import { setThinking } from '../shared/hub-settings.mjs';
 
 // The server tests run the board server in this process (shared/test-helpers.mjs startBoard), so the board reads its
 // manifest, logs and worktrees under the file's scratch HOME (shared/scratch-home.mjs), and calls no hub.
@@ -48,14 +49,14 @@ async function wrote(board, ...files) {
 
 // docs/adr/2026-11-14-0009-the-board-server-takes-the-launcher-its-tests-pass.md
 // The agents a board launches through startServer's launch, in order in runs: each run is launchAgent's arguments
-// {kind, model, cwd, prompt, resume} with the pid and sessionId it answered. Each agent's process is a node that idles
+// {kind, model, effort, cwd, prompt, resume} with the pid and sessionId it answered. Each agent's process is a node that idles
 // until gone(pid) ends it or the test ends, so the board's own liveness reads (pidAlive, ps) see it run; its log opens
 // with the init event that names its session, as Claude's does. failWith(error) makes each launch from then reject.
 function launcher(t) {
   const runs = [];
   const children = new Map();
   let failure = null;
-  async function launch({ kind, model, cwd, prompt, resume, log }) {
+  async function launch({ kind, model, effort, cwd, prompt, resume, log }) {
     if (failure) throw failure;
     const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1 << 30)'], { detached: true, stdio: 'ignore' });
     children.set(child.pid, child);
@@ -63,7 +64,7 @@ function launcher(t) {
     const sessionId = `sess-${runs.length + 1}`;
     fs.mkdirSync(path.dirname(log), { recursive: true });
     fs.appendFileSync(log, JSON.stringify({ type: 'system', subtype: 'init', session_id: sessionId }) + '\n');
-    runs.push({ kind, model, cwd, prompt, resume, pid: child.pid, sessionId });
+    runs.push({ kind, model, effort, cwd, prompt, resume, pid: child.pid, sessionId });
     return { pid: child.pid, sessionId, log };
   }
   async function gone(pid) {
@@ -74,7 +75,7 @@ function launcher(t) {
     await exited;
   }
   // A land's own process (land-pass.mjs startLand), as a run of kind land on its card.
-  const startLand = (_site, key) => launch({ kind: 'land', model: undefined, cwd: undefined, prompt: key, resume: undefined, log: path.join(home, '.claude', 'kickflip', 'logs', `lander-${key.replace('/', '__')}.log`) });
+  const startLand = (_site, key) => launch({ kind: 'land', model: undefined, effort: undefined, cwd: undefined, prompt: key, resume: undefined, log: path.join(home, '.claude', 'kickflip', 'logs', `lander-${key.replace('/', '__')}.log`) });
   t.after(() => Promise.all([...children.keys()].map(gone)));
   return { runs, launch, startLand, gone, failWith: (error) => { failure = error; } };
 }
@@ -1229,7 +1230,7 @@ test("the owner's Grill and Prototype taps and a card arriving in Todo launch no
   assert.match(grill.prompt, /grilling skill/);
   assert.match(grill.prompt, /Start from the orchestrator's brief, its notes section "Brief for grill round 1"[^]*Settled: the footer folds\.\nOpen: the phone layout\.[^]*1\. Run/);
   assert.match(grill.prompt, /The owner asked for this grill, writing: "Ask about the phone"/);
-  assert.deepEqual([grill.kind, grill.model], ['claude', 'opus']);
+  assert.deepEqual([grill.kind, grill.model], ['claude', 'sonnet']);
   assert.deepEqual([b.record('G1').kind, b.record('G1').dispatched, b.record('G1').brief.brief.heading], ['grill', 'hub', 'Brief for grill round 1']);
   assert.match(b.record('G1').session.log, /^planner-G1-.*\.log$/, 'the launch records its session');
   assert.deepEqual([b.item('G1').lane, b.item('G1').briefs], ['todo', undefined], 'a planner never starts the task, and its brief left the task');
@@ -1759,7 +1760,11 @@ test('Unblock of a blocked build whose session is cold and past the cap starts a
 
 test("a land past the cap on a cold session goes to a fresh lander on Sonnet with what the land hit and the branch's commits; a warm one resumes", async (t) => {
   const b = oneLaunchBoard(t, [{ id: 'L1', title: 'feat: land me', phase: 'ready', size: 'large' }]);
+  await setThinking('builders', 'opus', 'high');
+  await setThinking('builders', 'sonnet', 'low');
   await b.start();
+  assert.deepEqual([b.runs[0].model, b.runs[0].effort, b.record('L1').effort], ['opus', 'high', 'high'], "a build takes its model's own level, which its record keeps");
+  await setThinking('builders', 'opus', 'max');
   const { worktree } = b.record('L1');
   fs.writeFileSync(path.join(worktree.path, 'b.txt'), 'b\n');
   execFileSync('git', ['-C', worktree.path, 'add', '-A']);
@@ -1771,12 +1776,14 @@ test("a land past the cap on a cold session goes to a fresh lander on Sonnet wit
   const warm = await landByBuilder(b.site, { key, model: 'opus' }, { why: 'tests failed in a.test.mjs', launch: b.launch });
   assert.equal(warm.resumed, true, 'minutes after its last turn the cache is warm, so it resumes whatever its size');
   assert.equal(b.runs[1].resume, b.runs[0].sessionId);
+  assert.equal(b.runs[1].effort, 'high', 'a session keeps the level it started at');
   await b.gone(b.runs[1].pid);
   coldTurn(b, 'L1', 300_000);
   const cold = await landByBuilder(b.site, { key, model: 'opus' }, { why: 'tests failed in a.test.mjs', launch: b.launch });
   assert.equal(cold.resumed, false);
   const lander = b.runs[2];
-  assert.deepEqual([lander.resume, lander.model], [undefined, 'sonnet']);
+  assert.deepEqual([lander.resume, lander.model, lander.effort], [undefined, 'sonnet', 'low'], "on another model, that model's level");
+  assert.deepEqual([b.record('L1@lander').model, b.record('L1@lander').effort], ['sonnet', 'low']);
   assert.match(lander.prompt, /^You are the headless lander for task L1/);
   assert.match(lander.prompt, /Why it carries on: The land hit this: tests failed in a\.test\.mjs\./);
   assert.match(lander.prompt, /Commits on the branch:\n[0-9a-f]+ feat\(board\): add b/);

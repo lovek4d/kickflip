@@ -53,6 +53,15 @@ test('a run keeps its figures once its process is gone, its cost the sum of what
   assert.deepEqual(openRuns(), {});
 });
 
+// [Agents have a model setting, and every run a thinking level](../docs/adr/2026-12-26-0420-agents-have-a-model-setting-and-every-run-a-thinking-level.md)
+test('a run keeps the thinking level it ran at beside its model', async () => {
+  writeLog(LOG1, init(), result(1));
+  write(recordOf(), record({ effort: 'high' }));
+  await trackRun(audit(), recordOf(), read(recordOf()));
+  await settleRuns(audit(), { starts: running(), home });
+  assert.deepEqual(read(recordOf()).runs.map((r) => [r.model, r.effort]), [['opus', 'high']]);
+});
+
 test('how a run ended: failed with its error, crashed when its process went with the record open, stopped when the board or orchestrator stopped it', async () => {
   const endOf = async (...args) => { const [run] = await settled(...args); fs.rmSync(recordOf()); return [run.end, run.why, run.cost]; };
   assert.deepEqual(await endOf([init(), result(1, { is_error: true, result: 'API Error: 500\nmore' })]), ['failed', 'API Error: 500', 1]);

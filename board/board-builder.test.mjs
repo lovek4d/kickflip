@@ -970,20 +970,20 @@ test('builder start on a record its dispatch already opened is not held, while a
 });
 
 // docs/adr/2026-11-03-1551-planners-and-implementers-are-two-kinds-of-agent.md
-test('builder start saves a planner\'s model, Sonnet for a prototype and Opus for a grill by default, and its status lines are marked planner, read its kind\'s word and keep no builder phase', async () => {
+test('builder start saves a planner\'s model, Sonnet by default, and its status lines are marked planner, read its kind\'s word and keep no builder phase', async () => {
   const record = (agent) => read(at('waves', 'w', 'agents', agent === 'main' ? 'A1.json' : `A1@${agent}.json`));
-  for (const [kind, model] of [['prototype', 'sonnet'], ['grill', 'opus']]) {
+  for (const kind of ['prototype', 'grill']) {
     const r = await board('builder', 'start', 'w/A1', '--site', 'orch', '--agent', kind, '--kind', kind);
     assert.equal(r.code, 0, r.err);
-    assert.equal(record(kind).model, model);
-    assert.match(r.out, new RegExp(`^model: Claude ${model === 'opus' ? 'Opus' : 'Sonnet'}$`, 'm'));
+    assert.equal(record(kind).model, 'sonnet');
+    assert.match(r.out, /^model: Claude Sonnet$/m);
   }
   assert.equal((await board('builder', 'start', 'w/A1', '--site', 'orch', '--agent', 'prototype', '--kind', 'prototype', '--model', 'opus')).code, 0);
   assert.equal(record('prototype').model, 'opus');
   // A dispatched planner's model stays through the agent's own start.
-  assert.equal((await board('builder', 'start', 'w/A1', '--site', 'orch', '--dispatch', '--kind', 'grill', '--model', 'sonnet')).code, 0);
+  assert.equal((await board('builder', 'start', 'w/A1', '--site', 'orch', '--dispatch', '--kind', 'grill', '--model', 'opus')).code, 0);
   assert.equal((await board('builder', 'start', 'w/A1', '--site', 'orch', '--kind', 'grill', '--phase', 'reading', '--progress', 'the notes')).code, 0);
-  assert.equal(record('main').model, 'sonnet');
+  assert.equal(record('main').model, 'opus');
   assert.equal((await board('builder', 'progress', 'w/A1', '--site', 'orch', '--agent', 'prototype', '--phase', 'building', 'the options')).code, 0);
   // A planner needs no --phase.
   const bare = await board('builder', 'progress', 'w/A1', '--site', 'orch', '--agent', 'prototype', 'option B');

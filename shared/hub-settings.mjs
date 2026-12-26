@@ -201,3 +201,58 @@ export async function setOrchestratorModel(value, home = os.homedir()) {
   await update((file) => ({ ...file, orchestratorModel: value }), home);
   return value;
 }
+
+// [Agents have a model setting, and every run a thinking level](../docs/adr/2026-12-26-0420-agents-have-a-model-setting-and-every-run-a-thinking-level.md)
+// Hub settings' Agents: the model of every agent that plans or reads (board/agent-kinds.mjs plans). A missing or unknown
+// stored value is auto.
+export const readAgentModel = (home = os.homedir()) => {
+  const stored = read(home).agentModel;
+  return CLAUDE_MODEL_VALUES.includes(stored) ? stored : 'auto';
+};
+// Throws {status: 400} for a value that isn't a choice.
+export async function setAgentModel(value, home = os.homedir()) {
+  if (!CLAUDE_MODEL_VALUES.includes(value)) throw Object.assign(new Error('agent-model takes opus, auto or sonnet'), { status: 400 });
+  await update((file) => ({ ...file, agentModel: value }), home);
+  return value;
+}
+// The model setting (readAgentModel's) gives an agent whose brief names the model named, or none: a fixed one always, and
+// Auto the brief's, else Sonnet.
+/** @param {string} setting @param {string} [named] */
+export const agentModelFor = (setting, named) => (setting === 'auto' ? named ?? 'sonnet' : setting);
+// agentModelFor the setting as it is now.
+/** @param {string} [named] */
+export const agentModel = (named) => agentModelFor(readAgentModel(), named);
+
+// Hub settings' thinking levels, one for each model of each kind of run, Claude Code's own --effort. settings.json's
+// thinking keeps each picked one under <runs>.<model>. One not there is DEFAULT_LEVEL: no level is passed, and Claude
+// Code decides.
+export const DEFAULT_LEVEL = 'default';
+export const THINKING_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'];
+export const THINKING_RUNS = ['builders', 'agents', 'orchestrators'];
+export const THINKING_MODELS = ['opus', 'sonnet'];
+// runs: one of THINKING_RUNS; model: the one the run got. → its level, or DEFAULT_LEVEL
+export const readThinking = (runs, model, home = os.homedir()) => {
+  const stored = read(home).thinking?.[`${runs}.${model}`];
+  return THINKING_LEVELS.includes(stored) ? stored : DEFAULT_LEVEL;
+};
+// Throws {status: 400} for a value that isn't a level or DEFAULT_LEVEL.
+export async function setThinking(runs, model, value, home = os.homedir()) {
+  if (value !== DEFAULT_LEVEL && !THINKING_LEVELS.includes(value)) throw Object.assign(new Error(`${runs}-${model}-thinking takes ${THINKING_LEVELS.join(', ')} or ${DEFAULT_LEVEL}`), { status: 400 });
+  await update((file) => {
+    const { [`${runs}.${model}`]: _, ...others } = file.thinking ?? {};
+    return { ...file, thinking: value === DEFAULT_LEVEL ? others : { ...others, [`${runs}.${model}`]: value } };
+  }, home);
+  return value;
+}
+// The flags that give a claude launch level, none for DEFAULT_LEVEL.
+/** @param {string} [level] */
+export const effortArgs = (level = DEFAULT_LEVEL) => (level === DEFAULT_LEVEL ? [] : ['--effort', level]);
+
+// {<runs>: {<model>: levelOf(runs, model)}}
+const eachLevel = (levelOf) => Object.fromEntries(THINKING_RUNS.map((runs) => [runs, Object.fromEntries(THINKING_MODELS.map((model) => [model, levelOf(runs, model)]))]));
+export const DEFAULT_THINKING = eachLevel(() => DEFAULT_LEVEL);
+// Every model and level, as hub/views.mjs hubView takes them: thinking is eachLevel's.
+export const readModels = (home = os.homedir()) => ({
+  claudeModel: readClaudeModel(home), agentModel: readAgentModel(home), orchestratorModel: readOrchestratorModel(home),
+  thinking: eachLevel((runs, model) => readThinking(runs, model, home)),
+});

@@ -261,7 +261,7 @@
   const rowKey = (m) => (m.section ? `${m.run} ${m.section}` : m.run);
   // A later section reads resumed and why (its first line's resume) under the agent of the run's first section; ended: a
   // later section of the run follows, so this one reads finished.
-  function runSummary(lines, { agent, ended }) {
+  function runSummary(lines, { agent, title, ended }) {
     const failed = lines.find((f) => f.line === 'planner-ended' || f.failed || f.why);
     // The line whose answer is owed, which the waiting count starts at.
     const end = failed ?? lines.findLast((f) => f.waiting);
@@ -274,7 +274,7 @@
       .reduce((sum, s) => ({ count: (sum?.count || 0) + s.count, running: (sum?.running || 0) + s.running, failed: (sum?.failed || 0) + s.failed,
         since: [sum?.since, s.since].filter(Boolean).sort()[0] }), null);
     const section = first.section ?? null;
-    return { run: first.run, section, why: section && first.resume.why, agent, planner: Boolean(first.planner), reviewer: Boolean(first.reviewer), reader: Boolean(first.reader), skill: first.skill, lines, state, end, subagents,
+    return { run: first.run, section, why: section && first.resume.why, agent, title, ran: lines.find((f) => f.ran)?.ran, planner: Boolean(first.planner), reviewer: Boolean(first.reviewer), reader: Boolean(first.reader), skill: first.skill, lines, state, end, subagents,
       briefedAt: first.briefedAt ?? null, held: state === 'briefed' && first.held, error: failed?.why,
       fault: Boolean(failed || newest.fault), tone: newest.tone && newest.tone !== 'grey' ? newest.tone : null };
   }
@@ -293,7 +293,7 @@
       const from = startOf(lines);
       const next = later.find((s) => startOf(s) !== null);
       const part = () => ({ from, to: next ? startOf(next) : null, toldFrom: lines[0].section ? lines[0].resume.toldFrom : undefined, toldTo: next?.[0].resume.toldFrom });
-      return { ...runSummary(lines, { agent: own[0][0].agent, ended: later.length > 0 }), notes: own.length > 1 && from !== null ? part() : null };
+      return { ...runSummary(lines, { agent: own[0][0].agent, title: own[0].find((f) => f.title)?.title, ended: later.length > 0 }), notes: own.length > 1 && from !== null ? part() : null };
     });
   }
   // [An agent's notes show everything it was told](../../docs/adr/2026-12-24-0200-an-agents-notes-show-everything-it-was-told.md)
@@ -341,7 +341,7 @@
   }
   // [A running run's row is pinned to the bottom of its thread](../../docs/adr/2026-12-23-1735-a-running-runs-row-is-pinned-to-the-bottom-of-its-thread.md)
   // [One line is an agent's whole run, from its brief to its end](../../docs/adr/2026-12-26-0230-one-line-is-an-agents-whole-run-from-its-brief-to-its-end.md)
-  // A run's row: "<agent> · <state> · notes · <time>", the whole line coloured by its newest line's tone, else its state
+  // A run's row: "<agent> · <state> · notes · <time>", once it ends "Builder · finished · Sonnet high · notes · …", the whole line coloured by its newest line's tone, else its state
   // (threads.css .run-row), the state counted while it works or waits, "notes" a link that opens the run's notes and
   // activity in the reader sheet (app-reader.js openRunNotes), its brief until it has any and none while that is written,
   // and its newest line's time quiet. Its lines draw only there.
@@ -366,7 +366,9 @@
     const classes = ['run-row', run.state, run.held && 'held', fault ? 'fault' : tone && `tone-${tone}`, !kids?.running && (run.planner ? 'planner' : run.reviewer && 'reviewer')].filter(Boolean).join(' ');
     const notes = run.state === 'briefing' ? '' : ` · <a class="run-notes" href="notes.html?run=${esc(encodeURIComponent(run.run))}${run.section ? `&amp;section=${esc(encodeURIComponent(run.section))}` : ''}">notes</a>`;
     const count = kids ? `${kids.count} ${kids.count === 1 ? 'subagent' : 'subagents'} · ` : '';
-    const words = `${run.skill ? '' : `${agentWords(run, links)} · `}${count}<span class="run-state">${word}</span>`;
+    // An ended run is named by its role, its model and level after its state (agent-names.mjs ranAt).
+    const ran = !['briefing', 'briefed', 'running'].includes(run.state) && run.ran;
+    const words = `${run.skill ? '' : `${agentWords(ran ? { ...run, agent: run.title } : run, links)} · `}${count}<span class="run-state">${word}</span>${ran ? ` · ${esc(ran)}` : ''}`;
     return statusLine(classes, `${mark(['briefing', 'running'].includes(run.state) || kidsRun ? WORKING_DOT : AGENT_DOT)}${words}${notes}${run.reader && run.state === 'running' ? stopRun(run) : ''}`, run.lines.at(-1).ts);
   }
   const agentWords = (run, links) => `${linkText(run.agent, links)}${run.section ? ` · resumed · ${linkText(run.why, links)}` : ''}`;

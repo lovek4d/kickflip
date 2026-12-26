@@ -126,7 +126,7 @@ ${integrationsHtml(d.integrations)}<p class="note">The hub runs every site and r
     title: () => 'Hub',
     markup: () => `${BoardUI.header({ lead: 'logo', title: 'Hub', time: 'now' })}
 <main class="has-top"><div class="claude-login"></div><div class="hub-status"></div><section class="hub-settings">${HubSettings.markup()}</section><div class="hub-foot"></div></main>
-${pinModalMarkup()}`,
+${globalThis.RunsSheet.markup()}${pinModalMarkup()}`,
 
     create: (root, siteRoot, ctx) => BoardView.page(root, siteRoot, (B) => {
       const main = B.$('.hub-status');
@@ -348,6 +348,8 @@ ${pinModalMarkup()}`,
         const opener = e.target.closest?.('[data-settings-open]');
         if (opener) B.openSettings({ hash: `#${opener.dataset.settingsOpen}` }, opener);
         if (e.target.closest?.('[data-restart-hub]')) restartHub();
+        const runs = e.target.closest?.('[data-runs-open]');
+        if (runs) runsSheet.open(runs.dataset.runsOpen);
       });
       const foot = B.$('.hub-foot');
       B.on(foot, 'click', (e) => { if (e.target.closest?.('[data-check-update]')) checkUpdate(); });
@@ -411,7 +413,10 @@ ${pinModalMarkup()}`,
       const paint = () => {
         if (!last || answers.saving()) return;
         if (!login.step || !loginBox.innerHTML) paintLogin();
+        // A Board defaults row keeps the focus its closed sheet gave back.
+        const focused = globalThis.document?.activeElement?.getAttribute('data-runs-open');
         main.innerHTML = html(last, { flash, restartingHub, unsent: neverSent(), open: B.store.get('lanes', {}) });
+        if (focused) B.$(`[data-runs-open="${focused}"]`).focus({ preventScroll: true });
         foot.innerHTML = footer(last, shownUpdate());
         if (scrollToAwake) { scrollToAwake = false; B.$('#keep-awake')?.scrollIntoView(); }
       };
@@ -423,12 +428,13 @@ ${pinModalMarkup()}`,
           last = d;
           if (!B.alive()) return;
           paint();
+          runsSheet.update(d.boardDefaults.runs);
           if (d.update?.pull?.state === 'pulling') followPull();
           badge(Number(d.total) || 0);
         },
       });
       // The settings whose answer is /_hub/api/hub's JSON, which repaints the page in place.
-      const REPAINTS = ['/_hub/settings/keep-awake', '/_hub/settings/codex', '/_hub/settings/claude-model', '/_hub/settings/orchestrator-model', '/_hub/settings/auto-merge', '/_hub/settings/auto-close', '/_hub/settings/auto-start', '/_hub/settings/pull-issues', '/_hub/settings/linear-mirror',
+      const REPAINTS = ['/_hub/settings/keep-awake', '/_hub/settings/codex', '/_hub/settings/auto-merge', '/_hub/settings/auto-close', '/_hub/settings/auto-start', '/_hub/settings/pull-issues', '/_hub/settings/linear-mirror',
         '/_hub/settings/tasks-in-progress', '/_hub/settings/serves', '/_hub/settings/builders-normal-priority', '/_hub/settings/tests-normal-priority','/_hub/settings/pause-at', '/_hub/settings/keep-going'];
       // Whether a submit to action is Pull in issues' default turned on from Off, which asks first (below).
       const pullAsks = (action) => action === '/_hub/settings/pull-issues' && last?.boardDefaults?.auto?.find((v) => v.name === 'pull_issues')?.value === 'off';
@@ -442,6 +448,9 @@ ${pinModalMarkup()}`,
         }
         ctx.sidebarChanged?.();
       };
+      // The Board defaults rows' sheet, whose sections save on their own beside answers' one save at a time.
+      const runsSheet = globalThis.RunsSheet.mount(B, B.$('#runsSheet'), { landed(out, action) { answers.offer(out); if (B.alive()) settled(out, action); } });
+      if (last) runsSheet.update(last.boardDefaults.runs);
       HubKit.forms(B, {
         answers,
         accepts: (action, form) => !pullAsks(action) && (REPAINTS.includes(action) || Boolean(form?.closest?.('.hold-banner'))),

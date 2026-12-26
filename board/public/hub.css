@@ -139,6 +139,32 @@
 .hub-view .group > button.row .text { flex: 1; min-width: 0; }
 .hub-view .reminders-sheet .reminders-body { padding: 10px 16px max(16px, calc(env(safe-area-inset-bottom) - var(--app-bottom, 0px))); }
 .hub-view .reminders-sheet .group { margin-top: 10px; }
+/* A Board defaults row's sheet (runs-sheet.js)
+   (docs/adr/2026-12-26-0420-agents-have-a-model-setting-and-every-run-a-thinking-level.md). */
+.hub-view .runs-sheet .runs-body { padding: 10px 16px max(16px, calc(env(safe-area-inset-bottom) - var(--app-bottom, 0px))); }
+.hub-view .runs-section { margin-top: 14px; }
+.hub-view .runs-title { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 22px; margin: 0 2px 6px; }
+.hub-view .runs-title h3 { margin: 0; font-size: 13px; }
+.hub-view .runs-unused { padding: 1px 8px; border-radius: 999px; background: var(--chip); color: var(--text); font-size: 12px; font-weight: 600; }
+.hub-view .runs-state { margin-left: auto; font-size: 12px; color: var(--muted); }
+.hub-view .runs-state.saved { color: var(--color-success); font-weight: 600; }
+.hub-view .runs-error { margin: 8px 2px 0; color: var(--color-danger); font-size: 13px; line-height: 1.4; }
+.hub-view .runs-hint { margin: 6px 2px 0; color: var(--muted); font-size: 13px; line-height: 1.4; }
+.hub-view .runs-foot { margin-top: 14px; padding-top: 6px; border-top: 1px solid var(--line); }
+.hub-view .runs-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* Rising bars, the word in the space above the short ones. A finger on them is theirs: it never scrolls the sheet. */
+.hub-view .level-bars { position: relative; display: flex; height: 56px; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+.hub-view .level-bars button { display: flex; flex: 1; align-items: flex-end; min-width: 0; min-height: 0; height: 100%; margin: 0; padding: 0 2px 4px; border: 0; border-radius: 6px; background: transparent; cursor: pointer; }
+.hub-view .level-bars button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.hub-view .level-bars i { width: 100%; border-radius: 4px; background: var(--line); pointer-events: none; }
+.hub-view .level-bars .in i { background: var(--accent); }
+.hub-view .level-bars.none i { background: var(--muted); }
+.hub-view .level-word { position: absolute; top: 2px; left: 8px; font-size: 19px; font-weight: 700; color: var(--accent); pointer-events: none; }
+.hub-view .level-bars.none .level-word { color: var(--muted); }
+/* A model not in use: each filled bar is faint inside an edge of its colour, on a fainter track, so it reads as filled. */
+.hub-view .unused .level-bars i { background: color-mix(in srgb, var(--line) 45%, var(--panel)); }
+.hub-view .unused .level-bars .in i { --fill: var(--accent); background: color-mix(in srgb, var(--fill) 28%, var(--panel)); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--fill) 75%, var(--panel)); }
+.hub-view .unused .level-bars.none .in i { --fill: var(--muted); }
 /* A Closed boards row opens that board's detail sheet, stacked on the modal (docs/adr/2026-11-18-2300-a-closed-board-can-be-deleted.md). */
 .hub-view .closed-sheet .closed-body { padding: 10px 16px max(16px, calc(env(safe-area-inset-bottom) - var(--app-bottom, 0px))); }
 .hub-view .closed-sheet .group { margin-top: 10px; }

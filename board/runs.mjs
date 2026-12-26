@@ -47,7 +47,7 @@ import { agentMayRun, hasBuilder, landByBuilder, launchRun, launchedAgents, laun
 import { modelName } from './agent-names.mjs';
 import { builderAsks } from './builder-asks.mjs';
 import { blockWordsOf, BUILD_REFUSED, bumpIn, LANDER, LANES, MOVE, owesNext, PAUSE_CLEARS, PHASES, launchesDue, reviveSets, reviveStep } from './domain.mjs';
-import { beside, BRIEF_KINDS, builds, buildsCard, byLatestRun, HELPER, LANDER_AGENT, ownsBuild, PLANNER_MODEL, plans, REBASE_LABEL } from './agent-kinds.mjs';
+import { beside, BRIEF_KINDS, builds, buildsCard, byLatestRun, HELPER, LANDER_AGENT, ownsBuild, plans, REBASE_LABEL } from './agent-kinds.mjs';
 import { closeGonePlanners, plannerPause, stopPlanner } from './planner-runs.mjs';
 import { resumePlanner } from './planner-resume.mjs';
 import { goesBeside, launchBeside, launchBriefs, launchHelper, launchPlanner, launchQueuedPlanners, launchUnlaunched } from './agent-launches.mjs';
@@ -72,7 +72,7 @@ import { checkNextDeps } from './blockers.mjs';
 import { builderPick, heldFor, launchHeldWords, limitStop, pausedWords, pauseReason, pausesRunning, readUsageGate } from '../shared/usage-gate.mjs';
 import { boardCap } from './build-turns.mjs';
 import { spoken } from '../shared/refs.mjs';
-import { readClaudeModel } from '../shared/hub-settings.mjs';
+import { agentModel, readClaudeModel } from '../shared/hub-settings.mjs';
 import { ADAPTERS, lastResult, logsDir, NO_RESULT, providerOf, resumes, runFailure, runLimit } from '../shared/run-log.mjs';
 import { heldStarts, holdError, refuseHeld, stoppedByHold } from './held-starts.mjs';
 import { routeRecord } from '../hub/routes.mjs';
@@ -850,7 +850,7 @@ async function startInTurn(site, key, { label, dir, agent, kind, model, eta, wor
   // docs/adr/2026-11-05-0128-one-adapter-launches-claude-or-codex.md: each kind is held by its own usage.
   const gate = readUsageGate();
   // docs/adr/2026-11-06-0106-a-busy-mac-holds-new-work.md: a start that takes up a dispatched record isn't held, the dispatch was the gate.
-  // A busy host holds no bumped card's start (heldOn) or planner's; a --dir record has no card to be bumped.
+  // A busy host holds no bumped card's start (heldOn) or planner's.
   const planner = plans({ kind: k });
   if (!(takeUp && !dispatch) && (dir ? heldFor(gate, k, false, planner) : await heldOn(gate, site, key, k, planner))) await refuseHeld(site, gate, k);
   const line = asLine && forAgent(asLine, plans({ kind: k }), '--progress');
@@ -859,19 +859,19 @@ async function startInTurn(site, key, { label, dir, agent, kind, model, eta, wor
   if (askedModel !== undefined && takes === null) fail(`--model is for kind claude; ${k} needs none`);
   if (takes) refuseUnforced(askedModel);
   const claude = takes ? askedModel ?? pick?.model ?? (providerOf(takeUp?.kind) === k ? takeUp.model : undefined) ?? takes
-    : plans({ kind: k }) ? askedModel ?? (takeUp?.kind === k ? takeUp.model : undefined) ?? PLANNER_MODEL[k]
+    : plans({ kind: k }) ? askedModel ?? (takeUp?.kind === k ? takeUp.model : undefined) ?? agentModel()
     : k === HELPER ? askedModel ?? before?.model : undefined;
   const record = {
     label: label === undefined ? 'Builder' : text(label, '--label'), ...(k ? { kind: k } : {}), ...(claude ? { model: claude } : {}), started: now,
-    // Printed to the agent that runs the start, so its SubagentStop hook knows the record as its own (bin/builder-stop-hook.mjs).
+    // Printed to the agent that runs the start, so its SubagentStop hook knows the record (bin/builder-stop-hook.mjs).
     ...(dispatch ? {} : { start_id: randomUUID() }),
     ...(eta === undefined ? {} : { eta: isoTime(eta, '--eta') }), ...(dispatch ? { dispatched: dispatch } : {}),
     // docs/adr/2026-11-14-0725-one-land-step-decides-a-verified-cards-land.md: a lander's record keeps the verification
     // or finish it lands, so a lander that stops partway hands the card back still ready (relaunchLander).
     ...(!resumed && label === LANDER && landed?.verified ? { verified: landed.verified } : {}),
     ...(!resumed && label === LANDER && landed?.finished ? { finished: landed.finished } : {}),
-    ...(launchedSession(before) ? { session: before.session } : {}),
-    // A planner's record keeps the brief the board launched it from (startPlanner, startBeside).
+    ...(launchedSession(before) ? { session: before.session, ...(before.effort && { model: before.model, effort: before.effort }) } : {}),
+    // A planner's record keeps the brief it launched from.
     ...((brief ?? takeUp?.brief) && plans({ kind: k }) ? { brief: brief ?? takeUp.brief } : {}),
     ...(besideWork ? { beside: true } : {}),
     ...(k === HELPER && before?.kind === HELPER ? { label: before.label, task: before.task, writes: before.writes, requested: before.requested } : {}),
@@ -1103,15 +1103,15 @@ export async function abandonPlanner(site, key, [kind, inputs], agent = 'main') 
 }
 
 // docs/adr/2026-11-05-0128-one-adapter-launches-claude-or-codex.md
-// The session of the agent just launched on a card (headless.mjs launchRun), on its builder
-// record, the main one unless agent names another, as session {id, pid, log: the log file's name, at}. The agent's own builder start keeps it (launchedSession).
-export async function recordSession(site, key, id, pid, agent = 'main', log = null) {
+// The session of the agent just launched on a card (headless.mjs), on its record, as session {id, pid, log: its file's
+// name, at}, with ran, its {model, effort}. The agent's own builder start keeps them (launchedSession).
+export async function recordSession(site, key, id, pid, agent = 'main', log = null, ran) {
   const file = await builderFile(site, key, undefined, agent);
   await settleRuns(site, { file });
   await trackRun(site, file, await editRecord(file, async (record) => {
     // A launch over a finished run archives it first, while the record still holds its own log.
     if (!launchedSession(record)) await keepPastRun(file, record);
-    return Object.assign(record, { session: { id, pid, log, at: new Date().toISOString() } });
+    return Object.assign(record, { session: { id, pid, log, at: new Date().toISOString() }, ...ran });
   }));
 }
 
@@ -1273,13 +1273,13 @@ export async function recordedWorktree(site, key, { dir } = {}) {
 // Whether dir is the card's recorded worktree.
 export const keepsTree = async (site, key, dir) => (await recordedWorktree(site, key))?.path === path.resolve(dir);
 
-// The card's newest session worth resuming, {id, worktree: the path its record keeps}: the newest builder record with
-// both, a past lander's or resumed session's included, so a second land continues the newest one. Null when none has.
+// The card's newest session worth resuming, with the worktree, model and level its record keeps: the newest builder
+// record's with both ids, a past lander's included, so a second land continues the newest. Null when none has.
 export async function recordedSession(site, key) {
   const { source } = await readItem(site, key);
   const records = (await Promise.all((await builderFiles(source.dir, parseKey(key).id)).map((f) => readRecord(f)))).filter((r) => sessionIdOf(r?.session) && r.worktree?.path && r.kind !== HELPER);
   const newest = records.sort(byLatestRun).at(-1);
-  return newest ? { id: sessionIdOf(newest.session), worktree: newest.worktree.path, log: newest.session.log ?? null } : null;
+  return newest ? { id: sessionIdOf(newest.session), worktree: newest.worktree.path, log: newest.session.log ?? null, model: newest.model, effort: newest.effort } : null;
 }
 
 /** @param {any} site @param {string} key @param {string} progress @param {{phase?: string, dir?: string, agent?: string, eta?: string, clearEta?: boolean}} f */

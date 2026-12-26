@@ -4,6 +4,7 @@
 // stop.mjs stopAgent.
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { agentModel } from '../shared/hub-settings.mjs';
 import { fail } from './checks.mjs';
 import { appendStatus, cardName, loadToChange, parseKey, readThreadLog, shownCard, threadFile } from './cards.mjs';
 import { ANSWER, beside, besideAgent, inPhaseOf, inQueue, kindNow, plans, READER, REPORT, RESEARCH, rowOf, SKILL, VISUAL } from './agent-kinds.mjs';
@@ -26,17 +27,17 @@ const asOne = (asks) => ({ text: asks.map((a) => a.text).filter(Boolean).join('\
 // The board server's start of a planner as a Todo card's work, kind grill, prototype or reader: the main record opens,
 // dispatched: 'hub', as builder start --kind <kind> does, from the card's oldest written brief of that kind, which moves
 // onto the record (brief, the card's briefs entry: the record is written once with it, then the card drops it), or from
-// kept, the entry of the stopped run it carries on for (planner-resume.mjs). A card with neither is refused
-// (docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md). It runs on the model its brief names,
-// a reader's, else its kind's.
+// kept, {entry, model}, the entry and model of the stopped run it carries on for (planner-resume.mjs). A card with neither
+// is refused (docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md). A new run's model is Hub
+// settings' Agents, which on Auto is the one its brief names (hub-settings.mjs agentModelFor).
 // → {key, kind, model, brief, ...a grill's ask, or a prototype's asks}, or null while an agent already works on the
 // card's main record.
 export async function startPlanner(site, key, kind, kept = null) {
   const file = await builderFile(site, key);
   const open = await readRecord(file);
   if (open && !open.done) return null;
-  const entry = kept ?? await briefOn(site, key, kind) ?? await noBrief(site, key, kind);
-  const started = await startBuilder(site, key, { kind, model: entry.brief.model, dispatch: 'hub', brief: entry });
+  const entry = kept?.entry ?? await briefOn(site, key, kind) ?? await noBrief(site, key, kind);
+  const started = await startBuilder(site, key, { kind, model: kept?.model ?? agentModel(entry.brief.model), dispatch: 'hub', brief: entry });
   if (!kept) await dropBrief(site, key, kind);
   return launchOf(key, kind, started.model, entry);
 }
@@ -54,9 +55,9 @@ export async function startBeside(site, key, kind, skill = false, kept = null) {
   const { source } = await loadToChange(site, key);
   const records = await Promise.all((await builderFiles(source.dir, parseKey(key).id)).map((f) => readRecord(f)));
   if (records.some((r) => r?.started && !r.done && inQueue({ kind: r.kind, skill: r.brief?.skill }, kind, skill))) return null;
-  const waiting = kept ?? await briefOn(site, key, kind, skill) ?? await noBrief(site, key, kind);
+  const waiting = kept?.entry ?? await briefOn(site, key, kind, skill) ?? await noBrief(site, key, kind);
   const agent = besideAgent(kind, kept ? { at: new Date().toISOString() } : waiting.brief);
-  const started = await startBuilder(site, key, { kind, model: waiting.brief.model, agent, dispatch: 'hub', brief: waiting, ownRecord: !beside({ kind }) });
+  const started = await startBuilder(site, key, { kind, model: kept?.model ?? agentModel(waiting.brief.model), agent, dispatch: 'hub', brief: waiting, ownRecord: !beside({ kind }) });
   if (!kept) await dropBrief(site, key, kind, skill);
   return { ...launchOf(key, kind, started.model, waiting), agent };
 }

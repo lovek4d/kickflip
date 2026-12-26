@@ -1,0 +1,1 @@
+The hub page's answer gives Board defaults its `runs`, a row each for Builders, Agents and Orchestrators, in place of the `builders` and `orchestrators` controls. A copy saved before has no `runs`, so the page could not draw it.

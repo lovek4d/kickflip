@@ -13,7 +13,8 @@ import { stampEnv } from './actor.mjs';
 import { ROLES } from './mcp-tools.mjs';
 import { MIGRATIONS } from './migrations.mjs';
 import { readRun } from './run-read.mjs';
-import { closeGonePlanners, startBeside, startPlanner } from './planner-runs.mjs';
+import { closeGonePlanners, startBeside, startPlanner, stopPlanner } from './planner-runs.mjs';
+import { setAgentModel } from '../shared/hub-settings.mjs';
 import { fileAsk } from './asks.mjs';
 import { fixedDate } from '../shared/fixed-clock.mjs';
 import { board, boardWith, home, site, read, write, lines } from './board-fixture.mjs';
@@ -40,14 +41,31 @@ test('a reader is a planner kind, the task\'s work only on a Todo task in Readin
   assert.equal(beside('todo', 'discussing', 'grill'), false, 'any other planner is a Todo task\'s work, whose brief moves it');
 });
 
-test('a reader brief keeps its model and skills; a skill this board lacks, another model and either flag on another kind are refused, writing nothing', async () => {
+// [Agents have a model setting, and every run a thinking level](../docs/adr/2026-12-26-0420-agents-have-a-model-setting-and-every-run-a-thinking-level.md)
+test("any kind's brief may name its model, which the agent runs on while Hub settings' Agents is Auto; a fixed one wins", async () => {
+  useHome();
+  for (const [setting, ran] of [['auto', 'opus'], ['sonnet', 'sonnet']]) {
+    await setAgentModel(setting);
+    for (const kind of ['grill', 'prototype', 'reader']) {
+      put({ lane: 'progress', phase: 'building', briefs: undefined });
+      const wrote = await board('item', 'brief', 'audit/A1', '--kind', kind, '--file', draft('Cover it.'), '--model', 'opus', '--site', 'audit');
+      assert.deepEqual([wrote.code, wrote.err], [0, '']);
+      const { agent, model } = await startBeside(audit(), 'audit/A1', kind);
+      assert.equal(model, ran, `${kind} on ${setting}`);
+      await stopPlanner(audit(), 'audit/A1', { agent });
+    }
+  }
+  await setAgentModel('auto');
+});
+
+test('a reader brief keeps its model and skills; a skill this board lacks, another model and a reader\'s flag on another kind are refused, writing nothing', async () => {
   useHome();
   put({ lane: 'todo', phase: 'discussing' });
   skills('code-review', 'codebase-design');
   assert.match((await brief('--skills', 'code-review,nope')).err, /no skill nope on this board/);
   assert.match((await brief('--model', 'haiku')).err, /--model takes sonnet or opus/);
-  const grill = await board('item', 'brief', 'audit/A1', '--kind', 'grill', '--file', draft('Ask.'), '--model', 'sonnet', '--site', 'audit');
-  assert.match(grill.err, /--model, --format and --skills go with --kind reader/);
+  const grill = await board('item', 'brief', 'audit/A1', '--kind', 'grill', '--file', draft('Ask.'), '--format', 'page', '--site', 'audit');
+  assert.match(grill.err, /--format and --skills go with --kind reader/);
   assert.match((await board('item', 'brief', 'audit/A1', '--kind', 'research', '--file', draft('Look.'), '--site', 'audit')).err, /--kind grill, prototype or reader/);
   assert.match((await brief('--format', 'pdf')).err, /--format takes markdown or page/);
   assert.equal(a1().briefs, undefined);
@@ -70,7 +88,7 @@ test('a reader on a Todo task, on a build and on a task in review runs beside it
     assert.equal((await brief()).code, 0, lane);
     const started = await startBeside(audit(), 'audit/A1', READER);
     assert.match(started.agent, /^reader-\d+$/, lane);
-    assert.equal(started.model, 'opus', 'Opus when the brief names none');
+    assert.equal(started.model, 'sonnet', 'Sonnet when the brief names none');
     assert.equal((await board('builder', 'start', 'audit/A1', '--kind', 'reader', '--agent', started.agent, '--site', 'audit')).code, 0, lane);
     assert.equal((await report(started.agent, '# It holds\n')).code, 0, lane);
     const ended = await done(started.agent);

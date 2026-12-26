@@ -9,6 +9,8 @@ import { providerOf } from '../shared/run-log.mjs';
 export function agentsOf(records = {}, withPast = false) {
   return Object.entries(records).filter(([name, r]) => r && typeof r === 'object' && (withPast || !name.startsWith('past-'))).map(([name, r]) => ({
     name, kind: providerOf(r.kind) || null, model: r.model || (providerOf(r.kind) !== r.kind ? r.kind : null), label: r.label || null, started: r.started || null, eta: r.done ? null : r.eta || null, done: r.done || null,
+    // effort: the thinking level its session started at (headless.mjs launchLevel), none on a record from before runs kept it.
+    ...(r.effort ? { effort: r.effort } : {}),
     // page: on a reader whose report is a page, when it was briefed (visual-requests.mjs).
     // pid: the headless process the board launched for it (runs.mjs recordSession), none for a session's own agent.
     log: r.session?.log || null, pid: r.session?.pid ?? null, calls: Array.isArray(r.calls) ? r.calls : [], summary: r.summary || null, verified: r.verified || null, finished: r.finished || null, stopped: r.stopped || null, handed_back: r.handed_back || null, ...(r.pause ? { pause: r.pause } : {}), ...(r.rerun ? { rerun: r.rerun } : {}),

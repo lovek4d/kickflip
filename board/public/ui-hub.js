@@ -119,14 +119,14 @@
   }
 
   // docs/adr/2026-11-22-0130-the-auto-settings-are-hub-defaults-a-board-can-override.md
-  // The Board defaults section, right under Usage: defaults is hub/views.mjs hubView's boardDefaults. Builders and
-  // Orchestrators every board takes; each Auto setting posts on or off, and Pull in issues its word, to
+  // The Board defaults section, right under Usage: defaults is hub/views.mjs hubView's boardDefaults. Every board
+  // takes its runs, a row each, which opens its sheet (runs-sheet.js); each Auto setting posts on or off, and Pull in issues its word, to
   // /_hub/settings/<its key, dashed>. The Autonomous section follows, its switches posting the same way
   // ([The Autonomous switches are one permissions seam](../../docs/adr/2026-12-12-1107-the-autonomous-switches-are-one-permissions-seam.md)).
   const autoControls = (views) => views.map((v) => modelControl(v, `/_hub/settings/${v.name.replace(/_/g, '-')}`)).join('');
-  const boardDefaultsCard = (defaults) => `<section class="board-defaults"><h2 class="label">Board defaults</h2><div class="group"><div class="block">`
-    + modelControl(defaults.builders, '/_hub/settings/claude-model') + modelControl(defaults.orchestrators, '/_hub/settings/orchestrator-model')
-    + autoControls(defaults.auto)
+  const runsRow = ({ name, label, sub }) => `<button type="button" class="row" data-runs-open="${esc(name)}" aria-haspopup="dialog"><span class="body"><span class="text"><span class="title">${esc(label)}</span><span class="sub">${esc(sub)}</span></span><span class="chev" aria-hidden="true">›</span></span></button>`;
+  const boardDefaultsCard = (defaults) => '<section class="board-defaults"><h2 class="label">Board defaults</h2><div class="group">'
+    + `${Object.values(defaults.runs).map(runsRow).join('')}<div class="block">${autoControls(defaults.auto)}`
     + '<p class="u-share-desc">A board takes each Auto setting unless its Board settings override it.</p></div></div></section>'
     + `<section class="autonomous"><h2 class="label">Autonomous</h2><div class="group"><div class="block">${autoControls(defaults.autonomous)}`
     + '<p class="u-share-desc">What boards do without your tap. Only you change these, here or in a board’s Board settings, which can override each.</p></div></div></section>';

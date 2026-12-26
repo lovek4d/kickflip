@@ -15,6 +15,7 @@ import { skillEntry } from './skills.mjs';
 import { stopAgent } from './stop.mjs';
 import { stageImplement, writeBrief } from './store.mjs';
 import { visualWait } from './visual-requests.mjs';
+import { setAgentModel, setThinking } from '../shared/hub-settings.mjs';
 
 process.env.KICKFLIP_HUB_PORT = '1';
 
@@ -98,7 +99,7 @@ function resumedSame(b, was, { cause, words }) {
   const [first, again] = b.runs;
   assert.equal(b.runs.length, 2);
   assert.equal(again.resume, 'sess-1', 'its own session');
-  for (const fact of ['kind', 'model', 'role', 'cwd', 'builder']) assert.equal(again[fact], first[fact], fact);
+  for (const fact of ['kind', 'model', 'effort', 'role', 'cwd', 'builder']) assert.equal(again[fact], first[fact], fact);
   assert.deepEqual(again.deny, first.deny, 'its own refusals');
   assert.notEqual(again.role, 'builder');
   assert.match(again.prompt, words);
@@ -169,6 +170,28 @@ for (const [name, { item, says }] of Object.entries(KINDS)) {
     if (b.files().length === 2) assert.equal(b.read(file).pause, undefined, 'the stopped one resumes no more');
     await b.wrote();
     assert.equal(b.runs.length, 2);
+  });
+}
+
+// [Agents have a model setting, and every run a thinking level](../docs/adr/2026-12-26-0420-agents-have-a-model-setting-and-every-run-a-thinking-level.md)
+for (const [name, cold] of [['its own session', false], ['a fresh agent', true]]) {
+  test(`a stopped run carried on by ${name} keeps the model and thinking level it started on, whatever the settings say by then`, async (t) => {
+    const b = await started(t, { phase: 'discussing' });
+    await setThinking('agents', 'sonnet', 'high');
+    const draft = path.join(home, 'draft.md');
+    fs.writeFileSync(draft, 'Cover the footer.');
+    await writeBrief(b.site, 't/P1', { kind: 'grill', file: draft });
+    await b.wrote();
+    const ran = (run) => [run.model, run.effort];
+    assert.deepEqual([ran(b.runs[0]), ran(b.only())], [['sonnet', 'high'], ['sonnet', 'high']]);
+    if (cold) b.logged(turn(Date.now() - 2 * HOUR, CONTEXT_CAP + 1, 'Two questions are up.'));
+    await b.send('card-hold', { hold: true });
+    await setAgentModel('opus');
+    await setThinking('agents', 'sonnet', 'low');
+    await setThinking('agents', 'opus', 'max');
+    await b.send('card-hold', { hold: false });
+    assert.deepEqual([b.runs.length, b.runs[1].resume, ran(b.runs[1])], [2, cold ? undefined : 'sess-1', ['sonnet', 'high']]);
+    assert.deepEqual(b.files().map(b.read).filter((r) => !r.done).map(ran), [['sonnet', 'high']]);
   });
 }
 

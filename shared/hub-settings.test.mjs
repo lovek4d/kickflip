@@ -5,7 +5,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { tempDir } from './temp-dir.mjs';
-import { read, update, updateSync, settingsFile, readCodexShare, setCodexShare, readAutoUpdate, setAutoUpdate, readBoardDefaults, setBoardDefault, readInstall, setInstall, readBuildersNormalPriority, setBuildersNormalPriority, readTestsNormalPriority, setTestsNormalPriority } from './hub-settings.mjs';
+import { read, update, updateSync, settingsFile, readCodexShare, setCodexShare, readAutoUpdate, setAutoUpdate, readBoardDefaults, setBoardDefault, readInstall, setInstall, readBuildersNormalPriority, setBuildersNormalPriority, readTestsNormalPriority, setTestsNormalPriority, agentModelFor, effortArgs, readAgentModel, readThinking, setAgentModel, setThinking } from './hub-settings.mjs';
 import { setPauseAt } from './usage-gate.mjs';
 import { writeHubRules, readHubRules } from '../hub/rules.mjs';
 import { lockWaits } from '../hub/locks.mjs';
@@ -42,6 +42,29 @@ test('the setters refuse a bad value with a status and write nothing', async () 
   await assert.rejects(setCodexShare('on', { usable: false, words: 'No Codex.', fix: 'codex login' }, h), { status: 409 });
   assert.equal(fs.existsSync(settingsFile(h)), false);
   assert.equal(readCodexShare({ usable: true }, h), 'on');
+});
+
+// [Agents have a model setting, and every run a thinking level](../docs/adr/2026-12-26-0420-agents-have-a-model-setting-and-every-run-a-thinking-level.md)
+test('Agents is Auto until set: Auto is Sonnet or the model a brief names, and a fixed model wins over a brief', async () => {
+  const h = home();
+  assert.equal(readAgentModel(h), 'auto');
+  await setAgentModel('opus', h);
+  assert.equal(readAgentModel(h), 'opus');
+  await update((file) => ({ ...file, agentModel: 'haiku' }), h);
+  assert.equal(readAgentModel(h), 'auto', 'an unknown one stored');
+  assert.deepEqual([agentModelFor('auto'), agentModelFor('auto', 'opus'), agentModelFor('sonnet', 'opus'), agentModelFor('opus')], ['sonnet', 'opus', 'sonnet', 'opus']);
+});
+
+test('a thinking level is kept for one model of one kind of run, default removes it, and only a picked one is a flag', async () => {
+  const h = home();
+  assert.equal(readThinking('builders', 'opus', h), 'default');
+  await setThinking('builders', 'opus', 'high', h);
+  await setThinking('agents', 'opus', 'low', h);
+  assert.deepEqual(['builders', 'agents', 'orchestrators'].map((runs) => [readThinking(runs, 'opus', h), readThinking(runs, 'sonnet', h)]), [['high', 'default'], ['low', 'default'], ['default', 'default']]);
+  await setThinking('builders', 'opus', 'default', h);
+  assert.deepEqual(read(h), { thinking: { 'agents.opus': 'low' } });
+  await assert.rejects(setThinking('agents', 'opus', 'auto', h), { status: 400 });
+  assert.deepEqual([effortArgs('max'), effortArgs('default'), effortArgs(undefined)], [['--effort', 'max'], [], []]);
 });
 
 // docs/adr/2026-12-04-2008-hub-settings-priority-and-the-pull-takes-the-oldest-first.md

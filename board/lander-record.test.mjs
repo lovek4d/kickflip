@@ -43,6 +43,16 @@ test("a lander's start, progress and done act on its own record, which keeps the
   assert.equal(itemOf().next, 'Land it again');
 });
 
+// [Agents have a model setting, and every run a thinking level](../docs/adr/2026-12-26-0420-agents-have-a-model-setting-and-every-run-a-thinking-level.md)
+test("a lander's own start keeps the model and thinking level it was launched with, not the build's model", async (t) => {
+  onHome(t);
+  verifiedBuild();
+  await store.recordSession(site('orch'), 'w/A1', 'sess-l', 2, 'lander', 'lander-A1.log', { model: 'sonnet', effort: 'low' });
+  const started = await onOrch('builder', 'start', 'w/A1', '--kind', 'build', '--label', 'Lander');
+  assert.equal(started.code, 0, started.err);
+  assert.deepEqual([lander().label, lander().model, lander().effort, record().model], ['Lander', 'sonnet', 'low', 'opus']);
+});
+
 test("a resume after the land resumes the builder's own record and session, not the lander's", async () => {
   const build = verifiedBuild();
   assert.equal((await onOrch('builder', 'start', 'w/A1', '--kind', 'build', '--label', 'Lander')).code, 0);

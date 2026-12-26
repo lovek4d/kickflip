@@ -10,7 +10,7 @@ import { HUB, ORCHESTRATOR, OWNER, actorFromEnv, asActor, kickflipActor, stampEn
 import { audit, boardAudit, hubAudit, settingLines } from './audit.mjs';
 import { dayFilesOf, localDay, sweepDays } from './retention.mjs';
 import { SETTING, readSettingLines } from './setting-audit.mjs';
-import { setBoardDefault, update, updateSync } from './hub-settings.mjs';
+import { setAgentModel, setBoardDefault, setThinking, update, updateSync } from './hub-settings.mjs';
 import { addReviewer, editReviewer, removeReviewer } from './reviewer-list.mjs';
 import { readManifest, writeManifest } from '../hub/boards.mjs';
 import { writeSecret } from '../hub/secrets.mjs';
@@ -54,6 +54,13 @@ test('a Board setting is one line with who, its old value and its new one, and a
   await asActor(OWNER, () => saveBoardSettings(site, { skip_draft: false }));
   assert.deepEqual(ofBoard(), [['skip_draft', undefined, true], ['github_login', undefined, 'Me'], ['skip_draft', true, false]]);
   assert.ok(Date.parse(readSettingLines(boardAudit(site))[0].at));
+});
+
+test("the Agents model and each thinking level are lines of the hub's, naming the runs and the model", async () => {
+  await asActor(OWNER, () => setAgentModel('opus'));
+  await asActor(OWNER, () => setThinking('builders', 'opus', 'high'));
+  await asActor(OWNER, () => setThinking('builders', 'opus', 'default'));
+  assert.deepEqual(ofHub(), [['agentModel', undefined, 'opus'], ['thinking.builders.opus', undefined, 'high'], ['thinking.builders.opus', 'high', undefined]]);
 });
 
 test('an agent the board launched is named with its run', async () => {

@@ -16,7 +16,7 @@ import { backgroundArgv, onPath } from './background.mjs';
 import { mcpArgs, withKickflip } from '../shared/board-cli.mjs';
 import { stampEnv } from './actor.mjs';
 import { boardAt } from '../hub/boards.mjs';
-import { readBuildersNormalPriority, readTestsNormalPriority } from '../shared/hub-settings.mjs';
+import { effortArgs, readBuildersNormalPriority, readTestsNormalPriority } from '../shared/hub-settings.mjs';
 import { ADAPTERS, logExitSignal } from '../shared/run-log.mjs';
 import { inRunDir } from '../shared/run-dir.mjs';
 import { ownsBuild } from './agent-kinds.mjs';
@@ -128,7 +128,8 @@ function codexGuards(site, cwd, role, run) {
 }
 
 const AGENTS = {
-  // claude -p in auto mode on model, Opus when none is given, and with resume, in that session, carrying on from it
+  // claude -p in auto mode on model, Opus when none is given, at effort, a thinking level (hub-settings.mjs effortArgs),
+  // and with resume, in that session, carrying on from it
   // (docs/adr/2026-11-09-1300-a-card-pause-stops-its-builder-at-its-next-stopping-point.md). Its log is one stream-json
   // event per line, which the board's log sheet reads (app-reader.js); the first, the init event, carries the session id.
   // With role, the board's MCP tools for that role, left to auto mode as Bash is
@@ -138,12 +139,12 @@ const AGENTS = {
   // words for its system prompt, for a run whose prompt is the owner's own, and deny the tools it launches without.
   claude: {
     bin: claudeBin,
-    args: ({ prompt, model = 'opus', resume, cwd, site, role, run, system, deny }) => [
+    args: ({ prompt, model = 'opus', effort, resume, cwd, site, role, run, system, deny }) => [
       ...(resume ? ['--resume', resume] : []), '-p', prompt,
       ...(role ? [...mcpArgs(boardAt(site)?.route ?? path.basename(site), role, undefined, run, system)] : []),
       ...(deny ? ['--disallowedTools', deny.join(',')] : []),
       ...(run ? ['--settings', JSON.stringify(runSettings(site, cwd, role, run))] : []),
-      '--permission-mode', 'auto', '--model', model, '--output-format', 'stream-json', '--verbose',
+      '--permission-mode', 'auto', '--model', model, ...effortArgs(effort), '--output-format', 'stream-json', '--verbose',
     ],
     session: ADAPTERS.claude.session,
     // With kickflip's setup-token when one is saved (hub/claude-login.mjs claudeEnv).
@@ -200,12 +201,12 @@ function sessionOf(child, log, offset, session, wait) {
 // role names the board's MCP tools a Claude agent gets (board/mcp-tools.mjs ROLES): builder, planner, visual, reading
 // (a reader's) or skill; none, the CLI alone. A Codex agent keeps the CLI. system, with a role, is more words for a Claude agent's
 // system prompt, and deny the tools it launches without.
-// model is Claude's (opus | sonnet); resume a Claude session id to carry
+// model is Claude's (opus | sonnet), and effort its thinking level; resume a Claude session id to carry
 // on; site is the board's site folder. bin overrides the kind's binary. sessionWait is how many ms to wait for the session
 // id. onSpawn(pid) is called as the process starts, before it names its session. → {pid, sessionId, log} once it has named its session (sessionId null if it exited or took too long first); rejects
 // when it can't start.
-/** @param {{ kind: string, model?: string, cwd: string, site: string, prompt: string, log: string, bin?: string, resume?: string, role?: string, run?: { key: string, agent: string, label?: string }, system?: string, deny?: string[], builder?: boolean, sessionWait?: number, onSpawn?: (pid: number) => void }} options */
-export function launchAgent({ kind, model, cwd, site, prompt, log, bin, resume, role, run, system, deny, builder = true, sessionWait = SESSION_WAIT_MS, onSpawn }) {
+/** @param {{ kind: string, model?: string, effort?: string, cwd: string, site: string, prompt: string, log: string, bin?: string, resume?: string, role?: string, run?: { key: string, agent: string, label?: string }, system?: string, deny?: string[], builder?: boolean, sessionWait?: number, onSpawn?: (pid: number) => void }} options */
+export function launchAgent({ kind, model, effort, cwd, site, prompt, log, bin, resume, role, run, system, deny, builder = true, sessionWait = SESSION_WAIT_MS, onSpawn }) {
   const agent = AGENTS[kind];
   if (!agent) throw new Error(`no agent of kind ${kind}`);
   const command = bin ?? agent.bin();
@@ -221,7 +222,7 @@ export function launchAgent({ kind, model, cwd, site, prompt, log, bin, resume, 
   // The background wrapper starts whatever it's given, so a missing agent is caught here, not as the wrapper's exit.
   if (!onPath(command, env.PATH)) { fs.closeSync(out); return Promise.reject(Object.assign(new Error(`spawn ${command} ENOENT`), { code: 'ENOENT' })); }
   // docs/adr/2026-12-20-1700-every-temp-folder-is-a-run-folder-the-hub-sweeps.md: its TMPDIR is a run folder of its pid.
-  const argv = inRunDir([command, ...agent.args({ prompt, model, cwd, site, resume, role, run, system, deny })]);
+  const argv = inRunDir([command, ...agent.args({ prompt, model, effort, cwd, site, resume, role, run, system, deny })]);
   // docs/adr/2026-12-04-2008-hub-settings-priority-and-the-pull-takes-the-oldest-first.md
   const [wrapper, ...wrapped] = builder && (agent.normalPriority ?? readBuildersNormalPriority)() ? argv : backgroundArgv(argv);
   return new Promise((resolve, reject) => {

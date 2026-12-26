@@ -26,8 +26,8 @@ const openFile = (site) => path.join(site, 'data', 'open-runs.json');
 /** @param {Partial<RunRecord> | null} record */
 const factsOf = (record) => (record?.started
   ? { role: plans(record) || record.kind === HELPER ? record.kind : (record.label ?? 'Builder').toLowerCase(), kind: providerOf(record.kind) ?? null,
-    model: record.model ?? (providerOf(record.kind) === record.kind ? null : record.kind) ?? null }
-  : { role: null, kind: null, model: null });
+    model: record.model ?? (providerOf(record.kind) === record.kind ? null : record.kind) ?? null, ...(record.effort && { effort: record.effort }) }
+  : { role: null, kind: null, model: null, ...(record?.effort && { effort: record.effort }) });
 
 // Notes the run just launched on the record at file, whose process and log its session names.
 export async function trackRun(site, file, record) {
@@ -52,7 +52,7 @@ function endOf(run, { failure, result }, own) {
 
 // Adds the figures of run, read from its log, to the record at file, unless it has them. A record that is gone, its task
 // dropped, takes none.
-/** @param {string} file @param {{log: string, at: string | null, role: string | null, kind: string | null, model: string | null}} run */
+/** @param {string} file @param {{log: string, at: string | null, role: string | null, kind: string | null, model: string | null, effort?: string}} run */
 async function keepRun(file, run, read) {
   if (!existsSync(file)) return false;
   const figures = read ?? { cost: null, tokens: null, ms: null, ended: null, failure: 'its log is gone', result: false };
@@ -63,7 +63,7 @@ async function keepRun(file, run, read) {
     const own = record.session?.log === run.log ? record : null;
     const known = own?.started ? factsOf(own) : run;
     record.runs.push({
-      log: run.log, role: known.role ?? run.log.split('-')[0], kind: known.kind, model: known.model,
+      log: run.log, role: known.role ?? run.log.split('-')[0], kind: known.kind, model: known.model, ...(known.effort && { effort: known.effort }),
       started: Number.isNaN(launched) ? run.at : new Date(launched).toISOString(), ended: figures.ended ?? own?.done ?? null,
       ms: figures.ms, cost: figures.cost, tokens: figures.tokens, ...endOf({ ...run, kind: known.kind }, figures, own),
     });

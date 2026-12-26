@@ -9,7 +9,7 @@ import { ACTION_LABELS, HAD_IMPLEMENT, COMMANDS, undrawnPrototype, RESOLVED_AS, 
 import { PICK_URL, roundOf, roundSettledBy } from './prototype-rounds.mjs';
 import { STAGED_PHASES } from './briefs-due.mjs';
 import { plans, READER, BRIEF_KINDS, PLANNER_PHASE, beside, entryNow, inQueue, runsBeside } from './agent-kinds.mjs';
-import { readerRuns } from './skills.mjs';
+import { briefRuns } from './skills.mjs';
 import { appendEvent } from '../hub/boards.mjs';
 import { withFileLock } from '../hub/locks.mjs';
 import { boardConfig, itemSources, keeper, readEvents, readJSON, replace } from './files.mjs';
@@ -572,13 +572,13 @@ export async function oweBrief(site, key, kind) {
   await editItem(site, key, (item) => owe(item, kind));
 }
 // `item brief`: the orchestrator's brief for a card's next agent of kind, put in its notes as "Brief for <kind>
-// round N" and on the kind's owed entry, or a new one. A grill's or prototype's moves a Todo card to its phase; a
-// reader's keeps what it runs with (skills.mjs readerRuns). → {heading, lines}
+// round N" and on the kind's owed entry, or a new one, with what its agent runs with (skills.mjs briefRuns). A grill's or
+// prototype's moves a Todo card to its phase. → {heading, lines}
 /** @param {string} site @param {string} key @param {{kind: string, file: string, model?: string, format?: string, skills?: string}} f */
 export async function writeBrief(site, key, { kind, file, model, format, skills }) {
   needSite(site);
   if (!BRIEF_KINDS.includes(kind)) fail('item brief needs --kind grill, prototype or reader');
-  const runs = await readerRuns(site, kind, { model, format, skills });
+  const runs = await briefRuns(site, kind, { model, format, skills });
   if (file === undefined) fail('item brief needs --file <draft.md>: what the discussion settled, what is still open, what the agent should cover and the files that matter');
   const name = await cardName(site, key);
   const card = await shownCard(site, key);

@@ -55,7 +55,7 @@ test('Show PIN opens Sign in a device on the PIN and the address, drains to oran
       return { ok: true, json: async () => ({ voided: true }) };
     },
   });
-  load(context, ['ui-hub.js', 'view-hub.js']);
+  load(context, ['ui-hub.js', 'runs-sheet.js', 'view-hub.js']);
   root.innerHTML = context.AppViews.hub.markup();
   context.AppViews.hub.create(root, '/_hub', {});
   const dialog = root.querySelector('#pinModal');

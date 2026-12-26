@@ -5,7 +5,7 @@ import vm from 'node:vm';
 import { fixedDate } from '../shared/fixed-clock.mjs';
 import { toneOf } from '../hub/usage.mjs';
 import { usageGate } from '../shared/usage-gate.mjs';
-import { buildersPriorityView, buildersView, orchestratorsView, testSuitesPriorityView } from '../shared/model-views.mjs';
+import { buildersPriorityView, testSuitesPriorityView } from '../shared/model-views.mjs';
 import { footerOf, ownerQuestion, threadOf } from './domain.mjs';
 import { boardCss, boardSheets } from './board-css.mjs';
 
@@ -45,7 +45,7 @@ test('the board and the hub take every colour from shared/colors.css and define 
   const shared = definedIn(colorsCss);
   const hubCss = fs.readFileSync(new URL('./public/hub.css', import.meta.url), 'utf8');
   const sidebarCss = fs.readFileSync(new URL('./public/sidebar.css', import.meta.url), 'utf8');
-  for (const [name, css, local] of [["the board's own sheets", boardCss, definedIn(boardCss)], ['hub.css', hubCss, definedIn(hubCss + ['ui-hub.js', 'view-hub-settings.js'].map((f) => fs.readFileSync(new URL(`./public/${f}`, import.meta.url), 'utf8')).join(''))], ['sidebar.css', sidebarCss, definedIn(sidebarCss + fs.readFileSync(new URL('./public/ui-sidebar.js', import.meta.url), 'utf8'))]]) {
+  for (const [name, css, local] of [["the board's own sheets", boardCss, definedIn(boardCss)], ['hub.css', hubCss, definedIn(hubCss + ['ui-hub.js', 'runs-sheet.js', 'view-hub-settings.js'].map((f) => fs.readFileSync(new URL(`./public/${f}`, import.meta.url), 'utf8')).join(''))], ['sidebar.css', sidebarCss, definedIn(sidebarCss + fs.readFileSync(new URL('./public/ui-sidebar.js', import.meta.url), 'utf8'))]]) {
     assert.deepEqual([...usedIn(css)].filter((v) => !shared.has(v) && !local.has(v)), [], name);
     assert.deepEqual([...definedIn(css)].filter((v) => shared.has(v)), [], name);
   }
@@ -3152,7 +3152,7 @@ test('Capacity, its own section, draws Maximum tasks in progress then Maximum pa
   assert.match(both, /form class="segments ub-step" method="post" action="\/_hub\/settings\/tasks-in-progress" role="group" aria-label="Maximum tasks in progress"><button name="value" value="3" aria-label="One fewer">/);
   assert.match(card(1), /value="0" aria-label="One fewer" disabled/);
   assert.match(card(99), /value="100" aria-label="One more" disabled/);
-  const usage = context.HubUI.usageCard({ claude: { at: new Date(NOW).toISOString(), five_hour: null, seven_day: null } }, null, null, { model: 'auto', builder: 'Claude', builders: buildersView('auto'), orchestrators: orchestratorsView('opus') });
+  const usage = context.HubUI.usageCard({ claude: { at: new Date(NOW).toISOString(), five_hour: null, seven_day: null } }, null, null, { model: 'auto', builder: 'Claude' });
   assert.doesNotMatch(usage, /tasks-in-progress/, 'Usage keeps no capacity row');
 });
 
@@ -3178,7 +3178,7 @@ test('the pause line stepper, both tools’ ticks, banners and status slots foll
   const card = hub.usageCard({ claude: reading, codex: reading }, null, pause);
   assert.match(text(card), /Codex .*Pause work at 10% buffer − 90% \+/);
   assert.match(text(card), /Claude’s new work waits.*Codex hands its work to Claude agents/);
-  for (const builder of ['Opus', 'Sonnet']) assert.match(text(hub.usageCard({ claude: reading }, null, pause, { model: builder.toLowerCase(), builder, builders: buildersView(builder.toLowerCase()), orchestrators: orchestratorsView('opus') })), new RegExp(`Codex hands its work to ${builder} agents`));
+  for (const builder of ['Opus', 'Sonnet']) assert.match(text(hub.usageCard({ claude: reading }, null, pause, { model: builder.toLowerCase(), builder })), new RegExp(`Codex hands its work to ${builder} agents`));
   assert.equal([...card.matchAll(/class="ub-mark" style="left:90%"/g)].length, 4);
   assert.match(card, /form class="segments ub-step" method="post" action="\/_hub\/settings\/pause-at"/);
   assert.match(card, /value="85" aria-label="Pause 5% sooner"/);

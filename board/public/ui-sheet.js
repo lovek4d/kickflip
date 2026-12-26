@@ -422,8 +422,9 @@
   // A release past a third of the sheet's height, or a flick, counts as Escape: the sheet's own cancel handler runs.
   const SWIPE = { share: 0.3, flick: 0.6, minFlick: 24, slop: 8 };
   const swipeVerdict = (dy, height, ms) => (dy > height * SWIPE.share || (dy > SWIPE.minFlick && dy / Math.max(ms, 1) > SWIPE.flick) ? 'dismiss' : 'back');
-  // A finger on one of these never drags the sheet: a text box, or a popup drawn over the sheet, which scrolls itself.
-  const SWIPE_NEVER = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), .popup';
+  // A finger on one of these never drags the sheet: a text box, a popup drawn over the sheet, which scrolls itself, or a
+  // control the finger drags along (runs-sheet.js bars).
+  const SWIPE_NEVER = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), .popup, [data-drag]';
   const SHEET_HEAD = '.sheet-head, .reader-head';
   // Whether a touch that starts on target may drag the sheet: on the sheet's header always, anywhere else only with
   // every scroller between the finger and the sheet at its top and the sheet's own top in view. A touch that starts

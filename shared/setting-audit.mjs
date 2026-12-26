@@ -19,7 +19,7 @@ export const SETTING = 'setting';
 // its own line, such as boardDefaults.auto_merge. prefix leads each setting's name.
 /** @type {Record<string, {running?: string[], groups?: string[], prefix?: string}>} */
 const FILES = {
-  'settings.json': { running: ['tailscale', 'install'], groups: ['boardDefaults', 'overnight', 'notifications'] },
+  'settings.json': { running: ['tailscale', 'install'], groups: ['boardDefaults', 'overnight', 'notifications', 'thinking'] },
   'slack.json': { groups: ['pr_emoji'], prefix: 'slack.' },
   'reviewers.json': {},
   'board.json': { running: ['home', 'schedules.due_at', 'schedules.last', 'schedules.fired_at', 'schedules.skipped'] },

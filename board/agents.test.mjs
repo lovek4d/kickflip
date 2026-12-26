@@ -151,10 +151,24 @@ test("launchAgent with a role gives claude its board's MCP tools for that role t
     assert.match(argv[argv.indexOf('--append-system-prompt') + 1], /mcp__kickflip__ tools\. Only if they are missing .* `kickflip board --site shop /);
     assert.equal(argv[argv.indexOf('--mcp-config') + 2], '--append-system-prompt', 'a flag ends --mcp-config\'s values');
     assert.deepEqual(argv.slice(0, 2), ['-p', 'Build it.']);
+    assert.ok(!argv.includes('--effort'));
   } finally {
     if (port === undefined) delete process.env.KICKFLIP_HUB_PORT; else process.env.KICKFLIP_HUB_PORT = port;
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// [Agents have a model setting, and every run a thinking level](../docs/adr/2026-12-26-0420-agents-have-a-model-setting-and-every-run-a-thinking-level.md)
+test('launchAgent passes a picked thinking level as --effort, on a start and a resume, and no flag on default', async () => {
+  const dir = tmp('agent-effort-');
+  try {
+    for (const [effort, resume, passed] of [['high', undefined, 'high'], ['max', 's', 'max'], ['default', undefined, null]]) {
+      const fake = fakeAgent(dir, 'claude', { stdout: `${JSON.stringify({ type: 'system', subtype: 'init', session_id: 's', cwd: dir })}\n`, stays: true });
+      await launchAgent({ kind: 'claude', bin: fake.bin, model: 'opus', effort, resume, cwd: dir, site: path.join(dir, 'shop'), prompt: 'Build it.', log: path.join(dir, `${effort}.log`), sessionWait: Infinity });
+      const { argv } = fake.seen();
+      assert.equal(argv.includes('--effort') ? argv[argv.indexOf('--effort') + 1] : null, passed);
+    }
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 // docs/adr/2026-12-07-0430-auto-mode-denials-show-red-on-the-card.md

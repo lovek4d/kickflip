@@ -5,8 +5,8 @@
 import { clock } from './schedule.mjs';
 import { CHOICES as DURATIONS, FOREVER, durationEnd } from './duration.mjs';
 import { codexStatus } from '../shared/codex.mjs';
-import { AUTONOMOUS_KEYS, BOARD_DEFAULT_BUILT_INS, MAX_SERVES, MAX_TASKS_IN_PROGRESS } from '../shared/hub-settings.mjs';
-import { autoViews, buildersPriorityView, buildersView, orchestratorsView, testSuitesPriorityView } from '../shared/model-views.mjs';
+import { AUTONOMOUS_KEYS, BOARD_DEFAULT_BUILT_INS, DEFAULT_THINKING, MAX_SERVES, MAX_TASKS_IN_PROGRESS } from '../shared/hub-settings.mjs';
+import { autoViews, buildersPriorityView, runsViews, testSuitesPriorityView } from '../shared/model-views.mjs';
 import { PR_EMOJI, SIGN_OFF_DEFAULT, SLACK_OFF, slackFailureRate, slackNextTry } from './slack.mjs';
 import { SLACK_UNREACHABLE } from './slack-connector.mjs';
 
@@ -47,25 +47,24 @@ const codexView = (share, status, claudeModel) => ({
 const BUILDER_WORDS = { opus: 'Opus', sonnet: 'Sonnet', auto: 'Claude' };
 const claudeView = (model) => ({ model, builder: BUILDER_WORDS[model] });
 // docs/adr/2026-11-22-0130-the-auto-settings-are-hub-defaults-a-board-can-override.md
-// The Board defaults section, right under Usage (shared/model-views.mjs): Builders, Orchestrators (orchestrator is
-// push.mjs readOrchestratorModel), then the Auto settings, defaults being hub-settings.mjs readBoardDefaults; autonomous,
-// the Autonomous section's, right under it
+// The Board defaults section, right under Usage (shared/model-views.mjs): runs, Builders, Agents and Orchestrators, from
+// models (hub-settings.mjs readModels), then the Auto settings, defaults being hub-settings.mjs readBoardDefaults;
+// autonomous, the Autonomous section's, right under it
 // ([The Autonomous switches are one permissions seam](../docs/adr/2026-12-12-1107-the-autonomous-switches-are-one-permissions-seam.md)).
-const boardDefaultsView = (model, orchestrator, defaults) => {
+const boardDefaultsView = (models, defaults) => {
   const views = autoViews(defaults);
   return {
-    builders: buildersView(model),
-    orchestrators: orchestratorsView(orchestrator),
+    runs: runsViews(models),
     auto: views.filter((v) => !AUTONOMOUS_KEYS.includes(v.name)),
     autonomous: views.filter((v) => AUTONOMOUS_KEYS.includes(v.name)),
   };
 };
 
 // sidebar: the /_hub/sidebar.json data, and hub.restart is true while the hub runs older code than its files, for the Hub row's Restart hub; rows: hub.mjs status() rows; code: {running, onDisk}, the hub's code hashes
-// (boards.mjs); host: the address the page was loaded from; version: the running hub's package.json version, named in the footer; update: {latest: the newer version npm has or null, auto: the auto update box, clone: whether the hub is a clone, which never pulls, merge: a fork's Merge upstream task for latest, {version, key, href}, or null}; rules: the hub rules; codexShare: push.mjs readCodexShare(codex); claudeModel: push.mjs readClaudeModel; orchestratorModel: push.mjs readOrchestratorModel; boardDefaults: hub-settings.mjs readBoardDefaults; tasksInProgress: hub-settings.mjs readTasksInProgress; serves: hub-settings.mjs readServes, these drawn in capacity; buildersNormalPriority, testsNormalPriority: hub-settings.mjs readBuildersNormalPriority and readTestsNormalPriority, drawn in priority;
+// (boards.mjs); host: the address the page was loaded from; version: the running hub's package.json version, named in the footer; update: {latest: the newer version npm has or null, auto: the auto update box, clone: whether the hub is a clone, which never pulls, merge: a fork's Merge upstream task for latest, {version, key, href}, or null}; rules: the hub rules; codexShare: push.mjs readCodexShare(codex); claudeModel, agentModel, orchestratorModel, thinking: hub-settings.mjs readModels; boardDefaults: hub-settings.mjs readBoardDefaults; tasksInProgress: hub-settings.mjs readTasksInProgress; serves: hub-settings.mjs readServes, these drawn in capacity; buildersNormalPriority, testsNormalPriority: hub-settings.mjs readBuildersNormalPriority and readTestsNormalPriority, drawn in priority;
 // codex: a shared/codex.mjs codexStatus; awake: {on: awake.mjs awakeOn, unsupported: awake.mjs awakeUnsupported}, which Health's Keep awake row shows.
 // routed: router.mjs routedRows, the New strip (docs/adr/2026-11-12-2345-a-haiku-router-files-each-incoming-request-on-a-board.md).
-export function hubView({ st, sidebar, rows, code = {}, host = '', version, update = { latest: null, auto: true, clone: false }, rules = [], integrations = [], codexShare = 'off', claudeModel = 'auto', orchestratorModel = 'opus', boardDefaults = BOARD_DEFAULT_BUILT_INS, tasksInProgress = MAX_TASKS_IN_PROGRESS, serves = MAX_SERVES, buildersNormalPriority = false, testsNormalPriority = false, codex = codexStatus({ installed: false }), awake = { on: false, unsupported: null }, routed = [] }) {
+export function hubView({ st, sidebar, rows, code = {}, host = '', version, update = { latest: null, auto: true, clone: false }, rules = [], integrations = [], codexShare = 'off', claudeModel = 'auto', agentModel = 'auto', orchestratorModel = 'opus', thinking = DEFAULT_THINKING, boardDefaults =BOARD_DEFAULT_BUILT_INS, tasksInProgress = MAX_TASKS_IN_PROGRESS, serves = MAX_SERVES, buildersNormalPriority = false, testsNormalPriority = false, codex = codexStatus({ installed: false }), awake = { on: false, unsupported: null }, routed = [] }) {
   const current = Boolean(code.running && code.running === code.onDisk);
   const codeLine = current ? ` · runs the code in its files (${code.onDisk})` : '';
   return {
@@ -77,7 +76,7 @@ export function hubView({ st, sidebar, rows, code = {}, host = '', version, upda
     pause: sidebar.pause,
     codex: codexView(codexShare, codex, claudeModel),
     claude: claudeView(claudeModel),
-    boardDefaults: boardDefaultsView(claudeModel, orchestratorModel, boardDefaults),
+    boardDefaults: boardDefaultsView({ claudeModel, agentModel, orchestratorModel, thinking }, boardDefaults),
     capacity: { tasksInProgress, serves },
     priority: { builders: buildersPriorityView(buildersNormalPriority), testSuites: testSuitesPriorityView(testsNormalPriority) },
     empty: rows.length === 0,

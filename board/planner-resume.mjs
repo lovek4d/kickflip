@@ -14,16 +14,17 @@ import { settleRuns } from './run-figures.mjs';
 import { abandonPlanner, builderFile, readRecord } from './runs.mjs';
 import { PAUSE_CLEARS } from './thread-words.mjs';
 
-// The new run that carries on for the stopped one, from its brief: on the task's own record over it, or beside the work
+// The new run that carries on for the stopped one, from its brief and at its model and thinking level: on the task's own record over it, or beside the work
 // under a name of its own. → startPlanner's or startBeside's with handoff, or null while another agent works there
 async function startAnew(site, key, file, record, handoff) {
   const kind = kindNow(record.kind);
   const entry = entryNow(record.brief);
-  const started = beside(record) ? await startBeside(site, key, kind, Boolean(entry.skill), entry) : await startPlanner(site, key, kind, entry);
+  const kept = { entry, model: record.model };
+  const started = beside(record) ? await startBeside(site, key, kind, Boolean(entry.skill), kept) : await startPlanner(site, key, kind, kept);
   if (!started) return null;
   // The task's own record is the new run's by now, and holds no pause.
   await editRecord(file, (now) => { if (now.started === record.started) delete now.pause; });
-  return { ...started, handoff };
+  return { ...started, effort: record.effort, handoff };
 }
 
 // Takes the stopped run of agent name, under its launch claim, so its old process is gone. One that resumes opens again,
