@@ -256,7 +256,7 @@ BoardView.part((B) => {
   const headerWired = () => { controls.wired = true; applyControls(); };
   // Offline, the board stays as it was and reads as before; only the header time turns red
   // (docs/adr/2026-11-06-0135-a-board-out-of-reach-keeps-its-copy-or-shows-a-landing.md). Every button stays live: its tap
-  // waits in the outbox as waiting for the host, and goes out once the link is back
+  // retries from the outbox, and goes out once the link is back
   // (docs/adr/2026-11-16-1600-owner-taps-wait-for-the-host-in-the-outbox.md).
   function setLink(link) {
     const was = state.link;

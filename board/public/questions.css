@@ -20,12 +20,10 @@
 .view-questions .q.q-new { border-color: var(--color-info); }
 .view-questions .qs-new-chip {font-weight: 600; color: var(--color-info); border: 1px solid var(--color-info); border-radius: var(--radius-pill); padding: 0 7px; margin-right: 6px; }
 .view-questions .q.resolved .sent-line { margin: 6px 0; font-size: var(--size-control); color: var(--color-success); }
-/* An answer on its way: its sent line is a thread footer's grammar, the time · sending…, or a red not sent with Retry
-   and X at the right (docs/adr/2026-11-16-0500-each-answered-question-shows-at-once-as-sending.md). */
+/* An answer on its way: its sent line is a thread footer's grammar, the time · sending…, or a red retrying…
+   with its X at the right (docs/adr/2026-11-16-0500-each-answered-question-shows-at-once-as-sending.md; threads.css
+   .not-sent, .send-x). */
 .view-questions .q.resolved .sent-line.sending { display: flex; flex-wrap: wrap; align-items: center; column-gap: 4px; color: var(--muted); }
-.view-questions .sent-line .not-sent { color: var(--color-danger); font-weight: 600; }
-.view-questions .sent-line .send-again { margin: -6px 0 -6px auto; display: inline-flex; gap: 2px; }
-.view-questions .sent-line .send-again .icon { width: 28px; height: 28px; padding: 0; display: inline-grid; place-items: center; color: var(--color-danger); }
 .view-questions .q h3 { font-size: var(--size-headline); line-height: 1.28; font-weight: 700; letter-spacing: -.01em; margin: 6px 0 8px; overflow-wrap: anywhere; }
 .view-questions .q-n { color: var(--text); }
 .view-questions .ctx { color: var(--muted); font-size: var(--size-control); margin-bottom: 12px; }
@@ -168,6 +166,6 @@
 }
 /* On a phone every target is 44px. */
 @media (max-width: 699px), (pointer: coarse) {
-  .questions-sheet .reader-head button, .view-questions .q.resolved .sent-line .send-again .icon { min-width: 44px; min-height: 44px; }
+  .questions-sheet .reader-head button { min-width: 44px; min-height: 44px; }
   .view-questions .composer .request-row .req { min-width: 44px; min-height: 44px; }
 }

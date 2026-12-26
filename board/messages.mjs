@@ -54,11 +54,12 @@ export async function readText(site, id) {
 
 // The events ids handed to the orchestrator now, by its read or its watcher's print: each message among them is read, as
 // is the text of each ask an edit among them changed, and every one is stamped in data/delivered.json. The records of messages whose event or card left the board go. The records
-// are written first: a message stamped with none reads answered.
+// are written first: a message stamped with none reads answered. → those of ids the board's log holds, which leaves out one
+// the owner took back first
 export async function handOver(site, ids) {
-  if (!ids.length) return;
+  if (!ids.length) return [];
   const at = new Date().toISOString();
-  await editMessages(site, async (messages) => {
+  const held = await editMessages(site, async (messages) => {
     const events = new Map((await readEvents(site)).map((e) => [e.id, e]));
     const { items, cardOf } = await eventCards(site);
     const delivered = await readDelivered(site);
@@ -72,8 +73,10 @@ export async function handOver(site, ids) {
       const ask = events.get(id)?.kind === 'ask-edited' && events.get(events.get(id).data?.id);
       if (ask) markTextRead(messages, delivered, ask, at);
     }
+    return ids.filter((id) => events.has(id));
   });
   await markDelivered(site, ids);
+  return held;
 }
 
 // The messages read and not answered, on a card of the board, oldest first: [{id, key, rule, read, taken}], rule what ends

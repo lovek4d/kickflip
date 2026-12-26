@@ -341,8 +341,14 @@ window.BoardView = (function () {
     // A Done, Merge or bump entering or leaving the outbox redraws the lanes at once, the card as the tap has it or,
     // refused, back as it was.
     // A card whose questions all have a sent answer set in the answer outbox draws answered the same way.
-    const drawn = (d) => BoardUI.answered(BoardUI.tapped(d.items, store.get('outbox', [])), store.get(BoardUI.ANSWER_OUTBOX, []), d.owner);
-    const tapSign = (items, board) => JSON.stringify(items.filter((i, n) => i !== board[n]).map((i) => [i.key, i.sending, i.notSent, i.action?.kind, i.questions?.open]));
+    // Each says where the owner's messages and answers on it are (outgoing).
+    const drawn = (d) => {
+      const outbox = store.get('outbox', []);
+      const { ANSWER_OUTBOX, tapped, answered, outgoing } = BoardUI;
+      const sets = store.get(ANSWER_OUTBOX, []);
+      return outgoing(answered(tapped(d.items, outbox), sets, d.owner), { outbox, sets, threads: state.threadCache });
+    };
+    const tapSign = (items, board) => JSON.stringify(items.filter((i, n) => i !== board[n]).map((i) => [i.key, i.sending, i.outgoing, i.action?.kind, i.questions?.open]));
     const doneTaps = () => tapSign(drawn(state.board), state.board.items);
     let drawnDone = '';
     B.atUnmount(BoardUI.onOutbox(() => {

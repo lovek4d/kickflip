@@ -1,5 +1,7 @@
 # Every reply-box tap shows its line at once and retries in place
 
+Superseded in part by [a failed send retries by itself, and an X takes it back](2026-12-26-1045-a-failed-send-retries-by-itself-and-an-x-takes-it-back.md): a failed send has no Retry and asks no confirm, and a tap's line has no "sending…", as its icon pulses.
+
 Supersedes, for the buttons under a card's reply box, [a tap spins until the board shows its change](2026-11-05-0200-a-tap-spins-until-the-board-shows-its-change.md) and the "Only Implement waits" point of [a thread message shows at once, and the browser keeps it until it is sent](2026-11-12-2030-a-thread-message-shows-at-once-and-the-browser-keeps-it-until-sent.md).
 
 The owner on #687: "Align all the thread reply type buttons with the normal reply tap. Let's workshop a sending status line", then "I'm thinking moving away from button spinners to instead retryable sending… in place", and after two visual rounds "Definitely D, but need a tidier retry without pills" and "Implemntation requested <dot> sending…/waiting… and then drop what's after the dot".

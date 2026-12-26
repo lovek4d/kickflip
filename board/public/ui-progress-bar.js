@@ -16,7 +16,7 @@
   }
   // Every pulse on the page beats on one clock: each one that starts is set to the document timeline's origin, so a
   // card's running step and its status dot blink together, and a redraw that draws a new copy never restarts the beat.
-  const PULSES = new Set(['pulse', 'pulse-fill', 'sb-pulse', 'reader-pulse']);
+  const PULSES = new Set(['pulse', 'pulse-fill', 'sb-pulse', 'reader-pulse', 'send-pulse']);
   function onePulse(ev) {
     if (!PULSES.has(ev.animationName)) return;
     for (const a of ev.target.getAnimations()) if (a.animationName === ev.animationName) a.startTime = 0;
@@ -49,13 +49,49 @@
   // docs/adr/2026-12-22-1130-waking-up-is-the-phase-before-thinking.md
   // The wait the orchestrator wakes for, on a message, a New entry, a board's question or a card.
   const wakingUp = (since, cls = '') => grayPulse('waking up', since, cls);
+  // [A failed send retries by itself, and an X takes it back](../../docs/adr/2026-12-26-1045-a-failed-send-retries-by-itself-and-an-x-takes-it-back.md)
+  // What a send the board doesn't have yet reads: sending until a try fails, retrying from then on, in red, or refused
+  // with why. back: its X was tapped, so it reads undoing until the board says it is gone. The X shows from the first try
+  // that failed, titled dismiss. A tap's line has no word of its own, since its icon pulses (tapMark).
+  // s: {sendId, state: sending | retrying | refused, back?, why?} (app-sends.js stateOf).
+  const SEND_WORDS = {
+    message: { sending: 'sending…', retrying: 'retrying…', undoing: 'deleting…', dismiss: 'Dismiss, its text back in the box' },
+    tap: { sending: '', retrying: '', undoing: 'undoing…', dismiss: 'Dismiss, undoing it' },
+    deletion: { sending: 'deleting…', retrying: 'deleting…', undoing: 'undoing…', dismiss: 'Dismiss, the task stays' },
+    start: { sending: '', retrying: 'retrying…', undoing: 'undoing…', dismiss: 'Dismiss, the task stays' },
+  };
+  const TRY_NOW = 'Not sent, retrying. Tap to try now';
+  const tryButton = (sendId, cls, html) => `<button type="button" class="${cls}" data-try="${esc(sendId)}" aria-label="${TRY_NOW}" title="${TRY_NOW}">${html}</button>`;
+  function sendState({ sendId, state, back, why }, what = 'message') {
+    const words = SEND_WORDS[what];
+    if (state === 'refused') return `<span class="not-sent">refused: ${esc(why)}</span>${dismissSend(sendId, words.dismiss)}`;
+    const word = back ? words.undoing : words[state];
+    if (state === 'sending') return word && grayPulse(word);
+    const red = word && tryButton(sendId, 'not-sent', `${globalThis.BoardUI.iconText('pulse', 'red', '')}${word}`);
+    return `${red}${back ? '' : dismissSend(sendId, words.dismiss)}`;
+  }
+  const dismissSend = (sendId, title) => `<button type="button" class="ghost icon send-x" data-unsend="${esc(sendId)}" aria-label="Dismiss" title="${esc(title)}">${globalThis.BoardUI.DISMISS}</button>`;
+  // A tap's icon while the board doesn't have it: it pulses in its own colour, and in red while retrying, when a tap on it
+  // tries at once. icon: ui.js statusMark's.
+  const tapMark = ({ sendId, state }, icon) => (state === 'sending' ? `<span class="saving" role="img" aria-label="Sending">${icon}</span>`
+    : state === 'retrying' ? tryButton(sendId, 'saving retrying', icon) : icon);
+  // The word on a card's footer for where the owner's messages and answers on it are (ui-snapshot.js outgoing). A red one
+  // is a tap away from the send it is about (app-threads.js).
+  function outgoingWord({ state, back, since }) {
+    if (state === 'refused' || state === 'retrying') {
+      const word = state === 'refused' ? 'refused' : `${globalThis.BoardUI.iconText('pulse', 'red', '')}${back ? 'deleting…' : 'retrying…'}`;
+      return `<span class="card-not-sent" data-not-sent title="A message of yours didn’t send. Tap to see it.">${word}</span>`;
+    }
+    if (state === 'working') return counted('card-thinking', 'thinking…', since);
+    return state === 'starting' ? wakingUp(since) : grayPulse(state === 'waiting' ? 'waiting…' : back ? 'deleting…' : 'sending…', since);
+  }
   const recount = (root, now = Date.now()) => {
     for (const el of root.querySelectorAll('[data-since][data-word]')) {
       const nodes = [...el.childNodes];
       el.replaceChildren(...nodes.slice(0, nodes.findLastIndex((n) => n.nodeType === 1) + 1), withCount(el.dataset.word, el.dataset.since, now));
     }
   };
-  Object.assign(globalThis.BoardUI ||= {}, { progressBar, onePulse, liveFor, withCount, counted, grayPulse, wakingUp, recount });
+  Object.assign(globalThis.BoardUI ||= {}, { progressBar, onePulse, liveFor, withCount, counted, grayPulse, wakingUp, sendState, tapMark, outgoingWord, recount });
   // hub/hub.mjs runs this with no document, only to render the sidebar.
   globalThis.document?.addEventListener('animationstart', onePulse);
 })();

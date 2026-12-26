@@ -108,11 +108,9 @@
   function askStart(e) {
     const it = e.made;
     const given = it ? startedOn(it) : e.unsent ? e.quick : e.ask?.start;
-    const failed = e.tap?.state === 'failed' && !given;
-    const line = failed ? `<span class="not-sent">not started</span>${globalThis.BoardUI.sendAgain(e.tap.sendId, 'Dismiss, the task stays')}`
-      : e.tap?.state === 'held' && !e.unsent ? '<span class="held">waiting for the host</span>' : '';
+    const line = e.tap && (e.tap.state !== 'sending' || e.tap.back) && !given ? globalThis.BoardUI.sendState(e.tap, 'start') : '';
     if (e.deleting || it?.lane === 'done' || given === undefined) return { button: '', line: e.into ? line : '' };
-    const sending = e.tap && e.tap.state !== 'failed';
+    const sending = e.tap && e.tap.state !== 'refused' && !e.tap.back;
     const on = given || sending;
     const label = given && !sending ? 'Start given' : 'Start';
     const tap = on ? (sending ? SENDING : ' aria-disabled="true"') : it ? ` data-confirm="implement" data-key="${esc(e.key)}"` : ` data-ask-start="${esc(e.id)}"`;

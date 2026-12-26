@@ -121,7 +121,8 @@
 //                                any kind may carry sendId, the page's id for a reply-box tap: one the board holds
 //                                (recordedSend) answers 200 with the recorded event's id (null for a thread line) and
 //                                records nothing. So does an item-message or ask with no sendId whose text, author and
-//                                card match one recorded in the last 30 seconds.
+//                                card match one recorded in the last 30 seconds. A sendId taken back → 409 {error}.
+//                                take-back {send, key?, tap?} → {taken: never|removed|late, why?, board} (sends.mjs)
 //                                Start with no text or files on a Todo or ready card writes no line of its own
 //                                and stages the card, with no event (runs.mjs implementAsIs). One with text
 //                                or files on a Todo card stages it, its open questions skipped
@@ -322,7 +323,7 @@ import { readSync, writeSync, keptOf, stamp, patchSince, firstBoard, syncAnswer 
 import { keeps } from './page-enums.mjs';
 import { createSharedBuild, notedBuild, watcherStamp, wholeBuild } from './shared-build.mjs';
 import { serverWork } from './server-work.mjs';
-import { sureRead } from '../shared/sure-read.mjs';
+import { isFailedRead, sureRead } from '../shared/sure-read.mjs';
 import http from 'node:http';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -338,6 +339,7 @@ import { summaryWaits } from './bell-step.mjs';
 import { pushTasks, readBellStages } from './bell-pass.mjs';
 import { say, tapPlanSaying } from './tap-say.mjs';
 import { sendHolds } from './send-hold.mjs';
+import { TAKE_BACK, UNSURE, recordedSend, takeBack, takenBack } from './sends.mjs';
 import { LINEAR_COMMAND, runLinearCommand } from './linear-command.mjs';
 import { overduePrototypes } from './prototype-waits.mjs';
 import { cardPrototypesOf } from './prototype-pack.mjs';
@@ -359,7 +361,7 @@ import { recordTap } from './record-tap.mjs';
 import { UNLOGGED_TAPS } from './unlogged-taps.mjs';
 import { draftKeeper, draftOf, pruneDrafts, readDrafts, saveDraft } from './drafts.mjs';
 import { checkBlocker } from './outside-deps.mjs';
-import { cardName, readScriptOffer, tapMerge, appendStatus, appendCommand, archiveCards, archiveCount, readArchive, moveCard, pickUp, sendPush, readMarks, readDelivered, markRead, setHidden, readThreadLog, threadFile as siteThreadFile, appendRecord } from './cards.mjs';
+import { cardName, readScriptOffer, tapMerge, appendStatus, appendCommand, archiveCards, archiveCount, readArchive, moveCard, pickUp, sendPush, readMarks, readDelivered, markRead, setHidden, appendRecord } from './cards.mjs';
 import { saveUpload, sendUpload } from './uploads.mjs';
 import { archivePage } from './done-archive.mjs';
 import { settleMerges, tapPRMerge } from './merge-card.mjs';
@@ -488,18 +490,6 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   }
   const sameTag = (header, etag) => String(header || '').split(',').map((t) => t.trim().replace(/^W\//, '')).includes(etag.replace(/^W\//, ''));
   const REPEAT_WINDOW_MS = 30_000;
-  const threadFile = (key) => siteThreadFile(here, key);
-  // docs/adr/2026-11-30-2305-a-send-is-not-sent-only-once-the-board-holds-nothing-under-its-send-id.md
-  // Whether the board holds a send under its sendId, of any kind: an event carrying it (each answer of a questions
-  // sheet's set carries the set's), or a line in key's thread (a bare tap's staged or command line carries it).
-  // → {id}, the recorded event's id or null for a thread line, or null when it holds nothing under it.
-  const UNSURE = "whether this was already sent isn't known and nothing was recorded";
-  const recordedSend = (sendId, key) => sureRead(UNSURE, async () => {
-    if (!sendId) return null;
-    const event = (await readEvents(here)).find((e) => e.data?.sendId === sendId);
-    if (event) return { id: event.id };
-    return key && (await readThreadLog(threadFile(key))).some((m) => m.sendId === sendId) ? { id: null } : null;
-  });
   // Hidden events leave every list a page reads (snapshot.mjs shownEvents).
   const shownEvents = () => readShownEvents(here);
 
@@ -507,7 +497,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     if (!isJSON(req.headers)) throw Object.assign(new Error('Send the body as application/json.'), { status: 403 });
     let body = '';
     for await (const chunk of req) { body += chunk; if (body.length > limit) throw Object.assign(new Error('too large'), { status: 413 }); }
-    return body ? JSON.parse(body) : {};
+    try { return body ? JSON.parse(body) : {}; } catch (e) { throw Object.assign(e, { status: 400 }); }
   }
 
   // Every page event, and the server's own such as a rules save, is one line here, which wakes the watcher. → its id
@@ -866,6 +856,18 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     dataVersion++;
     return id;
   }
+  // Takes back one of the owner's sends, body {send, key?, tap?} (sends.mjs takeBack), once the follow-ups of the answers
+  // sent before it are done.
+  async function answerTakeBack({ send, key, tap }) {
+    await afterChain;
+    return takeBack(here, { send: String(send || ''), key: key && String(key), tap }, async (kind, data) => {
+      const { items } = await sharedBoard();
+      const card = items.find((i) => i.key === data.key);
+      const plan = tapPlanSaying(card, kind, data, itemRefs(items));
+      if (!Array.isArray(plan)) throw Object.assign(new BoardError(plan.refuse.words), { status: plan.refuse.status });
+      await applyTap(plan, kind, data, data.sendId, card?.ref);
+    });
+  }
 
   // An MCP request for role's tools: 404 for no such role, 405 for anything but a POST (no server-sent stream), 202 for
   // notifications alone, else the answers as JSON.
@@ -940,7 +942,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
         return json(res, 200, { leftIdle: leftThisTurn(built.items, await readJSON(path.join(data, 'watcher.json'), null)), topic: topic && { key: topic.key, ref: refs.get(topic.key) }, working: built.workingOn.map((w) => ({ id: w.id, kind: w.kind, card: refs.get(w.key) || null, since: w.since })),
           unread: unread.map((w) => ({ key: w.key, ref: w.ref, kind: w.kind, since: w.since })) });
       }
-      if (p === '/api/sent') return json(res, 200, { recorded: Boolean(await recordedSend(String(url.searchParams.get('id') || ''), String(url.searchParams.get('key') || ''))) });
+      if (p === '/api/sent') return json(res, 200, { recorded: Boolean(await recordedSend(here, String(url.searchParams.get('id') || ''), String(url.searchParams.get('key') || ''))) });
       if (p === '/api/thread') return json(res, 200, await thread(String(url.searchParams.get('key') || '')));
       if (p === '/api/sync') {
         const { board: b, kept } = await pageBoard(req);
@@ -968,10 +970,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
         entry.name += ` ${kind}`;
         delete body.kind;
         if (!owner && (ownerKind(kind, body) || body.skill !== undefined)) return refuse(req, res, 'signed-out');
-        if (kind === LINEAR_COMMAND) {
-          try { return json(res, 200, await runLinearCommand(here, body, { holdSend, recordedSend, sharedBoard, applyTap })); }
-          catch (e) { if (e instanceof BoardError) return json(res, 400, { error: e.message }); throw e; }
-        }
+        if (kind === LINEAR_COMMAND) return json(res, 200, await runLinearCommand(here, body, { holdSend, sharedBoard, applyTap }));
         // A Start with no sign-in is dropped.
         if (!owner && kind === 'ask' && body.quick && !(await implementOnRecord(body))) delete body.quick;
         // The version of the board the page holds, so the answer's board is a patch from it.
@@ -983,19 +982,20 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
         // Any kind, a bare Start's staged line and an answer set's events included
         // (docs/adr/2026-11-30-2305-a-send-is-not-sent-only-once-the-board-holds-nothing-under-its-send-id.md).
         const sendId = body.sendId ? String(body.sendId) : null;
-        const heldId = sendId ?? body.answers?.[0]?.sendId;
+        const heldId = kind === TAKE_BACK ? String(body.send || '') : sendId ?? body.answers?.[0]?.sendId;
         const release = await holdSend(heldId);
         try {
+          if (kind === TAKE_BACK) return json(res, 200, { ...(await answerTakeBack(body)), board: await answerBoard(req, since) });
+          const withdrawn = await takenBack(here, heldId);
+          if (withdrawn) return json(res, 409, { error: withdrawn });
           // Before the send is looked up: a late Start on an ask is its task's, under the task's key.
           const stopped = await askTapRefused(here, kind, body);
-          const recorded = await recordedSend(heldId, String(body.key || ''));
+          const recorded = await recordedSend(here, heldId, String(body.key || ''));
           if (recorded) return json(res, 200, { id: recorded.id, board: await answerBoard(req, since) });
           if (stopped) return json(res, 400, { error: stopped });
           const gone = refusedRequest(kind, body, owner);
           if (gone) return json(res, 400, { error: gone });
-          if (kind === 'skill-run' || body.skill !== undefined) {
-            try { await refuseSkill(here, body.skill); } catch (e) { if (e instanceof BoardError) return json(res, 400, { error: e.message }); throw e; }
-          }
+          if (kind === 'skill-run' || body.skill !== undefined) await refuseSkill(here, body.skill);
           // docs/adr/2026-11-17-2330-a-pure-tap-plan-decides-what-an-owner-tap-does.md: what a tap does to its card is
           // domain.mjs tapPlan's, drawn from the built card; a refused tap changes nothing.
           if (COPY_TAPS.includes(kind)) { const copied = await copy(); if (copied) return json(res, 409, { error: copied }); }
@@ -1015,11 +1015,8 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
           if (kind === SCRIPT_EVENTS.run || kind === SCRIPT_EVENTS.decline) {
             const key = String(body.key || '');
             const id = String(body.id || '');
-            let read, cwd;
-            try {
-              read = await readScriptOffer(here, key, id);
-              if (kind === SCRIPT_EVENTS.run) cwd = builderRepo(here).lands.dir;
-            } catch (e) { if (e instanceof BoardError) return json(res, 400, { error: e.message }); throw e; }
+            const read = await readScriptOffer(here, key, id);
+            const cwd = kind === SCRIPT_EVENTS.run ? builderRepo(here).lands.dir : undefined;
             if (read.state !== 'waiting' || scriptTaps.has(id)) return json(res, 400, { error: `That script is ${scriptTaps.has(id) ? 'running' : read.state}, so it takes no ${kind === SCRIPT_EVENTS.run ? 'Run' : 'Decline'}.` });
             if (kind === SCRIPT_EVENTS.run && body.sha !== read.offer.sha) return json(res, 409, { error: 'This script changed since the page drew it. Read it again before you run it.' });
             if (kind === SCRIPT_EVENTS.run && scriptSha(read.offer.body) !== read.offer.sha) return json(res, 409, { error: 'This script\'s stored text no longer matches the text that was offered. It is not run.' });
@@ -1033,10 +1030,8 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
           }
           // Records no event.
           if (UNLOGGED_TAPS.has(kind)) {
-            try {
-              const after = await UNLOGGED_TAPS.get(kind)(here, String(body.key || ''), String(body.id || ''), { sendId });
-              if (typeof after === 'function') track(after(), { name: `${kind} of ${body.key}` });
-            } catch (e) { if (e instanceof BoardError) return json(res, 400, { error: e.message }); throw e; }
+            const after = await sureRead('nothing was recorded', () => UNLOGGED_TAPS.get(kind)(here, String(body.key || ''), String(body.id || ''), { sendId }));
+            if (typeof after === 'function') track(after(), { name: `${kind} of ${body.key}` });
             return json(res, 200, { id: null, board: await answerBoard(req, since) });
           }
           // docs/adr/2026-11-13-2045-an-exact-repeat-within-30-seconds-is-skipped.md: a message whose text and card match one
@@ -1063,11 +1058,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
           // no action on (docs/adr/2026-12-17-1337-each-hub-keeps-one-reviewer-list-that-boards-pick-from.md).
           if (kind === 'reviewers') {
             if (!Array.isArray(body.picks) || !body.picks.every((id) => typeof id === 'string')) return json(res, 400, { error: 'Send the picked reviewers as a list of ids.' });
-            let changed;
-            try { changed = await writeReviewerPicks(here, () => body.picks); } catch (e) {
-              if (e instanceof BoardError) return json(res, 400, { error: e.message });
-              throw e;
-            }
+            const changed = await writeReviewerPicks(here, () => body.picks);
             const names = (from, to) => from.filter((r) => !to.some((o) => o.id === r.id)).map((r) => r.name);
             const remove = names(changed.before, changed.after), add = names(changed.after, changed.before);
             const ids = await appendEvents([...(remove.length ? [['reviewers-removed', { remove }]] : []), ...(add.length ? [['reviewers-added', { add }]] : [])]);
@@ -1276,8 +1267,8 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     } catch (err) {
       if (!res.headersSent) {
         if (err.status === 403) res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' }).end(err.message);
-        else if (err instanceof BoardError) json(res, err.status || 400, { error: err.message });
-        else res.writeHead(err.status || (err.code === 'ENOENT' ? 404 : 400)).end();
+        // A 4xx refuses for good, so a page stops trying that send: a failed read and a fault of the board's own aren't one.
+        else json(res, err.status || (isFailedRead(err) ? 503 : err instanceof BoardError || err instanceof URIError ? 400 : err.code === 'ENOENT' ? 404 : 500), { error: err.message });
       }
     }
   }

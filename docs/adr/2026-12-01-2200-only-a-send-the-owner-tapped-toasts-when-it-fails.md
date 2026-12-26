@@ -1,5 +1,7 @@
 # Only a send the owner tapped toasts when it fails
 
+Superseded in part by [a failed send retries by itself, and an X takes it back](2026-12-26-1045-a-failed-send-retries-by-itself-and-an-x-takes-it-back.md): no send from an outbox toasts that it failed. One the board refuses toasts why, unless its line is on screen, and one with no answer retries.
+
 "That didn’t go through. Is the host awake?" answers a tap. A send the board never recorded toasts it only if the owner tapped it, or tapped its Retry, on this page (`app-threads.js` `ownerTapped`).
 
 - **A resend nobody tapped is quiet.** The outbox goes out again after a page load (`resendOutbox`) and when the link comes back (`linkChanged`). If one fails, its row reads Not sent and the header says so, with no toast: opening a thread from a link used to show the toast for a send from an earlier visit. A tap the board refuses as moved (409) still leaves the outbox with its reason as a toast, since nothing else says why it is gone.

@@ -22,7 +22,7 @@ const strip = (entry) => ui.newStrip([entry]);
 const ask = (state) => ui.newEntries({ items: [{ kind: 'work', id: 'T-3', key: 'w/T-3', ref: 'T-3', isNew: true, created: sent, ask: { eventId: 'a1', askedAt: sent, text: 'Fix it', files: [], state } }], merges: [] }, {});
 const unsent = (state) => ({ id: 's1', sent, text: 'Fix it', files: [], unsent: { sendId: 's1', state } });
 const question = { id: 'q1', question: 'Why?', state: 'open', options: [{ id: 'A', label: 'Keep' }], answers: [] };
-const answering = (extra) => ui.questionCard(question, { sending: { sendId: 's1', ts: sent, answer: { choice: 'A' }, ...extra } });
+const answering = (extra) => ui.questionCard(question, { sending: { sendId: 's1', state: 'sending', ts: sent, answer: { choice: 'A' }, ...extra } });
 
 test('one helper draws the dot, grey and pulsing, before the words', () => {
   assert.equal(ui.grayPulse('sending…'), `<span class="gray-pulse">${DOT}sending…</span>`);
@@ -40,7 +40,6 @@ test('what the owner sent shows the dot for sending… and waiting… everywhere
   for (const [name, html, word] of [
     ['a message sending', thread(queued()), 'sending…'],
     ['a message waiting', thread(mine()), 'waiting…'],
-    ['a tap sending', thread(tap()), 'sending…'],
     ['a tap waiting', thread(tap({ state: 'waiting', eventId: 'e2' })), 'waiting…'],
     ['submitted answers waiting', thread(mine({ via: 'questions', kind: 'owner-answer', status: 'answers submitted' })), 'waiting…'],
     ['a New entry sending', strip(unsent('sending')), 'sending…'],
@@ -61,19 +60,15 @@ test("every waiting… has the dot, whoever's line it is", () => {
   ]) assert.deepEqual(dotted(html), ['waiting…'], name);
 });
 
-test('a sending tap shows that dot alone, with no spinner', () => {
-  assert.doesNotMatch(thread(tap()), /it-spinner/);
+test("a sending tap's icon is what pulses, with no dot and no spinner", () => {
+  assert.match(thread(tap()), /class="saving"/);
+  assert.doesNotMatch(thread(tap()), /it-pulse|it-spinner/);
 });
 
-test('not sent and waiting for the host have no dot', () => {
-  for (const [name, html] of [
-    ['a message not sent', thread(queued({ state: 'failed' }))],
-    ['a message held', thread(queued({ state: 'held' }))],
-    ['a tap not sent', thread(tap({ state: 'failed' }))],
-    ['a tap held', thread(tap({ state: 'held' }))],
-    ['a New entry not sent', strip(unsent('failed'))],
-    ['a New entry held', strip(unsent('held'))],
-    ['answers not sent', answering({ failed: true })],
-    ['answers held', answering({ held: true })],
-  ]) assert.doesNotMatch(html, /gray-pulse/, name);
+test('retrying… and refused have no grey dot', () => {
+  for (const state of ['retrying', 'refused']) {
+    for (const [name, html] of [['a message', thread(queued({ state, why: 'No' }))], ['a tap', thread(tap({ state, why: 'No' }))], ['a New entry', strip({ ...unsent(state), unsent: { sendId: 's1', state, why: 'No' } })], ['answers', answering({ state, why: 'No' })]]) {
+      assert.doesNotMatch(html, /gray-pulse/, `${name} ${state}`);
+    }
+  }
 });

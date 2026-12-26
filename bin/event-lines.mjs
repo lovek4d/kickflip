@@ -109,6 +109,8 @@ export const EVENT_KINDS = {
       : `${newTask(e, c)}: triage it first, from what you know of the board, reading no code: item triage <its key> --title --phase discussing|grilling|prototyping|reading --summary with its links, or --fold-into <task> for a duplicate; then investigate${['builder', 'planner'].includes(e.data?.asked?.by) ? '; if it rests on a claim nobody has checked, brief a reader first (item_brief <its key> --kind reader)' : ''}`) },
   'ask-edited': { wakes: true, line: (e, c) => `${c} edited: use the new text, and say what changed if you had started` },
   'ask-withdrawn': { wakes: true, line: (e, c) => `${c} deleted: drop it` },
+  // [A failed send retries by itself, and an X takes it back](../docs/adr/2026-12-26-1045-a-failed-send-retries-by-itself-and-an-x-takes-it-back.md)
+  'send-withdrawn': { wakes: false },
   'card-added': { wakes: true, opens: ['intake'], came: (e, c) => `${c} added by an agent`, line: (e, c) => `${c} added by an agent: triage it first with item triage <its key> --title --phase --summary and its links, then item notes` },
   // docs/adr/2026-11-27-2345-a-board-pulls-in-open-github-issues-no-task-names.md
   'issue-pulled': { wakes: true, opens: ['intake'], line: (e, c) => `${c} pulled in from ${e.data?.source === 'linear' ? 'Linear' : 'GitHub'} issue ${e.data?.ticket} (${e.data?.url}): read the issue, retitle it Conventionally with item set <its key> --title and link it, then move it on as any filed task` },
@@ -200,6 +202,8 @@ export const EVENT_KINDS = {
 const kindOf = (line) => { try { return JSON.parse(line).kind; } catch { return null; } };
 // Whether a log line wakes nobody. A watched log that isn't a board's holds kinds of its own, which wake.
 export const recordOnly = (line) => routeRecord(EVENT_KINDS, kindOf(line))?.wakes === false;
+// The ids of the events among a log's raw lines whose send the owner took back (board/sends.mjs).
+export const takenBackIn = (lines) => new Set(lines.filter((line) => kindOf(line) === 'send-withdrawn').flatMap((line) => JSON.parse(line).data.events));
 // Whether a log line's plain line says all it holds.
 export const saysItAll = (line) => routeRecord(EVENT_KINDS, kindOf(line))?.whole === true;
 
@@ -285,11 +289,12 @@ function age(ts, now) {
 export async function unreadWords(dir, key = null) {
   const raw = logParts(path.join(dir, 'data', 'events.jsonl')).flatMap((p) => p.lines);
   const delivered = await readDelivered(dir);
+  const gone = takenBackIn(raw);
   const unread = [];
   for (const line of raw) {
     let e;
     try { e = JSON.parse(line); } catch { continue; }
-    if (!ownerWords(e) || typeof e.id !== 'string' || wasRead(delivered, e)) continue;
+    if (!ownerWords(e) || typeof e.id !== 'string' || gone.has(e.id) || wasRead(delivered, e)) continue;
     if (key && await requestKey(dir, e) !== key) continue;
     unread.push({ line, e });
   }
@@ -299,9 +304,10 @@ export async function unreadWords(dir, key = null) {
 // plain line, then its event line; each is stamped read before they print (board/messages.mjs handOver), which picks up
 // its waits and reads thinking… on the orchestrator's topic (board/topic.mjs), an edit's as its ask's text read now.
 export async function readInbox(dir, key = null, now = Date.now()) {
-  const unread = await unreadWords(dir, key);
+  const found = await unreadWords(dir, key);
+  const held = await (await import('../board/messages.mjs')).handOver(dir, found.map(({ e }) => e.id));
+  const unread = found.filter(({ e }) => held.includes(e.id));
   if (!unread.length) return { lines: [`nothing unread${key ? ` on ${await cardName(dir, key)}` : ''}`] };
-  await (await import('../board/messages.mjs')).handOver(dir, unread.map(({ e }) => e.id));
   const lines = [];
   for (const { line, e } of unread) {
     // An ask from outside is one a Slack DM filed; a teammate's message from outside (one with a sender's name)

@@ -33,40 +33,29 @@
     return `<a href="${esc(link)}">Open the task →</a>`;
   }
   // A message's state comes from domain.mjs threadOf, or, for one the page hasn't sent yet, from app-threads.js's outbox
-  // (sending or failed).
+  // (app-sends.js stateOf).
   const stateOf = (m) => m.state || (m.reply ? 'replied' : 'waiting');
   const icon = (body) => `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
-  const RETRY = icon('<path d="M3 12a9 9 0 0 1 15.5-6.2L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15.5 6.2L3 16"/><path d="M3 21v-5h5"/>');
   const DISMISS = icon('<path d="M18 6 6 18"/><path d="m6 6 12 12"/>');
   // docs/adr/2026-11-12-2030-a-thread-message-shows-at-once-and-the-browser-keeps-it-until-sent.md
   // An owner's message's footer: its time, then the tap it came from (m.status, such as "answers submitted"), then where
   // it is: sending… until the board has it, waking up while the orchestrator it wakes for isn't running (with-hub.mjs,
   // state starting), waiting… until Claude takes it up, thinking… while Claude works on it
-  // (docs/adr/2026-11-04-2130-a-button-tap-is-a-status-line-or-a-message-footer.md). A send that failed reads not sent,
-  // with Retry and X (app-threads.js [data-resend], [data-unsend]); one held while the board is out of reach reads
-  // waiting for the host, and goes out on its own once it is back
-  // (docs/adr/2026-11-16-1600-owner-taps-wait-for-the-host-in-the-outbox.md). A bare tap's status line reads the same after its
-  // time (docs/adr/2026-11-14-0530-every-reply-box-tap-shows-its-line-at-once-and-retries-in-place.md).
+  // (docs/adr/2026-11-04-2130-a-button-tap-is-a-status-line-or-a-message-footer.md). One whose send failed reads
+  // retrying… in red, and one the board refused why (ui-progress-bar.js sendState). A bare tap's status line reads the
+  // same after its time but for its send, which its icon shows (tapMark).
+  const unsentWords = (m) => globalThis.BoardUI.sendState(m, m.request ? 'tap' : 'message');
   const PICK_UP = {
-    sending: () => globalThis.BoardUI.grayPulse('sending…'),
-    held: () => '<span class="held">waiting for the host</span>',
+    sending: unsentWords,
+    retrying: unsentWords,
+    refused: unsentWords,
     starting: (m) => globalThis.BoardUI.wakingUp(m.ts),
     waiting: (m) => globalThis.BoardUI.grayPulse('waiting…', m.ts),
     working: (m) => counted('thinking', 'thinking…', m.since),
-    failed: (m) => `<span class="not-sent">not sent</span>${sendAgain(m.sendId, 'Dismiss, its text back in the box')}`,
   };
-  const sendAgain = (sendId, dismiss) => `<span class="send-again"><button type="button" class="ghost icon" data-resend="${esc(sendId)}" aria-label="Retry" title="Retry">${RETRY}</button><button type="button" class="ghost icon" data-unsend="${esc(sendId)}" aria-label="Dismiss" title="${esc(dismiss)}">${DISMISS}</button></span>`;
-  // docs/adr/2026-11-18-2330-deleting-a-new-ask-reads-deleting-on-its-own-row.md
-  // Where a New strip ask's Delete is (ui-cards.js newEntry): deleting…, waiting for the host, or not deleted with the
-  // Delete's own Retry and X.
-  const DELETING = {
-    sending: () => '<span>deleting…</span>',
-    held: PICK_UP.held,
-    failed: (d) => `<span class="not-sent">not deleted</span>${sendAgain(d.sendId, 'Dismiss, the task stays')}`,
-  };
-  const deletingLine = (d) => DELETING[d.state](d);
-  // Where an owner's message or a New strip row the page hasn't sent yet (ui-cards.js newEntry) is, by its state.
-  const pickUp = (m) => PICK_UP[stateOf(m)]?.(m);
+  // Where an owner's message or a New strip row the page hasn't sent yet (ui-cards.js newEntry) is, by its state. stays:
+  // what already happened to one the owner tried to take back (board/sends.mjs takeBack).
+  const pickUp = (m) => (m.stays ? `<span>already ${esc(m.stays)}, stays</span>` : PICK_UP[stateOf(m)]?.(m));
   // [One line runs from an agent's brief to its merge](../../docs/adr/2026-12-26-0430-one-line-runs-from-an-agents-brief-to-its-merge.md)
   // The orchestrator's message that says what it goes on to do (message-state.mjs markKept's keptAt): a thread line of
   // its own, or the reply of that time to the owner's message carrying the mark.
@@ -116,12 +105,12 @@
   // colours its icon, words and link from this class alone. Grey and a kind with no tone take the line's own colour.
   const tone = (m) => (m.tone && m.tone !== 'grey' ? ` tone-${m.tone}` : '');
   // Every status line's shell: its classes, its mark and words (head), then " · " and its time, with `by` (byOf's html)
-  // before the time and `after` behind it, so no kind can leave its time out
+  // before the time and `after` behind it, with no "·" where that is wordless, so no kind can leave its time out
   // (docs/adr/2026-11-13-1959-every-status-line-shows-its-time-from-one-shell.md). A line with `rest` is a closed details
   // line whose summary is the shell's words and whose body is rest; `summary` is the summary's own attributes.
   // The words draw whole at any length ([A status line shows its full text](../../docs/adr/2026-12-22-1828-a-status-line-shows-its-full-text.md)).
-  const statusLine = (cls, head, ts, { by, after, rest, summary = '', sendId } = /** @type {{by?: string, after?: string, rest?: string, summary?: string, sendId?: string}} */ ({})) => {
-    const words = `${head} <span class="muted">· ${by ? `${by} · ` : ''}${esc(time(ts))}${after ? ` · ${after}` : ''}</span>`;
+  const statusLine = (cls, head, ts, { by, after, wordless, rest, summary = '', sendId } = /** @type {{by?: string, after?: string, wordless?: boolean, rest?: string, summary?: string, sendId?: string}} */ ({})) => {
+    const words = `${head} <span class="muted">· ${by ? `${by} · ` : ''}${esc(time(ts))}${after ? `${wordless ? ' ' : ' · '}${after}` : ''}</span>`;
     return rest === undefined ? `<div class="msg status-line ${cls}"${sendId ? ` data-send="${esc(sendId)}"` : ''}>${words}</div>`
       : `<details class="msg status-line ${cls}"><summary${summary}>${words}</summary>${rest}</details>`;
   };
@@ -221,7 +210,7 @@
     : m.request && m.card ? statusLine(`request${tone(m)}`, statusMark(m.mark) + named(m, links), m.ts, { by: byOf(m, links, folded) })
     // A bare tap's line, the outbox's or its event's, carries where it is after its time, as a message's footer does; the
     // board's own lines (a Block's, a bare Start's) have no state, as no session picks them up.
-    : m.request ? statusLine(`request${tone(m)}`, statusMark(m.mark || m.text) + linkText(m.text, links), m.ts, { by: byOf(m, links, folded), after: m.state && PICK_UP[m.state]?.(m), sendId: m.sendId })
+    : m.request ? statusLine(`request${tone(m)}`, globalThis.BoardUI.tapMark(m, statusMark(m.mark || m.text)) + linkText(m.text, links), m.ts, { by: byOf(m, links, folded), after: (m.state || m.stays) && pickUp(m), wordless: m.state === 'retrying' && !m.back, sendId: m.sendId })
     // docs/adr/2026-11-09-1200-the-board-writes-status-lines-and-only-the-orchestrator-writes-messages.md: the board's
     // own line, its kind's mark and words, red for a fault. One that tells of an open wait on the orchestrator carries
     // where that stands (domain.mjs markWaitStarts).
@@ -510,5 +499,5 @@
     return sendButton('Done', 1, `${tone ? ` class="${tone}"` : ''} data-confirm="finish" data-key="${esc(it.key)}"${it.sending?.includes('finish') ? globalThis.BoardUI.SENDING : ''}`);
   }
 
-  Object.assign(globalThis.BoardUI, { runsOf, visualVersions, runNotes, runLines, DISMISS, pickUp, deletingLine, sendAgain, threadMessages, threadFrom, readMark, shownNow, unreadStamps, withReplies, doneButton, doneTone, SYSTEM_KINDS });
+  Object.assign(globalThis.BoardUI, { runsOf, visualVersions, runNotes, runLines, DISMISS, pickUp, threadMessages, threadFrom, readMark, shownNow, unreadStamps, withReplies, doneButton, doneTone, SYSTEM_KINDS });
 })();

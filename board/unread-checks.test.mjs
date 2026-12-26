@@ -88,7 +88,7 @@ test("a message sent again isn't recorded twice while the log that holds the fir
   await unreadable(b.data('events.jsonl'), async () => {
     touch(b.data('events.jsonl'));
     const r = await b.post(again);
-    assert.equal(r.status, 400, 'the page shows it as not sent, with Retry');
+    assert.equal(r.status, 503, 'no refusal, so the page keeps trying it');
     assert.match((await r.json()).error, /events\.jsonl can't be read, so whether this was already sent isn't known and nothing was recorded/);
   });
   assert.equal(messages(), 1);

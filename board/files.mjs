@@ -320,8 +320,13 @@ export const eventId = (at = new Date()) => 'e' + at.getTime().toString(36) + Ar
 // The lines of a log kept by day, each file through readLog: the single file base, the log as it was before it kept
 // days, then base's day files, oldest first.
 const readDays = async (base) => (await Promise.all([base, ...dayFiles(base, await namesIn(path.dirname(base))).map((f) => f.file)].map(readLog))).flat();
-// The board's events, every day kept, oldest first.
-export const readEvents = (site) => readDays(eventsLog(site));
+// The board's events, every day kept, oldest first, but for those of a send the owner took back (sends.mjs), whose
+// send-withdrawn event names them.
+export async function readEvents(site) {
+  const all = await readDays(eventsLog(site));
+  const gone = new Set(all.flatMap((e) => (e.kind === 'send-withdrawn' ? e.data.events : [])));
+  return gone.size ? all.filter((e) => !gone.has(e.id)) : all;
+}
 // [[kind, data, id?]] → their ids, every line in one append at `at` to its log's day file. An event tells the board as
 // each write does; a waits record tells none, since no build reads their log
 // ([A change to the waits tells the pages and builds nothing](../docs/adr/2026-12-24-2225-a-change-to-the-waits-tells-the-pages-and-builds-nothing.md)).

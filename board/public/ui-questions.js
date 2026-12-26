@@ -314,8 +314,7 @@
   // and its last note and Claude's reply. reask is a re-ask under way
   // (docs/adr/2026-11-04-2001-a-resolved-question-is-read-only-and-can-be-asked-again.md).
   // sending: the answer outbox's entry for a question the board doesn't have the answer to yet (app-questions-sheet.js),
-  // read-only with no badge, its sent line "<time> · sending…", "<time> · waiting for the host" while held (the board out
-  // of reach), or "<time> · not sent" with Retry and X
+  // read-only with no badge, its sent line its time and where its send is (ui-progress-bar.js sendState)
   // (docs/adr/2026-11-16-0500-each-answered-question-shows-at-once-as-sending.md).
   // A question the owner sent to a prototype or the grill (requested) reads the request, with its pick and note, in
   // place of an answer's.
@@ -327,7 +326,7 @@
   function resolvedCard(q, links, n, sending = null) {
     const request = q.state === 'requested' ? q.request : null;
     const last = lastSent(q);
-    const sentLine = sending ? `<div class="sent-line sending">${sending.request ? `<span>${esc(sending.request.said)}</span><span>·</span>` : ''}<span>${esc(time(sending.ts))}</span><span>·</span>${globalThis.BoardUI.pickUp({ state: sending.failed ? 'failed' : sending.held ? 'held' : 'sending', sendId: sending.sendId })}</div>`
+    const sentLine = sending ? `<div class="sent-line sending" data-send="${esc(sending.sendId)}">${sending.request ? `<span>${esc(sending.request.said)}</span><span>·</span>` : ''}<span>${esc(time(sending.ts))}</span><span>·</span>${globalThis.BoardUI.sendState(sending)}</div>`
       : last ? '<div class="sent-line">Sent.</div>' : '';
     const resolution = request ? globalThis.BoardUI.requestBy('event', request.kind).words : q.resolved;
     // What an agent handed back to end the owner's request opens from its words.

@@ -79,7 +79,7 @@ import { cursorAt, logMark, logParts, unseen } from '../shared/retention.mjs';
 import { needsOrchestrator } from '../board/domain.mjs';
 import { codeOf } from '../shared/code-stamp.mjs';
 import { notingReads } from '../shared/sure-read.mjs';
-import { byTopic, ownerWords, plainLine, recordOnly, saysItAll, signalLine, toldAlready, waitsOf, wasRead } from './event-lines.mjs';
+import { byTopic, ownerWords, plainLine, recordOnly, saysItAll, signalLine, takenBackIn, toldAlready, waitsOf, wasRead } from './event-lines.mjs';
 import { readTold, standingLines, standingWords, toldFile, waitLines } from './standing-words.mjs';
 
 function siteOf(route) {
@@ -107,7 +107,9 @@ function logReader() {
     const next = logsMark(s, base);
     if (next !== mark) {
       const unread = [];
-      kept = { now: notingReads(unread, () => matching(s, base)), told: toldAlready(() => Object.values(matching(s)).flatMap((parts) => parts.flatMap((p) => p.lines))) };
+      const now = notingReads(unread, () => matching(s, base));
+      const gone = takenBackIn(Object.values(now).flatMap((parts) => parts.flatMap((p) => p.lines)));
+      kept = { now, gone: (line) => gone.size > 0 && gone.has(parsed(line)?.id), told: toldAlready(() => Object.values(matching(s)).flatMap((parts) => parts.flatMap((p) => p.lines))) };
       mark = unread.length ? undefined : next;
     }
     return kept;
@@ -283,10 +285,11 @@ export async function watch({ route, session, entry = fileURLToPath(import.meta.
       const eligible = (line) => gate.state !== 'paused' || !heldUsageEvent(line);
       // The board records the wait a message opens about half a second after the message. The message's own wake told of
       // it, so told reads the record past, waking nobody and never printing it.
-      const { now, told } = readLogs(s, base);
+      // An event of a send the owner took back before this watcher told of it is read past too.
+      const { now, told, gone } = readLogs(s, base);
       const unread = Object.entries(now).map(([f, parts]) => ({ f, lines: unseen(parts, routeRecord(base, f)) }));
-      const added = Object.fromEntries(unread.map(({ f, lines }) => [f, lines.filter((line) => !told(line))]));
-      const waiting = Object.fromEntries(Object.keys(now).map((f) => [f, [...(routeRecord(base.$quietHeld, f) || []), ...(routeRecord(base.$usageHeld, f) || []), ...added[f]]]));
+      const added = Object.fromEntries(unread.map(({ f, lines }) => [f, lines.filter((line) => !told(line) && !gone(line))]));
+      const waiting = Object.fromEntries(Object.keys(now).map((f) => [f, [...(routeRecord(base.$quietHeld, f) || []), ...(routeRecord(base.$usageHeld, f) || []), ...added[f]].filter((line) => !gone(line))]));
       if (!unseenWaits && !Object.values(waiting).some((lines) => lines.some((line) => eligible(line) && !recordOnly(line)))) {
         // Nothing to wake for: record-only lines are kept for the next wake, so the cursor can move past them.
         const fresh = Object.fromEntries(Object.entries(added).map(([f, lines]) => [f, lines.filter(recordOnly)]));

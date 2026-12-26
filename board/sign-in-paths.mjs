@@ -3,6 +3,7 @@
 // from anyone but the owner.
 import { TAP_KINDS, SCRIPT_EVENTS } from './domain.mjs';
 import { UNLOGGED_TAPS } from './unlogged-taps.mjs';
+import { TAKE_BACK } from './sends.mjs';
 
 // The paths a process on this host gets with no sign-in cookie, as `<method> <path>`: the hub's probes, needs and
 // sidebar stream, the watcher's stop hook's working list (hooks-plugin/hooks/watcher-stop.mjs), and the CLI's and the
@@ -18,7 +19,7 @@ export const agentPath = (method, p) => AGENT_PATHS.has(`${method} ${p}`) || (me
 export const fileRead = (method, p) => (method === 'GET' || method === 'HEAD') && !/^\/(api|_claude|uploads)(\/|$)/.test(p);
 // The event kinds only the owner's page posts: the owner's taps on a card (domain.mjs TAP_KINDS; a thread message is
 // one when it carries Reply's or Start's intent, while the hub's Slack intake posts a plain one), a script's Run
-// or Decline, a recommended reply's Dismiss or Send, the Stop on tests past their time limit, answers and the reviewers Save.
+// or Decline, a recommended reply's Dismiss or Send, the Stop on tests past their time limit, answers, the reviewers Save and the take-back of any of these.
 // An edit of an ask is one too, since the ask's Start covers the words the owner gave it for (go-ahead.mjs).
-const OWNER_KINDS = new Set(['ask-edited', SCRIPT_EVENTS.run, SCRIPT_EVENTS.decline, ...UNLOGGED_TAPS.keys(), 'owner-answer', 'owner-answers', 'reviewers']);
+const OWNER_KINDS = new Set(['ask-edited', SCRIPT_EVENTS.run, SCRIPT_EVENTS.decline, ...UNLOGGED_TAPS.keys(), 'owner-answer', 'owner-answers', 'reviewers', TAKE_BACK]);
 export const ownerKind = (kind, body) => OWNER_KINDS.has(kind) || (TAP_KINDS.has(kind) && (kind !== 'item-message' || Boolean(body.intent)));

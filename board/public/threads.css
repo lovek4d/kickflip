@@ -239,20 +239,35 @@ div.status-line { padding-left: 33px; text-indent: -23px; }
 .mark > * { position: absolute; inset: 0; margin: auto; }
 .mark > .it { height: fit-content; margin: auto; justify-content: center; }
 /* An owner's message's footer: its time, the tap it came from, then where it is (sending…, waiting…, thinking…, or a
-   failed send's red not sent with Retry and X at the right), each after a ·. */
+   failed send's red retrying… with its X at the right), each after a ·. */
 .msg .reply { display: flex; flex-wrap: wrap; align-items: center; column-gap: 12px; row-gap: 2px; }
 .msg .reply.msg-foot { column-gap: 4px; font-size: var(--size-small); }
 /* Every word in it takes that size, whatever its class (docs/adr/2026-12-24-0345-a-messages-footer-is-one-font-size.md). */
 .msg .reply.msg-foot * { font-size: inherit; }
 .msg-foot .foot-status { display: inline-flex; align-items: center; }
 .msg-foot .thinking, .status-line .thinking { font-weight: 400; }
-.msg-foot .not-sent, .status-line .not-sent, .new-line .not-sent { color: var(--color-danger); font-weight: 600; }
-.msg-foot .send-again { margin: -6px 0 -6px auto; display: inline-flex; gap: 2px; }
-.msg-foot .send-again .icon, .status-line .send-again .icon, .new-line .send-again .icon { width: 28px; height: 28px; padding: 0; display: inline-grid; place-items: center; color: var(--color-danger); }
-/* A bare tap's failed line, and a New strip row's, keeps Retry and X on its line of text, the same bare 16px glyphs as
-   a message footer's, not growing the line
-   (docs/adr/2026-11-14-0530-every-reply-box-tap-shows-its-line-at-once-and-retries-in-place.md). */
-.status-line .send-again, .new-line .send-again { display: inline-flex; gap: 2px; margin: -8px 0 -8px 4px; vertical-align: middle; text-indent: 0; }
+/* Where a send the board doesn't have is (ui-progress-bar.js sendState), on a message, a tap's line, a New strip row, a
+   question and a card's footer: a failed one's red word is a button that tries now, and its X takes it back
+   ([A failed send retries by itself, and an X takes it back](../../docs/adr/2026-12-26-1045-a-failed-send-retries-by-itself-and-an-x-takes-it-back.md)).
+   Each reaches past its glyphs to 44px each way, and neither grows its line. */
+.not-sent { color: var(--color-danger); font-weight: 600; }
+button.not-sent, button.saving { position: relative; margin: 0; padding: 0; min-height: 0; border: 0; border-radius: var(--radius-s); background: none; }
+button.not-sent { font-size: inherit; }
+button.send-x { position: relative; width: 28px; height: 28px; min-height: 0; margin: -8px 0 -8px 4px; padding: 0; display: inline-grid; place-items: center; vertical-align: middle; text-indent: 0; color: var(--color-danger); }
+.msg-foot button.send-x, .sent-line button.send-x { margin: -6px 0 -6px auto; }
+button.not-sent::after { content: ""; position: absolute; inset: -15px -4px; }
+button.saving::after { content: ""; position: absolute; inset: -14px -11px; }
+button.send-x::after { content: ""; position: absolute; inset: -9px; }
+/* A tap's icon on its way keeps its place and shape and pulses, never under half strength, in its own colour while it
+   saves and red once a try failed (tapMark). Still, for reduced motion: at half strength while it saves. */
+@keyframes send-pulse { 50% { opacity: .5; } }
+button.saving.retrying, button.saving.retrying * { color: var(--color-danger); }
+button.saving.retrying .it { --it: var(--color-danger); }
+.saving > .mark, .not-sent .it-pulse { animation: send-pulse 1.4s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .saving > .mark, .not-sent .it-pulse { animation: none; }
+  .saving:not(.retrying) > .mark { opacity: .5; }
+}
 /* A pressed attach toggle reads as chosen. */
 button.attach[aria-pressed="true"] { color: var(--accent); background: var(--chip); }
 /* A script offer (ui-threads.js scriptCard; docs/adr/2026-11-14-2359-the-orchestrator-offers-a-script-and-the-owner-holds-run.md):

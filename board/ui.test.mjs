@@ -14,7 +14,7 @@ import { boardCss, boardSheets } from './board-css.mjs';
 const NOW = new Date(2026, 10, 13, 12).getTime();
 const PageDate = fixedDate(() => NOW);
 const context = vm.createContext({ Date: PageDate, location: { hostname: 'mac.ts.net', host: 'mac.ts.net:443' }, navigator: { onLine: true }, setTimeout, clearTimeout, AbortController });
-for (const file of ['ui-icon-text.js', 'ui-requests.js', 'ui.js', 'ui-sheet.js', 'draft-box.js','ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-try.js', 'ui-card-actions.js', 'ui-cards.js', 'ui-card-links.js', 'ui-header.js', 'ui-threads.js', 'ui-questions.js', 'ui-markdown.js', 'ui-page-header.js', 'ui-snapshot.js', 'ui-icon-text.js', 'ui-sidebar.js', 'ui-hub.js']) {
+for (const file of ['ui-icon-text.js', 'ui-requests.js', 'ui.js', 'ui-sheet.js', 'draft-box.js','ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-try.js', 'ui-card-actions.js', 'ui-cards.js', 'ui-card-links.js', 'ui-header.js', 'ui-threads.js', 'ui-questions.js', 'ui-markdown.js', 'ui-page-header.js', 'ui-snapshot.js', 'app-sends.js', 'ui-icon-text.js', 'ui-sidebar.js', 'ui-hub.js']) {
   vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), context);
 }
 const ui = context.BoardUI;
@@ -1702,14 +1702,14 @@ test("an unsent New task's files still uploading show as dimmed thumbnails or ch
   assert.deepEqual([...html.matchAll(/data-unattach="(\w+)" aria-label="([^"]+)"/g)].map((m) => [m[1], m[2]]), [['f3', 'Remove bad.png'], ['f4', 'Remove big.log']]);
   assert.deepEqual([...html.matchAll(/<span class="perr">([^<]+)<\/span>/g)].map((m) => m[1]), ['Upload failed', 'Over 20 MB']);
   assert.doesNotMatch(html, /data-retry/);
-  // The row draws them inside its uploads box, which attach.js's X reads, with the footer's sending… or not sent.
-  const row = ui.newStrip([{ id: 's1', sent: ago(1), text: 'Look', files: [], uploads: { box: 'send:s1', list }, unsent: { sendId: 's1', state: 'failed' } }]);
+  // The row draws them inside its uploads box, which attach.js's X reads, with the footer's sending… or retrying….
+  const row = ui.newStrip([{ id: 's1', sent: ago(1), text: 'Look', files: [], uploads: { box: 'send:s1', list }, unsent: { sendId: 's1', state: 'retrying' } }]);
   assert.ok(row.includes(`<div data-uploads="send:s1">${html}</div>`));
-  assert.match(row, /not sent/);
+  assert.match(row, /retrying…/);
 });
 
 // docs/adr/2026-11-18-2330-deleting-a-new-ask-reads-deleting-on-its-own-row.md
-test("a New ask being deleted drops its trash and reads <time> · deleting…, waiting for the host while the host is away, or not deleted with the deletion's Retry and X; an unsent task that hasn't failed has a trash of its own", () => {
+test("a New ask being deleted drops its trash and reads <time> · deleting…, in red with an X once a try failed, or why it is refused; an unsent task that hasn't failed has a trash of its own", () => {
   const sent = ago(1);
   const card = { kind: 'work', id: 'T-3', key: 'w/T-3', ref: 'T-3', isNew: true, created: sent, ask: { eventId: 'a1', askedAt: sent, canEdit: true, text: 'Fix', files: [], state: 'waiting' } };
   const [entry] = ui.newEntries({ items: [card], merges: [] }, {});
@@ -1717,23 +1717,24 @@ test("a New ask being deleted drops its trash and reads <time> · deleting…, w
   const foot = (html) => /<div class="new-line sub">(.*?)<\/div>/s.exec(html)[1].replace(/<[^>]+>/g, '');
   const at = ui.time(sent);
   assert.match(row(entry), /data-withdraw="a1"/);
-  for (const [state, words] of [['sending', 'deleting…'], ['held', 'waiting for the host'], ['failed', 'not deleted']]) {
-    const html = row({ ...entry, deleting: { sendId: 'd1', state } });
-    assert.doesNotMatch(html, /data-withdraw/, state);
-    assert.equal(foot(html), `${at} · ${words}`, state);
-    assert.equal(/data-resend="d1"/.test(html) && /data-unsend="d1"/.test(html), state === 'failed', state);
+  /** @type {[send: object, words: string, tries: boolean, dismiss: boolean][]} */
+  const states = [[{ state: 'sending' }, 'deleting…', false, false], [{ state: 'retrying' }, 'deleting…', true, true], [{ state: 'refused', why: 'It started' }, 'refused: It started', false, true], [{ state: 'sending', back: true }, 'undoing…', false, false]];
+  for (const [send, words, tries, dismiss] of states) {
+    const html = row({ ...entry, deleting: { sendId: 'd1', ...send } });
+    assert.doesNotMatch(html, /data-withdraw/, words);
+    assert.equal(foot(html), `${at} · ${words}`);
+    assert.deepEqual([/data-try="d1"/.test(html), /data-unsend="d1"/.test(html)], [tries, dismiss], words);
   }
-  // The New task box's send, before the board has it: its trash while it sends or waits for the host (app-threads.js unsentAsks gives it none once it failed, as its X drops it).
+  // The New task box's send, before the board has it: its trash while it sends (app-threads.js unsentAsks gives it none once a try failed, as its X takes it back).
   const unsent = (state, extra) => row({ id: 's1', sent, text: 'Look', files: [], unsent: { sendId: 's1', state }, withdraw: true, ...extra });
   assert.match(unsent('sending'), /data-withdraw="s1"/);
-  assert.match(unsent('held'), /data-withdraw="s1"/);
   assert.doesNotMatch(row({ id: 's1', sent, text: 'Look', files: [], unsent: { sendId: 's1', state: 'sending' } }), /data-withdraw/, 'a hub row has none');
   const deleting = unsent('sending', { deleting: { sendId: 'd2', state: 'sending' } });
   assert.deepEqual([/data-withdraw/.test(deleting), foot(deleting)], [false, `${at} · deleting…`]);
 });
 
 // docs/adr/2026-11-12-2030-a-thread-message-shows-at-once-and-the-browser-keeps-it-until-sent.md
-test("an owner's message reads its time first in the footer, then sending… or waiting… in grey or thinking… with the working dot; a failed send reads not sent, bold red, with Retry then X; no message has Edit or Delete", () => {
+test("an owner's message reads its time first in the footer, then sending… or waiting… in grey or thinking… with the working dot; a failed send reads retrying… in red with an X, one taken back deleting…, and one refused why; no message has Edit or Delete", () => {
   const sent = ago(3);
   const at = ui.esc(ui.time(sent));
   const foot = (html) => /<div class="reply muted small msg-foot">(.*?)<\/div>/s.exec(html)?.[1];
@@ -1747,38 +1748,48 @@ test("an owner's message reads its time first in the footer, then sending… or 
   assert.equal(foot(ui.threadMessages([mine({ state: 'answered' })])), `<span>${at}</span>`);
   // The time moved to the footer, so the owner's name stands alone.
   assert.match(ui.threadMessages([mine()]), /<div class="who">You<\/div>/);
-  const failed = ui.threadMessages([queued({ state: 'failed' })]);
-  assert.ok(foot(failed).startsWith(`<span>${at}</span>${dot}<span class="not-sent">not sent</span><span class="send-again">`));
-  assert.deepEqual([...failed.matchAll(/data-(resend|unsend)="(\w+)" aria-label="([^"]+)"/g)].map((m) => [m[1], m[2], m[3]]), [['resend', 's1', 'Retry'], ['unsend', 's1', 'Dismiss']]);
+  const failed = ui.threadMessages([queued({ state: 'retrying' })]);
+  assert.ok(foot(failed).startsWith(`<span>${at}</span>${dot}<button type="button" class="not-sent" data-try="s1" aria-label="Not sent, retrying. Tap to try now"`));
+  const buttons = (html) => [...html.matchAll(/data-(try|unsend)="(\w+)" aria-label="([^"]+)"/g)].map((m) => [m[1], m[3]]);
+  const said = (extra) => foot(ui.threadMessages([queued(extra)])).replace(/<[^>]+>/g, '');
+  assert.deepEqual([said({ state: 'retrying' }), buttons(failed)], [`${at}·retrying…`, [['try', 'Not sent, retrying. Tap to try now'], ['unsend', 'Dismiss']]]);
+  assert.deepEqual(['sending', 'retrying'].map((state) => said({ state, back: true })), [`${at}·deleting…`, `${at}·deleting…`]);
+  assert.doesNotMatch(ui.threadMessages([queued({ state: 'retrying', back: true })]), /data-unsend/, 'its X is spent');
+  const refused = queued({ state: 'refused', why: 'It <moved> on' });
+  assert.ok(foot(ui.threadMessages([refused])).includes('<span class="not-sent">refused: It &lt;moved&gt; on</span>'));
+  assert.deepEqual(buttons(ui.threadMessages([refused])), [['unsend', 'Dismiss']]);
   assert.match(failed, /<div class="msg love" data-send="s1">/);
-  assert.doesNotMatch(ui.threadMessages([queued()]), /data-resend|data-unsend|data-event/);
+  assert.doesNotMatch(ui.threadMessages([queued()]), /data-try|data-unsend|data-event/);
   // Nothing in a thread edits or deletes a message, waiting or working.
   const pending = ui.threadMessages([mine(), mine({ eventId: 'e2', state: 'working' }), mine({ eventId: 'a1', kind: 'ask', canEdit: true, canDelete: true })]);
   assert.doesNotMatch(pending, /data-edit|data-withdraw|ask-actions/);
 });
 
 // docs/adr/2026-11-14-0530-every-reply-box-tap-shows-its-line-at-once-and-retries-in-place.md
-test("a bare tap's line reads its words and time, then sending…, waiting… or thinking… after a dot, plain once picked up and for a line no session acts on; a failed one reads not sent in red with Retry then X", () => {
+test("a bare tap's line reads its words and time, its icon pulsing while it sends, in red once a try failed, with an X; then waiting… or thinking… after a dot, plain once picked up and for a line no session acts on", () => {
   const sent = ago(3);
   const at = ui.time(sent);
   const words = (html) => html.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
   const queued = (extra) => ({ ts: sent, who: 'love', kind: 'command', request: true, mark: 'Prototype requested', text: 'Prototype requested', sendId: 's1', state: 'sending', ...extra });
   const board = (extra) => ({ ts: sent, who: 'love', via: 'site', kind: 'prototype-request', text: 'Prototype requested', request: true, command: 'prototype', eventId: 'e1', reply: null, state: 'waiting', ...extra });
-  assert.equal(words(ui.threadMessages([queued()])), `Prototype requested · ${at} · sending…`);
+  assert.equal(words(ui.threadMessages([queued()])), `Prototype requested · ${at}`);
   assert.match(ui.threadMessages([queued()]), /<div class="msg status-line request" data-send="s1">/);
-  // The line keeps its own mark while its tap sends, with one pulsing dot before sending… and no spinner.
-  assert.equal(ui.threadMessages([queued()]).match(/it-pulse/g).length, 1);
-  assert.ok(ui.threadMessages([queued()]).includes(`<span class="mark" aria-hidden="true">${ui.MARK_ICONS['Prototype requested']}</span>`));
-  for (const state of ['sending', 'held', 'failed', 'waiting', 'answered']) assert.doesNotMatch(ui.threadMessages([queued({ state })]), /it-spinner/);
+  // The line keeps its own mark while its tap sends, pulsing, with no dot or spinner beside it.
+  assert.doesNotMatch(ui.threadMessages([queued()]), /it-pulse/);
+  const mark = `<span class="mark" aria-hidden="true">${ui.MARK_ICONS['Prototype requested']}</span>`;
+  assert.ok(ui.threadMessages([queued()]).includes(`<span class="saving" role="img" aria-label="Sending">${mark}</span>`));
+  for (const state of ['sending', 'retrying', 'refused', 'waiting', 'answered']) assert.doesNotMatch(ui.threadMessages([queued({ state })]), /it-spinner/);
   assert.equal(words(ui.threadMessages([board()])), `Prototype requested · ${at} · waiting… (3h)`);
   assert.ok(ui.threadMessages([board({ state: 'working', since: ago(1) })]).includes(`· ${ui.esc(at)} · ${ui.counted('thinking', 'thinking…', ago(1))}`));
   assert.equal(words(ui.threadMessages([board({ state: 'answered' })])), `Prototype requested · ${at}`);
   // A Block, Unblock, Done, Reopen or bare Start's line is the board's own, which no session picks up.
   assert.equal(words(ui.threadMessages([{ ts: sent, who: 'love', kind: 'command', command: 'hold', request: true, mark: 'Blocked', text: 'Blocked until 3:00 PM' }])), `Blocked until 3:00 PM · ${at}`);
-  const failed = ui.threadMessages([queued({ state: 'failed' })]);
-  assert.equal(words(failed), `Prototype requested · ${at} · not sent`);
-  assert.match(failed, /<span class="not-sent">not sent<\/span><span class="send-again">/);
-  assert.deepEqual([...failed.matchAll(/data-(resend|unsend)="(\w+)" aria-label="([^"]+)"/g)].map((m) => [m[1], m[2], m[3]]), [['resend', 's1', 'Retry'], ['unsend', 's1', 'Dismiss']]);
+  const failed = ui.threadMessages([queued({ state: 'retrying' })]);
+  assert.equal(words(failed), `Prototype requested · ${at}`);
+  assert.match(failed, /<button type="button" class="saving retrying" data-try="s1" aria-label="Not sent, retrying\. Tap to try now"[^>]*><span class="mark"/);
+  assert.match(failed, /data-unsend="s1" aria-label="Dismiss"/);
+  assert.equal(words(ui.threadMessages([queued({ state: 'retrying', back: true })])), `Prototype requested · ${at} · undoing…`);
+  assert.equal(words(ui.threadMessages([queued({ state: 'refused', why: 'It moved on.' })])), `Prototype requested · ${at} · refused: It moved on.`);
 });
 
 // docs/adr/2026-11-06-1252-stale-is-automatic-stalled-is-the-orchestrators-flag.md
@@ -1816,17 +1827,39 @@ test("a card whose build a busy host holds reads it as its live status line, in 
 });
 
 // docs/adr/2026-11-23-1600-a-thread-message-that-failed-to-send-flags-its-card-in-red.md
-test('a card with a message that failed to send reads red not sent in its alert row, beside stalled, and tapped marks it', () => {
+test("a card says where the owner's messages and answers on it are in its alert row, beside stalled: red retrying… or refused first, then sending…, waiting… and a blue thinking…, the last two left out when its status line says them", () => {
   const alert = (it) => /<div class="line6 sub card-alert">(.*?)<\/div>/.exec(workLines({ ...workCard, laneSince: '2020-01-01T10:00:00.000Z', ...it }))?.[1];
-  assert.equal(alert({ notSent: true }), '<span class="card-not-sent" data-not-sent title="A message of yours didn’t send. Tap to see it.">not sent</span>');
-  assert.equal(alert({ notSent: false }), undefined);
-  assert.match(alert({ notSent: true, stalled: 'x' }), /not sent<\/span><span class="sep"> · <\/span><span class="card-stalled">stalled<\/span>$/);
-  const css = boardCss;
-  assert.match(css, /^\.card-alert \.card-not-sent \{ color: var\(--color-danger\); \}$/m);
-  const items = [{ key: 'w/A1' }, { key: 'w/B1' }, { key: 'w/C1' }];
-  const drawn = ui.tapped(items, [{ kind: 'item-message', key: 'w/A1', failed: true }, { kind: 'item-message', key: 'w/B1' }, { kind: 'card-tag', key: 'w/C1', fields: { key: 'w/C1', tag: 'x', on: true }, failed: true }]);
-  assert.deepEqual(drawn.map((i) => Boolean(i.notSent)), [true, false, true]);
-  assert.equal(ui.tapped(items, []), items);
+  const said = (it) => alert(it)?.replace(/<[^>]+>/g, '');
+  assert.match(alert({ outgoing: { state: 'retrying' } }), /^<span class="card-not-sent" data-not-sent title="A message of yours didn’t send\. Tap to see it\."><span class="[^"]*it-red[^"]*">.*<\/span>retrying…<\/span>$/);
+  assert.equal(alert({}), undefined);
+  assert.deepEqual([{ state: 'refused' }, { state: 'sending' }, { state: 'sending', back: true }, { state: 'waiting', since: ago(1) }, { state: 'working', since: ago(1) }].map((outgoing) => said({ outgoing })),
+    ['refused', 'sending…', 'deleting…', 'waiting… (1h)', 'thinking… (1h)']);
+  assert.match(alert({ outgoing: { state: 'retrying' }, stalled: 'x' }), /retrying…<\/span><span class="sep"> · <\/span><span class="card-stalled">stalled<\/span>$/);
+  assert.match(boardCss, /^\.card-alert \.card-not-sent \{ color: var\(--color-danger\); \}$/m);
+  assert.match(boardCss, /^\.card-alert \.card-thinking \{ color: var\(--color-info\); \}$/m);
+});
+
+test("where a card's messages and answers are is the one that most needs the owner's eye, a tap with no words counting as neither", () => {
+  const items = ['A1', 'B1', 'C1', 'D1', 'E1'].map((id) => ({ key: `w/${id}` }));
+  const words = (key, extra = {}) => ({ sendId: key, key, text: 'Hi', files: [], ...extra });
+  const line = (state, extra = {}) => ({ who: 'love', state, ts: clock(1), ...extra });
+  const where = (sent) => plain(ui.outgoing(items, { outbox: [], sets: [], threads: new Map(), ...sent }).map((i) => i.outgoing?.state ?? null));
+  assert.deepEqual(where({
+    outbox: [words('w/A1'), words('w/A1', { tries: 1 }), words('w/A1', { refused: 'No' }), words('w/B1'), { sendId: 't', key: 'w/C1', kind: 'card-tag', files: [], fields: {}, tries: 2 }, words('w/D1', { heldUntil: 1 })],
+    sets: [{ sendId: 'q', key: 'w/D1', answers: [{ id: 'q1' }] }],
+    threads: new Map([['w/B1', [line('waiting')]], ['w/C1', [line('waiting', { request: true })]], ['w/E1', [line('working', { since: clock(2) }), line('answered')]]]),
+  }), ['refused', 'sending', null, 'sending', 'working']);
+  assert.equal(ui.outgoing(items, { outbox: [], sets: [], threads: new Map() }), items);
+});
+
+// [A failed send retries by itself, and an X takes it back](../docs/adr/2026-12-26-1045-a-failed-send-retries-by-itself-and-an-x-takes-it-back.md)
+test('a retry waits 1, 2, 3, 4 and then 5 s on screen, doubling to 60 s off it, and only a 4xx with a reason that is about the send ends it', () => {
+  assert.deepEqual([1, 2, 3, 4, 5, 6, 50].map((n) => ui.retryGap(n, true)), [1000, 2000, 3000, 4000, 5000, 5000, 5000]);
+  assert.deepEqual([1, 2, 3, 6, 7, 50].map((n) => ui.retryGap(n, false)), [1000, 2000, 4000, 32000, 60000, 60000]);
+  const why = (status, reason = 'Because') => ui.refusedWhy({ status, reason });
+  assert.deepEqual([400, 404, 409].map((status) => why(status)), ['Because', 'Because', 'Because']);
+  assert.deepEqual([401, 403, 408, 421, 429, 500, 503].map((status) => why(status)), Array(7).fill(null), 'signed out, slow or out of reach');
+  assert.deepEqual([why(400, ''), ui.refusedWhy(null), ui.refusedWhy(new TypeError('Failed to fetch'))], [null, null, null]);
 });
 
 test('a card the orchestrator stalled reads red stalled rightmost on the row under its footer, after its Action needed, in place of stale', () => {
@@ -2947,7 +2980,7 @@ const wrote = (n, text, extra) => ({ ts: clock(n), who: 'claude', text, ...extra
 const drawn = (msgs) => ui.withReplies(msgs).map((m) => m.text ?? m.reply.md);
 
 test('a message the orchestrator has not seen draws last, under every later line, the waiting ones in the order sent', () => {
-  for (const state of ['sending', 'held', 'failed', 'waiting']) {
+  for (const state of ['sending', 'retrying', 'refused', 'waiting']) {
     assert.deepEqual(drawn([said(1, 'Mine', { state }), wrote(2, 'A line'), wrote(3, 'Builder reading', { kind: 'status' })]), ['A line', 'Builder reading', 'Mine'], state);
   }
   const msgs = [said(1, 'First', { state: 'waiting' }), said(2, 'Second', { state: 'replied', reply: { md: 'To second', at: clock(4) } }), said(3, 'Third', { state: 'waiting' }), wrote(5, 'Later')];
@@ -3521,13 +3554,14 @@ test("the Related to search matches this board's work cards by key or title, ope
   assert.equal(ui.linkHits(it, items, 'nothing like it').note, 'No card matches.');
 });
 
-test("a link's pick or × in the outbox draws on both cards at once, until the board answers; a failed one leaves the cards as the board has them", () => {
+test("a link's pick or × in the outbox draws on both cards at once, until the board answers; a refused one leaves the cards as the board has them", () => {
   const items = [{ key: 'w/A1', ref: 'A1', lane: 'todo', related: [{ key: 'w/C1', ref: 'C1', lane: 'done' }] }, { key: 'w/B1', ref: 'B1', lane: 'review' }, { key: 'w/C1', ref: 'C1', lane: 'done', related: [{ key: 'w/A1', ref: 'A1', lane: 'todo' }] }];
   const tap = (key, other, on, extra = {}) => ({ kind: 'card-relate', key, fields: { other, on }, ...extra });
   const keys = (drawn) => plain(drawn.map((i) => (i.related || []).map((l) => l.key)));
   assert.deepEqual(keys(ui.tapped(items, [tap('w/A1', 'w/B1', true), tap('w/A1', 'w/C1', false)])), [['w/B1'], ['w/A1'], []]);
   assert.deepEqual(plain(ui.tapped(items, [tap('w/A1', 'w/B1', true)])[0].related.at(-1)), { key: 'w/B1', ref: 'B1', lane: 'review' });
-  assert.deepEqual(keys(ui.tapped(items, [tap('w/A1', 'w/B1', true, { failed: true })])), [['w/C1'], [], ['w/A1']]);
+  assert.deepEqual(keys(ui.tapped(items, [tap('w/A1', 'w/B1', true, { tries: 3 })])), [['w/C1', 'w/B1'], ['w/A1'], ['w/A1']], 'a retrying one stays drawn');
+  for (const left of [{ refused: 'No' }, { back: true }]) assert.deepEqual(keys(ui.tapped(items, [tap('w/A1', 'w/B1', true, left)])), [['w/C1'], [], ['w/A1']]);
   assert.equal(ui.tapped(items, [tap('w/A1', 'w/B1', true)])[0].sending, undefined, 'a link tap disables no button');
 });
 
@@ -3601,7 +3635,7 @@ test("the Blocked by search groups tasks, then a typed pull request or other boa
   assert.deepEqual([...new Set(asked)], ['o/r#7', 'ios:hub/T-5', 'nowhere:w/A1', '#12']);
 });
 
-test("a blocker's or a condition's pick or × in the outbox draws on its card at once, until the board answers; a failed one leaves the card as the board has it", () => {
+test("a blocker's or a condition's pick or × in the outbox draws on its card at once, until the board answers; a refused one leaves the card as the board has it", () => {
   const items = [{ key: 'w/A1', ref: 'A1', lane: 'todo', blockers: [{ key: 'w/C1', ref: 'C1', lane: 'done' }], condition: null }, { key: 'w/B1', ref: 'B1', lane: 'review' }];
   const tap = (fields, extra = {}) => ({ kind: 'card-block', key: 'w/A1', fields, ...extra });
   const drawn = (outbox) => plain(ui.tapped(items, outbox)[0]);
@@ -3612,7 +3646,7 @@ test("a blocker's or a condition's pick or × in the outbox draws on its card at
   assert.equal(drawn([tap({ until: ' The API ships ', on: true })]).condition, 'The API ships');
   const cleared = (until, extra) => ui.tapped([{ ...items[0], condition: 'x' }], [tap({ until, on: false }, extra)])[0].condition;
   assert.deepEqual([cleared(''), cleared('x'), cleared('y'), cleared('x', { heldUntil: 1 })], [null, null, 'x', 'x'], 'a clear naming another condition leaves it, and so does one the owner can still take back');
-  assert.deepEqual(drawn([tap({ dep: 'w/B1', on: true }, { failed: true })]).blockers, [{ key: 'w/C1', ref: 'C1', lane: 'done' }]);
+  assert.deepEqual(drawn([tap({ dep: 'w/B1', on: true }, { refused: 'No' })]).blockers, [{ key: 'w/C1', ref: 'C1', lane: 'done' }]);
   assert.equal(drawn([tap({ dep: 'w/B1', on: true })]).sending, undefined, 'a blocker tap disables no button');
 });
 
@@ -3640,7 +3674,7 @@ test("a blocker's pick or × draws on both tasks at once: the blocked one's Bloc
   const blocks = (outbox) => plain(ui.tapped(items, outbox).map((i) => i.blocks.map((l) => l.key)));
   assert.deepEqual(blocks([tap('w/A1', true), tap('w/C1', false)]), [['w/B1'], [], []]);
   assert.deepEqual(plain(ui.tapped(items, [tap('w/A1', true)])[0].blocks), [{ key: 'w/B1', ref: 'B1', lane: 'review' }]);
-  assert.deepEqual(blocks([tap('w/A1', true, { failed: true })]), [[], [], ['w/B1']]);
+  assert.deepEqual(blocks([tap('w/A1', true, { refused: 'No' })]), [[], [], ['w/B1']]);
 });
 
 test("the Tags search offers the board's tags holding the words typed, most used first with their counts as numbers, leaving out the card's own, then New tag for a name no tag has", () => {
@@ -3692,20 +3726,20 @@ test("a card's chip for an archived tag is greyed", () => {
   assert.match(chips, /<span class="tag-chip archived"[^>]* title="perf">/);
 });
 
-test("a tag pick in the outbox draws on its card at once, put on or taken off, until the board answers; a failed one leaves the card as the board has it", () => {
+test("a tag pick in the outbox draws on its card at once, put on or taken off, until the board answers; a refused one leaves the card as the board has it", () => {
   const items = [{ key: 'w/A1', tags: ['phone'] }, { key: 'w/B1' }];
   const tap = (key, tag, on, extra = {}) => ({ kind: 'card-tag', key, fields: { tag, on }, ...extra });
-  const drawn = ui.tapped(items, [tap('w/A1', 'perf', true), tap('w/A1', 'PHONE', false), tap('w/B1', 'docs', true), tap('w/B1', 'x', true, { failed: true })]);
+  const drawn = ui.tapped(items, [tap('w/A1', 'perf', true), tap('w/A1', 'PHONE', false), tap('w/B1', 'docs', true), tap('w/B1', 'x', true, { refused: 'No' })]);
   assert.deepEqual(plain(drawn.map((i) => i.tags)), [['perf'], ['docs']]);
   assert.equal(drawn[0].sending, undefined, 'a tag pick disables no button');
 });
 
 // [A card adds extra reviewers from the hub's list](../docs/adr/2026-12-18-1245-a-card-adds-extra-reviewers-from-the-hubs-list.md)
-test("an extra reviewer's pick or × in the outbox draws on its card at once, disabling nothing; a failed one leaves the card as the board has it", () => {
+test("an extra reviewer's pick or × in the outbox draws on its card at once, disabling nothing; a refused one leaves the card as the board has it", () => {
   const zoe = { id: 'rzoe', name: 'Zoe' };
   const items = [{ key: 'w/A1', reviewers: ['Ann', 'Zoe'], extraReviewers: [zoe] }, { key: 'w/B1', reviewers: [], extraReviewers: [] }, { key: 'w/C1', reviewers: [], extraReviewers: [] }];
   const tap = (key, on, extra = {}) => ({ kind: 'card-reviewer', key, fields: { reviewer: 'rzoe', name: 'Zoe', on }, ...extra });
-  const drawn = ui.tapped(items, [tap('w/A1', false), tap('w/B1', true), tap('w/C1', true, { failed: true })]);
+  const drawn = ui.tapped(items, [tap('w/A1', false), tap('w/B1', true), tap('w/C1', true, { refused: 'No' })]);
   assert.deepEqual(plain(drawn.map((i) => [i.reviewers, i.extraReviewers])), [[['Ann'], []], [[], [zoe]], [[], []]]);
   assert.equal(drawn[0].sending, undefined);
 });
@@ -3731,11 +3765,11 @@ test("a bell in the outbox draws its card's bell lit at once when put on and kee
   const lit = (list) => list.map((i) => [i.bell, i.remindWhen, i.sending && [...i.sending]]);
   const drawn = ui.tapped(items, [{ key: 'w/B5', kind: 'card-bell', fields: { on: true } }, { key: 'w/B6', kind: 'card-bell', fields: { on: false } }]);
   assert.deepEqual(lit(drawn), [[true, null, ['bell']], [false, 'done', ['bell']]]);
-  assert.deepEqual(lit(ui.tapped(items, [{ key: 'w/B5', kind: 'card-bell', fields: { on: true }, failed: true }])), [[false, null, undefined], [false, 'done', undefined]], 'a failed bell draws the board as it is');
+  assert.deepEqual(lit(ui.tapped(items, [{ key: 'w/B5', kind: 'card-bell', fields: { on: true }, refused: 'No' }])), [[false, null, undefined], [false, 'done', undefined]], 'a refused bell draws the board as it is');
 });
 
 // docs/adr/2026-12-24-1157-every-header-icon-pulses-while-its-tap-sends.md
-test("each header icon whose tap is in the outbox is drawn disabled, Bump's arrow and the bell drawn until the board answers; a failed send or no send draws it as the board has it", () => {
+test("each header icon whose tap is in the outbox is drawn disabled, Bump's arrow and the bell drawn until the board answers, its retries included; a refused send or no send draws it as the board has it", () => {
   const start = { kind: 'implement', url: '#selectedCard=w%2FB5', label: 'Start' };
   const done = { kind: 'close', url: '#selectedCard=w%2FB5', label: 'Done' };
   const bumpable = { bumpable: true };
@@ -3757,7 +3791,8 @@ test("each header icon whose tap is in the outbox is drawn disabled, Bump's arro
     };
     assert.match(button(tap), / disabled[ >]/, `${name}: sending`);
     const asTheBoardHasIt = name === 'Bump' || name === 'Notify me' ? null : button();
-    assert.equal(button({ ...tap, failed: true }), asTheBoardHasIt, `${name}: failed`);
+    assert.match(button({ ...tap, tries: 2 }), / disabled[ >]/, `${name}: retrying`);
+    assert.equal(button({ ...tap, refused: 'No' }), asTheBoardHasIt, `${name}: refused`);
     assert.doesNotMatch(button() ?? '', / disabled/, `${name}: no tap`);
   }
   const [off] = ui.tapped([{ ...workCard, remindWhen: 'done' }], [{ key: 'w/B5', kind: 'card-bell', fields: { on: false } }]);
@@ -4389,10 +4424,15 @@ test("a question on a card's visual shows a See the visual link row under its co
   assert.doesNotMatch(ui.questionCard(withContext), /See the visual/);
 });
 
-test("a message footer's Retry and X overlap its line like a status line's, so a failed send doesn't grow the row", () => {
-  const css = boardCss;
-  // 28px tap targets in a ~16px footer: the vertical margins cancel the difference.
-  assert.match(css, /^\.msg-foot \.send-again \{ margin: -6px 0 -6px auto;/m);
+test("a message footer's X overlaps its line like a status line's, so a failed send doesn't grow the row", () => {
+  // A 28px X in a ~16px footer: the vertical margins cancel the difference.
+  assert.match(boardCss, /^\.msg-foot button\.send-x, \.sent-line button\.send-x \{ margin: -6px 0 -6px auto;/m);
+});
+
+test('a send on its way pulses no lower than half strength, and with reduced motion a saving one is still at half strength and a retrying one at full', () => {
+  assert.match(boardCss, /@keyframes send-pulse \{ 50% \{ opacity: \.5; \} \}/);
+  assert.match(boardCss, /^\.saving > \.mark, \.not-sent \.it-pulse \{ animation: send-pulse 1\.4s ease-in-out infinite; \}$/m);
+  assert.match(boardCss, /@media \(prefers-reduced-motion: reduce\) \{\n  \.saving > \.mark, \.not-sent \.it-pulse \{ animation: none; \}\n  \.saving:not\(\.retrying\) > \.mark \{ opacity: \.5; \}\n\}/);
 });
 
 // docs/adr/2026-11-28-2157-each-pr-comment-waits-until-answered-or-skipped.md

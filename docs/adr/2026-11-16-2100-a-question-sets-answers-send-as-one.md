@@ -1,5 +1,7 @@
 # A question set's answers send as one
 
+Amended by [a failed send retries by itself, and an X takes it back](2026-12-26-1045-a-failed-send-retries-by-itself-and-an-x-takes-it-back.md): a set has no Retry, and its X reopens its questions once the board says the set is gone.
+
 Supersedes, for the questions sheet's Send, the per-question sending of [Each answered question shows at once as sending](2026-11-16-0500-each-answered-question-shows-at-once-as-sending.md): its outbox, footers, Retry and X stay, but a Send is now one outbox entry and one request again, as [Send records every ready answer in one request, all or none](2026-11-03-1519-send-records-every-ready-answer-in-one-request.md) had it.
 
 The owner on T-537: "Questions should send all together, why are they sending one by one?" Each answer went out as its own `owner-answers` about half a second apart, so a six-question Send landed as six events, each waking the orchestrator and each its own "sending…" bubble in the thread. Then: "now that the questions are in a modal, the modal should dismiss on send being clicked, regardless of whether there are unanswered questions, the user can return for them later. Clicking send should close the modal and place the message in the thread as sending…", and "X should just dismiss it. Modal if reopened e.g. from questions should have the values that were input before the send still anyway."

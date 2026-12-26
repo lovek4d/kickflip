@@ -8,6 +8,7 @@ import { allowed } from './autonomous.mjs';
 import { loadToChange, shownCard } from './cards.mjs';
 import { BoardError, fail } from './checks.mjs';
 import { HAD_IMPLEMENT, itemRefs } from './domain.mjs';
+import { recordedSend } from './sends.mjs';
 import { tapPlanSaying } from './tap-say.mjs';
 
 // The kind the hub posts to a board server's /_claude/events for a command it heard, {key, comment, at}: the task, and
@@ -42,14 +43,14 @@ function refusalOf(card, command) {
 }
 
 // Runs the command the hub heard, asked {key, comment, at}, as the owner's tap on its button, once per comment. board is
-// the server's: holdSend (send-hold.mjs), recordedSend, sharedBoard and applyTap. → {} once it is done, or was already,
+// the server's: holdSend (send-hold.mjs), sharedBoard and applyTap. → {} once it is done, or was already,
 // or {refused: why}, which the hub answers on the issue
-/** @param {string} site @param {{key?: string, comment?: string, at?: string}} asked @param {{holdSend: Function, recordedSend: Function, sharedBoard: Function, applyTap: Function}} board */
-export async function runLinearCommand(site, asked, { holdSend, recordedSend, sharedBoard, applyTap }) {
+/** @param {string} site @param {{key?: string, comment?: string, at?: string}} asked @param {{holdSend: Function, sharedBoard: Function, applyTap: Function}} board */
+export async function runLinearCommand(site, asked, { holdSend, sharedBoard, applyTap }) {
   const { command, kind, body } = await commandTap(site, asked);
   const release = await holdSend(body.sendId);
   try {
-    if (await recordedSend(body.sendId, body.key)) return {};
+    if (await recordedSend(site, body.sendId, body.key)) return {};
     const { items } = await sharedBoard();
     const card = items.find((i) => i.key === body.key);
     const refused = refusalOf(card, command);

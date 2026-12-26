@@ -1,5 +1,7 @@
 # Owner taps wait for the host in the outbox
 
+Superseded in part by [a failed send retries by itself, and an X takes it back](2026-12-26-1045-a-failed-send-retries-by-itself-and-an-x-takes-it-back.md): nothing reads "waiting for the host" or "not sent", and there is no Retry. A send tries at once whatever the link, reads retrying… until the board has it, and goes again by itself.
+
 Amended by [the hub page's New lists only the router's requests](2026-12-24-1220-the-hub-pages-new-lists-only-the-routers-requests.md): the hub page has no New task box, so no outbox, and `/_hub/route` takes no `sendId`.
 
 This supersedes the **Buttons that send wait** bullet of [a board out of reach keeps its copy or shows a landing](2026-11-06-0135-a-board-out-of-reach-keeps-its-copy-or-shows-a-landing.md), the waiting button of [a tap waits for the server to record it](2026-11-03-1850-a-tap-waits-for-the-server-to-record-it.md) for the taps listed below, and "There is no outbox" in [the hub's New task box files through the router](2026-11-16-0600-the-hubs-new-task-box-files-through-the-router.md). The rest of each stands.

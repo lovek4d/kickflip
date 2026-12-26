@@ -13,22 +13,20 @@
 // it with one (ui-sheet.js openSheet).
 // docs/adr/2026-11-16-2100-a-question-sets-answers-send-as-one.md: Send puts the answered questions in the answer
 // outbox as one set, sends it as one owner-answers and closes the sheet at once; the unanswered questions stay open
-// with their picks and notes. The set reads as one message in the card's thread, "sending…" at once, or "not sent" with
-// Retry and X, X dropping the set, its questions open again with their picks and notes. Opened again meanwhile, the
-// sheet draws each question of the set read-only, "<time> · sending…" or not sent in its footer, then Sent. The sheet
+// with their picks and notes. The set reads as one message in the card's thread, "sending…" at once, then "retrying…" with
+// an X, which takes the set back, its questions open again with their picks and notes. Opened again meanwhile, the
+// sheet draws each question of the set read-only, "<time> · sending…" or retrying… in its footer, then Sent. The sheet
 // keeps the questions it opened with, sent ones included, and closes once the board has every question of its topic
 // answered, leaving the page where it was.
 // BoardQuestionsSheet(dialog, deps) makes one: the board's (the part below), opened by a thread's "N questions added"
 // line, a card's Questions and a question link (shell.js, app-pane.js).
 // deps: board() the board shown; threads(key) a card's thread held, or none; send(kind, data, signal) the board's send, which
-// has landed the board it answers by the time it resolves; online() whether the board is in reach, and unreachable()
-// to call when a send got no answer at all
-// (docs/adr/2026-11-16-1600-owner-taps-wait-for-the-host-in-the-outbox.md); toast(text); siteRoot, where its attachments upload; store,
-// the board's own keys, which hold the answer outbox; changed(entry, sent) after an answer outbox entry changes, sent
-// once the board has it; fetchResolved(topic) the topic's resolved questions, as GET api/questions answers; on, atUnmount and alive, the view's own.
-// The answer outbox entries in flight, by sendId, so none is sent twice at once.
-const answersInFlight = new Set();
-globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, online, unreachable, toast, on, atUnmount, alive, store, changed = () => {}, siteRoot, fetchResolved }) => {
+// has landed the board it answers by the time it resolves; unreachable() to call when a send got no answer at all
+// (docs/adr/2026-11-16-1600-owner-taps-wait-for-the-host-in-the-outbox.md); clock, heldUrl(m), takeBack(m, tap, signal)
+// and shown(m), the board's own for its outboxes (app-outbox.js); toast(text); siteRoot, where its attachments upload; store,
+// the board's own keys, which hold the answer outbox; changed(entry, {sent, gone, why}) after an answer outbox entry changes, sent
+// once the board has it, gone once its X took it out, with why when it stays; fetchResolved(topic) the topic's resolved questions, as GET api/questions answers; on, atUnmount and alive, the view's own.
+globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, unreachable, clock, heldUrl, takeBack, shown, toast, on, atUnmount, alive, store, changed = () => {}, siteRoot, fetchResolved }) => {
   const { esc, time, ago, questionCard, getDraft, setDraft, noteOf, choiceOf, choiceLabel, isSent, linkContext, linkText, refText, ANSWER_OUTBOX, idsOf, answerBox, REQUEST_BUTTON } = BoardUI;
   const body = sheet.querySelector('.reader-body');
   let topic = null;
@@ -75,10 +73,10 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, onli
   // When the owner last sent an answer or request on a question, else when Claude resolved it.
   const submittedAt = (q) => BoardUI.lastSent(q)?.ts || q.resolved_at || '';
 
-  // The answer outbox, in send order: each answer set {sendId, topic, key?, ts, answers, text, uploads?, failed?},
-  // answers the owner-answers answers it sends, each carrying the set's sendId, and text its one line in the card's
+  // The answer outbox, in send order: each answer set {sendId, topic, key?, ts, answers, text, uploads?}, with
+  // what its tries leave on it (app-sends.js), answers the owner-answers answers it sends, each carrying the set's sendId, and text its one line in the card's
   // thread, in the board's words (domain.mjs threadOf, foldSubmits). A question's prototype, grill or visual request
-  // goes through it too, as {sendId, id, topic, key?, ts, text, request: {kind, said, data}, failed?}: it sends its kind
+  // goes through it too, as {sendId, id, topic, key?, ts, text, request: {kind, said, data}}: it sends its kind
   // with data, its footer reads said, and text is its line in the card's thread, in the board's words.
   const queued = () => store.get(ANSWER_OUTBOX, []);
   const setQueued = (list) => { store.set(ANSWER_OUTBOX, list); BoardUI.outboxChanged(); };
@@ -92,13 +90,12 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, onli
   const pending = () => BoardUI.pendingAnswers(openOf().filter((q) => q.options && !entryOf(q.id)), attachedOf);
   const numberOf = (q) => (board().ownerTopics.find((t) => t.id === q.topic)?.questions.indexOf(q.id) ?? -1) + 1;
   const status = (text) => { sheet.querySelector('#qstatus').textContent = text; };
-  const refusal = (e) => (e.reason ? `Nothing was sent: ${e.reason}` : 'Could not send. Is the host awake?');
   // A question's entry in the outbox as its card draws it: a set's with that question's answer and files.
   const sendingOf = (q) => {
     const m = q.state === 'open' ? entryOf(q.id) : null;
     if (!m) return null;
     const { uploads, answers, ...rest } = m;
-    return { ...rest, held: !online(), ...(answers ? { answer: answers.find((a) => a.id === q.id) } : {}),
+    return { ...rest, ...BoardUI.stateOf(m), ...(answers ? { answer: answers.find((a) => a.id === q.id) } : {}),
       ...(uploads?.[q.id] ? { uploads: { box: boxOf(m, q.id), list: BoardAttach.list(boxOf(m, q.id), siteRoot) } } : {}) };
   };
   const card = (q, links) => questionCard(q, { n: numberOf(q), draft: getDraft(q.id), links, sending: sendingOf(q) });
@@ -323,99 +320,51 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, onli
     BoardUI.closeSheet(sheet, later, () => { topic = null; fetched = null; });
   }
 
-  // Sends the answer outbox in order, one entry at a time, while the board is in reach. Each leaves it once the board has
-  // it, its drafts and files cleared; one that got no answer at all marks the board out of reach and waits for it to come
-  // back (linkChanged); one the board answers with an error, or that has no answer in 15 s and the board holds nothing
-  // under its sendId (ui.js sendWithin), stays as not sent, holding none behind it, until its thread shows it (held);
-  // one the board refuses leaves it, its question open again with its pick and note, and a toast says why.
-  let flushing = false;
-  const next = () => queued().find((m) => !m.failed && !answersInFlight.has(m.sendId));
-  async function flush() {
-    if (flushing) return;
-    flushing = true;
-    try {
-      for (let m = next(); m && online() && alive(); m = next()) {
-        answersInFlight.add(m.sendId);
-        let failure = null;
-        try {
-          // A set with files waits for every one to be up and sends each answer with its own; an upload that failed sends
-          // nothing.
-          if (m.uploads) {
-            const boxed = boxesOf(m);
-            for (const id of boxed) if (!(await BoardAttach.settled(boxOf(m, id), siteRoot))) throw new Error('Upload failed');
-            const { uploads, ...rest } = m;
-            m = { ...rest, answers: m.answers.map((a) => (boxed.includes(a.id) ? { ...a, files: BoardAttach.files(boxOf(m, a.id), siteRoot) } : a)) };
-            setQueued(queued().map((o) => (o.sendId === m.sendId ? m : o)));
-            for (const id of boxed) BoardAttach.clear(boxOf(m, id), siteRoot);
-          }
-          await BoardUI.sendWithin((signal) => (m.request ? send(m.request.kind, m.request.data, signal) : send('owner-answers', { answers: m.answers }, signal)),
-            BoardUI.heldAt(`${siteRoot}/api/sent?id=${encodeURIComponent(m.sendId)}${m.key ? `&key=${encodeURIComponent(m.key)}` : ''}`));
-        } catch (e) { failure = e; } finally { answersInFlight.delete(m.sendId); }
-        if (!alive()) return;
-        if (failure?.unreachable) {
-          unreachable();
-          changed(m, false);
-          settle(m);
-          break;
+  // [A failed send retries by itself, and an X takes it back](../../docs/adr/2026-12-26-1045-a-failed-send-retries-by-itself-and-an-x-takes-it-back.md)
+  // The answer outbox sends in order (app-sends.js outboxSends). An entry leaves it once the board has it, its
+  // questions' drafts cleared. A sent request takes its question out of the open ones
+  // (docs/adr/2026-12-05-1657-a-request-from-a-question-settles-it-on-the-tap.md). One taken back leaves its questions
+  // open again with their picks, notes and files, and one refused says why in place.
+  const sends = BoardUI.outboxSends({
+    clock, alive, unreachable, heldUrl, entries: queued, save: setQueued, laneOf: () => 'answers', next: (lane, fresh) => queued().filter(fresh).slice(0, 1),
+    ready: (m) => (m.uploads ? filesUp(m) : null),
+    post: (m, signal) => (m.request ? send(m.request.kind, m.request.data, signal) : send('owner-answers', { answers: m.answers }, signal)),
+    takeBack: (m, signal) => takeBack(m, m.request && { kind: m.request.kind, ...m.request.data }, signal),
+    sent(m) {
+      if (m.request) kept.delete(m.id);
+      for (const id of idsOf(m)) setDraft(id, {});
+      changed(m, { sent: true });
+    },
+    gone(m, why) {
+      if (why) for (const id of idsOf(m)) setDraft(id, {});
+      else {
+        for (const a of m.answers || []) {
+          if (m.uploads?.[a.id]) BoardAttach.move(boxOf(m, a.id), 'q:' + a.id, siteRoot);
+          else if (a.files?.length) BoardAttach.restore('q:' + a.id, a.files, siteRoot);
         }
-        if (!failure) sentOff(m);
-        else if (failure.status === 400) {
-          setQueued(queued().filter((o) => o.sendId !== m.sendId));
-          toast(refusal(failure));
-        } else setQueued(queued().map((o) => (o.sendId === m.sendId ? { ...o, failed: true } : o)));
-        changed(m, !failure);
-        settle(m);
       }
-    } finally { flushing = false; }
+      changed(m, { gone: true, why });
+    },
+    refused(m, why) { if (!shown(m)) toast(`Not sent: ${why}`); },
+    changed(m) { changed(m, {}); settle(m); },
+  });
+  // m with each answer's files, once every one is up and its boxes are empty.
+  async function filesUp(m) {
+    const boxed = boxesOf(m);
+    await BoardUI.filesUp(boxed.map((id) => boxOf(m, id)), siteRoot, m.tries);
+    const answers = m.answers.map((a) => (boxed.includes(a.id) ? { ...a, files: BoardAttach.files(boxOf(m, a.id), siteRoot) } : a));
+    setQueued(queued().map((o) => { if (o.sendId !== m.sendId) return o; const { uploads, ...rest } = o; return { ...rest, answers }; }));
+    for (const id of boxed) BoardAttach.clear(boxOf(m, id), siteRoot);
+    const { uploads, ...rest } = m;
+    return { ...rest, answers };
   }
-  // A sent entry leaves the outbox, its questions' drafts cleared. A sent request takes its question out of the open
-  // ones (docs/adr/2026-12-05-1657-a-request-from-a-question-settles-it-on-the-tap.md).
-  function sentOff(m) {
-    setQueued(queued().filter((o) => o.sendId !== m.sendId));
-    if (m.request) kept.delete(m.id);
-    for (const id of idsOf(m)) setDraft(id, {});
-  }
-  // docs/adr/2026-11-30-2305-a-send-is-not-sent-only-once-the-board-holds-nothing-under-its-send-id.md: a failed entry
-  // whose sendId a card's thread turns out to hold (have, app-threads.js heldSends) is sent after all.
-  function held(have) {
-    for (const m of queued().filter((o) => o.failed && have.has(o.sendId))) {
-      sentOff(m);
-      changed(m, true);
-      settle(m);
-    }
-  }
-  // Whatever a reload left in the answer outbox goes out again, a failed one included, once the board first lands.
+  const flush = () => sends.flush('answers');
+  // Whatever a reload left in the answer outbox goes out again, once the board first lands.
   function resend() {
-    if (queued().some((m) => m.failed)) setQueued(queued().map(({ failed, ...m }) => m));
     // A file a reload left in an answer's box goes back in it (attach.js restore): one still uploading was lost.
     for (const m of queued()) for (const id of boxesOf(m)) if (!BoardAttach.list(boxOf(m, id), siteRoot).length) BoardAttach.restore(boxOf(m, id), m.uploads[id], siteRoot);
-    for (const m of queued()) changed(m, false);
-    flush();
-  }
-  // Retry sends a failed entry again in place; X drops it, its questions open again with their picks, notes and files.
-  function retry(sendId) {
-    const m = queued().find((o) => o.sendId === sendId);
-    if (!m) return;
-    setQueued(queued().map((o) => (o.sendId === sendId ? { ...o, failed: false } : o)));
-    for (const id of boxesOf(m)) BoardAttach.retryFailed(boxOf(m, id), siteRoot);
-    changed(m, false);
-    settle(m);
-    flush();
-  }
-  function drop(sendId) {
-    const m = queued().find((o) => o.sendId === sendId);
-    if (!m) return;
-    setQueued(queued().filter((o) => o.sendId !== sendId));
-    for (const id of boxesOf(m)) BoardAttach.move(boxOf(m, id), 'q:' + id, siteRoot);
-    changed(m, false);
-    settle(m);
-  }
-  const holds = (sendId) => queued().some((m) => m.sendId === sendId);
-  // The board going out of reach or coming back redraws the open answers, sending… or waiting for the host, and once it
-  // is back sends them.
-  function linkChanged() {
-    for (const m of queued()) settle(m);
-    flush();
+    for (const m of queued()) changed(m, {});
+    sends.resume();
   }
 
   const newSendId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
@@ -434,7 +383,7 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, onli
     for (const q of filed) BoardAttach.move('q:' + q.id, boxOf(entry, q.id), siteRoot);
     if (filed.length) entry.uploads = Object.fromEntries(filed.map((q) => [q.id, BoardAttach.saved(boxOf(entry, q.id), siteRoot)]));
     setQueued([...queued(), entry]);
-    changed(entry, false);
+    changed(entry, {});
     close();
     flush();
   });
@@ -457,7 +406,7 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, onli
       request: { kind: event, said: `${words}.`, data: { ...(key ? { key } : {}), question: q.id, note, choice, sendId } } };
     status('');
     setQueued([...queued(), entry]);
-    changed(entry, false);
+    changed(entry, {});
     drawOne(q.id);
     flush();
   }
@@ -485,14 +434,15 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, onli
   }));
   on(sheet, 'attach-change', () => { updateBar(); keepTyping(); });
   // An answer's box changing, an upload's progress, its end or an X on a failed file, draws its card again and keeps the
-  // box for a reload.
+  // box for a reload. A set refused for a file that can never go up sends again once that file is off it.
   atUnmount(BoardAttach.onChange((box) => {
     const m = queued().find((o) => boxesOf(o).some((id) => boxOf(o, id) === box));
     if (!m) return;
     const id = boxesOf(m).find((x) => boxOf(m, x) === box);
     const saved = BoardAttach.saved(box, siteRoot);
     if (JSON.stringify(saved) !== JSON.stringify(m.uploads[id])) setQueued(queued().map((o) => (o.sendId === m.sendId ? { ...o, uploads: { ...o.uploads, [id]: saved } } : o)));
-    changed(m, false);
+    if (m.refused && !boxesOf(m).some((x) => BoardAttach.list(boxOf(m, x), siteRoot).some((f) => f.final))) sends.mend(m.sendId);
+    changed(m, {});
     settle(m);
   }));
   on(sheet, 'click', (ev) => {
@@ -514,8 +464,8 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, onli
     }
     if (ev.target.closest?.('[data-qs="below"]')) { show(body.querySelector('section.q.q-new')); return; }
     if (ev.target.closest?.('[data-qs="next"]')) { nextUnanswered(); return; }
-    const again = ev.target.closest?.('section.q [data-resend], section.q [data-unsend]');
-    if (again) { if (again.hasAttribute('data-resend')) retry(again.dataset.resend); else drop(again.dataset.unsend); return; }
+    const mark = ev.target.closest?.('section.q [data-try], section.q [data-unsend]');
+    if (mark) { if (mark.dataset.try) sends.tryNow(mark.dataset.try); else sends.dismiss(mark.dataset.unsend); return; }
     const request = ev.target.closest?.(`section.q ${REQUEST_BUTTON}`);
     if (!request || request.disabled) return;
     const q = questionsOf(topic).find((x) => x.id === request.closest('section.q').dataset.q);
@@ -534,7 +484,7 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, onli
   // A topic whose questions were all answered while the board was away stays closed.
   const reopen = (s) => { if (board() && questionsOf(s.topic).some((q) => q.state === 'open')) open(s.topic); };
 
-  return { save, reopen, open, shows, redraw, refresh, filled, resend, retry, drop, holds, held, linkChanged, isOpen: () => sheet.open };
+  return { save, reopen, open, shows, redraw, refresh, filled, resend, sends, isOpen: () => sheet.open };
 };
 // docs/adr/2026-12-25-0335-the-questions-sheet-is-one-list-with-a-floating-send.md
 // The sheet's dialog: the reader sheet's head, the questions scrolling in its body, and a pill with the status and Send
@@ -549,11 +499,12 @@ BoardQuestionsSheet.markup = (attrs = '') => `<dialog class="sheet reader-sheet 
 // answer outbox's lines (B.answerChanged).
 BoardView.part((B) => {
   const { $, state } = B;
+  const { clock, heldUrl, takeBack, shown } = B.outbox;
   const qs = BoardQuestionsSheet($('#questionsSheet'), {
     board: () => state.board, threads: (key) => state.threadCache.get(key), send: (kind, data, signal) => B.send(kind, data, null, { signal }),
-    online: () => state.link === 'online', unreachable: () => B.linkDown(), toast: (text) => B.toast(text),
+    clock, heldUrl, takeBack, shown, unreachable: () => B.linkDown(), toast: (text) => B.toast(text),
     fetchResolved: (topic) => globalThis.BoardUI.resolvedQuestions(B.site, topic),
-    on: B.on, atUnmount: B.atUnmount, alive: B.alive, store: B.store, changed: (m, sent) => B.answerChanged(m, sent), siteRoot: B.site.root,
+    on: B.on, atUnmount: B.atUnmount, alive: B.alive, store: B.store, changed: (m, how) => B.answerChanged(m, how), siteRoot: B.site.root,
   });
   // A card's Questions button or a thread's questions line opens it from its first question; a question the board
   // download left out as resolved still names its topic (topicOf). They are buttons, not links, so the router never sees
@@ -563,5 +514,5 @@ BoardView.part((B) => {
     if (button) qs.open(button.dataset.questions);
   });
   B.keepSheet('questions', $('#questionsSheet'), qs.save, qs.reopen);
-  Object.assign(B, { openQuestionsSheet: qs.open, questionsSheetShows: qs.shows, resendAnswers: qs.resend, answersLinkChanged: qs.linkChanged, refreshQuestions: qs.refresh, questionsFilled: qs.filled, retryAnswer: qs.retry, dropAnswer: qs.drop, holdsAnswer: qs.holds, answersHeld: qs.held });
+  Object.assign(B, { openQuestionsSheet: qs.open, questionsSheetShows: qs.shows, resendAnswers: qs.resend, answerSends: qs.sends, refreshQuestions: qs.refresh, questionsFilled: qs.filled });
 });

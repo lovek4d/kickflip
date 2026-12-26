@@ -3,7 +3,7 @@
 // ui-patch.js.
 BoardView.part((B) => {
   const { $, store, state, links } = B;
-  const { esc, setHTML, threadMessages, dropZone, sendButton, refWords, requestRow, requestOf, requestShown, requestBy, REQUEST_BUTTON, typedText, boxSkill, fetchJSON, doneButton, doneTone, untilUnblocks, waitOn, stopAsk, BUTTON } = BoardUI;
+  const { esc, setHTML, threadMessages, dropZone, sendButton, requestRow, requestOf, requestShown, requestBy, REQUEST_BUTTON, typedText, boxSkill, fetchJSON, doneButton, doneTone, untilUnblocks, waitOn, stopAsk, BUTTON } = BoardUI;
 
   const thread = (key) => `<div class="thread" data-thread="${esc(key)}"><div class="muted small">Loading thread…</div></div>`;
 
@@ -92,7 +92,8 @@ BoardView.part((B) => {
   });
 
   // The outbox's entries (app-outbox.js), which this file draws, sends and takes back.
-  const { outbox, setOutbox, sendBox, queuedFor, startsAsk, askSends, nextOf, eventOf, bodyOf, pendingOf, sendLapsed } = B.outbox;
+  const { outbox, setOutbox, sendBox, queuedFor, startsAsk, isOnAsk, waits, nextOf, eventOf, bodyOf, heldUrl, takeBack, clock, sendLapsed } = B.outbox;
+  const { stateOf, outboxSends } = BoardUI;
   // An entry's box as the drawing helpers read it (BoardUI.sentFiles), drawn from the box's files as they are now.
   const uploadsOf = (m) => ({ box: sendBox(m), list: BoardAttach.list(sendBox(m), B.site.root) });
   const typed = (m) => typedText({ skill: m.fields?.skill, text: m.text });
@@ -100,22 +101,22 @@ BoardView.part((B) => {
   // task is sent before it.
   const repaint = (key) => (key ? B.repaintThread(key) : state.board && B.renderNew(state.board));
   // The New strip's rows for the keyless taps of the outbox the board d doesn't hold yet (ui-cards.js newEntry); once
-  // it holds an ask, matched by its sendId, the board's own row takes its place. A New task whose send hasn't failed
-  // has its Delete (withdraw). A Delete has no row: it marks its ask's (deletingIn). One sent with a request reads its
-  // words (status), as the card it becomes reads them.
+  // it holds an ask, matched by its sendId, the board's own row takes its place. A New task on its first try
+  // has its Delete (withdraw), and after it its X. A Delete has no row: it marks its ask's (deletingIn). One sent with a
+  // request reads its words (status), as the card it becomes reads them.
   function unsentAsks(d) {
     const have = new Set(d.items.map((it) => it.ask?.sendId).filter(Boolean));
     return queuedFor(undefined).filter((m) => !have.has(m.sendId) && m.kind !== 'ask-withdrawn' && !startsAsk(m))
-      .map((m) => ({ id: m.sendId, sent: m.ts, text: m.said ?? typed(m), files: m.files, unsent: { sendId: m.sendId, state: pendingOf(m) }, task: m.kind === 'ask',
+      .map((m) => ({ id: m.sendId, sent: m.ts, text: m.said ?? typed(m), files: m.files, unsent: stateOf(m), task: m.kind === 'ask',
         ...(m.kind === 'ask' && m.fields?.request ? { status: requestBy('brief', m.fields.request)?.words } : {}),
-        ...(m.kind === 'ask' && !m.failed ? { withdraw: true, quick: Boolean(m.fields?.quick) } : {}), ...(m.uploads ? { uploads: uploadsOf(m) } : {}) }));
+        ...(m.kind === 'ask' && !m.tries && !m.back && !m.refused ?{ withdraw: true, quick: Boolean(m.fields?.quick) } : {}), ...(m.uploads ? { uploads: uploadsOf(m) } : {}) }));
   }
-  // → a New strip row's Start the board doesn't have yet, {sendId, state}, or null: the ask's own, else on a Ticket
+  // → where a New strip row's Start the board doesn't have yet is (app-sends.js stateOf), or null: the ask's own, else on a Ticket
   // created row the task's, a bare Start from anywhere on the page.
   function startingOf(e) {
     const m = outbox().find((o) => startsAsk(o) && o.fields.key === `ask:${e.id}`)
       || (e.made ? queuedFor(e.key).find((o) => o.intent === 'build' && !o.text && !o.files.length) : null);
-    return m ? { sendId: m.sendId, state: pendingOf(m) } : null;
+    return m ? stateOf(m) : null;
   }
   // docs/adr/2026-11-18-2330-deleting-a-new-ask-reads-deleting-on-its-own-row.md
   // The asks whose Delete the board has, by ask id: each reads deleting… until the board d no longer lists it as new,
@@ -128,16 +129,17 @@ BoardView.part((B) => {
     for (const id of withdrawn) if (!listed.has(id)) withdrawn.delete(id);
     return (id) => {
       const m = withdrawalOf(id);
-      return m ? { sendId: m.sendId, state: pendingOf(m) } : withdrawn.has(id) ? { state: 'sending' } : null;
+      return m ? stateOf(m) : withdrawn.has(id) ? { state: 'sending' } : null;
     };
   }
   // A New task's box changing, an upload's progress, its end or an X on a failed file, repaints its row and keeps the
-  // box for a reload.
+  // box for a reload. One refused for a file that can never go up sends again once that file is off it.
   B.atUnmount(BoardAttach.onChange((id) => {
     const m = outbox().find((o) => o.uploads && sendBox(o) === id);
     if (!m) return;
     const uploads = BoardAttach.saved(id, B.site.root);
     if (JSON.stringify(uploads) !== JSON.stringify(m.uploads)) setOutbox(outbox().map((o) => (o.sendId === m.sendId ? { ...o, uploads } : o)));
+    if (m.refused && !BoardAttach.list(id, B.site.root).some((f) => f.final)) outgoing.mend(m.sendId);
     repaint(m.key);
   }));
   // The line a tap draws until the board's own takes its place, in the board's words (domain.mjs COMMANDS, ACTION_LABELS,
@@ -147,7 +149,7 @@ BoardView.part((B) => {
   // card with a PR its own words stand until a thread load after the answer.
   const requested = (m) => requestBy('event', m.kind)?.words;
   const CARD_TAPS = { 'card-hold': (m) => (m.fields.hold ? 'Blocked' : 'Unblocked'), 'card-done': () => 'Marked done', 'card-reopen': () => 'Reopened', 'card-cancel': () => 'Cancelled Start', 'card-ready': () => 'Marked ready', 'card-merge': (m) => (m.fields?.anyway ? 'Merge anyway requested' : 'Merge requested'),
-    'card-bump': () => 'Bumped to top of lane', 'card-unbump': () => 'Unbumped', 'tag-archive': (m) => `${m.fields.on ? 'Archived' : 'Restored'} the tag ${m.fields.tag}`, 'card-tag': (m) => `${m.fields.on ? 'Tagged' : 'Untagged'} ${m.fields.tag}`,
+    'script-run': () => 'Ran the script', 'script-decline': () => 'Declined the script', 'card-bump': () => 'Bumped to top of lane', 'card-unbump': () => 'Unbumped', 'tag-archive': (m) => `${m.fields.on ? 'Archived' : 'Restored'} the tag ${m.fields.tag}`, 'card-tag': (m) => `${m.fields.on ? 'Tagged' : 'Untagged'} ${m.fields.tag}`,
     'card-reviewer': (m) => `${m.fields.on ? 'Added' : 'Removed'} reviewer ${m.fields.name}`,
     'card-bell': (m) => (m.fields.on ? 'Bell on' : 'Bell off'),
     'card-relate': (m) => `${m.fields.on ? 'Related to' : 'Unrelated from'} ${state.board?.items.find((i) => i.key === m.fields.other)?.ref || m.fields.other}`,
@@ -164,13 +166,14 @@ BoardView.part((B) => {
     const said = (state.threadCache.get(m.key) || []).find((x) => x.saidWith === m.sendId);
     return said ? { ...m, text: '', files: [], ts: said.ts > m.ts ? said.ts : m.ts } : m;
   };
-  // landed: the board has it and the thread hasn't loaded its own line yet.
+  // landed: the board has it and the thread hasn't loaded its own line yet. One being taken back draws whole, as the
+  // board's lines of it don't draw meanwhile (renderThread).
   const unsent = (tap, landed = false) => {
-    const m = unsaid(tap);
+    const m = tap.back ? tap : unsaid(tap);
     const { words, status, waits } = tapOf(m);
-    const state = landed ? (waits ? 'waiting' : null) : pendingOf(m);
-    return words ? { ts: m.ts, who: 'love', kind: 'command', request: true, mark: words, text: words, sendId: m.sendId, state }
-      : { ts: m.ts, who: 'love', kind: 'item-message', text: typed(m), files: m.files, ...(m.uploads ? { uploads: uploadsOf(m) } : {}), ...(status ? { status } : {}), sendId: m.sendId, state };
+    const where = landed ? { sendId: m.sendId, state: waits ? 'waiting' : null } : stateOf(m);
+    return words ? { ts: m.ts, who: 'love', kind: 'command', request: true, mark: words, text: words, ...where }
+      : { ts: m.ts, who: 'love', kind: 'item-message', text: typed(m), files: m.files, ...(m.uploads ? { uploads: uploadsOf(m) } : {}), ...(status ? { status } : {}), ...where };
   };
   // The taps the board has recorded whose thread hasn't loaded since, by sendId: {m, at}, at the thread load count when
   // the board answered. The board's line carries the tap's sendId, so a thread holding it takes the tap's place at once,
@@ -179,9 +182,8 @@ BoardView.part((B) => {
   const landed = new Map();
   const landedFor = (key, have) => [...landed.values()].filter((l) => l.m.key === key && !have.has(l.m.sendId)).map((l) => l.line || unsent(l.m, true));
   // docs/adr/2026-11-18-2100-a-card-tap-logs-a-sending-line-and-its-button-just-disables.md
-  // A card tap that goes around the outbox, a script's Run or Decline or a Build or Kill, which never send again on a
-  // reload: postTap(key, words, request) draws its line in its card's thread, in the board's words (domain.mjs
-  // COMMANDS), sending… while request is out. Answered, the line stands as landed until the thread loads the board's
+  // A Build or Kill goes around the outbox to the hub, once and with no retry: postTap(key, words, request) draws its
+  // line in its card's thread, in the board's words (domain.mjs COMMANDS), its icon pulsing while request is out. Answered, the line stands as landed until the thread loads the board's
   // own; refused, it goes, and the tap's toast says why. → request
   const posting = new Map();
   const postingFor = (key) => [...posting.values()].filter((p) => p.key === key).map((p) => p.line);
@@ -207,19 +209,29 @@ BoardView.part((B) => {
   const answersFor = (key) => store.get(BoardUI.ANSWER_OUTBOX, []).filter((m) => m.key === key);
   // A question's request in that outbox reads as the card's own request line, its words (BoardUI.requestWords) the
   // board's from the tap, so the board's line takes its place with nothing changing.
-  const requestLine = (m, state) => unsent({ ...m, kind: m.request.kind, files: [], fields: {} }, state === 'waiting');
+  const requestLine = (m, landed) => unsent({ ...m, kind: m.request.kind, files: [], fields: {} }, landed);
   const answerUploads = (m) => Object.keys(m.uploads).map((id) => ({ box: BoardUI.answerBox(m.sendId, id), list: BoardAttach.list(BoardUI.answerBox(m.sendId, id), B.site.root) }));
-  const answerLine = (m, state = pendingOf(m)) => m.request ? requestLine(m, state) : ({ ts: m.ts, who: 'love', via: 'questions', kind: 'owner-answer', text: m.text, files: m.answers.flatMap((a) => a.files || []), ...(m.uploads ? { uploads: answerUploads(m) } : {}), status: 'answers submitted', sendId: m.sendId, state });
+  const answerLine = (m, landed = false) => m.request ? requestLine(m, landed) : ({ ts: m.ts, who: 'love', via: 'questions', kind: 'owner-answer', text: m.text, files: m.answers.flatMap((a) => a.files || []), ...(m.uploads ? { uploads: answerUploads(m) } : {}), status: 'answers submitted', ...(landed ? { sendId: m.sendId, state: 'waiting' } : stateOf(m)) });
   // After answer m changed in the outbox, its card's thread draws it; sent, the thread loads with the board's line,
-  // the answer reading waiting… until then.
-  function answerChanged(m, sent) {
+  // the answer reading waiting… until then. gone, it left by its X (leftBoard).
+  function answerChanged(m, { sent = false, gone = false, why = null }) {
+    if (gone) leftBoard(m, why);
     if (!m.key) return;
-    if (sent && !(state.threadCache.get(m.key) || []).some((x) => x.sendId === m.sendId)) landed.set(m.sendId, { m, line: answerLine(m, 'waiting'), at: seq });
+    if (sent && !(state.threadCache.get(m.key) || []).some((x) => x.sendId === m.sendId)) landed.set(m.sendId, { m, line: answerLine(m, true), at: seq });
     B.repaintThread(m.key);
     if (sent) loadThread(m.key, { force: true });
   }
+  // Why each send stays whose X came too late, by sendId, which the board's own line of it reads.
+  const stays = new Map();
+  // The board's lines of key's thread, as the page draws them: without those of a send being taken back, whose own line
+  // says so.
+  function boardLines(key, msgs) {
+    const leaving = new Set([...queuedFor(key), ...answersFor(key)].filter((m) => m.back).map((m) => m.sendId));
+    return msgs.filter((m) => !leaving.has(m.sendId) && !leaving.has(m.saidWith)).map((m) => (stays.has(m.sendId) ? { ...m, stays: stays.get(m.sendId) } : m));
+  }
 
-  function renderThread(key, msgs) {
+  function renderThread(key, held) {
+    const msgs = boardLines(key, held);
     const el = $(`[data-thread="${CSS.escape(key)}"]`);
     if (!el) return;
     syncSends(el, key);
@@ -229,7 +241,7 @@ BoardView.part((B) => {
     const view = viewOf(key);
     // The landed taps and then the outbox's follow everything the board has, in the order they were sent.
     const have = new Set(msgs.map((m) => m.sendId).filter(Boolean));
-    const lines = [...msgs, ...landedFor(key, have), ...[...answersFor(key).map((m) => answerLine(m)), ...queuedFor(key).map((m) => unsent(m)), ...postingFor(key)].filter((m) => !have.has(m.sendId)).sort((a, b) => a.ts.localeCompare(b.ts))];
+    const lines = [...msgs, ...landedFor(key, have), ...[...answersFor(key).map((m) => answerLine(m)), ...queuedFor(key).map((m) => unsent(m)), ...scripts.filter((m) => m.key === key).map((m) => unsent(m)), ...postingFor(key)].filter((m) => !have.has(m.sendId)).sort((a, b) => a.ts.localeCompare(b.ts))];
     // The lanes of the cards its rings name are in it, so one of them moving repaints the thread and no other card does.
     const ctx = links(key);
     const sig = JSON.stringify([lines, view, BoardUI.ringLanes(JSON.parse(el.dataset.rings || '[]'), ctx)]);
@@ -338,6 +350,8 @@ BoardView.part((B) => {
         hold(key, msgs, n);
         renderThread(key, msgs);
         B.checkShown();
+        // Its card's footer reads where the owner's messages in it are (ui-snapshot.js outgoing).
+        BoardUI.outboxChanged();
         B.saveCopySoon?.();
       })
       .catch(() => {})
@@ -353,7 +367,7 @@ BoardView.part((B) => {
     for (const [sendId, l] of landed) if (l.m.key === key && (have.has(sendId) || l.at < n)) landed.delete(sendId);
     state.threadCache.set(key, msgs);
     B.refreshPage(key);
-    heldSends(key, have);
+    heldSends(have);
   }
 
   // A board patch's threads (ui-patch.js threadPatch) into the cache, before the board they came with draws them; a
@@ -368,23 +382,16 @@ BoardView.part((B) => {
     for (const key of stale) loadThread(key, { force: true });
   }
 
-  // docs/adr/2026-11-30-2305-a-send-is-not-sent-only-once-the-board-holds-nothing-under-its-send-id.md: a failed send
-  // whose sendId key's thread turns out to hold (have) reached the board after all, its answer lost or late, or its
-  // check run before the board wrote it: it leaves the outbox, the card's not sent with it, and the sends behind it go.
-  // A questions sheet's answer set the same (app-questions-sheet.js held); a New task's, by its ask (heldAsks).
-  function heldSends(key, have) {
-    const held = new Set(queuedFor(key).filter((o) => o.failed && have.has(o.sendId)).map((o) => o.sendId));
-    if (held.size) {
-      setOutbox(outbox().filter((o) => !held.has(o.sendId)));
-      flush(key);
-    }
-    B.answersHeld(have);
+  // docs/adr/2026-11-30-2305-a-send-is-not-sent-only-once-the-board-holds-nothing-under-its-send-id.md: a retrying send
+  // whose sendId a thread turns out to hold (have) reached the board after all (app-sends.js held).
+  // A questions sheet's answer set the same; a New task's, by its ask (heldAsks).
+  function heldSends(have) {
+    outgoing.held(have);
+    scriptTaps.held(have);
+    B.answerSends.held(have);
   }
-  // The same for a failed New task the board d lists by its ask's sendId.
-  function heldAsks(d) {
-    const have = new Set(d.items.map((it) => it.ask?.sendId).filter(Boolean));
-    heldSends(undefined, have);
-  }
+  // The same for a retrying New task the board d lists by its ask's sendId.
+  const heldAsks = (d) => heldSends(new Set(d.items.map((it) => it.ask?.sendId).filter(Boolean)));
 
   // Called as a sync answer is asked for (app-snapshot.js fillBoard): → a function that takes the answer's threads into
   // the cache, leaving each one a patch or a load has brought since.
@@ -397,26 +404,81 @@ BoardView.part((B) => {
         if (state.openItems.has(key)) renderThread(key, msgs);
       }
       B.checkShown();
+      BoardUI.outboxChanged();
     };
   }
 
-  // Sends key's outbox in order, one at a time, while the board is in reach: each leaves the outbox once the board has
-  // it, and the thread loads with it in place while the next one goes. A send with no answer at all marks the board out
-  // of reach (linkDown) and waits, with the ones behind it, for it to come back. One the board answers with an error,
-  // or that has no answer in 15 s and the board holds nothing under its sendId (ui.js sendWithin), stays as not sent
-  // until Retry, X or a thread that shows it after all (heldSends), while the ones behind it go on in the order they were
-  // written, and toasts only if the owner tapped it on this page; a tap
-  // refused for a card that moved leaves with a toast instead. A card tap's button waits while the tap is in the outbox (ui-snapshot.js tapped), and its card changes lane
-  // only with the board's answer; a card tap's change of lane or hold changes the box's send buttons. The New task box's
-  // asks (no key) go the same way; the board their answer lands holds each one's own New strip row.
-  // ownerTapped: the sendIds of sends the owner tapped or retried on this page, the only ones whose failure toasts; a
-  // resend after a page load or when the link comes back fails quietly, its row reading Not sent.
-  const ownerTapped = new Set();
-  const flushing = new Set();
-  // A dropped message's text goes back in its card's box, before whatever is typed there, and its files with it; what the
-  // thread holds already stays there.
-  function boxBack(dropped) {
-    const m = unsaid(dropped);
+  // [A failed send retries by itself, and an X takes it back](../../docs/adr/2026-12-26-1045-a-failed-send-retries-by-itself-and-an-x-takes-it-back.md)
+  // Each card's sends go in order (app-sends.js outboxSends): each leaves the outbox once the board has it, and the
+  // thread loads with it in place while the next one goes. A card tap's button waits while the tap is in the outbox
+  // (ui-snapshot.js tapped), and its card changes lane only with the board's answer; a card tap's change of lane or hold
+  // changes the box's send buttons. The New task box's asks (no key) go the same way; the board their answer lands holds
+  // each one's own New strip row.
+  // patchedAt: by sendId, the last thread patch of its card when a send's try went.
+  const patchedAt = new Map();
+  const wiring = {
+    clock, laneOf: (m) => m.key, heldUrl, alive: B.alive, unreachable: () => B.linkDown(), changed: (m) => repaint(m.key), sent, gone, refused,
+    post(m, signal) {
+      patchedAt.set(m.sendId, patched.get(m.key));
+      const send = () => B.send(eventOf(m), bodyOf(m), null, { signal, keepalive: Boolean(m.atOnce && !m.tries) });
+      return m.key ? B.sentHere(m.key, send) : send();
+    },
+    takeBack: (m, signal) => takeBack(m, { kind: eventOf(m), ...bodyOf(m) }, signal),
+  };
+  const outgoing = outboxSends({ ...wiring, entries: outbox, save: setOutbox, next: nextOf, waits, ready: (m) => (m.uploads ? filesUp(m) : null) });
+  // The Runs and Declines on their way, held by this page alone, so a reload never sends one again. waiting: by sendId,
+  // what lets each one's button go.
+  let scripts = [];
+  const waiting = new Map();
+  const scriptTaps = outboxSends({ ...wiring, entries: () => scripts, save: (list) => { scripts = list; }, next: (key, fresh) => scripts.filter((m) => m.key === key && fresh(m)),
+    changed(m) { if (!scripts.some((o) => o.sendId === m.sendId && !o.refused)) waiting.get(m.sendId)?.(); repaint(m.key); } });
+  // m with its files, once every one is up and its box is empty.
+  async function filesUp(m) {
+    const box = sendBox(m);
+    await BoardUI.filesUp([box], B.site.root, m.tries);
+    const files = BoardAttach.files(box, B.site.root);
+    setOutbox(outbox().map((o) => { if (o.sendId !== m.sendId) return o; const { uploads, ...rest } = o; return { ...rest, files }; }));
+    BoardAttach.clear(box, B.site.root);
+    repaint(m.key);
+    const { uploads, ...rest } = m;
+    return { ...rest, files };
+  }
+  function sent(m) {
+    const was = patchedAt.get(m.sendId);
+    patchedAt.delete(m.sendId);
+    if (m.kind === 'ask-withdrawn') withdrawn.add(m.fields.id);
+    if (!m.key) return;
+    // The send's answer, a board built after the board recorded the tap, patched in its thread with the board's own
+    // line in it unless the thread couldn't line up; until then the tap shows as landed.
+    if (patched.get(m.key) === was) landed.set(m.sendId, { m, at: seq });
+    if (CARD_TAPS[m.kind]) B.syncSends(m.key);
+    loadThread(m.key, { force: true });
+  }
+  // What the board won't take reads why on its own line, and in a toast when that isn't on screen.
+  function refused(m, why) { if (!B.outbox.shown(m)) B.toast(`Not sent: ${why}`); }
+  // m left by its X. A message's words and files go back in its card's box, and a New task's in the New task box, opened
+  // (new-task.js reopenAsk), its Delete and Start going with it.
+  function gone(m, why) {
+    if (!why && m.kind === 'ask') {
+      setOutbox(outbox().filter((o) => !isOnAsk(o, m)));
+      B.reopenAsk(m);
+    } else if (!why && m.key) boxBack(m.refused ? unsaid(m) : m);
+    leftBoard(m, why);
+  }
+  // m left an outbox by its X: its lines leave its thread, or, with why, stay and say so, as the board had already acted
+  // on it.
+  function leftBoard(m, why) {
+    if (why) {
+      stays.set(m.sendId, why);
+      if (!m.key || !B.outbox.shown(m)) B.toast(`Already ${why}, stays`);
+    }
+    if (!m.key) return;
+    if (!why && state.threadCache.has(m.key)) state.threadCache.set(m.key, state.threadCache.get(m.key).filter((x) => m.refused || (x.sendId !== m.sendId && x.saidWith !== m.sendId)));
+    loadThread(m.key, { force: true });
+  }
+  // A dropped message's text goes back in its card's box, before whatever is typed there, and its files with it.
+  function boxBack(m) {
+    if (!typed(m) && !m.files.length && !m.uploads) return;
     const id = 'item:' + m.key;
     const ta = $(`form[data-reply="${CSS.escape(m.key)}"] textarea`);
     B.drafts.put(id, [typed(m), ta?.value ?? B.drafts.text(id)].filter(Boolean).join('\n\n'));
@@ -424,63 +486,7 @@ BoardView.part((B) => {
     if (m.uploads) attach.move(sendBox(m), id, B.site.root);
     else if (m.files.length) attach.restore(id, m.files, B.site.root);
   }
-  async function flush(key) {
-    if (flushing.has(key)) return;
-    flushing.add(key);
-    try {
-      for (let next = nextOf(key); next.length && state.link === 'online' && B.alive(); next = nextOf(key)) {
-        if ((await Promise.all(next.map((m) => sendTap(key, m)))).includes(false)) return;
-      }
-    } finally { flushing.delete(key); }
-  }
-  // Sends one tap of key's. → false when key's others wait: the board is out of reach, or the view is gone
-  async function sendTap(key, m) {
-    if (m.uploads) {
-      const up = await BoardAttach.settled(sendBox(m), B.site.root);
-      if (!B.alive()) return false;
-      if (!up) {
-        setOutbox(outbox().map((o) => (o.sendId === m.sendId ? { ...o, failed: true } : o)));
-        repaint(key);
-        return true;
-      }
-      const { uploads, ...rest } = m;
-      m = { ...rest, files: BoardAttach.files(sendBox(m), B.site.root) };
-      setOutbox(outbox().map((o) => (o.sendId === m.sendId ? m : o)));
-      BoardAttach.clear(sendBox(m), B.site.root);
-      repaint(key);
-    }
-    const was = patched.get(key);
-    const held = BoardUI.heldAt(B.site.url(`api/sent?id=${encodeURIComponent(m.sendId)}${m.key ? `&key=${encodeURIComponent(m.key)}` : ''}`));
-    const send = () => BoardUI.sendWithin((signal) => B.send(eventOf(m), bodyOf(m), null, { signal, keepalive: Boolean(m.atOnce) }), held);
-    try { await (key ? B.sentHere(key, send) : send()); }
-    catch (e) {
-      if (!B.alive()) return false;
-      if (e?.unreachable) { B.linkDown(); repaint(key); return false; }
-      // A tap the board refused (409), because its card moved since it was drawn or as a Merge's answer, is the board's
-      // word on it and is never sent again: it leaves the outbox, and the toast says why.
-      if (e?.status === 409) {
-        setOutbox(outbox().filter((o) => o.sendId !== m.sendId));
-        boxBack(m);
-        repaint(key);
-        B.failed(e);
-        return true;
-      }
-      setOutbox(outbox().map((o) => (o.sendId === m.sendId ? { ...o, failed: true } : o)));
-      repaint(key);
-      if (ownerTapped.has(m.sendId)) B.failed(e);
-      return true;
-    }
-    if (m.kind === 'ask-withdrawn') withdrawn.add(m.fields.id);
-    setOutbox(outbox().filter((o) => o.sendId !== m.sendId));
-    if (!key) { repaint(key); return true; }
-    // The send's answer, a board built after the board recorded the tap, patched in its thread with the board's own
-    // line in it unless the thread couldn't line up; until then the tap shows as landed.
-    if (patched.get(key) === was) landed.set(m.sendId, { m, at: seq });
-    B.repaintThread(key);
-    if (CARD_TAPS[m.kind]) B.syncSends(key);
-    loadThread(key, { force: true });
-    return true;
-  }
+  const newSendId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   // A tap goes into the outbox and shows at once, and its button is free for the next. attached names a composer whose
   // files the tap takes into its own box, to send once they are all up.
   // A tap keeps the version of the card it was drawn on (domain.mjs version), which the board checks the card against.
@@ -489,13 +495,12 @@ BoardView.part((B) => {
   // should the page never send it. → the tap's sendId
   function enqueue(key, { kind, text = '', files = [], intent, fields, attached, said, pin = key, heldUntil } = {}) {
     const version = key && state.board?.items.find((i) => i.key === key)?.version;
-    const m = { sendId: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`, key, ...(kind ? { kind } : {}), text, files, ...(intent ? { intent } : {}), ...(fields ? { fields } : {}), ...(said ? { said } : {}), ...(version ? { version } : {}), ...(heldUntil ? { heldUntil } : {}), ts: new Date().toISOString() };
+    const m = { sendId: newSendId(), key, ...(kind ? { kind } : {}), text, files, ...(intent ? { intent } : {}), ...(fields ? { fields } : {}), ...(said ? { said } : {}), ...(version ? { version } : {}), ...(heldUntil ? { heldUntil } : {}), ts: new Date().toISOString() };
     if (attached) {
       BoardAttach.move(attached, sendBox(m), B.site.root);
       m.uploads = BoardAttach.saved(sendBox(m), B.site.root);
     }
     setOutbox([...outbox(), m]);
-    ownerTapped.add(m.sendId);
     if (heldUntil) return m.sendId;
     if (pin && kind !== 'card-done') B.pinCard(pin);
     sendQueued(key);
@@ -503,73 +508,38 @@ BoardView.part((B) => {
   }
   // Sends before it draws: a page being left is ended soon after its pagehide starts.
   function sendQueued(key) {
-    flush(key);
+    outgoing.flush(key);
     repaint(key);
   }
-  // Whatever a reload left in the outbox goes out again, a failed send included, once the board first lands (app.js land).
-  // A New task's files a reload left are put back in its box (attach.js restore): the uploaded ones go with it, and one
-  // still uploading was lost, so the task reads not sent until it is removed.
+  // Whatever a reload left in the outbox goes out again, once the board first lands (app.js land). A send's files a reload
+  // left are put back in its box (attach.js restore): the uploaded ones go with it, and one still uploading was lost, so
+  // the send is refused until that file is off it.
   function resendOutbox() {
-    const left = outbox();
-    if (left.some((m) => m.failed)) setOutbox(left.map(({ failed, ...m }) => m));
-    for (const m of left) if (m.uploads && !BoardAttach.list(sendBox(m), B.site.root).length) BoardAttach.restore(sendBox(m), m.uploads, B.site.root);
-    flushAll();
+    for (const m of outbox()) if (m.uploads && !BoardAttach.list(sendBox(m), B.site.root).length) BoardAttach.restore(sendBox(m), m.uploads, B.site.root);
+    outgoing.resume();
+    for (const key of new Set(outbox().map((m) => m.key))) repaint(key);
     sendLapsed();
   }
-  const flushAll = () => { for (const key of new Set(outbox().map((m) => m.key))) sendQueued(key); };
-  // The board going out of reach or coming back (app-header.js setLink) redraws every unsent tap, sending… or waiting
-  // for the host, and once it is back sends them, the questions sheet's answers too.
-  function linkChanged() {
-    flushAll();
-    for (const key of new Set(store.get(BoardUI.ANSWER_OUTBOX, []).map((m) => m.key))) if (key) B.repaintThread(key);
-    B.answersLinkChanged();
-  }
+  // The board coming back in reach (app-header.js setLink) sends everything that retries, the questions sheet's answers too.
+  const linkChanged = () => { if (state.link === 'online') clock.all(); };
 
-  // The red not sent on an open card (ui-cards.js NOT_SENT) scrolls to the failed message's Retry instead of folding the card;
-  // on a closed card the tap opens it, and its thread draws the message.
+  // The red word on an open card (ui-cards.js) scrolls to the send it is about instead of folding the card; on a closed
+  // card the tap opens it, and its thread draws the message.
   B.on(B.root, 'click', (ev) => {
-    const flag = ev.target.closest('[data-not-sent]');
-    const card = flag?.closest('details.item[open]');
+    const card = ev.target.closest('[data-not-sent]')?.closest('details.item[open]');
     if (!card) return;
     ev.preventDefault();
-    const resend = card.querySelector('[data-resend]');
-    if (resend) B.scrollInto(resend, { block: 'center' });
+    const send = card.querySelector('[data-try], [data-unsend]');
+    if (send) B.scrollInto(send, { block: 'center' });
   });
 
-  // Retry and X on a failed send, each after a confirm: Retry sends it again in place; X drops it and puts its text
-  // back in the box, before whatever is typed there, a New task's in the New task box with its files, opened
-  // (new-task.js reopenAsk); a keyless tap with said words has no box, and X only drops it. A bare tap's confirm names its line.
-  B.on(B.root, 'click', async (ev) => {
-    const b = ev.target.closest('[data-thread] button[data-resend], [data-thread] button[data-unsend], #newStrip button[data-resend], #newStrip button[data-unsend]');
-    if (!b) return;
-    const retry = b.hasAttribute('data-resend');
-    const sendId = retry ? b.dataset.resend : b.dataset.unsend;
-    // An answer set's Retry and X are the questions sheet's, with no confirm: X loses nothing, its questions open again
-    // with their picks and notes.
-    if (B.holdsAnswer(sendId)) { if (retry) B.retryAnswer(sendId); else B.dropAnswer(sendId); return; }
-    const tapped = outbox().find((o) => o.sendId === sendId);
-    const words = tapped && (tapped.said || tapOf(unsaid(tapped)).words);
-    // A Delete's X gives its ask's row its Delete back.
-    const start = (tapped && startsAsk(tapped)) || (tapped?.intent === 'build' && !tapped.text && Boolean(b.closest('#newStrip')));
-    const ask = start ? (retry ? 'Start this task again?' : 'Dismiss the Start? The task stays.')
-      : tapped?.kind === 'ask-withdrawn' ? (retry ? 'Delete this task again?' : 'Dismiss the Delete? The task stays.')
-      : tapped?.kind === 'ask' && !tapped.said ? (retry ? 'Send this task again?' : 'Dismiss this task? Its text and files go back in the New task box.')
-      : words ? (retry ? `Send “${words}” again?` : `Dismiss “${words}”?`) : retry ? 'Send this message again?' : 'Dismiss this message? Its text goes back in the box.';
-    if (!(await B.confirm(refWords(ask, B.links()))) || !B.alive()) return;
-    const m = outbox().find((o) => o.sendId === sendId);
-    if (!m) return;
-    // A New task's Retry first uploads again each of its files that failed, and sends once they are up.
-    if (retry) {
-      setOutbox(outbox().map((o) => (o.sendId === sendId ? { ...o, failed: false } : o)));
-      if (m.uploads) BoardAttach.retryFailed(sendBox(m), B.site.root);
-    } else {
-      // A New task's X takes its Delete and Start with it, which would name an ask the board never gets.
-      setOutbox(outbox().filter((o) => o.sendId !== sendId && !(m.kind === 'ask' && ((o.kind === 'ask-withdrawn' && o.fields.id === sendId) || (startsAsk(o) && o.fields.key === askSends(m))))));
-      if (!m.key) { if (m.kind === 'ask') B.reopenAsk(m); } else boxBack(m);
-    }
-    if (retry) ownerTapped.add(sendId);
-    repaint(m.key);
-    flush(m.key);
+  // A tap on a retrying send's red mark tries it at once, and its X takes it back.
+  B.on(B.root, 'click', (ev) => {
+    const b = ev.target.closest('button[data-try], button[data-unsend]');
+    if (!b?.closest('[data-thread], #newStrip')) return;
+    const sendId = b.dataset.try || b.dataset.unsend;
+    const from = scripts.some((m) => m.sendId === sendId) ? scriptTaps : outbox().some((m) => m.sendId === sendId) ? outgoing : B.answerSends;
+    if (b.dataset.try) from.tryNow(sendId); else from.dismiss(sendId);
   });
 
   // Sends the composer's draft through the outbox, as a request when flag names one, as a skill's run when its words
@@ -622,13 +592,16 @@ BoardView.part((B) => {
   // A script offer's Run is held (dialogs.js hold,docs/adr/2026-12-02-0436-one-press-and-hold-module.md): it sends only after
   // the hold, its bar filling meanwhile; letting go sooner sends nothing and toasts "Hold to run". A click assistive tech
   // makes asks a confirm instead. Run names the script's id and the sha of the text the page drew; Decline confirms
-  // first. Neither goes through the outbox, so a reload never sends one again; each shows its line in the thread while it
-  // sends (postTap), its button disabled meanwhile.
-  const SCRIPT_WORDS = { 'script-run': 'Ran the script', 'script-decline': 'Declined the script' };
-  const scriptTap = async (button, kind, data) => {
+  // first. Each shows its line in the thread while it sends (scriptTaps), its button disabled meanwhile, and the board
+  // takes its sendId once, so a retry never runs a script twice.
+  const scriptTap = (button, kind, fields) => {
     const key = button.closest('[data-thread]')?.dataset.thread;
     if (!key) return;
-    try { await BoardUI.waitOn(button, postTap(key, SCRIPT_WORDS[kind], B.send(kind, { key, ...data })), { quiet: true }); } catch (e) { B.failed(e); loadThread(key, { force: true }); }
+    const m = { sendId: newSendId(), key, kind, text: '', files: [], fields, ts: new Date().toISOString() };
+    waitOn(button, new Promise((resolve) => { waiting.set(m.sendId, () => { waiting.delete(m.sendId); resolve(null); }); }), { quiet: true });
+    scripts = [...scripts, m];
+    scriptTaps.flush(key);
+    repaint(key);
   };
   const runOf = (b) => scriptTap(b, 'script-run', { id: b.dataset.scriptRun, sha: b.dataset.sha });
   B.own(BoardDialogs.hold(B.root, {

@@ -1,5 +1,7 @@
 # A thread message that failed to send flags its card in red
 
+Amended by [a failed send retries by itself, and an X takes it back](2026-12-26-1045-a-failed-send-retries-by-itself-and-an-x-takes-it-back.md): the flag reads retrying… or refused, for messages and answers only, and the same place says sending…, waiting… and thinking… (`BoardUI.outgoing`).
+
 A message, tap or answer set the board refuses, or doesn't answer in 15 s, stays in the browser's outbox as "not sent"
 inside the open thread. A send that failed while the owner looked elsewhere went unseen.
 

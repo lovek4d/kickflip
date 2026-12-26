@@ -558,7 +558,7 @@
   // The line over a side page painted from its copy while the board can't be reached.
   const copyNote = (what, savedAt) => `<p class="note copy-note">Copy of ${esc(what)} as of ${since(savedAt)}. Read only.</p>`;
   // docs/adr/2026-11-16-1600-owner-taps-wait-for-the-host-in-the-outbox.md
-  // An outbox send (app-threads.js flush, app-questions-sheet.js flush): send(signal) runs with an abort
+  // One try of an outbox's send (app-sends.js): send(signal) runs with an abort
   // signal and gives up after SEND_LIMIT_MS, so a tap reads sending… at most that long. → send's promise, or a
   // rejection marked timedOut. A send that got no answer at all carries unreachable (claude.js send).
   // docs/adr/2026-11-30-2305-a-send-is-not-sent-only-once-the-board-holds-nothing-under-its-send-id.md: a send timed
@@ -584,6 +584,14 @@
     const r = await fetch(url, { cache: 'no-store', signal });
     return r.ok && (await r.json()).recorded === true;
   };
+  // [A failed send retries by itself, and an X takes it back](../../docs/adr/2026-12-26-1045-a-failed-send-retries-by-itself-and-an-x-takes-it-back.md)
+  // How long after the start of a send's tries-th failed try its next one starts, in ms: 1, 2, 3, 4 and then 5 s while its
+  // line is on screen, else doubling from 1 s up to 60 s.
+  const retryGap = (tries, onScreen) => 1000 * (onScreen ? Math.min(tries, 5) : Math.min(2 ** (tries - 1), 60));
+  // Why the server refused a send, which ends its tries, or null for a failure to try again. Signed out, too slow, another
+  // board's answer and too many at once are failures, and so is any answer without a reason.
+  const NO_REFUSAL = [401, 403, 408, 421, 429];
+  const refusedWhy = (e) => (e?.status >= 400 && e.status < 500 && !NO_REFUSAL.includes(e.status) && e.reason) || null;
 
   // docs/adr/2026-12-25-1100-a-stopping-board-takes-no-new-work-and-has-15-seconds-to-finish.md
   // A change that doesn't go through the outbox: run() sends it, → its Response, or ClaudeSite.send's promise. A
@@ -642,7 +650,7 @@
   globalThis.BoardUI = {
     ...globalThis.BoardUI,
     LINK_ARROW, escText, viewCorner,
-    esc, record, time, ago, lasted, since, clock, etaLine, cardTime, replyBody, setHTML, clamped, closeDetails, BUSY, SENDING, waitOn, pending, fetchJSON, RESTARTING, restartNotice, downOf, downLanding, drawLanding, copyNote, SEND_LIMIT_MS, sendWithin, heldAt, throughRestart, hubChange,
+    esc, record, time, ago, lasted, since, clock, etaLine, cardTime, replyBody, setHTML, clamped, closeDetails, BUSY, SENDING, waitOn, pending, fetchJSON, RESTARTING, restartNotice, downOf, downLanding, drawLanding, copyNote, SEND_LIMIT_MS, sendWithin, heldAt, retryGap, refusedWhy, throughRestart, hubChange,
     attachments, pictureUrls, attachButton, dropZone, sendButton, sendNth, keyedSend, pendingFiles, uploadTiles, sentFiles, protoButton, grillButton, visualButton, REQUEST_BUTTON, requestRow, requestShown, keyedRequest, requestOf, boxSkill, requestWords, mark, statusMark, MARK_ICONS, WORKING_DOT, AGENT_DOT, withdrawButton, PAUSED, BADGE_TONES, badge,
   };
 })();

@@ -243,7 +243,7 @@
 
   // The board's items as this browser's outbox has them drawn
   // (docs/adr/2026-11-17-1335-a-sending-card-button-spins-and-the-lane-waits-for-the-board.md): a card with a tap in the
-  // outbox, queued or in flight and not failed, carries its tapped buttons as sending, a list of acts ('finish', 'build',
+  // outbox, on its way or retrying, carries its tapped buttons as sending, a list of acts ('finish', 'build',
   // 'merge', 'ready', 'hold', 'resume', 'reopen', 'cancel', 'bump', 'bell', and each request's flag from ui-requests.js REQUESTS),
   // which draws each of those buttons disabled (ui.js SENDING; its thread line carries the spinner,
   // docs/adr/2026-11-18-2100-a-card-tap-logs-a-sending-line-and-its-button-just-disables.md), and drops the Action needed a tapped button resolves,
@@ -273,30 +273,28 @@
     const reblocking = new Map();
     // A bell put on (card-bell) draws lit at once; one taken off stays as the board has it until the board answers.
     const bells = new Set();
-    // A card with a failed send in the outbox carries notSent, red on its card (ui-cards.js timeLine).
-    const failed = new Set();
     for (const m of outbox) {
-      // One the owner can still take back (app-outbox.js) leaves its card as the board has it.
-      if (m.heldUntil) continue;
+      // One the owner can still take back (app-outbox.js), one the board refused and one being taken back leave their card
+      // as the board has it. One that retries stays drawn.
+      if (m.heldUntil || m.refused || m.back) continue;
       const key = m.key ?? m.fields?.key;
-      if (m.failed && key) failed.add(key);
-      if (m.kind === 'card-tag' && !m.failed) picks.set(key, [...(picks.get(key) || []), m.fields]);
-      if (m.kind === 'card-reviewer' && !m.failed) reviewing.set(key, [...(reviewing.get(key) || []), m.fields]);
-      if (m.kind === 'card-bell' && m.fields.on && !m.failed) bells.add(key);
-      if (m.kind === 'card-block' && !m.failed) {
+      if (m.kind === 'card-tag') picks.set(key, [...(picks.get(key) || []), m.fields]);
+      if (m.kind === 'card-reviewer') reviewing.set(key, [...(reviewing.get(key) || []), m.fields]);
+      if (m.kind === 'card-bell' && m.fields.on) bells.add(key);
+      if (m.kind === 'card-block') {
         reblocks.set(key, [...(reblocks.get(key) || []), m.fields]);
         const { dep, on } = m.fields;
         if (dep) reblocking.set(dep, [...(reblocking.get(dep) || []), { other: key, on }]);
       }
-      if (m.kind === 'card-relate' && !m.failed) {
+      if (m.kind === 'card-relate') {
         relink(key, m.fields.other, m.fields.on);
         relink(m.fields.other, key, m.fields.on);
       }
-      const act = !m.failed && tapAct(m);
+      const act = tapAct(m);
       if (!act) continue;
       sending.set(key, [...new Set([...(sending.get(key) || []), act])]);
     }
-    if (!sending.size && !picks.size && !reviewing.size && !relinks.size && !reblocks.size && !failed.size) return items;
+    if (!sending.size && !picks.size && !reviewing.size && !relinks.size && !reblocks.size) return items;
     const { BUTTON, resolvedByOf } = globalThis.BoardUI;
     const resolves = { finish: BUTTON.done, build: BUTTON.implement, merge: BUTTON.merge, ready: BUTTON.github };
     const same = (a, b) => a.toLowerCase() === b.toLowerCase();
@@ -319,8 +317,7 @@
     const cleared = (condition, until) => (until && until !== condition ? condition : null);
     const reblocked = ({ blockers, condition }, pick) => (pick.until !== undefined ? { blockers, condition: pick.on ? pick.until.trim() : cleared(condition, pick.until) }
       : { blockers: [...blockers.filter((b) => b.key !== pick.dep), ...(pick.on ? [blockerOf(pick)] : [])], condition });
-    return items.map((item) => {
-      const it = failed.has(item.key) ? { ...item, notSent: true } : item;
+    return items.map((it) => {
       const acts = sending.get(it.key);
       const tags = picks.get(it.key)?.reduce(picked, it.tags || []);
       const related = relinks.get(it.key)?.reduce(linked, it.related || []);
@@ -337,11 +334,11 @@
   };
 
   // The board's items as the answer outbox has them drawn: a card whose open questions all have an answer set in it,
-  // sending or sent and not failed, draws as answered, with no open questions and its Questions button not blue, until the
-  // board's snapshot shows them answered. A set that failed puts the card back as the board has it, and a card with a
-  // question no set answers is untouched. owner: the board's questions; sets: the answer outbox (ui-questions.js ANSWER_OUTBOX).
+  // on its way or sent, draws as answered, with no open questions and its Questions button not blue, until the
+  // board's snapshot shows them answered. A set refused or being taken back puts the card back as the board has it, and a
+  // card with a question no set answers is untouched. owner: the board's questions; sets: the answer outbox (ui-questions.js ANSWER_OUTBOX).
   const answered = (items, sets, owner) => {
-    const sent = new Set(sets.filter((m) => m.answers && !m.failed).flatMap((m) => m.answers.map((a) => a.id)));
+    const sent = new Set(sets.filter((m) => m.answers && !m.refused && !m.back).flatMap((m) => m.answers.map((a) => a.id)));
     if (!sent.size) return items;
     const { ACTION_KIND } = globalThis.BoardUI;
     return items.map((it) => {
@@ -353,6 +350,29 @@
     });
   };
 
+  // [A failed send retries by itself, and an X takes it back](../../docs/adr/2026-12-26-1045-a-failed-send-retries-by-itself-and-an-x-takes-it-back.md)
+  // The board's items, each with outgoing, where the owner's messages and answers on it are ({state, back?, since?}, drawn
+  // by ui-progress-bar.js outgoingWord) while any is on its way or waits on the orchestrator: the one that needs the
+  // owner's eye first, in OUTGOING's order. A tap that carries no words counts as neither.
+  const OUTGOING = ['refused', 'retrying', 'sending', 'starting', 'waiting', 'working'];
+  const saysWords = (m) => Boolean(m.answers || (!m.request && (m.text || m.files?.length || m.uploads || m.fields?.skill)));
+  const outgoing = (items, { outbox, sets, threads }) => {
+    const first = new Map();
+    const put = (key, where) => {
+      const was = first.get(key);
+      if (!was || OUTGOING.indexOf(where.state) < OUTGOING.indexOf(was.state)) first.set(key, where);
+    };
+    for (const m of [...outbox, ...sets]) {
+      if (!m.key || m.heldUntil || !saysWords(m)) continue;
+      const { state, back } = globalThis.BoardUI.stateOf(m);
+      put(m.key, { state, ...(back ? { back } : {}) });
+    }
+    for (const [key, lines] of threads) {
+      for (const m of lines) if (m.who === 'love' && !m.request && OUTGOING.includes(m.state)) put(key, { state: m.state, since: m.state === 'working' ? m.since : m.ts });
+    }
+    return first.size ? items.map((it) => (first.has(it.key) ? { ...it, outgoing: first.get(it.key) } : it)) : items;
+  };
+
   // before and after map a line's id to its text; the ids of the lines that are new or read differently flash once.
   const changedLines = (before, after) => Object.keys(after).filter((id) => globalThis.BoardUI.record(before, id) !== after[id]);
 
@@ -361,5 +381,5 @@
   const updateSign = (it) => JSON.stringify([it.threadCount ?? 0, it.lane ?? null, it.builder?.progress ?? null, it.working ?? null, it.keptAt ?? null, it.waitsOn ?? null,
     it.next ?? null, it.ownerNext ?? null, it.ask?.state ?? null, ...(it.prs || []).map((pr) => [pr.state, pr.isDraft, pr.reviewDecision, pr.checks?.state ?? null])]);
 
-  Object.assign(globalThis.BoardUI, { keptMaps, WHOLE, takeWhole, takeAnswer, dropUnkept, dropOpened, dropPages, keepFiles, dropGone, copyOf, readCopy, copyStore, syncCopy, pageCopy, boardCopy, SYNC_PARTS, syncUrl, owedParts, withQuestions, tapped, answered, changedLines, updateSign });
+  Object.assign(globalThis.BoardUI, { keptMaps, WHOLE, takeWhole, takeAnswer, dropUnkept, dropOpened, dropPages, keepFiles, dropGone, copyOf, readCopy, copyStore, syncCopy, pageCopy, boardCopy, SYNC_PARTS, syncUrl, owedParts, withQuestions, tapped, answered, outgoing, changedLines, updateSign });
 })();

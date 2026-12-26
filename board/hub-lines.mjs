@@ -435,7 +435,8 @@ export const WAIT_OVER = 'wait-over';
 // names the task (cards.mjs appendRecord).
 export const AUDIT = 'audit';
 // The kinds of line a thread keeps as data, which no thread draws and no one reads as a voice.
-export const RECORDS = [WAIT_OVER, AUDIT];
+export const TAKEN_BACK = 'taken-back';
+export const RECORDS = [WAIT_OVER, AUDIT, TAKEN_BACK];
 // A launch line written before lines carried a log field ends "; its log is <path>." with the path under the logs folder:
 // the thread reads it without the clause.
 const LEGACY_LOG = /; its log is \S*\/\.claude\/kickflip\/logs\/[^/\s]+\.log\.$/;

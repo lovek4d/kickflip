@@ -13,7 +13,7 @@ import { tempDir } from '../shared/temp-dir.mjs';
 
 const chrome = sharedChrome();
 const pub = fileURLToPath(new URL('./public/', import.meta.url));
-const SCRIPTS = ['ui-icon-text', 'ui-requests', 'ui', 'ui-sheet', 'draft-box', 'ui-links', 'ui-enums', 'ui-progress-bar', 'ui-threads', 'ui-questions', 'ui-markdown', 'dialogs', 'app-questions-sheet'];
+const SCRIPTS = ['ui-icon-text', 'ui-requests', 'ui', 'ui-sheet', 'draft-box', 'ui-links', 'ui-enums', 'ui-progress-bar', 'ui-threads', 'ui-questions', 'ui-markdown', 'dialogs', 'app-sends', 'app-questions-sheet'];
 
 // Runs in the page: count questions, the second with a diagram in each choice, on a sheet whose send waits, or fails
 // when window.failSend is set.
@@ -32,10 +32,11 @@ function scenario(count) {
   sheet.style.animation = 'none';
   const kept = {};
   const qs = win.BoardQuestionsSheet(sheet, {
-    board: () => board, send: () => (win.failSend ? Promise.reject(new Error('no')) : new Promise(() => {})), online: () => true, unreachable() {}, toast() {},
+    board: () => board, send: () => (win.failSend ? Promise.reject(new Error('no')) : new Promise(() => {})), unreachable() {}, toast() {},
+    clock: win.BoardUI.retryClock({ later() {}, online: () => true, shown: () => true }), heldUrl: () => 'data:application/json,{}', takeBack: () => new Promise(() => {}), shown: () => true,
     on: (el, type, fn, opts) => el.addEventListener(type, fn, opts), atUnmount() {}, alive: () => true,
     store: { get: (k, d) => kept[k] ?? d, set: (k, v) => { kept[k] = v; } }, siteRoot: '', fetchResolved: async () => [],
-    changed: () => { if (kept['answer-sets'].some((m) => m.failed)) win.sendFailed(); },
+    changed: () => { if (kept['answer-sets'].some((m) => m.tries)) win.sendFailed(); },
   });
   qs.open('item:w/T-1');
   win.t = {
@@ -247,7 +248,7 @@ test('a tap on the count goes to the next unanswered question, then the one afte
   });
 });
 
-test('on a phone every control is at least 44px tall, and each question keeps one bar in its state\'s colour: new blue, urgent orange, not sent red, resolved green', { skip: !chromeInstalled }, async () => {
+test('on a phone every control is at least 44px tall, and each question keeps one bar in its state\'s colour: new blue, urgent orange, retrying red, resolved green', { skip: !chromeInstalled }, async () => {
   await withSheet({ width: 390 }, async ({ run, frames }) => {
     await run(`t.board.owner.push(t.make(4), t.make(5, { urgent: true })); t.board.ownerTopics[0].questions.push('q4', 'q5'); t.qs.refresh()`);
     await frames();
@@ -258,7 +259,7 @@ test('on a phone every control is at least 44px tall, and each question keeps on
     await run(`window.failSend = true; t.$('${Q(1)} input').click(); new Promise((r) => { window.sendFailed = () => r(null); t.$('form').requestSubmit(); })`);
     await run(`t.qs.open('q1')`);
     await frames();
-    assert.match(await run(`t.$('${Q(1)}').textContent`), /not sent/);
+    assert.match(await run(`t.$('${Q(1)}').textContent`), /retrying…/);
     assert.equal(await bar(1), await colour('danger'));
     await run(`Object.assign(t.board.owner[1], { state: 'resolved', resolved: 'Done', resolved_at: new Date().toISOString() }); t.qs.refresh()`);
     assert.equal(await bar(2), await colour('success'));

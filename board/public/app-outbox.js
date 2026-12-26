@@ -8,11 +8,11 @@ globalThis.BoardView.part((B) => {
   // docs/adr/2026-11-14-0530-every-reply-box-tap-shows-its-line-at-once-and-retries-in-place.md
   // The outbox: the taps of a card's reply box that the board hasn't recorded yet, in send order, kept in this browser
   // under the board's own keys, so a reload keeps them. Each is {sendId, key, kind?, text, files, intent?, fields?, ts,
-  // failed?, heldUntil?, atOnce?}: kind is its event (item-message when absent), fields the rest of its event's data (a
-  // Block's hold and for). The board records a sendId once (server.mjs), so a resend never doubles a tap.
+  // heldUntil?, atOnce?}, with what its tries leave on it (app-sends.js): kind is its event (item-message when absent),
+  // fields the rest of its event's data (a Block's hold and for). The board records a sendId once (server.mjs), so a
+  // resend never doubles a tap.
   // docs/adr/2026-11-16-1600-owner-taps-wait-for-the-host-in-the-outbox.md: every tap the board records goes through it,
-  // whatever the link. While the board is out of reach a tap reads waiting for the host and nothing sends; once it is
-  // back (linkChanged) the outbox sends on its own. A tap tied to a card, its bump included, draws in its thread; one
+  // whatever the link. A tap tied to a card, its bump included, draws in its thread; one
   // tied to none, a New strip ask's Delete or edit, or a review's Post it or Skip, has no key and draws in the New strip
   // in its said words, its event's data in fields.
   // docs/adr/2026-11-14-2350-a-new-task-shows-at-once-in-the-new-strip-as-sending.md: the New task box's sends go
@@ -21,20 +21,33 @@ globalThis.BoardView.part((B) => {
   // atomic, and so is a thread reply's (docs/adr/2026-11-16-1030-a-thread-replys-and-an-answers-attachments-send-atomically-with-thumbnails.md).
   // Its files move, uploads still running, into its own box (sendBox, attach.js move), and uploads is that box
   // kept for a reload (attach.js saved); the send goes once every file is up, with them as its files, and an upload
-  // that fails leaves it not sent. A reply's line draws the box's tiles meanwhile, as the New strip's row does.
+  // that fails goes again with the send's next try. A reply's line draws the box's tiles meanwhile, as the New strip's row does.
   const outbox = () => store.get('outbox', []);
   const setOutbox = (list) => { store.set('outbox', list); BoardUI.outboxChanged(); };
   const sendBox = (m) => `send:${m.sendId}`;
   // key's taps on their way to the board, a held one not yet among them.
   const queuedFor = (key) => outbox().filter((m) => m.key === key && !m.heldUntil);
   // The Start on a New strip ask (app-asks.js) is the one item-message tied to no card. It names the ask in its
-  // fields.key, and one whose ask is still in the outbox, not sent, waits for that ask's Retry.
+  // fields.key, as a Delete does by its id, and one whose ask is still in the outbox waits for that ask's send.
   const startsAsk = (m) => !m.key && m.kind === 'item-message';
   const askSends = (m) => `ask:${m.sendId}`;
-  const awaitsAsk = (m) => startsAsk(m) && outbox().some((o) => m.fields.key === askSends(o));
-  // What key sends next: its first tap that can go, with those after it while all are atOnce.
-  function nextOf(key) {
-    const queue = queuedFor(key).filter((m) => !m.failed && !awaitsAsk(m));
+  const isOnAsk = (m, ask) => ask.kind === 'ask' && ((m.kind === 'ask-withdrawn' && m.fields.id === ask.sendId) || (startsAsk(m) && m.fields.key === askSends(ask)));
+  // What of its card a tap changes: two taps of the same part apply in order, as a bump and its undoing do. Any tap that
+  // moves the card, or holds or clears it, changes its state, and a message changes none.
+  const PARTS = { 'card-bump': () => 'bump', 'card-unbump': () => 'bump', 'card-bell': () => 'bell', 'card-tag': (f) => `tag ${f.tag}`, 'tag-archive': (f) => `archive ${f.tag}`,
+    'card-reviewer': (f) => `reviewer ${f.reviewer}`, 'card-relate': (f) => `relate ${f.other}`, 'card-block': (f) => (f.until === undefined ? `blocker ${f.dep}` : 'state') };
+  const partOf = (m) => (m.intent === 'build' ? 'state' : !m.kind?.startsWith('card-') && m.kind !== 'tag-archive' ? null : PARTS[m.kind]?.(m.fields) ?? 'state');
+  // Whether m goes only after an entry before it that the board has neither taken nor refused: its ask, an earlier tap
+  // of the same part, or, for a tap of the card's state, an earlier message, which a Start would read too late.
+  function waits(m) {
+    const all = outbox();
+    const part = partOf(m);
+    const before = all.slice(0, all.findIndex((o) => o.sendId === m.sendId)).filter((o) => !o.refused && !o.heldUntil);
+    return before.some((o) => isOnAsk(m, o) || (Boolean(m.key) && part !== null && o.key === m.key && (partOf(o) === part || (part === 'state' && partOf(o) === null))));
+  }
+  // What key sends next of its fresh taps (app-sends.js): the first, with those after it while all are atOnce.
+  function nextOf(key, fresh) {
+    const queue = queuedFor(key).filter(fresh);
     const alone = queue.findIndex((m) => !m.atOnce);
     return queue.slice(0, alone < 0 ? queue.length : Math.max(alone, 1));
   }
@@ -70,10 +83,21 @@ globalThis.BoardView.part((B) => {
 
   const eventOf = (m) => m.kind || 'item-message';
   const bodyOf = (m) => ({ ...(m.key ? { key: m.key } : {}), ...(m.text || !m.kind || m.kind === 'ask' ? { text: m.text } : {}), ...(m.files.length ? { files: m.files } : {}), ...(m.intent ? { intent: m.intent } : {}), ...m.fields, ...(m.version ? { version: m.version } : {}), sendId: m.sendId });
-  // Where an unsent tap is: not sent, waiting for the host while the board is offline (its load failed), else sending…,
-  // a reconnect's included: it lasts under a second and the tap goes out the moment it is over.
-  const pendingOf = (m) => (m.failed ? 'failed' : state.link === 'offline' ? 'held' : 'sending');
+  // The board's check of whether it holds entry m, and one try at taking m back, for any outbox's entry: tap names what
+  // it did, for one whose line alone the board kept.
+  const heldUrl = (m) => B.site.url(`api/sent?id=${encodeURIComponent(m.sendId)}${m.key ? `&key=${encodeURIComponent(m.key)}` : ''}`);
+  const takeBack = (m, tap, signal) => B.send('take-back', { send: m.sendId, ...(m.key ? { key: m.key } : {}), ...(tap ? { tap } : {}) }, null, { signal });
 
-  B.outbox = { outbox, setOutbox, sendBox, queuedFor, startsAsk, askSends, nextOf, eventOf, bodyOf, pendingOf, sendLapsed };
+  // Whether a send's line, or its card's flag while the card is closed (ui-progress-bar.js outgoingWord), is on screen.
+  const inView = (el) => {
+    const at = el.getBoundingClientRect();
+    return at.width > 0 && at.height > 0 && at.bottom > 0 && at.right > 0 && at.top < globalThis.innerHeight && at.left < globalThis.innerWidth;
+  };
+  const shown = (m) => !document.hidden && [...B.$$(`[data-send="${CSS.escape(m.sendId)}"], [data-try="${CSS.escape(m.sendId)}"]${m.key ? `, details.item[data-key="${CSS.escape(m.key)}"] [data-not-sent]` : ''}`)].some(inView);
+  // The clock every outbox of this board retries on.
+  const clock = BoardUI.retryClock({ later: B.later, online: () => state.link === 'online', shown });
+  B.on(document, 'visibilitychange', () => { if (document.hidden) clock.hide(); else clock.look(); });
+
+  B.outbox = { outbox, setOutbox, sendBox, queuedFor, startsAsk, isOnAsk, waits, nextOf, eventOf, bodyOf, heldUrl, takeBack, shown, clock, sendLapsed };
   Object.assign(B, { sendHeld, dropHeld, holdOn });
 });

@@ -329,11 +329,12 @@
   // docs/adr/2026-11-04-0247-a-builder-asks-the-orchestrator-mid-build.md,
   // docs/adr/2026-11-12-0630-action-needed-and-new-messages-get-their-own-row.md).
   const SEP = '<span class="sep"> · </span>';
-  // A message of this browser's outbox failed to send (ui-snapshot.js tapped); app-threads.js scrolls to its Retry on a tap
-  // (docs/adr/2026-11-23-1600-a-thread-message-that-failed-to-send-flags-its-card-in-red.md).
-  const NOT_SENT = '<span class="card-not-sent" data-not-sent title="A message of yours didn’t send. Tap to see it.">not sent</span>';
+  // docs/adr/2026-11-23-1600-a-thread-message-that-failed-to-send-flags-its-card-in-red.md: where the owner's messages and
+  // answers on the card are (ui-snapshot.js outgoing) follows them. said: the status line reads thinking… or waiting
+  // already, so the row leaves those out.
+  const SAID = ['starting', 'waiting', 'working'];
   const newWords = (n, word) => n && `${n} new ${word}${n === 1 ? '' : 's'}`;
-  function timeLine(it, unread, bars, links) {
+  function timeLine(it, unread, bars, links, said) {
     const iso = it.laneSince;
     const footer = [iso && `<time datetime="${esc(iso)}">${esc(cardTime(iso))}</time>`, phaseWord(it, links), ...(it.footer || []).map((e) => footerWord(e, links)), bars].filter(Boolean);
     const news = newWords(unread, 'message');
@@ -342,7 +343,7 @@
     const open = asks ? actionWords(it, links) : besideOpenWords(it);
     const owed = it.action && !asks ? actionWords(it, links) : '';
     const below = (open || news) && owed;
-    const alert = [open || (!below && owed), news && `<span class="card-unread">${news}</span>`, it.notSent && NOT_SENT, it.stalled && '<span class="card-stalled">stalled</span>', it.plannerQueued && PAUSED].filter(Boolean);
+    const alert = [open || (!below && owed), news && `<span class="card-unread">${news}</span>`, it.outgoing && !(said && SAID.includes(it.outgoing.state)) && globalThis.BoardUI.outgoingWord(it.outgoing), it.stalled && '<span class="card-stalled">stalled</span>', it.plannerQueued && PAUSED].filter(Boolean);
     return [footer.length && `<div class="line6 sub card-time">${footer.join(SEP)}</div>`,
       alert.length && `<div class="line6 sub card-alert">${alert.join(SEP)}</div>`,
       below && `<div class="line6 sub card-alert">${owed}</div>`].filter(Boolean).join('');
@@ -401,9 +402,8 @@
   const noOpenTasks = (d, unsent) => d.items.every((it) => it.lane === 'done' && !it.isNew) && !unsent.some((e) => e.task);
 
   // docs/adr/2026-11-14-2350-a-new-task-shows-at-once-in-the-new-strip-as-sending.md: a task the page hasn't sent yet
-  // (app-threads.js unsentAsks) reads its request's words (e.status) when it has one, then sending…, or not sent with
-  // Retry and X, as a thread message's footer does, with
-  // no delete. Its files still uploading or failed (e.uploads, attach.js's list under the box send:<send id>)
+  // (app-threads.js unsentAsks) reads its request's words (e.status) when it has one, then where its send is,
+  // as a thread message's footer does. Its files still uploading or failed (e.uploads, attach.js's list under the box send:<send id>)
   // draw as upload tiles in a [data-uploads] box, whose X attach.js reads
   // (docs/adr/2026-11-15-0040-a-new-tasks-media-shows-as-thumbnails-and-sends-atomically.md).
   function newEntry(e, words = [], links = null) {
@@ -415,7 +415,7 @@
       return `<div class="new-entry new-question" data-new="${esc(e.id)}">${newMsg(e.text, words, links)}<div class="new-line sub">${newTime(e.sent)} · ${line}</div></div>`;
     }
     // An ask being deleted (e.deleting, app-threads.js deletingIn) has no trash, its Delete's state after its time.
-    const deleting = e.deleting && globalThis.BoardUI.deletingLine(e.deleting);
+    const deleting = e.deleting && globalThis.BoardUI.sendState(e.deleting, 'deletion');
     const start = globalThis.BoardUI.askStart(e);
     if (e.unsent) {
       const files = globalThis.BoardUI.sentFiles(e.files, e.uploads);
@@ -507,15 +507,16 @@
     const ids = it.ticket ? ticketChip(it) : taskChip(it);
     // A card shows its ticket, or Task when it has none.
     const chips = `${prChips(it)}${commentsChip(it)}${commitChip(it)}${reviewChips(it)}`;
+    const orchestrator = shownWait(it) || it.working ? orchestratorStatus(it) : '';
     const status = it.busyHold ? busyStatus(it.busyHold, links)
       : it.planning ? agentStatus(it.planning, links)
       : it.landLine ? landStatus(it, links)
       : it.verifying && !it.rebaseFailed ? `<div class="line3 sub agent${tone(it)}">${countedText('', it.verifying.words, it.verifying.since, links)}</div>`
-      : shownWait(it) && !it.builder ? `${it.rebaseFailed ? `<div class="line3 sub">${countedText('', it.rebaseFailed, it.rebaseFailedAt, links, '')}</div>` : ''}${orchestratorStatus(it)}`
+      : shownWait(it) && !it.builder ? `${it.rebaseFailed ? `<div class="line3 sub">${countedText('', it.rebaseFailed, it.rebaseFailedAt, links, '')}</div>` : ''}${orchestrator}`
       : it.builder ? builderStatus(it, links)
       : it.refusal ? `<div class="line3 sub refused">${countedText('', it.refusal, it.refusedAt, links, '')}</div>`
       : it.landStopped ? `<div class="line3 sub">${countedText('', it.landStopped.words, it.landStopped.at, links, '')}</div>`
-      : it.working ? orchestratorStatus(it)
+      : it.working ? orchestrator
       : nextWords(it) ? `<div class="line3 sub next${it.lane === 'todo' || it.lane === 'done' || it.ownerBlock || it.condition ? ' idle' : it.nextInfo ? ' info' : ''}">Next: ${linkText(nextWords(it), links)}</div>` : '';
     // A row for each agent beside the work, under the status line always.
     const besides = (it.beside || []).map((r) => agentStatus(r, links)).join('');
@@ -528,7 +529,7 @@
     return `${cardActions(it, links)}<div class="line1 title">${ids ? `${ids} ` : ''}${tags ? `${tags} ` : ''}${markHtml(refText(it.title, links), words)}</div>
       ${status}${releaseLine(it.release, links)}${besides}${check}${eta}
       ${chips ? `<div class="line2 meta">${chips}</div>` : ''}
-      ${timeLine(it, unread, progressBar(phaseStrip(it)), links)}`;
+      ${timeLine(it, unread, progressBar(phaseStrip(it)), links, Boolean(orchestrator) && status.endsWith(orchestrator))}`;
   }
 
   Object.assign(globalThis.BoardUI, { matchesWords, shownWait, markHtml, prChips, commitChip, prName, ticketChip, REVIEW, reviewAge, reviewChips, actionWords, mergeButton, builderLine, BUILD_PHASES, phaseStrip, phaseMotion, unreadCount, heldUntilWords, holdPicker, workLines, RISK_TONES, newEntries, noOpenTasks, newStrip, askLine, searchWords, cardMatches, FILTER_BOXES, filterHides, filterOnly, filterCounts, filterShowsOnly, filterWords, marked, tagChips });

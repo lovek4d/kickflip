@@ -8,7 +8,7 @@ BoardView.part((B) => {
   const { keyedSend } = BoardUI;
 
   // The tasks the page hasn't sent yet follow the board's, in the order they were sent (app-threads.js unsentAsks). An
-  // ask the owner deleted reads deleting… on its own row (app-threads.js deletingIn), unless its own send failed.
+  // ask the owner deleted reads deleting… on its own row (app-threads.js deletingIn).
   function renderNew(d) {
     const deleting = B.deletingIn(d);
     const unsent = B.unsentAsks(d);

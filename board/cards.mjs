@@ -40,7 +40,7 @@ import { readDelivered } from './marks.mjs';
 import { answer, handOver, readMessages, readText } from './messages.mjs';
 import { textReadAt } from './message-state.mjs';
 export { readActedOn, readDelivered } from './marks.mjs';
-import { HUB, WAIT_OVER, AUDIT, RECORDS, MESSAGE_LIMIT, hubLine, keptDetail, keptInputs, saysSame, timeWords } from './hub-lines.mjs';
+import { HUB, WAIT_OVER, AUDIT, TAKEN_BACK, RECORDS, MESSAGE_LIMIT, hubLine, keptDetail, keptInputs, saysSame, timeWords } from './hub-lines.mjs';
 import { conditionStands } from './row-taps.mjs';
 import { marked } from '../hub/pr-report.mjs';
 import { cardPRs, hasPR, prRefOf, storedPRs } from '../shared/card-prs.mjs';
@@ -344,13 +344,14 @@ export async function appendRecord(site, key, { call, result, reason, inputs }, 
 }
 export const readRecords = async (site, key) => (await readLog(threadFile(site, key))).filter((m) => m.kind === AUDIT);
 // The one reader of a thread file for everything that reads it as speech, status and state: its lines without the
-// data-only RECORDS, which carry no who, each wait line a wait's end names marked over (waitsOver). Only
+// data-only RECORDS or the lines of a send taken back, each wait line a wait's end names marked over (waitsOver). Only
 // readRecords, appendRecord and a thread's move read the file whole.
 /** @returns {Promise<ThreadLine[]>} */
 export async function readThreadLog(file) {
   const all = await readLog(file);
-  const ended = new Set(all.filter((m) => m.kind === WAIT_OVER).map((m) => m.of));
-  return all.filter((m) => !RECORDS.includes(m.kind)).map((m) => (ended.has(m.ts) ? { ...m, over: true } : m));
+  const named = (kind) => new Set(all.filter((m) => m.kind === kind).map((m) => m.of));
+  const [ended, gone] = [named(WAIT_OVER), named(TAKEN_BACK)];
+  return all.filter((m) => !RECORDS.includes(m.kind) && !gone.has(m.sendId)).map((m) => (ended.has(m.ts) ? { ...m, over: true } : m));
 }
 // key is <file>/<id>, or ask:<event id> for an ask's thread.
 // A message holds at most MESSAGE_LIMIT characters; a longer one is refused for the orchestrator to rewrite shorter or
@@ -1053,8 +1054,8 @@ async function relateItem(site, key, other, on, { who = 'love', sendId } = {}) {
 // docs/adr/2026-12-04-2330-the-owner-adds-and-removes-blockers-by-hand.md
 // The owner's pick or × in card key's Blocked by row: one blocker (dep: a card's key, or a PR or another board's task as
 // typed) put on (on) or taken off, every other dep kept, or its condition (until) set, replacing any, or cleared, a
-// named one only while it stands. It goes through changeItem's steps for a block, with the owner's line and the tap's
-// sendId in key's thread, and an Unblocks or No longer blocks line on this board's card. Any lane takes it. → changeItem's result, or null when nothing changed.
+// named one only while it stands, with the owner's line and the tap's sendId in key's thread, and an Unblocks or No
+// longer blocks line on this board's card. Any lane takes it. → changeItem's result, or null when nothing changed.
 async function blockItem(site, key, { dep, until, on, sendId }) {
   const { itemFile, item } = await loadToChange(site, key);
   const file = parseKey(key).file;
@@ -1094,8 +1095,7 @@ export function archiveTag(site, name, archived) {
 }
 
 // The owner's Block, Unblock, Done or Reopen tap (card-hold {key, hold, until?}, card-done {key} or card-reopen {key}),
-// or a row's pick or × (row-taps.mjs, and card-block {key, dep or until, on}), recorded in the item file with a thread
-// line; a Done closes as any close does
+// or a row's pick or × (row-taps.mjs, and card-block {key, dep or until, on}), recorded in the item file with a line
 // (docs/adr/2026-11-02-2044-the-cli-and-board-server-do-the-boards-housekeeping.md). An Unblock that leaves nothing
 // blocking it ends its block (blockEnded). A Reopen reopens its ticket, ctx its calls. → the item set result, or null
 // with nothing to write.
@@ -1120,7 +1120,7 @@ export async function recordOwnerTap(site, kind, data, /** @type {{run?: Functio
   const said = { text: COMMANDS.done, who: 'love', command: 'done', sendId };
   const item = itemFile.items.find((it) => it.id === id) || fail(`item file "${slug}" has no item "${id}"`);
   // docs/adr/2026-11-18-2359-a-done-card-stays-done-when-commented-and-only-reopen-moves-it-back.md: a Done card's
-  // Reopen moves it back to In Review, for more discussion; one not in Done has nothing to reopen.
+  // Reopen moves it back to In Review.
   if (kind === 'card-reopen') {
     if (item.lane !== 'done') return null;
     await appendCommand(site, key, { who: 'love', command: 'reopened', sendId });

@@ -1,5 +1,7 @@
 # Deleting a New ask reads deleting… on its own row
 
+Superseded in part by [a failed send retries by itself, and an X takes it back](2026-12-26-1045-a-failed-send-retries-by-itself-and-an-x-takes-it-back.md): a Delete that failed reads deleting… in red and retries by itself, and one the board refuses reads "refused: " and why. Neither has a Retry.
+
 Card #1071 (T-721). The owner (11/18): "Deleting from new should change status to deleting… instead of making a new
 row", then: "Make sure this also deletes the created task if applicable", with one id linking the send, the ask and the
 task, and on a task already triaged: "Delete it too, unless a build has started … need to show not deleted with retry
