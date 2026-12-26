@@ -312,9 +312,11 @@ test('a scroll of the board\'s own while typing, such as room made above it, sta
 });
 
 test('after a turn of the phone with the keyboard up, no place from the other width is gone back to, only the slide left', { skip: !chromeInstalled }, async () => {
-  await onHomeScreen(async ({ ev }) => {
+  await onHomeScreen(async ({ tab, ev }) => {
     await up(ev);
-    await ev(`dispatchEvent(new Event('touchmove')); dispatchEvent(new Event('orientationchange'))`);
+    await ev(`dispatchEvent(new Event('touchmove'))`);
+    await tab.cdp('Emulation.setDeviceMetricsOverride', { width: 700, height: HEIGHT, deviceScaleFactor: 1, mobile: true });
+    await settle(tab);
     await closed(ev);
     assert.deepEqual([await ev('scrollY'), await ev('vv.offsetTop')], [389 - SHORT, 0]);
   });

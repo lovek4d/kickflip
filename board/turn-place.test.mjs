@@ -1,8 +1,9 @@
 // docs/adr/2026-12-26-1130-a-turned-phone-keeps-the-line-being-read.md
 // The real board scripts and stylesheet in headless Chrome over a stub server, on a phone turned on its side and back:
 // the line being read keeps its place on the board, in an open sheet and on the board behind it. Chrome keeps its scroll
-// as the size changes, so the page moves itself as Safari does (seen in the iOS 26.0 simulator): it scrolls as the
-// resize event comes, before the board hears of it, and once more after.
+// as the size changes, so the page moves itself as an iPhone does (seen in the iOS 26.0 simulator): it scrolls as the
+// resize event comes, before the board hears of it, and once more after. In the app opened from the Home Screen it can
+// scroll before the resize too. No orientationchange is sent, as that app sends none.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -102,8 +103,11 @@ function scenario() {
     at: (where) => marks[where].getBoundingClientRect().top - topIn(where),
     // Waits for the mark to come to `want`, up to the board's last put-back.
     async back(where, want) { for (let i = 0; i < 180 && Math.abs(this.at(where) - want) > 1; i++) await frame(); return this.at(where); },
-    // The phone begins to turn, the layout still the old one; the resize that follows scrolls the page by px.
-    turn(px) { shift = px; dispatchEvent(new Event('orientationchange')); },
+    // Until the board has recorded the place, its page and size still: this is called with the records then due.
+    rest: () => new Promise((r) => win.BoardUI.rest(r)),
+    // The phone turns next: the resize scrolls the page by px, and with early the page scrolls before it too, at the old
+    // width, as the app opened from the Home Screen does.
+    async turn(px, early) { shift = px; if (early) await this.scrollBy(px); },
     // The owner's touch on the open sheet, else on the board.
     touch() { (sheetBody() || main).dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch' })); },
     // The board loads again, with card id gone.
@@ -123,7 +127,8 @@ ${SCRIPTS.map((f) => `<script src="/app/${f}"></script>`).join('\n')}
 <script>(${scenario})()</script></body></html>`;
 
 // Runs steps on a phone `side` px long and 402px across, upright: ev evaluates in the page, turn turns it, the page
-// scrolling itself as Safari's does.
+// scrolling itself as Safari's does, and before the size changes too with early; short(px) takes px off its height at the
+// same width.
 async function onPhone(side, steps) {
   const server = http.createServer((req, res) => {
     const p = new URL(req.url, 'http://x').pathname;
@@ -150,13 +155,15 @@ async function onPhone(side, steps) {
     await loaded;
     await ev('T.ready()');
     let upright = true;
-    const turn = async () => {
+    const turn = async ({ early = false } = {}) => {
       upright = !upright;
-      await ev('T.turn(-150)');
+      await ev('T.rest()');
+      await ev(`T.turn(-150, ${early})`);
       if (upright) await size(402, side); else await size(side, 402);
       await ev('T.settle()');
     };
-    await steps({ ev, turn });
+    const short = async (px) => { await size(402, side - px); await ev('T.settle()'); };
+    await steps({ ev, turn, short });
   } finally {
     await tab.close();
     server.closeAllConnections();
@@ -172,12 +179,15 @@ for (const side of [874, 956]) {
   test(`${phone}, turning it and back keeps the line being read on the board`, { skip: !chromeInstalled }, () => onPhone(side, async ({ ev, turn }) => {
     const holds = async (what, id) => {
       const at = await ev(`T.mark('board', '${id}')`);
-      await turn();
-      near(await ev(`T.at('board')`), at, `${what}, turned`);
-      await ev('T.scrollBy(90)');
-      near(await ev(`T.at('board')`), at, `${what}, after Safari scrolled once more`);
-      await turn();
-      near(await ev(`T.at('board')`), at, `${what}, turned back`);
+      for (const early of [false, true]) {
+        const how = early ? `${what}, the page scrolling before its size changed` : what;
+        await turn({ early });
+        near(await ev(`T.at('board')`), at, `${how}, turned`);
+        await ev('T.scrollBy(90)');
+        near(await ev(`T.at('board')`), at, `${how}, after the browser scrolled once more`);
+        await turn({ early });
+        near(await ev(`T.at('board')`), at, `${how}, turned back`);
+      }
       await ev('T.touch()');
     };
     await ev(`T.place('t12', -20)`);
@@ -227,14 +237,14 @@ for (const side of [874, 956]) {
     await ev(`T.notes('t12')`);
     await ev(`T.scrollBy(1500, 'sheet')`);
     const line = await ev(`T.mark('sheet')`);
-    await turn();
+    await turn({ early: true });
     near(await ev(`T.back('sheet', ${line})`), line, 'the sheet, turned');
     near(await ev(`T.back('board', ${board})`), board, 'the board behind it, turned');
     // Read on in the sheet: the board behind keeps its place.
     await ev('T.touch()');
     await ev(`T.scrollBy(400, 'sheet')`);
     const read = await ev(`T.mark('sheet')`);
-    await turn();
+    await turn({ early: true });
     near(await ev(`T.back('sheet', ${read})`), read, 'read on in the sheet, turned back');
     near(await ev(`T.back('board', ${board})`), board, 'the board behind it, turned back');
     await turn();
@@ -242,6 +252,25 @@ for (const side of [874, 956]) {
     near(await ev(`T.at('board')`), board, 'the board as the sheet closed, turned');
     await turn();
     near(await ev(`T.at('board')`), board, 'the board after the sheet, turned back');
+    // Opened anew at its top, the sheet stays there.
+    await ev(`T.notes('t12')`);
+    await turn();
+    assert.equal(await ev(`document.querySelector('#readerSheet .reader-body').scrollTop`), 0, 'a sheet opened anew, turned');
+  }));
+
+  test(`${phone}, a height that changes at the same width, as for a keyboard, moves nothing, and a scroll with no touch is kept`, { skip: !chromeInstalled }, () => onPhone(side, async ({ ev, turn, short }) => {
+    await ev(`T.place('t12', -20)`);
+    await ev('T.rest()');
+    // A place not recorded yet: a turn would go back to the one before it.
+    await ev('T.scrollBy(300)');
+    const was = await ev('T.scrollNow()');
+    await short(300);
+    assert.equal(await ev('T.scrollNow()'), was, 'shorter');
+    await short(0);
+    assert.equal(await ev('T.scrollNow()'), was, 'as tall as before');
+    const at = await ev(`T.mark('board', 't16')`);
+    await turn({ early: true });
+    near(await ev(`T.at('board')`), at, 'scrolled with no touch, turned');
   }));
 
   test(`${phone}, a task held low on the screen is on it when turned, and a sheet followed at its end stays there`, { skip: !chromeInstalled }, () => onPhone(side, async ({ ev, turn }) => {

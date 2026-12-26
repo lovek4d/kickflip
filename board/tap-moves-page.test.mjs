@@ -218,7 +218,8 @@ const PAGE = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewp
 ${SCRIPTS.map((f) => `<script src="/app/${f}"></script>`).join('\n')}
 <script>(${scenario})()</script></body></html>`;
 
-// Runs steps in a tab `width` px wide: ev evaluates in the page, tapAt taps the point an expression gives with a finger.
+// Runs steps in a tab `width` px wide: ev evaluates in the page, tapAt taps the point an expression gives with a finger,
+// size changes the tab's.
 async function onBoard({ width = 390, height = 844, calm = false }, steps) {
   const server = http.createServer((req, res) => {
     const p = new URL(req.url, 'http://x').pathname;
@@ -237,7 +238,8 @@ async function onBoard({ width = 390, height = 844, calm = false }, steps) {
       if (r.exceptionDetails) throw new Error(`${expression}: ${r.exceptionDetails.exception?.description ?? r.exceptionDetails.text}`);
       return r.result.value;
     };
-    await tab.cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 900 });
+    const size = (w, h) => tab.cdp('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: width < 900 });
+    await size(width, height);
     await tab.cdp('Emulation.setTouchEmulationEnabled', { enabled: true });
     await tab.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: calm ? 'reduce' : 'no-preference' }] });
     await tab.cdp('Page.enable');
@@ -251,7 +253,7 @@ async function onBoard({ width = 390, height = 844, calm = false }, steps) {
       await tab.cdp('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
       await ev('T.settle()');
     };
-    await steps({ ev, tapAt });
+    await steps({ ev, tapAt, size });
   } finally {
     await tab.close();
     server.closeAllConnections();
@@ -413,10 +415,13 @@ for (const width of [390, 1280]) {
   }));
 }
 
-test('a tap that moves the task a turned phone kept leaves the tasks around it where they were', { skip: !chromeInstalled }, () => onBoard({}, async ({ ev }) => {
+test('a tap that moves the task a turned phone kept leaves the tasks around it where they were', { skip: !chromeInstalled }, () => onBoard({}, async ({ ev, size }) => {
   await ev(`T.place('t30', -2)`);
+  // Until the board has recorded its place.
+  await ev('new Promise((r) => BoardUI.rest(r))');
+  await size(844, 390);
+  await ev('T.settle()');
   const next = await ev(`T.top('t31')`);
-  await ev(`dispatchEvent(new Event('orientationchange'))`);
   await ev(`T.enqueue('t30', { kind: 'card-bump' })`);
   assert.ok(Math.abs(await ev(`T.top('t31')`) - next) <= 1, 'the task after it, bumped');
   // The task before it is the topmost on screen now, and it comes back below that one.

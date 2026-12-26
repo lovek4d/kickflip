@@ -1,6 +1,7 @@
-// A phone turned on its side and back: the line being read at the top of a scrolled box (readingLine), who holds their
-// place through a turn (onTurn), and every box scrolled inside the page, an open sheet's body or the sidebar's list,
-// holding its own. The board's lanes hold theirs in app-core.js. Load it after ui.js; it adds to BoardUI.
+// A phone turned on its side and back: the line being read at the top of a scrolled box (readingLine), a place recorded
+// once the page is still (rest), who holds their place through a turn (onTurn), and every box scrolled inside the page,
+// an open sheet's body or the sidebar's list, holding its own. The board's lanes hold theirs in app-core.js. Load it
+// after ui.js; it adds to BoardUI.
 // docs/adr/2026-12-26-1130-a-turned-phone-keeps-the-line-being-read.md
 (function () {
   const topOf = (/** @type {Range | Element} */ el) => el.getBoundingClientRect().top;
@@ -79,9 +80,32 @@
     return { find, offset: topOf(charAt(node, offset)) - top };
   }
 
-  // Each place held through a turn: start() as it begins, the old layout still readable, then hold(last) as the size
-  // changes and at each of these times after, in ms. Safari scrolls the page itself as it turns, once more some 300 ms
-  // on, and nothing says when it is done.
+  // How long, in ms, the page is still before a place is recorded. An iPhone can scroll the page and lay it out anew up
+  // to 200 ms before the resize that says it has turned, and that scroll is never recorded.
+  const STILL = 400;
+  // The width the page is laid out at, which a pinch zoom leaves alone.
+  const widthNow = () => document.documentElement.clientWidth;
+  // The width of the page the places were recorded at, first read as one is asked for: reading it lays the page out.
+  let width = null;
+  const due = new Set();
+  let wait;
+  // Calls settle, which records a place, once nothing has asked for a record for STILL ms; at a new width the resize is
+  // still to come, and none is made.
+  function rest(settle) {
+    width ??= widthNow();
+    due.add(settle);
+    clearTimeout(wait);
+    wait = setTimeout(() => {
+      if (widthNow() !== width) return;
+      const now = [...due];
+      due.clear();
+      now.forEach((record) => record());
+    }, STILL);
+  }
+
+  // Each place held through a turn: start() as the page's width changes, the browser having moved the page by then, so
+  // it goes by the place recorded before; then hold(last) at once and at each of these times after, in ms. Safari scrolls
+  // the page itself as it turns, once more some 300 ms on, and nothing says when it is done.
   const HOLDS = [50, 300, 900, 1500];
   const holders = new Set();
   let timers = [];
@@ -94,49 +118,79 @@
       holdAll(last);
     }, ms));
   }
-  // Adds holder, {start, hold}. → what removes it.
+  function resized() {
+    if (widthNow() !== width) {
+      width = widthNow();
+      clearTimeout(wait);
+      due.clear();
+      for (const holder of holders) holder.start();
+    } else if (!timers.length) return;
+    holdAll(false);
+    schedule();
+  }
+  // Adds holder, {start, hold, settle?}, settle what it passes to rest. → what removes it.
   function onTurn(holder) {
     holders.add(holder);
-    return () => holders.delete(holder);
+    return () => { holders.delete(holder); due.delete(holder.settle); };
   }
 
-  // Each scrolled box and its place: {line, at}, at the scroll it was last put to; no line means the box's end, such as a
-  // log being followed. Kept until the owner touches the box or it is scrolled some other way, so turning back is exact.
+  // Each scrolled box and its place: {line, held, at}. No line means the box's end, such as a log being followed. held
+  // while a turn puts it back, until the owner touches it; at is the scroll the turn left it at, and a box still there
+  // keeps its place, so turning back is exact.
   const boxes = new Map();
+  // The boxes scrolled since their places were recorded.
+  const moved = new Set();
   // A box's part in view, below what it keeps clear at its top.
   const viewOf = (box) => {
     const { top, bottom } = box.getBoundingClientRect();
     return { top: top + (parseFloat(getComputedStyle(box).scrollPaddingTop) || 0), bottom };
   };
+  function settleBoxes() {
+    for (const box of boxes.keys()) if (!box.isConnected) boxes.delete(box);
+    for (const box of moved) {
+      if (boxes.get(box)?.at === box.scrollTop) continue;
+      const atEnd = box.scrollHeight - box.clientHeight - box.scrollTop <= 1;
+      const line = atEnd || !(box.scrollTop > 0) ? null : readingLine(() => box, viewOf(box));
+      if (box.scrollTop > 0 && (atEnd || line)) boxes.set(box, { line, held: false, at: null }); else boxes.delete(box);
+    }
+    moved.clear();
+  }
   const boxHolder = {
-    start() {
-      for (const [box, { at }] of boxes) if (box.scrollTop !== at) boxes.delete(box);
-      for (const box of document.body.querySelectorAll('*')) {
-        // The board's own column is app-core.js's.
-        if (!(box.scrollTop > 0) || boxes.has(box) || box.matches('.split > main')) continue;
-        const atEnd = box.scrollHeight - box.clientHeight - box.scrollTop <= 1;
-        const line = atEnd ? null : readingLine(() => box, viewOf(box));
-        if (atEnd || line) boxes.set(box, { line, at: box.scrollTop });
-      }
-    },
-    hold() {
+    settle: settleBoxes,
+    start() { moved.clear(); for (const kept of boxes.values()) kept.held = true; },
+    hold(last) {
       for (const [box, kept] of boxes) {
+        if (!kept.held) continue;
         const word = kept.line?.find();
         if (word) box.scrollTop += topOf(word) - viewOf(box).top - kept.line.offset;
         else if (!kept.line) box.scrollTop = box.scrollHeight;
         kept.at = box.scrollTop;
+        kept.held = !last;
       }
     },
   };
+  function restBox(box) {
+    moved.add(box);
+    rest(settleBoxes);
+  }
+  const letGo = (kept) => Object.assign(kept, { held: false, at: null });
 
   if (typeof document !== 'undefined') {
     onTurn(boxHolder);
-    globalThis.addEventListener?.('orientationchange', () => { for (const holder of holders) holder.start(); schedule(); });
-    globalThis.addEventListener?.('resize', () => { if (timers.length) { holdAll(false); schedule(); } });
+    globalThis.addEventListener?.('resize', resized);
+    globalThis.addEventListener?.('scroll', (ev) => {
+      const box = /** @type {Element} */ (ev.target);
+      // The page's own scroll and the board's column are app-core.js's. A box a turn holds is put back, not recorded.
+      if (typeof box?.scrollTop === 'number' && !box.matches('.split > main') && !boxes.get(box)?.held) restBox(box);
+    }, { capture: true, passive: true });
+    // A sheet that closes can open next on something else, at its top, which sends no scroll.
+    globalThis.addEventListener?.('close', (ev) => {
+      for (const [box, kept] of boxes) if (/** @type {Element} */ (ev.target).contains(box)) { letGo(kept); restBox(box); }
+    }, true);
     for (const type of ['pointerdown', 'touchmove', 'wheel', 'keydown']) {
-      globalThis.addEventListener?.(type, (ev) => { for (const box of boxes.keys()) if (type === 'keydown' || box.contains(ev.target)) boxes.delete(box); }, { capture: true, passive: true });
+      globalThis.addEventListener?.(type, (ev) => { for (const [box, kept] of boxes) if (type === 'keydown' || box.contains(ev.target)) letGo(kept); }, { capture: true, passive: true });
     }
   }
 
-  Object.assign(globalThis.BoardUI, { readingLine, onTurn });
+  Object.assign(globalThis.BoardUI, { readingLine, rest, onTurn });
 })();
