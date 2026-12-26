@@ -4403,7 +4403,7 @@ test('a tap anywhere on an asleep board, refresh included, asks the hub for noth
   b.view.unmount();
 });
 
-test("an open card shows its workflow buttons below a final details line of GitHub links, and colours orange the control that clears the card's action: Questions links to its first question, a grill whose brief the orchestrator owes reads preheating in blue", async () => {
+test("an open card shows its workflow buttons below a final details line of GitHub links, and colours orange the control that clears the card's action: Questions links to its first question, a grill whose brief the orchestrator owes reads briefing grill… in orange", async () => {
   const draft = { state: 'OPEN', isDraft: true, number: 7, url: 'https://github.com/o/r/pull/7', checks: { state: 'pass' } };
   const ready = { ...draft, isDraft: false };
   const install = { url: 'itms-services://?action=download-manifest&url=https://m/x/manifest.plist', label: null, older: false };
@@ -4411,7 +4411,7 @@ test("an open card shows its workflow buttons below a final details line of GitH
   const cards = [
     workCard('A1', { ...asking, action: { kind: 'questions', url: 'questions.html#q7', label: 'Answer 1 question' } }),
     workCard('A2', { bumpable: true }),
-    workCard('A3', { grilling: true, planning: 'preheating' }),
+    workCard('A3', { grilling: true, planning: { words: 'briefing grill…', briefing: true } }),
     workCard('A4', { lane: 'done' }),
     workCard('A5', { ...asking, ownerBlock: { until: null }, holdable: true, action: null }),
     workCard('P1', { ...asking, action: { kind: 'pick', url: 'questions.html#q7', label: 'Prototypes ready: pick an option' } }),
@@ -4454,7 +4454,8 @@ test("an open card shows its workflow buttons below a final details line of GitH
   assert.equal(b.root.querySelector('.action-row.external'), null);
   assert.equal(row('w/D1').querySelector('.actions a[target="_blank"]'), null);
   assert.equal(row('w/R1').querySelector('.external-links .resolves'), null);
-  assert.match(b.root.querySelector('details.item[data-key="w/A3"] summary .line3.sub.agent.planner').textContent, /^preheating$/);
+  assert.match(b.root.querySelector('details.item[data-key="w/A3"] summary .line3.sub.agent').textContent, /^briefing grill…$/);
+  assert.equal(b.root.querySelector('details.item[data-key="w/A3"] summary .line3.planner'), null, 'in orange, not a planner’s blue');
   assert.equal(b.root.querySelector('details.item[data-key="w/A2"] summary .line3.planner'), null);
 });
 

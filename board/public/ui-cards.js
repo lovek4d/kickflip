@@ -260,6 +260,8 @@
     const classes = `line3 sub agent${it.builder.planner ? ' planner' : ''}${tone(it)}`;
     return `<div class="${classes}">${builderLine(it.builder, links, it.builder.stopped ? '' : undefined)}</div>`;
   }
+  // The words of an agent on the task (run-steps.mjs liveAgents): a brief being written in orange, an agent working in blue.
+  const agentStatus = ({ words, since, briefing }, links) => `<div class="line3 sub agent${briefing ? '' : ' planner'}">${countedText('', words, since, links)}</div>`;
   // docs/adr/2026-12-04-1930-a-busy-host-hold-draws-as-the-cards-live-status-line.md
   // A build only the busy host holds (domain.mjs busyHolds) reads its hold as the live status line, in orange, counting
   // from when the hold began, with no dot since nothing runs.
@@ -499,10 +501,8 @@
     const ids = it.ticket ? ticketChip(it) : taskChip(it);
     // A card shows its ticket, or Task when it has none.
     const chips = `${prChips(it)}${commentsChip(it)}${commitChip(it)}${reviewChips(it)}`;
-    // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md: preheating or planning
-    // prototype, in blue, until the orchestrator is on the brief, when it reads thinking….
     const status = it.busyHold ? busyStatus(it.busyHold, links)
-      : it.planning && !it.builder && !(it.briefing && it.working) ? `<div class="line3 sub agent planner">${countedText('', it.planning, it.planningSince, links)}</div>`
+      : it.planning ? agentStatus(it.planning, links)
       : it.landLine ? landStatus(it, links)
       : it.verifying && !it.rebaseFailed ? `<div class="line3 sub agent${tone(it)}">${countedText('', it.verifying.words, it.verifying.since, links)}</div>`
       : shownWait(it) && !it.builder ? `${it.rebaseFailed ? `<div class="line3 sub">${countedText('', it.rebaseFailed, it.rebaseFailedAt, links, '')}</div>` : ''}${orchestratorStatus(it)}`
@@ -511,8 +511,8 @@
       : it.landStopped ? `<div class="line3 sub">${countedText('', it.landStopped.words, it.landStopped.at, links, '')}</div>`
       : it.working ? orchestratorStatus(it)
       : nextWords(it) ? `<div class="line3 sub next${it.lane === 'todo' || it.lane === 'done' || it.ownerBlock || it.condition ? ' idle' : it.nextInfo ? ' info' : ''}">Next: ${linkText(nextWords(it), links)}</div>` : '';
-    // A blue row for each reader and skill running beside the work, under the status line always.
-    const readers = (it.readers || []).map((r) => `<div class="line3 sub agent planner">${countedText('', r.skill ? `Skill running · /${r.skill}` : 'Reader · reading', r.since, links)}</div>`).join('');
+    // A row for each agent beside the work, under the status line always.
+    const besides = (it.beside || []).map((r) => agentStatus(r, links)).join('');
     const eta = it.eta && it.builder ? `<div class="line3 sub eta">${escText(etaLine(it.eta))}</div>` : '';
     // The owner step's code check, which closes the card when it passes (docs/adr/2026-11-04-2308-an-owner-step-can-carry-a-code-check.md).
     const ownerCheck = it.action?.check;
@@ -520,7 +520,7 @@
       : `<div class="line3 sub check">${linkText(`Checks: ${ownerCheck.words}`, links)}</div>`;
     const tags = tagChips(it);
     return `${cardActions(it, links)}<div class="line1 title">${ids ? `${ids} ` : ''}${tags ? `${tags} ` : ''}${markHtml(refText(it.title, links), words)}</div>
-      ${status}${releaseLine(it.release, links)}${readers}${check}${eta}
+      ${status}${releaseLine(it.release, links)}${besides}${check}${eta}
       ${chips ? `<div class="line2 meta">${chips}</div>` : ''}
       ${timeLine(it, unread, progressBar(phaseStrip(it)), links)}`;
   }

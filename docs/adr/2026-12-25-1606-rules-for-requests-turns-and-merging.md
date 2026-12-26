@@ -8,7 +8,7 @@ These rules were written only in the glossary. Each was checked against the code
 
 ### Reader
 
-- A reader that runs beside the task's work shows as a row of its own on the task, "Reader · reading (2m)", under the task's own status line.
+- A reader that runs beside the task's work shows as a row of its own on the task, "reading… (2m)", under the task's own status line ([a task's live status says what each agent is doing in one phrase](2026-12-26-0830-a-tasks-live-status-says-what-each-agent-is-doing-in-one-phrase.md)).
 
 ### Action button
 

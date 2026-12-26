@@ -883,7 +883,7 @@ _Avoid_: watch, ticket follow
 
 **Live status**:
 The one line under a task's title that says what is happening on it now, such as "Working · fix for the scroll jump (5m)". It is replaced as things change, and its history is the **Status log**.
-Rules: [live status and status log are separate terms](docs/adr/2026-11-16-0500-live-status-and-status-log-are-separate-terms.md), [every live status ends with its duration](docs/adr/2026-12-17-1910-every-live-status-ends-with-its-duration.md), [every run takes its lane's colour](docs/adr/2026-11-06-0145-every-run-takes-its-lanes-colour.md), [rules for agents and new tasks](docs/adr/2026-12-25-1608-rules-for-agents-and-new-tasks.md).
+Rules: [live status and status log are separate terms](docs/adr/2026-11-16-0500-live-status-and-status-log-are-separate-terms.md), [every live status ends with its duration](docs/adr/2026-12-17-1910-every-live-status-ends-with-its-duration.md), [every run takes its lane's colour](docs/adr/2026-11-06-0145-every-run-takes-its-lanes-colour.md), [a task's live status says what each agent is doing in one phrase](docs/adr/2026-12-26-0830-a-tasks-live-status-says-what-each-agent-is-doing-in-one-phrase.md), [rules for agents and new tasks](docs/adr/2026-12-25-1608-rules-for-agents-and-new-tasks.md).
 _Avoid_: status line, progress line
 
 **Current task**:

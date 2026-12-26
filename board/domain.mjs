@@ -33,9 +33,9 @@ import { saying, spoken, withRefs } from '../shared/refs.mjs';
 import { sendsAway } from './requests.mjs';
 import { agentName } from './agent-names.mjs';
 import { briefNext } from './brief-next.mjs';
-import { investigateNext, investigationOwed, readersOf, runWait } from './reader-waits.mjs';
+import { investigateNext, investigationOwed, runWait } from './reader-waits.mjs';
 import { visualWait } from './visual-requests.mjs';
-import { ANSWER, BRIEF_KINDS, BRIEF_WORD, HELPER, READER, REPORT, beside, builds, inPhaseOf, inQueue, kindNow, movesCard, ownsBuild, plannerOfPhase, plannerWord, plans, queuedPlannerCard } from './agent-kinds.mjs';
+import { ANSWER, BRIEF_KINDS, HELPER, READER, REPORT, beside, builds, inPhaseOf, inQueue, kindNow, liveWords, movesCard, ownsBuild, plannerOfPhase, plans, queuedPlannerCard } from './agent-kinds.mjs';
 import { PICK_URL, prototypesOf, roundState } from './prototype-rounds.mjs';
 import { OWNER_WORDS, reviewWords } from './next-words.mjs';
 import { briefsDue, resumesDue, STAGED_PHASES, unlaunched } from './briefs-due.mjs';
@@ -46,7 +46,7 @@ import { checkingSince, closedAt, handedBackAt, landRests, landRound, newestBuil
 import { closedByOwner } from './close-cause.mjs';
 import { openLand, readLand } from './land-state.mjs';
 import { atLastPlace, byTime, isMove, landingOf, waitsOver } from './landing-line.mjs';
-import { reachedPhaseOf, reviewLine, runSteps, stageOf, withSteps } from './run-steps.mjs';
+import { liveAgents, reachedPhaseOf, reviewLine, runSteps, stageOf, withSteps } from './run-steps.mjs';
 import { LAND_HOLDS, landWait, shownLand } from './land-step.mjs';
 import { reviewed, mergeOwed, placeMergeWait, stepsOwed, mergeAnywayOf } from './merge-wait.mjs';
 import { fixesDue, redOf } from './ci-fix.mjs';
@@ -326,7 +326,6 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
   const reads = inPhaseOf(READER, { lane, storedLane, storedPhase: it.phase });
   const owed = BRIEF_KINDS.filter((k) => k !== READER || reads).map((k) => it.briefs?.find((b) => b.kind === k && !b.brief)).find(Boolean);
   const briefing = owed?.kind ?? null;
-  const drawing = agents.find((a) => plannerWord(a.kind) && kindNow(a.kind) !== READER && beside(a) && a.started && !a.done);
   // What holds the card's land (land-step.mjs shownLand), from the snapshot's landers, landHeld ({<kind>: words}, a
   // bumped card's landHeld.bumped), landSkips and landSessions. buildBoard takes it once it has the card's block.
   const lander = routeRecord(landers, key);
@@ -383,12 +382,8 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
     threadCount: thread.length + events.length, lastTs, othersAt,
     grilling: planningOf('grill', events, allRuns, askedAt), prototyping: planningOf('prototype', events, allRuns, askedAt), reading: planningOf(READER, events, allRuns, askedAt),
     // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md: the card's briefs, owed or
-    // waiting to launch, the kind whose brief the orchestrator owes (briefing), and the card's blue status word for them:
-    // the brief's while it is owed, else the word of the planner running beside its work.
+    // waiting to launch, and the kind whose brief the orchestrator owes (briefing).
     briefs: it.briefs || [], briefing, visualRequests: it.visual_requests || [],
-    planning: owed ? BRIEF_WORD[briefing] : drawing ? plannerWord(drawing.kind) : null, planningSince: (owed ? owed.at : drawing?.started) ?? null,
-    // A row for each reader and skill running beside the work.
-    readers: readersOf(agents),
     storedPhase: it.phase || null, phase: null, todoPhase: storedLane && storedLane !== 'todo' ? backInTodo(it) : 'new', landing,
     updatedAt: pr?.mergedAt || pr?.updatedAt || prs[least]?.merged_at || builder?.at || lastTs || null, ask: null, action: null,
     install: lane === 'done' ? null : installOf(it.install, pr),
@@ -700,7 +695,7 @@ function builderOf(agents, stored, lines = [], now, { alive = null, loggedOut = 
   const land = planner ? null : landingOf(lines, line, stored);
   // A failed verify is the builder's work again.
   const stage = stageOf(line ?? {});
-  const progress = land ? land.words : line ? withRefs(line.phase || line.planner ? line.text.replace(': ', ' · ') : line.text || null, line.refs) : planner ? plannerWord(kind) : null;
+  const progress = land ? land.words : line ? withRefs(line.phase || line.planner ? line.text.replace(': ', ' · ') : line.text || null, line.refs) : planner ? liveWords({ kind }) : null;
   // Once a build asked to pause has paused it is neither live nor stale, since the board
   // resumes it when its cause clears (docs/adr/2026-11-09-1300-a-card-pause-stops-its-builder-at-its-next-stopping-point.md).
   const pause = planner ? null : running.find((a) => a.pause)?.pause ?? null;
@@ -1134,7 +1129,7 @@ export function buildBoard(snapshot) {
     if (it.ask?.state === 'working' && !held) it.ask = ASK_WAITS(it.ask);
     if (it.kind !== 'work') continue;
     const steps = runSteps(it);
-    it.verifying = reviewLine(it, steps);
+    Object.assign(it, { verifying: reviewLine(it, steps), ...liveAgents(it, steps, threadViews[it.key]) });
     threadViews[it.key] = withSteps(markKept(markWaitStarts(onTopic(threadViews[it.key], topic), it.waits, topic), keptAt), steps);
   }
   // Items arrive in the order the page shows them (public/ui-order.js).

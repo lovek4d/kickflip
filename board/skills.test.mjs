@@ -325,19 +325,33 @@ test("agent stop stops the running skill and leaves a session's build beside it"
   fs.rmSync(audit('data', 'agents', 'A1.json'));
 });
 
-test('the task and its thread read "Skill running · /name" while it runs, beside a build and a reader, and its end waits on the orchestrator', () => {
-  const agents = { main: { kind: 'claude', model: 'opus', started: at(4) }, 'reader-0': { kind: READER, model: 'opus', beside: true, dispatched: 'hub', started: at(18) }, 'reader-1': { kind: READER, model: 'opus', beside: true, dispatched: 'hub', started: at(20), brief: { skill: 'grill-me' } } };
+test("a skill's own words lead with its name, and its task reads them", async () => {
+  place({ lane: 'progress' });
+  const started = at(20);
+  write(audit('data', 'agents', 'A1@reader-1.json'), { kind: 'reader', beside: true, label: '/grill-me', model: 'opus', dispatched: 'hub', started, session: { id: 's1', at: started }, brief: { skill: 'grill-me' } });
+  const r = await boardWith(['builder', 'progress', 'audit/A1', '--agent', 'reader-1', '--phase', 'reading', '--text', 'Reading the notes', '--site', 'audit'], actor('reader-1', 'grill-me'));
+  assert.deepEqual([r.code, r.err], [0, '']);
+  assert.equal(thread().filter((m) => m.kind === 'status').at(-1).text, 'Running /grill-me: Reading the notes');
+  const built = buildBoard({ fromWaves: false, events: [], owner: {}, prs: {}, now: Date.parse(at(30)), threads: { 'w/A1': thread() },
+    files: [{ slug: 'w', agents: { A1: { 'reader-1': record('reader-1') } }, itemFile: { internal: true, items: [{ id: 'A1', title: 'feat: one', lane: 'progress' }] } }] }).items[0];
+  assert.deepEqual(built.beside, [{ since: started, words: 'Running /grill-me · Reading the notes' }]);
+  fs.rmSync(audit('data', 'agents', 'A1@reader-1.json'));
+});
+
+test('a task reads "running /name…" while a skill runs, beside a build and a reader, its thread row "/name · working", and its end waits on the orchestrator', () => {
+  const up = (started) => ({ kind: READER, model: 'opus', beside: true, dispatched: 'hub', started, session: { id: 's', at: started } });
+  const agents = { main: { kind: 'claude', model: 'opus', started: at(4) }, 'reader-0': up(at(18)), 'reader-1': { ...up(at(20)), brief: { skill: 'grill-me' } } };
   const events = [{ id: 'e1', ts: at(19), kind: 'skill-run', data: { key: 'w/A1', skill: 'grill-me', text: 'the flow', sendId: 's1' } }];
   const built = (records, item = {}) => buildBoard({ fromWaves: false, events, owner: {}, prs: {}, now: Date.parse(at(30)),
     files: [{ slug: 'w', agents: { A1: records }, itemFile: { internal: true, items: [{ id: 'A1', title: 'feat: one', lane: 'progress', ...item }] } }] }).items[0];
   const it = built(agents);
-  assert.deepEqual(it.readers, [{ since: at(18) }, { since: at(20), skill: 'grill-me' }]);
+  assert.deepEqual(it.beside, [{ since: at(18), words: 'reading…' }, { since: at(20), words: 'running /grill-me…' }]);
   assert.equal(it.lane, 'progress');
   assert.equal(it.waits.some((w) => w.kind === 'reply'), false, 'the message waits on no orchestrator');
-  assert.match(textOf(ui.workLines({ ...it, blockedBy: [] })), /Reader · reading \(12m\) Skill running · \/grill-me \(10m\)/);
+  assert.match(textOf(ui.workLines({ ...it, blockedBy: [] })), /reading… \(12m\) running \/grill-me… \(10m\)/);
   const over = (more = {}) => ({ ...agents, 'reader-1': { ...agents['reader-1'], done: at(25), ...more } });
   const next = (records) => built(records).waits.find((w) => w.kind === 'run')?.next;
-  assert.deepEqual(built(over()).readers, [{ since: at(18) }]);
+  assert.deepEqual(built(over()).beside, [{ since: at(18), words: 'reading…' }]);
   assert.match(next(over({ report: 'w__A1-1.report.md' })), /Read \/grill-me's report, data\/run-notes\/w__A1-1\.report\.md, .*fix or file.*nothing in it needs doing; don't repeat what it says/);
   assert.match(next(over({ no_report: true })), /\/grill-me ended without its report: .*questions/);
   assert.equal(next(over({ stopped: { run: '/grill-me', at: at(25) } })), undefined, 'a stopped one owes nothing');
@@ -354,12 +368,12 @@ test('the task and its thread read "Skill running · /name" while it runs, besid
   const typed = msgs.find((m) => m.eventId === 'e1');
   assert.deepEqual([typed.who, typed.text, typed.state], ['love', '/grill-me the flow', 'answered']);
   const skillRow = (records, more = {}) => ui.threadMessages(threadOf('w/A1', { agents: { 'reader-1': records['reader-1'] ?? records }, events, ...more }));
-  assert.match(textOf(skillRow(agents)), /^You \/grill-me the flow \S+ [ap]m Skill working · \/grill-me \(10m\) · notes · stop/);
+  assert.match(textOf(skillRow(agents)), /^You \/grill-me the flow \S+ [ap]m \/grill-me · working \(10m\) · notes · stop/);
   assert.match(skillRow(agents), /class="link-text run-stop" data-agent-stop="[^"]+" data-what="skill" data-name="\/grill-me">stop</);
   const reader = ui.threadMessages(threadOf('w/A1', { agents: { 'reader-0': agents['reader-0'] } }));
   assert.match(textOf(reader), /Claude Opus reader · working \(12m\) · notes · stop/);
   /** @type {[object, string, RegExp][]} */
-  const ends = [[{ report: 'r.md' }, 'waiting', /Skill waiting · \/grill-me \(5m\) · notes · [^S]*$/], [{ no_report: true }, 'failed', /Skill failed · \/grill-me · notes/], [{ stopped: { run: '/grill-me', at: at(25) } }, 'stopped', /Skill stopped · \/grill-me · notes/]];
+  const ends = [[{ report: 'r.md' }, 'waiting', /\/grill-me · waiting \(5m\) · notes · [^S]*$/], [{ no_report: true }, 'failed', /\/grill-me · failed · notes/], [{ stopped: { run: '/grill-me', at: at(25) } }, 'stopped', /\/grill-me · stopped · notes/]];
   for (const [more, state, words] of ends) {
     const html = skillRow(over(more));
     assert.match(textOf(html), words, state);
@@ -367,7 +381,7 @@ test('the task and its thread read "Skill running · /name" while it runs, besid
     assert.doesNotMatch(html, /data-agent-stop/, 'only a running one stops');
   }
   const answered = [{ ts: at(26), who: 'claude', text: 'Filed it.', actor: { role: 'orchestrator' } }];
-  assert.match(textOf(skillRow(over({ report: 'r.md' }), { lines: answered })), /Skill finished · \/grill-me · notes/);
+  assert.match(textOf(skillRow(over({ report: 'r.md' }), { lines: answered })), /\/grill-me · finished · notes/);
   // A record and lines of the past kind draw as they are.
-  assert.match(textOf(skillRow({ kind: SKILL, started: at(20), done: at(25), brief: { skill: 'teach' } }, { lines: [{ ts: at(24), who: '/teach', kind: 'agent-answer', text: 'Weekly.' }] })), /\/teach Weekly\. .*Skill finished · \/teach/);
+  assert.match(textOf(skillRow({ kind: SKILL, started: at(20), done: at(25), brief: { skill: 'teach' } }, { lines: [{ ts: at(24), who: '/teach', kind: 'agent-answer', text: 'Weekly.' }] })), /\/teach Weekly\. .*\/teach · finished/);
 });

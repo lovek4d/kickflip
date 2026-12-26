@@ -24,7 +24,7 @@ test("a past reviewer still running shows as the card's reader and leaves the bu
   const built = (agents) => buildBoard({ fromWaves: false, events: [], owner: {}, prs: {}, now: Date.parse(at(30)),
     files: [{ slug: 'w', agents: { A1: agents }, itemFile: { internal: true, items: [{ id: 'A1', title: 'feat: one', lane: 'progress' }] } }] }).items[0];
   const it = built({ main: { kind: 'claude', model: 'opus', started: at(4) }, 'reviewer-1': past });
-  assert.deepEqual([it.readers, it.builder.planner], [[{ since: at(20) }], false]);
+  assert.deepEqual([it.beside, it.builder.planner], [[{ since: at(20), words: 'reading…' }], false]);
 });
 
 test("the thread names a past reviewer's run Reviewer with what it reviewed, and passes its findings through", () => {

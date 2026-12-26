@@ -1,13 +1,8 @@
 // docs/adr/2026-12-23-0100-research-and-review-are-one-reader-agent.md
-// What a card says of its readers (domain.mjs): the rows of those running beside its work, and what the orchestrator owes
-// before a read (its brief) and after it (the report's findings), and the reader it may send for a task it just sorted.
-import { READER, beside, kindNow } from './agent-kinds.mjs';
+// What the orchestrator owes before a read (its brief) and after it (the report's findings), and the reader it may send
+// for a task it just sorted.
+import { READER } from './agent-kinds.mjs';
 import { orchestratorLine } from './orchestrator-words.mjs';
-
-// The readers running beside the card's work as its rows read them, oldest first: [{since, skill?}], skill the owner's
-// that one runs.
-export const readersOf = (agents) => agents.filter((a) => kindNow(a.kind) === READER && beside(a) && a.started && !a.done)
-  .map((a) => ({ since: a.started, ...(a.skill ? { skill: a.skill } : {}) }));
 
 export const READER_JOB = '; say the job, a question to answer or faults to find in the plan or the diff, and name any skills to run with --skills';
 

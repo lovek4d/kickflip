@@ -2149,24 +2149,25 @@ test("briefsDue names each open card's agent due from a written brief: a grill o
   assert.deepEqual(briefsDue(items), [{ key: 'w/G1', kind: 'grill' }, { key: 'w/P1', kind: 'prototype' }, { key: 'w/X1', kind: 'grill' }, { key: 'w/R1', kind: 'reader' }]);
 });
 
-test("a card owing a brief reads the brief's word, blue, and waits on the orchestrator to write it, whatever it asks of the owner; a written one reads its agent's word, and a visual agent from before readers drew pages shows as a reader", () => {
+test("a card owing a brief reads briefing and what, and waits on the orchestrator to write it, whatever it asks of the owner; a written one reads nothing until its agent runs, and a visual agent from before readers drew pages reads as a reader", () => {
   const at = (m) => `2026-11-12T10:${String(m).padStart(2, '0')}:00.000Z`;
   const board = (items, agents = {}) => buildBoard({ fromWaves: false, events: [], owner: {}, prs: {}, now: Date.parse(at(30)), files: [{ slug: 'w', agents, itemFile: { internal: true, items } }] });
   const one = (item, agents) => board([{ id: 'A1', title: 'One', lane: 'todo', ...item }], agents ? { A1: agents } : {}).items[0];
   const owed = (kind) => one({ phase: `${kind === 'grill' ? 'grill' : 'prototyp'}ing`, briefs: [{ kind, at: at(5), ask: { text: 'Show me' } }] });
-  for (const [kind, word, output, name] of [['grill', 'preheating', 'questions', 'grill'], ['prototype', 'planning prototype', 'design', 'prototype']]) {
+  for (const [kind, word, output, name] of [['grill', 'briefing grill…', 'questions', 'grill'], ['prototype', 'briefing prototype…', 'design', 'prototype']]) {
     const it = owed(kind);
-    assert.deepEqual([it.briefing, it.planning], [kind, word], kind);
+    assert.deepEqual([it.briefing, it.planning], [kind, { since: at(5), words: word, briefing: true }], kind);
     assert.deepEqual(it.waits[0], { kind: 'brief', since: at(5), owed: at(5), picked: null, next: `Write the ${name} brief: item_brief w/A1 --kind ${name} --file <draft.md>, with what the discussion settled, what is still open, what the ${output} should cover and the files that matter${kind === 'prototype' ? '; name each prototype to draw on its own, and each owner request the task owes (a Prototype tap) as one of its own; each is one design to show, unless the brief names a real choice in how it looks or behaves, which gets a round of several options, each the whole design with only that part differing' : ''}` }, kind);
   }
   assert.equal(owed('grill').builder, null);
   const written = one({ phase: 'grilling', briefs: [{ kind: 'grill', at: at(5), brief: { heading: 'Brief for grill round 1', text: 'x', at: at(6) } }] });
   assert.deepEqual([written.briefing, written.planning, written.waits[0]?.kind], [null, null, undefined]);
   const drawing = one({ phase: 'discussing' }, { 'visual-1': { kind: 'visual', model: 'sonnet', started: at(7) } });
-  assert.deepEqual([drawing.planning, drawing.builder, drawing.readers], [null, null, [{ since: at(7) }]]);
+  assert.deepEqual([drawing.planning, drawing.builder, drawing.beside], [null, null, [{ since: at(7), words: 'reading…' }]]);
   for (const kind of ['grill', 'prototype', 'reader']) for (const lane of ['progress', 'review']) {
     const it = one({ lane, briefs: [{ kind, at: at(5) }] });
     assert.deepEqual([it.waits[0]?.kind, it.waits[0]?.since], ['brief', at(5)], `${kind} in ${lane}`);
+    assert.deepEqual([it.planning, it.beside], [null, [{ since: at(5), words: `briefing ${kind}…`, briefing: true }]], `${kind} beside the work in ${lane}`);
   }
   // A closed, split or folded card owes no brief, even one its record still carries.
   for (const kind of ['grill', 'prototype', 'reader']) assert.deepEqual(one({ lane: 'done', briefs: [{ kind, at: at(5) }] }).waits, [], `${kind} in done`);
@@ -2397,7 +2398,7 @@ test("a headless builder silent for 10 minutes is stale, its process alive or no
   }
 });
 
-test("a running planner's line is the card's builder line, marked planner, until a build runs, whose line wins; before its first line a planner reads its kind's word, grilling for a grill and prototyping for a prototype", () => {
+test("a running planner's line is the card's builder line, marked planner, until a build runs, whose line wins; before its first line a planner reads its kind's word and an ellipsis, grilling… for a grill and prototyping… for a prototype", () => {
   const status = (ts, text, extra = {}) => ({ ts, who: 'claude', kind: 'status', text, ...extra });
   const proto = { kind: 'prototype', model: 'sonnet', label: 'Prototype', started: '2026-10-23T10:00:00Z' };
   const build = { kind: 'claude', model: 'opus', label: 'Builder', started: '2026-10-23T10:10:00Z' };
@@ -2408,8 +2409,8 @@ test("a running planner's line is the card's builder line, marked planner, until
   const both = card({ main: proto, fix: build });
   assert.deepEqual([both.lane, both.builder.planner, both.builder.kind, both.builder.progress, both.builder.phase], ['progress', false, 'claude', 'Building · the page', 'working']);
   assert.equal(card({ main: build }).builder.planner, false);
-  assert.equal(card({ main: proto }, {}).builder.progress, 'prototyping');
-  assert.equal(card({ main: { ...proto, kind: 'grill', model: 'opus' } }, {}).builder.progress, 'grilling');
+  assert.equal(card({ main: proto }, {}).builder.progress, 'prototyping…');
+  assert.equal(card({ main: { ...proto, kind: 'grill', model: 'opus' } }, {}).builder.progress, 'grilling…');
   assert.equal(card({ main: build }, {}).builder.progress, null);
 });
 

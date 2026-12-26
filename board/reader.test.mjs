@@ -160,19 +160,28 @@ const READING = { kind: 'reader', model: 'opus', started: at(20), beside: true }
 
 test("a running reader leaves the task's status line to its work and shows as a row of its own; in Reading the task reads reading", () => {
   const both = built({}, { main: { kind: 'claude', model: 'opus', started: at(4) }, 'reader-1': READING });
-  assert.deepEqual([both.readers, both.builder.planner, both.planning], [[{ since: at(20) }], false, null]);
-  assert.deepEqual(built({}, { 'reader-1': { ...READING, done: at(25) } }).readers, []);
+  assert.deepEqual([both.beside, both.builder.planner, both.planning], [[{ since: at(20), words: 'reading…' }], false, null]);
+  assert.deepEqual(built({}, { 'reader-1': { ...READING, done: at(25) } }).beside, []);
   const own = built({ lane: 'todo', phase: 'reading' }, { main: { ...READING, beside: undefined } });
-  assert.deepEqual([own.readers, own.phase, own.builder.progress], [[], 'reading', 'reading']);
+  assert.deepEqual([own.beside, own.phase, own.builder.words], [[], 'reading', 'reading…']);
+});
+
+test('once a reader says what it is doing, its row and its own line read its word and that, with no ellipsis', () => {
+  const said = { ts: at(22), who: 'claude', kind: 'status', run: at(20), planner: true, phase: 'reading', text: 'Reading: Setting up a simulated iPhone' };
+  const words = 'Reading · Setting up a simulated iPhone';
+  assert.deepEqual(built({}, { 'reader-1': READING }, { 'w/A1': [said] }).beside, [{ since: at(20), words }]);
+  assert.equal(built({ lane: 'todo', phase: 'reading' }, { main: { ...READING, beside: undefined } }, { 'w/A1': [said] }).builder.words, words);
 });
 
 test('a brief owed waits on the orchestrator in any open lane, and is the status line only in Reading', () => {
   const owed = { briefs: [{ kind: 'reader', at: at(5) }] };
   const review = built({ lane: 'review', ...owed });
   assert.match(review.waits.find((w) => w.kind === 'brief').next, /item_brief w\/A1 --kind reader --file <draft\.md>.*what the report should cover/);
-  assert.equal(review.planning, null);
+  const briefing = { since: at(5), words: 'briefing reader…', briefing: true };
+  assert.deepEqual([review.planning, review.beside], [null, [briefing]], 'beside the work, a row of its own');
   assert.equal(built({ phase: 'reading', ...owed }).planning, null, "a build's reading step is no planned read");
-  assert.equal(built({ lane: 'todo', phase: 'reading', ...owed }).planning, 'planning read');
+  const todo = built({ lane: 'todo', phase: 'reading', ...owed });
+  assert.deepEqual([todo.planning, todo.beside], [briefing, []]);
 });
 
 test("a finished reader waits on the orchestrator to read the report, by its file, and act on it", () => {
@@ -261,6 +270,6 @@ test("the thread draws the run's row under its model and its report, which is un
 });
 
 test('the card shows a reader running beside its work as a row under its status line', () => {
-  const it = { key: 'w/A1', kind: 'work', lane: 'progress', title: 'feat: one', ref: 'A1', agents: [], blockedBy: [], readers: [{ since: at(28) }], next: 'Land it' };
-  assert.match(ui.workLines({ footer: footerOf(it), ...it }), /<div class="line3 sub agent planner">[^]*Reader · reading \(2m\)/);
+  const it = { key: 'w/A1', kind: 'work', lane: 'progress', title: 'feat: one', ref: 'A1', agents: [], blockedBy: [], beside: [{ since: at(28), words: 'reading…' }], next: 'Land it' };
+  assert.match(ui.workLines({ footer: footerOf(it), ...it }), /<div class="line3 sub agent planner">[^]*reading… \(2m\)/);
 });

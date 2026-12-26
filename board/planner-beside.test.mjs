@@ -93,7 +93,7 @@ test("the card's builder line stays the build's, and with no build it reads the 
   const both = built({}, { main: build, 'grill-1': planner('grill') });
   assert.deepEqual([both.lane, both.builder.planner, both.builder.kind], ['progress', false, 'claude']);
   const alone = built({ next: 'Look at it' }, { main: { ...build, done: at(4) }, 'grill-1': planner('grill') });
-  assert.deepEqual([alone.lane, alone.builder, alone.planning, alone.planningSince], ['progress', null, 'grilling', at(5)]);
+  assert.deepEqual([alone.lane, alone.builder, alone.planning, alone.beside], ['progress', null, null, [{ since: at(5), words: 'grilling…' }]]);
 });
 
 test('an open planner beside the build is no builder: a card left with it alone still owes a Next, and a rebase or a left land goes on', () => {

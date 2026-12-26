@@ -1,0 +1,1 @@
+A task holds `planning` as the words of its own agent's owed brief (`{since, words, briefing}`) and `beside`, a row for each other agent on it, in place of `planning` as a word with `planningSince` and `readers`. A copy saved before has a word for `planning`, so the task's status line would read no words, and no row for a reader, until the board answered.

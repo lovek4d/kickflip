@@ -161,7 +161,7 @@ test("a finished run's row says the model and thinking level it ran on, default 
   assert.equal(row({ kind: 'claude', model: 'sonnet', label: 'Builder', effort: 'high' }), 'Builder · finished · Sonnet high · notes');
   assert.equal(row({ kind: 'claude', model: 'opus', label: 'Builder', effort: 'default' }), 'Builder · finished · Opus default · notes');
   assert.match(row({ kind: 'grill', model: 'opus', effort: 'max' }, { count: 4, running: 0, failed: 0 }), /^Grill[^·]* · 4 subagents · finished · Opus max · notes$/);
-  assert.match(row({ kind: 'reader', model: 'sonnet', effort: 'low', brief: { skill: 'tdd' } }), /\/tdd · Sonnet low · notes$/);
+  assert.equal(row({ kind: 'reader', model: 'sonnet', effort: 'low', brief: { skill: 'tdd' } }), '/tdd · finished · Sonnet low · notes', 'a skill is named by its /name');
   assert.equal(row({ kind: 'grill', model: 'opus' }), 'Claude Opus grill · finished · notes');
   assert.match(row({ kind: 'grill', model: 'opus', effort: 'max', done: null }), /^Claude Opus grill · working/);
   const agents = { main: { kind: 'claude', model: 'opus', label: 'Builder', effort: 'high', started: at(4), done: at(8) }, lander: { kind: 'claude', model: 'sonnet', label: 'Lander', effort: 'low', started: at(10), done: at(12) } };

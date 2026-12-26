@@ -1,5 +1,5 @@
 // The status lines an agent's run writes to its card's thread: its progress, a test run's and Claude's login error.
-import { byLatestRun, builds, HELPER, ownsBuild, plannerWord, plans } from './agent-kinds.mjs';
+import { byLatestRun, builds, HELPER, ownsBuild, plans, runWord } from './agent-kinds.mjs';
 import { modelName } from './agent-names.mjs';
 import { appendThreadLine, loadToChange, parseKey, readThreadLog, threadFile } from './cards.mjs';
 import { fail } from './checks.mjs';
@@ -11,7 +11,8 @@ import { placed, spoken } from '../shared/refs.mjs';
 // A status line lives only in the item's thread, as {kind: 'status'} (domain.mjs builderOf reads it). A progress line
 // keeps its phase and reads its stage (run-steps.mjs stageOf), "Working: <detail>", or "Codex working: <detail>" for an agent
 // other than main, named by its kind, or by its name for a helper ("Tests working: <detail>"). A line that repeats the thread's last status line is skipped.
-// A planner's line is marked planner and led by its kind's word, whichever agent it runs as ("Prototyping: …")
+// A planner's line is marked planner and led by its run's word, whichever agent it runs as ("Prototyping: …", or
+// "Running /name: …" for one running the owner's skill)
 // (docs/adr/2026-11-03-1551-planners-and-implementers-are-two-kinds-of-agent.md,
 // docs/adr/2026-11-04-0131-every-new-task-is-grilled-or-prototyped-at-once.md).
 // detail may place refs (shared/refs.mjs Said), which the line keeps beside its words.
@@ -20,7 +21,7 @@ import { placed, spoken } from '../shared/refs.mjs';
 export async function statusToThread(site, key, agent = 'main', builder, { phase, detail }, ts, { live = false, test, failed, waitFor } = {}) {
   const planner = plans(builder);
   const who = planner || ownsBuild(agent) ? '' : builder.kind === HELPER ? agent : modelName(builder) || builder.kind || agent;
-  const head = planner ? plannerWord(builder.kind) : [who, stageOf({ phase, test, live })].filter(Boolean).join(' ');
+  const head = planner ? runWord({ kind: builder.kind, skill: builder.brief?.skill }) : [who, stageOf({ phase, test, live })].filter(Boolean).join(' ');
   const repeat = new RegExp(`^(?:${head}|${phase ?? head})\\s*:?\\s+`, 'i');
   const { text: words, refs } = placed(detail);
   const text = head ? `${head[0].toUpperCase()}${head.slice(1)}: ${words.replace(repeat, '')}` : words;

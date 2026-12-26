@@ -352,17 +352,17 @@
   // its agent and its state, and takes the higher colour of itself and them (AGENTS.md colour priority): a failed one
   // reads "subagent failed" in red, and one still running after the run ended reads working in orange, over a planner's
   // blue too.
-  // A resumed row reads "<agent> · resumed · <why> · …", and its notes link names its section. A skill's reads "Skill
-  // <state> · /name". One the board can stop takes the owner's stop (resumed-rows.mjs stopsOf, app-threads.js).
+  // A resumed row reads "<agent> · resumed · <why> · …", and its notes link names its section. A skill's agent is its
+  // /name. One the board can stop takes the owner's stop (resumed-rows.mjs stopsOf, app-threads.js).
   const stopRun = ({ id, what, name }) => ` · <button type="button" class="link-text run-stop" data-agent-stop="${esc(id)}" data-what="${what}"${name ? ` data-name="${esc(name)}"` : ''}>stop</button>`;
   function runRow(m, links) {
     const run = m.folded;
     const kids = run.subagents;
     const stepped = ['verifying', 'paused'].includes(run.state);
     const kidsRun = Boolean(kids?.running) && run.state !== 'running' && !stepped;
-    const says = (state, since) => { const words = run.skill ? `Skill ${state} · /${run.skill}` : state; return since ? counted('run-count', words, since, '') : esc(words); };
+    const says = (state, since) => (since ? counted('run-count', state, since, '') : esc(state));
     const word = kids?.failed && run.state !== 'failed' ? says('subagent failed') : kidsRun ? says('working', kids.since)
-      : stepped && !run.skill ? countedText('run-count', run.step.words, run.step.since, links, '')
+      : stepped ? countedText('run-count', run.step.words, run.step.since, links, '')
       : run.state === 'running' ? says('working', run.lines[0].ts) : run.state === 'waiting' ? says('waiting', run.end.ts)
         : says(run.error ? `couldn't start: ${run.error}` : run.held ? `briefed · starts ${run.held.until ? `at ${time(run.held.until)}` : 'when the pause ends'}` : run.state);
     const fault = run.fault || Boolean(kids?.failed);
@@ -372,12 +372,12 @@
     const count = kids ? `${kids.count} ${kids.count === 1 ? 'subagent' : 'subagents'} · ` : '';
     // An ended run is named by its role, its model and level after its state (agent-names.mjs ranAt).
     const ran = !GOING.includes(run.state) && run.ran;
-    const words = `${run.skill ? '' : `${agentWords(ran ? { ...run, agent: run.title } : run, links)} · `}${count}<span class="run-state">${word}</span>${ran ? ` · ${esc(ran)}` : ''}`;
+    const words = `${agentWords(ran && !run.skill ? { ...run, agent: run.title } : run, links)} · ${count}<span class="run-state">${word}</span>${ran ? ` · ${esc(ran)}` : ''}`;
     return statusLine(classes, `${mark(['briefing', 'running', 'verifying'].includes(run.state) || kidsRun ? WORKING_DOT : AGENT_DOT)}${words}${notes}${run.stops ? stopRun(run.stops) : ''}`, run.lines.at(-1).ts);
   }
   const agentWords = (run, links) => `${linkText(run.agent, links)}${run.section ? ` · resumed · ${linkText(run.why, links)}` : ''}`;
   // Where a resumed section of a run began: quiet, and the same for good.
-  const resumedLine = (m, links) => statusLine('run-started', `${mark(AGENT_DOT)}${m.began.skill ? esc(`Skill resumed · /${m.began.skill}`) : agentWords(m.began, links)}`, m.ts);
+  const resumedLine = (m, links) => statusLine('run-started', `${mark(AGENT_DOT)}${agentWords(m.began, links)}`, m.ts);
   // A run's lines as its notes sheet draws them under its notes, a status line leaving its dot's place empty.
   const runLines = (lines, links) => lines.map((f) => line(f, links, true)).join('');
   // A thread's lines with each run (runsOf) folded to its row (folded), and a resumed section's line (began) at its first

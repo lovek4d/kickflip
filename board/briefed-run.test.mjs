@@ -88,15 +88,17 @@ test('a Done task has no brief line, whatever its item still holds', () => {
   assert.deepEqual(rows({ briefs: [written('grill')], item: { lane: 'done', phase: 'merged', closed_at: at(9) } }), []);
 });
 
-test("while the brief is written the task's status line reads thinking, and once it is written neither thinking nor working", () => {
+test("while the brief is written the task's status line reads briefing and what, picked up or not, and once it is written neither briefing nor thinking", () => {
   const status = (snapshot) => {
     const it = buildBoard({ now: NOW, owner: {}, events: [], delivered: {}, threads: {}, ...snapshot,
       files: [{ slug: 'w', agents: {}, itemFile: { internal: true, items: [{ id: 'A1', title: 'One', created: at(0), lane: 'todo', phase: 'grilling', briefs: snapshot.briefs }] } }] }).items[0];
     return textOf(ui.workLines(it));
   };
-  assert.match(status({ briefs: [owed('grill')], topic: TOPIC }), /thinking…/);
-  assert.match(status({ briefs: [owed('grill')] }), /preheating/, 'before it is picked up, as today');
-  assert.doesNotMatch(status({ briefs: [written('grill')] }), /thinking|working/);
+  for (const topic of [TOPIC, undefined]) {
+    assert.match(status({ briefs: [owed('grill')], topic }), /briefing grill…/);
+    assert.doesNotMatch(status({ briefs: [owed('grill')], topic }), /thinking/);
+  }
+  assert.doesNotMatch(status({ briefs: [written('grill')] }), /thinking|working|briefing/);
 });
 
 // A board of one task on disk.

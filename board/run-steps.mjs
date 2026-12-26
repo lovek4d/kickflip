@@ -1,13 +1,13 @@
 // [One line runs from an agent's brief to its merge](../docs/adr/2026-12-26-0430-one-line-runs-from-an-agents-brief-to-its-merge.md)
 // Where each run on a task is: working, verifying or paused. Its row in the thread, the task's live line and the
 // board's row in the sidebar (needs.mjs) all read it from here. It writes nothing and reads only what it is given.
-import { beside, builds, plans } from './agent-kinds.mjs';
+import { BRIEF_KINDS, beside, briefingWords, builds, liveWords, plans, runsBeside } from './agent-kinds.mjs';
 import { STAGED_PHASES } from './briefs-due.mjs';
 import { newestBuild } from './land-records.mjs';
 import { VERIFYING } from './landing-line.mjs';
 import { sectionOf } from './resumed-rows.mjs';
 import { stopOf } from './stop-words.mjs';
-import { saying } from '../shared/refs.mjs';
+import { saying, withRefs } from '../shared/refs.mjs';
 
 /** @typedef {{run: string, started: string, state: 'working' | 'verifying' | 'paused', words?: any, since: string}} RunStep
  * run is its row's (resumed-rows.mjs sectionOf); words, a Said, say the step or what pauses it, since when */
@@ -69,6 +69,29 @@ export function runSteps(it) {
 export function reviewLine(it, steps) {
   const step = !it.landLine && steps.find((s) => s.state === 'verifying');
   return step ? { words: VERIFYING(step.words), since: step.since } : null;
+}
+
+// The live words of the agents on built task it beyond its own status line, from its runs' steps and its thread's lines:
+// planning is the owed brief of the agent whose work the task is, which reads as that line, or null, and besides a row for
+// each other owed brief and each planner working beside, oldest first. Each is {since, words, briefing?}, briefing that
+// of a brief. A run that has said what it is doing reads that in place of its ellipsis.
+/** @param {any} it @param {RunStep[]} steps @param {any[]} lines */
+export function liveAgents(it, steps, lines) {
+  const owed = it.lane === 'done' ? [] : (it.briefs ?? []).filter((b) => BRIEF_KINDS.includes(b.kind) && !b.brief && !b.stopped);
+  const own = it.builder ? undefined : owed.find((b) => !runsBeside(b.kind, it));
+  const briefing = (b) => ({ since: b.at, words: briefingWords(b.kind), briefing: true });
+  const agents = (it.agents ?? []).filter((a) => a.started);
+  const working = new Set(steps.filter((s) => s.state === 'working').map((s) => s.run));
+  const said = (a) => lines.findLast((m) => m.kind === 'status' && m.run === a.started && !m.fault);
+  const row = (a) => {
+    const line = said(a);
+    return { since: a.started, words: line ? withRefs(line.text.replace(': ', ' · '), line.refs) : liveWords(a) };
+  };
+  const rows = [
+    ...owed.filter((b) => b !== own).map(briefing),
+    ...agents.filter((a) => plans(a) && beside(a) && working.has(sectionOf(agents, a))).map(row),
+  ];
+  return { planning: own ? briefing(own) : null, beside: rows.sort((a, b) => String(a.since).localeCompare(String(b.since))) };
 }
 
 // A task's thread as the page draws it, the lines of each run under way marked running and with its step, whose words

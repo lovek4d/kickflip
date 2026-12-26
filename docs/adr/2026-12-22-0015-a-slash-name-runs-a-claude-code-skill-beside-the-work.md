@@ -1,6 +1,6 @@
 # A /name runs a Claude Code skill beside the work
 
-Amended by [a skill runs as a reader, and a report that fits a message shows in the thread](2026-12-25-0830-a-skill-runs-as-a-reader-and-a-report-that-fits-a-message-shows-in-the-thread.md): the run is a reader that names the skill, not a kind of its own; it posts a report, not an answer; its end waits on the orchestrator; and its rows read "Skill running · /name (2m)".
+Amended by [a skill runs as a reader, and a report that fits a message shows in the thread](2026-12-25-0830-a-skill-runs-as-a-reader-and-a-report-that-fits-a-message-shows-in-the-thread.md): the run is a reader that names the skill, not a kind of its own; it posts a report, not an answer; its end waits on the orchestrator; and its rows read "Skill running · /name (2m)". Those rows are amended by [a task's live status says what each agent is doing in one phrase](2026-12-26-0830-a-tasks-live-status-says-what-each-agent-is-doing-in-one-phrase.md).
 
 Supersedes [a slash word is its button's intent from every source](2026-12-09-0336-a-slash-word-is-its-buttons-intent-from-every-source.md).
 

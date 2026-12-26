@@ -43,9 +43,9 @@ export const AGENT_KINDS = {
   [HELPER]: { name: 'helper', title: 'Helper', log: 'helper', role: 'builder', writes: 'if asked' },
   lander: { name: 'lander', title: 'Lander', log: 'lander', role: 'builder', writes: true },
   rebase: { name: 'rebase run', title: 'Rebase run', log: 'rebase', role: 'builder', writes: true },
-  grill: { name: 'grill', title: 'Grill planner', log: 'planner', role: 'planner', writes: false, plans: true, phase: 'grilling', owed: 'preheating' },
-  prototype: { name: 'prototype', title: 'Prototype planner', log: 'planner', role: 'planner', writes: false, plans: true, phase: 'prototyping', owed: 'planning prototype' },
-  [READER]: { name: 'reader', title: 'Reader', log: 'reader', role: 'reading', writes: false, plans: true, phase: 'reading', owed: 'planning read' },
+  grill: { name: 'grill', title: 'Grill planner', log: 'planner', role: 'planner', writes: false, plans: true, phase: 'grilling', owed: 'briefing grill' },
+  prototype: { name: 'prototype', title: 'Prototype planner', log: 'planner', role: 'planner', writes: false, plans: true, phase: 'prototyping', owed: 'briefing prototype' },
+  [READER]: { name: 'reader', title: 'Reader', log: 'reader', role: 'reading', writes: false, plans: true, phase: 'reading', owed: 'briefing reader' },
 };
 
 // The kinds a reader replaced, which the board launches no more: the records and thread lines written then keep them, a
@@ -134,6 +134,12 @@ export const plannerWord = (kind) => rowOf({ kind }).phase;
 // The kinds the orchestrator briefs, and the card's word while each brief is owed.
 export const BRIEF_WORD = said('owed');
 export const BRIEF_KINDS = Object.keys(BRIEF_WORD);
+// [A task's live status says what each agent is doing in one phrase](../docs/adr/2026-12-26-0830-a-tasks-live-status-says-what-each-agent-is-doing-in-one-phrase.md)
+// The word a run leads its status lines and its live status with: its planner's word, or "running /name" for one running
+// the owner's skill. The words of an owed brief of kind, and of a run that has said nothing yet, end in an ellipsis.
+export const runWord = ({ kind, skill }) => (skill ? `running /${skill}` : plannerWord(kind));
+export const briefingWords = (kind) => `${BRIEF_WORD[kind]}…`;
+export const liveWords = (run) => `${runWord(run)}…`;
 
 // [The build that closed last is the card's newest](../docs/adr/2026-12-17-2320-the-build-that-closed-last-is-the-cards-newest.md)
 // Sorts a card's run records oldest first: an open one last, else the one that closed last, since a resumed run keeps
