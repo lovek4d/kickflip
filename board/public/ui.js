@@ -179,7 +179,7 @@
     'Marked done': shape('circle-check'),
     Reopened: shape('reopen'),
     // The record of a tap that writes no line of its own otherwise (domain.mjs COMMANDS).
-    'Bumped to top of lane': shape('move'), Unbumped: shape('move'), 'Merge requested': shape('move'),
+    'Bumped to top of lane': shape('move'), Unbumped: shape('move'), 'Merge requested': shape('move'), 'Marked ready': shape('flag'),
     'Build started': shape('play'), 'Build killed': shape('pause'),
     // The words of the lines stored before a task's run was called its build.
     'Serve started': shape('play'), 'Serve killed': shape('pause'),

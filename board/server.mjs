@@ -185,23 +185,23 @@
 //                                choice, or an end past or over 30 days on → 400 {error}.
 //                                card-merge {key} on a card whose verified branch waits for the owner's Merge (no PR)
 //                                records the tap on the card (cards.mjs tapMerge), with the owner's line "Merge
-//                                requested", and runs `board.mjs merge <key>` detached (runHeldMerge), its output in
-//                                ~/.claude/kickflip/logs/merge-<id>-<time>.log, with no event
+//                                requested", and runs `board.mjs merge <key>` detached (runHeldMerge), with no event
 //                                (docs/adr/2026-11-04-2100-a-land-waits-for-your-merge.md). KICKFLIP_MERGE_CMD='["<cmd>", …]'
-//                                replaces node and board.mjs, called with --site <route> merge <key>. On a card with a
-//                                PR it answers, then merges (merge-card.mjs tapPRMerge; {anyway} is Merge anyway), the
-//                                outcome a thread line; one merging, done or blocked → 409 {error}.
+//                                replaces node and board.mjs. On a card with a PR it answers, then merges
+//                                (merge-card.mjs tapPRMerge; {anyway} is Merge anyway), the outcome a thread line; one
+//                                merging, done or blocked → 409 {error}. card-ready {key} is ready-tap.mjs's.
 //                                A kind only a past page sent → 400 {error} (requests.mjs refusedRequest).
 //                                A card whose build is ready to land and that has no open question gets one land,
 //                                tracked in data/landers.json (land-pass.mjs).
-//                                A card whose open PR conflicts gets one headless rebase run per head and base, tracked
-//                                in data/rebases.json (domain.mjs rebasesDue, runs.mjs startRebase;
-//                                docs/adr/2026-11-06-0200-the-board-rebases-a-conflicting-pr-with-a-headless-run.md).
+//                                A card whose open PR conflicts gets one rebase run per head and base, tracked in
+//                                data/rebases.json (domain.mjs rebasesDue, runs.mjs startRebase).
 //                                card-hold and card-done are written to the item file first, with the owner's thread
 //                                line, and a Done unblocks blocked cards (cards.mjs recordOwnerTap); an Unblock restarts
 //                                the build its Block stopped (runs.mjs resume). card-reopen {key} is a Done card's Reopen: it
 //                                moves the card back to In Review before its event (cards.mjs recordOwnerTap),
-//                                and one on a card not in Done → 400 {error}. card-cancel {key} is a staged or ready Todo card's Cancel: moves the card back to its conversation before its event, its Start owed again, the mark re-set so no wait opens on the orchestrator, and one on any other card → 400 {error}. None of them wakes a session, nor do card-unbump,
+//                                and one on a card not in Done → 400 {error}. card-cancel {key} is a staged or
+//                                ready Todo card's Cancel: back to its conversation, its Start owed again, with no
+//                                wait on the orchestrator; any other card → 400 {error}. None of them wakes a session, nor do card-unbump,
 //                                grill-more, prototype-request or visual-request
 //                                (docs/adr/2026-11-06-1100-only-typed-thread-messages-wake-the-orchestrator.md); one whose item
 //                                file couldn't be written, or whose card is merged or dropped, → 400 or 500 {error}
@@ -363,6 +363,7 @@ import { cardName, readScriptOffer, tapMerge, appendStatus, appendCommand, archi
 import { saveUpload, sendUpload } from './uploads.mjs';
 import { archivePage } from './done-archive.mjs';
 import { settleMerges, tapPRMerge } from './merge-card.mjs';
+import { settleReadying } from './ready-tap.mjs';
 import { stageImplement, clearOwnerWait, planAgain, followUp, readNotes, resolveNoteAnswers, resolveSentAnswers, settleAnswers, settleRequested, unrecorded, handedOver } from './questions.mjs';
 import { askVisual } from './visual-answers.mjs';
 import { implementOnRecord } from './implement-on-record.mjs';
@@ -406,8 +407,8 @@ import { describedSkills, oweSkill, refuseSkill } from './skills.mjs';
 import { refusedRequest } from './requests.mjs';
 
 const template = path.dirname(fileURLToPath(import.meta.url));
-// The taps a board copied under another HOME refuses: Merge and Run (startServer's copy).
-const COPY_TAPS = ['card-merge', SCRIPT_EVENTS.run];
+// The taps a board copied under another HOME refuses (startServer's copy).
+const COPY_TAPS = ['card-merge', 'card-ready', SCRIPT_EVENTS.run];
 
 // docs/adr/2026-11-13-2210-the-board-server-starts-in-process-and-tests-await-settled.md
 // The board server for the site at site, listening on 127.0.0.1:port (0: a port the OS picks) under prefix (/<route>,
@@ -1032,8 +1033,10 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
           }
           // Records no event.
           if (UNLOGGED_TAPS.has(kind)) {
-            try { await UNLOGGED_TAPS.get(kind)(here, String(body.key || ''), String(body.id || ''), { sendId }); }
-            catch (e) { if (e instanceof BoardError) return json(res, 400, { error: e.message }); throw e; }
+            try {
+              const after = await UNLOGGED_TAPS.get(kind)(here, String(body.key || ''), String(body.id || ''), { sendId });
+              if (typeof after === 'function') track(after(), { name: `${kind} of ${body.key}` });
+            } catch (e) { if (e instanceof BoardError) return json(res, 400, { error: e.message }); throw e; }
             return json(res, 200, { id: null, board: await answerBoard(req, since) });
           }
           // docs/adr/2026-11-13-2045-an-exact-repeat-within-30-seconds-is-skipped.md: a message whose text and card match one
@@ -1406,8 +1409,8 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
 
   // At start and each minute: the agents a tap couldn't look for are stopped once ps answers (headless.mjs).
   const checkUnstopped = pass('Unstopped agents check', async () => (await copy()) || stopUnstopped(here));
-  // At start and each minute: a merge whose process died ends (merge-card.mjs).
-  const checkMerges = async () => (await copy()) || settleMerges(here, now());
+  // At start and each minute: a merge or a Ready whose process died ends.
+  const checkMerges = async () => (await copy()) || Promise.all([settleMerges(here, now()), settleReadying(here)]);
   // The script offers whose Run or Decline is being recorded, so two taps at once record one.
   const scriptTaps = new Set();
   const holdSend = sendHolds();

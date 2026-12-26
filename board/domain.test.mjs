@@ -1242,7 +1242,7 @@ test('a reopened card whose PRs have all merged offers no Merge and no merge Nex
     for (const item of [{ prs }, { prs, deps: ['B2'] }, { prs, blocked_until: 'the API ships' }]) {
       const it = card(item, ghs);
       const was = `${read} ${JSON.stringify(item)}`;
-      assert.deepEqual([it.lane, it.mergeBlocked], ['review', null], was);
+      assert.deepEqual([it.lane, it.mergeWait], ['review', null], was);
       assert.notEqual(it.waitsOn, 'merge', was);
       assert.notEqual(it.action?.kind, 'merge', was);
       assert.doesNotMatch(String(it.next ?? ''), /merge/i, was);
@@ -1260,11 +1260,11 @@ test('a blocked card waiting on its Merge stays In Review with no Action needed,
     files: [{ slug: 'w', itemFile: { repo: 'o/r', items: [{ id: 'A1', title: 'One', ...item }, { id: 'B2', title: 'Two' }] } }],
   }).items.find((i) => i.id === 'A1');
   const byDep = card({ prs: [{ number: 7 }], deps: ['B2'] });
-  assert.deepEqual([byDep.lane, byDep.waitsOn, byDep.action, byDep.mergeBlocked, byDep.next], ['review', 'merge', null, 'Blocked by B2', 'Merges once unblocked']);
+  assert.deepEqual([byDep.lane, byDep.waitsOn, byDep.action, byDep.mergeWait, byDep.next], ['review', 'merge', null, 'Blocked by B2', 'Merges once unblocked']);
   const held = card({ branch: 'A1', merge_ready: { branch: 'A1', at: '2026-11-04T10:00:00Z' }, deps: ['B2'], blocked_until: 'the API ships' }, { autoMerge: true });
-  assert.deepEqual([held.lane, held.action, held.mergeBlocked], ['review', null, 'Blocked by B2 and until the API ships']);
+  assert.deepEqual([held.lane, held.action, held.mergeWait], ['review', null, 'Blocked by B2 and until the API ships']);
   const free = card({ prs: [{ number: 7 }] });
-  assert.deepEqual([free.action?.kind, free.mergeBlocked], ['merge', null]);
+  assert.deepEqual([free.action?.kind, free.mergeWait], ['merge', null]);
 });
 
 test("a verified branch held for the owner's Merge waits In Review on it with Merge, Auto-merge on or not, reads merging from the tap until Claude writes, and is Done once it lands", () => {
@@ -2489,7 +2489,7 @@ test("a thread-file line a button wrote is a request line carrying its command k
   const linked = threadOf('w/A1', { lines: [{ ts: '2026-11-06T10:00:00Z', who: 'claude', text: 'Related to', command: 'related', card: 'w/A2' }], cards });
   assert.deepEqual(linked.map((m) => [m.text, m.words, m.link, m.card, m.mark]), [['Related to #12', 'Related to', '#selectedCard=w%2FA2', 'w/A2', 'Related to']]);
   assert.deepEqual(Object.keys(COMMANDS), ['prototype', 'grill', 'visual', 'reader', 'reviewer', 'research', 'prototype-started', 'grill-started', 'visual-started', 'reader-started', 'reviewer-started', 'research-started', 'reask', 'hold', 'resume', 'done', 'reopened', 'cancelled', 'discussing', 'staged', 'readied', 'related', 'unrelated', 'followup', 'followup-of', 'filed', 'created', 'created-from', 'blocked-by', 'unblocks',
-    'bumped', 'unbumped', 'merge', 'served', 'killed', 'script-ran', 'script-declined', 'tagged', 'untagged', 'reviewer-added', 'reviewer-removed', 'tag-archived', 'tag-restored', 'belled', 'unbelled',
+    'bumped', 'unbumped', 'merge', 'pr-ready', 'served', 'killed', 'script-ran', 'script-declined', 'tagged', 'untagged', 'reviewer-added', 'reviewer-removed', 'tag-archived', 'tag-restored', 'belled', 'unbelled',
     'blocker-removed', 'blocks-removed', 'blocked-until', 'until-cleared', 'recommend-cleared', 'recommend-dismissed']);
 });
 

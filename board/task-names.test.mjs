@@ -83,7 +83,7 @@ test("a card's name in its title, its status line and its footer ends with the l
 
 test("the open card's condition chip, Merge's tooltip, and each search's hits name a task by its number now", () => {
   named('the condition chip', ui.blockedRow(card({ condition: SAYS }), undefined, links));
-  named('a blocked Merge', ui.mergeButton(card({ mergeBlocked: SAYS }), links));
+  named('a blocked Merge', ui.mergeButton(card({ mergeWait: SAYS }), links));
   named('Merge anyway', ui.mergeButton(card({ mergeAnyway: SAYS, action: { kind: 'merge' } }), links));
   const other = [{ ...ITEMS[0], title: SAYS }];
   const html = (hits) => hits.hits.map((h) => h.html).join('');

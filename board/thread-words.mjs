@@ -69,7 +69,7 @@ export const COMMANDS = {
   created: 'Created ticket', 'created-from': 'Created from', 'blocked-by': 'Blocked by', unblocks: 'Unblocks',
   // docs/adr/2026-11-18-2100-a-card-tap-logs-a-sending-line-and-its-button-just-disables.md: the owner's taps that record no
   // line of their own otherwise: a Bump or Unbump, a held card's Merge, a Build or Kill the hub took, a script's Run or Decline.
-  bumped: 'Bumped to top of lane', unbumped: 'Unbumped', merge: 'Merge requested', served: 'Build started', killed: 'Build killed',
+  bumped: 'Bumped to top of lane', unbumped: 'Unbumped', merge: 'Merge requested', 'pr-ready': 'Marked ready', served: 'Build started', killed: 'Build killed',
   'script-ran': 'Ran the script', 'script-declined': 'Declined the script',
   // docs/adr/2026-11-22-0200-a-card-carries-board-only-tags.md: a tag put on or taken off, its line naming the tag.
   tagged: 'Tagged', untagged: 'Untagged',
@@ -90,7 +90,7 @@ export const COMMAND_TONES = {
   prototype: 'blue', grill: 'blue', visual: 'blue', reader: 'blue', [REVIEWER]: 'blue', [RESEARCH]: 'blue', 'prototype-started': 'blue', 'grill-started': 'blue', 'visual-started': 'blue', 'reader-started': 'blue', [`${REVIEWER}-started`]: 'blue', [`${RESEARCH}-started`]: 'blue', reask: 'blue', hold: 'grey', resume: 'orange', done: 'green', reopened: 'grey', cancelled: 'grey',
   discussing: 'grey', staged: 'orange', readied: 'green', related: 'grey', unrelated: 'grey', followup: 'grey', 'followup-of': 'grey', filed: 'blue',
   created: 'blue', 'created-from': 'blue', 'blocked-by': 'blue', unblocks: 'blue',
-  bumped: 'grey', unbumped: 'grey', merge: 'orange', served: 'orange', killed: 'grey', 'script-ran': 'orange', 'script-declined': 'grey',
+  bumped: 'grey', unbumped: 'grey', merge: 'orange', 'pr-ready': 'blue', served: 'orange', killed: 'grey', 'script-ran': 'orange', 'script-declined': 'grey',
   tagged: 'grey', untagged: 'grey', 'reviewer-added': 'grey', 'reviewer-removed': 'grey', 'tag-archived': 'grey', 'tag-restored': 'grey', belled: 'blue', unbelled: 'grey',
   'blocker-removed': 'blue', 'blocks-removed': 'blue', 'blocked-until': 'blue', 'until-cleared': 'blue', 'recommend-cleared': 'grey', 'recommend-dismissed': 'grey',
 };

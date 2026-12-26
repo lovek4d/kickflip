@@ -1,6 +1,6 @@
 // The page's taps the server applies at once and records no event for (server.mjs), by the tap's kind, each
 // (site, key, id, {sendId}): the thread line they write says what they did. The session is told of neither
-// (bin/event-lines.mjs EVENT_KINDS, wakes false).
+// (bin/event-lines.mjs EVENT_KINDS, wakes false). One that answers a function has the server answer the page, then run it.
 import { RECOMMEND_TAPS } from './recommend.mjs';
 import { stopTests } from './test-watch.mjs';
 
@@ -10,3 +10,4 @@ for (const [kind, tap] of RECOMMEND_TAPS) UNLOGGED_TAPS.set(kind, tap);
 UNLOGGED_TAPS.set('tests-stop', stopTests);
 // Loaded when tapped, as stop.mjs takes in every module that launches an agent.
 UNLOGGED_TAPS.set('reader-stop', async (site, key, id) => (await import('./stop.mjs')).stopReader(site, key, id));
+UNLOGGED_TAPS.set('card-ready', async (site, key, id, opts) => (await import('./ready-tap.mjs')).tapReady(site, key, opts));

@@ -6680,6 +6680,7 @@ const CARD_TAPS = [
   { name: 'a Block sheet chip', card: workCard('T1', { holdable: true }), act: 'hold', sheet: true, kind: 'card-hold', line: 'Blocked' },
   { name: 'a bump', card: workCard('B1', { bumpable: true, sortAt: '2026-10-01T00:00:00.000Z', order: 0 }), kind: 'card-bump', line: 'Bumped to top of lane' },
   { name: 'Merge', card: workCard('M1', { lane: 'review', action: { kind: 'merge', url: '#selectedCard=w%2FM1', label: 'Merge' } }), act: 'merge', kind: 'card-merge', line: 'Merge requested' },
+  { name: 'Ready', card: workCard('R7', { lane: 'review', prs: [{ url: 'https://github.com/o/r/pull/7', number: 7, status: 'draft' }] }), act: 'ready', kind: 'card-ready', line: 'Marked ready' },
   { name: 'Merge anyway', card: workCard('M2', { lane: 'review', action: { kind: 'merge', url: '#selectedCard=w%2FM2', label: 'Merge' }, mergeAnyway: 'commits after the approval' }), act: 'merge', kind: 'card-merge', line: 'Merge anyway requested', fields: { anyway: true } },
 ];
 
@@ -6712,6 +6713,21 @@ for (const row of CARD_TAPS) {
   });
 }
 
+// docs/adr/2026-12-26-0530-one-button-says-ready-on-a-draft-and-merge-after.md
+test("a tap on a Merge that can't happen yet toasts what it waits for and sends nothing", async () => {
+  const wait = 'Waiting for a review and 2 checks';
+  const b = boardOnDom({ open: ['w/M1'], board: boardOf([workCard('M1', { lane: 'review', prs: [{ url: 'https://github.com/o/r/pull/7', number: 7, status: 'open' }], mergeWait: wait })]), threads: {}, confirm: true });
+  await b.settle();
+  const merge = b.root.querySelector('.actions [data-tip]');
+  assert.equal(merge.textContent, 'Merge');
+  assert.equal(b.root.textContent.includes(wait), false);
+  b.page.fire(b.root, 'click', { target: merge });
+  await b.settle();
+  assert.equal(b.root.textContent.includes(wait), true);
+  assert.equal(b.sent.length, 0);
+  b.view.unmount();
+});
+
 // docs/adr/2026-11-17-1335-a-sending-card-button-spins-and-the-lane-waits-for-the-board.md, as
 // docs/adr/2026-11-18-2100-a-card-tap-logs-a-sending-line-and-its-button-just-disables.md amends it: every card button
 // that sends is disabled, with no spinner (ui.js SENDING), while its tap is in the outbox, its thread shows the tap's line
@@ -6728,6 +6744,7 @@ const SENDING_TAPS = [
   { name: 'Unblock', card: workCard('H1', { lane: 'progress', holdable: true, ownerBlock: { until: null }, blocked: true }), button: '.detail .actions [data-confirm="resume"]' },
   { name: 'Reopen', card: workCard('D1', { lane: 'done' }), button: 'form[data-reply] [data-confirm="reopen"]', submit: true },
   { name: 'Merge', card: workCard('M1', { lane: 'review', action: { kind: 'merge', url: '#selectedCard=w%2FM1', label: 'Merge' } }), button: '[data-confirm="merge"]', clears: true },
+  { name: 'Ready', card: workCard('M1', { lane: 'review', prs: [{ url: 'https://github.com/o/r/pull/7', number: 7, status: 'draft' }], action: { kind: 'ready', url: 'https://github.com/o/r/pull/7', label: 'Review draft PR #7' } }), button: '[data-confirm="ready"]', clears: true },
   { name: 'Bump', card: workCard('B1', { bumpable: true, sortAt: '2026-10-01T00:00:00.000Z', order: 1 }), bump: true },
   ...[['Grill', 'grill'], ['Prototype', 'proto'], ['Visual', 'visual']].map(([name, attr]) => ({ name, card: workCard('A1'), button: `form[data-reply] button[data-${attr}]` })),
 ];
@@ -7053,7 +7070,7 @@ test("a stale card's status line is no button, closed or open, and a stalled car
   b.view.unmount();
 });
 
-test("every owner action kind the board derives makes exactly one of the open card's buttons orange, every action button the board names draws, and the board and the page share one frozen enum of buttons and one of action kinds, each value its name", async () => {
+test("every owner action kind the board derives makes exactly one of the open card's buttons orange, besides a Merge shown beside the manual steps, every action button the board names draws, and the board and the page share one frozen enum of buttons and one of action kinds, each value its name", async () => {
   const question = (id, url = null) => ({ id: `q${id}`, topic: `item:w/${id}`, question: 'Which?', options: [{ id: 'A', label: 'One' }], url });
   const draft = { state: 'OPEN', isDraft: true, checks: { state: 'pass' }, reviews: {} };
   const approved = { state: 'OPEN', isDraft: false, reviewDecision: 'APPROVED', mergeStateStatus: 'CLEAN', checks: { state: 'pass' }, reviews: {} };
@@ -7088,7 +7105,7 @@ test("every owner action kind the board derives makes exactly one of the open ca
   const without = await mounted(built.items.map((i) => ({ ...i, questions: undefined, action: i.action?.kind === ACTION_KIND.questions ? null : i.action })));
   for (const i of built.items) {
     const [controls, orange] = shown.counts[i.key];
-    assert.deepEqual([controls - without.counts[i.key][0], orange], [i.questions && !(i.lane === 'todo' && i.kind === 'work') ? 1 : 0, i.action ? 1 : 0], `${i.key}: ${i.action?.kind}`);
+    assert.deepEqual([controls - without.counts[i.key][0], orange], [i.questions && !(i.lane === 'todo' && i.kind === 'work') ? 1 : 0, (i.action ? 1 : 0) + (i.action?.merge ? 1 : 0)], `${i.key}: ${i.action?.kind}`);
     assert.equal(Boolean(i.prototypes?.open), i.action?.kind === ACTION_KIND.pick, i.key);
   }
 

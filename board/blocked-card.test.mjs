@@ -72,6 +72,6 @@ test('a blocked In Review card has no action, and its Merge button reads disable
   const b = buildBoard({ now: Date.parse(at(59)), owner: {}, events: [], threads: {}, working: {}, branch: 'trunk', prs: { 'o/r#7': clean },
     files: [{ slug: 'w', agents: {}, itemFile: { repo: 'o/r', items: [{ id: 'A1', title: 'One', created: at(0), prs: [{ number: 7 }], blocked_until: 'the API ships' }] } }] });
   const c = b.items.find((i) => i.key === 'w/A1');
-  assert.deepEqual([c.lane, c.action, c.mergeBlocked], ['review', null, 'Blocked until the API ships']);
-  // ui.test.mjs: mergeBlocked draws the disabled Merge button with these words as its tooltip.
+  assert.deepEqual([c.lane, c.action, c.mergeWait], ['review', null, 'Blocked until the API ships']);
+  // ui.test.mjs: mergeWait draws the disabled Merge button with these words as its tooltip.
 });

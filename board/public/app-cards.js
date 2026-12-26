@@ -474,7 +474,7 @@ BoardView.part((B) => {
   }, true);
 
   B.on(B.root, 'click', (ev) => {
-    const off = ev.target.closest('a[data-tip]');
+    const off = ev.target.closest('[data-tip]');
     if (off) { ev.preventDefault(); toast(off.dataset.tip); }
   });
 
@@ -717,13 +717,13 @@ BoardView.part((B) => {
     // box's text with its tap, once the confirm or the Block sheet's pick is through; a No leaves the text in the box.
     const fromBox = Boolean(b.closest('form[data-reply]'));
     if (it && act === 'hold') { openHold(it, fromBox); return; }
-    if (!it || (act !== 'cancel' && !(await B.confirm(refWords(CONFIRM[act](it, it.ref), links(key)))))) return;
+    if (!it || (!['cancel', 'ready'].includes(act) && !(await B.confirm(refWords(CONFIRM[act](it, it.ref), links(key)))))) return;
     // The card stays where it is, open or closed, its button busy, until the board moves it
     // (docs/adr/2026-11-17-1335-a-sending-card-button-spins-and-the-lane-waits-for-the-board.md).
     // Merge: docs/adr/2026-10-29-1752-auto-merge-is-a-board-setting-off-by-default.md.
     // An Unblock takes off the owner's block, else clears the condition, as its chip's × does.
     const unblock = it.ownerBlock ? { kind: 'card-hold', fields: { hold: false } } : { kind: 'card-block', fields: { until: '', on: false } };
-    const tap = { resume: unblock, finish: { kind: 'card-done' }, implement: { intent: 'build' }, reopen: { kind: 'card-reopen' }, cancel: { kind: 'card-cancel' }, merge: { kind: 'card-merge', ...(it.mergeAnyway && { fields: { anyway: true } }) } }[act];
+    const tap = { resume: unblock, finish: { kind: 'card-done' }, implement: { intent: 'build' }, reopen: { kind: 'card-reopen' }, cancel: { kind: 'card-cancel' }, ready: { kind: 'card-ready' }, merge: { kind: 'card-merge', ...(it.mergeAnyway && { fields: { anyway: true } }) } }[act];
     if (fromBox) B.tapFromBox(key, tap); else B.enqueue(key, tap);
   }
 

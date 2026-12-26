@@ -168,17 +168,24 @@
     const refs = e.deps.map((d, i) => globalThis.BoardUI.taskLink(d.key, d.ref, d.lane, { cls: 'card-blocked', lead: i ? '' : e.lead, url: d.url }));
     return refs.join('<span class="sep">, </span>') + (e.tail ? `<span class="card-blocked">${linkText(e.tail, links)}</span>` : '');
   }
-  // The open card's Merge (docs/adr/2026-10-29-1752-auto-merge-is-a-board-setting-off-by-default.md): it confirms and
-  // sends card-merge (app-cards.js), disabled with no spinner (ui.js SENDING) while it merges. Blocked, it is disabled,
-  // its tooltip what blocks it (docs/adr/2026-11-06-0102-a-block-past-todo-bumps-a-build-and-holds-a-land.md). A steps
-  // action offers it once the PRs could merge, and a refusal for the owner's judgment alone makes it Merge anyway
-  // (docs/adr/2026-12-10-1210-a-refused-merge-tap-offers-merge-anyway-for-the-owners-judgment.md).
+  // The open card's one button for its PRs ([One button says Ready on a draft, and Merge after](../../docs/adr/2026-12-26-0530-one-button-says-ready-on-a-draft-and-merge-after.md)):
+  // Ready, blue, while any is a draft, else Merge, orange in every state, on a branch held for the owner's Merge too. It
+  // sends its tap (app-cards.js confirmTap) and is disabled with no spinner (ui.js SENDING) while that runs. One that
+  // can't run yet says why (domain.mjs mergeWait) in its tooltip and on a tap. A refusal for the owner's judgment alone
+  // makes it Merge anyway (docs/adr/2026-12-10-1210-a-refused-merge-tap-offers-merge-anyway-for-the-owners-judgment.md).
   function mergeButton(it, links = {}) {
-    if (it?.mergeBlocked) return `<button class="primary" disabled title="${esc(refWords(it.mergeBlocked, links))}">Merge</button>`;
-    if (it?.action?.kind !== ACTION_KIND.merge && !it?.action?.merge && !it?.merging) return '';
+    const open = it?.lane === 'done' ? [] : (it?.prs || []).filter((p) => [PR_STATE.open, PR_STATE.draft].includes(p.status));
+    if (!open.length && !it?.mergeWait && it?.action?.kind !== ACTION_KIND.merge && !it?.action?.merge && !it?.merging) return '';
+    const draft = !it.merging && open.some((p) => p.status === PR_STATE.draft);
+    const button = (attrs, word) => `<button class="${draft ? 'primary' : 'resolves'} ready-merge"${attrs}>${word}</button>`;
+    if (it.mergeWait && !it.merging) {
+      const wait = esc(refWords(it.mergeWait, links));
+      return button(` aria-disabled="true" title="${wait}" data-tip="${wait}"`, draft ? 'Ready' : 'Merge');
+    }
+    const tap = (act, busy) => ` data-confirm="${act}" data-key="${esc(it.key)}"${busy ? BoardUI.SENDING : ''}`;
+    if (draft) return button(tap('ready', it.readying || it.sending?.includes('ready')), 'Ready');
     const why = it.mergeAnyway ? ` title="${esc(`Not merged: ${refWords(it.mergeAnyway, links)}`)}"` : '';
-    // Merging keeps the colour the action gave, which is gone by then.
-    return `<button class="${it.merging || BoardUI.resolvedByOf(it.action) === BUTTON.merge ? 'resolves' : 'primary'}" data-confirm="merge" data-key="${esc(it.key)}"${why}${it.merging ? BoardUI.SENDING : ''}>Merge${it.mergeAnyway ? ' anyway' : ''}</button>`;
+    return button(`${tap('merge', it.merging)}${why}`, `Merge${it.mergeAnyway ? ' anyway' : ''}`);
   }
   // A builder reads "starting" until its first status line, from the Start tap or the session's dispatch on, and
   // ends with how long ago that line was set. One whose process is gone leads with stopped; one whose live process

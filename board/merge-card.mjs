@@ -101,9 +101,10 @@ export async function tapPRMerge(site, key, { anyway, sendId } = {}) {
 // How long GitHub may still finish a merge, from its start with its process gone, past gh pr merge's own time limit, or
 // from when gh ended with no answer.
 const MAY_STILL_MERGE = 3 * 60_000;
-// Whether the process that began the merge still runs. A pid is reused, so one whose process started after the merge
-// began is another's; no answer from ps counts as running.
-function mergeRuns({ at, pid }) {
+// Whether process pid, which began a merge, or a marking ready (ready-tap.mjs), at at, still runs. A pid is reused, so
+// one whose process started after that is another's; no answer from ps counts as running.
+/** @param {{at: string, pid?: number}} work */
+export function stillRuns({ at, pid }) {
   if (!pid) return false;
   const starts = processStarts([pid]);
   return starts === null || (starts.has(pid) && starts.get(pid) <= Date.parse(at));
@@ -115,7 +116,7 @@ function mergeRuns({ at, pid }) {
 export async function settleMerges(site, now) {
   for (const { slug, file } of await itemSources(site)) {
     const { items = [] } = await readJSON(file, {});
-    for (const item of items.filter((it) => it.merging && !mergeRuns(it.merging))) {
+    for (const item of items.filter((it) => it.merging && !stillRuns(it.merging))) {
       const key = `${slug}/${item.id}`;
       await settleMerge(site, key, now).catch((e) => console.error(`Merge of ${key} not settled:`, e.message));
     }

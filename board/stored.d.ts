@@ -301,6 +301,8 @@ export interface Item {
   gh_since?: string;
   /** its PRs are being merged by process pid since at; no pid once that ended at at with its outcome unknown, failed why, or none when gh got no answer from GitHub (merge-card.mjs) */
   merging?: { at: string; pid?: number; failed?: string };
+  /** its draft PRs are being marked ready by process pid since at (ready-tap.mjs) */
+  readying?: { at: string; pid: number };
   /** repo and dir are its land's --repo and --dir, which the Merge lands from */
   merge_ready?: { branch: string; at: string; repo?: string; dir?: string; tapped?: string; stopped?: string };
   rebase_run?: { pr: number; base: string; conflict?: string; at: string };

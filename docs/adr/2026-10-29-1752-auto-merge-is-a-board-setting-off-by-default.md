@@ -1,5 +1,7 @@
 # Auto-merge is a board setting, off by default, and the owner merges from the card
 
+Superseded in part by [one button says Ready on a draft, and Merge after](2026-12-26-0530-one-button-says-ready-on-a-draft-and-merge-after.md): Merge shows on every open pull request, and says why while it can't merge.
+
 Whether monitor merges an approved PR on its own is a per-board **setting**, `auto_merge` in the board's `board.json`, not a rule ([rules live on Settings, at hub and board level](2026-10-29-1639-rules-live-on-settings-at-hub-and-board-level.md)). It is off when absent.
 
 - **Off (the default).** Once a card's PR is approved, CI is green and its merge state is CLEAN (`board/domain.mjs` waits on `merge`), the card gets the owner action `{kind: "merge", label: "Merge"}`: Action needed in In Review ([the lane follows who acts next, and a card waiting on the owner says Action needed](2026-10-29-1639-the-lane-follows-who-acts-next.md)) and a Needs you line. The open card's action row leads with **Merge**, which confirms like every card button ([a card can be held, and every card button confirms](2026-10-29-1639-a-card-can-be-held-and-every-card-button-confirms.md)) and sends `card-merge {key}`. monitor merges on that event with the same checks as before (approved, green, clean, commits after the approval).

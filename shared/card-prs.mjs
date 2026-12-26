@@ -1,33 +1,42 @@
 // A card's PRs, each in its own repo (docs/adr/2026-11-03-1904-a-card-holds-several-prs-across-repos.md). A wave entry stores
-// prs: [{repo?: "owner/name", number, merged_at?}] in the order they were added, an entry without repo being in the
-// board's repo, and merged_at the PR's merge mark once the board saw it merge
-// (docs/adr/2026-11-07-1400-a-card-stores-its-lane-and-facts-replace-statuses.md). Every reader goes through cardPRs, and
-// item set --pr writes the list.
+// prs: [{repo?: "owner/name", number, merged_at?, ready_at?}] in the order they were added, an entry without repo being
+// in the board's repo, merged_at the PR's merge mark once the board saw it merge
+// (docs/adr/2026-11-07-1400-a-card-stores-its-lane-and-facts-replace-statuses.md), and ready_at when the owner's Ready tap
+// took it out of draft (board/ready-tap.mjs). Every reader goes through cardPRs, and item set --pr writes the list.
 
 const REF = /^(?:([\w.-]+\/[\w.-]+)#)?([1-9]\d*)$/;
 
 // The stored list.
 export const storedPRs = (item) => item?.prs || [];
 
-// A wave entry → [{repo, number, merged_at?, kept?}], kept being an archived PR's last badges (board/cards.mjs keptPRs).
-// boardRepo is the board's GitHub repo or its wave's repo, which a PR stored without one is in; with no board repo that
-// PR has no repo to read, so it is left out.
-export const cardPRs = (item, boardRepo) => storedPRs(item).map((p) => ({ repo: p.repo || boardRepo, number: p.number, ...(p.merged_at ? { merged_at: p.merged_at } : {}), ...(p.kept ? { kept: p.kept } : {}) })).filter((p) => p.repo);
+// A wave entry → [{repo, number, merged_at?, ready_at?, kept?}], kept being an archived PR's last badges (board/cards.mjs
+// keptPRs). boardRepo is the board's GitHub repo or its wave's repo, which a PR stored without one is in; with no board
+// repo that PR has no repo to read, so it is left out.
+export const cardPRs = (item, boardRepo) => storedPRs(item).map((p) => ({ repo: p.repo || boardRepo, number: p.number, ...(p.merged_at ? { merged_at: p.merged_at } : {}), ...(p.ready_at ? { ready_at: p.ready_at } : {}), ...(p.kept ? { kept: p.kept } : {}) })).filter((p) => p.repo);
 
+// Whether a and b are one PR; repo is the board's, which a PR without one is in.
+const samePR = (a, b, repo) => a.number === b.number && (a.repo || repo || null) === (b.repo || repo || null);
+// The stored list with each of ready [{repo?, number}] that the card holds marked ready at at, its ready_at.
+export const markedReady = (item, ready, repo, at) => storedPRs(item).map((p) => (ready.some((q) => samePR(p, q, repo)) ? { ...p, ready_at: at } : p));
 // The stored list with each of merged [{repo?, number, at?}] that the card holds marked with its merge time, merged_at.
-// repo is the board's, which a PR without one is in.
 export function markedMerged(item, merged, repo) {
   const now = new Date().toISOString();
-  const same = (a, b) => a.number === b.number && (a.repo || repo || null) === (b.repo || repo || null);
   return storedPRs(item).map((p) => {
-    const m = merged.find((q) => same(p, q));
+    const m = merged.find((q) => samePR(p, q, repo));
     return m && !p.merged_at ? { ...p, merged_at: m.at || now } : p;
   });
 }
 
 // A card's PR's GitHub state as the board reads it, gh being the hub's read or null: one the board marked merged
 // (merged_at) reads merged while the hub's read still says open, so a card whose PRs have all merged waits on no merge.
-export const ghOf = (p, gh) => (p.merged_at && gh && gh.state !== 'MERGED' ? { ...gh, state: 'MERGED', mergedAt: gh.mergedAt || p.merged_at } : gh || null);
+// One the owner's tap marked ready (ready_at) reads out of draft, its merge state unknown, while the hub's read is from
+// before the tap. GitHub steps updatedAt at each change, so a PR turned back into a draft since reads as one.
+export function ghOf(p, gh) {
+  if (!gh) return null;
+  if (p.merged_at && gh.state !== 'MERGED') return { ...gh, state: 'MERGED', mergedAt: gh.mergedAt || p.merged_at };
+  if (p.ready_at && gh.isDraft && Date.parse(gh.updatedAt) < Date.parse(p.ready_at)) return { ...gh, isDraft: false, mergeStateStatus: 'UNKNOWN' };
+  return gh;
+}
 
 // docs/adr/2026-11-28-2157-each-pr-comment-waits-until-answered-or-skipped.md: the PR comments waiting on a card for
 // a reply, oldest first, as the hub's poll queued them: [{id, kind: issue_comment | review | review_comment, repo, pr, at,

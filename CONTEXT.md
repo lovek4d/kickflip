@@ -402,8 +402,8 @@ Rules: [a card's external links share the last details line](docs/adr/2026-10-30
 _Avoid_: badge, pill (a pill is only a look)
 
 **Ticket actions**:
-The upper row of buttons on an open task, which change the task itself, such as Block, Done and Merge.
-Rules: [Done is a ticket action in every lane](docs/adr/2026-11-16-2359-done-is-a-ticket-action-in-every-lane.md), [a card's buttons run quiet first](docs/adr/2026-11-06-0035-a-cards-buttons-run-quiet-first.md), [one Build button carries a task's build](docs/adr/2026-12-23-0345-one-build-button-carries-a-tasks-build.md), [rules for a task's badges, buttons and reviewers](docs/adr/2026-12-25-1604-rules-for-a-tasks-badges-buttons-and-reviewers.md).
+The upper row of buttons on an open task, which change the task itself, such as Block, Done and Merge. While a pull request of the task is a draft, Merge says Ready, which marks it ready for review on GitHub. That Ready is the pull request's, and nothing to do with a Todo task's ready phase.
+Rules: [one button says Ready on a draft, and Merge after](docs/adr/2026-12-26-0530-one-button-says-ready-on-a-draft-and-merge-after.md), [Done is a ticket action in every lane](docs/adr/2026-11-16-2359-done-is-a-ticket-action-in-every-lane.md), [a card's buttons run quiet first](docs/adr/2026-11-06-0035-a-cards-buttons-run-quiet-first.md), [one Build button carries a task's build](docs/adr/2026-12-23-0345-one-build-button-carries-a-tasks-build.md), [rules for a task's badges, buttons and reviewers](docs/adr/2026-12-25-1604-rules-for-a-tasks-badges-buttons-and-reviewers.md).
 _Avoid_: workflow row (the CSS class keeps that name)
 
 **Thread actions**:
@@ -588,7 +588,7 @@ Rules: [any agent delivers a page, and Visual asks the orchestrator to show it](
 _Avoid_: reviewer (a person who reviews a PR: see **Reviewers**), research planner, review (the reviewers' part), reader for the sheet (say **reader sheet**)
 
 **Action button**:
-The button on an open task that clears what the task needs from the owner, such as Questions, Review on GitHub, Merge or Done. It is orange while it blocks the task, and two can be orange at once, but Questions is blue while any are open.
+The button on an open task that clears what the task needs from the owner, such as Questions, Review on GitHub, Merge or Done. It is orange while it blocks the task, and two can be orange at once, but Questions is blue while any are open, and Merge is orange whenever it shows.
 Rules: [a task's Questions button says Questions, and is blue](docs/adr/2026-12-25-1241-a-tasks-questions-button-says-questions-and-is-blue.md), [the Open Items button is orange while anything is open](docs/adr/2026-12-15-1655-the-open-items-button-is-orange-while-anything-is-open.md), [a card drops the fields that repeat another](docs/adr/2026-11-28-2230-a-card-drops-the-fields-that-repeat-another.md), [an unstarted card waits on its questions in Todo, and its one action button follows what it waits on](docs/adr/2026-10-30-1309-an-unstarted-card-waits-on-its-questions-in-todo.md), [the Needs you button reaches the prototypes, and the Prototypes button is dropped](docs/adr/2026-11-09-1100-needs-you-button-reaches-the-prototypes.md), [a Done wait is a close action](docs/adr/2026-11-28-2345-a-done-wait-is-a-close-action.md), [Done is a ticket action in every lane](docs/adr/2026-11-16-2359-done-is-a-ticket-action-in-every-lane.md), [every planner launches from the orchestrator's brief](docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md), [rules for requests, turns and merging](docs/adr/2026-12-25-1606-rules-for-requests-turns-and-merging.md).
 _Avoid_: Action needed (the badge)
 

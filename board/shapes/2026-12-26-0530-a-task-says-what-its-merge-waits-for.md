@@ -1,0 +1,1 @@
+A task holds `mergeWait`, why its Ready or Merge can't be tapped yet, in place of `mergeBlocked`. A copy saved before has none, so a Merge still waiting on a review, a check or a block would look ready to tap, until the board answered.

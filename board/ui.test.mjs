@@ -1567,18 +1567,37 @@ test("a card whose Merge was refused for the owner's judgment alone shows Merge 
 
 // docs/adr/2026-11-06-0102-a-block-past-todo-bumps-a-build-and-holds-a-land.md
 test('a blocked card shows its Merge disabled, its tooltip naming what blocks it', () => {
-  const html = ui.mergeButton({ key: 'w/A1', action: null, merging: false, mergeBlocked: 'Blocked by #53' });
+  const html = ui.mergeButton({ key: 'w/A1', action: null, merging: false, mergeWait: 'Blocked by #53' });
   assert.equal(text(html), 'Merge');
-  assert.match(html, / disabled[ >]/);
+  assert.match(html, / aria-disabled="true"/);
   assert.match(html, /title="Blocked by #53"/);
   assert.doesNotMatch(html, /data-confirm/);
+});
+
+// docs/adr/2026-12-26-0530-one-button-says-ready-on-a-draft-and-merge-after.md
+test("a task's open PRs have one button: a blue Ready while any is a draft, else an orange Merge, which says why while it can't merge", () => {
+  const button = (it) => {
+    const html = ui.mergeButton({ key: 'w/A1', lane: 'review', action: null, ...it });
+    return html && [text(html), /class="(\w+)/.exec(html)[1], /data-confirm="(\w+)"/.exec(html)?.[1] ?? null, / disabled/.test(html), /data-tip="([^"]*)"/.exec(html)?.[1] ?? null];
+  };
+  const draft = { status: 'draft' }, open = { status: 'open' }, merged = { status: 'merged' };
+  const wait = 'Waiting for a review and 2 checks';
+  assert.deepEqual(button({ prs: [draft], action: { kind: 'ready' } }), ['Ready', 'primary', 'ready', false, null]);
+  assert.deepEqual(button({ prs: [open, draft] }), ['Ready', 'primary', 'ready', false, null]);
+  assert.deepEqual(button({ prs: [draft], readying: true }), ['Ready', 'primary', 'ready', true, null]);
+  assert.deepEqual(button({ prs: [draft], sending: ['ready'] }), ['Ready', 'primary', 'ready', true, null]);
+  assert.deepEqual(button({ prs: [draft], mergeWait: 'Blocked by the owner' }), ['Ready', 'primary', null, false, 'Blocked by the owner']);
+  assert.deepEqual(button({ prs: [open], mergeWait: wait }), ['Merge', 'resolves', null, false, wait]);
+  assert.deepEqual(button({ prs: [open] }), ['Merge', 'resolves', 'merge', false, null]);
+  assert.deepEqual(button({ prs: [open], merging: true }), ['Merge', 'resolves', 'merge', true, null]);
+  for (const it of [{ prs: [] }, { prs: [merged] }, { prs: [open], lane: 'done' }]) assert.equal(button(it), '');
 });
 
 test("the Merge button keeps its colour from idle through the tap and the merge", () => {
   const cls = (it) => /class="([^"]*)"/.exec(ui.mergeButton(it))[1];
   const idle = { key: 'w/A1', action: { kind: 'merge', url: '#selectedCard=w%2FA1', label: 'Merge' }, merging: false };
-  assert.equal(cls(idle), 'resolves');
-  assert.equal(cls({ key: 'w/A1', action: null, merging: true }), 'resolves');
+  assert.equal(cls(idle), 'resolves ready-merge');
+  assert.equal(cls({ key: 'w/A1', action: null, merging: true }), 'resolves ready-merge');
 });
 
 // docs/adr/2026-11-05-0300-implement-in-the-thread-queues-the-card-for-the-orchestrator.md

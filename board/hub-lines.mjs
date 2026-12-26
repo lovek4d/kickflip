@@ -340,6 +340,7 @@ export const HUB_LINES = {
   // docs/adr/2026-11-09-1626-gh-refuses-while-githubs-hourly-limit-holds.md: a merge or a finish's PR that GitHub's limit refused.
   'gh-limited': { mark: FAULT, fault: true, wait: null, detail: ({ words }) => words, text: ({ what, words }) => say(`${what}: `, words), longest: { what: 'Not merged' } },
   'merge-refused': { mark: FAULT, fault: true, wait: null, ...failed('Not merged: ', 'why') },
+  'ready-refused': { mark: FAULT, fault: true, wait: null, ...failed('Not marked ready: ', 'why') },
   'land-failed': { mark: FAULT, fault: true, wait: 'stale', ...failed('Not merged: ', 'why') },
   // A handed-off build's check failed and the board can't resume its builder (build-check.mjs checkBuild).
   'check-failed': { mark: FAULT, fault: true, wait: 'stale', ...failed('Check failed: ', 'why') },

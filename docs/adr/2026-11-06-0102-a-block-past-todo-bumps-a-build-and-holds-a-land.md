@@ -1,5 +1,7 @@
 # A block past Todo bumps a build and holds a land
 
+Superseded in part by [one button says Ready on a draft, and Merge after](2026-12-26-0530-one-button-says-ready-on-a-draft-and-merge-after.md): a blocked Merge is a paler orange, and a tap on it says what blocks it, as its tooltip does.
+
 Card #362. A block (an unfinished dep or a `blocked_until` condition) used to count only in Todo. Nothing past Todo read it: a builder kept running, and `builder done`, `land`, `merge`, auto-merge and the Merge tap never checked it. Owner's answers on the card (11/06): a card blocked In Progress goes back to Todo, its builder stopped, keeping its branch and worktree, and starts again once unblocked; a card blocked In Review stays but can't land, and "Just disable merge button don't hide, blocked by n tooltip"; a block never silences a wake; no prototype round.
 
 ## Decision

@@ -47,7 +47,7 @@ import { closedByOwner } from './close-cause.mjs';
 import { openLand, readLand } from './land-state.mjs';
 import { atLastPlace, byTime, isMove, landingOf, waitsOver } from './landing-line.mjs';
 import { LAND_HOLDS, landWait, shownLand } from './land-step.mjs';
-import { reviewed, mergeOwed, stepsOwed, mergeAnywayOf } from './merge-wait.mjs';
+import { reviewed, mergeOwed, placeMergeWait, stepsOwed, mergeAnywayOf } from './merge-wait.mjs';
 import { fixesDue, redOf } from './ci-fix.mjs';
 import { HANDLE, UNNAMED, RECOMMEND, PR_COMMENT, prCommentWaits } from './pr-waits.mjs';
 import { buildFailedWait, buildKind, orchestratorWroteAt, taskBuild } from './task-build.mjs';
@@ -302,7 +302,9 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
   // A refused start: its reason stays on a Todo card while its line is newest. A hold is no refusal
   // (docs/adr/2026-11-16-0500-a-refused-start-returns-the-card-to-ready.md).
   const newest = thread.filter((m) => !['status', MOVE].includes(m.kind)).sort(byTime).at(-1);
-  const refusal = lane === 'todo' && newest?.line === BUILD_REFUSED && !newest.hold ? oneLineOf(newest) : null;
+  const unstarted = lane === 'todo' && newest?.line === BUILD_REFUSED && !newest.hold;
+  // So does GitHub's of a Ready tap, on a draft (ready-tap.mjs).
+  const refusal = unstarted || (newest?.line === 'ready-refused' && prStatus === PR_STATE.draft) ? oneLineOf(newest) : null;
   const refusedAt = refusal ? newest.ts : null;
   // When the card last came into In Progress: its reopening, else its latest build agent's start.
   const progressSince = reopenAt || agents.filter(builds).map((a) => a.started).filter(Boolean).map(String).sort().pop() || null;
@@ -355,7 +357,7 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
     deps: it.deps || [], depsEnded: it.deps_ended || {}, blockedUntil: conditionWords(it.blocked_until), blockedUntilAt: until, blockedUntilSetAt: it.blocked_until_at, blockReason: it.block_reason || null, ownerBlock, risk: it.risk || null, tags: it.tags || [], remindWhen: it.remind_when || null, bell: Boolean(it.bell), bellSummary: it.bell_summary || null, ownerClosed: closedByOwner(it), bumpable, bumpedAt: bumpable && bumpStands ? bumpedAt : null,
     holdable: lane !== 'done', hasNotes: Boolean(it.plan || String(it.notes || '').trim()),
     finishable: lane !== 'done',
-    merging, mergeAnyway: mergeAnywayOf(thread, views), refusal, refusedAt, refusedWhy: refusal && newest.detail, manualSteps: it.manual_steps || [], fromAsk: it.from_ask || null, goAhead: it.go_ahead, unfiled: Boolean(it.unfiled), filedHeld: Boolean(it.filed_held), next: changing || lane === 'done' || waitsOn === 'checking' ? null : idle && ownerPending ? REPLY_WAITS : red ? red.next : rebasedNext || reviewNext || it.next || draftNext || null,
+    merging, readying: Boolean(it.readying), mergeAnyway: mergeAnywayOf(thread, views), refusal, refusedAt, refusedWhy: refusal && newest.detail, manualSteps: it.manual_steps || [], fromAsk: it.from_ask || null, goAhead: it.go_ahead, unfiled: Boolean(it.unfiled), filedHeld: Boolean(it.filed_held), next: changing || lane === 'done' || waitsOn === 'checking' ? null : idle && ownerPending ? REPLY_WAITS : red ? red.next : rebasedNext || reviewNext || it.next || draftNext || null,
     // docs/adr/2026-11-19-1500-red-ci-on-a-cards-pr-launches-its-builder.md: a red PR waiting for a builder, which fixesDue lists.
     // Its other fields, and nextInfo when no fix run starts: ci-fix.mjs redOf.
     nextInfo: Boolean(red?.info) && !(idle && ownerPending),
@@ -392,7 +394,7 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
     queuedComments: prComments(it).length,
     // The recommended replies waiting on the owner, oldest first; a sent one waits no more (recommend.mjs).
     recommends: (it.recommends || []).filter((r) => !r.sent),
-    waitFacts: waitFactsOf(it, { quiet, agents, checkingAt, thread, events, scriptEvents, said, slackWords, refusedAt, closed: closeBound(doneAt, lastReopened), now }),
+    waitFacts: waitFactsOf(it, { quiet, agents, checkingAt, thread, events, scriptEvents, said, slackWords, refusedAt: unstarted ? refusedAt : null, closed: closeBound(doneAt, lastReopened), now }),
   };
 }
 
@@ -498,7 +500,7 @@ function actionOf(it, questionById, autoMerge) {
   // docs/adr/2026-11-16-1000-a-blocked-card-owes-the-owner-nothing.md: past Start and Done, a blocked card has no
   // review or steps nudge; its merge only reaches placeOwnerWait, which turns it into the disabled Merge button.
   if (it.blocked) return merge ?? respondOf(it) ?? openItemsOf(it, questionById);
-  if (it.waitsOn === 'ready') return { kind: ACTION_KIND.ready, url: it.pr.url, label: `Review draft PR #${it.pr.number}` };
+  if (it.waitsOn === 'ready') return it.readying ? null : { kind: ACTION_KIND.ready, url: it.pr.url, label: `Review draft PR #${it.pr.number}` };
   // A Merge beside the steps once the PRs could merge: its tap's refusal for the steps offers Merge anyway.
   if (stepsOwed(it)) return { kind: ACTION_KIND.steps, url: thread, label: OWNER_WORDS.steps, ...(merge && { merge: true }) };
   return merge ?? respondOf(it) ?? openItemsOf(it, questionById);
@@ -574,9 +576,6 @@ export function undrawnPrototype(questions, key) {
 // In Review with its close action (docs/adr/2026-11-28-2345-a-done-wait-is-a-close-action.md). A card whose only open
 // questions are its builder's deferred asks stays where it is, with Open questions and no Action needed
 // (docs/adr/2026-11-04-0247-a-builder-asks-the-orchestrator-mid-build.md).
-// docs/adr/2026-11-06-0102-a-block-past-todo-bumps-a-build-and-holds-a-land.md: a blocked card's Merge shows disabled,
-// mergeBlocked its tooltip naming what blocks it, with no Action needed.
-const MERGE_BLOCKED_NEXT = 'Merges once unblocked';
 // A work card's footer words between its phase and its bars, in the order they draw: the owner's block, what else blocks it, a
 // stale build, and a paused build's words. The browser draws each entry by its
 // kind and compares none of the card's fields (docs/adr/2026-11-16-1200-the-server-sends-a-cards-footer-and-builder-words.md).
@@ -605,8 +604,7 @@ export const landSkipOf = (it, skip) => (skip?.step === 'worktree-gone' ? skip
 export const landWordsOf = (step) => LAND_HOLDS[step.step].card(step);
 function placeOwnerWait(it, questionById, autoMerge) {
   it.action = actionOf(it, questionById, autoMerge);
-  it.mergeBlocked = it.action?.kind === ACTION_KIND.merge && it.blocked ? saying(blockSaid(it), (by) => `Blocked ${by}`) : null;
-  if (it.mergeBlocked) Object.assign(it, { action: null, next: MERGE_BLOCKED_NEXT });
+  placeMergeWait(it);
   // A builder's deferred asks are no action, so the Done the card waits on stays its action.
   if (it.action?.kind === ACTION_KIND.questions && it.questions.fromAsks) {
     Object.assign(it, { action: it.doneWait ? closeOf(it) : null, waitsOn: 'owner', next: it.action.label });

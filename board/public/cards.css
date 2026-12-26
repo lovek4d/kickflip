@@ -53,6 +53,10 @@
 .external-links a.resolves { background: transparent; border: 0; color: var(--color-notice); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
 .external-links [aria-disabled="true"] { color: var(--muted); }
 .actions { display: flex; flex-direction: column; gap: 6px; margin: 8px 0 12px; }
+/* Ready and Merge (ui-cards.js mergeButton) are one width, so the change from one to the other moves no button. */
+.actions .ready-merge { min-width: 5em; }
+/* A Merge that waits or runs: a paler fill of its orange, its label at full strength. */
+.actions .ready-merge.resolves:is(:disabled, [aria-disabled="true"]) { opacity: 1; background: color-mix(in srgb, var(--color-notice) 28%, var(--panel)); border-color: color-mix(in srgb, var(--color-notice) 45%, var(--panel)); color: var(--text); }
 .action-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 
 @media (max-width: 560px) {
