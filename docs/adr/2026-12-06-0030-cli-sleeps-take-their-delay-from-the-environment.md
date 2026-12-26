@@ -24,8 +24,8 @@ in process works too.
 `runClaude` also clears its settle timer once it has settled on close, so a claude that leaves nothing behind no longer
 keeps the caller's process up for the settle.
 
-A settle of 0 still reads the output claude wrote before it exited: that output is in the pipe before the exit is
-reported, and the event loop reads it in the same pass, before the 0 ms timer runs.
+A settle of 0 still reads the output claude wrote before it exited, since the pipes are
+[read once more before they're dropped](2026-12-26-0109-a-claudes-pipes-are-read-once-more-before-theyre-dropped.md).
 
 ## withFileLockSync says it waits
 

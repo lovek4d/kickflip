@@ -94,8 +94,9 @@ export function orchestratorNow(board) {
 
 // Runs claude with argv in cwd. → {status, stdout, stderr}. A process `claude --bg` leaves behind can hold our pipes
 // open, so this settles on close or, at the latest, settle ms after claude exits, and drops the pipes so the caller
-// can exit. settle's default is KICKFLIP_CLAUDE_SETTLE_MS, else 300; a test's fake claude that leaves such a process
-// sets 0 (docs/adr/2026-12-06-0030-cli-sleeps-take-their-delay-from-the-environment.md).
+// can exit, once the event loop has read what waits in them (setImmediate runs after that read). settle's default is
+// KICKFLIP_CLAUDE_SETTLE_MS, else 300; a test's fake claude that leaves such a process sets 0
+// (docs/adr/2026-12-06-0030-cli-sleeps-take-their-delay-from-the-environment.md).
 export function runClaude(argv, { cwd, timeout = 60_000, cutoff, settle = Number(process.env.KICKFLIP_CLAUDE_SETTLE_MS ?? 300) }) {
   const bin = claudeBin();
   const env = claudeEnv();
@@ -124,7 +125,7 @@ export function runClaude(argv, { cwd, timeout = 60_000, cutoff, settle = Number
     child.stderr.on('data', (d) => { stderr += d; });
     child.on('error', (e) => { stderr += e.message; done(1); });
     child.on('close', (code) => done(code ?? 1));
-    child.on('exit', (code) => { settled = setTimeout(() => done(code ?? 1), settle); });
+    child.on('exit', (code) => { settled = setTimeout(() => setImmediate(() => done(code ?? 1)), settle); });
     child.unref();
   });
 }
