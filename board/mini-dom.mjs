@@ -89,7 +89,7 @@ export function pageContext(globals) {
 // changes.js's surface, each change sent once and refused by any failure; changes.test.mjs covers its retry and marks.
 const ways = new Map();
 BoardUI.changes = {
-  async send({ url, name = url, method = 'POST', body, value }) {
+  async send({ url, name = url, method = 'POST', body, value, draft }) {
     const mine = { value, state: 'sending' };
     ways.set(name, mine);
     const form = body?.constructor.name === 'URLSearchParams';
@@ -100,6 +100,7 @@ BoardUI.changes = {
     } catch {}
     if (ways.get(name) !== mine) return { replaced: true };
     ways.delete(name);
+    if (r?.ok && draft) BoardUI.formDrafts.empty(draft);
     return r?.ok ? { ok: true, out } : { ok: false, out, why: out?.error ?? 'the hub is out of reach' };
   },
   of: (name) => ways.get(name) ?? null, draw() {}, reached() {}, onLeft: () => () => {}, forget() {}, refusedToast() {},

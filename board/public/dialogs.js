@@ -23,15 +23,21 @@
   // and empty it suggests by kind: Your repos, Other remotes, Folders on this Mac. use is board, course or change
   // (Change repo, which takes no folder). list() is the hub's /_hub/repos answer ({signedIn, repos, recent}), null while
   // it loads; reload() asks for it again. request fetches the hub's JSON. The sheet's form hands its events to handle(e),
-  // and change() follows each change of state(): {status, repo?, place?, gitInit}, status empty (nothing typed), typing
+  // and change() follows each change of state(): {status, typed, repo?, place?, gitInit}, status empty (nothing typed), typing
   // (text that names no source yet), checking, ok, init (a folder that isn't a git repo, until Make it a git repo) or bad.
   // A board's repo row id is its GitHub owner/name, or the git link of a repo on another host, which the row names by
   // host/path and labels with its host where a GitHub row says Private or Public
-  // (docs/adr/2026-11-02-1850-a-board-can-work-on-any-git-remote.md).
+  // (docs/adr/2026-11-02-1850-a-board-can-work-on-any-git-remote.md). value and init are what it opens with: its text and
+  // whether Make it a git repo is on.
   const idOf = (r) => r.github || r.remote;
   const nameOf = (r) => r.github || r.name;
   const access = (r) => (r.remote ? r.host : r.private ? 'Private' : 'Public');
-  function sourceField(root, { use, value = '', list, reload, request, signal, change = () => {} }) {
+  // Whether a pasted git link carries a password or a token, which is never kept as a draft.
+  function hasSecret(text) {
+    const [, scheme = '', host = ''] = /^\s*([a-z][\w+.-]*):\/\/([^/\s]*)/i.exec(text) || [];
+    return /:(?!\d*$)/.test(host) || (/^https?$/i.test(scheme) && host.includes('@'));
+  }
+  function sourceField(root, { use, value = '', init = false, list, reload, request, signal, change = () => {} }) {
     const { esc } = BoardUI;
     let typed = value, status = 'empty', repo = null, place = null, gitInit = false, version = 0, timer;
     const label = use === 'course' ? 'Learn from… <span class="nb-optional">Optional</span>' : 'Source';
@@ -105,7 +111,7 @@
         if (mine !== version) return;
         const under = (folders.body.folders || []).filter((f) => f !== at?.body?.folder);
         const rows = under.length ? group('Folders on this Mac', `<div class="nb-repo-list" aria-label="Folders under ~">${under.map((f) => pickRow(f, f)).join('')}</div>`) : '';
-        if (at?.ok) { place = at.body; set(place.git || use === 'course' ? 'ok' : 'init'); show(folderLine(), rows); return; }
+        if (at?.ok) { place = at.body; set(place.git || gitInit || use === 'course' ? 'ok' : 'init'); show(folderLine(), rows); return; }
         if (at && at.status !== 404) { set('bad'); show(bad(at.body.error), rows); return; }
         show(under.length ? '' : '<p class="nb-help">No folder there. Keep typing, or tap a suggestion.</p>', rows);
       }, wait);
@@ -122,11 +128,11 @@
       };
       if (wait) timer = setTimeout(ask, wait); else ask();
     }
-    function search(text, { now = false } = {}) {
+    function search(text, { now = false, init = false } = {}) {
       const mine = ++version;
       clearTimeout(timer);
       typed = text;
-      repo = null; place = null; gitInit = false;
+      repo = null; place = null; gitInit = init;
       const q = text.trim();
       if (!q) { set('empty'); show(emptyLine(), suggestions('')); return; }
       if (/^(?:file:|[/~]|\.\.?\/)/i.test(q)) {
@@ -149,7 +155,7 @@
       if (bare && repos().some(matches(q))) { set('typing'); show('', suggestions(q)); return; }
       lookRepo(`github=${encodeURIComponent(github)}`, github, mine, bare ? 500 : 0);
     }
-    const fill = (text) => { input.value = text; search(text, { now: true }); };
+    const fill = (text, init = false) => { input.value = text; search(text, { now: true, init }); };
     // → whether the event was the field's
     function handle(e) {
       const name = e.target.getAttribute?.('name');
@@ -166,11 +172,11 @@
       if (pick) { fill(pick.dataset.repo || pick.dataset.sourcePick); return true; }
       return false;
     }
-    search(typed, { now: true });
+    search(typed, { now: true, init });
     return {
-      state, handle,
-      // The hub's list arrived: suggestions and a typed owner/name read it again.
-      refresh() { if (['empty', 'typing'].includes(status)) search(typed, { now: true }); },
+      state, handle, fill,
+      // The hub's list arrived: suggestions and a typed owner/name read it again, one being looked up too if it is listed.
+      refresh() { if (['empty', 'typing'].includes(status) || (status === 'checking' && repos().some((r) => r.github.toLowerCase() === typed.trim().toLowerCase()))) search(typed, { now: true, init: gitInit }); },
       destroy() { ++version; clearTimeout(timer); },
     };
   }
@@ -182,9 +188,17 @@
   function repoSheet({ save, course, onClose = () => {} }) {
     if (document.getElementById('newBoardSheet')) return () => {};
     const { esc } = BoardUI;
-    const draft = { name: '', purpose: '', github: '', remote: '', folder: '', branch: '', tickets: { source: 'none' } };
-    const courseDraft = { name: '', learn: '', typed: '' };
-    let kind = 'board', boardTyped = '', place = null;
+    const draft = { name: '', purpose: '', github: '', remote: '', folder: '', branch: '' };
+    const courseDraft = { name: '', learn: '' };
+    // Each kind's source as typed, and whether the board's folder is to be made a git repo.
+    const typed = { board: '', course: '' };
+    let kind = 'board', gitInit = false, place = null, acted = false;
+    // What was put in each kind and not started yet, which it opens filled with (form-drafts.js).
+    const { formDrafts } = globalThis.BoardUI;
+    const kept = {
+      board: formDrafts.open(formDrafts.HUB, 'form:new-board', (names) => fill('board', names)),
+      course: formDrafts.open(formDrafts.HUB, 'form:new-course', (names) => fill('course', names)),
+    };
     let tickets, field = null, list = null;
     let selected, edited = false, sending = false, closed = false, generation = 0, linear;
     const controller = new AbortController();
@@ -194,6 +208,8 @@
       closed: () => {
         closed = true;
         leave();
+        kept.board.close();
+        kept.course.close();
         controller.abort();
         onClose();
       },
@@ -215,6 +231,7 @@
     // A course's route as the hub makes it from the name (hub/routes.mjs routeFromName).
     const courseRoute = () => courseDraft.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 41).replace(/-+$/, '');
     const routeHelp = () => (courseRoute() ? `Opens at /${esc(courseRoute())}/` : 'Letters and digits make its address.');
+    const showRoute = () => { const line = el.querySelector('[data-course-route]'); if (line) line.innerHTML = routeHelp(); };
     const say = (text) => { reason.textContent = text; reason.hidden = !text; };
     const SOURCE_WHY = { checking: 'Checking the source…', bad: 'Fix the source to continue.', init: 'Turn on Make it a git repo to continue.' };
     function sync() {
@@ -244,8 +261,44 @@
       catch (e) { if (closed) return; list = { signedIn: false, repos: [] }; fail(e); }
       if (!closed) field?.refresh();
     }
-    const mountField = (root, use, value) => sourceField(root, { use, value, list: () => list, reload: () => loadRepos(true), request, signal: controller.signal,
-      change(s) { if (kind === 'course') courseDraft.typed = s.typed; else boardTyped = s.typed; if (field) sync(); } });
+    const mountField = (root, use) => sourceField(root, { use, value: typed[use], init: use === 'board' && gitInit, list: () => list, reload: () => loadRepos(true), request, signal: controller.signal,
+      change(s) {
+        // A branch picked for another source isn't this one's.
+        if (use === 'board' && s.typed !== typed.board) kept.board.set('branch', null);
+        typed[use] = s.typed;
+        kept[use].set('source', s.typed.trim() && !hasSecret(s.typed) ? s.typed : null);
+        if (use === 'board') { gitInit = s.gitInit; kept.board.set('gitInit', gitInit || null); }
+        if (field) sync();
+      } });
+    // Puts the kept fields names has into the kind's own state, and in their boxes while it shows.
+    function fill(of, names) {
+      const fields = kept[of].fields();
+      const show = (input, value) => { const box = of === kind && named(input); if (box) box.value = value; };
+      const has = (name) => names.includes(name);
+      if (of === 'course') {
+        if (has('name')) { courseDraft.name = fields.name ?? ''; show('course-name', courseDraft.name); showRoute(); }
+        if (has('learn')) { courseDraft.learn = fields.learn ?? ''; show('learn', courseDraft.learn); }
+      } else {
+        if (has('name')) { draft.name = fields.name ?? ''; edited = Boolean(fields.name); show('name', draft.name); }
+        if (has('purpose')) { draft.purpose = fields.purpose ?? ''; show('purpose', draft.purpose); }
+        if (has('tickets')) tickets?.set(keptTickets());
+        if (has('branch') && draft.branch && [...named('branch')?.querySelectorAll('option') ?? []].some((o) => o.value === fields.branch)) { draft.branch = fields.branch; show('branch', draft.branch); }
+      }
+      if (has('source') || has('gitInit')) {
+        typed[of] = fields.source ?? '';
+        if (of === 'board') gitInit = fields.gitInit === true;
+        if (of === kind) field?.fill(typed[of], of === 'board' && gitInit);
+      }
+      showNewest();
+      sync();
+    }
+    // Opens on the kind last typed in, until the owner does anything here.
+    function showNewest() { if (course && !acted) switchKind(kept.course.changedAt() > kept.board.changedAt() ? 'course' : 'board'); }
+    // The tickets picked before, as the picker takes them: a new project's name stays its own only where it isn't the board's.
+    function keptTickets() {
+      const { new_project: newName, ...picked } = JSON.parse(kept.board.fields().tickets ?? '{"source":"none"}');
+      return newName === undefined ? picked : { ...picked, project: '__new', ...(newName === draft.name.trim() ? {} : { newName }) };
+    }
     function leave() {
       tickets?.destroy();
       tickets = null;
@@ -261,7 +314,7 @@
         + `<label class="nb-field"><span>What do you want to learn?</span><textarea name="learn" rows="3" required maxlength="1000">${esc(courseDraft.learn)}</textarea><span class="nb-help">Start runs /teach and writes lesson 1.</span></label><div data-source></div>`;
       next.hidden = true;
       start.hidden = false;
-      field = mountField(content.querySelector('[data-source]'), 'course', courseDraft.typed);
+      field = mountField(content.querySelector('[data-source]'), 'course');
       sync();
     }
     function switchKind(value) {
@@ -276,7 +329,7 @@
       content.innerHTML = `<p class="nb-next nb-step">Step 1 of 2 · Choose a source</p><div data-source></div>`;
       start.hidden = true;
       next.hidden = false;
-      field = mountField(content.querySelector('[data-source]'), 'board', boardTyped);
+      field = mountField(content.querySelector('[data-source]'), 'board');
       sync();
     }
     const back = () => `<button type="button" class="nb-back" data-back-repos>‹ Back</button>`;
@@ -289,7 +342,8 @@
     // Step 2 for a folder: its line, its branch (main for a folder git init makes a repo), and the board's details.
     function folderDetails() {
       leave();
-      Object.assign(draft, { github: place.github || '', remote: '', folder: place.path, branch: place.branch });
+      const { branch } = kept.board.fields();
+      Object.assign(draft, { github: place.github || '', remote: '', folder: place.path, branch: place.branches.includes(branch) ? branch : place.branch });
       selected = { clone: place.path, cloned: true };
       if (!edited) draft.name = place.folder.split('/').at(-1);
       next.hidden = true;
@@ -303,8 +357,8 @@
     // The External tickets picker (tickets-control.js), above the last of the details' notes.
     function mountTickets() {
       content.querySelectorAll('.nb-next')[content.querySelectorAll('.nb-next').length - 1].insertAdjacentHTML('beforebegin', '<div class="nb-field tk-section" role="group" aria-labelledby="nbTicketsLabel"><span id="nbTicketsLabel">External tickets</span><span class="nb-help">Every task is a board task, T-1, T-2…, whatever is picked. External tickets gives each one a Linear or GitHub issue as well. You can change it in Board settings.</span><div data-board-tickets></div></div>');
-      tickets = BoardDialogs.ticketsControl(content.querySelector('[data-board-tickets]'), { value: draft.tickets, linear, loadLinear: async () => (linear = await request('/_hub/api/linear')),
-        repo: () => draft.github, title: () => draft.name.trim(), isNew: true, change(value) { draft.tickets = value; sync(); } });
+      tickets = BoardDialogs.ticketsControl(content.querySelector('[data-board-tickets]'), { value: keptTickets(), linear, loadLinear: async () => (linear = await request('/_hub/api/linear')),
+        repo: () => draft.github, title: () => draft.name.trim(), isNew: true, change(value) { kept.board.set('tickets', value.source === 'none' ? null : JSON.stringify(value)); sync(); } });
     }
     // Step 2 for a repo: where it is cloned, its branch, and the board's details.
     async function pick(repo) {
@@ -328,6 +382,8 @@
         if (closed || generation !== version) return;
         draft.branch = d.defaultBranch;
         if (!d.branches.includes(draft.branch)) draft.branch = d.branches[0] || '';
+        const { branch } = kept.board.fields();
+        if (d.branches.includes(branch)) draft.branch = branch;
         named('branch').innerHTML = d.branches.map((b) => `<option value="${esc(b)}"${b === draft.branch ? ' selected' : ''}>${esc(b)}${b === d.defaultBranch ? ' (repo default)' : ''}</option>`).join('');
         named('branch').value = draft.branch;
         named('branch').disabled = false;
@@ -343,6 +399,7 @@
     const done = () => { if (!sending) BoardUI.closeSheet(el); };
     form.addEventListener('click', (e) => {
       if (sending) return;
+      acted = true;
       if (e.target.closest('[data-cancel-new]')) done();
       else if (e.target.closest('[data-nb-kind]')) switchKind(e.target.closest('[data-nb-kind]').dataset.nbKind);
       else if (e.target.closest('[data-nb-next]')) { if (!next.disabled) nextStep(); }
@@ -350,17 +407,22 @@
       else field?.handle(e);
     });
     form.addEventListener('input', (e) => {
+      acted = true;
       if (field?.handle(e)) return;
-      if (e.target.getAttribute('name') === 'name') { draft.name = e.target.value; edited = true; tickets?.nameChanged(); }
-      if (e.target.getAttribute('name') === 'purpose') draft.purpose = e.target.value;
-      if (e.target.getAttribute('name') === 'course-name') { courseDraft.name = e.target.value; el.querySelector('[data-course-route]').innerHTML = routeHelp(); }
-      if (e.target.getAttribute('name') === 'learn') courseDraft.learn = e.target.value;
+      const { value } = e.target;
+      const keep = (name) => kept[kind].set(name, value.trim() ? value : null);
+      const name = e.target.getAttribute('name');
+      if (name === 'name') { draft.name = value; edited = true; keep('name'); tickets?.nameChanged(); }
+      if (name === 'purpose') { draft.purpose = value; keep('purpose'); }
+      if (name === 'course-name') { courseDraft.name = value; keep('name'); showRoute(); }
+      if (name === 'learn') { courseDraft.learn = value; keep('learn'); }
       sync();
     });
     form.addEventListener('change', (e) => {
       if (field?.handle(e)) return;
       if (e.target.getAttribute('name') === 'branch') {
         draft.branch = e.target.value;
+        kept.board.set('branch', draft.branch);
         el.querySelector('[data-branch-help]').textContent = `New agents branch from ${draft.branch}.`;
         sync();
       }
@@ -377,6 +439,7 @@
         if (kind === 'course') {
           const s = field.state();
           await BoardUI.waitOn(start, course({ name: courseDraft.name.trim(), learn: courseDraft.learn.trim(), ...courseSource(s) }, s.repo));
+          formDrafts.empty(kept.course.ref());
           sending = false;
           BoardUI.closeSheet(el);
           return;
@@ -384,28 +447,35 @@
         const repo = draft.folder ? { folder: draft.folder, ...(place.git ? {} : { git_init: true }) } : draft.remote ? { remote: draft.remote } : { github: draft.github };
         // Start waits (ui.js waitOn) until the hub answers; a new board's own start then shows in the sidebar.
         await BoardUI.waitOn(start, save({ name: draft.name.trim(), purpose: draft.purpose.trim(), ...repo, branch: draft.branch, tickets: tickets.read() }, selected));
+        formDrafts.empty(kept.board.ref());
         sending = false;
         BoardUI.closeSheet(el);
       } catch (e) { sending = false; fail(e); sync(); }
     });
     el.addEventListener('cancel', (e) => { e.preventDefault(); done(); });
     el.addEventListener('click', (e) => { if (BoardUI.onBackdrop(e, el)) done(); });
-    picker();
+    // The kept fields first, as a source field drawn empty would empty its own.
+    for (const of of ['course', 'board']) fill(of, Object.keys(kept[of].fields()));
+    if (!field) picker();
+    formDrafts.load(formDrafts.HUB);
     loadRepos();
     return () => { sending = false; el.close(); };
   }
   // A board's branch: a sheet with the branch picker for the board's fixed repo (repo is its settings' repoURL answer),
-  // stacked over settings, saved through save({branch})
+  // stacked over settings, saved through save({branch}, button, draft), draft naming the pick kept at site, the board's
+  // root, until then (form-drafts.js)
   // (docs/adr/2026-11-30-1200-a-boards-repo-is-fixed-only-its-branch-changes.md).
-  function branchSheet({ repo, save, onClose = () => {} }) {
+  function branchSheet({ repo, site, save, onClose = () => {} }) {
     const { esc } = BoardUI;
     const controller = new AbortController();
     let sending = false, closed = false;
+    const draft = globalThis.BoardUI.formDrafts.open(site, 'form:branch', () => showPick());
     const el = BoardUI.makeSheet({
       id: 'branchSheet', labelledBy: 'branchSheetTitle',
       html: `<form class="nb-form">${BoardUI.sheetHead({ id: 'branchSheetTitle', title: 'Change branch', close: 'data-cancel-branch', focus: true })}<div class="nb-body"><div class="nb-selected"><strong>${esc(repo.github || repo.remote)}</strong></div><label class="nb-field"><span>Branch</span><select name="branch" disabled><option value="">Loading branches…</option></select><span class="nb-help">New agents branch from it. Open tasks keep their worktrees.</span></label></div><p class="nb-error" role="alert" hidden></p><div class="nb-foot sheet-actions"><div class="nb-actions"><button type="button" data-cancel-branch>Cancel</button><button type="submit" class="primary" id="useBranch" disabled>Use branch</button></div></div></form>`,
       closed: () => {
         closed = true;
+        draft.close();
         controller.abort();
         onClose();
       },
@@ -416,7 +486,18 @@
     const done = () => BoardUI.closeSheet(el);
     el.addEventListener('click', (e) => { if (e.target.closest('[data-cancel-branch]') || BoardUI.onBackdrop(e, el)) done(); });
     const form = el.querySelector('form');
-    form.addEventListener('change', (e) => { if (e.target === select) use.disabled = select.value === repo.branch; });
+    // The branch picked and not yet used, while the repo has it, else the board's.
+    function showPick() {
+      if (select.disabled || sending) return;
+      const picked = draft.fields().branch;
+      select.value = [...select.querySelectorAll('option')].some((o) => o.value === picked) ? picked : repo.branch;
+      use.disabled = select.value === repo.branch;
+    }
+    form.addEventListener('change', (e) => {
+      if (e.target !== select) return;
+      draft.set('branch', select.value === repo.branch ? null : select.value);
+      use.disabled = select.value === repo.branch;
+    });
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       if (sending || use.disabled) return;
@@ -424,7 +505,7 @@
       use.disabled = true;
       error.hidden = true;
       try {
-        await save({ branch: select.value }, use);
+        await save({ branch: select.value }, use, draft.ref());
         sending = false;
         if (!closed) BoardUI.closeSheet(el);
       } catch (e) { sending = false; use.disabled = false; error.textContent = e.message; error.hidden = false; }
@@ -436,8 +517,8 @@
         if (closed) return;
         const branches = d.branches.includes(repo.branch) ? d.branches : [repo.branch, ...d.branches];
         select.innerHTML = branches.map((b) => `<option value="${esc(b)}"${b === repo.branch ? ' selected' : ''}>${esc(b)}${b === d.defaultBranch ? ' (repo default)' : ''}</option>`).join('');
-        select.value = repo.branch;
         select.disabled = false;
+        showPick();
       })
       .catch((e) => { if (!closed) { error.textContent = e.message; error.hidden = false; } });
     return () => { sending = false; el.close(); };

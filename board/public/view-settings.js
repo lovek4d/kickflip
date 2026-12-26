@@ -120,7 +120,8 @@
 
   create: (root, siteRoot, ctx) => BoardView.page(root, siteRoot, (B) => {
     const { $, site } = B;
-    const { esc, restartNotice, onBackdrop, outsideBox, changes } = globalThis.BoardUI;
+    const { esc, restartNotice, onBackdrop, outsideBox, changes, formDrafts } = globalThis.BoardUI;
+    formDrafts.load(site.root);
     const modal = $('#boardSettingsModal');
     // Each part draws its saved answer, then the live one, and takes no change in between (settings-answers.js).
     const answers = globalThis.BoardAnswers.mount(B, { body:$('.settings-body'), reload: () => ctx.reload() });
@@ -210,7 +211,8 @@
     const renameSheet = $('#renameBoardSheet');
     const renameName = $('#renameBoardName');
     const renameGo = $('#renameBoardConfirm');
-    let renameAnswer = null, renameAsked = 0, renaming = false, renamed = null;
+    // nameDraft: the name typed and not yet sent, while the sheet is open.
+    let renameAnswer = null, renameAsked = 0, renaming = false, renamed = null, nameDraft = null;
     // → the hub's answer for name (absent: the board's title), or null once a later name was asked or the view is gone
     async function checkName(name) {
       const asked = ++renameAsked;
@@ -241,23 +243,32 @@
         showRename(a);
         BoardUI.openSheet(renameSheet);
         renameName.focus({ preventScroll: true });
+        nameDraft = formDrafts.open(site.root, 'form:rename', fillName);
+        if (nameDraft.fields().name) fillName();
       } catch { if (B.alive()) $('#renameBoardReason').textContent = 'Could not load Rename board. Is the host awake?'; } finally { renameRow.disabled = false; }
     });
-    B.on(renameName, 'input', async () => {
+    async function checkTyped() {
       // Rename waits for this name's answer, so it never sends one typed before.
       renameGo.disabled = true;
       try {
         const a = await checkName(renameName.value);
         if (a) showRename(a);
       } catch (e) { if (B.alive()) $('#renameBoardStatus').textContent = e.message || 'Could not check the name. Is the host awake?'; }
+    }
+    function fillName() { renameName.value = nameDraft.fields().name ?? renameAnswer.title; checkTyped(); }
+    B.on(renameName, 'input', () => {
+      const name = renameName.value;
+      nameDraft?.set('name', name.trim() && name !== renameAnswer.title ? name : null);
+      checkTyped();
     });
+    B.on(renameSheet, 'close', () => { nameDraft?.close(); });
     const openRenamed = (out) => { renameSheet.close(); ctx.sidebarChanged?.(); ctx.open(`/${out.route}/`); };
     async function renameThisBoard() {
       if (renameGo.disabled || renaming) return;
       renaming = true;
       $('#renameBoardStatus').textContent = '';
       const { to, name } = renameAnswer;
-      const { ok, out, already, why } = await changes.send({ url: '/_hub/rename-board', name: `rename ${route}`, at: renameGo, quiet: true, body: { route, to, title: name } });
+      const { ok, out, already, why } = await changes.send({ url: '/_hub/rename-board', name: `rename ${route}`, at: renameGo, quiet: true, draft: nameDraft?.ref(), body: { route, to, title: name } });
       renaming = false;
       if (!B.alive()) return;
       if (!ok) { $('#renameBoardStatus').textContent = why; return; }
@@ -313,8 +324,8 @@
       $('#boardRepoChange').hidden = Boolean(repo.local);
     }, { holds: '#boardRepo, #ticketsForm' }).catch(() => { $('#boardRepoValue').textContent = 'Could not load repo.'; });
     B.on($('#boardRepo'), 'click', () => {
-      closeRepo = BoardDialogs.branchSheet({ repo, async save(input, at) {
-        const { why } = await answers.save(repoURL, input, { at, quiet: true, paint(answer) {
+      closeRepo = BoardDialogs.branchSheet({ repo, site: site.root, async save(input, at, draft) {
+        const { why } = await answers.save(repoURL, input, { at, quiet: true, draft, paint(answer) {
           if (!answer) return;
           repo = answer;
           showRepo();

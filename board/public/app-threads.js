@@ -479,6 +479,7 @@ BoardView.part((B) => {
     const was = patchedAt.get(m.sendId);
     patchedAt.delete(m.sendId);
     if (m.kind === 'ask-withdrawn') withdrawn.add(m.fields.id);
+    if (m.draft) BoardUI.formDrafts.empty(m.draft);
     if (!m.key) return;
     // The send's answer, a board built after the board recorded the tap, patched in its thread with the board's own
     // line in it unless the thread couldn't line up; until then the tap shows as landed.
@@ -525,10 +526,10 @@ BoardView.part((B) => {
   // said: a keyless tap's words in the New strip. until: when a timed Block ends. heldUntil: when a tap the owner can
   // still take back goes by itself (app-outbox.js sendLapsed), should the page never send it. The card's refused taps of
   // the same part, whose reason this one answers, go; one with words of the owner's stays till its X. → the tap's sendId
-  /** @param {string | undefined} key @param {{kind?: string, text?: string, files?: any[], intent?: string | null, fields?: any, attached?: string, said?: string, until?: string, heldUntil?: number}} [tap] */
-  function enqueue(key, { kind, text = '', files = [], intent, fields, attached, said, until, heldUntil } = {}) {
+  /** @param {string | undefined} key @param {{kind?: string, text?: string, files?: any[], intent?: string | null, fields?: any, attached?: string, said?: string, until?: string, heldUntil?: number, draft?: any}} [tap] */
+  function enqueue(key, { kind, text = '', files = [], intent, fields, attached, said, until, heldUntil, draft } = {}) {
     const version = key && state.board?.items.find((i) => i.key === key)?.version;
-    const m = { sendId: newSendId(), key, ...(kind ? { kind } : {}), text, files, ...(intent ? { intent } : {}), ...(fields ? { fields } : {}), ...(said ? { said } : {}), ...(until ? { until } : {}), ...(version ? { version } : {}), ...(heldUntil ? { heldUntil } : {}), ts: new Date().toISOString() };
+    const m = { sendId: newSendId(), key, ...(kind ? { kind } : {}), text, files, ...(intent ? { intent } : {}), ...(fields ? { fields } : {}), ...(said ? { said } : {}), ...(until ? { until } : {}), ...(version ? { version } : {}), ...(heldUntil ? { heldUntil } : {}), ...(draft ? { draft } : {}), ts: new Date().toISOString() };
     if (attached) {
       BoardAttach.move(attached, sendBox(m), B.site.root);
       m.uploads = BoardAttach.saved(sendBox(m), B.site.root);

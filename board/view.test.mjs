@@ -8,6 +8,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { fixedDate } from '../shared/fixed-clock.mjs';
 import { miniDom } from './mini-dom.mjs';
+import { draftServer, serveDrafts } from './draft-server.mjs';
 import { boardCss, desktopCss, outsideDesktopCss } from './board-css.mjs';
 import { footerOf, buildBoard, slimDone, BUTTON, ACTION_KIND, resolvedByOf } from './domain.mjs';
 import { freshSync, stamp, patchSince, firstBoard, syncAnswer } from './sync.mjs';
@@ -551,8 +552,9 @@ function refusalsOn(page, Element = null) {
 // How a control shows a change on its way: null for none, else whether its last try failed.
 const changing = (el) => (el.classList.contains('changing') ? (el.classList.contains('retrying') ? 'retrying' : 'saving') : null);
 
-function settingsPage({ settings = {}, overrides = {}, defaults = {}, board = {}, routes = {}, ctx = {}, dom = false } = {}) {
+function settingsPage({ settings = {}, overrides = {}, defaults = {}, board = {}, routes = {}, ctx = {}, dom = false, drafts = draftServer() } = {}) {
   const page = fakePage(memoryStorage().localStorage);
+  serveDrafts(page.win, drafts);
   const Element = dom && miniDom(page.Target, page.win.document).Element;
   const root = dom ? page.win.document.body.appendChild(new Element('div')) : new page.El();
   const s = { page, root, posts: [], confirms: [], confirmAnswer: true, chosen: [], chooseAnswer: 'now', refuse: '', saved: { ...settings }, overrides: { ...overrides },
@@ -794,8 +796,8 @@ test("Board Settings' Build target lists the repo's build scripts with a default
 // docs/adr/2026-12-04-2345-onboarding-files-a-task-per-script-missing-from-both-homes.md
 // A Board Settings page whose server keeps the scripts view: GET and POST api/scripts, a save or a Delete.
 // off, back_on and to_repo are the view's (board/script-homes.mjs): use_kickflip and to_repo POSTs change off and to_repo.
-function scriptsPage({ repo = [], kickflip = {}, off = [], back_on = [], to_repo = {}, shared = [] } = {}) {
-  const s = settingsPage({ dom: true });
+function scriptsPage({ repo = [], kickflip = {}, off = [], back_on = [], to_repo = {}, shared = [], drafts = draftServer() } = {}) {
+  const s = settingsPage({ dom: true, drafts });
   s.scripts = { ...kickflip };
   s.off = [...off];
   s.toRepo = { ...to_repo };
@@ -1288,8 +1290,9 @@ test('Board Settings offers Close board once its closure loads', async () => {
 
 // Board Settings for /shop, titled Shop, with its Rename board sheet. The hub's check answers as hub/rename-board.mjs
 // renameCheck does, refusing a route rename while s.held; POSTs wait for s.answer().
-async function renameBoardSheet() {
+async function renameBoardSheet(drafts = draftServer()) {
   const page = fakePage(memoryStorage().localStorage);
+  serveDrafts(page.win, drafts);
   const root = new page.El();
   const s = { page, root, opened: [], posts: [], checks: [], changed: 0, held: '' };
   page.win.fetch = async (url, opts = {}) => {
@@ -3133,9 +3136,11 @@ test('ask and New board sheets follow the phone keyboard and release viewport li
   assert.equal(values.size, 0);
 });
 
-function repoPage(wide = true) {
+// drafts: the hub's (draft-server.mjs), which pages standing for the owner's devices share.
+function repoPage(wide = true, drafts = draftServer()) {
   const page = fakePage(memoryStorage().localStorage);
   const { win } = page;
+  serveDrafts(win, drafts);
   const doc = win.document;
   const { Element } = miniDom(page.Target, doc);
   const nativeClose = Element.prototype.close;
@@ -3710,7 +3715,8 @@ test('bare repo lookups debounce, cancel when edited or closed, and ignore stale
   const { win, doc } = page;
   const timers = new Map(), pending = new Map(), urls = [];
   let id = 0;
-  win.setTimeout = (fn, ms) => { timers.set(++id, { fn, ms }); return id; };
+  // The lookups' timers, not the 1 s pause a draft saves after.
+  win.setTimeout = (fn, ms) => { if (ms !== 1000) timers.set(++id, { fn, ms }); return id; };
   win.clearTimeout = (id) => timers.delete(id);
   win.fetch = async (url) => {
     urls.push(url);
@@ -4005,7 +4011,7 @@ test('the branch sheet lists the fixed repo’s branches, keeps Use branch off u
   const { win, doc } = page;
   const saved = [], urls = [];
   win.fetch = async (url) => { urls.push(url); return repoResponse({ defaultBranch: 'main', branches: ['main', 'develop'] }); };
-  win.BoardDialogs.branchSheet({ repo: { github: 'owner/project', branch: 'develop' }, save: async (input) => saved.push(JSON.parse(JSON.stringify(input))) });
+  win.BoardDialogs.branchSheet({ repo: { github: 'owner/project', branch: 'develop' }, site: '/orch', save: async (input) => saved.push(JSON.parse(JSON.stringify(input))) });
   await tick();
   const sheet = doc.getElementById('branchSheet');
   const select = sheet.querySelector('[name="branch"]');
@@ -4019,6 +4025,262 @@ test('the branch sheet lists the fixed repo’s branches, keeps Use branch off u
   await tick();
   assert.deepEqual(saved, [{ branch: 'main' }]);
   assert.equal(doc.getElementById('branchSheet'), null);
+});
+
+// [Every form keeps what you typed](../docs/adr/2026-12-26-1900-every-form-keeps-what-you-typed.md)
+// New on a device of the owner's, over the hub's drafts: open() opens it, put types into a field by name, at reads one,
+// and close cancels it as its button does. save and course are its senders.
+/** @param {any} drafts @param {{ save?: (input: any) => Promise<void>, course?: (input: any) => Promise<void> }} [senders] */
+function newSheet(drafts, { save = async () => {}, course = async () => {} } = {}) {
+  const page = /** @type {any} */ (repoPage(true, drafts));
+  const { win, doc } = page;
+  win.fetch = async (url) => (url === '/_hub/repos' ? repoResponse({ signedIn: true, repos: repoList })
+    : url.startsWith('/_hub/branches') ? repoResponse({ defaultBranch: 'main', branches: ['main', 'develop'] }) : { ok: false, json: async () => ({ error: 'Not found.' }) });
+  const sheet = () => doc.getElementById('newBoardSheet');
+  const settle = async () => { for (let i = 0; i < 4; i++) await tick(); };
+  const at = (name) => sheet().querySelector(`[name="${name}"]`)?.value;
+  const put = (name, value, type = 'input') => { const el = sheet().querySelector(`[name="${name}"]`); el.value = value; page.fire(sheet().querySelector('form'), type, { target: el }); };
+  const tap = async (sel) => { page.fire(sheet().querySelector('form'), 'click', { target: sheet().querySelector(sel) }); await settle(); };
+  const open = async () => { win.BoardDialogs.repoSheet({ save, course }); await settle(); };
+  const close = async () => { await tap('[data-cancel-new]'); assert.equal(sheet(), null); };
+  const start = async () => { page.fire(sheet().querySelector('form'), 'submit'); await settle(); };
+  return { page, sheet, at, put, tap, open, close, start, settle, kind: () => sheet().querySelector('[data-nb-kind][aria-pressed="true"]').textContent };
+}
+
+test('New board keeps every field through Cancel, on another device too, until Start is taken; a refused Start keeps them', async () => {
+  const drafts = draftServer();
+  let refuse = true;
+  const saved = [];
+  const mac = newSheet(drafts, { save: async (input) => { if (refuse) throw new Error('That name is taken.'); saved.push(JSON.parse(JSON.stringify(input))); } });
+  await mac.open();
+  mac.put('source', 'owner/project');
+  await mac.tap('[data-nb-next]');
+  mac.put('name', 'Backend audit');
+  mac.put('purpose', 'Review changes');
+  mac.put('branch', 'develop', 'change');
+  await mac.close();
+  const filled = async (at) => {
+    await at.open();
+    assert.deepEqual([at.kind(), at.at('source')], ['Board', 'owner/project']);
+    await at.tap('[data-nb-next]');
+    assert.deepEqual([at.at('name'), at.at('purpose'), at.at('branch')], ['Backend audit', 'Review changes', 'develop']);
+  };
+  await filled(mac);
+  const phone = newSheet(drafts);
+  await filled(phone);
+  await phone.close();
+  await mac.start();
+  assert.equal(mac.sheet().querySelector('[role="alert"]').textContent, 'That name is taken.');
+  assert.deepEqual(drafts.kept('/_hub', 'form:new-board'), { source: 'owner/project', name: 'Backend audit', purpose: 'Review changes', branch: 'develop' });
+  refuse = false;
+  await mac.start();
+  assert.deepEqual([saved.length, saved[0].name, saved[0].branch, mac.sheet()], [1, 'Backend audit', 'develop', null]);
+  assert.deepEqual(drafts.kept('/_hub', 'form:new-board'), {});
+  for (const device of [mac, newSheet(drafts)]) {
+    await device.open();
+    assert.equal(device.at('source'), '', 'the next one starts empty');
+  }
+});
+
+test('New course keeps its fields apart from New board’s, opens on the one last typed in, and Start empties it alone', async () => {
+  const drafts = draftServer();
+  const mac = newSheet(drafts);
+  await mac.open();
+  mac.put('source', 'owner/project');
+  mac.page.advance(1000);
+  await mac.tap('[data-nb-kind="course"]');
+  mac.put('course-name', 'Rust ownership');
+  mac.put('learn', 'Borrowing');
+  await mac.close();
+  const phone = newSheet(drafts);
+  await phone.open();
+  assert.deepEqual([phone.kind(), phone.at('course-name'), phone.at('learn'), phone.at('source')], ['Course', 'Rust ownership', 'Borrowing', '']);
+  assert.equal(phone.sheet().querySelector('[data-course-route]').textContent, 'Opens at /rust-ownership/');
+  await phone.start();
+  assert.equal(phone.sheet(), null);
+  assert.deepEqual([drafts.kept('/_hub', 'form:new-course'), drafts.kept('/_hub', 'form:new-board')], [{}, { source: 'owner/project' }]);
+  await phone.open();
+  assert.deepEqual([phone.kind(), phone.at('source')], ['Board', 'owner/project']);
+});
+
+test('a source link with a password or a token in it is never kept', async () => {
+  const drafts = draftServer();
+  const mac = newSheet(drafts);
+  await mac.open();
+  for (const [link, kept] of [['https://github.com/o/r', true], ['https://me:hunter2@gitlab.com/o/r.git', false], ['https://ghp_token@github.com/o/r', false], ['ssh://git@host.example:2222/o/r', true], ['ssh://git:pw@host.example/o/r', false], ['git@gitlab.com:o/r.git', true]]) {
+    mac.put('source', /** @type {string} */ (link));
+    mac.page.runTimers(1000);
+    await mac.settle();
+    assert.deepEqual(drafts.kept('/_hub', 'form:new-board'), kept ? { source: link } : {}, String(link));
+  }
+});
+
+test('Change branch opens on the branch picked before, on another device too, each board its own, until Use branch is taken', async () => {
+  const drafts = draftServer();
+  let refuse = true;
+  const device = () => {
+    const page = /** @type {any} */ (repoPage(true, drafts));
+    page.win.fetch = async () => repoResponse({ defaultBranch: 'main', branches: ['main', 'develop', 'next'] });
+    const sheet = () => page.doc.getElementById('branchSheet');
+    const select = () => sheet().querySelector('[name="branch"]');
+    return { page, sheet, select,
+      async open(site = '/orch') { page.win.BoardDialogs.branchSheet({ repo: { github: 'owner/project', branch: 'main' }, site, save: async (_input, _button, draft) => { if (refuse) throw new Error('No such branch.'); page.win.BoardUI.formDrafts.empty(draft); } }); await tick(); await tick(); },
+      pick(value) { select().value = value; page.fire(sheet().querySelector('form'), 'change', { target: select() }); },
+      async close() { page.fire(sheet(), 'click', { target: sheet().querySelector('[data-cancel-branch]') }); await tick(); },
+      async use() { page.fire(sheet().querySelector('form'), 'submit'); await tick(); await tick(); } };
+  };
+  const mac = device();
+  await mac.open();
+  mac.pick('develop');
+  await mac.close();
+  assert.equal(mac.sheet(), null);
+  await mac.open('/shop');
+  assert.equal(mac.select().value, 'main', 'another board has none');
+  await mac.close();
+  const phone = device();
+  phone.page.win.BoardUI.formDrafts.load('/orch');
+  await phone.open();
+  assert.deepEqual([phone.select().value, phone.sheet().querySelector('[type="submit"]').disabled], ['develop', false]);
+  await phone.use();
+  assert.deepEqual([phone.select().value, drafts.kept('/orch', 'form:branch')], ['develop', { branch: 'develop' }], 'a refusal keeps it');
+  refuse = false;
+  await phone.use();
+  assert.deepEqual([phone.sheet(), drafts.kept('/orch', 'form:branch')], [null, {}]);
+  await phone.open();
+  assert.equal(phone.select().value, 'main');
+});
+
+test('Rename board keeps the name typed through a close, on another device too, and empties once the hub has renamed it', async () => {
+  const drafts = draftServer();
+  const mac = await renameBoardSheet(drafts);
+  await mac.open();
+  await mac.type('Skate Park');
+  mac.sheet.close();
+  await mac.settle();
+  await mac.open();
+  assert.equal(mac.input.value, 'Skate Park');
+  const phone = await renameBoardSheet(drafts);
+  await phone.open();
+  await phone.settle();
+  assert.deepEqual([phone.input.value, phone.go.disabled], ['Skate Park', false]);
+  assert.match(phone.under(), /\/skate-park\//);
+  phone.submit();
+  phone.answer({ ok: false, status: 409, json: async () => ({ error: 'A builder is open.' }) });
+  await phone.settle();
+  assert.deepEqual([phone.input.value, drafts.kept('/shop', 'form:rename')], ['Skate Park', { name: 'Skate Park' }]);
+  await phone.type('Shop');
+  phone.page.runTimers(1000);
+  await phone.settle();
+  assert.deepEqual(drafts.kept('/shop', 'form:rename'), {}, 'the board’s own name is nothing to keep');
+  await phone.type('Skate Park');
+  phone.submit();
+  phone.answer({ ok: true, json: async () => ({ route: 'skate-park', title: 'Skate Park', session: 'x', left: [] }) });
+  await phone.settle();
+  await phone.settle();
+  assert.deepEqual(drafts.kept('/shop', 'form:rename'), {});
+  mac.view.unmount();
+  phone.view.unmount();
+});
+
+test('Add build target keeps the name typed until Add, on another device too', async () => {
+  const drafts = draftServer();
+  const mac = await scriptsPage({ drafts }).mount();
+  await tick();
+  const box = mac.$('#scriptTarget');
+  box.value = 'ios';
+  mac.page.fire(box, 'input');
+  mac.view.unmount();
+  await tick();
+  const phone = await scriptsPage({ drafts }).mount();
+  await tick(); await tick();
+  assert.equal(phone.$('#scriptTarget').value, 'ios');
+  phone.page.fire(phone.$('#scriptAdd'), 'submit');
+  await tick(); await tick();
+  assert.ok(phone.$('#script-build-ios'));
+  assert.deepEqual([phone.$('#scriptTarget').value, drafts.kept('/orch', 'form:build-target')], ['', {}]);
+  phone.view.unmount();
+});
+
+test("Block's Blocked until words are each task's own: kept through a close, on another device too, apart from the thread box, and emptied once Block is taken", async () => {
+  const cards = ['T1', 'T2'].map((id) => workCard(id, { lane: 'progress', holdable: true }));
+  const holdChoices = [{ value: '1h', label: '1h', ms: 3_600_000 }, { value: 'forever', label: 'Forever', ms: null }];
+  const board = { ...boardOf(cards), holdChoices };
+  const device = async (drafts = {}) => {
+    const b = boardOnDom({ open: ['w/T1', 'w/T2'], board: { ...board, drafts }, threads: { 'w/T1': [], 'w/T2': [] } });
+    await b.settle();
+    const $ = (sel) => b.root.querySelector(sel);
+    const saved = () => Object.fromEntries(b.posts.filter(([p, d]) => p.endsWith('/api/drafts') && d.id.startsWith('form:')).map(([, d]) => [d.id, d.fields]));
+    return { b, $, saved,
+      async open(key) { const form = $(`form[data-reply="${key}"]`); b.page.fire(b.root, 'submit', { target: form, submitter: form.querySelector('[data-confirm="hold"]') }); await b.settle(); },
+      forever() { b.page.fire($('#holdSheet'), 'click', { target: $('#holdSheet [value="forever"]') }); },
+      type(words) { $('#holdWords').value = words; b.page.fire($('#holdWords'), 'input'); },
+      async close() { b.page.fire($('#holdClose'), 'click'); b.page.runTimers(180); await b.settle(); },
+      shown: () => [$('#holdUntil').hidden, $('#holdWords').value],
+    };
+  };
+  const mac = await device();
+  await mac.open('w/T1');
+  mac.forever();
+  mac.type('the API key arrives');
+  await mac.close();
+  await mac.open('w/T2');
+  assert.equal(mac.$('#holdUntil').hidden, true, 'another task’s Block is empty');
+  mac.forever();
+  mac.type('Apple approves');
+  await mac.close();
+  assert.deepEqual(JSON.parse(JSON.stringify(mac.saved())), { 'form:blocked-until:item:w/T1': { until: 'the API key arrives' }, 'form:blocked-until:item:w/T2': { until: 'Apple approves' } });
+  await mac.open('w/T1');
+  assert.deepEqual(mac.shown(), [false, 'the API key arrives']);
+  await mac.close();
+  const kept = (until, n) => ({ text: '', files: [], fields: { until }, times: { until: new Date(NOW + n).toISOString() }, at: new Date(NOW + n).toISOString() });
+  const phone = await device({ 'form:blocked-until:item:w/T1': kept('the API key arrives', 1), 'form:blocked-until:item:w/T2': kept('Apple approves', 1) });
+  phone.$('form[data-reply="w/T1"] textarea').value = 'A reply half typed';
+  await phone.open('w/T1');
+  assert.deepEqual(phone.shown(), [false, 'the API key arrives']);
+  await phone.b.change({ board: { ...board, drafts: { 'form:blocked-until:item:w/T1': kept('the key is in the vault', 5000) } } });
+  assert.deepEqual(phone.shown(), [false, 'the key is in the vault'], 'another device’s newer words fill the open sheet');
+  phone.type('the keys arrive');
+  await phone.b.change({ board: { ...board, drafts: { 'form:blocked-until:item:w/T1': kept('something else', 9000) } } });
+  assert.deepEqual(phone.shown(), [false, 'the keys arrive'], 'but never the words being typed here');
+  phone.b.page.fire(phone.$('#holdForm'), 'submit');
+  await phone.b.settle();
+  assert.deepEqual(sentNoIds(phone.b), [['card-block', { key: 'w/T1', until: 'the keys arrive', on: true }]]);
+  assert.equal(phone.$('form[data-reply="w/T1"] textarea').value, 'A reply half typed', 'the thread box keeps text the block didn’t take');
+  assert.deepEqual(JSON.parse(JSON.stringify(phone.saved())), { 'form:blocked-until:item:w/T1': { until: null } });
+  mac.b.view.unmount();
+  phone.b.view.unmount();
+});
+
+test("a question's files join its draft with its note, come back on another device, and go as its answer is sent", async () => {
+  const topic = { id: 'item:w/T1', title: 'INT-1: Topic' };
+  const question = { id: 'q1', topic: topic.id, source: '', question: 'Q?', context: '', options: [{ id: 'A', label: 'Yes' }, { id: 'B', label: 'No' }], answers: [], state: 'open' };
+  const shot = { name: 'shot.png', url: 'uploads/1-shot.png', type: 'image/png', size: 3 };
+  const mac = questionsOnDom({ topics: [topic], questions: [question], at: 'q1' });
+  const boxes = boxesOn(mac.page.win);
+  await mac.settle();
+  boxes.put('q:q1', [boxes.uploading(shot)]);
+  mac.page.runTimers(1000);
+  await mac.settle();
+  assert.deepEqual(mac.posts.filter(([p]) => p.endsWith('/api/drafts')), [], 'nothing until it is up');
+  boxes.finish('shot.png', true);
+  mac.page.runTimers(1000);
+  await mac.settle();
+  const [, saved] = mac.posts.filter(([p]) => p.endsWith('/api/drafts')).at(-1);
+  assert.deepEqual([saved.id, saved.files, Object.keys(saved.times)], ['q:q1', [shot], ['files']]);
+  const phone = questionsOnDom({ topics: [topic], questions: [question], at: 'q1' });
+  const phoneBoxes = boxesOn(phone.page.win);
+  await phone.settle();
+  phone.server.drafts = { 'q:q1': { text: '', files: [shot], at: draftAt(1) } };
+  await phone.change({});
+  assert.deepEqual(phoneBoxes.boxes.get('q:q1').map((p) => p.file), [shot]);
+  phone.answer('q1');
+  await phone.send();
+  phone.page.runTimers(1000);
+  await phone.settle();
+  assert.deepEqual(phone.answersSent().flat().map((a) => a.files), [[shot]]);
+  assert.deepEqual(phone.posts.filter(([p]) => p.endsWith('/api/drafts')).at(-1)[1].files, []);
+  mac.unmount();
+  phone.unmount();
 });
 
 test("Board Settings' repo row reads Local only, merges don't push, for a board with no remote", async () => {
@@ -4267,7 +4529,7 @@ function boardOnDom({ open = [], seen = {}, stored = [], filter = null, board, t
   const gets = [];
   const downloads = [];
   const patched = [];
-  // A draft saved answers with it as kept, at the server's time of the save, each later than the last, as board/drafts.mjs
+  // A draft saved answers with it as kept, at the server's time of the save, each later than the last, as shared/drafts.mjs
   // saveDraft does.
   let draftSaved = Date.parse('2026-11-13T12:00:00.000Z');
   page.win.fetch = async (url, opts = {}) => {

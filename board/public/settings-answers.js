@@ -80,13 +80,13 @@
     bodies.set(url, data);
     pageCopy.saveAnswer(url, shape, data);
   }
-  // Sends body to url as a change (changes.js send, which says name, at, value and quiet), and keeps what kept(out) takes
+  // Sends body to url as a change (changes.js send, which says name, at, value, quiet and draft), and keeps what kept(out) takes
   // of the answer, all of it by default, as from's, which is url by default. paint(answer) then draws it while Settings
   // shows; paint(null), after a refusal, draws what the board held.
   // → {answer, out, why, replaced}: what paint took, the whole answer, why it was refused, and whether a newer change to
   // the same setting took its place, which paints nothing
-  async function save(url, body, { name = url, at = undefined, value = undefined, quiet = false, from = url, kept = (out) => out, paint = (_answer) => {} } = {}) {
-    const { ok, out, already, why, replaced } = await changes.send({ url, name, body, at, value, quiet });
+  async function save(url, body, { name = url, at = undefined, value = undefined, quiet = false, draft = undefined, from = url, kept = (out) => out, paint = (_answer) => {} } = {}) {
+    const { ok, out, already, why, replaced } = await changes.send({ url, name, body, at, value, quiet, draft });
     if (replaced) return { replaced };
     const answer = !ok ? null : already ? (await get(from)).body : kept(out);
     if (ok && !already) keep(from, answer);

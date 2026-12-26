@@ -63,6 +63,15 @@ test('removing a reviewer no board picks needs no confirm; one boards pick asks,
 });
 
 // [A card adds extra reviewers from the hub's list](../docs/adr/2026-12-18-1245-a-card-adds-extra-reviewers-from-the-hubs-list.md)
+// docs/adr/2026-12-26-1900-every-form-keeps-what-you-typed.md
+test("a removed reviewer's unsaved edit goes with them, and the other forms' drafts stay", async () => {
+  const { reviewers: [{ id }] } = await changeReviewers({ add: { name: 'Ann', slack_user: 'U1' } });
+  const draft = { text: '', files: [], fields: { name: 'Ann Lee' }, times: {}, at: '2026-12-26T19:00:00.000Z' };
+  write(kf('data', 'drafts.json'), { drafts: { [`form:reviewer:${id}`]: draft, 'form:reviewer:new': draft } });
+  await changeReviewers({ remove: id });
+  assert.deepEqual(Object.keys(read(kf('data', 'drafts.json')).drafts), ['form:reviewer:new']);
+});
+
 test('removing a reviewer added to cards asks, naming each, then clears them from every card with a line; a rename reaches their Slack records', async () => {
   const ann = (await changeReviewers({ add: { name: 'Ann', slack_user: 'U1' } })).reviewers[0].id;
   const bob = (await changeReviewers({ add: { name: 'Bob', slack_user: 'U2' } })).reviewers[1].id;

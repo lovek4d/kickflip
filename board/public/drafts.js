@@ -1,5 +1,5 @@
 // docs/adr/2026-11-18-1200-composer-drafts-live-on-the-server.md
-// A view's composer drafts, kept on its site's server (board/drafts.mjs), so they follow the owner across devices and
+// A view's composer drafts, kept on its site's server (shared/drafts.mjs), so they follow the owner across devices and
 // reloads: BoardDrafts.create(B) → B.drafts, for each [data-composer] box whose id is ask (New task) or item:<card key>
 // (a thread reply). A draft is the box's text and its uploaded files. It goes to POST <site>/api/drafts after a pause
 // in typing, as the box loses focus, as its files change with none still uploading, and as the page hides or the view

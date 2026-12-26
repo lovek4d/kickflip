@@ -118,6 +118,7 @@
 //                     or 400 {error}, 502 {error} when Linear can't be reached (tickets/linear.mjs)
 //   /_hub/settings/slack|slack-emoji|slack-retry  (slack-routes.mjs)
 //   /_hub/api/reviewers, /_hub/settings/reviewers|reviewer-search  Hub settings › Reviewers' (reviewer-routes.mjs)
+//   /_hub/api/drafts  what the hub's own forms hold before they're confirmed (draft-routes.mjs)
 //   /_hub/claude-login/start|code|cancel  the Claude login row's Reauth (claude-reauth.mjs)
 //   /_hub/settings/nightly|digest POST at=HH:MM saves the nightly or review digest time (push.mjs saveSettings)
 //                     → /_hub/api/settings's JSON, or 400 {error}
@@ -302,6 +303,7 @@ import { slackState } from './slack.mjs';
 import { slackPoll } from './slack-poll.mjs';
 import { slackEmoji, slackRoutes } from './slack-routes.mjs';
 import { reviewerRoutes, reviewersView } from './reviewer-routes.mjs';
+import { draftRoutes } from './draft-routes.mjs';
 import { linearRoutes } from './linear-routes.mjs';
 import { claudeLoginRoutes, loginView, reauth } from './claude-reauth.mjs';
 import { httpProbe, portHolder, runsSite, tcpProbe } from './port-probes.mjs';
@@ -1178,6 +1180,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
   const slackRoute = slackRoutes({ poller: slackPoller, settingsData, readBody, redirect, log, changed: stream.refresh, track });
   const loginRoute = claudeLoginRoutes(reauth({ check: runSessionCheck }), readBody);
   const reviewerRoute = reviewerRoutes({ readJSONBody, log });
+  const draftRoute = draftRoutes({ readJSONBody });
   const linearRoute = linearRoutes({ readJSONBody });
   const boardRoute = boardRoutes({ readJSONBody, closing: closingResponses, busyRoutes, renaming, sessionCheck, changed: stream.refresh, log, rename: { whileStopped, serverUp: serverAnswers,
     // A tick already running may hold the board; the next one stops its runs.
@@ -1197,6 +1200,8 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       return sendJSON(200, { route });
     };
     const json = wantsJSON(req);
+    // A setting's refusal, as the page or a plain form reads it.
+    const turnDown = (e) => (json ? sendJSON(e.status, { error: e.message }) : send(e.status, 'text/plain; charset=utf-8', e.message));
     const p = url.pathname;
     stream.afterSave(req, res, p);
     // docs/adr/2026-11-19-0130-a-device-signs-in-with-a-60-second-pin-and-three-misses-block-it.md
@@ -1388,7 +1393,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       const f = new URLSearchParams(await readBody(req));
       try { await setKeepAwake(f.get('keep_awake') === 'on'); } catch (e) {
         if (e.status !== 409) throw e;
-        return json ? sendJSON(409, { error: e.message }) : send(409, 'text/plain; charset=utf-8', e.message);
+        return turnDown(e);
       }
       await awake.apply();
       return json ? sendJSON(200, await hubData(req)) : redirect(res, '/_hub/#keep-awake');
@@ -1401,7 +1406,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       const f = new URLSearchParams(await readBody(req));
       try { await setHubPause(f.get('pause')); } catch (e) {
         if (e.status !== 400) throw e;
-        return json ? sendJSON(400, { error: e.message }) : send(400, 'text/plain; charset=utf-8', e.message);
+        return turnDown(e);
       }
       await gates.usage();
       return json ? sendJSON(200, await settingsData()) : redirect(res, '/_hub/#pause');
@@ -1410,7 +1415,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       const f = new URLSearchParams(await readBody(req));
       try { await setCodexShare(f.get('value'), readCodex({ fresh: true })); } catch (e) {
         if (e.status !== 400 && e.status !== 409) throw e;
-        return json ? sendJSON(e.status, { error: e.message }) : send(e.status, 'text/plain; charset=utf-8', e.message);
+        return turnDown(e);
       }
       return json ? sendJSON(200, await hubData(req)) : redirect(res, '/_hub/');
     }
@@ -1418,7 +1423,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       const f = new URLSearchParams(await readBody(req));
       try { await VALUE_SETTINGS[p](f); } catch (e) {
         if (e.status !== 400) throw e;
-        return json ? sendJSON(400, { error: e.message }) : send(400, 'text/plain; charset=utf-8', e.message);
+        return turnDown(e);
       }
       return json ? sendJSON(200, await hubData(req)) : redirect(res, '/_hub/');
     }
@@ -1429,7 +1434,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
         await gates.usage();
       } catch (e) {
         if (e.status !== 400 && e.status !== 409) throw e;
-        return json ? sendJSON(e.status, { error: e.message }) : send(e.status, 'text/plain; charset=utf-8', e.message);
+        return turnDown(e);
       }
       return json ? sendJSON(200, await hubData(req)) : redirect(res, '/_hub/');
     }
@@ -1440,11 +1445,11 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
         else log(`linear: key ${(await saveLinearKey(f.get('key'))).refused ? 'refused by Linear' : 'saved'}`);
       } catch (e) {
         if (!(e instanceof LinearError)) throw e;
-        return json ? sendJSON(e.status, { error: e.message }) : send(e.status, 'text/plain; charset=utf-8', e.message);
+        return turnDown(e);
       }
       return json ? sendJSON(200, await settingsData()) : redirect(res, '/_hub/#linear');
     }
-    if (await slackRoute(req, res, p, json, sendJSON) || await loginRoute(req, res, p, sendJSON) || await reviewerRoute(req, res, p, sendJSON) || await linearRoute(req, res, p, sendJSON) || await boardRoute(req, res, url, sendJSON)) return;
+    if (await slackRoute(req, res, p, json, sendJSON) || await loginRoute(req, res, p, sendJSON) || await reviewerRoute(req, res, p, sendJSON) || await draftRoute(req, res, p, sendJSON) || await linearRoute(req, res, p, sendJSON) || await boardRoute(req, res, url, sendJSON)) return;
     if (p === '/_hub/api/issue-backlog' && req.method === 'GET') {
       const mode = url.searchParams.get('mode');
       if (!['assigned', 'all'].includes(mode)) return sendJSON(400, { error: 'mode takes assigned or all' });
@@ -1456,7 +1461,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       const f = new URLSearchParams(await readBody(req));
       try { await (night === 'overnight' ? setOvernight(f.get('job'), f.get('value') === 'on') : saveSettings({ [night]: (f.get('at') || '').trim() })); } catch (e) {
         if (e.status !== 400) throw e;
-        return json ? sendJSON(400, { error: e.message }) : send(400, 'text/plain; charset=utf-8', e.message);
+        return turnDown(e);
       }
       return json ? sendJSON(200, await settingsData()) : redirect(res, '/_hub/#nightly');
     }

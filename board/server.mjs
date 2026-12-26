@@ -255,10 +255,10 @@
 //   POST /api/read               {marks: {card key: time}} → data/read.json (cards.mjs markRead), each mark only moving
 //                                forward, without waking Claude; every board answer carries each card's mark as its
 //                                readAt, and a card new to the board gets one as the server first sees it. A bad body → 400 {error}
-//   POST /api/drafts             {id, text, files, choice?, times?} → data/drafts.json (drafts.mjs saveDraft): a composer's draft, ask or
-//                                item:<card key>, a question's unsent pick and note, q:<question id>, or the design a prototype page last
-//                                showed, shown:<page>, each field the newest change by its device's clock, without waking Claude → the draft
-//                                as kept; every board answer carries them all as drafts. A bad body → 400 {error}
+//   GET  /api/drafts             {drafts: {id: draft}}, as every board answer carries them
+//   POST /api/drafts             {id, text, files, choice?, fields?, times?} → data/drafts.json (../shared/drafts.mjs, which names the
+//                                ids): what the owner typed or chose and hasn't confirmed, each field the newest change by its
+//                                device's clock, without waking Claude → the draft as kept. A bad body → 400 {error}
 //   GET  /api/rules              {board, hub}: board.json's rules and the hub's from settings.json (hub/rules.mjs)
 //   POST /api/rules              {rules: [{id?, text}], base: [id]} → board.json's rules (settings.mjs saveBoardRules), and
 //                                when anything changed a `rules {scope: "board", added, edited, removed}` event, which
@@ -362,7 +362,7 @@ import { recordTap } from './record-tap.mjs';
 import { UNLOGGED_TAPS } from './unlogged-taps.mjs';
 import { buildTap } from './build-taps.mjs';
 import { pageChanges } from './page-changes.mjs';
-import { draftKeeper, draftOf, pruneDrafts, readDrafts, saveDraft } from './drafts.mjs';
+import { answerDrafts, draftKeeper, pruneDrafts, readDrafts } from '../shared/drafts.mjs';
 import { checkBlocker } from './outside-deps.mjs';
 import { cardName, readScriptOffer, tapMerge, appendStatus, appendCommand, archiveCards, archiveCount, readArchive, moveCard, pickUp, sendPush, readMarks, readDelivered, markRead, setHidden, appendRecord } from './cards.mjs';
 import { saveUpload, sendUpload } from './uploads.mjs';
@@ -1222,11 +1222,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
         await markRead(here, (await wholeBoard()).items.map((i) => i.key), marks);
         return json(res, 200, { ok: true });
       }
-      if (p === '/api/drafts' && req.method === 'POST') {
-        let draft;
-        try { draft = draftOf(here, await readBody(req)); } catch (e) { if (e.status === 400) return json(res, 400, { error: e.message }); throw e; }
-        return json(res, 200, await saveDraft(here, draft));
-      }
+      if (p === '/api/drafts') return json(res, ...await answerDrafts(here, req.method === 'POST' ? () => readBody(req) : null));
       if (p === '/_claude/events' && req.method === 'GET') {
         return json(res, 200, await listEvents(url.searchParams.get('kind'), Math.min(500, Number(url.searchParams.get('limit') || 100))));
       }

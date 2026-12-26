@@ -2702,8 +2702,28 @@ test("composer drafts live on the board: POST /api/drafts saves a box's text and
   } finally { if (before) await putWave(before); else fs.rmSync(waveFile); }
 });
 
+// docs/adr/2026-12-26-1900-every-form-keeps-what-you-typed.md
+test("a form's draft lives on the board: GET /api/drafts answers it for a page no board answer reaches, and a task's goes once the task is done", async () => {
+  const waveFile = path.join(site, 'data', 'items.json');
+  const before = fs.existsSync(waveFile) ? fs.readFileSync(waveFile, 'utf8') : null;
+  const wave = before ? JSON.parse(before) : { items: [] };
+  const time = new Date(Date.now() - 1000).toISOString();
+  const post = (id, fields) => ok200(fetch(`${base}/api/drafts`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id, fields, times: Object.fromEntries(Object.keys(fields).map((name) => [name, time])) }) }));
+  const forms = async () => Object.fromEntries(Object.entries((await (await ok200(fetch(`${base}/api/drafts`))).json()).drafts).filter(([id]) => id.startsWith('form:')).map(([id, d]) => [id, d.fields]));
+  const task = (lane) => putWave(JSON.stringify({ ...wave, items: [...wave.items, { id: 'FD1', title: 'Formed', lane }] }));
+  try {
+    await task('progress');
+    await post('form:rename', { name: 'Skate Park' });
+    await post('form:blocked-until:item:t/FD1', { until: 'the API ships' });
+    assert.deepEqual(await forms(), { 'form:rename': { name: 'Skate Park' }, 'form:blocked-until:item:t/FD1': { until: 'the API ships' } });
+    await task('done');
+    await fetch(`${base}/api/board`);
+    assert.deepEqual(await forms(), { 'form:rename': { name: 'Skate Park' } });
+  } finally { if (before) await putWave(before); else fs.rmSync(waveFile); }
+});
+
 // docs/adr/2026-11-18-1200-composer-drafts-live-on-the-server.md
-test("a question's unsent pick and note live on the board as q:<id>, with no files: they stay while the question is open and go with it once it is gone from the board", async () => {
+test("a question's unsent pick, note and files live on the board as q:<id>: they stay while the question is open and go with it once it is gone from the board", async () => {
   const ownerFile = path.join(site, 'data', 'owner.json');
   const post = (body) => fetch(`${base}/api/drafts`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   const drafts = async () => (await (await fetch(`${base}/api/board`)).json()).drafts;
@@ -2713,9 +2733,9 @@ test("a question's unsent pick and note live on the board as q:<id>, with no fil
   fs.writeFileSync(ownerFile, JSON.stringify({ items: [{ id: 'pq1', topic: 'item:t/PQ1', question: 'Keep?', options: [{ id: 'A', label: 'Keep' }] }] }));
   try {
     await putWave(JSON.stringify({ ...wave, items: [...wave.items, { id: 'PQ1', title: 'Asked', lane: 'progress' }] }));
-    const kept = await (await ok200(post({ id: 'q:pq1', text: 'Because', choice: 'A' }))).json();
+    const kept = await (await ok200(post({ id: 'q:pq1', text: 'Because', choice: 'A', files: [{ url: 'uploads/1-a.png' }] }))).json();
+    assert.deepEqual(kept.files.map((f) => f.url), ['uploads/1-a.png']);
     await ok200(post({ id: 'q:gone', text: 'Nothing asks this', choice: null }));
-    assert.equal((await post({ id: 'q:pq1', text: '', files: [{ url: 'uploads/1-a.png' }] })).status, 400);
     await putWave(JSON.stringify({ ...wave, items: [...wave.items, { id: 'PQ1', title: 'Asked', lane: 'progress' }, { id: 'PQ2', title: 'Another' }] }));
     assert.deepEqual([(await drafts())['q:pq1'], kept.text, kept.choice], [kept, 'Because', 'A']);
     assert.equal((await drafts())['q:gone'], undefined, 'no open question has it');

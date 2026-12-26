@@ -4,7 +4,7 @@
 // it in the thread.
 import { kindNow, PLANNER_PHASE } from './agent-kinds.mjs';
 import { actorNow } from './actor.mjs';
-import { saveDraft } from './drafts.mjs';
+import { saveDraft } from '../shared/drafts.mjs';
 import { editItem, editOwner } from './edit-item.mjs';
 import { cardQuestions, discuss } from './questions.mjs';
 import { asksOf, requestsOf, withAsks } from './todo-phase.mjs';
@@ -28,7 +28,7 @@ export async function giveBack(site, key, entry) {
 // [The owner's stop withdraws the requests its run held](../docs/adr/2026-12-26-1910-the-owners-stop-withdraws-the-requests-its-run-held.md)
 // The question each request on entry was tapped on stores its event as withdrawn, so it asks nothing more
 // (question-state.mjs) and one made since still waits. A question that reads open again has the request's pick and note
-// back as its draft, unless the owner has one there.
+// back as its draft, unless the owner has one there. Files attached to it since stay with them.
 /** @param {string} site @param {string} key @param {import('./stored.d.ts').ItemBrief} entry */
 async function withdrawRequests(site, key, entry) {
   const held = requestsOf(entry).filter((r) => r.question);
@@ -46,7 +46,8 @@ async function withdrawRequests(site, key, entry) {
   const open = new Set((await cardQuestions(site, key)).asked.filter((q) => q.state === 'open').map((q) => q.id));
   for (const { id, request } of asked.filter((q) => q.state === 'requested' && open.has(q.id))) {
     const { note, choice } = request;
-    if (note || choice) await saveDraft(site, { id: `q:${id}`, text: note, files: [], ...(choice ? { choice } : {}) }, { unlessTyped: true });
+    const now = new Date().toISOString();
+    if (note || choice) await saveDraft(site, { id: `q:${id}`, text: note, files: [], ...(choice ? { choice } : {}), times: { text: now, choice: now } }, { unlessTyped: true });
   }
 }
 

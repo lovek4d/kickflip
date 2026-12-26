@@ -8,8 +8,9 @@
 // instead", or a connector that can't be reached, shows a member ID field instead. The GitHub login is typed or found:
 // Search GitHub (POST /_hub/settings/reviewer-search-github) lists the people near the boards, then all of GitHub, and the
 // hub confirms a typed login exists when the form saves. Each
-// change posts to /_hub/settings/reviewers; Remove of someone on a board or a task first confirms, naming each. An
-// open form marks [data-dirty], so the modal asks before closing then.
+// change posts to /_hub/settings/reviewers; Remove of someone on a board or a task first confirms, naming each. What a
+// form holds that isn't saved is a draft on the hub, Add reviewer's one and each person's edit their own (form-drafts.js),
+// so Cancel and closing keep it.
 (function () {
   // The page's other scripts: ui-hub.js's HubUI and dialogs.js's BoardDialogs.
   const page = /** @type {any} */ (globalThis);
@@ -26,7 +27,7 @@
   }
 
   // Draws reviewers into root; saved(reviewers) gets the list each change answers with.
-  // → {set(reviewers): newer data, ignored while a form is open or a change is out; destroy()}
+  // → {set(reviewers): newer data, ignored while a form is typed in or a change is out; destroy()}
   function mount(root, { reviewers, saved = (_list) => {} }) {
     const { esc } = page.HubUI;
     let list = reviewers;
@@ -34,8 +35,38 @@
     let busy = false;
     // The open form: {id: an entry's id or 'new', name, slack_user, slack_name, github, typed, search}, search being
     // {query, state: 'waiting' | 'found' | 'none' | 'failed', members, error}, or null when no search was asked.
-    let form = { id: 'new', name: '', slack_user: '', slack_name: '', github: '', typed: false, search: null };
+    let form;
     let flash = '';
+    // The open form's draft, and the fields it starts from without one: blank, or the reviewer's own.
+    const { formDrafts } = page.BoardUI;
+    let draft = null;
+    let base;
+    const KEPT = ['name', 'slack_user', 'slack_name', 'github', 'typed'];
+    // Opens the form of a reviewer, or Add reviewer's for 'new', with what its draft holds over its fields.
+    function openForm(id) {
+      const r = list.find((x) => x.id === id);
+      base = { id: r ? id : 'new', name: r?.name ?? '', slack_user: r?.slack_user ?? '', slack_name: r?.name ?? '', github: r?.github ?? '', typed: false };
+      draft?.close();
+      draft = formDrafts.open(formDrafts.HUB, `form:reviewer:${base.id}`, fromDraft);
+      form = { ...base, search: null };
+      fromDraft(Object.keys(draft.fields()));
+    }
+    // Puts the draft's fields of names in the form, and the page redraws it with the focus kept.
+    function fromDraft(names) {
+      const fields = draft.fields();
+      for (const name of KEPT) if (names.includes(name)) form[name] = fields[name] ?? base[name];
+      if (names.includes('query')) form.search = fields.query === undefined ? null : { query: fields.query };
+      const focused = root.contains(document.activeElement) ? /** @type {HTMLElement} */ (document.activeElement).dataset?.field : null;
+      paint();
+      if (focused) root.querySelector(`[data-field="${focused}"]`)?.focus({ preventScroll: true });
+    }
+    // Keeps each field that isn't as the form started, and lets Add or Save go once the form is ready.
+    function changed() {
+      for (const name of KEPT) draft.set(name, form[name] === base[name] ? null : form[name]);
+      draft.set('query', form.search?.query || null);
+      const go = root.querySelector('[data-go]');
+      if (go) go.disabled = !ready() || busy;
+    }
 
     const ready = () => Boolean(form.name.trim()) && Boolean(form.slack_user.trim() || form.github.trim());
     function slackSlot() {
@@ -79,24 +110,20 @@
     function paint() {
       root.innerHTML = `${list.length ? `<div class="group">${list.map(rowHtml).join('')}</div>` : '<p class="note">No reviewers yet. Add one below, then tick them in a board’s settings.</p>'}
         <p class="note" role="status" data-flash>${esc(flash)}</p>${form.id === 'new' ? `<h2 class="label">Add reviewer</h2><div class="group"><div class="block">${formHtml()}</div></div>` : ''}`;
-      root.toggleAttribute('data-dirty', form.id !== 'new' || Boolean(form.name || form.slack_user || form.github));
     }
     // A search's answer, or the picked person, redraws the Slack part alone, so the typed fields keep their focus.
     function paintSlack() {
       const slot = root.querySelector('[data-slack]');
       if (slot) slot.innerHTML = slackSlot();
-      const go = root.querySelector('[data-go]');
-      if (go) go.disabled = !ready() || busy;
-      root.toggleAttribute('data-dirty', form.id !== 'new' || Boolean(form.name || form.slack_user || form.github));
+      changed();
     }
-    const blank = () => ({ id: 'new', name: '', slack_user: '', slack_name: '', github: '', typed: false, search: null });
 
     // Sends one change (changes.js), control pulsing until the hub has it, and says done once it does. The form's own
-    // holds the form meanwhile, and empties it once it is in.
+    // holds the form meanwhile, and empties it, its draft with it, once it is in.
     async function change(body, control, done) {
       const ofForm = !body.remove;
       if (ofForm) busy = true;
-      const sent = page.BoardUI.changes.send({ url: '/_hub/settings/reviewers', name: `reviewer ${body.remove || body.edit?.id || 'new'}`, at: control, quiet: true, body });
+      const sent = page.BoardUI.changes.send({ url: '/_hub/settings/reviewers', name: `reviewer ${body.remove || body.edit?.id || 'new'}`, at: control, quiet: true, body, ...(ofForm ? { draft: draft.ref() } : {}) });
       paintSlack();
       let { ok, out, already, why, replaced } = await sent;
       if (replaced) return;
@@ -105,8 +132,7 @@
       if (ok) { list = out.reviewers; saved(list); }
       if (destroyed) { if (why) page.BoardUI.changes.refusedToast(why); return; }
       flash = ok ? done : why;
-      if (ok && (ofForm || form.id === body.remove)) form = blank();
-      paint();
+      if (ok && (ofForm || form.id === body.remove)) openForm('new'); else paint();
     }
 
     async function find() {
@@ -119,7 +145,7 @@
       if (destroyed || form.search?.query !== query) return;
       const { ok, out } = answer;
       if (!ok) form.search = { query, state: 'failed', error: out.error || 'Could not search.' };
-      else if (out.unreachable) { form.typed = true; flash = `${out.unreachable}: type their Slack member ID.`; paint(); return; }
+      else if (out.unreachable) { form.typed = true; flash = `${out.unreachable}: type their Slack member ID.`; paint(); changed(); return; }
       else form.search = out.members.length ? { query, state: 'found', members: out.members } : { query, state: 'none' };
       paintSlack();
     }
@@ -143,9 +169,7 @@
       if (!key) return;
       if (key === 'query') form.search = { ...(form.search || {}), query: e.target.value };
       else form[key] = key === 'slack_user' ? e.target.value.toUpperCase() : e.target.value;
-      const go = root.querySelector('[data-go]');
-      if (go) go.disabled = !ready() || busy;
-      root.toggleAttribute('data-dirty', true);
+      changed();
     }
     function onKey(e) {
       if (e.key === 'Enter' && e.target.dataset?.field === 'query') { e.preventDefault(); find(); }
@@ -168,9 +192,7 @@
         const field = root.querySelector('[data-field="github"]');
         if (field) field.value = form.github;
         root.querySelector('[data-github-results]').innerHTML = '';
-        const go = root.querySelector('[data-go]');
-        if (go) go.disabled = !ready() || busy;
-        root.toggleAttribute('data-dirty', true);
+        changed();
         return;
       }
       const hit = at('[data-found]');
@@ -183,14 +205,9 @@
       if (at('[data-unpick]')) { form.slack_user = ''; form.slack_name = ''; return paintSlack(); }
       if (at('[data-type-id]')) { form.typed = true; return paintSlack(); }
       if (at('[data-search-again]')) { form.typed = false; form.slack_user = ''; return paintSlack(); }
-      if (at('[data-cancel]')) { form = blank(); flash = ''; return paint(); }
+      if (at('[data-cancel]')) { flash = ''; return openForm('new'); }
       const edit = at('[data-edit]');
-      if (edit) {
-        const r = list.find((x) => x.id === edit.dataset.edit);
-        form = { id: r.id, name: r.name, slack_user: r.slack_user, slack_name: r.name, github: r.github, typed: false, search: null };
-        flash = '';
-        return paint();
-      }
+      if (edit) { flash = ''; return openForm(edit.dataset.edit); }
       const gone = at('[data-remove]');
       if (gone) {
         const r = list.find((x) => x.id === gone.dataset.remove);
@@ -210,11 +227,13 @@
     root.addEventListener('keydown', onKey);
     root.addEventListener('submit', onSubmit);
     root.addEventListener('click', onClick);
-    paint();
+    openForm('new');
+    formDrafts.load(formDrafts.HUB);
     return {
-      set(next) { if (!busy && form.id === 'new' && !root.hasAttribute('data-dirty')) { list = next; paint(); } },
+      set(next) { if (!busy && form.id === 'new' && !root.contains(document.activeElement)) { list = next; paint(); } },
       destroy() {
         destroyed = true;
+        draft.close();
         root.removeEventListener('input', onInput);
         root.removeEventListener('keydown', onKey);
         root.removeEventListener('submit', onSubmit);

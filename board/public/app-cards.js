@@ -144,8 +144,10 @@ BoardView.part((B) => {
   const holdWords = $('#holdWords');
   let holdPicking = null;
   // What the sheet blocks: the card's key, whether it came from the thread box, whose text the Block sends, the condition
-  // the card has already (was), and the field's words once Forever has opened it.
+  // the card has already (was), the field's words once it is open, and whether they came from that box (spent).
   let holding = null;
+  // The open card's words not yet sent, which open the field filled (form-drafts.js).
+  let holdDraft = null;
   const localInput = (d) => {
     const pad = (n) => String(n).padStart(2, '0');
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
@@ -172,14 +174,19 @@ BoardView.part((B) => {
   function askHoldWords() {
     if (holdUntil.hidden) {
       const { key, fromBox, was } = holding;
-      const typed = fromBox ? $(`form[data-reply="${CSS.escape(key)}"] textarea`)?.value ?? '' : '';
-      openHoldWords(oneLine(typed) || was);
+      const typed = oneLine(fromBox ? $(`form[data-reply="${CSS.escape(key)}"] textarea`)?.value ?? '' : '');
+      holding.spent = Boolean(typed);
+      openHoldWords(typed || was);
     }
     B.atUnmount(BoardDialogs.focusField(holdWords));
   }
-  function openHold(it, fromBox, words) {
+  function openHold(it, fromBox, { words, spent = false } = /** @type {{words?: string, spent?: boolean}} */ ({})) {
     // A timed block of the orchestrator's (blockedUntilAt) is no words to edit.
-    holding = { key: it.key, fromBox, was: it.blockedUntilAt ? '' : it.condition || '' };
+    holding = { key: it.key, fromBox, was: it.blockedUntilAt ? '' : it.condition || '', spent };
+    holdDraft?.close();
+    const { formDrafts } = globalThis.BoardUI;
+    holdDraft = formDrafts.open(B.site.root, formDrafts.taskForm('blocked-until', it.key), () => openHoldWords(holdDraft.fields().until ?? ''));
+    const kept = holdDraft.fields().until ?? words;
     holdUntil.hidden = true;
     $('#holdTitle').textContent = `Block ${it.ref}`;
     $('#holdLede').textContent = `${it.lane === 'todo' ? 'It won’t start' : 'Claude stops work on it'} until then. Forever asks what it waits on.`;
@@ -189,16 +196,18 @@ BoardView.part((B) => {
     input.min = localInput(new Date(now + 60_000));
     input.max = localInput(new Date(now + 30 * 86_400_000));
     input.value = input.defaultValue = localInput(new Date(now + 3_600_000));
-    if (words !== undefined) openHoldWords(words);
+    if (kept !== undefined) openHoldWords(kept);
     holdSheet.classList.remove('closing');
     BoardUI.openSheet(holdSheet);
     $('#holdTitle').focus({ preventScroll: true });
   }
   // A card blocked, closed or gone since the board was left has nothing to block.
-  B.keepSheet('hold', holdSheet, () => holding, ({ key, fromBox, words }) => {
+  B.keepSheet('hold', holdSheet, () => holding, ({ key, fromBox, words, spent }) => {
     const it = cardOf(key);
-    if (it?.holdable && !it.ownerBlock) openHold(it, fromBox, words);
+    if (it?.holdable && !it.ownerBlock) openHold(it, fromBox, { words, spent });
   });
+  B.on(holdSheet, 'close', () => { if (!holdSheet.open) { holdDraft?.close(); holdDraft = null; } });
+  B.atUnmount(() => holdDraft?.close());
   // A Block, from the reply box or the action row, shows its line in the thread at once
   // (docs/adr/2026-11-14-0530-every-reply-box-tap-shows-its-line-at-once-and-retries-in-place.md,
   // docs/adr/2026-11-16-1600-owner-taps-wait-for-the-host-in-the-outbox.md).
@@ -209,11 +218,17 @@ BoardView.part((B) => {
   }
   // until: when it ends, as this device's clock has it.
   const hold = (choice, until) => sendHold({ kind: 'card-hold', fields: { hold: true, for: choice }, until: until.toISOString() });
-  B.on(holdWords, 'input', () => setHoldWords(holdWords.value));
-  // The thread box's text became the field's words, so the box empties and the thread says it once, in the block's line.
+  B.on(holdWords, 'input', () => {
+    setHoldWords(holdWords.value);
+    const until = oneLine(holdWords.value);
+    holdDraft.set('until', until && until !== holding.was ? holdWords.value : null);
+  });
+  // The thread box's text that became the field's words empties from it, so the thread says it once, in the block's line.
+  // Any other text there stays.
   B.on($('#holdForm'), 'submit', (ev) => {
     ev.preventDefault();
-    sendHold({ kind: 'card-block', fields: { until: oneLine(holdWords.value), on: true } }, { spent: true });
+    if (!holding.spent) holding.fromBox = false;
+    sendHold({ kind: 'card-block', fields: { until: oneLine(holdWords.value), on: true }, draft: holdDraft.ref() }, { spent: true });
   });
   B.on($('#holdClose'), 'click', closeHold);
   B.on(holdSheet, 'click', (ev) => {

@@ -18,6 +18,7 @@ import { collaborators, githubUser, orgMembers, searchGithubUsers } from './pr-r
 import path from 'node:path';
 import { boardFiles, listBoards, readManifest } from './boards.mjs';
 import { closedBoards } from './close-board.mjs';
+import { dropReviewerDraft } from './draft-routes.mjs';
 import { SLACK_OFF, slackOn } from './slack.mjs';
 import { slackPeople, SLACK_UNREACHABLE } from './slack-connector.mjs';
 import { addReviewer, editReviewer, readReviewerList, removeReviewer } from '../shared/reviewer-list.mjs';
@@ -67,6 +68,7 @@ export async function changeReviewers(body, boards = everyBoard(), exists = gith
         return { status: 409, error: `${entry?.name} is a reviewer on ${named.join(', ')}: confirm to remove them from ${named.length === 1 ? 'it' : places.cards.length ? 'each of those' : 'those boards'} too.`, ...places };
       }
       await removeReviewer(body.remove);
+      await dropReviewerDraft(body.remove);
       for (const b of boards) {
         if (b.picks.includes(body.remove)) await writeReviewerPicks(b.dir, (picks) => picks.filter((id) => id !== body.remove));
         if (b.cards.some((it) => it.extra_reviewers.includes(body.remove))) await dropFromCards(b.dir, entry);

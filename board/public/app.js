@@ -215,6 +215,7 @@ window.BoardView = (function () {
       // The questions' unsent picks and notes (ui-questions.js questionDrafts) save as a box loses focus and as the page hides.
       const { questionDrafts } = BoardUI;
       questionDrafts.use(B.site, place?.drafts);
+      B.own(questionDrafts.withFiles(B.site.root));
       keep(() => ({ drafts: questionDrafts.kept() }));
       B.on(B.root, 'focusout', () => questionDrafts.flush());
       BoardDraftBox.onHide(B, () => questionDrafts.flush(true));
@@ -325,6 +326,7 @@ window.BoardView = (function () {
         B.takeMarks(d.items);
         B.drafts.take(d.drafts, d.items.map((i) => i.key));
         BoardUI.questionDrafts.take(d.drafts);
+        globalThis.BoardUI.formDrafts.take(B.site.root, d.drafts);
         for (const it of d.items) if (state.openItems.has(it.key)) markSeen(it);
         // An open card's thread is renderThread's (app-threads.js), so a lane repaint leaves it as it is.
         const strips = B.captureStrips();

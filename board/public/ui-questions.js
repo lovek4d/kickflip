@@ -20,8 +20,9 @@
   const noteOf = (q, draft) => draft.note ?? '';
   // What the owner last sent on a question: the request a prototype or the grill holds it under, else its last answer.
   const lastSent = (q) => (q.state === 'requested' ? q.request : q.answers.at(-1));
-  // A question's unsent {choice, note}, kept on its board's server as the draft q:<id> (board/drafts.mjs: text is the note,
-  // choice the pick, absent until one is made; docs/adr/2026-11-18-1200-composer-drafts-live-on-the-server.md). The
+  // A question's unsent {choice, note, files}, kept on its board's server as the draft q:<id> (shared/drafts.mjs: text is
+  // the note, choice the pick, absent until one is made, and files its uploads, which attach.js holds and withFiles keeps
+  // in step; docs/adr/2026-11-18-1200-composer-drafts-live-on-the-server.md). The
   // questions sheet and the prototype viewer's pill (prototype-switcher.js) read and write it here: getDraft and
   // setDraft work on this page's copy, and setDraft saves it after a pause in typing, or at once on flush().
   // The design each prototype page last showed is a draft beside them, shown:<page>, a choice alone: looking at a design
@@ -38,8 +39,11 @@
   //   questionDrafts.shown(page), show(page, option)  the design a prototype page last showed, undefined for none, and one
   //                                    the owner now looks at
   //   questionDrafts.kept()            as JSON, the designs last shown and every draft the server hasn't answered for
+  //   questionDrafts.withFiles(root)   joins each question's uploads on the board at root to its draft, and puts a draft's
+  //                                    in its box, which a page does once use has run → off, after which an upload still
+  //                                    running joins its draft as it ends
   const questionDrafts = (function () {
-    // Each by its draft's id: copies {choice?, note?}, was the same as last set, whose fields a change is told by, heard
+    // Each by its draft's id: copies {choice?, note?, files?}, was the same as last set, whose fields a change is told by, heard
     // the server's draft, and changes {times, sending}: when each field the server hasn't answered for changed, and the
     // save carrying them, {keepalive}, null for none.
     const copies = new Map();
@@ -51,7 +55,8 @@
     let timer = null;
     let moved = false;
     const isQuestion = (key) => key.startsWith('q:');
-    const copyOf = (d) => ({ ...(d.choice === undefined ? {} : { choice: d.choice }), ...(d.text ? { note: d.text } : {}) });
+    const copyOf = (d) => ({ ...(d.choice === undefined ? {} : { choice: d.choice }), ...(d.text ? { note: d.text } : {}), ...(d.files?.length ? { files: d.files } : {}) });
+    const sameFiles = (a = [], b = []) => a.length === b.length && a.every((f, i) => f.url === b[i].url);
     const put = (key, d) => { copies.set(key, d); was.set(key, { ...d }); };
     const hear = (key, d) => { const newer = d.at > (heard.get(key)?.at || ''); if (newer) heard.set(key, d); return newer; };
     // The server's draft in place of the copy, unless a change to it is still to be answered. → whether that changed it.
@@ -60,7 +65,7 @@
       const before = copies.get(key) ?? {};
       const now = copyOf(heard.get(key));
       put(key, now);
-      return before.choice !== now.choice || (before.note || '') !== (now.note || '');
+      return before.choice !== now.choice || (before.note || '') !== (now.note || '') || !sameFiles(before.files, now.files);
     }
     const tell = (keys) => { const ids = keys.filter(isQuestion).map((key) => key.slice(2)); if (ids.length) for (const fn of listeners) fn(ids); return ids; };
     function save(key, keepalive) {
@@ -71,7 +76,7 @@
       let d = {};
       return globalThis.BoardUI.throughRestart(async () => {
         if (to === site) d = copies.get(key) ?? {};
-        return globalThis.BoardDraftBox.post(to, { id: key, text: d.note ?? '', files: [], ...('choice' in d ? { choice: d.choice } : {}), times: change.times }, keepalive);
+        return globalThis.BoardDraftBox.post(to, { id: key, text: d.note ?? '', files: d.files ?? [], ...('choice' in d ? { choice: d.choice } : {}), times: change.times }, keepalive);
       }).then((kept) => {
         if (to !== site) return;
         hear(key, kept);
@@ -86,10 +91,14 @@
       timer = null;
       return Promise.all([...changes].filter(([, { sending }]) => !sending || (keepalive && !sending.keepalive)).map(([key]) => save(key, keepalive)));
     }
-    function set(key, d) {
+    // A pick or note set leaves the files as they are, which only their box changes.
+    /** @param {string} key @param {{ choice?: any, note?: string, files?: any[] }} said @param {any[]} [files] */
+    function set(key, { files: _, ...said }, files = was.get(key)?.files) {
       const before = was.get(key) ?? {};
+      const d = { ...said, ...(files?.length ? { files } : {}) };
       const { stamp } = globalThis.BoardDraftBox;
       const times = {
+        ...(sameFiles(files, before.files) ? {} : { files: stamp(heard.get(key), 'files') }),
         ...(d.choice === before.choice ? {} : { choice: stamp(heard.get(key), 'choice') }),
         ...((d.note || '') === (before.note || '') ? {} : { text: stamp(heard.get(key), 'text') }),
       };
@@ -119,7 +128,38 @@
       }
       flush();
     }
+    function withFiles(root) {
+      const { BoardAttach } = /** @type {any} */ (globalThis);
+      // The questions whose uploads were running at their last change, and the box being filled, which changes nothing.
+      const running = new Set();
+      let filling = false;
+      function fill(ids) {
+        for (const key of ids.map((id) => 'q:' + id)) {
+          const files = copies.get(key)?.files ?? [];
+          if (BoardAttach.busy(key, root) || sameFiles(files, BoardAttach.files(key, root))) continue;
+          filling = true;
+          try { BoardAttach.clear(key, root); BoardAttach.restore(key, files, root); } finally { filling = false; }
+        }
+      }
+      const unheard = BoardAttach.onChange((key) => {
+        if (!isQuestion(key) || filling) return;
+        if (BoardAttach.busy(key, root)) { running.add(key); return; }
+        running.delete(key);
+        set(key, copies.get(key) ?? {}, BoardAttach.files(key, root));
+      });
+      listeners.add(fill);
+      fill([...copies.keys()].filter(isQuestion).map((key) => key.slice(2)));
+      return () => {
+        unheard();
+        listeners.delete(fill);
+        const to = site;
+        for (const key of running) {
+          BoardAttach.settled(key, root).then(() => globalThis.BoardDraftBox.post(to, { id: key, text: '', files: BoardAttach.files(key, root), times: { files: globalThis.BoardDraftBox.stamp(null, 'files') } }, false)).catch(() => {});
+        }
+      };
+    }
     return {
+      withFiles,
       use(next, kept = []) {
         flush();
         site = next;

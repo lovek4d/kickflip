@@ -1,5 +1,7 @@
 # Composer drafts live on the server
 
+Amended by [every form keeps what you typed](2026-12-26-1900-every-form-keeps-what-you-typed.md): a form's fields are a draft too, the hub keeps its own forms', a question's draft has files, and the store is `shared/drafts.mjs`.
+
 Amended by [every choice is kept before it's confirmed](2026-12-26-0712-every-choice-is-kept-before-its-confirmed.md): the newest change to each field wins, by the device's clock, in place of the last save to arrive, and the design a prototype page last showed is a draft too.
 
 Amended by [the hub page's New lists only the router's requests](2026-12-24-1220-the-hub-pages-new-lists-only-the-routers-requests.md): the hub page has no New task box, so the hub keeps no draft.

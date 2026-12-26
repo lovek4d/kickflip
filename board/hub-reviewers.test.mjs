@@ -3,15 +3,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
+import { draftServer, serveDrafts } from './draft-server.mjs';
 import { miniDom, pageContext } from './mini-dom.mjs';
 
 const ANN = { id: 'rann', name: 'Ann', slack_user: 'U1', github: 'ann', boards: ['Orch', 'Shop'], cards: [] };
 const BOB = { id: 'rbob', name: 'Bob', slack_user: '', github: 'bob', boards: [], cards: [] };
 
 // Hub settings › Reviewers (board/public/hub-reviewers.js) over a page with no browser. answer(url, body) stands in
-// for the hub's routes; confirm answers BoardDialogs.confirm, each message it was asked kept in asked.
-/** @param {{ reviewers?: object[], answer?: (url: string, body: any) => any, confirm?: boolean }} [options] */
-function page({ reviewers = [ANN, BOB], answer = () => ({}), confirm = true } = {}) {
+// for the hub's routes; confirm answers BoardDialogs.confirm, each message it was asked kept in asked. Pages given the
+// same drafts (draft-server.mjs) are the owner's devices.
+/** @param {{ reviewers?: object[], answer?: (url: string, body: any) => any, confirm?: boolean, drafts?: any }} [options] */
+function page({ reviewers = [ANN, BOB], answer = () => ({}), confirm = true, drafts = draftServer() } = {}) {
   const listeners = [];
   class Target {
     addEventListener(type, fn) { listeners.push({ target: this, type, fn }); }
@@ -22,8 +24,8 @@ function page({ reviewers = [ANN, BOB], answer = () => ({}), confirm = true } = 
   const root = new Element('div');
   const posts = [];
   const asked = [];
-  const context = pageContext({
-    document,
+  const globals = {
+    document, URL, setTimeout: () => 0, clearTimeout: () => {}, BoardUI: { throughRestart: (fn) => fn() },
     BoardDialogs: { confirm: async (words) => { asked.push(words); return confirm; } },
     fetch: async (url, opts) => {
       assert.equal(opts.headers['content-type'], 'application/json');
@@ -32,8 +34,10 @@ function page({ reviewers = [ANN, BOB], answer = () => ({}), confirm = true } = 
       const { status = 200, ...out } = await answer(url, body);
       return { ok: status < 400, status, json: async () => out };
     },
-  });
-  for (const file of ['ui-icon-text.js', 'ui-hub.js', 'hub-reviewers.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), context);
+  };
+  serveDrafts(globals, drafts);
+  const context = pageContext(globals);
+  for (const file of ['ui-icon-text.js', 'ui-hub.js', 'draft-box.js', 'form-drafts.js', 'hub-reviewers.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), context);
   const settle = async () => { for (let i = 0; i < 4; i++) await new Promise((r) => setImmediate(r)); };
   const fire = async (target, type, extra = {}) => {
     for (const l of listeners.filter((x) => x.target === root && x.type === type)) l.fn({ target, preventDefault() {}, ...extra });
@@ -45,7 +49,7 @@ function page({ reviewers = [ANN, BOB], answer = () => ({}), confirm = true } = 
   const submit = () => fire($('[data-form]'), 'submit');
   const saved = [];
   const pane = context.HubReviewers.mount(root, { reviewers, saved: (list) => saved.push(list) });
-  return { root, $, type, tap, submit, fire, posts, asked, saved, pane, summary: context.HubReviewers.summary };
+  return { root, $, type, tap, submit, fire, posts, asked, saved, pane, settle, summary: context.HubReviewers.summary };
 }
 
 test('each reviewer shows their Slack person, GitHub login and the boards that pick them; the summary is a count', () => {
@@ -125,13 +129,43 @@ test('Edit changes a reviewer in place: their row turns into the form, and Save 
   assert.equal(p.$('[data-field="name"]').value, 'Ann');
   assert.match(p.$('.rv-picked').textContent, /Ann · Slack U1/);
   assert.equal(p.$('[data-edit="rbob"]').disabled, true, 'one form at a time');
-  assert.equal(p.root.hasAttribute('data-dirty'), true);
   await p.type('name', 'Ann Lee');
   await p.type('github', 'ann-lee');
   await p.submit();
   assert.deepEqual(p.posts.at(-1), ['/_hub/settings/reviewers', { edit: { id: 'rann', name: 'Ann Lee', slack_user: 'U1', github: 'ann-lee' } }]);
   assert.match(p.root.textContent, /Ann Lee[^]*Slack U1[^]*GitHub ann-lee[^]*Picked by Orch, Shop/);
-  assert.equal(p.root.hasAttribute('data-dirty'), false);
+});
+
+// [Every form keeps what you typed](../docs/adr/2026-12-26-1900-every-form-keeps-what-you-typed.md)
+test('each form keeps what it holds through Cancel and a close, on another device too, Add’s and each person’s their own, until it is saved', async () => {
+  const drafts = draftServer();
+  let refuse = true;
+  const answer = (_url, body) => (refuse ? { status: 400, error: 'GitHub has no ann-lee.' } : { reviewers: [{ ...ANN, ...body.edit }, BOB] });
+  const mac = page({ drafts, answer });
+  await mac.type('name', 'Cy');
+  await mac.type('github', 'cy');
+  await mac.tap('[data-edit="rann"]');
+  assert.equal(mac.$('[data-field="name"]').value, 'Ann', 'an edit starts from the reviewer, not from Add');
+  await mac.type('name', 'Ann Lee');
+  await mac.tap('[data-cancel]');
+  assert.deepEqual([mac.$('[data-field="name"]').value, mac.$('[data-field="github"]').value], ['Cy', 'cy']);
+  await mac.tap('[data-edit="rbob"]');
+  assert.equal(mac.$('[data-field="name"]').value, 'Bob', 'another person’s edit has none of Ann’s');
+  mac.pane.destroy();
+  await mac.settle();
+  assert.equal(mac.root.hasAttribute('data-dirty'), false, 'nothing to ask about on the way out');
+
+  const phone = page({ drafts, answer });
+  await phone.settle();
+  assert.deepEqual([phone.$('[data-field="name"]').value, phone.$('[data-go]').disabled], ['Cy', false]);
+  await phone.tap('[data-edit="rann"]');
+  assert.equal(phone.$('[data-field="name"]').value, 'Ann Lee');
+  await phone.submit();
+  assert.deepEqual([phone.$('[data-field="name"]').value, drafts.kept('/_hub', 'form:reviewer:rann')], ['Ann Lee', { name: 'Ann Lee' }], 'a refusal keeps it');
+  refuse = false;
+  await phone.submit();
+  assert.deepEqual([drafts.kept('/_hub', 'form:reviewer:rann'), drafts.kept('/_hub', 'form:reviewer:new')], [{}, { name: 'Cy', github: 'cy' }]);
+  assert.equal(phone.$('[data-field="name"]').value, 'Cy');
 });
 
 // [A card adds extra reviewers from the hub's list](../docs/adr/2026-12-18-1245-a-card-adds-extra-reviewers-from-the-hubs-list.md)

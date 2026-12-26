@@ -3,8 +3,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { tempDir } from '../shared/temp-dir.mjs';
-import { draftKeeper, draftOf, draftsFile, pruneDrafts, readDrafts, saveDraft } from './drafts.mjs';
+import { tempDir } from './temp-dir.mjs';
+import { answerDrafts, draftKeeper, draftOf, draftsFile, pruneDrafts, readDrafts, saveDraft } from './drafts.mjs';
 
 const shot = { name: 'shot.png', url: 'uploads/1-shot.png', type: 'image/png', size: 3 };
 
@@ -16,11 +16,12 @@ test('draftOf takes a composer id, its text and its uploaded files, rebuilding e
   assert.deepEqual(draftOf(site, { id: 'q:t1-audit', text: 'Note', choice: 'B' }), { id: 'q:t1-audit', text: 'Note', choice: 'B', files: [] });
   assert.deepEqual(draftOf(site, { id: 'q:q1', text: '', choice: null }), { id: 'q:q1', text: '', choice: null, files: [] });
   assert.deepEqual(draftOf(site, { id: 'q:q1', text: '' }), { id: 'q:q1', text: '', files: [] }, 'no choice until one is made');
+  assert.deepEqual(draftOf(site, { id: 'q:q1', text: '', files: [shot] }).files, [{ ...shot, path: path.join(site, 'data', shot.url) }], 'a question has files');
   const times = { choice: '2026-12-25T10:00:00.000Z' };
   assert.deepEqual(draftOf(site, { id: 'shown:prototype-cart.html', text: '', choice: 'B', times }), { id: 'shown:prototype-cart.html', text: '', choice: 'B', files: [], times });
   for (const bad of [{ id: 'shown:prototype-cart.html', text: '' }, { id: 'shown:prototype-cart.html', text: '', choice: null }, { id: 'shown:prototype-cart.html', text: 'x', choice: 'B' }, { id: 'shown:../board.json', text: '', choice: 'B' },
     { id: 'ask', text: '', times: { text: 'soon' } }, { id: 'ask', text: '', times: { at: times.choice } }, { id: 'ask', text: '', times: null },
-    { id: 'q:', text: '' },{ id: 'q:q1', text: '', choice: 5 }, { id: 'q:q1', text: '', files: [shot] }, { id: 'ask', text: '', choice: 'A' }, {},{ id: 'edit:e1', text: '' }, { id: 'item:', text: '' }, { id: 'ask', text: 5 }, { id: 'ask', text: 'x'.repeat(20_001) },
+    { id: 'q:', text: '' },{ id: 'q:q1', text: '', choice: 5 }, { id: 'q:q1', text: '', fields: {} }, { id: 'ask', text: '', choice: 'A' }, {},{ id: 'edit:e1', text: '' }, { id: 'item:', text: '' }, { id: 'ask', text: 5 }, { id: 'ask', text: 'x'.repeat(20_001) },
     { id: 'ask', text: '', files: {} }, { id: 'ask', text: '', files: [{ ...shot, url: '../board.json' }] }]) {
     assert.throws(() => draftOf(site, bad), (e) => e.status === 400, JSON.stringify(bad).slice(0, 80));
   }
@@ -100,6 +101,42 @@ test('a pick on one device and a note on another both stay, and a pick taken bac
   assert.deepEqual(['choice' in sent, sent.text], [false, '']);
   const late = await saveDraft(site, { id: 'q:q1', text: 'Half typed', files: [], choice: 'A', times: { text: ago(1.5), choice: ago(1.5) } });
   assert.deepEqual(late, sent, 'a sent draft stays empty against an older save');
+});
+
+// docs/adr/2026-12-26-1900-every-form-keeps-what-you-typed.md
+test("a form's draft is its fields alone, each a string, true, false or null with its time, 20,000 characters in all", () => {
+  const at = ago(1);
+  const form = (fields, extra = {}) => ({ id: 'form:rename', fields, times: Object.fromEntries(Object.keys(fields).map((name) => [name, at])), ...extra });
+  assert.deepEqual(draftOf('/s', form({ name: 'Shop', on: false, gone: null }, { text: '', files: [] })), { id: 'form:rename', text: '', files: [], fields: { name: 'Shop', on: false, gone: null }, times: { name: at, on: at, gone: at } });
+  assert.equal(draftOf('/s', form({ until: 'x' }, { id: 'form:blocked-until:item:hub/T-1' })).id, 'form:blocked-until:item:hub/T-1');
+  for (const bad of [{ id: 'form:rename', text: 'x' }, form({ n: 5 }), form({ n: ['x'] }), form({ 'a b': 'x' }), form([]), form({ name: 'x' }, { times: {} }), form({ name: 'x' }, { times: undefined }),
+    form({ name: 'x' }, { text: 'y' }), form({ name: 'x' }, { files: [shot] }), form({ name: 'x' }, { choice: 'A' }), form({ name: 'x'.repeat(20_000) }), form({ name: 'x' }, { id: 'form:' }), form({ name: 'x' }, { id: 'form:Rename' })]) {
+    assert.throws(() => draftOf('/s', bad), (e) => /** @type {any} */ (e).status === 400, JSON.stringify(bad).slice(0, 80));
+  }
+});
+
+test("a form's fields each keep their newest change, one emptied goes, and an older change to it stays out", async () => {
+  const site = tempDir('drafts-');
+  const save = (fields, hours) => saveDraft(site, { id: 'form:new-board', text: '', files: [], fields, times: Object.fromEntries(Object.keys(fields).map((name) => [name, ago(hours)])) });
+  await save({ name: 'Audit', purpose: 'Review' }, 3);
+  assert.deepEqual((await save({ name: 'Shop' }, 2)).fields, { name: 'Shop', purpose: 'Review' });
+  assert.deepEqual((await save({ name: null, purpose: null }, 1)).fields, {});
+  const late = await save({ name: 'Late' }, 1.5);
+  assert.deepEqual([late.fields, late.text, late.files], [{}, '', []]);
+});
+
+test("the hub's store takes forms' drafts alone, and answers a GET with them all", async () => {
+  const site = tempDir('drafts-');
+  const post = (body) => answerDrafts(site, async () => body, { formsOnly: true });
+  const [status, kept] = await post({ id: 'form:new-board', fields: { name: 'Shop' }, times: { name: ago(1) } });
+  assert.deepEqual([status, kept.fields], [200, { name: 'Shop' }]);
+  assert.equal((await post({ id: 'ask', text: 'x' }))[0], 400);
+  assert.deepEqual(await answerDrafts(site, null, { formsOnly: true }), [200, { drafts: { 'form:new-board': kept } }]);
+});
+
+test("a form's draft on a task goes with the task, once it is done or off the board, and a board's own form stays", () => {
+  const keeps = draftKeeper({ items: [{ key: 'w/A1', lane: 'todo' }, { key: 'w/A2', lane: 'done' }], owner: [] });
+  assert.deepEqual(['form:rename', 'form:blocked-until:item:w/A1', 'form:blocked-until:item:w/A2', 'form:blocked-until:item:w/A3'].filter(keeps), ['form:rename', 'form:blocked-until:item:w/A1']);
 });
 
 test('a draft from before its fields had times changed whole at its at', async () => {

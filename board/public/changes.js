@@ -148,7 +148,10 @@
     clock, entries: () => entries, save, laneOf: (m) => m.sendId, next: (id, fresh) => entries.filter((m) => m.sendId === id && fresh(m)),
     post, alive: () => true, unreachable: () => { online = false; }, changed: draw,
     takeBack: null, gone: null,
-    sent: (m) => settle(m, { ok: true }),
+    sent(m) {
+      if (m.draft) globalThis.BoardUI.formDrafts.empty(m.draft);
+      settle(m, { ok: true });
+    },
     refused(m, why) {
       if (m.at && !m.quiet) { if (onScreen(m.at)) refusals.set(m.name, { why, at: m.at }); else refusedToast(why); }
       save(entries.filter((o) => o.sendId !== m.sendId));
@@ -158,10 +161,11 @@
 
   // Sends one change: a POST, or method, of body to url, form fields or an object sent as JSON. name is what it sets, by
   // default its url: a second change to it takes the first's place. at is its control and value what that control shows
-  // meanwhile. quiet: the caller shows a refusal itself. secret: it is kept in this page alone.
+  // meanwhile. quiet: the caller shows a refusal itself. secret: it is kept in this page alone. draft: the form's draft it
+  // confirms (form-drafts.js ref), emptied once the server has taken it, after a reload too.
   // → a promise of {ok, out, already?, why?} once the server has taken or refused it, which may be long after the view is
   // gone, or {replaced: true}. already: it changed nothing now, so what the server holds is to be loaded.
-  function send({ url, name = url, method = 'POST', body = undefined, at = undefined, value = undefined, quiet = false, secret = false, keepalive = false }) {
+  function send({ url, name = url, method = 'POST', body = undefined, at = undefined, value = undefined, quiet = false, secret = false, keepalive = false, draft = undefined }) {
     const older = entries.filter((m) => m.name === name);
     save(entries.filter((m) => !older.includes(m)));
     for (const m of older) settle(m, { replaced: true });
@@ -170,7 +174,7 @@
     const form = body instanceof URLSearchParams;
     const m = { sendId: `${last.toString(36)}-${Math.random().toString(36).slice(2, 10)}`, name, url, method, ts: new Date(last).toISOString(),
       ...(body === undefined ? {} : { type: form ? 'application/x-www-form-urlencoded' : 'application/json', body: form ? body.toString() : JSON.stringify(body) }),
-      ...(at ? { at: typeof at === 'string' ? at : placeOf(at) } : {}), ...(value === undefined ? {} : { value }), ...(quiet ? { quiet } : {}), ...(secret ? { secret } : {}), ...(keepalive ? { keepalive } : {}) };
+      ...(at ? { at: typeof at === 'string' ? at : placeOf(at) } : {}), ...(value === undefined ? {} : { value }), ...(quiet ? { quiet } : {}), ...(secret ? { secret } : {}), ...(keepalive ? { keepalive } : {}), ...(draft ? { draft } : {}) };
     save([...entries, m]);
     const ended = new Promise((resolve) => { waiting.set(m.sendId, resolve); });
     draw();

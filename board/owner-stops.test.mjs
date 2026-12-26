@@ -9,7 +9,7 @@ import { once } from 'node:events';
 import { at, itemOf, onHome, read, scratchRepo, site, threadOf as linesOf, write } from './board-fixture.mjs';
 import { briefsDue } from './briefs-due.mjs';
 import { buildBoard, launchesDue } from './domain.mjs';
-import { readDrafts, saveDraft } from './drafts.mjs';
+import { readDrafts, saveDraft } from '../shared/drafts.mjs';
 import { readEvents } from './files.mjs';
 import { waitHelper } from './helpers.mjs';
 import { overduePrototypes, PROTOTYPE_WAIT } from './prototype-waits.mjs';
@@ -189,6 +189,15 @@ test('what the owner has typed on the question since the request stays', async (
   await saveDraft(orch(), { id: 'q:q1', text: 'Never mind', files: [] });
   await tap(started);
   assert.deepEqual(await draftOf(), { text: 'Never mind', choice: undefined });
+});
+
+// docs/adr/2026-12-26-1900-every-form-keeps-what-you-typed.md
+test('a file attached to the question since the request stays, beside the pick and note that come back', async (t) => {
+  const { started } = await planning(t, 'prototype');
+  const shot = { name: 'shot.png', url: 'uploads/1-shot.png', type: 'image/png', size: 3 };
+  await saveDraft(orch(), { id: 'q:q1', text: '', files: [shot] });
+  await tap(started);
+  assert.deepEqual([await draftOf(), (await readDrafts(orch()))['q:q1'].files], [{ text: 'Bigger', choice: 'B' }, [shot]]);
 });
 
 test('a request with a note and no pick preselects none', async (t) => {

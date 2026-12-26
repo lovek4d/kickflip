@@ -3,6 +3,7 @@ import { web, inProcessHub, write } from './hub-fixture.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { chromeInstalled, sharedChrome } from '../shared/test-helpers.mjs';
 import { openTab } from '../shared/chrome.mjs';
@@ -33,9 +34,21 @@ test("the router's route takes no page's request and none without a handoff, and
   }
   assert.equal((await post(hub, '/_hub/route', { text: 'no label' })).status, 400);
   assert.equal(before ? queue().length : 0, before, 'nothing was queued');
-  for (const gone of ['/_hub/api/upload', '/_hub/api/drafts']) assert.equal((await post(hub, gone, { id: 'ask', text: 'x' })).status, 404, gone);
+  assert.equal((await post(hub, '/_hub/api/upload', { id: 'ask', text: 'x' })).status, 404);
+  assert.equal((await post(hub, '/_hub/api/drafts', { id: 'ask', text: 'x' })).status, 400, 'the hub keeps only its forms’ drafts');
   for (const gone of ['/_hub/api/sent?id=x', '/_hub/uploads/1-shot.png']) assert.equal((await fetch(hub.base + gone)).status, 404, gone);
   assert.equal((await (await fetch(`${hub.base}/_hub/api/hub`)).json()).drafts, undefined);
+});
+
+// docs/adr/2026-12-26-1900-every-form-keeps-what-you-typed.md
+test("the hub keeps its forms' drafts for every device, in its own folder, and the newest change to a field wins", async (t) => {
+  const hub = await inProcessHub(t);
+  const save = async (fields, time) => (await post(hub, '/_hub/api/drafts', { id: 'form:new-course', fields, times: Object.fromEntries(Object.keys(fields).map((name) => [name, time])) }, { ...JSON_BODY, origin: hub.base })).json();
+  await save({ name: 'Rust', learn: 'Borrowing' }, '2026-12-26T10:01:00.000Z');
+  assert.deepEqual((await save({ name: 'Older' }, '2026-12-26T10:00:00.000Z')).fields, { name: 'Rust', learn: 'Borrowing' });
+  const { drafts } = await (await fetch(`${hub.base}/_hub/api/drafts`)).json();
+  assert.deepEqual(drafts['form:new-course'].fields, { name: 'Rust', learn: 'Borrowing' });
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(os.homedir(), '.claude', 'kickflip', 'data', 'drafts.json'), 'utf8')).drafts, drafts);
 });
 
 const chrome = sharedChrome();

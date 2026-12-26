@@ -1,6 +1,6 @@
 # Every choice is kept before it's confirmed
 
-Status: accepted (lovek4d/kickflip#2113). Amends [composer drafts live on the server](2026-11-18-1200-composer-drafts-live-on-the-server.md) (whose save wins, and what a draft can be) and [a prototype opens full screen from its pill](2026-12-26-0215-a-prototype-opens-full-screen-from-its-pill.md) (where the option a prototype showed is kept).
+Status: accepted (lovek4d/kickflip#2113). Amends [composer drafts live on the server](2026-11-18-1200-composer-drafts-live-on-the-server.md) (whose save wins, and what a draft can be) and [a prototype opens full screen from its pill](2026-12-26-0215-a-prototype-opens-full-screen-from-its-pill.md) (where the option a prototype showed is kept). Amended by [every form keeps what you typed](2026-12-26-1900-every-form-keeps-what-you-typed.md): each form's fields are a draft too.
 
 The prototype picker opened on its first design each time, whatever the owner had been looking at. The owner: "Prototype picker should retain last choice when reopened, make this a claude md rule as well: all choices are saved and synced even if not confirmed, within their own scope. Last client timestamp wins across multiple changes on different devices."
 

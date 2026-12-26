@@ -217,13 +217,21 @@ globalThis.BoardScripts.mount = (B, { answers, buildTarget, showBuildTargets, sc
     say(name, scriptDelete === undefined ? savedWords(name)
       : wasOff ? `Deleted. The repo’s .kickflip/${name} runs, as it did.` : `Deleted. The repo’s .kickflip/${name} runs again.`);
   });
+  // The target typed and not yet added (form-drafts.js).
+  const input = $('#scriptTarget');
+  const { formDrafts } = BoardUI;
+  const targetDraft = formDrafts.open(site.root, 'form:build-target', () => fillTarget());
+  const fillTarget = () => { input.value = targetDraft.fields().target ?? ''; };
+  fillTarget();
+  B.on(input, 'input', () => targetDraft.set('target', input.value.trim() ? input.value : null));
+  B.atUnmount(() => targetDraft.close());
   B.on($('#scriptAdd'), 'submit', (e) => {
     e.preventDefault?.();
-    const input = $('#scriptTarget');
     const target = input.value.trim();
     if (!/^[A-Za-z0-9][\w.-]{0,63}$/.test(target)) { $('#scriptAddStatus').textContent = 'A target is letters, digits, “.”, “_” or “-”.'; return; }
     $('#scriptAddStatus').textContent = '';
     input.value = '';
+    formDrafts.empty(targetDraft.ref());
     const name = `build-${target}`;
     if (!names().includes(name)) { openBox(name, ''); return; }
     picked = name;
