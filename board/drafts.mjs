@@ -42,12 +42,14 @@ export function draftOf(site, body) {
 
 // Saves the fields times names, each changed then by the device's clock, where the draft's own aren't newer. A time ahead
 // of the server's counts as the server's now, so a clock set ahead holds nothing for good. With no times, every field
-// changed now. → the draft as kept, {text, files, choice?, at, times}
-/** @param {string} site @param {{ id: string, text: string, files: any[], choice?: string | null, times?: Record<string, string> }} draft */
-export function saveDraft(site, { id, times, ...sent }) {
+// changed now. unlessTyped: a draft with words or a pick stays as it is. → the draft as kept, {text, files, choice?, at,
+// times}
+/** @param {string} site @param {{ id: string, text: string, files: any[], choice?: string | null, times?: Record<string, string> }} draft @param {{ unlessTyped?: boolean }} [how] */
+export function saveDraft(site, { id, times, ...sent }, { unlessTyped = false } = {}) {
   return editJSON(draftsFile(site), (value) => {
     value.drafts ||= {};
     const had = value.drafts[id];
+    if (unlessTyped && (had?.text || had?.choice)) return had;
     // A millisecond past the draft it replaces when the clock hasn't moved.
     const now = Math.max(Date.now(), Date.parse(had?.at || 0) + 1);
     // A draft from before its fields had times changed whole at its at.

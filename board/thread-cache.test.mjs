@@ -51,6 +51,7 @@ test('a rebuild with nothing changed computes no thread, and a change to one car
     'a new thread line': (s) => { s.threads['w/A1'] = [...A_LINES, { ts: at(3), who: 'claude', text: 'Done.' }]; },
     "a question's resolution": (s) => { s.owner.items = [question({ resolved: 'Going with A', resolved_at: at(4) })]; },
     "an option's label": (s) => { s.owner.items = [question({ options: [{ id: 'A', label: 'That', description: 'The long one', preview: 'box' }] })]; },
+    "a question's withdrawn request": (s) => { s.owner.items = [question({ withdrawn: ['r1'] })]; },
     "a reply to the card's event": (s) => { s.events[0].reply = { at: at(4), md: 'Yes.' }; },
     'a new event on the card': (s) => { s.events.push({ id: 'e2', ts: at(5), kind: 'item-message', data: { key: 'w/A1', text: 'And' }, reply: null }); },
     'a delivery stamp': (s) => { s.delivered = { since: at(0), events: { e1: at(3) } }; },

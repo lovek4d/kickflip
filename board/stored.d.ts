@@ -382,6 +382,8 @@ export interface Question {
   resolved_by?: unknown;
   /** what an agent handed back to answer the owner's request on it, a page or a place on the board (hand-back.mjs) */
   resolved_link?: string;
+  /** the events of the owner's requests on it that their stop of the agent withdrew (stopped-brief.mjs) */
+  withdrawn?: string[];
   round?: number;
   round_of?: string;
   reask_of?: string;

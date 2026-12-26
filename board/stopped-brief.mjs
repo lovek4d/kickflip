@@ -4,8 +4,9 @@
 // it in the thread.
 import { kindNow, PLANNER_PHASE } from './agent-kinds.mjs';
 import { actorNow } from './actor.mjs';
-import { editItem } from './edit-item.mjs';
-import { discuss } from './questions.mjs';
+import { saveDraft } from './drafts.mjs';
+import { editItem, editOwner } from './edit-item.mjs';
+import { cardQuestions, discuss } from './questions.mjs';
 import { asksOf, requestsOf, withAsks } from './todo-phase.mjs';
 
 // entry is the briefs entry on the stopped run's record. A request of its kind owed on the card already takes this one's
@@ -24,14 +25,40 @@ export async function giveBack(site, key, entry) {
   });
 }
 
+// [The owner's stop withdraws the requests its run held](../docs/adr/2026-12-26-1910-the-owners-stop-withdraws-the-requests-its-run-held.md)
+// The question each request on entry was tapped on stores its event as withdrawn, so it asks nothing more
+// (question-state.mjs) and one made since still waits. A question that reads open again has the request's pick and note
+// back as its draft, unless the owner has one there.
+/** @param {string} site @param {string} key @param {import('./stored.d.ts').ItemBrief} entry */
+async function withdrawRequests(site, key, entry) {
+  const held = requestsOf(entry).filter((r) => r.question);
+  if (!held.length) return;
+  const { asked } = await cardQuestions(site, key);
+  // One from before events were stored names the question alone, and takes what that waits on.
+  const withdrawn = held.map(({ question, event }) => ({ question, event: event ?? asked.find((q) => q.id === question)?.request?.id }))
+    .filter((r) => r.event);
+  await editOwner(site, (owner) => {
+    for (const q of owner.items) {
+      const events = withdrawn.filter((r) => r.question === q.id).map((r) => r.event);
+      if (events.length) q.withdrawn = [...(q.withdrawn ?? []), ...events];
+    }
+  });
+  const open = new Set((await cardQuestions(site, key)).asked.filter((q) => q.state === 'open').map((q) => q.id));
+  for (const { id, request } of asked.filter((q) => q.state === 'requested' && open.has(q.id))) {
+    const { note, choice } = request;
+    if (note || choice) await saveDraft(site, { id: `q:${id}`, text: note, files: [], ...(choice ? { choice } : {}) }, { unlessTyped: true });
+  }
+}
+
 // [The owner stops any running agent, and it stays stopped](../docs/adr/2026-12-26-0500-the-owner-stops-any-running-agent-and-it-stays-stopped.md)
-// The owner stopped the planner that ran on entry, so nobody owes what it was asked: its Visual requests go, unless a
-// newer reader has them, and a card in its phase, as whose work it ran, is discussing again. A request of its kind made
-// since stays owed.
+// The owner stopped the planner that ran on entry, so nobody owes what it was asked: its requests on questions are
+// withdrawn, its Visual requests go, unless a newer reader has them, and a card in its phase, as whose work it ran, is
+// discussing again. A request of its kind made since stays owed.
 /** @param {string} site @param {string} key @param {import('./stored.d.ts').RunRecord} record */
 export async function dropAsked(site, key, { brief: entry, beside }) {
   const kind = kindNow(entry.kind);
   const at = entry.brief?.at;
+  await withdrawRequests(site, key, entry);
   const phase = await editItem(site, key, (item) => {
     if (item.visual_requests) {
       item.visual_requests = item.visual_requests.filter((r) => !at || r.readers?.at(-1) !== at);

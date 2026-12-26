@@ -9,7 +9,11 @@ import { once } from 'node:events';
 import { at, itemOf, onHome, read, scratchRepo, site, threadOf as linesOf, write } from './board-fixture.mjs';
 import { briefsDue } from './briefs-due.mjs';
 import { buildBoard, launchesDue } from './domain.mjs';
+import { readDrafts, saveDraft } from './drafts.mjs';
+import { readEvents } from './files.mjs';
 import { waitHelper } from './helpers.mjs';
+import { overduePrototypes, PROTOTYPE_WAIT } from './prototype-waits.mjs';
+import { handedOver, unrecorded } from './questions.mjs';
 import { launchState, revive } from './runs.mjs';
 import { TRACKED } from './run-files.mjs';
 import { outsideData, readSnapshot } from './snapshot.mjs';
@@ -115,6 +119,91 @@ for (const [kind, phase] of [['grill', 'grilling'], ['prototype', 'prototyping']
     await staysStopped(kind);
   });
 }
+
+const REQUEST = { grill: 'grill-more', prototype: 'prototype-request' };
+const events = () => site('orch', 'data', 'events.jsonl');
+const tapped = (kind, id, question, fields = { note: 'Bigger', choice: 'B' }) => ({ id, ts: ago(9), kind: REQUEST[kind], data: { key: KEY, question, ...fields } });
+const asking = (id) => ({ id, topic: `item:${KEY}`, question: 'Keep it?', options: [{ id: 'A', label: 'Keep' }, { id: 'B', label: 'Drop' }] });
+const boardNow = async () => buildBoard(await readSnapshot(orch(), await outsideData(orch())));
+const questionNow = async (id = 'q1') => (await boardNow()).owner.find((q) => q.id === id);
+const draftOf = async (id = 'q1') => {
+  const { text, choice } = (await readDrafts(orch()))[`q:${id}`] ?? {};
+  return { text, choice };
+};
+
+// A planner of kind on A1's question q1, sent there by the owner's request r1, its brief holding requests.
+/** @param {any} t @param {string} kind @param {any} [how] */
+async function planning(t, kind, { events: log = [tapped(kind, 'r1', 'q1')], requests = [{ event: 'r1', question: 'q1' }], ...item } = {}) {
+  const pid = await agent(t);
+  const started = ago(5);
+  const phase = kind === 'grill' ? 'grilling' : 'prototyping';
+  boardOf(t, { lane: 'todo', phase, ...item }, { main: { kind, started, dispatched: 'hub', brief: { ...brief(kind), tap: true, requests }, ...session(pid) } });
+  write(site('orch', 'data', 'owner.json'), { topics: [], items: [asking('q1')] });
+  write(events(), log.map((e) => `${JSON.stringify(e)}\n`).join(''));
+  fs.rmSync(site('orch', 'data', 'drafts.json'), { force: true });
+  return { started, phase };
+}
+
+for (const kind of ['grill', 'prototype']) {
+  test(`a tap on a ${kind} a question was sent to opens it again, with the owner's pick and note, and nothing is overdue`, async (t) => {
+    const { started } = await planning(t, kind);
+    assert.equal((await questionNow()).state, 'requested');
+    await tap(started);
+    assert.equal((await questionNow()).state, 'open');
+    assert.deepEqual(await draftOf(), { text: 'Bigger', choice: 'B' });
+    assert.equal(await handedOver(orch(), [{ id: 'q1' }]), null);
+    assert.equal((await unrecorded(orch(), [{ id: 'q1' }])).length, 1);
+    assert.deepEqual(overduePrototypes(await boardNow(), await readEvents(orch()), NOW + PROTOTYPE_WAIT), []);
+    assert.equal(itemOf('A1').phase, 'discussing');
+    await staysStopped(kind);
+  });
+}
+
+test('a question asked for again since the run started still waits, on the newer request alone', async (t) => {
+  const owed = { kind: 'prototype', at: ago(2), tap: true, requests: [{ event: 'r2', question: 'q1' }] };
+  const { started, phase } = await planning(t, 'prototype', { events: [tapped('prototype', 'r1', 'q1'), { ...tapped('prototype', 'r2', 'q1'), ts: ago(2) }], briefs: [owed] });
+  await tap(started);
+  const { state, request } = await questionNow();
+  assert.deepEqual([state, request.id], ['requested', 'r2']);
+  assert.deepEqual(await draftOf(), { text: undefined, choice: undefined });
+  assert.deepEqual([itemOf('A1').phase, itemOf('A1').briefs], [phase, [owed]]);
+});
+
+test("a request the run didn't hold stays, and no earlier one of the run's comes back once a later one ends", async (t) => {
+  const log = [tapped('prototype', 'r1', 'q1'), { ...tapped('prototype', 'r2', 'q1'), ts: ago(7) }];
+  const { started } = await planning(t, 'prototype', { events: log, requests: log.map(({ id }) => ({ event: id, question: 'q1' })) });
+  await tap(started);
+  assert.equal((await questionNow()).state, 'open');
+});
+
+test("a brief from before requests were stored withdraws what its question waits on", async (t) => {
+  const { started } = await planning(t, 'prototype', { requests: undefined });
+  const record = read(recordFile());
+  write(recordFile(), { ...record, brief: { ...record.brief, ask: { question: 'q1', note: 'Bigger' } } });
+  await tap(started);
+  assert.equal((await questionNow()).state, 'open');
+});
+
+test('what the owner has typed on the question since the request stays', async (t) => {
+  const { started } = await planning(t, 'prototype');
+  await saveDraft(orch(), { id: 'q:q1', text: 'Never mind', files: [] });
+  await tap(started);
+  assert.deepEqual(await draftOf(), { text: 'Never mind', choice: undefined });
+});
+
+test('a request with a note and no pick preselects none', async (t) => {
+  const { started } = await planning(t, 'prototype', { events: [tapped('prototype', 'r1', 'q1', { note: 'Bigger', choice: null })] });
+  await tap(started);
+  assert.deepEqual(await draftOf(), { text: 'Bigger', choice: undefined });
+});
+
+test("the orchestrator's stop leaves the question waiting, and owes its request again", async (t) => {
+  await planning(t, 'prototype');
+  await stopAgent(orch(), KEY, { grace: Infinity });
+  assert.equal((await questionNow()).state, 'requested');
+  assert.deepEqual(itemOf('A1').briefs.map((b) => [b.kind, b.requests]), [['prototype', [{ event: 'r1', question: 'q1' }]]]);
+  assert.deepEqual(await draftOf(), { text: undefined, choice: undefined });
+});
 
 test("a tap on the reader drawing the owner's Visual requests drops them, and one on a newer reader's stay", async (t) => {
   const pid = await agent(t);

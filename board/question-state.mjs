@@ -17,7 +17,7 @@ export const actedBy = (q, ts) => resolvedSince(q, ts) && q.resolved_as !== RESO
 // resolution covers it. request is the owner's newest prototype-request or grill-more for it after its last answer: the
 // question reads requested until what its agent hands back resolves it (hand-back.mjs), or the orchestrator does
 // (docs/adr/2026-12-26-1030-whatever-an-agent-hands-back-ends-the-request-it-answers.md). answerEvents and requestEvents (those two
-// kinds) come oldest first.
+// kinds) come oldest first. A request whose event q.withdrawn names asks nothing (stopped-brief.mjs).
 // reask is the owner's newest reask-request for a resolved question while it is newer than `resolved_at`: question add
 // with reask_of resolves the question again once the session asks it again.
 export function ownerQuestion(q, answerEvents, requestEvents = [], reaskEvents = []) {
@@ -25,7 +25,7 @@ export function ownerQuestion(q, answerEvents, requestEvents = [], reaskEvents =
   const last = answers[answers.length - 1] || null;
   const after = (e, ...times) => Boolean(e) && times.every((t) => String(e.ts) > String(t || ''));
   const answeredAgain = Boolean(q.resolved && q.resolved_at && last && String(last.ts) > q.resolved_at);
-  const req = requestEvents.filter((e) => e.data?.question === q.id && after(e, last?.ts)).at(-1);
+  const req = requestEvents.filter((e) => e.data?.question === q.id && !q.withdrawn?.includes(e.id) && after(e, last?.ts)).at(-1);
   const resolved = q.resolved && !answeredAgain;
   const reask = resolved ? reaskEvents.filter((e) => e.data?.question === q.id && String(e.ts) > String(q.resolved_at || '')).at(-1) : null;
   const state = resolved ? 'resolved' : req ? 'requested' : !last ? 'open' : last.reply ? 'replied' : 'answered';

@@ -35,9 +35,9 @@ const storedKey = (value) => {
   if (!ids.has(value)) ids.set(value, nextId++);
   return ids.get(value);
 };
-// A question's fields threadOf reads: its number and words (numbered), url (leans), round_of, its resolution (actedBy,
-// ownerQuestion's state) and its options' ids and labels (actionText).
-const questionKey = (q) => [q.id, q.question, q.url, q.round_of, q.resolved, q.resolved_as, q.resolved_at, (q.options || []).map((o) => [o.id, o.label])];
+// A question's fields threadOf reads: its number and words (numbered), url (leans), round_of, its resolution and
+// withdrawn requests (actedBy, ownerQuestion's state) and its options' ids and labels (actionText).
+const questionKey = (q) => [q.id, q.question, q.url, q.round_of, q.resolved, q.resolved_as, q.resolved_at, q.withdrawn, (q.options || []).map((o) => [o.id, o.label])];
 
 /** @param {string} key @param {any} thread threadOf's @param {string} cardsKey */
 function keyOf(key, { lines = [], index, delivered = {}, messages = {}, actedAt = '', closed = null, clearedAt = '', lastClose = '', noReply = {}, fromAsk = null, sorted = false, links = [], agents = {}, subagents = {}, reports = {}, landUnderWay = false, moved = [] }, cardsKey) {
