@@ -37,8 +37,26 @@ function attachPage() {
     XMLHttpRequest, URL: { createObjectURL: (f) => `blob:${f.name}`, revokeObjectURL() {} }, ClaudeSite: { root: '/board-a' },
   };
   win.window = win;
+  // The page's clock, which pass moves on.
+  let now = 0;
+  const timers = new Map();
+  Object.assign(win, { innerHeight: 800, setTimeout: (fn, ms) => { timers.set(timers.size + 1, { fn, at: now + ms }); return timers.size; }, clearTimeout(id) { if (timers.has(id)) timers.get(id).fn = null; } });
+  win.Date = class extends Date { constructor(...args) { super(...(args.length ? /** @type {[any]} */ (args) : /** @type {[any]} */ ([now]))); } static now() { return now; } };
+  async function pass(ms) {
+    const until = now + ms;
+    for (;;) {
+      await settle();
+      const [next] = [...timers.values()].filter((t) => t.fn && t.at <= until).sort((a, b) => a.at - b.at);
+      if (!next) break;
+      const { fn } = next;
+      next.fn = null;
+      now = Math.max(now, next.at);
+      fn();
+    }
+    now = until;
+  }
   vm.createContext(win);
-  for (const file of ['ui-icon-text.js', 'ui.js', 'draft-box.js', 'attach.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), win);
+  for (const file of ['ui-icon-text.js', 'ui-progress-bar.js', 'ui-enums.js', 'ui-requests.js', 'ui.js', 'app-sends.js', 'draft-box.js', 'attach.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), win);
   document.body.innerHTML = `<div data-site="/board-a"><form data-composer="ask">${win.BoardUI.dropZone('<textarea></textarea>')}
     <div class="pending-files" data-files></div><div class="row">${win.BoardUI.attachButton()}</div></form><p class="outside">Not a box</p></div>`;
   const composer = document.body.querySelector('[data-composer]');
@@ -46,7 +64,7 @@ function attachPage() {
   const dragging = () => composer.classList.contains('dragging');
   const file = (name, type) => ({ name, type, size: 10 });
   const drag = (types, files = []) => ({ dataTransfer: { types, files } });
-  return { win, fire, uploads, composer, box, dragging, file, drag, outside: document.body.querySelector('.outside') };
+  return { win, fire, uploads, pass, composer, box, dragging, file, drag, outside: document.body.querySelector('.outside') };
 }
 
 test("a composer's text box sits in a drop zone with a Drop to attach hint", () => {
@@ -102,20 +120,52 @@ test('a dropped file uploads to its site like a picked one and shows its chip un
   assert.deepEqual(JSON.parse(JSON.stringify(p.win.BoardAttach.files('ask', '/board-a'))), [{ name: 'shot.png', url: 'uploads/1-shot.png' }]);
 });
 
-// docs/adr/2026-12-25-1100-a-stopping-board-takes-no-new-work-and-has-15-seconds-to-finish.md
-test('an upload a restarting board turned away stays uploading and goes again, unless its file was removed', () => {
+// docs/adr/2026-12-26-1400-a-change-sent-again-runs-once-and-never-undoes-a-newer-one.md
+const answer = (up, status, body, headers = {}) => { Object.assign(up.xhr, { status, responseText: JSON.stringify(body), headers }); up.xhr.onload(); };
+const settle = () => new Promise((resolve) => { setImmediate(resolve); });
+
+test('a composer’s upload that fails twice goes through by itself, reading retrying until it is up', async () => {
   const p = attachPage();
-  const waits = [];
-  p.win.setTimeout = (fn) => waits.push(fn);
   p.fire(p.box, 'drop', p.drag(['Files'], [p.file('shot.png', 'image/png')]));
-  const turnAway = () => { const up = p.uploads.at(-1).xhr; Object.assign(up, { status: 503, responseText: 'restarting', headers: { 'x-kickflip-restarting': '1' } }); up.onload(); };
-  turnAway();
-  assert.deepEqual([p.win.BoardAttach.busy('ask', '/board-a'), p.uploads.length], [true, 1]);
-  waits.shift()();
-  assert.deepEqual(p.uploads.map((u) => u.file.name), ['shot.png', 'shot.png']);
-  turnAway();
+  const chip = () => p.composer.querySelector('[data-files] .pfile');
+  assert.equal(chip().querySelector('.perr'), null);
+  p.uploads[0].xhr.onerror();
+  assert.equal(chip().querySelector('.perr').textContent, 'retrying…');
+  await p.pass(3000);
+  assert.equal(p.uploads.length, 2);
+  assert.equal(chip().querySelector('.perr').textContent, 'retrying…', 'still so while a try is out');
+  answer(p.uploads[1], 503, 'restarting', { 'x-kickflip-restarting': '1' });
+  await p.pass(5000);
+  assert.equal(p.uploads.length, 3);
+  answer(p.uploads[2], 200, { name: 'shot.png', url: 'uploads/1-shot.png' });
+  assert.equal(chip().querySelector('.perr'), null);
+  assert.equal(p.win.BoardAttach.files('ask', '/board-a').length, 1);
+  await p.pass(60_000);
+  assert.equal(p.uploads.length, 3);
+});
+
+test('an upload with no answer that moves no further for 15 seconds has failed, and one whose file is removed stops', async () => {
+  const p = attachPage();
+  p.fire(p.box, 'drop', p.drag(['Files'], [p.file('film.mov', 'video/quicktime')]));
+  await p.pass(14_000);
+  p.uploads[0].xhr.upload.onprogress({ lengthComputable: true, loaded: 1, total: 10 });
+  await p.pass(14_000);
+  assert.equal(p.uploads.length, 1, 'slow is not failed');
+  await p.pass(4000);
+  assert.equal(p.uploads.length, 2, 'it goes again');
+  p.uploads[1].xhr.onerror();
   p.win.BoardAttach.clear('ask', '/board-a');
-  waits.shift()();
+  await p.pass(60_000);
+  assert.equal(p.uploads.length, 2);
+});
+
+test('an upload the board refuses with a reason says it and is not sent again', async () => {
+  const p = attachPage();
+  p.fire(p.box, 'drop', p.drag(['Files'], [p.file('a.bin', ''), p.file('b.bin', '')]));
+  answer(p.uploads[0], 413, { error: 'too big' });
+  answer(p.uploads[1], 400, { error: 'This file can’t be read' });
+  assert.deepEqual(p.composer.querySelectorAll('.perr').map((e) => e.textContent), ['Over 20 MB', 'This file can’t be read']);
+  await p.pass(60_000);
   assert.equal(p.uploads.length, 2);
 });
 
@@ -144,16 +194,15 @@ test('a drag of text, or a paste outside any composer, is left alone, and files 
   assert.equal(p.uploads.length, 0);
 });
 
-test('a failed upload chip retries from the same file on click, and an over-20 MB chip stays remove-only', () => {
+test('a tap on a retrying chip tries the same file now, and an over-20 MB chip stays remove-only', () => {
   const p = attachPage();
   p.fire(p.box, 'paste', { clipboardData: { types: ['Files'], files: [p.file('a.pdf', 'application/pdf'), { ...p.file('big.zip', 'application/zip'), size: 21 * 1024 * 1024 }] } });
   const up = p.uploads[0].xhr;
   Object.assign(up, { status: 500, responseText: '{}' });
   up.onload();
   const chips = () => p.composer.querySelectorAll('[data-files] .pfile');
-  assert.match(chips()[0].querySelector('.perr').textContent, /Upload failed · tap to retry/);
-  assert.match(chips()[0].getAttribute('title'), /tap to retry/);
-  assert.match(chips()[1].getAttribute('title'), /retry can't succeed/);
+  assert.equal(chips()[0].getAttribute('title'), 'a.pdf: not attached yet, retrying');
+  assert.equal(chips()[1].getAttribute('title'), 'big.zip: Over 20 MB, remove it');
   assert.equal(chips()[1].querySelector('.perr').textContent, 'Over 20 MB');
   p.fire(chips()[1], 'click');
   assert.equal(p.uploads.length, 1, 'over 20 MB does not retry');

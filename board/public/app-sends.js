@@ -67,12 +67,12 @@
   //   waits(m)                    whether m goes only after an entry before it
   //   ready(m)                    → a promise of m with its files up, or null for one with none to wait for, whose try
   //                               starts at once
-  //   post(m, signal)             one try; heldUrl(m), the board's check of whether it holds m
+  //   post(m, signal)             one try; heldUrl(m), the board's check of whether it holds m, for sends with one
   //   takeBack(m, signal)         one try at taking m back → the board's {taken, why?}
   //   sent(m)                     the board has m, which left the outbox
   //   gone(m, why)                m left the outbox by its X; why, what already happened to one that stays, or null
   //   refused(m, why), changed(m), alive(), unreachable()
-  function outboxSends({ clock, entries, save, next, laneOf, waits = (_m) => false, ready = (_m) => null, post, heldUrl, takeBack, sent, gone, refused, changed, alive, unreachable }) {
+  function outboxSends({ clock, entries, save, next, laneOf, waits = (_m) => false, ready = (_m) => null, post, heldUrl = null, takeBack, sent, gone, refused, changed, alive, unreachable }) {
     // The entries with a try out, and those with a take-back out.
     const trying = new Set();
     const leaving = new Set();
@@ -101,7 +101,7 @@
         began = Date.now();
         // Its X may have been tapped while its files went up.
         const now = alive() && find(sendId);
-        if (now && !now.back) await sendWithin((signal) => post(up, signal), heldAt(heldUrl(up)));
+        if (now && !now.back) await sendWithin((signal) => post(up, signal), heldUrl && heldAt(heldUrl(up)));
       } catch (e) { failure = e; } finally { trying.delete(sendId); }
       if (!alive()) return;
       if (failure?.unreachable) unreachable();

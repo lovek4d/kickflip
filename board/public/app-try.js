@@ -2,7 +2,7 @@
 // Needs app-core.js, app-threads.js and ui-try.js.
 // [One Build button carries a task's build](../../docs/adr/2026-12-23-0345-one-build-button-carries-a-tasks-build.md)
 globalThis.BoardView.part((B) => {
-  const { $, state, toast } = B;
+  const { $, state } = B;
   const { BoardUI } = /** @type {any} */ (globalThis);
   const { buildOf, buildFoot, killAsk } = BoardUI;
   const sheet = $('#buildSheet');
@@ -109,28 +109,15 @@ globalThis.BoardView.part((B) => {
   B.keepSheet('build', sheet, () => key, open);
 
   // Sends a Build, Rebuild or Kill: button waits until a board shows the build changed
-  // (docs/adr/2026-11-05-0200-a-tap-spins-until-the-board-shows-its-change.md), while the tap's line in the thread reads
-  // sending… until the hub answers (B.postTap). A Build past the hub's Maximum parallel builds is a dialog naming it, and
-  // leaves no line.
+  // (docs/adr/2026-11-05-0200-a-tap-spins-until-the-board-shows-its-change.md) or the tap ends without going, while the
+  // tap's line in the thread pulses until the hub has it (app-threads.js soloTap). A Build past the hub's Maximum
+  // parallel builds is a dialog naming it, and leaves no line.
   async function send(of, button, { kill = false, quiet = false } = {}) {
     const face = () => JSON.stringify(itemOf(of)?.try);
     const before = face();
-    let capped = null;
-    const post = async () => {
-      const r = await BoardUI.throughRestart(() => fetch(B.site.url(kill ? 'api/try/kill' : 'api/try'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key: of }) }));
-      const out = await r.json();
-      if (!r.ok && out.ask === 'cap') capped = out.error;
-      else if (!r.ok) throw new Error(out.error || `The hub refused the ${kill ? 'Kill' : 'build'}.`);
-    };
-    try {
-      const sent = B.spinUntil(button, { send: post, shows: () => capped !== null || face() !== before, quiet });
-      B.postTap(of, kill ? 'Build killed' : 'Build started', sent.then(() => { if (capped) throw new Error('nothing sent'); }));
-      await sent;
-      if (capped) { await B.notice(capped); return; }
-    } catch (error) {
-      toast(error.message || `Could not ${kill ? 'kill' : 'start'} it. Is the host awake?`);
-    }
-    B.reload();
+    let ended = false;
+    await B.spinUntil(button, { send: async () => { ended = !(await B.soloTap(of, kill ? 'kill' : 'build')); }, shows: () => ended || face() !== before, quiet });
+    if (B.alive()) B.reload();
   }
 
   B.on(B.root, 'click', (ev) => {

@@ -3,6 +3,7 @@
 // ui-patch.js.
 BoardView.part((B) => {
   const { $, store, state, links } = B;
+  const { BoardUI, BoardAttach } = /** @type {any} */ (globalThis);
   const { esc, setHTML, threadMessages, dropZone, sendButton, requestRow, requestOf, requestShown, requestBy, REQUEST_BUTTON, typedText, boxSkill, fetchJSON, doneButton, doneTone, tapBusy, waitOn, stopAsk, BUTTON } = BoardUI;
 
   const thread = (key) => `<div class="thread" data-thread="${esc(key)}"><div class="muted small">Loading thread…</div></div>`;
@@ -149,7 +150,7 @@ BoardView.part((B) => {
   // card with a PR its own words stand until a thread load after the answer.
   const requested = (m) => requestBy('event', m.kind)?.words;
   const CARD_TAPS = { 'card-hold': (m) => (m.fields.hold ? 'Blocked' : 'Unblocked'), 'card-done': () => 'Marked done', 'card-reopen': () => 'Reopened', 'card-cancel': () => 'Cancelled Start', 'card-ready': () => 'Marked ready', 'card-merge': (m) => (m.fields?.anyway ? 'Merge anyway requested' : 'Merge requested'),
-    'script-run': () => 'Ran the script', 'script-decline': () => 'Declined the script', 'card-bump': () => 'Bumped to top of lane', 'card-unbump': () => 'Unbumped', 'tag-archive': (m) => `${m.fields.on ? 'Archived' : 'Restored'} the tag ${m.fields.tag}`, 'card-tag': (m) => `${m.fields.on ? 'Tagged' : 'Untagged'} ${m.fields.tag}`,
+    build: () => 'Build started', kill: () => 'Build killed', 'script-run': () => 'Ran the script', 'script-decline': () => 'Declined the script', 'card-bump': () => 'Bumped to top of lane', 'card-unbump': () => 'Unbumped', 'tag-archive': (m) => `${m.fields.on ? 'Archived' : 'Restored'} the tag ${m.fields.tag}`, 'card-tag': (m) => `${m.fields.on ? 'Tagged' : 'Untagged'} ${m.fields.tag}`,
     'card-reviewer': (m) => `${m.fields.on ? 'Added' : 'Removed'} reviewer ${m.fields.name}`,
     'card-bell': (m) => (m.fields.on ? 'Bell on' : 'Bell off'),
     'card-relate': (m) => `${m.fields.on ? 'Related to' : 'Unrelated from'} ${state.board?.items.find((i) => i.key === m.fields.other)?.ref || m.fields.other}`,
@@ -181,27 +182,6 @@ BoardView.part((B) => {
   // An answer from the questions sheet lands here too, as {m, line, at}, line its answer line reading waiting….
   const landed = new Map();
   const landedFor = (key, have) => [...landed.values()].filter((l) => l.m.key === key && !have.has(l.m.sendId)).map((l) => l.line || unsent(l.m, true));
-  // docs/adr/2026-11-18-2100-a-card-tap-logs-a-sending-line-and-its-button-just-disables.md
-  // A Build or Kill goes around the outbox to the hub, once and with no retry: postTap(key, words, request) draws its
-  // line in its card's thread, in the board's words (domain.mjs COMMANDS), its icon pulsing while request is out. Answered, the line stands as landed until the thread loads the board's
-  // own; refused, it goes, and the tap's toast says why. → request
-  const posting = new Map();
-  const postingFor = (key) => [...posting.values()].filter((p) => p.key === key).map((p) => p.line);
-  function postTap(key, words, request) {
-    const sendId = `post-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-    const line = { ts: new Date().toISOString(), who: 'love', kind: 'command', request: true, mark: words, text: words, sendId, state: 'sending' };
-    posting.set(sendId, { key, line });
-    B.repaintThread(key);
-    const settle = (sent) => {
-      posting.delete(sendId);
-      if (!B.alive()) return;
-      if (sent) landed.set(sendId, { m: { key, sendId }, line: { ...line, state: null }, at: seq });
-      B.repaintThread(key);
-      if (sent) loadThread(key, { force: true });
-    };
-    request.then(() => settle(true), () => settle(false));
-    return request;
-  }
   // docs/adr/2026-11-16-2100-a-question-sets-answers-send-as-one.md
   // The questions sheet's answer outbox (app-questions-sheet.js): each answer set to a card's questions is that card's one
   // answer line, in the board's words, its answers' files as tiles from each answer's box, until the board's own line,
@@ -241,9 +221,10 @@ BoardView.part((B) => {
     const view = viewOf(key);
     // The landed taps and then the outbox's follow everything the board has, in the order they were sent.
     const have = new Set(msgs.map((m) => m.sendId).filter(Boolean));
-    const lines = [...msgs, ...landedFor(key, have), ...[...answersFor(key).map((m) => answerLine(m)), ...queuedFor(key).map((m) => unsent(m)), ...scripts.filter((m) => m.key === key).map((m) => unsent(m)), ...postingFor(key)].filter((m) => !have.has(m.sendId)).sort((a, b) => a.ts.localeCompare(b.ts))];
+    const lines = [...msgs, ...landedFor(key, have), ...[...answersFor(key).map((m) => answerLine(m)), ...queuedFor(key).map((m) => unsent(m)), ...solo.filter((m) => m.key === key && !SOLO[m.kind].on).map((m) => unsent(m))].filter((m) => !have.has(m.sendId)).sort((a, b) => a.ts.localeCompare(b.ts))];
     // The lanes of the cards its rings name are in it, so one of them moving repaints the thread and no other card does.
     const ctx = links(key);
+    markTaps(key, el);
     const sig = JSON.stringify([lines, view, BoardUI.ringLanes(JSON.parse(el.dataset.rings || '[]'), ctx)]);
     if (el.dataset.sig === sig) return;
     // The reply form is built once per card, so a refresh never drops what is being typed.
@@ -263,6 +244,7 @@ BoardView.part((B) => {
     el.dataset.rings = JSON.stringify(rings);
     el.dataset.sig = JSON.stringify([lines, view, BoardUI.ringLanes(rings, ctx)]);
     B.steady(() => setHTML(el.querySelector('.msgs'), html));
+    markTaps(key, el);
     B.flashChanged?.(el);
     watchUnread(key, el);
   }
@@ -387,7 +369,7 @@ BoardView.part((B) => {
   // A questions sheet's answer set the same; a New task's, by its ask (heldAsks).
   function heldSends(have) {
     outgoing.held(have);
-    scriptTaps.held(have);
+    soloTaps.held(have);
     B.answerSends.held(have);
   }
   // The same for a retrying New task the board d lists by its ask's sendId.
@@ -425,12 +407,63 @@ BoardView.part((B) => {
     takeBack: (m, signal) => takeBack(m, { kind: eventOf(m), ...bodyOf(m) }, signal),
   };
   const outgoing = outboxSends({ ...wiring, entries: outbox, save: setOutbox, next: nextOf, waits, ready: (m) => (m.uploads ? filesUp(m) : null) });
-  // The Runs and Declines on their way, held by this page alone, so a reload never sends one again. waiting: by sendId,
-  // what lets each one's button go.
-  let scripts = [];
+  // [A change sent again runs once and never undoes a newer one](../../docs/adr/2026-12-26-1400-a-change-sent-again-runs-once-and-never-undoes-a-newer-one.md)
+  // The taps on their way that this page alone holds, so a reload never sends one again. part: a newer tap of the same
+  // part takes the one before it back. on: the thread button that shows it, for a tap with no line of its own.
+  let solo = [];
+  const SOLO = { 'script-run': { part: 'script' }, 'script-decline': { part: 'script' }, build: { part: 'build' }, kill: { part: 'build' }, 'recommend-send': { part: 'reply', on: 'data-recommend-send' },
+    'recommend-dismiss': { part: 'reply', on: 'data-recommend-dismiss' }, 'tests-stop': { part: 'tests', on: 'data-tests-stop' }, 'agent-stop': { part: 'agent', on: 'data-agent-stop' } };
+  // By sendId, what hears whether each one went, and why one the hub's Maximum parallel builds refused was.
   const waiting = new Map();
-  const scriptTaps = outboxSends({ ...wiring, entries: () => scripts, save: (list) => { scripts = list; globalThis.BoardUI.outboxChanged(); }, next: (key, fresh) => scripts.filter((m) => m.key === key && fresh(m)),
-    changed(m) { if (!scripts.some((o) => o.sendId === m.sendId && !o.refused)) waiting.get(m.sendId)?.(); repaint(m.key); } });
+  const capped = new Map();
+  const ended = (m, ok) => { waiting.get(m.sendId)?.(ok); waiting.delete(m.sendId); };
+  // A Build or Kill, which goes to the hub (board/build-taps.mjs).
+  async function postBuild(m, signal) {
+    const r = await fetch(B.site.url(m.kind === 'kill' ? 'api/try/kill' : 'api/try'), { method: 'POST', signal, headers: { 'content-type': 'application/json', 'x-kickflip-send': m.sendId }, body: JSON.stringify({ key: m.key }) })
+      .catch((e) => { throw Object.assign(e, { unreachable: true }); });
+    const out = await r.json().catch(() => null);
+    if (out?.ask === 'cap') capped.set(m.sendId, out.error);
+    if (!r.ok || !out) throw Object.assign(new Error(out?.error || `answered ${r.status}`), { status: r.status, reason: out?.error });
+  }
+  const soloTaps = outboxSends({ ...wiring, entries: () => solo, save: (list) => { solo = list; BoardUI.outboxChanged(); }, next: (key, fresh) => solo.filter((m) => m.key === key && fresh(m)),
+    post: (m, signal) => (SOLO[m.kind].part === 'build' ? postBuild : wiring.post)(m, signal),
+    sent(m) { sent(m); ended(m, true); },
+    gone(m, why) { gone(m, why); ended(m, false); },
+    // A tap with a line keeps it, reading why; any other goes, its button free again.
+    refused(m, why) {
+      const cap = capped.get(m.sendId);
+      if (cap || SOLO[m.kind].on) {
+        solo = solo.filter((o) => o.sendId !== m.sendId);
+        if (cap) B.notice(cap); else { B.toast(`Not sent: ${why}`); loadThread(m.key, { force: true }); }
+      } else refused(m, why);
+      ended(m, false);
+    } });
+  // → a promise of whether the tap went, which it may do long after
+  function soloTap(key, kind, fields = {}) {
+    for (const o of solo) if (o.key === key && SOLO[o.kind].part === SOLO[kind].part && o.fields.id === fields.id) soloTaps.dismiss(o.sendId);
+    const m = { sendId: newSendId(), key, kind, text: '', files: [], fields, ts: new Date().toISOString() };
+    const went = new Promise((resolve) => { waiting.set(m.sendId, resolve); });
+    solo = [...solo, m];
+    soloTaps.flush(key);
+    repaint(key);
+    return went;
+  }
+  // Draws key's taps with no line on their buttons in its thread, el: each pulses, red once a try failed, when a tap on it tries now.
+  function markTaps(key, el) {
+    for (const b of el.querySelectorAll('button[data-send]')) {
+      b.classList.remove('trying');
+      b.classList.remove('retrying');
+      for (const name of ['data-send', 'data-try', 'aria-label', 'title']) b.removeAttribute(name);
+    }
+    for (const m of solo) {
+      const { on } = SOLO[m.kind];
+      const b = on && m.key === key && !m.back && el.querySelector(`button[${on}${m.fields.id ? `="${CSS.escape(m.fields.id)}"` : ''}]`);
+      if (!b) continue;
+      const mark = { ...stateOf(m), words: BoardUI.sendWords(m) };
+      for (const name of BoardUI.markClass(mark).split(' ')) b.classList.add(name);
+      for (const [name, value] of Object.entries(BoardUI.markAttrs(mark))) b.setAttribute(name, value);
+    }
+  }
   // m with its files, once every one is up and its box is empty.
   async function filesUp(m) {
     const box = sendBox(m);
@@ -449,7 +482,7 @@ BoardView.part((B) => {
     if (!m.key) return;
     // The send's answer, a board built after the board recorded the tap, patched in its thread with the board's own
     // line in it unless the thread couldn't line up; until then the tap shows as landed.
-    if (patched.get(m.key) === was) landed.set(m.sendId, { m, at: seq });
+    if (patched.get(m.key) === was && !SOLO[m.kind]?.on) landed.set(m.sendId, { m, at: seq });
     if (CARD_TAPS[m.kind]) B.syncSends(m.key);
     loadThread(m.key, { force: true });
   }
@@ -557,7 +590,7 @@ BoardView.part((B) => {
     if (!b) return;
     ev.preventDefault();
     const sendId = b.dataset.try || b.dataset.unsend;
-    const from = scripts.some((m) => m.sendId === sendId) ? scriptTaps : outbox().some((m) => m.sendId === sendId) ? outgoing : B.answerSends;
+    const from = solo.some((m) => m.sendId === sendId) ? soloTaps : outbox().some((m) => m.sendId === sendId) ? outgoing : B.answerSends;
     if (b.dataset.try) from.tryNow(sendId); else from.dismiss(sendId);
   });
 
@@ -611,16 +644,11 @@ BoardView.part((B) => {
   // A script offer's Run is held (dialogs.js hold,docs/adr/2026-12-02-0436-one-press-and-hold-module.md): it sends only after
   // the hold, its bar filling meanwhile; letting go sooner sends nothing and toasts "Hold to run". A click assistive tech
   // makes asks a confirm instead. Run names the script's id and the sha of the text the page drew; Decline confirms
-  // first. Each shows its line in the thread while it sends (scriptTaps), its button disabled meanwhile, and the board
+  // first. Each shows its line in the thread while it sends (soloTap), its button disabled meanwhile, and the board
   // takes its sendId once, so a retry never runs a script twice.
   const scriptTap = (button, kind, fields) => {
     const key = button.closest('[data-thread]')?.dataset.thread;
-    if (!key) return;
-    const m = { sendId: newSendId(), key, kind, text: '', files: [], fields, ts: new Date().toISOString() };
-    waitOn(button, new Promise((resolve) => { waiting.set(m.sendId, () => { waiting.delete(m.sendId); resolve(null); }); }), { quiet: true });
-    scripts = [...scripts, m];
-    scriptTaps.flush(key);
-    repaint(key);
+    if (key) waitOn(button, soloTap(key, kind, fields), { quiet: true });
   };
   const runOf = (b) => scriptTap(b, 'script-run', { id: b.dataset.scriptRun, sha: b.dataset.sha });
   B.own(BoardDialogs.hold(B.root, {
@@ -634,46 +662,25 @@ BoardView.part((B) => {
 
   // [The owner's confirmed tap sends a recommended reply](../../docs/adr/2026-12-14-1830-the-owners-confirmed-tap-sends-a-recommended-reply.md)
   // A recommended reply's send confirms first, naming where it goes, whose message it answers and its words, which
-  // can't be edited; Retry sends the same words without asking again. Its footer reads sending… until the board
-  // answers, whose new state then draws; a refusal toasts and draws the thread again.
-  B.on(B.root, 'click', async (ev) => {
-    const b = ev.target.closest('[data-thread] button[data-recommend-send]');
-    if (!b) return;
+  // can't be edited. skip turns the reply down, with no confirm.
+  // stop on tests past their time limit, which keep it until they end, or on a running agent's row, confirms first.
+  // Each goes on its own button (soloTap); one on its way takes no tap but the try now (tryMark).
+  const ASKS = {
+    'recommend-send': ({ to, by, words }) => [`Send to ${to}\nIn reply to ${by ? `${by}’s message` : 'the message'}, as you:\n\n${words}`, { ok: 'Send' }],
+    'tests-stop': () => ['Stop these tests? The merge or hand-back they are for fails, and the builder picks it up.', { ok: 'Stop' }],
+    'agent-stop': ({ what, name }) => [stopAsk(what, name), { ok: 'Stop', danger: true }],
+  };
+  for (const [kind, { on }] of Object.entries(SOLO)) if (on) B.on(B.root, 'click', async (ev) => {
+    const b = ev.target.closest(`[data-thread] button[${on}]`);
+    if (!b || b.hasAttribute('data-send')) return;
     const key = b.closest('[data-thread]').dataset.thread;
-    const { recommendSend: id, to, by, words } = b.dataset;
-    const ask = `Send to ${to}\nIn reply to ${by ? `${by}’s message` : 'the message'}, as you:\n\n${words}`;
-    if (!('retry' in b.dataset) && !(await B.confirm(ask, { ok: 'Send' }) && B.alive())) return;
-    if (b.isConnected) b.parentElement.innerHTML = `Private · ${globalThis.BoardUI.grayPulse('sending…')}`;
-    try { await B.send('recommend-send', { key, id }); } catch (e) { B.failed(e); loadThread(key, { force: true }); }
-  });
-  // skip turns the reply down, with no confirm. The button waits until the board answers.
-  B.on(B.root, 'click', (ev) => {
-    const b = ev.target.closest('[data-thread] button[data-recommend-dismiss]');
-    if (!b) return;
-    const key = b.closest('[data-thread]').dataset.thread;
-    waitOn(b, B.send('recommend-dismiss', { key, id: b.dataset.recommendDismiss })).catch(B.failed);
-  });
-  // stop on tests past their time limit. The line keeps its button until the tests end; a refusal, such as tests that
-  // ended meanwhile, toasts and draws the thread again.
-  B.on(B.root, 'click', async (ev) => {
-    const b = ev.target.closest('[data-thread] button[data-tests-stop]');
-    if (!b || !(await B.confirm('Stop these tests? The merge or hand-back they are for fails, and the builder picks it up.', { ok: 'Stop' }) && B.alive())) return;
-    const key = b.closest('[data-thread]').dataset.thread;
-    waitOn(b, B.send('tests-stop', { key })).catch((e) => { B.failed(e); loadThread(key, { force: true }); });
-  });
-  // stop on a running agent's row. A refusal, such as a run that ended meanwhile, toasts and draws again.
-  B.on(B.root, 'click', async (ev) => {
-    const b = ev.target.closest('[data-thread] button[data-agent-stop]');
-    if (!b) return;
-    const { agentStop: id, what, name } = b.dataset;
-    const key = b.closest('[data-thread]').dataset.thread;
-    if (!(await B.confirm(stopAsk(what, name), { ok: 'Stop', danger: true }) && B.alive())) return;
-    waitOn(b, B.send('agent-stop', { key, id })).catch((e) => { B.failed(e); loadThread(key, { force: true }); });
+    const id = b.getAttribute(on);
+    if (!ASKS[kind] || (await B.confirm(...ASKS[kind](b.dataset)) && B.alive())) soloTap(key, kind, id ? { id } : {});
   });
 
   Object.assign(B, {
-    thread, renderThread, loadThread, takeThreads, threadsFill, resendOutbox, linkChanged, enqueue, flip, sendQueued, tapFromBox, postTap, unsentAsks, heldAsks, deletingIn, startingOf, sendBox, answerChanged,
-    scriptSends: () => scripts,
+    thread, renderThread, loadThread, takeThreads, threadsFill, resendOutbox, linkChanged, enqueue, flip, sendQueued, tapFromBox, soloTap, unsentAsks, heldAsks, deletingIn, startingOf, sendBox, answerChanged,
+    soloSends: () => solo,
     repaintThread: (key) => { if (state.threadCache.has(key)) renderThread(key, state.threadCache.get(key)); },
     syncSends: (key) => { const el = $(`[data-thread="${CSS.escape(key)}"]`); if (el) syncSends(el, key); },
   });

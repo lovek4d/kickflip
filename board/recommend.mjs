@@ -6,6 +6,7 @@
 // source (clearRecommends) or on the owner's skip (dismissRecommend).
 // [The owner's confirmed tap sends a recommended reply](../docs/adr/2026-12-14-1830-the-owners-confirmed-tap-sends-a-recommended-reply.md):
 // the owner's Send posts it, as their own words, where the message was written (sendRecommend).
+import crypto from 'node:crypto';
 import { appendCommand, appendThreadLine, loadToChange, messageText, readThreadLog, refuseCites, threadFile } from './cards.mjs';
 import { readItem } from './done-archive.mjs';
 import { outsideOf, respondLabel } from './domain.mjs';
@@ -100,8 +101,8 @@ const waiting = async (site, key, id) => (await stored(site, key, id)) || fail(`
 // The owner's skip in the reply's footer: recommendation id needs no answer.
 export async function dismissRecommend(site, key, id, { sendId } = {}) {
   await waiting(site, key, id);
-  const [r] = await takeOff(site, key, (x) => x.id === id && !x.sending);
-  if (!r) fail(`the recommended reply ${id} on ${key} is sending, so it takes no skip`);
+  const [r] = await takeOff(site, key, (x) => x.id === id && !x.sending && !x.posting && !x.sent);
+  if (!r) fail(`the recommended reply ${id} on ${key} is sending or sent, so it takes no skip`);
   await appendCommand(site, key, { who: 'love', command: 'recommend-dismissed', text: `Dismissed ${respondLabel(r)}`, sendId });
 }
 
@@ -126,43 +127,65 @@ const WRITERS = { post: postToPR, linear: savedClient, queue: queueSlack };
 // the PR comment API, in its inline thread or on the PR's conversation, carrying only the marker; on Linear through
 // the client's postComment, which notes it; to Slack through the hub's send queue, whose poll notes it once posted
 // (recommendPosted). The post goes through the one seam for a task's posts. Sent stores the post's link, which takes
-// it off the card's Action needed; a failure reads failed, and a Send again retries. Only a Slack send stores sending,
-// since the queue's record or drop always settles it; a GitHub or Linear post is in flight only in this process
-// (inFlight), so a server that dies mid-post leaves the reply open to Send again.
-/** @param {string} site @param {string} key @param {string} id @param {{writers?: {post: Function, linear: () => any, queue: Function}}} [options] */
-export async function sendRecommend(site, key, id, { writers = WRITERS } = {}) {
+// it off the card's Action needed. Only a Slack send stores sending, since the queue's record or drop always settles it.
+// [A change sent again runs once and never undoes a newer one](../docs/adr/2026-12-26-1400-a-change-sent-again-runs-once-and-never-undoes-a-newer-one.md)
+// A post the board knows didn't arrive fails with a 503 and records nothing, so the page sends it again: GitHub's limit
+// turned it away, or Linear didn't take it, whose comment has an id made from the reply, so the same one twice is one
+// comment. A refusal reads failed. One GitHub never answered, or that a server died in the middle of, may have arrived:
+// it reads unsure, and only a new confirmed Send posts it again. sendId is the page's send, which gets the answer it got
+// the first time when it comes again.
+/** @param {string} site @param {string} key @param {string} id @param {{sendId?: string | null, writers?: {post: Function, linear: () => any, queue: Function}}} [options] */
+export async function sendRecommend(site, key, id, { sendId = null, writers = WRITERS } = {}) {
   const flight = `${site}\n${key}\n${id}`;
   if (inFlight.has(flight)) fail(`the recommended reply ${id} on ${key} is already sending`);
   inFlight.add(flight);
-  try { await sendOnce(site, key, id, writers); } finally { inFlight.delete(flight); }
+  try { await sendOnce(site, key, id, sendId ?? undefined, writers); } finally { inFlight.delete(flight); }
 }
 // The Sends this process has started and not yet settled, by site, card and recommendation, each refusing another.
 const inFlight = new Set();
+const UNSURE = 'GitHub didn’t say whether it took this reply. Look there before you send it again';
+// The id of recommendation r's comment on Linear, a UUID.
+const commentId = (site, r) => crypto.createHash('sha256').update(`${site}\n${r.id}`).digest('hex')
+  .replace(/^(.{8})(.{4}).(.{3}).(.{3})(.{12}).*$/, '$1-$2-4$3-8$4-$5');
 
-async function sendOnce(site, key, id, writers) {
+async function sendOnce(site, key, id, sendId, writers) {
   const r = await waiting(site, key, id);
+  if (sendId && r.send === sendId) {
+    if (r.sent || r.sending) return;
+    if (r.failed) fail(r.failed);
+  }
   refuseSent(key, r);
   const line = (await readThreadLog(threadFile(site, key))).find((m) => m.recommend?.id === id) || fail(`no line on ${key} holds the recommended reply ${id}`);
+  const start = { send: sendId, failed: undefined, unsure: undefined };
   if (r.source === 'slack') {
     if (!slackOn()) fail(`${SLACK_OFF}, so this reply can't be sent`);
-    await setRec(site, key, id, { sending: new Date().toISOString(), failed: undefined }, refuseSent);
+    await setRec(site, key, id, { ...start, sending: new Date().toISOString() }, refuseSent);
     await writers.queue({ what: `${key}'s recommended reply`, channel: r.channel, thread_ts: r.thread_ts, text: slackMarkdown(line.text), signed: false, recommend: { site, key, id } });
     return;
   }
+  const drop = async (why, { whole = undefined, unsure = undefined } = {}) => {
+    await setRec(site, key, id, { send: sendId, posting: undefined, unsure });
+    await recommendDropped({ site, key, id }, why, whole);
+    fail(why);
+  };
+  if (r.posting) await drop(UNSURE, { unsure: true });
   let url;
   try {
     if (r.source === 'github') {
       const { github_login: login } = settingsOf(await boardConfig(site));
+      await setRec(site, key, id, { ...start, posting: new Date().toISOString() }, refuseSent);
       url = await writers.post({ repo: r.repo, pr: r.pr, replyTo: r.thread == null ? undefined : String(r.thread), body: marked(line.text), login });
     } else {
       const client = writers.linear() || fail(LINEAR_NEEDS_KEY);
-      url = (await client.postComment(r.issue, line.text)).url;
+      url = (await client.postComment(r.issue, line.text, { id: commentId(site, r) })).url;
     }
   } catch (e) {
-    await recommendDropped({ site, key, id }, e.message, e.whole);
-    fail(e.message);
+    if (e.unsure) await drop(UNSURE, { whole: e.whole ?? e.message, unsure: true });
+    if (!e.limited && !(e.status >= 500 && !e.refused)) await drop(e.message, { whole: e.whole });
+    await setRec(site, key, id, { posting: undefined });
+    throw Object.assign(new Error(e.message), { status: 503 });
   }
-  await setRec(site, key, id, sentNow(url));
+  await setRec(site, key, id, { ...start, posting: undefined, ...sentNow(url) });
   await recordPost(site, postOf(key, r, { link: url }));
 }
 

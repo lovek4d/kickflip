@@ -233,7 +233,8 @@ const PLAIN = {
   'app.js': ["esc(d.title)"],
   'app-pane.js': ["esc(d.title || '')"],
   'app-reader.js': ["esc(answer.error || 'Could not load this log.')", 'esc(answer.text)', "esc(answer.error || 'Could not load this run.')"],
-  'ui.js': ["esc(p.error || 'Upload failed')"],
+  // Why a file didn't upload.
+  'ui.js': ["esc(p.error || 'Upload failed')", "esc(retry ? 'retrying…' : p.error)"],
   // A refused blocker.
   'ui-card-links.js': ['esc(answer.error)'],
   // A pick's chip, the other board's task or session an ask came from, already named, and the hub page's routed asks.

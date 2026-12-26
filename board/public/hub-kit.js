@@ -4,59 +4,47 @@
 (function () {
   const age = (ms) => { const m = Math.round(ms / 60000); return m < 1 ? 'now' : m < 60 ? `${m} min` : `${Math.round(m / 60)} h`; };
 
-  const FAILED = 'Could not save. Is the host awake?';
   // One view's answers from url, each stamped by the hub in the order it read them (hub/views.mjs nextStamp): whichever
   // way one arrives, a load or a save, the page draws it and its copy in BoardUI.pageCopy keeps it only when none newer
   // shows ([The hub page shows the newest answer by the hub's stamp](../../docs/adr/2026-12-18-1810-the-hub-page-shows-the-newest-answer-by-the-hubs-stamp.md)).
-  // shown() → the answer the view holds; paint(data) takes one into it, and draws it unless the view is gone; toast(text)
-  // says why a save failed.
+  // shown() → the answer the view holds; paint(data) takes one into it, and draws it unless the view is gone, with the
+  // changes on their way over it (changes.js draw).
   //   offer(data)   takes a live answer and saves its copy beside it, which nothing waits for, as the browser may never
   //                 answer a write ([A save never waits for its copy's write](../../docs/adr/2026-12-22-1052-a-save-never-waits-for-its-copys-write.md))
   //   keep()        saves the view's answer to the copy, after a save that answered with only part of it
-  //   save(control, action, body, {group, land, answered})   posts the form body for JSON while control waits (ui.js
-  //                 waitOn), group's other buttons disabled; one at a time. land(out) takes the hub's answer, offer by
-  //                 default, then answered(out, action) runs while the view shows. The wait ends on the newest answer drawn, one that landed
-  //                 meanwhile included; a failed save draws the old value back and toasts. → a promise of the end
-  //   saving()      true while a save is out; onRest(fn) calls fn as each ends
-  function answers(B, { url, shown, paint, toast = B.toast }) {
+  //   save(control, action, body, {value, name, land, answered})   sends the form body as a change of the setting name
+  //                 (changes.js send), action by default, control showing value at once and pulsing until the hub has it.
+  //                 land(out) takes the hub's answer, offer by default, then answered(out, action) runs while the view
+  //                 shows. A refused one draws the old value back. → a promise of the end
+  //   load()        loads a live answer (live, below)
+  function answers(B, { url, shown, paint }) {
     const shape = document.documentElement.dataset.shape;
-    let saving = false;
-    // The newest answer that landed during a save, drawn as it ends.
-    let held = null;
-    let rested = () => {};
-    const older = (data, than) => data.stamp < than?.stamp;
+    const { changes } = globalThis.BoardUI;
     const keep = () => BoardUI.pageCopy.saveAnswer(url, shape, shown());
     function offer(data) {
-      if (older(data, held ?? shown())) return;
-      if (saving) held = data; else paint(data);
+      // What shows is drawn again, as a change's control may still hold the value it sent.
+      if (data.stamp < shown()?.stamp) { paint(shown()); return; }
+      paint(data);
       BoardUI.pageCopy.saveAnswer(url, shape, data);
     }
-    function save(control, action, body, { group = [], land = offer, answered = (_out, _action) => {} } = {}) {
-      if (saving) return Promise.resolve();
-      saving = true;
-      const work = async () => {
-        let failed = null;
-        try {
-          const r = await globalThis.BoardUI.hubChange(action, { headers: { accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' }, body });
-          const out = await r.json().catch(() => null);
-          if (r.ok && out) { await land(out); if (B.alive()) answered(out, action); } else failed = out?.error || FAILED;
-        } catch { failed = FAILED; }
-        saving = false;
-        const newest = held ?? shown();
-        held = null;
-        if (newest) paint(newest);
-        if (failed && B.alive()) toast(failed);
-        rested();
-      };
-      return BoardUI.waitOn(control, work(), { group });
+    const kept = { url, shown, paint, offer, keep, save, load: async () => {} };
+    async function save(control, action, body, { value = undefined, name = action, land = offer, answered = (_out, _action) => {} } = {}) {
+      const { ok, out, already, replaced } = await changes.send({ url: action, name, body, at: control, value });
+      if (replaced) return;
+      if (!ok) { if (shown()) paint(shown()); return; }
+      if (already) { await kept.load(); return; }
+      await land(out);
+      if (B.alive()) answered(out, action);
     }
-    return { url, shown, paint, offer, keep, save, saving: () => saving, onRest: (fn) => { rested = fn; } };
+    B.own(changes.onLeft(() => kept.load()));
+    B.atUnmount(changes.forget);
+    return kept;
   }
 
   // Loads answers' url (above) now and on each of the hub's signals, one at once after a save anywhere and one every 15 s
   // (hub/stream.mjs): signal(fn) subscribes, as the shell hands a view, and calls fn too when a dropped stream reopens.
-  // While streaming() is false the page's down-check loads in its place. A signal while the page is hidden, busy(),
-  // saving or loading waits until it is not, the header's time then saying how old the data is. The header's refresh
+  // While streaming() is false the page's down-check loads in its place. A signal while the page is hidden, busy()
+  // or loading waits until it is not, the header's time then saying how old the data is. The header's refresh
   // button loads at once. The last answer, a copy of this shape, paints at once while the first load is out, its time saying
   // how old it is (docs/adr/2026-11-17-1700-the-hub-page-paints-its-last-answer-at-once.md). paint(null) means a load
   // failed with no answer to show. linked(online) hears whether each load reached the host, the first one marking the
@@ -90,6 +78,7 @@
         const r = await fetch(url, { cache: 'no-store', signal: timeout.signal, headers: { accept: 'application/json' } });
         if (!r.ok) throw new Error(String(r.status));
         const data = await r.json();
+        globalThis.BoardUI.changes.reached(r);
         stopTimer();
         if (!B.alive()) return;
         at = Date.now();
@@ -114,7 +103,7 @@
       freed();
     }
     function signalled() {
-      if (document.hidden || loading || answers.saving() || busy()) {
+      if (document.hidden || loading || busy()) {
         missed = true;
         if (at && status) status.textContent = age(Date.now() - at);
         return;
@@ -122,7 +111,7 @@
       load();
     }
     const freed = () => { if (missed) signalled(); };
-    answers.onRest(freed);
+    answers.load = load;
     B.on(refresh, 'click', load);
     // A dialog's close event doesn't bubble.
     B.on(B.root, 'close', freed, true);
@@ -155,8 +144,8 @@
   }
 
   // Every form in the view that posts to /_hub/ saves through answers.save (above) in place of loading a page, which
-  // takes land and answered; the control that waits is the tapped button, or else the form's toggle or field, and the
-  // form's other buttons are the setting's other choices. A checkbox marked data-submit saves on change, and a time input marked
+  // takes land and answered; its control is the tapped button, or else the form's toggle or field. A form's hidden fields
+  // say which setting of its action's it is, such as an overnight job. A checkbox marked data-submit saves on change, and a time input marked
   // data-autosave once its picker closes, so turning an iOS wheel doesn't save each value it passes. accepts(action, form)
   // limits it to some of those forms, since the Hub page and its hub settings each wire their own over one root.
   function forms(B, { answers, land, answered, accepts = () => true }) {
@@ -168,7 +157,10 @@
       e.preventDefault();
       const body = new URLSearchParams(new FormData(form));
       if (e.submitter?.name) body.append(e.submitter.name, e.submitter.value);
-      return answers.save(e.submitter || form.querySelector('input:not([type="hidden"]), select'), action, body, { group: form.querySelectorAll('button'), land: land && ((out) => land(out, action)), answered });
+      const field = form.querySelector('input:not([type="hidden"]), select');
+      const value = e.submitter ? e.submitter.value : field?.getAttribute('type') === 'checkbox' ? field.checked : field?.value;
+      const which = [...form.querySelectorAll('input[type="hidden"][value]')].map((i) => i.value);
+      return answers.save(e.submitter || field, action, body, { name: [action, ...which].join(' '), value, land: land && ((out) => land(out, action)), answered });
     });
     const save = (el) => { if (el.value && el.value !== el.defaultValue && el.checkValidity()) el.form.requestSubmit(); };
     B.on(B.root, 'change', (e) => {

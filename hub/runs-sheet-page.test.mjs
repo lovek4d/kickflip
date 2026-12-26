@@ -96,7 +96,7 @@ async function hubPage(t, { settings = {}, width = 390, height = 844, scheme = '
     level: (model) => run(`(() => {
       const meter = document.querySelector('#level-${model}-0').parentNode, section = meter.closest('section');
       return { word: meter.querySelector('.level-word').textContent, filled: meter.querySelectorAll('button.in').length, pressed: [...meter.querySelectorAll('[aria-pressed="true"]')].map((b) => b.getAttribute('aria-label')),
-        state: section.querySelector('.runs-state')?.textContent ?? null, error: section.querySelector('.runs-error')?.textContent ?? null, unused: section.querySelector('.runs-unused')?.textContent ?? null };
+        state: section.querySelector('.runs-state')?.textContent ?? (meter.classList.contains('changing') ? 'pulsing' : null), error: section.querySelector('.runs-error')?.textContent ?? null, unused: section.querySelector('.runs-unused')?.textContent ?? null };
     })()`),
     said: (model) => when(`document.querySelector('#level-${model}-0').closest('section').querySelector('.runs-state')?.textContent === 'Saved'`),
     shot: async (name) => {
@@ -146,7 +146,7 @@ for (const width of [390, 1280]) {
     assert.equal(await p.run(`document.querySelector('#level-opus-now').textContent`), 'default, Claude Code decides');
 
     await p.tapBar('opus', 'high');
-    assert.deepEqual(await p.level('opus'), { word: 'high', filled: 3, pressed: ['high'], state: 'Saving…', error: null, unused: null });
+    assert.deepEqual(await p.level('opus'), { word: 'high', filled: 3, pressed: ['high'], state: 'pulsing', error: null, unused: null });
     const picked = await p.nextSave();
     assert.equal(picked.said, 'builders-opus-thinking value=high');
     await picked.go();
@@ -185,14 +185,15 @@ test('a finger the phone takes back puts the bar back, saving nothing', { skip: 
   assert.deepEqual([(await p.level('sonnet')).word, p.saves.length], ['low', 0]);
 });
 
-test('each section saves alone, and the last of several quick taps wins', { skip: !chromeInstalled }, async (t) => {
+// [A change sent again runs once and never undoes a newer one](../docs/adr/2026-12-26-1400-a-change-sent-again-runs-once-and-never-undoes-a-newer-one.md)
+test('each section saves alone, and the last of several quick taps wins, though an earlier one reaches the hub after it', { skip: !chromeInstalled }, async (t) => {
   const p = await hubPage(t);
   await p.open('agents');
   await p.tapBar('opus', 'low');
   const first = await p.nextSave();
-  await p.tapBar('opus', 'high');
   await p.tapBar('opus', 'max');
-  assert.equal(p.saves.length, 0, 'one save of a section at a time');
+  const last = await p.nextSave();
+  assert.deepEqual([first.said, last.said], ['agents-opus-thinking value=low', 'agents-opus-thinking value=max']);
   // The model and the other level save while that one is still out.
   await p.tap('#runs-model-opus');
   await p.tapBar('sonnet', 'medium');
@@ -200,15 +201,14 @@ test('each section saves alone, and the last of several quick taps wins', { skip
   assert.deepEqual([model.said, sonnet.said], ['agent-model value=opus', 'agents-sonnet-thinking value=medium']);
   await sonnet.go();
   await p.said('sonnet');
-  assert.deepEqual(await p.level('opus').then((l) => [l.word, l.state]), ['max', 'Saving…'], "another section's answer leaves a pick on its way as it is");
+  assert.deepEqual(await p.level('opus').then((l) => [l.word, l.state]), ['max', 'pulsing'], "another section's answer leaves a pick on its way as it is");
   await model.go();
   assert.equal((await p.level('sonnet')).unused, 'Not in use now');
-  await first.go();
-  const last = await p.nextSave();
-  assert.equal(last.said, 'agents-opus-thinking value=max');
-  assert.equal((await p.level('opus')).word, 'max', 'an older answer never shows its bar');
   await last.go();
   await p.said('opus');
+  await first.go();
+  await p.frames();
+  assert.equal((await p.level('opus')).word, 'max', 'an older answer never shows its bar');
   assert.equal(p.saves.length, 0);
   assert.deepEqual(read(), { agentModel: 'opus', thinking: { 'agents.opus': 'max', 'agents.sonnet': 'medium' } });
   assert.deepEqual((await p.rows())[1], ['Agents', 'Opus · max']);
@@ -227,7 +227,7 @@ test('a save that fails shows what the hub holds and why, in its section, or in 
   const late = await p.nextSave();
   await p.close();
   await late.refuse('The settings file is locked');
-  await p.when(`document.body.textContent.includes('Orchestrators: The settings file is locked')`);
+  await p.when(`[...document.querySelectorAll('.toast')].some((toast) => toast.textContent === 'Not saved: The settings file is locked')`);
   await p.open('orchestrators');
   assert.deepEqual(await p.level('opus').then((l) => [l.word, l.error]), ['low', null]);
 });

@@ -68,7 +68,9 @@ export function linearClient(key, { fetch = globalThis.fetch, checked = () => {}
       // Linear can answer a missing entity without the type, its message alone saying so: an exception to the rule that
       // no logic reads printed text
       // (docs/adr/2026-12-21-0140-a-commands-result-is-read-from-its-exit-code-and-json.md).
-      throw Object.assign(new LinearError(`Linear: ${e.message}`), { notFound: e.extensions?.type === 'not found' || /not found/i.test(e.message) });
+      const notFound = e.extensions?.type === 'not found' || /not found/i.test(e.message);
+      // refused: Linear won't take this one however often it comes.
+      throw Object.assign(new LinearError(`Linear: ${e.message}`), { notFound, refused: notFound || e.extensions?.userError === true });
     }
     if (!r.ok || !out?.data) throw new LinearError(`Linear answered ${r.status}.`);
     checked(true);

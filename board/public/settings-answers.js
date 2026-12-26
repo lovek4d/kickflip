@@ -8,10 +8,10 @@
 // board answers; a part with no copy waits out a restart, then the body shows the landing
 // (docs/adr/2026-11-06-0135-a-board-out-of-reach-keeps-its-copy-or-shows-a-landing.md).
 //
-// Load it after ui-snapshot.js, toasts.js and hub-kit.js. mount(B, {body, reload}) → {load, get, send, keep}.
+// Load it after ui-snapshot.js, changes.js, toasts.js and hub-kit.js. mount(B, {body, reload}) → {load, get, save, keep}.
 (globalThis.BoardAnswers ||= {}).mount = (B, { body, reload }) => {
   const { root, site } = B;
-  const { fetchJSON, pageCopy, copyNote, downLanding, openSheets, throughRestart } = globalThis.BoardUI;
+  const { fetchJSON, pageCopy, copyNote, downLanding, openSheets, changes } = globalThis.BoardUI;
   const shape = document.documentElement.dataset.shape;
 
   let readOnly = false;
@@ -80,15 +80,22 @@
     bodies.set(url, data);
     pageCopy.saveAnswer(url, shape, data);
   }
-  // POSTs body to url and keeps what kept(answer) takes of the answer, all of it by default. → the answer; a refusal
-  // throws its words, none when the host gave none
-  async function send(url, body, kept = (out) => out) {
-    const r = await throughRestart(() => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }));
-    const out = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(out.error);
-    keep(url, kept(out));
-    return out;
+  // Sends body to url as a change (changes.js send, which says name, at, value and quiet), and keeps what kept(out) takes
+  // of the answer, all of it by default, as from's, which is url by default. paint(answer) then draws it while Settings
+  // shows; paint(null), after a refusal, draws what the board held.
+  // → {answer, out, why, replaced}: what paint took, the whole answer, why it was refused, and whether a newer change to
+  // the same setting took its place, which paints nothing
+  async function save(url, body, { name = url, at = undefined, value = undefined, quiet = false, from = url, kept = (out) => out, paint = (_answer) => {} } = {}) {
+    const { ok, out, already, why, replaced } = await changes.send({ url, name, body, at, value, quiet });
+    if (replaced) return { replaced };
+    const answer = !ok ? null : already ? (await get(from)).body : kept(out);
+    if (ok && !already) keep(from, answer);
+    if (B.alive()) { paint(answer); changes.draw(); } else if (quiet && why) changes.refusedToast(why);
+    return { answer, out, why };
   }
+  // A change an earlier page left ends: Settings opens again on what it set, unless something here is unsaved.
+  B.own(changes.onLeft(() => { if (!root.querySelector('[data-dirty]')) reload(); }));
+  B.atUnmount(changes.forget);
   // → {ok, body, saved}, saved true for the copy shown while the board is out of reach
   async function ask(url, onWait) {
     const live = async (opts) => ({ ...await fetchJSON(url, { sleep: B.sleep, ...opts }), saved: false });
@@ -116,7 +123,7 @@
     out.add(mine);
     lock();
     let drawn = null, landed = false;
-    const draw = (data, ok) => { inPlace(() => paint(data, ok)); lock(); };
+    const draw = (data, ok) => { inPlace(() => paint(data, ok)); lock(); changes.draw(); };
     pageCopy.read(url).then((copy) => {
       if (landed || !shape || copy?.body.shape !== shape || !B.alive()) return;
       const data = pick(copy.body.data);
@@ -134,5 +141,5 @@
     if (r.ok && !r.saved) keep(url, r.body);
     return data;
   }
-  return { load, get, send, keep };
+  return { load, get, save, keep };
 };

@@ -149,7 +149,7 @@ test('a refused name stays in its field, marked invalid, with why above the rows
   assert.deepEqual([p.field('merged').value, p.field('merged').getAttribute('aria-invalid'), p.error()], ['', null, null]);
 });
 
-test('saves go out one at a time, and an answer leaves alone what was typed since', async () => {
+test("each row saves on its own, an answer leaves alone what was typed since, and a row's newer name takes its older one's place", async () => {
   const p = page();
   await p.mount();
   const release = p.hold();
@@ -157,7 +157,7 @@ test('saves go out one at a time, and an answer leaves alone what was typed sinc
   await p.leave('approved');
   await p.type('closed', 'fire');
   await p.leave('closed');
-  assert.deepEqual(p.posts(), ['state=approved&emoji=tada']);
+  assert.deepEqual(p.posts(), ['state=approved&emoji=tada', 'state=closed&emoji=fire']);
   await p.type('approved', 'tada_more');
   await release();
   assert.deepEqual(p.posts(), ['state=approved&emoji=tada', 'state=closed&emoji=fire']);
@@ -174,15 +174,11 @@ test('saves go out one at a time, and an answer leaves alone what was typed sinc
   assert.equal(p.field('closed').value, ':fire:');
 });
 
-test('with the host asleep the rows still show, only a save fails, and destroy takes the listeners off', async () => {
+test('with the host asleep the rows still show, and destroy takes the listeners off', async () => {
   const off = page({ offline: true, picks: { approved: 'rocket' } });
   const mounted = off.mount();
   assert.equal(off.field('approved').value, ':rocket:');
   assert.equal(off.error(), null);
-  await off.type('approved', 'tada');
-  await off.leave('approved');
-  assert.equal(off.error(), 'Could not save. Is the host awake?');
-  assert.deepEqual(off.saved, []);
   mounted.destroy();
   assert.equal(off.listeners.length, 0);
 });

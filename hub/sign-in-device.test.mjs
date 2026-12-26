@@ -143,7 +143,7 @@ async function devicesSheet(state) {
           state.devices = state.devices.filter((d) => `/_hub/devices/${d.id}` !== url);
           state.blocked = state.blocked.filter((b) => `/_hub/blocked/${encodeURIComponent(b.key)}` !== url);
         }
-        return { ok: state.status === 200, status: state.status, json: async () => ({}) };
+        return { ok: state.status === 200, status: state.status, json: async () => (state.status === 200 ? {} : { error: 'Not from this device.' }) };
       }
       return { ok: false, json: async () => ({}) };
     },
@@ -184,11 +184,11 @@ test('Hub settings › Devices lists each device with its ages and this device t
   assert.equal(root.querySelector('.device-confirm'), null);
 
   // A refusal says so and keeps the row.
-  state.status = 500;
+  state.status = 403;
   click(root.querySelector('[data-device-remove="d-pixel"]'));
   click(root.querySelector('[data-device-confirm="d-pixel"]'));
   await settle();
-  assert.equal(root.querySelector('.hs-flash').textContent, 'Could not remove pixel-8. Is the host awake?');
+  assert.equal(root.querySelector('.hs-flash').textContent, 'Could not remove pixel-8: Not from this device.');
   assert.equal(rows().length, 2);
 
   state.status = 200;
@@ -220,11 +220,11 @@ test('Devices lists the blocked devices under the signed-in ones with Unblock, t
   assert.equal(pinRow.querySelector('[data-pin-open]').textContent, 'Show PIN', 'view-hub.js opens its PIN dialog from it, over this modal');
 
   // A refusal says so and keeps the row.
-  state.status = 500;
+  state.status = 403;
   click(root.querySelector('[data-device-unblock="node:iphone-guest"]'));
   assert.equal(root.querySelector('[data-device-unblock="node:iphone-guest"]').textContent, 'Unblocking…');
   await settle();
-  assert.equal(root.querySelector('.hs-flash').textContent, 'Could not unblock iphone-guest. Is the host awake?');
+  assert.equal(root.querySelector('.hs-flash').textContent, 'Could not unblock iphone-guest: Not from this device.');
   assert.equal(blockedRows().length, 2);
 
   state.status = 200;

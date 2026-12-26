@@ -78,7 +78,8 @@
 .pfile.uploading img, .pfile.uploading .pname { opacity: .55; }
 .pfile .pbar { position: absolute; left: 4px; right: 4px; bottom: 4px; height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--panel) 70%, transparent); }
 .pfile .pbar span { display: block; height: 100%; border-radius: 2px; background: var(--color-info); transition: width .2s; }
-.pfile.error { border-color: var(--color-danger); }
+.pfile:is(.error, .retry) { border-color: var(--color-danger); }
+.pfile.retry .perr { animation: send-pulse 1.4s ease-in-out infinite; }
 .pfile .perr { position: absolute; left: 0; right: 0; bottom: 0; background: var(--color-danger); color: #fff; font-size: var(--size-small); text-align: center; padding: 1px 2px; }
 .pfile:has(.pname) .perr { position: static; }
 .pfile .unattach { position: absolute; top: 2px; right: 2px; width: 22px; height: 22px; padding: 0; border: 0; border-radius: var(--radius-round);
@@ -261,12 +262,16 @@ button.send-x::after { content: ""; position: absolute; inset: -9px; }
 /* A tap's icon on its way keeps its place and shape and pulses, never under half strength, in its own colour while it
    saves and red once a try failed (tapMark). Still, for reduced motion: at half strength while it saves. */
 @keyframes send-pulse { 50% { opacity: .5; } }
-button.saving.retrying, button.saving.retrying * { color: var(--color-danger); }
+button.saving.retrying, button.saving.retrying *, button.link-text.trying.retrying { color: var(--color-danger); }
 button.saving.retrying .it { --it: var(--color-danger); }
 .saving > .mark, .not-sent .it-pulse { animation: send-pulse 1.4s ease-in-out infinite; }
+/* A setting's control does the same while its change is on its way (changes.js), and its refusal's reason stands beside it. */
+.changing { animation: send-pulse 1.4s ease-in-out infinite; }
+.changing.retrying { color: var(--color-danger) !important; border-color: var(--color-danger) !important; accent-color: var(--color-danger) !important; }
+.change-refused { margin: 4px 0; color: var(--color-danger); font-size: var(--size-control); overflow-wrap: anywhere; }
 @media (prefers-reduced-motion: reduce) {
-  .saving > .mark, .not-sent .it-pulse { animation: none; }
-  .saving:not(.retrying) > .mark { opacity: .5; }
+  .saving > .mark, .not-sent .it-pulse, .changing, .pfile.retry .perr { animation: none; }
+  .saving:not(.retrying) > .mark, .changing:not(.retrying) { opacity: .5; }
 }
 /* A pressed attach toggle reads as chosen. */
 button.attach[aria-pressed="true"] { color: var(--accent); background: var(--chip); }

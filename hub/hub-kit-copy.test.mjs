@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
+import { pageContext } from '../board/mini-dom.mjs';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const tick = () => new Promise((r) => setImmediate(r));
@@ -14,12 +15,11 @@ const LOAD_LIMIT = Symbol('load limit');
 // HubKit.live in a bare context: pages maps a url to its saved {savedAt, body}; answer() is the hub's reply.
 function setup({ shape = '1', pages = new Map(), answer }) {
   const status = { textContent: '' };
-  const B = { $: (s) => (s === '#status' ? status : null), alive: () => true, on(..._args) {}, whileDown() {}, later: (..._args) => () => {}, loadTimeout: LOAD_LIMIT };
+  const B = { $: (s) => (s === '#status' ? status : null), alive: () => true, own() {}, atUnmount() {}, on(..._args) {}, whileDown() {}, later: (..._args) => () => {}, loadTimeout: LOAD_LIMIT };
   const context = {
     document: { hidden: false, documentElement: { dataset: { shape } } },
     BoardUI: {
       statusLine: () => 'offline',
-      hubChange: (url, init) => context.fetch(url, { method: 'POST', ...init }),
       pageCopy: {
         read: async (url) => pages.get(url) || null,
         saveAnswer: async (url, shape, data) => { pages.set(url, { savedAt: new Date().toISOString(), body: { shape, data } }); },
@@ -30,12 +30,12 @@ function setup({ shape = '1', pages = new Map(), answer }) {
     AbortController,
   };
   context.globalThis = context;
-  vm.createContext(context);
+  pageContext(context);
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'board/public/hub-kit.js'), 'utf8'), context);
   // HubKit.live over a view that holds what it last painted.
   const live = ({ url, paint, ...opts }) => {
     let last = null;
-    return context.HubKit.live(B, { ...opts, answers: context.HubKit.answers(B, { url, shown: () => last, paint: (d) => { last = d; paint(d); }, toast() {} }) });
+    return context.HubKit.live(B, { ...opts, answers: context.HubKit.answers(B, { url, shown: () => last, paint: (d) => { last = d; paint(d); } }) });
   };
   return { B, status, pages, live, context, HubKit: context.HubKit };
 }
@@ -74,22 +74,21 @@ test('the live answer paints while its copy never answers, and a copy that comes
 });
 
 // docs/adr/2026-12-22-1052-a-save-never-waits-for-its-copys-write.md
-test("a save's button rests while its copy's write never answers, and a later change signal still draws", async () => {
+test("a save ends while its copy's write never answers, and a later change signal still draws", async () => {
   let stamp = 0;
   const { B, context, HubKit } = setup({ answer: async () => ok({ stamp: ++stamp }) });
   context.BoardUI.pageCopy.saveAnswer = () => new Promise(() => {});
-  let resting = false;
-  context.BoardUI.waitOn = (_control, work) => work.finally(() => { resting = true; });
+  let ended = false;
   const painted = [];
   let last = null;
-  const answers = HubKit.answers(B, { url: '/u', shown: () => last, paint: (d) => { last = d; painted.push(d.stamp); }, toast() {} });
+  const answers = HubKit.answers(B, { url: '/u', shown: () => last, paint: (d) => { last = d; painted.push(d.stamp); } });
   let changed = () => {};
   B.own = () => {};
   HubKit.live(B, { answers, signal: (fn) => { changed = fn; } });
   await tick();
-  answers.save({}, '/_hub/settings/x', new URLSearchParams());
+  answers.save({}, '/_hub/settings/x', new URLSearchParams()).then(() => { ended = true; });
   await tick();
-  assert.deepEqual([resting, answers.saving(), painted], [true, false, [1, 2]]);
+  assert.deepEqual([ended, painted], [true, [1, 2]]);
   changed();
   await tick();
   assert.deepEqual(painted, [1, 2, 3]);

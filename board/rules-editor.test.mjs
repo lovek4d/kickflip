@@ -77,7 +77,8 @@ test('a rule saves when focus leaves its box, an added rule when focus leaves th
   const add = p.$('.rule-add textarea');
   add.value = 'Run the tests';
   await p.fire(add, 'focusout');
-  assert.deepEqual(saved.at(-1).rules.at(-1), { text: 'Run the tests' });
+  assert.equal(saved.at(-1).rules.at(-1).text, 'Run the tests');
+  assert.equal(rules.at(-1).id, saved.at(-1).rules.at(-1).id, 'a new rule keeps the id the page gave it');
   assert.equal(add.value, '');
   const before = saved.length;
   await p.fire(add, 'focusout');
@@ -88,4 +89,35 @@ test('a rule saves when focus leaves its box, an added rule when focus leaves th
   assert.deepEqual(changes.removed, ['Screenshots']);
   assert.deepEqual(Array.from(rules, (r) => r.text), ['Ask twice', 'Run the tests']);
   assert.equal(rule('r2'), null);
+});
+
+// docs/adr/2026-12-26-1400-a-change-sent-again-runs-once-and-never-undoes-a-newer-one.md
+test('a rule shows as it is added, and a second change before the first is answered keeps both, each once, whichever the server heard', async () => {
+  for (const heard of [true, false]) {
+    let rules = [{ id: 'r1', text: 'Ask first', by: 'owner', at: '2026-10-20T00:00:00Z' }];
+    const waiting = [];
+    const p = mounted(rules, (body) => new Promise((resolve, reject) => waiting.push({ body: JSON.parse(JSON.stringify(body)), resolve, reject })));
+    const take = ({ body }) => { ({ rules } = applyRules(rules, body.rules, body.base)); };
+    const add = p.$('.rule-add textarea');
+    const type = (text) => { add.value = text; p.fire(add, 'focusout'); };
+    type('One');
+    assert.match(p.root.textContent, /One/, 'it shows before any answer');
+    type('Two');
+    if (heard) take(waiting[0]);
+    waiting[0].resolve(null);
+    take(waiting[1]);
+    waiting[1].resolve({ rules, message: 'Saved.' });
+    await new Promise((resolve) => { setImmediate(resolve); });
+    assert.deepEqual(Array.from(rules, (r) => r.text), ['Ask first', 'One', 'Two']);
+
+    // One taken out again before its add is answered goes, whether or not the add arrived.
+    type('Three');
+    const three = waiting.at(-1);
+    const key = three.body.rules.at(-1).id;
+    p.fire(p.$(`.rule[data-key="${key}"] [data-act="remove"]`), 'click');
+    if (heard) take(three);
+    three.resolve(null);
+    take(waiting.at(-1));
+    assert.deepEqual(Array.from(rules, (r) => r.text), ['Ask first', 'One', 'Two']);
+  }
 });

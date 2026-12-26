@@ -8,15 +8,15 @@
 // placeholder. A field saves when it is left or on Enter, through POST /_hub/settings/slack-emoji; Escape puts the saved
 // name back.
 (function () {
-  const FAILED = 'Could not save. Is the host awake?';
   const shown = (name) => (name ? `:${name}:` : '');
   const typed = (text) => text.replace(/:/g, '').trim();
 
-  // Draws view's rows into root and saves from them; saved(view) gets the rows each save answers with.
+  // Draws view's rows into root and saves from them (changes.js); saved(view) gets the rows as each save leaves them, and
+  // reload() asks for the hub's own, for set.
   // → {set(view): newer rows, ignored while a save is out; destroy()}
-  function mount(root, { view, saved = (_view) => {} }) {
+  function mount(root, { view, saved = (_view) => {}, reload = () => {} }) {
     const { esc } = HubUI;
-    let queue = Promise.resolve(), destroyed = false;
+    let destroyed = false;
     const sending = new Map(); // kind → {name}, its last save while that is out
     const refused = new Map(); // kind → why its last save failed
 
@@ -59,16 +59,16 @@
       for (const kind of untouched) { field(kind).value = shown(rowOf(kind).name); draw(kind); }
       root.querySelector('.note').textContent = view.note;
     }
-    // A refused or unsent name stays in its field, to be put right or sent again.
+    // A refused name stays in its field, to be put right.
     async function save(kind, sent) {
-      let why = null;
-      try {
-        const r = await globalThis.BoardUI.hubChange('/_hub/settings/slack-emoji', { headers: { accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ state: kind, emoji: sent.name }) });
-        const out = await r.json().catch(() => null);
-        if (r.ok && out) { view = out; saved(out); } else why = out?.error || FAILED;
-      } catch { why = FAILED; }
-      if (sending.get(kind) !== sent) return;
+      const { ok, out, already, why, replaced } = await globalThis.BoardUI.changes.send({ url: '/_hub/settings/slack-emoji', name: `slack emoji ${kind}`, at: field(kind), value: shown(sent.name), quiet: true,
+        body: new URLSearchParams({ state: kind, emoji: sent.name }) });
+      if (replaced) return;
       sending.delete(kind);
+      if (already) { reload(); return; }
+      // Another row's save may have been answered since this one was taken, so an answer changes its own row alone.
+      if (ok) { view = { ...out, rows: view.rows.map((r) => (r.kind === kind ? out.rows.find((o) => o.kind === kind) : r)) }; saved(view); }
+      if (destroyed && why) globalThis.BoardUI.changes.refusedToast(why);
       if (destroyed || nameIn(kind, field(kind).value) !== sent.name) return;
       if (why) { refused.set(kind, why); mark(kind); } else show(kind, rowOf(kind).name);
     }
@@ -81,8 +81,7 @@
       if (!name) field(kind).value = '';
       draw(kind);
       mark(kind);
-      // One save at a time, so each answer holds the ones before it.
-      queue = queue.then(() => save(kind, sent));
+      save(kind, sent);
     }
 
     const kindOf = (e) => e.target.dataset?.se;

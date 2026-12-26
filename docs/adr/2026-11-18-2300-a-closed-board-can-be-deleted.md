@@ -1,5 +1,7 @@
 # A closed board can be deleted
 
+Superseded in its Retry by [A change sent again runs once and never undoes a newer one](2026-12-26-1400-a-change-sent-again-runs-once-and-never-undoes-a-newer-one.md): one that failed goes again by itself, and a refusal shows its reason alone.
+
 Superseded in its plain confirm on Delete by [closing a board is a press and hold, and deleting one asks its name](2026-12-02-1400-closing-a-board-is-a-press-and-hold-and-deleting-one-asks-its-name.md), and in the prototype base worktree, which a board no longer has, by [a prototype is a static page that acts out its logic](2026-12-22-1133-a-prototype-is-a-static-page-that-acts-out-its-logic.md).
 
 Amended by [a delete waits for the board's server to end](2026-12-26-1340-a-delete-waits-for-the-boards-server-to-end.md).

@@ -22,9 +22,8 @@ spinner is now the only one, since the button no longer spins.
 - **Every card tap's sending… is its thread line.** An outbox tap already draws its line at the thread's foot, reading
   "sending…" with the spinner in its mark's place. The Bump now goes through its card's outbox, so its line shows in
   the card's thread rather than as a New strip row. A script's Run or Decline and a Serve or Kill stay out of the
-  outbox, so a reload never sends them again: `app-threads.js` `postTap` draws their line, sending…, while the request
-  is out, and drops it when the request is refused (or a Serve's busy-host question is declined, or the serve cap
-  refuses it).
+  outbox, so a reload never sends them again: `app-threads.js` `soloTap` holds and retries them
+  ([A change sent again runs once and never undoes a newer one](2026-12-26-1400-a-change-sent-again-runs-once-and-never-undoes-a-newer-one.md)).
 - **The button just disables.** A sending card button draws `ui.js` `SENDING`: disabled and dimmed as any disabled
   button, with no spinner and no `aria-busy`. That covers every button `BUSY` covered here, Merge while the board says it
   is merging, and a Serve, Kill, Run or Decline (`waitOn` and `spinUntil` take `quiet`). The bump's orange pulse is gone.

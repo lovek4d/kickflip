@@ -63,7 +63,7 @@ BoardView.part((B) => {
 
 // [A send still trying after 15 seconds is named in a banner over the board](../../docs/adr/2026-12-26-1300-a-send-still-trying-after-15-seconds-is-named-in-a-banner.md)
 // A red banner lies over the top of the board while a send of the owner's has failed a try and is 15 s past the owner's
-// tap, from any of the board's outboxes (taps and messages, answers, scripts): a row for each, oldest first, or one line
+// tap, from any of the board's outboxes (taps and messages, answers, and the taps the page alone holds, such as a script's Run or a Build): a row for each, oldest first, or one line
 // while the board is out of reach. A tap anywhere on it opens the oldest, and it goes by itself. The board's down landing
 // speaks alone. The room above the board is as tall as it (app-core.js roomAbove). Needs app-threads.js and
 // app-questions-sheet.js.
@@ -77,7 +77,7 @@ globalThis.BoardView.part((B) => {
   const banner = () => $('#lateBanner');
   const box = () => $('#lateBanner .late-card');
   // Each send with a failed try, and when the owner tapped for it: its X, for one being taken back.
-  const trying = () => [...B.outbox.outbox(), ...store.get(BoardUI.ANSWER_OUTBOX, []), ...B.scriptSends()]
+  const trying = () => [...B.outbox.outbox(), ...store.get(BoardUI.ANSWER_OUTBOX, []), ...B.soloSends()]
     .filter((m) => m.tries && !m.refused).map((m) => ({ m, since: m.backAt ?? m.ts }));
 
   // The New task a keyless send is about, by the id its row has, else null.

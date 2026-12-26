@@ -70,14 +70,34 @@
       sub: busy ? `<span class="st wait">busy</span> · ${globalThis.BoardUI.counted('', machine.reason, machine.since, '')}` : '<span class="st ok">normal</span>' });
   };
 
+  // A stepper: a form whose − and + each post the number a step away. unit '%' reads Off at its highest.
+  /** @param {string} title @param {string} action @param {number} at @param {{step?: number, least: number, most: number, unit?: string, fewer: string, more: string}} words */
+  function stepper(title, action, at, { step = 1, least, most, unit = '', fewer, more }) {
+    const off = unit === '%' && at === most;
+    return `<form class="segments ub-step" method="post" action="${action}" role="group" aria-label="${title}" data-step="${step}" data-least="${least}" data-most="${most}" data-unit="${unit}"><button name="value" value="${at - step}" aria-label="${fewer}"${at <= least ? ' disabled' : ''}>−</button>`
+      + `<output class="${off ? 'off' : ''}" aria-live="polite">${stepWords(at, most, unit)}</output>`
+      + `<button name="value" value="${at + step}" aria-label="${more}"${at >= most ? ' disabled' : ''}>+</button></form>`;
+  }
+  const stepWords = (at, most, unit) => (unit === '%' && at === most ? 'Off' : `${at}${unit}`);
+  // Draws at on a stepper on the page, which steps on from it.
+  function stepTo(form, at) {
+    const { step, least, most, unit } = form.dataset;
+    const [fewer, more] = form.querySelectorAll('button');
+    const number = form.querySelector('output');
+    fewer.setAttribute('value', String(at - Number(step)));
+    more.setAttribute('value', String(at + Number(step)));
+    fewer.disabled = at <= Number(least);
+    more.disabled = at >= Number(most);
+    number.textContent = stepWords(at, Number(most), unit);
+    number.classList.toggle('off', number.textContent === 'Off');
+  }
+
   // builder: the word for who builds Codex's work, hub/views.mjs hubView's claude.builder.
   function bufferControl(pause, builder) {
     const at = pause.pause_at;
     const off = at === 100;
     return `<div class="block"><div class="ub-row"><span class="ub-label"><span class="title">Pause work at</span><span class="ub-sub">${off ? 'No buffer' : `${100 - at}% buffer`}</span></span>`
-      + `<form class="segments ub-step" method="post" action="/_hub/settings/pause-at" role="group" aria-label="Pause work at"><button name="value" value="${at - 5}" aria-label="Pause 5% sooner"${at <= 50 ? ' disabled' : ''}>−</button>`
-      + `<output class="${off ? 'off' : ''}" aria-live="polite">${off ? 'Off' : `${at}%`}</output>`
-      + `<button name="value" value="${at + 5}" aria-label="Pause 5% later"${off ? ' disabled' : ''}>+</button></form></div>`
+      + `${stepper('Pause work at', '/_hub/settings/pause-at', at, { step: 5, least: 50, most: 100, unit: '%', fewer: 'Pause 5% sooner', more: 'Pause 5% later' })}</div>`
       + `<p class="u-share-desc">${off ? 'Off: work keeps going until usage runs out.' : `Claude’s new work waits when either window passes this, and resumes at that window’s reset; Codex hands its work to ${builder} agents.`}</p></div>`;
   }
 
@@ -112,9 +132,7 @@
   // view-hub.js sends.
   function countControl(title, n, action, desc) {
     return `<div class="block"><div class="ub-row"><span class="ub-label"><span class="title">${title}</span></span>`
-      + `<form class="segments ub-step" method="post" action="${action}" role="group" aria-label="${title}"><button name="value" value="${n - 1}" aria-label="One fewer"${n <= 1 ? ' disabled' : ''}>−</button>`
-      + `<output aria-live="polite">${n}</output>`
-      + `<button name="value" value="${n + 1}" aria-label="One more"${n >= 99 ? ' disabled' : ''}>+</button></form></div>`
+      + `${stepper(title, action, n, { least: 1, most: 99, fewer: 'One fewer', more: 'One more' })}</div>`
       + `<p class="u-share-desc">${desc}</p></div>`;
   }
 
@@ -194,5 +212,5 @@
     })}${s.step ? steps[s.step]() : ''}</div>`;
   }
 
-  globalThis.HubUI = { esc, TILE_PATHS, tile, CHEVRON, row, flash, pauseBanner, faultLines, machineRow, deviceRow, usageCard, boardDefaultsCard, capacityCard, priorityCard, countControl, loginRow };
+  globalThis.HubUI = { esc, TILE_PATHS, tile, CHEVRON, row, flash, pauseBanner, faultLines, machineRow, deviceRow, usageCard, boardDefaultsCard, capacityCard, priorityCard, countControl, stepTo, loginRow };
 })();

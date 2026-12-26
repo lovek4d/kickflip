@@ -6,12 +6,12 @@
 // Slack is on, holds its PR state reactions and signature (slack-emoji.js). Pause hub, first, posts to /_hub/settings/hub-pause. Push notifications posts to
 // /_hub/settings/notifications. The Reminders row
 // opens a sheet stacked on the modal, each reminder's Cancel posting to /_hub/settings/reminders. Overnight work's
-// nightly time posts to /_hub/settings/nightly, its review digest time to /_hub/settings/digest, its job toggles to /_hub/settings/overnight, and saves at once, as Linear's key does through linear-key.js; Done waits for
-// a key's save to land. The rules editor saves through POST /_hub/settings/rules
+// nightly time posts to /_hub/settings/nightly, its review digest time to /_hub/settings/digest, its job toggles to /_hub/settings/overnight, and saves at once, as Linear's key does through linear-key.js, which Done
+// never waits for. The rules editor saves through POST /_hub/settings/rules
 // and marks [data-dirty] while an edit is unsaved, so the shell asks before leaving then. The data refreshes on the hub's signal while nothing is being edited (hub-kit.js live).
 // A Closed boards row opens that board's detail sheet, stacked on the modal. Its Reopen confirms; its Delete opens a
 // sheet over it asking for the board's title typed exactly. Each then posts to /_hub/reopen-board or /_hub/delete-board
-// while the row reads reopening… or deleting…; a refusal shows under the row with Retry
+// (changes.js) while the row reads reopening… or deleting…; a refusal shows under the row
 // (docs/adr/2026-11-18-2300-a-closed-board-can-be-deleted.md,
 // docs/adr/2026-12-02-1400-closing-a-board-is-a-press-and-hold-and-deleting-one-asks-its-name.md).
 // Devices lists the devices signed in with a PIN and the blocked ones from GET /_hub/devices, read again with each
@@ -60,14 +60,13 @@
     return `<div class="group">${time}</div><p class="quiet-hint">${esc(n.hint)}</p><h2 class="label">Jobs</h2><div class="group">${n.jobs.map(job).join('')}</div>`;
   }
 
-  // A closed board's row: a button opening its detail sheet, reading reopening… or deleting… while that runs, and under it
-  // a refused act's reason with Retry.
-  function closedRow(b, { pending, failed }) {
-    const busy = pending?.route === b.route ? `${pending.act === 'delete' ? 'deleting' : 'reopening'}…` : '';
-    const fault = !busy && failed[b.route];
-    const open = `<button type="button" class="row" data-closed-open="${esc(b.route)}" aria-haspopup="dialog"${pending ? ' disabled' : ''}><span class="body"><span class="text"><span class="title">${esc(b.title)}</span><span class="sub">${busy || `/${esc(b.route)}`}</span></span><span class="chev" aria-hidden="true">›</span></span></button>`;
-    return open + (fault ? HubUI.row({ title: '', sub: `<span class="danger">${esc(fault.error)}</span>`,
-      trail: `<button class="btn" type="button" data-closed-retry="${esc(b.route)}"${pending ? ' disabled' : ''}>Retry</button>` }) : '');
+  // A closed board's row: a button opening its detail sheet, reading reopening… or deleting… while that is on its way
+  // (changes.js), and disabled meanwhile.
+  const closing = (route) => `closed ${route}`;
+  function closedRow(b) {
+    const act = globalThis.BoardUI.changes.of(closing(b.route))?.value;
+    const sub = act ? `${act === 'delete' ? 'deleting' : 'reopening'}…` : `/${esc(b.route)}`;
+    return `<button type="button" class="row" data-closed-open="${esc(b.route)}" aria-haspopup="dialog"${act ? ' disabled' : ''}><span class="body"><span class="text"><span class="title">${esc(b.title)}</span><span class="sub">${sub}</span></span><span class="chev" aria-hidden="true">›</span></span></button>`;
   }
   // A closed board's detail sheet: where it lived and when it closed, then Reopen and a red Delete.
   const closedDetail = (b) => `<div class="group">${HubUI.row({ title: 'Route', trail: `<span class="muted">/${esc(b.route)}</span>` })}${b.closedAt ? HubUI.row({ title: 'Closed', trail: `<span class="muted">${esc(BoardUI.cardTime(b.closedAt))}</span>` }) : ''}${b.repo ? HubUI.row({ title: 'Repo', sub: esc(b.repo) }) : ''}</div>`
@@ -83,17 +82,20 @@
   // Then Blocked devices, a row per client its third wrong PIN blocked, at its last try, whose Unblock reads
   // Unblocking… until the hub answers; then the Sign in a device row, whose Show PIN opens view-hub.js's PIN dialog
   // over this modal.
-  function deviceRows({ devices, blocked }, { confirming, removing, unblocking }) {
-    const { ago } = BoardUI;
+  const removal = (id) => `device ${id}`;
+  const unblocking = (key) => `blocked ${key}`;
+  function deviceRows({ devices, blocked }, confirming) {
+    const { ago, changes } = globalThis.BoardUI;
     const row = (d) => {
-      const busy = removing === d.id;
-      const remove = `<button type="button" class="btn quiet${d.me ? '' : ' danger'}" data-device-remove="${esc(d.id)}"${d.me || removing ? ' disabled' : ''}>${busy ? 'Removing…' : 'Remove'}</button>`;
+      const busy = changes.of(removal(d.id));
+      const remove = `<button type="button" class="btn quiet${d.me ? '' : ' danger'}" data-device-remove="${esc(d.id)}"${d.me || busy ? ' disabled' : ''}>${busy ? 'Removing…' : 'Remove'}</button>`;
       const ask = confirming === d.id && !busy ? `<div class="row device-confirm"><span>Remove <b>${esc(d.name)}</b>? It signs out on its next request.</span><button type="button" class="btn quiet" data-device-cancel>Cancel</button><button type="button" class="btn danger" data-device-confirm="${esc(d.id)}">Remove</button></div>` : '';
       return `<div class="row"><span class="body"><span class="text"><span class="title">${esc(d.name)}${d.me ? '<span class="device-tag">This device</span>' : ''}</span><span class="sub">signed in ${esc(ago(d.at))} · seen ${esc(ago(d.seen))}</span></span></span>${remove}</div>${ask}`;
     };
     const blockedRow = (b) => {
       const sub = [b.name && b.ip, `last tried ${ago(b.at)}`].filter(Boolean).join(' · ');
-      const unblock = `<button type="button" class="btn quiet" data-device-unblock="${esc(b.key)}"${unblocking ? ' disabled' : ''}>${unblocking === b.key ? 'Unblocking…' : 'Unblock'}</button>`;
+      const busy = changes.of(unblocking(b.key));
+      const unblock = `<button type="button" class="btn quiet" data-device-unblock="${esc(b.key)}"${busy ? ' disabled' : ''}>${busy ? 'Unblocking…' : 'Unblock'}</button>`;
       return `<div class="row"><span class="body"><span class="text"><span class="title">${esc(b.name || b.ip)}</span><span class="sub">${esc(sub)}</span></span></span>${unblock}</div>`;
     };
     return `<p class="note">Signed in with a PIN. Removing one signs it out; it needs a new PIN to come back.</p><div class="group device-list">${devices.map(row).join('')}</div>`
@@ -131,18 +133,12 @@
       // The closed board the Delete sheet asks about, and what undoes that sheet's focus.
       let deleting = null;
       let unfocusDelete = null;
-      // The closed board whose detail sheet is open; the act running, {route, act: 'reopen'|'delete'}; and each route's
-      // refused act, {act, error}, shown under its row with Retry.
+      // The closed board whose detail sheet is open.
       let shownClosed = null;
-      let pending = null;
-      const failed = {};
-      // GET /_hub/devices's {devices, blocked}, null until it first answers; the device whose Remove asks to confirm; the
-      // one being removed; the blocked client being unblocked.
+      // GET /_hub/devices's {devices, blocked}, null until it first answers; the device whose Remove asks to confirm.
       let devices = null;
       let devicesOffline = false;
       let confirming = null;
-      let removing = null;
-      let unblocking = null;
       let active = null;
       let settingsURL = '/_hub/';
       let returnFocus = null;
@@ -152,11 +148,9 @@
       let tokenSlot = null;
       let emojiSlot = null;
       let reviewersSlot = null;
-      const { HubReviewers, BoardToasts } = /** @type {any} */ (globalThis);
+      const { HubReviewers } = /** @type {any} */ (globalThis);
+      const { changes } = globalThis.BoardUI;
       const pickers = HubKit.durationPickers(B);
-      // The page's own toast would show under the modal, where every setting here is.
-      let toasts = null;
-      B.atUnmount(() => toasts?.destroy());
       const answers = HubKit.answers(B, {
         url: '/_hub/api/settings',
         shown: () => last,
@@ -166,12 +160,15 @@
           if (!B.alive()) return;
           paint();
         },
-        toast: (text) => (toasts ||= BoardToasts.create(modal)).toast(text),
       });
       B.takeSettings = answers.offer;
 
       function paint() {
         if (!last) return;
+        paintAll();
+        changes.draw();
+      }
+      function paintAll() {
         const { row, tile, deviceRow } = HubUI;
         top.innerHTML = HubUI.flash(flash);
         const scrollTop = B.$('.settings-body').scrollTop;
@@ -185,8 +182,7 @@
           if (tokenSlot) tokenSlot.set(last.linear);
           else {
             tokenSlot = LinearKey.mount(content, { kind: 'linear', state: last.linear,
-              saved(out) { flash = null; answers.offer(out); ctx.sidebarChanged?.(); },
-              busy: (on) => LinearKey.doneBusy(modal.querySelectorAll('[data-settings-dismiss]'), on) });
+              saved(out) { flash = null; answers.offer(out); ctx.sidebarChanged?.(); } });
           }
         } else if (active === 'slack') {
           // docs/adr/2026-12-04-0800-slack-goes-through-claudes-slack-connector-once-a-minute.md: how Claude's Slack
@@ -196,7 +192,7 @@
           if (!B.$('.slack-status')) content.innerHTML = '<div class="slack-status"></div><div class="slack-emoji"></div>';
           if (!s.on) { emojiSlot?.destroy(); emojiSlot = null; B.$('.slack-emoji').innerHTML = ''; }
           else if (emojiSlot) emojiSlot.set(last.slackEmoji);
-          else emojiSlot = SlackEmoji.mount(B.$('.slack-emoji'), { view: last.slackEmoji, saved: (view) => { last.slackEmoji = view; answers.keep(); } });
+          else emojiSlot = SlackEmoji.mount(B.$('.slack-emoji'), { view: last.slackEmoji, saved: (view) => { last.slackEmoji = view; answers.keep(); }, reload: () => answers.load() });
           const failing = s.state === 'not ready';
           const retry = s.retry ? '<form method="post" action="/_hub/settings/slack-retry"><button class="btn quiet">Retry</button></form>' : '';
           const toggle = `<form method="post" action="/_hub/settings/slack"><button class="btn${s.on ? ' quiet danger' : ''}" name="value" value="${s.on ? 'off' : 'on'}">${s.on ? 'Turn off' : 'Turn on Slack'}</button></form>`;
@@ -211,9 +207,9 @@
               saved(list) { last.reviewers = list; answers.keep(); B.$('[data-summary="reviewers"]').textContent = HubReviewers.summary(list); } });
           }
         } else if (active === 'devices') {
-          content.innerHTML = devices ? deviceRows(devices, { confirming, removing, unblocking }) : `<p class="note">${devicesOffline ? 'Offline. Is the host awake?' : 'Loading…'}</p>`;
+          content.innerHTML = devices ? deviceRows(devices, confirming) : `<p class="note">${devicesOffline ? 'Offline. Is the host awake?' : 'Loading…'}</p>`;
         } else if (active === 'closed') {
-          content.innerHTML = `<div class="group">${(last.closed || []).length ? last.closed.map((b) => closedRow(b, { pending, failed })).join('') : '<p class="note">No closed boards.</p>'}</div>`;
+          content.innerHTML = `<div class="group">${(last.closed || []).length ? last.closed.map(closedRow).join('') : '<p class="note">No closed boards.</p>'}</div>`;
         }
         const shown = closedSheet.open && (last.closed || []).find((b) => b.route === shownClosed);
         if (closedSheet.open && !shown) { deleteSheet.close(); closedSheet.close(); }
@@ -241,10 +237,14 @@
           rules = RulesEditor.mount(rulesBox, {
             rules: last.rules, buttons: { primary: 'btn', quiet: 'btn quiet', icon: 'btn quiet' },
             empty: 'No rules for every board yet.', placeholder: 'Add a rule, such as: Screenshots in every PR that changes a page',
-            async save(body) {
-              const r = await globalThis.BoardUI.hubChange('/_hub/settings/rules', { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-              const out = await r.json().catch(() => ({}));
-              if (!r.ok) throw new Error(out.error || 'Could not save. Is the host awake?');
+            async save(body, at) {
+              const { ok, out, already, why, replaced } = await changes.send({ url: '/_hub/settings/rules', at, quiet: true, body });
+              if (replaced) return null;
+              if (!ok) {
+                if (active !== 'rules' || !B.alive()) changes.refusedToast(why);
+                throw new Error(why);
+              }
+              if (already) { await answers.load(); return { rules: last.rules, message: 'Saved.' }; }
               const n = out.events.length;
               last.rules = out.rules;
               answers.keep();
@@ -309,10 +309,7 @@
         history.replaceState(history.state, '', settingsURL);
         return true;
       };
-      const dismiss = () => {
-        if (!tokenSlot?.busy()) { B.openSettings({ kind: 'hub' }); return; }
-        tokenSlot.settled().then(() => { if (B.alive()) B.openSettings({ kind: 'hub' }); });
-      };
+      const dismiss = () => B.openSettings({ kind: 'hub' });
       B.on(modal, 'cancel', (e) => { e.preventDefault(); dismiss(); });
       B.on(root, 'click', (e) => {
         const opener = e.target.closest?.('[data-settings-open]');
@@ -353,7 +350,7 @@
       B.on(deleteTyped, 'input', () => { deleteConfirm.disabled = deleteTyped.value !== deleting.title; });
       B.on(B.$('#deleteForm'), 'submit', (e) => {
         e.preventDefault();
-        if (pending || deleteTyped.value !== deleting?.title) return;
+        if (deleteTyped.value !== deleting?.title) return;
         deleteSheet.close();
         closedSheet.close();
         act(deleting.route, 'delete');
@@ -362,20 +359,16 @@
       device.ready.then(() => { if (B.alive()) paint(); });
       // Reopens or deletes the closed board at route, its row reading reopening… or deleting… until the hub answers.
       async function act(route, kind) {
-        pending = { route, act: kind };
-        delete failed[route];
         flash = null;
+        const sent = changes.send({ url: `/_hub/${kind}-board`, name: closing(route), at: `[data-closed-open="${route}"]`, value: kind, body: { route } });
         paint();
-        try {
-          const r = await globalThis.BoardUI.hubChange(`/_hub/${kind}-board`, { headers: { 'content-type': 'application/json' }, body: JSON.stringify({ route }) });
-          const out = await r.json();
-          if (!r.ok) throw new Error(out.error || `Could not ${kind} the board.`);
+        const { ok } = await sent;
+        if (ok) {
           last.closed = (last.closed || []).filter((b) => b.route !== route);
           answers.keep();
           ctx.sidebarChanged?.();
           if (kind === 'reopen') flash = { text: 'Board reopened. The hub starts its orchestrator when something waits on it.' };
-        } catch (error) { failed[route] = { act: kind, error: error.message || `Could not ${kind} the board. Is the host awake?` }; }
-        pending = null;
+        }
         if (B.alive()) paint();
       }
       // The signed-in and blocked devices, read with each settings refresh and after a Remove or Unblock.
@@ -387,63 +380,56 @@
           devices = { devices: out.devices, blocked: out.blocked };
           devicesOffline = false;
         } catch { devicesOffline = true; }
-        // A save draws the page as it ends, its control's spinner left until then.
-        if (B.alive() && !answers.saving()) paint();
+        if (B.alive()) paint();
       }
-      // Lets the blocked client try a PIN again (DELETE /_hub/blocked/<key>); one already unblocked (404) drops off as
-      // the list reloads.
-      async function unblockDevice(key) {
-        const b = devices.blocked.find((x) => x.key === key);
-        const name = b?.name || b?.ip || 'that device';
-        unblocking = key;
-        flash = null;
-        paint();
-        const r = await globalThis.BoardUI.hubChange(`/_hub/blocked/${encodeURIComponent(key)}`, { method: 'DELETE', headers: { accept: 'application/json' } }).catch(() => null);
-        if (!r?.ok && r?.status !== 404) flash = { text: `Could not unblock ${name}. Is the host awake?`, error: true };
-        unblocking = null;
-        await loadDevices();
-      }
-      // Signs the device out (DELETE /_hub/devices/<id>); one already gone (404) drops off as the list reloads.
-      async function removeDevice(id) {
-        const name = devices.devices.find((d) => d.id === id)?.name || 'that device';
-        removing = id;
+      // Signs a device out (DELETE /_hub/devices/<id>) or lets a blocked one try a PIN again (DELETE /_hub/blocked/<key>).
+      // One already gone is refused and drops off as the list reloads; one still listed says why it was.
+      async function dropDevice(change, listed, words) {
         confirming = null;
         flash = null;
+        const sent = changes.send({ ...change, method: 'DELETE', quiet: true });
         paint();
-        const r = await globalThis.BoardUI.hubChange(`/_hub/devices/${encodeURIComponent(id)}`, { method: 'DELETE', headers: { accept: 'application/json' } }).catch(() => null);
-        if (!r?.ok && r?.status !== 404) flash = { text: `Could not remove ${name}. Is the host awake?`, error: true };
-        removing = null;
+        const { ok, why } = await sent;
         await loadDevices();
+        if (ok || !listed() || !B.alive()) return;
+        flash = { text: `${words}: ${why}`, error: true };
+        paint();
+      }
+      function unblockDevice(key) {
+        const blocked = () => devices?.blocked.find((x) => x.key === key);
+        const b = blocked();
+        dropDevice({ url: `/_hub/blocked/${encodeURIComponent(key)}`, name: unblocking(key), at: `[data-device-unblock="${CSS.escape(key)}"]` }, blocked, `Could not unblock ${b.name || b.ip}`);
+      }
+      function removeDevice(id) {
+        const signedIn = () => devices?.devices.find((d) => d.id === id);
+        dropDevice({ url: `/_hub/devices/${encodeURIComponent(id)}`, name: removal(id), at: `[data-device-remove="${CSS.escape(id)}"]` }, signedIn, `Could not remove ${signedIn().name}`);
       }
       B.on(root, 'click', (e) => {
         const remove = e.target.closest?.('[data-device-remove]');
         if (remove) { confirming = remove.dataset.deviceRemove; paint(); return; }
         if (e.target.closest?.('[data-device-cancel]')) { confirming = null; paint(); return; }
         const confirm = e.target.closest?.('[data-device-confirm]');
-        if (confirm && !removing) removeDevice(confirm.dataset.deviceConfirm);
+        if (confirm) removeDevice(confirm.dataset.deviceConfirm);
         const unblock = e.target.closest?.('[data-device-unblock]');
-        if (unblock && !unblocking) unblockDevice(unblock.dataset.deviceUnblock);
+        if (unblock) unblockDevice(unblock.dataset.deviceUnblock);
       });
       B.on(root, 'click', async (e) => {
         if (e.target.closest?.('[data-closed-dismiss]')) { closedSheet.close(); return; }
         if (e.target.closest?.('[data-delete-cancel]')) { deleteSheet.close(); return; }
         const opener = e.target.closest?.('[data-closed-open]');
         if (opener) {
-          if (pending) return;
           shownClosed = opener.dataset.closedOpen;
           BoardUI.openSheet(closedSheet);
           paint();
           return;
         }
-        const retry = e.target.closest?.('[data-closed-retry]');
-        if (retry) { if (!pending && failed[retry.dataset.closedRetry]) act(retry.dataset.closedRetry, failed[retry.dataset.closedRetry].act); return; }
         const button = e.target.closest?.('[data-closed-reopen], [data-closed-delete]');
-        if (!button || pending) return;
+        if (!button) return;
         const kind = button.dataset.closedDelete ? 'delete' : 'reopen';
         const board = (last.closed || []).find((b) => b.route === (button.dataset.closedDelete || button.dataset.closedReopen));
         if (!board) return;
         if (kind === 'delete') { askDelete(board); return; }
-        if (!(await BoardDialogs.confirm(reopenConfirm(board))) || !B.alive() || pending) return;
+        if (!(await BoardDialogs.confirm(reopenConfirm(board))) || !B.alive()) return;
         closedSheet.close();
         act(board.route, kind);
       });
@@ -461,7 +447,7 @@
         signal: ctx.signal,
         streaming: ctx.streaming,
         linked(online) { if (online) loadDevices(); },
-        busy: () => Boolean(pending) || Boolean(removing) || Boolean(unblocking) || device.busy() || Boolean(root.querySelector(held())),
+        busy: () => device.busy() || Boolean(root.querySelector(held())),
       });
       paint();
       B.openSettings(ctx.view);

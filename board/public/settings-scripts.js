@@ -164,17 +164,20 @@ globalThis.BoardScripts.mount = (B, { answers, buildTarget, showBuildTargets, sc
     if (matchMedia('(max-width: 699px)').matches) list.scrollIntoView({ block: 'start', behavior: 'smooth' });
   });
 
-  // POST api/scripts body, control waiting on it, then draws the answer once settle() has run. A save or a home's
-  // change lists the build targets and Run release script's switch again, since both follow the scripts.
-  const post = (control, body, settle = () => {}) => BoardUI.waitOn(control, (async () => {
-    const out = await answers.send(url, body);
-    if (!B.alive()) return;
-    view = out;
-    settle();
-    show();
-    showBuildTargets();
-    scriptsChanged();
-  })());
+  // Sends body to api/scripts as a change on control, one per script and kind, showing value there meanwhile, then draws
+  // the answer once settle() has run. A save or a home's change lists the build targets and Run release script's switch
+  // again, since both follow the scripts.
+  const post = (control, body, { value = undefined, settle = () => {} } = {}) => answers.save(url, body, {
+    name: `${url} ${body.name} ${Object.keys(body)[1]}`, at: control, value,
+    paint(answer) {
+      if (!answer) { show(); return; }
+      view = answer;
+      settle();
+      show();
+      showBuildTargets();
+      scriptsChanged();
+    },
+  });
   // The line under a script's box; none once leaving dropped an added target's box.
   const say = (name, text) => { const line = $(`[id="script-${name}Status"]`); if (line) line.textContent = text; };
   B.on(list, 'input', (e) => {
@@ -186,17 +189,9 @@ globalThis.BoardScripts.mount = (B, { answers, buildTarget, showBuildTargets, sc
     $(`[data-script-facts="${name}"]`).innerHTML = facts(name);
     markDirty();
   });
-  // The checkbox spins until the answer is drawn, so it never shows its old face in between
-  // (docs/adr/2026-11-05-0200-a-tap-spins-until-the-board-shows-its-change.md).
-  B.on(list, 'change', async (e) => {
+  B.on(list, 'change', (e) => {
     const toggle = e.target.closest?.('input[data-script-own]');
-    if (!toggle) return;
-    const name = toggle.dataset.scriptOwn;
-    const on = toggle.checked;
-    toggle.checked = !on;
-    try { await post(toggle, { name, use_kickflip: on }); } catch (err) {
-      if (B.alive()) say(name, err.message || 'Could not save. Is the host awake?');
-    }
+    if (toggle) post(toggle, { name: toggle.dataset.scriptOwn, use_kickflip: toggle.checked }, { value: toggle.checked });
   });
   // Opens name's box holding text, unsaved, with the focus in it.
   const openBox = (name, text) => {
@@ -214,17 +209,13 @@ globalThis.BoardScripts.mount = (B, { answers, buildTarget, showBuildTargets, sc
     const name = scriptSave ?? scriptDelete ?? scriptToRepo;
     const text = $(`[data-script="${name}"]`).value;
     const wasOff = isOff(name);
-    try {
-      if (scriptToRepo !== undefined) { await post(button, { name, to_repo: true }); return; }
-      await post(button, scriptDelete !== undefined ? { name, delete: true } : { name, text }, () => {
-        if (scriptDelete !== undefined || drafts.get(name) === text) drafts.delete(name);
-      });
-      if (!B.alive()) return;
-      say(name, scriptDelete === undefined ? savedWords(name)
-        : wasOff ? `Deleted. The repo’s .kickflip/${name} runs, as it did.` : `Deleted. The repo’s .kickflip/${name} runs again.`);
-    } catch (err) {
-      if (B.alive()) say(name, err.message || `Could not ${scriptSave !== undefined ? 'save' : scriptDelete !== undefined ? 'delete' : 'file the task'}. Is the host awake?`);
-    }
+    if (scriptToRepo !== undefined) { post(button, { name, to_repo: true }); return; }
+    const { answer } = await post(button, scriptDelete !== undefined ? { name, delete: true } : { name, text }, { settle() {
+      if (scriptDelete !== undefined || drafts.get(name) === text) drafts.delete(name);
+    } });
+    if (!answer || !B.alive()) return;
+    say(name, scriptDelete === undefined ? savedWords(name)
+      : wasOff ? `Deleted. The repo’s .kickflip/${name} runs, as it did.` : `Deleted. The repo’s .kickflip/${name} runs again.`);
   });
   B.on($('#scriptAdd'), 'submit', (e) => {
     e.preventDefault?.();

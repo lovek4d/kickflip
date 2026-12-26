@@ -130,6 +130,8 @@ ${globalThis.RunsSheet.markup()}${pinModalMarkup()}`,
 
     create: (root, siteRoot, ctx) => BoardView.page(root, siteRoot, (B) => {
       const main = B.$('.hub-status');
+      const { changes } = globalThis.BoardUI;
+      const dismissal = (id) => `dismiss ${id}`;
       // A change in the Notifications modal can start or end the hold the banner shows.
       const settings = HubSettings.create(B.$('.hub-settings'), siteRoot, { ...ctx, sidebarChanged: () => { ctx.sidebarChanged?.(); load(); } });
       settings.mount();
@@ -144,8 +146,10 @@ ${globalThis.RunsSheet.markup()}${pinModalMarkup()}`,
         const b = ev.target.closest('.routed [data-dismiss-row]');
         if (!b || !last) return;
         const id = b.dataset.dismissRow;
-        globalThis.BoardUI.hubChange('/_hub/api/dismiss-row', { keepalive: true, headers: { accept: 'application/json', 'content-type': 'application/json' }, body: JSON.stringify({ id }) }).catch(() => {});
-        last = { ...last, routed: last.routed.filter((r) => r.id !== id) };
+        changes.send({ url: '/_hub/api/dismiss-row', name: dismissal(id), keepalive: true, body: { id } }).then(({ ok }) => {
+          if (ok) last = { ...last, routed: last.routed.filter((r) => r.id !== id) };
+          load();
+        });
         B.later(0, paint);
       });
       // docs/adr/2026-11-21-2300-each-board-takes-a-routed-ask-or-passes-it-down-haikus-ranking.md: a board picked on a row
@@ -155,11 +159,10 @@ ${globalThis.RunsSheet.markup()}${pinModalMarkup()}`,
         const s = ev.target.closest('.routed select[data-place-row]');
         if (!s?.value) return;
         const route = s.value;
-        s.disabled = true;
-        const refused = await globalThis.BoardUI.hubChange('/_hub/api/place-row', { headers: { accept: 'application/json', 'content-type': 'application/json' }, body: JSON.stringify({ id: s.dataset.placeRow, route }) })
-          .then(async (r) => (r.ok ? null : (await r.json().catch(() => null))?.error || `the hub answered ${r.status}`), () => 'the hub is out of reach');
-        if (!B.alive()) return;
-        if (refused) { B.toast(`Couldn’t put it on /${route}: ${refused}`); s.disabled = false; s.value = ''; }
+        const id = s.dataset.placeRow;
+        const { ok, why, replaced } = await changes.send({ url: '/_hub/api/place-row', name: `place ${id}`, at: s, value: route, quiet: true, body: { id, route } });
+        if (replaced || !B.alive()) return;
+        if (!ok) { B.toast(`Couldn’t put it on /${route}: ${why}`); paint(); }
         load();
       });
       // [The hub page's New lists only the router's requests](../../docs/adr/2026-12-24-1220-the-hub-pages-new-lists-only-the-routers-requests.md):
@@ -258,23 +261,15 @@ ${globalThis.RunsSheet.markup()}${pinModalMarkup()}`,
         if (['checking', 'pulling'].includes(shownUpdate()?.kind)) return;
         updateText = { kind: 'checking', text: 'checking…' };
         paint();
-        try {
-          const r = await globalThis.BoardUI.hubChange('/_hub/check-update', { headers: { accept: 'application/json', 'content-type': 'application/json' }, body: '{}' });
-          const out = await r.json();
-          if (!r.ok) throw new Error();
-          updateText = updateNote(out);
-          if (out.state === 'pulling') {
-            last = { ...last, update: { ...last.update, pull: { state: 'pulling', latest: out.latest } } };
-            followPull();
-          }
-        } catch { updateText = { kind: 'failed', text: 'could not check. Is the host awake?' }; }
-        if (B.alive()) paint();
+        const { ok, out, already, why } = await changes.send({ url: '/_hub/check-update', at: B.$('[data-check-update]'), quiet: true, body: {} });
+        updateText = !ok ? { kind: 'failed', text: `could not check: ${why}` } : already ? null : updateNote(out);
+        if (ok && out.state === 'pulling') {
+          last = { ...last, update: { ...last.update, pull: { state: 'pulling', latest: out.latest } } };
+          followPull();
+        }
+        if (B.alive()) { paint(); if (already) load(); }
       }
-      async function forgetDevice(id) {
-        const out = await globalThis.BoardUI.hubChange('/_hub/push/forget', { headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id }) }).then((r) => r.ok, () => false);
-        if (!out) { flash = { text: 'Could not remove that device. Is the host awake?', error: true }; paint(); return; }
-        load();
-      }
+      const forgetDevice = (button) => changes.send({ url: '/_hub/push/forget', name: `forget ${button.dataset.forgetDevice}`, at: button, body: { id: button.dataset.forgetDevice } }).then(load);
       // docs/adr/2026-11-19-0130-a-device-signs-in-with-a-60-second-pin-and-three-misses-block-it.md
       // Devices' Show PIN opens the PIN dialog and asks the hub for a PIN (POST /_hub/pins). Each second
       // redraws the countdown; at 0 the old PIN is voided (DELETE /_hub/pins/<pin>), then a new one asked for. The
@@ -344,7 +339,7 @@ ${globalThis.RunsSheet.markup()}${pinModalMarkup()}`,
       }, true);
       B.on(main, 'click', (e) => {
         const forgetter = e.target.closest?.('[data-forget-device]');
-        if (forgetter) forgetDevice(forgetter.dataset.forgetDevice);
+        if (forgetter) forgetDevice(forgetter);
         const opener = e.target.closest?.('[data-settings-open]');
         if (opener) B.openSettings({ hash: `#${opener.dataset.settingsOpen}` }, opener);
         if (e.target.closest?.('[data-restart-hub]')) restartHub();
@@ -354,7 +349,7 @@ ${globalThis.RunsSheet.markup()}${pinModalMarkup()}`,
       const foot = B.$('.hub-foot');
       B.on(foot, 'click', (e) => { if (e.target.closest?.('[data-check-update]')) checkUpdate(); });
       B.on(foot, 'change', (e) => {
-        if (e.target.matches?.('[data-auto-update]')) answers.save(e.target, '/_hub/settings/auto-update', new URLSearchParams({ auto_update: e.target.checked ? 'on' : 'off' }), { answered: settled });
+        if (e.target.matches?.('[data-auto-update]')) answers.save(e.target, '/_hub/settings/auto-update', new URLSearchParams({ auto_update: e.target.checked ? 'on' : 'off' }), { value: e.target.checked, answered: settled });
       });
       // The Claude login row (HubUI.loginRow; hub/claude-reauth.mjs runs the login). It sits outside .hub-status, and the
       // page's repaint leaves it be while its steps are open, so a refresh never drops a pasted code. Open sign-in steps
@@ -409,15 +404,16 @@ ${globalThis.RunsSheet.markup()}${pinModalMarkup()}`,
       B.on(loginBox, 'input', (e) => { if (e.target.matches?.('.login-code')) login.code = e.target.value; });
       // A #keep-awake link scrolls to Health's Keep awake row once it is drawn.
       let scrollToAwake = ctx.view?.hash === '#keep-awake';
-      // A save's control keeps its spinner until the save ends, which draws the page (hub-kit.js answers).
       const paint = () => {
-        if (!last || answers.saving()) return;
+        if (!last) return;
         if (!login.step || !loginBox.innerHTML) paintLogin();
         // A Board defaults row keeps the focus its closed sheet gave back.
         const focused = globalThis.document?.activeElement?.getAttribute('data-runs-open');
-        main.innerHTML = html(last, { flash, restartingHub, unsent: neverSent(), open: B.store.get('lanes', {}) });
+        const routed = (last.routed || []).filter((r) => !changes.of(dismissal(r.id)));
+        main.innerHTML = html({ ...last, routed }, { flash, restartingHub, unsent: neverSent(), open: B.store.get('lanes', {}) });
         if (focused) B.$(`[data-runs-open="${focused}"]`).focus({ preventScroll: true });
         foot.innerHTML = footer(last, shownUpdate());
+        changes.draw();
         if (scrollToAwake) { scrollToAwake = false; B.$('#keep-awake')?.scrollIntoView(); }
       };
       const answers = HubKit.answers(B, {
@@ -448,8 +444,8 @@ ${globalThis.RunsSheet.markup()}${pinModalMarkup()}`,
         }
         ctx.sidebarChanged?.();
       };
-      // The Board defaults rows' sheet, whose sections save on their own beside answers' one save at a time.
-      const runsSheet = globalThis.RunsSheet.mount(B, B.$('#runsSheet'), { landed(out, action) { answers.offer(out); if (B.alive()) settled(out, action); } });
+      // The Board defaults rows' sheet, whose sections save on their own.
+      const runsSheet = globalThis.RunsSheet.mount(B, B.$('#runsSheet'), { landed(out, action) { if (!out) { load(); return; } answers.offer(out); if (B.alive()) settled(out, action); } });
       if (last) runsSheet.update(last.boardDefaults.runs);
       HubKit.forms(B, {
         answers,
@@ -485,7 +481,7 @@ ${globalThis.RunsSheet.markup()}${pinModalMarkup()}`,
             [{ value: 'all', label: `Pull all ${n}` }, { value: 'now', label: 'Only new ones' }]);
         } catch (err) { if (B.alive()) { flash = { text: `Couldn’t count the open issues: ${err.message}`, error: true }; paint(); } return; }
         if (!from || !B.alive()) return;
-        await answers.save(e.submitter, '/_hub/settings/pull-issues', new URLSearchParams({ value, from }), { group: form.querySelectorAll('button'), answered: settled });
+        await answers.save(e.submitter, '/_hub/settings/pull-issues', new URLSearchParams({ value, from }), { value, answered: settled });
       });
       HubKit.holdUntilLive(B, () => !answered);
       const load = HubKit.live(B, {

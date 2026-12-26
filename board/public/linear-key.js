@@ -3,7 +3,6 @@
 // (docs/adr/2026-11-02-1712-a-board-picks-linear-only-while-hubs-key-works.md). A token saves on paste, change or Enter
 // through POST /_hub/settings/<kind>, which checks it with the service; state is hub/views.mjs settingsView's `<kind>`.
 (function () {
-  const FAILED = 'Could not save. Is the host awake?';
   const works = (state) => Boolean(state?.set && !state.refused);
   const KINDS = {
     linear: { field: 'key', input: 'linearKey', checking: 'Checking the key with Linear…', first: 'Paste a Linear API key', replace: 'Paste a new key to replace it', label: 'Linear API key',
@@ -11,7 +10,7 @@
       confirm: 'Boards on Linear fall back to internal tickets, and their tasks keep the Linear tickets they have. Remove the Linear key?' },
   };
 
-  function slot(kind, state, { checking, flash }) {
+  function slot(kind, state, checking) {
     const { esc, row, tile } = HubUI;
     const k = KINDS[kind];
     const sub = checking ? `${globalThis.BoardUI.iconText('spinner', 'current', '')}${k.checking}`
@@ -20,44 +19,41 @@
         : esc(state.sub)}`;
     const remove = state.set && !checking ? `<button type="button" class="btn quiet danger" data-${kind}-remove>Remove</button>` : '';
     const placeholder = checking ? 'Checking…' : state.set ? k.replace : k.first;
-    return `${HubUI.flash(flash)}<div class="group">${row({ icon: tile('key', state.refused ? 'var(--color-notice)' : 'var(--color-quiet)'), title: esc(state.title), sub, wrap: !works(state), trail: remove })}`
+    return `<div class="group">${row({ icon: tile('key', state.refused ? 'var(--color-notice)' : 'var(--color-quiet)'), title: esc(state.title), sub, wrap: !works(state), trail: remove })}`
       + `<form class="block lk-form"><input id="${k.input}" name="${k.field}" type="password" required${checking ? ' disabled' : ''} placeholder="${placeholder}" aria-label="${k.label}" autocomplete="off" autocapitalize="off" spellcheck="false"></form></div>`
       + `<p class="note">${k.note}</p>`;
   }
 
-  // Draws kind's slot into root and saves from it. busy(true) starts each save and busy(false) ends it; saved(out) gets
-  // each answer, /_hub/api/settings's JSON, before the slot repaints; worked() follows a saved token the service accepted.
-  // → {busy(), settled(): a promise that resolves once no save is out, state(), set(state) unless busy, destroy()}
-  function mount(root, { kind = 'linear', state, saved = () => {}, worked = () => {}, busy = () => {} }) {
+  const hubSettings = () => fetch('/_hub/api/settings', { cache: 'no-store', headers: { accept: 'application/json' } }).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`answered ${r.status}`))));
+
+  // Draws kind's slot into root and saves from it (changes.js), the token kept in this page alone while it is on its way,
+  // also once the slot is destroyed. saved(out) gets each answer, /_hub/api/settings's JSON, before the slot repaints;
+  // worked() follows a saved token the service accepted.
+  // → {settled(): a promise that resolves once no save is out, state(), set(state) unless one is, destroy()}
+  function mount(root, { kind = 'linear', state, saved = (_out) => {}, worked = () => {} }) {
     const k = KINDS[kind];
     const input = `#${k.input}`;
-    let current = state, flash = null, checking = false, pending = null, destroyed = false;
+    const { changes } = globalThis.BoardUI;
+    let current = state, checking = false, pending = null, destroyed = false;
     const paint = () => {
       const typed = root.querySelector(input)?.value || '';
-      root.innerHTML = slot(kind, current, { checking, flash });
+      root.innerHTML = slot(kind, current, checking);
       if (!checking) root.querySelector(input).value = typed;
+      changes.draw();
     };
     function post(body) {
       checking = body.has(k.field);
-      flash = null;
-      pending = (async () => {
-        try {
-          const r = await globalThis.BoardUI.hubChange(`/_hub/settings/${kind}`, { headers: { accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' }, body });
-          const out = await r.json().catch(() => null);
-          if (destroyed) return;
-          if (r.ok && out) { current = out[kind]; saved(out); } else flash = { text: out?.error || FAILED, error: true };
-        } catch { flash = { text: FAILED, error: true }; }
+      pending = changes.send({ url: `/_hub/settings/${kind}`, at: input, secret: true, body }).then(async ({ ok, out, already }) => {
+        const answer = already ? await hubSettings() : ok ? out : null;
+        if (answer) { current = answer[kind]; saved(answer); }
         const key = checking;
         checking = false;
         pending = null;
         if (destroyed) return;
-        busy(false);
         paint();
         if (key && works(current)) worked();
-      })();
-      busy(true);
+      });
       paint();
-      return pending;
     }
     const save = (value) => { if (!pending && value.trim()) post(new URLSearchParams({ [k.field]: value.trim() })); };
     const onPaste = (e) => {
@@ -81,7 +77,6 @@
     for (const [type, fn] of listeners) root.addEventListener(type, fn);
     paint();
     return {
-      busy: () => Boolean(pending),
       settled: () => pending || Promise.resolve(),
       state: () => current,
       set(next) { if (!pending) { current = next; paint(); } },
@@ -89,18 +84,8 @@
     };
   }
 
-  // The footer's Done waits, disabled with a spinner in place of its word (page.css button[aria-busy="true"]), while a
-  // save is out; ✕, Escape and the backdrop close once it lands.
-  function doneBusy(buttons, busy) {
-    for (const b of buttons) {
-      if (!b.closest('.settings-footer')) continue;
-      b.disabled = busy;
-      if (busy) b.setAttribute('aria-busy', 'true'); else b.removeAttribute('aria-busy');
-    }
-  }
-
-  // The slot in a modal of its own over the page. It closes itself once a pasted key works; Done, ✕, Escape and the
-  // backdrop close it once no save is out. → a promise of whether the key works on closing
+  // The slot in a modal of its own over the page. It closes itself once a pasted key works, and Done, ✕, Escape and the
+  // backdrop close it at any time. → a promise of whether the key works, once it is closed and no save is out
   function open() {
     const previous = document.activeElement;
     const wrap = document.createElement('div');
@@ -111,7 +96,7 @@
     document.body.appendChild(wrap);
     const dialog = wrap.querySelector('dialog');
     const content = wrap.querySelector('.setting-content');
-    let key = null, closing = false, finished = false, resolve;
+    let key = null, finished = false, resolve;
     const result = new Promise((r) => { resolve = r; });
     function finish() {
       if (finished) return;
@@ -119,33 +104,28 @@
       key?.destroy();
       globalThis.BoardUI.closeSheet(dialog);
     }
-    dialog.addEventListener('close', () => {
+    dialog.addEventListener('close', async () => {
       if (dialog.open) return; // shown again in its place (ui-sheet.js restack)
       wrap.remove();
       if (previous?.isConnected) previous.focus({ preventScroll: true });
+      await key?.settled();
       resolve(works(key?.state()));
     });
-    function close() {
-      if (!key?.busy()) { finish(); return; }
-      if (closing) return;
-      closing = true;
-      key.settled().then(finish);
-    }
     dialog.addEventListener('click', (e) => {
-      if (e.target.closest?.('[data-lk-done]')) { close(); return; }
+      if (e.target.closest?.('[data-lk-done]')) { finish(); return; }
       if (!BoardUI.onBackdrop(e, dialog)) return;
       const r = dialog.getBoundingClientRect();
-      if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) close();
+      if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) finish();
     });
-    dialog.addEventListener('cancel', (e) => { e.preventDefault(); close(); });
+    dialog.addEventListener('cancel', (e) => { e.preventDefault(); finish(); });
     BoardUI.swipeToDismiss(dialog);
     BoardUI.openSheet(dialog);
-    fetch('/_hub/api/settings', { cache: 'no-store', headers: { accept: 'application/json' } }).then((r) => (r.ok ? r.json() : Promise.reject())).then((out) => {
+    hubSettings().then((out) => {
       if (finished) return;
-      key = mount(content, { state: out.linear, worked: finish, busy: (on) => doneBusy(wrap.querySelectorAll('[data-lk-done]'), on) });
+      key = mount(content, { state: out.linear, worked: finish });
     }).catch(() => { if (!finished) content.innerHTML = '<p class="note">Offline. Is the host awake?</p>'; });
     return result;
   }
 
-  globalThis.LinearKey = { works, mount, open, doneBusy };
+  globalThis.LinearKey = { works, mount, open };
 })();

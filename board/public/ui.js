@@ -213,24 +213,24 @@
     return `<${tag} class="chip tone-${tone}${cls && ` ${cls}`}"${extra}>${html}</${tag}>`;
   }
   // A composer's files before sending (attach.js): {id, name, type, preview, status: uploading|done|error, progress (0–1),
-  // error, final}. An errored chip retries on click, except a final one ("Over 20 MB", or lost in a reload), which a
-  // retry can't change.
+  // error, final, tries}. One that failed goes again by itself, reading retrying until it is up, and a tap tries it now;
+  // a final one ("Over 20 MB", or lost in a reload) says why, since no try can change it.
   const uploadBar = (p) => (p.status === 'uploading' ? `<span class="pbar" role="progressbar" aria-label="Uploading ${esc(p.name)}" aria-valuenow="${Math.round((p.progress || 0) * 100)}"><span style="width:${Math.max(4, Math.round((p.progress || 0) * 100))}%"></span></span>` : '');
   const unattach = (p) => `<button type="button" class="unattach" data-unattach="${esc(p.id)}" aria-label="Remove ${esc(p.name)}">✕</button>`;
   const pendingFiles = (list) => list.map((p) => {
-    const retry = p.status === 'error' && !p.final;
-    const title = retry ? `${p.name}: tap to retry` : p.status === 'error' ? `${p.name}: a retry can't succeed, remove it` : p.name;
+    const retry = Boolean(p.tries) && p.status !== 'done' && !p.final;
+    const title = retry ? `${p.name}: not attached yet, retrying` : p.status === 'error' ? `${p.name}: ${p.error}, remove it` : p.name;
     return `<span class="pfile ${esc(p.status)}${retry ? ' retry' : ''}" title="${esc(title)}"${retry ? ` data-retry="${esc(p.id)}"` : ''}>
       ${isImage(p) && p.preview ? `<img src="${esc(p.preview)}" alt="${esc(p.name)}">` : `<span class="pname">${esc(p.name)}</span>`}
       ${uploadBar(p)}
-      ${p.status === 'error' ? `<span class="perr">${esc(p.error || 'Upload failed')}${retry ? ' · tap to retry' : ''}</span>` : ''}
+      ${retry || p.status === 'error' ? `<span class="perr">${esc(retry ? 'retrying…' : p.error)}</span>` : ''}
       ${unattach(p)}</span>`;
   }).join('');
   // docs/adr/2026-11-15-0040-a-new-tasks-media-shows-as-thumbnails-and-sends-atomically.md
   // A New task's files on its strip row while the page sends it (ui-cards.js newEntry), the same list as pendingFiles,
   // drawn as attachments draws sent files: a thumbnail for an image, a chip for another file. One uploading is dimmed
-  // under its progress bar; one that failed is marked with why and an X to remove it. The row's one Retry re-uploads
-  // what failed (app-threads.js), so a tile has no retry of its own.
+  // under its progress bar; one that failed is marked with why and an X to remove it. The send's own retry
+  // uploads again what failed (app-sends.js filesUp).
   const uploadTiles = (list) => `<div class="files">${list.map((p) => {
     const failed = p.status === 'error' ? `<span class="perr">${esc(p.error || 'Upload failed')}</span>${unattach(p)}` : '';
     const title = p.status === 'error' ? `${p.name}: ${p.error || 'Upload failed'}` : p.name;
@@ -559,25 +559,35 @@
   const copyNote = (what, savedAt) => `<p class="note copy-note">Copy of ${esc(what)} as of ${since(savedAt)}. Read only.</p>`;
   // docs/adr/2026-11-16-1600-owner-taps-wait-for-the-host-in-the-outbox.md
   // One try of an outbox's send (app-sends.js): send(signal) runs with an abort
-  // signal and gives up after SEND_LIMIT_MS, so a tap reads sending… at most that long. → send's promise, or a
+  // signal and the try gives up after SEND_LIMIT_MS, so a tap reads sending… at most that long. → send's promise, or a
   // rejection marked timedOut. A send that got no answer at all carries unreachable (claude.js send).
   // docs/adr/2026-11-30-2305-a-send-is-not-sent-only-once-the-board-holds-nothing-under-its-send-id.md: a send timed
   // out or cut off may still have reached the board, so before it rejects, held(signal) asks the board whether it holds
-  // the send under its sendId (heldAt), within SEND_LIMIT_MS too: one it holds resolves as sent, with null; one it
-  // doesn't, or a check that fails or has no answer in time, rejects as before.
-  const SEND_LIMIT_MS = 15000;
-  function within(run) {
+  // the send under its sendId (heldAt), in what is left of the limit. A send still out as its last CHECK_MS begin is asked
+  // about while it goes on. One the board holds resolves as sent, with null; one it doesn't, or a check that fails or has
+  // no answer in time, rejects as before.
+  const SEND_LIMIT_MS = 15000, CHECK_MS = 3000;
+  function within(run, ms) {
     const abort = new AbortController();
     let timer;
     const late = new Promise((resolve, reject) => {
-      timer = setTimeout(() => { abort.abort(); reject(Object.assign(new Error('No answer in 15 s'), { timedOut: true })); }, SEND_LIMIT_MS);
+      timer = setTimeout(() => { abort.abort(); reject(Object.assign(new Error(`No answer in ${ms / 1000} s`), { timedOut: true })); }, ms);
     });
     return Promise.race([run(abort.signal), late]).finally(() => clearTimeout(timer));
   }
-  const sendWithin = (send, held = null) => within(send).catch(async (e) => {
-    if (held && (e?.timedOut || e?.unreachable) && (await within(held).catch(() => false))) return null;
-    throw e;
-  });
+  function sendWithin(send, held = null) {
+    const sent = within(send, SEND_LIMIT_MS);
+    if (!held) return sent;
+    const ends = Date.now() + SEND_LIMIT_MS;
+    const check = () => within(held, ends - Date.now()).catch(() => false);
+    let timer;
+    const found = new Promise((resolve) => { timer = setTimeout(async () => { if (await check()) resolve(null); }, SEND_LIMIT_MS - CHECK_MS); });
+    const settled = sent.catch(async (e) => {
+      if (e?.unreachable && (await check())) return null;
+      throw e;
+    });
+    return Promise.race([settled, found]).finally(() => clearTimeout(timer));
+  }
   // The check a sendWithin takes: the server's sent check at url (board server.mjs /api/sent).
   // → (signal) → whether the server holds the send.
   const heldAt = (url) => async (signal) => {
@@ -628,7 +638,7 @@
         const r = await get(url, { cache: 'no-store', ...(tag ? { headers: { 'if-none-match': `"${tag}"` } } : {}) });
         if (r.status === 304) return { ok: true, status: 304, body: null };
         const body = await r.text().then((t) => JSON.parse(t)).catch(() => undefined);
-        if (body !== undefined && r.status < 500) return { ok: r.ok, status: r.status, body };
+        if (body !== undefined && r.status < 500) { globalThis.BoardUI.changes?.reached(r); return { ok: r.ok, status: r.status, body }; }
         answer = r;
         failure = new Error(r.status >= 500 ? `the board answered ${r.status}` : 'the board did not answer with JSON');
       } catch { failure = new Error('Offline. Is the host awake?'); }

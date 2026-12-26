@@ -61,8 +61,9 @@ name, and taking the file off sends it. A send that is too long is read to its e
 
 ## Not covered
 
-Build and Kill go to the hub, which keeps no send ids, so they are tried once. A chip's removal still in its undo time is
-no send yet, and becomes an ordinary one after it. The hub page, Settings and uploads outside a send keep their own Retry.
+A chip's removal still in its undo time is no send yet, and becomes an ordinary one after it. Build and Kill, the hub page,
+Settings, uploads outside a send and a recommended reply are in
+[A change sent again runs once and never undoes a newer one](2026-12-26-1400-a-change-sent-again-runs-once-and-never-undoes-a-newer-one.md).
 
 This supersedes Retry, its confirms and "not sent" in
 [every reply-box tap shows its line at once and retries in place](2026-11-14-0530-every-reply-box-tap-shows-its-line-at-once-and-retries-in-place.md) and

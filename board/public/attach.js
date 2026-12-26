@@ -25,6 +25,7 @@
 window.BoardAttach = (function () {
   const LIMIT = 20 * 1024 * 1024;
   const OVER = 'Over 20 MB';
+  const FAILED = 'Upload failed';
   const state = new Map();
   const listeners = [];
   // By site and composer id, the resolves of settled() calls waiting for its uploads.
@@ -54,43 +55,82 @@ window.BoardAttach = (function () {
 
   const isImageType = (type) => /^image\//.test(type);
 
+  // [A change sent again runs once and never undoes a newer one](../../docs/adr/2026-12-26-1400-a-change-sent-again-runs-once-and-never-undoes-a-newer-one.md)
+  // A composer's failed uploads go again by themselves on a retry's own times (app-sends.js retryClock), while a send's
+  // box goes with its send. online: whether the last upload got an answer.
+  let online = true, clock = null;
+  const retrying = () => [...state.values()].flat().filter((p) => retryable(p) && !p.box.startsWith('send:'));
+  function onScreen(p) {
+    if (document.hidden) return false;
+    return composers(p.site, p.box).some((c) => {
+      const box = c.getBoundingClientRect();
+      return box.height > 0 && box.bottom > 0 && box.top < innerHeight;
+    });
+  }
+  function clockOf() {
+    if (clock) return clock;
+    clock = globalThis.BoardUI.retryClock({ later: (ms, fn) => setTimeout(fn, ms), online: () => online, shown: onScreen });
+    clock.add({ retrying, go: (p) => send(p) });
+    return clock;
+  }
+  document.addEventListener('visibilitychange', () => { if (document.hidden) clock?.hide(); else clock?.look(); });
+  globalThis.addEventListener?.('online', () => { online = true; clock?.all(); });
+
   // Each file knows the id it is under (box), which move changes, so an upload still running paints where it now is.
-  // A final error ("Over 20 MB", lost in a reload) is one a retry can't change.
+  // A final error (over 20 MB, refused by the board, lost in a reload) is one a retry can't change.
   function upload(site, id, file) {
-    const p = { id: 'f' + ++seq, box: id, name: file.name || 'file', type: file.type || 'application/octet-stream', status: 'uploading', progress: 0, source: file };
+    const n = 'f' + ++seq;
+    const p = { id: n, sendId: n, ts: new Date().toISOString(), site, box: id, name: file.name || 'file', type: file.type || 'application/octet-stream', status: 'uploading', progress: 0, tries: 0, source: file };
     if (isImageType(p.type)) p.preview = URL.createObjectURL(file);
     state.set(keyOf(site, id), [...list(site, id), p]);
     if (file.size > LIMIT) { Object.assign(p, { status: 'error', error: OVER, final: true }); paint(id, site); return; }
-    send(site, p);
+    send(p);
   }
 
-  // Sends p's File and paints it uploading; a retry from an error chip runs it again. One a restarting board turned
-  // away goes again while it is still in its box, until the time given
-  // (docs/adr/2026-12-25-1100-a-stopping-board-takes-no-new-work-and-has-15-seconds-to-finish.md).
-  function send(site, p, until = Date.now() + 45_000) {
-    const file = p.source;
-    p.status = 'uploading'; p.progress = 0; delete p.error;
+  // Sends p's File and paints it uploading, still reading as retrying after a failed try. One that gets no answer and
+  // moves no further for SEND_LIMIT_MS has failed. → a promise of the try's end
+  function send(p) {
+    const { site } = p;
+    const started = Date.now();
+    p.status = 'uploading'; p.progress = 0;
     paint(p.box, site);
     const xhr = new XMLHttpRequest();
     p.xhr = xhr;
-    xhr.open('POST', `${site}/api/upload`);
-    xhr.setRequestHeader('x-filename', encodeURIComponent(p.name));
-    xhr.setRequestHeader('content-type', p.type);
-    xhr.upload.onprogress = (e) => { if (e.lengthComputable) { p.progress = e.loaded / e.total; paint(p.box, site); } };
-    xhr.onload = () => {
-      if (xhr.getResponseHeader('x-kickflip-restarting') && Date.now() < until) {
-        setTimeout(() => { if (list(site, p.box).includes(p)) send(site, p, until); }, 2000);
-        return;
-      }
-      let body = null;
-      try { body = JSON.parse(xhr.responseText); } catch {}
-      if (xhr.status === 200 && body) { p.status = 'done'; p.file = body; showStored(site, p); }
-      else if (xhr.status === 413) Object.assign(p, { status: 'error', error: OVER, final: true });
-      else { p.status = 'error'; p.error = (body && body.error) || 'Upload failed'; }
-      paint(p.box, site);
-    };
-    xhr.onerror = () => { p.status = 'error'; p.error = 'Upload failed'; paint(p.box, site); };
-    xhr.send(file);
+    return new Promise((resolve) => {
+      let stalled;
+      const ended = (change) => {
+        clearTimeout(stalled);
+        if (p.xhr !== xhr || p.status !== 'uploading') { resolve(null); return; }
+        delete p.error;
+        Object.assign(p, change);
+        if (retryable(p)) {
+          p.tries += 1;
+          p.retryAt = started + clockOf().gap(p, p.tries);
+        }
+        paint(p.box, site);
+        resolve(null);
+      };
+      const failed = () => { online = false; ended({ status: 'error', error: FAILED }); };
+      const watch = () => { clearTimeout(stalled); stalled = setTimeout(() => { failed(); xhr.abort(); }, globalThis.BoardUI.SEND_LIMIT_MS); };
+      xhr.open('POST', `${site}/api/upload`);
+      xhr.setRequestHeader('x-filename', encodeURIComponent(p.name));
+      xhr.setRequestHeader('content-type', p.type);
+      xhr.upload.onprogress = (e) => { watch(); if (e.lengthComputable) { p.progress = e.loaded / e.total; paint(p.box, site); } };
+      xhr.onload = () => {
+        let body = null;
+        try { body = JSON.parse(xhr.responseText); } catch {}
+        const was = online;
+        online = Boolean(body) && !xhr.getResponseHeader('x-kickflip-restarting');
+        const why = xhr.status === 413 ? OVER : globalThis.BoardUI.refusedWhy({ status: xhr.status, reason: body?.error });
+        if (xhr.status === 200 && body) { p.file = body; showStored(site, p); ended({ status: 'done' }); }
+        else ended({ status: 'error', error: why || FAILED, ...(why ? { final: true } : {}) });
+        if (online && !was) clockOf().all();
+      };
+      xhr.onerror = failed;
+      xhr.onabort = () => { clearTimeout(stalled); resolve(null); };
+      watch();
+      xhr.send(p.source);
+    });
   }
 
   // A file the server stored as another type, a HEIC as a PNG, is drawn from its upload: not every browser can draw the
@@ -105,7 +145,7 @@ window.BoardAttach = (function () {
   const retryable = (p) => p.status === 'error' && !p.final;
   function retry(site, id, fileId) {
     const p = list(site, id).find((x) => x.id === fileId);
-    if (p && retryable(p)) send(site, p);
+    if (p && retryable(p)) send(p);
   }
 
   function remove(site, id, fileId) {
@@ -227,7 +267,7 @@ window.BoardAttach = (function () {
     },
     restore(id, files, site = own()) {
       const back = files.map((f) => {
-        const p = { id: 'f' + ++seq, box: id, name: f.name || 'file', type: f.type || 'application/octet-stream' };
+        const p = { id: 'f' + ++seq, site, box: id, name: f.name || 'file', type: f.type || 'application/octet-stream' };
         if (f.lost) return { ...p, status: 'error', error: 'Lost in a reload', final: true };
         // The blob URL a picked image is drawn from dies with its page, so a restored one is drawn from its upload.
         return { ...p, status: 'done', file: f, ...(isImageType(p.type) ? { preview: `${site}/${f.url}` } : {}) };
@@ -249,7 +289,7 @@ window.BoardAttach = (function () {
       paint(to, site);
     },
     list: (id, site = own()) => list(site, id),
-    retryFailed(id, site = own()) { for (const p of list(site, id).filter(retryable)) send(site, p); },
+    retryFailed(id, site = own()) { for (const p of list(site, id).filter(retryable)) send(p); },
     saved: (id, site = own()) => list(site, id).map((p) => (p.status === 'done' ? p.file : { name: p.name, type: p.type, lost: true })),
     paint, paintAll,
   };

@@ -64,7 +64,7 @@ export function applyRules(list, incoming, base = [], now = new Date()) {
     const old = r.id === undefined ? null : known.get(ruleId(r.id));
     if (!old || kept.has(old.id)) {
       changes.added.push(text);
-      return { id: newId() + i.toString(36), text, by: 'owner', at: now.toISOString() };
+      return { id: r.id && !kept.has(r.id) && !known.has(r.id) ? r.id : newId() + i.toString(36), text, by: 'owner', at: now.toISOString() };
     }
     kept.add(old.id);
     if (old.text === text) return old;

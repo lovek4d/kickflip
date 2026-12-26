@@ -13,7 +13,6 @@
 (function () {
   // The page's other scripts: ui-hub.js's HubUI and dialogs.js's BoardDialogs.
   const page = /** @type {any} */ (globalThis);
-  const FAILED = 'Could not save. Is the host awake?';
   const slackWords = (r) => (r.slack_user ? `Slack ${r.slack_user}` : 'No Slack person');
   const gitWords = (r) => (r.github ? `GitHub ${r.github}` : 'No GitHub login');
   const plural = (n) => `${n} reviewer${n === 1 ? '' : 's'}`;
@@ -92,18 +91,21 @@
     }
     const blank = () => ({ id: 'new', name: '', slack_user: '', slack_name: '', github: '', typed: false, search: null });
 
-    async function change(body, done) {
-      busy = true;
+    // Sends one change (changes.js), control pulsing until the hub has it, and says done once it does. The form's own
+    // holds the form meanwhile, and empties it once it is in.
+    async function change(body, control, done) {
+      const ofForm = !body.remove;
+      if (ofForm) busy = true;
+      const sent = page.BoardUI.changes.send({ url: '/_hub/settings/reviewers', name: `reviewer ${body.remove || body.edit?.id || 'new'}`, at: control, quiet: true, body });
       paintSlack();
-      let answer;
-      try { answer = await post('/_hub/settings/reviewers', body); } catch { answer = { ok: false, out: { error: FAILED } }; }
-      busy = false;
-      if (destroyed) return;
-      if (!answer.ok) { flash = answer.out.error || FAILED; paint(); return; }
-      list = answer.out.reviewers;
-      flash = done;
-      form = blank();
-      saved(list);
+      let { ok, out, already, why, replaced } = await sent;
+      if (replaced) return;
+      if (ofForm) busy = false;
+      if (already) out = await fetch('/_hub/api/reviewers', { cache: 'no-store' }).then((r) => r.json()).catch(() => ({ reviewers: list }));
+      if (ok) { list = out.reviewers; saved(list); }
+      if (destroyed) { if (why) page.BoardUI.changes.refusedToast(why); return; }
+      flash = ok ? done : why;
+      if (ok && (ofForm || form.id === body.remove)) form = blank();
       paint();
     }
 
@@ -152,8 +154,8 @@
       e.preventDefault();
       if (!ready() || busy) return;
       const fields = { name: form.name.trim(), slack_user: form.slack_user.trim(), github: form.github.trim() };
-      if (form.id === 'new') change({ add: fields }, `Added ${fields.name}. Tick them in a board’s settings.`);
-      else change({ edit: { id: form.id, ...fields } }, `Saved ${fields.name}.`);
+      if (form.id === 'new') change({ add: fields }, '[data-go]', `Added ${fields.name}. Tick them in a board’s settings.`);
+      else change({ edit: { id: form.id, ...fields } }, '[data-go]', `Saved ${fields.name}.`);
     }
     async function onClick(e) {
       const at = (sel) => e.target.closest(sel);
@@ -201,7 +203,7 @@
           parts.push(r.cards.length ? 'They stop getting PR links and the digest from each.' : `${one ? 'That board stops' : 'Those boards stop'} sending them PR links and the digest.`);
           if (!(await page.BoardDialogs.confirm(parts.join('\n\n'), { ok: 'Remove' })) || destroyed) return;
         }
-        return change({ remove: r.id, confirmed: places.length > 0 }, places.length ? `Removed ${r.name} from the hub and ${places.join(', ')}.` : `Removed ${r.name}.`);
+        return change({ remove: r.id, confirmed: places.length > 0 }, `[data-remove="${r.id}"]`, places.length ? `Removed ${r.name} from the hub and ${places.join(', ')}.` : `Removed ${r.name}.`);
       }
     }
     root.addEventListener('input', onInput);

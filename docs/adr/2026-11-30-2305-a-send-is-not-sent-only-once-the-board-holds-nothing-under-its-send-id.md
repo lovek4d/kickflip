@@ -1,5 +1,7 @@
 # A send is not sent only once the board holds nothing under its send id
 
+Amended by [A change sent again runs once and never undoes a newer one](2026-12-26-1400-a-change-sent-again-runs-once-and-never-undoes-a-newer-one.md): the send and its check share one 15 s limit.
+
 This amends the **Not sent is for an answer** bullet of [owner taps wait for the host in the outbox](2026-11-16-1600-owner-taps-wait-for-the-host-in-the-outbox.md): a send with no answer in 15 s reads not sent only once the board says it holds nothing under its send id. The rest stands.
 
 The owner (T-943, 11/30): "Why is not sent stuck on the header when the actual message/implement went through?" Then: "should be broader than just implement btw, this should be a seam perhaps. any sends should verify they were actually not sent."

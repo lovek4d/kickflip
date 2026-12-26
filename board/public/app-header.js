@@ -35,7 +35,7 @@ BoardView.part((B) => {
   const renderFaults = () => renderStrip('#faultLines', HubUI.faultLines(B.faults?.() || [], { here: B.route, exit: globalThis.BoardUI.canExit(session(), joinNow()) }));
   // The hub's pause banner (HubUI.pauseBanner) at the top of the board while the gate pauses or nears its line, its forms
   // posting to the hub.
-  const renderPause = (pause) => renderStrip('#pauseBanner', HubUI.pauseBanner(pause));
+  const renderPause = (pause) => { renderStrip('#pauseBanner', HubUI.pauseBanner(pause)); globalThis.BoardUI.changes.draw(); };
   B.on($('#pauseBanner'), 'submit', async (ev) => {
     const form = ev.target;
     const action = form.getAttribute('action') || '';
@@ -43,12 +43,8 @@ BoardView.part((B) => {
     ev.preventDefault();
     const body = new URLSearchParams(new FormData(form));
     if (ev.submitter?.name) body.append(ev.submitter.name, ev.submitter.value);
-    try {
-      const r = await globalThis.BoardUI.hubChange(action, {headers: { accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' }, body });
-      if (!r.ok) throw new Error(String(r.status));
-      const out = await r.json().catch(() => null);
-      if (out?.pause) renderPause(out.pause);
-    } catch { toast('Could not reach the hub. Is the host awake?'); }
+    const { out } = await globalThis.BoardUI.changes.send({ url: action, body, at: ev.submitter });
+    if (out?.pause && B.alive()) renderPause(out.pause);
   });
   // The host answered a board load (a 304 included) or a tap: the header's time starts again and the live counts lift from quiet.
   function landed() {

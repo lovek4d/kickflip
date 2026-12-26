@@ -1,0 +1,161 @@
+// The settings' own sender (public/changes.js), in the page's own code over a clock the test moves and a hub it plays,
+// which holds what page-changes.mjs would.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+import { miniDom } from './mini-dom.mjs';
+
+const read = (file) => fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8');
+const settle = async () => { for (let i = 0; i < 12; i++) await new Promise((r) => setImmediate(r)); };
+const T0 = Date.parse('2026-12-26T12:00:00Z');
+
+// The server every page here sends to: down counts the tries that get no answer, refuse is its reason to refuse one.
+function server() {
+  const hub = { value: 'half', made: '', sends: new Set(), tries: [], down: 0, refuse: null, lose: 0, changed: null };
+  const answer = (status, body) => ({ ok: status < 400, status, headers: { get: (k) => (k === 'x-kickflip-changed' ? hub.made || null : null) }, json: async () => body });
+  hub.fetch = async (url, { body, headers }) => {
+    hub.tries.push([url, body, headers['x-kickflip-send']]);
+    if (hub.down > 0) { hub.down -= 1; throw new TypeError('Failed to fetch'); }
+    if (hub.refuse) return answer(409, { error: hub.refuse });
+    const made = headers['x-kickflip-made'];
+    if (hub.sends.has(headers['x-kickflip-send'])) return answer(200, { already: 'sent' });
+    if (made < hub.made) return answer(200, { already: 'changed' });
+    hub.sends.add(headers['x-kickflip-send']);
+    hub.made = made;
+    hub.value = new URLSearchParams(body).get('value');
+    if (hub.lose > 0) { hub.lose -= 1; throw new TypeError('Failed to fetch'); }
+    return answer(200, { value: hub.value });
+  };
+  return hub;
+}
+// One device's page on hub, its clock skew seconds off, over kept, its browser's store.
+function pageOn(hub, { skew = 0, kept = new Map() } = {}) {
+  let now = T0 + skew * 1000;
+  /** @type {any[]} */
+  let timers = [];
+  class PageDate extends Date { constructor(...args) { super(...(args.length ? /** @type {[any]} */ (args) : /** @type {[any]} */ ([now]))); } static now() { return now; } }
+  class Target { addEventListener() {} removeEventListener() {} dispatchEvent() { return true; } }
+  const document = /** @type {any} */ (Object.assign(new Target(), { hidden: false }));
+  const { Element } = miniDom(Target, document);
+  Element.prototype.getBoundingClientRect = () => ({ width: 40, height: 20, top: 10, bottom: 30, left: 0, right: 40 });
+  const toasts = [];
+  const context = vm.createContext({ Date: PageDate, AbortController, URLSearchParams, document, innerHeight: 800, location: { hostname: 'h', host: 'h' }, navigator: { onLine: true }, CSS: { escape: (s) => s },
+    addEventListener() {}, matchMedia: () => ({ matches: false, addEventListener() {} }),
+    setTimeout: (fn, ms) => { const t = { at: now + ms, fn }; timers.push(t); return t; }, clearTimeout: (t) => { timers = timers.filter((x) => x !== t); },
+    localStorage: { get length() { return kept.size; }, key: (i) => [...kept.keys()][i] ?? null, getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v), removeItem: (k) => kept.delete(k) },
+    fetch: (...args) => hub.fetch(...args), BoardToasts: { create: () => ({ toast: (t) => toasts.push(t), destroy() {} }) } });
+  document.body.innerHTML = `<form action="/_hub/settings/codex" role="group">${['half', 'auto', 'off'].map((v) => `<button name="value" value="${v}" aria-pressed="${v === 'half'}">${v}</button>`).join('')}</form>`;
+  for (const file of ['ui-icon-text.js', 'ui-progress-bar.js', 'ui-enums.js', 'ui-requests.js', 'ui.js']) vm.runInContext(read(file), context);
+  context.BoardUI.openSheets = () => [];
+  for (const file of ['app-sends.js', 'changes.js']) vm.runInContext(read(file), context);
+  const { changes } = context.BoardUI;
+  const button = (v) => document.body.querySelectorAll('button').find((b) => b.getAttribute('value') === v);
+  return {
+    kept, toasts, changes, document,
+    tap: (v) => changes.send({ url: '/_hub/settings/codex', body: new context.URLSearchParams({ value: v }), at: button(v), value: v }),
+    // The pressed choice, and the marks on the control.
+    shows: () => { const b = document.body.querySelectorAll('button').find((x) => x.getAttribute('aria-pressed') === 'true'); return [b.getAttribute('value'), ['changing', 'retrying'].filter((c) => b.classList.contains(c)).join(' ')]; },
+    refused: () => document.body.querySelectorAll('.change-refused').map((p) => p.textContent),
+    async pass(seconds) {
+      await settle();
+      const end = now + seconds * 1000;
+      const next = () => timers.sort((a, b) => a.at - b.at)[0];
+      for (let t = next(); t && t.at <= end; t = next()) { now = Math.max(now, t.at); timers = timers.filter((x) => x !== t); t.fn(); await settle(); }
+      now = end;
+    },
+  };
+}
+
+test('a setting shows at once, pulses while it saves, red from its first failed try, and goes through on the third by itself', async () => {
+  const hub = server();
+  hub.down = 2;
+  const page = pageOn(hub);
+  const ended = page.tap('auto');
+  assert.deepEqual(page.shows(), ['auto', 'changing']);
+  await settle();
+  assert.deepEqual(page.shows(), ['auto', 'changing retrying']);
+  await page.pass(5);
+  assert.equal(hub.tries.length, 3);
+  assert.equal(new Set(hub.tries.map(([, , id]) => id)).size, 1, 'one send id');
+  assert.equal((await ended).ok, true);
+  assert.deepEqual([hub.value, page.shows(), page.kept.size], ['auto', ['auto', ''], 0]);
+});
+
+test('a refused setting ends at once with its reason beside the control, until the next change to it', async () => {
+  const hub = server();
+  hub.refuse = 'Codex isn’t signed in.';
+  const page = pageOn(hub);
+  const { ok, why } = await page.tap('auto');
+  assert.deepEqual([ok, why], [false, 'Codex isn’t signed in.']);
+  await page.pass(30);
+  assert.equal(hub.tries.length, 1);
+  assert.deepEqual([page.refused(), page.toasts], [['Not saved: Codex isn’t signed in.'], []]);
+  hub.refuse = null;
+  await page.tap('off');
+  assert.deepEqual(page.refused(), []);
+});
+
+test('two quick changes to one setting: the second takes the first’s place, so only it goes on', async () => {
+  const hub = server();
+  hub.down = 2;
+  const page = pageOn(hub);
+  const first = page.tap('auto');
+  const second = page.tap('off');
+  assert.equal((await first).replaced, true);
+  await page.pass(5);
+  assert.equal((await second).ok, true);
+  assert.deepEqual([hub.value, page.shows()], ['off', ['off', '']]);
+  assert.deepEqual(hub.tries.slice(2).map(([, body]) => body), ['value=off']);
+});
+
+test('an older change still retrying on one device never undoes a newer one from another', async () => {
+  const hub = server();
+  hub.down = 1;
+  const phone = pageOn(hub);
+  const old = phone.tap('auto');
+  await settle();
+  const mac = pageOn(hub, { skew: 0.5 });
+  await mac.tap('off');
+  await phone.pass(3);
+  assert.equal((await old).already, 'changed');
+  assert.equal(hub.value, 'off');
+});
+
+test('a device whose clock is behind still changes what it was shown', async () => {
+  const hub = server();
+  const mac = pageOn(hub);
+  await mac.tap('off');
+  const phone = pageOn(hub, { skew: -300 });
+  phone.changes.reached({ headers: { get: () => hub.made } });
+  assert.equal((await phone.tap('auto')).already, undefined);
+  assert.equal(hub.value, 'auto');
+});
+
+test('a change whose answer was lost goes again under its send id, and one a reload left goes on by itself', async () => {
+  const hub = server();
+  hub.lose = 1;
+  const page = pageOn(hub);
+  page.tap('auto');
+  await settle();
+  assert.equal(page.kept.size, 1);
+  const heard = [];
+  const back = pageOn(hub, { kept: page.kept });
+  back.changes.onLeft((m, { already }) => heard.push([m.name, already]));
+  back.changes.draw();
+  assert.deepEqual(back.shows()[0], 'auto', 'the control shows the change on its way');
+  await settle();
+  assert.deepEqual(heard, [['/_hub/settings/codex', 'sent']]);
+  assert.equal(back.kept.size, 0);
+});
+
+test('a secret never reaches the browser’s store', async () => {
+  const hub = server();
+  hub.down = 1;
+  const page = pageOn(hub);
+  page.changes.send({ url: '/_hub/settings/linear', body: { key: 'lin_api_x' }, secret: true });
+  await settle();
+  assert.equal(page.kept.size, 0);
+  await page.pass(2);
+  assert.equal(hub.tries.length, 2);
+});

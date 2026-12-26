@@ -1,5 +1,7 @@
 # The owner's confirmed tap sends a recommended reply
 
+Superseded in its Retry and in what a post with no answer leaves by [A change sent again runs once and never undoes a newer one](2026-12-26-1400-a-change-sent-again-runs-once-and-never-undoes-a-newer-one.md): a send goes again by itself where it can't post twice, and the footer always asks before it sends.
+
 [A message that wants the owner's answer gets a private recommended reply](2026-12-08-2330-a-message-that-wants-the-owners-answer-gets-a-private-recommended-reply.md)
 drew the orchestrator's recommended reply with Copy and Open message, and the board posted it nowhere: the owner
 copied it to the message by hand. The owner (12/14): "drop the copy and open message on the suggested replies for an

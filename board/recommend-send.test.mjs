@@ -74,8 +74,8 @@ test("a GitHub send never stores sending, and a second Send while its post await
 
 test('Send posts to Linear through its client, and a failure reads not sent with a red line until a retry goes', async () => {
   sendBoard([rec('r1', 'linear', { issue: 'ENG-10' })]);
-  await assert.rejects(sendRecommend(dir(), 'w/A1', 'r1', { writers: writers({ fails: 'Linear is down' }) }), /Linear is down/);
-  assert.equal(recOf('r1').failed, 'Linear is down');
+  await assert.rejects(sendRecommend(dir(), 'w/A1', 'r1', { writers: writers({ fails: 'Linear refused the key.' }) }), /Linear refused the key/);
+  assert.equal(recOf('r1').failed, 'Linear refused the key.');
   assert.equal(recOf('r1').sent, undefined);
   const w = writers();
   await sendRecommend(dir(), 'w/A1', 'r1', { writers: w });
@@ -83,6 +83,40 @@ test('Send posts to Linear through its client, and a failure reads not sent with
   assert.deepEqual(recOf('r1').sent.url, 'https://linear.app/acme/issue/ENG-10#comment-c9');
   assert.equal(recOf('r1').failed, undefined);
   assert.deepEqual(thread().filter((l) => l.kind === 'hub').map((l) => l.line), ['post-failed', 'post-cleared']);
+});
+
+// [A change sent again runs once and never undoes a newer one](../docs/adr/2026-12-26-1400-a-change-sent-again-runs-once-and-never-undoes-a-newer-one.md)
+test("a reply that is known not to have arrived is the page's to send again, and records nothing; Linear's is one comment by its id", async () => {
+  sendBoard([rec('r1', 'linear', { issue: 'ENG-10' }), rec('r2', 'github', { repo: 'o/r', pr: 53, thread: null })]);
+  const ids = [];
+  const down = (error) => ({ ...writers(), post: async () => { throw error; }, linear: () => ({ postComment: async (_issue, _body, { id }) => { ids.push(id); throw error; } }) });
+  const again = (e) => e.status === 503;
+  await assert.rejects(sendRecommend(dir(), 'w/A1', 'r1', { sendId: 's1', writers: down(Object.assign(new Error('Could not reach Linear'), { status: 502 })) }), again);
+  await assert.rejects(sendRecommend(dir(), 'w/A1', 'r1', { sendId: 's1', writers: down(Object.assign(new Error('Could not reach Linear'), { status: 502 })) }), again);
+  assert.equal(new Set(ids).size, 1);
+  assert.match(ids[0], /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-8[0-9a-f]{3}-[0-9a-f]{12}$/);
+  await assert.rejects(sendRecommend(dir(), 'w/A1', 'r2', { sendId: 's2', writers: down(Object.assign(new Error('GitHub rate limited'), { limited: 9 })) }), again);
+  assert.deepEqual([recOf('r1').failed, recOf('r2').failed, recOf('r2').posting], [undefined, undefined, undefined]);
+  assert.deepEqual(thread().filter((l) => l.kind === 'hub'), []);
+  const w = writers();
+  await sendRecommend(dir(), 'w/A1', 'r2', { sendId: 's2', writers: w });
+  await sendRecommend(dir(), 'w/A1', 'r2', { sendId: 's2', writers: w });
+  assert.equal(w.sent.length, 1, 'the same send again answers as sent');
+});
+
+test("a reply GitHub never answered, or that a server died in the middle of, posts again only on a new Send", async () => {
+  sendBoard([rec('r1', 'github', { repo: 'o/r', pr: 53, thread: null }), rec('r2', 'github', { repo: 'o/r', pr: 53, thread: null, posting: t(7), send: 's2' })]);
+  const w = writers();
+  const cut = { ...w, post: async () => { throw Object.assign(new Error('cut off'), { unsure: true }); } };
+  await assert.rejects(sendRecommend(dir(), 'w/A1', 'r1', { sendId: 's1', writers: cut }), /didn’t say whether it took this reply/);
+  await assert.rejects(sendRecommend(dir(), 'w/A1', 'r1', { sendId: 's1', writers: w }), /didn’t say whether it took this reply/);
+  await assert.rejects(sendRecommend(dir(), 'w/A1', 'r2', { sendId: 's2', writers: w }), /didn’t say whether it took this reply/);
+  assert.equal(w.sent.length, 0);
+  assert.deepEqual(recommendStates([{ recommend: { id: 'r1' } }], stored().recommends)[0].recommend.state, 'unsure');
+  await sendRecommend(dir(), 'w/A1', 'r1', { sendId: 's3', writers: w });
+  await sendRecommend(dir(), 'w/A1', 'r2', { sendId: 's4', writers: w });
+  assert.equal(w.sent.length, 2);
+  assert.deepEqual([recOf('r1').unsure, recOf('r1').posting], [undefined, undefined]);
 });
 
 test("Send queues a Slack reply unsigned in the message's thread; it reads sending until the hub posts it, then sent, or not sent once given up", async (ctx) => {
@@ -127,7 +161,7 @@ test("the hub's Slack queue posts a sent reply unsigned and records it sent, or 
   await one.record({ channel: 'D2', ts: '3.3', thread_ts: '1.1' });
   assert.equal(recOf('r1').sent.url, 'https://x/r1');
   // While it waits in the queue it takes no skip, and the owner's answer there leaves it.
-  await assert.rejects(dismissRecommend(dir(), 'w/A1', 'r2'), /the recommended reply r2 on w\/A1 is sending, so it takes no skip/);
+  await assert.rejects(dismissRecommend(dir(), 'w/A1', 'r2'), /the recommended reply r2 on w\/A1 is sending or sent, so it takes no skip/);
   await clearRecommends(dir(), 'w/A1', { source: 'slack', at: t(9), channel: 'D2', thread_ts: '1.1' });
   await two.drop('channel_not_found');
   assert.equal(recOf('r2').failed, 'channel_not_found');

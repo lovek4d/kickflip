@@ -360,6 +360,8 @@ import { failDeadScriptRuns } from './script-offers.mjs';
 import { BoardError } from './checks.mjs';
 import { recordTap } from './record-tap.mjs';
 import { UNLOGGED_TAPS } from './unlogged-taps.mjs';
+import { buildTap } from './build-taps.mjs';
+import { pageChanges } from './page-changes.mjs';
 import { draftKeeper, draftOf, pruneDrafts, readDrafts, saveDraft } from './drafts.mjs';
 import { checkBlocker } from './outside-deps.mjs';
 import { cardName, readScriptOffer, tapMerge, appendStatus, appendCommand, archiveCards, archiveCount, readArchive, moveCard, pickUp, sendPush, readMarks, readDelivered, markRead, setHidden, appendRecord } from './cards.mjs';
@@ -819,7 +821,8 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   const ready = new Promise((resolve) => { started = resolve; });
   // docs/adr/2026-12-07-2300-each-thread-line-names-who-acted.md: a request from the owner's signed-in device acts as
   // the owner, every other as the board (an agent's MCP call as its own actor, answerMcpCall).
-  const server = http.createServer((req, res) => work.request(req, res, (entry) => ready.then(() => asActor(signedIn(req) ? OWNER : BOARD, () => askedBy(entry.name, () => answer(req, res, entry))))));
+  const server = http.createServer((req, res) => work.request(req, res, (entry) => ready.then(() => asActor(signedIn(req) ? OWNER : BOARD, () => askedBy(entry.name, () => pageSends.take(req, res, () => answer(req, res, entry)))))));
+  const pageSends = pageChanges(path.join(data, 'page-changes.json'));
   // docs/adr/2026-11-17-2330-a-pure-tap-plan-decides-what-an-owner-tap-does.md
   // Runs a tap's effects (tap-say.mjs). → the tap's event id, or null.
   async function applyTap(effects, kind, body, sendId, ref) {
@@ -944,7 +947,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
         return json(res, 200, { leftIdle: leftThisTurn(built.items, await readJSON(path.join(data, 'watcher.json'), null)), topic: topic && { key: topic.key, ref: refs.get(topic.key) }, working: built.workingOn.map((w) => ({ id: w.id, kind: w.kind, card: refs.get(w.key) || null, since: w.since })),
           unread: unread.map((w) => ({ key: w.key, ref: w.ref, kind: w.kind, since: w.since })) });
       }
-      if (p === '/api/sent') return json(res, 200, { recorded: Boolean(await recordedSend(here, String(url.searchParams.get('id') || ''), String(url.searchParams.get('key') || ''))) });
+      if (p === '/api/sent') return json(res, 200, { recorded: await pageSends.has(String(url.searchParams.get('id'))) || Boolean(await recordedSend(here, String(url.searchParams.get('id') || ''), String(url.searchParams.get('key') || ''))) });
       if (p === '/api/thread') return json(res, 200, await thread(String(url.searchParams.get('key') || '')));
       if (p === '/api/sync') {
         const { board: b, kept } = await pageBoard(req);
@@ -1032,7 +1035,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
           }
           // Records no event.
           if (UNLOGGED_TAPS.has(kind)) {
-            const after = await sureRead('nothing was recorded', () => UNLOGGED_TAPS.get(kind)(here, String(body.key || ''), String(body.id || ''), { sendId }));
+            const after = await pageSends.once(sendId, () => sureRead('nothing was recorded', () => UNLOGGED_TAPS.get(kind)(here, String(body.key || ''), String(body.id || ''), { sendId })));
             if (typeof after === 'function') track(after(), { name: `${kind} of ${body.key}` });
             return json(res, 200, { id: null, board: await answerBoard(req, since) });
           }
@@ -1196,20 +1199,9 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
       }
       if ((p === '/api/try' || p === '/api/try/kill') && req.method === 'POST') {
         const body = await readBody(req);
-        const kill = p === '/api/try/kill';
         const copied = await copy();
         if (copied) return json(res, 409, { error: copied });
-        if (Object.keys(body ?? {}).join() !== 'key' || typeof body.key !== 'string' || (kill && body.key === 'main')) return json(res, 400, { error: 'Send only the task key.' });
-        try {
-          const response = await fetch(`http://127.0.0.1:${process.env.KICKFLIP_HUB_PORT || 4500}/_hub/${kill ? 'kill' : 'build'}`, {
-            method: 'POST', headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ route, key: body.key, tap: !kill || undefined }), signal: AbortSignal.timeout(10_000),
-          });
-          const out = await response.json();
-          // A Build or Kill the hub took leaves the owner's line on its card.
-          if (response.ok && body.key !== 'main') await appendCommand(here, body.key, { who: 'love', command: kill ? 'killed' : 'served' });
-          return json(res, response.status, out);
-        } catch (e) { return json(res, 502, { error: `Could not ${kill ? 'kill' : 'start'} the build: ${e.message}` }); }
+        return json(res, ...await buildTap(here, route, { kill: p === '/api/try/kill', body, sendId: String(req.headers['x-kickflip-send'] || '') || null, hold: holdSend }));
       }
       if (p === '/api/settings' && req.method === 'POST') {
         const body = await readBody(req);

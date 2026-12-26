@@ -164,16 +164,16 @@
       <div class="small muted">Shell script · ${linesOf(s.body).length} lines</div><pre class="script-pre">${esc(s.body)}</pre>${SCRIPT_TAIL[s.state](s)}</div>`;
   // [The owner's confirmed tap sends a recommended reply](../../docs/adr/2026-12-14-1830-the-owners-confirmed-tap-sends-a-recommended-reply.md)
   // The orchestrator's recommended reply to a message (domain.mjs threadOf's recommend, with its state from
-  // recommend-state.mjs) is private until the owner sends it: its footer's last part, by its state. Open's send and
-  // failed's Retry carry what app-threads.js's confirm names and the words, which it sends unedited; both states offer
-  // skip, which turns the reply down. Open's send ↗ is orange (cards.css .link-text.send-tap), Retry keeps the footer's colour.
-  const sendTap = (r, m, words, retry = false) => `<button type="button" class="link-text${retry ? '' : ' send-tap'}" data-recommend-send="${esc(r.id)}"${retry ? ' data-retry=""' : ''} data-to="${esc(VIA[r.source].slice(3))}"${r.by ? ` data-by="${esc(r.by)}"` : ''} data-words="${esc(m.text)}">${words}</button>`;
-  const dontSend = (r) => `<button type="button" class="link-text" data-recommend-dismiss="${esc(r.id)}">skip</button>`;
+  // recommend-state.mjs) is private until the owner sends it: its footer's last part, by its state. send ↗ carries what
+  // app-threads.js's confirm names and the words, which it sends unedited, and skip turns the reply down.
+  const sendTap = (r, m) => `<button type="button" class="link-text send-tap" data-recommend-send="${esc(r.id)}" data-to="${esc(VIA[r.source].slice(3))}"${r.by ? ` data-by="${esc(r.by)}"` : ''} data-words="${esc(m.text)}">send ${LINK_ARROW}</button>`
+    + ` · <button type="button" class="link-text" data-recommend-dismiss="${esc(r.id)}">skip</button>`;
   const RECOMMEND_TAG = {
-    open: (r, m) => `Private · ${sendTap(r, m, `send ${LINK_ARROW}`)} · ${dontSend(r)}`,
+    open: (r, m) => `Private · ${sendTap(r, m)}`,
     sending: () => `Private · ${globalThis.BoardUI.grayPulse('sending…')}`,
     sent: (r) => `<a href="${esc(r.sent.url)}" target="_blank" rel="noopener">Sent to ${esc(VIA[r.source].slice(3))} ${LINK_ARROW}</a>`,
-    failed: (r, m) => `Private · not sent · ${sendTap(r, m, 'Retry', true)} · ${dontSend(r)}`,
+    failed: (r, m) => `Private · not sent · ${sendTap(r, m)}`,
+    unsure: (r, m) => `Private · may have been sent · ${sendTap(r, m)}`,
     gone: () => 'Private · not posted',
   };
   const recommendTag = (m) => RECOMMEND_TAG[m.recommend.state](m.recommend, m);

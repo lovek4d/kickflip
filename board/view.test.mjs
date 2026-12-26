@@ -541,13 +541,23 @@ test("the board's Settings view, mounted then unmounted, leaves no listener, int
 // overrides and defaults are the board's Auto overrides and the hub's Board defaults, off unless given, which the
 // server's settings answer carries, its settings taking the override else the default.
 const AUTO_KEYS = ['auto_merge', 'auto_close', 'auto_start', 'pull_issues', 'linear_mirror'];
+// → a function giving every refusal showing on page: a note under its control, or a toast where the page has no DOM
+function refusalsOn(page, Element = null) {
+  const toasts = [];
+  page.win.BoardToasts.create = () => ({ toast: (text) => toasts.push(text), destroy() {} });
+  if (Element) Element.prototype.getBoundingClientRect = () => ({ top: 10, bottom: 30, left: 0, right: 40, width: 40, height: 20 });
+  return () => [...(Element ? page.win.document.body.querySelectorAll('.change-refused') : [])].map((note) => note.textContent).concat(toasts.splice(0));
+}
+// How a control shows a change on its way: null for none, else whether its last try failed.
+const changing = (el) => (el.classList.contains('changing') ? (el.classList.contains('retrying') ? 'retrying' : 'saving') : null);
+
 function settingsPage({ settings = {}, overrides = {}, defaults = {}, board = {}, routes = {}, ctx = {}, dom = false } = {}) {
   const page = fakePage(memoryStorage().localStorage);
   const Element = dom && miniDom(page.Target, page.win.document).Element;
   const root = dom ? page.win.document.body.appendChild(new Element('div')) : new page.El();
   const s = { page, root, posts: [], confirms: [], confirmAnswer: true, chosen: [], chooseAnswer: 'now', refuse: '', saved: { ...settings }, overrides: { ...overrides },
     defaults: Object.fromEntries(AUTO_KEYS.map((k) => [k, k === 'pull_issues' ? defaults[k] ?? 'off' : defaults[k] === true])), rules: [], rulesReads: 0,
-    descriptionPosts: [], description: { description: 'Sells shoes', source: 'new-board', at: '2026-11-12T12:00:00' } };
+    descriptionPosts: [], description: { description: 'Sells shoes', source: 'new-board', at: '2026-11-12T12:00:00' }, refusals: refusalsOn(page, Element) };
   const site = page.win.ClaudeSite.site;
   page.win.ClaudeSite.site = (r) => ({ ...site(r), events: async (opts) => { if (opts?.kind !== 'rules') return []; s.rulesReads++; return structuredClone(s.rules); } });
   page.win.BoardDialogs.confirm = async (text) => { s.confirms.push(text); return s.confirmAnswer; };
@@ -650,7 +660,7 @@ test("Board Settings' collapsed Overrides group counts the board's overrides in 
   assert.deepEqual([s.posts.at(-1), $('#auto_mergeStatus').textContent], [{ auto_merge: true }, 'Saved. Each verified task merges into the base branch by itself.']);
   s.refuse = 'Cannot save';
   await tap('auto_close', 'on');
-  assert.deepEqual([row('auto_close')[0][1], $('#auto_closeStatus').textContent], ['true', 'Cannot save']);
+  assert.deepEqual([row('auto_close')[0][1], s.refusals()], ['true', ['Not saved: Cannot save']]);
   s.view.unmount();
 });
 
@@ -742,7 +752,7 @@ test("Board Settings' Description textarea shows the saved text and how it was s
   s.refuse = 'A description is at most 240 characters';
   box.value = 'Too long';
   await blur();
-  assert.deepEqual([box.value, status()], ['Sells shoes and socks', 'A description is at most 240 characters']);
+  assert.deepEqual([box.value, s.refusals()], ['Sells shoes and socks', ['Not saved: A description is at most 240 characters']]);
   s.view.unmount();
 });
 
@@ -777,7 +787,7 @@ test("Board Settings' Build target lists the repo's build scripts with a default
   assert.match(sub.innerHTML, /\.kickflip\/build\b(?!-)/);
   s.refuse = 'Cannot save';
   await s.set(select, 'web');
-  assert.deepEqual([select.value, status.textContent], ['', 'Cannot save']);
+  assert.deepEqual([select.value, s.refusals()], ['', ['Not saved: Cannot save']]);
   s.view.unmount();
 });
 
@@ -870,7 +880,7 @@ test("Board Settings' Scripts: Use kickflip's copy is ticked on each kickflip bo
     [false, 'Filed <a href="#selectedCard=audit%2FT-9">chore(kickflip): build-mac script into the repo for Audit</a>']);
   s.refuse = 'chore(kickflip): release script into the repo for Audit is already filed';
   await s.toRepoTap('release');
-  assert.deepEqual([Boolean(s.$('[data-script-to-repo="release"]')), s.$('#script-releaseStatus').textContent], [true, s.refuse]);
+  assert.deepEqual([Boolean(s.$('[data-script-to-repo="release"]')), s.refusals()], [true, [`Not saved: ${s.refuse}`]]);
   s.view.unmount();
 });
 
@@ -962,7 +972,7 @@ test("Board Settings' Scripts code box shows each kickflip script, Save sends an
   s.refuse = 'script set release needs the script’s text';
   s.type('release', '  ');
   await s.save('release');
-  assert.deepEqual([s.$('#script-release').value, s.$('#script-releaseStatus').textContent, s.$('#scriptsList').hasAttribute('data-dirty')], ['  ', 'script set release needs the script’s text', true]);
+  assert.deepEqual([s.$('#script-release').value, s.refusals(), s.$('#scriptsList').hasAttribute('data-dirty')], ['  ', ['Not saved: script set release needs the script’s text'], true]);
   s.refuse = '';
   s.type('release', '#!/bin/sh\necho ship\n');
 
@@ -993,15 +1003,15 @@ test("Board Settings' Reviewers ticks the board's picks from the hub's list, wai
   const sent = [];
   let refuse = '';
   const listed = (picked) => [{ id: 'rann', name: 'Ann', slack_user: 'U1', github: 'ann' }, { id: 'rbob', name: 'Bob', slack_user: '', github: 'bob' }].map((r) => ({ ...r, picked: picked.includes(r.id) }));
-  const base = page.win.ClaudeSite.site;
-  page.win.ClaudeSite.site = (r) => ({ ...base(r), send: async (kind, data) => {
-    sent.push([kind, JSON.parse(JSON.stringify(data))]);
-    if (refuse) throw Object.assign(new Error('send failed: 400'), { status: 400, reason: refuse });
-    return { id: `e${sent.length}`, board: { reviewers: listed(data.picks) } };
-  } });
-  page.win.fetch = async (url) => {
-    const body = url.endsWith('/api/board') ? { reviewers: listed(['rann']) } : {};
-    return { ok: true, status: 200, text: async () => JSON.stringify(body), json: async () => body };
+  const refusals = refusalsOn(page);
+  page.win.fetch = async (url, opts = {}) => {
+    let body = /** @type {any} */ (url.endsWith('/api/board') ? { reviewers: listed(['rann']) } : {});
+    if (opts.method === 'POST') {
+      const data = JSON.parse(opts.body);
+      sent.push([url.split('/').at(-1), data]);
+      body = refuse ? { error: refuse } : { id: `e${sent.length}`, board: { reviewers: listed(data.picks) } };
+    }
+    return { ok: !body.error, status: body.error ? 400 : 200, text: async () => JSON.stringify(body), json: async () => body };
   };
   const view = page.win.AppViews.settings.create(root, '/orch', {});
   view.mount();
@@ -1027,7 +1037,7 @@ test("Board Settings' Reviewers ticks the board's picks from the hub's list, wai
   refuse = "the hub's reviewers have no rbob";
   tick_('rann', true);
   await saveNow();
-  assert.equal(status.textContent, "the hub's reviewers have no rbob");
+  assert.deepEqual(refusals(), ["Not saved: the hub's reviewers have no rbob"]);
   assert.equal(save.disabled, false, 'a refused Save keeps the ticks');
   view.unmount();
 });
@@ -1108,7 +1118,7 @@ test('a Landing tap saves prs and skip_draft together with no confirmation, Merg
   const page = fakePage(memoryStorage().localStorage);
   const root = new page.El();
   let refuse = false, saved = { prs: true, skip_draft: false };
-  const posts = [], confirms = [];
+  const posts = [], confirms = [], refusals = refusalsOn(page);
   page.win.BoardDialogs.confirm = async (text) => { confirms.push(text); return true; };
   page.win.fetch = async (url, opts = {}) => {
     let body = {}, status = 200;
@@ -1139,12 +1149,12 @@ test('a Landing tap saves prs and skip_draft together with no confirmation, Merg
   assert.notEqual(subOf(), draftSub, 'the sub reads the new choice');
   refuse = true;
   await tap('merge');
-  assert.deepEqual([posts.at(-1), pressed(), said()], [{ prs: false }, ['ready'], 'Cannot save']);
+  assert.deepEqual([posts.at(-1), pressed(), refusals()], [{ prs: false }, ['ready'], ['Not saved: Cannot save']]);
   assert.equal(root.querySelector('#reviewersSection').hidden, false);
   refuse = false;
   await tap('merge');
   assert.deepEqual([posts.at(-1), pressed()], [{ prs: false }, ['merge']]);
-  assert.ok(![readySaid, '', 'Cannot save'].includes(said()), said());
+  assert.ok(![readySaid, ''].includes(said()), said());
   assert.deepEqual([root.querySelector('#reviewersSection').hidden, root.querySelector('#landingSection').hidden], [true, false]);
   await tap('draft');
   assert.deepEqual([posts.at(-1), pressed(), subOf()], [{ prs: true, skip_draft: false }, ['draft'], draftSub]);
@@ -1209,11 +1219,10 @@ test("Board Settings' Close board sheet warns about active work, takes no typed 
   assert.deepEqual([s.posts, s.confirms], [[], []]);
   assert.deepEqual(s.toasts, [[true, 'Hold to close']], 'the toast sits in the sheet');
   s.hold();
-  assert.equal(s.confirm.disabled, true, 'the button waits on the hub');
   s.hold();
-  assert.deepEqual(s.posts, [['/_hub/close-board', { route: 'shop', name: 'The Shop' }, 'application/json']]);
+  assert.deepEqual(s.posts, [['/_hub/close-board', { route: 'shop', name: 'The Shop' }, 'application/json']], 'a hold while it is on its way sends no second one');
   assert.deepEqual(s.opened, []);
-  s.answer({ ok: false, json: async () => ({ error: 'Session did not stop.' }) });
+  s.answer({ ok: false, status: 409, json: async () => ({ error: 'Session did not stop.' }) });
   await s.settle();
   assert.equal(s.root.querySelector('#closeBoardError').textContent, 'Session did not stop.');
   assert.equal(s.sheet.open, true);
@@ -1367,8 +1376,9 @@ test('Rename sends the name and its route to the hub, shows its refusal in place
   await s.type(' Skate  Park ');
   s.submit();
   assert.deepEqual(s.posts, [['/_hub/rename-board', { route: 'shop', to: 'skate-park', title: 'Skate Park' }]]);
-  assert.equal(s.go.disabled, true, 'the button waits on the hub');
-  s.answer({ ok: false, json: async () => ({ error: 'Its watcher (pid 4121) did not stop; rename refused.' }) });
+  s.submit();
+  assert.equal(s.posts.length, 1, 'a second tap while it is on its way sends nothing');
+  s.answer({ ok: false, status: 409, json: async () => ({ error: 'Its watcher (pid 4121) did not stop; rename refused.' }) });
   await s.settle();
   assert.deepEqual([s.status(), s.go.disabled, s.sheet.open, s.opened], ['Its watcher (pid 4121) did not stop; rename refused.', false, true, []]);
   s.submit();
@@ -1404,13 +1414,13 @@ async function closedBoardsSettings({ answer, confirm }) {
   root.innerHTML = page.win.HubSettings.markup();
   const d = { devices: [], blocked: [], on: { on: true, sub: '', confirm: '' }, idle: { on: true, sub: '' }, rules: [], reviewers: [], nightly: { at: '02:00', summary: '2:00am', title: 'Nightly time', sub: '', hint: 'checks', jobs: [], digest: { at: '09:00', title: 'Review digest time', sub: '' } }, pause: { summary: 'Off', on: null, choices: [] }, awake: { summary: 'Off' }, linear: { title: 'Linear', sub: '', set: false }, slack: { title: 'Slack', sub: '', set: false }, reminders: { summary: '', note: '', empty: { title: '', sub: '' }, groups: [] },
     closed: [{ route: 'shop', title: 'The <Shop>', closedAt: '2026-11-01T10:00:00Z', repo: '/Users/me/shop' }] };
-  const s = { posts: [], confirms: [], changed: 0, root, page };
+  const s = { posts: [], confirms: [], changed: 0, root, page, refusals: refusalsOn(page, Element) };
   page.win.BoardDialogs.confirm = async (text) => { s.confirms.push(text); return confirm(text); };
   page.win.fetch = async (url, opts = {}) => {
     if (opts.method === 'POST') {
       s.posts.push([url, JSON.parse(opts.body)]);
       const { ok, out } = await answer(url);
-      return { ok, json: async () => out };
+      return { ok, status: ok ? 200 : 409, json: async () => out };
     }
     return { ok: true, json: async () => structuredClone(d) };
   };
@@ -1427,7 +1437,8 @@ async function closedBoardsSettings({ answer, confirm }) {
 test('Hub Settings lists closed boards; a row opens its detail sheet, whose Reopen confirms first, keeps a refused reopen on the row, then removes it after reopening', async () => {
   let refuse = true;
   let agree = false;
-  const s = await closedBoardsSettings({ answer: () => (refuse ? { ok: false, out: { error: 'Not signed in.' } } : { ok: true, out: { route: 'shop' } }), confirm: () => agree });
+  const rowWords = [];
+  const s = await closedBoardsSettings({ answer: async () => (await Promise.resolve(), rowWords.push(s.root.querySelector('[data-closed-open="shop"]').textContent), refuse ? { ok: false, out: { error: 'Not signed in.' } } : { ok: true, out: { route: 'shop' } }), confirm: () => agree });
   assert.match(s.root.innerHTML, /Closed boards[\s\S]*data-closed-open="shop"[\s\S]*The &lt;Shop&gt;/);
   s.open();
   assert.equal(s.sheet.open, true);
@@ -1442,22 +1453,22 @@ test('Hub Settings lists closed boards; a row opens its detail sheet, whose Reop
   s.tap('[data-closed-reopen="shop"]');
   await s.settle();
   assert.equal(s.sheet.open, false);
-  assert.match(s.root.innerHTML, /Not signed in/);
-  assert.match(s.root.innerHTML, /data-closed-retry="shop"/);
+  assert.deepEqual(s.refusals(), ['Not saved: Not signed in.']);
   refuse = false;
-  s.tap('[data-closed-retry="shop"]');
-  assert.match(s.root.querySelector('[data-closed-open="shop"]').textContent, /reopening…/);
+  s.open();
+  s.tap('[data-closed-reopen="shop"]');
   await s.settle();
+  assert.match(rowWords.at(-1), /reopening…/);
   assert.deepEqual(s.posts.at(-1), ['/_hub/reopen-board', { route: 'shop' }]);
   assert.match(s.root.innerHTML, /No closed boards/);
   assert.equal(s.changed, 1);
   s.view.unmount();
 });
 
-test("a closed board's Delete asks for its title typed exactly in a sheet saying what goes and stays, reads deleting… on its row, shows a refusal with Retry, and the row is gone once deleted", async () => {
+test("a closed board's Delete asks for its title typed exactly in a sheet saying what goes and stays, reads deleting… on its row, shows a refusal under it, and the row is gone once deleted", async () => {
   let refuse = true;
   const rowWords = [];
-  const s = await closedBoardsSettings({ answer: () => (rowWords.push(s.root.querySelector('[data-closed-open="shop"]')?.textContent), refuse ? { ok: false, out: { error: '/w/S1 holds uncommitted work; commit or remove it, then delete again.' } } : { ok: true, out: { route: 'shop' } }), confirm: () => true });
+  const s = await closedBoardsSettings({ answer: async () => (await Promise.resolve(), rowWords.push(s.root.querySelector('[data-closed-open="shop"]')?.textContent), refuse ? { ok: false, out: { error: '/w/S1 holds uncommitted work; commit or remove it, then delete again.' } } : { ok: true, out: { route: 'shop' } }), confirm: () => true });
   const ask = s.root.querySelector('#deleteSheet');
   const typed = s.root.querySelector('#deleteTyped');
   const confirm = s.root.querySelector('#deleteConfirm');
@@ -1488,12 +1499,14 @@ test("a closed board's Delete asks for its title typed exactly in a sheet saying
   assert.match(rowWords[0], /deleting…/);
   assert.deepEqual([ask.open, s.sheet.open], [false, false]);
   assert.deepEqual(s.posts, [['/_hub/delete-board', { route: 'shop' }]]);
-  assert.match(s.root.innerHTML, /holds uncommitted work/);
+  assert.match(s.refusals()[0], /holds uncommitted work/);
   refuse = false;
-  s.tap('[data-closed-retry="shop"]');
+  s.open();
+  s.tap('[data-closed-delete="shop"]');
+  type('The <Shop>');
+  s.page.fire(form, 'submit');
   await s.settle();
   assert.equal(s.posts.length, 2);
-  assert.equal(ask.open, false, 'Retry repeats the confirmed delete without asking again');
   assert.deepEqual(s.confirms, []);
   assert.match(s.root.innerHTML, /No closed boards/);
   assert.equal(s.changed, 1);
@@ -1526,8 +1539,8 @@ test("a copy of the Hub page's data saved while the page listed its sites paints
 // A row of Hub settings' Overnight work, as the hub answers it.
 const overnightJob = (on) => ({ id: 'triage', title: 'Triage', icon: 'moon', sub: '', on, last: { tone: 'never', text: 'Never run' } });
 
-// docs/adr/2026-11-03-1915-every-pending-control-waits-in-one-style.md
-test("a Hub page form waits on its tapped control: Codex share's tapped segment spins and the other choices are disabled, the Pause stepper's tapped step spins, and Hub Settings' toggle keeps its face, disabled, with a spinner beside it, until the hub answers", async () => {
+// [A change sent again runs once and never undoes a newer one](../docs/adr/2026-12-26-1400-a-change-sent-again-runs-once-and-never-undoes-a-newer-one.md)
+test("a Hub page form shows its change at once and pulses until the hub has it: Codex share's tapped segment, the Pause stepper's number, which steps on meanwhile, and Hub Settings' toggle", async () => {
   const page = fakePage(memoryStorage().localStorage);
   const { Element } = miniDom(page.Target, page.win.document);
   Element.prototype.setSelectionRange = () => {};
@@ -1551,7 +1564,7 @@ test("a Hub page form waits on its tapped control: Codex share's tapped segment 
   const settle = async () => { for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r)); };
   view.mount();
   await settle();
-  const looks = (form) => form.querySelectorAll('button').map((b) => (b.getAttribute('aria-busy') ? 'waits' : b.disabled ? 'disabled' : 'on'));
+  const looks = (form) => form.querySelectorAll('button').map((b) => [b.getAttribute('aria-pressed'), b.disabled, changing(b)]);
   // The Hub page and its settings each wire their own forms, the settings over their own section.
   const submit = (form, submitter) => {
     if (submitter) submitter.name = submitter.getAttribute('name');
@@ -1561,26 +1574,31 @@ test("a Hub page form waits on its tapped control: Codex share's tapped segment 
 
   const codex = () => root.querySelector('form[action="/_hub/settings/codex"]');
   submit(codex(), codex().querySelector('button[value="half"]'));
-  assert.deepEqual(looks(codex()), ['waits', 'disabled', 'disabled']);
+  assert.deepEqual(looks(codex()), [['true', false, 'saving'], ['false', false, null], ['false', false, null]]);
   assert.deepEqual(posts.at(-1), ['/_hub/settings/codex', 'value=half']);
+  hub.codex.choices = choices('half');
   await ok();
-  assert.deepEqual(looks(codex()), ['on', 'on', 'on']);
+  assert.deepEqual(looks(codex()), [['true', false, null], ['false', false, null], ['false', false, null]]);
 
   const step = () => root.querySelector('form[action="/_hub/settings/pause-at"]');
+  const number = () => [step().querySelector('output').textContent, changing(step().querySelector('output'))];
   submit(step(), step().querySelector('button[value="95"]'));
-  assert.deepEqual(looks(step()), ['disabled', 'waits']);
+  assert.deepEqual(number(), ['95%', 'saving']);
+  submit(step(), step().querySelectorAll('button')[1]);
+  assert.deepEqual([number(), posts.slice(-2).map(([, body]) => body)], [['Off', 'saving'], ['value=95', 'value=100']], 'a second step takes the first one’s place');
+  hub.pause.pause_at = 100;
   await ok();
-  assert.deepEqual(looks(step()), ['on', 'on']);
+  assert.deepEqual(number(), ['Off', null]);
 
   const job = root.querySelector('.settings-modal input[type="checkbox"][data-submit]');
   job.checked = true;
   submit(job.closest('form'), null);
-  assert.deepEqual([job.disabled, job.getAttribute('aria-busy'), job.previousSibling?.getAttribute('class')], [true, 'true', 'try-spin tap-beside']);
+  assert.deepEqual([job.checked, job.disabled, changing(job)], [true, false, 'saving']);
   assert.deepEqual(posts.at(-1), ['/_hub/settings/overnight', 'job=triage&value=on']);
   answer({ ok: true, json: async () => structuredClone({ ...settings, nightly: { ...settings.nightly, jobs: [overnightJob(true)] } }) });
   await settle();
   const after = root.querySelector('.settings-modal input[type="checkbox"][data-submit]');
-  assert.deepEqual([after.hasAttribute('checked'), after.disabled, after.getAttribute('aria-busy'), root.querySelectorAll('.tap-beside').length], [true, false, null, 0]);
+  assert.deepEqual([after.hasAttribute('checked'), changing(after)], [true, null]);
   view.unmount();
 });
 
@@ -1626,6 +1644,7 @@ function hubDevice(hub) {
   page.win.FormData = class { constructor(form) { return form.querySelectorAll('input[name]').filter((i) => !i.disabled && (i.getAttribute('type') !== 'checkbox' || i.checked)).map((i) => [i.getAttribute('name'), i.value]); } };
   page.win.indexedDB = memoryIndexedDB();
   page.win.fetch = hub.fetch;
+  const refusals = refusalsOn(page, Element);
   async function open(hash) {
     const root = page.win.document.body.appendChild(new Element('div'));
     root.innerHTML = page.win.AppViews.hub.markup();
@@ -1636,11 +1655,11 @@ function hubDevice(hub) {
     const box = (sel) => root.querySelector(sel);
     return { root, view,
       leave() { view.unmount(); root.remove(); },
-      toasts: () => root.querySelectorAll('.toast').map((t) => t.textContent),
       on: (sel) => box(sel).hasAttribute('checked'),
-      waits: (sel) => { const el = box(sel); return el.disabled && el.getAttribute('aria-busy') === 'true' && root.querySelectorAll('.try-spin.tap-beside').length === 1; } };
+      // What the switch shows, and how its change is doing.
+      shows: (sel) => [Boolean(box(sel).checked), changing(box(sel))] };
   }
-  return { page, open, copy: (url) => page.win.indexedDB.pages.get(url)?.body.data };
+  return { page, open, refusals, copy: (url) => page.win.indexedDB.pages.get(url)?.body.data };
 }
 // Each way a hub setting saves: a switch in the hub page's forms, the footer's auto update, and Hub settings' own forms.
 const HUB_SAVES = [
@@ -1657,18 +1676,18 @@ function flip({ page }, at, setting) {
 }
 
 for (const setting of HUB_SAVES) {
-  test(`${setting.name} on the hub page waits, disabled with its spinner, until the hub's answer is drawn and in the copy, so it holds on return before the live answer is in`, async () => {
+  test(`${setting.name} on the hub page pulses until the hub's answer is drawn and in the copy, so it holds on return before the live answer is in`, async () => {
     const hub = stampedHub();
     const device = hubDevice(hub);
     const at = await device.open(setting.hash);
     assert.equal(at.on(setting.box), !setting.to);
     flip(device, at, setting);
     await hubSettle();
-    assert.equal(at.waits(setting.box), true, 'disabled, with its spinner, while the save is out');
+    assert.deepEqual(at.shows(setting.box), [setting.to, 'saving']);
     hub.saves[0].take({ [setting.key]: setting.to });
     const saved = hub.stamp;
     await hubSettle();
-    assert.deepEqual([at.on(setting.box), at.root.querySelector(setting.box).disabled, at.root.querySelectorAll('.tap-beside').length], [setting.to, false, 0]);
+    assert.deepEqual([at.on(setting.box), ...at.shows(setting.box)], [setting.to, setting.to, null]);
     assert.equal(device.copy(setting.url).stamp, saved, 'the copy is the save’s own answer');
     at.leave();
 
@@ -1689,7 +1708,7 @@ for (const setting of HUB_SAVES) {
       flip(device, at, setting);
       const old = () => hub.loads.filter((l) => l.url === setting.url).forEach((l) => l.release());
       assert.ok(hub.loads.some((l) => l.url === setting.url));
-      if (landing === 'during') { old(); await hubSettle(); assert.equal(at.waits(setting.box), true, 'a load landing meanwhile leaves the wait'); }
+      if (landing === 'during') { old(); await hubSettle(); assert.deepEqual(at.shows(setting.box), [setting.to, 'saving'], 'a load landing meanwhile keeps the new value'); }
       if (landing === 'gone') at.leave();
       hub.saves[0].take({ [setting.key]: setting.to });
       await hubSettle();
@@ -1704,19 +1723,37 @@ for (const setting of HUB_SAVES) {
     }
   });
 
-  test(`${setting.name} on the hub page goes back to its old value with a toast when the hub refuses or can't be reached`, async () => {
-    for (const { fail, words } of [{ fail: (s) => s.refuse('Keep the Mac on AC power.'), words: 'Keep the Mac on AC power.' }, { fail: (s) => s.lose(), words: 'Could not save. Is the host awake?' }]) {
+  test(`${setting.name} on the hub page goes back to its old value with the reason beside it when the hub refuses`, async () => {
+    const hub = stampedHub();
+    const device = hubDevice(hub);
+    const at = await device.open(setting.hash);
+    flip(device, at, setting);
+    await hubSettle();
+    hub.saves[0].refuse('Keep the Mac on AC power.');
+    await hubSettle();
+    assert.deepEqual([at.on(setting.box), ...at.shows(setting.box)], [!setting.to, !setting.to, null]);
+    assert.deepEqual(device.refusals(), ['Not saved: Keep the Mac on AC power.']);
+    at.leave();
+  });
+
+  test(`${setting.name} on the hub page keeps its new value, red, while the hub can't be reached, and goes again by itself, the page left or not`, async () => {
+    for (const leaves of [false, true]) {
       const hub = stampedHub();
       const device = hubDevice(hub);
-      const at = await device.open(setting.hash);
+      let at = await device.open(setting.hash);
       flip(device, at, setting);
       await hubSettle();
-      fail(hub.saves[0]);
+      for (const n of [0, 1]) {
+        hub.saves[n].lose();
+        await hubSettle();
+        assert.deepEqual([...at.shows(setting.box), device.refusals()], [setting.to, 'retrying', []]);
+        if (leaves && n === 1) at.leave();
+        while (hub.saves.length < n + 2) { device.page.advance(1000); device.page.runTimers(1000); await hubSettle(); }
+      }
+      hub.saves[2].take({ [setting.key]: setting.to });
       await hubSettle();
-      const el = at.root.querySelector(setting.box);
-      assert.deepEqual([at.on(setting.box), Boolean(el.checked), el.disabled], [!setting.to, !setting.to, false]);
-      assert.equal(at.toasts().length, 1);
-      assert.ok(at.toasts()[0].includes(words), at.toasts()[0]);
+      if (leaves) at = await device.open(setting.hash);
+      assert.deepEqual([at.on(setting.box), ...at.shows(setting.box), hub.saves.length], [setting.to, setting.to, null, 3]);
       at.leave();
     }
   });
@@ -1741,7 +1778,7 @@ test("another device's later change wins over a save, whichever answer lands fir
     assert.equal(mine.awake, false);
     const high = hub.stamp;
     const take = () => { hub.stamp = high - 10; saved.take({ awake: true }); hub.stamp = high; };
-    if (laterFirst) { later.release(); await hubSettle(); assert.equal(at.waits(setting.box), true, 'the spinner rests on the save’s own answer'); take(); } else { take(); await hubSettle(); later.release(); }
+    if (laterFirst) { later.release(); await hubSettle(); assert.deepEqual(at.shows(setting.box), [true, 'saving'], 'the pulse rests on the save’s own answer'); take(); } else { take(); await hubSettle(); later.release(); }
     await hubSettle();
     assert.equal(at.on(setting.box), false, `later first: ${laterFirst}`);
     assert.equal(device.copy('/_hub/api/hub').awake.on, false);
@@ -1757,7 +1794,7 @@ test("after the hub restarts, its next answer beats the copy's stamp", async () 
   assert.ok(restarted.nextStamp(9500) > 9000, 'a new process starts from the clock');
 });
 
-test("two hub pages open on one hub: a change on one shows on the other from the hub's signal alone, and a signal during a save is read once its answer is drawn", async () => {
+test("two hub pages open on one hub: a change on one shows on the other from the hub's signal alone, and a signal during a save leaves the new value", async () => {
   const [awake, auto] = HUB_SAVES;
   const hub = stampedHub();
   const devices = [hubDevice(hub), hubDevice(hub)];
@@ -1773,14 +1810,12 @@ test("two hub pages open on one hub: a change on one shows on the other from the
 
   flip(devices[0], mine, auto);
   await hubSettle();
-  hub.asked.length = 0;
   hub.signal();
   await hubSettle();
-  assert.equal(hub.asked.filter((u) => u === '/_hub/api/hub').length, 1, 'only the other page reads while this one saves');
+  assert.deepEqual([mine.shows(auto.box), other.shows(auto.box)], [[false, 'saving'], [true, null]]);
   hub.saves[1].take({ auto: false });
   await hubSettle();
-  assert.equal(hub.asked.filter((u) => u === '/_hub/api/hub').length, 2, 'the kept signal is read');
-  assert.equal(mine.on(auto.box), false);
+  assert.deepEqual(mine.shows(auto.box), [false, null]);
   mine.leave();
   other.leave();
   assert.equal(hub.signals.size, 0);
@@ -3721,13 +3756,13 @@ test('bare repo lookups debounce, cancel when edited or closed, and ignore stale
   assert.equal(urls.some((url) => url.includes('cancel') || url.includes('first')), false);
 });
 
-test('Board Settings saves each Tickets change at once, shows the source and Hub’s key as a status word, opens Hub’s key modal over it for Linear without a working key, and Done waits for a save', async () => {
+test('Board Settings saves each Tickets change at once, shows the source and Hub’s key as a status word, opens Hub’s key modal over it for Linear without a working key, and Done closes while a save is on its way', async () => {
   const page = repoPage(true);
   const { doc, Element } = page;
   const root = doc.body.appendChild(new Element('div'));
   root.innerHTML = page.win.AppViews.settings.markup();
   let settings = { auto_merge: false, tickets: { source: 'github', account: 'lovek4d' } }, refuse = false, hold = null, hubKey = 'refused';
-  const posts = [], keyPosts = [], dismissed = [];
+  const posts = [], keyPosts = [], dismissed = [], refusals = refusalsOn(page, Element);
   const KEYS = { url: 'https://linear.app/settings/account/security', label: 'Linear › Settings › Security & access › Personal API keys' };
   const words = () => (hubKey === 'works' ? { set: true, title: 'Acme workspace', sub: 'Key ••••••••', summary: 'Key set · Acme workspace' }
     : { set: true, refused: true, title: 'Acme workspace', down: 'not ready', sub: `Linear refused the key. Make a new one in ${KEYS.label} and paste it here.`, keys: KEYS, summary: 'Key doesn’t work · Acme workspace' });
@@ -3742,7 +3777,7 @@ test('Board Settings saves each Tickets change at once, shows the source and Hub
       if (options.method === 'POST') {
         posts.push(JSON.parse(options.body));
         await hold?.promise;
-        if (refuse) return { ok: false, json: async () => ({ error: 'Try again.' }) };
+        if (refuse) return { ok: false, status: 400, json: async () => ({ error: 'No GitHub repo.' }) };
         settings = { ...settings, ...JSON.parse(options.body) };
       }
       return repoResponse({ settings, overrides: {}, defaults: {} });
@@ -3765,9 +3800,8 @@ test('Board Settings saves each Tickets change at once, shows the source and Hub
   assert.equal(control.querySelector('[data-tk-status]').textContent, 'github · Linear refused the key');
   refuse = true; page.fire(control, 'click', { target: control.querySelector('[data-tk-source="none"]') }); await tick();
   assert.deepEqual(posts.at(-1), { tickets: { source: 'none' } });
-  assert.equal(status.textContent, 'Try again.');
-  assert.equal(form.hasAttribute('data-dirty'), true);
-  refuse = false; page.fire(form, 'submit'); await tick();
+  assert.deepEqual([refusals(), pressed(), form.hasAttribute('data-dirty')], [['Not saved: No GitHub repo.'], 'github', false], 'a refusal puts the source back');
+  refuse = false; page.fire(control, 'click', { target: control.querySelector('[data-tk-source="none"]') }); await tick();
   assert.deepEqual(posts.at(-1), { tickets: { source: 'none' } });
   assert.equal(status.textContent, 'Saved');
   assert.equal(form.hasAttribute('data-dirty'), false);
@@ -3795,7 +3829,7 @@ test('Board Settings saves each Tickets change at once, shows the source and Hub
   page.fire(keyModal.querySelector('.setting-content'), 'paste', { target: keyModal.querySelector('#linearKey'), clipboardData: { getData: () => ' lin_api_new ' } });
   assert.deepEqual(keyPosts, ['key=lin_api_new']);
   assert.match(keyModal.textContent, /Checking the key with Linear…/);
-  assert.deepEqual([keyModal.querySelector('.settings-footer [data-lk-done]').getAttribute('aria-busy'), pressed()], ['true', 'none']);
+  assert.equal(pressed(), 'none');
   hold.resolve(); hold = null;
   await tick(); await tick(); await tick();
   assert.equal(doc.getElementById('linearKeyModal'), null);
@@ -3813,21 +3847,13 @@ test('Board Settings saves each Tickets change at once, shows the source and Hub
   page.fire(root.querySelector('#ticketsForm'), 'change', { target: team });
   page.fire(control, 'change', { target: team });
   assert.deepEqual(posts.at(-1), { tickets: { source: 'linear', workspace: 'acme', team: 'OPS', project: 'p2' } });
-  // The changed select keeps its face, disabled, with the spinner after its caption; every other tickets control is disabled.
   const field = (tk) => control.querySelector(`[data-tk="${tk}"]`);
-  assert.deepEqual([status.textContent, field('team').disabled, field('team').getAttribute('aria-busy'), field('team').closest('label').querySelector('span > .tap-beside') !== null],
-    ['', true, 'true', true]);
-  assert.deepEqual([field('project').disabled, control.querySelectorAll('[data-tk-source]').every((b) => b.disabled)], [true, true]);
-  assert.deepEqual([done.getAttribute('aria-busy'), done.disabled], ['true', true]);
+  assert.deepEqual([status.textContent, changing(field('team')), field('team').value, field('team').disabled, field('project').disabled], ['', 'saving', 'OPS', false, false]);
   page.fire(modal, 'click', { target: done });
-  page.fire(modal, 'click', { target: root.querySelector('.sheet-head [data-settings-dismiss]') });
-  await tick();
-  assert.equal(dismissed.length, 0);
+  assert.deepEqual([dismissed.length, posts.length], [1, 4], 'Done closes at once, and sends the change on its way no second time');
   hold.resolve(); hold = null;
   await tick(); await tick();
-  assert.equal(status.textContent, 'Saved');
-  assert.deepEqual([done.getAttribute('aria-busy'), field('team').disabled, field('team').getAttribute('aria-busy'), control.querySelectorAll('.tap-beside').length], [null, false, null, 0]);
-  assert.equal(dismissed.length, 1);
+  assert.deepEqual([status.textContent, changing(field('team')), field('team').value], ['Saved', null, 'OPS']);
   view.unmount();
 });
 
@@ -3955,7 +3981,7 @@ test('Board Settings shows the repo as text, changes only its branch as JSON and
   page.win.BoardDialogs.branchSheet = (options) => { selected = options; return () => { closed++; }; };
   page.win.fetch = async (url, options = {}) => {
     if (url === '/_hub/board-repo/orch') {
-      if (options.method === 'POST') { posts.push([url, { ...options.headers }, JSON.parse(options.body)]); return repoResponse({ github: 'owner/project', ...JSON.parse(options.body), repo: '/clone' }); }
+      if (options.method === 'POST') { posts.push([url, options.headers['content-type'], JSON.parse(options.body)]); return repoResponse({ github: 'owner/project', ...JSON.parse(options.body), repo: '/clone' }); }
       return repoResponse({ github: 'owner/project', branch: 'main' });
     }
     return repoResponse({});
@@ -3967,7 +3993,7 @@ test('Board Settings shows the repo as text, changes only its branch as JSON and
   page.fire(root.querySelector('#boardRepo'), 'click');
   assert.equal(selected.repo.github, 'owner/project');
   await selected.save({ branch: 'develop' });
-  assert.deepEqual(posts, [['/_hub/board-repo/orch', { 'content-type': 'application/json' }, { branch: 'develop' }]]);
+  assert.deepEqual(posts, [['/_hub/board-repo/orch', 'application/json', { branch: 'develop' }]]);
   assert.equal(root.querySelector('#boardRepoValue').textContent, 'owner/project · develop');
   assert.match(root.querySelector('#boardRepoStatus').textContent, /session has been told/);
   view.unmount();
@@ -5645,27 +5671,52 @@ async function buildBoardOn(kind, change = {}) {
   const card = workCard('R1', { ref: 'INT-41', lane: 'progress', holdable: true, try: { kind, script: true, changes: true, ...change } });
   const b = boardOnDom({ open: ['w/R1'], board: boardOf([card]), threads: {}, confirm: true });
   const original = b.page.win.fetch;
-  const posts = [];
-  const answer = { of: { status: 'started' }, log: 'npm ci\n' };
+  const posts = [], sendIds = [];
+  const answer = /** @type {any} */ ({ of: { status: 'started' }, log: 'npm ci\n' });
   b.page.win.fetch = async (url, opts = {}) => {
-    if (/\/api\/try(\/kill)?$/.test(url)) { posts.push([url.replace('https://mac.ts.net/board-a', ''), JSON.parse(opts.body)]); return { ok: !answer.of.error, json: async () => answer.of }; }
+    if (/\/api\/try(\/kill)?$/.test(url)) { posts.push([url.replace('https://mac.ts.net/board-a', ''), JSON.parse(opts.body)]); sendIds.push(opts.headers['x-kickflip-send']); return { ok: !answer.of.error, status: answer.of.status_code ?? (answer.of.error ? 409 : 200), json: async () => answer.of }; }
     if (url.includes('/api/try/log')) { posts.push([url.replace('https://mac.ts.net/board-a', '')]); return { ok: true, status: 200, json: async () => ({ text: answer.log, truncated: false, ...answer.timed }) }; }
     return original(url, opts);
   };
   await b.settle();
   const sheet = b.root.querySelector('#buildSheet');
-  return { ...b, sheet, posts, answer, card, shows: (next) => b.change({ board: boardOf([{ ...card, try: { ...card.try, ...next } }]) }),
+  return { ...b, sheet, posts, sendIds, answer, card, shows: (next) => b.change({ board: boardOf([{ ...card, try: { ...card.try, ...next } }]) }),
     tap: async (host, selector) => { b.page.fire(host, 'click', { target: b.root.querySelector(selector) }); await b.settle(); } };
 }
 
-test('Build starts at once with no question, a refusal toasts it, and the limit shows its own words as a dialog', async () => {
+// [A change sent again runs once and never undoes a newer one](../docs/adr/2026-12-26-1400-a-change-sent-again-runs-once-and-never-undoes-a-newer-one.md)
+test('a Build the hub is out of reach for goes again by itself under one send id, its button waiting, and a Kill takes a Build still on its way back', async () => {
+  const b = await buildBoardOn('web');
+  const button = () => b.root.querySelector('[data-build]');
+  b.answer.of = { error: 'Could not start the build: fetch failed', status_code: 502 };
+  await b.tap(b.root, '[data-build]');
+  assert.deepEqual([unsentTaps(b, 'w/R1').map(([words, how]) => [words, how]), button().disabled], [[['Build started', 'retrying']], true]);
+  await retried(b);
+  b.answer.of = { status: 'started' };
+  await retried(b);
+  assert.deepEqual([b.posts.length, new Set(b.sendIds).size, unsentTaps(b, 'w/R1')], [3, 1, []]);
+
+  b.answer.of = { error: 'The hub is restarting', status_code: 503 };
+  const { soloTap, soloSends } = b.view.B;
+  soloTap('w/R1', 'build');
+  await b.settle();
+  b.answer.of = { status: 'stopped' };
+  soloTap('w/R1', 'kill');
+  await b.settle();
+  await retried(b);
+  assert.deepEqual([b.posts.slice(3).map(([url]) => url), soloSends().length], [['/api/try', '/api/try/kill'], 0]);
+  assert.deepEqual(b.sent.map(([kind, data]) => [kind, data.tap.kind]), [['take-back', 'build']]);
+  b.view.unmount();
+});
+
+test('Build starts at once with no question, a refusal reads on its line, and the limit shows its own words as a dialog', async () => {
   for (const kind of ['web', 'app']) {
     const b = await buildBoardOn(kind);
     assert.equal(b.root.querySelector('.workflow').children.at(-1).textContent, 'Build');
     b.answer.of = { error: 'Already running' };
     await b.tap(b.root, '[data-build]');
     assert.deepEqual([b.confirms, b.posts, b.sheet.open], [[], [['/api/try', { key: 'w/R1' }]], false]);
-    assert.match(b.root.textContent, /Already running/);
+    assert.match(b.root.querySelector('[data-thread="w/R1"]').textContent, /Build started.*refused: Already running/);
     const cap = 'The hub is at its cap of 2 parallel builds. Kill another build, or raise Maximum parallel builds in Hub settings.';
     b.answer.of = { error: cap, ask: 'cap' };
     await b.tap(b.root, '[data-build]');
@@ -7232,7 +7283,36 @@ test("a script offer's Run sends only after a full hold, naming the script and i
 });
 
 // docs/adr/2026-12-14-1830-the-owners-confirmed-tap-sends-a-recommended-reply.md
-test("an open recommended reply's skip turns it down with no confirm, waiting until the board answers", async () => {
+// [A change sent again runs once and never undoes a newer one](../docs/adr/2026-12-26-1400-a-change-sent-again-runs-once-and-never-undoes-a-newer-one.md)
+test("a recommended reply's send asks once, then pulses on its own button and goes again by itself under one send id; a refusal frees it with why in a toast", async () => {
+  const line = { ts: '2026-11-13T10:00:00Z', who: 'claude', text: 'Friday.', recommend: { id: 'r1', source: 'github', url: 'https://github.com/o/r/pull/5', state: 'open', by: 'Ann' } };
+  const sends = heldSends();
+  const b = boardOnDom({ open: ['w/Z'], board: boardOf([workCard('Z', { lane: 'progress' })]), threads: { 'w/Z': [line] }, send: sends.send, confirm: true });
+  await b.settle();
+  const button = () => b.root.querySelector('[data-thread="w/Z"] button[data-recommend-send]');
+  const look = () => ['trying', 'retrying'].filter((c) => button().classList.contains(c));
+  const tap = async () => { b.page.fire(b.root, 'click', { target: button(), detail: 1 }); await b.settle(); };
+  await tap();
+  assert.deepEqual([b.confirms.length, sentNoIds(b), look(), button().getAttribute('title')], [1, [['recommend-send', { key: 'w/Z', id: 'r1' }]], ['trying'], 'Send reply: sending']);
+  await tap();
+  assert.deepEqual([b.confirms.length, b.sent.length], [1, 1], 'a tap while it is on its way asks and sends nothing');
+  sends.answer(false);
+  await b.settle();
+  assert.deepEqual(look(), ['trying', 'retrying']);
+  await tap();
+  assert.deepEqual([b.confirms.length, b.sent.length], [1, 2], 'a tap on the red one tries at once');
+  sends.answer(false);
+  await b.settle();
+  await retried(b);
+  assert.deepEqual([b.sent.length, new Set(b.sent.map(([, data]) => data.sendId)).size], [3, 1]);
+  sends.refuse('GitHub: this conversation is locked');
+  await b.settle();
+  assert.deepEqual([look(), button().getAttribute('title')], [[], null]);
+  assert.match(b.root.textContent, /Not sent: GitHub: this conversation is locked/);
+  b.view.unmount();
+});
+
+test("an open recommended reply's skip turns it down with no confirm, pulsing until the board answers", async () => {
   const line = { ts: '2026-11-13T10:00:00Z', who: 'claude', text: 'Friday.', recommend: { id: 'r1', source: 'slack', url: 'https://acme.slack.com/archives/D2/p2000', state: 'open' } };
   const sends = heldSends();
   const b = boardOnDom({ open: ['w/Z'], board: boardOf([workCard('Z', { lane: 'progress' })]), threads: { 'w/Z': [line] }, send: sends.send });
@@ -7240,14 +7320,14 @@ test("an open recommended reply's skip turns it down with no confirm, waiting un
   const tap = () => b.root.querySelector('[data-thread="w/Z"] button[data-recommend-dismiss]');
   b.page.fire(b.root, 'click', { target: tap(), detail: 1 });
   await b.settle();
-  assert.deepEqual([JSON.parse(JSON.stringify(b.sent)), b.confirms, tap().disabled], [[['recommend-dismiss', { key: 'w/Z', id: 'r1' }]], [], true]);
+  assert.deepEqual([sentNoIds(b), b.confirms, tap().classList.contains('trying')], [[['recommend-dismiss', { key: 'w/Z', id: 'r1' }]], [], true]);
   sends.answer();
   await b.settle();
   b.view.unmount();
 });
 
 // [Each repo's test time limit adjusts itself](../docs/adr/2026-12-22-0700-each-repos-test-time-limit-adjusts-itself.md)
-test('Stop on tests past their limit confirms first, then sends once, waiting until the board answers', async () => {
+test('Stop on tests past their limit confirms first, then sends once, pulsing until the board answers', async () => {
   const line = { ts: '2026-12-22T07:00:00Z', who: 'claude', kind: 'hub', line: 'tests-past-limit', tone: 'orange', text: 'Tests past their 5 minute limit, still running: orchestrator asked' };
   const sends = heldSends();
   const b = boardOnDom({ open: ['w/Z'], board: boardOf([workCard('Z', { lane: 'progress' })]), threads: { 'w/Z': [line] }, send: sends.send, confirm: true });
@@ -7255,7 +7335,7 @@ test('Stop on tests past their limit confirms first, then sends once, waiting un
   const tap = () => b.root.querySelector('[data-thread="w/Z"] button[data-tests-stop]');
   b.page.fire(b.root, 'click', { target: tap(), detail: 1 });
   await b.settle();
-  assert.deepEqual([b.confirms, JSON.parse(JSON.stringify(b.sent)), tap().disabled], [['Stop these tests? The merge or hand-back they are for fails, and the builder picks it up.'], [['tests-stop', { key: 'w/Z' }]], true]);
+  assert.deepEqual([b.confirms, sentNoIds(b), tap().classList.contains('trying')], [['Stop these tests? The merge or hand-back they are for fails, and the builder picks it up.'], [['tests-stop', { key: 'w/Z' }]], true]);
   sends.answer();
   await b.settle();
   b.view.unmount();
@@ -9154,7 +9234,7 @@ test('Board Settings holds every automatic job in one collapsed Overrides group,
 });
 
 // docs/adr/2026-11-03-1921-board-settings-grant-a-boards-session-permissions.md
-test("Board Settings' Permissions switches sit below Auto, wait for the server with a spinner beside them, and note no refusal", async () => {
+test("Board Settings' Permissions switches sit below Auto, switch at the tap and pulse until the server has it, and note no denied command", async () => {
   const page = fakePage(memoryStorage().localStorage);
   const html = page.win.AppViews.settings.markup({}, { siteTitle: 'Orch' });
   assert.ok(html.indexOf('<h2>Auto</h2>') < html.indexOf('<h2>Permissions</h2>') && html.indexOf('<h2>Permissions</h2>') < html.indexOf('<h2>Reviewers</h2>'));
@@ -9173,6 +9253,7 @@ test("Board Settings' Permissions switches sit below Auto, wait for the server w
     return new Promise((resolve) => { answer = (ok = true) => { if (ok) state[posts.at(-1).id] = posts.at(-1).on; resolve(ok ? reply(view()) : reply({ error: 'Cannot save' }, false)); }; });
   };
   const { Element } = miniDom(page.Target, page.win.document);
+  const refusals = refusalsOn(page, Element);
   const mount = async () => {
     const root = page.win.document.body.appendChild(new Element('div'));
     root.innerHTML = html;
@@ -9196,11 +9277,10 @@ test("Board Settings' Permissions switches sit below Auto, wait for the server w
   change('approvePr');
   await tick();
   assert.deepEqual(posts, [{ id: 'approvePr', on: true }]);
-  assert.deepEqual([toggle('approvePr').checked, toggle('approvePr').disabled, toggle('approvePr').classList.contains('tap-waiting')], [false, true, true], 'nothing changes before the server answers');
-  assert.ok(toggle('approvePr').parentNode.querySelector('.toggle-spin'), 'the spinner sits beside the switch');
+  assert.deepEqual([toggle('approvePr').checked, toggle('approvePr').disabled, changing(toggle('approvePr'))], [true, false, 'saving']);
   answer();
   await tick(); await tick();
-  assert.deepEqual([toggle('approvePr').checked, toggle('approvePr').disabled, toggle('approvePr').classList.contains('tap-waiting')], [true, false, false]);
+  assert.deepEqual([toggle('approvePr').checked, toggle('approvePr').disabled, changing(toggle('approvePr'))], [true, false, null]);
   assert.match(root.querySelector('#perm-approvePrStatus').textContent, /^Saved\./);
 
   toggle('runRelease').checked = false;
@@ -9209,7 +9289,7 @@ test("Board Settings' Permissions switches sit below Auto, wait for the server w
   answer(false);
   await tick(); await tick();
   assert.deepEqual([toggle('runRelease').checked, toggle('runRelease').disabled], [true, false]);
-  assert.equal(root.querySelector('#perm-runReleaseStatus').textContent, 'Cannot save');
+  assert.deepEqual(refusals(), ['Not saved: Cannot save']);
   v.unmount();
 
   // docs/adr/2026-11-16-0200-a-repos-kickflip-release-replaces-lands-tag-release.md: a repo with no .kickflip/release.
@@ -9446,7 +9526,7 @@ test("stop on a running agent's row asks first, then sends that run's stop; a ru
   b.answers.confirm = true;
   await tap(1);
   assert.equal(b.confirms[1], 'Stop /tdd? It ends where it is, and posts nothing more.');
-  assert.deepEqual(JSON.parse(JSON.stringify(b.sent)), [['agent-stop', { key: 'w/A1', id: 'r2' }]]);
+  assert.deepEqual(sentNoIds(b), [['agent-stop', { key: 'w/A1', id: 'r2' }]]);
   b.view.unmount();
 });
 
@@ -9959,7 +10039,7 @@ test("a tap whose POST board cannot land because a reload won the race stays sen
   b.view.unmount();
 });
 
-test("a Permissions switch keeps its spinner past the server's answer until the new face is drawn", async () => {
+test("a Permissions switch pulses until the server's answer is read", async () => {
   const page = fakePage(memoryStorage().localStorage);
   const html = page.win.AppViews.settings.markup({}, { siteTitle: 'Orch' });
   let on = false;
@@ -9983,11 +10063,11 @@ test("a Permissions switch keeps its spinner past the server's answer until the 
   toggle().checked = true;
   page.fire(root.querySelector('#permissions'), 'change', { target: toggle() });
   await tick(); await tick();
-  assert.deepEqual([toggle().checked, toggle().disabled], [false, true], 'the answer came, but the old face stays under its spinner');
+  assert.deepEqual([toggle().checked, changing(toggle())], [true, 'saving']);
   release();
   holdBody = null;
   await tick(); await tick();
-  assert.deepEqual([toggle().checked, toggle().disabled], [true, false]);
+  assert.deepEqual([toggle().checked, changing(toggle())], [true, null]);
   v.unmount();
 });
 
@@ -12734,13 +12814,21 @@ test('the open questions sheet draws the ring of a card a question names in that
 });
 
 // docs/adr/2026-11-30-2305-a-send-is-not-sent-only-once-the-board-holds-nothing-under-its-send-id.md
+// A send's 15 s with no answer: the board is asked at 12 whether it holds it (ui.js sendWithin).
+async function unanswered(b) {
+  for (const ms of [12_000, 15_000]) {
+    b.page.runTimers(ms);
+    await b.settle();
+  }
+}
+
 test("a reply or a Start with no answer in 15 s that the board holds ends as sent, never red; one it doesn't hold retries, and clears once a load of its thread shows its sendId, the send behind it going out meanwhile", async () => {
   let send = () => new Promise(() => {});
   const b = boardOnDom({ open: ['w/T1', 'w/T2'], board: boardOf([workCard('T1'), workCard('T2')]), threads: { 'w/T1': [], 'w/T2': [] }, send: (...args) => send(...args) });
   await b.settle();
   const form = (key) => b.root.querySelector(`form[data-reply="${key}"]`);
   const tap = async (key, text, intent) => { form(key).querySelector('textarea').value = text; b.page.fire(b.root, 'submit', { target: form(key), submitter: form(key).querySelector(`button[data-intent="${intent}"]`) }); await b.settle(); };
-  const late = async () => { b.page.runTimers(15_000); await b.settle(); };
+  const late = () => unanswered(b);
   const outbox = () => JSON.parse(b.storage.get(OUTBOX)).map((m) => [m.text || m.intent, b.page.win.BoardUI.stateOf(m).state]);
   const red = (key) => Boolean(b.root.querySelector(`details.item[data-key="${key}"] [data-try]`));
 
@@ -12769,14 +12857,12 @@ test("a New task with no answer in 15 s that the board holds ends as sent; one i
   const outbox = () => outboxStates(b);
   await askTap(b, 'Fix the header', 'quick');
   b.server.recorded = [b.sent.at(-1)[1].sendId];
-  b.page.runTimers(15_000);
-  await b.settle();
+  await unanswered(b);
   assert.deepEqual(outbox(), []);
 
   await askTap(b, 'Fix the footer', 'quick');
   const { sendId } = b.sent.at(-1)[1];
-  b.page.runTimers(15_000);
-  await b.settle();
+  await unanswered(b);
   assert.deepEqual([outbox(), askOut(b)], [['retrying'], [['Fix the footer', 'retrying…']]]);
   await b.change({ board: boardOf([{ ...newAsk('n1', '2026-10-30T10:06:00.000Z', 'waiting', 'Fix the footer'), ask: { eventId: 'n1', sendId, state: 'waiting', askedAt: '2026-10-30T10:06:00.000Z', text: 'Fix the footer', files: [], canEdit: true } }]) });
   assert.deepEqual(outbox(), []);
@@ -12800,8 +12886,7 @@ test("a questions sheet's set with no answer in 15 s that the board holds ends a
       s.server.recorded = [sendId];
       s.server.threads['w/A1'].push(line);
     }
-    s.page.runTimers(15_000);
-    await s.settle();
+    await unanswered(s);
     if (held) {
       assert.deepEqual(sets(), [], 'held');
       assert.doesNotMatch(answerFoot(), /retrying/);

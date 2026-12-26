@@ -1924,6 +1924,13 @@ test('try forwards only the board route and key over loopback, returning hub sta
     assert.deepEqual(seen.at(-1).slice(0, 2), ['/_hub/kill', { route: 'own-route', key: 't/A1' }]);
     for (const body of [{ key: 't/A1', anyway: true }, {}, { key: 'main' }]) assert.equal((await kill(body)).status, 400);
     assert.deepEqual(tapLines().slice(linesBefore), [['Build started', 'love'], ['Build killed', 'love']]);
+
+    // [A change sent again runs once and never undoes a newer one](../docs/adr/2026-12-26-1400-a-change-sent-again-runs-once-and-never-undoes-a-newer-one.md)
+    const again = () => fetch(`http://127.0.0.1:${boardPort}/api/try`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-kickflip-send': 'build-1' }, body: JSON.stringify({ key: 't/A1' }) });
+    const before = seen.length;
+    assert.deepEqual([(await again()).status, (await again()).status], [202, 200]);
+    assert.equal(seen[before][2]['x-kickflip-send'], 'build-1', 'the hub has the send id too');
+    assert.deepEqual([seen.length - before, tapLines().slice(linesBefore).length], [1, 3], 'a Build sent twice starts and says so once');
   } finally {
     await new Promise((resolve) => { hub.closeAllConnections(); hub.close(resolve); });
   }

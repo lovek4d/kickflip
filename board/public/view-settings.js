@@ -2,7 +2,8 @@
 // Reviewers ticks people from the hub's reviewer list (api/board's reviewers), kept in Hub settings › Reviewers; Save
 // sends a `reviewers` event {picks: [id]}, which the server writes itself, and the ticks redraw from its answer
 // ([Each hub keeps one reviewer list that boards pick from](../../docs/adr/2026-12-17-1337-each-hub-keeps-one-reviewer-list-that-boards-pick-from.md)).
-// External tickets save on each change, and closing waits for that save. An unsaved edit marks [data-dirty],
+// Each change shows at once and is sent until the board takes it, also once Settings is closed (settings-answers.js save).
+// External tickets save on each change. An unsaved edit marks [data-dirty],
 // and the shell asks before closing the modal then.
 (globalThis.AppViews ||= {}).settings = {
   className: 'view-settings',
@@ -119,19 +120,15 @@
 
   create: (root, siteRoot, ctx) => BoardView.page(root, siteRoot, (B) => {
     const { $, site } = B;
-    const { esc, restartNotice, onBackdrop, outsideBox, hubChange } = BoardUI;
+    const { esc, restartNotice, onBackdrop, outsideBox, changes } = globalThis.BoardUI;
     const modal = $('#boardSettingsModal');
     // Each part draws its saved answer, then the live one, and takes no change in between (settings-answers.js).
     const answers = globalThis.BoardAnswers.mount(B, { body:$('.settings-body'), reload: () => ctx.reload() });
     const waitIn = (sel) => () => { $(sel).innerHTML = restartNotice(); };
     const previous = document.activeElement;
-    let dismissing = false;
     function close() {
       if (tickets) saveTickets();
-      if (!savingTickets) { ctx.dismiss?.(); return; }
-      if (dismissing) return;
-      dismissing = true;
-      savingTickets.then(() => { dismissing = false; if (B.alive()) ctx.dismiss?.(); });
+      ctx.dismiss?.();
     }
     B.on(modal, 'cancel', (e) => { e.preventDefault(); close(); });
     B.on(modal, 'click', (e) => {
@@ -183,31 +180,21 @@
     B.on($('#closeBoardCancel'), 'click', () => closeSheet.close());
     B.atUnmount(BoardUI.swipeToDismiss(closeSheet));
     B.on(closeSheet, 'close', dropToasts);
-    B.on(closeSheet, 'click', (e) => { if (BoardUI.onBackdrop(e, closeSheet) && !closing) closeSheet.close(); });
+    B.on(closeSheet, 'click', (e) => { if (BoardUI.onBackdrop(e, closeSheet)) closeSheet.close(); });
     async function closeThisBoard() {
       // Escape or a swipe can shut the sheet under a button still held.
-      if (!closeSheet.open) return;
+      if (!closeSheet.open || closing) return;
       closing = true;
       $('#closeBoardError').textContent = '';
       // Close board waits until the hub has stopped the board's session and server. It names the title the sheet shows,
       // so the hub refuses a board renamed since.
-      const post = (async () => {
-        const r = await hubChange('/_hub/close-board', { headers: { 'content-type': 'application/json' }, body: JSON.stringify({ route, name: closure.title }) });
-        const out = await r.json();
-        if (!r.ok) throw new Error(out.error || 'Could not close board.');
-        return out;
-      })();
-      try {
-        const out = await BoardUI.waitOn(closeConfirm, post);
-        if (!B.alive()) return;
-        closeSheet.close();
-        ctx.sidebarChanged?.();
-        ctx.open(out.next || '/_hub/');
-      } catch (error) {
-        if (B.alive()) $('#closeBoardError').textContent = error.message || 'Could not close board. Is the host awake?';
-      } finally {
-        closing = false;
-      }
+      const { ok, out, why } = await changes.send({ url: '/_hub/close-board', name: `close ${route}`, at: closeConfirm, quiet: true, body: { route, name: closure.title } });
+      closing = false;
+      if (!B.alive()) return;
+      if (!ok) { $('#closeBoardError').textContent = why; return; }
+      closeSheet.close();
+      ctx.sidebarChanged?.();
+      ctx.open(out.next || '/_hub/');
     }
     // docs/adr/2026-12-02-1400-closing-a-board-is-a-press-and-hold-and-deleting-one-asks-its-name.md
     B.own(BoardDialogs.hold(closeSheet, {
@@ -270,37 +257,28 @@
       renaming = true;
       $('#renameBoardStatus').textContent = '';
       const { to, name } = renameAnswer;
-      const post = (async () => {
-        const r = await hubChange('/_hub/rename-board', { headers: { 'content-type': 'application/json' }, body: JSON.stringify({ route, to, title: name }) });
-        const out = await r.json();
-        if (!r.ok) throw new Error(out.error || 'Could not rename the board.');
-        return out;
-      })();
-      try {
-        const out = await BoardUI.waitOn(renameGo, post);
-        if (!B.alive()) return;
-        if (!out.left?.length) { openRenamed(out); return; }
-        // What still names the old address stays on screen until Open board.
-        $('#renameBoardNow').innerHTML = `It is now <strong>${esc(out.title)}</strong> at <strong>/${esc(out.route)}/</strong>. These still name the old one:`;
-        $('#renameBoardLeft').innerHTML = out.left.map((line) => `<li>${esc(line)}</li>`).join('');
-        $('#renameBoardForm').hidden = true;
-        $('#renameBoardDone').hidden = false;
-        renamed = out;
-      } catch (error) {
-        if (B.alive()) $('#renameBoardStatus').textContent = error.message || 'Could not rename the board. Is the host awake?';
-      } finally {
-        renaming = false;
-      }
+      const { ok, out, already, why } = await changes.send({ url: '/_hub/rename-board', name: `rename ${route}`, at: renameGo, quiet: true, body: { route, to, title: name } });
+      renaming = false;
+      if (!B.alive()) return;
+      if (!ok) { $('#renameBoardStatus').textContent = why; return; }
+      if (already || !out.left?.length) { openRenamed({ route: to }); return; }
+      // What still names the old address stays on screen until Open board.
+      $('#renameBoardNow').innerHTML = `It is now <strong>${esc(out.title)}</strong> at <strong>/${esc(out.route)}/</strong>. These still name the old one:`;
+      $('#renameBoardLeft').innerHTML = out.left.map((line) => `<li>${esc(line)}</li>`).join('');
+      $('#renameBoardForm').hidden = true;
+      $('#renameBoardDone').hidden = false;
+      renamed = out;
     }
     B.on($('#renameBoardForm'), 'submit', (e) => { e.preventDefault(); renameThisBoard(); });
     B.on($('#renameBoardOpen'), 'click', () => openRenamed(renamed));
     B.on($('#renameBoardCancel'), 'click', () => renameSheet.close());
     B.atUnmount(BoardUI.swipeToDismiss(renameSheet));
-    B.on(renameSheet, 'click', (e) => { if (BoardUI.onBackdrop(e, renameSheet) && !renaming) renameSheet.close(); });
+    B.on(renameSheet, 'click', (e) => { if (BoardUI.onBackdrop(e, renameSheet)) renameSheet.close(); });
     B.atUnmount(() => renameSheet.close());
     const repoURL = `/_hub/board-repo/${encodeURIComponent(B.route)}`;
     let repo = {}, closeRepo = () => {};
-    let tickets, savedTickets, savingTickets = null, ticketsTouched = false;
+    // savedTickets is what the board holds, sentTickets the choice on its way to it, or null.
+    let tickets, savedTickets, sentTickets = null, ticketsTouched = false;
     // Merging shows on every board on a Git repo; off GitHub only Merge can be picked. Reviewers need PRs (docs/adr/2026-12-25-0602-landing-shows-on-every-board-on-a-git-repo.md).
     const LANDING = {
       draft: { set: { prs: true, skip_draft: false }, sub: 'Each task opens a draft PR and waits for you to mark it ready for review.', saved: 'Saved. Each task opens a draft PR.' },
@@ -308,7 +286,6 @@
       merge: { set: { prs: false }, sub: 'No PR opens: each task merges into the base branch and the base branch is pushed.', saved: 'Saved. Each task merges into the base branch with no PR.' },
     };
     let landing = 'draft', landingRead = false;
-    const landingButtons = () => Object.keys(LANDING).map((value) => $(`[data-landing="${value}"]`));
     const landingOf = (settings) => (settings?.prs === false ? 'merge' : settings?.skip_draft === true ? 'ready' : 'draft');
     const opensPRs = () => Boolean(repo.github) && landing !== 'merge';
     const syncPRs = () => {
@@ -336,44 +313,35 @@
       $('#boardRepoChange').hidden = Boolean(repo.local);
     }, { holds: '#boardRepo, #ticketsForm' }).catch(() => { $('#boardRepoValue').textContent = 'Could not load repo.'; });
     B.on($('#boardRepo'), 'click', () => {
-      closeRepo = BoardDialogs.branchSheet({ repo, async save(input) {
-        const r = await hubChange(repoURL, { headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) });
-        const out = await r.json();
-        if (!r.ok) throw new Error(out.error || 'Could not save branch.');
-        repo = out;
-        answers.keep(repoURL, out);
-        if (!B.alive()) return;
-        showRepo();
-        loadBuildTargets();
-        $('#boardRepoStatus').textContent = 'Saved. The board’s session has been told.';
+      closeRepo = BoardDialogs.branchSheet({ repo, async save(input, at) {
+        const { why } = await answers.save(repoURL, input, { at, quiet: true, paint(answer) {
+          if (!answer) return;
+          repo = answer;
+          showRepo();
+          loadBuildTargets();
+          $('#boardRepoStatus').textContent = 'Saved. The board’s session has been told.';
+        } });
+        if (why) throw new Error(why);
       } });
     });
     B.atUnmount(() => closeRepo());
     B.atUnmount(() => tickets?.destroy());
     const ticketsForm = $('#ticketsForm');
     const ticketsStatus = $('#ticketsStatus');
-    const unsaved = () => ticketsTouched && JSON.stringify(tickets.read()) !== JSON.stringify(savedTickets);
+    const unsaved = () => ticketsTouched && JSON.stringify(tickets.read()) !== JSON.stringify(sentTickets ?? savedTickets);
     function syncTickets() {
       if (unsaved()) ticketsForm.setAttribute('data-dirty', '');
       else ticketsForm.removeAttribute('data-dirty');
     }
-    // POST api/settings body, its answer kept for the next open. → {settings, overrides, defaults}
+    // Sends one setting to api/settings as a change on its control at, which shows value at once. paint(answer) takes
+    // {settings, overrides, defaults}, null after a refusal.
     const settingsURL = site.url('api/settings');
-    const sendSettings = (body) => answers.send(settingsURL, body, ({ settings, overrides, defaults }) => ({ settings, overrides, defaults }));
-    async function postTickets(value) {
-      try {
-        const out = await sendSettings({ tickets: value });
-        savedTickets = out.settings.tickets || { source: 'none' };
-        // Mirror Linear issues shows only while the tickets are in Linear.
-        if (auto) { auto = { ...auto, settings: out.settings }; paintOverrides(); }
-        return true;
-      } catch (e) {
-        if (B.alive()) ticketsStatus.textContent = e.message || 'Could not save. Is the host awake?';
-        return false;
-      }
-    }
-    // A save waits on the control last tapped or changed, found by selector since ticketsControl redraws it, and every
-    // other tickets control is disabled meanwhile (ui.js waitOn).
+    const settingName = (key) => `${settingsURL} ${key}`;
+    const saveSetting = (at, value, body, paint) => answers.save(settingsURL, body, { name: settingName(Object.keys(body)[0]), at, value, paint,
+      kept: ({ settings, overrides, defaults }) => ({ settings, overrides, defaults }) });
+    // What a setting's control shows: the choice on its way, else held, what the board holds.
+    const shownOf = (key, held) => changes.of(settingName(key))?.value ?? held;
+    // A save shows on the control last tapped or changed, found by selector since ticketsControl redraws it.
     let ticketsTapped = '[data-tk-source][aria-pressed="true"]';
     const tapped = (e) => {
       const source = e.target.closest?.('[data-tk-source]');
@@ -382,26 +350,26 @@
     };
     B.on(ticketsForm, 'click', tapped, true);
     B.on(ticketsForm, 'change', tapped, true);
-    // One save at a time: a change made during one saves once it lands.
     function saveTickets() {
+      if (unsaved() && tickets.valid()) {
+        ticketsStatus.textContent = '';
+        sentTickets = tickets.read();
+        const at = ticketsForm.querySelector(ticketsTapped) || ticketsForm.querySelector('[data-tk-source][aria-pressed="true"]');
+        saveSetting(at, undefined, { tickets: sentTickets }, (answer) => {
+          sentTickets = null;
+          if (answer) {
+            savedTickets = answer.settings.tickets || { source: 'none' };
+            // Mirror Linear issues shows only while the tickets are in Linear.
+            if (auto) { auto = { ...auto, settings: answer.settings }; paintOverrides(); }
+            ticketsStatus.textContent = 'Saved';
+          } else {
+            tickets.set(savedTickets);
+            ticketsTouched = false;
+          }
+          syncTickets();
+        });
+      }
       syncTickets();
-      if (savingTickets || !unsaved() || !tickets.valid()) return;
-      ticketsStatus.textContent = '';
-      LinearKey.doneBusy(modal.querySelectorAll('[data-settings-dismiss]'), true);
-      savingTickets = (async () => {
-        let saved, value;
-        do {
-          value = tickets.read();
-          saved = await postTickets(value);
-        } while (saved && B.alive() && tickets.valid() && JSON.stringify(tickets.read()) !== JSON.stringify(value));
-        savingTickets = null;
-        if (!B.alive()) return;
-        if (saved) ticketsStatus.textContent = 'Saved';
-        LinearKey.doneBusy(modal.querySelectorAll('[data-settings-dismiss]'), false);
-        syncTickets();
-      })();
-      BoardUI.waitOn(ticketsForm.querySelector(ticketsTapped) || ticketsForm.querySelector('[data-tk-source][aria-pressed="true"]'), savingTickets,
-        { group: ticketsForm.querySelectorAll('button, select, input') });
     }
     B.on(ticketsForm, 'submit', (e) => { e.preventDefault(); saveTickets(); });
     // Reviewers: everyone on the hub's list (api/board's reviewers), each ticked while this board picks them; ticks wait
@@ -439,14 +407,19 @@
       $('#saveStatus').textContent = '';
       syncPicks();
     });
-    B.on($('#save'), 'click', async () => {
-      const status = $('#saveStatus');
-      try {
-        const out = await BoardUI.waitOn($('#save'), globalThis.BoardUI.throughRestart(() => site.send('reviewers', { picks: [...ticked] })));
-        status.textContent = 'Saved';
-        answers.keep(boardURL, { reviewers: out.board.reviewers });
-        showReviewers(out.board.reviewers);
-      } catch (e) { status.textContent = e?.reason || 'Could not send. Is the host awake?'; }
+    B.on($('#save'), 'click', () => {
+      const picks = [...ticked];
+      answers.save(site.url('api/reviewers'), { picks }, { at: $('#save'), from: boardURL, kept: ({ board }) => ({ reviewers: board.reviewers }), paint(answer) {
+        if (!answer) return;
+        $('#saveStatus').textContent = 'Saved';
+        // Ticks made since the tap stay, for the next Save.
+        const since = String([...ticked]) === String(picks) ? null : new Set(ticked);
+        showReviewers(answer.reviewers);
+        if (!since) return;
+        ticked.clear();
+        for (const box of $('#list').querySelectorAll('[data-pick]')) if (box.checked = since.has(box.dataset.pick)) ticked.add(box.dataset.pick);
+        syncPicks();
+      } });
     });
 
     // docs/adr/2026-11-22-0130-the-auto-settings-are-hub-defaults-a-board-can-override.md
@@ -506,7 +479,7 @@
       const button = e.target.closest?.('[data-override]');
       if (!button || !auto || button.disabled) return;
       const key = button.dataset.override, want = button.value;
-      if (want === choiceOf(key)) return;
+      if (want === shownOf(key, choiceOf(key))) return;
       const row = OVERRIDES.find((o) => o.key === key);
       const on = want === 'default' ? auto.defaults[key] : valueOf(row, want);
       const status = $(`#${key}Status`);
@@ -521,13 +494,18 @@
           if (!from || !B.alive()) return;
           if (from !== 'none') change.pull_issues_since = from === 'now' ? 'now' : null;
         }
-        auto = await postSettings(button, change, { group: $('#overrideRows').querySelectorAll(`[data-override="${key}"]`) });
-        if (!B.alive()) return;
-        paintOverrides();
-        status.textContent = row.saved(auto.settings[key]);
       } catch (err) {
-        if (B.alive()) status.textContent = err.message || 'Could not save. Is the host awake?';
+        if (B.alive()) status.textContent = err.message;
+        return;
       }
+      status.textContent = '';
+      saveSetting(button, want, change, (answer) => {
+        if (answer) {
+          auto = answer;
+          status.textContent = row.saved(auto.settings[key]);
+        }
+        paintOverrides();
+      });
     });
     let buildTarget = null, buildTargets = null;
     // Linear's teams and the key's state as the ticket editor first reads them, with draw, and asks again, without.
@@ -542,10 +520,9 @@
           if (!loaded) ticketsTouched = true;
           if (typing) syncTickets(); else saveTickets();
         }, createProject: async (team, name) => {
-          const r = await hubChange('/_hub/linear/projects', { headers: { 'content-type': 'application/json' }, body: JSON.stringify({ team, name }) });
-          const out = await r.json().catch(() => ({}));
-          if (!r.ok) throw new Error(out.error || 'Could not create the project. Is the host awake?');
-          return out;
+          const { ok, out, already, why } = await changes.send({ url: '/_hub/linear/projects', at: '[data-tk-create]', quiet: true, body: { team, name } });
+          if (!ok) throw new Error(why);
+          return already ? (await answers.get('/_hub/api/linear')).body.projects.find((p) => p.team === team && p.name === name) : out;
         } });
       auto = { settings: d.settings, overrides: d.overrides, defaults: d.defaults };
       paintOverrides();
@@ -555,11 +532,6 @@
       landingRead = true;
       syncPRs();
     }, { holds: '#ticketsForm, #landingSection, #overrideRows, #buildTarget', onWait: waitIn('#overridesStatus') }).catch(() => { const status = $('#overridesStatus'); if (status) status.textContent = 'Offline. Is the host awake?'; ticketsStatus.textContent = 'Offline. Is the host awake?'; });
-    // A setting's control keeps its face, disabled with a spinner beside it (ui.js waitOn), while POST api/settings saves
-    // it. → {settings, overrides, defaults}
-    const postSettings = (toggle, body, wait) => BoardUI.waitOn(toggle, sendSettings(body), wait);
-    // → the saved settings
-    const saveToggle = async (toggle, body, wait) => (await postSettings(toggle, body, wait)).settings;
 
     // Build target lists the repo's .kickflip/build-* scripts at main's tip and saves a pick at once, null for the
     // default .kickflip/build (docs/adr/2026-11-05-1823-board-settings-picks-which-build-script-a-board-runs.md).
@@ -582,6 +554,7 @@
       select.value = buildTarget;
       select.disabled = false;
       $('#buildTargetSub').innerHTML = buildTargetSub(buildTarget);
+      changes.draw();
     };
     // A new repo brings its own scripts: its save lists them again.
     const targetsURL = site.url('api/build-targets');
@@ -589,19 +562,16 @@
     const noBuildTargets = () => { $('#buildTargetStatus').textContent = 'Could not list the repo’s build scripts. Is the host awake?'; };
     const loadBuildTargets = () => answers.get(targetsURL).then(({ body }) => { if (B.alive()) paintBuildTargets(body); }).catch(noBuildTargets);
     answers.load(targetsURL, paintBuildTargets, { holds: '#buildTarget' }).catch(noBuildTargets);
-    B.on($('#buildTarget'), 'change', async () => {
+    B.on($('#buildTarget'), 'change', () => {
       const select = $('#buildTarget');
-      try {
-        const settings = await saveToggle(select, { build_target: select.value || null });
-        if (!B.alive()) return;
-        buildTarget = settings.build_target || '';
+      $('#buildTargetStatus').textContent = '';
+      saveSetting(select, select.value, { build_target: select.value || null }, (answer) => {
+        if (answer) {
+          buildTarget = answer.settings.build_target || '';
+          $('#buildTargetStatus').textContent = `Saved. The hub runs ${buildScriptOf(buildTarget)} for each task and main.`;
+        }
         showBuildTargets();
-        $('#buildTargetStatus').textContent = `Saved. The hub runs ${buildScriptOf(buildTarget)} for each task and main.`;
-      } catch (e) {
-        if (!B.alive()) return;
-        select.value = buildTarget;
-        $('#buildTargetStatus').textContent = e.message || 'Could not save. Is the host awake?';
-      }
+      });
     });
 
     // Scripts' row and page (settings-scripts.js). A change to a script or its home lists the build targets and Run release script's
@@ -623,42 +593,38 @@
     };
     const descriptionURL = site.url('api/description');
     answers.load(descriptionURL, showDescription, { holds: '#boardDescription' }).catch(() => {});
-    B.on(descriptionBox, 'blur', async () => {
+    B.on(descriptionBox, 'blur', () => {
       const status = $('#boardDescriptionStatus');
       const want = descriptionBox.value.trim();
-      if (want === savedDescription) { descriptionBox.value = want; return; }
-      if (!want) { descriptionBox.value = savedDescription; status.textContent = 'A board needs a description'; return; }
-      try {
-        const out = await answers.send(descriptionURL, { description: want });
-        if (!B.alive()) return;
-        showDescription(out);
+      const shown = changes.of(descriptionURL)?.value ?? savedDescription;
+      if (want === shown) { descriptionBox.value = want; return; }
+      if (!want) { descriptionBox.value = shown; status.textContent = 'A board needs a description'; return; }
+      status.textContent = '';
+      answers.save(descriptionURL, { description: want }, { at: descriptionBox, value: want, paint(answer) {
+        if (!answer) { descriptionBox.value = savedDescription; return; }
+        // Words being typed since stay, and save as the box is left.
+        const typing = document.activeElement === descriptionBox ? descriptionBox.value : null;
+        showDescription(answer);
+        if (typing !== null) descriptionBox.value = typing;
         status.textContent = 'Saved. The hub routes by it from the next request.';
-      } catch (e) {
-        if (!B.alive()) return;
-        descriptionBox.value = savedDescription;
-        status.textContent = e.message || 'Could not save. Is the host awake?';
-      }
+      } });
     });
     // A Landing tap saves at once, in one POST. A refusal keeps the saved choice pressed.
-    for (const want of Object.keys(LANDING)) B.on($(`[data-landing="${want}"]`), 'click', async () => {
-      const button = $(`[data-landing="${want}"]`);
-      if (want === landing) return;
-      try {
-        const settings = await saveToggle(button, LANDING[want].set, { group: landingButtons() });
-        if (!B.alive()) return;
-        landing = landingOf(settings);
-        $('#landingStatus').textContent = LANDING[landing].saved;
-      } catch (err) {
-        if (!B.alive()) return;
-        $('#landingStatus').textContent = err.message || 'Could not save. Is the host awake?';
-      }
-      syncPRs();
+    for (const want of Object.keys(LANDING)) B.on($(`[data-landing="${want}"]`), 'click', () => {
+      if (want === shownOf('prs', landing)) return;
+      $('#landingStatus').textContent = '';
+      saveSetting($(`[data-landing="${want}"]`), want, LANDING[want].set, (answer) => {
+        if (answer) {
+          landing = landingOf(answer.settings);
+          $('#landingStatus').textContent = LANDING[landing].saved;
+        }
+        syncPRs();
+      });
     });
 
     // Each switch writes or removes one allow rule in the board folder's .claude/settings.local.json through POST
     // api/permissions (docs/adr/2026-11-03-1921-board-settings-grant-a-boards-session-permissions.md); the hub lets only
-    // the owner reach the board (docs/adr/2026-11-04-2156-the-whole-hub-answers-only-the-owner.md). A tap waits on the server with the
-    // switch as it was and a spinner beside it, then draws the server's answer. The server lists a switch it calls
+    // the owner reach the board (docs/adr/2026-11-04-2156-the-whole-hub-answers-only-the-owner.md). The server lists a switch it calls
     // unavailable only while it is on, such as Run release script with no release script left; it shows the reason.
     const permissions = $('#permissions');
     const permRow = (p) => `<label class="who" for="perm-${esc(p.id)}"><span><span>${esc(p.name)}</span>
@@ -668,33 +634,22 @@
     const drawPermissions = (d) => {
       permissions.innerHTML = d.permissions.map(permRow).join('');
     };
-    // A switch whose saved face no answer has drawn in BoardUI's PENDING_LATE_MS: the switches load once and rest.
-    function stillWaiting() {
-      if (!B.alive()) return;
-      B.toast('Still waiting on the board');
-      reloadPermissions();
-    }
     answers.load(permissionsURL, (body, ok) => {
       if (!ok) { permissions.innerHTML = `<p class="muted small">${esc(body.error || 'Could not load permissions.')}</p>`; return; }
       drawPermissions(body);
     }, { holds: '#permissions', onWait: waitIn('#permissions') }).catch(() => { if (B.alive()) permissions.innerHTML = '<p class="muted">Offline. Is the host awake?</p>'; });
-    B.on(permissions, 'change', async (e) => {
+    B.on(permissions, 'change', (e) => {
       const toggle = e.target.closest?.('input[data-perm]');
       if (!toggle) return;
       const id = toggle.dataset.perm;
       const on = toggle.checked;
-      toggle.checked = !on;
-      // The switch spins until the answer is drawn, so it never shows its old face in between
-      // (docs/adr/2026-11-05-0200-a-tap-spins-until-the-board-shows-its-change.md).
-      const saving = (async () => {
-        const out = await answers.send(permissionsURL, { id, on });
-        if (!B.alive()) return;
-        drawPermissions(out);
-        $(`#perm-${id}Status`).textContent = on ? 'Saved. The session runs it without asking.' : 'Saved. The session asks first again.';
-      })();
-      try { await BoardUI.waitOn(toggle, BoardUI.pending.within(saving, stillWaiting)); } catch (error) {
-        if (B.alive()) $(`#perm-${id}Status`).textContent = error.message || 'Could not save. Is the host awake?';
-      }
+      $(`#perm-${id}Status`).textContent = '';
+      answers.save(permissionsURL, { id, on }, { name: `${permissionsURL} ${id}`, at: toggle, value: on, paint(answer) {
+        if (!answer) { $(`#perm-${id}`).checked = !on; return; }
+        drawPermissions(answer);
+        const status = $(`#perm-${id}Status`);
+        if (status) status.textContent = on ? 'Saved. The session runs it without asking.' : 'Saved. The session asks first again.';
+      } });
     });
 
     // Saving writes board.json through POST api/rules, whose `rules {scope: "board"}` event wakes Claude to acknowledge
@@ -706,9 +661,11 @@
       else rulesEditor = RulesEditor.mount($('#rules'), {
         rules: d.board, buttons: { primary: 'primary', quiet: '', icon: 'ghost' }, empty: 'No rules for this board yet.',
         placeholder: 'Add a rule, such as: Ask before touching main',
-        async save(body) {
-          const out = await answers.send(rulesURL, body, ({ rules }) => ({ board: rules }));
-          return { rules: out.rules, message: out.id ? 'Saved. Claude acknowledges it below.' : 'Nothing changed.' };
+        async save(body, at) {
+          const { answer, out, why, replaced } = await answers.save(rulesURL, body, { at, quiet: true, kept: ({ rules }) => ({ board: rules }) });
+          if (replaced) return null;
+          if (why) throw new Error(why);
+          return { rules: answer.board, message: out.id ? 'Saved. Claude acknowledges it below.' : out.already ? 'Saved.' : 'Nothing changed.' };
         },
       });
     }, { holds: '#rules', onWait: waitIn('#rules') }).catch(() => { $('#rules').innerHTML = '<p class="muted">Offline. Is the host awake?</p>'; });
@@ -731,16 +688,17 @@
       schedulesEl.innerHTML = AppViews.settings.schedulesHtml(schedules, { editing: editingSchedule });
       if (editingSchedule) schedulesEl.dataset.dirty = ''; else delete schedulesEl.dataset.dirty;
     }
-    async function sendSchedule(body) {
-      schedulesStatus.textContent = 'Saving…';
-      try {
-        const out = await answers.send(schedulesURL, body);
-        if (!B.alive()) return;
-        schedules = out.schedules;
-        editingSchedule = null;
+    function sendSchedule(body, act) {
+      schedulesStatus.textContent = '';
+      // The edit is on its way, so leaving loses nothing.
+      delete schedulesEl.dataset.dirty;
+      answers.save(schedulesURL, body, { name: `${schedulesURL} ${body.id}`, at: `[data-schedule="${body.id}"] [data-act="${act}"]`, paint(answer) {
+        if (!answer) { if (editingSchedule) schedulesEl.dataset.dirty = ''; return; }
+        schedules = answer.schedules;
+        if (editingSchedule === body.id) editingSchedule = null;
         schedulesStatus.textContent = body.remove ? 'Removed.' : 'Saved.';
         drawSchedules();
-      } catch (e) { if (B.alive()) schedulesStatus.textContent = e.message || 'Could not save. Is the host awake?'; }
+      } });
     }
     answers.load(schedulesURL, (body) => {
       schedules = body.schedules;
@@ -752,8 +710,7 @@
       if (!id) return;
       const act = btn.dataset.act;
       if (act === 'edit' || act === 'cancel') { editingSchedule = act === 'edit' ? id : null; schedulesStatus.textContent = ''; drawSchedules(); return; }
-      if (act === 'remove') { sendSchedule({ id, remove: true }); return; }
-      sendSchedule({ id, text: $('.schedule-text').value, cadence: $('.schedule-cadence').value });
+      sendSchedule(act === 'remove' ? { id, remove: true } : { id, text: $('.schedule-text').value, cadence: $('.schedule-cadence').value }, act);
     });
   }),
 };

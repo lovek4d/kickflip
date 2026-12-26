@@ -44,8 +44,10 @@
 .rules-editor .rule-add textarea { flex:1; }
 .rules-editor .rule-status { min-height:1em; margin-top:6px; font-size:var(--size-status); color:var(--muted); }`;
 
-  // opts: {rules, readOnly, buttons, empty, placeholder, save(payload) → Promise<{rules, message}>}. Sets data-dirty on
-  // el while a box is open or holds text, so a page that reloads itself can wait.
+  // opts: {rules, readOnly, buttons, empty, placeholder, save(payload, at) → Promise}, at being the element whose rule
+  // changed. The promise is {rules, message} once the server has the list, null when a newer save took its place, and a
+  // refusal throws its reason. A change shows at once; the page names a new rule, so a list sent again adds it once.
+  // Sets data-dirty on el while a box is open or holds text, so a page that reloads itself can wait.
   function mount(el, opts) {
     if (!document.getElementById('rules-editor-css')) document.head.insertAdjacentHTML('beforeend', `<style id="rules-editor-css">${CSS}</style>`);
     const b = opts.buttons || {};
@@ -54,7 +56,7 @@
     let typed = null;
     el.classList.add('rules-editor');
     el.innerHTML = `<div class="rule-list"></div>${opts.readOnly ? '' : `<form class="rule-add"><textarea rows="2" placeholder="${esc(opts.placeholder || 'Add a rule')}" aria-label="New rule"></textarea><button type="submit" class="${esc(b.quiet || '')}">Add</button></form>
-      <div class="rule-status" role="status"></div>`}`;
+      <div class="rule-status" role="status" data-rules-status></div>`}`;
     const listEl = el.querySelector('.rule-list');
     const addBox = el.querySelector('.rule-add textarea');
     const status = el.querySelector('.rule-status');
@@ -70,26 +72,49 @@
     }
     draw();
     if (opts.readOnly) return { set(rules) { list = rows(rules); draw(); } };
-    // True once the page has the list; on a refusal the status says so and the caller keeps what the owner typed.
-    async function save(next) {
+    // Every rule the page has shown, so one taken out of the list is removed even if its add's answer never came.
+    const seen = new Map(list.map((r) => [r.key, r]));
+    // The saves on their way.
+    let out = 0;
+    const redraw = () => { if (editing === null) draw(); };
+    // Shows next at once and saves it, key being the rule that changed. A refusal puts back the list before it, sent
+    // again if the save it took the place of hadn't ended. → whether the server took it, or a newer save's place it
+    async function save(next, key = null) {
+      const before = list;
+      const behind = out > 0;
+      list = next;
+      for (const r of next) seen.set(r.key, r);
       status.textContent = 'Saving…';
+      redraw();
+      out += 1;
       try {
-        const r = await opts.save(payload(next, list));
+        const r = await opts.save(payload(next, [...seen.values()]), (key && listEl.querySelector(`[data-key="${key}"]`)) || status);
+        if (!r) return true;
         list = rows(r.rules);
-        status.textContent = r.message || 'Saved.';
+        for (const rule of list) seen.set(rule.key, rule);
+        status.textContent = r.message;
         return true;
       } catch (e) {
-        status.textContent = (e && e.message) || 'Could not save. Is the host awake?';
+        list = before;
+        if (behind) await save(before);
+        status.textContent = e.message;
         return false;
+      } finally {
+        out -= 1;
+        redraw();
       }
     }
-    // Leaving a rule's box saves it, an emptied or unchanged one reverts; Escape reverts without leaving.
+    // Leaving a rule's box saves it, an emptied or unchanged one reverts; Escape reverts without leaving. A refused edit
+    // opens its box again with what was typed.
     async function leaveEdit(input) {
       const row = list.find((r) => r.key === editing);
       const text = one(input.value);
-      if (!text || text === row.text) { editing = null; typed = null; draw(); return; }
+      editing = null;
+      typed = null;
+      if (!text || text === row.text) { draw(); return; }
+      if (await save(list.map((r) => (r === row ? { ...r, text } : r)), row.key) || editing !== null) return;
+      editing = row.key;
       typed = text;
-      if (await save(list.map((r) => (r === row ? { ...r, text } : r)))) { editing = null; typed = null; }
       draw();
     }
     listEl.addEventListener('keydown', (ev) => {
@@ -98,27 +123,31 @@
       else if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); leaveEdit(ev.target); }
     });
     listEl.addEventListener('focusout', (ev) => { if (editing !== null && ev.target.matches('.rule-input')) leaveEdit(ev.target); });
-    listEl.addEventListener('click', async (ev) => {
+    listEl.addEventListener('click', (ev) => {
       const btn = ev.target.closest('button[data-act]');
       const row = btn && list.find((r) => r.key === btn.closest('.rule').dataset.key);
       if (!row) return;
       if (btn.dataset.act === 'edit') { editing = row.key; typed = null; status.textContent = ''; draw(); return; }
-      await save(list.filter((r) => r !== row));
-      draw();
+      return save(list.filter((r) => r !== row));
     });
+    const newId = () => `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
     const add = async () => {
       const text = one(addBox.value);
       if (!text) return;
       addBox.value = '';
-      if (!(await save([...list, { id: null, text, by: 'owner' }]))) addBox.value = text;
-      draw();
+      const id = newId();
+      mark();
+      if (await save([...list, { key: id, id, text, by: 'owner' }], id) || addBox.value) return;
+      addBox.value = text;
+      mark();
     };
     el.querySelector('.rule-add').addEventListener('submit', (ev) => { ev.preventDefault(); add(); });
     // A rule is one line, so Enter adds it; leaving the box adds it too.
     addBox.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); add(); } });
     addBox.addEventListener('focusout', add);
     addBox.addEventListener('input', mark);
-    return { set(rules) { list = rows(rules); editing = null; typed = null; draw(); } };
+    // Newer rules, left while a save is on its way, whose answer brings them.
+    return { set(rules) { if (out) return; list = rows(rules); for (const r of list) seen.set(r.key, r); editing = null; typed = null; draw(); } };
   }
 
   globalThis.RulesEditor = { rows, payload, render, mount, CSS };

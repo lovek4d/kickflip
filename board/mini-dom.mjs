@@ -85,7 +85,25 @@ const matchList = (el, list, scope) => list.some((parts) => matchParts(el, parts
 // to wait out.
 export function pageContext(globals) {
   const context = vm.createContext(globals);
-  vm.runInContext("globalThis.BoardUI ||= {}; BoardUI.hubChange = (url, init) => fetch(url, { method: 'POST', ...init });", context);
+  vm.runInContext(`globalThis.CSS ||= { escape: String }; globalThis.BoardUI ||= {}; BoardUI.hubChange = (url, init) => fetch(url, { method: 'POST', ...init });
+// changes.js's surface, each change sent once and refused by any failure; changes.test.mjs covers its retry and marks.
+const ways = new Map();
+BoardUI.changes = {
+  async send({ url, name = url, method = 'POST', body, value }) {
+    const mine = { value, state: 'sending' };
+    ways.set(name, mine);
+    const form = body?.constructor.name === 'URLSearchParams';
+    let r = null, out = null;
+    try {
+      r = await fetch(url, { method, headers: { accept: 'application/json', ...(body === undefined ? {} : { 'content-type': form ? 'application/x-www-form-urlencoded' : 'application/json' }) }, body: form ? body : body && JSON.stringify(body) });
+      out = await r.json();
+    } catch {}
+    if (ways.get(name) !== mine) return { replaced: true };
+    ways.delete(name);
+    return r?.ok ? { ok: true, out } : { ok: false, out, why: out?.error ?? 'the hub is out of reach' };
+  },
+  of: (name) => ways.get(name) ?? null, draw() {}, reached() {}, onLeft: () => () => {}, forget() {}, refusedToast() {},
+};`, context);
   return context;
 }
 

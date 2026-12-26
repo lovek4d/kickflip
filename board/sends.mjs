@@ -48,7 +48,7 @@ const OPPOSITE = {
   'item-message': (tap) => ({ ...tap, kind: 'card-cancel', sendId: String(tap.text || '').trim() || tap.files?.length ? undefined : tap.sendId }),
 };
 // What a tap that stays already did: the page reads "already <word>, stays".
-const STAYS = { 'card-merge': 'merging', 'card-hold': 'unblocked', 'card-cancel': 'discussing', 'card-ready': 'ready', 'script-run': 'running', 'script-decline': 'declined', 'ask-withdrawn': 'deleted', 'item-message': 'started', 'skill-run': 'started' };
+const STAYS = { build: 'building', kill: 'killed', 'card-merge': 'merging', 'card-hold': 'unblocked', 'card-cancel': 'discussing', 'card-ready': 'ready', 'script-run': 'running', 'script-decline': 'declined', 'ask-withdrawn': 'deleted', 'item-message': 'started', 'skill-run': 'started' };
 const late = (why) => ({ taken: 'late', why });
 
 const SAID = ['item-message', 'owner-answer'];

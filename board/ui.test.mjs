@@ -1491,6 +1491,37 @@ test('a send whose connection dropped asks the board whether it holds the send: 
   await assert.rejects(ui.sendWithin(dropped), { unreachable: true }, 'with no check it rejects as before');
 });
 
+// [A change sent again runs once and never undoes a newer one](../docs/adr/2026-12-26-1400-a-change-sent-again-runs-once-and-never-undoes-a-newer-one.md)
+test('a send and its check share one limit of 15 s: at 12 s the board is asked while the send goes on', async (t) => {
+  const was = { setTimeout: context.setTimeout, clearTimeout: context.clearTimeout, Date: context.Date };
+  t.after(() => Object.assign(context, was));
+  let now = 0, timers = [];
+  context.Date = { now: () => now };
+  const later = (fn, ms) => { const timer = { fn, at: now + ms }; timers.push(timer); return timer; };
+  context.setTimeout = later;
+  context.clearTimeout = (timer) => { timers = timers.filter((x) => x !== timer); };
+  // Runs one send to its end. → how it ended, when, and when the board was asked
+  const ends = async (send, held) => {
+    now = 0; timers = [];
+    let asked = null, ended = null;
+    ui.sendWithin(send, held && (() => { asked = now; return held(); })).then((v) => { ended = v; }, (e) => { ended = e.timedOut ? 'timed out' : e; });
+    for (;;) {
+      await new Promise((r) => setImmediate(r));
+      if (ended !== null || !timers.length) return [ended, now, asked];
+      const [next] = timers.sort((a, b) => a.at - b.at);
+      timers = timers.filter((x) => x !== next);
+      now = next.at;
+      next.fn();
+    }
+  };
+  const never = () => new Promise(() => {});
+  const at = (ms, value) => () => new Promise((resolve) => { later(() => resolve(value), ms); });
+  assert.deepEqual(await ends(never, never), ['timed out', 15_000, 12_000]);
+  assert.deepEqual(await ends(never, async () => false), ['timed out', 15_000, 12_000], 'one the board does not hold has the rest of the limit');
+  assert.deepEqual(await ends(at(14_000, 'ok'), async () => false), ['ok', 14_000, 12_000], 'a late answer still counts');
+  assert.deepEqual(await ends(never), ['timed out', 15_000, null]);
+});
+
 // docs/adr/2026-12-25-1100-a-stopping-board-takes-no-new-work-and-has-15-seconds-to-finish.md
 test('a change a restart turned away goes again once the hub answers, for 45 s at most, and any other failure is not sent twice', async () => {
   const refusal = { ok: false, status: 503, headers: new Headers({ 'x-kickflip-restarting': '1' }) };
@@ -3201,7 +3232,7 @@ test('Capacity, its own section, draws Maximum tasks in progress then Maximum pa
   assert.match(text(both), /^Capacity Maximum tasks in progress − 4 \+ Hub-wide\. Each counts from its build starting until it merges\. Boards take turns, one task each\. Maximum parallel builds − 6 \+ Hub-wide\. Each task you build keeps one build up\. Installs aren’t counted\.$/);
   assert.match(both, /action="\/_hub\/settings\/serves"[^]*value="5" aria-label="One fewer">[^]*value="7" aria-label="One more">/);
   assert.match(both, /<section class="capacity"><h2 class="label">Capacity<\/h2><div class="group"><div class="block">/);
-  assert.match(both, /form class="segments ub-step" method="post" action="\/_hub\/settings\/tasks-in-progress" role="group" aria-label="Maximum tasks in progress"><button name="value" value="3" aria-label="One fewer">/);
+  assert.match(both, /form class="segments ub-step" method="post" action="\/_hub\/settings\/tasks-in-progress" role="group" aria-label="Maximum tasks in progress"[^>]*><button name="value" value="3" aria-label="One fewer">/);
   assert.match(card(1), /value="0" aria-label="One fewer" disabled/);
   assert.match(card(99), /value="100" aria-label="One more" disabled/);
   const usage = context.HubUI.usageCard({ claude: { at: new Date(NOW).toISOString(), five_hour: null, seven_day: null } }, null, null, { model: 'auto', builder: 'Claude' });
@@ -4463,7 +4494,7 @@ test("a message footer's X overlaps its line like a status line's, so a failed s
 test('a send on its way pulses no lower than half strength, and with reduced motion a saving one is still at half strength and a retrying one at full', () => {
   assert.match(boardCss, /@keyframes send-pulse \{ 50% \{ opacity: \.5; \} \}/);
   assert.match(boardCss, /^\.saving > \.mark, \.not-sent \.it-pulse \{ animation: send-pulse 1\.4s ease-in-out infinite; \}$/m);
-  assert.match(boardCss, /@media \(prefers-reduced-motion: reduce\) \{\n  \.saving > \.mark, \.not-sent \.it-pulse \{ animation: none; \}\n  \.saving:not\(\.retrying\) > \.mark \{ opacity: \.5; \}\n\}/);
+  assert.match(boardCss, /@media \(prefers-reduced-motion: reduce\) \{\n  \.saving > \.mark, \.not-sent \.it-pulse, \.changing, \.pfile\.retry \.perr \{ animation: none; \}\n  \.saving:not\(\.retrying\) > \.mark, \.changing:not\(\.retrying\) \{ opacity: \.5; \}\n\}/);
 });
 
 // docs/adr/2026-11-28-2157-each-pr-comment-waits-until-answered-or-skipped.md

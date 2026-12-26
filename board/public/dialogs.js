@@ -403,7 +403,7 @@
     let sending = false, closed = false;
     const el = BoardUI.makeSheet({
       id: 'branchSheet', labelledBy: 'branchSheetTitle',
-      html: `<form class="nb-form">${BoardUI.sheetHead({ id: 'branchSheetTitle', title: 'Change branch', close: 'data-cancel-branch', focus: true })}<div class="nb-body"><div class="nb-selected"><strong>${esc(repo.github || repo.remote)}</strong></div><label class="nb-field"><span>Branch</span><select name="branch" disabled><option value="">Loading branches…</option></select><span class="nb-help">New agents branch from it. Open tasks keep their worktrees.</span></label></div><p class="nb-error" role="alert" hidden></p><div class="nb-foot sheet-actions"><div class="nb-actions"><button type="button" data-cancel-branch>Cancel</button><button type="submit" class="primary" disabled>Use branch</button></div></div></form>`,
+      html: `<form class="nb-form">${BoardUI.sheetHead({ id: 'branchSheetTitle', title: 'Change branch', close: 'data-cancel-branch', focus: true })}<div class="nb-body"><div class="nb-selected"><strong>${esc(repo.github || repo.remote)}</strong></div><label class="nb-field"><span>Branch</span><select name="branch" disabled><option value="">Loading branches…</option></select><span class="nb-help">New agents branch from it. Open tasks keep their worktrees.</span></label></div><p class="nb-error" role="alert" hidden></p><div class="nb-foot sheet-actions"><div class="nb-actions"><button type="button" data-cancel-branch>Cancel</button><button type="submit" class="primary" id="useBranch" disabled>Use branch</button></div></div></form>`,
       closed: () => {
         closed = true;
         controller.abort();
@@ -413,7 +413,7 @@
     const select = el.querySelector('select');
     const use = el.querySelector('[type="submit"]');
     const error = el.querySelector('[role="alert"]');
-    const done = () => { if (!sending) BoardUI.closeSheet(el); };
+    const done = () => BoardUI.closeSheet(el);
     el.addEventListener('click', (e) => { if (e.target.closest('[data-cancel-branch]') || BoardUI.onBackdrop(e, el)) done(); });
     const form = el.querySelector('form');
     form.addEventListener('change', (e) => { if (e.target === select) use.disabled = select.value === repo.branch; });
@@ -424,9 +424,9 @@
       use.disabled = true;
       error.hidden = true;
       try {
-        await BoardUI.waitOn(use, save({ branch: select.value }));
+        await save({ branch: select.value }, use);
         sending = false;
-        BoardUI.closeSheet(el);
+        if (!closed) BoardUI.closeSheet(el);
       } catch (e) { sending = false; use.disabled = false; error.textContent = e.message; error.hidden = false; }
     });
     el.addEventListener('cancel', (e) => { e.preventDefault(); done(); });

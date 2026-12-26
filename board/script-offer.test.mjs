@@ -77,8 +77,9 @@ test('a waiting script is Action needed on its card and pushes at once; Run is t
   assert.match((await stale.json()).error, /changed/);
   assert.deepEqual(w.events().filter((e) => e.kind.startsWith('script-')), []);
 
-  assert.equal((await send(base, 'script-run', { key: 't/A1', id: s.id, sha: s.sha })).status, 200);
-  assert.equal((await send(base, 'script-run', { key: 't/A1', id: s.id, sha: s.sha })).status, 400);
+  const run = (more = {}) => send(base, 'script-run', { key: 't/A1', id: s.id, sha: s.sha, ...more });
+  assert.deepEqual([(await run({ sendId: 'run-1' })).status, (await run({ sendId: 'run-1' })).status], [200, 200], 'one sent again, its answer lost, reads as sent');
+  assert.equal((await run()).status, 400);
   await runEnded();
   const result = w.events().find((e) => e.kind === 'script-result');
   assert.deepEqual([result.data.key, result.data.id, result.data.exit], ['t/A1', s.id, 0]);

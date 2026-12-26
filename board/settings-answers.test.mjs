@@ -240,8 +240,10 @@ test('the live answers replace the saved ones, with one ticket editor and one ru
     await p.when(`document.querySelectorAll('#rules .rule').length === 2`, 'the rule is added');
     await p.tap('[data-tk-source="none"]');
     await p.when(`text('#ticketsStatus') === 'Saved'`, 'the source saves');
-    assert.deepEqual(await p.run('posts'), [
-      ['/orch/api/rules', { rules: [{ id: 'one', text: 'Live rule' }, { text: 'Added' }], base: ['one'] }],
+    const posts = await p.run('posts');
+    const { id } = posts[0][1].rules[1];
+    assert.deepEqual(posts, [
+      ['/orch/api/rules', { rules: [{ id: 'one', text: 'Live rule' }, { id, text: 'Added' }], base: ['one', id] }],
       ['/orch/api/settings', { tickets: { source: 'none' } }],
     ]);
   } finally { await p.close(); }

@@ -1,0 +1,196 @@
+// [A change sent again runs once and never undoes a newer one](../../docs/adr/2026-12-26-1400-a-change-sent-again-runs-once-and-never-undoes-a-newer-one.md)
+// The settings' own sender, for the hub page, Hub settings and Board settings: a change shows on its control at once and
+// is sent until the server takes it or refuses it (app-sends.js), whichever page is open. The control pulses meanwhile,
+// red from the first failed try. It is one for the whole app, and a change left by a reload goes on from this browser's
+// store, but for a secret, which is never stored. Needs ui.js, ui-sheet.js and app-sends.js; toasts.js when it toasts.
+(function () {
+  const { retryClock, outboxSends, stateOf, openSheets } = globalThis.BoardUI;
+  const STORED = 'kickflip.change:';
+  const store = {
+    all() {
+      try {
+        return Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)).filter((k) => k.startsWith(STORED)).map((k) => JSON.parse(localStorage.getItem(k)));
+      } catch { return []; }
+    },
+    put(m) { try { localStorage.setItem(STORED + m.sendId, JSON.stringify(m)); } catch { /* storage blocked or full */ } },
+    drop(m) { try { localStorage.removeItem(STORED + m.sendId); } catch { /* storage blocked here */ } },
+  };
+
+  // {sendId, name, url, method, type, body, ts, at?, value?, secret?} and what app-sends.js adds. ts is when the owner made it.
+  let entries = store.all().sort((a, b) => a.ts.localeCompare(b.ts));
+  let online = true;
+  // The latest time a server has taken (page-changes.mjs), and the last this page made.
+  let seen = 0, last = 0;
+  const waiting = new Map();
+  const answers = new Map();
+  // By setting, why its last change was refused, and where that shows: {why, at}.
+  const refusals = new Map();
+  const heard = new Set();
+
+  function save(list) {
+    for (const m of entries) if (!list.some((o) => o.sendId === m.sendId)) store.drop(m);
+    for (const m of list) if (!m.secret && !entries.includes(m)) store.put(m);
+    entries = list;
+  }
+
+  // ---- The control ----
+  // What finds el again once its view is drawn again: its form's action and hidden fields with its own name, else its tag,
+  // id and data attributes.
+  function placeOf(el) {
+    const form = el.closest?.('form[action]');
+    if (form) {
+      return { action: form.getAttribute('action'), hidden: hiddenOf(form), name: el.getAttribute('name'), option: el.tagName === 'BUTTON' ? el.getAttribute('value') : null };
+    }
+    const named = [...el.attributes].filter(({ name }) => name === 'id' || name.startsWith('data-') || (name === 'value' && el.tagName === 'BUTTON'));
+    return el.tagName.toLowerCase() + named.map(({ name, value }) => (value ? `[${name}="${CSS.escape(value)}"]` : `[${name}]`)).join('');
+  }
+  const hiddenOf = (form) => JSON.stringify([...form.querySelectorAll('input[type="hidden"]')].map((i) => [i.getAttribute('name'), i.getAttribute('value')]));
+  function find(at) {
+    if (!at || !globalThis.document?.body) return null;
+    if (typeof at === 'string') return document.body.querySelector(at);
+    const form = [...document.body.querySelectorAll('form')].find((f) => f.getAttribute('action') === at.action && hiddenOf(f) === at.hidden);
+    if (!form) return null;
+    // A stepper's buttons take new values as it steps, so its number is its mark.
+    if (form.dataset.step) return form.querySelector('output');
+    const named = [...form.querySelectorAll(at.name ? `[name="${at.name}"]` : 'button')];
+    return at.option === null ? named[0] ?? null : named.find((b) => b.getAttribute('value') === at.option) ?? null;
+  }
+  // Draws value on its control: a checkbox, a field, one of a row of choices, or a stepper (ui-hub.js), which steps on from it.
+  function put(el, value) {
+    if (value === undefined) return;
+    const step = el.closest('form[data-step]');
+    if (step) globalThis.HubUI.stepTo(step, Number(value));
+    else if (el.getAttribute('type') === 'checkbox') el.checked = value;
+    else if (el.hasAttribute('aria-pressed')) for (const b of el.parentElement.querySelectorAll('[aria-pressed]')) b.setAttribute('aria-pressed', String(b === el));
+    else if (el.tagName !== 'BUTTON' && el !== document.activeElement) el.value = value;
+  }
+  const marked = new Map();
+  const notes = new Map();
+  const SAVING = 'Saving', RETRYING = 'Not saved, retrying';
+  function unmark(el) {
+    el.classList.remove('changing');
+    el.classList.remove('retrying');
+    el.removeAttribute('title');
+    el.removeAttribute('aria-description');
+  }
+  // Every change on its way, on its control, and every refusal's reason under its own. A view calls it once it has drawn.
+  function draw() {
+    const now = new Map(entries.map((m) => [find(m.at), m]));
+    now.delete(null);
+    for (const el of marked.keys()) if (!now.has(el)) { unmark(el); marked.delete(el); }
+    for (const [el, m] of now) {
+      put(el, m.value);
+      el.classList.add('changing');
+      el.classList.toggle('retrying', Boolean(m.tries));
+      el.setAttribute('title', m.tries ? RETRYING : SAVING);
+      el.setAttribute('aria-description', m.tries ? RETRYING : SAVING);
+      marked.set(el, m);
+    }
+    for (const [name, note] of notes) if (!refusals.has(name)) { note.remove(); notes.delete(name); }
+    for (const [name, { why, at }] of refusals) {
+      const el = find(at);
+      if (!el || notes.get(name)?.isConnected) continue;
+      const note = document.createElement('p');
+      note.setAttribute('class', 'change-refused');
+      note.setAttribute('role', 'alert');
+      note.textContent = `Not saved: ${why}`;
+      const beside = el.closest('form, label, [role="group"]') ?? el;
+      beside.parentNode.insertBefore(note, beside.nextSibling);
+      notes.set(name, note);
+    }
+  }
+  function onScreen(at) {
+    const el = !globalThis.document?.hidden && find(at);
+    if (!el) return false;
+    const box = el.getBoundingClientRect();
+    return (box.width > 0 || box.height > 0) && box.bottom > 0 && box.top < innerHeight;
+  }
+
+  // ---- Sending ----
+  const clock = retryClock({ later: (ms, fn) => setTimeout(fn, ms), online: () => online, shown: (m) => onScreen(m.at) });
+  // r is an answer from a hub or a board, which is in reach again, with the latest time it has taken.
+  function reached(r) {
+    const at = Date.parse(r?.headers?.get?.('x-kickflip-changed') ?? '');
+    if (at > seen) seen = at;
+    if (online) return;
+    online = true;
+    clock.all();
+  }
+  async function post(m, signal) {
+    const r = await fetch(m.url, { method: m.method, signal, keepalive: Boolean(m.keepalive && !m.tries), body: m.body,
+      headers: { accept: 'application/json', ...(m.type ? { 'content-type': m.type } : {}), 'x-kickflip-send': m.sendId, 'x-kickflip-setting': encodeURIComponent(m.name), 'x-kickflip-made': m.ts } })
+      .catch((e) => { throw Object.assign(e, { unreachable: true }); });
+    const out = await r.json().catch(() => null);
+    // A page of the hub's in the board's place, a sign-in's or a restart's, is no answer to the change.
+    if (!out || r.headers?.get?.('x-kickflip-restarting')) throw Object.assign(new Error(`answered ${r.status}`), { unreachable: true });
+    reached(r);
+    // One a newer change took the place of meanwhile has nobody to hear it.
+    if (waiting.has(m.sendId) || entries.some((o) => o.sendId === m.sendId)) answers.set(m.sendId, out);
+    if (!r.ok) throw Object.assign(new Error(out.error || `answered ${r.status}`), { status: r.status, reason: out.error });
+  }
+  function settle(m, result) {
+    const out = answers.get(m.sendId);
+    answers.delete(m.sendId);
+    const resolve = waiting.get(m.sendId);
+    waiting.delete(m.sendId);
+    const ended = { out, already: out?.already, ...result };
+    if (resolve) resolve(ended);
+    // One an earlier page sent has nothing waiting on it, so the views load what it changed.
+    else if (!ended.replaced) for (const fn of heard) fn(m, ended);
+  }
+  let toasts = null, under = null;
+  function refusedToast(why) {
+    const top = openSheets().at(-1) ?? document.body;
+    if (top !== under) { toasts?.destroy(); toasts = globalThis.BoardToasts.create(top); under = top; }
+    toasts.toast(`Not saved: ${why}`);
+  }
+  const sends = outboxSends({
+    clock, entries: () => entries, save, laneOf: (m) => m.sendId, next: (id, fresh) => entries.filter((m) => m.sendId === id && fresh(m)),
+    post, alive: () => true, unreachable: () => { online = false; }, changed: draw,
+    takeBack: null, gone: null,
+    sent: (m) => settle(m, { ok: true }),
+    refused(m, why) {
+      if (m.at && !m.quiet) { if (onScreen(m.at)) refusals.set(m.name, { why, at: m.at }); else refusedToast(why); }
+      save(entries.filter((o) => o.sendId !== m.sendId));
+      settle(m, { ok: false, why });
+    },
+  });
+
+  // Sends one change: a POST, or method, of body to url, form fields or an object sent as JSON. name is what it sets, by
+  // default its url: a second change to it takes the first's place. at is its control and value what that control shows
+  // meanwhile. quiet: the caller shows a refusal itself. secret: it is kept in this page alone.
+  // → a promise of {ok, out, already?, why?} once the server has taken or refused it, which may be long after the view is
+  // gone, or {replaced: true}. already: it changed nothing now, so what the server holds is to be loaded.
+  function send({ url, name = url, method = 'POST', body = undefined, at = undefined, value = undefined, quiet = false, secret = false, keepalive = false }) {
+    const older = entries.filter((m) => m.name === name);
+    save(entries.filter((m) => !older.includes(m)));
+    for (const m of older) settle(m, { replaced: true });
+    refusals.delete(name);
+    last = Math.max(Date.now(), seen + 1, last + 1);
+    const form = body instanceof URLSearchParams;
+    const m = { sendId: `${last.toString(36)}-${Math.random().toString(36).slice(2, 10)}`, name, url, method, ts: new Date(last).toISOString(),
+      ...(body === undefined ? {} : { type: form ? 'application/x-www-form-urlencoded' : 'application/json', body: form ? body.toString() : JSON.stringify(body) }),
+      ...(at ? { at: typeof at === 'string' ? at : placeOf(at) } : {}), ...(value === undefined ? {} : { value }), ...(quiet ? { quiet } : {}), ...(secret ? { secret } : {}), ...(keepalive ? { keepalive } : {}) };
+    save([...entries, m]);
+    const ended = new Promise((resolve) => { waiting.set(m.sendId, resolve); });
+    draw();
+    sends.flush(m.sendId);
+    return ended;
+  }
+
+  globalThis.document?.addEventListener?.('visibilitychange', () => { if (document.hidden) clock.hide(); else clock.look(); });
+  globalThis.addEventListener?.('online', () => { online = true; clock.all(); });
+  sends.resume();
+
+  globalThis.BoardUI.changes = {
+    send, draw, reached,
+    // Says a quiet change's refusal over whatever shows, its own view being gone.
+    refusedToast,
+    // The change to name on its way, {value, state: sending | retrying}, or null.
+    of(name) { const m = entries.find((o) => o.name === name); return m ? { value: m.value, state: stateOf(m).state } : null; },
+    // fn(change, {ok, out, already?, why?}) hears each one an earlier page made as it ends. → stops it
+    onLeft: (fn) => { heard.add(fn); return () => heard.delete(fn); },
+    // Drops the refusals' reasons, as their view goes.
+    forget() { refusals.clear(); draw(); },
+  };
+})();

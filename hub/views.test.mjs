@@ -26,8 +26,7 @@ for (const file of ['ui-icon-text.js', 'ui-progress-bar.js', 'ui-sheet.js']) vm.
 const { sheetHead, counted, withCount, iconText } = SHARED.BoardUI;
 const BOARD_UI = { sheetHead, counted, withCount, iconText,header: () => '', BUSY: ' disabled aria-busy="true"', waitOn: (control, promise) => promise, onBackdrop: (ev, backdrop) => ev.target === backdrop, swipeToDismiss: () => () => {}, openSheet: (sheet) => sheet.showModal(), newStrip: () => '', pageCopy: { saveAnswer: async () => {} } };
 const memoryStore = () => { const m = new Map(); return { get: (k, d) => (m.has(k) ? m.get(k) : d), set: (k, v) => m.set(k, v) }; };
-const TOASTS = [];
-const HUB_PAGE = () => ({ site: { root: '/_hub' }, store: memoryStore(), tick() {}, alive: () => true, toast: (text) => TOASTS.push(text) });
+const HUB_PAGE = () => ({ site: { root: '/_hub' }, store: memoryStore(), tick() {}, own() {}, alive: () => true, toast() {} });
 // hub-kit.js's surface with no save or load of its own; live(B, opts) gives a test the view's paint through heard(opts).
 const kit = (heard, load = () => {}) => ({ device: () => ({ state: () => null }), holdUntilLive() {}, forms() {},
   answers: (B, opts) => ({ ...opts, offer: opts.paint, saving: () => false }), live: (B, opts) => { heard({ ...opts, paint: opts.answers.paint }); return load; } });
@@ -377,15 +376,12 @@ test('Hub settings modals keep summaries, turn this device on, pause the hub inl
   assert.match(content.textContent, /Checking the key with Linear…/);
   assert.equal(root.querySelector('#linearKey').disabled, true);
   const done = root.querySelector('.settings-footer [data-settings-dismiss]');
-  assert.equal(done.getAttribute('aria-busy'), 'true');
   fire(root, 'click', { target: done });
   await settle();
-  assert.equal(modal.open, true);
+  assert.equal(modal.open, false, 'closing never waits for the save');
   checked.resolve();
   checked = null;
   await settle(); await settle();
-  assert.equal(modal.open, false);
-  assert.equal(done.getAttribute('aria-busy'), null);
   await B.openSettings({ hash: '#linear' });
   assert.match(content.textContent, /not ready · Linear refused the key/);
   assert.equal(content.querySelector('.st.wait').textContent, 'not ready', 'in orange');
@@ -807,7 +803,6 @@ test("the hub page's Usage card opens Codex's block with Codex share, bars under
   refused = true;
   await submit('on');
   assert.equal(selected(), 'off');
-  assert.equal(TOASTS.at(-1), 'codex-share takes off or on');
 });
 
 // docs/adr/2026-11-03-1526-usage-picks-opus-auto-or-sonnet-for-claude-builders.md,
@@ -924,7 +919,6 @@ test("the hub page's Board defaults section, right under Usage, opens with a row
   refused = true;
   await submit('off', 'auto_merge');
   assert.equal(selected('auto_merge'), 'on');
-  assert.equal(TOASTS.at(-1), 'auto-merge takes on or off');
 
   // With no Claude reading yet, the Claude block still shows, and Board defaults keeps the rows.
   saved.claudeModel = 'sonnet';
@@ -1099,9 +1093,9 @@ test("a tap on the footer's version checks npm now and shows the answer beside i
   }
   tap();
   await settle();
-  reply(500, {});
+  reply(400, { error: 'no npm here' });
   await settle();
-  assert.equal(note(), 'could not check. Is the host awake?');
+  assert.equal(note(), 'could not check: no npm here');
 });
 
 // docs/adr/2026-11-16-2345-the-hub-reports-its-pull-and-the-page-reads-it.md

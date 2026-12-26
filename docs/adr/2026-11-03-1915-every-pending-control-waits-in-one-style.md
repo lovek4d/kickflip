@@ -1,5 +1,7 @@
 # Every pending control waits in one style
 
+A setting no longer waits: it shows at once and pulses until it is saved, and Done closes while one is on its way ([A change sent again runs once and never undoes a newer one](2026-12-26-1400-a-change-sent-again-runs-once-and-never-undoes-a-newer-one.md)). The rest stands.
+
 This extends [a tap waits for the server to record it](2026-11-03-1850-a-tap-waits-for-the-server-to-record-it.md) from the card taps to every control that posts, on the board, the hub page, hub settings, board settings, the sidebar and their sheets.
 
 **The rule.** A control that is waiting is disabled and keeps its colours and width. A button's content gives way to a spinner in its text colour. Nothing else on the page says "Sending…", "Saving…", "Restarting…" or "Merging…".

@@ -2,7 +2,6 @@
 // each model, from a view of shared/model-views.mjs runsViews.
 // [Agents have a model setting, and every run a thinking level](../../docs/adr/2026-12-26-0420-agents-have-a-model-setting-and-every-run-a-thinking-level.md)
 (function () {
-  const FAILED = 'Could not save. Is the host awake?';
   const SLOP = 8; // px: a press that travels this far is a drag
   const CLICK_MS = 400; // how long after a finger lifts its click may still come
   const LOWEST = 10, STEP = 8; // px: the first bar's height, and how much each next one adds
@@ -27,12 +26,13 @@
   /** @param {string} title @param {string} body @param {{state: string | null, error: string | null}} section */
   function sectionHtml(title, body, { state, error }, { unused = false, after = '' } = {}) {
     const { esc } = globalThis.HubUI;
-    const word = state === 'saving' ? '<span class="runs-state" role="status">Saving…</span>' : state === 'saved' ? '<span class="runs-state saved" role="status">Saved</span>' : '';
+    const word = state === 'saved' ? '<span class="runs-state saved" role="status">Saved</span>' : '';
     return `<section class="runs-section${unused ? ' unused' : ''}"><div class="runs-title"><h3>${esc(title)}</h3>${unused ? '<span class="runs-unused">Not in use now</span>' : ''}${word}</div>${body}`
       + `${state === 'failed' ? `<p class="runs-error" role="alert">${esc(error)}</p>` : ''}${after}</section>`;
   }
 
-  // Runs the sheet over dialog, markup()'s. landed(out, action) takes the hub's answer to a save.
+  // Runs the sheet over dialog, markup()'s. landed(out, action) takes the hub's answer to a save, null when the hub's own
+  // is to be loaded.
   // → {update(views): the newest answer's runsViews, open(name): shows that row's sheet}
   /** @param {any} B @param {any} dialog @param {{landed: (out: any, action: string) => void}} opts */
   function mount(B, dialog, { landed }) {
@@ -47,7 +47,7 @@
     let dragged = false;
     // Each section by the route it saves to: saved is what the hub holds, pick what the owner last chose, shown while its
     // save is out, and state saving, saved, failed (with why, error) or null.
-    /** @type {Map<string, {saved: string, pick: string, state: string | null, error: string | null, sending: boolean}>} */
+    /** @type {Map<string, {saved: string, pick: string, state: string | null, error: string | null}>} */
     const sections = new Map();
     const at = (/** @type {string} */ action) => /** @type {any} */ (sections.get(action));
     const settled = (/** @type {string} */ action) => { const s = at(action); return s.state === 'saving' ? s.pick : s.saved; };
@@ -66,37 +66,25 @@
       UI.setHTML(dialog.querySelector('.runs-content'), sectionHtml('Model', `<div class="segments model-seg" role="group" aria-label="Model">${choices}</div>`, at(model.action), { after: lines(hints) })
         + levels.map((/** @type {any} */ l) => sectionHtml(l.label, bars(l, shown(l.action)), at(l.action), { unused: running !== 'auto' && running !== l.model })).join('')
         + `<div class="runs-foot">${lines(foot)}</div>`);
+      UI.changes.draw();
     }
 
-    // → why the hub didn't take value, or null once it has
-    async function post(/** @type {string} */ action, /** @type {string} */ value) {
-      try {
-        const r = await UI.hubChange(action, { headers: { accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ value }) });
-        const out = await r.json().catch(() => null);
-        if (!r.ok || !out) return out?.error || FAILED;
-        at(action).saved = value;
-        landed(out, action);
-        return null;
-      } catch { return FAILED; }
-    }
-    // A pick shows at once. A section has one save out at a time, and one that ends on an older pick sends the newest, so
-    // the last tap wins. A failed save shows what the hub holds again, and says why: in the section, or in a toast once
-    // its sheet has closed.
+    // A pick shows at once, pulsing until the hub has it (changes.js); a newer one takes its place. A refused one shows
+    // what the hub holds again, and says why: in the section, or in a toast once its sheet has closed.
     async function save(/** @type {string} */ action, /** @type {string} */ value) {
       const section = at(action);
       if (settled(action) === value) return draw();
       const name = open;
       Object.assign(section, { pick: value, state: 'saving', error: null });
       draw();
-      if (section.sending) return;
-      section.sending = true;
-      let sent, error;
-      do {
-        sent = section.pick;
-        error = await post(action, sent);
-      } while (section.pick !== sent);
-      Object.assign(section, { sending: false, state: error ? 'failed' : 'saved', error });
-      if (error && open !== name && B.alive()) B.toast(`${views[/** @type {string} */ (name)].label}: ${error}`);
+      const control = action === views[/** @type {string} */ (name)].model.action ? `[data-model-pick="${value}"]` : `[data-drag="${action}"]`;
+      const { ok, out, already, why, replaced } = await UI.changes.send({ url: action, at: control, quiet: true, body: new URLSearchParams({ value }) });
+      if (replaced) return;
+      if (ok) {
+        section.saved = value;
+        landed(already ? null : out, action);
+      } else if (open !== name) UI.changes.refusedToast(why);
+      Object.assign(section, { state: ok ? 'saved' : 'failed', error: why });
       draw();
     }
     function pickLevel(/** @type {string} */ action, /** @type {string} */ value) {
@@ -173,7 +161,7 @@
         views = next;
         for (const { action, value } of Object.values(next).flatMap(settingsOf)) {
           if (sections.has(action)) at(action).saved = value;
-          else sections.set(action, { saved: value, pick: value, state: null, error: null, sending: false });
+          else sections.set(action, { saved: value, pick: value, state: null, error: null });
         }
         draw();
       },

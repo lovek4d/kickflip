@@ -9,8 +9,15 @@ export const PR_VIEW_FIELDS = 'state,isDraft,reviewDecision,mergeable,mergeState
 // The hub runs under the host's service manager, whose PATH may not hold gh.
 const GH_PATH = '/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin';
 const withPath = (env = process.env) => ({ ...env, PATH: [env.PATH, GH_PATH].filter(Boolean).join(':') });
-// A failed gh call's answer as an Error, with GitHub's limit on it when that refused the call.
-const ghError = (r) => { const { reason, whole } = ghFailure(r); return failureError(reason, whole, { limited: r.limited }); };
+// The status in the error body a gh api call prints, or null for a call GitHub didn't answer.
+const answeredStatus = (r) => { try { return Number(JSON.parse(r.stdout).status) || null; } catch { return null; } };
+// A failed gh call's answer as an Error, with GitHub's limit on it when that refused the call, and refused when GitHub
+// answered that it won't do it.
+const ghError = (r) => {
+  const { reason, whole } = ghFailure(r);
+  const status = answeredStatus(r);
+  return failureError(reason, whole, { limited: r.limited, refused: status >= 400 && status < 500 });
+};
 // e, an error met reading or posting on place (a PR), naming it.
 const onPlace = (place, e) => failureError(`${place}: ${e.message}`, e.whole, { limited: e.limited });
 
@@ -57,7 +64,7 @@ export async function postToPR({ repo, pr, replyTo, body, login }) {
   const as = await asLogin(login);
   const endpoint = replyTo === undefined ? `repos/${repo}/issues/${pr}/comments` : `repos/${repo}/pulls/${pr}/comments/${replyTo}/replies`;
   try { return (await gh(['api', endpoint, '-f', `body=${body}`], as)).html_url; }
-  catch (e) { throw onPlace(`${repo}#${pr}`, e); }
+  catch (e) { throw Object.assign(onPlace(`${repo}#${pr}`, e), { unsure: !e.limited && !e.refused }); }
 }
 
 // [A board post to the outside is a template](../docs/adr/2026-12-08-2345-a-board-post-to-the-outside-is-a-template.md):

@@ -17,7 +17,7 @@ const text = (html) => html.replace(/<[^>]+>/g, ' ').replace(/&(amp|lt|gt|quot|#
 const url = 'https://acme.slack.com/archives/D2/p2000?thread_ts=1.1&cid=D2';
 
 // [The owner's confirmed tap sends a recommended reply](../docs/adr/2026-12-14-1830-the-owners-confirmed-tap-sends-a-recommended-reply.md)
-test("a recommended reply is the orchestrator's private line whose footer sends it, then reads sending, sent or not sent with Retry", () => {
+test("a recommended reply is the orchestrator's private line whose footer sends it, then reads sending, sent, not sent or may have been sent", () => {
   const drawn = (recommend) => ui.threadMessages([{ ts: '2026-12-08T10:06:00Z', who: 'claude', text: 'Friday, once "the review" lands.', recommend: { id: 'r1', source: 'github', url, ...recommend } }]);
   const open = drawn({ state: 'open', by: 'Ann' });
   // No Copy or Open message: the footer's last parts are send ↗ and skip.
@@ -33,8 +33,8 @@ test("a recommended reply is the orchestrator's private line whose footer sends 
   assert.doesNotMatch(text(sent), /Private/);
   assert.match(sent, /<a href="https:\/\/github\.com\/o\/r\/pull\/53#issuecomment-9" target="_blank" rel="noopener">Sent to GitHub <svg/);
   const failed = drawn({ state: 'failed' });
-  assert.match(text(failed), / · Private · not sent · Retry · skip$/);
-  assert.match(failed, /<button type="button" class="link-text" data-recommend-send="r1" data-retry="" data-to="GitHub" data-words="[^"]+">Retry<\/button>/);
+  assert.match(text(failed), / · Private · not sent · send · skip$/);
+  assert.match(text(drawn({ state: 'unsure' })), / · Private · may have been sent · send · skip$/);
   // One cleared, dismissed or replaced was never posted and sends no more.
   const gone = drawn({ state: 'gone' });
   assert.match(text(gone), / · Private · not posted$/);
