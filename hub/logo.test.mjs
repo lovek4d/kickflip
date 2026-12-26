@@ -23,6 +23,17 @@ test('each icon is the size its name says, and the header logo is square', () =>
   assert.deepEqual(size('board/public/kickflip.png'), [192, 192]);
 });
 
+// [The logo's arrows show the state](../docs/adr/2026-12-26-0700-the-logos-arrows-show-the-state.md)
+test("the headers' inline logo is the owner's drawing, shape for shape", () => {
+  const shapes = (file) => [...String(read(file)).matchAll(/<(?:path|ellipse) [^>]*\/>/g)].map((m) => m[0]);
+  const drawn = shapes('docs/logo/skateboard.svg');
+  assert.ok(drawn.length);
+  const header = shapes('board/public/ui-page-header.js');
+  const from = header.indexOf(drawn[0]);
+  assert.deepEqual(header.slice(from, from + drawn.length), drawn);
+  assert.match(String(read('board/public/ui-page-header.js')), /<g class="logo-arrows" fill="#f0ad54">/, 'its arrows keep the orange until a state colours them');
+});
+
 test('the old logo is kept beside the new one, out of the npm package', () => {
   for (const file of ['docs/logo/skateboard-512.png', 'docs/logo/skating-creature-512.png']) assert.deepEqual(size(file), [512, 512]);
   assert.ok(!JSON.parse(String(read('package.json'))).files.some((entry) => 'docs/logo/'.startsWith(entry)));

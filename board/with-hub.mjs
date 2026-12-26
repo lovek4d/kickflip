@@ -48,7 +48,8 @@ function orchestratorState({ listen, busy, wait, working, lastTurn, limitResets,
  * orchestrator from waking, limitResets is when Claude's usage limit resets while it is reached, else null
  * (shared/usage-gate.mjs limit_resets_at), and lastTurn is its session's (hub/session-activity.mjs), null when unread.
  * orchestrator is its state (orchestratorState). wakingSince is when the wait that reads waking up began, and waitingSince
- * when the first wait a running orchestrator hasn't taken up did, each null with none.
+ * when the first wait a running orchestrator hasn't taken up did, each null with none. heldBy, what keeps something here from running
+ * (board-hold.mjs), is 'paused' too while the usage limit keeps the orchestrator from what waits on it.
  * @param {any} built
  * @param {{ listen?: string, busy?: boolean, held?: boolean, limitResets?: string | null, lastTurn?: number | null, now?: number }} [hub]
  */
@@ -66,5 +67,6 @@ export function withHub(built, { listen, busy, held = false, limitResets = null,
     threadViews = { ...threadViews, [waking.key]: threadViews[waking.key].map(startsLine(waking)) };
   }
   const orchestrator = orchestratorState({ listen, busy, wait, working: items.some((it) => it.working), lastTurn, limitResets, now });
-  return { ...built, items, boardAsks, threadViews, orchestrator, limitResets, wakingSince: waking?.since ?? null, waitingSince: (!waking && wait?.since) || null, needsSummary: needsSummary(built.needs), actionNeeded: actionNeeded(items), checks: { ...built.checks, requested: requestedAt(built.checks.requested, now) } };
+  const heldBy = built.heldBy ?? (limitResets && firstWait(items, boardAsks, listen, held) ? 'paused' : null);
+  return { ...built, items, boardAsks, threadViews, orchestrator, limitResets, heldBy, wakingSince: waking?.since ?? null, waitingSince: (!waking && wait?.since) || null, needsSummary: needsSummary(built.needs), actionNeeded: actionNeeded(items), checks: { ...built.checks, requested: requestedAt(built.checks.requested, now) } };
 }

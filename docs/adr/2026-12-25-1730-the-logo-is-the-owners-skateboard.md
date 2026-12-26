@@ -1,6 +1,6 @@
 # The logo is the owner's skateboard
 
-Status: accepted (owner, 12/25, lovek4d/kickflip#2077).
+Status: accepted (owner, 12/25, lovek4d/kickflip#2077). Amended by [the logo's arrows show the state](2026-12-26-0700-the-logos-arrows-show-the-state.md): in the headers the drawing is inline and its arrows take the state's colour.
 
 kickflip's logo is a skateboard deck seen from above, mid-flip, with four screws and two arrows turning around it. The owner supplied the drawing. It replaces the skating creature everywhere the app shows a logo: the headers and sidebar, the sign-in page, notifications, the browser tab and the Home Screen icon.
 

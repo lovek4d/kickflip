@@ -406,7 +406,7 @@ export async function onCheckout(repo, ref, why, fn) {
 
 // docs/adr/2026-11-14-1217-test-runs-wait-while-the-host-is-busy-and-leave-nothing-behind.md
 // Resolves once the host doesn't read busy by the rule that holds new work (shared/machine-gate.mjs readMachineState:
-// the sidebar's busy dot and a launch's hold), saying HOST_BUSY once, to say and to report's live line, when it has to
+// the sidebar's Hub row and a launch's hold), saying HOST_BUSY once, to say and to report's live line, when it has to
 // wait, and at once for a bumped card's run (docs/adr/2026-11-19-0242-a-bump-goes-first-in-every-queue.md). wait(ms) is
 // the pause between reads, which ends as signal aborts: the wait then throws the signal's reason.
 export const HOST_BUSY = 'waiting: the host is busy';
@@ -415,7 +415,7 @@ const HOST_RECHECK_MS = 30_000;
 export async function untilHostEases({ say = console.log, report, wait = sleep, bumped = false, signal } = {}) {
   if (bumped || readMachineState().state !== 'busy') return;
   say(HOST_BUSY);
-  await report?.update(HOST_BUSY, { busy: true });
+  await report?.update(HOST_BUSY, { busy: true, hostBusy: true });
   do {
     try { await wait(HOST_RECHECK_MS, undefined, { signal }); } finally { signal?.throwIfAborted(); }
   } while (readMachineState().state === 'busy');

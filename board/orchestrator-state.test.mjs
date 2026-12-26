@@ -38,7 +38,7 @@ const CASES = [
   ['on one step for 61 minutes', {}, { ...idle, busy: true, lastTurn: ago(61) }, true, 'awake', 'Running', 'idle'],
   ['idle 61 minutes, its board building', builds, { ...idle, lastTurn: ago(61) }, true, 'asleep', 'Asleep', 'working'],
   ['idle 61 minutes, with a wait to take up', waits, { ...idle, lastTurn: ago(61) }, true, 'awake', 'Running', 'waiting'],
-  ['on a task', thinks, { listen: 'listening', busy: true, lastTurn: ago(0) }, true, 'working', 'Working', 'thinking'],
+  ['on a task', thinks, { listen: 'listening', busy: true, lastTurn: ago(0) }, true, 'working', 'Thinking', 'thinking'],
   ['its session stopped', {}, { listen: 'asleep', busy: false, lastTurn: ago(5) }, false, 'asleep', 'Asleep', 'asleep'],
   ['its session stopped, its board building', builds, { listen: 'asleep', busy: false }, false, 'asleep', 'Asleep', 'working'],
   ['a wait starts it', waits, { listen: 'asleep', busy: false }, false, 'waking', 'Waking up', 'waking up'],

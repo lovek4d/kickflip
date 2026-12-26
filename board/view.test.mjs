@@ -2577,11 +2577,11 @@ test("the page header's logo toggles the sidebar at every width: from 900px it c
 
   assert.deepEqual(state(), { collapsed: false, stored: null, drawer: false });
   assert.equal(logo.kids.length, 0);
-  assert.equal(logo.attrs['aria-label'], 'Boards, 2 action needed on other boards');
+  assert.equal(logo.attrs['aria-label'], 'Boards, idle, 2 action needed on other boards');
   sidebar.setUpdate('ready');
-  assert.equal(logo.attrs['aria-label'], 'Boards, new version ready, 2 action needed on other boards');
+  assert.equal(logo.attrs['aria-label'], 'Boards, idle, new version ready, 2 action needed on other boards');
   sidebar.setUpdate(null);
-  assert.equal(logo.attrs['aria-label'], 'Boards, 2 action needed on other boards');
+  assert.equal(logo.attrs['aria-label'], 'Boards, idle, 2 action needed on other boards');
   // The row names the hub's version once it differs from the one the page booted on, and says New version while it is the same.
   sidebar.setData({ ...data, version: '0.5.0' });
   sidebar.setUpdate('ready');
@@ -2772,7 +2772,7 @@ test('the shell uses the inline or fetched boot code, adopts the first live code
     const button = region.querySelector('[data-app-reload]');
     assert.ok(button, boot);
     assert.equal(doc.activeElement, logo);
-    assert.equal(logo.getAttribute('aria-label'), 'Boards, new version ready');
+    assert.equal(logo.getAttribute('aria-label'), 'Boards, idle, new version ready');
     sources[0].listeners.get('sidebar')({ data: JSON.stringify({ code: 'newer', sites: [] }) });
     win.AppShell.codeSeen(first);
     assert.equal(doc.querySelector('.sb-update'), region);
@@ -2931,7 +2931,7 @@ test('an open shell shows new hub code before the next Hub paint and reloads onl
   await received;
   assert.equal(region.innerHTML, '');
   assert.equal(doc.querySelector('[data-app-reload]'), null);
-  assert.equal(logo.getAttribute('aria-label'), 'Boards');
+  assert.equal(logo.getAttribute('aria-label'), 'Boards, idle');
   const file = path.join(dir, 'hub-code.json');
   const code = JSON.parse(fs.readFileSync(file, 'utf8'));
   fs.writeFileSync(file, JSON.stringify({ ...code, hash: `${code.hash}-new` }));
@@ -2945,7 +2945,7 @@ test('an open shell shows new hub code before the next Hub paint and reloads onl
   assert.equal(region.querySelector('.sb-title').textContent, 'New version');
   assert.equal(region.querySelector('.sb-go').textContent, 'Reload');
   assert.ok(doc.documentElement.classList.contains('sb-update'));
-  assert.equal(logo.getAttribute('aria-label'), 'Boards, new version ready');
+  assert.equal(logo.getAttribute('aria-label'), 'Boards, idle, new version ready');
   assert.equal(reloads, 0);
   const button = region.querySelector('[data-app-reload]');
   win.AppShell.codeSeen(sidebarData.code);
@@ -4064,10 +4064,11 @@ test("s s shows each sidebar row's key and the Boards label's hint, and the next
   const press = (key, ev = {}) => page.fire(win.document, 'keydown', { key, target: body, timeStamp: at += 100, ...ev });
   const switching = () => aside.classList.contains('ks-on');
   const sw = () => { press('s'); return press('s'); };
+  const drawn = aside.querySelector('.sb-body');
 
   assert.equal(sw().defaultPrevented, true);
   assert.equal(switching(), true);
-  assert.match(aside.innerHTML, /href="\/ios\/"><span class="icon" aria-hidden="true"><svg><\/svg><span class="ks-key">2<\/span><\/span><span class="sb-text"><span class="sb-title"><span class="ks-u">i<\/span>OS</);
+  assert.match(drawn.innerHTML, /href="\/ios\/"><span class="icon" aria-hidden="true"><svg><\/svg><span class="ks-key">2<\/span><\/span><span class="sb-text"><span class="sb-title"><span class="ks-u">i<\/span>OS</);
   assert.equal(press('2').defaultPrevented, true);
   assert.deepEqual([opened, switching()], [['/ios/'], false]);
   sw();
@@ -4075,17 +4076,17 @@ test("s s shows each sidebar row's key and the Boards label's hint, and the next
   assert.deepEqual(opened, ['/ios/', '/hub-orchestrator/']);
 
   sw();
-  assert.match(aside.innerHTML, /<section class="sb-boards" aria-label="Boards"><div class="sb-label ks-label"><span class="ks-label-text">Boards<\/span><span class="ks-label-hint" role="status">– press a key to switch<i class="ks-bar"><\/i><\/span><\/div><div class="sb-group">/);
+  assert.match(drawn.innerHTML, /<section class="sb-boards" aria-label="Boards"><div class="sb-label ks-label"><span class="ks-label-text">Boards<\/span><span class="ks-label-hint" role="status">– press a key to switch<i class="ks-bar"><\/i><\/span><\/div><div class="sb-group">/);
   assert.equal(aside.querySelector('.ks-bar').style.animationDelay, '0ms');
   page.advance(1200);
   sidebar.setData(data);
   assert.equal(aside.querySelector('.ks-bar').style.animationDelay, '-1200ms');
   assert.equal(aside.querySelector('.ks-bar').style.animationDuration, '3000ms');
-  assert.doesNotMatch(aside.innerHTML, /ks-hint/);
+  assert.doesNotMatch(drawn.innerHTML, /ks-hint/);
   assert.equal(press('Escape').defaultPrevented, true);
   assert.equal(switching(), false);
   sidebar.setData(data);
-  assert.doesNotMatch(aside.innerHTML, /ks-label-hint|ks-bar/);
+  assert.doesNotMatch(drawn.innerHTML, /ks-label-hint|ks-bar/);
   sw();
   page.fire(win.document, 'pointerdown', { target: body });
   assert.equal(switching(), false);
@@ -11013,7 +11014,7 @@ test('Board settings has no Sharing, and the board opens with no shared strip', 
 });
 
 // docs/adr/2026-11-17-1500-the-board-menu-shows-how-to-join-the-orchestrator-in-a-terminal.md
-test("the board's name opens the board menu, whose Orchestrator opens its panel: Working while a task is its topic, the command with Copy, greyed with no button while asleep, and the saved command while the server is down", async () => {
+test("the board's name opens the board menu, whose Orchestrator opens its panel: Thinking while a task is its topic, the command with Copy, greyed with no button while asleep, and the saved command while the server is down", async () => {
   const join = { command: 'claude attach 3f9a1c7e', running: true };
   const b = boardOnDom({ board: { ...boardOf([workCard('A1')]), orchestrator: 'awake', join }, threads: {} });
   await b.settle();
@@ -11024,7 +11025,7 @@ test("the board's name opens the board menu, whose Orchestrator opens its panel:
   assert.deepEqual([$('#boardMenu').hidden, open.getAttribute('aria-expanded')], [false, 'true']);
   assert.match($('#boardMenu').textContent, /Orchestrator\s*Running/);
   await b.change({ board: { ...b.view.B.state.board, orchestrator: 'working' } });
-  assert.match($('#boardMenu').textContent, /Orchestrator\s*Working/);
+  assert.match($('#boardMenu').textContent, /Orchestrator\s*Thinking/);
   b.page.fire($('#boardMenu'), 'click', { target: $('[data-join-open]') });
   assert.deepEqual([$('#boardMenu').hidden, open.getAttribute('aria-expanded'), $('#joinSheet').open], [true, 'false', true]);
   assert.equal($('#joinBody code').textContent, 'claude attach 3f9a1c7e');

@@ -37,7 +37,7 @@ test("the orchestrator's state is the board's own, but while its server doesn't 
 test('an awake session shows its command with Copy and how to leave it running', () => {
   const bg = ui.joinSheet(BG, 'awake');
   assert.match(text(bg), /^Running To join, run this in a terminal on the Mac that runs the hub: claude attach 3f9a1c7e Copy/);
-  assert.match(text(ui.joinSheet(BG, 'working')), /^Working To join, .* claude attach 3f9a1c7e Copy/);
+  assert.match(text(ui.joinSheet(BG, 'working')), /^Thinking To join, .* claude attach 3f9a1c7e Copy/);
   assert.match(bg, /<code[^>]*>claude attach 3f9a1c7e<\/code>/);
   assert.match(bg, /data-join-copy/);
   assert.doesNotMatch(bg, /data-join-wake/);
@@ -107,7 +107,7 @@ test('the panel ends in a red Exit under its one hint while a session runs, what
   assert.match(panel, /<button type="button" class="filled-danger" data-exit><svg/);
   const exiting = ui.joinSheet(BG, 'working', { exiting: true });
   assert.match(exiting, /<button type="button" class="filled-danger" data-exit disabled><svg[^]*?<\/svg><span>Exiting…<\/span>/);
-  assert.match(text(exiting), /^Working To join.* claude attach 3f9a1c7e Copy/, 'the rest stays as it was');
+  assert.match(text(exiting), /^Thinking To join.* claude attach 3f9a1c7e Copy/, 'the rest stays as it was');
   assert.match(ui.joinSheet(BG, 'awake', { failed: 'session <1> did not stop' }), /<\/button><p class="orch-failed" role="alert">session &lt;1&gt; did not stop<\/p><\/div>$/);
 });
 
@@ -125,7 +125,7 @@ test('while a wait starts it the panel and the menu row read Waking up with the 
 test("the board menu's Orchestrator row carries its state as a coloured dot and word", () => {
   const row = (state) => ui.boardMenu(state);
   assert.match(row('awake'), /role="menuitem"[^>]*data-join-open aria-haspopup="dialog"/);
-  assert.match(row('working'), /it-orange[\s\S]*Working/);
+  assert.match(row('working'), /it-blue[\s\S]*Thinking/);
   assert.match(row('awake'), /it-green[\s\S]*Running/);
   assert.match(row('asleep'), /it-grey[\s\S]*Asleep/);
   assert.match(row('starting'), /it-orange[\s\S]*Starting/);

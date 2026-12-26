@@ -54,7 +54,7 @@
   // The sidebar's row takes its paused, asleep and not listening from here (hub/home.mjs boardStatus).
   const JOIN_STATES = Object.freeze({
     paused: { colour: 'grey', word: 'Paused' },
-    working: { colour: 'orange', word: 'Working' },
+    working: { colour: 'blue', word: 'Thinking' },
     awake: { colour: 'green', word: 'Running' },
     waking: { colour: 'grey', word: 'Waking up' },
     asleep: { colour: 'grey', word: 'Asleep' },

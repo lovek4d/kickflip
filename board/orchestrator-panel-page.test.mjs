@@ -139,13 +139,13 @@ for (const [width, height, scheme] of /** @type {[number, number, string][]} */ 
       assert.ok(await seen(`document.querySelector('details.item[data-key="w/T-21"]') && !document.querySelector('#boardMenuOpen').disabled`), 'the board is drawn');
 
       await press('#boardMenuOpen');
-      assert.deepEqual(await at('#boardMenu .board-menu-item'), { words: ['Filters All ›', 'Waits 0', 'Orchestrator Working', 'Settings'], hidden: [], sideways: 0 });
+      assert.deepEqual(await at('#boardMenu .board-menu-item'), { words: ['Filters All ›', 'Waits 0', 'Orchestrator Thinking', 'Settings'], hidden: [], sideways: 0 });
       await shot('menu');
 
       await press('[data-join-open]');
       const panel = await at('#joinSheet h2, #joinBody p, #joinBody code, #joinBody button');
       assert.deepEqual([panel.hidden, panel.sideways], [[], 0]);
-      assert.deepEqual(panel.words.slice(0, 5), ['Orchestrator', 'Working', 'Context window 84% used', 'To join, run this in a terminal on the Mac that runs the hub:', 'claude attach 3f9a1c7e']);
+      assert.deepEqual(panel.words.slice(0, 5), ['Orchestrator', 'Thinking','Context window 84% used', 'To join, run this in a terminal on the Mac that runs the hub:', 'claude attach 3f9a1c7e']);
       assert.deepEqual(panel.words.slice(-2), ['It will restart automatically when needed.', 'Exit']);
       const { red, ...exitLook } = await ev(`(${look})('[data-exit]')`);
       assert.deepEqual(exitLook, { fill: red, weight: '600', opacity: '1' });
@@ -161,7 +161,7 @@ for (const [width, height, scheme] of /** @type {[number, number, string][]} */ 
         assert.ok(await seen(`document.querySelector('[data-exit]').disabled`), 'the exit is out');
       };
       await exit();
-      assert.deepEqual([(await at('#joinBody .join-state')).words, (await at('[data-exit]')).words], [['Working'], ['Exiting…']]);
+      assert.deepEqual([(await at('#joinBody .join-state')).words, (await at('[data-exit]')).words], [['Thinking'], ['Exiting…']]);
       assert.equal((await ev(`(${look})('[data-exit]')`)).opacity, '1');
       await shot('exiting');
 

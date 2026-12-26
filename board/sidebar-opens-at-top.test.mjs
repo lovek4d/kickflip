@@ -109,7 +109,7 @@ for (const width of [390, 1280]) {
       await settle();
       const hubRow = () => ev("box('.sb-utility a.sb-row')");
       const before = await hubRow();
-      // Scoped: sidebar.js also sets an sb-update class on <html>, for the logo's dot.
+      // Scoped: sidebar.js also sets an sb-update class on <html>, for the header logo's dot.
       const stripBox = () => ev("box('.sidebar .sb-update')");
       assert.equal((await stripBox()).height, 0);
 

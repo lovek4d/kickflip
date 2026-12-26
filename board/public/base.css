@@ -131,7 +131,7 @@ main { padding-bottom: calc(110px + env(safe-area-inset-bottom)); }
 /* The hub lives at the tailnet root, outside this site, so its link is root-absolute. */
 .brand { align-items: center; }
 a.hub { display: inline-flex; flex: none; }
-.hub img { width: 32px; height: auto; display: block; }
+.hub .logo { display: block; }
 @keyframes pulse { 50% { opacity: .35; } }
 /* docs/adr/2026-11-18-0300-every-popup-opens-through-one-seam.md: a popup (popup.js) is a manual popover in the top
    layer, placed by its script; this undoes the browser's centred popover box. Its scroll-margin is the gap it keeps

@@ -9,11 +9,12 @@ const count = (n) => (Number.isInteger(n) && n > 0 ? n : 0);
 
 // One site's GET /_claude/needs body as the hub keeps it, or null when it isn't the contract
 // (docs/adr/2026-10-29-1639-sites-report-what-waits-through-claude-needs.md). lanes, working, building, thinking, waking,
-// waiting and orchestrator are optional, and so is when each but lanes and orchestrator began, and limitResets, when
-// the usage limit a paused orchestrator waits on resets. count is the site's Action needed: its own actionNeeded,
+// waiting and orchestrator are optional, and so is when each but lanes and orchestrator began, limitResets, when
+// the usage limit a paused orchestrator waits on resets, and heldBy, 'busy' or 'paused' while the busy host or a pause
+// keeps something there from running. count is the site's Action needed: its own actionNeeded,
 // which a board makes without its open questions (board/needs.mjs), or every item of a site that makes no such count.
 export function readNeeds(body) {
-  const { items, actionNeeded, working, summary, lanes, building, thinking, waking, waiting, orchestrator, workingSince, buildingSince, thinkingSince, wakingSince, waitingSince, limitResets } = body || {};
+  const { items, actionNeeded, working, summary, lanes, building, thinking, waking, waiting, orchestrator, workingSince, buildingSince, thinkingSince, wakingSince, waitingSince, limitResets, heldBy } = body || {};
   if (!Array.isArray(items)) return null;
   const kinds = [...new Set(items.map((i) => String(i?.kind || '').trim()).filter(Boolean))];
   const laneOk = lanes && typeof lanes === 'object' && ['review', 'progress', 'todo'].every((k) => lanes[k] === undefined || (Number.isInteger(lanes[k]) && lanes[k] >= 0));
@@ -26,6 +27,7 @@ export function readNeeds(body) {
     ...(typeof orchestrator === 'string' ? { orchestrator } : {}),
     ...(isTime(workingSince) ? { workingSince } : {}), ...(isTime(buildingSince) ? { buildingSince } : {}), ...(isTime(thinkingSince) ? { thinkingSince } : {}),
     ...(isTime(wakingSince) ? { wakingSince } : {}), ...(isTime(waitingSince) ? { waitingSince } : {}), ...(isTime(limitResets) ? { limitResets } : {}),
+    ...(heldBy === 'busy' || heldBy === 'paused' ? { heldBy } : {}),
   };
 }
 const isTime = (v) => typeof v === 'string' && Number.isFinite(Date.parse(v));
@@ -51,6 +53,18 @@ export function boardStatus(needs) {
   return status('grey', 'idle');
 }
 const joinStatus = (state) => status(JOIN_STATES[state].colour, JOIN_STATES[state].word.toLowerCase());
+
+// [The logo's arrows show the state](../docs/adr/2026-12-26-0700-the-logos-arrows-show-the-state.md)
+// What a board is doing, which the logo's arrows show (board/public/ui-sidebar.js logoState): 'fault' while its server is
+// down or its orchestrator isn't listening, else 'busy' or 'paused' while that keeps something from running, else
+// 'working', 'thinking' or 'idle', by the fields its row's status reads. A stale answer is no live one: idle.
+const FAULTS = ['deaf', 'full', 'logged-out'];
+/** @param {any} needs @param {{state?: string, listen?: string}} site */
+export function boardDoing(needs, { state, listen }) {
+  if (state === 'down' || FAULTS.includes(listen)) return 'fault';
+  if (!needs || needs.stale) return 'idle';
+  return needs.heldBy ?? (needs.building ? 'working' : needs.thinking ? 'thinking' : 'idle');
+}
 
 // The most urgent thing a site that isn't a board is doing, or null when it is calm. state is the hub's process state;
 // listen is a course page's 'asleep' or 'starting' while its session is down or coming back; lessons is its lesson count
@@ -109,20 +123,21 @@ export function holdNeeds(held, read, look) {
 // 'starting' by route, while its session is down or coming back (hub.mjs). icon is HTML that board/public/ui-sidebar.js
 // places as given, and sub is statusLine's data, which it draws. created is when the site joined the hub, null when the manifest has no time, which ui-sidebar.js
 // switchKeys orders by. ctx is the board's owner session's context reading {window, percent, at} (usage.mjs) with its
-// tone (ctxTone), else null. heardSince: when each course's listen state began (a Map by route). listen is the logo dot's
+// tone (ctxTone), else null. heardSince: when each course's listen state began (a Map by route). listen is the logo's
 // and the faults' (faults.mjs): 'full' for a board that stopped listening with its context full (usage.mjs contextFull).
-// since is when state began, null while the site is up. A board whose server is down keeps its last answer; a page's is dropped.
+// doing is a board's boardDoing, null for a page. since is when state began, null while the site is up. A board whose server is down keeps its last answer; a page's is dropped.
 export function sidebarSites(rows, waiting, boards, listens = new Map(), contexts = new Map(), courses = new Map(), heardSince = new Map()) {
   return rows.map((r) => {
     const board = boards.has(r.route);
     const needs = board || r.state === 'up' ? waiting.get(r.route) ?? null : null;
-    const listen = board ? listens.get(r.route) ?? 'listening' : courses.get(r.route);
+    const heard = board ? listens.get(r.route) ?? 'listening' : courses.get(r.route);
     const reading = contexts.get(r.route) ?? null;
     const ctx = reading && { ...reading, tone: ctxTone(reading.window) };
+    const listen = contextFull(heard, ctx) ? 'full' : heard;
     const status = board ? boardStatus(needs) : pageStatus({ ...needs, state: r.state, since: r.since, listen, heardSince: heardSince.get(r.route), lessons: r.lessons });
     return {
       route: r.route, title: r.title, board, state: r.state, since: r.since ?? null, count: needs?.count || 0,
-      changedAt: r.changedAt || 0, created: r.created || null, icon: siteIcon(r.route, r), sub: statusLine(status, needs), listen: contextFull(listen, ctx) ? 'full' : listen, ctx,
+      changedAt: r.changedAt || 0, created: r.created || null, icon: siteIcon(r.route, r), sub: statusLine(status, needs), listen, doing: board ? boardDoing(needs, { state: r.state, listen }) : null, ctx,
     };
   });
 }

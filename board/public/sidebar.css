@@ -60,13 +60,20 @@
 .sidebar .sb-update-row:disabled .sb-go { background: transparent; color: var(--muted); padding-right: 0; font-weight: 400; }
 /* While Reload or Upgrade runs, its pill keeps its blue with a spinner in place of its word (page.css, ui.js BUSY). */
 .sidebar .sb-update-row[aria-busy="true"] .sb-go { background: var(--accent); color: var(--on-accent); padding-right: 10px; font-weight: 600; }
-/* The logo's one dot, the highest colour that applies (AGENTS.md colour order; sidebar.js paintDot): red, orange, blue, grey. */
-html:is(.sb-dot-down, .sb-dot-busy, .sb-dot-update, .sb-dot-paused) body.has-sidebar > .top .hub, html:is(.sb-dot-down, .sb-dot-busy, .sb-dot-update, .sb-dot-paused) body.has-sidebar > :not(.sidebar) > .top .hub { position: relative; }
-html:is(.sb-dot-down, .sb-dot-busy, .sb-dot-update, .sb-dot-paused) body.has-sidebar > .top .hub::after, html:is(.sb-dot-down, .sb-dot-busy, .sb-dot-update, .sb-dot-paused) body.has-sidebar > :not(.sidebar) > .top .hub::after {
-  content: ''; position: absolute; width: 10px; height: 10px; top: 3px; right: 3px; border-radius: 50%; background: var(--muted); box-shadow: 0 0 0 2px var(--bg); }
-html.sb-dot-update body.has-sidebar > .top .hub::after, html.sb-dot-update body.has-sidebar > :not(.sidebar) > .top .hub::after { background: var(--accent); }
-html.sb-dot-busy body.has-sidebar > .top .hub::after, html.sb-dot-busy body.has-sidebar > :not(.sidebar) > .top .hub::after { background: var(--color-notice); }
-html.sb-dot-down body.has-sidebar > .top .hub::after, html.sb-dot-down body.has-sidebar > :not(.sidebar) > .top .hub::after { background: var(--color-danger); }
+/* The logo's arrows show the state (docs/adr/2026-12-26-0700-the-logos-arrows-show-the-state.md): the page header's its
+   board's (data-page-state), the sidebar's the whole host's (data-host-state), which sidebar.js sets on <html>. working
+   keeps the drawing's own orange, and they pulse while something runs or is held from running. */
+:is([data-page-state="fault"] .hub:not(.sidebar .hub), [data-host-state="fault"] .sidebar .hub) .logo-arrows { fill: var(--color-danger); }
+:is([data-page-state="thinking"] .hub:not(.sidebar .hub), [data-host-state="thinking"] .sidebar .hub) .logo-arrows { fill: var(--color-info); }
+:is(:is([data-page-state="busy"], [data-page-state="paused"], [data-page-state="idle"]) .hub:not(.sidebar .hub), :is([data-host-state="busy"], [data-host-state="paused"], [data-host-state="idle"]) .sidebar .hub) .logo-arrows { fill: var(--color-quiet); }
+@media (prefers-reduced-motion: no-preference) {
+  .logo-arrows { transition: fill .35s ease; }
+  :is(:is([data-page-state="busy"], [data-page-state="paused"], [data-page-state="working"], [data-page-state="thinking"]) .hub:not(.sidebar .hub), :is([data-host-state="busy"], [data-host-state="paused"], [data-host-state="working"], [data-host-state="thinking"]) .sidebar .hub) .logo-arrows { animation: sb-pulse 1.4s ease-in-out infinite; }
+}
+/* A new version is ready: a dot on the page header's logo, since a closed drawer hides the sidebar's strip. Its place
+   clears the skateboard and the lower arrow. */
+html.sb-update .hub:not(.sidebar .hub) { position: relative; }
+html.sb-update .hub:not(.sidebar .hub)::after { content: ''; position: absolute; width: 10px; height: 10px; bottom: 0; right: 1px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--bg); }
 .sidebar .sb-text { flex: 1; min-width: 0; }
 .sidebar .sb-title { display: block; font-weight: 600; overflow-wrap: anywhere; }
 .sidebar .sb-sub { display: block; font-size: var(--size-status); color: var(--muted); overflow-wrap: anywhere; }

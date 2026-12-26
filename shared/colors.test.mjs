@@ -35,6 +35,8 @@ const chroma = (hex) => {
 };
 
 test('no state colour is written as a hex in board/public or hub: each is named from colors.css', () => {
+  // The headers' inline logo keeps the drawing's own colours, and its arrows' states are named (sidebar.css).
+  const drawn = readFileSync(new URL('../docs/logo/skateboard.svg', import.meta.url), 'utf8').match(/#[0-9a-f]{6}\b/g);
   const found = ['../board/public/', '../hub/'].flatMap((folder) => readdirSync(new URL(folder, import.meta.url))
     .filter((name) => /\.(m?js|css|html)$/.test(name) && !name.endsWith('.test.mjs'))
     .flatMap((name) => readFileSync(new URL(folder + name, import.meta.url), 'utf8').split('\n')
@@ -43,7 +45,7 @@ test('no state colour is written as a hex in board/public or hub: each is named 
       // A run of digits shorter than six after "#" is a PR or issue in prose.
       .flatMap((line) => line.match(/#(?:\d{6}|(?=\d*[a-f])(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4}))\b/gi) ?? [])
       // The slate is the sidebar Hub tile's, which says no state.
-      .filter((hex) => hex !== '#64748b' && chroma(hex) > 30)
+      .filter((hex) => hex !== '#64748b' && chroma(hex) > 30 && !(name === 'ui-page-header.js' && drawn.includes(hex)))
       .map((hex) => `${name} ${hex}`)));
   assert.deepEqual(found, []);
 });

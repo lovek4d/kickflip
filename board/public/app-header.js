@@ -264,7 +264,7 @@ BoardView.part((B) => {
     if (link !== 'reconnecting') controls.boardSettled = true;
     B.root.classList.toggle('offline', link !== 'online');
     document.documentElement.classList.toggle('link-offline', link === 'offline');
-    BoardUI.repaintLogoDot?.();
+    BoardUI.repaintLogos?.();
     applyControls();
     renderStatus();
     if ((was === 'online') !== (link === 'online')) B.linkChanged();

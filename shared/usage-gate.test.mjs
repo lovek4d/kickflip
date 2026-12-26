@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { usageGate, readUsageGate, limitStop, setPauseAt, setKeepGoing, setHubPause, heldUsageEvent, builderPick, heldFor, holdsWork, launchHeldWords, onlyBusyHolds, tasksInProgressCap, pauseReasonFor, pauseReason, pausedLine, pausedWords } from './usage-gate.mjs';
+import { usageGate, readUsageGate, limitStop, setPauseAt, setKeepGoing, setHubPause, heldUsageEvent, builderPick, heldFor, holdOn, holdsWork, launchHeldWords, onlyBusyHolds, tasksInProgressCap, pauseReasonFor, pauseReason, pausedLine, pausedWords } from './usage-gate.mjs';
 import { readClaudeModel, setClaudeModel, readOrchestratorModel, setOrchestratorModel } from './hub-settings.mjs';
 import { tempDir } from './temp-dir.mjs';
 import { FOREVER } from '../hub/duration.mjs';
@@ -155,6 +155,8 @@ test('a busy host holds a build or lander of every kind, lets a planner through,
   // docs/adr/2026-11-19-0242-a-bump-goes-first-in-every-queue.md: a bumped card's launch passes a busy host, never a pause.
   assert.deepEqual(['claude', 'codex', 'grill'].map((k) => heldFor(held, k, true)), [false, false, false], 'a bump passes a busy host');
   assert.equal(heldFor(gate({ machine: busy }), 'claude', true), true, 'a usage pause holds a bump');
+  // docs/adr/2026-12-26-0700-the-logos-arrows-show-the-state.md: busy is above paused, as on the logo.
+  assert.deepEqual([holdOn(held, 'claude'), holdOn(gate({ machine: busy }), 'claude'), holdOn(gate({ machine: busy }), 'claude', true), holdOn(gate(), 'claude', false, true), holdOn(gate(calm), 'claude')], ['busy', 'busy', 'paused', 'paused', null]);
   assert.deepEqual([launchHeldWords(held, 'claude', true), launchHeldWords(gate({ machine: busy }), 'claude', true), launchHeldWords(held, 'claude')], [null, 'usage limit', 'host busy']);
   const words = 'Work is paused: the host is busy (memory pressure critical). It starts again when the host eases.';
   assert.equal(pauseReason(held), words);

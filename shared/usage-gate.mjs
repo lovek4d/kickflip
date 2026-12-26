@@ -84,7 +84,7 @@ function weekTone(claude, line) {
   return w.used_percentage >= line ? 'full' : 'high';
 }
 
-// paused is what the sidebar's Hub row and board rows, the logo's dot and the header read: the gate holds new work as a
+// paused is what the sidebar's Hub row and board rows and the header read: the gate holds new work as a
 // pause (usage or manual), which is when resets_at is the pause's end.
 // The hub page's pause banner: {kind, text, until} or null. kind is manual (Resume), going and near-going (Stop), or
 // paused and near (Keep going); text holds `{until}` where the browser puts `until`, an ISO time or forever, in its own clock.
@@ -212,8 +212,10 @@ export const pausedLine = (gate) => `usage paused ${gate.resets_at} ${gate.manua
 // (docs/adr/2026-11-19-0242-a-bump-goes-first-in-every-queue.md), and never a planner (domain.mjs plans: a grill,
 // prototype or reader; docs/adr/2026-12-03-2307-a-busy-host-holds-builds-and-landers-not-planners.md).
 // pauseReasonFor words the hold.
-export const heldFor = (gate, kind, bumped = false, planner = false) => Boolean(gate.manual) || (gate.machine.state === 'busy' && !bumped && !planner)
-  || adapterOf(kind).paused(gate);
+export const heldFor = (gate, kind, bumped = false, planner = false) => holdOn(gate, kind, bumped, planner) !== null;
+// What holds it: 'busy' for the busy host, first, else 'paused' for a pause, or null.
+export const holdOn = (gate, kind, bumped = false, planner = false) => (gate.machine.state === 'busy' && !bumped && !planner ? 'busy'
+  : pausesRunning(gate, kind) ? 'paused' : null);
 // docs/adr/2026-12-04-1930-a-busy-host-hold-draws-as-the-cards-live-status-line.md
 // Whether the busy host alone holds a build of kind: no pause on it would hold it once the host eases.
 export const onlyBusyHolds = (gate, kind) => gate.machine.state === 'busy' && !heldFor({ ...gate, machine: MACHINE_NORMAL }, kind);

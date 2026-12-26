@@ -1,6 +1,6 @@
 # A busy host shows only on the Hub row and the logo dot
 
-Status: accepted (owner, 11/06 12:34, card #396)
+Status: accepted (owner, 11/06 12:34, card #396). The logo's dot is superseded: its arrows pulse grey while the busy host keeps something from running ([the logo's arrows show the state](2026-12-26-0700-the-logos-arrows-show-the-state.md)).
 
 A busy host holds every board's new work (2026-11-06-0106-a-busy-mac-holds-new-work.md). It had shown as the word "busy" in place of the header's time, an orange header, and "busy" on every board row.
 

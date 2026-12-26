@@ -66,6 +66,7 @@ import { blockKeeps, cardWait } from './wait-owed.mjs';
 import { lastActivity, liveStale, plannerStale, processGone, quietBeside, tooQuiet } from './silence.mjs';
 import { buildStarts, busyHolds } from './launch-holds.mjs';
 import { ownerStopOf, ownerStopWait, stopOf, stoppedWords } from './stop-words.mjs';
+import { boardHold } from './board-hold.mjs';
 import { leftIdleAt, wroteLast } from './left-idle.mjs';
 import { claudeAtOf, picksUp } from './orchestrator-words.mjs';
 import { WORDS, endsOn, markKept, ownerWordOf, pendingState, pickedUpAt, textReadAt } from './message-state.mjs';
@@ -1148,7 +1149,7 @@ export function buildBoard(snapshot) {
   for (const t of topicList) if (inProgress.has(t.id)) t.progress = true;
   merges.sort((a, b) => b.at.localeCompare(a.at));
   // unfiled: the asks with no card yet, for the board server to file (asks.mjs fileAsks).
-  return withHub({ kind, main, remote: remote && { host: remote.host, name: `${remote.host}/${remote.path}` }, items, moved: Object.fromEntries(moved), merges, unfiled,boardAsks: newBoardAsks(events, delivered, turn), owner: questions, ownerTopics: topicList, needs, workingOn, checks: checksOf(snapshot, now), threadViews, archivedTags: snapshot.archivedTags || [], offBoard: snapshot.offBoard || {} }, snapshot);
+  return withHub({ kind, main, heldBy: boardHold(items, snapshot, due), remote: remote && { host: remote.host, name: `${remote.host}/${remote.path}` }, items, moved: Object.fromEntries(moved), merges, unfiled,boardAsks: newBoardAsks(events, delivered, turn), owner: questions, ownerTopics: topicList, needs, workingOn, checks: checksOf(snapshot, now), threadViews, archivedTags: snapshot.archivedTags || [], offBoard: snapshot.offBoard || {} }, snapshot);
 }
 export { withHub };
 
@@ -1321,8 +1322,6 @@ export const bumpIn = (items) => {
 // (docs/adr/2026-11-03-1551-planners-and-implementers-are-two-kinds-of-agent.md).
 export function pullOf(items, { cap = MAX_IMPLEMENTERS, hold = [] } = {}) {
   const open = items.filter((i) => !closedLane(i));
-  // docs/adr/2026-11-16-0300-a-blocked-in-progress-card-takes-no-slot.md: a card In Progress blocked by any task takes no
-  // slot.
   // docs/adr/2026-11-16-0400-a-card-waiting-on-the-owners-answer-takes-no-slot.md: nor does one with an open owner
   // question; answered, it counts again and nothing new is pulled past it.
   const inProgress = open.filter(holdsSlot).length;

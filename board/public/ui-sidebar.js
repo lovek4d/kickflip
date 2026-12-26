@@ -296,31 +296,45 @@
       + `<span class="sb-text"><span class="sb-title">${version ? `v${esc(version)}` : 'New version'}</span></span><span class="sb-go">Reload</span></button>`;
   }
 
-  // data: /_hub/sidebar.json. here: a site's route or a hub page's path without its leading slash. device: this device's push
-  // subscription as sidebar.js finds it, 'on' | 'off' | 'blocked' | 'install' (iOS outside the Home Screen app), or
-  // null while unknown or unsupported. switching: switch mode shows, each row with its key and the hint on the Boards label.
-  // update: null | 'ready' | 'reloading'. now: the time every live status counts to.
   // Whether the Hub row reads busy: the hub's pause.machine.busy (hub/home.mjs sidebarPause).
   const hubBusy = (data) => Boolean(data?.pause?.machine?.busy);
   // Why the host is busy, which the Hub row says while swapping holds work (shared/machine-gate.mjs busyCause).
   const swappingWhy = ({ pause: { machine } }) => (machine.cause === 'swapping' ? machine.reason : '');
-  // The logo's one dot, the highest that applies (AGENTS.md colour order): 'down' (red) for a broken hub, Claude not listening on a
-  // board, or this page unable to reach the host (offline, which only the page knows); 'busy' (orange); 'update' (blue, the page's
-  // update is ready); 'paused' (grey); else ''
-  // (docs/adr/2026-11-12-1000-the-logo-dot-carries-the-hub-state.md).
-  const hubDot = (data, { offline = false, update = null } = {}) => {
-    const deaf = (data?.sites || []).some((s) => s.board && (s.listen === 'deaf' || s.listen === 'full'));
-    if (offline || deaf || data?.hub?.tone === 'down') return 'down';
-    if (hubBusy(data)) return 'busy';
-    if (update) return 'update';
-    return data?.pause?.paused ? 'paused' : '';
+  // [The logo's arrows show the state](../../docs/adr/2026-12-26-0700-the-logos-arrows-show-the-state.md)
+  // The states a logo's arrows show, highest first, each in words for its label and hover.
+  const STATE_WORDS = { busy: 'the host is busy', paused: 'paused', working: 'working', thinking: 'thinking', idle: 'idle' };
+  const STATES = ['fault', ...Object.keys(STATE_WORDS)];
+  // What a logo's arrows show, {state, words}: the state of the board here names, else the highest of every board on the
+  // host, as on a page that is no board's. offline, that this page can't reach the host, only the page knows, and it is a
+  // fault on both. null before any data has come.
+  const logoState = (data, { here = null, offline = false } = {}) => {
+    if (offline) return { state: 'fault', words: "can't reach the host" };
+    if (!data) return null;
+    const boards = (data.sites || []).filter((s) => s.board);
+    const own = boards.find((s) => s.route === here);
+    const seen = own ? [own] : boards;
+    const state = !own && data.hub?.tone === 'down' ? 'fault' : STATES.find((name) => seen.some((s) => s.doing === name)) ?? 'idle';
+    if (state !== 'fault') return { state, words: STATE_WORDS[state] };
+    const down = seen.every((s) => s.doing !== 'fault' || s.state === 'down');
+    return { state, words: down ? (own ? "the board's server is down" : 'a site is down') : `Claude not listening${own ? '' : ' on a board'}` };
   };
 
-  function sidebar(data, { here = '', device = null, switching = false, update = null, now = Date.now() } = {}) {
+  // data: /_hub/sidebar.json. here: a site's route or a hub page's path without its leading slash. device: this device's push
+  // subscription as sidebar.js finds it, 'on' | 'off' | 'blocked' | 'install' (iOS outside the Home Screen app), or
+  // null while unknown or unsupported. switching: switch mode shows, each row with its key and the hint on the Boards label.
+  // update: null | 'ready' | 'reloading'. now: the time every live status counts to. A repaint draws sidebarBody alone, so
+  // the head's logo stays and its arrows fade and beat on through it.
+  function sidebar(data, options) {
+    const close = `<div class="nav"><button type="button" class="sb-close" data-sidebar-close aria-label="Close boards">${svg(ICONS.close, 20)}</button></div>`;
+    return header({ lead: 'logo', title: 'Kickflip', level: 2, controls: false, trail: close,
+      leadAttrs: { 'aria-label': 'Hide boards', title: 'Hide boards', 'data-sidebar-close': '' } })
+      + `<div class="sb-body">${sidebarBody(data, options)}</div>`;
+  }
+  function sidebarBody(data, { here = '', device = null, switching = false, update = null, now = Date.now() } = {}) {
     const sites = data?.sites || [];
     const keys = switching ? new Map(switchKeys(data).map((k) => [k.href, k])) : null;
     const paused = Boolean(data?.pause?.paused);
-    // A busy host holds every board's new builds and landers but shows only on the Hub row and the logo's dot, never on a board, and a pause reads before it
+    // A busy host holds every board's new builds and landers but shows here only on the Hub row, never on a board's, and a pause reads before it
     // (docs/adr/2026-11-06-1305-a-busy-host-shows-only-on-the-hub-row-and-the-logo-dot.md).
     const busy = hubBusy(data);
     const siteRow = (s) => row({ href: siteHref(s), icon: s.icon, title: s.title, sub: s.sub ? siteLine(s.sub, now) : '', ctx: contextWords(s.ctx), on: s.route === here, key: keys?.get(siteHref(s)),
@@ -360,20 +374,16 @@
     };
     const selected = here.startsWith('_hub') ? '/_hub' : `/${here.replace(/\/$/, '')}`;
     const hint = switching ? '<span class="ks-label-hint" role="status">– press a key to switch<i class="ks-bar"></i></span>' : '';
-    const close = `<div class="nav"><button type="button" class="sb-close" data-sidebar-close aria-label="Close boards">${svg(ICONS.close, 20)}</button></div>`;
-    const top = header({ lead: 'logo', title: 'Kickflip', level: 2, controls: false, trail: close,
-      leadAttrs: { 'aria-label': 'Hide boards', title: 'Hide boards', 'data-sidebar-close': '' } });
     const boardsLabel = `<div class="sb-label ks-label"><span class="ks-label-text">Boards</span>${hint}</div>`;
-    return top
-      // The update strip is beside the list, not in it, so it stays while the list scrolls under it.
-      + `<div class="sb-body"><div class="sb-update" role="status">${updateRow(update)}</div>`
+    // The update strip is beside the list, not in it, so it stays while the list scrolls under it.
+    return `<div class="sb-update" role="status">${updateRow(update)}</div>`
       + `<div class="sb-scroll"><section class="sb-utility" aria-label="Hub"><div class="sb-group">`
       + UTILITY.map((f) => row({ ...f, on: f.href.replace(/\/$/, '') === selected, sub: subs[f.href], ...(f.href === '/_hub/' && usage ? { extra: usage, cls: 'sb-hub-usage' } : {}), key: keys?.get(f.href) })).join('')
       + `</div>${turnOn}</section>`
       + (pages.length || courses ? `<section class="sb-pages" aria-label="Pages"><div class="sb-label">Pages</div><div class="sb-group">${pages.map(siteRow).join('')}${courses}</div></section>` : '')
       + `<section class="sb-boards" aria-label="Boards">${boardsLabel}`
-      + `<div class="sb-group">${boards.map(siteRow).join('')}${pending}${newBoard}</div></section></div></div>`;
+      + `<div class="sb-group">${boards.map(siteRow).join('')}${pending}${newBoard}</div></section></div>`;
   }
 
-  Object.assign(globalThis.BoardUI ||= {}, { sidebar, contextLine, failedStart, loadSheet, loadTop, loadWindows, startCaption, updateRow, othersWaiting, switchKeys, shortcuts, repoLabel, usageProducts, usageNames, usageClock, pauseUntilWords, usageTone, usageBar, usageWords, hubDot });
+  Object.assign(globalThis.BoardUI ||= {}, { sidebar, sidebarBody, contextLine, failedStart, loadSheet, loadTop, loadWindows, startCaption, updateRow, othersWaiting, switchKeys, shortcuts, repoLabel, usageProducts, usageNames, usageClock, pauseUntilWords, usageTone, usageBar, usageWords, logoState });
 })();

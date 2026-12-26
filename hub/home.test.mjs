@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { boardStatus, pageStatus, laneChips, readNeeds, sidebarSites, startRoute, hubHealth, holdNeeds, statusLine, sidebarPause, listenSince } from './home.mjs';
+import { boardDoing, boardStatus, pageStatus, laneChips, readNeeds, sidebarSites, startRoute, hubHealth, holdNeeds, statusLine, sidebarPause, listenSince } from './home.mjs';
 
 test('a failed needs read keeps the last good answer, still counted, and marks it stale once two looks in a row missed', () => {
   const good = { working: 1, count: 2, lanes: { review: 1, progress: 0, todo: 0 }, building: false };
@@ -188,7 +188,27 @@ test('a first visit opens the board with the most waiting, the most recently cha
   assert.equal(startRoute([]), null);
 });
 
-test('a sidebar site row carries its board listen state, for the logo dot', () => {
+// [The logo's arrows show the state](../docs/adr/2026-12-26-0700-the-logos-arrows-show-the-state.md)
+test('what a board is doing is a fault, else what holds something there, else working, else thinking, else idle', () => {
+  const all = readNeeds({ items: [], building: true, thinking: true, heldBy: 'busy' });
+  assert.equal(all.heldBy, 'busy');
+  assert.ok(!('heldBy' in readNeeds({ items: [], heldBy: 'lunch' })), 'only the two holds there are');
+  for (const listen of ['deaf', 'full', 'logged-out']) assert.equal(boardDoing(all, { state: 'up', listen }), 'fault', listen);
+  assert.equal(boardDoing(all, { state: 'down', listen: 'listening' }), 'fault', 'its server is down');
+  const up = { state: 'up', listen: 'listening' };
+  assert.equal(boardDoing(all, up), 'busy');
+  assert.equal(boardDoing({ ...all, heldBy: 'paused' }, up), 'paused');
+  assert.equal(boardDoing({ ...all, heldBy: undefined }, up), 'working');
+  assert.equal(boardDoing({ thinking: true }, up), 'thinking');
+  for (const needs of [{}, { waiting: true }, { waking: true }, null, { ...all, stale: true }]) assert.equal(boardDoing(needs, up), 'idle', JSON.stringify(needs));
+  for (const listen of ['asleep', 'starting']) assert.equal(boardDoing({}, { state: 'up', listen }), 'idle', listen);
+  const rows = sidebarSites([{ route: 'a', title: 'A', state: 'up' }, { route: 'p', title: 'P', state: 'down' }], new Map([['a', all]]), new Set(['a']));
+  assert.deepEqual(rows.map((r) => r.doing), ['busy', null], 'a page does nothing the logo shows');
+  const [full] = sidebarSites([{ route: 'a', title: 'A', state: 'up' }], new Map(), new Set(['a']), new Map([['a', 'deaf']]), new Map([['a', { window: 90, percent: 99, at: 'x' }]]));
+  assert.deepEqual([full.listen, full.doing], ['full', 'fault']);
+});
+
+test('a sidebar site row carries its board listen state', () => {
   const rows = [{ route: 'a', title: 'A', state: 'up' }, { route: 'p', title: 'P', state: 'up' }];
   const sites = sidebarSites(rows, new Map(), new Set(['a']), new Map([['a', 'deaf']]));
   assert.equal(sites[0].listen, 'deaf');

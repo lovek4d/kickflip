@@ -56,7 +56,7 @@
     const aside = document.getElementById('sidebar');
     const scrim = document.getElementById('sidebarScrim');
     // ui.js replaces the BoardUI global when it loads after this, so the renderers are held here.
-    const { sidebar, failedStart, loadSheet, recount, updateRow, othersWaiting, switchKeys, shortcuts } = globalThis.BoardUI || {};
+    const { sidebar, sidebarBody, logoState, failedStart, loadSheet, recount, updateRow, othersWaiting, switchKeys, shortcuts } = globalThis.BoardUI || {};
     const none = { setHere() {}, setData() {}, setUpdate() {}, checkDevice() {}, close() {}, toggle() {}, keydown() {}, pointerdown() {} };
     if (!aside || !sidebar) return none;
     if (!data) { try { data = JSON.parse(read(DATA_KEY) || 'null'); } catch { data = null; } }
@@ -76,21 +76,30 @@
     // page open (popup.js keep).
     globalThis.Popup.keep((target, anchor) => rail.matches && !aside.contains(anchor)
       && Boolean(pageLogo(target.closest?.('.top a.hub')) || target.closest?.('[data-sidebar-close], .col-handle[data-col="sidebar"]')));
-    function logoCount() {
-      const logo = [...document.querySelectorAll('.top a.hub')].find(pageLogo);
-      if (!logo) return;
+    // Both logos' states (ui-sidebar.js logoState), the page header's of the board it is on and the sidebar's of the whole
+    // host, as attributes on <html> that sidebar.css colours their arrows by, so neither header is redrawn, and in each
+    // logo's label and hover words. A board page toggles link-offline on <html> and calls BoardUI.repaintLogos.
+    function paintLogos() {
+      const offline = html.classList.contains('link-offline');
+      const logos = [...document.querySelectorAll('.top a.hub')];
+      const show = (scope, shown, logo, name, more = []) => {
+        if (shown) html.setAttribute(`data-${scope}-state`, shown.state);
+        else html.removeAttribute(`data-${scope}-state`);
+        const words = [shown?.words, ...more].filter(Boolean);
+        logo?.setAttribute('aria-label', [name, ...words].join(', '));
+        return words.join(', ');
+      };
+      html.classList.toggle('sb-update', Boolean(update));
       const n = othersWaiting(data, here);
-      const why = dotWhy();
-      logo.setAttribute('aria-label', `Boards${why ? `, ${why}` : ''}${n ? `, ${n} action needed on other boards` : ''}`);
-      logo.title = why && why[0].toUpperCase() + why.slice(1);
+      const page = logos.find(pageLogo);
+      const ready = update && 'new version ready';
+      const words = show('page', logoState(data, { here, offline }), page, 'Boards', [ready, n && `${n} action needed on other boards`]);
+      page?.setAttribute('title', words && words[0].toUpperCase() + words.slice(1));
+      const own = logos.find((el) => !pageLogo(el));
+      const host = show('host', logoState(data, { offline }), own, 'Hide boards');
+      own?.setAttribute('title', ['Hide boards', host].filter(Boolean).join(', '));
     }
-    const offline = () => document.documentElement.classList.contains('link-offline');
-    // What the logo's dot says, by hover and screen reader: the same dot hubDot picks.
-    function dotWhy() {
-      const dot = globalThis.BoardUI?.hubDot?.(data, { offline: offline(), update });
-      if (dot === 'down') return offline() ? "can't reach the host" : (data?.sites || []).some((s) => s.board && (s.listen === 'deaf' || s.listen === 'full')) ? 'Claude not listening on a board' : 'a site is down';
-      return { busy: 'the host is busy', update: 'new version ready', paused: 'paused' }[dot] || '';
-    }
+    globalThis.BoardUI.repaintLogos = paintLogos;
     // switching: {opened, started, timer} while switch mode shows, opened when it opened the drawer, started on performance.now().
     let switching = null;
     // joined: when each board that was starting joined, by route, through its fade.
@@ -105,14 +114,6 @@
         row.style.animationDelay = `-${now - at}ms`;
       }
     }
-    // The logo's one dot (ui-sidebar.js hubDot) as a class on <html>, which sidebar.css draws; a board page toggles
-    // link-offline on <html> and calls BoardUI.repaintLogoDot when it can't reach the host.
-    function paintDot() {
-      const dot = globalThis.BoardUI?.hubDot?.(data, { offline: offline(), update });
-      html.classList.toggle('sb-update', Boolean(update));
-      for (const d of ['update', 'busy', 'down', 'paused']) html.classList.toggle(`sb-dot-${d}`, dot === d);
-    }
-    globalThis.BoardUI.repaintLogoDot = () => { paintDot(); logoCount(); };
     // The list's bottom edge fades while more of it follows (sidebar.css sb-more).
     function markMore() {
       const list = aside.querySelector('.sb-scroll');
@@ -124,14 +125,17 @@
       if (list) list.scrollTop = 0;
       markMore();
     }
-    // A repaint keeps the drawer's scroll, so a new copy doesn't move the list under a finger.
+    // A repaint keeps the drawer's scroll, so a new copy doesn't move the list under a finger, and its head, so the
+    // logo's arrows fade from state to state.
     function paint() {
-      paintDot();
-      if (!data) return;
+      if (!data) { paintLogos(); return; }
       const top = aside.querySelector('.sb-scroll')?.scrollTop;
       // Screen readers announce a role="status" node only when its own content changes, so the node outlives the repaint.
       const held = aside.querySelector('.sb-update');
-      aside.innerHTML = sidebar(data, { here, device, switching: Boolean(switching) });
+      const body = aside.querySelector('.sb-body');
+      const options = { here, device, switching: Boolean(switching) };
+      if (body) body.innerHTML = sidebarBody(data, options);
+      else aside.innerHTML = sidebar(data, options);
       if (switching) {
         const bar = aside.querySelector('.ks-bar');
         bar.style.animationDelay = `${switching.started - performance.now()}ms`;
@@ -146,7 +150,7 @@
       if (list) list.scrollTop = top ?? 0;
       markMore();
       paintJoined();
-      logoCount();
+      paintLogos();
     }
     function setData(next) {
       if (!next) return;

@@ -238,7 +238,7 @@ test('the header reads the time since the last change signal or refresh, and the
   for (const opts of [{ orchestrator: 'deaf' }, { link: 'offline' }, { link: 'reconnecting' }, { orchestrator: 'asleep' }, { orchestrator: 'starting' }, { orchestrator: 'paused', limitResets: ago(-1) }]) {
     assert.equal(text(ui.statusLine(fresh, opts)), 'now', JSON.stringify(opts));
   }
-  assert.equal(cls(ui.statusLine(fresh, { orchestrator: 'deaf' })), 'fresh', 'never coloured: the logo dot says it');
+  assert.equal(cls(ui.statusLine(fresh, { orchestrator: 'deaf' })), 'fresh', "never coloured: the logo's arrows say it");
   assert.match(ui.statusLine(fresh, { orchestrator: 'deaf' }), /title="Claude not listening\. Updated /);
   assert.equal(cls(ui.statusLine(fresh, { link: 'offline' })), 'fresh');
   assert.equal(cls(ui.statusLine(fresh, { orchestrator: 'paused', limitResets: ago(-1) })), 'fresh');
@@ -370,7 +370,7 @@ test('when the catch-up lands on the saved copy, only lines whose text changed o
 
 test('every page header has a logo, a back arrow where needed, the title and disabled controls', () => {
   const logo = ui.header({ lead: 'logo', title: 'iOS <Orchestrator>' });
-  assert.match(logo, /^<header class="top"><div class="brand"><a class="hub" href="\/_hub\/" aria-label="Boards"><img src="\/_hub\/kickflip\.png\?v=\w+" alt=""><\/a><h1>iOS &lt;Orchestrator&gt;<\/h1><\/div>/);
+  assert.match(logo, /^<header class="top"><div class="brand"><a class="hub" href="\/_hub\/" aria-label="Boards"><svg class="logo" [^>]*>.*?<\/svg><\/a><h1>iOS &lt;Orchestrator&gt;<\/h1><\/div>/);
   assert.match(logo, /<button class="ghost spinning" id="refresh" type="button" disabled/);
   assert.match(logo, /<span class="muted" id="status">…<\/span>/);
   assert.doesNotMatch(logo, /settingsLink/, 'the gear is a row of the board menu');
@@ -383,7 +383,7 @@ test('every page header has a logo, a back arrow where needed, the title and dis
   assert.doesNotMatch(withSlot, /questionsLink|waitsChip/);
 
   const back = ui.header({ lead: 'back', backHref: '/', backLabel: 'Back to Claude', title: 'Settings', time: 'now' });
-  assert.match(back, /^<header class="top"><div class="brand"><a class="hub" href="\/_hub\/" aria-label="Boards"><img src="\/_hub\/kickflip\.png\?v=\w+" alt=""><\/a><a class="back" href="\/" aria-label="Back to Claude"><svg width="24" height="24"[^>]*>.*?<\/svg><\/a><h1>Settings<\/h1><\/div>/);
+  assert.match(back, /^<header class="top"><div class="brand"><a class="hub" href="\/_hub\/" aria-label="Boards"><svg class="logo" [^>]*>.*?<\/svg><\/a><a class="back" href="\/" aria-label="Back to Claude"><svg width="24" height="24"[^>]*>.*?<\/svg><\/a><h1>Settings<\/h1><\/div>/);
   assert.equal((back.match(/class="hub"/g) || []).length, 1);
   assert.ok(back.indexOf('class="hub"') < back.indexOf('class="back"'), 'the icon comes before the back button');
   assert.match(back, /id="status">now</);
@@ -421,7 +421,7 @@ test("the Kickflip sidebar lists Hub, notifications, Pages, then Boards with New
   assert.equal(text(html), 'Kickflip Hub healthy 4 of 4 sites up Pages LEARN Boards IOS 2 action needed SHOP HUB New');
   const utility = (html) => /<section class="sb-utility"[^>]*>(.*?)<\/section>/.exec(html)[1];
   assert.deepEqual([...utility(html).matchAll(/href="([^"]+)"/g)].map((m) => m[1]), ['/_hub/']);
-  assert.match(html, /^<header class="top"><div class="brand"><a class="hub" href="\/_hub\/" aria-label="Hide boards" title="Hide boards" data-sidebar-close=""><img src="\/_hub\/kickflip\.png\?v=\w+" alt=""><\/a><h2>Kickflip<\/h2><\/div><div class="nav"><button type="button" class="sb-close" data-sidebar-close aria-label="Close boards"><svg [^>]*>.*?<\/svg><\/button><\/div><\/header>/);
+  assert.match(html, /^<header class="top"><div class="brand"><a class="hub" href="\/_hub\/" aria-label="Hide boards" title="Hide boards" data-sidebar-close=""><svg class="logo" [^>]*>.*?<\/svg><\/a><h2>Kickflip<\/h2><\/div><div class="nav"><button type="button" class="sb-close" data-sidebar-close aria-label="Close boards"><svg [^>]*>.*?<\/svg><\/button><\/div><\/header>/);
   assert.doesNotMatch(html, /<h1|id="refresh"|settingsLink/);
   assert.match(html, /<a class="sb-row on" href="\/ios\/" aria-current="page"><i data-r="ios"><\/i>/);
   assert.match(html, /href="\/_hub\/"[^>]*>.*Hub<\/span>/);
@@ -3300,7 +3300,7 @@ test("Pause hub reads paused on the Hub row, with Resume on its banner, and not 
 });
 
 // docs/adr/2026-11-06-0106-a-busy-mac-holds-new-work.md
-test('a busy host reads busy on the Hub row and the logo dot, not on a board, a pause first, and Health has a Machine row', () => {
+test("a busy host reads busy on the Hub row, not on a board's, a pause first, and Health has a Machine row", () => {
   const machine = { state: 'busy', busy: true, reason: 'memory pressure critical', since: new Date(NOW - 42 * 60_000).toISOString() };
   const working = { status: { shape: 'pulse', colour: 'orange', word: 'working', since: ago(5 / 60) }, stale: false, chips: [{ lane: 'todo', text: '3 todo' }] };
   const sites = [{ route: 'a', title: 'A', board: true, icon: '', sub: working }, { route: 'p', title: 'P', board: false, icon: '', sub: null }];
@@ -3311,10 +3311,6 @@ test('a busy host reads busy on the Hub row and the logo dot, not on a board, a 
   assert.match(ui.sidebar({ pause: { state: 'normal', machine: { state: 'normal' } }, sites: [], hub: { tone: 'ok', word: 'healthy', detail: '' } }), /it-green"><span class="it-i it-dot" aria-hidden="true"><\/span><span class="it-w">healthy<\/span><\/span><\/button><\/span>/, 'healthy reads alone');
   assert.match(text(busy), /working \(5m\) 3 todo/, 'a board keeps its own status');
   assert.match(busy, /<span class="it it-orange" data-since="[^"]+" data-word="working"><span class="it it-current"><span class="it-i it-pulse" aria-hidden="true"><\/span><\/span>working/, 'its working dot pulses');
-  assert.equal(ui.hubDot({ pause: { state: 'normal', machine }, hub: { tone: 'ok' } }), 'busy');
-  assert.equal(ui.hubDot({ pause: { state: 'normal', machine }, hub: { tone: 'down' } }), 'down', 'a broken hub reads red before busy');
-  assert.equal(ui.hubDot({ pause: { paused: true, machine: { ...machine, busy: false } }, hub: { tone: 'ok' } }), 'paused', 'a pause shows grey, not busy');
-  assert.equal(ui.hubDot({ pause: { state: 'normal', machine: { state: 'normal' } }, hub: { tone: 'ok' } }), '');
   const both = ui.sidebar({ pause: { paused: true, resets_at: new Date(NOW + 3600_000).toISOString(), machine: { ...machine, busy: false } }, sites, hub: { tone: 'ok', word: 'healthy', detail: 'up' } });
   assert.doesNotMatch(both, />busy</, 'a pause reads first');
   assert.equal([...both.matchAll(PAUSED)].length, 1);
@@ -4126,24 +4122,6 @@ test('a link to a card shows its current ref, with the id as written as the hove
   assert.match(html, /<a href="#selectedCard=w%2FA1" title="was T-57">PAD-123<span/);
   assert.match(html, /<a href="#selectedCard=w%2FA1">PAD-123<span/);
   assert.doesNotMatch(html, />T-57</);
-});
-
-// docs/adr/2026-11-12-1000-the-logo-dot-carries-the-hub-state.md
-test('the logo dot is the highest of red, orange, blue, grey: not listening or offline, busy, an update, paused', () => {
-  const ok = { pause: { state: 'normal' }, hub: { tone: 'ok' }, sites: [{ route: 'a', board: true, listen: 'listening' }] };
-  assert.equal(ui.hubDot(ok), '');
-  assert.equal(ui.hubDot({ ...ok, sites: [{ route: 'a', board: true, listen: 'listening' }, { route: 'b', board: true, listen: 'deaf' }] }), 'down', 'not listening on any board');
-  assert.equal(ui.hubDot({ ...ok, sites: [{ route: 'b', board: true, listen: 'full' }] }), 'down');
-  assert.equal(ui.hubDot({ ...ok, sites: [{ route: 'b', board: true, listen: 'asleep' }] }), '', 'asleep is not a fault');
-  assert.equal(ui.hubDot(ok, { offline: true }), 'down', 'a page that cannot reach the host');
-  const busy = { ...ok, pause: { state: 'normal', machine: { state: 'busy', busy: true, since: new Date(NOW - 5 * 60_000).toISOString() } } };
-  assert.equal(ui.hubDot({ ...busy, sites: [{ route: 'b', board: true, listen: 'deaf' }] }), 'down', 'red beats orange');
-  assert.equal(ui.hubDot(busy, { update: 'ready' }), 'busy', 'orange beats blue');
-  assert.equal(ui.hubDot(ok, { update: 'ready' }), 'update');
-  const paused = { ...ok, pause: { paused: true } };
-  assert.equal(ui.hubDot(paused, { update: 'ready' }), 'update', 'blue beats grey');
-  assert.equal(ui.hubDot(paused), 'paused');
-  assert.equal(ui.hubDot(null), '');
 });
 
 test("only written messages count toward a thread's newest 3: command lines and bare request lines are neither shown as hidden messages nor unread", () => {

@@ -58,12 +58,13 @@ test("a card's test report writes live lines that replace each other: only the s
   await landing.start('12 test files');
   assert.equal(lines(site('audit', 'data', 'threads', 'audit__A1.jsonl')).at(-1).text, 'Verifying: 12 test files');
   // Each line says which part of the run it is, and the result how many failed, which domain.mjs builderOf reads.
-  // A wait for a busy host is no part of the run.
+  // A wait for a busy host is no part of the run, and its line says it is one (board-hold.mjs reads it).
   await landing.update('3 tests run, 1 failing');
-  await landing.update('waiting: the host is busy', { busy: true });
+  await landing.update('waiting: the host is busy', { busy: true, hostBusy: true });
   await landing.end('11 passed, 1 failed in 0m 9s', { failed: 1 });
   const last = lines(site('audit', 'data', 'threads', 'audit__A1.jsonl')).filter((m) => m.kind === 'status').slice(-4);
   assert.deepEqual(last.map((m) => [m.test, m.failed, Boolean(m.live)]), [['start', undefined, false], ['update', undefined, true], [undefined, undefined, true], ['end', 1, false]]);
+  assert.deepEqual(last.map((m) => m.hostBusy), [undefined, undefined, true, undefined]);
 });
 
 // [A status line shows its full text](../docs/adr/2026-12-22-1828-a-status-line-shows-its-full-text.md)

@@ -25,7 +25,8 @@ export const actionNeeded = (items) => items.filter((it) => !it.isNew && it.lane
 // and never a paused or briefed one; thinking is any task, New ask or other board's question that reads thinking…;
 // waking is whether one reads waking up, and waiting whether a running orchestrator has yet to take one up (with-hub.mjs
 // wakingSince, waitingSince). orchestrator is its state, as the board's own menu reads it (with-hub.mjs orchestratorState),
-// and limitResets when the usage limit that pauses it resets.
+// and limitResets when the usage limit that pauses it resets. heldBy is 'busy' or 'paused' while the busy host or a pause
+// keeps something here from running (with-hub.mjs withHub), else null.
 export function needsAnswer(b) {
   const count = (lane) => b.items.filter((i) => !i.isNew && i.lane === lane).length;
   const first = (times) => times.filter(Boolean).map(String).sort()[0] ?? null;
@@ -38,6 +39,6 @@ export function needsAnswer(b) {
     thinking: thinking.length > 0, thinkingSince: first(thinking),
     waking: Boolean(b.wakingSince), wakingSince: b.wakingSince ?? null,
     waiting: Boolean(b.waitingSince), waitingSince: b.waitingSince ?? null,
-    orchestrator: b.orchestrator, limitResets: b.limitResets ?? null,
+    orchestrator: b.orchestrator, limitResets: b.limitResets ?? null, heldBy: b.heldBy ?? null,
   };
 }

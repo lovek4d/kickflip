@@ -1,6 +1,6 @@
 # The logo dot carries the hub state; refresh is never coloured
 
-Status: accepted (owner, 11/11 23:44, card #581). Amends 2026-11-06-1305-a-busy-host-shows-only-on-the-hub-row-and-the-logo-dot.md and the watcher-health part of 2026-10-29-1639-the-board-shows-github-checks-and-watcher-health.md.
+Status: accepted (owner, 11/11 23:44, card #581). Amends 2026-11-06-1305-a-busy-host-shows-only-on-the-hub-row-and-the-logo-dot.md and the watcher-health part of 2026-10-29-1639-the-board-shows-github-checks-and-watcher-health.md. The dot is superseded by [the logo's arrows show the state](2026-12-26-0700-the-logos-arrows-show-the-state.md), whose dot says only that a new version is ready.
 
 The header's time and refresh arrow turned red when Claude stopped listening or the page lost the host, while the logo's dot showed busy and update. Two places said the hub's state.
 

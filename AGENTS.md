@@ -15,7 +15,7 @@ When several statuses compete for one mark (a dot, a badge, a line's colour, a r
 
 A button that stops something is red, such as the Orchestrator panel's Exit. A chip the owner removed is red until it goes, while a tap still brings it back ([A removed chip turns red with an undo, and is sent as it goes](docs/adr/2026-12-26-0345-a-removed-chip-turns-red-with-an-undo.md)).
 
-A lower colour never hides a higher one: a pause or a busy host drops off the Hub row while a red fault is on it. The exception is a lane's own mark, which is its lane's colour whatever its tasks are: Todo grey, In Progress orange, In Review blue, Done grey ([One Action needed count, and a lane's mark is its lane's colour](docs/adr/2026-12-21-0522-one-action-needed-count-and-a-lanes-mark-is-its-lanes-colour.md)). The meaning of each colour is CONTEXT.md's **Colour rule**.
+A lower colour never hides a higher one: a pause or a busy host drops off the Hub row while a red fault is on it. There are two exceptions. A lane's own mark is its lane's colour whatever its tasks are: Todo grey, In Progress orange, In Review blue, Done grey ([One Action needed count, and a lane's mark is its lane's colour](docs/adr/2026-12-21-0522-one-action-needed-count-and-a-lanes-mark-is-its-lanes-colour.md)). The logo's arrows go fault, busy, paused, working, thinking, idle, so grey hides orange while a pause or a busy host keeps something from running ([The logo's arrows show the state](docs/adr/2026-12-26-0700-the-logos-arrows-show-the-state.md)). The meaning of each colour is CONTEXT.md's **Colour rule**.
 
 ## Working on kickflip
 

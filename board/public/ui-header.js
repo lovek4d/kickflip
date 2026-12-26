@@ -2,8 +2,8 @@
 (function () {
   const { since, esc } = globalThis.BoardUI;
   // The header's short time beside refresh: `at` is when the host last answered the page (app-header.js landed). It reads that age;
-  // the board's other states only move its title; the logo's dot carries the state, and the span takes `late` past a
-  // minute old, which base.css turns orange with the arrow (docs/adr/2026-11-12-1000-the-logo-dot-carries-the-hub-state.md). orchestrator is
+  // the board's other states only move its title; the logo's arrows show the state (docs/adr/2026-12-26-0700-the-logos-arrows-show-the-state.md), and the span
+  // takes `late` past a minute old, which base.css turns orange with the arrow. orchestrator is
   // /api/board's, the state the menu reads (joinState), with its limitResets, when the usage limit that pauses it resets.
   // link is 'online', 'offline' (the last board load failed) or 'reconnecting' (a refresh tap is retrying it, and the icon spins).
   const statusLine = (at, { link = 'online', orchestrator, limitResets } = {}) => {

@@ -18,7 +18,7 @@ import { placed, spoken } from '../shared/refs.mjs';
 // detail may place refs (shared/refs.mjs Said), which the line keeps beside its words.
 /** @param {any} site @param {string} key @param {string | undefined} agent @param {any} builder
  *  @param {{phase?: string, detail: any}} words @param {string} ts @param {any} [marks] */
-export async function statusToThread(site, key, agent = 'main', builder, { phase, detail }, ts, { live = false, test, failed, waitFor } = {}) {
+export async function statusToThread(site, key, agent = 'main', builder, { phase, detail }, ts, { live = false, test, failed, waitFor, hostBusy } = {}) {
   const planner = plans(builder);
   const who = planner || ownsBuild(agent) ? '' : builder.kind === HELPER ? agent : modelName(builder) || builder.kind || agent;
   const head = planner ? runWord({ kind: builder.kind, skill: builder.brief?.skill }) : [who, stageOf({ phase, test, live })].filter(Boolean).join(' ');
@@ -27,7 +27,7 @@ export async function statusToThread(site, key, agent = 'main', builder, { phase
   const text = head ? `${head[0].toUpperCase()}${head.slice(1)}: ${words.replace(repeat, '')}` : words;
   const last = (await readThreadLog(threadFile(site, key))).filter((m) => m.kind === 'status').pop();
   if (last && spoken({ text: last.text, refs: last.refs ?? [] }) === spoken({ text, refs })) return;
-  await appendThreadLine(site, key, { ts, who: 'claude', kind: 'status', run: builder.started, ...(phase ? { phase } : {}), ...(planner ? { planner: true } : {}), ...(live ? { live: true } : {}), ...(test ? { test } : {}), ...(failed !== undefined ? { failed } : {}), ...(waitFor ? { waitFor } : {}), text, ...(refs.length ? { refs } : {}) });
+  await appendThreadLine(site, key, { ts, who: 'claude', kind: 'status', run: builder.started, ...(phase ? { phase } : {}), ...(planner ? { planner: true } : {}), ...(live ? { live: true } : {}), ...(test ? { test } : {}), ...(failed !== undefined ? { failed } : {}), ...(waitFor ? { waitFor } : {}), ...(hostBusy ? { hostBusy } : {}), text, ...(refs.length ? { refs } : {}) });
 }
 
 // The thread's status line for a card whose open run ended on Claude's login error: LOGGED_OUT_WORDS, once until another
@@ -60,9 +60,10 @@ export async function newestBuild(site, key) {
 export async function testReport(site, key, { phase, agent }) {
   const record = agent ? await readRecord(await builderFile(site, key, '', agent)) : await newestBuild(site, key);
   // Each line keeps its part of the run (test), the result how many failed and a land's wait its place (waitFor), for
-  // the live line (domain.mjs builderOf); a wait's update (busy) is no part of the run.
-  const say = (test) => async (words, { failed, busy = false, waitFor } = /** @type {any} */ ({})) => {
-    await statusToThread(site, key, agent, record, { phase, detail: words }, new Date().toISOString(), { live: test === 'update', test: busy ? undefined : test, failed, waitFor });
+  // the live line (domain.mjs builderOf); a wait's update (busy) is no part of the run, and hostBusy marks the wait for a
+  // busy host to ease (board-hold.mjs).
+  const say = (test) => async (words, { failed, busy = false, waitFor, hostBusy } = /** @type {any} */ ({})) => {
+    await statusToThread(site, key, agent, record, { phase, detail: words }, new Date().toISOString(), { live: test === 'update', test: busy ? undefined : test, failed, waitFor, hostBusy });
   };
   return { start: say('start'), update: say('update'), end: say('end') };
 }
