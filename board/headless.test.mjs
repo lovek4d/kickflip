@@ -268,7 +268,8 @@ test("a lander's brief takes up the card's verified build, acts on the owner's a
 });
 
 // docs/adr/2026-11-14-2300-picked-prototypes-draw-in-parallel-and-their-records-merge-by-topic.md
-test("a prototype planner draws each prototype the brief names and each of the owner's requests on its own, one sub-agent each on its own model, all at once, topics given out first", () => {
+// docs/adr/2026-12-26-0800-a-lone-prototype-is-drawn-by-its-planner.md
+test("a prototype planner draws a single prototype the brief names or the owner asks for itself, and two or more with one sub-agent each on its own model, all at once, topics given out first", () => {
   const b = 'kickflip board --site shop';
   const asks = [{ question: 'a1-foot', note: 'Neither: bolder' }, { question: 'a1-head', note: 'On a phone', choice: 'B' }, { text: 'Try a dark mode too', files: [{ name: 'shot.png', path: '/up/shot.png' }] }];
   const proto = plannerBrief({ ...card, kind: 'prototype', repo: '/r/shop', asks });
@@ -276,14 +277,17 @@ test("a prototype planner draws each prototype the brief names and each of the o
     'An option is one of the designs to choose from, a version a redraw of a design, and a round one set of options: use each word only so',
     'Draw every prototype at once: each one the orchestrator\'s brief names, which the owner picked from its suggestions, and one for each of the owner\'s requests below.',
     `Before any is drawn, give each its own topic, in a-z, 0-9 and "-", that no prototype \`${b} prototype list\` shows uses.`,
-    'launch one sub-agent per prototype with the Agent tool, all in one message so they draw in parallel, each on your own model (give it no model), a lone one too',
-    'Brief each sub-agent with its topic, what its prototype shows, the request it answers and the rest of this step, which it does for its topic alone',
-    `go on to step 5 yourself. A sub-agent never runs builder progress: you alone report progress, and the board shows each sub-agent from the run's log. Each prototype, in its sub-agent:`,
+    // One: the planner's own work, by the same step. Several: a sub-agent each.
+    'With one prototype to draw, draw it yourself, with no sub-agent.',
+    'With two or more, launch one sub-agent per prototype with the Agent tool, all in one message so they draw in parallel, each on your own model (give it no model)',
+    'brief each with its topic, what its prototype shows, the request it answers and the rest of this step, which it does for its topic alone, and wait for them all.',
+    `A sub-agent never runs builder progress: you alone report progress, and the board shows each sub-agent from the run's log. Each prototype, whoever draws it:`,
     'The owner\'s requests, one prototype each:',
     '- question a1-foot, noting "Neither: bolder": draw that question\'s next round, its question naming round_of a1-foot.',
     '- question a1-head, noting "On a phone", with option B picked: draw that question\'s next round, its question naming round_of a1-head.',
     '- writing "Try a dark mode too", attaching /up/shot.png.',
   ]) assert.ok(proto.includes(want), want);
+  assert.doesNotMatch(proto, /a lone one too|in its sub-agent/);
   // With no request, the brief's named prototypes are what it draws, or the planner draws the design the notes describe
   // ([A prototype shows the product, and picking is a layer on top](../docs/adr/2026-12-22-1902-a-prototype-shows-the-product-and-picking-is-a-layer-on-top.md)).
   const none = plannerBrief({ ...card, kind: 'prototype', repo: '/r/shop' });
