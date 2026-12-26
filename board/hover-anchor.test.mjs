@@ -213,14 +213,18 @@ for (const width of [390, 1280]) {
         await ev(`T.ungrow()`);
         await ev(`T.blurBox()`);
 
-        // A card just bumped is not followed: the one under the cursor stays.
+        // A card bumped earlier is not followed as the board moves it later: the one under the cursor stays.
         await ev(`T.place(${json({ card: 't24' })}, 200)`);
         await click(await ev(`T.more('t24')`));
         await click(await ev('T.bump()'));
-        await hover({ card: 't26' });
-        was = await topOf({ card: 't26' });
+        // It is first in Todo now, with t0 and t1 under it.
+        await ev(`T.place(${json({ card: 't24' })}, 200)`);
+        await hover({ card: 't1' });
+        was = await topOf({ card: 't1' });
+        const bumped = await topOf({ card: 't24' });
         await ev(`T.move('t24', 'progress')`);
-        await near({ card: 't26' }, was, 'the hovered card held as the bumped one moved');
+        await near({ card: 't1' }, was, 'the hovered card held as the bumped one moved');
+        await moved({ card: 't24' }, bumped, 'the bumped card was not followed');
 
         // With the cursor off the board, over a sheet or out of the window, the topmost card holds; so for a touch.
         const fallsBack = async (name, leave) => {

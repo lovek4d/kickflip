@@ -536,7 +536,7 @@ BoardView.part((B) => {
     }
     const part = key ? partOf(m) : null;
     const answered = (o) => part !== null && o.refused && o.key === key && partOf(o) === part && !typed(o) && !o.files.length && !o.uploads;
-    setOutbox([...outbox().filter((o) => !answered(o)), m]);
+    B.drawTap(key, () => setOutbox([...outbox().filter((o) => !answered(o)), m]));
     if (!heldUntil) sendQueued(key);
     return m.sendId;
   }
@@ -545,7 +545,7 @@ BoardView.part((B) => {
   // the board may have it already, and any other sends tap, the other way.
   function flip(key, tap) {
     const last = queuedFor(key).findLast((m) => !m.refused && partOf(m) === partOf(tap));
-    if (last && !last.back) outgoing.dismiss(last.sendId); else enqueue(key, tap);
+    if (last && !last.back) B.drawTap(key, () => outgoing.dismiss(last.sendId)); else enqueue(key, tap);
   }
   // Sends before it draws: a page being left is ended soon after its pagehide starts.
   function sendQueued(key) {
@@ -592,7 +592,7 @@ BoardView.part((B) => {
     ev.preventDefault();
     const sendId = b.dataset.try || b.dataset.unsend;
     const from = solo.some((m) => m.sendId === sendId) ? soloTaps : outbox().some((m) => m.sendId === sendId) ? outgoing : B.answerSends;
-    if (b.dataset.try) from.tryNow(sendId); else from.dismiss(sendId);
+    if (b.dataset.try) from.tryNow(sendId); else B.drawTap(outbox().find((m) => m.sendId === sendId)?.key, () => from.dismiss(sendId));
   });
 
   // Sends the composer's draft through the outbox, as a request when flag names one, as a skill's run when its words

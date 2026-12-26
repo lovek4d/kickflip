@@ -121,15 +121,36 @@ BoardView.part((B) => {
     // A landing, or a scroll the board makes itself.
     boardScroll() { source = null; tapped = null; pinned = null; opened = null; turned = null; },
   };
+  // The key of the card whose tap is being drawn, while drawTap runs.
+  let drawing = null;
+  // Runs write, which puts the owner's tap on card key in the outbox, whose listeners repaint before it returns, so that
+  // repaint holds the card.
+  function drawTap(key, write) {
+    drawing = key;
+    try { write(); } finally { drawing = null; }
+  }
+  // → the anchor for the card being tapped, while any of it is on screen: it is followed into any lane but into Done,
+  // where the page keeps the cards around it
+  // ([A tap moves its task at once and pulses until it's saved](../../docs/adr/2026-12-26-1130-a-tap-moves-its-task-at-once-and-pulses-until-its-saved.md)).
+  function tapAnchor() {
+    const find = drawing && findCard(drawing);
+    const card = find?.();
+    if (!card || !onScreen(card)) return null;
+    const wasDone = laneOf(card) === 'done';
+    const stays = () => { const now = find(); return now && (wasDone || laneOf(now) !== 'done') ? now : null; };
+    return { key: drawing, find: stays, top: topOf(card), inSight: true };
+  }
   // docs/adr/2026-12-26-0612-one-order-says-what-the-board-holds.md
   // What the board holds, the first of these that shows: every repaint, size change and end of a search reads this order.
-  // A repaint tries each in turn, since it may take the first away; between repaints only the first is read.
-  function* holding() {
+  // A repaint tries each in turn, since it may take the first away; between repaints only the first is read. tap: the
+  // tapAnchor of the repaint a tap makes, which no later read has.
+  function* holding(tap) {
     // Itself taken from this order, before the turn.
     const place = turned?.find && retop(turned);
     if (place) yield place;
     const field = fieldAnchor();
     if (field) yield field;
+    if (tap) yield tap;
     const from = sourceAnchor();
     if (from) yield from;
     if (pinned) yield pinned;
@@ -165,28 +186,34 @@ BoardView.part((B) => {
     el.style.scrollMarginTop = 'calc(env(safe-area-inset-top) + var(--late-h, 0px) + 8px)';
     el.scrollIntoView({ block: 'start' });
   }
+  // → where to hold card for top: a card closed since that would lie whole above the screen, its owner having read far
+  // down it, goes to the screen's top.
+  const inSightTop = (card, top) => (!card.open && top + card.getBoundingClientRect().height <= screen().top ? screen().top : top);
   // → whether anchor is still shown, after scrolling the page by however far it moved. A landing the owner hasn't
   // scrolled or pressed since (rise is moves as it landed) is aligned again instead, so it rises as the page grows below.
-  function hold({ find, top, rise }) {
+  function hold({ find, top, rise, inSight }) {
     const el = find();
     if (!el) return false;
     if (rise === moves) { alignTop(el); return true; }
+    const to = inSight ? inSightTop(el, top) : top;
     const after = topOf(el);
-    if (after !== top) scrollByY(after - top);
+    if (after !== to) scrollByY(after - to);
     return true;
   }
   // Runs paint, a repaint, through keepFocus and keeps what the board holds where it was on screen, scrolling the page by
   // however far it moved, in the same task so nothing visibly jumps
   // (docs/adr/2026-10-30-1637-an-open-card-moves-at-once-and-the-page-follows-it.md). With nothing to hold the page stays
-  // where it was. moved: the keys of the cards the owner's own tap moves in this repaint, which the page doesn't follow, so
-  // the cards around them stay ([A tap moves its task at once and pulses until it's saved](../../docs/adr/2026-12-26-1130-a-tap-moves-its-task-at-once-and-pulses-until-its-saved.md));
-  // the box typed in is held even in one of them. → the anchor it held.
+  // where it was. moved: the keys of the cards a tap of the owner's moves in this repaint, as it is made, saved or refused,
+  // which the page doesn't follow, so the cards around them stay; but for the card being tapped (tapAnchor) and the box
+  // typed in ([A tap moves its task at once and pulses until it's saved](../../docs/adr/2026-12-26-1130-a-tap-moves-its-task-at-once-and-pulses-until-its-saved.md)).
+  // → the anchor it held.
   function steady(paint, moved = new Set()) {
     const typing = fieldAnchor();
     if (moved.has(source?.key)) source = null;
     if (moved.has(opened?.key)) opened = null;
     if (moved.has(turned?.key)) turned = null;
-    const anchors = [...holding()].filter((a) => !moved.has(a.key));
+    const tap = tapAnchor();
+    const anchors = [...holding(tap)].filter((a) => a === tap || !moved.has(a.key));
     keepFocus(paint);
     const kept = anchors.find(hold);
     if (typing) pinned = typing;
@@ -327,14 +354,14 @@ BoardView.part((B) => {
   }
   // Scrolls the card find finds to top on screen and holds it there, through any growth above or the page's live data,
   // until the owner scrolls or presses. A card closed since that would lie whole above the screen, its owner having read
-  // far down it, goes to the screen's top. → whether it is drawn.
-  function putBack(find, top) {
+  // far down it, goes to the screen's top. key: the card's, by which a repaint where a tap of the owner's moves it passes
+  // it over (steady). → whether it is drawn.
+  function putBack(find, top, key) {
     const card = find();
     if (!card) return false;
-    const above = !card.open && top + card.getBoundingClientRect().height <= screen().top;
-    const to = above ? screen().top : top;
+    const to = inSightTop(card, top);
     scrollByY(topOf(card) - to);
-    pinned = { find, top: to };
+    pinned = { key, find, top: to };
     take(pinned);
     return true;
   }
@@ -372,10 +399,10 @@ BoardView.part((B) => {
   // Another sheet opened by now keeps the source.
   function returnToSource() {
     if (covered || !source) return;
-    const { find, top } = source;
+    const { key, find, top } = source;
     source = null;
     if (holdTurn()) return;
-    if (!putBack(find, top)) take(anchorNow());
+    if (!putBack(find, top, key)) take(anchorNow());
   }
   // Where the owner left the board, kept for its next mount in this page or a reload: the page's scroll, the cards on
   // screen, the card its open sheets were opened from (from) and the box they were typing in, as it unmounts or at their
@@ -425,7 +452,7 @@ BoardView.part((B) => {
     scrollToY(p.y);
     // The card behind the sheets goes back to its own place. Without one, after a reload the cards may have changed, so
     // the place is a card's, the scroll above its fallback.
-    if (source) putBack(source.find, source.top);
+    if (source) putBack(source.find, source.top, source.key);
     else if (p.reloaded) returnToCard(p.tops);
     const box = p.box && $(p.box.selector);
     if (!box || box.closest('details:not([open])') || !matchMedia('(hover: hover) and (pointer: fine)').matches) return;
@@ -541,5 +568,5 @@ BoardView.part((B) => {
   const confirm = (message, labels) => dialogs.confirm(message, { ...labels, signal: controller.signal });
   const notice = dialogs.notice;
 
-  Object.assign(B, { land, toTop, roomAbove, ownerMoves, scrollInto, pinCard, steady, steadyPastKeyboard, holdBelow, holdTitle, restorePlace, plural, seen, seenBefore, takeMarks, markRead, markSeen, links, svg, confirm, notice });
+  Object.assign(B, { land, toTop, roomAbove, ownerMoves, scrollInto, pinCard, drawTap, steady, steadyPastKeyboard, holdBelow, holdTitle, restorePlace, plural, seen, seenBefore, takeMarks, markRead, markSeen, links, svg, confirm, notice });
 });

@@ -307,7 +307,8 @@ window.BoardView = (function () {
       // Closed once, so a Done card the owner opens before the load lands stays open.
       for (const key of moved) { state.openItems.delete(key); broughtBack.delete(key); }
       state.laneOf = new Map(items.map((i) => [i.key, i.lane]));
-      // The cards the owner's own taps move, as one is made, saved or refused.
+      // The cards the owner's own taps move, as one is made, saved or refused, which steady doesn't follow but for the one
+      // being tapped.
       const byTap = new Set(items.filter((i) => {
         const was = placed.get(i.key);
         return was && (was.trying || i.trying) && place(was) !== place(i);

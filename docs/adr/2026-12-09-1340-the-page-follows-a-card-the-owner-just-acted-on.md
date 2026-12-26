@@ -14,4 +14,4 @@ Supersedes [a card moving off screen leaves the visible cards where they were](2
 
 Amended by [one order says what the board holds, and the end of a search follows it](2026-12-26-0612-one-order-says-what-the-board-holds.md): the whole order is there, and a press or key in the search bar, and Esc, leave the pin.
 
-Superseded for taps by [A tap moves its task at once and pulses until it's saved](2026-12-26-1130-a-tap-moves-its-task-at-once-and-pulses-until-its-saved.md): a tap pins nothing, so the page stays with the tasks around the one that moved. A focused text box is still followed, and a link's landing still pins its card.
+Superseded for taps by [A tap moves its task at once and pulses until it's saved](2026-12-26-1130-a-tap-moves-its-task-at-once-and-pulses-until-its-saved.md): a tap pins nothing. Only the repaint the tap itself makes follows its card, Done excepted. A focused text box is still followed, and a link's landing still pins its card.

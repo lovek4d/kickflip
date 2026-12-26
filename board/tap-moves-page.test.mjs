@@ -1,7 +1,7 @@
 // [A tap moves its task at once and pulses until it's saved](../docs/adr/2026-12-26-1130-a-tap-moves-its-task-at-once-and-pulses-until-its-saved.md)
 // The real board scripts and stylesheets in headless Chrome over a stub server that answers each send when the test says
 // so: what each tap's mark looks like, takes for a finger and does while it saves, retries and is refused, two taps on
-// one task, and that the page stays where it is.
+// one task, and where the page stays.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -36,7 +36,7 @@ function scenario() {
   ].map((it, order) => ({ ...it, order }));
   let version = 1;
   let made = Date.now();
-  const board = () => ({ title: 'A', version, generatedAt: new Date(made++).toISOString(), items: items.toSorted(win.BoardUI.laneOrder), files: [], needs: [], answers: [], owner: [], ownerTopics: [], doneArchived: 0, tags: ['ui'], reviewers: [{ id: 'rz', name: 'Zoe' }], holdChoices: [] });
+  const board = () => ({ title: 'A', version, generatedAt: new Date(made++).toISOString(), items: items.toSorted(win.BoardUI.laneOrder), files: [], needs: [], answers: [], owner: [], ownerTopics: [], doneArchived: 0, tags: ['ui'], reviewers: [{ id: 'rz', name: 'Zoe' }], holdChoices: [{ value: '1h', label: '1 hour', ms: 3_600_000 }] });
   const json = (body) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
   win.fetch = async (url) => {
     const p = new URL(String(url), location.href).pathname;
@@ -50,7 +50,8 @@ function scenario() {
     'card-done': () => ({ lane: 'done', phase: 'closed', action: null, next: null }),
     'card-reopen': () => ({ lane: 'review', phase: null }),
     'card-cancel': () => ({ staging: false }),
-    'card-hold': (d) => (d.hold ? { ownerBlock: { until: null }, blocked: true, footer: [{ kind: 'owner-block', until: null }] } : { ownerBlock: null, blocked: false, footer: [] }),
+    // The board moves t30 to another lane as it takes its Block, which the page can't know at the tap.
+    'card-hold': (d) => ({ ...(d.hold ? { ownerBlock: { until: null }, blocked: true, footer: [{ kind: 'owner-block', until: null }] } : { ownerBlock: null, blocked: false, footer: [] }), ...(d.key === 'w/t30' ? { lane: 'review' } : {}) }),
     'card-bump': () => ({ bumpedAt: new Date().toISOString() }),
     'card-unbump': () => ({ bumpedAt: null }),
     'card-bell': (d) => ({ bell: d.on, remindWhen: null }),
@@ -152,7 +153,20 @@ function scenario() {
     // The marks' clocks: when each mark's pulse started, which one clock makes the same.
     clocks: () => [...root.querySelectorAll('.trying')].map((n) => n.getAnimations().find((a) => /** @type {CSSAnimation} */ (a).animationName === 'send-pulse')?.startTime),
     toasts: () => [...document.querySelectorAll('.toast')].map((n) => n.textContent),
-    top: (id) => Math.round(el(id).getBoundingClientRect().top),
+    // Never -0, which the page can't hand back.
+    top: (id) => Math.round(el(id).getBoundingClientRect().top) + 0,
+    // The first length of time in the Block sheet, once it has slid open.
+    async holdChip() {
+      const chip = () => /** @type {HTMLElement} */ (document.querySelector('#holdPicker [data-hold-for]'));
+      let top;
+      await drawn(() => chip()?.checkVisibility() && top === (top = chip().getBoundingClientRect().top), 'drew the Block sheet');
+      return centre(chip().getBoundingClientRect());
+    },
+    // The Bump button of the open card menu.
+    menuBump: () => centre(root.querySelector('#cardMenu button[data-card-bump]').getBoundingClientRect()),
+    async unfold(lane) { /** @type {HTMLDetailsElement} */ (root.querySelector(`details.lane[data-lane="${lane}"]`)).open = true; await settle(); },
+    // Every open card is this much taller from now on.
+    async tall(px) { document.head.append(Object.assign(document.createElement('style'), { textContent: `details.item[open] > .detail { min-height: ${px}px; }` })); await settle(); },
     async place(id, y) { (desk() ? main() : window).scrollBy(0, el(id).getBoundingClientRect().top - (desk() ? main().getBoundingClientRect().top : 0) - y); await settle(); },
     async scrollTo(y) { (desk() ? main() : window).scrollTo(0, y); await settle(); },
     // Until the banner has given its room back, as it does once a scroll pauses.
@@ -388,13 +402,75 @@ test('with reduced motion a saving mark is still at half strength, and a retryin
   }
 }));
 
+const near = (got, want, what) => assert.ok(Math.abs(got - want) <= 1, `${what}: ${want} → ${got}`);
+const far = (got, was, what) => assert.ok(Math.abs(got - was) > 100, `${what}: ${was} → ${got}`);
+
 for (const width of [390, 1280]) {
-  test(`at ${width}px the page stays where it is as a task is bumped, marked done, belled, tagged or replied to, while it saves, retries, is saved or is refused`, { skip: !chromeInstalled }, () => onBoard({ width }, async ({ ev }) => {
+  test(`at ${width}px a bump up a long lane leaves its task where it was on screen, and so does its undo`, { skip: !chromeInstalled }, () => onBoard({ width }, async ({ ev, tapAt }) => {
+    const bump = async (id) => { await tapAt(`T.at('${id}', 'button[data-card-menu]')`); await tapAt('T.menuBump()'); };
+    await ev(`T.place('t30', 300)`);
+    const was = await ev(`T.top('t30')`);
+    const above = await ev(`T.top('t29')`);
+    await bump('t30');
+    near(await ev(`T.top('t30')`), was, 'bumped');
+    far(await ev(`T.top('t29')`), above, 'the page scrolled under it');
+    // The lit arrow takes the bump off while it saves.
+    await tapAt(`T.markAt('t30')`);
+    near(await ev(`T.top('t30')`), was, 'taken back');
+    near(await ev(`T.top('t29')`), above, 'the page is where it was');
+    await ev(`T.answer('t30', 'take')`);
+    // And unbumps it once the bump is saved.
+    await bump('t30');
+    await ev(`T.answer('t30', 'take')`);
+    near(await ev(`T.top('t30')`), was, 'bumped and saved');
+    await bump('t30');
+    near(await ev(`T.top('t30')`), was, 'unbumped');
+  }));
+
+  test(`at ${width}px a task reopened into another lane stays where it was on screen`, { skip: !chromeInstalled }, () => onBoard({ width }, async ({ ev }) => {
+    await ev(`T.unfold('done')`);
+    await ev(`T.place('reopen', 100)`);
+    const was = await ev(`T.top('reopen')`);
+    await ev(`T.enqueue('reopen', { kind: 'card-reopen' })`);
+    assert.equal((await ev(`T.look('reopen')`)).lane, 'review');
+    near(await ev(`T.top('reopen')`), was, 'reopened');
+  }));
+
+  test(`at ${width}px an open task read far down, closed by its own move, comes to the top of the screen`, { skip: !chromeInstalled }, () => onBoard({ width }, async ({ ev }) => {
+    await ev(`T.unfold('done')`);
+    await ev(`T.tall(1500)`);
+    await ev(`T.open('reopen')`);
+    await ev(`T.place('reopen', -900)`);
+    await ev(`T.enqueue('reopen', { kind: 'card-reopen' })`);
+    assert.equal((await ev(`T.look('reopen')`)).open, false);
+    near(await ev(`T.top('reopen')`), Math.round((await ev('T.column()')).top), 'the closed task');
+  }));
+
+  test(`at ${width}px nothing follows a tapped task later, as the board answers or refuses`, { skip: !chromeInstalled }, () => onBoard({ width }, async ({ ev }) => {
+    for (const how of ['take', 'refuse']) {
+      const id = how === 'take' ? 't30' : 't40';
+      await ev(`T.place('${id}', 300)`);
+      await ev(`T.enqueue('${id}', { kind: 'card-bump' })`);
+      // The owner scrolls on before the board answers.
+      await ev(`T.place('t20', 100)`);
+      const was = await ev(`T.top('t20')`);
+      await ev(`T.answer('${id}', '${how}')`);
+      near(await ev(`T.top('t20')`), was, `${how}, after a scroll`);
+    }
+    // With no scroll either, the task goes back and the page stays.
+    await ev(`T.place('t50', 300)`);
+    await ev(`T.enqueue('t50', { kind: 'card-bump' })`);
+    const was = await ev(`T.top('t50')`);
+    await ev(`T.answer('t50', 'refuse')`);
+    far(await ev(`T.top('t50')`), was, 'refused, it is not followed back');
+  }));
+
+  test(`at ${width}px the page stays where it is as a task is marked done or one off screen is bumped, while it saves, retries, is saved or is refused`, { skip: !chromeInstalled }, () => onBoard({ width }, async ({ ev }) => {
     await ev(`T.place('t30', -2)`);
     const was = await ev(`T.top('t30')`);
-    const still = async (what) => { const now = await ev(`T.top('t30')`); assert.ok(Math.abs(now - was) <= 1, `${what}: ${was} → ${now}`); };
+    const still = async (what) => near(await ev(`T.top('t30')`), was, what);
     /** @type {[string, object][]} */
-    const taps = [['t33', { kind: 'card-bump' }], ['t34', { kind: 'card-done' }], ['t35', bell(true)], ['t36', tag(true)], ['t37', { text: 'A reply' }]];
+    const taps = [['t33', { kind: 'card-done' }], ['t50', { kind: 'card-bump' }], ['t35', bell(true)], ['t36', tag(true)], ['t37', { text: 'A reply' }]];
     for (const [id, tap] of taps) {
       const what = `${id} ${JSON.stringify(tap)}`;
       await ev(`T.enqueue('${id}', ${JSON.stringify(tap)})`);
@@ -406,28 +482,38 @@ for (const width of [390, 1280]) {
       await ev(`T.answer('${id}', 'fail')`);
       await still(`${what} retrying`);
     }
-    // The topmost task itself, bumped: the next one stays.
+    // The topmost task itself, marked done: the next one stays.
     const next = await ev(`T.top('t31')`);
-    await ev(`T.enqueue('t30', { kind: 'card-bump' })`);
-    assert.ok(Math.abs(await ev(`T.top('t31')`) - next) <= 1, 'the task after the bumped one');
+    await ev(`T.enqueue('t30', { kind: 'card-done' })`);
+    near(await ev(`T.top('t31')`), next, 'the task after the one that left');
     await ev(`T.answer('t30', 'take')`);
-    assert.ok(Math.abs(await ev(`T.top('t31')`) - next) <= 1, 'the bump saved');
+    near(await ev(`T.top('t31')`), next, 'the Done saved');
   }));
 }
 
-test('a tap that moves the task a turned phone kept leaves the tasks around it where they were', { skip: !chromeInstalled }, () => onBoard({}, async ({ ev, size }) => {
+test('a task the Block sheet was opened from is not followed either, as the board moves it on taking the Block', { skip: !chromeInstalled }, () => onBoard({}, async ({ ev, tapAt }) => {
+  await ev(`T.open('t30')`);
+  await ev(`T.show('t30', '[data-confirm="hold"]')`);
+  await tapAt(`T.at('t30', '[data-confirm="hold"]')`);
+  await tapAt('T.holdChip()');
+  const was = await ev(`T.top('t29')`);
+  await ev(`T.answer('t30', 'take')`);
+  assert.equal((await ev(`T.look('t30')`)).lane, 'review');
+  near(await ev(`T.top('t29')`), was, 'the task above it');
+}));
+
+test('a tap that moves the task a turned phone kept leaves it where it was',{ skip: !chromeInstalled }, () => onBoard({}, async ({ ev, size }) => {
   await ev(`T.place('t30', -2)`);
   // Until the board has recorded its place.
   await ev('new Promise((r) => BoardUI.rest(r))');
   await size(844, 390);
   await ev('T.settle()');
-  const next = await ev(`T.top('t31')`);
+  const was = await ev(`T.top('t30')`);
   await ev(`T.enqueue('t30', { kind: 'card-bump' })`);
-  assert.ok(Math.abs(await ev(`T.top('t31')`) - next) <= 1, 'the task after it, bumped');
-  // The task before it is the topmost on screen now, and it comes back below that one.
-  const before = await ev(`T.top('t29')`);
+  near(await ev(`T.top('t30')`), was, 'bumped');
+  // It is the second of the lane now, and goes back where it was with no page following.
   await ev(`T.answer('t30', 'refuse')`);
-  assert.ok(Math.abs(await ev(`T.top('t29')`) - before) <= 1, 'the task before it, refused');
+  far(await ev(`T.top('t30')`), was, 'refused');
 }));
 
 test('a tap refused while its task is off screen says why in a toast', { skip: !chromeInstalled }, () => onBoard({}, async ({ ev }) => {

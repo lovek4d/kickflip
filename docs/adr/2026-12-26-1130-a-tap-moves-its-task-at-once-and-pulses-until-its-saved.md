@@ -49,10 +49,25 @@ The tap goes back at once, and the task carries a red line saying what didn't ha
 done: It moved on.", beside any status line, with an X. A toast says it when the task isn't on screen. The next tap on
 the same part takes the line away.
 
-## The page stays where it is
+## The page follows the tap, once
 
-A tapped task isn't followed. It has already moved by the time the board answers, and the owner knows where it went. The
-page holds what [one order](2026-12-26-0612-one-order-says-what-the-board-holds.md) names, passing over the tasks the tap
-moved. This replaces the pin in
-[The page follows a card the owner just acted on](2026-12-09-1340-the-page-follows-a-card-the-owner-just-acted-on.md). A
-task a link landed on is still pinned, and a focused text box is still followed.
+lovek4d/kickflip#2154. The owner (12/26): "Bump should still follow the scroll position on tap, since it happens
+immediately. When I said to pull that logic out I meant the late follow, but I still want the card to stay in place when
+it moves from the bump".
+
+- **The repaint a tap makes holds the tapped task**, after a focused text box, in
+  [one order](2026-12-26-0612-one-order-says-what-the-board-holds.md): it stays where it was on screen and the page
+  scrolls under it, into any lane. A tap that takes a send back is a tap too.
+- **Done is the exception.** The page keeps the tasks around the one that left.
+- **Only a task on screen.** A tap from a sheet or the desktop pane on a task that isn't moves no page.
+- **A task closed by its move** that would lie whole above the screen, its owner having read far down it, goes to the
+  screen's top.
+- **A shut lane hides its task**, so the page holds the next thing in the order, and the lane stays shut.
+- **Nothing follows later.** No pin outlives that repaint. As the board answers or refuses, or another device moves the
+  task, the order passes over the tasks a tap of this device moved and holds what it holds for any other repaint. That
+  includes the pin a closing sheet leaves on
+  [the task it was opened from](2026-12-26-0300-the-card-a-sheet-was-opened-from-stays-in-place-behind-it.md).
+
+This replaces the pin in
+[The page follows a card the owner just acted on](2026-12-09-1340-the-page-follows-a-card-the-owner-just-acted-on.md),
+which lasted until a scroll or press. A task a link landed on is still pinned, and a focused text box is still followed.

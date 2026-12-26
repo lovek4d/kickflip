@@ -2,7 +2,7 @@
 
 lovek4d/kickflip#2104. Amends [no room is added under the lanes](2026-12-24-1714-no-room-is-added-under-the-lanes.md), [the topmost card on screen stays put through any reorder or resize](2026-11-16-0916-the-topmost-card-on-screen-stays-put-through-any-reorder-or-resize.md) and [the page follows a card the owner just acted on](2026-12-09-1340-the-page-follows-a-card-the-owner-just-acted-on.md).
 
-Amended by [A tap moves its task at once and pulses until it's saved](2026-12-26-1130-a-tap-moves-its-task-at-once-and-pulses-until-its-saved.md): a task the owner just acted on is no longer pinned, and the order passes over the tasks a tap moves.
+Amended by [A tap moves its task at once and pulses until it's saved](2026-12-26-1130-a-tap-moves-its-task-at-once-and-pulses-until-its-saved.md): a task the owner just acted on is no longer pinned, and the order passes over the tasks a tap moves. The task being tapped is held second, after the text box, in the repaint the tap makes and no other.
 
 ## Context
 
@@ -14,13 +14,14 @@ The order was written twice in `app-core.js`, for repaints and between them. A t
 
 - **One order.** `app-core.js` `holding` yields what the board holds, and repaints, size changes and the end of a search all read it. The first that shows is held:
   1. the text box being typed in on the board;
-  2. the task the open sheets were opened from;
-  3. the pinned one: a box a repaint blurred, a task a link landed on, a task the owner just acted on, or the one put back as its sheets closed;
-  4. what the mouse is over;
-  5. the task, lane or fold whose title was just tapped;
-  6. the task filling the screen;
-  7. the topmost task on screen.
-- **A task that changed lane** is followed by 1, 2, 3 (but into Done) and 6, as before. A title just tapped isn't followed, as a hovered or topmost task isn't.
+  2. the task being tapped, in the repaint its tap makes alone, while on screen;
+  3. the task the open sheets were opened from;
+  4. the pinned one: a box a repaint blurred, a task a link landed on, or the one put back as its sheets closed;
+  5. what the mouse is over;
+  6. the task, lane or fold whose title was just tapped;
+  7. the task filling the screen;
+  8. the topmost task on screen.
+- **A task that changed lane** is followed by 1, 2 (but into Done), 3, 4 (but into Done) and 7. A title just tapped isn't followed, as a hovered or topmost task isn't.
 - **When each ends** is one table, `ended`. A press ends the pin, the owner's scroll ends the tapped title, and a landing or a scroll the board makes ends all but the box and the mouse. A sheet's task ends as its last sheet closes.
 - **The search bar isn't the board.** A press or a key in it ends nothing, and its field is never held. Esc ends nothing anywhere, since it only closes what is open, the search included. A wheel or a drag ends the pin wherever it starts.
 - **A tapped title still anchors its own tap's change** whatever the mouse is over, since a key opens it too.

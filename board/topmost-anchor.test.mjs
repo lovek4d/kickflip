@@ -490,12 +490,15 @@ for (const width of [390, 1280]) {
 }
 
 // [A tap moves its task at once and pulses until it's saved](../docs/adr/2026-12-26-1130-a-tap-moves-its-task-at-once-and-pulses-until-its-saved.md)
-// A card the owner bumps or marks done is not followed, and a focused reply box is, into Done too. Runs in the page: mounts board-a over a stub server and leaves T, the steps the test drives with real clicks, wheels and typing.
+// A card the owner bumps is followed as the tap moves it and not later, one marked done is not, and a focused reply box is, into Done too. Runs in the page: mounts board-a over a stub server and leaves T, the steps the test drives with real clicks, wheels and typing.
 function followScenario() {
   const card = (id, lane) => ({ key: `w/${id}`, id, kind: 'work', lane, title: `Task ${id}`, ref: `T-${id}`, fromAsk: id, deps: [], manualSteps: [], othersAt: [], bumpable: true, holdable: true, finishable: true });
   const ids = Array.from({ length: 40 }, (_, i) => `t${i}`);
-  const lanes = Object.fromEntries([['r0', 'review'], ['p0', 'progress'], ...ids.map((id) => [id, 'todo'])]);
-  const board = () => ({ title: 'A', generatedAt: '2026-10-30T10:00:00.000Z', items: Object.entries(lanes).map(([id, lane]) => card(id, lane)),
+  const all = [['r0', 'review'], ['p0', 'progress'], ...ids.map((id) => [id, 'todo'])];
+  const lanes = Object.fromEntries(all);
+  const bumped = new Set();
+  const board = () => ({ title: 'A', generatedAt: '2026-10-30T10:00:00.000Z',
+    items: all.map(([id], order) => ({ ...card(id, lanes[id]), order, ...(bumped.has(id) ? { bumpedAt: '2026-10-30T09:00:00.000Z' } : {}) })).sort(window['BoardUI'].laneOrder),
     files: [], needs: [], answers: [], owner: [], ownerTopics: [], doneArchived: 0 });
   const json = (body) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
   window.fetch = async (url) => {
@@ -505,9 +508,10 @@ function followScenario() {
     if (p.endsWith('/api/sync')) return json({ threads: {}, notes: {}, questions: {} });
     return json({});
   };
-  // The board closes a task marked done; a bumped one stays put until the test moves it.
   const send = async (kind, { key }) => {
     if (kind === 'card-done') lanes[key.slice(2)] = 'done';
+    if (kind === 'card-bump') bumped.add(key.slice(2));
+    if (kind === 'card-unbump') bumped.delete(key.slice(2));
     return { board: board() };
   };
   Object.assign(window, {
@@ -585,7 +589,7 @@ function followScenario() {
 }
 
 for (const width of [390, 1280]) {
-  test(`at ${width}px the page doesn't follow a card the owner just tapped Bump or Done on as it moves, and a focused reply box follows its card into Done`, { skip: !chromeInstalled }, async () => {
+  test(`at ${width}px the page follows a card the owner just tapped Bump on as the tap moves it and not later, doesn't follow one tapped Done, and a focused reply box follows its card into Done`, { skip: !chromeInstalled }, async () => {
     await serve(followScenario, async (url) => {
       const tab = await openTab(chrome.port);
       try {
@@ -608,12 +612,15 @@ for (const width of [390, 1280]) {
         const bump = async (id) => { await click(`T.more('${id}')`); await click('T.bump()'); };
         const near = (a, b, what) => assert.ok(Math.abs(a - b) <= 1, `${what}: ${a} → ${b}`);
 
-        // Bump, no scroll, the card moves up to In Progress: the page stays with the card under the mouse.
+        // Bump: the card goes up its lane and stays where it was on screen. The board moving it later isn't followed, and
+        // the page stays with the card under the mouse.
         await ev(`T.place('t10', 100)`);
-        await click(`T.more('t10')`);
-        const at = await ev('T.bump()');
-        await click('T.bump()');
-        const beneath = await ev(`T.under(${at.x}, ${at.y})`);
+        const bumpedWas = await ev(`T.top('t10')`);
+        await bump('t10');
+        near(bumpedWas, await ev(`T.top('t10')`), 'the bumped card stays where it was');
+        await tab.cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 150, y: 600 });
+        await ev('T.settle()');
+        const beneath = await ev('T.under(150, 600)');
         const beneathWas = await ev(`T.top('${beneath}')`);
         let was;
         assert.deepEqual(await ev(`T.move([['t10', 'progress']])`), ['progress']);
