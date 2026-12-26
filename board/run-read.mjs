@@ -13,8 +13,13 @@ import { adapterOf, lastSteps, launchedAt, logsDir } from '../shared/run-log.mjs
 
 const STEPS = 200;
 
-// The run on card key that started at run, among its open and past records (past-run.mjs):
-// {notes, told, report, activity, activityGone, subagents}, or null when no run of the card started then. notes is its
+// What a run no agent has launched on yet will be told: its written brief.
+/** @param {{text?: string, at: string}} brief */
+const briefTold = ({ text = '', at }) => [{ id: 1, from: 'brief', text, at, line: 0, read: at }];
+
+// The run on card key that started at run, among its open and past records (past-run.mjs), or whose brief was written
+// then, which may have no record yet (thread.mjs withBriefs):
+// {notes, told, report, activity, activityGone, subagents}, or null when the card has no such run. notes is its
 // notes log's markdown, else null. told is what it was told (run-notes.mjs toldOf), which the page draws in its notes
 // (ui-threads.js runNotes); a run from before the board kept that has none. report, for a reader that posted one (thread-posts.mjs postReport), is its markdown.
 // activity is the latest steps of its log, oldest first (run-log.mjs lastSteps), and of the logs of the landers that fold into its row (resumed-rows.mjs sectionOf), which keep no notes because this is their log; else null when it keeps no log of its
@@ -29,22 +34,26 @@ export async function readRun(site, key, run, { steps = STEPS, before = null } =
   if (before !== null && !STEP_ID.test(before)) throw new BoardError('No such step.');
   // The item file, not the item: a read never brings an archived card back (cards.mjs loadToChange).
   const { file: slug, id } = parseKey(key);
-  const { source } = await loadItemFile(site, slug);
+  const { source, itemFile } = await loadItemFile(site, slug);
   const dir = path.join(source.dir, 'agents');
   const names = (await fs.readdir(dir).catch(() => [])).filter((n) => (n === `${id}.json` || n.startsWith(`${id}@`)) && n.endsWith('.json'));
   const records = (await Promise.all(names.map((n) => readJSON(path.join(dir, n), null)))).filter((r) => r?.started)
     .sort((a, b) => String(a.started).localeCompare(String(b.started)));
-  const record = records.find((r) => r.started === run);
-  if (!record) return null;
+  const record = records.find((r) => r.started === run) ?? records.findLast((r) => r.brief?.brief?.at === run);
+  if (!record) {
+    const { brief } = itemFile.items.find((it) => it.id === id)?.briefs?.find((b) => b.brief?.at === run) ?? {};
+    return brief ? { notes: null, told: briefTold(brief), activity: null, activityGone: false } : null;
+  }
   // Each log with its run's kind, whose adapter reads it (run-log.mjs adapterOf), and whether its run is over.
   // A run that resumed has the log of each part before, too.
   const partsOf = (r) => [...(r.pauses ?? []).filter((p) => p.log).map((p) => [p.log, { kind: r.kind, over: true }]), ...(ownLog(r) ? [[ownLog(r), { kind: r.kind, over: Boolean(r.done) }]] : [])];
-  const logs = [...new Map(records.filter((r) => sectionOf(records, r) === run).flatMap(partsOf))];
+  const logs = [...new Map(records.filter((r) => sectionOf(records, r) === record.started).flatMap(partsOf))];
   const fileOf = (log) => path.join(logsDir(), path.basename(log));
   if (before !== null) return await stepsOf(logs, fileOf, steps, before) ?? { activity: [], more: false };
   const kept = async (name) => (name ? readMissing(path.join(runNotesDir(site), path.basename(name))) : null);
   const { report: posted } = record;
-  const read = { notes: await kept(record.notes), ...(record.told && { told: await toldOf(site, record) }), ...(posted && { report: await kept(posted) }) };
+  const told = record.told ? await toldOf(site, record) : !record.session && record.brief?.brief && briefTold(record.brief.brief);
+  const read = { notes: await kept(record.notes), ...(told && { told }), ...(posted && { report: await kept(posted) }) };
   if (!logs.length) return { ...read, activity: null, activityGone: false };
   const latest = await stepsOf(logs, fileOf, steps);
   if (!latest) return { ...read, activity: null, activityGone: true };

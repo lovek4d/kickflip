@@ -89,6 +89,7 @@ export const HUB_LINES = {
   // (words say what holds it) and its end, each once per change (cards.mjs appendHold).
   held: { once: true, tone: 'grey', mark: HELD, text: ({ words }) => say('', words) },
   'held-ended': { tone: 'orange', mark: RESUMED, text: () => 'Resumed' },
+  // Draws the lines already in threads.
   'planner-held': { once: true, tone: 'grey', mark: HELD, text: ({ kind }) => `The ${kind} is paused and starts when the pause ends`, longest: { kind: KIND } },
   paused: { tone: 'grey', mark: HELD, text: ({ words }) => (words === 'usage limit' ? 'Paused at usage limit' : say('Paused: ', words)) },
   'run-stopped': { tone: 'grey', mark: HELD, text: ({ words }) => words, longest: { words: 'build stopped by orchestrator, with its tests and push; a push already sent stays sent' } },
@@ -108,9 +109,8 @@ export const HUB_LINES = {
   // A planner's (planner-resume.mjs).
   'planner-resumed': { tone: 'blue', mark: RESUMED, text: ({ clear }) => `Resumed: ${clear}`, longest: { clear: 'the usage pause lifted' } },
   'fresh-agent': { tone: 'blue', mark: RESUMED, text: ({ kind, cap }) => `Fresh ${kind}: its session was over ${cap}k`, longest: { kind: KIND, cap: 1000 } },
-  // 'prototype-round', 'discussing-start' and 'new-question' are no longer written: a phase change within
-  // Todo is silent (docs/adr/2026-11-16-1800-a-phase-change-within-todo-writes-no-thread-line.md). They stay so threads
-  // written before still render.
+  // docs/adr/2026-11-16-1800-a-phase-change-within-todo-writes-no-thread-line.md: 'prototype-round', 'discussing-start'
+  // and 'new-question' draw the lines already in threads.
   'ready-expired': { tone: 'grey', mark: MOVE, text: () => 'Ready expired after a day unpulled: re-checking against what landed since' },
   // docs/adr/2026-11-26-2200-a-let-me-know-when-reminder-pushes-once.md: a task's reminder set, cancelled, pushed or
   // ended with its task closed.
@@ -122,8 +122,7 @@ export const HUB_LINES = {
   'reminder-dropped': { tone: 'grey', mark: REMINDER, text: () => 'Reminder dropped: it closed without needing you' },
   'reminder-ended': { tone: 'grey', mark: REMINDER, text: () => 'Bell ended with your Done' },
   'hold-ended': { tone: 'blue', mark: RESUMED, text: ({ at }) => `Unblocked: its block until ${at} ended`, longest: { at: AT } },
-  // No longer written: a ready card stays ready through its block
-  // (docs/adr/2026-12-17-2200-a-block-holds-only-the-launch.md). It stays so threads written before still render.
+  // docs/adr/2026-12-17-2200-a-block-holds-only-the-launch.md: draws the lines already in threads.
   'recheck-released': { tone: 'grey', mark: RESUMED, text: ({ card }) => say('Stays ready: ', card, " touched none of this task's files") },
   unblocked: { tone: 'blue', mark: RESUMED, text: ({ lifted }) => say('Unblocked: ', lifted) },
   'unblocked-done': { tone: 'blue', mark: RESUMED, text: ({ card }) => say('Unblocked: ', card, ' is done') },
@@ -148,14 +147,17 @@ export const HUB_LINES = {
   'merge-blocked': { tone: 'blue', mark: BLOCKED, text: ({ blocked }) => say('Not merged: blocked ', blocked) },
   // Launches, requests and moves.
   pulled: { tone: 'orange', mark: BUILD, text: () => 'Moved to In Progress: slot available' },
-  // Nothing writes this line: it draws the ones already in threads.
+  // Draws the lines already in threads.
   'implement-words': { tone: 'orange', mark: BUILD, text: ({ words }) => say('Start on your words: “', words, '”') },
   // [An agent names the owner's message by its event id](../docs/adr/2026-12-20-2140-an-agent-names-the-owners-message-by-its-event-id.md):
-  // the owner's message a session's run of the build script, or a merge past manual steps, went on.
+  // the message a session's run of the build script, or a merge past manual steps, went on.
   'run-words': { tone: 'orange', mark: BUILD, text: ({ words }) => say('Running on your words: “', words, '”') },
   'steps-words': { tone: 'green', mark: DONE, text: ({ words }) => say('Manual steps done on your words: “', words, '”') },
   // docs/adr/2026-12-14-1010-auto-implement-stages-any-task-the-orchestrator-judges-ready.md: a staging on the switch.
   'implement-switch': { tone: 'orange', mark: BUILD, text: () => 'Start by Auto start: the orchestrator judged this task ready' },
+  // runs.mjs startTappedBuild and launchRebases.
+  'builder-requested': { tone: 'orange', mark: BUILD, text: () => 'Builder requested' },
+  'rebase-requested': { tone: 'orange', mark: BUILD, text: ({ pr, base }) => `Rebase requested: PR ${pr} conflicts with ${base}`, longest: { pr: PR } },
   'helper-asked': { tone: 'orange', mark: BUILD, text: ({ agent, writes }) => say('Asked for helper ', agent, writes ? ', which writes code' : ''), longest: { writes: true } },
   'arch-review': { tone: 'orange', mark: BUILD, text: ({ card }) => say('Started an architecture review of ', card, '; its report becomes the notes') },
   'prototype-after': { tone: 'blue', mark: PROTOTYPE, text: () => 'Prototype round asked: it moves to prototyping once every question is answered' },
@@ -283,7 +285,7 @@ export const HUB_LINES = {
   'landed-on-merge': { tone: 'green', mark: DONE, text: ({ base }) => say('Landed on ', base, ' on your Merge') },
   // A land a lander takes over: the card still reads merging (domain.mjs workItem).
   'lander-handoff': { tone: 'orange', mark: BUILD, text: ({ why }) => `Not merged yet: ${why}`, longest: { why: 'rebase conflicts' } },
-  // Written by a resume to land before a resumed run opened its own row; kept so those lines still draw.
+  // Draws the lines already in threads.
   'builder-resumed': { tone: 'orange', mark: BUILD, text: () => 'Builder resumed' },
   // docs/adr/2026-11-18-2000-builder-start-takes-up-a-launch.md: a card In Progress with nothing building it (runs.mjs restartStuckBuilds).
   'builder-restarted': { tone: 'orange', mark: BUILD, text: () => 'Restarted its builder in place: nothing was building it' },
@@ -342,7 +344,7 @@ export const HUB_LINES = {
   'post-failed': { mark: FAULT, fault: true, wait: null, ...failed((post) => `Couldn't post ${post.what} to ${placeOf(post)}: `), longest: POST },
   // A post given up, so it never goes (outside-posts.mjs recordDropped).
   'post-dropped': { mark: FAULT, fault: true, wait: null, ...failed((post) => `Gave up posting ${post.what} to ${placeOf(post)}: `), longest: POST },
-  // No longer written: post-failed took its place. It stays so threads written before still render.
+  // Draws the lines already in threads.
   'slack-post-failed': { mark: FAULT, fault: true, wait: null, ...failed(({ what }) => `Couldn't post ${what} to its Slack thread, retrying each poll: `), longest: { what: 'its end line' } },
   'slack-follow-failed': { mark: FAULT, fault: true, wait: null, ...failed("Can't read its Slack thread, replies may be missing: ") },
   'answers-failed': { mark: FAULT, fault: true, wait: 'answer', ...failed(({ what }) => `Answers recorded, but ${what} failed: `), longest: { what: 'moving the card on' } },

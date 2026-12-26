@@ -34,7 +34,7 @@ export const BUILDER_COMMANDS = {
       label: value('who the thread names, such as "Fix CI"', { value: '<who>', more: 'It carries no model word.' }),
       model: value('opus or sonnet: the model running the agent', {
         value: '<opus|sonnet>',
-        more: 'It is recorded and printed as "model: Claude Sonnet", and the thread\'s line reads it: "Claude Sonnet builder started". Kind claude takes builder pick\'s model; codex prints "model: Codex". A build refuses the model the hub\'s Claude model rules out. A prototype defaults to sonnet and a grill to opus.',
+        more: 'It is recorded and printed as "model: Claude Sonnet", and the thread\'s line reads it: "Claude Sonnet builder · working". Kind claude takes builder pick\'s model; codex prints "model: Codex". A build refuses the model the hub\'s Claude model rules out. A prototype defaults to sonnet and a grill to opus.',
       }),
       phase: value("a first progress line's phase, as builder progress takes", { value: '<phase>' }),
       progress: words("a first progress line's detail, as builder progress takes"),

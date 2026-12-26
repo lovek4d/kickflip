@@ -589,8 +589,8 @@ export async function writeBrief(site, key, { kind, file, model, format, skills 
   const heading = await placeBrief(site, key, kind, body, runs);
   return { heading, lines: [`${name}: "${heading}" added to its notes; the board launches its ${kind === READER ? READER : `${kind} planner`} from it`] };
 }
-// writeBrief's body and runs, put in the card's notes and on the kind's owed entry, with the Visual requests it takes.
-// → its notes heading
+// writeBrief's body and runs, in the card's notes and the kind's owed entry, with the Visual requests it takes.
+// → its heading
 export async function placeBrief(site, key, kind, body, runs = {}) {
   const { item } = await loadToChange(site, key);
   const notes = item.plan ? (await readNotes(site, key)).markdown : '';
@@ -599,17 +599,17 @@ export async function placeBrief(site, key, kind, body, runs = {}) {
   const card = await shownCard(site, key);
   const at = new Date().toISOString();
   await clearOwnerWait(site, key);
-  const tapped = await editItem(site, key, (briefed) => {
+  const marked = await editItem(site, key, (briefed) => {
     const owed = briefed.briefs?.find((b) => b.kind === kind && !b.brief);
+    const shows = (kind === 'prototype' || runs.report === 'page') && briefed.visual_requests?.some((r) => !r.readers);
     if (!owed) owe(briefed, kind, {}, at);
     const asked = withVisuals(briefed, { kind, report: runs.report, at, owed });
     briefed.briefs = briefed.briefs.map((b) => (b.kind === kind && !b.brief ? { ...b, ...asked, brief: { heading, text: body, at, ...runs } } : b));
     if (!runsBeside(kind, card) && briefed.phase !== PLANNER_PHASE[kind]) moveTodo(briefed, PLANNER_PHASE[kind]);
-    return owed?.tap;
+    return owed?.tap || shows;
   });
-  // The owner's tap wrote its own "<Kind> requested" line; an untapped brief, the orchestrator's own start, reads
-  // "<Kind> started". The event wakes the board's auto pass, which launches the agent.
-  if (!tapped) await appendCommand(site, key, { command: `${kind}-started` });
+  // One line marks where a run began: the owner's own, else this. The event wakes the auto pass.
+  if (!marked) await appendCommand(site, key, { command: kind });
   await appendEvent({ dir: site }, 'brief-written', { key, kind });
   return heading;
 }

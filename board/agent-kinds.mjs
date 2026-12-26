@@ -135,6 +135,10 @@ export const plannerWord = (kind) => rowOf({ kind }).phase;
 export const BRIEF_WORD = said('owed');
 export const BRIEF_KINDS = Object.keys(BRIEF_WORD);
 
+// A planner's model when its launch names none (owner, #111's grill). A reader takes a stronger model unless its brief
+// names one, as a page's does (skills.mjs readerRuns).
+export const PLANNER_MODEL = { prototype: 'sonnet', grill: 'opus', [READER]: 'opus' };
+
 // [The build that closed last is the card's newest](../docs/adr/2026-12-17-2320-the-build-that-closed-last-is-the-cards-newest.md)
 // Sorts a card's run records oldest first: an open one last, else the one that closed last, since a resumed run keeps
 // the start it had and one that started after it may have closed long before. Equal closes go by their start.

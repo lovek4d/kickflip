@@ -106,14 +106,14 @@ test('a waiting run is one line reading waiting, counted from its end, with its 
   assert.equal(classOf(answered), 'run-row finished reviewer');
 });
 
-test('a working run reads running, counted from its start, and every run has its notes link, with a notes log or not', () => {
+test('a running run reads working, counted from its start, and every run has its notes link, with a notes log or not', () => {
   const agents = { main: { kind: 'research', model: 'opus', started: at(4) } };
   const html = ui.threadMessages(threadOf('w/A1', { agents }));
-  assert.match(textOf(rowOf(html)), /^Claude Opus research · running \(6m\) · notes · Stop · \d+:\d\d [ap]m$/);
+  assert.match(textOf(rowOf(html)), /^Claude Opus research · working \(6m\) · notes · Stop · \d+:\d\d [ap]m$/);
   assert.match(rowOf(html), /class="run-notes"/);
   assert.match(rowOf(html), /it-pulse/, 'a running run pulses');
   const live = ui.threadMessages(threadOf('w/A1', { agents: { 'reviewer-1': reviewer({ done: null }) } }));
-  assert.match(textOf(rowOf(live)), /^Reviewer · running \(6m\) · notes/);
+  assert.match(textOf(rowOf(live)), /^Reviewer · working \(6m\) · notes/);
 });
 
 test('a run that died reads failed in red in its own line, whether or not the orchestrator has answered it yet', () => {
@@ -146,7 +146,7 @@ test("a run's row counts its subagents between its agent and its state, and take
   assert.match(textOf(rowOf(row(planner, { count: 1, running: 0, failed: 0 }))), /^Claude Opus grill · 1 subagent · finished/);
   assert.doesNotMatch(textOf(rowOf(ui.threadMessages(threadOf('w/A1', { agents: planner, lines: answered })))), /subagent/, 'a run with none counts none');
   const childRuns = row(planner, { count: 4, running: 1, failed: 0 });
-  assert.match(textOf(rowOf(childRuns)), /^Claude Opus grill · 4 subagents · running · notes/, 'a subagent still running after its run ended');
+  assert.match(textOf(rowOf(childRuns)), /^Claude Opus grill · 4 subagents · working · notes/, 'a subagent still running after its run ended');
   assert.equal(classOf(childRuns), 'run-row finished tone-orange', 'orange over green');
   const live = row({ 'grill-1': { kind: 'grill', model: 'opus', started: at(4) } }, { count: 2, running: 1, failed: 0 });
   assert.equal(classOf(live), 'run-row running tone-orange', "orange over the planner's blue");

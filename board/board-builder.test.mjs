@@ -9,6 +9,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { boardsManifest, boardWith, closeCard, home, at, site, write, read, lines, run, runAsync, board, onOrch, launched, threadOf, wave, question, git, commit, scratchRepo, worktree, boardWorktree, land, branches, record, itemOf, toolUse, toolResult, stopHook, ago, onHome, pollClock } from './board-fixture.mjs';
 import * as store from './store.mjs';
+import { startRebase } from './runs.mjs';
 import { builtBoard } from './snapshot.mjs';
 import { orchestratorWaits } from './domain.mjs';
 import { appendEvents } from './files.mjs';
@@ -1288,6 +1289,22 @@ test("a past run's record is no agent of the card: builder list and a later done
   assert.equal(fs.readdirSync(at('waves', 'w', 'agents')).filter((n) => n.startsWith('A1@past-')).length, 1);
   const out = await board('builder', 'list', 'w/A1', '--site', 'orch');
   assert.doesNotMatch(out.out + out.err, /past-/);
+});
+
+// [One line is an agent's whole run, from its brief to its end](../docs/adr/2026-12-26-0230-one-line-is-an-agents-whole-run-from-its-brief-to-its-end.md)
+test('one line marks where a build began: its move out of Todo, else one of its own', async (t) => {
+  onHome(t);
+  write(at('waves', 'w', 'wave.json'), { ...wave(), items: [{ id: 'A1', title: 'feat: one', lane: 'todo', phase: 'ready' }] });
+  const words = () => threadOf().filter((l) => l.kind !== 'audit').map((l) => l.text);
+  const start = (pull) => store.startTappedBuild(site('orch'), 'w/A1', async () => ({ path: at('wt'), branch: 'A1', repo: 'r' }), 'hub', { pull });
+  await start(true);
+  assert.deepEqual(words(), ['Moved to In Progress: slot available']);
+  write(at('waves', 'w', 'agents', 'A1.json'), { ...record(), done: new Date().toISOString() });
+  await start(false);
+  assert.deepEqual(words(), ['Moved to In Progress: slot available', 'Builder requested']);
+  write(at('waves', 'w', 'agents', 'A1.json'), { ...record(), done: new Date().toISOString() });
+  await startRebase(site('orch'), 'w/A1', { pr: 7, conflict: 'x@main', base: 'main' });
+  assert.deepEqual(words().slice(2).map((w) => w.replace(/PR \S+/, 'PR 7')), ['Rebase requested: PR 7 conflicts with main']);
 });
 
 // docs/adr/2026-11-16-0500-a-refused-start-returns-the-card-to-ready.md

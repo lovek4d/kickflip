@@ -1,5 +1,7 @@
 # A run is one line and its notes open in the reader sheet
 
+Amended by [One line is an agent's whole run, from its brief to its end](2026-12-26-0230-one-line-is-an-agents-whole-run-from-its-brief-to-its-end.md): the line begins with the brief, and running reads working.
+
 #1478. The owner (12/06): "I think we drop the transcript viewing system in favor of subagent notes we have now. But the notes should get the following/paused behavior of the current transcript modal. All notes tabs actually should get that." Two prototype rounds followed. The owner picked a floating pill with no status word, "↓ 3 new lines" with no separate jump to end, the Source toggle, the pulsing dot right of the title and a closing "Run finished · notes are complete" line. Then they asked for "a single sheet for all notes following, dry", with each run reduced to "Claude Opus builder · waiting/running/finished · notes · time", the notes holding the rest. They chose the run's status lines living only in its notes log, one run at a time, and "the standard modal that takes right pane on desktop".
 
 ## Decision

@@ -2598,7 +2598,7 @@ test("a stored Questions added line, as threadOf gives it, draws the button that
 });
 
 // docs/adr/2026-12-07-1557-a-run-is-one-line-and-its-notes-open-in-the-reader-sheet.md
-test("one agent run is one row, \"<agent> · <state> · notes · <time>\", last while it runs under its started line, its newest line's time, its lines drawn only in its notes; an orchestrator or owner message is never a run's", () => {
+test("one agent run is one row, \"<agent> · <state> · notes · <time>\", last while it runs, its newest line's time, its lines drawn only in its notes; an orchestrator or owner message is never a run's", () => {
   const ln = (n, extra = {}) => ({ ts: ago(10 - n), who: 'claude', kind: 'status', text: `Step ${n}`, ...extra });
   const run = (name, running, planner) => ({ agent: `Claude ${name}`, run: name, ...(planner ? { planner: true } : {}), running });
   const agentLine = (n, finished, r) => ({ ts: ago(10 - n), who: 'claude', kind: 'agent', text: `${r.agent} ${finished ? 'finished' : 'started'}`, finished, ...r });
@@ -2606,7 +2606,7 @@ test("one agent run is one row, \"<agent> · <state> · notes · <time>\", last 
   const html = ui.threadMessages([ln(0), agentLine(1, false, live), ln(2, live), { ts: ago(7.5), who: 'claude', text: 'Between' }, ln(3, live), { ts: ago(6), who: 'love', text: 'Owner says' }]);
   assert.doesNotMatch(html, /<details/);
   assert.match(html, /<div class="msg status-line run-row running"><span class="mark" aria-hidden="true"><span class="it it-current"><span class="it-i it-pulse"/);
-  assert.match(text(html), new RegExp(`^Step 0 · \\S.* Claude main · started · ${ui.time(ago(9))} Orchestrator Between .*Owner says .*Claude main · running \\(9h\\) · notes · ${ui.time(ago(7))}$`));
+  assert.match(text(html), new RegExp(`^Step 0 · \\S+ [ap]m Orchestrator Between .*Owner says .*Claude main · working \\(9h\\) · notes · ${ui.time(ago(7))}$`));
   assert.doesNotMatch(text(html), /Step 2|Step 3|Claude main started/, "the run's lines are not in the thread");
   assert.match(ui.threadMessages([ln(0)]), /it-pulse/, 'a lone status line keeps its dot');
   const p = run('grill', false, true);
@@ -3995,7 +3995,7 @@ test("a stored line of a board's own pause, which no board has now, still draws 
 });
 
 // docs/adr/2026-11-07-2100-a-cards-past-runs-keep-their-records-so-they-fold.md
-test("a run's section reads finished or running as its lines' running says, so a finished build that lands reads running again with its finished line kept in place", () => {
+test("a run's section reads finished or working as its lines' running says, so a finished build that lands reads working again with its finished line kept in place", () => {
   const section = (running) => {
     const r = { agent: 'Claude agent', run: 'build', running };
     const l = (n, extra) => ({ ts: ago(10 - n), who: 'claude', ...extra, ...r });
@@ -4003,7 +4003,7 @@ test("a run's section reads finished or running as its lines' running says, so a
   };
   const landing = ui.threadMessages(section(true));
   assert.match(landing, /class="msg status-line run-row running"/);
-  assert.match(text(landing), /^Claude agent · started · \d+:\d\d [ap]m Claude agent · running/);
+  assert.match(text(landing), /^Claude agent · working/);
   assert.match(text(ui.runLines(section(true), {})), /finished · \S.* Landing: rebasing/, 'its finished line kept in place in its notes');
   assert.match(ui.threadMessages(section(false)), /class="msg status-line run-row finished"/, 'its land over, though its newest line says nothing of it');
 });

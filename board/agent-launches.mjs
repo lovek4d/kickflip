@@ -6,7 +6,7 @@
 // up, with a thread line and its record, if any, closed.
 import { HELPER, kindNow, rowOf, runsBeside } from './agent-kinds.mjs';
 import { neverLaunched } from './briefs-due.mjs';
-import { appendHold, appendStatus, shownCard } from './cards.mjs';
+import { appendStatus, shownCard } from './cards.mjs';
 import { launchRun } from './headless.mjs';
 import { attemptLaunch, leaveDue } from './launch-attempt.mjs';
 import { launchOf, startBeside, startPlanner } from './planner-runs.mjs';
@@ -30,7 +30,7 @@ export const goesBeside = async (site, key, kind, skill = false) => runsBeside(k
 
 // A planner, kind grill or prototype, opens on the card from its written brief and launches headless in the board's repo
 // (startPlanner), unless an agent already works on it. One that can't start or launch leaves a thread line and its record closed. One due while the board's launches
-// are held waits in queued-planners.json, with a thread line saying so, and launches when the hold lifts
+// are held waits in queued-planners.json, its run's line saying so (thread.mjs withBriefs), and launches when the hold lifts
 // (launchQueuedPlanners); another of the same kind on the card replaces it. Only a pause holds it: a busy host holds
 // no planner (docs/adr/2026-12-03-2307-a-busy-host-holds-builds-and-landers-not-planners.md).
 // (docs/adr/2026-11-06-1249-the-pause-line-reads-every-headless-agents-usage.md)
@@ -53,9 +53,7 @@ export async function launchPlanner(site, key, kind, io, pass, queuedKey = null)
     opened: dropEntry,
     says: queuedKey ? () => 'launched' : undefined,
     due: async (why, started) => {
-      if (why !== 'held') return;
-      await appendHold(site, key, 'planner-held', { kind });
-      if (!started && !queuedKey) await queuePlanner(site, key, kind);
+      if (why === 'held' && !started && !queuedKey) await queuePlanner(site, key, kind);
     },
     refused: async (e) => {
       await dropEntry();

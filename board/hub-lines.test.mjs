@@ -140,6 +140,7 @@ test("a line naming a PR, issue or ticket holds it as {refN} with the ref stored
   assert.equal(hubText('fix-run-started', { pr, failing: 'test' }), 'PR o/r#7 has red CI, so its builder starts a fix: test');
   assert.equal(hubText('fix-run-failed', { pr, error: 'boom' }), "PR o/r#7 has red CI, but its fix run couldn't start: boom");
   assert.equal(hubText('review-request-refused', { who: 'Ann', pr, error: 'not a collaborator' }), "Couldn't ask Ann to review PR o/r#7: not a collaborator");
+  assert.equal(hubText('rebase-requested', { pr, base: 'main' }), 'Rebase requested: PR o/r#7 conflicts with main');
   assert.equal(hubText('rebase-failed', { pr, error: 'boom' }), "PR o/r#7 conflicts, but the rebase run couldn't start: boom");
   assert.deepEqual(hubLine('unblocked-merged', { card: other }), { text: 'Unblocked: {ref1} merged', refs: [other] });
   assert.deepEqual(hubLine('unblocked-pr-closed', { card: other }), { text: 'Unblocked: {ref1} closed without merging', refs: [other] });

@@ -47,7 +47,7 @@ import { agentMayRun, hasBuilder, landByBuilder, launchRun, launchedAgents, laun
 import { modelName } from './agent-names.mjs';
 import { builderAsks } from './builder-asks.mjs';
 import { blockWordsOf, BUILD_REFUSED, bumpIn, LANDER, LANES, MOVE, owesNext, PAUSE_CLEARS, PHASES, launchesDue, reviveSets, reviveStep } from './domain.mjs';
-import { beside, BRIEF_KINDS, builds, buildsCard, byLatestRun, HELPER, LANDER_AGENT, ownsBuild, plans, READER, REBASE_LABEL } from './agent-kinds.mjs';
+import { beside, BRIEF_KINDS, builds, buildsCard, byLatestRun, HELPER, LANDER_AGENT, ownsBuild, PLANNER_MODEL, plans, REBASE_LABEL } from './agent-kinds.mjs';
 import { closeGonePlanners, plannerPause, stopPlanner } from './planner-runs.mjs';
 import { resumePlanner } from './planner-resume.mjs';
 import { goesBeside, launchBeside, launchBriefs, launchHelper, launchPlanner, launchQueuedPlanners, launchUnlaunched } from './agent-launches.mjs';
@@ -101,13 +101,14 @@ const ioOf = (io) => ({ ...quiet, home: os.homedir(), ...io });
 
 // The board's launch ({kind, bumped, planner}, a launchesDue entry's) is held now (shared/usage-gate.mjs heldFor),
 // marked on the pass.
-// A launch for a card (key) that is held writes the card's held line, once until the hold ends (cards.mjs appendHold).
-export async function heldNow(site, pass, { key, kind, bumped, planner }) {
+// One for a card (key) writes its held line, once until the hold ends (appendHold); a briefed run's own line says it
+// (thread.mjs withBriefs).
+export async function heldNow(site, pass, { key, kind, bumped, planner, run, skill }) {
   const gate = readUsageGate();
   const held = heldFor(gate, kind, bumped, planner);
   if (!held) return held;
   pass.held = true;
-  if (key) await appendHold(site, key, 'held', { words: `Launch paused: ${planner ? pausedWords(gate) : launchHeldWords(gate, kind, bumped)}` });
+  if (key && (skill || !planner || run === 'planner-resume')) await appendHold(site, key, 'held', { words: `Launch paused: ${planner ? pausedWords(gate) : launchHeldWords(gate, kind, bumped)}` });
   return held;
 }
 // Whether gate holds a launch of kind on the card key, a planner's when planner, reading its standing bump (isBumped)
@@ -684,9 +685,8 @@ async function launchCutOffBuilds(site, io) {
 
 // docs/adr/2026-11-18-2000-builder-start-takes-up-a-launch.md
 // A card In Progress with nothing building it and nothing blocking it (launchesDue's restart entries) gets its builder launched in
-// place, at boot and each minute: fresh, in the worktree its last build kept (startInPlace), staying In
-// Progress on its slot, with a thread line. A card moved in or whose run ended within the last STUCK_GRACE_MS may be a
-// start or a finish still under way, so only boot, which has none, takes it at once. Bumped cards restart first, and a
+// place, at boot and each minute: fresh, in the worktree its last build kept (startInPlace), with a thread line. A card
+// moved in or whose run ended within STUCK_GRACE_MS may be mid-start or mid-finish, so only boot takes it at once. Bumped cards restart first, and a
 // busy host holds only the rest. A restart that fails is logged, and the card's unowned wait stays.
 const STUCK_GRACE_MS = 120000;
 async function restartStuckBuilds(site, built, io, { home, grace }) {
@@ -707,9 +707,8 @@ async function restartStuckBuilds(site, built, io, { home, grace }) {
 }
 
 // The minute's relaunches: a dead or held headless builder (reviveHeadless), then a card with nothing building it
-// (restartStuckBuilds). At boot, a build cut off before its launch instead of the first, and a stuck card is taken with no grace. read() → the
-// built board's items, read once, and only when a step needs them. It keeps ended runs' figures and the
-// orchestrator's usage. Each step's failure is logged and leaves the next to run.
+// (restartStuckBuilds). At boot, a build cut off before its launch instead of the first, and no grace. read() → the
+// board's items, read once, only if needed. It keeps ended runs' figures and the orchestrator's usage. Each step's failure is logged and leaves the next to run.
 export async function revive(site, read, io, { boot = false } = {}) {
   io = ioOf(io);
   if (io.stopping?.()) return;
@@ -767,10 +766,6 @@ export async function cardOfWorktree(site, dir) {
   }
   return null;
 }
-
-// A planner's model without --model (owner, #111's grill).
-// A reader takes a stronger model unless its brief names one, as a page's does (skills.mjs readerRuns).
-const PLANNER_MODEL = { prototype: 'sonnet', grill: 'opus', [READER]: 'opus' };
 
 // A build marks an open card building first (docs/adr/2026-11-03-0003-the-board-records-what-it-knows-and-commands-make-the-rule-calls.md).
 // ready-gate.mjs checks all build starts but the owner's.
@@ -962,7 +957,10 @@ export async function startTappedBuild(site, key, worktree, dispatch = 'tap', { 
     if (full) return await bumpBlocked(site, key, ['a free task slot']);
     if (waiting) return waiting;
     try {
+      const { lane } = (await loadToChange(site, key)).item;
       const started = await startBuilder(site, key, { kind: 'build', worktree, dispatch, pull, refused: sayRefusal(site, key, stopping) });
+      // Its move marks any other.
+      if (lane === 'progress') await appendStatus(site, key, 'builder-requested');
       return { key, ref: await cardName(site, key), kind: started.kind, ...(started.model ? { model: started.model } : {}), reason: started.reason, worktree: started.worktree };
     } catch (e) {
       // A hold that began since tapRefusals read the gate.
@@ -982,14 +980,15 @@ export async function startTappedBuild(site, key, worktree, dispatch = 'tap', { 
 }
 
 // docs/adr/2026-11-06-0200-the-board-rebases-a-conflicting-pr-with-a-headless-run.md
-// The board server's rebase run on a card whose open PR conflicts ({pr, conflict}, domain.mjs rebasesDue): the card's
-// main builder record opens dispatched 'hub' and labelled Rebase, in the worktree its last build kept, else the one
+// The server's rebase run on a card whose PR conflicts ({pr, conflict}, domain.mjs rebasesDue): the card's
+// main builder record opens dispatched 'hub', labelled Rebase, in its last build's worktree, else the one
 // worktree makes from the PR's branch, and the card records rebase_run {pr, base, conflict, at} until the run's push
 // (recordRebase). → {key, kind, model, worktree}, as startTappedBuild's
 export async function startRebase(site, key, { pr, conflict, base }, worktree) {
-  await editItem(site, key, (item) => { item.rebase_run = { pr, base, conflict, at: new Date().toISOString() }; });
+  const lane = await editItem(site, key, (item) => { item.rebase_run = { pr, base, conflict, at: new Date().toISOString() }; return item.lane; });
   try {
     const started = await startBuilder(site, key, { kind: 'build', label: REBASE_LABEL, dispatch: 'hub', ownWorktree: worktree });
+    if (lane === 'progress') await appendStatus(site, key, 'rebase-requested', { pr: await cardPRRef(site, key, pr), base });
     return { key, kind: started.kind, ...(started.model ? { model: started.model } : {}), worktree: started.worktree };
   } catch (e) {
     await endRebaseRun(site, key);
@@ -1100,7 +1099,7 @@ export async function abandonPlanner(site, key, [kind, inputs], agent = 'main') 
   const record = await readRecord(file);
   if (record && !record.done) await editRecord(file, (open) => { open.done ??= new Date().toISOString(); delete open.pause; });
   releaseLaunch(site, key, agent);
-  await appendStatus(site, key, kind, inputs, { run: kind === 'planner-ended' ? record?.started : undefined });
+  await appendStatus(site, key, kind, inputs, { run: record?.started });
 }
 
 // docs/adr/2026-11-05-0128-one-adapter-launches-claude-or-codex.md

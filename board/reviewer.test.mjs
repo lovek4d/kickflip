@@ -53,7 +53,7 @@ test("the thread draws a past reviewer's run as one Reviewer line, and its notes
   const running = ui.threadMessages(threadOf('w/A1', { agents: { 'reviewer-1': past } }));
   assert.match(running, /class="msg status-line [^"]*reviewer/);
   assert.doesNotMatch(running, /planner/);
-  assert.match(textOf(running), /Reviewer · running \(10m\)/);
+  assert.match(textOf(running), /Reviewer · working \(10m\)/);
   const findings = ['high', 'high', 'medium', 'low', 'low'].map((severity, i) => ({ severity, at: `board/x.mjs:${i + 1}`, text: `Finding ${i + 1}.` }));
   const msgs = threadOf('w/A1', { agents: { 'reviewer-1': { ...past, done: at(25) } }, lines: [{ ts: at(25), who: 'reviewer', kind: REVIEWER, text: '5 findings on the diff, most severe first', findings }] });
   assert.match(textOf(ui.threadMessages(msgs)), /Reviewer · (finished|waiting)/);

@@ -15,6 +15,8 @@ import { stopAgents, agentMayRun, CONTEXT_CAP, handoffLines, landByBuilder, resu
 import { sessionState } from '../shared/run-log.mjs';
 import * as runs from './runs.mjs';
 import { pickBuilder, reviveBuilders } from './runs.mjs';
+import { buildBoard } from './domain.mjs';
+import { outsideData, readSnapshot } from './snapshot.mjs';
 import { branchName } from './worktree.mjs';
 import { briefFacts, archiveCards, builderProgress, builderResume, handBackCalls, readArchive, recordCall, threadFile, verifyCalls, writeBrief } from './store.mjs';
 import { standardWords } from './commit-message.mjs';
@@ -589,6 +591,8 @@ test("the server starts a rebase run on each card whose open PR conflicts, in it
   assert.equal(fs.realpathSync(byCard.R2.cwd), fs.realpathSync(made));
   assert.equal(git(made, 'rev-parse', 'HEAD'), git(origin, 'rev-parse', 'by-hand'), "the hand-linked PR's worktree is made from its branch");
   assert.deepEqual([read('agents/R1.json').label, read('agents/R1.json').dispatched, read('agents/R1.json').done], ['Rebase', 'hub', undefined]);
+  const said = fs.readFileSync(path.join(data, 'threads', 't__R1.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((l) => l.kind !== 'audit').map((l) => l.text);
+  assert.deepEqual(said, ['Moved to In Progress: a build started', 'Moved to In Review: Review draft PR #5'], 'its move alone marks where the run began');
   const items = read('items.json').items;
   assert.deepEqual(items.map((i) => i.rebase_run?.conflict ?? null), [`${'a'.repeat(40)}@main`, `${'b'.repeat(40)}@main`, null]);
   assert.deepEqual(Object.fromEntries(Object.entries(read('rebases.json')).map(([k, v]) => [k, v.conflict])), { 't/R1': `${'a'.repeat(40)}@main`, 't/R2': `${'b'.repeat(40)}@main` });
@@ -1536,12 +1540,20 @@ test('a grill briefed during a pause waits on the card and launches when the pau
   const { board, send, brief } = await b.start();
   await send('grill-more', { key: 't/G1', text: 'One more thing' });
   await brief('G1', 'grill', 'Ask about the footer.');
+  board.minute();
+  await board.settled();
   assert.equal(b.runs.length, 0, 'nothing launches while paused');
+  assert.deepEqual(b.thread('G1').filter((m) => ['held', 'planner-held'].includes(m.line)), [], "its run's own line says what it waits for");
+  const { until } = (await outsideData(b.site)).plannersHeld;
+  const shown = async () => buildBoard(await readSnapshot(b.site, await outsideData(b.site))).threadViews['t/G1'].filter((m) => m.brief);
+  assert.ok(Date.parse(until) > Date.now(), 'when the usage window ends');
+  assert.deepEqual((await shown()).map((m) => [m.brief, m.held]), [['briefed', { until }]]);
   assert.equal(b.item('G1').briefs[0].brief.heading, 'Brief for grill round 1', 'the brief waits on the task');
   fs.rmSync(path.join(b.home, '.claude', 'kickflip', 'usage.json'));
   board.minute();
   await board.settled();
   assert.equal(b.runs.length, 1, 'the grill launches once the pause lifts');
+  assert.deepEqual(await shown(), []);
   assert.match(b.runs[0].prompt, /builder_start \{"key":"t\/G1","kind":"grill"/);
   assert.match(b.runs[0].prompt, /One more thing/);
   assert.match(b.runs[0].prompt, /Ask about the footer\./);
@@ -1561,7 +1573,7 @@ test('a grill and a reader briefed while the host is busy launch at once, with n
   await brief('R1', 'reader', 'Attack the plan.');
   assert.equal(b.runs.length, 2, 'so does the reader');
   assert.match(b.runs[1].prompt, /"kind":"reader"/);
-  assert.deepEqual(['G1', 'R1'].flatMap((id) => b.thread(id).map((m) => m.line)).filter((l) => l === 'host-busy' || l === 'planner-held'), []);
+  assert.deepEqual(['G1', 'R1'].flatMap((id) => b.thread(id).map((m) => m.line)).filter((l) => l === 'host-busy' || l === 'held'), []);
 });
 
 test("within twice the buffer of the line the board launches every grill at once: only the pull's cap halves", async (t) => {

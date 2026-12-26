@@ -109,6 +109,8 @@ test("a reader briefed to draw a page takes the request, with the owner's words,
   const record = read(audit('data', 'agents', `A1@${agent}.json`));
   assert.deepEqual([record.model, record.brief.brief.report, record.brief.ask], ['sonnet', 'page', { text: 'Show the queue' }]);
   assert.deepEqual([open(), await waits()], [['e1'], []], 'it waits on nobody while the reader draws');
+  const marks = () => thread().map((l) => l.command).filter(Boolean);
+  assert.deepEqual(marks(), [], "the owner's message marks where the reader's run began");
   await askVisual(audit(), KEY, 'e2', { text: 'And the lander' });
   assert.equal((await waits()).length, 1, 'one asked since waits');
   const added = await as('reading', agent, 'visual', 'add', KEY, '--file', page('The queue'), '--title', 'The queue');
@@ -143,6 +145,7 @@ test("a request about how the product should look is a prototype's: its brief ta
   await asked(t);
   await cli('item', 'brief', KEY, '--kind', 'prototype', '--file', draft('brief.md', 'One design.'));
   assert.deepEqual([a1().visual_requests, a1().briefs.map((b) => [b.kind, b.asks])], [undefined, [['prototype', [{ text: 'Show the queue' }]]]]);
+  assert.deepEqual(thread().map((l) => l.command).filter(Boolean), [], "the owner's message marks where its run began");
 });
 
 test("a staged task asked for a visual is back in its conversation; the owner's Start keeps an open request and Done ends it", async (t) => {

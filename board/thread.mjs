@@ -5,11 +5,11 @@
 import { routeRecord } from '../hub/routes.mjs';
 import { add, groupBy } from '../shared/group.mjs';
 import { actorWord } from './actor.mjs';
-import { ANSWER, READER, REPORT, REVIEWER, SKILL, VISUAL, builds, kindNow, plans } from './agent-kinds.mjs';
+import { ANSWER, BRIEF_KINDS, PLANNER_MODEL, READER, REPORT, REVIEWER, SKILL, VISUAL, builds, kindNow, plans } from './agent-kinds.mjs';
 import { agentName } from './agent-names.mjs';
 import { askedCard, authorOf, byOf, handedLine, outsideOf, routedLine, sourceOf } from './ask-from.mjs';
 import { agentsOf } from './card-agents.mjs';
-import { HUB, asDrawn, faultOf, hubLineOf, hubText, waitsOver } from './hub-lines.mjs';
+import { HUB, asDrawn, faultOf, hubLineOf, hubText, reasonOf, waitsOver } from './hub-lines.mjs';
 import { closedAt, landUnderWay, lastClosedAt } from './land-records.mjs';
 import { ACT, REPLY, WORDS, endsOn, handedAt, pendingState, recordOf } from './message-state.mjs';
 import { claudeAtOf, orchestratorLine } from './orchestrator-words.mjs';
@@ -90,15 +90,33 @@ export function threadsOf(stored) {
       noReply: item.no_reply || {}, fromAsk, moved: folded, links: own ? linksOf(fromAsk) : [],
       // An ask the orchestrator sorted (todo-phase.mjs), or whose card left Todo or closed before it was.
       sorted: Boolean(item.sorted_at || item.todo_phase || item.closed_at) });
-    return { thread, lines, events: [...inLogOrder(index, keys.map((k) => index.byKey.get(k))), ...askIds.flatMap((id) => index.asks.get(id) ?? [])] };
+    return { thread: closed ? thread : withBriefs(thread, item.briefs, stored.plannersHeld), lines, events: [...inLogOrder(index, keys.map((k) => index.byKey.get(k))), ...askIds.flatMap((id) => index.asks.get(id) ?? [])] };
   }
   return { index, cards, read };
+}
+
+// [One line is an agent's whole run, from its brief to its end](../docs/adr/2026-12-26-0230-one-line-is-an-agents-whole-run-from-its-brief-to-its-end.md)
+// thread with the line of each run whose agent hasn't started, from the task's briefs (todo-phase.mjs owe): briefing while
+// the orchestrator owes one, briefed once written. held, {until: ISO or null}, is the pause that keeps planners from
+// starting, which a briefed run waits out, one whose record is open and not launched (threadOf) too. A brief a stop gave
+// back may be answered in the thread instead, and the owner's skill is briefed by nobody: neither has a line.
+function withBriefs(thread, briefs = [], held = null) {
+  const waits = held ? { held } : {};
+  const runs = briefs.filter((b) => !b.skill && !b.stopped).map(({ at, brief, ...b }) => {
+    const kind = kindNow(b.kind);
+    const agent = agentName({ kind, model: brief?.model ?? (kind === READER && !brief ? null : PLANNER_MODEL[kind]) });
+    const state = brief ? 'briefed' : 'briefing';
+    return { ts: brief?.at ?? at, who: 'claude', kind: 'agent', text: `${agent} ${state}`, agent, run: brief?.at ?? at, finished: false, planner: true, running: true, brief: state, ...(brief ? { briefedAt: brief.at, ...waits } : {}) };
+  });
+  return runs.length || (held && thread.some((m) => m.brief)) ? [...thread.map((m) => (m.brief ? { ...m, ...waits } : m)), ...runs] : thread;
 }
 
 // docs/adr/2026-12-14-2330-the-orchestrator-works-on-one-topic-and-its-line-releases-it.md
 // A thread as the page draws it, by topic, the orchestrator's topic (topic.mjs) when it is this card, else null: a message
 // picked up reads working only on the topic, since it was taken, and waiting on any other card.
-export const onTopic = (thread, topic) => thread.map((m) => {
+// A brief the orchestrator owes reads briefing from when it was picked up, so it has a line only on the topic.
+export const onTopic = (thread, topic) => thread.filter((m) => topic || m.brief !== 'briefing').map((m) => {
+  if (m.brief === 'briefing') return topic.since > m.ts ? { ...m, ts: topic.since } : m;
   if (!stateEntries(m).some(([, state]) => state === 'working')) return m;
   const state = (s) => (s === 'working' && !topic ? 'waiting' : s);
   const { since, ...rest } = m;
@@ -211,7 +229,8 @@ const namedLine = (m, key, cards) => (m.card ? naming(m, COMMANDS[m.command], m.
   : m.kind === HUB && m.line === 'ticket-made' && !m.ticket ? naming(m, hubLineOf(m).mark, key, cards) : m);
 // A thread line a button wrote: its words can vary (Blocked until a time), so it names its mark.
 // docs/adr/2026-12-05-0214-triage-tags-a-new-task-only-with-a-live-tag-that-obviously-fits.md: a tag the orchestrator put on reads by Orchestrator.
-const commandLine = (command, who = 'claude') => ({ kind: 'command', command, request: true, mark: COMMANDS[command], tone: COMMAND_TONES[command],
+// An agent the orchestrator asked for (questions.mjs placeBrief) is a quiet line: it only marks where the run began.
+const commandLine = (command, who = 'claude', actor = null) => ({ kind: 'command', command, request: true, mark: COMMANDS[command], tone: actor?.role === 'orchestrator' && BRIEF_KINDS.includes(command) ? 'grey' : COMMAND_TONES[command],
   ...(command === 'tagged' && who === 'claude' ? { by: 'Orchestrator' } : {}) });
 // A Grill or Prototype request: bare (the request line) or carrying the owner's text, files or question (a message with
 // its status); a thread message has its button's label as its status (intentLabel).
@@ -251,6 +270,8 @@ export const inLogOrder = (index, lists) => {
 };
 // On a tie in threadOf a message sorts above the status line it causes.
 const isStatusLine = (m) => Boolean(m.request) || [MOVE, HUB, 'status', 'ask-link'].includes(m.kind);
+// The lines of an agent whose launch failed (runs.mjs abandonPlanner).
+const START_FAILED = ['planner-failed', 'helper-failed'];
 const isReader = (a) => kindNow(a.kind) === READER;
 // reader: the run takes the owner's Stop on its row while it runs (ui-threads.js runRow).
 const voiceOf = (a) => (a.kind === REVIEWER ? { reviewer: a.target } : plans(a) ? { planner: true, ...(isReader(a) && { reader: true }), ...(a.skill && { skill: a.skill }) } : {});
@@ -302,7 +323,7 @@ export function threadOf(key, { lines = [], events = [], owner = {}, delivered =
     ...agentList.flatMap((a) => [
       // Its started line carries its subagents' tally (snapshot.mjs subagentCounts); its finished line, whether it waits
       // on the orchestrator (runWaits).
-      ...(a.started ? [{ ts: a.started, who: 'claude', kind: 'agent', text: `${agentName(a)} started`, agent: agentName(a), run: sectionOf(agentList, a), finished: false, eta: a.done ? null : a.eta, ...voiceOf(a), ...(subagents[a.started] && { subagents: subagents[a.started] }),
+      ...(a.started ? [{ ts: a.started, who: 'claude', kind: 'agent', text: `${agentName(a)} started`, agent: agentName(a), run: sectionOf(agentList, a), finished: false, eta: a.done ? null : a.eta, ...voiceOf(a), ...(a.briefedAt && { briefedAt: a.briefedAt, ...(a.unlaunched && { brief: 'briefed' }) }),...(subagents[a.started] && { subagents: subagents[a.started] }),
         // A lander's start on the build's run resumes it.
         ...(sectionOf(agentList, a) !== a.started && { resume: resumeOf({ from: 'lander', notes_from: null }) }) }] : []),
       ...(a.done ? [{ ts: a.done, who: 'claude', kind: 'agent', text: `${agentName(a)} finished`, agent: agentName(a), run: sectionOf(agentList, a), finished: true, waiting: runWaits(a, agentList, lines, replies, closed), eta: null, ...voiceOf(a), ...(isReader(a) && { ...(a.stopped && { stopped: true }), ...(a.no_report && { failed: true }) }) }] : []),
@@ -313,7 +334,8 @@ export function threadOf(key, { lines = [], events = [], owner = {}, delivered =
       // (docs/adr/2026-11-03-0514-a-builder-records-its-judgment-calls-and-the-session-verifies-them.md).
       ...(a.calls.length ? [{ ts: a.done || a.calls.at(-1).at, who: 'claude', kind: 'calls', text: agentName(a), calls: a.calls.map((c) => c.text), verified: a.verified, run: sectionOf(agentList, a) }] : []),
     ]),
-    ...lines.filter((m) => !m.live).map(asDrawn).map((m) => namedLine(m, key, cards)).map((m) => ({ ts: m.ts, who: m.who, ...(m.run && m.resume ? { resume: resumeOf(m.resume) } : {}), ...(m.kind === 'status' ? { kind: 'status', ...(m.planner ? { planner: true } : {}), ...faultOf(m), ...agentOfLine(agentList, m) } : {}), ...([ANSWER, REPORT, VISUAL, PROTOTYPE_LINE, MOVE].includes(m.kind) ? { kind: m.kind } : {}), ...(m.kind === REPORT ? { agent: agentOfLine(agentList, m).agent, report: reports[m.run] ?? null } : {}), ...(m.kind === REVIEWER ? { kind: m.kind, findings: m.findings || [], ...reviewerRun(agentList, m) } : {}), ...(m.kind === HUB ? { kind: HUB, line: m.line, ...(m.run ? { run: m.run } : {}),...(m.line === 'planner-ended' ? { waiting: !endedBy(closed, m.run ?? m.ts) && unanswered(m.ts, agentList, lines, replies) &&!agentList.some((a) => a.kind === SKILL && a.started === m.run) } : {}), ...hubLineOf(m), ...(waitsEnded.has(m.ts) ? { tone: 'grey' } : {}), ...(m.detail ? { detail: m.detail } : {}), ...(m.questions ? { questions: m.questions, open: m.questions.some(isOpen), ...(m.questions.some(isOpen) ? { tone: 'orange' } : {}) } : {}) } : {}), ...(m.command ? { ...commandLine(m.command, m.who), ...(m.sendId ? { sendId: m.sendId } : {}) } : {}), ...(m.card ? { card: m.card, words: m.words, ref: m.ref } : {}),
+    // why: what kept a run's agent from starting, which its row reads.
+    ...lines.filter((m) => !m.live).map((m) => (m.run && START_FAILED.includes(m.line) ? { ...asDrawn(m), why: reasonOf(m) } : asDrawn(m))).map((m) => namedLine(m, key, cards)).map((m) => ({ ts: m.ts, who: m.who, ...(m.run && m.resume ? { resume: resumeOf(m.resume) } : {}), ...(m.kind === 'status' ? { kind: 'status', ...(m.planner ? { planner: true } : {}), ...faultOf(m), ...agentOfLine(agentList, m) } : {}), ...([ANSWER, REPORT, VISUAL, PROTOTYPE_LINE, MOVE].includes(m.kind) ? { kind: m.kind } : {}), ...(m.kind === REPORT ? { agent: agentOfLine(agentList, m).agent, report: reports[m.run] ?? null } : {}), ...(m.kind === REVIEWER ? { kind: m.kind, findings: m.findings || [], ...reviewerRun(agentList, m) } : {}), ...(m.kind === HUB ? { kind: HUB, line: m.line, ...(m.run ? { run: m.run } : {}), ...(m.why ? { why: m.why } : {}), ...(m.line === 'planner-ended' ? { waiting: !endedBy(closed, m.run ?? m.ts) && unanswered(m.ts, agentList, lines, replies) &&!agentList.some((a) => a.kind === SKILL && a.started === m.run) } : {}), ...hubLineOf(m), ...(waitsEnded.has(m.ts) ? { tone: 'grey' } : {}), ...(m.detail ? { detail: m.detail } : {}), ...(m.questions ? { questions: m.questions, open: m.questions.some(isOpen), ...(m.questions.some(isOpen) ? { tone: 'orange' } : {}) } : {}) } : {}), ...(m.command ? { ...commandLine(m.command, m.who, m.actor), ...(m.sendId ? { sendId: m.sendId } : {}) } : {}), ...(m.card ? { card: m.card, words: m.words, ref: m.ref } : {}),
       ...(Object.values(BUILDER_ASK).includes(m.kind) ? { kind: m.kind, ask: m.ask, ...(m.deferred ? { deferred: true } : {}), ...(m.summary ? { summary: m.summary } : {}) } : {}), text: m.text, ...(m.refs ? { refs: m.refs } : {}), html: m.html || null, link: m.link || null, ...(m.files ? { files: m.files } : {}),...(m.replaces ? { replaces: m.replaces } : {}), ...(m.ticket ? { ticket: m.ticket } : {}), via: m.via || null, ...(m.by ? { by: m.by } : {}), ...(m.script ? { script: scriptView(m.script) } : {}), ...(m.recommend ? { recommend: m.recommend } : {}),
       // docs/adr/2026-12-07-2300-each-thread-line-names-who-acted.md: for "by"; an older line has none.
       ...(m.actor ? { actedBy: actorWord(m.actor, key), byRun: !!m.actor.run } : {}) })),

@@ -233,7 +233,13 @@ BoardView.part((B) => {
   // The report the run posted, from its line in the thread (thread-posts.mjs postReport), or null for none: the Report
   // view draws it at once, with the board out of reach too.
   const threadReport = (key, run) => (state.threadCache.get(key) || []).find((m) => m.kind === 'report' && m.link === `notes.html?run=${encodeURIComponent(run)}&report=1`)?.report ?? null;
-  const runOf = () => BoardUI.runsOf(state.threadCache.get(runView.key) || []).find((r) => r.run === runView.run && r.section === runView.section);
+  // A run opened at its brief takes the start of the agent launched from it, once there is one.
+  const runOf = () => {
+    const runs = BoardUI.runsOf(state.threadCache.get(runView.key) || []);
+    const from = runs.findLast((r) => r.briefedAt === runView.run && r.run !== runView.run && !r.section);
+    if (from) runView.run = from.run;
+    return runs.find((r) => r.run === runView.run && r.section === runView.section);
+  };
   const fetchRun = async (view, more = '') => {
     const r = await fetch(B.site.url(`api/run?key=${encodeURIComponent(view.key)}&run=${encodeURIComponent(view.run)}${more}`), { cache: 'no-store' });
     return { ok: r.ok, ...(await r.json()) };
@@ -302,7 +308,7 @@ BoardView.part((B) => {
       flow.live = run.state === 'running';
       paintRun(run);
     }
-    if (!run || !runView.loaded || flow.live) stopReading = B.later(3000, () => readRun(n)); // poll: run
+    if (!run || !runView.loaded || flow.live || run.state === 'briefed') stopReading = B.later(3000, () => readRun(n)); // poll: run
   }
   function paintRun(run, prepended = false) {
     const { view } = runView;
@@ -317,7 +323,7 @@ BoardView.part((B) => {
       return;
     }
     if (!runView.loaded) { drawFlow('<p class="muted">Loading…</p>', 0); return; }
-    const ended = run.state === 'running' ? null : `Run ${run.state === 'failed' ? 'failed' : 'finished'}`;
+    const ended = ['briefed', 'running'].includes(run.state) ? null : `Run ${run.state === 'failed' ? 'failed' : 'finished'}`;
     if (view === 'activity') {
       const activity = runView.activity && runActivity(runView.activity, runView.subagents, { lane: runView.lane, links: B.links(runView.key) });
       const shown = !activity ? `<p class="muted reader-empty">${runView.gone ? 'Its activity log has expired: run logs are kept 7 days.' : 'This run keeps no activity log.'}</p>`

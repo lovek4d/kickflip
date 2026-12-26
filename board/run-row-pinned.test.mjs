@@ -1,6 +1,6 @@
 // [A running run's row is pinned to the bottom of its thread](../docs/adr/2026-12-23-1735-a-running-runs-row-is-pinned-to-the-bottom-of-its-thread.md)
-// While a run runs, its first line's place reads started and its live row draws last; once over, the row draws where it
-// ended, and the started line only if something else sits between.
+// While a run runs, its live row draws last, and only a resumed section has a line where it began; once over, the row
+// draws where it ended, and the resumed line only if something else sits between.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -22,11 +22,11 @@ for (const file of ['ui-icon-text.js', 'ui.js', 'ui-links.js', 'ui-enums.js', 'u
 const ui = context.BoardUI;
 
 const textOf = (html) => html.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
-// Each drawn line as "started <words>", "row <words>" (a run's live or finished row) or its message's text, in order.
+// Each drawn line as "resumed <words>", "row <words>" (a run's live or finished row) or its message's text, in order.
 const drawn = (html) => [...html.matchAll(/<div class="msg status-line (run-[^"]*)">(.*?)<\/div>|<div class="body md">(.*?)<\/div>/gs)].map(([, cls, inner, body]) => {
   if (body !== undefined) return textOf(body);
   const words = textOf(inner).replace(/ · notes.*| · \d+:\d\d [ap]m.*/, '');
-  return `${cls.startsWith('run-started') ? 'started' : 'row'} ${words}`;
+  return `${cls.startsWith('run-started') ? 'resumed' : 'row'} ${words}`;
 });
 const draw = (opts, view) => drawn(ui.threadMessages(threadOf('w/A1', opts), {}, view));
 
@@ -35,40 +35,36 @@ const status = (minute, text, run = at(4)) => ({ ts: at(minute), who: 'claude', 
 const said = (minute, text) => ({ ts: at(minute), who: 'claude', text });
 const NAME = 'Claude Opus agent';
 
-test('a message sent during a run draws above its live row, which is last', () => {
+test('a message sent during a run draws above its live row, its one line', () => {
   const lines = [status(5, 'Reading'), said(6, 'How goes it?')];
-  assert.deepEqual(draw({ agents: { main: build }, lines }), [`started ${NAME} · started`, 'How goes it?', `row ${NAME} · running (26m)`]);
-  const html = ui.threadMessages(threadOf('w/A1', { agents: { main: build }, lines }));
-  const [started] = /<div class="msg status-line run-started[^"]*">.*?<\/div>/.exec(html);
-  assert.doesNotMatch(started, /notes|it-pulse|data-since/, 'the started line is quiet: no notes link, pulse or count');
+  assert.deepEqual(draw({ agents: { main: build }, lines }), ['How goes it?', `row ${NAME} · working (26m)`]);
 });
 
-test('a run that just started shows both its started line and its live row', () => {
-  assert.deepEqual(draw({ agents: { main: build } }), [`started ${NAME} · started`, `row ${NAME} · running (26m)`]);
+test('a run that just started shows its live row alone', () => {
+  assert.deepEqual(draw({ agents: { main: build } }), [`row ${NAME} · working (26m)`]);
 });
 
 test('a live row draws below a message the orchestrator has not picked up', () => {
   const events = [{ id: 'm1', ts: at(6), kind: 'item-message', data: { key: 'w/A1', text: 'Also this' } }];
   const got = draw({ agents: { main: build }, events });
-  assert.equal(got.at(-1), `row ${NAME} · running (26m)`);
+  assert.equal(got.at(-1), `row ${NAME} · working (26m)`);
 });
 
 test('a live row draws whatever the window starts at, uncounted in Show more', () => {
   const lines = [1, 2, 3, 4, 5].map((n) => said(10 + n, `m${n}`));
   const html = ui.threadMessages(threadOf('w/A1', { agents: { main: build }, lines }), {}, { seenAt: null, more: 0, upto: null, from: null });
   assert.match(html, /Show more <span class="n">· 2 previous messages/);
-  assert.deepEqual(drawn(html), ['m3', 'm4', 'm5', `row ${NAME} · running (26m)`]);
+  assert.deepEqual(drawn(html), ['m3', 'm4', 'm5', `row ${NAME} · working (26m)`]);
 });
 
 test('two live runs each draw their own row at the bottom in start order', () => {
   const agents = { main: build, 'reader-1': { kind: 'reader', model: 'sonnet', started: at(7), beside: true } };
-  assert.deepEqual(draw({ agents, lines: [said(8, 'Hi')] }), [
-    `started ${NAME} · started`, 'started Claude Sonnet reader · started', 'Hi', `row ${NAME} · running (26m)`, 'row Claude Sonnet reader · running (23m)']);
+  assert.deepEqual(draw({ agents, lines: [said(8, 'Hi')] }), ['Hi', `row ${NAME} · working (26m)`, 'row Claude Sonnet reader · working (23m)']);
 });
 
 test('once over, the row stays where it ended, later messages below it', () => {
   const agents = { main: { ...build, done: at(9) } };
-  assert.deepEqual(draw({ agents, lines: [said(6, 'Mid'), said(12, 'After')] }), [`started ${NAME} · started`, 'Mid', `row ${NAME} · finished`, 'After']);
+  assert.deepEqual(draw({ agents, lines: [said(6, 'Mid'), said(12, 'After')] }), ['Mid', `row ${NAME} · finished`, 'After']);
 });
 
 test('a run with nothing said between draws only its finished row, at its end', () => {
@@ -85,15 +81,17 @@ test('a failed run turns red at its end and counts as unread by that time', () =
   const agents = { 'research-1': { kind: 'research', model: 'opus', started: at(4), done: at(8) } };
   const ended = { ts: at(8), who: 'claude', kind: 'hub', line: 'planner-ended', run: at(4), text: 'Research ended after 4 m: its process crashed' };
   const msgs = threadOf('w/A1', { agents, lines: [said(6, 'Mid'), ended] });
-  assert.deepEqual(drawn(ui.threadMessages(msgs)), ['started Claude Opus research · started', 'Mid', 'row Claude Opus research · failed']);
+  assert.deepEqual(drawn(ui.threadMessages(msgs)), ['Mid', 'row Claude Opus research · failed']);
   assert.match(ui.threadMessages(msgs, {}, { seenAt: at(7), more: 0, upto: null, from: null }), new RegExp(`<div data-unread="${at(8)}"><div class="msg status-line run-row failed`));
 });
 
-test('a resumed section reads resumed and why on its started line, with its own live row', () => {
+test('a resumed section reads resumed and why where it began, quiet, with its own live row', () => {
   const rerun = { ts: at(12), who: 'claude', kind: 'hub', line: 'builder-rerun', run: at(4), resume: { from: 'land', notes_from: 4 }, text: 'Resumed: Its land failed' };
   const lines = [status(5, 'Reading'), said(10, 'Hm'), rerun, said(14, 'And?')];
   assert.deepEqual(draw({ agents: { main: build }, lines }), [
-    `row ${NAME} · finished`, 'Hm', `started ${NAME} · resumed · land failed`, 'And?', `row ${NAME} · resumed · land failed · running (18m)`]);
+    `row ${NAME} · finished`, 'Hm', `resumed ${NAME} · resumed · land failed`, 'And?', `row ${NAME} · resumed · land failed · working (18m)`]);
+  const [resumed] = /<div class="msg status-line run-started[^"]*">.*?<\/div>/.exec(ui.threadMessages(threadOf('w/A1', { agents: { main: build }, lines })));
+  assert.doesNotMatch(resumed, /notes|it-pulse|data-since/, 'no notes link, pulse or count');
 });
 
 test('a live row takes no part in the window edge or in unread marks', () => {
@@ -107,7 +105,7 @@ test('a live row takes no part in the window edge or in unread marks', () => {
 
 const chrome = sharedChrome();
 const pub = fileURLToPath(new URL('./public/', import.meta.url));
-test('at 390px the started line and the live row wrap without scrolling sideways', { skip: !chromeInstalled }, async () => {
+test('at 390px the resumed line and the live row wrap without scrolling sideways', { skip: !chromeInstalled }, async () => {
   const rerun = { ts: at(12), who: 'claude', kind: 'hub', line: 'builder-rerun', run: at(4), resume: { from: 'retest', why: 'base-moved', base: 'main', landed: ['w/A2222222222', 'w/A3333333333'] }, text: 'x' };
   const lines = [status(5, 'Reading'), said(10, 'Hm'), rerun, said(14, 'And?')];
   const html = ui.threadMessages(threadOf('w/A1', { agents: { main: build }, lines }));

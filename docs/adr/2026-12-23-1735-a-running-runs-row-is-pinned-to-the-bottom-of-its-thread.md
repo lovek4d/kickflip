@@ -3,6 +3,8 @@
 Status: accepted (lovek4d/kickflip#1937)
 
 Amends [A run is one line and its notes open in the reader sheet](2026-12-07-1557-a-run-is-one-line-and-its-notes-open-in-the-reader-sheet.md).
+Amended by [One line is an agent's whole run, from its brief to its end](2026-12-26-0230-one-line-is-an-agents-whole-run-from-its-brief-to-its-end.md):
+a run has no started line, only a resumed section has one, and the row is pinned from its brief on.
 
 ## Context
 

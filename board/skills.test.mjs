@@ -355,10 +355,10 @@ test('the task and its thread read "Skill running · /name" while it runs, besid
   const typed = msgs.find((m) => m.eventId === 'e1');
   assert.deepEqual([typed.who, typed.text, typed.state], ['love', '/grill-me the flow', 'answered']);
   const skillRow = (records, more = {}) => ui.threadMessages(threadOf('w/A1', { agents: { 'reader-1': records['reader-1'] ?? records }, events, ...more }));
-  assert.match(textOf(skillRow(agents)), /Skill started · \/grill-me .*Skill running · \/grill-me \(10m\) · notes · Stop/);
+  assert.match(textOf(skillRow(agents)), /^You \/grill-me the flow \S+ [ap]m Skill working · \/grill-me \(10m\) · notes · Stop/);
   assert.match(skillRow(agents), /class="link-text run-stop" data-reader-stop="[^"]+" data-skill="grill-me">Stop</);
   const reader = ui.threadMessages(threadOf('w/A1', { agents: { 'reader-0': agents['reader-0'] } }));
-  assert.match(textOf(reader), /Claude Opus reader · running \(12m\) · notes · Stop/);
+  assert.match(textOf(reader), /Claude Opus reader · working \(12m\) · notes · Stop/);
   /** @type {[object, string, RegExp][]} */
   const ends = [[{ report: 'r.md' }, 'waiting', /Skill waiting · \/grill-me \(5m\) · notes · [^S]*$/], [{ no_report: true }, 'failed', /Skill failed · \/grill-me · notes/], [{ stopped: { run: '/grill-me', at: at(25) } }, 'stopped', /Skill stopped · \/grill-me · notes/]];
   for (const [more, state, words] of ends) {

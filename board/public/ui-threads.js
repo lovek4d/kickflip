@@ -212,7 +212,7 @@
     ? `<div class="msg claude reply-msg"><div class="who">Orchestrator</div>${m.quote ? `<blockquote class="quote">${linkText(m.quote, links)}</blockquote>` : ''}<div class="body${m.reply.md ? ' md' : ''}">${replyBody(m.reply, links)}</div>${msgFooter(m, m.outside === undefined ? [] : [m.reply.posted ? postedTag(m.reply.posted) : VIA[m.outside].slice(3), m.to && `to ${esc(m.to)}`].filter(Boolean))}</div>`
     // A run's row, whose first line may be any of its kinds (a resumed section's is the board's resume line).
     : m.folded ? runRow(m, links)
-    : m.began ? startedLine(m, links)
+    : m.began ? resumedLine(m, links)
     : m.kind === 'ask-link' ? statusLine('link', statusMark('ask-link') + named(m, links), m.ts)
     // docs/adr/2026-11-16-0514-prototypes-and-visuals-open-in-the-reader-sheet.md: the link is a card page, which the shell opens in the reader sheet.
     : m.kind === 'report' ? reportLine(m, links, byOf(m, links, folded))
@@ -251,10 +251,10 @@
   // docs/adr/2026-12-07-1557-a-run-is-one-line-and-its-notes-open-in-the-reader-sheet.md
   // One agent run, its lines as threadOf gives them the same `run` (its started line, status lines, a past
   // reviewer's findings, its finished line and the board's planner-ended line): who ran it and where it is.
-  // running while threadOf says so (its lines' running: its agent works or its land is under way); waiting once it ended
-  // and the orchestrator owes its output an answer (threadOf's waiting); failed when it died (the planner-ended line) or
-  // was a reader that posted no report (its finished line's failed); stopped when somebody stopped a reader; else
-  // finished.
+  // briefing or briefed until its agent is up (thread.mjs withBriefs); then running while threadOf says so (its lines'
+  // running: its agent works or its land is under way); waiting once it ended and the orchestrator owes its output an
+  // answer (threadOf's waiting); failed when it couldn't start (a line's why), died (the planner-ended line) or was a
+  // reader that posted no report (its finished line's failed); stopped when somebody stopped a reader; else finished.
   const folds = (m) => m.run && (m.kind === 'status' || m.kind === 'agent' || m.kind === 'reviewer' || m.kind === 'hub');
   // [A resumed run opens a new row when other lines came between](../../docs/adr/2026-12-16-2330-a-resumed-run-opens-a-new-row-when-other-lines-came-between.md)
   // A run's row is its run and its section (threadOf's section, a resume's time), the first section having none.
@@ -262,11 +262,11 @@
   // A later section reads resumed and why (its first line's resume) under the agent of the run's first section; ended: a
   // later section of the run follows, so this one reads finished.
   function runSummary(lines, { agent, ended }) {
-    const failed = lines.find((f) => f.line === 'planner-ended' || f.failed);
+    const failed = lines.find((f) => f.line === 'planner-ended' || f.failed || f.why);
     // The line whose answer is owed, which the waiting count starts at.
     const end = failed ?? lines.findLast((f) => f.waiting);
     const first = lines[0];
-    const state = failed ? 'failed' : ended ? 'finished' : first.running ? 'running' : end ? 'waiting' : lines.some((f) => f.stopped) ? 'stopped' : 'finished';
+    const state = failed ? 'failed' : ended ? 'finished' : first.running ? first.brief ?? 'running' : end ? 'waiting' : lines.some((f) => f.stopped) ? 'stopped' : 'finished';
     const newest = lines.at(-1);
     // Its subagents' tally, summed over the records whose lines fold into it (a lander's beside its build's), since when
     // the first still running started, else null.
@@ -275,6 +275,7 @@
         since: [sum?.since, s.since].filter(Boolean).sort()[0] }), null);
     const section = first.section ?? null;
     return { run: first.run, section, why: section && first.resume.why, agent, planner: Boolean(first.planner), reviewer: Boolean(first.reviewer), reader: Boolean(first.reader), skill: first.skill, lines, state, end, subagents,
+      briefedAt: first.briefedAt ?? null, held: state === 'briefed' && first.held, error: failed?.why,
       fault: Boolean(failed || newest.fault), tone: newest.tone && newest.tone !== 'grey' ? newest.tone : null };
   }
   // A thread's runs, each section of one its own, oldest first. A run of several sections gives each its part of the
@@ -339,16 +340,17 @@
     return `<article class="plan reader-md">${stretch(0, from, 0, first)}<div class="reader-resumed">${stretch(from, to, first, last)}</div>${stretch(to, end, last, told.length)}</article>`;
   }
   // [A running run's row is pinned to the bottom of its thread](../../docs/adr/2026-12-23-1735-a-running-runs-row-is-pinned-to-the-bottom-of-its-thread.md)
+  // [One line is an agent's whole run, from its brief to its end](../../docs/adr/2026-12-26-0230-one-line-is-an-agents-whole-run-from-its-brief-to-its-end.md)
   // A run's row: "<agent> · <state> · notes · <time>", the whole line coloured by its newest line's tone, else its state
-  // (threads.css .run-row), the state counted while it runs or waits, "notes" a link that opens the run's notes and
-  // activity in the reader sheet (app-reader.js openRunNotes), and its newest line's time quiet. Its lines draw only
-  // there.
+  // (threads.css .run-row), the state counted while it works or waits, "notes" a link that opens the run's notes and
+  // activity in the reader sheet (app-reader.js openRunNotes), its brief until it has any and none while that is written,
+  // and its newest line's time quiet. Its lines draw only there.
   // docs/adr/2026-12-09-2046-a-runs-subagents-read-from-its-log.md: a run that started subagents counts them between
   // its agent and its state, and takes the higher colour of itself and them (AGENTS.md colour priority): a failed one
-  // reads "subagent failed" in red, and one still running after the run ended reads running in orange, over a planner's
+  // reads "subagent failed" in red, and one still running after the run ended reads working in orange, over a planner's
   // blue too.
   // A resumed row reads "<agent> · resumed · <why> · …", and its notes link names its section. A skill's reads "Skill
-  // <state> · /name", as its card does while it runs. A reader's or a skill's takes the owner's Stop while it runs
+  // <state> · /name". A reader's or a skill's takes the owner's Stop while it runs
   // (app-threads.js [data-reader-stop]).
   const stopRun = (run) => ` · <button type="button" class="link-text run-stop" data-reader-stop="${esc(run.run)}"${run.skill ? ` data-skill="${esc(run.skill)}"` : ''}>Stop</button>`;
   function runRow(m, links) {
@@ -356,36 +358,34 @@
     const kids = run.subagents;
     const kidsRun = Boolean(kids?.running) && run.state !== 'running';
     const says = (state, since) => { const words = run.skill ? `Skill ${state} · /${run.skill}` : state; return since ? counted('run-count', words, since, '') : esc(words); };
-    const word = kids?.failed && run.state !== 'failed' ? says('subagent failed') : kidsRun ? says('running', kids.since)
-      : run.state === 'running' ? says('running', run.lines[0].ts) : run.state === 'waiting' ? says('waiting', run.end.ts) : says(run.state);
+    const word = kids?.failed && run.state !== 'failed' ? says('subagent failed') : kidsRun ? says('working', kids.since)
+      : run.state === 'running' ? says('working', run.lines[0].ts) : run.state === 'waiting' ? says('waiting', run.end.ts)
+        : says(run.error ? `couldn't start: ${run.error}` : run.held ? `briefed · starts ${run.held.until ? `at ${time(run.held.until)}` : 'when the pause ends'}` : run.state);
     const fault = run.fault || Boolean(kids?.failed);
     const tone = kids?.running && run.tone !== 'red' ? 'orange' : run.tone;
-    const classes = ['run-row', run.state, fault ? 'fault' : tone && `tone-${tone}`, !kids?.running && (run.planner ? 'planner' : run.reviewer && 'reviewer')].filter(Boolean).join(' ');
-    const notes = `<a class="run-notes" href="notes.html?run=${esc(encodeURIComponent(run.run))}${run.section ? `&amp;section=${esc(encodeURIComponent(run.section))}` : ''}">notes</a>`;
+    const classes = ['run-row', run.state, run.held && 'held', fault ? 'fault' : tone && `tone-${tone}`, !kids?.running && (run.planner ? 'planner' : run.reviewer && 'reviewer')].filter(Boolean).join(' ');
+    const notes = run.state === 'briefing' ? '' : ` · <a class="run-notes" href="notes.html?run=${esc(encodeURIComponent(run.run))}${run.section ? `&amp;section=${esc(encodeURIComponent(run.section))}` : ''}">notes</a>`;
     const count = kids ? `${kids.count} ${kids.count === 1 ? 'subagent' : 'subagents'} · ` : '';
     const words = `${run.skill ? '' : `${agentWords(run, links)} · `}${count}<span class="run-state">${word}</span>`;
-    return statusLine(classes, `${mark(run.state === 'running' || kidsRun ? WORKING_DOT : AGENT_DOT)}${words} · ${notes}${run.reader && run.state === 'running' ? stopRun(run) : ''}`, run.lines.at(-1).ts);
+    return statusLine(classes, `${mark(['briefing', 'running'].includes(run.state) || kidsRun ? WORKING_DOT : AGENT_DOT)}${words}${notes}${run.reader && run.state === 'running' ? stopRun(run) : ''}`, run.lines.at(-1).ts);
   }
   const agentWords = (run, links) => `${linkText(run.agent, links)}${run.section ? ` · resumed · ${linkText(run.why, links)}` : ''}`;
-  // Where a run, or a resumed section of one, began: quiet, and the same for good.
-  function startedLine(m, links) {
-    const run = m.began;
-    return statusLine('run-started', `${mark(AGENT_DOT)}${run.skill ? esc(`Skill started · /${run.skill}`) : `${agentWords(run, links)}${run.section ? '' : ' · started'}`}`, m.ts);
-  }
+  // Where a resumed section of a run began: quiet, and the same for good.
+  const resumedLine = (m, links) => statusLine('run-started', `${mark(AGENT_DOT)}${m.began.skill ? esc(`Skill resumed · /${m.began.skill}`) : agentWords(m.began, links)}`, m.ts);
   // A run's lines as its notes sheet draws them under its notes, a status line leaving its dot's place empty.
   const runLines = (lines, links) => lines.map((f) => line(f, links, true)).join('');
-  // A thread's lines with each run (runsOf) folded to: its started line (began) at its first line's place, and its row
-  // (folded). Once over, the row is at its newest line's place, and the started line is left out when the row would draw
-  // right under it. A running run's row is apart, in live, in start order, to draw last. A run's other lines leave the
-  // thread. → {lines, live}
+  // A thread's lines with each run (runsOf) folded to its row (folded), and a resumed section's line (began) at its first
+  // line's place. Once over, the row is at its newest line's place, and the resumed line is left out when the row would
+  // draw right under it. The row of a run still going, its brief being written included, is apart, in live, in start
+  // order, to draw last. A run's other lines leave the thread: a line outside it marks where it began. → {lines, live}
   function foldStatus(all) {
     const starts = new Map();
     const ends = new Map();
     const live = [];
     for (const run of runsOf(all)) {
       const first = run.lines[0];
-      starts.set(first, run);
-      if (run.state === 'running') live.push({ ...first, folded: run });
+      if (run.section) starts.set(first, run);
+      if (['briefing', 'briefed', 'running'].includes(run.state)) live.push({ ...first, folded: run });
       else ends.set(run.lines.at(-1), run);
     }
     const lines = all.flatMap((m) => (!folds(m) ? [m] : ends.has(m) ? [{ ...m, folded: ends.get(m) }] : starts.has(m) ? [{ ...m, began: starts.get(m) }] : []));
