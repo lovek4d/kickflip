@@ -261,7 +261,7 @@ button.waits-open:hover .waits-title { text-decoration: underline; }
 .lk-over, .lk-over > main { display: contents; }
 
 .tk-section { margin: 10px 0; }
-.tk-seg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding: 4px; margin: 8px 0; border: 1px solid var(--line); border-radius: 9px; background: var(--chip); }
+.tk-seg { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; padding: 4px; margin: 8px 0; border: 1px solid var(--line); border-radius: 9px; background: var(--chip); }
 .tk-seg button { min-width: 0; min-height: 44px; padding: 6px 4px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--muted); font: inherit; font-size: var(--size-control); cursor: pointer; }
 :is(.tk-seg, .model-seg) button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 :is(.tk-seg, .model-seg) button:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }

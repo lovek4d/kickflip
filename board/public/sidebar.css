@@ -171,7 +171,7 @@ html.sb-update .hub:not(.sidebar .hub)::after { content: ''; position: absolute;
 #newBoardSheet .nb-form { min-width: 0; }
 #newBoardSheet .nb-field { display: block; padding: 0 0 16px; margin: 0; }
 /* New's Board | Course switch, hub.css's segments. */
-#newBoardSheet .nb-kind { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; margin: 0 0 16px; padding: 3px; border: 1px solid var(--line); border-radius: 9px; background: var(--chip); }
+#newBoardSheet .nb-kind { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 3px; margin: 0 0 16px; padding: 3px; border: 1px solid var(--line); border-radius: 9px; background: var(--chip); }
 #newBoardSheet .nb-kind button { min-width: 0; min-height: 44px; padding: 6px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--muted); font: inherit; cursor: pointer; }
 #newBoardSheet .nb-kind button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 /* The one source field (dialogs.js sourceField): its line under it, a dot in the colour of what it says, and its
