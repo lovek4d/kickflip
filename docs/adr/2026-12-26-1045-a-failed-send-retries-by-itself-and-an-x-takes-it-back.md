@@ -28,7 +28,8 @@ A 4xx with the board's reason ends the tries. The tap goes back at once, and its
 with an X; a toast says it when that line isn't on screen. Signed out, too slow, too many at once and an answer from
 another board are failures, not refusals. So is a read the board couldn't make: it answers 503 or 500, never 400, so a
 busy disk doesn't end a send. A file that can never go up, over the size limit or lost in a reload, refuses its send by
-name, and taking the file off sends it.
+name, and taking the file off sends it. A send that is too long is read to its end before it is refused
+(`shared/request-body.mjs`): a refusal partway drops the connection, which the page would take for a failure and retry.
 
 ## Taking back
 

@@ -261,6 +261,7 @@ import { renameBoard, renameCheck } from './rename-board.mjs';
 import { answerExit } from './exit-orchestrator.mjs';
 import { answerStops } from './exit-stops.mjs';
 import { crossSite, isJSON } from '../starter/cross-site.mjs';
+import { readText } from '../shared/request-body.mjs';
 import { BOARD_PUBLIC, COLORS, appAnswer } from './bundle.mjs';
 import { colorsVersion, destOf, downStyles, pageOf, shellHtml } from './shell.mjs';
 import { hubStream } from './stream.mjs';
@@ -1146,11 +1147,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     icons: [{ src: iconUrl(192), sizes: '192x192', type: 'image/png' }, { src: iconUrl(512), sizes: '512x512', type: 'image/png' }],
   });
 
-  async function readBody(req, limit = 16 * 1024) {
-    let body = '';
-    for await (const chunk of req) { body += chunk; if (body.length > limit) throw Object.assign(new Error('too large'), { status: 413 }); }
-    return body;
-  }
+  const readBody = (req, limit = 16 * 1024) => readText(req, limit);
   async function readJSONBody(req, limit) {
     if (!isJSON(req.headers)) throw Object.assign(new Error('Send the body as application/json.'), { status: 403 });
     const body = await readBody(req, limit);

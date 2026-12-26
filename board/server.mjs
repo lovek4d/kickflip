@@ -386,6 +386,7 @@ import { routeRecord } from '../hub/routes.mjs';
 import { FOREVER, HOLD_CHOICES, durationEnd } from '../hub/duration.mjs';
 import { VIEW_PAGES, shellHtml } from '../hub/shell.mjs';
 import { crossSite, isJSON } from '../starter/cross-site.mjs';
+import { readText } from '../shared/request-body.mjs';
 import { readUsageGate, heldFor, tasksInProgressCap, pauseReasonFor, pausedWords, pausesRunning } from '../shared/usage-gate.mjs';
 import { readTasksInProgress, readBoardDefaults } from '../shared/hub-settings.mjs';
 import { boardCap, claimBuilds, leaveTurns, turnDue, watchGrants } from './build-turns.mjs';
@@ -495,8 +496,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
 
   async function readBody(req, limit = 64 * 1024) {
     if (!isJSON(req.headers)) throw Object.assign(new Error('Send the body as application/json.'), { status: 403 });
-    let body = '';
-    for await (const chunk of req) { body += chunk; if (body.length > limit) throw Object.assign(new Error('too large'), { status: 413 }); }
+    const body = await readText(req, limit);
     try { return body ? JSON.parse(body) : {}; } catch (e) { throw Object.assign(e, { status: 400 }); }
   }
 
