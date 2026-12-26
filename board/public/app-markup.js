@@ -34,6 +34,7 @@
 <aside id="boardPane" class="board-pane" aria-label="Pane"></aside>
 </div>
 <div id="cardMenu" class="card-menu" role="menu" hidden></div>
+<p id="chipSaid" class="chip-said" aria-live="polite"></p>
 ${globalThis.BoardNewTask.markup()}
 <dialog id="mainLogSheet" class="sheet" aria-labelledby="mainLogTitle">
   <div class="sheet-body">

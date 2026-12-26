@@ -6004,7 +6004,7 @@ test("an open card's + Add tag turns into a search field in its Tags row, a Done
 });
 
 // docs/adr/2026-12-04-2330-the-owner-adds-and-removes-blockers-by-hand.md
-test("an open card's + Add blocker, on any lane, takes a task, a typed pull request once the board has checked it, or a condition; each × asks first, saying a paused build can resume", async () => {
+test("an open card's + Add blocker, on any lane, takes a task, a typed pull request once the board has checked it, or a condition; each × takes its own off", async () => {
   const cards = [workCard('T1', { bumpable: false, blockers: [{ key: 'w/T2', ref: 'T2', lane: 'todo' }], condition: 'Apple approves build 214' }), workCard('T2', { bumpable: false }),
     workCard('T3', { bumpable: false, title: 'Third card' }), workCard('D4', { lane: 'done', bumpable: false, title: 'Done one' })];
   // The board applies each card-block to the card it answers with.
@@ -6024,18 +6024,13 @@ test("an open card's + Add blocker, on any lane, takes a task, a typed pull requ
   const enter = async () => { b.page.fire(b.root, 'keydown', { key: 'Enter', target: field() }); await b.settle(); };
   const open = () => b.page.fire(b.root, 'click', { target: detail().querySelector('button[data-add-open="blocked"]') });
   assert.ok(detail('w/D4').querySelector('button[data-add-open="blocked"]'), 'a Done task has the row too');
-  b.answers.confirm = false;
   b.page.fire(b.root, 'click', { target: detail().querySelector('button[data-chip-remove="w/T2"]') });
+  b.page.fire(b.root, 'click', { target: detail().querySelector('button[data-chip-remove="until Apple approves build 214"]') });
   await b.settle();
-  assert.deepEqual([b.confirms, sentNoIds(b)], [['Remove T2 from what blocks T1? If nothing else blocks it, a paused build resumes when a slot is free.'], []], 'declining sends nothing');
-  b.answers.confirm = true;
-  b.page.fire(b.root, 'click', { target: detail().querySelector('button[data-chip-remove="w/T2"]') });
-  await b.settle();
-  b.page.fire(b.root, 'click', { target: detail().querySelector('button[data-chip-remove="until "]') });
-  await b.settle();
-  assert.equal(b.confirms.at(-1), 'Clear “until Apple approves build 214” on T1? If nothing else blocks it, a paused build resumes when a slot is free.');
-  assert.deepEqual(sentNoIds(b), [['card-block', { key: 'w/T1', dep: 'w/T2', on: false }], ['card-block', { key: 'w/T1', until: '', on: false }]]);
-  assert.equal(detail().querySelector('[data-chip-remove]'), null, 'both chips go at once');
+  assert.deepEqual([b.confirms, sentNoIds(b)], [[], []], 'neither asks, and neither is sent yet');
+  await undoTimePasses(b);
+  assert.deepEqual(sentNoIds(b), [['card-block', { key: 'w/T1', dep: 'w/T2', on: false }], ['card-block', { key: 'w/T1', until: 'Apple approves build 214', on: false }]]);
+  assert.equal(detail().querySelector('[data-chip-remove]'), null, 'both chips go');
   open();
   type('third');
   await enter();
@@ -6088,31 +6083,98 @@ test("an open card's Blocks adds and takes off a task as that task's Blocked by 
   await b.settle();
   assert.deepEqual(sentNoIds(b), [['card-block', { key: 'w/T2', dep: 'w/T1', on: true }]]);
   b.page.fire(b.root, 'click', { target: detail('w/T1').querySelector('button[data-chip-remove="w/T2"]') });
-  await b.settle();
-  assert.deepEqual(b.confirms, ['Remove T1 from what blocks T2? If nothing else blocks T2, a paused build of it resumes when a slot is free.']);
+  await undoTimePasses(b);
   assert.deepEqual(sentNoIds(b).at(-1), ['card-block', { key: 'w/T2', dep: 'w/T1', on: false }]);
   assert.deepEqual(both(), [[], []]);
   assert.deepEqual(pinned, ['w/T1', 'w/T1']);
 });
 
-test("an open card's Tags row sits above its Related to: its × asks first, then takes a tag off", async () => {
+test("an open card's Tags row sits above its Related to: its × turns the tag red, a tap on it brings it back with nothing sent, and left alone it goes and is sent", async () => {
   const cards = [workCard('T1', { bumpable: false, tags: ['phone', 'perf'], related: [{ key: 'w/T2', ref: 'T2', lane: 'todo' }] }), workCard('T2', { bumpable: false })];
   const b = boardOnDom({ open: ['w/T1'], board: boardOf(cards), threads: {}, confirm: true });
   await b.settle();
   const detail = () => b.root.querySelector('details.item[data-key="w/T1"] .detail');
   assert.deepEqual(detail().querySelectorAll('dt').map((dt) => dt.textContent).slice(0, 2), ['Tags', 'Related to']);
-  b.answers.confirm = false;
-  b.page.fire(b.root, 'click', { target: detail().querySelector('button[data-chip-remove="perf"]') });
-  await b.settle();
-  assert.deepEqual([b.confirms, sentNoIds(b)], [['Remove the tag perf from T1?'], []], 'declining sends nothing');
-  b.answers.confirm = true;
-  b.page.fire(b.root, 'click', { target: detail().querySelector('button[data-chip-remove="perf"]') });
-  await b.settle();
+  const remove = () => b.page.fire(b.root, 'click', { target: detail().querySelector('button[data-chip-remove="perf"]') });
+  const red = () => detail().querySelectorAll('.add-chip.leaving').map((c) => c.dataset.chip);
+  const said = () => b.root.querySelector('#chipSaid').textContent;
+  const outbox = () => structuredClone(b.view.B.store.get('outbox', []));
+  remove();
+  assert.deepEqual([red(), outbox().length, threadLines(b, 'w/T1')], [['perf'], 1, []], 'held in the stored outbox, with no line in the thread');
+  assert.equal(detail().querySelector('button[data-chip-remove="perf"]').getAttribute('aria-label'), 'Undo removing the tag perf');
+  assert.match(said(), /^Removed the tag perf\. Undo button\./);
+  b.page.advance(399);
+  remove();
+  assert.deepEqual(red(), ['perf'], 'the second tap of a double tap leaves it removed');
+  b.page.advance(1);
+  b.page.fire(b.root, 'click', { target: detail().querySelector('.add-chip.leaving') });
+  assert.deepEqual([red(), outbox(), said()], [[], [], 'Brought back the tag perf.']);
+  await undoTimePasses(b);
+  assert.deepEqual([sentNoIds(b), b.confirms], [[], []], 'undone, it sends nothing');
+  remove();
+  await undoTimePasses(b, 4900);
+  assert.deepEqual([red(), sentNoIds(b)], [['perf'], []], 'red until its time is up');
+  await undoTimePasses(b, 100);
   assert.deepEqual(sentNoIds(b), [['card-tag', { key: 'w/T1', tag: 'perf', on: false }]]);
+  b.view.unmount();
+});
+
+// [A removed chip turns red with an undo, and is sent as it goes](../docs/adr/2026-12-26-0345-a-removed-chip-turns-red-with-an-undo.md)
+test('closing the card or leaving the board sends every red chip at once, each side by side', async () => {
+  const leave = {
+    'the card closes': (b) => { const el = b.root.querySelector('details.item[data-key="w/T1"]'); el.open = false; b.page.fire(b.root, 'toggle', { target: el }); },
+    'the board unmounts': (b) => b.view.unmount(),
+  };
+  for (const [how, go] of Object.entries(leave)) {
+    // No send is ever answered, so one waiting on another would never go. drawn: the thread's lines as each is sent.
+    const drawn = [];
+    const b = boardOnDom({ open: ['w/T1'], board: boardOf([workCard('T1', { bumpable: false, tags: ['one', 'two', 'three'] })]), threads: {}, send: () => { drawn.push(threadLines(b, 'w/T1').length); return new Promise(() => {}); } });
+    await b.settle();
+    for (const tag of ['one', 'three']) b.page.fire(b.root, 'click', { target: b.root.querySelector(`button[data-chip-remove="${tag}"]`) });
+    assert.deepEqual(b.sent, [], how);
+    go(b);
+    assert.deepEqual(sentNoIds(b), ['one', 'three'].map((tag) => ['card-tag', { key: 'w/T1', tag, on: false }]), how);
+    assert.deepEqual(drawn, [0, 0], `${how}: sent before anything is drawn, as a page being left is soon ended`);
+    b.view.unmount();
+  }
+});
+
+test("a red chip another device took off meanwhile sends nothing, and picking a red chip's value in its search brings it back", async () => {
+  const T1 = workCard('T1', { bumpable: false, tags: ['one', 'two'] });
+  const b = boardOnDom({ open: ['w/T1'], board: { ...boardOf([T1]), version: 'v1' }, threads: {} });
+  await b.settle();
+  const remove = (tag) => b.page.fire(b.root, 'click', { target: b.root.querySelector(`button[data-chip-remove="${tag}"]`) });
+  remove('one');
+  b.page.fire(b.root, 'click', { target: b.root.querySelector('button[data-add-open="tags"]') });
+  const picks = () => b.root.querySelectorAll('[data-add-pick]').map((h) => h.dataset.addPick);
+  assert.deepEqual(picks(), ['one'], 'offered again while it is red');
+  b.page.fire(b.root, 'click', { target: b.root.querySelector('[data-add-pick="one"]') });
+  assert.equal(b.root.querySelector('.add-chip.leaving'), null);
+  await undoTimePasses(b);
+  assert.deepEqual(b.sent, [], 'brought back, with nothing sent');
+  remove('two');
+  await b.change({ board: { ...boardOf([{ ...T1, tags: ['one'] }]), version: 'v2' } });
+  await undoTimePasses(b);
+  assert.deepEqual([b.sent, structuredClone(b.view.B.store.get('outbox', []))], [[], []]);
+  b.view.unmount();
+});
+
+test("a removal another page holds stays held as the board loads, and goes once its time has passed", async () => {
+  const held = (tag, ms) => ({ sendId: `s-${tag}`, key: 'w/T1', kind: 'card-tag', text: '', files: [], fields: { tag, on: false }, ts: '2026-10-30T10:00:00.000Z', heldUntil: NOW + ms });
+  const b = boardOnDom({ open: ['w/T1'], stored: [[OUTBOX, JSON.stringify([held('one', -1), held('two', 8000)])]], board: boardOf([workCard('T1', { bumpable: false, tags: ['one', 'two'] })]), threads: {} });
+  await b.settle();
+  assert.deepEqual(sentNoIds(b), [['card-tag', { key: 'w/T1', tag: 'one', on: false }]], 'one whose page is gone goes as the board loads');
+  assert.ok(b.root.querySelector('button[data-chip-remove="two"]'), 'the one still held draws as the board has it');
+  assert.equal(b.root.querySelector('.add-chip.leaving'), null, "another page's undo isn't this one's");
+  b.page.advance(8000);
+  b.page.runTimers(8000);
+  await b.settle();
+  assert.deepEqual(sentNoIds(b).at(-1), ['card-tag', { key: 'w/T1', tag: 'two', on: false }]);
+  b.view.unmount();
 });
 
 // [A card adds extra reviewers from the hub's list](../docs/adr/2026-12-18-1245-a-card-adds-extra-reviewers-from-the-hubs-list.md)
-test("a card's menu offers Add reviewer, which opens the card on its Reviewers row's search; a hit adds that person, and an extra's × asks first, then removes them", async () => {
+test("a card's menu offers Add reviewer, which opens the card on its Reviewers row's search; a hit adds that person, and an extra's × removes them", async () => {
   const extra = { reviewers: ['Ann', 'Zoe'], extraReviewers: [{ id: 'rzoe', name: 'Zoe' }] };
   const cards = [workCard('T1', { bumpable: false, ...extra }), workCard('T2', { bumpable: false, reviewers: [], extraReviewers: null }), workCard('D1', { lane: 'done', bumpable: false, ...extra })];
   const reviewers = [{ id: 'rann', name: 'Ann', github: 'ann', picked: true }, { id: 'rbob', name: 'Bob', github: 'bobby', picked: false }, { id: 'rzoe', name: 'Zoe', github: 'zoe', picked: false }];
@@ -6143,26 +6205,20 @@ test("a card's menu offers Add reviewer, which opens the card on its Reviewers r
   const removes = () => card('w/T1').querySelectorAll('button[data-add-row="reviewers"]').map((x) => x.dataset.chipRemove);
   assert.equal(removes().includes('rann'), false, "the board's own pick has no ×");
   b.page.fire(b.root, 'click', { target: card('w/T1').querySelector('button[data-chip-remove="rzoe"]') });
-  await b.settle();
-  assert.deepEqual([b.confirms.at(-1), sentNoIds(b).at(-1)], ['Remove the reviewer Zoe from T1?', ['card-reviewer', { key: 'w/T1', reviewer: 'rzoe', name: 'Zoe', on: false }]]);
+  await undoTimePasses(b);
+  assert.deepEqual([b.confirms, sentNoIds(b).at(-1)], [[], ['card-reviewer', { key: 'w/T1', reviewer: 'rzoe', name: 'Zoe', on: false }]]);
 });
 
 // docs/adr/2026-11-25-0405-the-owner-links-and-unlinks-a-cards-related-to-by-hand.md
-test("an open card's + Add link turns into a search field in its Related to row; a hit's tap links the card and closes the field, a link's × asks first, then unlinks it, Esc or a tap away closes the field with no confirm", async () => {
+test("an open card's + Add link turns into a search field in its Related to row; a hit's tap links the card and closes the field, a link's × unlinks it, Esc or a tap away closes the field with no confirm", async () => {
   const cards = [workCard('T1', { bumpable: false, related: [{ key: 'w/T2', ref: 'T2', lane: 'todo' }] }), workCard('T2', { bumpable: false }), workCard('T3', { bumpable: false, title: 'Third card' }), workCard('D4', { lane: 'done', bumpable: false, title: 'Third done' })];
   const b = boardOnDom({ open: ['w/T1'], board: boardOf(cards), threads: {}, confirm: true });
   await b.settle();
   const detail = () => b.root.querySelector('details.item[data-key="w/T1"] .detail');
   const field = () => detail().querySelector('[data-add-field="related"]');
-  b.answers.confirm = false;
   b.page.fire(b.root, 'click', { target: detail().querySelector('button[data-chip-remove="w/T2"]') });
-  await b.settle();
-  assert.deepEqual([b.confirms, sentNoIds(b)], [['Unlink T1 and T2? Both cards drop the link.'], []], 'declining sends nothing');
-  b.answers.confirm = true;
-  b.page.fire(b.root, 'click', { target: detail().querySelector('button[data-chip-remove="w/T2"]') });
-  await b.settle();
+  await undoTimePasses(b);
   assert.deepEqual(sentNoIds(b), [['card-relate', { key: 'w/T1', other: 'w/T2', on: false }]]);
-  b.confirms.length = 0;
   b.page.fire(b.root, 'click', { target: detail().querySelector('button[data-add-open="related"]') });
   assert.ok(field(), 'the add chip became the field');
   assert.equal(detail().querySelector('button[data-add-open="related"]'), null);
@@ -6198,6 +6254,14 @@ test("an open card's + Add link turns into a search field in its Related to row;
 // What a board sent, without the send id the outbox gives each thread message.
 function sentNoIds(b) {
   return JSON.parse(JSON.stringify(b.sent)).map(([kind, { sendId, ...data }]) => [kind, data]);
+}
+// ms of a removed chip's 5 s undo time (app-chip-undo.js), whose clock ticks every 100 ms.
+async function undoTimePasses(b, ms = 5000) {
+  b.page.advance(ms);
+  b.page.runTimers(100);
+  // The shrink.
+  b.page.runTimers(240);
+  await b.settle();
 }
 function heldSends() {
   const waiting = [];
@@ -12333,7 +12397,7 @@ test("a name in the open card's Tags row opens that tag's banner, whose Archive 
   b.page.fire(b.root, 'click', { target: banner.querySelector('button[data-tag-archive]') });
   await b.settle();
   b.page.fire(b.root, 'click', { target: detail().querySelector('button[data-chip-remove="three"]') });
-  await b.settle();
+  await undoTimePasses(b);
   assert.deepEqual(sentNoIds(b), [['tag-archive', { key: 'w/T1', tag: 'three', on: true }], ['card-tag', { key: 'w/T1', tag: 'three', on: false }]]);
   b.view.unmount();
 });

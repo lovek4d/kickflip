@@ -1248,7 +1248,7 @@ test("the open card's details list ends with its GitHub link while its PR is ope
   const app = vm.createContext({ Date: PageDate, document: { addEventListener() {} }, CSS: { escape: (s) => s }, matchMedia: () => ({ matches: false }) });
   for (const file of ['ui-icon-text.js', 'ui.js', 'ui-sheet.js', 'ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-try.js', 'ui-card-actions.js', 'ui-cards.js', 'ui-card-links.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), app);
   const clicks = [], later = [];
-  const B = { $: () => ({ addEventListener() {}, removeEventListener() {} }), atUnmount() {}, keepSheet() {}, alive: () => false, on: (el, type, fn) => { if (type === 'click') clicks.push(fn); }, later: (ms, fn) => later.push([ms, fn]), store: {}, state: { board: { items: [] }, mainPull: { open: false } }, seen: {}, thread: () => '', links: (key) => app.BoardUI.linkContext([], key) };
+  const B = { $: () => ({ addEventListener() {}, removeEventListener() {} }), atUnmount() {}, keepSheet() {}, alive: () => false, on: (el, type, fn) => { if (type === 'click') clicks.push(fn); }, later: (ms, fn) => later.push([ms, fn]), store: {}, state: { board: { items: [] }, mainPull: { open: false } }, seen: {}, thread: () => '', heldChip: () => null, sendChips() {}, links: (key) => app.BoardUI.linkContext([], key) };
   app.BoardView = { part: (fn) => fn(B) };
   vm.runInContext(fs.readFileSync(new URL('./public/app-cards.js', import.meta.url), 'utf8'), app);
   const open = { ...workCard, pr: null, prs: [], reviewers: [], key: 'w/A1', action: null, deps: [], manualSteps: [], kind: 'work', holdable: true, hasNotes: true, notes: 'Old short note', summary: 'A stored summary' };
@@ -1289,7 +1289,7 @@ test("the open card's details list ends with its GitHub link while its PR is ope
 test("an open PR's card reads its merge state in a Merge row, after the card links and Risk and before Branch, with no CI or Review row; an unread merge state draws no row", () => {
   const app = vm.createContext({ Date: PageDate, document: { addEventListener() {} }, CSS: { escape: (s) => s }, matchMedia: () => ({ matches: false }) });
   for (const file of ['ui-icon-text.js', 'ui.js', 'ui-sheet.js', 'ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-try.js', 'ui-card-actions.js', 'ui-cards.js', 'ui-card-links.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), app);
-  const B = { $: () => ({ addEventListener() {}, removeEventListener() {} }), atUnmount() {}, keepSheet() {}, on() {}, later() {}, store: {}, state: { board: { items: [] } }, seen: {}, thread: () => '', links: (key) => app.BoardUI.linkContext([], key) };
+  const B = { $: () => ({ addEventListener() {}, removeEventListener() {} }), atUnmount() {}, keepSheet() {}, on() {}, later() {}, store: {}, state: { board: { items: [] } }, seen: {}, thread: () => '', heldChip: () => null, sendChips() {}, links: (key) => app.BoardUI.linkContext([], key) };
   app.BoardView = { part: (fn) => fn(B) };
   vm.runInContext(fs.readFileSync(new URL('./public/app-cards.js', import.meta.url), 'utf8'), app);
   const rows = (it) => [...B.detail(it).matchAll(/<dt[^>]*>(.*?)<\/dt><dd[^>]*>(.*?)<\/dd>/g)].map(([, k, v]) => [text(k), text(v)]);
@@ -1310,7 +1310,7 @@ test("collapsing the card the URL selects drops its selectedCard; collapsing any
   const saved = [];
   const handlers = {};
   const B = { $: () => ({ addEventListener() {}, removeEventListener() {} }), atUnmount() {}, keepSheet() {}, on: (_, type, fn) => { (handlers[type] ||= []).push(fn); }, later() {}, root: {},
-    store: { set() {} }, state: { board: { items: [] }, openItems: new Set(['w/A', 'w/B']) }, seen: {}, thread: () => '',
+    store: { set() {} }, state: { board: { items: [] }, openItems: new Set(['w/A', 'w/B']) }, seen: {}, thread: () => '', heldChip: () => null, sendChips() {},
     links: (key) => app.BoardUI.linkContext([], key), saveFragment: (changes) => saved.push(changes) };
   app.BoardView = { part: (fn) => fn(B) };
   app.AppRouter = { fragmentOf: () => ({ selectedCard: 'w/A' }) };
@@ -1326,7 +1326,7 @@ test("collapsing the card the URL selects drops its selectedCard; collapsing any
 test("a card with a worktree opens it in VS Code from its Links line, live on the host and muted with a tooltip off it",() => {
   const app = vm.createContext({ Date: PageDate, document: { addEventListener() {} }, CSS: { escape: (s) => s }, matchMedia: () => ({ matches: false }) });
   for (const file of ['ui-icon-text.js', 'ui.js', 'ui-sheet.js', 'ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-try.js', 'ui-card-actions.js', 'ui-cards.js', 'ui-card-links.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), app);
-  const B = { $: () => ({ addEventListener() {}, removeEventListener() {} }), atUnmount() {}, keepSheet() {}, on() {}, later() {}, store: {}, state: { board: { items: [], onHost: true } }, seen: {}, thread: () => '', links: (key) => app.BoardUI.linkContext([], key) };
+  const B = { $: () => ({ addEventListener() {}, removeEventListener() {} }), atUnmount() {}, keepSheet() {}, on() {}, later() {}, store: {}, state: { board: { items: [], onHost: true } }, seen: {}, thread: () => '', heldChip: () => null, sendChips() {}, links: (key) => app.BoardUI.linkContext([], key) };
   app.BoardView = { part: (fn) => fn(B) };
   vm.runInContext(fs.readFileSync(new URL('./public/app-cards.js', import.meta.url), 'utf8'), app);
   const rows = (it) => [...B.detail(it).matchAll(/<dt[^>]*>(.*?)<\/dt><dd[^>]*>(.*?)<\/dd>/g)].map(([, k, v]) => [text(k), text(v)]);
@@ -1350,7 +1350,7 @@ test("the open card's details list shows Parent, Children, Related to, Blocked b
   for (const file of ['ui-icon-text.js', 'ui.js', 'ui-sheet.js', 'ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-try.js', 'ui-card-actions.js', 'ui-cards.js', 'ui-card-links.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), app);
   // The linked cards are on the board, so each label reads the ref its card has now.
   const onBoard = [53, 75, 80, 94, 95, 99].map((n) => ({ key: `w/GH-${n}`, id: `GH-${n}`, ref: `#${n}`, file: 'w' }));
-  const B = { $: () => ({ addEventListener() {}, removeEventListener() {} }), atUnmount() {}, keepSheet() {}, on() {}, store: {}, state: { board: { items: onBoard } }, seen: {}, thread: () => '', links: (key) => app.BoardUI.linkContext(onBoard, key) };
+  const B = { $: () => ({ addEventListener() {}, removeEventListener() {} }), atUnmount() {}, keepSheet() {}, on() {}, store: {}, state: { board: { items: onBoard } }, seen: {}, thread: () => '', heldChip: () => null, sendChips() {}, links: (key) => app.BoardUI.linkContext(onBoard, key) };
   app.BoardView = { part: (fn) => fn(B) };
   vm.runInContext(fs.readFileSync(new URL('./public/app-cards.js', import.meta.url), 'utf8'), app);
   const link = (ref) => ({ key: `w/GH-${ref.slice(1)}`, ref });
@@ -1378,7 +1378,7 @@ test("the open card's details list shows Parent, Children, Related to, Blocked b
   // A blocker stays in Blocked by once it is Done, drawn with its done ring, while the footer drops it.
   const doneBlocker = { ...bare, blockers: [{ ...link('#80'), lane: 'done' }] };
   assert.deepEqual(rows(doneBlocker), [['Tags', '+ Add tag'], ['Related to', '+ Add link'], ['Blocked by', '#80 × + Add blocker'], ['Blocks', '+ Add task']]);
-  assert.match(B.detail(doneBlocker), /<dt>Blocked by<\/dt><dd><span class="add-chip"><a class="card-link" href="#selectedCard=w%2FGH-80">#80<span class="status link-lane done"><\/span><\/a><button type="button" data-chip-remove="w\/GH-80"/);
+  assert.match(B.detail(doneBlocker), /<dt>Blocked by<\/dt><dd><span class="add-chip"[^>]*><a class="card-link" href="#selectedCard=w%2FGH-80">#80<span class="status link-lane done"><\/span><\/a><button type="button" data-chip-remove="w\/GH-80"/);
   assert.doesNotMatch(app.BoardUI.workLines({ ...doneBlocker, footer: footerOf(doneBlocker), ticket: null }), /blocked by/);
   assert.doesNotMatch(B.detail(card), /data-confirm="build"|Filed from|Waits on/);
   assert.deepEqual(lines(app.BoardUI.workLines({ ...card, footer: footerOf(card), ticket: null })).slice(0, 2), ['#93 Five', 'blocked by #80']);
@@ -1389,7 +1389,7 @@ test("the open card's details list shows Parent, Children, Related to, Blocked b
 test('every task reference the board draws is a link ending with its lane ring: the footer, the open card rows and the Done list', () => {
   const app = vm.createContext({ document: { addEventListener() {} }, CSS: { escape: (s) => s }, matchMedia: () => ({ matches: false }) });
   for (const file of ['ui-icon-text.js', 'ui.js', 'ui-sheet.js', 'ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-try.js', 'ui-card-actions.js', 'ui-cards.js', 'ui-card-links.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), app);
-  const B = { $: () => ({ addEventListener() {}, removeEventListener() {} }), atUnmount() {}, keepSheet() {}, on() {}, store: {}, state: { board: { items: [] } }, seen: {}, thread: () => '', links: (key) => app.BoardUI.linkContext([], key) };
+  const B = { $: () => ({ addEventListener() {}, removeEventListener() {} }), atUnmount() {}, keepSheet() {}, on() {}, store: {}, state: { board: { items: [] } }, seen: {}, thread: () => '', heldChip: () => null, sendChips() {}, links: (key) => app.BoardUI.linkContext([], key) };
   app.BoardView = { part: (fn) => fn(B) };
   vm.runInContext(fs.readFileSync(new URL('./public/app-cards.js', import.meta.url), 'utf8'), app);
   const link = (ref, lane) => ({ key: `w/GH-${ref.slice(1)}`, ref, lane });
@@ -1585,7 +1585,7 @@ test("the Merge button keeps its colour from idle through the tap and the merge"
 test("an open card's action row has no Start, which lives in a Todo card's thread box, nor Grill or Prototype; a card the owner blocked shows Unblock", () => {
   const app = vm.createContext({ Date: PageDate, document: { addEventListener() {} }, CSS: { escape: (s) => s }, matchMedia: () => ({ matches: false }) });
   for (const file of ['ui-icon-text.js', 'ui.js', 'ui-sheet.js', 'ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-try.js', 'ui-card-actions.js', 'ui-cards.js', 'ui-card-links.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), app);
-  const B = { $: () => ({ addEventListener() {}, removeEventListener() {} }), atUnmount() {}, keepSheet() {}, on() {}, store: {}, state: { board: { items: [] } }, seen: {}, thread: () => '', links: (key) => app.BoardUI.linkContext([], key) };
+  const B = { $: () => ({ addEventListener() {}, removeEventListener() {} }), atUnmount() {}, keepSheet() {}, on() {}, store: {}, state: { board: { items: [] } }, seen: {}, thread: () => '', heldChip: () => null, sendChips() {}, links: (key) => app.BoardUI.linkContext([], key) };
   app.BoardView = { part: (fn) => fn(B) };
   vm.runInContext(fs.readFileSync(new URL('./public/app-cards.js', import.meta.url), 'utf8'), app);
   const todo = { ...workCard, pr: null, prs: [], reviewers: [], key: 'w/A1', lane: 'todo', action: null, deps: [], manualSteps: [], holdable: true, hasNotes: true,
@@ -3457,10 +3457,14 @@ test("a work card's tags all read as chips right of its ticket badge", () => {
 
 // docs/adr/2026-12-02-1240-tags-and-related-to-share-one-search-add-chip.md
 test("the shared row draws each chip with a × for its value, then its add chip, which becomes the field and its hits while a search is open, the first hit hot", () => {
-  const row = { row: 'things', key: 'w/B5', add: 'Add thing', label: 'Add a thing', chips: [{ value: '<a>', html: 'A', remove: 'Remove A' }, { value: 'b', html: 'B', remove: 'Remove B' }] };
+  const row = { row: 'things', key: 'w/B5', add: 'Add thing', label: 'Add a thing', chips: [{ value: '<a>', html: 'A', name: 'thing A' }, { value: 'b', html: 'B', name: 'thing B', remove: 'Drop B' }] };
   const rest = ui.searchAddChip(row);
-  const chip = (value, html, remove) => `<span class="add-chip">${html}<button type="button" data-chip-remove="${value}" data-add-row="things" data-key="w/B5" aria-label="${remove}">×</button></span>`;
-  assert.equal(rest, `${chip('&lt;a&gt;', 'A', 'Remove A')} ${chip('b', 'B', 'Remove B')} <button type="button" class="add-open" data-add-open="things" data-key="w/B5">+ Add thing</button>`);
+  const chip = (value, html, name, remove) => `<span class="add-chip" data-chip="${value}" data-name="${name}">${html}<button type="button" data-chip-remove="${value}" data-add-row="things" data-key="w/B5" aria-label="${remove}">×</button></span>`;
+  // One removed that a tap still brings back: its words inert, the undo in the same button.
+  const held = ui.searchAddChip({ ...row, held: (name, value) => (name === 'things' && value === 'b' ? { left: 0.25, going: false } : null) });
+  assert.ok(held.startsWith(`${chip('&lt;a&gt;', 'A', 'thing A', 'Remove thing A')} <span class="add-chip leaving" data-chip="b" data-name="thing B"><span class="chip-name" inert>B</span><button type="button" data-chip-remove="b" data-add-row="things" data-key="w/B5" aria-label="Undo removing thing B"><svg class="undo-ring"`), held);
+  assert.match(held, /stroke-dashoffset:75"/);
+  assert.equal(rest, `${chip('&lt;a&gt;', 'A', 'thing A', 'Remove thing A')} ${chip('b', 'B', 'thing B', 'Drop B')} <button type="button" class="add-open" data-add-open="things" data-key="w/B5">+ Add thing</button>`);
   assert.equal(ui.searchAddChip({ ...row, chips: [] }), '<button type="button" class="add-open" data-add-open="things" data-key="w/B5">+ Add thing</button>');
   const hits = { hits: [{ group: 'One', value: 'x', html: 'X' }, { group: 'One', value: 'y', html: 'Y', cls: 'done' }, { group: 'Two', value: 'z', html: 'Z' }], note: 'A note.' };
   const open = ui.searchAddChip({ ...row, search: { typed: 'T-<8', hits } });
@@ -3471,7 +3475,7 @@ test("the shared row draws each chip with a × for its value, then its add chip,
 
 test("the open card's Tags row lists every tag whole, its name opening its banner, each with a × that takes it off, then + Add tag", () => {
   const row = ui.tagRow({ key: 'w/B5', ref: 'B5', tags: ['phone', 'a-very-long-tag-name', '<b>'] });
-  const removes = [...row.matchAll(/<span class="add-chip"><span role="button" tabindex="0" data-tag-filter="[^"]*">([^<]*)<\/span><button type="button" data-chip-remove="([^"]*)" data-add-row="tags" data-key="w\/B5" aria-label="([^"]*)">×<\/button><\/span>/g)].map((m) => [m[1], m[2], m[3]]);
+  const removes = [...row.matchAll(/<span class="add-chip"[^>]*><span role="button" tabindex="0" data-tag-filter="[^"]*">([^<]*)<\/span><button type="button" data-chip-remove="([^"]*)" data-add-row="tags" data-key="w\/B5" aria-label="([^"]*)">×<\/button><\/span>/g)].map((m) => [m[1], m[2], m[3]]);
   assert.deepEqual(removes, [['phone', 'phone', 'Remove the tag phone'], ['a-very-long-tag-name', 'a-very-long-tag-name', 'Remove the tag a-very-long-tag-name'], ['&lt;b&gt;', '&lt;b&gt;', 'Remove the tag &lt;b&gt;']]);
   assert.match(row, /data-add-open="tags" data-key="w\/B5">\+ Add tag<\/button>$/);
 });
@@ -3480,7 +3484,7 @@ test("the open card's Tags row lists every tag whole, its name opening its banne
 test("the open card's Related to row draws each link as a chip with a × that unlinks it, then + Add link", () => {
   const it = { key: 'w/B5', ref: 'B5', related: [{ key: 'w/B6', ref: 'ENG-2', lane: 'review' }, { key: 'w/B7', ref: '<b>', lane: 'done' }] };
   const row = ui.relatedRow(it);
-  const chips = [...row.matchAll(/<span class="add-chip"><a class="card-link" href="([^"]*)">([^<]*)<span class="status link-lane (\w+)"><\/span><\/a><button type="button" data-chip-remove="([^"]*)" data-add-row="related" data-key="w\/B5" aria-label="([^"]*)">×<\/button><\/span>/g)].map((m) => m.slice(1));
+  const chips = [...row.matchAll(/<span class="add-chip"[^>]*><a class="card-link" href="([^"]*)">([^<]*)<span class="status link-lane (\w+)"><\/span><\/a><button type="button" data-chip-remove="([^"]*)" data-add-row="related" data-key="w\/B5" aria-label="([^"]*)">×<\/button><\/span>/g)].map((m) => m.slice(1));
   assert.deepEqual(chips, [['#selectedCard=w%2FB6', 'ENG-2', 'review', 'w/B6', 'Remove the link to ENG-2'], ['#selectedCard=w%2FB7', '&lt;b&gt;', 'done', 'w/B7', 'Remove the link to &lt;b&gt;']]);
   assert.match(row, /data-add-open="related" data-key="w\/B5">\+ Add link<\/button>$/);
 });
@@ -3522,11 +3526,11 @@ test("a search can name its hot hit or none, and an off hit is drawn disabled an
 test("the open card's Blocked by row draws every blocker as a chip, a card with its lane ring, an outside one linking out, then the condition, each with a ×, then + Add blocker", () => {
   const it = { key: 'w/B5', ref: 'B5', condition: 'Apple approves <build> 214', blockers: [{ key: 'w/B6', ref: 'T-6', lane: 'done' }, { key: 'o/r#12', ref: 'o/r#12', url: 'https://github.com/o/r/pull/12' }] };
   const row = ui.blockedRow(it);
-  const chips = [...row.matchAll(/<span class="add-chip([^"]*)">(.*?)<button type="button" data-chip-remove="([^"]*)" data-add-row="blocked" data-key="w\/B5" aria-label="([^"]*)">×<\/button><\/span>/g)].map((m) => m.slice(1));
+  const chips = [...row.matchAll(/<span class="add-chip([^"]*)"[^>]*>(.*?)<button type="button" data-chip-remove="([^"]*)" data-add-row="blocked" data-key="w\/B5" aria-label="([^"]*)">×<\/button><\/span>/g)].map((m) => m.slice(1));
   assert.deepEqual(chips, [
     ['', '<a class="card-link" href="#selectedCard=w%2FB6">T-6<span class="status link-lane done"></span></a>', 'w/B6', 'Remove the blocker T-6'],
     [' outside', '<a class="card-link" href="https://github.com/o/r/pull/12" target="_blank" rel="noopener">o/r#12</a>', 'o/r#12', 'Remove the blocker o/r#12'],
-    [' cond', '<span><span class="word">until</span> Apple approves &lt;build&gt; 214</span>', 'until ', 'Clear the condition']]);
+    [' cond', '<span><span class="word">until</span> Apple approves &lt;build&gt; 214</span>', 'until Apple approves &lt;build&gt; 214', 'Clear the condition']]);
   assert.match(row, /data-add-open="blocked" data-key="w\/B5">\+ Add blocker<\/button>$/);
   assert.equal(ui.blockedRow({ key: 'w/B5', ref: 'B5', blockers: [], condition: null }), '<button type="button" class="add-open" data-add-open="blocked" data-key="w/B5">+ Add blocker</button>');
 });
@@ -3589,7 +3593,8 @@ test("a blocker's or a condition's pick or × in the outbox draws on its card at
   const [pr, task] = [{ ref: 'o/r#12', url: 'https://github.com/o/r/pull/12' }, { ref: 'iOS #5', url: '/ios/#selectedCard=hub%2FT-5' }];
   assert.deepEqual(drawn([tap({ dep: 'o/r#12', ...pr, on: true }), tap({ dep: 'ios:hub/T-5', ...task, on: true })]).blockers.slice(1), [{ key: 'o/r#12', ...pr }, { key: 'ios:hub/T-5', ...task }]);
   assert.equal(drawn([tap({ until: ' The API ships ', on: true })]).condition, 'The API ships');
-  assert.equal(ui.tapped([{ ...items[0], condition: 'x' }], [tap({ until: '', on: false })])[0].condition, null);
+  const cleared = (until, extra) => ui.tapped([{ ...items[0], condition: 'x' }], [tap({ until, on: false }, extra)])[0].condition;
+  assert.deepEqual([cleared(''), cleared('x'), cleared('y'), cleared('x', { heldUntil: 1 })], [null, null, 'x', 'x'], 'a clear naming another condition leaves it, and so does one the owner can still take back');
   assert.deepEqual(drawn([tap({ dep: 'w/B1', on: true }, { failed: true })]).blockers, [{ key: 'w/C1', ref: 'C1', lane: 'done' }]);
   assert.equal(drawn([tap({ dep: 'w/B1', on: true })]).sending, undefined, 'a blocker tap disables no button');
 });
@@ -3597,7 +3602,7 @@ test("a blocker's or a condition's pick or × in the outbox draws on its card at
 // docs/adr/2026-12-04-2330-the-owner-adds-and-removes-blockers-by-hand.md
 test("the open card's Blocks row draws each task it blocks as a chip with a ×, then + Add task, and its search offers the open tasks it doesn't block yet and doesn't wait on", () => {
   const row = ui.blocksRow({ key: 'w/B5', ref: 'B5', blocks: [{ key: 'w/B6', ref: 'T-6', lane: 'todo' }] });
-  assert.match(row, /^<span class="add-chip"><a class="card-link" href="#selectedCard=w%2FB6">T-6<span class="status link-lane todo"><\/span><\/a><button type="button" data-chip-remove="w\/B6" data-add-row="blocks" data-key="w\/B5" aria-label="Stop blocking T-6">×<\/button><\/span> <button type="button" class="add-open" data-add-open="blocks" data-key="w\/B5">\+ Add task<\/button>$/);
+  assert.match(row, /^<span class="add-chip"[^>]*><a class="card-link" href="#selectedCard=w%2FB6">T-6<span class="status link-lane todo"><\/span><\/a><button type="button" data-chip-remove="w\/B6" data-add-row="blocks" data-key="w\/B5" aria-label="Stop blocking T-6">×<\/button><\/span> <button type="button" class="add-open" data-add-open="blocks" data-key="w\/B5">\+ Add task<\/button>$/);
   const card = (id, title, lane = 'todo', extra = {}) => ({ kind: 'work', key: `w/${id}`, id, ref: id, title, lane, blockers: [], ...extra });
   const dep = (id) => ({ blockers: [{ key: `w/${id}`, ref: id }] });
   // T-1 waits on T-2, which waits on T-3; T-9 is Done and waits on nothing, so T-8 behind it makes no circle.

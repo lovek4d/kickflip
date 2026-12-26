@@ -15,13 +15,13 @@ import { namesKickflip } from '../hub/codeword.mjs';
 import { add, groupBy } from '../shared/group.mjs';
 import { ticketBadge } from '../tickets/tickets.mjs';
 import { prLinks, reviewersOn, reviewTime } from './review.mjs';
-import { ROW_TAPS } from './row-taps.mjs';
+import { ROW_TAPS, conditionTap, conditionWords } from './row-taps.mjs';
 import { remoteFromInput } from '../hub/repos.mjs';
 import { cardPRs, ghOf, hasPR, leastReady, prComments, prKeyOf, prURL } from '../shared/card-prs.mjs';
 import { backInTodo, CONVERSATION, laneOf } from './lane-of.mjs';
 import { checkWords, parseCheck } from '../shared/owner-check.mjs';
 import { buildNameOf, buildScriptOf } from './build-script.mjs';
-import { HUB, HUB_LINES, WAIT_LINES, hubLineOf, oneLineOf, timeWords, timedUntil } from './hub-lines.mjs';
+import { HUB, HUB_LINES, WAIT_LINES, hubLineOf, oneLineOf, timedUntil } from './hub-lines.mjs';
 import { providerOf } from '../shared/run-log.mjs';
 import { bumpedFirst } from '../shared/turns.mjs';
 import { NOT_THE_OWNER, OUTSIDE, TRIAGING, askedBy, fromPerson, intakeFrom, outsideOf } from './ask-from.mjs';
@@ -352,7 +352,7 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
     stagedAt: lane === 'todo' && it.phase === 'staging' ? it.staged_at || null : null,
     // When a ready Todo card was last readied, from which it waits on the pull (busyHolds).
     readiedAt: lane === 'todo' && it.phase === 'ready' ? it.ready_at || null : null,
-    deps: it.deps || [], depsEnded: it.deps_ended || {}, blockedUntil: until ? timeWords(until) : it.blocked_until || null, blockedUntilAt: until, blockedUntilSetAt: it.blocked_until_at, blockReason: it.block_reason || null, ownerBlock, risk: it.risk || null, tags: it.tags || [], remindWhen: it.remind_when || null, bell: Boolean(it.bell), bellSummary: it.bell_summary || null, ownerClosed: closedByOwner(it), bumpable, bumpedAt: bumpable && bumpStands ? bumpedAt : null,
+    deps: it.deps || [], depsEnded: it.deps_ended || {}, blockedUntil: conditionWords(it.blocked_until), blockedUntilAt: until, blockedUntilSetAt: it.blocked_until_at, blockReason: it.block_reason || null, ownerBlock, risk: it.risk || null, tags: it.tags || [], remindWhen: it.remind_when || null, bell: Boolean(it.bell), bellSummary: it.bell_summary || null, ownerClosed: closedByOwner(it), bumpable, bumpedAt: bumpable && bumpStands ? bumpedAt : null,
     holdable: lane !== 'done', hasNotes: Boolean(it.plan || String(it.notes || '').trim()),
     finishable: lane !== 'done',
     merging, mergeAnyway: mergeAnywayOf(thread, views), refusal, refusedAt, refusedWhy: refusal && newest.detail, manualSteps: it.manual_steps || [], fromAsk: it.from_ask || null, goAhead: it.go_ahead, unfiled: Boolean(it.unfiled), filedHeld: Boolean(it.filed_held), next: changing || lane === 'done' || waitsOn === 'checking' ? null : idle && ownerPending ? REPLY_WAITS : red ? red.next : rebasedNext || reviewNext || it.next || draftNext || null,
@@ -1615,7 +1615,7 @@ export function tapPlan(card, kind, body, cards = new Map()) {
   // owner's line; only a condition put on records an event, which wakes the orchestrator once to check it.
   if (kind === 'card-block') {
     if (body.until !== undefined) {
-      const record = { do: 'record', nothing: body.on ? `${ref} is already blocked until ${String(body.until).trim()}, so nothing changed.` : `${ref} has no condition to clear, so nothing changed.`, stops: false };
+      const record = { do: 'record', nothing: conditionTap(ref, body, card?.condition), stops: false };
       return body.on ? [record, event] : [record];
     }
     const dep = String(body.dep || '').trim();

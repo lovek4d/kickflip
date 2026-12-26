@@ -1,3 +1,5 @@
+import { timeWords, timedUntil } from './hub-lines.mjs';
+
 // The owner's taps that only write a card's item file, or the board's archived tags, with their line and no event, so no
 // session wakes (domain.mjs tapPlan): each kind's words for one that changes nothing, from the card's ref, the tap's body
 // and refOfKey, the current ref of another task by its key.
@@ -17,3 +19,12 @@ export const ROW_TAPS = {
   // (tag-archive {key, tag, on}, on archiving), written to the board's data/tags.json.
   'tag-archive': (ref, { tag, on }) => `The tag ${String(tag || '')} is already ${on ? 'archived' : 'restored'}, so nothing changed.`,
 };
+// A stored blocked_until as its card reads it, or null for none.
+export const conditionWords = (value) => (timedUntil(value) ? timeWords(value) : value || null);
+// Whether the owner's tap leaves the stored condition as it is: one put on that it has already, or a clear with none to
+// take off or that names another, set since the page drew it.
+export const conditionStands = (stored, words, on) => (on ? stored === words : !stored || (words !== '' && words !== conditionWords(stored)));
+// ROW_TAPS' words for a condition's card-block {until, on}, condition being the one the card has: a clear that names
+// another leaves it.
+export const conditionTap = (ref, { until, on }, condition) => (on ? `${ref} is already blocked until ${String(until).trim()}, so nothing changed.`
+  : condition ? `${ref} is blocked until ${condition} now, so nothing changed.` : `${ref} has no condition to clear, so nothing changed.`);

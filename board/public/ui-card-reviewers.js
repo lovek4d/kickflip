@@ -6,8 +6,8 @@
   function reviewerRow(it, search) {
     const extras = it.extraReviewers;
     const picked = it.reviewers.filter((name) => !extras.some((r) => r.name === name)).map((name) => chipHtml({ cls: 'picked', html: `<span>${esc(name)}</span>` }));
-    return [...picked, searchAddChip({ row: 'reviewers', key: it.key, add: 'Add reviewer', label: `Add a reviewer to ${it.ref}`, search,
-      chips: extras.map((r) => ({ value: r.id, html: `<span>${esc(r.name)}</span>`, remove: `Remove the reviewer ${r.name}` })) })].join(' ');
+    return [...picked, searchAddChip({ row: 'reviewers', key: it.key, add: 'Add reviewer', label: `Add a reviewer to ${it.ref}`, search, held: it.held,
+      chips: extras.map((r) => ({ value: r.id, html: `<span>${esc(r.name)}</span>`, name: `the reviewer ${r.name}` })) })].join(' ');
   }
   // The search's hits for the words typed: the people of the hub's list (board.reviewers) whose name or GitHub login
   // holds them, the login under the name, leaving out those already on the card.

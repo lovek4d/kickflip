@@ -13,7 +13,7 @@ When several statuses compete for one mark (a dot, a badge, a line's colour, a r
 - purple: merged, past done.
 - grey: idle and paused, the "Work paused" banner and an orchestrator at the usage limit included, and an integration that is off or still checking.
 
-A button that stops something is red, such as the Orchestrator panel's Exit.
+A button that stops something is red, such as the Orchestrator panel's Exit. A chip the owner removed is red until it goes, while a tap still brings it back ([A removed chip turns red with an undo, and is sent as it goes](docs/adr/2026-12-26-0345-a-removed-chip-turns-red-with-an-undo.md)).
 
 A lower colour never hides a higher one: a pause or a busy host drops off the Hub row while a red fault is on it. The exception is a lane's own mark, which is its lane's colour whatever its tasks are: Todo grey, In Progress orange, In Review blue, Done grey ([One Action needed count, and a lane's mark is its lane's colour](docs/adr/2026-12-21-0522-one-action-needed-count-and-a-lanes-mark-is-its-lanes-colour.md)). The meaning of each colour is CONTEXT.md's **Colour rule**.
 

@@ -41,6 +41,7 @@ import { answer, handOver, readMessages, readText } from './messages.mjs';
 import { textReadAt } from './message-state.mjs';
 export { readActedOn, readDelivered } from './marks.mjs';
 import { HUB, WAIT_OVER, AUDIT, RECORDS, MESSAGE_LIMIT, hubLine, keptDetail, keptInputs, saysSame, timeWords } from './hub-lines.mjs';
+import { conditionStands } from './row-taps.mjs';
 import { marked } from '../hub/pr-report.mjs';
 import { cardPRs, hasPR, prRefOf, storedPRs } from '../shared/card-prs.mjs';
 import { parseDep, outside } from './deps.mjs';
@@ -1056,10 +1057,9 @@ async function relateItem(site, key, other, on, { who = 'love', sendId } = {}) {
 
 // docs/adr/2026-12-04-2330-the-owner-adds-and-removes-blockers-by-hand.md
 // The owner's pick or × in card key's Blocked by row: one blocker (dep: a card's key, or a PR or another board's task as
-// typed) put on (on) or taken off, every other dep kept, or its condition (until) set, replacing any, or cleared. It
-// goes through changeItem's steps for a block (the pause, the unblocked line and blockEnded) with the
-// owner's line in key's thread, with the tap's sendId, and an Unblocks or No longer blocks line on a card on this
-// board. A card in any lane takes it, Done included. → changeItem's result, or null when nothing changed.
+// typed) put on (on) or taken off, every other dep kept, or its condition (until) set, replacing any, or cleared, a
+// named one only while it stands. It goes through changeItem's steps for a block, with the owner's line and the tap's
+// sendId in key's thread, and an Unblocks or No longer blocks line on this board's card. Any lane takes it. → changeItem's result, or null when nothing changed.
 async function blockItem(site, key, { dep, until, on, sendId }) {
   const { itemFile, item } = await loadToChange(site, key);
   const file = parseKey(key).file;
@@ -1067,7 +1067,7 @@ async function blockItem(site, key, { dep, until, on, sendId }) {
   if (until !== undefined) {
     const words = String(until).trim();
     if (on && !words) fail('a condition names what must happen first');
-    if (on ? item.blocked_until === words : !item.blocked_until) return null;
+    if (conditionStands(item.blocked_until, words, on)) return null;
     const tapLine = on ? said('blocked-until', { text: `${COMMANDS['blocked-until']} ${words}` }) : said('until-cleared', { text: `${COMMANDS['until-cleared']} ${item.blocked_until}` });
     return changeItem(site, key, { blockedUntil: on ? words : '', tapLine });
   }

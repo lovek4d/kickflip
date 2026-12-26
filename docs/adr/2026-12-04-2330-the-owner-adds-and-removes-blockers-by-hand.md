@@ -40,7 +40,8 @@ Amended: Blocks is edited too ([below](#blocks-is-the-same-link-edited-from-the-
 - **A chain is refused everywhere.** `refuseCircles` refuses a task as its own blocker, or a blocker that already waits on
   it through open cards' deps, naming the chain (`W2 → W3 → W1`). This applies to `item set --blocked-by` too. A Done
   blocker waits on nothing, so it never makes a circle.
-- **Each × asks first.** The confirm says a paused build resumes when a slot is free if nothing else blocks it.
+- **Each × can be undone.** [A removed chip turns red with an undo, and is sent as it goes](2026-12-26-0345-a-removed-chip-turns-red-with-an-undo.md),
+  so nothing asks first.
 
 ## Blocks is the same link, edited from the blocker
 

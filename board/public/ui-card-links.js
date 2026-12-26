@@ -3,20 +3,34 @@
 // hits. Load it after ui-cards.js.
 (function () {
   const { esc, linkText, refText, taskLink, laneRing, searchWords, matchesWords, cardMatches, marked, markHtml } = globalThis.BoardUI;
-  // One chip {html, value?, remove?, cls?}. With remove, its label, it has a × that takes value off the row at names.
-  const chipHtml = ({ html, value, remove, cls }, at) => `<span class="add-chip${cls ? ` ${cls}` : ''}">${html}${remove ? `<button type="button" data-chip-remove="${esc(value)}" data-add-row=${at} aria-label="${esc(remove)}">×</button>` : ''}</span>`;
+  // [A removed chip turns red with an undo, and is sent as it goes](../../docs/adr/2026-12-26-0345-a-removed-chip-turns-red-with-an-undo.md)
+  // The ring round a red chip's undo icon, left (0 to 1) of it still drawn, and how far its line is offset for that.
+  const ringOffset = (left) => String(Math.round(1000 * (1 - left)) / 10);
+  const undoIcon = (left) => `<svg class="undo-ring" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10.5"/><circle class="left" cx="12" cy="12" r="10.5" pathLength="100" style="stroke-dashoffset:${ringOffset(left)}"/></svg>`
+    + '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>';
+  // One chip {html, value?, name?, remove?, cls?, held?}. With name, what it is in words, it has a × that takes value
+  // off the row at names, labelled remove. held {left, going} is a removed one the owner can still bring back: red, its
+  // html inert, and the undo in the ×'s own button, so it is as wide as it was; going, it is shrinking away.
+  /** @param {{html: string, value?: string, name?: string, remove?: string, cls?: string, held?: {left: number, going: boolean} | null}} chip @param {string} [at] */
+  function chipHtml({ html, value, name, remove = `Remove ${name}`, cls, held }, at) {
+    const classes = ['add-chip', cls, held && 'leaving', held?.going && 'going'].filter(Boolean).join(' ');
+    if (!name) return `<span class="${classes}">${html}</span>`;
+    const button = `<button type="button" data-chip-remove="${esc(value)}" data-add-row=${at} aria-label="${esc(held ? `Undo removing ${name}` : remove)}">${held ? undoIcon(held.left) : '×'}</button>`;
+    return `<span class="${classes}" data-chip="${esc(value)}" data-name="${esc(name)}">${held ? `<span class="chip-name" inert>${html}</span>` : html}${button}</span>`;
+  }
   // A linked task's chip, opening it with its lane ring; another board's task or a PR links out and wraps.
-  const linkChip = (l, remove) => ({ value: l.key, cls: l.url !== undefined ? 'outside' : '', html: taskLink(l.key, l.ref, l.lane, { cls: 'card-link', url: l.url }), remove });
+  const linkChip = (l, words = {}) => ({ value: l.key, cls: l.url !== undefined ? 'outside' : '', html: taskLink(l.key, l.ref, l.lane, { cls: 'card-link', url: l.url }), ...words });
   // Parent's and Children's row: those links are set elsewhere, so a chip only opens its task.
   const linkRow = (links) => links.map((l) => chipHtml(linkChip(l))).join(' ');
   // SearchAddChip: each chip, then + <add>, or, while the row's search is open (search: {typed, hits}), its field in the
   // add chip's place, with the hits under the row. row names the row in app-cards.js ADD_ROWS, which holds what its
-  // hits, picks and ×s do.
-  function searchAddChip({ row, key, add, label, chips, search }) {
+  // hits, picks and ×s do. held(row, value) → a removed chip's {left, going}, or null (app-chip-undo.js).
+  /** @param {{row: string, key: string, add: string, label: string, chips: any[], search?: any, held?: (row: string, value: string) => any}} spec */
+  function searchAddChip({ row, key, add, label, chips, search, held = () => null }) {
     const at = `"${row}" data-key="${esc(key)}"`;
     const end = !search ? `<button type="button" class="add-open" data-add-open=${at}>+ ${add}</button>`
       : `<span class="add-field"><input type="text" data-add-field=${at} data-own-escape value="${esc(search.typed)}" placeholder="Search" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="${esc(label)}"><button type="button" data-add-cancel aria-label="Close the search">×</button></span><div class="add-hits" role="listbox">${addHits(search.hits)}</div>`;
-    return [...chips.map((c) => chipHtml(c, at)), end].join(' ');
+    return [...chips.map((c) => chipHtml({ ...c, held: held(row, c.value) }, at)), end].join(' ');
   }
   // A search's hits, each {value, html, group?, cls?, off?}, under a heading where the group starts, then its note, red
   // when it is a fault. The hit at hot, the first unless the search says another or -1 for none, is hot: Enter picks it.
@@ -26,8 +40,8 @@
       + (note ? `<p class="add-note${fault ? ' fault' : ''}">${note}</p>` : '');
   }
   // The open card's Tags row: each tag whole, its name opening the tag's banner (app-search.js showTag), then + Add tag.
-  const tagRow = (it, search) => searchAddChip({ row: 'tags', key: it.key, add: 'Add tag', label: `Tag ${it.ref}`, search,
-    chips: (it.tags || []).map((t) => ({ value: t, html: `<span role="button" tabindex="0" data-tag-filter="${esc(t)}">${esc(t)}</span>`, remove: `Remove the tag ${t}` })) });
+  const tagRow = (it, search) => searchAddChip({ row: 'tags', key: it.key, add: 'Add tag', label: `Tag ${it.ref}`, search, held: it.held,
+    chips: (it.tags || []).map((t) => ({ value: t, html: `<span role="button" tabindex="0" data-tag-filter="${esc(t)}">${esc(t)}</span>`, name: `the tag ${t}` })) });
   // The board's tags for the Tags row's search, each with the count of work cards carrying it, most used first, then by name.
   // Names differing only in case are one tag, spelled as first met.
   // archived is the board's archived tag names (board.archivedTags): each is flagged archived, and one no card carries is
@@ -77,8 +91,8 @@
   }
   // docs/adr/2026-11-25-0405-the-owner-links-and-unlinks-a-cards-related-to-by-hand.md
   // The open card's Related to row: each linked card as a chip that opens it, then + Add link.
-  const relatedRow = (it, search) => searchAddChip({ row: 'related', key: it.key, add: 'Add link', label: `Link ${it.ref} to a card`, search,
-    chips: (it.related || []).map((l) => linkChip(l, `Remove the link to ${l.ref}`)) });
+  const relatedRow = (it, search) => searchAddChip({ row: 'related', key: it.key, add: 'Add link', label: `Link ${it.ref} to a card`, search, held: it.held,
+    chips: (it.related || []).map((l) => linkChip(l, { name: `the link to ${l.ref}` })) });
   // The Related to search's hits for the words typed, leaving out the card itself and the cards it links.
   function linkHits(it, items, typed, links = {}) {
     const words = searchWords(typed);
@@ -93,12 +107,12 @@
   const UNTIL = 'until ';
   // The open card's Blocked by row: each dep as a chip, then its condition (it.condition) as a chip that wraps, then
   // + Add blocker.
-  const blockedRow = (it, search, links = {}) => searchAddChip({ row: 'blocked', key: it.key, add: 'Add blocker', label: `Block ${it.ref} by`, search,
-    chips: [...(it.blockers || []).map((l) => linkChip(l, `Remove the blocker ${l.ref}`)),
-      ...(it.condition ? [{ value: UNTIL, cls: 'cond', html: `<span><span class="word">until</span> ${linkText(it.condition, links)}</span>`, remove: 'Clear the condition' }] : [])] });
+  const blockedRow = (it, search, links = {}) => searchAddChip({ row: 'blocked', key: it.key, add: 'Add blocker', label: `Block ${it.ref} by`, search, held: it.held,
+    chips: [...(it.blockers || []).map((l) => linkChip(l, { name: `the blocker ${l.ref}` })),
+      ...(it.condition ? [{ value: `${UNTIL}${it.condition}`, cls: 'cond', html: `<span><span class="word">until</span> ${linkText(it.condition, links)}</span>`, name: 'the condition', remove: 'Clear the condition' }] : [])] });
   // The open card's Blocks row, Blocked by seen from the blocker: each task it blocks as a chip, then + Add task.
-  const blocksRow = (it, search) => searchAddChip({ row: 'blocks', key: it.key, add: 'Add task', label: `Block a task by ${it.ref}`, search,
-    chips: (it.blocks || []).map((l) => linkChip(l, `Stop blocking ${l.ref}`)) });
+  const blocksRow = (it, search) => searchAddChip({ row: 'blocks', key: it.key, add: 'Add task', label: `Block a task by ${it.ref}`, search, held: it.held,
+    chips: (it.blocks || []).map((l) => linkChip(l, { name: `the block on ${l.ref}`, remove: `Stop blocking ${l.ref}` })) });
   // A PR or another board's task as typed, the forms board/deps.mjs reads: what the board is asked to check.
   const OUTSIDE_REF = /^(?:[\w-]+:[^/\s:#]+\/[^/\s:#]+|(?:[\w.-]+\/[\w.-]+)?#\d+)$/;
   // One word with a # or a route's colon, not yet a ref: it offers no condition.
@@ -161,5 +175,5 @@
     const hits = taskHits(open, words, links, left, () => 'Tasks');
     return { hits, note: hits.length ? '' : 'No task matches.' };
   }
-  Object.assign(globalThis.BoardUI, { chipHtml, linkRow, searchAddChip, addHits, boardTags, tagHits, tagRow, relatedRow, linkHits, UNTIL, blockedRow, blockHits, blocksRow, blocksHits });
+  Object.assign(globalThis.BoardUI, { chipHtml, ringOffset, linkRow, searchAddChip, addHits, boardTags, tagHits, tagRow, relatedRow, linkHits, UNTIL, blockedRow, blockHits, blocksRow, blocksHits });
 })();

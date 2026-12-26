@@ -276,6 +276,8 @@
     // A card with a failed send in the outbox carries notSent, red on its card (ui-cards.js timeLine).
     const failed = new Set();
     for (const m of outbox) {
+      // One the owner can still take back (app-outbox.js) leaves its card as the board has it.
+      if (m.heldUntil) continue;
       const key = m.key ?? m.fields?.key;
       if (m.failed && key) failed.add(key);
       if (m.kind === 'card-tag' && !m.failed) picks.set(key, [...(picks.get(key) || []), m.fields]);
@@ -313,7 +315,9 @@
       const card = byKey.get(dep);
       return card ? { key: dep, ref: card.ref, lane: card.lane } : { key: dep, ref: dep.slice(dep.indexOf('/') + 1) };
     };
-    const reblocked = ({ blockers, condition }, pick) => (pick.until !== undefined ? { blockers, condition: pick.on ? pick.until.trim() : null }
+    // A clear that names its condition leaves any other, as the board does (cards.mjs blockItem).
+    const cleared = (condition, until) => (until && until !== condition ? condition : null);
+    const reblocked = ({ blockers, condition }, pick) => (pick.until !== undefined ? { blockers, condition: pick.on ? pick.until.trim() : cleared(condition, pick.until) }
       : { blockers: [...blockers.filter((b) => b.key !== pick.dep), ...(pick.on ? [blockerOf(pick)] : [])], condition });
     return items.map((item) => {
       const it = failed.has(item.key) ? { ...item, notSent: true } : item;

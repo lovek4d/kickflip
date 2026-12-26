@@ -1,6 +1,6 @@
 // Work cards on the board view: a card in a lane, its expanded detail, its action row with each button's confirmation or
 // Block's sheet, and opening it. Needs
-// app-core.js and app-threads.js.
+// app-core.js, app-threads.js and app-chip-undo.js.
 BoardView.part((B) => {
   const { $, store, state, markSeen, seen, toast, links } = B;
   const { esc, ago, unreadCount, workLines, BUILD_PHASES, phaseStrip, phaseMotion, heldUntilWords, holdPicker, linkText, refWords, mergeButton, buildButton, outputLines, timedLines, prName, BUTTON, LINK_ARROW, takesReviewers, reviewerRow, reviewerHits, linkRow, blocksRow, blocksHits, SENDING, doneTone, untilUnblocks } = BoardUI;
@@ -245,7 +245,9 @@ BoardView.part((B) => {
   B.on(holdSheet, 'change', (ev) => { if (ev.target.matches?.('[data-hold-at]') && document.activeElement !== ev.target) holdCustom(ev.target); });
   B.on(holdSheet, 'focusout', (ev) => { if (ev.target.matches?.('[data-hold-at]')) holdCustom(ev.target); });
 
-  function detail(it) {
+  function detail(card) {
+    // held: the chips removed from its rows that a tap still brings back.
+    const it = { ...card, held: (row, value) => B.heldChip(row, card.key, value) };
     const pr = it.pr;
     const ctx = links(it.key);
     // docs/adr/2026-11-15-0840-the-open-card-rows-start-at-its-links-and-drop-status-review-and-ci.md: the face above carries the
@@ -465,6 +467,7 @@ BoardView.part((B) => {
       else B.loadThread(key);
     } else {
       state.openItems.delete(key);
+      B.sendChips(key);
       // Collapsing the card the URL selects drops its selectedCard, so a later load of the address doesn't reopen it.
       if (AppRouter.fragmentOf(location.hash).selectedCard === key) B.saveFragment({ selectedCard: null });
     }
@@ -528,14 +531,16 @@ BoardView.part((B) => {
   // docs/adr/2026-12-02-1240-tags-and-related-to-share-one-search-add-chip.md
   // An open card's + Add tag or + Add link turns into a search field in its row (ui-card-links.js searchAddChip), the hits under
   // it narrowed as the field changes; a hit's tap, or Enter for the first, picks it and closes the field, which Esc, its ×
-  // or a tap anywhere else closes too. A chip's × asks to confirm, then takes it off. ADD_ROWS is what each row's hits,
-  // picks and ×s are: a tag is a card-tag {key, tag, on}, a reviewer a card-reviewer {key, reviewer: id, name, on}, a link a card-relate {key, other, on}, a blocker or a
+  // or a tap anywhere else closes too. A chip's × turns it red, and it goes by itself unless a tap brings it back
+  // (app-chip-undo.js). ADD_ROWS is what each row's hits and picks are, whether a value is on a card (has), and what its
+  // removal sends, on card to: a tag is a card-tag {key, tag, on}, a reviewer a card-reviewer {key, reviewer: id, name, on}, a link a card-relate {key, other, on}, a blocker or a
   // condition a card-block {key, dep or until, on}, each through the card's outbox, drawn at once (ui-snapshot.js
   // tapped). An archived tag's hit opens its banner, where Restore is.
   const drawnItems = () => BoardUI.tapped(state.board.items, store.get('outbox', []));
   // What a card-block carries of an outside blocker for the page to draw while it sends: its name and link.
   const outsideName = (b) => (b?.url === undefined ? {} : { ref: b.ref, url: b.url });
-  const extraOn = (key, id) => menuCard(key).extraReviewers.find((r) => r.id === id);
+  const linkedTo = (list, key) => Boolean(list?.some((l) => l.key === key));
+  const untilOf = (value) => value.slice(BoardUI.UNTIL.length);
   const ADD_ROWS = {
     tags: {
       hits: (it, typed) => BoardUI.tagHits(it, BoardUI.boardTags(drawnItems(), state.board.archivedTags), typed),
@@ -543,38 +548,41 @@ BoardView.part((B) => {
         if (B.tagArchived(tag)) B.showTag(tag, key);
         else B.enqueue(key, { kind: 'card-tag', fields: { tag, on: true } });
       },
-      asks: (key, tag) => `Remove the tag ${tag} from ${menuCard(key).ref}?`,
-      remove: (key, tag) => B.enqueue(key, { kind: 'card-tag', fields: { tag, on: false } }),
+      has: (it, tag) => Boolean(it.tags?.includes(tag)),
+      removal: (key, tag) => ({ to: key, kind: 'card-tag', fields: { tag, on: false } }),
     },
     reviewers: {
       hits: (it, typed) => reviewerHits(it, state.board.reviewers, typed),
       pick: (key, id) => B.enqueue(key, { kind: 'card-reviewer', fields: { reviewer: id, name: state.board.reviewers.find((r) => r.id === id).name, on: true } }),
-      asks: (key, id) => `Remove the reviewer ${extraOn(key, id).name} from ${menuCard(key).ref}?`,
-      remove: (key, id) => B.enqueue(key, { kind: 'card-reviewer', fields: { reviewer: id, name: extraOn(key, id).name, on: false } }),
+      has: (it, id) => Boolean(it.extraReviewers?.some((r) => r.id === id)),
+      removal: (key, id) => ({ to: key, kind: 'card-reviewer', fields: { reviewer: id, name: menuCard(key).extraReviewers.find((r) => r.id === id).name, on: false } }),
     },
     related: {
       hits: (it, typed) => BoardUI.linkHits(it, drawnItems(), typed, links(it.key)),
       pick: (key, other) => B.enqueue(key, { kind: 'card-relate', fields: { other, on: true } }),
-      asks: (key, other) => `Unlink ${menuCard(key).ref} and ${menuCard(other).ref}? Both cards drop the link.`,
-      remove: (key, other) => B.enqueue(key, { kind: 'card-relate', fields: { other, on: false } }),
+      has: (it, other) => linkedTo(it.related, other),
+      removal: (key, other) => ({ to: key, kind: 'card-relate', fields: { other, on: false } }),
     },
     // docs/adr/2026-12-04-2330-the-owner-adds-and-removes-blockers-by-hand.md
     blocked: {
       hits: (it, typed) => BoardUI.blockHits(it, drawnItems(), typed, checkedBlocker, links(it.key)),
-      pick: (key, value, checked) => B.enqueue(key, { kind: 'card-block', fields: value.startsWith(BoardUI.UNTIL) ? { until: value.slice(BoardUI.UNTIL.length), on: true } : { dep: value, ...outsideName(checked), on: true } }),
-      asks: (key, value) => {
-        const it = menuCard(key);
-        return `${value === BoardUI.UNTIL ? `Clear “until ${refWords(it.condition, links(key))}” on ${it.ref}?` : `Remove ${it.blockers.find((b) => b.key === value).ref} from what blocks ${it.ref}?`} If nothing else blocks it, a paused build resumes when a slot is free.`;
-      },
-      remove: (key, value) => B.enqueue(key, { kind: 'card-block', fields: value === BoardUI.UNTIL ? { until: '', on: false } : { dep: value, ...outsideName(menuCard(key).blockers.find((b) => b.key === value)), on: false } }),
+      pick: (key, value, checked) => B.enqueue(key, { kind: 'card-block', fields: value.startsWith(BoardUI.UNTIL) ? { until: untilOf(value), on: true } : { dep: value, ...outsideName(checked), on: true } }),
+      has: (it, value) => (value.startsWith(BoardUI.UNTIL) ? it.condition === untilOf(value) : linkedTo(it.blockers, value)),
+      // A clear names its condition, so it leaves one another device set meanwhile.
+      removal: (key, value) => ({ to: key, kind: 'card-block', fields: value.startsWith(BoardUI.UNTIL) ? { until: untilOf(value), on: false } : { dep: value, ...outsideName(menuCard(key).blockers.find((b) => b.key === value)), on: false } }),
     },
     // "key blocks other" is other's blocker key, so a pick or × here is other's card-block.
     blocks: {
       hits: (it, typed) => blocksHits(it, drawnItems(), typed, links(it.key)),
       pick: (key, other) => B.enqueue(other, { kind: 'card-block', fields: { dep: key, on: true }, pin: key }),
-      asks: (key, other) => `Remove ${menuCard(key).ref} from what blocks ${menuCard(other).ref}? If nothing else blocks ${menuCard(other).ref}, a paused build of it resumes when a slot is free.`,
-      remove: (key, other) => B.enqueue(other, { kind: 'card-block', fields: { dep: key, on: false }, pin: key }),
+      has: (it, other) => linkedTo(it.blocks, other),
+      removal: (key, other) => ({ to: other, kind: 'card-block', fields: { dep: key, on: false } }),
     },
+  };
+  // A card this page doesn't hold is taken to have the chip still, and the board says otherwise.
+  B.chipOn = (row, key, value) => {
+    const it = menuCard(key);
+    return !it || ADD_ROWS[row].has(it, value);
   };
   // The board's answers to the PRs and other boards' tasks typed in the open Blocked by search (GET api/blocker, outside-deps.mjs
   // checkBlocker), by ref as typed: {name, ref, url, kind, route?, ended} or {error}, null while asked. A ref is asked once typing
@@ -603,7 +611,8 @@ BoardView.part((B) => {
   }
   // The one open search: {row, key, typed}, or null.
   let addSearch = null;
-  const searchOn = (row, it) => (addSearch?.row === row && addSearch.key === it.key ? { typed: addSearch.typed, hits: ADD_ROWS[row].hits(it, addSearch.typed) } : null);
+  const hitsOn = (it) => ADD_ROWS[addSearch.row].hits(B.withoutHeld(it), addSearch.typed);
+  const searchOn = (row, it) => (addSearch?.row === row && addSearch.key === it.key ? { typed: addSearch.typed, hits: hitsOn(it) } : null);
   function openSearch(row, key) {
     addSearch = { row, key, typed: '' };
     blockerChecks = new Map();
@@ -621,16 +630,17 @@ BoardView.part((B) => {
     // The board's answer for a picked outside blocker, which closing the search drops.
     const checked = [...blockerChecks.values()].find((a) => a?.name === value);
     closeSearch();
-    ADD_ROWS[row].pick(key, value, checked);
-  }
-  async function removeChip(row, key, value) {
-    if (!(await B.confirm(ADD_ROWS[row].asks(key, value))) || !B.alive()) return;
-    ADD_ROWS[row].remove(key, value);
+    if (!B.repicked(row, key, value)) ADD_ROWS[row].pick(key, value, checked);
   }
   B.on(B.root, 'click', (ev) => {
     const add = ev.target.closest('button[data-add-open]');
+    const red = ev.target.closest('.add-chip.leaving');
     const remove = ev.target.closest('button[data-chip-remove]');
-    if (remove) removeChip(remove.dataset.addRow, remove.dataset.key, remove.dataset.chipRemove);
+    if (red) B.undoChip(red);
+    else if (remove) {
+      const { addRow, key, chipRemove } = remove.dataset;
+      B.removeChip(addRow, key, chipRemove, ADD_ROWS[addRow].removal(key, chipRemove));
+    }
     if (add) { openSearch(add.dataset.addOpen, add.dataset.key); return; }
     // The "…" menu's Add reviewer opens the card on its Reviewers row's search.
     const reviewers = ev.target.closest('button[data-card-reviewers]')?.dataset.cardReviewers;
@@ -653,7 +663,7 @@ BoardView.part((B) => {
   // The open search's hits, drawn again for what is typed now; a card closed since has none to draw.
   function drawHits() {
     const field = $(`[data-add-field="${addSearch.row}"][data-key="${CSS.escape(addSearch.key)}"]`);
-    if (field) BoardUI.setHTML(field.closest('dd').querySelector('.add-hits'), BoardUI.addHits(ADD_ROWS[addSearch.row].hits(menuCard(addSearch.key), addSearch.typed)));
+    if (field) BoardUI.setHTML(field.closest('dd').querySelector('.add-hits'), BoardUI.addHits(hitsOn(menuCard(addSearch.key))));
   }
   B.on(B.root, 'keydown', (ev) => {
     if (!addSearch || !ev.target.matches('[data-add-field]')) return;

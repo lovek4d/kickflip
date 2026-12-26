@@ -196,7 +196,8 @@ window.BoardView = (function () {
       found: place?.found || { key: '', cards: [], left: 0, pending: false },
     };
     const signal = opts.signal ? (fn) => { if (B.alive()) B.own(opts.signal(fn)); } : null;
-    // B.keep(fn): a part adds fn() → {…} to what the board keeps as it unmounts, read before any part's unmount step.
+    // B.keep(fn): a part adds fn() → {…} to what the board keeps as it unmounts, read before any part's unmount step,
+    // and as the page hides or goes (keepForReload).
     const keepers = [];
     const keep = (fn) => { if (B.alive()) keepers.push(fn); };
     // returning: a reload, or Back or forward to a board this page kept, returns the owner to it, so its address opens
@@ -664,9 +665,11 @@ window.BoardView = (function () {
     // the version on screen, so the answer is a patch from it. Nothing draws
     // before that answer. answered() runs once it comes, before its board lands. A refusal throws, carrying the
     // server's reason for failed. signal aborts it (ui.js sendWithin), and
-    // is an outbox's, which sends one a restart turned away again itself; any other goes again here.
-    async function send(kind, data, answered = null, { signal } = {}) {
-      const post = () => B.site.send(kind, { ...data, ...(state.view === 'fresh' ? { since: state.board.version } : {}) }, { signal });
+    // is an outbox's, which sends one a restart turned away again itself; any other goes again here. keepalive lets it
+    // outlive the page.
+    /** @param {string} kind @param {any} data @param {(() => void) | null} [answered] @param {{signal?: AbortSignal, keepalive?: boolean}} [options] */
+    async function send(kind, data, answered = null, { signal, keepalive } = {}) {
+      const post = () => B.site.send(kind, { ...data, ...(state.view === 'fresh' ? { since: state.board.version } : {}) }, { signal, keepalive });
       const out = await (signal ? post() : globalThis.BoardUI.throughRestart(post));
       if (!B.alive()) return out;
       answered?.();
