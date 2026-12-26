@@ -18,17 +18,17 @@
    it or enters its note. */
 .view-questions .q.resolved { border-color: var(--color-success); box-shadow: inset 0 0 0 1px var(--color-success); }
 .view-questions .q.q-new { border-color: var(--color-info); }
-.view-questions .qs-new-chip { font-size: 11px; font-weight: 600; color: var(--color-info); border: 1px solid var(--color-info); border-radius: 999px; padding: 0 7px; margin-right: 6px; }
-.view-questions .q.resolved .sent-line { margin: 6px 0; font-size: 13px; color: var(--color-success); }
+.view-questions .qs-new-chip {font-weight: 600; color: var(--color-info); border: 1px solid var(--color-info); border-radius: 999px; padding: 0 7px; margin-right: 6px; }
+.view-questions .q.resolved .sent-line { margin: 6px 0; font-size: var(--size-control); color: var(--color-success); }
 /* An answer on its way: its sent line is a thread footer's grammar, the time · sending…, or a red not sent with Retry
    and X at the right (docs/adr/2026-11-16-0500-each-answered-question-shows-at-once-as-sending.md). */
 .view-questions .q.resolved .sent-line.sending { display: flex; flex-wrap: wrap; align-items: center; column-gap: 4px; color: var(--muted); }
 .view-questions .sent-line .not-sent { color: var(--color-danger); font-weight: 600; }
 .view-questions .sent-line .send-again { margin: -6px 0 -6px auto; display: inline-flex; gap: 2px; }
 .view-questions .sent-line .send-again .icon { width: 28px; height: 28px; padding: 0; display: inline-grid; place-items: center; color: var(--color-danger); }
-.view-questions .q h3 { font-size: 19px; line-height: 1.28; font-weight: 700; letter-spacing: -.01em; margin: 6px 0 8px; overflow-wrap: anywhere; }
-.view-questions .q-n { font-size: 13px; color: var(--text); }
-.view-questions .ctx { color: var(--muted); font-size: 13.5px; margin-bottom: 12px; }
+.view-questions .q h3 { font-size: var(--size-headline); line-height: 1.28; font-weight: 700; letter-spacing: -.01em; margin: 6px 0 8px; overflow-wrap: anywhere; }
+.view-questions .q-n { color: var(--text); }
+.view-questions .ctx { color: var(--muted); font-size: var(--size-control); margin-bottom: 12px; }
 /* docs/adr/2026-12-25-0335-the-questions-sheet-is-one-list-with-a-floating-send.md: the open list draws no box round a
    question. A wide gap, its "Question N" line and its heading start each one, and a bar at its left says what the box's
    border says elsewhere, the highest of red (not sent), orange (urgent), blue (new) and green (resolved). */
@@ -54,17 +54,17 @@
 .view-questions .opt input:checked { background: var(--accent); border-color: var(--accent); }
 .view-questions .opt input:checked::after { content: ''; width: 5px; height: 10px; border: solid var(--on-accent); border-width: 0 2px 2px 0; transform: translateY(-1px) rotate(45deg); }
 .view-questions .opt .lbl { font-weight: 600; }
-.view-questions .opt :is(.rec, .exist) { display: inline-block; margin-left: 6px; padding: 0 7px; border: 1px solid currentColor; border-radius: 999px; font-weight: 500; font-size: 11px; }
+.view-questions .opt :is(.rec, .exist) { display: inline-block; margin-left: 6px; padding: 0 7px; border: 1px solid currentColor; border-radius: 999px; font-weight: 500; font-size: var(--size-small); }
 .view-questions .opt .rec { color: var(--accent); }
 .view-questions .opt .exist { color: var(--muted); }
-.view-questions .opt .det { color: var(--muted); font-size: 13px; }
-.view-questions .opt .suggested-why { margin-top: 4px; color: var(--color-info); font-size: 13px; line-height: 1.35; overflow-wrap: anywhere; }
+.view-questions .opt .det { color: var(--muted); font-size: var(--size-control); }
+.view-questions .opt .suggested-why { margin-top: 4px; color: var(--color-info); font-size: var(--size-control); line-height: 1.35; overflow-wrap: anywhere; }
 /* A question's note box is always there: one line, two while it is typed in, and as tall as its words up to eight, then it
    scrolls. .pressed-from: a press is taking its focus (app-questions-sheet.js). Attach sits inside it at the right, and
    Paste and the key hints show only on the box typed in, so a list of empty boxes stays quiet. */
 .view-questions .composer { margin-top: 10px; }
 .view-questions .composer .dz { border-radius: 20px; }
-.view-questions .composer textarea { box-sizing: border-box; field-sizing: content; min-height: 44px; max-height: 198px; resize: none; border-color: var(--q-edge); border-radius: 20px; font-size: 16px; line-height: 22px; padding: 10px 52px 10px 14px; }
+.view-questions .composer textarea { box-sizing: border-box; field-sizing: content; min-height: 44px; max-height: 198px; resize: none; border-color: var(--q-edge); border-radius: 20px; font-size: var(--size-field); line-height: 22px; padding: 10px 52px 10px 14px; }
 .view-questions .composer textarea:is(:focus, .pressed-from) { min-height: 66px; }
 .view-questions .composer textarea:focus { border-color: var(--accent); }
 @supports not (field-sizing: content) {
@@ -78,17 +78,17 @@
 .view-questions .composer .request-row { gap: 8px; margin-bottom: 0; }
 .view-questions .composer .request-row .req { border-color: var(--q-edge); border-radius: 999px; }
 .view-questions .composer:not(:focus-within) .key-hint { visibility: hidden; }
-.view-questions .ans { background: var(--accent-soft); border-radius: 9px; padding: 7px 10px; margin-top: 8px; font-size: 13px; }
-.view-questions .rep { background: var(--claude); border-radius: 9px; padding: 7px 10px; margin-top: 6px; font-size: 13px; }
+.view-questions .ans { background: var(--accent-soft); border-radius: 9px; padding: 7px 10px; margin-top: 8px; font-size: var(--size-control); }
+.view-questions .rep { background: var(--claude); border-radius: 9px; padding: 7px 10px; margin-top: 6px; font-size: var(--size-control); }
 .view-questions .q details { margin-top: 8px; }
-.view-questions .q details > summary { cursor: pointer; color: var(--muted); font-size: 13px; }
-.view-questions .q.resolved button.chip { cursor: pointer; font: inherit; font-size: 12px; min-height: 28px; }
+.view-questions .q details > summary { cursor: pointer; color: var(--muted); font-size: var(--size-control); }
+.view-questions .q.resolved button.chip { cursor: pointer; font: inherit; font-size: var(--size-status); min-height: 28px; }
 .view-questions .q.resolved button.chip:disabled { cursor: default; }
 .view-questions .q.resolved .resolved-line { margin: 8px 0; }
 .view-questions .q.resolved :is(.opt, .drawn-option) { cursor: default; }
 .view-questions .q.resolved .reask-line { margin-top: 10px; }
 /* docs/adr/2026-11-02-1332-a-prototype-round-ends-with-a-one-take-confirm.md */
-.view-questions .pr-rule { display: flex; align-items: center; gap: 6px; margin: 0 0 6px; font-size: 12.5px; color: var(--muted); }
+.view-questions .pr-rule { display: flex; align-items: center; gap: 6px; margin: 0 0 6px; font-size: var(--size-status); color: var(--muted); }
 .view-questions .pr-rule svg { flex: none; }
 
 /* A question's drawn options sit in as many columns as keep each at least 380px wide, one on a phone; each its row above
@@ -100,8 +100,8 @@
 .view-questions .flow-row { display: grid; gap: 6px; }
 .view-questions .flow-row.dense { gap: 4px; }
 .view-questions .flow-box { position: relative; display: grid; place-items: center; border: 1.5px solid var(--line); border-radius: 12px;
-  background: var(--panel); padding: 6px 7px; font-size: 12px; line-height: 1.25; text-align: center; overflow-wrap: anywhere; hyphens: auto; }
-.view-questions .flow-row.dense .flow-box { font-size: 11px; padding: 5px 2px; }
+  background: var(--panel); padding: 6px 7px; font-size: var(--size-small); line-height: 1.25; text-align: center; overflow-wrap: anywhere; hyphens: auto; }
+.view-questions .flow-row.dense .flow-box { padding: 5px 2px; }
 .view-questions .flow-box.in::before { content: ''; position: absolute; top: -6px; left: 50%; transform: translateX(-50%);
   border: 5px solid transparent; border-top-color: var(--muted); border-bottom: 0; }
 .view-questions .flow-box.tone-info { border-color: var(--color-info); }
@@ -111,8 +111,8 @@
 .view-questions .flow-box.tone-quiet { border-style: dashed; color: var(--muted); }
 .view-questions .flow-conn { display: block; width: 100%; height: 18px; }
 .view-questions .flow-conn line { stroke: var(--muted); stroke-width: 1.3; vector-effect: non-scaling-stroke; }
-.view-questions .practice { font-size: 13px; margin-top: 8px; }
-.view-questions .practice b { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.view-questions .practice { font-size: var(--size-control); margin-top: 8px; }
+.view-questions .practice b { font-size: var(--size-status); text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
 .view-questions .practice ul { margin: 4px 0 0; padding-left: 18px; }
 .view-questions .practice li { margin: 3px 0; }
 /* The sheet draws its questions in the reader sheet's frame: they scroll in its body to the sheet's bottom edge, and the
@@ -138,27 +138,27 @@
    included, and covers one pixel under itself, so a body that reaches up past its own top edge, as a phone rounds a head
    ending between pixels, shows nothing. The cover is outside the body, which clips what is inside it. */
 .questions-sheet .reader-head { z-index: 4; border-bottom-color: var(--bg); box-shadow: 0 1px 0 var(--bg); }
-.qs-res-head, .qs-row { width: 100%; border: 0; border-radius: 0; background: transparent; color: var(--text); text-align: left; font-size: 13px; }
+.qs-res-head, .qs-row { width: 100%; border: 0; border-radius: 0; background: transparent; color: var(--text); text-align: left; font-size: var(--size-control); }
 .qs-res-head { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 2px; }
 .qs-res-head:disabled { cursor: default; color: var(--muted); }
 .qs-res-head .tri { color: var(--muted); width: 10px; flex: none; }
 .qs-res-head b { font-weight: 600; }
-.qs-res-head .when { margin-left: auto; color: var(--muted); font-size: 12px; white-space: nowrap; }
+.qs-res-head .when { margin-left: auto; color: var(--muted); font-size: var(--size-status); white-space: nowrap; }
 .qs-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; padding: 8px 2px; border-top: 1px solid var(--line); line-height: 1.35; cursor: pointer; }
 .qs-row .t { overflow-wrap: anywhere; }
-.qs-row .when { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.qs-row .when { color: var(--muted); font-size: var(--size-status); white-space: nowrap; }
 .qs-row .pick { grid-column: 1 / -1; color: var(--muted); overflow-wrap: anywhere; }
 .qs-full .q { margin-top: 4px; }
-.qs-round { margin: 34px 0 0; font-size: 12px; font-weight: 600; color: var(--muted); }
+.qs-round { margin: 34px 0 0; font-size: var(--size-status); font-weight: 600; color: var(--muted); }
 .view-questions.qs-body > .qs-round + .q { margin-top: 12px; padding-top: 0; }
 .qs-foot { position: absolute; z-index: 6; left: 10px; right: 10px; bottom: calc(var(--pill-gap) + var(--kb, 0px)); margin: 0 auto; width: fit-content; max-width: calc(100% - 20px); box-sizing: border-box;
-  display: flex; align-items: center; gap: 4px; padding: 5px; border-radius: 30px; border: 1px solid color-mix(in srgb, var(--text) 18%, transparent); background: color-mix(in srgb, var(--panel) 93%, transparent);
+  display: flex; align-items: center; gap: 4px; padding: 5px; font-size: var(--size-control); border-radius: 30px; border: 1px solid color-mix(in srgb, var(--text) 18%, transparent); background: color-mix(in srgb, var(--panel) 93%, transparent);
   -webkit-backdrop-filter: blur(22px) saturate(1.8); backdrop-filter: blur(22px) saturate(1.8); box-shadow: 0 12px 36px rgba(0,0,0,.34), inset 0 1px 0 rgba(255,255,255,.14); }
 @media (prefers-color-scheme: dark) { .qs-foot { background: color-mix(in srgb, color-mix(in srgb, var(--text) 8%, var(--panel)) 93%, transparent); } }
-.qs-foot #qstatus { min-width: 0; padding: 0 4px; font-size: 13px; font-weight: 600; }
+.qs-foot #qstatus { min-width: 0; padding: 0 4px; font-weight: 600; }
 .qs-foot #qstatus:empty { display: none; }
 .qs-foot button { min-height: 44px; border-radius: 999px; }
-.qs-foot :is(.qs-next, .qs-below) { min-width: 44px; padding: 0 8px; border: 0; background: transparent; color: var(--text); font-size: 13px; font-weight: 600; }
+.qs-foot :is(.qs-next, .qs-below) { min-width: 44px; padding: 0 8px; border: 0; background: transparent; color: var(--text); font-weight: 600; }
 .qs-foot .qs-next:disabled { opacity: 1; cursor: default; }
 .qs-foot .qs-below { color: var(--color-info); }
 .qs-foot #send { flex: none; min-width: 88px; padding: 0 18px; font-weight: 700; }

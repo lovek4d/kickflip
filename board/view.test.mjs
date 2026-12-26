@@ -10963,7 +10963,6 @@ test("the board menu's Waits row counts what waits on the orchestrator, its tap 
   openMenu();
   const sheet = b.root.querySelector('#waitsSheet');
   assert.equal(row().querySelector('.menu-count').textContent, '3');
-  assert.ok(row().querySelector('.menu-count.tone-red'), 'one wait is past the 30-minute push');
   b.page.fire(menu, 'click', { target: row() });
   assert.deepEqual([menu.hidden, sheet.open], [true, true]);
   assert.equal(b.root.querySelector('#waitsTitle').textContent, 'Waiting on the orchestrator · 3');

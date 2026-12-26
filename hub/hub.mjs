@@ -261,7 +261,7 @@ import { answerExit } from './exit-orchestrator.mjs';
 import { answerStops } from './exit-stops.mjs';
 import { crossSite, isJSON } from '../starter/cross-site.mjs';
 import { BOARD_PUBLIC, COLORS, appAnswer } from './bundle.mjs';
-import { colorsVersion, destOf, pageOf, shellHtml } from './shell.mjs';
+import { colorsVersion, destOf, downStyles, pageOf, shellHtml } from './shell.mjs';
 import { hubStream } from './stream.mjs';
 import { usageReader, saveRunUsage, contextReading } from './usage.mjs';
 import { gateChecks } from './gate-checks.mjs';
@@ -1159,7 +1159,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
   // The page the hub answers a site that is down or missing with, which a frame or curl gets too.
   const head = (title, extra = '') => `<!doctype html><html lang="en" class="hub-view"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>${esc(title)}</title><link rel="manifest" href="/manifest.webmanifest"><link rel="icon" type="image/png" href="/_hub/kickflip.png?v=e6a84039"><link rel="apple-touch-icon" href="${iconUrl(180)}">
-<meta name="apple-mobile-web-app-title" content="Claude">${extra}<link rel="stylesheet" href="/_hub/colors.css?v=${colorsVersion()}"><link rel="stylesheet" href="/_hub/hub.css"></head><body><main>`;
+<meta name="apple-mobile-web-app-title" content="Claude">${extra}${downStyles()}</head><body><main>`;
 
   // ---------- hub views ----------
   // The hub page and its settings modals live in the app shell (board/public/view-hub.js, view-hub-settings.js), which

@@ -110,10 +110,9 @@ BoardView.part((B) => {
   const session = () => (gone() ? null : state.board?.join ?? null);
   const joinNow = () => BoardUI.joinState({ orchestrator: gone() ? 'asleep' : state.board?.orchestrator, link: state.link });
   const menuOptions = () => {
-    const waits = BoardUI.waitsRows(state.board?.orchestratorWaits || []);
     return {
       wakingSince: state.board?.wakingSince,
-      waits: { count: waits.length, tone: BoardUI.waitsTone(waits) },
+      waits: { count: BoardUI.waitsRows(state.board?.orchestratorWaits || []).length },
       show: { words: BoardUI.filterWords(state.boardFilter), on: state.boardFilter.length > 0 },
       settings: headerControls(controls).settings,
     };

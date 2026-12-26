@@ -40,7 +40,7 @@
     #stage [data-stack] > * { width: auto !important; flex: 0 0 auto !important; grid-column: auto !important; float: none !important; }
   }
   /* iOS Safari zooms the page when it focuses a field under 16px. */
-  #stage :where(input, select, textarea) { font-size: 16px; }
+  #stage :where(input, select, textarea) { font-size: var(--size-field); }
   #stage .kit-sidebar.sidebar { position: relative; inset: auto; z-index: auto; transform: none; visibility: visible; transition: none;
     width: min(320px, 100%); height: 640px; margin: 0 auto; padding: 0 8px; border: 1px solid var(--line); border-radius: 14px; }
   #stage .kit-sidebar.sidebar:not(.kit-head) > header.top { display: none; }

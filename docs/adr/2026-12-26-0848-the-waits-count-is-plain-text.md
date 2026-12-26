@@ -1,0 +1,5 @@
+# The Waits count is plain text
+
+lovek4d/kickflip#2119. Amends [Active waits is the board menu's first row](2026-12-02-0616-active-waits-is-the-board-menus-first-row.md). The owner: "Also waits should lose the circle fill when there’s more than 0. Just plain text regardless of number".
+
+The count on the board menu's Waits row is muted plain text at any number, drawn as 0 always was. It has no fill and takes no tone from its waits, so a wait that is late no longer shows in the menu. Each wait in the list still takes its own tone. At 0 the row still takes no tap.

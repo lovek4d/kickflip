@@ -39,7 +39,8 @@ const openPR = { number: 7, url: 'https://github.com/o/repo/pull/7', state: 'OPE
 
 const colorsCss = fs.readFileSync(new URL('../shared/colors.css', import.meta.url), 'utf8');
 const definedIn = (src) => new Set([...src.matchAll(/(--[\w-]+)\s*:/g)].map((m) => m[1]));
-const usedIn = (src) => new Set([...src.matchAll(/var\((--[\w-]+)\)/g)].map((m) => m[1]));
+// Every variable but the text sizes, which base.css names and shared/text-sizes.test.mjs holds.
+const usedIn = (src) => new Set([...src.matchAll(/var\((--(?!size-)[\w-]+)\)/g)].map((m) => m[1]));
 
 test('the board and the hub take every colour from shared/colors.css and define none of their own', () => {
   const shared = definedIn(colorsCss);

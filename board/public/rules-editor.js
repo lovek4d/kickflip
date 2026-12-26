@@ -36,13 +36,13 @@
 .rules-editor .rule.editing { flex-direction:column; align-items:stretch; }
 .rules-editor .rule-body { flex:1; min-width:0; }
 .rules-editor .rule-text { overflow-wrap:anywhere; }
-.rules-editor .rule-meta { display:flex; flex-wrap:wrap; gap:6px; margin-top:4px; font-size:12px; color:var(--muted); }
+.rules-editor .rule-meta { display:flex; flex-wrap:wrap; gap:6px; margin-top:4px; font-size:var(--size-status); color:var(--muted); }
 .rules-editor .rule-by { padding:0 6px; border-radius:6px; background:var(--chip); color:var(--muted); }
 .rules-editor .rule-actions { flex:none; display:flex; gap:4px; }
-.rules-editor textarea { box-sizing:border-box; width:100%; min-width:0; resize:vertical; font:inherit; font-size:16px; color:var(--text); background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:6px 8px; }
+.rules-editor textarea { box-sizing:border-box; width:100%; min-width:0; resize:vertical; font:inherit; font-size:var(--size-field); color:var(--text); background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:6px 8px; }
 .rules-editor .rule-add { display:flex; align-items:flex-end; gap:6px; margin-top:8px; }
 .rules-editor .rule-add textarea { flex:1; }
-.rules-editor .rule-status { min-height:1em; margin-top:6px; font-size:12px; color:var(--muted); }`;
+.rules-editor .rule-status { min-height:1em; margin-top:6px; font-size:var(--size-status); color:var(--muted); }`;
 
   // opts: {rules, readOnly, buttons, empty, placeholder, save(payload) → Promise<{rules, message}>}. Sets data-dirty on
   // el while a box is open or holds text, so a page that reloads itself can wait.

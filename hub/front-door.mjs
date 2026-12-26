@@ -10,6 +10,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { adapter } from '../shared/tailnet.mjs';
+import { textSizes } from '../shared/text-sizes.mjs';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -35,13 +36,13 @@ const REFUSALS = {
 
 const STYLE = `html, body { margin: 0; height: 100%; }
 body { display: grid; place-content: center; justify-items: center; gap: 10px; padding: 32px 24px; box-sizing: border-box; background: var(--bg); color: var(--text); text-align: center;
-  font: 14px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif; }
+  font: var(--size-body)/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif; }
 .rf-mark { display: block; margin-bottom: 8px; width: 70px; height: 60px; object-fit: contain; }
-.rf-line { margin: 0; font-size: 20px; font-weight: 600; line-height: 1.3; text-wrap: balance; }
-.rf-sub { margin: 0; font-size: 14px; color: var(--muted); }
+.rf-line { margin: 0; font-size: var(--size-headline); font-weight: 600; line-height: 1.3; text-wrap: balance; }
+.rf-sub { margin: 0; font-size: var(--size-body); color: var(--muted); }
 .rf-form { width: min(420px, 100%); margin-top: 14px; }
 .rf-boxes { position: relative; display: flex; justify-content: center; gap: 6px; cursor: text; }
-.rf-box { flex: 1; max-width: 40px; height: 50px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.rf-box { flex: 1; max-width: 40px; height: 50px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); font-size: var(--size-headline); font-weight: 600; font-variant-numeric: tabular-nums; }
 .rf-box:nth-child(4) { margin-right: 10px; }
 .rf-boxes:focus-within .rf-box.cur { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .rf-boxes:focus-within .rf-box.cur::after { content: ""; width: 2px; height: 24px; background: var(--accent); animation: rf-caret 1s steps(2) infinite; }
@@ -49,12 +50,12 @@ body { display: grid; place-content: center; justify-items: center; gap: 10px; p
 .rf-boxes.lock .rf-box { border-color: var(--accent); animation: rf-pulse 1.1s ease-in-out infinite; }
 @keyframes rf-caret { 50% { opacity: 0; } }
 @keyframes rf-pulse { 50% { opacity: .35; } }
-.rf-boxes input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; opacity: 0; font-size: 16px; caret-color: transparent; }
+.rf-boxes input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; opacity: 0; font-size: var(--size-field); caret-color: transparent; }
 .rf-status { height: 24px; margin: 0; font-weight: 600; line-height: 24px; }
 .rf-status.bad { color: var(--bad); }
 .rf-status.info { color: var(--accent); }
 body a { color: var(--accent); }
-body code { background: var(--chip); padding: 2px 6px; border-radius: 6px; font: .92em ui-monospace, "SF Mono", Menlo, monospace; }`;
+body code { background: var(--chip); padding: 2px 6px; border-radius: 6px; font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: inherit; }`;
 
 const escAttr = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -95,7 +96,7 @@ export function refusalPage(verdict, { next = '/', left = 0, hub = '' } = {}) {
   const mark = fs.readFileSync(path.join(ROOT, 'board', 'public', 'kickflip.png')).toString('base64');
   const wrong = verdict === 'pin-wrong';
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>kickflip</title><style>${colors}\n${STYLE}</style></head><body>
+<title>kickflip</title><style>${colors}\n${textSizes()}\n${STYLE}</style></head><body>
 <img class="rf-mark" src="data:image/png;base64,${mark}" width="70" height="60" alt="">
 <p class="rf-line">${line}</p>
 ${hint ? `<p class="rf-sub">${hint}</p>` : ''}

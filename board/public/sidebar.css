@@ -5,7 +5,7 @@
   padding: 0 8px 0 max(8px, env(safe-area-inset-left));
   background: var(--panel); border-right: 1px solid var(--line); overflow: hidden; overscroll-behavior: contain; touch-action: pan-y;
   transform: translateX(-102%); visibility: hidden; transition: transform .24s cubic-bezier(.2,.8,.2,1), visibility 0s linear .24s;
-  font: 14px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif; color: var(--text); }
+  font: var(--size-body)/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif; color: var(--text); }
 .sidebar.open { transform: none; visibility: visible; transition: transform .24s cubic-bezier(.2,.8,.2,1); }
 /* Safari drops its blur under a phone's clock for a fixed box at the top edge, so the scrim covers the page as part of
    it, and the open drawer stands in the page where that is scrolled to (sidebar.js --page-y), its shadow the drawer's
@@ -28,7 +28,7 @@
 .sidebar .sb-close { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin: 0 -10px 0 0; padding: 0; border: 0; border-radius: 10px; background: none; color: var(--muted); cursor: pointer; }
 .sidebar .sb-close:active { background: var(--chip); }
 @media (hover: hover) { .sidebar .sb-close:hover { background: var(--chip); color: var(--text); } }
-.sidebar .sb-label { margin: 12px 8px 4px; font-size: 11.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.sidebar .sb-label { margin: 12px 8px 4px; font-size: var(--size-small); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
 .sidebar .sb-group { display: flex; flex-direction: column; gap: 2px; }
 .sidebar .sb-body { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
 .sidebar .sb-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; overflow-wrap: anywhere; overscroll-behavior: contain; padding-bottom: max(12px, env(safe-area-inset-bottom)); display: flex; flex-direction: column; }
@@ -55,8 +55,8 @@
 .sidebar .sb-update-row:disabled { opacity: 1; cursor: default; }
 .sidebar .sb-update .sb-update-row .icon { width: 18px; height: 18px; background: none; color: var(--accent); }
 .sidebar .sb-update-row .icon svg { width: 18px; height: 18px; }
-.sidebar .sb-update-row .sb-title { font-size: 12.5px; }
-.sidebar .sb-go { flex: none; padding: 4px 10px; border-radius: 15px; background: var(--accent); color: var(--on-accent); font-size: 12.5px; font-weight: 600; }
+.sidebar .sb-update-row .sb-title { font-size: var(--size-control); }
+.sidebar .sb-go { flex: none; padding: 4px 10px; border-radius: 15px; background: var(--accent); color: var(--on-accent); font-size: var(--size-control); font-weight: 600; }
 .sidebar .sb-update-row:disabled .sb-go { background: transparent; color: var(--muted); padding-right: 0; font-weight: 400; }
 /* While Reload or Upgrade runs, its pill keeps its blue with a spinner in place of its word (page.css, ui.js BUSY). */
 .sidebar .sb-update-row[aria-busy="true"] .sb-go { background: var(--accent); color: var(--on-accent); padding-right: 10px; font-weight: 600; }
@@ -69,7 +69,7 @@ html.sb-dot-busy body.has-sidebar > .top .hub::after, html.sb-dot-busy body.has-
 html.sb-dot-down body.has-sidebar > .top .hub::after, html.sb-dot-down body.has-sidebar > :not(.sidebar) > .top .hub::after { background: var(--color-danger); }
 .sidebar .sb-text { flex: 1; min-width: 0; }
 .sidebar .sb-title { display: block; font-weight: 600; overflow-wrap: anywhere; }
-.sidebar .sb-sub { display: block; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.sidebar .sb-sub { display: block; font-size: var(--size-status); color: var(--muted); overflow-wrap: anywhere; }
 .sidebar .sb-new { width: 100%; text-align: left; border: 0; background: transparent; font: inherit; }
 .sidebar .sb-starting { color: var(--muted); }
 .sidebar .sb-starting:hover, .sidebar .sb-starting:active { background: transparent; }
@@ -98,11 +98,11 @@ html.sb-dot-down body.has-sidebar > .top .hub::after, html.sb-dot-down body.has-
 
 #failedStartSheet .sheet-head h2 { overflow-wrap: anywhere; }
 #failedStartSheet .fs-error { margin: 4px 0 12px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--color-danger) 40%, var(--line)); border-radius: 10px;
-  color: var(--color-danger); font-size: 13px; overflow-wrap: anywhere; }
-#failedStartSheet .fs-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 0 0 14px; font-size: 13px; }
+  color: var(--color-danger); font-size: var(--size-control); overflow-wrap: anywhere; }
+#failedStartSheet .fs-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 0 0 14px; font-size: var(--size-control); }
 #failedStartSheet .fs-facts dt { color: var(--muted); }
 #failedStartSheet .fs-facts dd { margin: 0; overflow-wrap: anywhere; }
-#failedStartSheet .fs-refused { margin: 0 0 8px; color: var(--color-danger); font-size: 13px; }
+#failedStartSheet .fs-refused { margin: 0 0 8px; color: var(--color-danger); font-size: var(--size-control); }
 #failedStartSheet .fs-refused[hidden] { display: none; }
 #failedStartSheet .fs-actions { display: flex; gap: 8px; justify-content: flex-end; }
 #failedStartSheet .fs-actions button { min-height: 44px; padding: 6px 16px; }
@@ -113,31 +113,31 @@ html.sb-dot-down body.has-sidebar > .top .hub::after, html.sb-dot-down body.has-
 .sidebar .sb-load { margin: 0; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; border-radius: 6px; }
 @media (hover: hover) { .sidebar .sb-load:hover .it-w { text-decoration: underline; } }
 .sidebar .sb-load:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-#loadSheet .ls-note { margin: 4px 0 8px; color: var(--muted); font-size: 13.5px; }
+#loadSheet .ls-note { margin: 4px 0 8px; color: var(--muted); font-size: var(--size-body); }
 /* The CPU row and the memory row under it share one grid's columns, so their numbers and lines line up. */
 #loadSheet .ls-top { display: grid; grid-template-columns: auto auto minmax(90px, 1fr); column-gap: 18px; padding: 2px 0 10px; }
-#loadSheet .ls-load { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; row-gap: 4px; align-items: end; font-size: 12.5px; color: var(--muted); }
+#loadSheet .ls-load { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; row-gap: 4px; align-items: end; font-size: var(--size-status); color: var(--muted); }
 #loadSheet .ls-load.ls-mem { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
-#loadSheet .ls-why { grid-column: 1 / -1; margin: 0; font-size: 12px; overflow-wrap: anywhere; }
+#loadSheet .ls-why { grid-column: 1 / -1; margin: 0; font-size: var(--size-status); overflow-wrap: anywhere; }
 /* On a phone the words go under their numbers, so both rows fit beside their lines. */
 @media (max-width: 599px) { #loadSheet .ls-load > div:not(.ls-sparkbox) > span { display: block; white-space: nowrap; } }
 #loadSheet .ls-load { --ls-accent: var(--color-success); }
 #loadSheet .ls-load.ls-busy { --ls-accent: var(--color-notice); }
 /* The numbers keep one width as they change, on a re-read or a window tap, so the line beside them keeps its width. */
-#loadSheet .ls-load b { display: inline-block; min-width: 4ch; text-align: right; font-variant-numeric: tabular-nums; font-size: 24px; font-weight: 600; color: var(--ls-accent); }
+#loadSheet .ls-load b { display: inline-block; min-width: 4ch; text-align: right; font-variant-numeric: tabular-nums; font-size: var(--size-headline); font-weight: 600; color: var(--ls-accent); }
 #loadSheet .ls-spark polyline { stroke: var(--ls-accent); }
 #loadSheet .ls-load b.ls-avg { color: var(--text); }
 #loadSheet .ls-spark { display: block; width: 100%; height: 36px; }
-#loadSheet .ls-axis { display: flex; justify-content: space-between; font-size: 10.5px; }
+#loadSheet .ls-axis { display: flex; justify-content: space-between; font-size: var(--size-small); }
 #loadSheet .ls-axis i { font-style: normal; }
 /* The window: its words in the text's own colour with a dotted underline, no button look; a tap goes to the next. */
-#loadSheet .ls-window { all: unset; cursor: pointer; padding: 6px 0; color: inherit; font-size: 10.5px; text-decoration: underline dotted; text-underline-offset: 2px; }
+#loadSheet .ls-window { all: unset; cursor: pointer; padding: 6px 0; color: inherit; font-size: var(--size-small); text-decoration: underline dotted; text-underline-offset: 2px; }
 #loadSheet .ls-window:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 #loadSheet .ls-groups { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
 #loadSheet .ls-group + .ls-group { border-top: 1px solid var(--line); }
 #loadSheet .ls-fold { width: 100%; min-height: 44px; display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 0; border-radius: 0; background: none; text-align: left; }
 #loadSheet .ls-name { flex: 1; }
-#loadSheet .ls-sum { color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+#loadSheet .ls-sum { color: var(--muted); font-size: var(--size-status); font-variant-numeric: tabular-nums; }
 #loadSheet .ls-chev { color: var(--muted); transition: transform .15s; }
 #loadSheet .ls-fold[aria-expanded="true"] .ls-chev { transform: rotate(90deg); }
 #loadSheet .ls-inner { border-top: 1px solid var(--line); }
@@ -145,16 +145,16 @@ html.sb-dot-down body.has-sidebar > .top .hub::after, html.sb-dot-down body.has-
 #loadSheet .ls-item + .ls-item { border-top: 1px solid var(--line); }
 #loadSheet .ls-row { display: flex; align-items: center; gap: 10px; padding: 8px 12px; }
 #loadSheet .ls-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-#loadSheet .ls-cmd { font-family: ui-monospace, Menlo, monospace; font-size: 12.5px; overflow-wrap: anywhere; }
-#loadSheet .ls-facts { font-size: 12px; color: var(--muted); }
-#loadSheet .ls-cpu { min-width: 3.4em; text-align: right; font-size: 13px; font-variant-numeric: tabular-nums; }
+#loadSheet .ls-cmd { font-family: ui-monospace, Menlo, monospace; font-size: var(--size-status); overflow-wrap: anywhere; }
+#loadSheet .ls-facts { font-size: var(--size-status); color: var(--muted); }
+#loadSheet .ls-cpu { min-width: 3.4em; text-align: right; font-size: var(--size-control); font-variant-numeric: tabular-nums; }
 #loadSheet .ls-cpu.hot { color: var(--color-notice); font-weight: 600; }
 /* Stop is held (dialogs.js hold): a red fill grows across it. */
-#loadSheet .ls-stop { position: relative; overflow: hidden; min-height: 36px; min-width: 64px; touch-action: none; }
+#loadSheet .ls-stop { position: relative; overflow: hidden; font-size: var(--size-control);min-height: 36px; min-width: 64px; touch-action: none; }
 #loadSheet .ls-stop .hold-fill { background: color-mix(in srgb, var(--color-danger) 70%, transparent); }
 #loadSheet .ls-stop > span:last-child { position: relative; }
 #loadSheet .ls-stop.holding { border-color: var(--color-danger); }
-#loadSheet .ls-refused { margin: 0; padding: 0 12px 10px; font-size: 13px; color: var(--color-danger); }
+#loadSheet .ls-refused { margin: 0; padding: 0 12px 10px; font-size: var(--size-control); color: var(--color-danger); }
 @media (min-width: 900px) {
   #loadSheet { inset: 0; margin: auto; height: fit-content; max-height: calc(100dvh - 48px); }
 }
@@ -170,24 +170,24 @@ html.sb-dot-down body.has-sidebar > .top .hub::after, html.sb-dot-down body.has-
 /* The one source field (dialogs.js sourceField): its line under it, a dot in the colour of what it says, and its
    suggestions grouped by kind. */
 #newBoardSheet .nb-field.nb-source { padding-bottom: 8px; }
-#newBoardSheet .nb-optional { margin-left: 6px; font-weight: 400; font-size: 12px; color: var(--muted); }
-#newBoardSheet .nb-line { display: flex; gap: 8px; align-items: baseline; margin: 0 0 8px; font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; }
+#newBoardSheet .nb-optional { margin-left: 6px; font-weight: 400; color: var(--muted); }
+#newBoardSheet .nb-line { display: flex; gap: 8px; align-items: baseline; margin: 0 0 8px; font-size: var(--size-body); line-height: 1.4; overflow-wrap: anywhere; }
 #newBoardSheet .nb-line > span:last-child { min-width: 0; }
-#newBoardSheet .nb-line small { display: block; color: var(--muted); font-size: 13px; }
+#newBoardSheet .nb-line small { display: block; color: var(--muted); font-size: var(--size-control); }
 #newBoardSheet .nb-line-red { color: var(--color-danger); }
 #newBoardSheet .nb-line > .it:has(> .it-spinner) { align-self: baseline; margin-right: 0; }
 #newBoardSheet .nb-line .it-spinner { width: 16px; }
 #newBoardSheet .nb-line .it-spinner::before { width: 16px; height: 16px; border-width: 2px; }
 #newBoardSheet input.nb-bad { border-color: var(--color-danger); }
 #newBoardSheet .nb-group { margin: 12px 0 0; }
-#newBoardSheet .nb-group h4 { margin: 0 0 6px; font-size: 11.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+#newBoardSheet .nb-group h4 { margin: 0 0 6px; font-size: var(--size-small); font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
 #newBoardSheet .nb-group > .nb-help:first-of-type { margin: 0 0 6px; }
 /* Make it a git repo, under a folder's line. */
 #newBoardSheet .nb-init { justify-content: space-between; align-items: center; margin-bottom: 8px; cursor: pointer; }
 #newBoardSheet .nb-init input.toggle { flex: none; width: 1.4rem; height: 1.4rem; min-height: 0; padding: 0; margin: 0; accent-color: var(--accent); }
-#newBoardSheet .nb-field > span:first-child { display: block; margin-bottom: 6px; font-weight: 600; font-size: 13px; }
+#newBoardSheet .nb-field > span:first-child { display: block; margin-bottom: 6px; font-weight: 600; font-size: var(--size-control); }
 #newBoardSheet :is(input, select, textarea) { display: block; width: 100%; min-width: 0; min-height: 44px; padding: 8px 10px;
-  color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; font: inherit; font-size: 16px; text-align: left; box-sizing: border-box; }
+  color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; font: inherit; font-size: var(--size-field); text-align: left; box-sizing: border-box; }
 #newBoardSheet select { text-overflow: ellipsis; }
 #newBoardSheet textarea { min-height: 72px; line-height: 1.4; }
 #newBoardSheet :is(input, select, textarea):focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
@@ -195,24 +195,24 @@ html.sb-dot-down body.has-sidebar > .top .hub::after, html.sb-dot-down body.has-
 #newBoardSheet .nb-repo { display: block; width: 100%; text-align: left; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--text); }
 #newBoardSheet .nb-repo:hover, #newBoardSheet .nb-repo:focus-visible { border-color: var(--accent); }
 #newBoardSheet .nb-repo strong { overflow-wrap: anywhere; }
-#newBoardSheet .nb-repo-tag { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 6px; background: var(--chip); color: var(--muted); font-size: 11px; font-weight: 600; vertical-align: 1px; white-space: nowrap; }
+#newBoardSheet .nb-repo-tag { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 6px; background: var(--chip); color: var(--muted); font-size: var(--size-small); font-weight: 600; vertical-align: 1px; white-space: nowrap; }
 #newBoardSheet .nb-box { display: flex; gap: 10px; align-items: flex-start; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
 #newBoardSheet .nb-box > span { min-width: 0; }
 #newBoardSheet .nb-box strong { display: block; overflow-wrap: anywhere; }
-#newBoardSheet .nb-local { display: block; margin-top: 8px; font-size: 12px; color: var(--muted); }
+#newBoardSheet .nb-local { display: block; margin-top: 8px; font-size: var(--size-status); color: var(--muted); }
 #newBoardSheet .nb-selected { padding: 12px; border: 1px solid var(--line); border-radius: 10px; }
-#newBoardSheet .nb-clone { display: block; margin-top: 6px; overflow-wrap: anywhere; font-size: 12px; }
+#newBoardSheet .nb-clone { display: block; margin-top: 6px; overflow-wrap: anywhere; font-size: var(--size-status); }
 #newBoardSheet [hidden] { display: none; }
-#newBoardSheet .nb-help { display: block; margin-top: 5px; color: var(--muted); font-size: 12px; font-weight: 400; }
+#newBoardSheet .nb-help { display: block; margin-top: 5px; color: var(--muted); font-size: var(--size-status); font-weight: 400; }
 /* The pinned footer: why a disabled Next or Start is off, above the buttons. */
 #newBoardSheet .nb-foot { margin-top: 8px; border-top: 1px solid var(--line); padding-top: 10px; }
-#newBoardSheet .nb-reason { margin: 0 0 8px; color: var(--muted); font-size: 13px; text-align: right; }
+#newBoardSheet .nb-reason { margin: 0 0 8px; color: var(--muted); font-size: var(--size-control); text-align: right; }
 #newBoardSheet .nb-actions { display: flex; gap: 8px; justify-content: flex-end; align-items: center; padding-bottom: 2px; }
 #newBoardSheet .nb-actions button { min-height: 44px; }
 #newBoardSheet .nb-actions .primary { min-width: 120px; }
-#newBoardSheet .nb-next { font-size: 12px; color: var(--muted); margin: 0 0 10px; }
-#newBoardSheet .nb-step { font-size: 11.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
-#newBoardSheet .nb-back { padding: 0; margin: 0 0 10px; min-height: 32px; border: 0; background: none; color: var(--accent); font: inherit; font-size: 14px; cursor: pointer; }
+#newBoardSheet .nb-next { font-size: var(--size-status); color: var(--muted); margin: 0 0 10px; }
+#newBoardSheet .nb-step { font-size: var(--size-small); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+#newBoardSheet .nb-back { padding: 0; margin: 0 0 10px; min-height: 32px; border: 0; background: none; color: var(--accent); font: inherit; font-size: var(--size-body); cursor: pointer; }
 /* A phone's New sheet is full height (sheets.css), its body taking the room, so the footer sits at the bottom; Start is
    full width with Cancel under it. */
 @media (max-width: 699px) {
@@ -221,14 +221,14 @@ html.sb-dot-down body.has-sidebar > .top .hub::after, html.sb-dot-down body.has-
   #newBoardSheet .nb-actions { flex-direction: column-reverse; align-items: stretch; }
   #newBoardSheet .nb-actions button { min-height: 48px; }
 }
-#newBoardSheet .nb-error { color: var(--color-danger); font-size: 13px; }
+#newBoardSheet .nb-error { color: var(--color-danger); font-size: var(--size-control); }
 @media (min-width: 900px) {
   #newBoardSheet { inset: 0; margin: auto; height: fit-content; max-height: calc(100dvh - 48px); }
 }
 
 /* The site tiles hub/icons.mjs siteIcon draws, and the hub rows' solid tiles. */
 .sidebar .icon { flex: none; width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; color: var(--c);
-  background: color-mix(in srgb, var(--c) 18%, transparent); font-weight: 700; font-size: 15px; line-height: 1; }
+  background: color-mix(in srgb, var(--c) 18%, transparent); font-weight: 700; font-size: var(--size-icon); line-height: 1; }
 .sidebar .icon.sm { width: 32px; height: 32px; border-radius: 8px; }
 .sidebar .icon.solid { color: #fff; background: var(--c); }
 @media (prefers-color-scheme: dark) { .sidebar .icon:not(.solid) { color: color-mix(in srgb, var(--c) 70%, #fff); } }
@@ -241,7 +241,7 @@ html.sb-dot-down body.has-sidebar > .top .hub::after, html.sb-dot-down body.has-
 .sidebar .ks-key { display: none; }
 .sidebar.ks-on .icon:has(.ks-key) { font-size: 0; }
 .sidebar.ks-on .icon:has(.ks-key) > svg { display: none; }
-.sidebar.ks-on .ks-key { display: block; font: 700 15px/1 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; }
+.sidebar.ks-on .ks-key { display: block; font: 700 var(--size-icon)/1 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; }
 .sidebar .ks-label { position: relative; display: flex; align-items: baseline; gap: .45em; white-space: nowrap; }
 .sidebar .ks-label-hint { font-weight: 400; letter-spacing: 0; text-transform: none;
   opacity: 0; visibility: hidden; transition: opacity 200ms linear, visibility 0s linear 200ms; }
@@ -267,12 +267,12 @@ html.sb-dot-down body.has-sidebar > .top .hub::after, html.sb-dot-down body.has-
 .sidebar .sb-status { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; }
 .sidebar .sb-head { display: flex; align-items: baseline; gap: 8px; }
 .sidebar .sb-head .sb-title { flex: 1; min-width: 0; }
-.sidebar .sb-ctx { flex: none; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sidebar .sb-ctx { flex: none; font-size: var(--size-small); color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .sidebar .sb-ctx.notice { color: var(--color-notice); font-weight: 600; }
 .sidebar .sb-ctx.danger { color: var(--color-danger); font-weight: 600; }
 .sidebar .sb-ctx.stale { opacity: .6; }
 .sidebar .lcs { order: -1; flex: 1 1 100%; min-width: 0; display: flex; flex-wrap: wrap; gap: 4px; }
-.sidebar .lc { flex: none; font-size: 11px; font-weight: 600; border-radius: 6px; padding: 0 6px; line-height: 18px; color: var(--tone); background: color-mix(in srgb, var(--tone) 14%, transparent); }
+.sidebar .lc { flex: none; font-size: var(--size-small); font-weight: 600; border-radius: 6px; padding: 0 6px; line-height: 18px; color: var(--tone); background: color-mix(in srgb, var(--tone) 14%, transparent); }
 .sidebar .lc-action { --tone: var(--color-danger); } .sidebar .lc-review { --tone: var(--accent); } .sidebar .lc-progress { --tone: var(--color-notice); } .sidebar .lc-todo { --tone: var(--muted); }
 /* The one icon and word (ui-icon-text.js iconText): the shape fixes the icon, its size and the gap, on the helper's own
    inline-flex box, so no parent has to be flex; the colour colours the icon and the word alike. */
@@ -353,7 +353,7 @@ html.sb-dot-down body.has-sidebar > .top .hub::after, html.sb-dot-down body.has-
 .sidebar .sb-row.sb-hub-usage { align-items: flex-start; padding-top: 8px; padding-bottom: 10px; }
 .sidebar .sb-hub-usage > .icon { margin-top: 2px; }
 .sidebar .sb-hub-usage:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.sidebar .sb-usage { display: flex; flex-direction: column; gap: 7px; margin-top: 8px; color: var(--muted); font-size: 12px; line-height: 1.3; }
+.sidebar .sb-usage { display: flex; flex-direction: column; gap: 7px; margin-top: 8px; color: var(--muted); font-size: var(--size-status); line-height: 1.3; }
 .sidebar .sb-usage .u-one { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .sidebar .sb-usage .u-line { display: block; overflow-wrap: anywhere; }
 .sidebar .sb-usage .u-name { color: var(--text); font-weight: 600; }
@@ -363,15 +363,15 @@ html.sb-dot-down body.has-sidebar > .top .hub::after, html.sb-dot-down body.has-
   box-shadow: 0 10px 30px rgba(0,0,0,.18); }
 .shortcuts-sheet .sheet-body { padding: 14px 18px; }
 .shortcuts-sheet .sc-group { margin-top: 12px; }
-.shortcuts-sheet .sc-group h3 { margin: 0 0 4px; font-size: 11.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.shortcuts-sheet .sc-group h3 { margin: 0 0 4px; font-size: var(--size-small); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
 .shortcuts-sheet .sc-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 34px; padding: 3px 0; }
 .shortcuts-sheet .sc-what { min-width: 0; }
-.shortcuts-sheet .sc-sub { display: block; font-size: 12px; color: var(--muted); }
+.shortcuts-sheet .sc-sub { display: block; font-size: var(--size-status); color: var(--muted); }
 .shortcuts-sheet .sc-keys { flex: none; display: inline-flex; align-items: center; gap: 4px; }
 .shortcuts-sheet .sc-key { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; height: 24px; padding: 0 6px; box-sizing: border-box;
   border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 6px; background: var(--chip); color: var(--text);
-  font: 600 12.5px/1 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; }
-.shortcuts-sheet .sc-foot { margin: 14px 0 0; padding-top: 10px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--muted); }
+  font: 600 var(--size-status)/1 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; }
+.shortcuts-sheet .sc-foot { margin: 14px 0 0; padding-top: 10px; border-top: 1px solid var(--line); font-size: var(--size-status); color: var(--muted); }
 @media (prefers-reduced-motion: reduce) { .sheet.shortcuts-sheet[open] { animation: none; } }
 /* A stale row (hub/home.mjs holdNeeds): its last good line, flat grey (ui-sidebar.js draws its icon and word grey), in the
    one .sb-status line with the chips first, as on a fresh row. */

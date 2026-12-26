@@ -114,7 +114,7 @@
   const SLIDERS = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h10"/><path d="M18 6h2"/><circle cx="16" cy="6" r="2"/><path d="M4 12h2"/><path d="M10 12h10"/><circle cx="8" cy="12" r="2"/><path d="M4 18h12"/><circle cx="18" cy="18" r="2"/></svg>';
   // The board menu's rows, in order: Filters, with show {words, on}: what the board filter shows (ui-cards.js filterWords)
   // on its right, orange while on, opening the second level (boardShowMenu; docs/adr/2026-12-04-1107-the-board-filter-is-the-board-menus-show-row.md);
-  // Waits, its count on its right in the strongest tone (ui-waits.js waitsTone), at 0 a plain 0 that opens nothing;
+  // Waits, its count on its right, plain at any number (docs/adr/2026-12-26-0848-the-waits-count-is-plain-text.md), opening nothing at 0;
   // Orchestrator, its state (joinState, with its wakingSince) on its right, opening its panel (joinSheet); and Settings,
   // the link the shell opens as Board Settings (aria-disabled until `settings`, the header's controls, is on).
   const boardMenu = (state, { wakingSince = null, waits = { count: 0 }, show = { words: 'All', on: false }, settings = true } = {}) => {
@@ -122,7 +122,7 @@
     const s = JOIN_STATES[state];
     const row = (attrs, icon, name, right, tag = 'button') => `<${tag} role="menuitem" class="board-menu-item" ${attrs}>${icon}<span>${name}</span>${right}</${tag}>`;
     return row('type="button" data-show-open aria-haspopup="menu"', SLIDERS, 'Filters', `<span class="show-val${show.on ? ' on' : ''}"><span>${esc(show.words)}</span><span class="show-chev" aria-hidden="true">›</span></span>`)
-      + row(`type="button" data-waits aria-haspopup="dialog"${waits.count ? '' : ' aria-disabled="true" disabled'}`, HOURGLASS, 'Waits', `<span class="menu-count${waits.count ? ` tone-${waits.tone}` : ''}">${waits.count}</span>`)
+      + row(`type="button" data-waits aria-haspopup="dialog"${waits.count ? '' : ' aria-disabled="true" disabled'}`, HOURGLASS, 'Waits', `<span class="menu-count">${waits.count}</span>`)
       + row('type="button" data-join-open aria-haspopup="dialog"', TERMINAL, 'Orchestrator', stateMark(state, s.row || s.word, wakingSince))
       + row(`href="settings.html" id="settingsLink" aria-haspopup="dialog"${settings ? '' : ' aria-disabled="true" tabindex="-1"'}`, GEAR, 'Settings', '', 'a');
   };

@@ -1,6 +1,6 @@
 # Active waits is the board menu's first row
 
-Superseded in part by [one Orchestrator row holds its state, joining it and Restart](2026-12-24-1303-one-orchestrator-row-holds-its-state-joining-it-and-restart.md): the row reads Waits and sits second, under Filters.
+Superseded in part by [one Orchestrator row holds its state, joining it and Restart](2026-12-24-1303-one-orchestrator-row-holds-its-state-joining-it-and-restart.md): the row reads Waits and sits second, under Filters. [The Waits count is plain text](2026-12-26-0848-the-waits-count-is-plain-text.md) takes the count's tones away.
 
 The header's hourglass chip is gone; with the pane toggle hidden below 900px, a phone's header holds three icons: refresh, search and the filter (#1327).
 

@@ -14,14 +14,13 @@ test('at phone width every box in the stage is capped to the stage, so a fixed-w
   assert.match(read('prototype-stage.html'), /@media \(max-width: 599px\) \{\s*#stage :where\([^)]*div[^)]*\)[^{]*\{[^}]*max-width: 100%[^}]*min-width: 0/);
 });
 
-test('the viewer note field is at least 16px, so iOS Safari does not zoom on focus', () => {
-  const rule = read('prototype-switcher.js').match(/\.ps-note \.ps-text \{[^}]*\}/)?.[0] ?? '';
-  const px = Number(rule.match(/font:\s*\d+\s+(\d+)px/)?.[1]);
-  assert.ok(px >= 16, `font is ${px}px`);
+// --size-field is 16px (shared/text-sizes.test.mjs), so iOS Safari does not zoom on focus.
+test('the viewer note field takes the field size', () => {
+  assert.match(read('prototype-switcher.js'), /\.ps-note \.ps-text \{[^}]*font:400 var\(--size-field\)/);
 });
 
-test('every input, select and textarea in the stage is 16px', () => {
-  assert.match(read('prototype-stage.html'), /#stage :where\(input, select, textarea\) \{[^}]*font-size: 16px/);
+test('every input, select and textarea in the stage takes the field size', () => {
+  assert.match(read('prototype-stage.html'), /#stage :where\(input, select, textarea\) \{[^}]*font-size: var\(--size-field\)/);
 });
 
 // Loads the real prototype viewer or stage at 390px in headless Chrome (an iframe, since a headless window is never narrower than 500px)

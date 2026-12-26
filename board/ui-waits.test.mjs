@@ -10,7 +10,7 @@ import { WAIT_KINDS } from './wait-kinds.mjs';
 const NOW = new Date(2026, 10, 15, 12).getTime();
 const context = vm.createContext({ Date: fixedDate(() => NOW), location: { hostname: 'mac.ts.net', host: 'mac.ts.net:443' }, navigator: { onLine: true }, setTimeout, clearTimeout });
 for (const file of ['ui-icon-text.js', 'ui.js', 'ui-links.js', 'ui-progress-bar.js', 'ui-waits.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), context);
-const { waitsRows, waitsTone, waitsList, waitsTitle } = context.BoardUI;
+const { waitsRows, waitsList, waitsTitle } = context.BoardUI;
 
 const ENTITIES = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'" };
 const text = (html) => html.replace(/<[^>]+>/g, ' ').replace(/&(amp|lt|gt|quot|#39);/g, (e) => ENTITIES[e]).replace(/\s+/g, ' ').trim();
@@ -47,13 +47,6 @@ test('a freshly triaged card reads one row, and a card with two waits reads one'
   const two = waitsRows([wait('T-458', 'investigate', 1), wait('T-458', 'answer', 0)]);
   assert.equal(text(waitsList(two, [{ key: 'b/T-458' }])), "T-458 Task T-458 act on the owner's answer");
   assert.equal(text(waitsList(waitsRows([wait('T-1', 'answer', 9), wait('T-1', 'reply', 3)]), [{ key: 'b/T-1' }])), "T-1 Task T-1 act on the owner's answer (9m) act on the owner's reply (3m)");
-});
-
-test("the count takes the strongest tone the server sent, red over orange over grey, whatever the wait's age", () => {
-  assert.equal(waitsTone([{ ...wait('T-1', 'calls', 100), tone: 'grey' }]), 'grey', 'the sent tone wins over the age');
-  assert.equal(waitsTone([wait('T-1', 'intake', 2), wait('T-2', 'calls', 14)]), 'grey');
-  assert.equal(waitsTone([wait('T-1', 'intake', 2), wait('T-2', 'calls', 15)]), 'orange');
-  assert.equal(waitsTone([wait('T-1', 'intake', 29), wait('T-2', 'calls', 30)]), 'red');
 });
 
 test("the sheet's title counts its rows", () => {

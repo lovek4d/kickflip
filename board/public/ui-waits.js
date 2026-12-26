@@ -1,8 +1,8 @@
 // What waits on the orchestrator, as the board menu's Waits row counts it and its sheet lists it
 // (docs/adr/2026-11-15-0930-the-board-header-counts-what-waits-on-the-orchestrator.md): the sheet's rows from
-// /api/board's orchestratorWaits (waitsRows), the tone their count takes in the row (ui-header.js boardMenu; docs/adr/2026-12-02-0616-active-waits-is-the-board-menus-first-row.md), and the sheet's list of them. The count
-// and each row take their colour from the tone the server sends on each wait (domain.mjs waitTone; AGENTS.md's colour
-// priority). Needs ui.js, ui-progress-bar.js and ui-icon-text.js.
+// /api/board's orchestratorWaits (waitsRows), which the row counts (ui-header.js boardMenu), and the sheet's list of them.
+// Each row in the sheet takes its colour from the tone the server sends on its wait (domain.mjs waitTone; AGENTS.md's
+// colour priority). Needs ui.js, ui-progress-bar.js and ui-icon-text.js.
 (function () {
   // docs/adr/2026-11-16-0856-the-waits-sheet-lists-one-row-per-card-for-what-the-orchestrator-owes-now.md
   // The sheet's rows from orchestratorWaits, in its order: one per card, for the card's oldest wait the orchestrator owes
@@ -21,8 +21,6 @@
       return { ...oldest, others: owed.filter((w) => w !== oldest) };
     });
   }
-  const TONES = ['red', 'orange', 'grey'];
-  const waitsTone = (rows) => TONES.find((t) => rows.some((w) => w.tone === t)) || 'grey';
   const waitsTitle = (count) => `Waiting on the orchestrator · ${count}`;
   // rows from waitsRows; items is the board's cards: a row on one of them opens it; a row with no card (an overnight
   // triage, another board's question) names its event and opens nothing. Each step the row owes, the oldest first, reads
@@ -46,5 +44,5 @@
       return `<li class="waits-row">${cards.has(w.key) && !comment ? `<button type="button" class="waits-open" data-wait-open="${esc(w.key)}">${inner}</button>` : `<div class="waits-open">${inner}</div>`}</li>`;
     }).join('')}</ul>`;
   }
-  Object.assign(globalThis.BoardUI ||= {}, { waitsRows, waitsTone, waitsList, waitsTitle });
+  Object.assign(globalThis.BoardUI ||= {}, { waitsRows, waitsList, waitsTitle });
 })();

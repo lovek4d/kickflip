@@ -225,14 +225,14 @@ body > header.top { display:none; }
 :root { --app-bottom:0px !important; }
 main.proto-main { padding-top:calc(60px + env(safe-area-inset-top)); }
 .ps-top { position:fixed; left:10px; right:10px; top:calc(10px + env(safe-area-inset-top)); z-index:31; display:flex; justify-content:space-between;
-  align-items:flex-start; pointer-events:none; font:600 13px -apple-system, system-ui, sans-serif; }
+  align-items:flex-start; pointer-events:none; font:600 var(--size-control) -apple-system, system-ui, sans-serif; }
 .ps-top > * { pointer-events:auto; }
 .ps-chip, .ps-close { color:#fff; background:#000a; border:1px solid #fff4; -webkit-backdrop-filter:blur(12px); backdrop-filter:blur(12px); font:inherit; cursor:pointer; }
 .ps-chip { border-radius:999px; padding:0 14px; min-height:40px; }
-.ps-close { margin-left:auto; width:40px; height:40px; border-radius:50%; font-size:17px; line-height:1; }
+.ps-close { margin-left:auto; width:40px; height:40px; border-radius:50%; font-size:var(--size-icon); line-height:1; }
 .ps-sheet { position:fixed; left:0; right:0; bottom:0; z-index:32; padding:14px 16px calc(22px + env(safe-area-inset-bottom)); border-radius:18px 18px 0 0;
   background:#26262c; color:#fff; box-shadow:0 -8px 30px #0009; }
-.ps-sheet h3 { margin:0 0 8px; font-size:14px; }
+.ps-sheet h3 { margin:0 0 8px; font-size:var(--size-body); }
 .ps-sheet button { display:flex; justify-content:space-between; gap:12px; width:100%; border:0; border-top:1px solid #fff2; background:transparent; color:#fff;
   padding:12px 2px; font:inherit; font-weight:500; text-align:left; cursor:pointer; }
 .ps-sheet button span + span { opacity:.7; }
@@ -240,7 +240,7 @@ main.proto-main { padding-top:calc(60px + env(safe-area-inset-top)); }
 .ps-switch { position:fixed; inset:0; z-index:30; pointer-events:none; box-sizing:border-box; padding:calc(8px + env(safe-area-inset-top)) calc(8px + env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) calc(8px + env(safe-area-inset-left)); }
 .ps-pill { position:absolute; left:0; top:0; width:max-content; max-width:calc(100% - 16px - env(safe-area-inset-left) - env(safe-area-inset-right)); box-sizing:border-box; display:flex; flex-direction:column; gap:3px;
   pointer-events:auto; touch-action:none; cursor:grab; -webkit-user-select:none; user-select:none; -webkit-touch-callout:none;
-  padding:5px; border-radius:30px; color:var(--text); font:600 15px/1.2 -apple-system, system-ui, sans-serif;
+  padding:5px; border-radius:30px; color:var(--text); font:600 var(--size-body)/1.2 -apple-system, system-ui, sans-serif;
   /* Nearly opaque, so the pill keeps its own theme over any design. */
   background:color-mix(in srgb, var(--panel) 93%, transparent); -webkit-backdrop-filter:blur(22px) saturate(1.8); backdrop-filter:blur(22px) saturate(1.8);
   border:1px solid color-mix(in srgb, var(--text) 18%, transparent); box-shadow:0 12px 36px rgba(0,0,0,.34), 0 0 0 1px rgba(0,0,0,.16), inset 0 1px 0 rgba(255,255,255,.14); }
@@ -250,7 +250,7 @@ main.proto-main { padding-top:calc(60px + env(safe-area-inset-top)); }
 @media (hover: hover) and (pointer: fine) { .ps-switch:has(.ps-pill:hover, .ps-pill:active) { pointer-events:auto; } }
 .ps-pill:empty { display:none; }
 .ps-pill.ps-moving, .ps-pill.ps-moving button { cursor:grabbing; }
-.ps-name { contain:inline-size; min-width:200px; box-sizing:border-box; padding:4px 14px 2px; text-align:center; font-size:13px; font-weight:650; line-height:1.3; overflow-wrap:anywhere; }
+.ps-name { contain:inline-size; min-width:200px; box-sizing:border-box; padding:4px 14px 2px; text-align:center; font-size:var(--size-control); font-weight:650; line-height:1.3; overflow-wrap:anywhere; }
 .ps-row { display:flex; align-items:center; gap:2px; min-width:0; }
 .ps-pill button { flex:none; box-sizing:border-box; min-width:44px; min-height:44px; margin:0; padding:0 6px; display:flex; align-items:center; justify-content:center; border:0; border-radius:999px;
   background:transparent; color:inherit; box-shadow:none; font:inherit; cursor:pointer; -webkit-tap-highlight-color:transparent; }
@@ -276,7 +276,7 @@ main.proto-main { padding-top:calc(60px + env(safe-area-inset-top)); }
   background:var(--panel); border:1px solid color-mix(in srgb, var(--text) 16%, transparent); box-shadow:0 10px 34px rgba(0,0,0,.3); }
 .ps-note[hidden] { display:none; }
 .ps-note .ps-text { display:block; box-sizing:border-box; width:100%; height:76px; margin:0; padding:8px 10px; resize:none; border:0; outline:0; border-radius:12px; background:transparent; color:var(--text);
-  font:400 16px/1.4 -apple-system, system-ui, sans-serif; }
+  font:400 var(--size-field)/1.4 -apple-system, system-ui, sans-serif; }
 .ps-say { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
 @media (min-width: 900px) { .ps-pill .ps-seg { min-width:56px; } }
 @media (prefers-color-scheme: dark) {

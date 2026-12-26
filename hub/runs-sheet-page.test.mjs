@@ -88,7 +88,8 @@ async function hubPage(t, { settings = {}, width = 390, height = 844, scheme = '
     tap: async (selector) => press([await middle(selector)]),
     tapBar: async (model, step) => press([await bar(model, step)]),
     key: async (key, code, text) => { for (const type of ['keyDown', 'keyUp']) await tab.cdp('Input.dispatchKeyEvent', { type, key, code, ...(type === 'keyDown' && text ? { text } : {}), windowsVirtualKeyCode: { Tab: 9, Enter: 13, ' ': 32, ArrowRight: 39 }[key] }); await frames(); },
-    open: async (name) => { await press([await middle(`[data-runs-open="${name}"]`)]); await when(`document.querySelector('#runsSheet').open`); },
+    // The row comes to the middle of the screen first, clear of the header, which covers what is scrolled under it.
+    open: async (name) => { await run(`document.querySelector('[data-runs-open="${name}"]').scrollIntoView({ block: 'center' })`); await press([await middle(`[data-runs-open="${name}"]`)]); await when(`document.querySelector('#runsSheet').open`); },
     close: async () => { await press([await middle('#runsSheet [data-runs-dismiss]')]); await when(`!document.querySelector('#runsSheet').open`); await frames(); },
     rows: () => run(`[...document.querySelectorAll('.board-defaults [data-runs-open]')].map((r) => [r.querySelector('.title').textContent, r.querySelector('.sub').textContent])`),
     // A model's section: its word, the bars filled, the one pressed, what its heading and error say, and whether it is in use.

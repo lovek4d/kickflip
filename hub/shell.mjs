@@ -9,6 +9,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { COLORS, linkBundles, readPage, sourcesOf, versionOf } from './bundle.mjs';
+import { textSizes } from '../shared/text-sizes.mjs';
 
 // A board's pages that are views of the shell, by their path under the board (board/public/router.js).
 export const VIEW_PAGES = new Set(['', 'settings.html', 'questions.html', 'notes.html']);
@@ -39,6 +40,9 @@ export function pageOf({ method = 'GET', pathname = '/', dest, sites = new Set()
 
 // The version /_hub/colors.css?v= pins for a year.
 export const colorsVersion = () => { const st = fs.statSync(COLORS); return `${Math.floor(st.mtimeMs).toString(36)}-${st.size.toString(36)}`; };
+
+// The styles of the page the hub answers a site that is down or missing with, which links none of the board's own sheets.
+export const downStyles = () => `<link rel="stylesheet" href="/_hub/colors.css?v=${colorsVersion()}"><style>${textSizes()}</style><link rel="stylesheet" href="/_hub/hub.css">`;
 
 const SHAPES = fileURLToPath(new URL('../board/shapes/', import.meta.url));
 

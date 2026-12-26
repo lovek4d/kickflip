@@ -173,13 +173,13 @@ test("the Filters row's second level is a back row, then one choice per row with
 
 test("the menu's Settings is greyed until the header's controls are on", () => {
   assert.match(ui.boardMenu('awake', { settings: false }), /id="settingsLink"[^>]*aria-disabled="true" tabindex="-1"/);
-  assert.doesNotMatch(ui.boardMenu('awake', { settings: true, waits: { count: 1, tone: 'grey' } }), /aria-disabled/);
+  assert.doesNotMatch(ui.boardMenu('awake', { settings: true, waits: { count: 1 } }), /aria-disabled/);
 });
 
 // docs/adr/2026-12-02-0616-active-waits-is-the-board-menus-first-row.md
-test("the menu's Waits row carries the count in the strongest tone on its right, and at 0 reads a plain grey 0 and takes no tap", () => {
-  const menu = ui.boardMenu('awake', { waits: { count: 4, tone: 'orange' } });
-  assert.match(menu, /<button role="menuitem" class="board-menu-item" type="button" data-waits aria-haspopup="dialog"><svg[^]*?<\/svg><span>Waits<\/span><span class="menu-count tone-orange">4<\/span><\/button>/);
-  assert.match(ui.boardMenu('awake', { waits: { count: 1, tone: 'red' } }), /menu-count tone-red">1</);
+// docs/adr/2026-12-26-0848-the-waits-count-is-plain-text.md
+test("the menu's Waits row carries its count on its right, the same plain text at any number, and at 0 takes no tap", () => {
+  const menu = ui.boardMenu('awake', { waits: { count: 4 } });
+  assert.match(menu, /<button role="menuitem" class="board-menu-item" type="button" data-waits aria-haspopup="dialog"><svg[^]*?<\/svg><span>Waits<\/span><span class="menu-count">4<\/span><\/button>/);
   assert.match(ui.boardMenu('awake'), /<button [^>]*data-waits aria-haspopup="dialog" aria-disabled="true" disabled>[^]*?<span class="menu-count">0<\/span>/);
 });
