@@ -1,5 +1,5 @@
-// The banners at the top of the board view that show what narrows the board: the chain, tag and filter banners.
-// Needs app-core.js.
+// The banners at the top of the board view: what narrows the board (the chain, tag and filter banners), and the sends
+// still trying. Needs app-core.js.
 BoardView.part((B) => {
   const { $, state, plural, svg } = B;
   const { esc } = BoardUI;
@@ -59,4 +59,101 @@ BoardView.part((B) => {
   });
 
   Object.assign(B, { renderLinked, renderTagBanner,renderFilterBanner });
+});
+
+// [A send still trying after 15 seconds is named in a banner over the board](../../docs/adr/2026-12-26-1300-a-send-still-trying-after-15-seconds-is-named-in-a-banner.md)
+// A red banner lies over the top of the board while a send of the owner's has failed a try and is 15 s past the owner's
+// tap, from any of the board's outboxes (taps and messages, answers, scripts): a row for each, oldest first, or one line
+// while the board is out of reach. A tap anywhere on it opens the oldest, and it goes by itself. The board's down landing
+// speaks alone. The room above the board is as tall as it (app-core.js roomAbove). Needs app-threads.js and
+// app-questions-sheet.js.
+globalThis.BoardView.part((B) => {
+  const { $, state, store } = B;
+  const BoardUI = globalThis.BoardUI;
+  const { esc, time, setHTML, iconText, sendWords, typedText } = BoardUI;
+  const LATE_MS = 15_000;
+  // What a landing leaves between the banner and the task under it (app-core.js alignTop).
+  const CLEAR = 8;
+  const banner = () => $('#lateBanner');
+  const box = () => $('#lateBanner .late-card');
+  // Each send with a failed try, and when the owner tapped for it: its X, for one being taken back.
+  const trying = () => [...B.outbox.outbox(), ...store.get(BoardUI.ANSWER_OUTBOX, []), ...B.scriptSends()]
+    .filter((m) => m.tries && !m.refused).map((m) => ({ m, since: m.backAt ?? m.ts }));
+
+  // The New task a keyless send is about, by the id its row has, else null.
+  const askId = (m) => (m.kind === 'ask' ? m.sendId : m.kind === 'ask-withdrawn' ? m.fields.id : m.fields?.key?.startsWith('ask:') ? m.fields.key.slice(4) : null);
+  const card = (key) => [...state.board.items, ...state.archived.cards, ...state.archived.linked, ...state.found.cards].find((c) => c.key === key);
+  function titleOf(m) {
+    if (m.key) return card(m.key)?.title ?? m.key;
+    if (m.topic) return state.board.ownerTopics.find((t) => t.id === m.topic)?.title ?? '';
+    if (m.kind === 'ask') return typedText(m);
+    const id = askId(m);
+    return [...BoardUI.newEntries(state.board, B.seen), ...B.unsentAsks(state.board)].find((e) => e.id === id)?.text ?? '';
+  }
+  const row = ({ m, since }) => `<span class="late-row">${esc([sendWords(m), titleOf(m)].filter(Boolean).join(' · '))} <span class="muted late-since">since ${esc(time(since))}</span></span>`;
+
+  // The next send to turn late draws the banner again as it does.
+  let waiting = null;
+  function renderLate() {
+    waiting?.();
+    waiting = null;
+    const now = Date.now();
+    const all = state.board && !state.down ? trying() : [];
+    const left = (x) => Date.parse(x.since) + LATE_MS - now;
+    const next = all.map(left).filter((ms) => ms > 0);
+    if (next.length) waiting = B.later(Math.min(...next), renderLate);
+    const late = all.filter((x) => left(x) <= 0).sort((a, b) => a.since.localeCompare(b.since));
+    banner().hidden = !late.length;
+    if (!late.length) {
+      setHTML(box(), '');
+      B.root.style.removeProperty('--late-h');
+      B.roomAbove(0);
+      return;
+    }
+    const body = state.link === 'online' ? `<span><b>Still trying</b>${late.map(row).join('')}</span>`
+      : `<span><b>Can’t reach the board</b> · since ${esc(time(late[0].since))}</span>`;
+    setHTML(box(), `<button type="button" class="hold-banner fault" data-late-open="${esc(late[0].m.sendId)}">${iconText('pulse', 'red', '')}${body}</button>`);
+    const height = Math.ceil(box().getBoundingClientRect().height);
+    B.root.style.setProperty('--late-h', `${height + CLEAR}px`);
+    B.roomAbove(height);
+  }
+
+  // Shows what m is on, its line in view: its task, the questions it answers, or its New task's row.
+  function open(m) {
+    const line = `:is([data-try="${CSS.escape(m.sendId)}"], [data-unsend="${CSS.escape(m.sendId)}"])`;
+    if (m.key) {
+      B.focusCard(m.key);
+      const said = $(`details.item[data-key="${CSS.escape(m.key)}"] [data-thread] ${line}`);
+      if (said && (m.answers || m.text)) B.scrollInto(said, { block: 'center' });
+    } else if (m.topic) {
+      B.openQuestionsSheet(m.topic);
+    } else {
+      const find = () => $(`#newStrip [data-new="${CSS.escape(askId(m))}"]`);
+      const entry = find();
+      // A search can keep the row out of the strip.
+      if (!entry) return;
+      const shut = entry.closest('details:not([open])');
+      if (shut) shut.open = true;
+      B.land(entry, find);
+    }
+  }
+  B.on(B.root, 'click', (ev) => {
+    const button = ev.target.closest?.('[data-late-open]');
+    if (button) open(trying().find((x) => x.m.sendId === button.dataset.lateOpen).m);
+  });
+
+  B.atUnmount(BoardUI.onOutbox(renderLate));
+  // Rows wrap anew as the board's width changes.
+  const sized = new ResizeObserver(renderLate);
+  sized.observe(box());
+  B.atUnmount(() => sized.disconnect());
+  // Room the banner left behind is given back as the owner scrolls past it.
+  let settling = null;
+  B.on(window, 'scroll', () => {
+    if (!banner().hidden) return;
+    settling?.();
+    settling = B.later(150, () => B.roomAbove(0));
+  }, { capture: true, passive: true });
+
+  Object.assign(B, { renderLate });
 });

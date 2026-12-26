@@ -155,10 +155,10 @@ BoardView.part((B) => {
   let anchor = null;
   let anchorY = 0;
   const take = (next) => { anchor = next; anchorY = scrollNow(); };
-  // Scrolls el's top to the top of the screen, a gap clear of the status bar or the header above it, or as near as the
-  // page goes.
+  // Scrolls el's top to the top of the screen, a gap clear of the status bar or the header above it and of a banner lying
+  // over the board (--late-h, app-banner.js), or as near as the page goes.
   function alignTop(el) {
-    el.style.scrollMarginTop = 'calc(env(safe-area-inset-top) + 8px)';
+    el.style.scrollMarginTop = 'calc(env(safe-area-inset-top) + var(--late-h, 0px) + 8px)';
     el.scrollIntoView({ block: 'start' });
   }
   // → whether anchor is still shown, after scrolling the page by however far it moved. A landing the owner hasn't
@@ -450,6 +450,28 @@ BoardView.part((B) => {
     take(pinned);
   }
 
+  // [A send still trying after 15 seconds is named in a banner over the board](../../docs/adr/2026-12-26-1300-a-send-still-trying-after-15-seconds-is-named-in-a-banner.md)
+  // Makes the room above the board (#lateRoom) height px tall, for what lies over its top, the scroll moving as far so
+  // that nothing on screen moves. It is given back only as far as it has been scrolled past. A board too short to scroll
+  // that far takes the rest below (#lateUnder).
+  let above = 0;
+  function roomAbove(height) {
+    const y = scrollNow();
+    // Safari's bounce past the top reads as a scroll below 0, which makes no room.
+    const next = height > above ? height : above - Math.max(0, Math.min(above - height, y));
+    if (next === above) return;
+    const to = y + next - above;
+    const col = column();
+    const under = $('#lateUnder');
+    $('#lateRoom').style.height = `${next}px`;
+    above = next;
+    under.style.height = '0px';
+    const end = topOf(under) - (col ? topOf(col) : 0) + scrollNow() + parseFloat(getComputedStyle($('.split > main')).paddingBottom);
+    under.style.height = `${Math.max(0, to + (col ? col.clientHeight : innerHeight) - end)}px`;
+    scrollToY(to);
+    take(anchorNow());
+  }
+
   // Puts the board's scroll at its top, as a search does as its words change, and takes the anchor there, so the next
   // repaint holds nothing from where the page was. It counts as the owner's move, so a link still landing on load leaves
   // the page to them.
@@ -513,5 +535,5 @@ BoardView.part((B) => {
   const confirm = (message, labels) => dialogs.confirm(message, { ...labels, signal: controller.signal });
   const notice = dialogs.notice;
 
-  Object.assign(B, { land, toTop, ownerMoves, scrollInto, pinCard, steady, steadyPastKeyboard, holdBelow, holdTitle, restorePlace, plural, seen, seenBefore, takeMarks, markRead, markSeen, links, svg, confirm, notice });
+  Object.assign(B, { land, toTop, roomAbove, ownerMoves, scrollInto, pinCard, steady, steadyPastKeyboard, holdBelow, holdTitle, restorePlace, plural, seen, seenBefore, takeMarks, markRead, markSeen, links, svg, confirm, notice });
 });

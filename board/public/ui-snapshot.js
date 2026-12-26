@@ -312,18 +312,18 @@
       trying: { ...it.trying, [at]: mark } };
   }
   // The taps that go on or off, by kind: what each leaves of card it, on the way it now goes, and its mark: under at, with
-  // its words, and flips, what a tap on the mark does. One being taken back (back) goes the other way.
+  // flips, what a tap on the mark does. One being taken back (back) goes the other way (flipOn).
   const FLIPS = {
-    bump: (it, on, m) => ({ bumpedAt: on ? m.ts : null, at: 'bump', words: on ? 'Bump' : 'Unbump', flips: on ? 'Tap to take it off' : 'Tap to bump again' }),
+    bump: (it, on, m) => ({ bumpedAt: on ? m.ts : null, at: 'bump', flips: on ? 'Tap to take it off' : 'Tap to bump again' }),
     // A reminder's label stays with its bell while that comes off.
-    bell: (it, on) => ({ ...(!on ? { bell: false, remindWhen: null } : it.bell || it.remindWhen ? {} : { bell: true }), at: 'bell', words: on ? 'Notify me' : 'Stop notifying me',
+    bell: (it, on) => ({ ...(!on ? { bell: false, remindWhen: null } : it.bell || it.remindWhen ? {} : { bell: true }), at: 'bell',
       flips: on ? 'Tap to take it off' : 'Tap to keep notifying', ...(on || it.bell ? {} : { reminder: it.remindWhen }) }),
     // tagsDrawn, reviewersDrawn and extrasDrawn: every one its card draws, those coming off too, in place.
     tag: (it, on, { fields: { tag } }) => {
       const tags = it.tags || [];
       const drawn = it.tagsDrawn ?? tags;
       const has = (list) => list.some((t) => same(t, tag));
-      return { tags: !on ? tags.filter((t) => !same(t, tag)) : has(tags) ? tags : [...tags, tag], tagsDrawn: has(drawn) ? drawn : [...drawn, tag], at: `tag ${tag.toLowerCase()}`, words: `Tag ${tag} ${on ? 'added' : 'removed'}` };
+      return { tags: !on ? tags.filter((t) => !same(t, tag)) : has(tags) ? tags : [...tags, tag], tagsDrawn: has(drawn) ? drawn : [...drawn, tag], at: `tag ${tag.toLowerCase()}` };
     },
     reviewer: (it, on, { fields: { reviewer: id, name } }) => {
       const put = (list, one, is) => (list.some(is) ? list : [...list, one]);
@@ -331,15 +331,52 @@
       const them = { id, name };
       return { extraReviewers: on ? put(it.extraReviewers, them, isId) : it.extraReviewers.filter((r) => !isId(r)), extrasDrawn: put(it.extrasDrawn ?? it.extraReviewers, them, isId),
         reviewers: on ? put(it.reviewers, name, isName) : it.reviewers.filter((n) => !isName(n)), reviewersDrawn: put(it.reviewersDrawn ?? it.reviewers, name, isName),
-        at: `reviewer ${name}`, words: `Reviewer ${name} ${on ? 'added' : 'removed'}` };
+        at: `reviewer ${name}` };
     },
   };
   const FLIP_OF = { 'card-bump': 'bump', 'card-unbump': 'bump', 'card-bell': 'bell', 'card-tag': 'tag', 'card-reviewer': 'reviewer' };
+  const flipOn = (m) => (m.kind === 'card-bump' || Boolean(m.fields?.on)) !== Boolean(m.back);
+  const FLIP_WORDS = {
+    bump: (on) => (on ? 'Bump' : 'Unbump'),
+    bell: (on) => (on ? 'Notify me' : 'Stop notifying me'),
+    tag: (on, { tag }) => `Tag ${tag} ${on ? 'added' : 'removed'}`,
+    reviewer: (on, { name }) => `Reviewer ${name} ${on ? 'added' : 'removed'}`,
+  };
   function flipTap(it, m) {
-    const on = (m.kind === 'card-bump' || Boolean(m.fields?.on)) !== Boolean(m.back);
-    const { at, words, flips, reminder, ...drawn } = FLIPS[FLIP_OF[m.kind]](it, on, m);
-    return { ...drawn, trying: { ...it.trying, [at]: { ...globalThis.BoardUI.stateOf(m), words, off: !on, ...(flips ? { flips } : {}), ...(reminder ? { reminder } : {}) } } };
+    const on = flipOn(m);
+    const kind = FLIP_OF[m.kind];
+    const { at, flips, reminder, ...drawn } = FLIPS[kind](it, on, m);
+    return { ...drawn, trying: { ...it.trying, [at]: { ...globalThis.BoardUI.stateOf(m), words: FLIP_WORDS[kind](on, m.fields), off: !on, ...(flips ? { flips } : {}), ...(reminder ? { reminder } : {}) } } };
   }
+
+  // What a send that is no tap on its card's mark is called, by its event.
+  const SEND_WORDS = {
+    'item-message': () => 'Message',
+    'skill-run': (m) => `/${m.fields.skill}`,
+    'script-run': () => 'Run script',
+    'script-decline': () => 'Decline script',
+    'card-relate': onOff('Link added', 'Link removed'),
+    'card-block': onOff('Blocker added', 'Blocker removed'),
+    'tag-archive': (m) => `Tag ${m.fields.tag} ${m.fields.on ? 'archived' : 'restored'}`,
+    ask: () => 'New task',
+    'ask-withdrawn': () => 'Delete',
+  };
+  // What a send is called where it is named on its own (app-banner.js), m an entry of a board's outbox or answer outbox:
+  // a tap on a mark as the mark's words have it, one being taken back as what it does.
+  const sendWords = (m) => {
+    const { requestBy } = globalThis.BoardUI;
+    if (Object.hasOwn(FLIP_OF, m.kind ?? '')) return FLIP_WORDS[FLIP_OF[m.kind]](flipOn(m), m.fields);
+    if (m.answers) return m.back ? 'Delete answer' : 'Answer';
+    if (m.request) return requestBy('event', m.request.kind).words;
+    const act = tapAct(m);
+    if (act) {
+      const words = TAP_WORDS[act] ?? requestBy('event', m.kind).words;
+      return m.back ? `Undo ${words}` : words;
+    }
+    const words = SEND_WORDS[m.kind ?? 'item-message'](m);
+    if (!m.back) return words;
+    return !m.kind || m.kind === 'ask' ? `Delete ${words.toLowerCase()}` : `Undo ${words}`;
+  };
 
   const tapped = (items, outbox) => {
     const byKey = new Map(items.map((i) => [i.key, i]));
@@ -442,5 +479,5 @@
   const updateSign = (it) => JSON.stringify([it.threadCount ?? 0, it.lane ?? null, it.builder?.progress ?? null, it.working ?? null, it.keptAt ?? null, it.waitsOn ?? null,
     it.next ?? null, it.ownerNext ?? null, it.ask?.state ?? null, ...(it.prs || []).map((pr) => [pr.state, pr.isDraft, pr.reviewDecision, pr.checks?.state ?? null])]);
 
-  Object.assign(globalThis.BoardUI, { keptMaps, WHOLE, takeWhole, takeAnswer, dropUnkept, dropOpened, dropPages, keepFiles, dropGone, copyOf, readCopy, copyStore, syncCopy, pageCopy, boardCopy, SYNC_PARTS, syncUrl, owedParts, withQuestions, tapped, answered, outgoing, changedLines, updateSign });
+  Object.assign(globalThis.BoardUI, { keptMaps, WHOLE, takeWhole, takeAnswer, dropUnkept, dropOpened, dropPages, keepFiles, dropGone, copyOf, readCopy, copyStore, syncCopy, pageCopy, boardCopy, SYNC_PARTS, syncUrl, owedParts, withQuestions, tapped, answered, outgoing, sendWords, changedLines, updateSign });
 })();

@@ -106,6 +106,23 @@ code { overflow-wrap: anywhere; font-size: inherit; }
 /* iOS Safari zooms the page when a field under 16px takes focus, which shifts the page width. */
 @media (pointer: coarse) { textarea, input, select { font-size: var(--size-field); } }
 
+/* The banner of the sends still trying (app-banner.js) lies over the top of the board, taking no room in it: it sticks
+   where the board's first thing starts, below the point iPhone Safari tests at the top edge
+   (docs/adr/2026-12-25-1652-nothing-we-open-puts-a-fixed-box-at-the-top-edge-of-a-phone.md), and scrolls inside itself
+   past the screen's height. */
+.late-banner { position: sticky; top: max(16px, env(safe-area-inset-top)); z-index: 6; height: 0; }
+.late-banner[hidden] { display: none; }
+.late-card { position: absolute; left: 0; right: 0; top: 0; max-height: calc(100vh - var(--app-bottom, 0px) - 140px); max-height: calc(100dvh - var(--app-bottom, 0px) - 140px);
+  overflow-y: auto; overscroll-behavior: contain; border-radius: var(--radius-l); box-shadow: 0 6px 18px rgba(0,0,0,.2); }
+.late-card .hold-banner.fault { width: 100%; margin: 0; align-items: flex-start; font: inherit; font-size: var(--size-status); line-height: 1.35; color: var(--text); text-align: left; }
+.late-card .hold-banner.fault > .it { flex: none; margin-top: 2px; }
+.late-row { display: block; margin-top: 4px; padding-top: 4px; border-top: 1px solid color-mix(in srgb, var(--color-danger) 22%, transparent); overflow-wrap: anywhere; }
+.late-since { white-space: nowrap; }
+/* From 900px the column's own padding holds it off the top, which sticking counts from. */
+@media (min-width: 900px) { .late-banner { top: 0; } }
+/* The search bar sticks at the top from 700px, so the banner sits below it. */
+@media (min-width: 700px) { .search-bar:not([hidden]) ~ .late-banner { top: calc(env(safe-area-inset-top, 0px) + 60px); } }
+
 /* The + (New task) */
 main { padding-bottom: calc(110px + env(safe-area-inset-bottom)); }
 /* The + sits two thirds of (16px + the safe area) from the corner, and at least 32px where there is no safe area. */

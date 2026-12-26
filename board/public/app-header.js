@@ -267,6 +267,7 @@ BoardView.part((B) => {
     BoardUI.repaintLogos?.();
     applyControls();
     renderStatus();
+    B.renderLate();
     if ((was === 'online') !== (link === 'online')) B.linkChanged();
   }
   const linkUp = () => setLink('online');

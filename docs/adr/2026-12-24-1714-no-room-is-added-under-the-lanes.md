@@ -6,4 +6,6 @@ The owner: "there should never be empty space, if the task can't be scrolled to 
 - **A link lands as high as the page goes.** A task near the end stops short of the top. Until the owner scrolls or presses, the landing is aligned again after a repaint or a size change (app-core.js `hold`), so it rises to the top as the page grows below it, such as by its own thread arriving after the landing.
 - **A search shows its results from the first.** Each change of its words puts the board's scroll at its top: the page's on a phone, the column's on a desktop.
 
+Amended by [a send still trying after 15 seconds is named in a banner over the board](2026-12-26-1300-a-send-still-trying-after-15-seconds-is-named-in-a-banner.md): a board too short to scroll takes room below while that banner's room lasts.
+
 Amended by [one order says what the board holds, and the end of a search follows it](2026-12-26-0612-one-order-says-what-the-board-holds.md): ending a search went to the top too, and now keeps the task the board holds where it is.

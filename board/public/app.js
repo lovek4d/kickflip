@@ -342,6 +342,7 @@ window.BoardView = (function () {
         B.refreshPrototypes();
       }, byTap);
       lift();
+      B.renderLate();
       B.flashChanged();
       B.signCards(load);
       checkShown();
@@ -613,11 +614,13 @@ window.BoardView = (function () {
       $('#downLanding').innerHTML = BoardUI.downLanding(down);
       $('#downLanding').hidden = false;
       B.root.classList.add('down');
+      B.renderLate();
     }
     function clearDown() {
       state.down = null;
       $('#downLanding').hidden = true;
       B.root.classList.remove('down');
+      B.renderLate();
     }
     // A board that loaded but threw while drawing shows the landing in its place with the error; the link stays online, and
     // the next board that draws clean clears it (land).
@@ -628,6 +631,7 @@ window.BoardView = (function () {
       $('#downLanding').innerHTML = BoardUI.drawLanding(err);
       $('#downLanding').hidden = false;
       B.root.classList.add('down');
+      B.renderLate();
     }
     B.on(B.root, 'click', (ev) => {
       const what = state.down?.error && ev.target.closest?.('button[data-draw]')?.dataset.draw;

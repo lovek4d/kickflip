@@ -19,6 +19,8 @@
   <h2 class="board-loading-name">${globalThis.BoardUI.esc(title)}</h2><p class="board-loading-line">Loading board...</p><p class="board-loading-slow" hidden>The host is slow to answer.</p></div>
 <main>
   ${searchBar}
+  <section id="lateBanner" class="hub-view late-banner" hidden><div class="late-card" role="status"></div></section>
+  <div id="lateRoom"></div>
   <section id="setup" class="setup" aria-live="polite" hidden></section>
   <section id="faultLines" class="hub-view" aria-label="Hub faults" hidden></section>
   <section id="pauseBanner" class="hub-view" hidden></section>
@@ -29,6 +31,7 @@
   <section id="newStrip" class="new-strip" aria-label="New" hidden></section>
   <div id="lanes"></div>
   <div id="downLanding" hidden></div>
+  <div id="lateUnder"></div>
 </main>
 <div class="col-handle" data-col="pane" role="separator" aria-orientation="vertical" aria-label="Resize the pane" tabindex="0"></div>
 <aside id="boardPane" class="board-pane" aria-label="Pane"></aside>

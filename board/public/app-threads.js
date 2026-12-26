@@ -429,7 +429,7 @@ BoardView.part((B) => {
   // what lets each one's button go.
   let scripts = [];
   const waiting = new Map();
-  const scriptTaps = outboxSends({ ...wiring, entries: () => scripts, save: (list) => { scripts = list; }, next: (key, fresh) => scripts.filter((m) => m.key === key && fresh(m)),
+  const scriptTaps = outboxSends({ ...wiring, entries: () => scripts, save: (list) => { scripts = list; globalThis.BoardUI.outboxChanged(); }, next: (key, fresh) => scripts.filter((m) => m.key === key && fresh(m)),
     changed(m) { if (!scripts.some((o) => o.sendId === m.sendId && !o.refused)) waiting.get(m.sendId)?.(); repaint(m.key); } });
   // m with its files, once every one is up and its box is empty.
   async function filesUp(m) {
@@ -673,6 +673,7 @@ BoardView.part((B) => {
 
   Object.assign(B, {
     thread, renderThread, loadThread, takeThreads, threadsFill, resendOutbox, linkChanged, enqueue, flip, sendQueued, tapFromBox, postTap, unsentAsks, heldAsks, deletingIn, startingOf, sendBox, answerChanged,
+    scriptSends: () => scripts,
     repaintThread: (key) => { if (state.threadCache.has(key)) renderThread(key, state.threadCache.get(key)); },
     syncSends: (key) => { const el = $(`[data-thread="${CSS.escape(key)}"]`); if (el) syncSends(el, key); },
   });

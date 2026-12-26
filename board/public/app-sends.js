@@ -2,7 +2,7 @@
 // What becomes of an outbox's sends: each is tried at once, then again by itself until the board has it or refuses it,
 // and its X takes it back. Needs ui.js, whose retryGap and refusedWhy say when the next try goes and what a refusal is.
 // An entry is {sendId, key?, ts, …the send's own}, and also tries and retryAt (how many failed, and when the next one
-// starts, in ms) once a try failed, back once its X was tapped, and refused, why the board won't take it.
+// starts, in ms) once a try failed, back and backAt once its X was tapped, and refused, why the board won't take it.
 (function () {
   const { sendWithin, heldAt, retryGap, refusedWhy } = globalThis.BoardUI;
   const LOOK_MS = 250;
@@ -165,7 +165,7 @@
           drop(sendId);
           gone(m, null);
         } else {
-          edit(sendId, { back: true, tries: undefined, retryAt: undefined });
+          edit(sendId, { back: true, backAt: new Date().toISOString(), tries: undefined, retryAt: undefined });
           leave(sendId);
         }
         changed(m);

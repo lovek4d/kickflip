@@ -75,6 +75,12 @@ function scenario() {
   view.mount();
   const { B } = view;
 
+  // The page's clock, held still from the first age a test gives a send, so that each age is exact however slow the host.
+  const clock = Date.now.bind(Date);
+  /** @type {number | null} */
+  let held = null;
+  Date.now = () => held ?? clock();
+
   const desk = () => innerWidth >= 900;
   const el = (id) => /** @type {HTMLDetailsElement} */ (root.querySelector(`details.item[data-key="w/${id}"]`));
   const frame = () => new Promise((r) => requestAnimationFrame(r));
@@ -148,16 +154,72 @@ function scenario() {
     toasts: () => [...document.querySelectorAll('.toast')].map((n) => n.textContent),
     top: (id) => Math.round(el(id).getBoundingClientRect().top),
     async place(id, y) { (desk() ? main() : window).scrollBy(0, el(id).getBoundingClientRect().top - (desk() ? main().getBoundingClientRect().top : 0) - y); await settle(); },
+    async scrollTo(y) { (desk() ? main() : window).scrollTo(0, y); await settle(); },
+    // Until the banner has given its room back, as it does once a scroll pauses.
+    givenBack: () => drawn(() => !(/** @type {HTMLElement} */ (root.querySelector('#lateRoom')).offsetHeight), 'given back'),
+    async ask(text) { B.enqueue(undefined, { kind: 'ask', text }); await settle(); },
+    // Every send out fails, its next try put off.
+    async failAll() {
+      for (const post of posts.filter((p) => p.open)) { post.open = false; post.no(Object.assign(new Error('send failed: 500'), { status: 500 })); }
+      await drawn(() => B.outbox.outbox().every((m) => m.tries), 'all failed');
+      B.outbox.setOutbox(B.outbox.outbox().map((m) => ({ ...m, retryAt: Date.UTC(2100, 0) })));
+      await settle();
+    },
+    // The board takes card id's send, tried again now.
+    async saved(id) {
+      B.outbox.setOutbox(B.outbox.outbox().map((m) => (m.key === `w/${id}` ? { ...m, retryAt: 0 } : m)));
+      await drawn(() => posts.some((p) => p.data.key === `w/${id}` && p.open), 'tried again');
+      await win.T.answer(id, 'take');
+    },
+    // Every send, or only those on the cards ids, as old as seconds, its X too.
+    async age(seconds, ids) {
+      held ??= clock();
+      const at = new Date(held - seconds * 1000).toISOString();
+      B.outbox.setOutbox(B.outbox.outbox().map((m) => (ids && !ids.includes(m.key?.slice(2)) ? m : { ...m, ts: at, ...(m.backAt ? { backAt: at } : {}) })));
+      await settle();
+    },
+    late() {
+      const banner = /** @type {HTMLElement} */ (root.querySelector('#lateBanner'));
+      if (banner.hidden) return null;
+      const box = /** @type {HTMLElement} */ (banner.querySelector('.late-card'));
+      const r = box.getBoundingClientRect();
+      return { says: box.querySelector('b').textContent, text: box.textContent, rows: [...box.querySelectorAll('.late-row')].map((n) => n.textContent.replace(/ since .*$/, '')),
+        top: r.top, bottom: r.bottom, left: r.left, right: r.right, room: /** @type {HTMLElement} */ (root.querySelector('#lateRoom')).offsetHeight,
+        scrolls: box.scrollHeight > box.clientHeight + 1, sideways: box.scrollWidth > box.clientWidth };
+    },
+    lanesTop: () => root.querySelector('#lanes').getBoundingClientRect().top,
+    // Lets the page's clock run, and waits for a send to turn late by itself.
+    lateSoon() {
+      held = null;
+      return drawn(() => !(/** @type {HTMLElement} */ (root.querySelector('#lateBanner')).hidden), 'late');
+    },
+    lateAt: () => centre(root.querySelector('#lateBanner .late-card').getBoundingClientRect()),
+    lastRowShows() {
+      const box = /** @type {HTMLElement} */ (root.querySelector('#lateBanner .late-card'));
+      box.scrollTop = box.scrollHeight;
+      return [...box.querySelectorAll('.late-row')].at(-1).getBoundingClientRect().bottom <= box.getBoundingClientRect().bottom + 1;
+    },
+    newRow: () => ({ top: root.querySelector('#newStrip .new-entry').getBoundingClientRect().top }),
+    column: () => { const r = (desk() ? main() : document.body).getBoundingClientRect(); return { top: desk() ? r.top : 0, left: desk() ? r.left : 0, right: desk() ? r.right : innerWidth }; },
+    async link(up) { if (up) B.linkUp(); else B.linkDown(); await settle(); },
+    async landing(on) { B.state.down = on ? { state: 'unreachable' } : null; B.renderLate(); await settle(); },
+    // The board with its first n tasks alone, one of each lane first.
+    async only(n) {
+      items = [...items.filter((i) => ['reviewed', 'done'].includes(i.id)), ...items.filter((i) => !['reviewed', 'done'].includes(i.id)).slice(0, n)];
+      version++;
+      await B.loadBoard({ via: 'refresh' });
+      await drawn(() => !el('t59'), 'shortened');
+    },
   };
 }
 
 const PAGE = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="stylesheet" href="/colors.css"><link rel="stylesheet" href="/app/style.css"></head><body>
+<link rel="stylesheet" href="/colors.css"><link rel="stylesheet" href="/app/style.css"><link rel="stylesheet" href="/app/hub.css"></head><body>
 ${SCRIPTS.map((f) => `<script src="/app/${f}"></script>`).join('\n')}
 <script>(${scenario})()</script></body></html>`;
 
 // Runs steps in a tab `width` px wide: ev evaluates in the page, tapAt taps the point an expression gives with a finger.
-async function onBoard({ width = 390, calm = false }, steps) {
+async function onBoard({ width = 390, height = 844, calm = false }, steps) {
   const server = http.createServer((req, res) => {
     const p = new URL(req.url, 'http://x').pathname;
     if (p === '/board-a/') return res.setHeader('content-type', 'text/html').end(PAGE);
@@ -175,7 +237,7 @@ async function onBoard({ width = 390, calm = false }, steps) {
       if (r.exceptionDetails) throw new Error(`${expression}: ${r.exceptionDetails.exception?.description ?? r.exceptionDetails.text}`);
       return r.result.value;
     };
-    await tab.cdp('Emulation.setDeviceMetricsOverride', { width, height: 844, deviceScaleFactor: 1, mobile: width < 900 });
+    await tab.cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 900 });
     await tab.cdp('Emulation.setTouchEmulationEnabled', { enabled: true });
     await tab.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: calm ? 'reduce' : 'no-preference' }] });
     await tab.cdp('Page.enable');
@@ -368,4 +430,123 @@ test('a tap refused while its task is off screen says why in a toast', { skip: !
   await ev(`T.enqueue('t2', { kind: 'card-hold', fields: { hold: true } })`);
   await ev(`T.answer('t2', 'refuse')`);
   assert.match((await ev('T.toasts()')).join(' '), /Not sent: It moved on\./);
+}));
+
+// [A send still trying after 15 seconds is named in a banner over the board](../docs/adr/2026-12-26-1300-a-send-still-trying-after-15-seconds-is-named-in-a-banner.md)
+test('a send is named in the banner once a try has failed and it is 15 s past its tap, oldest first, and a tap on it opens the oldest', { skip: !chromeInstalled }, () => onBoard({}, async ({ ev, tapAt }) => {
+  await ev(`T.place('t30', -2)`);
+  await ev(`T.enqueue('t30', { kind: 'card-bump' })`);
+  await ev(`T.enqueue('t44', { text: 'A reply' })`);
+  await ev('T.age(20)');
+  assert.equal(await ev('T.late()'), null, 'slow alone raises nothing');
+  await ev('T.failAll()');
+  await ev('T.age(14)');
+  assert.equal(await ev('T.late()'), null, '14 s after the tap');
+  await ev(`T.age(16, ['t30'])`);
+  await ev(`T.age(40, ['t44'])`);
+  const late = await ev('T.late()');
+  assert.deepEqual([late.says, late.rows], ['Still trying', ['Message · Task t44', 'Bump · Task t30']]);
+  assert.match(late.text, /Task t44 since \d{1,2}:\d\d/);
+  await tapAt('T.lateAt()');
+  assert.equal((await ev(`T.look('t44')`)).open, true, 'the oldest is opened');
+  assert.ok(await ev(`T.top('t44')`) >= (await ev('T.late()')).bottom - 1, 'its title is clear of the banner');
+  await ev(`T.saved('t44')`);
+  await ev(`T.saved('t30')`);
+  assert.equal(await ev('T.late()'), null, 'it goes by itself');
+}));
+
+test('a send turns late by itself, and one being taken back reads as what it now does, 15 s after its X', { skip: !chromeInstalled }, () => onBoard({}, async ({ ev, tapAt }) => {
+  await ev(`T.enqueue('bump', { kind: 'card-bump' })`);
+  await ev('T.failAll()');
+  await ev('T.age(14.4)');
+  assert.equal(await ev('T.late()'), null);
+  await ev('T.lateSoon()');
+  assert.deepEqual((await ev('T.late()')).rows, ['Bump · Task bump']);
+  await ev(`T.show('bump')`);
+  await tapAt(`T.markAt('bump')`);
+  await ev(`T.answer('bump', 'fail')`);
+  assert.equal(await ev('T.late()'), null, 'the X is a tap of its own');
+  await ev('T.age(16)');
+  assert.deepEqual((await ev('T.late()')).rows, ['Unbump · Task bump']);
+}));
+
+test('a New task still trying is named by its words, and a tap on the banner shows its row', { skip: !chromeInstalled }, () => onBoard({}, async ({ ev, tapAt }) => {
+  await ev(`T.ask('Make the board faster')`);
+  await ev('T.failAll()');
+  await ev('T.age(20)');
+  assert.deepEqual((await ev('T.late()')).rows, ['New task · Make the board faster']);
+  await ev(`T.place('t30', -2)`);
+  await tapAt('T.lateAt()');
+  const row = await ev('T.newRow()');
+  assert.ok(row.top >= (await ev('T.late()')).bottom - 1 && row.top < 844, `the New row is on screen below the banner: ${row.top}`);
+}));
+
+test('out of reach, one line stands for every send, and the rows come back with the board', { skip: !chromeInstalled }, () => onBoard({}, async ({ ev }) => {
+  await ev(`T.enqueue('t2', { text: 'One' })`);
+  await ev(`T.enqueue('t3', { text: 'Two' })`);
+  await ev('T.failAll()');
+  await ev('T.age(20)');
+  await ev('T.link(false)');
+  const out = await ev('T.late()');
+  assert.deepEqual([out.says, out.rows], ['Can’t reach the board', []]);
+  assert.match(out.text, /Can’t reach the board · since \d{1,2}:\d\d/);
+  await ev('T.link(true)');
+  assert.equal((await ev('T.late()')).rows.length, 2);
+  await ev(`T.landing(true)`);
+  assert.equal(await ev('T.late()'), null, 'the down landing speaks alone');
+  await ev(`T.landing(false)`);
+  assert.equal((await ev('T.late()')).says, 'Still trying');
+}));
+
+test('twelve sends at 390px are each named in full, the banner scrolling inside itself', { skip: !chromeInstalled }, () => onBoard({ height: 420 }, async ({ ev }) => {
+  for (let i = 0; i < 12; i++) await ev(`T.enqueue('t${i}', { text: 'A reply' })`);
+  await ev('T.failAll()');
+  await ev('T.age(20)');
+  const late = await ev('T.late()');
+  assert.equal(late.rows.length, 12);
+  assert.deepEqual([late.scrolls, late.sideways, late.top >= 12, late.bottom <= 420 - 49], [true, false, true, true]);
+  assert.equal(await ev('T.lastRowShows()'), true, 'the last row is reached by scrolling the banner');
+}));
+
+for (const width of [390, 1280]) {
+  test(`at ${width}px nothing on screen moves as the banner comes or goes, scrolled down the board or at its top`, { skip: !chromeInstalled }, () => onBoard({ width }, async ({ ev }) => {
+    const late = async () => { await ev(`T.enqueue('t44', { text: 'A reply' })`); await ev('T.failAll()'); await ev('T.age(20)'); };
+    const gone = () => ev(`T.saved('t44')`);
+    const near = (a, b, what) => assert.ok(Math.abs(a - b) <= 1, `${what}: ${b} → ${a}`);
+    await ev(`T.place('t30', -2)`);
+    const down = await ev(`T.top('t31')`);
+    await late();
+    near(await ev(`T.top('t31')`), down, 'scrolled down, as it comes');
+    const banner = await ev('T.late()');
+    const main = await ev('T.column()');
+    assert.ok(banner.top >= main.top && banner.left >= main.left && banner.right <= main.right, `it lies over the top of the board: ${JSON.stringify([banner, main])}`);
+    await gone();
+    near(await ev(`T.top('t31')`), down, 'scrolled down, as it goes');
+
+    await ev('T.scrollTo(0)');
+    const top = await ev(`T.top('reviewed')`);
+    await late();
+    near(await ev(`T.top('reviewed')`), top, 'at the top, as it comes');
+    await ev('T.scrollTo(0)');
+    const under = await ev(`T.top('reviewed')`);
+    near(under - top, (await ev('T.late()')).room, 'the room above it is as tall as the banner');
+    const clear = await ev('T.late()');
+    assert.ok(await ev('T.lanesTop()') >= clear.bottom - 1, `at the top, the board starts below the banner: ${await ev('T.lanesTop()')} and ${clear.bottom}`);
+    await gone();
+    near(await ev(`T.top('reviewed')`), under, 'gone at the top, its room kept while it is on screen');
+    await ev('T.scrollTo(200)');
+    await ev('T.givenBack()');
+    near(await ev(`T.top('reviewed')`), under - 200, 'with nothing moving');
+    await ev('T.scrollTo(0)');
+    near(await ev(`T.top('reviewed')`), top, 'the board is as it was');
+  }));
+}
+
+test('on a board too short to scroll, nothing moves as the banner comes', { skip: !chromeInstalled }, () => onBoard({}, async ({ ev }) => {
+  await ev('T.only(2)');
+  const top = await ev(`T.top('reviewed')`);
+  await ev(`T.enqueue('done', { text: 'A reply' })`);
+  await ev('T.failAll()');
+  await ev('T.age(20)');
+  assert.ok(Math.abs(await ev(`T.top('reviewed')`) - top) <= 1);
 }));
