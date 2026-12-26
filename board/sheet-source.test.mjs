@@ -62,7 +62,8 @@ function scenario() {
   const laneEl = (lane) => /** @type {HTMLDetailsElement} */ (root.querySelector(`details.lane[data-lane="${lane}"]`));
   const laneOf = (id) => /** @type {HTMLElement} */ (el(id)?.closest('details.lane'))?.dataset.lane;
   const frame = () => new Promise((r) => requestAnimationFrame(r));
-  const settle = async (n = 6) => { for (let i = 0; i < n; i++) await frame(); };
+  // Two frames: the first runs the scroll events, then layout, then the ResizeObservers, and the second what those did.
+  const settle = async () => { await frame(); await frame(); };
   const drawn = async (ok, what) => { for (let i = 0; i < 600 && !ok(); i++) await frame(); if (!ok()) throw new Error(`never ${what}`); await settle(); };
   const visible = (node) => node.checkVisibility() && node.getBoundingClientRect().height > 0;
   win.T = {
@@ -72,6 +73,9 @@ function scenario() {
     lane: laneOf,
     isOpen: (id) => el(id).open,
     sheets: () => win.BoardUI.openSheets().map((s) => s.id),
+    // Resolves once count dialogs are open, one still sliding shut among them.
+    dialogs: (count) => drawn(() => document.querySelectorAll('dialog[open]').length === count, `had ${count} dialogs`),
+    opened: (id) => drawn(() => el(id).open, `opened ${id}`),
     // Opens card id and scrolls its top to y px down the window.
     async place(id, y) {
       if (!el(id).open) { el(id).open = true; await drawn(() => el(id).querySelector('a[href^="notes.html"]'), 'opened'); }
@@ -79,10 +83,12 @@ function scenario() {
       await settle();
       return this.top(id);
     },
-    // The middle of the first drawn match of selector, for a real tap.
+    // The middle of the first drawn match of selector, for a real tap, once it stands still: a sheet slides open.
     async centre(selector) {
       const found = () => [...document.querySelectorAll(selector)].find(visible);
       await drawn(found, `drew ${selector}`);
+      let top;
+      await drawn(() => top === (top = found().getBoundingClientRect().top), `held ${selector} still`);
       const r = found().getBoundingClientRect();
       return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
     },
@@ -252,11 +258,11 @@ test('on a phone the card is back only as the last sheet closes, and as a sheet 
   await ev(`T.place('t20', ${AT})`);
   await tap(notes('t20'));
   await ev('T.second()');
-  await ev('T.settle(20)');
+  await ev('T.dialogs(2)');
   assert.equal((await ev('T.sheets()')).length, 2);
   await ev(`T.scrollBy(120)`);
   await ev('T.escape()');
-  await ev('T.settle(20)');
+  await ev('T.dialogs(1)');
   assert.deepEqual(await ev('T.sheets()'), ['readerSheet']);
   near(await ev(`T.top('t20')`), AT - 120, 'one sheet still covers the page');
   await tap(CLOSE);
@@ -277,8 +283,8 @@ test('on a phone a link in the sheet lands its task, and the owner’s own scrol
   await ev(`T.place('t20', ${AT})`);
   await tap(notes('t20'));
   await tap('#readerSheet a[href*="selectedCard"]');
-  await ev('T.settle(30)');
-  assert.ok(await ev(`T.isOpen('t35')`), 'the linked task opened');
+  await ev('T.closed()');
+  await ev(`T.opened('t35')`);
   const top = await ev(`T.top('t35')`);
   assert.ok(top >= 0 && top <= 40, `it landed ${top}px down the screen`);
 

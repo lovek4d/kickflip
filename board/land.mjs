@@ -199,6 +199,8 @@ export async function landInTurn(tree, { hold = false, task = {}, lockWait, sync
   const { repo, onto } = landsIn(tree);
   const name = ref ?? branch;
   const asked = Date.now();
+  // A release's land runs the browser tests as the nightly does (test-runs.mjs affectedRun), so it goes by its time limit.
+  const releasing = git(repo, 'log', '--format=%s', `${onto}..${branch}`).out.split('\n').some((subject) => releaseVersion(subject));
   // times is told the landed commit under the lock, so a land that finds base moved reads whose commit moved it.
   const fastForward = async (head) => {
     await sync();
@@ -206,7 +208,7 @@ export async function landInTurn(tree, { hold = false, task = {}, lockWait, sync
     if (landed) await task.times?.landed(landed.commit);
     return landed;
   };
-  return throughTestGate('land', { dir, repo, branch, base, name, whose: site ? { site, key, name } : undefined }, task, {
+  return throughTestGate('land', { dir, repo, branch, base, name, whose: site ? { site, key, name, suite: releasing ? 'nightly' : 'land' } : undefined }, task, {
     nothingToTest: () => needsNoTests(tree),
     prepare: () => prepareLand(tree, { say }),
     runTests: runTests ?? repoRun({ site, base: onto, say }),

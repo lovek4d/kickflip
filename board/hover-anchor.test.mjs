@@ -62,7 +62,8 @@ function scenario() {
   const top = (what) => target(what).getBoundingClientRect().top;
   /** @type {() => Promise<void>} */
   const frame = () => new Promise((r) => requestAnimationFrame(() => r()));
-  const settle = async (n = 6) => { for (let i = 0; i < n; i++) await frame(); };
+  // Two frames: the first runs the scroll events, then layout, then the ResizeObservers, and the second what those did.
+  const settle = async () => { await frame(); await frame(); };
   const drawn = async (ok) => { for (let i = 0; i < 600 && !ok(); i++) await frame(); if (!ok()) throw new Error('never drawn'); await settle(); };
   window['T'] = {
     ready: () => drawn(() => el('t29')),

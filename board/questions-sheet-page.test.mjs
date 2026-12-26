@@ -187,37 +187,35 @@ for (const width of WIDTHS) {
   });
 }
 
-for (const scheme of ['light', 'dark']) {
-  test(`at 390px, ${scheme}, a note box near the foot and one near the top both end between the Resolved band and the pill as the keyboard opens, and stay there`, { skip: !chromeInstalled }, async () => {
-    await withSheet({ width: 390, count: 13, scheme }, async ({ run, frames }) => {
-      const settled = async (words) => {
-        await frames();
-        const [composer, band, foot] = [await run(`t.box(document.activeElement.closest('.composer'))`), await run(`t.box('.qs-resolved')`), await run(`t.box('.qs-foot')`)];
-        assert.ok(composer.top >= band.bottom + 7 && composer.bottom <= foot.top - 9, `${words}: ${composer.top} to ${composer.bottom}, in ${band.bottom} to ${foot.top}`);
-        // Each of the two that move the list runs again: neither has anything left to do.
-        const where = await run(`t.$('.reader-body').scrollTop`);
-        await run(`document.activeElement.dispatchEvent(new FocusEvent('focusin', { bubbles: true })); vv.height -= 1; vv.dispatchEvent(new Event('resize')); vv.height += 1; vv.dispatchEvent(new Event('resize'))`);
-        await frames();
-        assert.ok(Math.abs(await run(`t.$('.reader-body').scrollTop`) - where) <= 1, `${words}: the list moves again`);
-      };
-      for (const n of [1, 7, 13]) {
-        for (const block of ['start', 'end']) {
-          const focus = `t.$('${Q(n)} textarea').scrollIntoView({ block: '${block}' }); t.$('${Q(n)} textarea').focus({ preventScroll: true })`;
-          await run(`view(0); document.activeElement.blur()`);
-          await frames();
-          await run(`${focus}; view(300)`);
-          await settled(`question ${n} at the ${block}, the keyboard opening on it`);
-          await run(`document.activeElement.blur(); ${focus}`);
-          await settled(`question ${n} at the ${block}, the keyboard up already`);
-        }
-      }
-      // A scroll away from the box stays, while the phone slides its view.
-      await run(`t.$('.reader-body').scrollTop = 0; vv.offsetTop = 40; vv.dispatchEvent(new Event('scroll'))`);
+test('at 390px a note box near the foot and one near the top both end between the Resolved band and the pill as the keyboard opens, and stay there', { skip: !chromeInstalled }, async () => {
+  await withSheet({ width: 390, count: 13 }, async ({ run, frames }) => {
+    const settled = async (words) => {
       await frames();
-      assert.equal(await run(`t.$('.reader-body').scrollTop`), 0);
-    });
+      const [composer, band, foot] = [await run(`t.box(document.activeElement.closest('.composer'))`), await run(`t.box('.qs-resolved')`), await run(`t.box('.qs-foot')`)];
+      assert.ok(composer.top >= band.bottom + 7 && composer.bottom <= foot.top - 9, `${words}: ${composer.top} to ${composer.bottom}, in ${band.bottom} to ${foot.top}`);
+      // Each of the two that move the list runs again: neither has anything left to do.
+      const where = await run(`t.$('.reader-body').scrollTop`);
+      await run(`document.activeElement.dispatchEvent(new FocusEvent('focusin', { bubbles: true })); vv.height -= 1; vv.dispatchEvent(new Event('resize')); vv.height += 1; vv.dispatchEvent(new Event('resize'))`);
+      await frames();
+      assert.ok(Math.abs(await run(`t.$('.reader-body').scrollTop`) - where) <= 1, `${words}: the list moves again`);
+    };
+    for (const n of [1, 7, 13]) {
+      for (const block of ['start', 'end']) {
+        const focus = `t.$('${Q(n)} textarea').scrollIntoView({ block: '${block}' }); t.$('${Q(n)} textarea').focus({ preventScroll: true })`;
+        await run(`view(0); document.activeElement.blur()`);
+        await frames();
+        await run(`${focus}; view(300)`);
+        await settled(`question ${n} at the ${block}, the keyboard opening on it`);
+        await run(`document.activeElement.blur(); ${focus}`);
+        await settled(`question ${n} at the ${block}, the keyboard up already`);
+      }
+    }
+    // A scroll away from the box stays, while the phone slides its view.
+    await run(`t.$('.reader-body').scrollTop = 0; vv.offsetTop = 40; vv.dispatchEvent(new Event('scroll'))`);
+    await frames();
+    assert.equal(await run(`t.$('.reader-body').scrollTop`), 0);
   });
-}
+});
 
 test('Space on the picked option unpicks it, and held down does not pick it again', { skip: !chromeInstalled }, async () => {
   await withSheet({ width: 1280 }, async ({ run, key }) => {

@@ -9,7 +9,7 @@ import { spawn, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { testSuiteArgv } from '../board/background.mjs';
-import { processLines, unansweredLines } from './chrome-state.mjs';
+import { endLine, processLines, unansweredLines } from './chrome-state.mjs';
 import { ClosedError, connect, UnansweredError } from './devtools.mjs';
 import { runDir } from './run-dir.mjs';
 
@@ -17,6 +17,9 @@ import { runDir } from './run-dir.mjs';
 export const chromePath = () => process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 export class ChromeStartError extends Error {}
 const COULD_NOT_START = 'could not start Chrome';
+// The code of an error that says a Chrome that had started is gone, or its connection is, so no check failed: a test run
+// runs that file once more (board/test-runs.mjs nodeTests).
+export const CHROME_LOST = 'ERR_CHROME_LOST';
 
 // How long a launch waits for the DevTools port file. A host running the whole suite at once starts Chromes slowly.
 const START_WAIT_MS = 45000;
@@ -32,7 +35,8 @@ const DRAWS_COVERED = '--disable-backgrounding-occluded-windows';
 
 // The Chromes this process started and has not stopped. The process's exit, including a process.exit from
 // exit-with-run.mjs at a file's limit, kills their groups; a SIGKILL gives no exit, so sweepOrphanChromes ends those.
-// Each pid's {port, errors}: its DevTools port, once it has one, and the file its error output goes to.
+// Each pid's {port, errors, exited}: its DevTools port, once it has one, the file its error output goes to, and a promise
+// of how it exited, {code, signal}.
 const running = new Map();
 // The ports of the Chromes this process has stopped, or is stopping, until one it launches takes the port again.
 const stopping = new Set();
@@ -74,9 +78,9 @@ async function launchOnce(dir, flags) {
     // The account's own home, not a $HOME a caller pointed elsewhere: Chrome's network stack stalls on a home without its keychain.
     { stdio: ['ignore', 'ignore', errorsFd], env, cwd: dir, detached: true });
   fs.closeSync(errorsFd);
-  const record = { port: '', errors };
+  const exited = new Promise((resolve) => chrome.once('exit', (code, signal) => resolve({ code, signal })));
+  const record = { port: '', errors, exited };
   running.set(chrome.pid, record);
-  const exited = new Promise((resolve) => chrome.once('exit', resolve));
   const stop = async () => {
     stopping.add(record.port);
     running.delete(chrome.pid);
@@ -95,10 +99,17 @@ async function launchOnce(dir, flags) {
   return { port: record.port, stop };
 }
 
-// → the Chrome this process started on port, {pid, errors}, or null.
+// → the Chrome this process started on port, {pid, errors, exited}, or null.
 function startedOn(port) {
   const [pid, record] = [...running].find(([, chrome]) => chrome.port === String(port)) ?? [];
-  return pid ? { pid, errors: record.errors } : null;
+  return pid ? { pid, errors: record.errors, exited: record.exited } : null;
+}
+
+// → error, coded as a lost Chrome, whose message has first, then whether the Chrome on port ended, then its processes.
+async function lostError(ErrorType, first, port) {
+  const chrome = startedOn(port);
+  const lines = chrome ? [await endLine(chrome), ...await processLines(chrome.pid, chrome.errors)] : [];
+  return Object.assign(new ErrorType([first, ...lines].join('\n')), { code: CHROME_LOST });
 }
 
 // → {port, stop} for a Chrome running with its profile in dir. A busy host can leave Chrome without a port, so a launch
@@ -122,18 +133,18 @@ const ANSWER_WAIT_MS = 60000;
 // (docs/adr/2026-12-25-1930-a-stuck-test-page-says-why-and-the-heavy-line-holds-the-mac-awake.md).
 export async function openTab(port) {
   const target = await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: 'PUT' }).then((r) => r.json(), () => null);
-  if (!target?.webSocketDebuggerUrl) throw new ChromeStartError(COULD_NOT_START);
+  if (!target?.webSocketDebuggerUrl) throw await lostError(ChromeStartError, COULD_NOT_START, port);
   const url = target.webSocketDebuggerUrl;
   // A Chrome this process is stopping closes its connections itself.
-  const link = await connect(url, ANSWER_WAIT_MS, () => stopping.has(String(port))).catch(() => { throw new ChromeStartError(COULD_NOT_START); });
+  const link = await connect(url, ANSWER_WAIT_MS, () => stopping.has(String(port))).catch(async () => { throw await lostError(ChromeStartError, COULD_NOT_START, port); });
   let crashed = false;
   link.on((m) => { if (m.method === 'Inspector.targetCrashed') crashed = true; });
   const cdp = async (method, params = {}, limit = ANSWER_WAIT_MS) => {
     const sent = new Date();
     try { return await link.send(method, params, limit); } catch (e) {
-      const chrome = startedOn(port);
-      if (e instanceof ClosedError) throw new Error([e.message, ...(chrome ? await processLines(chrome.pid, chrome.errors) : [])].join('\n'));
+      if (e instanceof ClosedError) throw await lostError(Error, e.message, port);
       if (!(e instanceof UnansweredError)) throw e;
+      const chrome = startedOn(port);
       throw new Error([e.message, ...await unansweredLines({ link, url, port, chrome, crashed: () => crashed, sent })].join('\n'));
     }
   };

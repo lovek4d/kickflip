@@ -10,7 +10,8 @@ import { fileURLToPath } from 'node:url';
 import { BoardError, landRefusal } from './checks.mjs';
 import { readTestsNormalPriority } from '../shared/hub-settings.mjs';
 import { nodeBin } from '../bin/install.mjs';
-import { affectedTests, checkTests, ownTests } from './affected.mjs';
+import { affectedTests, browserTests, checkTests, ownTests } from './affected.mjs';
+import { releaseVersion } from './commit-message.mjs';
 import { sweepOrphanChromes } from '../shared/chrome.mjs';
 import { stopAll } from '../shared/process-tree.mjs';
 import { deadRunDirs, hostTmpEnv, isDeadRunDir, makeRunDir } from '../shared/run-dir.mjs';
@@ -56,7 +57,8 @@ const EXIT_WITH_STARTER = path.join(path.dirname(fileURLToPath(import.meta.url))
 export const testArgs = (testLimit, files) => ['--test', `--require=${EXIT_WITH_STARTER}`, `--require=${TEST_FILE_TIMES}`, '--test-reporter=tap', `--test-concurrency=${testConcurrency()}`, `--test-timeout=${testLimit}`, ...files];
 
 // The worktree's tests, as a promise, at Hub settings' Test Suites priority (startRun): files, repo-relative, else every
-// *.test.mjs file in it, testConcurrency() of them at once. NODE_TEST_CONTEXT is dropped, since a run started from inside a test would otherwise report to that test's runner instead of exiting with its own result. KICKFLIP_TAILSCALE is a failing
+// *.test.mjs file in it, testConcurrency() of them at once. NODE_TEST_CONTEXT is dropped, since a run started from inside a test would otherwise report to that test's runner instead of exiting with its own result,
+// and KICKFLIP_BROWSER_TESTS, since which tests a run leaves out is for its own env to say. KICKFLIP_TAILSCALE is a failing
 // stub, so a test's hub never reaches the host's Tailscale; a test with its own stub names it. The run's keeper kills it
 // with everything it started once this process is gone (startRun); a node process of it that made itself a daemon, which
 // the keeper can't find, exits by itself (exit-with-run.mjs). Each test fails once it runs past
@@ -73,7 +75,7 @@ export const testArgs = (testLimit, files) => ['--test', `--require=${EXIT_WITH_
 // left behind are swept at its end, and those of runs that were killed at its start (docs/adr/2026-11-22-2350-a-test-files-headless-chrome-ends-with-it.md),
 // and the temp folder its TMPDIR names is removed.
 /** @param {string} dir @param {{files?: string[], testLimit?: number, fileLimit?: number, watch?: import('./test-watch.mjs').Watch, report?: any, every?: number, env?: any}} [opts] @returns {Promise<any>} */
-export function nodeTests(dir, { files: chosen, testLimit = 5 * 60 * 1000, fileLimit = 10 * 60 * 1000, watch, report, every = REPORT_EVERY, env: added } = {}) {
+function runFiles(dir, { files: chosen, testLimit = 5 * 60 * 1000, fileLimit = 10 * 60 * 1000, watch, report, every = REPORT_EVERY, env: added } = {}) {
   sweepOrphanChromes(deadRunDirs()).catch(() => {}); // a ps that fails leaves the sweep for the next run
   const files = chosen ? chosen.map((f) => path.join(dir, f)) : testFiles(dir);
   if (!files.length) return Promise.resolve({ ok: true, pass: 0, fail: 0 });
@@ -88,7 +90,7 @@ export function nodeTests(dir, { files: chosen, testLimit = 5 * 60 * 1000, fileL
     said.push(report.update(`${done.length} tests run, ${done.filter(Boolean).length} failing`));
   }, every);
   // Without KICKFLIP_HOST_TMPDIR a land a test starts keeps the run's TMPDIR (shared/run-dir.mjs hostTmpEnv).
-  const { NODE_TEST_CONTEXT: _, KICKFLIP_HOST_TMPDIR: __, ...rest } = process.env;
+  const { NODE_TEST_CONTEXT: _, KICKFLIP_HOST_TMPDIR: __, KICKFLIP_BROWSER_TESTS: ___, ...rest } = process.env;
   // A run started from inside a run's test has an import already, maybe another checkout's copy: this run's replaces it.
   const exitWithRun = `--import=${JSON.stringify(EXIT_WITH_RUN)}`;
   const options = [rest.NODE_OPTIONS?.replace(/\s*--import="[^"]*\/exit-with-run\.mjs"/g, '').trim(), exitWithRun].filter(Boolean).join(' ');
@@ -117,19 +119,53 @@ export function nodeTests(dir, { files: chosen, testLimit = 5 * 60 * 1000, fileL
     // The runner's own args name every file, so only its children's name the files still running.
     const children = left?.filter((line) => Number.parseInt(line, 10) !== run.pid);
     if (left) result.hung = { ...watch.stopped(), files: files.filter((f) => children.some((p) => p.includes(f))).map((f) => path.relative(dir, f)) };
-    result.failures = failed.map((f) => f.text);
-    // The failing tests' names, without a parent that failed over its own subtests.
-    result.failedTests = failed.map((f) => f.name).filter((name, _, names) => !names.some((n) => n.startsWith(`${name} > `)));
-    // The test files holding a failing test, by the location the runner reports for it, each with its failures' keys.
-    result.failedFiles = files.map((f) => path.relative(dir, f)).filter((rel) => failed.some((f) => f.location?.includes(`/${rel}:`)));
-    result.signatures = Object.fromEntries(result.failedFiles.map((rel) => [rel, failed.filter((f) => f.location?.includes(`/${rel}:`)).map((f) => f.key)]));
-    // The failing files with a failure before their checks ran (tapFailures setup).
-    result.setupFiles = result.failedFiles.filter((rel) => failed.some((f) => f.setup && f.location?.includes(`/${rel}:`)));
     const firstErr = stderr.trim().split('\n')[0];
     result.error = `${signal ? `test runner killed by ${signal}` : `test runner exited ${status}`}${firstErr ? `: ${firstErr}` : ''}`;
+    // Each failing test with its file, by the location the runner reports for it.
+    result.failed = failed.map((f) => ({ ...f, file: files.map((file) => path.relative(dir, file)).find((rel) => f.location?.includes(`/${rel}:`)) }));
     return result;
   });
 }
+
+// nodeTests' answer for a failed run of runFiles.
+function failedRun({ failed, ...result }) {
+  // Sorted: the runner reports files in the order they end.
+  const failedFiles = [...new Set(failed.map((f) => f.file).filter(Boolean))].sort();
+  const of = (rel) => failed.filter((f) => f.file === rel);
+  return {
+    ...result,
+    failures: failed.map((f) => f.text),
+    // The failing tests' names, without a parent that failed over its own subtests.
+    failedTests: failed.map((f) => f.name).filter((name, _, names) => !names.some((n) => n.startsWith(`${name} > `))),
+    // The test files holding a failing test, each with its failures' keys.
+    failedFiles,
+    signatures: Object.fromEntries(failedFiles.map((rel) => [rel, of(rel).map((f) => f.key)])),
+    // The failing files with a failure before their checks ran (tapFailures setup).
+    setupFiles: failedFiles.filter((rel) => of(rel).some((f) => f.setup)),
+  };
+}
+
+// [A test file that loses its Chrome runs once more](../docs/adr/2026-12-25-2359-a-test-file-that-loses-its-chrome-runs-once-more.md)
+// runFiles' run, and one more of each file that failed only as its Chrome was lost, with no check failing. The second
+// run's results stand for those files, and chromeLost is [{files, log}], what ran again and the first run's output.
+/** @type {typeof runFiles} */
+export async function nodeTests(dir, opts = {}) {
+  const first = await runFiles(dir, opts);
+  if (first.ok) return first;
+  const lost = [...new Set(first.failed.filter((f) => f.chromeLost && f.file).map((f) => f.file))]
+    .filter((rel) => first.failed.every((f) => f.file !== rel || f.chromeLost || f.follows));
+  if (first.hung || !lost.length) return failedRun(first);
+  const { report } = opts;
+  const again = await runFiles(dir, { ...opts, files: lost, report: report && { ...report, start: (_, of) => report.start(`${lost.join(', ')} again, with a new Chrome`, of) } });
+  const others = first.failed.filter((f) => !lost.includes(f.file));
+  const gone = first.failed.length - others.length;
+  const chromeLost = [{ files: lost, log: first.log }];
+  const counts = { pass: first.pass + gone - again.fail, fail: first.fail - gone + again.fail };
+  if (again.ok && !others.length) return { ok: true, ...counts, chromeLost };
+  return failedRun({ ...first, ...(again.ok ? {} : again), ...counts, chromeLost, failed: [...others, ...(again.failed ?? [])] });
+}
+// What a run's lines say of a file that ran again (nodeTests chromeLost).
+export const chromeLostWords = ({ files, log }) => `${files.join(', ')} lost Chrome with no check failing, so ran once more with a new one${log ? `; the first output: ${log}` : ''}`;
 // A test's line in the runner's TAP, once it finished: "ok" or "not ok", its number and name.
 const TEST_DONE = /^(not )?ok \d+ /m;
 // How often a run's progress is reported.
@@ -286,8 +322,8 @@ function stagedTests(dir, base, say) {
   return { files, full, touched, early, stage, what };
 }
 // One stage's files run (nodeTests), its report's start led by the stage's name, for the card's live line.
-const runStage = (dir, stage, files, { report, watch }) => nodeTests(dir, {
-  files, watch, report: report && { ...report, start: (words, opts) => report.start(`${stage}, ${words}`, opts) },
+const runStage = (dir, stage, files, { report, watch, env = undefined }) => nodeTests(dir, {
+  files, watch, env, report: report && { ...report, start: (words, opts) => report.start(`${stage}, ${words}`, opts) },
 });
 
 // The tests the change in a worktree since base affects, as passTests' runTests, saying which run.
@@ -295,22 +331,29 @@ const runStage = (dir, stage, files, { report, watch }) => nodeTests(dir, {
 // the early ones (stagedTests) run first, the rest only once they pass, answering as one (counts summed, else the
 // failing run's). A first run that fails answers with rest(), the other files' run, for passTests to start once it
 // excuses the failure.
+// [A land leaves the browser tests it didn't edit to the nightly](../docs/adr/2026-12-25-2330-a-land-leaves-the-browser-tests-it-didnt-edit-to-the-nightly.md):
+// the files the change doesn't add or edit run without their browser tests, but for a release's, which ships what the
+// base holds. The answer's env is what its run had, for a rerun on the base, and release says it was a release's.
 /** @param {string} base @param {(line: string) => void} [say] @returns {(dir: string, opts?: {report?: any, watch?: any}) => Promise<any>} */
 export const affectedRun = (base, say = console.log) => async (dir, { report, watch } = {}) => {
   const { files, full, touched, early, stage, what } = stagedTests(dir, base, say);
-  if (!early.length || early.length === files.length) {
-    say(full ? `testing every test file, as ${full}` : `testing the ${files.length} test files the change affects`);
-    return { ...await nodeTests(dir, { files, report, watch }), touched };
+  const others = files.filter((f) => !early.includes(f));
+  const release = Boolean(releaseVersion(git(dir, 'log', '-1', '--format=%s').out));
+  const left = release ? 0 : browserTests(dir, others).length;
+  const leaving = left ? `, ${left} without ${left === 1 ? 'its' : 'their'} browser tests, which the nightly runs` : '';
+  const env = left ? { KICKFLIP_BROWSER_TESTS: 'off' } : undefined;
+  if (!early.length || !others.length) {
+    say(`${full ? `testing every test file, as ${full}` : `testing the ${files.length} test files the change affects`}${leaving}`);
+    return { ...await nodeTests(dir, { files, report, watch, env }), touched, env, release };
   }
   say(`testing ${what} first, ${early.length} test files`);
   const first = await runStage(dir, stage, early, { report, watch });
   const rest = async () => {
-    const others = files.filter((f) => !early.includes(f));
-    say(full ? `testing every other test file, as ${full}` : `testing the other ${others.length} test files the change affects`);
-    const second = await runStage(dir, 'other tests', others, { report, watch });
-    return { ...second, pass: first.pass + second.pass, fail: first.fail + second.fail, touched };
+    say(`${full ? `testing every other test file, as ${full}` : `testing the other ${others.length} test files the change affects`}${leaving}`);
+    const second = await runStage(dir, 'other tests', others, { report, watch, env });
+    return { ...second, pass: first.pass + second.pass, fail: first.fail + second.fail, touched, env, release, chromeLost: [...(first.chromeLost ?? []), ...(second.chromeLost ?? [])] };
   };
-  return first.ok ? rest() : { ...first, touched, rest };
+  return first.ok ? rest() : { ...first, touched, release, rest };
 };
 // [A hand-back runs the change's own tests and the repo checks](../docs/adr/2026-12-22-0515-a-hand-back-runs-the-changes-own-tests-and-the-repo-checks.md)
 // affectedRun's first stage alone, as passTests' runTests: the early tests (stagedTests), the rest left to the land.
@@ -324,10 +367,10 @@ export const checksRun = (base, say = console.log) => async (dir, { report, watc
 // docs/adr/2026-11-14-1530-a-land-reruns-an-untouched-failing-test-on-main.md
 // Runs test files on base's commit in a checkout of its own (onCheckout). → {failedFiles: the files among them that
 // fail there too, signatures: each one's failures' keys, setupFiles: those that failed before their checks (nodeTests)}.
-/** @param {string} repo @param {string} base @param {string[]} files @param {{watch?: import('./test-watch.mjs').Watch}} [of] the run they failed in */
-export function failingOnBase(repo, base, files, { watch } = {}) {
+/** @param {string} repo @param {string} base @param {string[]} files @param {{watch?: import('./test-watch.mjs').Watch, env?: any}} [of] the run they failed in */
+export function failingOnBase(repo, base, files, { watch, env } = {}) {
   return onCheckout(repo, base, `to rerun ${files.join(', ')}`, async (dir) => {
-    const rerun = await nodeTests(dir, { watch, files: files.filter((f) => fs.existsSync(path.join(dir, f))) });
+    const rerun = await nodeTests(dir, { watch, env, files: files.filter((f) => fs.existsSync(path.join(dir, f))) });
     return rerun.ok ? { failedFiles: [], signatures: {}, setupFiles: [] } : { failedFiles: rerun.failedFiles, signatures: rerun.signatures, setupFiles: rerun.setupFiles };
   });
 }
@@ -409,7 +452,8 @@ export const stoppedTests = ({ after, why, files }) => `tests stopped past their
 // the same failures (signatures), the run passes, answering {failingOnBase: those files}, and the land goes on, the
 // failure left to main's fix (found), not the card.
 // When every one fails there too but a touched one fails differently, the refusal carries failsOnBase, the failing
-// files, so the land waits on main's fix rather than the card's.
+// files, so the land waits on main's fix rather than the card's. A release's (the run's release) does for any failure
+// the base shares: it ships what the base holds.
 // A file that failed before its checks ran, in the run or on base (setupFiles), excuses nothing: a check that never ran
 // on main can't say the change kept it, so the run refuses as the change's own failure
 // (docs/adr/2026-12-10-0511-a-land-excuses-only-a-main-failure-whose-test-reached-its-checks.md).
@@ -423,14 +467,14 @@ export async function passTests(dir, { say = console.log, runTests = nodeTests, 
   // What a run's failure comes to once its failing files are rerun on the base.
   const judge = async (tests, watch) => {
     if (tests.ok || tests.hung || !onBaseRun || !tests.failedFiles?.length) return { tests };
-    const onBase = await onBaseRun(tests.failedFiles, { watch });
+    const onBase = await onBaseRun(tests.failedFiles, { watch, env: tests.env });
     if (watch?.stopped()) return { tests: { ...tests, hung: { ...watch.stopped(), files: tests.failedFiles } } };
     if (!tests.failedFiles.every((f) => onBase.failedFiles.includes(f))) return { tests };
     const unchecked = tests.failedFiles.filter((f) => tests.setupFiles?.includes(f) || onBase.setupFiles?.includes(f));
     if (unchecked.length) return { tests, unchecked };
     const same = (f) => tests.touched?.includes(f) === false
       || JSON.stringify([...tests.signatures[f]].sort()) === JSON.stringify([...onBase.signatures[f]].sort());
-    return tests.failedFiles.every(same) ? { tests, excused: tests.failedFiles } : { tests, failsOnBase: tests.failedFiles };
+    return !tests.release && tests.failedFiles.every(same) ? { tests, excused: tests.failedFiles } : { tests, failsOnBase: tests.failedFiles };
   };
   /** @param {import('./test-watch.mjs').Watch} [watch] @returns {Promise<any>} */
   const verdict = async (watch) => {
@@ -443,6 +487,7 @@ export async function passTests(dir, { say = console.log, runTests = nodeTests, 
   };
   const { tests, failsOnBase, excused, unchecked = [] } = await withinLimit(dir, whose, verdict, (v) => v.tests.ok && !v.excused, signal);
   signal?.throwIfAborted();
+  for (const lost of tests.chromeLost ?? []) say(chromeLostWords(lost));
   if (excused) {
     say(`${excused.join(', ')} fail on the base too, so the change didn't break them`);
     return { failingOnBase: excused };

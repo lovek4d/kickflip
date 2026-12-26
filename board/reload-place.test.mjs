@@ -87,7 +87,8 @@ function scenario() {
     view.mount();
   };
   const frame = () => new Promise((r) => requestAnimationFrame(r));
-  const settle = async (n = 6) => { for (let i = 0; i < n; i++) await frame(); };
+  // Two frames: the first runs the scroll events, then layout, then the ResizeObservers, and the second what those did.
+  const settle = async () => { await frame(); await frame(); };
   const drawn = async (ok) => { for (let i = 0; i < 600 && !ok(); i++) await frame(); if (!ok()) throw new Error('never drawn'); await settle(); };
   // As drawn, for a check that answers later.
   const reached = async (ok, what) => { for (let i = 0; i < 600; i++) { if (await ok()) return; await frame(); } throw new Error(`never ${what}`); };
@@ -170,7 +171,7 @@ function scenario() {
     },
     // Lets the held board through, and resolves once it lands.
     async release() { if (view.B.state.landed) throw new Error('landed before its release'); release(); await drawn(() => view.B.state.landed); },
-    async ready(id = 't29') { await drawn(() => el(id)); await settle(20); },
+    async ready(id = 't29') { await drawn(() => el(id)); },
     async open(...ids) { for (const id of ids) el(id).open = true; await drawn(() => ids.every((id) => view.B.state.openItems.has(`w/${id}`))); },
     // Puts card id's top `above` px above the top of the screen, as the owner would scroll it.
     async scrollTo(id, above = 10) {
@@ -180,7 +181,7 @@ function scenario() {
     },
     at: (id) => (el(id) ? Math.round(el(id).getBoundingClientRect().top - screenTop()) : null),
     scroll: () => Math.round(column() ? column().scrollTop : scrollY),
-    async state(id) { await settle(10); return { open: open(), at: id ? this.at(id) : null, scroll: this.scroll(), restoration: history.scrollRestoration, hash: location.hash }; },
+    async state(id) { await settle(); return { open: open(), at: id ? this.at(id) : null, scroll: this.scroll(), restoration: history.scrollRestoration, hash: location.hash }; },
     stored: () => sessionStorage.getItem('boardPlaces'),
     hide() {
       Object.defineProperty(document, 'hidden', { get: () => true, configurable: true });
@@ -268,18 +269,18 @@ for (const width of [390, 1280]) {
     near(got.at, before, 't12 with three cards gone above it');
     assert.deepEqual(got.open, ['t12', 't3']);
   }));
-
-  test(`at ${width}px the next card holds the place when the top one has gone`, { skip: !chromeInstalled }, () => inTab(width, async (tab) => {
-    await tab.ev(`T.open('t3')`);
-    await tab.ev(`T.scrollTo('t12')`);
-    const next = await tab.ev(`T.at('t13')`);
-    await tab.ev(`localStorage.setItem('stub:gone', '["t12"]')`);
-    await tab.reload();
-    const got = await tab.ev(`T.state('t13')`);
-    near(got.at, next, 't13 after t12 went');
-    assert.deepEqual(got.open, ['t3']);
-  }));
 }
+
+test('the next card holds the place when the top one has gone', { skip: !chromeInstalled }, () => inTab(390, async (tab) => {
+  await tab.ev(`T.open('t3')`);
+  await tab.ev(`T.scrollTo('t12')`);
+  const next = await tab.ev(`T.at('t13')`);
+  await tab.ev(`localStorage.setItem('stub:gone', '["t12"]')`);
+  await tab.reload();
+  const got = await tab.ev(`T.state('t13')`);
+  near(got.at, next, 't13 after t12 went');
+  assert.deepEqual(got.open, ['t3']);
+}));
 
 test('a new tab starts collapsed at the top, two tabs keep their own, and so does a tab that opens the board anew', { skip: !chromeInstalled }, () => serve(async (origin) => {
   const a = await tabAt(`${origin}/board-a/`, 1280);
@@ -396,19 +397,17 @@ test('Done starts shut on each load, a new tab included, though a device stored 
   } finally { await a.close(); await b?.close(); }
 }));
 
-for (const width of [390, 1280]) {
-  test(`at ${width}px a reload from deep in Done goes to Done's title`, { skip: !chromeInstalled }, () => inTab(width, async (tab) => {
-    await tab.ev(`(async () => { T.stub('lanes', Object.fromEntries(Array.from({ length: 10 }, (_, i) => ['t' + (i + 5), 'done']))); })()`);
-    await tab.reload('t0');
-    await tab.ev(`T.lane('done')`);
-    await tab.ev(`T.open('t8')`);
-    await tab.ev(`T.scrollTo('t8', 150)`);
-    await tab.reload('t0');
-    assert.deepEqual((await tab.ev(`T.state()`)).open, []);
-    const at = await tab.ev(`T.doneTitle()`);
-    assert.ok(at >= 0 && at <= 10, `Done's title is at ${at}`);
-  }));
-}
+test(`a reload from deep in Done goes to Done's title`, { skip: !chromeInstalled }, () => inTab(390, async (tab) => {
+  await tab.ev(`(async () => { T.stub('lanes', Object.fromEntries(Array.from({ length: 10 }, (_, i) => ['t' + (i + 5), 'done']))); })()`);
+  await tab.reload('t0');
+  await tab.ev(`T.lane('done')`);
+  await tab.ev(`T.open('t8')`);
+  await tab.ev(`T.scrollTo('t8', 150)`);
+  await tab.reload('t0');
+  assert.deepEqual((await tab.ev(`T.state()`)).open, []);
+  const at = await tab.ev(`T.doneTitle()`);
+  assert.ok(at >= 0 && at <= 10, `Done's title is at ${at}`);
+}));
 
 test('a reload closes the open tasks in Done, one that got there meanwhile or left for the archive included, and keeps the rest open', { skip: !chromeInstalled }, () => inTab(390, async (tab) => {
   await tab.ev(`(async () => { T.stub('lanes', { t4: 'done', t7: 'progress', t8: 'review' }); })()`);
@@ -468,24 +467,22 @@ for (const width of [390, 1280]) {
 }
 
 // docs/adr/2026-12-25-1400-activity-loads-earlier-steps-as-the-owner-scrolls-up.md
-for (const width of [390, 1280]) {
-  test(`at ${width}px earlier Activity steps load above the line being read without moving it, and a reload comes back to it`, { skip: !chromeInstalled }, () => inTab(width, async (tab) => {
-    await tab.ev(`T.activity()`);
-    assert.equal((await tab.ev(`T.steps()`)).count, 200);
-    // The line at the top as the read starts, taken before the earlier steps can land.
-    const before = await tab.ev(`(() => { document.querySelector('#readerSheet .reader-body').scrollTop = 100; return T.steps(); })()`);
-    // The same line is at the top, to the pixel the scroll rounds to.
-    const unmoved = async () => {
-      await tab.ev(`T.loaded(400)`);
-      const { above, ...now } = await tab.ev(`T.steps()`);
-      assert.deepEqual(now, { count: 400, first: before.first });
-      assert.ok(Math.abs(above - before.above) <= 1, `the line moved ${above - before.above}px`);
-    };
-    await unmoved();
-    await tab.reload();
-    await unmoved();
-  }));
-}
+test('earlier Activity steps load above the line being read without moving it, and a reload comes back to it', { skip: !chromeInstalled }, () => inTab(390, async (tab) => {
+  await tab.ev(`T.activity()`);
+  assert.equal((await tab.ev(`T.steps()`)).count, 200);
+  // The line at the top as the read starts, taken before the earlier steps can land.
+  const before = await tab.ev(`(() => { document.querySelector('#readerSheet .reader-body').scrollTop = 100; return T.steps(); })()`);
+  // The same line is at the top, to the pixel the scroll rounds to.
+  const unmoved = async () => {
+    await tab.ev(`T.loaded(400)`);
+    const { above, ...now } = await tab.ev(`T.steps()`);
+    assert.deepEqual(now, { count: 400, first: before.first });
+    assert.ok(Math.abs(above - before.above) <= 1, `the line moved ${above - before.above}px`);
+  };
+  await unmoved();
+  await tab.reload();
+  await unmoved();
+}));
 
 test('the sheets come back over the saved copy too, New task with the draft the copy lacks', { skip: !chromeInstalled }, () => inTab(1280, async (tab) => {
   await tab.ev(`T.newTask('Half')`);

@@ -54,8 +54,8 @@ function scenario() {
   const top = (id) => el(id).getBoundingClientRect().top;
   const laneOf = (id) => el(id)?.closest('details.lane')?.dataset.lane;
   const frame = () => new Promise((r) => requestAnimationFrame(() => r()));
-  // A few frames: each runs the scroll events, then layout, then the ResizeObservers.
-  const settle = async () => { for (let i = 0; i < 4; i++) await frame(); };
+  // Two frames: the first runs the scroll events, then layout, then the ResizeObservers, and the second what those did.
+  const settle = async () => { await frame(); await frame(); };
   // Waits frame by frame for ok, as the board draws what the stub server answered, then settles.
   const drawn = async (ok) => { for (let i = 0; i < 600 && !ok(); i++) await frame(); if (!ok()) throw new Error('never drawn'); await settle(); };
   // The topmost card on screen, as the board picks it: the first in page order with any part on screen.
@@ -271,7 +271,7 @@ function linkScenario() {
   const el = (id) => root.querySelector(`details.item[data-key="w/${id}"]`);
   const titleTop = (id) => Math.round(el(id).querySelector('summary').getBoundingClientRect().top - screenTop());
   const frame = () => new Promise((r) => requestAnimationFrame(() => r()));
-  const settle = async (n = 6) => { for (let i = 0; i < n; i++) await frame(); };
+  const settle = async (n = 2) => { for (let i = 0; i < n; i++) await frame(); };
   const drawn = async (ok) => { for (let i = 0; i < 600 && !ok(); i++) await frame(); if (!ok()) throw new Error('never drawn'); await settle(); };
   window.T = {
     ready: () => drawn(() => el('t39')),
@@ -319,10 +319,13 @@ function linkScenario() {
     },
     // Done's count, the GET /api/done queries made and the dialog showing, if any.
     async archive() {
-      await settle(20);
+      await settle();
       return { count: root.querySelector('details.lane[data-lane="done"] .count')?.textContent, asks: doneAsks, hash: location.hash,
         dialog: document.querySelector('dialog[open]')?.textContent.trim() || null };
     },
+    // Resolves once Done has asked for a page of its archive.
+    paged: () => drawn(() => doneAsks.some((q) => !q.includes('key='))),
+    noticed: () => drawn(() => document.querySelector('dialog[open]')),
   };
 }
 
@@ -380,6 +383,7 @@ for (const width of [390, 1280]) {
         const gone = await ev(`T.landed('gone1')`);
         assert.equal(gone.lane, 'done', 'the archived card opens in Done');
         await asHigh(gone.top, 'gone1');
+        await ev('T.paged()');
         const archive = await ev('T.archive()');
         assert.deepEqual([countBefore, archive.count], ['325', '325'], "Done's count stays the board's and the archive's cards");
         assert.ok(archive.asks.includes('?key=w%2Fgone1'), `the card came by its exact key: ${archive.asks}`);
@@ -391,6 +395,7 @@ for (const width of [390, 1280]) {
         await asHigh((await ev(`T.landed('${lastDone}')`)).top, `${lastDone}, the last card with Done open,`);
         // A key nothing holds shows a notice and leaves the address.
         await tap({ to: 'nope' });
+        await ev('T.noticed()');
         const none = await ev('T.archive()');
         assert.match(none.dialog || '', /T-nope|w\/nope/, 'a notice names the missing task');
         assert.equal(none.hash, '', 'the address drops it');
@@ -435,7 +440,7 @@ function loadScenario() {
   const el = (id) => /** @type {HTMLDetailsElement} */ (root.querySelector(`details.item[data-key="w/${id}"]`));
   /** @type {() => Promise<void>} */
   const frame = () => new Promise((r) => requestAnimationFrame(() => r()));
-  const settle = async (n = 6) => { for (let i = 0; i < n; i++) await frame(); };
+  const settle = async (n = 2) => { for (let i = 0; i < n; i++) await frame(); };
   const drawn = async (ok) => { for (let i = 0; i < 600 && !ok(); i++) await frame(); if (!ok()) throw new Error('never drawn'); await settle(); };
   window['T'] = {
     ready: () => drawn(() => el('t20')?.open),
@@ -524,7 +529,7 @@ function followScenario() {
   const laneOf = (id) => el(id)?.closest('details.lane')?.getAttribute('data-lane');
   /** @type {() => Promise<void>} */
   const frame = () => new Promise((r) => requestAnimationFrame(() => r()));
-  const settle = async (n = 6) => { for (let i = 0; i < n; i++) await frame(); };
+  const settle = async (n = 2) => { for (let i = 0; i < n; i++) await frame(); };
   const drawn = async (ok) => { for (let i = 0; i < 600 && !ok(); i++) await frame(); if (!ok()) throw new Error('never drawn'); await settle(); };
   const centre = (node) => { const r = node.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
   // The topmost card on screen but `not`, as the board picks it.

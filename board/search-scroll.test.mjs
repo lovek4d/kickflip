@@ -51,7 +51,7 @@ function scenario() {
   const el = (id) => /** @type {HTMLDetailsElement} */ (root.querySelector(`details.item[data-key="w/${id}"]`));
   const titleTop = (id) => Math.round(el(id).querySelector('summary').getBoundingClientRect().top - screen().top);
   const frame = () => new Promise((r) => requestAnimationFrame(() => r(undefined)));
-  const settle = async (count = 6) => { for (let i = 0; i < count; i++) await frame(); };
+  const settle = async (count = 2) => { for (let i = 0; i < count; i++) await frame(); };
   const drawn = async (ok) => { for (let i = 0; i < 600 && !ok(); i++) await frame(); if (!ok()) throw new Error('never drawn'); await settle(); };
   const shown = () => [...root.querySelectorAll('details.item')].filter((d) => d.getBoundingClientRect().height > 0);
   // How far the board can still scroll, and how much scrolls past the last lane beyond main's own bottom padding, none
@@ -71,7 +71,7 @@ function scenario() {
       const field = /** @type {HTMLInputElement} */ (root.querySelector('#searchField'));
       field.value = words;
       field.dispatchEvent(new Event('input', { bubbles: true }));
-      await settle(20);
+      await settle();
     },
     // The first result's title below the screen's top, whether it shows, and the page's scroll, room and spare.
     results() {

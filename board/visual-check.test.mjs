@@ -5,13 +5,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { sharedChrome } from '../shared/test-helpers.mjs';
+import { chromeInstalled, sharedChrome } from '../shared/test-helpers.mjs';
 import { boardWith, home, site, write } from './board-fixture.mjs';
 import { checkVisualReads } from './render-check.mjs';
 import { VISUAL_SHELL } from './agent-briefs.mjs';
 
-const CHROME = process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
-const skip = !fs.existsSync(CHROME) && 'no Chrome';
+const skip = !chromeInstalled && 'no Chrome';
 const chrome = sharedChrome();
 const onChrome = async (fn) => {
   process.env.KICKFLIP_RENDER_CHROME_PORT = chrome.port;

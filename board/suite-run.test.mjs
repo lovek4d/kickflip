@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { HOST_BUSY, affectedRun, checksRun, failingOnBase, nodeTests, onCheckout, passTests, testArgs, testConcurrency, testTurn, untilHostEases } from './test-runs.mjs';
+import { HOST_BUSY, affectedRun, checksRun, failingOnBase, nodeTests, onCheckout, passTests, repoRun, testArgs, testConcurrency, testTurn, untilHostEases } from './test-runs.mjs';
 import { runningNow } from './turn-line.mjs';
 import { machineFile } from '../shared/machine-gate.mjs';
 import { ended, nodeWrites, until, written } from '../shared/test-helpers.mjs';
@@ -407,6 +407,70 @@ test('after a check is excused, a failure among the other files still refuses', 
   fs.appendFileSync(path.join(repo, 'other.test.mjs'), "import * as all from './shared.mjs';\ntest('other three', () => { if (all.broken) throw new Error('broken'); });\n");
   const onBaseRun = (files) => failingOnBase(repo, 'main', files);
   await assert.rejects(passTests(repo, { say: () => {}, runTests: affectedRun('main', () => {}), outcome: 'nothing landed', onBaseRun }), /other three/);
+});
+
+// [A land leaves the browser tests it didn't edit to the nightly](../docs/adr/2026-12-25-2330-a-land-leaves-the-browser-tests-it-didnt-edit-to-the-nightly.md)
+// ownFirstRepo with two tests of the shared module, page.test.mjs and edited.test.mjs, each with a plain case and a drawn
+// one that needs Chrome. The change edits the second when edits is set. Each case that runs leaves its name in ran.
+// pagePasses: whether page.test.mjs's drawn case passes, on main and the change alike.
+function browserRepo(t, { edits = false, pagePasses = true, subject = 'change' } = {}) {
+  const { repo } = ownFirstRepo(t, true);
+  const ran = path.join(path.dirname(repo), 'ran');
+  fs.mkdirSync(ran);
+  const git = (...a) => execFileSync('git', ['-C', repo, ...a], { encoding: 'utf8' });
+  const file = (name, passes = true) => `import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { chromeInstalled } from './helper.mjs';
+import './shared.mjs';
+const ran = (which) => fs.writeFileSync(${JSON.stringify(`${ran}/${name}-`)} + which, '');
+test('plain', () => ran('plain'));
+test('drawn', { skip: !chromeInstalled }, () => { ran('drawn'); assert.ok(${passes}); });
+`;
+  git('switch', '--quiet', 'main');
+  fs.mkdirSync(path.join(repo, 'board'));
+  fs.writeFileSync(path.join(repo, 'board/test-map.json'), '{"browser":"chromeInstalled"}\n');
+  fs.writeFileSync(path.join(repo, 'helper.mjs'), "export const chromeInstalled = process.env.KICKFLIP_BROWSER_TESTS !== 'off';\n");
+  fs.writeFileSync(path.join(repo, 'page.test.mjs'), file('page', pagePasses));
+  fs.writeFileSync(path.join(repo, 'edited.test.mjs'), file('edited'));
+  git('add', '-A');
+  git('commit', '--quiet', '-m', 'browser tests');
+  git('switch', '--quiet', 'change');
+  git('rebase', '--quiet', 'main');
+  if (edits) fs.appendFileSync(path.join(repo, 'edited.test.mjs'), '// edited\n');
+  git('commit', '--quiet', '--all', '--amend', '-m', subject);
+  return { repo, ran: () => fs.readdirSync(ran).sort() };
+}
+
+test('a land runs the browser tests of the files its change edits, and leaves those of the others to the nightly, saying how many', async (t) => {
+  const { repo, ran } = browserRepo(t, { edits: true });
+  const said = [];
+  const run = await affectedRun('main', (l) => said.push(l))(repo);
+  assert.equal(run.ok, true, run.failures?.join('\n'));
+  assert.deepEqual(ran(), ['edited-drawn', 'edited-plain', 'page-plain']);
+  assert.deepEqual(said, ["testing the change's own tests first, 2 test files", 'testing the other 2 test files the change affects, 1 without its browser tests, which the nightly runs']);
+});
+
+test('a land of a change with no test of its own runs no browser test, and a run of every test file runs them all', async (t) => {
+  const { repo, ran } = browserRepo(t);
+  execFileSync('git', ['-C', repo, 'rm', '--quiet', '-f', 'own.test.mjs']);
+  const said = [];
+  await affectedRun('main', (l) => said.push(l))(repo);
+  assert.deepEqual(ran(), ['edited-plain', 'page-plain']);
+  assert.deepEqual(said, ['testing the 3 test files the change affects, 2 without their browser tests, which the nightly runs']);
+  await repoRun({})(repo);
+  assert.deepEqual(ran(), ['edited-drawn', 'edited-plain', 'page-drawn', 'page-plain']);
+});
+
+test("a release's land runs every browser test it affects, and one that fails on main too holds it for main's fix", async (t) => {
+  const good = browserRepo(t, { subject: 'chore(release): 1.2.3' });
+  assert.equal((await affectedRun('main', () => {})(good.repo)).ok, true);
+  assert.ok(good.ran().includes('page-drawn'));
+
+  const { repo } = browserRepo(t, { subject: 'chore(release): 1.2.3 (o/r#9)', pagePasses: false });
+  const onBaseRun = (files, of) => failingOnBase(repo, 'main', files, of);
+  const e = await passTests(repo, { say: () => {}, runTests: affectedRun('main', () => {}), outcome: 'nothing landed', onBaseRun }).catch((err) => err);
+  assert.deepEqual(e.failsOnBase, ['page.test.mjs']);
 });
 
 // [A hand-back runs the change's own tests and the repo checks](../docs/adr/2026-12-22-0515-a-hand-back-runs-the-changes-own-tests-and-the-repo-checks.md)

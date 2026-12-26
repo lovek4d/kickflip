@@ -127,7 +127,7 @@ async function openPage(width, height) {
     assert.equal(exceptionDetails, undefined, exceptionDetails?.exception?.description);
     return result.value;
   };
-  const settle = () => ev('new Promise((ok) => { let n = 3; const f = () => (n-- ? requestAnimationFrame(f) : ok(1)); f(); })');
+  const settle = () => ev('new Promise((ok) => { let n = 2; const f = () => (n-- ? requestAnimationFrame(f) : ok(1)); f(); })');
   const phone = width < 900;
   await tab.cdp('Page.enable');
   await tab.cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: shots ? 2 : 1, mobile: phone });

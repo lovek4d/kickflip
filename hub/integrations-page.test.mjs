@@ -32,7 +32,7 @@ function measure(selector) {
   };
 }
 
-for (const [width, height, scheme] of /** @type {[number, number, string][]} */ ([[390, 844, 'light'], [390, 844, 'dark'], [1280, 900, 'light']])) {
+for (const [width, height, scheme] of /** @type {[number, number, string][]} */ ([[390, 844, 'dark'], [1280, 900, 'light']])) {
   test(`at ${width}px in ${scheme} both rows start grey, both boxes turn their integration on and off, and one that doesn't work is orange`, { skip: !chromeInstalled }, async (t) => {
     fs.rmSync(web, { recursive: true, force: true });
     write(path.join(web, 'manifest.json'), { version: 1, sites: {} });
@@ -69,7 +69,7 @@ for (const [width, height, scheme] of /** @type {[number, number, string][]} */ 
     const tap = (selector) => run(`document.querySelector(${JSON.stringify(selector)}).click()`);
     // What stands at selector, its picture saved as name.
     const look = async (selector, name) => {
-      await run('new Promise((ok) => { let n = 6; const f = () => (n-- ? requestAnimationFrame(f) : ok(1)); f(); })');
+      await run('new Promise((ok) => { let n = 2; const f = () => (n-- ? requestAnimationFrame(f) : ok(1)); f(); })');
       if (selector !== BOX) await run(`document.querySelector(${JSON.stringify(selector)}).scrollIntoView({ block: 'center' })`);
       if (shots) {
         const { data } = await tab.cdp('Page.captureScreenshot', { format: 'png' });

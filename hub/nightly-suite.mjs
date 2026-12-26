@@ -6,8 +6,8 @@
 // repo and ref run it once, filing a failure on the first and telling each of them a pass.
 //
 // ~/.claude/kickflip/suite-state.json is {night, last, tonight?}. last is the last finished night's, {at, runs:
-// [{route, ok, href?, error?}]}. tonight is there while night is unfinished, {at, runs: {<repo and ref>: {route,
-// starts?, base?, sha?, ok?, text?, error?, href?}}}, each result saved as it comes, so a hub that restarts takes up
+// [{route, ok, href?, error?, chromeLost?}]}, chromeLost being nodeTests'. tonight is there while night is unfinished,
+// {at, runs: {<repo and ref>: {route, starts?, base?, sha?, ok?, text?, error?, href?, chromeLost?}}}, each result saved as it comes, so a hub that restarts takes up
 // the repos and refs with none. What a board is told is looked for in its events first, so none is told or filed twice.
 import { appendEvent, listBoards, readState, saveJSON, suiteStateFile } from './boards.mjs';
 import { boardRepo, mainRefOf } from './board-repo.mjs';
@@ -15,7 +15,7 @@ import { localDay, nightAt } from './schedule.mjs';
 import { overnightOn } from './overnight.mjs';
 import { readEvents } from '../board/files.mjs';
 import { git } from '../board/git.mjs';
-import { onCheckout, repoRun, stoppedTests, testTurn, untilHostEases } from '../board/test-runs.mjs';
+import { chromeLostWords, onCheckout, repoRun, stoppedTests, testTurn, untilHostEases } from '../board/test-runs.mjs';
 import { withinLimit } from '../board/test-watch.mjs';
 import { isFailedRead, sureRead } from '../shared/sure-read.mjs';
 
@@ -74,7 +74,7 @@ async function tell(board, run, night) {
 export function suiteRunner(log) {
   let running = null;
   const stopped = new AbortController();
-  const said = (x) => `${x.route} ${x.ok ? 'ok' : x.error ? `couldn't run (${x.error})` : 'failed, filed a task'}`;
+  const said = (x) => [`${x.route} ${x.ok ? 'ok' : x.error ? `couldn't run (${x.error})` : 'failed, filed a task'}`, ...(x.chromeLost ?? []).map(chromeLostWords)].join(', ');
   return {
     run: (opts) => running ||= runNightlySuite({ ...opts, signal: stopped.signal })
       .then((r) => { if (r) log(`nightly suite ${r.night}: ${r.runs.map(said).join('; ') || 'no board'}`); })
@@ -133,7 +133,7 @@ export async function runNightlySuite({ now = new Date(), settings, manifest, ru
               return { sha, tests: await runTests(dir, board, { signal, starting }) };
             });
             signal.throwIfAborted();
-            Object.assign(run, { sha, ok: tests.ok }, tests.ok ? {} : { text: failureText(base, sha, tests) });
+            Object.assign(run, { sha, ok: tests.ok }, tests.chromeLost?.length ? { chromeLost: tests.chromeLost } : {}, tests.ok ? {} : { text: failureText(base, sha, tests) });
           }
         } catch (e) {
           if (signal.aborted || isFailedRead(e)) throw e;
@@ -150,7 +150,7 @@ export async function runNightlySuite({ now = new Date(), settings, manifest, ru
   }
   if (unfinished.length) throw new Error(unfinished.join('; '));
   const runs = Object.entries(tonight.runs).filter(([key]) => keys.has(key))
-    .map(([, { route, ok, href, error }]) => ({ route, ok, ...(href ? { href } : {}), ...(error ? { error } : {}) }));
+    .map(([, { route, ok, href, error, chromeLost }]) => ({ route, ok, ...(href ? { href } : {}), ...(error ? { error } : {}), ...(chromeLost ? { chromeLost } : {}) }));
   saveJSON(suiteStateFile(), { night, last: { at: tonight.at, runs } });
   return { night, runs };
 }

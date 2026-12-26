@@ -108,7 +108,7 @@ for (const [width, height] of [[390, 844], [1280, 900]]) {
       assert.equal(exceptionDetails, undefined, exceptionDetails?.exception?.description);
       return result.value;
     };
-    const settle = () => ev('new Promise((ok) => { let n = 6; const f = () => (n-- ? requestAnimationFrame(f) : ok(1)); f(); })');
+    const settle = () => ev('new Promise((ok) => { let n = 2; const f = () => (n-- ? requestAnimationFrame(f) : ok(1)); f(); })');
     const shot = async (name) => {
       if (!shots) return;
       const { data } = await tab.cdp('Page.captureScreenshot', { format: 'png' });

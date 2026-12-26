@@ -5,7 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { affectedTests, literalPaths, ownTests, testDependencies } from './affected.mjs';
+import { affectedTests, browserTests, literalPaths, ownTests, testDependencies } from './affected.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
 // docs/adr/2026-11-12-2104-lands-and-builders-run-only-the-tests-a-change-affects.md
@@ -215,6 +215,18 @@ test('a nested package that declares no dependencies runs its tests with nothing
   assert.deepEqual(affectedTests(dir, 'main'), { files: ['core.test.mjs', 'plain/src/x.test.mjs'], full: null, touched: ['plain/src/x.test.mjs'], skipped: [] });
 });
 
+// [A land leaves the browser tests it didn't edit to the nightly](../docs/adr/2026-12-25-2330-a-land-leaves-the-browser-tests-it-didnt-edit-to-the-nightly.md)
+test("a repo's browser tests are the test files that import the name its map gives, and none where the map gives none", (t) => {
+  const dir = repo(t, { browser: 'chromeInstalled' });
+  put(dir, 'drawn.test.mjs', "import { other, chromeInstalled } from './helper.mjs';\n");
+  put(dir, 'long.test.mjs', "import {\n  chromeInstalled as chrome,\n  other,\n} from './helper.mjs';\n");
+  put(dir, 'words.test.mjs', "import { other } from './helper.mjs';\nconst words = 'chromeInstalled';\n");
+  const all = ['a.test.mjs', 'drawn.test.mjs', 'long.test.mjs', 'words.test.mjs'];
+  assert.deepEqual(browserTests(dir, all), ['drawn.test.mjs', 'long.test.mjs']);
+  put(dir, 'board/test-map.json', '{}');
+  assert.deepEqual(browserTests(dir, all), []);
+});
+
 const BOARD = fileURLToPath(new URL('./bin/board.mjs', import.meta.url));
 // HOME is a scratch one, so the run reads no busy state the hub's tick kept (shared/machine-gate.mjs) and never prints
 // "waiting: the host is busy": its output doesn't depend on the host's load.
@@ -297,6 +309,15 @@ const repoDependencies = () => (repoGraph ??= testDependencies(repoRoot));
 test("the shared test helpers reach no board server or page, so a page change reruns only the tests that start a server", () => {
   const reached = [...repoDependencies().get('shared/test-helpers.test.mjs')];
   assert.deepEqual(reached.filter((f) => f === 'board/server.mjs' || f.startsWith('board/public/')), []);
+});
+
+// A test that starts a Chrome skips by chromeInstalled, so a land can leave it to the nightly, and is known by that import.
+test('every test file that starts a Chrome is one of the browser tests', () => {
+  const tests = [...repoDependencies().keys()];
+  const starts = tests.filter((f) => /^import .*\b(?:startChrome|sharedChrome|phoneChrome|openTab)\b.* from /m.test(fs.readFileSync(path.join(repoRoot, f), 'utf8')));
+  assert.ok(starts.length);
+  const known = browserTests(repoRoot, tests);
+  assert.deepEqual(starts.filter((f) => !known.includes(f)), []);
 });
 
 test('every repo file a test names in a quote is in its computed set', () => {

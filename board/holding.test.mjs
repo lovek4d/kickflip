@@ -60,7 +60,8 @@ function scenario() {
   const topOf = (node) => Math.round(node.getBoundingClientRect().top);
   const visible = (node) => Boolean(node) && node.checkVisibility() && node.getBoundingClientRect().height > 0;
   const frame = () => new Promise((r) => requestAnimationFrame(r));
-  const settle = async (n = 6) => { for (let i = 0; i < n; i++) await frame(); };
+  // Two frames: the first runs the scroll events, then layout, then the ResizeObservers, and the second what those did.
+  const settle = async () => { await frame(); await frame(); };
   const drawn = async (ok, what) => { for (let i = 0; i < 600 && !ok(); i++) await frame(); if (!ok()) throw new Error(`never ${what}`); await settle(); };
   const field = () => /** @type {HTMLInputElement} */ (root.querySelector('#searchField'));
   const bar = () => /** @type {HTMLElement} */ (root.querySelector('#searchBar'));
@@ -100,9 +101,12 @@ function scenario() {
       document.head.append(Object.assign(document.createElement('style'), { textContent: `details.item[data-key="w/${id}"] { min-height: 150vh; }` }));
       await settle();
     },
+    // The middle of the first drawn match of selector, once it stands still: a sheet slides open.
     async centre(selector) {
       const found = () => [...document.querySelectorAll(selector)].find(visible);
       await drawn(found, `drew ${selector}`);
+      let top;
+      await drawn(() => top === (top = found().getBoundingClientRect().top), `held ${selector} still`);
       const r = found().getBoundingClientRect();
       return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
     },
@@ -205,7 +209,8 @@ for (const width of [390, 1280]) {
   }));
 
   // Each rule: what sets it up over the results, with t40 topmost and t44 below it, and what is held as `changes`, above
-  // it or between the two, then changes.
+  // it or between the two, then changes. A width changes what scrolls, which the topmost task's covers at both, so each
+  // other rule runs at the width it is used at: the mouse's on a desktop, the rest on a phone.
   /** @type {Record<string, { held: string, set: (page: any) => Promise<any>, top?: string, changes?: string, done?: (page: any) => Promise<any>, end?: (page: any) => Promise<any> }>} */
   const RULES = {
     'the topmost task': { held: 't40', set: async () => {} },
@@ -221,6 +226,7 @@ for (const width of [390, 1280]) {
     'the box being typed in': { held: 't44', top: 'boxTop', set: async ({ ev, tap }) => { await ev(`T.open('t44')`); await tap(of('t44', 'form[data-reply] textarea')); } },
   };
   for (const [rule, { held, set, top = 'top', changes = 't42', done = async () => {}, end = ({ tap }) => tap(CLEAR) }] of Object.entries(RULES)) {
+    if (rule !== 'the topmost task' && (rule === 'what the mouse is over') !== (width === 1280)) continue;
     test(`at ${width}px a repaint, a size change and the end of a search all hold ${rule}`, { skip: !chromeInstalled }, () => onBoard(width, async (page) => {
       const { ev } = page;
       await ev(`T.search('even', 't0')`);

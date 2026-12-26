@@ -5,10 +5,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromeInstalled } from '../shared/test-helpers.mjs';
-import { startChrome, openTab } from '../shared/chrome.mjs';
+import { chromeInstalled, sharedChrome } from '../shared/test-helpers.mjs';
+import { openTab } from '../shared/chrome.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
+const chrome = sharedChrome();
 const pub = fileURLToPath(new URL('./public/', import.meta.url));
 
 // Navigates the tab and returns once the page's load event has fired.
@@ -50,7 +51,6 @@ test('at 1280px a wheel over the board with no sheet open scrolls it', { skip: !
   const dir = tempDir('sheet-scroll-');
   const file = path.join(dir, 'page.html');
   fs.writeFileSync(file, FIXTURE(''));
-  const chrome = await startChrome(tempDir('sheet-scroll-chrome-'), ['--allow-file-access-from-files']);
   const tab = await openTab(chrome.port);
   try {
     const ev = async (expression) => (await tab.cdp('Runtime.evaluate', { expression, returnByValue: true })).result.value;
@@ -61,7 +61,7 @@ test('at 1280px a wheel over the board with no sheet open scrolls it', { skip: !
     for (let i = 0; i < 3; i++) await tab.cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 50, y: 100, deltaX: 0, deltaY: 120 });
     await settle(tab);
     assert.ok(await ev(BOARD_TOP) > before, 'the board scrolled');
-  } finally { await tab.close(); await chrome.stop(); }
+  } finally { await tab.close(); }
 });
 
 // The Hub page has no scrolling column: the window scrolls, so a wheel over the dimmed area beside a sheet must not move it, and opening the sheet must not shift the page sideways.
@@ -75,7 +75,6 @@ test('at 1280px a wheel over the dimmed area beside a sheet leaves the Hub page 
   const dir = tempDir('sheet-scroll-');
   const file = path.join(dir, 'page.html');
   fs.writeFileSync(file, HUB_FIXTURE);
-  const chrome = await startChrome(tempDir('sheet-scroll-chrome-'), ['--allow-file-access-from-files']);
   const tab = await openTab(chrome.port);
   try {
     const ev = async (expression) => (await tab.cdp('Runtime.evaluate', { expression, returnByValue: true })).result.value;
@@ -89,7 +88,7 @@ test('at 1280px a wheel over the dimmed area beside a sheet leaves the Hub page 
     await settle(tab);
     assert.equal(await ev('document.documentElement.scrollTop'), before, 'the Hub page moved');
     assert.equal(widthOpen, widthBefore, 'the page shifted sideways as the sheet opened');
-  } finally { await tab.close(); await chrome.stop(); }
+  } finally { await tab.close(); }
 });
 
 for (const width of [1280, 390]) {
@@ -98,7 +97,6 @@ for (const width of [1280, 390]) {
       const dir = tempDir('sheet-scroll-');
       const file = path.join(dir, 'page.html');
       fs.writeFileSync(file, FIXTURE(text));
-      const chrome = await startChrome(tempDir('sheet-scroll-chrome-'), ['--allow-file-access-from-files']);
       const tab = await openTab(chrome.port);
       try {
         const ev = async (expression) => (await tab.cdp('Runtime.evaluate', { expression, returnByValue: true })).result.value;
@@ -111,7 +109,7 @@ for (const width of [1280, 390]) {
         await settle(tab);
         const after = await ev(BOARD_TOP);
         assert.equal(after, before, `the board moved from ${before} to ${after}`);
-      } finally { await tab.close(); await chrome.stop(); }
+      } finally { await tab.close(); }
     });
   }
 }

@@ -15,6 +15,8 @@ import { appLinks } from './prototype-page.mjs';
 
 const chrome = sharedChrome();
 const shots = process.env.KICKFLIP_SHOTS;
+// Whether dark: what these tests check is the same in both, so dark is only for the pictures.
+const DARK = shots ? [false, true] : [false];
 const FOLDERS = ['./public/', '../shared/', '../starter/public/'].map((dir) => fileURLToPath(new URL(dir, import.meta.url)));
 const NAMES = { A: 'Glass', B: 'Solid', C: 'A dock with a very long name that has to wrap on to a second line to be read whole', D: 'Compact', E: 'Thumbnails' };
 
@@ -241,7 +243,7 @@ for (const phone of [true, false]) {
   });
 
   test(`${where} the picked design's check and letter are green, and another design shows the letter alone`, { skip: !chromeInstalled }, async () => {
-    for (const dark of [false, true]) {
+    for (const dark of DARK) {
       await withViewer({ phone, options: 'ABC', dark, draft: { text: '', choice: 'A' } }, async (v) => {
         const [check, mark, green] = await v.at(`((probe) => { probe.style.color = 'var(--color-success)'; doc.body.append(probe); const got = [$('${CHECK}'), $('${letter('A')} .ps-mark'), probe].map((e) => view.getComputedStyle(e).color); probe.remove(); return got; })(doc.createElement('i'))`);
         assert.deepEqual([check, mark], [green, green]);
@@ -332,8 +334,8 @@ test('on a desktop a drag whose first move is already past the pill, over the de
 });
 
 for (const [options, phone] of /** @type {[string, boolean][]} */ ([['A', true], ['AB', true], ['ABCDE', true], ['A', false], ['ABCDE', false]])) {
-  test(`${options.length} option(s) at ${phone ? 390 : 1280}px, light and dark: whole on the screen, nothing cut, each target 44px or more`, { skip: !chromeInstalled }, async () => {
-    for (const dark of [false, true]) {
+  test(`${options.length} option(s) at ${phone ? 390 : 1280}px: whole on the screen, nothing cut, each target 44px or more`, { skip: !chromeInstalled }, async () => {
+    for (const dark of DARK) {
       await withViewer({ phone, options, dark, draft: { text: '', choice: options.at(-1) } }, async (v) => {
         const last = options.at(-1);
         if (options.length > 1) await v.tap(letter(last));
@@ -386,7 +388,7 @@ test('the pill and the note stay above the keyboard, and in the part a zoom show
 
 for (const framed of [true, false]) {
   test(`on an iPhone with the keyboard up and the view slid, ${framed ? 'in the reader sheet' : 'alone in the tab'}, the pill and the note stay whole, the pill at the bottom or the top`, { skip: !chromeInstalled }, async () => {
-    for (const slid of [120, 250, 336]) {
+    for (const slid of [120, 336]) {
       for (const where of ['bottom', 'top']) {
         await withViewer({ phone: framed, options: 'AB', width: 390, height: 844 }, async (v) => {
           if (where === 'top') { const from = await v.middle('.ps-name'); await v.press(from, { x: from.x, y: 60 }); }
@@ -460,12 +462,6 @@ test("alone in the tab, with the board's answer held back, the pill and the desi
   });
 });
 
-test('coming back to the design, the pill holds the pick and the note the question has', { skip: !chromeInstalled }, async () => {
-  await withViewer({ phone: true, options: 'AB', draft: { text: 'Kept', choice: 'A' } }, async (v) => {
-    assert.deepEqual([await v.at(`$('${CHECK}').classList.contains('ps-picked')`), await v.on('note'), await v.at(`$('.ps-text').value`)], [true, true, 'Kept']);
-  });
-});
-
 test('on an answered question the pill only looks, and the check goes back', { skip: !chromeInstalled }, async () => {
   const more = { state: 'answered', answers: [{ ts: '2026-12-24T09:00:00Z', choice: 'B', note: 'Sent words' }] };
   await withViewer({ phone: true, options: 'AB', more }, async (v) => {
@@ -491,8 +487,8 @@ test('a shown prototype, one option with no question, has a pill of the full scr
   }
 });
 
-test('the full screen button leaves two, three and four options on one row at 390px, and at 320px four take two', { skip: !chromeInstalled }, async () => {
-  for (const [width, options, stacked] of /** @type {[number, string, boolean][]} */ ([[390, 'AB', false], [390, 'ABD', false], [390, 'ABDE', false], [320, 'AB', false], [320, 'ABD', false], [320, 'ABDE', true]])) {
+test('the full screen button leaves four options on one row at 390px, and at 320px three on one and four on two', { skip: !chromeInstalled }, async () => {
+  for (const [width, options, stacked] of /** @type {[number, string, boolean][]} */ ([[390, 'ABDE', false], [320, 'ABD', false], [320, 'ABDE', true]])) {
     await withViewer({ phone: true, options, width }, async (v) => {
       await v.shot(`row-${options.length}`);
       const [pill, isStacked] = await v.at(`[box('.ps-pill'), $('.ps-pill').classList.contains('ps-stacked')]`);

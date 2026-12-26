@@ -1,5 +1,7 @@
 # Lands and builders run only the tests a change affects
 
+Amended by [A land leaves the browser tests it didn't edit to the nightly](2026-12-25-2330-a-land-leaves-the-browser-tests-it-didnt-edit-to-the-nightly.md): the affected files a change doesn't add or edit run without their browser tests on a land.
+
 Supersedes the "full suite" wording of 2026-11-04-0306-builders-launch-headless-check-their-notes-and-land-on-their-own.md and 2026-11-05-0725-land-suites-run-side-by-side-under-a-time-limit.md: a land, a pull-request push, a builder and a rebase run each run the test files the change affects, not every test file. Their time limits, process-group kill and concurrency cap (2026-11-12-1600-the-test-runner-caps-concurrency-to-half-the-cores.md) are unchanged. The full suite still runs at release (.github/workflows/release.yml); the nightly full run is T-268's, which places it in the overnight window.
 
 **The selection** (board/affected.mjs `affectedTests(dir, base)`): the changed files are `git diff --name-status -M <merge-base>` plus untracked files, so commits, uncommitted edits and new files all count. A test file's computed set is every repo file it reaches:

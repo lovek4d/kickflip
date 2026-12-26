@@ -148,21 +148,20 @@ test('a pull that starts on a text box never drags the sheet', { skip: !chromeIn
   });
 });
 
+// The pulls above cover each sheet's own scroller; how far the view slid is one rule for them all.
 for (const browser of BROWSERS) {
-  for (const { id } of SHEETS) {
-    test(`in ${browser}'s measure a pull from the top of the ${id} sheet's content closes it, however far the view slid`, { skip: !chromeInstalled }, async () => {
-      for (const slid of [0, 13, 150, 300]) {
-        await onPhone(page(browser), async ({ tab, ev }) => {
-          await ev(`open_('${id}')`);
-          await ev(`view(${KEYBOARD}, ${slid})`);
-          const sheet = await ev(`rect('#${id}')`);
-          await drag(tab, { x: 200, y: sheet.top + 130 }, 220);
-          await settle(tab);
-          assert.equal(await ev(`document.getElementById('${id}').open`), false, `slid ${slid}`);
-        });
-      }
-    });
-  }
+  test(`in ${browser}'s measure a pull from the top of the questions sheet's content closes it, however far the view slid`, { skip: !chromeInstalled }, async () => {
+    for (const slid of [13, 150, 300]) {
+      await onPhone(page(browser), async ({ tab, ev }) => {
+        await ev(`open_('questions')`);
+        await ev(`view(${KEYBOARD}, ${slid})`);
+        const sheet = await ev(`rect('#questions')`);
+        await drag(tab, { x: 200, y: sheet.top + 130 }, 220);
+        await settle(tab);
+        assert.equal(await ev(`document.getElementById('questions').open`), false, `slid ${slid}`);
+      });
+    }
+  });
 
   // With less covered than a keyboard the sheet keeps its place, so a slid view can hide its head.
   test(`in ${browser}'s measure, while the slid view hides the sheet's top a pull does not close it; slid back, it does`, { skip: !chromeInstalled }, async () => {

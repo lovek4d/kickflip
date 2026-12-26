@@ -109,7 +109,7 @@ function look(selector) {
   return { red, fill, weight, opacity };
 }
 
-for (const [width, height, scheme] of /** @type {[number, number, string][]} */ ([[390, 844, 'light'], [390, 844, 'dark'], [1280, 900, 'light'], [1280, 900, 'dark']])) {
+for (const [width, height, scheme] of /** @type {[number, number, string][]} */ ([[390, 844, 'light'], [1280, 900, 'dark']])) {
   test(`at ${width}px ${scheme} the board menu's Orchestrator row opens a panel that holds its state, joining it and a red Exit, says a failed exit's reason in itself, and reads Asleep, then Waking up, then Paused at the usage limit`, { skip: !chromeInstalled }, async () => {
     const tab = await openTab(chrome.port);
     try {

@@ -135,7 +135,8 @@ function measure(selector) {
   };
 }
 
-for (const [width, height] of [[390, 844], [1280, 900]]) for (const kind of ['web', 'app']) {
+// The app's words are the longer, so the phone has them.
+for (const [width, height, kind] of /** @type {[number, number, string][]} */ ([[390, 844, 'app'], [1280, 900, 'web']])) {
   test(`at ${width}px the ${kind} Build button and its sheet carry a build from start to end`, { skip: !chromeInstalled }, async () => {
     const tab = await openTab(chrome.port);
     try {

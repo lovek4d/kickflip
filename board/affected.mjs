@@ -49,16 +49,27 @@ export function literalPaths(file, source, files) {
 }
 
 // The repo's board/test-map.json: {checks: tests that scan the whole repo, which every run includes and a land runs
-// first, core: other tests every run includes, full: files whose change runs the full suite, paths: {module: files it
-// builds the path of at runtime, a name ending in / meaning every file in that folder}}.
+// first, core: other tests every run includes, full: files whose change runs the full suite, browser: the name a test
+// imports to know whether to run its browser tests, paths: {module: files it builds the path of at runtime, a name ending
+// in / meaning every file in that folder}}.
 function testMap(dir) {
   const file = path.join(dir, MAP);
   const map = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
-  return { checks: map.checks ?? [], core: map.core ?? [], full: map.full ?? [], paths: map.paths ?? {} };
+  return { checks: map.checks ?? [], core: map.core ?? [], full: map.full ?? [], browser: map.browser ?? null, paths: map.paths ?? {} };
 }
 
 // The repo's whole-repo checks (testMap), repo-relative.
 export const checkTests = (dir) => testMap(dir).checks;
+
+// [A land leaves the browser tests it didn't edit to the nightly](../docs/adr/2026-12-25-2330-a-land-leaves-the-browser-tests-it-didnt-edit-to-the-nightly.md)
+// The files among tests that hold browser tests: those importing the map's browser name. A run with
+// KICKFLIP_BROWSER_TESTS=off skips these tests of a file and runs its others.
+export function browserTests(dir, tests) {
+  const { browser } = testMap(dir);
+  if (!browser) return [];
+  const imports = new RegExp(`\\bimport\\s*\\{[^}]*\\b${browser}\\b[^}]*\\}\\s*from\\b`);
+  return tests.filter((test) => imports.test(fs.readFileSync(path.join(dir, test), 'utf8')));
+}
 
 // The repo's files, tracked or untracked and not ignored, outside other repos' clones (.repos) and installed packages.
 const repoFiles = (dir) => new Set(git(dir, 'ls-files', '--cached', '--others', '--exclude-standard')

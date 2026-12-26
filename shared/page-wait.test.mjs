@@ -3,11 +3,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { chromePath, openTab, startChrome } from './chrome.mjs';
+import { openTab, startChrome } from './chrome.mjs';
 import { untilInPage } from './page-wait.mjs';
 import { tempDir } from './temp-dir.mjs';
+import { chromeInstalled } from './test-helpers.mjs';
 
-const skip = !fs.existsSync(chromePath()) && 'no Chrome';
+const skip = !chromeInstalled && 'no Chrome';
 
 test('a wait in the page answers once its expression is truthy, and by time, frames or none, what stands otherwise', { skip }, async () => {
   const chrome = await startChrome(fs.realpathSync(tempDir('chrome-wait-')));

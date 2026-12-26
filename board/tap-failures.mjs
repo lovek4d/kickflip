@@ -1,14 +1,18 @@
 // The failures of a node --test TAP run (docs/adr/2026-11-17-0519-a-land-failing-on-mains-own-test-blocks-on-mains-fix.md).
 import fs from 'node:fs';
+import { CHROME_LOST } from '../shared/chrome.mjs';
 
 const UNKEYED = ['location', 'duration_ms', 'stack'];
 // The runner's failure types of a test that failed before its checks ran: its hook threw, or its parent's did. A
 // failure that carries the file's exitCode is the file's own, thrown outside any test, so its tests never ran
 // (docs/adr/2026-12-10-0511-a-land-excuses-only-a-main-failure-whose-test-reached-its-checks.md).
 const SETUP_FAILURES = ['hookFailed', 'cancelledByParent'];
+// The runner's failure types of a test that failed only since another did: a subtest of it, or its parent.
+const FOLLOWING = ['subtestsFailed', 'cancelledByParent'];
 // Each failing test of a TAP run in dir: {name, after its parents' ("parent > test"); text, the name, location and error excerpt a refusal shows; location; key,
 // its name and diagnostic without the location, duration and stack, and dir read as ".", so the same failure in another
-// checkout of the repo has the same key; setup, whether it failed before its checks ran}.
+// checkout of the repo has the same key; setup, whether it failed before its checks ran;
+// chromeLost, whether it failed as its Chrome was lost (CHROME_LOST, its error's code); follows, whether only since another test failed}.
 export function tapFailures(tap, dir) {
   // The longer first, so a symlinked tmp's real path (/private/var/…) isn't half replaced through its link (/var/…).
   const here = [...new Set([dir, fs.realpathSync(dir)])].sort((a, b) => b.length - a.length);
@@ -55,6 +59,8 @@ export function tapFailures(tap, dir) {
     }
     failures.push({
       name,
+      chromeLost: scalar(field('code') ?? '') === CHROME_LOST,
+      follows: FOLLOWING.includes(scalar(field('failureType') ?? '')),
       setup: SETUP_FAILURES.includes(scalar(field('failureType') ?? '')) || field('exitCode') !== undefined,
       text: `${name}\n  ${location ? scalar(location) : 'file not reported by test runner'}${excerpt.length ? '\n' + excerpt.slice(0, 3).map((line) => `  ${line}`).join('\n') : ''}`,
       location: location && scalar(location),

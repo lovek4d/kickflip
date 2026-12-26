@@ -5,10 +5,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { connect, UnansweredError } from './devtools.mjs';
+import { readMachine } from './machine-gate.mjs';
 import { runDir } from './run-dir.mjs';
 
 const run = promisify(execFile);
+const EXIT_WAIT_MS = 1000;
 const ASK_WAIT_MS = 5000;
 const FRAME_WAIT_MS = 2000;
 // A sample of one second takes a few more to write, and the power log is tens of megabytes.
@@ -90,6 +93,16 @@ function errorOutput(file) {
     lines.set(text, { line, times: (lines.get(text)?.times ?? 0) + 1 });
   }
   return [...lines.values()].map(({ line, times }) => (times > 1 ? `${line} (${times} times)` : line));
+}
+
+// → whether the Chrome {pid, exited} ended, and how, with the Mac's memory pressure now. Its exit is told a moment after
+// its connections close, so one still running is given EXIT_WAIT_MS.
+export async function endLine({ pid, exited }) {
+  const timer = new AbortController();
+  const end = await Promise.race([exited, sleep(EXIT_WAIT_MS, null, { signal: timer.signal }).catch(() => null)]);
+  timer.abort();
+  const how = !end ? 'still running, so only the connection went' : end.signal ? `ended by ${end.signal}` : `exited with code ${end.code}`;
+  return `Chrome (pid ${pid}): ${how}; memory pressure: ${readMachine().pressure ?? 'unread'}`;
 }
 
 // → the lines saying what the Chrome of group pgid is running, listed, and what it wrote to its error output.

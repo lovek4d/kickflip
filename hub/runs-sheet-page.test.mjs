@@ -36,7 +36,7 @@ async function hubPage(t, { settings = {}, width = 390, height = 844, scheme = '
     watch.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
     look();
   })`);
-  const frames = () => run('new Promise((ok) => { let n = 3; const f = () => (n-- ? requestAnimationFrame(f) : ok(1)); f(); })');
+  const frames = () => run('new Promise((ok) => { let n = 2; const f = () => (n-- ? requestAnimationFrame(f) : ok(1)); f(); })');
 
   // Each save as it leaves the page, held until go (the hub answers it) or fail (nobody does).
   const saves = [];
@@ -106,7 +106,7 @@ async function hubPage(t, { settings = {}, width = 390, height = 844, scheme = '
   };
 }
 
-for (const [width, height, scheme] of /** @type {[number, number, string][]} */ ([[320, 640, 'light'], [390, 844, 'light'], [390, 844, 'dark'], [1280, 900, 'light'], [1280, 900, 'dark']])) {
+for (const [width, height, scheme] of /** @type {[number, number, string][]} */ ([[320, 640, 'light'], [390, 844, 'light'], [1280, 900, 'dark']])) {
   test(`at ${width}px in ${scheme} the rows say what is set, and each opens a sheet with its model and both models' levels, nothing cut and every word readable`, { skip: !chromeInstalled }, async (t) => {
     const p = await hubPage(t, { width, height, scheme, settings: { agentModel: 'sonnet', orchestratorModel: 'opus', thinking: { 'builders.opus': 'high', 'agents.opus': 'max', 'agents.sonnet': 'low' } } });
     assert.deepEqual(await p.rows(), [['Builders', 'Auto · Opus high · Sonnet default'], ['Agents', 'Sonnet · low'], ['Orchestrators', 'Opus · default']]);

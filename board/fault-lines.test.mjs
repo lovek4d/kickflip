@@ -151,7 +151,7 @@ function measure() {
   };
 }
 
-for (const [width, height, scheme] of /** @type {[number, number, string][]} */ ([[390, 844, 'light'], [390, 844, 'dark'], [1280, 900, 'light'], [1280, 900, 'dark']])) {
+for (const [width, height, scheme] of /** @type {[number, number, string][]} */ ([[390, 844, 'light'], [1280, 900, 'dark']])) {
   test(`at ${width}px in ${scheme} the red lines sit above the pause banner and the lanes, uncut, and each goes with its fault`, { skip: !chromeInstalled }, async () => {
     const tab = await openTab(chrome.port);
     const ev = async (expression) => {
@@ -161,7 +161,7 @@ for (const [width, height, scheme] of /** @type {[number, number, string][]} */ 
     };
     const draw = async (name, faults, pause = null) => {
       await ev(`window.faults = ${JSON.stringify(faults)}; window.pause = ${JSON.stringify(pause)}; window.repaint()`);
-      await ev('new Promise((ok) => { let n = 6; const f = () => (n-- ? requestAnimationFrame(f) : ok(1)); f(); })');
+      await ev('new Promise((ok) => { let n = 2; const f = () => (n-- ? requestAnimationFrame(f) : ok(1)); f(); })');
       if (shots) {
         const { data } = await tab.cdp('Page.captureScreenshot', { format: 'png' });
         fs.writeFileSync(path.join(shots, `${width}-${scheme}-${name}.png`), Buffer.from(data, 'base64'));

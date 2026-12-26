@@ -6,12 +6,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { ChromeStartError, startChrome } from '../shared/chrome.mjs';
-import { sharedChrome } from '../shared/test-helpers.mjs';
+import { chromeInstalled, sharedChrome } from '../shared/test-helpers.mjs';
 import { boardWith, home, site, write, read, run, question, optionPath, recordPrototype } from './board-fixture.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
-const CHROME = process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
-const skip = !fs.existsSync(CHROME) && 'no Chrome';
+const skip = !chromeInstalled && 'no Chrome';
 // One Chrome for the file; each check opens a tab in it. The tests of a Chrome that fails to start launch their own.
 const chrome = sharedChrome();
 const checkEnv = (env = {}) => ({ KICKFLIP_RENDER_CHECK: 'on', ...(skip ? {} : { KICKFLIP_RENDER_CHROME_PORT: chrome.port }), ...env });

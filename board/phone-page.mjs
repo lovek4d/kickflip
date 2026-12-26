@@ -13,8 +13,8 @@ async function load(tab, url) {
   await tab.cdp('Page.navigate', { url });
   await loaded;
 }
-// Returns once the page has painted three frames, so a scroll has been applied.
-export const settle = (tab) => tab.cdp('Runtime.evaluate', { expression: 'new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r))))', awaitPromise: true });
+// Returns once the page has painted two frames, so a scroll has been applied.
+export const settle = (tab) => tab.cdp('Runtime.evaluate', { expression: 'new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))', awaitPromise: true });
 
 // One Chrome for the test file that calls it. → onPhone(html, fn), which runs fn with a 390 by 700 tab of its own showing
 // html; ev evaluates an expression in the page and returns its value.

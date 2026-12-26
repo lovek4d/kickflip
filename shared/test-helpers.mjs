@@ -483,7 +483,10 @@ export async function putWave(file, text) {
   });
 }
 
-export const chromeInstalled = fs.existsSync(chromePath());
+// [A land leaves the browser tests it didn't edit to the nightly](../docs/adr/2026-12-25-2330-a-land-leaves-the-browser-tests-it-didnt-edit-to-the-nightly.md)
+// Whether this run runs browser tests: Chrome is there, and the run doesn't leave them to the nightly. Every test that
+// starts a Chrome skips by it, imported by this name, which board/test-map.json gives as browser.
+export const chromeInstalled = fs.existsSync(chromePath()) && process.env.KICKFLIP_BROWSER_TESTS !== 'off';
 
 // docs/adr/2026-11-13-1030-render-and-layout-tests-share-one-chrome-per-file.md
 // One headless Chrome for the calling test file, started before its tests and stopped after them; each page a test loads

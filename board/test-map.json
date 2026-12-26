@@ -16,6 +16,7 @@
     "board/board-fixture.mjs",
     "shared/test-helpers.mjs"
   ],
+  "browser": "chromeInstalled",
   "paths": {
     "board/board-css.mjs": [
       "board/public/log.html"

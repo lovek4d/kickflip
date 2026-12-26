@@ -5,11 +5,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { chromePath, openTab, startChrome, sweepOrphanChromes } from './chrome.mjs';
+import { CHROME_LOST, openTab, startChrome, sweepOrphanChromes } from './chrome.mjs';
 import { backgroundArgv } from '../board/background.mjs';
 import { tempDir } from './temp-dir.mjs';
+import { chromeInstalled } from './test-helpers.mjs';
 
-const skip = !fs.existsSync(chromePath()) && 'no Chrome';
+const skip = !chromeInstalled && 'no Chrome';
 // Every process whose command line names the profile dir: Chrome, its children and any crash helper.
 const withProfile = (dir) => {
   try { return execFileSync('pgrep', ['-f', dir], { encoding: 'utf8' }).split('\n').filter(Boolean).map(Number); } catch { return []; }
@@ -164,7 +165,23 @@ test('a call on a page whose socket is closed under it fails at once and says so
     for (const { id, type } of targets) if (type === 'page') await fetch(`http://127.0.0.1:${chrome.port}/json/close/${id}`).catch(() => {});
     const closed = /^Chrome's DevTools connection closed \(code \d+\) before it answered Runtime\.evaluate: \{"expression":/;
     assert.match((await failed).message, closed);
+    assert.match((await failed).message, /\nChrome \(pid \d+\): still running, so only the connection went; memory pressure: \w+\n/);
     assert.match((await tab.cdp('Runtime.evaluate', { expression: '1' }).then(() => assert.fail('answered'), (e) => e)).message, closed);
+  } finally { await chrome.stop(); }
+});
+
+// [A test file that loses its Chrome runs once more](../docs/adr/2026-12-25-2359-a-test-file-that-loses-its-chrome-runs-once-more.md)
+test('a call on a page whose Chrome is killed, and a tab opened after, fail coded as a lost Chrome and say what ended it', { skip }, async () => {
+  const dir = fs.realpathSync(tempDir('chrome-killed-'));
+  const chrome = await startChrome(dir);
+  try {
+    const tab = await openTab(chrome.port);
+    const failed = tab.cdp('Runtime.evaluate', { expression: 'new Promise(() => {})', awaitPromise: true }).then(() => assert.fail('answered'), (e) => e);
+    for (const pid of withProfile(dir)) { try { process.kill(pid, 'SIGKILL'); } catch { /* gone with its browser */ } }
+    for (const e of [await failed, await openTab(chrome.port).then(() => assert.fail('opened'), (e) => e)]) {
+      assert.equal(e.code, CHROME_LOST);
+      assert.match(e.message, /\nChrome \(pid \d+\): ended by SIGKILL; memory pressure: \w+/);
+    }
   } finally { await chrome.stop(); }
 });
 
