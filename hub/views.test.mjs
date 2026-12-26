@@ -869,6 +869,7 @@ test("the hub page's Board defaults section, right under Usage, opens with a row
   assert.equal(root.querySelector('section.usage').nextSibling, defaults());
   assert.equal(defaults().querySelector('h2').textContent, 'Board defaults');
   assert.deepEqual(defaults().querySelectorAll('.model-label').map((el) => el.textContent), ['Pull in issues', 'Mirror Linear issues']);
+  assert.equal(defaults().querySelectorAll('.u-share-desc').length, defaults().querySelectorAll('[data-model]').length, 'each line of words is a control’s own');
   // docs/adr/2026-12-12-1107-the-autonomous-switches-are-one-permissions-seam.md: the Autonomous section, right under
   // Board defaults, holds the switches that let a board act without the owner's tap.
   const autonomous = root.querySelector('section.autonomous');

@@ -126,8 +126,7 @@
   const autoControls = (views) => views.map((v) => modelControl(v, `/_hub/settings/${v.name.replace(/_/g, '-')}`)).join('');
   const runsRow = ({ name, label, sub }) => `<button type="button" class="row" data-runs-open="${esc(name)}" aria-haspopup="dialog"><span class="body"><span class="text"><span class="title">${esc(label)}</span><span class="sub">${esc(sub)}</span></span><span class="chev" aria-hidden="true">›</span></span></button>`;
   const boardDefaultsCard = (defaults) => '<section class="board-defaults"><h2 class="label">Board defaults</h2><div class="group">'
-    + `${Object.values(defaults.runs).map(runsRow).join('')}<div class="block">${autoControls(defaults.auto)}`
-    + '<p class="u-share-desc">A board takes each Auto setting unless its Board settings override it.</p></div></div></section>'
+    + `${Object.values(defaults.runs).map(runsRow).join('')}<div class="block">${autoControls(defaults.auto)}</div></div></section>`
     + `<section class="autonomous"><h2 class="label">Autonomous</h2><div class="group"><div class="block">${autoControls(defaults.autonomous)}`
     + '<p class="u-share-desc">What boards do without your tap. Only you change these, here or in a board’s Board settings, which can override each.</p></div></div></section>';
 
