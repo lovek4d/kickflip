@@ -5,6 +5,7 @@ import { appendMessage, cardName, loadToChange, readArchive, refuseUnreadEdit, s
 import { fail, needSite, text } from './checks.mjs';
 import { closeCard, switchCloses } from './close.mjs';
 import { readItem } from './done-archive.mjs';
+import { endDropped } from './dropped-requests.mjs';
 import { editItem } from './edit-item.mjs';
 import { refuseCloseWhileAsking } from './questions.mjs';
 import { linkedWith } from './task-links.mjs';
@@ -40,7 +41,7 @@ export async function replaceItem(site, old, { by, why, refs, replyOn }, options
     return { closed: true, refusal, lines };
   }
   await appendMessage(site, old, { text: said, refs, close: true });
-  await editItem(site, old, offerDone);
+  await endDropped(site, old, await editItem(site, old, offerDone), 'offered-done');
   return { closed: false, refusal, lines: [] };
 }
 

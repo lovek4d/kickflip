@@ -27,12 +27,13 @@ export const TODO_PHASES = {
 // Moves item, a Todo task, to phase `to`, and takes off it what `to` doesn't carry. discussing is the conversation,
 // which reads backlog until the owner wrote on the task. A task already in `to` keeps the time it entered it and its
 // ask for the owner's tap, which any other phase ends (owner-ask.mjs). owes: a task that newly enters a planner's phase
-// owes that planner's brief. dropAsked: one back in its conversation owes not even the owner's own requests. waitsOn
+// owes that planner's brief. dropAsked: one back in its conversation owes not even the owner's own requests. dropped
+// takes the briefs entries the move took off, whose caller ends their requests (dropped-requests.mjs). waitsOn
 // (implement | close): it waits there on that tap of the owner's. by: what lets the task start with this move, one of
 // go-ahead.mjs CAUSES; without it a move to staging or ready needs the go-ahead it has.
 // → whether an ask left New or Triaging, so its caller posts its held links once it is written (postHeldLinks).
-/** @param {any} item @param {string} to @param {{at?: string, owes?: boolean, dropAsked?: boolean, waitsOn?: string, by?: string}} [how] */
-export function moveTodo(item, to, { at = new Date().toISOString(), owes = false, dropAsked = false, waitsOn, by } = {}) {
+/** @param {any} item @param {string} to @param {{at?: string, owes?: boolean, dropAsked?: boolean, dropped?: any[], waitsOn?: string, by?: string}} [how] */
+export function moveTodo(item, to, { at = new Date().toISOString(), owes = false, dropAsked = false, dropped, waitsOn, by } = {}) {
   if (!Object.hasOwn(TODO_PHASES, to)) throw new Error(`${item.id} can't move to "${to}", which is no phase a Todo task is stored in`);
   const phase = to === 'discussing' ? conversation(item) : to;
   const row = TODO_PHASES[phase];
@@ -46,7 +47,10 @@ export function moveTodo(item, to, { at = new Date().toISOString(), owes = false
   if (row.time && entered) item[row.time] = at;
   delete item.unfiled;
   delete item.filed_held;
-  if (row.owes === 'owner') dropOwed(item, { keepAsked: !dropAsked });
+  if (row.owes === 'owner') {
+    const off = dropOwed(item, { keepAsked: !dropAsked });
+    dropped?.push(...off);
+  }
   const planner = plannerOfPhase(phase);
   if (owes && entered && planner) owe(item, planner, {}, at);
   if (entered) delete item.waits_on_owner;
@@ -55,10 +59,13 @@ export function moveTodo(item, to, { at = new Date().toISOString(), owes = false
 }
 
 // item, whose work other tasks now do (split.mjs, replace.mjs), waits on the owner's Done. One in Todo leaves staging or
-// ready, so nothing builds it.
+// ready, so nothing builds it. → the briefs entries it took off
 export function offerDone(item) {
+  /** @type {any[]} */
+  const dropped = [];
   if (item.lane && item.lane !== 'todo') item.waits_on_owner = { on: 'close', at: new Date().toISOString() };
-  else moveTodo(item, 'discussing', { dropAsked: true, waitsOn: 'close' });
+  else moveTodo(item, 'discussing', { dropAsked: true, dropped, waitsOn: 'close' });
+  return dropped;
 }
 
 // docs/adr/2026-11-12-0228-new-asks-sit-in-a-new-strip-above-the-lanes.md: the card an ask became records when the
@@ -122,10 +129,12 @@ export function withVisuals(item, { kind, report, at, owed }) {
 }
 // Takes the unwritten briefs off item; the written ones stay for their launch. With keepAsked the owner's own requests
 // (tap, and those for a visual, visual-requests.mjs) stay too
-// (docs/adr/2026-12-02-1430-an-ask-keeps-its-intent-on-every-path.md).
+// (docs/adr/2026-12-02-1430-an-ask-keeps-its-intent-on-every-path.md). → the entries it took off
 export function dropOwed(item, { keepAsked = false } = {}) {
   if (!keepAsked) delete item.visual_requests;
-  if (!item.briefs) return;
-  item.briefs = item.briefs.filter((b) => b.brief || (keepAsked && b.tap));
-  if (!item.briefs.length) delete item.briefs;
+  const briefs = item.briefs ?? [];
+  const kept = briefs.filter((b) => b.brief || (keepAsked && b.tap));
+  if (kept.length) item.briefs = kept;
+  else delete item.briefs;
+  return briefs.filter((b) => !kept.includes(b));
 }

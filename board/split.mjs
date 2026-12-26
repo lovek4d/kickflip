@@ -3,6 +3,7 @@ import { addItem, cardName, loadToChange, openKeys, parseKey, refuseUnborn, show
 import { closeQuestions, refuseCardNotes, DRAFT_HINT } from './questions.mjs';
 import { allowed } from './autonomous.mjs';
 import { moveWaiters } from './blockers.mjs';
+import { endDropped } from './dropped-requests.mjs';
 import { editItem } from './edit-item.mjs';
 import { closeCard, switchCloses } from './close.mjs';
 import { offerDone } from './todo-phase.mjs';
@@ -56,10 +57,11 @@ export async function splitItem(site, parent, { into, chain = false, refs = [] }
   const closed = on && !refusal;
   if (closed) await closeCard(site, parent, 'split', { splitInto: keys.join(','), reason: `Split into ${plan.words}` }, options);
   else {
-    await editItem(site, parent, (item) => {
+    const dropped = await editItem(site, parent, (item) => {
       item.split_into = keys;
-      offerDone(item);
+      return offerDone(item);
     });
+    await endDropped(site, parent, dropped, 'offered-done');
     await moveWaiters(site, parent, plan);
   }
   return { keys, names: plan.words, closed };

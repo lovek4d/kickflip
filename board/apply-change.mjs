@@ -10,6 +10,7 @@ import { hasPR, markedMerged, parsePRRef, prComments, prRefOf } from '../shared/
 import { readJSON } from './files.mjs';
 import { CONVERSATION } from './lane-of.mjs';
 import { addPRs, dropPR } from './card-pr.mjs';
+import { endDropped } from './dropped-requests.mjs';
 import { landAsWritten } from './land-state.mjs';
 import { startTitleFault } from './commit-message.mjs';
 import { fail, cardTitle, text } from './checks.mjs';
@@ -215,11 +216,13 @@ export async function applyChange(site, key, item, changes, { read, shown, dir, 
   if (phase === 'ready' && !judged && said !== undefined && fromAsk === undefined && !done) fail(`${key} reads ${item.phase || 'no phase'}, not staging, so there is no judgment for --text to record`);
   const readied = phase === 'ready' && item.phase !== 'ready';
   let left = false;
+  /** @type {any[]} */
+  const offBriefs = [];
   if (phase !== undefined) {
     // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md: sent from any other phase to a
     // planner's phase (grilling, prototyping, reading), or sorted into one from New, the card owes the orchestrator's
     // brief for its round, which the planner launches from.
-    left = moveTodo(item, phase, { owes: true, dropAsked: !triaged });
+    left = moveTodo(item, phase, { owes: true, dropAsked: !triaged, dropped: offBriefs });
     if (triaged) item.triaged = { at: new Date().toISOString(), phase: item.phase };
   }
   // docs/adr/2026-11-05-0410-a-card-status-word-comes-from-a-signal-the-board-checks.md: a Next never asks for the phase the card is in.
@@ -271,7 +274,12 @@ export async function applyChange(site, key, item, changes, { read, shown, dir, 
   // still owes, so a process that dies before that move returns leaves it to the hub's poll.
   if (done && target && ticketIn(tickets, item.ticket)) item.ticket_retry = target;
   if (before) item.closed.was = changedFrom(before, item);
-  return { item, records, wasFinished, depsBefore, changed, lifted, resolve, handover, judged, readied, left, moveLine, moveRefs, pulledMoved, target };
+  // What the save leaves to end: the requests of the briefs a move took off, and the questions a close resolves.
+  const settle = async () => {
+    await endDropped(site, key, offBriefs, 'phase-set');
+    return resolve();
+  };
+  return { item, records, wasFinished, depsBefore, changed, lifted, resolve: settle, handover, judged, readied, left, moveLine, moveRefs, pulledMoved, target };
 }
 
 // The card's Related to: list, or none.

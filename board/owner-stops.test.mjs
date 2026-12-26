@@ -1,12 +1,13 @@
 // [The owner stops any running agent, and it stays stopped](../docs/adr/2026-12-26-0500-the-owner-stops-any-running-agent-and-it-stays-stopped.md)
 // The owner's stop on a running agent's row, by its record's start: it stops that run alone, says so in their words, and
-// nothing starts the run again or is owed for it.
+// nothing starts the run again or is owed for it. Beside it, what each other way a brief is dropped does with the
+// question the owner's request was tapped on.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { at, itemOf, onHome, read, scratchRepo, site, threadOf as linesOf, write } from './board-fixture.mjs';
+import { at, itemOf, onHome, onOrch, read, scratchRepo, site, threadOf as linesOf, write } from './board-fixture.mjs';
 import { briefsDue } from './briefs-due.mjs';
 import { buildBoard, launchesDue } from './domain.mjs';
 import { readDrafts, saveDraft } from '../shared/drafts.mjs';
@@ -133,11 +134,11 @@ const draftOf = async (id = 'q1') => {
 
 // A planner of kind on A1's question q1, sent there by the owner's request r1, its brief holding requests.
 /** @param {any} t @param {string} kind @param {any} [how] */
-async function planning(t, kind, { events: log = [tapped(kind, 'r1', 'q1')], requests = [{ event: 'r1', question: 'q1' }], ...item } = {}) {
+async function planning(t, kind, { events: log = [tapped(kind, 'r1', 'q1')], requests = [{ event: 'r1', question: 'q1' }], tap: theirs = true, ...item } = {}) {
   const pid = await agent(t);
   const started = ago(5);
   const phase = kind === 'grill' ? 'grilling' : 'prototyping';
-  boardOf(t, { lane: 'todo', phase, ...item }, { main: { kind, started, dispatched: 'hub', brief: { ...brief(kind), tap: true, requests }, ...session(pid) } });
+  boardOf(t, { lane: 'todo', phase, ...item }, { main: { kind, started, dispatched: 'hub', brief: { ...brief(kind), ...(theirs ? { tap: true } : {}), requests }, ...session(pid) } });
   write(site('orch', 'data', 'owner.json'), { topics: [], items: [asking('q1')] });
   write(events(), log.map((e) => `${JSON.stringify(e)}\n`).join(''));
   fs.rmSync(site('orch', 'data', 'drafts.json'), { force: true });
@@ -212,6 +213,108 @@ test("the orchestrator's stop leaves the question waiting, and owes its request 
   assert.equal((await questionNow()).state, 'requested');
   assert.deepEqual(itemOf('A1').briefs.map((b) => [b.kind, b.requests]), [['prototype', [{ event: 'r1', question: 'q1' }]]]);
   assert.deepEqual(await draftOf(), { text: undefined, choice: undefined });
+});
+
+// [A request ends on its question wherever its brief is dropped](../docs/adr/2026-12-26-2255-a-request-ends-on-its-question-wherever-its-brief-is-dropped.md)
+const orchestratorStops = () => stopAgent(orch(), KEY, { grace: Infinity });
+const openAgain = async () => {
+  assert.equal((await questionNow()).state, 'open');
+  assert.deepEqual(await draftOf(), { text: 'Bigger', choice: 'B' });
+  assert.deepEqual(overduePrototypes(await boardNow(), await readEvents(orch()), NOW + PROTOTYPE_WAIT), []);
+};
+const cli = async (...args) => {
+  const r = await onOrch(...args);
+  assert.equal(r.code, 0, r.err);
+  return r.out;
+};
+const owedOn = (kind, extra = {}) => ({ kind, at: ago(2), tap: true, requests: [{ event: 'r1', question: 'q1' }], ...extra });
+// A1 owes a prototype brief for the owner's request on q1, with no agent on it.
+async function owing(t, fields = {}) {
+  await planning(t, 'prototype', { briefs: [owedOn('prototype')], ...fields });
+  fs.rmSync(recordFile(), { force: true });
+}
+
+for (const kind of ['grill', 'prototype']) {
+  test(`the orchestrator's message after it stops a ${kind} opens the question it was sent from`, async (t) => {
+    await planning(t, kind);
+    await orchestratorStops();
+    assert.equal((await questionNow()).state, 'requested', 'still its to brief');
+    await cli('thread', KEY, '--text', 'No need');
+    await openAgain();
+    assert.equal(await handedOver(orch(), [{ id: 'q1' }]), null);
+    assert.deepEqual([itemOf('A1').briefs, itemOf('A1').phase], [undefined, 'discussing']);
+  });
+}
+
+test('a question asked for again before the orchestrator writes still waits', async (t) => {
+  await planning(t, 'prototype', { events: [tapped('prototype', 'r1', 'q1'), { ...tapped('prototype', 'r2', 'q1'), ts: ago(2) }], briefs: [owedOn('prototype', { requests: [{ event: 'r2', question: 'q1' }] })] });
+  await orchestratorStops();
+  await cli('thread', KEY, '--text', 'Drawing it next');
+  const { state, request } = await questionNow();
+  assert.deepEqual([state, request.id], ['requested', 'r2']);
+});
+
+test('a question the orchestrator briefs again stays requested through its message', async (t) => {
+  await planning(t, 'prototype');
+  await orchestratorStops();
+  const draft = at('draft.md');
+  write(draft, 'Draw the two.');
+  await cli('item', 'brief', KEY, '--kind', 'prototype', '--file', draft);
+  await cli('thread', KEY, '--text', 'Briefed it again');
+  assert.equal((await questionNow()).state, 'requested');
+});
+
+test("a stopped planner's request from a brief the orchestrator wrote is owed as the owner's", async (t) => {
+  await planning(t, 'prototype', { tap: false });
+  await orchestratorStops();
+  assert.deepEqual(itemOf('A1').briefs.map((b) => [b.tap, b.requests]), [[true, [{ event: 'r1', question: 'q1' }]]]);
+});
+
+test('the orchestrator stopping a planner that drew a Visual request too opens its question, the request waiting again', async (t) => {
+  await planning(t, 'prototype');
+  const file = at('waves', 'w', 'wave.json');
+  const wave = read(file);
+  wave.items[0].visual_requests = [{ at: ago(20), text: 'The fold', readers: [read(recordFile()).brief.brief.at] }];
+  write(file, wave);
+  await orchestratorStops();
+  await openAgain();
+});
+
+test('the orchestrator moving the task back to discussing opens the question', async (t) => {
+  await owing(t);
+  await cli('item', 'set', KEY, '--phase', 'discussing');
+  assert.equal(itemOf('A1').briefs, undefined);
+  await openAgain();
+});
+
+test("triage leaves the owner's request waiting", async (t) => {
+  await owing(t, { phase: undefined, unfiled: true });
+  await cli('item', 'triage', KEY, '--title', 'fix(board): fold', '--phase', 'discussing');
+  assert.equal((await questionNow()).state, 'requested');
+});
+
+// A2 beside A1, the task that does A1's work.
+const second = () => {
+  const file = at('waves', 'w', 'wave.json');
+  const wave = read(file);
+  write(file, { ...wave, items: [...wave.items, { id: 'A2', title: 'feat: A2', lane: 'todo', phase: 'discussing' }] });
+};
+
+test('a task replaced by another, left for Done, opens the question its brief was for', async (t) => {
+  await owing(t);
+  second();
+  await cli('item', 'replace', KEY, '--with', 'w/A2', '--text', 'same work.');
+  assert.deepEqual([itemOf('A1').briefs, itemOf('A1').waits_on_owner.on], [undefined, 'close']);
+  await openAgain();
+});
+
+test('a task split into parts, left for Done, opens the question its brief was for', async (t) => {
+  await owing(t);
+  const notes = at('part.md');
+  write(notes, 'Its part.');
+  await cli('item', 'split', KEY, '--into', `feat: one part|${notes}`, '--into', `feat: another part|${notes}`);
+  assert.equal(itemOf('A1').briefs, undefined);
+  await openAgain();
 });
 
 test("a tap on the reader drawing the owner's Visual requests drops them, and one on a newer reader's stay", async (t) => {
