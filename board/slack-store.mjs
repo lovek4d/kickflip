@@ -8,7 +8,7 @@ import { routeRecord } from '../hub/routes.mjs';
 import { ticketBadge } from '../tickets/tickets.mjs';
 import { boardConfig, editJSON, itemSources, readEvents, readJSON } from './files.mjs';
 import { prSize } from '../hub/pr-report.mjs';
-import { cardPRs, parsePRRef, prKeyOf, prURL } from '../shared/card-prs.mjs';
+import { cardPRs, ghOf, parsePRRef, prKeyOf, prURL, storedPRs } from '../shared/card-prs.mjs';
 import { reviewersOn, reviewTime } from './review.mjs';
 import { pickedReviewers, readReviewerList, sameName } from '../shared/reviewer-list.mjs';
 import { readiness } from '../hub/readiness.mjs';
@@ -18,7 +18,7 @@ import { namesKickflip } from '../hub/codeword.mjs';
 import { BoardError, domId, needSite, text } from './checks.mjs';
 import { sureRead } from '../shared/sure-read.mjs';
 import { handedSlackThreads, isSlackAsk, slackThreadId, slackThreadsFile } from './slack-handed.mjs';
-import { addItem, appendMessage, askTaskOf } from './cards.mjs';
+import { addItem, appendMessage, askTaskOf, readArchive } from './cards.mjs';
 import { builtBoard, builtCards } from './snapshot.mjs';
 import { boardRepoOf, boardTarget, settingsOf, storedTickets } from './settings.mjs';
 
@@ -123,6 +123,9 @@ function prKind(gh, github) {
   if (gh.state === 'CLOSED') return 'closed';
   return approved(gh) || (github && gh.reviews?.[github] === 'APPROVED') ? 'approved' : null;
 }
+// [A task's merge mark owes a PR's merged reaction for a week](../docs/adr/2026-12-29-1310-a-tasks-merge-mark-owes-a-prs-merged-reaction-for-a-week.md)
+// Whether the merge mark of a task's PR is recent enough to owe a reaction; one with no time it can be read by is not.
+const freshMark = (p, now) => now - Date.parse(p.merged_at) <= 7 * 86400000;
 // The reactions the hub added to a recorded message, [{kind, name}].
 const reactionsOf = (message) => message.reactions || [];
 // A card's ticket for its PR's message, null without one.
@@ -142,7 +145,8 @@ const approved = (gh) => (gh?.reviewDecision ? gh.reviewDecision === 'APPROVED' 
 // date: the Slack day, whose thread a link goes in. links: a fresh link to each reviewer of a card's PR that the hub
 // last read open and out of draft, once per PR. reactions: on each posted link and reply to a reviewer of a card's PR,
 // the reaction of the state the PR is in now (prKind) once; the connector can't remove one, so an earlier state's stays
-// beside it. A PR the hub holds no state for is left as it is. digest: reviewDigest's answer while one is due, else
+// beside it. A PR a card marked merged in the last week reads merged (card-prs.mjs ghOf), an archived card's too: the
+// hub stops reading a PR once it is marked. A PR the hub holds no state for is left as it is. digest: reviewDigest's answer while one is due, else
 // null. emojis() → {<state kind>: emoji name}, the hub's (hub/slack.mjs prEmojis). While Slack isn't ready → waiting
 // and nothing owed.
 export async function reviewDue(site, options) {
@@ -156,12 +160,15 @@ export async function reviewDue(site, options) {
   // A blocked card's review links wait for its block's end
   // (docs/adr/2026-11-24-0100-a-block-holds-every-transition-and-its-end-moves-the-card-or-opens-a-wait.md).
   const built = await builtCards(site);
-  // Each PR's first card with its ticket, and the reviewers of every card holding it.
+  // Each PR's first card with its ticket, the reviewers of every card holding it, and a fresh merge mark one has.
   const cards = new Map();
   const reviewersOf = slackReviewers(cfg);
+  const now = options?.now ?? new Date();
+  // The archived cards whose reactions may still be owed; each is Done, so none is owed a link.
+  const archived = (await readArchive(site)).filter((a) => storedPRs(a.item).some((p) => freshMark(p, now)));
   for (const source of await itemSources(site)) {
     const itemFile = await readJSON(source.file, {});
-    for (const item of itemFile.items || []) {
+    for (const item of [...(itemFile.items || []), ...archived.filter((a) => a.file === source.slug).map((a) => a.item)]) {
       const people = reviewersOf(item);
       const ticket = ticketOfCard(cfg, item, boardRepoOf(site, itemFile));
       for (const p of cardPRs(item, boardRepoOf(site, itemFile))) {
@@ -169,6 +176,7 @@ export async function reviewDue(site, options) {
         if (!cards.has(pr)) cards.set(pr, { item, ticket, people: [] });
         const card = cards.get(pr);
         card.people.push(...people.filter((r) => !card.people.some((q) => q.name === r.name)));
+        if (freshMark(p, now)) card.merge = p;
         if (item.lane === 'done' || built.get(`${source.slug}/${item.id}`)?.blocked) continue;
         const gh = routeRecord(cache.prs, pr);
         for (const r of people) {
@@ -180,8 +188,8 @@ export async function reviewDue(site, options) {
   }
   const reactions = [];
   for (const [pr, rec] of Object.entries(record)) {
-    const gh = routeRecord(cache.prs, pr);
     const card = cards.get(pr);
+    const gh = ghOf(card?.merge || {}, routeRecord(cache.prs, pr));
     if (!gh || !card) continue;
     const follow = (name, message, reply) => {
       const person = card.people.find((r) => r.name === name);

@@ -17,3 +17,5 @@
 Amended by [Slack goes through Claude's Slack connector, once a minute](2026-12-04-0800-slack-goes-through-claudes-slack-connector-once-a-minute.md): each state's reaction is added once and never removed, and the picker offers the standard emoji only.
 
 Amended by [Slack emoji are typed into plain text fields](2026-12-04-1300-slack-emoji-are-typed-into-plain-text-fields.md): the popover grid is gone, and each emoji's name is typed.
+
+Amended by [A task's merge mark owes a PR's merged reaction for a week](2026-12-29-1310-a-tasks-merge-mark-owes-a-prs-merged-reaction-for-a-week.md): a PR a task marked merged reads merged for its reaction, while the hub's read still says open.
