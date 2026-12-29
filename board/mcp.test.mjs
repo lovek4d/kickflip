@@ -7,6 +7,7 @@ import { startBoard } from '../shared/start-board.mjs';
 import { listBoard } from '../shared/test-helpers.mjs';
 import { COMMANDS } from './commands.mjs';
 import { ROLES, TOOLS, callOf } from './mcp-tools.mjs';
+import { forceItem } from './owner-marks.mjs';
 
 // docs/adr/2026-12-05-1030-agents-call-the-board-through-its-servers-mcp-endpoint.md
 // The board's MCP endpoint: POST /mcp/<role>, JSON-RPC in and out, the role's tools only, each running the command
@@ -111,8 +112,11 @@ test("a task's thread, notes and summary are resources, and waits a tool", (t) =
   assert.ok(templates.result.resourceTemplates.some((r) => r.uriTemplate === `kickflip://${route}/{file}/{id}/thread`));
   const { body: thread } = await rpc('builder', 'resources/read', { uri: `kickflip://${route}/s/A1/thread` });
   assert.match(thread.result.contents[0].text, /Make it blue/);
-  const { body: summary } = await rpc('builder', 'resources/read', { uri: `kickflip://${route}/s/A1` });
-  assert.equal(JSON.parse(summary.result.contents[0].text).title, 'One');
+  const summary = async () => JSON.parse((await rpc('builder', 'resources/read', { uri: `kickflip://${route}/s/A1` })).body.result.contents[0].text);
+  const plain = await summary();
+  assert.deepEqual([plain.title, 'force_run' in plain], ['One', false]);
+  await forceItem(site, 's/A1', true);
+  assert.ok((await summary()).force_run, 'a task on Force run says since when');
   const { body: missing } = await rpc('builder', 'resources/read', { uri: `kickflip://${route}/s/Z9` });
   assert.match(missing.error.message, /no task s\/Z9/);
   const waits = await call('orchestrator', 'waits', {});

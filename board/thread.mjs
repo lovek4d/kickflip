@@ -17,6 +17,7 @@ import { ACT, REPLY, WORDS, endsOn, handedAt, pendingState, recordOf } from './m
 import { claudeAtOf, orchestratorLine } from './orchestrator-words.mjs';
 import { isSent } from './page-enums.mjs';
 import { PICK_URL, PROTOTYPE_LINE } from './prototype-rounds.mjs';
+import { forceStands } from './forced.mjs';
 import { actedBy, ownerQuestion } from './question-state.mjs';
 import { recommendStates } from './recommend-state.mjs';
 import { sendOf, sendsAway, typedText } from './requests.mjs';
@@ -93,7 +94,7 @@ export function threadsOf(stored) {
       // An ask the orchestrator sorted (todo-phase.mjs), or whose card left Todo or closed before it was.
       sorted: Boolean(item.sorted_at || item.todo_phase || item.closed_at) });
     const merged = withMerged(thread, item, agents);
-    return { thread: closed ? merged : withBriefs(merged, item.briefs, stored.plannersHeld, stored.agentModel), lines, events: [...inLogOrder(index, keys.map((k) => index.byKey.get(k))), ...askIds.flatMap((id) => index.asks.get(id) ?? [])] };
+    return { thread: closed ? merged : withBriefs(merged, item.briefs, (forceStands(item) ? stored.forced : stored)?.plannersHeld, stored.agentModel), lines, events: [...inLogOrder(index, keys.map((k) => index.byKey.get(k))), ...askIds.flatMap((id) => index.asks.get(id) ?? [])] };
   }
   return { index, cards, read };
 }

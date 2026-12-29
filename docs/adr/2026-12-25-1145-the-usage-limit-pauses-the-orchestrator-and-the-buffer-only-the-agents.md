@@ -1,5 +1,7 @@
 # The usage limit pauses the orchestrator, and the buffer pauses only the agents
 
+Amended by [Force run runs one task past every hold but the limit itself](2026-12-29-1400-force-run-runs-one-task-past-every-hold-but-the-limit.md): the buffer leaves the agents of a task on Force run running, and the limit pauses them too.
+
 lovek4d/kickflip#2056. Amends:
 
 - [One status says how the orchestrator is, in the sidebar too](2026-12-25-0106-one-status-says-how-the-orchestrator-is-in-the-sidebar-too.md) and [a board's row says only working, thinking or idle](2026-12-22-0520-a-boards-row-says-only-working-thinking-or-idle.md): a state more, paused, and the row says paused and not listening too.

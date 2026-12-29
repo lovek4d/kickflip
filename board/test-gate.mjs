@@ -105,7 +105,7 @@ const NO_TIMES = { waits: () => {}, ready: () => {}, start: () => {}, end: () =>
  *  @param {Task} task
  *  @param {{prepare: () => any, nothingToTest?: () => boolean, runTests: any, runOnBase?: any, found?: (files: string[]) => any, next?: (at: Prepared, stillWanted: () => Promise<void>) => any, say?: any, wait?: any}} steps
  *  @returns {Promise<any>} */
-export async function throughTestGate(purpose, { dir, repo, branch, base, name, whose }, { ask = {}, report, lost = () => null, file, testWait, times: told },
+export async function throughTestGate(purpose, { dir, repo, branch, base, name, whose }, { ask: { forced, ...ask } = {}, report, lost = () => null, file, testWait, times: told },
   { prepare, nothingToTest = () => false, runTests, runOnBase = failingOnBase, found = () => {}, next = (at) => at, say = console.log, wait }) {
   const { turn, undone, marks, toLand, lost: refusal } = PURPOSES[purpose];
   const times = { ...NO_TIMES, ...told };
@@ -142,7 +142,7 @@ export async function throughTestGate(purpose, { dir, repo, branch, base, name, 
   };
   const untilMovedOn = async () => {
     for (;;) {
-      await untilHostEases({ say, report, wait, signal });
+      await untilHostEases({ say, report, wait, forced, signal });
       await times.ready();
       const at = await readied();
       if (!at.tested) await test(at);

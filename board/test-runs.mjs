@@ -409,19 +409,21 @@ export async function onCheckout(repo, ref, why, fn) {
 // Resolves once the host doesn't read busy by the rule that holds new work (shared/machine-gate.mjs readMachineState:
 // the sidebar's Hub row and a launch's hold), saying HOST_BUSY once, to say and to report's live line, when it has to
 // wait. Every heavy job waits here before it starts, bumped or not
-// ([A busy host holds only builder agents and heavy work](../docs/adr/2026-12-29-0510-a-busy-host-holds-only-builder-agents-and-heavy-work.md)).
+// ([A busy host holds only builder agents and heavy work](../docs/adr/2026-12-29-0510-a-busy-host-holds-only-builder-agents-and-heavy-work.md)),
+// but a task's on Force run (forced(), asked again at each read, so one turned on meanwhile ends the wait).
 // wait(ms) is the pause between reads, which ends as signal aborts: the wait then throws the signal's reason.
 // → whether it had to wait
 export const HOST_BUSY = 'waiting: the host is busy';
 const HOST_RECHECK_MS = 30_000;
-/** @param {{say?: any, report?: any, wait?: any, signal?: AbortSignal}} [opts] */
-export async function untilHostEases({ say = console.log, report, wait = sleep, signal } = {}) {
-  if (readMachineState().state !== 'busy') return false;
+/** @param {{say?: any, report?: any, wait?: any, forced?: () => Promise<boolean>, signal?: AbortSignal}} [opts] */
+export async function untilHostEases({ say = console.log, report, wait = sleep, forced = async () => false, signal } = {}) {
+  const held = async () => readMachineState().state === 'busy' && !await forced();
+  if (!await held()) return false;
   say(HOST_BUSY);
   await report?.update(HOST_BUSY, { busy: true, hostBusy: true });
   do {
     try { await wait(HOST_RECHECK_MS, undefined, { signal }); } finally { signal?.throwIfAborted(); }
-  } while (readMachineState().state === 'busy');
+  } while (await held());
   return true;
 }
 

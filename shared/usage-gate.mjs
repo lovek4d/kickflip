@@ -59,7 +59,8 @@ export function usageGate({ claude, codex, pauseAt = DEFAULT_PAUSE_AT, keepGoing
   const gate = hubPausedUntil
     ? { pause_at: line, state: 'paused', manual: 'hub', window: null, used: null, resets_at: hubPausedUntil, near: null, codex: codexDetails, machine }
     : { pause_at: line, state: window ? going ? 'going' : 'paused' : 'normal', manual: null, ...hit, near, codex: codexDetails, machine };
-  return { ...gate, limit_resets_at: limitReset(claude, now, keepsGoing), paused: gate.state === 'paused', week: weekTone(claude, line), banner: bannerOf(gate) };
+  const limit = limitOf(claude, now, keepsGoing);
+  return { ...gate, limit_window: limit?.window ?? null, limit_resets_at: limit?.resets_at ?? null, paused: gate.state === 'paused', week: weekTone(claude, line), banner: bannerOf(gate) };
 }
 
 // [The usage limit pauses the orchestrator, and the buffer pauses only the agents](../docs/adr/2026-12-25-1145-the-usage-limit-pauses-the-orchestrator-and-the-buffer-only-the-agents.md)
@@ -67,13 +68,13 @@ export function usageGate({ claude, codex, pauseAt = DEFAULT_PAUSE_AT, keepGoing
 // window's reset, whatever the line or Pause hub say. Null while it can run. It is what pauses an orchestrator; the
 // gate's state, a pause at the line or by hand, holds only agents. Claude goes on past a window on extra usage as the
 // last run to say so in that window did (hub/usage.mjs eventWindows extra_usage); with no word from one, as the owner's
-// Keep going for the window says (keepsGoing).
-function limitReset(claude, now, keepsGoing) {
-  const resets = windows.filter((key) => {
+// Keep going for the window says (keepsGoing). → {window, resets_at}, or null
+function limitOf(claude, now, keepsGoing) {
+  const full = windows.filter((key) => {
     const w = claude?.[key];
     return w?.state === 'live' && w.used_percentage >= 100 && Date.parse(w.resets_at) > timeOf(now) && !(w.extra_usage?.on ?? keepsGoing(key));
-  }).map((key) => claude[key].resets_at);
-  return resets.sort((a, b) => Date.parse(b) - Date.parse(a))[0] ?? null;
+  }).map((key) => ({ window: key, resets_at: claude[key].resets_at }));
+  return full.sort((a, b) => Date.parse(b.resets_at) - Date.parse(a.resets_at))[0] ?? null;
 }
 
 // The tone of Claude's week bar in the sidebar, which shows once the week is live within the near band under the line:
@@ -204,6 +205,23 @@ export const holdKindOf = (gate, kind) => (gate.manual ? 'manual' : adapterOf(ki
 export const holdsWork = (gate) => gate.state === 'paused' || gate.machine.state === 'busy';
 // The watcher's line while paused: `usage paused <iso> <window> <used>%`, or `usage paused <iso|forever> manual hub`.
 export const pausedLine = (gate) => `usage paused ${gate.resets_at} ${gate.manual ? 'manual hub' : `${gate.window} ${gate.used}%`}`;
+
+// [Force run runs one task past every hold but the limit itself](../docs/adr/2026-12-29-1400-force-run-runs-one-task-past-every-hold-but-the-limit.md)
+// gate as it stands for a task: nothing holds one on Force run (forced) but its agent's own usage at 100%, so whatever
+// reads a gate for a task reads this one. A Claude limit it can go on past holds nothing (limitOf).
+export const gateFor = (gate, forced) => (!forced ? gate : {
+  ...gate, manual: null, near: null, machine: MACHINE_NORMAL, state: gate.limit_resets_at ? 'paused' : 'normal', paused: Boolean(gate.limit_resets_at),
+  window: gate.limit_window, used: gate.limit_resets_at ? 100 : null, resets_at: gate.limit_resets_at,
+  codex: { ...gate.codex, past: gate.codex.past && gate.codex.used >= 100 },
+});
+// What a forced task whose agent is of kind runs past now, and when the limit that still holds it resets.
+// → {past: 'pause' (Pause hub) | 'usage' | 'busy' | null, until: ISO or null}
+export function forceRuns(gate, kind) {
+  const { paused, resetsAt } = adapterOf(kind);
+  const past = gate.manual ? 'pause' : paused(gate) ? 'usage' : gate.machine.state === 'busy' ? 'busy' : null;
+  const held = gateFor(gate, true);
+  return { past, until: paused(held) ? resetsAt(held) : null };
+}
 
 // docs/adr/2026-11-05-0128-one-adapter-launches-claude-or-codex.md
 // Whether gate holds an agent of kind: while its adapter's usage pauses it (run-log.mjs adapterOf: Codex past its own

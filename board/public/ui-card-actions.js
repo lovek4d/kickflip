@@ -1,5 +1,5 @@
 // What a tap changes on a card: its lane icon, its PR, reviewer and tag chips, and its top right with its "…" menu: the
-// owner's next glyph, the lit bell, a bumped card's up arrow, the "…", and the menu's items, with the links the menu's
+// owner's next glyph, the lit bell, a bumped card's up arrow, the bolt of one on Force run, the "…", and the menu's items, with the links the menu's
 // Linked narrows to. Needs ui.js, ui-links.js, ui-enums.js and ui-progress-bar.js; load it before ui-cards.js.
 (function () {
   const { esc, badge, clock, record, iconText, ACTION_KIND, PR_STATE, SENDING, triesNow, markClass, markAttrs, markRole, attrsHtml } = globalThis.BoardUI;
@@ -155,6 +155,20 @@
   // docs/adr/2026-11-03-0301-build-on-a-blocked-card-queues-it.md,
   // docs/adr/2026-11-17-1100-a-cards-menu-narrows-the-board-to-its-chain.md).
   const cardBumpItem = (key, bumped) => `<button type="button" role="menuitem" ${bumpAttrs(key, bumped)}>${BUMP}<span>${bumped ? 'Unbump' : 'Bump'}</span></button>`;
+  // [Force run runs one task past every hold but the limit itself](../../docs/adr/2026-12-29-1400-force-run-runs-one-task-past-every-hold-but-the-limit.md)
+  // The orange bolt of a card on Force run, bare, between the up arrow and the "…". Its tap, like the menu's Turn off
+  // Force run, turns it off with no confirm (app-cards.js). One coming off stays, grey, till it is saved, and its tap
+  // keeps it on.
+  const BOLT = iconText('bolt', 'current', '');
+  const forceAttrs = (it) => `data-card-force="${esc(it.key)}"${it.forcedAt ? ' data-on' : ''}`;
+  const forceButton = (it) => {
+    const mark = it.trying?.force;
+    if (!it.forcedAt && !mark) return '';
+    const [cls, said] = iconMark('card-force', mark, 'Force run on · tap to turn off');
+    return `<button type="button" class="ghost icon ${cls}" ${forceAttrs(it)}${said}>${BOLT}</button>`;
+  };
+  // The menu's item for it, under Bump.
+  const forceItem = (it) => `<button type="button" role="menuitem" ${forceAttrs(it)}>${BOLT}<span>${it.forcedAt ? 'Turn off Force run' : 'Force run'}</span></button>`;
   // [A bell pushes every change on its task, and little else pushes](docs/adr/2026-12-20-2050-a-bell-pushes-every-change-on-its-task-and-little-else-pushes.md)
   // A task's bell or reminder (its bell, its remindWhen) as a lit bell on its card row, before the "…": blue and filled,
   // bare for the owner's bell, else labelled with the one event the reminder waits on. Its tap (app-cards.js) takes off
@@ -177,7 +191,8 @@
     if (it.lane === 'done' && !on) return '';
     return `<button type="button" role="${on ? 'menuitemcheckbox' : 'menuitem'}"${on ? ' aria-checked="true"' : ''} data-card-bell="${esc(it.key)}"${on ? ' data-on' : ''}>${BELL}<span>${on ? 'Stop notifying me' : 'Notify me'}</span></button>`;
   };
-  // A card's menu (app-cards.js opens it): Bump or Unbump when it can be bumped, Notify me or Stop notifying me
+  // A card's menu (app-cards.js opens it): Bump or Unbump when it can be bumped, and Force run
+  // (forceItem) under it, Notify me or Stop notifying me
   // (bellItem), Add reviewer (reviewersItem), then Linked when it has links, which narrows the board to its chain (app-search.js showLinked).
   const LINK = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.07 0l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.07 0l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>';
   // While the board is narrowed to this card's chain (narrowed is app-search.js linkedTo), the item reads on and its
@@ -193,12 +208,12 @@
   const PERSON = iconText('person', 'current', '');
   const reviewersItem = (key) => `<button type="button" role="menuitem" data-card-reviewers="${esc(key)}">${PERSON}<span>Add reviewer</span></button>`;
   function cardMenu(it, narrowed = null) {
-    const bump = it.bumpable ? cardBumpItem(it.key, Boolean(it.bumpedAt)) : '';
+    const bump = it.bumpable ? cardBumpItem(it.key, Boolean(it.bumpedAt)) + forceItem(it) : '';
     return bump + bellItem(it) + (takesReviewers(it) ? reviewersItem(it.key) : '') + (hasLinks(it) ? linkedItem(it.key, narrowed) : '');
   }
   // links: ui-links.js linkContext.
   function cardActions(it, links) {
-    const buttons = ownerNext(it, links) + bellButton(it) + bumpButton(it) + (cardMenu(it) ? moreButton(it) : '');
+    const buttons = ownerNext(it, links) + bellButton(it) + bumpButton(it) + forceButton(it) + (cardMenu(it) ? moreButton(it) : '');
     return `<div class="ask-actions">${buttons}</div>`;
   }
 

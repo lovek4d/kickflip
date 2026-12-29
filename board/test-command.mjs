@@ -4,7 +4,7 @@ import path from 'node:path';
 import * as store from './store.mjs';
 import { ownTests } from './affected.mjs';
 import { scriptFileOf } from './build-script.mjs';
-import { isBumped } from './runs.mjs';
+import { goesFirst, isForced } from './owner-marks.mjs';
 import { nodeTests, passTests, repoRun, testTurn, untilHostEases } from './test-runs.mjs';
 import { STOPPED, watchWords } from './words-watch.mjs';
 
@@ -26,14 +26,14 @@ export async function testBuild(site, { dir: at = '.', base = 'main', file: name
   const card = site ? await store.cardOfWorktree(site, dir) : null;
   const report = card ? await store.testReport(site, card, { phase: 'building' }) : undefined;
   const runTests = scripted ? repoRun({ site, base }) : (tree, opts) => nodeTests(tree, { ...opts, files });
-  const first = Boolean(card && await isBumped(site, card));
+  const first = Boolean(card && await goesFirst(site, card));
   const name = card ? await store.cardName(site, card) : path.basename(dir);
   const whose = site ? { site, key: card, name: card ? name : dir } : undefined;
   const words = card ? watchWords(site, card, dir) : null;
   const signal = words?.signal;
   try {
     await testTurn(name, async () => {
-      await untilHostEases({ report, signal });
+      await untilHostEases({ report, forced: card ? () => isForced(site, card) : undefined, signal });
       await passTests(dir, { runTests, outcome: 'fix them and run test again', report, whose, signal });
     }, { report, site, key: card, first, check: true, kind: 'test', outside: !scripted, signal });
   } catch (e) {

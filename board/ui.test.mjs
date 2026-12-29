@@ -3510,12 +3510,26 @@ test("a card's chain is its links walked both ways, one hop: the card and its di
   assert.deepEqual([ui.hasLinks(cards[6]), ui.hasLinks(cards[4])], [false, true]);
 });
 
-test("a card's menu holds Bump or Unbump when it can be bumped and Notify me on one not Done, then Linked when it has links, with no rule above it; a card whose menu is empty has no \"…\"", () => {
+// [Force run runs one task past every hold but the limit itself](../docs/adr/2026-12-29-1400-force-run-runs-one-task-past-every-hold-but-the-limit.md)
+test("a card on Force run has a bare bolt by its \"…\", which says Force run only to a reader and on hover, and its line says what it runs past or waits for", () => {
+  const forced = { ...workCard, lane: 'progress', bumpable: true, forcedAt: ago(1) };
+  assert.match(workLines(forced), /<button type="button" class="ghost icon card-force" data-card-force="w\/B5" data-on aria-label="Force run on · tap to turn off" title="Force run on · tap to turn off"><span class="it it-current"><span class="it-i it-bolt" aria-hidden="true"><svg[^>]*><path d="M13 2 3 14h9l-1 8 10-12h-9z"\/><\/svg><\/span><\/span><\/button><button type="button" class="ghost icon card-more"/);
+  assert.match(workLines({ ...forced, bumpedAt: ago(1) }), /card-bump[^]*card-force[^]*card-more/);
+  assert.doesNotMatch(workLines({ ...forced, forcedAt: null }), /card-force/);
+  const line = (forceLine) => /<div class="line3 sub (force-\w+)">(.*?)<\/div>/.exec(workLines({ ...forced, forceLine }))?.slice(1);
+  assert.deepEqual(line({ state: 'runs', words: 'Running past your pause' }), ['force-runs', 'Running past your pause']);
+  const until = new Date(Date.now() + 3600_000).toISOString();
+  assert.deepEqual(line({ state: 'limit', words: 'Force run waits', agent: 'Claude', until }), ['force-limit', `Force run waits: Claude’s usage is at 100%, <span class="force-resets">resets ${ui.heldUntilWords(until)}</span>`]);
+  assert.deepEqual(line({ state: 'blocked', words: 'Force run waits: blocked until the release is out' }), ['force-blocked', 'Force run waits: blocked until the release is out']);
+  assert.equal(line(null), undefined);
+});
+
+test("a card's menu holds Bump or Unbump when it can be bumped, Force run under it, and Notify me on one not Done, then Linked when it has links, with no rule above it; a card whose menu is empty has no \"…\"", () => {
   const items = (html) => [...html.matchAll(/<button type="button" role="menuitem"([^>]*)>.*?<span>([^<]+)<\/span><\/button>/g)].map((m) => [m[2], m[1].trim()]);
   const related = [{ key: 'w/B6', ref: 'ENG-2' }];
   assert.deepEqual(items(ui.cardMenu({ ...workCard, bumpable: true, related })), [
-    ['Bump', 'data-card-bump="w/B5"'], ['Notify me', 'data-card-bell="w/B5"'], ['Linked', 'data-linked="w/B5"']]);
-  assert.deepEqual(items(ui.cardMenu({ ...workCard, bumpable: true, bumpedAt: ago(1) })), [['Unbump', 'data-card-bump="w/B5" data-bumped'], ['Notify me', 'data-card-bell="w/B5"']]);
+    ['Bump', 'data-card-bump="w/B5"'], ['Force run', 'data-card-force="w/B5"'], ['Notify me', 'data-card-bell="w/B5"'], ['Linked', 'data-linked="w/B5"']]);
+  assert.deepEqual(items(ui.cardMenu({ ...workCard, bumpable: true, bumpedAt: ago(1), forcedAt: ago(1) })), [['Unbump', 'data-card-bump="w/B5" data-bumped'], ['Turn off Force run', 'data-card-force="w/B5" data-on'], ['Notify me', 'data-card-bell="w/B5"']]);
   assert.deepEqual(items(ui.cardMenu({ ...workCard, bumpable: false, related })).map(([label]) => label), ['Notify me', 'Linked']);
   assert.equal(ui.cardMenu({ ...workCard, lane: 'done', bumpable: false }), '', 'a Done card with no links has nothing to offer');
   assert.doesNotMatch(workLines({ ...workCard, lane: 'done', bumpable: false }), /data-card-menu/);
@@ -3807,6 +3821,7 @@ test("each tap in the outbox marks the one thing it is on, saying sending or not
   const reviewer = (on) => ({ kind: 'card-reviewer', fields: { reviewer: 'rz', name: 'Zoe', on } });
   const tag = (on) => ({ kind: 'card-tag', fields: { tag: 'ui', on } });
   const bell = (on) => ({ kind: 'card-bell', fields: { on } });
+  const force = (on) => ({ kind: 'card-force', fields: { on } });
   const NOW = '. Tap to try now';
   // Each: the card, the tap, what is marked, its words, and what a tap on it does while it sends and while it retries.
   /** @type {[string, object, object, string[], string, string, string][]} */
@@ -3824,6 +3839,8 @@ test("each tap in the outbox marks the one thing it is on, saying sending or not
     ['a tag off', { tags: ['ui'] }, tag(false), ['tag-chip trying off'], 'Tag ui removed', '', NOW],
     ['Bump', { bumpable: true }, { kind: 'card-bump' }, ['ghost icon card-bump trying'], 'Bump', '. Tap to take it off', '. Tap to take it off'],
     ['Unbump', { bumpable: true, bumpedAt: ago(1) }, { kind: 'card-unbump' }, ['ghost icon card-bump trying off'], 'Unbump', '. Tap to bump again', '. Tap to bump again'],
+    ['Force run', { bumpable: true }, force(true), ['ghost icon card-force trying'], 'Force run', '. Tap to turn it off', '. Tap to turn it off'],
+    ['Force run off', { bumpable: true, forcedAt: ago(1) }, force(false), ['ghost icon card-force trying off'], 'Turn off Force run', '. Tap to keep it on', '. Tap to keep it on'],
     ['Notify me', {}, bell(true), ['ghost icon card-bell trying'], 'Notify me', '. Tap to take it off', '. Tap to take it off'],
     ['bell off', { bell: true }, bell(false), ['ghost icon card-bell trying off'], 'Stop notifying me', '. Tap to keep notifying', '. Tap to keep notifying'],
     ['reminder off', { remindWhen: 'done' }, bell(false), ['ghost icon card-bell trying off'], 'Stop notifying me', '. Tap to keep notifying', '. Tap to keep notifying'],

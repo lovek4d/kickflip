@@ -14,7 +14,9 @@ import { cardName, appendMessage, appendStatus, loadToChange, parseKey } from '.
 import { readItem } from './done-archive.mjs';
 import { launchedAgents, launchedPid, landerSession } from './headless.mjs';
 import { earlierRun } from './earlier-run.mjs';
-import { builderFile, builderFiles, bumpCard, closeRecord, isLanding, launchedBuilds, markStalled, openRuns, pidLines, readRecord, startsBy, stopHeldMerge } from './runs.mjs';
+import { builderFile, builderFiles, closeRecord, isLanding, launchedBuilds, markStalled, openRuns, pidLines, readRecord, startsBy, stopHeldMerge } from './runs.mjs';
+import { bumpCard, forceItem } from './owner-marks.mjs';
+import { ownerMessage } from './owner-words.mjs';
 import { endStart, markStopped, openRecords, startingRecord } from './start-turn.mjs';
 import { boardLaunched } from './card-agents.mjs';
 import { builds, buildsCard, HELPER, kindOf, LANDER_AGENT, ownsBuild, rowOf } from './agent-kinds.mjs';
@@ -289,6 +291,14 @@ export async function stopLand(site, key, { by, ...runner } = {}) {
   } else fail(`${ref}'s land runs in a session the board didn't launch; stop it in that session`);
   clearStoppedLand(ref, processes.map((p) => p.pid));
   return { lines: [...stoppedLines(ref, stoppedWords('land', by), processes), ...unread] };
+}
+
+// The orchestrator's Force run on the card, on or off, at the owner's words in the message event quote names.
+export async function force(site, key, { quote, off }) {
+  await ownerMessage(site, quote, '--quote');
+  const ref = await cardName(site, key);
+  if (!await forceItem(site, key, !off, { who: 'claude' })) fail(off ? `${ref} isn't on Force run` : `${ref} is already on Force run or is done`);
+  return { lines: [`${ref}: Force run ${off ? 'off' : 'on'}`] };
 }
 
 // The orchestrator's bump: the board's bump of the card, and its place in the land queue.

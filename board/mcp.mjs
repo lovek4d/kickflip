@@ -16,6 +16,7 @@ import { routeRecord } from '../hub/routes.mjs';
 import * as store from './store.mjs';
 import { loadItemFile } from './cards.mjs';
 import { readItem } from './done-archive.mjs';
+import { forceStands } from './forced.mjs';
 import { LANDS, landerStopped, startLander } from './lander.mjs';
 import { itemSources } from './files.mjs';
 import { RENAMED, UsageError, runCommand } from './commands.mjs';
@@ -162,7 +163,7 @@ async function readResource({ site, route }, uri) {
   if (part === 'thread') return { mimeType: PARTS.thread, text: (await store.readThread(site, key)).join('\n') };
   if (part === 'notes') return { mimeType: PARTS.notes, text: (await store.itemNotes(source.dir, item)) ?? '' };
   const { id, title, lane, phase, tags, ticket, next, deps, related, parent, size } = item;
-  return { mimeType: 'application/json', text: JSON.stringify({ key, id, title, lane, phase, tags, ticket, next, deps, related, parent, size, parts: Object.keys(PARTS).map((p) => `kickflip://${route}/${key}/${p}`) }) };
+  return { mimeType: 'application/json', text: JSON.stringify({ key, id, title, lane, phase, tags, ticket, next, deps, related, parent, size, force_run: forceStands(item) ?? undefined, parts: Object.keys(PARTS).map((p) => `kickflip://${route}/${key}/${p}`) }) };
 }
 
 async function tasksOf(site, route) {

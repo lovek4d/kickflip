@@ -324,7 +324,7 @@ ${untilTestEnds()};
     const run = { key: 'w/A1', agent: 'main', label: 'Lander' };
     await launchAgent({ kind: 'claude', bin, model: 'sonnet', cwd: dir, site: path.join(dir, 'shop'), prompt: 'Land it.', role: 'builder', run, log: path.join(dir, 'A1.log'), sessionWait: Infinity });
     const { stamp: given, argv } = read();
-    assert.deepEqual(JSON.parse(given), { role: 'builder', run });
+    assert.deepEqual(JSON.parse(given), { role: 'builder', run, site: path.join(dir, 'shop') });
     const url = new URL(JSON.parse(argv[argv.indexOf('--mcp-config') + 1]).mcpServers.kickflip.url);
     assert.equal(url.pathname, '/shop/mcp/builder');
     assert.deepEqual(JSON.parse(url.searchParams.get('run')), run);

@@ -3,14 +3,14 @@
 import path from 'node:path';
 import { pullOf } from './domain.mjs';
 import { readJSON, replaceJSON } from './files.mjs';
-import { heldFor } from '../shared/usage-gate.mjs';
+import { gateFor, heldFor } from '../shared/usage-gate.mjs';
 
 // How long the pull may leave a card it could take before the card waits on the orchestrator.
 export const PASSED_OVER_AFTER = 10 * 60000;
 
 // One check at now (a Date) of built items, with cap the slots the board could fill (build-turns.mjs boardCap), hold
 // the cards an unanswered overnight triage names, and gate the usage gate: the cards the pull would take now
-// (pullOf's pulls: ready, not blocked or refused, held by no triage, in a free slot), none while the gate holds builds, each
+// (pullOf's pulls: ready, not blocked or refused, held by no triage, in a free slot or on Force run), none the gate holds, each
 // seen since its time in seen ({key: ISO}, the last check's) or now. Each seen PASSED_OVER_AFTER or longer is a passed-over
 // wait, naming what the pull read for it; a card the pull takes, or that stops being one it would, drops out and its
 // wait ends.
@@ -18,7 +18,7 @@ export const PASSED_OVER_AFTER = 10 * 60000;
 export function passedOverStep(seen, items, { cap, hold = [], gate, now }) {
   const { pulls, held, free } = pullOf(items, { cap, hold });
   const byKey = new Map(items.map((i) => [i.key, i]));
-  const due = heldFor(gate, 'claude', true) ? [] : pulls;
+  const due = pulls.filter((key) => !heldFor(gateFor(gate, byKey.get(key).forcedAt), 'claude', true));
   const next = Object.fromEntries(due.map((key) => [key, seen[key] || now.toISOString()]));
   const waits = due.filter((key) => now - Date.parse(next[key]) >= PASSED_OVER_AFTER).map((key) => {
     const card = byKey.get(key);

@@ -153,6 +153,7 @@ BoardView.part((B) => {
     build: () => 'Build started', kill: () => 'Build killed', 'script-run': () => 'Ran the script', 'script-decline': () => 'Declined the script', 'card-bump': () => 'Bumped to top of lane', 'card-unbump': () => 'Unbumped', 'tag-archive': (m) => `${m.fields.on ? 'Archived' : 'Restored'} the tag ${m.fields.tag}`, 'card-tag': (m) => `${m.fields.on ? 'Tagged' : 'Untagged'} ${m.fields.tag}`,
     'card-reviewer': (m) => `${m.fields.on ? 'Added' : 'Removed'} reviewer ${m.fields.name}`,
     'card-bell': (m) => (m.fields.on ? 'Bell on' : 'Bell off'),
+    'card-force': (m) => (m.fields.on ? 'Force run on' : 'Force run off'),
     'card-relate': (m) => `${m.fields.on ? 'Related to' : 'Unrelated from'} ${state.board?.items.find((i) => i.key === m.fields.other)?.ref || m.fields.other}`,
     'card-block': (m) => (m.fields.until !== undefined ? (m.fields.on ? `Blocked until ${m.fields.until.trim()}` : 'Cleared blocked until')
       : `${m.fields.on ? 'Blocked by' : 'Removed blocker'} ${m.fields.ref || state.board?.items.find((i) => i.key === m.fields.dep)?.ref || m.fields.dep}`) };

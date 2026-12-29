@@ -213,7 +213,7 @@ export async function launchAgent({ kind, model, effort, cwd, site, prompt, log,
   const env = agent.env();
   // docs/adr/2026-12-07-2300-each-thread-line-names-who-acted.md: the run's stamp, which every board command it runs
   // reads as its actor (actor.mjs actorFromEnv).
-  if (run && role) Object.assign(env, stampEnv(role, run));
+  if (run && role) Object.assign(env, stampEnv(role, run, site));
   env.PATH = withKickflip(env.PATH);
   if (path.isAbsolute(command)) env.PATH = `${path.dirname(command)}:${env.PATH}`;
   // The background wrapper starts whatever it's given, so a missing agent is caught here, not as the wrapper's exit.

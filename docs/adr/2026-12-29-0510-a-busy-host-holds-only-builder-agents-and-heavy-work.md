@@ -2,6 +2,8 @@
 
 Status: accepted (lovek4d/kickflip#2158, owner 12/26: "Only builder agents and heavy work are blocked by busy. Everything else can keep running. Simple rule?")
 
+Amended by [Force run runs one task past every hold but the limit itself](2026-12-29-1400-force-run-runs-one-task-past-every-hold-but-the-limit.md): a busy host holds nothing of a task on Force run.
+
 Supersedes:
 
 - [A bump passes only a busy host, on every start](2026-12-02-2210-a-bump-passes-only-a-busy-host-on-every-start.md):

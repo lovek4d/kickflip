@@ -454,6 +454,8 @@
       : it.landStopped ? `<div class="line3 sub">${countedText('', it.landStopped.words, it.landStopped.at, links, '')}</div>`
       : it.working ? orchestrator
       : nextWords(it) ? `<div class="line3 sub next${it.lane === 'todo' || it.lane === 'done' || it.ownerBlock || it.condition ? ' idle' : it.nextInfo ? ' info' : ''}">Next: ${linkText(nextWords(it), links)}</div>` : '';
+    // What a task on Force run runs past, or waits for (forced.mjs forceLine), under its status line.
+    const force = it.forceLine ? `<div class="line3 sub force-${it.forceLine.state}">${linkText(it.forceLine.words, links)}${it.forceLine.until ? `: ${it.forceLine.agent}’s usage is at 100%, <span class="force-resets">resets ${heldUntilWords(it.forceLine.until)}</span>` : ''}</div>` : '';
     // A row for each agent beside the work, under the status line always.
     const besides = (it.beside || []).map((r) => agentStatus(r, links)).join('');
     const eta = it.eta && it.builder ? `<div class="line3 sub eta">${escText(etaLine(it.eta))}</div>` : '';
@@ -465,7 +467,7 @@
     const refusals = (it.refusals || []).map((r) => `<div class="line3 sub refused" data-send="${esc(r.sendId)}">${linkText(r.words, links)}${dismissSend(r.sendId, 'Dismiss')}</div>`).join('');
     const tags = tagChips(it);
     return `${cardActions(it, links)}<div class="line1 title">${ids ? `${ids} ` : ''}${tags ? `${tags} ` : ''}${markHtml(refText(it.title, links), words)}</div>
-      ${status}${releaseLine(it.release, links)}${besides}${check}${eta}${refusals}
+      ${status}${force}${releaseLine(it.release, links)}${besides}${check}${eta}${refusals}
       ${chips ? `<div class="line2 meta">${chips}</div>` : ''}
       ${timeLine(it, unread, progressBar(phaseStrip(it)), links, Boolean(orchestrator) && status.endsWith(orchestrator))}`;
   }

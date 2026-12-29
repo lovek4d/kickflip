@@ -16,6 +16,7 @@ import { sessionState } from '../shared/run-log.mjs';
 import * as runs from './runs.mjs';
 import { pickBuilder, reviveBuilders } from './runs.mjs';
 import { buildBoard } from './domain.mjs';
+import { firstIn } from './forced.mjs';
 import { pullBuild } from './pull-build.mjs';
 import { outsideData, readSnapshot } from './snapshot.mjs';
 import { branchName } from './worktree.mjs';
@@ -970,7 +971,7 @@ test('a hold keeps every tracked builder, and once it lifts they launch bumped f
   const launched = [];
   const launch = async ({ key }) => { launched.push(key); return { pid: 900 + launched.length }; };
   const tracked = Object.fromEntries(['w/A', 'w/B', 'w/C', 'w/D'].map((k) => [k, { kind: 'claude', model: 'opus', pid: null, relaunched: false }]));
-  const opts = { launch, handBack: async () => assert.fail('nothing is handed back'), alive: () => false, isBumped: (key) => ['w/C', 'w/D'].includes(key) };
+  const opts = { launch, handBack: async () => assert.fail('nothing is handed back'), alive: () => false, first: firstIn([{ key: 'w/C', bumpedAt: 'x' }, { key: 'w/D', bumpedAt: 'x' }]) };
   assert.deepEqual(await reviveBuilders(tracked, new Set(Object.keys(tracked)), { ...opts, held: () => true }), tracked);
   assert.deepEqual(launched, []);
   await reviveBuilders(tracked, new Set(Object.keys(tracked)), opts);
@@ -1490,6 +1491,83 @@ const usageAt = (home, used) => {
   const resets = new Date(Date.now() + 3600_000).toISOString();
   fs.writeFileSync(file, JSON.stringify({ claude: { at: new Date(Date.now() - 600_000).toISOString(), five_hour: { used_percentage: used, resets_at: resets }, seven_day: { used_percentage: 20, resets_at: resets } } }));
 };
+
+// [Force run runs one task past every hold but the limit itself](../docs/adr/2026-12-29-1400-force-run-runs-one-task-past-every-hold-but-the-limit.md)
+const FORCED = { force_run: '2026-12-29T14:00:00.000Z' };
+for (const [what, hold] of Object.entries({
+  'under Pause hub': (b) => pauseHub(b.home, 'forever'),
+  'on a busy host': (b) => hostBusy(b.home),
+  'under the usage pause': (b) => usageAt(b.home, 95),
+  'with every slot taken': (b) => {
+    const file = path.join(b.home, '.claude', 'kickflip', 'settings.json');
+    fs.writeFileSync(file, JSON.stringify({ tasksInProgress: 1 }));
+    fs.mkdirSync(path.join(b.data, 'agents'), { recursive: true });
+    fs.writeFileSync(path.join(b.data, 'agents', 'P1.json'), JSON.stringify({ kind: 'claude', started: new Date().toISOString(), session: { id: 's', pid: process.pid, log: 'x.log', at: new Date().toISOString() } }));
+  },
+})) {
+  test(`a Force run tap starts its ready task at once ${what}, and no other`, async (t) => {
+    const b = oneLaunchBoard(t, [{ id: 'P1', title: 'feat: running', lane: 'progress' }, ...['R1', 'R2'].map((id) => ({ id, title: `feat: ${id}`, phase: 'ready', size: 'large' }))]);
+    hold(b);
+    const { board, send } = await b.start();
+    const pulled = () => b.runs.filter((r) => !r.resume).map((r) => /"key":"t\/(R\d)"/.exec(r.prompt)?.[1]).filter(Boolean);
+    assert.deepEqual(pulled(), []);
+    await send('card-force', { key: 't/R2', on: true });
+    assert.deepEqual([pulled(), b.item('R2').lane, b.item('R1').lane], [['R2'], 'progress', 'todo']);
+    board.minute();
+    await board.settled();
+    assert.deepEqual(pulled(), ['R2'], 'once');
+  });
+}
+
+test("a forced task waits for Claude's usage at 100% and for its blocker, and starts once the limit resets though the hub is paused", async (t) => {
+  const b = oneLaunchBoard(t, [{ id: 'R1', title: 'feat: forced', phase: 'ready', size: 'large', ...FORCED }, { id: 'R2', title: 'feat: blocked', phase: 'ready', size: 'large', blocked_until: 'the release is out', ...FORCED }]);
+  pauseHub(b.home, 'forever');
+  usageAt(b.home, 100);
+  const { board } = await b.start();
+  const line = async (id) => (await fetch(`${board.base}/api/board`).then((r) => r.json())).items.find((i) => i.id === id).forceLine;
+  assert.equal(b.runs.length, 0);
+  const limit = await line('R1');
+  assert.deepEqual([limit.state, limit.words, limit.agent], ['limit', 'Force run waits', 'Claude']);
+  assert.ok(Date.parse(limit.until) > Date.now(), 'when the window resets');
+  fs.rmSync(path.join(b.home, '.claude', 'kickflip', 'usage.json'));
+  board.minute();
+  await board.settled();
+  assert.deepEqual([b.runs.length, b.item('R1').lane, b.item('R2').lane], [1, 'progress', 'todo']);
+  await wrote(board);
+  assert.deepEqual(await line('R1'), { state: 'runs', words: 'Running past your pause' });
+  assert.equal((await line('R2')).state, 'blocked');
+});
+
+test('a grill briefed on a forced task launches under a pause', async (t) => {
+  const b = oneLaunchBoard(t, [{ id: 'G1', title: 'Grill me', phase: 'grilling', ...FORCED }]);
+  usageAt(b.home, 95);
+  const { send, brief } = await b.start();
+  await send('grill-more', { key: 't/G1', text: 'One more thing' });
+  await brief('G1', 'grill', 'Ask about the footer.');
+  assert.equal(b.runs.length, 1);
+});
+
+test("Force run off under a pause pauses the task's running build, and on again lets it go on", async (t) => {
+  const b = oneLaunchBoard(t, [{ id: 'R1', title: 'feat: forced', phase: 'ready', size: 'large', ...FORCED }]);
+  pauseHub(b.home, 'forever');
+  const { send } = await b.start();
+  assert.equal(b.runs.length, 1);
+  assert.equal(b.record('R1').pause, undefined, 'the pause leaves it running');
+  await send('card-force', { key: 't/R1', on: false });
+  const { pause } = b.record('R1');
+  assert.deepEqual([pause.cause, pause.words, pause.paused], ['usage', 'hub paused', undefined], 'asked to stop at its next stopping point');
+  assert.deepEqual(b.thread('R1').filter((m) => ['forced', 'unforced'].includes(m.command)).map((m) => [m.who, m.text]), [['love', 'Force run off']]);
+  await send('card-force', { key: 't/R1', on: true });
+  assert.equal(b.record('R1').pause, undefined);
+});
+
+test('a build started on Force run on a busy host runs on once it is off', async (t) => {
+  const b = oneLaunchBoard(t, [{ id: 'R1', title: 'feat: forced', phase: 'ready', size: 'large', ...FORCED }]);
+  hostBusy(b.home);
+  const { send } = await b.start();
+  await send('card-force', { key: 't/R1', on: false });
+  assert.deepEqual([b.runs.length, b.record('R1').pause, b.record('R1').done], [1, undefined, undefined]);
+});
 
 test('a grill briefed during a pause waits on the card and launches when the pause lifts', async (t) => {
   const b = oneLaunchBoard(t, [{ id: 'G1', title: 'Grill me', phase: 'grilling' }]);

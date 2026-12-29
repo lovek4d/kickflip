@@ -27,12 +27,13 @@ function builderLine(it, held) {
 }
 
 // Adds that line to threads, the drawn threads by key, for each of built items in Todo with no build open, once each
-// ready one has its queuePlace (pull-queue.mjs placeInQueue). held is snapshot.mjs's plannersHeld: a pause that keeps
-// planners from starting keeps builders too.
-export function addBuilderLines(items, threads, held = null) {
+// ready one has its queuePlace (pull-queue.mjs placeInQueue). plannersHeld is snapshot.mjs's, a forced task's its forced
+// one's: a pause that keeps planners from starting keeps builders too.
+/** @param {any[]} items @param {Record<string, any[]>} threads @param {{plannersHeld?: any, forced?: any}} [snapshot] */
+export function addBuilderLines(items, threads, { plannersHeld = null, forced = {} } = {}) {
   for (const it of items) {
     if (it.kind !== 'work' || it.lane !== 'todo' || it.agents.some((a) => builds(a) && a.started && !a.done)) continue;
-    const line = builderLine(it, held);
+    const line = builderLine(it, it.forcedAt ? forced.plannersHeld : plannersHeld);
     if (line) threads[it.key] = [...threads[it.key], line];
   }
 }

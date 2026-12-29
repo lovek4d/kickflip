@@ -41,7 +41,7 @@ export const recordedSend = (site, send, key) => sureRead(UNSURE, async () => {
 const flipped = (tap) => ({ ...tap, on: !tap.on });
 const OPPOSITE = {
   'card-bump': (tap) => ({ ...tap, kind: 'card-unbump' }), 'card-unbump': (tap) => ({ ...tap, kind: 'card-bump' }),
-  'card-bell': flipped, 'card-tag': flipped, 'card-reviewer': flipped, 'card-relate': flipped, 'tag-archive': flipped, 'card-block': flipped,
+  'card-bell': flipped, 'card-force': flipped, 'card-tag': flipped, 'card-reviewer': flipped, 'card-relate': flipped, 'tag-archive': flipped, 'card-block': flipped,
   'card-hold': (tap) => (tap.hold ? { ...tap, hold: false } : null),
   'card-done': (tap) => ({ ...tap, kind: 'card-reopen' }), 'card-reopen': (tap) => ({ ...tap, kind: 'card-done' }),
   // The staged line of a Start with words carries no send id, so its Cancel's line shows too.

@@ -17,7 +17,8 @@ import { appendStatus, cardName, setItem } from '../board/cards.mjs';
 import { refileDropped } from '../board/onboarding.mjs';
 import { readServes } from '../shared/hub-settings.mjs';
 import { backgroundArgv } from '../board/background.mjs';
-import { isBumped, recordedWorktree } from '../board/runs.mjs';
+import { goesFirst, isForced } from '../board/owner-marks.mjs';
+import { recordedWorktree } from '../board/runs.mjs';
 import { untilHostEases } from '../board/test-runs.mjs';
 import { heldTurn } from '../board/turn-line.mjs';
 import { cardPRs, prKeyOf } from '../shared/card-prs.mjs';
@@ -54,9 +55,8 @@ const PORT_HELD_MS = 15_000;
 const IDENTITY_HEADERS = [...adapter.identityHeaders, 'x-forwarded-for'];
 // A request's headers as the app gets them: without the identity headers, and without the owner's sign-in cookie.
 // Its Host, and its Origin where it has one, are the loopback address the relay dials, not the tailnet name the owner typed:
-// the app's own host check refuses any name but its own, and the relay has already judged the visitor. X-Forwarded-Host
-// keeps the name the owner typed, which also marks the request as relayed: a hub behind the relay reads it as a device, not
-// a local process, so its loopback-only routes (/_hub/build, /_hub/pull, /_hub/kill) refuse it.
+// the app's own host check refuses any name but its own. X-Forwarded-Host keeps the name the owner typed, which also
+// marks the request as relayed: a hub behind the relay reads it as a device, so its loopback-only routes refuse it.
 export function appHeaders(req, port) {
   const headers = Object.fromEntries(Object.entries(req.headers).filter(([name]) => !IDENTITY_HEADERS.includes(name) && name !== 'cookie'));
   const cookie = withoutOwnerCookie(req.headers.cookie);
@@ -467,9 +467,9 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
       const { signal } = run.left;
       try {
         run.turn = await heldTurn(card ? await cardName(board.dir, key) : `/${board.route} main`, {
-          kind: 'build', check: true, tap: Boolean(entry.tap), first: card && await isBumped(board.dir, key), asked, site: board.dir, key: card ? key : null, signal, onWait,
+          kind: 'build', check: true, tap: Boolean(entry.tap), first: card && await goesFirst(board.dir, key), asked, site: board.dir, key: card ? key : null, signal, onWait,
         });
-        await untilHostEases({ say: () => onWait(null, "this Mac is busy, so it starts when it's normal"), signal });
+        await untilHostEases({ say: () => onWait(null, "this Mac is busy, so it starts when it's normal"), forced: () => card && isForced(board.dir, key), signal });
         // Its branch may have moved on.
         if (waited && card) run.sha = await git(worktree, 'rev-parse', 'HEAD');
         const argv = await backgroundArgv([script, key, worktree]);

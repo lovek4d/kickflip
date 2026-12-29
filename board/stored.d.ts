@@ -287,6 +287,8 @@ export interface Item {
   pick_up_at?: string;
   /** the owner's bell: one push each time the task goes idle (bell-step.mjs bellStep) */
   bell?: boolean;
+  /** when Force run was put on, an ISO time; absent while it is off (forced.mjs forceStands) */
+  force_run?: string;
   /** the orchestrator's words for the bell's next push, when written */
   bell_summary?: { at: string; text: string };
   /** the one event an orchestrator's reminder waits on: done or needs-you */

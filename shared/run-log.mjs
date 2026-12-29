@@ -26,18 +26,20 @@ const parse = (line) => { try { return JSON.parse(line); } catch { return null; 
 
 // docs/adr/2026-12-14-1700-every-claude-or-codex-branch-lives-in-the-agent-adapters.md
 // Each kind of agent's adapter, the half of the seam every board module may load (agents.mjs AGENTS is its launch):
-// the line that names its session, a line's steps and its subagents, whether a run resumes its session, whether it has
+// its name, and when the usage a gate pauses it on resets, the line that names its session, a line's steps and its subagents, whether a run resumes its session, whether it has
 // the board's MCP tools (else it runs the board's commands in the shell), the model it takes (null for none), whether its log ends in a result event (runFigures), and whether a usage gate (usage-gate.mjs)
 // pauses it, with the pause's words.
 const windowWord = (window) => (window === 'five_hour' ? '5-hour' : 'weekly');
 export const ADAPTERS = {
   claude: {
+    name: 'Claude',
     resumes: true,
     tools: true,
     model: 'opus',
     results: true,
     // Claude's work pauses at the usage line, until the owner's Keep going covers the window.
     paused: (gate) => gate.state === 'paused',
+    resetsAt: (gate) => gate.resets_at,
     pauseWords: (gate) => `Work is paused: Claude's ${windowWord(gate.window)} usage is at ${Math.round(gate.used)}%. Resumes at ${gate.resets_at}. The owner can tap Keep going on the Hub page.`,
     subagents: subagentsOf,
     // The init event carries the session id.
@@ -65,11 +67,13 @@ export const ADAPTERS = {
   },
   codex: {
     // A Codex run starts anew each time, picks its own model, and pauses past its own usage line.
+    name: 'Codex',
     resumes: false,
     tools: false,
     model: null,
     results: false,
     paused: (gate) => gate.codex.past,
+    resetsAt: (gate) => gate.codex.resets_at,
     pauseWords: (gate) => `Codex is paused: its ${windowWord(gate.codex.window)} usage is at ${Math.round(gate.codex.used)}%, past the ${gate.pause_at}% line. Resumes at ${gate.codex.resets_at}.`,
     subagents: () => [],
     session: (line) => line.match(/^session id: (\S+)/)?.[1] ?? null,

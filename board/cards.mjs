@@ -33,6 +33,7 @@ export * from './task-ticket.mjs';
 import { applyChange, takeFromParent, markNoTicket, setRelated } from './apply-change.mjs';
 import { editItem, editOwner } from './edit-item.mjs';
 import { reviewItem } from './card-reviewers.mjs';
+import { bellItem, forceItem } from './owner-marks.mjs';
 import { inProgress } from './land-records.mjs';
 import { readScriptOffer, scriptOf, waitingScript } from './script-offers.mjs';
 export { readScriptOffer };
@@ -948,21 +949,6 @@ export async function remindItem(site, key, { when, cancel }) {
   await appendStatus(site, key, cancel ? 'reminder-cancelled' : 'reminder-set', cancel ? {} : { when });
   return cancel ? { cancelled: true } : { when };
 }
-// [A bell pushes one summary each time its task goes idle](../docs/adr/2026-12-23-1015-a-bell-pushes-one-summary-each-time-its-task-goes-idle.md)
-// The owner's bell on card key (card-bell {key, on}): on sets its item's bell; off, the lit bell's tap, takes off the bell,
-// its summary and any reminder. Each is the owner's line. A Done task takes no bell.
-// → {on}, or null when nothing changed.
-export async function bellItem(site, key, on, { sendId } = {}) {
-  if (on && (await shownCard(site, key)).lane === 'done') return null;
-  const changed = await editItem(site, key, (item) => {
-    if (on ? item.bell || item.lane === 'done' : !item.bell && !item.remind_when) return false;
-    if (on) item.bell = true; else for (const field of ['bell', 'bell_summary', 'remind_when']) delete item[field];
-    return true;
-  });
-  if (!changed) return null;
-  await appendCommand(site, key, { who: 'love', command: on ? 'belled' : 'unbelled', sendId });
-  return { on };
-}
 // The end of card key's bell or reminder (bell-pass.mjs): its field cleared, with a line in its thread for how: sent as
 // its push goes out, a reminder dropped on a task that closed without needing the owner, or a bell ended by the
 // owner's Done. Cleared first, so a restart can't push it twice.
@@ -1110,6 +1096,7 @@ export async function recordOwnerTap(site, kind, data, /** @type {{run?: Functio
   if (kind === 'card-tag') return tagItem(site, key, { [data.on ? 'tag' : 'untag']: [String(data.tag ?? '')], who: 'love', sendId: data.sendId });
   if (kind === 'card-reviewer') return reviewItem(site, key, { [data.on ? 'reviewer' : 'unreviewer']: String(data.reviewer ?? ''), who: 'love', sendId: data.sendId });
   if (kind === 'card-bell') return bellItem(site, key, Boolean(data.on), { sendId: data.sendId });
+  if (kind === 'card-force') return forceItem(site, key, Boolean(data.on), { sendId: data.sendId });
   if (kind === 'card-relate') return relateItem(site, key, String(data.other ?? ''), Boolean(data.on), { sendId: data.sendId });
   if (kind === 'card-block') return blockItem(site, key, { dep: data.dep, until: data.until, on: Boolean(data.on), sendId: data.sendId });
   const { file: slug, id } = parseKey(key);

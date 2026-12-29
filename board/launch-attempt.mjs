@@ -4,6 +4,7 @@
 import { BoardError } from './checks.mjs';
 import { launchedPid, underClaim } from './headless.mjs';
 import { holdError } from './held-starts.mjs';
+import { gateOn } from './owner-marks.mjs';
 import { isFailedRead } from '../shared/sure-read.mjs';
 import { heldFor, pauseReasonFor, readUsageGate } from '../shared/usage-gate.mjs';
 
@@ -76,7 +77,7 @@ export async function attemptLaunch(site, run, io, pass) {
     if (!opened) return null;
     io.stale();
     await run.opened?.(opened);
-    const gate = readUsageGate();
+    const gate = await gateOn(site, key);
     const kind = opened.kind ?? run.kind ?? 'claude';
     if (heldFor(gate, kind, run.builds)) throw holdError(pauseReasonFor(gate, kind), gate, kind);
     return run.launch(opened, claim);

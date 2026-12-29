@@ -28,9 +28,9 @@ const WRITERS = [
 ];
 // Kinds a page sends that board/server.mjs's POST /_claude/events applies in code and records no event for: the
 // Merge tap, a wave's card move, an answers Send (each answer an owner-answer), a reviewers Save (reviewers-*), and
-// a card's tag, bell and Related to picks and a tag's Archive (board/domain.mjs, each a record with no event), and a
+// a card's tag, bell, Force run and Related to picks and a tag's Archive (board/domain.mjs, each a record with no event), and a
 // send's take-back (board/sends.mjs, a send-withdrawn).
-const NO_EVENT = ['card-merge', 'wave-move', 'owner-answers', 'reviewers', 'card-tag', 'card-reviewer', 'card-bell', 'card-relate', 'tag-archive', 'take-back'];
+const NO_EVENT = ['card-merge', 'wave-move', 'owner-answers', 'reviewers', 'card-tag', 'card-reviewer', 'card-bell', 'card-force', 'card-relate', 'tag-archive', 'take-back'];
 
 // Every kind the code writes: appendEvent and its callers, the hub's sendToBoards, and each page's send, enqueue and flip, with the
 // page's request table (ui-requests.js REQUESTS).

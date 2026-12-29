@@ -35,7 +35,7 @@ globalThis.BoardView.part((B) => {
   const isOnAsk = (m, ask) => ask.kind === 'ask' && ((m.kind === 'ask-withdrawn' && m.fields.id === ask.sendId) || (startsAsk(m) && m.fields.key === askSends(ask)));
   // What of its card a tap changes: two taps of the same part apply in order, as a bump and its undoing do. Any tap that
   // moves the card, or holds or clears it, changes its state, and a message changes none.
-  const PARTS = { 'card-bump': () => 'bump', 'card-unbump': () => 'bump', 'card-bell': () => 'bell', 'card-tag': (f) => `tag ${f.tag}`, 'tag-archive': (f) => `archive ${f.tag}`,
+  const PARTS = { 'card-bump': () => 'bump', 'card-unbump': () => 'bump', 'card-bell': () => 'bell', 'card-force': () => 'force','card-tag': (f) => `tag ${f.tag}`, 'tag-archive': (f) => `archive ${f.tag}`,
     'card-reviewer': (f) => `reviewer ${f.reviewer}`, 'card-relate': (f) => `relate ${f.other}`, 'card-block': (f) => (f.until === undefined ? `blocker ${f.dep}` : 'state') };
   const partOf = (m) => (m.intent === 'build' ? 'state' : !m.kind?.startsWith('card-') && m.kind !== 'tag-archive' ? null : PARTS[m.kind]?.(m.fields) ?? 'state');
   // Whether m goes only after an entry before it that the board has neither taken nor refused: its ask, an earlier tap

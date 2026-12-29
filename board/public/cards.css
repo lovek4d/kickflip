@@ -16,9 +16,10 @@
 .title { overflow-wrap: anywhere; }
 .sub { font-size: var(--size-status); color: var(--muted); overflow-wrap: anywhere; }
 .meta { display: flex; gap: 5px; align-items: center; flex-wrap: wrap; justify-content: flex-end; min-width: 0; }
-.sub.agent, .sub.next, .link-text.send-tap { color: var(--color-notice); }
+.sub.agent, .sub.next, .sub.force-runs, .link-text.send-tap { color: var(--color-notice); }
+.force-resets { white-space: nowrap; }
 /* docs/adr/2026-12-09-2135-blocked-and-staged-read-blue.md */
-.card-owner-block, .card-blocked, .sub.next.info { color: var(--color-info); }
+.card-owner-block, .card-blocked, .sub.next.info, .sub.force-blocked { color: var(--color-info); }
 /* docs/adr/2026-11-11-1200-every-lane-has-phases.md: a card's phase word, toned by who acts next (ui-cards.js PHASE_LOOK). */
 .card-phase.ph-quiet { color: var(--color-quiet); }
 .card-phase.ph-info { color: var(--color-info); }
@@ -79,9 +80,9 @@
 .ask-actions { float: right; display: flex; gap: 2px; margin: -6px -6px 0 8px; }
 .ask-actions .icon { padding: 6px; color: var(--muted); }
 /* A lit bell is info for the owner, blue and filled
-   (docs/adr/2026-12-20-2050-a-bell-pushes-every-change-on-its-task-and-little-else-pushes.md); an orchestrator's reminder names its one event beside it. A bumped card's arrow is orange. */
-.ask-actions .icon.card-bell, .ask-actions .icon.card-bump { color: var(--color-info); display: inline-flex; align-items: center; gap: 4px; }
-.ask-actions .icon.card-bump, .ask-actions .icon.owner-done { color: var(--color-notice); }
+   (docs/adr/2026-12-20-2050-a-bell-pushes-every-change-on-its-task-and-little-else-pushes.md); an orchestrator's reminder names its one event beside it. A bumped card's arrow and Force run's bolt are orange. */
+.ask-actions .icon.card-bell, .ask-actions .icon.card-bump, .ask-actions .icon.card-force { color: var(--color-info); display: inline-flex; align-items: center; gap: 4px; }
+.ask-actions .icon.card-bump, .ask-actions .icon.card-force, .ask-actions .icon.owner-done { color: var(--color-notice); }
 .ask-actions .icon .it-i svg { width: 18px; height: 18px; }
 /* A New strip row's orange Start says Start was given, and a tap on it does nothing. */
 .ask-actions .icon.ask-start[aria-disabled] { cursor: default; }

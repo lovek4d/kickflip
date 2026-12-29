@@ -39,6 +39,8 @@ ahead), and [a blocked In Progress card takes no slot](2026-11-16-0300-a-blocked
 
 Superseded in part by [a busy host holds only builder agents and heavy work](2026-12-29-0510-a-busy-host-holds-only-builder-agents-and-heavy-work.md): no bumped task's launch, land or test run passes a busy host, and a busy host holds no planner, visual or reviewer.
 
+Amended by [Force run runs one task past every hold but the limit itself](2026-12-29-1400-force-run-runs-one-task-past-every-hold-but-the-limit.md): a forced task's launches go ahead of the bumped ones', and its heavy work goes first as theirs does.
+
 Superseded for the pull by [the pull takes the ready task readied first, and its label says its place](2026-12-21-0817-the-pull-takes-the-ready-task-readied-first-and-its-label-says-its-place.md): bumped tasks still go first, among themselves by when each was readied. Every other queue keeps the earliest bump first.
 
 Superseded in part by [a bump says whether a task goes first, never where among the bumped](2026-12-22-1213-a-bump-says-whether-a-task-goes-first-never-where.md): no queue takes the earliest bump first; bumped tasks keep each queue's own order.

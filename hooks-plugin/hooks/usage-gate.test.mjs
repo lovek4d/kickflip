@@ -5,10 +5,26 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { stampEnv } from '../../board/actor.mjs';
 import { tempDir } from '../../shared/temp-dir.mjs';
 
 const hook = fileURLToPath(new URL('./usage-gate.mjs', import.meta.url));
 const write = (file, data) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(data)); };
+
+// [Force run runs one task past every hold but the limit itself](../../docs/adr/2026-12-29-1400-force-run-runs-one-task-past-every-hold-but-the-limit.md)
+test("the agent of a task on Force run launches its own agents under Pause hub and hears nothing of it, and any other task's doesn't", () => {
+  const home = tempDir('usage-gate-hook-');
+  const site = path.join(home, 'site');
+  write(path.join(home, '.claude', 'kickflip', 'settings.json'), { paused_until: 'forever' });
+  write(path.join(site, 'board.json'), { title: 'Shop', items: 'data/items.json', slug: 't' });
+  write(path.join(site, 'data', 'items.json'), { items: [{ id: 'A1', title: 'feat: one', force_run: '2026-12-29T14:00:00.000Z' }, { id: 'A2', title: 'feat: two' }] });
+  const run = (key, input) => spawnSync(process.execPath, [hook], { input: JSON.stringify(input), encoding: 'utf8',
+    env: { ...process.env, HOME: home, ...stampEnv('builder', { key, agent: 'main', label: 'Builder' }, site) } }).stdout;
+  const agent = { hook_event_name: 'PreToolUse', session_id: 's1', tool_name: 'Agent' };
+  assert.equal(run('t/A1', agent), '');
+  assert.equal(run('t/A1', { hook_event_name: 'SessionStart', session_id: 's1' }), '');
+  for (const key of ['t/A2', 't/GONE']) assert.equal(JSON.parse(run(key, agent)).hookSpecificOutput.permissionDecision, 'deny', key);
+});
 
 // docs/adr/2026-11-05-1849-pause-board-and-pause-hub-pause-new-work-by-hand.md
 test('a session hears Pause hub and can launch no agent under it, and hears nothing with no pause', () => {

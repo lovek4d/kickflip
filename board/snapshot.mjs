@@ -36,7 +36,7 @@ import { limitedUntil } from '../shared/gh.mjs';
 import { routeRecord } from '../hub/routes.mjs';
 import { cardPRs, prKeyOf } from '../shared/card-prs.mjs';
 import { FOREVER } from '../hub/duration.mjs';
-import { heldFor, holdOn, launchHeldWords, onlyBusyHolds, readUsageGate } from '../shared/usage-gate.mjs';
+import { forceRuns, gateFor, heldFor, holdOn, launchHeldWords, onlyBusyHolds, readUsageGate } from '../shared/usage-gate.mjs';
 import { readMachineHold } from '../shared/machine-gate.mjs';
 import { readAgentModel } from '../shared/hub-settings.mjs';
 import { runLoggedOut } from '../hub/login-error.mjs';
@@ -59,6 +59,8 @@ const repliesOf = (site) => path.join(dataOf(site), 'replies');
 // {until: when it ends, null for no known end}, else null, which a briefed run's line reads (thread.mjs withBriefs), as it
 // does agentModel, Hub settings' Agents. launchHolds {<kind>: {build, other}}: what holds a launch of each kind
 // now, a builder agent's and any other's apart, each usage-gate.mjs holdOn's, which the logo's state reads (board-hold.mjs).
+// forced: landHeld, launchHolds and plannersHeld as they stand for a task on Force run (usage-gate.mjs gateFor), and
+// runs {<kind>: forceRuns'}, which its line reads (forced.mjs forceLine).
 export async function outsideData(site) {
   const here = path.resolve(site);
   const self = boardAt(here);
@@ -67,10 +69,15 @@ export async function outsideData(site) {
   const kinds = Object.keys(ADAPTERS);
   const hostHold = busy ? { cause: busy, since: gate.machine.since, kinds: kinds.filter((kind) => onlyBusyHolds(gate, kind)) } : null;
   return { cfg: await boardConfig(here), github: self?.github, local: self?.local, remote: self?.remote, branch: self?.branch,
-    hostHold, landHeld: Object.fromEntries(kinds.map((kind) => [kind, launchHeldWords(gate, kind, true)])), agentModel: readAgentModel(),
-    launchHolds: Object.fromEntries(kinds.map((kind) => [kind, { build: holdOn(gate, kind, true), other: holdOn(gate, kind) }])),
-    plannersHeld: heldFor(gate, 'claude') ? { until: !gate.resets_at || gate.resets_at === FOREVER ? null : gate.resets_at } : null };
+    hostHold, agentModel: readAgentModel(), ...holdsOf(gate),
+    forced: { ...holdsOf(gateFor(gate, true)), runs: Object.fromEntries(kinds.map((kind) => [kind, forceRuns(gate, kind)])) } };
 }
+const holdsOf = (gate) => {
+  const each = (hold) => Object.fromEntries(Object.keys(ADAPTERS).map((kind) => [kind, hold(kind)]));
+  return { landHeld: each((kind) => launchHeldWords(gate, kind, true)),
+    launchHolds: each((kind) => ({ build: holdOn(gate, kind, true), other: holdOn(gate, kind) })),
+    plannersHeld: heldFor(gate, 'claude') ? { until: !gate.resets_at || gate.resets_at === FOREVER ? null : gate.resets_at } : null };
+};
 
 // The last 40 lines of main's build, from at most its last 64 KiB, and each one's ms into the build (build-output.mjs
 // readOutput), null for output from before those were kept.
@@ -371,7 +378,7 @@ export async function readSnapshot(site, outside, { archived = [], items: itemsO
     // The notes an unsorted task's intake wait compares it with the others by (likeness.mjs); no other card reads them.
     cardNotes: files.some(({ itemFile }) => itemFile.items.some((it) => it.lane === 'todo' && !sortedPhase(it.phase))) ? await cardNotesOf(files) : {},
     // launch: what the launches due read beside the cards (runs.mjs launchState), which a held card's status line reads.
-    hostHold: outside.hostHold, plannersHeld: outside.plannersHeld, launchHolds: outside.launchHolds, agentModel: outside.agentModel, launch: await launchState(here, { home }),
+    hostHold: outside.hostHold, plannersHeld: outside.plannersHeld, launchHolds: outside.launchHolds, forced: outside.forced, agentModel: outside.agentModel, launch: await launchState(here, { home }),
     queuedPlanners: await queuedPlanners(here), landers, landHeld: outside.landHeld, landSkips, landSessions,
     threadOf: threadCacheOf(here),
   };

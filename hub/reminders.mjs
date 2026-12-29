@@ -11,7 +11,7 @@ import { deliver } from './push.mjs';
 import { durationEnd } from './duration.mjs';
 import { withFileLock } from './locks.mjs';
 import { failedRead } from '../shared/sure-read.mjs';
-import { bellItem } from '../board/cards.mjs';
+import { bellItem } from '../board/owner-marks.mjs';
 import { refOf } from '../board/domain.mjs';
 
 export const remindersFile = (home = os.homedir()) => path.join(home, '.claude', 'kickflip', 'reminders.json');
@@ -69,7 +69,7 @@ export function listReminders(boards, { home = os.homedir() } = {}) {
 }
 
 // The owner's Cancel on a sheet row: {id} a timed reminder, or {route, key} a card's, taken off as the lit bell's tap does
-// (cards.mjs bellItem, the owner's Bell off line). → whether it was there to cancel.
+// (owner-marks.mjs bellItem, the owner's Bell off line). → whether it was there to cancel.
 export async function cancelReminder({ id, route, key }, { boards, home = os.homedir() }) {
   if (id !== undefined) {
     let found = false;

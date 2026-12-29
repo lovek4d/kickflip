@@ -168,7 +168,9 @@
 //                                event; one that changes nothing → 400 {error}.
 //                                card-bell {key, on} is a card's Notify me (on) or its lit bell's tap, which sets
 //                                the task's bell or takes off its bell and reminder, with the owner's Bell on or
-//                                Bell off line and no event; one that changes nothing → 400 {error} (cards.mjs bellItem).
+//                                Bell off line and no event; one that changes nothing → 400 {error} (owner-marks.mjs bellItem).
+//                                card-force {key, on} is a card's Force run or its bolt's tap, with the owner's line and
+//                                no event; one that changes nothing → 400 {error} (owner-marks.mjs forceItem).
 //                                card-block {key, dep, on} or {key, until, on} is a pick or × in the open card's Blocked by
 //                                row: one blocker put on or taken off, or the condition set or cleared, through item
 //                                set's block steps with the owner's line; only a condition put on records the event.
@@ -335,7 +337,7 @@ import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import { promisify } from 'node:util';
 import { leftThisTurn } from './left-idle.mjs';
-import { unreadRequest, TAP_KINDS, SCRIPT_EVENTS, BUILD_REFUSED, launchesDue, pauseWork, confirmedDrops, archivedOf, buildBoard, movesOf, withHub, orchestratorWaits, triageWaitOf, eventWaits, boardAskWaits, waitsStep, slimDone, needsAnswer, ownerActions, pushTag, pullOf, refOf, itemRefs, refsIn } from './domain.mjs';
+import { unreadRequest, TAP_KINDS, SCRIPT_EVENTS, BUILD_REFUSED, launchesDue, archivedOf, buildBoard, movesOf, withHub, orchestratorWaits, triageWaitOf, eventWaits, boardAskWaits, waitsStep, slimDone, needsAnswer, ownerActions, pushTag, pullOf, refOf, itemRefs, refsIn } from './domain.mjs';
 import { summaryWaits } from './bell-step.mjs';
 import { pushTasks, readBellStages } from './bell-pass.mjs';
 import { say, tapPlanSaying } from './tap-say.mjs';
@@ -355,7 +357,7 @@ import { launchAgent } from './agents.mjs';
 import { answerMcp, roles as mcpRoles } from './mcp.mjs';
 import { BOARD, OWNER, actorNow, asActor, mcpActor } from './actor.mjs';
 import { MARK_FILES, askedBy, createRebuildStats } from './rebuild-stats.mjs';
-import { BOARD_CLI, stopAgents, stopAll, stopUnstopped } from './headless.mjs';
+import { BOARD_CLI, stopAgents, stopUnstopped } from './headless.mjs';
 import { failDeadScriptRuns } from './script-offers.mjs';
 import { BoardError } from './checks.mjs';
 import { recordTap } from './record-tap.mjs';
@@ -375,7 +377,9 @@ import { implementOnRecord } from './implement-on-record.mjs';
 import { dropAskCard, fileAsk, fileAsks, retitleAskCard } from './asks.mjs';
 import { askTapRefused, startAsk } from './ask-tap.mjs';
 import { SILENT_DEFAULTS, readBoardRules, readBoardSettings, readBoardDescription, saveBoardDescription, setupOf, writeReviewerPicks, saveBoardRules, saveBoardSettings, settingsOf, overridesOf, readBoardJSON, copyLine } from './settings.mjs';
-import { noteLoggedOut, dropPause, markPaused, requestPause, implementAsIs, clearStall } from './runs.mjs';
+import { noteLoggedOut, implementAsIs, clearStall } from './runs.mjs';
+import { pausePass } from './pause-pass.mjs';
+import { isForced } from './owner-marks.mjs';
 import { requireMigrated, runMigrations } from './migrations.mjs';
 import { everyMinute } from './minute.mjs';
 import { fireSchedules, readSchedules, setSchedule, removeSchedule } from './schedules.mjs';
@@ -391,7 +395,7 @@ import { FOREVER, HOLD_CHOICES, durationEnd } from '../hub/duration.mjs';
 import { VIEW_PAGES, shellHtml } from '../hub/shell.mjs';
 import { crossSite, isJSON } from '../starter/cross-site.mjs';
 import { readText } from '../shared/request-body.mjs';
-import { readUsageGate, heldFor, tasksInProgressCap, pauseReasonFor, pausedWords, pausesRunning } from '../shared/usage-gate.mjs';
+import { readUsageGate, gateFor, heldFor, tasksInProgressCap, pausesRunning } from '../shared/usage-gate.mjs';
 import { readTasksInProgress, readBoardDefaults } from '../shared/hub-settings.mjs';
 import { boardCap, claimBuilds, leaveTurns, turnDue, watchGrants } from './build-turns.mjs';
 import { passedOverWaits } from './passed-over.mjs';
@@ -854,7 +858,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
       else if (effect.do === 'show') await askVisual(here, key, id, effect.ask);
       else if (effect.do === 'skill') await oweSkill(here, key, effect.ask, id);
       else if (effect.do === 'settle') await settleRequested(here, kind, body);
-      else if (effect.do === 'moveLand') await moveQueuedLand(here, key, effect.first);
+      else if (effect.do === 'moveLand') await moveQueuedLand(here, key, effect.first || await isForced(here, key));
       else if (effect.do === 'line') await appendCommand(here, key, { who: 'love', command: effect.command, sendId });
       else throw new Error(`tapPlan gave an effect applyTap doesn't run: ${effect.do}`);
     }
@@ -1300,6 +1304,9 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // The slots this board could fill if every free one fell to it (build-turns.mjs boardCap).
   const cap = (gate) => boardCap({ home, site: here, gate });
   let heldByPause = false;
+  // Whether Claude's own limit, which holds even a forced card, held at the last pass.
+  const limitHolds = (gate) => pausesRunning(gateFor(gate, true), 'claude');
+  let atLimit = false;
   // Whether the last tick left a launch due that was refused its claim or failed, whose next try no change of the
   // board's data signals: the minute's check runs it.
   let launchDue = false;
@@ -1314,6 +1321,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     const hold = await triageHold(log);
     const gate = readUsageGate();
     const hubCap = tasksInProgressCap(gate, readTasksInProgress(home));
+    atLimit = limitHolds(gate);
     await checkPauses(items, gate);
     const { idle, pullable, retitle, held: holding } = pullOf(items, { cap: cap(gate), hold });
     // docs/adr/2026-12-05-1517-one-launches-due-list-feeds-the-launch-passes-and-the-hold-line.md: the launches due,
@@ -1334,18 +1342,20 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     await checkTriage(log, items, ready);
     const held = pullable.filter((k) => hold.includes(k));
     if (held.length) logCall({ call: 'pull', result: 'held', reason: 'An overnight triage waits for the session\'s reply and names these tasks, so the pull leaves them until it is answered or the night ends.', inputs: { cards: held } });
-    const startPull = async (key) => {
+    const startPull = async (key, forced) => {
       const pass = await runs.start(here, key, 'build', { ...runIo, pull: true });
       heldIf(pass);
-      logCall({ call: 'pull', key, result: runs.startResult(pass.started), reason: 'A hub build slot was free and the turn fell to this board\'s top ready task.', inputs: { cap: hubCap, pullable } });
+      logCall({ call: 'pull', key, result: runs.startResult(pass.started), reason: forced ? 'It is on Force run, which takes no slot.' : 'A hub build slot was free and the turn fell to this board\'s top ready task.', inputs: { cap: hubCap, pullable } });
     };
     // docs/adr/2026-11-19-0602-one-hub-wide-build-cap-boards-take-turns.md: the board offers its queue to the hub's
     // turns and starts the cards the turns give it. A hold keeps them all from the turns. Bumped cards go by when
-    // each was readied (pull-queue.mjs). A card with a builder by now isn't started again.
-    const wants = launches.filter((d) => d.run === 'pull' && !heldFor(gate, d.kind, d.builds)).map(({ key, bumped, from }) => ({ key, first: bumped ? from : null }));
+    // each was readied (pull-queue.mjs). Forced ones need no turn. A card with a builder by now isn't started again.
+    const due = launches.filter((d) => d.run === 'pull' && !heldFor(gateFor(gate, d.forced), d.kind, d.builds));
+    const wants = due.filter((d) => !d.forced).map(({ key, bumped, from }) => ({ key, first: bumped ? from : null }));
     const { take } = await claimBuilds({ home, site: here, held: holding, wants, cap: hubCap });
-    for (const key of take) {
-      if (await runs.unstarted(here, key)) await startPull(key);
+    const forced = due.filter((d) => d.forced).map((d) => d.key);
+    for (const key of [...forced, ...take]) {
+      if (await runs.unstarted(here, key)) await startPull(key, forced.includes(key));
       else logCall({ call: 'pull', key, result: 'skipped', reason: 'It already has a builder.', inputs: {} });
     }
   }
@@ -1359,32 +1369,10 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // it lifts.
   const heldIf = (pass) => { if (pass.held) heldByPause = true; };
 
-  // docs/adr/2026-11-09-1300-a-card-pause-stops-its-builder-at-its-next-stopping-point.md
-  // One pass of the card pauses (domain.mjs pauseWork) over the built items and the usage gate: each running build one
-  // now holds is asked to pause, a pause that cleared before its builder stopped comes off, and a build still running
-  // PAUSE_HARD_STOP after it was asked is marked paused and stopped, once ps answers. pausesLive keeps the minute check on.
+  // The card pauses (pause-pass.mjs), whose pausesLive keeps the minute check on.
   let pausesLive = false;
   async function checkPauses(items, gate) {
-    const opts = { usageHeld: (kind) => pausesRunning(gate, kind) };
-    const work = pauseWork(items, opts);
-    // docs/adr/2026-11-10-1400-the-auto-pass-re-reads-a-pause-before-dropping-it.md
-    if (work.drop.length) { dataVersion++; work.drop = confirmedDrops(work.drop, (await wholeBoard()).items, opts); }
-    for (const key of work.ask) {
-      if (await requestPause(here, key, { cause: 'usage', words: pausedWords(gate) })) logCall({ call: 'pause', key, result: 'asked', reason: pauseReasonFor(gate, 'claude'), inputs: { gate } });
-    }
-    for (const key of work.drop) {
-      await dropPause(here, key);
-      logCall({ call: 'pause', key, result: 'dropped', reason: 'Its cause cleared before its builder reached a stopping point.', inputs: {} });
-    }
-    for (const key of work.stop) {
-      const agents = await runs.launchedBuilds(here, key);
-      if (!agents) continue;
-      await markPaused(here, key);
-      const stopped = agents[0] ? await stopAll([agents[0].pid]) : [];
-      logCall({ call: 'pause', key, result: 'hard stop', reason: 'Its builder reached no stopping point within 15 minutes of the pause.', inputs: { stopped: stopped.map((p) => p.pid) } });
-    }
-    if (work.ask.length || work.drop.length || work.stop.length) dataVersion++;
-    pausesLive = work.ask.length > 0 || items.some((i) => i.builder?.pause || i.plannerQueued);
+    pausesLive = await pausePass(here, items, gate, { ...runIo, reread: async () => (await wholeBoard()).items });
   }
 
   // At start and each minute: the agents a tap couldn't look for are stopped once ps answers (headless.mjs).
@@ -1572,10 +1560,11 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     track(checkPickUps());
     track(checkSchedules());
     for (const check of changeChecks) if (check.stopped()) track(check());
-    // A pause standing, or a usage pause or Pause hub starting, runs the pause pass (checkPauses).
+    // A pause standing, or a usage pause or Pause hub starting, runs the pause pass (checkPauses), as does Claude's own
+    // limit starting or ending, which is all that holds a forced card.
     const gate = readUsageGate();
     // So does a hub build slot due to this board (build-turns.mjs turnDue), which no change of its own data signals.
-    if (checkAuto.stopped() || launchDue || (heldByPause && !heldFor(gate, 'claude', true)) || pausesLive || (!heldByPause && pausesRunning(gate, 'claude'))
+    if (checkAuto.stopped() || launchDue || (heldByPause && !heldFor(gate, 'claude', true)) || pausesLive || (!heldByPause && pausesRunning(gate, 'claude')) || atLimit !== limitHolds(gate)
       || turnDue({ home, site: here, cap: tasksInProgressCap(gate, readTasksInProgress(home)) })) track(checkAuto());
     else track(sureRead("whether the triage went out isn't known", triageDue).then((due) => { if (due) return checkAuto(); }, (err) => console.error('Triage check failed:', err.message)));
     track(checkActions());

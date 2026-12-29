@@ -8,15 +8,23 @@
 // One the orchestrator stalled (item stall) waits on the owner's message.
 export const pullableCard =(i) => i.buildable && i.phase === 'ready' && !i.blocked && !i.refusal && !i.stalled;
 
-const BUMPED = 0;
-const NORMAL = 1;
-const WAITING = 2;
-const groupOf = (i) => (!pullableCard(i) ? WAITING : i.bumpedAt ? BUMPED : NORMAL);
+const FORCED = 0;
+const BUMPED = 1;
+const NORMAL = 2;
+const WAITING = 3;
+const groupOf = (i) => (!pullableCard(i) ? WAITING : i.forcedAt ? FORCED : i.bumpedAt ? BUMPED : NORMAL);
 
-// Built items' ready tasks in the pull's order: the bumped ones, the rest, then the ones it can't take now, bumped or
-// not, each group by when its tasks were readied (readiedAt), the earliest first.
+// Built items' ready tasks in the pull's order: the ones on Force run, the bumped ones, the rest, then the ones it can't
+// take now, whatever their marks, each group by when its tasks were readied (readiedAt), the earliest first.
 export const pullQueue = (items) => items.filter((i) => i.kind === 'work' && i.lane === 'todo' && i.phase === 'ready')
   .sort((a, b) => groupOf(a) - groupOf(b) || String(a.readiedAt).localeCompare(String(b.readiedAt)));
+
+// The keys of queue, in that order, that the pull takes now: each on Force run, which takes no slot, and as many more as
+// the free slots. items are the queue's, built.
+export function pullsOf(queue, items, free) {
+  const forced = new Set(items.filter((i) => i.forcedAt).map((i) => i.key));
+  return [...queue.filter((k) => forced.has(k)), ...queue.filter((k) => !forced.has(k)).slice(0, free)];
+}
 
 // Gives each of those tasks its queuePlace, {n, of}: its place in that order now, and how many ready tasks there are.
 export function placeInQueue(items) {

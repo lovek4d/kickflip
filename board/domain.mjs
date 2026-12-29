@@ -23,7 +23,7 @@ import { checkWords, parseCheck } from '../shared/owner-check.mjs';
 import { buildNameOf, buildScriptOf } from './build-script.mjs';
 import { HUB, HUB_LINES, WAIT_LINES, hubLineOf, oneLineOf, timedUntil } from './hub-lines.mjs';
 import { providerOf } from '../shared/run-log.mjs';
-import { bumpedFirst } from '../shared/turns.mjs';
+import { firstIn, forceLine, forceStands } from './forced.mjs';
 import { NOT_THE_OWNER, OUTSIDE, TRIAGING, askedBy, fromPerson, intakeFrom, outsideOf } from './ask-from.mjs';
 import { startTitleFault } from './commit-message.mjs';
 import { parseDep, outside, outsideLink } from './deps.mjs';
@@ -57,7 +57,7 @@ import { checksOf } from './board-checks.mjs';
 import { ASK_WAITS, withHub } from './with-hub.mjs';
 import { needsAnswer } from './needs.mjs';
 import { askNext, callsStep, replyNext, UNBLOCKED_RESTART, UNOWNED_NEXT } from './builder-message-next.mjs';
-import { placeInQueue, pullableCard, pullQueue } from './pull-queue.mjs';
+import { placeInQueue, pullableCard, pullQueue, pullsOf } from './pull-queue.mjs';
 import { addBuilderLines } from './builder-line.mjs';
 import { STAGING_STEP } from './staging-next.mjs';
 import { INTAKE_NEXT } from './intake-next.mjs';
@@ -294,6 +294,7 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
   // until its unbump or the card's close, merged or Done; one made before the card last closed is over.
   const bumpable = lane !== 'done';
   const bumpStands = Boolean(bumpedAt) && !(doneAt && String(bumpedAt) <= doneAt);
+  const forcedAt = bumpable ? forceStands(it) : null;
   // The owner's Merge waits on the session until it merges or writes in the thread, such as why it can't merge yet.
   // A held Merge handed to a lander (finish.mjs landHeld) is still merging; the card stays In Review while it runs.
   const lastClaudeAt = thread.filter((m) => m.who === 'claude' && !['status', 'command', MOVE].includes(m.kind) && !STILL_MERGING.includes(m.line)).map((m) => String(m.ts)).sort().pop() || '';
@@ -358,7 +359,7 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
     stagedAt: lane === 'todo' && it.phase === 'staging' ? it.staged_at || null : null,
     // When a ready Todo card was last readied, from which it waits on the pull (busyHolds).
     readiedAt: lane === 'todo' && it.phase === 'ready' ? it.ready_at || null : null,
-    deps: it.deps || [], depsEnded: it.deps_ended || {}, blockedUntil: conditionWords(it.blocked_until), blockedUntilAt: until, blockedUntilSetAt: it.blocked_until_at, blockReason: it.block_reason || null, ownerBlock, risk: it.risk || null, tags: it.tags || [], remindWhen: it.remind_when || null, bell: Boolean(it.bell), bellSummary: it.bell_summary || null, ownerClosed: closedByOwner(it), bumpable, bumpedAt: bumpable && bumpStands ? bumpedAt : null,
+    deps: it.deps || [], depsEnded: it.deps_ended || {}, blockedUntil: conditionWords(it.blocked_until), blockedUntilAt: until, blockedUntilSetAt: it.blocked_until_at, blockReason: it.block_reason || null, ownerBlock, risk: it.risk || null, tags: it.tags || [], remindWhen: it.remind_when || null, bell: Boolean(it.bell), bellSummary: it.bell_summary || null, ownerClosed: closedByOwner(it), bumpable, bumpedAt: bumpable && bumpStands ? bumpedAt : null, forcedAt,
     holdable: lane !== 'done', hasNotes: Boolean(it.plan || String(it.notes || '').trim()),
     finishable: lane !== 'done',
     merging, readying: Boolean(it.readying), mergeAnyway: mergeAnywayOf(thread, views), refusal, refusedAt, refusedWhy: refusal && newest.detail, manualSteps: it.manual_steps || [], fromAsk: it.from_ask || null, goAhead: it.go_ahead, unfiled: Boolean(it.unfiled), filedHeld: Boolean(it.filed_held), next: changing || lane === 'done' || waitsOn === 'checking' ? null : idle && ownerPending ? REPLY_WAITS : red ? red.next : rebasedNext || reviewNext || it.next || draftNext || null,
@@ -553,7 +554,7 @@ function closeOf(it) {
 
 const asking = (it) => Boolean(it.questions && it.questions.state !== 'resolved' && it.questions.open > 0);
 // docs/adr/2026-12-18-2330-any-block-frees-the-slot.md
-const holdsSlot = (it) => it.lane === 'progress' && !it.blocked && !asking(it);
+const holdsSlot = (it) => it.lane === 'progress' && !it.blocked && !it.forcedAt && !asking(it);
 
 // docs/adr/2026-11-02-1745-a-todo-card-that-nothing-blocks-has-build.md
 // The open card's Build: on a work card still unstarted in Todo, blocked by the owner or not, that waits on nothing from the owner.
@@ -614,7 +615,7 @@ function placeOwnerWait(it, questionById, autoMerge) {
   if (it.action?.kind === ACTION_KIND.merge && !it.mergeReady) it.next = it.mergeAnyway ? `Not merged: ${it.mergeAnyway} · tap Merge anyway` : OWNER_WORDS.merge;
   // A card waiting on its Done from its state waits for it in In Review, with no bump.
   if (it.doneWait && it.action?.kind === ACTION_KIND.close) {
-    Object.assign(it, { lane: 'review', next: it.action.label, bumpable: false, bumpedAt: null });
+    Object.assign(it, { lane: 'review', next: it.action.label, bumpable: false, bumpedAt: null, forcedAt: null });
     return;
   }
   // docs/adr/2026-11-12-2300-a-finished-ask-waits-in-todo-with-an-orange-close.md: an ask stored In Review before that
@@ -719,21 +720,20 @@ export const PAUSE_HARD_STOP = 15 * 60_000;
 // The card's open build, main's or its lander's, that a pause rides on, or null.
 const mainBuild = (it) => (it.agents || []).find((a) => ownsBuild(a.name) && a.started && !a.done && builds(a)) ?? null;
 // Whether anything still pauses the card's build: a block, the owner's included, or a usage pause on its kind
-// (usageHeld(kind)) or a usage limit that hasn't reset.
-const stillPaused = (it, pause, kind, { now, usageHeld }) => it.blocked || usageHeld(kind ?? 'claude')
+// (usageHeld(kind, forcedAt)) or a usage limit that hasn't reset.
+const stillPaused = (it, pause, kind, { now, usageHeld }) => it.blocked || usageHeld(kind ?? 'claude', it.forcedAt)
   || Boolean(pause.until && now < Date.parse(pause.until));
 // One pass of the board's card pauses over built items. → {ask, drop, stop, resume}, each a list of keys: ask the
-// running builds a usage pause on their kind (usageHeld(kind)) now holds, neither pausing already nor landing; drop
+// running builds a usage pause on their kind now holds, neither pausing already nor landing; drop
 // pauses whose cause cleared before their builder stopped; stop builds still running PAUSE_HARD_STOP after they were
-// asked; resume paused builds nothing pauses any more, bumped cards' first, then oldest pause first. A stopped
-// build is in none.
+// asked; resume paused builds nothing pauses any more, in firstIn's order, oldest pause first. A stopped build is in none.
 export function pauseWork(items, { now = Date.now(), usageHeld, cap = MAX_IMPLEMENTERS }) {
   const out = { ask: [], drop: [], stop: [], resume: [] };
   const resumes = [];
   // A build a block paused resumes only while the slot holders, the ones waiting to resume apart, are fewer than the cap.
   const waits = (it) => {
     const run = it.lane === 'progress' && mainBuild(it);
-    return Boolean(run?.pause?.paused) && ['blocked', 'held'].includes(run.pause.cause) && !stillPaused(it, run.pause, run.kind, { now, usageHeld });
+    return Boolean(run?.pause?.paused) && !it.forcedAt && ['blocked', 'held'].includes(run.pause.cause) && !stillPaused(it, run.pause, run.kind, { now, usageHeld });
   };
   let held = items.filter((i) => i.kind === 'work' && holdsSlot(i) && !waits(i)).length;
   for (const it of items) {
@@ -742,7 +742,7 @@ export function pauseWork(items, { now = Date.now(), usageHeld, cap = MAX_IMPLEM
     if (!run || run.stopped) continue;
     const { pause } = run;
     if (!pause) {
-      if (!it.landing && usageHeld(run.kind ?? 'claude')) out.ask.push(it.key);
+      if (!it.landing && usageHeld(run.kind ?? 'claude', it.forcedAt)) out.ask.push(it.key);
       continue;
     }
     const still = stillPaused(it, pause, run.kind, { now, usageHeld });
@@ -750,8 +750,7 @@ export function pauseWork(items, { now = Date.now(), usageHeld, cap = MAX_IMPLEM
     if (!still) out.drop.push(it.key);
     else if (now - Date.parse(pause.at) >= PAUSE_HARD_STOP) out.stop.push(it.key);
   }
-  const bump = bumpIn(items);
-  for (const { key } of bumpedFirst(resumes.sort((a, b) => String(a.at).localeCompare(String(b.at))), (r) => bump(r.key))) {
+  for (const { key } of firstIn(items)(resumes.sort((a, b) => String(a.at).localeCompare(String(b.at))))) {
     if (!waits(items.find((i) => i.key === key))) out.resume.push(key);
     else if (held < cap) { held++; out.resume.push(key); }
   }
@@ -875,7 +874,7 @@ export function buildBoard(snapshot) {
         slackWords: slackOwed(msgs),
         askedAt: (index.questions.get(`item:${key}`) || []).filter((q) => q.asked_at).map((q) => q.asked_at),
         prSlack: snapshot.prSlack || {}, ...reviewersOn(it, snapshot.reviewers, snapshot.hubReviewers), now, bumpedAt: cardBumps.get(key), holdAsk: cardHolds.get(key), closedAt: cardDones.get(key),
-        autoMerge, skipDraft: snapshot.skipDraft === true, tickets, landers: snapshot.landers || {}, landHeld: snapshot.landHeld || {}, landSkips: snapshot.landSkips || {}, landSession: Boolean(snapshot.landSessions?.[key]), plannerQueued: Object.keys(snapshot.queuedPlanners || {}).some((queued) => queuedPlannerCard(queued) === key),
+        autoMerge, skipDraft: snapshot.skipDraft === true, tickets, landers: snapshot.landers || {}, landHeld: (forceStands(it) ? snapshot.forced?.landHeld : snapshot.landHeld) || {}, landSkips: snapshot.landSkips || {}, landSession: Boolean(snapshot.landSessions?.[key]), plannerQueued: Object.keys(snapshot.queuedPlanners || {}).some((queued) => queuedPlannerCard(queued) === key),
       });
       // [A task's thread is one module that knows no lane](../docs/adr/2026-12-24-2230-a-tasks-thread-is-one-module-that-knows-no-lane.md)
       // A card in Done has no agents, so nothing on it runs or waits: they are in its thread. A card stored in Done that
@@ -1048,6 +1047,7 @@ export function buildBoard(snapshot) {
   linkCards(items, byKey, storedLinks, cards);
   const due = launchesDue(items, { ...snapshot.launch, now });
   busyHolds(items, { hostHold: snapshot.hostHold, due });
+  for (const it of items) if (it.forcedAt) it.forceLine = forceLine(it, due, snapshot.forced?.runs);
   const starts = buildStarts(due);
   // An event picked up works until Claude answers it: a reply, a later Claude line in its card's thread or a reply to that
   // card's ask, a later orchestrator command on its card (actedOn), its ask becoming or folding into a card, or its card
@@ -1139,7 +1139,7 @@ export function buildBoard(snapshot) {
   // Items arrive in the order the page shows them (public/ui-order.js).
   items.sort(laneOrder);
   placeInQueue(items);
-  addBuilderLines(items, threadViews, snapshot.plannersHeld);
+  addBuilderLines(items, threadViews, snapshot);
 
   // Built again after the sort, so the item topics follow the lanes' order.
   const topicList = topicsOf();
@@ -1249,7 +1249,7 @@ export const reviveSets = (items) => ({
 
 // docs/adr/2026-12-05-1517-one-launches-due-list-feeds-the-launch-passes-and-the-hold-line.md
 // The board's launches due on built items, the one list the server's launch passes launch from (runs.mjs tick and
-// revive, and the pull) and the cards' hold line reads (busyHolds), each run's bumped first (bumpedFirst), the pulls in pullOf's:
+// revive, and the pull) and the cards' hold line reads (busyHolds), each run's in firstIn's order, the pulls in pullOf's:
 // - planner-resume: a stopped planner's run, {name} (resumesDue).
 // - planner: one a hold queued (queued-planners.json): {queuedKey, agent: its kind}.
 // - brief: an agent due from a written brief (briefsDue), {agent: its kind}.
@@ -1257,19 +1257,20 @@ export const reviveSets = (items) => ({
 //   baseOf(key) the card's base).
 // - fix: a fix run on a card whose PR has red CI (fixesDue, fixes the fix each run was started for).
 // - resume: a paused build nothing pauses any more (pauseWork, under cap and pausing {<kind>: whether a pause holds
-//   running builds of it}).
+//   running builds of it}, a forced card's pausingForced).
 // - rerun: a handed-back build marked to rerun.
 // - helper: a requested helper (pullOf).
 // - unlaunched: a planner or helper, {name}, whose record is open and whose launch was never made (briefs-due.mjs).
 // - relaunch: a tracked build whose launch was held or refused, or whose process went the first time (reviveStep).
 // - restart: a card In Progress with nothing building it since before stuckBefore (stuckSince), open and not blocked.
 // - pull: a ready task the pull would take (pullOf queue, hold those a triage holds).
-// Each is {run, key, kind: claude | codex, bumped, builds: whether its agent writes a task's code, which a busy host holds,
+// Each is {run, key, kind: claude | codex, bumped, forced, builds: whether a busy host holds it, its agent writing code,
 // from: when its wait began or null, failed?: {at, error} of a build's start that failed, ...the run's own fields}. Landers take their own step (landStep). → [launch]
-export function launchesDue(items, { queued = {}, rebases = {}, fixes = {}, baseOf = () => 'main', tracked = {}, stuckBefore = '', hold = [], cap = MAX_IMPLEMENTERS, pausing = {}, now = Date.now() } = {}) {
-  const bump = bumpIn(items);
+export function launchesDue(items, { queued = {}, rebases = {}, fixes = {}, baseOf = () => 'main', tracked = {}, stuckBefore = '', hold = [], cap = MAX_IMPLEMENTERS, pausing = {}, pausingForced = {}, now = Date.now() } = {}) {
   const byKey = new Map(items.map((i) => [i.key, i]));
-  const of = (run, list, more) => bumpedFirst(list, (e) => bump(e.key)).map((e) => ({ run, kind: 'claude', bumped: bump(e.key), builds: true, from: null, ...e, ...more(e) }));
+  const first = firstIn(items);
+  const marks = (key, i = byKey.get(key)) => ({ bumped: Boolean(i?.bumpedAt), forced: Boolean(i?.forcedAt) });
+  const of = (run, list, more) => first(list).map((e) => ({ run, kind: 'claude', ...marks(e.key), builds: true, from: null, ...e, ...more(e) }));
   const sets = reviveSets(items);
   const { queue, helpers } = pullOf(items, { cap, hold });
   const queuedDue = Object.entries(queued).map(([queuedKey, q]) => ({ queuedKey, key: queuedPlannerCard(queuedKey), agent: q.kind }));
@@ -1280,9 +1281,9 @@ export function launchesDue(items, { queued = {}, rebases = {}, fixes = {}, base
     ...of('brief', briefsDue(items).map(({ key, kind, skill }) => ({ key, agent: kind, skill })), (d) => ({ builds: builds({ kind: d.agent }), from: byKey.get(d.key).briefs.find((b) => inQueue(b, d.agent, d.skill) && b.brief).brief.at })),
     ...of('rebase', rebasesDue(items, rebases, baseOf), () => ({})),
     ...of('fix', fixesDue(items, fixes), () => ({})),
-    ...pauseWork(items, { now, cap, usageHeld: (kind) => Boolean(pausing[kind]) }).resume.map((key) => {
+    ...pauseWork(items, { now, cap, usageHeld: (kind, forced) => Boolean((forced ? pausingForced : pausing)[kind]) }).resume.map((key) => {
       const run = mainBuild(byKey.get(key));
-      return { run: 'resume', key, kind: providerOf(run.kind) ?? 'claude', bumped: bump(key), builds: true, from: run.pause.paused, failed: run.pause.failed };
+      return { run: 'resume', key, kind: providerOf(run.kind) ?? 'claude', ...marks(key), builds: true, from: run.pause.paused, failed: run.pause.failed };
     }),
     ...of('rerun', reruns.map((i) => ({ key: i.key })), (e) => (({ at, failed }) => ({ from: at, failed }))(byKey.get(e.key).agents.find((a) => a.name === 'main' && a.rerun).rerun)),
     ...of('helper', helpers, () => ({})),
@@ -1290,7 +1291,7 @@ export function launchesDue(items, { queued = {}, rebases = {}, fixes = {}, base
     ...of('relaunch', Object.entries(tracked).filter(([key, entry]) => reviveStep(key, entry, sets) === 'launch').map(([key]) => ({ key })),
       (e) => ({ kind: providerOf(tracked[e.key].kind) ?? 'claude', from: mainBuild(byKey.get(e.key))?.started ?? null, failed: tracked[e.key].failed })),
     ...of('restart', items.filter((i) => i.stuckSince && i.stuckSince < stuckBefore && !i.finished && !i.blocked).map((i) => ({ key: i.key })), (e) => ({ from: byKey.get(e.key).stuckSince })),
-    ...queue.map((key) => ({ run: 'pull', key, kind: 'claude', bumped: bump(key), builds: true, from: byKey.get(key).readiedAt })),
+    ...queue.map((key) => ({ run: 'pull', key, kind: 'claude', ...marks(key), builds: true, from: byKey.get(key).readiedAt })),
   ];
 }
 
@@ -1300,13 +1301,6 @@ const MAX_IMPLEMENTERS = 5;
 
 // docs/adr/2026-11-02-1754-an-idle-board-pulls-in-its-top-todo-card.md
 // docs/adr/2026-11-13-1126-the-implementer-limit-counts-cards-in-progress.md
-// Whether a built item is bumped, by its key: what bumpedFirst (shared/turns.mjs) reads for a list of keys; a list of
-// {key} entries passes (e) => bumped(e.key).
-export const bumpIn = (items) => {
-  const bumped = new Set(items.filter((i) => i.bumpedAt).map((i) => i.key));
-  return (key) => bumped.has(key);
-};
-
 // For built items in board order and cap the slots the board may fill, read from the lanes alone
 // (docs/adr/2026-12-10-1652-a-pull-reads-only-the-lanes.md): each open card In Progress takes one slot until it lands,
 // whatever runs on it, unless a task blocks it or an open owner question waits on it
@@ -1315,8 +1309,7 @@ export const bumpIn = (items) => {
 // pullable lists the cards ready to build, in the pull's order (pull-queue.mjs pullQueue).
 // held counts the cards In Progress, and free is the slots left, the cap less held.
 // queue lists the pullable cards the triage doesn't hold, the order the hub's turns take them in (build-turns.mjs), and
-// pulls the first of them, as many as the free slots
-// (docs/adr/2026-11-04-0057-auto-implement-fills-in-progress-up-to-a-cap.md). helpers lists every requested helper, {key, name}: a card's helpers
+// pulls the ones it takes now (pull-queue.mjs pullsOf). helpers lists every requested helper, {key, name}: a card's helpers
 // run on its slot. hold lists the cards an unanswered overnight triage names, which the pull leaves. retitle lists the
 // cards ready to build whose title isn't a Conventional subject, which are left out of pullable until retitled. idle
 // says no implementer agent is running and no card waits in Orchestrator review
@@ -1339,7 +1332,7 @@ export function pullOf(items, { cap = MAX_IMPLEMENTERS, hold = [] } = {}) {
   const helpers = open.flatMap((i) => (i.agents || []).filter((a) => a.kind === HELPER && !a.started && !a.done).map((a) => ({ key: i.key, name: a.name })));
   const free = Math.max(0, cap - inProgress);
   const queue = pullable.filter((k) => !hold.includes(k));
-  return { idle: !busy && !open.some((i) => i.waitsOn === 'checking'), pullable, retitle, queue, pulls: queue.slice(0, free), helpers, held: inProgress, free };
+  return { idle: !busy && !open.some((i) => i.waitsOn === 'checking'), pullable, retitle, queue, pulls: pullsOf(queue, ready, free), helpers, held: inProgress, free };
 }
 
 // docs/adr/2026-11-07-0115-the-orchestrator-sorts-new-tasks-itself.md

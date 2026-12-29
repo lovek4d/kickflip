@@ -5,11 +5,11 @@
 // build its builder handed off, which takes the same steps: one at a time for a card, started again once if it stops.
 import path from 'node:path';
 import { boardAt } from '../hub/boards.mjs';
-import { launchHeldWords, readUsageGate } from '../shared/usage-gate.mjs';
+import { gateFor, launchHeldWords, readUsageGate } from '../shared/usage-gate.mjs';
 import { builds, LANDER_AGENT } from './agent-kinds.mjs';
 import { appendHold, appendHoldEnd, appendStatus } from './cards.mjs';
-import { bumpIn, LANDER, landSkipOf, landWordsOf } from './domain.mjs';
-import { bumpedFirst } from '../shared/turns.mjs';
+import { LANDER, landSkipOf, landWordsOf } from './domain.mjs';
+import { firstIn } from './forced.mjs';
 import { editJSON } from './files.mjs';
 import { landByBuilder, pidAlive, underClaim } from './headless.mjs';
 import { landTo } from './land-moves.mjs';
@@ -51,7 +51,7 @@ async function landersNow(site) {
 // lander whose process has gone while its own record is still open stopped partway: its card is handed back again
 // (relaunchLander) and takes its step in this pass. A lander the orchestrator stopped (stopped) is neither sent back nor
 // relaunched. A gone lander's entry stays while its card's land still waits, so its relaunch is counted, and is dropped
-// after (landed, archived, or built again). Bumped cards' lands go first; each runs on its card's own slot
+// after (landed, archived, or built again). Forced cards' lands go first, then bumped ones'; each runs on its card's own slot
 // (docs/adr/2026-11-13-1126-the-implementer-limit-counts-cards-in-progress.md).
 // A land under way can stop without writing anything, so while one runs the pass asks for the minute check's next pass
 // (pass.refused). The words a builder resume left waiting on a land go first (resume.mjs resumeWaiting), so the build a
@@ -75,9 +75,8 @@ export async function launchLanders(site, items, stopped, io, pass) {
   const cards = new Map(items.map((i) => [i.key, i]));
   // The owner's Done closes a task as drawn before it is stored; a reopened one is open.
   const due = waiting.filter((c) => cards.has(c.key) && cards.get(c.key).lane !== 'done');
-  const bump = bumpIn(items);
   if (items.some((i) => ['checking', 'landing'].includes(i.land?.state))) pass.refused = true;
-  for (const { key } of bumpedFirst(due, (d) => bump(d.key))) {
+  for (const { key } of firstIn(items)(due)) {
     // As they are now: an earlier launch of this pass took long enough for a stop, or a restart that drops the entry.
     const c = (await landable(site)).find((d) => d.key === key);
     if (!c) continue;
@@ -85,7 +84,7 @@ export async function launchLanders(site, items, stopped, io, pass) {
     const was = last && storedOf(last);
     // A land that comes to need a session starts its count over: the process that ended was no try of that session.
     const entry = last && (last.alive || Boolean(last.session) === Boolean(c.session)) ? last : undefined;
-    const step = landStep({ land: c.land, verified: c.verified, entry, alive: last?.alive, limited: last?.limited, skip: landSkipOf(cards.get(c.key), c.skip), session: Boolean(c.session), held: launchHeldWords(gate, c.kind ?? 'claude', true) });
+    const step = landStep({ land: c.land, verified: c.verified, entry, alive: last?.alive, limited: last?.limited, skip: landSkipOf(cards.get(c.key), c.skip), session: Boolean(c.session), held: launchHeldWords(gateFor(gate, cards.get(c.key).forcedAt), c.kind ?? 'claude', true) });
     const inputs = { verified: c.verified, before: was ?? null };
     const at = new Date().toISOString();
     if (step.step === 'held') pass.held = true;

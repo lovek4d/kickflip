@@ -466,7 +466,7 @@ BoardView.part((B) => {
   // not the toggle.
   B.on(B.root, 'click', (ev) => {
     const card = ev.target.closest?.('details.item > summary')?.parentNode;
-    if (!card || ev.target.closest('button[data-card-menu], button[data-card-bell], button[data-card-bump], button[data-confirm], button[data-build-unread], [data-try], [data-unsend]')) return;
+    if (!card || ev.target.closest('button[data-card-menu], button[data-card-bell], button[data-card-bump], button[data-card-force], button[data-confirm], button[data-build-unread], [data-try], [data-unsend]')) return;
     if (card.open) { B.leaveCardNotes(card.dataset.key); return; }
     B.saveFragment({ selectedCard: card.dataset.key });
     B.followCardNotes(card.dataset.key);
@@ -718,6 +718,14 @@ BoardView.part((B) => {
     if (!b) return;
     ev.preventDefault();
     B.flip(b.dataset.cardBell, { kind: 'card-bell', fields: { on: !b.hasAttribute('data-on') } });
+  });
+
+  // A card's Force run puts it on, and its bolt or Turn off Force run takes it off (data-on), the same way.
+  B.on(B.root, 'click', (ev) => {
+    const b = ev.target.closest('button[data-card-force]');
+    if (!b) return;
+    ev.preventDefault();
+    B.flip(b.dataset.cardForce, { kind: 'card-force', fields: { on: !b.hasAttribute('data-on') } });
   });
 
   B.on(B.root, 'click', (ev) => {

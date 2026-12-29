@@ -245,7 +245,7 @@
   // ([A tap moves its task at once and pulses until it's saved](../../docs/adr/2026-12-26-1130-a-tap-moves-its-task-at-once-and-pulses-until-its-saved.md)):
   // a card with a tap in the outbox, on its way or retrying, draws whole as the board will have it, in the place it will
   // have, with
-  //   trying     its marks still to be saved, by what each is on ('state', the lane icon, 'prs', 'bump', 'bell', 'tag <name>',
+  //   trying     its marks still to be saved, by what each is on ('state', the lane icon, 'prs', 'bump', 'force', 'bell', 'tag <name>',
   //              'reviewer <name>'), each as app-sends.js stateOf has its send, with its words, off for one coming off, and
   //              flips, what a tap on it does where that isn't trying now (ui-progress-bar.js markAttrs)
   //   sending    the tapped buttons' acts ('finish', 'build', 'merge', 'ready', 'hold', 'resume', 'reopen', 'cancel', and each
@@ -261,7 +261,7 @@
   // What a tap the board refused reads on its card, before the board's reason.
   const onOff = (on, off) => (m) => (m.fields.on ? on : off);
   const NOT_DONE = { finish: 'Not done', reopen: 'Not reopened', build: 'Not started', cancel: 'Not cancelled', hold: 'Not blocked', resume: 'Not unblocked', merge: 'Not merged', ready: 'Not marked ready' };
-  const NOT_CHANGED = { 'card-bump': () => 'Not bumped', 'card-unbump': () => 'Not unbumped', 'card-bell': onOff('Notify me not set', 'Bell not taken off'), 'card-tag': onOff('Tag not added', 'Tag not removed'),
+  const NOT_CHANGED = { 'card-bump': () => 'Not bumped', 'card-unbump': () => 'Not unbumped', 'card-bell': onOff('Notify me not set', 'Bell not taken off'), 'card-force': onOff('Force run not on', 'Force run not off'), 'card-tag': onOff('Tag not added', 'Tag not removed'),
     'card-reviewer': onOff('Reviewer not added', 'Reviewer not removed'), 'card-relate': onOff('Link not added', 'Link not removed'), 'card-block': onOff('Blocker not added', 'Blocker not removed') };
   const notDone = (m) => NOT_DONE[tapAct(m)] ?? NOT_CHANGED[m.kind]?.(m);
 
@@ -278,7 +278,7 @@
   const cleared = (condition, until) => (until && until !== condition ? condition : null);
   const untilTap = (it, { until, on }) => blockedAs(it, { ownerBlock: it.ownerBlock ?? null, condition: on ? until.trim() : cleared(it.condition, until) });
   // Nothing works on a closed task or waits on anyone (domain.mjs), so it draws no status line, footer word or action.
-  const CLOSED = { action: null, next: null, footer: [], ownerBlock: null, blocked: false, bumpable: false, bumpedAt: null, holdable: false, finishable: false, ready: false, staging: false, stalled: null, plannerQueued: false,
+  const CLOSED = { action: null, next: null, footer: [], ownerBlock: null, blocked: false, bumpable: false, bumpedAt: null, forcedAt: null, forceLine: null, holdable: false, finishable: false, ready: false, staging: false, stalled: null, plannerQueued: false,
     waits: [], working: false, busyHold: null, planning: null, landLine: null, verifying: null, rebaseFailed: null, builder: null, refusal: null, landStopped: null, release: null, beside: [], queuePlace: null };
   // What each tap of the task's state leaves of card it, as the board will have it. What the page can't know, such as what
   // a Done unblocks elsewhere, comes with the board's answer.
@@ -315,6 +315,8 @@
   // flips, what a tap on the mark does. One being taken back (back) goes the other way (flipOn).
   const FLIPS = {
     bump: (it, on, m) => ({ bumpedAt: on ? m.ts : null, at: 'bump', flips: on ? 'Tap to take it off' : 'Tap to bump again' }),
+    // What it runs past, or waits for, comes with the board's answer.
+    force: (it, on, m) => ({ forcedAt: on ? m.ts : null, forceLine: null, at: 'force', flips: on ? 'Tap to turn it off' : 'Tap to keep it on' }),
     // A reminder's label stays with its bell while that comes off.
     bell: (it, on) => ({ ...(!on ? { bell: false, remindWhen: null } : it.bell || it.remindWhen ? {} : { bell: true }), at: 'bell',
       flips: on ? 'Tap to take it off' : 'Tap to keep notifying', ...(on || it.bell ? {} : { reminder: it.remindWhen }) }),
@@ -334,10 +336,11 @@
         at: `reviewer ${name}` };
     },
   };
-  const FLIP_OF = { 'card-bump': 'bump', 'card-unbump': 'bump', 'card-bell': 'bell', 'card-tag': 'tag', 'card-reviewer': 'reviewer' };
+  const FLIP_OF = { 'card-bump': 'bump', 'card-unbump': 'bump', 'card-bell': 'bell', 'card-force': 'force', 'card-tag': 'tag', 'card-reviewer': 'reviewer' };
   const flipOn = (m) => (m.kind === 'card-bump' || Boolean(m.fields?.on)) !== Boolean(m.back);
   const FLIP_WORDS = {
     bump: (on) => (on ? 'Bump' : 'Unbump'),
+    force: (on) => (on ? 'Force run' : 'Turn off Force run'),
     bell: (on) => (on ? 'Notify me' : 'Stop notifying me'),
     tag: (on, { tag }) => `Tag ${tag} ${on ? 'added' : 'removed'}`,
     reviewer: (on, { name }) => `Reviewer ${name} ${on ? 'added' : 'removed'}`,

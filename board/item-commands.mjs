@@ -334,6 +334,16 @@ export const ITEM_COMMANDS = {
     acts: onCard,
     run: async (site, [key]) => (await stop()).bump(site, key),
   },
+  // [Force run runs one task past every hold but the limit itself](../docs/adr/2026-12-29-1400-force-run-runs-one-task-past-every-hold-but-the-limit.md)
+  'item force': {
+    says: "Turns the task's Force run on, or off with --off, as the owner's tap does: only when they asked for it in the message --quote names, never on your own judgment.",
+    more: "A task on Force run starts, resumes and lands past Pause hub, the usage pause, a busy Mac and Maximum tasks in progress. It still waits for its blockers, its Start, failing tests and Claude's usage at 100%. It stays on until it is turned off or the task is done. The task's resource gives when it went on as force_run, and item thread prints each turn on and off.",
+    args: [KEY],
+    flags: { quote: value("the event id of the owner's message that asks for it", { value: '<event id>', required: true }), off: on('turns it off') },
+    needsSite: true,
+    acts: onCard,
+    run: async (site, [key], f) => (await stop()).force(site, key, { quote: f.quote, off: Boolean(f.off) }),
+  },
   // [A bell pushes one summary each time its task goes idle](../docs/adr/2026-12-23-1015-a-bell-pushes-one-summary-each-time-its-task-goes-idle.md)
   'item summary': {
     says: "Writes the owner's one notification for a task whose bell is on, which goes once the task waits on them or is Done; it is no thread line.",

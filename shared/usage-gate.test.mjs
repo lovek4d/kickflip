@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { usageGate, readUsageGate, limitStop, setPauseAt, setKeepGoing, setHubPause, heldUsageEvent, builderPick, heldFor, holdOn, holdsWork, launchHeldWords, onlyBusyHolds, tasksInProgressCap, pauseReasonFor, pauseReason, pausedLine, pausedWords } from './usage-gate.mjs';
+import { forceRuns, gateFor, usageGate, readUsageGate, limitStop, setPauseAt, setKeepGoing, setHubPause, heldUsageEvent, builderPick, heldFor, holdOn, holdsWork, launchHeldWords, onlyBusyHolds, tasksInProgressCap, pauseReasonFor, pauseReason, pausedLine, pausedWords } from './usage-gate.mjs';
 import { readClaudeModel, setClaudeModel, readOrchestratorModel, setOrchestratorModel } from './hub-settings.mjs';
 import { tempDir } from './temp-dir.mjs';
 import { FOREVER } from '../hub/duration.mjs';
@@ -35,6 +35,34 @@ test('the limit is a live window at 100%, until the last such window resets, wha
   assert.equal(limit(null), null);
 });
 
+// [Force run runs one task past every hold but the limit itself](../docs/adr/2026-12-29-1400-force-run-runs-one-task-past-every-hold-but-the-limit.md)
+test('nothing holds a task on Force run but its own agent\'s usage at 100%, and every other task is held as before', () => {
+  const machine = { state: 'busy', reason: 'load high' };
+  const calm = { claude: reading(20, 20) };
+  const all = (g, forced) => ['claude', 'codex'].map((kind) => [holdOn(gateFor(g, forced), kind, true), holdOn(gateFor(g, forced), kind)]);
+  const [free, paused] = [[null, null], ['paused', 'paused']];
+  for (const [what, g, past, held] of /** @type {[string, any, any[], any[]][]} */ ([
+    ['Pause hub', gate({ ...calm, hubPause: FOREVER }), ['pause', 'pause'], [paused, paused]],
+    ['a busy Mac', gate({ ...calm, machine }), ['busy', 'busy'], [['busy', null], ['busy', null]]],
+    ['the usage pause', gate(), ['usage', null], [paused, free]],
+    ["Codex's own", gate({ ...calm, codex: reading(95) }), [null, 'usage'], [free, paused]],
+    ['all three', gate({ hubPause: FOREVER, machine }), ['pause', 'pause'], [['busy', 'paused'], ['busy', 'paused']]],
+    ['none', gate(calm), [null, null], [free, free]],
+  ])) {
+    assert.deepEqual(all(g, true), [free, free], `${what}: forced`);
+    assert.deepEqual(all(g, false), held, `${what}: any other`);
+    assert.deepEqual(['claude', 'codex'].map((kind) => forceRuns(g, kind)), past.map((p) => ({ past: p, until: null })), what);
+  }
+  const limit = gate({ claude: reading(40, 100), hubPause: FOREVER, machine });
+  assert.deepEqual(all(limit, true), [paused, free], "Claude's limit holds only Claude");
+  assert.deepEqual([forceRuns(limit, 'claude').until, forceRuns(limit, 'codex').until], [week, null]);
+  assert.equal(launchHeldWords(gateFor(limit, true), 'claude', true), 'usage limit', 'not the pause it runs past');
+  assert.match(pauseReasonFor(gateFor(limit, true), 'claude'), /100%/);
+  assert.equal(gateFor(gate({ pauseAt: 100, claude: reading(100) }), true).state, 'paused', 'at the limit with the pause line Off');
+  assert.equal(gateFor(gate({ claude: reading(100), keepGoing: { window: 'five_hour', until } }), true).state, 'normal', 'past the limit on extra usage');
+  assert.deepEqual(all(gate({ ...calm, codex: reading(100) }), true), [free, paused], "Codex's limit holds only Codex");
+});
+
 test("a window Claude goes on past on extra usage is no limit, by the last run's word in it, else by Keep going for it", () => {
   const limit = (five, seven, extra = {}) => gate({ claude: { five_hour: five, seven_day: seven }, ...extra }).limit_resets_at;
   const said = (w, on) => ({ ...w, extra_usage: { on, at: until } });
@@ -49,7 +77,7 @@ test("a window Claude goes on past on extra usage is no limit, by the last run's
 });
 
 test('the line defaults to 90, includes equality,checks the five-hour window first and Off never pauses either tool', () => {
-  assert.deepEqual(gate(), { pause_at: 90, state: 'paused', manual: null, window: 'five_hour', used: 90, resets_at: until, limit_resets_at: null, near: null, codex: { past: false, window: null, used: null, resets_at: null }, machine: { state: 'normal', reason: null }, paused: true, week: null, banner: { kind: 'paused', until, text: 'Work paused: Claude’s 5‑hour usage is at 90%. Resumes at {until}.' } });
+  assert.deepEqual(gate(), { pause_at: 90, state: 'paused', manual: null, window: 'five_hour', used: 90, resets_at: until, limit_window: null, limit_resets_at: null, near: null, codex: { past: false, window: null, used: null, resets_at: null }, machine: { state: 'normal', reason: null }, paused: true, week: null, banner: { kind: 'paused', until, text: 'Work paused: Claude’s 5‑hour usage is at 90%. Resumes at {until}.' } });
   assert.equal(gate({ claude: reading(89, 89) }).state, 'normal');
   assert.equal(gate({ claude: reading(99, 99) }).window, 'five_hour');
   assert.equal(gate({ claude: reading(40, 95) }).window, 'seven_day');
@@ -123,7 +151,7 @@ test("Keep going near the line restores the full cap until the window's reset, a
 test('Pause hub pauses all new work until its end, over the usage pause and Keep going', () => {
   const later = new Date(now + 7200_000).toISOString();
   const calm = { claude: reading(20, 20) };
-  assert.deepEqual(gate({ ...calm, hubPause: later }), { pause_at: 90, state: 'paused', manual: 'hub', window: null, used: null, resets_at: later, limit_resets_at: null, near: null, codex: { past: false, window: null, used: null, resets_at: null }, machine: { state: 'normal', reason: null }, paused: true, week: null, banner: { kind: 'manual', until: later, text: 'Work paused: you paused the hub. Resumes at {until}.' } });
+  assert.deepEqual(gate({ ...calm, hubPause: later }), { pause_at: 90, state: 'paused', manual: 'hub', window: null, used: null, resets_at: later, limit_window: null, limit_resets_at: null, near: null, codex: { past: false, window: null, used: null, resets_at: null }, machine: { state: 'normal', reason: null }, paused: true, week: null, banner: { kind: 'manual', until: later, text: 'Work paused: you paused the hub. Resumes at {until}.' } });
   assert.equal(gate({ hubPause: later }).manual, 'hub', 'over the usage pause');
   assert.equal(gate({ hubPause: later, keepGoing: { window: 'five_hour', until } }).state, 'paused', 'Keep going lifts only the usage pause');
   for (const ended of [new Date(now).toISOString(), 'bad', null]) assert.equal(gate({ ...calm, hubPause: ended }).state, 'normal');

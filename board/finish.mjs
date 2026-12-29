@@ -30,8 +30,9 @@ import { askItem } from './ask-item.mjs';
 import { readBoardSettings } from './settings.mjs';
 import { allowed } from './autonomous.mjs';
 import { checkCallsVerified, handBackLateCalls, workToCheck } from './hand-back-calls.mjs';
-import { recordedWorktree, landFailed, refuseNews, landingLine, isBumped, testReport, isVerified, readRecord, endFixRun } from './runs.mjs';
+import { recordedWorktree, landFailed, refuseNews, landingLine, testReport, isVerified, readRecord, endFixRun } from './runs.mjs';
 import { recordRebase } from './rebase-run.mjs';
+import { goesFirst, isForced } from './owner-marks.mjs';
 import { keptPRBody, dropPRBody } from './kept-pr-body.mjs';
 import { cardPR } from './card-pr.mjs';
 import { blockWordsOf } from './domain.mjs';
@@ -70,8 +71,9 @@ async function buildTests(site, key, { dir, branch, on, tests = repoRun({ site, 
   return typecheckedRun(tests, { since: since.out, on });
 }
 
-// The card's place in the host's test line and land queue (land-queue.mjs): whether it is bumped, and blocked.
-const askOf = async (site, key) => ({ site, key, first: await isBumped(site, key), blocked: Boolean(blockWordsOf(await shownCard(site, key))) });
+// The card's place in the host's test line and land queue (land-queue.mjs): whether it goes first, and is blocked; and
+// forced, which a busy host's wait asks (test-runs.mjs untilHostEases).
+const askOf = async (site, key) => ({ site, key, forced: () => isForced(site, key), first: await goesFirst(site, key), blocked: Boolean(blockWordsOf(await shownCard(site, key))) });
 
 // The file that holds the card, which the test gate watches for a card that no longer wants its build.
 const itemFileOf = async (site, key) => (await loadToChange(site, key)).source.file;

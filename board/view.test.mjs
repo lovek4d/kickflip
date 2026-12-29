@@ -13080,16 +13080,16 @@ function linkedOnDom(opts = {}) {
   return { ...b, menu, more, items, open, choose, banner };
 }
 
-test('a card\'s "…" opens its menu: Bump or Unbump when it can be bumped, Notify me on one not Done, Linked when it has links; a tap elsewhere or Esc closes it', async () => {
+test('a card\'s "…" opens its menu: Bump or Unbump, and Force run, when it can be bumped, Notify me on one not Done, Linked when it has links; a tap elsewhere or Esc closes it', async () => {
   const b = linkedOnDom();
   await b.settle();
   assert.equal(b.items(), null);
   await b.open('T-601');
-  assert.deepEqual([b.items(), b.more('T-601').getAttribute('aria-expanded'), b.menu().dataset.key], [['Bump', 'Notify me', 'Linked'], 'true', 'w/T-601']);
+  assert.deepEqual([b.items(), b.more('T-601').getAttribute('aria-expanded'), b.menu().dataset.key], [['Bump', 'Force run', 'Notify me', 'Linked'], 'true', 'w/T-601']);
   await b.open('T-601');
   assert.deepEqual([b.items(), b.more('T-601').getAttribute('aria-expanded')], [null, 'false'], 'the "…" again closes it');
   await b.open('T-612');
-  assert.deepEqual([b.items(), Boolean(b.root.querySelector('details.item[data-key="w/T-612"] summary button.card-bump'))], [['Unbump', 'Notify me'], true]);
+  assert.deepEqual([b.items(), Boolean(b.root.querySelector('details.item[data-key="w/T-612"] summary button.card-bump'))], [['Unbump', 'Force run', 'Notify me'], true]);
   await b.open('T-598');
   assert.deepEqual(b.items(), ['Linked'], 'Done: not bumpable');
   await b.open('T-33');

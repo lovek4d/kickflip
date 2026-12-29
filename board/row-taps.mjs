@@ -12,6 +12,9 @@ export const ROW_TAPS = {
   // [A bell pushes every change on its task, and little else pushes](../docs/adr/2026-12-20-2050-a-bell-pushes-every-change-on-its-task-and-little-else-pushes.md):
   // a bell (card-bell {key, on}).
   'card-bell': (ref, { on }) => `${ref} ${on ? 'already has its bell or is done' : 'has no bell or reminder'}, so nothing changed.`,
+  // [Force run runs one task past every hold but the limit itself](../docs/adr/2026-12-29-1400-force-run-runs-one-task-past-every-hold-but-the-limit.md):
+  // Force run (card-force {key, on}).
+  'card-force': (ref, { on }) => `${ref} ${on ? 'is already on Force run or is done' : 'isn’t on Force run'}, so nothing changed.`,
   // docs/adr/2026-11-25-0405-the-owner-links-and-unlinks-a-cards-related-to-by-hand.md: a link's pick or × in the open
   // card's Related to row (card-relate {key, other, on}), with a line in both threads.
   'card-relate': (ref, { other, on }, refOfKey) => `${ref} ${on ? 'is already related to' : 'isn’t related to'} ${refOfKey(String(other || ''))}, so nothing changed.`,

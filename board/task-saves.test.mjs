@@ -58,6 +58,7 @@ const SAVES = {
   'the end of a block': { save: () => blockEnded(orch(), KEY, TS), then: (it) => assert.equal(it.unblocked_at, TS) },
   'a reminder': { save: () => remindItem(orch(), KEY, { when: 'done', cancel: undefined }), then: (it) => assert.equal(it.remind_when, 'done') },
   'a bell': { save: () => recordOwnerTap(orch(), 'card-bell', { key: KEY, on: true }), then: (it) => assert.equal(it.bell, true) },
+  'Force run': { save: () => recordOwnerTap(orch(), 'card-force', { key: KEY, on: true }), then: (it) => assert.ok(it.force_run) },
   'a tag': { of: { tags: ['one'] }, save: () => tagItem(orch(), KEY, { tag: 'two', untag: undefined, sendId: undefined }), then: (it) => assert.deepEqual(it.tags, ['one', 'two']) },
   "the owner's link": { others: ['B1'], save: () => recordOwnerTap(orch(), 'card-relate', { key: KEY, other: 'w/B1', on: true }), then: (it) => assert.deepEqual(it.related, ['w/B1']) },
   "the owner's unlink on the other card": { of: { related: ['w/B1'] }, others: ['B1'], save: () => recordOwnerTap(orch(), 'card-relate', { key: 'w/B1', other: KEY, on: false }), then: (it) => assert.equal(it.related, undefined) },

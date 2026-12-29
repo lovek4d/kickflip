@@ -170,6 +170,23 @@ for (const [name, kind] of Object.entries(KINDS)) {
     assert.deepEqual([b.launched.length, b.faults()], [1, said], 'once, when the host eased if not before');
   });
 
+  // [Force run runs one task past every hold but the limit itself](../docs/adr/2026-12-29-1400-force-run-runs-one-task-past-every-hold-but-the-limit.md)
+  test(`${name} on a forced task launches past a pause and a busy host, and waits only for Claude's limit`, async (t) => {
+    const b = await board(t, { ...kind, item: { ...kind.item, force_run: AT }, ...(kind.due ? { due: { ...kind.due, entry: { ...kind.due.entry, forced: true } } } : {}) });
+    const file = (f) => path.join(home, '.claude', 'kickflip', f);
+    const resets_at = new Date(Date.now() + 3600_000).toISOString();
+    write(file('settings.json'), { paused_until: 'forever' });
+    write(file('machine-state.json'), { state: 'busy', reason: 'load high' });
+    write(file('usage.json'), { claude: { at: new Date().toISOString(), five_hour: { used_percentage: 100, resets_at } } });
+    await b.check();
+    await b.check();
+    assert.equal(b.launched.length, 0, 'at the limit');
+    fs.rmSync(file('usage.json'));
+    await b.check();
+    await b.check();
+    assert.equal(b.launched.length, 1, 'paused and busy');
+  });
+
   test(`${name} stopped as its run opens launches nothing, then or later`, async (t) => {
     const b = await board(t, kind);
     const stop = () => { for (const f of b.open()) write(f, { ...readJSON(f), stopped: { run: 'build', at: new Date().toISOString() } }); };

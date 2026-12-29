@@ -2,6 +2,8 @@
 
 Superseded in part by [only the hub pauses by hand](2026-12-24-0307-only-the-hub-pauses-by-hand.md): Pause board is gone, with its route, its `paused_until` and its words. What this record says of Pause hub stands.
 
+Amended by [Force run runs one task past every hold but the limit itself](2026-12-29-1400-force-run-runs-one-task-past-every-hold-but-the-limit.md): Pause hub leaves a task on Force run running.
+
 Superseded in part by [a board's row says only working, thinking or idle](2026-12-22-0520-a-boards-row-says-only-working-thinking-or-idle.md): a paused board's row says only its status; its menu, its header and the Hub row say paused.
 
 The owner asked (hub #355) for a switch at the top of the settings that pauses new work "in the same way that a usage buffer pauses work, exactly the same", per board as well as hub-wide, manual, with the snooze time box for its end.

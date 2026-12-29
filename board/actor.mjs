@@ -29,10 +29,12 @@ export const actAs = (actor) => { processActor = actor; };
 export const asActor = (actor, fn) => scope.run(actor, fn);
 export const actorNow = () => scope.getStore() ?? processActor;
 
-// The environment variable a launched agent's processes carry, the run as JSON {role, run}.
+// The environment variable a launched agent's processes carry, the run as JSON {role, run, site?}.
 export const STAMP = 'KICKFLIP_ACTOR';
-// role: the agent's MCP tools' role; run {key, agent, label}. → the environment entries that stamp the agent.
-export const stampEnv = (role, run) => ({ [STAMP]: JSON.stringify({ role, run }) });
+// role: the agent's MCP tools' role; run {key, agent, label}; site: the board its run.key is on, which the usage-gate
+// hook reads the task's Force run from. → the environment entries that stamp the agent.
+/** @param {string} role @param {any} run @param {string} [site] */
+export const stampEnv = (role, run, site) => ({ [STAMP]: JSON.stringify({ role, run, site }) });
 
 // A stamped run as the board launched it; anything else is a hard error, never read as the orchestrator.
 function agentActor(role, run, from) {

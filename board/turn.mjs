@@ -8,7 +8,8 @@ import * as store from './store.mjs';
 import { actorNow } from './actor.mjs';
 import { BoardError } from './checks.mjs';
 import { startKept } from './kept.mjs';
-import { isBumped, pidLines, startsBy } from './runs.mjs';
+import { goesFirst, isForced } from './owner-marks.mjs';
+import { pidLines, startsBy } from './runs.mjs';
 import { orchestratorDid } from './stop-words.mjs';
 import { lengthWords } from './test-limits.mjs';
 import { untilHostEases } from './test-runs.mjs';
@@ -40,7 +41,7 @@ async function taskOf(site, checkout) {
   const key = run?.key ?? building;
   if (!key) return { key: null, name: path.basename(checkout) };
   const report = await store.testReport(site, key, key === building ? { phase: 'building' } : { agent: run.agent });
-  return { key, name: await store.cardName(site, key), report, say: (words) => report.update(words, { busy: true }), first: await isBumped(site, key) };
+  return { key, name: await store.cardName(site, key), report, say: (words) => report.update(words, { busy: true }), first: await goesFirst(site, key), forced: () => isForced(site, key) };
 }
 
 // argv run in dir with this process's own output, under a keeper (kept.mjs) that stops it with everything it started
@@ -90,7 +91,7 @@ export async function runInTurn(site, argv, { dir: at = '.', quiet = false, now 
   let facts;
   try {
     const { code, began, ended } = await holdingTurn(task.name, async (turn) => {
-      if (waits && await untilHostEases({ say: console.error, report: task.report, signal })) await say('the host eased, running its command');
+      if (waits && await untilHostEases({ say: console.error, report: task.report, forced: task.forced, signal })) await say('the host eased, running its command');
       const ran = await runCommand(argv, dir, turn, signal);
       facts = turn.facts();
       // The board counts how long the agent has been quiet from here (silence.mjs).
