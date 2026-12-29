@@ -52,13 +52,13 @@ const repliesOf = (site) => path.join(dataOf(site), 'replies');
 
 // What the board reads from outside data/ and the item files' folder, whose writes signal changes: board.json, this
 // board's entry in the hub's manifest (its GitHub repo, git remote and branch) and the Slack bridge's topic items.
-// landHeld {<kind>: words or null, bumped: {<kind>: words or null}}: what holds the server's launches of each
-// kind, and of a bumped card's, which a verified card's land step reads (land-step.mjs landStep). hostHold: while the host
+// landHeld {<kind>: words or null}: what holds the server's launches of a lander of each
+// kind, which a verified card's land step reads (land-step.mjs landStep). hostHold: while the host
 // is busy, {cause: load | memory | both, since: when it turned busy, kinds: the kinds of build it alone holds}, else null,
 // which a held card's status line reads (launch-holds.mjs busyHolds). plannersHeld: while a pause holds planners,
 // {until: when it ends, null for no known end}, else null, which a briefed run's line reads (thread.mjs withBriefs), as it
-// does agentModel, Hub settings' Agents. launchHolds {<kind>: {build, bumped, planner}}: what holds a launch of each kind
-// now, a bumped card's and a planner's apart, each usage-gate.mjs holdOn's, which the logo's state reads (board-hold.mjs).
+// does agentModel, Hub settings' Agents. launchHolds {<kind>: {build, other}}: what holds a launch of each kind
+// now, a builder agent's and any other's apart, each usage-gate.mjs holdOn's, which the logo's state reads (board-hold.mjs).
 export async function outsideData(site) {
   const here = path.resolve(site);
   const self = boardAt(here);
@@ -66,11 +66,10 @@ export async function outsideData(site) {
   const { busy } = readMachineHold();
   const kinds = Object.keys(ADAPTERS);
   const hostHold = busy ? { cause: busy, since: gate.machine.since, kinds: kinds.filter((kind) => onlyBusyHolds(gate, kind)) } : null;
-  const heldWords = (bumped) => Object.fromEntries(kinds.map((kind) => [kind, launchHeldWords(gate, kind, bumped)]));
   return { cfg: await boardConfig(here), github: self?.github, local: self?.local, remote: self?.remote, branch: self?.branch,
-    hostHold, landHeld: { ...heldWords(false), bumped: heldWords(true) }, agentModel: readAgentModel(),
-    launchHolds: Object.fromEntries(kinds.map((kind) => [kind, { build: holdOn(gate, kind), bumped: holdOn(gate, kind, true), planner: holdOn(gate, kind, false, true) }])),
-    plannersHeld: heldFor(gate, 'claude', false, true) ? { until: !gate.resets_at || gate.resets_at === FOREVER ? null : gate.resets_at } : null };
+    hostHold, landHeld: Object.fromEntries(kinds.map((kind) => [kind, launchHeldWords(gate, kind, true)])), agentModel: readAgentModel(),
+    launchHolds: Object.fromEntries(kinds.map((kind) => [kind, { build: holdOn(gate, kind, true), other: holdOn(gate, kind) }])),
+    plannersHeld: heldFor(gate, 'claude') ? { until: !gate.resets_at || gate.resets_at === FOREVER ? null : gate.resets_at } : null };
 }
 
 // The last 40 lines of main's build, from at most its last 64 KiB, and each one's ms into the build (build-output.mjs

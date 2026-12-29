@@ -70,7 +70,6 @@ async function takeStopped(site, key, name) {
 export const resumePlanner = (site, key, name, io, pass) => attemptLaunch(site, {
   key,
   agent: name,
-  planner: true,
   claimed: true,
   entry: { call: 'planner-resume', reason: 'What stopped it is over.', inputs: { name } },
   says: ({ resumed }) => (resumed ? 'resumed' : 'fresh agent'),

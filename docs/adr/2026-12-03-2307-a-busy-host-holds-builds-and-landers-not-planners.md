@@ -1,6 +1,6 @@
 # A busy host holds builds and landers, not planners
 
-Status: accepted (owner's answer "A. Builds and landers only" to "Which work should a busy host hold?", 12/02)
+Status: superseded by [a busy host holds only builder agents and heavy work](2026-12-29-0510-a-busy-host-holds-only-builder-agents-and-heavy-work.md). Was accepted (owner's answer "A. Builds and landers only" to "Which work should a busy host hold?", 12/02)
 
 Card #1348. The owner, on the fseventsd memory ask: "i think reviewers etc should be allowed to start when busy, busy
 should only stop moving to in progress and state changes within in progress (maybe even then specifically things that

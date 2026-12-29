@@ -16,8 +16,6 @@ import { STOPPED, watchWords } from './words-watch.mjs';
 // (docs/adr/2026-11-21-2310-a-land-runs-its-repos-own-test-script.md), and so takes the host's turn; a change's own test
 // files run outside the line, once no benchmark holds it
 // ([One heavy job runs at a time on the host](../docs/adr/2026-12-24-0130-one-heavy-job-runs-at-a-time-on-the-host.md)).
-// A bumped card's run doesn't wait for a busy host
-// (docs/adr/2026-12-02-2210-a-bump-passes-only-a-busy-host-on-every-start.md).
 /** @param {any} site @param {{dir?: string, base?: string, file?: string[]}} flags */
 export async function testBuild(site, { dir: at = '.', base = 'main', file: named }) {
   const dir = path.resolve(at);
@@ -28,16 +26,16 @@ export async function testBuild(site, { dir: at = '.', base = 'main', file: name
   const card = site ? await store.cardOfWorktree(site, dir) : null;
   const report = card ? await store.testReport(site, card, { phase: 'building' }) : undefined;
   const runTests = scripted ? repoRun({ site, base }) : (tree, opts) => nodeTests(tree, { ...opts, files });
-  const bumped = Boolean(card && await isBumped(site, card));
+  const first = Boolean(card && await isBumped(site, card));
   const name = card ? await store.cardName(site, card) : path.basename(dir);
   const whose = site ? { site, key: card, name: card ? name : dir } : undefined;
   const words = card ? watchWords(site, card, dir) : null;
   const signal = words?.signal;
   try {
     await testTurn(name, async () => {
-      await untilHostEases({ report, bumped, signal });
+      await untilHostEases({ report, signal });
       await passTests(dir, { runTests, outcome: 'fix them and run test again', report, whose, signal });
-    }, { report, site, key: card, first: bumped, check: true, kind: 'test', outside: !scripted, signal });
+    }, { report, site, key: card, first, check: true, kind: 'test', outside: !scripted, signal });
   } catch (e) {
     if (!signal?.aborted || e !== signal.reason) throw e;
     await report.end(STOPPED);

@@ -1,6 +1,6 @@
 # A bump passes only a busy host, on every start
 
-Status: accepted (owner, 12/03, on Implement: "parallel run limits still apply, bump only excludes busy host")
+Status: superseded by [a busy host holds only builder agents and heavy work](2026-12-29-0510-a-busy-host-holds-only-builder-agents-and-heavy-work.md): a bump passes nothing. Was accepted (owner, 12/03, on Implement: "parallel run limits still apply, bump only excludes busy host")
 
 Card #1355. [A bump goes first in every queue](2026-11-19-0242-a-bump-goes-first-in-every-queue.md) said a bumped
 card's launch passes a busy host. The owner asked for the skill to say so and for the code to be checked. The pull

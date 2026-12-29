@@ -24,7 +24,7 @@ const HEAD = 'a'.repeat(40);
 const brief = (kind) => ({ kind, at: AT, brief: { text: `Do the ${kind}.`, at: AT } });
 const ran = { session: { id: 's0', pid: GONE, log: 'x.log', at: AT } };
 const building = { lane: 'progress', phase: 'building', lane_at: AT, go_ahead: { by: 'tap', at: AT } };
-const entry = { kind: 'claude', bumped: false, planner: false, key: KEY, pr: 5, branch: 'A1' };
+const entry = { kind: 'claude', bumped: false, builds: true, key: KEY, pr: 5, branch: 'A1' };
 
 // Each kind of launch as the board finds it due: the task, its run's record over a build's, the data files, what else
 // sets it up (ask), a due entry GitHub's checks would give (due, once its file keeps none), the start that isn't a pass
@@ -152,6 +152,24 @@ for (const [name, kind] of Object.entries(KINDS)) {
     await launchesOnce(b, 'hold lifted');
   });
 
+  // [A busy host holds only builder agents and heavy work](../docs/adr/2026-12-29-0510-a-busy-host-holds-only-builder-agents-and-heavy-work.md)
+  const builds = !/planner|beside/.test(name);
+  test(`${name} on a bumped task ${builds ? 'waits for a busy host, then launches' : 'launches on a busy host'}`, async (t) => {
+    const b = await board(t, kind);
+    const machine = path.join(home, '.claude', 'kickflip', 'machine-state.json');
+    write(b.data('events.jsonl'), { id: 'cb', ts: AT, kind: 'card-bump', data: { key: KEY } });
+    write(machine, { state: 'busy', reason: 'load high' });
+    await b.check();
+    await b.check();
+    // A start made at once on a task past Todo says it couldn't, naming the busy host.
+    const said = kind.start ? [kind.line] : [];
+    assert.deepEqual([b.launched.length, b.faults()], [builds ? 0 : 1, said]);
+    fs.rmSync(machine);
+    await b.check();
+    await b.check();
+    assert.deepEqual([b.launched.length, b.faults()], [1, said], 'once, when the host eased if not before');
+  });
+
   test(`${name} stopped as its run opens launches nothing, then or later`, async (t) => {
     const b = await board(t, kind);
     const stop = () => { for (const f of b.open()) write(f, { ...readJSON(f), stopped: { run: 'build', at: new Date().toISOString() } }); };
@@ -191,6 +209,15 @@ for (const [name, kind] of Object.entries(KINDS)) {
     assert.deepEqual([b.launched.length, b.faults()], [kind.retried ? 1 : 0, [kind.line]]);
   });
 }
+
+test('a helper a busy host holds keeps back no planner that was opened with it', async (t) => {
+  const b = await board(t, KINDS['a planner opened and never launched']);
+  write(path.join(home, '.claude', 'kickflip', 'machine-state.json'), { state: 'busy', reason: 'load high' });
+  const due = { run: 'unlaunched', key: KEY, kind: 'claude', bumped: false };
+  const pass = await sureRead('it waits', () => runs.tick(b.site, [], { launch: b.launch, stale: () => {} }, [{ ...due, name: 'scan', builds: true }, { ...due, name: 'main', builds: false }]));
+  assert.deepEqual([b.launched.length, pass.held], [1, true]);
+  assert.match(b.launched[0], /Do the grill\./);
+});
 
 // attemptLaunch on a run that opens as open says, launching nothing real. → what the try left
 async function attempted(t, open, run = {}) {

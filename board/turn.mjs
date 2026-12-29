@@ -11,7 +11,8 @@ import { startKept } from './kept.mjs';
 import { isBumped, pidLines, startsBy } from './runs.mjs';
 import { orchestratorDid } from './stop-words.mjs';
 import { lengthWords } from './test-limits.mjs';
-import { BENCHMARK, holdFile, holderOf, holdingTurn, lineLocked, markStopped, nameOf, placeEntry, runningNow, sayEntry, startNow, turnEnv, waitingEntry, waitingNow } from './turn-line.mjs';
+import { untilHostEases } from './test-runs.mjs';
+import { BENCHMARK, holdFile, holderOf, holdingTurn, inTurn, lineLocked, markStopped, nameOf, placeEntry, runningNow, sayEntry, startNow, turnEnv, waitingEntry, waitingNow } from './turn-line.mjs';
 import { STOPPED, watchWords } from './words-watch.mjs';
 import { hubAudit, readAudit } from '../shared/audit.mjs';
 import { saying, spoken } from '../shared/refs.mjs';
@@ -31,7 +32,7 @@ function checkoutOf(dir) {
 }
 
 // The task a command run in checkout is for: the task of the agent that runs it, else the one whose open build keeps the
-// checkout. say writes its waits on the task's live line, as a test run's are. → {key: null} with none
+// checkout. say writes its waits on the task's live line (report), as a test run's are. → {key: null} with none
 async function taskOf(site, checkout) {
   if (!site) return { key: null, name: path.basename(checkout) };
   const building = await store.cardOfWorktree(site, checkout);
@@ -39,7 +40,7 @@ async function taskOf(site, checkout) {
   const key = run?.key ?? building;
   if (!key) return { key: null, name: path.basename(checkout) };
   const report = await store.testReport(site, key, key === building ? { phase: 'building' } : { agent: run.agent });
-  return { key, name: await store.cardName(site, key), say: (words) => report.update(words, { busy: true }), first: await isBumped(site, key) };
+  return { key, name: await store.cardName(site, key), report, say: (words) => report.update(words, { busy: true }), first: await isBumped(site, key) };
 }
 
 // argv run in dir with this process's own output, under a keeper (kept.mjs) that stops it with everything it started
@@ -73,7 +74,8 @@ async function runCommand(argv, dir, turn, signal) {
 // What stopped a command for new words exits with, sysexits' EX_TEMPFAIL: run it again later.
 const AGAIN = 75;
 // `turn -- <command>`: argv run holding the host's turn, its output and exit code its own; this command's lines go to
-// stderr. quiet: a benchmark, whose last line says whether it ran alone. now: beside whatever holds the turn. New words
+// stderr. quiet: a benchmark, whose last line says whether it ran alone. now: beside whatever holds the turn, a
+// small command, so the only one a busy host doesn't hold but one inside a turn, which is running work. New words
 // for the build in dir's checkout end it, waiting or running, as they end its `board test`.
 /** @param {any} site @param {string[]} argv @param {{dir?: string, quiet?: boolean, now?: boolean}} flags */
 export async function runInTurn(site, argv, { dir: at = '.', quiet = false, now = false }) {
@@ -84,9 +86,11 @@ export async function runInTurn(site, argv, { dir: at = '.', quiet = false, now 
   const signal = words?.signal;
   /** @param {import('../shared/refs.mjs').Said} line */
   const say = async (line) => { await task.say?.(line); console.error(spoken(line)); };
+  const waits = !now && !await inTurn();
   let facts;
   try {
     const { code, began, ended } = await holdingTurn(task.name, async (turn) => {
+      if (waits && await untilHostEases({ say: console.error, report: task.report, signal })) await say('the host eased, running its command');
       const ran = await runCommand(argv, dir, turn, signal);
       facts = turn.facts();
       // The board counts how long the agent has been quiet from here (silence.mjs).

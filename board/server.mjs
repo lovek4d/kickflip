@@ -1293,8 +1293,8 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // top ready cards, bumped first, whatever else runs (domain.mjs pullOf, docs/adr/2026-11-05-0802-todo-has-no-queue.md,
   // docs/adr/2026-11-13-1126-the-implementer-limit-counts-cards-in-progress.md); triage and the review wait for an idle
   // board. An unanswered triage holds only the cards it names, until the night ends, and a pass that started a pull leaves the
-  // review to the next pass. None but a land goes out while usage is paused; a busy Mac holds the pull, resumes and lander agents unless the card is bumped, and no
-  // planner (shared/usage-gate.mjs heldFor), each launch checking
+  // review to the next pass. None but a land goes out while usage is paused; a busy Mac holds only the agents
+  // that build (shared/usage-gate.mjs heldFor), each launch checking
   // again (runs.mjs heldNow); the minute check runs the jobs again once the hold lifts, since it lives outside the board's
   // data. Near the line the pull's cap is halved (tasksInProgressCap). A stopped planner resumes first. A check asked for while one runs runs again after it.
   // The slots this board could fill if every free one fell to it (build-turns.mjs boardCap).
@@ -1340,10 +1340,9 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
       logCall({ call: 'pull', key, result: runs.startResult(pass.started), reason: 'A hub build slot was free and the turn fell to this board\'s top ready task.', inputs: { cap: hubCap, pullable } });
     };
     // docs/adr/2026-11-19-0602-one-hub-wide-build-cap-boards-take-turns.md: the board offers its queue to the hub's
-    // turns and starts the cards the turns give it. A hold keeps them all from the turns, a busy host only the
-    // unbumped ones (docs/adr/2026-11-19-0242-a-bump-goes-first-in-every-queue.md). Bumped cards go by when
+    // turns and starts the cards the turns give it. A hold keeps them all from the turns. Bumped cards go by when
     // each was readied (pull-queue.mjs). A card with a builder by now isn't started again.
-    const wants = launches.filter((d) => d.run === 'pull' && !heldFor(gate, d.kind, d.bumped, d.planner)).map(({ key, bumped, from }) => ({ key, first: bumped ? from : null }));
+    const wants = launches.filter((d) => d.run === 'pull' && !heldFor(gate, d.kind, d.builds)).map(({ key, bumped, from }) => ({ key, first: bumped ? from : null }));
     const { take } = await claimBuilds({ home, site: here, held: holding, wants, cap: hubCap });
     for (const key of take) {
       if (await runs.unstarted(here, key)) await startPull(key);
@@ -1576,7 +1575,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     // A pause standing, or a usage pause or Pause hub starting, runs the pause pass (checkPauses).
     const gate = readUsageGate();
     // So does a hub build slot due to this board (build-turns.mjs turnDue), which no change of its own data signals.
-    if (checkAuto.stopped() || launchDue || (heldByPause && !heldFor(gate, 'claude')) || pausesLive || (!heldByPause && pausesRunning(gate, 'claude'))
+    if (checkAuto.stopped() || launchDue || (heldByPause && !heldFor(gate, 'claude', true)) || pausesLive || (!heldByPause && pausesRunning(gate, 'claude'))
       || turnDue({ home, site: here, cap: tasksInProgressCap(gate, readTasksInProgress(home)) })) track(checkAuto());
     else track(sureRead("whether the triage went out isn't known", triageDue).then((due) => { if (due) return checkAuto(); }, (err) => console.error('Triage check failed:', err.message)));
     track(checkActions());

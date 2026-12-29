@@ -853,8 +853,8 @@ test('a lander that exited without landing on a checked card is relaunched once 
   assert.deepEqual([faulted.land.state, faulted.landLine.words, faulted.waits[0].kind], ['failed', 'Not merged: its merge stopped twice before it finished', 'stale']);
 });
 
-// docs/adr/2026-11-19-0242-a-bump-goes-first-in-every-queue.md
-test("a bumped card's lander launches while the host is busy, and the unbumped one beside it waits", async (t) => {
+// [A busy host holds only builder agents and heavy work](../docs/adr/2026-12-29-0510-a-busy-host-holds-only-builder-agents-and-heavy-work.md)
+test("a bumped card's lander waits for a busy host like the one beside it, and launches first once it eases", async (t) => {
   const home = emptyHome();
   const site = path.join(home, 'site');
   const data = path.join(site, 'data');
@@ -879,9 +879,11 @@ test("a bumped card's lander launches while the host is busy, and the unbumped o
   const { runs, launch } = launcher(t);
   const board = await startBoard(t, { site, launch });
   await board.settled();
-  assert.equal(runs.length, 1, 'only the bumped card lands');
-  assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(path.join(data, 'landers.json'), 'utf8'))), ['t/H6']);
-  assert.equal((await card('t/H5')).landLine.words, 'Merge paused: host busy');
+  assert.equal(runs.length, 0);
+  for (const key of ['t/H5', 't/H6']) assert.equal((await card(key)).landLine.words, 'Merge paused: host busy');
+  fs.writeFileSync(path.join(kickflip, 'machine-state.json'), JSON.stringify({ state: 'normal', reason: null }));
+  await wrote(board);
+  assert.deepEqual(runs.map((r) => r.cwd), ['H6', 'H5'].map((id) => path.join(home, `wt-${id}`)));
   assert.equal((await card('t/H6')).land.hold.step, 'running');
 });
 
@@ -964,15 +966,13 @@ test("a tracked builder whose kind its usage holds waits, launched or not, while
 });
 
 // docs/adr/2026-11-19-0242-a-bump-goes-first-in-every-queue.md
-test('held builders launch bumped first, in the tracked order, and a busy host holds only the unbumped ones', async () => {
+test('a hold keeps every tracked builder, and once it lifts they launch bumped first, in the tracked order', async () => {
   const launched = [];
   const launch = async ({ key }) => { launched.push(key); return { pid: 900 + launched.length }; };
   const tracked = Object.fromEntries(['w/A', 'w/B', 'w/C', 'w/D'].map((k) => [k, { kind: 'claude', model: 'opus', pid: null, relaunched: false }]));
   const opts = { launch, handBack: async () => assert.fail('nothing is handed back'), alive: () => false, isBumped: (key) => ['w/C', 'w/D'].includes(key) };
-  const busy = await reviveBuilders(tracked, new Set(Object.keys(tracked)), { ...opts, held: (_, bumped) => !bumped });
-  assert.deepEqual(launched, ['w/C', 'w/D']);
-  assert.deepEqual([busy['w/A'], busy['w/D'].pid], [tracked['w/A'], 902]);
-  launched.length = 0;
+  assert.deepEqual(await reviveBuilders(tracked, new Set(Object.keys(tracked)), { ...opts, held: () => true }), tracked);
+  assert.deepEqual(launched, []);
   await reviveBuilders(tracked, new Set(Object.keys(tracked)), opts);
   assert.deepEqual(launched, ['w/C', 'w/D', 'w/A', 'w/B']);
 });
@@ -1259,19 +1259,24 @@ test("the owner's Grill and Prototype taps and a card arriving in Todo launch no
   assert.equal(b.runs.length, 3);
 });
 
-// docs/adr/2026-12-02-2210-a-bump-passes-only-a-busy-host-on-every-start.md
+// [A busy host holds only builder agents and heavy work](../docs/adr/2026-12-29-0510-a-busy-host-holds-only-builder-agents-and-heavy-work.md)
 const hostBusy = (home) => fs.writeFileSync(path.join(home, '.claude', 'kickflip', 'machine-state.json'), JSON.stringify({ state: 'busy', reason: 'load high' }));
 const bumpedBefore = (data, ...ids) => fs.writeFileSync(path.join(data, 'events.jsonl'), ids.map((id) => `${JSON.stringify({ id: `cb-${id}`, ts: new Date().toISOString(), kind: 'card-bump', data: { key: `t/${id}` } })}\n`).join(''));
 
-test('on a busy host the pull starts a bumped ready task and leaves the unbumped one ready', async (t) => {
-  const b = oneLaunchBoard(t, [{ id: 'R1', title: 'feat: unbumped', phase: 'ready', size: 'large' }, { id: 'R2', title: 'feat: bumped', phase: 'ready', size: 'large' }]);
-  bumpedBefore(b.data, 'R2');
+test('on a busy host neither the pull nor a Bump tap starts a bumped ready task, whose line says why; once it eases the bumped ones start first', async (t) => {
+  const b = oneLaunchBoard(t, ['R1', 'R2', 'R3'].map((id) => ({ id, title: `feat: ${id}`, phase: 'ready', size: 'large' })));
+  bumpedBefore(b.data, 'R3');
   hostBusy(b.home);
-  await b.start();
-  assert.equal(b.runs.length, 1);
-  assert.match(b.runs[0].prompt, /builder_start \{"key":"t\/R2","kind":"build"/);
-  assert.deepEqual([b.item('R2').lane, b.record('R2').dispatched], ['progress', 'hub']);
-  assert.deepEqual([b.item('R1').lane, b.item('R1').phase, b.thread('R1')], ['todo', 'ready', []]);
+  const { board, send } = await b.start();
+  await send('card-bump', { key: 't/R2' });
+  assert.equal(b.runs.length, 0);
+  for (const id of ['R1', 'R2', 'R3']) assert.deepEqual([b.item(id).lane, b.item(id).phase], ['todo', 'ready']);
+  const { items } = await fetch(`${board.base}/api/board`).then((r) => r.json());
+  assert.match(items.find((i) => i.id === 'R2').busyHold.words, /^Paused: this Mac is busy/);
+  fs.rmSync(path.join(b.home, '.claude', 'kickflip', 'machine-state.json'));
+  board.minute();
+  await board.settled();
+  assert.deepEqual(b.runs.map((r) => /"key":"t\/(R\d)"/.exec(r.prompt)[1]), ['R2', 'R3', 'R1']);
 });
 
 // docs/adr/2026-12-08-0430-a-board-copied-under-another-home-runs-inert.md
@@ -1465,11 +1470,10 @@ test("a start whose worktree's git dies while the server is stopping leaves the 
   assert.equal(b.item('K1').lane, 'progress');
 });
 
-test('a bumped ready task waits for a slot on a busy host when In Progress is at the cap, and starts once one frees', async (t) => {
+test('a bumped ready task waits for a slot when In Progress is at the cap, and starts once one frees', async (t) => {
   const b = oneLaunchBoard(t, [{ id: 'C1', title: 'feat: holds the slot', lane: 'progress' }, { id: 'C2', title: 'feat: bumped', phase: 'ready', size: 'large' }]);
   fs.writeFileSync(path.join(b.home, '.claude', 'kickflip', 'settings.json'), JSON.stringify({ tasksInProgress: 1 }));
   bumpedBefore(b.data, 'C2');
-  hostBusy(b.home);
   const { board } = await b.start();
   assert.equal(b.runs.length, 0);
   assert.deepEqual([b.item('C2').phase, b.thread('C2')], ['ready', []]);
@@ -1515,7 +1519,7 @@ test('a grill briefed during a pause waits on the card and launches when the pau
   assert.equal(b.runs.length, 1, 'it launches once');
 });
 
-// docs/adr/2026-12-03-2307-a-busy-host-holds-builds-and-landers-not-planners.md
+// [A busy host holds only builder agents and heavy work](../docs/adr/2026-12-29-0510-a-busy-host-holds-only-builder-agents-and-heavy-work.md)
 test('a grill and a reader briefed while the host is busy launch at once, with no held line', async (t) => {
   const b = oneLaunchBoard(t, [{ id: 'G1', title: 'Grill me', phase: 'grilling' }, { id: 'R1', title: 'Review me' }]);
   fs.writeFileSync(path.join(b.home, '.claude', 'kickflip', 'machine-state.json'), JSON.stringify({ state: 'busy', reason: 'load high' }));

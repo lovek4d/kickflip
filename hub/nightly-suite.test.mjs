@@ -12,7 +12,7 @@ const { suiteDue, runNightlySuite, suiteRunner } =await import('./nightly-suite.
 const { suiteStateFile } = await import('./boards.mjs');
 const { overnightJobs, setOvernight } = await import('./overnight.mjs');
 const { DEFAULTS } = await import('./schedule.mjs');
-const { holdingTurn, waitingNow } = await import('../board/turn-line.mjs');
+const { holdingTurn, runningNow, waitingNow } = await import('../board/turn-line.mjs');
 
 const t = (h, m = 0, day = 14) => new Date(2026, 9, day, h, m);
 const SERVER = new URL('../board/server.mjs', import.meta.url).pathname;
@@ -258,6 +258,15 @@ test("a hub that stops the moment the tests end keeps the result: the next hub t
   assert.deepEqual(next.ran, []);
   assert.equal(asks(sites.ended.dir).length, 1);
   assert.deepEqual(r.runs.map((x) => [x.route, x.ok]), [['ended', false]]);
+});
+
+// [A busy host holds only builder agents and heavy work](../docs/adr/2026-12-29-0510-a-busy-host-holds-only-builder-agents-and-heavy-work.md)
+test('the nightly run waits for a busy host once its turn comes, before it counts a start', async () => {
+  const sites = fresh('waits');
+  const next = runner();
+  const seen = [];
+  await runNightlySuite({ now: t(3), settings: DEFAULTS, manifest: { sites }, ...next, eases: async () => { seen.push((await runningNow()).length, state().tonight.runs, [...next.ran]); } });
+  assert.deepEqual([seen, next.ran], [[1, {}, []], ['waits']]);
 });
 
 test('a restart between two boards runs the second alone, and a restart mid-run is no failure', async () => {

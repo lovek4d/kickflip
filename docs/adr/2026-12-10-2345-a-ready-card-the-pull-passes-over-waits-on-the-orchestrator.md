@@ -13,7 +13,7 @@ no pull has taken for `PASSED_OVER_AFTER` (10 minutes) is a `passed-over` wait (
 
 - The cards it would take are `domain.mjs` pullOf's pulls (ready, not blocked or refused, held by no overnight triage,
   within the free slots of the board's cap, `build-turns.mjs` boardCap), less those the usage gate holds
-  (`shared/usage-gate.mjs` heldFor: a pause, or a busy host for an unbumped card).
+  (`shared/usage-gate.mjs` heldFor: a pause, or a busy host).
 - Each such card's first sight is kept in `data/passed-over.json` `{key: ISO}`; a card the pull takes, or that stops
   being one it would, drops out of the file and its wait ends.
 - The wait names what the pull read for it (not blocked, held by no triage or pause, the free and held slots), so the

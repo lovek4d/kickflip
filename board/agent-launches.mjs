@@ -31,8 +31,8 @@ export const goesBeside = async (site, key, kind, skill = false) => runsBeside(k
 // A planner, kind grill or prototype, opens on the card from its written brief and launches headless in the board's repo
 // (startPlanner), unless an agent already works on it. One that can't start or launch leaves a thread line and its record closed. One due while the board's launches
 // are held waits in queued-planners.json, its run's line saying so (thread.mjs withBriefs), and launches when the hold lifts
-// (launchQueuedPlanners); another of the same kind on the card replaces it. Only a pause holds it: a busy host holds
-// no planner (docs/adr/2026-12-03-2307-a-busy-host-holds-builds-and-landers-not-planners.md).
+// (launchQueuedPlanners); another of the same kind on the card replaces it. Only a pause holds it
+// ([A busy host holds only builder agents and heavy work](../docs/adr/2026-12-29-0510-a-busy-host-holds-only-builder-agents-and-heavy-work.md)).
 // (docs/adr/2026-11-06-1249-the-pause-line-reads-every-headless-agents-usage.md)
 // It opens under its launch claim, where its queue entry (queuedKey, when it has one) drops too, once its record holds
 // its brief. Still due before its record opened, its written brief and any queue entry stand.
@@ -41,7 +41,6 @@ export async function launchPlanner(site, key, kind, io, pass, queuedKey = null)
   await attemptLaunch(site, {
     ...opened(site, io),
     key,
-    planner: true,
     claimed: true,
     entry: { call: 'planner', reason: queuedKey ? 'What it waited on has lifted.' : 'Its brief is due.', inputs: { kind } },
     open: async () => {
@@ -68,7 +67,6 @@ export async function launchPlanner(site, key, kind, io, pass, queuedKey = null)
 export const launchBeside = (site, key, kind, io, pass, skill = false) => attemptLaunch(site, {
   ...opened(site, io),
   key,
-  planner: true,
   entry: { call: 'planner', reason: 'Its brief is due beside the work.', inputs: { kind, ...(skill ? { skill } : {}) } },
   open: () => startBeside(site, key, kind, skill),
   refused: (e) => appendStatus(site, key, ...failedLine(kind, null, e.message)),
@@ -81,6 +79,7 @@ export const launchHelper = (site, key, name, io, pass) => attemptLaunch(site, {
   ...opened(site, io),
   key,
   agent: name,
+  builds: true,
   entry: { call: 'helper', reason: 'A helper was asked for.', inputs: { name } },
   says: () => 'launched',
   open: () => startHelper(site, key, name, (opts) => helperWorktree(site, key.split('/')[1], name, opts)),
@@ -90,11 +89,11 @@ export const launchHelper = (site, key, name, io, pass) => attemptLaunch(site, {
 // Launches the agent name on the card from its record, opened by a start whose launch was never made (briefs-due.mjs
 // unlaunched). The record is read again under the launch claim, so one that launched meanwhile isn't launched twice. A
 // brief the start left on the card, which the record holds, comes off it.
-export const launchUnlaunched = (site, { key, name, planner }, io, pass) => attemptLaunch(site, {
+export const launchUnlaunched = (site, { key, name, builds }, io, pass) => attemptLaunch(site, {
   ...opened(site, io),
   key,
   agent: name,
-  planner,
+  builds,
   claimed: true,
   entry: { call: 'agent-launch', reason: 'Its record was open and its launch never made.', inputs: { name } },
   says: () => 'launched',

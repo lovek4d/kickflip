@@ -37,7 +37,7 @@ ahead), and [a blocked In Progress card takes no slot](2026-11-16-0300-a-blocked
   Implement asks for a separate mechanism, later, by which the orchestrator can stop all other work to push one task
   through.
 
-Superseded in part by [a busy host holds builds and landers, not planners](2026-12-03-2307-a-busy-host-holds-builds-and-landers-not-planners.md): a busy host holds no planner, visual or reviewer, bumped or not.
+Superseded in part by [a busy host holds only builder agents and heavy work](2026-12-29-0510-a-busy-host-holds-only-builder-agents-and-heavy-work.md): no bumped task's launch, land or test run passes a busy host, and a busy host holds no planner, visual or reviewer.
 
 Superseded for the pull by [the pull takes the ready task readied first, and its label says its place](2026-12-21-0817-the-pull-takes-the-ready-task-readied-first-and-its-label-says-its-place.md): bumped tasks still go first, among themselves by when each was readied. Every other queue keeps the earliest bump first.
 

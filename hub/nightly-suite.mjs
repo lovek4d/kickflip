@@ -87,7 +87,7 @@ export function suiteRunner(log) {
 // runTests(dir, board, {signal}) is the board's repo's whole run (board/test-runs.mjs repoRun with no base: its test
 // script handed nothing, else every node test file), under its repo's nightly time limit (board/test-watch.mjs
 // withinLimit), with KICKFLIP_UPGRADE_TEST=1 for kickflip's upgrade test (bin/upgrade.test.mjs); eases({signal}) waits
-// out a busy host. signal aborts as the hub stops: a wait or a run it cuts off throws its reason, and so does the call,
+// out a busy host once its turn has come. signal aborts as the hub stops: a wait or a run it cuts off throws its reason, and so does the call,
 // telling no board more. A board whose files can't be read or written leaves the night unfinished, and the call throws
 // once the others have run.
 // → {night, runs}, or null when nothing was due
@@ -124,12 +124,12 @@ export async function runNightlySuite({ now = new Date(), settings, manifest, ru
         try {
           if (run.starts >= MAX_STARTS) Object.assign(run, { ok: false, text: unfinishedText(run) });
           else {
-            await eases({ signal });
             const base = source.branch || 'main';
             // [A nightly run's result is saved before it gives its turn back](../docs/adr/2026-12-26-1207-a-nightly-runs-result-is-saved-before-it-gives-its-turn-back.md)
             await onCheckout(source.repo, ref, 'for the nightly suite', async (dir) => {
               const sha = (await gitAsync(dir, 'rev-parse', '--short', 'HEAD')).out;
               await testTurn('the nightly suite', async () => {
+                await eases({ signal });
                 Object.assign(run, { base, sha, starts: (run.starts || 0) + 1 });
                 save();
                 const tests = await runTests(dir, board, { signal });

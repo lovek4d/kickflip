@@ -12,7 +12,6 @@ import * as store from './store.mjs';
 import { startRebase } from './runs.mjs';
 import { builtBoard } from './snapshot.mjs';
 import { orchestratorWaits } from './domain.mjs';
-import { appendEvents } from './files.mjs';
 import { boardWorktree as makeBoardWorktree } from './worktree.mjs';
 
 test('agent.mjs still writes builder records, beside the wave file it names', async () => {
@@ -907,7 +906,7 @@ test('builder start refuses a Claude pause before making records or a worktree, 
   assert.match((await board('--site', 'orch', 'builder', 'start', 'w/A1')).err, /Claude's weekly usage is at 96%/);
 });
 
-// docs/adr/2026-12-03-2307-a-busy-host-holds-builds-and-landers-not-planners.md
+// [A busy host holds only builder agents and heavy work](../docs/adr/2026-12-29-0510-a-busy-host-holds-only-builder-agents-and-heavy-work.md)
 test('builder start refuses a build of every kind while the host is busy, starts a planner, and starts the build once it eases', async () => {
   write(at('kickflip', 'machine-state.json'), { state: 'busy', reason: 'load high' });
   launched('orch', 'w/A1');
@@ -925,29 +924,11 @@ test('builder start refuses a build of every kind while the host is busy, starts
   assert.equal((await board('--site', 'orch', 'builder', 'start', 'w/A1')).code, 0);
 });
 
-// docs/adr/2026-11-19-0242-a-bump-goes-first-in-every-queue.md
-test("a bumped card's builder start passes a busy host, and an unbump puts the hold back", async () => {
+test("a bumped card's builder start is refused on a busy host like any other", async () => {
   write(at('kickflip', 'machine-state.json'), { state: 'busy', reason: 'load high' });
   launched('orch', 'w/A1');
   assert.equal((await board('--site', 'orch', 'item', 'bump', 'w/A1')).code, 0);
-  // The owner's Unbump.
-  await appendEvents(site('orch'), [['card-unbump', { key: 'w/A1' }]]);
   assert.match((await board('--site', 'orch', 'builder', 'start', 'w/A1')).err, /the host is busy/);
-  assert.equal((await board('--site', 'orch', 'item', 'bump', 'w/A1')).code, 0);
-  const r = await board('--site', 'orch', 'builder', 'start', 'w/A1');
-  assert.equal(r.code, 0, r.err);
-});
-
-// docs/adr/2026-12-02-2210-a-bump-passes-only-a-busy-host-on-every-start.md: without the bump the run would wait out the test.
-test("a bumped task's builder test run doesn't wait for a busy host", async () => {
-  const repo = scratchRepo();
-  assert.equal((await onOrch('builder', 'start', 'w/A1', '--worktree', '--repo', repo)).code, 0);
-  assert.equal((await board('--site', 'orch', 'item', 'bump', 'w/A1')).code, 0);
-  write(at('kickflip', 'machine-state.json'), { state: 'busy', reason: 'load high' });
-  const r = await onOrch('test', '--dir', boardWorktree(), '--base', 'main');
-  assert.equal(r.code, 0, r.err);
-  assert.doesNotMatch(r.out, /host is busy/);
-  assert.match(r.out, /^\.kickflip\/test passed/m);
 });
 
 // docs/adr/2026-11-06-0106-a-busy-mac-holds-new-work.md

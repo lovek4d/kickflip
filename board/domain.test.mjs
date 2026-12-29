@@ -78,8 +78,8 @@ test('a ready task whose build a busy host keeps from the pull reads the hold, c
     A2: { words: words('memory'), since: '2026-12-04T05:40:00.000Z' },
     A3: null,
     A4: null,
-    A5: null,
-  });
+    A5: { words: words('memory'), since: '2026-12-04T05:00:00.000Z' },
+  }, 'the bumped one, A5, too');
 });
 
 test("a busy host's hold names its cause, load, memory or both, and no hold reads nothing", () => {
@@ -147,13 +147,13 @@ test('every launch due reads the hold on its card exactly when only the busy hos
   const built = buildBoard(snapshot);
   const due = launchesDue(built.items, { ...launch, now: HELD_NOW });
   assert.deepEqual([...new Set(due.map((d) => d.run))].sort(), ['brief', 'fix', 'helper', 'planner', 'pull', 'rebase', 'relaunch', 'rerun', 'restart', 'resume']);
-  const busyOnly = (d) => !d.bumped && !d.planner && snapshot.hostHold.kinds.includes(d.kind);
+  const busyOnly = (d) => d.builds &&snapshot.hostHold.kinds.includes(d.kind);
   const lines = Object.fromEntries(built.items.filter((i) => i.busyHold).map((i) => [i.id, i.busyHold.since]));
   assert.deepEqual(Object.keys(lines).sort(), [...new Set(due.filter(busyOnly).map((d) => d.key.slice(2)))].sort(), 'a line on every held launch, none on one that goes');
-  assert.deepEqual(Object.keys(lines).sort(), ['C1', 'F1', 'H1', 'L1', 'P1', 'P2', 'R1', 'S1']);
+  assert.deepEqual(Object.keys(lines).sort(), ['C1', 'F1', 'H1', 'L1', 'P1', 'P2', 'R1', 'R2', 'S1'], 'the bumped one, R2, too');
   assert.deepEqual([lines.R1, lines.P1, lines.P2], [at(0), at(20), at(45)], 'from when its wait began, or the host turned busy if later');
-  // The bumped pull, the planners and the Codex launch a Codex pause would still hold read no busy line.
-  assert.deepEqual(due.filter((d) => !busyOnly(d)).map((d) => [d.run, d.key]).sort(), [['brief', 'w/G1'], ['planner', 'w/Q1'], ['pull', 'w/R2'], ['relaunch', 'w/L2']]);
+  // The planners and the Codex launch a Codex pause would still hold read no busy line.
+  assert.deepEqual(due.filter((d) => !busyOnly(d)).map((d) => [d.run, d.key]).sort(), [['brief', 'w/G1'], ['planner', 'w/Q1'], ['relaunch', 'w/L2']]);
 });
 
 test('a red fault on a held card wins over the busy hold', () => {
@@ -194,10 +194,7 @@ test("a verified card's status line and its wait on the orchestrator print what 
   const landSessions = { 'w/A1': true };
   assert.deepEqual(read({ landers: dead, landHeld: { claude: 'host busy' }, landSessions }),
     { hold: 'held', words: 'Merge paused: host busy', waits: [['checking', 'Landing paused: host busy; the board launches a lander once that clears']] });
-  // docs/adr/2026-11-19-0242-a-bump-goes-first-in-every-queue.md: a bumped card reads the bumped holds, which a busy host is not.
-  const busy = { claude: 'host busy', bumped: { claude: null } };
-  assert.equal(read({ landers: dead, landHeld: busy, landSessions }).hold, 'held');
-  assert.equal(read({ landers: dead, landHeld: busy, landSessions, events: [{ id: 'cb', ts: '2026-11-14T05:00:00Z', kind: 'card-bump', data: { key: 'w/A1' } }] }).hold, null, 'the bump passes the busy host');
+  assert.equal(read({ landers: dead, landHeld: { claude: 'host busy' }, landSessions, events: [{ id: 'cb', ts: '2026-11-14T05:00:00Z', kind: 'card-bump', data: { key: 'w/A1' } }] }).words, 'Merge paused: host busy', 'a bumped one too');
   assert.equal(read({ landers: { 'w/A1': { ...dead['w/A1'], alive: true } } }).hold, 'running');
   // What landable skips reads in both lines.
   assert.deepEqual(read({ landSkips: { 'w/A1': { step: 'blocked', blocked: 'by #12' } } }),

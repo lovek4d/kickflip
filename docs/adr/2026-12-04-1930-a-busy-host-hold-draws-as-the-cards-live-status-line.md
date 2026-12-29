@@ -3,6 +3,8 @@
 Status: accepted (owner, 12/04: "actually this (live status line) might be better than the other card that we talked
 about putting this in the footer for. live status is the perfect place for busy wait")
 
+Amended by [a busy host holds only builder agents and heavy work](2026-12-29-0510-a-busy-host-holds-only-builder-agents-and-heavy-work.md): a bumped card is held too, so it reads this line.
+
 Card #1423. A task whose build a busy host held read plain "ready", or "starting" In Progress, with nothing saying it
 waited or why.
 

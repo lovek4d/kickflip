@@ -1,5 +1,7 @@
 # Test runs wait while the host is busy, and leave no temp dirs or processes behind
 
+Amended by [a busy host holds only builder agents and heavy work](2026-12-29-0510-a-busy-host-holds-only-builder-agents-and-heavy-work.md): every heavy job waits this way, and planners don't wait.
+
 On 11/13 the Mac ran out of memory twice with several test runs going at once. Measured that night: fseventsd held 29 GB and Spotlight 9.8 GB, fed by 52,155 temp dirs our tests had made under `$TMPDIR` and never removed, and 21 test processes (fake builders, test boards, try sites, keep-alive stubs) had outlived their runs, eight of them by 8 days.
 
 ## Decision

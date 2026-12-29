@@ -37,7 +37,7 @@ function freed(w, card, gate) {
   if (w.kind === 'checking' && land?.free) return { ...w, free: overdue(w.key, 'taken this land', `take it by hand with land run ${w.key}`) };
   const rerun = w.kind === 'land-fix' ? rerunOf(card) : null;
   const waiting = rerun ? !rerun.failed : w.kind === 'unowned' && Boolean(card.stuckSince);
-  if (!waiting || card.blocked || card.busyHold || heldFor(gate, 'claude', Boolean(card.bumpedAt))) return w;
+  if (!waiting || card.blocked || card.busyHold || heldFor(gate, 'claude', true)) return w;
   return { ...w, free: rerun ? resumeOverdue(card, rerun) : overdue(w.key, 'restarted its builder', 'set its Next when nothing should build it') };
 }
 
@@ -51,7 +51,7 @@ function launchWaits(waits, cards, due, gate) {
   for (const d of [...due, ...untaken]) {
     const card = cards.get(d.key);
     if (!Object.hasOwn(LAUNCHES, d.run) || !card || said.has(d.key) || card.lane === 'done' || card.stalled) continue;
-    if ((!d.untaken && heldFor(gate, d.kind, d.bumped, d.planner)) || (d.run === 'rebase' && card.builder?.stopped)) continue;
+    if ((!d.untaken && heldFor(gate, d.kind, d.builds)) || (d.run === 'rebase' && card.builder?.stopped)) continue;
     said.add(d.key);
     const what = LAUNCHES[d.run];
     out.push({ key: card.key, ref: card.ref, title: card.title, kind: 'launch', since: String(d.from ?? card.progressSince ?? card.readiedAt ?? card.created), owed: null, picked: null, bumpedAt: card.bumpedAt || null,

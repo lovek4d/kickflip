@@ -69,8 +69,9 @@ test('words the builder has read already still stop the run they came during', a
   assert.match(out, stopped);
 });
 
-test('words stop a run that still waits for a busy host', async (t) => {
+test("a bumped task's run waits for a busy host, and words stop it there", async (t) => {
   await building(t);
+  assert.equal((await onOrch('item', 'bump', KEY)).code, 0);
   write(at('kickflip', 'machine-state.json'), { state: 'busy', reason: 'load high' });
   const out = await testing(async (first) => {
     assert.equal(await first, 'waiting: the host is busy');

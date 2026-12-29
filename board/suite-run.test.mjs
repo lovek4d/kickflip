@@ -686,15 +686,12 @@ test('a test run waits while the host reads busy, saying so on its line, and sta
   // The host reads busy at the first recheck too, and eased at the second.
   const wait = async () => { steps.push('waited'); if (++reads === 2) keep({ state: 'normal' }); };
   const say = (l) => steps.push(`said: ${l}`);
-  await untilHostEases({ say, report, wait });
+  assert.equal(await untilHostEases({ say, report, wait }), true, 'it had to wait');
   assert.deepEqual(steps, [`said: ${HOST_BUSY}`, `line: ${HOST_BUSY}`, 'waited', 'waited']);
   assert.equal(HOST_BUSY, 'waiting: the host is busy');
   // A host that isn't busy holds nothing, and says nothing.
   steps.length = 0;
-  await untilHostEases({ say, report, wait });
-  // docs/adr/2026-11-19-0242-a-bump-goes-first-in-every-queue.md: a bumped card's land tests at once.
-  keep({ state: 'busy', reason: 'memory pressure critical', since: '2026-11-14T10:00:00.000Z' });
-  await untilHostEases({ say, report, wait, bumped: true });
+  assert.equal(await untilHostEases({ say, report, wait }), false);
   assert.deepEqual(steps, []);
 });
 

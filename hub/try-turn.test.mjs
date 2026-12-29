@@ -1,6 +1,6 @@
 // [One heavy job runs at a time on the host](../docs/adr/2026-12-24-0130-one-heavy-job-runs-at-a-time-on-the-host.md)
 // A Build in the host's one line: its wait, its place there, and when it lets the turn go.
-import './hub-fixture.mjs';
+import { home } from './hub-fixture.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -63,6 +63,29 @@ test('Kill takes a waiting Build out of the line, and its script never runs', as
   await manager.settled();
   assert.equal(fs.existsSync(path.join(site, 'ran')), false);
   assert.deepEqual(thread().filter((m) => m.line === 'run-failed'), []);
+});
+
+// [A busy host holds only builder agents and heavy work](../docs/adr/2026-12-29-0510-a-busy-host-holds-only-builder-agents-and-heavy-work.md)
+test('a tapped Build waits for a busy host in its turn, saying so; Kill ends the wait, and once the host eases the next hub builds one left waiting', async (t) => {
+  const machine = path.join(home, '.claude/kickflip/machine-state.json');
+  const busy = () => write(machine, { state: 'busy', reason: 'load high' });
+  t.after(() => fs.rmSync(machine, { force: true }));
+  answering(() => true);
+  setScript(SERVER);
+  busy();
+  await start({ tap: true });
+  assert.deepEqual([card().state, card().waits, (await runningNow()).map((e) => e.kind)], ['running', "this Mac is busy, so it starts when it's normal", ['build']]);
+  await kill();
+  assert.deepEqual([card().state, await runningNow()], [undefined, []]);
+  assert.deepEqual(thread().filter((m) => m.line === 'run-failed'), []);
+  await start({ tap: true });
+  await manager.stop();
+  assert.deepEqual([card().state, await runningNow()], ['running', []]);
+  fs.rmSync(machine);
+  answering(() => true);
+  await tick();
+  await manager.settled();
+  assert.deepEqual([card().state, card().waits], ['ready', undefined]);
 });
 
 test("a hub that stops while a tapped Build waits leaves it for the next hub, which waits as the tap it was", async () => {

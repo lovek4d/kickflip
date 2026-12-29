@@ -103,7 +103,7 @@ test('a pickup from before the wait was owed does not keep it from waking', () =
   assert.equal(step.waits[0].next, 'take it');
 });
 
-const launch = (run_, more = {}) => ({ run: run_, key: 'w/A1', kind: 'claude', bumped: false, planner: false, from: iso(-5), ...more });
+const launch = (run_, more = {}) => ({ run: run_, key: 'w/A1', kind: 'claude', bumped: false, builds: true, from: iso(-5), ...more });
 const card = (more = {}) => ({ key: 'w/A1', ref: 'A1', title: 'One', lane: 'todo', created: iso(-90), agents: [], ...more });
 // The checks of a card with a launch due and no other wait, → the minutes it woke at and the last check.
 const launches = (due, { gate = open, items = [card()], minutes = [0, 9, 10, 11], waits = [] } = {}) => {
@@ -118,7 +118,7 @@ const launches = (due, { gate = open, items = [card()], minutes = [0, 9, 10, 11]
 
 test('a launch the board has due and doesn\'t make wakes once at 10 minutes', () => {
   for (const run_ of ['planner', 'brief', 'unlaunched', 'rebase', 'fix', 'resume', 'helper', 'relaunch', 'restart']) {
-    const { woke, step } = launches(launch(run_, { planner: ['planner', 'brief'].includes(run_) }));
+    const { woke, step } = launches(launch(run_, { builds: !['planner', 'brief'].includes(run_) }));
     assert.deepEqual(woke, [['launch', 10]], run_);
     assert.match(step.waits[0].next, /audit w\/A1/, run_);
     assert.equal(step.waits[0].since, iso(-5), run_);
@@ -127,9 +127,9 @@ test('a launch the board has due and doesn\'t make wakes once at 10 minutes', ()
 
 test('a launch a hold keeps never wakes, and one the hold lets through does', () => {
   const busy = usageGate(/** @type {any} */ ({ machine: { state: 'busy', since: iso(0) } }));
-  assert.deepEqual(launches(launch('brief', { planner: true }), { gate: paused }).woke, []);
+  assert.deepEqual(launches(launch('brief', { builds: false }), { gate: paused }).woke, []);
   assert.deepEqual(launches(launch('helper'), { gate: busy }).woke, []);
-  assert.deepEqual(launches(launch('brief', { planner: true }), { gate: busy }).woke, [['launch', 10]]);
+  assert.deepEqual(launches(launch('brief', { builds: false }), { gate: busy }).woke, [['launch', 10]]);
 });
 
 test('a pull, and a launch on a stalled or Done card, are not this wait\'s', () => {

@@ -15,7 +15,7 @@ const gate = (more) => usageGate(/** @type {any} */ ({ now: NOW, ...more }));
 const FREE = gate({});
 const BUSY = gate({ machine: { state: 'busy', since: at(5) } });
 const PAUSED = gate({ hubPause: FOREVER });
-const holdsOf = (g) => Object.fromEntries(['claude', 'codex'].map((kind) => [kind, { build: holdOn(g, kind), bumped: holdOn(g, kind, true), planner: holdOn(g, kind, false, true) }]));
+const holdsOf = (g) => Object.fromEntries(['claude', 'codex'].map((kind) => [kind, { build: holdOn(g, kind, true), other: holdOn(g, kind) }]));
 
 const ready = (id, more = {}) => ({ id, title: `feat: ${id}`, phase: 'ready', created: at(90), ready_at: at(60), ...more });
 const card = (id, more = {}) => ({ id, title: `feat: ${id}`, lane: 'progress', created: at(90), ...more });
@@ -50,9 +50,9 @@ test('a ready task that waits for a slot or for what blocks it is held by neithe
   assert.equal(heldBy(PAUSED, [ready('R1')], { launch: { hold: ['w/R1'] } }), null, 'one the triage holds');
 });
 
-test('a bumped task passes a busy host and not a pause', () => {
+test('a bumped task is held by a busy host and a pause like any other', () => {
   const events = [{ id: 'b1', ts: at(3), kind: 'card-bump', data: { key: 'w/R1' } }];
-  assert.equal(heldBy(BUSY, [ready('R1')], { events }), null);
+  assert.equal(heldBy(BUSY, [ready('R1')], { events }), 'busy');
   assert.equal(heldBy(PAUSED, [ready('R1')], { events }), 'paused');
 });
 

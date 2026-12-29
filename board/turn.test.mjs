@@ -96,6 +96,26 @@ test('a command waits its turn, saying where, and a command it starts waits for 
   assert.deepEqual([code, out], [0, 'inner\n'], err);
 });
 
+// [A busy host holds only builder agents and heavy work](../docs/adr/2026-12-29-0510-a-busy-host-holds-only-builder-agents-and-heavy-work.md)
+test('a command and a benchmark wait for a busy host in their turn; one run with --now, and one a running command starts, do not', async (t) => {
+  onHome(t);
+  const busy = () => write(at('kickflip', 'machine-state.json'), { state: 'busy', reason: 'load high' });
+  const [up, go] = ['command', 'go'].map((name) => path.join(home, name));
+  const outer = turn(t, ['--', `${shWrites(up, 'up')}; ${shAwaits(go)}; ${process.execPath} ${CLI} turn -- echo inner`]);
+  await written(up);
+  busy();
+  writeWhole(go, '');
+  assert.equal((await outer.done).out, 'inner\n');
+  for (const flags of [[], ['--quiet']]) {
+    const run = turn(t, [...flags, '--', 'echo never']);
+    await run.says('waiting: the host is busy');
+    const small = await turn(t, ['--now', '--', 'echo small']).done;
+    assert.deepEqual([small.code, small.out], [0, 'small\n']);
+    run.child.kill('SIGTERM');
+    assert.equal((await run.done).out, '');
+  }
+});
+
 test('a benchmark says it ran alone, with its times, or names what ran beside it', async (t) => {
   onHome(t);
   const alone = await turn(t, ['--quiet', '--', 'true']).done;

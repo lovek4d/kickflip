@@ -142,7 +142,7 @@ export async function throughTestGate(purpose, { dir, repo, branch, base, name, 
   };
   const untilMovedOn = async () => {
     for (;;) {
-      await untilHostEases({ say, report, wait, bumped: Boolean(ask.first), signal });
+      await untilHostEases({ say, report, wait, signal });
       await times.ready();
       const at = await readied();
       if (!at.tested) await test(at);

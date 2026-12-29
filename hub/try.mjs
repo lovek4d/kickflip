@@ -18,6 +18,7 @@ import { refileDropped } from '../board/onboarding.mjs';
 import { readServes } from '../shared/hub-settings.mjs';
 import { backgroundArgv } from '../board/background.mjs';
 import { isBumped, recordedWorktree } from '../board/runs.mjs';
+import { untilHostEases } from '../board/test-runs.mjs';
 import { heldTurn } from '../board/turn-line.mjs';
 import { cardPRs, prKeyOf } from '../shared/card-prs.mjs';
 import { hubGate } from '../board/on-host.mjs';
@@ -284,9 +285,8 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
       sockets.add(socket);
       socket.on('close', () => sockets.delete(socket));
     };
-    // tailscale serve proxies the port as HTTP, so the relay reads each request's login and lets only the owner through
-    // (docs/adr/2026-11-18-0700-the-hub-has-no-sharing-only-the-owners-tailnet-identity-gets-in.md). It has judged the
-    // visitor, so the app gets the request as a direct loopback caller's, without tailscale serve's identity headers
+    // tailscale serve proxies the port as HTTP: the relay reads each request's login and lets only the owner in
+    // (docs/adr/2026-11-18-0700-the-hub-has-no-sharing-only-the-owners-tailnet-identity-gets-in.md). The app gets it by appHeaders
     // (docs/adr/2026-11-06-1531-try-ports-stay-served-across-a-hub-restart-and-the-relay-hides-who-asked.md).
     // Every request then needs the signed-in device's cookie, which the app never gets: it is the card's code
     // (docs/adr/2026-11-18-1200-the-owner-signs-in-with-a-link-that-sets-a-device-cookie.md).
@@ -435,9 +435,9 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     update(run.board, run.key, { state: undefined, port: undefined, https: undefined, ...(!run.ready ? { sha: undefined } : {}) });
   }
   // [One heavy job runs at a time on the host](../docs/adr/2026-12-24-0130-one-heavy-job-runs-at-a-time-on-the-host.md)
-  // A build waits its turn in the host's line, reading running, its entry's waits saying behind what, and holds the turn
-  // until its web server answers, or an app build ends. metadata's tap: the owner tapped Build. → once the build has
-  // started or waits; one that fails after a wait says so on its card.
+  // A build waits its turn in the host's line, then for a busy host, its entry's waits saying on what, and holds the turn
+  // until its server answers, or an app build ends. metadata's tap: the owner tapped Build. → once it starts or waits;
+  // one that fails after a wait says so on its card.
   async function launch(board, key, worktree, metadata = {}, { preface = '', asked = Date.now() } = {}) {
     if (!worktree) throw new BuildError('This task has no valid worktree.');
     const script = scriptAt(board, worktree);
@@ -449,8 +449,9 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     if (stopping) throw new BuildError('The hub is stopping. Try again after it restarts.', 503);
     const { state } = stateOf(board);
     const previous = entryOf(state, key);
-    // since: when the run started, which its line counts from.
-    const entry = { ...(isCard(key) ? previous : {}), ...metadata, sha, script: true, state: 'running', since: stamp(), ...(isCard(key) ? { at: stamp(), head: sha } : {}) };
+    // since: when the run started, for its line.
+    const card = isCard(key);
+    const entry = { ...(card && previous), ...metadata, sha, script: true, state: 'running', since: stamp(), ...(card && { at: stamp(), head: sha }) };
     for (const gone of ['port', 'https', 'error', 'waits', 'asked']) delete entry[gone];
     const logFile = startOutput(board.dir, key, preface);
     setEntry(state, key, entry);
@@ -461,18 +462,19 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     runs.set(id, run);
     const waits = Promise.withResolvers();
     let waited = false;
+    const onWait = (_, words) => { waited = true; update(board, key, { waits: words, asked }); waits.resolve(); };
     const started = track((async () => {
       const { signal } = run.left;
       try {
-        run.turn = await heldTurn(isCard(key) ? await cardName(board.dir, key) : `/${board.route} main`, {
-          kind: 'build', check: true, tap: Boolean(entry.tap), first: isCard(key) && await isBumped(board.dir, key), asked, site: board.dir, key: isCard(key) ? key : null, signal,
-          onWait: (_, words) => { waited = true; update(board, key, { waits: words, asked }); waits.resolve(); },
+        run.turn = await heldTurn(card ? await cardName(board.dir, key) : `/${board.route} main`, {
+          kind: 'build', check: true, tap: Boolean(entry.tap), first: card && await isBumped(board.dir, key), asked, site: board.dir, key: card ? key : null, signal, onWait,
         });
-        // Its branch may have moved on while it waited.
-        if (waited && isCard(key)) run.sha = await git(worktree, 'rev-parse', 'HEAD');
+        await untilHostEases({ say: () => onWait(null, "this Mac is busy, so it starts when it's normal"), signal });
+        // Its branch may have moved on.
+        if (waited && card) run.sha = await git(worktree, 'rev-parse', 'HEAD');
         const argv = await backgroundArgv([script, key, worktree]);
         signal.throwIfAborted();
-        if (waited) update(board, key, { sha: run.sha, waits: undefined, asked: undefined, since: stamp(), ...(isCard(key) ? { head: run.sha } : {}) });
+        if (waited) update(board, key, { sha: run.sha, waits: undefined, asked: undefined, since: stamp(), ...(card && { head: run.sha }) });
         begin(run, argv);
       } catch (e) {
         await run.turn?.release();

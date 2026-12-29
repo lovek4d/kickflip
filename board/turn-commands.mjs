@@ -9,13 +9,13 @@ const ID = { ...value("the entry's short id, as turn lists it"), name: 'id' };
 /** @type {Record<string, import('./command-record.mjs').Command>} */
 export const TURN_COMMANDS = {
   turn: {
-    says: "Runs a heavy command (a benchmark, a whole test suite, a big build) in the host's one line, so one heavy job runs at a time on it, whichever board's: it waits its turn behind the lands, runs with its own output and exit code, and frees the turn as it ends. With no command, lists what holds the turn and the line, each with its short id. New words for the task's builder stop it, with no result. One still going after 45 seconds runs on and the call says so: call it again with the same inputs to wait on it.",
+    says: "Runs a heavy command (a benchmark, a whole test suite, a big build) in the host's one line, so one heavy job runs at a time on it, whichever board's: it waits its turn behind the lands, and while the host is busy, runs with its own output and exit code, and frees the turn as it ends. With no command, lists what holds the turn and the line, each with its short id. New words for the task's builder stop it, with no result. One still going after 45 seconds runs on and the call says so: call it again with the same inputs to wait on it.",
     more: "On the CLI the command goes after --: turn --quiet -- node bench.mjs. It works from any folder, with or without a task or --site. The line's order: the owner's taps on Build, entries placed by hand, bumped tasks, lands, then checks, test scripts, builds an agent asked for and turn commands by when they were asked, the boards taking turns. A command run inside a turn never waits for another. New words end it with exit code 75. The 45 seconds are a tool call's.",
     args: [{ ...value('the command and its arguments, one word each; a single one is run by the shell, so it can hold a pipe'), name: 'command', list: true, optional: true }],
     flags: {
       dir: file('the folder it runs in', { value: '<dir>', more: 'The current folder without it.' }),
       quiet: on("a benchmark: a builder's own small test runs wait for it too, and its last line says whether it ran alone, with the times"),
-      now: on('runs at once, beside whatever holds the turn, for a small command that can\'t wait; a benchmark it runs beside is told its numbers may be off'),
+      now: on('runs at once, beside whatever holds the turn and on a busy host too, for a small command that can\'t wait; a benchmark it runs beside is told its numbers may be off'),
       report: on('how the line did: by kind, how many ran, their median and longest wait and how many ran beside it, then how long the host sat with work waiting'),
       days: value('with report: how many days back, 1 by default and 30 at most', { value: '<n>' }),
     },

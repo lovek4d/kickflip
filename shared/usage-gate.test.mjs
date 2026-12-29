@@ -139,25 +139,23 @@ test('Pause hub pauses all new work until its end, over the usage pause and Keep
 });
 
 // docs/adr/2026-11-06-0106-a-busy-mac-holds-new-work.md
-// docs/adr/2026-12-03-2307-a-busy-host-holds-builds-and-landers-not-planners.md
-test('a busy host holds a build or lander of every kind, lets a planner through, and words it after a pause', (t) => {
+// [A busy host holds only builder agents and heavy work](../docs/adr/2026-12-29-0510-a-busy-host-holds-only-builder-agents-and-heavy-work.md)
+test('a busy host holds a builder agent of every kind, lets every other agent through, and words it after a pause', (t) => {
   const busy = { state: 'busy', reason: 'memory pressure critical' };
   const calm = { claude: reading(20, 20) };
   const held = gate({ ...calm, machine: busy });
   assert.deepEqual([held.state, held.machine], ['normal', busy], 'the usage pause stays its own state');
   assert.deepEqual(gate(calm).machine, { state: 'normal', reason: null });
-  assert.deepEqual(['claude', 'codex', 'grill'].map((k) => heldFor(held, k)), [true, true, true]);
-  assert.equal(heldFor(held, 'claude', false, true), false, 'a reviewer, grill, prototype or visual starts on a busy host');
-  assert.equal(heldFor(gate({ machine: busy }), 'claude', false, true), true, 'a usage pause holds a planner');
-  assert.equal(heldFor(gate({ ...calm, machine: busy, hubPause: FOREVER }), 'claude', false, true), true, 'so does Pause hub');
+  assert.deepEqual(['claude', 'codex'].map((k) => heldFor(held, k, true)), [true, true]);
+  assert.deepEqual(['claude', 'codex', 'grill'].map((k) => heldFor(held, k)), [false, false, false], 'only a launch that says it builds is held');
+  assert.equal(heldFor(gate({ machine: busy }), 'claude'), true, 'a usage pause holds every agent');
+  assert.equal(heldFor(gate({ ...calm, machine: busy, hubPause: FOREVER }), 'claude'), true, 'so does Pause hub');
   assert.deepEqual([holdsWork(held), holdsWork(gate(calm)), holdsWork(gate())], [true, false, true]);
-  assert.equal(heldFor(gate({ machine: busy, keepGoing: { window: 'five_hour', until } }), 'claude'), true, 'Keep going lifts only the usage pause');
-  // docs/adr/2026-11-19-0242-a-bump-goes-first-in-every-queue.md: a bumped card's launch passes a busy host, never a pause.
-  assert.deepEqual(['claude', 'codex', 'grill'].map((k) => heldFor(held, k, true)), [false, false, false], 'a bump passes a busy host');
-  assert.equal(heldFor(gate({ machine: busy }), 'claude', true), true, 'a usage pause holds a bump');
+  assert.equal(heldFor(gate({ machine: busy, keepGoing: { window: 'five_hour', until } }), 'claude', true), true, 'Keep going lifts only the usage pause');
   // docs/adr/2026-12-26-0700-the-logos-arrows-show-the-state.md: busy is above paused, as on the logo.
-  assert.deepEqual([holdOn(held, 'claude'), holdOn(gate({ machine: busy }), 'claude'), holdOn(gate({ machine: busy }), 'claude', true), holdOn(gate(), 'claude', false, true), holdOn(gate(calm), 'claude')], ['busy', 'busy', 'paused', 'paused', null]);
-  assert.deepEqual([launchHeldWords(held, 'claude', true), launchHeldWords(gate({ machine: busy }), 'claude', true), launchHeldWords(held, 'claude')], [null, 'usage limit', 'host busy']);
+  assert.deepEqual([holdOn(held, 'claude', true), holdOn(gate({ machine: busy }), 'claude', true), holdOn(gate({ machine: busy }), 'claude'), holdOn(gate(), 'claude', true), holdOn(gate(calm), 'claude', true)], ['busy', 'busy', 'paused', 'paused', null]);
+  assert.deepEqual([launchHeldWords(held, 'claude'), launchHeldWords(gate({ machine: busy }), 'claude'), launchHeldWords(held, 'claude', true), launchHeldWords(gate({ machine: busy, hubPause: FOREVER }), 'claude', true)], [null, 'usage limit', 'host busy', 'hub paused']);
+  assert.deepEqual([onlyBusyHolds(held, 'claude'), onlyBusyHolds(gate({ machine: busy }), 'claude'), onlyBusyHolds(gate(calm), 'claude')], [true, false, false]);
   const words = 'Work is paused: the host is busy (memory pressure critical). It starts again when the host eases.';
   assert.equal(pauseReason(held), words);
   assert.equal(pauseReasonFor(held, 'claude'), words);

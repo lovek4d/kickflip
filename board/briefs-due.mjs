@@ -1,5 +1,5 @@
 // The agents due to launch from their written briefs, or from a record whose launch was never made, read from built items.
-import { BRIEF_KINDS, HELPER, READER, beside, inQueue, kindNow, plans, runsBeside } from './agent-kinds.mjs';
+import { BRIEF_KINDS, HELPER, READER, beside, builds, inQueue, kindNow, plans, runsBeside } from './agent-kinds.mjs';
 import { TRIAGING } from './ask-from.mjs';
 
 // The Todo phases where the card is staged or ready to build: no planner starts there, and the owner's tap for one takes the card out (questions.mjs planAgain).
@@ -51,6 +51,6 @@ export const resumesDue = (items, now) => items.flatMap((it) => {
 // isn't launched, and a stopped one resumes (resumesDue).
 /** @param {import('./stored.d.ts').RunRecord} record */
 export const neverLaunched = (record) => Boolean(record.started) && !record.done && !record.stopped && !record.pause && record.dispatched === 'hub' && !record.session && (plans(record) ? Boolean(record.brief) : record.kind === HELPER);
-// The agents of open cards whose launch was never made. → [{key, name, planner, from: when each started}]
+// The agents of open cards whose launch was never made. → [{key, name, builds, from: when each started}]
 export const unlaunched = (items) => items.filter((i) => i.kind === 'work' && i.lane !== 'done')
-  .flatMap((i) => (i.agents || []).filter((a) => a.unlaunched).map((a) => ({ key: i.key, name: a.name, planner: plans(a), from: a.started })));
+  .flatMap((i) => (i.agents || []).filter((a) => a.unlaunched).map((a) => ({ key: i.key, name: a.name, builds: builds(a), from: a.started })));

@@ -267,12 +267,9 @@ if (runs <= Number(fs.readFileSync(${JSON.stringify(exits)}, 'utf8'))) setInterv
   assert.match(thread()[0].detail, /The server exited on its own 4 times within 10 minutes/);
 });
 
-test('a build past the hub’s Maximum parallel builds is refused with its number, and a busy host refuses none', async (t) => {
+test('a build past the hub’s Maximum parallel builds is refused with its number', async (t) => {
   fakeRelays(t);
   t.after(() => setServes(MAX_SERVES));
-  const machine = path.join(home, '.claude/kickflip/machine-state.json');
-  write(machine, { state: 'busy', reason: 'load high' });
-  t.after(() => fs.rmSync(machine));
   setManager(tryManager({ now: () => clock, answers: async () => true, log() {} }));
   write(path.join(site, 'data/items.json'), { items: [{ id: 'A1' }, { id: 'A2' }, { id: 'A3' }] });
   for (const id of ['A2', 'A3']) write(path.join(site, `data/agents/${id}.json`), { worktree: { path: worktree, repo } });

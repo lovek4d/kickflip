@@ -328,12 +328,11 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
   const reads = inPhaseOf(READER, { lane, storedLane, storedPhase: it.phase });
   const owed = BRIEF_KINDS.filter((k) => k !== READER || reads).map((k) => it.briefs?.find((b) => b.kind === k && !b.brief)).find(Boolean);
   const briefing = owed?.kind ?? null;
-  // What holds the card's land (land-step.mjs shownLand), from the snapshot's landers, landHeld ({<kind>: words}, a
-  // bumped card's landHeld.bumped), landSkips and landSessions. buildBoard takes it once it has the card's block.
+  // What holds the card's land (land-step.mjs shownLand), from the snapshot's landers, landHeld ({<kind>: words}), landSkips and landSessions. buildBoard takes it once it has the card's block.
   const lander = routeRecord(landers, key);
   const landFrom = {
     now, verified: landRound(agents, land), entry: lander, alive: lander?.alive, limited: lander?.limited, skip: routeRecord(landSkips, key) ?? null, session: landSession,
-    held: routeRecord(bumpable && bumpStands ? landHeld.bumped ?? {} : landHeld, providerOf(newestBuild(agents)?.kind) ?? 'claude') ?? null,
+    held: routeRecord(landHeld, providerOf(newestBuild(agents)?.kind) ?? 'claude') ?? null,
     heldAt: thread.filter((m) => m.line === 'held' || m.line === 'held-ended').map((m) => String(m.ts)).sort().at(-1),
     rests: landRests(it, agents) && !unverifiedOf(it, agents), lines: thread, rerun: runs.some((a) => a.rerun),
   };
@@ -1250,7 +1249,7 @@ export const reviveSets = (items) => ({
 // revive, and the pull) and the cards' hold line reads (busyHolds), each run's bumped first (bumpedFirst), the pulls in pullOf's:
 // - planner-resume: a stopped planner's run, {name} (resumesDue).
 // - planner: one a hold queued (queued-planners.json): {queuedKey, agent: its kind}.
-// - brief: an agent due from a written brief (briefsDue), {agent: its kind}, a planner unless it builds.
+// - brief: an agent due from a written brief (briefsDue), {agent: its kind}.
 // - rebase: a rebase run on a card whose PR conflicts (rebasesDue, rebases the conflict each run was started for,
 //   baseOf(key) the card's base).
 // - fix: a fix run on a card whose PR has red CI (fixesDue, fixes the fix each run was started for).
@@ -1262,25 +1261,25 @@ export const reviveSets = (items) => ({
 // - relaunch: a tracked build whose launch was held or refused, or whose process went the first time (reviveStep).
 // - restart: a card In Progress with nothing building it since before stuckBefore (stuckSince), open and not blocked.
 // - pull: a ready task the pull would take (pullOf queue, hold those a triage holds).
-// Each is {run, key, kind: claude | codex, bumped, planner, from: when its wait began or null, failed?: {at, error} of a
-// build's start that failed, ...the run's own fields}. Landers take their own step (landStep). → [launch]
+// Each is {run, key, kind: claude | codex, bumped, builds: whether its agent writes a task's code, which a busy host holds,
+// from: when its wait began or null, failed?: {at, error} of a build's start that failed, ...the run's own fields}. Landers take their own step (landStep). → [launch]
 export function launchesDue(items, { queued = {}, rebases = {}, fixes = {}, baseOf = () => 'main', tracked = {}, stuckBefore = '', hold = [], cap = MAX_IMPLEMENTERS, pausing = {}, now = Date.now() } = {}) {
   const bump = bumpIn(items);
   const byKey = new Map(items.map((i) => [i.key, i]));
-  const of = (run, list, more) => bumpedFirst(list, (e) => bump(e.key)).map((e) => ({ run, kind: 'claude', bumped: bump(e.key), planner: false, from: null, ...e, ...more(e) }));
+  const of = (run, list, more) => bumpedFirst(list, (e) => bump(e.key)).map((e) => ({ run, kind: 'claude', bumped: bump(e.key), builds: true, from: null, ...e, ...more(e) }));
   const sets = reviveSets(items);
   const { queue, helpers } = pullOf(items, { cap, hold });
   const queuedDue = Object.entries(queued).map(([queuedKey, q]) => ({ queuedKey, key: queuedPlannerCard(queuedKey), agent: q.kind }));
   const reruns = items.filter((i) => i.kind === 'work' && i.lane === 'progress' && !i.blocked && i.agents?.some((a) => a.name === 'main' && a.rerun));
   return [
-    ...of('planner-resume', resumesDue(items, now), () => ({ planner: true })),
-    ...of('planner', queuedDue, () => ({ planner: true })),
-    ...of('brief', briefsDue(items).map(({ key, kind, skill }) => ({ key, agent: kind, skill })), (d) => ({ planner: plans({ kind: d.agent }), from: byKey.get(d.key).briefs.find((b) => inQueue(b, d.agent, d.skill) && b.brief).brief.at })),
+    ...of('planner-resume', resumesDue(items, now), () => ({ builds: false })),
+    ...of('planner', queuedDue, () => ({ builds: false })),
+    ...of('brief', briefsDue(items).map(({ key, kind, skill }) => ({ key, agent: kind, skill })), (d) => ({ builds: builds({ kind: d.agent }), from: byKey.get(d.key).briefs.find((b) => inQueue(b, d.agent, d.skill) && b.brief).brief.at })),
     ...of('rebase', rebasesDue(items, rebases, baseOf), () => ({})),
     ...of('fix', fixesDue(items, fixes), () => ({})),
     ...pauseWork(items, { now, cap, usageHeld: (kind) => Boolean(pausing[kind]) }).resume.map((key) => {
       const run = mainBuild(byKey.get(key));
-      return { run: 'resume', key, kind: providerOf(run.kind) ?? 'claude', bumped: bump(key), planner: false, from: run.pause.paused, failed: run.pause.failed };
+      return { run: 'resume', key, kind: providerOf(run.kind) ?? 'claude', bumped: bump(key), builds: true, from: run.pause.paused, failed: run.pause.failed };
     }),
     ...of('rerun', reruns.map((i) => ({ key: i.key })), (e) => (({ at, failed }) => ({ from: at, failed }))(byKey.get(e.key).agents.find((a) => a.name === 'main' && a.rerun).rerun)),
     ...of('helper', helpers, () => ({})),
@@ -1288,7 +1287,7 @@ export function launchesDue(items, { queued = {}, rebases = {}, fixes = {}, base
     ...of('relaunch', Object.entries(tracked).filter(([key, entry]) => reviveStep(key, entry, sets) === 'launch').map(([key]) => ({ key })),
       (e) => ({ kind: providerOf(tracked[e.key].kind) ?? 'claude', from: mainBuild(byKey.get(e.key))?.started ?? null, failed: tracked[e.key].failed })),
     ...of('restart', items.filter((i) => i.stuckSince && i.stuckSince < stuckBefore && !i.finished && !i.blocked).map((i) => ({ key: i.key })), (e) => ({ from: byKey.get(e.key).stuckSince })),
-    ...queue.map((key) => ({ run: 'pull', key, kind: 'claude', bumped: bump(key), planner: false, from: byKey.get(key).readiedAt })),
+    ...queue.map((key) => ({ run: 'pull', key, kind: 'claude', bumped: bump(key), builds: true, from: byKey.get(key).readiedAt })),
   ];
 }
 
