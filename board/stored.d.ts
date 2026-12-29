@@ -416,6 +416,11 @@ export interface OwnerFile {
   items?: Question[];
 }
 
+// data/reply-times.json (reply-files.mjs): when each reply was written, by its file's name in data/replies.
+export interface ReplyTimesFile {
+  times?: Record<string, string>;
+}
+
 // data/messages.json (messages.mjs): each message in a thread the orchestrator read, by its event's id, and when the board
 // began to keep them. by is the command that answered it, null on one answered before then. text_read is when the
 // orchestrator was last handed an edited ask's text.

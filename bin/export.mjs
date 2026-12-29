@@ -124,11 +124,24 @@ export async function exportBoard(route, { out }, io) {
     const root = path.join(stage, BUNDLE);
     const data = path.join(dir, 'data');
     fs.cpSync(dir, path.join(root, 'site'), { recursive: true, filter: (src) => !(path.dirname(src) === data && SESSION_FILE.test(path.basename(src))) });
+    const times = await replyTimesOf(dir);
+    if (times) fs.writeFileSync(path.join(root, 'site', REPLY_TIMES), times);
     fs.writeFileSync(path.join(root, 'export.json'), JSON.stringify(bundle, null, 2) + '\n');
     fs.writeFileSync(path.join(root, 'README.md'), boardReadme(bundle, path.basename(file)));
     tar(['-czf', file, '-C', stage, BUNDLE], io);
   } finally { fs.rmSync(stage, { recursive: true, force: true }); }
   return { route, file, entry: Object.keys(entry), dropped: bundle.dropped, settings: Object.keys(bundle.settings) };
+}
+
+// [A reply's time is stored, not its file's date](../docs/adr/2026-12-29-1417-a-replys-time-is-stored-not-its-files-date.md)
+// The board's stored reply times (../board/reply-files.mjs) as an export carries them, with the file's date of each reply
+// that has none stored, since the files get new dates on the other host. Null for a board with no replies. Read after the
+// board's files, so every reply among them has its time.
+const REPLY_TIMES = 'data/reply-times.json';
+async function replyTimesOf(dir) {
+  const { allReplyTimes } = await import('../board/reply-files.mjs');
+  const times = await allReplyTimes(dir);
+  return Object.keys(times).length ? Buffer.from(JSON.stringify({ times }, null, 2) + '\n') : null;
 }
 
 async function refuseOutsideItems(route, dir, io) {
@@ -170,7 +183,10 @@ export async function exportHub({ out, lean }, io) {
     await refuseOutsideItems(route, dir, io);
     manifest.sites[route] = pick(site, EXPORT_KEYS);
     try {
-      files.push(...await ticketWrite(dir, () => archiveWrite(dir, () => boardFiles(dir, route, lean))));
+      const own = await ticketWrite(dir, () => archiveWrite(dir, () => boardFiles(dir, route, lean)));
+      const name = `${HUB_BUNDLE}/sites/${route}/${REPLY_TIMES}`;
+      const times = await replyTimesOf(dir);
+      files.push(...own.filter((f) => f.name !== name), ...(times ? [{ name, data: times }] : []));
     } catch (e) { if (e.code === 'ELOCKED') io.fail(`/${route}: ${e.message}`); throw e; }
   }
   const meta = { kickflip_hub_export: 1, exported_at: new Date().toISOString(), from: os.hostname(), lean: Boolean(lean), boards: Object.keys(manifest.sites) };

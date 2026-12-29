@@ -23,7 +23,7 @@ import { startingRecord } from './start-turn.mjs';
 import { cardsInLine } from './turn-line.mjs';
 import { pidAlive } from '../shared/process-tree.mjs';
 import { BoardError } from './checks.mjs';
-import { replyImages } from './reply-files.mjs';
+import { readReplyTimes, replyImages, replyTime } from './reply-files.mjs';
 import { archivedRefs, cardName, readArchive, readArchivedTags, readAgents, readAskLinks, readHidden, readReplyIndex, readThreadLog, replyFilesOf, threadFile } from './cards.mjs';
 import { readActedOn, readDelivered } from './marks.mjs';
 import { readMessages } from './messages.mjs';
@@ -97,22 +97,24 @@ export async function shownEvents(site) {
 // e with its replies oldest first, and reply, the newest ({md|html|json, at, files?, posted?}), or null. files are the
 // reply's images (reply-files.mjs). A reply to a message from outside the board carries posted once it went there
 // (outside-posts.mjs recordPost).
-// index, when given, is readReplyIndex's of the replies folder: a build lists the folder once for all its events. Each
-// reply is kept until its file changes (files.mjs keeper), without posted, which another file holds.
+// index and times, when given, are readReplyIndex's of the replies folder and readReplyTimes': a build reads each once for
+// all its events. Each reply is kept until its file or its stored time changes (files.mjs keeper), without posted, which
+// another file holds.
 const replyFiles = keeper();
-const readReply = (f, ext) => replyFiles.read(f, async (st) => {
+const readReply = (f, ext, times) => replyFiles.read(f, async (st) => {
   const text = await fs.readFile(f, 'utf8');
   const files = await replyImages(f);
-  return frozen({ [ext]: ext === 'json' ? JSON.parse(text) : text, at: st.mtime.toISOString(), ...(files && { files }) });
-});
-export async function withReply(site, e, index) {
+  return frozen({ [ext]: ext === 'json' ? JSON.parse(text) : text, at: replyTime(times, path.basename(f), st), ...(files && { files }) });
+}, routeRecord(times, path.basename(f)));
+export async function withReply(site, e, index = undefined, times = undefined) {
   const replies = repliesOf(site);
   const files = index ? index.get(e.id) || [] : await replyFilesOf(replies, e.id);
+  times ??= await readReplyTimes(site);
   const stamps = files.length && outsideOf(e) ? await postedStamps(site) : {};
   const replied = await Promise.all(files.map(async ({ name, ext }) => {
     const posted = stamps[name.slice(0, -ext.length - 1)];
     try {
-      const reply = await readReply(path.join(replies, name), ext);
+      const reply = await readReply(path.join(replies, name), ext, times);
       return [posted ? { ...reply, posted } : reply];
     } catch { return []; }
   }));
@@ -254,7 +256,8 @@ const threadMarks = async (site) => ({ delivered: await readDelivered(site), mes
 // The page's events that wants takes, with Claude's replies.
 async function pageEvents(site, wants = (_e) => true) {
   const [replyIndex, drawn] = [await readReplyIndex(repliesOf(site)), tasksDrawn(site)];
-  return Promise.all((await shownEvents(site)).filter(wants).map((e) => withReply(site, drawn.event(e), replyIndex)));
+  const times = await readReplyTimes(site);
+  return Promise.all((await shownEvents(site)).filter(wants).map((e) => withReply(site, drawn.event(e), replyIndex, times)));
 }
 // The owner's questions, with the archive entries' among them.
 async function questionsWith(site, archived) {

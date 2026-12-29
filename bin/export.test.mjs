@@ -180,6 +180,30 @@ test('import of a hub zip adds each board with this host\'s folder and port, the
   assert.equal(fs.existsSync(kf(other, 'sites', 'beta')), false);
 });
 
+// [A reply's time is stored, not its file's date](../docs/adr/2026-12-29-1417-a-replys-time-is-stored-not-its-files-date.md)
+test('a moved board shows each reply at its own time, whether it was stored or only its file’s, by a board export and a hub export', async () => {
+  const { withReply } = await import('../board/snapshot.mjs');
+  const home = path.join(root, 'replies-mac');
+  const { alpha } = fixtureHub(home);
+  write(path.join(alpha, 'data', 'agents', 'T-1.json'), { label: 'Builder', started: '2026-12-01T00:00:00Z', done: '2026-12-01T01:00:00Z' });
+  write(path.join(alpha, 'data', 'reply-times.json'), { times: { 'e1.md': '2026-12-01T10:00:00.000Z' } });
+  for (const [name, at] of [['e1.md', '2026-12-20T10:00:00.000Z'], ['e2.md', '2026-12-02T10:00:00.123Z'], ['e2~2.md', '2026-12-03T10:00:00.000Z']]) {
+    write(path.join(alpha, 'data', 'replies', name), name);
+    fs.utimesSync(path.join(alpha, 'data', 'replies', name), new Date(at), new Date(at));
+  }
+  const timesIn = async (dir) => (await Promise.all(['e1', 'e2'].map((id) => withReply(dir, { id })))).flatMap((e) => e.replies.map((r) => r.at));
+  const own = ['2026-12-01T10:00:00.000Z', '2026-12-02T10:00:00.123Z', '2026-12-03T10:00:00.000Z'];
+  assert.deepEqual(await timesIn(alpha), own);
+  for (const [to, what, file] of [['replies-hub', '--hub', 'replies.zip'], ['replies-board', 'alpha', 'replies.tgz']]) {
+    json(await cli(home, ['export', what, '--out', path.join(root, file)]));
+    fs.mkdirSync(path.join(root, to));
+    json(await cli(path.join(root, to), ['import', path.join(root, file)]));
+    const dir = kf(path.join(root, to), 'sites', 'alpha');
+    assert.ok(fs.statSync(path.join(dir, 'data', 'replies', 'e2.md')).mtime > new Date('2026-12-04'), 'the import wrote the file anew');
+    assert.deepEqual(await timesIn(dir), own, to);
+  }
+});
+
 // [Landing shows on every board on a Git repo](../docs/adr/2026-12-25-0602-landing-shows-on-every-board-on-a-git-repo.md)
 test('an export an older kickflip wrote, of a board or a hub, lands as it did once imported, and one made since keeps the Draft PR picked', async () => {
   const local = { github: 'o/r', local: true };

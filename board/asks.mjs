@@ -10,7 +10,7 @@ import { showing } from './visual-answers.mjs';
 import { appendEvent, isListening, listBoards, samePath } from '../hub/boards.mjs';
 import { currentRoute, routeRecord } from '../hub/routes.mjs';
 import { appendLine, boardConfig, itemSources, readEvents, readJSON, readLog, remove } from './files.mjs';
-import { writeReplyFile } from './reply-files.mjs';
+import { repliedTimes, writeReplyFile } from './reply-files.mjs';
 import { CONVERSATION } from './lane-of.mjs';
 import { notePassed } from '../hub/routed-log.mjs';
 import { HUB, hubText } from './hub-lines.mjs';
@@ -250,7 +250,7 @@ export const fileAsks = (site) => ticketWrite(site, async () => {
   for (const ask of asks) {
     const thread = await readThreadLog(threadFile(site, `ask:${ask.id}`));
     if (thread.some((m) => m.line === 'ask-moved')) continue;
-    const replies = await Promise.all((await replyFilesOf(data('replies'), ask.id)).map((f) => fs.stat(data('replies', f.name)).then((st) => st.mtime.toISOString())));
+    const replies = await repliedTimes(site, ask.id);
     const said = thread.filter((m) => orchestratorLine(m) && m.kind !== 'status').map((m) => String(m.ts));
     const answeredAt = [...replies, ...said].sort().pop() || [routeRecord(marks, ask.id)?.at, dones.get(ask.id)].filter(Boolean).sort().pop();
     target ||= await askFile(site);
