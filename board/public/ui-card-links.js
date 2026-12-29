@@ -183,5 +183,5 @@
     const hits = taskHits(open, words, links, left, () => 'Tasks');
     return { hits, note: hits.length ? '' : 'No task matches.' };
   }
-  Object.assign(globalThis.BoardUI, { chipHtml, markedChips, chipName, ringOffset, linkRow, searchAddChip, addHits, boardTags, tagHits, tagRow, relatedRow, linkHits, UNTIL, blockedRow, blockHits, blocksRow, blocksHits });
+  Object.assign(globalThis.BoardUI, { chipHtml, markedChips, chipName, ringOffset, undoIcon, linkRow, searchAddChip, addHits, boardTags, tagHits, tagRow, relatedRow, linkHits, UNTIL, blockedRow, blockHits, blocksRow, blocksHits });
 })();

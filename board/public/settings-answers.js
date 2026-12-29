@@ -4,11 +4,13 @@
 // A copy is {shape, data} in BoardUI.pageCopy under its URL, as the hub page saves its own (hub-kit.js live), since both
 // read /_hub/api/settings. One of another shape shows only while the board is out of reach.
 //
-// Out of reach, a part draws its copy and the whole body turns read only under the copy line, reopening live once the
-// board answers; a part with no copy waits out a restart, then the body shows the landing
-// (docs/adr/2026-11-06-0135-a-board-out-of-reach-keeps-its-copy-or-shows-a-landing.md).
+// Opened out of reach, a part draws its copy and the whole body turns read only under the copy line, reopening live once
+// the board answers; a part with no copy waits out a restart, then the body shows the landing
+// (docs/adr/2026-11-06-0135-a-board-out-of-reach-keeps-its-copy-or-shows-a-landing.md). Once the board has answered,
+// a read that fails leaves the page as it is and is tried again, and nothing opens Settings again under an edit.
 //
-// Load it after ui-snapshot.js, changes.js, toasts.js and hub-kit.js. mount(B, {body, reload}) → {load, get, save, keep}.
+// Load it after ui-snapshot.js, changes.js, toasts.js and hub-kit.js.
+// mount(B, {body, reload}) → {load, get, again, save, keep}.
 (globalThis.BoardAnswers ||= {}).mount = (B, { body, reload }) => {
   const { root, site } = B;
   const { fetchJSON, pageCopy, copyNote, downLanding, openSheets, changes } = globalThis.BoardUI;
@@ -88,32 +90,51 @@
   async function save(url, body, { name = url, at = undefined, value = undefined, quiet = false, draft = undefined, from = url, kept = (out) => out, paint = (_answer) => {} } = {}) {
     const { ok, out, already, why, replaced } = await changes.send({ url, name, body, at, value, quiet, draft });
     if (replaced) return { replaced };
-    const answer = !ok ? null : already ? (await get(from)).body : kept(out);
+    const answer = !ok ? null : already ? (await again(from)).body : kept(out);
     if (ok && !already) keep(from, answer);
-    if (B.alive()) { paint(answer); changes.draw(); } else if (quiet && why) changes.refusedToast(why);
+    if (B.alive()) { paint(answer); changes.draw(); } else {
+      if (quiet && why) changes.refusedToast(why);
+      changes.left({ name, url }, { ok, out, already, why });
+    }
     return { answer, out, why };
   }
-  // A change an earlier page left ends: Settings opens again on what it set, unless something here is unsaved.
-  B.own(changes.onLeft(() => { if (!root.querySelector('[data-dirty]')) reload(); }));
-  B.atUnmount(changes.forget);
-  // → {ok, body, saved}, saved true for the copy shown while the board is out of reach
-  async function ask(url, onWait) {
-    const live = async (opts) => ({ ...await fetchJSON(url, { sleep: B.sleep, ...opts }), saved: false });
-    try { return await live({ limit: 0 }); } catch {}
+  // Each part's drawing of its live answer, by URL.
+  const parts = new Map();
+  // A change an earlier page left ends: every part takes its live answer again, each keeping what is typed in it.
+  B.own(changes.onLeft(() => {
+    for (const [url, paint] of parts) again(url).then(({ ok, body }) => { if (ok && B.alive()) paint(body); });
+  }));
+  B.atUnmount(() => changes.forget());
+  // Whether the board itself has answered since Settings opened, from when on Settings stays live. The hub's own answers
+  // say nothing of that.
+  let answered = false;
+  // One read of url, tried again until limit ms have passed. → {ok, body, saved: false}; rejects once they have
+  async function live(url, opts = {}) {
+    const r = await fetchJSON(url, { sleep: B.sleep, ...opts });
+    if (url.startsWith(site.url(''))) answered = true;
+    return { ...r, saved: false };
+  }
+  const kept = (url, r) => { if (r.ok) keep(url, r.body); return r; };
+  // url's live answer now, for a tap that needs one; rejects when nothing answers.
+  const get = async (url) => kept(url, await live(url, { limit: 0 }));
+  // url's live answer whenever it comes, for what the page already shows: a read that fails leaves the page as it is and
+  // is tried again.
+  async function again(url, onWait) {
+    for (;;) { try { return kept(url, await live(url, { onWait })); } catch { /* still out of reach */ } }
+  }
+  // A part's first answer. → {ok, body, saved}, saved true for the copy shown while the board is out of reach
+  async function first(url, onWait) {
+    try { return await live(url, { limit: 0 }); } catch {}
+    if (answered) return again(url, onWait);
     // Whichever comes first, as the copy may never answer: the copy, or the live answer once a restart is waited out.
     return new Promise((resolve, reject) => {
       let ended = false;
-      const first = (then) => (value) => { if (!ended) { ended = true; then(value); } };
-      const copied = first((copy) => { fromCopy(copy.savedAt); resolve({ ok: true, body: copy.body.data, saved: true }); });
-      pageCopy.read(url).then((copy) => { if (copy?.body.data && B.alive()) copied(copy); });
-      live({ onWait: (...waited) => { if (!ended) onWait?.(...waited); } }).then(first(resolve), first((e) => { down(e); reject(e); }));
+      const once = (then) => (value) => { if (!ended) { ended = true; then(value); } };
+      const copied = once((copy) => { fromCopy(copy.savedAt); resolve({ ok: true, body: copy.body.data, saved: true }); });
+      pageCopy.read(url).then((copy) => { if (copy?.body.data && B.alive() && !answered) copied(copy); });
+      live(url, { onWait: (...waited) => { if (!ended) onWait(...waited); } })
+        .then(once(resolve), once((e) => { if (answered) again(url, onWait).then(resolve); else { down(e); reject(e); } }));
     });
-  }
-  // url's live answer, its copy saved, for a list read again after a change.
-  async function get(url) {
-    const r = await ask(url);
-    if (r.ok && !r.saved) keep(url, r.body);
-    return r;
   }
   // Draws url's answer with paint(pick(body), ok): the saved one at once, then the live one unless it is the same. holds
   // names the controls that take no change until the live one lands; onWait hears a restart being waited out.
@@ -124,6 +145,7 @@
     lock();
     let drawn = null, landed = false;
     const draw = (data, ok) => { inPlace(() => paint(data, ok)); lock(); changes.draw(); };
+    parts.set(url, (body) => draw(pick(body), true));
     pageCopy.read(url).then((copy) => {
       if (landed || !shape || copy?.body.shape !== shape || !B.alive()) return;
       const data = pick(copy.body.data);
@@ -131,7 +153,8 @@
       // Named drawn only once it is, so the live answer still draws over a copy that threw.
       drawn = JSON.stringify(data);
     });
-    const r = await ask(url, onWait);
+    // A drawn copy says more than that a restart is being waited out.
+    const r = await first(url, (...waited) => { if (drawn === null) onWait?.(...waited); });
     const data = pick(r.body);
     if (!B.alive()) return data;
     landed = true;
@@ -141,5 +164,5 @@
     if (r.ok && !r.saved) keep(url, r.body);
     return data;
   }
-  return { load, get, save, keep };
+  return { load, get, again, save, keep };
 };

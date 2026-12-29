@@ -107,15 +107,18 @@ export async function addToRepo(site, name, repo, board) {
   return key;
 }
 
-// GET api/scripts: {repo: [name], repo_text: {name: text}, scripts: [{name, text}], off: [name], back_on: [name],
-// to_repo: {name: {key, title}}, shared: [title]}. repo_text is the repo's scripts at ref in folder, without one git can't
-// read; shared the other boards on the repo, which a save or a Delete changes too. Each script main lost while kickflip's
-// copy was off is turned back on first, and back_on is said once: reading it clears it.
+// GET api/scripts: {repo: [name], repo_text: {name: text}, scripts: [{name, text}], saved_at: {name: iso}, off: [name],
+// back_on: [name], to_repo: {name: {key, title}}, shared: [title]}. repo_text is the repo's scripts at ref in folder,
+// without one git can't read; saved_at when each of kickflip's was last saved; shared the other boards on the repo, which
+// a save or a Delete changes too. Each script main lost while kickflip's copy was off is turned back on first, and
+// back_on is said once: reading it clears it.
 async function scriptsView(site, repo, folder, ref) {
   await turnBackOn(site, repo);
   const state = readScriptsHome(site);
   if (state.back_on?.length) await editJSON(scriptsHomeFile(site), (s) => { delete s.back_on; });
-  return { repo, repo_text: await readRepoScripts(folder, ref, repo), scripts: kickflipScripts(site), off: state.off || [], back_on: state.back_on || [], to_repo: await openToRepo(site, state.to_repo), shared: othersOn(site).map((board) => board.title) };
+  const scripts = kickflipScripts(site);
+  const saved_at = Object.fromEntries(scripts.filter(({ text }) => text).map(({ name }) => [name, fs.statSync(path.join(scriptsDirOf(site), name)).mtime.toISOString()]));
+  return { repo, repo_text: await readRepoScripts(folder, ref, repo), scripts, saved_at, off: state.off || [], back_on: state.back_on || [], to_repo: await openToRepo(site, state.to_repo), shared: othersOn(site).map((board) => board.title) };
 }
 
 // GET and POST api/scripts for the board in site, whose repo checkout is folder and main ref: body, a POST's, is

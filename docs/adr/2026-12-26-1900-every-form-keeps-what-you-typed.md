@@ -2,6 +2,8 @@
 
 Status: accepted (lovek4d/kickflip#2141). Amends [composer drafts live on the server](2026-11-18-1200-composer-drafts-live-on-the-server.md) (the hub keeps drafts again, a question's draft has files, and the store is `shared/drafts.mjs`) and [every choice is kept before it's confirmed](2026-12-26-0712-every-choice-is-kept-before-its-confirmed.md) (which it carries to the forms).
 
+Amended by [Board Settings keeps unsaved edits as drafts, with Discard beside Save](2026-12-29-1300-board-settings-keeps-unsaved-edits-with-discard-beside-save.md): Discard also empties a form there, and a form still open once it is confirmed keeps what was typed since.
+
 Closing a form lost what was in it: a task's Blocked until words, Change branch's pick, Rename board's name, Add build target's name, and every field of New board and New course. Hub settings' Reviewers asked before leaving, and then kept nothing. Files attached to a question were lost on a reload.
 
 ## Decision

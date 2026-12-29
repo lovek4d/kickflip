@@ -1517,9 +1517,8 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // Each card new to the board is read up to now, and a card gone from it loses its mark (cards.mjs markRead), as the
   // server starts and after each board change.
   const markNewCards = pass('Read marks', async () => markRead(here, (await wholeBoard()).items.map((i) => i.key)));
-  // docs/adr/2026-11-18-1200-composer-drafts-live-on-the-server.md: a draft goes with what it belongs to, after each board
-  // change.
-  const dropGoneDrafts = pass('Drafts', async () => pruneDrafts(here, draftKeeper(await wholeBoard())));
+  // docs/adr/2026-11-18-1200-composer-drafts-live-on-the-server.md: a draft goes with what it belongs to.
+  const dropGoneDrafts = pass('Drafts', async () => pruneDrafts(here, draftKeeper(await wholeBoard(), await readSchedules(here))));
   // The checks only a board change and the server's start run, so the minute's check brings back one a failed read stopped.
   const changeChecks = [fileNewAsks, settleLanes, checkArchive, markNewCards, dropGoneDrafts];
 

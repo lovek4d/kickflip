@@ -194,7 +194,9 @@
     of(name) { const m = entries.find((o) => o.name === name); return m ? { value: m.value, state: stateOf(m).state } : null; },
     // fn(change, {ok, out, already?, why?}) hears each one an earlier page made as it ends. → stops it
     onLeft: (fn) => { heard.add(fn); return () => heard.delete(fn); },
-    // Drops the refusals' reasons, as their view goes.
-    forget() { refusals.clear(); draw(); },
+    // The same for a change whose own view closed before it ended, so the view opened since draws what it set.
+    left(m, ended) { for (const fn of heard) fn(m, ended); },
+    // Drops the refusals' reasons, as their view goes, or the one of the setting name, as the owner changes what it was about.
+    forget(name = undefined) { if (name === undefined) refusals.clear(); else refusals.delete(name); draw(); },
   };
 })();

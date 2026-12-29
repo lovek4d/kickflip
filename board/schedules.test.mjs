@@ -19,8 +19,8 @@ const at = (d, hh, mm) => new Date(2026, 10, d, hh, mm);
 
 test('Board Settings lists each schedule with its cadence, next fire, last task and a skipped fire, and edits one in place', () => {
   const ctx = vm.createContext({ BoardUI: { esc: (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`) } });
-  vm.runInContext(fs.readFileSync(new URL('./public/view-settings.js', import.meta.url), 'utf8'), ctx);
-  const html = (list, opts) => ctx.AppViews.settings.schedulesHtml(list, opts);
+  vm.runInContext(fs.readFileSync(new URL('./public/settings-schedules.js', import.meta.url), 'utf8'), ctx);
+  const { html } = ctx.BoardSchedules;
   assert.match(html([]), /No schedules on this board yet/);
   const list = [
     { id: 'news', text: 'Summarise <the> news', cadence: 'every 4h', due_at: '2026-11-21T14:00:00Z', last: 'audit/T-9', last_ref: 'T-9', skipped: { at: '2026-11-21T10:00:00Z', key: 'audit/T-9' } },
@@ -31,10 +31,11 @@ test('Board Settings lists each schedule with its cadence, next fire, last task 
   assert.match(shown, /<span>every 4h<\/span><span>next [^<]+<\/span><span>last <a href="#selectedCard=audit%2FT-9">T-9<\/a><\/span><span>skipped [^<]+: its last task wasn’t Done<\/span>/);
   assert.match(shown, /<span>at 09:00 mon<\/span><span>next [^<]+<\/span><span>not fired yet<\/span><\/div>/);
   assert.equal(shown.match(/data-act="remove"/g).length, 2);
-  const editing = html(list, { editing: 'digest' });
-  assert.match(editing, /<textarea class="schedule-text"[^>]*>Weekly digest<\/textarea>/);
-  assert.match(editing, /<input class="schedule-cadence" value="at 09:00 mon"/);
-  assert.match(editing, /data-act="save"[\s\S]*data-act="cancel"/);
+  const editing = html(list, (s) => (s.id === 'digest' ? { text: 'Typed', cadence: s.cadence, canSave: true, button: '<button>Discard</button>', note: 'Not saved' } : null));
+  assert.match(editing, /<textarea class="schedule-text"[^>]*>Typed<\/textarea>/);
+  assert.match(editing, /<input class="schedule-cadence"[^>]* value="at 09:00 mon"/);
+  assert.match(editing, /data-act="save">Save[\s\S]*<button>Discard<\/button>[\s\S]*Not saved/);
+  assert.equal(editing.match(/<textarea/g).length, 1);
 });
 
 test('a cadence is every <n>m|h, at least 15m, or at HH:MM on listed days, and nothing else', () => {

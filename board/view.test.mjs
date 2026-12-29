@@ -796,16 +796,24 @@ test("Board Settings' Build target lists the repo's build scripts with a default
 // docs/adr/2026-12-04-2345-onboarding-files-a-task-per-script-missing-from-both-homes.md
 // A Board Settings page whose server keeps the scripts view: GET and POST api/scripts, a save or a Delete.
 // off, back_on and to_repo are the view's (board/script-homes.mjs): use_kickflip and to_repo POSTs change off and to_repo.
+// A tap on the Discard or Undo of the edit form id in Board Settings, by pointer, then letGo(): its Undo's time running out.
+async function editTap(s, act, id) {
+  s.page.fire(s.root, 'click', { target: s.root.querySelector(`[data-edit-${act}="${id}"]`) });
+  s.page.win.document.activeElement = null;
+  await tick();
+}
+async function letGo(s) { s.page.advance(3100); s.page.runTimers(100); await tick(); }
+
 function scriptsPage({ repo = [], kickflip = {}, off = [], back_on = [], to_repo = {}, shared = [], drafts = draftServer() } = {}) {
-  const s = settingsPage({ dom: true, drafts });
-  s.scripts = { ...kickflip };
+  const s = settingsPage({ dom: true, drafts, board: { reviewers: [] } });
+  s.scripts ={ ...kickflip };
   s.off = [...off];
   s.toRepo = { ...to_repo };
   s.backOn = [...back_on];
   s.scriptPosts = [];
   s.reads = { targets: 0, permissions: 0 };
   const view = () => ({ repo, repo_text: Object.fromEntries(repo.map((name) => [name, `#!/bin/sh\necho repo ${name}\n`])), scripts: [...new Set(['build', ...Object.keys(s.scripts).filter((n) => n !== 'release').sort(), ...('release' in s.scripts ? ['release'] : []), 'test'])].map((name) => ({ name, text: s.scripts[name] ?? '' })),
-    off: s.off, back_on: s.backOn.splice(0), to_repo: s.toRepo, shared });
+    saved_at: Object.fromEntries(Object.keys(s.scripts).map((name) => [name, new Date(NOW).toISOString()])), off: s.off, back_on: s.backOn.splice(0), to_repo: s.toRepo, shared });
   const answer = (body, ok = true) => ({ ok, status: ok ? 200 : 400, text: async () => JSON.stringify(body), json: async () => body });
   const base = s.page.win.fetch;
   s.page.win.fetch = async (url, opts = {}) => {
@@ -831,6 +839,9 @@ function scriptsPage({ repo = [], kickflip = {}, off = [], back_on = [], to_repo
   s.type = (name, text) => { const box = s.$(`#script-${name}`); box.value = text; s.page.fire(s.$('#scriptsList'), 'input', { target: box }); };
   s.own = (name) => s.$(`[data-script-own="${name}"]`);
   s.tick = async (name) => { const box = s.own(name); box.checked = !box.checked; s.page.fire(s.$('#scriptsList'), 'change', { target: box }); await tick(); await tick(); };
+  s.note = (name) => s.$(`[data-script-note="${name}"]`).textContent;
+  s.slot = (name) => s.$(`[data-script-slot="${name}"]`).textContent;
+  s.edit = async (act, name) => editTap(s, act, `form:script:${name}`);
   s.toRepoTap = async (name) => { s.page.fire(s.$('#scriptsList'), 'click', { target: s.$(`[data-script-to-repo="${name}"]`) }); await tick(); await tick(); };
   return s;
 }
@@ -940,16 +951,19 @@ test('a script kickflip holds names the other boards on the repo that a save or 
 });
 
 // [Board Settings opens the scripts on a page of their own](../docs/adr/2026-12-24-1210-board-settings-opens-the-scripts-on-a-page-of-their-own.md)
-test("a script that runs from the repo has no box until Make a copy for kickflip, which starts from the repo's text, and Cancel takes it back", async () => {
+test("a script that runs from the repo has no box until Make a copy for kickflip, which starts from the repo's text, and Discard takes it back", async () => {
   const s = await scriptsPage({ repo: ['build', 'test'] }).mount();
   await tick();
   assert.deepEqual([s.boxes(), s.$('[data-script-repo="build"]').textContent], [[], '#!/bin/sh\necho repo build\n']);
   await s.tap('[data-script-copy="build"]');
   assert.deepEqual(s.boxes(), [['script-build', '#!/bin/sh\necho repo build\n']]);
   assert.deepEqual([s.home('build'), s.$('[data-script-save="build"]').disabled, s.$('[data-script-facts="build"]').textContent, s.$('#scriptsList').hasAttribute('data-dirty')],
-    ['Runs the repo’s <code>.kickflip/build</code>. A save here overrides it.', false, 'Runs the repo’sNot saved', true]);
-  await s.tap('[data-script-drop="build"]');
-  assert.deepEqual([s.boxes(), s.$('#scriptsList').hasAttribute('data-dirty'), s.scriptPosts], [[], false, []]);
+    ['Runs the repo’s <code>.kickflip/build</code>. A save here overrides it.', false, 'Runs the repo’sNot saved', false]);
+  assert.equal(s.note('build'), 'Not saved. Builds and landings run the repo’s .kickflip/build until Save.');
+  await s.edit('discard', 'build');
+  assert.deepEqual([s.boxes(), s.slot('build'), s.note('build'), s.scriptPosts], [[], 'Undo', 'Discarded. The repo’s is back; Undo brings your edit back.', []]);
+  await letGo(s);
+  assert.deepEqual([s.slot('build'), s.note('build')], ['Make a copy for kickflip', '']);
   await s.tap('[data-script-copy="build"]');
   await s.save('build');
   assert.deepEqual([s.scriptPosts, s.home('build')], [[{ name: 'build', text: '#!/bin/sh\necho repo build\n' }], 'Runs kickflip’s copy, over the repo’s <code>.kickflip/build</code>.']);
@@ -963,18 +977,22 @@ test("Board Settings' Scripts code box shows each kickflip script, Save sends an
   const save = (name) => s.$(`[data-script-save="${name}"]`);
   assert.equal(save('build').disabled, true, 'nothing to save yet');
   s.type('build', '#!/bin/sh\necho build\n');
-  assert.deepEqual([save('build').disabled, s.$('#scriptsList').hasAttribute('data-dirty')], [false, true]);
+  assert.deepEqual([save('build').disabled, s.slot('build')], [false, 'Discard']);
   const reads = { ...s.reads };
   await s.save('build');
   assert.deepEqual(s.scriptPosts.at(-1), { name: 'build', text: '#!/bin/sh\necho build\n' });
-  assert.deepEqual([save('build').disabled, s.$('#scriptsList').hasAttribute('data-dirty'), s.$('#script-buildStatus').textContent],
-    [true, false, 'Saved. Main rebuilds with it; each task takes it from its next build.']);
+  assert.deepEqual([save('build').disabled, s.slot('build'), s.$('#script-buildStatus').textContent],
+    [true, '', 'Saved. Main rebuilds with it; each task takes it from its next build.']);
   assert.deepEqual([s.reads.targets > reads.targets, s.reads.permissions > reads.permissions], [true, true]);
 
-  s.refuse = 'script set release needs the script’s text';
   s.type('release', '  ');
+  assert.deepEqual([save('release').disabled, s.slot('release')], [true, 'Discard'], 'an emptied box has nothing to save, and Discard brings the script back');
+  s.refuse = 'another save of this script is under way';
+  s.type('release', 'echo two\n');
   await s.save('release');
-  assert.deepEqual([s.$('#script-release').value, s.refusals(), s.$('#scriptsList').hasAttribute('data-dirty')], ['  ', ['Not saved: script set release needs the script’s text'], true]);
+  assert.deepEqual([s.$('#script-release').value, s.refusals(), save('release').disabled, s.slot('release')], ['echo two\n', [`Not saved: ${s.refuse}`], false, 'Discard']);
+  s.type('release', 'echo three\n');
+  assert.deepEqual(s.refusals(), [], 'typing on drops the reason');
   s.refuse = '';
   s.type('release', '#!/bin/sh\necho ship\n');
 
@@ -991,16 +1009,233 @@ test("Board Settings' Scripts code box shows each kickflip script, Save sends an
   await s.save('build-ios');
   assert.deepEqual(s.scriptPosts.at(-1), { name: 'build-ios', text: '#!/bin/sh\necho ios\n' });
   assert.equal(s.$('#script-build-iosStatus').textContent, 'Saved. Pick it under Build target, in Board settings, to run it.');
-  assert.equal(s.$('#scriptsList').hasAttribute('data-dirty'), false);
+  assert.equal(s.note('build-ios'), '');
   s.type('test', '#!/bin/sh\nnpm test\n');
   await s.save('test');
   assert.equal(s.$('#script-testStatus').textContent, 'Saved. The next merge runs it.');
   s.view.unmount();
 });
 
+// [Board Settings keeps unsaved edits as drafts, with Discard beside Save](../docs/adr/2026-12-29-1300-board-settings-keeps-unsaved-edits-with-discard-beside-save.md)
+const SCRIPT = { build: 'one\n', test: 'npm test\n' };
+const DRAFT = 'form:script:build';
+test('a script typed and not saved is there on the next open and on another device, runs nothing until Save, and Save empties it on both', async () => {
+  const drafts = draftServer();
+  const mac = await scriptsPage({ kickflip: SCRIPT, drafts }).mount();
+  await tick();
+  mac.type('build', 'two\n');
+  assert.equal(mac.note('build'), 'Not saved. Builds and landings run the saved script until Save.');
+  assert.match(mac.$('#scriptsNames').textContent, /1 not saved$/);
+  assert.equal(mac.root.querySelector('[data-dirty]'), null, 'closing asks nothing');
+  mac.view.unmount();
+  await tick();
+  assert.equal(drafts.kept('/orch', DRAFT).text, 'two\n');
+  const phone = await scriptsPage({ kickflip: SCRIPT, drafts }).mount();
+  await tick();
+  assert.deepEqual(phone.boxes()[0], ['script-build', 'two\n']);
+  assert.match(phone.note('build'), /^Not saved · draft from .+\. Builds and landings run the saved script until Save\.$/);
+  assert.match(phone.$('#scriptsNames').textContent, /1 not saved$/);
+  assert.deepEqual([phone.slot('build'), phone.slot('test'), mac.scriptPosts, phone.scriptPosts], ['Discard', '', [], []]);
+  await phone.save('build');
+  assert.deepEqual([phone.scriptPosts, phone.slot('build'), phone.note('build'), drafts.kept('/orch', DRAFT)], [[{ name: 'build', text: 'two\n' }], '', '', {}]);
+  phone.view.unmount();
+});
+
+test('Discard puts the saved script back at once and Undo the edit, the draft going from the board once the Undo has run out, or as the page is left', async () => {
+  const drafts = draftServer();
+  const s = await scriptsPage({ kickflip: SCRIPT, drafts }).mount();
+  await tick();
+  s.type('build', 'two\n');
+  s.page.runTimers(1000);
+  await tick();
+  await s.edit('discard', 'build');
+  assert.deepEqual([s.boxes()[0][1], s.slot('build'), s.$('[data-script-save="build"]').disabled, s.note('build')], ['one\n', 'Undo', true, 'Discarded. The saved one is back; Undo brings your edit back.']);
+  await s.edit('undo', 'build');
+  assert.equal(s.slot('build'), 'Undo', 'a double tap on Discard discards');
+  s.page.advance(500);
+  await s.edit('undo', 'build');
+  assert.deepEqual([s.boxes()[0][1], s.slot('build'), drafts.kept('/orch', DRAFT).text], ['two\n', 'Discard', 'two\n']);
+  await s.edit('discard', 'build');
+  s.page.win.document.activeElement = s.$('[data-edit-undo]');
+  await letGo(s);
+  assert.equal(s.slot('build'), 'Undo', 'keyboard focus stops its time');
+  s.page.win.document.activeElement = null;
+  await letGo(s);
+  assert.deepEqual([s.slot('build'), s.note('build'), drafts.kept('/orch', DRAFT)], ['', '', {}]);
+  s.type('build', 'three\n');
+  await s.edit('discard', 'build');
+  s.type('build', 'four\n');
+  assert.deepEqual([s.slot('build'), s.note('build')], ['Discard', 'Not saved. Builds and landings run the saved script until Save.'], 'typing ends the Undo');
+  await s.edit('discard', 'build');
+  s.view.unmount();
+  await tick();
+  assert.deepEqual(drafts.kept('/orch', DRAFT), {}, 'leaving lets it go');
+});
+
+test('a build target added and never saved is kept as a draft, and Discard takes its box and row away', async () => {
+  const drafts = draftServer();
+  const mac = await scriptsPage({ kickflip: SCRIPT, drafts }).mount();
+  await tick();
+  mac.$('#scriptTarget').value = 'ios';
+  mac.page.fire(mac.$('#scriptAdd'), 'submit');
+  await tick();
+  assert.deepEqual([mac.slot('build-ios'), mac.$('[data-script-save="build-ios"]').disabled, mac.note('build-ios')], ['Discard', true, 'Not saved. Builds and landings run nothing for this target until Save.']);
+  mac.view.unmount();
+  await tick();
+  const s = await scriptsPage({ kickflip: SCRIPT, drafts }).mount();
+  await tick();
+  assert.deepEqual(s.listed(), ['build', 'build-ios', 'test']);
+  await s.edit('discard', 'build-ios');
+  assert.deepEqual([s.listed().includes('build-ios'), s.$('#script-build-ios').disabled, s.note('build-ios')], [true, true, 'Discarded. It goes; Undo brings your edit back.']);
+  await letGo(s);
+  assert.deepEqual([s.listed(), drafts.kept('/orch', 'form:script:build-ios')], [['build', 'test'], {}]);
+  s.view.unmount();
+});
+
+test('a draft whose saved script changed since it began says so and shows it, and Save or Discard settles it', async () => {
+  const drafts = draftServer();
+  const open = async (kickflip) => { const s = await scriptsPage({ kickflip, drafts }).mount(); await tick(); return s; };
+  const mac = await open(SCRIPT);
+  mac.type('build', 'two\n');
+  mac.view.unmount();
+  await tick();
+  const s = await open({ ...SCRIPT, build: 'theirs\n' });
+  assert.match(s.note('build'), /^The saved script changed .+, after this draft began\. Save replaces it with yours; Discard takes it\.\s+See the saved scripttheirs\n$/);
+  assert.equal(s.boxes()[0][1], 'two\n');
+  await s.edit('discard', 'build');
+  assert.equal(s.boxes()[0][1], 'theirs\n');
+  s.page.advance(500);
+  await s.edit('undo', 'build');
+  await s.save('build');
+  assert.deepEqual([s.scripts.build, s.note('build')], ['two\n', '']);
+  s.type('build', 'five\n');
+  assert.match(s.note('build'), /^Not saved\. /, 'the next draft begins from what was just saved');
+  s.view.unmount();
+});
+
+test('words typed while a save is on its way stay a draft, Discard waiting meanwhile, and a script too long to keep says so', async () => {
+  const drafts = draftServer();
+  const s = await scriptsPage({ kickflip: SCRIPT, drafts }).mount();
+  await tick();
+  s.type('build', 'two\n');
+  const saving = s.save('build');
+  assert.equal(s.$('[data-edit-discard]').disabled, true);
+  s.page.advance(5);
+  s.type('build', 'three\n');
+  await saving;
+  assert.deepEqual([s.scripts.build, s.boxes()[0][1], s.note('build')], ['two\n', 'three\n', 'Not saved. Builds and landings run the saved script until Save.']);
+  assert.equal(s.$('[data-edit-discard]').disabled, false);
+  s.page.runTimers(1000);
+  await tick();
+  assert.equal(drafts.kept('/orch', DRAFT).text, 'three\n');
+  s.type('build', 'x'.repeat(20_001));
+  assert.match(s.note('build'), /Too long to keep as a draft: until you save it, it is in this window only\.$/);
+  s.view.unmount();
+});
+
+// docs/adr/2026-11-06-0135-a-board-out-of-reach-keeps-its-copy-or-shows-a-landing.md
+test('a read that fails after a save leaves Settings as it is, an edit elsewhere included, and is tried again until it answers', async () => {
+  const s = await scriptsPage({ kickflip: SCRIPT }).mount();
+  await tick();
+  const answered = s.page.win.fetch;
+  let down = false;
+  s.page.win.fetch = async (url, opts = {}) => { if (down && opts.method !== 'POST') throw new TypeError('Failed to fetch'); return answered(url, opts); };
+  s.type('test', 'npm run all\n');
+  s.type('build', 'two\n');
+  down = true;
+  const reads = { ...s.reads };
+  await s.save('build');
+  for (let i = 0; i < 12; i++) { s.page.advance(5000); s.page.runTimers(5000); await tick(); }
+  assert.deepEqual([s.$('.copy-note'), s.$('.down-landing'), Boolean(s.$('.settings-body').inert), s.root.classList.contains('down')], [null, null, false, false]);
+  assert.equal(s.$('#script-test').value, 'npm run all\n');
+  assert.deepEqual(s.reads, reads);
+  down = false;
+  for (let i = 0; i < 4; i++) { s.page.runTimers(5000); await tick(); }
+  assert.ok(s.reads.targets > reads.targets && s.reads.permissions > reads.permissions, 'both are read once the board answers');
+  assert.equal(s.$('#script-test').value, 'npm run all\n');
+  s.view.unmount();
+});
+
+test('Settings closed and opened again while a save is on its way shows it land, with an edit in another script left as it is', async () => {
+  const s = scriptsPage({ kickflip: SCRIPT });
+  const win = /** @type {any} */ (s.page.win);
+  // The rules editor's boxes need more of a page than this one.
+  win.RulesEditor = { mount: () => ({ set() {} }) };
+  await s.mount();
+  await tick();
+  s.type('build', 'two\n');
+  const answered = win.fetch;
+  let land = () => {};
+  const held = new Promise((resolve) => { land = () => resolve(undefined); });
+  win.fetch =async (url, opts = {}) => { if (url.endsWith('/api/scripts') && opts.method === 'POST') await held; return answered(url, opts); };
+  await s.save('build');
+  s.view.unmount();
+  s.root.innerHTML = win.AppViews.settings.markup({}, {});
+  s.view = win.AppViews.settings.create(s.root, '/orch', {});
+  await s.mount();
+  await tick();
+  s.type('test', 'npm run all\n');
+  assert.deepEqual([s.slot('build'), s.$('[data-edit-discard="form:script:build"]').disabled, s.boxes()[0][1]], ['Discard', true, 'two\n']);
+  land();
+  for (let i = 0; i < 4; i++) await tick();
+  assert.deepEqual([s.slot('build'), s.note('build'), s.boxes()], ['', '', [['script-build', 'two\n'], ['script-test', 'npm run all\n']]]);
+  s.view.unmount();
+});
+
+test("a schedule's edit is a draft: another open shows it, Cancel is Discard once it changed, and Save sends both fields", async () => {
+  const drafts = draftServer();
+  const schedules = [{ id: 'news', text: 'Sum up the news', cadence: 'every 4h', due_at: '2026-11-21T14:00:00Z' }, { id: 'digest', text: 'Weekly digest', cadence: 'at 09:00 mon', due_at: '2026-11-23T09:00:00Z' }];
+  const posts = [];
+  const open = async () => {
+    const s = settingsPage({ dom: true, drafts, routes: { 'api/schedules': { schedules } } });
+    const win = /** @type {any} */ (s.page.win);
+    const base = win.fetch;
+    win.fetch = async (url, opts = {}) => {
+      if (url.endsWith('/api/schedules') && opts.method === 'POST') { const { id, ...set } = JSON.parse(opts.body); posts.push({ id, ...set }); Object.assign(schedules.find((x) => x.id === id), set); }
+      return base(url, opts);
+    };
+    await s.mount();
+    await tick();
+    return Object.assign(s, {
+      row: (id) => s.root.querySelector(`[data-schedule="${id}"]`),
+      tap: async (id, act) => { s.page.fire(s.root.querySelector('#schedules'), 'click', { target: s.row(id).querySelector(`[data-act="${act}"]`) }); await tick(); await tick(); },
+      typeIn: (id, field, value) => { const box = s.row(id).querySelector(`.schedule-${field}`); box.value = value; s.page.fire(s.root.querySelector('#schedules'), 'input', { target: box }); },
+    });
+  };
+  const slot = (s, id) => s.row(id).querySelector('[data-edit-slot]').textContent;
+  const mac = await open();
+  await mac.tap('news', 'edit');
+  assert.deepEqual([slot(mac, 'news'), mac.row('news').querySelector('[data-act="save"]').disabled], ['Cancel', true]);
+  mac.typeIn('news', 'text', 'Sum up the week');
+  assert.deepEqual([slot(mac, 'news'), mac.root.querySelector('[data-dirty]')], ['Discard', null]);
+  mac.view.unmount();
+  await tick();
+  const s = await open();
+  assert.equal(s.row('news').querySelector('.schedule-text').value, 'Sum up the week');
+  assert.match(s.row('news').querySelector('[data-edit-note]').textContent, /^Not saved · draft from /);
+  assert.equal(s.row('digest').querySelector('.schedule-text'), null, 'one with no draft stays closed');
+  await editTap(s, 'discard', 'form:schedule:news');
+  assert.deepEqual([s.row('news').querySelector('.schedule-text').value, slot(s, 'news')], ['Sum up the news', 'Undo']);
+  s.page.advance(500);
+  await editTap(s, 'undo', 'form:schedule:news');
+  await s.tap('news', 'save');
+  assert.deepEqual(posts, [{ id: 'news', text: 'Sum up the week', cadence: 'every 4h' }]);
+  assert.deepEqual([s.row('news').querySelector('.rule-text').textContent, s.root.querySelector('#schedulesStatus').textContent, drafts.kept('/orch', 'form:schedule:news')], ['Sum up the week', 'Saved.', {}]);
+  await s.tap('news', 'edit');
+  s.typeIn('news', 'cadence', 'every 6h');
+  await editTap(s, 'discard', 'form:schedule:news');
+  await letGo(s);
+  assert.deepEqual([s.row('news').querySelector('.schedule-cadence').value, slot(s, 'news')], ['every 4h', 'Cancel'], 'the edit stays open on what is saved');
+  await s.tap('news', 'cancel');
+  assert.equal(s.row('news').querySelector('.schedule-text'), null);
+  s.view.unmount();
+});
+
 // [Each hub keeps one reviewer list that boards pick from](../docs/adr/2026-12-17-1337-each-hub-keeps-one-reviewer-list-that-boards-pick-from.md)
-test("Board Settings' Reviewers ticks the board's picks from the hub's list, waits for Save, and draws the server's answer", async () => {
+test("Board Settings' Reviewers ticks the board's picks from the hub's list, keeps ticks as a draft until Save or Discard, and draws the server's answer", async () => {
   const page = fakePage(memoryStorage().localStorage);
+  const drafts = draftServer();
+  serveDrafts(page.win, drafts);
   const root = new page.El();
   const sent = [];
   let refuse = '';
@@ -1024,15 +1259,22 @@ test("Board Settings' Reviewers ticks the board's picks from the hub's list, wai
   assert.match(list.innerHTML, /Ann<span class="muted small sub">Slack U1 · GitHub ann<\/span>[^]*data-pick="rann" checked/);
   assert.match(list.innerHTML, /Bob<span class="muted small sub">No Slack person · GitHub bob<\/span>[^]*data-pick="rbob">/);
   assert.deepEqual([save.disabled, save.hidden, root.querySelector('#manageReviewers').hidden], [true, false, false]);
+  const beside = () => /Discard|Undo(?=<\/button>)/.exec(root.querySelector('#saveDiscard').innerHTML)?.[0] ?? '';
   tick_('rbob', true);
-  assert.deepEqual([save.disabled, 'data-dirty' in list.attrs], [false, true]);
+  assert.deepEqual([save.disabled, beside(), 'data-dirty' in list.attrs], [false, 'Discard', false]);
   tick_('rbob', false);
-  assert.deepEqual([save.disabled, 'data-dirty' in list.attrs], [true, false], 'ticking back is no change');
+  assert.deepEqual([save.disabled, beside()], [true, ''], 'ticking back is no change');
+  tick_('rbob', true);
+  page.fire(root, 'click', { target: { closest: () => ({ disabled: false, dataset: { editDiscard: 'form:reviewers' } }) } });
+  assert.deepEqual([save.disabled, beside(), /^Discarded\./.test(status.innerHTML)], [true, 'Undo', true]);
   tick_('rbob', true);
   tick_('rann', false);
+  page.runTimers(1000);
+  await tick();
+  assert.deepEqual(drafts.kept('/orch', 'form:reviewers'), { rbob: true, rann: false });
   await saveNow();
   assert.deepEqual(sent.at(-1), ['reviewers', { picks: ['rbob'] }]);
-  assert.equal(status.textContent, 'Saved');
+  assert.deepEqual([status.innerHTML, beside(), drafts.kept('/orch', 'form:reviewers')], ['Saved', '', {}]);
   assert.match(list.innerHTML, /data-pick="rbob" checked/);
   assert.equal(save.disabled, true);
 

@@ -21,6 +21,7 @@ const DRAFT_ID = /^(ask|item:\S{1,200}|q:\S{1,200}|shown:prototype-[\w-]{1,200}\
 const FIELDS = ['text', 'files', 'choice'];
 const FORM_FIELD = /^[a-z]\w{0,60}$/i;
 const TASK_FORM = /^form:[a-z-]+:item:(.+)$/;
+const SCHEDULE_FORM = 'form:schedule:';
 export const isForm = (id) => id.startsWith('form:');
 // The cap of the boxes drafted, which the page and this route share.
 const { CAP } = globalThis.BoardDraftBox;
@@ -104,8 +105,9 @@ export async function answerDrafts(site, read, { formsOnly = false } = {}) {
 }
 
 // → keeps(id), whether what a draft belongs to is still on the board: a reply's card, a form's task until it is done, a
-// question not resolved, and a prototype page of a card or of such a question.
-export function draftKeeper(board) {
+// question not resolved, a prototype page of a card or of such a question, and an edit of one of schedules.
+/** @param {any} board @param {{ id: string }[]} [schedules] */
+export function draftKeeper(board, schedules = []) {
   const cards = new Set(board.items.map((i) => i.key));
   const unfinished = new Set(board.items.filter((i) => i.lane !== 'done').map((i) => i.key));
   const open = board.owner.filter((q) => q.state !== 'resolved');
@@ -118,6 +120,7 @@ export function draftKeeper(board) {
     if (id.startsWith('q:')) return questions.has(of);
     const task = TASK_FORM.exec(id);
     if (task) return unfinished.has(task[1]);
+    if (id.startsWith(SCHEDULE_FORM)) return schedules.some((s) => SCHEDULE_FORM + s.id === id);
     return !id.startsWith('shown:') || pages.has(of);
   };
 }

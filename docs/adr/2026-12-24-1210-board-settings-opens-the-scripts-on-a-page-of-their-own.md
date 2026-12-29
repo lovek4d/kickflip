@@ -2,6 +2,8 @@
 
 Status: accepted (lovek4d/kickflip#1980).
 
+Superseded in part by [Board Settings keeps unsaved edits as drafts, with Discard beside Save](2026-12-29-1300-board-settings-keeps-unsaved-edits-with-discard-beside-save.md): leaving the page asks nothing and drops nothing, and Discard takes the place of Cancel.
+
 Board Settings drew every script's code box in one long section, and a script that runs from the repo showed an empty box, since the boxes held only kickflip's copies. The owner asked for "a button in the board settings or the board menu called scripts that has its own experience", and of the drawn versions picked "Board Settings → a page with the list beside the editor".
 
 This amends [Board Settings turns kickflip's copy of a script off](2026-12-16-1432-board-settings-turns-kickflips-copy-of-a-script-off.md) and [onboarding files a task per script missing from both homes](2026-12-04-2345-onboarding-files-a-task-per-script-missing-from-both-homes.md), on where the scripts show. What each control does is unchanged.

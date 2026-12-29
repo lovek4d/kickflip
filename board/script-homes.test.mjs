@@ -9,6 +9,7 @@ import { eventLog } from '../shared/test-helpers.mjs';
 import { savedScriptLines, scriptFileOf, scriptHomeOf, writeScript } from './build-script.mjs';
 import { scriptsRequest, toRepoTitle, useKickflipCopy } from './script-homes.mjs';
 import { refileDropped } from './onboarding.mjs';
+import { draftOf, saveDraft } from '../shared/drafts.mjs';
 
 // A git repo on main whose commit(files, drop) writes each file executable, removes each in drop and commits.
 const gitRepo = () => {
@@ -48,13 +49,30 @@ test("kickflip's copy runs while Use kickflip's copy is on, the repo's while it 
   await assert.rejects(useKickflipCopy(s, '../x', false, ['build']), /a board's scripts are build/);
 });
 
+// [Board Settings keeps unsaved edits as drafts, with Discard beside Save](../docs/adr/2026-12-29-1300-board-settings-keeps-unsaved-edits-with-discard-beside-save.md)
+test('a script typed in Board Settings and not saved runs nowhere: builds and landings read the saved one, or the repo’s with none', async () => {
+  const { d, commit } = gitRepo();
+  commit(['.kickflip/build', '.kickflip/test']);
+  const here = site('audit');
+  await writeScript(here, 'build', '#!/bin/sh\necho saved\n');
+  const typed = async (name) => saveDraft(here, draftOf(here, { id: `form:script:${name}`, text: '', fields: { text: '#!/bin/sh\necho draft\n', base: null }, times: { text: new Date().toISOString(), base: new Date().toISOString() } }));
+  await typed('build');
+  await typed('test');
+  await typed('build-ios');
+  assert.equal(fs.readFileSync(scriptFileOf(here, 'build', d), 'utf8'), '#!/bin/sh\necho saved\n');
+  assert.deepEqual([scriptHomeOf(here, 'test', d), scriptFileOf(here, 'test', d)], ['repo', path.join(d, '.kickflip', 'test')]);
+  const { scripts } = await scriptsRequest(here, { folder: d, ref: 'main', board: 'Audit', body: null });
+  assert.equal(scripts.some((s) => /draft/.test(s.text) || s.name === 'build-ios'), false);
+});
+
 test('Add to repo files its task once, the scripts view links it while open, and its button comes back once that task is Done', async () => {
   const { d, commit } = gitRepo();
   commit(['.kickflip/build']);
   const here = site('audit');
   await writeScript(here, 'release', '#!/bin/sh\necho ship\n');
   const ask = (body) => scriptsRequest(here, { folder: d, ref: 'main', board: 'Audit', body });
-  assert.deepEqual(await ask(null), { repo: ['build'], repo_text: { build: '#!/bin/sh\n' }, scripts: [{ name: 'build', text: '' }, { name: 'release', text: '#!/bin/sh\necho ship\n' }, { name: 'test', text: '' }], off: [], back_on: [], to_repo: {}, shared: [] });
+  const saved_at = { release: fs.statSync(scriptFileOf(here, 'release', d)).mtime.toISOString() };
+  assert.deepEqual(await ask(null), { repo: ['build'], repo_text: { build: '#!/bin/sh\n' }, scripts: [{ name: 'build', text: '' }, { name: 'release', text: '#!/bin/sh\necho ship\n' }, { name: 'test', text: '' }], saved_at, off: [], back_on: [], to_repo: {}, shared: [] });
   const view = await ask({ name: 'release', to_repo: true });
   const title = toRepoTitle('release', 'Audit');
   assert.equal(title, 'chore(kickflip): release script into the repo for Audit');

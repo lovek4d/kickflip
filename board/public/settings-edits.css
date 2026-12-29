@@ -1,0 +1,18 @@
+/* Save with Discard beside it in Board Settings (settings-edits.js), and the line under them. Discard has no border, so it
+   can't read as Delete; just after it, Undo stands in its place, red with a ring that runs down (cards.css .undo-ring). */
+.view-settings .edit-pair { display: inline-flex; flex: none; align-items: center; gap: 6px; }
+/* What wraps beside Save leaves it where it is. */
+.view-settings .row:has(> .edit-pair) { align-items: flex-start; }
+.view-settings .row > .edit-pair + .script-own { min-height: 36px; }
+.view-settings .edit-slot { display: contents; }
+.view-settings :is(.edit-pair, .edit-slot) > button { flex: none; min-height: 36px; white-space: nowrap; }
+.view-settings button.discard { border-color: transparent; background: transparent; color: var(--muted); }
+.view-settings button.undo { display: inline-flex; align-items: center; gap: 6px; padding-block: 0; padding-left: 8px; background: color-mix(in srgb, var(--color-danger) 12%, var(--panel)); border-color: color-mix(in srgb, var(--color-danger) 42%, var(--panel)); color: color-mix(in srgb, var(--color-danger) 70%, var(--text)); }
+.view-settings button.undo .ring { position: relative; display: inline-flex; width: 24px; height: 24px; align-items: center; justify-content: center; }
+.view-settings .edit-note { overflow-wrap: anywhere; }
+.view-settings .edit-note:empty { display: none; }
+.view-settings .edit-note summary { margin-top: 4px; cursor: pointer; }
+.view-settings .edit-note pre.script-code { margin-top: 4px; max-height: 30dvh; }
+.view-settings .edit-warn { color: var(--color-notice); }
+.view-settings .reviewers-save { justify-content: flex-end; margin-top: 12px; }
+#reviewersSection .edit-note { margin-top: 6px; text-align: right; }

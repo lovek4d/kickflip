@@ -88,6 +88,7 @@ export function pageContext(globals) {
   vm.runInContext(`globalThis.CSS ||= { escape: String }; globalThis.BoardUI ||= {}; BoardUI.hubChange = (url, init) => fetch(url, { method: 'POST', ...init });
 // changes.js's surface, each change sent once and refused by any failure; changes.test.mjs covers its retry and marks.
 const ways = new Map();
+const heard = new Set();
 BoardUI.changes = {
   async send({ url, name = url, method = 'POST', body, value, draft }) {
     const mine = { value, state: 'sending' };
@@ -103,7 +104,7 @@ BoardUI.changes = {
     if (r?.ok && draft) BoardUI.formDrafts.empty(draft);
     return r?.ok ? { ok: true, out } : { ok: false, out, why: out?.error ?? 'the hub is out of reach' };
   },
-  of: (name) => ways.get(name) ?? null, draw() {}, reached() {}, onLeft: () => () => {}, forget() {}, refusedToast() {},
+  of: (name) => ways.get(name) ?? null, draw() {}, reached() {}, onLeft: (fn) => { heard.add(fn); return () => heard.delete(fn); }, left: (m, ended) => { for (const fn of heard) fn(m, ended); }, forget() {}, refusedToast() {},
 };`, context);
   return context;
 }

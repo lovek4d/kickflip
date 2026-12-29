@@ -131,6 +131,48 @@ test('a page going to the back saves at once, a save that fails goes again, and 
   assert.equal(form.fields().target.length, 20_001, 'and stays in its box');
 });
 
+test('a form still open once confirmed is emptied of what was sent, and keeps what was typed since, here or on another device', async () => {
+  const site = tempDir('form-drafts-');
+  const mac = device(site);
+  const form = mac.forms.open('/shop', 'form:script:build', quiet);
+  form.set('text', 'sent');
+  form.set('base', '3-x');
+  await mac.pass(1000);
+  const sent = form.sent();
+  await mac.pass(10);
+  form.set('text', 'typed since');
+  mac.forms.empty(sent);
+  await mac.pass(1000);
+  assert.deepEqual([plain(form.fields()), (await readDrafts(site))['form:script:build'].fields], [{ text: 'typed since' }, { text: 'typed since' }]);
+  // A page loaded again has only the sent change's own draft name to go by.
+  const later = form.sent();
+  const phone = device(site, { clock: START + 60_000 });
+  await phone.forms.load('/shop');
+  phone.forms.open('/shop', 'form:script:build', quiet).set('text', 'on the phone');
+  await phone.pass(1000);
+  const reloaded = device(site, { clock: START + 120_000 });
+  reloaded.forms.empty(later);
+  await reloaded.settle();
+  assert.deepEqual((await readDrafts(site))['form:script:build'].fields, { text: 'on the phone' });
+});
+
+test('watch hears each form another device changed, open here or not, and ids lists those with something kept', async () => {
+  const site = tempDir('form-drafts-');
+  const [mac, phone] = [device(site), device(site)];
+  const heard = [];
+  const off = mac.forms.watch('/shop', (id) => heard.push(id));
+  const form = phone.forms.open('/shop', 'form:script:build-ios', quiet);
+  form.set('text', '');
+  await phone.pass(1000);
+  await mac.forms.load('/shop');
+  assert.deepEqual([heard, plain(mac.forms.ids('/shop')), plain(mac.forms.ids('/other'))], [['form:script:build-ios'], ['form:script:build-ios'], []]);
+  off();
+  form.set('text', null);
+  await phone.pass(1000);
+  await mac.forms.load('/shop');
+  assert.deepEqual([heard.length, plain(mac.forms.ids('/shop'))], [1, []]);
+});
+
 test('a field put back to nothing, or to what it was, is dropped, and one set as it is saves nothing', async () => {
   const site = tempDir('form-drafts-');
   const mac = device(site);

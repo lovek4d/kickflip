@@ -4,6 +4,8 @@ Board Settings showed Loading… in each part on every open, though this device 
 
 Supersedes in part [A board out of reach keeps its copy, undimmed, or shows a landing](2026-11-06-0135-a-board-out-of-reach-keeps-its-copy-or-shows-a-landing.md): only its sentence that copies are shown solely while the board is out of reach, and for Settings only. Out of reach, Settings still shows the copy line, goes read only and reopens live.
 
+Amended by [Board Settings keeps unsaved edits as drafts, with Discard beside Save](2026-12-29-1300-board-settings-keeps-unsaved-edits-with-discard-beside-save.md): that is only for a Settings opened out of reach, and once the board has answered a failed read is tried again with the page left as it is.
+
 ## Decision
 
 `settings-answers.js` `load` draws a part's saved answer at once and its live answer when it comes. Loading… shows only with no copy. A live answer equal to the saved one draws nothing; one that differs leaves the scroll and the focus where they are.

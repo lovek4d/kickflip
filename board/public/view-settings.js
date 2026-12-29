@@ -3,30 +3,11 @@
 // sends a `reviewers` event {picks: [id]}, which the server writes itself, and the ticks redraw from its answer
 // ([Each hub keeps one reviewer list that boards pick from](../../docs/adr/2026-12-17-1337-each-hub-keeps-one-reviewer-list-that-boards-pick-from.md)).
 // Each change shows at once and is sent until the board takes it, also once Settings is closed (settings-answers.js save).
-// External tickets save on each change. An unsaved edit marks [data-dirty],
-// and the shell asks before closing the modal then.
+// External tickets save on each change. An edit that waits for Save, in Reviewers, Schedules (settings-schedules.js) and
+// Scripts, is a draft with Discard beside Save (settings-edits.js), so closing loses nothing; one kept nowhere, a rule
+// half typed or tickets that can't be saved yet, marks [data-dirty], and the shell asks before closing the modal then.
 (globalThis.AppViews ||= {}).settings = {
   className: 'view-settings',
-  // The Schedules list (GET api/schedules, board/schedules.mjs): each schedule's text, then its cadence, next fire, last
-  // task and a skipped fire; editing, the id of the row open with its text and cadence boxes. It wears the rules
-  // editor's rows.
-  schedulesHtml(list, { editing = null } = {}) {
-    const { esc } = BoardUI;
-    if (!list.length) return '<p class="muted small rule-empty">No schedules on this board yet.</p>';
-    const when = (iso) => new Date(iso).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' });
-    return list.map((s) => {
-      if (s.id === editing) {
-        return `<div class="rule editing" data-schedule="${esc(s.id)}"><textarea class="schedule-text" rows="3" aria-label="What it asks">${esc(s.text)}</textarea>
-          <input class="schedule-cadence" value="${esc(s.cadence)}" aria-label="Cadence" placeholder="every 4h, or at 09:00 weekdays" autocomplete="off" spellcheck="false">
-          <div class="rule-actions"><button type="button" class="primary" data-act="save">Save</button><button type="button" data-act="cancel">Cancel</button></div></div>`;
-      }
-      const meta = [esc(s.cadence), `next ${esc(when(s.due_at))}`,
-        s.last ? `last <a href="#selectedCard=${encodeURIComponent(s.last)}">${esc(s.last_ref || s.last)}</a>` : 'not fired yet',
-        s.skipped ? `skipped ${esc(when(s.skipped.at))}: its last task wasn’t Done` : ''].filter(Boolean);
-      return `<div class="rule" data-schedule="${esc(s.id)}"><div class="rule-body"><div class="rule-text">${esc(s.text)}</div><div class="rule-meta">${meta.map((m) => `<span>${m}</span>`).join('')}</div></div>
-        <div class="rule-actions"><button type="button" data-act="edit" aria-label="Edit schedule ${esc(s.id)}">Edit</button><button type="button" class="ghost" data-act="remove" aria-label="Remove schedule ${esc(s.id)}">✕</button></div></div>`;
-    }).join('');
-  },
   title: () => 'Board Settings',
   markup: (view, { siteTitle = '' } = {}) => `<dialog class="settings-modal" id="boardSettingsModal" aria-labelledby="boardSettingsTitle">${globalThis.BoardUI.sheetHead({ id: 'boardSettingsTitle', title: 'Board settings', sub: BoardUI.esc(siteTitle), close: 'data-settings-dismiss', label: 'Close board settings', focus: true })}
 <div class="set settings-body">
@@ -71,7 +52,8 @@
   <p class="muted small">Everyone ticked here gets each PR link on this board once it's ready, and the weekday digest. Someone you tick also gets the links of PRs already in review.</p>
   <div id="list"><p class="muted small">Loading…</p></div>
   <p class="muted small" id="manageReviewers" hidden>Names, Slack people and GitHub logins are kept in Hub settings › Reviewers. <a href="/_hub/#reviewers">Open Hub settings</a></p>
-  <div class="row" style="margin-top:12px"><span class="muted small" id="saveStatus" role="status"></span><button class="primary" id="save" disabled>Save</button></div>
+  <div class="row reviewers-save" role="group" aria-label="Reviewers"><span class="edit-pair"><span class="edit-slot" id="saveDiscard"></span><button class="primary" id="save" disabled>Save</button></span></div>
+  <div class="muted small edit-note" id="saveStatus" role="status"></div>
   </div>
   <h2>Rules</h2>
   <p class="muted small">Standing instructions for this board's Claude session. It sees them each time it wakes, and says what changes when you save.</p>
@@ -125,6 +107,8 @@
     const modal = $('#boardSettingsModal');
     // Each part draws its saved answer, then the live one, and takes no change in between (settings-answers.js).
     const answers = globalThis.BoardAnswers.mount(B, { body:$('.settings-body'), reload: () => ctx.reload() });
+    // The edits that wait for Save: scripts, reviewers and schedules.
+    const edits = globalThis.BoardEdits.mount(B);
     const waitIn = (sel) => () => { $(sel).innerHTML = restartNotice(); };
     const previous = document.activeElement;
     function close() {
@@ -165,9 +149,8 @@
       closeRow.disabled = true;
       // The sheet opens only on a live answer, whatever the row was drawn from.
       try {
-        const { body: d, saved } = await answers.get(closureURL);
+        const { body: d } = await answers.get(closureURL);
         if (!B.alive()) return;
-        if (saved) throw new Error('Out of reach');
         paintClosure(d);
         $('#closeBoardError').textContent = '';
         BoardUI.openSheet(closeSheet);
@@ -384,53 +367,54 @@
     }
     B.on(ticketsForm, 'submit', (e) => { e.preventDefault(); saveTickets(); });
     // Reviewers: everyone on the hub's list (api/board's reviewers), each ticked while this board picks them; ticks wait
-    // for Save. reviewers is null until the board answers; ticked holds the ids ticked now.
+    // for Save. reviewers is null until the board answers. The ticks that differ from the picks are a draft, {id: ticked}.
     let reviewers = null;
-    const ticked = new Set();
+    const picksURL = site.url('api/reviewers');
+    const ticks = edits.group('form:reviewers', { change: () => picksURL, draw: () => { if (reviewers) syncPicks(); } }).of('');
+    const isTicked = (r) => ticks.fields()[r.id] ?? r.picked;
     const people = (r) => `${r.slack_user ? `Slack ${r.slack_user}` : 'No Slack person'} · ${r.github ? `GitHub ${r.github}` : 'No GitHub login'}`;
-    // The Save button, the dirty mark and each changed row's outline, from the ticks against the saved picks.
-    function syncPicks() {
-      const changed = reviewers.filter((r) => ticked.has(r.id) !== r.picked);
-      for (const row of $('#list').querySelectorAll('[data-pick]')) row.closest('.who').classList.toggle('new', changed.some((r) => r.id === row.dataset.pick));
+    // Each tick and changed row's outline, Save, the button beside it and the line under them, from the ticks against the
+    // saved picks. said is what a save that just ended says there.
+    function syncPicks(said = '') {
+      const changed = reviewers.filter((r) => isTicked(r) !== r.picked);
+      for (const box of $('#list').querySelectorAll('[data-pick]')) {
+        box.checked = isTicked(reviewers.find((r) => r.id === box.dataset.pick));
+        box.closest('.who').classList.toggle('new', changed.some((r) => r.id === box.dataset.pick));
+      }
       $('#save').disabled = !changed.length;
-      $('#list').toggleAttribute('data-dirty', changed.length > 0);
+      $('#saveDiscard').innerHTML = ticks.button(changed.length > 0);
+      $('#saveStatus').innerHTML = ticks.undoing() ? 'Discarded. The saved ones are back; Undo brings your ticks back.' : changed.length ? ticks.unsavedWords() : said;
     }
-    function showReviewers(list) {
+    function showReviewers(list, said = '') {
       reviewers = list;
-      ticked.clear();
-      for (const r of list) if (r.picked) ticked.add(r.id);
       $('#list').innerHTML = list.length
-        ? list.map((r) => `<label class="who"><span>${esc(r.name)}<span class="muted small sub">${esc(people(r))}</span></span><input type="checkbox" class="toggle" data-pick="${esc(r.id)}"${r.picked ? ' checked' : ''}></label>`).join('')
+        ? list.map((r) => `<label class="who"><span>${esc(r.name)}<span class="muted small sub">${esc(people(r))}</span></span><input type="checkbox" class="toggle" data-pick="${esc(r.id)}"${isTicked(r) ? ' checked' : ''}></label>`).join('')
         : '<p class="muted small">No reviewers on this hub yet. Add them in Hub settings, then tick them here.</p><a class="button" href="/_hub/#reviewers">Open Hub settings</a>';
       $('#manageReviewers').hidden = !list.length;
       $('#save').hidden = !list.length;
-      syncPicks();
+      syncPicks(said);
     }
 
     const boardURL = site.url('api/board');
     answers.load(boardURL, (d) => showReviewers(d.reviewers),
-      { holds: '#list, #save', onWait: waitIn('#list'), pick: ({ reviewers }) => ({ reviewers }) }).catch(() => { if (B.alive()) $('#list').innerHTML = '<p class="muted">Offline. Is the host awake?</p>'; });
+      { holds: '#list, #save, #saveDiscard', onWait: waitIn('#list'), pick: ({ reviewers }) => ({ reviewers }) }).catch(() => { if (B.alive()) $('#list').innerHTML = '<p class="muted">Offline. Is the host awake?</p>'; });
 
     B.on($('#list'), 'change', (ev) => {
       const id = ev.target.dataset?.pick;
       if (!id) return;
-      if (ev.target.checked) ticked.add(id); else ticked.delete(id);
-      $('#saveStatus').textContent = '';
+      ticks.set({ [id]: ev.target.checked === reviewers.find((r) => r.id === id).picked ? null : ev.target.checked });
       syncPicks();
     });
     B.on($('#save'), 'click', () => {
-      const picks = [...ticked];
-      answers.save(site.url('api/reviewers'), { picks }, { at: $('#save'), from: boardURL, kept: ({ board }) => ({ reviewers: board.reviewers }), paint(answer) {
-        if (!answer) return;
-        $('#saveStatus').textContent = 'Saved';
+      const sent = ticks.fields();
+      answers.save(picksURL, { picks: reviewers.filter(isTicked).map((r) => r.id) }, { at: $('#save'), draft: ticks.sent(), from: boardURL, kept: ({ board }) => ({ reviewers: board.reviewers }), paint(answer) {
+        if (!answer) { syncPicks(); return; }
         // Ticks made since the tap stay, for the next Save.
-        const since = String([...ticked]) === String(picks) ? null : new Set(ticked);
-        showReviewers(answer.reviewers);
-        if (!since) return;
-        ticked.clear();
-        for (const box of $('#list').querySelectorAll('[data-pick]')) if (box.checked = since.has(box.dataset.pick)) ticked.add(box.dataset.pick);
-        syncPicks();
+        ticks.saved(sent);
+        showReviewers(answer.reviewers, 'Saved');
       } });
+      // Discard waits while the save is on its way.
+      syncPicks();
     });
 
     // docs/adr/2026-11-22-0130-the-auto-settings-are-hub-defaults-a-board-can-override.md
@@ -523,7 +507,8 @@
     const linearAnswer = (url, pick) => async (draw) => (draw ? answers.load(url, draw, { holds: '#ticketsForm', pick }) : pick((await answers.get(url)).body));
     answers.load(settingsURL, (d) => {
       savedTickets = d.settings?.tickets || { source: 'none' };
-      if (tickets) tickets.set(savedTickets);
+      // A choice not saved yet stays, such as Linear with no project picked.
+      if (tickets) { if (!unsaved()) tickets.set(savedTickets); }
       else tickets = BoardDialogs.ticketsControl($('#boardTickets'), { value: savedTickets, repo: () => repo.github || '', title: () => ctx.siteTitle || '',
         loadLinear: linearAnswer('/_hub/api/linear', (d) => d),
         keyState: linearAnswer('/_hub/api/settings', (d) => d.linear),
@@ -571,7 +556,7 @@
     const targetsURL = site.url('api/build-targets');
     const paintBuildTargets = ({ targets }) => { buildTargets = targets; showBuildTargets(); };
     const noBuildTargets = () => { $('#buildTargetStatus').textContent = 'Could not list the repo’s build scripts. Is the host awake?'; };
-    const loadBuildTargets = () => answers.get(targetsURL).then(({ body }) => { if (B.alive()) paintBuildTargets(body); }).catch(noBuildTargets);
+    const loadBuildTargets = () => answers.again(targetsURL).then(({ ok, body }) => { if (B.alive()) { if (ok) paintBuildTargets(body); else noBuildTargets(); } });
     answers.load(targetsURL, paintBuildTargets, { holds: '#buildTarget' }).catch(noBuildTargets);
     B.on($('#buildTarget'), 'change', () => {
       const select = $('#buildTarget');
@@ -588,8 +573,8 @@
     // Scripts' row and page (settings-scripts.js). A change to a script or its home lists the build targets and Run release script's
     // switch again.
     const permissionsURL = site.url('api/permissions');
-    const reloadPermissions = () => answers.get(permissionsURL).then(({ ok, body }) => { if (ok && B.alive()) drawPermissions(body); }, () => {});
-    const scripts = globalThis.BoardScripts.mount(B, { answers, buildTarget: () => buildTarget, showBuildTargets, closeSettings: close, scriptsChanged: () => { loadBuildTargets(); reloadPermissions(); } });
+    const reloadPermissions = () => answers.again(permissionsURL).then(({ ok, body }) => { if (ok && B.alive()) { drawPermissions(body); changes.draw(); } });
+    const scripts = globalThis.BoardScripts.mount(B, { answers, edits, buildTarget: () => buildTarget, showBuildTargets, closeSettings: close, scriptsChanged: () => { loadBuildTargets(); reloadPermissions(); } });
 
     // Description saves on blur, with no Save or Cancel; an empty one is refused and the saved text comes back. The
     // source line says how it was last set (store.mjs readBoardDescription).
@@ -597,7 +582,9 @@
     let savedDescription = '';
     const SOURCES = { 'new-board': 'Set at New board', triage: 'From triage, approved', settings: 'Edited here' };
     const showDescription = ({ description, source, at }) => {
-      descriptionBox.value = savedDescription = description;
+      // Words being typed stay, and save as the box is left.
+      if (document.activeElement !== descriptionBox || descriptionBox.value === savedDescription) descriptionBox.value = description;
+      savedDescription = description;
       descriptionBox.disabled = false;
       const day = at ? new Date(at) : null;
       $('#boardDescriptionSource').textContent = SOURCES[source] && day ? `${SOURCES[source]} · ${day.getMonth() + 1}/${day.getDate()}` : '';
@@ -613,10 +600,7 @@
       status.textContent = '';
       answers.save(descriptionURL, { description: want }, { at: descriptionBox, value: want, paint(answer) {
         if (!answer) { descriptionBox.value = savedDescription; return; }
-        // Words being typed since stay, and save as the box is left.
-        const typing = document.activeElement === descriptionBox ? descriptionBox.value : null;
         showDescription(answer);
-        if (typing !== null) descriptionBox.value = typing;
         status.textContent = 'Saved. The hub routes by it from the next request.';
       } });
     });
@@ -668,7 +652,8 @@
     const rulesURL = site.url('api/rules');
     let rulesEditor = null;
     answers.load(rulesURL, (d) => {
-      if (rulesEditor) rulesEditor.set(d.board);
+      // A rule being typed stays; its save's answer brings the rest.
+      if (rulesEditor) { if (!$('#rules').hasAttribute('data-dirty')) rulesEditor.set(d.board); }
       else rulesEditor = RulesEditor.mount($('#rules'), {
         rules: d.board, buttons: { primary: 'primary', quiet: '', icon: 'ghost' }, empty: 'No rules for this board yet.',
         placeholder: 'Add a rule, such as: Ask before touching main',
@@ -688,40 +673,6 @@
     readReplies();
     if (ctx.signal) B.own(ctx.signal(readReplies));
 
-    // Schedules: the CLI adds them; here each is edited (Save sends its text and cadence) or removed, through POST
-    // api/schedules, whose answer redraws the list. An open edit marks [data-dirty].
-    const schedulesURL = site.url('api/schedules');
-    const schedulesEl = $('#schedules');
-    const schedulesStatus = $('#schedulesStatus');
-    let schedules = [];
-    let editingSchedule = null;
-    function drawSchedules() {
-      schedulesEl.innerHTML = AppViews.settings.schedulesHtml(schedules, { editing: editingSchedule });
-      if (editingSchedule) schedulesEl.dataset.dirty = ''; else delete schedulesEl.dataset.dirty;
-    }
-    function sendSchedule(body, act) {
-      schedulesStatus.textContent = '';
-      // The edit is on its way, so leaving loses nothing.
-      delete schedulesEl.dataset.dirty;
-      answers.save(schedulesURL, body, { name: `${schedulesURL} ${body.id}`, at: `[data-schedule="${body.id}"] [data-act="${act}"]`, paint(answer) {
-        if (!answer) { if (editingSchedule) schedulesEl.dataset.dirty = ''; return; }
-        schedules = answer.schedules;
-        if (editingSchedule === body.id) editingSchedule = null;
-        schedulesStatus.textContent = body.remove ? 'Removed.' : 'Saved.';
-        drawSchedules();
-      } });
-    }
-    answers.load(schedulesURL, (body) => {
-      schedules = body.schedules;
-      drawSchedules();
-    }, { holds: '#schedules', onWait: waitIn('#schedules') }).catch(() => { schedulesEl.innerHTML = '<p class="muted">Offline. Is the host awake?</p>'; });
-    B.on(schedulesEl, 'click', (e) => {
-      const btn = e.target.closest?.('button[data-act]');
-      const id = btn?.closest('[data-schedule]').dataset.schedule;
-      if (!id) return;
-      const act = btn.dataset.act;
-      if (act === 'edit' || act === 'cancel') { editingSchedule = act === 'edit' ? id : null; schedulesStatus.textContent = ''; drawSchedules(); return; }
-      sendSchedule(act === 'remove' ? { id, remove: true } : { id, text: $('.schedule-text').value, cadence: $('.schedule-cadence').value }, act);
-    });
+    globalThis.BoardSchedules.mount(B, { answers, edits, onWait: waitIn('#schedules') });
   }),
 };

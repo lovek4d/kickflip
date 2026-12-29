@@ -1,0 +1,1 @@
+Board Settings' scripts (`api/scripts`) carry `saved_at`, when each of kickflip's scripts was last saved. A copy saved before has none, so the line under a script whose saved text changed under a draft would throw, until the board answered.

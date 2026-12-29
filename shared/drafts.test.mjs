@@ -156,6 +156,11 @@ test('a save answered with its time alone, by a server from before this one, was
   assert.equal((await globalThis.BoardDraftBox.post(site, draft, false)).text, 'Newer');
 });
 
+test('a schedule’s edit goes with its schedule, and the board’s own forms stay', () => {
+  const keeps = draftKeeper({ items: [], owner: [] }, [{ id: 'news' }]);
+  assert.deepEqual(['form:schedule:news', 'form:schedule:gone', 'form:script:build-ios', 'form:reviewers'].filter(keeps), ['form:schedule:news', 'form:script:build-ios', 'form:reviewers']);
+});
+
 test('a draft goes with what it belongs to: a card, an open question, a prototype page of either', () => {
   const keeps = draftKeeper({
     items: [{ key: 'w/A1', prototypes: { pages: [{ url: 'prototype-cart.html?q=q1' }, { url: 'prototype-flow.html', shown: true }] } }, { key: 'w/A2' }],
