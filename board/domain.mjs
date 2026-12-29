@@ -49,8 +49,9 @@ import { atLastPlace, byTime, isMove, landingOf, waitsOver } from './landing-lin
 import { liveAgents, reachedPhaseOf, reviewLine, runSteps, stageOf, withSteps } from './run-steps.mjs';
 import { LAND_HOLDS, landWait, shownLand } from './land-step.mjs';
 import { reviewed, mergeOwed, placeMergeWait, stepsOwed, mergeAnywayOf } from './merge-wait.mjs';
-import { fixesDue, redOf } from './ci-fix.mjs';
-import { HANDLE, UNNAMED, RECOMMEND, PR_COMMENT, prCommentWaits } from './pr-waits.mjs';
+import { fixesDue, fixesDraft, redOf } from './ci-fix.mjs';
+import { rebasesDue } from './rebases-due.mjs';
+import { HANDLE, UNNAMED, RECOMMEND, PR_COMMENT, prCommentWaits, prStateWaits } from './pr-waits.mjs';
 import { buildFailedWait, buildKind, orchestratorWroteAt, taskBuild } from './task-build.mjs';
 import { checksOf } from './board-checks.mjs';
 import { ASK_WAITS, withHub } from './with-hub.mjs';
@@ -248,7 +249,8 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
   // A build marked to rerun is a run before the board resumes it (resume.mjs goOn).
   const runs = agents.filter((a) => a.started && (!a.done || a.rerun) && movesCard(a));
   const checkingCode = Boolean(checkingAt) && changesCode(newestBuild(agents) ?? {});
-  let lane = laneOf(it, pr, runs.some(changesCode), checkingCode, pushed || mergeReady, Boolean(reopenAt), skipDraft, rebasing, runs.length > 0 || Boolean(checkingAt));
+  const fixesReds = skipDraft || fixesDraft(it, prs[least], repo);
+  let lane = laneOf(it, pr, runs.some(changesCode), checkingCode, pushed || mergeReady, Boolean(reopenAt), fixesReds, rebasing, runs.length > 0 || Boolean(checkingAt));
   if (reopenAt && lane === 'todo') lane = 'progress';
   const stepWaits = Boolean(ownerStep || leftNext) && landed && lane === 'done';
   // docs/adr/2026-11-18-0200-a-release-card-waits-in-in-review-until-its-release-is-published.md: a landed release
@@ -259,7 +261,7 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
   // A release card waits on its publish, its status line saying how it goes, with no PR or merge to wait on.
   let waitsOn = release ? null : waitsOnOf(lane, pr, builder, Boolean(checkingAt) && lane !== 'done', pushed, skipDraft, { held: mergeReady, needsApproval: reviewers.length > 0 });
   const changing = waitsOn === 'builder' && pr?.state === 'OPEN' && !pr.isDraft;
-  const redReady = lane === 'progress' && !waitsOn && pr?.state === 'OPEN' && (!pr.isDraft || skipDraft);
+  const redReady = lane === 'progress' && !waitsOn && pr?.state === 'OPEN' && (!pr.isDraft || fixesReds);
   // docs/adr/2026-12-10-1737-an-owner-message-clears-every-owner-next.md: a Done offered (by its state or a close mark)
   // before the owner's newest message, question, script or merge refusal on the card waits for a newer close mark.
   const closeMarked = it.waits_on_owner?.on === 'close';
@@ -439,6 +441,7 @@ function waitFactsOf(it, { quiet, agents, checkingAt, thread, events, scriptEven
       .map((m) => ({ at: String(m.ts), id: m.eventId, picked: m.state === 'working' ? m.since : null, notes: m.notes, leans: m.leans })),
     // docs/adr/2026-11-28-2157-each-pr-comment-waits-until-answered-or-skipped.md: each PR comment still waiting.
     prComments: prComments(it),
+    prRefused: it.pr_refused ?? [], firstPRAt: it.first_pr_at,
     // board/pr-waits.mjs: when the orchestrator passed the card's running builder words, when its builds were done,
     // when the orchestrator wrote a thread line of its own, and the build's now.
     told: thread.filter((m) => m.line === 'builder-told').map((m) => String(m.ts)).sort(),
@@ -1106,7 +1109,7 @@ export function buildBoard(snapshot) {
     // Review (laneOf, workItem), and an owner's message on a Done card from Done; a card the orchestrator stalled waits on the owner alone.
     const startFailed = starts.failed.get(it.key);
     const hands = { startDue: starts.due.has(it.key), workingSince: pickupSince.get(it.key) };
-    const waits = !it.stalled && (['progress', 'todo'].includes(it.lane) || it.waitsOn === 'checking' || (it.lane === 'done' && (it.waitFacts.ownerWord || it.waitFacts.slack.length || it.waitFacts.answers.length || it.waitFacts.prComments.length)) || (it.lane === 'review' && (startFailed || it.stale || it.landLine || it.waitFacts.unblockedAt || it.waitFacts.ownerWord || it.waitFacts.slack.length || it.waitFacts.answers.length || it.waitFacts.prComments.length || it.waitFacts.scriptAt || it.waitFacts.runs.length || it.waitFacts.ownerStop || it.visualRequests.length || it.briefs.some((b) => !b.brief)))) ? orchestratorWaitsOf(it, it.waitFacts, { answeredAt, questioned, startFailed, hands })
+    const waits = !it.stalled && (['progress', 'todo'].includes(it.lane) || it.waitsOn === 'checking' || (it.lane === 'done' && (it.waitFacts.ownerWord || it.waitFacts.slack.length || it.waitFacts.answers.length || it.waitFacts.prComments.length)) || (it.lane === 'review' && (startFailed || it.stale || it.landLine || it.waitFacts.unblockedAt || it.waitFacts.ownerWord || it.waitFacts.slack.length || it.waitFacts.answers.length || it.waitFacts.prComments.length || prStateWaits(it, it.waitFacts).length || it.waitFacts.scriptAt || it.waitFacts.runs.length || it.waitFacts.ownerStop || it.visualRequests.length || it.briefs.some((b) => !b.brief)))) ? orchestratorWaitsOf(it, it.waitFacts, { answeredAt, questioned, startFailed, hands })
       // A closed, split or folded card owes no brief: a Done card holds none, whatever its record still carries.
       : [];
     // The card shows its first wait; the waits list (orchestratorWaits) names every one. A PR comment's wait is never the
@@ -1337,21 +1340,6 @@ export function pullOf(items, { cap = MAX_IMPLEMENTERS, hold = [] } = {}) {
   const free = Math.max(0, cap - inProgress);
   const queue = pullable.filter((k) => !hold.includes(k));
   return { idle: !busy && !open.some((i) => i.waitsOn === 'checking'), pullable, retitle, queue, pulls: queue.slice(0, free), helpers, held: inProgress, free };
-}
-
-// docs/adr/2026-11-06-0200-the-board-rebases-a-conflicting-pr-with-a-headless-run.md
-// For built items: the open work cards whose PR in the card's repo, draft or ready, GitHub reads CONFLICTING, with no
-// agent but those beside the work running on them and no hand-back waiting, each keyed on the PR's head and the base it conflicts with
-// ({key: conflict} in sent is the run already started for it); baseOf(key) is the card's base, its own or the board's
-// (worktree.mjs builderRepo). → [{key, pr, branch, base, conflict}], branch the PR's head branch
-export function rebasesDue(items, sent, baseOf) {
-  return items.filter((i) => i.kind === 'work' && !closedLane(i) && i.waitsOn !== 'checking' && !(i.agents || []).some((a) => a.started && !a.done && !beside(a))).flatMap((i) => {
-    const p = (i.prs || []).find((v) => v.state === 'OPEN' && v.mergeable === 'CONFLICTING' && v.repo === i.repo && v.headRefOid);
-    if (!p) return [];
-    const base = baseOf(i.key);
-    const conflict = `${p.headRefOid}@${base}`;
-    return routeRecord(sent, i.key) !== conflict ? [{ key: i.key, pr: p.number, branch: p.headRefName, base, conflict }] : [];
-  });
 }
 
 // docs/adr/2026-11-07-0115-the-orchestrator-sorts-new-tasks-itself.md
@@ -1720,6 +1708,7 @@ function orchestratorWaitsOf(it, facts, { answeredAt, questioned, startFailed, h
     // docs/adr/2026-11-28-2157-each-pr-comment-waits-until-answered-or-skipped.md: each PR comment that needs a reply,
     // from when it was written, until it is answered or skipped.
     ...prCommentWaits(it, facts),
+    ...prStateWaits(it, facts),
     // docs/adr/2026-11-17-0300-a-finished-script-run-waits-on-the-orchestrator.md: held until the orchestrator writes on the card.
     facts.scriptAt && !facts.writes.some((t) => t > facts.scriptAt) && { kind: 'script', since: facts.scriptAt, next: "Read the script's result (the owner ran or declined it): answer it in the thread, or act on it" },
     // docs/adr/2026-12-06-1705-every-agent-run-is-one-row-with-a-notes-log-and-waits-on-the-orchestrator.md: a planner
@@ -1792,6 +1781,7 @@ export function eventWaits(events) {
 }
 
 export { boardAskWaits, boardAsksOf } from './board-asks.mjs';
+export { rebasesDue };
 export { orchestratorWaits };
 export { pendingState };
 export * from './wait-step.mjs';

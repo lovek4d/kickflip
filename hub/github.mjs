@@ -23,7 +23,8 @@
 // hub's Linear comment poll's (tickets/linear-comments.mjs). The same query reads the issues of each repo a board's open
 // task's issue or a subscribed session listens to, and each comment on them lands on its task or in the session's feed
 // (tickets/github-comments.mjs, docs/adr/2026-12-09-0152-github-issues-join-the-ticket-feed.md). A PR out of draft has
-// its reviewers' reviews requested on GitHub (review-requests.mjs).
+// its reviewers' reviews requested on GitHub (review-requests.mjs), and a board with Auto merge on has its finished ones
+// merged (auto-merge.mjs).
 import fs from 'node:fs';
 import path from 'node:path';
 import { checksPassed, fetchPRs, markReady, reportOf } from './pr-report.mjs';
@@ -38,7 +39,6 @@ import { closeCard, waitForDone } from '../board/close.mjs';
 import { mergedBefore } from '../board/close-cause.mjs';
 import { endOutsideDep } from '../board/outside-deps.mjs';
 import { queuePRComment } from '../board/pr-comments.mjs';
-import { mergeCard } from '../board/merge-card.mjs';
 import { blockWordsOf } from '../board/domain.mjs';
 import { clearRecommends } from '../board/recommend.mjs';
 import { boardBranch } from '../board/worktree.mjs';
@@ -51,6 +51,7 @@ import { runOwnerChecks } from './owner-checks.mjs';
 import { runReleaseWatch } from './release-watch.mjs';
 import { runMainCI } from './main-ci.mjs';
 import { requestReviews } from './review-requests.mjs';
+import { autoMerge, seenAs } from './auto-merge.mjs';
 import { runTicketRetries } from './ticket-retry.mjs';
 import { closeGone, listedRepo, pullIssues } from '../tickets/issue-pull.mjs';
 import { githubHearings, hearIssueFeeds, issueFeeds, sendIssueReplies } from '../tickets/github-comments.mjs';
@@ -197,7 +198,6 @@ export async function checkGitHub({ every, manifest }) {
   const merged = new Map();
   const mergedRoutes = new Set();
   const readied = new Set();
-  const mergeTried = new Set();
   for (const board of boards) {
     const cards = board.prs.map((p) => {
       const key = prKey(p);
@@ -213,7 +213,10 @@ export async function checkGitHub({ every, manifest }) {
       const siblings = cards.filter((c) => c.p.file === card.p.file && c.p.id === card.p.id);
       if (report && await recordOnCard(board, card, report, siblings, { state, merged, failed })) mergedRoutes.add(board.route);
       if (board.skipDraft) await readyGreenDraft(board, card, raw.get(card.key)?.view, readied, failed);
-      if (board.autoMerge) await mergeApproved(board, card, raw.get(card.key)?.view, mergeTried, failed);
+    }
+    // state.prs is still what the last check left there, so seen is from before this one.
+    if (board.autoMerge) for (const [key, prs] of Map.groupBy(cards, ({ p }) => `${p.file}/${p.id}`)) {
+      await autoMerge(board, key, prs.map(({ p, key: pr }) => ({ repo: p.repo, pr: p.pr, view: raw.get(pr)?.view ?? null, seen: state.prs[pr]?.seen })), failed);
     }
     const changed = cards.filter((c) => c.changes.length);
     let reached = cards.every((c) => c.next);
@@ -246,7 +249,7 @@ export async function checkGitHub({ every, manifest }) {
     if (found[key].length) {
       changes.push({ repo: p.repo, pr: p.pr, changes: found[key] });
     }
-    state.prs[key] = { ...carry(state.prs[key], next), at };
+    state.prs[key] = { ...carry(state.prs[key], next), seen: seenAs(state.prs[key]?.seen, next, at), at };
     if (variants.get(key).size === 1) delete state.acknowledged[key];
   }
   for (const key of Object.keys(state.acknowledged)) if (!prs.has(key)) delete state.acknowledged[key];
@@ -416,25 +419,6 @@ async function readyGreenDraft(board, { p, key }, view, readied, failed) {
   await appendRecord(board.dir, card, { ...entry, result: 'marked ready' });
   try { await appendStatus(board.dir, `${p.file}/${p.id}`, 'ci-passed', { pr: prRefOf({ repo: p.repo, number: p.pr }) }); }
   catch (err) { failed.push(`${board.route}: could not write ${p.file}/${p.id}'s ready line (${err.message})`); }
-}
-
-// docs/adr/2026-11-04-2045-the-merge-tap-and-auto-merge-run-in-code.md: on a board with auto-merge on, a card whose PR
-// GitHub reads approved, green and CLEAN is merged here (board/merge-card.mjs mergeCard, which rereads every PR on the card), once
-// a check however many of its PRs show it. A refusal such as commits after the approval is left to the session, which
-// the github-change event wakes; a gh failure is reported.
-async function mergeApproved(board, { p }, view, tried, failed) {
-  const card = `${p.file}/${p.id}`;
-  const key = JSON.stringify([board.dir, card]);
-  if (tried.has(key) || view?.state !== 'OPEN' || view.isDraft || view.reviewDecision !== 'APPROVED' || view.mergeStateStatus !== 'CLEAN' || !checksPassed(view.statusCheckRollup)) return;
-  tried.add(key);
-  const entry = { call: 'auto-merge', reason: `Auto merge is on and PR #${p.pr} is approved, green and clean.`, inputs: { repo: p.repo, pr: p.pr, reviewDecision: view.reviewDecision, mergeStateStatus: view.mergeStateStatus, checks: 'passed' } };
-  try {
-    await mergeCard(board.dir, card);
-    await appendRecord(board.dir, card, { ...entry, result: 'merged' });
-  } catch (err) {
-    await appendRecord(board.dir, card, { ...entry, result: 'not merged', reason: `${entry.reason} ${err.message}` });
-    if (!err.notMerged) failed.push(`${board.route}: could not merge ${card} (${err.message})`);
-  }
 }
 
 // Every card on every board with its PRs as this check read them, for the ticket layer's PR poll (tickets/tickets.mjs

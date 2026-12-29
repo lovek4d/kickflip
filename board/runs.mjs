@@ -27,7 +27,8 @@
 //   null while a hold or a refused claim keeps its launch (docs/adr/2026-11-04-1010-a-dead-headless-builder-is-relaunched-once.md).
 // - landers.json {<key>: {verified, at, pid, log, relaunched, session?, limited?}}: the lander of each verification, at
 //   its launch, with session when it is an agent's rather than the land's own process (land-pass.mjs).
-// - rebases.json {<key>: {conflict, at, pid, log?, relaunched?, handedBack?, limited?}}: the rebase run of each conflict
+// - rebases.json {<key>: {conflict, of, past, at, pid, log?, relaunched?, handedBack?, limited?}}: the newest rebase run,
+//   of the PR of ("#n", or "owner/name#n" in another repo), and past {<of>: conflict}, the last of each other PR
 //   (docs/adr/2026-11-06-0200-the-board-rebases-a-conflicting-pr-with-a-headless-run.md).
 // - queued-planners.json {<key>#<kind>: {kind}}: the planners whose first launch a hold keeps waiting.
 // - launches/<key>~<agent>: the exclusive claim each launch takes before it spawns, holding the agent's pid, so two
@@ -64,7 +65,8 @@ import { endLand, landTo, leaveFix, settledLand, settleLand } from './land-moves
 import { handedBackAt, unverifiedCalls } from './land-records.mjs';
 import { headingToLand, LAND_STATES } from './land-state.mjs';
 import { landStep } from './land-step.mjs';
-import { boardWorktree, builderRepo, prWorktree, removeClosedWorktree } from './worktree.mjs';
+import { boardWorktree, builderRepo, catchUp, prWorktree, removeClosedWorktree } from './worktree.mjs';
+import { endRebaseRun, startRebase } from './rebase-run.mjs';
 import { abandonLaunch, inStartTurn, leaveReady, markStopped, NO_LAUNCH, openRecords, refuseClosedLaunch, refuseStopped, sayRefusal, unlessEnded } from './start-turn.mjs';
 import { keepPastRun } from './past-run.mjs';
 import { runningFinish } from './land-marker.mjs';
@@ -154,7 +156,7 @@ export async function launchState(site, { home = os.homedir(), hold = [], grace 
   const now = Date.now();
   return {
     queued: await queuedPlanners(site),
-    rebases: Object.fromEntries(Object.entries(await readJSON(fileOf(site, REBASES), {})).map(([key, run]) => [key, run.conflict])),
+    rebases: Object.fromEntries(Object.entries(await readJSON(fileOf(site, REBASES), {})).map(([key, run]) => [key, [run.conflict, ...Object.values(run.past ?? {})]])),
     fixes: await readJSON(fileOf(site, FIXES), {}),
     baseOf: (key) => builderRepo(site, { id: key.split('/')[1] }).base,
     tracked: await readTracked(site),
@@ -332,8 +334,8 @@ export async function closeGone(site, io) {
 
 // docs/adr/2026-11-06-0200-the-board-rebases-a-conflicting-pr-with-a-headless-run.md
 // Each conflict (the PR's head @ the base, rebases.json) gets one rebase run. Each card whose open PR conflicts (due,
-// launchesDue's rebase entries from domain.mjs rebasesDue) gets it headless in its worktree, or one made from the PR's
-// branch (startRebase). A start or launch that fails leaves a thread line and keeps its conflict, so it isn't retried
+// launchesDue's rebase entries from rebases-due.mjs) gets it headless in its worktree, or one made from the PR's
+// branch (rebase-run.mjs startRebase). A start or launch that fails leaves a thread line and keeps its conflict, so it isn't retried
 // until the PR's head or base moves; one refused its launch claim, or stopped by a failed read, stays due. A run takes no task slot
 // (docs/adr/2026-11-13-1126-the-implementer-limit-counts-cards-in-progress.md).
 // docs/adr/2026-11-14-0725-one-land-step-decides-a-verified-cards-land.md: a run gone with its record open, its card
@@ -363,7 +365,7 @@ async function launchRebases(site, items, due, stopped, io, pass) {
       pass.held = true;
       if (limited) await save({ ...run, limited });
     } else {
-      const relaunched = ({ pid, log = undefined }) => save({ conflict: run.conflict, at: new Date().toISOString(), pid, log, relaunched: step.relaunched });
+      const relaunched = ({ pid, log = undefined }) => save({ conflict: run.conflict, of: run.of, past: run.past, at: new Date().toISOString(), pid, log, relaunched: step.relaunched });
       await attemptLaunch(site, {
         key,
         builds: true,
@@ -381,16 +383,16 @@ async function launchRebases(site, items, due, stopped, io, pass) {
   }
   for (const d of due) {
     if (await heldNow(site, pass, d)) break;
-    const id = d.key.split('/')[1];
     const before = (await readJSON(fileOf(site, REBASES), {}))[d.key];
-    const run = { conflict: d.conflict, at: new Date().toISOString(), pid: null };
+    const of = `${d.repo ?? ''}#${d.pr}`;
+    const run = { conflict: d.conflict, of, past: { ...before?.past, ...(before && { [before.of]: before.conflict }) }, at: new Date().toISOString(), pid: null };
     const handled = () => saveRun(site, REBASES, d.key, before, run);
     await attemptLaunch(site, {
       key: d.key,
       builds: true,
       claimed: true,
       entry: { call: 'rebase-run', reason: `Its PR #${d.pr} conflicts with ${d.base}.`, inputs: { pr: d.pr, conflict: d.conflict, before: before ?? null } },
-      open: () => startRebase(site, d.key, { pr: d.pr, conflict: d.conflict, base: d.base }, () => prWorktree(site, id, d.branch)),
+      open: () => startRebase(site, d.key, d),
       opened: handled,
       launch: (started, claim) => landByBuilder(site, started, { claim, launch: io.launch }),
       up: ({ pid, log }) => saveRun(site, REBASES, d.key, run, { ...run, pid, log }),
@@ -399,7 +401,7 @@ async function launchRebases(site, items, due, stopped, io, pass) {
       due: (_why, started) => started && trackLaunch(site, d.key, { kind: started.kind, model: started.model, pid: null, relaunched: false }),
       refused: async (e) => {
         await handled();
-        await appendStatus(site, d.key, 'rebase-failed', { pr: await cardPRRef(site, d.key, d.pr), error: e.message });
+        await appendStatus(site, d.key, 'rebase-failed', { pr: await cardPRRef(site, d.key, d.pr, d.repo), error: e.message });
       },
       failed: (e) => appendStatus(site, d.key, 'rebase-launch-failed', { error: e.message }),
     }, io, pass);
@@ -865,8 +867,10 @@ async function startInTurn(site, key, { label, dir, agent, kind, model, eta, wor
   const refuse = () => { if (build && !dir) refuseStopped(file, askedAt); };
   // Any start over the card's main or lander record, a build or not (a --dispatch with no --kind), keeps the worktree
   // the build's record left, while that is still there. A build also keeps one on the item file entry, which no record keeps.
-  const left = ownsBuild(agent) ? [landed?.worktree, before?.worktree, was?.worktree].find((w) => w?.path && existsSync(w.path)) ?? null : null;
-  const kept = (takeUp ?? resumed)?.worktree ?? left;
+  // One a rebase run in another repo left on the record is no other build's (rebase-run.mjs).
+  const elsewhere = was?.rebase_run?.repo && ![REBASE_LABEL, LANDER].includes(label);
+  const left = ownsBuild(agent) ? [...(elsewhere ? [] : [landed?.worktree, before?.worktree]), was?.worktree].find((w) => w?.path && existsSync(w.path)) ?? null : null;
+  const kept = (elsewhere ? null : (takeUp ?? resumed)?.worktree) ?? left;
   const make = worktree ?? (build && agent === 'main' && !kept ? ownWorktree : undefined);
   try {
     if (make) {
@@ -950,32 +954,17 @@ export async function startBuild(site, key, worktree, { pull = false, stopping =
   }
 }
 
-// docs/adr/2026-11-06-0200-the-board-rebases-a-conflicting-pr-with-a-headless-run.md
-// The server's rebase run on a card whose PR conflicts ({pr, conflict}, domain.mjs rebasesDue): the card's
-// main builder record opens dispatched 'hub', labelled Rebase, in its last build's worktree, else the one
-// worktree makes from the PR's branch, and the card records rebase_run {pr, base, conflict, at} until the run's push
-// (recordRebase). → {key, kind, model, worktree}, as startBuild's
-export async function startRebase(site, key, { pr, conflict, base }, worktree) {
-  const lane = await editItem(site, key, (item) => { item.rebase_run = { pr, base, conflict, at: new Date().toISOString() }; return item.lane; });
-  try {
-    const started = await startBuilder(site, key, { kind: 'build', label: REBASE_LABEL, dispatch: 'hub', ownWorktree: worktree });
-    if (lane === 'progress') await appendStatus(site, key, 'rebase-requested', { pr: await cardPRRef(site, key, pr), base });
-    return { key, kind: started.kind, ...(started.model ? { model: started.model } : {}), worktree: started.worktree };
-  } catch (e) {
-    await endRebaseRun(site, key);
-    throw e;
-  }
-}
-const endRebaseRun = (site, key) => editItem(site, key, (item) => { delete item.rebase_run; });
 // docs/adr/2026-11-19-1500-red-ci-on-a-cards-pr-launches-its-builder.md
 // The board server's fix run on a card whose open PR has red CI (due, of ci-fix.mjs fixesDue): the card's main builder
 // record opens dispatched 'hub', labelled Fix CI, in its last build's worktree, else the one worktree makes from the PR's
-// branch. The card keeps fix_run until the run pushes or another build starts, and ci_ran unless the start fails.
+// branch, with what GitHub's branch has since, such as an update auto merge asked for (hub/auto-merge.mjs). The card
+// keeps fix_run until the run pushes or another build starts, and ci_ran unless the start fails.
 // → {key, kind, model, worktree}, as startBuild's
-async function startFix(site, key, { pr, fix, failing, ran }, worktree) {
+async function startFix(site, key, { pr, branch, fix, failing, ran }, worktree) {
   await editItem(site, key, (item) => { Object.assign(item, { fix_run: { pr, fix, failing, at: new Date().toISOString() }, ci_ran: ran }); });
   try {
     const started = await startBuilder(site, key, { kind: 'build', label: FIX_LABEL, dispatch: 'hub', ownWorktree: worktree });
+    if (started.worktree) await catchUp(started.worktree, branch);
     return { key, kind: started.kind, ...(started.model ? { model: started.model } : {}), worktree: started.worktree };
   } catch (e) {
     await endFixRun(site, key, ['fix_run', 'ci_ran']);
@@ -986,22 +975,6 @@ export const FIX_LABEL = 'Fix CI';
 export async function endFixRun(site, key, fields = ['fix_run']) {
   await editItem(site, key, (item) => { if (item.fix_run) for (const f of fields) delete item[f]; });
 }
-// A push to the card's open PR: from a rebase run (rebase_run), recorded in rebased [{from, to, base, replayed, at}], the
-// commits the run pushed, replayed when the push only replayed the PR's commits onto the base (finish.mjs), which
-// mergeCard then counts as trivial after an approval. → whether it was a rebase run's
-export const recordRebase = (site, key, { from, to, replayed }) => editItem(site, key, (item) => {
-  if (!item.rebase_run) return false;
-  item.rebased = [...(item.rebased || []), { from, to, base: item.rebase_run.base, replayed, at: new Date().toISOString() }];
-  delete item.rebase_run;
-  return true;
-});
-// Whether the card's rebase-only pushes lead from the approved commit to head, so only the board's rebases came after it.
-// A run's push that added commits of its own breaks the chain.
-export const onlyRebased = (item, approved, head) => {
-  const steps = new Map((item.rebased || []).filter((r) => r.replayed).map((r) => [r.to, r.from]));
-  for (let at = head, seen = 0; at && seen <= steps.size; at = steps.get(at), seen++) if (at === approved) return true;
-  return false;
-};
 
 // What a build's start waits out rather than being refused for, read before startBuilder makes every check: a block (one
 // made since the pull read the card, or one an Unblock left), or a pause or busy host. A hold refuses a card past Todo.
@@ -1212,13 +1185,13 @@ export async function pickBuilder(site, key) {
   return { lines: [`${[kind, model].filter(Boolean).join(' ')}: ${reason}`] };
 }
 
-// The worktree the item's newest builder record keeps ({path, branch, repo}), or null when none keeps one.
+// The worktree the item's newest builder record keeps ({path, branch, repo}), else its own, or null when it has none.
 export async function recordedWorktree(site, key, { dir } = {}) {
   const { id } = parseKey(key);
   const agents = path.dirname(await builderFile(site, key, dir));
   const files = await builderFiles(path.dirname(agents), id);
   const records = (await Promise.all(files.map((f) => readRecord(f)))).filter((r) => r?.worktree?.path && r.kind !== HELPER);
-  return records.sort(byLatestRun).at(-1)?.worktree ?? null;
+  return records.sort(byLatestRun).at(-1)?.worktree ?? (dir ? null : (await readItem(site, key)).item.worktree) ?? null;
 }
 
 // Whether dir is the card's recorded worktree.
@@ -1296,7 +1269,7 @@ export async function briefFacts(site, key) {
   const answers = (await cardQuestions(site, key)).asked.filter((q) => q.ask && q.answers.length).map((q) => ({ ask: q.ask, question: q.question, answer: said(q, q.answers.at(-1)) }));
   const ref = await cardName(site, key);
   return { key, ref, ticket: (await commitRefs(site, key)).ticket, title: item.title || key, notes: item.plan ? path.join(source.dir, item.plan) : null, thread: threadFile(site, key), worktree: (await recordedWorktree(site, key))?.path ?? null, answers, links: await cardLinks(site, key),
-    rebasePR: item.rebase_run?.pr ?? null, fixRun: item.fix_run ?? null, prototype: item.gates?.prototype ?? null };
+    rebase: item.rebase_run ?? null, fixRun: item.fix_run ?? null, prototype: item.gates?.prototype ?? null };
 }
 
 // docs/adr/2026-11-05-0130-the-orchestrator-links-a-new-card-when-it-files-it.md
@@ -1412,7 +1385,7 @@ export async function closeBuilders(fileDir, id, cardFinished, { handedBack, end
 export async function removeCardWorktrees(site, key, fileDir, item, { landed, own }) {
   const files = await builderFiles(fileDir, item.id);
   const records = await Promise.all(files.map((f) => readRecord(f)));
-  const trees = new Map([...[item, ...records].map((r) => r?.worktree), own].filter((t) => t?.path).map((t) => [t.path, t]));
+  const trees = new Map([...[item, ...records].map((r) => r?.worktree), ...(item.repo_worktrees ?? []), own].filter((t) => t?.path).map((t) => [t.path, t]));
   if (!trees.size) return [];
   const agentOf = (file) => path.basename(file, '.json').slice(String(item.id).length + 1) || 'main';
   const live = files.some((f) => launchLives(site, key, agentOf(f)));

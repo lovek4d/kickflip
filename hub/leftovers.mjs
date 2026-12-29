@@ -56,6 +56,12 @@ const recordedTrees = (manifest) => sureRead('the sweep waits for its next run',
         const use = { key, item, tree: record.worktree, base: item?.base || site.branch || 'main', lands: site.base, started: record.started ?? '', live: launchLives(site.dir, key, agent) };
         found.set(at, [...(found.get(at) ?? []), use]);
       }
+      // The worktrees a card had in other repos (board/rebase-run.mjs), which its records let go of.
+      const cards = [...items.map((item) => [`${source.slug}/${item.id}`, item]), ...[...archived].filter(([key]) => key.startsWith(`${source.slug}/`))];
+      for (const [key, item] of cards) for (const tree of item.repo_worktrees ?? []) {
+        const at = path.resolve(tree.path);
+        found.set(at, [...(found.get(at) ?? []), { key, item, tree, base: tree.base, started: '', live: launchLives(site.dir, key, 'main') }]);
+      }
     }
   }
   return found;

@@ -40,6 +40,7 @@ export const WAIT_KINDS = {
   look: { step: 'look at the long run', wakes: 'at once', once: true },
   launch: { step: "start what the board hasn't", wakes: 'at once' },
   'pr-comment': { step: 'answer the PR comment', wakes: 'at once' },
+  'pr-state': { step: "see to the task's PR", wakes: 'at once', holds: ['block'] },
   'passed-over': { step: 'find out why the pull skips it', wakes: 'at once' },
   summary: { step: "write the bell's summary", wakes: 'at once' },
   tests: { step: 'look into the slow tests', wakes: 'at once' },

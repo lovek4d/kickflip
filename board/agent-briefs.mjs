@@ -182,14 +182,16 @@ export function landerBrief({ route, tools, key, ref, ticket = null, title, thre
 }
 
 // docs/adr/2026-11-06-0200-the-board-rebases-a-conflicting-pr-with-a-headless-run.md
-// The brief for a rebase run, launched when the card's open PR, pr, conflicts with its base. card as builderBrief's. Its
+// The brief for a rebase run, launched when the card's open PR, pr, in prRepo when that is another repo than the board's,
+// conflicts with its base. card as builderBrief's. Its
 // progress lines are the card's status line, so the brief gives their words; a conflict it can't resolve is a judgment
 // call, which hands the card to the orchestrator.
-export function rebaseBrief({ route, tools, key, ref, title, thread, worktree, base, pr, resumed = false }) {
+export function rebaseBrief({ route, tools, key, ref, title, thread, worktree, base, pr, prRepo = '', resumed = false }) {
   const c = commandsFor({ route, role: 'builder', tools });
+  const PR = `PR ${prRepo}#${pr}`;
   return [
     ...(resumed ? [`The board resumes you, the builder of task ${ref}, for this run: the lines below are your brief for it.`] : []),
-    `You are the headless rebase run for task ${ref} (${key}, "${title}") on the kickflip board /${route}. Its PR #${pr} conflicts with ${base}; rebase its branch onto ${base} so the PR is clean again. Nobody watches this session, so never wait on a person. Work only in ${worktree}, and never restart the hub or a board server.`,
+    `You are the headless rebase run for task ${ref} (${key}, "${title}") on the kickflip board /${route}. Its ${PR} conflicts with ${base}; rebase its branch onto ${base} so the PR is clean again. Nobody watches this session, so never wait on a person. Work only in ${worktree}, and never restart the hub or a board server.`,
     '',
     `1. Run ${c.call('builder start', { key, kind: 'build', label: 'Rebase', phase: 'building', progress: `Rebase run started · fetching ${base}` })}. If it refuses, stop.`,
     `2. Run \`git fetch origin\`, then \`${rebase(`origin/${base}`)}\`. Resolve each conflict keeping both sides' intent, \`git add\` it and continue with \`git -c core.commentChar=';' rebase --continue\`. Report each step with ${c.call('builder progress', { key, phase: 'building', text: '<line>' })}, the board adds the phase word, in these words: "Rebasing onto ${base} · resolving <n> files".`,
@@ -199,7 +201,7 @@ export function rebaseBrief({ route, tools, key, ref, title, thread, worktree, b
     threadLine(c, key),
     EDITS,
     '',
-    `To finish, run ${finishCommand(c, key)}, the text saying what you resolved. It runs the tests the change affects once before it pushes the branch to PR #${pr} with --force-with-lease; the PR stays as it is.`,
+    `To finish, run ${finishCommand(c, key)}, the text saying what you resolved. It runs the tests the change affects once before it pushes the branch to ${PR} with --force-with-lease; the PR stays as it is.`,
     `- If it refuses because someone pushed to the branch since your fetch, fetch and rebase again (step 2), then run done again.`,
     '- On a failing typecheck or tests, fix, commit, and run done again (else step 4).',
   ].join('\n');

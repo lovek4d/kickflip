@@ -2614,9 +2614,11 @@ test("a card waiting on its owner step reads what its code check waits for, or t
 });
 
 // docs/adr/2026-11-04-1913-a-board-can-skip-the-draft.md
-test('a draft PR waits in In Review with Action needed "Review draft PR #N" from the moment it opens, whatever its CI, which still shows', () => {
+test('a draft PR waits in In Review with Action needed "Review draft PR #N" from the moment it opens, unless its CI is red, which its fix run takes', () => {
   const card = (checks, item = {}) => board({ pr: { ...greenDraft, checks: { state: checks } }, item }).items.find((i) => i.key === 'w/A1');
-  for (const checks of ['pending', 'fail', 'pass', 'none']) {
+  const red = card('fail');
+  assert.deepEqual([red.lane, red.waitsOn, red.next, red.action], ['review', null, 'Fix the failing CI', null]);
+  for (const checks of ['pending', 'pass', 'none']) {
     const c = card(checks);
     assert.deepEqual([c.lane, c.waitsOn, c.next, c.action, resolvedByOf(c.action), c.pr.checks.state],
       ['review', 'ready', 'Review draft PR #7', { kind: 'ready', url: 'https://github.com/o/r/pull/7', label: 'Review draft PR #7' }, 'github', checks], checks);
@@ -2980,10 +2982,10 @@ test('rebasesDue lists each open card whose PR, draft or ready, conflicts, once 
   const items = (p, extra = {}) => board({ pr: p, ...extra }).items;
   assert.deepEqual(rebasesDue(items(pr()), {}, () => 'main'), [{ key: 'w/A1', pr: 7, branch: 'by-hand', base: 'main', conflict: 'aaaaaaaaaa@main' }], 'a draft too');
   // docs/adr/2026-11-21-2333-a-task-can-keep-its-own-pr-base.md: a card with its own base conflicts with that one.
-  assert.deepEqual(rebasesDue(items(pr()), { 'w/A1': 'aaaaaaaaaa@main' }, (key) => (key === 'w/A1' ? 'agent-main' : 'main')).map((d) => [d.base, d.conflict]), [['agent-main', 'aaaaaaaaaa@agent-main']], "the card's own base");
+  assert.deepEqual(rebasesDue(items(pr()), { 'w/A1': ['aaaaaaaaaa@main'] }, (key) => (key === 'w/A1' ? 'agent-main' : 'main')).map((d) => [d.base, d.conflict]), [['agent-main', 'aaaaaaaaaa@agent-main']], "the card's own base");
   assert.deepEqual(rebasesDue(items(pr({ isDraft: false })), {}, () => 'main').map((d) => d.key), ['w/A1']);
-  assert.deepEqual(rebasesDue(items(pr()), { 'w/A1': 'aaaaaaaaaa@main' }, () => 'main'), [], 'one run per conflict');
-  assert.deepEqual(rebasesDue(items(pr({ headRefOid: 'bbbbbbbbbb' })), { 'w/A1': 'aaaaaaaaaa@main' }, () => 'main').map((d) => d.conflict), ['bbbbbbbbbb@main'], 'a new head conflicting again');
+  assert.deepEqual(rebasesDue(items(pr()), { 'w/A1': ['aaaaaaaaaa@main'] }, () => 'main'), [], 'one run per conflict');
+  assert.deepEqual(rebasesDue(items(pr({ headRefOid: 'bbbbbbbbbb' })), { 'w/A1': ['aaaaaaaaaa@main'] }, () => 'main').map((d) => d.conflict), ['bbbbbbbbbb@main'], 'a new head conflicting again');
   for (const [why, p, extra] of [
     ['mergeable', pr({ mergeable: 'MERGEABLE' })],
     ['unknown', pr({ mergeable: 'UNKNOWN' })],
@@ -3776,14 +3778,18 @@ test("a land's second test try says so on the card and why, with its builder's r
 });
 
 // docs/adr/2026-11-19-1500-red-ci-on-a-cards-pr-launches-its-builder.md
-test('fixesDue lists each card whose ready PR has red CI and no builder, once per head and failing checks', () => {
+test('fixesDue lists each card whose open PR has red CI and no builder, once per head and failing checks', () => {
   const red = (extra) => ({ ...greenDraft, isDraft: false, headRefOid: 'aaaaaaaaaa', headRefName: 'feat-a', checks: { state: 'fail' }, failing: ['lint', 'unit'], ...extra });
   const items = (p, extra = {}) => board({ pr: p, ...extra }).items;
   assert.deepEqual(fixesDue(items(red()), {}), [{ key: 'w/A1', pr: 7, branch: 'feat-a', failing: ['lint', 'unit'], fix: 'aaaaaaaaaa:lint,unit', ran: { head: 'aaaaaaaaaa', base: null } }]);
   assert.deepEqual(fixesDue(items(red()), { 'w/A1': 'aaaaaaaaaa:lint,unit' }), [], 'one run per head and failing set');
   assert.deepEqual(fixesDue(items(red({ headRefOid: 'bbbbbbbbbb' })), { 'w/A1': 'aaaaaaaaaa:lint,unit' }).map((d) => d.fix), ['bbbbbbbbbb:lint,unit'], 'a new head gone red again');
   assert.deepEqual(fixesDue(items(red({ failing: ['e2e'] })), { 'w/A1': 'aaaaaaaaaa:lint,unit' }).map((d) => d.fix), ['aaaaaaaaaa:e2e'], 'another check failing');
-  assert.deepEqual(fixesDue(items(red({ isDraft: true })), {}), [], 'a red draft waits for the owner unless the board skips the draft');
+  // [Each pull request state that needs someone has code or a wait](../docs/adr/2026-12-29-1400-each-pull-request-state-that-needs-someone-has-code-or-a-wait.md)
+  assert.deepEqual(fixesDue(items(red({ isDraft: true })), {}).map((d) => d.fix), ['aaaaaaaaaa:lint,unit'], 'a red draft on a board that leaves it to the owner');
+  const held = { ci_ran: { head: 'aaaaaaaaaa', base: 'base1' } };
+  const [heldDraft] = items(red({ isDraft: true, baseTip: 'base1' }), { item: held });
+  assert.deepEqual([fixesDue([heldDraft], {}), heldDraft.waitsOn], [[], 'ready'], "a red draft no run starts on is the owner's");
   assert.deepEqual(fixesDue(board({ pr: red({ isDraft: true }), skipDraft: true }).items, {}).map((d) => d.key), ['w/A1'], 'a red draft on a board that skips the draft');
   for (const [why, p, extra] of [
     ['green', red({ checks: { state: 'pass' } })],

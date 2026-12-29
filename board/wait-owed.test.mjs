@@ -17,7 +17,7 @@ const CARD = Object.keys(WAIT_KINDS).filter((kind) => !OFF_CARD.includes(kind));
 // Someone waits on the orchestrator's answer to these, so nothing on the card takes them off it.
 const ANSWERS = ['reply', 'slack', 'answer', 'staging', 'brief', 'grill', 'prototype', 'visual', 'pr-comment', 'stopped'];
 const WORK = CARD.filter((kind) => !ANSWERS.includes(kind));
-const BLOCKED = ['unplanned', 'refused', 'resuming', 'unblocked', 'unowned', 'calls', 'checking', 'land-fix'];
+const BLOCKED = ['unplanned', 'refused', 'resuming', 'unblocked', 'unowned', 'calls', 'checking', 'land-fix', 'pr-state'];
 const RESTARTED = ['unblocked', 'unowned', 'stale', 'calls', 'checking'];
 
 const facts = (more = {}) => ({ writes: [], unblockedAt: null, resumedAt: null, blockEndedAt: null, unblockCheck: null, ...more });

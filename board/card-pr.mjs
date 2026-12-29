@@ -24,11 +24,13 @@ export function dropPR(key, item, ref, repo) {
   return p;
 }
 
-// The ref of card key's PR number pr, in the repo the card holds it in, for a line that names it.
-export async function cardPRRef(site, key, pr) {
+// The ref of card key's PR number pr, in repo, else in the repo the card holds it in, for a line that names it.
+/** @param {string} site @param {string} key @param {number} pr @param {string} [repo] */
+export async function cardPRRef(site, key, pr, repo) {
+  if (repo) return prRefOf({ repo, number: pr });
   const { itemFile, item } = await readItem(site, key);
-  const repo = boardRepoOf(site, itemFile);
-  return prRefOf(cardPRs(item, repo).find((p) => p.number === pr) ?? { number: pr }, repo);
+  const own = boardRepoOf(site, itemFile);
+  return prRefOf(cardPRs(item, own).find((p) => p.number === pr) ?? { number: pr }, own);
 }
 
 // The number of the card's unmerged PR in its board's repo, which a finish pushes to instead of opening one, or null.

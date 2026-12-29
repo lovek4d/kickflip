@@ -1,5 +1,5 @@
 // A card's waits on the orchestrator that a PR opens (domain.mjs orchestratorWaitsOf): each PR comment or review queued
-// on it.
+// on it, and each state of a PR that no code sees to (prStateWaits).
 
 // [Every message wakes the orchestrator; only a kickflip message gets LLM words back](../docs/adr/2026-12-08-2304-every-message-wakes-the-orchestrator-and-only-a-kickflip-message-gets-llm-words-back.md):
 // the orchestrator handles every message; only one naming kickflip takes words back, and anything else it does ends
@@ -63,4 +63,22 @@ export function prCommentWaits(it, facts) {
     const held = told && !done;
     return { kind: PR_COMMENT, since: c.at, id: c.id, who: c.who, words: c.words, url: c.url, next: held ? BUILDER_ANSWERS : PR_COMMENT_NEXT(c, it), ...(told ? { owed: held ? null : done } : {}), ...(c.bot || held ? {} : { from: 'outside' }) };
   });
+}
+
+// [Each pull request state that needs someone has code or a wait](../docs/adr/2026-12-29-1400-each-pull-request-state-that-needs-someone-has-code-or-a-wait.md)
+const WRITES_END_IT = 'a thread line ends the wait';
+const REFUSED_NEXT = {
+  merge: (r, name) => `Auto merge left PR ${name} unmerged: ${r.said}. See to that; ${WRITES_END_IT}`,
+  update: (r, name) => `Auto merge couldn't bring PR ${name} up to date with ${r.onto}: ${r.said}. Update its branch another way; ${WRITES_END_IT}`,
+};
+// The waits a card's PRs open by their state, each until the orchestrator writes a thread line: what auto merge was
+// refused (facts.prRefused, pr-refused.mjs), while the PR is open as it was when refused; and the task's first PR
+// coming up for review on a board with rules of its own (facts.firstPRAt, apply-change.mjs), while a PR of it is open.
+export function prStateWaits(it, facts) {
+  const open = it.prs.filter((p) => !['MERGED', 'CLOSED'].includes(p.state));
+  const nameOf = (r) => (r.repo === it.repo ? `#${r.pr}` : `${r.repo}#${r.pr}`);
+  const waits = facts.prRefused.filter((r) => open.some((p) => p.repo === r.repo && p.number === r.pr && p.headRefOid === r.head && (!r.state || p.mergeStateStatus === r.state)))
+    .map((r) => ({ kind: 'pr-state', since: r.at, next: REFUSED_NEXT[r.why](r, nameOf(r)) }));
+  if (facts.firstPRAt && open.length) waits.push({ kind: 'pr-state', since: facts.firstPRAt, next: `The task's PR is up for review: do what this board's rules ask for then, or nothing if they ask nothing; ${WRITES_END_IT}` });
+  return waits.filter((w) => String(facts.wroteAt ?? '') <= w.since);
 }

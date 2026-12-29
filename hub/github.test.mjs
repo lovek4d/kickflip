@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
-import { fakeGh, prView, writePR, writeReady, writeUser, writeIssueComments, writeReviewComments, writeReviews, writeMerge, writeOpen, calls, queried } from '../shared/fake-gh.mjs';
+import { fakeGh, prView, writePR, writeReady, writeUser, writeIssueComments, writeReviewComments, writeReviews, writeOpen, calls, queried } from '../shared/fake-gh.mjs';
 import { fakeLinear, linearWorld, eventLog, eventLogText } from '../shared/test-helpers.mjs';
 import { dayFile } from '../shared/retention.mjs';
 import { storedPRs } from '../shared/card-prs.mjs';
@@ -467,49 +467,6 @@ test("on a board that skips the draft, a blocked card's green draft stays a draf
   assert.deepEqual((await blocks.poll()).failed, []);
   assert.deepEqual(readied(), []);
   for (const id of ['C1', 'C2', 'C4']) assert.deepEqual(blocks.thread(`q/${id}`), [], id);
-});
-
-// docs/adr/2026-11-04-2045-the-merge-tap-and-auto-merge-run-in-code.md
-test("on a board with auto-merge on, the poll merges an approved, green, clean PR itself, and leaves commits after the approval to the session", async () => {
-  const go_ahead = { by: 'tap', at: '2026-11-04T09:00:00Z' };
-  const auto = fileBoard('auto', { slug: 'a', auto_merge: true }, [90, 91, 92, 93].map((number, n) => ({ id: `A${n + 1}`, prs: [{ number }], go_ahead })));
-  const manual = fileBoard('manual', { slug: 'm' }, [{ id: 'B1', prs: [{ number: 94 }] }]);
-  const ready = { reviewDecision: 'APPROVED', mergeStateStatus: 'CLEAN' };
-  const approval = (head) => [{ id: 1, state: 'APPROVED', submitted_at: '2026-11-04T10:00:00Z', commit_id: head, user: { login: 'ann-gh' } }];
-  writePR(home, 90, prView({ ...ready, head: 'aaa' })); writeReviews(home, 90, approval('aaa'));
-  writePR(home, 91, prView({ ...ready, head: 'bbb' })); writeReviews(home, 91, approval('aaa'));
-  writePR(home, 92, prView({ ...ready, mergeStateStatus: 'BLOCKED' })); writeReviews(home, 92, approval('abc1234567'));
-  writePR(home, 93, prView({ ...ready, isDraft: true })); writeReviews(home, 93, approval('abc1234567'));
-  writePR(home, 94, prView({ ...ready, head: 'ccc' })); writeReviews(home, 94, approval('ccc'));
-  const merges = () => calls(home).filter((a) => a[0] === 'pr' && a[1] === 'merge').map((a) => a[2]);
-  const before = merges().length;
-  const first = await auto.poll();
-  assert.deepEqual(first.failed, []);
-  assert.deepEqual(merges().slice(before), ['90']);
-  assert.equal(auto.wave().items[0].lane, 'done');
-  assert.equal(typeof auto.wave().items[0].prs[0].merged_at, 'string');
-  assert.equal(auto.thread('a/A1').at(-1).text, 'Merged PR o/r#90');
-  for (const id of ['A2', 'A3', 'A4']) assert.notEqual(auto.wave().items.find((i) => i.id === id).lane, 'done', id);
-  await manual.poll();
-  assert.deepEqual(merges().slice(before), ['90'], 'a board with auto-merge off merges none');
-
-  // gh refusing the merge is reported, and the card stays open.
-  writePR(home, 92, prView({ ...ready })); writeMerge(home, 92, { error: 'base branch policy prohibits the merge' });
-  const second = await auto.poll();
-  assert.deepEqual(second.failed, ['auto: could not merge a/A3 (gh pr merge #92 failed: base branch policy prohibits the merge)']);
-  assert.notEqual(auto.wave().items[2].lane, 'done');
-  // docs/adr/2026-12-07-1758-a-call-that-names-a-task-is-a-record-on-its-thread.md: each merge the poll tries is a
-  // record on its card's thread, with what it read and the hub as its actor; a board with auto-merge off records none.
-  const why = (pr) => `Auto merge is on and PR #${pr} is approved, green and clean.`;
-  const records = auto.records();
-  assert.deepEqual(records.map((e) => [e.call, e.key, e.result, e.reason]), [
-    ['auto-merge', 'a/A1', 'merged', why(90)],
-    ['auto-merge', 'a/A2', 'not merged', `${why(91)} ${records[1].reason.slice(why(91).length + 1)}`],
-    ['auto-merge', 'a/A3', 'not merged', `${why(92)} gh pr merge #92 failed: base branch policy prohibits the merge`],
-  ]);
-  assert.match(records[1].reason, /^Auto merge is on and PR #91 is approved, green and clean\. Not merged:/);
-  assert.deepEqual(records[0].inputs, { repo: 'o/r', pr: 90, reviewDecision: 'APPROVED', mergeStateStatus: 'CLEAN', checks: 'passed' });
-  assert.deepEqual(manual.records(), []);
 });
 
 test("the poll reads every PR on a card in its own repo, and closes the card only once all have merged or closed, one merged", async () => {

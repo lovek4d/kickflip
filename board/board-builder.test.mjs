@@ -9,7 +9,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { boardsManifest, boardWith, closeTask, home, at, site, write, read, lines, run, runAsync, board, onOrch, launched, threadOf, wave, question, git, commit, scratchRepo, worktree, boardWorktree, land, branches, record, itemOf, toolUse, toolResult, stopHook, ago, onHome, pollClock } from './board-fixture.mjs';
 import * as store from './store.mjs';
-import { startRebase } from './runs.mjs';
+import { startRebase } from './rebase-run.mjs';
 import { builtBoard } from './snapshot.mjs';
 import { orchestratorWaits } from './domain.mjs';
 import { boardWorktree as makeBoardWorktree } from './worktree.mjs';
@@ -1274,7 +1274,8 @@ test('one line marks where a build began: its move out of Todo, else one of its 
   await start(false);
   assert.deepEqual(words(), ['Moved to In Progress: slot available', 'Builder requested']);
   write(at('waves', 'w', 'agents', 'A1.json'), { ...record(), done: new Date().toISOString() });
-  await startRebase(site('orch'), 'w/A1', { pr: 7, conflict: 'x@main', base: 'main' });
+  fs.mkdirSync(at('wt'));
+  await startRebase(site('orch'), 'w/A1', { pr: 7, conflict: 'x@main', base: 'main', branch: 'A1' });
   assert.deepEqual(words().slice(2).map((w) => w.replace(/PR \S+/, 'PR 7')), ['Rebase requested: PR 7 conflicts with main']);
 });
 

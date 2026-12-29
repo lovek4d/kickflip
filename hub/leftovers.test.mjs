@@ -40,6 +40,22 @@ test("the sweep removes a closed task's clean worktree, and one holding unlanded
   assert.equal(git(repo, 'worktree', 'list', '--porcelain').split('\n\n').length, 1, 'git lists only the repo itself');
 });
 
+// [Each pull request state that needs someone has code or a wait](../docs/adr/2026-12-29-1400-each-pull-request-state-that-needs-someone-has-code-or-a-wait.md)
+test("the sweep removes the worktree a closed task had in another repo, and leaves an open task's", async (t) => {
+  onHome(t);
+  const repo = scratchRepo();
+  const dir = tree('A1-o-site');
+  git(repo, 'worktree', 'add', '--quiet', '-b', 'feat', dir, 'main');
+  const file = at('waves', 'w', 'wave.json');
+  const wave = read(file);
+  write(file, { ...wave, items: wave.items.map((it) => (it.id === 'A1' ? { ...it, repo_worktrees: [{ path: dir, branch: 'feat', repo, base: 'main' }] } : it)) });
+  const stale = new Date(Date.now() - 2 * DAY);
+  fs.utimesSync(dir, stale, stale);
+  assert.deepEqual((await sweepLeftovers()).worktrees, []);
+  closeOn('A1', new Date().toISOString());
+  assert.deepEqual((await sweepLeftovers()).worktrees, [dir]);
+});
+
 // [A failed read never counts as an empty file](../docs/adr/2026-12-22-1406-a-failed-read-never-counts-as-an-empty-file.md)
 test("the sweep removes nothing while a file that says whose a worktree is can't be read, and the next one does", async (t) => {
   onHome(t);

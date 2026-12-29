@@ -19,7 +19,8 @@ import { breakOwnerCheck } from './owner-step.mjs';
 import { queuePRComment, skipPRComment } from './pr-comments.mjs';
 import { appendNotes, clearNext, clearOwnerWait, discuss, leadNotes, markWaiting, planAgain, publishQuestions, resolveAnswered, settleAnswers } from './questions.mjs';
 import { clearRecommends, dismissRecommend, recommendReply } from './recommend.mjs';
-import { abandonLaunch, clearStall, closeRecord, endFixRun, markStalled, recordRebase, stopHeldMerge, verifyCalls } from './runs.mjs';
+import { abandonLaunch, clearStall, closeRecord, endFixRun, markStalled, stopHeldMerge, verifyCalls } from './runs.mjs';
+import { recordRebase } from './rebase-run.mjs';
 import { keepTicketRetry } from './task-ticket.mjs';
 
 process.env.KICKFLIP_LOCK_RETRY_MS = '0';

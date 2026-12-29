@@ -15,8 +15,8 @@ export const markRework = (item, from, to) => {
 // domain.mjs buildBoard places a card that only the owner can move on (docs/adr/2026-10-29-1639-the-lane-follows-who-acts-next.md).
 // A reopened card has left Done whatever its PR's state. A card whose every PR closed without merging waits in In Review
 // for the owner's Done. An open PR is In Review, a draft too whatever its CI, apart
-// from red CI on a PR the board marks ready itself, which goes back to Claude: one out of draft, or a draft while the
-// board skips the draft (docs/adr/2026-11-04-1913-a-board-can-skip-the-draft.md). A card the board's rebase run works on
+// from red CI that goes back to Claude: on a PR out of draft, or on a draft the board fixes (fixesReds), as any is while the
+// board skips the draft (docs/adr/2026-11-04-1913-a-board-can-skip-the-draft.md, ci-fix.mjs fixesDraft). A card the board's rebase run works on
 // (rebasing) stays in its open PR's lane while the run builds and once it hands back
 // (docs/adr/2026-11-06-0200-the-board-rebases-a-conflicting-pr-with-a-headless-run.md). running and checking are the
 // card's runs that can change its code, and busy is any run or hand-back: one that can't (an install run, a lander)
@@ -24,11 +24,11 @@ export const markRework = (item, from, to) => {
 // (docs/adr/2026-11-06-1546-only-a-run-that-changes-code-moves-an-in-review-card.md). A card stored In Review on PRs
 // GitHub hasn't read yet (pr null), as its PR's opening leaves it, stays there until the poll reads them
 // ([A PR GitHub hasn't read yet keeps its card In Review](../docs/adr/2026-12-15-1437-a-pr-github-hasnt-read-yet-keeps-its-card-in-review.md)).
-export function laneOf(item, pr, running, checking, pushed, reopened, skipDraft, rebasing, busy) {
+export function laneOf(item, pr, running, checking, pushed, reopened, fixesReds, rebasing, busy) {
   if (!reopened && (item.lane === 'done' || pr?.state === 'MERGED')) return 'done';
   if ((running || checking) && !rebasing) return 'progress';
   if (pushed || (!reopened && pr?.state === 'CLOSED')) return 'review';
-  if (pr?.state === 'OPEN') return pr.checks?.state === 'fail' && (!pr.isDraft || skipDraft) ? 'progress' : 'review';
+  if (pr?.state === 'OPEN') return pr.checks?.state === 'fail' && (!pr.isDraft || fixesReds) ? 'progress' : 'review';
   if (!pr && !reopened && item.lane === 'review' && hasPR(item)) return 'review';
   return pr || busy ? 'progress' : 'todo';
 }

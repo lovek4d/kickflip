@@ -16,7 +16,7 @@ import { editItem } from './edit-item.mjs';
 import { boardConfig, itemSources, readJSON } from './files.mjs';
 import { boardRepoOf } from './settings.mjs';
 import { ownerWords } from './owner-words.mjs';
-import { onlyRebased } from './runs.mjs';
+import { boardsOwnSince } from './after-approval.mjs';
 import { BoardError, fail, needSite, text } from './checks.mjs';
 import { appendCommand, appendMessage, appendStatus, commitRefs, loadToChange, prsInputs, readThreadLog, shownCard, threadFile } from './cards.mjs';
 import { closeCard } from './close.mjs';
@@ -26,8 +26,11 @@ import { mergedBefore } from './close-cause.mjs';
 const AFTER_APPROVAL = 'commits after the approval';
 const MANUAL_STEPS = 'manual steps';
 // A merge the card or its PRs hold back, which the hub's auto-merge leaves to the session and reports as no fault. told,
-// here and on a failure, says a tapped merge's thread line has the reason (tapPRMerge).
-const notMerged = (why) => { throw Object.assign(new BoardError(`Not merged: ${why}.`), { notMerged: true, told: true }); };
+// here and on a failure, says a tapped merge's thread line has the reason (tapPRMerge). refused, on either, is the PR
+// that stays unmerged until someone acts, {repo, pr, head, said}, which the hub's auto-merge keeps on the card.
+/** @param {string} why @param {object} [refused] */
+const notMerged = (why, refused) => { throw Object.assign(new BoardError(`Not merged: ${why}.`), { notMerged: true, told: true, refused }); };
+const refusalOf = (p, said) => ({ repo: p.repo, pr: p.number, head: p.view.headRefOid, said });
 // The PRs of prs GitHub merged, each with its time, states being GitHub's view of each.
 const mergedOf = (prs, states) => prs.map((p, i) => ({ ...p, at: states[i].mergedAt })).filter((_, i) => states[i].state === 'MERGED');
 
@@ -163,16 +166,18 @@ async function runMerge(site, key, { afterApproval, confirmed, tapped, anyway } 
   const limited = (until) => appendStatus(site, key, 'gh-limited', { what: 'Not merged', words: limitWords(until) });
   // A failure after the tap's "Merge requested" line says why in the thread, as the tap was answered before the merge
   // began; one GitHub's limit refused has its line already.
-  /** @param {string} why @param {{limited?: string, whole?: string}} [error] */
-  const failed = async (why, { limited: until, whole } = {}) => {
+  /** @param {string} why @param {{limited?: string, whole?: string, refused?: object}} [error] */
+  const failed = async (why, { limited: until, whole, refused } = {}) => {
     if (until) await limited(until);
     else if (tapped) await appendStatus(site, key, 'merge-refused', { why, whole });
-    throw Object.assign(new BoardError(why), { told: true });
+    throw Object.assign(new BoardError(why), { told: true, refused });
   };
-  // command, a gh call, failed with answer.
-  const failedAt = (command, answer, after = '') => {
+  // command, a gh call, failed with answer; merging the PR it was to merge, which GitHub refused when it answered.
+  /** @param {string} command @param {any} answer @param {{merging?: any, after?: string}} [of] */
+  const failedAt = (command, answer, { merging, after = '' } = {}) => {
     const { reason, whole } = ghFailure(answer);
-    return failed(`${command} failed: ${reason}${after}`, { limited: answer.limited, whole });
+    const why = `${command} failed: ${reason}${after}`;
+    return failed(why, { limited: answer.limited, whole, refused: merging && !answer.limited && !answer.unanswered ? refusalOf(merging, why) : undefined });
   };
   let fetched;
   try { fetched = await Promise.all(prs.map((p) => fetchPR({ repo: p.repo, pr: p.number, since: undefined, comments: false }))); } catch (e) {
@@ -192,18 +197,21 @@ async function runMerge(site, key, { afterApproval, confirmed, tapped, anyway } 
   const reasons = [], judged = [];
   const owners = (reason, cli) => { reasons.push(tapped ? reason : `${reason}: ${cli}`); judged.push(reason); };
   const named = (p, r) => (prs.length > 1 ? `${prNames([p], repo)} ${r}` : r);
-  let after = false;
+  let after = null;
   // docs/adr/2026-11-06-0200-the-board-rebases-a-conflicting-pr-with-a-headless-run.md: the board's rebase-only pushes
-  // after the approval are trivial, and the merge says so.
-  let rebasedOnly = false;
+  // and branch updates after the approval are trivial, and the merge says so.
+  const trivial = new Set();
   for (const p of open) {
     const { view, reviews } = p;
     const { failing, pending } = reportOf(p, { pr: p.number, since: now, me: null });
     reasons.push(...mergeBlockers({ ...view, checks: { state: failing.length ? 'fail' : pending ? 'pending' : 'pass', failing, pending } }, { needsApproval }).map((r) => named(p, r)));
     const approved = reviews.filter((r) => r.state === 'APPROVED').sort((a, b) => String(a.submitted_at).localeCompare(String(b.submitted_at))).at(-1)?.commit_id;
     let later = Boolean(approved && view.headRefOid && approved !== view.headRefOid);
-    if (later && afterApproval === undefined && onlyRebased(item, approved, view.headRefOid)) { later = false; rebasedOnly = true; }
-    after ||= later;
+    if (later && afterApproval === undefined) {
+      const did = await boardsOwnSince(item, p, approved, view.headRefOid).catch((e) => failed(e.message, e));
+      if (did) { later = false; trivial.add(did); }
+    }
+    if (later) after ??= p;
     if (later && afterApproval === undefined) owners(named(p, AFTER_APPROVAL), `pass --after-approval "<why they are trivial>" when they are, else pr rereview ${key} asks the approver to look again`);
   }
   if (!open.length) reasons.push(prs.length > 1 ? 'every PR is closed' : 'PR is closed');
@@ -217,7 +225,8 @@ async function runMerge(site, key, { afterApproval, confirmed, tapped, anyway } 
   const offered = anyway && !hard && judged.length > 0 && mergeAnywayOf(await readThreadLog(threadFile(site, key)), open.map((p) => p.view)) !== null;
   if (hard || (judged.length && !offered)) {
     if (tapped) await appendStatus(site, key, 'merge-refused', { why: reasons.join('; ') }, hard ? {} : { anyway: open.map((p) => p.view.headRefOid) });
-    notMerged(reasons.join('; '));
+    const why = reasons.join('; ');
+    notMerged(why, !hard && after ? refusalOf(after, why) : undefined);
   }
   // docs/adr/2026-11-11-1700-commits-are-conventional-and-name-their-card-in-a-refs-trailer.md: the squash commit is the
   // PR's title, ending " (<ticket>)" with the card's ticket and not GitHub's " (#<PR>)"
@@ -230,7 +239,10 @@ async function runMerge(site, key, { afterApproval, confirmed, tapped, anyway } 
     if (viewed.status !== 0) await failedAt(`gh pr view ${prNames([p], repo)}`, viewed);
     const source = JSON.parse(viewed.stdout);
     const fault = subjectFault(source.title);
-    if (fault) await failed(`PR ${prNames([p], repo)}'s title "${source.title}" ${fault}; retitle it with gh pr edit ${p.number} --repo ${p.repo} --title "<type>(<scope>): <summary>" and merge again`);
+    if (fault) {
+      const why = `PR ${prNames([p], repo)}'s title "${source.title}" ${fault}; retitle it with gh pr edit ${p.number} --repo ${p.repo} --title "<type>(<scope>): <summary>" and merge again`;
+      await failed(why, { refused: refusalOf(p, why) });
+    }
     sources.push(source);
   }
   const done = [];
@@ -240,13 +252,13 @@ async function runMerge(site, key, { afterApproval, confirmed, tapped, anyway } 
     const message = ['--subject', withTicket(title, ticket), '--body', squashBody(refs, body, commits)];
     const merged = await gh(['pr', 'merge', String(p.number), '--repo', p.repo, '--squash', ...message], { timeout: 120_000 });
     if (tapped && merged.unanswered) throw Object.assign(new Error(`gh pr merge ${prNames([p], repo)} ended with no answer from GitHub`), { unanswered: true });
-    if (merged.status !== 0) await failedAt(`gh pr merge ${prNames([p], repo)}`, merged, done.length ? ` (merged ${prNames(done, repo)} before it)` : '');
+    if (merged.status !== 0) await failedAt(`gh pr merge ${prNames([p], repo)}`, merged, { merging: p, after: done.length ? ` (merged ${prNames(done, repo)} before it)` : '' });
     done.push(p);
   }
   // The merge is the board's status line, then the owner's words on the manual steps and what a Merge anyway tap merged
   // past, and the orchestrator's words on it, when it gave any, its message after.
   const said = [afterApproval !== undefined && `After the approval: ${text(afterApproval, '--after-approval')}`,
-    rebasedOnly && `After the approval: only the board's rebase onto ${item.rebased.at(-1).base}.`].filter(Boolean);
+    trivial.size > 0 && `After the approval: only the board's ${[...trivial].join(' and ')}.`].filter(Boolean);
   const set = await closeCard(site, key, 'merge', { merged: done });
   if (steps) await appendStatus(site, key, 'steps-words', { words: steps });
   if (judged.length) await appendStatus(site, key, 'merged-anyway', { why: judged.join('; ') });

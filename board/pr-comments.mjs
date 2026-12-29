@@ -9,7 +9,7 @@ import { recordPost } from './outside-posts.mjs';
 import { fetchPR, reportOf, githubLogin, postToPR, CLAUDE_MARK, signed, marked, commitLink, commitOnPR } from '../hub/pr-report.mjs';
 import { githubSignOffLine } from '../hub/slack.mjs';
 import { cardPRs, hasPR, parsePRRef, prComments, prNames, prRefOf } from '../shared/card-prs.mjs';
-import { onlyRebased } from './runs.mjs';
+import { boardsOwnSince } from './after-approval.mjs';
 import { loadToChange, appendStatus, readThreadLog, threadFile } from './cards.mjs';
 import { readItem } from './done-archive.mjs';
 
@@ -168,8 +168,8 @@ export async function fixPRComment(site, key, id, { verb, commit }) {
   return { lines: [`posted on PR ${name}: ${url}`, `fixed ${comment.who}'s PR comment ${id} on ${key}`] };
 }
 
-// `pr rereview <task>`: on each open PR of the task whose head moved past its newest approval (not by the board's
-// rebase alone), asks that approver to look again in a fixed line naming the head commit, once per head: the thread's
+// `pr rereview <task>`: on each open PR of the task whose head moved past its newest approval (not by the board's own
+// doing alone, after-approval.mjs), asks that approver to look again in a fixed line naming the head commit, once per head: the thread's
 // rereview-asked line stores the ask, rereview {repo, pr, who, head}, and a PR asked of that approver at its head is
 // skipped. Refused when no PR is left to ask. → {lines}
 export async function askRereview(site, key) {
@@ -188,7 +188,8 @@ export async function askRereview(site, key) {
     try { fetched = await fetchPR({ repo: p.repo, pr: p.number, comments: false }); } catch (e) { fail(e.message); }
     const { view, reviews } = fetched;
     const approval = reviews.filter((r) => r.state === 'APPROVED').sort((a, b) => String(a.submitted_at).localeCompare(String(b.submitted_at))).at(-1);
-    if (view.state !== 'OPEN' || !approval?.user?.login || approval.commit_id === view.headRefOid || onlyRebased(item, approval.commit_id, view.headRefOid)) continue;
+    if (view.state !== 'OPEN' || !approval?.user?.login || approval.commit_id === view.headRefOid
+      || await boardsOwnSince(item, p, approval.commit_id, view.headRefOid).catch((e) => fail(e.message))) continue;
     const inputs = { who: approval.user.login, pr: prRefOf({ repo: p.repo, number: p.number }), sha: view.headRefOid.slice(0, 7) };
     const rereview = { repo: p.repo, pr: p.number, who: approval.user.login, head: view.headRefOid };
     (wasAsked(rereview) ? skipped : asks).push({ ...p, inputs, rereview });

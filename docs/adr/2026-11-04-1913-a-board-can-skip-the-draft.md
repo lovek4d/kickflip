@@ -1,6 +1,6 @@
 # A board can skip the draft, and a draft waits in In Review on the owner
 
-Superseded in part by [Landing is one choice](2026-11-05-0200-landing-is-one-choice-draft-pr-ready-pr-or-merge.md): Board settings shows `skip_draft` on as the Landing choice Ready PR, not a Skip the draft switch, with no note under it about Auto-merge.
+Superseded in part by [Landing is one choice](2026-11-05-0200-landing-is-one-choice-draft-pr-ready-pr-or-merge.md): Board settings shows `skip_draft` on as the Landing choice Ready PR, not a Skip the draft switch, with no note under it about Auto-merge. Amended by [each pull request state that needs someone has code or a wait](2026-12-29-1400-each-pull-request-state-that-needs-someone-has-code-or-a-wait.md): with the setting off, a red draft gets a fix run before it is the owner's to review.
 
 Card #205, a follow-up from #195. Owner, 11/04: "there should be a setting for whether to skip the draft stage or not. And if it is enabled, then it automatically marks a draft as ready and pushes it into the review lane." And on #195's PR boards: "the draft should go to In review, but be Action needed for me with the next item. In progress is strictly things that are being implemented."
 

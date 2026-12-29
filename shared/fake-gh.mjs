@@ -18,6 +18,10 @@ export const writePRFiles = (dir, n, value) => write(dir, 'pr-files', n, value);
 export const writePRCommits = (dir, n, value) => write(dir, 'pr-commits', n, value);
 // {sha}: the merge base gh api repos/<repo>/compare/<base>...<head> answers for PR n's head (keyed by n).
 export const writeMergeBase = (dir, n, sha) => write(dir, 'merge-base', n, { sha });
+// {status, message}: gh api -X PUT repos/<repo>/pulls/<n>/update-branch is refused with GitHub's answer; null lets it through.
+export const writeUpdateBranch = (dir, n, value) => write(dir, 'update-branch', n, value);
+// {parents: [{sha}], committer: {login}, commit: {verification: {verified}}}: what gh api repos/<repo>/commits/<sha> answers.
+export const writeCommit = (dir, sha, value) => write(dir, 'commit', sha, value);
 // {error}: gh pr merge <n> fails, printing error.
 export const writeMerge = (dir, n, value) => write(dir, 'merge', n, value);
 // What gh pr view <n> --json title,body,commits answers, for a merge's squash message.
@@ -183,6 +187,14 @@ if (args.length === 5 && args[0] === 'pr' && args[1] === 'ready' && /^\\d+$/.tes
   try { refused = JSON.parse(fs.readFileSync(fixture('ready', args[4], args[2]), 'utf8')).error; } catch {}
   if (refused) { console.error(refused); process.exit(1); }
   console.log('✓ Pull request ' + args[4] + '#' + args[2] + ' is marked as "ready for review"');
+  process.exit(0);
+}
+const updated = args.length === 6 && args[0] === 'api' && args[2] === 'PUT' && args[5].startsWith('expected_head_sha=') ? /^repos\\/([^/]+\\/[^/]+)\\/pulls\\/(\\d+)\\/update-branch$/.exec(args[3]) : null;
+if (updated) {
+  let refused = null;
+  try { refused = JSON.parse(fs.readFileSync(fixture('update-branch', updated[1], updated[2]), 'utf8')); } catch {}
+  console.log(JSON.stringify(refused ? { message: refused.message, status: String(refused.status) } : { message: 'Updating pull request branch.' }));
+  if (refused) { console.error('gh: ' + refused.message + ' (HTTP ' + refused.status + ')'); process.exit(1); }
   process.exit(0);
 }
 // A review requested with gh api repos/<repo>/pulls/<n>/requested_reviewers -f reviewers[]=<login>: goes through, or
@@ -372,6 +384,7 @@ if (args.length === 7 && args[0] === 'pr' && args[1] === 'view' && /^\\d+$/.test
 let file;
 let list = false;
 if (args.length === 7 && args[0] === 'pr' && args[1] === 'view' && /^\\d+$/.test(args[2]) && args[3] === '--repo' && args[5] === '--json' && args[6] === ${JSON.stringify(PR_VIEW_FIELDS)}) file = fixture('pr', args[4], args[2]);
+else if (args.length === 2 && args[0] === 'api' && /^repos\\/[^/]+\\/[^/]+\\/commits\\/\\w+$/.test(args[1])) file = path.join(dir, 'commit', args[1].split('/').at(-1) + '.json');
 else if (args.length === 2 && args[0] === 'api' && args[1] === 'user') file = path.join(dir, 'user.json');
 else if (args.length === 2 && args[0] === 'api' && /^users\\/[\\w-]+$/.test(args[1])) file = path.join(dir, 'github-users', args[1].slice(6) + '.json');
 else if (args.length === 4 && args[0] === 'api' && args[1] === '--paginate' && args[2] === '--slurp' && /^repos\\/[^/]+\\/[^/]+\\/collaborators$/.test(args[3])) {

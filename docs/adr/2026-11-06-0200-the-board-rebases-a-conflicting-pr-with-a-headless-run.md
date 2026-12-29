@@ -1,6 +1,6 @@
 # The board rebases a conflicting PR with a headless run
 
-Amended by [A rebase run typechecks the apps it touched](2026-12-21-2240-a-rebase-run-typechecks-the-apps-it-touched.md).
+Amended by [A rebase run typechecks the apps it touched](2026-12-21-2240-a-rebase-run-typechecks-the-apps-it-touched.md), and by [each pull request state that needs someone has code or a wait](2026-12-29-1400-each-pull-request-state-that-needs-someone-has-code-or-a-wait.md): a PR in another repo gets the run too, and an update of the branch by GitHub that the hub asked for is trivial after an approval as well.
 
 SKILL.md had the session's GitHub tick rebase a PR whose `mergeable` read CONFLICTING "through its builder", and do it again for every PR a merge left conflicting. #237 (from #180's audit, row 13) moves that into the board server, which already launches every agent a card gets.
 

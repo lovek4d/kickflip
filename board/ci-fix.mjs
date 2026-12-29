@@ -39,6 +39,12 @@ export function redOf(item, pr) {
   return { ci: { head, branch: pr.headRefName || null, base, failing, excused, held }, info: wait !== null, next: wait ?? 'Fix the failing CI' };
 }
 
+// Whether a card's draft PR p ({repo, gh}, gh GitHub's state) gone red takes a fix run as a ready one does, on a board
+// that doesn't skip drafts: one in the card's own repo, repo, but for a red no run starts on (redOf's info), which leaves
+// the draft to the owner's Ready
+// ([Each pull request state that needs someone has code or a wait](../docs/adr/2026-12-29-1400-each-pull-request-state-that-needs-someone-has-code-or-a-wait.md)).
+export const fixesDraft = (item, p, repo) => Boolean(p?.gh?.isDraft) && p.repo === repo && !redOf(item, p.gh).info;
+
 // When the orchestrator verifies a card's fix run (item.fix_run {fix: '<head>:<checks>', failing}, runs.mjs startFix), the
 // run's failing checks its calls store as not caused by the change (judgment-calls.mjs recordCall) join item.ci_excused
 // {head, checks}, which starts over on another head. → whether item changed

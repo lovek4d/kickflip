@@ -649,7 +649,7 @@ test("the server launches a card's builder on the PR's branch when its ready PR'
   fs.writeFileSync(path.join(data, 'items.json'), JSON.stringify({ items: [
     { id: 'F1', title: 'feat: red', prs: [{ number: 5 }] },
     { id: 'F2', title: 'feat: green', prs: [{ number: 6 }] },
-    { id: 'F3', title: 'feat: red draft', prs: [{ number: 7 }] },
+    { id: 'F3', title: 'feat: red draft, blocked', prs: [{ number: 7 }], held: true },
   ] }));
   const view = (n, over) => ({ state: 'OPEN', isDraft: false, reviewDecision: 'REVIEW_REQUIRED', mergeable: 'MERGEABLE', mergeStateStatus: 'BLOCKED', checks: { total: 1, fail: 0, pending: 0, state: 'pass' }, failing: [], reviews: {}, headRefName: `F${n - 4}`, headRefOid: String(n).repeat(40), ...over });
   const write = (over) => fs.writeFileSync(path.join(home, '.claude', 'kickflip', 'github-state.json'), JSON.stringify({ prs: {
@@ -662,7 +662,7 @@ test("the server launches a card's builder on the PR's branch when its ready PR'
   const read = (file) => JSON.parse(fs.readFileSync(path.join(data, file), 'utf8'));
   const board = await startBoard(t, { site, launch });
   await board.settled();
-  assert.equal(runs.length, 1, "only the ready red PR's card gets a fix run: not the green one, nor the red draft");
+  assert.equal(runs.length, 1, "only the red PR's card gets a fix run: not the green one, nor a blocked one");
   assert.equal(runs[0].cwd, built);
   for (const want of ['builder_start {"key":"t/F1","kind":"build","label":"Fix CI"}', 'PR #5 is open and failing the checks lint, unit']) assert.ok(runs[0].prompt.includes(want), `the fix brief has ${want}`);
   const record = read('agents/F1.json');

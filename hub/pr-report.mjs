@@ -175,6 +175,19 @@ export async function markReady({ repo, pr }) {
   if (r.status !== 0) throw ghError(r);
 }
 
+// Brings PR pr of repo, whose head is head, up to date with its base by GitHub's own update, a merge commit GitHub makes
+// on its branch once it has answered. Throws with gh's reason, refused when GitHub won't (ghError).
+export async function updateBranch({ repo, pr, head }) {
+  await gh(['api', '-X', 'PUT', `repos/${repo}/pulls/${pr}/update-branch`, '-f', `expected_head_sha=${head}`]);
+}
+
+// Commit sha of repo: its parents' shas, and whether GitHub made it itself, as its branch update does: signed by GitHub
+// as its own committer. → {parents, byGitHub}
+export async function commitOf({ repo, sha }) {
+  const { parents, committer, commit } = await gh(['api', `repos/${repo}/commits/${sha}`]);
+  return { parents: parents.map((p) => p.sha), byGitHub: committer?.login === 'web-flow' && commit.verification.verified };
+}
+
 // Requests login's review on PR pr of repo, as gh's active account. A failure throws with GitHub's reason, refused when
 // GitHub answered that this request can't be made (the status its error body carries), rather than failing to answer it.
 export async function requestReview({ repo, pr, login }) {

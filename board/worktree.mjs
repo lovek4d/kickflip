@@ -254,7 +254,8 @@ export async function removeClosedWorktree(tree, { base, lands = { branch: base 
 // With no site, the running kickflip clone's main (offBoardRepo); a site the manifest doesn't list refuses. repo stands
 // in for the board's folder, and for either of those.
 // id names a card: on a board whose finish pushes (remote), the card's own base (item set --base) stands over the
-// board's branch (docs/adr/2026-11-21-2333-a-task-can-keep-its-own-pr-base.md).
+// board's branch (docs/adr/2026-11-21-2333-a-task-can-keep-its-own-pr-base.md), and with repo the clone of another repo
+// the card has a PR in, the answer is that PR's.
 // lands is where a land goes: the folder it fast-forwards and the branch checked out there, which its push sends to base.
 // A board with a base worktree (hub/base-worktree.mjs) lands there, its repo being the copy that worktree came from;
 // any other lands in repo, on base. lands.folder is the owner's folder that copy is, which a land then moves forward too.
@@ -270,8 +271,11 @@ export function builderRepo(site, { repo, id, manifest = readManifest() } = {}) 
   const folder = repo ?? (chosen.copy || chosen.repo || fail(`/${board.route} has no folder recorded; run kickflip join in a clone of its repo`));
   const { prs } = settingsOf(readJSON(path.join(board.dir, 'board.json'), {}), chosen);
   const remote = !chosen.local || prs;
-  const own = remote && id ? boardFiles(board.dir).flatMap(({ itemFile }) => itemFile.items).find((it) => it?.id === id)?.base : null;
-  const base = own || chosen.branch || 'main';
+  const item = id ? boardFiles(board.dir).flatMap(({ itemFile }) => itemFile.items).find((it) => it?.id === id) : null;
+  // A rebase run's worktree in another repo (rebase-run.mjs), whose finish pushes to a PR there.
+  const other = item?.repo_worktrees?.findLast((t) => samePath(t.repo, folder));
+  if (other) return { repo: folder, base: other.base, remote: true, lands: { dir: folder, branch: other.base } };
+  const base = (remote && item?.base) || chosen.branch || 'main';
   const inBase = chosen.copy && samePath(folder, chosen.copy) && base === (chosen.branch || 'main');
   return { repo: folder, base, remote, lands: inBase ? { dir: chosen.repo, branch: chosen.on, ...(chosen.folder ? { folder: chosen.copy } : {}) } : { dir: folder, branch: base } };
 }
@@ -366,16 +370,24 @@ export async function mergeHelper(card, helper, ref) {
 
 // docs/adr/2026-11-06-0200-the-board-rebases-a-conflicting-pr-with-a-headless-run.md
 // The worktree of card id for its open PR's branch, fetched from origin, for a rebase run on a PR no build of the board
-// made (a PR linked by hand). The local branch is made from origin's, or checked out as it is when it already exists.
-// → as makeWorktree
-export async function prWorktree(site, id, branch) {
-  const { repo } = builderRepo(site);
+// made (a PR linked by hand), in repo, by default the board's. The local branch is made from origin's, or checked out as it
+// is when it already exists. → as makeWorktree
+/** @param {string} site @param {string} id @param {string} branch @param {{repo?: string}} [of] */
+export async function prWorktree(site, id, branch, { repo = builderRepo(site).repo } = {}) {
   const root = path.resolve(repo);
   if (!(await git(root, 'check-ref-format', '--branch', branch)).ok) fail(`"${branch}" can't be a branch name`);
   const ref = `refs/remotes/origin/${branch}`;
   const fetched = await git(root, 'fetch', '--quiet', '--no-tags', 'origin', `+refs/heads/${branch}:${ref}`);
   if (!fetched.ok) fail(`could not fetch ${branch} from origin: ${fetched.err}`);
   return onBranch(site, id, root, { branch, ref });
+}
+
+// Moves the worktree at dir, on branch, on to origin's when only origin has moved, such as by an update of the PR's branch
+// on GitHub. One with commits of its own, or whose branch origin lacks, stays as it is.
+export async function catchUp(dir, branch) {
+  const ref = `refs/remotes/origin/${branch}`;
+  const fetched = await git(dir, 'fetch', '--quiet', '--no-tags', 'origin', `+refs/heads/${branch}:${ref}`);
+  if (fetched.ok) await git(dir, 'merge', '--quiet', '--ff-only', ref);
 }
 
 // Card id's worktree on branch: the repo at root's own as it is, else one made from ref, which it tracks.

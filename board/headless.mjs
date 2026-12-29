@@ -234,7 +234,7 @@ export const LAUNCHES = {
 const SKILL_LAUNCH = { prompt: skillPrompt, folder: ({ onDisk, repo }) => onDisk ?? repo, apart: (card) => ({ role: 'skill', system: skillBrief(card), deny: SKILL_DENY }) };
 
 // Launches the agent of a build startBuild started ({key, kind, model}), the rebase run when the card has one
-// open (runs.mjs startRebase's rebase_run, so a relaunch after a restart briefs it the same), with lander the lander of
+// open (rebase-run.mjs startRebase's rebase_run, so a relaunch after a restart briefs it the same), with lander the lander of
 // a verified card, or with planner the planner startPlanner opened ({key, kind: grill|prototype|reader, model, a grill's text? and
 // files?, a prototype's asks [{text?, files?, question?, note?, choice?}]}), or with skill a reader running that skill of the owner's, in the card's
 // worktree when it has one (SKILL_LAUNCH), through the adapter, launch (agents.mjs launchAgent's arguments and answer; launchAgent itself unless a test passes its own): a
@@ -274,17 +274,17 @@ async function launchFacts(site, { key, kind = 'claude', model, effort, agent: n
   const facts = await briefFacts(site, key);
   const route = boardAt(site)?.route ?? path.basename(site);
   const rules = [...readHubRules(), ...(await readBoardRules(site))].map((r) => r.text);
-  const ran = kindOf({ kind, label: facts.rebasePR === null ? null : REBASE_LABEL }, agent);
+  const ran = kindOf({ kind, label: facts.rebase && REBASE_LABEL }, agent);
   const row = AGENT_KINDS[ran];
   const takes = skill ? SKILL_LAUNCH : LAUNCHES[ran];
   const at = builderRepo(site, { id: key.split('/')[1] });
   const repo = at.lands.dir;
-  const base = ran === 'rebase' ? at.base : baseRef(at);
+  const base = ran === 'rebase' ? facts.rebase.base : baseRef(at);
   const onDisk = facts.worktree && fs.existsSync(facts.worktree) ? facts.worktree : null;
   const cwd = takes.folder({ repo, own, worktree: facts.worktree, onDisk });
   // A build's record holds its provider's kind; every other kind of agent is Claude.
   const provider = ran === kind ? 'claude' : kind;
-  const card = { ...facts, route, tools: adapterOf(provider).tools, base, repo, rules, kind, agent, brief, text, files, asks, task, writes, cwd, onDisk, skill, pr: facts.rebasePR, fix: facts.fixRun, rework: (await loadToChange(site, key)).item.rework_run, takeover: await takeoverFacts(site, key) };
+  const card = { ...facts, route, tools: adapterOf(provider).tools, base, repo, rules, kind, agent, brief, text, files, asks, task, writes, cwd, onDisk, skill, pr: facts.rebase?.pr, prRepo: facts.rebase?.repo, fix: facts.fixRun, rework: (await loadToChange(site, key)).item.rework_run, takeover: await takeoverFacts(site, key) };
   const label = skill ? `/${skill}` : ran === HELPER ? `${row.title} ${agent}` : row.title;
   return { card, agent, label, base, takes, plans: Boolean(row.plans),
     args: { kind: provider, model, effort, cwd, site, log: logFile(key.split('/')[1], row.log), role: row.role, ...(row.plans ? { builder: false } : {}), ...takes.apart?.(card) } };
@@ -430,12 +430,12 @@ const withResumed = (launched, resumed) => launched && { ...launched, resumed };
 export async function landByBuilder(site, { key, kind = 'claude', model }, { why, fresh = false, claim, launch = launchAgent } = {}) {
   const found = await recordedSession(site, key);
   const facts = await briefFacts(site, key);
-  const rebase = facts.rebasePR !== null;
+  const { rebase } = facts;
   const session = found && (!rebase || found.worktree === facts.worktree) ? found : null;
   const route = boardAt(site)?.route ?? path.basename(site);
   const at = builderRepo(site, { id: key.split('/')[1] });
-  const base = rebase ? at.base : baseRef(at);
-  const brief = (f) => (rebase ? rebaseBrief : landerBrief)({ ...f, route, tools: adapterOf(kind).tools, base, pr: f.rebasePR, why, resumed: true });
+  const base = rebase ? rebase.base : baseRef(at);
+  const brief = (f) => (rebase ? rebaseBrief : landerBrief)({ ...f, route, tools: adapterOf(kind).tools, base, pr: f.rebase?.pr, prRepo: f.rebase?.repo, why, resumed: true });
   const freshLaunch = { lander: !rebase };
   const agent = rebase ? 'main' : LANDER_AGENT;
   let launched;

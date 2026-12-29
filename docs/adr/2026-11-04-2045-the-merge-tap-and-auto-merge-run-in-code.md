@@ -1,5 +1,7 @@
 # The Merge tap and auto-merge run in code
 
+Amended by [each pull request state that needs someone has code or a wait](2026-12-29-1400-each-pull-request-state-that-needs-someone-has-code-or-a-wait.md): auto merge takes a task with no reviewer too, waits until a PR has settled, updates one behind its base, and leaves a refusal as a wait on the orchestrator.
+
 The two merges that were a session's reaction to an event are now code, so neither wakes the session (#180's skill audit found both).
 
 - **The Merge tap.** `POST /_claude/events` with `card-merge` calls `store.mjs mergeCard` in the board server, as the Hold and Done taps record in it ([a tap waits for the server to record it](2026-11-03-1850-a-tap-waits-for-the-server-to-record-it.md)). It appends no event, so the watcher has nothing to wake on. The button waits on the POST: success answers 200 with the merged card, and a refusal answers 400 with `mergeCard`'s "Not merged: …" reasons, which also go in the card's thread. Superseded: the tap is answered before the merge, whose outcome is a thread line ([A merge runs in the background, and its task says so while it does](2026-12-22-1403-a-merge-runs-in-the-background-and-its-task-says-so.md)).

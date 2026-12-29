@@ -195,7 +195,7 @@
 //                                A card whose build is ready to land and that has no open question gets one land,
 //                                tracked in data/landers.json (land-pass.mjs).
 //                                A card whose open PR conflicts gets one rebase run per head and base, tracked in
-//                                data/rebases.json (domain.mjs rebasesDue, runs.mjs startRebase).
+//                                data/rebases.json (rebases-due.mjs, rebase-run.mjs startRebase).
 //                                card-hold and card-done are written to the item file first, with the owner's thread
 //                                line, and a Done unblocks blocked cards (cards.mjs recordOwnerTap); an Unblock restarts
 //                                the build its Block stopped (runs.mjs resume). card-reopen {key} is a Done card's Reopen: it

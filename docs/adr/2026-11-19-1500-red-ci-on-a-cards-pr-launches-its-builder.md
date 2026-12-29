@@ -1,5 +1,7 @@
 # Red CI on a card's PR launches its builder
 
+Amended by [each pull request state that needs someone has code or a wait](2026-12-29-1400-each-pull-request-state-that-needs-someone-has-code-or-a-wait.md): a red draft gets the run on every board.
+
 #1110. Since #1098 `builder start` refuses a build the board didn't launch, yet SKILL still told the orchestrator to start a builder by hand on a PR with red CI. The owner: reopening a Done card is the orchestrator's judgment, and red CI is the one contained trigger left that is mechanical, the failing check being the whole brief.
 
 **The rule** (domain.mjs `fixesDue`, runs.mjs `launchFixes`). A work card whose open PR has red CI and no builder on it (In Review reading "Fix the failing CI": a ready PR, or a draft on a board that skips the draft), not blocked and with no reply of the owner's unanswered, gets its builder launched by the board's launch pass, as a pull launches a ready card. The run starts dispatched `hub`, labelled **Fix CI**, in the worktree the card's last build kept or one made from the PR's branch, and the card records `fix_run {pr, fix, failing, at}`. Its brief is the builder's, with the PR's failing checks as its Next and the finish pushing to the PR's branch, as the rebase run's does. A thread line says it started. The card takes the slot it already holds, since In Progress counts the card, not the run.

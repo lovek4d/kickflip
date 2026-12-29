@@ -317,7 +317,16 @@ export interface Item {
   readying?: { at: string; pid: number };
   /** repo and dir are its land's --repo and --dir, which the Merge lands from */
   merge_ready?: { branch: string; at: string; repo?: string; dir?: string; tapped?: string; stopped?: string; stopped_by?: string };
-  rebase_run?: { pr: number; base: string; conflict?: string; at: string };
+  /** what auto merge was refused on its PRs (pr-refused.mjs) */
+  pr_refused?: { repo: string; pr: number; head: string; why: 'merge' | 'update'; said: string; state?: string; read?: string | null; base?: string; onto?: string; at: string }[];
+  /** the updates of its PRs' branches with their base that auto merge asked GitHub for, from the head it had (hub/auto-merge.mjs) */
+  pr_updates?: { repo: string; pr: number; from: string; base: string; onto: string; at: string }[];
+  /** when its first PR went up for review, on a board with rules of its own (apply-change.mjs) */
+  first_pr_at?: string;
+  /** repo is another repo than the board's, for a PR there */
+  rebase_run?: { pr: number; base: string; conflict?: string; at: string; repo?: string };
+  /** the worktrees its rebase runs had in other repos than the board's, base the branch each PR targets (rebase-run.mjs) */
+  repo_worktrees?: { path: string; branch: string; repo: string; base: string }[];
   rebased?: { from: string; to: string; base: string; replayed?: unknown; at: string }[];
   fix_run?: { pr: number; fix: string; failing: string[]; at: string };
   // The PR head and its base's tip the last fix run started on, base null before the hub read it (ci-fix.mjs redOf).
