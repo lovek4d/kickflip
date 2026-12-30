@@ -22,6 +22,8 @@ export function readTryState(dir) {
     delete card.port;
     delete card.https;
   }
+  // The owner's tap on Main lasts as long as the run it started: one the stop interrupted keeps it for the next.
+  if (state.main && state.main.state !== 'running') delete state.main.tap;
   if (state.kind === 'web') {
     // A failed build stays, and only a new build or its task's Done drops it.
     state.cards = Object.fromEntries(Object.entries(state.cards).filter(([, card]) => ['running', 'failed'].includes(card.state)));

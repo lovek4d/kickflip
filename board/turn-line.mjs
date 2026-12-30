@@ -29,7 +29,7 @@ export const BENCHMARK = 'benchmark';
 // asked orders an entry, a land's from when the land was asked for; queued is when it joined this line. hold is what says
 // it is alive; an entry of an older kickflip has none, and may name its keeper's pid instead (land-queue.mjs living).
 // board is the title of the board at site.
-/** @typedef {{ticket?: string, id: string, card: string, kind: string, site: any, key: any, board?: string, asked: number, queued: number, started?: number, beside?: boolean, behind?: string[], near?: string[], tap?: boolean, place?: number, first?: any, now?: boolean, command?: string | null, dir?: string | null, leader?: {pid: number, at: number}, hold?: string, keeper?: number, stopped?: {by: string, why: string}}} Entry */
+/** @typedef {{ticket?: string, id: string, card: string, kind: string, site: any, key: any, board?: string, asked: number, queued: number, started?: number, beside?: boolean, behind?: string[], near?: string[], tap?: boolean, tapped?: number, yields?: boolean, place?: number, first?: any, now?: boolean, command?: string | null, dir?: string | null, leader?: {pid: number, at: number}, hold?: string, keeper?: number, stopped?: {by: string, why: string}}} Entry */
 // An entry as the board at home says it, another board's task in it a stored ref (shared/refs.mjs Said), and as plain
 // words, where that task reads by its board's name; with no home, as outside every board, every task does.
 /** @param {Entry} entry @param {any} [home] */
@@ -115,7 +115,9 @@ function noteNear(entry, running) {
 // right ahead, and its place in words as the board at site says it (shared/refs.mjs Said), again each time either
 // changes; onTurn once the wait is over. An entry whose
 // signal aborts leaves the line, throwing the signal's reason; one that has the turn keeps it until fn ends.
-/** @typedef {{onWait?: any, onTurn?: any, asked?: number, site?: any, key?: any, first?: any, check?: boolean, blocked?: boolean, kind?: string, tap?: boolean, now?: boolean, command?: string | null, dir?: string | null, signal?: AbortSignal}} Ask */
+// onYield: given for work that goes after everything else and gives its turn up to it (yielding). id: the entry's own, for
+// a caller that may tap it later (tapEntry).
+/** @typedef {{onWait?: any, onTurn?: any, onYield?: () => void, id?: string, asked?: number, site?: any, key?: any, first?: any, check?: boolean, blocked?: boolean, kind?: string, tap?: boolean, now?: boolean, command?: string | null, dir?: string | null, signal?: AbortSignal}} Ask */
 /** @param {string} card @param {(turn: Turn) => any} fn @param {Ask} [ask] */
 export async function holdingTurn(card, fn, ask) {
   // Named before anything is awaited, so entries made at once keep their order.
@@ -124,12 +126,41 @@ export async function holdingTurn(card, fn, ask) {
   if (await inTurn()) return fn({ leads: async () => {}, facts: () => ({}) });
   return onHold((hold) => takingTurn(hold, ticket, card, fn, { ...ask, asked }));
 }
+export const entryId = () => randomUUID().slice(0, 4);
+// [The base branch's own build gives way to all other work](../docs/adr/2026-12-29-2115-the-base-branchs-own-build-gives-way-to-all-other-work.md)
+// Calls onYield on each look at the line, at every move of it, that finds other work waiting behind the run of ticket, for
+// as long as that run yields and until signal aborts. What starts beside the line waits for nothing, and two that yield
+// leave each other be; a run beside the line holds nothing back.
+/** @param {string} ticket @param {() => void} onYield @param {AbortSignal} signal */
+async function yielding(ticket, onYield, signal) {
+  const file = path.join(runningDir(), ticket);
+  while (!signal.aborted) {
+    if (!readTicket(runningDir(), ticket).yields) return;
+    const waiting = (await waitingNow()).some((e) => !e.yields && !e.now);
+    if (waiting && !signal.aborted && !readTicket(runningDir(), ticket).beside) onYield();
+    await untilGone([movedFile(), file], { signal });
+  }
+}
+// Makes the entry id the owner's tap, waiting or running: it yields to nothing from then on, and one that waits goes
+// among the owner's taps, as tapped now. One that has ended is left be.
+/** @param {string} id */
+export const tapEntry = (id) => lineLocked(async () => {
+  const tapped = { tap: true, tapped: Date.now(), yields: false, blocked: false };
+  const running = (await runningNow()).find((e) => e.id === id);
+  if (running) change(running, tapped);
+  const waiting = (await waitingNow()).find((e) => e.id === id);
+  if (waiting) { const { ticket, ...content } = waiting; writeTicket(queueDir(LINE), ticket, { ...content, ...tapped }); }
+  lineMoved();
+});
 /** @param {string} hold the entry's @param {string} ticket @param {string} card @param {(turn: Turn) => any} fn @param {Ask} ask */
-async function takingTurn(hold, ticket, card, fn, { onWait, onTurn, asked, site = null, key = null, first = false, check = false, blocked = false, kind = check ? 'check' : 'land', tap = false, now = false, command = null, dir = null, signal }) {
+async function takingTurn(hold, ticket, card, fn, { onWait, onTurn, onYield, id = entryId(), asked, site = null, key = null, first = false, check = false, blocked = false, kind = check ? 'check' : 'land', tap = false, now = false, command = null, dir = null, signal }) {
   const queue = queueDir(LINE);
   fs.mkdirSync(queue, { recursive: true });
   fs.mkdirSync(runningDir(), { recursive: true });
-  const entry = { id: randomUUID().slice(0, 4), card, kind, site, key, ...titled(site), asked, queued: Date.now(), first, check, blocked, tap, now, command, dir, hold };
+  const yields = Boolean(onYield);
+  // One that yields is written blocked too: a process of an older kickflip still waiting in the line knows no yields, and
+  // puts it last by that.
+  const entry = { id, card, kind, site, key, ...titled(site), asked, queued: Date.now(), first, check, blocked: blocked || yields, tap, yields, now, command, dir, hold };
   writeTicket(queue, ticket, entry);
   lineMoved();
   let behind = null;
@@ -174,12 +205,16 @@ async function takingTurn(hold, ticket, card, fn, { onWait, onTurn, asked, site 
   }
   const own = () => /** @type {Entry} */ (readTicket(runningDir(), ticket));
   const release = holdAwake();
+  const over = new AbortController();
+  // Watched from outside the turn, so what onYield starts waits for a turn of its own.
+  if (onYield) yielding(ticket, onYield, over.signal).catch((e) => console.error(`the line: ${nameOf(entry)} can't see what waits: ${e.message}`));
   try {
     return await inside.run(ticket, () => fn({
       leads: (pid) => lineLocked(() => change({ ...own(), ticket }, { leader: { pid, at: Date.now() } })),
       facts: own,
     }));
   } finally {
+    over.abort();
     release();
     await lineLocked(() => fs.rmSync(path.join(runningDir(), ticket), { force: true }));
     record(ran);

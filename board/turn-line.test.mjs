@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { holdingLandLock, landLock, moveQueuedLand, queuedAsks } from './land-queue.mjs';
-import { LONG_WAIT_MS, besideTheLine, cardsInLine, heldTurn, holdingTurn, inTurn, lineLocked, lineWaits, nameOf, placeEntry, placeWords, runningNow, startNow, turnEnv, waitingNow } from './turn-line.mjs';
+import { LONG_WAIT_MS, besideTheLine, cardsInLine, heldTurn, holdingTurn, inTurn, lineLocked, lineWaits, nameOf, placeEntry, placeWords, runningNow, startNow, tapEntry, turnEnv, waitingNow } from './turn-line.mjs';
 import { hubAudit, readAudit } from '../shared/audit.mjs';
 import { takeHold } from '../shared/hold.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
@@ -77,6 +77,43 @@ test("the order: the owner's taps as tapped, those placed by hand, the bumped, t
     ['tap 2', { check: true, kind: 'build', tap: true }],
   ], () => place('placed'));
   assert.deepEqual(order, ['tap 1', 'tap 2', 'placed', 'bumped', 'restart', 'land', 'command', 'check', 'script', 'build']);
+});
+
+// [The base branch's own build gives way to all other work](../docs/adr/2026-12-29-2115-the-base-branchs-own-build-gives-way-to-all-other-work.md)
+test('work that yields goes after everything else, in the order asked whichever board, and one tapped goes among the taps', async (t) => {
+  home(t);
+  const yields = { check: true, kind: 'build', onYield() {} };
+  const order = await line([
+    ['main a', { ...yields, site: '/b' }],
+    ['main b', { ...yields, site: '/a' }],
+    ['main c', { ...yields, site: '/c', id: 'cccc' }],
+    ['blocked', { check: true, kind: 'check', blocked: true }],
+    ['tap', { check: true, kind: 'build', tap: true }],
+  ], async () => { await tapEntry('cccc'); await tapEntry('gone'); });
+  assert.deepEqual(order, ['tap', 'main c', 'blocked', 'main a', 'main b']);
+});
+
+test('a run that yields is told of other work that waits, but not of another that yields, one beside the line, or once it is tapped', async (t) => {
+  home(t);
+  let told = 0;
+  const asked = gate();
+  const run = held('main a', { kind: 'build', check: true, id: 'aaaa', onYield: () => { told++; asked.resolve(); } });
+  await run.started;
+  const other = await queued('main b', () => {}, { kind: 'build', check: true, onYield() {} });
+  await holdingTurn('T-1', () => {}, { kind: 'command', check: true, now: true });
+  assert.equal(told, 0);
+  const land = await queued('T-2', () => {});
+  await asked.promise;
+  await tapEntry('aaaa');
+  assert.deepEqual((await runningNow()).map((e) => [e.card, e.tap, e.yields]), [['main a', true, false]]);
+  run.release();
+  await Promise.all([run.done, other.done, land.done]);
+  const tapped = held('main a', { kind: 'build', check: true, id: 'bbbb', onYield: () => assert.fail('a tapped run yields to nothing') });
+  await tapped.started;
+  await tapEntry('bbbb');
+  const next = await queued('T-3', () => {});
+  tapped.release();
+  await Promise.all([tapped.done, next.done]);
 });
 
 test("the hub's restart reads as itself in the line, and turn move places it like any entry", async (t) => {

@@ -124,7 +124,7 @@ export async function lineLines(now = Date.now()) {
   const running = await runningNow({ peek: true });
   const holder = holderOf(running);
   const ran = (e) => `since ${clock(e.started)} (${span(now - e.started)})${commandWords(e)}`;
-  const why = (e) => (e.tap ? "the owner's tap" : e.place !== undefined ? 'placed by hand' : e.first ? 'bumped' : e.blocked ? 'its task is blocked' : null);
+  const why = (e) => (e.tap ? "the owner's tap" : e.yields ? 'after all other work' :e.place !== undefined ? 'placed by hand' : e.first ? 'bumped' : e.blocked ? 'its task is blocked' : null);
   return [
     holder ? `running: ${nameOf(holder)} (${holder.id})${boardOf(holder)}, ${ran(holder)}` : 'nothing holds the turn',
     ...running.filter((e) => e.beside).map((e) => `beside it: ${nameOf(e)}${e.id ? ` (${e.id})` : ''}${boardOf(e)}, ${ran(e)}`),
@@ -147,6 +147,7 @@ export async function moveEntry(id, { first = false, before }) {
   if (id === before) fail(`${id} can't go before itself`);
   const [entry, target] = await onWaiting(id, async (moving) => {
     if (moving.tap) fail(`${nameOf(moving)} (${id}) is the owner's tap, which goes first already`);
+    if (moving.yields) fail(`${nameOf(moving)} (${id}) goes after all other work unless the owner starts it`);
     const ahead = first ? null : await waitingEntry(before, fail, readAudit(hubAudit()));
     if (ahead?.tap) fail(`${nameOf(ahead)} (${before}) is the owner's tap, which nothing goes before`);
     await placeEntry(moving, ahead);

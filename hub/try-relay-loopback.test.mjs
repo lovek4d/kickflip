@@ -2,7 +2,7 @@ import { inProcessHub } from './hub-fixture.mjs';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import test from 'node:test';
-import { appHeaders } from './try.mjs';
+import { appHeaders } from './try-relay.mjs';
 
 const post = (hub, headers) => new Promise((resolve, reject) => {
   const req = http.request({ host: '127.0.0.1', port: hub.port, path: '/_hub/build', method: 'POST', headers: { ...headers, 'content-type': 'application/json' } }, (res) => { res.resume(); resolve(res.statusCode); });

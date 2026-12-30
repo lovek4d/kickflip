@@ -27,7 +27,8 @@ export const tailnet = await import('../shared/fake-tailnet.mjs');
 // Without the owner gate's reads of the host's node.
 export const calls = () => tailnet.calls().filter((call) => call !== 'node');
 export const relayOf = (port) => calls().filter((call) => call.startsWith(`serve ${port} `)).at(-1)?.split(' ').at(-1);
-export const { createTryManager, installWorktree } = await import('./try.mjs');
+export const { createTryManager } = await import('./try.mjs');
+export const { installWorktree } = await import('./try-worktree.mjs');
 export const { fetchTryBranches: fetchTimed } = await import('./fetch-branches.mjs');
 // The manager and the poll run each command as they would, without its time limit, so a slow host only slows a test.
 export const execFileAsync = promisify(execFile);
@@ -80,6 +81,17 @@ export async function signals() {
 }
 // Script text that sends text to a signals() socket and holds the connection for as long as the process lives.
 export const signal = (socket, text) => `require('node:net').connect(${JSON.stringify(socket.path)}).write(${JSON.stringify(text + '\n')});`;
+// Script text of a dev server that allows one server per project, as next dev does: it exits while another of its servers
+// runs.
+export const oneServer = (port) => `const fs = require('node:fs');
+const lock = require('node:path').join(process.env.HOME, 'main.lock');
+let other = 0, dir = '';
+try { [other, dir] = fs.readFileSync(lock, 'utf8').split('\\n'); process.kill(Number(other), 0); } catch { other = 0; }
+if (other) { console.log('Another dev server is already running. PID: ' + other + ' Dir: ' + dir); process.exit(1); }
+fs.writeFileSync(lock, process.pid + '\\n' + process.cwd());
+console.log('port ${port}');
+// Keeps the server running; poll: none
+setInterval(() => {}, 1000);`;
 // A port probe for the manager that answers while up() holds, and whose asked(port) resolves at the manager's first
 // probe of port, which it makes once the script's port line is read.
 export function prober(up = () => true) {

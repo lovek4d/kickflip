@@ -20,7 +20,7 @@ import { remoteFromInput } from '../hub/repos.mjs';
 import { cardPRs, ghOf, hasPR, leastReady, prComments, prKeyOf, prURL } from '../shared/card-prs.mjs';
 import { backInTodo, CONVERSATION, laneOf } from './lane-of.mjs';
 import { checkWords, parseCheck } from '../shared/owner-check.mjs';
-import { buildNameOf, buildScriptOf } from './build-script.mjs';
+import { mainShown } from './main-build.mjs';
 import { HUB, HUB_LINES, WAIT_LINES, hubLineOf, oneLineOf, timedUntil } from './hub-lines.mjs';
 import { providerOf } from '../shared/run-log.mjs';
 import { firstIn, forceLine, forceStands } from './forced.mjs';
@@ -908,26 +908,11 @@ export function buildBoard(snapshot) {
   const moved = new Map();
   const tries = snapshot.try || {};
   const kind = buildKind(tries, snapshot.files);
-  const web = kind === 'web';
   for (const it of items) {
     if (it.kind !== 'work' || it.lane === 'done') continue;
     it.try = taskBuild(it, routeRecord(tries.cards, it.key) || {}, { kind, unread: tries.unread, installing: it.builder?.kind === BUILDER_KIND.install });
   }
-  const run = tries.main;
-  const main = run?.script && run.sha ? { slug: run.slug, branch: run.branch || 'main', sha: run.sha.slice(0, 7), at: run.at,
-    kind, state: run.state || null, since: run.since || null, url: web ? null : snapshot.main?.install?.url || null,
-    // A web Main rebuilding, or whose new build failed, keeps its old server on the port: serving is that server's commit
-    // (hub/try.mjs launchMain).
-    port: web ? (run.state === 'ready' ? run.https : run.serving?.https) || null : null,
-    serving: web && run.serving ? { sha: run.serving.sha.slice(0, 7), at: run.serving.at } : null,
-    // A local board's pull from origin (hub/try.mjs pullMain), which Main's refresh icon shows.
-    pull: tries.pull ? { running: tries.pull.running === true, error: tries.pull.error || null } : null,
-    // The script main's run used: its board's build target, the repo's .kickflip/ one, or the board's scripts/ one in
-    // kickflip for a run that keeps when that script was saved (hub/try.mjs savedOf).
-    script: run.saved ? `scripts/${buildNameOf(run.target)} in kickflip` : buildScriptOf(run.target),
-    // A failing build's last lines and times, for Main's sheet
-    // (docs/adr/2026-11-15-1200-notes-ride-the-boards-sync.md).
-    log: run.state === 'failed' ? snapshot.mainLog || [] : null, logTimes: snapshot.mainLogTimes || null } : null;
+  const main = mainShown(tries, snapshot, kind);
 
   const merges = [];
   const unfiled = [];

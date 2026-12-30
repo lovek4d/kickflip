@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
 import { execFileSync } from 'node:child_process';
-import { advance, calls, clock, commit, fakeRelays, freePort, git, kill, manager, manifest, prober, read, relayOf, repo, script, setManager, setScript, site, start, state, tailnet, tick, tryManager, until, visit, worktree, write } from './try-fixture.mjs';
+import { advance, calls, clock, commit, fakeRelays, freePort, git, kill, manager, manifest, oneServer, prober, read, relayOf, repo, script, setManager, setScript, site, start, state, tailnet, tick, tryManager, until, visit, worktree, write } from './try-fixture.mjs';
 import { written } from '../shared/test-helpers.mjs';
 
 const mainDir = (side) => path.join(home, '.claude/kickflip/try', `orch-main-${side}`);
@@ -117,15 +117,7 @@ test('a build that prints the old main server’s port stops the old server befo
   assert.equal((await tailnet.servedPorts())[8500], 'http://127.0.0.1:49001');
 });
 
-// A dev server that allows one server per project, as next dev does: it exits while another of its servers runs.
-const oneServerScript = (port) => setScript(`const fs = require('node:fs');
-const lock = require('node:path').join(process.env.HOME, 'main.lock');
-let other = 0, dir = '';
-try { [other, dir] = fs.readFileSync(lock, 'utf8').split('\\n'); process.kill(Number(other), 0); } catch { other = 0; }
-if (other) { console.log('Another dev server is already running. PID: ' + other + ' Dir: ' + dir); process.exit(1); }
-fs.writeFileSync(lock, process.pid + '\\n' + process.cwd());
-console.log('port ${port}');
-setInterval(() => {}, 1000);`, repo);
+const oneServerScript = (port) => setScript(oneServer(port), repo);
 
 test('a main serve that is refused beside the old one stops the old serve and serves once more in the same worktree, and one that fails on its own leaves the old one serving', async (t) => {
   const relays = fakeRelays(t);
@@ -148,8 +140,8 @@ test('a main serve that is refused beside the old one stops the old serve and se
   assert.equal(git(mainDir('a'), 'rev-parse', 'HEAD'), first);
   assert.ok(relays[0].closed);
   assert.equal(relayOf(8500), `http://127.0.0.1:${relays.at(-1).address().port}`);
-  assert.ok(logs.includes(`try /orch main: the new serve refused to run beside the old one; stopped the old serve and serving again in ${mainDir('b')}`));
-  assert.match(fs.readFileSync(path.join(site, 'data/try/main.log'), 'utf8'), /^The new build exited before answering while the old one was up; stopped the old one and building again\.\n/);
+  assert.ok(logs.includes(`try /orch main: the new serve refused to run beside the old one; stopping the old serve and serving again in ${mainDir('b')}`));
+  assert.match(fs.readFileSync(path.join(site, 'data/try/main.log'), 'utf8'), /^The new build exited before answering while the old one was up, so the old one stops and it builds again\.\n/);
   // A commit that fails on its own, naming no worktree, fails beside the serve that keeps answering.
   setScript('console.log("broken"); process.exit(3);', repo);
   const broken = mainCommit('broken');

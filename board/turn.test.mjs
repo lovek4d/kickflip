@@ -308,6 +308,9 @@ test("an orchestrator moves any board's entry or starts it now, a builder is ref
   assert.deepEqual(order, ['T-1'], 'it runs beside the holder');
   await assert.rejects(orchestrator(() => moveEntry(gone, { first: true })), new RegExp(`T-1's command \\(${gone}\\) ended already`));
   await assert.rejects(orchestrator(() => startEntry('none')), /nothing in the line has the id none/);
+  runs.push((await queued('/orch main', () => {}, { kind: 'build', check: true, id: 'main', onYield() {} })).done);
+  await assert.rejects(orchestrator(() => moveEntry('main', { first: true })), /goes after all other work unless the owner starts it/);
+  assert.match((await lineLines()).at(-1), /^3\. .*main's build \(main\), waiting \d+s, after all other work$/);
   await first.release();
   await Promise.all(runs);
   assert.deepEqual(order, ['T-1', 'T-2', 'T-3']);

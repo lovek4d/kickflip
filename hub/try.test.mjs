@@ -434,7 +434,7 @@ test('main builds at the remote tip, uses a detached worktree, and does not repe
   assert.ok(Date.parse(state().main.since), 'its line counts from here');
   // Main's record but for since, which each run sets anew.
   const main = () => { const { since, ...rest } = state().main; return rest; };
-  assert.deepEqual(main(), { sha, branch: 'main', slug: 'example/project', at: git(repo, 'log', '-1', '--format=%cI'), state: 'ready', script: true });
+  assert.deepEqual(main(), { sha, branch: 'main', slug: 'example/project', at: git(repo, 'log', '-1', '--format=%cI'), state: 'ready', script: true, newest: true });
   const dir = path.join(home, '.claude/kickflip/try/orch-main-a');
   assert.equal(git(dir, 'rev-parse', 'HEAD'), sha);
   assert.throws(() => git(dir, 'symbolic-ref', '-q', 'HEAD'));
@@ -452,9 +452,6 @@ setInterval(() => { if (!require('node:fs').existsSync('hold')) process.exit(8);
   await tick();
   assert.equal(state().main.state, 'failed');
   const metadata = main();
-  setScript('process.exit(0);', repo);
-  const movedSha = commit(repo, 'origin moved');
-  git(repo, 'update-ref', 'refs/remotes/origin/main', movedSha);
   await manager.stop();
   let reason = 'Try builds wait on Tailscale: Tailscale isn’t signed in';
   setManager(tryManager({ waiting: async () => reason, log() {} }));

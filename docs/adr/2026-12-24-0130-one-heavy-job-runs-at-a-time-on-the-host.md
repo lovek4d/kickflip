@@ -27,7 +27,9 @@ each ran beside a land's tests, so the suites went past their time limits and th
   and SKILL.md say to run heavy commands as `turn -- <command>`. No guard stops one that doesn't.
 - **The order**: the owner's taps on Build as tapped; entries placed by hand; bumped tasks; lands; then checks, test
   scripts, Builds an agent asked for and `turn` commands by when they were asked. Boards take turns inside a group, and
-  a blocked task's entries go last, as before. Nothing passes the head and no tap stops the holder.
+  a blocked task's entries go after those, as before. Last is a base branch's build the owner didn't start, which other
+  work stops ([The base branch's own build gives way to all other work](2026-12-29-2115-the-base-branchs-own-build-gives-way-to-all-other-work.md)).
+  For every other entry, nothing passes the head and no tap stops the holder.
 - **A Build waits, then holds the turn until its web server answers**, or until an app build's script ends. It builds
   the commit its branch is at when its turn comes. One the hub's stop interrupted keeps its tap's rank. A newer tip of
   main takes the place of the one still waiting, so main builds once.

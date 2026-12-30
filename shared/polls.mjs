@@ -71,7 +71,7 @@ export const POLLS = Object.freeze([
   { id: 'builder-asks-wait', where: 'board/builder-asks.mjs' },
   { id: 'agent-session-wait', where: 'board/agents.mjs' },
   { id: 'try-port-wait', where: 'hub/try.mjs' },
-  { id: 'try-relay-wait', where: 'hub/try.mjs' },
+  { id: 'try-relay-wait', where: 'hub/try-relay.mjs' },
   { id: 'restart-hub-wait', where: 'board/public/view-hub.js' },
   { id: 'stream-reopen', where: 'board/public/shell.js' },
   { id: 'test-run-watch', where: 'board/exit-with-starter.cjs' },

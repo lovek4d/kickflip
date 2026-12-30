@@ -2,30 +2,31 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import http from 'node:http';
-import { execFile, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
-import { promisify } from 'node:util';
 import { listBoards, readManifest, readJSON, saveJSON, appendEvent, githubStateFile } from './boards.mjs';
 import { boardRepo, githubFromOrigin, mainRefOf } from './board-repo.mjs';
 import { originGitBy, pullSource } from './pull-main.mjs';
 import { buildFailure, namesWorktree } from './build-log.mjs';
 import { readiness } from './readiness.mjs';
 import { tailnetOn, anyUrl, adapter } from '../shared/tailnet.mjs';
-import { buildNameOf, buildScriptError, scriptFileOf, scriptHomeOf, scriptsDirOf } from '../board/build-script.mjs';
+import { buildScriptError, scriptsDirOf } from '../board/build-script.mjs';
 import { addOutput, beginOutput, startOutput } from '../board/build-output.mjs';
 import { appendStatus, cardName, setItem } from '../board/cards.mjs';
 import { refileDropped } from '../board/onboarding.mjs';
 import { readServes } from '../shared/hub-settings.mjs';
 import { backgroundArgv } from '../board/background.mjs';
 import { goesFirst, isForced } from '../board/owner-marks.mjs';
-import { recordedWorktree } from '../board/runs.mjs';
 import { untilHostEases } from '../board/test-runs.mjs';
-import { heldTurn } from '../board/turn-line.mjs';
+import { entryId, heldTurn, tapEntry } from '../board/turn-line.mjs';
 import { cardPRs, prKeyOf } from '../shared/card-prs.mjs';
 import { hubGate } from '../board/on-host.mjs';
 import { pipeUpgrade, refuse, refuseUpgrade, refusalLine } from './front-door.mjs';
 import { signedIn as ownerSignedIn, withoutOwnerCookie } from '../shared/owner-sign-in.mjs';
 import { stillRuns } from './try-group.mjs';
+import { buildHomeOf, buildsTip, newestMain, scriptAt } from './try-main.mjs';
+import { IDENTITY_HEADERS, appHeaders, listenOn } from './try-relay.mjs';
+import { execFileAsync, gitBy, installWorktree } from './try-worktree.mjs';
 import { stopAll } from '../shared/process-tree.mjs';
 import { probe } from './try-probe.mjs';
 import { isTryPort, readTryState } from './try-state.mjs';
@@ -38,96 +39,15 @@ export class BuildError extends Error {
   constructor(message, status = 400, ask) { super(message); this.status = status; if (ask) this.ask = ask; }
 }
 
-// The commands the try manager runs: run(command, args, options) → {stdout}, as execFile's, which a test
-// replaces. A local git has no time limit: only a slow host makes it slow
-// (docs/adr/2026-11-13-2215-the-try-manager-settles-and-takes-a-runner.md).
-const execFileAsync = promisify(execFile);
-const gitBy = (run) => async (dir, ...args) => (await run('git', ['-C', dir, ...args], { encoding: 'utf8' })).stdout.trim();
 export { isTryPort };
 // A card's serve that exits on its own after it was up starts again, up to RESTARTS times in RESTART_WINDOW_MS, and then
 // reads Build failed (docs/adr/2026-11-12-0112-a-card-serve-stays-up-while-its-worktree-does.md).
 const RESTARTS = 3;
 const RESTART_WINDOW_MS = 10 * 60_000;
-// How long a relay waits for its try port while another process holds it: the hub a restart replaces closes its relays
-// as it stops.
-const PORT_HELD_MS = 15_000;
-// What the tailnet's proxy adds to say who a request is from (../shared/tailnet.mjs); the try relay drops them before the app.
-const IDENTITY_HEADERS = [...adapter.identityHeaders, 'x-forwarded-for'];
-// A request's headers as the app gets them: without the identity headers, and without the owner's sign-in cookie.
-// Its Host, and its Origin where it has one, are the loopback address the relay dials, not the tailnet name the owner typed:
-// the app's own host check refuses any name but its own. X-Forwarded-Host keeps the name the owner typed, which also
-// marks the request as relayed: a hub behind the relay reads it as a device, so its loopback-only routes refuse it.
-export function appHeaders(req, port) {
-  const headers = Object.fromEntries(Object.entries(req.headers).filter(([name]) => !IDENTITY_HEADERS.includes(name) && name !== 'cookie'));
-  const cookie = withoutOwnerCookie(req.headers.cookie);
-  return { ...headers, host: `127.0.0.1:${port}`, 'x-forwarded-host': req.headers.host || '', ...(headers.origin && { origin: `http://127.0.0.1:${port}` }), ...(cookie && { cookie }) };
-}
 // Main is no card: it keeps its own entry in try.json, posts no thread line and takes no serve slot.
 const isCard = (key) => key !== 'main';
-// The board's build script a run in dir spawns: the board's kickflip-held one, else dir's .kickflip/ one
-// (docs/adr/2026-12-04-2345-onboarding-files-a-task-per-script-missing-from-both-homes.md).
-const buildHomeOf = (board) => scriptHomeOf(board.dir, buildNameOf(board.build_target));
-const scriptAt = (board, dir) => scriptFileOf(board.dir, buildNameOf(board.build_target), dir);
-// When the board's kickflip-held build script was last saved, which main's entry keeps so a save rebuilds main as a new
-// commit would; none for a repo's script, which a commit changes. → mtime in ms, or undefined
-const savedOf = (board) => {
-  if (buildHomeOf(board) !== 'kickflip') return undefined;
-  try { return fs.statSync(scriptAt(board, null)).mtimeMs; } catch { return undefined; }
-};
 const exists = (file) => fs.existsSync(file);
 const failureLog = (board, key, error) => startOutput(board.dir, key, `${error.message}\n`);
-// Listens server on 127.0.0.1:port, trying again for up to PORT_HELD_MS while another process holds the port, which it
-// logs once.
-async function listenOn(server, port, log) {
-  const until = Date.now() + PORT_HELD_MS;
-  for (let held = false; ; held = true) {
-    try {
-      return await new Promise((resolve, reject) => {
-        server.once('error', reject);
-        server.listen(port, '127.0.0.1', () => { server.off('error', reject); resolve(); });
-      });
-    } catch (e) {
-      if (e.code !== 'EADDRINUSE' || Date.now() >= until) throw e;
-      if (!held) log(`try port ${port}: another process holds 127.0.0.1:${port}; waiting for it`);
-      await new Promise((resolve) => setTimeout(resolve, 250)); // poll: try-relay-wait
-    }
-  }
-}
-
-export async function installWorktree(board, key, manifest, { run = execFileAsync } = {}) {
-  const git = gitBy(run);
-  const record = await recordedWorktree(board.dir, key);
-  const [slug, id] = key.split('/');
-  const itemFile = board.files.find((w) => w.slug === slug)?.itemFile;
-  const candidate = record?.path || itemFile?.items.find((it) => it.id === id)?.worktree;
-  if (typeof candidate !== 'string' || !candidate || candidate.split(path.sep).includes('..')) return '';
-  let repo = record?.repo;
-  const github = (board.github || itemFile?.repo || '').toLowerCase();
-  if (!repo && github) {
-    const dirs = [board.owner?.repo, board.dir, ...Object.values(manifest?.sites || {}).map((s) => s.owner?.repo)];
-    for (const dir of new Set(dirs.filter((d) => typeof d === 'string' && path.isAbsolute(d)))) {
-      try {
-        const remote = /github\.com[:/]([^/]+\/[^/]+?)(?:\.git)?$/.exec(await git(dir, 'remote', 'get-url', 'origin'));
-        if (remote?.[1].toLowerCase() === github) {
-          repo = await git(dir, 'rev-parse', '--show-toplevel');
-          break;
-        }
-      } catch {}
-    }
-  }
-  if (!record?.path && !repo) return '';
-  if (record?.path && !path.isAbsolute(candidate)) return '';
-  try {
-    const roots = [path.join(fs.realpathSync(os.homedir()), '.claude', 'kickflip', 'worktrees')];
-    if (typeof repo === 'string' && path.isAbsolute(repo)) {
-      try { roots.push(path.join(fs.realpathSync(repo), '.claude', 'worktrees')); } catch {}
-    }
-    const absolute = path.resolve(repo || '/', candidate);
-    const resolved = fs.realpathSync(absolute);
-    return roots.some((root) => absolute.startsWith(root + path.sep) && resolved.startsWith(root + path.sep))
-      && fs.statSync(resolved).isDirectory() ? resolved : '';
-  } catch { return ''; }
-}
 
 // run: the commands it runs (git, lsof); ps and grace: ../shared/process-tree.mjs stopAll's.
 // tailnet: whether the tailnet is on (../shared/tailnet.mjs), read on each call; while it's off the adapter serves
@@ -140,6 +60,9 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
   // Main's old run, still serving its port while its successor builds: board.dir → run
   // (docs/adr/2026-11-09-1815-a-main-re-serve-keeps-the-old-server-up-until-the-new-one-answers.md).
   const serving = new Map();
+  const servingOf = (old) => ({ sha: old.sha, at: old.at, https: old.https });
+  // Main's run being replaced by another, one at a time on a board (replaceMain): board.dir → its promise
+  const replacing = new Map();
   const live = () => [...runs.values(), ...serving.values()];
   const starting = new Set();
   const interrupted = new Set();
@@ -182,6 +105,11 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     };
     return new Promise((resolve) => waiters.add({ check, resolve }));
   }
+  // Resolves once is(key's entry) holds on any board, at once when it does already.
+  const when = (key, is) => /** @type {Promise<void>} */ (new Promise((resolve) => {
+    const check = () => [...boards.values()].some(({ state }) => entryOf(state, key) && is(entryOf(state, key)));
+    if (check()) resolve(); else waiters.add({ check, resolve });
+  }));
   const stamp = () => new Date(now()).toISOString();
   function stateOf(board) {
     if (boards.has(board.dir)) return boards.get(board.dir);
@@ -265,7 +193,8 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     const entry = entryOf(state, key);
     if (!entry) return;
     const changedState = Object.hasOwn(change, 'state') && change.state !== entry.state;
-    Object.assign(entry, change, isCard(key) && changedState ? { at: stamp() } : {});
+    // The owner's tap on Main is on the one run.
+    Object.assign(entry, change, changedState ? isCard(key) ? { at: stamp() } : { tap: undefined } : {});
     persist(board);
   }
   function publicPort({ board, key }) {
@@ -437,8 +366,10 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
   // [One heavy job runs at a time on the host](../docs/adr/2026-12-24-0130-one-heavy-job-runs-at-a-time-on-the-host.md)
   // A build waits its turn in the host's line, then for a busy host, its entry's waits saying on what, and holds the turn
   // until its server answers, or an app build ends. metadata's tap: the owner tapped Build. → once it starts or waits;
-  // one that fails after a wait says so on its card.
-  async function launch(board, key, worktree, metadata = {}, { preface = '', asked = Date.now() } = {}) {
+  // one that fails after a wait says so on its card. source: Main's repo (board-repo.mjs boardRepo). handOver: Main's old
+  // run stops once the turn comes.
+  /** @param {any} board @param {string} key @param {string} worktree @param {any} [metadata] @param {{preface?: string, asked?: number, source?: any, handOver?: boolean}} [how] */
+  async function launch(board, key, worktree, metadata = {}, { preface = '', asked = Date.now(), source, handOver = false } = {}) {
     if (!worktree) throw new BuildError('This task has no valid worktree.');
     const script = scriptAt(board, worktree);
     const error = buildScriptError(script);
@@ -458,22 +389,28 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     persist(board);
     const id = runKey(board, key);
     const { promise: done, resolve: finish } = Promise.withResolvers();
-    const run = { child: null, left: new AbortController(), done, finish, asked, board, key, worktree, sha, at: metadata.at, metadata, logFile, stopped: false, port: null, ready: false };
+    const run = { child: null, left: new AbortController(), done, finish, asked, entry: entryId(), source, board, key, worktree, sha, at: metadata.at, metadata, logFile, stopped: false, port: null, ready: false };
     runs.set(id, run);
     const waits = Promise.withResolvers();
     let waited = false;
-    const onWait = (_, words) => { waited = true; update(board, key, { waits: words, asked }); waits.resolve(); };
+    const onWait = (_, words) => { waited = true; update(board, key, { waits: words, asked: run.asked }); waits.resolve(); };
     const started = track((async () => {
       const { signal } = run.left;
       try {
         run.turn = await heldTurn(card ? await cardName(board.dir, key) : `/${board.route} main`, {
           kind: 'build', check: true, tap: Boolean(entry.tap), first: card && await goesFirst(board.dir, key), asked, site: board.dir, key: card ? key : null, signal, onWait,
+          id: run.entry, ...(!card && !entry.tap && { onYield: () => giveWay(run) }),
         });
         await untilHostEases({ say: () => onWait(null, "this Mac is busy, so it starts when it's normal"), forced: () => card && isForced(board.dir, key), signal });
         // Its branch may have moved on.
         if (waited && card) run.sha = await git(worktree, 'rev-parse', 'HEAD');
         const argv = await backgroundArgv([script, key, worktree]);
         signal.throwIfAborted();
+        if (handOver) {
+          log(`try /${board.route} main: the new serve refused to run beside the old one; stopping the old serve and serving again in ${worktree}`);
+          await retire(board);
+          signal.throwIfAborted();
+        }
         if (waited) update(board, key, { sha: run.sha, waits: undefined, asked: undefined, since: stamp(), ...(card && { head: run.sha }) });
         begin(run, argv);
       } catch (e) {
@@ -543,9 +480,12 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
         run.poll = setInterval(() => track(check()).catch((e) => fail(e.message)), 250); // poll: try-port-wait
         track(check()).catch((e) => fail(e.message));
       };
-      // A build on Main's old server's port can't overlap it: the old server stops first, so the probe hears the new one.
-      if (key === 'main' && serving.get(board.dir)?.port === port) track(retire(board)).then(probeFrom, (e) => fail(e.message));
-      else probeFrom();
+      // A build on Main's old server's port can't overlap it: the old server stops first, so the probe hears the new one,
+      // and a stop of this run waits for its end (closePort).
+      if (key === 'main' && serving.get(board.dir)?.port === port) {
+        run.opening = track(retire(board));
+        run.opening.then(probeFrom, (e) => fail(e.message));
+      } else probeFrom();
     });
     // A serve that prints no port within the hour has hung; an app build, such as an archive, prints none and may run longer.
     if (kindOf(board) === 'web') run.deadline = setTimeout(() => fail('No port line within 60 minutes.'), 60 * 60_000);
@@ -605,7 +545,8 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     });
     log(`build /${board.route} ${key}: started; log ${logFile}`);
   }
-  // Stops Main's old run: once its successor holds the port, or before a successor that printed that port.
+  // Stops Main's old run: once its successor holds the port, or before a successor that needs it gone. The board then has
+  // no version up until a successor answers, even one that gives way first.
   async function retire(board) {
     const old = serving.get(board.dir);
     if (!old) return;
@@ -620,38 +561,42 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     return Boolean(old) && namesWorktree(fs.readFileSync(run.logFile, 'utf8'), old.worktree);
   }
   // A Main serve that exits before answering after naming the old run's worktree was refused by it: the old run
-  // stops and the serve runs once more in the same worktree
+  // stops and the serve runs once more in the same worktree, both once its next turn comes
   // (docs/adr/2026-11-10-0108-main-serves-again-after-the-pair-update.md).
   async function handOverFailed(run) {
-    const { board, worktree } = run;
-    await retire(board);
-    log(`try /${board.route} main: the new serve refused to run beside the old one; stopped the old serve and serving again in ${worktree}`);
-    const { serving: _old, ...metadata } = run.metadata;
-    try { await launch(board, 'main', worktree, metadata, { preface: 'The new build exited before answering while the old one was up; stopped the old one and building again.\n' }); }
+    const { board, worktree, metadata, source } = run;
+    // One that takes this run's place builds in its stead.
+    if (replacing.has(board.dir)) return;
+    try { await replaceMain(board, () => launch(board, 'main', worktree, metadata, { source, handOver: true, preface: 'The new build exited before answering while the old one was up, so the old one stops and it builds again.\n' })); }
     catch (e) { mainFailed(board, metadata, e); }
   }
-  function mainFailed(board, metadata, error) {
+  function mainFailed(board, { tap: _, ...metadata }, error) {
     if (error.status === 503) return;
-    stateOf(board).state.main = { ...metadata, state: 'failed', error: error.message };
+    const old = serving.get(board.dir);
+    stateOf(board).state.main = { ...metadata, serving: old && servingOf(old), state: 'failed', error: error.message };
     failureLog(board, 'main', error);
     persist(board);
   }
   // Main builds each new tip in the other of two worktrees, <route>-main-a and -b, so a serving Main keeps its own
   // worktree while its successor builds; its old run moves to `serving`, its output dropped, until the successor
-  // answers. A newer tip takes a waiting one's place in the line.
-  async function launchMain(board, repo, metadata) {
-    const id = runKey(board, 'main');
-    if (starting.has(id)) throw new BuildError('A build is already running for main.', 409);
-    starting.add(id);
+  // answers. A newer tip takes a waiting one's place in the line, its tap too. asked: a new place in it. Run by
+  // replaceMain.
+  /** @param {any} board @param {any} source @param {any} tip @param {{tap?: boolean, asked?: number}} [how] */
+  async function launchMain(board, source, tip, { tap, asked } = {}) {
+    const { repo } = source;
+    const current = runs.get(runKey(board, 'main'));
+    // With no run, a tap or a place on the entry is of one the last hub's stop interrupted.
+    const before = !current ? stateOf(board).state.main : current.ready ? null : { tap: current.metadata.tap, asked: current.child ? undefined : current.asked };
+    let metadata = { ...tip, slug: board.github || '', newest: true, ...(tap || before?.tap ? { tap: true } : {}) };
     try {
-      const current = runs.get(id);
       if (current?.ready && !current.ending) {
-        runs.delete(id);
+        runs.delete(runKey(board, 'main'));
         serving.set(board.dir, current);
         current.quiet = true;
-      } else if (current) await stopRun(current, true);
+      } else if (current) await halt(current, true);
+      if (!metadata.slug) { try { metadata.slug = githubFromOrigin(await git(repo, 'remote', 'get-url', 'origin')) || ''; } catch {} }
       const old = serving.get(board.dir);
-      if (old) metadata = { ...metadata, serving: { sha: old.sha, at: old.at, https: old.https } };
+      if (old) metadata = { ...metadata, serving: servingOf(old) };
       const worktreeOf = (side) => path.join(os.homedir(), '.claude', 'kickflip', 'try', `${board.route}-main${side}`);
       const dir = worktreeOf(old?.worktree === worktreeOf('-a') ? '-b' : '-a');
       fs.mkdirSync(path.dirname(dir), { recursive: true });
@@ -660,12 +605,56 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
         await git(repo, 'worktree', 'prune');
         await git(repo, 'worktree', 'add', '--detach', dir, metadata.sha);
       }
-      if (current && !current.child) metadata = { tap: current.metadata.tap, ...metadata };
-      return await launch(board, 'main', dir, metadata, { asked: current && !current.child ? current.asked : stateOf(board).state.main?.asked });
+      return await launch(board, 'main', dir, metadata, { source, asked: asked ?? before?.asked });
     } catch (e) {
       mainFailed(board, metadata, e);
       throw e;
-    } finally { starting.delete(id); }
+    }
+  }
+  // work, which puts another run of the board's Main in place of the one there, on its own until it settles.
+  function replaceMain(board, work) {
+    const done = work().finally(() => replacing.delete(board.dir));
+    replacing.set(board.dir, done);
+    return done;
+  }
+  // [The base branch's own build gives way to all other work](../docs/adr/2026-12-29-2115-the-base-branchs-own-build-gives-way-to-all-other-work.md)
+  // Other work waits behind run, a build of Main nobody tapped: it stops, and Main waits at the end of the line to build
+  // its newest commit. Called again at the line's next move, so one that can't stop yet is left to that.
+  function giveWay(run) {
+    const { board, source, sha, at, metadata } = run;
+    if (stopping || replacing.has(board.dir) || run.stopped || run.finished || run.ending || run.ready || metadata.tap) return;
+    log(`build /${board.route} main: other work joined the line, so it stops and waits behind it`);
+    track(replaceMain(board, async () => {
+      await halt(run, true);
+      const { tap: _, serving: _old, slug: _slug, newest: _newest, ...own } = { ...metadata, sha, at };
+      await launchMain(board, source, await newestMain(git, board, source).catch(() => null) ?? own, { asked: Date.now() });
+    })).catch((e) => log(`build /${board.route} main: ${e.message}`));
+  }
+  // The owner's tap on Main's build, or an agent's retry of a failed one: it builds the newest commit. A tap while that is
+  // what builds or waits makes the run the owner's and restarts nothing; an older commit's build is stopped for it.
+  async function startMain(board, source, tap) {
+    const running = () => stateOf(board).state.main?.state === 'running' || replacing.has(board.dir);
+    const refuse = () => {
+      if (running() && !tap) throw new BuildError('A build is already running for main.', 409);
+      if (!running() && (stateOf(board).state.main?.state !== 'failed' || !stateOf(board).state.main.sha)) throw new BuildError('Main has no failed build to retry.', 409);
+    };
+    refuse();
+    const tip = await newestMain(git, board, source);
+    for (let other; (other = replacing.get(board.dir));) await other.catch(() => {});
+    refuse();
+    if (!tip) throw new BuildError(`${source.branch || 'main'} has no build script.`, 409);
+    const run = runs.get(runKey(board, 'main'));
+    if (run && !run.finished && !run.stopped && buildsTip(stateOf(board).state.main, tip)) {
+      if (run.metadata.tap || run.ready) return { status: 'started' };
+      run.metadata = { ...run.metadata, tap: true };
+      run.asked = Date.now();
+      update(board, 'main', { tap: true, ...(stateOf(board).state.main.waits && { asked: run.asked }) });
+      await tapEntry(run.entry);
+      return { status: 'started' };
+    }
+    const waits = mainWaits(board);
+    if (waits) throw new BuildError(waits, 503);
+    return replaceMain(board, () => launchMain(board, source, tip, { tap, asked: Date.now() }));
   }
   async function start(input, { manifest = readManifest() } = {}) {
     await initialize(manifest);
@@ -681,18 +670,10 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     await takeUp(board);
     const reason = await waiting();
     if (reason) throw new BuildError(reason, 409);
+    if (key === 'main') return startMain(board, boardRepo(route, manifest), tap);
     const id = runKey(board, key);
     const current = runs.get(id);
-    if (starting.has(id) || (current && !current.ready && !current.finished)) throw new BuildError(`A build is already running for ${key === 'main' ? 'main' : 'this task'}.`, 409);
-    if (key === 'main') {
-      const entry = stateOf(board).state.main;
-      if (entry?.state === 'running') throw new BuildError('A build is already running for main.', 409);
-      if (entry?.state !== 'failed' || !entry.sha) throw new BuildError('Main has no failed build to retry.', 409);
-      const waits = mainWaits(board);
-      if (waits) throw new BuildError(waits, 503);
-      const { sha, branch, slug, at, script } = entry;
-      return launchMain(board, boardRepo(route, manifest).repo, { sha, branch, slug, at, script, tap, ...(board.build_target ? { target: board.build_target } : {}), ...(savedOf(board) ? { saved: savedOf(board) } : {}) });
-    }
+    if (starting.has(id) || (current && !current.ready && !current.finished)) throw new BuildError('A build is already running for this task.', 409);
     // An interrupted build takes back its slot.
     if (!interrupted.has(id)) refusePastCap(board, id);
     starting.add(id);
@@ -781,7 +762,6 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
         await swept(board);
         const { state } = stateOf(board);
         const source = boardRepo(board.route, manifest);
-        const branch = source.branch || 'main';
         const ref = mainRefOf(source);
         // A card's serve lasts while its card is open and its worktree is there: the keys of those cards.
         const open = new Set();
@@ -817,11 +797,9 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
         if (source.repo) await refileDropped(board, source.repo, ref).catch((e) => log(`try /${board.route} scripts: ${e.message}`));
         try {
           if (!source.repo || await waiting()) continue;
-          const sha = await git(source.repo, 'rev-parse', ref);
-          let script = buildHomeOf(board) === 'kickflip';
-          if (!script) try { await git(source.repo, 'cat-file', '-e', `${sha}:.kickflip/${buildNameOf(board.build_target)}`); script = true; } catch {}
-          const saved = savedOf(board);
-          if (!script) {
+          const tip = await newestMain(git, board, source);
+          if (replacing.has(board.dir)) continue;
+          if (!tip) {
             const run = runs.get(runKey(board, 'main'));
             if (run) await stopRun(run);
             await retire(board);
@@ -830,16 +808,12 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
             continue;
           }
           const entry = state.main;
-          if ((entry?.state === 'running' && (!entry.waits || entry.sha === sha)) || (entry?.sha === sha && (entry.target || null) === (board.build_target || null) && (entry.saved || null) === (saved || null) && (entry.state === 'failed' || (entry.state === 'ready' && (state.kind !== 'web' || lookup(board.route, 'main', { manifest })))))) continue;
-          const id = runKey(board, 'main');
-          if (starting.has(id)) continue;
+          const newest = buildsTip(entry, tip);
+          update(board, 'main', { newest });
+          if ((entry?.state === 'running' && (!entry.waits || newest)) || (newest && (entry.state === 'failed' || (entry.state === 'ready' && (state.kind !== 'web' || lookup(board.route, 'main', { manifest })))))) continue;
           const waits = mainWaits(board);
           if (waits) { log(`try /${board.route} main: ${waits}`); continue; }
-          const at = await git(source.repo, 'log', '-1', '--format=%cI', sha);
-          let slug = board.github;
-          if (!slug) { try { slug = githubFromOrigin(await git(source.repo, 'remote', 'get-url', 'origin')); } catch {} }
-          const metadata = { sha, branch, slug: slug || '', at, script, ...(board.build_target ? { target: board.build_target } : {}), ...(saved ? { saved } : {}) };
-          await launchMain(board, source.repo, metadata);
+          await replaceMain(board, () => launchMain(board, source, tip));
         } catch (e) { log(`try /${board.route} main: ${e.message}`); }
       }
     })().finally(() => { ticking = null; });
@@ -914,7 +888,7 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
   }
   const tracked = (work) => (...args) => track(work(...args));
   return { start: tracked(start), kill: tracked(kill), tick: tracked(tick), stop: tracked(stop), lookup, initialize, pull: tracked(pull),
-    pullMains: tracked(pullMains), settled, next };
+    pullMains: tracked(pullMains), settled, next, when };
 }
 
 // The port the hub's relays listen on for a try port: the try port itself, which an in-process test hub replaces so no

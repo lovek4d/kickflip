@@ -1993,7 +1993,7 @@ test('main maps the recorded branch, commit time and short sha to its web or pub
   const run = { slug: 'o/r', branch: 'develop', sha: 'abcdef123456', at: '2026-11-01T00:00:00Z', script: true, state: 'ready', https: 8501 };
   for (const kind of ['web', 'app']) {
     const snapshot = { files: [], route: 'orch', try: { kind, main: run }, main: { install: { url: 'https://m/main.apk' } } };
-    assert.deepEqual(buildBoard(snapshot).main, { slug: run.slug, branch: 'develop', sha: 'abcdef1', at: run.at, kind, state: 'ready', since: null, url: kind === 'web' ? null : 'https://m/main.apk', port: kind === 'web' ? 8501 : null, serving: null, pull: null, script: '.kickflip/build', log: null, logTimes: null });
+    assert.deepEqual(buildBoard(snapshot).main, { slug: run.slug, branch: 'develop', sha: 'abcdef1', at: run.at, kind, state: 'ready', since: null, url: kind === 'web' ? null : 'https://m/main.apk', waits: null, tap: false, newest: false, port: kind === 'web' ? 8501 : null, serving: null, pull: null, script: '.kickflip/build', log: null, logTimes: null });
     assert.equal(buildBoard({ ...snapshot, try: { kind, main: { ...run, target: 'ios' } } }).main.script, '.kickflip/build-ios');
     // docs/adr/2026-11-17-1451-a-boards-scripts-live-in-its-repo-or-in-kickflip.md
     assert.equal(buildBoard({ ...snapshot, try: { kind, main: { ...run, target: 'ios', saved: 1763390000000 } } }).main.script, 'scripts/build-ios in kickflip');
@@ -2003,6 +2003,11 @@ test('main maps the recorded branch, commit time and short sha to its web or pub
     assert.deepEqual(buildBoard({ ...snapshot, try: { kind, main: run, pull: { at: 'now' } } }).main.pull, { running: false, error: null });
     assert.deepEqual(buildBoard({ ...snapshot, try: { kind, main: run, pull: { at: 'now', running: true, error: 'can’t pull: local changes' } } }).main.pull, { running: true, error: 'can’t pull: local changes' });
     assert.equal(buildBoard({ ...snapshot, try: { kind, main: { ...run, script: false } } }).main, null);
+    // While it builds or waits, it says behind what, whether it is the owner's and whether it builds the newest commit.
+    const going = (more) => { const { waits, tap, newest } = buildBoard({ ...snapshot, try: { kind, main: { ...run, ...more } } }).main; return [waits, tap, newest]; };
+    assert.deepEqual(going({ state: 'running', waits: "next, after T-9's tests", newest: true }), ["next, after T-9's tests", false, true]);
+    assert.deepEqual(going({ state: 'running', tap: true, newest: false }), [null, true, false]);
+    assert.deepEqual(going({ state: 'failed', newest: true }), [null, false, false]);
     // A web Main rebuilding, or whose new build failed, still serves its old server's commit on its port.
     for (const state of ['running', 'failed']) {
       const overlap = buildBoard({ ...snapshot, try: { kind, main: { ...run, state, https: undefined, serving: { sha: '54837cd0123', at: '2026-10-31T00:00:00Z', https: 8501 } } } }).main;
