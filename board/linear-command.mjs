@@ -7,9 +7,8 @@ import { OWNER, asActor } from './actor.mjs';
 import { allowed } from './autonomous.mjs';
 import { loadToChange, shownCard } from './cards.mjs';
 import { BoardError, fail } from './checks.mjs';
-import { HAD_IMPLEMENT, itemRefs } from './domain.mjs';
-import { recordedSend } from './sends.mjs';
-import { tapPlanSaying } from './tap-say.mjs';
+import { HAD_IMPLEMENT } from './domain.mjs';
+import { isFailedRead } from '../shared/sure-read.mjs';
 
 // The kind the hub posts to a board server's /_claude/events for a command it heard, {key, comment, at}: the task, and
 // the comment's id and time. It is no event, and says nothing of who wrote the comment or what it says.
@@ -42,27 +41,19 @@ function refusalOf(card, command) {
   return `${card.ref} has ${one ? 'an open question' : `${card.questions.open} open questions`}, so nothing changed. Answer ${one ? 'it' : 'them'}, then send the command again.`;
 }
 
-// Runs the command the hub heard, asked {key, comment, at}, as the owner's tap on its button, once per comment. board is
-// the server's: holdSend (send-hold.mjs), sharedBoard and applyTap. → {} once it is done, or was already,
-// or {refused: why}, which the hub answers on the issue
-/** @param {string} site @param {{key?: string, comment?: string, at?: string}} asked @param {{holdSend: Function, sharedBoard: Function, applyTap: Function}} board */
-export async function runLinearCommand(site, asked, { holdSend, sharedBoard, applyTap }) {
+// Runs the command the hub heard, asked {key, comment, at}, as the owner's tap on its button, once per comment, by the
+// board's taps (taps.mjs boardTaps). → {} once it is done, or was already, or {refused: why}, which the hub answers on
+// the issue. A read that failed is no refusal: it throws.
+/** @param {string} site @param {{key?: string, comment?: string, at?: string}} asked @param {{take: Function}} taps */
+export async function runLinearCommand(site, asked, taps) {
   const { command, kind, body } = await commandTap(site, asked);
-  const release = await holdSend(body.sendId);
   try {
-    if (await recordedSend(site, body.sendId, body.key)) return {};
-    const { items } = await sharedBoard();
-    const card = items.find((i) => i.key === body.key);
-    const refused = refusalOf(card, command);
-    if (refused) return { refused };
-    const plan = tapPlanSaying(card, kind, body, itemRefs(items));
-    if (!Array.isArray(plan)) return { refused: plan.refuse.words };
-    try { await asActor(OWNER, () => applyTap(plan, kind, body, body.sendId, card.ref)); } catch (e) {
-      if (e instanceof BoardError && /** @type {any} */ (e).status !== 500) return { refused: e.message };
-      throw e;
-    }
+    await asActor(OWNER, () => taps.take(kind, body, { owner: true, refusal: (card) => refusalOf(card, command) }));
     return {};
-  } finally { release(); }
+  } catch (e) {
+    if (e instanceof BoardError && !isFailedRead(e) && /** @type {any} */ (e).status !== 500) return { refused: e.message };
+    throw e;
+  }
 }
 
 // By what the orchestrator asked of the owner (the task's waits_on_owner mark): the command that gives it, the switch

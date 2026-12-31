@@ -9,3 +9,5 @@ The four requests, Prototype, Grill, Visual and Review, were written out separat
 - The events sent to the board are unchanged. The board's half, an ask keeping its request on every path, is #1343.
 
 The table moved to `ui-requests.js`, which the board's intake loads too, and research joined it with no button: [a slash word is its button's intent from every source](2026-12-09-0336-a-slash-word-is-its-buttons-intent-from-every-source.md).
+
+Every other kind of tap is described beside it: [Taps are a module of their own, and each kind is described once](2026-12-31-1610-taps-are-a-module-of-their-own-and-each-kind-is-described-once.md).

@@ -31,7 +31,7 @@ import { parseDep, outside, outsideLink } from './deps.mjs';
 import { blockSaid } from './block-words.mjs';
 import { newBoardAsks } from './board-asks.mjs';
 import { saying, spoken, withRefs } from '../shared/refs.mjs';
-import { sendsAway } from './requests.mjs';
+import { describeTap, sendsAway } from './requests.mjs';
 import { briefNext } from './brief-next.mjs';
 import { endedRuns, investigateNext, investigationOwed, runWait } from './reader-waits.mjs';
 import { visualWait } from './visual-requests.mjs';
@@ -1386,13 +1386,12 @@ function moveWhy(i, to) {
 
 // Where a card is that has had its Start, in words: its phase in Todo, else its lane.
 export const HAD_IMPLEMENT = { staging: 'staged', ready: 'ready', progress: 'in progress', review: 'in review', done: 'done' };
-// The taps that move a card, each carrying the version of the card the page drew it from.
-const CARD_TAPS = ['card-hold', 'card-done', 'card-reopen', 'card-cancel', 'card-merge'];
-export const TAP_KINDS = new Set([...CARD_TAPS, 'item-message', SKILL_RUN, 'card-bump', 'card-unbump', 'card-block', ...Object.keys(ROW_TAPS), ...Object.keys(REQUEST_BRIEFS)]);
+// The taps tapPlan plans.
+export const TAP_KINDS = new Set(['card-hold', 'card-done', 'card-reopen', 'card-cancel', 'card-merge', 'item-message', SKILL_RUN, 'card-bump', 'card-unbump', 'card-block', ...Object.keys(ROW_TAPS), ...Object.keys(REQUEST_BRIEFS)]);
 
 // docs/adr/2026-11-17-2330-a-pure-tap-plan-decides-what-an-owner-tap-does.md
 // What the owner's tap of kind, with its event's data body, does to card (the built card its key names, or undefined
-// for none): {refuse: {status, words}}, which changes nothing, or the effects to run in order (server.mjs applyTap):
+// for none): {refuse: {status, words}}, which changes nothing, or the effects to run in order (taps.mjs apply):
 //   {do: 'event'}                    the tap's event is recorded here; without one, none is
 //   {do: 'clearStall'}, {do: 'clearOwnerWait'}
 //   {do: 'startAsk'}                 the New ask's Start is stored, for its triage to stage
@@ -1417,8 +1416,9 @@ export function tapPlan(card, kind, body, cards = new Map()) {
   // has had its Start (a ready one the pull starts). A Start drawn before the card moved stands while the card
   // has still had none, as when a prototype pick moved it on a moment before the tap
   // (docs/adr/2026-12-05-0100-a-prototype-pick-is-the-design-and-the-final-visual-goes.md).
+  const tap = describeTap(kind, body);
   const implement = kind === 'item-message' && body.intent === 'build';
-  if (card && (CARD_TAPS.includes(kind) || implement)) {
+  if (card && (tap.versioned || implement)) {
     const had = HAD_IMPLEMENT[card.lane === 'todo' ? card.storedPhase : card.lane];
     const stale = body.version !== undefined && String(body.version) !== card.version && (!implement || had);
     if (stale || (kind === 'item-message' && bare && card.lane === 'todo' && ['staging', 'ready'].includes(card.storedPhase))) {
@@ -1426,7 +1426,7 @@ export function tapPlan(card, kind, body, cards = new Map()) {
     }
   }
   const event = { do: 'event' };
-  const line = (command) => ({ do: 'line', command });
+  const line = { do: 'line', command: tap.line };
   if (kind === 'item-message') {
     if (card?.kind !== 'work') return implement && key.startsWith('ask:') ? [{ do: 'startAsk' }, event] : [event];
     // docs/adr/2026-11-06-1252-stale-is-automatic-stalled-is-the-orchestrators-flag.md: a message on a card the
@@ -1458,9 +1458,9 @@ export function tapPlan(card, kind, body, cards = new Map()) {
   if (kind === 'card-cancel') return [{ do: 'record', nothing: `${ref} isn’t staged or ready, so there is no Start to cancel.`, stops: false }, event];
   // docs/adr/2026-11-04-2100-a-land-waits-for-your-merge.md, docs/adr/2026-11-04-2045-the-merge-tap-and-auto-merge-run-in-code.md:
   // a Merge records no event, so no session wakes.
-  if (kind === 'card-merge') return card?.mergeReady ? [{ do: 'merge', held: true }, line('merge')] : [{ do: 'merge', held: false, ...(body.anyway && { anyway: true }) }];
+  if (kind === 'card-merge') return card?.mergeReady ? [{ do: 'merge', held: true }, line] : [{ do: 'merge', held: false, ...(body.anyway && { anyway: true }) }];
   // docs/adr/2026-11-05-1809-the-orchestrator-stops-the-boards-own-runs.md: a bump moves the card's queued lands.
-  if (kind === 'card-bump' || kind === 'card-unbump') return [event, { do: 'moveLand' }, line(kind === 'card-bump' ? 'bumped' : 'unbumped')];
+  if (kind === 'card-bump' || kind === 'card-unbump') return [event, { do: 'moveLand' }, line];
   if (ROW_TAPS[kind]) return [{ do: 'record', nothing: ROW_TAPS[kind](ref, body, (other) => keyRef(other, cards)), stops: false }];
   // docs/adr/2026-12-04-2330-the-owner-adds-and-removes-blockers-by-hand.md: a blocker's pick or × in the open card's
   // Blocked by row, or its condition's (card-block {key, dep or until, on}), is written to the item file with the

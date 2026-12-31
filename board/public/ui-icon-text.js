@@ -63,5 +63,74 @@
     const a11y = label ? `role="img" aria-label="${esc(label)}"` : 'aria-hidden="true"';
     return `<span class="it it-${colour}"><span class="it-i it-${shape}" ${a11y}>${svg}</span>${text ? `<span class="it-w">${esc(text)}</span>` : ''}</span>`;
   }
-  Object.assign(globalThis.BoardUI ||= {}, { iconText, ICON_SHAPES, ICON_COLOURS });
+  // docs/adr/2026-11-06-0021-a-button-without-a-text-box-posts-a-keyed-status-line.md
+  // Each thread line a command writes, by its command: its words, its tone (board/hub-lines.mjs TONES; a request for a
+  // planner is blue like a planner's lines) and its icon's shape. board/thread-words.mjs COMMANDS and COMMAND_TONES,
+  // ui.js MARK_ICONS and ui-requests.js TAPS read it.
+  const LINES = {
+    prototype: { words: 'Prototype requested', tone: 'blue', icon: 'eye' },
+    grill: { words: 'Grill requested', tone: 'blue', icon: 'flame' },
+    visual: { words: 'Visual requested', tone: 'blue', icon: 'image' },
+    reader: { words: 'Reader requested', tone: 'blue', icon: 'search' },
+    reviewer: { words: 'Review requested', tone: 'blue', icon: 'search' },
+    research: { words: 'Research requested', tone: 'blue', icon: 'search' },
+    'prototype-started': { words: 'Prototype started', tone: 'blue', icon: 'eye' },
+    'grill-started': { words: 'Grill started', tone: 'blue', icon: 'flame' },
+    'visual-started': { words: 'Visual started', tone: 'blue', icon: 'image' },
+    'reader-started': { words: 'Reader started', tone: 'blue', icon: 'search' },
+    'reviewer-started': { words: 'Review started', tone: 'blue', icon: 'search' },
+    'research-started': { words: 'Research started', tone: 'blue', icon: 'search' },
+    reask: { words: 'Re-ask requested', tone: 'blue', icon: 'retry' },
+    hold: { words: 'Blocked', tone: 'grey', icon: 'blocked' },
+    resume: { words: 'Unblocked', tone: 'orange', icon: 'play' },
+    done: { words: 'Marked done', tone: 'green', icon: 'circle-check' },
+    reopened: { words: 'Reopened', tone: 'grey', icon: 'reopen' },
+    cancelled: { words: 'Cancelled Start', tone: 'grey', icon: 'chat' },
+    discussing: { words: 'Marked as discussing', tone: 'grey', icon: 'chat' },
+    staged: { words: 'Marked as staged', tone: 'orange', icon: 'code' },
+    readied: { words: 'Marked as ready', tone: 'green', icon: 'flag' },
+    related: { words: 'Related to', tone: 'grey', icon: 'link' },
+    unrelated: { words: 'Unrelated from', tone: 'grey', icon: 'link' },
+    followup: { words: 'Follow-up', tone: 'grey', icon: 'link' },
+    'followup-of': { words: 'Follow-up of', tone: 'grey', icon: 'link' },
+    filed: { words: 'Filed', tone: 'blue', icon: 'arrow' },
+    created: { words: 'Created ticket', tone: 'blue', icon: 'created' },
+    'created-from': { words: 'Created from', tone: 'blue', icon: 'created' },
+    'blocked-by': { words: 'Blocked by', tone: 'blue', icon: 'blocked' },
+    unblocks: { words: 'Unblocks', tone: 'blue', icon: 'blocked' },
+    // docs/adr/2026-11-18-2100-a-card-tap-logs-a-sending-line-and-its-button-just-disables.md: the owner's taps that record no
+    // line of their own otherwise: a Bump or Unbump, a held card's Merge, a Build or Kill the hub took, a script's Run or Decline.
+    bumped: { words: 'Bumped to top of lane', tone: 'grey', icon: 'move' },
+    unbumped: { words: 'Unbumped', tone: 'grey', icon: 'move' },
+    forced: { words: 'Force run on', tone: 'orange', icon: 'bolt' },
+    unforced: { words: 'Force run off', tone: 'grey', icon: 'bolt' },
+    merge: { words: 'Merge requested', tone: 'orange', icon: 'move' },
+    'pr-ready': { words: 'Marked ready', tone: 'blue', icon: 'flag' },
+    served: { words: 'Build started', tone: 'orange', icon: 'play' },
+    killed: { words: 'Build killed', tone: 'grey', icon: 'pause' },
+    'script-ran': { words: 'Ran the script', tone: 'orange', icon: 'play' },
+    'script-declined': { words: 'Declined the script', tone: 'grey', icon: 'x' },
+    // docs/adr/2026-11-22-0200-a-card-carries-board-only-tags.md: a tag put on or taken off, its line naming the tag.
+    tagged: { words: 'Tagged', tone: 'grey', icon: 'tag' },
+    untagged: { words: 'Untagged', tone: 'grey', icon: 'tag' },
+    // An extra reviewer put on or taken off (board/card-reviewers.mjs), its line naming them.
+    'reviewer-added': { words: 'Added reviewer', tone: 'grey', icon: 'person' },
+    'reviewer-removed': { words: 'Removed reviewer', tone: 'grey', icon: 'person' },
+    // docs/adr/2026-12-02-0800-a-tag-archive-tap-records-its-send-id-in-the-thread-of-the-card-it-came-from.md
+    'tag-archived': { words: 'Archived tag', tone: 'grey', icon: 'tag' },
+    'tag-restored': { words: 'Restored tag', tone: 'grey', icon: 'tag' },
+    belled: { words: 'Bell on', tone: 'blue', icon: 'bell' },
+    unbelled: { words: 'Bell off', tone: 'grey', icon: 'bell' },
+    // docs/adr/2026-12-04-2330-the-owner-adds-and-removes-blockers-by-hand.md: a blocker taken off by hand, the line on the
+    // blocker's own card, and a condition set or cleared, its line naming it.
+    'blocker-removed': { words: 'Removed blocker', tone: 'blue', icon: 'blocked' },
+    'blocks-removed': { words: 'No longer blocks', tone: 'blue', icon: 'blocked' },
+    'blocked-until': { words: 'Blocked until', tone: 'blue', icon: 'blocked' },
+    'until-cleared': { words: 'Cleared blocked until', tone: 'blue', icon: 'play' },
+    // docs/adr/2026-12-08-2330-a-message-that-wants-the-owners-answer-gets-a-private-recommended-reply.md: a recommended
+    // reply the owner's own message at its source cleared, or their Dismiss; each line names which.
+    'recommend-cleared': { words: 'Recommended reply cleared', tone: 'grey', icon: 'check' },
+    'recommend-dismissed': { words: 'Dismissed the recommended reply', tone: 'grey', icon: 'x' },
+  };
+  Object.assign(globalThis.BoardUI ||= {}, { iconText, ICON_SHAPES, ICON_COLOURS, LINES });
 })();

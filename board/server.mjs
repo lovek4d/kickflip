@@ -313,7 +313,6 @@
 import { pickedUpAt } from './message-state.mjs';
 import { unansweredTopic } from './topic.mjs';
 import { cardNotesOf, liveFiles, loggedOutCards, outsideData as readOutside, readSnapshot, storedThread, shownEvents as readShownEvents, withReply as eventWithReply } from './snapshot.mjs';
-import { builderRepo } from './worktree.mjs';
 import * as runs from './runs.mjs';
 import { readRun } from './run-read.mjs';
 import { fromHost } from './on-host.mjs';
@@ -334,13 +333,11 @@ import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import { promisify } from 'node:util';
 import { leftThisTurn } from './left-idle.mjs';
-import { unreadRequest, TAP_KINDS, SCRIPT_EVENTS, BUILD_REFUSED, launchesDue, archivedOf, buildBoard, movesOf, withHub, orchestratorWaits, triageWaitOf, eventWaits, boardAskWaits, waitsStep, slimDone, needsAnswer, ownerActions, pushTag, pullOf, refOf, itemRefs, refsIn } from './domain.mjs';
+import { unreadRequest, BUILD_REFUSED, launchesDue, archivedOf, buildBoard, movesOf, withHub, orchestratorWaits, triageWaitOf, eventWaits, boardAskWaits, waitsStep, slimDone, needsAnswer, ownerActions, pullOf, refOf } from './domain.mjs';
 import { summaryWaits } from './bell-step.mjs';
 import { pushTasks, readBellStages } from './bell-pass.mjs';
-import { say, sayLate, tapPlanSaying } from './tap-say.mjs';
-import { lateTap } from './made.mjs';
-import { sendHolds } from './send-hold.mjs';
-import { TAKE_BACK, UNSURE, recordedSend, takeBack, takenBack } from './sends.mjs';
+import { boardTaps } from './taps.mjs';
+import { recordedSend } from './sends.mjs';
 import { LINEAR_COMMAND, runLinearCommand } from './linear-command.mjs';
 import { overduePrototypes } from './prototype-waits.mjs';
 import { cardPrototypesOf } from './prototype-pack.mjs';
@@ -355,42 +352,37 @@ import { launchAgent } from './agents.mjs';
 import { answerMcp, roles as mcpRoles } from './mcp.mjs';
 import { BOARD, OWNER, actorNow, asActor, mcpActor } from './actor.mjs';
 import { MARK_FILES, askedBy, createRebuildStats } from './rebuild-stats.mjs';
-import { stopAgents, stopUnstopped } from './headless.mjs';
+import { stopUnstopped } from './headless.mjs';
 import { runHeldMerge } from './held-merge.mjs';
 import { failDeadScriptRuns } from './script-offers.mjs';
 import { BoardError } from './checks.mjs';
-import { recordTap } from './record-tap.mjs';
-import { UNLOGGED_TAPS } from './unlogged-taps.mjs';
 import { buildTap } from './build-taps.mjs';
 import { boardTimes, pageChanges } from './page-changes.mjs';
 import { answerDrafts, readDrafts } from '../shared/drafts.mjs';
 import { pruneGoneDrafts } from './gone-drafts.mjs';
 import { checkBlocker } from './outside-deps.mjs';
-import { cardName, readScriptOffer, tapMerge, appendStatus, appendCommand, archiveCards, archiveCount, readArchive, moveCard, pickUp, sendPush, readMarks, readDelivered, markRead, setHidden, appendRecord } from './cards.mjs';
+import { cardName, appendStatus, archiveCards, archiveCount, readArchive, moveCard, pickUp, sendPush, readMarks, readDelivered, markRead, appendRecord } from './cards.mjs';
 import { sendUpload, takeUpload } from './uploads.mjs';
 import { archivePage } from './done-archive.mjs';
-import { settleMerges, tapPRMerge } from './merge-card.mjs';
+import { settleMerges } from './merge-card.mjs';
 import { settleReadying } from './ready-tap.mjs';
-import { stageImplement, clearOwnerWait, planAgain, followUp, readNotes, resolveNoteAnswers, resolveSentAnswers, settleAnswers, settleRequested, unrecorded, handedOver } from './questions.mjs';
-import { askVisual } from './visual-answers.mjs';
-import { implementOnRecord } from './implement-on-record.mjs';
-import { dropAskCard, fileAsk, fileAsks, retitleAskCard } from './asks.mjs';
-import { askTapRefused, startAsk } from './ask-tap.mjs';
-import { SILENT_DEFAULTS, readBoardRules, readBoardSettings, readBoardDescription, saveBoardDescription, setupOf, tickReviewers, saveBoardRules, saveBoardSettings, settingsOf, overridesOf, readBoardJSON, copyLine } from './settings.mjs';
-import { noteLoggedOut, implementAsIs, clearStall } from './runs.mjs';
+import { readNotes } from './questions.mjs';
+import { fileAsks } from './asks.mjs';
+import { SILENT_DEFAULTS, readBoardRules, readBoardSettings, readBoardDescription, saveBoardDescription, setupOf, saveBoardRules, saveBoardSettings, settingsOf, overridesOf, readBoardJSON, copyLine } from './settings.mjs';
+import { noteLoggedOut } from './runs.mjs';
 import { pausePass } from './pause-pass.mjs';
-import { moveToRank, settleRanks } from './owner-marks.mjs';
+import { settleRanks } from './owner-marks.mjs';
 import { requireMigrated, runMigrations } from './migrations.mjs';
 import { everyMinute } from './minute.mjs';
 import { fireSchedules, readSchedules, setSchedule, removeSchedule } from './schedules.mjs';
 import { recordEvents } from './talked.mjs';
-import { boardConfig, eventId, readEvents, readJSON, replaceJSON, tellOnWrite } from './files.mjs';
+import { boardConfig, readEvents, readJSON, replaceJSON, tellOnWrite } from './files.mjs';
 import { changed as rulesChanged, readHubRules } from '../hub/rules.mjs';
 import { boardAt, sessionTurn, linksOf, samePath, withTasks, MISDIRECTED } from '../hub/boards.mjs';
 import { issueBacklog } from '../tickets/issue-pull.mjs';
 import { orchestratorNow, orchestratorOut } from '../hub/sessions.mjs';
 import { routeRecord } from '../hub/routes.mjs';
-import { FOREVER, HOLD_CHOICES, durationEnd } from '../hub/duration.mjs';
+import { HOLD_CHOICES } from '../hub/duration.mjs';
 import { VIEW_PAGES, shellHtml } from '../hub/shell.mjs';
 import { crossSite, isJSON } from '../starter/cross-site.mjs';
 import { readText } from '../shared/request-body.mjs';
@@ -409,17 +401,14 @@ import { compareAToZ } from '../shared/a-to-z.mjs';
 import { readOutput } from './build-output.mjs';
 import { listBuildTargets, listKickflipTargets } from './build-script.mjs';
 import { scriptsRequest } from './script-homes.mjs';
-import { scriptSha, startScriptRunner } from './scripts.mjs';
+import { startScriptRunner } from './scripts.mjs';
 import { logsDir, readTail } from '../shared/run-log.mjs';
 import { readReviewerList } from '../shared/reviewer-list.mjs';
 import { permissionsView, setPermission } from './permissions.mjs';
 import { agentPath, fileRead, MCP_PATH, ownerKind } from './sign-in-paths.mjs';
-import { describedSkills, oweSkill, refuseSkill } from './skills.mjs';
-import { refusedRequest } from './requests.mjs';
+import { describedSkills } from './skills.mjs';
 
 const template = path.dirname(fileURLToPath(import.meta.url));
-// The taps a board copied under another HOME refuses (startServer's copy).
-const COPY_TAPS = ['card-merge', 'card-ready', SCRIPT_EVENTS.run];
 
 // docs/adr/2026-11-13-2210-the-board-server-starts-in-process-and-tests-await-settled.md
 // The board server for the site at site, listening on 127.0.0.1:port (0: a port the OS picks) under prefix (/<route>,
@@ -499,7 +488,6 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     return html.replace(ASSET, (m, attr, ref) => (versions.get(ref) ? `${attr}="${ref}?v=${versions.get(ref)}"` : m));
   }
   const sameTag = (header, etag) => String(header || '').split(',').map((t) => t.trim().replace(/^W\//, '')).includes(etag.replace(/^W\//, ''));
-  const REPEAT_WINDOW_MS = 30_000;
   // Hidden events leave every list a page reads (snapshot.mjs shownEvents).
   const shownEvents = () => readShownEvents(here);
 
@@ -518,53 +506,6 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   async function appendEvents(list) {
     await fs.mkdir(replies, { recursive: true });
     return recordEvents(here, list, now());
-  }
-
-  // Owner answers [{id, ...}] → their event ids, appended in one write. A prototype question's answer is one like any
-  // other, a pick or a note alone (docs/adr/2026-12-24-0815-a-prototype-of-several-takes-asks-which-way-you-lean.md).
-  // The POST answers once the answers are written and their questions resolved; the Send is then acted on in code
-  // (afterSend): gates settled, cards left with nothing open discussing
-  // (docs/adr/2026-11-16-0300-send-answers-once-the-answers-are-written.md).
-  // An answer to a question that already has one recorded is skipped
-  // (docs/adr/2026-11-08-0900-send-records-once-and-follow-ups-fail-on-their-own.md).
-  // One Send's follow-ups run after another's, so two Sends never settle a card at once. A failure is a fault line on
-  // its card (questions.mjs followUp).
-  let afterChain = Promise.resolve();
-  function afterSend(work) {
-    afterChain = afterChain.then(work).catch((err) => console.error('Send follow-up failed:', err.message));
-    track(afterChain, { name: "a Send's follow-ups" });
-  }
-  async function recordAnswers(sent) {
-    const answers = await unrecorded(here, sent);
-    const asked = new Map(((await readJSON(path.join(data, 'owner.json'), { items: [] })).items || []).map((q) => [q.id, q]));
-    if (!answers.length) return [];
-    const ids = await appendEvents(answers.map((a) => ['owner-answer', a]));
-    await resolveNoteAnswers(here, answers);
-    await resolveSentAnswers(here, answers);
-    dataVersion++;
-    afterSend(async () => {
-      // docs/adr/2026-11-06-0130-every-grill-ends-with-a-prototype-question-the-board-acts-on.md, docs/adr/2026-11-07-0700-staging-then-ready.md
-      // A failure after the 200 is a fault line on the card it was for, which wakes the orchestrator.
-      const keys = [...new Set(answers.map((a) => asked.get(String(a.id))?.topic).filter((t) => t?.startsWith('item:') && !t.startsWith('item:ask:')).map((t) => t.slice(5)))];
-      try { await settleAnswers(here, answers); }
-      catch (e) { for (const key of keys) await followUp(here, key, 'settling them', () => { throw e; }); }
-      dataVersion++;
-    });
-    return ids;
-  }
-  // docs/adr/2026-11-03-1519-send-records-every-ready-answer-in-one-request.md
-  // Why a batch of owner answers can't be recorded, or null when every one names a question in owner.json.
-  async function answersRefused(answers) {
-    if (!Array.isArray(answers) || !answers.length) return 'Send at least one answer.';
-    const asked = new Set(((await readJSON(path.join(data, 'owner.json'), { items: [] })).items || []).map((q) => q.id));
-    const gone = answers.filter((a) => !asked.has(String(a?.id)));
-    return gone.length ? `${gone.map((a) => String(a?.id)).join(', ')} ${gone.length === 1 ? 'is' : 'are'} no longer asked here. Reload to see what is, then send again.` : null;
-  }
-
-  // A re-ask names a question the owner sees resolved; any other is refused with why.
-  async function reaskRefused(id) {
-    const q = (await sharedBoard()).owner.find((x) => x.id === id);
-    return !q ? `${id} is no longer asked here. Reload to see what is.` : q.state !== 'resolved' ? `${id} isn’t resolved, so there is nothing to ask again.` : null;
   }
 
   // e with its replies oldest first, and reply, the newest (snapshot.mjs withReply).
@@ -827,56 +768,6 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // the owner, every other as the board (an agent's MCP call as its own actor, answerMcpCall).
   const server = http.createServer((req, res) => work.request(req, res, (entry) => ready.then(() => asActor(signedIn(req) ? OWNER : BOARD, () => askedBy(entry.name, () => pageSends.take(req, res, () => answer(req, res, entry)))))));
   const pageSends = pageChanges(boardTimes(here));
-  // docs/adr/2026-11-17-2330-a-pure-tap-plan-decides-what-an-owner-tap-does.md
-  // Runs a tap's effects (tap-say.mjs). → the tap's event id, or null.
-  async function applyTap(effects, kind, body, sendId, ref) {
-    const key = String(body.key || '');
-    let id = null;
-    for (const effect of effects) {
-      if (effect.do === 'event') id = (await appendEvents([[kind, body]]))[0];
-      else if (effect.do === 'say') await say(here, body, sendId, appendEvent);
-      else if (effect.do === 'clearStall') await clearStall(here, key);
-      else if (effect.do === 'clearOwnerWait') await clearOwnerWait(here, key);
-      else if (effect.do === 'startAsk') await startAsk(here, key);
-      else if (effect.do === 'stage' && effect.as === 'asIs') stopAgents(here, await implementAsIs(here, key, sendId));
-      else if (effect.do === 'stage' && effect.as === 'implement') stopAgents(here, await stageImplement(here, key, body, 'tap'));
-      else if (effect.do === 'record') {
-        const { stopping } = await recordTap(here, key, ref || key, kind, body, effect);
-        // A resume waits for that.
-        if (stopping) track(stopping.then(() => changed()));
-      }
-      else if (effect.do === 'resume' && !(await copy())) heldIf(await runs.resume(here, key, runIo));
-      else if (effect.do === 'merge' && effect.held) {
-        await tapMerge(here, key);
-        runHeldMerge(here, key, { route, home, at: now() });
-      }
-      else if (effect.do === 'merge') {
-        const merge = await tapPRMerge(here, key, { anyway: effect.anyway, sendId });
-        track(merge(), { name: `the merge of ${key}` });
-      }
-      else if (effect.do === 'plan') await planAgain(here, key, effect.kind, effect.ask, id);
-      else if (effect.do === 'show') await askVisual(here, key, id, effect.ask);
-      else if (effect.do === 'skill') await oweSkill(here, key, effect.ask, id);
-      else if (effect.do === 'settle') await settleRequested(here, kind, body);
-      else if (effect.do === 'moveLand') await moveToRank(here, key);
-      else if (effect.do === 'line') await appendCommand(here, key, { who: 'love', command: effect.command, sendId });
-      else throw new Error(`tapPlan gave an effect applyTap doesn't run: ${effect.do}`);
-    }
-    dataVersion++;
-    return id;
-  }
-  // Takes back one of the owner's sends (sends.mjs takeBack), once the follow-ups of the answers sent before it are done.
-  async function answerTakeBack({ send, key, tap }) {
-    await afterChain;
-    return takeBack(here, { send: String(send || ''), key: key && String(key), tap }, async (kind, data) => {
-      const { items } = await sharedBoard();
-      const card = items.find((i) => i.key === data.key);
-      const plan = tapPlanSaying(card, kind, data, itemRefs(items));
-      if (!Array.isArray(plan)) throw Object.assign(new BoardError(plan.refuse.words), { status: plan.refuse.status });
-      await applyTap(plan, kind, data, data.sendId, card?.ref);
-    });
-  }
-
   // An MCP request for role's tools: 404 for no such role, 405 for anything but a POST (no server-sent stream), 202 for
   // notifications alone, else the answers as JSON.
   // run: the URL's run query, the agent the board launched (actor.mjs mcpActor); a malformed one is a 400.
@@ -978,118 +869,13 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
         entry.name += ` ${kind}`;
         delete body.kind;
         if (!owner && (ownerKind(kind, body) || body.skill !== undefined)) return refuse(req, res, 'signed-out');
-        if (kind === LINEAR_COMMAND) return json(res, 200, await runLinearCommand(here, body, { holdSend, sharedBoard, applyTap }));
-        // A Start with no sign-in is dropped.
-        if (!owner && kind === 'ask' && body.quick && !(await implementOnRecord(body))) delete body.quick;
+        if (kind === LINEAR_COMMAND) return json(res, 200, await runLinearCommand(here, body, taps));
         // The version of the board the page holds, so the answer's board is a patch from it.
         const since = String(body.since || '');
         delete body.since;
-        // The page resends a send whose answer it never saw, so one recorded under its sendId answers so.
-        // Any kind, a bare Start's staged line and an answer set's events included
-        // (docs/adr/2026-11-30-2305-a-send-is-not-sent-only-once-the-board-holds-nothing-under-its-send-id.md).
-        const sendId = body.sendId ? String(body.sendId) : null;
-        const heldId = kind === TAKE_BACK ? String(body.send || '') : sendId ?? body.answers?.[0]?.sendId;
-        const release = await holdSend(heldId);
-        try {
-          if (kind === TAKE_BACK) return json(res, 200, { ...(await answerTakeBack(body)), board: await answerBoard(req, since) });
-          const withdrawn = await takenBack(here, heldId);
-          if (withdrawn) return json(res, 409, { error: withdrawn });
-          // Before the send is looked up: a late Start on an ask is its task's, under the task's key.
-          const stopped = await askTapRefused(here, kind, body);
-          const recorded = await recordedSend(here, heldId, String(body.key || ''));
-          if (recorded) return json(res, 200, { id: recorded.id, board: await answerBoard(req, since) });
-          if (stopped) return json(res, 400, { error: stopped });
-          const gone = refusedRequest(kind, body, owner);
-          if (gone) return json(res, 400, { error: gone });
-          if (kind === 'skill-run' || body.skill !== undefined) await refuseSkill(here, body.skill);
-          if (lateTap()) {
-            await sayLate(here, body, sendId, appendEvent);
-            return json(res, 200, { id: null, already: 'changed', board: await answerBoard(req, since) });
-          }
-          // docs/adr/2026-11-17-2330-a-pure-tap-plan-decides-what-an-owner-tap-does.md: what a tap does to its card is
-          // domain.mjs tapPlan's, drawn from the built card; a refused tap changes nothing.
-          if (COPY_TAPS.includes(kind)) { const copied = await copy(); if (copied) return json(res, 409, { error: copied }); }
-          const tapped = TAP_KINDS.has(kind) ? (await sharedBoard()).items : [];
-          const tappedCard = tapped.find((i) => i.key === String(body.key || ''));
-          const plan = TAP_KINDS.has(kind) ? tapPlanSaying(tappedCard, kind, body, itemRefs(tapped)) : null;
-          if (plan?.refuse) return json(res, plan.refuse.status, { error: plan.refuse.words });
-          delete body.version;
-          if (kind === 'card-hold' && body.hold) {
-            const end = durationEnd(now(), body.for);
-            if (!end || end === FOREVER) return json(res, 400, { error: 'A block needs an end: a time in the next 30 days, or what it waits on.' });
-            delete body.for;
-            body.until = end.toISOString();
-          }
-          // docs/adr/2026-11-14-2359-the-orchestrator-offers-a-script-and-the-owner-holds-run.md: a Run or Decline only of the
-          // card's waiting offer, a Run only of the text the page drew (its sha); a Run starts the script once.
-          if (kind === SCRIPT_EVENTS.run || kind === SCRIPT_EVENTS.decline) {
-            const key = String(body.key || '');
-            const id = String(body.id || '');
-            const read = await readScriptOffer(here, key, id);
-            const cwd = kind === SCRIPT_EVENTS.run ? builderRepo(here).lands.dir : undefined;
-            if (read.state !== 'waiting' || scriptTaps.has(id)) return json(res, 400, { error: `That script is ${scriptTaps.has(id) ? 'running' : read.state}, so it takes no ${kind === SCRIPT_EVENTS.run ? 'Run' : 'Decline'}.` });
-            if (kind === SCRIPT_EVENTS.run && body.sha !== read.offer.sha) return json(res, 409, { error: 'This script changed since the page drew it. Read it again before you run it.' });
-            if (kind === SCRIPT_EVENTS.run && scriptSha(read.offer.body) !== read.offer.sha) return json(res, 409, { error: 'This script\'s stored text no longer matches the text that was offered. It is not run.' });
-            scriptTaps.add(id);
-            try {
-              const eventId = await appendEvent(kind, { key, id, ...(kind === SCRIPT_EVENTS.run ? { sha: read.offer.sha } : {}), ...(sendId ? { sendId } : {}) });
-              await appendCommand(here, key, { who: 'love', command: kind === SCRIPT_EVENTS.run ? 'script-ran' : 'script-declined', sendId });
-              if (kind === SCRIPT_EVENTS.run) runOfferedScript(key, id, cwd, read.offer.body);
-              return json(res, 200, { id: eventId, board: await answerBoard(req, since) });
-            } finally { scriptTaps.delete(id); }
-          }
-          // Records no event.
-          if (UNLOGGED_TAPS.has(kind)) {
-            const after = await pageSends.once(sendId, () => sureRead('nothing was recorded', () => UNLOGGED_TAPS.get(kind)(here, String(body.key || ''), String(body.id || ''), { sendId })));
-            if (typeof after === 'function') track(after(), { name: `${kind} of ${body.key}` });
-            return json(res, 200, { id: null, board: await answerBoard(req, since) });
-          }
-          // docs/adr/2026-11-13-2045-an-exact-repeat-within-30-seconds-is-skipped.md: a message whose text and card match one
-          // recorded in the last 30 seconds answers as recorded, and writes nothing. A message with a sendId is a
-          // distinct send of the page's, which its sendId already guards, so it is not compared.
-          if (kind === 'item-message' || kind === 'ask') {
-            const text = String(body.text || '');
-            const repeat = text.trim() && !body.sendId && (await sureRead(UNSURE, () => readEvents(here))).reverse().find((e) => e.kind === kind && now().getTime() - Date.parse(e.ts) <= REPEAT_WINDOW_MS
-              && String(e.data?.text || '') === text && String(e.data?.key || '') === String(body.key || ''));
-            if (repeat) return json(res, 200, { id: repeat.id, board: await answerBoard(req, since) });
-          }
-          if (plan) return json(res, 200, { id: await applyTap(plan, kind, body, sendId, tappedCard?.ref), board: await answerBoard(req, since) });
-          if (kind === 'owner-answer') {
-            const refused = await handedOver(here, [body]);
-            if (refused) return json(res, 400, { error: refused });
-            return json(res, 200, { id: (await recordAnswers([body]))[0] ?? null, board: await answerBoard(req, since) });
-          }
-          if (kind === 'owner-answers') {
-            const refused = await answersRefused(body.answers) || (await handedOver(here, body.answers));
-            if (refused) return json(res, 400, { error: refused });
-            return json(res, 200, { ids: await recordAnswers(body.answers), board: await answerBoard(req, since) });
-          }
-          // A Save's ticks are written here, and recorded as reviewers-removed and reviewers-added, which the session takes
-          // no action on (docs/adr/2026-12-17-1337-each-hub-keeps-one-reviewer-list-that-boards-pick-from.md).
-          if (kind === 'reviewers') {
-            const changed = await tickReviewers(here, body.ticks);
-            const names = (from, to) => from.filter((r) => !to.some((o) => o.id === r.id)).map((r) => r.name);
-            const remove = names(changed.before, changed.after), add = names(changed.after, changed.before);
-            const ids = await appendEvents([...(remove.length ? [['reviewers-removed', { remove }]] : []), ...(add.length ? [['reviewers-added', { add }]] : [])]);
-            return json(res, 200, { id: ids.at(-1), board: await answerBoard(req, since) });
-          }
-          if (kind === 'reask-request') {
-            const refused = await reaskRefused(String(body.question || ''));
-            if (refused) return json(res, 400, { error: refused });
-          }
-          // docs/adr/2026-11-09-1900-every-ask-is-a-task-card-from-the-moment-it-arrives.md: a new task's card is filed
-          // before its event is written, so the watcher's line names the card. An ask from the page is stored under its
-          // send id, so one id runs from the tap to the card's from_ask, and a Delete names it before the board answers.
-          const preset = kind === 'ask' ? (sendId && /^[\w.-]{1,64}$/.test(sendId) ? sendId : eventId(now())) : undefined;
-          if (preset) await fileAsk(here, preset, { id: preset, ts: now().toISOString(), kind, data: body });
-          const id = (await appendEvents([[kind, body, preset]]))[0];
-          if (kind === 'ask-edited') await retitleAskCard(here, String(body.id || ''));
-          // A deleted ask's New card goes with it.
-          if (kind === 'ask-withdrawn') await dropAskCard(here, String(body.id || ''));
-          if (kind === 'ask-withdrawn') await setHidden(here, String(body.id || ''), true);
-          // docs/adr/2026-11-03-0500-every-owner-tap-the-server-can-apply-draws-at-once.md
-          return json(res, 200, { id, board: await answerBoard(req, since) });
-        } finally { release(); }
+        const taken = await taps.take(kind, body, { owner });
+        // docs/adr/2026-11-03-0500-every-owner-tap-the-server-can-apply-draws-at-once.md
+        return json(res, 200, { ...taken, board: await answerBoard(req, since) });
       }
       if (p === '/api/skills') {
         const copied = await copy();
@@ -1202,7 +988,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
         const body = await readBody(req);
         const copied = await copy();
         if (copied) return json(res, 409, { error: copied });
-        return json(res, ...await buildTap(here, route, { kill: p === '/api/try/kill', body, sendId: String(req.headers['x-kickflip-send'] || '') || null, hold: holdSend }));
+        return json(res, ...await buildTap(here, route, { kill: p === '/api/try/kill', body, sendId: String(req.headers['x-kickflip-send'] || '') || null, hold: taps.hold }));
       }
       if (p === '/api/settings' && req.method === 'POST') {
         const body = await readBody(req);
@@ -1374,13 +1160,14 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   const checkUnstopped = pass('Unstopped agents check', async () => (await copy()) || stopUnstopped(here));
   // At start and each minute: a merge or a Ready whose process died ends.
   const checkMerges = async () => (await copy()) || Promise.all([settleMerges(here, now()), settleReadying(here)]);
-  // The script offers whose Run or Decline is being recorded, so two taps at once record one.
-  const scriptTaps = new Set();
-  const holdSend = sendHolds();
   // Starts card key's offered script id, whose checked text is body, in cwd (startScript), a runner that couldn't start going in the audit log.
   function runOfferedScript(key, id, cwd, body) {
     startScript(here, key, id, cwd, body).on('error', (e) => logCall({ call: 'script-run', key, result: 'failed', reason: e.message, inputs: { id } }));
   }
+
+  // The owner's taps (taps.mjs).
+  const taps = boardTaps(here, { now, copy, sharedBoard, appendEvents, once: pageSends.once, track, stale: runIo.stale, changed,
+    resume: async (key) => heldIf(await runs.resume(here, key, runIo)), land: (key) => runHeldMerge(here, key, { route, home, at: now() }), runScript: runOfferedScript });
 
   // The overnight triage (overnight-triage.mjs): when it goes out, the task it files and what an unanswered one holds.
   const { checkTriage, unansweredTriage, triageHold, triageDue } = overnightTriage({ here, home, now, logCall, appendEvents, withReply, triageNightly });

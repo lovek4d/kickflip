@@ -4,7 +4,7 @@
 // docs/adr/2026-11-15-1200-notes-ride-the-boards-sync.md).
 // Needs ui.js and ui-enums.js; the outbox's drawing, tapped, needs ui-order.js and app-sends.js too.
 (function () {
-  const { KEEPS, KEPT, TASK_KEPT, FILES_KEPT, keeps } = globalThis.BoardUI;
+  const { KEEPS, KEPT, TASK_KEPT, FILES_KEPT, keeps, tapOf, undone } = globalThis.BoardUI;
   // [One table says what a device keeps](../../docs/adr/2026-12-25-1050-one-table-says-what-a-device-keeps.md)
   // kept, on the page and here: {<row>: Map of a task's key → its thing}, a row for each of TASK_KEPT, as threads maps
   // keys to messages and notes to markdown. from holds the same as plain objects, a saved copy or nothing.
@@ -253,19 +253,7 @@
   //   sending    the tapped buttons' acts ('finish', 'build', 'merge', 'ready', 'hold', 'resume', 'reopen', 'cancel', and each
   //              request's flag from ui-requests.js REQUESTS), which are disabled meanwhile (ui-card-actions.js tapBusy)
   //   refusals   {sendId, words} of each tap the board refused, until its X or another tap of the same part
-  // A condition put on or cleared is Block's or Unblock's tap, from its Blocked by chip too; a blocker's is no button's.
-  const TAP_ACTS = { 'card-done': () => 'finish', 'card-merge': () => 'merge', 'card-ready': () => 'ready', 'card-hold': (m) => (m.fields.hold ? 'hold' : 'resume'), 'card-reopen': () => 'reopen',
-    'card-block': (m) => (m.fields.until === undefined ? null : m.fields.on ? 'hold' : 'resume'),
-    'card-cancel': () => 'cancel',
-    ...Object.fromEntries(globalThis.BoardUI.REQUESTS.map((r) => [r.event, () => r.flag])) };
-  const tapAct = (m) => (m.intent === 'build' ? 'build' : TAP_ACTS[m.kind]?.(m));
-  const TAP_WORDS = { finish: 'Done', reopen: 'Reopen', build: 'Start', cancel: 'Cancel', hold: 'Block', resume: 'Unblock', merge: 'Merge', ready: 'Ready' };
-  // What a tap the board refused reads on its card, before the board's reason.
-  const onOff = (on, off) => (m) => (m.fields.on ? on : off);
-  const NOT_DONE = { finish: 'Not done', reopen: 'Not reopened', build: 'Not started', cancel: 'Not cancelled', hold: 'Not blocked', resume: 'Not unblocked', merge: 'Not merged', ready: 'Not marked ready' };
-  const NOT_CHANGED = { 'card-bump': () => 'Not bumped', 'card-unbump': () => 'Not unbumped', 'card-bell': onOff('Notify me not set', 'Bell not taken off'), 'card-force': onOff('Force run not on', 'Force run not off'), 'card-tag': onOff('Tag not added', 'Tag not removed'),
-    'card-reviewer': onOff('Reviewer not added', 'Reviewer not removed'), 'card-relate': onOff('Link not added', 'Link not removed'), 'card-block': onOff('Blocker not added', 'Blocker not removed') };
-  const notDone = (m) => NOT_DONE[tapAct(m)] ?? NOT_CHANGED[m.kind]?.(m);
+  // What each tap is called and does is ui-requests.js TAPS'; how a card draws with one is here.
 
   // The footer of card it with the owner's block and the condition given; what else blocks it stays.
   function blockedAs(it, { ownerBlock, condition }) {
@@ -282,7 +270,7 @@
   // Nothing works on a closed task or waits on anyone (domain.mjs), so it draws no status line, footer word or action.
   const CLOSED = { action: null, next: null, footer: [], ownerBlock: null, blocked: false, bumpable: false, bumpedAt: null, forcedAt: null, forceLine: null, holdable: false, finishable: false, ready: false, staging: false, stalled: null, plannerQueued: false,
     waits: [], working: false, busyHold: null, planning: null, landLine: null, verifying: null, rebaseFailed: null, builder: null, refusal: null, landStopped: null, release: null, beside: [], queuePlace: null };
-  // What each tap of the task's state leaves of card it, as the board will have it. What the page can't know, such as what
+  // What each tap of the task's state, by its act, leaves of card it, as the board will have it. What the page can't know, such as what
   // a Done unblocks elsewhere, comes with the board's answer.
   const TAPPED = {
     finish: (it, m) => ({ ...CLOSED, lane: 'done', phase: (it.prs || []).some((p) => p.status === globalThis.BoardUI.PR_STATE.merged) ? 'merged' : 'closed', laneSince: m.ts, sortAt: m.ts,
@@ -305,7 +293,7 @@
   };
   // [A tap moves its task at once and pulses until it's saved](../../docs/adr/2026-12-26-1130-a-tap-moves-its-task-at-once-and-pulses-until-its-saved.md)
   // Card it as tap m of its state leaves it: the action the tap resolves, and its Next, go at once, a Done clearing any.
-  function stateTap(it, m, act) {
+  function stateTap(it, m, { act, name }) {
     const { BUTTON, PR_STATE, resolvedByOf, stateOf } = globalThis.BoardUI;
     const resolves = { build: BUTTON.implement, merge: BUTTON.merge, ready: BUTTON.github };
     const clears = act === 'finish' || (Boolean(it.action) && resolves[act] === resolvedByOf(it.action));
@@ -314,11 +302,11 @@
     const at = (it.prs || []).some((p) => p.status === prs) ? 'prs' : 'state';
     // One retrying holds up those after it, so the mark stays its.
     const was = it.trying?.[at];
-    const mark = was?.state === 'retrying' ? was : { ...stateOf(m), words: TAP_WORDS[act], ...(at === 'prs' ? { status: prs } : {}) };
+    const mark = was?.state === 'retrying' ? was : { ...stateOf(m), words: name, ...(at === 'prs' ? { status: prs } : {}) };
     return { ...countOut(it, { ...(clears ? { action: null, next: null } : {}), ...TAPPED[act](it, m) }), trying: { ...it.trying, [at]: mark } };
   }
-  // The taps that go on or off, by kind: what each leaves of card it, on the way it now goes, and its mark: under at, with
-  // flips, what a tap on the mark does. One being taken back (back) goes the other way (flipOn).
+  // The taps that go on or off, by their flip: what each leaves of card it, on the way it now goes, and its mark: under at,
+  // with flips, what a tap on the mark does. One being taken back (back) goes the other way.
   const FLIPS = {
     bump: (it, on, m) => ({ bumpedAt: on ? m.ts : null, at: 'bump', flips: on ? 'Tap to take it off' : 'Tap to bump again' }),
     // What it runs past, or waits for, comes with the board's answer.
@@ -342,57 +330,25 @@
         at: `reviewer ${name}` };
     },
   };
-  const FLIP_OF = { 'card-bump': 'bump', 'card-unbump': 'bump', 'card-bell': 'bell', 'card-force': 'force', 'card-tag': 'tag', 'card-reviewer': 'reviewer' };
-  const flipOn = (m) => (m.kind === 'card-bump' || Boolean(m.fields?.on)) !== Boolean(m.back);
-  const FLIP_WORDS = {
-    bump: (on) => (on ? 'Bump' : 'Unbump'),
-    force: (on) => (on ? 'Force run' : 'Turn off Force run'),
-    bell: (on) => (on ? 'Notify me' : 'Stop notifying me'),
-    tag: (on, { tag }) => `Tag ${tag} ${on ? 'added' : 'removed'}`,
-    reviewer: (on, { name }) => `Reviewer ${name} ${on ? 'added' : 'removed'}`,
-  };
+  // The description of a tap on a mark, the way the mark now goes.
+  const flipOf = (m) => tapOf(m.back ? undone(m) : m);
   function flipTap(it, m) {
-    const on = flipOn(m);
-    const kind = FLIP_OF[m.kind];
-    const { at, flips, reminder, ...drawn } = FLIPS[kind](it, on, m);
+    const { flip, on, name } = flipOf(m);
+    const { at, flips, reminder, ...drawn } = FLIPS[flip](it, on, m);
     // A reviewer added is what an Add reviewer action asked for, so it and its Next go at once.
-    const asked = kind === 'reviewer' && on && it.action?.kind === globalThis.BoardUI.ACTION_KIND.reviewer;
-    return { ...(asked ? countOut(it, { ...drawn, action: null, next: null }) : drawn), trying: { ...it.trying,[at]: { ...globalThis.BoardUI.stateOf(m), words: FLIP_WORDS[kind](on, m.fields), off: !on, ...(flips ? { flips } : {}), ...(reminder ? { reminder } : {}) } } };
+    const asked = flip === 'reviewer' && on && it.action?.kind === globalThis.BoardUI.ACTION_KIND.reviewer;
+    return { ...(asked ? countOut(it, { ...drawn, action: null, next: null }) : drawn), trying: { ...it.trying,[at]: { ...globalThis.BoardUI.stateOf(m), words: name, off: !on, ...(flips ? { flips } : {}), ...(reminder ? { reminder } : {}) } } };
   }
 
-  // What a send that is no tap on its card's mark is called, by its event.
-  const SEND_WORDS = {
-    'item-message': () => 'Message',
-    'skill-run': (m) => `/${m.fields.skill}`,
-    'script-run': () => 'Run script',
-    'script-decline': () => 'Decline script',
-    build: () => 'Build',
-    kill: () => 'Kill build',
-    'recommend-send': () => 'Send reply',
-    'recommend-dismiss': () => 'Skip reply',
-    'tests-stop': () => 'Stop tests',
-    'agent-stop': () => 'Stop agent',
-    'card-relate': onOff('Link added', 'Link removed'),
-    'card-block': onOff('Blocker added', 'Blocker removed'),
-    'tag-archive': (m) => `Tag ${m.fields.tag} ${m.fields.on ? 'archived' : 'restored'}`,
-    ask: () => 'New task',
-    'ask-withdrawn': () => 'Delete',
-  };
   // What a send is called where it is named on its own (app-banner.js), m an entry of a board's outbox or answer outbox:
   // a tap on a mark as the mark's words have it, one being taken back as what it does.
   const sendWords = (m) => {
-    const { requestBy } = globalThis.BoardUI;
-    if (Object.hasOwn(FLIP_OF, m.kind ?? '')) return FLIP_WORDS[FLIP_OF[m.kind]](flipOn(m), m.fields);
     if (m.answers) return m.back ? 'Delete answer' : 'Answer';
-    if (m.request) return requestBy('event', m.request.kind).words;
-    const act = tapAct(m);
-    if (act) {
-      const words = TAP_WORDS[act] ?? requestBy('event', m.kind).words;
-      return m.back ? `Undo ${words}` : words;
-    }
-    const words = SEND_WORDS[m.kind ?? 'item-message'](m);
-    if (!m.back) return words;
-    return !m.kind || m.kind === 'ask' ? `Delete ${words.toLowerCase()}` : `Undo ${words}`;
+    if (m.request) return tapOf(m.request).name;
+    const { flip, act, name } = tapOf(m);
+    if (flip) return flipOf(m).name;
+    if (!m.back) return name;
+    return !act && (!m.kind || m.kind === 'ask') ? `Delete ${name.toLowerCase()}` : `Undo ${name}`;
   };
 
   const tapped = (items, outbox) => {
@@ -416,13 +372,13 @@
       const key = m.key ?? m.fields?.key;
       // One the owner can still take back (app-outbox.js) leaves its card as the board has it.
       if (m.heldUntil) continue;
+      const tap = tapOf(m);
       // So does one the board refused, its reason on the card.
       if (m.refused) {
-        const words = notDone(m);
-        if (words) change(key, (it) => ({ refusals: [...(it.refusals || []), { sendId: m.sendId, words: `${words}: ${m.refused}` }] }));
+        if (tap.refused) change(key, (it) => ({ refusals: [...(it.refusals || []), { sendId: m.sendId, words: `${tap.refused}: ${m.refused}` }] }));
         continue;
       }
-      if (Object.hasOwn(FLIP_OF, m.kind ?? '')) { change(key, (it) => flipTap(it, m)); continue; }
+      if (tap.flip) { change(key, (it) => flipTap(it, m)); continue; }
       // And one being taken back.
       if (m.back) continue;
       // docs/adr/2026-11-25-0405-the-owner-links-and-unlinks-a-cards-related-to-by-hand.md: a link shows on both its cards.
@@ -437,9 +393,8 @@
         change(key, (it) => ({ blockers: [...(it.blockers || []).filter((b) => b.key !== dep), ...(on ? [blockerOf(m.fields)] : [])] }));
         change(dep, (it) => ({ blocks: linked(it.blocks || [], { other: key, on }) }));
       }
-      const act = tapAct(m);
-      if (!act) continue;
-      change(key, (it) => ({ sending: [...new Set([...(it.sending || []), act])], ...(TAPPED[act] ? stateTap(it, m, act) : {}) }));
+      if (!tap.act) continue;
+      change(key, (it) => ({ sending: [...new Set([...(it.sending || []), tap.act])], ...(TAPPED[tap.act] ? stateTap(it, m, tap) : {}) }));
     }
     if (!changes.size) return items;
     const { rankOf, softBumpsOf, laneOrder } = globalThis.BoardUI;

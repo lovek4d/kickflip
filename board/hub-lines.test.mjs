@@ -8,6 +8,7 @@ import { HUB_LINES, TONES, asDrawn, keptDetail, keptInputs, oneLineOf, reasonOf,
 import { fillRefs } from '../shared/refs.mjs';
 import { startTitleBrief, startTitleFault } from './commit-message.mjs';
 import { boardCss as css } from './board-css.mjs';
+import { LINES } from './requests.mjs';
 import { WAIT_KINDS } from './wait-kinds.mjs';
 
 // docs/adr/2026-12-23-0900-one-table-says-which-waits-and-events-wake-the-orchestrator.md
@@ -230,8 +231,9 @@ test('a build refused for its title reads the reason first and whole at any titl
 test('every mark a status line kind names has an icon in ui.js MARK_ICONS', () => {
   const ui = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'public', 'ui.js'), 'utf8');
   const icons = /const MARK_ICONS = \{([\s\S]*?)\n  \};/.exec(ui)[1];
+  const commands = new Set(Object.values(LINES).map((l) => l.words));
   for (const mark of new Set(Object.values(HUB_LINES).map((k) => k.mark))) {
-    assert.ok(icons.includes(`'${mark}':`) || new RegExp(`\\b${mark}:`).test(icons), `no icon for ${mark}`);
+    assert.ok(commands.has(mark) ||icons.includes(`'${mark}':`) || new RegExp(`\\b${mark}:`).test(icons), `no icon for ${mark}`);
   }
 });
 

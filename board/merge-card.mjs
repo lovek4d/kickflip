@@ -1,5 +1,5 @@
 // A card's merge: the hub's auto-merge (hub/github.mjs) and `board.mjs merge` (hand-merge.mjs) run mergeCard, and the
-// owner's Merge tap tapPRMerge, whose merge the board server (server.mjs) runs after it answers.
+// owner's Merge tap tapPRMerge, whose merge the board server (taps.mjs) runs after it answers.
 import { ghFailure } from '../shared/failure.mjs';
 import { gh, limitWords } from '../shared/gh.mjs';
 import { squashBody, subjectFault, withTicket } from './commit-message.mjs';

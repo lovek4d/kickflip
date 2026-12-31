@@ -28,3 +28,6 @@ The plan reads only the built card, so two facts the handler read from files are
 
 Each lane-and-phase rule has a table test in domain.test.mjs. The CLI and Slack intake can call `tapPlan` with the
 card `builtCards` gives; neither does yet.
+
+What ran the effects in the server is now `board/taps.mjs`, with the dedupe and the Block's check:
+[Taps are a module of their own, and each kind is described once](2026-12-31-1610-taps-are-a-module-of-their-own-and-each-kind-is-described-once.md).

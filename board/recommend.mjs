@@ -212,5 +212,5 @@ export async function recommendDropped({ site, key, id }, error, whole) {
   await recordPost(site, postOf(key, r, { error: String(error), whole }));
 }
 
-// The page's taps on a recommended reply (server.mjs), each (site, key, id, {sendId}).
+// The page's taps on a recommended reply (unlogged-taps.mjs), each (site, key, id, {sendId}).
 export const RECOMMEND_TAPS = new Map([['recommend-dismiss', dismissRecommend], ['recommend-send', sendRecommend]]);

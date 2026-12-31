@@ -4,7 +4,7 @@
 BoardView.part((B) => {
   const { $, store, state, links } = B;
   const { BoardUI, BoardAttach } = /** @type {any} */ (globalThis);
-  const { esc, setHTML, threadMessages, dropZone, sendButton, requestRow, requestOf, requestShown, requestBy, REQUEST_BUTTON, typedText, boxSkill, fetchJSON, doneButton, doneTone, tapBusy, waitOn, stopAsk, BUTTON } = BoardUI;
+  const { esc, setHTML, threadMessages, dropZone, sendButton, requestRow, requestOf, requestShown, requestBy, REQUEST_BUTTON, typedText, boxSkill, fetchJSON, doneButton, doneTone, tapBusy, waitOn, stopAsk, tapOf, tapKind, BUTTON } = BoardUI;
 
   const thread = (key) => `<div class="thread" data-thread="${esc(key)}"><div class="muted small">Loading thread…</div></div>`;
 
@@ -138,23 +138,21 @@ BoardView.part((B) => {
     if (m.refused && !BoardAttach.list(id, B.site.root).some((f) => f.final)) outgoing.mend(m.sendId);
     repaint(m.key);
   }));
-  // The line a tap draws until the board's own takes its place, in the board's words (domain.mjs COMMANDS, ACTION_LABELS,
-  // INTENT_LABELS): with text or files the owner's message with the tap in its footer, else the tap's status line. waits:
-  // whether a session picks the board's line up, so it reads waiting… once the board has it; the board applies a Block,
-  // Unblock, Done, Reopen, Bump, Unbump, tag, reviewer or link pick or ×, bell and bare Start itself. A Merge's line is the board's on a held card; on a
-  // card with a PR its own words stand until a thread load after the answer.
-  const requested = (m) => requestBy('event', m.kind)?.words;
-  const CARD_TAPS = { 'card-hold': (m) => (m.fields.hold ? 'Blocked' : 'Unblocked'), 'card-done': () => 'Marked done', 'card-reopen': () => 'Reopened', 'card-cancel': () => 'Cancelled Start', 'card-ready': () => 'Marked ready', 'card-merge': (m) => (m.fields?.anyway ? 'Merge anyway requested' : 'Merge requested'),
-    build: () => 'Build started', kill: () => 'Build killed', 'script-run': () => 'Ran the script', 'script-decline': () => 'Declined the script', 'card-bump': () => 'Bumped to top of lane', 'card-unbump': () => 'Unbumped', 'tag-archive': (m) => `${m.fields.on ? 'Archived' : 'Restored'} the tag ${m.fields.tag}`, 'card-tag': (m) => `${m.fields.on ? 'Tagged' : 'Untagged'} ${m.fields.tag}`,
-    'card-reviewer': (m) => `${m.fields.on ? 'Added' : 'Removed'} reviewer ${m.fields.name}`,
-    'card-bell': (m) => (m.fields.on ? 'Bell on' : 'Bell off'),
-    'card-force': (m) => (m.fields.on ? 'Force run on' : 'Force run off'),
-    'card-relate': (m) => `${m.fields.on ? 'Related to' : 'Unrelated from'} ${state.board?.items.find((i) => i.key === m.fields.other)?.ref || m.fields.other}`,
-    'card-block': (m) => (m.fields.until !== undefined ? (m.fields.on ? `Blocked until ${m.fields.until.trim()}` : 'Cleared blocked until')
-      : `${m.fields.on ? 'Blocked by' : 'Removed blocker'} ${m.fields.ref || state.board?.items.find((i) => i.key === m.fields.dep)?.ref || m.fields.dep}`) };
-  function tapOf(m) {
-    if (m.text || m.files.length || m.uploads || m.fields?.skill) return { status: requested(m) || (m.intent === 'build' ? 'Start' : null), waits: !m.fields?.skill };
-    return { words: requested(m) || CARD_TAPS[m.kind]?.(m) || 'Marked as staged', waits: Boolean(requested(m)) };
+  // The words of the line tap m writes (ui-requests.js TAPS), a task it names by its ref, or null for one with none.
+  function lineWords(m) {
+    const { line, sending, of } = tapOf(m);
+    if (!line) return null;
+    const named = of?.key ? of.ref || state.board?.items.find((i) => i.key === of.key)?.ref || of.key : of;
+    return [sending ?? BoardUI.LINES[line].words, named].filter(Boolean).join(' ');
+  }
+  // What a tap draws until the board's own line takes its place: with text or files the owner's message with the tap in
+  // its footer (status), else the tap's status line (words). waits: whether a session picks the board's line up, so it
+  // reads waiting… once the board has it. A Merge's line is the board's on a held card; on a card with a PR its own
+  // words stand until a thread load after the answer.
+  function drawnAs(m) {
+    const { footer, waits } = tapOf(m);
+    if (m.text || m.files.length || m.uploads || m.fields?.skill) return { status: footer, waits: !m.fields?.skill };
+    return { words: lineWords(m), waits };
   }
   // [A tap's message names the tap it came with](../../docs/adr/2026-12-24-1650-a-taps-message-names-the-tap-it-came-with.md)
   // Tap m without its text and files once its card's thread holds them as the message saidWith it, timed no earlier than
@@ -167,7 +165,7 @@ BoardView.part((B) => {
   // board's lines of it don't draw meanwhile (renderThread).
   const unsent = (tap, landed = false) => {
     const m = tap.back ? tap : unsaid(tap);
-    const { words, status, waits } = tapOf(m);
+    const { words, status, waits } = drawnAs(m);
     const where = landed ? { sendId: m.sendId, state: waits ? 'waiting' : null } : stateOf(m);
     return words ? { ts: m.ts, who: 'love', kind: 'command', request: true, mark: words, text: words, ...where }
       : { ts: m.ts, who: 'love', kind: 'item-message', text: typed(m), files: m.files, ...(m.uploads ? { uploads: uploadsOf(m) } : {}), ...(status ? { status } : {}), ...where };
@@ -175,9 +173,7 @@ BoardView.part((B) => {
   // [A send waiting behind a failed one reads retrying](../../docs/adr/2026-12-30-2325-a-send-behind-a-failed-one-reads-retrying.md)
   // The line the board writes under the message of a tap with words (domain.mjs tapPlan): a text box tap's own
   // (board/tap-say.mjs), and a Start's on a Todo card.
-  const BOXED = ['card-hold', 'card-block', 'card-done', 'card-reopen', 'card-cancel'];
-  const actionOf = (m) => (BOXED.includes(m.kind) ? CARD_TAPS[m.kind](m)
-    : m.intent === 'build' && state.board?.items.find((i) => i.key === m.key)?.lane === 'todo' ? 'Marked as staged' : null);
+  const actionOf = (m) => (tapOf(m).box || (m.intent === 'build' && state.board?.items.find((i) => i.key === m.key)?.lane === 'todo') ? lineWords(m) : null);
   // Tap m's lines in its thread: one, or its message and its action's line as a pair while the board has neither.
   function linesOf(m, landed = false) {
     const said = unsent(m, landed);
@@ -234,7 +230,7 @@ BoardView.part((B) => {
     const view = viewOf(key);
     // The landed taps and then the outbox's follow everything the board has, in the order they were sent.
     const have = new Set(msgs.map((m) => m.sendId).filter(Boolean));
-    const lines = [...msgs, ...landedFor(key, have), ...[...answersFor(key).map((m) => answerLine(m)), ...queuedFor(key).flatMap((m) => linesOf(m)), ...solo.filter((m) => m.key === key && !SOLO[m.kind].on).map((m) => unsent(m))].filter((m) => !have.has(m.sendId)).sort((a, b) => a.ts.localeCompare(b.ts))];
+    const lines = [...msgs, ...landedFor(key, have), ...[...answersFor(key).map((m) => answerLine(m)), ...queuedFor(key).flatMap((m) => linesOf(m)), ...solo.filter((m) => m.key === key && !tapOf(m).solo.on).map((m) => unsent(m))].filter((m) => !have.has(m.sendId)).sort((a, b) => a.ts.localeCompare(b.ts))];
     // The lanes of the cards its rings name are in it, so one of them moving repaints the thread and no other card does.
     const ctx = links(key);
     markTaps(key, el);
@@ -427,11 +423,8 @@ BoardView.part((B) => {
   };
   const outgoing = outboxSends({ ...wiring, entries: outbox, save: setOutbox, next: nextOf, waits, ready: (m) => (m.uploads ? filesUp(m) : null) });
   // [A change sent again runs once and never undoes a newer one](../../docs/adr/2026-12-26-1400-a-change-sent-again-runs-once-and-never-undoes-a-newer-one.md)
-  // The taps on their way that this page alone holds, so a reload never sends one again. part: a newer tap of the same
-  // part takes the one before it back. on: the thread button that shows it, for a tap with no line of its own.
+  // The taps on their way that this page alone holds, so a reload never sends one again (ui-requests.js TAPS' solo).
   let solo = [];
-  const SOLO = { 'script-run': { part: 'script' }, 'script-decline': { part: 'script' }, build: { part: 'build' }, kill: { part: 'build' }, 'recommend-send': { part: 'reply', on: 'data-recommend-send' },
-    'recommend-dismiss': { part: 'reply', on: 'data-recommend-dismiss' }, 'tests-stop': { part: 'tests', on: 'data-tests-stop' }, 'agent-stop': { part: 'agent', on: 'data-agent-stop' } };
   // By sendId, what hears whether each one went.
   const waiting = new Map();
   const ended = (m, ok) => { waiting.get(m.sendId)?.(ok); waiting.delete(m.sendId); };
@@ -443,12 +436,12 @@ BoardView.part((B) => {
     if (!r.ok || !out) throw Object.assign(new Error(out?.error || `answered ${r.status}`), { status: r.status, reason: out?.error });
   }
   const soloTaps = outboxSends({ ...wiring, entries: () => solo, save: (list) => { solo = list; BoardUI.outboxChanged(); }, next: (key, fresh) => solo.filter((m) => m.key === key && fresh(m)),
-    post: (m, signal) => (SOLO[m.kind].part === 'build' ? postBuild : wiring.post)(m, signal),
+    post: (m, signal) => (tapOf(m).solo.part === 'build' ? postBuild : wiring.post)(m, signal),
     sent(m) { sent(m); ended(m, true); },
     gone(m, why) { gone(m, why); ended(m, false); },
     // A tap with a line keeps it, reading why; any other goes, its button free again.
     refused(m, why) {
-      if (SOLO[m.kind].on) {
+      if (tapOf(m).solo.on) {
         solo = solo.filter((o) => o.sendId !== m.sendId);
         B.toast(`Not sent: ${why}`);
         loadThread(m.key, { force: true });
@@ -457,7 +450,8 @@ BoardView.part((B) => {
     } });
   // → a promise of whether the tap went, which it may do long after
   function soloTap(key, kind, fields = {}) {
-    for (const o of solo) if (o.key === key && SOLO[o.kind].part === SOLO[kind].part && o.fields.id === fields.id) soloTaps.dismiss(o.sendId);
+    const { part } = tapOf({ kind: tapKind(kind) }).solo;
+    for (const o of solo) if (o.key === key && tapOf(o).solo.part === part && o.fields.id === fields.id) soloTaps.dismiss(o.sendId);
     const m = { sendId: newSendId(), key, kind, text: '', files: [], fields, ts: new Date().toISOString() };
     const went = new Promise((resolve) => { waiting.set(m.sendId, resolve); });
     solo = [...solo, m];
@@ -473,7 +467,7 @@ BoardView.part((B) => {
       for (const name of ['data-send', 'data-try', 'aria-label', 'title']) b.removeAttribute(name);
     }
     for (const m of solo) {
-      const { on } = SOLO[m.kind];
+      const { on } = tapOf(m).solo;
       const b = on && m.key === key && !m.back && el.querySelector(`button[${on}${m.fields.id ? `="${CSS.escape(m.fields.id)}"` : ''}]`);
       if (!b) continue;
       const mark = { ...stateOf(m), words: BoardUI.sendWords(m) };
@@ -500,8 +494,8 @@ BoardView.part((B) => {
     if (!m.key) return;
     // The send's answer, a board built after the board recorded the tap, patched in its thread with the board's own
     // line in it unless the thread couldn't line up; until then the tap shows as landed.
-    if (!dropped.delete(m.sendId) && patched.get(m.key) === was && !SOLO[m.kind]?.on) landed.set(m.sendId, { m, at: seq });
-    if (CARD_TAPS[m.kind]) B.syncSends(m.key);
+    if (!dropped.delete(m.sendId) && patched.get(m.key) === was && !tapOf(m).solo?.on) landed.set(m.sendId, { m, at: seq });
+    if (tapOf(m).line) B.syncSends(m.key);
     loadThread(m.key, { force: true });
   }
   // What the board won't take reads why on its own line, and in a toast when that isn't on screen.
@@ -546,7 +540,7 @@ BoardView.part((B) => {
   /** @param {string | undefined} key @param {{kind?: string, text?: string, files?: any[], intent?: string | null, fields?: any, attached?: string, said?: string, until?: string, heldUntil?: number, draft?: any}} [tap] */
   function enqueue(key, { kind, text = '', files = [], intent, fields, attached, said, until, heldUntil, draft } = {}) {
     const version = key && state.board?.items.find((i) => i.key === key)?.version;
-    const m = { sendId: newSendId(), key, ...(kind ? { kind } : {}), text, files, ...(intent ? { intent } : {}), ...(fields ? { fields } : {}), ...(said ? { said } : {}), ...(until ? { until } : {}), ...(version ? { version } : {}), ...(heldUntil ? { heldUntil } : {}), ...(draft ? { draft } : {}), ts: BoardUI.madeNow() };
+    const m = { sendId: newSendId(), key, ...(kind ? { kind: tapKind(kind) } : {}), text, files, ...(intent ? { intent } : {}), ...(fields ? { fields } : {}), ...(said ? { said } : {}), ...(until ? { until } : {}), ...(version ? { version } : {}), ...(heldUntil ? { heldUntil } : {}), ...(draft ? { draft } : {}), ts: BoardUI.madeNow() };
     if (attached) {
       BoardAttach.move(attached, sendBox(m), B.site.root);
       m.uploads = BoardAttach.saved(sendBox(m), B.site.root);
@@ -696,7 +690,7 @@ BoardView.part((B) => {
     'tests-stop': () => ['Stop these tests? The merge or hand-back they are for fails, and the builder picks it up.', { ok: 'Stop' }],
     'agent-stop': ({ what, name }) => [stopAsk(what, name), { ok: 'Stop', danger: true }],
   };
-  for (const [kind, { on }] of Object.entries(SOLO)) if (on) B.on(B.root, 'click', async (ev) => {
+  for (const [kind, on] of Object.keys(BoardUI.TAPS).map((k) => [k, tapOf({ kind: k }).solo?.on])) if (on) B.on(B.root, 'click', async (ev) => {
     const b = ev.target.closest(`[data-thread] button[${on}]`);
     if (!b || b.hasAttribute('data-send')) return;
     const key = b.closest('[data-thread]').dataset.thread;

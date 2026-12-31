@@ -16,6 +16,7 @@ import { endsOn, recordOf } from './message-state.mjs';
 import { editMessages, readMessages } from './messages.mjs';
 import { answersActedOn, reopenAnswered, reopenQuestions } from './reopen-answered.mjs';
 import { ownerTalk } from './talked.mjs';
+import { describeTap } from './requests.mjs';
 import { REQUEST_BRIEFS, requestAsk } from './thread-words.mjs';
 import { asksOf, withAsks } from './todo-phase.mjs';
 import { undoDone } from './undo-done.mjs';
@@ -40,18 +41,6 @@ export const recordedSend = (site, send, key) => sureRead(UNSURE, async () => {
   return key && (await readThreadLog(threadFile(site, key))).some((m) => m.sendId === send) ? { id: null } : null;
 });
 
-// The tap that undoes each kind of tap, from its event's data. A kind with none, or whose tap answers null, stays.
-const flipped = (tap) => ({ ...tap, on: !tap.on });
-const OPPOSITE = {
-  'card-bump': (tap) => ({ ...tap, kind: 'card-unbump' }), 'card-unbump': (tap) => ({ ...tap, kind: 'card-bump' }),
-  'card-bell': flipped, 'card-force': flipped, 'card-tag': flipped, 'card-reviewer': flipped, 'card-relate': flipped, 'tag-archive': flipped, 'card-block': flipped,
-  'card-hold': (tap) => (tap.hold ? { ...tap, hold: false } : null),
-  'card-done': (tap) => ({ ...tap, kind: 'card-reopen' }), 'card-reopen': (tap) => ({ ...tap, kind: 'card-done' }),
-  // The staged line of a Start with words carries no send id, so its Cancel's line shows too.
-  'item-message': (tap) => ({ ...tap, kind: 'card-cancel', sendId: String(tap.text || '').trim() || tap.files?.length ? undefined : tap.sendId }),
-};
-// What a tap that stays already did: the page reads "already <word>, stays".
-const STAYS = { build: 'building', kill: 'killed', 'card-merge': 'merging', 'card-hold': 'unblocked', 'card-cancel': 'discussing', 'card-ready': 'ready', 'script-run': 'running', 'script-decline': 'declined', 'ask-withdrawn': 'deleted', 'item-message': 'started', 'skill-run': 'started' };
 const late = (why) => ({ taken: 'late', why });
 
 const SAID = ['item-message', 'owner-answer'];
@@ -96,19 +85,22 @@ async function dropRequest(site, key, e, events) {
   });
 }
 
-// Undoes what recorded tap did, through apply(kind, data), the board's own run of a tap. → null once it is undone, or the
-// word for what it already did
+// Undoes what recorded tap did, by the tap that undoes its kind (public/ui-requests.js TAPS' undo), through
+// apply(kind, data), the board's own run of a tap. → null once it is undone, or the word for what it already did, which
+// the page reads as "already <word>, stays"
 async function undoTap(site, tap, apply) {
-  const back = OPPOSITE[tap.kind]?.(tap);
-  if (!back) return STAYS[tap.kind] ?? 'done';
+  const { undo, stays = 'done' } = describeTap(tap.kind, tap);
+  if (!undo) return stays;
   // What it set was changed again since the owner's X, and that stands.
   if (lateTap()) return null;
   if (tap.kind === 'card-done' && await undoDone(site, tap.key)) return null;
-  const { kind, text, files, intent, version, ...data } = back;
+  const { kind, text, files, intent, version, ...data } = { ...tap, ...undo };
+  // The staged line of a Start with words carries no send id, so its Cancel's line shows too.
+  if (tap.kind === 'item-message' && (String(text || '').trim() || files?.length)) data.sendId = undefined;
   try { await apply(kind, data); } catch (e) {
     if (!(e instanceof BoardError) || isFailedRead(e) || Number(/** @type {any} */ (e).status) >= 500) throw e;
     // The opposite has nothing to change, as another tap undid this one already; a Start's says its build began.
-    if (tap.kind === 'item-message') return STAYS[tap.kind];
+    if (tap.kind === 'item-message') return stays;
   }
   return null;
 }
@@ -131,7 +123,7 @@ async function leaveOut(site, send, key) {
 // Takes back the owner's send, whose tap the page names as it sent it ({kind, ...data}), on card key when it has one. The
 // caller holds the send's id (send-hold.mjs), so no try of it is being recorded meanwhile. Asked again, it answers the same.
 // → {taken: 'never'}: the board never had it, and refuses it from now on. {taken: 'removed'}: it had it and undid it.
-// {taken: 'late', why}: it stays, why being what already happened (STAYS, or read for words the orchestrator read).
+// {taken: 'late', why}: it stays, why being what already happened (undoTap's word, or read for words the orchestrator read).
 /** @param {string} site @param {{send: string, key?: string, tap?: {kind: string, [field: string]: any}}} asked @param {(kind: string, data: any) => Promise<any>} apply */
 export const takeBack = (site, { send, key, tap }, apply) => sureRead("whether this can be taken back isn't known", async () => {
   const events = await readEvents(site);

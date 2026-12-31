@@ -2,8 +2,7 @@
 // The words a task's thread is written and drawn in: the events and line kinds it holds, its commands' labels and tones,
 // and how a card is named. It reads no board, so thread.mjs and its helpers import it without domain.mjs, which hands it
 // on to everything else.
-import { RESEARCH, REVIEWER } from './agent-kinds.mjs';
-import { REQUESTS, PAST_REQUESTS } from './requests.mjs';
+import { LINES, REQUESTS, PAST_REQUESTS, describeTap } from './requests.mjs';
 import { ticketIn } from '../tickets/tickets.mjs';
 
 // The owner's requests on a card, one event each (ui-requests.js REQUESTS), and those a thread may hold from before
@@ -52,48 +51,17 @@ export const keyRef = (key, cards) => cards.get(key)?.ref ?? key.slice(key.index
 
 // docs/adr/2026-11-06-0021-a-button-without-a-text-box-posts-a-keyed-status-line.md
 // A button with no text box, or with nothing typed in it, posts a status line in the thread and never a message: a
-// muted request entry carrying its command key, whose words are COMMANDS[command] (ui.js MARK_ICONS holds each one's
-// icon). The orchestrator reads the key when the card has no clearly defined next step.
+// muted request entry carrying its command key, whose words are COMMANDS[command]. The orchestrator reads the key when the card has no clearly defined next step.
 // A Grill, Prototype or Visual tap with nothing typed, or a resolved question's re-ask, is such an entry from its event;
 // the session builds the planner's prompt from the event (docs/adr/2026-11-04-0131-every-new-task-is-grilled-or-prototyped-at-once.md).
 // A bare Start, a Block, Unblock or Done, and a New task sent with Start are such lines from the thread file or ask.
 // A request with text, a question's prototype, grill or visual request (its question, pick and note), a New task sent
 // with a request and an answer are the owner's messages, with the tap's words as their footer's status
 // (docs/adr/2026-11-04-2130-a-button-tap-is-a-status-line-or-a-message-footer.md).
-export const COMMANDS = {
-  prototype: 'Prototype requested', grill: 'Grill requested', visual: 'Visual requested', reader: 'Reader requested', [REVIEWER]: 'Review requested', [RESEARCH]: 'Research requested',
-  'prototype-started': 'Prototype started', 'grill-started': 'Grill started', 'visual-started': 'Visual started', 'reader-started': 'Reader started', [`${REVIEWER}-started`]: 'Review started', [`${RESEARCH}-started`]: 'Research started',
-  reask: 'Re-ask requested', hold: 'Blocked', resume: 'Unblocked', done: 'Marked done', reopened: 'Reopened', cancelled: 'Cancelled Start',
-  discussing: 'Marked as discussing', staged: 'Marked as staged', readied: 'Marked as ready',
-  related: 'Related to', unrelated: 'Unrelated from', followup: 'Follow-up', 'followup-of': 'Follow-up of', filed: 'Filed',
-  created: 'Created ticket', 'created-from': 'Created from', 'blocked-by': 'Blocked by', unblocks: 'Unblocks',
-  // docs/adr/2026-11-18-2100-a-card-tap-logs-a-sending-line-and-its-button-just-disables.md: the owner's taps that record no
-  // line of their own otherwise: a Bump or Unbump, a held card's Merge, a Build or Kill the hub took, a script's Run or Decline.
-  bumped: 'Bumped to top of lane', unbumped: 'Unbumped', forced: 'Force run on', unforced: 'Force run off', merge: 'Merge requested', 'pr-ready': 'Marked ready', served: 'Build started', killed: 'Build killed',
-  'script-ran': 'Ran the script', 'script-declined': 'Declined the script',
-  // docs/adr/2026-11-22-0200-a-card-carries-board-only-tags.md: a tag put on or taken off, its line naming the tag.
-  tagged: 'Tagged', untagged: 'Untagged',
-  // An extra reviewer put on or taken off (card-reviewers.mjs), its line naming them.
-  'reviewer-added': 'Added reviewer', 'reviewer-removed': 'Removed reviewer',
-  // docs/adr/2026-12-02-0800-a-tag-archive-tap-records-its-send-id-in-the-thread-of-the-card-it-came-from.md
-  'tag-archived': 'Archived tag', 'tag-restored': 'Restored tag',
-  belled: 'Bell on', unbelled: 'Bell off',
-  // docs/adr/2026-12-04-2330-the-owner-adds-and-removes-blockers-by-hand.md: a blocker taken off by hand, the line on the
-  // blocker's own card, and a condition set or cleared, its line naming it.
-  'blocker-removed': 'Removed blocker', 'blocks-removed': 'No longer blocks', 'blocked-until': 'Blocked until', 'until-cleared': 'Cleared blocked until',
-  // docs/adr/2026-12-08-2330-a-message-that-wants-the-owners-answer-gets-a-private-recommended-reply.md: a recommended
-  // reply the owner's own message at its source cleared, or their Dismiss; each line names which.
-  'recommend-cleared': 'Recommended reply cleared', 'recommend-dismissed': 'Dismissed the recommended reply',
-};
-// Each tap command's tone (hub-lines.mjs TONES): a request for a planner is blue like a planner's lines.
-export const COMMAND_TONES = {
-  prototype: 'blue', grill: 'blue', visual: 'blue', reader: 'blue', [REVIEWER]: 'blue', [RESEARCH]: 'blue', 'prototype-started': 'blue', 'grill-started': 'blue', 'visual-started': 'blue', 'reader-started': 'blue', [`${REVIEWER}-started`]: 'blue', [`${RESEARCH}-started`]: 'blue', reask: 'blue', hold: 'grey', resume: 'orange', done: 'green', reopened: 'grey', cancelled: 'grey',
-  discussing: 'grey', staged: 'orange', readied: 'green', related: 'grey', unrelated: 'grey', followup: 'grey', 'followup-of': 'grey', filed: 'blue',
-  created: 'blue', 'created-from': 'blue', 'blocked-by': 'blue', unblocks: 'blue',
-  bumped: 'grey', unbumped: 'grey', forced: 'orange', unforced: 'grey', merge: 'orange', 'pr-ready': 'blue', served: 'orange', killed: 'grey', 'script-ran': 'orange', 'script-declined': 'grey',
-  tagged: 'grey', untagged: 'grey', 'reviewer-added': 'grey', 'reviewer-removed': 'grey', 'tag-archived': 'grey', 'tag-restored': 'grey', belled: 'blue', unbelled: 'grey',
-  'blocker-removed': 'blue', 'blocks-removed': 'blue', 'blocked-until': 'blue', 'until-cleared': 'blue', 'recommend-cleared': 'grey', 'recommend-dismissed': 'grey',
-};
+// Each command's words and its line's tone are public/ui-icon-text.js LINES'.
+const lineField = (field) => Object.fromEntries(Object.entries(LINES).map(([command, line]) => [command, line[field]]));
+export const COMMANDS = lineField('words');
+export const COMMAND_TONES = lineField('tone');
 // A tap that asks for a planner, and the brief it owes.
 export const REQUEST_BRIEFS = Object.fromEntries(REQUESTS.map((r) => [r.event, r.brief]));
 // What the owner sent with a request, from its event's data: the ask its brief holds (todo-phase.mjs owe), {} for a bare tap.
@@ -109,4 +77,4 @@ export const ANSWERS_SUBMITTED = 'answers submitted';
 // A Todo card's thread box sends with Reply (intent: 'reply') or Start (intent: 'build'), and its message's footer
 // names that button. A bare Start records no event: the board server writes its status line. A one-button box's
 // message carries no intent and has no footer.
-export const INTENT_LABELS = { build: 'Start' };
+export const INTENT_LABELS = { build: describeTap('item-message', { intent: 'build' }).footer };

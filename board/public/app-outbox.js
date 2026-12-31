@@ -44,10 +44,8 @@ globalThis.BoardView.part((B) => {
   const askSends = (m) => `ask:${m.sendId}`;
   const isOnAsk = (m, ask) => ask.kind === 'ask' && ((m.kind === 'ask-withdrawn' && m.fields.id === ask.sendId) || (startsAsk(m) && m.fields.key === askSends(ask)));
   // What of its card a tap changes: two taps of the same part apply in order, as a bump and its undoing do. Any tap that
-  // moves the card, or holds or clears it, changes its state, and a message changes none. A tag is one whatever its case.
-  const PARTS = { 'card-bump': () => 'bump', 'card-unbump': () => 'bump', 'card-bell': () => 'bell', 'card-force': () => 'force','card-tag': (f) => `tag ${f.tag.toLowerCase()}`, 'tag-archive': (f) => `archive ${f.tag.toLowerCase()}`,
-    'card-reviewer': (f) => `reviewer ${f.reviewer}`, 'card-relate': (f) => `relate ${f.other}`, 'card-block': (f) => (f.until === undefined ? `blocker ${f.dep}` : 'state') };
-  const partOf = (m) => (m.intent === 'build' ? 'state' : !m.kind?.startsWith('card-') && m.kind !== 'tag-archive' ? null : PARTS[m.kind]?.(m.fields) ?? 'state');
+  // moves the card, or holds or clears it, changes its state, and a message changes none.
+  const partOf = (m) => BoardUI.tapOf(m).part;
   // [An old tap on a task never undoes a newer one](../../docs/adr/2026-12-31-1240-an-old-tap-on-a-task-never-undoes-a-newer-one.md)
   // The name of what m sets, which the board keeps the time of its last change under (task-parts.mjs), or undefined for a
   // send that sets nothing, as a message. An archived tag is the board's, whichever task it was tapped on.

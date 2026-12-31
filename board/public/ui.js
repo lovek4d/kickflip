@@ -143,53 +143,28 @@
   };
   // docs/adr/2026-11-04-2130-a-button-tap-is-a-status-line-or-a-message-footer.md
   // A thread status line's leading mark, its icon or dot centred in one fixed box so every line's text starts at the
-  // same place: a command line's icon by its words (domain.mjs COMMANDS: the request's eye, fire or image, Start's
-  // code brackets, Block's barred circle, Unblock's play, Done's circled check), Reply's arrow, answers' check, a Questions added line's plain question mark, a builder's dot.
+  // same place: a command line's icon by its words (ui-icon-text.js LINES), Reply's arrow, answers' check, a Questions
+  // added line's plain question mark, a builder's dot.
   // Each is ui-icon-text.js's shape in the line's own colour (iconText 'current').
   const shape = (name) => globalThis.BoardUI.iconText(name, 'current', '');
   const MARK_ICONS = {
-    'Prototype requested': shape('eye'),
-    'Grill requested': shape('flame'),
-    'Visual requested': shape('image'),
-    'Reader requested': shape('search'), 'Reader started': shape('search'), report: shape('search'),
-    'Prototype started': shape('eye'),
-    'Grill started': shape('flame'),
-    'Visual started': shape('image'),
-    // Lines from before the reader.
-    'Review requested': shape('search'), 'Research requested': shape('search'),
-    'Review started': shape('search'), 'Research started': shape('search'),
-    'Re-ask requested': shape('retry'),
+    ...Object.fromEntries(Object.values(globalThis.BoardUI.LINES).map(({ words, icon }) => [words, shape(icon)])),
+    report: shape('search'),
     // Request lines written while the visual was named artifact keep their words.
     'Artifact requested': shape('image'), 'Artifact started': shape('image'),
     visual: shape('image'),
     prototype: shape('eye'),
     'ask-link': shape('arrow'),
     move: shape('move'),
-    'Marked as discussing': shape('chat'), 'Cancelled Start': shape('chat'),
     // The board's hub lines (board/hub-lines.mjs BUILD) still draw as "Implementation requested", with staging's icon.
-    'Marked as staged': shape('code'),
     'Implementation requested': shape('code'),
-    'Marked as ready': shape('flag'),
     Held: shape('pause'),
-    Resumed: shape('play'), Unblocked: shape('play'),
-    // The board's status lines (board/hub-lines.mjs): a block's circle with a bar, a fault's warning triangle.
-    Blocked: shape('blocked'), 'Blocked by': shape('blocked'), Unblocks: shape('blocked'),
-    // docs/adr/2026-12-04-2330-the-owner-adds-and-removes-blockers-by-hand.md: the owner's blocker or condition, put on or taken off.
-    'Removed blocker': shape('blocked'), 'No longer blocks': shape('blocked'), 'Blocked until': shape('blocked'), 'Cleared blocked until': shape('play'),
+    Resumed: shape('play'),
+    // A fault's warning triangle (board/hub-lines.mjs).
     Fault: shape('warn'),
-    'Related to': shape('link'), 'Unrelated from': shape('link'), 'Follow-up': shape('link'), 'Follow-up of': shape('link'), Filed: shape('arrow'), 'Created ticket': shape('created'), 'Created from': shape('created'),
-    'Marked done': shape('circle-check'),
-    Reopened: shape('reopen'),
-    // The record of a tap that writes no line of its own otherwise (domain.mjs COMMANDS).
-    'Bumped to top of lane': shape('move'), Unbumped: shape('move'), 'Force run on': shape('bolt'), 'Force run off': shape('bolt'), 'Merge requested': shape('move'), 'Marked ready': shape('flag'),
-    'Build started': shape('play'), 'Build killed': shape('pause'),
     // The words of the lines stored before a task's run was called its build.
     'Serve started': shape('play'), 'Serve killed': shape('pause'),
-    'Ran the script': shape('play'), 'Declined the script': shape('x'),
-    'Recommended reply cleared': shape('check'), 'Dismissed the recommended reply': shape('x'),
-    Tagged: shape('tag'), Untagged: shape('tag'), 'Archived tag': shape('tag'), 'Restored tag': shape('tag'),
-    'Added reviewer': shape('person'), 'Removed reviewer': shape('person'),
-    Reminder: shape('bell'), 'Bell on': shape('bell'), 'Bell off': shape('bell'),
+    Reminder: shape('bell'),
     Reply: shape('reply'),
     Start: shape('code'),
     'answers submitted': shape('check'),
