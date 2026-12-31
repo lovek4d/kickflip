@@ -24,7 +24,7 @@ export interface BriefRequest {
   question?: string;
 }
 
-// A planner's brief on a card, owed (no brief yet) or written (questions.mjs oweBrief, writeBrief), or the
+// A planner's brief on a card, owed (no brief yet, questions.mjs oweBrief) or written (written-briefs.mjs writeBrief), or the
 // owner's skill to run (skills.mjs skillEntry), whose words are its ask.
 export interface ItemBrief {
   kind: string;
@@ -38,8 +38,11 @@ export interface ItemBrief {
   // The orchestrator stopped the agent that ran on it, so it is owed again (stopped-brief.mjs giveBack).
   stopped?: boolean;
   // model, and a reader's report and skills, as item brief named them (skills.mjs briefRuns); report page is a report that
-  // is a page, and none a markdown one.
-  brief?: { heading?: string; text?: string; at: string; model?: string; report?: 'page'; skills?: string[] };
+  // is a page, and none a markdown one. resume, the earlier run it carries on, by its start, with the model, thinking level
+  // and owner's skill that run keeps; or fresh, a new agent chosen over one that could resume (resumable-runs.mjs pickRun).
+  brief?: { heading?: string; text?: string; at: string; model?: string; report?: 'page'; skills?: string[]; fresh?: true; resume?: { run: string; model?: string; effort?: string; skill?: string } };
+  // Never stored: the runs an owed brief can resume, as the board is read (snapshot.mjs, resumable-runs.mjs withEarlierRuns).
+  earlier?: { run: string; says: string }[];
 }
 
 // The land of a card's build, which land-state.mjs alone writes: one of LAND_STATES, since when, and what that state

@@ -1,6 +1,6 @@
 # Every agent resumes where it stopped
 
-Amended by [agents have a model setting, and every run a thinking level](2026-12-26-0420-agents-have-a-model-setting-and-every-run-a-thinking-level.md): a resume, and a fresh agent that carries on, keep the run's model and thinking level.
+Amended by [agents have a model setting, and every run a thinking level](2026-12-26-0420-agents-have-a-model-setting-and-every-run-a-thinking-level.md): a resume, and a fresh agent that carries on, keep the run's model and thinking level. Amended by [a new brief can resume an earlier agent of its kind](2026-12-30-1845-a-new-brief-can-resume-an-earlier-agent-of-its-kind.md): a brief written once a run has ended may carry on its session.
 
 lovek4d/kickflip#2096, 2026-12-26. The owner: "Why is it restarting the grill in the first place? Couldn't it resume? Maybe same rules as orchestrator/builder resume?" and "Same for all agents I mean".
 

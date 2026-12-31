@@ -12,15 +12,26 @@ import { editRecord } from './edit-item.mjs';
 import { itemSources, readJSON } from './files.mjs';
 import { endRequests, handedBack } from './hand-back.mjs';
 import { ranFor } from './hub-lines.mjs';
-import { briefOn, discuss, dropBrief, hasOpenQuestion, moveOnAnswered } from './questions.mjs';
+import { discuss, hasOpenQuestion, moveOnAnswered } from './questions.mjs';
 import { abandonPlanner, builderFile, builderFiles, closeRecord, readRecord, startBuilder } from './runs.mjs';
+import { briefOn, dropBrief } from './written-briefs.mjs';
 
 // The pause a stopped planner's record closes with, for cause: its run resumes (planner-resume.mjs) once until has passed.
 export const plannerPause = (cause, more = {}, at = new Date().toISOString()) => ({ cause, at, paused: at, ...more });
 
 // What a start hands the launch of a planner of kind on model, from the briefs entry on its record: the brief, a skill's
-// name, and the owner's request: a prototype's asks, or the one ask's words, several asks' words and files as one.
-export const launchOf = (key, kind, model, entry) => ({ key, kind, model, brief: entry.brief, ...(entry.skill ? { skill: entry.skill } : {}), ...(kind === 'prototype' ? { asks: entry.asks ?? [] } : entry.asks ? asOne(entry.asks) : entry.ask) });
+// name, the thinking level of the earlier run it resumes, and the owner's request: a prototype's asks, or the one ask's
+// words, several asks' words and files as one. A skill's words are all its run is prompted with, so a brief the
+// orchestrator wrote for one leads them.
+export const launchOf = (key, kind, model, entry) => ({ key, kind, model, brief: entry.brief, ...(entry.brief?.resume?.effort ? { effort: entry.brief.resume.effort } : {}), ...(entry.skill ? { skill: entry.skill } : {}), ...sentWith(kind, entry) });
+function sentWith(kind, entry) {
+  if (kind === 'prototype') return { asks: entry.asks ?? [] };
+  const sent = entry.asks ? asOne(entry.asks) : entry.ask;
+  return entry.skill && entry.brief?.text ? { ...sent, text: [entry.brief.text, sent?.text].filter(Boolean).join('\n\n') } : sent;
+}
+// A new run's model: the earlier run's that its brief resumes, else Hub settings' Agents, which on Auto is the one its
+// brief names (hub-settings.mjs agentModelFor).
+const modelFor = ({ brief }) => brief.resume?.model ?? agentModel(brief.model);
 const noBrief = async (site, key, kind) => fail(`${await cardName(site, key)} has no ${kind} brief; the orchestrator writes it with item_brief ${key} --kind ${kind} --file <draft.md>`);
 const asOne = (asks) => ({ text: asks.map((a) => a.text).filter(Boolean).join('\n\n'), files: asks.flatMap((a) => a.files ?? []) });
 
@@ -28,8 +39,7 @@ const asOne = (asks) => ({ text: asks.map((a) => a.text).filter(Boolean).join('\
 // dispatched: 'hub', as builder start --kind <kind> does, from the card's oldest written brief of that kind, which moves
 // onto the record (brief, the card's briefs entry: the record is written once with it, then the card drops it), or from
 // kept, {entry, model}, the entry and model of the stopped run it carries on for (planner-resume.mjs). A card with neither
-// is refused (docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md). A new run's model is Hub
-// settings' Agents, which on Auto is the one its brief names (hub-settings.mjs agentModelFor).
+// is refused (docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md).
 // → {key, kind, model, brief, ...a grill's ask, or a prototype's asks}, or null while an agent already works on the
 // card's main record.
 export async function startPlanner(site, key, kind, kept = null) {
@@ -37,7 +47,7 @@ export async function startPlanner(site, key, kind, kept = null) {
   const open = await readRecord(file);
   if (open && !open.done) return null;
   const entry = kept?.entry ?? await briefOn(site, key, kind) ?? await noBrief(site, key, kind);
-  const started = await startBuilder(site, key, { kind, model: kept?.model ?? agentModel(entry.brief.model), dispatch: 'hub', brief: entry });
+  const started = await startBuilder(site, key, { kind, model: kept?.model ?? modelFor(entry), dispatch: 'hub', brief: entry });
   if (!kept) await dropBrief(site, key, kind);
   return launchOf(key, kind, started.model, entry);
 }
@@ -57,7 +67,7 @@ export async function startBeside(site, key, kind, skill = false, kept = null) {
   if (records.some((r) => r?.started && !r.done && inQueue({ kind: r.kind, skill: r.brief?.skill }, kind, skill))) return null;
   const waiting = kept?.entry ?? await briefOn(site, key, kind, skill) ?? await noBrief(site, key, kind);
   const agent = besideAgent(kind, kept ? { at: new Date().toISOString() } : waiting.brief);
-  const started = await startBuilder(site, key, { kind, model: kept?.model ?? agentModel(waiting.brief.model), agent, dispatch: 'hub', brief: waiting, ownRecord: !beside({ kind }) });
+  const started = await startBuilder(site, key, { kind, model: kept?.model ?? modelFor(waiting), agent, dispatch: 'hub', brief: waiting, ownRecord: !beside({ kind }) });
   if (!kept) await dropBrief(site, key, kind, skill);
   return { ...launchOf(key, kind, started.model, waiting), agent };
 }

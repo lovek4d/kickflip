@@ -21,7 +21,8 @@ import { refuseOtherRefs, refuseSlackOff } from './reply-refs.mjs';
 import { fillRefs, longForm, refLink } from '../shared/refs.mjs';
 import { BoardError, fail, needSite, text, cardTitle, domId, underNote } from './checks.mjs';
 import { settingsOf, boardRepoOf, boardTarget } from './settings.mjs';
-import { cardOfTopic, clearOwnerWait, refuseCloseWhileAsking, resolveAnsweredOn, itemNotes, leadNotes, placeBrief } from './questions.mjs';
+import { cardOfTopic, clearOwnerWait, refuseCloseWhileAsking, resolveAnsweredOn, itemNotes, leadNotes } from './questions.mjs';
+import { placeBrief } from './written-briefs.mjs';
 import { IMPLEMENT_STAGES } from './ask-start.mjs';
 import { takeStart } from './implement-on-record.mjs';
 import { moveTodo, oweRequest, requestOf } from './todo-phase.mjs';
@@ -167,14 +168,14 @@ export const fileAsk = (site, eventId, pending, options) => ticketWrite(site, as
   const place = await askFile(site, ask.data?.file);
   const key = await createItem(site, place, await askItemOf(site, place, ask, askTitle(ask, events), events, Boolean(pending)), askNotes(ask, events), options);
   await postAskLinks(site, key, ask.data, options);
-  // A reader ask's words are its brief, from which the board launches the reader with no triage.
+  // A reader ask's words are its brief, so its reader launches with no triage.
   const words = askText(ask, events);
   if (requestOf(ask) === READER && words) await placeBrief(site, key, READER, words);
   return key;
 });
 
-// The links an ask carries, set on its card as it is made: its Parent, its Related to and its
-// deps, a dep in the card's own item file by its id alone.
+// The links an ask carries, set on its card as it's made: Parent, Related to and deps, one in the
+// card's own item file by id.
 async function askLinks(site, item, slug, links = {}) {
   if (links.parent) item.parent = links.parent;
   if (links.via === 'split') takeFromParent(item, (await readItem(site, links.parent)).item);

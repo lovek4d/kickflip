@@ -10,18 +10,20 @@ import { appendStatus, shownCard } from './cards.mjs';
 import { launchRun } from './headless.mjs';
 import { attemptLaunch, leaveDue } from './launch-attempt.mjs';
 import { launchOf, startBeside, startPlanner } from './planner-runs.mjs';
-import { briefOn, dropBrief } from './questions.mjs';
+import { launchRound } from './resumable-runs.mjs';
 import { dropQueued, queuePlanner } from './run-files.mjs';
 import { abandonPlanner, builderFile, heldNow, readRecord, startHelper } from './runs.mjs';
 import { helperWorktree } from './worktree.mjs';
+import { briefOn, dropBrief } from './written-briefs.mjs';
 
 // The thread line of an agent of kind, a helper's its name, that couldn't start or launch, for error.
 /** @returns {[string, any]} */
 const failedLine = (kind, name, error) => (kind === HELPER ? ['helper-failed', { name, error }] : ['planner-failed', { kind: rowOf({ kind }).name, error }]);
 
-// How every agent here launches once its record is open, and is given up: attemptLaunch's launch and failed.
+// How every agent here launches once its record is open, in the session of the earlier run its brief picks when it picks
+// one, and is given up: attemptLaunch's launch and failed.
 const opened = (site, io) => ({
-  launch: (started, claim) => launchRun(site, started, /** @type {any} */ ({ claim, launch: io.launch })),
+  launch: (started, claim) => (started.brief?.resume ? launchRound : launchRun)(site, started, /** @type {any} */ ({ claim, launch: io.launch })),
   failed: (e, started) => abandonPlanner(site, started.key, failedLine(started.kind, started.agent, e.message), started.agent),
 });
 

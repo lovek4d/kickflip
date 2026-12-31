@@ -109,7 +109,7 @@ function withBriefs(thread, briefs = [], held = null, agentModel = 'auto') {
   const waits = held ? { held } : {};
   const runs = briefs.filter((b) => !b.skill && !b.stopped).map(({ at, brief, ...b }) => {
     const kind = kindNow(b.kind);
-    const agent = agentName({ kind, model: brief || agentModel !== 'auto' ? agentModelFor(agentModel, brief?.model) : null });
+    const agent = agentName({ kind, model: brief || agentModel !== 'auto' ? brief?.resume?.model ?? agentModelFor(agentModel, brief?.model) : null });
     const state = brief ? 'briefed' : 'briefing';
     return { ts: brief?.at ?? at, who: 'claude', kind: 'agent', text: `${agent} ${state}`, agent, run: brief?.at ?? at, finished: false, planner: true, running: true, brief: state, ...(brief ? { briefedAt: brief.at, ...waits } : {}) };
   });
@@ -234,7 +234,7 @@ const namedLine = (m, key, cards) => (m.card ? naming(m, COMMANDS[m.command], m.
   : m.kind === HUB && m.line === 'ticket-made' && !m.ticket ? naming(m, hubLineOf(m).mark, key, cards) : m);
 // A thread line a button wrote: its words can vary (Blocked until a time), so it names its mark.
 // docs/adr/2026-12-05-0214-triage-tags-a-new-task-only-with-a-live-tag-that-obviously-fits.md: a tag the orchestrator put on reads by Orchestrator.
-// An agent the orchestrator asked for (questions.mjs placeBrief) is a quiet line: it only marks where the run began.
+// An agent the orchestrator asked for (written-briefs.mjs placeBrief) is a quiet line: it only marks where the run began.
 const commandLine = (command, who = 'claude', actor = null) => ({ kind: 'command', command, request: true, mark: COMMANDS[command], tone: actor?.role === 'orchestrator' && BRIEF_KINDS.includes(command) ? 'grey' : COMMAND_TONES[command],
   ...(command === 'tagged' && who === 'claude' ? { by: 'Orchestrator' } : {}) });
 // A Grill or Prototype request: bare (the request line) or carrying the owner's text, files or question (a message with

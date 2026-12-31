@@ -214,6 +214,8 @@ export const THREAD_COMMANDS = {
       file: path("the brief's draft: what is settled, what is open, what the round should cover and the files that matter; for a reader, the job and what its report holds", { required: true, value: '<draft.md>', more: "The round's cover is its questions, options, page or report." }),
       format: value('for a reader, its report as markdown, or as page, one HTML page it draws; markdown when left out', { value: 'markdown|page' }),
       model: value("sonnet or opus; left out, sonnet", { value: 'sonnet|opus', more: "It counts while Hub settings' Agents is Auto: a model fixed there wins." }),
+      resume: value('an earlier run of that kind on the task to carry on, by its start: when the new work follows from what that run did, such as a change to its page', { value: '<run>', more: "The board names the runs that can resume when the brief is owed, and refuses a brief that takes neither this nor fresh while there are some. The run keeps its model and thinking level. A session that can't resume by the launch gets a fresh agent from the same brief." }),
+      fresh: on("a new agent though an earlier one can resume: for a different thing, for new ideas, and always for a second opinion or a check of that agent's own work"),
       skills: value('for a reader, the skills it runs for the job, "<name>,<name>", each one of this board\'s', { value: '<name>,<name>' }),
     },
     writes: onCard,

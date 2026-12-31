@@ -47,7 +47,7 @@ export const threadCommand = (c, key) => c.call('item thread', { key });
 // The glossary a brief tells its agent to read: the card's, its repo's own (main-tree.mjs glossaryOf), or CONTEXT.md in a
 // repo with none.
 const glossaryName = (glossary) => glossary ?? 'CONTEXT.md';
-const threadLine = (c, key) => `The task's thread is the owner's record: ${threadCommand(c, key)} prints it in order, the owner's messages (who: love), their Start and Reply words, their answers, and the board's and agents' lines. Read it first, and live; the notes never quote it.`;
+export const threadLine = (c, key) => `The task's thread is the owner's record: ${threadCommand(c, key)} prints it in order, the owner's messages (who: love), their Start and Reply words, their answers, and the board's and agents' lines. Read it first, and live; the notes never quote it.`;
 
 // [Only the board's land pass starts a land](../docs/adr/2026-12-21-2345-only-the-boards-land-pass-starts-a-land.md):
 // a fix run's done (fix) pushes to its open PR.
@@ -63,10 +63,10 @@ const finishCommand = (c, key) => c.call('builder done', { key, text: '<what you
 // The step under an agent's builder start that keeps its run's notes log (run-notes.mjs builderNotes); agent is its --agent,
 // none for the card's main record. The lander's and the rebase run's briefs leave it out: their run's Activity, its log
 // read on its row (docs/adr/2026-12-09-1154-a-runs-reader-shows-its-notes-and-its-activity.md), is their record.
-const notesStep = (c, key, agent) => `   Keep a notes log of this run as you go, markdown in a file of your own outside the repo: what you read, plan, decide and find. Send it whole with ${c.call('builder notes', { key, agent, file: '<notes.md>' })} after this start and each time it grows; the owner reads it live from your run's row in the thread.`;
+export const notesStep = (c, key, agent) => `   Keep a notes log of this run as you go, markdown in a file of your own outside the repo: what you read, plan, decide and find. Send it whole with ${c.call('builder notes', { key, agent, file: '<notes.md>' })} after this start and each time it grows; the owner reads it live from your run's row in the thread.`;
 
 // docs/adr/2026-12-30-1752-a-chrome-ends-with-the-process-that-started-it.md
-const CHROME_LINE = `In a script of your own, start a headless Chrome with \`startChrome(<a new folder>)\` from ${fileURLToPath(new URL('../shared/chrome.mjs', import.meta.url))}, never by spawning it, so it ends with the script; \`openTab(port)\` there drives a page.`;
+export const CHROME_LINE =`In a script of your own, start a headless Chrome with \`startChrome(<a new folder>)\` from ${fileURLToPath(new URL('../shared/chrome.mjs', import.meta.url))}, never by spawning it, so it ends with the script; \`openTab(port)\` there drives a page.`;
 
 // [One heavy job runs at a time on the host](../docs/adr/2026-12-24-0130-one-heavy-job-runs-at-a-time-on-the-host.md)
 const heavyLine = (c) => `Run anything heavy (a benchmark, a whole suite, a big build) as ${c.call('turn', { command: '<command>' })}, a benchmark with ${c.flag('turn', 'quiet', true)}: it waits its turn in the host's one line, so it neither slows the lands nor is slowed by them, and a benchmark's last line says whether it ran alone. Screenshots, a page check, one test file and a type check aren't heavy: run them plainly. ${CHROME_LINE}`;
@@ -219,15 +219,15 @@ function orchestratorsBrief(brief, what) {
 }
 
 // docs/adr/2026-12-20-2253-a-planner-past-todo-runs-beside-the-build.md
-const progressStep = (c, key, agent) => `3. Report progress with ${c.call('builder progress', { key, agent, phase: 'reading', text: PLAIN })} at least every 10 minutes.`;
+export const progressStep = (c, key, agent) => `3. Report progress with ${c.call('builder progress', { key, agent, phase: 'reading', text: PLAIN })} at least every 10 minutes.`;
 // What a planner's brief says of its run: named the agent its commands carry, none for main's, and past the lines for one
 // beside a task past Todo.
-const runOf = (agent) => (agent === 'main' ? { own: false, named: undefined, past: [] } : { own: true, named: agent,
+export const runOf = (agent) => (agent === 'main' ? { own: false, named: undefined, past: [] } : { own: true, named: agent,
   past: ["The task is past Todo and its build may be running: you run beside it, and the task keeps its lane and phase, so set neither, and never touch the build's worktree or commands. When you finish, the orchestrator reads what you found and passes what changes the build to its builder.", ''] });
 
 // One of the owner's prototype requests as a line of the planner's brief: for the owner's Prototype on one question, question
 // (its id), note and choice; else the owner's text and files (uploads, {name, path}).
-function requestLine({ text, files = [], question, note, choice }) {
+export function requestLine({ text, files = [], question, note, choice }) {
   if (question) return `   - question ${question}${note ? `, noting "${note}"` : ''}${choice ? `, with option ${choice} picked` : ''}: draw that question's next round. A question you ask with it names round_of ${question}.`;
   return `   - ${[text && `writing "${text}"`, files.length && `attaching ${files.map((f) => f.path).join(', ')}`].filter(Boolean).join(', ')}.`;
 }
@@ -326,39 +326,8 @@ const visualCall = (c, key) => c.call('visual add', { key, file: '<page.html>', 
 // What a builder's, grill's or prototype's brief says of a page beside its own work.
 const pageLine = (c, key) => `Where a flow with several steps, a comparison or a change over time reads better drawn, show the owner one page on this task: copy ${VISUAL_SHELL} outside the repo, fill it as its opening comment says, and place it with ${visualCall(c, key)}, fixing each fault it names. What takes a sentence stays a sentence.`;
 // The step of a reader whose report is a page. visuals: the links of those already on the task.
-const pageStep = (c, key, visuals) => [
+export const pageStep = (c, key, visuals) => [
   `5. Your report is one HTML page that shows the owner data, research or a workflow, such as a diagram, a flow or a comparison, and never how the product should look: that is a prototype's. Copy the visual shell, ${VISUAL_SHELL}, to a temporary folder outside the repo and fill it as its opening comment says: keep its <link>s and <style> block whole, write the header, and draw each diagram, chart or flow in its own captioned frame at its natural size. Draw a part of the board it points at from the shell's sample markup and the board's real classes, which its links style, and never restyle them. No board script, no dialog, nothing fixed or sticky, and no overflow hidden on html or body. Keep its own CSS, script and images inline; it may load a library such as Mermaid or D3 from a CDN.`,
   `   ${DESIGN_RULES}`,
   `   Place it with ${visualCall(c, key)}, which first loads it in headless Chrome at 390px and 1280px and refuses it, naming each fault, unless it scrolls to its end at both, opens no modal dialog, runs no wider than the screen and throws nothing; fix what it names and add it again. Once placed it is copied to the board and linked in the thread. To fix a placed page, add it again: the first stays as its earlier version.${visuals.length ? ` When yours revises a visual already on the task, add ${c.flag('visual add', 'replaces', '<page>')}, the one it revises: ${visuals.join(', ')}.` : ''}`,
 ];
-
-// docs/adr/2026-11-06-0425-the-implementer-limit-counts-agents-and-a-card-spawns-helpers.md
-// The brief for a helper another agent on the card asked for (helpers.mjs requestHelper): its task, in cwd, its own
-// worktree when it writes, else the card's or the board's repo read-only. card as builderBrief's, with agent its name,
-// task, writes and cwd. It reports and finishes as its own agent, and its done's text is what its spawner reads.
-export function helperBrief({ route, tools, key, ref, ticket = null, title, notes, thread, agent, task, writes, cwd, rules = [], links = [] }) {
-  const c = commandsFor({ route, role: 'builder', tools });
-  return [
-    `You are the headless helper ${agent} on task ${ref} (${key}, "${title}") on the kickflip board /${route}. Another agent working on the task asked the board for you to do one task beside it, and waits on your hand-back. Nobody watches this session, so never wait on a person. Never restart the hub or a board server, and never push.`,
-    writes
-      ? `Work only in ${cwd}, your own worktree, branched from the task's: commit your work there with \`git -c core.commentChar=';' commit -F <file>\`: ${standardWords(ticket)}. The task's builder merges your branch, so leave nothing uncommitted.`
-      : `Read and run in ${cwd}; change no files there and commit nothing.`,
-    '',
-    'The task:',
-    task,
-    '',
-    `1. Run ${c.call('builder start', { key, kind: 'helper', agent })}. If it refuses, stop.`,
-    notesStep(c, key, agent),
-    `2. Report progress with ${c.call('builder progress', { key, agent, phase: 'reading|building|checking', text: PLAIN })} at least every 10 minutes; the board adds your name and the phase word.`,
-    "3. Do only the task. Don't ask the orchestrator or the owner, record no judgment calls and post no questions: put any decision you had to make in your hand-back.",
-    notes ? `   The task's notes, for context: ${notes}.` : '',
-    `   ${threadLine(c, key)}`,
-    CHROME_LINE,
-    '',
-    ...linkLines(links),
-    ...ruleLines(rules, ORCHESTRATORS_RULES),
-    `To finish, run ${c.call('builder done', { key, agent, text: `<your hand-back: what you did or found, ${writes ? 'what you committed, ' : ''}and any decision you made>` })}.`,
-    '',
-    'Never push.',
-  ].filter((l, i, all) => l !== '' || all[i - 1] !== '').join('\n');
-}

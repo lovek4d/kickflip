@@ -10,7 +10,7 @@ import { skillsOf } from '../shared/run-log.mjs';
 import { READER } from './agent-kinds.mjs';
 import { fail } from './checks.mjs';
 import { readJSON, replaceJSON } from './files.mjs';
-import { restoreBrief } from './questions.mjs';
+import { restoreBrief } from './written-briefs.mjs';
 import { describeSkills } from './skill-files.mjs';
 import { builderRepo } from './worktree.mjs';
 
@@ -75,6 +75,7 @@ export async function describedSkills(site) {
 // that is a page and --skills a,b, each one of the board's. The model counts while Hub settings' Agents is Auto
 // (hub-settings.mjs agentModelFor).
 // → {model?, report?: 'page', skills?: names}
+/** @param {string} site @param {string} kind @param {{model?: string, format?: string, skills?: string}} flags @returns {Promise<{model?: string, report?: 'page', skills?: string[]}>} */
 export async function briefRuns(site, kind, { model, format, skills }) {
   if (kind !== READER && (format ?? skills) !== undefined) fail(`--format and --skills go with --kind ${READER}`);
   if (![undefined, 'sonnet', 'opus'].includes(model)) fail('--model takes sonnet or opus');

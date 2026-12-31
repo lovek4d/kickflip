@@ -106,6 +106,9 @@ export const HUB_LINES = {
   // A planner's (planner-resume.mjs).
   'planner-resumed': { tone: 'blue', mark: RESUMED, text: ({ clear }) => `Resumed: ${clear}`, longest: { clear: 'the usage pause lifted' } },
   'fresh-agent': { tone: 'blue', mark: RESUMED, text: ({ kind, cap }) => `Fresh ${kind}: its session was over ${cap}k`, longest: { kind: KIND, cap: 1000 } },
+  // A round that picked an earlier run (resumable-runs.mjs).
+  'round-resumed': { tone: 'blue', mark: RESUMED, text: ({ kind }) => `Resumed the earlier ${kind} for this round`, longest: { kind: KIND } },
+  'round-fresh': { tone: 'blue', mark: RESUMED, text: ({ kind }) => `Fresh ${kind}: the earlier one couldn't resume`, longest: { kind: KIND } },
   // docs/adr/2026-11-16-1800-a-phase-change-within-todo-writes-no-thread-line.md: 'prototype-round', 'discussing-start'
   // and 'new-question' draw the lines already in threads.
   'ready-expired': { tone: 'grey', mark: MOVE, text: () => 'Ready expired after a day unpulled: re-checking against what merged since' },

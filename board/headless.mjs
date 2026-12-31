@@ -24,7 +24,9 @@ import { editJSON, readJSON } from './files.mjs';
 import { markTold, tell } from './run-notes.mjs';
 import { briefFacts, builderFile, readRecord, recordedSession, recordSession } from './runs.mjs';
 import { AGENT_KINDS, HELPER, kindOf, LANDER_AGENT, REBASE_LABEL } from './agent-kinds.mjs';
-import { builderBrief, helperBrief, landerBrief, plannerBrief, readerBrief, rebaseBrief, threadCommand } from './agent-briefs.mjs';
+import { builderBrief, landerBrief, plannerBrief, readerBrief, rebaseBrief, threadCommand } from './agent-briefs.mjs';
+import { helperBrief } from './helper-brief.mjs';
+import { roundBrief } from './round-brief.mjs';
 import { SKILL_DENY, skillBrief, skillPrompt } from './skill-brief.mjs';
 import { noteSkills } from './skills.mjs';
 import { launchEnded } from './start-turn.mjs';
@@ -385,17 +387,27 @@ const plannerResumeBrief = ({ ref, key, notes, cause }, c) => [
   `Your record is still open, so don't run ${c.named('builder start')} again. ${notesGoOn()}`,
 ].join('\n');
 
-// Resumes the session of a stopped planner's run, launchRun's run, with the role, tools and denials it was launched with
-// and in the folder it ran in, where alone its session is found. cause is its pause's.
+// Puts a planner's session {id, log} to work on run, launchRun's, with the role, tools and denials its kind launches with
+// and in the folder it ran in, where alone its session is found. words(card, role) are what it resumes with, kept as tells.
 // → launchRun's, with resumed: true
-export async function resumePlannerRun(site, run, { session, cause, claim, launch = launchAgent }) {
+/** @param {string} site @param {any} run @param {(card: any, role: string) => string | Promise<string>} words @param {{session: {id: string, log?: string}, tells: string, claim?: any, launch?: any}} opts */
+async function resumePlanner(site, run, words, { session, tells, claim, launch = launchAgent }) {
   const { card, agent, label, args } = await launchFacts(site, run);
   const cwd = (session.log && runCwd(path.join(logsDir(), session.log))) ?? args.cwd;
-  const brief = plannerResumeBrief({ ...card, cause }, commandsFor({ route: card.route, role: args.role, tools: card.tools }));
-  const launched = await resumeSession(site, { key: run.key, agent, label, session, tells: 'pause', brief, args: { ...args, cwd }, claim, launch });
+  const launched = await resumeSession(site, { key: run.key, agent, label, session, tells, brief: await words(card, args.role), args: { ...args, cwd }, claim, launch });
   if (launched?.resumed) await appendHoldEnd(site, run.key);
   return launched;
 }
+// Resumes the session of a stopped planner's run. cause is its pause's.
+/** @param {string} site @param {any} run @param {{session: {id: string, log?: string}, cause: string, claim?: any, launch?: any}} opts */
+export const resumePlannerRun = (site, run, { cause, ...opts }) => resumePlanner(site, run,
+  (card, role) => plannerResumeBrief({ ...card, cause }, commandsFor({ route: card.route, role, tools: card.tools })), { ...opts, tells: 'pause' });
+// [A new brief can resume an earlier agent of its kind](../docs/adr/2026-12-30-1845-a-new-brief-can-resume-an-earlier-agent-of-its-kind.md)
+// Resumes an earlier run's session for run, a new round with a record and a brief of its own (resumable-runs.mjs
+// launchRound). pages are the links of those the session's runs posted.
+/** @param {string} site @param {any} run @param {{session: {id: string, log?: string}, pages: string[], claim?: any, launch?: any}} opts */
+export const resumeRound = (site, run, { pages, ...opts }) => resumePlanner(site, run,
+  async (card, role) => roundBrief({ ...card, pages, visuals: await visualLinks(site, run.key) }, role), { ...opts, tells: 'brief' });
 
 // The one seam where the board puts a card's builder session back to work: every resume (a cleared pause, a verified
 // land, a Merge tap's conflict, a PR rebase run) goes through here, and none of them knows how. card is {key, kind,

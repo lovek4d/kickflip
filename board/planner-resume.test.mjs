@@ -8,12 +8,17 @@ import path from 'node:path';
 import { spawn, execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { startBoard } from '../shared/start-board.mjs';
+import { asActor, ORCHESTRATOR } from './actor.mjs';
+import { BoardError } from './checks.mjs';
 import { resumesDue } from './briefs-due.mjs';
 import { carryOn, CONTEXT_CAP, pidAlive } from './headless.mjs';
 import { MIGRATIONS } from './migrations.mjs';
 import { skillEntry } from './skills.mjs';
+import { builtBoard } from './snapshot.mjs';
 import { stopAgent } from './stop.mjs';
-import { stageImplement, writeBrief } from './store.mjs';
+import { resumableRuns } from './resumable-runs.mjs';
+import { addPrototype, addQuestions, stageImplement, writeBrief } from './store.mjs';
+import { addVisual, postReport } from './thread-posts.mjs';
 import { visualWait } from './visual-requests.mjs';
 import { setAgentModel, setThinking } from '../shared/hub-settings.mjs';
 
@@ -51,8 +56,16 @@ async function started(t, item, { lingers = false } = {}) {
   const runs = [];
   const children = new Map();
   let failure = null;
+  let lost = null;
   const launch = async (args) => {
     if (failure) throw failure;
+    if (args.resume && lost) {
+      runs.push({ ...args });
+      if (lost === 'throws') throw new Error('spawn failed');
+      const ended = spawn(process.execPath, ['-e', ''], { stdio: 'ignore' });
+      await once(ended, 'exit');
+      return { pid: ended.pid, sessionId: null, log: args.log };
+    }
     const before = runs.at(-1);
     const child = spawn(process.execPath, ['-e', `process.on('SIGTERM', () => { if (${!lingers}) process.exit(); }); process.stdin.on('data', () => process.exit()); console.log('up'); setInterval(() => {}, 1 << 30)`], { detached: true, stdio: ['pipe', 'pipe', 'ignore'] });
     children.set(child.pid, child);
@@ -87,6 +100,8 @@ async function started(t, item, { lingers = false } = {}) {
     send: async (kind, body) => { await post(kind, body); await wrote(); },
     letGo: (pid) => children.get(pid).stdin.write('go'),
     failWith: (error) => { failure = error; },
+    // From now on a resume finds no session: its process ends without naming one, or with 'throws' it can't start.
+    loseSessions: (how = 'ends') => { lost = how; },
     // The newest launch's log, as Claude's would go on.
     logged: (...events) => fs.appendFileSync(runs.at(-1).log, events.map((e) => JSON.stringify(e)).join('\n') + '\n'),
     edit: (name, change) => { const record = read(name); change(record); fs.writeFileSync(data('agents', name), JSON.stringify(record)); },
@@ -290,6 +305,159 @@ test("a paused page reader keeps the owner's Visual request, blocked or not, and
 test('carryOn resumes a session unless it is past the cap with an old last turn, for a build and a planner alike', () => {
   assert.deepEqual(carryOn(null, { model: 'opus' }), { resume: false, model: 'opus' });
   assert.deepEqual(carryOn({ id: 's', log: 'none.log' }, { model: 'opus' }), { resume: true });
+});
+
+// [A new brief can resume an earlier agent of its kind](../docs/adr/2026-12-30-1845-a-new-brief-can-resume-an-earlier-agent-of-its-kind.md)
+const newest = (b) => b.files().map(b.read).sort((x, y) => x.started.localeCompare(y.started)).at(-1);
+const agentOf = (b, started) => { const name = b.files().find((f) => b.read(f).started === started); return name.slice(0, -'.json'.length).split('@')[1] ?? 'main'; };
+// The newest run hands back a page or a report, and ends clean, its last turn at `at` with context tokens read.
+async function endRun(b, { page = false, at = Date.now(), context = 50_000 } = {}) {
+  const run = newest(b);
+  await asActor({ role: 'planner', run: { key: 't/P1', agent: agentOf(b, run.started), label: 'Planner' } }, async () => {
+    if (!page) return postReport(b.site, 't/P1', 'The code settles it.');
+    const file = path.join(home, 'page.html');
+    fs.writeFileSync(file, '<!doctype html><title>x</title><p>Drawn.</p>');
+    return addVisual(b.site, 't/P1', { file, title: 'How it folds' });
+  });
+  b.logged(turn(at, context, 'Done.'), { type: 'result', is_error: false, result: 'Done.' });
+  await b.gone(b.runs.at(-1).pid);
+  await b.wrote();
+  assert.ok(newest(b).done, 'it ended');
+  return newest(b);
+}
+const briefAgain = (b, kind, flags = {}, words = 'Now the phone.') => {
+  const file = path.join(home, 'again.md');
+  fs.writeFileSync(file, words);
+  return asActor(ORCHESTRATOR, () => writeBrief(b.site, 't/P1', { kind, file, ...flags }));
+};
+const refused = (words) => (e) => { assert.ok(e instanceof BoardError, e.stack); for (const w of [words].flat()) assert.match(e.message, w); return true; };
+const kindIn = (name) => (name === 'grill' || name === 'prototype' ? name : 'reader');
+
+for (const [name, { item }] of Object.entries(KINDS)) {
+  const kind = kindIn(name);
+  test(`${name}: a new brief must choose the run that ended or a fresh agent, and one that chooses the run resumes its session as a round of its own`, async (t) => {
+    const b = await started(t, item);
+    const was = await endRun(b, { page: name === 'page reader' });
+    const gave = name === 'page reader' ? /handed back the page "How it folds" \(visuals\/P1\/how-it-folds\.html\)/ : /handed back a report/;
+    await assert.rejects(briefAgain(b, kind), refused([new RegExp(was.started), /--resume/, /--fresh/, gave]));
+    assert.equal(b.thread().some((m) => m.kind === 'command' && m.ts > was.done), false, 'a refused brief writes nothing');
+    await briefAgain(b, kind, { resume: was.started });
+    await b.wrote();
+    assert.equal(b.runs.length, 2);
+    const [first, again] = b.runs;
+    assert.equal(again.resume, 'sess-1');
+    for (const fact of ['kind', 'model', 'effort', 'role', 'cwd']) assert.equal(again[fact], first[fact], fact);
+    assert.deepEqual(again.deny, first.deny);
+    assert.notEqual(again.log, first.log);
+    assert.match(again.prompt, /Now the phone\.[^]*Files may have changed since you last read them/);
+    if (name === 'page reader') assert.match(again.prompt, /You made visuals\/P1\/how-it-folds\.html\. Where the brief changes one, change that page[^]*"replaces":"<page>"/);
+    const round = newest(b);
+    assert.notEqual(round.started, was.started);
+    assert.deepEqual([round.done, round.session.id, round.brief.brief.resume.run], [undefined, 'sess-1', was.started]);
+    if (name !== 'skill') assert.match(again.prompt, agentOf(b, round.started) === 'main' ? /its commands take no agent/ : new RegExp(`its commands take agent ${agentOf(b, round.started)}`));
+    assert.deepEqual(b.thread().filter((m) => m.line?.startsWith('round-')).map((m) => [m.line, m.run]), [['round-resumed', round.started]]);
+
+    // Its own run ended, the session is offered once, and either of its runs names it.
+    const second = await endRun(b);
+    await assert.rejects(briefAgain(b, kind), refused(new RegExp(`To resume: ${second.started}, [^;]*$`)));
+    await briefAgain(b, kind, { resume: was.started });
+    await b.wrote();
+    assert.equal(b.runs[2].resume, 'sess-1');
+    await endRun(b);
+    await briefAgain(b, kind, { fresh: true }, 'Something else.');
+    await b.wrote();
+    assert.deepEqual([b.runs.length, b.runs[3].resume, newest(b).brief.brief.fresh], [4, undefined, true]);
+    assert.equal(b.thread().filter((m) => m.line?.startsWith('round-')).length, 2, 'a fresh agent chosen has no line of it');
+  });
+}
+
+test('a run past the cap, one whose log is gone, one still running and one paused are not offered, and with none a brief chooses nothing', async (t) => {
+  const b = await started(t, KINDS.reader.item);
+  const records = () => Object.fromEntries(b.files().map((f) => [f.split('@')[1]?.slice(0, -5) ?? 'main', b.read(f)]));
+  assert.deepEqual(resumableRuns(records(), 'reader'), [], 'it still runs');
+  await endRun(b, { at: Date.now() - 2 * HOUR, context: CONTEXT_CAP + 1 });
+  assert.deepEqual(resumableRuns(records(), 'reader'), [], 'past the cap');
+  fs.appendFileSync(b.runs[0].log, JSON.stringify(turn(Date.now(), 1000, 'Small.')) + '\n');
+  assert.equal(resumableRuns(records(), 'reader').length, 1);
+  assert.deepEqual(resumableRuns(records(), 'grill'), [], 'of another kind');
+  const [name, record] = Object.entries(records())[0];
+  assert.deepEqual(resumableRuns({ [name]: { ...record, pause: { cause: 'held', paused: AT } } }, 'reader'), []);
+  fs.rmSync(b.runs[0].log);
+  assert.deepEqual(resumableRuns(records(), 'reader'), [], 'its log is gone');
+  await briefAgain(b, 'reader');
+  await b.wrote();
+  assert.deepEqual([b.runs.length, b.runs[1].resume, newest(b).brief.brief.resume, newest(b).brief.brief.fresh], [2, undefined, undefined, undefined]);
+});
+
+test("a task's own earlier run is offered once a later one has taken its record, with the model and level it ran on", async (t) => {
+  const b = await started(t, KINDS.grill.item);
+  const grill = await endRun(b);
+  await briefAgain(b, 'prototype');
+  await b.wrote();
+  await endRun(b);
+  await assert.rejects(briefAgain(b, 'grill'), refused(new RegExp(grill.started)));
+  await setThinking('agents', grill.model, grill.effort === 'high' ? 'low' : 'high');
+  await setAgentModel(grill.model === 'opus' ? 'sonnet' : 'opus');
+  await briefAgain(b, 'grill', { resume: grill.started });
+  await b.wrote();
+  assert.deepEqual([b.runs[2].resume, b.runs[2].model, b.runs[2].effort], ['sess-1', grill.model, grill.effort]);
+});
+
+for (const [how, before] of Object.entries({
+  'its session is gone': (b) => b.loseSessions(),
+  "its resume can't start": (b) => b.loseSessions('throws'),
+  'it has passed the cap by then': (b) => fs.appendFileSync(b.runs[0].log, JSON.stringify(turn(Date.now() - 2 * HOUR, CONTEXT_CAP + 1, 'Big.')) + '\n'),
+})) {
+  test(`a picked run that can't resume at the launch, as ${how}, gets a fresh agent from the same brief, and the thread says so`, async (t) => {
+    const b = await started(t, KINDS.reader.item);
+    const was = await endRun(b);
+    await briefAgain(b, 'reader', { resume: was.started });
+    before(b);
+    await b.wrote();
+    const fresh = b.runs.at(-1);
+    assert.equal(fresh.resume, undefined);
+    assert.match(fresh.prompt, /You are the headless reader[^]*Now the phone\./);
+    const open = b.files().map(b.read).filter((r) => !r.done);
+    assert.equal(open.length, 1);
+    assert.deepEqual(b.thread().filter((m) => m.line?.startsWith('round-')).map((m) => [m.line, m.run]), [['round-fresh', open[0].started]]);
+  });
+}
+
+test('a resumed prototype is told the pages it made, the one a question of its asks about too, and to post the next version', async (t) => {
+  const b = await started(t, KINDS.prototype.item);
+  const { lines } = await addPrototype(b.site, { topic: 'menu', title: 'The menu', card: 't/P1', options: ['A:Left', 'B:Right'] });
+  for (const line of lines.filter((l) => l.startsWith('option '))) {
+    const file = line.replace(/^option \S+ /, '');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, 'export function render(stage) {}');
+  }
+  const was = newest(b);
+  await asActor({ role: 'planner', run: { key: 't/P1', agent: 'main', label: 'Planner' } }, () => addQuestions(b.site, { id: 'menu-place', topic: 'item:t/P1', question: 'Where should the menu sit?', url: 'prototype-menu.html?q=menu-place', options: [{ id: 'A', label: 'Left' }, { id: 'B', label: 'Right' }] }));
+  await endRun(b, { page: true });
+  await assert.rejects(briefAgain(b, 'prototype'), refused(/handed back 1 question \(.*\) and the page "How it folds"/));
+  await briefAgain(b, 'prototype', { resume: was.started });
+  await b.wrote();
+  assert.match(b.runs[1].prompt, /You made prototype-menu\.html\?q=menu-place, visuals\/P1\/how-it-folds\.html\. Where the brief changes one, change that page[^\n]*"follows":"<topic>"/);
+});
+
+test('a brief refuses a run that is none to resume, both choices at once, and another model for a resumed run', async (t) => {
+  const b = await started(t, KINDS.grill.item);
+  const was = await endRun(b);
+  const other = was.model === 'opus' ? 'sonnet' : 'opus';
+  await assert.rejects(briefAgain(b, 'grill', { resume: AT }), refused([/no grill .* can resume/, new RegExp(was.started)]));
+  await assert.rejects(briefAgain(b, 'grill', { resume: was.started, fresh: true }), refused(/not both/));
+  await assert.rejects(briefAgain(b, 'grill', { resume: was.started, model: other }), refused([/keeps its model/, /--fresh/]));
+  assert.equal(b.runs.length, 1);
+});
+
+test('the wait of an owed brief lists the runs it can resume, and asks for no choice while there is none', async (t) => {
+  const b = await started(t, KINDS.grill.item);
+  const next = async () => (await builtBoard(b.site)).items.find((i) => i.key === 't/P1').waits.find((w) => w.kind === 'brief').next;
+  const was = await endRun(b);
+  await b.send('grill-more');
+  assert.match(await next(), new RegExp(`with --resume <run> or --fresh.*To resume: ${was.started}, the grill on ${was.model} that ended .*, ran on "Brief for grill round 1", handed back a report`));
+  fs.rmSync(b.runs[0].log);
+  assert.doesNotMatch(await next(), /--resume|--fresh/);
 });
 
 test('the migration pauses the planners a block stopped and puts the queued briefs back on their tasks, once', async (t) => {

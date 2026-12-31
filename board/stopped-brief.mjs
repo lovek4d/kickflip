@@ -1,6 +1,6 @@
 // [Every agent is a row in one table, and one command stops any of them](../docs/adr/2026-12-25-0045-every-agent-is-a-row-in-one-table-and-one-command-stops-any-of-them.md)
 // What a stopped planner was asked, back with the orchestrator: owed again on the card with no brief, so the board
-// launches nothing from the one it ran on, until the orchestrator briefs it again (questions.mjs writeBrief) or answers
+// launches nothing from the one it ran on, until the orchestrator briefs it again (written-briefs.mjs writeBrief) or answers
 // it in the thread.
 import { kindNow, PLANNER_PHASE } from './agent-kinds.mjs';
 import { actorNow } from './actor.mjs';

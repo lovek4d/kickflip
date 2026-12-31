@@ -5,7 +5,7 @@ import { plans, queuedPlannerCard } from './agent-kinds.mjs';
 import { editRecord } from './edit-item.mjs';
 import { editJSON, itemSources, readJSON } from './files.mjs';
 import { plannerPause } from './planner-runs.mjs';
-import { restoreBrief } from './questions.mjs';
+import { restoreBrief } from './written-briefs.mjs';
 import { builderFiles, readRecord } from './runs.mjs';
 
 // A stopped run's brief kept in data/queued-planners.json goes back on its card, for a fresh agent, and a planner the

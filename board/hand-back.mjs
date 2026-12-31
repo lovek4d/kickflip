@@ -41,8 +41,8 @@ export async function handBack(site, key, line, write) {
 export const handedBack = async (site, key, { started }, agent = 'main') => (await readThreadLog(threadFile(site, key)))
   .filter((m) => handsBack(m) && String(m.ts) >= started && m.actor?.run?.key === key && m.actor.run.agent === agent);
 
-// What line brought, in words. asked is the card's questions.
-function broughtBy(line, asked) {
+// What line brought, in words. asked is the card's questions, by which a prototype's round is named.
+export function broughtBy(line, asked) {
   if (line.kind === PROTOTYPE_LINE) return `the prototype "${line.text}"`;
   if (line.kind === VISUAL) return `the page "${line.text}"`;
   if (line.kind === REPORT) return 'a report';

@@ -17,6 +17,7 @@ import { postedStamps } from './outside-posts.mjs';
 import { transcriptMovedAt } from './transcript.mjs';
 import { landable } from './landable.mjs';
 import { runningFinish } from './land-marker.mjs';
+import { withEarlierRuns } from './resumable-runs.mjs';
 import { queuedPlanners, readLanders } from './run-files.mjs';
 import { alive as runAlive, launchState } from './runs.mjs';
 import { startingRecord } from './start-turn.mjs';
@@ -330,7 +331,8 @@ export async function readSnapshot(site, outside, { archived = [], items: itemsO
   const data = dataOf(here);
   const items = await itemSnapshot(here, outside, archived.length ? await withArchived(await liveFiles(here), archived) : undefined);
   if (itemsOnly) return items;
-  const { files, threads } = items;
+  const { threads } = items;
+  const files = withEarlierRuns(items.files, threads);
   const prs = Object.create(null);
   const archivedKeys = new Set(archived.map((a) => a.key));
   const checked = (await readJSON(githubStateFile(), {})).prs || {};
@@ -372,7 +374,7 @@ export async function readSnapshot(site, outside, { archived = [], items: itemsO
   return {
     // docs/adr/2026-11-15-1200-notes-ride-the-boards-sync.md: main's log tail rides the board while its build is failing.
     ...(tries?.main?.state === 'failed' ? await mainOutput(here) : { mainLog: null, mainLogTimes: null }),
-    ...items, reports: await reportsOf(here, files), events, askLinks, owner:await questionsWith(here, archived), moved, alive, sessions: openSessions(files, landers, home), inLine, loggedOut: await loggedOutCards(files, home), ...(subagents ? { subagents: subagentCounts(files, home) } : {}), try: tries, main: await readJSON(path.join(data, 'main.json'), null), prs, archivedTags: await readArchivedTags(here),
+    ...items, files, reports: await reportsOf(here, files), events, askLinks, owner:await questionsWith(here, archived), moved, alive, sessions: openSessions(files, landers, home), inLine, loggedOut: await loggedOutCards(files, home), ...(subagents ? { subagents: subagentCounts(files, home) } : {}), try: tries, main: await readJSON(path.join(data, 'main.json'), null), prs, archivedTags: await readArchivedTags(here),
     checked: await readJSON(path.join(data, 'checked.json'), null), watcher: await readJSON(path.join(data, 'watcher.json'), null),
     // [The board sends every archived task's name](../docs/adr/2026-12-24-2328-the-board-sends-every-archived-tasks-name.md):
     // for buildBoard's cards map and the page's linkContext, whichever text names one.

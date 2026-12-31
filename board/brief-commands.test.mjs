@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { builderBrief, helperBrief, landerBrief, plannerBrief, readerBrief, rebaseBrief } from './agent-briefs.mjs';
+import { builderBrief, landerBrief, plannerBrief, readerBrief, rebaseBrief } from './agent-briefs.mjs';
+import { helperBrief } from './helper-brief.mjs';
 import { commandsFor } from './brief-commands.mjs';
 import { newsLines } from './builder-news.mjs';
 import { COMMANDS } from './commands.mjs';
