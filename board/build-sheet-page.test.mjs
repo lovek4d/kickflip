@@ -181,7 +181,7 @@ for (const [width, height, kind] of /** @type {[number, number, string][]} */ ([
       assert.deepEqual([at.posts, at.confirm], [['/api/try'], null], 'one tap starts it, with no question');
 
       await show({ state: 'running', since: 's0', waits: "next, after T-9's tests" }, '');
-      assert.deepEqual((await reach((p) => p.button[0] === 'Waiting…')).button, ['Waiting…', 'notice', false]);
+      assert.deepEqual((await reach((p) => p.button[0] === 'Waiting…')).button, ['Waiting…', 'accent', false]);
       await press(BUTTON);
       at = await reach((p) => p.open && p.note);
       assert.deepEqual([at.note, at.foot.map((b) => [b.text, b.off])], ["Next, after T-9's tests.", [['Kill', false], [open, true]]], 'a waiting build says behind what, and can be killed');
@@ -281,7 +281,7 @@ test('on a phone and a desktop, light and dark, the base branch’s bar and its 
     ['building', { state: 'running', newest: true, ...old }, ['Building…', 'notice', true], ['Bump', 'Visit (stale)']],
     ['first', { state: 'running', newest: true }, ['Building…', 'notice', true], ['Bump', 'Visit']],
     ['yours', { state: 'running', newest: true, tap: true, ...old }, ['Building…', 'notice', true], ['Visit (stale)']],
-    ['waiting', { state: 'running', newest: true, waits: "next, after T-9's tests", ...old }, ['Waiting…', 'notice', false], ['Bump', 'Visit (stale)']],
+    ['waiting', { state: 'running', newest: true, waits: "next, after T-9's tests", ...old }, ['Waiting…', 'accent', false], ['Bump', 'Visit (stale)']],
     ['failed', { state: 'failed', ...old }, ['Build', 'danger', false], ['Rebuild', 'Visit (stale)']],
     ['up', { state: 'ready', port: 8500 }, ['Built', 'success', false], ['Visit']],
   ];

@@ -200,11 +200,11 @@
     const classes = `line3 sub agent${it.builder.planner ? ' planner' : ''}${tone(it)}`;
     return `<div class="${classes}">${builderLine(it.builder, links, it.builder.stopped ? '' : undefined)}</div>`;
   }
-  // The words of an agent on the task (run-steps.mjs liveAgents): a brief being written in orange, an agent working in
-  // blue, and one waiting or paused in grey with no dot, since nothing runs, with when a held one starts.
-  const agentStatus = ({ words, since, briefing, quiet, held }, links) => (quiet
+  // The words of a planner on the task (run-steps.mjs liveAgents): one working, or whose brief is being written, in blue,
+  // and one waiting or paused in grey with no dot, since nothing runs, with when a held one starts.
+  const agentStatus = ({ words, since, quiet, held }, links) => (quiet
     ? `<div class="line3 sub agent waiting-gray">${countedText('', held ? `${words} ${startsWords(held)}` : words, since, links, '')}</div>`
-    : `<div class="line3 sub agent${briefing ? '' : ' planner'}">${countedText('', words, since, links)}</div>`);
+    : `<div class="line3 sub agent planner">${countedText('', words, since, links)}</div>`);
   // [A task's live lines run red, its own work, its agents, then thinking…](../../docs/adr/2026-12-30-2310-a-tasks-live-lines-run-red-work-agents-thinking.md)
   const isRed = (line) => line.startsWith('<div class="line3 sub refused');
   // docs/adr/2026-12-04-1930-a-busy-host-hold-draws-as-the-cards-live-status-line.md

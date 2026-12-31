@@ -5872,7 +5872,7 @@ test('a tap anywhere on an asleep board, refresh included, asks the hub for noth
   b.view.unmount();
 });
 
-test("an open card shows its workflow buttons below a final details line of GitHub links, and colours orange the control that clears the card's action: Questions links to its first question, a grill whose brief the orchestrator owes reads briefing grill… in orange", async () => {
+test("an open card shows its workflow buttons below a final details line of GitHub links, and colours orange the control that clears the card's action: Questions links to its first question, a grill whose brief the orchestrator owes reads briefing grill… in its planner's blue", async () => {
   const draft = { state: 'OPEN', isDraft: true, number: 7, url: 'https://github.com/o/r/pull/7', checks: { state: 'pass' } };
   const ready = { ...draft, isDraft: false };
   const install = { url: 'itms-services://?action=download-manifest&url=https://m/x/manifest.plist', label: null, older: false };
@@ -5924,7 +5924,7 @@ test("an open card shows its workflow buttons below a final details line of GitH
   assert.equal(row('w/D1').querySelector('.actions a[target="_blank"]'), null);
   assert.equal(row('w/R1').querySelector('.external-links .resolves'), null);
   assert.match(b.root.querySelector('details.item[data-key="w/A3"] summary .line3.sub.agent').textContent, /^briefing grill…$/);
-  assert.equal(b.root.querySelector('details.item[data-key="w/A3"] summary .line3.planner'), null, 'in orange, not a planner’s blue');
+  assert.ok(b.root.querySelector('details.item[data-key="w/A3"] summary .line3.planner'), 'a planner’s blue while its brief is written too');
   assert.equal(b.root.querySelector('details.item[data-key="w/A2"] summary .line3.planner'), null);
 });
 
@@ -7245,6 +7245,19 @@ test('a Build the hub is out of reach for goes again by itself under one send id
   b.view.unmount();
 });
 
+// [A Kill names the build it was tapped on](../docs/adr/2026-12-31-1611-a-kill-names-the-build-it-was-tapped-on.md)
+test('a Kill the hub did nothing with, its build replaced, leaves no line and frees its button', async () => {
+  const b = await buildBoardOn('web', { state: 'ready', id: 'b1', port: 8500, sha: 'abcdef1' });
+  await b.tap(b.root, '[data-build-open]');
+  b.answer.of = { status: 'gone' };
+  await b.tap(b.sheet, '[data-build-kill]');
+  assert.deepEqual(b.posts.at(-1), ['/api/try/kill', { key: 'w/R1', build: 'b1' }]);
+  assert.deepEqual([unsentTaps(b, 'w/R1'), b.view.B.soloSends().length], [[], 0]);
+  assert.equal(b.sheet.querySelector('[data-build-kill]').getAttribute('aria-busy'), null);
+  assert.doesNotMatch(b.root.querySelector('[data-thread="w/R1"]').textContent, /Build killed/);
+  b.view.unmount();
+});
+
 test('Build starts at once with no question, and a refusal reads on its line', async () => {
   for (const kind of ['web', 'app']) {
     const b = await buildBoardOn(kind);
@@ -7331,10 +7344,10 @@ test('the build sheet follows its build from its output to Visit or Install, and
     await b.tap(b.sheet, '[data-build-rebuild]');
     assert.deepEqual([b.posts.at(-1), b.confirms], [['/api/try', { key: 'w/R1' }], []]);
     assert.equal(b.sheet.querySelector('[data-build-rebuild]').getAttribute('aria-busy'), 'true', 'it spins until the board shows the new build');
-    await b.shows({ state: 'running', since: 's2' });
+    await b.shows({ state: 'running', since: 's2', id: 'b2' });
     assert.equal(b.sheet.querySelector('[data-build-kill]').disabled, false);
 
-    await b.shows({ state: 'ready', since: 's2', ...up });
+    await b.shows({ state: 'ready', since: 's2', id: 'b2', ...up });
     assert.equal(b.sheet.querySelector('a.primary').textContent, word);
     b.answers.confirm = false;
     await b.tap(b.sheet, '[data-build-kill]');
@@ -7343,7 +7356,7 @@ test('the build sheet follows its build from its output to Visit or Install, and
     b.answers.confirm = true;
     b.answer.of = { status: 'stopped' };
     await b.tap(b.sheet, '[data-build-kill]');
-    assert.deepEqual(b.posts.at(-1), ['/api/try/kill', { key: 'w/R1' }]);
+    assert.deepEqual(b.posts.at(-1), ['/api/try/kill', { key: 'w/R1', build: 'b2' }]);
     assert.equal(b.sheet.open, true);
     await b.shows({ state: null });
     b.page.runTimers(200);

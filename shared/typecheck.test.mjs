@@ -216,7 +216,7 @@ const CEILINGS = {
   'hub/try-main.test.mjs': 2,
   'hub/try-run.test.mjs': 3,
   'hub/try.mjs': 6,
-  'hub/try.test.mjs': 18,
+  'hub/try.test.mjs': 14,
   'hub/upgrade-pull.test.mjs': 4,
   'hub/upgrade.mjs': 5,
   'hub/upgrade.test.mjs': 19,

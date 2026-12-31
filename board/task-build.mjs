@@ -10,6 +10,11 @@ const startsWith = (whole, part) => String(whole).toLowerCase().startsWith(Strin
 export const buildKind = (tries, files) => (['web', 'app'].includes(tries.kind) ? tries.kind
   : files.some(({ itemFile }) => itemFile.items.some((it) => it.install?.url)) ? 'app' : 'web');
 
+// [A Kill names the build it was tapped on](../docs/adr/2026-12-31-1611-a-kill-names-the-build-it-was-tapped-on.md)
+// What names the build a task has now, from its stored run and install link: the run's id while it has one out, else its
+// install link, which a finished app build may be all that is left of. Undefined with neither.
+export const buildName = (run, install) => (run?.state ? run.id : install?.url);
+
 // The item's build. kind is what its board builds, web or app; installing, whether an agent is building its install now.
 // An app's build is up while the item holds its install link, whatever became of its run. waits is what a build that
 // hasn't its turn on the host yet waits behind. failedAt is when a failed
@@ -20,7 +25,8 @@ export function taskBuild(it, run, { kind, installing, unread }) {
   const head = run.head || it.pr?.headRefOid;
   const sha = web ? run.sha : it.install?.sha;
   const state = installing ? 'running' : run.state || (!web && it.install ? 'ready' : null);
-  return { kind, state, ...(run.waits ? { waits: run.waits } : {}), since: run.since || null, failedAt: state === 'failed' ? run.at : null,
+  const id = buildName(run, it.install);
+  return { kind, state, ...(id ? { id } : {}), ...(run.waits ? { waits: run.waits } : {}), since: run.since || null, failedAt: state === 'failed' ? run.at : null,
     stale: Boolean(sha && head && !startsWith(head, sha)),
     url: web ? null : it.install?.url || null, port: web && state === 'ready' ? run.https || null : null,
     sha: sha || null, changes: run.ahead > 0, script: run.script === true, untested: untested(it) };

@@ -1,14 +1,16 @@
 // [A task's live status says what each agent is doing in one phrase](../docs/adr/2026-12-26-0830-a-tasks-live-status-says-what-each-agent-is-doing-in-one-phrase.md)
 // thinking… is blue wherever it shows, whatever colour the line around it takes: a task's line in each lane, a message
-// and a kept line in its thread, and its board's row in the sidebar. briefing is orange, dot and words, in each place it
-// shows: a task's stage, its live status and a run's line. Headless Chrome, the board's own styles.
+// and a kept line in its thread, and its board's row in the sidebar. briefing takes its agent's colour, the one its
+// working line has, dot and words, in the live status and the thread: blue for a grill, prototype or reader, orange for
+// a builder. Headless Chrome, the board's own styles.
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { footerOf } from './domain.mjs';
+import { buildBoard, footerOf } from './domain.mjs';
+import { BRIEF_KINDS } from './agent-kinds.mjs';
 import { openTab } from '../shared/chrome.mjs';
 import { chromeInstalled, sharedChrome } from '../shared/test-helpers.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
@@ -28,31 +30,58 @@ const card = (lane, more = {}) => {
 const message = (line) => ui.threadMessages([{ ts: SINCE, who: 'love', text: 'Hello', files: [], ...line }]);
 const siteRow = ui.sidebar({ sites: [{ route: 'a', title: 'A', board: true, icon: '', sub: { status: { shape: 'pulse', colour: 'blue', word: 'thinking', since: SINCE }, stale: false, chips: null } }] }, { now: Date.now() });
 
+// Each kind's card and thread while its brief is written and while its agent works, drawn from what a board stores.
+const TOPIC = { key: 'w/A1', since: SINCE };
+const drawn = ({ item = {}, agents = {}, topic = undefined }) => {
+  const board = buildBoard({ now: Date.now(), owner: {}, events: [], delivered: {}, threads: {}, topic,
+    files: [{ slug: 'w', agents: { A1: agents }, itemFile: { internal: true, items: [{ id: 'A1', title: 'One', created: SINCE, lane: 'todo', phase: 'discussing', ...item }] } }] });
+  return `<div data-place="live"><details class="item" open><summary class="work"><div class="title-wrap">${ui.workLines(board.items[0])}</div></summary></details></div>`
+    + `<div data-place="thread">${ui.threadMessages(board.threadViews['w/A1'], ui.linkContext(board.items, 'w/A1'))}</div>`;
+};
+const record = (kind, more = {}) => ({ kind, model: 'opus', started: SINCE, session: { id: 's', pid: 1, log: 'x.log', at: SINCE }, ...more });
+const kinds = {
+  ...Object.fromEntries(BRIEF_KINDS.map((kind) => [kind, {
+    briefing: drawn({ item: { briefs: [{ kind, at: SINCE }] }, topic: TOPIC }),
+    working: drawn({ agents: { [kind]: record(kind) } }),
+  }])),
+  builder: {
+    briefing: drawn({ item: { phase: 'staging', staged_at: SINCE }, topic: TOPIC }),
+    working: drawn({ item: { lane: 'progress', phase: 'reading' }, agents: { main: record('claude', { label: 'Builder' }) } }),
+  },
+};
+
 const body = [
   ...['todo', 'progress', 'review', 'done'].map((lane) => `<div data-case="a task in ${lane}">${card(lane)}</div>`),
   `<div data-case="a message being read">${message({ kind: 'item-message', eventId: 'e1', reply: null, state: 'working', since: SINCE })}</div>`,
   `<div data-case="a kept line">${message({ who: 'claude', keptAt: SINCE })}</div>`,
   `<div data-case="a board's row" class="sidebar">${siteRow}</div>`,
-  `<div data-briefing="a staged task's stage">${card('todo', { phase: 'staging' })}</div>`,
-  `<div data-briefing="a task's live status">${card('todo', { phase: 'discussing', planning: { words: 'briefing prototype…', since: SINCE, briefing: true } })}</div>`,
-  `<div data-briefing="a builder's line">${message({ who: 'claude', kind: 'agent', text: 'Builder briefing', agent: 'Builder', run: 'b', running: true, brief: 'briefing' })}</div>`,
+  ...Object.entries(kinds).flatMap(([kind, states]) => Object.entries(states).map(([state, html]) => `<div data-kind="${kind}" data-state="${state}">${html}</div>`)),
 ].join('');
 const styles = ['../../shared/colors.css', 'base.css', 'cards.css', 'threads.css', 'sheets.css', 'sidebar.css'].map((f) => `<link rel="stylesheet" href="${pathToFileURL(path.resolve(pub, f)).href}">`).join('');
 
-// Runs in the page: each case's thinking words' colour, and the board's blues; then each briefing's pulsing dots' colours
-// and that of the words after them, and the board's orange.
+// Runs in the page: each case's thinking words' colour, and the board's blues and orange; then, of each kind's briefing
+// and working, the colours of its line in each place: its pulsing dot's, if it has one, and its words'. The live status
+// is the line that says what the agent does, or a staged task's stage.
 function colours() {
   const probe = document.body.appendChild(document.createElement('i'));
   const of = (name) => { probe.style.color = `var(--${name})`; return getComputedStyle(probe).color; };
   const blues = [of('accent'), of('color-info')];
   const orange = of('color-notice');
   probe.remove();
-  const briefings = [...document.querySelectorAll('[data-briefing]')].map((el) => {
-    const dots = [...el.querySelectorAll('.it-pulse')];
-    const words = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, (n) => (/briefing/.test(n.textContent) ? 1 : 3)).nextNode()?.parentElement;
-    return [el.getAttribute('data-briefing'), [...dots, words].map((e) => e && getComputedStyle(e).color), el.textContent];
+  const paint = (el) => {
+    if (!el) return null;
+    const dot = el.querySelector('.it-pulse');
+    const words = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, (n) => (/\S/.test(n.textContent) && !n.parentElement.closest('.mark') ? 1 : 3)).nextNode()?.parentElement;
+    return [...(dot ? [getComputedStyle(dot).color] : []), getComputedStyle(words).color];
+  };
+  const agents = [...document.querySelectorAll('[data-kind]')].map((el) => {
+    const kind = el.getAttribute('data-kind');
+    const state = el.getAttribute('data-state');
+    const says = kind === 'builder' && state === 'briefing' ? '.card-phase' : '.line3.sub.agent';
+    const line = [...el.querySelectorAll(`[data-place="live"] ${says}`)].find((l) => !/thinking/.test(l.textContent));
+    return { kind, state, live: paint(line), thread: paint(el.querySelector('[data-place="thread"] .run-row')), said: line?.textContent ?? '' };
   });
-  return { orange, briefings, blues, cases: [...document.querySelectorAll('[data-case]')].map((el) => {
+  return { orange, agents, blues, cases: [...document.querySelectorAll('[data-case]')].map((el) => {
     const said = [...el.querySelectorAll('.thinking, .it-blue')];
     return [el.getAttribute('data-case'), said.map((s) => [s.textContent, getComputedStyle(s).color])];
   }) };
@@ -67,7 +96,7 @@ before(() => {
 });
 
 for (const scheme of ['light', 'dark']) {
-  test(`thinking… is blue on a task in each lane, in a thread and in the sidebar, and briefing orange wherever it shows, ${scheme}`, { skip: !chromeInstalled }, async () => {
+  test(`thinking… is blue on a task in each lane, in a thread and in the sidebar, and briefing takes its agent’s colour, ${scheme}`, { skip: !chromeInstalled }, async () => {
     const tab = await openTab(chrome.port);
     try {
       await tab.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] });
@@ -76,11 +105,15 @@ for (const scheme of ['light', 'dark']) {
       await tab.cdp('Page.navigate', { url });
       await loaded;
       const { result } = await tab.cdp('Runtime.evaluate', { expression: `(${colours})()`, returnByValue: true });
-      const { orange, briefings, blues, cases } = result.value;
-      assert.equal(briefings.length, 3);
-      for (const [name, colours, text] of briefings) {
-        assert.deepEqual(colours, [orange, orange], `${name}: one dot, then its words`);
-        assert.doesNotMatch(text, /thinking/, name);
+      const { orange, agents, blues, cases } = result.value;
+      assert.equal(agents.length, (BRIEF_KINDS.length + 1) * 2);
+      for (const { kind, state, live, thread, said } of agents) {
+        const name = `${kind} ${state}`;
+        for (const [place, seen] of Object.entries({ 'live status': live, thread })) {
+          assert.ok(seen?.length, `${name} has a line in the ${place}`);
+          for (const colour of seen) assert.ok(kind === 'builder' ? colour === orange : blues.includes(colour), `${name} is ${colour} in the ${place}`);
+        }
+        if (state === 'briefing') assert.match(said, /briefing/, name);
       }
       assert.equal(cases.length, 7);
       for (const [name, said] of cases) {

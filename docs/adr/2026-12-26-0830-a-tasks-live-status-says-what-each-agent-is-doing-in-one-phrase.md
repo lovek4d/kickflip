@@ -2,6 +2,8 @@
 
 Status: accepted (lovek4d/kickflip#2115). Amended by [a task's live lines run red, its own work, its agents, then thinking…](2026-12-30-2310-a-tasks-live-lines-run-red-work-agents-thinking.md): the lines have an order, thinking… has its own, and a waiting or paused agent has one too.
 
+Amended by [a builder's line starts at its briefing](2026-12-26-0930-a-builders-line-starts-at-its-briefing.md): a brief being written takes its agent's colour, so a planner's is blue (lovek4d/kickflip#2275).
+
 Amends [every planner launches from the orchestrator's brief](2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md) (its status words and their blue), [a /name runs a Claude Code skill beside the work](2026-12-22-0015-a-slash-name-runs-a-claude-code-skill-beside-the-work.md) (a skill's rows) and [rules for requests, turns and merging](2026-12-25-1606-rules-for-requests-turns-and-merging.md) (a reader's row).
 
 ## Context

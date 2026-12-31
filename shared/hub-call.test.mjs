@@ -75,19 +75,11 @@ const restartingOnce = (t) => {
   });
 };
 
-test('a Build or a Pull tapped as the hub restarts is sent again to the next one', async (t) => {
-  for (const path of ['/_hub/build', '/_hub/pull']) {
+test('a Build, a Kill or a Pull tapped as the hub restarts is sent again to the next one', async (t) => {
+  for (const path of ['/_hub/build', '/_hub/kill', '/_hub/pull']) {
     const { port } = await restartingOnce(t);
     assert.deepEqual(await callHub(path, { port, post: { route: 'shop' } }), { ok: true, status: 202, body: { done: true } }, path);
   }
-});
-
-test('a Kill a stopping hub turns away is refused for good, as the next one may have started a build since', async (t) => {
-  const { port, asked } = await restartingOnce(t);
-  // A 4xx with its reason is what a page takes as a refusal, and sends no more (../board/public/ui.js refusedWhy).
-  assert.deepEqual(await callHub('/_hub/kill', { port, post: { route: 'shop', key: 't/A1' } }),
-    { ok: false, status: 409, body: { error: 'The hub is restarting, so nothing was killed. Kill it again if it still runs.' } });
-  assert.equal(asked.length, 1);
 });
 
 // A board's own stop waits for what it has under way, and the hub's waits for the board's.

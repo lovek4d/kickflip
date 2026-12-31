@@ -286,7 +286,7 @@
 //   POST /api/permissions        {id, on} → that rule written or removed, and the same answer; 400 {error} for a bad
 //                                body or settings file, or a switch turned on while it is unavailable
 //   POST /api/try                {key}: a card's Build, or main's Rebuild or Bump, to the hub's /_hub/build
-//   POST /api/try/kill           {key}: a card's Kill, to the hub's /_hub/kill. A card's Build or Kill
+//   POST /api/try/kill           {key, build}: a card's Kill, to /_hub/kill. A card's Build or Kill
 //                                the hub took writes the owner's line, "Build started" or "Build killed".
 //   GET  /api/try/log?key=<card> or main: build-output.mjs readOutput; 404 for none
 //   POST /api/try/main/pull      {}: Main's refresh icon, to the hub's /_hub/pull → {commits, error?}

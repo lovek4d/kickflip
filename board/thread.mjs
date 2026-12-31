@@ -111,7 +111,7 @@ function withBriefs(thread, briefs = [], held = null, agentModel = 'auto') {
     const kind = kindNow(b.kind);
     const agent = agentName({ kind, model: brief || agentModel !== 'auto' ? brief?.resume?.model ?? agentModelFor(agentModel, brief?.model) : null });
     const state = brief ? 'briefed' : 'briefing';
-    return { ts: brief?.at ?? at, who: 'claude', kind: 'agent', text: `${agent} ${state}`, agent, run: brief?.at ?? at, finished: false, planner: true, running: true, brief: state, ...(brief ? { briefedAt: brief.at, ...waits } : {}) };
+    return { ts: brief?.at ?? at, who: 'claude', kind: 'agent', text: `${agent} ${state}`, agent, run: brief?.at ?? at, finished: false, ...voiceOf({ kind }), running: true, brief: state, ...(brief ? { briefedAt: brief.at, ...waits } : {}) };
   });
   return runs.length || (held && thread.some((m) => m.brief)) ? [...thread.map((m) => (m.brief ? { ...m, ...waits } : m)), ...runs] : thread;
 }

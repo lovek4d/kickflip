@@ -1887,12 +1887,13 @@ test("the settings page's auto-merge toggle writes board.json, keeping its other
 test('try forwards only the board route and key over loopback, returning hub starts and refusals', async (t) => {
   const seen = [];
   let refuse = false;
+  let gone = false;
   const hub = http.createServer(async (req, res) => {
     let body = '';
     for await (const chunk of req) body += chunk;
     seen.push([req.url, JSON.parse(body), req.headers]);
     res.writeHead(refuse ? 409 : 202, { 'content-type': 'application/json' });
-    res.end(JSON.stringify(refuse ? { error: 'Already running' } : { status: 'started' }));
+    res.end(JSON.stringify(refuse ? { error: 'Already running' } : { status: gone ? 'gone' : 'started' }));
   });
   await new Promise((resolve, reject) => hub.once('error', reject).listen(0, '127.0.0.1', resolve));
   // A second board server on the site, under its own route, that reaches the hub at KICKFLIP_HUB_PORT.
@@ -1928,10 +1929,16 @@ test('try forwards only the board route and key over loopback, returning hub sta
     refuse = false;
     assert.equal((await post({ key: 't/A1', anyway: true })).status, 400);
     const kill = (body) => fetch(`http://127.0.0.1:${boardPort}/api/try/kill`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-    assert.equal((await kill({ key: 't/A1' })).status, 202);
-    assert.deepEqual(seen.at(-1).slice(0, 2), ['/_hub/kill', { route: 'own-route', key: 't/A1' }]);
-    for (const body of [{ key: 't/A1', anyway: true }, {}, { key: 'main' }]) assert.equal((await kill(body)).status, 400);
+    assert.equal((await kill({ key: 't/A1', build: 'b2' })).status, 202);
+    assert.deepEqual(seen.at(-1).slice(0, 2), ['/_hub/kill', { route: 'own-route', key: 't/A1', build: 'b2' }]);
+    for (const body of [{ key: 't/A1' }, { key: 't/A1', build: 2 }, { key: 't/A1', build: 'b2', anyway: true }, {}, { key: 'main', build: null }]) assert.equal((await kill(body)).status, 400);
     assert.deepEqual(tapLines().slice(linesBefore), [['Build started', 'love'], ['Build killed', 'love']]);
+    // [A Kill names the build it was tapped on](../docs/adr/2026-12-31-1611-a-kill-names-the-build-it-was-tapped-on.md):
+    // one the hub did nothing with leaves no line.
+    gone = true;
+    assert.deepEqual(await (await kill({ key: 't/A1', build: 'b1' })).json(), { status: 'gone' });
+    assert.equal(tapLines().slice(linesBefore).length, 2);
+    gone = false;
 
     // [A change sent again runs once and never undoes a newer one](../docs/adr/2026-12-26-1400-a-change-sent-again-runs-once-and-never-undoes-a-newer-one.md)
     const again = () => fetch(`http://127.0.0.1:${boardPort}/api/try`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-kickflip-send': 'build-1' }, body: JSON.stringify({ key: 't/A1' }) });

@@ -428,16 +428,20 @@ BoardView.part((B) => {
   // By sendId, what hears whether each one went.
   const waiting = new Map();
   const ended = (m, ok) => { waiting.get(m.sendId)?.(ok); waiting.delete(m.sendId); };
-  // A Build or Kill, which goes to the hub (board/build-taps.mjs).
+  // A Build or Kill, which goes to the hub (board/build-taps.mjs). A Kill the hub did nothing with, its build over or
+  // replaced, writes no line, so the page's goes too.
   async function postBuild(m, signal) {
-    const r = await fetch(B.site.url(m.kind === 'kill' ? 'api/try/kill' : 'api/try'), { method: 'POST', signal, headers: { 'content-type': 'application/json', 'x-kickflip-send': m.sendId }, body: JSON.stringify({ key: m.key }) })
+    const kill = m.kind === 'kill';
+    const r = await fetch(B.site.url(kill ? 'api/try/kill' : 'api/try'), { method: 'POST', signal, headers: { 'content-type': 'application/json', 'x-kickflip-send': m.sendId }, body: JSON.stringify({ key: m.key, ...(kill && { build: m.fields.build }) }) })
       .catch((e) => { throw Object.assign(e, { unreachable: true }); });
     const out = await r.json().catch(() => null);
     if (!r.ok || !out) throw Object.assign(new Error(out?.error || `answered ${r.status}`), { status: r.status, reason: out?.error });
+    if (out.status === 'gone') dropped.add(m.sendId);
   }
   const soloTaps = outboxSends({ ...wiring, entries: () => solo, save: (list) => { solo = list; BoardUI.outboxChanged(); }, next: (key, fresh) => solo.filter((m) => m.key === key && fresh(m)),
     post: (m, signal) => (tapOf(m).solo.part === 'build' ? postBuild : wiring.post)(m, signal),
-    sent(m) { sent(m); ended(m, true); },
+    // A Kill that did nothing ends as one that never went, so its button is free again.
+    sent(m) { const went = m.kind !== 'kill' || !dropped.has(m.sendId); sent(m); ended(m, went); },
     gone(m, why) { gone(m, why); ended(m, false); },
     // A tap with a line keeps it, reading why; any other goes, its button free again.
     refused(m, why) {

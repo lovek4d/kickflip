@@ -4,6 +4,11 @@ Status: accepted (lovek4d/kickflip#2118)
 
 Amended by [a task's agents say who it is with, and no phase does](2026-12-30-1922-a-tasks-agents-say-who-it-is-with-and-no-phase-does.md): grilling, prototyping and reading are no longer stored, so a task that reads discussing is stored so.
 
+Amended 2026-12-31 (lovek4d/kickflip#2275): briefing takes the colour its agent has while it works, so a line keeps one
+colour from its briefing on. Orange stays right for a builder's, and a planner's (grill, prototype, reader) is blue, on
+its line in the thread and in the task's live status. The owner: "Briefing status line is not strictly orange, it should
+match its agent. Same for the briefing live status".
+
 Amends [every lane has phases](2026-11-11-1200-every-lane-has-phases.md) (the word shown is no longer always the stored phase), [research is a Todo phase its planner reports in](2026-12-05-0236-research-is-a-todo-phase-its-planner-reports-in.md) (reading shows as discussing), [the owner reads "staged"; the stored phase stays "staging"](2026-11-15-0700-the-owner-reads-staged-the-stored-phase-stays-staging.md) (staged turns to briefing), [rules for lanes, phases and colours](2026-12-25-1605-rules-for-lanes-phases-and-colours.md) (the word for a task in reading), [one line is an agent's whole run, from its brief to its end](2026-12-26-0230-one-line-is-an-agents-whole-run-from-its-brief-to-its-end.md) (a builder has a briefing too) and [agents have a model setting, and every run a thinking level](2026-12-26-0420-agents-have-a-model-setting-and-every-run-a-thinking-level.md) (a build is named by its role while it runs).
 
 ## Context
@@ -23,4 +28,4 @@ A Todo task read grilling or prototyping long after its agent had ended: the wor
 ## Considered
 
 - **Dropping the three phases from storage.** Start's offer and the left-idle wait cover only new, backlog and discussing, and a planner's end leaves for discussing only from its own phase, so merging them would change both.
-- **Briefing in blue**, as the orchestrator's own work. The owner chose orange: thinking… is the orchestrator answering, and briefing is it preparing an agent.
+- **All briefing in blue**, as the orchestrator's own work. thinking… is the orchestrator answering, and briefing is it preparing an agent, so it has that agent's colour.

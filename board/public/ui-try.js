@@ -9,7 +9,7 @@
   // http, as it is while the tailnet is off (hub/try.mjs openPort).
   const tryURL = (run) => run.kind === 'web' ? run.port ? `${location.protocol === 'http:' ? 'http://127.0.0.1' : `https://${location.hostname}`}:${run.port}/` : null : run.url;
   const PHASES = { running: 'building', failed: 'failed', ready: 'up' };
-  // A task's build, or null on an item with none to show: {phase: unread | idle | building | failed | up, kind, url, sha,
+  // A task's build, or null on an item with none to show: {phase: unread | idle | building | failed | up, id, kind, url, sha,
   // stale, untested, since, waits, acts}, waits being what one that hasn't its turn on the host yet waits behind, and acts
   // the sheet's buttons beside what opens it: Kill, Rebuild after a failure, or both on a stale build. An idle one can
   // start: the board has a build script and the task's branch has changes. An unread one, while the board's build file
@@ -22,7 +22,7 @@
     const phase = PHASES[t.state] || 'idle';
     if (phase === 'idle' && !(t.script && t.changes)) return null;
     const acts = phase === 'failed' ? ['Rebuild'] : phase === 'up' && t.stale ? ['Kill', 'Rebuild'] : ['Kill'];
-    return { phase, kind: t.kind, url: phase === 'up' ? tryURL(t) : null, sha: t.sha, stale: t.stale, untested: t.untested, since: t.since, waits: t.waits, acts };
+    return { phase, id: t.id, kind: t.kind, url: phase === 'up' ? tryURL(t) : null, sha: t.sha, stale: t.stale, untested: t.untested, since: t.since, waits: t.waits, acts };
   }
   // The base branch's build in buildOf's shape, from the board's main (board/main-build.mjs), or null with none to show.
   // older: it isn't up yet and url opens the version from before it, whose commit is olderSha where that is known. Its
@@ -46,7 +46,7 @@
   }
   // The button of a build that is out, by its task's key or main.
   function openButton(build, key) {
-    const [tone, face] = build.waits ? ['tone-notice', 'Waiting…'] : build.phase === 'up' && build.stale ? ['tone-quiet', FACES.up[1]] : FACES[build.phase];
+    const [tone, face] = build.waits ? ['tone-normal', 'Waiting…'] : build.phase === 'up' && build.stale ? ['tone-quiet', FACES.up[1]] : FACES[build.phase];
     return `<button type="button" class="build-button ${tone}" data-build-open="${esc(key)}" aria-haspopup="dialog">${face}</button>`;
   }
   // The build sheet's foot: the build's acts beside what opens it, disabled while nothing is up. refusal: why the hub

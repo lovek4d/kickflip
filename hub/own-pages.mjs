@@ -32,14 +32,6 @@ export function ownPage(req, res, url, { stopping, track }, run) {
 }
 
 async function turnAway(req, res, asked) {
-  // A Kill is one try: the next hub may have started a build since. A 4xx with its reason is a refusal, which a page
-  // sends no more (board/public/ui.js refusedWhy).
-  if (asked === '/_hub/kill') {
-    res.writeHead(409, { 'content-type': 'application/json', 'cache-control': 'no-store' });
-    res.end(JSON.stringify({ error: 'The hub is restarting, so nothing was killed. Kill it again if it still runs.' }));
-    req.resume();
-    return;
-  }
   if (asked === '/_hub/mcp') {
     try { refuseMcp(res, await bodyOf(req)); return; } catch { /* not JSON: refused as any other */ }
   }

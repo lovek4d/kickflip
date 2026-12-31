@@ -11,7 +11,7 @@ Each command, and the board server, worked out the hub's address and read its an
 - **The address** is this host's, at `KICKFLIP_HUB_PORT`, else 4500. Nothing else names the default.
 - **An answer that isn't JSON is a failure carrying its words**, `{error}`, the shape of the hub's own refusals, so a caller reads one thing. One with a 2xx status is passed on as a 502, since something other than the hub answered.
 - **A change a restarting hub turns away is sent again** once the hub answers, for 45 tries a second apart, as a page's change is (`ui.js` throughRestart). It did nothing the first time, so it is safe to send. After that the refusal's words are the answer. A board server that is stopping passes the refusal on at once, as its stop waits for the call and the hub's waits for its stop.
-- **A stopping hub refuses a Build and a Pull this way too**, as it does every other change, so `kickflip board build` sends it again. A Kill it refuses for good, with a 409 that says nothing was killed: the next hub may have started a build since, which a late Kill would end.
+- **A stopping hub refuses a Build, a Kill and a Pull this way too**, as it does every other change, so `kickflip board build` sends its own again. A Kill names its build, so sent again it ends no other ([A Kill names the build it was tapped on](2026-12-31-1611-a-kill-names-the-build-it-was-tapped-on.md)).
 - **Each caller keeps its own time limit and its own words** for a hub that doesn't answer.
 
 The PermissionDenied hook takes only the address: it sends its input on as it came, and a stopping hub takes it.

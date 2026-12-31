@@ -4,6 +4,9 @@ Status: accepted (lovek4d/kickflip#2218, owner 12/26: "Base branch build also ne
 progress like preview builds"; 12/30, picking the first of the drawn bars: "One Build button, with Visit inside the
 sheet")
 
+Amended 2026-12-31 (lovek4d/kickflip#2275): as a task's, the button is blue while its build waits its turn, and orange
+only once it builds ([One Build button carries a task's build](2026-12-23-0345-one-build-button-carries-a-tasks-build.md)).
+
 Amends:
 
 - [One Build button carries a task's build](2026-12-23-0345-one-build-button-carries-a-tasks-build.md): "Main's bar keeps

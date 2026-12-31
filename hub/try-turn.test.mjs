@@ -34,9 +34,11 @@ test('a tapped Build waits its turn, saying behind what, then builds the newest 
   await assert.rejects(start(), /already running/);
   write(path.join(worktree, 'more'), 'newer');
   const head = commit(worktree, 'newer');
+  const { id } = card();
   await release();
   await asked(32123);
   assert.deepEqual([card().waits, card().sha, card().head], [undefined, head, head]);
+  assert.equal(card().id, id, 'its turn leaves it the same build, so a Kill tapped while it waited ends it');
   assert.deepEqual((await runningNow()).map((e) => e.kind), ['build'], 'it holds the turn while it builds');
   const next = holdingTurn('T-8', async () => card().state);
   up = true;

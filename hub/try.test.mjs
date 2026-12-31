@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import http from 'node:http';
-import { advance, buildScriptError, calls, clock, commit, execFileAsync, fetchTimed, config, fakeRelays, freePort, git, installWorktree, kill, listBoards, listing, manager, manifest, ownerGate, prober, read, relayOf, repo, root, script, setManager, setScript, signal, signals, site, start, state, tailnet, thread, tick, tryManager, until, visit, worktree, write } from './try-fixture.mjs';
+import { advance, buildNow, buildScriptError, calls, clock, commit,execFileAsync, fetchTimed, config, fakeRelays, freePort, git, installWorktree, kill, listBoards, listing, manager, manifest, ownerGate, prober, read, relayOf, repo, root, script, setManager, setScript, signal, signals, site, start, state, tailnet, thread, tick, tryManager, until, visit, worktree, write } from './try-fixture.mjs';
 
 test('an app run uses only the fixed script and arguments, worktree cwd and build env, writes a private replacement log, and leaves builders and threads alone', async () => {
   setScript(`require('node:fs').writeFileSync('called.json', JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), board: process.env.KICKFLIP_BOARD, host: process.env.HOST, base: process.env.KICKFLIP_BASE })); console.log('stdout'); console.error('stderr');`);
@@ -305,7 +305,7 @@ test('Kill stops a running or ready serve, frees its port, and it stays down thr
   await kill();
   assert.equal(manager.lookup('orch', 'A1', { manifest }), null);
   assert.ok(calls().includes('unserve 8500'));
-  await assert.rejects(kill(), (e) => e.status === 409);
+  assert.deepEqual(await kill(), { status: 'gone' });
   await manager.stop();
   setManager(tryManager({ now: () => clock, answers: async () => true, log() {} }));
   await tick();
@@ -327,10 +327,58 @@ test('Kill on a finished app build clears the build and its install link, so the
   assert.deepEqual([state().kind, state().cards['w/A1'].state], ['app', 'ready']);
   assert.deepEqual(await kill(), { status: 'stopped' });
   assert.deepEqual([state().cards['w/A1'].state, state().cards['w/A1'].sha, item().install], [undefined, undefined, undefined]);
-  await assert.rejects(kill(), { status: 409, message: 'This task has no build to kill.' });
+  assert.deepEqual(await kill(), { status: 'gone' });
   await start();
   await manager.settled();
   assert.equal(state().cards['w/A1'].state, 'ready');
+});
+
+// [A Kill names the build it was tapped on](../docs/adr/2026-12-31-1611-a-kill-names-the-build-it-was-tapped-on.md)
+test('a late Kill leaves a newer build running, and a Kill sent again after a hub restart still ends its own', async (t) => {
+  fakeRelays(t);
+  const fresh = () => setManager(tryManager({ now: () => clock, answers: async () => true, log() {} }));
+  const restart = async () => { await manager.stop(); fresh(); await manager.initialize(manifest); };
+  fresh();
+  setScript("console.log('port 32123'); setInterval(() => {}, 1000);");
+  commit(worktree);
+  await start();
+  await manager.settled();
+  const first = buildNow();
+  await start();
+  await manager.settled();
+  const second = buildNow();
+  assert.notEqual(second, first);
+  assert.deepEqual(await kill('w/A1', first), { status: 'gone' });
+  assert.equal(state().cards['w/A1'].state, 'ready');
+  // The next hub serves the build that was up again, as the same build. A Kill may reach it before its first tick.
+  await restart();
+  assert.deepEqual(await kill('w/A1', first), { status: 'gone' });
+  await tick();
+  await manager.settled();
+  assert.deepEqual([state().cards['w/A1'].state, buildNow()], ['ready', second]);
+  await restart();
+  assert.equal(state().cards['w/A1'].state, 'running');
+  assert.deepEqual(await kill('w/A1', second), { status: 'stopped' });
+  await tick();
+  await manager.settled();
+  assert.equal(state().cards['w/A1'].state, undefined);
+  // One that failed is over.
+  setScript('process.exit(1);');
+  await start();
+  await manager.settled();
+  assert.deepEqual(await kill(), { status: 'gone' });
+  assert.equal(state().cards['w/A1'].state, 'failed');
+});
+
+test('a late Kill leaves the install link of a newer build, and an app’s build with no record is named by its link', async () => {
+  const item = () => read(path.join(site, 'data/items.json')).items[0];
+  const linked = (url) => write(path.join(site, 'data/items.json'), { items: [{ id: 'A1', title: 'feat: one', install: { url, sha: 'abcdef1' } }] });
+  write(path.join(site, 'data/try.json'), { kind: 'app', cards: {}, main: null });
+  linked('https://example.com/2.apk');
+  assert.deepEqual(await kill('w/A1', 'https://example.com/1.apk'), { status: 'gone' });
+  assert.equal(item().install.url, 'https://example.com/2.apk');
+  assert.deepEqual(await kill(), { status: 'stopped' });
+  assert.equal(item().install, undefined);
 });
 
 test('Kill on a running app build clears the older build’s install link too, so the button reads Build', async () => {

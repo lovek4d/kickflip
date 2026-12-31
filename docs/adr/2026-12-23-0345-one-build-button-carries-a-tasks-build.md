@@ -4,6 +4,12 @@ Amended by [one heavy job runs at a time on the host](2026-12-24-0130-one-heavy-
 
 Amended by [a busy host holds only builder agents and heavy work](2026-12-29-0510-a-busy-host-holds-only-builder-agents-and-heavy-work.md): a Build waits for a busy host too.
 
+Amended 2026-12-31 (lovek4d/kickflip#2275): a build that waits its turn is blue, main's too, and orange only once it
+builds. The owner: "Waiting build buttons should be blue, orange only when actually building". Blue is something to know
+about, and orange is work under way, which a waiting build is not yet.
+
+Amended by [a Kill names the build it was tapped on](2026-12-31-1611-a-kill-names-the-build-it-was-tapped-on.md).
+
 Superseded in part by [any number of builds can be up at once](2026-12-30-2218-any-number-of-builds-can-be-up-at-once.md): Maximum parallel builds is gone, so no Build is refused for how many are up.
 
 Amended by [the base branch's build has a task's Build button and sheet](2026-12-30-2240-the-base-branchs-build-has-a-tasks-button-and-sheet.md): main's bar has this button and sheet too, and its output is read at the key `main`.

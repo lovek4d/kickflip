@@ -119,7 +119,10 @@ export const state = () => read(path.join(site, 'data', 'try.json'));
 export const thread = () => { try { return fs.readFileSync(path.join(site, 'data', 'threads', 'w__A1.jsonl'), 'utf8').trim().split('\n').map(JSON.parse); } catch { return []; } };
 export const start = (input = {}) => manager.start({ route: 'orch', key: 'w/A1', ...input }, { manifest });
 export const tick = () => manager.tick({ manifest });
-export const kill = (key = 'w/A1') => manager.kill({ route: 'orch', key }, { manifest });
+const { buildName } = await import('../board/task-build.mjs');
+// The name of the task's build now, which a Kill tapped on it sends.
+export const buildNow = (key = 'w/A1') => buildName(state().cards[key], read(path.join(site, 'data', 'items.json')).items.find((it) => `w/${it.id}` === key)?.install) ?? null;
+export const kill = (key = 'w/A1', build = buildNow(key)) => manager.kill({ route: 'orch', key, build }, { manifest });
 export const until = (fn) => waitUntil(fn, 'timed out waiting for try state');
 export const config = (extra = {}) => write(path.join(site, 'board.json'), { items: 'data/items.json', slug: 'w', ...extra });
 export function commit(dir, name = 'change') { git(dir, 'add', '.'); git(dir, 'commit', '--quiet', '-m', name); return git(dir, 'rev-parse', 'HEAD'); }

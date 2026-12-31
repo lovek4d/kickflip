@@ -8,7 +8,7 @@ When several statuses compete for one mark (a dot, a badge, a line's colour, a r
 
 - red: faults and what needs the owner now (broken, down, not listening, the sidebar's "N action needed").
 - orange: attention and work the owner or an agent acts on now (busy, working, starting, Action needed, a builder's line, staged), and an integration that is on but not ready, whatever the reason, Slack's line on every board included.
-- blue: info for the owner to read or see (updates, review, planners, a card blocked by the owner or by a task, its block and unblock lines).
+- blue: info for the owner to read or see (updates, review, planners, a build waiting its turn, a card blocked by the owner or by a task, its block and unblock lines).
 - green: done and well.
 - purple: merged, past done.
 - grey: idle and paused, the "Work paused" banner and an orchestrator at the usage limit included, and an integration that is off or still checking.

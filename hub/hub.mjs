@@ -136,8 +136,8 @@
 //   /_hub/build       POST {route, key, tap?}, key <file>/<id> or main (its newest tip), tap: the owner's, loopback only:
 //                     runs the board's build[-<build target>] script, <worktree>/.kickflip/ or its site's scripts/
 //                     in kickflip, as <script> <key> <worktree>, in its turn; data/try.json and data/try/<file>__<id>.log carry its state (try.mjs)
-//   /_hub/kill        POST {route, key}, loopback only: a card's Kill, stopping its build → {status: 'stopped'}, or
-//                     409 when it has none (try.mjs kill)
+//   /_hub/kill        POST {route, key, build}, loopback only: a Kill of that build → {status: 'stopped'},
+//                     or 'gone' once it is over (try.mjs kill)
 //   /_hub/pull        POST {route}, loopback only: Main's refresh icon on a local board. Fast-forwards the board's
 //                     branch from origin now and rebuilds Main when that brought commits → {commits, error?} (try.mjs)
 //   /_hub/permission-denied  POST a PermissionDenied hook's input (permission-denied-hook.mjs) → {noted, card}: noted

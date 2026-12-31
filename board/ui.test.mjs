@@ -1987,10 +1987,9 @@ test("a planner's line on a card is marked planner, keeping its dot, where a run
   const line = (it) => /<div class="line3 sub agent planner in-todo">.*?<\/span><\/span>([^<]*)<\/span><\/div>/.exec(workLines({ ...workCard, lane: 'todo', laneSince: '2020-01-01T10:00:00.000Z', ...it }))?.[1];
   // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md
   const blue = (it) => /<div class="line3 sub agent planner"><span[^>]*><span class="it it-current"><span class="it-i it-pulse" aria-hidden="true"><\/span><\/span>([^<]*)<\/span><\/div>/.exec(workLines({ ...workCard, lane: 'todo', laneSince: '2020-01-01T10:00:00.000Z', ...it }))?.[1];
-  // A brief being written is orange (docs/adr/2026-12-26-0830-a-tasks-live-status-says-what-each-agent-is-doing-in-one-phrase.md).
-  const orange = (it) => /<div class="line3 sub agent"><span[^>]*><span class="it it-current"><span class="it-i it-pulse" aria-hidden="true"><\/span><\/span>([^<]*)<\/span><\/div>/.exec(workLines({ ...workCard, lane: 'todo', laneSince: '2020-01-01T10:00:00.000Z', ...it }))?.[1];
+  // A brief being written has its planner's blue (docs/adr/2026-12-26-0930-a-builders-line-starts-at-its-briefing.md).
   for (const word of ['briefing grill…', 'briefing prototype…']) {
-    assert.equal(orange({ planning: { words: word, since: ago(1), briefing: true }, waits: [{ kind: 'brief', since: '2020-01-01T10:00:00.000Z', picked: null, next: 'x' }] }), `${word} (1h)`, 'before the wait on the orchestrator');
+    assert.equal(blue({ planning: { words: word, since: ago(1), briefing: true }, waits: [{ kind: 'brief', since: '2020-01-01T10:00:00.000Z', picked: null, next: 'x' }] }), `${word} (1h)`, 'before the wait on the orchestrator');
   }
   assert.equal(blue({ grilling: true }), undefined, 'a request alone reads no word');
   assert.doesNotMatch(workLines({ ...workCard, lane: 'todo', laneSince: '2020-01-01T10:00:00.000Z', grilling: true }), /briefing/);
@@ -2479,13 +2478,21 @@ test('main\'s repo and commit link to GitHub when the repo is known, plain text 
 });
 
 // [The base branch's build has a task's Build button and sheet](../docs/adr/2026-12-30-2240-the-base-branchs-build-has-a-tasks-button-and-sheet.md)
-test('main is a slim branch bar whose one button is its build: orange while it builds or waits, red once failed, green once up', () => {
+test('a task’s Build button is blue while its build waits its turn, and orange once it builds', () => {
+  for (const kind of ['web', 'app']) {
+    const button = (change) => ui.buildButton({ key: 'w/A1', kind: 'work', lane: 'progress', try: { kind, script: true, changes: true, state: 'running', ...change } });
+    assert.match(button({ waits: 'next' }), /^<button type="button" class="build-button tone-normal"[^>]*>Waiting…<\/button>$/);
+    assert.match(button({}), /^<button type="button" class="build-button tone-notice"[^>]*>.*Building…/);
+  }
+});
+
+test('main is a slim branch bar whose one button is its build: blue while it waits, orange while it builds, red once failed, green once up', () => {
   assert.equal(ui.mainBar(null), '');
   for (const kind of ['web', 'app']) {
     const main = { kind, slug: 'owner/repo', branch: 'develop', sha: '1234567', at: ago(2), state: 'ready', url: kind === 'web' ? null : 'https://m/main.apk', port: kind === 'web' ? 8500 : null };
     assert.match(ui.mainBar(main), /tb-main.*owner\/repo.*<strong>develop<\/strong>@<a [^>]*><code>1234567<\/code><\/a> <span class="muted">2h<\/span>/);
     /** @type {[any, string, string][]} */
-    const faces = [[{ state: 'running' }, 'Building…', 'notice'], [{ state: 'running', waits: 'next' }, 'Waiting…', 'notice'], [{ state: 'failed' }, 'Build', 'danger'], [{}, 'Built', 'ready']];
+    const faces = [[{ state: 'running' }, 'Building…', 'notice'], [{ state: 'running', waits: 'next' }, 'Waiting…', 'normal'], [{ state: 'failed' }, 'Build', 'danger'], [{}, 'Built', 'ready']];
     for (const [change, word, tone] of faces) {
       const meta = ui.mainBar({ ...main, ...change }).split('<div class="meta">')[1];
       assert.equal(text(meta), word);

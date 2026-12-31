@@ -119,12 +119,14 @@ globalThis.BoardView.part((B) => {
 
   // Sends a Build, Rebuild or Kill: button waits until a board shows the build changed
   // (docs/adr/2026-11-05-0200-a-tap-spins-until-the-board-shows-its-change.md) or the tap ends without going, while the
-  // tap's line in the thread pulses until the hub has it (app-threads.js soloTap).
-  async function send(of, button, { kill = false, quiet = false } = {}) {
+  // tap's line in the thread pulses until the hub has it (app-threads.js soloTap). kill: a Kill's {build}, the name of
+  // the build it was tapped on
+  // ([A Kill names the build it was tapped on](../../docs/adr/2026-12-31-1611-a-kill-names-the-build-it-was-tapped-on.md)).
+  async function send(of, button, { kill = null, quiet = false } = {}) {
     const face = () => JSON.stringify(itemOf(of)?.try);
     const before = face();
     let ended = false;
-    await B.spinUntil(button, { send: async () => { ended = !(await B.soloTap(of, kill ? 'kill' : 'build')); }, shows: () => ended || face() !== before, quiet });
+    await B.spinUntil(button, { send: async () => { ended = !(await B.soloTap(of, kill ? 'kill' : 'build', kill ?? {})); }, shows: () => ended || face() !== before, quiet });
     if (B.alive()) B.reload();
   }
 
@@ -163,8 +165,10 @@ globalThis.BoardView.part((B) => {
     const kill = ev.target.closest('[data-build-kill]');
     if (!kill) return;
     const of = key;
+    // The build on the sheet as Kill was tapped, which a newer one may replace while the dialog asks.
+    const named = { build: drawn.id ?? null };
     if (!(await B.confirm(killAsk(itemOf(of).ref, drawn), { ok: 'Kill' })) || !B.alive()) return;
-    send(of, kill, { kill: true });
+    send(of, kill, { kill: named });
   });
   B.on(body, 'scroll', () => { following = body.scrollHeight - body.scrollTop - body.clientHeight < 40; });
   B.atUnmount(BoardUI.swipeToDismiss(sheet));

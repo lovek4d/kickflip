@@ -1,14 +1,16 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { createInterface } from 'node:readline';
 import { listBoards, readManifest, readJSON, appendEvent, githubStateFile } from './boards.mjs';
 import { boardRepo, githubFromOrigin, mainRefOf } from './board-repo.mjs';
-import { originGitBy, pullSource } from './pull-main.mjs';
+import { mainPulls } from './try-pull.mjs';
 import { buildFailure, refusedByOld } from './build-log.mjs';
 import { readiness } from './readiness.mjs';
 import { tailnetOn, anyUrl, adapter } from '../shared/tailnet.mjs';
 import { buildScriptError, scriptsDirOf } from '../board/build-script.mjs';
+import { buildName } from '../board/task-build.mjs';
 import { appendStatus, cardName, setItem } from '../board/cards.mjs';
 import { refileDropped } from '../board/onboarding.mjs';
 import { isForced, rankOn } from '../board/owner-marks.mjs';
@@ -63,7 +65,6 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
   const portLog = (port, line) => { if (portLines.get(Number(port)) !== line) log(line); portLines.set(Number(port), line); };
   // When each card's serve last started again after an exit: runKey → [ms]
   const restarts = new Map();
-  const pulls = new Map();
   const holds = boardHolds();
   const failureOutput = (board, key, error) => buildOutput(board, key, log, `${error.message}\n`);
   let stopping = false;
@@ -299,9 +300,10 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
   // A build waits its turn in the host's line, then for a busy host, its entry's waits saying on what, and holds the turn
   // until its server answers, or an app build ends. metadata's tap: the owner tapped Build. → once it starts or waits;
   // one that fails after a wait says so on its card. source: Main's repo (board-repo.mjs boardRepo). handOver: Main's old
-  // run stops once the turn comes.
-  /** @param {any} board @param {string} key @param {string} worktree @param {any} [metadata] @param {{preface?: string, asked?: number, source?: any, handOver?: boolean}} [how] */
-  async function launch(board, key, worktree, metadata = {}, { preface = '', asked = Date.now(), source, handOver = false } = {}) {
+  // run stops once the turn comes. A card's build is named by its entry's id, which a Kill says; again: the hub starts the
+  // card's build again by itself, so it keeps that name.
+  /** @param {any} board @param {string} key @param {string} worktree @param {any} [metadata] @param {{preface?: string, asked?: number, source?: any, handOver?: boolean, again?: boolean}} [how] */
+  async function launch(board, key, worktree, metadata = {}, { preface = '', asked = Date.now(), source, handOver = false, again = false } = {}) {
     if (!worktree) throw new BuildError('This task has no valid worktree.');
     const script = scriptAt(board, worktree);
     const error = buildScriptError(script);
@@ -314,7 +316,7 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     const previous = entryOf(state, key);
     // since: when the run started, for its line.
     const card = isCard(key);
-    const entry = { ...(card && previous), ...metadata, sha, script: true, state: 'running', since: stamp(), ...(card && { at: stamp(), head: sha }) };
+    const entry = { ...(card && previous), ...metadata, sha, script: true, state: 'running', since: stamp(), ...(card && { at: stamp(), head: sha, id: (again && previous?.id) || randomUUID() }) };
     for (const gone of ['port', 'https', 'error', 'waits', 'asked']) delete entry[gone];
     const output = buildOutput(board, key, log, preface);
     setEntry(state, key, entry);
@@ -454,7 +456,7 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
           const times = [...restarts.get(id) || [], now()];
           restarts.set(id, times);
           log(`build /${board.route} ${key}: its server exited on its own (${signal || `code ${code}`}); building again (${times.length} of ${RESTARTS})`);
-          await launch(board, key, worktree, {}, { preface: `The server exited on its own; building again (${times.length} of ${RESTARTS} in ${RESTART_WINDOW_MS / 60_000} minutes).\n` })
+          await launch(board, key, worktree, {}, { again: true, preface: `The server exited on its own; building again (${times.length} of ${RESTARTS} in ${RESTART_WINDOW_MS / 60_000} minutes).\n` })
             // A held board takes no build, and none failed.
             .catch((e) => (holds.has(board.dir) ? undefined : failure({ board, key, output: failureOutput(board, key, e) }, 1)));
           return;
@@ -610,8 +612,8 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
       const asked = resuming ? stateOf(board).state.cards[key]?.asked : undefined;
       try {
         if (runs.has(id)) await stopRun(runs.get(id), true);
-        // One resumed keeps the tap it was started by, which its entry holds.
-        return await launch(board, key, await installWorktree(board, key, manifest, { run: exec }), resuming ? {} : { tap }, { asked });
+        // One resumed keeps the tap it was started by, which its entry holds, and is the same build.
+        return await launch(board, key, await installWorktree(board, key, manifest, { run: exec }), resuming ? {} : { tap }, { asked, again: resuming });
       } catch (e) {
         ports.dropCard(id);
         if (resuming && e.status !== 503) update(board, key, { state: undefined, sha: undefined });
@@ -620,27 +622,34 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
       finally { starting.delete(id); }
     });
   }
-  // A card's Kill: stops its build, running or up, and frees its port. A finished app build has no process
-  // left, so its entry and the install link its script put on the card are what go
+  // A card's Kill: stops the build it names (../board/task-build.mjs buildName), running, up or still to start again
+  // after a restart, and frees its port. A finished app build has no process left, so its entry and the install link its
+  // script put on the card are what go
   // ([One Build button carries a task's build](../docs/adr/2026-12-23-0345-one-build-button-carries-a-tasks-build.md)).
+  // One that names a build that is over or replaced does nothing, so it is safe to send again
+  // ([A Kill names the build it was tapped on](../docs/adr/2026-12-31-1611-a-kill-names-the-build-it-was-tapped-on.md)).
   async function kill(input, { manifest = readManifest() } = {}) {
     await initialize(manifest);
     if (stopping) throw new BuildError('The hub is stopping. Try again after it restarts.', 503);
-    if (!input || Array.isArray(input) || typeof input !== 'object' || Object.keys(input).some((k) => !['route', 'key'].includes(k))
-      || typeof input.route !== 'string' || typeof input.key !== 'string' || !isCard(input.key)) throw new BuildError('Send only the board route and task key.');
+    if (!input || Array.isArray(input) || typeof input !== 'object' || Object.keys(input).some((k) => !['route', 'key', 'build'].includes(k))
+      || typeof input.route !== 'string' || typeof input.key !== 'string' || !isCard(input.key)
+      || (input.build !== null && typeof input.build !== 'string')) throw new BuildError('Send only the board route, the task key and the build.');
     const board = listBoards(manifest).find((b) => b.route === input.route);
     if (!board) throw new BuildError(`/${input.route} is not a board.`, 404);
     return onBoard(board, async () => {
       await takeUp(board);
       const id = runKey(board, input.key);
+      const entry = stateOf(board).state.cards[input.key];
+      const install = board.files.flatMap(({ slug, itemFile }) => itemFile.items.filter((it) => `${slug}/${it.id}` === input.key))[0]?.install;
       const run = runs.get(id);
       const live = Boolean(run && !run.stopped && !run.finished);
       const app = kindOf(board) === 'app';
-      const at = stateOf(board).state.cards[input.key]?.state;
-      const linked = () => board.files.some(({ slug, itemFile }) => itemFile.items.some((it) => `${slug}/${it.id}` === input.key && it.install));
-      if (!live && !(app && (at === 'ready' || (!at && linked())))) throw new BuildError('This task has no build to kill.', 409);
+      const up = app && (entry?.state === 'ready' || (!entry?.state && Boolean(install)));
+      // A restart's stop leaves a build to start again, with no run until the next tick.
+      if ((buildName(entry, install) ?? null) !== input.build || !(live || up || interrupted.has(id))) return { status: 'gone' };
       // The link goes once the script can set no other, and before the entry, so no board drawn between shows it as up.
       if (live) await halt(run);
+      interrupted.delete(id);
       if (app) await setItem(board.dir, input.key, { clearInstall: true });
       if (live) await stopRun(run);
       else update(board, input.key, { state: undefined, sha: undefined });
@@ -758,37 +767,7 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     })().finally(() => { ticking = null; });
     return ticking;
   }
-  // docs/adr/2026-11-03-1914-a-local-boards-main-pulls-from-origin-on-its-own.md: brings a board's main up to date
-  // (pull-main.mjs pullSource) and records try.json pull {at, error?, running?}, which Main's refresh icon shows; new commits
-  // send the board main-pulled {branch, from, to, commits}. One pull runs at a time on a board; a second call shares it.
-  // → {commits, error?}, or null for a board working in a folder with no origin
-  function pullMain(board, manifest) {
-    if (pulls.has(board.dir)) return pulls.get(board.dir);
-    const running = (async () => {
-      const source = boardRepo(board.route, manifest);
-      const branch = source.branch || 'main';
-      const { state } = stateOf(board);
-      state.pull = { ...state.pull, running: true };
-      persist(board);
-      let pulled, error;
-      try { pulled = await pullSource(source, branch, { run: originGitBy(exec) }); error = pulled?.error; }
-      catch (e) { error = e.message; }
-      // A repo with no origin has nothing to show on the icon but a fault.
-      if (pulled === null || (pulled?.origin === false && !error)) delete state.pull;
-      else state.pull = { at: stamp(), ...(error ? { error } : {}) };
-      persist(board);
-      if (pulled === null) return null;
-      if (error) log(`pull /${board.route}: ${error}`);
-      const { from, to, commits = 0 } = pulled ?? {};
-      if (commits) {
-        log(`pull /${board.route}: ${branch} ${source.local ? 'fast-forwarded' : 'reset'} ${commits} commit${commits === 1 ? '' : 's'} to ${to.slice(0, 7)}`);
-        try { await event(board, 'main-pulled', { branch, from, to, commits }); } catch (e) { log(`pull /${board.route}: could not send main-pulled (${e.message})`); }
-      }
-      return { commits, ...(error ? { error } : {}) };
-    })().finally(() => pulls.delete(board.dir));
-    pulls.set(board.dir, running);
-    return running;
-  }
+  const { pulls, pullMain } = mainPulls({ run: exec, stateOf, persist, stamp, event, log });
   // The poll's pull of every board with an origin, or only routes; a board whose pull throws is logged and the rest still pull. → the routes whose pull brought commits
   async function pullMains({ manifest = readManifest(), routes } = {}) {
     await initialize(manifest);
