@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // A PreToolUse hook on Bash for a card's own build (agents.mjs runSettings), whose `Bash(git:*)` rule skips auto
 // mode's check wherever git is aimed: it refuses git push, and git aimed outside the worktree, and records each refusal
-// on its run's row as a denied action (denials.mjs recordDenial). It also refuses a shell write to a file
+// on its run's row as a denied action (denials.mjs recordDenial). It also refuses a shell edit of a file in the worktree
 // (builder-shell-writes.mjs), which it records nowhere: the builder redoes it with Edit or Write. Its arguments are the
 // board's site folder, the card, the agent, the worktree and, for an agent whose edit tools aren't Edit and Write, their
 // name (a Codex build's apply_patch, agents.mjs codexGuards); its stdin the hook's input

@@ -12,10 +12,10 @@ export const SHELLS = new Set(['sh', 'bash', 'zsh']);
 const HEREDOC = /^<<-?[ \t]*(\\?)(["']?)([\w-]+)\2/;
 const REDIRECT = /^(&>>?|>>|>\||>&|>)/;
 
-// → in the order they run, {words, env, writes, fed, bodies, xargs} for each command: its leading wrappers dropped (xargs
+// → in the order they run, {words, env, writes, bodies, xargs} for each command: its leading wrappers dropped (xargs
 // noted), its program named without its folder, its leading VAR=value words in env, the files it redirects its output to
-// in writes, whether a heredoc or herestring feeds it in fed, with their texts in bodies. A redirect with no command of its
-// own, such as after a subshell, is a command with no words. {open: true} … {close: true} surround a subshell's commands,
+// in writes, the texts of the heredocs and herestrings that feed it in bodies. A redirect with no command of its own,
+// such as after a subshell, is a command with no words. {open: true} … {close: true} surround a subshell's commands,
 // whose cd and variables end with it. A $(…) stays in its word as written, its commands listed before the one holding it.
 export function shellCommands(line) {
   const out = [];
@@ -69,7 +69,7 @@ export function shellCommands(line) {
   };
   function scan(nested) {
     let words, word = '', started = false, redirects, next;
-    const reset = () => { words = []; redirects = { writes: [], fed: false, bodies: [] }; next = null; };
+    const reset = () => { words = []; redirects = { writes: [], bodies: [] }; next = null; };
     reset();
     const add = (text) => { word += text; started = true; };
     // The word after a redirect operator is its file or herestring, not the command's.
@@ -101,8 +101,8 @@ export function shellCommands(line) {
       }
       else if (line.startsWith('$(', i)) add(substitution());
       else if (c === '#' && !started) { const end = line.indexOf('\n', i); i = end < 0 ? line.length : end; }
-      else if (heredoc) { endWord(); redirects.fed = true; heredocs.push({ delimiter: heredoc[3], bodies: redirects.bodies }); i += heredoc[0].length; }
-      else if (line.startsWith('<<<', i)) { endWord(); redirects.fed = true; next = 'string'; i += 3; }
+      else if (heredoc) { endWord(); heredocs.push({ delimiter: heredoc[3], bodies: redirects.bodies }); i += heredoc[0].length; }
+      else if (line.startsWith('<<<', i)) { endWord(); next = 'string'; i += 3; }
       else if (!testing && c === '<' && line[i + 1] !== '(') { endWord(); next = 'read'; i++; }
       else if (redirect) {
         if (/^\d+$/.test(word)) { word = ''; started = false; } else endWord();

@@ -97,7 +97,7 @@ export const BG_SETTINGS = JSON.stringify({
 // The hooks a Claude agent running as a card's agent launches with, and for a card's own build (its builder, lander or
 // rebase run: role builder, agent main or lander), the allow rules for its worktree cwd and the git guard. The rules let its edits
 // and reads there, its git, and its type-check run without auto mode's check; the guard refuses the git push and the git
-// aimed elsewhere that the git rule would also let through, and a shell write to a file, which no rule covers. Auto mode drops any wildcard node, npx or npm rule as one
+// aimed elsewhere that the git rule would also let through, and a shell edit of a worktree file, which no rule covers. Auto mode drops any wildcard node, npx or npm rule as one
 // that bypasses its check, so only the type-check's exact command is here. Any other run, or a call these don't match,
 // stays under auto mode's check. A rule's path is the worktree's real one, with a leading / that marks it absolute.
 const ownBuild = (role, run) => role === 'builder' && ownsBuild(run?.agent);
@@ -114,7 +114,7 @@ function runSettings(site, cwd, role, run) {
 // docs/adr/2026-12-14-1757-a-codex-build-runs-claudes-guards-as-codex-hooks.md
 // The flags that give a Codex agent the PreToolUse guards a Claude one has, run by Codex's own hooks: for every run the
 // builder guard the host's plugin gives each Claude session (push and broad kills in a worktree), and for a card's own
-// build the worktree guard too (push, git aimed elsewhere, and shell writes, whose reason points to apply_patch). They
+// build the worktree guard too (push, git aimed elsewhere, and shell edits of the worktree, whose reason points to apply_patch). They
 // pass as a config layer of the launch (-c hooks.PreToolUse, a TOML inline value), and the trust bypass lets them run,
 // as Codex otherwise skips a hook nobody has trusted in its TUI, silently.
 const toml = (v) => (Array.isArray(v) ? `[${v.map(toml).join(',')}]`

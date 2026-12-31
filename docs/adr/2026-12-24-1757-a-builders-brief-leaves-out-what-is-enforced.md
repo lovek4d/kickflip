@@ -4,7 +4,7 @@ A builder stopped to ask whether it could bring whole files over with git, becau
 
 So the build, lander and rebase briefs leave out a line that a guard, a hook or a command's own refusal already gives. Cutting one takes the file that enforces it; a line nothing enforces stays.
 
-**Files.** One sentence stays, since each refusal costs a step and auto mode's own instructions suggest shell edits: change files with Edit and Write, not a shell script; git works as usual. A second stays because nothing else says it: auto mode's denial tells the session not to get the action done with a different tool, and to stop and ask, so the brief says to redo an edit with Edit or Write.
+**Files.** The brief says nothing of how to change files, which the worktree guard's refusal says as it matters ([A builder writes scratch files from the shell](2026-12-31-1521-a-builder-writes-scratch-files-from-the-shell.md)). One sentence stays because nothing else says it: auto mode's denial tells the session not to get the action done with a different tool, and to stop and ask, so the brief says to redo an edit with Edit or Write.
 
 **Cut, and what enforces each:**
 
@@ -20,4 +20,4 @@ So the build, lander and rebase briefs leave out a line that a guard, a hook or 
 
 **Kept beside their enforcement:** the commit standard, since a land checks only the subject and task keys, and only after the hand-off; and stopping a background process, since the refusal comes only at the end, after it has slowed the host.
 
-**Checked a week on.** From 12/17 to 12/24 (17:55, Pacific) the guard refused 117 shell writes over 316 builds on this Mac, 0.37 a build, and no push. More than one more a build in the week after means the sentence needs its words back. The count is of tool results in the `builder-*` run logs in `~/.claude/kickflip/logs` that open "Error: PreToolUse:Bash hook error: Change files only with", grouped by the task in the log's name, as the refusal is recorded nowhere else.
+**Checked a week on.** From 12/17 to 12/24 (17:55, Pacific) the guard refused 117 shell writes over 316 builds on this Mac, 0.37 a build, and no push. The week after it was over the line set for bringing the list of shell commands back; the guard was narrowed instead. The count is of tool results in the `builder-*` run logs in `~/.claude/kickflip/logs` that open "Error: PreToolUse:Bash hook error: Change files only with", grouped by the task in the log's name, as the refusal is recorded nowhere else.

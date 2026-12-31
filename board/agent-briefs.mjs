@@ -16,11 +16,11 @@ import { DESIGN_RULES } from './design-rules.mjs';
 export const SUMMARY_HINT = 'what you built, in a few plain sentences: what changed for the owner, and what you left out';
 // A progress line's text, as each brief asks for it.
 export const PLAIN = `<plain, ${LINE_WORDS}>`;
-// docs/adr/2026-12-13-1340-a-builder-edits-with-edit-and-write-and-the-guard-refuses-shell-writes.md: said in each brief
-// whose run has the worktree's allow rules and guard. Those briefs leave out what a guard or a command's refusal says as
-// it matters, a push among it (docs/adr/2026-12-24-1757-a-builders-brief-leaves-out-what-is-enforced.md). Auto mode's own
-// denial tells a session to stop and ask, so the redo is said here.
-const EDITS = 'Change files with Edit and Write (apply_patch in Codex), not a shell script; git works as usual. If auto mode denies an edit, redo it with Edit or Write.';
+// docs/adr/2026-12-31-1521-a-builder-writes-scratch-files-from-the-shell.md: said in each brief whose run has the
+// worktree's allow rules and guard. Those briefs leave out what a guard or a command's refusal says as it matters, a push
+// and a shell edit among it (docs/adr/2026-12-24-1757-a-builders-brief-leaves-out-what-is-enforced.md). Auto mode's own
+// denial tells a session not to do the action with a different tool, so the redo is said here.
+const EDITS = 'If auto mode denies an edit, redo it with Edit or Write.';
 const rebase = (base) => `git -c core.commentChar=';' rebase ${base}`;
 // docs/adr/2026-11-09-1100-the-board-owns-a-cards-notes-file.md: the board writes every card's notes; an agent hands it
 // a draft.

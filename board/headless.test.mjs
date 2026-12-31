@@ -188,12 +188,13 @@ test("a builder's brief has it stop any process it starts in the background befo
   assert.match(builderBrief(card), /A process you start in the background \(CPU load such as `yes` to reproduce a flake, a server, a watcher\) you stop before the command that started it returns, with a `trap` or an explicit `kill`: never leave one running detached\.$/m);
 });
 
-// docs/adr/2026-12-13-1340-a-builder-edits-with-edit-and-write-and-the-guard-refuses-shell-writes.md
+// docs/adr/2026-12-31-1521-a-builder-writes-scratch-files-from-the-shell.md
 // docs/adr/2026-12-24-1757-a-builders-brief-leaves-out-what-is-enforced.md
-test("a build, lander and rebase brief say in a line how files change, and leave out what a guard or a command's refusal says", () => {
+test("a build, lander and rebase brief say how to redo a denied edit, and leave out what a guard or a command's refusal says", () => {
   const briefs = [builderBrief(card), builderBrief({ ...card, fix: { pr: 3, failing: [] } }), landerBrief({ ...card, why: undefined }), rebaseBrief({ ...card, pr: 3 })];
   for (const brief of briefs) {
-    assert.match(brief, /^Change files with Edit and Write \(apply_patch in Codex\), not a shell script; git works as usual\. If auto mode denies an edit, redo it with Edit or Write\.$/m);
+    assert.match(brief, /^If auto mode denies an edit, redo it with Edit or Write\.$/m);
+    assert.doesNotMatch(brief, /Change files with|shell script/, 'the worktree guard says how the worktree\'s files change');
     assert.doesNotMatch(brief, /never push/i, 'the worktree guard refuses a push');
     assert.doesNotMatch(brief, /Land refuses|done refuses (without|a count|a task key|while)|done waits until/);
   }
