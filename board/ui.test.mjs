@@ -1957,7 +1957,7 @@ test("one progress bar draws every bar: count steps, done of them filled, the on
 // docs/adr/2026-11-06-0038-a-progress-bar-pulses-one-step-at-a-time.md
 test("every pulse beats on one clock: a pulse animation starting anywhere on the page is set to the document timeline's origin, so the bar's running step and its card's status dot blink together and a redraw never restarts the beat", () => {
   const anim = (animationName) => ({ animationName, startTime: 812 });
-  for (const name of ['pulse', 'pulse-fill', 'sb-pulse', 'reader-pulse']) {
+  for (const name of ['pulse', 'pulse-fill', 'sb-pulse', 'send-pulse']) {
     const own = anim(name);
     const other = anim('spin');
     ui.onePulse({ animationName: name, target: { getAnimations: () => [own, other] } });
@@ -4504,7 +4504,7 @@ test("a message footer's X overlaps its line like a status line's, so a failed s
 });
 
 test('a send on its way pulses no lower than half strength, and with reduced motion a saving one is still at half strength and a retrying one at full', () => {
-  assert.match(boardCss, /@keyframes send-pulse \{ 50% \{ opacity: \.5; \} \}/);
+  assert.match(boardCss, /@keyframes send-pulse \{ 0%, 100% \{ opacity: 1; \} 50% \{ opacity: \.5; \} \}/);
   assert.match(boardCss, /^\.saving > \.mark, \.not-sent \.it-pulse \{ animation: send-pulse 1\.4s ease-in-out infinite; \}$/m);
   assert.match(boardCss, /@media \(prefers-reduced-motion: reduce\) \{\n  \.saving > \.mark, \.not-sent \.it-pulse, \.changing, \.pfile\.retry \.perr \{ animation: none; \}\n  \.saving:not\(\.retrying\) > \.mark, \.changing:not\(\.retrying\) \{ opacity: \.5; \}\n\}/);
 });

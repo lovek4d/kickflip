@@ -35,7 +35,7 @@
 }
 
 .try-spin { display: inline-block; width: 10px; height: 10px; border: 1.5px solid currentColor; border-right-color: transparent; border-radius: var(--radius-round); animation: try-spin .8s linear infinite; flex: none; }
-@keyframes try-spin { to { transform: rotate(360deg); } }
+@keyframes try-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .try-spin { animation: none; } }
 /* A pending control waits in one style (ui.js waitOn and BUSY, docs/adr/2026-11-03-1850-a-tap-waits-for-the-server-to-record-it.md,
    docs/adr/2026-11-03-1915-every-pending-control-waits-in-one-style.md): a busy button keeps its own colours and width, disabled, and
@@ -102,7 +102,7 @@ button.thread-more[aria-busy="true"]::after { inset: 0 auto 0 12px; margin: auto
   .pane-chip.on { --chip-tone: var(--color-notice); box-shadow: 0 0 0 3px color-mix(in srgb, var(--chip-tone) 45%, transparent); }
   .pane-chip.info.on { --chip-tone: var(--color-info); }
   .pane-chip.success.on { --chip-tone: var(--color-success); }
-  @keyframes pane-chip-glow { 50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--chip-tone) 15%, transparent); } }
+  @keyframes pane-chip-glow { 0%, 100% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--chip-tone) 45%, transparent); } 50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--chip-tone) 15%, transparent); } }
   @media (prefers-reduced-motion: no-preference) { .pane-chip.on { animation: pane-chip-glow 1.6s ease-in-out infinite; } }
   /* The board at a glance (app-pane.js glanceHtml): three blocks of rows, each row one tap and wrapping to show its whole text. */
   .glance { width: 100%; max-width: 460px; margin-top: 8px; text-align: left; }

@@ -158,7 +158,7 @@ main { padding-bottom: calc(110px + env(safe-area-inset-bottom)); }
 .brand { align-items: center; }
 a.hub { display: inline-flex; flex: none; }
 .hub .logo { display: block; }
-@keyframes pulse { 50% { opacity: .35; } }
+@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
 /* docs/adr/2026-11-18-0300-every-popup-opens-through-one-seam.md: a popup (popup.js) is a manual popover in the top
    layer, placed by its script; this undoes the browser's centred popover box. Its scroll-margin is the gap it keeps
    from each screen edge, which popup.js reads back. */
@@ -219,7 +219,7 @@ a.hub { display: inline-flex; flex: none; }
 @media (prefers-reduced-motion: no-preference) {
   #refresh.spinning svg, .gh-refresh:is(.spinning, [aria-busy="true"]) svg { animation: refresh-spin .8s linear infinite; }
 }
-@keyframes refresh-spin { to { transform: rotate(360deg); } }
+@keyframes refresh-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
 /* INT-55: the header's right group (the time then ↻, settings) sits one gap apart; each control paints disabled until app-header.js wires it */
 .top .nav { gap: 2px; }
 .top .nav .refresh { flex-direction: row-reverse; gap: 2px; }

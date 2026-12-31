@@ -16,7 +16,7 @@
   }
   // Every pulse on the page beats on one clock: each one that starts is set to the document timeline's origin, so a
   // card's running step and its status dot blink together, and a redraw that draws a new copy never restarts the beat.
-  const PULSES = new Set(['pulse', 'pulse-fill', 'sb-pulse', 'reader-pulse', 'send-pulse']);
+  const PULSES = new Set(['pulse', 'pulse-fill', 'sb-pulse', 'send-pulse']);
   function onePulse(ev) {
     if (!PULSES.has(ev.animationName)) return;
     for (const a of ev.target.getAnimations()) if (a.animationName === ev.animationName) a.startTime = 0;

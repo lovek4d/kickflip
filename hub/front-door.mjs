@@ -48,8 +48,8 @@ body { display: grid; place-content: center; justify-items: center; gap: 10px; p
 .rf-boxes:focus-within .rf-box.cur::after { content: ""; width: 2px; height: 24px; background: var(--accent); animation: rf-caret 1s steps(2) infinite; }
 .rf-boxes.err .rf-box { border-color: var(--bad); }
 .rf-boxes.lock .rf-box { border-color: var(--accent); animation: rf-pulse 1.1s ease-in-out infinite; }
-@keyframes rf-caret { 50% { opacity: 0; } }
-@keyframes rf-pulse { 50% { opacity: .35; } }
+@keyframes rf-caret { 0%, 100% { opacity: 1; } 50% { opacity: 0; } }
+@keyframes rf-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
 .rf-boxes input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; opacity: 0; font-size: var(--size-field); caret-color: transparent; }
 .rf-status { height: 24px; margin: 0; font-weight: 600; line-height: 24px; }
 .rf-status.bad { color: var(--bad); }

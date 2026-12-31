@@ -308,8 +308,9 @@ html.sb-update .hub:not(.sidebar .hub)::after { content: ''; position: absolute;
 .it:has(> :is(.it-dot, .it-pulse, .it-spinner)), .it:has(> .it > :is(.it-dot, .it-pulse, .it-spinner)) { align-items: baseline; }
 .it-dot::before, .it-pulse::before { content: ""; position: absolute; width: 8px; height: 8px; border-radius: var(--radius-round); background: var(--it); }
 .it-spinner::before { content: ""; position: absolute; width: 10px; height: 10px; box-sizing: border-box; border: 1.5px solid var(--it); border-right-color: transparent; border-radius: var(--radius-round); }
-@keyframes sb-pulse { 50% { opacity: .35; } }
-@keyframes it-spin { to { transform: rotate(360deg); } }
+/* Its ends are stated: WebKit fills ones left out with what the element shows as the drawer comes back, and the pulse sticks faint. */
+@keyframes sb-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+@keyframes it-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: no-preference) {
   /* On the icon itself, not its ::before, so ui-progress-bar.js onePulse finds the animation on the event's target. */
   .it-pulse { animation: sb-pulse 1.4s ease-in-out infinite; }
