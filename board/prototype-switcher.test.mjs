@@ -287,18 +287,40 @@ test('the note opens and closes from the pencil alone, and an emptied one drafts
   assert.deepEqual(page.draft('q1'), { choice: null, note: '' });
 });
 
-test('⌘/Ctrl+Enter in the note, or Enter with a keyboard, goes back and picks nothing, and Shift+Enter does not', async () => {
+test('⌘/Ctrl+Enter in the note, or Enter with a keyboard, picks the design shown as the check does, and Shift+Enter or a phone’s Return does not', async () => {
   const keyed = prototypePage(PAGE_URL, { owner: [onCard(question)] });
+  await keyed.tap('go', 'B');
   await keyed.type('By keyboard');
   await keyed.enter();
-  assert.deepEqual(keyed.draft('q1'), { choice: undefined, note: 'By keyboard' });
+  assert.deepEqual(keyed.sent, []);
+  assert.deepEqual(keyed.draft('q1'), { choice: 'B', note: 'By keyboard' });
   assert.deepEqual(plain(keyed.moves), [['load', QUESTION_URL]]);
   const entered = prototypePage(PAGE_URL, { owner: [onCard(question)] });
+  await entered.enter({});
+  assert.deepEqual(plain(entered.moves), [], 'a phone’s Return adds a line');
   entered.withKeyboard();
   await entered.enter({ shiftKey: true });
   assert.deepEqual(plain(entered.moves), []);
   await entered.enter({});
+  assert.deepEqual(entered.draft('q1'), { choice: 'A', note: '' });
   assert.deepEqual(plain(entered.moves), [['load', QUESTION_URL]]);
+});
+
+test('Enter in the note of a sent question only goes back', async () => {
+  const page = prototypePage(PAGE_URL, { owner: [onCard(answered('B', 'Sent'))] });
+  await page.enter();
+  assert.deepEqual(page.saved, []);
+  assert.deepEqual(plain(page.moves), [['load', QUESTION_URL]]);
+});
+
+test('Enter in the note on a design the question doesn’t offer does nothing, and the note stays as typed', async () => {
+  const page = prototypePage(PAGE_URL, { owner: [onCard({ ...question, options: [{ id: 'B', label: 'One stepper' }] })] });
+  await page.type('Neither');
+  await page.enter();
+  assert.deepEqual(plain(page.moves), []);
+  assert.equal(page.noteBox(), 'Neither');
+  await page.fire('window', 'pagehide', {});
+  assert.deepEqual(page.draft('q1'), { choice: undefined, note: 'Neither' });
 });
 
 test('leaving any other way saves what changed, in a request that outlives the page', async () => {

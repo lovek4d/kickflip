@@ -15,7 +15,7 @@
 //   the pencil   opens the note, and is filled while the note has words
 //   the check    picks the design and goes back to the question, whose Send sends the pick and note. The pick is the
 //                question's, when one of its options has the design's key; the check is green on the design picked,
-//                whose letter carries a small green check
+//                whose letter carries a small green check. Enter in the note does what the check does
 // Both are the question's draft {choice, note}, shared with the questions sheet and saved as they change; nothing is
 // sent from here. A question already sent shows what was sent and changes nothing. demo: the page that shows ?variant='s
 // option as the whole screen, which a button left of the pencil opens in this window, question or none; without it there
@@ -394,6 +394,8 @@ main.proto-main { padding-top:calc(60px + env(safe-area-inset-top)); }
     };
 
     const held = () => heldOf(question, qid ? around.draft(qid) : {});
+    // Whether the question offers the design on screen, so it can be picked.
+    const offered = () => Boolean(question?.options?.some((o) => o.id === prototypeOption));
     let at = START;
     const pageSize = () => ({ width: layer.clientWidth, height: layer.clientHeight });
     const boxOf = (el) => ({ left: el.offsetLeft, top: el.offsetTop, width: el.offsetWidth, height: el.offsetHeight });
@@ -438,7 +440,7 @@ main.proto-main { padding-top:calc(60px + env(safe-area-inset-top)); }
     }
     function paint() {
       const now = held();
-      const tools = qid && !message ? { ...now, canPick: Boolean(question?.options?.some((o) => o.id === prototypeOption)) } : null;
+      const tools = qid && !message ? { ...now, canPick: offered() } : null;
       const html = pillHtml({ prototypeOptions, prototypeOption, demo: Boolean(demo), tools, noteOpen: !note.hidden, message });
       if (html !== pillDrawn) {
         // Painting replaces the buttons, so the one in focus is found again.
@@ -522,9 +524,13 @@ main.proto-main { padding-top:calc(60px + env(safe-area-inset-top)); }
       around.save();
       replaceWith(site.url(`questions.html#${encodeURIComponent(qid)}`));
     }
-    // The check: a sent question has nothing to pick.
+    // The check, and Enter in the note: a sent question has nothing to pick, and a design the question doesn't offer
+    // can't be, which a key would get past the button's disabled.
     function check() {
-      if (!held().locked) change({ choice: prototypeOption });
+      if (!held().locked) {
+        if (!offered()) return;
+        change({ choice: prototypeOption });
+      }
       back();
     }
     // [A prototype opens full screen from its pill](../../docs/adr/2026-12-26-0215-a-prototype-opens-full-screen-from-its-pill.md)
@@ -543,7 +549,7 @@ main.proto-main { padding-top:calc(60px + env(safe-area-inset-top)); }
     text.addEventListener('keydown', (e) => {
       if (globalThis.BoardUI.sendNth(e) !== 0) return;
       e.preventDefault();
-      back();
+      check();
     });
     // A tap on the design, which is a frame, closes the note: the page only sees its focus go there.
     window.addEventListener('blur', () => { if (!note.hidden && document.activeElement?.tagName === 'IFRAME') openNote(false); });
