@@ -1130,7 +1130,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
 
   // The page the hub answers a site that is down or missing with, which a frame or curl gets too.
   const head = (title, extra = '') => `<!doctype html><html lang="en" class="hub-view"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>${esc(title)}</title><link rel="manifest" href="/manifest.webmanifest"><link rel="icon" type="image/png" href="/_hub/kickflip.png?v=e6a84039"><link rel="apple-touch-icon" href="${iconUrl(180)}">
+<title>${esc(title)}</title><link rel="manifest" href="/manifest.webmanifest"><link rel="icon" type="image/png" href="/_hub/kickflip.png?v=0c9302c3"><link rel="apple-touch-icon" href="${iconUrl(180)}">
 <meta name="apple-mobile-web-app-title" content="Claude">${extra}${downStyles()}</head><body><main>`;
 
   // ---------- hub views ----------

@@ -4,7 +4,9 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
+import { PICTURES, scanlines } from '../docs/logo/draw.mjs';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (file) => fs.readFileSync(path.join(ROOT, file));
@@ -21,6 +23,30 @@ test("each address of the logo carries its file's version, so a browser drops it
 test('each icon is the size its name says, and the header logo is square', () => {
   for (const px of [180, 192, 512]) assert.deepEqual(size(`hub/icon-${px}.png`), [px, px]);
   assert.deepEqual(size('board/public/kickflip.png'), [192, 192]);
+});
+
+// A PNG's pixels as its IDAT chunks hold them, which a zlib of another version packs differently.
+const packed = (png) => {
+  const chunks = [];
+  for (let at = 8; at < png.length; at += 12 + png.readUInt32BE(at)) {
+    if (png.toString('latin1', at + 4, at + 8) === 'IDAT') chunks.push(png.subarray(at + 8, at + 8 + png.readUInt32BE(at)));
+  }
+  return zlib.inflateSync(Buffer.concat(chunks));
+};
+
+test('each logo PNG is the drawing as docs/logo/draw.mjs draws it now, at its own size', () => {
+  const svg = String(read('docs/logo/skateboard.svg'));
+  for (const picture of PICTURES) assert.ok(packed(read(picture.file)).equals(scanlines(svg, picture)), `${picture.file} is stale: node docs/logo/draw.mjs`);
+  assert.deepEqual(PICTURES.filter((p) => p.ground).map((p) => [p.file, p.ground]),
+    [180, 192, 512].map((px) => [`hub/icon-${px}.png`, '#f2f2f7']), 'the Home Screen icons sit on iOS gray, the rest on nothing');
+});
+
+test('an edge is only a blend of what is on each side of it, by how much of the pixel each covers', () => {
+  const bar = (fill, to) => `<path fill="${fill}" d="M0 0L${to} 0L${to} 1L0 1Z"/>`;
+  const drawn = (shapes, ground) => [...scanlines(`<svg viewBox="0 0 2 1">${shapes}</svg>`, { px: 2, ground })].slice(1, ground ? 4 : 5);
+  assert.deepEqual(drawn(bar('#ff0000', 0.25), '#000000'), [64, 0, 0]);
+  assert.deepEqual(drawn(bar('#ff0000', 0.25), undefined), [255, 0, 0, 64], 'on nothing, the shape keeps its colour and the blend is in its alpha');
+  assert.deepEqual(drawn(bar('#ff0000', 0.25) + bar('#0000ff', 0.25), '#ffffff'), [191, 191, 255], 'a shape on another of the same outline leaves no rim of the one under it');
 });
 
 // [The logo's arrows show the state](../docs/adr/2026-12-26-0700-the-logos-arrows-show-the-state.md)

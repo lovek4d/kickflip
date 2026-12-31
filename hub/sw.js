@@ -15,7 +15,7 @@ const SHELL = new URL('/', self.registration.scope).href;
 // A sleeping host over Tailscale leaves a request hanging rather than failing, so a saved copy answers after this long.
 const NETWORK_WAIT_MS = 3000;
 // A notification's icon, its ?v= the start of the file's SHA-1, so a replaced one shows at once (hub/logo.test.mjs).
-const ICON = '/_hub/icon-192.png?v=16c5c0ec';
+const ICON = '/_hub/icon-192.png?v=ab0054d6';
 
 // The paths hub/shell.mjs pageOf answers with the shell on a page load; hub/sw.test.mjs checks they agree.
 const HUB_PAGES = new Set(['/', '/_hub/', '/_hub/settings', '/_hub/settings/polling']);

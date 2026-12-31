@@ -9,7 +9,7 @@
   const MOON = icon(16, '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>');
   // The logo's address, its ?v= the start of the file's SHA-1, so a browser fetches a replaced logo at once. hub/logo.test.mjs
   // holds every address of it to the file.
-  const LOGO = '/_hub/kickflip.png?v=e6a84039';
+  const LOGO = '/_hub/kickflip.png?v=0c9302c3';
   // The headers' logo, docs/logo/skateboard.svg cropped as kickflip.png is, inline so sidebar.css can colour its arrows
   // by the state sidebar.js sets on <html>; with none they keep the drawing's orange. hub/logo.test.mjs holds it to the drawing.
   const HEADER_LOGO = '<svg class="logo" width="32" height="32" viewBox="112 112 656 656" aria-hidden="true">'
