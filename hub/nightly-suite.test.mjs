@@ -219,7 +219,7 @@ test('a hub that stops while the nightly run waits in line takes it out of the l
 });
 
 // [A nightly run's result is saved before it gives its turn back](../docs/adr/2026-12-26-1207-a-nightly-runs-result-is-saved-before-it-gives-its-turn-back.md)
-test("a hub restart waiting in line takes the turn as the tests end and finds the result saved, and the next hub doesn't run them again", async () => {
+test("a hub restart waiting in line takes the turn as the tests end and finds the result saved, and the next hub doesn't run them again", async (context) => {
   const repo = makeRepo('gated');
   // The test script reads a pipe, so the tests run until this test closes it.
   const gate = path.join(home, 'gate');
@@ -230,16 +230,28 @@ test("a hub restart waiting in line takes the turn as the tests end and finds th
   git(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '--quiet', '-m', 'test script');
   fs.rmSync(suiteStateFile(), { force: true });
   const sites = Object.fromEntries([board('gated', repo)]);
+  // The run removes its checkout after it gives its turn back and before it finishes the night. It waits there, on a
+  // pipe too, until the restart has had the turn, so the night can't close first however late the restart hears of it.
+  const removal = path.join(home, 'removal');
+  execFileSync('mkfifo', [removal]);
+  const bin = path.join(home, 'bin');
+  fs.mkdirSync(bin);
+  const realGit = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+  fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\ncase "$*" in *"worktree remove"*) cat "${removal}";; esac\nexec "${realGit}" "$@"\n`, { mode: 0o755 });
+  const { PATH } = process.env;
+  process.env.PATH = `${bin}${path.delimiter}${PATH}`;
+  context.after(() => { process.env.PATH = PATH; });
   const hub = new AbortController();
-  const run = runNightlySuite({ now: t(3), settings: DEFAULTS, manifest: { sites }, eases, signal: hub.signal })
-    .catch((e) => assert.equal(e.name, 'AbortError'));
+  const cut = assert.rejects(runNightlySuite({ now: t(3), settings: DEFAULTS, manifest: { sites }, eases, signal: hub.signal }), { name: 'AbortError' });
   const tests = await fs.promises.open(gate, 'w'); // opens once the script reads it
   const queued = Promise.withResolvers();
   let found;
   const restart = holdingTurn('the hub', () => { found = state(); hub.abort(); }, { kind: 'restart', onWait: () => queued.resolve(null) });
   await queued.promise;
   await tests.close();
-  await Promise.all([run, restart]);
+  await restart;
+  await (await fs.promises.open(removal, 'w')).close();
+  await cut;
   assert.deepEqual(Object.values(found.tonight.runs).map((x) => x.ok), [true], 'saved by the time the restart has the turn');
 
   const next = runner();

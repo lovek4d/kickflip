@@ -69,12 +69,14 @@ const move = (limit, to, why) => {
   limit.minutes = to;
 };
 // A run called normal takes the limit to its length plus 25%, and is kept as one of the runs the limit follows, so the
-// next pass doesn't lower it again. The ended runs the new limit covers have nothing left to answer.
-/** @param {TestLimits} limits @param {PastRun} past @param {TimedRun} run @param {string} reason */
-function raise(limits, past, run, reason) {
+// next pass doesn't lower it again. The ended runs the new limit covers have nothing left to answer. id is the one the
+// run had past its limit.
+/** @param {TestLimits} limits @param {string} id @param {PastRun} past @param {TimedRun} run @param {string} reason */
+function raise(limits, id, past, run, reason) {
   const limit = storedLimit(limits, past);
-  // One that passed before its answer was kept as it ended.
-  if (!limit.runs.some((r) => r.at === run.at)) keep(limit, run);
+  // One that passed before its answer may have been kept as it ended.
+  // [A kept test run is told apart by its id](../docs/adr/2026-12-30-1700-a-kept-test-run-is-told-apart-by-its-id.md)
+  if (!limit.runs.some((r) => r.id === id)) keep(limit, run);
   const to = wholeMinutes(run.seconds * 1.25);
   if (to > limit.minutes) move(limit, to, { why: 'raised', seconds: run.seconds, reason, site: past.site, key: past.key });
   for (const [id, other] of Object.entries(limits.past)) {
@@ -105,11 +107,11 @@ export const pastRun = (id) => readLimits().past[id];
 // before anybody can answer it.
 /** @param {{repo: string, suite: 'land' | 'nightly', id?: string | null, seconds: number, files: Record<string, number>, passed: boolean, whole: boolean, stopped: boolean}} ended */
 export const endRun = ({ repo, suite, id = null, seconds, files, passed, whole, stopped }) => change((limits) => {
-  const run = { at: new Date().toISOString(), seconds, files };
+  const run = { at: new Date().toISOString(), seconds, files, ...(id ? { id } : {}) };
   const past = id ? limits.past[id] : undefined;
   if (id) delete limits.past[id];
   if (stopped) return;
-  if (past?.answer?.choice === 'normal') return raise(limits, past, run, past.answer.reason);
+  if (past?.answer?.choice === 'normal') return raise(limits, id, past, run, past.answer.reason);
   if (!passed) return;
   if (whole) {
     const limit = storedLimit(limits, { repo, suite });
@@ -140,7 +142,7 @@ export const answerRun = (site, target, choice, reason, fix) => change((limits) 
   }
   if (choice === 'stop') fail(`${run.name}'s tests ended already; answer normal or leave`);
   delete limits.past[run.id];
-  if (choice === 'normal') raise(limits, run, run.ended, reason);
+  if (choice === 'normal') raise(limits, run.id, run, run.ended, reason);
   return run;
 });
 

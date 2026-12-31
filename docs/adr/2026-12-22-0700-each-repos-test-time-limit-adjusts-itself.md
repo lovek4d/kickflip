@@ -7,6 +7,8 @@ Test time limit of [Hub settings set the test time limit and test script priorit
 Amends [Test limits count from the last finished test](2026-12-01-1240-test-limits-count-from-the-last-finished-test.md):
 a file's limit still does, a whole run's counts from its start.
 
+Amended by [A kept test run is told apart by its id](2026-12-30-1700-a-kept-test-run-is-told-apart-by-its-id.md).
+
 ## Context
 
 One number for the whole hub, 30 minutes on the owner's, stood for repos whose tests take one minute and repos whose

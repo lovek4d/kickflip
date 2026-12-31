@@ -116,6 +116,8 @@ export interface TimedRun {
   at: string;
   seconds: number;
   files: Record<string, number>;
+  /** the run's id past its limit (PastRun's key), none for one that stayed within it */
+  id?: string;
 }
 
 // One of a repo's two test time limits.

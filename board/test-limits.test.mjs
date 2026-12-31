@@ -1,12 +1,20 @@
 // [Each repo's test time limit adjusts itself](../docs/adr/2026-12-22-0700-each-repos-test-time-limit-adjusts-itself.md)
-import { afterEach, beforeEach, test } from 'node:test';
+import { afterEach, beforeEach, mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { answerRun, endRun, grownFiles, lengthWords, limitOf, markPast, pastLimitWaits, pastRunsOf, repoKey, startLimit } from './test-limits.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
 let savedHome;
-beforeEach(() => { savedHome = process.env.HOME; process.env.HOME = tempDir('test-limits-'); });
-afterEach(() => { process.env.HOME = savedHome; });
+// The clock stands still, so every run ends in the same millisecond, as two can on a fast machine.
+beforeEach(() => {
+  savedHome = process.env.HOME;
+  process.env.HOME = tempDir('test-limits-');
+  mock.timers.enable({ apis: ['Date'], now: Date.now() });
+});
+afterEach(() => {
+  mock.timers.reset();
+  process.env.HOME = savedHome;
+});
 
 const passed = (seconds, more = {}) => endRun({ repo: 'o/r', suite: 'land', seconds, files: {}, passed: true, whole: true, stopped: false, ...more });
 const inTurn = async (all) => { for (const seconds of all) await passed(seconds); };
@@ -78,6 +86,16 @@ test('a run that passed before its answer came still waits for it, and normal th
   await answerRun('/sites/a', 'w/A1', 'normal', 'just over');
   assert.equal(land().minutes, 7);
   assert.deepEqual(pastLimitWaits('/sites/a', []), []);
+});
+
+test('a run called normal after it ended is among the runs once, whether or not it was kept as it ended', async () => {
+  for (const { repo, whole } of [{ repo: 'o/whole', whole: true }, { repo: 'o/part', whole: false }]) {
+    const id = await past({ repo });
+    await passed(310, { repo, id, whole });
+    await passed(100, { repo });
+    await answerRun('/sites/a', 'w/A1', 'normal', 'just over');
+    assert.deepEqual(limitOf(repo, 'land').runs.map((r) => r.seconds).sort(), [100, 310], repo);
+  }
 });
 
 test('a run that failed or was stopped past its limit waits for no answer', async () => {
