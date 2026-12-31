@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { chromeInstalled, sharedChrome } from '../shared/test-helpers.mjs';
+import { chromeInstalled, setScreen, sharedChrome } from '../shared/test-helpers.mjs';
 import { openTab } from '../shared/chrome.mjs';
 
 const JSON_BODY = { 'content-type': 'application/json' };
@@ -57,7 +57,7 @@ async function hubPage(t, hub, width) {
   const tab = await openTab(chrome.port);
   t.after(() => tab.close());
   for (const domain of ['Runtime', 'Page']) await tab.cdp(`${domain}.enable`);
-  await tab.cdp('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: 1, mobile: width < 900 });
+  await setScreen(tab, { width, height: 800, touch: width < 900 });
   const run = async (expression) => {
     const r = await tab.cdp('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
     if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);

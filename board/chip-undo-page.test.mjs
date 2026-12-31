@@ -5,23 +5,14 @@
 import { describe, test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import http from 'node:http';
 import path from 'node:path';
 import { EventEmitter, once } from 'node:events';
-import { fileURLToPath } from 'node:url';
 import { openTab } from '../shared/chrome.mjs';
-import { chromeInstalled, sharedChrome } from '../shared/test-helpers.mjs';
+import { chromeInstalled, setScreen, sharedChrome } from '../shared/test-helpers.mjs';
+import { appPage, servePages } from './app-page.mjs';
 
 const chrome = sharedChrome();
 const shots = process.env.KICKFLIP_SHOTS;
-const DIRS = ['./public/', '../shared/', '../starter/public/'].map((dir) => fileURLToPath(new URL(dir, import.meta.url)));
-const fileOf = (name) => DIRS.map((dir) => path.join(dir, name)).find((f) => fs.existsSync(f) && fs.statSync(f).isFile());
-
-// The board's scripts and styles in app.html's order, but the shell, which the page mounts the board in place of, and
-// attach.js, which the page stubs.
-const app = fs.readFileSync(path.join(DIRS[0], 'app.html'), 'utf8');
-const SCRIPTS = [...app.matchAll(/<script src="\/_hub\/app\/([\w-]+\.js)"/g)].map((m) => m[1]).filter((f) => fileOf(f) && !['shell.js', 'attach.js'].includes(f));
-const STYLES = [...app.matchAll(/<link rel="stylesheet" href="\/_hub\/(?:app\/)?([\w-]+\.css)/g)].map((m) => m[1]);
 
 const link = (id, lane) => ({ key: `w/${id}`, ref: id, lane });
 const freshCard = () => ({ key: 'w/T-21', id: 'T-21', ref: 'T-21', kind: 'work', lane: 'todo', title: 'Audit log filters keep their place on reload', internal: true, holdable: true,
@@ -85,20 +76,15 @@ function mount() {
   view.B.resendOutbox = () => { resendOutbox(); win.resent = true; };
 }
 
-/** @type {http.Server} */
+/** @type {Awaited<ReturnType<typeof servePages>>} */
 let pages;
-let origin = '';
 before(async () => {
-  const page = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-${STYLES.map((f) => `<link rel="stylesheet" href="/app/${f}">`).join('\n')}</head><body>
-${SCRIPTS.map((f) => `<script src="/app/${f}"></script>`).join('\n')}
-<script>(${mount})()</script></body></html>`;
-  pages = http.createServer(async (req, res) => {
-    const at = new URL(req.url || '/', 'http://x').pathname;
-    const json = (body) => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(body)); };
+  const page = appPage(mount, { claude: true });
+  pages = await servePages(async (at, req, res) => {
+    const json = (body) => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(body)); return true; };
     const [, route, ...rest] = at.split('/');
     const api = rest.join('/');
-    if (at === '/page.html') { res.setHeader('content-type', 'text/html'); res.end(page); return; }
+    if (at === '/page.html') return page;
     if (api === '_claude/events' && req.method === 'POST') {
       let body = '';
       for await (const chunk of req) body += chunk;
@@ -107,19 +93,13 @@ ${SCRIPTS.map((f) => `<script src="/app/${f}"></script>`).join('\n')}
       board.sent.push(tap);
       apply(board.card, tap);
       board.emit('sent');
-      json({ id: null, board: answer(board.card) });
-      return;
+      return json({ id: null, board: answer(board.card) });
     }
-    if (api === 'api/board') { json(answer(boardAt(route).card)); return; }
-    if (api === 'api/thread') { json([]); return; }
-    if (api === 'api/sync') { json({ threads: {}, notes: {}, questions: {} }); return; }
-    const file = route === 'app' && fileOf(rest[0]);
-    if (!file) { json({}); return; }
-    res.setHeader('content-type', { '.js': 'text/javascript', '.css': 'text/css' }[path.extname(file)] || 'application/octet-stream');
-    res.end(fs.readFileSync(file));
+    if (api === 'api/board') return json(answer(boardAt(route).card));
+    if (api === 'api/thread') return json([]);
+    if (api === 'api/sync') return json({ threads: {}, notes: {}, questions: {} });
+    return route !== 'app' && json({});
   });
-  await new Promise((ok) => { pages.listen(0, '127.0.0.1', () => ok(null)); });
-  origin = `http://127.0.0.1:${/** @type {import('node:net').AddressInfo} */ (pages.address()).port}`;
 });
 after(() => { pages.close(); });
 
@@ -150,7 +130,7 @@ async function openBoard(route, { width = 1280, height = 1000, scheme = 'light',
     tab, ev, spot,
     async load(ahead) {
       const loaded = new Promise((ok) => { const off = tab.on((m) => { if (m.method === 'Page.loadEventFired') { off(); ok(null); } }); });
-      await tab.cdp('Page.navigate', { url: `${origin}/page.html?route=${route}&ahead=${ahead}` });
+      await tab.cdp('Page.navigate', { url: `${pages.origin}/page.html?route=${route}&ahead=${ahead}` });
       await loaded;
       await seen(`window.resent && document.querySelector('${CARD} > summary')`, 'the task is drawn');
     },
@@ -180,8 +160,7 @@ async function openBoard(route, { width = 1280, height = 1000, scheme = 'light',
       fs.writeFileSync(path.join(shots, `${name}.png`), Buffer.from(data, 'base64'));
     },
   };
-  await tab.cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: width < 600 });
-  if (width < 600) await tab.cdp('Emulation.setTouchEmulationEnabled', { enabled: true });
+  await setScreen(tab, { width, height, scale: 2, touch: width < 600 });
   await tab.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }, { name: 'prefers-reduced-motion', value: calm ? 'reduce' : 'no-preference' }] });
   await tab.cdp('Emulation.setFocusEmulationEnabled', { enabled: true });
   await tab.cdp('Page.enable');
@@ -282,7 +261,7 @@ describe('a removed chip', { skip: !chromeInstalled, concurrency: 4 }, () => {
     ['hiding', (page) => page.ev(`(() => { Object.defineProperty(document, 'hidden', { value: true }); document.dispatchEvent(new Event('visibilitychange')); })()`)],
     // For another page of the hub's, which keeps the old page's process: one left for another site can be ended before its
     // pagehide runs, as a killed page is.
-    ['leaving', (page) => page.tab.cdp('Page.navigate', { url: `${origin}/away/` })],
+    ['leaving', (page) => page.tab.cdp('Page.navigate', { url: `${pages.origin}/away/` })],
   ])) {
     test(`${how} the page sends every one at once`, async () => {
       const page = await openBoard(how);

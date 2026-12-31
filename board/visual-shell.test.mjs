@@ -9,7 +9,7 @@ import vm from 'node:vm';
 import { pathToFileURL } from 'node:url';
 import { openTab } from '../shared/chrome.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
-import { chromeInstalled, sharedChrome } from '../shared/test-helpers.mjs';
+import { chromeInstalled, setScreen, sharedChrome } from '../shared/test-helpers.mjs';
 import { VISUAL_SHELL } from './agent-briefs.mjs';
 import { linkedSheets } from './board-css.mjs';
 
@@ -55,7 +55,7 @@ async function look(url, width, scheme, expression) {
   const tab = await openTab(chrome.port);
   try {
     await tab.cdp('Page.enable');
-    await tab.cdp('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: width < 600 });
+    await setScreen(tab, { width, height: 900, touch: width < 600 });
     await tab.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] });
     const loaded = new Promise((resolve) => { const off = tab.on((m) => { if (m.method === 'Page.loadEventFired') { off(); resolve(m); } }); });
     await tab.cdp('Page.navigate', { url });

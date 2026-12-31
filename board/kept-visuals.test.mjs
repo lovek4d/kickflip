@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
-import { chromeInstalled, sharedChrome } from '../shared/test-helpers.mjs';
+import { chromeInstalled, setScreen, sharedChrome } from '../shared/test-helpers.mjs';
 import { openTab } from '../shared/chrome.mjs';
 
 const chrome = sharedChrome();
@@ -157,7 +157,7 @@ test("a visual, a report and a picture never opened before open with the network
   const tab = await openTab(chrome.port);
   t.after(() => tab.close());
   for (const domain of ['Runtime', 'Page', 'Network']) await tab.cdp(`${domain}.enable`);
-  await tab.cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 800, deviceScaleFactor: 1, mobile: true });
+  await setScreen(tab, { width: 390, height: 800, touch: true });
   const run = async (expression) => {
     const r = await tab.cdp('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
     if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);

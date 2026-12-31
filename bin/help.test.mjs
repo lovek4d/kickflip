@@ -38,9 +38,7 @@ for (const [name, args, status] of [['kickflip --help', ['--help'], 0], ['kickfl
 
 // [The terminal keeps fewer board commands](../docs/adr/2026-12-25-0440-the-terminal-keeps-fewer-board-commands.md)
 test('a dropped command says in one line where it went, and exits 2', () => {
-  /** @type {[string, RegExp][]} */
-  const dropped = [['start', /kickflip attach/], ['resume', /kickflip attach/], ['close', /Board Settings/], ['rename', /Board Settings/], ['reopen', /Hub settings/]];
-  for (const [cmd, said] of dropped) {
+  for (const [cmd, said] of /** @type {[string, RegExp][]} */ ([['start', /kickflip attach/], ['close', /Board Settings/]])) {
     const r = help(cmd, 'shop');
     assert.deepEqual([r.status, r.stdout, r.stderr.trimEnd().split('\n').length], [2, '', 1], `${cmd}: ${r.stderr}`);
     assert.match(r.stderr, said, cmd);

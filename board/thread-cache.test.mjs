@@ -43,6 +43,17 @@ test("the cache's input list is threadOf's parameters", () => {
   assert.deepEqual([...THREAD_INPUTS].sort(), params.sort(), 'a new threadOf input needs its part of the cache key');
 });
 
+test("an input added to the cache's list is in its key, so a change to it computes the thread again", (t) => {
+  THREAD_INPUTS.push('added');
+  t.after(() => THREAD_INPUTS.pop());
+  const computed = [];
+  const cached = /** @type {(key: string, thread: Record<string, any>) => any} */ (threadCache((_key, thread) => { computed.push(/** @type {any} */ (thread).added); return []; }));
+  const index = Object.fromEntries(['byKey', 'answers', 'asks', 'questions', 'order', 'scripts'].map((n) => [n, new Map()]));
+  const cards = new Map();
+  for (const added of ['one', 'one', 'two']) cached('w/A1', { cards, index, added });
+  assert.deepEqual(computed, ['one', 'two']);
+});
+
 test('a rebuild with nothing changed computes no thread, and a change to one card computes that card alone', () => {
   const build = counted();
   assert.deepEqual(build(base()).computed, ['w/A1', 'w/B1'], 'the first build computes every card');

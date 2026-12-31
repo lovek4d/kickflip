@@ -8,27 +8,17 @@ import { launchLanders } from './land-pass.mjs';
 import { tapPRMerge } from './merge-card.mjs';
 import { readyLand } from './ready-land.mjs';
 import { outsideData, readSnapshot } from './snapshot.mjs';
-import { autoMergeBoard, boardWorktree, closeTask, commit, itemOf, launched, onHome, onOrch, read, record, scratchRepo, site, threadOf, at, write } from './board-fixture.mjs';
+import { closeTask, commit, itemOf, landedA1, onHome, onOrch, read, record, site, threadOf, at, write } from './board-fixture.mjs';
 
 const waveFile = () => at('waves', 'w', 'wave.json');
 const setA1 = (fields) => { const w = read(waveFile()); Object.assign(w.items.find((i) => i.id === 'A1'), fields); write(waveFile(), w); };
 const ok = async (...args) => { const r = await onOrch(...args); assert.equal(r.code, 0, r.err); return r; };
 
-// A1 built and landed on a scratch repo's main by its own builder, so it is Done. → the repo
-async function landedA1() {
-  const repo = scratchRepo();
-  autoMergeBoard();
-  const manifest = read(at('kickflip', 'manifest.json'));
-  manifest.sites.orch.owner = { repo };
-  write(at('kickflip', 'manifest.json'), manifest);
-  launched('orch', 'w/A1');
-  await ok('builder', 'start', 'w/A1', '--worktree', '--repo', repo);
-  write(at('waves', 'w', 'agents', 'A1.json'), { ...record(), session: { id: 's1', pid: null, log: 's1.log' } });
-  commit(boardWorktree(), 'shared/notes.md', 'first\n', 'feat: first\n\nRefs: A1');
-  await ok('builder', 'done', 'w/A1', '--summary', 'Built it.', '--text', 'Checked it.');
-  assert.equal(itemOf().lane, 'done');
-  return repo;
-}
+// A1 landed and reopened, In Review, with fields over that: what item reopen leaves of a landed task.
+const reopenedA1 = (fields = {}) => setA1({
+  phase: undefined, lane: 'review', closed_at: '2026-12-01T10:00:00.000Z', reopened_at: '2026-12-01T11:00:00.000Z', lane_at: '2026-12-01T11:00:00.000Z',
+  landed_sha: 'a'.repeat(40), land: { state: 'landed', since: '2026-12-01T10:00:00.000Z', sha: 'a'.repeat(40) }, reworks: 2, ...fields,
+});
 // A1 reopened, rebuilt and handed back: its new build is ready and waits for the land pass.
 async function rebuiltA1() {
   await landedA1();
@@ -67,26 +57,21 @@ test('the land pass lands nothing of a task that reads Done with a build still w
 
 test('a reopened task takes a helper and a bump', async (t) => {
   onHome(t);
-  await landedA1();
-  await ok('item', 'reopen', 'w/A1', '--text', 'one more look');
+  reopenedA1();
   await ok('agent', 'launch', 'w/A1', '--name', 'look', '--task', 'Read the notes');
   await store.bumpCard(site('orch'), 'w/A1');
 });
 
 test("a reopened task's held Merge can be tapped", async (t) => {
   onHome(t);
-  await landedA1();
-  await ok('item', 'reopen', 'w/A1', '--text', 'one more look');
-  setA1({ merge_ready: { branch: 'a1', at: new Date().toISOString() } });
+  reopenedA1({ merge_ready: { branch: 'a1', at: new Date().toISOString() } });
   assert.equal(typeof (await store.tapMerge(site('orch'), 'w/A1')).tapped, 'string');
 });
 
 test('a reopened task with only merged PRs has no Merge', async (t) => {
   onHome(t);
-  await landedA1();
   write(waveFile(), { ...read(waveFile()), repo: 'o/r' });
-  await ok('item', 'reopen', 'w/A1', '--text', 'one more look');
-  setA1({ prs: [{ number: 7, merged_at: new Date(0).toISOString() }] });
+  reopenedA1({ prs: [{ number: 7, merged_at: new Date(0).toISOString() }] });
   await assert.rejects(tapPRMerge(site('orch'), 'w/A1'), /has no open PR/);
 });
 
@@ -99,11 +84,10 @@ test("a reopened task's cut-off build is started again", async (t) => {
 
 test('a block on a reopened task in progress is told, and so is its end', async (t) => {
   onHome(t);
-  await landedA1();
-  await ok('builder', 'resume', 'w/A1', '--text', 'Handle the empty list too');
+  reopenedA1({ lane: 'progress', phase: 'reading', land: undefined, rework_run: { at: '2026-12-01T11:00:00.000Z', text: 'Handle the empty list too', after: 'landed' } });
   await ok('builder', 'start', 'w/A1');
   await ok('item', 'set', 'w/A1', '--blocked-by', 'ENG-1');
-  assert.equal(threadOf().at(-1).line, 'blocked-stays', 'the block on its build is told');
+  assert.equal(threadOf().at(-1).line, 'blocked-pausing', 'the block on its build is told');
   await closeTask('orch', 'w/ENG-1', { text: 'Done.' });
   assert.ok(itemOf().unblocked_at);
 });

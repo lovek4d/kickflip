@@ -4,7 +4,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
-import http from 'node:http';
 import path from 'node:path';
 import { fixedDate } from '../shared/fixed-clock.mjs';
 import { miniDom } from './mini-dom.mjs';
@@ -16,6 +15,9 @@ import { freshSync, stamp, patchSince, firstBoard, syncAnswer } from './sync.mjs
 import { autoViews, buildersPriorityView, runsViews, testSuitesPriorityView } from '../shared/model-views.mjs';
 import { DEFAULT_THINKING } from '../shared/hub-settings.mjs';
 import { usageGate } from '../shared/usage-gate.mjs';
+
+// A fetch's answer: body as JSON, refused from 400 up.
+const jsonResponse = (body, status = 200) => ({ ok: status < 400, status, text: async () => JSON.stringify(body), json: async () => body });
 
 // The patch the server sends a page holding from once the board reads to, as board/sync.mjs makes it, between the
 // versions the two boards name. threads, {from, to}, are the cards' threads beside each board.
@@ -583,7 +585,7 @@ function settingsPage({ settings = {}, overrides = {}, defaults = {}, board = {}
     if (url.endsWith('/api/description')) {
       if (opts.method === 'POST') {
         s.descriptionPosts.push(JSON.parse(opts.body));
-        if (s.refuse) return { ok: false, status: 400, text: async () => JSON.stringify({ error: s.refuse }), json: async () => ({ error: s.refuse }) };
+        if (s.refuse) return jsonResponse({ error: s.refuse }, 400);
         s.description = { description: JSON.parse(opts.body).description, source: 'settings', at: '2026-11-16T12:00:00' };
       }
       body = s.description;
@@ -591,7 +593,7 @@ function settingsPage({ settings = {}, overrides = {}, defaults = {}, board = {}
     if (url.endsWith('/api/settings')) {
       if (opts.method === 'POST') {
         s.posts.push(JSON.parse(opts.body));
-        if (s.refuse) return { ok: false, status: 400, text: async () => JSON.stringify({ error: s.refuse }), json: async () => ({ error: s.refuse }) };
+        if (s.refuse) return jsonResponse({ error: s.refuse }, 400);
         for (const [k, v] of Object.entries(JSON.parse(opts.body))) {
           // The board keeps Pull in issues' since mark, which reads back as no setting.
           if (k === 'pull_issues_since') continue;
@@ -602,7 +604,7 @@ function settingsPage({ settings = {}, overrides = {}, defaults = {}, board = {}
       }
       body = { settings: { ...s.saved, ...Object.fromEntries(AUTO_KEYS.map((k) => [k, k in s.overrides ? s.overrides[k] : s.defaults[k]])) }, overrides: { ...s.overrides }, defaults: s.defaults };
     }
-    return { ok: true, status: 200, text: async () => JSON.stringify(body), json: async () => body };
+    return jsonResponse(body);
   };
   if (dom) root.innerHTML = page.win.AppViews.settings.markup({}, {});
   s.view = page.win.AppViews.settings.create(s.root, '/orch', ctx);
@@ -1331,7 +1333,7 @@ test("Board Settings' Reviewers with an empty hub list says so and links Hub set
   const root = new page.El();
   page.win.fetch = async (url) => {
     const body = url.endsWith('/api/board') ? { reviewers: [] } : {};
-    return { ok: true, status: 200, text: async () => JSON.stringify(body), json: async () => body };
+    return jsonResponse(body);
   };
   const view = page.win.AppViews.settings.create(root, '/orch', {});
   view.mount();
@@ -1377,7 +1379,7 @@ test('Board Settings shows Merging above Overrides on every board on a Git repo,
     const view = page.win.AppViews.settings.create(root, '/orch', {});
     page.win.fetch = async (url) => {
       const body = url.includes('board-repo') ? repoBody : url.endsWith('/api/settings') ? { settings, overrides: {}, defaults: {} } : {};
-      return { ok: true, status: 200, text: async () => JSON.stringify(body), json: async () => body };
+      return jsonResponse(body);
     };
     view.mount();
     await tick();
@@ -1457,7 +1459,7 @@ async function closeBoardSheet({ closure, agree = () => false }) {
       return new Promise((resolve) => { s.answer = resolve; });
     }
     const body = url === '/_hub/close-board/shop' ? closure : {};
-    return { ok: true, status: 200, text: async () => JSON.stringify(body), json: async () => body };
+    return jsonResponse(body);
   };
   s.sheet = root.querySelector('#closeBoardSheet');
   s.confirm = root.querySelector('#closeBoardConfirm');
@@ -1506,13 +1508,13 @@ test("Board Settings' Close board sheet warns about active work, takes no typed 
   s.hold();
   assert.deepEqual(s.posts, [['/_hub/close-board', { route: 'shop', name: 'The Shop' }, 'application/json']], 'a hold while it is on its way sends no second one');
   assert.deepEqual(s.opened, []);
-  s.answer({ ok: false, status: 409, json: async () => ({ error: 'Session did not stop.' }) });
+  s.answer(jsonResponse({ error: 'Session did not stop.' }, 409));
   await s.settle();
   assert.equal(s.root.querySelector('#closeBoardError').textContent, 'Session did not stop.');
   assert.equal(s.sheet.open, true);
   assert.equal(s.confirm.disabled, false);
   s.hold();
-  s.answer({ ok: true, json: async () => ({ next: '/_hub/' }) });
+  s.answer(jsonResponse({ next: '/_hub/' }));
   await s.settle();
   assert.deepEqual(s.opened, ['/_hub/']);
   assert.equal(s.changed, 1);
@@ -1560,7 +1562,7 @@ test('Board Settings offers Close board once its closure loads', async () => {
   const root = new page.El();
   page.win.fetch = async (url) => {
     const body = url === '/_hub/close-board/dev' ? { title: 'Dev', prs: [], builders: [] } : {};
-    return { ok: true, status: 200, text: async () => JSON.stringify(body), json: async () => body };
+    return jsonResponse(body);
   };
   const view = page.win.AppViews.settings.create(root, '/dev', {});
   view.mount();
@@ -1591,7 +1593,7 @@ async function renameBoardSheet(drafts = draftServer()) {
       const problem = !/^[A-Za-z0-9 ]+$/.test(name) ? 'A board name takes letters, digits and spaces, up to 41 characters of route.' : to === 'learn' ? '/learn is taken; pick another name.' : null;
       body = { title: 'Shop', name, to, problem, refused: !problem && to !== 'shop' && s.held ? s.held : null };
     }
-    return { ok: true, status: 200, text: async () => JSON.stringify(body), json: async () => body };
+    return jsonResponse(body);
   };
   s.sheet = root.querySelector('#renameBoardSheet');
   s.input = root.querySelector('#renameBoardName');
@@ -1663,11 +1665,11 @@ test('Rename sends the name and its route to the hub, shows its refusal in place
   assert.deepEqual(s.posts, [['/_hub/rename-board', { route: 'shop', to: 'skate-park', title: 'Skate Park' }]]);
   s.submit();
   assert.equal(s.posts.length, 1, 'a second tap while it is on its way sends nothing');
-  s.answer({ ok: false, status: 409, json: async () => ({ error: 'Its watcher (pid 4121) did not stop; rename refused.' }) });
+  s.answer(jsonResponse({ error: 'Its watcher (pid 4121) did not stop; rename refused.' }, 409));
   await s.settle();
   assert.deepEqual([s.status(), s.go.disabled, s.sheet.open, s.opened], ['Its watcher (pid 4121) did not stop; rename refused.', false, true, []]);
   s.submit();
-  s.answer({ ok: true, json: async () => ({ route: 'skate-park', title: 'Skate Park', session: 'x', left: [] }) });
+  s.answer(jsonResponse({ route: 'skate-park', title: 'Skate Park', session: 'x', left: [] }));
   await s.settle();
   assert.deepEqual([s.opened, s.changed, s.sheet.open], [['/skate-park/'], 1, false]);
   s.view.unmount();
@@ -1679,7 +1681,7 @@ test('a rename that left something naming the old address lists it, and Open boa
   await s.open();
   await s.type('Skate Park');
   s.submit();
-  s.answer({ ok: true, json: async () => ({ route: 'skate-park', title: 'Skate Park', left: ['/w/t-12: fatal: not a git repository'] }) });
+  s.answer(jsonResponse({ route: 'skate-park', title: 'Skate Park', left: ['/w/t-12: fatal: not a git repository'] }));
   await s.settle();
   assert.deepEqual([s.opened, s.root.querySelector('#renameBoardDone').hidden, s.root.querySelector('#renameBoardForm').hidden], [[], false, true]);
   assert.match(s.root.querySelector('#renameBoardLeft').innerHTML, /<li>\/w\/t-12: fatal: not a git repository<\/li>/);
@@ -1707,7 +1709,7 @@ async function closedBoardsSettings({ answer, confirm }) {
       const { ok, out } = await answer(url);
       return { ok, status: ok ? 200 : 409, json: async () => out };
     }
-    return { ok: true, json: async () => structuredClone(d) };
+    return jsonResponse(structuredClone(d));
   };
   s.view = page.win.HubSettings.create(root, 'https://mac.ts.net/_hub', { view: { hash: '#closed' }, sidebarChanged: () => s.changed++ });
   s.settle = () => new Promise((resolve) => setImmediate(resolve));
@@ -1810,7 +1812,7 @@ test('a close that left something lists every entry whole in a sheet of the page
     /** @type {any} */ (s.page.win.document).body = Object.assign(new s.page.El(), { appendChild: (el) => { sheets.push(el); return el; } });
     await s.openSheet();
     s.hold();
-    s.answer({ ok: true, json: async () => ({ next: '/_hub/', kept }) });
+    s.answer(jsonResponse({ next: '/_hub/', kept }));
     await s.settle();
     assert.deepEqual(s.opened, ['/_hub/']);
     assert.equal(sheets.length, kept.length ? 1 : 0);
@@ -1909,7 +1911,7 @@ test("a Hub page form shows its change at once and pulses until the hub has it: 
     if (submitter) submitter.name = submitter.getAttribute('name');
     page.fire(form.closest('.hub-settings') || root, 'submit', { target: form, submitter });
   };
-  const ok = async () => { answer({ ok: true, json: async () => structuredClone(hub) }); await settle(); };
+  const ok = async () => { answer(jsonResponse(structuredClone(hub))); await settle(); };
 
   const codex = () => root.querySelector('form[action="/_hub/settings/codex"]');
   submit(codex(), codex().querySelector('button[value="half"]'));
@@ -1934,7 +1936,7 @@ test("a Hub page form shows its change at once and pulses until the hub has it: 
   submit(job.closest('form'), null);
   assert.deepEqual([job.checked, job.disabled, changing(job)], [true, false, 'saving']);
   assert.deepEqual(posts.at(-1), ['/_hub/settings/overnight', 'job=triage&value=on']);
-  answer({ ok: true, json: async () => structuredClone({ ...settings, nightly: { ...settings.nightly, jobs: [overnightJob(true)] } }) });
+  answer(jsonResponse(structuredClone({ ...settings, nightly: { ...settings.nightly, jobs: [overnightJob(true)] } })));
   await settle();
   const after = root.querySelector('.settings-modal input[type="checkbox"][data-submit]');
   assert.deepEqual([after.hasAttribute('checked'), changing(after)], [true, null]);
@@ -2487,7 +2489,7 @@ test("a board view keeps the board and its change number in IndexedDB, and the n
   const site = 'https://mac.ts.net/board-a';
   const asked = [];
   const board = { title: 'A', version: 1762400000005, generatedAt: '2026-10-29T10:00:00.000Z', items: [{ key: 'w/A', lane: 'todo', title: 'Kept', changed: 1762400000005 }], files: [], needs: [], answers: [], owner: [], ownerTopics: [] };
-  page.win.fetch = async (url) => { asked.push(url); return { ok: true, status: 200, json: async () => board }; };
+  page.win.fetch = async (url) => { asked.push(url); return jsonResponse(board); };
   const left = page.win.BoardView.create(new page.El(), site);
   left.mount();
   await drain(() => left.B.state.board?.version === board.version, 'the first load lands');
@@ -2539,7 +2541,7 @@ test("a saved copy the board can't draw is dropped and the whole board loads", a
   const undrawable = { ...board, version: 7, items: [{ ...board.items[0], prs: 'not a list' }] };
   await win.BoardUI.saveBoard(`${site}/`, win.BoardUI.copyOf(undrawable, win.BoardUI.keptMaps(), { shape: '1', savedAt: '2026-10-29T09:00:00.000Z' }), null);
   const asked = [];
-  win.fetch = async (url) => { asked.push(url); return { ok: true, status: 200, json: async () => board }; };
+  win.fetch = async (url) => { asked.push(url); return jsonResponse(board); };
   const root = /** @type {any} */ (new page.El());
   const view = win.BoardView.create(root, site);
   view.mount();
@@ -2575,7 +2577,7 @@ test("with no copy to show, a board out of reach shows the landing for its state
   page.runIntervals(5000);
   assert.equal(asked.length, sent, 'nothing brings a removed board back by itself');
 
-  answer = { ok: true, status: 200, json: async () => board };
+  answer = jsonResponse(board);
   await view.B.loadBoard();
   assert.deepEqual([landing.hidden, root.classList.contains('down'), root.classList.contains('offline'), root.dataset.board], [true, false, false, 'fresh']);
   view.unmount();
@@ -2590,8 +2592,8 @@ function loadingBoard({ width = 390, board: answerBoard }) {
   const { Element } = miniDom(page.Target, page.win.document);
   const asked = [];
   page.win.fetch = (url, opts = {}) => {
-    if (url.includes('/api/notes')) return Promise.resolve({ ok: true, status: 200, json: async () => ({ notes: {} }) });
-    if (!url.includes('/api/board')) return Promise.resolve({ ok: true, status: 200, json: async () => [], text: async () => '[]' });
+    if (url.includes('/api/notes')) return Promise.resolve(jsonResponse({ notes: {} }));
+    if (!url.includes('/api/board')) return Promise.resolve(jsonResponse([]));
     asked.push(url);
     return answerBoard(opts);
   };
@@ -2606,7 +2608,7 @@ function loadingBoard({ width = 390, board: answerBoard }) {
 test("a board with no saved copy opens on one loading screen over the lanes and the pane, with its name; from 5 s a line says the host is slow; the first paint lifts it with both panes drawn", async () => {
   const board = { ...boardOf([workCard('T1')]), title: 'Hub Orchestrator', version: 3 };
   let answer = null;
-  const b = loadingBoard({ width: 1200, board: () => new Promise((resolve) => { answer = () => resolve({ ok: true, status: 200, json: async () => structuredClone(board) }); }) });
+  const b = loadingBoard({ width: 1200, board: () => new Promise((resolve) => { answer = () => resolve(jsonResponse(structuredClone(board))); }) });
   await drain(() => answer, 'the board load asked');
   assert.equal(b.root.classList.contains('loading'), true);
   assert.match(b.root.querySelector('#boardLoading').textContent, /Hub Orchestrator/, "the screen names the board");
@@ -2626,7 +2628,7 @@ test('the loading screen shows only for a load still waiting after 500 ms; one t
   const board = { ...boardOf([workCard('T1')]), title: 'Hub Orchestrator', version: 3 };
   for (const slow of [false, true]) {
     let answer = null;
-    const b = loadingBoard({ board: () => new Promise((resolve) => { answer = () => resolve({ ok: true, status: 200, json: async () => structuredClone(board) }); }) });
+    const b = loadingBoard({ board: () => new Promise((resolve) => { answer = () => resolve(jsonResponse(structuredClone(board))); }) });
     const shown = () => b.root.classList.contains('loading-shown');
     await drain(() => answer, 'the board load asked');
     b.page.runTimers(499);
@@ -2677,7 +2679,7 @@ test('a board that throws while drawing shows the landing with the error and an 
   const good = { title: 'A', version: 7, generatedAt: '2026-10-29T10:00:00.000Z', items: [{ key: 'w/A', lane: 'todo', title: 'Kept', changed: 7 }], files: [], needs: [], answers: [], owner: [], ownerTopics: [] };
   const bad = { ...good, version: 8, generatedAt: '2026-10-29T10:01:00.000Z', items: [{ ...good.items[0], prs: 'not a list' }] };
   let answer = bad;
-  page.win.fetch = async () => ({ ok: true, status: 200, json: async () => answer });
+  page.win.fetch = async () => jsonResponse(answer);
   let reloads = 0;
   page.win.location.reload = () => { reloads++; };
   const logged = [];
@@ -2757,7 +2759,7 @@ test("out of reach, the sheet shows a task's notes the board's copy lacks as the
   b.page.win.fetch = async (url, opts) => {
     if (!new URL(url, 'https://mac.ts.net/').pathname.endsWith('/api/notes')) return online(url, opts);
     if (down) throw new TypeError('Failed to fetch');
-    return { ok: true, status: 200, text: async () => JSON.stringify(answer) };
+    return jsonResponse(answer);
   };
   const sheet = b.root.querySelector('#readerSheet');
   const text = () => sheet.querySelector('.reader-body').textContent;
@@ -2806,7 +2808,7 @@ test("a sync deletes the copies of notes once opened whose task has left the boa
     const u = new URL(url, 'https://mac.ts.net/');
     if (down) throw new TypeError('Failed to fetch');
     if (!u.pathname.endsWith('/api/notes')) return online(url, opts);
-    return { ok: true, status: 200, text: async () => JSON.stringify({ key: 'w/Z9', ref: 'INT-9', title: 'Nine', markdown: '# Plan' }) };
+    return jsonResponse({ key: 'w/Z9', ref: 'INT-9', title: 'Nine', markdown: '# Plan' });
   };
   const { pageCopy } = b.page.win.BoardUI;
   const url = (key, route = 'board-a') => `https://mac.ts.net/${route}/api/notes?item=${encodeURIComponent(key)}`;
@@ -2834,7 +2836,7 @@ test("out of reach, Board Settings shows each part's last answer here under its 
   const idb = memoryIndexedDB();
   page.win.indexedDB = idb;
   page.win.document.getElementById = () => new page.El();
-  page.win.fetch = async (url) => { const body = url.endsWith('/api/board') ? { kind: 'web', reviewers: [] } : url.endsWith('/api/settings') ? { settings: { auto_close: true }, overrides: { auto_close: true }, defaults: {} } : url.endsWith('/api/build-targets') ? { targets: [] } : url.endsWith('/api/permissions') ? { permissions: [] } : url.endsWith('/api/schedules') ? { schedules: [] } : url.endsWith('/api/scripts') ? { scripts: [], repo: [], repo_text: {}, off: [], back_on: [], to_repo: {}, shared: [], saved_at: {} } : {}; return { ok: true, status: 200, text: async () => JSON.stringify(body), json: async () => body }; };
+  page.win.fetch = async (url) => { const body = url.endsWith('/api/board') ? { kind: 'web', reviewers: [] } : url.endsWith('/api/settings') ? { settings: { auto_close: true }, overrides: { auto_close: true }, defaults: {} } : url.endsWith('/api/build-targets') ? { targets: [] } : url.endsWith('/api/permissions') ? { permissions: [] } : url.endsWith('/api/schedules') ? { schedules: [] } : url.endsWith('/api/scripts') ? { scripts: [], repo: [], repo_text: {}, off: [], back_on: [], to_repo: {}, shared: [], saved_at: {} } : {}; return jsonResponse(body); };
   const live = page.win.AppViews.settings.create(new page.El(), '/orch', {});
   live.mount();
   await drain(() => idb.pages?.has('https://mac.ts.net/orch/api/settings'), 'the answers saved');
@@ -2879,7 +2881,7 @@ test("a whole board carries no threads, so once it has drawn one answer brings t
     const u = new URL(url);
     asked.push([u.pathname.slice('/board-a/'.length) + u.search, leftRoot.dataset.board]);
     const body = u.pathname.endsWith('/api/sync') ? syncOf(board, u.searchParams.get('cards'), threads) : board;
-    return { ok: true, status: 200, json: async () => structuredClone(body) };
+    return jsonResponse(structuredClone(body));
   };
   const left = page.win.BoardView.create(leftRoot, site);
   left.mount();
@@ -2925,7 +2927,7 @@ test("a page closed before the Done cards' answer came saves what it still owes,
     if (opts?.headers?.['if-none-match']) return { ok: false, status: 304 };
     const body = u.pathname.endsWith('/api/sync') ? syncOf(board, u.searchParams.get('cards'), {}, { 'w/A1': '# Open', 'w/D1': '# Done' })
       : u.searchParams.has('since') ? { since: 7, version: 7, generatedAt: board.generatedAt, set: {}, unset: [], lists: {} } : board;
-    return { ok: true, status: 200, json: async () => structuredClone(body) };
+    return jsonResponse(structuredClone(body));
   };
   const left = page.win.BoardView.create(new page.El(), site);
   left.mount();
@@ -2968,7 +2970,7 @@ async function savedBoard({ items = [workCard('A1')], threads = {}, runs = {}, l
     if (opts?.headers?.['if-none-match'] === `"${version}"`) return { ok: false, status: 304 };
     const body = u.pathname.endsWith('/api/sync') ? { ...syncOf(board, u.searchParams.get('cards'), threads), runs }
       : since ? { since: Number(since), version, generatedAt: new Date(Date.parse(board.generatedAt) + version).toISOString(), set: {}, unset: [], lists: {} } : board;
-    return { ok: true, status: 200, json: async () => structuredClone(body) };
+    return jsonResponse(structuredClone(body));
   };
   let signalled;
   const open = () => {
@@ -3154,7 +3156,7 @@ test("an open card's thread that answers before its whole board waits for that b
   const item = (ticket) => ({ key: 'hub/T-2', id: 'T-2', ref: ticket || 'T-2', ticket: ticket ? { id: ticket } : null, lane: 'todo', title: 'Two', kind: 'work' });
   const boardOf = (version, ticket) => ({ title: 'A', version, generatedAt: `2026-11-12T23:3${version}:00.000Z`, items: [item(ticket)], files: [], needs: [], answers: [], owner: [], ownerTopics: [] });
   const made = [{ ts: '2026-11-12T23:34:09.229Z', who: 'claude', kind: 'hub', line: 'ticket-made', mark: 'Created ticket', words: 'Created ticket', card: 'hub/T-2', text: 'Created ticket #631', link: '#selectedCard=hub%2FT-2' }];
-  const answer = (body) => ({ ok: true, status: 200, json: async () => body });
+  const answer = (body) => jsonResponse(body);
   let release;
   const held = new Promise((resolve) => { release = resolve; });
   let threadAnswered = false;
@@ -3357,7 +3359,7 @@ test('no move in the app adds a history entry: a board, the Hub page, a framed p
   board.orchestratorWaits = [{ key: 'w/A2', ref: 'A2', title: 'Work A2', kind: 'calls', since: new Date(NOW - 60000).toISOString(), tone: 'red' }];
   // The Hub page's own answers never come: only its place in the history counts here.
   const fetch = (url) => (String(url).startsWith('/_hub/') ? new Promise(() => {})
-    : Promise.resolve({ ok: true, status: 200, json: async () => structuredClone(new URL(url, 'https://mac.ts.net/').pathname.endsWith('/api/board') ? board : []) }));
+    : Promise.resolve(jsonResponse(structuredClone(new URL(url, 'https://mac.ts.net/').pathname.endsWith('/api/board') ? board : []))));
   /** @type {any} */
   const s = await shellPage('/shop/', { fetch, realBoards: true });
   const settle = async () => { for (let i = 0; i < 12; i++) await new Promise((r) => setImmediate(r)); };
@@ -3403,7 +3405,7 @@ test('no move in the app adds a history entry: a board, the Hub page, a framed p
 });
 
 test("under a board's open Settings, a link to a card opens the card and leaves Settings open, with no history entry", async () => {
-  const fetch = async (url) => ({ ok: true, status: 200, json: async () => structuredClone(new URL(url, 'https://mac.ts.net/').pathname.endsWith('/api/board') ? boardOf([workCard('A1')]) : []) });
+  const fetch = async (url) => jsonResponse(structuredClone(new URL(url, 'https://mac.ts.net/').pathname.endsWith('/api/board') ? boardOf([workCard('A1')]) : []));
   /** @type {any} */
   const s = await shellPage('/shop/settings.html', { fetch, realBoards: true });
   const settle = async () => { for (let i = 0; i < 12; i++) await new Promise((r) => setImmediate(r)); };
@@ -3479,18 +3481,12 @@ test('the shell uses the inline or fetched boot code, adopts the first live code
   for (const boot of ['inline', 'fetched', 'cached', 'unversioned']) {
     const storage = memoryStorage([['hub:sidebar', JSON.stringify({ code: 'stored', sites: [] })]]);
     const data = { code: 'boot', sites: [] };
-    const sources = [];
-    class EventSource {
-      static CLOSED = 2;
-      constructor() { this.readyState = 1; this.listeners = new Map(); sources.push(this); }
-      addEventListener(type, fn) { this.listeners.set(type, fn); }
-      close() { this.readyState = EventSource.CLOSED; }
-    }
+    const { EventSource, sources } = fakeEventSource();
     let reloads = 0;
     const { win, doc, page } = await shellPage('/_hub/', {
       sidebarData: boot === 'inline' ? data : boot === 'unversioned' ? { sites: [] } : null,
       fetch: (url) => url === '/_hub/sidebar.json'
-        ? boot === 'cached' ? Promise.reject(new Error('offline')) : Promise.resolve({ ok: true, json: async () => data })
+        ? boot === 'cached' ? Promise.reject(new Error('offline')) : Promise.resolve(jsonResponse(data))
         : new Promise(() => {}),
       EventSource, storage, reload: () => reloads++,
     });
@@ -3500,7 +3496,7 @@ test('the shell uses the inline or fetched boot code, adopts the first live code
     win.AppShell.codeSeen('');
     win.AppShell.codeSeen(null);
     const first = boot === 'inline' || boot === 'fetched' ? 'boot' : 'first live';
-    sources[0].listeners.get('sidebar')({ data: JSON.stringify({ code: first, sites: [] }) });
+    sources[0].emit('sidebar', { code: first, sites: [] });
     assert.equal(region.innerHTML, '', boot);
     win.fetch = async () => new Response(JSON.stringify({ version: 'new' }), { headers: { 'x-hub-code': 'new' } });
     let paints = 0;
@@ -3516,7 +3512,7 @@ test('the shell uses the inline or fetched boot code, adopts the first live code
     assert.ok(button, boot);
     assert.equal(doc.activeElement, logo);
     assert.equal(logo.getAttribute('aria-label'), 'Boards, idle, new version ready');
-    sources[0].listeners.get('sidebar')({ data: JSON.stringify({ code: 'newer', sites: [] }) });
+    sources[0].emit('sidebar', { code: 'newer', sites: [] });
     win.AppShell.codeSeen(first);
     assert.equal(doc.querySelector('.sb-update'), region);
     assert.equal(region.querySelector('[data-app-reload]'), button);
@@ -3531,25 +3527,19 @@ test('the shell uses the inline or fetched boot code, adopts the first live code
 
 test("the hub stream's hub event has a shown hub page read again, and a board page asks for nothing on it", async () => {
   for (const { path, asks } of [{ path: '/_hub/', asks: ['/_hub/api/hub', '/_hub/api/settings'] }, { path: '/shop/', asks: [] }]) {
-    const sources = [];
-    class EventSource {
-      static CLOSED = 2;
-      constructor() { this.readyState = 1; this.listeners = new Map(); sources.push(this); }
-      addEventListener(type, fn) { this.listeners.set(type, fn); }
-      close() { this.readyState = EventSource.CLOSED; }
-    }
+    const { EventSource, sources } = fakeEventSource();
     const asked = [];
     const { win } = /** @type {any} */ (await shellPage(path, /** @type {any} */ ({ EventSource, realBoards: true, fetch: async (url) => { asked.push(url); throw new Error('offline'); } })));
     await hubSettle();
     asked.length = 0;
-    sources[0].listeners.get('hub')({ data: '{}' });
+    sources[0].emit('hub', {});
     await hubSettle();
     assert.deepEqual(asked.map((u) => new URL(u, 'https://mac.ts.net/').pathname).filter((p) => p !== '/_hub/devices').sort(), asks, path);
     if (path === '/_hub/') {
       win.AppShell.open('/shop/');
       await hubSettle();
       asked.length = 0;
-      sources[0].listeners.get('hub')({ data: '{}' });
+      sources[0].emit('hub', {});
       await hubSettle();
       assert.deepEqual(asked, [], 'a hub page left reads nothing');
     }
@@ -3567,6 +3557,12 @@ class HandSource {
     for (const fn of this.fns.get(type) || []) fn({ type, data: JSON.stringify(data) });
   }
   close() { this.readyState = HandSource.CLOSED; }
+}
+// An EventSource for a page, and each stream the page opened, in order.
+function fakeEventSource() {
+  const sources = [];
+  class EventSource extends HandSource { constructor() { super(); sources.push(this); } }
+  return { EventSource, sources };
 }
 
 // A page of /shop/ or /_hub/, booted as app.html does it. asked: the stream's and the first view's reads, in order, and
@@ -3589,7 +3585,7 @@ async function bootedPage({ path = '/shop/', hold = false, before = () => {} } =
     if (u.pathname === '/shop/api/board') asked.push(u.pathname);
     const body = structuredClone(u.pathname === '/shop/api/board' ? shop() : syncOf(shop(), u.searchParams.get('cards')));
     await held;
-    return { ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body) };
+    return jsonResponse(body);
   };
   const page = {
     asked, release, sources, stream: () => sources.at(-1),
@@ -3696,8 +3692,7 @@ test("the hub page's stream is asked for first too: a change heard while its fir
 });
 
 test('a page app.html asked no stream for, such as in a frame with no shell around it, asks once more as its stream opens', async () => {
-  const sources = [];
-  class EventSource extends HandSource { constructor() { super(); sources.push(this); } }
+  const { EventSource, sources } = fakeEventSource();
   const asked = [];
   await shellPage('/_hub/', { EventSource, fetch: async (url) => { asked.push(url); throw new Error('offline'); } });
   await hubSettle();
@@ -3747,54 +3742,9 @@ test('a reload forgets the saved shell and waits for the worker reply or one sec
 
 test('an open shell shows new hub code before the next Hub paint and reloads only on a tap', async (t) => {
   const dir = web;
-  const streams = new Set();
-  t.after(() => { for (const stream of streams) stream.close(); });
   write(path.join(dir, 'manifest.json'), { version: 1, sites: {} });
-  const hub = await inProcessHub(t);
-  const base = hub.base;
-  // Resolves on the stream's first sidebar event.
-  let heard;
-  const received = new Promise((resolve) => { heard = resolve; });
-  class EventSource {
-    static CLOSED = 2;
-    constructor(url) {
-      this.readyState = 0;
-      this.listeners = new Map();
-      streams.add(this);
-      const drop = () => {
-        if (this.readyState === EventSource.CLOSED) return;
-        this.readyState = EventSource.CLOSED;
-        this.emit('error', {});
-      };
-      this.req = http.get(new URL(url, base), (res) => {
-        this.res = res;
-        this.readyState = 1;
-        this.emit('open', {});
-        let buffer = '';
-        res.setEncoding('utf8');
-        res.on('data', (chunk) => {
-          buffer += chunk.replace(/\r\n/g, '\n');
-          for (let i = buffer.indexOf('\n\n'); i >= 0; i = buffer.indexOf('\n\n')) {
-            const block = buffer.slice(0, i);
-            buffer = buffer.slice(i + 2);
-            const type = /^event: ?(.+)$/m.exec(block)?.[1];
-            const data = /^data: ?(.+)$/m.exec(block)?.[1];
-            if (type === 'sidebar') heard();
-            if (type && data) this.emit(type, { data });
-          }
-        });
-        res.on('error', drop);
-        res.on('close', drop);
-      });
-      this.req.on('error', drop);
-    }
-    addEventListener(type, fn) {
-      if (!this.listeners.has(type)) this.listeners.set(type, []);
-      this.listeners.get(type).push(fn);
-    }
-    emit(type, event) { for (const fn of this.listeners.get(type) || []) fn(event); }
-    close() { this.readyState = EventSource.CLOSED; this.req.destroy(); this.res?.destroy(); streams.delete(this); }
-  }
+  const { base } = await inProcessHub(t);
+  const { EventSource, sources } = fakeEventSource();
   const sidebar = await fetch(`${base}/_hub/sidebar.json`);
   const sidebarData = await sidebar.json();
   assert.ok(sidebarData.code);
@@ -3822,7 +3772,7 @@ test('an open shell shows new hub code before the next Hub paint and reloads onl
     set(value) { paints.push(Boolean(doc.querySelector('.sb-update [data-app-reload]'))); innerHTML.set.call(this, value); painted(); },
   });
   while (!status.innerHTML) await nextPaint();
-  await received;
+  sources[0].emit('sidebar', sidebarData);
   assert.equal(region.innerHTML, '');
   assert.equal(doc.querySelector('[data-app-reload]'), null);
   assert.equal(logo.getAttribute('aria-label'), 'Boards, idle');
@@ -4004,7 +3954,6 @@ function repoPage(wide = true, drafts = draftServer()) {
 const tick = () => new Promise(setImmediate);
 const repoList = [{ github: 'owner/project', private: true, pushedAt: '2026-10-31T12:00:00Z', description: 'The project', clone: '/clone/.repos/owner/project', cloned: false, shared: [] },
   { github: 'org/tools', private: false, pushedAt: '2026-10-01T12:00:00Z', description: 'Tools', clone: '/clone/.repos/org/tools', cloned: true, shared: [{ route: 'tools', title: 'Tools board' }] }];
-const repoResponse = (body) => ({ ok: true, status: 200, text: async () => JSON.stringify(body), json: async () => body });
 
 test('New board chooses a searchable repo before board details, defaults its branch, posts JSON, and a failed start opens a sheet that retries or dismisses it on rail and drawer', async () => {
   for (const wide of [true, false]) {
@@ -4017,21 +3966,21 @@ test('New board chooses a searchable repo before board details, defaults its bra
     let retryRefusal = 'Couldn’t stop its earlier session: no such job';
     const posted = [], keyPosts = [];
     win.fetch = async (url, options = {}) => {
-      if (url === '/_hub/sidebar.json') return repoResponse(data);
-      if (url === '/_hub/repos') return repoResponse({ signedIn: true, repos: repoList });
-      if (url.startsWith('/_hub/branches')) return repoResponse({ defaultBranch: 'trunk', branches: ['trunk', 'release/next'] });
-      if (url === '/_hub/api/linear') return repoResponse(hubKey ? { set: true, workspace: 'Acme', url_key: 'acme', teams: [{ key: 'ENG', name: 'Engineering' }], projects: [{ team: 'ENG', id: 'p1', name: 'Existing' }] } : { set: false });
-      if (url === '/_hub/api/settings') return repoResponse({ linear: { set: false, title: 'No key', sub: 'Make a personal API key in Linear, then paste it here.', summary: 'No key' } });
-      if (url === '/_hub/settings/linear') { keyPosts.push(String(options.body)); hubKey = true; return repoResponse({ linear: { set: true, title: 'Acme workspace', sub: 'Key ••••••••', summary: 'Key set · Acme workspace' } }); }
+      if (url === '/_hub/sidebar.json') return jsonResponse(data);
+      if (url === '/_hub/repos') return jsonResponse({ signedIn: true, repos: repoList });
+      if (url.startsWith('/_hub/branches')) return jsonResponse({ defaultBranch: 'trunk', branches: ['trunk', 'release/next'] });
+      if (url === '/_hub/api/linear') return jsonResponse(hubKey ? { set: true, workspace: 'Acme', url_key: 'acme', teams: [{ key: 'ENG', name: 'Engineering' }], projects: [{ team: 'ENG', id: 'p1', name: 'Existing' }] } : { set: false });
+      if (url === '/_hub/api/settings') return jsonResponse({ linear: { set: false, title: 'No key', sub: 'Make a personal API key in Linear, then paste it here.', summary: 'No key' } });
+      if (url === '/_hub/settings/linear') { keyPosts.push(String(options.body)); hubKey = true; return jsonResponse({ linear: { set: true, title: 'Acme workspace', sub: 'Key ••••••••', summary: 'Key set · Acme workspace' } }); }
       posted.push([url, options.method, options.body && JSON.parse(options.body), options.headers?.['content-type']]);
-      if (options.method === 'DELETE') { data = { ...data, starting: [] }; return repoResponse({}); }
+      if (options.method === 'DELETE') { data = { ...data, starting: [] }; return jsonResponse({}); }
       if (url.endsWith('/retry')) {
-        if (retryRefusal) return { ok: false, status: 400, json: async () => ({ error: retryRefusal }) };
+        if (retryRefusal) return jsonResponse({ error: retryRefusal }, 400);
         data = { ...data, starting: [{ route: 'backend-audit', title: 'Backend audit', repo: repoList[0].clone, step: 'cloning', stepAt: new Date(NOW).toISOString(), askedAt: new Date(NOW).toISOString(), failed: false }] };
-        return repoResponse({ route: 'backend-audit' });
+        return jsonResponse({ route: 'backend-audit' });
       }
-      if (refusal) return { ok: false, json: async () => ({ error: refusal }) };
-      return new Promise((resolve) => { finish = () => { data = { ...data, starting: [{ route: 'backend-audit', title: 'Backend audit', repo: repoList[0].clone, step: 'cloning', stepAt: new Date(NOW).toISOString(), failed: false }] }; resolve(repoResponse({ route: 'backend-audit' })); }; });
+      if (refusal) return jsonResponse({ error: refusal }, 400);
+      return new Promise((resolve) => { finish = () => { data = { ...data, starting: [{ route: 'backend-audit', title: 'Backend audit', repo: repoList[0].clone, step: 'cloning', stepAt: new Date(NOW).toISOString(), failed: false }] }; resolve(jsonResponse({ route: 'backend-audit' })); }; });
     };
     const sidebar = win.Sidebar.mount({ data });
     const aside = doc.getElementById('sidebar');
@@ -4182,10 +4131,10 @@ test('a course resumed with no signal reads retrying on its row, its ✕ takes i
   let down = true, refusal = null;
   const posted = [], notices = [];
   win.fetch = async (url, options = {}) => {
-    if (url !== '/_hub/resume-course') return repoResponse({ sites: [course], starting: [] });
+    if (url !== '/_hub/resume-course') return jsonResponse({ sites: [course], starting: [] });
     if (down) throw new TypeError('Failed to fetch');
     posted.push(JSON.parse(options.body));
-    return refusal ? { ok: false, status: 409, json: async () => ({ error: refusal }) } : repoResponse({});
+    return refusal ? jsonResponse({ error: refusal }, 409) : jsonResponse({});
   };
   win.BoardDialogs.confirm = async () => true;
   win.BoardDialogs.notice = async (why) => { notices.push(why); };
@@ -4227,10 +4176,10 @@ test("a failed start's Retry with no signal keeps its button marked, goes once b
   let down = true, refusal = 'Its folder is in use.';
   const posted = [];
   win.fetch = async (url, options = {}) => {
-    if (url === '/_hub/sidebar.json') return repoResponse({ sites: [], starting: [] });
+    if (url === '/_hub/sidebar.json') return jsonResponse({ sites: [], starting: [] });
     if (down) throw new TypeError('Failed to fetch');
     posted.push([options.method, url]);
-    return refusal ? { ok: false, status: 400, json: async () => ({ error: refusal }) } : repoResponse({});
+    return refusal ? jsonResponse({ error: refusal }, 400) : jsonResponse({});
   };
   win.Sidebar.mount({ data: { sites: [], starting: [failed] } });
   const aside = doc.getElementById('sidebar');
@@ -4271,8 +4220,8 @@ test("this device's notifications turned on with no signal ask for permission in
   win.fetch = async (url, options = {}) => {
     if (down) throw new TypeError('Failed to fetch');
     posted.push([url, options.body && JSON.parse(options.body)]);
-    if (refusal) return { ok: false, status: 400, json: async () => ({ error: refusal }) };
-    return repoResponse(url === '/_hub/push/key' ? { key: 'AQID' } : { on: true });
+    if (refusal) return jsonResponse({ error: refusal }, 400);
+    return jsonResponse(url === '/_hub/push/key' ? { key: 'AQID' } : { on: true });
   };
   doc.body.insertAdjacentHTML('beforeend', '<input type="checkbox" data-here>');
   const device = win.HubKit.device({ alive: () => true, atUnmount() {}, on() {} }, { paint() {} });
@@ -4305,14 +4254,14 @@ test('New opens on Board, and its Course posts a name, what to learn and an opti
   const posted = [];
   const hono = { github: 'honojs/hono', private: false, pushedAt: '', description: '', clone: '/clone/.repos/honojs/hono', cloned: false, shared: [], listed: false };
   win.fetch = async (url, options = {}) => {
-    if (url === '/_hub/sidebar.json') return repoResponse(data);
-    if (url === '/_hub/repos') return repoResponse({ signedIn: true, repos: repoList, recent: { remotes: [], folders: [{ folder: '~/dev/shop', path: '/home/o/dev/shop', by: ['Shop'] }, { folder: '~/Documents/rust-book', path: '/home/o/Documents/rust-book', by: ['Rust'] }] } });
-    if (url === '/_hub/repo?github=honojs%2Fhono') return repoResponse(hono);
-    if (url === '/_hub/repo?github=acme%2Fgone') return { ok: false, json: async () => ({ error: "Not found, or you don't have access." }) };
+    if (url === '/_hub/sidebar.json') return jsonResponse(data);
+    if (url === '/_hub/repos') return jsonResponse({ signedIn: true, repos: repoList, recent: { remotes: [], folders: [{ folder: '~/dev/shop', path: '/home/o/dev/shop', by: ['Shop'] }, { folder: '~/Documents/rust-book', path: '/home/o/Documents/rust-book', by: ['Rust'] }] } });
+    if (url === '/_hub/repo?github=honojs%2Fhono') return jsonResponse(hono);
+    if (url === '/_hub/repo?github=acme%2Fgone') return jsonResponse({ error: "Not found, or you don't have access." }, 400);
     posted.push([url, options.method, JSON.parse(options.body), options.headers?.['content-type']]);
-    if (refusal) return { ok: false, json: async () => ({ error: refusal }) };
+    if (refusal) return jsonResponse({ error: refusal }, 400);
     data ={ ...data, starting: [{ route: 'rust-ownership', title: 'Rust ownership', course: true, step: 'starting', stepAt: new Date().toISOString(), failed: false }] };
-    return repoResponse({ route: 'rust-ownership' });
+    return jsonResponse({ route: 'rust-ownership' });
   };
   const sidebar = win.Sidebar.mount({ data });
   const aside = doc.getElementById('sidebar');
@@ -4382,7 +4331,7 @@ test('the repo sheet names gh auth login when signed out, retries authentication
   const urls = [];
   win.fetch = async (url) => {
     urls.push(url);
-    return repoResponse(url.startsWith('/_hub/repos') ? { signedIn, repos: repoList } : { defaultBranch: 'main', branches: ['main'] });
+    return jsonResponse(url.startsWith('/_hub/repos') ? { signedIn, repos: repoList } : { defaultBranch: 'main', branches: ['main'] });
   };
   win.BoardDialogs.repoSheet({ save: async () => {} });
   await tick();
@@ -4425,10 +4374,10 @@ test('pasted unlisted repos use the normal branch and save steps in New board', 
   let finish;
   win.fetch = async (url) => {
     urls.push(url);
-    if (url === '/_hub/repos') return repoResponse({ signedIn: true, repos: repoList });
-    if (url.startsWith('/_hub/repo?')) return new Promise((resolve) => { finish = () => resolve(repoResponse(repo)); });
+    if (url === '/_hub/repos') return jsonResponse({ signedIn: true, repos: repoList });
+    if (url.startsWith('/_hub/repo?')) return new Promise((resolve) => { finish = () => resolve(jsonResponse(repo)); });
     assert.equal(url, '/_hub/branches?github=outside%2Fproject');
-    return repoResponse({ defaultBranch: 'canary', branches: ['canary', 'release'] });
+    return jsonResponse({ defaultBranch: 'canary', branches: ['canary', 'release'] });
   };
   win.BoardDialogs.repoSheet({ save: async (input) => saved.push(JSON.parse(JSON.stringify(input))) });
   await tick();
@@ -4463,8 +4412,8 @@ test('repo links pick listed repos with no lookup, check other hosts on the hub,
   const urls = [];
   win.fetch = async (url) => {
     urls.push(url);
-    if (url === '/_hub/repos') return repoResponse({ signedIn: true, repos: repoList });
-    return { ok: false, json: async () => ({ error: "Not found, or you don't have access." }) };
+    if (url === '/_hub/repos') return jsonResponse({ signedIn: true, repos: repoList });
+    return jsonResponse({ error: "Not found, or you don't have access." }, 400);
   };
   win.BoardDialogs.repoSheet({ save: async () => {} });
   await tick();
@@ -4514,9 +4463,9 @@ test('a pasted git link on another host picks its host-labelled row, lists branc
   const repo = { remote: link, host: 'gitlab.com', name: 'gitlab.com/acme/firmware', github: '', pushedAt: '', defaultBranch: 'main', description: '', clone: '/clone/.repos/gitlab.com/acme/firmware', cloned: false, shared: [], listed: false };
   win.fetch = async (url) => {
     urls.push(url);
-    if (url === '/_hub/repos') return repoResponse({ signedIn: false, repos: [] });
-    if (url.startsWith('/_hub/repo?')) return repoResponse(repo);
-    return repoResponse({ defaultBranch: 'main', branches: ['main', 'dev'] });
+    if (url === '/_hub/repos') return jsonResponse({ signedIn: false, repos: [] });
+    if (url.startsWith('/_hub/repo?')) return jsonResponse(repo);
+    return jsonResponse({ defaultBranch: 'main', branches: ['main', 'dev'] });
   };
   win.BoardDialogs.repoSheet({ save: async (input) => saved.push(JSON.parse(JSON.stringify(input))) });
   await tick();
@@ -4559,12 +4508,12 @@ test('a path in the source field suggests folders as you type, shows what the hu
   win.fetch = async (url) => {
     urls.push(url);
     const q = new URL(url, 'https://test').searchParams;
-    if (url === '/_hub/repos') return repoResponse({ signedIn: true, repos: repoList });
-    if (url.startsWith('/_hub/folders?')) return repoResponse({ folders: Object.keys(found).filter((f) => f.startsWith(q.get('q'))) });
+    if (url === '/_hub/repos') return jsonResponse({ signedIn: true, repos: repoList });
+    if (url.startsWith('/_hub/folders?')) return jsonResponse({ folders: Object.keys(found).filter((f) => f.startsWith(q.get('q'))) });
     const at = found[q.get('path')];
-    if (at) return repoResponse(at);
-    return q.get('path') === '~' ? { ok: false, status: 400, json: async () => ({ error: 'That’s your whole home folder. Pick a folder inside it.' }) }
-      : { ok: false, status: 404, json: async () => ({ error: 'No folder there.' }) };
+    if (at) return jsonResponse(at);
+    return q.get('path') === '~' ? jsonResponse({ error: 'That’s your whole home folder. Pick a folder inside it.' }, 400)
+      : jsonResponse({ error: 'No folder there.' }, 404);
   };
   win.BoardDialogs.repoSheet({ save: async (input, selected) => saved.push(JSON.parse(JSON.stringify([input, selected]))) });
   await tick();
@@ -4648,10 +4597,10 @@ test("a course's Learn from… reads a folder through read=1, a plain folder inc
   win.fetch = async (url) => {
     urls.push(url);
     const q = new URL(url, 'https://test').searchParams;
-    if (url === '/_hub/repos') return repoResponse({ signedIn: true, repos: repoList, recent: { remotes: [{ remote: 'git@git.acme.dev:infra/deploy.git', name: 'git.acme.dev/infra/deploy', by: ['Deploy'] }], folders: [] } });
-    if (url.startsWith('/_hub/folders?')) return repoResponse({ folders: [] });
-    if (q.get('path') === '~/Documents/rust-book') return repoResponse({ folder: '~/Documents/rust-book', path: '/home/o/Documents/rust-book', git: false });
-    return { ok: false, status: 404, json: async () => ({ error: 'No folder there.' }) };
+    if (url === '/_hub/repos') return jsonResponse({ signedIn: true, repos: repoList, recent: { remotes: [{ remote: 'git@git.acme.dev:infra/deploy.git', name: 'git.acme.dev/infra/deploy', by: ['Deploy'] }], folders: [] } });
+    if (url.startsWith('/_hub/folders?')) return jsonResponse({ folders: [] });
+    if (q.get('path') === '~/Documents/rust-book') return jsonResponse({ folder: '~/Documents/rust-book', path: '/home/o/Documents/rust-book', git: false });
+    return jsonResponse({ error: 'No folder there.' }, 404);
   };
   win.BoardDialogs.repoSheet({ save: async () => {}, course: async (input) => posted.push(JSON.parse(JSON.stringify(input))) });
   await tick();
@@ -4693,7 +4642,7 @@ test('bare repo lookups debounce, cancel when edited or closed, and ignore stale
   win.clearTimeout = (id) => timers.delete(id);
   win.fetch = async (url) => {
     urls.push(url);
-    if (url === '/_hub/repos') return repoResponse({ signedIn: true, repos: repoList });
+    if (url === '/_hub/repos') return jsonResponse({ signedIn: true, repos: repoList });
     return new Promise((resolve) => pending.set(new URL(url, 'https://test').searchParams.get('github'), resolve));
   };
   win.BoardDialogs.repoSheet({ save: async () => {} });
@@ -4716,15 +4665,15 @@ test('bare repo lookups debounce, cancel when edited or closed, and ignore stale
   assert.equal(timer.ms, 500);
   timers.clear(); timer.fn();
   search('https://github.com/outside/third');
-  pending.get('outside/third')(repoResponse({ ...repoList[0], github: 'outside/third', listed: false }));
+  pending.get('outside/third')(jsonResponse({ ...repoList[0], github: 'outside/third', listed: false }));
   await tick();
-  pending.get('outside/second')({ ok: false, json: async () => ({ error: 'stale failure' }) });
+  pending.get('outside/second')(jsonResponse({ error: 'stale failure' }, 400));
   await tick();
   assert.match(sheet.querySelector('[data-source-line]').textContent, /^outside\/thirdGitHub repo/);
   assert.doesNotMatch(sheet.textContent, /stale failure/);
   search('https://github.com/outside/late');
   search('tools');
-  pending.get('outside/late')(repoResponse({ ...repoList[0], github: 'outside/late', listed: false }));
+  pending.get('outside/late')(jsonResponse({ ...repoList[0], github: 'outside/late', listed: false }));
   await tick();
   assert.ok(sheet.querySelector('[data-repo="org/tools"]'));
   assert.doesNotMatch(sheet.textContent, /outside\/late/);
@@ -4746,23 +4695,23 @@ test('Board Settings saves each Tickets change at once, shows the source and Hub
   const words = () => (hubKey === 'works' ? { set: true, title: 'Acme workspace', sub: 'Key ••••••••', summary: 'Key set · Acme workspace' }
     : { set: true, refused: true, title: 'Acme workspace', down: 'not ready', sub: `Linear refused the key. Make a new one in ${KEYS.label} and paste it here.`, keys: KEYS, summary: 'Key doesn’t work · Acme workspace' });
   page.win.fetch = async (url, options = {}) => {
-    if (url === '/_hub/api/settings') return repoResponse({ linear: words() });
-    if (url === '/_hub/settings/linear') { keyPosts.push(String(options.body)); await hold?.promise; hubKey = 'works'; return repoResponse({ linear: words() }); }
+    if (url === '/_hub/api/settings') return jsonResponse({ linear: words() });
+    if (url === '/_hub/settings/linear') { keyPosts.push(String(options.body)); await hold?.promise; hubKey = 'works'; return jsonResponse({ linear: words() }); }
     if (url === '/_hub/api/linear') {
-      return repoResponse(hubKey === 'works' ? { set: true, workspace: 'Acme', url_key: 'acme', teams: [{ key: 'ENG', name: 'Engineering' }, { key: 'OPS', name: 'Ops' }],
+      return jsonResponse(hubKey === 'works' ? { set: true, workspace: 'Acme', url_key: 'acme', teams: [{ key: 'ENG', name: 'Engineering' }, { key: 'OPS', name: 'Ops' }],
         projects: [{ team: 'ENG', id: 'p1', name: 'Existing' }, { team: 'OPS', id: 'p2', name: 'Runbooks' }] } : { set: true, refused: true, workspace: 'Acme', url_key: 'acme' });
     }
     if (url.endsWith('/api/settings')) {
       if (options.method === 'POST') {
         posts.push(JSON.parse(options.body));
         await hold?.promise;
-        if (refuse) return { ok: false, status: 400, json: async () => ({ error: 'No GitHub repo.' }) };
+        if (refuse) return jsonResponse({ error: 'No GitHub repo.' }, 400);
         settings = { ...settings, ...JSON.parse(options.body) };
       }
-      return repoResponse({ settings, overrides: {}, defaults: {} });
+      return jsonResponse({ settings, overrides: {}, defaults: {} });
     }
-    if (url.includes('board-repo')) return repoResponse({ github: 'owner/project', branch: 'main' });
-    return repoResponse({});
+    if (url.includes('board-repo')) return jsonResponse({ github: 'owner/project', branch: 'main' });
+    return jsonResponse({});
   };
   const view = page.win.AppViews.settings.create(root, 'https://mac.ts.net/orch', { dismiss: () => dismissed.push(1) });
   view.mount(); await tick();
@@ -4960,10 +4909,10 @@ test('Board Settings shows the repo as text, changes only its branch as JSON and
   page.win.BoardDialogs.branchSheet = (options) => { selected = options; return () => { closed++; }; };
   page.win.fetch = async (url, options = {}) => {
     if (url === '/_hub/board-repo/orch') {
-      if (options.method === 'POST') { posts.push([url, options.headers['content-type'], JSON.parse(options.body)]); return repoResponse({ github: 'owner/project', ...JSON.parse(options.body), repo: '/clone' }); }
-      return repoResponse({ github: 'owner/project', branch: 'main' });
+      if (options.method === 'POST') { posts.push([url, options.headers['content-type'], JSON.parse(options.body)]); return jsonResponse({ github: 'owner/project', ...JSON.parse(options.body), repo: '/clone' }); }
+      return jsonResponse({ github: 'owner/project', branch: 'main' });
     }
-    return repoResponse({});
+    return jsonResponse({});
   };
   const view = page.win.AppViews.settings.create(root, 'https://mac.ts.net/orch', { reload() {} });
   view.mount();
@@ -4983,7 +4932,7 @@ test('the branch sheet lists the fixed repo’s branches, keeps Use branch off u
   const page = repoPage();
   const { win, doc } = page;
   const saved = [], urls = [];
-  win.fetch = async (url) => { urls.push(url); return repoResponse({ defaultBranch: 'main', branches: ['main', 'develop'] }); };
+  win.fetch = async (url) => { urls.push(url); return jsonResponse({ defaultBranch: 'main', branches: ['main', 'develop'] }); };
   win.BoardDialogs.branchSheet({ repo: { github: 'owner/project', branch: 'develop' }, site: '/orch', save: async (input) => saved.push(JSON.parse(JSON.stringify(input))) });
   await tick();
   const sheet = doc.getElementById('branchSheet');
@@ -5007,8 +4956,8 @@ test('the branch sheet lists the fixed repo’s branches, keeps Use branch off u
 function newSheet(drafts, { save = async () => {}, course = async () => {} } = {}) {
   const page = /** @type {any} */ (repoPage(true, drafts));
   const { win, doc } = page;
-  win.fetch = async (url) => (url === '/_hub/repos' ? repoResponse({ signedIn: true, repos: repoList })
-    : url.startsWith('/_hub/branches') ? repoResponse({ defaultBranch: 'main', branches: ['main', 'develop'] }) : { ok: false, json: async () => ({ error: 'Not found.' }) });
+  win.fetch = async (url) => (url === '/_hub/repos' ? jsonResponse({ signedIn: true, repos: repoList })
+    : url.startsWith('/_hub/branches') ? jsonResponse({ defaultBranch: 'main', branches: ['main', 'develop'] }) : jsonResponse({ error: 'Not found.' }, 400));
   const sheet = () => doc.getElementById('newBoardSheet');
   const settle = async () => { for (let i = 0; i < 4; i++) await tick(); };
   const at = (name) => sheet().querySelector(`[name="${name}"]`)?.value;
@@ -5093,7 +5042,7 @@ test('Change branch opens on the branch picked before, on another device too, ea
   let refuse = true;
   const device = () => {
     const page = /** @type {any} */ (repoPage(true, drafts));
-    page.win.fetch = async () => repoResponse({ defaultBranch: 'main', branches: ['main', 'develop', 'next'] });
+    page.win.fetch = async () => jsonResponse({ defaultBranch: 'main', branches: ['main', 'develop', 'next'] });
     const sheet = () => page.doc.getElementById('branchSheet');
     const select = () => sheet().querySelector('[name="branch"]');
     return { page, sheet, select,
@@ -5138,7 +5087,7 @@ test('Rename board keeps the name typed through a close, on another device too, 
   assert.deepEqual([phone.input.value, phone.go.disabled], ['Skate Park', false]);
   assert.match(phone.under(), /\/skate-park\//);
   phone.submit();
-  phone.answer({ ok: false, status: 409, json: async () => ({ error: 'A builder is open.' }) });
+  phone.answer(jsonResponse({ error: 'A builder is open.' }, 409));
   await phone.settle();
   assert.deepEqual([phone.input.value, drafts.kept('/shop', 'form:rename')], ['Skate Park', { name: 'Skate Park' }]);
   await phone.type('Shop');
@@ -5147,7 +5096,7 @@ test('Rename board keeps the name typed through a close, on another device too, 
   assert.deepEqual(drafts.kept('/shop', 'form:rename'), {}, 'the board’s own name is nothing to keep');
   await phone.type('Skate Park');
   phone.submit();
-  phone.answer({ ok: true, json: async () => ({ route: 'skate-park', title: 'Skate Park', session: 'x', left: [] }) });
+  phone.answer(jsonResponse({ route: 'skate-park', title: 'Skate Park', session: 'x', left: [] }));
   await phone.settle();
   await phone.settle();
   assert.deepEqual(drafts.kept('/shop', 'form:rename'), {});
@@ -5273,7 +5222,7 @@ test("a question's file still uploading as its page is left joins the draft once
     if (!url.endsWith('/api/drafts')) return online(url, opts);
     if (down) throw new TypeError('Failed to fetch');
     sent.push(JSON.parse(opts.body));
-    return repoResponse({});
+    return jsonResponse({});
   };
   boxes.finish('shot.png', true);
   await mac.settle();
@@ -5286,7 +5235,7 @@ test("a question's file still uploading as its page is left joins the draft once
 test("Board Settings' repo row reads Local only, merges don't push, for a board with no remote", async () => {
   const page = fakePage(memoryStorage().localStorage);
   const root = new page.El();
-  page.win.fetch = async (url) => repoResponse(url === '/_hub/board-repo/diary' ? { github: '', branch: 'trunk', repo: '/home/o/dev/diary', local: true } : {});
+  page.win.fetch = async (url) => jsonResponse(url === '/_hub/board-repo/diary' ? { github: '', branch: 'trunk', repo: '/home/o/dev/diary', local: true } : {});
   const view = page.win.AppViews.settings.create(root, 'https://mac.ts.net/diary', { reload() {} });
   view.mount();
   await tick();
@@ -5317,7 +5266,7 @@ test('Host load opens on the kept reading with its list below on its way; out of
   const { win, doc } = /** @type {any} */ (page);
   const reading = { at: new Date(NOW).toISOString(), load: 4, cores: 10, busy: null, memory: null, samples: [{ at: new Date(NOW).toISOString(), load: 4, used: null }] };
   const groups = [{ key: 'orphan', title: 'Looks orphaned', rows: [{ pid: 4127, cmd: 'yes', startedAt: new Date(NOW - 3600_000).toISOString(), cpu: 99, owner: 'no board or session' }] }];
-  let hub = async () => ({ ok: true, status: 200, json: async () => ({ ...reading, load: 6, groups }) });
+  let hub = async () => jsonResponse({ ...reading, load: 6, groups });
   win.fetch = () => hub();
   win.BoardUI.loadCopy.take(reading);
   win.Sidebar.mount({ data: { sites: [], starting: [], hub: { tone: 'ok', word: 'healthy', detail: '', failing: [] }, pause: { machine: { state: 'normal' } } }, poll: false });
@@ -5342,7 +5291,7 @@ test('Host load opens on the kept reading with its list below on its way; out of
   assert.equal(part('.ls-list').textContent, 'The process list will show once you’re back online.');
   assert.equal(part('[data-stop]'), null);
 
-  hub = async () => ({ ok: true, status: 200, json: async () => ({ ...reading, load: 7, groups }) });
+  hub = async () => jsonResponse({ ...reading, load: 7, groups });
   await beat();
   assert.match(part('.ls-top').textContent, /7 now, 10 cores/);
   assert.equal(part('[data-fold="orphan"]').getAttribute('aria-expanded'), 'true');
@@ -5605,11 +5554,11 @@ function boardOnDom({ open = [], seen = {}, stored = [], filter = null, board, t
   let draftSaved = Date.parse('2026-11-13T12:00:00.000Z');
   page.win.fetch = async (url, opts = {}) => {
     const u = new URL(url, 'https://mac.ts.net/');
-    if (opts.method === 'POST' && u.pathname.endsWith('/api/drafts')) { posts.push([u.pathname, JSON.parse(opts.body)]); draftSaved = Math.max(draftSaved, ...Object.values(server.board?.drafts || {}).map((d) => Date.parse(d.at))) + 1; const at = new Date(draftSaved).toISOString(); return { ok: true, status: 200, json: async () => ({ ...JSON.parse(opts.body), at }) }; }
+    if (opts.method === 'POST' && u.pathname.endsWith('/api/drafts')) { posts.push([u.pathname, JSON.parse(opts.body)]); draftSaved = Math.max(draftSaved, ...Object.values(server.board?.drafts || {}).map((d) => Date.parse(d.at))) + 1; const at = new Date(draftSaved).toISOString(); return jsonResponse({ ...JSON.parse(opts.body), at }); }
     if (opts.method === 'POST' && u.pathname === '/_hub/exit-orchestrator') { posts.push([u.pathname, JSON.parse(opts.body)]); return exit.answer(); }
     if (opts.method === 'POST' && u.pathname === '/_hub/poll') { posts.push([u.pathname, JSON.parse(opts.body)]); return poll(); }
-    if (u.pathname === '/_hub/exit-orchestrator/board-a') return exit.stops ? exit.stops() : { ok: true, status: 200, json: async () => ({ busy: false, task: null, helpers: [] }) };
-    if (opts.method === 'POST') { posts.push([u.pathname, JSON.parse(opts.body)]); return { ok: true, status: 200, json: async () => ({ ok: true }) }; }
+    if (u.pathname === '/_hub/exit-orchestrator/board-a') return exit.stops ? exit.stops() : jsonResponse({ busy: false, task: null, helpers: [] });
+    if (opts.method === 'POST') { posts.push([u.pathname, JSON.parse(opts.body)]); return jsonResponse({ ok: true }); }
     gets.push(u.pathname);
     // A board with a version answers 304 to a request naming it, as board/server.mjs does.
     if (u.pathname.endsWith('/api/board') && server.board.version && opts.headers?.['if-none-match'] === `"${server.board.version}"`) return { ok: false, status: 304, json: async () => { throw new Error('a 304 has no body'); } };
@@ -5619,23 +5568,23 @@ function boardOnDom({ open = [], seen = {}, stored = [], filter = null, board, t
       const at = u.searchParams.get('since');
       patched.push(at);
       const patch = boardPatch(since, server.board, { from: server.heldThreads?.[at] || {}, to: server.threads || {} }, { from: server.heldNotes?.[at] || {}, to: server.notes || {} });
-      return { ok: true, status: 200, json: async () => structuredClone(patch), text: async () => JSON.stringify(patch) };
+      return jsonResponse(structuredClone(patch));
     }
     if (u.pathname.endsWith('/api/board')) downloads.push(server.board.version);
-    if (u.pathname.endsWith('/api/sync')) return { ok: true, status: 200, json: async () => structuredClone(syncOf(server.board, u.searchParams.get('cards'), server.threads, server.notes)) };
+    if (u.pathname.endsWith('/api/sync')) return jsonResponse(structuredClone(syncOf(server.board, u.searchParams.get('cards'), server.threads, server.notes)));
     // A topic's resolved questions, as board/server.mjs GET /api/questions answers: server.resolvedOf(topic) lists them.
-    if (u.pathname.endsWith('/api/questions')) return { ok: true, status: 200, json: async () => ({ questions: server.resolvedOf?.(u.searchParams.get('topic')) ?? [] }) };
-    if (u.pathname.endsWith('/api/done')) return { ok: true, status: 200, json: async () => structuredClone(server.done(u.searchParams)) };
+    if (u.pathname.endsWith('/api/questions')) return jsonResponse({ questions: server.resolvedOf?.(u.searchParams.get('topic')) ?? [] });
+    if (u.pathname.endsWith('/api/done')) return jsonResponse(structuredClone(server.done(u.searchParams)));
     // A typed outside blocker's check, as board/server.mjs /api/blocker answers it: server.blocker(params) gives the answer.
     if (u.pathname.endsWith('/api/blocker')) { const answer = server.blocker(u.searchParams); return { ok: !answer.error, status: answer.error ? 400 : 200, json: async () => answer }; }
     // What the logs a page holds gained, as board/logs-since.mjs answers: server.logs(held) gives it.
-    if (u.pathname.endsWith('/api/logs')) return server.logs ? { ok: true, status: 200, json: async () => structuredClone(server.logs(JSON.parse(u.searchParams.get('held')))) } : { ok: false, status: 404 };
+    if (u.pathname.endsWith('/api/logs')) return server.logs ? jsonResponse(structuredClone(server.logs(JSON.parse(u.searchParams.get('held'))))) : { ok: false, status: 404 };
     // The board's skills, or why it can't list them, as board/server.mjs /api/skills answers.
     if (u.pathname.endsWith('/api/skills')) return { ok: !server.skills.error, status: server.skills.error ? 409 : 200, text: async () => JSON.stringify(server.skills) };
     // The sent check answers whether the board holds a send, as board/server.mjs /api/sent does: server.recorded lists the sendIds it holds.
-    if (u.pathname.endsWith('/api/sent')) return { ok: true, status: 200, json: async () => ({ recorded: (server.recorded || []).includes(u.searchParams.get('id')) }) };
+    if (u.pathname.endsWith('/api/sent')) return jsonResponse({ recorded: (server.recorded || []).includes(u.searchParams.get('id')) });
     const body = u.pathname.endsWith('/api/board') ? server.board : server.threads[u.searchParams.get('key')] || [];
-    return { ok: true, status: 200, json: async () => structuredClone(body), text: async () => JSON.stringify(body) };
+    return jsonResponse(structuredClone(body));
   };
   const root = page.win.document.body.appendChild(new Element('div'));
   root.innerHTML = page.win.BoardView.markup({ title: 'A' });
@@ -5944,25 +5893,24 @@ test("an open card shows its workflow buttons below a final details line of GitH
 });
 
 // docs/adr/2026-11-05-0430-the-eye-and-fire-send-their-request-at-once.md
-test("the thread's Prototype and Grill send their request at once: nothing typed sends the bare request, typed text goes with it, and no toggle or hint remains", async () => {
-  const cards = [workCard('A1'), workCard('A2', { prototyping: true })];
-  const b = boardOnDom({ open: ['w/A1'], board: boardOf(cards), threads: { 'w/A1': [] } });
+test("the thread's Prototype, Grill and Visual send their request at once: nothing typed sends the bare request, and typed text goes with it", async () => {
+  const b = boardOnDom({ open: ['w/A1'], board: boardOf([workCard('A1')]), threads: { 'w/A1': [] } });
   await b.settle();
   const form = () => b.root.querySelector('form[data-reply="w/A1"]');
-  const eye = () => form().querySelector('button[data-proto]');
-  const fire = () => form().querySelector('button[data-grill]');
+  const button = (name) => form().querySelector(`button[data-${name}]`);
   const box = () => form().querySelector('textarea');
-  const tap = async (button, text = '') => { box().value = text; b.page.fire(b.root, 'click', { target: button }); await b.settle(); };
+  const tap = async (name, text = '') => { box().value = text; b.page.fire(b.root, 'click', { target: button(name) }); await b.settle(); assert.equal(box().value, '', 'the draft clears'); };
   const send = async (text) => { box().value = text; b.page.fire(b.root, 'submit', { target: form(), submitter: form().querySelector('button[data-nth="0"]') }); await b.settle(); };
   assert.equal(box().getAttribute('placeholder'), 'Reply in this thread…');
-  assert.equal(form().querySelector('[data-hint]'), null);
-  assert.deepEqual([eye().getAttribute('aria-pressed'), fire().getAttribute('aria-pressed')], [null, null]);
-  await tap(eye());
-  await tap(fire(), 'Ask about the colours');
-  assert.equal(box().value, '', 'the draft clears');
+  assert.equal(button('visual').getAttribute('aria-label'), 'Ask for a visual');
+  for (const name of ['proto', 'grill', 'visual']) {
+    await tap(name);
+    await tap(name, `Ask by ${name}`);
+  }
   await send('Just a reply');
   assert.deepEqual(sentNoIds(b), [
-    ['prototype-request', { key: 'w/A1' }], ['grill-more', { key: 'w/A1', text: 'Ask about the colours' }], ['item-message', { key: 'w/A1', text: 'Just a reply', intent: 'reply' }],
+    ...[['prototype-request', 'proto'], ['grill-more', 'grill'], ['visual-request', 'visual']].flatMap(([kind, name]) => [[kind, { key: 'w/A1' }], [kind, { key: 'w/A1', text: `Ask by ${name}` }]]),
+    ['item-message', { key: 'w/A1', text: 'Just a reply', intent: 'reply' }],
   ]);
   b.view.unmount();
 });
@@ -6717,7 +6665,7 @@ function holdDraftSaves(b) {
   b.page.win.fetch = (url, opts = {}) => {
     if (opts.method !== 'POST' || !String(url).endsWith('/api/drafts')) return fetched(url, opts);
     const n = held.length + 1;
-    return new Promise((resolve) => held.push({ body: JSON.parse(opts.body), keepalive: Boolean(opts.keepalive), answer: (kept = {}) => resolve({ ok: true, status: 200, json: async () => ({ ...JSON.parse(opts.body), ...kept, at: draftAt(n) }) }) }));
+    return new Promise((resolve) => held.push({ body: JSON.parse(opts.body), keepalive: Boolean(opts.keepalive), answer: (kept = {}) => resolve(jsonResponse({ ...JSON.parse(opts.body), ...kept, at: draftAt(n) })) }));
   };
   return held;
 }
@@ -8417,46 +8365,7 @@ test("a Ticket created row has the Start left of its X: a tap asks with the task
   b.view.unmount();
 });
 
-// docs/adr/2026-11-16-1600-owner-taps-wait-for-the-host-in-the-outbox.md: each tap on a card's face or action row, the
-// card it sits on, the event it sends, and its line while unsent: a card tap's in its thread, a bump's in the New strip.
-// Each one's button waiting while it sends is SENDING_TAPS's.
 const HOLD_CHOICES = [{ value: '1h', label: '1h', ms: 3_600_000 }];
-const CARD_TAPS = [
-  { name: 'Unblock', card: workCard('H1', { ownerBlock: { until: null }, holdable: true }), act: 'resume', kind: 'card-hold', line: 'Unblocked' },
-  { name: 'a Block sheet chip', card: workCard('T1', { holdable: true }), act: 'hold', sheet: true, kind: 'card-hold', line: 'Blocked' },
-  { name: 'a bump', card: workCard('B1', { bumpable: true, sortAt: '2026-10-01T00:00:00.000Z', order: 0 }), kind: 'card-bump', line: 'Bumped to top of lane' },
-  { name: 'Merge', card: workCard('M1', { lane: 'review', action: { kind: 'merge', url: '#selectedCard=w%2FM1', label: 'Merge' } }), act: 'merge', kind: 'card-merge', line: 'Merge requested' },
-  { name: 'Ready', card: workCard('R7', { lane: 'review', prs: [{ url: 'https://github.com/o/r/pull/7', number: 7, status: 'draft' }] }), act: 'ready', kind: 'card-ready', line: 'Marked ready' },
-  { name: 'Merge anyway', card: workCard('M2', { lane: 'review', action: { kind: 'merge', url: '#selectedCard=w%2FM2', label: 'Merge' }, mergeAnyway: 'commits after the approval' }), act: 'merge', kind: 'card-merge', line: 'Merge anyway requested', fields: { anyway: true } },
-];
-
-// A board holding the row's card open, its button tapped (and the Block sheet's chip after it), its POST held.
-async function tapCard(row) {
-  const sends = heldSends();
-  const b = boardOnDom({ open: [row.card.key], board: { ...boardOf([row.card]), holdChoices: HOLD_CHOICES }, threads: {}, send: sends.send, confirm: true });
-  await b.settle();
-  const card = () => b.root.querySelector(`details.item[data-key="${row.card.key}"]`);
-  const button = () => (row.act ? card().querySelector(`[data-confirm="${row.act}"]`) : bumpItem(b, row.card.key));
-  const before = { label: button().textContent, lane: card().closest('.lane').dataset.lane };
-  b.page.fire(b.root, 'click', { target: button() });
-  if (row.sheet) b.page.fire(b.root.querySelector('#holdSheet'), 'click', { target: b.root.querySelector('#holdSheet [data-hold-for]') });
-  await b.settle();
-  return { b, sends, card, button, before };
-}
-
-for (const row of CARD_TAPS) {
-  test(`${row.name} goes through the outbox: its line shows at once in its thread, its icon pulsing, the card staying where it was, and a refusal says why`, async () => {
-    const { b, sends, card, before } = await tapCard(row);
-    const lines = () => unsentTaps(b, row.card.key);
-    assert.deepEqual([lines(), card().closest('.lane').dataset.lane], [[[row.line, 'sending']], before.lane]);
-    sends.refuse(REFUSED);
-    await b.settle();
-    assert.deepEqual(lines(), [[row.line, `refused: ${REFUSED}`]]);
-    assert.deepEqual(JSON.parse(JSON.stringify(b.sent)).map(([kind]) => kind), [row.kind]);
-    if (row.fields) assert.deepEqual(JSON.parse(JSON.stringify(b.sent))[0][1], { key: row.card.key, sendId: b.sent[0][1].sendId, ...row.fields });
-    b.view.unmount();
-  });
-}
 
 // docs/adr/2026-12-26-0530-one-button-says-ready-on-a-draft-and-merge-after.md
 test("a tap on a Merge that can't happen yet toasts what it waits for and sends nothing", async () => {
@@ -8479,19 +8388,20 @@ test("a tap on a Merge that can't happen yet toasts what it waits for and sends 
 // resolves clears at once; a refused tap (409) brings it all back and says why on the card.
 const CLOSE = { kind: 'close', url: '#selectedCard=w%2FR1', label: 'Done' };
 const REOPEN = 'form[data-reply] [data-confirm="reopen"]';
-/** @type {{name: string, card: any, button: string, submit?: boolean, sheet?: boolean, clears?: boolean, to?: string, next?: string, not?: string}[]} */
+/** @type {{name: string, card: any, button: string, submit?: boolean, sheet?: boolean, clears?: boolean, to?: string, next?: string, not?: string, kind: string, fields?: object, line: string}[]} */
 const SENDING_TAPS = [
-  { name: "the thread box's Done", card: workCard('R1', { lane: 'review', finishable: true, action: CLOSE }), button: 'form[data-reply] [data-confirm="finish"]', submit: true, clears: true, to: 'done', next: REOPEN, not: 'Not done' },
-  { name: "the ticket actions' Done", card: workCard('R1', { lane: 'review', finishable: true, action: CLOSE }), button: '.detail .actions [data-confirm="finish"]', clears: true, to: 'done', next: REOPEN, not: 'Not done' },
-  { name: 'the owner check', card: workCard('R1', { lane: 'review', finishable: true, action: { ...CLOSE, label: 'Deploy it', step: 'Deploy it' } }), button: '.owner-done', clears: true, to: 'done', next: REOPEN, not: 'Not done' },
-  { name: 'Start', card: workCard('T1', { action: { kind: 'implement', url: '#selectedCard=w%2FT1', label: 'Start' } }), button: 'form[data-reply] [data-intent="build"]', submit: true, clears: true, next: 'form[data-reply] [data-confirm="cancel"]', not: 'Not started' },
-  { name: 'Cancel', card: workCard('S1', { staging: true }), button: 'form[data-reply] [data-confirm="cancel"]', submit: true, next: 'form[data-reply] [data-intent="build"]', not: 'Not cancelled' },
-  { name: 'Block', card: workCard('P1', { lane: 'progress', holdable: true }), button: 'form[data-reply] [data-confirm="hold"]', submit: true, sheet: true, next: 'form[data-reply] [data-confirm="resume"]', not: 'Not blocked' },
-  { name: 'Unblock', card: workCard('H1', { lane: 'progress', holdable: true, ownerBlock: { until: null }, blocked: true }), button: '.detail .actions [data-confirm="resume"]', next: '.detail .actions [data-confirm="hold"]', not: 'Not unblocked' },
-  { name: 'Reopen', card: workCard('D1', { lane: 'done' }), button: 'form[data-reply] [data-confirm="reopen"]', submit: true, to: 'review', next: 'form[data-reply] [data-confirm="finish"]', not: 'Not reopened' },
-  { name: 'Merge', card: workCard('M1', { lane: 'review', action: { kind: 'merge', url: '#selectedCard=w%2FM1', label: 'Merge' } }), button: '[data-confirm="merge"]', clears: true, not: 'Not merged' },
-  { name: 'Ready', card: workCard('M1', { lane: 'review', prs: [{ url: 'https://github.com/o/r/pull/7', number: 7, status: 'draft' }], action: { kind: 'ready', url: 'https://github.com/o/r/pull/7', label: 'Review draft PR #7' } }), button: '[data-confirm="ready"]', clears: true, not: 'Not marked ready' },
-  ...[['Grill', 'grill'], ['Prototype', 'proto'], ['Visual', 'visual']].map(([name, attr]) => ({ name, card: workCard('A1'), button: `form[data-reply] button[data-${attr}]` })),
+  { name: "the thread box's Done", card: workCard('R1', { lane: 'review', finishable: true, action: CLOSE }), button: 'form[data-reply] [data-confirm="finish"]', submit: true, clears: true, to: 'done', next: REOPEN, not: 'Not done', kind: 'card-done', line: 'Marked done' },
+  { name: "the ticket actions' Done", card: workCard('R1', { lane: 'review', finishable: true, action: CLOSE }), button: '.detail .actions [data-confirm="finish"]', clears: true, to: 'done', next: REOPEN, not: 'Not done', kind: 'card-done', line: 'Marked done' },
+  { name: 'the owner check', card: workCard('R1', { lane: 'review', finishable: true, action: { ...CLOSE, label: 'Deploy it', step: 'Deploy it' } }), button: '.owner-done', clears: true, to: 'done', next: REOPEN, not: 'Not done', kind: 'card-done', line: 'Marked done' },
+  { name: 'Start', card: workCard('T1', { action: { kind: 'implement', url: '#selectedCard=w%2FT1', label: 'Start' } }), button: 'form[data-reply] [data-intent="build"]', submit: true, clears: true, next: 'form[data-reply] [data-confirm="cancel"]', not: 'Not started', kind: 'item-message', fields: { text: '', intent: 'build' }, line: 'Marked as staged' },
+  { name: 'Cancel', card: workCard('S1', { staging: true }), button: 'form[data-reply] [data-confirm="cancel"]', submit: true, next: 'form[data-reply] [data-intent="build"]', not: 'Not cancelled', kind: 'card-cancel', line: 'Cancelled Start' },
+  { name: 'Block', card: workCard('P1', { lane: 'progress', holdable: true }), button: 'form[data-reply] [data-confirm="hold"]', submit: true, sheet: true, next: 'form[data-reply] [data-confirm="resume"]', not: 'Not blocked', kind: 'card-hold', fields: { hold: true, for: '1h' }, line: 'Blocked' },
+  { name: 'Unblock', card: workCard('H1', { lane: 'progress', holdable: true, ownerBlock: { until: null }, blocked: true }), button: '.detail .actions [data-confirm="resume"]', next: '.detail .actions [data-confirm="hold"]', not: 'Not unblocked', kind: 'card-hold', fields: { hold: false }, line: 'Unblocked' },
+  { name: 'Reopen', card: workCard('D1', { lane: 'done' }), button: 'form[data-reply] [data-confirm="reopen"]', submit: true, to: 'review', next: 'form[data-reply] [data-confirm="finish"]', not: 'Not reopened', kind: 'card-reopen', line: 'Reopened' },
+  { name: 'Merge', card: workCard('M1', { lane: 'review', action: { kind: 'merge', url: '#selectedCard=w%2FM1', label: 'Merge' } }), button: '[data-confirm="merge"]', clears: true, not: 'Not merged', kind: 'card-merge', line: 'Merge requested' },
+  { name: 'Ready', card: workCard('M1', { lane: 'review', prs: [{ url: 'https://github.com/o/r/pull/7', number: 7, status: 'draft' }], action: { kind: 'ready', url: 'https://github.com/o/r/pull/7', label: 'Review draft PR #7' } }), button: '[data-confirm="ready"]', clears: true, not: 'Not marked ready', kind: 'card-ready', line: 'Marked ready' },
+  { name: 'Merge anyway', card: workCard('M2', { lane: 'review', action: { kind: 'merge', url: '#selectedCard=w%2FM2', label: 'Merge' }, mergeAnyway: 'commits after the approval' }), button: '[data-confirm="merge"]', clears: true, not: 'Not merged', kind: 'card-merge', fields: { anyway: true }, line: 'Merge anyway requested' },
+  ...[['Grill', 'grill', 'grill-more'], ['Prototype', 'proto', 'prototype-request'], ['Visual', 'visual', 'visual-request']].map(([name, attr, kind]) => ({ name, card: workCard('A1'), button: `form[data-reply] button[data-${attr}]`, kind, line: `${name} requested` })),
 ];
 const PENDING = [true, false, null];
 for (const row of SENDING_TAPS) {
@@ -8512,18 +8422,19 @@ for (const row of SENDING_TAPS) {
     else b.page.fire(b.root, 'click', { target: tapped });
     if (row.sheet) b.page.fire(b.root.querySelector('#holdSheet'), 'click', { target: b.root.querySelector('#holdSheet [data-hold-for]') });
     await b.settle();
-    assert.equal(b.sent.length, 1);
+    assert.deepEqual(sentNoIds(b), [[row.kind, { key: row.card.key, ...row.fields }]]);
     assert.deepEqual(face(), [row.to ?? before[0], !row.to, row.clears ? false : before[2]], 'the card as the tap leaves it');
     await openAgain(b, row.card.key);
     const next = card().querySelector(row.next ?? row.button);
     assert.deepEqual(waitState(next), PENDING, 'the button is disabled, with no spinner');
     assert.equal(next.outerHTML.includes('it-spinner'), false);
-    assert.deepEqual(unsentTaps(b, row.card.key).map(([, state]) => state), ['sending'], "the tap's one line, its icon pulsing");
+    assert.deepEqual(unsentTaps(b, row.card.key), [[row.line, 'sending']], "the tap's one line, its icon pulsing");
     assert.equal(card().querySelectorAll('.thread .msg[data-send] .it-pulse').length, 0, 'and no dot beside it');
     refuse();
     await b.settle();
     assert.equal(card().querySelector('.sub.refused')?.textContent.startsWith(`${row.not}: It moved on.`) ?? null, row.not ? true : null, 'why, on the card');
     await openAgain(b, row.card.key);
+    assert.deepEqual(unsentTaps(b, row.card.key), [[row.line, 'refused: It moved on.']], 'and in its thread');
     assert.deepEqual(waitState(button()), IDLE, 'a refused tap brings the button back');
     assert.deepEqual(face(), before);
     b.view.unmount();
@@ -8615,29 +8526,6 @@ test("a Merge tap stays disabled, with no spinner, until a board shows the card 
   assert.deepEqual(busy('M2'), BUSY);
   await b.change({ board: boardAt(6, [workCard('M1', { lane: 'done', storedLane: 'done' }), idle('M2')]) });
   assert.deepEqual(busy('M2'), [false, null]);
-  b.view.unmount();
-});
-
-// docs/adr/2026-11-03-1915-every-pending-control-waits-in-one-style.md
-// docs/adr/2026-11-14-2350-a-new-task-shows-at-once-in-the-new-strip-as-sending.md
-test("a thread's Reply and the New task box's buttons never wait: each send shows at once and its button is free for the next", async () => {
-  const sends = heldSends();
-  const b = boardOnDom({ open: ['w/T1'], board: boardOf([workCard('T1')]), threads: { 'w/T1': [] }, send: sends.send });
-  await b.settle();
-  const form = () => b.root.querySelector('form[data-reply="w/T1"]');
-  const send = () => form().querySelector('button[data-intent="reply"]');
-  form().querySelector('textarea').value = 'Ship it';
-  b.page.fire(b.root, 'submit', { target: form(), submitter: send() });
-  await b.settle();
-  assert.deepEqual([...waitState(send()), send().textContent], [...IDLE, 'Reply↵']);
-  sends.answer();
-  await b.settle();
-
-  const askSend = await askTap(b, 'A new task', 'quick');
-  assert.deepEqual(waitState(askSend), IDLE);
-  sends.answer();
-  await b.settle();
-  assert.deepEqual(JSON.parse(JSON.stringify(b.sent)).map(([kind]) => kind), ['item-message', 'ask']);
   b.view.unmount();
 });
 
@@ -9003,7 +8891,7 @@ test("a script's Run and Decline and a card's Build each show their line in the 
 
   const original = b.page.win.fetch;
   let answer;
-  b.page.win.fetch = (url, opts = {}) => (/\/api\/try$/.test(url) ? new Promise((resolve) => { answer = () => resolve({ ok: true, json: async () => ({ status: 'started' }) }); }) : original(url, opts));
+  b.page.win.fetch = (url, opts = {}) => (/\/api\/try$/.test(url) ? new Promise((resolve) => { answer = () => resolve(jsonResponse({ status: 'started' })); }) : original(url, opts));
   b.page.fire(b.root, 'click', { target: b.root.querySelector('[data-build]') });
   await b.settle();
   assert.deepEqual(sending(), [['Build started', 'sending']]);
@@ -9814,7 +9702,8 @@ test("a request that failed reads retrying… with an X in its footer: a tap on 
 // docs/adr/2026-11-04-2200-overnight-triage-suggests-your-earlier-answers.md
 test("the questions sheet's Send sends a suggested option pre-checked, and a picked one in its place", async () => {
   const question = (id, extra = {}) => ({ id, topic: 'item:w/T1', source: '', question: `Question ${id}?`, context: '', options: [{ id: 'A', label: 'Yes' }, { id: 'B', label: 'No' }], answers: [], state: 'open', ...extra });
-  const v = questionsOnDom({ topics: [{ id: 'item:w/T1', title: 'INT-1: Search' }], questions: [question('q1', { suggested: { option: 'B', task: '#186', answer: 'No.' } }), question('q2')], at: 'q1' });
+  const sheet = () => questionsOnDom({ topics: [{ id: 'item:w/T1', title: 'INT-1: Search' }], questions: [question('q1', { suggested: { option: 'B', task: '#186', answer: 'No.' } }), question('q2')], at: 'q1' });
+  const v = sheet();
   await v.settle();
   const $ = (sel) => v.root.querySelector(sel);
   assert.equal($('#send').disabled, false);
@@ -9822,6 +9711,13 @@ test("the questions sheet's Send sends a suggested option pre-checked, and a pic
   await v.send();
   assert.deepEqual(v.answersSent(), [[{ id: 'q1', question: 'Question q1?', choice: 'B', label: 'B. No', note: '', sendId: 'string' }]]);
   v.unmount();
+
+  const picked = sheet();
+  await picked.settle();
+  picked.answer('q1');
+  await picked.send();
+  assert.deepEqual(picked.answersSent(), [[{ id: 'q1', question: 'Question q1?', choice: 'A', label: 'A. Yes', note: '', sendId: 'string' }]]);
+  picked.unmount();
 });
 
 // docs/adr/2026-11-16-2100-a-question-sets-answers-send-as-one.md
@@ -9941,22 +9837,6 @@ test('a set a reload left unsent, a failed one included, goes out again once the
   w.unmount();
 });
 
-// docs/adr/2026-11-05-1302-a-questions-prototypes-open-in-a-full-page-viewer.md
-test('the questions sheet frames no design: a prototype question shows its options and a View prototypes link to the viewer, and a choice only drafts', async () => {
-  const options = [{ id: 'A', label: 'Badge' }, { id: 'B', label: 'Dot', recommended: true }, { id: 'C', label: 'Thread' }];
-  const q = { id: 'q1', topic: 'item:w/T1', source: '', question: 'Which?', context: '', url: 'prototype-unread.html?q=q1', options, answers: [], state: 'open' };
-  const v = questionsOnDom({ topics: [{ id: 'item:w/T1', title: 'INT-1: Unread' }], questions: [q], at: 'q1' });
-  await v.settle();
-  assert.equal(v.sheet().querySelectorAll('iframe').length, 0);
-  const view = v.sheet().querySelectorAll('a.proto-view');
-  assert.deepEqual(view.map((a) => [a.getAttribute('href'), a.textContent]), [['prototype-unread.html?q=q1', 'View prototypes']]);
-  const section = v.sheet().querySelector('section.q');
-  v.answer('q1');
-  assert.equal(v.page.win.BoardUI.getDraft('q1').choice, 'A');
-  assert.equal(v.sheet().querySelector('section.q'), section);
-  v.unmount();
-});
-
 // docs/adr/2026-11-17-2000-one-board-filter-replaces-waiting-on-you.md
 test("at every width every questions URL, a link, a push or a hand-off, shows the board at the board's URL and asks it for that question, with no history entry on the same board", async () => {
   for (const width of [1280, 390]) {
@@ -9991,7 +9871,7 @@ async function phoneQuestions(path) {
   const fetch = async (url) => {
     const u = new URL(url, 'https://mac.ts.net/');
     const body = structuredClone(u.pathname.endsWith('/api/board') ? board : []);
-    return { ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body) };
+    return jsonResponse(body);
   };
   const s = await shellPage(path, { fetch, realBoards: true });
   const settle = async () => { for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r)); };
@@ -10100,7 +9980,7 @@ async function boardWithNotes(path, width) {
   const fetch = async (url) => {
     const u = new URL(url, 'https://mac.ts.net/');
     const body = structuredClone(u.pathname.endsWith('/api/board') ? board : u.pathname.endsWith('/api/sync') ? syncOf(board, u.searchParams.get('cards'), {}, { 'w/A1': '# The plan\n\nBuild it.' }) : []);
-    return { ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body) };
+    return jsonResponse(body);
   };
   const s = await shellPage(path, { fetch, realBoards: true, width });
   const settle = async () => {
@@ -10230,7 +10110,7 @@ test("switching to another board through the sidebar and back returns to the pag
   const fetch = async (url) => {
     const u = new URL(url, 'https://mac.ts.net/');
     const body = u.pathname.endsWith('/api/board') ? boardOf([askCard('a1', 'progress'), askCard('b1', 'progress'), newAsk('n1', '2026-10-30T09:00:00.000Z', 'waiting', 'Fix the header')]) : threads[u.searchParams.get('key')] || [];
-    return { ok: true, json: async () => structuredClone(body) };
+    return jsonResponse(structuredClone(body));
   };
   const storage = memoryStorage();
   const { win, doc, page, tap } = await shellPage('/shop/', { fetch, storage, realBoards: true });
@@ -10307,7 +10187,7 @@ async function twoBoards({ shop, other = boardOf([workCard('O1')]), path = '/sho
   };
   let draftSaves = 0;
   const kept = (draft) => ({ ...JSON.parse(draft), at: new Date(NOW + ++draftSaves).toISOString() });
-  const fetch = async (url, { body = '' } = {}) => ({ ok: true, status: 200, json: async () => (String(url).endsWith('/api/drafts') ? kept(body) : structuredClone(answer(new URL(url, 'https://mac.ts.net/')))) });
+  const fetch = async (url, { body = '' } = {}) => jsonResponse((String(url).endsWith('/api/drafts') ? kept(body) : structuredClone(answer(new URL(url, 'https://mac.ts.net/')))));
   /** @type {any} */
   const opts = { fetch, storage: memoryStorage(stored), realBoards: true, width };
   /** @type {any} */
@@ -10544,7 +10424,7 @@ test('a stored link to the old Polling page opens Hub with Overnight work, and m
   const { win, doc, page, entries, tap } = await shellPage('/_hub/settings/polling?w=18%3A00&from=push', {
     fetch: async (url) => {
       requests.push(url);
-      if (url === '/_hub/api/settings') return { ok: true, json: async () => structuredClone(settings) };
+      if (url === '/_hub/api/settings') return jsonResponse(structuredClone(settings));
       return new Promise(() => {});
     },
   });
@@ -10593,7 +10473,7 @@ test('legacy hub links open one modal, every dismissal closes it without asking,
   const root = page.win.document.body.appendChild(new Element('div'));
   root.innerHTML = page.win.HubSettings.markup();
   const data = { devices: [], blocked: [], on: { on: true }, idle: { on: true, sub: '' }, rules: [], reviewers: [], nightly: { at: '02:00', summary: '2:00am', title: 'Nightly time', sub: '', hint: 'checks', jobs: [], digest: { at: '09:00', title: 'Review digest time', sub: '' } }, closed: [], pause: { summary: 'Off', on: null, choices: [] }, awake: { summary: 'Off' }, linear: { title: 'Linear', sub: '', set: false }, slack: { title: 'Slack', sub: '', set: false }, reminders: { summary: '', note: '', empty: { title: '', sub: '' }, groups: [] } };
-  page.win.fetch = async () => ({ ok: true, json: async () => structuredClone(data) });
+  page.win.fetch = async () => jsonResponse(structuredClone(data));
   page.win.RulesEditor.mount = () => ({ set() {}, close() {} });
   const baseline = page.left();
   const view = page.win.HubSettings.create(root, '/_hub', { view: { hash: '#closed' } });
@@ -10761,18 +10641,29 @@ test('Done preloads its next archive page once its shown cards come within one s
   b.view.unmount();
 });
 
-test('a closed Done does not preload, and a failed preload leaves the tap to fetch with its toast', async () => {
+test('a closed Done does not preload, and a failed preload shows nothing and leaves the tap to fetch', async () => {
   const day = (n) => new Date(Date.parse('2026-11-04T10:00:00Z') - n * 60000).toISOString();
   const card = (n) => workCard(`D${n}`, { lane: 'done', sortAt: day(n) });
   const b = boardOnDom({ board: { ...boardOf(Array.from({ length: 100 }, (_, n) => card(n))), doneArchived: 130 } });
   let asked = 0;
-  b.server.done = () => { asked++; return { cards: [], left: 0 }; };
+  let answer = () => { throw new Error('down'); };
+  b.server.done = () => { asked++; return answer(); };
   await b.settle();
   const lane = () => b.root.querySelector('#lanes details.lane[data-lane="done"]');
   const more = () => lane().querySelector('[data-lane-more]');
+  const shown = () => lane().querySelectorAll('details.item').length;
   for (let i = 0; i < 9; i++) { b.page.fire(b.root, 'click', { target: more() }); await b.settle(); }
-  assert.deepEqual([lane().querySelectorAll('details.item').length, asked], [100, 0]);
-  assert.equal(more().hasAttribute('data-fetch'), true);
+  assert.deepEqual([shown(), asked], [100, 0], 'shut, it asks for nothing');
+
+  lane().open = true;
+  b.page.fire(b.root, 'toggle', { target: lane() });
+  await b.change({ board: { ...b.server.board, version: 'v2' } });
+  assert.ok(asked > 0, 'open, it preloads');
+  assert.deepEqual([shown(), more().textContent, more().hasAttribute('data-fetch'), b.root.querySelectorAll('.toast').length], [100, 'Show more · 130 older tasks', true, 0]);
+  answer = () => ({ cards: Array.from({ length: 100 }, (_, n) => card(100 + n)), left: 30 });
+  b.page.fire(b.root, 'click', { target: more() });
+  await b.settle();
+  assert.deepEqual([shown(), more().textContent], [110, 'Show more · 120 older tasks']);
   b.view.unmount();
 });
 
@@ -10893,10 +10784,11 @@ test('Board Settings holds every automatic job in one collapsed Overrides group,
 });
 
 // docs/adr/2026-11-03-1921-board-settings-grant-a-boards-session-permissions.md
-test("Board Settings' Permissions switches sit below Auto, switch at the tap and pulse until the server has it, and note no denied command", async () => {
+test("Board Settings' Permissions switches sit between Overrides and Reviewers, switch at the tap and pulse until the server has it, and note no denied command", async () => {
   const page = fakePage(memoryStorage().localStorage);
   const html = page.win.AppViews.settings.markup({}, { siteTitle: 'Orch' });
-  assert.ok(html.indexOf('<h2>Auto</h2>') < html.indexOf('<h2>Permissions</h2>') && html.indexOf('<h2>Permissions</h2>') < html.indexOf('<h2>Reviewers</h2>'));
+  const headings = [...html.matchAll(/<h2>([^<]+)/g)].map((m) => m[1]);
+  assert.deepEqual(headings.slice(headings.indexOf('Permissions') - 1).slice(0, 3), ['Overrides', 'Permissions', 'Reviewers']);
   const rules = { approvePr: 'Bash(gh pr review *)', runRelease: 'Bash(.kickflip/release *)', draftPr: 'Bash(gh pr create --draft *)' };
   const names = { approvePr: 'Approve PRs', runRelease: 'Run release script', draftPr: 'Open draft PRs' };
   const state = { approvePr: false, runRelease: true, draftPr: false };
@@ -10990,12 +10882,12 @@ function readerOnDom(logText,{ width = 390, topics = null, notes } = {}) {
   const boardFetch = b.page.win.fetch;
   b.page.win.fetch = async (url, opts) => {
     const u = new URL(url, 'https://mac.ts.net/');
-    if (u.pathname.endsWith('/api/log')) { b.gets.push(`${u.pathname}?${u.searchParams}`); return { ok: true, status: 200, json: async () => ({ text: log.text, truncated: false, size: log.text.length }) }; }
+    if (u.pathname.endsWith('/api/log')) { b.gets.push(`${u.pathname}?${u.searchParams}`); return jsonResponse({ text: log.text, truncated: false, size: log.text.length }); }
     if (u.pathname.endsWith('/api/run')) {
       b.gets.push(`${u.pathname}?${u.searchParams}`);
       const before = u.searchParams.get('before');
-      if (before) return { ok: true, status: 200, json: async () => runNotes.earlier(before) };
-      return { ok: true, status: 200, json: async () => ({ ...(runNotes.report ? { report: runNotes.report } : {}), notes: runNotes.markdown, activity: runNotes.activity, more: runNotes.more, activityGone: runNotes.gone }) };
+      if (before) return jsonResponse(runNotes.earlier(before));
+      return jsonResponse({ ...(runNotes.report ? { report: runNotes.report } : {}), notes: runNotes.markdown, activity: runNotes.activity, more: runNotes.more, activityGone: runNotes.gone });
     }
     if (u.pathname.endsWith('/api/notes') && !u.searchParams.has('all')) { b.gets.push(`${u.pathname}?${u.searchParams}`); return { ok: true, status: 200, text: async () => JSON.stringify({ key: 'w/A1', ref: 'A1', title: 'Work A1', markdown: '# The plan\n\nBuild it, then see [the prototype](prototype-reader.html).' }) }; }
     return boardFetch(url, opts);
@@ -11167,7 +11059,7 @@ test("a report opens from its thread line with the board out of reach, its Notes
   await r.settle();
   const heading = () => r.inSheet('.reader-md h1')?.textContent;
   assert.equal(heading(), 'The lock is dropped');
-  failing(() => ({ ok: false, status: 503, json: async () => ({ error: 'The board is down.' }) }));
+  failing(() => jsonResponse({ error: 'The board is down.' }, 503));
   r.page.runTimers(3000);
   await r.settle();
   assert.equal(heading(), 'The lock is dropped', "the hub's word that the board is down leaves it");
@@ -11524,7 +11416,7 @@ test("offline, New board's repos and the branch sheet's branches say they come o
   let down = true;
   win.fetch = async (url) => {
     if (down) throw new TypeError('Failed to fetch');
-    return repoResponse(url === '/_hub/repos' ? { signedIn: true, repos: repoList } : { defaultBranch: 'main', branches: ['main', 'develop'] });
+    return jsonResponse(url === '/_hub/repos' ? { signedIn: true, repos: repoList } : { defaultBranch: 'main', branches: ['main', 'develop'] });
   };
   win.BoardDialogs.repoSheet({ save: async () => {} });
   await tick();
@@ -11899,12 +11791,10 @@ test("Prototype, Grill and Visual show their line at once, each button disabled 
 
 // docs/adr/2026-11-14-0530-every-reply-box-tap-shows-its-line-at-once-and-retries-in-place.md
 // [A tap moves its task at once and pulses until it's saved](../docs/adr/2026-12-26-1130-a-tap-moves-its-task-at-once-and-pulses-until-its-saved.md)
-test("a reply box's Block, after its sheet, and Unblock, Done and Reopen, after their confirm, show their line at once, its icon pulsing, their button disabled and their card where it will be, end plain once the board has them, and a failed one retries in place", async () => {
+test("a reply box's Block ends as the board's own line once the board has it, and an Unblock that didn't reach it retries in place under its send id", async () => {
   const cards = [
     workCard('P1', { lane: 'progress', holdable: true }),
     workCard('H1', { lane: 'progress', holdable: true, ownerBlock: { until: null }, blocked: true }),
-    workCard('R1', { lane: 'review' }),
-    workCard('D1', { lane: 'done' }),
   ];
   const sends = heldSends();
   const b = boardOnDom({ open: cards.map((c) => c.key), board: { ...boardOf(cards), holdChoices: HOLD_CHOICES }, threads: Object.fromEntries(cards.map((c) => [c.key, []])), send: sends.send, confirm: true });
@@ -11915,12 +11805,7 @@ test("a reply box's Block, after its sheet, and Unblock, Done and Reopen, after 
   await tap('w/P1');
   b.page.fire(b.root.querySelector('#holdSheet'), 'click', { target: b.root.querySelector('#holdSheet [data-hold-for]') });
   await b.settle();
-  for (const key of ['w/H1', 'w/R1', 'w/D1']) await tap(key);
-  assert.deepEqual(['w/R1', 'w/D1'].map((key) => laneOfCard(b, key)), ['done', 'review']);
-  for (const key of ['w/R1', 'w/D1']) await openAgain(b, key);
-  const PENDING = [true, false, null];
-  assert.deepEqual(cards.map((c) => [...unsentTaps(b, c.key), waitState(second(c.key))]), ['Blocked', 'Unblocked', 'Marked done', 'Reopened'].map((words) => [[words, 'sending'], PENDING]));
-  assert.deepEqual(sentNoIds(b), [['card-hold', { key: 'w/P1', hold: true, for: '1h' }], ['card-hold', { key: 'w/H1', hold: false }], ['card-done', { key: 'w/R1' }], ['card-reopen', { key: 'w/D1' }]]);
+  await tap('w/H1');
   b.server.threads['w/P1'] = [{ ts: '2026-10-30T10:00:00.000Z', who: 'love', kind: 'command', command: 'hold', request: true, mark: 'Blocked', text: 'Blocked until 11:00 AM' }];
   sends.answer();
   await b.settle();
@@ -12280,27 +12165,6 @@ test("focusQuestion waits for the board, then opens a card's question or topic o
   wide.view.unmount();
 });
 
-// docs/adr/2026-12-25-0241-sheets-stack-and-only-a-sheet-replaces-one-that-opened-by-itself.md
-test('a questions URL stacks the questions sheet over the reader sheet, a prototype in it included', async () => {
-  const r = readerOnDom('plain log text', { width: 1280, topics: [openQuestion('q1', 'item:w/T1'), openQuestion('q2', 'item:w/P1')] });
-  await r.settle();
-  const link = r.root.querySelector('a[href="log.html?file=builder-A1-1.log"]');
-  r.tap(link);
-  await r.settle();
-  assert.equal(r.sheet().open, true);
-  r.view.B.focusQuestion('q1');
-  r.page.runTimers();
-  const questions = r.root.querySelector('#questionsSheet');
-  const { BoardUI } = r.page.win;
-  assert.deepEqual([r.sheet().open, questions.open, BoardUI.isTopSheet(questions)], [true, true, true], 'the reader stays beneath');
-  r.view.B.openPage('https://mac.ts.net/board-a/prototype-x2.html?q=q2');
-  assert.equal(BoardUI.isTopSheet(r.sheet()), true);
-  r.view.B.focusQuestion('q2');
-  r.page.runTimers();
-  assert.deepEqual([r.sheet().open, BoardUI.isTopSheet(questions), r.sheet().querySelector('iframe.reader-frame') !== null], [true, true, true], 'and the prototype in it');
-  r.view.unmount();
-});
-
 // docs/adr/2026-11-15-0030-a-threads-questions-open-in-a-sheet-from-their-line.md
 // Card A1 asked qa, then qb; card B1 asked qc; the thread's two Questions added lines name qa and qb.
 // gate: an owner-answers send waits on gate.promise, and with gate.down can't reach the board; once through, as
@@ -12545,20 +12409,6 @@ test("a request sent from the sheet shows at once in its card's thread in the bo
   s.view.unmount();
 });
 
-test("on a wide board a Questions button opens the sheet beside the pane on the first tap, which stays open, and its ✕ closes it with the URL and history untouched", async () => {
-  const base = questionsBoard([openQuestion('qa', 'item:w/A1')], []);
-  const s = sheetOnDom({ width: 1280, board: { ...base, items: [workCard('A1', { lane: 'progress', questions: { topic: 'item:w/A1', first: 'qa', open: 1, state: 'open' } })] } });
-  await s.settle();
-  const hash = s.page.win.location.hash;
-  s.page.fire(s.root, 'click', { target: s.root.querySelector('button.button[data-questions="qa"]'), button: 0 });
-  await s.settle();
-  assert.deepEqual([s.sheet().open, s.sheet().modal, s.page.win.location.hash], [true, false, hash]);
-  s.page.fire(s.sheet(), 'click', { target: s.sheet().querySelector('[data-qs="close"]') });
-  s.page.runTimers();
-  assert.deepEqual([s.sheet().open, s.page.win.location.hash, s.moves], [false, hash, []]);
-  s.view.unmount();
-});
-
 // docs/adr/2026-12-04-1504-the-questions-sheet-is-live-with-resolved-folded-at-the-top.md
 test("a card's Questions button opens the sheet on its Resolved section, opened, once every question is answered, its first question's card open, on a phone and from 900px, where opening the card by itself opens none", async () => {
   const done = (id) => openQuestion(id, 'item:w/A1', { state: 'answered', answers: [{ ts: '2026-11-14T11:00:00.000Z', choice: 'A', note: '', files: [] }] });
@@ -12590,7 +12440,7 @@ test("a card's Questions button opens the sheet on its resolved questions, fetch
     const s = sheetOnDom({ width, board });
     await s.settle();
     const asked = [];
-    s.page.win.fetch = async (url) => { asked.push(url); return { ok: true, status: 200, json: async () => ({ questions: [resolved('qa'), resolved('qb')] }) }; };
+    s.page.win.fetch = async (url) => { asked.push(url); return jsonResponse({ questions: [resolved('qa'), resolved('qb')] }); };
     s.page.fire(s.root, 'click', { target: s.root.querySelector('button.button[data-questions="item:w/A1"]'), button: 0 });
     await s.settle();
     assert.deepEqual([s.sheet().open, s.sheet().querySelectorAll('.qs-resolved.open .qs-row').map((r) => r.dataset.qsRow)], [true, ['qa', 'qb']], `${width}px: Resolved opened on them`);
@@ -12620,11 +12470,12 @@ test("the questions sheet's Send and status sit in a pill outside its scrolling 
   s.view.unmount();
 });
 
-test('a prototype question opens in the sheet with its View prototypes link, and from 900px the sheet is not modal and a questions URL opens its topic in it', async () => {
+test('a prototype question opens in the sheet with its View prototypes link, and from 900px the sheet is not modal, a questions URL opens its topic in it and its ✕ leaves the URL and history as they were', async () => {
   const proto = sheetOnDom({ board: { ...questionsBoard([openQuestion('qp', 'item:w/A1', { url: 'prototype-x2.html?q=qp' })], []), items: [workCard('A1', { lane: 'progress' })] } });
   await proto.settle();
   assert.equal(proto.view.B.openQuestionsSheet('qp'), true);
-  assert.ok(proto.sheet().querySelector('section.q[data-q="qp"] a.proto-view'));
+  assert.equal(proto.sheet().querySelector('section.q[data-q="qp"] a.proto-view').textContent, 'View prototypes');
+  assert.equal(proto.sheet().querySelectorAll('iframe').length, 0, 'the sheet frames no design');
   proto.view.unmount();
   const wide = sheetOnDom({ width: 1280 });
   await wide.settle();
@@ -12633,6 +12484,10 @@ test('a prototype question opens in the sheet with its View prototypes link, and
   wide.view.B.focusQuestion('item:w/B1');
   await wide.settle();
   assert.deepEqual([wide.sheet().open, wide.ids(), wide.root.querySelector('details.item[data-key="w/B1"]')?.open], [true, ['qc'], true], "a topic's URL opens it in the sheet and its card on the board");
+  const [hash, moved] = [wide.page.win.location.hash, wide.moves.length];
+  wide.page.fire(wide.sheet(), 'click', { target: wide.sheet().querySelector('[data-qs="close"]') });
+  wide.page.runTimers();
+  assert.deepEqual([wide.sheet().open, wide.page.win.location.hash, wide.moves.length], [false, hash, moved]);
   wide.view.unmount();
 });
 
@@ -12713,7 +12568,7 @@ test("a thread's questions line opens the sheet on its resolved questions once e
   const board = { ...base, items: [workCard('A1', { lane: 'progress', questions: { topic: 'item:w/A1', first: 'qa', open: 0, answered: 0, resolved: 2, state: 'resolved' } })] };
   const s = sheetOnDom({ width: 1280, board });
   await s.settle();
-  s.page.win.fetch = async () => ({ ok: true, status: 200, json: async () => ({ questions: [resolved('qa'), resolved('qb')] }) });
+  s.page.win.fetch = async () => jsonResponse({ questions: [resolved('qa'), resolved('qb')] });
   s.page.fire(s.root, 'click', { target: s.line(), button: 0 });
   await s.settle();
   assert.deepEqual([s.sheet().open, s.sheet().querySelectorAll('.qs-resolved.open .qs-row').map((r) => r.dataset.qsRow)], [true, ['qa', 'qb']]);
@@ -12888,23 +12743,13 @@ test("a pick here and a note from another device both stay: the pick's save name
 });
 
 // docs/adr/2026-12-09-0341-visuals-are-visuals-again-and-publish-goes.md
-test("a visual in the reader reads visual with no Publish, and in a thread's box Alt+V presses Visual while Alt+A does nothing", async () => {
+test('a visual in the reader reads visual, with no tools', async () => {
   const b = boardOnDom({ open: ['w/T1'], board: boardOf([workCard('T1')]), threads: { 'w/T1': [] }, width: 1280 });
   await b.settle();
   const sheet = b.root.querySelector('#readerSheet');
   b.view.B.openPage('https://mac.ts.net/board-a/visuals/T1/flow.html');
   assert.equal(sheet.querySelector('#readerTitle').textContent, 'visual');
-  assert.equal(sheet.querySelector('.reader-tools').children.length, 0, 'it has no tools');
-  const form = () => b.root.querySelector('form[data-reply="w/T1"]');
-  const box = () => form().querySelector('textarea');
-  for (const btn of form().querySelectorAll('button[data-visual]')) btn.click = () => b.page.fire(b.root, 'click', { target: btn });
-  const key = (code) => b.page.fire(b.root, 'keydown', { key: 'x', code, altKey: true, target: box() }).defaultPrevented;
-  assert.equal(key('KeyA'), false);
-  box().value = 'Draw the land queue';
-  assert.equal(key('KeyV'), true);
-  await b.settle();
-  assert.deepEqual(sentNoIds(b), [['visual-request', { key: 'w/T1', text: 'Draw the land queue' }]]);
-  assert.equal(b.posts.filter(([p]) => p.includes('publish')).length, 0, 'nothing is published');
+  assert.equal(sheet.querySelector('.reader-tools').children.length, 0);
   b.view.unmount();
 });
 
@@ -13186,7 +13031,7 @@ test("the Orchestrator panel's Exit confirms in red, posts the board's own route
   tapExit(b);
   await b.settle();
   assert.equal(b.posts.length, 1, 'a second tap while it runs posts nothing');
-  release({ ok: true, json: async () => ({ route: 'board-a' }) });
+  release(jsonResponse({ route: 'board-a' }));
   await b.settle();
   // The board on screen is still the one from before the exit.
   assert.match($('#joinBody').textContent, /^Asleep\s*The hub starts it when something waits on it\./);
@@ -13205,7 +13050,7 @@ test('an exit that fails says why in red under Exit until the next tap, and in a
   await b.settle();
   const $ = (s) => b.root.querySelector(s);
   const toasts = () => b.root.querySelectorAll('.toast').map((el) => el.textContent);
-  const refuse = async () => { release({ ok: false, json: async () => ({ error: 'session 1234 did not stop' }) }); await b.settle(); };
+  const refuse = async () => { release(jsonResponse({ error: 'session 1234 did not stop' }, 400)); await b.settle(); };
   openPanel(b);
   tapExit(b);
   await b.settle();
@@ -13225,7 +13070,7 @@ test('an exit that fails says why in red under Exit until the next tap, and in a
 });
 
 test("an exit while the board's own server is down reads Server not answering with no command, and a card link closes the panel over the board", async () => {
-  const b = boardOnDom({ board: running(), threads: {}, confirm: true, exit: { answer: () => ({ ok: true, status: 200, json: async () => ({ route: 'board-a' }) }) } });
+  const b = boardOnDom({ board: running(), threads: {}, confirm: true, exit: { answer: () => jsonResponse({ route: 'board-a' }) } });
   await b.settle();
   openPanel(b);
   b.view.B.linkDown();
@@ -13265,7 +13110,7 @@ test("the exit card lists the task the orchestrator is on and each running helpe
 });
 
 test('an exit the hub never answers, or refuses with no reason, asks whether the host is awake', async () => {
-  for (const answer of [() => Promise.reject(new Error('offline')), () => ({ ok: false, status: 403, json: async () => ({}) })]) {
+  for (const answer of [() => Promise.reject(new Error('offline')), () => jsonResponse({}, 403)]) {
     const b = boardOnDom({ board: running(), threads: {}, confirm: true, exit: { answer } });
     await b.settle();
     openPanel(b);
@@ -13617,23 +13462,6 @@ test('a selected option draws the blue selected look', async () => {
   assert.doesNotMatch(rule('.view-questions .opt:has(input:checked)'), /color-notice|color: #000/);
 });
 
-// docs/adr/2026-11-05-1921-a-visual-is-a-page-an-agent-draws-for-a-thread.md
-test("the thread's Visual button, after Prototype, asks for a visual at once, with the typed text if any", async () => {
-  const b = boardOnDom({ open: ['w/A1'], board: boardOf([workCard('A1')]), threads: { 'w/A1': [] } });
-  await b.settle();
-  const form = () => b.root.querySelector('form[data-reply="w/A1"]');
-  const image = () => form().querySelector('button[data-visual]');
-  const box = () => form().querySelector('textarea');
-  const icons = [...form().querySelector('.request-row').children];
-  assert.equal(icons[2], image(), 'Grill, Prototype, then Visual');
-  assert.equal(image().getAttribute('aria-label'), 'Ask for a visual');
-  const tap = async (text = '') => { box().value = text; b.page.fire(b.root, 'click', { target: image() }); await b.settle(); };
-  await tap();
-  await tap('Draw the land queue');
-  assert.deepEqual(sentNoIds(b), [['visual-request', { key: 'w/A1' }], ['visual-request', { key: 'w/A1', text: 'Draw the land queue' }]]);
-  b.view.unmount();
-});
-
 // docs/adr/2026-12-04-1504-the-questions-sheet-is-live-with-resolved-folded-at-the-top.md
 test('a resolved question card takes the green border beside its Resolved badge, with no tint, and hides no description', () => {
   const css = boardCss;
@@ -13892,13 +13720,7 @@ test("opening or closing a fold in a thread grows it downward with its summary h
 test("the shell keeps every other sidebar board's saved copy current: whole on open, then by the changes since, at most once a minute, and again for a copy another build saved", async () => {
   const idb = memoryIndexedDB();
   const storage = memoryStorage();
-  const sources = [];
-  class EventSource {
-    static CLOSED = 2;
-    constructor() { this.readyState = 1; this.listeners = new Map(); sources.push(this); }
-    addEventListener(type, fn) { this.listeners.set(type, fn); }
-    close() { this.readyState = EventSource.CLOSED; }
-  }
+  const { EventSource, sources } = fakeEventSource();
   const msg = (n) => ({ at: `2026-11-15T10:0${n}:00.000Z`, text: `line ${n}` });
   const card = (key, changed) => ({ key, lane: 'todo', changed });
   const answers = {
@@ -13916,7 +13738,7 @@ test("the shell keeps every other sidebar board's saved copy current: whole on o
     indexedDB: idb, storage, EventSource,
     fetch: async (url) => {
       asked.push(url);
-      return answers[url] === undefined ? new Promise(() => {}) : { ok: true, status: 200, json: async () => answers[url] };
+      return answers[url] === undefined ? new Promise(() => {}) : jsonResponse(answers[url]);
     },
   });
   const saved = () => idb.rows.get('https://mac.ts.net/other/');
@@ -13927,14 +13749,14 @@ test("the shell keeps every other sidebar board's saved copy current: whole on o
   assert.deepEqual(JSON.parse(storage.storage.get('site:other:copyVersion')), { shape: '1', version: 5 }, "app.html's boot asks since this number");
 
   // A change within the minute of the last catch-up fetches nothing; the open board's change never does.
-  sources[0].listeners.get('change')({ data: JSON.stringify({ route: 'other' }) });
-  sources[0].listeners.get('change')({ data: JSON.stringify({ route: 'shop' }) });
+  sources[0].emit('change', { route: 'other' });
+  sources[0].emit('change', { route: 'shop' });
   await new Promise(setImmediate);
   assert.deepEqual(syncs(), ['https://mac.ts.net/other/api/board']);
 
   for (const url of opened) await win.BoardUI.pageCopy.save(url, { markdown: '# Kept' });
   page.advance(61_000);
-  sources[0].listeners.get('change')({ data: JSON.stringify({ route: 'other' }) });
+  sources[0].emit('change', { route: 'other' });
   await drain(() => saved().board.version === 6, 'a change a minute on catches up by the changes since');
   await drain(() => !idb.pages.has(opened[1]), "the notes of the task off that board go");
   assert.ok(idb.pages.has(opened[0]));
@@ -13945,7 +13767,7 @@ test("the shell keeps every other sidebar board's saved copy current: whole on o
   await win.BoardUI.saveBoard('https://mac.ts.net/other/', { ...saved(), shape: '0' }, null);
   page.advance(61_000);
   const before = asked.length;
-  sources[0].listeners.get('change')({ data: JSON.stringify({ route: 'other' }) });
+  sources[0].emit('change', { route: 'other' });
   await drain(() => saved().shape === '1', 'an old shape copy is refetched');
   assert.equal(asked.slice(before)[0], 'https://mac.ts.net/other/api/board');
   assert.equal(saved().board.version, 5);
@@ -13957,13 +13779,7 @@ test("the other boards and the hub page's answers wait until the board on screen
   const asked = [];
   let finish;
   const doneAnswer = new Promise((resolve) => { finish = resolve; });
-  const sources = [];
-  class EventSource {
-    static CLOSED = 2;
-    constructor() { this.readyState = 1; this.listeners = new Map(); sources.push(this); }
-    addEventListener(type, fn) { this.listeners.set(type, fn); }
-    close() { this.readyState = EventSource.CLOSED; }
-  }
+  const { EventSource, sources } = fakeEventSource();
   /** @type {any} */
   const opts = { indexedDB: memoryIndexedDB(), realBoards: true, EventSource, fetch: async (url) => {
     const u = new URL(url, 'https://mac.ts.net/');
@@ -13971,13 +13787,13 @@ test("the other boards and the hub page's answers wait until the board on screen
     if (u.pathname.startsWith('/other/') || u.pathname.startsWith('/_hub/')) return new Promise(() => {});
     if (u.search === '?cards=done') await doneAnswer;
     const body = u.pathname.endsWith('/api/board') ? shop : u.pathname.endsWith('/api/sync') ? syncOf(shop, u.searchParams.get('cards')) : {};
-    return { ok: true, status: 200, json: async () => structuredClone(body), text: async () => JSON.stringify(body) };
+    return jsonResponse(structuredClone(body));
   } };
   /** @type {any} */
   const { win, doc } = await shellPage('/shop/', opts);
   const others = () => asked.filter((u) => u.startsWith('/other/') || u.startsWith('/_hub/api/'));
   await drain(() => asked.includes('/shop/api/sync?cards=done'), "the board on screen asks for its Done cards'");
-  sources[0].listeners.get('change')({ data: JSON.stringify({ route: 'other' }) });
+  sources[0].emit('change', { route: 'other' });
   for (let i = 0; i < 20; i++) await new Promise(setImmediate);
   assert.deepEqual(others(), []);
   finish();
@@ -14056,7 +13872,7 @@ test("a board not on screen has its copy's runs and logs caught up with its boar
 
 // [What an open task shows is synced](../docs/adr/2026-12-31-1700-what-an-open-task-shows-is-synced.md)
 test("whatever the read of the logs does, the board on screen saves its copy after a load and after a change", async () => {
-  const ok = (body) => async () => ({ ok: true, status: 200, json: async () => body });
+  const ok = (body) => async () => jsonResponse(body);
   const logs = {
     'it fails': async () => { throw new TypeError('Failed to fetch'); },
     'it answers an error': async () => ({ ok: false, status: 500 }),
@@ -14081,19 +13897,22 @@ test("whatever the read of the logs does, the board on screen saves its copy aft
 });
 
 // docs/adr/2026-11-16-0630-the-request-row-is-outlined-buttons-spread-with-key-hints.md
-test("Alt+L in a thread's box does nothing; Alt+G presses Grill, the typed text going with it", async () => {
+test("Alt+G and Alt+V in a thread's box press Grill and Visual, the typed text going with each; Alt+L does nothing", async () => {
   const b = boardOnDom({ open: ['w/A1'], board: boardOf([workCard('A1')]), threads: { 'w/A1': [] } });
   await b.settle();
   const form = () => b.root.querySelector('form[data-reply="w/A1"]');
   const box = () => form().querySelector('textarea');
   // The mini DOM's elements have no click(): a button's click reaches the board's root as a tap does.
-  for (const btn of form().querySelectorAll('button[data-grill]')) btn.click = () => b.page.fire(b.root, 'click', { target: btn });
+  for (const btn of form().querySelectorAll('button[data-grill], button[data-visual]')) btn.click = () => b.page.fire(b.root, 'click', { target: btn });
   const key = (target, code) => b.page.fire(b.root, 'keydown', { key: 'x', code, altKey: true, target }).defaultPrevented;
   assert.equal(key(box(), 'KeyL'), false);
   box().value = 'Go deeper on the sync';
   assert.equal(key(box(), 'KeyG'), true);
   await b.settle();
-  assert.deepEqual(sentNoIds(b), [['grill-more', { key: 'w/A1', text: 'Go deeper on the sync' }]]);
+  box().value = 'Draw the land queue';
+  assert.equal(key(box(), 'KeyV'), true);
+  await b.settle();
+  assert.deepEqual(sentNoIds(b), [['grill-more', { key: 'w/A1', text: 'Go deeper on the sync' }], ['visual-request', { key: 'w/A1', text: 'Draw the land queue' }]]);
   b.view.unmount();
 });
 
@@ -14386,15 +14205,10 @@ test("a New board opens as an ordinary board with no start banner, and a board s
   const stepAt = new Date(Date.now() - 5000).toISOString();
   const fetch = async (url) => {
     const u = new URL(url, 'https://mac.ts.net/');
-    if (u.pathname.endsWith('/api/board')) return { ok: true, json: async () => boardOf([]) };
-    return { ok: true, json: async () => [] };
+    if (u.pathname.endsWith('/api/board')) return jsonResponse(boardOf([]));
+    return jsonResponse([]);
   };
-  class EventSource {
-    static CLOSED = 2;
-    constructor() { this.readyState = 1; this.listeners = new Map(); }
-    addEventListener(type, fn) { this.listeners.set(type, fn); }
-    close() { this.readyState = EventSource.CLOSED; }
-  }
+  const { EventSource } = fakeEventSource();
   const cloning = { route: 'cafe', title: 'Cafe', branch: 'main', step: 'cloning', percent: 30, stepAt, askedAt: stepAt, failed: false };
   const { doc } = await shellPage('/shop/', { fetch, EventSource, realBoards: true, sidebarData: { sites: [{ route: 'shop', title: 'Shop', board: true, icon: '' }], starting: [cloning] } });
   for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r));
@@ -15343,7 +15157,7 @@ test("a 5xx that isn't JSON, the hub's page while a board restarts, is a send ou
   const page = (status) => ({ ok: false, status, json: async () => { throw new SyntaxError('html'); } });
   assert.equal((await sendWith(page(502))).unreachable, true);
   assert.equal((await sendWith(page(400))).unreachable, undefined, 'a 4xx is a refusal');
-  const refused = await sendWith({ ok: false, status: 500, json: async () => ({ error: 'boom' }) });
+  const refused = await sendWith(jsonResponse({ error: 'boom' }, 500));
   assert.deepEqual([refused.unreachable, refused.reason], [undefined, 'boom']);
   const restarting = await sendWith({ ...page(503), headers: new Headers({ 'x-kickflip-restarting': '1' }) });
   assert.deepEqual([restarting.unreachable, restarting.restarting], [true, true], 'the outbox keeps it, and any other sender knows nothing was done');
@@ -15377,7 +15191,7 @@ for (const answer of [200, 304]) {
     const board = { ...boardOf([workCard('A1', { lane: 'progress' })]), version: 1762400000005 };
     win.fetch = async (url) => {
       const u = new URL(url);
-      return { ok: true, status: 200, json: async () => (u.pathname.endsWith('/api/board') ? board : u.pathname.endsWith('/api/sync') ? syncOf(board, u.searchParams.get('cards')) : []) };
+      return jsonResponse((u.pathname.endsWith('/api/board') ? board : u.pathname.endsWith('/api/sync') ? syncOf(board, u.searchParams.get('cards')) : []));
     };
     const left = win.BoardView.create(new page.El(), site);
     left.mount();
@@ -15401,10 +15215,10 @@ for (const answer of [200, 304]) {
       if (u.pathname.endsWith('/api/board')) {
         await gate;
         if (answer === 304 && opts.headers?.['if-none-match']) return { ok: false, status: 304, json: async () => { throw new Error('a 304 has no body'); } };
-        return { ok: true, status: 200, json: async () => structuredClone(changed) };
+        return jsonResponse(structuredClone(changed));
       }
-      if (u.pathname.endsWith('/api/sent')) return { ok: true, status: 200, json: async () => ({ recorded: false }) };
-      return { ok: true, status: 200, json: async () => [] };
+      if (u.pathname.endsWith('/api/sent')) return jsonResponse({ recorded: false });
+      return jsonResponse([]);
     };
     const { Element } = miniDom(page.Target, win.document);
     const root = win.document.body.appendChild(new Element('div'));
@@ -15496,11 +15310,10 @@ const stampedSidebar = (stamp, title) => ({ stamp, sites: [{ route: 'shop', titl
 test("a sidebar fetch that answers after a newer one was pushed changes nothing: the sidebar, the shell and this device's copy keep the pushed one", async () => {
   let answer;
   let ctx;
-  const sources = [];
-  class EventSource extends HandSource { constructor() { super(); sources.push(this); } }
+  const { EventSource, sources } = fakeEventSource();
   const storage = memoryStorage();
   const { win, doc } = /** @type {any} */ (await shellPage('/shop/', { sidebarData: stampedSidebar(1, 'First'), storage, EventSource,
-    fetch: (url) => (url === '/_hub/sidebar.json' ? new Promise((resolve) => { answer = (body) => resolve({ ok: true, json: async () => body }); }) : new Promise(() => {})) }));
+    fetch: (url) => (url === '/_hub/sidebar.json' ? new Promise((resolve) => { answer = (body) => resolve(jsonResponse(body)); }) : new Promise(() => {})) }));
   win.AppViews.hub.create = (_root, _siteRoot, given) => { ctx = given; return { B: {}, mount() {}, unmount() {} }; };
   win.AppShell.open('/_hub/');
   await hubSettle();

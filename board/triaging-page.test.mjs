@@ -6,24 +6,16 @@ import { home } from '../shared/scratch-home.mjs';
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openTab } from '../shared/chrome.mjs';
-import { chromeInstalled, sharedChrome } from '../shared/test-helpers.mjs';
+import { chromeInstalled, setScreen, sharedChrome } from '../shared/test-helpers.mjs';
+import { appPage, servePages } from './app-page.mjs';
 
 const chrome = sharedChrome();
 const shots = process.env.KICKFLIP_SHOTS;
-const pub = fileURLToPath(new URL('./public/', import.meta.url));
-const shared = fileURLToPath(new URL('../shared/', import.meta.url));
 const LABEL = 'checkout-address-autocomplete-rewrite-for-the-international-storefront-and-its-payment-forms';
 const ROUTE = 'international-storefront-and-payments-platform';
-
-// The board's scripts and styles in app.html's order, but the shell, which the page mounts the board in place of, and
-// attach.js, which the page stubs.
-const app = fs.readFileSync(path.join(pub, 'app.html'), 'utf8');
-const SCRIPTS = [...app.matchAll(/<script src="\/_hub\/app\/([\w-]+\.js)"/g)].map((m) => m[1]).filter((f) => fs.existsSync(path.join(pub, f)) && !['shell.js', 'attach.js'].includes(f));
-const STYLES = [...app.matchAll(/<link rel="stylesheet" href="\/_hub\/(?:app\/)?([\w-]+\.css)/g)].map((m) => m[1]);
 
 const ago = (minutes) => new Date(Date.now() - 60000 * minutes).toISOString();
 const ASKS = {
@@ -35,9 +27,9 @@ const ASKS = {
   slack: { text: 'Maya: can the receipt show the gift note?', routed: { via: 'slack', by: 'Maya', reason: 'Receipts are this board’s.', at: ago(2) } },
 };
 
-/** @type {{server: http.Server, settled: () => Promise<any>, close: () => Promise<any>}} */
+/** @type {{server: import('node:http').Server, settled: () => Promise<any>, close: () => Promise<any>}} */
 let board;
-/** @type {http.Server} */
+/** @type {Awaited<ReturnType<typeof servePages>>} */
 let pages;
 let url = '';
 /** @type {Record<string, string>} */
@@ -64,7 +56,7 @@ function mount(answer) {
 before(async () => {
   const site = path.join(home, '.claude', 'kickflip', 'sites', 'shop');
   const write = (file, value) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(value)); };
-  write(path.join(home, '.claude', 'kickflip', 'manifest.json'), { sites: { shop: { dir: site, port: 1, github: 'o/r', cmd: ['node', path.join(pub, '..', 'server.mjs'), site] } } });
+  write(path.join(home, '.claude', 'kickflip', 'manifest.json'), { sites: { shop: { dir: site, port: 1, github: 'o/r', cmd: ['node', fileURLToPath(new URL('./server.mjs', import.meta.url)), site] } } });
   write(path.join(site, 'board.json'), { title: 'Shop', items: 'data/items.json', slug: 'shop' });
   write(path.join(site, 'data', 'owner.json'), { topics: [], items: [] });
   write(path.join(site, 'data', 'items.json'), { repo: 'o/r', items: [{ id: 'B1', title: 'feat: checkout shows the saved address', created: ago(60), lane: 'todo', lane_at: ago(60), phase: 'discussing' }] });
@@ -76,20 +68,9 @@ before(async () => {
   board = await startServer(options);
   await board.settled();
   const answer = await (await fetch(`http://127.0.0.1:${listening(board.server)}/api/board`)).json();
-  const page = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-${STYLES.map((f) => `<link rel="stylesheet" href="/app/${f}">`).join('\n')}</head><body>
-${SCRIPTS.map((f) => `<script src="/app/${f}"></script>`).join('\n')}
-<script>(${mount})(${JSON.stringify(answer).replace(/</g, '\\u003c')})</script></body></html>`;
-  pages = http.createServer((req, res) => {
-    const name = path.basename(new URL(req.url || '/', 'http://x').pathname);
-    if (name === 'page.html') { res.setHeader('content-type', 'text/html'); res.end(page); return; }
-    const file = [pub, shared].map((dir) => path.join(dir, name)).find((f) => fs.existsSync(f) && fs.statSync(f).isFile());
-    if (!file) { res.writeHead(404); res.end(); return; }
-    res.setHeader('content-type', { '.js': 'text/javascript', '.css': 'text/css' }[path.extname(file)] || 'application/octet-stream');
-    res.end(fs.readFileSync(file));
-  });
-  await new Promise((ok) => { pages.listen(0, '127.0.0.1', () => ok(null)); });
-  url = `http://127.0.0.1:${listening(pages)}/page.html`;
+  const page = appPage(mount, { args: [answer] });
+  pages = await servePages((at) => at === '/page.html' && page);
+  url = `${pages.origin}/page.html`;
 });
 after(async () => { pages.close(); await board.close(); });
 
@@ -164,7 +145,7 @@ for (const [width, height] of [[390, 844], [1280, 900]]) {
     };
     try {
       await tab.cdp('Page.enable');
-      await tab.cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: width < 900 });
+      await setScreen(tab, { width, height, scale: 2, touch: width < 900 });
       await tab.cdp('Emulation.setFocusEmulationEnabled', { enabled: true });
 
       await load(url);

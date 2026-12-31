@@ -77,6 +77,9 @@ test('a rename moves a running board to its new route, stopping its session for 
   git(repo, 'worktree', 'add', '--quiet', '-b', 'b1', tree);
   const mainTree = (route) => path.join(web, 'try', `${route}-main-a`);
   git(repo, 'worktree', 'add', '--quiet', '--detach', mainTree('shop'));
+  // A rename keeps the board's base worktree, by its folder and branch.
+  const base = { path: path.join(web, 'bases', 'shop'), branch: 'kickflip/base/shop', copy: repo };
+  git(repo, 'worktree', 'add', '--quiet', '-b', base.branch, base.path);
   const claude = process.env.KICKFLIP_CLAUDE;
   const sockets = new Set();
   const holder = net.createServer((socket) => { sockets.add(socket); socket.on('error', () => {}); });
@@ -96,7 +99,7 @@ test('a rename moves a running board to its new route, stopping its session for 
   write(path.join(home, '.claude', 'sessions', `${sleeper.pid}.json`), { pid: sleeper.pid, sessionId: id, jobId: id.slice(0, 8), kind: 'bg' });
   const signal = await serverSignals(t);
   save({
-    shop: board('shop', { port: shopPort, args: signal.args, title: 'The Shop', items: [{ id: 'T-1', title: 'A', lane: 'done' }], owner: { session: id, repo, label: 'Shop' } }),
+    shop: board('shop', { port: shopPort, args: signal.args, title: 'The Shop', items: [{ id: 'T-1', title: 'A', lane: 'done' }], base, owner: { session: id, repo, label: 'Shop' } }),
     other: board('other', { port: otherPort, args: signal.args, title: 'Other', items: [{ id: 'T-9', title: 'B', deps: ['shop:cards/T-1', 'w/x'], deps_ended: { 'shop:cards/T-1': { how: 'done' } } }] }),
   });
   write(path.join(site('shop'), 'data', 'agents', 'T-1.json'), { state: 'done', worktree: { path: tree, branch: 'b1', repo } });
@@ -119,6 +122,7 @@ test('a rename moves a running board to its new route, stopping its session for 
   const sites = manifest().sites;
   assert.deepEqual(Object.keys(sites), ['store', 'other']);
   assert.deepEqual([sites.store.dir, sites.store.cmd.at(-1), sites.store.title, sites.store.owner.session], [site('store'), site('store'), 'kickflip', id]);
+  assert.deepEqual([sites.store.base, git(base.path, 'symbolic-ref', '--short', 'HEAD')], [base, base.branch]);
   assert.equal(read(path.join(site('store'), 'board.json')).title, 'kickflip');
   const moved = path.join(web, 'worktrees', 'store', 'T-1');
   assert.equal(git(moved, 'rev-parse', '--abbrev-ref', 'HEAD'), 'b1');

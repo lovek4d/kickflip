@@ -7,6 +7,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { tempDir } from '../shared/temp-dir.mjs';
 import { calls, fakeGh, writeRuns } from '../shared/fake-gh.mjs';
+import { MIGRATIONS } from '../board/migrations.mjs';
 
 const script = path.join(path.dirname(fileURLToPath(import.meta.url)), 'release.mjs');
 
@@ -60,8 +61,8 @@ function taggedRepo(prefix, tagged, { bare = false } = {}) {
   return { repo, git };
 }
 
-test('the release script works out patch, minor and major from the newest v* tag', () => {
-  for (const [bump, want] of [['patch', '0.29.4'], ['minor', '0.30.0'], ['major', '1.0.0']]) {
+test('the release script works out minor and major from the newest v* tag', () => {
+  for (const [bump, want] of [['minor', '0.30.0'], ['major', '1.0.0']]) {
     const { repo, git } = taggedRepo(`release-${bump}-`, '0.29.3');
     const r = spawnSync(process.execPath, [script, bump, '--ref', '#9'], { cwd: repo, encoding: 'utf8' });
     assert.equal(r.status, 0, r.stderr);
@@ -72,6 +73,24 @@ test('the release script works out patch, minor and major from the newest v* tag
   const { repo } = taggedRepo('release-bad-', '0.29.3');
   assert.equal(spawnSync(process.execPath, [script, 'micro', '--ref', '#9'], { cwd: repo, encoding: 'utf8' }).stderr, 'usage: node scripts/release.mjs patch|minor|major|<x.y.z> --ref <ref>\n');
   fs.rmSync(repo, { recursive: true, force: true });
+});
+
+// [Tests stay lean by counted ceilings](../docs/adr/2026-12-31-1610-tests-stay-lean-by-counted-ceilings.md)
+test('the release script names the migrations every ledger lists, and none one still lacks', () => {
+  const [ran, lacked] = MIGRATIONS.filter((m) => m.scope === 'board').map((m) => m.id);
+  const { repo } = taggedRepo('release-ledgers-', '0.29.3');
+  const home = tempDir('release-ledgers-home-');
+  const sites = Object.fromEntries([['shop', [ran, lacked]], ['desk', [ran]]].map(([route, migrated]) => {
+    const dir = path.join(home, String(route));
+    fs.mkdirSync(path.join(dir, 'data'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'data', 'migrated.json'), JSON.stringify({ migrated }));
+    return [route, { dir, port: 1, cmd: ['node', '/x/board/server.mjs'] }];
+  }));
+  fs.mkdirSync(path.join(home, '.claude', 'kickflip'), { recursive: true });
+  fs.writeFileSync(path.join(home, '.claude', 'kickflip', 'manifest.json'), JSON.stringify({ sites }));
+  const r = spawnSync(process.execPath, [script, 'patch', '--ref', '#9'], { cwd: repo, encoding: 'utf8', env: { ...process.env, HOME: home } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(r.stdout.split('\n').filter((l) => l.startsWith('every ledger lists')), [`every ledger lists ${ran}: retire each in board/migrations.mjs, with its code and tests`]);
 });
 
 // [A red test run on main is a hub fault, and a release refuses it](../docs/adr/2026-12-17-1153-a-red-test-run-on-main-is-a-hub-fault-and-a-release-refuses-it.md)
@@ -133,13 +152,11 @@ test('the release script refuses a commit GitHub ran no tests on, and changes no
 });
 
 test('the release script refuses when nothing landed since the newest v* tag, and changes nothing', () => {
-  for (const version of ['patch', '0.29.4']) {
-    const { repo, git } = taggedRepo('release-none-', '0.29.3', { bare: true });
-    const r = spawnSync(process.execPath, [script, version, '--ref', '#9'], { cwd: repo, encoding: 'utf8' });
-    assert.equal(r.status, 1);
-    assert.equal(r.stderr, 'no commit since v0.29.3: nothing to release\n');
-    assert.equal(git('log', '-1', '--format=%s'), 'chore(release): 0.29.3');
-    assert.equal(git('status', '--porcelain'), '');
-    fs.rmSync(repo, { recursive: true, force: true });
-  }
+  const { repo, git } = taggedRepo('release-none-', '0.29.3', { bare: true });
+  const r = spawnSync(process.execPath, [script, 'patch', '--ref', '#9'], { cwd: repo, encoding: 'utf8' });
+  assert.equal(r.status, 1);
+  assert.equal(r.stderr, 'no commit since v0.29.3: nothing to release\n');
+  assert.equal(git('log', '-1', '--format=%s'), 'chore(release): 0.29.3');
+  assert.equal(git('status', '--porcelain'), '');
+  fs.rmSync(repo, { recursive: true, force: true });
 });

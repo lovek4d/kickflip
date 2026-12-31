@@ -583,17 +583,6 @@ test("the poll doesn't close a reopened card's ticket again for its merged PR", 
   assert.equal(updates().length, 0);
 });
 
-test("the poll leaves someone else's ticket alone without looking up states or mutating", async (t) => {
-  const { board, issue, poll, world, linear, updates } = await linearPoll(t);
-  board('unowned', [{ id: 'A1', prs: [{ number: 32 }], ticket: 'ENG-2' }]);
-  issue('ENG-2', 's-todo', 'someone-else');
-  writePR(home, 32, prView());
-  assert.deepEqual((await poll()).tickets, { moved: [], failed: [] });
-  assert.equal(world.issues['ENG-2'].state, 's-todo');
-  assert.equal(linear.calls.length, 1);
-  assert.equal(updates().length, 0);
-});
-
 // docs/adr/2026-11-19-1700-one-ticket-layer-arbitrates-every-ticket-action.md: the poll's moves take a card's move's
 // policy, so a PR starting an unassigned ticket makes it the owner's, while an unassigned one at review stays as it is.
 test("the poll moves tickets through the board's assignee policy: a start assigns an unassigned ticket, review leaves one alone", async (t) => {

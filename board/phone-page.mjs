@@ -2,7 +2,7 @@
 // finger moves a sheet.
 import fs from 'node:fs';
 import path from 'node:path';
-import { sharedChrome } from '../shared/test-helpers.mjs';
+import { setScreen, sharedChrome } from '../shared/test-helpers.mjs';
 import { openTab } from '../shared/chrome.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
@@ -30,8 +30,7 @@ export function phoneChrome() {
         if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
         return result.value;
       };
-      await tab.cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 700, deviceScaleFactor: 1, mobile: true });
-      await tab.cdp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
+      await setScreen(tab, { width: 390, height: 700, touch: true });
       await load(tab, `file://${file}`);
       await fn({ tab, ev });
     } finally { await tab.close(); }

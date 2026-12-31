@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromeInstalled, sharedChrome } from '../shared/test-helpers.mjs';
+import { chromeInstalled, setScreen, sharedChrome } from '../shared/test-helpers.mjs';
 import { openTab } from '../shared/chrome.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
@@ -54,7 +54,7 @@ test('at 1280px a wheel over the board with no sheet open scrolls it', { skip: !
   const tab = await openTab(chrome.port);
   try {
     const ev = async (expression) => (await tab.cdp('Runtime.evaluate', { expression, returnByValue: true })).result.value;
-    await tab.cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 700, deviceScaleFactor: 1, mobile: false });
+    await setScreen(tab, { width: 1280, height: 700 });
     await load(tab, `file://${file}`);
     await ev(`document.getElementById('sheet').close()`);
     const before = await ev(BOARD_TOP);
@@ -78,7 +78,7 @@ test('at 1280px a wheel over the dimmed area beside a sheet leaves the Hub page 
   const tab = await openTab(chrome.port);
   try {
     const ev = async (expression) => (await tab.cdp('Runtime.evaluate', { expression, returnByValue: true })).result.value;
-    await tab.cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 700, deviceScaleFactor: 1, mobile: false });
+    await setScreen(tab, { width: 1280, height: 700 });
     await load(tab, `file://${file}`);
     const widthBefore = await ev(`document.getElementById('edge').getBoundingClientRect().width`);
     await ev(`document.getElementById('sheet').showModal()`);
@@ -100,7 +100,7 @@ for (const width of [1280, 390]) {
       const tab = await openTab(chrome.port);
       try {
         const ev = async (expression) => (await tab.cdp('Runtime.evaluate', { expression, returnByValue: true })).result.value;
-        await tab.cdp('Emulation.setDeviceMetricsOverride', { width, height: 700, deviceScaleFactor: 1, mobile: false });
+        await setScreen(tab, { width, height: 700, touch: width < 900 });
         await load(tab, `file://${file}`);
         const before = await ev(BOARD_TOP);
         await ev(`document.querySelector('${selector}').scrollTop = ${scrollTo}`);

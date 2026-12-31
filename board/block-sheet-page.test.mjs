@@ -5,24 +5,15 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import http from 'node:http';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { HOLD_CHOICES } from '../hub/duration.mjs';
 import { openTab } from '../shared/chrome.mjs';
 import { STILL, untilInPage } from '../shared/page-wait.mjs';
-import { chromeInstalled, sharedChrome } from '../shared/test-helpers.mjs';
+import { chromeInstalled, setScreen, sharedChrome } from '../shared/test-helpers.mjs';
+import { appPage, servePages } from './app-page.mjs';
 
 const chrome = sharedChrome();
 const shots = process.env.KICKFLIP_SHOTS;
-const pub = fileURLToPath(new URL('./public/', import.meta.url));
-const shared = fileURLToPath(new URL('../shared/', import.meta.url));
-
-// The board's scripts and styles in app.html's order, but the shell, which the page mounts the board in place of, and
-// attach.js, which the page stubs.
-const app = fs.readFileSync(path.join(pub, 'app.html'), 'utf8');
-const SCRIPTS = [...app.matchAll(/<script src="\/_hub\/app\/([\w-]+\.js)"/g)].map((m) => m[1]).filter((f) => fs.existsSync(path.join(pub, f)) && !['shell.js', 'attach.js'].includes(f));
-const STYLES = [...app.matchAll(/<link rel="stylesheet" href="\/_hub\/(?:app\/)?([\w-]+\.css)/g)].map((m) => m[1]);
 
 // Runs in the page: mounts a board of one card In Progress, open, and keeps what its taps send in win.sent.
 function mount(holdChoices) {
@@ -48,24 +39,13 @@ function mount(holdChoices) {
   win.BoardView.create(root, '/shop', { signal: () => () => {}, streaming: () => true }).mount();
 }
 
-/** @type {http.Server} */
+/** @type {Awaited<ReturnType<typeof servePages>>} */
 let pages;
 let url = '';
 before(async () => {
-  const page = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-${STYLES.map((f) => `<link rel="stylesheet" href="/app/${f}">`).join('\n')}</head><body>
-${SCRIPTS.map((f) => `<script src="/app/${f}"></script>`).join('\n')}
-<script>(${mount})(${JSON.stringify(HOLD_CHOICES)})</script></body></html>`;
-  pages = http.createServer((req, res) => {
-    const name = path.basename(new URL(req.url || '/', 'http://x').pathname);
-    if (name === 'page.html') { res.setHeader('content-type', 'text/html'); res.end(page); return; }
-    const file = [pub, shared].map((dir) => path.join(dir, name)).find((f) => fs.existsSync(f) && fs.statSync(f).isFile());
-    if (!file) { res.writeHead(404); res.end(); return; }
-    res.setHeader('content-type', { '.js': 'text/javascript', '.css': 'text/css' }[path.extname(file)] || 'application/octet-stream');
-    res.end(fs.readFileSync(file));
-  });
-  await new Promise((ok) => { pages.listen(0, '127.0.0.1', () => ok(null)); });
-  url = `http://127.0.0.1:${/** @type {import('node:net').AddressInfo} */ (pages.address()).port}/page.html`;
+  const page = appPage(mount, { args: [HOLD_CHOICES] });
+  pages = await servePages((at) => at === '/page.html' && page);
+  url = `${pages.origin}/page.html`;
 });
 after(() => { pages.close(); });
 
@@ -111,7 +91,7 @@ for (const [width, height] of [[390, 844], [1280, 900]]) {
         const at = await ev(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); el.scrollIntoView({ block: 'nearest' }); const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
         for (const type of ['mousePressed', 'mouseReleased']) await tab.cdp('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: 1 });
       };
-      await tab.cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: width < 600 });
+      await setScreen(tab, { width, height, scale: 2, touch: width < 600 });
       await tab.cdp('Page.navigate', { url });
       assert.ok(await seen(`document.querySelector('details.item[data-key="w/T-21"] > summary')`), 'the card is drawn');
       if (!await ev(`document.querySelector('details.item[data-key="w/T-21"]').open`)) await press('details.item[data-key="w/T-21"] > summary');

@@ -7,20 +7,11 @@
 // between a script scroll and its scroll event, scrolls the page back to the pinned card's place before the scroll.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import http from 'node:http';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { openTab } from '../shared/chrome.mjs';
-import { chromeInstalled, sharedChrome } from '../shared/test-helpers.mjs';
+import { chromeInstalled, setScreen, sharedChrome } from '../shared/test-helpers.mjs';
+import { appPage, REPORT_THROWS, servePages } from './app-page.mjs';
 
 const chrome = sharedChrome();
-const pub = fileURLToPath(new URL('./public/', import.meta.url));
-
-// The board's scripts in app.html's order, but the shell, which the page mounts the board in place of, and attach.js,
-// whose uploads the page stubs.
-const SCRIPTS = [...fs.readFileSync(path.join(pub, 'app.html'), 'utf8').matchAll(/<script src="\/_hub\/app\/([\w-]+\.js)"/g)]
-  .map((m) => m[1]).filter((f) => fs.existsSync(path.join(pub, f)) && !['shell.js', 'attach.js'].includes(f));
 
 // Runs in the page: mounts board-a over a stub server, plays each case and reports the anchored card's screen top
 // before and after it.
@@ -173,29 +164,16 @@ function scenario() {
   });
 }
 
-// The board's page running script, a function's source. A script that throws reports at once, rather than leaving the
-// probe to time out.
-const pageOf = (script) => `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="stylesheet" href="/app/style.css">
-<script>addEventListener('error', (e) => { if (!document.getElementById('probe')) document.documentElement.append(Object.assign(document.createElement('pre'), { id: 'probe', textContent: JSON.stringify({ error: e.message + ' at ' + e.filename + ':' + e.lineno }) })); });</script>
-</head><body>
-${SCRIPTS.map((f) => `<script src="/app/${f}"></script>`).join('\n')}
-<script>(${script})()</script></body></html>`;
-
-// Serves the page running script, board/public under /app/, and a 200px-tall image, which the page asks for only once
-// the board has taken its anchor.
+// Serves the page running script, a function, and a 200px-tall image, which the page asks for only once the board has
+// taken its anchor.
 async function serve(script, run) {
-  const server = http.createServer((req, res) => {
-    const p = new URL(req.url, 'http://x').pathname;
-    if (p === '/page.html') return res.setHeader('content-type', 'text/html').end(pageOf(script));
-    if (p === '/tall.svg') return res.setHeader('content-type', 'image/svg+xml').end('<svg xmlns="http://www.w3.org/2000/svg" width="20" height="200"></svg>');
-    const file = path.join(pub, p.replace(/^\/app\//, ''));
-    if (!p.startsWith('/app/') || !file.startsWith(pub) || !fs.existsSync(file)) return res.writeHead(404).end();
-    res.setHeader('content-type', { '.js': 'text/javascript', '.css': 'text/css' }[path.extname(file)] || 'application/octet-stream');
-    res.end(fs.readFileSync(file));
+  const page = appPage(script, { head: REPORT_THROWS });
+  const pages = await servePages((at, req, res) => {
+    if (at === '/page.html') return page;
+    if (at === '/tall.svg') { res.setHeader('content-type', 'image/svg+xml'); res.end('<svg xmlns="http://www.w3.org/2000/svg" width="20" height="200"></svg>'); return true; }
+    return null;
   });
-  await new Promise((ok) => server.listen(0, ok));
-  try { return await run(`http://localhost:${server.address().port}/page.html`); } finally { server.close(); }
+  try { return await run(`${pages.origin}/page.html`); } finally { pages.close(); }
 }
 
 for (const width of [390, 1280]) {
@@ -340,7 +318,7 @@ for (const width of [390, 1280]) {
           if (r.exceptionDetails) throw new Error(JSON.stringify(r.exceptionDetails).slice(0, 600));
           return r.result.value;
         };
-        await tab.cdp('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
+        await setScreen(tab, { width, height: 900, touch: width < 900 });
         await tab.cdp('Page.enable');
         // The page's scripts run before its load event, so T is there once it fires.
         const loaded = new Promise((ok) => { const off = tab.on((m) => { if (m.method === 'Page.loadEventFired') { off(); ok(); } }); });
@@ -464,7 +442,7 @@ for (const width of [390, 1280]) {
             if (r.exceptionDetails) throw new Error(JSON.stringify(r.exceptionDetails).slice(0, 600));
             return r.result.value;
           };
-          await tab.cdp('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
+          await setScreen(tab, { width, height: 900, touch: width < 900 });
           await tab.cdp('Page.enable');
           const loaded = new Promise((ok) => { const off = tab.on((m) => { if (m.method === 'Page.loadEventFired') { off(); ok(undefined); } }); });
           await tab.cdp('Page.navigate', { url });
@@ -560,9 +538,12 @@ function followScenario() {
     async box(id) { await drawn(() => el(id).querySelector('form[data-reply] textarea')); return centre(el(id).querySelector('form[data-reply] textarea')); },
     settle,
     scrollNow,
-    // Card id's top and the topmost other card on screen, with its top.
-    where(id) { const other = topmost(id); return { top: top(id), other, otherTop: top(other) }; },
+    // Card id's top and the topmost other card on screen, with its title's top.
+    where(id) { const other = topmost(id); return { top: top(id), other, otherTop: this.titleTop(other) }; },
     top,
+    // The line the board holds in a card that starts above the screen, whose own top moves as it gains or loses the
+    // divider a lane's first card has none of.
+    titleTop: (id) => el(id).querySelector('summary .title').getBoundingClientRect().top,
     // Moves each [id, lane] at once as the board's next load. → each card's lane then.
     async move(pairs) {
       for (const [id, lane] of pairs) lanes[id] = lane;
@@ -601,7 +582,7 @@ for (const width of [390, 1280]) {
           if (r.exceptionDetails) throw new Error(JSON.stringify(r.exceptionDetails).slice(0, 600));
           return r.result.value;
         };
-        await tab.cdp('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
+        await setScreen(tab, { width, height: 900, touch: width < 900 });
         await tab.cdp('Page.enable');
         const loaded = new Promise((ok) => { const off = tab.on((m) => { if (m.method === 'Page.loadEventFired') { off(); ok(undefined); } }); });
         await tab.cdp('Page.navigate', { url });
@@ -623,7 +604,7 @@ for (const width of [390, 1280]) {
         near(bumpedWas, await ev(`T.top('t10')`), 'the bumped card stays where it was');
         let was = await ev(`T.where('t10')`);
         assert.deepEqual(await ev(`T.move([['t10', 'progress']])`), ['progress']);
-        near(was.otherTop, await ev(`T.top('${was.other}')`), 'the bumped card is not followed into In Progress');
+        near(was.otherTop, await ev(`T.titleTop('${was.other}')`), 'the bumped card is not followed into In Progress');
 
         // Bump, then a wheel scroll, then the move: the page keeps the topmost card on screen, not the bumped one.
         await ev(`T.place('t20', 300)`);
@@ -635,7 +616,7 @@ for (const width of [390, 1280]) {
         was = await ev(`T.where('t20')`);
         await ev(`T.move([['t20', 'progress']])`);
         const now = await ev(`T.where('t20')`);
-        near(was.otherTop, await ev(`T.top('${was.other}')`), `after the wheel the topmost card ${was.other} held`);
+        near(was.otherTop, await ev(`T.titleTop('${was.other}')`), `after the wheel the topmost card ${was.other} held`);
         assert.ok(Math.abs(now.top - was.top) > 1, `after the wheel the bumped card isn't followed: ${was.top} → ${now.top}`);
 
         // Done tapped and confirmed, the card goes to Done: the page keeps the topmost card on screen.
@@ -645,7 +626,7 @@ for (const width of [390, 1280]) {
         was = await ev(`T.where('t30')`);
         await ev('T.yes()');
         await ev(`T.move([['t30', 'done']])`);
-        near(was.otherTop, await ev(`T.top('${was.other}')`), `after Done the topmost card ${was.other} held`);
+        near(was.otherTop, await ev(`T.titleTop('${was.other}')`), `after Done the topmost card ${was.other} held`);
 
         // A reply box typed in, its card moved to Done: the box keeps focus, its text, its cursor and its place.
         await ev(`T.place('t5', 100)`);

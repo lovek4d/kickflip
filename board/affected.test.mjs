@@ -15,9 +15,20 @@ const put = (dir, file, text) => { fs.mkdirSync(path.dirname(path.join(dir, file
 // A scratch repo on main: lib/a.mjs imports lib/b.mjs; a.test.mjs imports lib/a.mjs; spawn.test.mjs names hub/hub.mjs by
 // path, which imports lib/c.mjs; page.test.mjs reads public/page.html, which loads public/ui.js; fixture.test.mjs uses
 // a helper whose spawned scripts the map names; core.test.mjs is the always-run core; lone.test.mjs needs nothing.
-function repo(t, map = {}) {
+// It is made once and copied into each test; map's keys go into the copy's test map, uncommitted.
+const MAP = { core: ['core.test.mjs'], full: ['shared-fixture.mjs'], paths: { 'helper.mjs': ['tools/'] } };
+let baseRepo;
+function repo(t, map = null) {
   const dir = tempDir('affected-');
+  fs.cpSync(baseRepo ??= makeBaseRepo(), dir, { recursive: true });
+  if (map) put(dir, 'board/test-map.json', JSON.stringify({ ...MAP, ...map }));
+  return dir;
+}
+function makeBaseRepo() {
+  const dir = tempDir('affected-base-');
   git(dir, 'init', '--quiet', '-b', 'main');
+  // docs/adr/2026-11-16-1930-test-repos-run-no-background-git-maintenance.md
+  git(dir, 'config', 'maintenance.auto', 'false');
   git(dir, 'config', 'user.email', 't@t');
   git(dir, 'config', 'user.name', 't');
   put(dir, 'package.json', '{}\n');
@@ -37,7 +48,7 @@ function repo(t, map = {}) {
   put(dir, 'core.test.mjs', '');
   put(dir, 'lone.test.mjs', '');
   put(dir, 'notes.md', '# notes\n');
-  put(dir, 'board/test-map.json', JSON.stringify({ core: ['core.test.mjs'], full: ['shared-fixture.mjs'], paths: { 'helper.mjs': ['tools/'] }, ...map }));
+  put(dir, 'board/test-map.json', JSON.stringify(MAP));
   put(dir, 'shared-fixture.mjs', '');
   git(dir, 'add', '-A');
   git(dir, 'commit', '--quiet', '-m', 'base');
@@ -355,7 +366,8 @@ test("a scan of the repo that the checks don't list is refused, and a listing of
 test('every repo file a test names in a quote is in its computed set', () => {
   const root = repoRoot;
   const deps = repoDependencies();
-  const tracked = git(root, 'ls-files', '--cached', '--others', '--exclude-standard').split('\n').filter(Boolean);
+  // Tracked files alone: a file a person keeps here for themselves, as .claude/settings.local.json, is none of the repo's.
+  const tracked = git(root, 'ls-files', '--cached').split('\n').filter(Boolean);
   const byName = new Map();
   for (const file of tracked) byName.set(path.basename(file), [...(byName.get(path.basename(file)) ?? []), file]);
   const missing = [];

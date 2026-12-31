@@ -170,7 +170,7 @@ test('join --dir has the hub serve the folder with the route stripped, never a d
 
 test('--watch with --session is today\'s join: the starter kit, the owner, the watcher and the Needs you badge; a plain join refuses that route', async () => {
   assert.match((await cli('join', '--name', 'learn', '--watch')).stderr, /--watch needs --session/);
-  const r = await cli('join', '--name', 'Learn', '--session', 's-learn', '--watch', '--port', String(learnPort));
+  const r = await cli('join', '--name', 'Learn', '--session', 's-learn', '--watch', '--port', String(learnPort), '--description', 'Lessons');
   assert.equal(r.status, 0, r.stderr);
   const out = r.json();
   assert.equal(out.url, 'https://mac.tail.ts.net/learn/');
@@ -179,6 +179,8 @@ test('--watch with --session is today\'s join: the starter kit, the owner, the w
   assert.equal(out.runWatcher, "as a background Bash task (run_in_background), never with &: a detached copy takes events no one reads; relaunch it once this wake's events and waits are handled");
   const entry = manifest().learn;
   assert.deepEqual([entry.owner.session, entry.watch, entry.cmd.at(-1)], ['s-learn', ['data/events.jsonl'], path.join(state, 'sites', 'learn', 'server.mjs')]);
+  // docs/adr/2026-11-16-2000-board-settings-edits-the-boards-description.md
+  assert.deepEqual([entry.description, entry.description_source, Number.isNaN(Date.parse(entry.description_at))], ['Lessons', 'new-board', false]);
 
   await hub.reconcile();
   await fileHolds(path.join(state, 'logs', 'learn.log'), /^site on /m);
@@ -189,8 +191,9 @@ test('--watch with --session is today\'s join: the starter kit, the owner, the w
   fs.writeFileSync(path.join(state, 'sites', 'learn', 'data', 'needs.json'), JSON.stringify({ items: [{ kind: 'Question', text: 'Which?', url: '#q' }] }));
   assert.equal((await row('learn'))?.count, 1);
 
-  assert.equal((await cli('join', '--name', 'learn', '--session', 's-learn', '--watch', 'data/a.jsonl,data/b.jsonl')).status, 0);
+  assert.equal((await cli('join', '--name', 'learn', '--session', 's-learn', '--watch', 'data/a.jsonl,data/b.jsonl', '--description', 'Lessons')).status, 0);
   assert.deepEqual([manifest().learn.watch, manifest().learn.title], [['data/a.jsonl', 'data/b.jsonl'], 'Learn']);
+  assert.equal(manifest().learn.description_at, entry.description_at, 'the same description keeps its time');
   const taken = await cli('join', '--name', 'learn', '--port', String(pagePort));
   assert.equal(taken.status, 3);
   assert.equal(manifest().learn.owner.session, 's-learn');
@@ -228,11 +231,9 @@ test('kickflip join refuses a folder outside git, says to run kickflip init whil
   assert.deepEqual([noHub.status, noHub.stderr], [1, 'kickflip: the hub is not running; run kickflip init to set it up, then kickflip join here again\n']);
   const unnamed = await cliIn(repo, ['join']);
   assert.deepEqual([unnamed.status, unnamed.stderr], [2, 'kickflip: join needs --name "<Board name>" when it has no terminal to ask in\n']);
-  for (const name of ['Idle-app', 'Idle!', '  ']) {
-    const r = await cliIn(repo, ['join', '--name', name]);
-    assert.equal(r.status, 2, name);
-    assert.match(r.stderr, /A board name takes letters, digits and spaces/);
-  }
+  const badName = await cliIn(repo, ['join', '--name', 'Idle!']);
+  assert.equal(badName.status, 2);
+  assert.match(badName.stderr, /A board name takes letters, digits and spaces/);
   assert.equal((await cliIn(repo, ['join', '--name', 'Idle', '--watch'])).status, 2);
   assert.deepEqual([Object.keys(manifest()), claudeCalls()], [[], []]);
 });
@@ -339,13 +340,9 @@ test("kickflip join records another host's origin, whose boards share kickflip's
   assert.deepEqual(onboardingOf('firmware').map((it) => it.title), ['chore(repo): write the CONTEXT.md glossary and the first ADR']);
 });
 
-test('kickflip join in a repo with no origin makes a board with no GitHub repo and starts its session in the background; --hub is refused', async () => {
+test('kickflip join in a repo with no origin makes a board with no GitHub repo and starts its session in the background', async () => {
   const repo = gitRepo('second');
   const before = claudeCalls().length;
-  const refused = await cliIn(repo, ['join', '--name', 'Second', '--hub']);
-  assert.equal(refused.status, 2);
-  assert.match(refused.stderr, /kickflip attach <board>/);
-  assert.equal(manifest().second, undefined);
   const r = await cliIn(repo, ['join', '--name', 'Second']);
   assert.equal(r.status, 0, r.stderr);
   const entry = manifest().second;
@@ -382,6 +379,18 @@ async function importBoards(...titles) {
   }
   return lines;
 }
+// The board titled so as import leaves it: on owner/<its route>'s trunk, with no folder and no owner.
+function importedBoard(title) {
+  const route = title.toLowerCase().replaceAll(' ', '-');
+  const dir = path.join(state, 'sites', route);
+  fs.mkdirSync(path.join(dir, 'data'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'board.json'), JSON.stringify({ title, items: 'data/items.json' }));
+  fs.writeFileSync(path.join(dir, 'data', 'items.json'), JSON.stringify({ items: [] }));
+  const file = path.join(state, 'manifest.json');
+  const m = JSON.parse(fs.readFileSync(file, 'utf8'));
+  m.sites[route] = { title, github: `owner/${route}`, branch: 'trunk', dir, port: 1, cmd: [process.execPath, path.join(ROOT, 'board', 'server.mjs'), dir] };
+  fs.writeFileSync(file, JSON.stringify(m));
+}
 // A clone of owner/<name> on trunk, with a commit.
 function cloneOf(name) {
   const repo = gitRepo(name, `https://github.com/owner/${name}.git`);
@@ -414,7 +423,7 @@ test('an imported board takes the clone kickflip join runs in, by the line impor
 });
 
 test('an imported board refuses a clone of another repo and one without its branch, changing nothing, and a board with a folder takes no other', async () => {
-  await importBoards('Strict shop');
+  importedBoard('Strict shop');
   const before = manifest()['strict-shop'];
   const started = claudeCalls().length;
   const join = (repo, name = 'Strict shop') => cliIn(repo, ['join', '--name', name]);
@@ -433,7 +442,7 @@ test('an imported board refuses a clone of another repo and one without its bran
 });
 
 test("putting up a page on a board's name is refused, open, with a session or not, and closed, changing nothing; a page's own name still updates it", async () => {
-  await importBoards('Paged shop');
+  importedBoard('Paged shop');
   const folder = path.join(home, 'paged-folder');
   fs.mkdirSync(folder, { recursive: true });
   const file = path.join(state, 'manifest.json');
@@ -444,9 +453,9 @@ test("putting up a page on a board's name is refused, open, with a session or no
     ['join', '--name', 'Paged shop', '--cmd', JSON.stringify([process.execPath, '/x.mjs'])],
     ['page', 'Paged shop', '--port', String(pagePort)],
   ];
-  const refused = async (words) => {
+  const refused = async (words, forms) => {
     const before = fs.readFileSync(file, 'utf8');
-    for (const args of tries) {
+    for (const args of forms) {
       const r = await cli(...args);
       assert.deepEqual([r.status, r.stderr, r.stdout], [2, `kickflip: ${words}\n`, ''], args.join(' '));
     }
@@ -454,35 +463,23 @@ test("putting up a page on a board's name is refused, open, with a session or no
   };
   const board = '/paged-shop is a board; kickflip board paged-shop says how to open it';
   assert.equal(entries().sites['paged-shop'].owner?.session, undefined);
-  await refused(board);
+  await refused(board, tries);
 
   const m = entries();
   m.sites['paged-shop'].owner = { session: 's-paged' };
   fs.writeFileSync(file, JSON.stringify(m));
-  await refused(board);
+  await refused(board, tries.slice(0, 1));
 
   m.closed = { ...m.closed, 'paged-shop': m.sites['paged-shop'] };
   delete m.sites['paged-shop'];
   fs.writeFileSync(file, JSON.stringify(m));
-  await refused('/paged-shop is closed; reopen it in Hub settings');
+  await refused('/paged-shop is closed; reopen it in Hub settings', tries.slice(0, 1));
 
   assert.equal((await cli('page', 'Own page', '--port', String(pagePort))).status, 0);
   const again = await cli('page', 'own-page', '--dir', folder);
   assert.equal(again.status, 0, again.stderr);
   const { title, dir, port } = entries().sites['own-page'];
   assert.deepEqual([title, dir, port], ['Own page', folder, undefined]);
-});
-
-// docs/adr/2026-11-16-2000-board-settings-edits-the-boards-description.md
-test('kickflip join --description records new-board and when, and a rejoin with the same text keeps the time', async () => {
-  const repo = gitRepo('described');
-  const first = await cliIn(home, ['join', '--name', 'Described', '--session', 's-described', '--description', 'Sells shoes']);
-  assert.equal(first.status, 0, first.stderr);
-  const { description, description_source: source, description_at: at } = manifest().described;
-  assert.deepEqual([description, source, Number.isNaN(Date.parse(at))], ['Sells shoes', 'new-board', false]);
-  const again = await cliIn(home, ['join', '--name', 'Described', '--session', 's-described', '--description', 'Sells shoes']);
-  assert.equal(again.status, 0, again.stderr);
-  assert.equal(manifest().described.description_at, at);
 });
 
 // [One module calls the hub](../docs/adr/2026-12-31-0416-one-module-calls-the-hub.md)

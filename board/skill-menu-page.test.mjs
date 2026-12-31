@@ -6,22 +6,14 @@ import { home } from '../shared/scratch-home.mjs';
 import { test, before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openTab } from '../shared/chrome.mjs';
-import { chromeInstalled, sharedChrome } from '../shared/test-helpers.mjs';
+import { chromeInstalled, setScreen, sharedChrome } from '../shared/test-helpers.mjs';
+import { appPage, servePages } from './app-page.mjs';
 
 const chrome = sharedChrome();
 const shots = process.env.KICKFLIP_SHOTS;
-const pub = fileURLToPath(new URL('./public/', import.meta.url));
-const shared = fileURLToPath(new URL('../shared/', import.meta.url));
-
-// The board's scripts and styles in app.html's order, but the shell, which the page mounts the board in place of, and
-// attach.js, which the page stubs.
-const app = fs.readFileSync(path.join(pub, 'app.html'), 'utf8');
-const SCRIPTS = [...app.matchAll(/<script src="\/_hub\/app\/([\w-]+\.js)"/g)].map((m) => m[1]).filter((f) => fs.existsSync(path.join(pub, f)) && !['shell.js', 'attach.js'].includes(f));
-const STYLES = [...app.matchAll(/<link rel="stylesheet" href="\/_hub\/(?:app\/)?([\w-]+\.css)/g)].map((m) => m[1]);
 
 const LONG = `${'Reads every document in the folder and says what each one holds. '.repeat(18)}The end.`;
 const ANSWER = {
@@ -29,9 +21,9 @@ const ANSWER = {
   descriptions: { research: 'Investigate a question.', 'tools:review': 'Review <b>a branch</b>.', 'tools:docs': LONG, 'grill-me': 'A relentless interview.' },
 };
 
-/** @type {{server: http.Server, settled: () => Promise<any>, close: () => Promise<any>}} */
+/** @type {{server: import('node:http').Server, settled: () => Promise<any>, close: () => Promise<any>}} */
 let board;
-/** @type {http.Server} */
+/** @type {Awaited<ReturnType<typeof servePages>>} */
 let pages;
 let url = '';
 const listening = (server) => /** @type {import('node:net').AddressInfo} */ (server.address()).port;
@@ -61,7 +53,7 @@ before(async () => {
   const site = path.join(home, '.claude', 'kickflip', 'sites', 'shop');
   const write = (file, value) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(value)); };
   const at = new Date(Date.now() - 3600_000).toISOString();
-  write(path.join(home, '.claude', 'kickflip', 'manifest.json'), { sites: { shop: { dir: site, port: 1, github: 'o/r', cmd: ['node', path.join(pub, '..', 'server.mjs'), site] } } });
+  write(path.join(home, '.claude', 'kickflip', 'manifest.json'), { sites: { shop: { dir: site, port: 1, github: 'o/r', cmd: ['node', fileURLToPath(new URL('./server.mjs', import.meta.url)), site] } } });
   write(path.join(site, 'board.json'), { title: 'Shop', items: 'data/items.json', slug: 'shop' });
   write(path.join(site, 'data', 'owner.json'), { topics: [], items: [] });
   write(path.join(site, 'data', 'items.json'), { repo: 'o/r', items: [{ id: 'B1', title: 'feat: checkout shows the saved address', created: at, lane: 'todo', lane_at: at, phase: 'discussing' }] });
@@ -70,21 +62,9 @@ before(async () => {
   board = await startServer(options);
   await board.settled();
   const answer = await (await fetch(`http://127.0.0.1:${listening(board.server)}/api/board`)).json();
-  const literal = (value) => JSON.stringify(value).replace(/</g, '\\u003c');
-  const page = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-${STYLES.map((f) => `<link rel="stylesheet" href="/app/${f}">`).join('\n')}</head><body>
-${SCRIPTS.map((f) => `<script src="/app/${f}"></script>`).join('\n')}
-<script>(${mount})(${literal(answer)}, ${literal(ANSWER)})</script></body></html>`;
-  pages = http.createServer((req, res) => {
-    const name = path.basename(new URL(req.url || '/', 'http://x').pathname);
-    if (name === 'page.html') { res.setHeader('content-type', 'text/html'); res.end(page); return; }
-    const file = [pub, shared].map((dir) => path.join(dir, name)).find((f) => fs.existsSync(f) && fs.statSync(f).isFile());
-    if (!file) { res.writeHead(404); res.end(); return; }
-    res.setHeader('content-type', { '.js': 'text/javascript', '.css': 'text/css' }[path.extname(file)] || 'application/octet-stream');
-    res.end(fs.readFileSync(file));
-  });
-  await new Promise((ok) => { pages.listen(0, '127.0.0.1', () => ok(null)); });
-  url = `http://127.0.0.1:${listening(pages)}/page.html`;
+  const page = appPage(mount, { args: [answer, ANSWER] });
+  pages = await servePages((at) => at === '/page.html' && page);
+  url = `${pages.origin}/page.html`;
 });
 after(async () => { pages.close(); await board.close(); });
 
@@ -131,9 +111,7 @@ async function openPage(width, height) {
   const settle = () => ev('new Promise((ok) => { let n = 2; const f = () => (n-- ? requestAnimationFrame(f) : ok(1)); f(); })');
   const phone = width < 900;
   await tab.cdp('Page.enable');
-  // Never mobile: its viewport can go back to the page's top by itself just after a script's scroll.
-  await tab.cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: shots ? 2 : 1, mobile: false });
-  if (phone) await tab.cdp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
+  await setScreen(tab, { width, height, scale: shots ? 2 : 1, touch: phone });
   await tab.cdp('Emulation.setFocusEmulationEnabled', { enabled: true });
   const loaded = new Promise((ok) => { const off = tab.on((m) => { if (m.method === 'Page.loadEventFired') { off(); ok(null); } }); });
   await tab.cdp('Page.navigate', { url });
@@ -183,7 +161,7 @@ async function openPage(width, height) {
     const { data } = await tab.cdp('Page.captureScreenshot', { format: 'png' });
     fs.writeFileSync(path.join(shots, `${width}x${height}-${name}.png`), Buffer.from(data, 'base64'));
   };
-  const resize = async (to) => { await tab.cdp('Emulation.setDeviceMetricsOverride', { width, height: to, deviceScaleFactor: shots ? 2 : 1, mobile: false }); await settle(); };
+  const resize = async (to) => { await setScreen(tab, { width, height: to, scale: shots ? 2 : 1 }); await settle(); };
   return { ev, settle, key, type, tap, press, drag, clear, shot, phone, resize, see: (selector) => ev(`(${look})(${JSON.stringify(selector)})`), close: () => tab.close() };
 }
 

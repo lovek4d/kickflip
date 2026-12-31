@@ -25,7 +25,7 @@ const TIMED = {
   '.kickflip/build.test.mjs': 1,
   'bin/wait-events.test.mjs': 4,
   'board/agents.test.mjs': 1,
-  'board/board-builder-done.test.mjs': 2,
+  'board/board-builder-done.test.mjs': 1,
   'board/board-builder.test.mjs': 1,
   'board/domain.test.mjs': 2,
   'board/land-queue.test.mjs': 3,

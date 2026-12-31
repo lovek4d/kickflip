@@ -41,16 +41,8 @@ test('each skill names the files it points at by their installed path, and the p
   for (const skill of [general, orchestrator]) assert.doesNotMatch(skill, /\]\((?!https?:)/);
 });
 
-test("the general skill names the hub's MCP server, how to add it, and the commands that work without it", () => {
-  for (const words of [`mcp__${HUB_MCP_NAME}__`, '`kickflip mcp add`', '`kickflip handoff <route>', '`kickflip page <route>', '`kickflip board [']) assert.ok(general.includes(words), words);
-});
-
-// docs/adr/2026-11-15-0130-an-at-kickflip-in-a-slack-dm-is-filed-as-a-routed-ask.md
-// docs/adr/2026-12-04-0800-slack-goes-through-claudes-slack-connector-once-a-minute.md
-test('the reference says how a 1:1 Slack DM naming kickflip is filed, and what it needs', () => {
-  assert.ok(reference.includes('](adr/2026-11-15-0130-an-at-kickflip-in-a-slack-dm-is-filed-as-a-routed-ask.md)'));
-  for (const words of ["Claude's Slack connector", '1:1', 'no backfill', 'group DM']) assert.ok(reference.includes(words), words);
-  assert.ok(!reference.includes('search:read'));
+test("the general skill names the hub's MCP server", () => {
+  assert.ok(general.includes(`mcp__${HUB_MCP_NAME}__`));
 });
 
 test('every bullet in a skill is its own line', () => {

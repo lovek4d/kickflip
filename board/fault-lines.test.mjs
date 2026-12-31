@@ -5,18 +5,17 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import http from 'node:http';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { openTab } from '../shared/chrome.mjs';
-import { chromeInstalled, sharedChrome } from '../shared/test-helpers.mjs';
+import { chromeInstalled, setScreen, sharedChrome } from '../shared/test-helpers.mjs';
+import { appPage, servePages } from './app-page.mjs';
 import { footerOf } from './domain.mjs';
 
 const chrome = sharedChrome();
 const shots = process.env.KICKFLIP_SHOTS;
 const pub = fileURLToPath(new URL('./public/', import.meta.url));
-const shared = fileURLToPath(new URL('../shared/', import.meta.url));
 
 const since = new Date(Date.now() - 12 * 60_000).toISOString();
 // A fault as hub/faults.mjs sends it (hub/faults.test.mjs holds each kind's words).
@@ -86,12 +85,7 @@ test("a board's own fault has no button to itself, and one about its orchestrato
   assert.deepEqual(lines([FAULTS.orchestrator], { here: 'blog', exit: false }), [['Blog’s orchestrator didn’t come back · the hub restarted it and it still isn’t listening', null, null]]);
 });
 
-// The board's scripts and styles in app.html's order, but the shell, which the page mounts the board in place of, and
-// attach.js, which the page stubs.
-const app = fs.readFileSync(path.join(pub, 'app.html'), 'utf8');
-const SCRIPTS = [...app.matchAll(/<script src="\/_hub\/app\/([\w-]+\.js)"/g)].map((m) => m[1]).filter((f) => fs.existsSync(path.join(pub, f)) && !['shell.js', 'attach.js'].includes(f));
-const STYLES = [...app.matchAll(/<link rel="stylesheet" href="\/_hub\/(?:app\/)?([\w-]+\.css)/g)].map((m) => m[1]);
-/** @type {http.Server} */
+/** @type {Awaited<ReturnType<typeof servePages>>} */
 let pages;
 let url = '';
 
@@ -117,20 +111,9 @@ function mount(answer) {
 before(async () => {
   const card = { key: 'w/A1', id: 'A1', kind: 'work', lane: 'todo', title: 'feat: checkout shows the saved address', ref: 'A1', internal: true, wave: { slug: 'w', title: 'W' }, deps: [], manualSteps: [], othersAt: [], footer: footerOf({ lane: 'todo', blockedBy: [], deps: [], manualSteps: [], othersAt: [] }) };
   const answer = { title: 'Shop', generatedAt: new Date().toISOString(), items: [card], files: [], needs: [], actionNeeded: 0, answers: [], owner: [], ownerTopics: [], doneArchived: 0 };
-  const page = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-${STYLES.map((f) => `<link rel="stylesheet" href="/app/${f}">`).join('\n')}</head><body>
-${SCRIPTS.map((f) => `<script src="/app/${f}"></script>`).join('\n')}
-<script>(${mount})(${JSON.stringify(answer)})</script></body></html>`;
-  pages = http.createServer((req, res) => {
-    const name = path.basename(new URL(req.url || '/', 'http://x').pathname);
-    if (name === 'page.html') { res.setHeader('content-type', 'text/html'); res.end(page); return; }
-    const file = [pub, shared].map((dir) => path.join(dir, name)).find((f) => fs.existsSync(f) && fs.statSync(f).isFile());
-    if (!file) { res.writeHead(404); res.end(); return; }
-    res.setHeader('content-type', { '.js': 'text/javascript', '.css': 'text/css' }[path.extname(file)] || 'application/octet-stream');
-    res.end(fs.readFileSync(file));
-  });
-  await new Promise((ok) => { pages.listen(0, '127.0.0.1', () => ok(null)); });
-  url = `http://127.0.0.1:${/** @type {import('node:net').AddressInfo} */ (pages.address()).port}/page.html`;
+  const page = appPage(mount, { args: [answer] });
+  pages = await servePages((at) => at === '/page.html' && page);
+  url = `${pages.origin}/page.html`;
 });
 after(() => { pages.close(); });
 
@@ -170,7 +153,7 @@ for (const [width, height, scheme] of /** @type {[number, number, string][]} */ 
     };
     try {
       for (const domain of ['Page', 'Runtime']) await tab.cdp(`${domain}.enable`);
-      await tab.cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: width < 900 });
+      await setScreen(tab, { width, height, scale: 2, touch: width < 900 });
       await tab.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] });
       const loaded = new Promise((ok) => { const off = tab.on((m) => { if (m.method === 'Page.loadEventFired') { off(); ok(null); } }); });
       await tab.cdp('Page.navigate', { url });

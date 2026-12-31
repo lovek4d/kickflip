@@ -18,6 +18,7 @@
     "shared/polls.test.mjs",
     "shared/radius.test.mjs",
     "shared/source-size.test.mjs",
+    "shared/test-costs.test.mjs",
     "shared/typecheck.test.mjs",
     "shared/waiting-command.test.mjs"
   ],
@@ -30,6 +31,11 @@
   ],
   "browser": "chromeInstalled",
   "paths": {
+    "board/app-page.mjs": [
+      "board/public/",
+      "shared/colors.css",
+      "starter/public/claude.js"
+    ],
     "board/board-css.mjs": [
       "board/public/log.html"
     ],
@@ -105,9 +111,6 @@
       "shared/colors.css"
     ],
     "board/sheet-keyboard.test.mjs": [
-      "shared/colors.css"
-    ],
-    "board/task-names-page.test.mjs": [
       "shared/colors.css"
     ]
   }

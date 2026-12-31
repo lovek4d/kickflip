@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { chromeInstalled, sharedChrome } from '../shared/test-helpers.mjs';
+import { chromeInstalled, setScreen, sharedChrome } from '../shared/test-helpers.mjs';
 import { openTab } from '../shared/chrome.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
@@ -47,7 +47,7 @@ async function withTab(body) {
   const tab = await openTab(chrome.port);
   try {
     await tab.cdp('Page.enable');
-    await tab.cdp('Emulation.setDeviceMetricsOverride', { width: 430, height: 700, deviceScaleFactor: 3, mobile: true });
+    await setScreen(tab, { width: 430, height: 700, scale: 3, touch: true });
     let pages = 0;
     await body(
       async (expression) => (await tab.cdp('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })).result.value,

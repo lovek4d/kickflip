@@ -4,16 +4,11 @@
 // growth below until the owner scrolls or presses.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import http from 'node:http';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { openTab } from '../shared/chrome.mjs';
-import { chromeInstalled, sharedChrome } from '../shared/test-helpers.mjs';
+import { chromeInstalled, setScreen, sharedChrome } from '../shared/test-helpers.mjs';
+import { appPage, servePages } from './app-page.mjs';
 
 const chrome = sharedChrome();
-const pub = fileURLToPath(new URL('./public/', import.meta.url));
-const SCRIPTS = [...fs.readFileSync(path.join(pub, 'app.html'), 'utf8').matchAll(/<script src="\/_hub\/app\/([\w-]+\.js)"/g)].map((m) => m[1]);
 
 // Runs in the page: mounts board-a, 80 Todo cards, over a stub server and leaves T. Every second card's title holds
 // "even", and a few hold "rare".
@@ -107,22 +102,11 @@ function scenario() {
   };
 }
 
-const PAGE = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="stylesheet" href="/app/style.css"></head><body>
-${SCRIPTS.map((f) => `<script src="/app/${f}"></script>`).join('\n')}
-<script>(${scenario})()</script></body></html>`;
+const PAGE = appPage(scenario);
 
 // Opens the page in a fresh tab at width and runs run(ev, tab).
 async function inTab(width, run) {
-  const server = http.createServer((req, res) => {
-    const p = new URL(req.url, 'http://x').pathname;
-    if (p === '/page.html') return res.setHeader('content-type', 'text/html').end(PAGE);
-    const file = path.join(pub, p.replace(/^\/app\//, ''));
-    if (!p.startsWith('/app/') || !file.startsWith(pub) || !fs.existsSync(file)) return res.writeHead(404).end();
-    res.setHeader('content-type', { '.js': 'text/javascript', '.css': 'text/css' }[path.extname(file)] || 'application/octet-stream');
-    res.end(fs.readFileSync(file));
-  });
-  await new Promise((ok) => server.listen(0, () => ok(undefined)));
+  const pages = await servePages((at) => at === '/page.html' && PAGE);
   const tab = await openTab(chrome.port);
   try {
     const ev = async (expr) => {
@@ -130,14 +114,14 @@ async function inTab(width, run) {
       if (r.exceptionDetails) throw new Error(JSON.stringify(r.exceptionDetails).slice(0, 600));
       return r.result.value;
     };
-    await tab.cdp('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: 1, mobile: false });
+    await setScreen(tab, { width, height: 800, touch: width < 900 });
     await tab.cdp('Page.enable');
     const loaded = new Promise((ok) => { const off = tab.on((m) => { if (m.method === 'Page.loadEventFired') { off(); ok(undefined); } }); });
-    await tab.cdp('Page.navigate', { url: `http://localhost:${/** @type {import('node:net').AddressInfo} */ (server.address()).port}/page.html` });
+    await tab.cdp('Page.navigate', { url: `${pages.origin}/page.html` });
     await loaded;
     await ev('T.ready()');
     await run(ev, tab);
-  } finally { await tab.close(); server.close(); }
+  } finally { await tab.close(); pages.close(); }
 }
 
 for (const width of [390, 1280]) {

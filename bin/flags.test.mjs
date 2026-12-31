@@ -12,12 +12,13 @@ import { FLAGS, WORDS, header, readFlags, usageOf } from './flags.mjs';
 const CLI = fileURLToPath(new URL('./kickflip.mjs', import.meta.url));
 const ROOT = path.dirname(path.dirname(CLI));
 
-// Every file and link under dir, with what it holds.
-const snapshot = (dir) => fs.readdirSync(dir, { recursive: true, withFileTypes: true })
-  .map((e) => {
-    const file = path.join(e.parentPath, e.name);
-    return `${path.relative(dir, file)} ${e.isSymbolicLink() ? `-> ${fs.readlinkSync(file)}` : e.isFile() ? fs.readFileSync(file, 'utf8') : ''}`;
-  }).sort();
+// Every file, folder and link under dir, with what it holds. A link is its target and is never entered: the scratch HOME
+// links to this whole checkout.
+const snapshot = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+  const file = path.join(dir, e.name);
+  if (e.isDirectory()) return [file, ...snapshot(file)];
+  return [`${file} ${e.isSymbolicLink() ? `-> ${fs.readlinkSync(file)}` : e.isFile() ? fs.readFileSync(file, 'utf8') : ''}`];
+}).sort();
 
 // Runs the CLI on a scratch HOME holding what init links and uninstall removes. Its PATH holds nothing and its claude
 // fails, so a command that gets past its flags reaches nothing of this host's. → the result, with `changed`: whether

@@ -52,25 +52,22 @@ test('a push whose test fails on main another way, or on its own account, is ref
   }
 });
 
-// Each way the tests end, and how the task stops wanting its push meanwhile.
-const ENDS = { pass: passing, fail: (during) => ({ runTests: async () => { await during(); return failing().runTests(); } }) };
+// How the task stops wanting its push while it is tested. That a failing run is lost the same way is test-gate.test.mjs's.
 const orch = () => site('orch');
 const CANCELS = {
   closed: { cancel: () => editItem(orch(), 'w/A1', (item) => { placeIn(item, 'done', undefined, undefined, 'tap'); dropLand(item); }), why: 'closed' },
   'sent back': { cancel: () => endLand(orch(), 'w/A1'), why: 'sent back' },
   'taken back by its builder': { cancel: () => landTo(orch(), 'w/A1', 'fixing', { from: 'orchestrator', reason: 'Rename it' }), why: 'stopped' },
 };
-for (const [end, tests] of Object.entries(ENDS)) {
-  for (const [how, { cancel, why }] of Object.entries(CANCELS)) {
-    test(`a build ${how} while its push is tested pushes nothing and opens no PR when the tests ${end}, and its thread says so`, async (t) => {
-      const origin = await built(t);
-      let left;
-      const r = await finishWith(tests(async () => { await cancel(); left = itemOf(); }), { env: env() });
-      assert.equal(r.code, 0, r.err);
-      assert.match(r.out, /not pushed: .* was closed, sent back or stopped while its build was tested/);
-      assert.deepEqual([pushedTo(origin), opened()], [false, 0]);
-      assert.deepEqual([itemOf(), record().rerun], [left, undefined]);
-      assert.deepEqual(threadOf().filter((m) => m.line === 'land-cancelled').map((m) => m.text), [`Not pushed: the task was ${why} while its build was tested`]);
-    });
-  }
+for (const [how, { cancel, why }] of Object.entries(CANCELS)) {
+  test(`a build ${how} while its push is tested pushes nothing and opens no PR though its tests pass, and its thread says so`, async (t) => {
+    const origin = await built(t);
+    let left;
+    const r = await finishWith(passing(async () => { await cancel(); left = itemOf(); }), { env: env() });
+    assert.equal(r.code, 0, r.err);
+    assert.match(r.out, /not pushed: .* was closed, sent back or stopped while its build was tested/);
+    assert.deepEqual([pushedTo(origin), opened()], [false, 0]);
+    assert.deepEqual([itemOf(), record().rerun], [left, undefined]);
+    assert.deepEqual(threadOf().filter((m) => m.line === 'land-cancelled').map((m) => m.text), [`Not pushed: the task was ${why} while its build was tested`]);
+  });
 }

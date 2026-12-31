@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const { boardMover } = await import('./move-boards.mjs');
-const { followFolder } = await import('./base-worktree.mjs');
+const { followFolder, moveFolder } = await import('./base-worktree.mjs');
 const { closeBoard, deleteClosedBoard, reopenBoard } = await import('./close-board.mjs');
 const { boardWorktree } = await import('../board/worktree.mjs');
 
@@ -38,6 +38,9 @@ async function lands(route, tree) {
   assert.equal(landed.code, 0, landed.out);
   return landed;
 }
+// What a land does to the owner's folder, once the board's base worktree holds the work: work commits there, and the
+// folder follows. → moveFolder's answer
+const movesFolder = (route, work) => { const { base, branch } = siteOf(route); work(base.path); return moveFolder(base, branch, head(base.path)); };
 const follow = (route) => { const { base, branch } = siteOf(route); return followFolder(base, branch); };
 
 test('a folder board moves to its own worktree once idle, leaving the folder as it was, and its open task lands there and into the folder with no remote', async () => {
@@ -82,11 +85,10 @@ test('with the folder on another branch a land leaves its files alone and moves 
   await pass();
   git(folder, 'switch', '--quiet', '-c', 'feature');
   const at = commit(folder, 'mine');
-  await lands('elsewhere', await buildTask('elsewhere'));
+  assert.equal(await movesFolder('elsewhere', (dir) => commit(dir, 'elsewhere.txt')), null);
   assert.deepEqual([on(folder), head(folder), git(folder, 'status', '--porcelain')], ['feature', at, '']);
   assert.equal(fs.existsSync(path.join(folder, 'elsewhere.txt')), false);
   assert.equal(git(folder, 'show', 'main:elsewhere.txt'), 'elsewhere.txt');
-  assert.deepEqual(behindLines('elsewhere'), []);
 });
 
 test('a land that touches an uncommitted edit lands and leaves the folder as it is, saying so; other boards on the folder build on it, and the folder catches up once the edit is out of the way', async () => {
@@ -127,23 +129,21 @@ test('a land that adds a file git ignores in the folder leaves the owner’s cop
   onFolder('ignored', folder);
   await pass();
   write(path.join(folder, '.env'), 'the owner’s keys');
-  const tree = await buildTask('ignored');
-  write(path.join(tree.path, '.env'), 'sample keys');
-  git(tree.path, 'add', '--force', '.env');
-  commit(tree.path, 'sample.txt', 'feat: sample keys');
-  await lands('ignored', tree);
+  const behind = await movesFolder('ignored', (dir) => {
+    write(path.join(dir, '.env'), 'sample keys');
+    git(dir, 'add', '--force', '.env');
+    commit(dir, 'sample.txt');
+  });
   assert.equal(fs.readFileSync(path.join(folder, '.env'), 'utf8'), 'the owner’s keys');
-  assert.equal(behindLines('ignored')[0]?.text, 'Merged, but your folder is behind main: your edits are in the way in .env');
+  assert.deepEqual([behind.split, behind.files], [false, ['.env']]);
 });
 
 test('commits of the owner’s own while the folder is behind keep it as it is, naming what brings them together', async () => {
   const folder = ownFolder();
   onFolder('split', folder);
   await pass();
-  const tree = await buildTask('split');
-  commit(tree.path, 'notes.txt', 'feat: the notes');
   write(path.join(folder, 'notes.txt'), 'the owner’s edit');
-  await lands('split', tree);
+  assert.deepEqual((await movesFolder('split', (dir) => commit(dir, 'notes.txt'))).files, ['notes.txt']);
   git(folder, 'commit', '--quiet', '-am', 'my notes');
   const mine = head(folder);
   const { base } = siteOf('split');

@@ -6,17 +6,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import http from 'node:http';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { SANDBOX } from './prototype-page.mjs';
 import { openTab } from '../shared/chrome.mjs';
-import { chromeInstalled, sharedChrome } from '../shared/test-helpers.mjs';
+import { chromeInstalled, setScreen, sharedChrome } from '../shared/test-helpers.mjs';
+import { appPage, servePages } from './app-page.mjs';
 
 const chrome = sharedChrome();
-const pub = fileURLToPath(new URL('./public/', import.meta.url));
-const SCRIPTS = [...fs.readFileSync(path.join(pub, 'app.html'), 'utf8').matchAll(/<script src="\/_hub\/app\/([\w-]+\.js)"/g)]
-  .map((m) => m[1]).filter((f) => fs.existsSync(path.join(pub, f)) && !['shell.js', 'attach.js'].includes(f));
 
 // Runs in the page: mounts the board its path names over a stub server, whose cards the test changes through
 // localStorage, which outlives a reload.
@@ -197,10 +192,7 @@ function scenario() {
   if (stub('settings', false)) settings();
 }
 
-const PAGE = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="stylesheet" href="/app/style.css"></head><body>
-${SCRIPTS.map((f) => `<script src="/app/${f}"></script>`).join('\n')}
-<script>(${scenario})()</script></body></html>`;
+const PAGE = appPage(scenario);
 
 // A visual as the board serves it, sandboxed with preview-frame.js, which draws most of itself after its load. It scrolls
 // to a test's {test: top}, and answers {test: null} with its scroll.
@@ -208,20 +200,15 @@ const VISUAL = `<!doctype html><title>Flow</title><body>Visual<script>
 const later = (frames, fn) => requestAnimationFrame(() => (frames ? later(frames - 1, fn) : fn()));
 addEventListener('load', () => later(10, () => document.body.insertAdjacentHTML('beforeend', '<div style="height:4000px">long</div>')));
 addEventListener('message', (e) => { if (!('test' in e.data)) return; if (e.data.test !== null) scrollTo(0, e.data.test); parent.postMessage({ test: Math.round(scrollY) }, '*'); });
-</script><script>${['pull-relay.js', 'preview-frame.js'].map((f) => fs.readFileSync(path.join(pub, f), 'utf8')).join('\n')}</script></body>`;
+</script><script>${['pull-relay.js', 'preview-frame.js'].map((f) => fs.readFileSync(new URL(`./public/${f}`, import.meta.url), 'utf8')).join('\n')}</script></body>`;
 
 async function serve(run) {
-  const server = http.createServer((req, res) => {
-    const p = new URL(req.url, 'http://x').pathname;
-    if (/^\/board-[ab]\/?$/.test(p)) return res.setHeader('content-type', 'text/html').end(PAGE);
-    if (p === '/board-a/visuals/t4/page.html') return res.writeHead(200, { 'content-type': 'text/html', ...SANDBOX }).end(VISUAL);
-    const file = path.join(pub, p.replace(/^\/app\//, ''));
-    if (!p.startsWith('/app/') || !file.startsWith(pub) || !fs.existsSync(file)) return res.writeHead(404).end();
-    res.setHeader('content-type', { '.js': 'text/javascript', '.css': 'text/css' }[path.extname(file)] || 'application/octet-stream');
-    res.end(fs.readFileSync(file));
+  const pages = await servePages((at, req, res) => {
+    if (/^\/board-[ab]\/?$/.test(at)) return PAGE;
+    if (at === '/board-a/visuals/t4/page.html') { res.writeHead(200, { 'content-type': 'text/html', ...SANDBOX }).end(VISUAL); return true; }
+    return null;
   });
-  await new Promise((ok) => server.listen(0, () => ok(undefined)));
-  try { return await run(`http://localhost:${/** @type {import('node:net').AddressInfo} */ (server.address()).port}`); } finally { server.closeAllConnections(); server.close(); }
+  try { return await run(pages.origin); } finally { pages.close(); }
 }
 
 // → a tab of `width` px showing url, with ev(expression) evaluating in it, and go and reload waiting for the load.
@@ -240,7 +227,7 @@ async function tabAt(url, width) {
     await loaded;
     await ev(`T.ready(${ready ? `'${ready}'` : ''})`);
   };
-  await tab.cdp('Emulation.setDeviceMetricsOverride', { width, height: 700, deviceScaleFactor: 1, mobile: false });
+  await setScreen(tab, { width, height: 700, touch: width < 900 });
   await tab.cdp('Page.enable');
   await load('Page.navigate', { url });
   // iOS reloads a page it dropped in the background as a fresh navigation of the same history entry.

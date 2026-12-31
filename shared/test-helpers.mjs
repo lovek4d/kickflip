@@ -508,6 +508,20 @@ export async function putWave(file, text) {
 // starts a Chrome skips by it, imported by this name, which board/test-map.json gives as browser.
 export const chromeInstalled = fs.existsSync(chromePath()) && process.env.KICKFLIP_BROWSER_TESTS !== 'off';
 
+/**
+ * Gives a tab a screen of this size, and with touch a finger, or that many; a later call without touch turns or resizes
+ * the same phone. A phone's scrollbars take no width. Never Chrome's mobile emulation, whose viewport can go back to the
+ * page's top by itself just after a script's scroll.
+ * @param {{cdp: (method: string, params?: object) => Promise<any>}} tab
+ * @param {{width: number, height: number, scale?: number, touch?: boolean | number}} screen
+ */
+export async function setScreen(tab, { width, height, scale = 1, touch = false }) {
+  await tab.cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: scale, mobile: false });
+  if (!touch) return;
+  await tab.cdp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: Number(touch) });
+  await tab.cdp('Emulation.setScrollbarsHidden', { hidden: true });
+}
+
 // docs/adr/2026-11-13-1030-render-and-layout-tests-share-one-chrome-per-file.md
 // One headless Chrome for the calling test file, started before its tests and stopped after them; each page a test loads
 // gets a tab of its own. → {probe(url, width), port}
@@ -527,7 +541,7 @@ export function sharedChrome() {
       const thrown = [];
       tab.on((m) => { if (m.method === 'Runtime.exceptionThrown') thrown.push(m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text); });
       await tab.cdp('Runtime.enable');
-      await tab.cdp('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor, mobile: false });
+      await setScreen(tab, { width, height: 900, scale: deviceScaleFactor });
       await tab.cdp('Page.navigate', { url });
       let posted;
       await until(async () => {

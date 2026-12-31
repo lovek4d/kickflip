@@ -5,23 +5,14 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import http from 'node:http';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { openTab } from '../shared/chrome.mjs';
 import { STILL, untilInPage } from '../shared/page-wait.mjs';
-import { chromeInstalled, sharedChrome } from '../shared/test-helpers.mjs';
+import { chromeInstalled, setScreen, sharedChrome } from '../shared/test-helpers.mjs';
+import { appPage, servePages } from './app-page.mjs';
 
 const chrome = sharedChrome();
 const shots = process.env.KICKFLIP_SHOTS;
-const pub = fileURLToPath(new URL('./public/', import.meta.url));
-const shared = fileURLToPath(new URL('../shared/', import.meta.url));
-
-// The board's scripts and styles in app.html's order, but the shell, which the page mounts the board in place of, and
-// attach.js, which the page stubs.
-const app = fs.readFileSync(path.join(pub, 'app.html'), 'utf8');
-const SCRIPTS = [...app.matchAll(/<script src="\/_hub\/app\/([\w-]+\.js)"/g)].map((m) => m[1]).filter((f) => fs.existsSync(path.join(pub, f)) && !['shell.js', 'attach.js'].includes(f));
-const STYLES = [...app.matchAll(/<link rel="stylesheet" href="\/_hub\/(?:app\/)?([\w-]+\.css)/g)].map((m) => m[1]);
 
 // Runs in the page: mounts a board of one card, whose build is win.build and its output win.log; win.show(build, log)
 // shows another, and win.posts holds what the taps sent. win.main is the base branch's, null with none.
@@ -53,24 +44,13 @@ function mount() {
   win.BoardView.create(root, '/shop', { signal: (fn) => { signalled = fn; return () => {}; }, streaming: () => true }).mount();
 }
 
-/** @type {http.Server} */
+/** @type {Awaited<ReturnType<typeof servePages>>} */
 let pages;
 let url = '';
 before(async () => {
-  const page = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-${STYLES.map((f) => `<link rel="stylesheet" href="/app/${f}">`).join('\n')}</head><body>
-${SCRIPTS.map((f) => `<script src="/app/${f}"></script>`).join('\n')}
-<script>(${mount})()</script></body></html>`;
-  pages = http.createServer((req, res) => {
-    const name = path.basename(new URL(req.url || '/', 'http://x').pathname);
-    if (name === 'page.html') { res.setHeader('content-type', 'text/html'); res.end(page); return; }
-    const file = [pub, shared].map((dir) => path.join(dir, name)).find((f) => fs.existsSync(f) && fs.statSync(f).isFile());
-    if (!file) { res.writeHead(404); res.end(); return; }
-    res.setHeader('content-type', { '.js': 'text/javascript', '.css': 'text/css' }[path.extname(file)] || 'application/octet-stream');
-    res.end(fs.readFileSync(file));
-  });
-  await new Promise((ok) => { pages.listen(0, '127.0.0.1', () => ok(null)); });
-  url = `http://127.0.0.1:${/** @type {import('node:net').AddressInfo} */ (pages.address()).port}/page.html`;
+  const page = appPage(mount);
+  pages = await servePages((at) => at === '/page.html' && page);
+  url = `${pages.origin}/page.html`;
 });
 after(() => { pages.close(); });
 
@@ -163,7 +143,7 @@ for (const [width, height, kind] of /** @type {[number, number, string][]} */ ([
       };
       const show = (build, log) => ev(`show(${JSON.stringify({ kind, ...build })}${log === undefined ? '' : `, ${JSON.stringify(log)}`})`);
 
-      await tab.cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+      await setScreen(tab, { width, height, touch: width < 900 });
       await tab.cdp('Page.enable');
       const loaded = new Promise((ok) => { const off = tab.on((m) => { if (m.method === 'Page.loadEventFired') { off(); ok(null); } }); });
       await tab.cdp('Page.navigate', { url });
@@ -295,7 +275,7 @@ test('on a phone and a desktop, light and dark, the base branch’s bar and its 
         return result.value;
       };
       const seen = (expression) => ev(untilInPage(`${STILL} && (${expression})`));
-      await tab.cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+      await setScreen(tab, { width, height, touch: width < 900 });
       await tab.cdp('Page.enable');
       const loaded = new Promise((ok) => { const off = tab.on((m) => { if (m.method === 'Page.loadEventFired') { off(); ok(null); } }); });
       await tab.cdp('Page.navigate', { url });
@@ -335,7 +315,7 @@ test('on a phone, activity’s rows keep beside their times, a long unbroken wor
       assert.equal(exceptionDetails, undefined, exceptionDetails?.exception?.description);
       return result.value;
     };
-    await tab.cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: false });
+    await setScreen(tab, { width: 390, height: 844, touch: true });
     await tab.cdp('Page.enable');
     const loaded = new Promise((ok) => { const off = tab.on((m) => { if (m.method === 'Page.loadEventFired') { off(); ok(null); } }); });
     await tab.cdp('Page.navigate', { url });

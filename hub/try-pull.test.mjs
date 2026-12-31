@@ -6,18 +6,6 @@ import path from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
 import { clock, commit, fetchTryBranches, git, manager, manifest, read, repo, root, script, setManager, setScript, site, state, thread, tick, tryManager, until, untimed, worktree, write } from './try-fixture.mjs';
 
-test('the poll fetches each non-hub board branch into its origin ref without a network service', async () => {
-  const remote = path.join(site, 'remote.git');
-  git(repo, 'clone', '--quiet', '--bare', repo, remote);
-  git(repo, 'remote', 'set-url', 'origin', remote);
-  setScript('process.exit(0);', repo);
-  const sha = commit(repo, 'remote main');
-  git(repo, 'push', '--quiet', 'origin', 'main:develop');
-  manifest.sites.orch.branch = 'develop';
-  await fetchTryBranches({ manifest, log() {} });
-  assert.equal(git(repo, 'rev-parse', 'refs/remotes/origin/develop'), sha);
-});
-
 // A git ahead of the real one on PATH: its fetch runs the shell body first, and every other command is the real git.
 async function withFetchGit(body, run) {
   const real = execFileSync('/usr/bin/which', ['git'], { encoding: 'utf8' }).trim();

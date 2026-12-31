@@ -1,16 +1,10 @@
 // The open card's rows of pills wrap greedily, and opening Related to's link search leaves every pill on its line.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import http from 'node:http';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { chromeInstalled, sharedChrome } from '../shared/test-helpers.mjs';
+import { appPage, servePages } from './app-page.mjs';
 
 const chrome = sharedChrome();
-const pub = fileURLToPath(new URL('./public/', import.meta.url));
-const SCRIPTS = [...fs.readFileSync(path.join(pub, 'app.html'), 'utf8').matchAll(/<script src="\/_hub\/app\/([\w-]+\.js)"/g)]
-  .map((m) => m[1]).filter((f) => fs.existsSync(path.join(pub, f)) && !['shell.js', 'attach.js'].includes(f));
 
 // Runs in the page: draws the Related to and Tags rows as the card does, once with + Add link and once with its search
 // open, at several row widths. → each chip's offsetTop before and after, per width, and the rows' text-wrap.
@@ -41,22 +35,11 @@ function scenario() {
   document.body.append(probe);
 }
 
-const PAGE = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="stylesheet" href="/app/style.css"></head><body>
-${SCRIPTS.map((f) => `<script src="/app/${f}"></script>`).join('\n')}
-<script>(${scenario})()</script></body></html>`;
+const PAGE = appPage(scenario);
 
 async function serve(run) {
-  const server = http.createServer((req, res) => {
-    const p = new URL(req.url, 'http://x').pathname;
-    if (p === '/page.html') return res.setHeader('content-type', 'text/html').end(PAGE);
-    const file = path.join(pub, p.replace(/^\/app\//, ''));
-    if (!p.startsWith('/app/') || !file.startsWith(pub) || !fs.existsSync(file)) return res.writeHead(404).end();
-    res.setHeader('content-type', { '.js': 'text/javascript', '.css': 'text/css' }[path.extname(file)] || 'application/octet-stream');
-    res.end(fs.readFileSync(file));
-  });
-  await new Promise((ok) => server.listen(0, ok));
-  try { return await run(`http://localhost:${server.address().port}/page.html`); } finally { server.close(); }
+  const pages = await servePages((at) => at === '/page.html' && PAGE);
+  try { return await run(`${pages.origin}/page.html`); } finally { pages.close(); }
 }
 
 for (const width of [390, 1280]) {

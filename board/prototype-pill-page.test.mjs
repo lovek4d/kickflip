@@ -10,7 +10,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openTab } from '../shared/chrome.mjs';
 import { untilInPage } from '../shared/page-wait.mjs';
-import { chromeInstalled, sharedChrome } from '../shared/test-helpers.mjs';
+import { chromeInstalled, setScreen, sharedChrome } from '../shared/test-helpers.mjs';
 import { appLinks } from './prototype-page.mjs';
 
 const chrome = sharedChrome();
@@ -142,12 +142,11 @@ async function withViewer({ phone, options, dark = false, more = {}, draft = nul
     // Returns in the first frame the expression is truthy in the viewer, and fails once the wait runs out.
     const seen = async (expression, what) => assert.ok(await ev(untilInPage(`Boolean(${inViewer(expression)})`, 'false')), what);
     const loaded = () => new Promise((ok) => { const off = tab.on((m) => { if (m.method === 'Page.loadEventFired') { off(); ok(null); } }); });
-    const size = (w, h) => tab.cdp('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: phone });
+    const size = (w, h) => setScreen(tab, { width: w, height: h });
     // Returns once what the page last changed is drawn. Chrome sends a press or a move to the page or to the design's frame
     // by the last picture it drew, and only a screenshot waits for that picture: a page's animation frame runs before it.
     const settle = () => tab.cdp('Page.captureScreenshot', { format: 'jpeg', quality: 1 });
-    await size(width, height);
-    if (phone) await tab.cdp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 2 });
+    await setScreen(tab, { width, height, touch: phone && 2 });
     await tab.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: dark ? 'dark' : 'light' }] });
     await tab.cdp('Page.enable');
     await tab.cdp('Page.addScriptToEvaluateOnNewDocument', { source: FIRST_PAINT });

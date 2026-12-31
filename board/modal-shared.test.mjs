@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
-import { chromeInstalled, sharedChrome } from '../shared/test-helpers.mjs';
+import { chromeInstalled, setScreen, sharedChrome } from '../shared/test-helpers.mjs';
 import { openTab } from '../shared/chrome.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
@@ -84,7 +84,7 @@ window.state = () => [...document.querySelectorAll('dialog')].filter((d) => d.op
 window.ready = true;
 </script></body></html>`);
   const tab = await openTab(chrome.port);
-  await tab.cdp('Emulation.setDeviceMetricsOverride', { width, height: 760, deviceScaleFactor: 1, mobile: width < 900 });
+  await setScreen(tab, { width, height: 760, touch: width < 900 });
   await tab.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
   await tab.cdp('Page.enable');
   const loaded = /** @type {Promise<void>} */ (new Promise((resolve) => { const off = tab.on((m) => { if (m.method === 'Page.loadEventFired') { off(); resolve(); } }); }));
@@ -126,12 +126,10 @@ async function loadLeft(width) {
     return at;
   };
   const pull = async () => {
-    await page.cdp('Emulation.setTouchEmulationEnabled', { enabled: true });
     const at = await page.run(`(() => { const r = ${top}.querySelector('.sheet-head h2').getBoundingClientRect(); return { x: r.left + 4, y: r.top + r.height / 2 }; })()`);
     await page.cdp('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] });
     for (let dy = 40; dy <= 320; dy += 40) await page.cdp('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: at.x, y: at.y + dy }] });
     await page.cdp('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-    await page.cdp('Emulation.setTouchEmulationEnabled', { enabled: false });
   };
   return { ...page, strip, pull };
 }

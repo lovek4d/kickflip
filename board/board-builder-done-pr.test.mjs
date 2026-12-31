@@ -2,15 +2,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { once } from 'node:events';
-import { fakeLinear, linearWorld, listBoard, until } from '../shared/test-helpers.mjs';
+import { fakeLinear, linearWorld, listBoard } from '../shared/test-helpers.mjs';
 import { shownCard } from './store.mjs';
 import { buildBoard } from './domain.mjs';
 import { launchLanders } from './land-pass.mjs';
 import { outsideData, readSnapshot } from './snapshot.mjs';
 import { fakeGh, writeLimit, writeOpen, writeOpenedMeanwhile, calls } from '../shared/fake-gh.mjs';
 import { clock } from '../hub/schedule.mjs';
-import { boardWith, home, at, site, write, read, run, board, wave, git, commit, scratchRepo, boardWorktree as worktree, land, branches, onOrch, launched, record, itemOf, threadOf, remoteBoard, onHome } from './board-fixture.mjs';
+import { boardWith, home, at, site, write, read, board, wave, git, commit, scratchRepo, boardWorktree as worktree, onOrch, launched, record, itemOf, threadOf, remoteBoard, onHome } from './board-fixture.mjs';
 
 // builder done on a board whose cards open PRs or push to a remote: GitHub boards, a task's own PR base, PR bodies,
 // rebased PRs, and the Merge and PR modes of a board on the owner's folder. board-builder-done.test.mjs keeps the finish, verify and Merge tap.
@@ -75,40 +74,33 @@ test("builder done --body-file is the draft PR's body, apart from --text, the th
 test("a handed-back build keeps its --body-file for builder verified's PR, and verified's own --body-file replaces it", async () => {
   const ghDir = path.join(home, 'gh');
   remoteBoard(() => ({ github: 'owner/project' }));
+  write(at('waves', 'w', 'wave.json'), { title: 'W', items: ['A1', 'A2'].map((id) => ({ id, title: `feat: ${id}`, phase: 'ready' })) });
   const env = { PATH: `${fakeGh(ghDir)}:${process.env.PATH}` };
   const b = (...args) => boardWith(['--site', 'orch', ...args], env);
-  launched('orch', 'w/A1');
-  assert.equal((await b('builder', 'start', 'w/A1', '--kind', 'build')).code, 0);
-  commit(worktree(), 'work.txt', 'built\n', 'feat: work\n\nRefs: A1');
-  assert.equal((await b('builder', 'call', 'w/A1', 'Kept the old colour')).code, 0);
   const body = path.join(home, 'pr-body.md');
-  fs.writeFileSync(body, "## Summary\n\nThe builder's body.\n");
-  const handed = await b('builder', 'done', 'w/A1', '--summary', 'Built it.', '--text', 'Checked it.', '--body-file', body);
-  assert.equal(handed.code, 0, handed.err);
-  assert.equal(calls(ghDir).some((a) => a[0] === 'pr' && a[1] === 'create'), false);
+  const created = () => calls(ghDir).filter((a) => a[0] === 'pr' && a[1] === 'create').map((a) => a.slice(11));
+  const handBack = async (id) => {
+    launched('orch', `w/${id}`);
+    assert.equal((await b('builder', 'start', `w/${id}`, '--kind', 'build')).code, 0);
+    commit(at('kickflip', 'worktrees', 'orch', id), `${id}.txt`, 'built\n', `feat: work\n\nRefs: ${id}`);
+    assert.equal((await b('builder', 'call', `w/${id}`, 'Kept the old colour')).code, 0);
+    fs.writeFileSync(body, "## Summary\n\nThe builder's body.\n");
+    const handed = await b('builder', 'done', `w/${id}`, '--summary', 'Built it.', '--text', 'Checked it.', '--body-file', body);
+    assert.equal(handed.code, 0, handed.err);
+  };
+  await handBack('A1');
+  assert.deepEqual(created(), []);
   fs.rmSync(body);
-  const r = await b('builder', 'verified', 'w/A1', '--note', 'Calls hold.', '--title', 'feat(board): the work');
-  assert.equal(r.code, 0, r.err);
-  assert.deepEqual(calls(ghDir).find((a) => a[0] === 'pr' && a[1] === 'create').slice(11), ['--body', "## Summary\n\nThe builder's body.\n"]);
+  const kept = await b('builder', 'verified', 'w/A1', '--note', 'Calls hold.', '--title', 'feat(board): the work');
+  assert.equal(kept.code, 0, kept.err);
+  assert.deepEqual(created(), [['--body', "## Summary\n\nThe builder's body.\n"]]);
   assert.equal(threadOf().at(-1).text, 'Calls hold.');
-});
 
-test("builder verified --body-file replaces the handed-back build's body", async () => {
-  const ghDir = path.join(home, 'gh');
-  remoteBoard(() => ({ github: 'owner/project' }));
-  const env = { PATH: `${fakeGh(ghDir)}:${process.env.PATH}` };
-  const b = (...args) => boardWith(['--site', 'orch', ...args], env);
-  launched('orch', 'w/A1');
-  assert.equal((await b('builder', 'start', 'w/A1', '--kind', 'build')).code, 0);
-  commit(worktree(), 'work.txt', 'built\n', 'feat: work\n\nRefs: A1');
-  assert.equal((await b('builder', 'call', 'w/A1', 'Kept the old colour')).code, 0);
-  const body = path.join(home, 'pr-body.md');
-  fs.writeFileSync(body, "## Summary\n\nThe builder's body.\n");
-  assert.equal((await b('builder', 'done', 'w/A1', '--summary', 'Built it.', '--text', 'Checked it.', '--body-file', body)).code, 0);
+  await handBack('A2');
   fs.writeFileSync(body, "## Summary\n\nThe orchestrator's body.\n");
-  const r = await b('builder', 'verified', 'w/A1', '--title', 'feat(board): the work', '--body-file', body);
-  assert.equal(r.code, 0, r.err);
-  assert.deepEqual(calls(ghDir).find((a) => a[0] === 'pr' && a[1] === 'create').slice(11), ['--body', "## Summary\n\nThe orchestrator's body.\n"]);
+  const replaced = await b('builder', 'verified', 'w/A2', '--title', 'feat(board): the work', '--body-file', body);
+  assert.equal(replaced.code, 0, replaced.err);
+  assert.deepEqual(created().slice(1), [['--body', "## Summary\n\nThe orchestrator's body.\n"]]);
 });
 
 // docs/adr/2026-11-24-0100-a-block-holds-every-transition-and-its-end-moves-the-card-or-opens-a-wait.md

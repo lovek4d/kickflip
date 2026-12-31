@@ -81,13 +81,10 @@ test('the poll files an unnamed open issue once as a GH-<n> task in Backlog and 
 });
 
 test('assigned only pulls the owner\'s issues, only-new skips those before the mark, and off pulls nothing', async () => {
-  writeIssues(home, 'o/r', [issue(23, { assignees: ['owner'] }), issue(22, { assignees: ['ann'] }), issue(21, { created: '2026-11-01T00:00:00Z' })]);
-  const assigned = fileBoard('pull-mine', { pull_issues: 'assigned' }, []);
-  await assigned.poll();
-  assert.deepEqual(assigned.items().map((i) => i.id), ['GH-23']);
-  const fresh = fileBoard('pull-new', { pull_issues: 'all', pull_issues_since: '2026-11-10T00:00:00Z' }, []);
-  await fresh.poll();
-  assert.deepEqual(fresh.items().map((i) => i.id), ['GH-22', 'GH-23']);
+  writeIssues(home, 'o/r', [issue(23, { assignees: ['owner'] }), issue(22, { assignees: ['ann'] }), issue(21, { assignees: ['owner'], created: '2026-11-01T00:00:00Z' })]);
+  const pulls = fileBoard('pull-mine', { pull_issues: 'assigned', pull_issues_since: '2026-11-10T00:00:00Z' }, []);
+  await pulls.poll();
+  assert.deepEqual(pulls.items().map((i) => i.id), ['GH-23']);
   const off = fileBoard('pull-off', {}, []);
   const before = calls(home).length;
   await off.poll();
@@ -238,17 +235,14 @@ test('a Linear board files an unnamed open issue of its project once, in Backlog
   assert.equal(world.issues['ENG-5'].assignee, null, 'pulling assigns nothing');
 });
 
-test("a Linear board's assigned only keeps the issues assigned to the Linear key's owner; off and a missing key pull nothing", async (t) => {
+test("a Linear board's assigned only keeps the issues assigned to the Linear key's owner, and only new skips those before the mark; off and a missing key pull nothing", async (t) => {
   const { world, open, linear, board: make } = await linearPull(t);
-  open('ENG-12', { assignee: world.viewer.id });
-  open('ENG-11', { assignee: 'someone-else' });
-  open('ENG-10');
-  const mine = make('lin-mine', { pull_issues: 'assigned' });
-  await mine.poll();
-  assert.deepEqual(mine.items().map((i) => i.id), ['ENG-12']);
-  const fresh = make('lin-new', { pull_issues: 'all', pull_issues_since: '2026-11-25T00:00:00Z' });
-  await fresh.poll();
-  assert.deepEqual(fresh.items(), [], 'only new: issues created before the mark are skipped');
+  open('ENG-12', { assignee: world.viewer.id, createdAt: '2026-11-26T10:00:00Z' });
+  open('ENG-11', { assignee: 'someone-else', createdAt: '2026-11-26T10:00:00Z' });
+  open('ENG-10', { assignee: world.viewer.id, createdAt: '2026-11-20T10:00:00Z' });
+  const pulls = make('lin-mine', { pull_issues: 'assigned', pull_issues_since: '2026-11-25T00:00:00Z' });
+  await pulls.poll();
+  assert.deepEqual(pulls.items().map((i) => i.id), ['ENG-12']);
   const off = make('lin-off', {});
   const before = issueCalls(linear);
   await off.poll();

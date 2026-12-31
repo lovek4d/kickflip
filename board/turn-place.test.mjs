@@ -6,20 +6,11 @@
 // scroll before the resize too. No orientationchange is sent, as that app sends none.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import http from 'node:http';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { openTab } from '../shared/chrome.mjs';
-import { chromeInstalled, sharedChrome } from '../shared/test-helpers.mjs';
+import { chromeInstalled, setScreen, sharedChrome } from '../shared/test-helpers.mjs';
+import { appPage, servePages } from './app-page.mjs';
 
 const chrome = sharedChrome();
-const pub = fileURLToPath(new URL('./public/', import.meta.url));
-
-// The board's scripts in app.html's order, but the shell, which the page mounts the board in place of, and attach.js,
-// whose uploads the page stubs.
-const SCRIPTS = [...fs.readFileSync(path.join(pub, 'app.html'), 'utf8').matchAll(/<script src="\/_hub\/app\/([\w-]+\.js)"/g)]
-  .map((m) => m[1]).filter((f) => fs.existsSync(path.join(pub, f)) && !['shell.js', 'attach.js'].includes(f));
 
 // Runs in the page: mounts board-a over a stub server and leaves T, the steps the tests drive.
 function scenario() {
@@ -154,24 +145,13 @@ function scenario() {
   };
 }
 
-const PAGE = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="stylesheet" href="/app/style.css"></head><body>
-${SCRIPTS.map((f) => `<script src="/app/${f}"></script>`).join('\n')}
-<script>(${scenario})()</script></body></html>`;
+const PAGE = appPage(scenario);
 
 // Runs steps on a phone `side` px long and 402px across, upright: ev evaluates in the page, turn turns it, the page
 // scrolling itself as Safari's does, and before the size changes too with early; short(px) takes px off its height at the
 // same width.
 async function onPhone(side, steps) {
-  const server = http.createServer((req, res) => {
-    const p = new URL(req.url, 'http://x').pathname;
-    if (p === '/board-a/') return res.setHeader('content-type', 'text/html').end(PAGE);
-    const file = path.join(pub, p.replace(/^\/app\//, ''));
-    if (!p.startsWith('/app/') || !file.startsWith(pub) || !fs.existsSync(file)) return res.writeHead(404).end();
-    res.setHeader('content-type', { '.js': 'text/javascript', '.css': 'text/css' }[path.extname(file)] || 'application/octet-stream');
-    res.end(fs.readFileSync(file));
-  });
-  await new Promise((ok) => server.listen(0, () => ok(undefined)));
+  const pages = await servePages((at) => at === '/board-a/' && PAGE);
   const tab = await openTab(chrome.port);
   try {
     const ev = async (expression) => {
@@ -180,11 +160,11 @@ async function onPhone(side, steps) {
       if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
       return r.result.value;
     };
-    const size = (width, height) => tab.cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: true });
-    await size(402, side);
-    await tab.cdp('Emulation.setTouchEmulationEnabled', { enabled: true });
-    await tab.cdp('Page.enable');    const loaded = new Promise((ok) => { const off = tab.on((m) => { if (m.method === 'Page.loadEventFired') { off(); ok(undefined); } }); });
-    await tab.cdp('Page.navigate', { url: `http://localhost:${/** @type {import('node:net').AddressInfo} */ (server.address()).port}/board-a/` });
+    const size = (width, height) => setScreen(tab, { width, height });
+    await setScreen(tab, { width: 402, height: side, touch: true });
+    await tab.cdp('Page.enable');
+    const loaded = new Promise((ok) => { const off = tab.on((m) => { if (m.method === 'Page.loadEventFired') { off(); ok(undefined); } }); });
+    await tab.cdp('Page.navigate', { url: `${pages.origin}/board-a/` });
     await loaded;
     await ev('T.ready()');
     let upright = true;
@@ -203,8 +183,7 @@ async function onPhone(side, steps) {
     await steps({ ev, turn, short });
   } finally {
     await tab.close();
-    server.closeAllConnections();
-    server.close();
+    pages.close();
   }
 }
 

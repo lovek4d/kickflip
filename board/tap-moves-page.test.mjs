@@ -4,20 +4,11 @@
 // one task, and where the page stays.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import http from 'node:http';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { openTab } from '../shared/chrome.mjs';
-import { chromeInstalled, sharedChrome } from '../shared/test-helpers.mjs';
+import { chromeInstalled, setScreen, sharedChrome } from '../shared/test-helpers.mjs';
+import { appPage, servePages } from './app-page.mjs';
 
 const chrome = sharedChrome();
-const pub = fileURLToPath(new URL('./public/', import.meta.url));
-
-// The board's scripts in app.html's order, but the shell, which the page mounts the board in place of, and attach.js,
-// whose uploads the page stubs.
-const SCRIPTS = [...fs.readFileSync(path.join(pub, 'app.html'), 'utf8').matchAll(/<script src="\/_hub\/app\/([\w-]+\.js)"/g)]
-  .map((m) => m[1]).filter((f) => fs.existsSync(path.join(pub, f)) && !['shell.js', 'attach.js'].includes(f));
 
 // Runs in the page: mounts board-a over a stub server and leaves T, the steps the tests drive.
 function scenario() {
@@ -242,23 +233,12 @@ function scenario() {
   };
 }
 
-const PAGE = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="stylesheet" href="/colors.css"><link rel="stylesheet" href="/app/style.css"><link rel="stylesheet" href="/app/hub.css"></head><body>
-${SCRIPTS.map((f) => `<script src="/app/${f}"></script>`).join('\n')}
-<script>(${scenario})()</script></body></html>`;
+const PAGE = appPage(scenario);
 
 // Runs steps in a tab `width` px wide: ev evaluates in the page, tapAt taps the point an expression gives with a finger,
 // size changes the tab's.
 async function onBoard({ width = 390, height = 844, calm = false }, steps) {
-  const server = http.createServer((req, res) => {
-    const p = new URL(req.url, 'http://x').pathname;
-    if (p === '/board-a/') return res.setHeader('content-type', 'text/html').end(PAGE);
-    const file = p === '/colors.css' ? fileURLToPath(new URL('../shared/colors.css', import.meta.url)) : path.join(pub, p.replace(/^\/app\//, ''));
-    if (!fs.existsSync(file)) return res.writeHead(404).end();
-    res.setHeader('content-type', { '.js': 'text/javascript', '.css': 'text/css' }[path.extname(file)] || 'application/octet-stream');
-    res.end(fs.readFileSync(file));
-  });
-  await new Promise((ok) => server.listen(0, () => ok(undefined)));
+  const pages = await servePages((at) => at === '/board-a/' && PAGE);
   const tab = await openTab(chrome.port);
   try {
     const ev = async (expression) => {
@@ -267,13 +247,12 @@ async function onBoard({ width = 390, height = 844, calm = false }, steps) {
       if (r.exceptionDetails) throw new Error(`${expression}: ${r.exceptionDetails.exception?.description ?? r.exceptionDetails.text}`);
       return r.result.value;
     };
-    const size = (w, h) => tab.cdp('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: width < 900 });
-    await size(width, height);
-    await tab.cdp('Emulation.setTouchEmulationEnabled', { enabled: true });
+    const size = (w, h) => setScreen(tab, { width: w, height: h });
+    await setScreen(tab, { width, height, touch: true });
     await tab.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: calm ? 'reduce' : 'no-preference' }] });
     await tab.cdp('Page.enable');
     const loaded = new Promise((ok) => { const off = tab.on((m) => { if (m.method === 'Page.loadEventFired') { off(); ok(undefined); } }); });
-    await tab.cdp('Page.navigate', { url: `http://localhost:${/** @type {import('node:net').AddressInfo} */ (server.address()).port}/board-a/` });
+    await tab.cdp('Page.navigate', { url: `${pages.origin}/board-a/` });
     await loaded;
     await ev('T.ready()');
     const tapAt = async (expression) => {
@@ -285,8 +264,7 @@ async function onBoard({ width = 390, height = 844, calm = false }, steps) {
     await steps({ ev, tapAt, size });
   } finally {
     await tab.close();
-    server.closeAllConnections();
-    server.close();
+    pages.close();
   }
 }
 

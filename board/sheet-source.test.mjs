@@ -3,20 +3,11 @@
 // sheet was opened from is back in its place once the last sheet closes, whatever moved it behind them.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import http from 'node:http';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { openTab } from '../shared/chrome.mjs';
-import { chromeInstalled, sharedChrome } from '../shared/test-helpers.mjs';
+import { chromeInstalled, setScreen, sharedChrome } from '../shared/test-helpers.mjs';
+import { appPage, servePages } from './app-page.mjs';
 
 const chrome = sharedChrome();
-const pub = fileURLToPath(new URL('./public/', import.meta.url));
-
-// The board's scripts in app.html's order, but the shell, which the page mounts the board in place of, and attach.js,
-// whose uploads the page stubs.
-const SCRIPTS = [...fs.readFileSync(path.join(pub, 'app.html'), 'utf8').matchAll(/<script src="\/_hub\/app\/([\w-]+\.js)"/g)]
-  .map((m) => m[1]).filter((f) => fs.existsSync(path.join(pub, f)) && !['shell.js', 'attach.js'].includes(f));
 
 // Runs in the page: mounts board-a over a stub server and leaves T, the steps the tests drive. The cards' lanes, the
 // order of Todo and the tasks being built are kept in sessionStorage, so a reload finds them as they were.
@@ -127,23 +118,12 @@ function scenario() {
     paneCollapsed(on) { document.documentElement.classList.toggle('pane-collapsed', on); document.dispatchEvent(new Event('pane-collapse')); },  };
 }
 
-const PAGE = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="stylesheet" href="/app/style.css"></head><body>
-${SCRIPTS.map((f) => `<script src="/app/${f}"></script>`).join('\n')}
-<script>(${scenario})()</script></body></html>`;
+const PAGE = appPage(scenario);
 
 // Runs steps in a tab of `width` px on a board of its own: ev evaluates in the page, tap taps (a finger below 900px, else
 // the mouse) the middle of a selector's first drawn match, and reload reloads the page as a browser does.
 async function onBoard(width, steps) {
-  const server = http.createServer((req, res) => {
-    const p = new URL(req.url, 'http://x').pathname;
-    if (p === '/board-a/') return res.setHeader('content-type', 'text/html').end(PAGE);
-    const file = path.join(pub, p.replace(/^\/app\//, ''));
-    if (!p.startsWith('/app/') || !file.startsWith(pub) || !fs.existsSync(file)) return res.writeHead(404).end();
-    res.setHeader('content-type', { '.js': 'text/javascript', '.css': 'text/css' }[path.extname(file)] || 'application/octet-stream');
-    res.end(fs.readFileSync(file));
-  });
-  await new Promise((ok) => server.listen(0, () => ok(undefined)));
+  const pages = await servePages((at) => at === '/board-a/' && PAGE);
   const tab = await openTab(chrome.port);
   try {
     const ev = async (expression) => {
@@ -159,11 +139,9 @@ async function onBoard(width, steps) {
       await ev('T.ready()');
     };
     const phone = width < 900;
-    // Never mobile: its viewport can go back to the page's top by itself just after a load's own scroll.
-    await tab.cdp('Emulation.setDeviceMetricsOverride', { width, height: 844, deviceScaleFactor: 1, mobile: false });
-    await tab.cdp('Emulation.setTouchEmulationEnabled', { enabled: phone });
+    await setScreen(tab, { width, height: 844, touch: phone });
     await tab.cdp('Page.enable');
-    await load('Page.navigate', { url: `http://localhost:${/** @type {import('node:net').AddressInfo} */ (server.address()).port}/board-a/` });
+    await load('Page.navigate', { url: `${pages.origin}/board-a/` });
     const tap = async (selector) => {
       const { x, y } = await ev(`T.centre(${JSON.stringify(selector)})`);
       if (phone) {
@@ -175,8 +153,7 @@ async function onBoard(width, steps) {
     await steps({ ev, tap, reload: () => load('Page.reload', {}) });
   } finally {
     await tab.close();
-    server.closeAllConnections();
-    server.close();
+    pages.close();
   }
 }
 

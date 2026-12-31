@@ -319,6 +319,22 @@ export const record = (id = 'A1') => read(at('waves', 'w', 'agents', `${id}.json
 export const itemOf = (id = 'A1') => read(at('waves', 'w', 'wave.json')).items.find((i) => i.id === id);
 export const threadOf = (id = 'A1') => lines(site('orch', 'data', 'threads', `w__${id}.jsonl`));
 
+// A1 built and landed on the scratch repo's main by its own builder, so it is Done. → the repo
+export async function landedA1() {
+  const ok = async (...args) => { const r = await onOrch(...args); assert.equal(r.code, 0, r.err); };
+  const repo = scratchRepo();
+  const manifest = read(at('kickflip', 'manifest.json'));
+  manifest.sites.orch.owner = { repo };
+  write(at('kickflip', 'manifest.json'), manifest);
+  launched('orch', 'w/A1');
+  await ok('builder', 'start', 'w/A1', '--worktree', '--repo', repo);
+  write(at('waves', 'w', 'agents', 'A1.json'), { ...record(), session: { id: 's1', pid: null, log: 's1.log' } });
+  commit(boardWorktree(), 'shared/notes.md', 'first\n', 'feat: first\n\nRefs: A1');
+  await ok('builder', 'done', 'w/A1', '--summary', 'Built it.', '--text', 'Checked it.');
+  assert.equal(itemOf().lane, 'done');
+  return repo;
+}
+
 // Points the store, called in process, at this test's HOME until the test ends.
 export function onHome(t) {
   const old = process.env.HOME;

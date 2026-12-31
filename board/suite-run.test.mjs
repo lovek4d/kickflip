@@ -9,6 +9,7 @@ import { runningNow } from './turn-line.mjs';
 import { machineFile } from '../shared/machine-gate.mjs';
 import { ended, nodeWrites, until, writeWhole, written } from '../shared/test-helpers.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
+import { baseRepo, madeOnce } from './made-once.mjs';
 
 // docs/adr/2026-11-05-0725-land-suites-run-side-by-side-under-a-time-limit.md
 function home(t) {
@@ -292,28 +293,27 @@ test('a suite run starts at most half the cores of test files at once, and at le
 });
 
 // docs/adr/2026-12-05-2330-a-land-runs-the-changes-own-tests-first.md
-// A repo on main with a shared module and a test of it that leaves a mark once it runs, and a branch that edits the
-// module and adds its own test, failing or passing.
-function ownFirstRepo(t, ownPasses) {
-  const dir = home(t);
-  const repo = path.join(dir, 'repo');
-  const mark = path.join(dir, 'other-ran');
-  fs.mkdirSync(repo);
-  const git = (...a) => execFileSync('git', ['-C', repo, ...a], { encoding: 'utf8' });
-  git('init', '--quiet', '-b', 'main');
-  git('config', 'user.name', 'T');
-  git('config', 'user.email', 't@t');
-  fs.writeFileSync(path.join(repo, 'shared.mjs'), 'export const n = 1;\n');
-  fs.writeFileSync(path.join(repo, 'other.test.mjs'), `import test from 'node:test';\nimport fs from 'node:fs';\nimport { n } from './shared.mjs';\ntest('other', () => { fs.writeFileSync(${JSON.stringify(mark)}, String(n)); });\ntest('other two', () => {});\n`);
-  git('add', '-A');
-  git('commit', '--quiet', '-m', 'base');
+// A repo on main with a shared module and a test of it that leaves a mark beside the repo once it runs, and a branch that
+// edits the module and adds its own test, failing or passing. Each is made once and copied.
+const ownFirst = [false, true].map((ownPasses) => madeOnce((repo) => {
+  const git = baseRepo(repo, {
+    'shared.mjs': 'export const n = 1;\n',
+    'other.test.mjs': "import test from 'node:test';\nimport fs from 'node:fs';\nimport { n } from './shared.mjs';\ntest('other', () => { fs.writeFileSync(`${import.meta.dirname}/../other-ran`, String(n)); });\ntest('other two', () => {});\n",
+  });
   git('switch', '--quiet', '-c', 'change');
   fs.writeFileSync(path.join(repo, 'shared.mjs'), 'export const n = 2;\n');
   fs.writeFileSync(path.join(repo, 'own.test.mjs'), `import test from 'node:test';\nimport assert from 'node:assert/strict';\nimport { n } from './shared.mjs';\ntest('own', () => assert.equal(n, ${ownPasses ? 2 : 3}));\n`);
   git('add', '-A');
   git('commit', '--quiet', '-m', 'change');
-  return { repo, mark };
+}));
+// A copy of the repo copy makes, in a HOME of the test's own. → {repo, mark}
+function copied(t, copy) {
+  const dir = home(t);
+  const repo = path.join(dir, 'repo');
+  copy(repo);
+  return { repo, mark: path.join(dir, 'other-ran') };
 }
+const ownFirstRepo = (t, ownPasses) => copied(t, ownFirst[Number(ownPasses)]);
 const recorder = () => {
   const lines = [];
   const words = (kind) => async (w) => { lines.push([kind, w]); };
@@ -348,8 +348,8 @@ test('a passing own stage goes on to the other test files the change affects, an
 
 // [A land runs the repo-wide checks with the change's own tests first](../docs/adr/2026-12-21-1800-a-land-runs-the-repo-wide-checks-with-the-changes-own-tests-first.md)
 // ownFirstRepo with check.test.mjs, a check its test map names that the change doesn't reach.
-function checksRepo(t, { checkPasses, ownPasses = true }) {
-  const { repo, mark } = ownFirstRepo(t, ownPasses);
+const checked = [false, true].map((ownPasses) => [false, true].map((checkPasses) => madeOnce((repo) => {
+  ownFirst[Number(ownPasses)](repo);
   const git = (...a) => execFileSync('git', ['-C', repo, ...a], { encoding: 'utf8' });
   git('switch', '--quiet', 'main');
   fs.mkdirSync(path.join(repo, 'board'));
@@ -359,8 +359,8 @@ function checksRepo(t, { checkPasses, ownPasses = true }) {
   git('commit', '--quiet', '-m', 'check');
   git('switch', '--quiet', 'change');
   git('rebase', '--quiet', 'main');
-  return { repo, mark };
-}
+})));
+const checksRepo = (t, { checkPasses, ownPasses = true }) => copied(t, checked[Number(ownPasses)][Number(checkPasses)]);
 
 test("a land runs the repo's checks with the change's own tests first, and a failing check stops it before the other files", async (t) => {
   const { repo, mark } = checksRepo(t, { checkPasses: false });
@@ -574,11 +574,31 @@ test('a failing run names the files that failed before their checks: a throw out
 
 // [A message between agents shows its summary, and a status line's length is asked for, not enforced](../docs/adr/2026-12-24-1230-a-message-between-agents-shows-its-summary-and-a-lines-length-is-asked-for.md)
 test('a failing run names its failing tests, a subtest under its parent and not the parent too, and its refusal keeps them, or why a run that names none failed', async (t) => {
-  const dir = home(t);
-  fs.writeFileSync(path.join(dir, 'names.test.mjs'), "import test from 'node:test';\ntest('good', () => {});\ntest('alone', () => { throw new Error('x'); });\ntest('outer', async (t) => { await t.test('inner', () => { throw new Error('x'); }); });\n");
+  const dir = path.join(home(t), 'tree');
+  fs.mkdirSync(dir);
+  const files = {
+    'names.test.mjs': "import test from 'node:test';\ntest('good', () => {});\ntest('outer', async (t) => { await t.test('inner', () => { throw new Error('one\\ntwo\\nthree\\nfour'); }); });\n",
+    'alone.test.mjs': "import test from 'node:test';\ntest('alone', () => { console.error('on stderr'); throw new Error('alone broke'); });\n",
+    'crash.test.mjs': "throw new Error('module crash');\n",
+  };
+  for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(dir, name), text);
   const refused = (runTests) => passTests(dir, { say: () => {}, runTests, outcome: 'nothing landed' }).catch((e) => e);
-  const named = await refused((d) => nodeTests(d, { files: ['names.test.mjs'] }));
-  assert.deepEqual([named.refusal, named.hit], ['tests', { tests: ['alone', 'outer > inner'] }]);
+  const named = await refused((d) => nodeTests(d, { files: Object.keys(files) }));
+  assert.equal(named.refusal, 'tests');
+  assert.deepEqual(named.hit.tests.filter((name) => ['good', 'outer', 'alone', 'outer > inner'].includes(name)).sort(), ['alone', 'outer > inner']);
+  // Each failure prints with its file and no more than three lines of its error; the whole output is in the log it names.
+  assert.match(named.message, /^tests failed in .* \(4 failing\); nothing landed\n/);
+  assert.match(named.message, /alone broke/);
+  assert.match(named.message, /Error: module crash/);
+  assert.match(named.message, /one\n.*two\n.*three/);
+  assert.doesNotMatch(named.message, /four/);
+  for (const name of Object.keys(files)) assert.ok(named.message.includes(path.join(dir, name)), name);
+  const log = named.message.match(/^Full test output: (.+)$/m)?.[1];
+  assert.equal(path.dirname(log), path.join(process.env.HOME, '.claude', 'kickflip', 'logs'));
+  const tap = fs.readFileSync(log, 'utf8');
+  assert.match(tap, /^TAP version 13\n/);
+  for (const kept of [/not ok .*inner/, /four/, /on stderr/]) assert.match(tap, kept);
+
   const unnamed = await refused(async () => ({ ok: false, fail: 0, failures: ['exit 1'], error: 'exit 1' }));
   assert.deepEqual([unnamed.refusal, unnamed.hit], ['tests', { error: 'exit 1' }]);
 });

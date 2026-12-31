@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { chromeInstalled, sharedChrome } from '../shared/test-helpers.mjs';
+import { chromeInstalled, setScreen, sharedChrome } from '../shared/test-helpers.mjs';
 import { openTab } from '../shared/chrome.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
@@ -21,7 +21,7 @@ test('the first band sits one gap from the top, left and right, and the search b
 <div class="split"><main><div class="search-bar" id="bar" hidden><input></div>${lanes}</main></div></body></html>`);
   const tab = await openTab(chrome.port);
   try {
-    await tab.cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+    await setScreen(tab, { width: 1280, height: 900 });
     await tab.cdp('Page.enable');
     const loaded = new Promise((resolve) => { const off = tab.on((m) => { if (m.method === 'Page.loadEventFired') { off(); resolve(); } }); });
     await tab.cdp('Page.navigate', { url: `file://${file}` });

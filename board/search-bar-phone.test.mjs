@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromeInstalled, sharedChrome } from '../shared/test-helpers.mjs';
+import { chromeInstalled, setScreen, sharedChrome } from '../shared/test-helpers.mjs';
 import { openTab } from '../shared/chrome.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
@@ -121,7 +121,7 @@ for (const { slid, short } of [{ slid: 0, short: false }, { slid: 300, short: fa
 </script><script src="${pub}app-search.js"></script></body></html>`);
     const tab = await openTab(chrome.port);
     try {
-      await tab.cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+      await setScreen(tab, { width: 390, height: 844, touch: true });
       await tab.cdp('Emulation.setFocusEmulationEnabled', { enabled: true });
       await tab.cdp('Page.enable');
       const loaded = /** @type {Promise<void>} */ (new Promise((resolve) => { const off = tab.on((m) => { if (m.method === 'Page.loadEventFired') { off(); resolve(); } }); }));
@@ -161,8 +161,7 @@ test('a touch tap on the × ends the search and no click reaches the + or a card
 </script><script src="${pub}app-search.js"></script></body></html>`);
   const tab = await openTab(chrome.port);
   try {
-    await tab.cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
-    await tab.cdp('Emulation.setTouchEmulationEnabled', { enabled: true });
+    await setScreen(tab, { width: 390, height: 844, touch: true });
     await tab.cdp('Page.enable');
     const loaded = new Promise((resolve) => { const off = tab.on((m) => { if (m.method === 'Page.loadEventFired') { off(); resolve(); } }); });
     await tab.cdp('Page.navigate', { url: `file://${file}` });

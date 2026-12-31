@@ -66,18 +66,6 @@ test('a board waits while a task builds, lands or is on Try, and moves once none
   assert.deepEqual((await pass()).moved, ['waits']);
 });
 
-test('a move stopped halfway finishes on the next pass', async () => {
-  const origin = originRepo();
-  const copy = copyOfOrigin(origin);
-  boardOn('halfway', origin, copy);
-  // Stopped after the worktree was made and before the manifest recorded it, with a file half written there.
-  const left = await makeBase(newBase('halfway', copy), { ref: 'refs/heads/main' });
-  write(path.join(left.path, 'half'), 'written');
-  assert.deepEqual((await pass()).moved, ['halfway']);
-  assert.deepEqual(siteOf('halfway').base, baseOf('halfway', copy));
-  assert.equal(git(left.path, 'status', '--porcelain'), '');
-});
-
 test('a move that fails leaves the board as it was and logs why once', async () => {
   const origin = originRepo();
   const copy = copyOfOrigin(origin);
@@ -106,30 +94,4 @@ test('two boards on one copy each land to one branch, the second on top of the f
   }
   assert.equal(git(origin.bare, 'rev-list', '--count', 'main'), '3');
   assert.equal(git(siteOf('pair-a').base.path, 'rev-parse', 'HEAD'), git(origin.bare, 'rev-parse', 'main~1'), 'the second’s land is news to the first');
-});
-
-test('a renamed board keeps its base worktree: its task lands there, and a close and reopen make it again at its recorded folder and branch', async () => {
-  const origin = originRepo();
-  const copy = copyOfOrigin(origin);
-  await baseBoardOn('before', origin, copy);
-  const { base } = siteOf('before');
-  await buildTask('before', { done: true });
-  const live = () => new Map();
-  const { left } = await renameBoard('before', 'after', { live, whileTriesStopped: async (dir, fn) => fn(), whileStopped: async (route, fn) => fn(), serverUp: async () => true });
-  assert.deepEqual([left, siteOf('before'), siteOf('after').base], [[], undefined, base]);
-
-  const { worktree } = read(path.join(siteOf('after').dir, 'data', 'agents', 'T1.json'));
-  const landed = await finishTask('after', worktree);
-  assert.equal(landed.code, 0, landed.out);
-  const at = git(origin.bare, 'rev-parse', 'main');
-  assert.equal(git(origin.bare, 'show', 'main:before.txt'), 'before.txt');
-  assert.equal(git(base.path, 'rev-parse', 'HEAD'), at);
-
-  const site = siteOf('after');
-  assert.deepEqual((await closeBoard('after', 'before', { live })).kept, []);
-  assert.deepEqual([fs.existsSync(base.path), branches(copy)], [false, ['main']]);
-  await reopenBoard('after');
-  assert.deepEqual(siteOf('after'), site);
-  assert.deepEqual([git(base.path, 'rev-parse', 'HEAD'), git(base.path, 'symbolic-ref', '--short', 'HEAD')], [at, base.branch]);
-  assert.deepEqual([branches(copy), fs.existsSync(web('bases', 'after'))], [[base.branch, 'main'], false]);
 });

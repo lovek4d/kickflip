@@ -5,16 +5,10 @@
 // name once its task moves or takes a number.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import http from 'node:http';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { chromeInstalled, sharedChrome } from '../shared/test-helpers.mjs';
+import { appPage, servePages } from './app-page.mjs';
 
 const chrome = sharedChrome();
-const pub = fileURLToPath(new URL('./public/', import.meta.url));
-const SCRIPTS = [...fs.readFileSync(path.join(pub, 'app.html'), 'utf8').matchAll(/<script src="\/_hub\/app\/([\w-]+\.js)"/g)]
-  .map((m) => m[1]).filter((f) => fs.existsSync(path.join(pub, f)) && !['shell.js', 'attach.js'].includes(f));
 
 function scenario() {
   const SAYS = 'Once T-1 lands, as w/T-9 did';
@@ -99,23 +93,11 @@ function scenario() {
   });
 }
 
-const PAGE = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="stylesheet" href="/shared/colors.css"><link rel="stylesheet" href="/app/style.css"></head><body>
-${SCRIPTS.map((f) => `<script src="/app/${f}"></script>`).join('\n')}
-<script>(${scenario})()</script></body></html>`;
+const PAGE = appPage(scenario);
 
 async function serve(run) {
-  const server = http.createServer((req, res) => {
-    const p = new URL(req.url, 'http://x').pathname;
-    if (p === '/page.html') return res.setHeader('content-type', 'text/html').end(PAGE);
-    const file = p.startsWith('/shared/') ? path.join(pub, '../..', p) : path.join(pub, p.replace(/^\/app\//, ''));
-    if (!fs.existsSync(file) || !fs.statSync(file).isFile()) return res.writeHead(404).end();
-    res.setHeader('content-type', { '.js': 'text/javascript', '.css': 'text/css' }[path.extname(file)] || 'application/octet-stream');
-    res.end(fs.readFileSync(file));
-  });
-  await new Promise((ok) => server.listen(0, '127.0.0.1', () => ok(null)));
-  const { port } = /** @type {import('node:net').AddressInfo} */ (server.address());
-  try { return await run(`http://127.0.0.1:${port}/page.html`); } finally { server.close(); }
+  const pages = await servePages((at) => at === '/page.html' && PAGE);
+  try { return await run(`${pages.origin}/page.html`); } finally { pages.close(); }
 }
 
 for (const width of [390, 1280]) {

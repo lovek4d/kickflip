@@ -3,23 +3,12 @@
 // count as new until their lines have been on screen, whether or not they arrive in view.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import http from 'node:http';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { openTab } from '../shared/chrome.mjs';
 import { untilInPage } from '../shared/page-wait.mjs';
-import { chromeInstalled, sharedChrome } from '../shared/test-helpers.mjs';
+import { chromeInstalled, setScreen, sharedChrome } from '../shared/test-helpers.mjs';
+import { appPage, servePages } from './app-page.mjs';
 
 const chrome = sharedChrome();
-const pub = fileURLToPath(new URL('./public/', import.meta.url));
-const shared = fileURLToPath(new URL('../shared/', import.meta.url));
-
-// The board's scripts and styles in app.html's order, but the shell, which the page mounts the board in place of, and
-// attach.js, which the page stubs.
-const app = fs.readFileSync(path.join(pub, 'app.html'), 'utf8');
-const SCRIPTS = [...app.matchAll(/<script src="\/_hub\/app\/([\w-]+\.js)"/g)].map((m) => m[1]).filter((f) => fs.existsSync(path.join(pub, f)) && !['shell.js', 'attach.js'].includes(f));
-const STYLES = [...app.matchAll(/<link rel="stylesheet" href="\/_hub\/(?:app\/)?([\w-]+\.css)/g)].map((m) => m[1]);
 
 const at = (minute) => `2026-12-24T10:${String(minute).padStart(2, '0')}:00.000Z`;
 const long = (name) => Array.from({ length: 12 }, (_, i) => `${name}, paragraph ${i + 1}.`).join('\n\n');
@@ -59,31 +48,11 @@ function mount({ thread, readAt, othersAt, askedAt, lane = 'review' }) {
   };
 }
 
-/** @type {http.Server} */
+/** @type {Awaited<ReturnType<typeof servePages>>} */
 let pages;
-let origin = '';
 /** @type {object} */
 let opening;
-before(async () => {
-  pages = http.createServer((req, res) => {
-    const { pathname } = new URL(req.url || '/', 'http://x');
-    const name = path.basename(pathname);
-    if (name === 'page.html') {
-      res.setHeader('content-type', 'text/html');
-      res.end(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-${STYLES.map((f) => `<link rel="stylesheet" href="/app/${f}">`).join('\n')}</head><body>
-${SCRIPTS.map((f) => `<script src="/app/${f}"></script>`).join('\n')}
-<script>(${mount})(${JSON.stringify(opening)})</script></body></html>`);
-      return;
-    }
-    const file = [pub, shared].map((dir) => path.join(dir, name)).find((f) => fs.existsSync(f) && fs.statSync(f).isFile());
-    if (!file) { res.writeHead(404); res.end(); return; }
-    res.setHeader('content-type', { '.js': 'text/javascript', '.css': 'text/css' }[path.extname(file)] || 'application/octet-stream');
-    res.end(fs.readFileSync(file));
-  });
-  await new Promise((ok) => { pages.listen(0, '127.0.0.1', () => ok(null)); });
-  origin = `http://127.0.0.1:${/** @type {import('node:net').AddressInfo} */ (pages.address()).port}`;
-});
+before(async () => { pages = await servePages((at) => at === '/page.html' && appPage(mount, { args: [opening] })); });
 after(() => { pages.close(); });
 
 // Runs in the page: the task's new-message count, the lines watched as unread, and whether its thread has n messages.
@@ -112,10 +81,10 @@ async function onPage(data, fn, size = { width: 390, height: 700 }) {
     // have had theirs of the layout as it now is.
     const settled = () => ev('new Promise((ok) => { const last = new IntersectionObserver(() => { last.disconnect(); ok(); }); last.observe(document.body); })');
     const show = async (selector) => { await ev(`document.querySelector(${JSON.stringify(selector)}).scrollIntoView({ block: 'center', behavior: 'instant' })`); await settled(); };
-    await tab.cdp('Emulation.setDeviceMetricsOverride', { ...size, deviceScaleFactor: 1, mobile: false });
+    await setScreen(tab, { ...size, touch: size.width < 900 });
     await tab.cdp('Page.enable');
     const loaded = new Promise((ok) => { const off = tab.on((m) => { if (m.method === 'Page.loadEventFired') { off(); ok(null); } }); });
-    await tab.cdp('Page.navigate', { url: `${origin}/page.html` });
+    await tab.cdp('Page.navigate', { url: `${pages.origin}/page.html` });
     await loaded;
     await fn({ ev, reach, show, settled });
   } finally { await tab.close(); }

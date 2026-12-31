@@ -5,23 +5,14 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import http from 'node:http';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { openTab } from '../shared/chrome.mjs';
 import { STILL, untilInPage } from '../shared/page-wait.mjs';
-import { chromeInstalled, sharedChrome } from '../shared/test-helpers.mjs';
+import { chromeInstalled, setScreen, sharedChrome } from '../shared/test-helpers.mjs';
+import { appPage, servePages } from './app-page.mjs';
 
 const chrome = sharedChrome();
 const shots = process.env.KICKFLIP_SHOTS;
-const pub = fileURLToPath(new URL('./public/', import.meta.url));
-const shared = fileURLToPath(new URL('../shared/', import.meta.url));
-
-// The board's scripts and styles in app.html's order, but the shell, which the page mounts the board in place of, and
-// attach.js, which the page stubs.
-const app = fs.readFileSync(path.join(pub, 'app.html'), 'utf8');
-const SCRIPTS = [...app.matchAll(/<script src="\/_hub\/app\/([\w-]+\.js)"/g)].map((m) => m[1]).filter((f) => fs.existsSync(path.join(pub, f)) && !['shell.js', 'attach.js'].includes(f));
-const STYLES = [...app.matchAll(/<link rel="stylesheet" href="\/_hub\/(?:app\/)?([\w-]+\.css)/g)].map((m) => m[1]);
 
 const TITLE = 'What the name search is for, today and after, with a title long enough to wrap on a phone';
 const at = (minute) => `2026-12-24T10:${String(minute).padStart(2, '0')}:00.000Z`;
@@ -60,27 +51,15 @@ function mount(thread) {
   });
 }
 
-/** @type {http.Server} */
+/** @type {Awaited<ReturnType<typeof servePages>>} */
 let pages;
-let origin = '';
 before(async () => {
-  const page = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-${STYLES.map((f) => `<link rel="stylesheet" href="/app/${f}">`).join('\n')}</head><body>
-${SCRIPTS.map((f) => `<script src="/app/${f}"></script>`).join('\n')}
-<script>(${mount})(${JSON.stringify(THREAD.slice(0, -1))})</script></body></html>`;
-  pages = http.createServer((req, res) => {
-    const { pathname } = new URL(req.url || '/', 'http://x');
-    const name = path.basename(pathname);
-    const html = (body) => { res.setHeader('content-type', 'text/html'); res.end(body); };
-    if (name === 'page.html') { html(page); return; }
-    if (pathname.startsWith('/shop/visuals/')) { html(`<!doctype html><title>${name}</title><body style="font:16px system-ui;background:#fff;color:#111"><h1>${name}</h1><div style="height:3000px">The flow, drawn.</div></body>`); return; }
-    const file = [pub, shared].map((dir) => path.join(dir, name)).find((f) => fs.existsSync(f) && fs.statSync(f).isFile());
-    if (!file) { res.writeHead(404); res.end(); return; }
-    res.setHeader('content-type', { '.js': 'text/javascript', '.css': 'text/css' }[path.extname(file)] || 'application/octet-stream');
-    res.end(fs.readFileSync(file));
+  const page = appPage(mount, { args: [THREAD.slice(0, -1)] });
+  pages = await servePages((at) => {
+    const name = path.basename(at);
+    if (at.startsWith('/shop/visuals/')) return `<!doctype html><title>${name}</title><body style="font:16px system-ui;background:#fff;color:#111"><h1>${name}</h1><div style="height:3000px">The flow, drawn.</div></body>`;
+    return at === '/page.html' && page;
   });
-  await new Promise((ok) => { pages.listen(0, '127.0.0.1', () => ok(null)); });
-  origin = `http://127.0.0.1:${/** @type {import('node:net').AddressInfo} */ (pages.address()).port}`;
 });
 after(() => { pages.close(); });
 
@@ -125,11 +104,11 @@ for (const [width, height] of [[390, 844], [1280, 900]]) for (const scheme of ['
         for (const type of ['mousePressed', 'mouseReleased']) await tab.cdp('Input.dispatchMouseEvent', { type, ...spot, button: 'left', clickCount: 1 });
       };
 
-      await tab.cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: false });
+      await setScreen(tab, { width, height, scale: 2, touch: width < 900 });
       await tab.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] });
       await tab.cdp('Page.enable');
       const loaded = new Promise((ok) => { const off = tab.on((m) => { if (m.method === 'Page.loadEventFired') { off(); ok(null); } }); });
-      await tab.cdp('Page.navigate', { url: `${origin}/page.html` });
+      await tab.cdp('Page.navigate', { url: `${pages.origin}/page.html` });
       await loaded;
       let at = await reach((p) => p.lines.length === 2);
       assert.deepEqual(at.lines.map((l) => [l.page, l.earlier]), [['flow-2.html', false], [null, false]], 'two adjacent versions are one line, the newest so far');

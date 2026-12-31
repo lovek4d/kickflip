@@ -3,19 +3,12 @@
 // hold, and a fake host that answers only as each test says.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import http from 'node:http';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { chromeInstalled, sharedChrome } from '../shared/test-helpers.mjs';
+import { chromeInstalled, setScreen, sharedChrome } from '../shared/test-helpers.mjs';
 import { openTab } from '../shared/chrome.mjs';
+import { appPage, servePages } from './app-page.mjs';
 
 const chrome = sharedChrome();
 const skip = !chromeInstalled;
-const pub = fileURLToPath(new URL('./public/', import.meta.url));
-const app = fs.readFileSync(path.join(pub, 'app.html'), 'utf8');
-const SCRIPTS = [...app.matchAll(/<script src="\/_hub\/app\/([\w-]+\.js)"/g)].map((m) => m[1]).filter((f) => fs.existsSync(path.join(pub, f)) && !['shell.js', 'attach.js'].includes(f));
-const STYLES = [...app.matchAll(/<link rel="stylesheet" href="\/_hub\/app\/([\w-]+\.css)/g)].map((m) => m[1]);
 
 // Runs in the page, before any test's steps.
 function host() {
@@ -83,33 +76,22 @@ function host() {
   w.queries = () => w.asks.map((a) => a.query);
 }
 
-const PAGE = `<!doctype html><html data-shape="1"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-${STYLES.map((f) => `<link rel="stylesheet" href="/app/${f}">`).join('')}</head><body>
-${SCRIPTS.map((f) => `<script src="/app/${f}"></script>`).join('\n')}<script>(${host})()</script></body></html>`;
-
-/** @type {http.Server} */
-let server;
+/** @type {Awaited<ReturnType<typeof servePages>>} */
+let pages;
 let url = '';
 before(async () => {
-  server = http.createServer((req, res) => {
-    const name = path.basename(new URL(req.url || '/', 'http://x').pathname);
-    if (name === 'page.html') { res.setHeader('content-type', 'text/html'); res.end(PAGE); return; }
-    const file = path.join(pub, name);
-    if (!fs.existsSync(file) || !fs.statSync(file).isFile()) { res.writeHead(404); res.end(); return; }
-    res.setHeader('content-type', name.endsWith('.css') ? 'text/css' : 'text/javascript');
-    res.end(fs.readFileSync(file));
-  });
-  await new Promise((ok) => { server.listen(0, '127.0.0.1', () => ok(null)); });
-  url = `http://127.0.0.1:${/** @type {import('node:net').AddressInfo} */ (server.address()).port}/page.html`;
+  const page = appPage(host);
+  pages = await servePages((at) => at === '/page.html' && page);
+  url = `${pages.origin}/page.html`;
 });
-after(() => { server.closeAllConnections(); server.close(); });
+after(() => { pages.close(); });
 
 // Runs steps on a page whose browser holds a copy of board 5. run(expression) evaluates in it; when(expression, what)
 // waits until it holds.
 async function visit(steps, { shape = '1' } = {}) {
   const tab = await openTab(chrome.port);
   try {
-    await tab.cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+    await setScreen(tab, { width: 390, height: 844, touch: true });
     await tab.cdp('Page.enable');
     const loaded = new Promise((ok) => { const off = tab.on((m) => { if (m.method === 'Page.loadEventFired') { off(); ok(null); } }); });
     await tab.cdp('Page.navigate', { url });

@@ -59,29 +59,23 @@ const LANES = {
   'In Review': {},
   Done: { lane: 'done', phase: 'closed', closed_at: new Date().toISOString(), closed: { by: 'tap', at: new Date().toISOString() } },
 };
+// Each lane where its fields decide something: where the build goes on, whether the rework is counted and whether the
+// ticket reopens. The cases after the loop take the same path from either.
 for (const [lane, fields] of Object.entries(LANES)) {
-  test(`from ${lane}, a build that never landed resumes in its own session and worktree`, async (t) => {
-    await built(t, { file: null });
+  test(`from ${lane}, a build that never landed resumes in its own session and worktree, and its finish lands what the builder then commits`, async (t) => {
+    const repo = await built(t, { file: null });
     await finish();
     setA1(fields);
     const tree = record().worktree;
     assert.equal((await resume()).out, 'A1: the board resumes its builder in its own session\n');
     assert.deepEqual([record().rerun.text, record().worktree, itemOf().nothing_landed_at], ['Handle the empty list', tree, undefined]);
+    assert.equal(moves().at(-1), 'Moved to In Progress: its builder resumes in its worktree');
     await settledIn('progress');
-  });
 
-  test(`from ${lane}, a build that never landed whose worktree is gone goes on in a new one on its branch`, async (t) => {
-    const repo = await built(t, { file: null });
+    await (await store.takeRerun(orch(), KEY)).resumed(true);
+    commit(boardWorktree(), 'work.txt', 'built\n', 'feat: work\n\nRefs: A1');
     await finish();
-    commit(boardWorktree(), 'kept.txt', 'kept\n', 'feat: kept');
-    const { branch } = record().worktree;
-    git(repo, 'worktree', 'remove', boardWorktree());
-    setA1(fields);
-    await resume();
-    assert.equal(git(boardWorktree(), 'symbolic-ref', '--short', 'HEAD'), branch);
-    assert.ok(fs.existsSync(path.join(boardWorktree(), 'kept.txt')));
-    assert.equal(record().rerun.text, 'Handle the empty list');
-    await settledIn('progress');
+    assert.deepEqual([itemOf().lane, git(repo, 'show', 'main:work.txt')], ['done', 'built']);
   });
 
   // [A folder with no .git never blocks a worktree](../docs/adr/2026-12-31-1020-a-closing-task-stops-its-tests-and-a-leftover-folder-never-blocks-a-resume.md)
@@ -136,7 +130,11 @@ for (const [lane, fields] of Object.entries(LANES)) {
     const step = itemOf().owner_step;
     const landed = itemOf().landed_sha;
     assert.equal((await resume()).out, 'A1: back In Progress, the board starts a new builder on a branch of its own\n');
-    assert.deepEqual([record().worktree.branch, record().dispatched, itemOf().owner_step], [`${branch}-2`, 'hub', step]);
+    assert.deepEqual([record().worktree.branch, record().dispatched, record().session, itemOf().owner_step], [`${branch}-2`, 'hub', undefined, step]);
+    assert.deepEqual([itemOf().reworks, itemOf().rework_run.text], [2, 'Handle the empty list']);
+    const { model } = record();
+    assert.deepEqual(read(path.join(orch(), 'data', 'headless-builders.json'))[KEY], { kind: 'claude', ...(model ? { model } : {}), pid: null, relaunched: false }, 'the board server launches it');
+    assert.ok(threadOf().some((m) => m.text === 'Passed to the builder: Handle the empty list'));
     assert.equal(git(record().worktree.path, 'rev-parse', 'HEAD'), git(repo, 'rev-parse', 'main'));
     assert.equal(moves().at(-1), 'Moved to In Progress: its check failed or more was asked, so a new builder starts on a new branch');
     await settledIn('progress');
@@ -150,48 +148,62 @@ for (const [lane, fields] of Object.entries(LANES)) {
     await finish();
     assert.equal(git(repo, 'show', 'main:work.txt'), 'again');
     assert.notEqual(itemOf().landed_sha, landed);
+    assert.equal(itemOf().rework_run, undefined);
     assert.equal(itemOf().owner_step, step, 'the step is owed again');
     await settledIn(step ? 'review' : 'done');
   });
+}
 
-  for (const [state, how] of Object.entries({ MERGED: /in main already/, CLOSED: /closed/ })) {
-    test(`from ${lane}, a build whose PR is ${state.toLowerCase()} gets a new one on a new branch from main`, async (t) => {
-      const repo = await built(t);
-      const { branch } = record().worktree;
-      const now = new Date().toISOString();
-      const merged = state === 'MERGED';
-      write(recordFile(), { ...record(), done: now });
-      git(repo, 'worktree', 'remove', '--force', boardWorktree());
-      write(at('kickflip', 'github-state.json'), { prs: { 'o/r#7': { state, ...(merged ? { mergedAt: now } : { updatedAt: now }) } } });
-      const pr = { repo: 'o/r', number: 7, ...(merged ? { merged_at: now } : {}) };
-      setA1({ lane: 'review', phase: null, prs: [pr], ...fields });
-      await resume();
-      assert.equal(record().worktree.branch, `${branch}-2`);
-      assert.equal(git(record().worktree.path, 'rev-parse', 'HEAD'), git(repo, 'rev-parse', 'main'));
-      assert.deepEqual([itemOf().prs, itemOf().closed_prs], merged ? [[pr], undefined] : [undefined, [pr]]);
-      await settledIn('progress');
-      assert.match((await pass()).prompts[0], how);
-    });
-  }
+test('from In Review, a build that never landed whose worktree is gone goes on in a new one on its branch', async (t) => {
+  const repo = await built(t, { file: null });
+  await finish();
+  commit(boardWorktree(), 'kept.txt', 'kept\n', 'feat: kept');
+  const { branch } = record().worktree;
+  git(repo, 'worktree', 'remove', boardWorktree());
+  await resume();
+  assert.equal(git(boardWorktree(), 'symbolic-ref', '--short', 'HEAD'), branch);
+  assert.ok(fs.existsSync(path.join(boardWorktree(), 'kept.txt')));
+  assert.equal(record().rerun.text, 'Handle the empty list');
+  await settledIn('progress');
+});
 
-  test(`from ${lane}, a landed build whose worktree holds work that never landed goes on there, brought up to main`, async (t) => {
+for (const [state, how] of Object.entries({ MERGED: /in main already/, CLOSED: /closed/ })) {
+  test(`from In Review, a build whose PR is ${state.toLowerCase()} gets a new one on a new branch from main`, async (t) => {
     const repo = await built(t);
-    const { branch, path: tree } = record().worktree;
-    await finish();
-    if (!fs.existsSync(tree)) git(repo, 'worktree', 'add', '--quiet', '-B', branch, tree, 'main');
-    commit(tree, 'more.txt', 'more\n', 'feat: more');
-    write(path.join(tree, 'loose.txt'), 'loose\n');
-    commit(repo, 'later.txt', 'later\n', 'feat: later');
-    setA1(lane === 'Done' ? fields : { lane: 'review', phase: null, closed_at: undefined, reopened_at: new Date().toISOString() });
-    assert.equal((await resume()).out, 'A1: back In Progress, the board starts a new builder on the work that never landed\n');
-    assert.deepEqual([record().worktree.path, record().worktree.branch], [tree, `${branch}-2`]);
-    assert.equal(git(tree, 'symbolic-ref', '--short', 'HEAD'), `${branch}-2`);
-    assert.equal(git(tree, 'rev-parse', 'HEAD~1'), git(repo, 'rev-parse', 'main'));
-    assert.deepEqual([git(tree, 'log', '-1', '--format=%s'), git(tree, 'status', '--porcelain')], ['feat: more', '?? loose.txt']);
-    assert.equal(itemOf().rework_run.work, 'carried');
+    const { branch } = record().worktree;
+    const now = new Date().toISOString();
+    const merged = state === 'MERGED';
+    write(recordFile(), { ...record(), done: now });
+    git(repo, 'worktree', 'remove', '--force', boardWorktree());
+    write(at('kickflip', 'github-state.json'), { prs: { 'o/r#7': { state, ...(merged ? { mergedAt: now } : { updatedAt: now }) } } });
+    const pr = { repo: 'o/r', number: 7, ...(merged ? { merged_at: now } : {}) };
+    setA1({ lane: 'review', phase: null, prs: [pr] });
+    await resume();
+    assert.equal(record().worktree.branch, `${branch}-2`);
+    assert.equal(git(record().worktree.path, 'rev-parse', 'HEAD'), git(repo, 'rev-parse', 'main'));
+    assert.deepEqual([itemOf().prs, itemOf().closed_prs], merged ? [[pr], undefined] : [undefined, [pr]]);
     await settledIn('progress');
+    assert.match((await pass()).prompts[0], how);
   });
 }
+
+test('from In Review, a landed build whose worktree holds work that never landed goes on there, brought up to main', async (t) => {
+  const repo = await built(t);
+  const { branch, path: tree } = record().worktree;
+  await finish();
+  if (!fs.existsSync(tree)) git(repo, 'worktree', 'add', '--quiet', '-B', branch, tree, 'main');
+  commit(tree, 'more.txt', 'more\n', 'feat: more');
+  write(path.join(tree, 'loose.txt'), 'loose\n');
+  commit(repo, 'later.txt', 'later\n', 'feat: later');
+  setA1({ lane: 'review', phase: null, closed_at: undefined, reopened_at: new Date().toISOString() });
+  assert.equal((await resume()).out, 'A1: back In Progress, the board starts a new builder on the work that never landed\n');
+  assert.deepEqual([record().worktree.path, record().worktree.branch], [tree, `${branch}-2`]);
+  assert.equal(git(tree, 'symbolic-ref', '--short', 'HEAD'), `${branch}-2`);
+  assert.equal(git(tree, 'rev-parse', 'HEAD~1'), git(repo, 'rev-parse', 'main'));
+  assert.deepEqual([git(tree, 'log', '-1', '--format=%s'), git(tree, 'status', '--porcelain')], ['feat: more', '?? loose.txt']);
+  assert.equal(itemOf().rework_run.work, 'carried');
+  await settledIn('progress');
+});
 
 test('a resume after a merge takes up each commit past the merged head, one already pushed too', async (t) => {
   const repo = await built(t);

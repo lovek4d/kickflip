@@ -5,6 +5,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { markDelivered, readDelivered } from './marks.mjs';
 
+process.env.KICKFLIP_LOCK_RETRY_MS = '0';
+
 // docs/adr/2026-12-09-1600-working-and-delivered-marks-write-under-the-store-lock.md
 const siteOf = (name) => {
   const site = path.join(home, '.claude', 'kickflip', 'sites', name);

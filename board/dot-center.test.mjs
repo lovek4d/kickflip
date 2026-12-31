@@ -6,7 +6,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { openTab } from '../shared/chrome.mjs';
-import { chromeInstalled, sharedChrome } from '../shared/test-helpers.mjs';
+import { chromeInstalled, setScreen, sharedChrome } from '../shared/test-helpers.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
 const context = vm.createContext({ Date, location: { hostname: 'mac.ts.net', host: 'mac.ts.net:443' }, navigator: { onLine: true }, setTimeout, clearTimeout, AbortController });
@@ -169,7 +169,7 @@ ${CELLS.map((c) => `<div class="probe" style="left:${c.column * CELL.width + 10}
     const tab = await openTab(chrome.port);
     try {
       const run = async (expression) => (await tab.cdp('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })).result.value;
-      await tab.cdp('Emulation.setDeviceMetricsOverride', { ...size, deviceScaleFactor: scale, mobile: false });
+      await setScreen(tab, { ...size, scale });
       await tab.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
       await tab.cdp('Page.navigate', { url });
       await run(`new Promise((done) => document.readyState === 'complete' ? done() : addEventListener('load', () => done()))`);

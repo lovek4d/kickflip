@@ -55,7 +55,7 @@ function faults(sources, list) {
 }
 
 // Tests, benchmarks and their helpers wait as they like.
-const FOR_TESTS = /\.(test|bench)\.[cm]?js$|fixture\.mjs$|^board\/served-build\.mjs$|^shared\/(fake-|test-helpers)/;
+const FOR_TESTS = /\.(test|bench)\.[cm]?js$|fixture\.mjs$|^board\/(served-build|made-once)\.mjs$|^shared\/(fake-|test-helpers)/;
 const tracked = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', '*.mjs', '*.js', '*.cjs'], { cwd: ROOT, encoding: 'utf8' })
   .split('\0')
   .filter((f) => f && !FOR_TESTS.test(f) && fs.existsSync(path.join(ROOT, f)));

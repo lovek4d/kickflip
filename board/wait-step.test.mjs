@@ -81,6 +81,14 @@ test('a reminder names every wait owed, none in another\'s hands and none that o
   assert.deepEqual(waitsStep(step.waits, list, at(20)).again.map((w) => w.key), ['w/A1', 'w/A2'], 'one reminder for both');
 });
 
+test('a stored wait with no reminder time counts from its since, and its reminder carries what the wake prints', () => {
+  const calls = wait({ kind: 'calls' });
+  assert.deepEqual(waitsStep([calls], [calls], at(9)).again, []);
+  const step = waitsStep([calls], [calls], at(10));
+  assert.deepEqual(step.again, [{ key: 'w/A1', ref: 'A1', kind: 'calls', since: iso(0), owed: iso(0), next: 'Land it' }]);
+  assert.deepEqual(step.waits, [{ ...calls, step: "verify the builder's calls", tone: 'orange', bumped: iso(10) }]);
+});
+
 // docs/adr/2026-11-16-1400-orchestrator-waits-keep-a-history-and-waits-history-audits-it.md
 test('a check reports each wait that opens, waking or quiet, and each that clears; a moved since clears the old and opens the new', () => {
   const calls = wait({ kind: 'calls', picked: iso(3) });

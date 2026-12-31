@@ -1,9 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import path from 'node:path';
 import { at, git, commit, scratchRepo, boardWorktree, onHome, onOrch, record, itemOf, newsOf, read, write } from './board-fixture.mjs';
-import { testTurn } from './test-runs.mjs';
 
 // [A hand-back runs the change's own tests and the repo checks](../docs/adr/2026-12-22-0515-a-hand-back-runs-the-changes-own-tests-and-the-repo-checks.md)
 
@@ -58,6 +56,16 @@ test("a hand-back runs the repo's checks and the change's own tests and nothing 
   assert.equal(itemOf().lane, 'done');
 });
 
+test("builder done refuses uncommitted changes at once, with the build still its builder's", async () => {
+  await started(guarded());
+  write(path.join(boardWorktree(), 'more.txt'), 'more\n');
+  const refused = await done();
+  assert.equal(refused.code, 1);
+  assert.match(refused.err, /has uncommitted changes; commit them there first/);
+  assert.doesNotMatch(refused.out, /testing/);
+  assert.deepEqual([record().done, itemOf().land], [undefined, undefined]);
+});
+
 // The land a build whose check failed keeps when the board can't resume its builder: the check it failed, and why.
 const checkFailedWith = () => { const { state, check, reason } = itemOf().land; return [state, check.commit === git(boardWorktree(), 'rev-parse', 'HEAD'), reason]; };
 
@@ -79,30 +87,11 @@ test("a check already failing where the branch left main doesn't hold the hand-b
   commit(repo, 'board/old.test.mjs', `import test from 'node:test';\ntest('old', () => new Promise((done) => ${TIMER}(done, 1)));\n`);
   await started(repo);
   commit(repo, 'board/old.test.mjs', QUICK);
-  const handed = await done();
-  assert.equal(handed.code, 0, handed.err);
-  assert.match(handed.out, /board\/timer-free\.test\.mjs fail on the base too/);
-});
-
-test('a hand-back takes no test turn and leaves its branch where it is, behind a main that moved', async (t) => {
-  onHome(t);
-  const repo = guarded();
-  await started(repo);
-  commit(repo, 'later.txt', 'main moved\n');
   const before = git(boardWorktree(), 'rev-parse', 'HEAD');
-  // Another run holds the host's one turn throughout.
-  const held = Promise.withResolvers();
-  const turn = Promise.withResolvers();
-  const ahead = testTurn('#9', () => { turn.resolve(null); return held.promise; });
-  await turn.promise;
   const handed = await done();
-  held.resolve(null);
-  await ahead;
   assert.equal(handed.code, 0, handed.err);
-  assert.equal(git(boardWorktree(), 'rev-parse', 'HEAD'), before);
-  const landed = await verified();
-  assert.equal(landed.code, 0, landed.err);
-  assert.ok(landed.out.includes('rebased me/orch/a1 onto main'), landed.out);
+  assert.equal(git(boardWorktree(), 'rev-parse', 'HEAD'), before, 'its branch stays where it is, behind the main that moved');
+  assert.match(handed.out, /board\/timer-free\.test\.mjs fail on the base too/);
 });
 
 test("a land that fails a test the hand-back didn't run resumes the builder with the failing test and its file, the thread and card keeping the first line", async () => {

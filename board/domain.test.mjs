@@ -1686,6 +1686,8 @@ test("each lane has one fixed order, each card carrying the time it sorts by: To
     Q1: at(7), Q2: at(10), T1: made(8), T2: made(4), 'ENG-1': at(2), 'ENG-2': at(6),
     Q3: at(9), Q4: at(10), D1: at(2), D2: at(7), D3: at(8), D4: tapped,
   });
+  const undated = buildBoard({ now, events: [], owner: {}, files: [{ slug: 'w', itemFile: { items: [{ id: 'N1', title: 'n', lane: 'todo', updated_at: at(9) }] } }] });
+  assert.equal(undated.items[0].sortAt, null, 'a Todo card with no created never takes its latest activity');
   const bumped = built([{ id: 'cb', ts: at(10), kind: 'card-bump', data: { key: 'w/ENG-2' }, reply: null }]);
   assert.deepEqual(lanesOf(bumped).todo, ['ENG-2', 'ENG-1', 'T2', 'Q1', 'T1', 'Q2']);
   const bumpedProgress = built([{ id: 'cb2', ts: at(10), kind: 'card-bump', data: { key: 'w/P1' }, reply: null }]);
@@ -1845,26 +1847,6 @@ test('a New card and its thread show the ask with its words and files', () => {
   assert.deepEqual([t1.ask.text, t1.ask.files], ['Title\nmore', [shot]]);
   const [ask] = threadOf('ask:a1', { events });
   assert.deepEqual([ask.text, ask.files], ['Title\nmore', [shot]]);
-});
-
-// docs/adr/2026-11-09-1900-every-ask-is-a-task-card-from-the-moment-it-arrives.md
-test('Done holds every closed work card, however old, with no Older fold, and cards from answered asks sit among them by when they closed', () => {
-  const now = Date.parse('2026-11-20T12:00:00Z');
-  const at = (d) => new Date(now - d * 86400000).toISOString();
-  const prs = { 'o/r#1': { state: 'MERGED', mergedAt: at(2) }, 'o/r#2': { state: 'MERGED', mergedAt: at(9) }, 'o/r#3': { state: 'MERGED', mergedAt: at(30) } };
-  const asked = (id, ask, sent, closed) => ({ id, title: id, from_ask: ask, lane: 'done', closed_at: at(closed), created: at(sent) });
-  const items = [{ id: 'A1', title: 'a', prs: [{ number: 1 }] }, { id: 'A2', title: 'b', prs: [{ number: 2 }] }, { id: 'A3', title: 'c', prs: [{ number: 3 }] }, { id: 'A4', title: 'd' },
-    { id: 'ENG-1', title: 'f', lane: 'done', closed_at: at(12), parent: 'A4' }, { id: 'ENG-2', title: 'g', lane: 'done', closed_at: at(1), parent: 'A4' },
-    asked('T-1', 'a1', 1, 0.5), asked('T-2', 'a2', 10, 0.2), asked('T-3', 'a3', 3, 2.5)];
-  const events = [
-    { id: 'a1', ts: at(1), kind: 'ask', data: { text: 'q' }, reply: { html: 'ok', at: at(0.5) } },
-    { id: 'a2', ts: at(10), kind: 'ask', data: { text: 'r' }, reply: { html: 'ok', at: at(0.2) } },
-    { id: 'a3', ts: at(3), kind: 'ask', data: { text: 's' }, reply: { html: 'ok', at: at(2.5) } },
-  ];
-  const b = buildBoard({ now, fromWaves: false, prs, events, files: [{ slug: 'w', itemFile: { repo: 'o/r', items } }] });
-  assert.deepEqual(b.items.filter((i) => i.lane === 'done').map((i) => i.key), ['w/T-2', 'w/T-1', 'w/ENG-2', 'w/A1', 'w/T-3', 'w/A2', 'w/ENG-1', 'w/A3']);
-  assert.deepEqual(b.items.filter((i) => i.fromAsk).map((i) => [i.lane, i.sortAt]), [['done', at(0.2)], ['done', at(0.5)], ['done', at(2.5)]]);
-  assert.deepEqual(b.items.map((i) => i.lane).slice(-8), Array(8).fill('done'));
 });
 
 test("an item file's Done cards, landed or not, stay in the one newest-first Done list with no fold, and a reopened one goes back to Todo", () => {
@@ -2089,14 +2071,17 @@ test("briefsDue names each open card's agent due from a written brief: a grill o
     card('w/O1', [{ kind: 'grill', at: at(1) }]),
     card('w/B1', [briefed('grill')], { agents: [running('grill')] }),
     card('w/B2', [briefed('prototype')], { agents: [running('claude')] }),
-    card('w/X1', [briefed('grill')], { lane: 'progress' }),
+    card('w/X1', [briefed('grill')], { lane: 'progress', agents: [running('claude')] }),
+    card('w/X2', [briefed('grill')], { lane: 'progress', agents: [running('claude'), { ...running('grill'), beside: true }] }),
+    card('w/V1', [briefed('prototype')], { lane: 'review' }),
     card('w/R1', [briefed('reader')], { lane: 'progress', agents: [running('claude')] }),
     card('w/R2', [briefed('reader')], { agents: [running('reader')] }),
+    card('w/R3', [briefed('reader')], { agents: [running('grill')] }),
     card('w/D1', [briefed('reader')], { lane: 'done' }),
     card('w/S1', [briefed('reader')], { storedPhase: 'staging' }),
     card('w/S2', [briefed('grill')], { storedPhase: 'ready' }),
   ];
-  assert.deepEqual(briefsDue(items), [{ key: 'w/G1', kind: 'grill' }, { key: 'w/P1', kind: 'prototype' }, { key: 'w/X1', kind: 'grill' }, { key: 'w/R1', kind: 'reader' }]);
+  assert.deepEqual(briefsDue(items), [{ key: 'w/G1', kind: 'grill' }, { key: 'w/P1', kind: 'prototype' }, { key: 'w/X1', kind: 'grill' }, { key: 'w/V1', kind: 'prototype' }, { key: 'w/R1', kind: 'reader' }, { key: 'w/R3', kind: 'reader' }]);
 });
 
 test("a card owing a brief reads briefing and what, and waits on the orchestrator to write it, whatever it asks of the owner; a written one reads nothing until its agent runs, and a visual agent from before readers drew pages reads as a reader", () => {
@@ -2320,14 +2305,6 @@ test("triageOf names the open cards waiting on unanswered questions, and what it
   assert.deepEqual(triageOf([card('w/T1', 'todo', 0), ...base.slice(1)]).waiting, ['w/P1'], 'answered questions wait on nothing');
   assert.notEqual(triageOf([card('w/T1', 'todo', 3, ['2026-11-04T10:00:00Z', '2026-11-04T12:00:00Z']), ...base.slice(1)]).seen, seen.seen, 'a new question');
   assert.notEqual(triageOf([...base, card('w/T3', 'todo')]).seen, seen.seen, 'a Todo change');
-});
-
-test('a triage sees Todo cards only: never a review, a Done card leaving the board by the archive rule included', () => {
-  const card = (key, lane) => ({ key, lane, title: key, deps: [] });
-  const todo = todoOf([card('w/T1', 'todo')]);
-  assert.equal(todoOf([card('w/T1', 'todo'), card('w/S1', 'review')]), todo);
-  assert.equal(todoOf([card('w/T1', 'todo'), card('w/R1', 'review')]), todo);
-  assert.equal(todoOf([card('w/T1', 'todo'), card('w/D1', 'done')]), todo);
 });
 
 // docs/adr/2026-11-03-1551-planners-and-implementers-are-two-kinds-of-agent.md
@@ -2976,13 +2953,6 @@ test("a card's questions keep their numbers in its thread: a later round's quest
   assert.deepEqual(msgs.map((m) => m.text), ['Question 1 · Q1?\n→ A. Yes', 'Question 3 · Q3?\n→ A. Yes', 'Question 5 · Q5?\n→ A. Yes']);
 });
 
-test("a Done card that had questions keeps its quiet Questions button, and a card that never had any has none", () => {
-  const q = { id: 'q1', topic: 'item:w/A1', question: 'Which?', options: [{ id: 'A', label: 'One' }] };
-  const picked = { id: 'e1', ts: '2026-10-23T10:00:00Z', kind: 'owner-answer', data: { id: 'q1', choice: 'A' }, reply: null };
-  const done = board({ owner: { items: [q] }, events: [picked], pr: { ...greenDraft, state: 'MERGED' } }).items.find((i) => i.key === 'w/A1');
-  assert.deepEqual([done.lane, resolvedByOf(done.action)], ['done', null]);
-});
-
 // docs/adr/2026-11-16-1200-each-orchestrator-wait-carries-its-tone-from-the-server.md
 test('a wait is grey under 10 minutes, orange from 10, red from 30, and each check restamps the tone so the stored file changes at a threshold', () => {
   const base = Date.parse('2026-11-05T10:00:00Z');
@@ -2996,51 +2966,6 @@ test('a wait is grey under 10 minutes, orange from 10, red from 30, and each che
   assert.equal(crossed.waits[0].tone, 'orange');
   assert.notDeepEqual(crossed.waits, joined.waits, 'the stored waits differ, so the file is written and the page reloads');
   assert.equal(waitsStep(crossed.waits, [wait('calls')], at(16)).waits[0].tone, 'orange');
-});
-
-test('a slack-question wait only re-wakes the orchestrator: one 30+ minutes old has no pushed field and no owner push', () => {
-  const base = Date.parse('2026-11-05T10:00:00Z');
-  const at = (min) => new Date(base + min * 60000);
-  const wait = { key: 'e1', ref: 'Slack · Ann', title: 'T', kind: 'slack-question', since: at(0).toISOString(), picked: null, next: 'Go' };
-  let step = waitsStep([], [wait], at(0));
-  for (const m of [10, 20, 30]) step = waitsStep(step.waits, [wait], at(m));
-  assert.equal(step.waits[0].pushed, undefined);
-  assert.deepEqual(Object.keys(step).sort(), ['again', 'cleared', 'quiet', 'waits', 'waking'], 'no push in the step result');
-  assert.equal(step.again.length, 1, 're-wakes at 30');
-});
-
-// docs/adr/2026-11-05-2358-nothing-waiting-on-the-orchestrator-is-missed.md
-test('a wait still open re-wakes the session every 10 minutes from its last wake, in one batch per check', () => {
-  const base = Date.parse('2026-11-05T10:00:00Z');
-  const at = (min) => new Date(base + min * 60000);
-  const iso = (min) => at(min).toISOString();
-  const wait = (o = {}) => ({ key: 'w/A1', ref: 'A1', title: 'One', kind: 'calls', since: iso(0), picked: null, next: 'Verify', ...o });
-  const keys = (list) => list.map((w) => w.key);
-
-  const joined = waitsStep([], [wait()], at(1));
-  assert.deepEqual([keys(joined.waking), keys(joined.again)], [['w/A1'], []]);
-  assert.equal(joined.waits[0].bumped, iso(1), 'joining counts as its wake');
-  const early = waitsStep(joined.waits, [wait()], at(10));
-  assert.deepEqual([early.waking, early.again], [[], []]);
-  assert.equal(early.waits[0].bumped, iso(1));
-  const due = waitsStep(early.waits, [wait()], at(11));
-  assert.deepEqual([due.waking, due.again], [[], [{ key: 'w/A1', ref: 'A1', kind: 'calls', since: iso(0), owed: iso(0), next: 'Verify' }]]);
-  assert.equal(due.waits[0].bumped, iso(11));
-
-  // Picked up at 20: its next reminder keeps its time.
-  const picked = wait({ picked: iso(20) });
-  assert.deepEqual(waitsStep(due.waits, [picked], at(20)).again, []);
-  assert.deepEqual(keys(waitsStep(due.waits, [picked], at(21)).again), ['w/A1']);
-  assert.deepEqual(waitsStep([], [picked], at(21)), { waits: [{ ...picked, step: "verify the builder's calls", tone: 'orange', bumped: iso(21) }], waking: [], quiet: [{ key: 'w/A1', ref: 'A1', title: 'One', kind: 'calls', since: iso(0), owed: iso(0), picked: iso(20) }], cleared: [], again: [] }, 'one that joins picked up wakes nothing');
-
-  // A new kind or since is a new wait: it joins, it doesn't re-wake.
-  const anew = waitsStep(due.waits, [wait({ kind: 'ask', since: iso(40) })], at(41));
-  assert.deepEqual([keys(anew.waking), anew.again], [['w/A1'], []]);
-  // Several due at once ride one batch; a stored entry from before re-wakes counts from its since.
-  const two = waitsStep([wait(), wait({ key: 'w/A2', ref: 'A2' })], [wait(), wait({ key: 'w/A2', ref: 'A2' })], at(20));
-  assert.deepEqual([two.waking, keys(two.again)], [[], ['w/A1', 'w/A2']]);
-  // A wait that closes leaves the list.
-  assert.deepEqual(waitsStep(due.waits, [], at(60)), { waits: [], waking: [], quiet: [], cleared: [{ key: 'w/A1', ref: 'A1', title: 'One', kind: 'calls', since: iso(0), owed: iso(0), picked: null, cleared: iso(60) }], again: [] });
 });
 
 // docs/adr/2026-11-30-1200-a-cards-waiting-messages-make-one-wait-read-whole.md
@@ -3483,15 +3408,6 @@ test("a built work card carries its footer, and its builder the words of its lin
   assert.equal(built({ alive: { 'w/B1': false } }).find((i) => i.id === 'B1').builder.words, 'stopped');
 });
 
-// docs/adr/2026-11-16-1400-todo-sorts-strictly-by-created.md
-test('Todo sorts strictly by created: a backfilled old card sorts above a newer one however recent its activity, and a Todo card with none never takes its latest activity', () => {
-  const build = (items) => buildBoard({ now: Date.parse('2026-11-14T06:00:00Z'), owner: {}, events: [], threads: {}, working: {}, files: [{ slug: 'w', agents: {}, itemFile: { items } }] });
-  const todo = (id, created) => ({ id, title: id, lane: 'todo', ...(created ? { created } : {}) });
-  const b = build([todo('NEW', '2026-11-10T00:00:00Z'), todo('OLD', '2026-11-01T00:00:00Z')]);
-  assert.deepEqual(b.items.filter((i) => i.lane === 'todo').map((i) => [i.id, i.sortAt]).sort((x, y) => x[1].localeCompare(y[1])), [['OLD', '2026-11-01T00:00:00Z'], ['NEW', '2026-11-10T00:00:00Z']]);
-  assert.equal(build([{ ...todo('OLD'), updated_at: '2026-11-15T00:00:00Z' }]).items[0].sortAt, null);
-});
-
 // docs/adr/2026-11-17-2330-a-pure-tap-plan-decides-what-an-owner-tap-does.md
 const tapCard = (more = {}) => ({ key: 'w/A1', ref: '#1', kind: 'work', lane: 'todo', storedPhase: 'discussing', phase: 'discussing', version: 'todo/discussing', ...more });
 const EVENT = { do: 'event' };
@@ -3648,14 +3564,6 @@ test("a merging card's Next names its newest wait only while that wait is on", a
   const testWait = { ...wait, line: 'test-waiting', text: "Waiting to test: 2nd in line, after T-9's tests", waitFor: "2nd in line, after T-9's tests" };
   const move = { ts: '2026-11-04T11:01:00Z', who: 'claude', kind: 'status', phase: 'landing', live: true, text: "Landing: waiting: next, after T-8's tests", waitFor: "next, after T-8's tests" };
   assert.equal(next([testWait, move]), "Merging · waiting to test: next, after T-8's tests");
-});
-
-// docs/adr/2026-10-30-1309-an-unstarted-card-waits-on-its-questions-in-todo.md
-test("every Todo work card has the Questions button, and a card in another lane has it only once it has had a question", () => {
-  const todo = board({ pr: null }).items.find((i) => i.key === 'w/A1');
-  assert.deepEqual([todo.lane, todo.questions ?? null], ['todo', null]);
-  const started = board({ pr: null, item: { prs: undefined, lane: 'progress' } }).items.find((i) => i.key === 'w/A1');
-  assert.deepEqual([started.lane], ['progress']);
 });
 
 // docs/adr/2026-11-19-0559-a-landing-cards-live-line-says-what-its-land-waits-on.md

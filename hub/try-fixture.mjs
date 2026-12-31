@@ -142,19 +142,23 @@ export function fakeRelays(t) {
   return relays;
 }
 
+// The repo every test starts from, made once and copied: main at one commit, on origin too, with a branch named card.
+const template = path.join(home, 'template');
+write(path.join(template, 'file'), 'main');
+git(template, 'init', '--quiet', '--initial-branch=main');
+git(template, 'remote', 'add', 'origin', 'git@github.com:example/project.git');
+commit(template);
+git(template, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+git(template, 'branch', 'card');
+
 beforeEach(() => {
   tailnet.reset();
   clock = Date.now();
   site = fs.mkdtempSync(path.join(home, 'site-'));
   repo = path.join(site, 'repo');
-  fs.mkdirSync(repo);
-  git(repo, 'init', '--quiet', '--initial-branch=main');
-  git(repo, 'remote', 'add', 'origin', 'git@github.com:example/project.git');
-  write(path.join(repo, 'file'), 'main');
-  commit(repo);
-  git(repo, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+  fs.cpSync(template, repo, { recursive: true });
   worktree = path.join(home, '.claude', 'kickflip', 'worktrees', path.basename(site));
-  git(repo, 'worktree', 'add', '--quiet', '-b', 'card', worktree);
+  git(repo, 'worktree', 'add', '--quiet', worktree, 'card');
   config();
   write(path.join(site, 'data', 'items.json'), { items: [{ id: 'A1' }, { id: 'A2' }] });
   write(path.join(site, 'data', 'agents', 'A1.json'), { worktree: { path: worktree, repo } });

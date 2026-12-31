@@ -13,6 +13,8 @@ import { execFileAndWait } from '../shared/waiting-command.mjs';
 import fs from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { releaseMessage } from '../board/commit-message.mjs';
+import { migrationsLeft } from '../board/migrations.mjs';
+import { listBoards } from '../hub/boards.mjs';
 import { githubFromOrigin } from '../hub/repos.mjs';
 import { gh } from '../shared/gh.mjs';
 import { RUN_FIELDS, runsVerdict } from '../shared/ci-runs.mjs';
@@ -56,6 +58,12 @@ if (github) {
     said = true;
     await sleep(POLL_MS);
   }
+}
+// [Tests stay lean by counted ceilings](../docs/adr/2026-12-31-1610-tests-stay-lean-by-counted-ceilings.md)
+// The migrations the next release can go without. A host with no board has no ledger to ask.
+if (listBoards().length) {
+  const over = (await migrationsLeft()).filter(({ left }) => !left.length).map(({ id }) => id);
+  if (over.length) console.log(`every ledger lists ${over.join(', ')}: retire each in board/migrations.mjs, with its code and tests`);
 }
 // The tag's version with the asked part raised by one and the parts below it zeroed.
 const bumped = (tag, part) => {

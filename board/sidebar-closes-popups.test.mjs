@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromeInstalled, sharedChrome } from '../shared/test-helpers.mjs';
+import { chromeInstalled, setScreen, sharedChrome } from '../shared/test-helpers.mjs';
 import { openTab } from '../shared/chrome.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
@@ -41,9 +41,8 @@ async function withPage({ width = 390, collapsed = false, reducedMotion = false 
   fs.writeFileSync(file, FIXTURE(collapsed));
   const tab = await openTab(chrome.port);
   try {
-    await tab.cdp('Emulation.setDeviceMetricsOverride', { width, height: 700, deviceScaleFactor: 1, mobile: false });
     // A phone takes touches; a wide screen is driven by the mouse.
-    if (width < 900) await tab.cdp('Emulation.setTouchEmulationEnabled', { enabled: true });
+    await setScreen(tab, { width, height: 700, touch: width < 900 });
     await tab.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: reducedMotion ? 'reduce' : 'no-preference' }] });
     await tab.cdp('Page.enable');
     const loaded = new Promise((resolve) => { const off = tab.on((m) => { if (m.method === 'Page.loadEventFired') { off(); resolve(undefined); } }); });

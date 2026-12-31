@@ -41,8 +41,7 @@ test('kickflip board says how to open a board\'s orchestrator and send it work, 
   assert.match(board(['New shop'], { cwd: repo }).stdout, /^No board is named New shop\.\n.*kickflip join --name 'New shop'$/m);
   assert.match(board(['nowhere']).stdout, /Shop front \(\/shop-front\)/);
   for (const [args, said] of /** @type {[string[], RegExp][]} */ ([
-    ...['--session', '--label'].map((flag) => [['shop-front', flag, 's-x'], new RegExp(`board takes no ${flag}: only the hub starts`)]),
-    [['shop-front', '--force'], /board takes no --force/],
+    [['shop-front', '--session', 's-x'], /board takes no --session: only the hub starts/],
     [['notes-dir'], /\/notes-dir is a page/], [['attic'], /\/attic is closed/],
   ])) {
     const r = board(args, { session: 's-x' });
@@ -54,7 +53,7 @@ test('kickflip board says how to open a board\'s orchestrator and send it work, 
 
 test('join takes no session onto a board, whatever its flags', () => {
   const before = manifest();
-  for (const args of [['--name', 'shop-front'], ['--name', 'shop-front', '--force'], ['--name', 'shop-front', '--label', 'x', '--watch'], ['--name', 'Brand new', '--template', 'board'], ['--name', 'Brand new', '--cmd', JSON.stringify(before.sites['shop-front'].cmd)]]) {
+  for (const args of [['--name', 'shop-front', '--force'], ['--name', 'Brand new', '--template', 'board'], ['--name', 'Brand new', '--cmd', JSON.stringify(before.sites['shop-front'].cmd)]]) {
     const r = cli('join', ...args, '--session', 's-x');
     assert.equal(r.status, 2, args.join(' '));
     assert.match(r.stderr, /only the hub starts a board's orchestrator/);
@@ -113,7 +112,7 @@ test('kickflip page joins a plain page with --port or --dir, or a watched page w
   const watched = ok(cli('page', 'Scratch pad', '--session', 's-pad'));
   const site = manifest().sites['scratch-pad'];
   assert.deepEqual([watched.createdFromStarter, site.owner.session, site.watch], [true, 's-pad', ['data/events.jsonl']]);
-  for (const args of [['page', 'nothing'], ['page', 'learn', '--dir', home, '--template', 'board'], ['page', '--dir', home]]) {
+  for (const args of [['page', 'nothing'], ['page', '--dir', home]]) {
     assert.equal(cli(...args).status, 2, args.join(' '));
   }
   assert.match(cli('page', 'shop-front', '--session', 's-shop').stderr, /\/shop-front is a board/);

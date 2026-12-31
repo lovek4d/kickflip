@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromeInstalled, sharedChrome } from '../shared/test-helpers.mjs';
+import { chromeInstalled, setScreen, sharedChrome } from '../shared/test-helpers.mjs';
 import { openTab } from '../shared/chrome.mjs';
 import { joined } from '../hub/bundle.mjs';
 
@@ -92,8 +92,7 @@ after(() => { server.closeAllConnections(); server.close(); });
 async function recording(fn, { safari = false } = {}) {
   const tab = await openTab(chrome.port);
   try {
-    await tab.cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 700, deviceScaleFactor: 1, mobile: true });
-    await tab.cdp('Emulation.setTouchEmulationEnabled', { enabled: true });
+    await setScreen(tab, { width: 390, height: 700, touch: true });
     await tab.cdp('Emulation.setFocusEmulationEnabled', { enabled: true });
     await tab.cdp('Page.enable');
     const loaded = /** @type {Promise<void>} */ (new Promise((resolve) => { const off = tab.on((m) => { if (m.method === 'Page.loadEventFired') { off(); resolve(); } }); }));
@@ -251,7 +250,7 @@ test('a finger on something a repaint removes still lets go', { skip }, () => re
 test("the app records from its start: a board's jump goes out as its page hides, with the kind of page and no address", { skip }, async () => {
   const tab = await openTab(chrome.port);
   try {
-    await tab.cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 700, deviceScaleFactor: 1, mobile: true });
+    await setScreen(tab, { width: 390, height: 700, touch: true });
     await tab.cdp('Emulation.setFocusEmulationEnabled', { enabled: true });
     await tab.cdp('Page.enable');
     const thrown = [];

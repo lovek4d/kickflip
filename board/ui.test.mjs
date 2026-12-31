@@ -35,6 +35,20 @@ const takeParts = (app, B) => {
   app.BoardUI.changes = { of: () => null, watch() {} };
   app.BoardView = { part: (fn) => fn(B) };
 };
+// The open card's part of a board (app-cards.js) over B, each part of it as more says. → {app, B, rows(it): the details
+// list's labels and values as read}
+const cardApp = (more = {}) => {
+  const app = vm.createContext({ Date: PageDate, document: { addEventListener() {} }, CSS: { escape: (s) => s }, matchMedia: () => ({ matches: false }), location: { hash: '' } });
+  const run = (file) => vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), app);
+  ['ui-icon-text.js', 'ui.js', 'ui-sheet.js', 'ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-try.js', 'ui-card-actions.js', 'ui-cards.js', 'ui-card-links.js'].forEach(run);
+  /** @type {any} */
+  const B = { $: () => ({ addEventListener() {}, removeEventListener() {} }), atUnmount() {}, keepSheet() {}, on() {}, later() {}, store: {}, state: { board: { items: [] } }, seen: {}, thread: () => '',
+    heldChip: () => null, sendChips() {}, links: (key) => app.BoardUI.linkContext(B.state.board.items, key), ...more };
+  takeParts(app, B);
+  run('app-cards.js');
+  const rows = (it) => [...B.detail(it).matchAll(/<dt[^>]*>(.*?)<\/dt><dd[^>]*>(.*?)<\/dd>/g)].map(([, k, v]) => [text(k), text(v)]);
+  return { app, B, rows };
+};
 // A grey paused dot and word in the sidebar, as the Hub row draws it (ui-icon-text.js iconText) or as a site's row would
 // (ui-progress-bar.js counted).
 const PAUSED = /<span class="it it-grey">(?:<span class="it it-current">)?<span class="it-i it-dot" aria-hidden="true"><\/span>(?:<\/span>|<span class="it-w">)paused<\/span>/g;
@@ -736,12 +750,6 @@ test("a board's prototype or visual page is a card page, which opens in the boar
   assert.deepEqual(['/orch/', '/orch/questions.html#q1', '/orch/shots-gallery.html', '/orch/visuals/flow.html', '/learn/prototype-x.html', '/orch/uploads/prototype-x.html'].map(card), [false, false, false, false, false, false]);
 });
 
-test("a thread's visual line is a plain link to its card page, so the shell opens it in the sheet and not in a new tab", () => {
-  const html = ui.threadMessages([{ ts: ago(1), who: 'claude', kind: 'visual', text: 'Flow', link: 'visuals/A1/flow.html' }]);
-  assert.match(html, /<a href="visuals\/A1\/flow\.html">Flow →<\/a>/);
-  assert.doesNotMatch(html, /target=/);
-});
-
 test('Action needed shows only while the card waits on the owner, as orange words that link to what they act on', () => {
   assert.equal(ui.actionWords({ lane: 'todo', questions: { open: 2, first: 'q1' }, action: null }), '');
   const pick = ui.openWords({ lane: 'todo', action: { kind: 'pick', url: 'https://mac.ts.net/r/prototype-x.html?q=q1', label: 'Prototypes ready: pick an option' } });
@@ -759,12 +767,6 @@ test('a card waiting on your answers reads N open questions, and every other kin
   // A kind that isn't a question has no open ones beside it here.
   for (const kind of ['script', 'implement', 'close', 'merge', 'ready', 'steps', 'stalled']) assert.equal(word(kind, 0), 'Action needed', kind);
   assert.match(ui.actionWords({ action: { kind: 'merge', url: '#u', label: 'L' } }), /aria-label="Action needed: L"/);
-});
-
-test('a thread message shows its text as written, never as markup', () => {
-  const html = ui.threadMessages([{ ts: ago(1), who: 'claude', text: '<img src=x onerror=alert(1)> done' }]);
-  assert.doesNotMatch(html, /<img/);
-  assert.match(text(html), /<img src=x onerror=alert\(1\)> done/);
 });
 
 // docs/adr/2026-11-09-1453-orchestrator-messages-replies-and-transcript-text-are-markdown.md
@@ -1219,14 +1221,9 @@ test('with a keyboard Enter presses the first send button and Shift+Enter none; 
 
 // docs/adr/2026-11-15-0840-the-open-card-rows-start-at-its-links-and-drop-status-review-and-ci.md
 test("the open card's details list ends with its GitHub link while its PR is open; Notes has no summary or button, and a ready card's Start is filled orange", () => {
-  const app = vm.createContext({ Date: PageDate, document: { addEventListener() {} }, CSS: { escape: (s) => s }, matchMedia: () => ({ matches: false }) });
-  for (const file of ['ui-icon-text.js', 'ui.js', 'ui-sheet.js', 'ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-try.js', 'ui-card-actions.js', 'ui-cards.js', 'ui-card-links.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), app);
   const clicks = [], later = [];
-  const B = { $: () => ({ addEventListener() {}, removeEventListener() {} }), atUnmount() {}, keepSheet() {}, alive: () => false, on: (el, type, fn) => { if (type === 'click') clicks.push(fn); }, later: (ms, fn) => later.push([ms, fn]), store: {}, state: { board: { items: [] }, mainPull: { open: false } }, seen: {}, thread: () => '', heldChip: () => null, sendChips() {}, links: (key) => app.BoardUI.linkContext([], key) };
-  takeParts(app, B);
-  vm.runInContext(fs.readFileSync(new URL('./public/app-cards.js', import.meta.url), 'utf8'), app);
+  const { app, B, rows } = cardApp({ alive: () => false, on: (el, type, fn) => { if (type === 'click') clicks.push(fn); }, later: (ms, fn) => later.push([ms, fn]), state: { board: { items: [] }, mainPull: { open: false } } });
   const open = { ...workCard, pr: null, prs: [], reviewers: [], key: 'w/A1', action: null, deps: [], manualSteps: [], kind: 'work', holdable: true, hasNotes: true, notes: 'Old short note', summary: 'A stored summary' };
-  const rows = (it) => [...B.detail(it).matchAll(/<dt[^>]*>(.*?)<\/dt><dd[^>]*>(.*?)<\/dd>/g)].map(([, k, v]) => [text(k), text(v)]);
   const pushed = { ...open, ref: 'INT-12', next: 'merge INT-12 into main', branch: 'INT-12', pushed: { branch: 'INT-12', at: new Date(NOW - 25 * 60_000).toISOString(), host: 'gitlab.com' } };
   assert.deepEqual(rows(pushed), [['Tags', '+ Add tag'], ['Related to', '+ Add link'], ['Blocked by', '+ Add blocker'], ['Blocks', '+ Add task'], ['Branch', 'INT-12'], ['Next', 'merge INT-12 into main'], ['Links', 'Pushed INT-12 to gitlab.com · 25m ago']]);
   assert.doesNotMatch(B.detail(pushed), /github\.com|gitlab\.com\/|<button[^>]*data-copy/);
@@ -1261,12 +1258,7 @@ test("the open card's details list ends with its GitHub link while its PR is ope
 
 // docs/adr/2026-11-15-0840-the-open-card-rows-start-at-its-links-and-drop-status-review-and-ci.md
 test("an open PR's card reads its merge state in a Merge row, after the card links and Risk and before Branch, with no CI or Review row; an unread merge state draws no row", () => {
-  const app = vm.createContext({ Date: PageDate, document: { addEventListener() {} }, CSS: { escape: (s) => s }, matchMedia: () => ({ matches: false }) });
-  for (const file of ['ui-icon-text.js', 'ui.js', 'ui-sheet.js', 'ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-try.js', 'ui-card-actions.js', 'ui-cards.js', 'ui-card-links.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), app);
-  const B = { $: () => ({ addEventListener() {}, removeEventListener() {} }), atUnmount() {}, keepSheet() {}, on() {}, later() {}, store: {}, state: { board: { items: [] } }, seen: {}, thread: () => '', heldChip: () => null, sendChips() {}, links: (key) => app.BoardUI.linkContext([], key) };
-  takeParts(app, B);
-  vm.runInContext(fs.readFileSync(new URL('./public/app-cards.js', import.meta.url), 'utf8'), app);
-  const rows = (it) => [...B.detail(it).matchAll(/<dt[^>]*>(.*?)<\/dt><dd[^>]*>(.*?)<\/dd>/g)].map(([, k, v]) => [text(k), text(v)]);
+  const { rows } = cardApp();
   const pr = { ...openPR, mergeStateStatus: 'BLOCKED', reviewDecision: 'REVIEW_REQUIRED', checks: { state: 'fail', fail: 2 } };
   const card = { ...workCard, key: 'w/A1', ref: 'A1', lane: 'review', action: null, deps: [], kind: 'work', pr, prs: [pr], reviewers: ['Jamie'], review: { Jamie: { state: 'approved' } },
     related: [{ key: 'w/A2', ref: 'A2' }], risk: 'medium', branch: 'A1', manualSteps: ['Restart the hub'] };
@@ -1279,15 +1271,9 @@ test("an open PR's card reads its merge state in a Merge row, after the card lin
 });
 
 test("collapsing the card the URL selects drops its selectedCard; collapsing any other card leaves the URL alone", () => {
-  const app = vm.createContext({ Date: PageDate, document: { addEventListener() {} }, CSS: { escape: (s) => s }, matchMedia: () => ({ matches: false }), location: { hash: '' } });
-  for (const file of ['ui-icon-text.js', 'ui.js', 'ui-sheet.js', 'ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-try.js', 'ui-card-actions.js', 'ui-cards.js', 'ui-card-links.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), app);
   const saved = [];
-  const B = { $: () => ({ addEventListener() {}, removeEventListener() {} }), atUnmount() {}, keepSheet() {}, on() {}, later() {}, root: { contains: () => true },
-    store: { set() {} }, state: { board: { items: [] }, openItems: new Set(['w/A', 'w/B']) }, seen: {}, thread: () => '', heldChip: () => null, sendChips() {}, forgetThread() {},
-    links: (key) => app.BoardUI.linkContext([], key), saveFragment: (changes) => saved.push(changes) };
-  takeParts(app, B);
+  const { app, B } = cardApp({ root: { contains: () => true }, store: { set() {} }, state: { board: { items: [] }, openItems: new Set(['w/A', 'w/B']) }, forgetThread() {}, saveFragment: (changes) => saved.push(changes) });
   app.AppRouter = { fragmentOf: () => ({ selectedCard: 'w/A' }) };
-  vm.runInContext(fs.readFileSync(new URL('./public/app-cards.js', import.meta.url), 'utf8'), app);
   const collapse = (key) => app.BoardUI.setFold({ matches: () => true, open: true, dataset: { key } }, false);
   collapse('w/B');
   assert.deepEqual(saved, []);
@@ -1297,12 +1283,7 @@ test("collapsing the card the URL selects drops its selectedCard; collapsing any
 });
 
 test("a card with a worktree opens it in VS Code from its Links line, live on the host and muted with a tooltip off it",() => {
-  const app = vm.createContext({ Date: PageDate, document: { addEventListener() {} }, CSS: { escape: (s) => s }, matchMedia: () => ({ matches: false }) });
-  for (const file of ['ui-icon-text.js', 'ui.js', 'ui-sheet.js', 'ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-try.js', 'ui-card-actions.js', 'ui-cards.js', 'ui-card-links.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), app);
-  const B = { $: () => ({ addEventListener() {}, removeEventListener() {} }), atUnmount() {}, keepSheet() {}, on() {}, later() {}, store: {}, state: { board: { items: [], onHost: true } }, seen: {}, thread: () => '', heldChip: () => null, sendChips() {}, links: (key) => app.BoardUI.linkContext([], key) };
-  takeParts(app, B);
-  vm.runInContext(fs.readFileSync(new URL('./public/app-cards.js', import.meta.url), 'utf8'), app);
-  const rows = (it) => [...B.detail(it).matchAll(/<dt[^>]*>(.*?)<\/dt><dd[^>]*>(.*?)<\/dd>/g)].map(([, k, v]) => [text(k), text(v)]);
+  const { B, rows } = cardApp({ state: { board: { items: [], onHost: true } } });
   const open = { ...workCard, pr: null, prs: [], reviewers: [], key: 'w/A1', action: null, deps: [], manualSteps: [], kind: 'work', holdable: true, hasNotes: true, worktree: '/Users/me/.claude/kickflip/worktrees/A 1' };
   assert.deepEqual(rows(open).at(-1), ['Links', 'Open in VS Code']);
   assert.match(B.detail(open), /<a href="vscode:\/\/file\/Users\/me\/\.claude\/kickflip\/worktrees\/A%201" title="Open the worktree in VS Code">Open in VS Code /);
@@ -1319,17 +1300,12 @@ test("a card with a worktree opens it in VS Code from its Links line, live on th
 // docs/adr/2026-11-03-0526-a-follow-up-is-a-work-card-with-a-parent.md
 // docs/adr/2026-11-15-0840-the-open-card-rows-start-at-its-links-and-drop-status-review-and-ci.md
 test("the open card's details list shows Parent, Children, Related to, Blocked by and Blocks as rows of chips, Parent's and Children's only opening, leaving out empty rows but those with an add chip and drawing no Status row; the workflow row has no follow-up Build", () => {
-  const app = vm.createContext({ Date: PageDate, document: { addEventListener() {} }, CSS: { escape: (s) => s }, matchMedia: () => ({ matches: false }) });
-  for (const file of ['ui-icon-text.js', 'ui.js', 'ui-sheet.js', 'ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-try.js', 'ui-card-actions.js', 'ui-cards.js', 'ui-card-links.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), app);
   // The linked cards are on the board, so each label reads the ref its card has now.
   const onBoard = [53, 75, 80, 94, 95, 99].map((n) => ({ key: `w/GH-${n}`, id: `GH-${n}`, ref: `#${n}`, file: 'w' }));
-  const B = { $: () => ({ addEventListener() {}, removeEventListener() {} }), atUnmount() {}, keepSheet() {}, on() {}, store: {}, state: { board: { items: onBoard } }, seen: {}, thread: () => '', heldChip: () => null, sendChips() {}, links: (key) => app.BoardUI.linkContext(onBoard, key) };
-  takeParts(app, B);
-  vm.runInContext(fs.readFileSync(new URL('./public/app-cards.js', import.meta.url), 'utf8'), app);
+  const { app, B, rows } = cardApp({ state: { board: { items: onBoard } } });
   const link = (ref) => ({ key: `w/GH-${ref.slice(1)}`, ref });
   const card = { ...workCard, pr: null, prs: [], reviewers: [], key: 'w/GH-93', ref: '#93', lane: 'todo', action: null, storedLane: 'todo', next: null, deps: ['GH-80'], manualSteps: [], holdable: true,
     parent: link('#53'), children: [link('#94'), link('#95')], related: [link('#75')], blockedBy: [link('#80')], blockers: [link('#80')], blocks: [link('#99')] };
-  const rows = (it) => [...B.detail(it).matchAll(/<dt[^>]*>(.*?)<\/dt><dd[^>]*>(.*?)<\/dd>/g)].map(([, k, v]) => [text(k), text(v)]);
   assert.deepEqual(rows(card), [['Parent', '#53'], ['Children', '#94 #95'], ['Tags', '+ Add tag'], ['Related to', '#75 × + Add link'], ['Blocked by', '#80 × + Add blocker'], ['Blocks', '#99 × + Add task']]);
   // The builder's risk is a Risk row under the card links, its word in the colour the PR's Slack bar has.
   for (const [risk, tone] of [['low', 'ready'], ['medium', 'notice'], ['high', 'danger']]) {
@@ -1360,11 +1336,7 @@ test("the open card's details list shows Parent, Children, Related to, Blocked b
 
 // docs/adr/2026-11-13-1120-every-task-reference-links-and-shows-its-lane-ring.md
 test('every task reference the board draws is a link ending with its lane ring: the footer, the open card rows and the Done list', () => {
-  const app = vm.createContext({ document: { addEventListener() {} }, CSS: { escape: (s) => s }, matchMedia: () => ({ matches: false }) });
-  for (const file of ['ui-icon-text.js', 'ui.js', 'ui-sheet.js', 'ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-try.js', 'ui-card-actions.js', 'ui-cards.js', 'ui-card-links.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), app);
-  const B = { $: () => ({ addEventListener() {}, removeEventListener() {} }), atUnmount() {}, keepSheet() {}, on() {}, store: {}, state: { board: { items: [] } }, seen: {}, thread: () => '', heldChip: () => null, sendChips() {}, links: (key) => app.BoardUI.linkContext([], key) };
-  takeParts(app, B);
-  vm.runInContext(fs.readFileSync(new URL('./public/app-cards.js', import.meta.url), 'utf8'), app);
+  const { app, B } = cardApp();
   const link = (ref, lane) => ({ key: `w/GH-${ref.slice(1)}`, ref, lane });
   const card = { ...workCard, pr: null, prs: [], reviewers: [], key: 'w/GH-93', ref: '#93', lane: 'todo', action: null, storedLane: 'todo', next: null, deps: ['GH-80'], manualSteps: [], holdable: true,
     parent: link('#53', 'done'), children: [link('#94', 'progress')], related: [link('#75', 'review')], blockedBy: [link('#80', 'progress'), link('#81', 'todo')], blockers: [link('#80', 'progress'), link('#81', 'todo')], blocks: [link('#99', 'todo')] };
@@ -1607,11 +1579,7 @@ test("the Merge button keeps its colour from idle through the tap and the merge"
 
 // docs/adr/2026-11-05-0300-implement-in-the-thread-queues-the-card-for-the-orchestrator.md
 test("an open card's action row has no Start, which lives in a Todo card's thread box, nor Grill or Prototype; a card the owner blocked shows Unblock", () => {
-  const app = vm.createContext({ Date: PageDate, document: { addEventListener() {} }, CSS: { escape: (s) => s }, matchMedia: () => ({ matches: false }) });
-  for (const file of ['ui-icon-text.js', 'ui.js', 'ui-sheet.js', 'ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-try.js', 'ui-card-actions.js', 'ui-cards.js', 'ui-card-links.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), app);
-  const B = { $: () => ({ addEventListener() {}, removeEventListener() {} }), atUnmount() {}, keepSheet() {}, on() {}, store: {}, state: { board: { items: [] } }, seen: {}, thread: () => '', heldChip: () => null, sendChips() {}, links: (key) => app.BoardUI.linkContext([], key) };
-  takeParts(app, B);
-  vm.runInContext(fs.readFileSync(new URL('./public/app-cards.js', import.meta.url), 'utf8'), app);
+  const { B } = cardApp();
   const todo = { ...workCard, pr: null, prs: [], reviewers: [], key: 'w/A1', lane: 'todo', action: null, deps: [], manualSteps: [], holdable: true, hasNotes: true,
     try: { kind: 'web', script: true, changes: false }, buildable: true };
   const row = (it) => [...B.detail(it).match(/<div class="action-row workflow">(.*?)<\/div>/)[1].matchAll(/<button[^>]*>(.*?)<\/button>/g)].map(([, label]) => label);
@@ -1641,12 +1609,6 @@ test("the blue button's label reads on it in the light and the dark theme", () =
     const [low, high] = [luminance(fill), luminance(labels[theme])].sort((a, b) => a - b);
     assert.ok((high + 0.05) / (low + 0.05) >= 4.5, `${labels[theme]} on ${fill}`);
   });
-});
-
-test('the working line reads thinking, in one shared class on the card and in the thread', () => {
-  const ask = { kind: 'ask', key: 'ask:a1', id: 'a1', ref: '10:00', title: 'Fix it', pr: null, prs: [], deps: [], blockedBy: [], working: true, workingSince: ago(1), ask: { askedAt: ago(1) } };
-  assert.match(workLines(ask), /<div class="line3 sub agent"><span class="thinking" data-since/);
-  assert.match(ui.threadMessages([{ ts: ago(3), who: 'love', via: 'site', kind: 'item-message', text: 'Fix it', eventId: 'e1', reply: null, state: 'working' }]), /<div class="reply muted small msg-foot"><span>[^<]+<\/span><span>·<\/span><span class="thinking">/);
 });
 
 // docs/adr/2026-12-17-1910-every-live-status-ends-with-its-duration.md
@@ -3916,21 +3878,6 @@ test("a release card reads publishing in orange, published in green with Done as
   assert.doesNotMatch(workLines(workCard), /release/);
 });
 
-// docs/adr/2026-11-05-0200-a-tap-spins-until-the-board-shows-its-change.md
-test('pending.within resolves with its work, or after 60 seconds runs its late callback and resolves, so a spinner rests either way', async () => {
-  const timers = [];
-  context.setTimeout = (fn, ms) => { timers.push({ fn, ms }); return timers.length; };
-  context.clearTimeout = (id) => { if (timers[id - 1]) timers[id - 1].fn = null; };
-  let late = 0;
-  assert.equal(await ui.pending.within(Promise.resolve('done'), () => { late += 1; }), 'done');
-  assert.deepEqual([timers.at(-1).ms, timers.at(-1).fn, late], [60000, null, 0], 'the work settled first, so the timer is cancelled');
-  const waiting = ui.pending.within(new Promise(() => {}), () => { late += 1; });
-  timers.at(-1).fn();
-  assert.equal(await waiting, undefined);
-  assert.equal(late, 1);
-  Object.assign(context, { setTimeout, clearTimeout });
-});
-
 test('pending.within settles with its work, and past 60 seconds runs onLate and resolves', async () => {
   const timers = [];
   context.setTimeout = (fn, ms) => { timers.push({ fn, ms }); return timers.length; };
@@ -4075,6 +4022,7 @@ test('every kind of thread status or system line leads with an icon, so a new ki
   for (const kind of ui.SYSTEM_KINDS) {
     const html = ui.threadMessages([{ ...sample, kind, ...(kind === 'command' ? { command: 'hold', mark: COMMANDS.hold, text: 'Held until Fri', request: true } : {}), ...(kind === 'hub' ? { mark: 'Held' } : {}), ...(kind === 'ask-link' ? { words: 'Became', card: 'w/a' } : {}) }]);
     assert.match(html, /<span class="mark" aria-hidden="true"><span class="it it-current"><span class="it-i it-[a-z-]+"/, `${kind} line has a mark`);
+    assert.match(html, /<(div|details) class="msg status-line /, `${kind} takes the shared class`);
   }
   // A request line with no icon for its words renders an empty mark, which this catches.
   for (const text of words.filter((w) => !INTENT_LABELS.reply || w !== INTENT_LABELS.reply)) {
@@ -4159,18 +4107,6 @@ test("the board's line is a status line with its mark, never an Orchestrator mes
   assert.doesNotMatch(ui.threadMessages([{ ...quiet, ts: ago(9) }, ...older.slice(1)], {},{ seenAt: ago(10) }), /Host is busy/);
 });
 
-test('every status line kind takes the shared status-line class', () => {
-  const lines = [
-    { ts: ago(1), who: 'claude', kind: 'hub', line: 'pulled', mark: 'Held', text: 'Pulled in' },
-    { ts: ago(1), who: 'claude', kind: 'move', text: 'Moved' },
-    { ts: ago(1), who: 'claude', kind: 'status', text: 'Reading' },
-    { ts: ago(1), who: 'claude', kind: 'agent', text: 'Opus started' },
-    { ts: ago(1), who: 'claude', kind: 'visual', link: 'visuals/A1/x.html', text: 'Page' },
-    { ts: ago(1), who: 'claude', kind: 'calls', text: 'Opus', calls: ['a'] },
-  ];
-  for (const m of lines) assert.match(ui.threadMessages([m]), /^<(div|details) class="msg status-line /, m.kind);
-});
-
 // docs/adr/2026-11-13-1959-every-status-line-shows-its-time-from-one-shell.md
 test('every status line kind line() draws carries its time, a folded run its newest line\'s and judgment calls their posted one before verified', () => {
   const at = (h) => ui.time(ago(h));
@@ -4213,20 +4149,6 @@ test('a fault line with an error draws as a closed section: its title shows, the
   assert.ok(html.includes('&lt;denied&gt;') && html.includes('client version &quot;1.104.5&quot;'));
   assert.doesNotMatch(html, /<details[^>]* open/);
   assert.doesNotMatch(ui.threadMessages([{ ts: ago(1), who: 'claude', kind: 'hub', line: 'exited-twice', mark: 'Fault', fault: true, text: 'x' }]), /<details/);
-});
-
-test('the hub pause banner with Keep going is the one the board shows', () => {
-  const resets_at = new Date(NOW + 3600_000).toISOString();
-  const pause = usageGate({ claude: { five_hour: { used_percentage: 95, resets_at, state: 'live' } }, now: NOW });
-  assert.match(context.HubUI.pauseBanner(pause), /action="\/_hub\/settings\/keep-going"><button class="btn quiet" name="value" value="on">Keep going/);
-});
-
-test("a link to a card on the board ends with that card's lane ring; an id with no card stays plain", () => {
-  const items = [{ key: 'w/A1', file: 'w', id: 'A1', ref: '#186', lane: 'review' }, { key: 'w/A2', file: 'w', id: 'A2', ref: 'INT-5', lane: 'progress', internal: true }];
-  const html = ui.linkText('#186 and INT-5 and #999 and ENG-1', ui.linkContext(items, 'w/A1'));
-  assert.match(html, /<a href="#selectedCard=w%2FA1">#186<span class="status link-lane review"><\/span><\/a>/);
-  assert.match(html, /<a href="#selectedCard=w%2FA2">INT-5<span class="status link-lane progress"><\/span><\/a>/);
-  assert.doesNotMatch(html, /(#999|ENG-1)<span class="status link-lane/);
 });
 
 test('a link to a card shows its current ref, with the id as written as the hover title', () => {

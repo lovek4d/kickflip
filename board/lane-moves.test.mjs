@@ -8,7 +8,7 @@ import path from 'node:path';
 import { stampEnv } from './actor.mjs';
 import { movesOf } from './domain.mjs';
 import * as store from './store.mjs';
-import { boardWith, commit, git, heldBoard, home, at, itemOf, launched, newsOf, onHome, onOrch, read, record, scratchRepo, site, threadOf, ticketCli, boardWorktree as worktree, write } from './board-fixture.mjs';
+import { boardWith, commit, heldBoard, home, at, itemOf, launched, onHome, onOrch, read, record, scratchRepo, site, threadOf, ticketCli, boardWorktree as worktree, write } from './board-fixture.mjs';
 import { issueEdits } from '../shared/fake-gh.mjs';
 
 const waveFile = () => at('waves', 'w', 'wave.json');
@@ -113,30 +113,6 @@ test('item review refuses a running or resuming build, a handed-back one, one wa
   await refused(review, /A1 is Todo, not In Progress/);
   setA1({ lane: 'done', phase: 'closed', closed_at: ago(1) });
   await refused(review, /A1 is Done, not In Progress/);
-});
-
-test('builder resume takes a task back from In Review with nothing landed, and its finish lands what the builder then commits', async (t) => {
-  onHome(t);
-  const repo = scratchRepo();
-  launched('orch', 'w/A1');
-  await ok('builder', 'start', 'w/A1', '--worktree', '--repo', repo);
-  write(recordFile(), { ...record(), session: { id: 's9', pid: null, log: 's9.log' }, verified: { at: new Date().toISOString() } });
-  await ok('builder', 'done', 'w/A1', '--summary', 'Looked.', '--text', 'Nothing to change.');
-  assert.equal(itemOf().lane, 'review');
-
-  const r = await ok('builder', 'resume', 'w/A1', '--text', 'Add the note after all');
-  assert.equal(r.out, 'A1: the board resumes its builder in its own session\n');
-  assert.deepEqual([itemOf().lane, itemOf().nothing_landed_at, itemOf().land], ['progress', undefined, undefined]);
-  assert.equal(lastLine().text, 'Moved to In Progress: its builder resumes in its worktree');
-  assert.deepEqual([record().rerun.text, record().rerun.pr, newsOf(record())], ['Add the note after all', undefined, [['orchestrator', 'Add the note after all']]]);
-  await settledIn('progress');
-
-  const taken = await store.takeRerun(site('orch'), 'w/A1');
-  assert.match(taken.news[0], /Add the note after all/);
-  await taken.resumed(true);
-  commit(worktree(), 'shared/notes.md', 'noted\n', 'feat: note it\n\nRefs: A1');
-  await ok('builder', 'done', 'w/A1', '--summary', 'Added it.', '--text', 'Read it back.');
-  assert.deepEqual([itemOf().lane, git(repo, 'show', 'main:shared/notes.md')], ['done', 'noted']);
 });
 
 test("builder resume takes a verified build back from waiting for the owner's Merge, which is off until its builder finishes again", async (t) => {

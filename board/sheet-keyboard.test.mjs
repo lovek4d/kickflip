@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
-import { chromeInstalled } from '../shared/test-helpers.mjs';
+import { chromeInstalled, setScreen } from '../shared/test-helpers.mjs';
 import { phoneChrome, settle, centreOf, drag } from './phone-page.mjs';
 
 const onPhone = phoneChrome();
@@ -345,7 +345,7 @@ test('after a turn of the phone with the keyboard up, no place from the other wi
   await onHomeScreen(async ({ tab, ev }) => {
     await up(ev);
     await ev(`dispatchEvent(new Event('touchmove'))`);
-    await tab.cdp('Emulation.setDeviceMetricsOverride', { width: 700, height: HEIGHT, deviceScaleFactor: 1, mobile: true });
+    await setScreen(tab, { width: 700, height: HEIGHT });
     await settle(tab);
     await closed(ev);
     assert.deepEqual([await ev('scrollY'), await ev('vv.offsetTop')], [389 - SHORT, 0]);
@@ -447,7 +447,7 @@ test('a page itself left short of the tallest it has stood at this width is foun
   await onHomeScreen(async (on) => {
     const { tab, ev } = on;
     const size = async (width, height) => {
-      await tab.cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: true });
+      await setScreen(tab, { width, height });
       await settle(tab);
       await ev('stick(0, 0); found.length = 0');
     };

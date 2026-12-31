@@ -6,6 +6,7 @@ import path from 'node:path';
 import { spawn, execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import * as runs from './runs.mjs';
+import { baseRepo, madeOnce } from './made-once.mjs';
 import { readLanders } from './run-files.mjs';
 import { cardName } from './cards.mjs';
 import { handingBack, landingAlone } from './land-marker.mjs';
@@ -19,7 +20,7 @@ import { stopAgent } from './stop.mjs';
 import { buildBoard, launchesDue } from './domain.mjs';
 import { outsideData, readSnapshot } from './snapshot.mjs';
 import { tellOnWrite } from './files.mjs';
-import { builderResume, handBackCalls, recordCall, threadFile, verifyCalls, writeBrief } from './store.mjs';
+import { builderProgress, builderResume, handBackCalls, recordCall, threadFile, verifyCalls, writeBrief } from './store.mjs';
 
 // docs/adr/2026-11-17-2345-a-board-launched-run-lives-in-one-runs-module.md
 // A run's lifecycle through runs.mjs alone, with a fake launcher and no board server.
@@ -59,6 +60,11 @@ function launcher(t) {
   return { launched, launch, startLand, gone };
 }
 
+// A folder holding origin, a repo with a base commit, and clone, its clone.
+const originAndClone = madeOnce((dir) => {
+  baseRepo(path.join(dir, 'origin'), { 'a.txt': 'a\n' });
+  execFileSync('git', ['clone', '--quiet', path.join(dir, 'origin'), path.join(dir, 'clone')]);
+});
 // A board "shop" (slug t) on a git repo, with items in its item file. → {site, data, repo}
 function board(items) {
   emptyHome();
@@ -66,17 +72,9 @@ function board(items) {
   const data = path.join(site, 'data');
   fs.mkdirSync(path.join(data, 'agents'), { recursive: true });
   fs.mkdirSync(path.join(data, 'threads'));
-  const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8' }).trim();
-  const origin = path.join(home, 'origin');
-  fs.mkdirSync(origin);
-  git(origin, 'init', '--quiet', '-b', 'main');
-  git(origin, 'config', 'user.name', 'Test');
-  git(origin, 'config', 'user.email', 'test@example.com');
-  fs.writeFileSync(path.join(origin, 'a.txt'), 'a\n');
-  git(origin, 'add', '-A');
-  git(origin, 'commit', '--quiet', '-m', 'base');
+  originAndClone(home);
   const repo = path.join(home, 'clone');
-  git(home, 'clone', '--quiet', origin, repo);
+  execFileSync('git', ['-C', repo, 'remote', 'set-url', 'origin', path.join(home, 'origin')]);
   const kickflip = path.join(home, '.claude', 'kickflip');
   fs.mkdirSync(kickflip, { recursive: true });
   fs.writeFileSync(path.join(kickflip, 'manifest.json'), JSON.stringify({ sites: { shop: { dir: site, port: 1, cmd: ['node', '/x/board/server.mjs'], github: 'owner/project', branch: 'main', owner: { repo } } } }));
@@ -655,9 +653,11 @@ async function runningBuild(t) {
     tick: async (by = io) => tickOver(b.site, await built(b.site)(), by) };
 }
 
-// The same build handed back with a call, the orchestrator's builder resume on it.
-async function handedBackBuild(t) {
+// The same build handed back with a call, after during(b), the orchestrator's builder resume on it.
+/** @param {any} t @param {(b: any) => any} [during] */
+async function handedBackBuild(t, during = () => {}) {
   const b = await runningBuild(t);
+  await during(b);
   await recordCall(b.site, 't/R1', 'Kept the sheet', {});
   await handBackCalls(b.site, 't/R1', {});
   await builderResume(b.site, 't/R1', 'Make it a button');
@@ -673,8 +673,11 @@ function heldClaim(data, key) {
   };
 }
 
-test('a builder resume whose hand-back still runs under its last run keeps its mark, news and hand-back and writes no line, and resumes with its text once that run is gone', async (t) => {
-  const b = await handedBackBuild(t);
+test('a builder resume whose hand-back still runs under its last run keeps its mark, news and hand-back and writes no line, and resumes with its text, and no news it read before, once that run is gone', async (t) => {
+  const b = await handedBackBuild(t, async ({ site }) => {
+    await builderResume(site, 't/R1', 'Use the blue');
+    assert.ok((await builderProgress(site, 't/R1', 'Writing the sheet', { phase: 'building' })).lines.includes('New on t/R1 while you build: the orchestrator wrote: Use the blue'));
+  });
   // Any other handed-back run is ended at once (earlier-run.mjs): the mark of a hand-back (land-marker.mjs handingBack)
   // on the run's own process leaves it.
   const handing = path.join(home, '.claude', 'kickflip', 'handing', encodeURIComponent(await cardName(b.site, 't/R1')), String(b.pid));
@@ -695,7 +698,9 @@ test('a builder resume whose hand-back still runs under its last run keeps its m
   assert.deepEqual([b.launched.length, b.launched[1].resume], [2, 'sess-1']);
   assert.match(b.launched[1].prompt, /^The orchestrator resumes your handed-back build of task R1 to change it\./);
   assert.match(b.launched[1].prompt, /the orchestrator wrote: Make it a button/);
-  const { done, handed_back, rerun, session } = b.record();
+  assert.doesNotMatch(b.launched[1].prompt, /Use the blue/, 'its session read that one already');
+  const { done, handed_back, rerun, session, calls } = b.record();
+  assert.deepEqual(calls.map((c) => c.text), ['Kept the sheet'], 'its calls come back with its next hand-back');
   assert.deepEqual([done, handed_back, rerun, waitingNews(b.site, b.record()), session.pid], [undefined, undefined, undefined, [], b.launched[1].pid]);
   assert.equal(b.item().next, undefined);
   assert.deepEqual(b.resumedLines(), ['Resumed: sent back by the orchestrator']);

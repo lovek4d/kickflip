@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromeInstalled, sharedChrome } from '../shared/test-helpers.mjs';
+import { chromeInstalled, setScreen, sharedChrome } from '../shared/test-helpers.mjs';
 import { openTab } from '../shared/chrome.mjs';
 
 const pub = fileURLToPath(new URL('./public/', import.meta.url));
@@ -133,11 +133,13 @@ after(() => { server.closeAllConnections(); server.close(); });
 // the page (HOST's when).
 async function settings({ width = 1000 } = {}) {
   const tab = await openTab(chrome.port);
-  await tab.cdp('Emulation.setDeviceMetricsOverride', { width, height: 700, deviceScaleFactor: 1, mobile: false });
+  await setScreen(tab, { width, height: 700, touch: width < 900 });
   // A tab behind another fires no focus or blur without it.
   await tab.cdp('Emulation.setFocusEmulationEnabled', { enabled: true });
   await tab.cdp('Page.enable');
   const loaded = /** @type {Promise<void>} */ (new Promise((resolve) => { const off = tab.on((m) => { if (m.method === 'Page.loadEventFired') { off(); resolve(); } }); }));
+  // The tabs share one Chrome's storage, where an edit the test before left unsaved is kept as a draft.
+  await tab.cdp('Storage.clearDataForOrigin', { origin, storageTypes: 'local_storage' });
   await tab.cdp('Page.navigate', { url: `${origin}/orch/` });
   await loaded;
   const run = async (expression) => {
@@ -536,6 +538,8 @@ for (const width of [1280, 390]) {
       await p.when(`text('[data-script-slot="build"]') === ''`, 'it goes by itself');
       await p.run(typed('build', 'edited'));
       await p.tap('[data-scripts-back]');
+      // Settings is drawn smaller while it lies under the Scripts page.
+      await p.when(`!document.querySelector('#boardSettingsModal[data-under]')`, 'Settings is back in front');
       await p.tap('#schedules [data-act="edit"]');
       await p.run(`(() => { const box = document.querySelector('.schedule-text'); box.value = 'Sweep it all'; box.dispatchEvent(new Event('input', { bubbles: true })); })()`);
       assert.deepEqual((({ left: _, ...r }) => r)(await seen('#schedules [data-act="save"]', '#schedules [data-edit-slot]')), { drop: 0, words: 'Discard', gap: 4, level: true, over: false });

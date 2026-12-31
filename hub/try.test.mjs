@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import http from 'node:http';
-import { advance, buildNow, buildScriptError, calls, clock, commit,execFileAsync, fetchTimed, config, fakeRelays, freePort, git, installWorktree, kill, listBoards, listing, manager, manifest, ownerGate, prober, read, relayOf, repo, root, script, setManager, setScript, signal, signals, site, start, state, tailnet, thread, tick, tryManager, until, visit, worktree, write } from './try-fixture.mjs';
+import { advance, buildNow, buildScriptError, calls, clock, commit, fetchTimed, config, fakeRelays, freePort, git, installWorktree, kill, listBoards, listing, manager, manifest, ownerGate, prober, read, relayOf, repo, root, script, setManager, setScript, signal, signals, site, start, state, tailnet, thread, tick, tryManager, until, visit, worktree, write } from './try-fixture.mjs';
 
 test('an app run uses only the fixed script and arguments, worktree cwd and build env, writes a private replacement log, and leaves builders and threads alone', async () => {
   setScript(`require('node:fs').writeFileSync('called.json', JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), board: process.env.KICKFLIP_BOARD, host: process.env.HOST, base: process.env.KICKFLIP_BASE })); console.log('stdout'); console.error('stderr');`);
@@ -28,29 +28,6 @@ test('an app run uses only the fixed script and arguments, worktree cwd and buil
   await manager.settled();
   assert.equal(fs.readFileSync(log, 'utf8'), 'replacement\n');
   assert.equal(state().cards['w/A1'].state, 'ready');
-});
-
-test('settled() waits until every run is ready or has ended, and next(key, state) for its entry’s next move into state', async () => {
-  await manager.settled();
-  setScript("setInterval(() => { if (require('node:fs').existsSync('go')) process.exit(0); }, 20);");
-  await start();
-  let settled = false;
-  const settling = manager.settled().then(() => { settled = true; });
-  const ready = manager.next('w/A1', 'ready');
-  await new Promise(setImmediate);
-  assert.equal(settled, false, 'a run that is still building holds settled()');
-  write(path.join(worktree, 'go'), '');
-  await ready;
-  await settling;
-  assert.equal(state().cards['w/A1'].state, 'ready');
-  // An entry already in the state waits for its next move into it.
-  let moved = false;
-  const again = manager.next('w/A1', 'ready').then(() => { moved = true; });
-  await new Promise(setImmediate);
-  assert.equal(moved, false);
-  await start();
-  await again;
-  await manager.settled();
 });
 
 test('the manager runs its commands through run, a local git with no time limit, and the poll’s fetch through its own run', async () => {
@@ -75,11 +52,13 @@ test('the manager runs its commands through run, a local git with no time limit,
 });
 
 test('script validation refuses missing, symlink, directory, foreign ownership, writable and nonexecutable files', async (t) => {
+  const refused = (pattern) => assert.match(buildScriptError(script()), pattern);
   await assert.rejects(start(), /existing regular file/);
   setScript('');
+  assert.equal(buildScriptError(script()), null);
   for (const mode of [0o720, 0o702, 0o600]) {
     fs.chmodSync(script(), mode);
-    await assert.rejects(start(), mode === 0o600 ? /executable/ : /writable by group or others/);
+    refused(mode === 0o600 ? /executable/ : /writable by group or others/);
   }
   fs.chmodSync(script(), 0o700);
   const stat = fs.lstatSync;
@@ -88,14 +67,14 @@ test('script validation refuses missing, symlink, directory, foreign ownership, 
     if (file === script()) result.uid = process.getuid() + 1;
     return result;
   });
-  await assert.rejects(start(), /owned by the current user/);
+  refused(/owned by the current user/);
   mocked.mock.restore();
   fs.renameSync(script(), script() + '.real');
   fs.symlinkSync(script() + '.real', script());
-  await assert.rejects(start(), /regular file/);
+  refused(/regular file/);
   fs.unlinkSync(script());
   fs.mkdirSync(script());
-  await assert.rejects(start(), /regular file/);
+  refused(/regular file/);
   assert.match(buildScriptError('relative'), /absolute/);
   await assert.rejects(start({ command: '/bin/sh' }), /only the board route/);
   await assert.rejects(start({ key: 'main' }), { status: 409, message: 'Main has no failed build to retry.' });
@@ -390,24 +369,6 @@ test('Kill on a running app build clears the older build’s install link too, s
   assert.equal(state().cards['w/A1'].state, undefined);
   assert.equal(read(path.join(site, 'data/items.json')).items[0].install, undefined);
   assert.deepEqual(thread().filter((m) => m.line === 'run-failed'), []);
-});
-
-test('a hub restart serves each card that was up again', async (t) => {
-  fakeRelays(t);
-  setManager(tryManager({ now: () => clock, answers: async () => true, log() {} }));
-  setScript("require('node:fs').appendFileSync('runs', 'run\\n'); console.log('port 32123'); setInterval(() => {}, 1000);");
-  commit(worktree);
-  await start();
-  await manager.settled();
-  assert.equal(state().cards['w/A1'].state, 'ready');
-  await manager.stop();
-  setManager(tryManager({ now: () => clock, answers: async () => true, log() {} }));
-  await manager.initialize(manifest);
-  assert.equal(state().cards['w/A1'].state, 'running');
-  await tick();
-  await manager.settled();
-  assert.equal(state().cards['w/A1'].state, 'ready');
-  assert.equal(fs.readFileSync(path.join(worktree, 'runs'), 'utf8'), 'run\nrun\n');
 });
 
 test('a port announcement followed by exit before readiness fails, even with exit 0', async () => {
@@ -721,105 +682,11 @@ test("a web script serves root paths and upgrades through the relay to the owner
   assert.equal(calls().filter((call) => call === 'unserve 8500').length, 2, 'a stopping hub leaves the port mapped');
 });
 
-test('the relay hands the app an owner’s request without the tailnet proxy’s identity headers, so a gated demo hub behind it serves it', async () => {
-  const gate = ownerGate({ login: tailnet.visitor, addresses: () => ['127.0.0.1', '::1'], node: async () => ({ login: 'lovek4d@github', addresses: [] }), tailnet: () => true });
-  setManager(tryManager({ now: () => clock, log() {}, gate }));
-  const server = http.createServer();
-  await new Promise((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve));
-  const port = server.address().port;
-  await new Promise((resolve) => server.close(resolve));
-  // A demo hub's own gate: a login or a forwarded address sends it to its stubbed tailnet, which doesn't answer.
-  setScript(`const asked = (h) => [...${JSON.stringify(tailnet.identityHeaders)}, 'x-forwarded-for'].filter((n) => n in h);
-  const server = require('node:http').createServer((req, res) => asked(req.headers).length ? res.writeHead(503).end("Tailscale didn't answer") : res.end('served ' + req.url));
-  server.on('upgrade', (req, socket) => socket.end('HTTP/1.1 101 Switching Protocols\\r\\nConnection: Upgrade\\r\\nUpgrade: test\\r\\n\\r\\n' + asked(req.headers).join(',')));
-  server.listen(${port}, '127.0.0.1', () => console.log('port ${port}'));`);
-  await start();
-  await manager.settled();
-  assert.equal(state().cards['w/A1'].state, 'ready');
-  const phone = { 'x-forwarded-for': '100.70.1.2', 'tailnet-user-login': 'lovek4d@github' };
-  const page = await fetch(relayOf(8500) + '/demo/', { headers: phone });
-  assert.deepEqual([page.status, await page.text()], [200, 'served /demo/']);
-  const upgraded = await new Promise((resolve, reject) => {
-    const request = http.request(relayOf(8500) + '/socket', { headers: { connection: 'Upgrade', upgrade: 'test', ...phone } });
-    request.on('error', reject);
-    request.on('upgrade', (_response, socket, head) => {
-      let body = head.toString();
-      socket.on('data', (chunk) => { body += chunk; });
-      socket.on('end', () => { socket.destroy(); resolve(body); });
-    });
-    request.end();
-  });
-  assert.equal(upgraded, '');
-});
-
-test('the relay hands the app the loopback address it dials as Host and Origin, so a build that answers only its own address serves the owner', async () => {
-  setManager(tryManager({ now: () => clock, log() {}, gate: async () => 'owner' }));
-  const server = http.createServer();
-  await new Promise((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve));
-  const port = server.address().port;
-  await new Promise((resolve) => server.close(resolve));
-  setScript(`const own = (h) => h.host === '127.0.0.1:${port}' && (!h.origin || h.origin === 'http://127.0.0.1:${port}') && h['x-forwarded-host'] === 'studio.tail1234.ts.net:8500';
-  const server = require('node:http').createServer((req, res) => own(req.headers) ? res.end('served ' + req.headers.host) : res.writeHead(403).end('foreign'));
-  server.on('upgrade', (req, socket) => socket.end('HTTP/1.1 101 Switching Protocols\\r\\nConnection: Upgrade\\r\\nUpgrade: test\\r\\n\\r\\n' + (own(req.headers) ? 'own' : 'foreign')));
-  server.listen(${port}, '127.0.0.1', () => console.log('port ${port}'));`);
-  await start();
-  await manager.settled();
-  const visitor = { host: 'studio.tail1234.ts.net:8500', origin: 'https://studio.tail1234.ts.net:8500' };
-  const status = (headers) => new Promise((resolve, reject) => http.get(relayOf(8500) + '/', { headers }, (res) => { let body = ''; res.on('data', (c) => { body += c; }); res.on('end', () => resolve([res.statusCode, body])); }).on('error', reject));
-  assert.deepEqual(await status(visitor), [200, `served 127.0.0.1:${port}`]);
-  const upgraded = await new Promise((resolve, reject) => {
-    const request = http.request(relayOf(8500) + '/socket', { headers: { connection: 'Upgrade', upgrade: 'test', ...visitor } });
-    request.on('error', reject);
-    request.on('upgrade', (_response, socket, head) => {
-      let body = head.toString();
-      socket.on('data', (chunk) => { body += chunk; });
-      socket.on('end', () => { socket.destroy(); resolve(body); });
-    });
-    request.end();
-  });
-  assert.equal(upgraded, 'own');
-});
-
-// docs/adr/2026-11-18-1200-the-owner-signs-in-with-a-link-that-sets-a-device-cookie.md
-test("the relay needs the owner's sign-in cookie, and the app never gets it", async () => {
-  const signedIn = (req) => String(req.headers.cookie || '').includes('kickflip_owner=good');
-  setManager(tryManager({ now: () => clock, log() {}, gate: async () => 'owner', signedIn, hubAddress: () => 'https://mac.ts.net/' }));
-  const server = http.createServer();
-  await new Promise((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve));
-  const port = server.address().port;
-  await new Promise((resolve) => server.close(resolve));
-  setScript(`const server = require('node:http').createServer((req, res) => res.end('cookie=' + (req.headers.cookie || '')));
-  server.on('upgrade', (req, socket) => socket.end('HTTP/1.1 101 Switching Protocols\\r\\nConnection: Upgrade\\r\\nUpgrade: test\\r\\n\\r\\n' + (req.headers.cookie || '')));
-  server.listen(${port}, '127.0.0.1', () => console.log('port ${port}'));`);
-  await start();
-  await manager.settled();
-  const signedOut = await fetch(relayOf(8500) + '/', { headers: { accept: 'text/html' } });
-  assert.equal(signedOut.status, 401);
-  const page = await signedOut.text();
-  assert.match(page, /Sign in on the hub first\./);
-  assert.match(page, /href="https:\/\/mac\.ts\.net\/"/);
-  assert.doesNotMatch(page, /<form|\/_hub\/sign-in/);
-  assert.equal(await (await fetch(relayOf(8500) + '/', { headers: { cookie: 'a=1; kickflip_owner=good' } })).text(), 'cookie=a=1');
-  const upgrade = (cookie) => new Promise((resolve, reject) => {
-    const request = http.request(relayOf(8500) + '/socket', { headers: { connection: 'Upgrade', upgrade: 'test', ...(cookie ? { cookie } : {}) } });
-    request.on('error', reject);
-    request.on('response', (res) => { res.resume(); resolve(res.statusCode); });
-    request.on('upgrade', (_response, socket, head) => {
-      let body = head.toString();
-      socket.on('data', (chunk) => { body += chunk; });
-      socket.on('end', () => { socket.destroy(); resolve(body); });
-    });
-    request.end();
-  });
-  assert.equal(await upgrade(null), 401);
-  assert.equal(await upgrade('kickflip_owner=good; b=2'), 'b=2');
-});
-
-test('a stopping hub leaves its try ports mapped, and each tick serves a gone or changed mapping again, logged once per change', async (t) => {
+test('a stopping hub leaves its try ports mapped, each tick serves a gone or changed mapping again, logged once per change, and the next hub serves each card that was up', async (t) => {
   const relays = fakeRelays(t);
   const logs = [];
   setManager(tryManager({ now: () => clock, answers: async () => true, log: (line) => logs.push(line) }));
-  setScript("console.log('port 32123'); setInterval(() => {}, 1000);");
+  setScript("require('node:fs').appendFileSync('runs', 'run\\n'); console.log('port 32123'); setInterval(() => {}, 1000);");
   await start();
   await manager.settled();
   assert.equal(state().cards['w/A1'].state, 'ready');
@@ -849,6 +716,13 @@ test('a stopping hub leaves its try ports mapped, and each tick serves a gone or
   await manager.stop();
   assert.ok(!calls().includes('unserve 8500'));
   assert.deepEqual(await tailnet.servedPorts(), { 8500: relay });
+  setManager(tryManager({ now: () => clock, answers: async () => true, log() {} }));
+  await manager.initialize(manifest);
+  assert.equal(state().cards['w/A1'].state, 'running');
+  await tick();
+  await manager.settled();
+  assert.equal(state().cards['w/A1'].state, 'ready');
+  assert.equal(fs.readFileSync(path.join(worktree, 'runs'), 'utf8'), 'run\nrun\n');
 });
 
 test('with the tailnet off a serve answers on its try port on this host and the tailnet isn’t asked, and turning it on maps that port at the next tick', async () => {

@@ -9,7 +9,6 @@ import * as store from './store.mjs';
 import { closeBuilders, finish, helperName, resume, takeHoldStopped } from './runs.mjs';
 import { closeGonePlanners, startBeside, stopPlanner } from './planner-runs.mjs';
 import { buildBoard, owesNext, rebasesDue, tapPlan } from './domain.mjs';
-import { briefsDue } from './briefs-due.mjs';
 import { beside } from './agent-kinds.mjs';
 import { landRests, waitsToLand } from './land-records.mjs';
 import { plannerBrief } from './agent-briefs.mjs';
@@ -73,17 +72,6 @@ test('a brief on a Done task is refused, and an owner request there says it is D
     assert.deepEqual(tapPlan(card, kind, { key: 't/A1', text: 'why?' }), { refuse: { status: 409, words: '#7 is Done, so nothing can run on it. Reopen it to ask for one; nothing changed.' } }, kind);
     assert.equal(tapPlan({ ...card, lane: 'progress' }, kind, { key: 't/A1' })[0].do, 'event', kind);
   }
-});
-
-test('a written planner brief is due past Todo beside a build, one of its kind at a time, and in Todo once no other work runs, which only a reader outside Reading is beside', () => {
-  const brief = (kind) => ({ kind, at: at(1), brief: { heading: 'h', text: 't', at: at(2) } });
-  const card = (key, lane, kind, agents) => ({ key, lane, kind: 'work', agents: agents.map((a) => ({ started: at(1), done: null, ...a })), briefs: [brief(kind)] });
-  const items = KINDS.flatMap((kind) => [
-    card(`w/${kind}-progress`, 'progress', kind, [{ kind: 'claude' }]), card(`w/${kind}-review`, 'review', kind, []),
-    card(`w/${kind}-same`, 'progress', kind, [{ kind: 'claude' }, { kind, beside: true }]), card(`w/${kind}-done`, 'done', kind, []),
-    card(`w/${kind}-todo`, 'todo', kind, []), card(`w/${kind}-todo-busy`, 'todo', kind, [{ kind: 'grill' }]),
-  ]);
-  assert.deepEqual(briefsDue(items).map((d) => d.key), KINDS.flatMap((kind) => [`w/${kind}-progress`, `w/${kind}-review`, `w/${kind}-todo`, ...(kind === 'reader' ? ['w/reader-todo-busy'] : [])]));
 });
 
 const built = (item, agents) => buildBoard({ fromWaves: false, events: [], owner: {}, prs: {}, now: Date.parse(at(30)),

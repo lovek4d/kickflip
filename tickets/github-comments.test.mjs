@@ -120,19 +120,8 @@ test("a GitHub issue comment takes a recommended reply, which the owner's own la
   assert.equal(b.item().recommends, undefined);
 });
 
-test('a reply to a GitHub issue comment queued on the board posts back on its issue, signed, once', async () => {
-  const b = world();
-  write(path.join(b.dir, 'data/replies/e1.md'), 'Shipped in 0.28.');
-  write(path.join(b.dir, 'data/github-issues.json'), { heard: new Date().toISOString(), replies: { e1: { key: b.key, issue: 'o/r#3' } } });
-  const from = calls(home).length;
-  assert.deepEqual(await b.poll(), []);
-  await b.poll();
-  const posted = calls(home).slice(from).filter((a) => a[1] === 'repos/o/r/issues/3/comments');
-  assert.deepEqual(posted, [['api', 'repos/o/r/issues/3/comments', '-f', `body=${signed('Shipped in 0.28.')}`]]);
-});
-
 // [Every outgoing post of a task goes through one seam](../docs/adr/2026-12-09-0855-every-outgoing-post-of-a-task-goes-through-one-seam.md)
-test("a GitHub issue reply that fails writes one red line on its task, not the check's failures; the post that goes clears it and stamps the reply", async () => {
+test("a GitHub issue reply that fails writes one red line on its task, not the check's failures; the post that goes, once and signed, clears it and stamps the reply", async () => {
   const b = world();
   write(path.join(b.dir, 'data/replies/e1.md'), 'Shipped in 0.28.');
   write(path.join(b.dir, 'data/github-issues.json'), { heard: new Date().toISOString(), replies: { e1: { key: b.key, issue: 'o/r#3' } } });
@@ -143,7 +132,10 @@ test("a GitHub issue reply that fails writes one red line on its task, not the c
   const issue = [{ type: 'issue', project: 'o/r', id: 3 }];
   assert.deepEqual(hub(), [['post-failed', "Couldn't post a reply to {ref1} on GitHub: o/r#3: HTTP 502: Bad Gateway", issue]]);
   writePostFail(home, null);
+  const from = calls(home).length;
   assert.deepEqual(await b.poll(), []);
+  assert.deepEqual(await b.poll(), []);
+  assert.deepEqual(calls(home).slice(from).filter((a) => a[1] === 'repos/o/r/issues/3/comments'), [['api', 'repos/o/r/issues/3/comments', '-f', `body=${signed('Shipped in 0.28.')}`]]);
   assert.deepEqual(hub(), [['post-failed', "Couldn't post a reply to {ref1} on GitHub: o/r#3: HTTP 502: Bad Gateway", issue], ['post-cleared', 'Posted a reply to {ref1} on GitHub after it failed', issue]]);
   const { postedStamps } = await import('../board/outside-posts.mjs');
   const { e1 } = await postedStamps(b.dir);

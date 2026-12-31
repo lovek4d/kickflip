@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { boardWith, home, at, site, write, read, lines, board, wave, question, git, commit, scratchRepo, stubTests, worktree, boardWorktree, land, branches, onOrch, addEvents } from './board-fixture.mjs';
+import { boardWith, home, at, site, write, read, lines, board, wave, question, git, commit, scratchRepo, stubTests, worktree, boardWorktree, land, onOrch, addEvents } from './board-fixture.mjs';
 
 // [Each land behaviour is tested at one seam](../docs/adr/2026-12-22-0620-each-land-behaviour-is-tested-at-one-seam.md)
 // The land command: its arguments, refusals and printed lines, the repo and branch a board's land goes to, and one real
@@ -31,39 +31,6 @@ test("a ticketed card lands with its ticket ending the subject and Refs for it a
   const r = await onOrch('land', 'w/A1', '--text', 'Checked.');
   assert.equal(r.code, 0, r.err);
   assert.equal(git(repo, 'log', '-1', '--format=%B', 'main').trim(), 'feat(board): work (#7)\n\nFollows #6.\n\nRefs: #7\nRefs: #9\nCo-Authored-By: X');
-});
-
-test('a land whose suite fails prints each failure and the full output it saved, leaving main and the worktree as they were', async () => {
-  const repo = scratchRepo({ nodeTests: true });
-  assert.equal((await board('builder', 'start', 'w/A1', '--worktree', '--repo', repo)).code, 0);
-  const main = git(repo, 'rev-parse', 'main');
-  commit(worktree(), 'bad.test.mjs', "import test from 'node:test';\ntest('fixture suite', async (t) => {\n  await t.test('bad fixture', () => { throw new Error('fixture error\\nsecond error line\\nthird error line\\nfourth error line'); });\n});\n");
-  commit(worktree(), 'other.test.mjs', "import test from 'node:test';\ntest('other failing fixture', () => { console.error('fixture stderr'); throw new Error('other fixture error'); });\n");
-  commit(worktree(), 'crash.test.mjs', "throw new Error('fixture module crash');\n");
-  const failing = await land();
-  assert.equal(failing.code, 1);
-  assert.match(failing.err, /tests failed in .* \(4 failing\); nothing merged/);
-  assert.match(failing.err, /fixture suite > bad fixture/);
-  assert.match(failing.err, /other failing fixture/);
-  assert.match(failing.err, /other fixture error/);
-  assert.match(failing.err, /Error: fixture module crash/);
-  assert.ok(failing.err.includes(path.join(worktree(), 'crash.test.mjs')));
-  assert.ok(failing.err.includes(path.join(worktree(), 'other.test.mjs')));
-  assert.ok(failing.err.includes(path.join(worktree(), 'bad.test.mjs')));
-  assert.match(failing.err, /fixture error\n.*second error line\n.*third error line/);
-  assert.doesNotMatch(failing.err, /fourth error line/);
-  const log = failing.err.match(/Full test output: (.+)\n/)?.[1];
-  assert.ok(log);
-  assert.equal(path.dirname(log), at('kickflip', 'logs'));
-  const tap = fs.readFileSync(log, 'utf8');
-  assert.match(tap, /^TAP version 13\n/);
-  assert.match(tap, /not ok .*bad fixture/);
-  assert.match(tap, /fourth error line/);
-  assert.match(tap, /fixture stderr/);
-  assert.equal(git(worktree(), 'status', '--porcelain'), '');
-  assert.equal(git(repo, 'rev-parse', 'main'), main);
-  assert.ok(fs.existsSync(worktree()));
-  assert.ok(branches(repo).includes('A1'));
 });
 
 test("a local board, or one with no GitHub repo or git remote, branches from its own folder's local branch and lands there, never kickflip's clone", async () => {

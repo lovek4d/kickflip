@@ -17,6 +17,19 @@ A button that stops something is red, such as the Orchestrator panel's Exit. A c
 
 A lower colour never hides a higher one: a pause or a busy host drops off the Hub row while a red fault is on it. There are two exceptions. A lane's own mark is its lane's colour whatever its tasks are: Todo grey, In Progress orange, In Review blue, Done grey ([One Action needed count, and a lane's mark is its lane's colour](docs/adr/2026-12-21-0522-one-action-needed-count-and-a-lanes-mark-is-its-lanes-colour.md)), but a folded lane's is red while a try has failed for a task inside ([A tap moves its task at once and pulses until it's saved](docs/adr/2026-12-26-1130-a-tap-moves-its-task-at-once-and-pulses-until-its-saved.md)). The logo's arrows go fault, busy, paused, working, thinking, idle, so grey hides orange while a pause or a busy host keeps something from running ([The logo's arrows show the state](docs/adr/2026-12-26-0700-the-logos-arrows-show-the-state.md)). The meaning of each colour is CONTEXT.md's **Colour rule**.
 
+## Tests
+
+`shared/test-costs.test.mjs` counts the repos, programs, stylesheet reads and screens in each test file against `shared/test-cost-ceilings.json`, whose counts only fall; the rest is for review ([Tests stay lean by counted ceilings](docs/adr/2026-12-31-1610-tests-stay-lean-by-counted-ceilings.md)).
+
+- Test a rule by calling the function that holds it, with one more test that the server or command reaches it.
+- Start a program only when the program is what's tested: its exit code, its stdin or its wiring.
+- A table of cases holds only cases that take different paths through the code.
+- Make a test repo once per file and copy it: `madeOnce` (`board/made-once.mjs`), or `scratchRepo` (`board/board-fixture.mjs`) for one with a board.
+- Read no stylesheet or source file for a value or a sentence, except in the colour and layout guards and a test of a fault that nothing else catches.
+- Never test that a removed thing stays removed.
+- A migration and its tests go at the first release after every ledger lists it, which the release prints.
+- A browser test's page is `appPage` (`board/app-page.mjs`) and its phone or window `setScreen` (`shared/test-helpers.mjs`).
+
 ## Working on kickflip
 
 - A source file stays under 48 KB so an agent reads it whole. `shared/source-size.test.mjs` fails a bigger one, and holds each file already past it to its current size in `shared/source-ceilings.json`: it may only shrink, so lower its ceiling there as it does and delete the line once it is under. Two branches' ceilings merge by each file's minimum ([Size ceilings merge by their minimum](docs/adr/2026-12-10-1100-size-ceilings-merge-by-their-minimum.md)). Split along a seam when a task touches one.

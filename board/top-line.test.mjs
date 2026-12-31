@@ -4,17 +4,11 @@
 // widths, over a stub server, with a real mouse.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import http from 'node:http';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { openTab } from '../shared/chrome.mjs';
-import { chromeInstalled, sharedChrome } from '../shared/test-helpers.mjs';
+import { chromeInstalled, setScreen, sharedChrome } from '../shared/test-helpers.mjs';
+import { appPage, servePages } from './app-page.mjs';
 
 const chrome = sharedChrome();
-const pub = fileURLToPath(new URL('./public/', import.meta.url));
-const SCRIPTS = [...fs.readFileSync(path.join(pub, 'app.html'), 'utf8').matchAll(/<script src="\/_hub\/app\/([\w-]+\.js)"/g)]
-  .map((m) => m[1]).filter((f) => fs.existsSync(path.join(pub, f)) && !['shell.js', 'attach.js'].includes(f));
 
 // Runs in the page: mounts board-a over a stub server and leaves T, the steps the test drives with real mouse moves.
 function scenario() {
@@ -75,7 +69,8 @@ function scenario() {
   const lane = (id) => /** @type {HTMLDetailsElement} */ (root.querySelector(`details.lane[data-lane="${id}"]`));
   const lineAt = (text) => [...el('t2').querySelectorAll('.msg.status-line')].find((n) => n.textContent.includes(text));
   const target = (what) => (what.line ? lineAt(what.line) : what.lane ? lane(what.lane).querySelector('summary') : what.card ? el(what.card).querySelector('summary') : root.querySelector(what.css));
-  const top = (what) => target(what).getBoundingClientRect().top;
+  // A card's own top, which the board holds: its title is under a divider that a lane's first card has none of.
+  const top = (what) => (what.card ? el(what.card) : target(what)).getBoundingClientRect().top;
   /** @type {() => Promise<void>} */
   const frame = () => new Promise((r) => requestAnimationFrame(() => r()));
   // Two frames: the first runs the scroll events, then layout, then the ResizeObservers, and the second what those did.
@@ -142,24 +137,10 @@ function scenario() {
   };
 }
 
-const pageOf = (script) => `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="stylesheet" href="/app/style.css">
-</head><body>
-${SCRIPTS.map((f) => `<script src="/app/${f}"></script>`).join('\n')}
-<script>(${script})()</script></body></html>`;
-
 async function serve(script, run) {
-  const server = http.createServer((req, res) => {
-    const p = new URL(req.url, 'http://x').pathname;
-    if (p === '/page.html') return res.setHeader('content-type', 'text/html').end(pageOf(script));
-    const file = path.join(pub, p.replace(/^\/app\//, ''));
-    if (!p.startsWith('/app/') || !file.startsWith(pub) || !fs.existsSync(file)) return res.writeHead(404).end();
-    res.setHeader('content-type', { '.js': 'text/javascript', '.css': 'text/css' }[path.extname(file)] || 'application/octet-stream');
-    res.end(fs.readFileSync(file));
-  });
-  await new Promise((ok) => server.listen(0, () => ok(undefined)));
-  const { port } = /** @type {import('node:net').AddressInfo} */ (server.address());
-  try { return await run(`http://localhost:${port}/page.html`); } finally { server.close(); }
+  const page = appPage(script);
+  const pages = await servePages((at) => at === '/page.html' && page);
+  try { return await run(`${pages.origin}/page.html`); } finally { pages.close(); }
 }
 
 for (const width of [390, 1280]) {
@@ -172,7 +153,7 @@ for (const width of [390, 1280]) {
           if (r.exceptionDetails) throw new Error(JSON.stringify(r.exceptionDetails).slice(0, 600));
           return r.result.value;
         };
-        await tab.cdp('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
+        await setScreen(tab, { width, height: 900, touch: width < 900 });
         await tab.cdp('Page.enable');
         const loaded = new Promise((ok) => { const off = tab.on((m) => { if (m.method === 'Page.loadEventFired') { off(); ok(undefined); } }); });
         await tab.cdp('Page.navigate', { url });

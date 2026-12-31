@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { openTab } from '../shared/chrome.mjs';
-import { chromeInstalled, fakeLinear, linearWorld, sharedChrome } from '../shared/test-helpers.mjs';
+import { chromeInstalled, fakeLinear, linearWorld, setScreen, sharedChrome } from '../shared/test-helpers.mjs';
 
 const chrome = sharedChrome();
 const shots = process.env.KICKFLIP_SHOTS;
@@ -85,7 +85,7 @@ for (const [width, height, scheme] of /** @type {[number, number, string][]} */ 
     const TOGGLE = '.slack-acts form[action="/_hub/settings/slack"] button';
 
     for (const domain of ['Page', 'Runtime']) await tab.cdp(`${domain}.enable`);
-    await tab.cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: width < 900 });
+    await setScreen(tab, { width, height, scale: 2, touch: width < 900 });
     await tab.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] });
     await tab.cdp('Emulation.setFocusEmulationEnabled', { enabled: true });
     await tab.cdp('Page.navigate', { url: `${base}/_hub/` });

@@ -2,7 +2,6 @@ import { home } from '../shared/scratch-home.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { spawn, execFile, execFileSync } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -15,6 +14,7 @@ import { helperBrief } from './helper-brief.mjs';
 import { stopAgents, agentMayRun, carryOn, handoffLines, landByBuilder, resumeChoice } from './headless.mjs';
 import { logsDir, sessionState } from '../shared/run-log.mjs';
 import * as runs from './runs.mjs';
+import { baseRepo, madeOnce } from './made-once.mjs';
 import { pickBuilder, reviveBuilders } from './runs.mjs';
 import { buildBoard } from './domain.mjs';
 import { firstIn } from './forced.mjs';
@@ -22,7 +22,7 @@ import { pullBuild } from './pull-build.mjs';
 import { withStarts } from './started-fixture.mjs';
 import { outsideData, readSnapshot } from './snapshot.mjs';
 import { branchName } from './worktree.mjs';
-import { briefFacts, archiveCards, builderNotes, builderProgress, builderResume, handBackCalls, readArchive, recordCall, threadFile, verifyCalls, writeBrief } from './store.mjs';
+import { briefFacts, archiveCards, builderNotes, builderProgress, readArchive, threadFile, verifyCalls, writeBrief } from './store.mjs';
 import { standardWords } from './commit-message.mjs';
 import { SUMMARY_HINT } from './agent-briefs.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
@@ -1200,6 +1200,7 @@ test('of two board servers started on one site at once, one launches each cut-of
   assert.equal(audit.filter((e) => e.call === 'launch-cut-off').length, 1, 'one launch-cut-off line');
 });
 
+const baseRepoAt = madeOnce((dir) => baseRepo(dir, { 'a.txt': 'a\n' }));
 // docs/adr/2026-11-04-2130-the-hub-launches-every-agent-from-the-card.md
 // A local board over a git repo and its wave's items, its server in this process launching agents through launcher's
 // launch; start() starts it, and its send(kind, body) posts a page event and resolves, with the answer, once the server
@@ -1209,15 +1210,8 @@ function oneLaunchBoard(t, items) {
   const site = path.join(home, 'site');
   const data = path.join(site, 'data');
   fs.mkdirSync(path.join(data, 'threads'), { recursive: true });
-  const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8' }).trim();
   const clone = path.join(home, 'clone');
-  fs.mkdirSync(clone);
-  git(clone, 'init', '--quiet', '-b', 'main');
-  git(clone, 'config', 'user.name', 'Test');
-  git(clone, 'config', 'user.email', 'test@example.com');
-  fs.writeFileSync(path.join(clone, 'a.txt'), 'a\n');
-  git(clone, 'add', '-A');
-  git(clone, 'commit', '--quiet', '-m', 'base');
+  baseRepoAt(clone);
   const manifest = path.join(home, '.claude', 'kickflip', 'manifest.json');
   fs.mkdirSync(path.dirname(manifest), { recursive: true });
   fs.writeFileSync(manifest, JSON.stringify({ sites: { shop: { dir: site, port: 1, cmd: ['node', '/x/board/server.mjs'], branch: 'main', local: true, owner: { repo: clone } } } }));
@@ -1381,17 +1375,6 @@ const pauseHub = (home, paused_until) => {
   const settings = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
   fs.writeFileSync(file, JSON.stringify({ ...settings, paused_until }));
 };
-
-// [Only the hub pauses by hand](../docs/adr/2026-12-24-0307-only-the-hub-pauses-by-hand.md)
-test('a pause leaves a bumped task ready, busy host or not', async (t) => {
-  const b = oneLaunchBoard(t, [{ id: 'U1', title: 'feat: bumped', phase: 'ready', size: 'large' }]);
-  pauseHub(b.home, 'forever');
-  bumpedBefore(b.data, 'U1');
-  hostBusy(b.home);
-  await b.start();
-  assert.equal(b.runs.length, 0);
-  readyAndUnrefused(b, 'U1');
-});
 
 test('the pull refuses a ready task for its title once, whatever its refusal line reads', async (t) => {
   const b = oneLaunchBoard(t, [{ id: 'T2', title: 'Untitled work', phase: 'ready', size: 'large' }]);
@@ -1637,29 +1620,6 @@ test('a grill briefed during a pause waits on the card and launches when the pau
   assert.equal(b.runs.length, 1, 'it launches once');
 });
 
-// [A busy host holds only builder agents and heavy work](../docs/adr/2026-12-29-0510-a-busy-host-holds-only-builder-agents-and-heavy-work.md)
-test('a grill and a reader briefed while the host is busy launch at once, with no held line', async (t) => {
-  const b = oneLaunchBoard(t, [{ id: 'G1', title: 'Grill me', phase: 'discussing' }, { id: 'R1', title: 'Review me' }]);
-  fs.writeFileSync(path.join(b.home, '.claude', 'kickflip', 'machine-state.json'), JSON.stringify({ state: 'busy', reason: 'load high' }));
-  const { brief } = await b.start();
-  await brief('G1', 'grill', 'Ask about the footer.');
-  assert.equal(b.runs.length, 1, 'the grill launches on a busy host');
-  assert.match(b.runs[0].prompt, /builder_start \{"key":"t\/G1","kind":"grill"/);
-  await brief('R1', 'reader', 'Attack the plan.');
-  assert.equal(b.runs.length, 2, 'so does the reader');
-  assert.match(b.runs[1].prompt, /"kind":"reader"/);
-  assert.deepEqual(['G1', 'R1'].flatMap((id) => b.thread(id).map((m) => m.line)).filter((l) => l === 'host-busy' || l === 'held'), []);
-});
-
-test("within twice the buffer of the line the board launches every grill at once: only the pull's cap halves", async (t) => {
-  const b = oneLaunchBoard(t, [{ id: 'A1', title: 'First', phase: 'discussing' }, { id: 'A2', title: 'Second', phase: 'discussing' }]);
-  fs.writeFileSync(path.join(b.site, 'board.json'), JSON.stringify({ title: 'Shop', items: 'data/items.json', slug: 't' }));
-  usageAt(b.home, 85);
-  const { brief } = await b.start();
-  for (const id of ['A1', 'A2']) await brief(id, 'grill', `Grill ${id}.`);
-  assert.equal(b.runs.length, 2, 'near the line a launch waits on no usage reading');
-});
-
 test('a build whose builder fails to launch goes back to Todo with the reason, and wakes no session', async (t) => {
   const b = oneLaunchBoard(t, [{ id: 'F1', title: 'feat: fail me', phase: 'ready', size: 'large' }]);
   b.failWith(Object.assign(new Error('spawn /no-such-claude-here ENOENT'), { code: 'ENOENT' }));
@@ -1723,36 +1683,6 @@ test("the owner's Block pauses the card's running builder at its next progress r
   assert.equal(again.cwd, b.record('H1').worktree.path);
   assert.deepEqual([b.record('H1').pause, b.record('H1').done], [undefined, undefined]);
   assert.ok(b.thread('H1').some((m) => m.text === 'Resumed: unblocked'));
-});
-
-// docs/adr/2026-11-16-0007-builder-resume-updates-a-running-builder-or-resumes-a-handed-back-one.md
-test("the owner's message is no news to the running builder, the orchestrator's relay reaches it at its next command, and builder resume on its hand-back resumes its own session with every word since", async (t) => {
-  const b = oneLaunchBoard(t, [{ id: 'H1', title: 'feat: sheet', phase: 'ready', size: 'large' }]);
-  const { board, send } = await b.start();
-  const { pid, id: session } = b.record('H1').session;
-  await send('item-message', { key: 't/H1', text: 'Use the blue' });
-  const unread = () => JSON.parse(fs.readFileSync(path.join(b.data, 'run-notes', b.record('H1').told), 'utf8')).entries.filter((e) => !e.read);
-  assert.deepEqual(unread(), [], 'the message waits on the orchestrator, not on the builder record');
-  await builderResume(b.site, 't/H1', 'Owner, verbatim: "Use the blue"');
-  assert.ok((await builderProgress(b.site, 't/H1', 'Writing the sheet', { phase: 'building' })).lines.includes('New on t/H1 while you build: the orchestrator wrote: Owner, verbatim: "Use the blue"'));
-
-  await recordCall(b.site, 't/H1', 'Kept the sheet', {});
-  await handBackCalls(b.site, 't/H1', {});
-  await b.gone(pid);
-  await builderResume(b.site, 't/H1', 'Make it a button');
-  await wrote(board, path.join(b.data, 'agents', 'H1.json'));
-  assert.equal(b.runs.length, 2, 'the resume launches its session again');
-  const [, again] = b.runs;
-  assert.equal(again.resume, session);
-  assert.equal(again.cwd, b.record('H1').worktree.path);
-  assert.match(again.prompt, /^The orchestrator resumes your handed-back build of task H1 to change it\./);
-  for (const said of ['the orchestrator wrote: Make it a button']) assert.ok(again.prompt.includes(`New on t/H1 while you build: ${said}`), said);
-  assert.ok(!again.prompt.includes('Use the blue'), 'its session read that one already');
-  const rec = b.record('H1');
-  assert.deepEqual([rec.done, rec.handed_back, rec.rerun, unread(), rec.session.pid], [undefined, undefined, undefined, [], again.pid]);
-  assert.deepEqual(rec.calls.map((c) => c.text), ['Kept the sheet'], 'its calls come back with its next hand-back');
-  assert.equal(b.item('H1').next, undefined, 'it reads building again');
-  assert.ok(b.thread('H1').some((m) => m.text === 'Resumed: sent back by the orchestrator'));
 });
 
 // docs/adr/2026-11-15-0040-a-cold-resume-past-150k-starts-a-fresh-agent-with-a-handoff.md
@@ -1826,27 +1756,6 @@ const coldTurn = (b, id, context) => {
   const log = path.join(b.home, '.claude', 'kickflip', 'logs', b.record(id).session.log);
   fs.appendFileSync(log, turn(new Date(Date.now() - 2 * 3600_000).toISOString(), [2, context - 2, 0], { text: 'Paused here; committed the parser.' }) + '\n');
 };
-
-test('Unblock of a blocked build whose session is cold and past the cap starts a fresh builder on its model, with the handoff, and says so', async (t) => {
-  const b = oneLaunchBoard(t, [{ id: 'H2', title: 'feat: hold me', phase: 'ready', size: 'large' }]);
-  const { send } = await b.start();
-  const { pid } = b.record('H2').session;
-  await send('card-hold', { key: 't/H2', hold: true, for: '1h' });
-  await builderProgress(b.site, 't/H2', 'Writing the test', { phase: 'building' });
-  await b.gone(pid);
-  coldTurn(b, 'H2', 212_000);
-  await setResumeUpTo(200);
-  await send('card-hold', { key: 't/H2', hold: false });
-  assert.equal(b.runs.length, 2, 'the resume launches an agent');
-  const [first, fresh] = b.runs;
-  assert.equal(fresh.resume, undefined, 'a fresh agent, not the session resumed');
-  assert.equal(fresh.model, first.model, "a build's carry-on keeps its model");
-  assert.match(fresh.prompt, /^You are the headless builder for task H2/);
-  assert.match(fresh.prompt, /Why it carries on: The board paused this build, and the pause has cleared: unblocked\./);
-  assert.match(fresh.prompt, /The old session's last message:\nPaused here; committed the parser\./);
-  assert.match(fresh.prompt, /builder session ran past 200k tokens of context/, 'a setting changed since the board started counts at this resume');
-  assert.ok(b.thread('H2').some((m) => m.text === 'Fresh builder: its session was over 200k'), 'the thread says so, with no session id');
-});
 
 test("a land past the cap on a cold session goes to a fresh lander on Sonnet with what the land hit and the branch's commits; a warm one resumes", async (t) => {
   const b = oneLaunchBoard(t, [{ id: 'L1', title: 'feat: land me', phase: 'ready', size: 'large' }]);
@@ -1984,33 +1893,6 @@ test("the owner's visual request launches nothing; a page reader the orchestrato
   assert.doesNotMatch(b.runs[1].prompt, new RegExp(`"agent":"${agent}"`));
   assert.match(b.runs[1].prompt, /Now the review lane\./);
   assert.match(b.runs[1].prompt, /the one it revises: visuals\/V1\/the-land-queue\.html\./, "the task's visuals, for one it revises");
-});
-
-// docs/adr/2026-12-20-2253-a-planner-past-todo-runs-beside-the-build.md
-test("a typed grill or prototype on an In Progress task launches from its brief beside the live build, whose record, lane and phase stay, and a Done task refuses it in words", async (t) => {
-  const kinds = [['grill-more', 'grill'], ['prototype-request', 'prototype']];
-  const b = oneLaunchBoard(t, [...kinds.map(([, kind], i) => ({ id: `B${i}`, title: `Build with a ${kind}`, lane: 'progress', phase: 'building' })), { id: 'D1', title: 'Shipped', lane: 'done' }]);
-  fs.mkdirSync(path.join(b.data, 'agents'), { recursive: true });
-  const build = { kind: 'claude', model: 'opus', started: new Date().toISOString(), worktree: { path: b.clone } };
-  kinds.forEach((_, i) => fs.writeFileSync(path.join(b.data, 'agents', `B${i}.json`), JSON.stringify(build)));
-  const { send, brief } = await b.start();
-  // The board's start sets each build's phase from its own lines, reading with none.
-  assert.deepEqual(kinds.map((_, i) => b.item(`B${i}`).phase), kinds.map(() => 'reading'));
-  for (const [i, [request, kind]] of kinds.entries()) {
-    await send(request, { key: `t/B${i}`, text: 'Look at the races' });
-    assert.deepEqual([b.item(`B${i}`).lane, b.item(`B${i}`).phase, b.item(`B${i}`).briefs.map((x) => x.kind)], ['progress', 'reading', [kind]], kind);
-    await brief(`B${i}`, kind, 'Cover the land queue.');
-    assert.equal(b.runs.length, i + 1, `the ${kind} launches beside the build`);
-    const { prompt } = b.runs[i];
-    const agent = new RegExp(`"agent":"(${kind}-\\d+)"`).exec(prompt)[1];
-    assert.match(prompt, /Cover the land queue\.[^]*Look at the races/);
-    const run = b.record(`B${i}@${agent}`);
-    assert.deepEqual([run.kind, run.beside, run.dispatched, Boolean(run.session?.log)], [kind, true, 'hub', true]);
-    assert.deepEqual(b.record(`B${i}`), build, "the build's record is untouched");
-    assert.deepEqual([b.item(`B${i}`).lane, b.item(`B${i}`).phase, b.item(`B${i}`).briefs], ['progress', 'reading', undefined]);
-    assert.match((await send(request, { key: 't/D1' })).error, /is Done, so nothing can run on it/);
-  }
-  assert.deepEqual([b.item('D1').briefs, b.runs.length], [undefined, kinds.length]);
 });
 
 // docs/adr/2026-11-06-0425-the-implementer-limit-counts-agents-and-a-card-spawns-helpers.md

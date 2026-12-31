@@ -54,21 +54,27 @@ test('status line prints the exact directory, branch, model and context for clea
   inRepo(input, 'dev/kickflip · Opus 4.6 / 42% ctx');
 });
 
-test('status line shortens slash-separated directories and omits absent fields, including outside Git', () => {
-  for (const [cwd, dir] of [[home, '~'], [path.join(home, 'dev'), '~/dev'], [path.join(home, 'dev', 'kickflip'), 'dev/kickflip'], ['/one/two/three', 'two/three'], ['/one', '/one'], ['/', '/'], [home + '-other/child', path.basename(home) + '-other/child']]) {
-    assert.equal(run({ cwd }), dir + '\n');
-  }
+test('status line shortens slash-separated directories and omits absent fields, including outside Git', (t) => {
+  assert.equal(run({ cwd: home }), '~\n');
   assert.equal(fs.existsSync(usageFile()), false, 'a line without rate limits saves no usage');
-  assert.equal(run({ model: { display_name: 'Sonnet' }, context_window: used(0.5) }), 'Sonnet / 0% ctx\n');
-  assert.equal(run({ context_window: used(12.5) }), '12% ctx\n');
-  assert.equal(run({ model: { display_name: 'Opus 5.5' }, context_window: used(41.7),rate_limits: { five_hour: { used_percentage: 23.4, resets_at: 1793580000 }, seven_day: { used_percentage: 57, resets_at: 1794003836 } } }), 'Opus 5.5 / 41% ctx · 5h: 23% / 7d: 57%\n');
-  assert.equal(run({ rate_limits: { seven_day: { used_percentage: 99.9 } } }), '7d: 99%\n');
-  assert.equal(run({ model: { display_name: 'Opus' }, rate_limits: { five_hour: { used_percentage: 0 }, seven_day: { used_percentage: 'bad' } } }), 'Opus · 5h: 0%\n');
-  assert.equal(run({ cwd: '/one/two/three', rate_limits: { five_hour: { used_percentage: 81 } } }), 'two/three · 5h: 81%\n');
-  assert.equal(run({ cwd: '/one/two/three', context_window: used(20), rate_limits: { seven_day: { used_percentage: 78 } } }), 'two/three · 20% ctx · 7d: 78%\n');
-  assert.equal(run({ cwd: '/one/two/three', model: { display_name: 'Opus 5.5' } }), 'two/three · Opus 5.5\n');
-  assert.equal(run({ context_window: { used_percentage: null } }), '\n');
-  assert.equal(run({}), '\n');
+  // The home the line shortens is this process's.
+  const { HOME } = process.env;
+  process.env.HOME = home;
+  t.after(() => { process.env.HOME = HOME; });
+  const line = (input) => statusLine(input, { git: () => { throw new Error('not a git repository'); } });
+  for (const [cwd, dir] of [[home, '~'], [path.join(home, 'dev'), '~/dev'], [path.join(home, 'dev', 'kickflip'), 'dev/kickflip'], ['/one/two/three', 'two/three'], ['/one', '/one'], ['/', '/'], [home + '-other/child', path.basename(home) + '-other/child']]) {
+    assert.equal(line({ cwd }), dir);
+  }
+  assert.equal(line({ model: { display_name: 'Sonnet' }, context_window: used(0.5) }), 'Sonnet / 0% ctx');
+  assert.equal(line({ context_window: used(12.5) }), '12% ctx');
+  assert.equal(line({ model: { display_name: 'Opus 5.5' }, context_window: used(41.7),rate_limits: { five_hour: { used_percentage: 23.4, resets_at: 1793580000 }, seven_day: { used_percentage: 57, resets_at: 1794003836 } } }), 'Opus 5.5 / 41% ctx · 5h: 23% / 7d: 57%');
+  assert.equal(line({ rate_limits: { seven_day: { used_percentage: 99.9 } } }), '7d: 99%');
+  assert.equal(line({ model: { display_name: 'Opus' }, rate_limits: { five_hour: { used_percentage: 0 }, seven_day: { used_percentage: 'bad' } } }), 'Opus · 5h: 0%');
+  assert.equal(line({ cwd: '/one/two/three', rate_limits: { five_hour: { used_percentage: 81 } } }), 'two/three · 5h: 81%');
+  assert.equal(line({ cwd: '/one/two/three', context_window: used(20), rate_limits: { seven_day: { used_percentage: 78 } } }), 'two/three · 20% ctx · 7d: 78%');
+  assert.equal(line({ cwd: '/one/two/three', model: { display_name: 'Opus 5.5' } }), 'two/three · Opus 5.5');
+  assert.equal(line({ context_window: { used_percentage: null } }), '');
+  assert.equal(line({}), '');
 });
 
 test('status line writes normalized Claude usage atomically, preserving other top-level data', () => {

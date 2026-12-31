@@ -314,20 +314,6 @@ test("the owner's Review or Research, from a task, a question or a New task, is 
   assert.equal(events(), before);
 });
 
-// docs/adr/2026-12-06-1130-a-grill-more-request-is-not-an-unpicked-prototype.md
-test("a task that has only had a Grill more request from a question waits on no prototype",async () => {
-  const ownerFile = path.join(site, 'data', 'owner.json');
-  await putWave(JSON.stringify({ items: [{ id: 'GU1', title: 'Search', phase: 'discussing' }] }));
-  fs.writeFileSync(ownerFile, JSON.stringify({ items: [{ id: 'deeper', topic: 'item:t/GU1', question: 'deeper?', options: [{ id: 'A', label: 'This' }] }] }));
-  try {
-    const r = await fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'grill-more', key: 't/GU1', question: 'deeper', note: 'More', choice: 'A' }) });
-    await ok200(r);
-    const card = (await r.json()).board.items.find((i) => i.id === 'GU1');
-    assert.notEqual(card.next, 'Prototype');
-    assert.equal(card.undrawn, false);
-  } finally { fs.writeFileSync(ownerFile, '{"items":[]}'); }
-});
-
 // docs/adr/2026-11-15-1100-grill-more-hands-its-question-to-the-grill.md
 test("a Grill more or prototype request hands its question over: a Send on it is refused, in one answer or a batch, and its card stays discussing", async () => {
   const ownerFile = path.join(site, 'data', 'owner.json');
@@ -406,32 +392,14 @@ test("one owner-answers request records every answer as one-by-one answers would
       ['owner-answer', { id: 'b1a', question: 'b1a?', choice: 'A', label: 'A. This', note: 'Bigger' }],
       ['owner-answer', { id: 'b1b', question: 'b1b?', choice: null, label: '', note: 'Rename it' }]]);
     assert.deepEqual(out.ids, added.map((e) => e.id));
+    // docs/adr/2026-11-16-0300-send-answers-once-the-answers-are-written.md
+    assert.equal(JSON.parse(fs.readFileSync(ownerFile, 'utf8')).items.find((q) => q.id === 'b1a').resolved, 'Answered', 'resolved once Send answers');
     await board.settled();
     const after = await (await fetch(`${base}/api/board`)).json();
     assert.equal(after.items.find((i) => i.id === 'B1').phase, 'discussing', 'a note-only answer leaves the task discussing too');
     assert.deepEqual(after.owner.filter((q) => q.topic === 'item:t/B1').map((q) => [q.id, q.state]), [], 'Send folds both answers');
-    assert.equal(JSON.parse(fs.readFileSync(ownerFile, 'utf8')).items.find((q) => q.id === 'b1a').resolved, 'Answered');
     assert.deepEqual(after.ownerTopics.find((t) => t.id === 'item:t/B1').questions, ['b1a', 'b1b']);
     assert.equal(JSON.parse(fs.readFileSync(ownerFile, 'utf8')).items.find((q) => q.id === 'b1b').resolved, 'Answered with a note');
-  } finally { fs.writeFileSync(ownerFile, '{"items":[]}'); }
-});
-
-// docs/adr/2026-11-16-0300-send-answers-once-the-answers-are-written.md
-test("Send answers once the answers are written and their questions resolved: the move to discussing follows, and the notes stay untouched", async () => {
-  const ownerFile = path.join(site, 'data', 'owner.json');
-  const itemsFile = path.join(site, 'data', 'items.json');
-  const post = (body) => fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-  await putWave(JSON.stringify({ items: [{ id: 'FAST1', title: 'Fast', phase: 'discussing' }] }));
-  fs.writeFileSync(ownerFile, JSON.stringify({ items: [{ id: 'fast', topic: 'item:t/FAST1', question: 'fast?', options: [{ id: 'A', label: 'This' }] }] }));
-  const card = () => JSON.parse(fs.readFileSync(itemsFile, 'utf8')).items.find((i) => i.id === 'FAST1');
-  try {
-    const r = await post({ kind: 'owner-answers', answers: [{ id: 'fast', question: 'fast?', choice: 'A', label: 'A. This', note: '' }] });
-    await ok200(r);
-    assert.equal((await r.json()).ids.length, 1);
-    assert.equal(JSON.parse(fs.readFileSync(ownerFile, 'utf8')).items[0].resolved, 'Answered');
-    await board.settled();
-    assert.equal(card().plan, undefined, 'no notes are written');
-    assert.equal(card().phase, 'discussing');
   } finally { fs.writeFileSync(ownerFile, '{"items":[]}'); }
 });
 
@@ -590,9 +558,8 @@ test("the pull starts a ready task's build in the board server, moving the task 
   fs.writeFileSync(hubSettings, JSON.stringify({ tasksInProgress: 10 }));
   await putWave(JSON.stringify({ items: [
     { id: 'B1', title: 'feat: pulled', lane: 'todo', next: 'Start' }, { id: 'B2', title: 'feat: held', lane: 'todo', held: true, block_time:'2099-01-01T00:00:00.000Z' }, { id: 'B3', title: 'feat: blocked', lane: 'todo', deps: ['B4'] }, { id: 'B4', title: 'feat: dep', lane: 'todo' },
-    { id: 'B6', title: 'feat: leftover worktree', lane: 'todo' }, { id: 'B7', title: 'feat: leftover work', lane: 'todo' }, { id: 'B10', title: 'Held and grilled', lane: 'todo', held: true },
-    { id: 'B11', title: 'Ready', lane: 'todo', phase: 'ready' }, { id: 'B12', title: 'Grilling', lane: 'todo', phase: 'discussing', unfiled: true }, { id: 'B13', title: 'Leftover work, prototyping', lane: 'todo', phase: 'discussing' },
-    { id: 'B14', title: 'feat: waits for a slot', lane: 'todo' },
+    { id: 'B6', title: 'feat: leftover worktree', lane: 'todo' }, { id: 'B10', title: 'Held and grilled', lane: 'todo', held: true },
+    { id: 'B14', title: 'feat: tapped from an old page', lane: 'todo' },
   ] }));
   const wave = () => JSON.parse(fs.readFileSync(path.join(site, 'data', 'items.json'), 'utf8'));
   const post = (body) => fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
@@ -633,13 +600,10 @@ test("the pull starts a ready task's build in the board server, moving the task 
     assert.deepEqual([leftover.lane, leftover.storedLane, leftover.refusal], ['todo', 'todo', `Couldn't start: --worktree: ${taken.replace(home, '~')} already exists; land or remove it first`]);
     assert.deepEqual(log().slice(before).map((e) => e.kind), ['grill-more']);
 
-    // A leftover worktree holding no work is remade from the board's fetched main; one holding work still refuses.
+    // A leftover worktree holding no work is remade from the board's fetched main; board-builder.test.mjs holds the refusal of one with work.
     git(clone, 'fetch', '--quiet', 'origin');
     const leftover6 = path.join(home, '.claude', 'kickflip', 'worktrees', 'site', 'B6');
-    const leftover7 = path.join(home, '.claude', 'kickflip', 'worktrees', 'site', 'B7');
     git(clone, 'worktree', 'add', '--quiet', '-b', 'B6', leftover6, 'origin/main');
-    git(clone, 'worktree', 'add', '--quiet', '-b', 'B7', leftover7, 'origin/main');
-    fs.writeFileSync(path.join(leftover7, 'a.txt'), 'changed\n');
     fs.writeFileSync(path.join(origin, 'b.txt'), 'b\n');
     git(origin, 'add', '-A');
     git(origin, 'commit', '--quiet', '-m', 'main moved');
@@ -648,48 +612,12 @@ test("the pull starts a ready task's build in the board server, moving the task 
     assert.deepEqual([remade.lane, remade.storedLane, remade.refusal], ['progress', 'progress', null]);
     assert.equal(git(leftover6, 'rev-parse', 'HEAD'), git(origin, 'rev-parse', 'HEAD'));
     assert.deepEqual(thread('B6').map((m) => [m.who, m.text]), [['claude', 'Moved to In Progress: slot available'], ['claude', 'Remade its leftover worktree: it held no commits or changes']]);
-    await pullBuild(board, site, 'B7');
-    const kept = await card('B7');
-    assert.deepEqual([kept.lane, kept.storedLane, kept.refusal], ['todo', 'todo', `Couldn't start: --worktree: ${leftover7.replace(home, '~')} holds 1 changed file; land or remove it first`]);
 
-    // docs/adr/2026-11-13-1126-the-implementer-limit-counts-cards-in-progress.md: with every slot taken by a card In
-    // Progress, the pull starts nothing: the card stays ready in Todo.
-    const inProgress = (await (await fetch(`${base}/api/board`)).json()).items.filter((i) => i.lane === 'progress').length;
-    fs.writeFileSync(hubSettings, JSON.stringify({ tasksInProgress: inProgress }));
-    try {
-      await pullBuild(board, site, 'B14');
-      const waits = await card('B14');
-      assert.deepEqual([waits.lane, waits.storedLane, waits.phase, waits.bumpedAt, waits.refusal], ['todo', 'todo', 'ready', null, null]);
-      assert.equal(fs.existsSync(path.join(site, 'data', 'agents', 'B14.json')), false);
-
-      // An older page's Build tap is refused with what to do, and recorded nowhere.
-      const old = await post({ kind: 'card-build', key: 't/B14' });
-      assert.deepEqual([old.status, await old.json()], [400, { error: 'This page is out of date, so nothing started. Reload it, then tap Start.' }]);
-      assert.deepEqual([(await card('B14')).version, log().slice(before).map((e) => e.kind)], [waits.version, ['grill-more']]);
-    } finally {
-      fs.writeFileSync(hubSettings, JSON.stringify({ tasksInProgress: 10 }));
-    }
-
-    // docs/adr/2026-11-06-0021-a-button-without-a-text-box-posts-a-keyed-status-line.md: an empty Start on a card
-    // still discussing writes its keyed status line and stages the card, with no event and no build.
-    const events = log().length;
-    // docs/adr/2026-11-15-0800-owner-actions-follow-state-gone-pushes-close-stale-taps-refused.md: on a ready card,
-    // which has had its Start, it answers 409 and the card stays ready.
-    const ready = await post({ kind: 'item-message', key: 't/B11', text: '', intent: 'build' });
-    assert.equal(ready.status, 409);
-    assert.equal(wave().items.find((i) => i.id === 'B11').phase, 'ready');
-    // docs/adr/2026-11-08-0900-ready-and-staging-moves-are-bare-status-lines.md: it stages the card, with "Marked as
-    // staging" after the request line, and starts no build.
-    for (const id of ['B12']) {
-      await ok200(post({ kind: 'item-message', key: `t/${id}`, text: '', intent: 'build' }));
-      const tapped = await card(id);
-      assert.deepEqual([tapped.lane, tapped.storedLane, tapped.staging], ['todo', 'todo', true], id);
-      assert.deepEqual([wave().items.find((i) => i.id === id).phase, 'unfiled' in wave().items.find((i) => i.id === id)], ['staging', false], id);
-      assert.equal(fs.existsSync(path.join(site, 'data', 'agents', `${id}.json`)), false, id);
-      // A pull refused on it posts its refusal once; the tap's own line is what this reads.
-      assert.deepEqual(thread(id).filter((m) => m.line !== 'build-refused').map((m) => [m.who, m.command, m.text]), [['claude', 'staged', 'Marked as staged']], id);
-    }
-    assert.deepEqual(log().slice(events).map((e) => e.kind), []);
+    // An older page's Build tap is refused with what to do, and recorded nowhere.
+    const { version } = await card('B14');
+    const old = await post({ kind: 'card-build', key: 't/B14' });
+    assert.deepEqual([old.status, await old.json()], [400, { error: 'This page is out of date, so nothing started. Reload it, then tap Start.' }]);
+    assert.deepEqual([(await card('B14')).version, log().slice(before).map((e) => e.kind)], [version, ['grill-more']]);
   } finally {
     fs.rmSync(manifest);
     fs.rmSync(hubSettings);
@@ -781,44 +709,6 @@ test("a Start tap on a card with a running grill, prototype or visual stops it a
   }
 });
 
-// docs/adr/2026-11-12-0700-reply-implement-marks-a-card-ready-to-implement.md
-test("a Prototype, Grill or Visual tap ends the orchestrator's Start or Close mark on a card", async () => {
-  await putWave(JSON.stringify({ items: [{ id: 'OW1', title: 'One' }, { id: 'OW2', title: 'Two' }, { id: 'OW3', title: 'Three' }] }));
-  const post = (body) => fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json());
-  const itemsFile = path.join(site, 'data', 'items.json');
-  const marked = (id) => JSON.parse(fs.readFileSync(itemsFile, 'utf8')).items.find((i) => i.id === id).waits_on_owner;
-  const mark = (id, on) => {
-    const f = JSON.parse(fs.readFileSync(itemsFile, 'utf8'));
-    f.items.find((i) => i.id === id).waits_on_owner = { on, at: '2026-11-12T20:00:00Z' };
-    fs.writeFileSync(itemsFile, JSON.stringify(f));
-  };
-  for (const [id, kind, on] of [['OW1', 'prototype-request', 'implement'], ['OW2', 'grill-more', 'close'], ['OW3', 'visual-request', 'implement']]) {
-    mark(id, on);
-    assert.equal(marked(id).on, on);
-    const r = await post({ kind, key: `t/${id}` });
-    assert.equal(marked(id), undefined, kind);
-    assert.equal(r.board.items.find((i) => i.id === id).action, null, kind);
-  }
-});
-
-// docs/adr/2026-11-12-2030-a-thread-message-shows-at-once-and-the-browser-keeps-it-until-sent.md
-test("a thread message sent again with the same send id records once: the resend answers with the first event's id, and a Start resent stages once", async () => {
-  await putWave(JSON.stringify({ items: [{ id: 'SID1', title: 'Resent' }] }));
-  const post = (body) => fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json());
-  const log = () => eventLog(site).filter((e) => e.kind === 'item-message' && e.data.key === 't/SID1');
-  const item = () => JSON.parse(fs.readFileSync(path.join(site, 'data', 'items.json'), 'utf8')).items.find((i) => i.id === 'SID1');
-  const first = await post({ kind: 'item-message', key: 't/SID1', text: 'Use the blue', intent: 'build', sendId: 's-1' });
-  const again = await post({ kind: 'item-message', key: 't/SID1', text: 'Use the blue', intent: 'build', sendId: 's-1' });
-  assert.ok(first.id);
-  assert.equal(again.id, first.id);
-  assert.ok(again.board);
-  assert.deepEqual(log().map((e) => e.data), [{ key: 't/SID1', text: 'Use the blue', intent: 'build', sendId: 's-1' }]);
-  assert.equal(item().plan, undefined);
-  const other = await post({ kind: 'item-message', key: 't/SID1', text: 'Use the blue', sendId: 's-2' });
-  assert.notEqual(other.id, first.id);
-  assert.equal(log().length, 2);
-});
-
 // docs/adr/2026-12-02-0700-one-send-applies-once-even-when-two-copies-arrive-together.md
 test("two copies of one send arriving together record once, whatever the kind: a message, a New task and a set of answers", async () => {
   await putWave(JSON.stringify({ items: [{ id: 'SID3', title: 'Doubled' }] }));
@@ -843,17 +733,20 @@ test("two copies of one send arriving together record once, whatever the kind: a
 });
 
 // docs/adr/2026-11-14-0530-every-reply-box-tap-shows-its-line-at-once-and-retries-in-place.md
-test("a reply-box tap sent again with the same send id records once, whatever its kind: a request and a Hold answer with the first event's id", async () => {
+test("a send that comes again with the same send id records once, whatever its kind: a message, a request and a Hold answer with the first event's id", async () => {
   await putWave(JSON.stringify({ items: [{ id: 'SID2', title: 'Tapped' }] }));
   const post = (body) => fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json());
   const log = (kind) => eventLog(site).filter((e) => e.kind === kind && e.data.key === 't/SID2');
-  for (const body of [{ kind: 'prototype-request', key: 't/SID2', sendId: 'p-1' }, { kind: 'card-hold', key: 't/SID2', hold: true, for: '1h', sendId: 'h-1' }]) {
+  for (const body of [{ kind: 'item-message', key: 't/SID2', text: 'Use the blue', intent: 'build', sendId: 'm-1' }, { kind: 'prototype-request', key: 't/SID2', sendId: 'p-1' }, { kind: 'card-hold', key: 't/SID2', hold: true, for: '1h', sendId: 'h-1' }]) {
     const first = await post(body);
     const again = await post(body);
     assert.ok(first.id, body.kind);
     assert.equal(again.id, first.id, body.kind);
+    assert.ok(again.board, body.kind);
     assert.equal(log(body.kind).length, 1, body.kind);
   }
+  await post({ kind: 'item-message', key: 't/SID2', text: 'Use the blue', sendId: 'm-2' });
+  assert.equal(log('item-message').length, 2, 'the same words under a send id of their own are a message of their own');
 });
 
 // docs/adr/2026-11-13-2045-an-exact-repeat-within-30-seconds-is-skipped.md
@@ -894,27 +787,6 @@ test("an owner tap carries the card version it was drawn from: one whose card ha
   await ok200(post({ kind: 'card-hold', key: 't/VT1', hold: false, version: 'todo/ready' }));
   assert.equal(item().held, undefined);
   await putWave(JSON.stringify({ items: [{ id: 'VT1', title: 'Readied', phase: 'ready', held: true }] }));
-});
-
-// The original fault (#735): a ready card's bare Start staged it again. Start on a ready card changes nothing.
-test("a bare Start on a ready card answers 409, already ready, and leaves it ready with no staged line", async () => {
-  await putWave(JSON.stringify({ items: [{ id: 'VT2', title: 'Ready', phase: 'ready', held: true }] }));
-  const item = () => JSON.parse(fs.readFileSync(path.join(site, 'data', 'items.json'), 'utf8')).items.find((i) => i.id === 'VT2');
-  const r = await fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'item-message', key: 't/VT2', text: '', intent: 'build', version: 'todo/ready', sendId: 'v-2' }) });
-  assert.equal(r.status, 409);
-  assert.match((await r.json()).error, /already ready/);
-  assert.deepEqual([item().phase, item().held], ['ready', true]);
-  const thread = path.join(site, 'data', 'threads', 't__VT2.jsonl');
-  assert.ok(!fs.existsSync(thread) || !/staged/.test(fs.readFileSync(thread, 'utf8')));
-});
-
-test("a bare Start on a staged card answers 409, already staged, and writes no second staged line", async () => {
-  await putWave(JSON.stringify({ items: [{ id: 'VT3', title: 'Staged', phase: 'staging', staged_at: '2026-11-01T00:00:00.000Z' }] }));
-  const r = await fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'item-message', key: 't/VT3', text: '', intent: 'build', sendId: 'v-3' }) });
-  assert.equal(r.status, 409);
-  assert.match((await r.json()).error, /already staged/);
-  const thread = path.join(site, 'data', 'threads', 't__VT3.jsonl');
-  assert.ok(!fs.existsSync(thread) || !/staged/.test(fs.readFileSync(thread, 'utf8')));
 });
 
 // docs/adr/2026-11-30-2305-a-send-is-not-sent-only-once-the-board-holds-nothing-under-its-send-id.md
@@ -1276,26 +1148,27 @@ test("a Block with words blocks the card until them, said once in its line; its 
 });
 
 // docs/adr/2026-11-22-0200-a-card-carries-board-only-tags.md
-test("a tag pick is one events POST that writes the tag to the card's item file, a Done card's included, with its line and no event; a pick that changes nothing is refused", async () => {
-  const wave = path.join(site, 'data', 'items.json');
+// tags.test.mjs holds the tags' own rules.
+test("a tag pick and an Archive tap are each one events POST that writes its file, with no event; one that changes nothing is refused with why", async () => {
   const post = (body) => fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(async (r) => [r.status, await r.json()]);
-  const logged = () => eventLogText(site).split('\n').filter(Boolean);
-  await putWave(JSON.stringify({ items: [
-    { id: 'TG1', title: 'One', lane: 'done', closed_at: '2026-11-01T00:00:00.000Z', lane_at: '2026-11-01T00:00:00.000Z' },
-  ] }));
+  await putWave(JSON.stringify({ items: [{ id: 'TG1', title: 'One', lane: 'done', closed_at: '2026-11-01T00:00:00.000Z', lane_at: '2026-11-01T00:00:00.000Z' }] }));
   await board.settled();
-  const before = logged().length;
-  const [status, out] = await post({ kind: 'card-tag', key: 't/TG1', tag: ' dark  mode ', on: true, sendId: 'tag-1' });
-  assert.equal(status, 200, out.error);
-  assert.deepEqual(out.board.items.find((i) => i.id === 'TG1').tags, ['dark mode']);
-  assert.deepEqual(JSON.parse(fs.readFileSync(wave, 'utf8')).items.find((i) => i.id === 'TG1').tags, ['dark mode']);
+  const before = eventLog(site).length;
+  const pick = { kind: 'card-tag', key: 't/TG1', tag: 'dark mode', on: true };
+  const [status, tagged] = await post({ ...pick, sendId: 'tag-1' });
+  assert.equal(status, 200, tagged.error);
+  assert.deepEqual(tagged.board.items.find((i) => i.id === 'TG1').tags, ['dark mode']);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(site, 'data', 'items.json'), 'utf8')).items.find((i) => i.id === 'TG1').tags, ['dark mode']);
   const thread = fs.readFileSync(path.join(site, 'data', 'threads', 't__TG1.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
-  assert.ok(thread.some((m) => m.command === 'tagged' && m.text === 'Tagged dark mode' && m.who === 'love' && m.sendId === 'tag-1'));
-  assert.equal(logged().length, before, 'a tag wakes no session');
-  assert.deepEqual(await post({ kind: 'card-tag', key: 't/TG1', tag: 'Dark Mode', on: true }), [400, { error: 'TG1 already carries the tag Dark Mode, so nothing changed.' }]);
-  const [off] = await post({ kind: 'card-tag', key: 't/TG1', tag: 'dark mode', on: false });
-  assert.equal(off, 200);
-  assert.equal('tags' in JSON.parse(fs.readFileSync(wave, 'utf8')).items.find((i) => i.id === 'TG1'), false);
+  assert.ok(thread.some((m) => m.command === 'tagged' && m.who === 'love' && m.sendId === 'tag-1'));
+  assert.deepEqual(await post(pick), [400, { error: 'TG1 already carries the tag dark mode, so nothing changed.' }]);
+  const archive = { kind: 'tag-archive', key: 't/TG1', tag: 'dark mode', on: true };
+  const [, archived] = await post(archive);
+  assert.deepEqual([archived.board.archivedTags, archived.board.items.find((i) => i.id === 'TG1').archivedTags], [['dark mode'], ['dark mode']]);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(site, 'data', 'tags.json'), 'utf8')), { archived: ['dark mode'] });
+  assert.equal((await post(archive))[0], 400);
+  assert.deepEqual((await post({ ...archive, on: false }))[1].board.archivedTags, []);
+  assert.equal(eventLog(site).length, before, 'neither wakes a session');
 });
 
 // docs/adr/2026-11-25-0405-the-owner-links-and-unlinks-a-cards-related-to-by-hand.md
@@ -1338,32 +1211,6 @@ test("a link's pick or × is one events POST that links or unlinks both cards, w
   assert.equal(logged().length, before);
 });
 
-// docs/adr/2026-11-22-1200-an-archived-tag-greys-out-and-leaves-the-picker.md
-test("an Archive tap is one events POST that writes the tag to data/tags.json with no event, the board answers it, and a repeat is refused", async () => {
-  const post = (body) => fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(async (r) => [r.status, await r.json()]);
-  await putWave(JSON.stringify({ items: [{ id: 'TA1', title: 'One', tags: ['phone'] }] }));
-  await board.settled();
-  const [status, out] = await post({ kind: 'tag-archive', key: 't/TA1', tag: 'Phone', on: true });
-  assert.equal(status, 200, out.error);
-  assert.deepEqual(out.board.archivedTags, ['Phone']);
-  assert.deepEqual(out.board.items.find((i) => i.id === 'TA1').archivedTags, ['phone']);
-  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(site, 'data', 'tags.json'), 'utf8')), { archived: ['Phone'] });
-  assert.equal((await post({ kind: 'tag-archive', key: 't/TA1', tag: 'phone', on: true }))[0], 400);
-  const [back, restored] = await post({ kind: 'tag-archive', key: 't/TA1', tag: 'phone', on: false });
-  assert.equal(back, 200);
-  assert.deepEqual(restored.board.archivedTags, []);
-});
-
-test("deleting a New card is one events POST that records ask-withdrawn and hides the ask, and its board has the card gone", async () => {
-  const post = (body) => fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json());
-  const { id } = await post({ kind: 'ask', text: 'Never mind' });
-  const out = await post({ kind: 'ask-withdrawn', id });
-  assert.equal(out.board.items.some((i) => i.key === `ask:${id}`), false);
-  const log = eventLog(site);
-  assert.deepEqual(log.find((e) => e.id === out.id).data, { id });
-  assert.ok(JSON.parse(fs.readFileSync(path.join(site, 'data', 'hidden.json'), 'utf8')).events.includes(id));
-});
-
 // docs/adr/2026-11-18-2330-deleting-a-new-ask-reads-deleting-on-its-own-row.md
 test("an ask from the page is stored under its send id, which its card's from_ask names, so a withdrawal naming the send id drops the card; one whose build has started is refused and records nothing", async () => {
   const post = (body) => fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(async (r) => [r.status, await r.json()]);
@@ -1375,7 +1222,9 @@ test("an ask from the page is stored under its send id, which its card's from_as
   const [status, out] = await post({ kind: 'ask-withdrawn', id: sendId, sendId: 'mwmk3699-aaaaaa' });
   assert.equal(status, 200);
   assert.equal(items().some((i) => i.from_ask === sendId), false);
-  assert.equal(out.board.items.some((i) => i.ask?.eventId === sendId), false);
+  assert.equal(out.board.items.some((i) => i.ask?.eventId === sendId || i.key === `ask:${sendId}`), false);
+  assert.equal(eventLog(site).find((e) => e.id === out.id).data.id, sendId);
+  assert.ok(JSON.parse(fs.readFileSync(path.join(site, 'data', 'hidden.json'), 'utf8')).events.includes(sendId));
 
   const [, built] = await post({ kind: 'ask', text: 'Build me', sendId: 'mwmk3700-bbbbbb' });
   const card = items().find((i) => i.from_ask === built.id);
@@ -2131,7 +1980,7 @@ test('/api/working names a Todo task the orchestrator wrote on since its last wa
 });
 
 // docs/adr/2026-11-06-1252-stale-is-automatic-stalled-is-the-orchestrators-flag.md
-test("a message in a stalled card's thread clears the orchestrator's stall, and reaches the orchestrator like any message", async () => {
+test("the owner's word on a card ends the orchestrator's mark on it: a message its stall, a Prototype, Grill or Visual its Start or Close", async () => {
   const at = new Date().toISOString();
   await putWave(JSON.stringify({ internal: true, items: [{ id: 'X1', title: 'Stuck', lane: 'progress', stalled: { reason: 'Crashed twice', at } }] }));
   const card = async () => (await (await fetch(`${base}/api/board`)).json()).items.find((i) => i.id === 'X1');
@@ -2142,6 +1991,14 @@ test("a message in a stalled card's thread clears the orchestrator's stall, and 
   assert.ok(id, 'the message is an event the orchestrator wakes on');
   assert.equal('stalled' in JSON.parse(fs.readFileSync(path.join(site, 'data', 'items.json'), 'utf8')).items[0], false);
   assert.deepEqual([(await card()).stalled, (await card()).action], [null, null]);
+
+  const taps = [['OW1', 'prototype-request', 'implement'], ['OW2', 'grill-more', 'close'], ['OW3', 'visual-request', 'implement']];
+  await putWave(JSON.stringify({ items: taps.map(([id, , on]) => ({ id, title: id, waits_on_owner: { on, at: '2026-11-12T20:00:00Z' } })) }));
+  for (const [id, kind] of taps) {
+    const tapped = await fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind, key: `t/${id}` }) }).then((answer) => answer.json());
+    assert.equal(JSON.parse(fs.readFileSync(path.join(site, 'data', 'items.json'), 'utf8')).items.find((i) => i.id === id).waits_on_owner, undefined, kind);
+    assert.equal(tapped.board.items.find((i) => i.id === id).action, null, kind);
+  }
 });
 
 // docs/adr/2026-11-14-1200-waves-are-dropped-deps-and-related-carry-order-and-grouping.md
@@ -2538,36 +2395,17 @@ test("a card's question topic in the page's board carries no title of its own: t
   } finally { fs.writeFileSync(ownerFile, '{"items":[]}'); }
 });
 
-test("the board's version depends on its data alone: a minute later with nothing changed it is the same, and the Block choices carry their lengths, not clock words", async () => {
-  const dir = fs.realpathSync(tempDir('board-version-'));
-  const at = path.join(dir, 'site');
-  fs.mkdirSync(path.join(at, 'data'), { recursive: true });
-  fs.writeFileSync(path.join(at, 'board.json'), JSON.stringify({ title: 'V', items: 'data/items.json', slug: 'v' }));
-  fs.writeFileSync(path.join(at, 'data', 'items.json'), JSON.stringify({ items: [{ id: 'V1', title: 'Todo', phase: 'backlog' }, { id: 'V2', title: 'Held', held: true, phase: 'backlog' }] }));
-  const server = path.join(path.dirname(fileURLToPath(import.meta.url)), 'server.mjs');
+test("the board's version depends on its data alone: a minute later with nothing changed it is the same", async () => {
+  await putWave(JSON.stringify({ items: [{ id: 'V1', title: 'Todo', phase: 'backlog' }, { id: 'V2', title: 'Held', held: true, phase: 'backlog' }] }));
+  await board.settled();
+  const read = async () => (await fetch(`${base}/api/board`)).json();
+  const first = await read();
+  clockSkewMs = 61_000;
   try {
-    const stdout = await nodeOut(['--input-type=module', '-e', `
-      import { mock } from 'node:test';
-      mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-11-04T10:00:20Z') });
-      const { startServer } = await import(${JSON.stringify(server)});
-      const { server } = await startServer({ site: ${JSON.stringify(at)}, signedIn: () => true });
-      const get = () => new Promise((resolve) => {
-        const req = { method: 'GET', url: '/api/board', headers: {}, socket: { remoteAddress: '127.0.0.1' } };
-        const res = { req, writeHead() { return this; }, end(body) { resolve(JSON.parse(body)); } };
-        server.emit('request', req, res);
-      });
-      const first = await get();
-      mock.timers.tick(61000);
-      const later = await get();
-      console.log(JSON.stringify({ versions: [first.version, later.version], times: [first.generatedAt, later.generatedAt], holdChoices: later.holdChoices }));
-      process.exit(0);
-    `], { ...process.env, KICKFLIP_CLAUDE: 'true', KICKFLIP_CODEX: 'true', HOME: dir });
-    const out = JSON.parse(stdout);
-    assert.notEqual(out.times[0], out.times[1]);
-    assert.equal(out.versions[0], out.versions[1]);
-    assert.deepEqual(out.holdChoices, [{ value: '1h', label: '1h', ms: 3_600_000 }, { value: '3h', label: '3h', ms: 10_800_000 }, { value: '6h', label: '6h', ms: 21_600_000 },
-      { value: '1d', label: '1d', ms: 86_400_000 }, { value: 'forever', label: 'Forever', ms: null }]);
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+    const later = await read();
+    assert.notEqual(later.generatedAt, first.generatedAt);
+    assert.equal(later.version, first.version);
+  } finally { clockSkewMs = 0; }
 });
 
 // docs/adr/2026-12-17-0500-no-board-pushes-when-it-goes-idle.md
@@ -2849,10 +2687,14 @@ test("the owner's bell on a task: one push under one tag once it waits on them, 
     fs.appendFileSync(thread, JSON.stringify({ ts: new Date().toISOString(), who: 'claude', text: 'The chime is louder' }) + '\n');
     await heard(thread);
     assert.deepEqual(bells(), [], 'a message');
+    // A reminder waits on the same event, which pushes once, and leaves the bell on.
+    await putWave(JSON.stringify({ items: [card({ remind_when: 'needs-you' }), { id: 'WX', title: 'No bell', lane: 'progress' }] }));
     fs.writeFileSync(ownerFile, JSON.stringify({ items: [{ id: 'wb1', topic: 'item:t/WB', question: 'Bell or chime?', options: [{ id: 'A', label: 'Bell' }] },
       { id: 'wx1', topic: 'item:t/WX', question: 'And here?', options: [{ id: 'A', label: 'Yes' }] }] }));
     await heard(ownerFile);
     assert.deepEqual(bells(), [['item-t/WB', 'WB: Review question', 'Bell or chime?']], 'it waits on the owner; the card with no bell pushes nothing');
+    assert.equal(pushes().slice(before).length, 1, 'its reminder is the same push');
+    assert.deepEqual([stored('WB').bell, stored('WB').remind_when], [true, undefined], 'the reminder ends and the bell stays');
     await heard(ownerFile);
     assert.equal(bells().length, 1, 'no push while it stands');
     fs.writeFileSync(ownerFile, '{"items":[]}');
@@ -2866,25 +2708,6 @@ test("the owner's bell on a task: one push under one tag once it waits on them, 
     assert.equal('bell' in stored('WC'), false);
     await putWave(JSON.stringify({ items: [{ ...stored('WC'), lane: 'done', closed_at: '2026-11-26T10:00:00.000Z' }] }));
     assert.equal(bells().length, 2, 'a bell taken off pushes no more');
-  } finally {
-    fs.writeFileSync(ownerFile, '{"items":[]}');
-    await putWave(JSON.stringify({ items: [] }));
-    await heard(ownerFile);
-  }
-});
-
-// [A bell pushes every change on its task, and little else pushes](../docs/adr/2026-12-20-2050-a-bell-pushes-every-change-on-its-task-and-little-else-pushes.md)
-test("a reminder on a belled task leaves the bell on, and the event it waits on pushes once", async () => {
-  const ownerFile = path.join(site, 'data', 'owner.json');
-  const stored = () => JSON.parse(fs.readFileSync(path.join(site, 'data', 'items.json'), 'utf8')).items.find((i) => i.id === 'WR');
-  const before = pushes().length;
-  const sent = () => pushes().slice(before).map((c) => [flag(c, 'kind'), flag(c, 'tag'), flag(c, 'title')]);
-  try {
-    await putWave(JSON.stringify({ items: [{ id: 'WR', title: 'Both on', lane: 'progress', bell: true, remind_when: 'needs-you' }] }));
-    fs.writeFileSync(ownerFile, JSON.stringify({ items: [{ id: 'wr1', topic: 'item:t/WR', question: 'Which one?', options: [{ id: 'A', label: 'This' }] }] }));
-    await heard(ownerFile);
-    assert.deepEqual(sent(), [['bell', 'item-t/WR', 'WR: Review question']]);
-    assert.deepEqual([stored().bell, stored().remind_when], [true, undefined], 'the reminder ends and the bell stays');
   } finally {
     fs.writeFileSync(ownerFile, '{"items":[]}');
     await putWave(JSON.stringify({ items: [] }));

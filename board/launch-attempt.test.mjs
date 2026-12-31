@@ -6,8 +6,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
 import * as runs from './runs.mjs';
+import { baseRepo, madeOnce } from './made-once.mjs';
 import { attemptLaunch } from './launch-attempt.mjs';
 import { BoardError } from './checks.mjs';
 import { buildBoard, launchesDue } from './domain.mjs';
@@ -51,6 +51,7 @@ const KINDS = {
 const readJSON = (file, none) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { if (e.code === 'ENOENT') return none; throw e; } };
 const write = (file, value) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(value)); };
 
+const baseRepoAt = madeOnce((dir) => baseRepo(dir, { 'a.txt': 'a\n' }));
 // A board whose one task has the kind of launch due. check(launch, opened) is what the server runs each minute, its launch
 // passes and its relaunches, a minute after the last; opened() runs as each launch's run has opened. → {refused, held}
 /** @param {any} t @param {any} kind */
@@ -59,10 +60,7 @@ async function board(t, { item, record, files = {}, ask, due, start }) {
   const site = path.join(home, 'site');
   const repo = path.join(home, 'repo');
   const data = (...p) => path.join(site, 'data', ...p);
-  fs.mkdirSync(repo);
-  const git = (...args) => execFileSync('git', ['-C', repo, ...args]);
-  git('init', '--quiet', '-b', 'main');
-  git('-c', 'user.name=Test', '-c', 'user.email=t@example.com', 'commit', '--quiet', '--allow-empty', '-m', 'base');
+  baseRepoAt(repo);
   write(path.join(home, '.claude', 'kickflip', 'manifest.json'), { sites: { shop: { dir: site, port: 1, cmd: ['node', '/x/board/server.mjs'], branch: 'main', owner: { repo } } } });
   write(path.join(site, 'board.json'), { title: 'Shop', items: 'data/items.json', slug: 't' });
   write(data('items.json'), { items: [{ id: 'A1', title: 'feat: one', ...item }] });

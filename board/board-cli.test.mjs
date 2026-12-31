@@ -1,11 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { run, read, at, launched } from './board-fixture.mjs';
+import { board as printed, run, read, at, launched } from './board-fixture.mjs';
 import { ticketSource } from '../tickets/tickets.mjs';
 
-// The board-*.test.mjs files run board.mjs's main in-process (board-fixture.mjs boardWith); these run it as its own
-// node process, once per command group, for what only a process shows: --help, and the exit code of a success, a
-// refusal (1) and a usage error (2).
+// board runs board.mjs as its own node process, for what only a process shows: the exit code of a success, a refusal (1)
+// and a usage error (2), and --help with no board named. printed runs its main in this process, for what a command prints
+// and the code it answers.
 const board = (...args) => run('board.mjs', args);
 const usage = /\(kickflip board --site <route> --help lists the commands\)\n$/;
 // A refusal of a known command prints its message, then that command's own usage lines.
@@ -46,44 +46,44 @@ test('<command> --help prints only that command\'s usage block, and a group list
 });
 
 // docs/adr/2026-12-04-2330-what-only-the-skill-carried-moves-into-its-moments-words.md: help says what only SKILL.md did.
-test('question add help asks for the existing option on a change to behaviour, and agent launch help says board work and code writers are board agents, an Agent-tool subagent only reads', () => {
+test('question add help asks for the existing option on a change to behaviour, and agent launch help says board work and code writers are board agents, an Agent-tool subagent only reads', async () => {
   const unspace = (text) => text.replace(/\s+/g, ' ');
-  assert.match(unspace(board('question', 'add', '--help').out), /A question about changing behaviour that exists today includes one existing: true option, worded as what happens now\./);
-  assert.match(unspace(board('agent', 'launch', '--help').out), /Launch board work and code writers this way; an Agent-tool subagent shares your folder, so it only reads\./);
+  assert.match(unspace((await printed('question', 'add', '--help')).out), /A question about changing behaviour that exists today includes one existing: true option, worded as what happens now\./);
+  assert.match(unspace((await printed('agent', 'launch', '--help')).out), /Launch board work and code writers this way; an Agent-tool subagent shares your folder, so it only reads\./);
 });
 
 // A command's help as one line of words, so a claim reads the same however it wraps.
-const words = (...command) => {
-  const r = board(...command, '--help');
+const words = async (...command) => {
+  const r = await printed(...command, '--help');
   assert.equal(r.code, 0, r.err);
   return r.out.replace(/\s+/g, ' ');
 };
 
-test('settings set --help names only ticket sources the board accepts', () => {
-  const sources = [...words('settings', 'set').matchAll(/\{"source":"([a-z]+)"/g)].map((m) => m[1]);
+test('settings set --help names only ticket sources the board accepts', async () => {
+  const sources = [...(await words('settings', 'set')).matchAll(/\{"source":"([a-z]+)"/g)].map((m) => m[1]);
   assert.deepEqual(sources, ['none', 'github', 'linear']);
   assert.equal(ticketSource({ source: 'none' }), null);
 });
 
 // docs/adr/2026-12-24-0900-the-release-script-is-set-up-only-when-a-release-is-asked-for.md: no setup task carries the
 // release script's contract, so the command that saves one does.
-test("script set --help carries the release script's contract", () => {
-  const help = words('script', 'set');
+test("script set --help carries the release script's contract", async () => {
+  const help = await words('script', 'set');
   assert.match(help, /<release> check <version> <commit>.*before landing/);
   assert.match(help, /<release> ship <version> <commit>.*once main reached origin, while Run release script is on/);
   assert.match(help, /<release> status <version> <commit>.*settings set release-status on/);
 });
 
-test('item set --help says what a block, ready, an agent and a New task do', () => {
-  const help = words('item', 'set');
+test('item set --help says what a block, ready, an agent and a New task do', async () => {
+  const help = await words('item', 'set');
   assert.match(help, /Every block says what ends it: this, or blocked-by\. On a task In Progress it asks the running build to pause at its next stopping point/);
   assert.doesNotMatch(help, /sends it back to Todo|each answered question in that file|on the owner's Send|which reply on a New task also sets/);
   assert.match(help, /a New task is refused until item triage sorts it/);
   assert.match(help, /No phase says which agent a task is with: for a grill, prototype or reader write its brief \(item_brief\), a staging or ready task going to discussing first/);
 });
 
-test('reply --help says a New task is triaged before it takes a reply', () => {
-  const help = words('reply');
+test('reply --help says a New task is triaged before it takes a reply', async () => {
+  const help = await words('reply');
   assert.doesNotMatch(help, /New or discussing/);
   assert.match(help, /a New task is refused until item triage sorts it/);
 });
@@ -100,50 +100,50 @@ test('item: a write exits 0, an unknown card 1, and missing arguments 2', () => 
   assert.doesNotMatch(bare.err, /^  item set /m);
 });
 
-test('builder: a start exits 0, an unknown card 1, and missing arguments 2', () => {
+test('builder: a start exits 0, an unknown card 1, and missing arguments 2', async () => {
   launched('orch', 'w/A1');
-  const start = board('builder', 'start', 'w/A1', '--site', 'orch', '--kind', 'claude');
+  const start = await printed('builder', 'start', 'w/A1', '--site', 'orch', '--kind', 'claude');
   assert.equal(start.code, 0, start.err);
   assert.match(start.out, /^A1: builder started\n/);
-  assert.equal(board('builder', 'start', 'w/Z9', '--site', 'orch').code, 1);
-  const bare = board('builder', 'progress');
+  assert.equal((await printed('builder', 'start', 'w/Z9', '--site', 'orch')).code, 1);
+  const bare = await printed('builder', 'progress');
   assert.equal(bare.code, 2);
   assert.match(bare.err, own('builder progress'));
-  const valueless = board('--site', 'orch', 'builder', 'progress', 'w/A1', '--text');
+  const valueless = await printed('--site', 'orch', 'builder', 'progress', 'w/A1', '--text');
   assert.equal(valueless.code, 2);
   assert.match(valueless.err, /^--text needs a value\n/);
   assert.match(valueless.err, own('builder progress'), 'a refusal before the command is matched still names its lines');
 });
 
-test('land: missing arguments and a land without --text exit 2', () => {
-  const bare = board('land');
+test('land: missing arguments and a land without --text exit 2', async () => {
+  const bare = await printed('land');
   assert.equal(bare.code, 2);
   assert.match(bare.err, /^land takes <file\/id>\n/);
-  const untold = board('land', 'w/A1', '--site', 'orch');
+  const untold = await printed('land', 'w/A1', '--site', 'orch');
   assert.equal(untold.code, 2);
   assert.match(untold.err, /^land needs --text/);
   assert.match(untold.err, own('land'));
   assert.doesNotMatch(untold.err, /^  land (stop|queue)/m);
 });
 
-test('settings: reading them exits 0 with JSON, an unknown setting 1, and a set without a value 2', () => {
-  const r = board('--site', 'orch', 'settings');
+test('settings: reading them exits 0 with JSON, an unknown setting 1, and a set without a value 2', async () => {
+  const r = await printed('--site', 'orch', 'settings');
   assert.equal(r.code, 0, r.err);
   assert.equal(typeof JSON.parse(r.out).auto_merge, 'boolean');
-  const unknown = board('--site', 'orch', 'settings', 'set', 'nope', 'on');
+  const unknown = await printed('--site', 'orch', 'settings', 'set', 'nope', 'on');
   assert.equal(unknown.code, 1);
   assert.match(unknown.err, /^no board setting "nope"/);
-  const bare = board('--site', 'orch', 'settings', 'set', 'prs');
+  const bare = await printed('--site', 'orch', 'settings', 'set', 'prs');
   assert.equal(bare.code, 2);
   assert.match(bare.err, /^settings set takes <name> <value>\n/);
   assert.match(bare.err, own('settings set'), 'the refusal prints settings set\'s lines in place of the --help pointer');
 });
 
-test('the CLI refuses item brief, naming the item_brief MCP tool, and its --help says the same', () => {
+test('the CLI refuses item brief, naming the item_brief MCP tool, and its --help says the same', async () => {
   const r = board('--site', 'orch', 'item', 'brief', 'orch/T-1', '--kind', 'grill', '--file', '/nonexistent.md');
   assert.equal(r.code, 1);
   assert.match(r.err, /item_brief MCP tool/);
-  const h = board('--site', 'orch', 'item', 'brief', '--help');
+  const h = await printed('--site', 'orch', 'item', 'brief', '--help');
   assert.equal(h.code, 0, h.err);
   assert.match(h.out, /item_brief MCP tool/);
 });

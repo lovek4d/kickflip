@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { openTab } from '../shared/chrome.mjs';
 import { read } from '../shared/hub-settings.mjs';
-import { chromeInstalled, sharedChrome } from '../shared/test-helpers.mjs';
+import { chromeInstalled, setScreen, sharedChrome } from '../shared/test-helpers.mjs';
 
 const chrome = sharedChrome();
 const shots = process.env.KICKFLIP_SHOTS;
@@ -53,9 +53,7 @@ async function hubPage(t, { settings = {}, width = 390, height = 844, scheme = '
 
   for (const domain of ['Page', 'Runtime']) await tab.cdp(`${domain}.enable`);
   await tab.cdp('Fetch.enable', { patterns: [{ urlPattern: '*/_hub/settings/*', requestStage: 'Request' }] });
-  // Never mobile: its viewport can go back to the page's top by itself just after a script's scroll.
-  await tab.cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: false });
-  if (touch) await tab.cdp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
+  await setScreen(tab, { width, height, scale: 2, touch });
   await tab.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }, { name: 'prefers-reduced-motion', value: 'reduce' }] });
   await tab.cdp('Emulation.setFocusEmulationEnabled', { enabled: true });
   await tab.cdp('Page.navigate', { url: `${base}/_hub/` });

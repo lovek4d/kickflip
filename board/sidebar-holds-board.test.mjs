@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromeInstalled } from '../shared/test-helpers.mjs';
+import { chromeInstalled, setScreen } from '../shared/test-helpers.mjs';
 import { startChrome, openTab } from '../shared/chrome.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
@@ -25,7 +25,7 @@ async function withPage(width, open, run) {
   const tab = await openTab(chrome.port);
   try {
     const ev = async (expression) => (await tab.cdp('Runtime.evaluate', { expression, returnByValue: true })).result.value;
-    await tab.cdp('Emulation.setDeviceMetricsOverride', { width, height: 700, deviceScaleFactor: 1, mobile: false });
+    await setScreen(tab, { width, height: 700, touch: width < 900 });
     const loaded = new Promise((resolve) => { const off = tab.on((m) => { if (m.method === 'Page.loadEventFired') { off(); resolve(undefined); } }); });
     await tab.cdp('Page.enable');
     await tab.cdp('Page.navigate', { url: `file://${file}` });

@@ -284,7 +284,7 @@ test('uninstall removes only kickflip status-line links, including its dangling 
   assert.equal(fs.readFileSync(statusline(), 'utf8'), 'keep');
 });
 
-test('plugin keeps builder-stop and runs the Codex share hook for both events through the skills link, saying Off while Codex is not usable and Auto when unset', () => {
+test('plugin keeps builder-stop and runs the Codex share hook for both events through the skills link, saying off while Codex is not usable or is turned off, and on otherwise', () => {
   installLinks({ home, cloneRoot: cloneRoot() });
   const plugin = JSON.parse(fs.readFileSync(path.join(cloneRoot(), 'hooks-plugin', 'hooks', 'hooks.json'), 'utf8'));
   assert.match(plugin.hooks.SubagentStop[0].hooks[0].command, /kickflip\/board\/bin\/builder-stop-hook.mjs/);
@@ -294,53 +294,29 @@ test('plugin keeps builder-stop and runs the Codex share hook for both events th
   const bin = path.join(home, 'bin');
   fs.mkdirSync(bin);
   fs.symlinkSync(process.execPath, path.join(bin, 'node'));
+  const codex = path.join(bin, 'codex');
   const auth = path.join(home, '.codex', 'auth.json');
-  const said = /^The hub's Codex setting is on: run as codex-share on\. .*builder pick <key>.*start the kind it picks.*Claude builders take over until it resets/;
-  for (const event of ['UserPromptSubmit', 'SessionStart']) {
-    const { command } = plugin.hooks[event][0].hooks[0];
-    assert.match(command, /\$HOME\/\.claude\/skills\/kickflip\//);
-    for (const usable of ['not installed', 'not logged in', 'usable']) {
-      fs.rmSync(path.join(bin, 'codex'), { force: true });
-      fs.rmSync(path.dirname(auth), { recursive: true, force: true });
-      if (usable !== 'not installed') fs.writeFileSync(path.join(bin, 'codex'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
-      if (usable === 'usable') { fs.mkdirSync(path.dirname(auth)); fs.writeFileSync(auth, '{}'); }
-      for (const mode of [undefined, 'on', 'auto', 'always', 'off', 'unknown', 'broken']) {
-        if (mode === undefined) fs.rmSync(hubSettings, { force: true });
-        else fs.writeFileSync(hubSettings, mode === 'broken' ? '{' : JSON.stringify({ codexShare: mode }));
-        const result = spawnSync('/bin/sh', ['-c', command], { input: '{}', env: { ...process.env, HOME: home, PATH: bin }, encoding: 'utf8' });
-        assert.equal(result.status, 0, result.stderr);
-        assert.equal(result.stderr, '');
-        if (usable !== 'usable' || mode === 'off') assert.equal(result.stdout, "The hub's Codex setting is off: Claude builds, whatever an earlier turn said. Before each build, run `board.mjs builder pick <key>`; builder start refuses any other kind.\n", `${usable} ${mode}`);
-        else {
-          assert.equal(result.stdout.split('\n').length, 2);
-          assert.match(result.stdout, said, `${usable} ${mode}`);
-          // kickflip ships no codex-share skill (docs/reference.md), so the line points to no file of one.
-          assert.doesNotMatch(result.stdout, /SKILL\.md/);
-        }
-      }
-    }
-  }
-});
+  const hookOf = (event) => plugin.hooks[event][0].hooks[0].command;
+  const said = (event = 'UserPromptSubmit') => {
+    const result = spawnSync('/bin/sh', ['-c', hookOf(event)], { input: '{}', env: { ...process.env, HOME: home, PATH: bin }, encoding: 'utf8' });
+    assert.deepEqual([result.status, result.stderr], [0, '']);
+    return result.stdout;
+  };
+  const off = "The hub's Codex setting is off: Claude builds, whatever an earlier turn said. Before each build, run `board.mjs builder pick <key>`; builder start refuses any other kind.\n";
+  // kickflip ships no codex-share skill (docs/reference.md), so the line, one line, points to no file of one.
+  const on = /^The hub's Codex setting is on: run as codex-share on\. (?!.*SKILL\.md).*builder pick <key>.*start the kind it picks.*Claude builders take over until it resets.*\n$/;
+  for (const event of ['UserPromptSubmit', 'SessionStart']) assert.match(hookOf(event), /\$HOME\/\.claude\/skills\/kickflip\//);
 
-test('the login item restarts under its label and reports when it does not start', async () => {
-  const agents = path.join(home, 'Library', 'LaunchAgents');
-  const file = path.join(agents, 'local.claude.kickflip-hub.plist');
-  const calls = [];
-  const installLoginItem = ({ run, wait, dryRun }) => hubService({ platform: 'darwin', home, uid: 501, run: (command, argv) => run(argv) }).install('new plist', { wait, dryRun });
-  const options = (bootstrap) => ({ wait: async () => {}, run: (argv) => { calls.push(argv.join(' ')); return argv[0] === 'bootstrap' ? bootstrap(argv) : { status: 3, error: 'not loaded' }; } });
-  assert.deepEqual(await installLoginItem({ ...options(() => ({ status: 0 })), dryRun: true }), [`would write ${file} and start gui/501/local.claude.kickflip-hub`]);
-  assert.deepEqual(calls, []);
-  assert.equal(fs.existsSync(agents), false);
-
-  await assert.rejects(installLoginItem(options(() => ({ status: 5, error: 'Bootstrap failed: 5' }))), { message: 'Bootstrap failed: 5' });
-  const id = 'gui/501/local.claude.kickflip-hub';
-  assert.deepEqual(calls, [`bootout ${id}`, `print ${id}`, ...Array(5).fill(`bootstrap gui/501 ${file}`)]);
-
-  calls.length = 0;
-  assert.deepEqual(await installLoginItem(options(() => ({ status: 0 }))), [`started gui/501/local.claude.kickflip-hub from ${file}`]);
-  assert.deepEqual(calls, [`print ${id}`, `bootout ${id}`, `print ${id}`, `bootstrap gui/501 ${file}`]);
-  assert.deepEqual(fs.readdirSync(agents), [path.basename(file)]);
-  assert.equal(fs.readFileSync(file, 'utf8'), 'new plist');
+  assert.equal(said(), off, 'not installed');
+  fs.writeFileSync(codex, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+  assert.equal(said(), off, 'not logged in');
+  fs.mkdirSync(path.dirname(auth));
+  fs.writeFileSync(auth, '{}');
+  for (const event of ['UserPromptSubmit', 'SessionStart']) assert.match(said(event), on, `${event}, unset`);
+  fs.writeFileSync(hubSettings, '{');
+  assert.match(said(), on, 'settings that cannot be read');
+  fs.writeFileSync(hubSettings, JSON.stringify({ codexShare: 'off' }));
+  assert.equal(said(), off, 'turned off');
 });
 
 test('install checks the hooks source before creating links', () => {
@@ -1166,42 +1142,6 @@ test('doctor --fix --dry-run and install preview all steps without runners, netw
   assert.equal(fs.existsSync(path.join(home, 'Library')), false);
   assert.ok(output.includes('would leave the tailnet alone: it is off'));
 });
-
-test('the installed usage hook reminds sessions, denies only new agents while paused and stays silent on errors', () => {
-  installLinks({ home, cloneRoot: cloneRoot() });
-  const plugin = JSON.parse(fs.readFileSync(path.join(cloneRoot(), 'hooks-plugin', 'hooks', 'hooks.json'), 'utf8'));
-  const usageHook = (event) => plugin.hooks[event].flatMap((g) => g.hooks).find((h) => h.command.includes('/usage-gate.mjs')).command;
-  assert.equal(plugin.hooks.PreToolUse.find((g) => g.hooks.some((h) => h.command === usageHook('PreToolUse'))).matcher, 'Agent|Task');
-  const until = new Date(Date.now() + 3600_000).toISOString();
-  const dir = path.join(home, '.claude', 'kickflip');
-  fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, 'usage.json'), JSON.stringify({ claude: { at: new Date().toISOString(), five_hour: { used_percentage: 91, resets_at: until } } }));
-  const bin = path.join(home, 'bin');
-  fs.mkdirSync(bin, { recursive: true });
-  fs.symlinkSync(process.execPath, path.join(bin, 'node'));
-  const run = (event, input = {}) => {
-    const result = spawnSync('/bin/sh', ['-c', usageHook(event)], { env: { ...process.env, HOME: home, PATH: bin }, input: typeof input === 'string' ? input : JSON.stringify({ hook_event_name: event, ...input }), encoding: 'utf8' });
-    assert.deepEqual([result.status, result.stderr], [0, '']);
-    return result.stdout;
-  };
-  for (const event of ['SessionStart', 'UserPromptSubmit']) assert.match(run(event), /Running steps finish; builders and agents are paused until/);
-  for (const tool_name of ['Agent', 'Task']) {
-    const out = JSON.parse(run('PreToolUse', { tool_name })).hookSpecificOutput;
-    assert.equal(out.hookEventName, 'PreToolUse');
-    assert.equal(out.permissionDecision, 'deny');
-    assert.match(out.permissionDecisionReason, /The owner can tap Keep going on the Hub page/);
-  }
-  assert.equal(run('PreToolUse', { tool_name: 'Bash' }), '');
-  assert.equal(run('PreToolUse', '{'), '');
-  fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ keepGoing: { window: 'five_hour', until } }));
-  assert.match(run('SessionStart'), /Keep going is on: work runs past the pause line until .* spending usage/);
-  assert.equal(run('PreToolUse', { tool_name: 'Agent' }), '');
-  fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ pauseAt: 100 }));
-  assert.equal(run('SessionStart'), '');
-  fs.writeFileSync(path.join(dir, 'usage.json'), '{');
-  assert.equal(run('UserPromptSubmit'), '');
-});
-
 
 test('doctor lists in-range try mappings with board and card or main, while checking only 443 for the hub root', async () => {
   const { options, responses, site } = healthyDoctor();

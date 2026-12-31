@@ -32,6 +32,8 @@ test('on macOS the hub is a launchd login item that install, restart, status and
   const s = service('darwin');
   const plist = path.join(home, 'Library', 'LaunchAgents', 'local.claude.kickflip-hub.plist');
   assert.deepEqual([s.manager, s.item, s.file, s.restartCommand], ['launchd', 'hub login item', plist, 'launchctl kickstart -k gui/$(id -u)/local.claude.kickflip-hub']);
+  assert.deepEqual(await s.install('plist', { dryRun: true }), [`would write ${plist} and start gui/501/local.claude.kickflip-hub`]);
+  assert.deepEqual([calls(), fs.existsSync(path.dirname(plist))], [[], false]);
   assert.deepEqual(s.status(), { installed: false, running: false, detail: 'not installed' });
 
   const definition = s.definition({ node: '/opt/node', entry: '/k&co/hub/hub.mjs', state: '/s', port: 4555, log: '/s/hub.log' });
@@ -153,13 +155,21 @@ test('install polls until the old hub is gone and errors naming the command afte
   assert.equal(calls().includes(`launchctl bootstrap gui/501 ${service('darwin').file}`), false);
 });
 
-test('install retries a failed bootstrap until it succeeds', async () => {
+test('install retries a failed bootstrap until it succeeds, and after five tries gives its error', async () => {
   stub('launchctl', [
     `  'print gui/501/local.claude.kickflip-hub') exit 113 ;;`,
     `  'bootstrap gui/501 '*) n=0; [ -f "${home}/n" ] && read n < "${home}/n"; echo $((n+1)) > "${home}/n"; [ $n -lt 2 ] && { echo 'Bootstrap failed: 5' >&2; exit 5; } ;;`,
   ].join('\n'));
   assert.match((await service('darwin').install('plist', { wait: async () => {} }))[0], /^started /);
   assert.equal(calls().filter((c) => c.includes('bootstrap')).length, 3);
+
+  fs.rmSync(log);
+  stub('launchctl', [
+    `  'print gui/501/local.claude.kickflip-hub') exit 113 ;;`,
+    `  'bootstrap gui/501 '*) echo 'Bootstrap failed: 5' >&2; exit 5 ;;`,
+  ].join('\n'));
+  await assert.rejects(service('darwin').install('plist 2', { wait: async () => {} }), { message: 'Bootstrap failed: 5' });
+  assert.equal(calls().filter((c) => c.includes('bootstrap')).length, 5);
 });
 
 test('an active unit whose file is unchanged is not restarted', async () => {

@@ -8,7 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import zlib from 'node:zlib';
-import { chromeInstalled, sharedChrome } from '../shared/test-helpers.mjs';
+import { chromeInstalled, setScreen, sharedChrome } from '../shared/test-helpers.mjs';
 import { openTab } from '../shared/chrome.mjs';
 import { appAnswer, appBundle, joined, linkBundles, minified, sourcesOf, versionOf } from './bundle.mjs';
 
@@ -110,7 +110,7 @@ async function phone(t, hub) {
     if (m.method === 'Network.requestWillBeSent') requests.push(new URL(m.params.request.url).pathname);
   });
   for (const domain of ['Runtime', 'Page', 'Network']) await tab.cdp(`${domain}.enable`);
-  await tab.cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 800, deviceScaleFactor: 1, mobile: true });
+  await setScreen(tab, { width: 390, height: 800, touch: true });
   const run = async (expression) => {
     const r = await tab.cdp('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
     if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);

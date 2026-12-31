@@ -48,3 +48,35 @@ test('a session hears Pause hub and can launch no agent under it, and hears noth
   assert.equal(run({ hook_event_name: 'SessionStart', session_id: 's1' }).trim(),
     'The owner paused the hub. Running steps finish; builders and agents are paused until the owner resumes it; keep sorting, readying and answering.');
 });
+
+test('past the pause line a session hears it and can launch no agent, by either tool name, until Keep going or a higher line; a bad input or usage file says nothing', () => {
+  const plugin = JSON.parse(fs.readFileSync(new URL('./hooks.json', import.meta.url), 'utf8'));
+  const commandOf = (event) => plugin.hooks[event].flatMap((g) => g.hooks.map((h) => ({ matcher: g.matcher, command: h.command }))).find((h) => h.command.includes('/usage-gate.mjs'));
+  for (const event of ['SessionStart', 'UserPromptSubmit', 'PreToolUse']) assert.equal(commandOf(event).command, 'node "$HOME/.claude/skills/kickflip/hooks-plugin/hooks/usage-gate.mjs"', event);
+  assert.equal(commandOf('PreToolUse').matcher, 'Agent|Task');
+
+  const home = tempDir('usage-gate-hook-');
+  const dir = path.join(home, '.claude', 'kickflip');
+  const until = new Date(Date.now() + 3600_000).toISOString();
+  write(path.join(dir, 'usage.json'), { claude: { at: new Date().toISOString(), five_hour: { used_percentage: 91, resets_at: until } } });
+  const run = (event, input = {}) => {
+    const r = spawnSync(process.execPath, [hook], { input: typeof input === 'string' ? input : JSON.stringify({ hook_event_name: event, ...input }), env: { ...process.env, HOME: home }, encoding: 'utf8' });
+    assert.deepEqual([r.status, r.stderr], [0, '']);
+    return r.stdout;
+  };
+  assert.match(run('SessionStart'), /Running steps finish; builders and agents are paused until/);
+  for (const tool_name of ['Agent', 'Task']) {
+    const out = JSON.parse(run('PreToolUse', { tool_name })).hookSpecificOutput;
+    assert.deepEqual([out.hookEventName, out.permissionDecision], ['PreToolUse', 'deny']);
+    assert.match(out.permissionDecisionReason, /The owner can tap Keep going on the Hub page/);
+  }
+  assert.equal(run('PreToolUse', { tool_name: 'Bash' }), '');
+  assert.equal(run('PreToolUse', '{'), '');
+  write(path.join(dir, 'settings.json'), { keepGoing: { window: 'five_hour', until } });
+  assert.match(run('SessionStart'), /Keep going is on: work runs past the pause line until .* spending usage/);
+  assert.equal(run('PreToolUse', { tool_name: 'Agent' }), '');
+  write(path.join(dir, 'settings.json'), { pauseAt: 100 });
+  assert.equal(run('SessionStart'), '');
+  fs.writeFileSync(path.join(dir, 'usage.json'), '{');
+  assert.equal(run('UserPromptSubmit'), '');
+});

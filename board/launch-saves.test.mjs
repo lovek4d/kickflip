@@ -8,9 +8,8 @@ import path from 'node:path';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { atOnce, ended, shWrites, unreadable, written } from '../shared/test-helpers.mjs';
 import { startBoard } from '../shared/start-board.mjs';
-import { fakeGh, writeAccounts } from '../shared/fake-gh.mjs';
 import { home } from '../shared/scratch-home.mjs';
-import { at, boardWith, commit, failing, failingOnMain, finishWith, git, heldBoard, itemOf, onHome, onOrch, ownTest, passing, read, record, scratchRepo, site, threadOf, write } from './board-fixture.mjs';
+import { at, commit, failingOnMain, finishWith, git, heldBoard, itemOf, onHome, onOrch, ownTest, passing, read, record, scratchRepo, site, threadOf, write } from './board-fixture.mjs';
 import { buildBoard } from './domain.mjs';
 import { editItem } from './edit-item.mjs';
 import { testHandBack } from './finish.mjs';
@@ -155,8 +154,6 @@ async function built(repo, id = 'A1') {
 }
 const asked = () => read(at('waves', 'w', 'wave.json')).items.filter((i) => i.from_ask);
 
-// Each way a land's tests end, with what the task's cancel during them must not bring back.
-const ENDS = { pass: passing, fail: (during) => ({ runTests: async () => { await during(); return failing().runTests(); } }), "fail on main's own failure": (during) => failingOnMain(['scan.test.mjs'], { same: false, during }) };
 // How the task loses its land meanwhile, and what its thread then says.
 const CANCELS = {
   'closed': { cancel: () => editItem(orch(), 'w/A1', (item) => { placeIn(item, 'done', undefined, undefined, 'tap'); dropLand(item); }), says: 'Not merged: the task was closed while its build merged' },
@@ -164,59 +161,63 @@ const CANCELS = {
   'sent back to its builder': { cancel: () => endLand(orch(), 'w/A1'), says: 'Not merged: the task was sent back while its build merged' },
   'stopped': { cancel: () => landTo(orch(), 'w/A1', 'failed', { reason: 'its merge was stopped' }), says: 'Not merged: the task was stopped while its build merged' },
 };
-for (const [end, tests] of Object.entries(ENDS)) {
-  for (const [how, { cancel, says }] of Object.entries(CANCELS)) {
-    for (const held of [false, true]) {
-      test(`a build ${how} during its land's tests stays so when they ${end}, and its thread says it didn't land${held ? ', on a board that waits for Merge' : ''}`, async (t) => {
-        onHome(t);
-        const repo = scratchRepo();
-        if (held) heldBoard();
-        await built(repo);
-        const main = git(repo, 'rev-parse', 'main');
-        let left;
-        const r = await finishWith(tests(async () => {
-          await cancel();
-          left = itemOf();
-        }));
-        assert.equal(r.code, 0, r.err);
-        assert.match(r.out, /not landed: .* was closed, sent back or stopped while its land ran/);
-        assert.equal(git(repo, 'rev-parse', 'main'), main, 'main stays');
-        assert.deepEqual([itemOf(), record().rerun, asked().length], [left, undefined, 0]);
-        assert.deepEqual(threadOf().filter((m) => m.line === 'land-cancelled').map((m) => m.text), [says]);
-      });
-    }
-  }
+// That one stays lost whether the tests pass or fail is test-gate.test.mjs's: here each way it is lost, one whose tests fail
+// on main's own failure, for which no fix of main's is filed, and one on a board that waits for Merge.
+/** @type {{how: keyof typeof CANCELS, tests?: any, held?: boolean, when?: string}[]} */
+const LOST = [
+  ...Object.keys(CANCELS).map((how) => ({ how: /** @type {keyof typeof CANCELS} */ (how) })),
+  { how: 'closed', tests: (during) => failingOnMain(['scan.test.mjs'], { same: false, during }), when: " that fail on main's own failure" },
+  { how: 'closed', held: true, when: ' on a board that waits for Merge' },
+];
+for (const { how, tests = passing, held = false, when = '' } of LOST) {
+  test(`a build ${how} during its land's tests${when} stays so, and its thread says it didn't land`, async (t) => {
+    const { cancel, says } = CANCELS[how];
+    onHome(t);
+    const repo = scratchRepo();
+    if (held) heldBoard();
+    await built(repo);
+    const main = git(repo, 'rev-parse', 'main');
+    let left;
+    const r = await finishWith(tests(async () => {
+      await cancel();
+      left = itemOf();
+    }));
+    assert.equal(r.code, 0, r.err);
+    assert.match(r.out, /not landed: .* was closed, sent back or stopped while its land ran/);
+    assert.equal(git(repo, 'rev-parse', 'main'), main, 'main stays');
+    assert.deepEqual([itemOf(), record().rerun, asked().length], [left, undefined, 0]);
+    assert.deepEqual(threadOf().filter((m) => m.line === 'land-cancelled').map((m) => m.text), [says]);
+  });
 }
 
 // [A build nobody wants any more leaves the test gate at once](../docs/adr/2026-12-23-1830-a-build-nobody-wants-any-more-leaves-the-test-gate-at-once.md)
-for (const [how, { cancel, says }] of Object.entries(CANCELS)) {
-  test(`a build ${how} while its land waits for a test turn leaves the line untested, with its branch as it was and no fault on its thread`, async (t) => {
-    onHome(t);
-    const repo = scratchRepo();
-    await built(repo);
-    const tip = git(repo, 'rev-parse', 'me/orch/a1');
-    let left, tested = false;
-    // The land is no part of #9's turn, which #9's own commands are inside.
-    const apart = AsyncLocalStorage.snapshot();
-    const r = await testTurn('#9', async () => {
-      const landing = apart(() => finishWith(passing(() => { tested = true; })));
-      const waits = Promise.withResolvers();
-      const { renameSync } = fs;
-      const mocked = t.mock.method(fs, 'renameSync', (from, to) => {
-        renameSync(from, to);
-        if (String(to).includes('landtest.queue')) waits.resolve(null);
-      });
-      await waits.promise;
-      mocked.mock.restore();
-      await cancel();
-      left = itemOf();
-      return landing;
-    }, { say: () => {} });
-    assert.equal(r.code, 0, r.err);
-    assert.deepEqual([tested, git(repo, 'rev-parse', 'me/orch/a1'), itemOf(), record().rerun], [false, tip, left, undefined]);
-    assert.deepEqual(threadOf().filter((m) => ['land-cancelled', 'land-failed', 'tests-stopped'].includes(m.line)).map((m) => m.text), [says]);
-  });
-}
+test('a build closed while its land waits for a test turn leaves the line untested, with its branch as it was and no fault on its thread', async (t) => {
+  const { cancel, says } = CANCELS.closed;
+  onHome(t);
+  const repo = scratchRepo();
+  await built(repo);
+  const tip = git(repo, 'rev-parse', 'me/orch/a1');
+  let left, tested = false;
+  // The land is no part of #9's turn, which #9's own commands are inside.
+  const apart = AsyncLocalStorage.snapshot();
+  const r = await testTurn('#9', async () => {
+    const landing = apart(() => finishWith(passing(() => { tested = true; })));
+    const waits = Promise.withResolvers();
+    const { renameSync } = fs;
+    const mocked = t.mock.method(fs, 'renameSync', (from, to) => {
+      renameSync(from, to);
+      if (String(to).includes('landtest.queue')) waits.resolve(null);
+    });
+    await waits.promise;
+    mocked.mock.restore();
+    await cancel();
+    left = itemOf();
+    return landing;
+  }, { say: () => {} });
+  assert.equal(r.code, 0, r.err);
+  assert.deepEqual([tested, git(repo, 'rev-parse', 'me/orch/a1'), itemOf(), record().rerun], [false, tip, left, undefined]);
+  assert.deepEqual(threadOf().filter((m) => ['land-cancelled', 'land-failed', 'tests-stopped'].includes(m.line)).map((m) => m.text), [says]);
+});
 
 // [One heavy job runs at a time on the host](../docs/adr/2026-12-24-0130-one-heavy-job-runs-at-a-time-on-the-host.md)
 test("a land's wait that moves three times is one thread line, and its live status names the last place", async (t) => {

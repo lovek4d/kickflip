@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openTab } from '../shared/chrome.mjs';
-import { chromeInstalled, sharedChrome } from '../shared/test-helpers.mjs';
+import { chromeInstalled, setScreen, sharedChrome } from '../shared/test-helpers.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
 const chrome = sharedChrome();
@@ -66,15 +66,14 @@ ${SCRIPTS.map((f) => `<script src="${pub}${f}.js"></script>`).join('')}
 const WIDTHS = [390, 1280];
 const HEIGHT = 760;
 /** @param {{width: number, height?: number, touch?: boolean, count?: number, scheme?: string}} at @param {(v: any) => Promise<void>} body */
-async function withSheet({ width, height = HEIGHT, touch = false, count = 3, scheme = 'light' }, body) {
+async function withSheet({ width, height = HEIGHT, touch = width < 900, count = 3, scheme = 'light' }, body) {
   const file = path.join(tempDir('qs-page-'), 'page.html');
   fs.writeFileSync(file, page(count));
   const tab = await openTab(chrome.port);
   try {
     await tab.cdp('Page.enable');
     await tab.cdp('Emulation.setFocusEmulationEnabled', { enabled: true });
-    await tab.cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
-    if (touch) await tab.cdp('Emulation.setTouchEmulationEnabled', { enabled: true });
+    await setScreen(tab, { width, height, touch });
     await tab.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] });
     const loaded = /** @type {Promise<void>} */ (new Promise((resolve) => { const off = tab.on((m) => { if (m.method === 'Page.loadEventFired') { off(); resolve(); } }); }));
     await tab.cdp('Page.navigate', { url: `file://${file}` });
@@ -256,7 +255,7 @@ for (const [width, height] of [[874, 402], [956, 440]]) {
 }
 
 test('a phone upright with the keyboard up keeps the pill and the Resolved band', { skip: !chromeInstalled }, async () => {
-  await withSheet({ width: 390, touch: true }, async ({ run, tap, frames }) => {
+  await withSheet({ width: 390 }, async ({ run, tap, frames }) => {
     await tap(`${Q(1)} textarea`);
     await run(`view(336)`);
     await frames();
@@ -320,9 +319,10 @@ const SHOWING = `t.sheet.open && !t.sheet.classList.contains('closing')`;
 // Whether that question's first line or note box is in what the list shows.
 const inView = (n) => `['.row', 'textarea'].some((part) => { const r = t.box('${Q(n)} ' + part); const b = t.box('.reader-body'); return r.top >= b.top - 1 && r.bottom <= b.bottom + 1; })`;
 
+// With no finger at either width, as a narrow window on a desktop has none: on a phone Return adds a line.
 for (const width of WIDTHS) {
   test(`at ${width}px ↵ in a note sends its question alone, the sheet moves to the next unanswered one and closes after the last`, { skip: !chromeInstalled }, async () => {
-    await withSheet({ width }, async ({ run, tap, type, enter }) => {
+    await withSheet({ width, touch: false }, async ({ run, tap, type, enter }) => {
       await tap(`${Q(1)} .opt`);
       await tap(`${Q(3)} textarea`);
       await type('later');
@@ -395,8 +395,7 @@ test('↵ sends nothing with neither a pick nor a note, ending an IME compositio
 });
 
 test('on a phone Return adds a line and sends nothing', { skip: !chromeInstalled }, async () => {
-  await withSheet({ width: 390 }, async ({ run, tap, type, enter, cdp }) => {
-    await cdp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+  await withSheet({ width: 390 }, async ({ run, type, enter }) => {
     assert.equal(await run(`matchMedia('(hover: hover) and (pointer: fine)').matches`), false);
     await run(`t.$('${Q(1)} textarea').focus()`);
     await type('words');

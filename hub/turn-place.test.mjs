@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { openTab } from '../shared/chrome.mjs';
-import { chromeInstalled, sharedChrome } from '../shared/test-helpers.mjs';
+import { chromeInstalled, setScreen, sharedChrome } from '../shared/test-helpers.mjs';
 
 const chrome = sharedChrome();
 const SIDE = 874;
@@ -105,9 +105,7 @@ async function onPhone(t, steps) {
     if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
     return r.result.value;
   };
-  const size = (width, height) => tab.cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: true });
-  await size(ACROSS, SIDE);
-  await tab.cdp('Emulation.setTouchEmulationEnabled', { enabled: true });
+  await setScreen(tab, { width: ACROSS, height: SIDE, touch: true });
   await tab.cdp('Page.enable');
   await tab.cdp('Page.addScriptToEvaluateOnNewDocument', { source: `addEventListener('DOMContentLoaded', () => {}); (${harness})()` });
   const loaded = new Promise((ok) => { const off = tab.on((m) => { if (m.method === 'Page.loadEventFired') { off(); ok(undefined); } }); });
@@ -119,7 +117,7 @@ async function onPhone(t, steps) {
     upright = !upright;
     await ev('T.rest()');
     await ev(`T.turn(${px})`);
-    if (upright) await size(ACROSS, SIDE); else await size(SIDE, ACROSS);
+    await setScreen(tab, upright ? { width: ACROSS, height: SIDE } : { width: SIDE, height: ACROSS });
     await ev('T.settle()');
   };
   await steps({ ev, turn });

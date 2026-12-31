@@ -172,12 +172,3 @@ test("a rebase run's builder done still tests in its own command, and words pass
   await passes(b.board);
   assert.deepEqual([b.lands.length, b.item().land, await owed(b)], [0, undefined, ['calls']]);
 });
-
-test('builder done refuses uncommitted changes at once, with the build still its builder\'s', async (t) => {
-  const b = await servedBuild(t, { open: true });
-  fs.writeFileSync(path.join(b.worktree, 'more.txt'), 'more\n');
-  const refused = await done();
-  assert.equal(refused.code, 1);
-  assert.match(refused.err, /has uncommitted changes; commit them there first/);
-  assert.deepEqual([b.record().done, b.item().land, b.lands.length], [undefined, undefined, 0]);
-});
