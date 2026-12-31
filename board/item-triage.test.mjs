@@ -199,7 +199,7 @@ test("a New task's intake wait asks for item triage first, then investigation, a
   const wait = orchestratorWaits(b).find((w) => w.kind === 'intake');
   assert.equal(wait.key, 'w/T-1');
   assert.match(wait.next, /^Triage the new task first, from what you know of the board, reading no code: item triage w\/T-1 --title "<type>\(<scope>\): <summary>" --phase discussing .*--fold-into <task> for a duplicate\. On a board whose repo isn't kickflip's own, [^.]* takes --no-ticket\. Then investigate/);
-  assert.match(wait.next, /Likely related \(check them, don't hunt\): w\/T-2 "feat\(board\): the header stays pinned on scroll"\. Does w\/T-1 make any of them unnecessary\? Read both, move what is worth keeping with item notes, then item replace <old> --with w\/T-1 --text "<why>"; if none, go on\.$/);
+  assert.match(wait.next, /Likely related \(check them, don't hunt\): w\/T-2 "feat\(board\): the header stays pinned on scroll"\. Fold w\/T-1 into an unstarted one of the same feature or fix, or one it makes unnecessary into w\/T-1: read both, move what is worth keeping with item notes, then item replace <dropped> --with <kept> --text "<why>"\. Else say why w\/T-1 stands alone\.$/);
 });
 
 test("a New task's intake wait carries the ask's whole text in place of a title", () => {
@@ -217,7 +217,7 @@ test("a Quick build ask's intake wait asks for item triage with no phase, which 
     files: [{ slug: 'w', agents: {}, itemFile: { items: [{ id: 'T-1', title: 'Pin the header', created: '2026-11-15T07:00:01Z', lane: 'todo', from_ask: 'a1', ...STARTED }] } }],
   });
   const wait = orchestratorWaits(b).find((w) => w.kind === 'intake');
-  assert.match(wait.next, /^Triage the new task first, from what you know of the board, reading no code: the owner tapped Start, so item triage w\/T-1 --title "<type>\(<scope>\): <summary>" --summary "<your understanding of the task>" \[--relate <keys>\] \[--parent <key> \[--split\]\] \[--blocked-by <keys>\] \[--ticket <id>\] stages it, taking no --phase\. On a board whose repo isn't kickflip's own, [^.]* takes --no-ticket\. Then judge it as any staged task: item notes, then the checks a staged task gets \(check that no open or merged task/);
+  assert.match(wait.next, /^Triage the new task first, from what you know of the board, reading no code: the owner tapped Start, so item triage w\/T-1 --title "<type>\(<scope>\): <summary>" --summary "<your understanding of the task>" \[--relate <keys>\] \[--parent <key>\] \[--blocked-by <keys>\] \[--ticket <id>\] stages it, taking no --phase\. On a board whose repo isn't kickflip's own, [^.]* takes --no-ticket\. Then judge it as any staged task: item notes, then the checks a staged task gets \(check that no open or merged task/);
   assert.match(wait.next, /\), then item set w\/T-1 --phase ready --text "<what you checked>" at any size, or --phase discussing with a thread line saying why, then a grill's or prototype's brief \(item_brief\)\. Where something goes wrong and why isn't confirmed, send a reader first: [^.]*\.$/);
   assert.doesNotMatch(wait.next, /--phase discussing --summary/);
 });

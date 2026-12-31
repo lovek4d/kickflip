@@ -5,7 +5,7 @@ import { LINE_WORDS } from './line-length.mjs';
 import { CAUSE_FIRST } from './reader-waits.mjs';
 import { STAGING_CHECKS } from './staging-next.mjs';
 
-const TRIAGE_LINKS = '[--relate <keys>] [--parent <key> [--split]] [--blocked-by <keys>] [--ticket <id>]';
+const TRIAGE_LINKS = '[--relate <keys>] [--parent <key>] [--blocked-by <keys>] [--ticket <id>]';
 const TRIAGE_SUMMARY = '--summary "<your understanding of the task>"';
 const TRIAGE = (key) => `item triage ${key} --title "<type>(<scope>): <summary>" --phase discussing ${TRIAGE_SUMMARY} ${TRIAGE_LINKS}, or --fold-into <task> for a duplicate`;
 // [One stored mark keeps a task off the tracker](../docs/adr/2026-12-25-1340-one-stored-mark-keeps-a-task-off-the-tracker.md)

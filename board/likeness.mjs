@@ -54,9 +54,9 @@ export const nearest = (like, it, others, { least, most }) => others.filter((o) 
 
 export const namedList = (tasks) => tasks.map((t) => `${t.key} "${t.title}"`).join(', ');
 // What the orchestrator does with the open tasks listed as like task key.
-export const REPLACES = (key) => `Does ${key} make any of them unnecessary? Read both, move what is worth keeping with item notes, then item replace <old> --with ${key} --text "<why>"; if none, go on.`;
+export const REPLACES = (key) => `Fold ${key} into an unstarted one of the same feature or fix, or one it makes unnecessary into ${key}: read both, move what is worth keeping with item notes, then item replace <dropped> --with <kept> --text "<why>". Else say why ${key} stands alone.`;
 
-// The open tasks among a built board's items most like it, for its triage or once it is filed: the ones it may replace.
+// The open tasks among a built board's items most like it, for its triage or once it is filed: the ones to fold it with.
 export function relatedCandidates(items, it, notes) {
   const tasks = items.filter((o) => o.kind === 'work');
   return nearest(likenessOf(tasks, notes), it, tasks.filter((o) => o.lane !== 'done' && !o.unsorted), { least: LEAST_LISTED, most: LISTED });

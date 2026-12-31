@@ -2,6 +2,8 @@
 
 Status: accepted; the split's tasks go into no wave since [waves are dropped; deps and Related carry order and grouping](2026-11-14-1200-waves-are-dropped-deps-and-related-carry-order-and-grouping.md): they are Children of the original, ordered by their deps.
 
+Amended by [a task is split only when the owner asks](2026-12-31-1202-a-task-is-split-only-when-the-owner-asks.md): no grill proposes a split.
+
 The owner asked (11/07) whether a Discuss on a new task could end with the task broken into a wave of smaller cards, created from that one task, rather than a wave only grouping cards that already exist. Before this, a split happened only after filing: wave triage proposes splits for a lineup's unstarted cards, and the architecture review's audit card files a card per finding. No grill could split its own card.
 
 - **The grill planner proposes it**, on any grill, when the code shows the card has separable parts, each a build of its own (gh431-worth). It is one question for the whole breakdown, options "Split as proposed" and "Keep as one card" (gh431-approve), asked ahead of the prototype question, which stays last. Its context, and the planner's Grill notes, list each proposed card with its title, scope and files, and which build side by side.

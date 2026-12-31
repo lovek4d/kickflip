@@ -17,7 +17,7 @@ const wait = (kind, snapshot) => {
 test("a staged task's wait lists the checks against the whole board, and asks for its size with ready", () => {
   const next = wait('staging', { items: [card({ phase: 'staging', staged_at: at(1) })] });
   assert.match(next, /^Judge the staged task against the whole board, not only its own notes: read its notes and thread;/);
-  assert.match(next, /check that no open or merged task already covers it or overlaps its files, that the tasks it depends on or that should land first are linked \(item set --blocked-by\), that a related task's settled answers don't contradict it, that its size and model fit what its notes now ask, and that nothing it asks is left as a question for the owner/);
+  assert.match(next, /check that no open or merged task already covers it or overlaps its files, that no open, unstarted task is the same feature \(merge them with item replace\), that the tasks it depends on or that should land first are linked \(item set --blocked-by\), that a related task's settled answers don't contradict it, that its size and model fit what its notes now ask, and that nothing it asks is left as a question for the owner/);
   assert.match(next, /item set --phase ready --size <small\|large> --text "<what you checked>"/);
   assert.match(next, /for one whose block ended, read its answered questions against what landed and answer a stale one again with question settle <id> --note;/);
 });
@@ -87,7 +87,7 @@ test("a posted report's run wait says a task whose work is the read ends on its 
   // The run waits begin at RUN_WAITS_FROM (domain.mjs), after this file's day.
   const late = (minute) => at(minute).replace('2026-11-16', '2026-12-08');
   const next = wait('run', { items: [card({ phase: 'discussing' })], agents: { A1: { main: { kind: 'reader', model: 'opus', started: late(4), done: late(8), report: 'w__A1-1.report.md' } } } });
-  assert.match(next, /^Read the Claude Opus reader's report, data\/run-notes\/w__A1-1\.report\.md: fold what matters into the notes, .*A task whose work is the read builds nothing: ask one question per finding worth fixing \(File as a task or Skip\), file each pick as its own task, and end on thread w\/A1 --close, never --implement$/);
+  assert.match(next, /^Read the Claude Opus reader's report, data\/run-notes\/w__A1-1\.report\.md: fold what matters into the notes, .*A task whose work is the read builds nothing: ask one question per finding worth fixing \(File as a task or Skip\), file each pick unless an unstarted task about the same thing takes it, and end on thread w\/A1 --close, never --implement$/);
 });
 
 test("the owner's word on a building task says its builder never sees it until relayed with --quote", () => {
@@ -96,10 +96,10 @@ test("the owner's word on a building task says its builder never sees it until r
   assert.match(next, /Its builder never sees the owner's words: relay what belongs in the build with builder resume w\/A1 --quote <its event id> --summary "<100 characters or fewer>", or answer it$/);
 });
 
-test("a hand-back's calls wait says to file a Found call, retry a rebase run once, and record an owner step", () => {
+test("a hand-back's calls wait says where a Found call goes, to retry a rebase run once, and to record an owner step", () => {
   const handed = { A1: { main: { kind: 'claude', started: at(1), done: at(5), handed_back: at(5), calls: [{ at: at(3), text: 'x' }] } } };
   const next = wait('calls', { items: [card({ lane: 'progress', next: "Verify the builder's judgment calls" })], agents: handed });
-  assert.match(next, /file each "Found:" call as a task \(item add\), the task it came from closed or not/);
+  assert.match(next, /put each "Found:" call into an unstarted task about the same thing \(item notes\), and file it \(item add\), the task it came from closed or not, only when none is; a fix inside this feature that the builder can still make goes back to them;/);
   assert.match(next, /a rebase run that hands back is yours to try once before the owner/);
   assert.match(next, /a step only the owner can do once the code lands goes on the task with item set w\/A1 --owner-step "<the step>" \[--check "<check>"\]; then builder verified/);
 });

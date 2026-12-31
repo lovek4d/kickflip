@@ -36,7 +36,7 @@ const EVENT = { ...value("the ask's event id"), name: 'event', label: 'eventId',
 export const ITEM_COMMANDS = {
   'item set': ITEM_SET,
   'item add': {
-    says: "Files a new task, unstarted: with title, notes (or notes-from) and phase, plus parent, it files at once in that phase. Look first for a task that covers it. ask, by and parent instead file a builder's or planner's request, Triaging until item triage. Prints \"<label> added as <key>\": use that key; then the open tasks most like it, for you to say which it replaces (item replace). Its title and notes must link each task they name.",
+    says: "Files a new task, unstarted: with title, notes (or notes-from) and phase, plus parent, it files at once in that phase. Look first for a task that covers it. ask, by and parent instead file a builder's or planner's request, Triaging until item triage. Prints \"<label> added as <key>\": use that key; then the open tasks most like it, to fold it with one (item replace) or say why it stands alone. Its title and notes must link each task they name.",
     more: [
       'Never hand-edit the item file to add one. Refuses an id the file has. A task has no ticket unless --ticket links one or --new-ticket makes one. Without /<id> a task is keyed T-<n>, the next on the board, and a ticketed task takes its ticket\'s id (GH-<n> for issue #n).',
       'The board makes the task\'s own notes, <id>-notes.md beside its item file, read-only: "# <title>", Original task (the --from-ask words, an imported ticket\'s link, title and body, else From or Split from the --parent task, over the words it came with, or the nightly run --from-event names), Orchestrator triage holding the draft or --notes text, its title line dropped and headings one level down, and an empty Working notes.',
@@ -58,7 +58,7 @@ export const ITEM_COMMANDS = {
       relate: { ...RELATE, more: 'Shown as Related to on both: worth reading together, neither causing the other. Nothing is inherited.' },
       parent: { ...PARENT, more: 'A split, a follow-up, something found while building it. Its Parent lists it in Children, and the threads read Created ticket and Created from, blue. A task from the + or New task has none.' },
       'from-event': value('the suite-passed event a release task is filed from, in place of parent', { value: '<eventId>', more: 'Refuses any other kind of event, and --parent or --from-ask beside it.' }),
-      split: on('with parent, a split of that task', { more: "It copies the Parent's gates, the owner's prototype answer, so its grill never asks it again. It takes --phase staging, with a Marked as staged line, for your judgment, while Auto start is on, else --phase discussing; the other form is refused." }),
+      split: on('with parent, a split of that task, only when the owner asks', { more: "It copies the Parent's gates, the owner's prototype answer, so its grill never asks it again. It takes --phase staging, with a Marked as staged line, for your judgment, while Auto start is on, else --phase discussing; the other form is refused." }),
       'blocked-by': value('the tasks it waits on, as item set takes them', { value: IDS }),
       blocks: value('the tasks that wait on it', { value: IDS, more: 'Each gains it as Blocked by.' }),
       ticket: TICKET,
@@ -141,7 +141,7 @@ export const ITEM_COMMANDS = {
   },
   // docs/adr/2026-12-05-0040-the-board-cli-is-one-allowed-command.md
   'item split': {
-    says: 'Splits a task in one call: files each slice as a split of it, and each active task waiting on it moves to wait on them. Auto start on, the slices are staged; off, each offers Start. Close on, the task closes as Done; off, it stays open and offers Done. Prints "<file>/<id> split into <keys>", then which.',
+    says: 'Splits a task in one call, only when the owner asks: files each slice as a split of it, and each active task waiting on it moves to wait on them. Auto start on, the slices are staged; off, each offers Start. Close on, the task closes as Done; off, it stays open and offers Done. Prints "<file>/<id> split into <keys>", then which.',
     more: 'Each slice is filed as item add with --title, --notes-from, --parent and --split would. A task left open goes back to discussing, so nothing builds it, and the last line gives the reply to post there. One the Close switch may not close (waiting on an owner step, an agent still on it) is left open too. Every notes file is read before any slice is filed, and a task with an open part from an earlier split is refused.',
     args: [KEY],
     flags: {
@@ -197,7 +197,7 @@ export const ITEM_COMMANDS = {
       summary: words('a summary line'),
       relate: RELATE,
       parent: PARENT,
-      split: on('with parent, a split of that task'),
+      split: on('with parent, a split of that task, only when the owner asks'),
       'blocked-by': value('the tasks it waits on', { value: IDS, more: "The links are as item set's and item add's." }),
       ticket: TICKET,
       ...TICKET_MARK_FLAGS,

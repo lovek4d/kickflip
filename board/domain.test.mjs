@@ -2098,7 +2098,8 @@ test('a staging card stays in Todo waiting on the orchestrator, and is neither p
   assert.deepEqual([card('S1').lane, card('S1').staging, card('S1').ready, card('S1').next, card('S1').stagedAt], ['todo', true, false, null, at(1)]);
   const { next: stagingNext, ...staging } = card('S1').waits[0];
   assert.deepEqual(staging, { kind: 'staging', since: at(1), owed: at(1), picked: null, request: true, lead: 'Judge the staged task against the whole board' });
-  assert.match(stagingNext, /^Judge the staged task against the whole board, .*for a discussed task first fold what was agreed into a Build notes section with item notes; .*then item set --phase ready --size <small\|large> --text "<what you checked>", or --phase discussing and then a brief \(item_brief\): a grill's or prototype's for another round, or a reader's for a task with no code to change \(research, benchmarks, audits\), which never goes ready; where its notes answer a split question Split as proposed, file the split instead\. Where something goes wrong and why isn't confirmed, send a reader first: /);
+  assert.match(stagingNext, /^Judge the staged task against the whole board, .*for a discussed task first fold what was agreed into a Build notes section with item notes; .*then item set --phase ready --size <small\|large> --text "<what you checked>", or --phase discussing and then a brief \(item_brief\): a grill's or prototype's for another round, or a reader's for a task with no code to change \(research, benchmarks, audits\), which never goes ready\. Where something goes wrong and why isn't confirmed, send a reader first: /);
+  assert.ok(stagingNext.includes('that no open, unstarted task is the same feature (merge them with item replace)'), 'the check merges one feature into one task');
   assert.deepEqual([card('R1').staging, card('R1').ready, card('R1').waits], [false, true, []]);
   assert.deepEqual(pullOf(b.items).pullable, ['w/R1']);
   assert.equal('starts' in pullOf(b.items), false);
@@ -2699,7 +2700,7 @@ test("every unsorted new task's card or agent-added card is an intake wait from 
     return `Triage the new task first, from what you know of the board, reading no code: ${triage(key)}. ${kickflipTask} Then investigate: item notes, questions, a reply ${key}.`;
   };
   const kickflipTask = "On a board whose repo isn't kickflip's own, a task about kickflip itself (its scripts, settings, rules or how agents work there), titled with the scope kickflip, takes --no-ticket.";
-  const triage = (key) => `item triage ${key} --title "<type>(<scope>): <summary>" --phase discussing --summary "<your understanding of the task>" [--relate <keys>] [--parent <key> [--split]] [--blocked-by <keys>] [--ticket <id>], or --fold-into <task> for a duplicate`;
+  const triage = (key) => `item triage ${key} --title "<type>(<scope>): <summary>" --phase discussing --summary "<your understanding of the task>" [--relate <keys>] [--parent <key>] [--blocked-by <keys>] [--ticket <id>], or --fold-into <task> for a duplicate`;
   const cards = [asked('e1'), asked('e2')];
 
   const byBuilder = ask('e1', 1, { data: { text: 'Task e1', asked: { by: 'builder', ref: 'T-9', key: 'w/T-9' } } });

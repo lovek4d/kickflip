@@ -24,10 +24,10 @@ export function investigationOwed({ triaged, phase }, thread) {
 // docs/adr/2026-12-23-0132-a-reader-is-optional-for-a-new-task-and-a-build-reply-opens-with-its-solution.md
 // fromAsk: the ask the task came from, which reply takes; any other task is answered with thread.
 /** @param {{key: string, fromAsk?: string|null}} card */
-export const investigateNext = ({ key, fromAsk }) => `Investigate ${key}: write its notes (item notes), then ${fromAsk ? 'reply' : `answer in its thread (thread ${key} --text, with --implement when only Start is left)`}; a build or fix reply opens with how you'd solve it. ${CAUSE_FIRST} If reading would help you take it in (how to solve it, why it happens, whether it's already covered, its size, a split, what it touches), you may first send a reader (item_brief ${key} --kind ${READER}, --model sonnet suggested); none when what you know is enough.`;
+export const investigateNext = ({ key, fromAsk }) => `Investigate ${key}: write its notes (item notes), then ${fromAsk ? 'reply' : `answer in its thread (thread ${key} --text, with --implement when only Start is left)`}; a build or fix reply opens with how you'd solve it. ${CAUSE_FIRST} If reading would help you take it in (how to solve it, why it happens, whether it's already covered, its size, what it touches), you may first send a reader (item_brief ${key} --kind ${READER}, --model sonnet suggested); none when what you know is enough.`;
 
 // docs/adr/2026-11-21-1530-a-report-card-ends-on-its-report-and-the-owners-done.md
-const REPORT_ENDS = (key) => `A task whose work is the read builds nothing: ask one question per finding worth fixing (File as a task or Skip), file each pick as its own task, and end on thread ${key} --close, never --implement`;
+const REPORT_ENDS = (key) => `A task whose work is the read builds nothing: ask one question per finding worth fixing (File as a task or Skip), file each pick unless an unstarted task about the same thing takes it, and end on thread ${key} --close, never --implement`;
 // docs/adr/2026-12-25-0830-a-skill-runs-as-a-reader-and-a-report-that-fits-a-message-shows-in-the-thread.md
 const pagesWord = (pages) => (pages.length > 1 ? 'pages' : 'page');
 // The owner asked for what a skill hands back and reads it themselves.

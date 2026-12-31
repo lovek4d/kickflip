@@ -1,6 +1,6 @@
 # A split only splits, and each switch does its own half
 
-Status: accepted, 2026-12-25 (lovek4d/kickflip#2022). Supersedes [a split's tasks start on their own only with Auto start on](2026-12-22-0617-a-splits-tasks-start-on-their-own-only-with-auto-start-on.md) on when a part is staged, and [a split's ticket waits for Done unless the Close switch is on](2026-12-23-0156-a-splits-ticket-waits-for-done-unless-the-close-switch-is-on.md) on the return to In Review.
+Status: accepted, 2026-12-25 (lovek4d/kickflip#2022). Supersedes [a split's tasks start on their own only with Auto start on](2026-12-22-0617-a-splits-tasks-start-on-their-own-only-with-auto-start-on.md) on when a part is staged, and [a split's ticket waits for Done unless the Close switch is on](2026-12-23-0156-a-splits-ticket-waits-for-done-unless-the-close-switch-is-on.md) on the return to In Review. Amended by [a task is split only when the owner asks](2026-12-31-1202-a-task-is-split-only-when-the-owner-asks.md): no grill lists parts in a task's notes or asks about them.
 
 ## Context
 

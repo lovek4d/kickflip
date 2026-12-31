@@ -4,6 +4,8 @@ status: accepted
 
 # Splits and waves follow vertical slices with stated conflicts
 
+Amended by [a task is split only when the owner asks](2026-12-31-1202-a-task-is-split-only-when-the-owner-asks.md): no grill proposes a split, and its brief takes nothing from `/to-tickets`.
+
 This supersedes the grouping method of [a wave builds in phases](2026-11-04-0238-a-wave-builds-in-phases.md) ("group the cards into phases by the files and areas they touch"), which [a wave's cards wait only on the earlier cards they conflict with](2026-11-09-1321-a-waves-cards-wait-only-on-the-earlier-cards-they-conflict-with.md) already replaced for waiting. This decides how cards are cut, and when one names another.
 
 - **Vertical slices** (owner, #436 gh436-method): "Vertical slices with stated conflicts, in kickflip's own brief and SKILL.md text." Each card is one thin end-to-end behaviour a single builder lands and tests on its own.

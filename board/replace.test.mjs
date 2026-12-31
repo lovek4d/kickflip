@@ -38,7 +38,7 @@ const add = (title, words) => cli('item', 'add', 'audit', '--phase', 'discussing
 test('item add names the open tasks most like the new one, and none when nothing is close', async () => {
   const out = await add('fix(board): typing covers sheets', 'The iPhone keyboard hides a sheet.');
   const key = /added as (\S+)/.exec(out)[1];
-  assert.match(out, new RegExp(`\\nOpen tasks most like it: .*audit/OLD "fix\\(board\\): sheets hide behind the keyboard".*\\. Does ${key} make any of them unnecessary\\? .* item replace <old> --with ${key} --text "<why>"; if none, go on\\.`));
+  assert.match(out, new RegExp(`\\nOpen tasks most like it: .*audit/OLD "fix\\(board\\): sheets hide behind the keyboard".*\\. Fold ${key} into an unstarted one of the same feature or fix, or one it makes unnecessary into ${key}: .* item replace <dropped> --with <kept> --text "<why>"\\. Else say why ${key} stands alone\\.`));
   assert.doesNotMatch(await add('perf(hub): cache avatars', 'Slack pictures download twice.'), /most like it/);
 });
 

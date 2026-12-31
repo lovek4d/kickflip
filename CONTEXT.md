@@ -378,7 +378,7 @@ Rules: [a pull request with no reviewer asks the owner for one](docs/adr/2026-12
 _Avoid_: approvers, watchers
 
 **Task**:
-One unit of work on a board, usually one PR, kept in an **item file**. It is called by its ticket's id when it has a ticket from the board's **ticket source**, such as `#27` or `ENG-12`, and otherwise by its own number, `T-<n>`.
+One cohesive feature or fix on a board, whatever its size, usually one PR, kept in an **item file**. It is called by its ticket's id when it has a ticket from the board's **ticket source**, such as `#27` or `ENG-12`, and otherwise by its own number, `T-<n>`.
 Rules: [work items are tasks, and tickets attach to them](docs/adr/2026-11-13-1126-work-items-are-tasks-and-tickets-attach-to-them.md), [a task is a card with no ticket, keyed T-<n>](docs/adr/2026-11-09-1500-a-task-is-a-card-with-no-ticket-keyed-t-n.md), [a card is named by its board's ticket source](docs/adr/2026-11-02-2100-a-card-is-named-by-its-boards-ticket-source.md), [a task with no ticket shows its T-<n> on the badge](docs/adr/2026-11-17-0300-a-task-with-no-ticket-shows-its-t-n-on-the-badge.md), [tickets are made at ready](docs/adr/2026-11-10-1600-tickets-are-made-at-ready.md), [onboarding tasks never get a ticket or reach one](docs/adr/2026-12-25-0847-onboarding-tasks-never-get-a-ticket-or-reach-one.md), [one stored mark keeps a task off the tracker](docs/adr/2026-12-25-1340-one-stored-mark-keeps-a-task-off-the-tracker.md), [a board pulls in open GitHub issues no task names](docs/adr/2026-11-27-2345-a-board-pulls-in-open-github-issues-no-task-names.md).
 _Avoid_: card, ask (neither in anything the owner reads), ticket (an issue attached to a task)
 
@@ -461,8 +461,8 @@ Rules: [a card carries board-only tags](docs/adr/2026-11-22-0200-a-card-carries-
 _Avoid_: label, category
 
 **Split**:
-Breaking one task into smaller ones, each a build of its own, which become its Children. A grill proposes it, and the owner decides.
-Rules: [a grill can propose splitting its card into a wave](docs/adr/2026-11-07-1216-a-grill-can-propose-splitting-its-card-into-a-wave.md), [splits and waves follow vertical slices with stated conflicts](docs/adr/2026-11-09-2200-splits-and-waves-follow-vertical-slices-with-stated-conflicts.md), [waves are dropped; deps and Related carry order and grouping](docs/adr/2026-11-14-1200-waves-are-dropped-deps-and-related-carry-order-and-grouping.md), [a split only splits, and each switch does its own half](docs/adr/2026-12-25-0240-a-split-only-splits-and-each-switch-does-its-own-half.md).
+Breaking one task into smaller ones, each a build of its own, which become its Children. Only the owner asks for one.
+Rules: [a task is split only when the owner asks](docs/adr/2026-12-31-1202-a-task-is-split-only-when-the-owner-asks.md), [a grill can propose splitting its card into a wave](docs/adr/2026-11-07-1216-a-grill-can-propose-splitting-its-card-into-a-wave.md), [splits and waves follow vertical slices with stated conflicts](docs/adr/2026-11-09-2200-splits-and-waves-follow-vertical-slices-with-stated-conflicts.md), [waves are dropped; deps and Related carry order and grouping](docs/adr/2026-11-14-1200-waves-are-dropped-deps-and-related-carry-order-and-grouping.md), [a split only splits, and each switch does its own half](docs/adr/2026-12-25-0240-a-split-only-splits-and-each-switch-does-its-own-half.md).
 _Avoid_: breakdown, epic
 
 **Done archive**:

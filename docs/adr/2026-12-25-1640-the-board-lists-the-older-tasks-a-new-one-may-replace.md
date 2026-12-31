@@ -2,6 +2,8 @@
 
 lovek4d/kickflip#2064. Changes two things in [a new task is triaged in one command before it is investigated](2026-11-15-0730-a-new-task-is-triaged-in-one-command-before-it-is-investigated.md) and [triage runs once overnight on cards waiting on your answers](2026-11-04-1900-triage-runs-once-overnight-on-cards-waiting-on-your-answers.md): how likely related tasks are found, and what the night does about Todo.
 
+Amended by [a task is split only when the owner asks](2026-12-31-1202-a-task-is-split-only-when-the-owner-asks.md): filing also asks to fold the new task into an unstarted one of the same feature or fix.
+
 ## Context
 
 An audit the owner asked for found old tasks in Todo that newer ones had made unnecessary, and asked why neither filing nor the nightly triage had caught them.

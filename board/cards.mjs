@@ -1493,7 +1493,7 @@ async function fileItem(site, key, { tag, title, notes, notesFrom, before, deps,
   if (phase === 'ready') fail(`item add files a task discussing; ${NOT_STAGED}`);
   if (intake && site && phase === undefined && !later) fail(`item add files a task on a board: ${PHASE_OR_LATER}`);
   // A card an agent files stands alone from the start; an ask-born card starts from the ask's text instead.
-  if (intake && site && !ask && !(notes ?? '').trim() && notesFrom === undefined) fail('item add files a task with notes: pass --notes "<text>" or --notes-from <draft.md>, so the card stands alone; a split takes its slice of the parent\'s proposed split');
+  if (intake && site && !ask && !(notes ?? '').trim() && notesFrom === undefined) fail('item add files a task with notes: pass --notes "<text>" or --notes-from <draft.md>, so the card stands alone');
   // docs/adr/2026-12-08-0800-the-boards-own-lines-and-commits-name-each-ref-in-full.md
   const titled = refs && title !== undefined ? fillRefs(title, refs) : title;
   const proposes = await refuseSecondProposal(site, titled);

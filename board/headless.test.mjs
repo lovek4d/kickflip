@@ -358,16 +358,10 @@ test("a headless planner's brief names its card and its notes so far, spells its
   // docs/adr/2026-11-10-1600-tickets-are-made-at-ready.md: the grill never asks about a ticket, and says so.
   assert.ok(!grill.includes('ticket_gate') && !grill.includes('Create a ticket') && !proto.includes('ticket_gate'));
   assert.ok(grill.includes('Never ask whether to make a ticket: the board makes a task\'s ticket when it goes ready.'));
-  // docs/adr/2026-11-07-1216-a-grill-can-propose-splitting-its-card-into-a-wave.md: a grill proposes a split as one question.
-  assert.ok(grill.includes('separable parts') && grill.includes('"Split as proposed"') && grill.includes('"Keep as one task"'));
-  // docs/adr/2026-11-09-2200-splits-and-waves-follow-vertical-slices-with-stated-conflicts.md: the slicing comes from /to-tickets, the conflicts are named per card.
-  assert.ok(grill.includes('~/.claude/skills/to-tickets/SKILL.md') && grill.includes('step 3, "Draft vertical slices"'));
-  assert.ok(grill.includes('the earlier proposed tasks it waits on, or none'));
-  assert.ok(grill.includes('only when it builds on that task or shares its seam'));
-  assert.ok(!grill.includes('which tasks build side by side'));
-  // [A split only splits, and each switch does its own half](../docs/adr/2026-12-25-0240-a-split-only-splits-and-each-switch-does-its-own-half.md): the parts are in the task's notes, the question plain.
-  assert.ok(grill.includes('Your notes section lists the parts whole') && !grill.includes("The question's context lists each proposed task"));
-  assert.ok(!proto.includes('Split as proposed'));
+  // [A task is split only when the owner asks](../docs/adr/2026-12-31-1202-a-task-is-split-only-when-the-owner-asks.md): a
+  // grill's brief says nothing of splitting, and has a big task settled with the order to build it in.
+  assert.doesNotMatch(grill, /split|separable|to-tickets/i);
+  assert.ok(grill.includes('However big the task, keep it one build: settle it until it is well defined, and put the order to build it in into your notes section.'));
   // A grill sets no phase itself: the owner's Start tap moves the card, and prototypes the owner asked for are the
   // orchestrator's to brief.
   assert.ok(grill.includes('Where the owner asked for prototypes, or a rule here wants a UI prototype first, say so in that notes section, for the orchestrator to brief the prototype.'));
