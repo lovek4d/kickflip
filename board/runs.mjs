@@ -44,6 +44,7 @@ import path from 'node:path';
 import { editJSON, itemSources, namesIn, readJSON } from './files.mjs';
 import { buildNow, fileOf, FIXES, LANDERS, queuedPlanners, REBASES, saveRun, TRACKED, trackLaunch } from './run-files.mjs';
 import { editItem, editRecord } from './edit-item.mjs';
+import { liftAsk, toVerify } from './done-lift.mjs';
 import { agentMayRun, hasBuilder, landByBuilder, launchRun, launchedAgents, launchLives, pidAlive, releaseLaunch, rerunBrief, resumeBrief, resumeBuilder, sessionIdOf } from './headless.mjs';
 import { modelName } from './agent-names.mjs';
 import { launchedSession } from './card-agents.mjs';
@@ -1154,16 +1155,14 @@ export async function isVerified(site, key) {
   return (await Promise.all((await builderFiles(source.dir, item.id)).map((f) => readRecord(f)))).some((r) => r?.verified);
 }
 
-// The session's review puts each deferred ask to the owner before it marks the calls verified. A build handed back with
-// no calls is marked too, as builder done with none finishes.
+// The session's review puts each deferred ask to the owner before it marks the calls verified (done-lift.mjs toVerify).
 // On a fix run, the checks its calls find not caused by the change are excused on the PR's head (ci-fix.mjs excuseChecks).
 // The land that follows closes the card with note and commits as title (ready-land.mjs landReady).
 /** @param {any} site @param {string} key @param {{dir?: string, agent?: string, note?: string, title?: string}} f */
 export async function verifyCalls(site, key, { dir, agent = 'main', note, title }) {
   const file = await builderFile(site, key, dir, agent);
   const record = await readRecord(file);
-  const noCallsBack = Boolean(record?.done && record.handed_back) && !record.calls?.length;
-  if (!unverifiedCalls(record).length && !noCallsBack) fail(`${key} has no unverified judgment calls${agent === 'main' ? '' : ` from agent ${agent}`}; builder calls ${key} lists them`);
+  if (!await toVerify(site, key, record)) fail(`${key} has no unverified judgment calls${agent === 'main' ? '' : ` from agent ${agent}`}; builder calls ${key} lists them`);
   if (site) {
     const put = new Set((await readOwner(site, { items: [] })).items?.filter((q) => q.topic === `item:${key}` && q.ask).map((q) => q.ask));
     const owed = (await builderAsks(site, key)).find((a) => a.deferred && a.agent === agent && !put.has(a.id));
@@ -1178,7 +1177,7 @@ export async function verifyCalls(site, key, { dir, agent = 'main', note, title 
     if ((now.calls?.length ?? 0) > (record.calls?.length ?? 0)) fail(`${key}'s builder recorded another judgment call as this ran; read it with builder calls ${key}, then verify them`);
     now.verified = { at: new Date().toISOString(), ...(note === undefined ? {} : { note: text(note, '--note') }), ...(title === undefined ? {} : { title }) };
   });
-  if (site && !dir) await (ownsBuild(agent) ? dropRerun : settleLand)(site, key);
+  if (site && !dir) await (ownsBuild(agent) ? dropRerun : settleLand)(site, key).then(() => liftAsk(site, key));
   return file;
 }
 

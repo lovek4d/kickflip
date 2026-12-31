@@ -284,6 +284,8 @@ export interface Item {
   owner_check?: { check: string; since: string; broken?: unknown };
   /** the orchestrator's ask for the owner's Start or Done, until the next thing said or done on the task (owner-ask.mjs) */
   waits_on_owner?: { on: string; at: string };
+  /** when the owner was last asked for Done on a task with a build to land, which is held until it is sent on (done-ask.mjs) */
+  done_asked?: string;
   /** every stretch it waited on the owner, oldest first, kept for good */
   owner_waits?: OwnerWait[];
   /** its own block, one record whoever set it (blocks.mjs): the words to check before it ends, if any */

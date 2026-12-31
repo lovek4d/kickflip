@@ -44,7 +44,7 @@ import { briefsDue, resumesDue, unlaunched } from './briefs-due.mjs';
 import { agentsOf } from './card-agents.mjs';
 import { isRequest, planningOf } from './planner-requests.mjs';
 import { startOf } from './ask-start.mjs';
-import { checkingSince, closedAt, dueRerun, handedBackAt, landRests, landRound, newestBuild, unverifiedCalls } from './land-records.mjs';
+import { awaitsCheck, checkingSince, closedAt, dueRerun, handedBackAt, landRests, landRound, newestBuild, unverifiedCalls } from './land-records.mjs';
 import { closedByOwner } from './close-cause.mjs';
 import { openLand, readLand } from './land-state.mjs';
 import { atLastPlace, byTime, isMove, landingOf, waitsOver } from './landing-line.mjs';
@@ -58,7 +58,8 @@ import { buildFailedWait, buildKind, orchestratorWroteAt, taskBuild } from './ta
 import { checksOf } from './board-checks.mjs';
 import { ASK_WAITS, withHub } from './with-hub.mjs';
 import { needsAnswer } from './needs.mjs';
-import { askNext, callsStep, replyNext, UNOWNED_NEXT } from './builder-message-next.mjs';
+import { askNext, checkStep, replyNext, UNOWNED_NEXT } from './builder-message-next.mjs';
+import { doneAsked } from './done-ask.mjs';
 import { placeInQueue, pullableCard, pullQueue, pullsOf } from './pull-queue.mjs';
 import { addBuilderLines } from './builder-line.mjs';
 import { STAGING_STEP } from './staging-next.mjs';
@@ -370,7 +371,7 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
     // stopped reads so until the next tap.
     // Stale is the board's own reading of no updates: a run silent or gone. Stalled is the
     // orchestrator's flag (item stall), its reason, until a message on the card.
-    stale: lane !== 'done' && Boolean(builder?.stale || quiet.length), stalled: it.stalled?.reason || null, ownerWait: closeMarked && doneTaken ? null : it.waits_on_owner?.on ?? null,
+    stale: lane !== 'done' && Boolean(builder?.stale || quiet.length), stalled: it.stalled?.reason || null, ownerWait: closeMarked && doneTaken ? null : it.waits_on_owner?.on ?? null, doneAsked: doneAsked(it),
     landStopped: lane === 'review' && mergeReady && it.merge_ready.stopped && String(it.merge_ready.stopped) > String(it.merge_ready.tapped || '')
       ? { words: stoppedWords('land', it.merge_ready.stopped_by), at: it.merge_ready.stopped } : null,
     ticket: ticketOf(tickets, it.ticket, { repo }),
@@ -1218,7 +1219,7 @@ export function pullOf(items, { cap = MAX_IMPLEMENTERS, hold = [] } = {}) {
   const helpers = open.flatMap((i) => (i.agents || []).filter((a) => a.kind === HELPER && !a.started && !a.done).map((a) => ({ key: i.key, name: a.name })));
   const free = Math.max(0, cap - inProgress);
   const queue = pullable.filter((k) => !hold.includes(k));
-  return { idle: !busy && !open.some((i) => i.waitsOn === 'checking'), pullable, retitle, queue, pulls: pullsOf(queue, ready, free), helpers, held: inProgress, free };
+  return { idle: !busy && !open.some(awaitsCheck), pullable, retitle, queue, pulls: pullsOf(queue, ready, free), helpers, held: inProgress, free };
 }
 
 // docs/adr/2026-11-07-0115-the-orchestrator-sorts-new-tasks-itself.md
@@ -1597,8 +1598,7 @@ function orchestratorWaitsOf(it, facts, { answeredAt, startFailed, hands }) {
       unblocked,
       // A gone builder waiting on its own ask is the ask's wait, and one whose blocker never landed the unblocked wait's. A block holds a build, not a planner.
       !halted && it.builder?.stale && !(it.blocked && !it.builder.planner) && !(idle && (facts.ask || unblocked || landing)) && buildStale(it),
-      it.waitsOn === 'checking' && (facts.unverified ? { kind: 'calls', since: facts.checkingAt, ...callsStep(it.key, facts.next) }
-        : !halted && !landing && { kind: 'checking', since: facts.checkingAt, next: facts.next || 'Land the checked build' }),
+      awaitsCheck(it) && checkStep(it, facts, halted || landing),
       landing,
       it.grilling && facts.grillAt && !running('grill') && !briefed('grill') && { kind: 'grill', since: facts.grillAt, next: 'Start the grill asked for' },
       it.prototyping && facts.prototypeAt && !running('prototype') && !briefed('prototype') && { kind: 'prototype', since: facts.prototypeAt, next: 'Draw the prototype asked for' },

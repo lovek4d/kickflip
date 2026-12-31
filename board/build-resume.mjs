@@ -67,11 +67,13 @@ export async function markRerun(site, key, { agent, file }, news, pr) {
 // A land of a closed build that refused (ready-land.mjs landReady: failing tests, a conflict, any other refusal), why the
 // whole refusal, its failing tests named: the build's own builder resumes with it (markRerun), joining any words the
 // orchestrator queued, and keeps its verification, so its builder done makes it ready again; its land reads fixing meanwhile, so no lander takes
-// it. A blocked card's refusal is no try: it lands once nothing blocks it. A build the board can't resume
-// (no Claude session it launched) is left to the land pass. hit is the refusal's. → whether its builder resumes
+// it. A blocked card's refusal is no try: it lands once nothing blocks it. A build held since an ask for Done
+// (done-ask.mjs) resumes nobody, and nor does one the board can't resume (no Claude session it launched), which is left
+// to the land pass. hit is the refusal's. → whether its builder resumes
 /** @param {any} site @param {string} key @param {string} why @param {import('./stored.d.ts').LandHit} [hit] */
 export async function landFailed(site, key, why, hit) {
-  if (blockWordsOf(await shownCard(site, key))) return false;
+  const card = await shownCard(site, key);
+  if (card.doneAsked || blockWordsOf(card)) return false;
   const build = await newsBuild(site, key);
   if (!build?.record.done || !resumable(build.record)) return false;
   await markRerun(site, key, build, { from: 'land', text: why, hit });
@@ -81,11 +83,11 @@ export async function landFailed(site, key, why, hit) {
 // [A builder hands off at once, and the board checks the build](../docs/adr/2026-12-22-1130-a-builder-hands-off-at-once-and-the-board-checks-the-build.md)
 // The check of the card's handed-off build failed (build-check.mjs checkBuild), why the whole refusal: its builder
 // resumes with it. On a blocked card the mark waits for the block to end, as every resume does. → whether it resumes:
-// not when the board didn't launch it. hit is the refusal's.
+// not when the board didn't launch it, or the build is held since an ask for Done (done-ask.mjs). hit is the refusal's.
 /** @param {any} site @param {string} key @param {string} why @param {import('./stored.d.ts').LandHit} [hit] */
 export async function checkFailed(site, key, why, hit) {
   const build = await newsBuild(site, key);
-  if (!build || !resumable(build.record)) return false;
+  if (!build || !resumable(build.record) || (await shownCard(site, key)).doneAsked) return false;
   await markRerun(site, key, build, { from: 'check', text: why, hit });
   return true;
 }

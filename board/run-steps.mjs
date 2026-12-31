@@ -3,7 +3,7 @@
 // board's row in the sidebar (needs.mjs) all read it from here. It writes nothing and reads only what it is given.
 import { BRIEF_KINDS, beside, briefingWords, builds, kindNow, liveWords, plans, rowOf, runsBeside } from './agent-kinds.mjs';
 import { STAGED_PHASES } from './briefs-due.mjs';
-import { newestBuild } from './land-records.mjs';
+import { awaitsCheck, newestBuild } from './land-records.mjs';
 import { VERIFYING } from './landing-line.mjs';
 import { sectionOf } from './resumed-rows.mjs';
 import { stopOf } from './stop-words.mjs';
@@ -42,7 +42,7 @@ function closedBuild(it, build) {
     if (line.tone === 'danger') return null;
     return { state: line.tone === 'quiet' ? 'paused' : it.land.state === 'fixing' ? 'working' : 'verifying', words: line.step, since: line.since };
   }
-  return it.waitsOn === 'checking' && !it.stalled ? { state: 'verifying', words: REVIEW, since: build.handed_back ?? build.done } : null;
+  return awaitsCheck(it) && !it.stalled ? { state: 'verifying', words: REVIEW, since: build.handed_back ?? build.done } : null;
 }
 function openRun(it, a, build) {
   // Stopped, its record left open, or briefed, and its agent not started.

@@ -25,6 +25,7 @@ import { readThreadLog, threadFile, readAskLinks, askCardOf, messageText, cardNa
 import { checkClose, hasOpenQuestion } from './questions.mjs';
 import { editJSON, readJSON } from './files.mjs';
 import { editRecord } from './edit-item.mjs';
+import { doneAsked } from './done-ask.mjs';
 import { withFileLock } from '../hub/locks.mjs';
 import { askItem } from './ask-item.mjs';
 import { readBoardSettings } from './settings.mjs';
@@ -207,6 +208,8 @@ export async function finishCard(site, key, { text, closing, ownerStep, check, r
     // Nothing is resumed, verified again or filed for a card that no longer wants its land or its push: its thread says
     // why its code went nowhere.
     if (e.cancelled) {
+      // A held build keeps its land, to go once it is sent on.
+      if (e.held) await settleLand(site, key, e.cancelled);
       await appendStatus(site, key, 'land-cancelled', { why: e.cancelled, push: reviewed });
       return { said: e.message, lines: [] };
     }
@@ -419,6 +422,8 @@ async function landCard(site, key, { tree, ref, base, remote, repo: given, dir, 
     // a question asked since the land began would refuse the close after main moved, so it holds the land before.
     const beforeMainMoves = async () => {
       await lastCheck();
+      // The one thing that can't be taken back, so an ask for Done since the land began stops it here (done-ask.mjs).
+      if (go && doneAsked((await loadToChange(site, key)).item)) throw Object.assign(new BoardError(`${ref} didn't land: the owner was asked for Done on it while its land ran`), { cancelled: 'asked for Done', held: true });
       if (await hasOpenQuestion(site, key)) throw Object.assign(new BoardError(`${ref} has an open question, so it lands once that is answered`), { asking: true });
       await sync();
     };

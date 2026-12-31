@@ -9,15 +9,15 @@ const fixOf = ({ head, failing }) => `${head ?? ''}:${failing.join(',')}`;
 // The head a fix, fixOf's, is for.
 const headOf = (fix) => fix.slice(0, fix.indexOf(':'));
 
-// For built items: the open work cards with a red PR waiting for a run (redCI, redsOf's, in its order), not blocked, each
-// with the first of them a run can work on. One is keyed on its head and its failing checks (sent, fixes.json, has the
+// For built items: the open work cards with a red PR waiting for a run (redCI, redsOf's, in its order), neither blocked
+// nor held since an ask for Done (done-ask.mjs), each with the first of them a run can work on. One is keyed on its head and its failing checks (sent, fixes.json, has the
 // runs already started, so a head is fixed once). The checks a verified fix run excused on that head (excused) are left
 // out of the key, and a PR failing only those gets no run. Nor does one whose last run pushed nothing, until its base
 // moves (held).
 // → [{key, pr, repo?, baseRefName?, branch, failing, fix, ran: what ranOn records once the run starts}], repo set for a
 // PR in another repo than the board's, baseRefName the branch the PR targets
 export function fixesDue(items, sent) {
-  return items.filter((i) => i.kind === 'work' && !i.blocked && i.lane !== 'done').flatMap((i) => (i.redCI ?? []).flatMap((red) => {
+  return items.filter((i) => i.kind === 'work' && !i.blocked && !i.doneAsked && i.lane !== 'done').flatMap((i) => (i.redCI ?? []).flatMap((red) => {
     const { pr, repo, baseRefName, head, branch, base, excused } = red;
     const failing = red.failing.filter((c) => !excused.includes(c));
     if (red.held || red.failing.length && !failing.length) return [];

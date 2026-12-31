@@ -1,5 +1,6 @@
 // The Nexts that have the orchestrator write to a task's builder, or wait on one, each command with its message's
 // one-line summary.
+import { heldNote } from './done-ask.mjs';
 import { SUMMARY_FLAG } from './line-length.mjs';
 
 export const resumeWith = (key, what) => `builder resume ${key} --text "<${what}>" ${SUMMARY_FLAG}`;
@@ -23,6 +24,13 @@ const CALLS_HOW = (key) => `read each with builder calls ${key} against the task
 export const callsStep = (key, next) => {
   const lead = next || "Verify the builder's judgment calls";
   return { lead, next: `${lead}: ${CALLS_HOW(key)}` };
+};
+// The orchestrator's wait on the check of built card it: calls while one is unverified, else checking, unless covered,
+// or false for none. A build held since an ask for Done says so first, as verifying it lands it (done-ask.mjs).
+export const checkStep = (it, { unverified, checkingAt: since, next }, covered) => {
+  const held = it.doneAsked ? heldNote(it.key) : null;
+  if (!unverified) return !covered && { kind: 'checking', since, next: held ?? (next || 'Land the checked build') };
+  return { kind: 'calls', since, ...callsStep(it.key, held ? `${held}. ${next || "Verify the builder's judgment calls"}` : next) };
 };
 // ask: the builder's open ask, {id, text}.
 export const askNext = (key, { id, text }) => `Answer the builder's ask: ${text}: builder answer ${key} ${id} --text "<answer>" ${SUMMARY_FLAG} from the task's notes, thread and the owner's words, or builder defer ${key} ${id} --text "<what to carry on with>" ${SUMMARY_FLAG} when you aren't confident or the owner's opinion is wanted; never ask the owner mid-build`;

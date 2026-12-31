@@ -21,6 +21,11 @@ export const unverifiedCalls = (record) => (record?.calls || []).filter((c) => !
 export const onlyChecked = (land, records) => land?.state === 'checking' || (land?.state === 'fixing'
   && (land.from === 'check' || (land.from === 'orchestrator' && !(newestReady(records) && !records.some((r) => unverifiedCalls(r).length)))));
 
+// [A task asked for Done owes nothing about its build](../docs/adr/2026-12-31-1524-a-task-asked-for-done-owes-nothing-about-its-build.md)
+// Whether a built task's finished build is the orchestrator's to check: it reads checking (waitsOn), and the owner isn't
+// asked for its Done (ownerWait), which neither landing nor resuming the build would answer.
+export const awaitsCheck = (it) => it.waitsOn === 'checking' && it.ownerWait !== 'close';
+
 // A helper's record never stands for the card's build, however late it ran
 // ([One run holds a card at a time](../docs/adr/2026-12-15-2245-one-run-holds-a-card-at-a-time.md)), nor does an install's.
 export const isBuild = (record) => builds(record) && record.kind !== 'install' && record.kind !== HELPER;
@@ -32,8 +37,9 @@ export const newestBuild = (agents) => agents.filter((a) => a?.started && isBuil
 // the task's, as stored and as the board shows it: Done in either is a closed task, which resumes nobody.
 export const canGoOn = (record, land, ...lanes) => !lanes.includes('done') && Boolean(record?.started) && builds(record)
   && Boolean(!record.done || record.handed_back || record.rerun || record.stopped || land);
-// The agent of a built card whose waiting resume the board is to start, or undefined: its main build's, marked rerun.
-export const dueRerun = (card) => card.agents?.find((a) => a.name === 'main' && a.rerun && canGoOn(a, null, card.storedLane, card.lane));
+// The agent of a built card whose waiting resume the board is to start, or undefined: its main build's, marked rerun,
+// unless the build is held since an ask for Done (done-ask.mjs).
+export const dueRerun = (card) => (card.doneAsked ? undefined : card.agents?.find((a) => a.name === 'main' && a.rerun && canGoOn(a, null, card.storedLane, card.lane)));
 
 // docs/adr/2026-11-07-1400-a-card-stores-its-lane-and-facts-replace-statuses.md
 // When the card's newest build handed back for the orchestrator's check (hand-back-calls.mjs, runs.mjs relaunchLander): that

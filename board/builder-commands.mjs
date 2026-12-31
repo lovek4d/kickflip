@@ -189,7 +189,7 @@ export const BUILDER_COMMANDS = {
   },
   'builder resume': {
     says: "Sends words to the task's builder: a running one reads them at its next command; any other task In Progress, In Review or Done goes back In Progress with a builder, for any reason. One that hasn't landed goes on in its own session and worktree, or, with no session to resume (a Codex build), with a new builder there. One that landed, or whose every PR closed unmerged, gets a new builder on a new branch, which takes up any work the last worktree holds that never landed. One landing keeps the words until the land ends, landed or failed, and one whose builder done still tests after its session ended keeps them until that ends.",
-    more: 'A running builder prints them as "New on <key> while you build: …" on its next progress, call, ask or asks --wait, by its hook or in its done\'s refusal; a board test it runs stops for them, with no result. The thread reads "Passed to the builder: <summary>", or "Goes to a builder once its land ends: <summary>" ("once its last run ends" while a run still goes); more words sent meanwhile join them, and agent stop takes them off. A worktree that is gone is made again on its branch, or from the base when that is gone too. The task stops waiting for the owner\'s Done, Merge or check until the build lands or pushes again, and keeps its owner step. Refuses a blocked task and one in Todo. Owner messages and item notes reach a running builder as news by themselves.',
+    more: 'A running builder prints them as "New on <key> while you build: …" on its next progress, call, ask or asks --wait, by its hook or in its done\'s refusal; a board test it runs stops for them, with no result. The thread reads "Passed to the builder: <summary>", or "Goes to a builder once its land ends: <summary>" ("once its last run ends" while a run still goes); more words sent meanwhile join them, and agent stop takes them off. A worktree that is gone is made again on its branch, or from the base when that is gone too. The task stops waiting for the owner\'s Done, Merge or check until the build lands or pushes again, the hold an ask for Done left on it lifts, and it keeps its owner step. Refuses a blocked task and one in Todo. Owner messages and item notes reach a running builder as news by themselves.',
     args: [KEY],
     flags: {
       text: words('the words, whole', { more: 'Optional with --quote.' }),
@@ -210,7 +210,7 @@ export const BUILDER_COMMANDS = {
     },
   },
   'builder verified': {
-    says: "Marks the record's calls checked; land refuses while a call is newer. A resume not yet started is dropped, the thread saying which words the builder never read. On a handed-back build with every call verified the board lands it next, on its own; this returns at once, and the land's outcome comes as the task's thread line and event. While a question on the task is open it waits.",
+    says: "Marks the record's calls checked; land refuses while a call is newer. A resume not yet started is dropped, the thread saying which words the builder never read. On a handed-back build with every call verified the board lands it next, on its own; this returns at once, and the land's outcome comes as the task's thread line and event. While a question on the task is open it waits. It lifts the hold an ask for Done left on the build, verified already or not.",
     more: "A refused land resumes the task's builder.",
     args: [KEY],
     flags: {

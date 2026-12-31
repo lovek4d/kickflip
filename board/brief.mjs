@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { gitAsync } from './git.mjs';
 import { LANES } from './domain.mjs';
+import { awaitsCheck } from './land-records.mjs';
 import { spoken } from '../shared/refs.mjs';
 
 const DAY = 24 * 60 * 60_000;
@@ -31,7 +32,9 @@ function progressOf(c) {
   // Its card words the owner's stop to them, as "You stopped the build".
   if (c.land?.stopped_by || c.builder?.stoppedBy) return `the owner stopped its ${c.land?.stopped_by ? 'land' : 'build'}`;
   if (c.landLine) return spoken(c.landLine.words);
-  if (c.waitsOn === 'checking') return c.waits?.[0]?.kind === 'calls' ? 'handed back with judgment calls to verify' : `handed back, checked: ${c.next || 'land it'}`;
+  if (awaitsCheck(c)) return c.waits?.[0]?.kind === 'calls' ? 'handed back with judgment calls to verify' : `handed back, checked: ${c.next || 'land it'}`;
+  // A finished build nobody is to check, its task asked for Done, leaves the ask to speak.
+  if (c.waitsOn === 'checking') return '';
   if (!c.builder) return spoken(c.next || `waits on ${c.waitsOn}`);
   return `${spoken(c.builder.words || c.builder.phase || 'building')}${c.builder.stopped ? ` (stopped: ${c.builder.stopped})` : c.builder.stale ? ' (stale)' : ''}`;
 }

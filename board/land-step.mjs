@@ -11,8 +11,8 @@
 // and its tests wait their own turn ([Only the board's land pass starts a land](../docs/adr/2026-12-21-2345-only-the-boards-land-pass-starts-a-land.md)),
 // and limited whether the usage limit or a busy host stopped the entry's run (held-starts.mjs), which spends no relaunch. skip is what
 // landable.mjs skips the card for, as domain.mjs landSkipOf gives it with what blocks the card, or null: {step: 'worktree-gone'},
-// {step: 'blocked', blocked: block-words.mjs blockSaid}, {step: 'asking'} (a question on it is open) or {step: 'running'} (a
-// land of it runs).
+// {step: 'blocked', blocked: block-words.mjs blockSaid}, {step: 'asking'} (a question on it is open), {step: 'running'} (a
+// land of it runs) or {step: 'done-asked'} (held since an ask for Done, done-ask.mjs).
 // running: the lander launched for this verification lives. fault: the land failed, or a relaunched lander exited
 // without landing too, which launchLanders stores as failed. A skip: no lander launches while it stands. rate-limited:
 // GitHub's hourly limit refused the land and holds until the land's limited time (now is before it). held: the
@@ -23,6 +23,7 @@
 import { limitWords } from '../shared/gh.mjs';
 import { saying, spoken } from '../shared/refs.mjs';
 import { runStep } from './dead-run.mjs';
+import { heldNote } from './done-ask.mjs';
 import { LAND_STATES, STEPS } from './land-state.mjs';
 import { VERIFYING, verifyStep } from './landing-line.mjs';
 
@@ -47,6 +48,7 @@ export const LAND_HOLDS = {
   held: { tone: 'quiet', card: ({ held }) => `Merge paused: ${held}`, step: ({ held }) => held, next: ({ held }) => `Landing paused: ${held}; the board launches a lander once that clears` },
   blocked: { tone: 'quiet', card: ({ blocked, check }) => saying(blocked, (by) => `${check ? 'Quick check' : 'Merge'} blocked ${by}`), step: ({ blocked }) => saying(blocked, (by) => `blocked ${by}`), next: ({ blocked, check }) => `${check ? 'Check' : 'Landing'} blocked ${spoken(blocked)}; the board ${check ? 'checks' : 'lands'} it once nothing blocks it` },
   'rate-limited': { tone: 'quiet', card: ({ words }) => `Merge paused: ${words}`, step: ({ words }) => words, next: ({ words }) => `Landing paused: ${words}; the board lands it after that` },
+  'done-asked': { tone: 'quiet', card: () => 'Merge held since the ask for Done', step: () => 'held since the ask for Done', next: (_, { key }) => heldNote(key) },
   asking: { tone: 'quiet', card: () => 'Merge waits on its open question', step: () => 'its open question', next: () => 'Landing waits on its open question; the board lands it once it is answered' },
   'worktree-gone': { tone: 'danger', card: () => "Can't merge: its worktree is gone", step: () => 'its worktree is gone', next: (_, { key, stall }) => `Its worktree is gone, so it can't land: restore ${key}'s worktree from its branch, or ${stall}` },
 };
@@ -76,14 +78,20 @@ export function shownLand(land, from) {
 
 // The orchestrator's wait on built card it for its land, or null while a run of the card's has it: land-fix for one its
 // builder fixes, stale for a fault, else checking, which is the board's and so owed to nobody. A land being fixed is owed
-// once its builder stopped (idle) with no resume marked. stall is the Ways'.
+// once its builder stopped (idle) with no resume marked. A task asked for Done owes none while the ask stands; once it
+// has ended, a held build is owed to the orchestrator, whose it is to send on (done-ask.mjs). stall is the Ways'.
 // → {kind, since, next, owed?}
 export function landWait(it, { idle, stall }) {
   const { land, landLine: line } = it;
-  if (!land || !(line || (land.state === 'fixing' && idle))) return null;
+  if (!land || it.ownerWait === 'close' || !(line || (land.state === 'fixing' && idle))) return null;
   const ways = { key: it.key, stall };
   const { hold } = land;
   const own = LAND_STATES[land.state].next(land, ways);
+  // A check still runs, a running land stops before main moves (finish.mjs), and a running builder's fix is its own, but
+  // one not yet resumed stays that way.
+  if (it.doneAsked && hold?.step !== 'running' && (['verified', 'failed', 'unpushed'].includes(land.state) || (land.state === 'fixing' && (idle || it.agents.some((a) => a.rerun))))) {
+    return { kind: line?.tone === 'danger' ? 'stale' : 'checking', since: land.since, next: land.state === 'failed' ? `${heldNote(it.key)}. Its ${land.check ? 'check' : 'land'} failed: ${land.reason}` : heldNote(it.key) };
+  }
   const held = hold && LAND_HOLDS[hold.step].next(hold, ways);
   const next = !hold ? own : land.state === 'unpushed' && hold.step !== 'running' ? `${own}. ${held}` : held;
   if (land.state === 'fixing') return { kind: 'land-fix', since: (idle && it.builder.silentSince) || land.since, next, ...(it.agents.some((a) => a.rerun) ? { owed: null } : {}) };

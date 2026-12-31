@@ -13,6 +13,8 @@ import { pickedReviewers, readReviewerList } from '../shared/reviewer-list.mjs';
 import { reviewersOn } from './review.mjs';
 import { processStarts } from '../hub/live.mjs';
 import { editItem } from './edit-item.mjs';
+import { doneAsked, heldNote } from './done-ask.mjs';
+import { liftAsk } from './done-lift.mjs';
 import { boardConfig, itemSources, readJSON } from './files.mjs';
 import { boardRepoOf } from './settings.mjs';
 import { ownerWords } from './owner-words.mjs';
@@ -48,6 +50,7 @@ async function checkMergeable(site, key, tapped) {
   const card = await shownCard(site, key);
   if (card.lane === 'done') fail(`${key} is done`);
   if (!tapped && !item.go_ahead) notMerged(`${key} had no Start, so its merge is the owner's, from its Merge button`);
+  if (!tapped && doneAsked(item)) notMerged(heldNote(key));
   // A reopened task's merged PRs are an earlier round's, and a merge of them alone would close it.
   if (card.reopened && card.prs.every((p) => p.status === PR_STATE.merged)) fail(`${key} has no open PR`);
   // docs/adr/2026-11-06-0102-a-block-past-todo-bumps-a-build-and-holds-a-land.md: auto-merge's refusal too.
@@ -87,7 +90,10 @@ export async function tapPRMerge(site, key, { anyway, sendId } = {}) {
     await checkMergeable(site, key, true);
     await claimMerge(site, key);
   } catch (e) { throw e instanceof BoardError ? Object.assign(e, { status: 409 }) : e; }
-  try { await appendCommand(site, key, { who: 'love', command: 'merge', sendId }); } catch (e) {
+  try {
+    await appendCommand(site, key, { who: 'love', command: 'merge', sendId });
+    await liftAsk(site, key);
+  } catch (e) {
     await endMerge(site, key);
     throw e;
   }

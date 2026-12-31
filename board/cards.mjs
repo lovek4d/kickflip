@@ -8,7 +8,7 @@ import { execFile } from 'node:child_process';
 import { nodeBin } from '../bin/install.mjs';
 import { fileURLToPath } from 'node:url';
 import { COMMANDS, LANES, MOVE, PHASES, blockWordsOf, refOf, keyRef, liveTags, nextLeft, stateOf } from './domain.mjs';
-import { endsAsk } from './owner-ask.mjs';
+import { endsAsk, tapOn } from './owner-ask.mjs';
 import { entriesOf, filedFromOf, threadLines } from './ask-from.mjs';
 import { asWritten } from './made.mjs';
 import { builds, HELPER } from './agent-kinds.mjs';
@@ -1386,15 +1386,14 @@ export const boardSource = async (site) => storedTickets((await boardConfig(site
 export async function heldMerge(site, key) {
   return (await readItem(site, key)).item.merge_ready || null;
 }
-// The owner's Merge on a held card. tapped, the tap's time, is the go that the land it starts, and a lander after it,
-// finish on. → the held merge
+// The owner's Merge on a held card (done-ask.mjs tapOn). → the held merge
 export async function tapMerge(site, key) {
   const card = await shownCard(site, key);
   const blocked = blockWordsOf(card);
   return editItem(site, key, (item) => {
     if (!item.merge_ready || card.lane === 'done') fail(`${key} isn't waiting for its Merge`);
     if (blocked) fail(`${key} is blocked ${blocked}, so its Merge waits until nothing blocks it`);
-    item.merge_ready.tapped = new Date().toISOString();
+    tapOn(item);
     return item.merge_ready;
   });
 }

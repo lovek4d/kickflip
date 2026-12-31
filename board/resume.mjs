@@ -15,6 +15,7 @@ import { runningLand } from './land-marker.mjs';
 import { settledLand } from './land-moves.mjs';
 import { dropLand, readLand } from './land-state.mjs';
 import { leaveDue } from './launch-attempt.mjs';
+import { liftAsk } from './done-lift.mjs';
 import { restartBuild } from './rework.mjs';
 import { builderFile, builderFiles, markRerun, newsBuild, readRecord, recordedWorktree, resumable } from './runs.mjs';
 import { reopenCardTicket } from './task-ticket.mjs';
@@ -39,7 +40,11 @@ export async function builderResume(site, key, said, { quote, summary } = {}, ct
   needSite(site);
   const whole = quote === undefined ? text(said, '--text') : [await ownerQuote(site, key, quote), said === undefined ? '' : text(said, '--text')].filter(Boolean).join('\n');
   const shown = optional(summary, (v) => text(v, '--summary'));
-  return sendBack(site, key, { at: new Date().toISOString(), text: whole, ...(shown ? { summary: shown } : {}) }, { ctx });
+  const went = await sendBack(site, key, { at: new Date().toISOString(), text: whole, ...(shown ? { summary: shown } : {}) }, { ctx });
+  // Work sent back ends an ask for the owner's Done and lifts its hold, which would keep the build from being checked
+  // and landed as it hands back.
+  await liftAsk(site, key);
+  return went;
 }
 
 // [Builder resume takes any task In Review or Done back](../docs/adr/2026-12-25-0245-builder-resume-takes-any-task-in-review-or-done-back.md)
@@ -227,7 +232,8 @@ async function resumeWaited(site, key, item, io, pass) {
     await takeOff(site, key, said.at(-1).at);
     return log('dropped', 'Its task closed or went back to Todo while the words waited.');
   }
-  if (blockWordsOf(await shownCard(site, key))) return;
+  const card = await shownCard(site, key);
+  if (card.doneAsked || blockWordsOf(card)) return;
   try {
     if ((await sendBack(site, key, null, { io })).waits) { pass.refused = true; return; }
     log('resumed', 'What its words waited on has ended.');

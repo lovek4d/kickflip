@@ -132,7 +132,7 @@ export const HUB_LINES = {
   // [A launch pass saves each launch as it makes it](../docs/adr/2026-12-22-1438-a-launch-pass-saves-each-launch-as-it-makes-it.md):
   // a land, or with push a pull request's push, that ended because its task no longer wanted it, for why (land-moves.mjs
   // landLost, pushLost).
-  'land-cancelled': { tone: 'orange', mark: HELD, text: ({ why, push }) => (push ? `Not pushed: the task was ${why} while its build was tested` : `Not merged: the task was ${why} while its build merged`), longest: { why: 'sent back', push: true } },
+  'land-cancelled': { tone: 'orange', mark: HELD, text: ({ why, push }) => (push ? `Not pushed: the task was ${why} while its build was tested` : `Not merged: the task was ${why} while its build merged`), longest: { why: 'asked for Done', push: true } },
   // [A land files main's fix once per failure](../docs/adr/2026-12-10-2350-a-land-files-mains-fix-once-per-failure.md): on
   // the task covering main's failing test files, as another land goes on past them: info, never a fault, since that
   // task is already main's fix.

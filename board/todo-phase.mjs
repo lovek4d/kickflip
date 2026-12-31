@@ -6,6 +6,7 @@
 // is no phase: its briefs, its agents' records and its questions say (planner-turn.mjs).
 import { BRIEF_KINDS, READER, VISUAL, kindNow, plannerWord } from './agent-kinds.mjs';
 import { fail } from './checks.mjs';
+import { askOwner } from './done-ask.mjs';
 import { requestVisual, takeRequests } from './visual-requests.mjs';
 import { sortedPhase } from './ask-from.mjs';
 import { letStart, refuseNoStart } from './go-ahead.mjs';
@@ -80,7 +81,7 @@ export function talkOver(item, at = new Date().toISOString()) {
 export function offerDone(item) {
   /** @type {any[]} */
   const dropped = [];
-  if (item.lane && item.lane !== 'todo') item.waits_on_owner = { on: 'close', at: new Date().toISOString() };
+  if (item.lane && item.lane !== 'todo') askOwner(item, 'close');
   else moveTodo(item, 'discussing', { dropAsked: true, dropped, waitsOn: 'close' });
   return dropped;
 }

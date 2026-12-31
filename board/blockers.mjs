@@ -49,10 +49,10 @@ export function changeDeps(item, slug, was = [], { list, ended }) {
 }
 
 // [Done clears a task's ready state](../docs/adr/2026-12-21-1900-done-clears-a-tasks-ready-state.md)
-// Takes item's ready and staged state and every blocker off it, for the caller to write. No blocker lines: a task
-// that is Done waits on nothing.
+// Takes item's ready and staged state, every blocker and any hold an ask for Done left (done-ask.mjs) off it, for the
+// caller to write. No blocker lines: a task that is Done waits on nothing.
 export function clearReady(item) {
-  for (const field of ['todo_phase', 'ready_at', 'staged_at']) delete item[field];
+  for (const field of ['todo_phase', 'ready_at', 'staged_at', 'done_asked']) delete item[field];
   dropBlock(item);
   setDeps(item, '', { list: [], ended: {} });
 }

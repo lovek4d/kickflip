@@ -2,6 +2,7 @@
 // action from these, and merge-card.mjs refuses a merge on mergeBlockers' reasons.
 import { saying } from '../shared/refs.mjs';
 import { blockSaid } from './block-words.mjs';
+import { awaitsCheck } from './land-records.mjs';
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
@@ -93,7 +94,7 @@ export function placeMergeWait(it) {
   }
   if (open.some((p) => p.isDraft)) return;
   if (it.waitsOn === 'builder') it.mergeWait = 'Waiting for its builder';
-  else if (it.waitsOn === 'checking') it.mergeWait = 'Waiting for the orchestrator’s check';
+  else if (awaitsCheck(it)) it.mergeWait = 'Waiting for the orchestrator’s check';
   else {
     const waits = open.map((p) => ({ name: `${p.repo.split('/')[1]}#${p.number}`, words: waitWords(p, it.reviewers.length > 0) })).filter((w) => w.words);
     it.mergeWait = waits.map((w) => (it.prs.length > 1 ? `${w.name}: ${w.words}` : w.words)).join(' · ') || null;

@@ -9,6 +9,9 @@ import { BUILDER_ASK } from './domain.mjs';
 import { HUB } from './hub-lines.mjs';
 import { PROTOTYPE_LINE } from './prototype-rounds.mjs';
 
+// What storing the ask and the owner's Merge write, the hold on a build with them (done-ask.mjs).
+export { askOwner, tapOn } from './done-ask.mjs';
+
 // The kinds of line an agent speaks in. A line with no kind and no command is a message, somebody's words unless a bot
 // wrote it; every other line is the board's own, which says nothing about the plan.
 const SPOKEN = [ANSWER, REPORT, VISUAL, PROTOTYPE_LINE, BUILDER_ASK.ask, BUILDER_ASK.answer];

@@ -23,7 +23,7 @@ import { resumeWaiting } from './resume.mjs';
 import { openRuns, relaunchLander } from './runs.mjs';
 
 // The land steps that write the card's held line: a hold or a skip.
-const LAND_WAITS = ['held', 'rate-limited', 'blocked', 'asking', 'worktree-gone'];
+const LAND_WAITS = ['held', 'rate-limited', 'blocked', 'done-asked', 'asking', 'worktree-gone'];
 
 // Starts key's land as the CLI's `land run`, detached, so the end of the server that started it leaves it running.
 // → startLander's

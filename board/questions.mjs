@@ -22,7 +22,7 @@ import { settingsOf } from './settings.mjs';
 import { LED, ledNotes, nested, trimmed, untitled, withOriginal, withTriage } from './lead-notes.mjs';
 import { planPath } from './notes-path.mjs';
 import { moveTodo, owe, talkOver } from './todo-phase.mjs';
-import { askEnded } from './owner-ask.mjs';
+import { askEnded, askOwner } from './owner-ask.mjs';
 import { actorNow } from './actor.mjs';
 import { passNews, checkAskQuestion, builderFiles } from './runs.mjs';
 import { editItem, editOwner, editRecord } from './edit-item.mjs';
@@ -511,7 +511,7 @@ export async function clearOwnerWait(site, key) {
 export async function markWaiting(site, key, on) {
   await editItem(site, key, (item) => {
     if (on === 'implement') refuseImplementOwed(key, item);
-    item.waits_on_owner = { on, at: new Date().toISOString() };
+    askOwner(item, on);
   });
 }
 // The word for what raw item already had of Start (staged, ready or past Todo), or undefined while it owes one.
