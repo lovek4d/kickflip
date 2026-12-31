@@ -204,6 +204,7 @@
     frame.className = 'kit-frame';
     frame.title = data.title;
     frame.setAttribute('sandbox', 'allow-scripts');
+    globalThis.BoardUI.showOnLoad(frame);
     let at = null;
     const post = () => frame.contentWindow?.postMessage({ kickflip: 'prototype', option: at }, '*');
     nativeAdd.call(frame, 'load', post);

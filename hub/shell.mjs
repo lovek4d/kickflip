@@ -41,8 +41,16 @@ export function pageOf({ method = 'GET', pathname = '/', dest, sites = new Set()
 // The version /_hub/colors.css?v= pins for a year.
 export const colorsVersion = () => { const st = fs.statSync(COLORS); return `${Math.floor(st.mtimeMs).toString(36)}-${st.size.toString(36)}`; };
 
-// The styles of the page the hub answers a site that is down or missing with, which links none of the board's own sheets.
-export const downStyles = () => `<link rel="stylesheet" href="/_hub/colors.css?v=${colorsVersion()}"><style>${textSizes()}</style><link rel="stylesheet" href="/_hub/hub.css">`;
+// Dark until the stylesheets say otherwise, unless the device says light: the start of a page's head, as app.html and the
+// prototype pages' have it.
+const DARK_FIRST = `<meta name="color-scheme" content="dark light">
+<style>html{background:#000000}@media (prefers-color-scheme:light){html{background:#f2f2f7}}</style>`;
+
+// The head and opening of the page the hub answers a site that is down or missing with, which a frame or curl gets too
+// and which links none of the board's own sheets. title is HTML, icon the Home Screen icon's URL.
+export const downHead = ({ title, icon, extra = '' }) => `<!doctype html><html lang="en" class="hub-view"><head><meta charset="utf-8">${DARK_FIRST}<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>${title}</title><link rel="manifest" href="/manifest.webmanifest"><link rel="icon" type="image/png" href="/_hub/kickflip.png?v=0c9302c3"><link rel="apple-touch-icon" href="${icon}">
+<meta name="apple-mobile-web-app-title" content="Claude">${extra}<link rel="stylesheet" href="/_hub/colors.css?v=${colorsVersion()}"><style>${textSizes()}</style><link rel="stylesheet" href="/_hub/hub.css"></head><body><main>`;
 
 const SHAPES = fileURLToPath(new URL('../board/shapes/', import.meta.url));
 

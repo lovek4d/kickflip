@@ -2122,6 +2122,7 @@ test("a framed page hands each load's URL and title to the shell, hides the shel
   v.mount();
 
   const frame = root.querySelector('iframe.frame-page');
+  assert.equal(frame.getAttribute('data-loading'), '', 'unseen until its page loads');
   const land = (url, { title = '', header = false } = {}) => {
     const u = new URL(url);
     const doc = Object.assign(new page.Target(), { title, head: new page.El(), documentElement: new page.El(), getElementById: () => null,
@@ -2144,6 +2145,7 @@ test("a framed page hands each load's URL and title to the shell, hides the shel
   };
 
   const lesson = land('https://mac.ts.net/learn/lesson-1.html', { title: 'Lesson 1' });
+  assert.equal(frame.getAttribute('data-loading'), null);
   assert.deepEqual(loads.at(-1), ['/learn/lesson-1.html', 'Lesson 1']);
   assert.equal(root.querySelector(':scope > .top h1').textContent, 'Lesson 1');
   assert.equal(root.classList.contains('own-header'), false);
@@ -10636,6 +10638,31 @@ test("a log or a question opened from the board stacks over the owner's notes, a
     assert.deepEqual([r.inSheet('#readerTitle').textContent, bodies(), BoardUI.anchored()], ['log', 1, true], `${width}: the log took the auto notes' place, with no page beneath`);
     r.view.unmount();
   }
+});
+
+// docs/adr/2026-12-30-1758-a-frame-shows-once-its-page-has-loaded.md
+test("a card page's frame is unseen until its page loads, one of another origin included, and stays seen; a kept prototype's isn't shown by the blank page it starts on", async () => {
+  const r = readerOnDom('');
+  await r.settle();
+  const unseen = (frame) => frame.getAttribute('data-loading') !== null;
+  const blank = (frame, href) => { frame.contentWindow = { document: Object.assign(new r.page.Target(), { title: '' }), location: { href } }; r.page.fire(frame, 'load'); };
+
+  r.view.B.openPage('https://mac.ts.net/board-a/visuals/A1/flow.html');
+  const visual = r.inSheet('iframe.reader-frame');
+  assert.equal(unseen(visual), true);
+  visual.contentWindow = { get location() { throw new Error('a cross-origin frame'); } };
+  r.page.fire(visual, 'load');
+  assert.equal(unseen(visual), false);
+
+  r.view.B.state.kept.prototypes = new Map([['A1', { reader: { title: 'Reader', options: [], files: {} } }]]);
+  r.view.B.openPage('https://mac.ts.net/board-a/prototype-reader.html');
+  const kept = [...r.sheet().querySelectorAll('iframe.reader-frame')].find((f) => f !== visual);
+  assert.equal(kept.getAttribute('src'), null, 'it takes its page from this device');
+  blank(kept, 'about:blank');
+  assert.equal(unseen(kept), true);
+  blank(kept, 'about:srcdoc');
+  assert.equal(unseen(kept), false);
+  r.view.unmount();
 });
 
 // docs/adr/2026-11-18-0523-previews-run-in-a-sandboxed-opaque-origin.md

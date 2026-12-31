@@ -15,7 +15,7 @@ const size = (file) => [read(file).readUInt32BE(16), read(file).readUInt32BE(20)
 
 test("each address of the logo carries its file's version, so a browser drops its copy of a replaced one", () => {
   const logo = `/_hub/kickflip.png?v=${version('board/public/kickflip.png')}`;
-  for (const file of ['board/public/ui-page-header.js', 'board/public/app.html', 'hub/hub.mjs']) assert.ok(read(file).includes(logo), `${file} links ${logo}`);
+  for (const file of ['board/public/ui-page-header.js', 'board/public/app.html', 'hub/shell.mjs']) assert.ok(read(file).includes(logo), `${file} links ${logo}`);
   const icon = `/_hub/icon-192.png?v=${version('hub/icon-192.png')}`;
   assert.ok(read('hub/sw.js').includes(icon), `hub/sw.js shows ${icon}`);
 });

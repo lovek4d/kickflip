@@ -49,6 +49,7 @@
         else ctx.open(a.href);
       }
 
+      globalThis.BoardUI.showOnLoad(frame);
       B.on(frame, 'load', () => {
         let win = null;
         let doc = null;

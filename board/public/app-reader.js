@@ -538,6 +538,7 @@ BoardView.part((B) => {
     const frame = body.querySelector('iframe.reader-frame');
     // On the frame before its page runs, so a prototype's pill is whole in its first paint (prototype-switcher.js).
     /** @type {any} */ (frame).pillBoard = globalThis.BoardUI.pillBoard(B.site, { board: () => state.board, landed: () => state.landed });
+    globalThis.BoardUI.showOnLoad(frame);
     B.on(frame, 'load', () => framedPage(frame, shown));
     if (kept) loadKept(frame, url, kept);
     paintPage();

@@ -44,7 +44,7 @@ Object.assign(globalThis, {
 const dir = tempDir('kit-');
 globalThis.location = { href: pathToFileURL(path.join(dir, 'prototype-x.stage.html')).href, search: '' };
 const load = (file) => vm.runInThisContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), { importModuleDynamically: vm.constants.USE_MAIN_CONTEXT_DEFAULT_LOADER });
-for (const file of ['ui-icon-text.js', 'ui.js','ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-try.js', 'ui-card-actions.js', 'ui-cards.js', 'ui-page-header.js', 'ui-icon-text.js', 'ui-sidebar.js', 'ui-hub.js', 'prototype-kit.js']) load(file);
+for (const file of ['ui-icon-text.js', 'ui.js','ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-try.js', 'ui-card-actions.js', 'ui-cards.js', 'ui-page-header.js', 'ui-icon-text.js', 'ui-sidebar.js', 'ui-hub.js', 'ui-frames.js', 'prototype-kit.js']) load(file);
 const kit = globalThis.PrototypeKit;
 
 const optionDir = path.join(dir, 'prototypes', 'x');
@@ -157,6 +157,18 @@ test("the kit draws the real sidebar, Hub page, cards and a sheet in the stage's
   assert.match(cards, /<details class="item" data-key="w\/C0"><summary class="work"><span class="status review"><\/span><div class="title-wrap">/);
   assert.doesNotMatch(kit.cards(kit.fake.items(), { lanes: false }), /data-lane/);
   assert.match(kit.sheet('<p>Body</p>', { title: 'New <task>' }), /<section class="kit-sheet" role="group" aria-label="New &lt;task&gt;"><div class="sheet-head"><h2>New &lt;task&gt;<\/h2>[\s\S]*<div class="kit-sheet-body"><p>Body<\/p><\/div>/);
+});
+
+// docs/adr/2026-12-30-1758-a-frame-shows-once-its-page-has-loaded.md
+test("the viewer's stage frame is unseen until its page loads", () => {
+  const frame = Object.assign(new Target(), { attrs: new Set(), setAttribute() {}, toggleAttribute(k) { this.attrs.add(k); }, removeAttribute(k) { this.attrs.delete(k); },
+    contentWindow: { get location() { throw new Error('a sandboxed frame'); }, postMessage() {} } });
+  Object.assign(document, { createElement: () => frame });
+  globalThis.PrototypeSwitcher.mount = () => ({});
+  kit.start({ topic: 'x', title: 'X', options });
+  assert.ok(frame.attrs.has('data-loading'));
+  for (const l of listeners.filter((x) => x.target === frame && x.type === 'load')) l.fn();
+  assert.ok(!frame.attrs.has('data-loading'), 'a page it cannot read has arrived');
 });
 
 // docs/adr/2026-12-23-0201-the-prototype-pages-take-the-apps-file-list.md
