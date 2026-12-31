@@ -120,7 +120,11 @@ test("a benchmark's wait for running commands ends at its limit, and it names wh
   const began = gate();
   const running = besideTheLine('T-1', () => { began.resolve(); return going.promise; }, { kind: 'command' });
   await began.promise;
-  assert.deepEqual(await holdingTurn('T-2', async (turn) => [await turn.alone({ ms: 1 }), turn.facts().near], { kind: 'benchmark', check: true }), [true, ["T-1's command"]]);
+  // The limit passes once the wait has been told of, however slow the machine.
+  const limit = new AbortController();
+  const limits = t.mock.method(AbortSignal, 'timeout', () => limit.signal, { times: 1 });
+  assert.deepEqual(await holdingTurn('T-2', async (turn) => [await turn.alone({ ms: 1, onWait: () => limit.abort() }), turn.facts().near], { kind: 'benchmark', check: true }), [true, ["T-1's command"]]);
+  assert.deepEqual(limits.mock.calls.map((call) => call.arguments), [[1]]);
   going.resolve();
   await running;
   assert.equal(await holdingTurn('T-2', (turn) => turn.alone(), { kind: 'benchmark', check: true }), false, 'with nothing beside it, it waits for nothing');
