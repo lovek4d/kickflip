@@ -74,20 +74,33 @@ BoardView.part((B) => {
     const selector = part.matches('summary') ? `details.lane${named('data-lane', part.parentElement)} > summary` : `#newStrip .new-entry${named('data-new', part)}`;
     return () => shownEl($(selector));
   }
+  // The anchors in what find finds, part key or its messages: the first line that starts on screen, then each thread
+  // message any of which is.
+  function* readIn(key, find) {
+    const { top, bottom } = screen();
+    const line = globalThis.BoardUI.readingLine(find, { top, bottom });
+    if (line) yield { key, find: line.find, top: top + line.offset };
+    for (const msg of find().querySelectorAll('[data-line]')) {
+      if (onScreen(msg)) yield { key, find: () => shownEl(find()?.querySelector(named('data-line', msg))), top: topOf(msg) };
+    }
+  }
+  // The anchors in the thread of the card find finds, its reply box last, none while it is shut or its thread isn't drawn.
+  function* threadIn(key, find) {
+    const messages = () => find()?.querySelector('.msgs');
+    const box = () => shownEl(find()?.querySelector('form[data-reply]'));
+    if (!find()?.open || !messages()) return;
+    yield* readIn(key, messages);
+    const form = box();
+    if (form && onScreen(form)) yield { key, find: box, top: topOf(form) };
+  }
   // The anchors in part, the first at the screen's top: its own top where that is on screen, else the line being read in
-  // it, then each thread message below that. A followed card ends with the card itself, wherever it starts.
+  // it, then its thread's messages. A followed card ends with the card itself, wherever it starts.
   function* placesIn(part, followed) {
     const { key } = part.dataset;
     const find = partFinder(part, followed);
-    const { top, bottom } = screen();
+    const { top } = screen();
     const at = topOf(part);
-    if (at < top) {
-      const line = globalThis.BoardUI.readingLine(find, { top, bottom });
-      if (line) yield { key, find: line.find, top: top + line.offset };
-      for (const msg of part.querySelectorAll('[data-line]')) {
-        if (topOf(msg) >= top && onScreen(msg)) yield { key, find: () => shownEl(find()?.querySelector(named('data-line', msg))), top: topOf(msg) };
-      }
-    }
+    if (at < top) yield* readIn(key, find);
     if (at >= top || followed) yield { key, find, top: at, inSight: part.matches('details.item') };
   }
   // The lines on screen, the top one first. A card filling the screen is followed into any lane, so the screen looks the
@@ -110,7 +123,8 @@ BoardView.part((B) => {
   // Counts the owner's scrolls and presses, so a caller can tell whether they moved since a landing.
   let moves = 0;
   const ownerMoves = () => moves;
-  // The card the open sheets were opened from, {key, places}: the anchors in it (placesIn), the last the card itself, the
+  // The card the open sheets were opened from, {key, places}: the anchors in it, its thread's first since a tap in the
+  // sheet can change the lines above that (threadIn, placesIn), the last the card itself, the
   // first that shows going back to its top as the last modal sheet closes, in any lane it is drawn in (returnToSource). A
   // landing, or a scroll the board makes, forgets it.
   let source = null;
@@ -132,42 +146,52 @@ BoardView.part((B) => {
     press() { pinned = null; if (!covered) turned = null; moves++; },
     scroll() { if (pinned?.rise !== undefined) pinned = null; turned = null; moves++; },
     // A landing, or a scroll the board makes itself.
-    boardScroll() { source = null; tapped = null; pinned = null; turned = null; },
+    boardScroll() { source = null; tapped = null; acted = null; pinned = null; turned = null; },
   };
-  // The key of the card whose tap is being drawn, while drawTap runs.
-  let drawing = null;
+  // The card the owner's last tap acted on, {key, moves}: a scroll or press since voids it. Its thread is held meanwhile,
+  // as the tap's answer can change the lines above that again.
+  let acted = null;
+  // Whether that tap is being drawn, while drawTap runs.
+  let drawing = false;
   // Runs write, which puts the owner's tap on card key in the outbox, whose listeners repaint before it returns, so that
-  // repaint holds the card.
+  // repaint holds the card. A New task's has no key.
   function drawTap(key, write) {
-    drawing = key;
-    try { write(); } finally { drawing = null; }
+    acted = key ? { key, moves } : null;
+    drawing = Boolean(key);
+    try { write(); } finally { drawing = false; }
   }
-  // → the anchor for the card being tapped, while any of it is on screen: it is followed into any lane but into Done,
-  // where the page keeps the cards around it
+  // The anchors for the card being tapped, while any of it is on screen: the lines being read in its thread, as the tap
+  // can change those above, then its own top. It is followed into any lane but into Done, where the page keeps the cards
+  // around it
   // ([A tap moves its task at once and pulses until it's saved](../../docs/adr/2026-12-26-1130-a-tap-moves-its-task-at-once-and-pulses-until-its-saved.md)).
-  function tapAnchor() {
-    const find = drawing && findCard(drawing);
-    const card = find?.();
-    if (!card || !onScreen(card)) return null;
+  function* tapAnchors() {
+    if (!drawing) return;
+    const { key } = acted;
+    const find = findCard(key);
+    const card = find();
+    if (!card || !onScreen(card)) return;
     const wasDone = laneOf(card) === 'done';
     const stays = () => { const now = find(); return now && (wasDone || laneOf(now) !== 'done') ? now : null; };
-    return { key: drawing, find: stays, top: topOf(card), inSight: true };
+    yield* threadIn(key, stays);
+    yield { key, find: stays, top: topOf(card), inSight: true };
   }
   // docs/adr/2026-12-31-0705-the-board-holds-the-line-at-the-top-of-the-screen.md
   // What the board holds, the first of these that shows: every repaint, size change and end of a search tries each in turn,
-  // since it may take the first away. tap: the tapAnchor of the repaint a tap makes, which no later read has. cardsOnly:
+  // since it may take the first away. tap: the tapAnchors of the repaint a tap makes, which no later read has. cardsOnly:
   // the end of a search holds a card it found, not a lane's title or the top of its results, which would leave that card
   // behind.
-  function* holding(tap, cardsOnly) {
+  function* holding(tap = [], cardsOnly = false) {
     // Itself taken from this order, before the turn.
     const place = retop(turned);
     if (place) yield place;
     const field = fieldAnchor();
     if (field) yield field;
-    if (tap) yield tap;
+    yield* tap;
     if (pinned) yield pinned;
-    if (atTop() && !cardsOnly) yield { atTop: true, find: () => B.root, top: 0 };
-    else yield* lines(cardsOnly);
+    if (atTop() && !cardsOnly) { yield { atTop: true, find: () => B.root, top: 0 }; return; }
+    const card = !cardsOnly && acted?.moves === moves && findCard(acted.key)();
+    if (card) yield* threadIn(acted.key, findCard(acted.key, laneOf(card)));
+    yield* lines(cardsOnly);
   }
   // → held with its top as it is now, null once it doesn't show.
   function retop(held) {
@@ -222,7 +246,7 @@ BoardView.part((B) => {
   // however far it moved, in the same task so nothing visibly jumps
   // (docs/adr/2026-10-30-1637-an-open-card-moves-at-once-and-the-page-follows-it.md). With nothing to hold the page stays
   // where it was. moved: the keys of the cards a tap of the owner's moves in this repaint, as it is made, saved or refused,
-  // which the page doesn't follow, so the cards around them stay; but for the card being tapped (tapAnchor) and the box
+  // which the page doesn't follow, so the cards around them stay; but for the card being tapped (tapAnchors) and the box
   // typed in ([A tap moves its task at once and pulses until it's saved](../../docs/adr/2026-12-26-1130-a-tap-moves-its-task-at-once-and-pulses-until-its-saved.md)).
   // cardsOnly: as holding takes it. → the anchor it held.
   function steady(paint, { moved = new Set(), cardsOnly = false } = {}) {
@@ -231,8 +255,8 @@ BoardView.part((B) => {
     const typing = fieldAnchor();
     if (moved.has(source?.key)) source = null;
     if (moved.has(turned?.key)) turned = null;
-    const tap = tapAnchor();
-    const held = [...holding(tap, cardsOnly)].filter((a) => a === tap || !moved.has(a.key)).map(asMeant);
+    const tap = [...tapAnchors()];
+    const held = [...holding(tap, cardsOnly)].filter((a) => tap.includes(a) || !moved.has(a.key)).map(asMeant);
     keepFocus(paint);
     const kept = held.find(hold);
     if (typing) pinned = typing;
@@ -364,7 +388,7 @@ BoardView.part((B) => {
     const { key, top } = tapped;
     const find = findCard(key);
     const card = find();
-    if (card) source = { key, places: top === undefined ? [...placesIn(card, true)] : [{ key, find, top, inSight: true }] };
+    if (card) source = { key, places: top === undefined ? [...threadIn(key, find), ...placesIn(card, true)] : [{ key, find, top, inSight: true }] };
   }));
   // Another sheet opened by now keeps the source.
   function returnToSource() {

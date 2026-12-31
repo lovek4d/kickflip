@@ -8574,8 +8574,10 @@ function pageScroll({ win }) {
   return view;
 }
 
+// Lays out elements alone, so no word has a place to be read at (ui-turn.js readingLine).
 function layOut(b) {
   const view = pageScroll(b.page);
+  b.page.win.BoardUI.readingLine = () => null;
   const all = () => { const out = []; const walk = (n) => { for (const c of n.children) { out.push(c); walk(c); } }; walk(b.doc.body); return out; };
   Object.getPrototypeOf(b.root).getBoundingClientRect = function () {
     const i = all().indexOf(this);
