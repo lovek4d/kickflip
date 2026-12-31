@@ -2,7 +2,7 @@
 // The hub's one queue order, which every capped queue on the host follows: build slots (board/build-turns.mjs), the
 // test turn and the land lock (board/land-queue.mjs). A waiter is {site, first, ...}: site the board it is for (null for
 // none, which counts as one board named ''), first its task's rank (board/public/ui-order.js rankOf). An older kickflip
-// wrote true or the bump's time there, and a build slot's holds when a bumped card was readied: each reads as bumped.
+// wrote true or a time there, which reads as bumped.
 
 const siteOf = (waiter) => waiter.site ?? '';
 const rankOfWaiter = ({ first }) => (typeof first === 'number' ? first : Number(Boolean(first)));
@@ -12,7 +12,7 @@ const rankOfWaiter = ({ first }) => (typeof first === 'number' ? first : Number(
 export const byRank = (list, rankOf) => list.toSorted((a, b) => rankOf(b) - rankOf(a));
 
 // waiters, each board's in its own order, and last the board the last turn went to. → the waiters in the order the
-// next free places go to them: the forced ones, then the bumped ones, each in the order given whichever board each is on,
+// next free places go to them: the ones with a rank, the highest first, each in the order given whichever board each is on,
 // then round the boards in order of site from the one after last, one each per turn, a board with nothing left giving its
 // turn up.
 export function inTurns(waiters, last = null) {
@@ -29,7 +29,7 @@ export function inTurns(waiters, last = null) {
 }
 
 // The board the turns stand at once the waiters taken, from the head of inTurns, have their places: the last one's
-// that is neither forced nor bumped, since those move no turn, else last.
+// with no rank, since a ranked one moves no turn, else last.
 export function turnAfter(taken, last = null) {
   const turn = taken.filter((x) => !x.first).at(-1);
   return turn ? siteOf(turn) : last;

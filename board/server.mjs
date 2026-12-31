@@ -161,7 +161,7 @@
 //                                reviewers-removed {remove: [name]} and reviewers-added {add: [name]}, records the session
 //                                doesn't act on. An id not on the list → 400 {error} and nothing recorded.
 //                                card-bump {key} and card-unbump {key} are a work card's Bump and Unbump, sent with no confirm;
-//                                each moves the card's waiting heavy work to its rank (owner-marks.mjs moveToRank), and writes the owner's line, "Bumped to top of lane" or "Unbumped".
+//                                each moves the card's waiting heavy work to its rank (owner-marks.mjs moveToRank), and writes the owner's line.
 //                                card-tag {key, tag, on} and card-reviewer {key, reviewer: id, on} are a pick or × in the
 //                                Tags or Reviewers row, put on the card or taken off with the owner's line and no
 //                                event; one that changes nothing → 400 {error}.
@@ -377,7 +377,7 @@ import { askTapRefused, startAsk } from './ask-tap.mjs';
 import { SILENT_DEFAULTS, readBoardRules, readBoardSettings, readBoardDescription, saveBoardDescription, setupOf, writeReviewerPicks, saveBoardRules, saveBoardSettings, settingsOf, overridesOf, readBoardJSON, copyLine } from './settings.mjs';
 import { noteLoggedOut, implementAsIs, clearStall } from './runs.mjs';
 import { pausePass } from './pause-pass.mjs';
-import { moveToRank } from './owner-marks.mjs';
+import { moveToRank, settleRanks } from './owner-marks.mjs';
 import { requireMigrated, runMigrations } from './migrations.mjs';
 import { everyMinute } from './minute.mjs';
 import { fireSchedules, readSchedules, setSchedule, removeSchedule } from './schedules.mjs';
@@ -1290,7 +1290,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // docs/adr/2026-11-04-0057-auto-implement-fills-in-progress-up-to-a-cap.md
   // The Auto jobs, run on every board change and once at start: the lands, rebase runs and resumes on cards already
   // holding their slot, triage, then the pull, then a review. The pull fills every free task slot with Todo's
-  // top ready cards, bumped first, whatever else runs (domain.mjs pullOf, docs/adr/2026-11-05-0802-todo-has-no-queue.md,
+  // top ready cards, whatever else runs (domain.mjs pullOf, docs/adr/2026-11-05-0802-todo-has-no-queue.md,
   // docs/adr/2026-11-13-1126-the-implementer-limit-counts-cards-in-progress.md); triage and the review wait for an idle
   // board. An unanswered triage holds only the cards it names, until the night ends, and a pass that started a pull leaves the
   // review to the next pass. None but a land goes out while usage is paused; a busy Mac holds only the agents
@@ -1344,10 +1344,10 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
       logCall({ call: 'pull', key, result: runs.startResult(pass.started), reason: forced ? 'It is on Force run, which takes no slot.' : 'A hub build slot was free and the turn fell to this board\'s top ready task.', inputs: { cap: hubCap, pullable } });
     };
     // docs/adr/2026-11-19-0602-one-hub-wide-build-cap-boards-take-turns.md: the board offers its queue to the hub's
-    // turns and starts the cards the turns give it. A hold keeps them all from the turns. Bumped cards go by when
-    // each was readied (pull-queue.mjs). Forced ones need no turn. A card with a builder by now isn't started again.
+    // turns and starts the cards the turns give it. A hold keeps them all from the turns. Forced ones need no turn. A card
+    // with a builder by now isn't started again.
     const due = launches.filter((d) => d.run === 'pull' && !heldFor(gateFor(gate, d.forced), d.kind, d.builds));
-    const wants = due.filter((d) => !d.forced).map(({ key, bumped, from }) => ({ key, first: bumped ? from : null }));
+    const wants = due.filter((d) => !d.forced).map(({ key, rank, from }) => ({ key, first: rank, readied: from }));
     const { take } = await claimBuilds({ home, site: here, held: holding, wants, cap: hubCap });
     const forced = due.filter((d) => d.forced).map((d) => d.key);
     for (const key of [...forced, ...take]) {
@@ -1488,8 +1488,9 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // server starts and after each board change.
   const markNewCards = pass('Read marks', async () => markRead(here, (await wholeBoard()).items.map((i) => i.key)));
   const dropGoneDrafts = pass('Drafts', async () => pruneGoneDrafts(here, await wholeBoard()));
-  // The checks only a board change and the server's start run, so the minute's check brings back one a failed read stopped.
-  const changeChecks = [fileNewAsks, settleLanes, checkArchive, markNewCards, dropGoneDrafts];
+  const settleLine = pass('Line ranks', async () => settleRanks(here, (await wholeBoard()).items));
+  // Run by a board change and the server's start alone: the minute's check brings back one a failed read stopped.
+  const changeChecks = [fileNewAsks, settleLanes, checkArchive, markNewCards, dropGoneDrafts, settleLine];
 
   // The server holds its port before any startup side effect: a process that loses the port to another one on the
   // same board rejects here having written and launched nothing

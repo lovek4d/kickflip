@@ -74,7 +74,7 @@ import { boardHold } from './board-hold.mjs';
 import { leftIdleAt, wroteLast } from './left-idle.mjs';
 import { claudeAtOf, picksUp } from './orchestrator-words.mjs';
 import { WORDS, endsOn, markKept, ownerWordOf, pendingState, pickedUpAt, textReadAt } from './message-state.mjs';
-import { ACTION_KIND, ASKING, BUILDER_KIND, BUTTON, PHASES, PR_STATE, isMessage, laneOrder, needsAction, resolvedByOf } from './page-enums.mjs';
+import { ACTION_KIND, ASKING, BUILDER_KIND, BUTTON, PHASES, PR_STATE, isMessage, laneOrder, needsAction, rankOf, resolvedByOf, softBumpsOf } from './page-enums.mjs';
 import { RESOLVED_AS, ownerQuestion } from './question-state.mjs';
 import { closeBound, onTopic, owesReply, repliedAt, runWaits, stateEntries, threadsOf } from './thread.mjs';
 import { ANSWERS_WAIT_FOR_REPLY_FROM, BUILDER_ASK, LANDER, MOVE, REQUEST_BRIEFS, SCRIPT_EVENTS, SKILL_RUN, keyRef, refOf, requestAsk } from './thread-words.mjs';
@@ -290,7 +290,6 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
   const owned = lane !== 'done' && (tapped ? Boolean(holdAsk.data.hold) : Boolean(it.held));
   // docs/adr/2026-11-02-1727-a-card-can-be-held-until-a-time.md
   const ownerBlock = owned ? { until: (tapped ? holdAsk.data.until : it.block_time) || null } : null;
-  // docs/adr/2026-10-29-1639-a-card-that-hasnt-started-can-be-bumped.md
   // docs/adr/2026-11-06-1700-a-bump-marks-the-priority-through-every-lane.md: every open card bumps, and a bump lasts
   // until its unbump or the card's close, merged or Done; one made before the card last closed is over.
   const bumpable = lane !== 'done';
@@ -1029,6 +1028,7 @@ export function buildBoard(snapshot) {
     if (it.kind === 'work') it.footer = footerOf(it);
   }
   linkCards(items, byKey, storedLinks, cards);
+  for (const [key, softBumps] of softBumpsOf(items)) byKey.get(key).softBumps = softBumps;
   const due = launchesDue(items, { ...snapshot.launch, now });
   busyHolds(items, { hostHold: snapshot.hostHold, due });
   for (const it of items) if (it.forcedAt) it.forceLine = forceLine(it, due, snapshot.forced?.runs);
@@ -1120,7 +1120,6 @@ export function buildBoard(snapshot) {
     Object.assign(it, { verifying: reviewLine(it, steps), ...liveAgents(it, steps, threadViews[it.key]) });
     threadViews[it.key] = withSteps(markKept(markWaitStarts(onTopic(threadViews[it.key], topic), it.waits, topic), keptAt), steps);
   }
-  // Items arrive in the order the page shows them (public/ui-order.js).
   items.sort(laneOrder);
   placeInQueue(items);
   addBuilderLines(items, threadViews, snapshot);
@@ -1247,12 +1246,12 @@ export const reviveSets = (items) => ({
 // - relaunch: a tracked build whose launch was held or refused, or whose process went the first time (reviveStep).
 // - restart: a card In Progress with nothing building it since before stuckBefore (stuckSince), open and not blocked.
 // - pull: a ready task the pull would take (pullOf queue, hold those a triage holds).
-// Each is {run, key, kind: claude | codex, bumped, forced, builds: whether a busy host holds it, its agent writing code,
+// Each is {run, key, kind: claude | codex, rank, forced, builds: whether a busy host holds it, its agent writing code,
 // from: when its wait began or null, failed?: {at, error} of a build's start that failed, ...the run's own fields}. Landers take their own step (landStep). → [launch]
 export function launchesDue(items, { queued = {}, rebases = {}, fixes = {}, baseOf = () => 'main', tracked = {}, stuckBefore = '', hold = [], cap = MAX_IMPLEMENTERS, pausing = {}, pausingForced = {}, now = Date.now() } = {}) {
   const byKey = new Map(items.map((i) => [i.key, i]));
   const first = firstIn(items);
-  const marks = (key, i = byKey.get(key)) => ({ bumped: Boolean(i?.bumpedAt), forced: Boolean(i?.forcedAt) });
+  const marks = (key, i = byKey.get(key)) => ({ rank: i ? rankOf(i) : 0, forced: Boolean(i?.forcedAt) });
   const of = (run, list, more) => first(list).map((e) => ({ run, kind: 'claude', ...marks(e.key), builds: true, from: null, ...e, ...more(e) }));
   const sets = reviveSets(items);
   const { queue, helpers } = pullOf(items, { cap, hold });

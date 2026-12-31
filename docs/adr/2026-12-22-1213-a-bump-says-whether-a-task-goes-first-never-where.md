@@ -4,6 +4,8 @@ Amended by [one heavy job runs at a time on the host](2026-12-24-0130-one-heavy-
 
 Amended by [Force run is a group of its own, one step above a bump](2026-12-30-2110-force-run-is-a-group-of-its-own-one-step-above-a-bump.md): tasks on Force run go ahead of the bumped, `byRank` takes the place of `bumpedFirst`, and `first` holds the task's rank.
 
+Amended by [what blocks a bumped task gets a soft bump](2026-12-30-2234-what-blocks-a-bumped-task-gets-a-soft-bump.md): the tasks that block a bumped one go after the bumped and ahead of the rest.
+
 Status: accepted (the owner, 12/22)
 
 lovek4d/kickflip#1867. The pull already took bumped tasks by when each was readied, while the lanes and every other

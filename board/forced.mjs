@@ -14,7 +14,7 @@ import { byRank } from '../shared/turns.mjs';
 export const forceStands = (item) => (item.force_run && item.lane !== 'done' && !(item.closed_at && item.force_run <= item.closed_at) ? item.force_run : null);
 
 // The order the board takes built items in: a function of a list of entries, each naming its card by key, → the list with
-// the forced ones' first, then the bumped ones', then the rest, each in the order given. A pass that stops at the first
+// the forced ones' first, then the bumped ones', the soft-bumped ones', then the rest, each in the order given. A pass that stops at the first
 // launch a hold keeps has then made every forced one.
 export function firstIn(items) {
   const ranks = new Map(items.map((i) => [i.key, rankOf(i)]));

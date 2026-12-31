@@ -24,7 +24,7 @@ const HEAD = 'a'.repeat(40);
 const brief = (kind) => ({ kind, at: AT, brief: { text: `Do the ${kind}.`, at: AT } });
 const ran = { session: { id: 's0', pid: GONE, log: 'x.log', at: AT } };
 const building = { lane: 'progress', phase: 'building', lane_at: AT, go_ahead: { by: 'tap', at: AT } };
-const entry = { kind: 'claude', bumped: false, builds: true, key: KEY, pr: 5, branch: 'A1' };
+const entry = { kind: 'claude', rank: 0, builds: true, key: KEY, pr: 5, branch: 'A1' };
 
 // Each kind of launch as the board finds it due: the task, its run's record over a build's, the data files, what else
 // sets it up (ask), a due entry GitHub's checks would give (due, once its file keeps none), the start that isn't a pass
@@ -275,7 +275,7 @@ test("an Unblock whose start is refused for another reason still reads Couldn't 
 test('a helper a busy host holds keeps back no planner that was opened with it', async (t) => {
   const b = await board(t, KINDS['a planner opened and never launched']);
   write(path.join(home, '.claude', 'kickflip', 'machine-state.json'), { state: 'busy', reason: 'load high' });
-  const due = { run: 'unlaunched', key: KEY, kind: 'claude', bumped: false };
+  const due = { run: 'unlaunched', key: KEY, kind: 'claude', rank: 0 };
   const pass = await sureRead('it waits', () => runs.tick(b.site, [], { launch: b.launch, stale: () => {} }, [{ ...due, name: 'scan', builds: true }, { ...due, name: 'main', builds: false }]));
   assert.deepEqual([b.launched.length, pass.held], [1, true]);
   assert.match(b.launched[0], /Do the grill\./);

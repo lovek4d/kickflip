@@ -1,5 +1,7 @@
 # Force run is a group of its own, one step above a bump
 
+Amended by [what blocks a bumped task gets a soft bump](2026-12-30-2234-what-blocks-a-bumped-task-gets-a-soft-bump.md): soft-bumped is one more rank, between bumped and none.
+
 Status: accepted (lovek4d/kickflip#2195, owner 12/29: "force run should be another Q bucket. They shouldn't interrupt each other", "Maybe a new bucket is sensible, like bumped but one step higher")
 
 Amends:

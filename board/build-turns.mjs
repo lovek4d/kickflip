@@ -2,9 +2,9 @@
 // The hub's build slots, one count for every board on the host: Hub settings' Maximum tasks in progress
 // (hub-settings.mjs readTasksInProgress). Each board server writes its entry in ~/.claude/kickflip/builds/, a file per
 // board, {site, pid, held, wants, granted}: held its cards holding a slot (domain.mjs pullOf held), wants its pullable
-// cards in its own order, each {key, first} with first when a bumped one was readied, else null, and granted the cards
-// another board's pass handed it, which it takes on its next pass. builds/turn.json {last} names the board the last
-// turn went to. A board whose server is gone counts for nothing.
+// cards in its own order, each {key, first, readied}, first its rank (public/ui-order.js rankOf) and readied when it was
+// readied, and granted the cards another board's pass handed it, which it takes on its next pass. An older kickflip wrote
+// when a bumped card was readied as its first, else null. builds/turn.json {last} names the board the last turn went to. A board whose server is gone counts for nothing.
 import fs from 'node:fs';
 import path from 'node:path';
 import { withFileLock } from '../hub/locks.mjs';
@@ -34,14 +34,15 @@ const counted = (b) => b.held + b.granted.length;
 
 // boards [{site, held, wants, granted}], cap the hub's number of slots, last the board the last turn went to.
 // The free slots, the cap less every board's held and granted ones, go to the wanted cards not yet granted in the
-// hub's turn order (shared/turns.mjs inTurns): bumped first, the one readied first ahead, then one card per board per
-// turn from the board after last.
+// hub's turn order (shared/turns.mjs inTurns): the bumped, then the soft-bumped, the one readied first ahead in each, then one
+// card per board per turn from the board after last.
 // → {grants: Map site → keys granted now, last: the board the last turn went to}
 export function turnsOf(boards, { cap, last = null }) {
   const free = cap - boards.reduce((n, b) => n + counted(b), 0);
-  // By first, so the bumped of every board go in the order they were readied; the sort leaves the rest, all null, alone.
+  // The ranked of every board go in the order they were readied; the sort leaves the rest, all '', alone.
+  const readied = (w) => (w.first ? String(w.readied ?? w.first) : '');
   const waiters = boards.flatMap((b) => b.wants.filter((w) => !b.granted.includes(w.key)).map((w) => ({ ...w, site: b.site })))
-    .sort((a, b) => String(a.first).localeCompare(String(b.first)));
+    .sort((a, b) => readied(a).localeCompare(readied(b)));
   const taken = free > 0 ? inTurns(waiters, last).slice(0, free) : [];
   const grants = new Map(boards.map((b) => [b.site, taken.filter((w) => w.site === b.site).map((w) => w.key)]));
   return { grants, last: turnAfter(taken, last) };

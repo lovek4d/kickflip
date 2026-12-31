@@ -4,12 +4,11 @@ import { appendCommand, cardName, shownCard } from './cards.mjs';
 import { fail } from './checks.mjs';
 import { readItem } from './done-archive.mjs';
 import { editItem } from './edit-item.mjs';
-import { readEvents } from './files.mjs';
 import { forceStands } from './forced.mjs';
-import { moveQueuedLand } from './land-queue.mjs';
+import { moveQueuedLand, waitingOf } from './land-queue.mjs';
 import { rankOf } from './page-enums.mjs';
+import { builtCards } from './snapshot.mjs';
 import { appendEvent } from '../hub/boards.mjs';
-import { storedPRs } from '../shared/card-prs.mjs';
 import { gateFor, readUsageGate } from '../shared/usage-gate.mjs';
 
 // [A bell pushes one summary each time its task goes idle](../docs/adr/2026-12-23-1015-a-bell-pushes-one-summary-each-time-its-task-goes-idle.md)
@@ -29,18 +28,6 @@ export async function bellItem(site, key, on, { sendId } = {}) {
   return { on };
 }
 
-// Whether the card's bump stands, which its heavy work queues with (turn-line.mjs): its latest
-// card-bump has no card-unbump after it and was made after the card last closed, Done or merged, as the board reads a
-// bump (domain.mjs workItem).
-export async function isBumped(site, key) {
-  const { item } = await readItem(site, key);
-  const events = await readEvents(site);
-  const latest = (kind) => events.filter((e) => e.kind === kind && e.data?.key === key).map((e) => String(e.ts)).sort().pop() || '';
-  const bump = latest('card-bump');
-  if (!bump || latest('card-unbump') > bump) return false;
-  const closedAt = [item.closed_at, ...storedPRs(item).map((p) => p.merged_at)].filter(Boolean).map(String).sort().pop() || '';
-  return bump > closedAt;
-}
 // The orchestrator's bump of a card, the event the owner's Bump sends.
 export async function bumpCard(site, key) {
   if ((await shownCard(site, key)).lane === 'done') fail(`${await cardName(site, key)} is done; there is nothing to bump`);
@@ -67,10 +54,19 @@ export async function forceItem(site, key, on, { who = 'love', sendId } = {}) {
 }
 // Whether Force run stands on card key.
 export const isForced = async (site, key) => Boolean(forceStands((await readItem(site, key)).item));
-// The card's rank now (public/ui-order.js rankOf), which its heavy work waits in the host's line with.
-export const rankOn = async (site, key) => rankOf({ forcedAt: await isForced(site, key), bumpedAt: await isBumped(site, key) });
+// The card's rank now (public/ui-order.js rankOf), which its heavy work waits in the host's line with: read from the board
+// as built, since what a card blocks can give it a soft bump.
+export const rankOn = async (site, key) => rankOf((await builtCards(site)).get(key) ?? {});
 // Moves the card's waiting lands and heavy work to its rank as it stands, once a mark on it changed.
 // → how many of a land's asks it moved
 export const moveToRank = async (site, key) => moveQueuedLand(site, key, await rankOn(site, key));
+// [What blocks a bumped task gets a soft bump](../docs/adr/2026-12-30-2234-what-blocks-a-bumped-task-gets-a-soft-bump.md)
+// Moves everything the board at site has waiting in the host's line to its card's rank in items, the board as built,
+// where that rank changed since it was queued: a bump, a block or a close on one card can change another's.
+export async function settleRanks(site, items) {
+  const ranks = new Map(items.map((i) => [i.key, rankOf(i)]));
+  const moved = (await waitingOf(site)).filter((ask) => ranks.has(ask.key) && ask.first !== ranks.get(ask.key));
+  for (const key of new Set(moved.map((ask) => ask.key))) await moveQueuedLand(site, key, ranks.get(key));
+}
 // The usage gate as it stands for card key now (usage-gate.mjs gateFor); with no card, as it is.
 export const gateOn = async (site, key) => gateFor(readUsageGate(), Boolean(site && key) && await isForced(site, key));

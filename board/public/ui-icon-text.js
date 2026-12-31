@@ -44,6 +44,8 @@
     person: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
     // A bumped card's up arrow, and its menu's Bump and Unbump (ui-card-actions.js).
     'arrow-to-bar': '<path d="M5 3h14"/><path d="m18 13-6-6-6 6"/><path d="M12 7v14"/>',
+    // The same arrow as an outline, a soft-bumped card's.
+    'arrow-to-bar-outline': '<path d="M5 3h14"/><path d="M12 7.5 5 14.5h4V21h6v-6.5h4z"/>',
     // The bolt of a task on Force run, its menu's Force run (ui-card-actions.js) and its thread lines.
     bolt: '<path d="M13 2 3 14h9l-1 8 10-12h-9z"/>',
   };

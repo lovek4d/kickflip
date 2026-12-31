@@ -143,11 +143,19 @@
   const bumpAttrs = (key, bumped) => `data-card-bump="${esc(key)}"${bumped ? ' data-bumped' : ''}`;
   // An icon's classes and words while its tap is on its way (mark), or its words when none is.
   const iconMark = (cls, mark, words) => [mark ? `${cls} ${markClass(mark)}` : cls, attrsHtml(mark ? markAttrs(mark) : { 'aria-label': words, title: words })];
+  // [What blocks a bumped task gets a soft bump](../../docs/adr/2026-12-30-2234-what-blocks-a-bumped-task-gets-a-soft-bump.md)
+  // A soft-bumped card's is an outline that names the bumped tasks it blocks, and its tap gives the card its own bump.
+  const SOFT_BUMP = iconText('arrow-to-bar-outline', 'current', '');
+  const softBumpWords = (bumps) => {
+    const refs = bumps.map((b) => b.ref);
+    return `Soft bump: blocks ${[refs.slice(0, -1).join(', '), refs.at(-1)].filter(Boolean).join(' and ')}, which ${refs.length > 1 ? 'are' : 'is'} bumped · tap to bump`;
+  };
   const bumpButton = (it) => {
     const mark = it.trying?.bump;
-    if (!it.bumpedAt && !mark) return '';
-    const [cls, said] = iconMark('card-bump', mark, 'Bumped · tap to unbump');
-    return `<button type="button" class="ghost icon ${cls}" ${bumpAttrs(it.key, Boolean(it.bumpedAt))}${said}>${BUMP}</button>`;
+    const soft = !it.bumpedAt && !mark && it.softBumps;
+    if (!it.bumpedAt && !mark && !soft) return '';
+    const [cls, said] = iconMark('card-bump', mark, soft ? softBumpWords(soft) : 'Bumped · tap to unbump');
+    return `<button type="button" class="ghost icon ${cls}" ${bumpAttrs(it.key, Boolean(it.bumpedAt))}${said}>${soft ? SOFT_BUMP : BUMP}</button>`;
   };
   // A card's Bump, an item of its "…" menu: app-cards.js sends card-bump {key} with no confirm, and on a bumped card
   // Unbump sends card-unbump {key}

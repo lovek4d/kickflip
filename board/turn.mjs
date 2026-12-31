@@ -131,7 +131,7 @@ export async function lineLines(now = Date.now()) {
   const running = await runningNow({ peek: true });
   const holder = holderOf(running);
   const ran = (e) => `since ${clock(e.started)} (${span(now - e.started)})${commandWords(e)}`;
-  const why = (e) => (e.tap ? "the owner's tap" : e.yields ? 'after all other work' :e.place !== undefined ? 'placed by hand' : e.first === RANK.forced ? 'on Force run' : e.first ? 'bumped' : e.blocked ? 'its task is blocked' : null);
+  const why = (e) => (e.tap ? "the owner's tap" : e.yields ? 'after all other work' :e.place !== undefined ? 'placed by hand' : e.first === RANK.forced ? 'on Force run' : e.first === RANK.soft ? 'soft-bumped' : e.first ? 'bumped' : e.blocked ? 'its task is blocked' : null);
   return [
     holder ? `running: ${nameOf(holder)} (${holder.id})${boardOf(holder)}, ${ran(holder)}` : 'nothing holds the turn',
     ...running.filter((e) => e.beside).map((e) => `beside it: ${nameOf(e)}${e.id ? ` (${e.id})` : ''}${boardOf(e)}, ${ran(e)}`),

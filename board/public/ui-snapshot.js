@@ -438,9 +438,13 @@
       change(key, (it) => ({ sending: [...new Set([...(it.sending || []), act])], ...(TAPPED[act] ? stateTap(it, m, act) : {}) }));
     }
     if (!changes.size) return items;
-    const drawn = items.map((it) => (changes.get(it.key) || []).reduce((card, fn) => ({ ...card, ...fn(card) }), it));
+    const { rankOf, softBumpsOf, laneOrder } = globalThis.BoardUI;
+    const changed = items.map((it) => (changes.get(it.key) || []).reduce((card, fn) => ({ ...card, ...fn(card) }), it));
+    // A bump, a block or a Done on one card can give another its soft bump, or take it off.
+    const soft = softBumpsOf(changed);
+    const keysOf = (bumps) => (bumps || []).map((b) => b.key).sort().join(' ');
+    const drawn = changed.map((it) => (keysOf(soft.get(it.key)) === keysOf(it.softBumps) ? it : { ...it, softBumps: soft.get(it.key) }));
     // A card that moves takes the place the board will give it.
-    const { rankOf, laneOrder } = globalThis.BoardUI;
     const moved = drawn.some((it, n) => it.lane !== items[n].lane || rankOf(it) !== rankOf(items[n]));
     return moved ? drawn.sort(laneOrder) : drawn;
   };

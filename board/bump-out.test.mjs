@@ -4,7 +4,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { home, at, site, write, read } from './board-fixture.mjs';
-import * as store from './store.mjs';
+import { rankOn } from './owner-marks.mjs';
+import { RANK } from './page-enums.mjs';
 
 const waveFile = () => at('waves', 'w', 'wave.json');
 const setA1 = (fields) => { const w = read(waveFile()); Object.assign(w.items.find((i) => i.id === 'A1'), fields); write(waveFile(), w); };
@@ -24,10 +25,10 @@ test('the land queue takes a bump made before the first build, and drops one mad
   setA1({ lane: 'progress' });
   write(recordFile(), { started: '2026-11-06T10:00:00.000Z', kind: 'claude' });
   addEvent('card-bump', '2026-11-06T09:00:00.000Z', { key: 'w/A1' });
-  assert.equal(await store.isBumped(site('orch'), 'w/A1'), true);
+  assert.equal(await rankOn(site('orch'), 'w/A1'), RANK.bumped);
   setA1({ lane: 'progress', closed_at: '2026-11-06T09:30:00.000Z', reopened_at: '2026-11-06T09:40:00.000Z' });
-  assert.equal(await store.isBumped(site('orch'), 'w/A1'), false);
+  assert.equal(await rankOn(site('orch'), 'w/A1'), 0);
   addEvent('card-unbump', '2026-11-06T09:50:00.000Z', { key: 'w/A1' });
   addEvent('card-bump', '2026-11-06T09:55:00.000Z', { key: 'w/A1' });
-  assert.equal(await store.isBumped(site('orch'), 'w/A1'), true);
+  assert.equal(await rankOn(site('orch'), 'w/A1'), RANK.bumped);
 });

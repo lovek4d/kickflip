@@ -6,6 +6,7 @@ import vm from 'node:vm';
 import { site, write, read, wave, onHome } from './board-fixture.mjs';
 import { setItem } from './store.mjs';
 import { buildBoard, launchesDue, pullOf } from './domain.mjs';
+import { RANK } from './page-enums.mjs';
 
 const at = (m) => `2026-12-20T10:${String(m).padStart(2, '0')}:00.000Z`;
 const ready = (id, created, readied, more = {}) => ({ id, title: `feat: ${id}`, phase: 'ready', created: at(created), ready_at: at(readied), ...more });
@@ -24,7 +25,7 @@ test('bumped tasks go before the rest, the one readied first ahead whichever was
   const stored = [ready('R1', 1, 5), ready('R2', 2, 20), ready('R3', 3, 10)];
   const items = built(stored, [event('card-bump', 'R2', 30), event('card-bump', 'R3', 40)]);
   assert.deepEqual(pullOf(items).queue, ['w/R3', 'w/R2', 'w/R1']);
-  assert.deepEqual(launchesDue(items).filter((d) => d.run === 'pull').map((d) => [d.key, d.bumped, d.from]), [['w/R3', true, at(10)], ['w/R2', true, at(20)], ['w/R1', false, at(5)]]);
+  assert.deepEqual(launchesDue(items).filter((d) => d.run === 'pull').map((d) => [d.key, d.rank, d.from]), [['w/R3', RANK.bumped, at(10)], ['w/R2', RANK.bumped, at(20)], ['w/R1', 0, at(5)]]);
   assert.deepEqual(places(items), { R1: '3/3', R2: '2/3', R3: '1/3' });
   assert.deepEqual(places(built(stored, [event('card-bump', 'R2', 30), event('card-unbump', 'R2', 31)])), { R1: '1/3', R2: '3/3', R3: '2/3' }, 'an unbump gives its place back');
 });

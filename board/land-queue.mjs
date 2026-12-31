@@ -3,7 +3,7 @@
 // {card, pid, hold, at} names the card landing. A land that finds it held waits its turn across every process, in a file per
 // ask in ~/.claude/kickflip/land.queue, named <asked ms>-<count>-<pid> and holding {card, site, key, first}, calling
 // onWait(card) with the card it waits for. The queue goes in the hub's turns (queuedAsks): by first, the task's
-// rank (public/ui-order.js rankOf), the forced ahead, then the bumped, then the boards in turn, each group and each board's first in first out by asked, when the land was asked for, so a land
+// rank (public/ui-order.js rankOf), the forced ahead, then the bumped, then the soft-bumped, then the boards in turn, each group and each board's first in first out by asked, when the land was asked for, so a land
 // that lets go of the lock to test again keeps its place
 // (docs/adr/2026-11-05-1809-the-orchestrator-stops-the-boards-own-runs.md,
 // docs/adr/2026-11-19-0242-a-bump-goes-first-in-every-queue.md). A bump never stops the land holding the
@@ -66,7 +66,7 @@ export const readTicket =(queue, ticket) => { try { return JSON.parse(fs.readFil
 const turnOf = (name) => path.join(kickflipDir(), `${name}.turn`);
 const lastTurn = (name) => { try { return JSON.parse(fs.readFileSync(turnOf(name), 'utf8')).last ?? null; } catch { return null; } };
 // The groups a queue's asks go in: the owner's taps on Build, in the order tapped; those placed by hand (turn-line.mjs
-// placeEntry), by place; the forced ones; the bumped ones; the hub's restart for new code; the lands; the checks (a hand-back's tests, the
+// placeEntry), by place; the forced ones; the bumped ones; the soft-bumped ones; the hub's restart for new code; the lands; the checks (a hand-back's tests, the
 // nightly suite, a Build an agent asked for, a `turn` command); then a blocked task's lands and its checks; last those
 // that yield, the builds of a board's base branch that nobody tapped, as asked
 // ([The base branch's own build gives way to all other work](../docs/adr/2026-12-29-2115-the-base-branchs-own-build-gives-way-to-all-other-work.md)).
@@ -165,13 +165,16 @@ const holdingQueuedLock = (name, card, fn, opts = {}, ticket = ticketName(opts.a
 });
 export const holdingLandLock = (card, fn, opts) => holdingQueuedLock('land', card, fn, opts);
 
+const asksOf = async (name, site) => (await queuedAsks(name)).filter((a) => a.key && a.site && samePath(a.site, site));
+// The asks of the board at site's cards waiting to land or in the host's line, as queuedAsks reads them.
+export const waitingOf = async (site) => [...await asksOf('land', site), ...await asksOf(LINE, site)];
 // Moves the queued lands of the card key on the board at site, and everything of it waiting in the host's line, to the
-// rank first. The forced go in ask order, and so do the bumped.
+// rank first. Those of one rank go in ask order.
 // → how many of a land's asks it moved
 export async function moveQueuedLand(site, key, first) {
   const move = async (name) => {
     // One that left the queue while the system was asked who is alive isn't written back.
-    const mine = (await queuedAsks(name)).filter((a) => a.key === key && a.site && samePath(a.site, site) && fs.existsSync(path.join(queueDir(name), a.ticket)));
+    const mine = (await asksOf(name, site)).filter((a) => a.key === key && fs.existsSync(path.join(queueDir(name), a.ticket)));
     for (const { ticket, ...content } of mine) writeTicket(queueDir(name), ticket, { ...content, first });
     if (name === LINE && mine.length) lineMoved();
     return mine.filter((a) => !a.check).length;

@@ -315,7 +315,7 @@ export async function restartLander(site, key) {
 // ---- The launch passes ----
 
 // docs/adr/2026-11-19-0242-a-bump-goes-first-in-every-queue.md
-// Every pass below walks its runs in forced.mjs firstIn's order, the forced then the bumped, and stops at the first a hold keeps.
+// Every pass below walks its runs in forced.mjs firstIn's order, by rank, and stops at the first a hold keeps.
 
 // docs/adr/2026-11-12-1000-a-planner-whose-process-is-gone-closes-at-once.md
 // Each open planner record whose process is gone closes now (closeGonePlanners), some paused. Run before

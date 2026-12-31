@@ -39,7 +39,7 @@ function board(id) {
   const pass = (due) => sureRead('this check waits for its next try', () => runs.tick(site, [], { launch }, due));
   return { data, read, lines, launched, pass };
 }
-const entry = { kind: 'claude', bumped: false, builds: true, pr: 5 };
+const entry = { kind: 'claude', rank: 0, builds: true, pr: 5 };
 const fixDue = { ...entry, run: 'fix', key: 't/F1', branch: 'F1', failing: ['unit'], fix: `${'5'.repeat(40)}:unit`, ran: { head: '5'.repeat(40), base: 'base1' } };
 const rebaseDue = { ...entry, run: 'rebase', key: 't/R1', branch: 'R1', base: 'main', conflict: `${'a'.repeat(40)}@main` };
 

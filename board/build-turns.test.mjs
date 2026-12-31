@@ -35,6 +35,17 @@ test('a bumped card takes the next slot ahead of the turns, the one readied firs
   assert.deepEqual(grants(turnsOf(boards, { cap: 3, last: '/c' })), { '/c': ['c/1'], '/b': ['b/2'], '/a': ['a/1'] });
 });
 
+// [What blocks a bumped task gets a soft bump](../docs/adr/2026-12-30-2234-what-blocks-a-bumped-task-gets-a-soft-bump.md)
+test('soft-bumped cards take slots after the bumped and ahead of the turns, the one readied first ahead, beside an entry an older kickflip wrote', () => {
+  const ranked = (key, first, hour) => ({ key, first, readied: `2026-11-19T0${hour}:00:00Z` });
+  const boards = [board('/a', 0, [ranked('a/1', 1, 5), ranked('a/2', 0.5, 4), ranked('a/3', 0, 1)]), board('/b', 0, [ranked('b/1', 0.5, 2), ranked('b/2', 0, 1)]), board('/c', 0, [want('c/1', '2026-11-19T03:00:00Z')])];
+  const taken = (cap) => grants(turnsOf(boards, { cap }));
+  assert.deepEqual(taken(1), { '/c': ['c/1'] });
+  assert.deepEqual(taken(2), { '/a': ['a/1'], '/c': ['c/1'] });
+  assert.deepEqual(taken(3), { '/a': ['a/1'], '/b': ['b/1'], '/c': ['c/1'] });
+  assert.deepEqual(taken(4), { '/a': ['a/1', 'a/2'], '/b': ['b/1'], '/c': ['c/1'] });
+});
+
 function home(t) {
   const dir = tempDir('build-turns-');
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

@@ -316,6 +316,6 @@ export async function queueLines() {
   const queue = await landQueue();
   if (!queue.length) return { lines: ['no land queued'] };
   const waiting = queue.filter((q) => !q.running);
-  const mark = ({ first }) => (first === RANK.forced ? ' (Force run)' : first ? ' (bumped)' : '');
+  const mark = ({ first }) => (first === RANK.forced ? ' (Force run)' : first === RANK.soft ? ' (soft-bumped)' : first ? ' (bumped)' : '');
   return { lines: [...queue.filter((q) => q.running).map((q) => `${q.card} landing now`), ...waiting.map((q, i) => `${i + 1}. ${q.card}${mark(q)}`)] };
 }

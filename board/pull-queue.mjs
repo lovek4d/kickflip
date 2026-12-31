@@ -12,8 +12,8 @@ export const pullableCard =(i) => i.buildable && i.phase === 'ready' && !i.block
 const WAITING = -1;
 const pullRank = (i) => (pullableCard(i) ? rankOf(i) : WAITING);
 
-// Built items' ready tasks in the pull's order: the ones on Force run, the bumped ones, the rest, then the ones it can't
-// take now, whatever their marks, each group by when its tasks were readied (readiedAt), the earliest first.
+// Built items' ready tasks in the pull's order: the ones on Force run, the bumped ones, the soft-bumped ones, the
+// rest, then the ones it can't take now, whatever their marks, each group by when its tasks were readied (readiedAt), the earliest first.
 export const pullQueue = (items) => items.filter((i) => i.kind === 'work' && i.lane === 'todo' && i.phase === 'ready')
   .sort((a, b) => pullRank(b) - pullRank(a) || String(a.readiedAt).localeCompare(String(b.readiedAt)));
 

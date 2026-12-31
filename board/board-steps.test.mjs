@@ -103,7 +103,7 @@ test('a pickup from before the wait was owed does not keep it from waking', () =
   assert.equal(step.waits[0].next, 'take it');
 });
 
-const launch = (run_, more = {}) => ({ run: run_, key: 'w/A1', kind: 'claude', bumped: false, builds: true, from: iso(-5), ...more });
+const launch = (run_, more = {}) => ({ run: run_, key: 'w/A1', kind: 'claude', rank: 0, builds: true, from: iso(-5), ...more });
 const card = (more = {}) => ({ key: 'w/A1', ref: 'A1', title: 'One', lane: 'todo', created: iso(-90), agents: [], ...more });
 // The checks of a card with a launch due and no other wait, → the minutes it woke at and the last check.
 const launches = (due, { gate = open, items = [card()], minutes = [0, 9, 10, 11], waits = [] } = {}) => {
