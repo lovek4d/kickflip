@@ -1,0 +1,1 @@
+The hub page's Notifications row in Integrations links to Devices (`manage`) and no longer carries the settings link (`fix.settings`) or a list of devices. A copy saved before would read "Turn on notifications in" with nothing after it.

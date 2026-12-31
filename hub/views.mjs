@@ -19,8 +19,6 @@ export const nextStamp = (now = Date.now()) => (stamp = Math.max(stamp + 1, now)
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const timeOfDay = (hhmm) => { const [h, m] = hhmm.split(':').map(Number); const d = new Date(); d.setHours(h, m, 0, 0); return clock(d, d); };
 
-// Whether pushes go, for the device row.
-const deviceLine = (st) => (st.settings.notifications.on ? 'pushes go out at once' : 'notifications are off');
 // The muted hint under Overnight work's time, in the owner's words.
 const CHECK_HINT = "checks every minute while you're here, every 5 when away";
 
@@ -80,7 +78,7 @@ export function hubView({ st, sidebar, rows, code = {}, host = '', version, upda
     capacity: { tasksInProgress, serves },
     priority: { builders: buildersPriorityView(buildersNormalPriority), testSuites: testSuitesPriorityView(testsNormalPriority) },
     empty: rows.length === 0,
-    notifications: { on: st.settings.notifications.on, text: sidebar.notifications.text, device: deviceLine(st) },
+    notifications: { on: st.settings.notifications.on, text: sidebar.notifications.text },
     rules: rules.length ? plural(rules.length, 'rule') : 'None yet',
     host,
     version,
@@ -107,10 +105,9 @@ export function settingsView({ now, st, rules = [], linear = { set: false }, sla
   const pausedTitle = pausedUntil && `Paused ${untilWords(pausedUntil, now)}`;
   return {
     pause: { on: pausedUntil ? { title: pausedTitle } : null, summary: pausedUntil === FOREVER ? 'Paused · forever' : pausedTitle || 'Off', choices: pausedUntil ? null : pauseChoices(now) },
-    device: deviceLine(st),
     on: {
       on: n.on,
-      sub: n.on ? 'On. Turn off to drop every push.' : 'Off. Every push is dropped. Action needed and the badge still update.',
+      sub: n.on ? 'Every device with notifications on gets them.' : 'Off. Every push is dropped. Action needed and the badge still update.',
       confirm: `Turn off notifications? Every push is dropped until you turn them back on.${queued} Action needed and the badge still update.`,
     },
     nightly: nightlyView(s, now, overnight, slack),
@@ -123,7 +120,7 @@ export function settingsView({ now, st, rules = [], linear = { set: false }, sla
 }
 
 // docs/adr/2026-11-27-1500-hub-settings-lists-and-cancels-every-reminder.md
-// Notifications › Reminders: reminders.mjs listReminders' rows grouped by board, the hub's timed ones last as the Hub group,
+// Devices › Reminders: reminders.mjs listReminders' rows grouped by board, the hub's timed ones last as the Hub group,
 // each row the card and its kind in words or the text and its time, with what Cancel posts; the row's summary is the count.
 const WHEN_WORDS = { done: "When it's done", 'needs-you': 'When it needs you', bell: "Each time it needs you, and when it's done" };
 function remindersView({ boards, timed }, now) {

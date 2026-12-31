@@ -1,12 +1,10 @@
-// Web Push for every hub site, with no dependencies. The hub serves the
-// subscribe and unsubscribe side (hub.mjs); every push goes through deliver(), which refuses a push that isn't one of PUSH_KINDS and
-// sends the rest at once to every subscription. One no device took waits in the queue, which flushQueue() sends after
+// Web Push for every hub site, with no dependencies. The devices and their subscriptions are device-notifications.mjs's;
+// every push goes through deliver(), which refuses a push that isn't one of PUSH_KINDS and
+// sends the rest at once to every device whose Notifications are on. One no device took waits in the queue, which flushQueue() sends after
 // each of the hub's checks (schedule.mjs), each push as itself
 // ([A bell pushes every change on its task, and little else pushes](../docs/adr/2026-12-20-2050-a-bell-pushes-every-change-on-its-task-and-little-else-pushes.md)).
-// State lives in <home>/.claude/kickflip/push, home being os.homedir() unless a call names one: vapid.json (the signing key),
-// subs.json (one entry per phone or browser that enabled notifications, with
-// the hub origin it subscribed from and its user agent), queue.json (pushes to try again) and log.jsonl (the push log,
-// pushLog). `notifications` and the nightly time are in ~/.claude/kickflip/settings.json (schedule.mjs). A push marked
+// State lives in <home>/.claude/kickflip/push, home being os.homedir() unless a call names one: vapid.json (the signing
+// key), queue.json (pushes to try again) and log.jsonl (the push log, pushLog). `notifications` and the nightly time are in ~/.claude/kickflip/settings.json (schedule.mjs). A push marked
 // unseen goes only while the owner isn't looking at its board (seenOnHub)
 // ([One nightly time replaces quiet hours, and pushes go only unseen](../docs/adr/2026-12-09-0514-one-nightly-time-replaces-quiet-hours-and-pushes-go-only-unseen.md)).
 // A subscription the push service reports gone (404 or 410) is dropped. deliver and flushQueue reach the push service
@@ -19,13 +17,12 @@ import os from 'node:os';
 import { validate, settingsOf, flushAt, notifications } from './schedule.mjs';
 import { withFileLock } from './locks.mjs';
 import { keepBadBytes } from '../shared/keep-bad.mjs';
-import { failedRead, sureRead } from '../shared/sure-read.mjs';
+import { dropSubscriptions, notifiedSubscriptions, subscriptionId } from './device-notifications.mjs';
 import { read as readSettingsFile, update as updateSettings } from '../shared/hub-settings.mjs';
 import { recordKey } from '../shared/setting-audit.mjs';
 
 const pushFile = (home, name) => path.join(home, '.claude', 'kickflip', 'push', name);
 const vapidFile = (home) => pushFile(home, 'vapid.json');
-const subsFile = (home) => pushFile(home, 'subs.json');
 const queueFile = (home) => pushFile(home, 'queue.json');
 
 const b64u = (buf) => Buffer.from(buf).toString('base64url');
@@ -50,54 +47,6 @@ function vapidKey(home) {
 export function publicKey(home = os.homedir()) {
   const jwk = vapidKey(home);
   return b64u(Buffer.concat([Buffer.from([4]), unb64u(jwk.x), unb64u(jwk.y)]));
-}
-
-function readSubs(home) {
-  try { return JSON.parse(fs.readFileSync(subsFile(home), 'utf8')); } catch (e) { failedRead(subsFile(home), e); return []; }
-}
-// The subscriptions, for a save over them.
-const subsToSave = (home) => sureRead('the devices that get notifications were left as they were', () => readSubs(home));
-
-// origin: the https origin of the hub page that subscribed. It becomes the VAPID
-// `sub` claim, which Apple's push service requires to be a mailto: or https: URL.
-export function addSubscription(sub, origin, agent = '', home = os.homedir()) {
-  if (!/^https:\/\//.test(sub?.endpoint || '') || !sub.keys?.p256dh || !sub.keys?.auth) throw Object.assign(new Error('bad subscription'), { status: 400 });
-  const subs = subsToSave(home).filter((s) => s.endpoint !== sub.endpoint);
-  subs.push({ endpoint: sub.endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth }, origin, agent: String(agent).slice(0, 200), added: new Date().toISOString() });
-  writePrivate(subsFile(home), subs);
-  return { count: subs.length, id: deviceId(sub.endpoint) };
-}
-
-// A device's id in the page: a hash of its endpoint, so the page can name a line without ever holding the endpoint.
-const deviceId = (endpoint) => crypto.createHash('sha256').update(endpoint).digest('hex').slice(0, 16);
-
-export function removeSubscriptionById(id, home = os.homedir()) {
-  const subs = readSubs(home);
-  const left = subs.filter((s) => deviceId(s.endpoint) !== id);
-  if (left.length !== subs.length) writePrivate(subsFile(home), left);
-  return left.length;
-}
-
-// The page of a device whose subscription went (hub-kit.js device) names its endpoint here; an endpoint the hub
-// doesn't hold changes nothing. → the count left
-export function removeSubscription(endpoint, home = os.homedir()) {
-  const subs = readSubs(home);
-  const left = subs.filter((s) => s.endpoint !== endpoint);
-  if (left.length !== subs.length) writePrivate(subsFile(home), left);
-  return left.length;
-}
-
-// The kind and browser a user agent names; a name it doesn't recognise is ''. iPhone and iPad agents also say "Mac OS X".
-export function deviceNames(agent = '') {
-  const kind = ['iPhone', 'iPad', 'Android', 'Windows', 'Macintosh', 'Linux'].find((k) => agent.includes(k));
-  const browser = [['Edg/', 'Edge'], ['OPR/', 'Opera'], ['Firefox/', 'Firefox'], ['FxiOS/', 'Firefox'], ['CriOS/', 'Chrome'], ['Chrome/', 'Chrome'], ['Safari/', 'Safari']].find(([m]) => agent.includes(m));
-  return { kind: kind === 'Macintosh' ? 'Mac' : kind || '', browser: browser?.[1] || '' };
-}
-
-// added is the last time the device's page re-posted its subscription (hub-kit.js device), so it reads as last seen.
-export function subscriptions(home = os.homedir()) {
-  return readSubs(home)
-    .map((s) => ({ id: deviceId(s.endpoint), host: new URL(s.endpoint).host, agent: s.agent, added: s.added, ...deviceNames(s.agent) }));
 }
 
 function encrypt(sub, payload) {
@@ -151,7 +100,9 @@ async function seenOnHub(url, fetch) {
 // /<route>/page.html#x; the service worker opens it on tap. The payload adds badge, the count of
 // what waits on the owner across every site when this sends (needs, a hubNeeds result, else fetched now), which the
 // service worker shows.
-export const sendAll = (message) => sendTo(readSubs(os.homedir()), message, undefined, { home: os.homedir(), fetch });
+// It goes to every device whose Notifications are on, and to none while Push notifications is off.
+export const sendAll = (message, { home = os.homedir(), fetch = globalThis.fetch } = {}) => (
+  sendTo(readSettings(home).notifications.on ? notifiedSubscriptions(home) : [], message, undefined, { home, fetch }));
 
 // docs/adr/2026-11-15-2230-a-push-closes-the-older-notifications-under-its-tag.md (the declarative push spike)
 // Apple's push service (iOS and macOS Safari) gets a declarative push (Safari 18.4): the browser shows the notification
@@ -206,11 +157,12 @@ async function sendTo(allSubs, message, needs, { home, fetch }) {
     } catch (e) { return { sub, status: 0, error: String(e.message || e) }; }
   }));
   const gone = new Set(results.filter((r) => r.status === 404 || r.status === 410).map((r) => r.sub.endpoint));
-  if (gone.size) writePrivate(subsFile(home), subsToSave(home).filter((s) => !gone.has(s.endpoint)));
+  // The pushes went, so a list that can't be saved is logged rather than thrown, which would have them sent again.
+  if (gone.size) await dropSubscriptions([...gone], home).catch((e) => console.error(`${new Date().toISOString()} push: a subscription that is gone was not dropped: ${e.message}`));
   const ts = new Date().toISOString();
   appendLog(home, results.map((r) => ({
     ts, id, tag: message.tag || message.close, title: message.title, close: message.close ? true : undefined,
-    host: new URL(r.sub.endpoint).host, device: deviceId(r.sub.endpoint), declarative: !message.close && isApple(r.sub) ? true : undefined, status: r.status, error: r.error,
+    host: new URL(r.sub.endpoint).host, device: subscriptionId(r.sub.endpoint), declarative: !message.close && isApple(r.sub) ? true : undefined, status: r.status, error: r.error,
   })));
   return results.map((r) => ({ host: new URL(r.sub.endpoint).host, agent: r.sub.agent, status: r.status, error: r.error, dropped: gone.has(r.sub.endpoint) || undefined }));
 }
@@ -249,7 +201,7 @@ export function reportPush(body, home = os.homedir()) {
   const text = (s) => (typeof s === 'string' ? s.slice(0, 200) : undefined);
   appendLog(home, [{
     ts: new Date().toISOString(), report: true, id: text(body.id), sw: text(body.sw), tag: text(body.tag), older: body.older, closed: body.closed,
-    declarative: typeof body.declarative === 'boolean' ? body.declarative : undefined, device: typeof body.endpoint === 'string' ? deviceId(body.endpoint) : undefined,
+    declarative: typeof body.declarative === 'boolean' ? body.declarative : undefined, device: typeof body.endpoint === 'string' ? subscriptionId(body.endpoint) : undefined,
   }]);
 }
 
@@ -350,19 +302,19 @@ export const pushKindError = (kind) => (PUSH_KINDS.includes(kind) ? null
 
 // message: as for sendAll. kind: one of PUSH_KINDS, else it throws a PushKindError and nothing is sent or queued.
 // unseen: news of a board, such as a task done, which goes only while the owner isn't looking at it.
-// Returns {noDevice: true} with nothing sent or queued when no device has subscribed;
+// Returns {noDevice: true} with nothing sent or queued when no device has its Notifications on;
 // {dropped: true}, with nothing sent or queued, for any push while notifications are off;
 // {seen: true}, with nothing sent or queued, for an unseen push while the owner looks at its board (seenOnHub);
 // {sent: results} for one that reached a device; else {queued: {count, replaced, nextFlushAt}}. A push queued or
-// sent replaces a queued one with the same tag. A push sent now, or flushed later, reaches every subscription at that moment.
+// sent replaces a queued one with the same tag. A push sent now, or flushed later, reaches every device whose Notifications are on at that moment.
 export async function deliver(message, { kind, unseen = false, at = new Date(), home = os.homedir(), fetch = globalThis.fetch } = {}) {
   const refused = pushKindError(kind);
   if (refused) throw new PushKindError(refused);
-  if (!readSubs(home).length) return { noDevice: true };
+  if (!notifiedSubscriptions(home).length) return { noDevice: true };
   const msg = { title: message.title, body: message.body || '', url: message.url || '/', tag: message.tag || undefined };
   if (!readSettings(home).notifications.on) return { dropped: true };
   if (unseen && await seenOnHub(msg.url, fetch)) return { seen: true };
-  const results = await sendTo(readSubs(home), msg, undefined, { home, fetch });
+  const results = await sendTo(notifiedSubscriptions(home), msg, undefined, { home, fetch });
   if (delivered(results)) {
     // The push went, so a queue that can't be saved is logged rather than thrown, which would have it sent again.
     if (msg.tag) await withQueueLock(home, (save) => save(readQueue(home).items.filter((i) => i.tag !== msg.tag)))
@@ -383,7 +335,7 @@ export async function deliver(message, { kind, unseen = false, at = new Date(), 
 // docs/adr/2026-11-15-0800-owner-actions-follow-state-gone-pushes-close-stale-taps-refused.md
 // Withdraws the pushes with these tags on route's board, which no longer wait on the owner: a queued one is dropped
 // (question ids are unique only within a site, so the shared queue matches the route too), and for a tag with none
-// queued, one already went out, so {close: tag} goes to every subscription now and the service worker closes that
+// queued, one already went out, so {close: tag} goes to every device now and the service worker closes that
 // tag's notification. While notifications are off nothing is sent. → {dropped, closed}, the tags of each
 export async function withdraw(tags, route, { home = os.homedir(), fetch = globalThis.fetch } = {}) {
   const wanted = new Set(tags);
@@ -396,13 +348,13 @@ export async function withdraw(tags, route, { home = os.homedir(), fetch = globa
     return [...new Set(gone.filter((item) => !item.sending).map((item) => item.tag))];
   });
   const sent = tags.filter((tag) => !dropped.includes(tag));
-  if (!sent.length || !readSettings(home).notifications.on || !readSubs(home).length) return { dropped, closed: [] };
-  for (const tag of sent) await sendTo(readSubs(home), { close: tag }, undefined, { home, fetch });
+  if (!sent.length || !readSettings(home).notifications.on || !notifiedSubscriptions(home).length) return { dropped, closed: [] };
+  for (const tag of sent) await sendTo(notifiedSubscriptions(home), { close: tag }, undefined, { home, fetch });
   return { dropped, closed: sent };
 }
 
 let flushing = null;
-// Sends the queue as schedule.mjs notifications to every subscription at flush time, one flush at a time. A push is
+// Sends the queue as schedule.mjs notifications to every device at flush time, one flush at a time. A push is
 // marked sending before it goes and leaves the queue only once a device took it, so a hub stopped partway may send it
 // again but never loses it; one withdrawn or replaced before its turn is skipped
 // ([A queued push leaves the queue only once it went](../docs/adr/2026-12-22-2140-a-queued-push-leaves-the-queue-only-once-it-went.md)).
@@ -424,7 +376,7 @@ export function flushQueue({ home = os.homedir(), fetch = globalThis.fetch } = {
         return true;
       });
       if (!queued) continue;
-      const r = await sendTo(readSubs(home), { title: m.title, body: m.body, url: m.url, tag: m.tag }, needs, { home, fetch });
+      const r = await sendTo(notifiedSubscriptions(home), { title: m.title, body: m.body, url: m.url, tag: m.tag }, needs, { home, fetch });
       results.push(...r);
       if (!delivered(r)) { ok = false; continue; }
       sent++;

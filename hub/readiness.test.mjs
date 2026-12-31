@@ -10,9 +10,8 @@ const CLI = { kind: 'cli', cli: 'tailscale' };
 
 const now = Date.parse('2026-11-02T17:00:00Z');
 const tailscale = { installed: true, signedIn: true, pointsAtHub: true, dns: 'host.ts.net', operatorChecked: true, operator: 'love', username: 'love' };
-const ready = () => ({ github: 'love', codex: { usable: true }, linear: { set: true, workspace: 'Work' }, slack: { on: true, answered_at: '2026-11-02T16:59:00Z' }, tailscale, notifications: { on: true, devices: DEVICES } });
-const off = () => ({ github: null, codex: { usable: false, words: "Codex isn't installed on the host.", fix: 'install codex' }, linear: { set: false }, slack: { on: true }, tailscale: { ...tailscale, installed: false }, notifications: { on: false, devices: [] } });
-const DEVICES = [{ id: 'a1', kind: 'Mac', browser: 'Chrome', added: '2026-11-02T15:00:00Z', agent: 'x' }, { id: 'b2', kind: 'iPhone', browser: 'Safari', added: '2026-11-02T16:55:00Z' }];
+const ready = () => ({ github: 'love', codex: { usable: true }, linear: { set: true, workspace: 'Work' }, slack: { on: true, answered_at: '2026-11-02T16:59:00Z' }, tailscale, notifications: { on: true, devices: 2 } });
+const off = () => ({ github: null, codex: { usable: false, words: "Codex isn't installed on the host.", fix: 'install codex' }, linear: { set: false }, slack: { on: true }, tailscale: { ...tailscale, installed: false }, notifications: { on: false, devices: 0 } });
 const probesOf = (checks) => Object.fromEntries(Object.entries(checks).map(([id, value]) => [id, () => value]));
 
 test('readiness shares fixed row order, ready details, fixes, waits and waiting sentences', async () => {
@@ -22,16 +21,15 @@ test('readiness shares fixed row order, ready details, fixes, waits and waiting 
   assert.deepEqual(rows.map((r) => r.name), ['GitHub', 'Codex', 'Linear', 'Slack', 'Tailnet', 'Notifications']);
   assert.ok(rows.every((r) => r.ready));
   assert.deepEqual(rows.map((r) => r.detail), ['gh logged in as love', 'Installed and logged in', 'Key set · Work workspace', "Claude's Slack connector answers", 'Serving host.ts.net · operator love', 'Pushes on · 2 devices']);
-  assert.deepEqual(rows[5].devices, [{ id: 'a1', kind: 'Mac', browser: 'Chrome', added: '2026-11-02T15:00:00Z' }, { id: 'b2', kind: 'iPhone', browser: 'Safari', added: '2026-11-02T16:55:00Z' }]);
+  assert.equal(rows[5].manage, true);
   for (const row of rows) assert.equal(await r.waiting(row.id), null);
   const reader = readinessReader({ now: () => now, tailnet: () => true, probes: probesOf(off()) });
   const missing = await reader.rows();
-  assert.ok(missing.every((r) => !r.ready && (r.grey ? r.detail : r.missing) && (r.fix || r.keyButton)));
+  assert.ok(missing.every((r) => !r.ready && (r.grey ? r.detail : r.missing) && (r.fix || r.keyButton || r.manage)));
   assert.deepEqual(missing.map((r) => r.waits), ['GitHub polling and PR reports wait on this.', 'Codex builds wait on this; Codex share stays Off.', null, null, 'Try builds wait on this.', 'Pushes wait on this.']);
   assert.equal(missing[0].fix.command, 'gh auth login');
   assert.equal(missing[1].fix.command, 'install codex');
   assert.deepEqual([missing[2].fix, missing[2].keyButton], [undefined, 'Set up']);
-  assert.equal(missing[5].fix.settings, 'notifications');
   assert.equal(await reader.waiting('slack'), "Reviewer DMs and digests wait on Slack: Claude's Slack connector hasn't answered yet.");
   assert.equal(await reader.waiting('tailscale'), "Try builds wait on Tailnet: Tailscale isn't installed on the host.");
   for (const row of missing.filter((r) => r.waits)) assert.match(await reader.waiting(row.id), new RegExp(`wait on ${row.name}:`));
@@ -48,8 +46,8 @@ test('Tailscale uses the first failing check and doctor fixes; Notifications ign
   assert.equal(row({ ...tailscale, pointsAtHub: false, operator: 'other' }).fix.command, 'kickflip doctor --fix');
   assert.equal(row({ ...tailscale, operator: 'other' }).fix.command, 'sudo tailscale set --operator=$USER');
   assert.equal(row({ ...tailscale, operatorChecked: false }).detail, 'Serving host.ts.net');
-  assert.equal(readinessRows({ notifications: { on: true, devices: [] } })[0].missing, 'No device has turned on notifications');
-  assert.equal(readinessRows({ notifications: { on: true, devices: DEVICES.slice(0, 1) } })[0].detail, 'Pushes on · 1 device');
+  assert.equal(readinessRows({ notifications: { on: true, devices: 0 } })[0].missing, 'No device has notifications on');
+  assert.equal(readinessRows({ notifications: { on: true, devices: 1 } })[0].detail, 'Pushes on · 1 device');
   const codex = readinessRows({ codex: { usable: false, words: "Codex isn't logged in on the host.", fix: 'codex login' } })[0];
   assert.equal(codex.missing, "Codex isn't logged in on the host.");
   assert.equal(codex.fix.command, 'codex login');

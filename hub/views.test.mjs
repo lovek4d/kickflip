@@ -68,11 +68,10 @@ test('Hub Settings says whether pushes go and what turning them off drops', () =
   const v = settingsView({ now, st: status(now, DEFAULTS), rules: [{ id: 'r1', text: 'Be brief' }], slack: { on: true } });
   const slackOff = settingsView({ now, st: status(now, DEFAULTS), slack: { on: false } });
   assert.equal(slackOff.nightly.digest.sub, "Reviewers' weekday digest DMs go out from here. Slack is off (turn it on in Hub › Integrations), so none go.");
-  assert.deepEqual(plain(v.on), { on: true, sub: 'On. Turn off to drop every push.',
+  assert.deepEqual(plain(v.on), { on: true, sub: 'Every device with notifications on gets them.',
     confirm: 'Turn off notifications? Every push is dropped until you turn them back on. Action needed and the badge still update.' });
   assert.equal(v.nightly.summary, '2:00am');
   assert.deepEqual(plain(v.nightly.digest), { at: '09:00', title: 'Review digest time', sub: "Reviewers' weekday digest DMs go out from here." });
-  assert.equal(v.device, 'pushes go out at once');
   assert.equal(v.awake, undefined);
   assert.deepEqual(plain(v.rules), [{ id: 'r1', text: 'Be brief' }]);
 
@@ -80,7 +79,6 @@ test('Hub Settings says whether pushes go and what turning them off drops', () =
 
   const off = settingsView({ now, st: status(now, notify(DEFAULTS, { on: false })) });
   assert.deepEqual([off.on.on, off.on.sub], [false, 'Off. Every push is dropped. Action needed and the badge still update.']);
-  assert.equal(off.device, 'notifications are off');
 });
 
 test("the hub page's Codex share says what each choice means while Codex is usable, why not and what to run while it isn't, and Hub Settings no longer carries it", () => {
@@ -147,7 +145,7 @@ test('Hub settings modals keep summaries, turn this device on, pause the hub inl
     URL, URLSearchParams, document,
     Date: class extends Date { static now() { return now.getTime(); } },
     location: new URL('https://mac.ts.net/_hub/'), history: { replaceState() {} },
-    BoardDialogs: { confirm: async () => confirmed }, BoardUI: { ...BOARD_UI },
+    BoardDialogs: { confirm: async () => confirmed }, BoardUI: { ...BOARD_UI, ago: () => 'just now' },
     atob: (s) => Buffer.from(s, 'base64').toString('binary'),
     navigator: { userAgent: 'Mac', serviceWorker: { getRegistration: async () => registration, register: async () => registration, ready: Promise.resolve(registration) } },
     PushManager: class {},
@@ -161,7 +159,8 @@ test('Hub settings modals keep summaries, turn this device on, pause the hub inl
     fetch: async (url, opts) => {
       posts.push({ url, opts });
       if (url === '/_hub/push/key') return { json: async () => ({ key: 'AQID' }) };
-      if (url === '/_hub/push/subscribe') return { json: async () => ({ ok: true }) };
+      if (url === '/_hub/push/subscribe') return { ok: true, json: async () => ({ on: true }) };
+      if (url === '/_hub/devices') return { ok: true, json: async () => ({ blocked: [], devices: [{ id: 'd-mac', name: 'mac', browser: '', signedIn: true, at: now.toISOString(), seen: now.toISOString(), me: true, push: subscribed ? { on: true } : null }] }) };
       if (url === '/_hub/settings/linear') {
         await checked?.promise;
         linear = opts.body.has('remove') ? { set: false } : opts.body.get('key') === 'bad' ? { set: true, refused: true } : { set: true, workspace: 'Acme', url_key: 'acme' };
@@ -213,7 +212,7 @@ test('Hub settings modals keep summaries, turn this device on, pause the hub inl
   const modal = root.querySelector('#hubSettingsModal');
   assert.equal(modal.open, true);
   assert.equal(root.querySelector('#hubSettingsTitle').textContent, 'Rules for every board');
-  assert.equal(root.querySelectorAll('[data-summary]').length, 7);
+  assert.equal(root.querySelectorAll('[data-summary]').length, 6);
   assert.equal(root.querySelector('[data-summary="reviewers"]').textContent, 'No reviewers yet');
   const rulesBox = root.querySelector('#hubRules');
   rulesBox.setAttribute('data-dirty', '');
@@ -222,25 +221,27 @@ test('Hub settings modals keep summaries, turn this device on, pause the hub inl
   assert.equal(await B.openSettings({ hash: '#notifications' }), false);
   rulesBox.removeAttribute('data-dirty');
   await B.openSettings({ hash: '#notifications' });
-  assert.deepEqual(root.querySelectorAll('.hub-setting .title').map((h) => h.textContent), ['Pause hub', 'Devices', 'Notifications', 'Overnight work', 'Rules for every board', 'Reviewers', 'Closed boards']);
+  assert.deepEqual(root.querySelectorAll('.hub-setting .title').map((h) => h.textContent), ['Pause hub', 'Devices', 'Overnight work', 'Rules for every board', 'Reviewers', 'Closed boards']);
   assert.deepEqual(root.querySelectorAll('form[action="/_hub/settings/notifications"] input').map((el) => [el.id, el.getAttribute('name')]), [['notifyOn', 'value']], 'pushes are on or off, with nothing to snooze them');
   assert.equal(root.querySelector('.dur-choices'), null);
   assert.equal(root.querySelectorAll('dialog').length, 4, 'the settings modal, and the Reminders, closed board and Delete sheets in it');
   assert.equal(modal.open, true);
   assert.doesNotMatch(modal.textContent, /Pushes wait, then go|Turn off to drop|unlocked and used/);
-  const enable = root.querySelector('[data-device="on"]');
-  assert.equal(enable.textContent, 'Turn on');
-  for (const l of listeners.filter((l) => l.target === root && l.type === 'click')) l.fn({ target: enable });
-  assert.equal(requested, true);
   await new Promise((r) => setImmediate(r));
+  const here = root.querySelector('[data-device-push="d-mac"]');
+  assert.deepEqual([here.hasAttribute('checked'), here.hasAttribute('disabled'), root.querySelector('[data-device-test]')], [false, false, null]);
+  here.checked = true;
+  for (const l of listeners.filter((l) => l.target === root && l.type === 'change')) l.fn({ target: here });
+  assert.equal(requested, true, 'the browser is asked within the tap itself, as iOS needs');
+  for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
   assert.equal(subscribed, true);
   assert.equal(sidebarChanges, 1);
-  assert.equal(root.querySelector('[data-device="test"]').textContent, 'Test');
-  assert.equal(root.querySelector('#push .val').textContent, 'On');
-  assert.ok(posts.some(({ url, opts }) => url === '/_hub/push/subscribe' && JSON.parse(opts.body).endpoint === 'https://push.example/device'));
+  assert.equal(root.querySelector('[data-device-test]').textContent, 'Test');
+  assert.equal(root.querySelector('.dev-leaf .sub').textContent, 'On');
+  assert.deepEqual(posts.filter(({ url }) => url === '/_hub/push/subscribe').map(({ opts }) => JSON.parse(opts.body)), [{ endpoint: 'https://push.example/device', on: true }]);
   const submitForm = (form, button) => listeners.find((l) => l.target === root && l.type === 'submit').fn({ target: form,
     submitter: button && { name: button.getAttribute('name'), value: button.value }, preventDefault() {} });
-  // docs/adr/2026-12-17-0500-no-board-pushes-when-it-goes-idle.md: Notifications has no idle row.
+  // docs/adr/2026-12-17-0500-no-board-pushes-when-it-goes-idle.md: Devices has no idle row.
   assert.equal(root.querySelector('form[action="/_hub/settings/idle-notification"]'), null);
   // docs/adr/2026-12-17-2340-no-push-fires-on-time-passing-alone.md: nor a Push after N minutes row.
   assert.equal(root.querySelector('form[action="/_hub/settings/push-minutes"]'), null);
@@ -251,7 +252,7 @@ test('Hub settings modals keep summaries, turn this device on, pause the hub inl
   assert.deepEqual([remindersRow.querySelector('.title').textContent, remindersRow.querySelector('.sub').textContent], ['Reminders', '2 reminders']);
   const remindersSheet = root.querySelector('#remindersSheet');
   for (const l of listeners.filter((l) => l.target === root && l.type === 'click')) l.fn({ target: remindersRow });
-  assert.deepEqual([remindersSheet.open, modal.open], [true, true], 'the Reminders sheet stacks on Notifications');
+  assert.deepEqual([remindersSheet.open, modal.open], [true, true], 'the Reminders sheet stacks on Devices');
   assert.deepEqual(remindersSheet.querySelectorAll('.label').map((el) => el.textContent), ['Alpha', 'Hub']);
   assert.deepEqual(remindersSheet.querySelectorAll('form .title').map((el) => el.textContent), ['T-1 one', 'call']);
   await submitForm(remindersSheet.querySelectorAll('form')[0]);
@@ -500,7 +501,7 @@ test("the hub page's data says what the hub runs and whether pushes go, and list
   const staleHub = { tone: 'wait', word: 'degraded', detail: '3 of 5 sites up · runs older code than its files; restart it' };
   assert.deepEqual(plain(hubView({ st: status(now, DEFAULTS), sidebar: { ...sidebar, hub: staleHub }, rows, code: { running: 'old', onDisk: 'abc' } }).hub), { ...staleHub, restart: true });
   assert.equal(v.polling, undefined);
-  assert.deepEqual(plain(v.notifications), { on: true, text: 'On', device: 'pushes go out at once' });
+  assert.deepEqual(plain(v.notifications), { on: true, text: 'On' });
   assert.deepEqual(plain(v.awake), { on: false, unsupported: null });
   assert.deepEqual(plain(hubView({ st: status(now, DEFAULTS), sidebar, rows, awake: { on: true, unsupported: null } }).awake), { on: true, unsupported: null });
   assert.deepEqual([v.rules, v.host, v.total, v.empty], ['2 rules','mac.ts.net', 3, false]);
@@ -512,6 +513,7 @@ test("a device that loses its push subscription tells the hub, which forgets it;
   const posts = [];
   const store = new Map([['kickflip.push.endpoint', 'https://push.example/old']]);
   let current = null;
+  let down = false;
   let permission = 'default';
   const registration = { pushManager: { getSubscription: async () => current && { toJSON: () => ({ endpoint: current }) } } };
   const context = pageContext({
@@ -519,31 +521,34 @@ test("a device that loses its push subscription tells the hub, which forgets it;
     PushManager: class {},
     get Notification() { return { permission }; },
     localStorage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) },
-    fetch: async (url, opts) => { posts.push([url, JSON.parse(opts.body).endpoint]); return { json: async () => ({}) }; },
+    fetch: async (url, opts) => { posts.push([url, JSON.parse(opts.body)]); return { ok: !down, json: async () => (down ? { error: 'down' } : { on: true }) }; },
   });
   vm.runInContext(fs.readFileSync(new URL('../board/public/hub-kit.js', import.meta.url), 'utf8'), context);
   const B = { root: {}, alive: () => true, on() {} };
   let device;
   const render = () => { device = context.HubKit.device(B, { paint() {} }); return device.ready; };
-  const shown = () => { const { pushes, sub } = device.state('every push'); return [pushes, sub]; };
   await render();
-  assert.equal(shown()[0], 'off');
-  assert.deepEqual(posts, [['/_hub/push/unsubscribe', 'https://push.example/old']]);
+  assert.equal(device.state().kind, 'ready');
+  assert.deepEqual(posts.splice(0), [['/_hub/push/unsubscribe', { endpoint: 'https://push.example/old' }]]);
   assert.equal(store.has('kickflip.push.endpoint'), false);
   await render();
-  assert.equal(posts.length, 1);
+  assert.equal(posts.length, 0);
   current = 'https://push.example/new';
   await render();
-  assert.deepEqual(shown(), ['on', 'On · every push']);
-  assert.deepEqual(posts.slice(1), [['/_hub/push/subscribe', 'https://push.example/new']]);
+  assert.deepEqual(posts.splice(0), [['/_hub/push/subscribe', { endpoint: 'https://push.example/new' }]], 'a repeat never says the owner turned it on');
   assert.equal(store.get('kickflip.push.endpoint'), 'https://push.example/new');
   current = 'https://push.example/newer';
+  const replaces = [['/_hub/push/subscribe', { endpoint: 'https://push.example/newer', was: 'https://push.example/new' }]];
+  down = true;
   await render();
-  assert.deepEqual(posts.slice(2), [['/_hub/push/unsubscribe', 'https://push.example/new'], ['/_hub/push/subscribe', 'https://push.example/newer']]);
+  assert.deepEqual(posts.splice(0), replaces);
+  down = false;
+  await render();
+  assert.deepEqual(posts.splice(0), replaces, 'the hub hears what it replaces until it has taken it');
   permission = 'denied';
   await render();
-  assert.equal(shown()[0], undefined, 'a blocked device can take no pushes');
-  assert.deepEqual(posts.slice(4), [['/_hub/push/unsubscribe', 'https://push.example/newer']]);
+  assert.equal(device.state().kind, 'blocked');
+  assert.deepEqual(posts.splice(0), [['/_hub/push/unsubscribe', { endpoint: 'https://push.example/newer' }]]);
   assert.equal(store.has('kickflip.push.endpoint'), false);
 });
 
@@ -570,9 +575,7 @@ test('the hub page shows Health and each integration, escaped', async () => {
     { id: 'linear', name: 'Linear', ready: false, grey: 'not configured', detail: 'No key', keyButton: 'Set up', waits: null },
     { id: 'slack', name: 'Slack', ready: true, detail: 'Token set · Acme workspace, sending as love', keyButton: 'Configure', waits: null },
 { id: 'tailscale', name: 'Tailnet', ready: false, grey: 'off', detail: 'The hub serves this host only', fix: { command: 'kickflip tailnet on' }, waits: null },
-    { id: 'notifications', name: 'Notifications', ready: true, detail: 'Pushes on · 2 devices', devices: [
-      { id: 'mine', kind: 'Mac', browser: 'Chrome', added: new Date(Date.now() - 2 * 3600_000).toISOString() },
-      { id: 'other', kind: 'iPhone', browser: '', added: new Date(Date.now() - 5 * 60_000).toISOString() }] },
+    { id: 'notifications', name: 'Notifications', ready: true, detail: 'Pushes on · 2 devices', manage: true },
   ];
   const data = hubView({ st: status(now, DEFAULTS), integrations,
     sidebar: { pause: CALM_GATE, sites: [{ route: 'alpha', board: true }, { route: 'beta', board: true }], hub: { tone: 'wait', word: 'degraded', detail: '2 of 2 sites up · 1 link failing' }, notifications: {}, total: 0,
@@ -627,14 +630,10 @@ test('the hub page shows Health and each integration, escaped', async () => {
   listeners.find((l) => l.target === root.querySelector('.hub-status') && l.type === 'click').fn({ target: link });
   assert.deepEqual(plain(opened[0][0]), { hash: '#linear' });
   assert.equal(opened[0][1], link);
-  assert.deepEqual(notifications.querySelectorAll('.rd-device').map((el) => el.textContent), ['Mac · Chrome · seen 2h ago · this device Remove', 'iPhone · seen 5m ago Remove']);
-  assert.equal(codex.querySelector('.rd-device'), null);
-  const posts = [];
-  context.fetch = async (url, opts) => { posts.push([url, JSON.parse(opts.body)]); return { ok: true }; };
-  listeners.find((l) => l.target === root.querySelector('.hub-status') && l.type === 'click').fn({ target: notifications.querySelectorAll('[data-forget-device]')[1] });
-  assert.deepEqual(posts, [['/_hub/push/forget', { id: 'other' }]]);
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(loads, 1);
+  // Notifications' row leads to Devices, ready or not, and lists no device itself.
+  assert.equal(notifications.querySelector('.sub').textContent, 'ready · Pushes on · 2 devicesManage in Devices');
+  assert.equal(notifications.querySelector('[data-settings-open="devices"]').textContent, 'Manage in Devices');
+  assert.equal(codex.querySelector('[data-settings-open]'), null);
   const health = root.querySelector('.hub-status .st.wait');
   assert.deepEqual([health.tagName, health.textContent, health.getAttribute('class')], ['SPAN', 'degraded', 'st wait']);
   assert.equal(root.querySelector('[data-jump]'), null);

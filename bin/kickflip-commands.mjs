@@ -689,7 +689,7 @@ const commands = {
     if (args.url && !args.url.startsWith('/')) fail('--url is a path on the hub, such as /<route>/page.html', 2);
     const { clock } = await import(path.join(SKILL, 'hub', 'schedule.mjs'));
     const r = await deliver(args, { kind: args.kind, unseen: !!args.unseen });
-    if (r.noDevice) fail('no device has turned on notifications; open Hub → Notifications (/_hub/#notifications) in the Home Screen app and tap Turn on', 3);
+    if (r.noDevice) fail('no device has notifications on; open Hub → Devices (/_hub/#devices) in the Home Screen app and turn on Notifications', 3);
     if (r.dropped) return out('dropped (notifications are off on the Hub page)');
     if (r.seen) return out('seen (the owner is looking at its board)');
     if (r.queued) {

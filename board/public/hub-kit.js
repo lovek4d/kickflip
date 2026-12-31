@@ -1,6 +1,6 @@
 // What the hub page and settings modals share, Board Settings' duration picker included, each through the view's B
 // (app.js BoardView.page), so unmounting the view stops it all: loading and refreshing the view's data, posting its
-// forms for JSON, and this device's notifications row.
+// forms for JSON, and this device's notifications.
 (function () {
   const age = (ms) => { const m = Math.round(ms / 60000); return m < 1 ? 'now' : m < 60 ? `${m} min` : `${Math.round(m / 60)} h`; };
 
@@ -176,82 +176,78 @@
     });
   }
 
-  // This device's push subscription, as HubUI.deviceRow shows it: Turn on subscribes, Test sends a test push, and each
-  // showing of the row tells the hub of a subscription this device no longer has.
+  // [Notifications belong to a device](../../docs/adr/2026-12-30-1830-notifications-belong-to-a-device.md)
+  // This browser's push subscription, which the hub keeps under the device it is signed in as. The hub's answer, never the
+  // subscription alone, says whether this device gets notifications, as they can be turned off from another device.
+  const pushPost = async (p, body = {}) => {
+    const r = await globalThis.BoardUI.hubChange(p, { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    const out = await r.json();
+    if (!r.ok) throw new Error(out.error || `The hub answered ${r.status}`);
+    return out;
+  };
+  // The endpoint this browser last gave the hub, kept here, so the hub hears which one a new one replaces, or that it went.
+  const KEPT = 'kickflip.push.endpoint';
+  const keptEndpoint = () => { try { return localStorage.getItem(KEPT); } catch { return null; } };
+  const keepEndpoint = (endpoint) => { try { if (endpoint) localStorage.setItem(KEPT, endpoint); else localStorage.removeItem(KEPT); } catch { /* storage blocked here */ } };
+  // Gives the hub this browser's subscription. on: the owner is turning notifications on here, which alone adds a device
+  // the hub doesn't hold. → whether this device gets notifications
+  async function postSubscription(sub, { on = false } = {}) {
+    const json = sub.toJSON();
+    const was = keptEndpoint();
+    const out = await pushPost('/_hub/push/subscribe', { ...json, ...(was && was !== json.endpoint ? { was } : {}), ...(on ? { on } : {}) });
+    keepEndpoint(json.endpoint);
+    return out.on;
+  }
+
+  // Whether this device can take notifications, for Hub settings › Devices. Each showing gives the hub this browser's
+  // subscription, or tells it of one that went.
   // iOS allows web push only in a Home Screen app, and asks for permission only from a tap, so requestPermission runs
-  // first in the tap. paint() redraws the row, never before device() returns; changed() follows a subscription this
-  // device just made.
-  // state.pushes is on or off where this device can take pushes, and absent where it can't or turning on failed.
-  // → {state() for HubUI.deviceRow with the hub's line for an `on` device, busy(), ready: a promise settled once the
-  // row first shows}
-  function device(B, { paint, changed = () => {} }) {
+  // first in the tap. paint() follows each change of state, never before device() returns.
+  // → {state(): null while unknown, else {kind, why}, kind one of ready, blocked, install (an iPhone's Home Screen app is
+  // needed), unsupported or failed (turning on did, why saying how), turnOn(): resolves once it has ended, test(): resolves to whether a
+  // device took a test push, busy(), ready: a promise settled once the state is known and the hub has heard it}
+  function device(B, { paint }) {
     let state = null;
     let busy = false;
     const standalone = navigator.standalone || globalThis.matchMedia?.('(display-mode: standalone)').matches;
     const ios = /iPhone|iPad|iPod/.test(navigator.userAgent || '');
     const keyBytes = (k) => Uint8Array.from(atob(k.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
-    const post = (p, body) => globalThis.BoardUI.hubChange(p, { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body || {}) }).then((r) => r.json());
-    const show = (next) => { if (!B.alive()) return; state = next; paint(); };
-    // The endpoint this device last gave the hub, kept in this browser, so that once the subscription goes (the
-    // browser dropped or replaced it, or notifications were blocked) the page tells the hub to forget it
-    // (docs/adr/2026-11-03-0501-the-hub-reads-healthy-degraded-or-a-site-down.md).
-    const KEPT = 'kickflip.push.endpoint';
-    const kept = () => { try { return localStorage.getItem(KEPT); } catch { return null; } };
-    const keep = (endpoint) => { try { if (endpoint) localStorage.setItem(KEPT, endpoint); else localStorage.removeItem(KEPT); } catch { /* storage blocked here */ } };
-    // The id the hub gave that subscription, so the Integrations list marks this device's line (view-hub.js).
-    const subscribe = (sub) => post('/_hub/push/subscribe', sub.toJSON()).then(({ id }) => { try { localStorage.setItem('kickflip.push.id', id); } catch { /* storage blocked here */ } });
-    const settle = (endpoint = null) => {
-      const old = kept();
-      if (old && old !== endpoint) post('/_hub/push/unsubscribe', { endpoint: old }).catch(() => {});
-      keep(endpoint);
-    };
+    const show = (kind, why = '') => { if (!B.alive()) return; state = { kind, why }; paint(); };
+    async function forget() {
+      const old = keptEndpoint();
+      if (!old) return;
+      await pushPost('/_hub/push/unsubscribe', { endpoint: old });
+      keepEndpoint(null);
+    }
 
     async function render() {
-      if (!('serviceWorker' in navigator) || !('PushManager' in globalThis)) {
-        if (ios && !standalone) show({ title: 'Add to Home Screen', sub: 'Tap Share, then Add to Home Screen, and open Claude from your Home Screen to turn on notifications.' });
-        return;
-      }
+      if (!('serviceWorker' in navigator) || !('PushManager' in globalThis)) { show(ios && !standalone ? 'install' : 'unsupported'); return; }
       if (Notification.permission === 'denied') {
-        settle();
-        show({ title: 'Notifications are blocked', sub: `Allow them in ${ios ? 'Settings → Notifications → Claude.' : "this browser's site settings."}` });
+        show('blocked', `Allow them in ${ios ? 'Settings → Notifications → Claude.' : "this browser's site settings."}`);
+        await forget();
         return;
       }
       const reg = await navigator.serviceWorker.getRegistration('/');
       const sub = await reg?.pushManager.getSubscription();
-      settle(sub?.toJSON().endpoint);
-      if (sub) {
-        subscribe(sub).catch(() => {});
-        show({ title: 'This device', pushes: 'on', action: { label: 'Test', act: 'test', quiet: true } });
-      } else {
-        show({ title: 'This device', pushes: 'off', sub: 'Off · Claude sessions tell you here when something needs you.', action: { label: 'Turn on', act: 'on' } });
-      }
+      show('ready');
+      if (sub) await postSubscription(sub); else await forget();
     }
-    async function enable() {
+    async function turnOn() {
       busy = true;
-      show({ ...state, action: { ...state.action, busy: true } });
       try {
         if (await Notification.requestPermission() !== 'granted') { await render(); return; }
         const reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
         await navigator.serviceWorker.ready;
         const { key } = await (await fetch('/_hub/push/key')).json();
         const sub = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(key) });
-        await subscribe(sub);
-        await render();
-        changed();
-      } catch (err) { show({ title: 'Could not turn on notifications', sub: String(err?.message || err) }); }
+        await postSubscription(sub, { on: true });
+        show('ready');
+      } catch (err) { show('failed', String(err?.message || err)); }
       finally { busy = false; }
     }
-    async function test() {
-      show({ ...state, action: { ...state.action, busy: true } });
-      const r = await post('/_hub/push/test').catch(() => null);
-      show({ ...state, action: { ...state.action, busy: false, label: r?.sent ? 'Sent' : 'Could not send' } });
-    }
-    B.on(B.root, 'click', (e) => {
-      const act = e.target.closest?.('[data-device]')?.dataset.device;
-      if (act === 'on') enable(); else if (act === 'test') test();
-    });
+    const test = () => pushPost('/_hub/push/test').then((r) => r.sent > 0, () => false);
     const ready = Promise.resolve().then(render).catch(() => {});
-    return { state: (line) => (state?.pushes === 'on' ? { ...state, sub: `On · ${line}` } : state), busy: () => busy, ready };
+    return { state: () => state, turnOn, test, busy: () => busy, ready };
   }
 
   // datetime-local speaks the device's clock; the picker's hidden field carries its UTC ISO value to the server.
@@ -314,5 +310,5 @@
     return { painted: () => { for (const input of B.root.querySelectorAll('[data-dur-at]')) customBounds(input, true); } };
   }
 
-  globalThis.HubKit = { answers, live, holdUntilLive, forms, device, durationPicker, durationPickers };
+  globalThis.HubKit = { answers, live, holdUntilLive, forms, device, postSubscription, durationPicker, durationPickers };
 })();

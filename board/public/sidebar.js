@@ -41,14 +41,17 @@
   const read = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
   const write = (k, v) => { try { localStorage.setItem(k, v); } catch { /* private mode or full: no copy */ } };
 
-  // This device's push subscription, as ui-sidebar.js sidebar takes it.
+  // This device's notifications, as ui-sidebar.js sidebar takes them. The hub hears this browser's subscription on each page's
+  // load (hub-kit.js postSubscription) and says whether they are on here; out of reach, the subscription stands for its answer.
   async function deviceState() {
     const standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
     if (!('serviceWorker' in navigator) || !('PushManager' in window)) return /iPhone|iPad|iPod/.test(navigator.userAgent) && !standalone ? 'install' : null;
     if (Notification.permission === 'denied') return 'blocked';
     try {
       const reg = await navigator.serviceWorker.getRegistration('/');
-      return (await reg?.pushManager.getSubscription()) ? 'on' : 'off';
+      const sub = await reg?.pushManager.getSubscription();
+      if (!sub) return 'off';
+      return await globalThis.HubKit.postSubscription(sub).catch(() => true) ? 'on' : 'off';
     } catch { return null; }
   }
 

@@ -186,6 +186,34 @@ test('a signed-in page makes and voids a PIN, and lists and removes devices', as
   }
 });
 
+// [Notifications belong to a device](../docs/adr/2026-12-30-1830-notifications-belong-to-a-device.md)
+test('a page’s subscription lands under the device it is signed in as, which any device turns off and on, and removing the device ends it', async (t) => {
+  const base = await startHub(t);
+  const mine = await device();
+  const theirs = await device();
+  const send = (cookie, method, p, body) => fetch(base + p, { method, headers: { cookie, 'content-type': 'application/json' }, ...(body && { body: JSON.stringify(body) }) });
+  const sub = { endpoint: 'https://push.example/theirs', keys: { p256dh: 'p', auth: 'a' } };
+  assert.deepEqual(await (await send(theirs, 'POST', '/_hub/push/subscribe', { ...sub, on: true })).json(), { on: true });
+  const listed = async () => (await (await send(mine, 'GET', '/_hub/devices')).json()).devices;
+  const [me] = await listed();
+  assert.deepEqual([me.me, me.push], [true, null], 'the asking device comes first');
+  const them = async () => (await listed()).find((d) => d.push);
+  const { id } = await them();
+  assert.doesNotMatch(JSON.stringify(await listed()), /push\.example/);
+
+  assert.equal((await send(mine, 'POST', `/_hub/devices/${id}/notifications`, { on: false })).status, 200);
+  assert.deepEqual((await them()).push, { on: false });
+  assert.deepEqual(await (await send(theirs, 'POST', '/_hub/push/subscribe', sub)).json(), { on: false }, 'its page hears that it is off');
+  assert.equal((await send(mine, 'POST', `/_hub/devices/${id}/notifications`, { on: true })).status, 200);
+  assert.deepEqual((await them()).push, { on: true });
+  const never = await send(theirs, 'POST', `/_hub/devices/${me.id}/notifications`, { on: true });
+  assert.deepEqual([never.status, await never.json()], [409, { error: 'Turn on from that device.' }]);
+
+  assert.equal((await send(mine, 'DELETE', `/_hub/devices/${id}`)).status, 200);
+  assert.equal(await them(), undefined);
+  assert.equal((await fetch(`${base}/_hub/devices/${id}/notifications`, { method: 'POST' })).status, 401);
+});
+
 test('a signed-in page lists the blocked clients with the devices, and Unblock lets one try a PIN again', async (t) => {
   const base = await startHub(t);
   const mine = await device();

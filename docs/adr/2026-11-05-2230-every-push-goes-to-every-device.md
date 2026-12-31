@@ -4,6 +4,8 @@ status: accepted
 
 # Every push goes to every device
 
+Refined by [notifications belong to a device](2026-12-30-1830-notifications-belong-to-a-device.md): every device whose Notifications are on.
+
 Supersedes [pushes go to the Mac only while the owner is at it](2026-10-30-1704-pushes-go-to-the-mac-only-while-the-owner-is-at-it.md). A push, now or from the queue, goes to every subscribed device whatever the owner's presence reads; `hub/push.mjs` no longer tells a phone from a desktop.
 
 The owner asked to "drop the away from Mac push system".

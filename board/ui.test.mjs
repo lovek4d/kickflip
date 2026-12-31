@@ -437,7 +437,7 @@ test("the Kickflip sidebar lists Hub, notifications, Pages, then Boards with New
   assert.equal(ui.othersWaiting(data, '_hub'), 6);
   const turnOn = utility(ui.sidebar(data, { device: 'off' }));
   assert.match(text(turnOn), /Turn on notifications Off on this device/);
-  assert.match(turnOn, /href="\/_hub\/#notifications"/);
+  assert.match(turnOn, /href="\/_hub\/#devices"/);
   assert.doesNotMatch(turnOn, />Settings</);
   for (const [device, notifications, status, red] of [
     ['blocked', data.notifications, ' Notifications blocked on this device', true],
@@ -3444,17 +3444,6 @@ test("a card's phase bars enter as it lands in In Progress, empty or not, fill a
   assert.equal(ui.phaseMotion(3, 1), null);
   assert.equal(ui.phaseMotion(0, null), 'leave');
   assert.equal(ui.phaseMotion(null, null), null);
-});
-
-test("This device's Turn on and Test wait in place of their label while they run", () => {
-  const row = (action) => context.HubUI.deviceRow({ title: 'This device', sub: 'Off', action });
-  assert.match(row({ label: 'Turn on', act: 'on', busy: true }), /data-device="on" disabled aria-busy="true">Turn on</);
-  assert.match(row({ label: 'Test', act: 'test', quiet: true }), /data-device="test">Test</);
-});
-
-test("this device's compact row reads On or Off from its pushes, whatever its words, and neither where it can't take them", () => {
-  const val = (state) => /class="val">([^<]*)</.exec(context.HubUI.deviceRow({ title: 'Renamed', sub: 'Any words', ...state }, { compact: true }))?.[1];
-  assert.deepEqual([val({ pushes: 'on' }), val({ pushes: 'off' }), val({})], ['On', 'Off', undefined]);
 });
 
 test("a card waiting on its owner step reads the step as its orange Next, with Done as a check icon where the bump sits", () => {

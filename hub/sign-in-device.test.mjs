@@ -119,12 +119,12 @@ test('Show PIN opens Sign in a device on the PIN and the address, drains to oran
 });
 
 const NOW = new Date(2026, 10, 18, 10);
-const before = (ms) => new Date(NOW - ms).toISOString();
+const before = (ms) => new Date(NOW.getTime() - ms).toISOString();
 const AGES = { [before(2 * 86_400_000)]: '2d ago', [before(5 * 3_600_000)]: '5h ago', [before(3_600_000)]: '1h ago', [before(7_200_000)]: '2h ago', [NOW.toISOString()]: 'just now' };
 // Hub settings opened on Devices, GET /_hub/devices answering state's devices and blocked, and a DELETE answering
 // state.status, dropping the row it names while that's 200.
 async function devicesSheet(state) {
-  const { Element, B, click } = page();
+  const { Element, B, click, listeners } = page();
   const root = new Element('div');
   const calls = [];
   let live;
@@ -134,7 +134,7 @@ async function devicesSheet(state) {
     BoardUI: { ...BOARD_UI, ago: (iso) => AGES[iso] },
     BoardView: { page: (el, site, run) => { const b = B(el); run(b); return b; } },
     HubKit: { durationPicker: () => '', durationPickers: () => ({ painted() {} }), forms() {}, answers: (b, opts) => ({ ...opts, saving: () => false }),
-      device: () => ({ state: () => null, ready: Promise.resolve(), busy: () => false }), live: (b, opts) => { live = { paint: opts.answers.paint, linked: opts.linked }; return () => {}; } },
+      device: () => ({ state: () => state.here ?? null, turnOn: state.turnOn, test: async () => state.tests, ready: Promise.resolve(), busy: () => false }), live: (b, opts) => { live = { paint: opts.answers.paint, linked: opts.linked }; return () => {}; } },
     fetch: async (url, opts = {}) => {
       calls.push([opts.method || 'GET', url]);
       if (url === '/_hub/devices') return { ok: true, json: async () => ({ devices: state.devices, blocked: state.blocked }) };
@@ -145,39 +145,119 @@ async function devicesSheet(state) {
         }
         return { ok: state.status === 200, status: state.status, json: async () => (state.status === 200 ? {} : { error: 'Not from this device.' }) };
       }
-      return { ok: false, json: async () => ({}) };
+      const [, id] = /^\/_hub\/devices\/(.+)\/notifications$/.exec(url) ?? [];
+      if (id && state.status === 200) state.devices.find((d) => d.id === id).push = JSON.parse(opts.body);
+      return { ok: Boolean(id) && state.status === 200, status: state.status, json: async () => (state.status === 200 ? {} : { error: 'Turn on from that device.' }) };
     },
   });
   load(context, ['ui-hub.js', 'hub-reviewers.js', 'view-hub-settings.js']);
   root.innerHTML = context.HubSettings.markup();
   context.HubSettings.create(root, '/_hub', { view: { hash: '#devices' } });
-  live.paint({ ...settingsView({ now: NOW, st: { settings: DEFAULTS, count: 0, nextFlushAt: null } }), reviewers: [] });
+  const paint = (on = true) => live.paint({ ...settingsView({ now: NOW, st: { settings: { ...DEFAULTS, notifications: { on } }, count: 0, nextFlushAt: null } }), reviewers: [] });
+  paint();
   live.linked(true);
   await settle();
-  return { root, calls, click };
+  const flip = (target, on) => { target.checked = on; for (const l of listeners.filter((l) => l.target === root && l.type === 'change')) l.fn({ target }); };
+  // Each device's Notifications as its row reads: [name, its line, on, can be changed].
+  const leaves = () => root.querySelectorAll('.device-list > .dev').map((d) => {
+    const toggle = d.querySelector('[data-device-push]');
+    return [d.querySelector('.title').textContent, d.querySelector('.dev-leaf .sub').textContent, toggle.hasAttribute('checked'), !toggle.hasAttribute('disabled')];
+  });
+  return { root, calls, click, paint, flip, leaves };
 }
+const DEVICES = () => [
+  { id: 'd-mac', name: 'macbook-air', browser: 'Mac · Chrome', signedIn: true, at: before(2 * 86_400_000), seen: NOW.toISOString(), me: true, push: { on: true } },
+  { id: 'd-pixel', name: 'pixel-8', browser: '', signedIn: true, at: before(5 * 3_600_000), seen: before(3_600_000), me: false, push: { on: true } },
+  { id: 'd-ipad', name: 'ipad-air', browser: 'iPad · Safari', signedIn: true, at: before(5 * 3_600_000), seen: before(3_600_000), me: false, push: null },
+  { id: 'loose', name: 'Mac · Safari', browser: '', signedIn: false, at: null, seen: before(7_200_000), me: false, push: { on: false } },
+];
+
+// [Notifications belong to a device](../docs/adr/2026-12-30-1830-notifications-belong-to-a-device.md)
+test('Devices holds the hub’s notifications switch and Reminders, then hangs each device’s Notifications under it, whatever state they are in', async () => {
+  const state = { status: 200, blocked: [], devices: DEVICES(), here: { kind: 'ready', why: '' }, tests: true };
+  const { root, calls, click, paint, flip, leaves } = await devicesSheet(state);
+  const content = root.querySelector('.setting-content');
+  assert.deepEqual(content.querySelector('.group').querySelectorAll('.title').map((t) => t.textContent), ['Push notifications', 'Reminders']);
+  assert.deepEqual(leaves(), [['macbook-airThis device', 'On', true, true], ['pixel-8', 'On', true, true],
+    ['ipad-air', 'Off · Turn on from that device.', false, false], ['Mac · Safari', 'Off', false, true]]);
+  assert.deepEqual(content.querySelectorAll('.dev-head .sub').map((s) => s.textContent), ['Mac · Chrome · signed in 2d ago · seen just now', 'signed in 5h ago · seen 1h ago',
+    'iPad · Safari · signed in 5h ago · seen 1h ago', 'Not signed in with a PIN · seen 2h ago']);
+  const summary = () => root.querySelector('[data-summary="devices"]').textContent;
+  assert.equal(summary(), '3 signed in · notifications on 2');
+
+  calls.length = 0;
+  flip(root.querySelector('[data-device-push="d-pixel"]'), false);
+  await settle();
+  assert.deepEqual(calls, [['POST', '/_hub/devices/d-pixel/notifications'], ['GET', '/_hub/devices']]);
+  assert.deepEqual(leaves()[1], ['pixel-8', 'Off', false, true]);
+  flip(root.querySelector('[data-device-push="loose"]'), true);
+  await settle();
+  assert.deepEqual(leaves()[3], ['Mac · Safari', 'On', true, true], 'one the hub holds is turned on from any device');
+  state.status = 409;
+  flip(root.querySelector('[data-device-push="loose"]'), false);
+  await settle();
+  assert.equal(root.querySelector('.hs-flash').textContent, 'Could not turn off notifications on Mac · Safari: Turn on from that device.');
+  assert.equal(leaves()[3][2], true);
+
+  assert.equal(content.querySelectorAll('[data-device-test]').length, 1);
+  click(root.querySelector('[data-device-test]'));
+  await settle();
+  assert.equal(root.querySelector('[data-device-test]').textContent, 'Sent');
+
+  paint(false);
+  assert.equal(leaves()[0][1], 'On, but off for every device');
+  assert.equal(summary(), '3 signed in · pushes off');
+  paint();
+  for (const { here, line, says } of [
+    { here: { kind: 'blocked', why: 'Allow them in Settings → Notifications → Claude.' }, line: 'Blocked · Allow them in Settings → Notifications → Claude.', says: '3 signed in · notifications on 1 · blocked on this device' },
+    { here: { kind: 'install', why: '' }, line: 'Add to Home Screen · Tap Share, then Add to Home Screen, and open Claude from there to turn on notifications.', says: '3 signed in · notifications on 1' },
+    { here: { kind: 'unsupported', why: '' }, line: 'Off · This browser can’t take notifications.', says: '3 signed in · notifications on 1' },
+  ]) {
+    state.here = here;
+    paint();
+    assert.deepEqual([leaves()[0], summary()], [['macbook-airThis device', line, false, false], says]);
+  }
+});
+
+test('turning this device on asks its own browser, waits, and says why when it could not', async () => {
+  let end;
+  const state = { status: 200, blocked: [], devices: DEVICES().map((d) => ({ ...d, push: null })), here: { kind: 'ready', why: '' }, turnOn: () => new Promise((r) => { end = r; }) };
+  const { root, calls, flip, leaves } = await devicesSheet(state);
+  assert.equal(root.querySelector('[data-summary="devices"]').textContent, '3 signed in · no notifications');
+  calls.length = 0;
+  flip(root.querySelector('[data-device-push="d-mac"]'), true);
+  assert.deepEqual(leaves()[0].slice(2), [true, false], 'the toggle shows the choice and waits');
+  assert.ok(root.querySelector('.dev-leaf .try-spin'));
+  state.here = { kind: 'failed', why: 'The push service did not answer.' };
+  end();
+  await settle();
+  assert.deepEqual(leaves()[0], ['macbook-airThis device', 'Could not turn on notifications · The push service did not answer.', false, true]);
+  flip(root.querySelector('[data-device-push="d-mac"]'), true);
+  state.here = { kind: 'ready', why: '' };
+  state.devices[0].push = { on: true };
+  end();
+  await settle();
+  assert.deepEqual(leaves()[0], ['macbook-airThis device', 'On', true, true]);
+  assert.ok(calls.every(([method]) => method === 'GET'), 'the hub hears it from the browser’s own subscription');
+});
 
 test('Hub settings › Devices lists each device with its ages and this device tagged, and Remove asks under its row before it signs the device out', async () => {
-  const state = { status: 200, blocked: [], devices: [
-    { id: 'd-mac', name: 'macbook-air', ip: '100.64.0.12', at: before(2 * 86_400_000), seen: NOW.toISOString(), me: true },
-    { id: 'd-pixel', name: 'pixel-8', ip: '100.64.0.31', at: before(5 * 3_600_000), seen: before(3_600_000), me: false },
-  ] };
+  const state = { status: 200, blocked: [], devices: DEVICES().slice(0, 2) };
   const { root, calls, click } = await devicesSheet(state);
 
   assert.equal(root.querySelector('#devices .title').textContent, 'Devices');
-  assert.equal(root.querySelector('[data-summary="devices"]').textContent, '2 signed in');
+  assert.equal(root.querySelector('[data-summary="devices"]').textContent, '2 signed in · notifications on 2');
   assert.equal(root.querySelector('#hubSettingsModal').open, true);
   assert.equal(root.querySelector('#hubSettingsTitle').textContent, 'Devices');
-  const rows = () => root.querySelectorAll('.setting-content .device-list > .row');
+  const rows = () => root.querySelectorAll('.setting-content .device-list > .dev');
   assert.deepEqual(rows().map((r) => r.querySelector('.title').textContent), ['macbook-airThis device', 'pixel-8']);
-  assert.deepEqual(rows().map((r) => r.querySelector('.sub').textContent), ['signed in 2d ago · seen just now', 'signed in 5h ago · seen 1h ago']);
-  const mine = root.querySelector('[data-device-remove="d-mac"]');
-  assert.deepEqual([mine.disabled, mine.classList.contains('danger')], [true, false], 'this device can’t remove itself');
+  assert.deepEqual(rows().map((r) => r.querySelector('.sub').textContent), ['Mac · Chrome · signed in 2d ago · seen just now', 'signed in 5h ago · seen 1h ago']);
+  assert.equal(root.querySelector('[data-device-remove="d-mac"]'), null, 'this device can’t remove itself');
   assert.equal(root.querySelector('[data-device-remove="d-pixel"]').disabled, false);
 
   click(root.querySelector('[data-device-remove="d-pixel"]'));
   const ask = root.querySelector('.device-confirm');
-  assert.equal(ask.querySelector('span').textContent, 'Remove pixel-8? It signs out on its next request.');
+  assert.equal(ask.querySelector('span').textContent, 'Remove pixel-8? It signs out on its next request, and its notifications go with it.');
   assert.deepEqual(ask.querySelectorAll('button').map((b) => b.textContent), ['Cancel', 'Remove']);
   assert.equal(calls.some(([method]) => method === 'DELETE'), false, 'nothing is removed before the confirm');
   click(ask.querySelector('[data-device-cancel]'));
@@ -199,18 +279,18 @@ test('Hub settings › Devices lists each device with its ages and this device t
   await settle();
   assert.deepEqual(calls, [['DELETE', '/_hub/devices/d-pixel'], ['GET', '/_hub/devices']]);
   assert.deepEqual(rows().map((r) => r.querySelector('.title').textContent), ['macbook-airThis device']);
-  assert.equal(root.querySelector('[data-summary="devices"]').textContent, '1 signed in');
+  assert.equal(root.querySelector('[data-summary="devices"]').textContent, '1 signed in · notifications on 1');
   assert.equal(root.querySelector('.hs-flash').textContent, '');
 });
 
 test('Devices lists the blocked devices under the signed-in ones with Unblock, then a Sign in a device row whose Show PIN opens the PIN', async () => {
   const state = { status: 200,
-    devices: [{ id: 'd-mac', name: 'macbook-air', ip: '100.64.0.12', at: before(2 * 86_400_000), seen: NOW.toISOString(), me: true }],
+    devices: DEVICES().slice(0, 1),
     blocked: [{ key: 'node:iphone-guest', name: 'iphone-guest', ip: '100.64.0.9', at: before(7_200_000) }, { key: 'ip:100.88.14.9', name: '', ip: '100.88.14.9', at: before(5 * 3_600_000) }] };
   const { root, calls, click } = await devicesSheet(state);
-  assert.equal(root.querySelector('[data-summary="devices"]').textContent, '1 signed in · 2 blocked');
+  assert.equal(root.querySelector('[data-summary="devices"]').textContent, '1 signed in · notifications on 1 · 2 blocked');
   const content = root.querySelector('.setting-content');
-  assert.deepEqual(content.querySelectorAll('h2.label').map((h) => h.textContent), ['Blocked devices', 'Sign in a device']);
+  assert.deepEqual(content.querySelectorAll('h2.label').map((h) => h.textContent), ['Devices', 'Blocked devices', 'Sign in a device']);
   const blockedRows = () => content.querySelectorAll('.blocked-list > .row');
   assert.deepEqual(blockedRows().map((r) => [r.querySelector('.title').textContent, r.querySelector('.sub').textContent]),
     [['iphone-guest', '100.64.0.9 · last tried 2h ago'], ['100.88.14.9', 'last tried 5h ago']], 'a client with no name reads its address');
@@ -239,5 +319,5 @@ test('Devices lists the blocked devices under the signed-in ones with Unblock, t
   await settle();
   assert.equal(content.querySelector('.blocked-list'), null);
   assert.equal(content.querySelector('.blocked-none').textContent, 'No blocked devices. A device that gets its PIN wrong three times lands here.');
-  assert.equal(root.querySelector('[data-summary="devices"]').textContent, '1 signed in');
+  assert.equal(root.querySelector('[data-summary="devices"]').textContent, '1 signed in · notifications on 1');
 });

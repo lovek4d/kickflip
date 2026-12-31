@@ -192,7 +192,7 @@ export function hubStream({ targets, watched = () => [], sidebar, pingMs = 25_00
     look: (ticked) => (ticked ? Promise.race([ticked, new Promise((resolve) => setTimeout(resolve, lookWaitMs).unref())]).then(look) : look()),
     // Runs refresh() once res has answered a write to one of the hub's settings.
     afterSave(req, res, p) {
-      if (req.method === 'POST' && /^\/_hub\/(settings|push|claude-login)\//.test(p)) res.once('finish', () => { if (res.statusCode < 400) refresh(); });
+      if (req.method === 'POST' && /^\/_hub\/(settings|claude-login)\//.test(p)) res.once('finish', () => { if (res.statusCode < 400) refresh(); });
     },
   };
 }

@@ -26,12 +26,9 @@
 
   function integrationsHtml(integrations) {
     const { row, tile } = HubUI;
-    const fixHtml = (fix) => fix.command ? `<code>${esc(fix.command)}</code>` : fix.settings
-      ? `${esc(fix.text)} <button type="button" class="link" data-settings-open="${esc(fix.settings)}">${esc(fix.label)}</button>.` : esc(fix.text);
-    // One line per device with notifications on: kind, browser, last seen, and a Remove that forgets it.
-    const mine = (() => { try { return localStorage.getItem('kickflip.push.id'); } catch { return null; } })();
-    const deviceLine = (d) => `<span class="rd-device">${esc([d.kind, d.browser, `seen ${BoardUI.ago(d.added)}`].filter(Boolean).join(' · '))}${d.id === mine ? ' · <b>this device</b>' : ''} <button type="button" class="link" data-forget-device="${esc(d.id)}">Remove</button></span>`;
-    const devices = (it) => it.devices?.length ? `<span class="links">${it.devices.map(deviceLine).join('')}</span>` : '';
+    const fixHtml = (fix) => fix.command ? `<code>${esc(fix.command)}</code>` : esc(fix.text);
+    // Notifications' row leads to Devices, where each device's are turned on and off.
+    const manage = (it) => it.manage ? '<span class="links"><button type="button" class="link" data-settings-open="devices" aria-haspopup="dialog">Manage in Devices</button></span>' : '';
     // Linear and Slack carry a key button in every state: Set up while off, Configure once on.
     const keyButton = (it) => it.keyButton ? `<button type="button" class="btn quiet" data-settings-open="${esc(it.id)}" aria-haspopup="dialog">${esc(it.keyButton)}</button>` : '';
     const missingLinks = (it) => it.fix || it.waits
@@ -43,8 +40,8 @@
     const tone = (it) => it.limited ? 'var(--color-danger)' : it.ready || it.grey ? 'var(--color-quiet)' : 'var(--color-notice)';
     const rows = integrations.map((it) => row({ icon: tile(it.id, tone(it)), title: esc(it.name), trail: keyButton(it),
       sub: it.grey ? `<span class="st off">${esc(it.grey)}</span> · ${esc(it.detail)}${missingLinks(it)}`
-        : it.ready ? `<span class="st ok">ready</span> · ${esc(it.detail)}${devices(it)}`
-        : `${it.limited ? '<span class="st down">rate limited</span>' : '<span class="st wait">not ready</span>'} · ${esc(it.missing)}${missingLinks(it)}` })).join('');
+        : it.ready ? `<span class="st ok">ready</span> · ${esc(it.detail)}${manage(it)}`
+        : `${it.limited ? '<span class="st down">rate limited</span>' : '<span class="st wait">not ready</span>'} · ${esc(it.missing)}${missingLinks(it)}${manage(it)}` })).join('');
     return `<h2 class="label" id="integrations">Integrations</h2><div class="group">${rows}</div>
 <p class="note">A feature that needs an integration stays off until it’s ready, and says why.</p>
 `;
@@ -132,7 +129,7 @@ ${globalThis.RunsSheet.markup()}${pinModalMarkup()}`,
       const main = B.$('.hub-status');
       const { changes } = globalThis.BoardUI;
       const dismissal = (id) => `dismiss ${id}`;
-      // A change in the Notifications modal can start or end the hold the banner shows.
+      // A change in a settings modal can start or end the hold the banner shows.
       const settings = HubSettings.create(B.$('.hub-settings'), siteRoot, { ...ctx, sidebarChanged: () => { ctx.sidebarChanged?.(); load(); } });
       settings.mount();
       B.atUnmount(() => settings.unmount());
@@ -269,7 +266,6 @@ ${globalThis.RunsSheet.markup()}${pinModalMarkup()}`,
         }
         if (B.alive()) { paint(); if (already) load(); }
       }
-      const forgetDevice = (button) => changes.send({ url: '/_hub/push/forget', name: `forget ${button.dataset.forgetDevice}`, at: button, body: { id: button.dataset.forgetDevice } }).then(load);
       // docs/adr/2026-11-19-0130-a-device-signs-in-with-a-60-second-pin-and-three-misses-block-it.md
       // Devices' Show PIN opens the PIN dialog and asks the hub for a PIN (POST /_hub/pins). Each second
       // redraws the countdown; at 0 the old PIN is voided (DELETE /_hub/pins/<pin>), then a new one asked for. The
@@ -338,8 +334,6 @@ ${globalThis.RunsSheet.markup()}${pinModalMarkup()}`,
         B.store.set('lanes', { ...B.store.get('lanes', {}), [e.target.dataset.lane]: e.target.open });
       }, true);
       B.on(main, 'click', (e) => {
-        const forgetter = e.target.closest?.('[data-forget-device]');
-        if (forgetter) forgetDevice(forgetter);
         const opener = e.target.closest?.('[data-settings-open]');
         if (opener) B.openSettings({ hash: `#${opener.dataset.settingsOpen}` }, opener);
         if (e.target.closest?.('[data-restart-hub]')) restartHub();

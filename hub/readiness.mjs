@@ -10,7 +10,8 @@ import { readCodexShare } from '../shared/hub-settings.mjs';
 import { linearStatus } from '../tickets/linear.mjs';
 import { SLACK_OFF, slackFailureRate, slackNextTry, slackState } from './slack.mjs';
 import { SLACK_UNREACHABLE } from './slack-connector.mjs';
-import { readSettings, subscriptions } from './push.mjs';
+import { notifiedSubscriptions } from './device-notifications.mjs';
+import { readSettings } from './push.mjs';
 import { tailnetOn, adapter } from '../shared/tailnet.mjs';
 
 // The third entry is the sentence a missing integration shows, or null for a row that shows none. Linear and Slack rows carry keyButton, the words of the
@@ -28,7 +29,6 @@ const INTEGRATIONS = [
   ['tailscale', 'Tailnet', 'Try builds wait on this.'],
   ['notifications', 'Notifications', 'Pushes wait on this.'],
 ];
-const settingsFix =(settings, label, text) => ({ settings, label: `Hub settings › ${label}`, text });
 // → ' · next try <time>' while the Slack poll is backed off (slack.mjs slackNextTry), else ''.
 const nextTry = (status, now) => {
   const next = slackNextTry(status);
@@ -61,8 +61,10 @@ export function readinessRows(checks, { now = Date.now(), platform = process.pla
       // tailnet adapter's check, which words its own row.
       case 'tailscale': return value.off ? { ready: false, grey: 'off', detail: 'The hub serves this host only', fix: { command: 'kickflip tailnet on' }, waits: null }
         : adapter.readinessRow(value, { platform });
-      case 'notifications': return value.on && value.devices.length ? { ready: true, detail: `Pushes on · ${value.devices.length} device${value.devices.length === 1 ? '' : 's'}`, devices: value.devices.map(({ id, kind, browser, added }) => ({ id, kind, browser, added })) }
-        : { ready: false, missing: value.on ? 'No device has turned on notifications' : 'Pushes are off', fix: settingsFix('notifications', 'Notifications', 'Turn on notifications in') };
+      // value: {on, devices}, whether Push notifications is on and how many devices have theirs on. manage: the row links
+      // to Hub settings › Devices, which turns them on and off.
+      case 'notifications': return { manage: true, ...(value.on && value.devices ? { ready: true, detail: `Pushes on · ${value.devices} device${value.devices === 1 ? '' : 's'}` }
+        : { ready: false, missing: value.on ? 'No device has notifications on' : 'Pushes are off' }) };
     }
   };
   return INTEGRATIONS.filter(([id]) => Object.hasOwn(checks, id)).map(([id, name, waits]) => ({ id, name, waits, ...row(id, checks[id]) }));
@@ -82,7 +84,7 @@ export function readinessReader({ home = os.homedir(), env = process.env, now = 
     linear: () => linearStatus(home),
     slack: () => slackState(home),
     tailscale: () => adapter.check({ run: asyncRun(env), env, home, port }),
-    notifications: () => ({ on: readSettings(home).notifications.on, devices: subscriptions(home) }),
+    notifications: () => ({ on: readSettings(home).notifications.on, devices: notifiedSubscriptions(home).length }),
     ...probes,
   };
   const cache = new Map();

@@ -5,10 +5,11 @@
 // check on each request. A request without it is no owner: a browser gets the sign-in page, and a process on this host
 // gets only the agent paths each server names. A client's third wrong PIN voids every live PIN and blocks that client
 // (its tailnet node, else its IP) until `kickflip unblock` or Devices' Unblock.
-// ~/.claude/kickflip/owner-sign-in.json, 0600, keeps {devices: [{hash, at, name, ip, seen, pin}], pins: [{hash, until}],
-// misses: [{key, n, at}], blocks: [{key, name, ip, at}]}: sha256 of each secret, never the secret; a device's pin is
-// that of the PIN it signed in with, so `kickflip link` sees its PIN used. It is read on every check, since the CLI
-// writes it underneath the servers.
+// ~/.claude/kickflip/owner-sign-in.json, 0600, keeps {devices: [{hash, at, name, ip, seen, agent, pin, push}],
+// pins: [{hash, until}], misses: [{key, n, at}], blocks: [{key, name, ip, at}]}: sha256 of each secret, never the
+// secret; a device's pin is that of the PIN it signed in with, so `kickflip link` sees its PIN used. It is read on every
+// check, since the CLI writes it underneath the servers. A device's push is its notifications, and one that gets them
+// without a sign-in is {id, push}, with no hash, so no request signs in as it (hub/device-notifications.mjs).
 // A process running as the owner's OS user can make a PIN too (SECURITY.md): the cookie stops a page or a one-line
 // request from acting as the owner, not a process set on doing so.
 import crypto from 'node:crypto';
@@ -28,17 +29,18 @@ const COOKIE_SECONDS = 400 * 24 * 60 * 60;
 export const signInFile = (home = os.homedir()) => path.join(home, '.claude', 'kickflip', 'owner-sign-in.json');
 const hashOf = (secret) => crypto.createHash('sha256').update(secret).digest('base64url');
 const secret = () => crypto.randomBytes(32).toString('base64url');
-// A device's id in a list: its hash's head, which no request can sign in with.
-const idOf = (device) => device.hash.slice(0, 12);
+// A device's id in a list: its hash's head, which no request can sign in with, or its own where it never signed in.
+export const idOf = (device) => device.id ?? device.hash.slice(0, 12);
 
-function readFile(home) {
+export function readFile(home) {
   let kept;
   try { kept = JSON.parse(fs.readFileSync(signInFile(home), 'utf8')); } catch (e) { if (e.code === 'ENOENT') return { devices: [], pins: [], misses: [], blocks: [] }; throw e; }
   return { devices: kept.devices || [], pins: kept.pins || [], misses: kept.misses || [], blocks: kept.blocks || [] };
 }
 
-// change(file) → {file, result}; written 0600 under the file's lock, with expired PINs dropped. → result
-function change(home, now, fn) {
+// fn(file) → {file, result}; written 0600 under the file's lock, with expired PINs dropped. written() runs once it is,
+// before the lock is let go. → result
+export function change(home, now, fn, written = () => {}) {
   const file = signInFile(home);
   return withFileLock(file, () => {
     const current = readFile(home);
@@ -46,6 +48,7 @@ function change(home, now, fn) {
     const tmp = `${file}.${process.pid}.tmp`;
     fs.writeFileSync(tmp, JSON.stringify(next, null, 2) + '\n', { mode: 0o600 });
     fs.renameSync(tmp, file);
+    written();
     return result;
   });
 }
@@ -69,8 +72,8 @@ export async function voidPin(pin, { home = os.homedir(), now = Date.now } = {})
   return change(home, now, (f) => ({ file: { ...f, pins: f.pins.filter((p) => p.hash !== hash) }, result: f.pins.some((p) => p.hash === hash) }));
 }
 
-// client: {key, name, ip}, who typed it (board/on-host.mjs clientIdentity); device: {name, ip}, what the new device's
-// row reads. Uses the PIN up.
+// client: {key, name, ip}, who typed it (board/on-host.mjs clientIdentity); device: {name, ip, agent}, what the new
+// device's row reads, agent being its browser's user agent. Uses the PIN up.
 // → {device: the new device's cookie value} | {left: wrong PINs the client has left} | {blocked: true}, when the client
 // was blocked already or this was its last try, which also voids every live PIN
 export async function redeemPin(input, client, { device: named = client, home = os.homedir(), now = Date.now } = {}) {
@@ -83,7 +86,7 @@ export async function redeemPin(input, client, { device: named = client, home = 
     if (/^\d{8}$/.test(pinOf(input)) && f.pins.some((p) => p.hash === hash)) {
       const device = secret();
       const stamp = new Date(at).toISOString();
-      return { file: { ...f, devices: [...f.devices, { hash: hashOf(device), at: stamp, name: named.name, ip: named.ip, seen: stamp, pin: hash }], pins: f.pins.filter((p) => p.hash !== hash), misses: others }, result: { device } };
+      return { file: { ...f, devices: [...f.devices, { hash: hashOf(device), at: stamp, name: named.name, ip: named.ip, seen: stamp, agent: named.agent, pin: hash }], pins: f.pins.filter((p) => p.hash !== hash), misses: others }, result: { device } };
     }
     const n = (f.misses.find((m) => m.key === client.key)?.n || 0) + 1;
     if (n >= TRIES) return { file: { ...f, pins: [], misses: others, blocks: [...f.blocks, { key: client.key, name: client.name, ip: client.ip, at }] }, result: { blocked: true } };
@@ -113,18 +116,18 @@ export async function unblock(key, { home = os.homedir(), now = Date.now } = {})
 }
 
 // → [{id, name, ip, at, seen}], the signed-in devices, the latest signed in first
-export const devicesOf = (home = os.homedir()) => readFile(home).devices
+export const devicesOf = (home = os.homedir()) => readFile(home).devices.filter((d) => d.hash)
   .map((d) => ({ id: idOf(d), name: d.name || 'A device', ip: d.ip || '', at: d.at, seen: d.seen || d.at }))
   .sort((a, b) => b.at.localeCompare(a.at));
 
-// Signs one device out. → whether it was signed in
+// Removes one device, signing it out, and its notifications with it. → whether it was there
 export async function removeDevice(id, { home = os.homedir(), now = Date.now } = {}) {
   return change(home, now, (f) => ({ file: { ...f, devices: f.devices.filter((d) => idOf(d) !== id) }, result: f.devices.some((d) => idOf(d) === id) }));
 }
 
-// Signs every device out. → how many were signed in
+// Signs every device out, and ends its notifications with it. → how many were signed in
 export function signOutEverywhere(home = os.homedir(), now = Date.now) {
-  return change(home, now, (f) => ({ file: { ...f, devices: [] }, result: f.devices.length }));
+  return change(home, now, (f) => ({ file: { ...f, devices: f.devices.filter((d) => !d.hash) }, result: f.devices.filter((d) => d.hash).length }));
 }
 
 const cookieOf = (req) => {
@@ -151,12 +154,12 @@ export function deviceIdOf(req, home = os.homedir()) {
   return d ? idOf(d) : null;
 }
 
-// Notes the request's device as seen now, when its last seen is SEEN_MS old or more. → whether it wrote
+// Notes the request's device as seen now, with its user agent, when its last seen is SEEN_MS old or more. → whether it wrote
 export async function noteSeen(req, { home = os.homedir(), now = Date.now } = {}) {
   const d = deviceRecord(req, home);
   if (!d || now() - Date.parse(d.seen || d.at) < SEEN_MS) return false;
   const stamp = new Date(now()).toISOString();
-  return change(home, now, (f) => ({ file: { ...f, devices: f.devices.map((x) => (x.hash === d.hash ? { ...x, seen: stamp } : x)) }, result: true }));
+  return change(home, now, (f) => ({ file: { ...f, devices: f.devices.map((x) => (x.hash === d.hash ? { ...x, seen: stamp, agent: req.headers['user-agent'] ?? x.agent } : x)) }, result: true }));
 }
 
 export const signInCookie = (value, { secure = false } = {}) => `${SIGN_IN_COOKIE}=${value}; Path=/; Max-Age=${COOKIE_SECONDS}; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}`;

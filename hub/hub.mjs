@@ -80,14 +80,12 @@
 //                     X-App-Shell: 1, and a request with X-App-Shell: 1 is a page load (shell.mjs destOf)
 //   /_hub/colors.css  ../shared/colors.css, the colours, which the down page links; ?v=colorsVersion() caches for a year
 //   /_hub/kickflip.png the logo in headers and tabs (/favicon.ico redirects to it), and /_hub/hub.css the down page's CSS, read from ../board/public
-//   /_hub/push/key    GET the VAPID public key; /_hub/push/subscribe (→ {count, id}), /_hub/push/forget ({id}, from a Remove in Integrations), /_hub/push/unsubscribe ({endpoint}, from a
-//                     page whose device lost that subscription) and /_hub/push/test take POSTs from the hub views (push.mjs);
-//                     /_hub/push/report takes the service worker's report on a push ({id, sw, tag, older, closed, declarative,
-//                     endpoint}) into the push log (push.mjs reportPush)
+//   /_hub/push/…, /_hub/devices…, /_hub/pins… and /_hub/blocked/… are device-routes.mjs's: the devices, their
+//                     notifications and Show PIN
 //   The forms below answer the view's JSON when the request accepts application/json, and redirect back with a 303
 //   otherwise:
 //   /_hub/settings/notifications POST value=on (else off) → push notifications on or off, and /_hub/api/settings's JSON
-//   /_hub/settings/reminders POST id=<timed reminder> or route=<board>&key=<card> takes one off Notifications › Reminders (its Cancel)
+//   /_hub/settings/reminders POST id=<timed reminder> or route=<board>&key=<card> takes one off Devices › Reminders (its Cancel)
 //   /_hub/settings/keep-awake POST keep_awake=on (else off) → /_hub/api/hub's JSON, or 409 {error} off macOS (awake.mjs)
 //   /_hub/settings/auto-update POST auto_update=on (else off) → /_hub/api/hub's JSON; stored as autoUpdate: false
 //   /_hub/settings/hub-pause POST pause=<usage-gate.mjs pauseEnd choice | off> → Pause hub, then /_hub/api/settings's
@@ -162,11 +160,6 @@
 //   /_hub/sign-in     GET: the PIN page, or / for a signed-in device; POST {pin, next} form-encoded from it: a live PIN
 //                     sets the device's cookie and 303s to next; a wrong one answers the page with the tries left, and
 //                     the third the blocked page (docs/adr/2026-11-19-0130-a-device-signs-in-with-a-60-second-pin-and-three-misses-block-it.md)
-//   /_hub/pins        POST → {pin, until, address}: a new 60-second PIN for Devices' Show PIN, and the hub's address;
-//                     /_hub/pins/<pin> DELETE voids it as the dialog closes
-//   /_hub/devices     GET → {devices: [{id, name, ip, at, seen, me}], blocked: [{key, name, ip, at}]}, the signed-in
-//                     devices, me on the asking one, and the blocked clients, at their last try; /_hub/devices/<id>
-//                     DELETE signs that device out, and /_hub/blocked/<key> DELETE unblocks that client
 // Every non-GET/HEAD request passes ../starter/cross-site.mjs before routing or proxying (403 plain text).
 // Routes that parse JSON require application/json; settings forms and raw uploads keep their own types.
 // /_hub/build, /_hub/kill and /_hub/pull also require loopback and refuse Origin and forwarded headers.
@@ -223,7 +216,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import vm from 'node:vm';
 import zlib from 'node:zlib';
 import { currentRoute, routeRecord } from './routes.mjs';
-import { publicKey, reportPush, addSubscription, removeSubscription, removeSubscriptionById, sendAll, flushQueue, queueStatus, saveSettings, readSettings, migrateSettings, setNotifications } from './push.mjs';
+import { moveSubscriptions } from './device-notifications.mjs';
+import { deviceRoutes } from './device-routes.mjs';
+import { flushQueue, queueStatus, saveSettings, readSettings, migrateSettings, setNotifications } from './push.mjs';
 import { readCodexShare, setCodexShare, readModels, readBuildersNormalPriority, readTestsNormalPriority, readTasksInProgress, readServes, readAutoUpdate, setAutoUpdate, readBoardDefaults } from '../shared/hub-settings.mjs';
 import { ownerTracker } from './presence.mjs';
 import { presenceRoutes } from './presence-routes.mjs';
@@ -291,9 +286,8 @@ import { requireMigrated, runMigrations } from '../board/migrations.mjs';
 import { recordRefusal } from '../board/permissions.mjs';
 import { noteDenial } from '../board/denials.mjs';
 import { clientIdentity, hubGate } from '../board/on-host.mjs';
-import { anyUrl } from '../shared/tailnet.mjs';
 import { pipeUpgrade, refuse, refuseUpgrade, safeNext } from './front-door.mjs';
-import { agentCaller, blockedClients, deviceIdOf, devicesOf, isBlocked, makePin, noteSeen, redeemPin, removeDevice, signInCookie, signedIn as ownerSignedIn, unblock, voidPin, withoutOwnerCookie } from '../shared/owner-sign-in.mjs';
+import { agentCaller, isBlocked, noteSeen, redeemPin, signInCookie, signedIn as ownerSignedIn, withoutOwnerCookie } from '../shared/owner-sign-in.mjs';
 import { hubService } from '../shared/service.mjs';
 import { cloneRoot } from '../shared/repos.mjs';
 import { sendDue, listReminders, cancelReminder } from './reminders.mjs';
@@ -717,6 +711,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
 
   // ---------- polling ----------
   try { if (await migrateSettings()) log('settings: migrated settings.json to the current settings'); } catch (e) { log('settings migration failed:', e.message); }
+  try { if (await moveSubscriptions()) log("devices: moved each device's notifications under it"); } catch (e) { log('devices: could not move the notifications under their devices:', e.message); }
   // A board on Linear falls back to internal tickets while Hub has no Linear key (board/settings.mjs fallBackFromLinear).
   const linearFallback = async () => { try { for (const line of await fallBackFromLinear()) log(`linear: ${line}`); } catch (e) { log('linear fallback failed:', e.message); } };
   await linearFallback();
@@ -1181,6 +1176,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
   const loginRoute = claudeLoginRoutes(reauth({ check: runSessionCheck }), readBody);
   const reviewerRoute = reviewerRoutes({ readJSONBody, log });
   const draftRoute = draftRoutes({ readJSONBody });
+  const deviceRoute = deviceRoutes({ port: () => PORT, readJSONBody, changed: stream.refresh });
   const linearRoute = linearRoutes({ readJSONBody });
   const boardRoute = boardRoutes({ readJSONBody, closing: closingResponses, busyRoutes, renaming, sessionCheck, changed: stream.refresh, log, rename: { whileStopped, serverUp: serverAnswers,
     // A tick already running may hold the board; the next one stops its runs.
@@ -1204,19 +1200,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     const turnDown = (e) => (json ? sendJSON(e.status, { error: e.message }) : send(e.status, 'text/plain; charset=utf-8', e.message));
     const p = url.pathname;
     stream.afterSave(req, res, p);
-    // docs/adr/2026-11-19-0130-a-device-signs-in-with-a-60-second-pin-and-three-misses-block-it.md
-    if (p === '/_hub/pins' && req.method === 'POST') return sendJSON(200, { address: await anyUrl('', { port: PORT }), ...await makePin() });
-    const pin = /^\/_hub\/pins\/(\d{8})$/.exec(p);
-    if (pin && req.method === 'DELETE') return sendJSON(200, { voided: await voidPin(pin[1]) });
-    if (p === '/_hub/devices' && req.method === 'GET') {
-      const me = deviceIdOf(req);
-      return sendJSON(200, { devices: devicesOf().map((d) => ({ ...d, me: d.id === me })),
-        blocked: blockedClients().map((b) => ({ key: b.key, name: b.name || '', ip: b.ip || '', at: new Date(b.at).toISOString() })) });
-    }
-    const device = /^\/_hub\/devices\/([\w-]+)$/.exec(p);
-    if (device && req.method === 'DELETE') return await removeDevice(device[1]) ? sendJSON(200, { removed: true }) : sendJSON(404, { error: 'That device isn’t signed in.' });
-    const block = /^\/_hub\/blocked\/([^/]+)$/.exec(p);
-    if (block && req.method === 'DELETE') return await unblock(decodeURIComponent(block[1])) ? sendJSON(200, { unblocked: true }) : sendJSON(404, { error: 'That device isn’t blocked.' });
+    if (await deviceRoute(req, res, p, sendJSON)) return;
     if (p === '/_hub/exit-orchestrator'&& req.method === 'POST') {
       return sendJSON(...await answerExit(() => readJSONBody(req), { busyRoutes, sessionCheck, stream, log }));
     }
@@ -1364,30 +1348,15 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     }
     if (p === '/_hub/api/hub') return sendJSON(200, await hubData(req));
     if (p === '/_hub/api/settings') return sendJSON(200, await settingsData());
-    if (p === '/_hub/push/key') return sendJSON(200, { key: publicKey() });
-    if (p === '/_hub/push/subscribe' && req.method === 'POST') {
-      const host = req.headers['x-forwarded-host'] || req.headers.host;
-      return sendJSON(200, addSubscription(await readJSONBody(req), `https://${host}/`, req.headers['user-agent']));
-    }
-    if (p === '/_hub/push/forget' && req.method === 'POST') return sendJSON(200, { count: removeSubscriptionById((await readJSONBody(req))?.id) });
-    if (p === '/_hub/push/unsubscribe' && req.method === 'POST') return sendJSON(200, { count: removeSubscription((await readJSONBody(req))?.endpoint) });
-    if (p === '/_hub/push/report' && req.method === 'POST') {
-      try { reportPush(await readJSONBody(req)); } catch (e) { return sendJSON(e.status || 400, { error: e.message }); }
-      return sendJSON(200, { ok: true });
-    }
-    if (p === '/_hub/push/test' && req.method === 'POST') {
-      const results = await sendAll({ title: 'Claude', body: 'Test notification from the hub.', url: '/', tag: 'hub-test' });
-      return sendJSON(200, { sent: results.filter((r) => r.status >= 200 && r.status < 300).length, results });
-    }
     if (p === '/_hub/settings/notifications' && req.method === 'POST') {
       const r = await setNotifications(new URLSearchParams(await readBody(req)).get('value') === 'on');
       if (r.dropped) log(`notifications off: dropped ${r.dropped} queued push${r.dropped === 1 ? '' : 'es'}`);
-      return json ? sendJSON(200, await settingsData()) : redirect(res, '/_hub/#notifications');
+      return json ? sendJSON(200, await settingsData()) : redirect(res, '/_hub/#devices');
     }
     if (p === '/_hub/settings/reminders' && req.method === 'POST') {
       const f = new URLSearchParams(await readBody(req));
       await cancelReminder({ id: f.get('id') ?? undefined, route: f.get('route') ?? undefined, key: f.get('key') ?? undefined }, { boards: listBoards(loadManifest()) });
-      return json ? sendJSON(200, await settingsData()) : redirect(res, '/_hub/#notifications');
+      return json ? sendJSON(200, await settingsData()) : redirect(res, '/_hub/#devices');
     }
     if (p === '/_hub/settings/keep-awake' && req.method === 'POST') {
       const f = new URLSearchParams(await readBody(req));
@@ -1623,7 +1592,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     const form = new URLSearchParams(await readBody(req));
     const next = safeNext(form.get('next'));
     const client = await identify(req);
-    const result = await redeemPin(form.get('pin'), client, { device: { name: client.name || browserOf(req.headers['user-agent']), ip: client.ip } });
+    const result = await redeemPin(form.get('pin'), client, { device: { name: client.name || browserOf(req.headers['user-agent']), ip: client.ip, agent: req.headers['user-agent'] } });
     const who = `${client.name || 'a device'} at ${client.ip}`;
     if (result.blocked) { log(`sign-in: ${who} is blocked`); refuse(req, res, 'blocked', { next }); return; }
     if (result.left) { log(`sign-in: wrong PIN from ${who}, ${result.left} left`); refuse(req, res, 'pin-wrong', { next, left: result.left }); return; }

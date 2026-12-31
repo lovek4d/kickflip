@@ -132,7 +132,7 @@
 .hub-view .hub-modal .setting-content > .label:first-child { margin-top: 14px; }
 .hub-view .hub-modal .setting-content > .group:first-child, .hub-view .slack-status > .group { margin-top: 16px; }
 .hub-view .hub-modal .rules-box { margin-top: 14px; }
-/* Notifications' Reminders row opens the Reminders sheet stacked on the modal (docs/adr/2026-11-27-1500-hub-settings-lists-and-cancels-every-reminder.md). */
+/* Devices' Reminders row opens the Reminders sheet stacked on the modal (docs/adr/2026-11-27-1500-hub-settings-lists-and-cancels-every-reminder.md). */
 .hub-view .group > button.row { width: 100%; border: 0; border-radius: var(--radius-none); background: none; font: inherit; text-align: left; cursor: pointer; }
 .hub-view .group > button.row .body { flex: 1; display: flex; align-items: center; gap: 8px; min-width: 0; }
 .hub-view .group > button.row .text { flex: 1; min-width: 0; }
@@ -191,7 +191,16 @@
 .hub-view .pin-count { display: flex; justify-content: space-between; margin-top: 6px; color: var(--muted); font-size: var(--size-status); }
 .hub-view .pin-actions { display: flex; justify-content: flex-end; margin-top: 12px; }
 .hub-view .device-tag { margin-left: 6px; padding: 2px 7px; border: 1px solid var(--accent); border-radius: var(--radius-pill); background: var(--accent-soft); color: var(--accent); font-size: var(--size-small); font-weight: 600; }
-.hub-view .group > .row.device-confirm { flex-wrap: wrap; background: color-mix(in srgb, var(--color-danger) 8%, var(--panel)); font-size: var(--size-control); }
+/* Hub settings › Devices: a device with its Notifications hung under it as a leaf (view-hub-settings.js deviceRows). */
+.hub-view .group > .dev + .dev { border-top: 1px solid var(--line); }
+.hub-view .dev > .row { min-height: 0; }
+.hub-view .dev > .dev-head { padding-bottom: 4px; }
+.hub-view .dev > .dev-leaf { position: relative; flex-wrap: wrap; margin-left: 20px; padding: 6px 12px 10px 14px; }
+.hub-view .dev-leaf::before { content: ''; position: absolute; left: 0; top: 0; width: 10px; height: 20px; border-left: 1px solid var(--line); border-bottom: 1px solid var(--line); border-bottom-left-radius: var(--radius-s); }
+.hub-view .dev-leaf input.toggle { flex: none; width: 1.4rem; height: 1.4rem; min-height: 0; margin: 0; padding: 0; accent-color: var(--accent); }
+/* As this device's notifications turn on, the same spinner another device's toggle waits with (page.css .tap-beside). */
+.hub-view .dev-leaf .toggle-spin { width: 12px; height: 12px; border-width: 2px; margin-right: 8px; color: var(--muted); }
+.hub-view .row.device-confirm { flex-wrap: wrap; background: color-mix(in srgb, var(--color-danger) 8%, var(--panel)); font-size: var(--size-control); }
 .hub-view .device-confirm > span { flex: 1; min-width: 150px; }
 
 .hub-view .u-tone-ok { --u: var(--muted); }
@@ -260,7 +269,7 @@
 .hub-view .ub-marked .u-bar { position: relative; }
 .hub-view .ub-marked .u-bar > .ub-mark { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; border-radius: var(--radius-none); background: var(--text); opacity: .5; }
 
-.hub-view .rd-fix button.link { padding: 0; font-size: inherit; }
+.hub-view .links button.link { padding: 0; font-size: inherit; }
 .hub-view .restart-btn { min-width:76px; min-height:34px; display:inline-flex; align-items:center; justify-content:center; gap:6px; }
 /* A waiting button keeps its own look (page.css button[aria-busy="true"]), over .btn's and a step's disabled dimming. */
 .hub-view button[aria-busy="true"]:disabled { opacity:1; }

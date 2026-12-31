@@ -1,5 +1,7 @@
 # Integrations lists each device with notifications on, each with a Remove
 
+Superseded by [notifications belong to a device](2026-12-30-1830-notifications-belong-to-a-device.md): Hub settings › Devices lists them, and a removed device stays removed.
+
 The Notifications row of Integrations keeps its count and lists a line under it for each device that has notifications on: kind, browser and when it was last seen ("Mac · Chrome · seen 2h ago"), as settled in take A of the device-lines prototype. The line of the device you are on adds "this device". Each line has a Remove.
 
 Kind and browser come from the user agent the device subscribed with (`deviceNames` in `hub/push.mjs`). "Seen" is the subscription's `added`, which the device's page rewrites every time its Hub row shows ([hub-kit.js `device`](../../board/public/hub-kit.js)), so it reads as last seen.

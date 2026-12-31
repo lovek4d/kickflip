@@ -2102,7 +2102,7 @@ test("the hub page and Hub Settings, Overnight work among them, mounted then unm
     await new Promise((r) => setImmediate(r));
     assert.deepEqual(page.left(), loaded, kind);
   }
-  assert.deepEqual([...new Set(urls)], ['/_hub/api/settings', '/_hub/api/hub']);
+  assert.deepEqual([...new Set(urls)], ['/_hub/api/settings', '/_hub/api/hub', '/_hub/devices']);
 });
 
 test("a framed page hands each load's URL and title to the shell, hides the shell's header when it draws its own, whose logo toggles the sidebar, sends taps on links to other views and its back arrow to the shell, keeps its own navigations, and leaves nothing behind", () => {
@@ -9821,7 +9821,7 @@ test('legacy hub links open one modal, guard dirty rules on every dismissal, res
   const modal = root.querySelector('#hubSettingsModal');
   assert.equal(modal.open, true);
   assert.equal(page.win.document.activeElement.id, 'hubSettingsTitle');
-  for (const [hash, title] of [['#rules', 'Rules for every board'], ['#push', 'Notifications'], ['#closed-boards', 'Closed boards']]) {
+  for (const [hash, title] of [['#rules', 'Rules for every board'], ['#push', 'Devices'], ['#rules', 'Rules for every board'], ['#notifications', 'Devices'], ['#closed-boards', 'Closed boards']]) {
     page.win.location = new URL(`https://mac.ts.net/_hub/settings${hash}`);
     page.fire(vm.runInContext('window', page.win), 'hashchange');
     await settle();

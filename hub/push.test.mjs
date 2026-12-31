@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import * as push from './push.mjs';
+import { listedDevices, notifiedSubscriptions, saveSubscription, turnNotifications } from './device-notifications.mjs';
 import { lockWaits } from './locks.mjs';
 import { fakeDevice } from './fake-device.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
@@ -38,7 +39,7 @@ const addDevice = (name) => {
   devices.push(d);
   return d;
 };
-const deliver = (message, opts) => push.deliver(message, { ...opts, home, fetch });
+const deliver = (message, opts) => push.deliver(message, { home, fetch, ...opts });
 const flushQueue = () => push.flushQueue({ home, fetch });
 
 beforeEach(() => {
@@ -57,11 +58,12 @@ test("a push key or a device list that can't be read is left as it is: no new ke
   const before = [vapid, subs].map((f) => fs.readFileSync(f, 'utf8'));
   await unreadable(vapid, () => assert.throws(() => push.publicKey(home), { code: 'EACCES' }));
   const tablet = addDevice('tablet').subscription;
-  await unreadable(subs, () => assert.throws(() => push.addSubscription(tablet, 'https://hub.test', '', home), /subs\.json can't be read, so the devices that get notifications were left as they were: EACCES/));
+  const turnOn = () => saveSubscription(tablet, { origin: 'https://hub.test', on: true, home });
+  await unreadable(subs, () => assert.rejects(turnOn(), /subs\.json can't be read/));
   assert.deepEqual([vapid, subs].map((f) => fs.readFileSync(f, 'utf8')), before);
   assert.equal(push.publicKey(home), key);
-  push.addSubscription(tablet, 'https://hub.test', '', home);
-  assert.equal(read(subs).length, 2);
+  await turnOn();
+  assert.equal(notifiedSubscriptions(home).length, 2);
 });
 
 test('deliver refuses a push with no kind or one of another kind, sending and queueing nothing', async () => {
@@ -375,22 +377,35 @@ test('a push within the push service limit goes whole, and a longer one is cut, 
   assert.ok(device.received[2].title.endsWith('…'));
 });
 
-test('removing a subscription forgets that device alone, and one the hub never had changes nothing', () => {
-  push.addSubscription({ endpoint: 'https://push.example/b', keys: { p256dh: 'p', auth: 'a' } }, 'https://hub.example/', '', home);
-  assert.deepEqual([push.removeSubscription('https://push.example/b', home), push.removeSubscription('https://push.example/missing', home)], [1, 1]);
-  assert.deepEqual(read(pushFile('subs.json')).map((s) => s.endpoint), [device.subscription.endpoint]);
+// [Notifications belong to a device](../docs/adr/2026-12-30-1830-notifications-belong-to-a-device.md)
+test('every way a push goes skips a device whose Notifications are off, and with none on there is no device', async () => {
+  const mac = addDevice('mac');
+  await saveSubscription(mac.subscription, { origin: 'https://hub.test/', agent: CHROME_MAC, on: true, home });
+  const off = listedDevices(home).find((d) => d.name === 'A device');
+  down = true;
+  await deliver({ title: 'queued', url: '/orch/' }, { kind: 'bell', at: NOON });
+  down = false;
+  await turnNotifications(off.id, false, home);
+  await flushQueue();
+  for (const kind of ['bell', 'login', 'reminder']) await deliver({ title: kind, url: '/orch/', tag: kind }, { kind, at: NOON });
+  await push.withdraw(['bell'], 'orch', { home, fetch });
+  await push.sendAll({ title: 'test', url: '/' }, { home, fetch });
+  assert.deepEqual(mac.received.map((m) => m.title ?? `close ${m.close}`), ['queued', 'bell', 'login', 'reminder', 'close bell', 'test']);
+  assert.deepEqual(device.received, []);
+
+  await push.setNotifications(false, home);
+  assert.deepEqual(await push.sendAll({ title: 'test', url: '/' }, { home, fetch }), [], 'Test says it could not send while Push notifications is off');
+  await push.setNotifications(true, home);
+  await turnNotifications(listedDevices(home).find((d) => d.name === 'Mac · Chrome').id, false, home);
+  assert.deepEqual(await deliver({ title: 'nobody', url: '/orch/' }, { kind: 'bell', at: NOON }), { noDevice: true });
 });
 
-test('subscriptions name each device by kind and browser with an id that is not its endpoint, and forget one by that id', () => {
-  push.addSubscription({ endpoint: 'https://push.example/phone', keys: { p256dh: 'p', auth: 'a' } }, 'https://hub.example/', IPHONE, home);
-  push.addSubscription({ endpoint: 'https://push.example/mac', keys: { p256dh: 'p', auth: 'a' } }, 'https://hub.example/', CHROME_MAC, home);
-  const all = push.subscriptions(home);
-  const mac = all.find((s) => s.kind === 'Mac');
-  assert.deepEqual(all.slice(1).map((s) => [s.kind, s.browser]), [['iPhone', 'Safari'], ['Mac', 'Chrome']]);
-  assert.ok(all.every((s) => /^[0-9a-f]{16}$/.test(s.id)));
-  assert.deepEqual([push.removeSubscriptionById(mac.id, home), push.removeSubscriptionById(mac.id, home)], [2, 2]);
-  assert.deepEqual(push.deviceNames('Mozilla/5.0 (Windows NT 10.0) Chrome/141 Safari/537.36 Edg/141'), { kind: 'Windows', browser: 'Edge' });
-  assert.deepEqual(push.deviceNames(''), { kind: '', browser: '' });
+test('a subscription the push service says is gone is dropped, and the others stay', async () => {
+  const mac = addDevice('mac');
+  await saveSubscription(mac.subscription, { origin: 'https://hub.test/', on: true, home });
+  const gone = (url, init) => (String(url) === mac.subscription.endpoint ? Promise.resolve(new Response('', { status: 410 })) : fetch(url, init));
+  await deliver({ title: 'one', url: '/orch/' }, { kind: 'bell', at: NOON, fetch: gone });
+  assert.deepEqual(notifiedSubscriptions(home).map((s) => s.endpoint), [device.subscription.endpoint]);
 });
 
 test('a stored autoRestart, a setting that no longer exists, is dropped by the migration', async () => {
