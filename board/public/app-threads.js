@@ -239,7 +239,8 @@ BoardView.part((B) => {
     const ctx = links(key);
     markTaps(key, el);
     const sig = JSON.stringify([lines, view, BoardUI.ringLanes(JSON.parse(el.dataset.rings || '[]'), ctx)]);
-    if (el.dataset.sig === sig) return;
+    // A thread as it was drawn before its card closed has no watcher, which closing dropped.
+    if (el.dataset.sig === sig) { if (!watching.has(key)) watchUnread(key, el); return; }
     // The reply form is built once per card, so a refresh never drops what is being typed.
     if (!el.querySelector('.msgs')) {
       // Its draft lives on the board server (drafts.js), under the box's composer id.
@@ -264,10 +265,16 @@ BoardView.part((B) => {
 
   // An open thread's unread lines (ui-threads.js threadMessages data-unread) read as read once each has shown fully on
   // screen, the page visible and the owner not away, and the card's mark moves up to the newest line whose older
-  // unread lines have all shown (BoardUI.readMark). A line taller than the screen shows once it fills it.
+  // unread lines have all shown (BoardUI.readMark). A line taller than the room it is read in (app-core.js screen: the
+  // board's column on a desktop) shows once it fills it, short at most by the 1% of its height visibility is told in.
   const watching = new Map();
   const FULL = Array.from({ length: 101 }, (_, i) => i / 100);
-  const fills = (e) => e.intersectionRatio >= 0.99 || (e.rootBounds && e.intersectionRect.height >= e.rootBounds.height - 1);
+  function fills(e) {
+    if (e.intersectionRatio >= 0.99) return true;
+    if (!e.rootBounds) return false;
+    const { top, bottom } = B.screen();
+    return e.intersectionRect.height >= Math.min(bottom - top, e.rootBounds.height) - e.boundingClientRect.height / 100 - 1;
+  }
   function watchUnread(key, el) {
     const lines = [...el.querySelectorAll('[data-unread]')];
     let w = watching.get(key);

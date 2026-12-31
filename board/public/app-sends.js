@@ -12,7 +12,8 @@
   // comes on screen. While the board is out of reach one of them goes at a time, the oldest or one that just came on
   // screen, on a time all of them share. It looks only while something retries.
   // later(ms, fn): the view's timer; online(): whether the board is in reach; shown(m): whether m's line is on screen.
-  // A source is {retrying(), its entries waiting for a next try, go(m), which starts it → a promise}.
+  // A source is {retrying(), its entries waiting for a next try, go(m), which starts it → a promise, quiet?}. A quiet
+  // one's go by their own times whatever the link, and never take the one try of a board out of reach.
   function retryClock({ later, online, shown }) {
     const sources = [];
     // By sendId, whether a retry's line was on screen at the last look.
@@ -20,7 +21,7 @@
     let winding = null;
     /** @type {{tries: number, at: number, out: boolean} | null} */
     let shared = null;
-    const waiting = () => sources.flatMap((s) => s.retrying().map((m) => ({ m, go: () => s.go(m) }))).sort((a, b) => a.m.ts.localeCompare(b.m.ts));
+    const waiting = () => sources.flatMap((s) => s.retrying().map((m) => ({ m, quiet: Boolean(s.quiet), go: () => s.go(m) }))).sort((a, b) => a.m.ts.localeCompare(b.m.ts));
     const wind = () => { winding ??= later(LOOK_MS, () => { winding = null; look(); }); };
     // Notes whether m's line is on screen now. → whether it came on since the last look
     function cameOn(m) {
@@ -38,12 +39,13 @@
     function look() {
       const now = Date.now();
       const retries = waiting().map((r) => ({ ...r, came: cameOn(r.m) }));
-      if (online()) {
-        shared = null;
-        for (const r of retries) if (r.came || r.m.retryAt <= now) r.go();
-      } else if (retries.length) {
+      const up = online();
+      for (const r of retries) if ((up || r.quiet) && (r.came || r.m.retryAt <= now)) r.go();
+      const held = retries.filter((r) => !r.quiet);
+      if (up) shared = null;
+      else if (held.length) {
         shared ??= { tries: 1, at: now + retryGap(1, true), out: false };
-        const next = retries.find((r) => r.came) ?? (shared.at <= now ? retries[0] : null);
+        const next = held.find((r) => r.came) ?? (shared.at <= now ? held[0] : null);
         if (next && !shared.out) probe(next, now);
       }
       if (retries.length) wind();
@@ -75,7 +77,8 @@
   //   sent(m)                     the board has m, which left the outbox
   //   gone(m, why)                m left the outbox by its X; why, what already happened to one that stays, or null
   //   refused(m, why), changed(m), alive(), unreachable()
-  function outboxSends({ clock, entries, save, next, laneOf, waits = (_m) => false, ready = (_m) => null, post, heldUrl = null, takeBack, sent, gone, refused, changed, alive, unreachable }) {
+  //   quiet                       the clock's (retryClock)
+  function outboxSends({ clock, entries, save, next, laneOf, waits = (_m) => false, ready = (_m) => null, post, heldUrl = null, takeBack, sent, gone, refused, changed, alive, unreachable, quiet = false }) {
     // The entries with a try out, and those with a take-back out.
     const trying = new Set();
     const leaving = new Set();
@@ -86,7 +89,7 @@
     const fresh = (m) => !m.tries && !m.back && !m.refused && !trying.has(m.sendId) && !waits(m);
     const idle = (m) => (m.back ? !leaving.has(m.sendId) : !trying.has(m.sendId) && !waits(m));
     const go = (m) => (m.back ? leave(m.sendId) : attempt(m.sendId));
-    clock.add({ retrying: () => entries().filter((m) => m.tries && idle(m)), go });
+    clock.add({ retrying: () => entries().filter((m) => m.tries && idle(m)), go, quiet });
 
     function again(m, began) {
       const tries = (m.tries || 0) + 1;

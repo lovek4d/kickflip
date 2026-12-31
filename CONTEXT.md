@@ -954,7 +954,7 @@ _Avoid_: inbox, notification
 
 **Read mark**:
 How far the owner has read a task's thread, kept as one time per task and shared by all their devices.
-Rules: [read marks live on the board](docs/adr/2026-11-05-0910-read-marks-live-on-the-board.md), [a thread line reads once it has shown fully on screen](docs/adr/2026-12-09-0830-a-thread-line-reads-once-it-has-shown-fully-on-screen.md).
+Rules: [read marks live on the board](docs/adr/2026-11-05-0910-read-marks-live-on-the-board.md), [a thread line reads once it has shown fully on screen](docs/adr/2026-12-09-0830-a-thread-line-reads-once-it-has-shown-fully-on-screen.md), [a read mark goes by the shared retries, and one rule says what is unread](docs/adr/2026-12-31-1113-a-read-mark-goes-by-the-shared-retries-and-one-rule-says-what-is-unread.md).
 _Avoid_: seen mark, last seen
 
 **Last visit**:

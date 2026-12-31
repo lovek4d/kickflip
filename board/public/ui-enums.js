@@ -45,10 +45,14 @@
   // A message is a line someone wrote to the owner or the owner wrote: the owner's text, Claude's or a builder's prose, a
   // GitHub comment. A status, agent, calls, ask-link, visual, report, move or hub line, a command line and a bare request
   // or tap line carry no words of their own, and what a builder and the orchestrator say to each other is not the owner's,
-  // so none of them is a message. The thread's window, its "N previous messages" and the unread count (domain.mjs
-  // othersAt) all count by this.
+  // so none of them is a message. The thread's window and its "N previous messages" count by this.
   const SYSTEM_LINE_KINDS = new Set(['status', 'agent', 'calls', 'ask-link', 'visual', 'prototype', 'command', 'move', 'hub', 'builder-ask', 'builder-answer']);
   const isMessage = (m) => !SYSTEM_LINE_KINDS.has(m.kind) && !m.request && !m.command && !m.line;
+  // [One rule says which lines are unread](../../docs/adr/2026-12-31-1113-a-read-mark-goes-by-the-shared-retries-and-one-rule-says-what-is-unread.md)
+  // Whether the owner reads line m, so it is unread until it shows: a fault line of the board's (a builder's status
+  // line, red or not, is progress), or a message of Claude's, an agent's answer or report, GitHub's or another board's.
+  // The task's number (domain.mjs othersAt) and its thread (ui-threads.js) both count by this.
+  const countsUnread = (m) => (m.kind === 'hub' ? Boolean(m.fault) : isMessage(m) && (m.who === 'claude' || m.who === 'external' || m.kind === 'agent-answer' || m.kind === 'report' || m.via === 'github' || m.via === 'board'));
   // [A builder's question and its answer are status lines](../../docs/adr/2026-12-23-1840-a-builders-question-and-its-answer-are-status-lines.md)
   // The words of a builder's ask (kind builder-ask) or of its answer or deferral (builder-answer), for the
   // thread: its writer's summary, or the whole message where it gave none.
@@ -117,5 +121,5 @@
   };
   const stopAsk = (what, name) => STOP_ASKS[what](name);
 
-  Object.assign(globalThis.BoardUI ||= {}, { KEEPS, KEPT, TASK_KEPT, FILES_KEPT, keeps, JOIN_STATES, BUTTON, ACTION_KIND, ASKING, hasOpenQuestions, needsAction, resolvedByOf, BUILDER_KIND, PR_STATE, PHASES, briefsBuilder, isMessage, builderTalkWords, isSent, stopAsk });
+  Object.assign(globalThis.BoardUI ||= {}, { KEEPS, KEPT, TASK_KEPT, FILES_KEPT, keeps, JOIN_STATES, BUTTON, ACTION_KIND, ASKING, hasOpenQuestions, needsAction, resolvedByOf, BUILDER_KIND, PR_STATE, PHASES, briefsBuilder, isMessage, countsUnread, builderTalkWords, isSent, stopAsk });
 })();

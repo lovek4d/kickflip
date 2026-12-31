@@ -520,12 +520,13 @@ BoardView.part((B) => {
   function takeMarks(items) {
     for (const it of items) if (String(it.readAt || '') > (seen[it.key] || '')) seen[it.key] = it.readAt;
   }
-  // [[card key, time]] → each card read up to its time, here at once and on the board for every device.
+  // [[card key, time]] → each card read up to its time, here at once and on the board for every device, which the mark
+  // reaches however many tries it takes (app-outbox.js sendRead).
   function markRead(pairs) {
     const marks = Object.fromEntries(pairs.filter(([key, at]) => at && String(at) > (seen[key] || '')));
     if (!Object.keys(marks).length) return;
     Object.assign(seen, marks);
-    globalThis.BoardUI.throughRestart(() => fetch(B.site.url('api/read'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ marks }) })).catch(() => {});
+    B.outbox.sendRead(marks);
   }
   // The newest message card it shows: its counted messages (domain.mjs othersAt) and its questions' asks.
   const newestOf = (it) => [...(it.othersAt || []), ...(it.questions?.askedAt || [])].filter(Boolean).map(String).sort().pop();
@@ -552,5 +553,5 @@ BoardView.part((B) => {
   const confirm = (message, labels) => dialogs.confirm(message, { ...labels, signal: controller.signal });
   const notice = dialogs.notice;
 
-  Object.assign(B, { land, toTop, roomAbove, ownerMoves, scrollInto, drawTap, steady, steadyPastKeyboard, holdBelow, restorePlace, plural, seen, seenBefore, takeMarks, markRead, markSeen, links, svg, confirm, notice });
+  Object.assign(B, { screen, land, toTop, roomAbove,ownerMoves, scrollInto, drawTap, steady, steadyPastKeyboard, holdBelow, restorePlace, plural, seen, seenBefore, takeMarks, markRead, markSeen, links, svg, confirm, notice });
 });

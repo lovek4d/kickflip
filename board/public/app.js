@@ -536,7 +536,7 @@ window.BoardView = (function () {
     // copy, which is fresh before that load, so land's first is false and a 304 never lands.
     let resent = false;
     // The files a reload left in the board's text boxes go up now too, their drafts in (attach.js resume).
-    const resend = () => { resent = true; B.resendOutbox(); B.resendAnswers(); BoardAttach.resume(B.site.root); };
+    const resend = () => { resent = true; B.resendOutbox(); B.resendReads(); B.resendAnswers(); BoardAttach.resume(B.site.root); };
     const resendOnce = () => { if (!resent) resend(); };
     // A failed answer, carried to showDown for BoardUI.downOf.
     const unanswered = (r) => Object.assign(new Error(`board ${r.status}`), { answer: r });

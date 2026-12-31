@@ -128,6 +128,37 @@ globalThis.BoardView.part((B) => {
   const clock = BoardUI.retryClock({ later: B.later, online: () => state.link === 'online', shown });
   B.on(document, 'visibilitychange', () => { if (document.hidden) clock.hide(); else clock.look(); });
 
-  B.outbox = { outbox, setOutbox, keep, sendBox, queuedFor, startsAsk, isOnAsk, partOf, waits, nextOf, eventOf, bodyOf, heldUrl, takeBack, shown, clock, sendLapsed };
-  Object.assign(B, { sendHeld, dropHeld, holdOn });
+  // [A read mark goes by the shared retries](../../docs/adr/2026-12-31-1113-a-read-mark-goes-by-the-shared-retries-and-one-rule-says-what-is-unread.md)
+  // The read marks the board hasn't taken (app-core.js markRead): none, or one entry {sendId, ts, marks: {card key:
+  // time}} holding the newest of each task, kept in this browser as the outbox is. Quiet: it draws nowhere, holds no
+  // other send and waits for none.
+  const unsentMarks = () => store.get('readMarks', []);
+  const saveMarks = (list) => store.set('readMarks', list);
+  // The marks of the try that is out, or the last one.
+  let posted = {};
+  const markSends = BoardUI.outboxSends({
+    clock, quiet: true, entries: unsentMarks, save: saveMarks, next: (lane, fresh) => unsentMarks().filter(fresh), laneOf: () => 'read', alive: B.alive,
+    async post({ marks }, signal) {
+      posted = marks;
+      const r = await fetch(B.site.url('api/read'), { method: 'POST', signal, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ marks }) });
+      if (!r.ok) throw new Error(`answered ${r.status}`);
+    },
+    // The marks that joined the entry while its try was out go next.
+    sent: (m) => sendRead(Object.fromEntries(Object.entries(m.marks).filter(([key, at]) => posted[key] !== at))),
+    // Nothing draws it. It has no X, and its failures carry no refusal and say nothing of the link, so no other callback
+    // of an outbox's is ever called.
+    changed: () => {},
+  });
+  // Sends marks, {card key: time}, each only ever newer than the last one of its task.
+  function sendRead(marks) {
+    if (!Object.keys(marks).length) return;
+    const [held] = unsentMarks();
+    saveMarks([{ sendId: 'read', ts: new Date().toISOString(), ...held, marks: { ...held?.marks, ...marks } }]);
+    markSends.flush('read');
+  }
+  // What an earlier page read and never sent reads as read here too.
+  Object.assign(B.seen, unsentMarks()[0]?.marks);
+
+  B.outbox = { outbox, setOutbox, keep, sendBox, queuedFor, startsAsk, isOnAsk, partOf, waits, nextOf, eventOf, bodyOf, heldUrl, takeBack, shown, clock, sendLapsed, sendRead };
+  Object.assign(B, { sendHeld, dropHeld, holdOn, resendReads: markSends.resume });
 });

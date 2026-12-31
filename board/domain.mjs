@@ -36,7 +36,7 @@ import { agentName } from './agent-names.mjs';
 import { briefNext } from './brief-next.mjs';
 import { investigateNext, investigationOwed, runWait } from './reader-waits.mjs';
 import { visualWait } from './visual-requests.mjs';
-import { ANSWER, BRIEF_KINDS, HELPER, READER, REPORT, beside, builds, inQueue, kindNow, liveWords, movesCard, ownsBuild, plannerWord, plans, queuedPlannerCard, runsBeside } from './agent-kinds.mjs';
+import { BRIEF_KINDS, HELPER, READER, beside,builds, inQueue, kindNow, liveWords, movesCard, ownsBuild, plannerWord, plans, queuedPlannerCard, runsBeside } from './agent-kinds.mjs';
 import { plannerOn } from './planner-turn.mjs';
 import { prototypesOf, roundState } from './prototype-rounds.mjs';
 import { actionOf, asking, closeOf, ownerNextOf } from './owner-action.mjs';
@@ -75,7 +75,7 @@ import { boardHold } from './board-hold.mjs';
 import { leftIdleAt, wroteLast } from './left-idle.mjs';
 import { claudeAtOf, picksUp } from './orchestrator-words.mjs';
 import { WORDS, endsOn, markKept, ownerWordOf, pendingState, pickedUpAt, textReadAt } from './message-state.mjs';
-import { ACTION_KIND, ASKING, BUILDER_KIND, BUTTON, PHASES, PR_STATE, isMessage, laneOrder, needsAction, rankOf, resolvedByOf, softBumpsOf } from './page-enums.mjs';
+import { ACTION_KIND, ASKING, BUILDER_KIND, BUTTON, PHASES, PR_STATE, countsUnread, laneOrder,needsAction, rankOf, resolvedByOf, softBumpsOf } from './page-enums.mjs';
 import { RESOLVED_AS, ownerQuestion } from './question-state.mjs';
 import { closeBound, onTopic, owesReply, repliedAt, runWaits, stateEntries, threadsOf } from './thread.mjs';
 import { ANSWERS_WAIT_FOR_REPLY_FROM, BUILDER_ASK, LANDER, MOVE, REQUEST_BRIEFS, SCRIPT_EVENTS, SKILL_RUN, keyRef, refOf, requestAsk } from './thread-words.mjs';
@@ -175,13 +175,6 @@ function waitsOnOf(lane, pr, builder, checking, pushed, skipDraft, { held, needs
 const REVIEW_NEXT = { reviewers: 'Waiting for PR reviewers', merge: OWNER_WORDS.approvedCiWait, ci: OWNER_WORDS.ciWait };
 const REPLY_WAITS = 'Waiting for the orchestrator';
 
-// Only Claude's messages, an agent's answer or report, GitHub's messages and the board's fault lines are ever unread: never the
-// owner's lines, another status, agent or ask-link line, or what a builder and the orchestrator say to each other
-// (docs/adr/2026-11-09-1200-the-board-writes-status-lines-and-only-the-orchestrator-writes-messages.md,
-// docs/adr/2026-12-23-1840-a-builders-question-and-its-answer-are-status-lines.md).
-const QUIET_KINDS = ['status', 'agent', 'ask-link', 'command', MOVE];
-const countsUnread = (m) => (m.who === 'claude' || m.who === 'external' || [ANSWER, REPORT].includes(m.kind) || m.via === 'github' || m.via === 'board') && (m.kind === HUB ? hubLineOf(m).fault : isMessage(m) && !QUIET_KINDS.includes(m.kind));
-
 // What is left on a card stored Done: a Next set since it closed, or null. A close clears the Next it had
 // (cards.mjs changeItem).
 export const nextLeft = (item) => (item.lane === 'done' && item.next && item.next_at && String(item.next_at) >= String(item.closed_at || '') ? String(item.next) : null);
@@ -239,7 +232,7 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
   const inReviewSince = Object.values(sentAt).filter(Boolean).sort()[0] || null;
   const lastTs = [...thread.map((m) => m.ts), ...events.map((e) => e.ts)].sort().pop() || null;
   // A builder status line is progress: it is never unread and answers no owner message.
-  const heard = thread.filter(countsUnread);
+  const heard = thread.filter((m) => countsUnread(m.kind === HUB ? { ...m, ...hubLineOf(m) } : m));
   const othersAt = [...heard.map((m) => m.ts), ...events.map((e) => e.reply?.at)].filter(Boolean).sort();
   // A branch pushed to a plain git remote, which has no PR (docs/adr/2026-11-02-1850-a-board-can-work-on-any-git-remote.md).
   const pushed = !hasPR(it) && it.pushed?.branch && !it.nothing_landed_at ? { branch: it.pushed.branch, at: it.pushed.at || null, host: remote?.host || null } : null;

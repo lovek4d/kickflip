@@ -29,12 +29,12 @@ const READ = [message(1, 'One'), message(2, 'Two'), message(3, 'Three')];
 
 // Runs in the page: mounts a board of one open task, read up to readAt, whose thread is thread and whose open questions
 // were asked at askedAt. win.arrive(line, {othersAt, askedAt}) adds a line to the thread and reloads the board.
-function mount({ thread, readAt, othersAt, askedAt }) {
+function mount({ thread, readAt, othersAt, askedAt, lane = 'review' }) {
   const win = /** @type {any} */ (window);
   const lines = [...thread];
   let version = 1;
   const json = (body) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
-  const card = () => ({ key: 'w/T-21', id: 'T-21', ref: 'T-21', kind: 'work', lane: 'review', title: 'Search reads names', internal: true, hasNotes: false, deps: [], blockedBy: [], manualSteps: [], othersAt: [...othersAt], readAt, tags: [], reviewers: [], extraReviewers: [], prs: [], footer: [],
+  const card = () => ({ key: 'w/T-21', id: 'T-21', ref: 'T-21', kind: 'work', lane, title:'Search reads names', internal: true, hasNotes: false, deps: [], blockedBy: [], manualSteps: [], othersAt: [...othersAt], readAt, tags: [], reviewers: [], extraReviewers: [], prs: [], footer: [],
     questions: askedAt.length ? { topic: 'item:w/T-21', state: 'open', open: askedAt.length, answered: 0, replied: 0, resolved: 0, first: 'q1', askedAt: [...askedAt], fromAsks: false } : null });
   const board = () => ({ version, title: 'Shop', generatedAt: new Date().toISOString(), items: [card()], files: [], needs: [], answers: [], owner: [], ownerTopics: [], doneArchived: 0 });
   win.fetch = async (to) => {
@@ -95,8 +95,8 @@ function measure() {
   };
 }
 
-// Opens the page on data and runs fn({ev, reach, show}) on it.
-async function onPage(data, fn) {
+// Opens the page on data, size wide and high, and runs fn({ev, reach, show}) on it.
+async function onPage(data, fn, size = { width: 390, height: 700 }) {
   opening = data;
   const tab = await openTab(chrome.port);
   try {
@@ -112,7 +112,7 @@ async function onPage(data, fn) {
     // have had theirs of the layout as it now is.
     const settled = () => ev('new Promise((ok) => { const last = new IntersectionObserver(() => { last.disconnect(); ok(); }); last.observe(document.body); })');
     const show = async (selector) => { await ev(`document.querySelector(${JSON.stringify(selector)}).scrollIntoView({ block: 'center', behavior: 'instant' })`); await settled(); };
-    await tab.cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 700, deviceScaleFactor: 1, mobile: false });
+    await tab.cdp('Emulation.setDeviceMetricsOverride', { ...size, deviceScaleFactor: 1, mobile: false });
     await tab.cdp('Page.enable');
     const loaded = new Promise((ok) => { const off = tab.on((m) => { if (m.method === 'Page.loadEventFired') { off(); ok(null); } }); });
     await tab.cdp('Page.navigate', { url: `${origin}/page.html` });
@@ -159,6 +159,57 @@ test('a question arriving in view never stays counted', options, async () => {
     await reach((p) => p.messages === 1);
     await ev(`window.arrive({ ts: '${at(10)}', who: 'claude', text: 'Two' }, { othersAt: ['${at(10)}'] })`);
     await ev(`window.arrive(${JSON.stringify(asked(20))}, { askedAt: ['${at(19)}'] })`);
+    await settled();
+    assert.equal((await reach((p) => p.count === null)).count, null);
+  });
+});
+
+for (const lane of ['todo', 'review']) {
+  test(`a task in ${lane} closed before its new messages showed still reads them once it is opened again`, options, async () => {
+    const thread = [...READ, message(4, 'Four'), message(5, 'Five')];
+    await onPage({ thread, lane, readAt: at(3), othersAt: [1, 2, 3, 4, 5].map(at), askedAt: [] }, async ({ ev, reach, show, settled }) => {
+      await reach((p) => p.watched.length === 2);
+      await ev('window.scrollTo(0, 0)');
+      await settled();
+      for (const open of [false, true]) {
+        await ev("document.querySelector('details.item > summary').click()");
+        await ev(untilInPage(`document.querySelector('details.item').open === ${open}`, "'the fold never moved'"));
+        await settled();
+      }
+      assert.equal((await reach((p) => p.count === '2 new messages')).count, '2 new messages');
+      await show(line(at(4)));
+      await show(line(at(5)));
+      assert.equal((await reach((p) => p.count === null)).count, null);
+    });
+  });
+}
+
+// A message many screens high once the reader opens it (ui.js clamped), opened while still below the fold.
+const tall = (minute) => ({ ts: at(minute), who: 'claude', text: Array.from({ length: 4 }, () => long('Four')).join('\n\n') });
+const oneTall = { thread: [...READ, tall(4)], readAt: at(3), othersAt: [1, 2, 3, 4].map(at), askedAt: [] };
+async function openTall({ ev, reach, settled }) {
+  assert.equal((await reach((p) => p.watched.length === 1)).count, '1 new message');
+  await ev(untilInPage(`(() => { const more = document.querySelector('${line(at(4))} .clamp.overflows [data-clamp-toggle]'); more?.click(); return Boolean(more); })()`, "'no more button'"));
+  await settled();
+  const [high, screen] = await ev(`[document.querySelector('${line(at(4))}').getBoundingClientRect().height, innerHeight]`);
+  assert.ok(high > screen * 1.5, `${high} is no taller than the screen`);
+}
+
+test("on a desktop a message taller than the board's column counts as read once it fills the column", options, async () => {
+  await onPage(oneTall, async (page) => {
+    await openTall(page);
+    await page.show(line(at(4)));
+    assert.equal((await page.reach((p) => p.count === null)).count, null);
+  }, { width: 1280, height: 800 });
+});
+
+test('a message taller than the screen counts as read though the scroll stops 4px short of filling it', options, async () => {
+  await onPage(oneTall, async (page) => {
+    const { ev, reach, settled } = page;
+    await openTall(page);
+    await ev('window.scrollTo(0, 0)');
+    await settled();
+    await ev(`window.scrollBy(0, document.querySelector('${line(at(4))}').getBoundingClientRect().top - 4)`);
     await settled();
     assert.equal((await reach((p) => p.count === null)).count, null);
   });

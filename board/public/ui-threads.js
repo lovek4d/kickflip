@@ -424,10 +424,12 @@
   const UNREAD_CAP = 10;
   // Every kind of system line; each leads with a mark, and a test renders each, so a new kind needs an entry in ui.js MARK_ICONS.
   const SYSTEM_KINDS = ['status', 'agent', 'calls', 'ask-link', 'visual', 'prototype', 'report', 'command', 'move', 'hub', 'builder-ask', 'builder-answer'];
-  const { isMessage } = globalThis.BoardUI;
-  // Only Claude's messages, an agent's answer or report, GitHub's messages, the board's fault lines and a questions-added line with
-  // a question still open are unread, as on the badge (domain.mjs othersAt, ui-cards.js unreadCount).
-  const unread = (m, seenAt) => Boolean(seenAt) && (m.fault || (m.line === 'questions-added' && m.open) || (isMessage(m) && (m.who === 'claude' || m.who === 'external' || m.kind === 'agent-answer' || m.kind === 'report' || m.via === 'github' || m.via === 'board'))) && String(m.ts) > seenAt;
+  const { isMessage, countsUnread } = globalThis.BoardUI;
+  // A questions-added line with a question still open is unread too, which the badge counts by when it was asked
+  // (ui-cards.js unreadCount). A run's row stands for the lines folded into it, so it is unread while one of them is,
+  // and reading it reads up to its newest (readsTo).
+  const unread = (m, seenAt) => Boolean(seenAt) && (m.folded?.lines ?? [m]).some((l) => (countsUnread(l) || (l.line === 'questions-added' && l.open)) && String(l.ts) > seenAt);
+  const readsTo = (m) => String(m.folded ? m.folded.lines.at(-1).ts : m.ts);
   // The window opens from the oldest unread message, at most UNREAD_CAP messages back.
   function threadWindow(lines, { seenAt = null, more = 0, upto = null, from = null }) {
     const counted = lines.flatMap((m, i) => (isMessage(m) && (!upto || String(m.ts) <= upto) ? [i] : []));
@@ -478,13 +480,16 @@
     const nameOf = (m) => (m.folded ? `row ${rowKey(m)}` : m.began ? `began ${rowKey(m)}` : `${m.kind || m.who} ${m.ts}`);
     const named = (m) => (view?.named ? line(m, links).replace(/^<\w+ class="[^"]*"/, (open) => `${open} data-line="${esc(nameOf(m))}"`) : line(m, links));
     // An unread line is watched by the page (app-threads.js watchUnread) by its time, which it reads as read once shown.
-    const drawn = (m) => (view && unread(m, view.seenAt) ? `<div data-unread="${esc(m.ts)}">${named(m)}</div>` : named(m));
-    return pinned.map(named).join('') + (hidden ? moreButton(hidden) : '') + globalThis.BoardUI.pairUp(shown, shown.map(drawn)).join('') + live.map(named).join('');
+    const drawn = (m) => (view && unread(m, view.seenAt) ? `<div data-unread="${esc(readsTo(m))}">${named(m)}</div>` : named(m));
+    return pinned.map(drawn).join('') + (hidden ? moreButton(hidden) : '') + globalThis.BoardUI.pairUp(shown, shown.map(drawn)).join('') + live.map(drawn).join('');
   }
 
-  // The times of every unread line of a thread, drawn or not, oldest first: a line above the window is a gap in readMark
-  // until Show more draws it and it shows.
-  const unreadStamps = (msgs, seenAt) => foldStatus(withReplies(msgs)).lines.filter((m) => unread(m, seenAt)).map((m) => String(m.ts)).sort();
+  // The times every unread line of a thread reads up to, drawn or not, oldest first: a line above the window is a gap in
+  // readMark until Show more draws it and it shows.
+  const unreadStamps = (msgs, seenAt) => {
+    const { lines, live } = foldStatus(withReplies(msgs));
+    return [...lines, ...live].filter((m) => unread(m, seenAt)).map(readsTo).sort();
+  };
   // The read mark of a thread: the newest of the unread lines' times (oldest first) such that it and every older one
   // has shown, null while the oldest hasn't.
   function readMark(stamps, shown) {
