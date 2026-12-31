@@ -410,9 +410,9 @@ export function messageText(body) {
  * @param {string} key
  * @param {{command: string, text?: any, who?: string, card?: string, sendId?: string, ts?: string}} line text may place refs (shared/refs.mjs Said)
  */
-export async function appendCommand(site, key, { command, text: said = COMMANDS[command], who = 'claude', card, sendId, ts = new Date().toISOString() }) {
+export async function appendCommand(site, key, { command, text: said = COMMANDS[command], who = 'claude', card, ts = new Date().toISOString(), ...sent }) {
   const { text: words, refs } = placed(said);
-  const line = { ts, who, command, text: words, ...(refs.length ? { refs } : {}), ...(sendId ? { sendId } : {}), ...(card ? { card } : {}) };
+  const line = { ts, who, command, text: words, ...(refs.length ? { refs } : {}), ...sent, ...(card ? { card } : {}) };
   await appendThreadLine(site, key, line);
 }
 

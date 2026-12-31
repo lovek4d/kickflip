@@ -55,7 +55,8 @@
   // What a send the board doesn't have yet reads: sending until a try fails, retrying from then on, in red, or refused
   // with why. back: its X was tapped, so it reads undoing until the board says it is gone. The X shows from the first try
   // that failed, titled dismiss. A tap's line has no word of its own, since its icon pulses (tapMark).
-  // s: {sendId, state: sending | retrying | refused, back?, why?} (app-sends.js stateOf).
+  // s: {sendId, state: sending | retrying | refused, back?, why?} (app-sends.js stateOf), and pair on each half of a
+  // message and its action's line (app-threads.js), whose one X is beside both (pairUp).
   const SEND_WORDS = {
     message: { sending: 'sending…', retrying: 'retrying…', undoing: 'deleting…', dismiss: 'Dismiss, its text back in the box' },
     tap: { sending: '', retrying: '', undoing: 'undoing…', dismiss: 'Dismiss, undoing it' },
@@ -64,13 +65,23 @@
   };
   const TRY_NOW = 'Not sent, retrying. Tap to try now';
   const tryButton = (sendId, cls, html) => `<button type="button" class="${cls}" data-try="${esc(sendId)}" aria-label="${TRY_NOW}" title="${TRY_NOW}">${html}</button>`;
-  function sendState({ sendId, state, back, why }, what = 'message') {
+  function sendState({ sendId, state, back, why, pair }, what = 'message') {
     const words = SEND_WORDS[what];
-    if (state === 'refused') return `<span class="not-sent">refused: ${esc(why)}</span>${dismissSend(sendId, words.dismiss)}`;
+    const own = (title) => (pair ? '' : dismissSend(sendId, title));
+    // A refusal records neither half of a pair, so the line says why and the message only that it didn't go.
+    if (state === 'refused') return `<span class="not-sent">${pair === 'message' ? 'not sent' : `refused: ${esc(why)}`}</span>${own(words.dismiss)}`;
     const word = back ? words.undoing : words[state];
     if (state === 'sending') return word && grayPulse(word);
     const red = word && tryButton(sendId, 'not-sent', `${globalThis.BoardUI.iconText('pulse', 'red', '')}${word}`);
-    return `${red}${back ? '' : dismissSend(sendId, words.dismiss)}`;
+    return `${red}${back ? '' : own(words.dismiss)}`;
+  }
+  // [A send waiting behind a failed one reads retrying](../../docs/adr/2026-12-30-2325-a-send-behind-a-failed-one-reads-retrying.md)
+  // The drawn lines, html, with each message and its action's line wrapped in one bracket, whose X takes both back once
+  // a try has failed. undo: what the action's button reads.
+  function pairUp(lines, html) {
+    const end = ({ sendId, state, back, undo }) => (state === 'sending' || back ? '' : dismissSend(sendId, `Dismiss both: the text back in the box, ${undo} undone`));
+    return html.map((drawn, i) => (lines[i].pair === 'message' && lines[i + 1]?.pair === 'line' ? `<div class="pair">${drawn}`
+      : lines[i].pair === 'line' && lines[i - 1]?.pair === 'message' ? `${drawn}<div class="pair-end">${end(lines[i])}</div></div>` : drawn));
   }
   const dismissSend = (sendId, title) => `<button type="button" class="ghost icon send-x" data-unsend="${esc(sendId)}" aria-label="Dismiss" title="${esc(title)}">${globalThis.BoardUI.DISMISS}</button>`;
   // A tap's icon while the board doesn't have it: it pulses in its own colour, and in red while retrying, when a tap on it
@@ -107,7 +118,7 @@
       el.replaceChildren(...nodes.slice(0, nodes.findLastIndex((n) => n.nodeType === 1) + 1), withCount(el.dataset.word, el.dataset.since, now));
     }
   };
-  Object.assign(globalThis.BoardUI ||= {}, { progressBar, onePulse, liveFor, withCount, counted, grayPulse, wakingUp, startsWords, sendState, dismissSend, tapMark, triesNow, markClass, markAttrs, markRole, attrsHtml, outgoingWord, recount });
+  Object.assign(globalThis.BoardUI ||= {}, { progressBar, onePulse, liveFor, withCount, counted, grayPulse, wakingUp, startsWords, sendState, dismissSend, pairUp, tapMark, triesNow, markClass, markAttrs, markRole, attrsHtml, outgoingWord, recount });
   // hub/hub.mjs runs this with no document, only to render the sidebar.
   globalThis.document?.addEventListener('animationstart', onePulse);
 })();

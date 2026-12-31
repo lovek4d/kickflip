@@ -2,7 +2,8 @@
 // What becomes of an outbox's sends: each is tried at once, then again by itself until the board has it or refuses it,
 // and its X takes it back. Needs ui.js, whose retryGap and refusedWhy say when the next try goes and what a refusal is.
 // An entry is {sendId, key?, ts, …the send's own}, and also tries and retryAt (how many failed, and when the next one
-// starts, in ms) once a try failed, back and backAt once its X was tapped, and refused, why the board won't take it.
+// starts, in ms) once a try failed, behind, the sendId of the failed one it waits for (app-outbox.js), back and backAt
+// once its X was tapped, and refused, why the board won't take it.
 (function () {
   const { sendWithin, heldAt, retryGap, refusedWhy } = globalThis.BoardUI;
   const LOOK_MS = 250;
@@ -153,8 +154,10 @@
         for (const m of entries()) if ((m.tries || m.back) && idle(m)) go(m);
         for (const lane of new Set(entries().map(laneOf))) flush(lane);
       },
+      // One that waits behind a failed send tries that one.
       tryNow(sendId) {
-        const m = find(sendId);
+        const tapped = find(sendId);
+        const m = tapped?.behind ? find(tapped.behind) : tapped;
         if (m?.tries && idle(m)) go(m);
       },
       // The X on m's line. One the board refused is nowhere but here.
@@ -197,6 +200,6 @@
     throw never ? Object.assign(new Error(never.error), { status: 400, reason: `${never.name}: ${never.error}` }) : new Error('Upload failed');
   }
   // Where an entry's send is, as its line draws it (ui-progress-bar.js sendState).
-  const stateOf = (m) => ({ sendId: m.sendId, state: m.refused ? 'refused' : m.tries ? 'retrying' : 'sending', ...(m.back ? { back: true } : {}), ...(m.refused ? { why: m.refused } : {}) });
+  const stateOf = (m) => ({ sendId: m.sendId, state: m.refused ? 'refused' : m.tries || m.behind ? 'retrying' : 'sending', ...(m.back ? { back: true } : {}), ...(m.refused ? { why: m.refused } : {}) });
   Object.assign(globalThis.BoardUI, { retryClock, outboxSends, filesUp, stateOf });
 })();

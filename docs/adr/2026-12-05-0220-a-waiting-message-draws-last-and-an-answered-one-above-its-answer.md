@@ -13,6 +13,9 @@ Amended by [a message stays in the thread where it was read](2026-12-21-1820-a-m
 (lovek4d/kickflip#1802): a message moves once, to when its card was taken up, so the thinking, answered and cleared
 placements below, and `answeredBy`, are gone.
 
+Amended by [a send waiting behind a failed one reads retrying](2026-12-30-2325-a-send-behind-a-failed-one-reads-retrying.md)
+(lovek4d/kickflip#2233): a tap's line draws under the message it came with while that draws last.
+
 A card's thread draws in this order:
 
 - A message of the owner's the orchestrator hasn't picked up (sending, held for the host, not sent or waiting) is last,

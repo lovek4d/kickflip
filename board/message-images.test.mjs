@@ -95,7 +95,7 @@ test('both tools take image paths, repeatable and absolute', () => {
 
 test('the thread draws each image of a line and of a reply as the owner\'s are', () => {
   const context = vm.createContext({ location: { hostname: 'x', host: 'x' }, navigator: { onLine: true }, setTimeout, clearTimeout });
-  for (const file of ['ui-icon-text.js', 'ui-requests.js', 'ui.js', 'ui-links.js', 'ui-enums.js', 'ui-threads.js', 'ui-markdown.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), context);
+  for (const file of ['ui-icon-text.js', 'ui-requests.js', 'ui.js', 'ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-threads.js', 'ui-markdown.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), context);
   const files = [1, 2, 3, 4, 5].map((n) => ({ name: `${n}.png`, url: `uploads/${n}-${n}.png`, type: 'image/png', size: 1 }));
   const thumbs = (html) => [...html.matchAll(/class="file-thumb" href="([^"]+)"/g)].map((m) => m[1]);
   const line = context.BoardUI.threadMessages([{ ts: '2026-12-01T10:00:00Z', who: 'claude', text: 'Look.', files }]);

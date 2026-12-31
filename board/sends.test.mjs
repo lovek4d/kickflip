@@ -33,7 +33,7 @@ async function board(t, items, owner = []) {
   const thread = async (key = 't/A1') => (await (await fetch(`${b.base}/api/thread?key=${key}`)).json());
   const words = async (key) => (await thread(key)).map((m) => m.text).filter(Boolean);
   const question = (id) => JSON.parse(fs.readFileSync(data('owner.json'), 'utf8')).items.find((q) => q.id === id);
-  return { ...b, site, data, send, takeBack, item, words, question };
+  return { ...b, site, data, send, takeBack, item, thread, words, question };
 }
 const message = (sendId, text = 'Use the blue') => ({ kind: 'item-message', key: 't/A1', text, sendId });
 
@@ -112,6 +112,7 @@ test('a Start taken back leaves staging, with its message', async (t) => {
   const start = { kind: 'item-message', intent: 'build' };
   await b.send({ ...start, key: 't/A1', text: 'Keep it small', sendId: 's1' });
   assert.equal(b.item().phase, 'staging');
+  assert.deepEqual((await b.thread()).map((m) => [m.text, m.sendId, m.saidWith]), [['Keep it small', 's1', undefined], ['Marked as staged', undefined, 's1']], 'the line names the Start it came with');
   assert.deepEqual(await b.takeBack('s1', { ...start, text: 'Keep it small' }), ['removed']);
   assert.equal(b.item().phase, 'discussing');
   assert.deepEqual(await b.words(), ['Marked as staged', 'Cancelled Start']);

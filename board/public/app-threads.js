@@ -160,7 +160,7 @@ BoardView.part((B) => {
   // Tap m without its text and files once its card's thread holds them as the message saidWith it, timed no earlier than
   // that message, so its line stays below; else m as it is.
   const unsaid = (m) => {
-    const said = (state.threadCache.get(m.key) || []).find((x) => x.saidWith === m.sendId);
+    const said = (state.threadCache.get(m.key) || []).find((x) => !x.request && x.saidWith === m.sendId);
     return said ? { ...m, text: '', files: [], ts: said.ts > m.ts ? said.ts : m.ts } : m;
   };
   // landed: the board has it and the thread hasn't loaded its own line yet. One being taken back draws whole, as the
@@ -172,12 +172,27 @@ BoardView.part((B) => {
     return words ? { ts: m.ts, who: 'love', kind: 'command', request: true, mark: words, text: words, ...where }
       : { ts: m.ts, who: 'love', kind: 'item-message', text: typed(m), files: m.files, ...(m.uploads ? { uploads: uploadsOf(m) } : {}), ...(status ? { status } : {}), ...where };
   };
+  // [A send waiting behind a failed one reads retrying](../../docs/adr/2026-12-30-2325-a-send-behind-a-failed-one-reads-retrying.md)
+  // The line the board writes under the message of a tap with words (domain.mjs tapPlan): a text box tap's own
+  // (board/tap-say.mjs), and a Start's on a Todo card.
+  const BOXED = ['card-hold', 'card-block', 'card-done', 'card-reopen', 'card-cancel'];
+  const actionOf = (m) => (BOXED.includes(m.kind) ? CARD_TAPS[m.kind](m)
+    : m.intent === 'build' && state.board?.items.find((i) => i.key === m.key)?.lane === 'todo' ? 'Marked as staged' : null);
+  // Tap m's lines in its thread: one, or its message and its action's line as a pair while the board has neither.
+  function linesOf(m, landed = false) {
+    const said = unsent(m, landed);
+    const words = said.kind === 'item-message' && actionOf(m);
+    if (!words) return [said];
+    const half = (pair) => (landed ? {} : { pair, undo: BoardUI.sendWords(m) });
+    const where = landed ? { sendId: m.sendId } : stateOf(m);
+    return [{ ...said, ...half('message') }, { ts: said.ts, who: 'love', kind: 'command', request: true, mark: words, text: words, ...where, ...half('line') }];
+  }
   // The taps the board has recorded whose thread hasn't loaded since, by sendId: {m, at}, at the thread load count when
   // the board answered. The board's line carries the tap's sendId, so a thread holding it takes the tap's place at once,
   // whichever load it came from; a tap whose line has no sendId waits for a load started after the answer.
   // An answer from the questions sheet lands here too, as {m, line, at}, line its answer line reading waiting….
   const landed = new Map();
-  const landedFor = (key, have) => [...landed.values()].filter((l) => l.m.key === key && !have.has(l.m.sendId)).map((l) => l.line || unsent(l.m, true));
+  const landedFor = (key, have) => [...landed.values()].filter((l) => l.m.key === key && !have.has(l.m.sendId)).flatMap((l) => l.line || linesOf(l.m, true));
   // docs/adr/2026-11-16-2100-a-question-sets-answers-send-as-one.md
   // The questions sheet's answer outbox (app-questions-sheet.js): each answer set to a card's questions is that card's one
   // answer line, in the board's words, its answers' files as tiles from each answer's box, until the board's own line,
@@ -217,7 +232,7 @@ BoardView.part((B) => {
     const view = viewOf(key);
     // The landed taps and then the outbox's follow everything the board has, in the order they were sent.
     const have = new Set(msgs.map((m) => m.sendId).filter(Boolean));
-    const lines = [...msgs, ...landedFor(key, have), ...[...answersFor(key).map((m) => answerLine(m)), ...queuedFor(key).map((m) => unsent(m)), ...solo.filter((m) => m.key === key && !SOLO[m.kind].on).map((m) => unsent(m))].filter((m) => !have.has(m.sendId)).sort((a, b) => a.ts.localeCompare(b.ts))];
+    const lines = [...msgs, ...landedFor(key, have), ...[...answersFor(key).map((m) => answerLine(m)), ...queuedFor(key).flatMap((m) => linesOf(m)), ...solo.filter((m) => m.key === key && !SOLO[m.kind].on).map((m) => unsent(m))].filter((m) => !have.has(m.sendId)).sort((a, b) => a.ts.localeCompare(b.ts))];
     // The lanes of the cards its rings name are in it, so one of them moving repaints the thread and no other card does.
     const ctx = links(key);
     markTaps(key, el);

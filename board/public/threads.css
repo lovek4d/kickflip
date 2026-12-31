@@ -262,6 +262,13 @@ button.send-x { position: relative; width: 28px; height: 28px; min-height: 0; ma
 button.not-sent::after { content: ""; position: absolute; inset: -15px -4px; }
 button.saving::after { content: ""; position: absolute; inset: -14px -11px; }
 button.send-x::after { content: ""; position: absolute; inset: -9px; }
+/* A message and its action's line on their way (ui-progress-bar.js pairUp): a bracket at their right holds them, with
+   the one X that takes both back on it. */
+.pair { display: grid; grid-template-columns: minmax(0, 1fr) 38px; align-items: center; }
+.pair > :not(.pair-end) { grid-column: 1; min-width: 0; }
+.pair-end { grid-column: 2; grid-row: 1 / span 2; align-self: stretch; position: relative; display: grid; place-items: center; margin: 6px 0; }
+.pair-end::before { content: ""; position: absolute; top: 0; bottom: 0; left: 4px; width: 10px; border: 2px solid var(--line); border-left: 0; border-radius: 0 var(--radius-s) var(--radius-s) 0; }
+.pair-end button.send-x { z-index: 1; margin: 0 0 0 8px; background: var(--panel); }
 /* A tap's icon on its way keeps its place and shape and pulses, never under half strength, in its own colour while it
    saves and red once a try failed (tapMark). Still, for reduced motion: at half strength while it saves. */
 @keyframes send-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .5; } }

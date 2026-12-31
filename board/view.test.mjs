@@ -82,6 +82,7 @@ function fakePage(localStorage) {
     appendChild(el) { el.parentNode = this; return el; }
     remove() {}
     getBoundingClientRect() { return { height: 36 }; }
+    checkVisibility() { return true; }
     showPopover() {}
     hidePopover() {}
     insertAdjacentHTML() {}
@@ -6095,7 +6096,9 @@ const unsentTaps = (b, key) => b.root.querySelectorAll(`[data-thread="${key}"] .
   .map((el) => [dotted(el.textContent)[0], el.querySelector('.retrying') ? 'retrying' : el.querySelector('.saving') ? 'sending' : dotted(el.textContent).at(-1)]);
 function threadLines(b, key) {
   // An empty thread's "No messages here yet." note is no line.
-  return b.root.querySelectorAll(`[data-thread="${key}"] .msgs > *`).filter((el) => !el.matches('.muted')).map((el) => {
+  // A pair's message and line read as their own, its one X aside.
+  const rows = b.root.querySelectorAll(`[data-thread="${key}"] .msgs > *`).flatMap((el) => (el.matches('.pair') ? [...el.children].filter((part) => !part.matches('.pair-end')) : [el]));
+  return rows.filter((el) => !el.matches('.muted')).map((el) => {
     if (el.matches('.status-line')) { const [words, , ...rest] = dotted(el.textContent); return [words, ...rest].join(' · '); }
     return `${el.querySelector('.body').textContent.trim()} (${dotted(el.querySelector('.msg-foot').textContent).slice(1).join(' · ')})`;
   });
@@ -6495,7 +6498,7 @@ test("a Done with the box's text that the board refuses as moved (409) keeps the
   assert.equal(laneOfCard(b, 'w/R1'), 'review', 'back where it was');
   assert.match(b.root.querySelector('details.item[data-key="w/R1"] .sub.refused').textContent, /^Not done: It moved on\./);
   await openAgain(b, 'w/R1');
-  assert.deepEqual([threadLines(b, 'w/R1'), form().querySelector('textarea').value], [['ship it (refused: It moved on.)'], '']);
+  assert.deepEqual([threadLines(b, 'w/R1'), form().querySelector('textarea').value], [['ship it (not sent)', 'Marked done · refused: It moved on.'], '']);
   b.page.fire(b.root, 'click', { target: b.root.querySelector('[data-thread="w/R1"] button[data-unsend]') });
   await b.settle();
   assert.deepEqual(JSON.parse(b.storage.get(OUTBOX)), []);
@@ -6527,7 +6530,7 @@ test("a tap's message that reaches the thread while the tap still sends is drawn
       await b.settle();
     }
     await openAgain(b, key);
-    assert.deepEqual(threadLines(b, key), ['my words (sending…)'], `${words}: before the board has either`);
+    assert.deepEqual(threadLines(b, key), ['my words (sending…)', words], `${words}: before the board has either`);
     const { sendId } = b.sent[0][1];
     // The board stores the message after the tap was made.
     const message = { ts: new Date(Date.now() + 2000).toISOString(), who: 'love', via: 'site', kind: 'item-message', text: 'my words', files: [], eventId: 'e1', reply: null, state: 'waiting', saidWith: sendId };
@@ -6556,7 +6559,7 @@ test("Start shows its line at once and gives way to a disabled Cancel from the t
   const cancel = (key) => form(key).querySelector('[data-confirm="cancel"]');
   const tap = async (key, text) => { form(key).querySelector('textarea').value = text; b.page.fire(b.root, 'submit', { target: form(key), submitter: implement(key) }); await b.settle(); };
   await tap('w/T1', 'Use the blue');
-  assert.deepEqual([form('w/T1').querySelector('textarea').value, threadLines(b, 'w/T1'), waitState(cancel('w/T1'))], ['', ['Use the blue (Start · sending…)'], [true, false, null]]);
+  assert.deepEqual([form('w/T1').querySelector('textarea').value, threadLines(b, 'w/T1'), waitState(cancel('w/T1'))], ['', ['Use the blue (Start · sending…)', 'Marked as staged'], [true, false, null]]);
   assert.equal(b.sent[0][1].intent, 'build');
   await tap('w/T2', '');
   assert.deepEqual([threadLines(b, 'w/T2'), unsentTaps(b, 'w/T2'), waitState(cancel('w/T2'))], [['Marked as staged'], [['Marked as staged', 'sending']], [true, false, null]]);

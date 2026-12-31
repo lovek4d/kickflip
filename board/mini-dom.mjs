@@ -240,6 +240,7 @@ export function miniDom(Target, document) {
     cloneNode() { return fragment(this.outerHTML).firstChild; }
     animate() { return { cancel() {} }; }
     getBoundingClientRect() { return { top: 0, bottom: 0, left: 0, right: 0, width: 0, height: 0 }; }
+    checkVisibility() { return true; }
     showModal() { this.open = true; this.modal = true; }
     show() { this.open = true; this.modal = false; }
     showPopover() { this.popoverOpen = true; }

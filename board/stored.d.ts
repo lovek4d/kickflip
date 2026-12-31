@@ -468,6 +468,8 @@ export interface ThreadLine {
   files?: { name: string; url: string; path: string; type: string; size: number }[];
   card?: string;
   sendId?: string;
+  /** on a line written under a tap's message: that message's sendId */
+  saidWith?: string;
   phase?: string;
   run?: string;
   resume?: Resume;

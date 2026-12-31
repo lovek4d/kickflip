@@ -24,7 +24,8 @@ globalThis.BoardView.part((B) => {
   // kept for a reload (attach.js saved); the send goes once every file is up, with them as its files, and an upload
   // that fails goes again with the send's next try. A reply's line draws the box's tiles meanwhile, as the New strip's row does.
   const outbox = () => store.get('outbox', []);
-  const setOutbox = (list) => { store.set('outbox', list); BoardUI.outboxChanged(); };
+  const save = (list) => store.set('outbox', marked(list));
+  const setOutbox = (list) => { save(list); BoardUI.outboxChanged(); };
   const sendBox = (m) => `send:${m.sendId}`;
   // key's taps on their way to the board, a held one not yet among them.
   const queuedFor = (key) => outbox().filter((m) => m.key === key && !m.heldUntil);
@@ -38,13 +39,25 @@ globalThis.BoardView.part((B) => {
   const PARTS = { 'card-bump': () => 'bump', 'card-unbump': () => 'bump', 'card-bell': () => 'bell', 'card-force': () => 'force','card-tag': (f) => `tag ${f.tag}`, 'tag-archive': (f) => `archive ${f.tag}`,
     'card-reviewer': (f) => `reviewer ${f.reviewer}`, 'card-relate': (f) => `relate ${f.other}`, 'card-block': (f) => (f.until === undefined ? `blocker ${f.dep}` : 'state') };
   const partOf = (m) => (m.intent === 'build' ? 'state' : !m.kind?.startsWith('card-') && m.kind !== 'tag-archive' ? null : PARTS[m.kind]?.(m.fields) ?? 'state');
-  // Whether m goes only after an entry before it that the board has neither taken nor refused: its ask, an earlier tap
-  // of the same part, or, for a tap of the card's state, an earlier message, which a Start would read too late.
-  function waits(m) {
-    const all = outbox();
+  // The entries before m in all that the board has neither taken nor refused and m goes only after: its ask, an earlier
+  // tap of the same part, or, for a tap of the card's state, an earlier message, which a Start would read too late.
+  function ahead(m, all) {
     const part = partOf(m);
     const before = all.slice(0, all.findIndex((o) => o.sendId === m.sendId)).filter((o) => !o.refused && !o.heldUntil);
-    return before.some((o) => isOnAsk(m, o) || (Boolean(m.key) && part !== null && o.key === m.key && (partOf(o) === part || (part === 'state' && partOf(o) === null))));
+    return before.filter((o) => isOnAsk(m, o) || (Boolean(m.key) && part !== null && o.key === m.key && (partOf(o) === part || (part === 'state' && partOf(o) === null))));
+  }
+  const waits = (m) => ahead(m, outbox()).length > 0;
+  // [A send waiting behind a failed one reads retrying](../../docs/adr/2026-12-30-2325-a-send-behind-a-failed-one-reads-retrying.md)
+  // all with behind on each entry that waits for one that has failed a try, directly or through others that wait: the
+  // sendId of the failed one, which it reads as (app-sends.js stateOf) and a tap on it tries.
+  function marked(all) {
+    const stuck = new Map();
+    return all.map(({ behind, ...m }) => {
+      const own = !m.tries && !m.back && !m.refused && !m.heldUntil;
+      const at = m.tries ? m.sendId : own ? ahead(m, all).map((o) => stuck.get(o.sendId)).find(Boolean) : undefined;
+      if (at) stuck.set(m.sendId, at);
+      return at && !m.tries ? { ...m, behind: at } : m;
+    });
   }
   // What key sends next of its fresh taps (app-sends.js): the first, with those after it while all are atOnce.
   function nextOf(key, fresh) {
@@ -62,7 +75,7 @@ globalThis.BoardView.part((B) => {
     const keys = new Set(outbox().filter(goes).map((m) => m.key));
     if (!keys.size) return;
     const ts = new Date().toISOString();
-    store.set('outbox', outbox().map((m) => {
+    save(outbox().map((m) => {
       if (!goes(m)) return m;
       const { heldUntil, ...tap } = m;
       return { ...tap, ts, ...(atOnce ? { atOnce } : {}) };
@@ -90,10 +103,11 @@ globalThis.BoardView.part((B) => {
   const takeBack = (m, tap, signal) => B.send('take-back', { send: m.sendId, ...(m.key ? { key: m.key } : {}), ...(tap ? { tap } : {}) }, null, { signal });
 
   // Whether a send's line, its card's flag while the card is closed (ui-progress-bar.js outgoingWord), or the mark of
-  // the folded lane its card is in (app-lanes.js laneMark), is on screen.
+  // the folded lane its card is in (app-lanes.js laneMark), is on screen. What a shut fold holds keeps its box, so it
+  // takes checkVisibility to say nothing shows it.
   const inView = (el) => {
     const at = el.getBoundingClientRect();
-    return at.width > 0 && at.height > 0 && at.bottom > 0 && at.right > 0 && at.top < globalThis.innerHeight && at.left < globalThis.innerWidth;
+    return el.checkVisibility() && at.width > 0 && at.height > 0 && at.bottom > 0 && at.right > 0 && at.top < globalThis.innerHeight && at.left < globalThis.innerWidth;
   };
   const shown = (m) => !document.hidden && [...B.$$(`[data-send="${CSS.escape(m.sendId)}"], [data-try="${CSS.escape(m.sendId)}"], [data-lane-sends~="${CSS.escape(m.sendId)}"]${m.key ? `, details.item[data-key="${CSS.escape(m.key)}"] [data-not-sent]` : ''}`)].some(inView);
   // The clock every outbox of this board retries on.

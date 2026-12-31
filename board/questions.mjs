@@ -448,7 +448,7 @@ export async function addNotes(site, key, { heading, file, from, section = 'work
 }
 
 // Stages the card, with a "Marked as staged" status line; one staged already stays as it is.
-async function stage(site, key, by, sendId) {
+async function stage(site, key, by, sent) {
   // The line and the wait share one moment, so the line's footer finds its wait by it.
   const at = new Date().toISOString();
   const staged = await editItem(site, key, (item) => {
@@ -456,7 +456,7 @@ async function stage(site, key, by, sendId) {
     moveTodo(item, 'staging', { at, by });
     return true;
   });
-  if (staged) await appendCommand(site, key, { command: 'staged', sendId, ts: at });
+  if (staged) await appendCommand(site, key, { command: 'staged', ...sent, ts: at });
 }
 // A thread message's text then attached files, as one notes body, or ''.
 const messageWords = ({ text: said, files }) => [String(said || '').trim(), ...(Array.isArray(files) ? files : []).map((f) => `Attached: ${f?.path || f?.name || f}`)].filter(Boolean).join('\n');
@@ -490,8 +490,8 @@ export async function stageImplement(site, key, message, by) {
   await clearOwnerWait(site, key);
   const stopped = await endPlanners(site, key);
   const words = messageWords(message);
-  // A bare tap's staging line is the tap's own line, so it carries the tap's sendId; a message already holds it.
-  await stage(site, key, by, words ? undefined : message.sendId);
+  // A bare tap's staging line is the tap's own; under a message it names that send.
+  await stage(site, key, by, { [words ? 'saidWith' : 'sendId']: message.sendId });
   return stopped;
 }
 // docs/adr/2026-11-12-0700-reply-implement-marks-a-card-ready-to-implement.md

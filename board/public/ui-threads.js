@@ -91,11 +91,14 @@
   // A window's top edge as it is kept: a line drawn at its own time is that time alone, any other its whole place.
   const edgeOf = (place) => { const [at, ts] = place.split(' '); return at === ts ? at : place; };
   const placeOf = (edge) => (edge.includes(' ') ? edge : `${edge} ${edge}`);
+  // The message a tap's line came with (saidWith on either names the tap), while that draws last: the line draws under it.
+  const above = (msgs, m) => (m.request ? msgs.findIndex((o) => !o.request && isUnseen(o) && ((o.saidWith && o.saidWith === m.sendId) || (m.saidWith && m.saidWith === o.sendId))) : -1);
   const withReplies = (msgs) => {
     // A folded submit's other answers each reply quoting their own block; a reply to its first answer is the whole
     // submission's (docs/adr/2026-12-04-2000-every-answer-submission-waits-on-the-orchestrators-reply-under-it.md).
     const out = msgs.flatMap((m, i) => {
-      const own = { m, last: isUnseen(m), at: takenAtOf(m), i, part: 0 };
+      const j = above(msgs, m);
+      const own = j < 0 ? { m, last: isUnseen(m), at: takenAtOf(m), i, part: 0 } : { m, last: true, at: takenAtOf(msgs[j]), i: j, part: 0.5 };
       return [own, ...(m.answers || [m]).flatMap((a) => repliesOf(a).map((reply, k) => ({ m: { ts: reply.at || m.ts, who: 'claude', kind: 'reply', reply, keptAt: m.keptAt, ...(Object.hasOwn(VIA, m.via) ? { outside: m.via, to: m.by || '' } : {}) }, of: m, whole: a.eventId === m.eventId, quoted: a.eventId === m.eventId ? m.text : a.text, later: k > 0, last: !reply.at && own.last, at: String(reply.at || own.at), i, part: 1 })))];
     });
     out.sort((a, b) => a.last - b.last || a.at.localeCompare(b.at) || a.i - b.i || a.part - b.part);
@@ -473,7 +476,7 @@
     const named = (m) => (view?.named ? line(m, links).replace(/^<\w+ class="[^"]*"/, (open) => `${open} data-line="${esc(nameOf(m))}"`) : line(m, links));
     // An unread line is watched by the page (app-threads.js watchUnread) by its time, which it reads as read once shown.
     const drawn = (m) => (view && unread(m, view.seenAt) ? `<div data-unread="${esc(m.ts)}">${named(m)}</div>` : named(m));
-    return pinned.map(named).join('') + (hidden ? moreButton(hidden) : '') + shown.map(drawn).join('') + live.map(named).join('');
+    return pinned.map(named).join('') + (hidden ? moreButton(hidden) : '') + globalThis.BoardUI.pairUp(shown, shown.map(drawn)).join('') + live.map(named).join('');
   }
 
   // The times of every unread line of a thread, drawn or not, oldest first: a line above the window is a gap in readMark
