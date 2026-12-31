@@ -62,7 +62,7 @@ const CEILINGS = {
   'board/escape-top-sheet.test.mjs': 1,
   'board/finish.mjs': 1,
   'board/headless.mjs': 1,
-  'board/headless.test.mjs': 44,
+  'board/headless.test.mjs': 43,
   'board/heard.mjs': 1,
   'board/hold.test.mjs': 3,
   'board/implement-ready.test.mjs': 2,

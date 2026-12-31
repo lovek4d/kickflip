@@ -318,22 +318,28 @@ test("hub Settings edits the hub rules, and a save that changes them sends every
     });
     // docs/adr/2026-11-19-0602-one-hub-wide-build-cap-boards-take-turns.md
     // docs/adr/2026-11-19-0800-every-hub-limit-takes-the-same-turns.md
-    for (const [route, key, start] of [['tasks-in-progress', 'tasksInProgress', 5], ['serves', 'serves', 10]]) {
-      await t.test(`the ${route} route saves 1 to 99, refuses anything else and redirects forms`, async () => {
+    // [How long a session can be and still resume is a hub setting](../docs/adr/2026-12-30-1905-how-long-a-session-can-be-and-still-resume-is-a-hub-setting.md)
+    const count = { save: 3, again: 1, refuses: ['0', '100', '1.5'], takes: 'a whole number from 1 to 99' };
+    for (const { route, key, start, save, again, refuses, takes } of [
+      { route: 'tasks-in-progress', key: 'tasksInProgress', start: 5, ...count },
+      { route: 'serves', key: 'serves', start: 10, ...count },
+      { route: 'resume-up-to', key: 'resumeUpTo', start: 150, save: 200, again: 50, refuses: ['25', '525', '160'], takes: '50 to 500 in steps of 25' },
+    ]) {
+      await t.test(`the ${route} route saves ${takes}, refuses anything else and redirects forms`, async () => {
         const post = (body, json = true) => fetch(`${base}/_hub/settings/${route}`, {
           method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', ...(json ? { accept: 'application/json' } : {}) }, body, redirect: 'manual',
         });
         assert.equal((await getHub()).capacity[key], start);
         const settingsBefore = JSON.parse(fs.readFileSync(file, 'utf8'));
-        const r = await post('value=3');
+        const r = await post(`value=${save}`);
         assert.equal(r.status, 200);
-        assert.equal((await r.json()).capacity[key], 3);
-        assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { ...settingsBefore, [key]: 3 });
-        for (const value of ['0', '100', '1.5']) {
+        assert.equal((await r.json()).capacity[key], save);
+        assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { ...settingsBefore, [key]: save });
+        for (const value of refuses) {
           const refused = await post(`value=${value}`);
-          assert.deepEqual([refused.status, await refused.json()], [400, { error: `${route} takes a whole number from 1 to 99` }]);
+          assert.deepEqual([refused.status, await refused.json()], [400, { error: `${route} takes ${takes}` }]);
         }
-        const redirect = await post('value=1', false);
+        const redirect = await post(`value=${again}`, false);
         assert.deepEqual([redirect.status, redirect.headers.get('location')], [303, '/_hub/']);
       });
     }

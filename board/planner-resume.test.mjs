@@ -11,7 +11,7 @@ import { startBoard } from '../shared/start-board.mjs';
 import { asActor, ORCHESTRATOR } from './actor.mjs';
 import { BoardError } from './checks.mjs';
 import { resumesDue } from './briefs-due.mjs';
-import { carryOn, CONTEXT_CAP, pidAlive } from './headless.mjs';
+import { carryOn, pidAlive } from './headless.mjs';
 import { MIGRATIONS } from './migrations.mjs';
 import { skillEntry } from './skills.mjs';
 import { builtBoard } from './snapshot.mjs';
@@ -20,7 +20,7 @@ import { resumableRuns } from './resumable-runs.mjs';
 import { addPrototype, addQuestions, stageImplement, writeBrief } from './store.mjs';
 import { addVisual, postReport } from './thread-posts.mjs';
 import { visualWait } from './visual-requests.mjs';
-import { setAgentModel, setThinking } from '../shared/hub-settings.mjs';
+import { CONTEXT_CAP, setAgentModel, setResumeUpTo, setThinking } from '../shared/hub-settings.mjs';
 
 process.env.KICKFLIP_HUB_PORT = '1';
 
@@ -187,6 +187,18 @@ for (const [name, { item, says }] of Object.entries(KINDS)) {
     assert.equal(b.runs.length, 2);
   });
 }
+
+// [How long a session can be and still resume is a hub setting](../docs/adr/2026-12-30-1905-how-long-a-session-can-be-and-still-resume-is-a-hub-setting.md)
+test("a planner's fresh agent names the Resume agents up to its session ran past, in its handoff and on the thread", async (t) => {
+  const b = await started(t, KINDS.grill.item);
+  await setResumeUpTo(100);
+  b.logged(turn(Date.now() - 2 * HOUR, 120_000, 'Two questions are up.'));
+  await b.send('card-hold', { hold: true });
+  await b.send('card-hold', { hold: false });
+  assert.deepEqual([b.runs.length, b.runs[1].resume], [2, undefined]);
+  assert.match(b.runs[1].prompt, /an earlier session of this run ran past 100k tokens of context/);
+  assert.deepEqual(b.thread().filter((m) => m.line === 'fresh-agent').map((m) => m.text.match(/over \d+k/)?.[0]), ['over 100k']);
+});
 
 // [Agents have a model setting, and every run a thinking level](../docs/adr/2026-12-26-0420-agents-have-a-model-setting-and-every-run-a-thinking-level.md)
 for (const [name, cold] of [['its own session', false], ['a fresh agent', true]]) {
@@ -377,6 +389,9 @@ test('a run past the cap, one whose log is gone, one still running and one pause
   assert.deepEqual(resumableRuns(records(), 'reader'), [], 'it still runs');
   await endRun(b, { at: Date.now() - 2 * HOUR, context: CONTEXT_CAP + 1 });
   assert.deepEqual(resumableRuns(records(), 'reader'), [], 'past the cap');
+  await setResumeUpTo(175);
+  assert.equal(resumableRuns(records(), 'reader').length, 1, 'under a raised Resume agents up to');
+  await setResumeUpTo(150);
   fs.appendFileSync(b.runs[0].log, JSON.stringify(turn(Date.now(), 1000, 'Small.')) + '\n');
   assert.equal(resumableRuns(records(), 'reader').length, 1);
   assert.deepEqual(resumableRuns(records(), 'grill'), [], 'of another kind');

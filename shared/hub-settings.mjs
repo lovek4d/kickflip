@@ -144,6 +144,26 @@ export async function setServes(value, home = os.homedir()) {
   return n;
 }
 
+// [How long a session can be and still resume is a hub setting](../docs/adr/2026-12-30-1905-how-long-a-session-can-be-and-still-resume-is-a-hub-setting.md)
+// Resume agents up to: the context, in thousands of tokens, past which a cold session isn't resumed (board/headless.mjs
+// resumeChoice), 50 to 500 in steps of 25. CONTEXT_CAP, in tokens, unless settings.json says otherwise.
+export const CONTEXT_CAP = 150_000;
+const validResumeUpTo = (value) => Number.isInteger(value) && value >= 50 && value <= 500 && value % 25 === 0;
+export const readResumeUpTo = (home = os.homedir()) => {
+  const stored = read(home).resumeUpTo;
+  return validResumeUpTo(stored) ? stored : CONTEXT_CAP / 1000;
+};
+// Throws {status: 400} for a value out of those.
+export async function setResumeUpTo(value, home = os.homedir()) {
+  const n = /^\d+$/.test(String(value)) ? Number(value) : value;
+  if (!validResumeUpTo(n)) throw Object.assign(new Error('resume-up-to takes 50 to 500 in steps of 25'), { status: 400 });
+  await update((file) => ({ ...file, resumeUpTo: n }), home, {}, ['resume-up-to']);
+  return n;
+}
+
+// The Capacity section's numbers, as hub/views.mjs hubView takes them.
+export const readCapacity = (home = os.homedir()) => ({ tasksInProgress: readTasksInProgress(home), serves: readServes(home), resumeUpTo: readResumeUpTo(home) });
+
 // docs/adr/2026-11-22-0130-the-auto-settings-are-hub-defaults-a-board-can-override.md
 // Hub settings' Board defaults: Auto merge, Close, Auto start, Pull in issues and Mirror Linear issues,
 // settings.json's boardDefaults keyed as board.json keys them. A board takes each unless its board.json sets that key

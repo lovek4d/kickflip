@@ -118,11 +118,11 @@
       + `<p class="u-share-desc">${esc(model.description)}</p></div>`;
   }
 
-  // A hub-wide number, 1 to 99, drawn as Pause work at's stepper: its form posts n one either way to action, which
-  // view-hub.js sends.
-  function countControl(title, n, action, desc) {
+  // A hub-wide number, drawn as Pause work at's stepper: its form posts n one step either way to action, which
+  // view-hub.js sends. words are the stepper's, a count from 1 to 99 unless given.
+  function countControl(title, n, action, desc, words = { least: 1, most: 99, fewer: 'One fewer', more: 'One more' }) {
     return `<div class="block"><div class="ub-row"><span class="ub-label"><span class="title">${title}</span></span>`
-      + `${stepper(title, action, n, { least: 1, most: 99, fewer: 'One fewer', more: 'One more' })}</div>`
+      + `${stepper(title, action, n, words)}</div>`
       + `<p class="u-share-desc">${desc}</p></div>`;
   }
 
@@ -145,6 +145,9 @@
   const capacityCard = (capacity) => `<section class="capacity"><h2 class="label">Capacity</h2><div class="group">`
     + countControl('Maximum tasks in progress', capacity.tasksInProgress, '/_hub/settings/tasks-in-progress', 'Hub-wide. Each counts from its build starting until it merges. Boards take turns, one task each.')
     + countControl('Maximum parallel builds', capacity.serves, '/_hub/settings/serves', 'Hub-wide. Each task you build keeps one build up. Installs aren’t counted.')
+    // [How long a session can be and still resume is a hub setting](../../docs/adr/2026-12-30-1905-how-long-a-session-can-be-and-still-resume-is-a-hub-setting.md): in thousands of tokens.
+    + countControl('Resume agents up to', capacity.resumeUpTo, '/_hub/settings/resume-up-to', 'Past this, a fresh agent takes over from a handoff.',
+      { step: 25, least: 50, most: 500, unit: 'k', fewer: '25k tokens fewer', more: '25k tokens more' })
     + '</div></section>';
 
   // docs/adr/2026-12-04-2008-hub-settings-priority-and-the-pull-takes-the-oldest-first.md

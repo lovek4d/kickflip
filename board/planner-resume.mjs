@@ -7,7 +7,7 @@ import { beside, entryNow, kindNow, plans, rowOf } from './agent-kinds.mjs';
 import { resumedRun, resumeOf } from './build-resume.mjs';
 import { appendStatus } from './cards.mjs';
 import { editRecord } from './edit-item.mjs';
-import { carryOn, CONTEXT_CAP, launchRun, resumePlannerRun, sessionIdOf } from './headless.mjs';
+import { carryOn, launchRun, resumePlannerRun, sessionIdOf } from './headless.mjs';
 import { attemptLaunch } from './launch-attempt.mjs';
 import { launchOf, startBeside, startPlanner } from './planner-runs.mjs';
 import { settleRuns } from './run-figures.mjs';
@@ -82,7 +82,7 @@ export const resumePlanner = (site, key, name, io, pass) => attemptLaunch(site, 
   },
   up: async (_launched, run) => {
     if (run.session) await run.resumed();
-    else if (run.handoff) await appendStatus(site, key, 'fresh-agent', { kind: rowOf(run).name, cap: CONTEXT_CAP / 1000 });
+    else if (run.handoff) await appendStatus(site, key, 'fresh-agent', { kind: rowOf(run).name, cap: run.handoff.cap / 1000 });
   },
   ended: (run) => run.undo?.(),
   // A new run that didn't launch is due from its open record (briefs-due.mjs unlaunched).

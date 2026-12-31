@@ -1,7 +1,7 @@
 // Hub settings' saves: who makes them, and the settings that save one value posted as a form.
 import { OWNER, asActor } from '../board/actor.mjs';
 import { saveBoardDefault } from '../board/settings.mjs';
-import { BOARD_DEFAULT_KEYS, THINKING_MODELS, THINKING_RUNS, setAgentModel, setBuildersNormalPriority, setClaudeModel, setOrchestratorModel, setServes, setTasksInProgress, setTestsNormalPriority, setThinking } from '../shared/hub-settings.mjs';
+import { BOARD_DEFAULT_KEYS, THINKING_MODELS, THINKING_RUNS, setAgentModel, setBuildersNormalPriority, setClaudeModel, setOrchestratorModel, setResumeUpTo, setServes, setTasksInProgress, setTestsNormalPriority, setThinking } from '../shared/hub-settings.mjs';
 
 // Runs run(), the answer to a request for url, as the owner on a /_hub/settings/ path, which only a signed-in device
 // reaches, so each setting's audit line (shared/setting-audit.mjs) names the owner. Any other path keeps the hub as its
@@ -21,6 +21,7 @@ export const valueSettings = (log) => ({
   }])),
   '/_hub/settings/tasks-in-progress': (form) => setTasksInProgress(form.get('value')),
   '/_hub/settings/serves': (form) => setServes(form.get('value')),
+  '/_hub/settings/resume-up-to': (form) => setResumeUpTo(form.get('value')),
   '/_hub/settings/builders-normal-priority': (form) => setBuildersNormalPriority(form.get('value')),
   '/_hub/settings/tests-normal-priority': (form) => setTestsNormalPriority(form.get('value')),
 });

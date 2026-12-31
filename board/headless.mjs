@@ -14,7 +14,7 @@ import { readHubRules } from '../hub/rules.mjs';
 import { baseRef, builderRepo } from './worktree.mjs';
 import { gitAsync } from './git.mjs';
 import { glossaryOf } from './main-tree.mjs';
-import { DEFAULT_LEVEL, readThinking } from '../shared/hub-settings.mjs';
+import { DEFAULT_LEVEL, readResumeUpTo, readThinking } from '../shared/hub-settings.mjs';
 import { pidAlive, stopAll } from '../shared/process-tree.mjs';
 import { claimed, claimLaunch, claimOf, release, releaseLaunched as releaseClaim } from '../shared/launch-claim.mjs';
 import { appendHoldEnd, appendStatus, loadToChange } from './cards.mjs';
@@ -240,14 +240,14 @@ const SKILL_LAUNCH = { prompt: skillPrompt, folder: ({ onDisk, repo }) => onDisk
 // a verified card, or with planner the planner startPlanner opened ({key, kind: grill|prototype|reader, model, a grill's text? and
 // files?, a prototype's asks [{text?, files?, question?, note?, choice?}]}), or with skill a reader running that skill of the owner's, in the card's
 // worktree when it has one (SKILL_LAUNCH), through the adapter, launch (agents.mjs launchAgent's arguments and answer; launchAgent itself unless a test passes its own): a
-// build or lander as its record's kind, a planner as Claude. handoff ({why, last}), for one that carries on from a
-// session past the cap (carryOn), adds to its brief a planner's runHandoff, or handoffLines, read with the branch's
+// build or lander as its record's kind, a planner as Claude. handoff (carryOn's), for one that carries on from a
+// session past the cap, adds to its brief a planner's runHandoff, or handoffLines, read with the branch's
 // commits and diff stat against the base. claim is the launch claim the caller won (underClaim), when it did. The session id it names
 // goes on the agent's builder record and, with the log, in a thread line saying so. The skills a Claude run loaded, which
 // its log names by then, become the board's list (skills.mjs).
 // → {pid, sessionId, log}, null when another process holds the launch claim on the card's agent, or {runEnded: true} when its
 // run was stopped or closed first (launchClaimed); rejects when the agent can't start.
-/** @param {string} site @param {any} run @param {{lander?: boolean, handoff?: {why?: string, last?: string}, claim?: any, launch?: any}} [opts] */
+/** @param {string} site @param {any} run @param {{lander?: boolean, handoff?: {why?: string, last?: string, cap: number}, claim?: any, launch?: any}} [opts] */
 export async function launchRun(site, run, { lander = false, handoff, claim = undefined, launch = launchAgent } = {}) {
   const { key } = run;
   const { card, agent, label, args, base, plans, takes } = await launchFacts(site, run, lander);
@@ -319,26 +319,27 @@ export const rerunBrief = ({ ref, worktree, news, from, pr }) => [
 
 // docs/adr/2026-11-15-0040-a-cold-resume-past-150k-starts-a-fresh-agent-with-a-handoff.md
 // A resume reads the session's whole context again, and once the prompt cache (an hour) has gone cold it pays for all of
-// it, so a session past CONTEXT_CAP tokens whose last turn is WARM or older goes to a fresh agent instead.
-export const CONTEXT_CAP = 150_000;
+// it, so a session past the cap, the hub's Resume agents up to, whose last turn is WARM or older goes to a fresh agent
+// instead.
 const WARM = 60 * 60_000;
 
 // Whether a run's session resumes, from its log's sessionState (run-log.mjs) (null: its size is unknown, so it resumes, as before
-// the cap): under CONTEXT_CAP, or with its last turn under WARM old, it does. Otherwise a fresh agent carries on: a land
+// the cap): under cap tokens, or with its last turn under WARM old, it does. Otherwise a fresh agent carries on: a land
 // (a lander or rebase run) on Sonnet, and any other on the run's own model.
 // → {resume: true} or {resume: false, model}.
-export function resumeChoice(state, { now = Date.now(), land, model }) {
-  if (!state || state.context < CONTEXT_CAP || now - Date.parse(state.at) < WARM) return { resume: true };
+export function resumeChoice(state, { now = Date.now(), land, model, cap }) {
+  if (!state || state.context < cap || now - Date.parse(state.at) < WARM) return { resume: true };
   return { resume: false, model: land ? 'sonnet' : model };
 }
 
 // The handoff a fresh agent past the cap reads after its brief: why it carries on (a sentence, when the caller has one),
-// the branch's commits and diff stat against the base, and the old session's last message.
-/** @param {{why?: string, commits: string, stat: string, last?: string | null}} from */
-export function handoffLines({ why, commits, stat, last }) {
+// the branch's commits and diff stat against the base, and the old session's last message. cap is the one, in tokens,
+// its session was judged by.
+/** @param {{why?: string, commits: string, stat: string, last?: string | null, cap: number}} from */
+export function handoffLines({ why, commits, stat, last, cap }) {
   return [
     '',
-    `Handoff: this task's builder session ran past ${CONTEXT_CAP / 1000}k tokens of context, so you carry on in its place. Its work so far is on the branch in the worktree; read it before you change anything.`,
+    `Handoff: this task's builder session ran past ${cap / 1000}k tokens of context, so you carry on in its place. Its work so far is on the branch in the worktree; read it before you change anything.`,
     ...(why ? [`Why it carries on: ${why}`] : []),
     'Commits on the branch:', commits || '(none)',
     'Diff stat against the base:', stat || '(none)',
@@ -347,24 +348,26 @@ export function handoffLines({ why, commits, stat, last }) {
 }
 
 // The handoff of a run that changes no code, a planner's: what it did is on the task, and its old session's last message.
-/** @param {{why?: string, last?: string}} from */
-const runHandoff = ({ why, last }) => [
+/** @param {{why?: string, last?: string, cap: number}} from */
+const runHandoff = ({ why, last, cap }) => [
   '',
-  `Handoff: an earlier session of this run ran past ${CONTEXT_CAP / 1000}k tokens of context, so you carry on in its place. What it posted, such as questions, drafts, prototypes or a report, stands: find it on the task before you start, and never post it again.`,
+  `Handoff: an earlier session of this run ran past ${cap / 1000}k tokens of context, so you carry on in its place. What it posted, such as questions, drafts, prototypes or a report, stands: find it on the task before you start, and never post it again.`,
   `Why it carries on: ${why}`,
   "The old session's last message:", last || '(none)',
 ];
 
 // How a run whose session is {id, log} carries on, the rule every agent goes by: in that session (resume), or as a fresh
 // agent on model, with the handoff it reads after its brief when it takes over from a session past the cap. land and
-// model are resumeChoice's, why the handoff's.
+// model are resumeChoice's, why the handoff's. The cap is the setting as it is now, and the handoff keeps it for the
+// words that name it.
 // → {resume: true} or {resume: false, model, handoff?}
-/** @param {any} session @param {{land?: boolean, model?: string, why?: string}} [opts] @returns {{resume: boolean, model?: string, handoff?: {why?: string, last?: string}}} */
+/** @param {any} session @param {{land?: boolean, model?: string, why?: string}} [opts] @returns {{resume: boolean, model?: string, handoff?: {why?: string, last?: string, cap: number}}} */
 export function carryOn(session, { land = false, model, why } = {}) {
   if (!session?.id) return { resume: false, model };
   const state = session.log ? sessionState(path.join(logsDir(), session.log)) : null;
-  const choice = resumeChoice(state, { land, model });
-  return choice.resume ? choice : { ...choice, handoff: { why, last: state.last } };
+  const cap = readResumeUpTo() * 1000;
+  const choice = resumeChoice(state, { land, model, cap });
+  return choice.resume ? choice : { ...choice, handoff: { why, last: state.last, cap } };
 }
 
 // Puts session back to work on brief, as the card's agent called label; args are launchClaimed's but for the words.
@@ -425,7 +428,7 @@ export async function resumeBuilder(site, { key, kind = 'claude', model, session
   const next = carryOn(session, { land, model, why });
   if (!next.resume) {
     const launched = await launchRun(site, { key, kind, model: next.model }, { ...freshLaunch, handoff: next.handoff, claim, launch });
-    if (launched && !launched.runEnded && next.handoff) await appendStatus(site, key, 'fresh-builder', { cap: CONTEXT_CAP / 1000 });
+    if (launched && !launched.runEnded && next.handoff) await appendStatus(site, key, 'fresh-builder', { cap: next.handoff.cap / 1000 });
     return withResumed(launched, false);
   }
   const facts = await briefFacts(site, key);

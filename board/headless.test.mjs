@@ -12,8 +12,8 @@ import { eventLog, freePorts } from '../shared/test-helpers.mjs';
 import { startBoard } from '../shared/start-board.mjs';
 import { builderBrief, landerBrief, plannerBrief, readerBrief, rebaseBrief, VISUAL_SHELL } from './agent-briefs.mjs';
 import { helperBrief } from './helper-brief.mjs';
-import { stopAgents, agentMayRun, CONTEXT_CAP, handoffLines, landByBuilder, resumeChoice } from './headless.mjs';
-import { sessionState } from '../shared/run-log.mjs';
+import { stopAgents, agentMayRun, carryOn, handoffLines, landByBuilder, resumeChoice } from './headless.mjs';
+import { logsDir, sessionState } from '../shared/run-log.mjs';
 import * as runs from './runs.mjs';
 import { pickBuilder, reviveBuilders } from './runs.mjs';
 import { buildBoard } from './domain.mjs';
@@ -25,7 +25,7 @@ import { briefFacts, archiveCards, builderProgress, builderResume, handBackCalls
 import { standardWords } from './commit-message.mjs';
 import { SUMMARY_HINT } from './agent-briefs.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
-import { setThinking } from '../shared/hub-settings.mjs';
+import { CONTEXT_CAP, setResumeUpTo, setThinking } from '../shared/hub-settings.mjs';
 
 // The server tests run the board server in this process (shared/test-helpers.mjs startBoard), so the board reads its
 // manifest, logs and worktrees under the file's scratch HOME (shared/scratch-home.mjs), and calls no hub.
@@ -1728,10 +1728,23 @@ test('a session resumes while under the cap or warm, and past the cap and an hou
     [[20_000, 600, false, 'opus'], { resume: true }],
   ];
   for (const [[context, minutes, land, model], choice] of cases) {
-    assert.deepEqual(resumeChoice({ context, at: ago(minutes) }, { now, land, model }), choice, `${context} tokens, ${minutes} minutes, land ${land}`);
+    assert.deepEqual(resumeChoice({ context, at: ago(minutes) }, { now, land, model, cap: CONTEXT_CAP }), choice, `${context} tokens, ${minutes} minutes, land ${land}`);
   }
-  assert.deepEqual(resumeChoice(null, { now, land: true, model: 'opus' }), { resume: true }, 'a session with no readable turn resumes, as before');
-  assert.equal(CONTEXT_CAP, 150_000);
+  assert.deepEqual(resumeChoice(null, { now, land: true, model: 'opus', cap: CONTEXT_CAP }), { resume: true }, 'a session with no readable turn resumes, as before');
+});
+
+// [How long a session can be and still resume is a hub setting](../docs/adr/2026-12-30-1905-how-long-a-session-can-be-and-still-resume-is-a-hub-setting.md)
+test('the cap is Resume agents up to as it stands at each resume, and a handoff keeps the one it was judged by', async () => {
+  emptyHome();
+  fs.mkdirSync(logsDir(), { recursive: true });
+  fs.writeFileSync(path.join(logsDir(), 'big.log'), turn(new Date(Date.now() - 2 * 3600_000).toISOString(), [2, 179_998, 0], { text: 'Handed back.' }) + '\n');
+  const session = { id: 's1', log: 'big.log' };
+  const fresh = (cap) => ({ resume: false, model: 'opus', handoff: { why: undefined, last: 'Handed back.', cap } });
+  assert.deepEqual(carryOn(session, { model: 'opus' }), fresh(150_000));
+  await setResumeUpTo(200);
+  assert.deepEqual(carryOn(session, { model: 'opus' }), { resume: true });
+  await setResumeUpTo(175);
+  assert.deepEqual(carryOn(session, { model: 'opus' }), fresh(175_000));
 });
 
 // A Claude run's stream-json log as the board keeps it: assistant turns with their usage and time, a sub-agent's among
@@ -1757,13 +1770,13 @@ test("a session's state is its last top-level turn's context and time, and its l
 });
 
 test("a fresh agent's handoff holds why it carries on, the branch's commits and diff stat, and the old session's last message", () => {
-  const words = handoffLines({ why: 'The land hit this: tests failed in a.test.mjs.', commits: 'abc1234 feat(board): a thing', stat: ' a.mjs | 4 ++--\n 1 file changed', last: 'Handed back with one call.' }).join('\n');
-  assert.match(words, /builder session ran past 150k tokens of context, so you carry on in its place/);
+  const words = handoffLines({ why: 'The land hit this: tests failed in a.test.mjs.', commits: 'abc1234 feat(board): a thing', stat: ' a.mjs | 4 ++--\n 1 file changed', last: 'Handed back with one call.', cap: 175_000 }).join('\n');
+  assert.match(words, /builder session ran past 175k tokens of context, so you carry on in its place/);
   assert.match(words, /The land hit this: tests failed in a\.test\.mjs\./);
   assert.match(words, /Commits on the branch:\nabc1234 feat\(board\): a thing/);
   assert.match(words, /Diff stat against the base:\n a\.mjs \| 4 \+\+--\n 1 file changed/);
   assert.match(words, /The old session's last message:\nHanded back with one call\./);
-  assert.doesNotMatch(handoffLines({ commits: '', stat: '', last: null }).join('\n'), /undefined|null/, 'a handoff with nothing to hand says none');
+  assert.doesNotMatch(handoffLines({ commits: '', stat: '', last: null, cap: CONTEXT_CAP }).join('\n'), /undefined|null|NaN/, 'a handoff with nothing to hand says none');
 });
 
 // The board's launch writes the builder's log; a test makes the session cold and over the cap by adding a turn to it.
@@ -1780,6 +1793,7 @@ test('Unblock of a blocked build whose session is cold and past the cap starts a
   await builderProgress(b.site, 't/H2', 'Writing the test', { phase: 'building' });
   await b.gone(pid);
   coldTurn(b, 'H2', 212_000);
+  await setResumeUpTo(200);
   await send('card-hold', { key: 't/H2', hold: false });
   assert.equal(b.runs.length, 2, 'the resume launches an agent');
   const [first, fresh] = b.runs;
@@ -1788,7 +1802,8 @@ test('Unblock of a blocked build whose session is cold and past the cap starts a
   assert.match(fresh.prompt, /^You are the headless builder for task H2/);
   assert.match(fresh.prompt, /Why it carries on: The board paused this build, and the pause has cleared: unblocked\./);
   assert.match(fresh.prompt, /The old session's last message:\nPaused here; committed the parser\./);
-  assert.ok(b.thread('H2').some((m) => m.text === 'Fresh builder: its session was over 150k'), 'the thread says so, with no session id');
+  assert.match(fresh.prompt, /builder session ran past 200k tokens of context/, 'a setting changed since the board started counts at this resume');
+  assert.ok(b.thread('H2').some((m) => m.text === 'Fresh builder: its session was over 200k'), 'the thread says so, with no session id');
 });
 
 test("a land past the cap on a cold session goes to a fresh lander on Sonnet with what the land hit and the branch's commits; a warm one resumes", async (t) => {

@@ -78,7 +78,7 @@ for (const [name, [ask, answer]] of Object.entries(asks)) {
 test("a resume's handoff waits for a slow git without holding its process, and a stop meanwhile still ends the resume", async (t) => {
   const prompts = [];
   const launch = async ({ prompt }) => { prompts.push(prompt); return { pid: process.pid, sessionId: 's1', log: path.join(home, 'agent.log') }; };
-  const resume = () => launchRun(site, { key: 'w/A1' }, { handoff: { why: 'unblocked' }, launch });
+  const resume = () => launchRun(site, { key: 'w/A1' }, { handoff: { why: 'unblocked', cap: 150_000 }, launch });
   const stopped = slowGit(t, 'log --oneline');
   const first = resume();
   // A resume that fails before its handoff says why here.

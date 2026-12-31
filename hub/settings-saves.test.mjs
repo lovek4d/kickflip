@@ -22,11 +22,13 @@ test("a change on Hub settings is the owner's, and what the hub does over it is 
   write(path.join(web, 'manifest.json'), { sites: { shop: { dir, cmd: ['node', '/k/board/server.mjs', dir], title: 'Shop' } } });
   write(path.join(dir, 'board.json'), { title: 'Shop', items: 'data/items.json', tickets: { source: 'linear', workspace: 'acme', team: 'ENG', project: 'Shop' } });
   await post('serves', 'value=7');
+  await post('resume-up-to', 'value=200');
   await post('auto-merge', 'value=on');
   await post('linear', 'remove=1');
   const said = (log) => readSettingLines(log).map(({ at, call, ...e }) => e).filter((e) => e.setting !== 'push key');
   assert.deepEqual(said(hubAudit()), [
     { setting: 'serves', new: 7, actor: OWNER },
+    { setting: 'resumeUpTo', new: 200, actor: OWNER },
     { setting: 'boardDefaults.auto_merge', new: true, boards: ['/shop'], actor: OWNER },
     { setting: 'linear key', change: 'removed', workspace: 'Acme', actor: OWNER },
   ]);

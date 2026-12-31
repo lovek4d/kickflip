@@ -102,10 +102,8 @@
 //                     → /_hub/api/hub's JSON, or 400 {error}
 //   /_hub/api/issue-backlog GET ?mode=assigned|all → {backlog: {count, more, boards} | null}, the open issues the boards
 //                     taking Pull in issues' default would file (tickets/issue-pull.mjs defaultBacklog), or 502 {error}
-//   /_hub/settings/tasks-in-progress POST value=1..99, Maximum tasks in progress (hub-settings.mjs setTasksInProgress)
+//   /_hub/settings/tasks-in-progress|serves|resume-up-to POST value=<number>, Capacity's numbers (settings-saves.mjs)
 //                     → /_hub/api/hub's JSON, or 400 {error}
-//   /_hub/settings/serves POST value=1..99, Maximum parallel builds (hub-settings.mjs setServes) → /_hub/api/hub's
-//                     JSON, or 400 {error}
 //   /_hub/settings/builders-normal-priority|tests-normal-priority POST value=background|normal, Priority's two
 //                     settings (hub-settings.mjs setBuildersNormalPriority, setTestsNormalPriority) → /_hub/api/hub's
 //                     JSON, or 400 {error}
@@ -218,7 +216,7 @@ import { currentRoute, routeRecord } from './routes.mjs';
 import { moveSubscriptions } from './device-notifications.mjs';
 import { deviceRoutes } from './device-routes.mjs';
 import { flushQueue, queueStatus, saveSettings, readSettings, migrateSettings, setNotifications } from './push.mjs';
-import { readCodexShare, setCodexShare, readModels, readBuildersNormalPriority, readTestsNormalPriority, readTasksInProgress, readServes, readAutoUpdate, setAutoUpdate, readBoardDefaults } from '../shared/hub-settings.mjs';
+import { readCodexShare, setCodexShare, readModels, readBuildersNormalPriority, readTestsNormalPriority, readCapacity, readAutoUpdate, setAutoUpdate, readBoardDefaults } from '../shared/hub-settings.mjs';
 import { ownerTracker } from './presence.mjs';
 import { presenceRoutes } from './presence-routes.mjs';
 import { checkEvery, nextCheckAt } from './schedule.mjs';
@@ -1144,7 +1142,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       stamp,
       ...hubView({
         st: queueStatus(now), sidebar: data, rows, rules: readHubRules(), integrations: await readiness.rows(),
-        code, version: VERSION, update: { latest: upgrade.available(), pull: upgrade.pull(), auto: readAutoUpdate(), clone: upgrade.clone, merge: upgrade.merging() }, host: req.headers['x-forwarded-host'] || req.headers.host || '', codexShare: readCodexShare(readCodex()), ...readModels(), boardDefaults: readBoardDefaults(), buildersNormalPriority: readBuildersNormalPriority(), testsNormalPriority: readTestsNormalPriority(), tasksInProgress: readTasksInProgress(), serves: readServes(), codex: readCodex(), awake: { on: awakeOn(), unsupported: awakeUnsupported() },
+        code, version: VERSION, update: { latest: upgrade.available(), pull: upgrade.pull(), auto: readAutoUpdate(), clone: upgrade.clone, merge: upgrade.merging() }, host: req.headers['x-forwarded-host'] || req.headers.host || '', codexShare: readCodexShare(readCodex()), ...readModels(), boardDefaults: readBoardDefaults(), buildersNormalPriority: readBuildersNormalPriority(), testsNormalPriority: readTestsNormalPriority(), capacity: readCapacity(), codex: readCodex(), awake: { on: awakeOn(), unsupported: awakeUnsupported() },
         routed: await routedRows({ manifest: loadManifest() }),
       }),
       login: loginView(),
