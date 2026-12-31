@@ -33,7 +33,7 @@ import { parseDep } from '../board/deps.mjs';
 import { boardDefaultValue, readBoardDefaults } from '../shared/hub-settings.mjs';
 import { keepBadBytes } from '../shared/keep-bad.mjs';
 import { failedRead, sureRead } from '../shared/sure-read.mjs';
-import { cursorAt, cursorPast, logParts, unseen } from '../shared/retention.mjs';
+import { cursorPast, endCursor, logParts, unseen } from '../shared/retention.mjs';
 import { boardAudit } from '../shared/audit.mjs';
 import { recordManifest } from '../shared/setting-audit.mjs';
 import { readUsageGate } from '../shared/usage-gate.mjs';
@@ -399,7 +399,7 @@ export function watcherCursor(board) {
   }));
 }
 // The cursor past every line of each of the board's watched logs: {<file>: cursor}, as a watcher's cursor names it.
-export const watchedCursors = (board) => Object.fromEntries(Object.entries(watchedParts(board)).map(([f, parts]) => [f, cursorAt(parts)]));
+export const watchedCursors = (board) => Object.fromEntries(board.watch.map((f) => [f, endCursor(path.resolve(board.dir, f), filterOf(board))]));
 
 // Gives session `to` the watcher cursor of session `from`, wound back to mark ({<file>: cursor}) where it is past it, so
 // to's first watcher prints every line since mark: a watcher left running after its session stopped may have printed
@@ -437,10 +437,8 @@ export function claimStart(dir, session) {
 }
 // The board's watched logs as their parts, as bin/wait-events.mjs reads them: its manifest `watch` logs, each the file
 // of that name or its day files (../shared/retention.mjs logParts), `filter` applied.
-export function watchedParts(board) {
-  const re = board.filter ? new RegExp(board.filter) : null;
-  return Object.fromEntries(board.watch.map((f) => [f, logParts(path.resolve(board.dir, f), re)]));
-}
+export const watchedParts = (board) => Object.fromEntries(board.watch.map((f) => [f, logParts(path.resolve(board.dir, f), filterOf(board))]));
+const filterOf = (board) => (board.filter ? new RegExp(board.filter) : null);
 
 // The time of the oldest line the owning session's watcher hasn't printed: past its cursor,
 // data/.watch-cursor-<session>.json. With no cursor the session never ran a watcher, so every line since it took the

@@ -48,33 +48,44 @@ export const readJSON = async (f, fallback) => {
 // - readSync(f, make): read for a caller that can't wait, make(st, was) giving the value itself.
 // - last(f): the value last made of f, whether or not f still matches it; none once f was found gone.
 // The value is shared by every reader until the file moves, so make gives one nobody can change: a string, or frozen.
-export function keeper() {
+// settles: a value made within that many ms of f's last change isn't kept.
+export function keeper({ settles = 0 } = {}) {
   const kept = new Map();
   const stampOf = (st, by) => [st.ino, st.size, st.mtimeMs, st.ctimeMs, by].join('\n');
-  const keep = (f, stamp, value) => { kept.set(f, { stamp, value }); return value; };
+  // asked: when f's stat was asked for, before make read anything.
+  const keep = (f, st, asked, stamp, value) => {
+    if (!settles || asked - st.ctimeMs > settles) kept.set(f, { stamp, value });
+    return value;
+  };
   const gone = (f, e) => { if (e.code === 'ENOENT') kept.delete(f); throw e; };
   return {
     async read(f, make, by = '') {
       try {
+        const asked = Date.now();
         const st = await fs.stat(f);
         const stamp = stampOf(st, by);
         const was = kept.get(f);
         if (was?.stamp === stamp) return was.value;
-        return keep(f, stamp, await make(st, was?.value));
+        return keep(f, st, asked, stamp, await make(st, was?.value));
       } catch (e) { return gone(f, e); }
     },
     readSync(f, make) {
       try {
+        const asked = Date.now();
         const st = fsSync.statSync(f);
         const stamp = stampOf(st, '');
         const was = kept.get(f);
         if (was?.stamp === stamp) return was.value;
-        return keep(f, stamp, make(st, was?.value));
+        return keep(f, st, asked, stamp, make(st, was?.value));
       } catch (e) { return gone(f, e); }
     },
     last: (f) => kept.get(f)?.value,
   };
 }
+// A keeper of what is made of a folder of files that are each saved by a rename into it, which moves the folder's dates. Its
+// size and inode can stay the same, and Linux dates a change by the clock's tick, so two saves in one tick read alike: a
+// value made this soon after a change isn't kept.
+export const folderKeeper = () => keeper({ settles: 2000 });
 export const frozen = (v) => {
   if (v && typeof v === 'object' && !Object.isFrozen(v)) { Object.freeze(v); for (const k of Object.keys(v)) frozen(v[k]); }
   return v;

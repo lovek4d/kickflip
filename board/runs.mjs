@@ -69,6 +69,7 @@ import { boardWorktree, builderRepo, removeClosedWorktree } from './worktree.mjs
 import { endRebaseRun, startRebase } from './rebase-run.mjs';
 import { endFixRun, startFix } from './fix-run.mjs';
 import { inPRTree } from './pr-run-tree.mjs';
+import { newestWorktree } from './recorded-worktrees.mjs';
 import { abandonLaunch, inStartTurn, leaveReady, markStopped, NO_LAUNCH, openRecords, refuseClosedLaunch, refuseStopped, sayRefusal, unlessEnded } from './start-turn.mjs';
 import { keepPastRun } from './past-run.mjs';
 import { runningFinish } from './land-marker.mjs';
@@ -1156,8 +1157,7 @@ export async function recordedWorktree(site, key, { dir } = {}) {
   const { id } = parseKey(key);
   const agents = path.dirname(await builderFile(site, key, dir));
   const files = await builderFiles(path.dirname(agents), id);
-  const records = (await Promise.all(files.map((f) => readRecord(f)))).filter((r) => r?.worktree?.path && r.kind !== HELPER);
-  return records.sort(byLatestRun).at(-1)?.worktree ?? (dir ? null : (await readItem(site, key)).item.worktree) ?? null;
+  return newestWorktree(await Promise.all(files.map((f) => readRecord(f)))) ?? (dir ? null : (await readItem(site, key)).item.worktree) ?? null;
 }
 
 // Whether dir is the card's recorded worktree.

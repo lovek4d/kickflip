@@ -285,7 +285,8 @@ import { agentCaller, isBlocked, noteSeen, redeemPin, signInCookie, signedIn as 
 import { hubService } from '../shared/service.mjs';
 import { cloneRoot } from '../shared/repos.mjs';
 import { sendDue, listReminders, cancelReminder } from './reminders.mjs';
-import { POLLS, CLOCKS, dueOn } from '../shared/polls.mjs';
+import { requireJobs, startClocks } from './clock.mjs';
+import { stallWatch } from './stall.mjs';
 import { LinearError, linearStatus, linearWorks, removeLinearKey, saveLinearKey, savedClient } from '../tickets/linear.mjs';
 import { slackState } from './slack.mjs';
 import { slackPoll } from './slack-poll.mjs';
@@ -1520,11 +1521,13 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
   // A path starting with // parses as a host, and "//" alone throws and takes the hub down.
   const requestURL = (req) => new URL(req.url.replace(/^\/+/, '/'), 'http://hub');
 
+  const stall = stallWatch({ log });
   // Every request and upgrade passes the owner gate first (board/on-host.mjs ownerGate, front-door.mjs): the owner is
   // served, anyone else refused (docs/adr/2026-11-18-0700-the-hub-has-no-sharing-only-the-owners-tailnet-identity-gets-in.md).
   // Then the sign-in (docs/adr/2026-11-18-1200-the-owner-signs-in-with-a-link-that-sets-a-device-cookie.md): a path needs
   // the signed-in device's cookie unless needOf says otherwise; a request without it gets the sign-in page.
-  const server = http.createServer((req, res) => {
+  const server =http.createServer((req, res) => {
+    stall.request(req, res);
     gate(req).then((verdict) => {
       if (verdict !== 'owner') return refuse(req, res, verdict);
       const url = requestURL(req);
@@ -1665,30 +1668,24 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
   readRunUsage();
   reconcileLogged();
   if (ticks) { runSweep(); moveBoards(); }
-  // The hub's clock (shared/polls.mjs CLOCKS): each job runs every so many ticks of its clock, as its registry
-  // entry says (docs/adr/2026-11-17-0330-every-poll-is-in-one-registry-and-the-hub-runs-on-two-clocks.md).
+  // What each clock job runs (clock.mjs), giving what it waits on.
   let reminding = null, ticked;
   const jobs = {
     'usage-reading': readRunUsage, // poll: usage-reading
-    reconcile: () => { reconcileLogged(); stream.reconcile(); }, // poll: reconcile
+    reconcile: () => { const done = reconcileLogged(); stream.reconcile(); return done; }, // poll: reconcile
     'sidebar-refresh': () => stream.look(ticked), // poll: sidebar-refresh
-    tick: () => { ticked = tick(); }, // poll: tick
+    tick: () => (ticked = tick()), // poll: tick
     'hung-check': () => checkHung().catch((e) => log('hung check failed:', e.message)), // poll: hung-check
     'self-restart': () => (codeRestarts ? track(checkCode()) : null), // poll: self-restart
     'nightly-suite': runSuite, // poll: nightly-suite
     'leftovers-sweep': runSweep, // poll: leftovers-sweep
     'move-boards': moveBoards, // poll: move-boards
-    reminders: () => { if (!reminding) reminding = track(sendDue({ now: new Date(clock()) }).catch((e) => log('reminders failed:', e.message)).finally(() => { reminding = null; })); }, // poll: reminders
+    reminders: () => (reminding ||= track(sendDue({ now: new Date(clock()) }).catch((e) => log('reminders failed:', e.message)).finally(() => { reminding = null; }))), // poll: reminders
     'slack-poll': () => drawn(slackPoller.run().catch((e) => log('slack poll failed:', e.message))), // poll: slack-poll
     'linear-comments': runLinearComments, // poll: linear-comments
   };
-  for (const p of POLLS) if (p.clock && !jobs[p.id]) throw new Error(`shared/polls.mjs names ${p.id} on the hub's ${p.clock} clock, which runs no such job`);
-  if (ticks) {
-    for (const [clock, ms] of Object.entries(CLOCKS)) {
-      let n = 0;
-      timers.push(setInterval(() => { n++; checked.begin(); for (const p of dueOn(clock, n)) jobs[p.id](); }, ms)); // poll: none, each job names its own
-    }
-  }
+  requireJobs(jobs);
+  if (ticks) timers.push(stall.start(), ...startClocks({ jobs, begin: () => checked.begin(), stall }));
   return { port: PORT, reconcile, hung: checkHung, look: stream.look, tick: () => { checked.begin(); return tick(); }, poll: runPoll, sweep: runSweep, settled, close, shutdown };
 }
 

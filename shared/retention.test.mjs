@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { RETENTION, appendDayLine, cursorAt, cursorPast, dayFile, logParts, readDayLines, sweepDays, trimTimedLog, unseen } from './retention.mjs';
+import { RETENTION, appendDayLine, cursorAt, cursorPast, dayFile, endCursor, logParts, readDayLines, sweepDays, trimTimedLog, unseen } from './retention.mjs';
 import { tempDir } from './temp-dir.mjs';
 
 const DAY = 86400_000;
@@ -69,6 +69,25 @@ test('a last line still being written is left out of the parts and the cursor un
     fs.appendFileSync(file, '\n');
     assert.deepEqual(read(), [['{"n":1}', '{"n":2}'], cursor(2)]);
   }
+});
+
+test("a log's end cursor is its parts' own, read from the newest day's file alone and only once that moved", (t) => {
+  const base = path.join(tempDir('retention-'), 'events.jsonl');
+  const same = (re = null) => { const end = endCursor(base, re); assert.deepEqual(end, cursorAt(logParts(base, re))); return end; };
+  assert.equal(same(), 0, 'no log yet');
+  fs.writeFileSync(base, '{"n":0}\n');
+  assert.equal(same(), 1);
+  appendDayLine(base, { n: 1 }, { now: ago(1) });
+  appendDayLine(base, { n: 2 }, { now });
+  appendDayLine(base, { skip: 2 }, { now });
+  assert.deepEqual(same(), { day: '2026-12-07', line: 2 });
+  assert.deepEqual(same(/"n":/), { day: '2026-12-07', line: 1 }, 'each filter has its own');
+  const read = t.mock.method(fs, 'readFileSync');
+  for (let n = 0; n < 5; n++) endCursor(base);
+  assert.equal(read.mock.callCount(), 0, 'nothing moved');
+  appendDayLine(base, { n: 3 }, { now });
+  assert.deepEqual([endCursor(base), endCursor(base)], [{ day: '2026-12-07', line: 3 }, { day: '2026-12-07', line: 3 }]);
+  assert.deepEqual(read.mock.calls.map((c) => c.arguments[0]), [dayFile(base, now)], 'an older day is not read');
 });
 
 test('the trim of hub.log drops the lines older than its days in place, an untimed line going with the timed line before it', () => {

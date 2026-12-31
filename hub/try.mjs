@@ -17,14 +17,13 @@ import { refileDropped } from '../board/onboarding.mjs';
 import { isForced, rankOn } from '../board/owner-marks.mjs';
 import { untilHostEases } from '../board/test-runs.mjs';
 import { entryId, heldTurn, tapEntry, turnArgv } from '../board/turn-line.mjs';
-import { cardPRs, prKeyOf } from '../shared/card-prs.mjs';
 import { hubGate } from '../board/on-host.mjs';
 import { pipeUpgrade, refuse, refuseUpgrade, refusalLine } from './front-door.mjs';
 import { signedIn as ownerSignedIn, withoutOwnerCookie } from '../shared/owner-sign-in.mjs';
 import { stillRuns } from './try-group.mjs';
 import { buildHomeOf, buildsTip, followBranch, newestMain, scriptAt } from './try-main.mjs';
 import { IDENTITY_HEADERS, appHeaders, listenOn } from './try-relay.mjs';
-import { execFileAsync, gitBy, installWorktree } from './try-worktree.mjs';
+import { execFileAsync, gitBy, installWorktree, unfinishedTasks, worktreeCommits, worktreesOf } from './try-worktree.mjs';
 import { stopAll } from '../shared/process-tree.mjs';
 import { probe } from './try-probe.mjs';
 import { isTryPort, readTryState } from './try-state.mjs';
@@ -43,7 +42,7 @@ const RESTARTS = 3;
 const RESTART_WINDOW_MS = 10 * 60_000;
 // Main is no card: it keeps its own entry in try.json and posts no thread line.
 const isCard = (key) => key !== 'main';
-const exists = (file) => fs.existsSync(file);
+const exists = fs.existsSync;
 const failureLog = (board, key, error) => startOutput(board.dir, key, `${error.message}\n`);
 
 // run: the commands it runs (git, lsof); ps and grace: ../shared/process-tree.mjs stopAll's.
@@ -52,6 +51,7 @@ const failureLog = (board, key, error) => startOutput(board.dir, key, `${error.m
 // whether a request carries a signed-in device's cookie (../shared/owner-sign-in.mjs signedIn).
 export function createTryManager({ now = Date.now, answers = probe, lingers = probe, log = console.log, waiting = async () => null, event = appendEvent, gate = hubGate, run: exec = execFileAsync, ps = undefined, grace = 4000, tailnet = () => tailnetOn(), relayPort = (port) => port, signedIn = (req) => ownerSignedIn(req), hubAddress = () => anyUrl('') } = {}) {
   const git = gitBy(exec);
+  const commits = worktreeCommits(git);
   const boards = new Map();
   const runs = new Map();
   // Main's old run, still serving its port while its successor builds: board.dir → run
@@ -744,24 +744,29 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
         const { state } = stateOf(board);
         const source = boardRepo(board.route, manifest);
         const ref = mainRefOf(source);
-        // A card's serve lasts while its card is open and its worktree is there: the keys of those cards.
+        // The cards whose serve lasts: those open, with their worktree there.
         const open = new Set();
-        for (const { slug, itemFile } of board.files) for (const item of itemFile.items) {
-          const key = `${slug}/${item.id}`;
-          if (item.lane === 'done' && state.cards[key]?.state === 'failed') delete state.cards[key];
-          const states = cardPRs(item, board.github || itemFile.repo).map((p) => prs[prKeyOf(p)]);
-          if (item.lane === 'done' || (states.length && states.every((pr) => ['MERGED', 'CLOSED'].includes(pr?.state)))) continue;
+        for (const { slug, itemFile } of board.files) for (const { id, lane } of itemFile.items) {
+          const key = `${slug}/${id}`;
+          if (lane === 'done' && state.cards[key]?.state === 'failed') delete state.cards[key];
+        }
+        const unfinished = unfinishedTasks(board, prs);
+        let worktrees = [];
+        try { worktrees = await worktreesOf(board, unfinished); }
+        catch (e) {
+          // Not known, so no serve stops.
+          for (const { key } of unfinished) open.add(key);
+          log(`try /${board.route}: ${e.message}`);
+        }
+        for (const { key, recorded } of worktrees) {
           try {
             const id = runKey(board, key);
-            const worktree = await installWorktree(board, key, manifest, { run: exec });
-            if (worktree) {
-              open.add(key);
-              const head = await git(worktree, 'rev-parse', 'HEAD');
-              let ahead = 0;
-              try { ahead = Number(await git(worktree, 'rev-list', '--count', `${ref}..HEAD`)); } catch {}
-              Object.assign(state.cards[key] ||= {}, { head, ahead, script: exists(scriptAt(board, worktree)) });
-              persist(board);
-            } else continue;
+            const worktree = await installWorktree(board, key, manifest, { run: exec, recorded });
+            if (!worktree) continue;
+            open.add(key);
+            const { head, ahead } = await commits(worktree, ref);
+            Object.assign(state.cards[key] ||= {}, { head, ahead, script: exists(scriptAt(board, worktree)) });
+            persist(board);
             // The tick starts no serve of its own, only one the last hub's stop interrupted
             // ([A task serves only on its button](../docs/adr/2026-12-21-1655-a-task-serves-only-on-its-button.md)).
             if (interrupted.has(id) && !starting.has(id)) await resume(board, key, manifest);

@@ -82,17 +82,17 @@ export const dayFilesOf = (base) => {
 // newline counts once it parses, and is left out while it is still being written (as in board/files.mjs readLog), so a
 // cursor (cursorAt) never moves past half a line.
 export function logParts(base, re = null, { from = '' } = {}) {
-  const read = (file) => {
-    let lines;
-    try { lines = fs.readFileSync(file, 'utf8').split('\n'); } catch (e) { failedRead(file, e); return null; }
-    // What follows the last newline: empty, or a line with none yet.
-    const open = lines.pop();
-    try { JSON.parse(open); lines.push(open); } catch {}
-    return lines.filter(Boolean);
-  };
-  const single = read(base);
-  return [...(single ? [{ day: null, file: base, lines: single }] : []), ...dayFilesOf(base).filter(({ day }) => day >= from).map(({ day, file }) => ({ day, file, lines: read(file) || [] }))]
-    .map((p) => ({ ...p, lines: re ? p.lines.filter((l) => re.test(l)) : p.lines }));
+  const single = rawLines(base, re);
+  return [...(single ? [{ day: null, file: base, lines: single }] : []), ...dayFilesOf(base).filter(({ day }) => day >= from).map(({ day, file }) => ({ day, file, lines: rawLines(file, re) || [] }))];
+}
+// One part's lines, or null for a file that can't be read or isn't there.
+function rawLines(file, re) {
+  let lines;
+  try { lines = fs.readFileSync(file, 'utf8').split('\n'); } catch (e) { failedRead(file, e); return null; }
+  // What follows the last newline: empty, or a line with none yet.
+  const open = lines.pop();
+  try { JSON.parse(open); lines.push(open); } catch {}
+  return lines.filter((l) => l && (!re || re.test(l)));
 }
 
 // What logParts would read, told without reading it: the marks (./file-mark.mjs) of base and of its day files from
@@ -114,6 +114,21 @@ export function unseen(parts, c = 0) {
 export function cursorAt(parts) {
   const last = parts.filter((p) => p.day !== null).at(-1);
   return last ? { day: last.day, line: last.lines.length } : (parts.find((p) => p.day === null)?.lines.length ?? 0);
+}
+// cursorAt(logParts(base, re)), read from the one file it counts, the newest day's, else the single file, and that only
+// once its mark moved since the last call.
+const ends = new Map();
+export function endCursor(base, re = null) {
+  const last = dayFilesOf(base).at(-1) ?? { day: null, file: base };
+  const mark = `${last.file} ${fileMark(last.file)}`;
+  const key = `${base}\n${re}`;
+  let end = ends.get(key);
+  if (end?.mark !== mark) {
+    const lines = rawLines(last.file, re);
+    end = { mark, line: lines?.length ?? 0 };
+    if (lines) ends.set(key, end);
+  }
+  return last.day === null ? end.line : { day: last.day, line: end.line };
 }
 // Whether cursor a is past cursor b on one log. A cursor on day files is past any count, which the log of one file it
 // was split from had.

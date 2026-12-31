@@ -232,7 +232,7 @@ Any server works if it follows the prefix rule. For its events, point the watche
 - A stuck orchestrator exits from its board menu's Orchestrator panel: Exit stops its session, keeping the board's server, builds, tasks and threads; the hub's start flow starts a new session, never the stopped one, when something waits on it. A stuck server restarts with `kickflip restart <route>` ([Exit stops the orchestrator, and the next wait starts a new one](adr/2026-12-24-2120-exit-stops-the-orchestrator-and-the-next-wait-starts-a-new-one.md)).
 - A changed `cmd`, port or dir in the manifest restarts the site by itself.
 - A change to the hub's own code (`hub/`) needs a hub restart, `launchctl kickstart -k gui/$(id -u)/local.claude.kickflip-hub` on macOS or `systemctl --user restart kickflip-hub.service` on Linux, which restarts every site. New hub code that a pull, land or `kickflip update --no-restart` brought waits the same way and restarts by itself by the same rule, once no land is landing; `board.mjs land` restarts nothing. Until then the Hub row reads as before, since running older code is no health state.
-- `node $KF logs <route>` shows the site's output. The hub's own log is `~/.claude/kickflip/hub.log`.
+- `node $KF logs <route>` shows the site's output. The hub's own log is `~/.claude/kickflip/hub.log`. A `stalled 3.2 s: …` line in it is a time the hub answered nobody, with the clock jobs and requests that were under way; processor time close to that length is the hub's own work, and little of it a wait for the disk or a core, or the Mac asleep ([the hub stays one process, and logs what stalls it](adr/2026-12-31-1015-the-hub-stays-one-process-and-logs-what-stalls-it.md)).
 
 ## Closing a board
 

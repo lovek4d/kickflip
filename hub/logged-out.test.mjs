@@ -168,7 +168,11 @@ function oneRun() {
   fs.writeFileSync(path.join(site, 'data', 'board.json'), '{}');
   const record = path.join(site, 'data', 'agents', 'T9.json');
   const log = path.join(logDir, 'builder-T-9-x.log');
-  const open = (fields = {}) => fs.writeFileSync(record, JSON.stringify({ started: '2026-11-14T11:00:00Z', session: { log: path.basename(log) }, ...fields }));
+  // By a rename, as every record is saved.
+  const open = (fields = {}, file = record) => {
+    fs.writeFileSync(`${file}.tmp`, JSON.stringify({ started: '2026-11-14T11:00:00Z', session: { log: path.basename(log) }, ...fields }));
+    fs.renameSync(`${file}.tmp`, file);
+  };
   const written = (text, at = NOW) => { fs.appendFileSync(log, text); fs.utimesSync(log, at, at); };
   const check = () => checkLoggedOut({ manifest: { sites: { app: { route: 'app', title: 'App', cmd: ['node', 'board/server.mjs'], dir: site } } }, now: NOW, logDir, stateFile: path.join(dir, 'state.json'), loginFile: path.join(dir, 'login.json'), login: () => null, push: async () => {} });
   return { record, log, logDir, open, written, check };
@@ -199,6 +203,29 @@ test('a look reads an agent record again only once it changes, and dates a long-
   assert.deepEqual((await check()).loggedOut, []);
   written(failed);
   assert.deepEqual((await check()).loggedOut, ['app'], 'the changed record names it open again');
+});
+
+test('a look dates no agent record while their folder stays as it was, and never a past run’s', async (t) => {
+  const { record, log, open, written, check } = oneRun();
+  const past = record.replace('T9.json', 'T9@past-1.json');
+  open({ done: '2026-11-14T11:30:00Z' });
+  open({ done: '2026-11-14T10:30:00Z' }, past);
+  written(worked);
+  const stat = t.mock.method(fs, 'statSync');
+  const dated = () => { const files = stat.mock.calls.map((c) => c.arguments[0]).filter((f) => f === record || f === past); stat.mock.resetCalls(); return files; };
+  await check();
+  await check();
+  assert.deepEqual(dated(), [record, record], 'a folder that moved moments ago is read again');
+  const now = Date.now;
+  t.mock.method(Date, 'now', () => now() + 60_000);
+  await check();
+  assert.deepEqual(dated(), [record]);
+  for (let n = 0; n < 5; n++) await check();
+  assert.deepEqual(dated(), []);
+  open();
+  written(failed);
+  assert.deepEqual((await check()).loggedOut, ['app'], `${path.basename(log)} is an open run's again`);
+  assert.deepEqual(dated(), [record]);
 });
 
 test("the look for a headless run opens only logs, not the log folder's other files", async (t) => {

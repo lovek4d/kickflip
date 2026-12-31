@@ -7,7 +7,7 @@
 //
 // An entry is {id, where, clock?, times?}:
 //   where: the repo file holding its `poll: <id>` comment;
-//   clock, times: a hub job's clock (CLOCKS) and how many of its ticks pass between runs, which hub.mjs runs it by.
+//   clock, times: a hub job's clock (CLOCKS) and how many of its ticks pass between runs, which hub/clock.mjs runs it by.
 
 // The hub's clock: every recurring hub job runs on it, every `times` ticks.
 export const CLOCKS = Object.freeze({ quarter: 15_000 });
@@ -45,6 +45,7 @@ export const POLLS = Object.freeze([
   { id: 'nightly-suite', ...on('quarter', 60), where: 'hub/hub.mjs' },
   { id: 'leftovers-sweep', ...on('quarter', DAY / CLOCKS.quarter), where: 'hub/hub.mjs' },
   { id: 'move-boards', ...on('quarter', 4), where: 'hub/hub.mjs' },
+  { id: 'stall-beat', where: 'hub/stall.mjs' },
 
   // Updates
   { id: 'npm-update', where: 'hub/upgrade.mjs' },

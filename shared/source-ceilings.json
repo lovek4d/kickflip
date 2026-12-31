@@ -3,8 +3,8 @@
   "board/cards.mjs": 119548,
   "board/domain.mjs": 148143,
   "board/questions.mjs": 52205,
-  "board/runs.mjs": 99886,
+  "board/runs.mjs": 99843,
   "board/server.mjs": 122689,
-  "hub/hub.mjs": 115958,
-  "hub/try.mjs": 52432
+  "hub/hub.mjs": 115630,
+  "hub/try.mjs": 52426
 }
