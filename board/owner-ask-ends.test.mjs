@@ -9,7 +9,6 @@ import { board, boardWith, home, lines, question, read, site, write } from './bo
 import { appendCommand, appendMessage, appendStatus, appendThreadLine, moveCard, recordOwnerTap, tagItem } from './cards.mjs';
 import { buildBoard, movesOf } from './domain.mjs';
 import { editItem } from './edit-item.mjs';
-import { MIGRATIONS } from './migrations.mjs';
 import { endsAsk } from './owner-ask.mjs';
 import { startBeside } from './planner-runs.mjs';
 import { addQuestions, appendNotes, resolveQuestion } from './questions.mjs';
@@ -177,18 +176,4 @@ test('a recommended reply is the orchestrator speaking', async () => {
   events({ id: 'm1', kind: 'item-message', data: { key: KEY, text: 'Hi', slack: { link: 'https://x.slack.com/1', by: 'Ann', thread: { channel: 'C1', thread_ts: '1.0' } } } });
   await asActor(ORCHESTRATOR, () => recommendReply(audit(), KEY, 'm1', 'Yes, today.'));
   assert.equal(a1().waits_on_owner, undefined);
-});
-
-test('the migration drops each ask its task had moved on from, and the phase and lane from the rest', async () => {
-  const mark = (phase, lane = 'todo') => ({ ...ask(), phase, lane });
-  const items = [
-    { id: 'S1', lane: 'todo', phase: 'discussing', waits_on_owner: mark('discussing') }, { id: 'S2', waits_on_owner: mark('new') },
-    { id: 'G1', lane: 'todo', phase: 'grilling', waits_on_owner: mark('discussing') }, { id: 'G2', lane: 'review', waits_on_owner: mark('new') },
-    { id: 'N1', lane: 'todo', phase: 'discussing', waits_on_owner: ask() }, { id: 'N2', lane: 'todo', phase: 'discussing' },
-  ];
-  write(itemsFile(), { ...read(itemsFile()), items });
-  const migrate = () => MIGRATIONS.find((m) => m.id === 'owner-asks').run({ site: audit() });
-  assert.deepEqual(await migrate(), ['items.json: dropped the old asks of G1, G2']);
-  assert.deepEqual(read(itemsFile()).items.map((i) => [i.id, i.waits_on_owner]), [['S1', ask()], ['S2', ask()], ['G1', undefined], ['G2', undefined], ['N1', ask()], ['N2', undefined]]);
-  assert.deepEqual(await migrate(), []);
 });

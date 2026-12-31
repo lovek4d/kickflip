@@ -4,7 +4,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { board, home, read, site, write } from './board-fixture.mjs';
 import { buildBoard, PHASES, tapPlan } from './domain.mjs';
-import { MIGRATIONS } from './migrations.mjs';
 import { recordEvents } from './talked.mjs';
 import { recordOwnerTap } from './cards.mjs';
 import { planAgain } from './questions.mjs';
@@ -102,22 +101,4 @@ test("a Backlog task offers its Start, and a tap drawn before the owner's words 
   const [before, after] = [build('backlog'), build('discussing')];
   assert.deepEqual([before.phase, before.action?.kind], ['backlog', 'implement']);
   assert.ok(Array.isArray(tapPlan(after, 'card-done', { key: 'w/B1', version: before.version })));
-});
-
-test('the migration moves each task the owner has said nothing on to Backlog, once', async () => {
-  put({ id: 'M1', phase: 'discussing', from_ask: 'a1', triaged: { at: AT, phase: 'discussing' } }, { id: 'M2', phase: 'discussing' }, { id: 'M3', phase: 'discussing' },
-    { id: 'M4', phase: 'discussing' }, { id: 'M5', phase: 'staging' }, { id: 'M6', lane: 'progress', phase: 'building', todo_phase: 'discussing' }, { id: 'M7', phase: 'discussing' });
-  const event = (id, kind, data) => ({ id, ts: AT, kind, data });
-  addEvents(ask('a1'), event('e2', 'item-message', { key: 'audit/M2', text: 'And phones?' }), event('e3', 'owner-answer', { id: 'q3', choice: 'A' }), event('e5', 'item-message', { key: 'audit/M5', text: 'Yes' }),
-    event('e7', 'card-bump', { key: 'audit/M7' }));
-  write(site('audit', 'data', 'owner.json'), { topics: [], items: [{ id: 'q3', topic: 'item:audit/M3', question: 'Which?' }] });
-  // M4's planner finished a round, which wrote this line.
-  fs.mkdirSync(site('audit', 'data', 'threads'), { recursive: true });
-  fs.writeFileSync(site('audit', 'data', 'threads', 'audit__M4.jsonl'), `${JSON.stringify({ ts: AT, who: 'claude', command: 'discussing', text: 'Marked as discussing' })}\n`);
-  const migrate = () => MIGRATIONS.find((m) => m.id === 'backlog').run({ site: dir() });
-  assert.deepEqual(await migrate(), ['items.json: M1, M6, M7 to Backlog']);
-  assert.deepEqual(read(file()).items.map((it) => [it.id, it.phase, Boolean(it.talked_at)]), [
-    ['M1', 'backlog', false], ['M2', 'discussing', true], ['M3', 'discussing', true], ['M4', 'discussing', true], ['M5', 'staging', true], ['M6', 'building', false], ['M7', 'backlog', false]]);
-  assert.deepEqual([item('M1').triaged.phase, item('M6').todo_phase], ['backlog', 'backlog']);
-  assert.deepEqual(await migrate(), []);
 });

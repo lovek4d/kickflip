@@ -1,6 +1,8 @@
 # A ledger without the retired migrations is refused
 
-Status: accepted
+Status: accepted. Amended by [upgrades from before 0.34.0 go](2026-12-31-2002-upgrades-from-before-0-34-0-go.md): the
+release is now 0.34.0, whose migrations join the retired ones, `MIGRATIONS` holds those added since, and an import
+refuses a board whose ledger lacks a retired id.
 
 [Migrations run once per ledger, from one list](2026-11-17-0601-migrations-run-once-per-ledger-from-one-list.md) let a
 migration go once `kickflip migrations` read "every ledger lists it". By 0.29.2 every one of the 6 hub and 19 board

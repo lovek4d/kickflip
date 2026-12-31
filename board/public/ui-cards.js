@@ -330,7 +330,7 @@
   // is gone (docs/adr/2026-11-14-2340-handoff-moves-a-ticket-to-another-board-and-leaves-a-pointer.md).
   const sourceLink = (from, lead) => (from.link ? `<a class="new-source" href="${esc(from.link)}">${lead} ${esc(from.words)}</a>` : `<span class="new-source">${lead} ${esc(from.words)}</span>`);
   const askWait = (ask) => ['waiting', 'starting'].includes(ask.state) && pickupWait(ask.askedAt, ask.state);
-  const askLine = (ask) => [ask.from && sourceLink(ask.from, 'From'), ask.edited && 'Edited', ask.state === 'working' ? thinking(ask.since) : askWait(ask)].filter(Boolean).join(' · ');
+  const askLine = (ask) => [ask.from && sourceLink(ask.from, 'From'), ask.state === 'working' ? thinking(ask.since) : askWait(ask)].filter(Boolean).join(' · ');
   // An entry waiting or thinking deletes its ask; an ingested one links to its card, the link blue in its grey footer,
   // and dismisses with no confirm. The link and Dismiss both read the card up to the ingest (app-asks.js), so following
   // the link clears the entry too.

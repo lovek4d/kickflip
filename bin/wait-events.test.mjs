@@ -480,20 +480,6 @@ test('a wake signals a message read mid-task again, tagged already read', async 
   assert.match(stdout, /^already read: new reply on A1: inbox read w\/A1\nnew ask on task ask: inbox read$/m);
 });
 
-// docs/adr/2026-11-12-1300-sorting-an-ask-refuses-an-edit-the-orchestrator-hasnt-read.md
-test('a wake that signals an ask edit leaves its text unread until its inbox read', async (t) => {
-  const { home, dir } = shop(t);
-  write(path.join(dir, 'board.json'), { title: 'Shop' });
-  const messages = { since: '2026-11-12T09:00:00.000Z', messages: { a1: { read: '2026-11-12T09:38:03.000Z', taken: null, answered: null } } };
-  write(path.join(dir, 'data', 'messages.json'), messages);
-  write(path.join(dir, 'data', 'delivered.json'), { since: '2026-11-12T09:00:00.000Z', events: { a1: '2026-11-12T09:38:03.000Z' } });
-  fs.appendFileSync(path.join(dir, 'data', 'events.jsonl'), JSON.stringify({ id: 'x1', kind: 'ask-edited', ts: new Date().toISOString(), data: { id: 'a1', text: 'Edited' } }) + '\n');
-  const w = inProcess(t, home, { pid: 900001 });
-  assert.equal(await w.run(), 0);
-  assert.match(w.out(), /^ask edited on task a1: inbox read$/m);
-  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'data', 'messages.json'), 'utf8')), messages);
-});
-
 test('a wait prints in full once, then a repeat collapses into one still-waiting line naming every key until its line changes', async (t) => {
   const home = tempDir('collapse-waits-');
   const dir = path.join(home, 'site');

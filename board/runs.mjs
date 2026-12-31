@@ -1111,15 +1111,12 @@ export async function pickBuilder(site, key) {
 }
 
 // The worktree the item's newest builder record keeps ({path, branch, repo}), else its own, or null when it has none.
-export async function recordedWorktree(site, key, { dir } = {}) {
+export async function recordedWorktree(site, key) {
   const { id } = parseKey(key);
-  const agents = path.dirname(await builderFile(site, key, dir));
+  const agents = path.dirname(await builderFile(site, key));
   const files = await builderFiles(path.dirname(agents), id);
-  return newestWorktree(await Promise.all(files.map((f) => readRecord(f)))) ?? (dir ? null : (await readItem(site, key)).item.worktree) ?? null;
+  return newestWorktree(await Promise.all(files.map((f) => readRecord(f)))) ?? (await readItem(site, key)).item.worktree ?? null;
 }
-
-// Whether dir is the card's recorded worktree.
-export const keepsTree = async (site, key, dir) => (await recordedWorktree(site, key))?.path === path.resolve(dir);
 
 // The card's newest session worth resuming, with the worktree, model and level its record keeps: the newest builder
 // record's with both ids, a past lander's included, so a second land continues the newest. Null when none has.

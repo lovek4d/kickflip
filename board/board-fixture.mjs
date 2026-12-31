@@ -21,6 +21,7 @@ import { finishCard } from './finish.mjs';
 import { readyLand } from './ready-land.mjs';
 import { builderFile, readRecord } from './runs.mjs';
 import { unverifiedCalls } from './land-records.mjs';
+import { STARTED, withStarts } from './started-fixture.mjs';
 
 // A board command acts as the agent its process is stamped as (actor.mjs actorFromEnv): a test run by a launched
 // builder drops the builder's own stamp, so its commands act as the orchestrator unless a test stamps them.
@@ -30,13 +31,8 @@ export const bin = (name) => path.join(path.dirname(fileURLToPath(import.meta.ur
 export let home;
 export const at = (...p) => path.join(home, '.claude', ...p);
 export const site = (route, ...p) => at('kickflip', 'sites', route, ...p);
-// What the owner's Start stores on a task (go-ahead.mjs), for a test that seeds one past it.
-export const STARTED = { go_ahead: { by: 'tap', at: '2026-10-22T10:00:00.000Z' } };
-// value as an item file holds it: a task staged, ready or past Todo has had its Start, unless the test names its go_ahead,
-// undefined for none.
-const withStarts = (value) => (!Array.isArray(value?.items) ? value : { ...value, items: value.items.map((it) => (
-  !('go_ahead' in it) && (['staging', 'ready'].includes(it.phase) || ['progress', 'review', 'done'].includes(it.lane) || it.prs) ? { ...it, ...STARTED } : it)) });
-export const write = (file, value) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, typeof value === 'string' ? value : JSON.stringify(withStarts(value))); };
+export { STARTED };
+export const write = (file, value) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, typeof value === 'string' ? value : JSON.stringify(Array.isArray(value?.items) ? { ...value, items: withStarts(value.items) } : value)); };
 export const read = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
 export const lines = (file) => fs.readFileSync(file, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
 // The news the run of record, on the board at route, has yet to read (run-notes.mjs), each [from, text].

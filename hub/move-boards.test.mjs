@@ -1,5 +1,5 @@
 // Moving existing boards onto a base worktree of their own (move-boards.mjs), and landing, renaming and reopening there.
-import { baseBoardOn, boardOn, branches, buildTask, commit, copyOfOrigin, finishTask, git, home, makeBase, newBase, originRepo, read, readManifest, runRepo, siteOf, web, write } from './base-boards-fixture.mjs';
+import { baseBoardOn, boardOn, branches, buildTask, commit, copyOfOrigin, finishTask, git, makeBase, newBase, originRepo, read, readManifest, siteOf, web, write } from './base-boards-fixture.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -14,13 +14,11 @@ const { closeBoard, reopenBoard } = await import('./close-board.mjs');
 // One pass over the open boards. → {moved, lines: what it logged}
 async function pass() {
   const lines = [];
-  const moved = await boardMover({ run: runRepo, log: (...parts) => lines.push(parts.join(' ')) })();
+  const moved = await boardMover({ log: (...parts) => lines.push(parts.join(' ')) })();
   return { moved, lines };
 }
 const baseOf = (route, copy) => ({ path: web('bases', route), branch: `kickflip/base/${route}`, copy });
 const settings = (dir) => fs.readFileSync(path.join(dir, '.claude', 'settings.local.json'), 'utf8');
-// A clone of origin in the place copies were kept in before they left the package.
-const oldPlace = (origin) => path.join(home, 'old-kickflip', '.repos', 'acme', origin.name);
 
 test('a board with an open task worktree moves over, and that task still builds and lands', async () => {
   const origin = originRepo();
@@ -78,55 +76,6 @@ test('a move stopped halfway finishes on the next pass', async () => {
   assert.deepEqual((await pass()).moved, ['halfway']);
   assert.deepEqual(siteOf('halfway').base, baseOf('halfway', copy));
   assert.equal(git(left.path, 'status', '--porcelain'), '');
-});
-
-test('a copy in the old place moves to the repos folder with its worktrees working, once every board on it is idle', async () => {
-  const origin = originRepo();
-  const old = copyOfOrigin(origin, oldPlace(origin));
-  boardOn('old-a', origin, old);
-  boardOn('old-b', origin, old);
-  const tree = await buildTask('old-a', { done: true });
-  const building = await buildTask('old-b');
-  const slug = (dir) => path.join(home, '.claude', 'projects', dir.replace(/[^a-zA-Z0-9]/g, '-'), 'memory', 'MEMORY.md');
-  write(slug(old), '- a lesson');
-  assert.deepEqual((await pass()).moved, [], 'old-b is building in the copy');
-  assert.equal(fs.lstatSync(old).isDirectory(), true);
-
-  fs.rmSync(path.join(siteOf('old-b').dir, 'data', 'agents', 'T1.json'));
-  assert.deepEqual(await pass(), { moved: ['old-a', 'old-b'], lines: ['old-a', 'old-b'].map((r) => `/${r} works in its own worktree now`) });
-  assert.equal(fs.lstatSync(old).isSymbolicLink(), true, 'what still names the old place finds the copy');
-  assert.deepEqual(['old-a', 'old-b'].map((r) => siteOf(r).base), ['old-a', 'old-b'].map((r) => baseOf(r, origin.at)));
-  assert.equal(fs.readFileSync(slug(origin.at), 'utf8'), '- a lesson');
-  for (const dir of [tree.path, building.path]) {
-    assert.ok(fs.readFileSync(path.join(dir, '.git'), 'utf8').includes(`${origin.at}${path.sep}.git`), 'git names the new place');
-    assert.equal(git(dir, 'status', '--porcelain'), '');
-  }
-  const landed = await finishTask('old-a', tree);
-  assert.equal(landed.code, 0, landed.out);
-  assert.equal(git(origin.bare, 'show', 'main:old-a.txt'), 'old-a.txt');
-});
-
-test('a copy stopped between leaving the old place and its link finishes on the next pass', async () => {
-  const origin = originRepo();
-  const old = copyOfOrigin(origin, oldPlace(origin));
-  boardOn('cut', origin, old);
-  const tree = await buildTask('cut', { done: true });
-  fs.mkdirSync(path.dirname(origin.at), { recursive: true });
-  fs.renameSync(old, origin.at);
-  assert.deepEqual((await pass()).moved, ['cut']);
-  assert.deepEqual(siteOf('cut').base, baseOf('cut', origin.at));
-  assert.equal(fs.realpathSync(old), fs.realpathSync(origin.at));
-  assert.equal(git(tree.path, 'status', '--porcelain'), '');
-});
-
-test('an old copy stays, and its board keeps using it, when the repos folder already holds that repo', async () => {
-  const origin = originRepo();
-  const old = copyOfOrigin(origin, oldPlace(origin));
-  copyOfOrigin(origin);
-  boardOn('stays', origin, old);
-  assert.deepEqual((await pass()).moved, ['stays']);
-  assert.equal(fs.lstatSync(old).isDirectory(), true);
-  assert.deepEqual(siteOf('stays').base, baseOf('stays', old));
 });
 
 test('a move that fails leaves the board as it was and logs why once', async () => {

@@ -35,7 +35,7 @@ export async function handoff(site, ref, { to, note } = {}) {
   const filed = events.find((e) => e.id === item.from_ask && isSlackAsk(e));
   const slack = filed && !(await handedSlackThreads(site))[slackThreadId(filed.data.routed.slack)] ? filed : null;
   const asked = slack
-    ? { text: `${askText(slack, events)}${notes}`, ...keptAsked(slack, route) }
+    ? { text: `${askText(slack)}${notes}`, ...keptAsked(slack, route) }
     : { text: `${item.title}${notes}`, asked: { by: 'orchestrator', route } };
   const id = await appendEvent(target, 'ask', { ...asked, from, ...noteOf(note) });
   // A running board files the ask as it takes the event; one that is down, here.

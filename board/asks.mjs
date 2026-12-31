@@ -145,15 +145,10 @@ export async function markNoReply(site, eventId) {
 
 // Whether the card an ask became is still New or Triaging: nothing has sorted or started it.
 const stillNew = (item) => !sortedPhase(item.phase) &&!leftTodo(item) && !hasPR(item) && !item.filed_held;
-// An ask's words: its latest edit's, else its own.
-export function askText(ask, events) {
-  const edit = events.filter((e) => e.kind === 'ask-edited' && e.data?.id === ask.id && typeof e.data?.text === 'string')
-    .sort((a, b) => String(a.ts).localeCompare(String(b.ts))).at(-1);
-  return String(edit ? edit.data.text : ask.data?.text || '').trim();
-}
+export const askText = (ask) => String(ask.data?.text || '').trim();
 // An ask's title as its card takes it: the first line of its words, else its files' names.
-function askTitle(ask, events) {
-  return askText(ask, events).split('\n')[0].trim() || (ask.data?.files || []).map((f) => f?.name).filter(Boolean).join(', ') || (ask.data?.skill ? `/${ask.data.skill}` : 'Ask');
+function askTitle(ask) {
+  return askText(ask).split('\n')[0].trim() || (ask.data?.files || []).map((f) => f?.name).filter(Boolean).join(', ') || (ask.data?.skill ? `/${ask.data.skill}` : 'Ask');
 }
 
 // Files ask eventId as a T-<n> card (create-item.mjs createItem) in the board's first item file, with no thread line.
@@ -166,10 +161,10 @@ export const fileAsk = (site, eventId, pending, options) => ticketWrite(site, as
   const ask = pending || events.find((e) => e.id === eventId && e.kind === 'ask') || fail(`no ask "${eventId}" in this site's data/events.jsonl`);
   if (await askCardOf(site, eventId) || await askNotNew(site, eventId, events)) return null;
   const place = await askFile(site, ask.data?.file);
-  const key = await createItem(site, place, await askItemOf(site, place, ask, askTitle(ask, events), events, Boolean(pending)), askNotes(ask, events), options);
+  const key = await createItem(site, place, await askItemOf(site, place, ask, askTitle(ask), Boolean(pending)), askNotes(ask), options);
   await postAskLinks(site, key, ask.data, options);
   // A reader ask's words are its brief, so its reader launches with no triage.
-  const words = askText(ask, events);
+  const words = askText(ask);
   if (requestOf(ask) === READER && words) await placeBrief(site, key, READER, words);
   return key;
 });
@@ -207,16 +202,15 @@ export async function askFile(site, slug) {
   return { source: sources[0], itemFile: await readJSON(sources[0].file, { items: [] }) };
 }
 // What createItem writes in the notes of ask's card: who asked with its words, and the notes it came with.
-const askNotes = (ask, events) => ({ from: askSource(ask, askText(ask, events)), working: ask.data?.notes });
+const askNotes = (ask) => ({ from: askSource(ask, askText(ask)), working: ask.data?.notes });
 // The fields of a T-<n> card for ask, New for a person's, else Triaging. A reader ask is discussing at once, owing its
 // brief (fileAsk writes it). A skill's owes its run.
-async function askItemOf(site, { source }, ask, title, events, vetted) {
+async function askItemOf(site, { source }, ask, title, vetted) {
   const created = new Date().toISOString();
   const item = { id: undefined, title, created, lane: 'todo', lane_at: created, from_ask: ask.id, onboarding: ask.data?.onboarding, no_ticket: ask.data?.no_ticket };
   await askLinks(site, item, source.slug, ask.data?.links);
   if (ask.data?.asked?.by === 'triage') item.triage = true;
-  const words = askText(ask, events);
-  oweRequest(item, ask, words);
+  oweRequest(item, ask, askText(ask));
   if (ask.data?.skill) item.briefs = [skillEntry(ask.data, undefined, ask.id)];
   if (!fromPerson(ask) && requestOf(ask) !== READER) moveTodo(item, TRIAGING);
   await takeStart(item, ask, vetted);
@@ -254,10 +248,10 @@ export const fileAsks = (site) => ticketWrite(site, async () => {
     const said = thread.filter((m) => orchestratorLine(m) && m.kind !== 'status').map((m) => String(m.ts));
     const answeredAt = [...replies, ...said].sort().pop() || [routeRecord(marks, ask.id)?.at, dones.get(ask.id)].filter(Boolean).sort().pop();
     target ||= await askFile(site);
-    const item = await askItemOf(site, target, ask, routeRecord(titles, ask.id) || askTitle(ask, events), events, false);
+    const item = await askItemOf(site, target, ask, routeRecord(titles, ask.id) || askTitle(ask), false);
     item.created = ask.ts;
     if (answeredAt) placeIn(item, 'done', answeredAt, 'closed', 'earlier');
-    const key = await createItem(site, target, item, askNotes(ask, events));
+    const key = await createItem(site, target, item, askNotes(ask));
     carded.set(ask.id, key);
     await postAskLinks(site, key, ask.data);
     filed.push(key);
@@ -268,18 +262,6 @@ export const fileAsks = (site) => ticketWrite(site, async () => {
   }
   for (const f of ['ask-progress.json', 'ask-titles.json']) await remove(data(f));
   return filed;
-});
-
-// Retitles the New card ask eventId became, and rewrites its notes' Original task, from the ask's latest text. → key or null.
-export const retitleAskCard = (site, eventId) => ticketWrite(site, async () => {
-  const card = await askCardOf(needSite(site), eventId);
-  if (!card) return null;
-  const events = await readEvents(site);
-  const ask = events.find((e) => e.id === eventId && e.kind === 'ask');
-  const title = askTitle(ask, events);
-  if (!(await editItem(site, card.key, (item) => stillNew(item) && Object.assign(item, { title })))) return null;
-  await leadNotes(site, card.key, { original: askedOriginal(askNotes(ask, events).from) });
-  return card.key;
 });
 
 // docs/adr/2026-11-18-2330-deleting-a-new-ask-reads-deleting-on-its-own-row.md
@@ -471,14 +453,10 @@ export async function moveAsk(site, eventId, route, { note, command = 'ask move'
   const ask = events.find((e) => e.id === eventId && e.kind === 'ask') || fail(`no ask "${eventId}" in this site's data/events.jsonl`);
   const state = await askNotNew(site, eventId, events);
   if (state?.why) fail(state.why);
-  const edits = events.filter((e) => e.kind === 'ask-edited' && e.data?.id === eventId && typeof e.data?.text === 'string')
-    .sort((a, b) => String(a.ts).localeCompare(String(b.ts)));
-  const edited = edits.at(-1);
   const files = [];
-  for (const f of [...(ask.data?.files || []), ...edits.flatMap((e) => e.data.files || [])]) files.push(await copyUpload(site, target.dir, f));
+  for (const f of ask.data?.files || []) files.push(await copyUpload(site, target.dir, f));
   const from = { route: path.basename(site), title: (await boardConfig(site)).title, id: eventId };
-  const body = edited ? edited.data.text : ask.data?.text || '';
-  const id = await appendEvent(target, 'ask', { text: body, ...(files.length ? { files } : {}), ...intentOf(ask), from, ...keptAsked(ask, from.route), ...noteOf(note) });
+  const id = await appendEvent(target, 'ask', { text: ask.data?.text || '', ...(files.length ? { files } : {}), ...intentOf(ask), from, ...keptAsked(ask, from.route), ...noteOf(note) });
   const link = `/${route}/#selectedCard=${encodeURIComponent(`ask:${id}`)}`;
   await appendStatus(site, `ask:${eventId}`, 'ask-moved', { board: target.title }, { link });
   for (const key of state?.items || []) {
@@ -489,7 +467,7 @@ export async function moveAsk(site, eventId, route, { note, command = 'ask move'
 }
 // docs/adr/2026-11-21-2300-each-board-takes-a-routed-ask-or-passes-it-down-haikus-ranking.md
 // Passes a New ask the hub's router filed here (its `routed {id, next}`) on to the next board in Haiku's ranking, for
-// reason: there, an `ask` event with the owner's latest text, intent and copies of its uploads, its routed carrying the
+// reason: there, an `ask` event with the owner's text, intent and copies of its uploads, its routed carrying the
 // rest of the ranking and passed, the boards that passed it, so its thread reads "Passed on by /<this board>: <reason>";
 // here, an ask-moved line linking to it, and its unstarted cards dropped, as moveAsk does. With no board left in the
 // ranking (or none still in the manifest) it goes back to the hub, its line reading "Moved to the hub.", where Haiku
@@ -512,11 +490,9 @@ export async function passAsk(site, eventId, reason, { boards = listBoards() } =
   let lines;
   if (next.length) {
     const target = boards.find((b) => b.route === next[0].route);
-    const edits = events.filter((e) => e.kind === 'ask-edited' && e.data?.id === eventId && typeof e.data?.text === 'string')
-      .sort((a, b) => String(a.ts).localeCompare(String(b.ts)));
     const files = [];
-    for (const f of [...(ask.data?.files || []), ...edits.flatMap((e) => e.data.files || [])]) files.push(await copyUpload(site, target.dir, f));
-    const id = await appendEvent(target, 'ask', { text: edits.at(-1)?.data.text ?? ask.data.text ?? '', ...(files.length ? { files } : {}), ...intentOf(ask), ...keptAsked(ask, here),
+    for (const f of ask.data.files || []) files.push(await copyUpload(site, target.dir, f));
+    const id = await appendEvent(target, 'ask', { text: ask.data.text ?? '', ...(files.length ? { files } : {}), ...intentOf(ask), ...keptAsked(ask, here),
       routed: { ...routed, reason: next[0].reason, at: new Date().toISOString(), next: next.slice(1), passed: [...(routed.passed || []), passed] } });
     link = `/${target.route}/#selectedCard=${encodeURIComponent(`ask:${id}`)}`;
     await appendStatus(site, `ask:${eventId}`, 'ask-moved', { board: target.title }, { link });
@@ -652,7 +628,7 @@ async function taskPR(site, ref, key, login) {
   const repo = parsed.repo || boardRepoOf(site, itemFile) || fail('review post needs a board on GitHub for a bare PR number; pass owner/repo#n');
   const asks = new Set([item.from_ask, ...Object.entries(await readAskLinks(site)).filter(([, k]) => k === key).map(([id]) => id)]);
   const said = (await readEvents(site))
-    .filter((e) => (e.kind === 'ask' && asks.has(e.id)) || (e.kind === 'ask-edited' && asks.has(e.data?.id)) || (e.kind === 'item-message' && e.data?.key === key))
+    .filter((e) => (e.kind === 'ask' && asks.has(e.id)) || (e.kind === 'item-message' && e.data?.key === key))
     .map((e) => String(e.data?.text ?? ''));
   const words = [item.title, await itemNotes(source.dir, item), ...said].filter(Boolean).join('\n').toLowerCase();
   const names = [`github.com/${repo}/pull/${parsed.number}`, `${repo}#${parsed.number}`].map((n) => n.toLowerCase());

@@ -1,5 +1,5 @@
 // A build a lander sent to its draft PR, resumed on that PR by builder resume, hands back as a first build does: the
-// card stays handed back with a calls wait, and builder verified (or land --dir on its worktree) pushes it to the PR
+// card stays handed back with a calls wait, and builder verified (or land) pushes it to the PR
 // ([The build that closed last is the card's newest](../docs/adr/2026-12-17-2320-the-build-that-closed-last-is-the-cards-newest.md)).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -71,10 +71,10 @@ test('builder verified refuses a title off the standard for an open PR before an
   assert.deepEqual(edits(ghDir), []);
 });
 
-test("land --dir naming the task's own worktree finishes it as land does without --dir: one commit ahead of its PR is pushed there", async (t) => {
+test('land finishes a build one commit ahead of its PR by pushing it there', async (t) => {
   const { ok, pushed } = await handedBackOnPR(t);
   write(recordFile(), { ...record(), verified: { at: new Date().toISOString() } });
-  assert.match(await ok('land', 'w/A1', '--dir', worktree(), '--text', 'Checked.'), /pushed me\/orch\/a1 to PR #100/);
+  assert.match(await ok('land', 'w/A1', '--text', 'Checked.'), /pushed me\/orch\/a1 to PR #100/);
   assert.equal(pushed(), true);
 });
 

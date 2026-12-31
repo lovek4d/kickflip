@@ -10,8 +10,7 @@ const { closeBoard, deleteClosedBoard } = await import('./close-board.mjs');
 const { requestBoard } = await import('./new-board.mjs');
 const { repoScriptsDir } = await import('./repo-scripts.mjs');
 const { repoService } = await import('./repos.mjs');
-const { MIGRATIONS, runMigrations } = await import('../board/migrations.mjs');
-const { buildScriptError, kickflipScripts, savedScriptLines, scriptFileOf, scriptsDirOf, writeScript } = await import('../board/build-script.mjs');
+const { buildScriptError, savedScriptLines, scriptFileOf, scriptsDirOf, writeScript } = await import('../board/build-script.mjs');
 const { scriptsRequest } = await import('../board/script-homes.mjs');
 const { readPermissions, setPermission, settingsFile } = await import('../board/permissions.mjs');
 
@@ -136,63 +135,6 @@ test('a release script saved or deleted from one board keeps Run release script 
   await scripts('two', { name: 'release', delete: true });
   assert.deepEqual(read(settingsFile(siteOf('one').owner.repo)).permissions.allow, ['Bash(.kickflip/release *)']);
   assert.deepEqual(await states(), [true, true, false]);
-});
-
-const move = () => runMigrations('hub', { list: MIGRATIONS.filter((m) => m.id === 'scripts-to-repo'), log: (line) => logged.push(line), error: (...said) => assert.fail(said.join(' ')) });
-let logged = [];
-// The board at route's own copy of script name, as it was kept before, last changed minutes before noon on a past day.
-function oldScript(route, name, text, minutes) {
-  const file = path.join(dirOf(route), 'scripts', name);
-  write(file, text);
-  fs.chmodSync(file, 0o700);
-  const at = new Date(Date.UTC(2026, 11, 1, 12) - minutes * 60_000);
-  fs.utimesSync(file, at, at);
-  return fs.statSync(file).mtimeMs;
-}
-
-test('the move with no script on any board changes nothing', async () => {
-  logged = [];
-  folderBoard('one', folderRepo());
-  assert.deepEqual(await move(), ['scripts-to-repo']);
-  assert.deepEqual([logged, fs.existsSync(scriptsDirOf(dirOf('one')))], [[], false]);
-});
-
-test('the move gives a repo the one version a board held, as it was, for each board on it, with Run release script still on', async () => {
-  logged = [];
-  const folder = folderRepo();
-  const one = folderBoard('one', folder);
-  folderBoard('two', folder);
-  const at = oldScript('one', 'release', sh('ship'), 5);
-  write(settingsFile(folder), { permissions: { allow: [`Bash(${path.join(one.dir, 'scripts', 'release')} *)`] } });
-  write(path.join(one.dir, 'scripts', 'notes.txt'), 'mine');
-  await move();
-  const file = path.join(scriptsDirOf(dirOf('two')), 'release');
-  assert.deepEqual([fs.readFileSync(file, 'utf8'), fs.statSync(file).mtimeMs, buildScriptError(file)], [sh('ship'), at, null]);
-  assert.deepEqual(fs.readdirSync(path.join(one.dir, 'scripts')), ['notes.txt'], 'what is no script stays');
-  assert.deepEqual(read(settingsFile(folder)).permissions.allow, [`Bash(${file} *)`]);
-  assert.deepEqual(logged, [`/one: its release script is its repo's now, ${file}`]);
-  assert.deepEqual(await move(), [], 'once');
-});
-
-test('of two versions the move keeps the one changed last as the repo’s and the other beside it under its board’s name, a closed board’s too', async () => {
-  logged = [];
-  const folder = folderRepo();
-  for (const route of ['one', 'two', 'same', 'shut']) folderBoard(route, folder);
-  oldScript('one', 'build', sh('older'), 60);
-  oldScript('two', 'build', sh('newest'), 1);
-  oldScript('same', 'build', sh('newest'), 30);
-  oldScript('shut', 'build', sh('oldest'), 90);
-  const dir = scriptsDirOf(dirOf('one'));
-  const manifest = readManifest();
-  const olds = Object.values(manifest.sites).map((site) => path.join(site.dir, 'scripts'));
-  manifest.closed = { shut: { site: manifest.sites.shut } };
-  delete manifest.sites.shut;
-  saveJSON(manifestFile, manifest);
-  await move();
-  assert.deepEqual(fs.readdirSync(dir).sort(), ['build', 'kept-build-from-one', 'kept-build-from-shut']);
-  assert.deepEqual(['build', 'kept-build-from-one', 'kept-build-from-shut'].map((name) => fs.readFileSync(path.join(dir, name), 'utf8')), [sh('newest'), sh('older'), sh('oldest')]);
-  assert.deepEqual(kickflipScripts(dirOf('one')).map((s) => [s.name, s.text]), [['build', sh('newest')], ['test', '']], 'a kept copy is no script');
-  assert.deepEqual(olds.filter((old) => fs.existsSync(old)), [], 'each emptied folder goes');
 });
 
 test('deleting a board keeps its repo’s scripts while another board is on the repo, and takes them with the last', async () => {

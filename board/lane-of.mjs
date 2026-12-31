@@ -48,14 +48,12 @@ export const CONVERSATION = ['backlog', 'discussing'];
 export const conversation = (item) => (item.talked_at ? 'discussing' : 'backlog');
 // Moves item from its other conversation phase to the one it reads, in every field that holds a phase: its own, the
 // one it returns to Todo in, and the one its triage was made in, so that doesn't lapse. The two are one conversation, so
-// the ask for the owner's tap stays (owner-ask.mjs). → whether any moved
+// the ask for the owner's tap stays (owner-ask.mjs).
 /** @param {any} item */
-export function settleConversation(item) {
-  const to = conversation(item);
-  const held = [[item, 'phase'], [item, 'todo_phase'], [item.triaged, 'phase']]
-    .filter(([holder, field]) => holder && holder[field] !== to && CONVERSATION.includes(holder[field]));
-  for (const [holder, field] of held) holder[field] = to;
-  return held.length > 0;
+function settleConversation(item) {
+  for (const [holder, field] of [[item, 'phase'], [item, 'todo_phase'], [item.triaged, 'phase']]) {
+    if (holder && CONVERSATION.includes(holder[field])) holder[field] = conversation(item);
+  }
 }
 // Records that the card has been talked about since `at`.
 /** @param {any} item @param {string} [at] */

@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { atOnce } from '../shared/test-helpers.mjs';
 import { at, onHome, question, read, site, write } from './board-fixture.mjs';
-import { markNoReply, retitleAskCard } from './asks.mjs';
+import { markNoReply } from './asks.mjs';
 import { moveWaiters, rewireWaiters } from './blockers.mjs';
 import { dropFromCards, reviewItem } from './card-reviewers.mjs';
 import { endOutsideDep } from './outside-deps.mjs';
@@ -45,10 +45,6 @@ const published = () => markRelease(orch(), KEY, 'v1', { state: 'published', url
 // Each save: the card's fields before it (of), what else it needs (given), the save, and what the card holds after it.
 const SAVES = {
   'a Slack message marked as needing no reply': { given: () => events(slackMessage), save: () => markNoReply(orch(), 'm1'), then: (it) => assert.ok(it.no_reply.m1) },
-  "a new card's retitle from its ask's edit": {
-    of: { from_ask: 'e1' }, given: () => events({ id: 'e1', kind: 'ask', data: { text: 'New words' } }),
-    save: () => retitleAskCard(orch(), 'e1'), then: (it) => assert.deepEqual([it.title, it.plan], ['New words', 'a1-notes.md']),
-  },
   "a waiter's trade of a split card": { of: { deps: ['B1'] }, others: ['B1', 'B2'], save: () => moveWaiters(orch(), 'w/B1', { entries: ['w/B2'], words: 'B2', waiters: [KEY] }), then: (it) => assert.deepEqual(it.deps, ['B2']) },
   "a waiter's loss of a dropped card": { of: { deps: ['B1'] }, others: ['B1'], save: () => rewireWaiters(orch(), 'w/B1', null), then: (it) => assert.equal(it.deps, undefined) },
   'an extra reviewer': {

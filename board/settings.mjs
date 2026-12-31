@@ -151,8 +151,8 @@ export function writeBoardJSON(site, change, options) {
   return write;
 }
 // docs/adr/2026-12-08-0430-a-board-copied-under-another-home-runs-inert.md
-// board.json `home` is the real path of the HOME the board was made or joined under (hub/board-site.mjs boardFiles,
-// the hub's home-stamp migration). A board running under another HOME is a copy, such as one a builder made to test
+// board.json `home` is the real path of the HOME the board was made or joined under (hub/board-site.mjs boardFiles).
+// A board running under another HOME is a copy, such as one a builder made to test
 // or profile the board: it pulls, builds, lands and runs nothing and calls no hub, and nothing switches that off.
 export const homeStamp = (home = os.homedir()) => realpathSync(home);
 // → the line a copy refuses with, or null for a board under its own HOME or with no stamp
@@ -304,7 +304,6 @@ export async function saveBoardSettings(site, changes) {
     } else bool(v, k);
     if (k === 'prs' && v === true && board && !board.github) fail('pull requests need the board’s repo on GitHub, and this board’s repo isn’t, so its Landing is Merge');
   }
-  if ('prs' in changes) await (await import('./migrations.mjs')).settleLanding(needSite(site));
   return writeBoardJSON(site, (cfg) => {
     const before = settingsOf(cfg, board);
     const settings = settingsOf({ ...cfg, ...changes }, board);

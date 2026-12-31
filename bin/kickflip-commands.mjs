@@ -676,12 +676,6 @@ const commands = {
     out(r.dropped ? { ...r.notifications, dropped: r.dropped } : r.notifications);
   },
 
-  async 'codex-share'() {
-    const { readCodexShare, setCodexShare } = await import(path.join(SKILL, 'shared', 'hub-settings.mjs'));
-    if (!args._.length) return out(readCodexShare());
-    try { out(await setCodexShare(args._[0])); } catch (e) { if (e.status === 400) fail(e.message, 2); if (e.status === 409) fail(e.message); throw e; }
-  },
-
   async 'usage-gate'() {
     const { readUsageGate, setPauseAt, setKeepGoing } = await import('../shared/usage-gate.mjs');
     try {

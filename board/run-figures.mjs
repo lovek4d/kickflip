@@ -3,19 +3,16 @@
 // runs list of its record (stored.d.ts RunFigures). A run is written down once its process is gone, since its log's last
 // result comes after its builder done. Until then data/open-runs.json holds it, so a resume that takes the record's
 // session over loses no run. An entry is named by its log, so no run is kept twice.
-import fs from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
-import { editJSON, itemSources, readJSON } from './files.mjs';
+import { editJSON, readJSON } from './files.mjs';
 import { launchedAgents, pidAlive } from './headless.mjs';
 import { fileOf, LANDERS, REBASES, TRACKED } from './run-files.mjs';
 import { HELPER, plans } from './agent-kinds.mjs';
-import { ownLog } from './run-read.mjs';
-import { worktreePath } from './worktree.mjs';
 import { processStarts } from '../hub/live.mjs';
 import { firstLine } from '../shared/failure.mjs';
 import { removeRunDirs } from '../shared/run-dir.mjs';
-import { AGENT_LOG, adapterOf, providerOf, launchedAt, logsDir, runFigures } from '../shared/run-log.mjs';
+import { adapterOf, providerOf, launchedAt, logsDir, runFigures } from '../shared/run-log.mjs';
 
 /** @typedef {import('./stored.d.ts').RunRecord} RunRecord */
 /** @typedef {import('./stored.d.ts').RunFigures} RunFigures */
@@ -108,55 +105,4 @@ export async function settleRuns(site, { file, starts = processStarts, home } = 
     for (const { log } of ours) delete runs[log];
     return ours;
   }, { told: false });
-}
-
-// The migration that keeps the figures of every run whose log is still there (migrations.mjs run-figures). A log belongs
-// to the record that names it as its own; a resume took the rest off their records, so each of those goes to the main
-// record of the task whose worktree on this board it ran in. A run still going is tracked, and kept as it ends.
-// → a line when it kept any
-/** @param {string} site @param {{starts?: import('../hub/live.mjs').Starts, home?: string}} [options] */
-export async function fillInRuns(site, { starts = processStarts, home } = {}) {
-  const logs = logsDir(home);
-  // A land process's own log (lander.mjs startLander), lander-<slug>__<id>, is no agent's.
-  const left = new Set((await fs.readdir(logs).catch(() => [])).filter((name) => AGENT_LOG.test(name) && !name.includes('__') && !Number.isNaN(launchedAt(name))));
-  /** @type {{file: string, run: {log: string, at: string | null, role: string | null, kind: string | null, model: string | null}, record: RunRecord}[]} */
-  const due = [];
-  const trees = new Map();
-  const ids = new Set();
-  for (const source of await itemSources(site)) {
-    const dir = path.join(source.dir, 'agents');
-    const names = (await fs.readdir(dir).catch(() => [])).filter((n) => n.endsWith('.json'));
-    for (const name of names) {
-      const [id, agent] = name.slice(0, -'.json'.length).split('@');
-      /** @type {RunRecord | null} */
-      const record = await readJSON(path.join(dir, name), null).catch(() => null);
-      if (!record?.started) continue;
-      // A past run's record (past-run.mjs) is read for what its run was; the live record keeps the list.
-      const main = path.join(dir, `${id}.json`);
-      const file = agent?.startsWith('past-') && names.includes(`${id}.json`) ? main : path.join(dir, name);
-      ids.add(id);
-      if (!agent) for (const tree of [record.worktree?.path, worktreePath(site, id)]) if (tree) trees.set(tree, main);
-      const log = record.session?.log;
-      if (log && left.has(log)) due.push({ file, record, run: { log, at: record.session.at ?? null, ...factsOf(record) } });
-    }
-  }
-  const running = await launchedAgents(due.map((d) => d.record.session), { starts });
-  let kept = 0;
-  for (const { file, record, run } of due) {
-    // With no answer from ps a run may still go, so it is tracked, and the next minute keeps it.
-    const live = record.session.pid && (running === null || running.includes(record.session));
-    if (live) await trackRun(site, file, record);
-    // A record from before each run kept its own log names the next run's (run-read.mjs ownLog).
-    else if (!ownLog(record)) continue;
-    else if (await keepRun(file, run, await runFigures(path.join(logs, run.log)))) kept += 1;
-    left.delete(run.log);
-  }
-  for (const log of left) {
-    // Another board's task can have the same id, so the folder the run worked in settles whose it is.
-    if (!ids.has(/^[a-z]+-(.+)-\d{4}-\d\d-\d\dT/.exec(log)[1])) continue;
-    const read = await runFigures(path.join(logs, log));
-    const file = read?.cwd && trees.get(read.cwd);
-    if (file && await keepRun(file, { log, at: null, role: null, kind: 'claude', model: null }, read)) kept += 1;
-  }
-  return kept ? [`kept the figures of ${kept} run${kept === 1 ? '' : 's'}`] : [];
 }

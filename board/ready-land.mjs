@@ -35,10 +35,10 @@ export async function queuedWords(site, key) {
 const landsByPass = async (site, key) => (await recordsOf(site, key)).some(({ record }) => isBuild(record) && record.worktree?.path);
 
 // `land` on the board at site: the card's build made ready (readyLand), its owner step and check stored on the card first.
-// A build with no worktree on its records, or one in another folder (repo, dir), is no card of the pass's, so it lands here.
-/** @param {string} site @param {string} key @param {{text: string, ownerStep?: string, check?: string, repo?: string, dir?: string}} f */
-export async function typedLand(site, key, { text, ownerStep, check, repo, dir }) {
-  if (repo || dir || !await landsByPass(site, key)) return asActor(BOARD, () => finishCard(site, key, { text, ownerStep, check, repo, dir }));
+// A build with no worktree on its records, or one in another repo, is no card of the pass's, so it lands here.
+/** @param {string} site @param {string} key @param {{text: string, ownerStep?: string, check?: string, repo?: string}} f */
+export async function typedLand(site, key, { text, ownerStep, check, repo }) {
+  if (repo || !await landsByPass(site, key)) return asActor(BOARD, () => finishCard(site, key, { text, ownerStep, check, repo }));
   await checkClose(site, key, text, ownerStep, check);
   if (ownerStep !== undefined) await setItem(site, key, { ownerStep, check });
   return readyLand(site, key, { text });

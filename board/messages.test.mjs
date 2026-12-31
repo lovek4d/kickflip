@@ -3,14 +3,12 @@
 // footer, its reply wait, the topic and a handoff's list, so all four end together.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import path from 'node:path';
 import { addEvents, at, boardTurn, home, itemOf, onHome, question, read, site, write } from './board-fixture.mjs';
 import { ORCHESTRATOR, asActor, stampEnv } from './actor.mjs';
 import { orchestratorWaits } from './domain.mjs';
 import { ANSWERS, ENDS, TAKES, effectOf, recordOf } from './message-state.mjs';
-import { handOver, unansweredOn } from './messages.mjs';
-import { MIGRATIONS } from './migrations.mjs';
+import { unansweredOn } from './messages.mjs';
 import { builtBoard } from './snapshot.mjs';
 import { topicAfter, unansweredTopic } from './topic.mjs';
 
@@ -196,72 +194,4 @@ test('what each command does to its card’s messages', () => {
 test('a message read with no record was answered, and one not read has none', () => {
   assert.deepEqual(recordOf({}, { since: SINCE, events: { e: SINCE } }, 'e').answered, { at: SINCE, by: null }, 'read with no record: answered');
   assert.equal(recordOf({}, { since: SINCE, events: {} }, 'e').read, null);
-});
-
-test("the fill leaves each thread's drawn states as they were, answers nothing again, and runs once", async (t) => {
-  onHome(t);
-  const ts = (minute) => new Date(Date.parse('2026-12-20T10:00:00.000Z') + minute * 60000).toISOString();
-  const said = (id, minute, key, more = {}) => ({ id, ts: ts(minute), kind: 'item-message', data: { key, text: id, ...more } });
-  addEvents(
-    said('before', 0, 'w/A1'), said('lined', 10, 'w/A1'), said('replied', 11, 'w/A1'), said('open', 20, 'w/A1'), said('unread', 25, 'w/A1'), said('slack', 20, 'w/A1', { slack: { by: 'pete', ts: '1', channel: 'C1' } }),
-    said('acted', 10, 'w/ENG-1'), said('marked', 30, 'w/ENG-1'),
-    { id: 'sorted', ts: ts(12), kind: 'ask', data: { text: 'Sorted' } }, { id: 'fresh', ts: ts(26), kind: 'ask', data: { text: 'Fresh' } },
-  );
-  const wave = at('waves', 'w', 'wave.json');
-  write(wave, { ...read(wave), items: [...read(wave).items,
-    { id: 'T-1', title: 'Sorted', from_ask: 'sorted', lane: 'todo', phase: 'discussing', sorted_at: ts(13), created: ts(12) },
-    { id: 'T-2', title: 'Fresh', from_ask: 'fresh', lane: 'todo', created: ts(26) }] });
-  write(orch('delivered.json'), { since: ts(5), events: { lined: ts(11), replied: ts(12), open: ts(21), slack: ts(21), acted: ts(11), sorted: ts(13), fresh: ts(27) }, taken: { lined: ts(12), open: ts(22), fresh: null } });
-  write(orch('working.json'), { events: { open: ts(21), marked: ts(31), fresh: ts(27) } });
-  write(orch('acted-on.json'), { cards: { 'w/ENG-1': ts(15) } });
-  write(orch('threads', 'w__A1.jsonl'), `${JSON.stringify({ ts: ts(13), who: 'claude', text: 'Blue.', actor: ORCHESTRATOR })}\n`);
-  write(orch('replies', 'replied.md'), 'Yes.');
-  write(orch('topic.json'), { key: 'w/A1', since: ts(22) });
-
-  const views = async () => Object.values((await builtBoard(site('orch'))).threadViews).flat().filter((m) => m.eventId);
-  const drawn = async () => Object.fromEntries((await views()).map((m) => [m.eventId, [m.state, m.since]]));
-  const runs = (id) => MIGRATIONS.find((m) => m.id === id).run({ site: site('orch') });
-  const migrate = () => runs('stored-messages');
-  assert.deepEqual(await runs('working-to-delivered'), ['delivered.json: stamped 1 event marked working']);
-  assert.deepEqual([read(orch('delivered.json')).events.marked, read(orch('delivered.json')).events.open], [ts(31), ts(21)]);
-  const before = await drawn();
-  assert.deepEqual(['before', 'lined', 'replied', 'open', 'unread', 'acted', 'marked', 'sorted', 'fresh'].map((id) => before[id][0]),
-    ['answered', 'answered', 'replied', 'working', 'waiting', 'answered', 'waiting', 'answered', 'waiting']);
-  assert.deepEqual(await migrate(), ['messages.json: stored 3 messages read and not answered']);
-  assert.deepEqual(await drawn(), before);
-  assert.deepEqual(['open', 'marked', 'fresh'].map((id) => stored(id).answered), [null, null, null]);
-  const file = fs.readFileSync(orch('messages.json'), 'utf8');
-  await migrate();
-  assert.equal(fs.readFileSync(orch('messages.json'), 'utf8'), file);
-
-  assert.deepEqual(await runs('drop-working'), ['working.json: removed', 'delivered.json: dropped taken']);
-  assert.equal(fs.existsSync(orch('working.json')), false);
-  assert.deepEqual(await drawn(), before);
-  const placed = Object.fromEntries((await views()).map((m) => [m.eventId, m.placed]));
-  assert.deepEqual([placed.lined, placed.open, placed.marked, placed.replied], [ts(12), ts(22), ts(31), ts(12)], 'each where it was taken up, else handed over');
-  assert.deepEqual(await runs('drop-working'), []);
-});
-
-test("an edited ask's old mark becomes when its text was read", async (t) => {
-  start(t);
-  const ts = (minute) => new Date(Date.parse('2026-12-20T10:00:00.000Z') + minute * 60000).toISOString();
-  for (const id of ['seen', 'plain']) addEvents({ id, ts: ts(0), kind: 'ask', data: { text: id } });
-  addEvents({ id: 'seen-edit', ts: ts(5), kind: 'ask-edited', data: { id: 'seen', text: 'seen, edited' } });
-  write(orch('delivered.json'), { since: ts(-1), events: { seen: ts(1), plain: ts(1) } });
-  write(orch('working.json'), { events: { seen: ts(6), plain: ts(1) } });
-  await MIGRATIONS.find((m) => m.id === 'drop-working').run({ site: site('orch') });
-  assert.deepEqual([stored('seen'), stored('plain')], [{ read: ts(1), taken: null, answered: { at: ts(1), by: null }, text_read: ts(6) }, undefined]);
-});
-
-test('an unread ask whose edit was handed over is still unread, and its read keeps when the text was', async (t) => {
-  start(t);
-  addEvents({ id: 'a7', ts: new Date().toISOString(), kind: 'ask', data: { text: 'Seven' } });
-  addEvents({ id: 'x7', ts: new Date().toISOString(), kind: 'ask-edited', data: { id: 'a7', text: 'Seven, edited' } });
-  await handOver(site('orch'), ['x7']);
-  const { text_read: printed, ...state } = stored('a7');
-  assert.ok(printed);
-  assert.deepEqual(state, { read: null, taken: null, answered: null });
-  await handOver(site('orch'), ['a7']);
-  assert.ok(stored('a7').read);
-  assert.deepEqual([stored('a7').answered, stored('a7').text_read], [null, printed]);
 });

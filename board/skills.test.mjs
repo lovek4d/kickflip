@@ -11,7 +11,6 @@ import { buildBoard, ITEM_EVENTS, orchestratorWaits, tapPlan, threadOf } from '.
 import { briefsDue } from './briefs-due.mjs';
 import { readEvents } from './files.mjs';
 import { AGENT_KINDS, READER, SKILL, runsBeside } from './agent-kinds.mjs';
-import { MIGRATIONS } from './migrations.mjs';
 import { skillBrief } from './skill-brief.mjs';
 import { launchAgent } from './agents.mjs';
 import { launchRun } from './headless.mjs';
@@ -324,16 +323,6 @@ test("the owner's stop ends a running skill or reader alone, says so in their wo
   assert.equal(thread().at(-1).text, 'You stopped the reader');
   assert.equal(a1().briefs, undefined, 'its brief is owed by nobody');
   fs.rmSync(audit('data', 'agents', 'A1@reader-1.json'));
-});
-
-test("the migration turns each stored skill's brief and queued launch into a reader's that names it", async () => {
-  const entry = { kind: 'skill', at: at(1), skill: 'teach', ask: { text: 'x' }, brief: { at: at(1) } };
-  place({ lane: 'progress', briefs: [entry] });
-  write(audit('data', 'queued-planners.json'), { 'audit/A1#skill': { kind: 'skill', kept: entry }, 'audit/A1#reader': { kind: 'reader' } });
-  await MIGRATIONS.find((m) => m.id === 'skill-to-reader').run({ site: audit() });
-  assert.deepEqual(a1().briefs, [{ ...entry, kind: 'reader' }]);
-  assert.deepEqual(read(audit('data', 'queued-planners.json')), { 'audit/A1#skill': { kind: 'reader', kept: { ...entry, kind: 'reader' } }, 'audit/A1#reader': { kind: 'reader' } });
-  fs.rmSync(audit('data', 'queued-planners.json'));
 });
 
 test("agent stop stops the running skill and leaves a session's build beside it", async () => {

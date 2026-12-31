@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { untilTestEnds } from '../shared/test-helpers.mjs';
 import { startBoard } from '../shared/start-board.mjs';
 import { startLand } from './land-pass.mjs';
+import { withStarts } from './started-fixture.mjs';
 
 process.env.KICKFLIP_HUB_PORT = '1';
 delete process.env.KICKFLIP_ACTOR;
@@ -79,7 +80,7 @@ export async function servedBuild(t, { hold = false, broken = false, open = fals
 
   fs.writeFileSync(path.join(site, 'board.json'), JSON.stringify({ title: 'Shop', items: 'data/items.json', slug: 's', auto_merge: true }));
   fs.writeFileSync(path.join(data, 'owner.json'), JSON.stringify({ topics: [], items: [] }));
-  fs.writeFileSync(path.join(data, 'items.json'), JSON.stringify({ items: [{ id: 'L1', title: 'feat: built', lane: 'progress' }] }));
+  fs.writeFileSync(path.join(data, 'items.json'), JSON.stringify({ items: withStarts([{ id: 'L1', title: 'feat: built', lane: 'progress' }]) }));
   const recordFile = path.join(data, 'agents', 'L1.json');
   fs.writeFileSync(recordFile, JSON.stringify({
     label: 'Builder', kind: 'claude', model: 'opus', started: '2026-12-21T01:00:00.000Z', ...(open ? {} : { done: '2026-12-21T02:00:00.000Z', handed_back: '2026-12-21T02:00:00.000Z', summary: 'Built it.' }),

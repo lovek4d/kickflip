@@ -2479,7 +2479,7 @@ async function drain(done, what) {
 
 // docs/adr/2026-11-05-1819-the-board-syncs-by-change-number.md
 test("a board view keeps the board and its change number in IndexedDB, and the next mount paints that copy live and asks only for the changes since", async () => {
-  const { storage, localStorage } = memoryStorage([['boardSnapshot:https://mac.ts.net/old/', 'x'], ['boardSnapshots', '[]']]);
+  const { storage, localStorage } = memoryStorage();
   const page = fakePage(localStorage);
   const idb = memoryIndexedDB();
   page.win.indexedDB = idb;
@@ -2495,7 +2495,6 @@ test("a board view keeps the board and its change number in IndexedDB, and the n
   await drain(() => idb.rows.size === 1, 'the copy saved');
   assert.equal([...idb.rows.values()][0].board.version, board.version);
   assert.deepEqual(JSON.parse(storage.get('site:board-a:copyVersion')), { shape: '1', version: board.version }, "app.html's boot asks since this number");
-  assert.equal([...storage.keys()].some((k) => k.startsWith('boardSnapshot')), false, "the last visit's old copies in localStorage go");
 
   asked.length = 0;
   page.win.fetch = async (url) => { asked.push(url); return new Promise(() => {}); };
@@ -3189,8 +3188,8 @@ test("where IndexedDB refuses or is missing, the board view loads the whole boar
   }
 });
 
-test("two boards' stores never share a key: the old shared keys move to the first board opened, a New task draft among them, and a card's old draft keeps its key", () => {
-  const { storage, localStorage } = memoryStorage([['draft:ask', JSON.stringify('old draft')], ['lanes', JSON.stringify({ done: true })], ['draft:w/A1', JSON.stringify('a reply')]]);
+test("two boards' stores never share a key", () => {
+  const { storage, localStorage } = memoryStorage();
   const page = fakePage(localStorage);
   const open = (route) => {
     const root = new page.El();
@@ -3200,16 +3199,15 @@ test("two boards' stores never share a key: the old shared keys move to the firs
   };
   const a = open('board-a');
   const b = open('board-b');
-  assert.deepEqual([a.store.get('draft:ask'), JSON.parse(JSON.stringify(a.store.get('lanes')))], ['old draft', { done: true }]);
-  assert.deepEqual([b.store.get('draft:ask', null), b.store.get('lanes', null)], [null, null]);
+  a.store.set('lanes', { done: true });
+  assert.deepEqual([JSON.parse(JSON.stringify(a.store.get('lanes'))), b.store.get('lanes', null)], [{ done: true }, null]);
 
   for (const { view, store } of [a, b]) { store.set('lanes', {}); view.unmount(); }
 
-  const keys = [...storage.keys()].filter((k) => k !== 'draft:w/A1');
+  const keys = [...storage.keys()];
   const of = (route) => keys.filter((k) => k.startsWith(`site:${route}:`));
   assert.deepEqual(keys.filter((k) => !of('board-a').includes(k) && !of('board-b').includes(k)), []);
   assert.deepEqual([of('board-a').length > 0, of('board-b').length > 0], [true, true]);
-  assert.deepEqual([a.store.get('draft:w/A1'), b.store.get('draft:w/A1')], ['a reply', 'a reply']);
 });
 
 test("the page header's logo toggles the sidebar at every width: from 900px it collapses and restores the rail, which this device remembers, and the rail's own logo hides it; narrower, it opens and closes the drawer; it shows no count, and its label says what waits on the other sites", () => {
@@ -6809,18 +6807,13 @@ test('a page hiding with nothing newer typed sends again, keepalive, the save a 
   b.view.unmount();
 });
 
-test("the New task box draws its draft from the board, and this browser's old drafts move to the board once, each where the board has none for its box, their keys then gone", async () => {
-  const stored = [['site:board-a:draft:ask', JSON.stringify('Old task')], ['draft:w/T1', JSON.stringify('Old reply')], ['draft:w/T2', JSON.stringify('Kept on the board')], ['draft:w/T9', JSON.stringify('Another board’s')]];
-  const drafts = { 'item:w/T2': { text: 'Newer on the board', files: [], at: draftAt(1) } };
-  const b = boardOnDom({ open: ['w/T1', 'w/T2'], stored, board: { ...boardOf([workCard('T1'), workCard('T2')]), drafts }, threads: { 'w/T1': [], 'w/T2': [] } });
+test('the New task box and a reply box draw their drafts from the board, and drawing them saves nothing', async () => {
+  const drafts = { ask: { text: 'A task', files: [], at: draftAt(1) }, 'item:w/T2': { text: 'A reply', files: [], at: draftAt(1) } };
+  const b = boardOnDom({ open: ['w/T1', 'w/T2'], board: { ...boardOf([workCard('T1'), workCard('T2')]), drafts }, threads: { 'w/T1': [], 'w/T2': [] } });
   await b.settle();
-  assert.deepEqual(draftPosts(b), [{ id: 'ask', text: 'Old task', files: [] }, { id: 'item:w/T1', text: 'Old reply', files: [] }]);
   assert.deepEqual([b.root.querySelector('#askText').value, b.root.querySelector('form[data-reply="w/T1"] textarea').value, b.root.querySelector('form[data-reply="w/T2"] textarea').value],
-    ['Old task', 'Old reply', 'Newer on the board']);
-  assert.deepEqual([...b.storage.keys()].filter((k) => k.includes('draft:')), ['draft:w/T9']);
-
-  await b.change({ board: { ...boardOf([workCard('T1'), workCard('T2')]), drafts: { ...drafts, ask: { text: 'Old task', files: [], at: draftAt(2) } } } });
-  assert.equal(draftPosts(b).length, 2, 'they move once');
+    ['A task', '', 'A reply']);
+  assert.deepEqual(draftPosts(b), []);
   b.view.unmount();
 });
 
@@ -9085,17 +9078,15 @@ test("an open card reads up to the newest message that has shown on screen: open
   assert.deepEqual(reads(), [{ marks: { 'w/A1': at(5) } }, { marks: { 'w/A2': at(8) } }], "a question reads as its line shows");
   await b.change({ board: { ...board, version: 'v2' } });
   assert.equal(reads().length, 2);
-  assert.deepEqual([...b.storage.keys()].filter((k) => /seenThreads|dismissedAnswers/.test(k)), []);
 });
 
-test("a mark made on another device reaches the page with the board, taking away the card's unread count; old browser marks are dropped", async () => {
+test("a mark made on another device reaches the page with the board, taking away the card's unread count", async () => {
   const at = (n) => `2020-01-01T10:${String(n).padStart(2, '0')}:00.000Z`;
   const board = boardOf([workCard('A1', { othersAt: [at(5)] })]);
-  const b = boardOnDom({ seen: { 'w/A1': at(2) }, stored: [['site:board-a:seenThreads', JSON.stringify({ 'w/A1': at(9) })], ['site:board-a:dismissedAnswers', '{}'], ['seenThreads', '{}']], board, threads: {} });
+  const b = boardOnDom({ seen: { 'w/A1': at(2) }, board, threads: {} });
   await b.settle();
   const last = () => b.root.querySelector('details.item[data-key="w/A1"] summary .card-alert')?.textContent ?? null;
-  assert.equal(last(), '1 new message', 'the board\'s mark counts, not the browser\'s');
-  assert.deepEqual([...b.storage.keys()].filter((k) => /seenThreads|dismissedAnswers/.test(k)), []);
+  assert.equal(last(), '1 new message');
   await b.change({ board: { ...board, items: [{ ...board.items[0], readAt: at(5) }], version: 'v2' } });
   assert.equal(last(), null);
   assert.deepEqual(b.posts.filter(([p]) => p.endsWith('/api/read')), []);
@@ -9563,22 +9554,6 @@ test("a question's unsent pick and note draw from the board's q: drafts and save
   v.page.runTimers(1000);
   await v.settle();
   assert.deepEqual(draftPosts(v).at(-1), { id: 'q:q1', text: '', files: [] });
-  v.unmount();
-});
-
-test("a browser's old qdraft keys move to the board once, each where the board has no draft for its question, and their keys go", async () => {
-  const topic = { id: 'item:w/T1', title: 'INT-1: Topic' };
-  const mk = (id) => ({ id, topic: topic.id, source: '', question: 'Q?', context: '', options: [{ id: 'A', label: 'Yes' }, { id: 'B', label: 'No' }], answers: [], state: 'open' });
-  const stored = [['qdraft:q1', JSON.stringify({ choice: 'B', note: 'Old' })], ['qdraft:q2', JSON.stringify({ choice: 'A' })], ['qdraft:q3', '{}']];
-  const v = questionsOnDom({ topics: [topic], questions: [mk('q1'), mk('q2'), mk('q3')], stored, drafts: { 'q:q2': { text: '', files: [], choice: 'B', at: draftAt(1) } } });
-  await v.change({});
-  await v.settle();
-  v.page.runTimers(1000);
-  await v.settle();
-  assert.deepEqual(draftPosts(v), [{ id: 'q:q1', text: 'Old', files: [], choice: 'B' }]);
-  assert.deepEqual([...v.storage.keys()].filter((k) => k.startsWith('qdraft:')), []);
-  const copy = (id) => JSON.parse(JSON.stringify(v.page.win.BoardUI.getDraft(id)));
-  assert.deepEqual([copy('q1'), copy('q2')], [{ choice: 'B', note: 'Old' }, { choice: 'B' }]);
   v.unmount();
 });
 
@@ -10734,12 +10709,12 @@ test('a Done card the owner has open past the first 10 stays shown', async () =>
 });
 
 // docs/adr/2026-12-21-0123-open-cards-live-only-in-the-page.md
-test('a fresh load opens every task collapsed and forgets the stored open set, a link opens only its task, and a board switch and back keeps what was opened', async () => {
+test('a fresh load opens every task collapsed, a link opens only its task, and a board switch and back keeps what was opened', async () => {
   const shop = boardOf([workCard('A1'), workCard('A2'), workCard('A3')]);
   const open = (s) => s.root().querySelectorAll('#lanes details.item').filter((el) => el.hasAttribute('open')).map((el) => el.dataset.key);
-  const stored = () => [['site:shop:openItems', JSON.stringify(['w/A1'])], ['site:shop:lanes', JSON.stringify({ todo: true })]];
+  const stored = () => [['site:shop:lanes', JSON.stringify({ todo: true })]];
   const s = await twoBoards({ shop, stored: stored() });
-  assert.deepEqual([open(s), s.win.localStorage.getItem('site:shop:openItems')], [[], null]);
+  assert.deepEqual(open(s), []);
 
   const linked = await twoBoards({ shop, path: '/shop/#selectedCard=w%2FA2', stored: stored() });
   assert.deepEqual(open(linked), ['w/A2']);
@@ -13779,12 +13754,11 @@ test('the board filter is kept while the page lives, across a move to another bo
   assert.equal(JSON.stringify(back.B.state.boardFilter), '["action","questions","blocked"]', 'the board left and returned to keeps its filter');
   back.unmount();
 
-  // A reload is a new page: nothing stored brings the filter back, and the old stored key goes.
-  const again = boardOnDom({ board: boardOf(cards), threads: {}, stored: [...first.storage, ['site:board-a:boardFilter', JSON.stringify(['blocked'])]] });
+  // A reload is a new page: nothing stored brings the filter back.
+  const again = boardOnDom({ board: boardOf(cards), threads: {}, stored: [...first.storage] });
   await again.settle();
   assert.deepEqual([...todo(again)].sort(), ['w/H1', 'w/R1'], 'every box is checked');
   assert.equal(again.root.querySelector('#filterBanner').hidden, true);
-  assert.equal(again.page.win.localStorage.getItem('site:board-a:boardFilter'), null, 'the old stored key is removed');
 });
 
 // The header's magnifier is drawn 20px at stroke 1.8 in a 26px button, so its ink matches refresh's; the line under

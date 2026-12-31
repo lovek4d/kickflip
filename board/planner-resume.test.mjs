@@ -12,7 +12,6 @@ import { asActor, ORCHESTRATOR } from './actor.mjs';
 import { BoardError } from './checks.mjs';
 import { resumesDue } from './briefs-due.mjs';
 import { carryOn, pidAlive } from './headless.mjs';
-import { MIGRATIONS } from './migrations.mjs';
 import { skillEntry } from './skills.mjs';
 import { builtBoard } from './snapshot.mjs';
 import { stopAgent } from './stop.mjs';
@@ -473,19 +472,4 @@ test('the wait of an owed brief lists the runs it can resume, and asks for no ch
   assert.match(await next(), new RegExp(`with --resume <run> or --fresh.*To resume: ${was.started}, the grill on ${was.model} that ended .*, ran on "Brief for grill round 1", handed back a report`));
   fs.rmSync(b.runs[0].log);
   assert.doesNotMatch(await next(), /--resume|--fresh/);
-});
-
-test('the migration pauses the planners a block stopped and puts the queued briefs back on their tasks, once', async (t) => {
-  const b = await started(t, { phase: 'discussing', held: true });
-  const stopped = { label: 'Builder', kind: 'grill', model: 'opus', started: AT, done: AT, hold_stopped: true, brief: brief('grill') };
-  fs.mkdirSync(b.data('agents'), { recursive: true });
-  fs.writeFileSync(b.data('agents', 'P1.json'), JSON.stringify(stopped));
-  fs.writeFileSync(b.data('agents', 'P1@scan.json'), JSON.stringify({ ...stopped, kind: 'helper' }));
-  fs.writeFileSync(b.data('queued-planners.json'), JSON.stringify({ 't/P1#reader': { kind: 'reader', kept: brief('reader'), until: AT }, 't/P1#prototype': { kind: 'prototype' }, 't/Z9#grill': { kind: 'grill', kept: brief('grill') } }));
-  const migrate = () => MIGRATIONS.find((m) => m.id === 'stopped-planners').run({ site: b.site });
-  assert.equal((await migrate()).length, 3);
-  assert.deepEqual([b.read('P1.json').pause, b.read('P1@scan.json').pause], [{ cause: 'held', at: AT, paused: AT }, undefined]);
-  assert.deepEqual(JSON.parse(fs.readFileSync(b.data('queued-planners.json'), 'utf8')), { 't/P1#prototype': { kind: 'prototype' } });
-  assert.deepEqual(JSON.parse(fs.readFileSync(b.data('items.json'), 'utf8')).items[0].briefs, [brief('reader')]);
-  assert.deepEqual(await migrate(), []);
 });

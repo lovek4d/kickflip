@@ -16,14 +16,11 @@ import { letStart } from './go-ahead.mjs';
 
 const wordsOf = (text) => String(text ?? '').trim();
 
-// Whether the board at route holds ask id with the owner's Start and text, as sent or as edited since.
+// Whether the board at route holds ask id with the owner's Start and text.
 async function boardHolds(route, id, text) {
   const board = listBoards().find((b) => b.route === currentRoute(route));
   if (!board) return false;
-  const events = await readEvents(board.dir);
-  const ask = events.find((e) => e.id === id && e.kind === 'ask' && e.data?.quick === true);
-  if (!ask) return false;
-  return [ask, ...events.filter((e) => e.kind === 'ask-edited' && e.data?.id === id)].some((e) => wordsOf(e.data.text) === wordsOf(text));
+  return (await readEvents(board.dir)).some((e) => e.id === id && e.kind === 'ask' && e.data?.quick === true && wordsOf(e.data.text) === wordsOf(text));
 }
 
 // Stores on item, the card ask event e is about to become, the Start e came with, if any: the owner's, or that of the

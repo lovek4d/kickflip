@@ -157,11 +157,11 @@ const checked = async (run, command, argv, options) => {
 };
 const ghJSON = async (run, argv) => JSON.parse(await checked(run, 'gh', argv));
 
-// fn run while nothing else clones repo, or moves a copy of it, into its place under base.
-export const withRepoLock = (repo, fn, base = reposDir()) => withFileLock(path.join(path.resolve(base), '.locks', ...repoParts(repo)), fn, { timeout: 10 * 60_000, heartbeat: true });
+// fn run while nothing else clones repo into its place under base.
+const withRepoLock = (repo, fn, base = reposDir()) => withFileLock(path.join(path.resolve(base), '.locks', ...repoParts(repo)), fn, { timeout: 10 * 60_000, heartbeat: true });
 
 // Refuses unless dest is a git work tree's root with its own .git and repo, a GitHub owner/name or a remote link, as origin.
-export async function verifyClone(run, dest, repo) {
+async function verifyClone(run, dest, repo) {
   if (!fs.lstatSync(path.join(dest, '.git'), { throwIfNoEntry: false })?.isDirectory()) refuse('The clone path must have a real .git metadata directory; symlinks are refused.');
   const root = await run('git', ['-C', dest, 'rev-parse', '--show-toplevel']);
   if (root.status !== 0 || path.resolve(root.stdout.trim()) !== fs.realpathSync(dest)) refuse('The clone path must be the root of a Git work tree.');

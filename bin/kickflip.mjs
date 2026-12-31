@@ -204,11 +204,6 @@
 //   kickflip notifications [on | off]
 //               sets the Hub page's Push notifications toggle and prints it; off drops the queued pushes.
 //               Without a change it only prints it
-//   kickflip codex-share [off|on]
-//               prints the Codex setting in effect for every board; with a value, saves it and prints it.
-//               on (also when unset): Codex builds; while Codex is past the pause line or out of usage, Claude builders
-//               take over until it resets.
-//               off: Claude builds. While Codex isn't installed or logged in, the setting reads off and a change is refused.
 //   kickflip usage-gate [pause-at <1..100> | keep-going | stop]
 //               prints {pause_at, state, window, used, resets_at, codex: {past, window, used, resets_at}}; a read exits 0.
 //               pause-at saves the line, a whole number (default 90, 100 Off); keep-going lifts the current Claude pause

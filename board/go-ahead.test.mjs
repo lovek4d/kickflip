@@ -1,19 +1,17 @@
 // [The board stores who let a task start](../docs/adr/2026-12-25-0306-the-board-stores-who-let-a-task-start.md): each way
-// a task could go ahead with no Start of the owner's is refused, each thing that may let one start is taken, and the
-// tasks from before the record keep going. Auto start's own tests are auto-start.test.mjs, a split's stage-splits.test.mjs,
+// a task could go ahead with no Start of the owner's is refused, and each thing that may let one start is
+// taken. Auto start's own tests are auto-start.test.mjs, a split's stage-splits.test.mjs,
 // and a Start sent with an ask implement-on-record.test.mjs.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { startBoard } from '../shared/start-board.mjs';
 import { queueRequest } from '../hub/router.mjs';
-import { at, boardWorktree, board, commit, git, heldBoard, home, itemOf, launched, onHome, onOrch, read, scratchRepo, site, STARTED, tapMerge, wave, write } from './board-fixture.mjs';
+import { at, boardWorktree, board, commit, git, home, itemOf, launched, onHome, onOrch, read, scratchRepo, site, STARTED, tapMerge, wave, write } from './board-fixture.mjs';
 import { startAsk } from './ask-tap.mjs';
 import { CAUSES, letStart } from './go-ahead.mjs';
 import { mergeCard } from './merge-card.mjs';
 import { mergeOwed } from './merge-wait.mjs';
-import { MIGRATIONS } from './migrations.mjs';
 import { refuseUnready } from './ready-gate.mjs';
 import { startBuilder } from './runs.mjs';
 import { fileAsk, fileAsks, recordOwnerTap, stageImplement } from './store.mjs';
@@ -94,25 +92,6 @@ test("a task put In Review and taken back out of it is in the phase it left, so 
   assert.equal((await onOrch('item', 'set', 'w/A1', '--unpr', 'o/site#1')).code, 0);
   assert.deepEqual([itemOf().lane, itemOf().phase, itemOf().go_ahead], ['todo', 'discussing', undefined]);
   assert.match((await onOrch('builder', 'start', 'w/A1', '--kind', 'build', '--dispatch')).err, /reads discussing, not ready/);
-});
-
-test("an edit to an ask's words, which its Start would then build, needs the owner's sign-in", async (t) => {
-  onHome(t);
-  // The server launches each Ready task's builder for real, so this board has none, and its launch is a stand-in.
-  write(site('audit', 'data', 'items.json'), { items: [] });
-  const launches = [];
-  const launch = async (run) => { launches.push(run); throw new Error('no agent starts in this test'); };
-  const b = await startBoard(t, { site: site('audit'), launch, signedIn: (req) => req.headers.cookie === 'owner' });
-  const post = (body, headers = {}) => fetch(`${b.base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
-  const { id } = await (await post({ kind: 'ask', text: 'Fix the basket', quick: true }, { cookie: 'owner' })).json();
-  await b.settled();
-  assert.equal(auditCard(id).go_ahead.by, 'tap');
-  const edit = { kind: 'ask-edited', id, text: 'Delete the basket' };
-  const refused = await post(edit);
-  assert.ok(refused.status >= 400, String(refused.status));
-  assert.ok((await post(edit, { cookie: 'owner' })).ok);
-  await b.settled();
-  assert.deepEqual(launches, []);
 });
 
 test('a Start written straight into the log of a board whose server is down counts only when the hub queued that request', async (t) => {
@@ -205,38 +184,4 @@ test('a task past Todo keeps its go-ahead', async (t) => {
 
 test('a cause letStart does not know is refused', () => {
   assert.throws(() => letStart({}, 'message'), /nothing that lets a task start/);
-});
-
-const migrate = () => MIGRATIONS.find((m) => m.id === 'go-aheads').run({ site: orch() });
-
-test('the migration lets every task past its conversation go on, and starts no other', async (t) => {
-  onHome(t);
-  heldBoard();
-  const event = (e) => fs.appendFileSync(site('orch', 'data', 'events.jsonl'), JSON.stringify({ ts: AT, ...e }) + '\n');
-  event({ id: 'q1', kind: 'ask', data: { text: 'Fix it', quick: true } });
-  event({ id: 'q2', kind: 'ask', data: { text: 'Look at it' } });
-  event({ id: 'c1', kind: 'card-cancel', data: { key: 'w/A8' } });
-  event({ id: 'c2', kind: 'card-cancel', data: { key: 'w/A9' } });
-  const earlier = { by: 'earlier', at: AT };
-  const rows = [
-    [{ phase: 'staging', staged_at: AT }, earlier],
-    [{ phase: 'ready', ready_at: AT }, earlier],
-    [{ lane: 'progress', lane_at: AT, phase: undefined }, earlier],
-    [{ lane: 'review', lane_at: AT, phase: undefined }, earlier],
-    [{ phase: 'discussing' }, undefined],
-    [{ phase: undefined, from_ask: 'q1' }, { by: 'tap', at: AT }],
-    [{ phase: undefined, from_ask: 'q2' }, undefined],
-    [{ phase: 'discussing' }, undefined, AT],
-    [{ phase: 'ready', ready_at: AT }, earlier],
-    [{ phase: 'ready', go_ahead: STARTED.go_ahead }, STARTED.go_ahead],
-  ];
-  cards(...rows.map(([fields]) => fields));
-  write(site('orch', 'data', 'done-archive.json'), { cards: [{ key: 'w/Z1', item: { id: 'Z1', title: 'Old', lane: 'done', lane_at: AT } }] });
-  assert.equal((await migrate()).length, 2);
-  rows.forEach(([fields, go, cancelled], n) => assert.deepEqual([itemOf(`A${n + 1}`).go_ahead, itemOf(`A${n + 1}`).start_cancelled], [go, cancelled], JSON.stringify(fields)));
-  assert.deepEqual(read(site('orch', 'data', 'done-archive.json')).cards[0].item.go_ahead, earlier);
-  for (const id of ['A2', 'A3', 'A4', 'A9']) await refuseUnready(orch(), `w/${id}`, { agent: 'main', kind: 'build' });
-  const stored = read(waveFile());
-  assert.deepEqual(await migrate(), []);
-  assert.deepEqual(read(waveFile()), stored);
 });

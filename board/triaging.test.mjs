@@ -2,11 +2,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { board, home, lines, read, site, write } from './board-fixture.mjs';
+import { board, home, lines, read, site } from './board-fixture.mjs';
 import { buildBoard } from './domain.mjs';
 import { briefsDue } from './briefs-due.mjs';
 import { keptAsked } from './ask-from.mjs';
-import { MIGRATIONS } from './migrations.mjs';
 import { fileAsk } from './store.mjs';
 
 const AT = '2026-12-18T10:00:00.000Z';
@@ -79,14 +78,4 @@ test("an ask moved to another board keeps that no person sent it, and a person's
   for (const id of ['handoff', 'nightly', 'builder', 'land']) assert.deepEqual(keptAsked(ask(id, NOT_A_PERSON[id]), 'audit'), { asked: { by: 'orchestrator', route: 'audit' } }, id);
   assert.deepEqual(keptAsked(ask('x', NOT_A_PERSON.external), 'audit').asked, { by: 'external' });
   assert.deepEqual(keptAsked(ask('o', {}), 'audit'), {});
-});
-
-test("the triaging migration moves each task still in New that no person asked for, and leaves a person's and a sorted one", async () => {
-  addEvents(ask('n', NIGHTLY), ask('s', NIGHTLY), ask('d', NIGHTLY), ask('o', {}));
-  const card = (id, more = {}) => ({ id, title: id, lane: 'todo', from_ask: id, ...more });
-  write(file(), { ...read(file()), items: [card('n'), card('s', { phase: 'grilling' }), card('d', { lane: 'done' }), card('o')] });
-  const run = () => MIGRATIONS.find((m) => m.id === 'triaging').run({ site: site('audit') });
-  assert.deepEqual(await run(), ['items.json: n from New to Triaging']);
-  assert.deepEqual(items().map((it) => it.phase), ['triaging', 'grilling', undefined, undefined]);
-  assert.deepEqual(await run(), []);
 });

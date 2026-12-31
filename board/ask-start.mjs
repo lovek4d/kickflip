@@ -9,8 +9,7 @@ export const IMPLEMENT_STAGES = (key) => `${key} came with the owner's Start, wh
 export const discussesFirst = (e) => e?.data?.routed?.via === 'slack';
 
 // Whether the event log says ask id was sent with Start (quick) or had it tapped while it was New: what refuses to file
-// it as anything but its own card (cards.mjs), and what the go-ahead of an ask from before it was stored is read from
-// (migrations.mjs).
+// it as anything but its own card (cards.mjs).
 export function implementAsk(events, id) {
   const ask = events.find((e) => e.kind === 'ask' && e.id === id);
   if (!ask || discussesFirst(ask)) return false;

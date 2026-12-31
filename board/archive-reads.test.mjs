@@ -3,18 +3,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { at, board, boardWorktree, commit, itemOf, launched, lines, onHome, onOrch, read, record, scratchRepo, site, threadOf, wave, write } from './board-fixture.mjs';
+import { at, board, boardWorktree, commit, itemOf, launched, onHome, onOrch, read, record, scratchRepo, site, threadOf, wave, write } from './board-fixture.mjs';
 import { startBoard } from '../shared/start-board.mjs';
 import { declared } from './commands.mjs';
 import { inCause } from './cause.mjs';
 import { boardPass } from './board-pass.mjs';
 import { answerMcp } from './mcp.mjs';
-import { MIGRATIONS, runMigrations } from './migrations.mjs';
 import { appendMessage, archiveCards, parentKey, readArchive, readRecords } from './cards.mjs';
 import { builtCards } from './snapshot.mjs';
 
 const CLOSED = '2026-11-14T03:49:46.000Z';
-const LATE = '2026-11-14T03:51:31.000Z';
 const orch = () => site('orch');
 const waveFile = () => at('waves', 'w', 'wave.json');
 const archiveFile = () => site('orch', 'data', 'done-archive.json');
@@ -140,19 +138,4 @@ test('a builder that hands back a call after its task closed leaves it Done with
     const { done, handed_back, ...open } = record();
     write(at('waves', 'w', 'agents', 'A1.json'), open);
   }
-});
-
-test('the migration drops a Next set after the close from an archived task, which stays Done when a reply brings it back', async (t) => {
-  onHome(t);
-  await archived({ next: "Verify the builder's judgment calls", next_at: LATE, next_on_questions: true });
-  const list = MIGRATIONS.filter((m) => m.id === 'drop-late-nexts');
-  const log = [];
-  assert.deepEqual(await runMigrations('board', { site: orch(), list, log: (l) => log.push(l) }), ['drop-late-nexts']);
-  assert.deepEqual(log, ['done-archive.json: dropped the Next set after the close of A1']);
-  const [{ item }] = await readArchive(orch());
-  assert.deepEqual([item.next, item.next_at, item.next_on_questions, item.closed_at], [undefined, undefined, undefined, CLOSED]);
-  await appendMessage(orch(), 'w/A1', { text: 'A reply.' });
-  assert.equal(await lane(), 'done');
-  assert.equal(lines(site('orch', 'data', 'threads', 'w__A1.jsonl')).at(-1).text, 'A reply.');
-  assert.deepEqual(await list[0].run({ site: orch() }), [], 'with no archive it does nothing');
 });

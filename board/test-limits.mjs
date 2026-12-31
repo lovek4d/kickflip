@@ -189,11 +189,3 @@ export const pastLimitWaits = (site, items) => pastRunsOf(site).filter((run) => 
   const card = items.find((i) => i.key === run.key);
   return { key: run.key ?? run.id, ref: card?.ref ?? NIGHTLY_REF[run.suite], title: card?.title ?? run.name, kind: 'tests', since: run.at, picked: null, next: nextOf(run), bumpedAt: card?.bumpedAt || null };
 });
-
-// A board's own saved minutes (its old test_minutes_<suite>) become its repo's starting limit: the larger of two
-// boards' numbers, and never one the repo's runs have already moved.
-/** @param {string} repo @param {'land' | 'nightly'} suite @param {number} minutes */
-export const startLimit = (repo, suite, minutes) => change((limits) => {
-  const limit = storedLimit(limits, { repo, suite });
-  if (limit.changed ? limit.changed.why === 'moved' && minutes > limit.minutes : !limit.runs.length) move(limit, minutes, { why: 'moved' });
-});

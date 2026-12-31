@@ -182,7 +182,7 @@ export async function askRereview(site, key) {
   const repo = boardRepoOf(site, itemFile);
   const login = settingsOf(await boardConfig(site)).github_login;
   const asked = (await readThreadLog(threadFile(site, key))).flatMap((m) => (m.rereview ? [m.rereview] : []));
-  // An ask from before asks were stored holds only its head's first characters (stored-state-migration.mjs).
+  // An ask filled in from its line's words holds only its head's first characters.
   const wasAsked = ({ repo: on, pr, who, head }) => asked.some((a) => a.repo === on && a.pr === pr && a.who === who && head.startsWith(a.head));
   const asks = [];
   const skipped = [];

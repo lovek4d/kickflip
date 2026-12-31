@@ -48,16 +48,6 @@ test("inbox read prints the owner's unread words on a card, or all of them, and 
 
   assert.deepEqual(await board('--site', 'orch', 'inbox', 'read'), { code: 0, err: '', out: 'nothing unread\n' });
   assert.deepEqual(await board('--site', 'orch', 'inbox', 'read', 'w/A1'), { code: 0, err: '', out: 'nothing unread on A1\n' });
-
-  // An edit hands the ask's new text over, so its record reads the text from now, its state unchanged.
-  const e1 = record('e1');
-  assert.equal(e1.text_read, undefined);
-  add('x1', 'ask-edited', { id: 'e1', text: 'New task, edited' });
-  const edited = Date.now();
-  assert.match((await board('--site', 'orch', 'inbox', 'read')).out, /^sent \S+, just now: task e1 edited: use the new text/);
-  const { text_read: readAt, ...state } = record('e1');
-  assert.ok(Date.parse(readAt) >= edited);
-  assert.deepEqual([state, record('x1')], [e1, undefined]);
 });
 
 test('inbox read needs a site, and an event sent before the board kept stamps is no request', async () => {

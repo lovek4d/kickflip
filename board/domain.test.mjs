@@ -1838,42 +1838,13 @@ test("a checking card sits in In Progress waiting on Claude's check, with no bui
   assert.deepEqual([card('w/A1').lane, card('w/A1').waitsOn, card('w/A2').lane], ['progress', 'checking', 'progress']);
 });
 
-test('an edited ask, or a thread message edited before thread edits went, shows its latest text marked Edited and keeps its files', () => {
+test('a New card and its thread show the ask with its words and files', () => {
   const shot = { name: 'shot.png', url: 'uploads/1-shot.png', type: 'image/png' };
-  const edit = (id, ts, text, key) => ({ id: 'x' + ts, ts, kind: 'ask-edited', data: { id, text, ...(key ? { key } : {}) }, reply: null });
-  const events = [
-    askAt('a1', '2026-10-23T09:00:00Z', { data: { text: 'Old title\nmore', files: [shot] } }),
-    edit('a1', '2026-10-23T09:05:00Z', 'Newer title\nmore'),
-    edit('a1', '2026-10-23T09:06:00Z', 'Newest title\nmore'),
-    { id: 'm1', ts: '2026-10-23T10:00:00Z', kind: 'item-message', data: { key: 'w/A1', text: 'Fix it', files: [shot] }, reply: null },
-    edit('m1', '2026-10-23T10:01:00Z', 'Fix it well', 'w/A1'),
-  ];
-  // The board server retitles a New card on an edit (store.mjs); the card carries the edited ask.
-  const b = askBoard(events, { items: [{ id: 'A1', title: 'One', lane: 'progress' }, { id: 'T-1', title: 'Newest title', from_ask: 'a1' }] });
-  const t1 = b.items.find((i) => i.key === 'w/T-1');
-  assert.deepEqual([t1.ask.text, t1.ask.edited, t1.ask.canEdit, t1.ask.files], ['Newest title\nmore', true, true, [shot]]);
-  const [m] = threadOf('w/A1', { events });
-  assert.deepEqual([m.text, m.edited, m.files], ['Fix it well', true, [shot]]);
+  const events = [askAt('a1', '2026-10-23T09:00:00Z', { data: { text: 'Title\nmore', files: [shot] } })];
+  const t1 = askBoard(events, { items: [{ id: 'T-1', title: 'Title', from_ask: 'a1' }] }).items.find((i) => i.key === 'w/T-1');
+  assert.deepEqual([t1.ask.text, t1.ask.files], ['Title\nmore', [shot]]);
   const [ask] = threadOf('ask:a1', { events });
-  assert.deepEqual([ask.text, ask.edited, ask.files], ['Newest title\nmore', true, [shot]]);
-});
-
-test("files sent with an edit join the message's files, after the ones it was sent with, on the thread and on the New card", () => {
-  const shot = { name: 'shot.png', url: 'uploads/1-shot.png', type: 'image/png' };
-  const more = { name: 'more.pdf', url: 'uploads/2-more.pdf', type: 'application/pdf' };
-  const last = { name: 'last.png', url: 'uploads/3-last.png', type: 'image/png' };
-  const edit = (id, ts, text, files, key) => ({ id: 'x' + ts, ts, kind: 'ask-edited', data: { id, text, files, ...(key ? { key } : {}) }, reply: null });
-  const events = [
-    askAt('a1', '2026-10-23T09:00:00Z', { data: { text: 'Fix it', files: [shot] } }),
-    edit('a1', '2026-10-23T09:06:00Z', 'Fix it now', [last]),
-    edit('a1', '2026-10-23T09:05:00Z', 'Fix it well', [more]),
-    { id: 'm1', ts: '2026-10-23T10:00:00Z', kind: 'item-message', data: { key: 'w/A1', text: 'Look' }, reply: null },
-    edit('m1', '2026-10-23T10:01:00Z', 'Look here', [last], 'w/A1'),
-  ];
-  const [ask] = threadOf('ask:a1', { events });
-  assert.deepEqual([ask.text, ask.files], ['Fix it now', [shot, more, last]]);
-  assert.deepEqual(askBoard(events, { items: [{ id: 'T-1', title: 'Fix it now', from_ask: 'a1' }] }).items.find((i) => i.key === 'w/T-1').ask.files, [shot, more, last]);
-  assert.deepEqual(threadOf('w/A1', { events })[0].files, [last]);
+  assert.deepEqual([ask.text, ask.files], ['Title\nmore', [shot]]);
 });
 
 // docs/adr/2026-11-09-1900-every-ask-is-a-task-card-from-the-moment-it-arrives.md
@@ -2712,8 +2683,6 @@ test("every unsorted new task's card or agent-added card is an intake wait from 
   assert.deepEqual(waits([ask('e1', 1), ask('e2', 2)], { waveItems: cards }), [['w/T-1', 'intake', at(1), null, sort('e1')], ['w/T-2', 'intake', at(2), null, sort('e2')]]);
   const read = { waveItems: cards, delivered: { since: at(0), events: { e1: at(4), c1: at(4) } } };
   assert.deepEqual(waits([ask('e1', 1)], read), [['w/T-1', 'intake', at(1), at(4), sort('e1')]], 'picked up when it was handed over');
-  const edited = { since: at(0), messages: { e1: { read: at(4), taken: null, answered: null, text_read: at(6) } } };
-  assert.equal(waits([ask('e1', 1)], { ...read, messages: edited }).find((w) => w[1] === 'intake')[3], at(6), 'and again when its new text was');
   assert.equal(waits([added], { ...read, waveItems: items })[0][3], null, "an agent-added card's handover picks up nothing");
   assert.deepEqual(waits([ask('e1', 1)], { waveItems: [asked('e1', { phase: 'discussing' })] }), [], 'a sorted task is sorted');
   assert.deepEqual(waits([added]), [['w/A2', 'intake', at(3), null, `Triage the task an agent added, from what you know of the board: ${triage('w/A2')}. ${kickflipTask} Then investigate: item notes.`]]);

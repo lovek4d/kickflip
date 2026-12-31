@@ -52,7 +52,6 @@
     const listeners = new Set();
     let site = null;
     let listening = null;
-    let moved = false;
     const KEYS = /^(q|shown):/;
     const isQuestion = (key) => key.startsWith('q:');
     const copyOf = (d) => ({ ...(d.choice === undefined ? {} : { choice: d.choice }), ...(d.text ? { note: d.text } : {}), ...(d.files?.length ? { files: d.files } : {}) });
@@ -106,24 +105,6 @@
       put(key, d);
       keep(key, times);
     }
-    // This browser's own copies from before they lived on the server move once, each where the server has none. When one
-    // was made isn't known, so any other change is newer.
-    function moveLocal(drafts) {
-      if (moved) return;
-      moved = true;
-      const keys = [];
-      for (let i = 0; i < localStorage.length; i++) keys.push(localStorage.key(i));
-      for (const key of keys.filter((k) => k.startsWith('qdraft:'))) {
-        const id = key.slice('qdraft:'.length);
-        let d = {};
-        try { d = JSON.parse(localStorage.getItem(key)) || {}; } catch { /* a broken copy is dropped */ }
-        localStorage.removeItem(key);
-        if (!Object.keys(d).length || drafts['q:' + id]) continue;
-        const time = new Date(0).toISOString();
-        put('q:' + id, d);
-        keep('q:' + id, { ...('choice' in d ? { choice: time } : {}), ...(d.note ? { text: time } : {}) }, { now: true });
-      }
-    }
     function withFiles(root) {
       const { BoardAttach } = /** @type {any} */ (globalThis);
       // The questions whose uploads were running at their last change, and the box being filled, which changes nothing.
@@ -159,7 +140,6 @@
         const { draftSends } = globalThis.BoardUI;
         site = next;
         for (const map of [copies, was, heard]) map.clear();
-        moved = false;
         for (const { key, copy, server } of kept) {
           put(key, copy);
           if (server) heard.set(key, server);
@@ -176,7 +156,6 @@
       taken,
       take(drafts) {
         if (!drafts) return [];
-        moveLocal(drafts);
         return tell(Object.entries(drafts).filter(([key, d]) => KEYS.test(key) && hear(key, d) && settle(key)).map(([key]) => key));
       },
       shown: (page) => copies.get('shown:' + page)?.choice,

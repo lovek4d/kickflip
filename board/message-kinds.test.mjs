@@ -5,12 +5,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { addEvents, at, boardTurn, lines, onHome, question, read, site, write } from './board-fixture.mjs';
+import { addEvents, boardTurn, lines, onHome, question, read, site, write } from './board-fixture.mjs';
 import { ORCHESTRATOR, asActor, stampEnv } from './actor.mjs';
 import { replyFirst } from './cards.mjs';
 import { ACT, REPLY, WORDS, askedRun, endsOn, recordOf } from './message-state.mjs';
 import { handOver } from './messages.mjs';
-import { MIGRATIONS } from './migrations.mjs';
 import { builtBoard } from './snapshot.mjs';
 import { topicAfter } from './topic.mjs';
 
@@ -166,54 +165,4 @@ test("the orchestrator's item thread takes its task when it handed the owner's w
   addEvents({ id: 'n2', ts: now(), kind: 'item-message', data: { key: 'w/ENG-1', text: 'And?' } });
   await ok('item', 'thread', 'w/ENG-1');
   assert.equal(topic().kept, undefined, 'new words on a kept task owe an answer again');
-});
-
-test("the second fill leaves each kind's drawn state and place as they were, and runs once", async (t) => {
-  onHome(t);
-  const ts = (minute) => new Date(Date.parse('2026-12-20T10:00:00.000Z') + minute * 60000).toISOString();
-  write(orch('owner.json'), { topics: [], items: [question('q1'), question('q2')] });
-  addEvents(
-    { ...tap('early'), ts: ts(0) }, { ...tap('done'), ts: ts(6) }, { ...slack('replied'), ts: ts(7) }, { ...slack('marked'), ts: ts(8) }, { ...slack('owed'), ts: ts(9) },
-    { ...tap('open', 'prototype-request'), ts: ts(20) }, { ...tap('unread', 'visual-request'), ts: ts(25) },
-    { id: 'a1', ts: ts(10), kind: 'owner-answer', data: { id: 'q1', choice: 'A' } }, { id: 'a2', ts: ts(11), kind: 'owner-answer', data: { id: 'q2', choice: 'A' } },
-    { id: 'm1', ts: ts(21), kind: 'item-message', data: { key: 'w/A1', text: 'Typed' } },
-  );
-  const wave = read(at('waves', 'w', 'wave.json'));
-  wave.items.find((i) => i.id === 'A1').no_reply = { marked: ts(14) };
-  write(at('waves', 'w', 'wave.json'), wave);
-  const events = Object.fromEntries(['done', 'replied', 'marked', 'owed', 'open', 'a1', 'a2', 'm1'].map((id, i) => [id, ts(['open', 'm1'].includes(id) ? 22 : 12 + i / 10)]));
-  write(orch('delivered.json'), { since: ts(5), events, taken: { done: ts(13), owed: ts(14), a1: ts(14), open: null } });
-  write(orch('acted-on.json'), { cards: { 'w/A1': ts(15) } });
-  write(orch('replies', 'replied.md'), 'Soon.');
-  write(orch('replies', 'a1.md'), 'Both.');
-  // The first fill ran, before the board kept these kinds.
-  write(orch('messages.json'), { since: ts(5), messages: { m1: { read: ts(22), taken: null, answered: { at: ts(23), by: 'thread' } } } });
-
-  const drawn = async (messages) => {
-    const built = await builtBoard(site('orch'));
-    return Object.fromEntries((messages ?? built.threadViews['w/A1']).filter((m) => m.eventId).map((m) => [m.eventId, [m.state, m.placed]]));
-  };
-  const file = read(orch('messages.json'));
-  write(orch('messages.json'), { messages: {} });
-  const { m1: _, ...before } = await drawn();
-  write(orch('messages.json'), file);
-  assert.deepEqual(Object.fromEntries(Object.entries(before).map(([id, [state]]) => [id, state])),
-    { early: 'answered', done: 'answered', replied: 'replied', marked: 'answered', owed: 'waiting', a1: 'replied', a2: 'waiting', open: 'waiting', unread: 'waiting' });
-  const migrate = () => MIGRATIONS.find((m) => m.id === 'stored-kinds').run({ site: site('orch') });
-  await migrate();
-  const { m1, ...after } = await drawn();
-  const states = (all) => Object.fromEntries(Object.entries(all).map(([id, [state]]) => [id, state]));
-  assert.deepEqual(states(after), states(before));
-  assert.equal(m1[0], 'answered', 'a message with its record keeps it');
-  assert.equal(stored('open').answered, null);
-  const kept = fs.readFileSync(orch('messages.json'), 'utf8');
-  await migrate();
-  assert.equal(fs.readFileSync(orch('messages.json'), 'utf8'), kept);
-
-  // delivered.json's taken goes last, and each message draws where it was taken up, with a record or none.
-  assert.deepEqual(await MIGRATIONS.find((m) => m.id === 'drop-working').run({ site: site('orch') }), ['delivered.json: dropped taken']);
-  assert.equal(read(orch('delivered.json')).taken, undefined);
-  const { m1: _m1, ...last } = await drawn();
-  assert.deepEqual(states(last), states(before));
-  assert.deepEqual(['done', 'owed', 'a1'].map((id) => last[id][1]), [ts(13), ts(14), ts(14)]);
 });

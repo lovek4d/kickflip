@@ -22,7 +22,7 @@ async function threadsGiven(site, key) {
   const asked = new Set(((await readOwner(site, { items: [] })).items || []).filter((q) => q.topic === `item:${key}`).map((q) => q.id));
   const given = [];
   for (const e of await readEvents(site)) {
-    const ours = (e.kind === 'ask' && asks.has(e.id)) || (e.kind === 'ask-edited' && asks.has(e.data?.id)) || (e.kind === 'item-message' && e.data?.key === key)
+    const ours = (e.kind === 'ask' && asks.has(e.id)) || (e.kind === 'item-message' && e.data?.key === key)
       || (e.kind === 'owner-answer' && asked.has(e.data?.id));
     if (!ours) continue;
     given.push(...e.data?.slackThreads || []);

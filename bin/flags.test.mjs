@@ -71,7 +71,6 @@ for (const [args, said] of /** @type {[string[], string][]} */ ([
   [['push', 'log', 'all'], 'push does not take all'],
   [['tickets', 'list', 'mine'], 'tickets does not take mine'],
   [['usage-gate', 'stop', 'now'], 'usage-gate does not take now'],
-  [['codex-share', 'on', 'off'], 'codex-share does not take off'],
   [['tailnet', 'on', 'please'], 'tailnet does not take please'],
   [['handoff', 'desk', 'shop', '--text', 'x'], 'handoff does not take shop'],
   [['mcp', 'add', 'now'], 'mcp does not take now'],

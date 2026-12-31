@@ -17,7 +17,7 @@
 //                             session (board/settings.mjs ackPing). The owner's own words (./event-lines.mjs ownerWords)
 //                             print instead as one signal line each, those on the orchestrator's topic first
 //                             (board/topic.mjs), then `read first: …`, never the words and with no stamp:
-//   new reply on <task>: inbox read <key>   (or new ask, ask edited, Start asked), prefixed `already read: ` for
+//   new reply on <task>: inbox read <key>   (or new ask, Start asked), prefixed `already read: ` for
 //                             one board.mjs inbox read already handed over; that read prints the words and stamps them
 //                             (docs/adr/2026-11-18-1300-requests-arrive-as-a-signal-and-inbox-read-hands-over-the-words.md).
 //                             It then prints:

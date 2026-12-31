@@ -9,6 +9,7 @@ import { startBoard } from '../shared/start-board.mjs';
 import { shAwaits, shWrites, writeWhole, written } from '../shared/test-helpers.mjs';
 import { fillRefs } from '../shared/refs.mjs';
 import { mergeCard } from './merge-card.mjs';
+import { withStarts } from './started-fixture.mjs';
 
 // docs/adr/2026-12-22-1403-a-merge-runs-in-the-background-and-its-task-says-so.md
 
@@ -37,7 +38,7 @@ function boardOf(items) {
   const data = path.join(site, 'data');
   fs.mkdirSync(data, { recursive: true });
   fs.writeFileSync(path.join(site, 'board.json'), JSON.stringify({ title: 'T', items: 'data/items.json', slug: 't' }));
-  fs.writeFileSync(path.join(data, 'items.json'), JSON.stringify({ repo: 'o/r', items: items.map((it) => ({ title: it.id, lane: 'review', ...it })) }));
+  fs.writeFileSync(path.join(data, 'items.json'), JSON.stringify({ repo: 'o/r', items: withStarts(items.map((it) => ({ title: it.id, lane: 'review', ...it }))) }));
   fs.writeFileSync(path.join(data, 'owner.json'), '{"items":[]}');
   for (const { number } of items.flatMap((it) => it.prs)) { writePR(home, number, prView(green)); writeReviews(home, number, approval); }
   return {

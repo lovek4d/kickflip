@@ -19,6 +19,7 @@ import { pickBuilder, reviveBuilders } from './runs.mjs';
 import { buildBoard } from './domain.mjs';
 import { firstIn } from './forced.mjs';
 import { pullBuild } from './pull-build.mjs';
+import { withStarts } from './started-fixture.mjs';
 import { outsideData, readSnapshot } from './snapshot.mjs';
 import { branchName } from './worktree.mjs';
 import { briefFacts, archiveCards, builderNotes, builderProgress, builderResume, handBackCalls, readArchive, recordCall, threadFile, verifyCalls, writeBrief } from './store.mjs';
@@ -469,12 +470,12 @@ test("the server launches the builder for a pull instead of waking the session, 
   fs.mkdirSync(path.join(data, 'agents'));
   fs.writeFileSync(path.join(data, 'agents', 'H3.json'), JSON.stringify(verified));
   fs.writeFileSync(path.join(data, 'agents', 'H4.json'), JSON.stringify({ ...verified, worktree: { ...verified.worktree, path: lander, branch: 'H4' } }));
-  fs.writeFileSync(path.join(data, 'items.json'), JSON.stringify({ items: [
+  fs.writeFileSync(path.join(data, 'items.json'), JSON.stringify({ items: withStarts([
     { id: 'H1', title: 'feat: pulled first', phase: 'staging', size: 'large', plan: 'h1.md' },
     { id: 'H2', title: 'feat: pulled', phase: 'staging', size: 'large' },
-    { id: 'H3', title: 'Verified', lane: 'progress', next: "Verify the builder's judgment calls" },
-    { id: 'H4', title: 'Asked', lane: 'progress', next: "Answer the builder's questions" },
-  ] }));
+    { id: 'H3', title: 'Verified', lane: 'progress', next: "Verify the builder's judgment calls", land: { state: 'verified', since: verified.verified.at } },
+    { id: 'H4', title: 'Asked', lane: 'progress', next: "Answer the builder's questions", land: { state: 'verified', since: verified.verified.at } },
+  ]) }));
   const { runs, launch, startLand } = launcher(t);
   const log = () => eventLog(site);
   const thread = (id) => fs.readFileSync(path.join(data, 'threads', `t__${id}.jsonl`), 'utf8').trim().split('\n').map(JSON.parse);
@@ -1141,8 +1142,8 @@ test("a restarted server restarts in place a card In Progress with nothing build
   fs.writeFileSync(path.join(site, 'board.json'), JSON.stringify({ title: 'Shop', items: 'data/items.json', slug: 't' }));
   const at = '2026-11-15T22:25:56.000Z';
   const card = (id, extra) => ({ id, title: `fix(board): ${id}`, lane: 'progress', lane_at: at, ...extra });
-  fs.writeFileSync(path.join(data, 'items.json'), JSON.stringify({ items: [card('L1'), card('L2'), card('L3', { held: 'owner' }), card('L4', { lane: 'todo' }),
-    card('L5'), card('L6', { next: 'Waits on the owner' }), card('L7')] }));
+  fs.writeFileSync(path.join(data, 'items.json'), JSON.stringify({ items: withStarts([card('L1'), card('L2'), card('L3', { held: 'owner' }), card('L4', { lane: 'todo' }),
+    card('L5'), card('L6', { next: 'Waits on the owner' }), card('L7')]) }));
   const tree = { path: wt, branch: 'x', repo: wt };
   const done = '2026-11-15T23:00:00.000Z';
   fs.writeFileSync(path.join(data, 'agents', 'L2.json'), JSON.stringify({ started: at, kind: 'claude', model: 'opus', worktree: tree }));
@@ -1221,7 +1222,7 @@ function oneLaunchBoard(t, items) {
   fs.mkdirSync(path.dirname(manifest), { recursive: true });
   fs.writeFileSync(manifest, JSON.stringify({ sites: { shop: { dir: site, port: 1, cmd: ['node', '/x/board/server.mjs'], branch: 'main', local: true, owner: { repo: clone } } } }));
   fs.writeFileSync(path.join(site, 'board.json'), JSON.stringify({ title: 'Shop', items: 'data/items.json', slug: 't' }));
-  fs.writeFileSync(path.join(data, 'items.json'), JSON.stringify({ items }));
+  fs.writeFileSync(path.join(data, 'items.json'), JSON.stringify({ items: withStarts(items) }));
   const agents = launcher(t);
   const events = () => eventLog(site).map((e) => e.kind);
   const thread = (id) => (fs.existsSync(path.join(data, 'threads', `t__${id}.jsonl`)) ? fs.readFileSync(path.join(data, 'threads', `t__${id}.jsonl`), 'utf8').trim().split('\n').map(JSON.parse) : []);
@@ -1382,16 +1383,6 @@ const pauseHub = (home, paused_until) => {
 };
 
 // [Only the hub pauses by hand](../docs/adr/2026-12-24-0307-only-the-hub-pauses-by-hand.md)
-test('a board that was paused by itself starts what the pause held as its server starts, and keeps its other settings', async (t) => {
-  const b = oneLaunchBoard(t, [{ id: 'R1', title: 'feat: held', phase: 'ready', size: 'large' }]);
-  const boardFile = path.join(b.site, 'board.json');
-  const cfg = JSON.parse(fs.readFileSync(boardFile, 'utf8'));
-  fs.writeFileSync(boardFile, JSON.stringify({ ...cfg, paused_until: 'forever' }));
-  await b.start();
-  assert.deepEqual([b.runs.length, b.item('R1').lane], [1, 'progress']);
-  assert.deepEqual(JSON.parse(fs.readFileSync(boardFile, 'utf8')), cfg);
-});
-
 test('a pause leaves a bumped task ready, busy host or not', async (t) => {
   const b = oneLaunchBoard(t, [{ id: 'U1', title: 'feat: bumped', phase: 'ready', size: 'large' }]);
   pauseHub(b.home, 'forever');

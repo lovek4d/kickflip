@@ -119,66 +119,6 @@ test('a hub rule removed takes the draft of its edit with it, and no other draft
   assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(file, 'utf8')).drafts), ['form:rule:r2', 'form:rule-add', 'form:new-board']);
 });
 
-test('codex-share prints the setting in effect, refuses a change while Codex is not installed or logged in, and sets values preserving the other hub settings', () => {
-  const home = tempDir('codex-share-');
-  const bin = path.join(home, 'bin');
-  fs.mkdirSync(bin);
-  const env = { ...process.env, HOME: home, PATH: bin };
-  const cli = (...args) => spawnSync(process.execPath, [path.join(HUB_DIR, '..', 'bin', 'kickflip.mjs'), 'codex-share', ...args], { env, encoding: 'utf8' });
-  const file = path.join(home, '.claude', 'kickflip', 'settings.json');
-  const auth = path.join(home, '.codex', 'auth.json');
-  try {
-    // codex-share is for the hub's page, so help leaves it out: its words are bin/kickflip.mjs's header.
-    const header = fs.readFileSync(path.join(HUB_DIR, '..', 'bin', 'kickflip.mjs'), 'utf8').split('\n').slice(1);
-    const help = { stdout: header.slice(0, header.findIndex((l) => !l.startsWith('//'))).map((l) => l.replace(/^\/\/ ?/, '')).join('\n') };
-    assert.match(help.stdout, /prints the Codex setting in effect for every board; with a value, saves it and prints it\./);
-    assert.match(help.stdout, /on \(also when unset\): Codex builds; while Codex is past the pause line or out of usage, Claude builders\n\s+take over until it resets\./);
-    assert.match(help.stdout, /off: Claude builds\. While Codex isn't installed or logged in, the setting reads off and a change is refused\./);
-    assert.equal(cli().stdout, 'off\n');
-    const notInstalled = cli('on');
-    assert.deepEqual([notInstalled.status, notInstalled.stdout, notInstalled.stderr], [1, '', `kickflip: Codex isn't installed on the host. Run ${process.platform === 'darwin' ? 'brew install --cask codex' : 'npm i -g @openai/codex'}, then choose again.\n`]);
-    fs.writeFileSync(path.join(bin, 'codex'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
-    assert.equal(cli().stdout, 'off\n');
-    const loggedOut = cli('on');
-    assert.deepEqual([loggedOut.status, loggedOut.stdout, loggedOut.stderr], [1, '', "kickflip: Codex isn't logged in on the host. Run codex login, then choose again.\n"]);
-    assert.equal(fs.existsSync(file), false);
-    fs.mkdirSync(path.dirname(auth));
-    fs.writeFileSync(auth, '{}');
-    assert.equal(cli().stdout, 'on\n');
-    const first = cli('on');
-    assert.deepEqual([first.status, first.stdout, first.stderr], [0, 'on\n', '']);
-    assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { codexShare: 'on' });
-    const other = { quiet: { start: '23:59', end: '00:00', hold: false }, notifications: { on: false }, rules: saved, other_key: { keep: true } };
-    fs.writeFileSync(file, JSON.stringify(other));
-    assert.deepEqual([cli().status, cli().stdout], [0, 'on\n']);
-    for (const value of ['off', 'on']) {
-      const r = cli(value);
-      assert.deepEqual([r.status, r.stdout, r.stderr], [0, `${value}\n`, '']);
-      assert.equal(cli().stdout, `${value}\n`);
-      assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { ...other, codexShare: value });
-    }
-    const before = fs.readFileSync(file, 'utf8');
-    for (const args of [['auto'], ['always'], [''], ['On'], ['toString']]) {
-      const r = cli(...args);
-      assert.deepEqual([r.status, r.stdout, r.stderr], [2, '', 'kickflip: codex-share takes off or on\n']);
-      assert.equal(fs.readFileSync(file, 'utf8'), before);
-    }
-    const extra = cli('on', 'off');
-    assert.deepEqual([extra.status, extra.stdout, extra.stderr.split('\n')[0]], [2, '', 'kickflip: codex-share does not take off']);
-    assert.equal(fs.readFileSync(file, 'utf8'), before);
-    const flagged = cli('on', '--json');
-    assert.deepEqual([flagged.status, flagged.stdout, flagged.stderr.split('\n')[0]], [2, '', 'kickflip: codex-share does not take --json']);
-    const asked = cli('on', '--help');
-    assert.deepEqual([asked.status, asked.stderr, asked.stdout.split('\n')[0]], [0, '', '  kickflip codex-share [off|on]']);
-    assert.equal(fs.readFileSync(file, 'utf8'), before);
-    fs.unlinkSync(auth);
-    assert.equal(cli().stdout, 'off\n');
-    fs.writeFileSync(auth, '{}');
-    assert.equal(cli().stdout, 'on\n');
-    assert.equal(fs.readFileSync(file, 'utf8'), before);
-  } finally { fs.rmSync(home, { recursive: true, force: true }); }
-});
-
 test("hub Settings edits the hub rules, and a save that changes them sends every board a rules event", async (t) => {
   const home = hubHome;
   const web = hubWeb;

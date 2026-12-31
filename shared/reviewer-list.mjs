@@ -90,17 +90,3 @@ export const removeReviewer = (id, home) => writeList((list) => {
   const entry = byId(list, id);
   return { list: list.filter((r) => r !== entry), entry };
 }, home);
-
-// The list's entry for each of people [{name, slack_user, github, dm?}], a board's old reviewers: the entry of the same
-// name, its blank Slack member, GitHub login or DM filled from the person, else a new entry. → their ids, in order
-export const enlistReviewers = (people, home) => writeList((list) => {
-  const ids = [];
-  for (const person of people) {
-    const at = list.findIndex((r) => sameName(r.name, person.name));
-    const fill = (r) => Object.fromEntries(['slack_user', 'github', 'dm'].map((key) => [key, r[key] || person[key] || '']).filter(([key, value]) => key !== 'dm' || value));
-    if (at >= 0) list[at] = { ...list[at], ...fill(list[at]) };
-    else list.push({ id: newId(), name: person.name.trim(), ...fill({}) });
-    ids.push(list[at >= 0 ? at : list.length - 1].id);
-  }
-  return { list, ids };
-}, home);

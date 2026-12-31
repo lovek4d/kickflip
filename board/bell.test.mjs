@@ -8,7 +8,6 @@ import { site, lines, read, write, board } from './board-fixture.mjs';
 import { buildBoard, tapPlan, ownerActions } from './domain.mjs';
 import { bellStep, summaryWaits } from './bell-step.mjs';
 import { recordOwnerTap, remindItem } from './cards.mjs';
-import { MIGRATIONS, runMigrations } from './migrations.mjs';
 
 const items = () => read(site('audit', 'data', 'items.json')).items;
 const item = (id) => items().find((it) => it.id === id);
@@ -51,16 +50,6 @@ test('a bell on a Done task changes nothing', async () => {
   assert.equal(await bell('B4', true), null);
   assert.deepEqual(stored('B4'), [undefined, undefined]);
   assert.deepEqual(bellLines('B4'), []);
-});
-
-test('a bell stored as an every-stage reminder becomes the bell field, once', async () => {
-  card('B5', { remind_when: 'every-stage' });
-  card('B6', { remind_when: 'done' });
-  const list = MIGRATIONS.filter((m) => m.id === 'bell-field');
-  const said = [];
-  assert.deepEqual(await runMigrations('board', { site: site('audit'), list, log: (l) => said.push(l), error: (...e) => assert.fail(e.join(' ')) }), ['bell-field']);
-  assert.deepEqual([stored('B5'), stored('B6')], [[true, undefined], [undefined, 'done']]);
-  assert.deepEqual(said, ['items.json: moved the bell of B5 to its own field']);
 });
 
 test("a card-bell tap is written to the item file with no event, refused with why when it changes nothing", () => {

@@ -1,6 +1,7 @@
 # Codex is Off or On
 
-Status: accepted.
+Status: accepted. Superseded in part by [upgrades from before 0.34.0 go](2026-12-31-2002-upgrades-from-before-0-34-0-go.md):
+`kickflip codex-share` is gone, the Hub page sets it, and `auto` and `always` are no longer read.
 
 The Codex setting had Off, Auto and Always on. Always on was said to pause work when Codex ran out, but the code that
 picks who builds had no case for it: past the pause line it handed the build to Claude, as Auto did. The owner took it

@@ -6,7 +6,7 @@ import { tempDir } from '../shared/temp-dir.mjs';
 
 const home = tempDir('overnight-');
 process.env.HOME = home;
-const { overnightOn, setOvernight, overnightJobs, migrateTriage } = await import('./overnight.mjs');
+const { overnightOn, setOvernight, overnightJobs } = await import('./overnight.mjs');
 const { read: readSettingsFile, update } = await import('../shared/hub-settings.mjs');
 const { DEFAULTS } = await import('./schedule.mjs');
 const { settingsView } = await import('./views.mjs');
@@ -75,16 +75,3 @@ test('Triage overnight is a job, on by default, whose last run is the newest ove
   await setOvernight('triage', true);
 });
 
-test("migrating the boards' auto_triage: on at the hub if any board had it on, else off, and the key leaves every board.json", async () => {
-  const stored = (b) => JSON.parse(fs.readFileSync(path.join(b.dir, 'board.json'), 'utf8'));
-  const [a, b, c] = [board('ma', { auto_triage: false, title: 'A' }), board('mb', { auto_triage: true }), board('mc', {})];
-  assert.deepEqual(await migrateTriage([a, b, c]), { on: true });
-  assert.equal(overnightOn('triage'), true);
-  assert.deepEqual([stored(a), stored(b)], [{ items: 'data/items.json', title: 'A' }, { items: 'data/items.json' }]);
-  assert.equal(await migrateTriage([a, b, c]), null, 'with the keys gone there is nothing to migrate');
-  const d = board('md', { auto_triage: false });
-  assert.deepEqual(await migrateTriage([d]), { on: false });
-  assert.equal(overnightOn('triage'), false);
-  assert.equal(await migrateTriage([d]), null);
-  await setOvernight('triage', true);
-});

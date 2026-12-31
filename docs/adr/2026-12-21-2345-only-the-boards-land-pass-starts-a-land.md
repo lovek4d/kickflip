@@ -29,7 +29,7 @@ The land pass (`board/land-pass.mjs`) is the one place a build's land starts.
 What still finishes in its own command, because no build waits for the pass there:
 
 - A rebase run's or a CI fix run's `builder done`, which pushes to its open PR.
-- `land` for a build outside the board's records (`--repo`, `--dir`, or no worktree recorded).
+- `land` for a build outside the board's records (`--repo`, or no worktree recorded).
 - The owner's Merge tap. The server starts `merge` for it, and the pass leaves a task held for Merge alone until a newer build is ready.
 
 These commands, and a hand-back whose tests run first, still run in a detached process their caller follows.

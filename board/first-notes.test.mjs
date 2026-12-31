@@ -48,18 +48,13 @@ test('the notes an ask came with sit under Working notes, and triage keeps them 
   assert.ok(notesOf(key).endsWith(`#### Why\nIt jumps.\n\n${working}`), notesOf(key));
 });
 
-test('an ask edited while its task is New has its Original task and title rewritten; once sorted, they stay', async () => {
-  const s = await store();
-  addEvents(ask('a1', 'Fix the header'));
-  const key = await s.fileAsk(audit(), 'a1');
-  addEvents({ id: 'x1', ts: '2026-12-22T07:01:00Z', kind: 'ask-edited', data: { id: 'a1', text: 'Fix the footer\nIt costs $& and $1' } });
-  assert.equal(await s.retitleAskCard(audit(), 'a1'), key);
+test("an ask's words are its task's Original task as they were typed, once sorted too", async () => {
+  addEvents(ask('a1', 'Fix the footer\nIt costs $& and $1'));
+  const key = await (await store()).fileAsk(audit(), 'a1');
   assert.equal(notesOf(key), `# Fix the footer\n\n## Original task\nAsked by the owner, ${at}:\n\n> Fix the footer\n> It costs $& and $1\n\n## Orchestrator triage\n\n## Working notes\n`);
   const sorted = await triage(key);
   assert.deepEqual([sorted.code, sorted.err], [0, '']);
-  addEvents({ id: 'x2', ts: '2026-12-22T07:02:00Z', kind: 'ask-edited', data: { id: 'a1', text: 'Fix the nav' } });
-  assert.equal(await s.retitleAskCard(audit(), 'a1'), null);
-  assert.match(originalOf(notesOf(key)), /> Fix the footer/);
+  assert.match(originalOf(notesOf(key)), /> Fix the footer\n> It costs \$& and \$1/);
 });
 
 test('a New task filed before the board led its notes is led by its triage', async () => {

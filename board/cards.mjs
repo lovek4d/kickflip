@@ -1308,12 +1308,9 @@ export async function refuseUnlinked(site, what, words, links) {
   const one = unlinked.length === 1;
   fail(`${what} names ${listed(unlinked.map((n) => `${n.name} (${n.key})`))} without linking ${one ? 'it' : 'them'}: add --relate ${unlinked.map((n) => n.key).join(',')}, or link ${one ? 'it' : 'each'} as --parent, --blocked-by or --blocks`);
 }
-// The latest text of ask eventId: its last edit's, else its own.
+// The words of ask eventId, '' with no such ask.
 export async function askWordsOf(site, eventId) {
-  const events = await readEvents(site);
-  const edit = events.filter((e) => e.kind === 'ask-edited' && e.data?.id === eventId && typeof e.data?.text === 'string')
-    .sort((a, b) => String(a.ts).localeCompare(String(b.ts))).at(-1);
-  return edit ? edit.data.text : events.find((e) => e.id === eventId && e.kind === 'ask')?.data?.text || '';
+  return (await readEvents(site)).find((e) => e.id === eventId && e.kind === 'ask')?.data?.text || '';
 }
 // The issue numbers of the board's repo that words name, as #N, GH-N or the issue's URL; quoted words name none. A PR
 // is never an issue: a /pull/<n> URL isn't one, nor is a #N or GH-N the hub's GitHub state knows as a PR of the repo.

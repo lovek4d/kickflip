@@ -45,11 +45,11 @@ export function threadKeys(entries, askLinks) {
   }))];
 }
 // Whether an event is one that the threads of keys (threadKeys) read, for a reader of those threads alone: their own, their
-// asks, the answers to their questions in owner, and each edit or withdrawal, which names the event it changes.
+// asks, the answers to their questions in owner, and each withdrawal, which names the event it takes away.
 export function inThreads(keys, owner) {
   const held = new Set(keys);
   const asked = new Set((owner.items || []).filter((q) => held.has(q.topic?.slice('item:'.length))).map((q) => q.id));
-  return (e) => ['ask-edited', 'ask-withdrawn'].includes(e.kind) || held.has(e.data?.key) || held.has(`ask:${e.id}`) || (e.kind === 'owner-answer' && asked.has(e.data?.id));
+  return (e) => e.kind === 'ask-withdrawn' || held.has(e.data?.key) || held.has(`ask:${e.id}`) || (e.kind === 'owner-answer' && asked.has(e.data?.id));
 }
 
 // The board's threads, from its stored data (snapshot.mjs): files, the item files with the cards' run records; threads,
@@ -252,13 +252,13 @@ const requestOf = (e, asked) => {
 // docs/adr/2026-11-04-0349-the-board-is-built-once-per-data-version.md
 // The event log and owner questions grouped once per build, so each card's thread picks its own instead of scanning
 // them all: byKey the item events by card key, answers the owner-answer events by their question's topic, asks the
-// ask events by id, edits each ask-edited event's text and editFiles their files by the event they edit, questions
+// ask events by id, questions
 // owner.json's questions by topic, and order each event's place in the log. Each list keeps the log's order.
 export function threadIndex(events, owner = {}) {
   const questions = new Map();
   const topicOf = new Map();
   for (const q of owner.items || []) { add(questions, q.topic, q); topicOf.set(q.id, q.topic); }
-  const byKey = new Map(), answers = new Map(), asks = new Map(), edits = new Map(), editFiles = new Map(), order = new Map(), scripts = new Map();
+  const byKey = new Map(), answers = new Map(), asks = new Map(), order = new Map(), scripts = new Map();
   events.forEach((e, i) => {
     order.set(e, i);
     if (e.data?.key && ITEM_EVENTS.includes(e.kind)) add(byKey, e.data.key, e);
@@ -266,11 +266,7 @@ export function threadIndex(events, owner = {}) {
     if (e.kind === 'owner-answer' && topicOf.has(e.data?.id)) add(answers, topicOf.get(e.data.id), e);
     if (e.kind === 'ask') asks.set(e.id, e);
   });
-  for (const e of events.filter((x) => x.kind === 'ask-edited').sort((a, b) => String(a.ts).localeCompare(String(b.ts)))) {
-    edits.set(e.data?.id, e.data?.text);
-    for (const f of e.data?.files || []) add(editFiles, e.data?.id, f);
-  }
-  return { byKey, answers, asks, edits, editFiles, questions, order, scripts };
+  return { byKey, answers, asks, questions, order, scripts };
 }
 // The events of several of an index's lists in the log's order.
 export const inLogOrder = (index, lists) => {
@@ -287,8 +283,7 @@ const voiceOf = (a) => (a.kind === REVIEWER ? { reviewer: a.target } : plans(a) 
 // the owner's messages, taps and answers, oldest first.
 // Each owner message has a state: replied (Claude replied to its event), answered (a Claude line, or the reply to
 // the thread's ask, came after it), working (read, neither yet) or waiting. An item-message still working or
-// waiting can be deleted or edited, and shows its latest ask-edited text (docs/adr/2026-10-29-1639-a-pending-ask-can-be-deleted-or-bumped.md)
-// with the files each edit sent after its own. An ask's thread
+// waiting can be deleted (docs/adr/2026-10-29-1639-a-pending-ask-can-be-deleted-or-bumped.md). An ask's thread
 // (key ask:<event id>), and a work item's whose fromAsk names an ask, opens with that ask. links [{key, ref, became}] are the
 // work items an ask's thread links to: each adds a link line after the ask, and a linked ask counts as answered.
 // moved lists the asks folded into this work item (data/ask-links.json): each shows at its own time, marked moved and
@@ -368,12 +363,8 @@ export function threadOf(key, { lines = [], events = [], owner = {}, delivered =
   // before it (handedAt), as a later Claude line does.
   const rules = new Map([...keys.flatMap((k) => index.byKey.get(k) || []), ...answers, ...askIds.flatMap((id) => index.asks.get(id) || [])].map((e) => [e.id, endsOn(e)]));
   const lastClaude = [claudeAtOf(msgs), String(actedAt || '')].sort().pop();
-  const { edits, editFiles } = index;
   for (const m of msgs) {
     if (!m.eventId) continue;
-    if ((m.kind === 'ask' || m.kind === 'item-message') && typeof edits.get(m.eventId) === 'string') {
-      Object.assign(m, { text: edits.get(m.eventId), edited: true, files: [...m.files, ...(editFiles.get(m.eventId) || [])] });
-    }
     const rule = rules.get(m.eventId);
     const linked = m.kind === 'ask' && (links.length > 0 || Boolean(m.moved));
     const closed = String(clearedAt || '') > String(m.ts);

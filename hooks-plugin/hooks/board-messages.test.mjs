@@ -32,7 +32,6 @@ test("the PostToolUse hook signals the owner's new thread messages, asks and ask
     line('e1', 'item-message', ago(3), { key: 'w/A1', text: 'Use the blue' }),
     line('e2', 'card-bump', ago(2), { key: 'w/A1' }),
     line('e3', 'ask', ago(0), { text: 'A new task' }),
-    line('e4', 'ask-edited', ago(0), { id: 'e3', text: 'A new task, edited' }),
   ].join('\n') + '\n');
   write(path.join(dir, 'data', '.watch-cursor-s1.json'), { 'data/events.jsonl': 1 });
   const run = (input) => {
@@ -52,13 +51,12 @@ test("the PostToolUse hook signals the owner's new thread messages, asks and ask
     'The owner wrote on /orch while you worked. Read it now with board.mjs --site orch inbox read.',
     'new reply on A1: inbox read w/A1',
     'new ask on task e3: inbox read',
-    'ask edited on task e3: inbox read',
   ]);
   // The words wait for the read, and so does the pickup: nothing reads thinking yet.
   assert.doesNotMatch(shown.additionalContext, /Use the blue|A new task|card-bump|Already woken for/);
   assert.equal(fs.existsSync(path.join(dir, 'data', 'messages.json')), false);
   assert.equal(fs.existsSync(path.join(dir, 'data', 'delivered.json')), false);
-  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'data', '.shown-s1.json'), 'utf8')).ids, ['e1', 'e3', 'e4']);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'data', '.shown-s1.json'), 'utf8')).ids, ['e1', 'e3']);
 
   assert.equal(run(), null);
   fs.appendFileSync(events, line('e5', 'item-message', ago(0), { key: 'w/A1', text: 'And bigger' }) + '\n');
@@ -74,7 +72,7 @@ test("the PostToolUse hook signals the owner's new thread messages, asks and ask
   assert.equal(run(), null);
 
   // Once the watcher wakes past them, they drop out of the shown list.
-  write(path.join(dir, 'data', '.watch-cursor-s1.json'), { 'data/events.jsonl': 8 });
+  write(path.join(dir, 'data', '.watch-cursor-s1.json'), { 'data/events.jsonl': 7 });
   fs.appendFileSync(events, line('e6', 'item-message', ago(0), { key: 'w/A1', text: 'Last one' }) + '\n');
   assert.match(run().additionalContext, /new reply on A1/);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'data', '.shown-s1.json'), 'utf8')).ids, ['e6']);

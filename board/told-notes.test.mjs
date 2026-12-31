@@ -17,7 +17,6 @@ import { builderResume } from './resume.mjs';
 import { readRun } from './run-read.mjs';
 import { launchState, startBuilder, tick } from './runs.mjs';
 import { outsideData, readSnapshot } from './snapshot.mjs';
-import { MIGRATIONS } from './migrations.mjs';
 import * as store from './store.mjs';
 
 const TS = '2026-12-22T10:00:00.000Z';
@@ -164,14 +163,6 @@ test('a question is in the notes of its agent, whole, as it is asked, and its an
   const { id: second } = await store.askOrchestrator(orch(), KEY, 'Which colour?', {});
   await store.answerBuilder(orch(), KEY, second, 'Blue');
   assert.deepEqual((await told()).slice(-2), [['ask', 'Which colour?'], ['orchestrator', 'Your question: Which colour?\n\nBlue']]);
-});
-
-test('the words waiting on a record from before are moved beside its notes, still unread', async (t) => {
-  boardOf(t, { ...handedBack, rerun: { at: TS, from: 'land', text: 'x' }, news: [{ at: TS, from: 'land', text: 'x is red' }] });
-  await MIGRATIONS.find((m) => m.id === 'news-to-told').run({ site: orch() });
-  assert.equal(record().news, undefined);
-  assert.deepEqual((await run()).told.map((e) => [e.at, e.from, e.text, e.read]), [[TS, 'land', 'x is red', undefined]]);
-  assert.match((await laterPasses(t))[0], /x is red/);
 });
 
 // ---- The page ----

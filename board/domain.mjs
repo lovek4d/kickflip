@@ -75,7 +75,7 @@ import { ownerStopOf, ownerStopWait, stopOf, stoppedWords } from './stop-words.m
 import { boardHold } from './board-hold.mjs';
 import { leftIdleAt, wroteLast } from './left-idle.mjs';
 import { claudeAtOf, picksUp } from './orchestrator-words.mjs';
-import { WORDS, endsOn, markKept, ownerWordOf, pendingState, pickedUpAt, textReadAt } from './message-state.mjs';
+import { WORDS, endsOn, markKept, ownerWordOf, pendingState, pickedUpAt } from './message-state.mjs';
 import { ACTION_KIND, ASKING, BUILDER_KIND, BUTTON, PHASES, PR_STATE, countsUnread, laneOrder,needsAction, rankOf, resolvedByOf, softBumpsOf } from './page-enums.mjs';
 import { RESOLVED_AS, ownerQuestion } from './question-state.mjs';
 import { closeBound, onTopic, owesReply, repliedAt, runWaits, stateEntries, threadsOf } from './thread.mjs';
@@ -859,9 +859,9 @@ export function buildBoard(snapshot) {
     const merged = fromPerson(e) && lines.filter((m) => m.line === MERGED_LINE).at(-1);
     const into = works.get(card);
     if (merged && into) {
-      const message = String(index.edits.get(e.id) ?? e.data?.text ?? '').trim();
+      const message = String(e.data?.text ?? '').trim();
       const text = merged.title || message.split('\n')[0] || 'Ask';
-      merges.push({ key: into.key, ref: into.ref, text, at: String(merged.ts), id: e.id, askedAt: String(e.ts), message, files: [...(e.data?.files || []), ...(index.editFiles.get(e.id) || [])] });
+      merges.push({ key: into.key, ref: into.ref, text, at: String(merged.ts), id: e.id, askedAt: String(e.ts), message, files: e.data?.files || [] });
     }
   }
   const declared = new Set((owner.topics || []).map((t) => t.id));
@@ -934,14 +934,14 @@ export function buildBoard(snapshot) {
     const unstarted = it.kind === 'work' && it.lane === 'todo';
     it.unsorted = unstarted && (Boolean(it.fromAsk) || it.unfiled) && !(it.filedHeld && it.blocked) && ['new', TRIAGING].includes(it.phase);
     // docs/adr/2026-11-09-1900-every-ask-is-a-task-card-from-the-moment-it-arrives.md: the card an ask became holds
-    // its ask's state, edit and delete until the orchestrator sorts or answers it. A person's is New, drawn in no lane;
+    // its ask's state and delete until the orchestrator sorts or answers it. A person's is New, drawn in no lane;
     // any other's is a Todo row, triaging, naming who filed it (by).
     if (it.kind === 'work') {
       const m = it.askMsg;
       delete it.askMsg;
       if (it.unsorted && m) {
         it.isNew = it.phase === 'new';
-        it.ask = { eventId: m.eventId, ...(m.sendId ? { sendId: m.sendId } : {}), state: m.state, ...(m.since ? { since: m.since } : {}), askedAt: m.ts, edited: Boolean(m.edited), canEdit: true, text: m.text, files: m.files, from: m.from || null, note: m.note || null, ...(it.isNew ? startOf(events, m.eventId, it.goAhead) : { by: m.by }) };
+        it.ask = { eventId: m.eventId, ...(m.sendId ? { sendId: m.sendId } : {}), state: m.state, ...(m.since ? { since: m.since } : {}), askedAt: m.ts, text: m.text, files: m.files, from: m.from || null, note: m.note || null, ...(it.isNew ? startOf(events, m.eventId, it.goAhead) : { by: m.by }) };
       }
     }
     // docs/adr/2026-11-09-1939-a-block-only-keeps-a-card-from-in-progress.md
@@ -1262,7 +1262,7 @@ function tagsLine(items, it, archived) {
 }
 const candidatesLine = (key, cards) => (cards.length ? ` Likely related (check them, don't hunt): ${namedList(cards)}. ${REPLACES(key)}` : '');
 // The orchestrator's wait on each card with an intake event still unsorted, on its card's waits: from
-// its oldest such event, an ask's picked up when the orchestrator last read its text (message-state.mjs textReadAt).
+// its oldest such event, an ask's picked up when the orchestrator read it (message-state.mjs pickedUpAt).
 function intakeWaits(items, events, { delivered, messages }, moved, { archivedTags, cardNotes }) {
   const byKey = new Map(items.map((i) => [i.key, i]));
   const waited = new Set();
@@ -1274,7 +1274,7 @@ function intakeWaits(items, events, { delivered, messages }, moved, { archivedTa
     const from = intakeFrom(e);
     // One an agent filed, or that has its answer and waits on its sort alone, is no act of the owner's to answer.
     const request = from !== 'agent' && ['waiting', 'working'].includes(it.ask?.state);
-    waitFirst(it, { kind: 'intake', since: String(e.ts), from, ...(request ? { request } : {}), ...(e.kind === 'ask' ? { title: it.ask.text } : {}), picked: e.kind === 'ask' ? textReadAt(messages.messages, delivered, e.id) : null, next: INTAKE_NEXT[e.kind](key, candidatesLine(key, relatedCandidates(items, it, cardNotes)) + tagsLine(items, it, archivedTags), e, it.goAhead) });
+    waitFirst(it, { kind: 'intake', since: String(e.ts), from, ...(request ? { request } : {}), ...(e.kind === 'ask' ? { title: it.ask.text } : {}), picked: e.kind === 'ask' ? pickedUpAt(messages.messages, delivered, e) : null, next: INTAKE_NEXT[e.kind](key, candidatesLine(key, relatedCandidates(items, it, cardNotes)) + tagsLine(items, it, archivedTags), e, it.goAhead) });
   }
 }
 // docs/adr/2026-11-16-1100-a-thread-entry-that-starts-a-wait-reads-waiting-until-it-clears.md

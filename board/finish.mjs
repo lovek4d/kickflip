@@ -141,11 +141,11 @@ const refuseMoved = async ({ path: dir, branch }, head) => {
 
 // Where the card's finish works and goes: tree, its recorded worktree and branch, their repo and what its land goes to;
 // base, that branch's name; remote (worktree.mjs builderRepo); and reviewed, whether it is sent for review rather than
-// landed. repo and dir are finishCard's.
-/** @param {any} site @param {string} key @param {{repo?: string, dir?: string}} [of] */
-async function finishTree(site, key, { repo: given, dir } = {}) {
+// landed. repo is finishCard's.
+/** @param {any} site @param {string} key @param {{repo?: string}} [of] */
+async function finishTree(site, key, { repo: given } = {}) {
   const id = key.split('/')[1];
-  const recorded = await recordedWorktree(site, key, { dir });
+  const recorded = await recordedWorktree(site, key);
   const { repo, base, remote, lands } = builderRepo(site, { repo: given ?? recorded?.repo, dir: recorded?.path, id });
   const tree = { path: recorded?.path ?? worktreePath(site, id), branch: recorded?.branch ?? id, repo: path.resolve(repo), base, lands: { ...lands, dir: path.resolve(lands.dir) } };
   const reviewed = Boolean(remote && (!boardRepo(boardAt(site).route).github || (await prRun(site, key))?.repo || (await readBoardSettings(site)).prs));
@@ -183,8 +183,7 @@ export async function checkReady(site, key, { title, text }) {
 // on its land (refused), for the lander session the pass starts, and said on its thread. A verified build with nothing to land waits for the
 // owner's Done instead (waitUnlanded). news (a rebase or CI fix run's own finish) refuses, delivering it, the news that reached
 // the build while the finish's tests ran, before main moves or the branch is pushed, as builder done's start refuses
-// what came before (runs.mjs refuseNews), so the build's records never close with it unread. dir is land's --dir, the
-// folder off the board whose builder records name the worktree to land and hold its judgment calls
+// what came before (runs.mjs refuseNews), so the build's records never close with it unread
 // ([A lander keeps its own record, and a direct land refuses unread news](../docs/adr/2026-12-14-2103-a-lander-keeps-its-own-record-and-a-direct-land-refuses-unread-news.md)).
 // closedBy is the agent whose words text is, when the land's own lines are the board's: the closing write is its own.
 // A land stores its process on the card as it starts and what became of it as it ends (land-moves.mjs): a refusal leaves
@@ -193,16 +192,15 @@ export async function checkReady(site, key, { title, text }) {
 // (test-runs.mjs repoRun, or beforeLandRun for a push), and runOnBase, the rerun of its failing files on the base, by default a real one
 // ([Each land behaviour is tested at one seam](../docs/adr/2026-12-22-0620-each-land-behaviour-is-tested-at-one-seam.md)).
 // → {said: what became of the card, lines}
-/** @param {any} site @param {string} key @param {{text?: string, closing?: any, ownerStep?: string, check?: string, repo?: string, dir?: string, lockWait?: {onWait: any, onTurn: any}, merge?: boolean, title?: string, resume?: boolean, news?: boolean, tests?: {runTests?: any, runOnBase?: any}, closedBy?: any}} opts */
-export async function finishCard(site, key, { text, closing, ownerStep, check, repo: given, dir, lockWait, merge = false, title, resume = false, news = false, tests = {}, closedBy }) {
-  const callsVerified = () => checkCallsVerified(site, key, { dir });
+/** @param {any} site @param {string} key @param {{text?: string, closing?: any, ownerStep?: string, check?: string, repo?: string, lockWait?: {onWait: any, onTurn: any}, merge?: boolean, title?: string, resume?: boolean, news?: boolean, tests?: {runTests?: any, runOnBase?: any}, closedBy?: any}} opts */
+export async function finishCard(site, key, { text, closing, ownerStep, check, repo: given, lockWait, merge = false, title, resume = false, news = false, tests = {}, closedBy }) {
+  const callsVerified = () => checkCallsVerified(site, key);
   // [A land checks for judgment calls again before main moves](../docs/adr/2026-12-20-1750-a-land-checks-for-judgment-calls-again-before-main-moves.md)
   // The finish's last check before main moves, the branch is pushed or the build waits for the owner's Merge: unread
-  // news refuses it, and a judgment call recorded since it started hands the build back. A land of --dir's records,
-  // which no hand-back closes, refuses over the call as its start does.
+  // news refuses it, and a judgment call recorded since it started hands the build back.
   const lastCheck = async () => {
     if (news) await refuseNews(site, key);
-    await callsVerified().catch((e) => { throw Object.assign(e, { lateCalls: !dir }); });
+    await callsVerified().catch((e) => { throw Object.assign(e, { lateCalls: true }); });
   };
   const refusable = (finish) => finish().catch(async (e) => {
     // Nothing is resumed, verified again or filed for a card that no longer wants its land or its push: its thread says
@@ -230,7 +228,7 @@ export async function finishCard(site, key, { text, closing, ownerStep, check, r
     throw e;
   });
   messageText(text);
-  const { tree, base, remote, reviewed } = await finishTree(site, key, { repo: given, dir });
+  const { tree, base, remote, reviewed } = await finishTree(site, key, { repo: given });
   const ref = await cardName(site, key);
   if (reviewed) return refusable(() => sendForReview(site, key, { ...tree, title, text: said(text), callsVerified, lastCheck, tests }));
   // [A second land of a task refuses while its first runs](../docs/adr/2026-12-10-1300-a-second-land-of-a-task-refuses-while-its-first-runs.md):
@@ -241,12 +239,12 @@ export async function finishCard(site, key, { text, closing, ownerStep, check, r
   // release): a card its owner step or release holds in In Review isn't landed again, and a reopened card's build,
   // whose landed commit is still its earlier land's, lands.
   const landedBefore = (await loadToChange(site, key)).item.landed_sha;
-  const landing = () => landCard(site, key, { tree: { ...tree, title }, ref, base, remote, repo: given, dir, text, closing, closedBy, ownerStep, check, lockWait, callsVerified, lastCheck, tests })
+  const landing = () => landCard(site, key, { tree: { ...tree, title }, ref, base, remote, repo: given, text, closing, closedBy, ownerStep, check, lockWait, callsVerified, lastCheck, tests })
     .catch(async (e) => { await landTries(site, key).over(landEndOf(e)); throw e; });
   const ran = await landingAlone(ref, () => refusable(landing), { merge });
   if (!ran.joined) return ran;
   if ((await loadToChange(site, key)).item.landed_sha !== landedBefore) return { said: 'landed by the land it joined', lines: [] };
-  return finishCard(site, key, { text, closing, ownerStep, check, repo: given, dir, lockWait, merge, title, resume, news, tests, closedBy });
+  return finishCard(site, key, { text, closing, ownerStep, check, repo: given, lockWait, merge, title, resume, news, tests, closedBy });
 }
 
 // How a land that threw e ended (land-state.mjs LAND_ENDS), by the marks its refusal carries.
@@ -387,7 +385,7 @@ function syncBase({ dir: repo, branch }, base) {
   if (!moved.ok) fail(`${base} in ${repo} doesn't fast-forward to origin's (${moved.err}); bring it level with origin/${base} and land again`);
 }
 
-async function landCard(site, key, { tree, ref, base, remote, repo: given, dir, text, closing, closedBy, ownerStep, check, lockWait, callsVerified, lastCheck, tests }) {
+async function landCard(site, key, { tree, ref, base, remote, repo: given, text, closing, closedBy, ownerStep, check, lockWait, callsVerified, lastCheck, tests }) {
   const inItsWords = (write) => (closedBy ? asActor(closedBy, write) : write());
   // Auto merge lands only a task that had its Start (go-ahead.mjs); any other waits for the owner's Merge.
   const { item } = await loadToChange(site, key);
@@ -441,7 +439,7 @@ async function landCard(site, key, { tree, ref, base, remote, repo: given, dir, 
   if (!go) {
     await lastCheck();
     await tries.over('held');
-    const set = await setItem(site, key, { mergeReady: { branch: tree.branch, ...(given ? { repo: given } : {}), ...(dir ? { dir } : {}) }, ownerStep, check });
+    const set = await setItem(site, key, { mergeReady: { branch: tree.branch, ...(given ? { repo: given } : {}) }, ownerStep, check });
     await inItsWords(() => appendMessage(site, key, { text }));
     return { said: 'verified; waits for your Merge', lines: set.lines };
   }
@@ -472,11 +470,11 @@ async function mergeHeld(site, key, launch) {
   const held = await heldMerge(site, key);
   if (!held?.tapped) fail(`${key} isn't waiting on a Merge tap`);
   try {
-    const { repo, dir } = held;
-    const { base } = builderRepo(site, { repo: repo ?? (await recordedWorktree(site, key, { dir }))?.repo, id: key.split('/')[1] });
+    const { repo } = held;
+    const { base } = builderRepo(site, { repo: repo ?? (await recordedWorktree(site, key))?.repo, id: key.split('/')[1] });
     const waits = waitLines(site, key, 'land-waiting');
     try {
-      return await finishCard(site, key, { text: `Merged into ${base} on your Merge.`, closing: ['landed-on-merge', { base }], repo, dir, lockWait: { onWait: waits.onWait, onTurn: waits.over }, merge: true });
+      return await finishCard(site, key, { text: `Merged into ${base} on your Merge.`, closing: ['landed-on-merge', { base }], repo, lockWait: { onWait: waits.onWait, onTurn: waits.over }, merge: true });
     } finally {
       await waits.over();
     }

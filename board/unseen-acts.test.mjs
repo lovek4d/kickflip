@@ -53,7 +53,6 @@ async function wake(during = async () => {}) {
 /** @type {Record<string, [() => Promise<any>, RegExp]>} */
 const ACTS = {
   'a message': [() => event('item-message', { key: 'w/A1', text: 'Make it blue' }), /Make it blue/],
-  'an edited ask': [() => event('ask-edited', { id: 'a1', text: 'One, in blue' }), /edited: use the new text[^]*One, in blue/],
   'a Start': [start, /the owner tapped Start\. Judge the staged task/],
   'an answer': [() => event('owner-answer', { id: 'q1', choice: 'B', note: 'Too noisy' }), /answer received to question q1[^]*Too noisy/],
   Done: [() => event('card-done', { key: 'w/A1' }), /A1 marked done/],

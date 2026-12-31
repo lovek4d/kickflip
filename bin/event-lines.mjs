@@ -31,7 +31,7 @@ const openedWords = (w) => `${w.ref ?? w.key}${w.title && w.kind !== 'intake' ? 
 
 // The owner's own words, which bin/wait-events.mjs and hooks-plugin/hooks/board-messages.mjs only signal and
 // board.mjs inbox read hands over (docs/adr/2026-11-18-1300-requests-arrive-as-a-signal-and-inbox-read-hands-over-the-words.md).
-const OWNER_WORDS = ['item-message', 'ask', 'ask-edited'];
+const OWNER_WORDS = ['item-message', 'ask'];
 // Whether event e is the owner's own words: an ask someone else filed (data.asked) is not.
 export const ownerWords = (e) => OWNER_WORDS.includes(e?.kind) && !(e.kind === 'ask' && e.data?.asked);
 // The ids of those the hook signalled a session since its watcher's last wake: {ids: [event id]}.
@@ -101,7 +101,6 @@ export const EVENT_KINDS = {
     : e.data?.quick === true
       ? `${newTask(e, c)}, to build: item triage <its key> --title --summary and its links and no --phase, which stages it; then judge and size it as any staged task`
       : `${newTask(e, c)}: triage it first, from what you know of the board, reading no code: item triage <its key> --title --phase discussing --summary with its links, or --fold-into <task> for a duplicate; then investigate${['builder', 'planner'].includes(e.data?.asked?.by) ? '; if it rests on a claim nobody has checked, brief a reader first (item_brief <its key> --kind reader)' : ''}`) },
-  'ask-edited': { wakes: true, line: (e, c) => `${c} edited: use the new text, and say what changed if you had started` },
   'ask-withdrawn': { wakes: true, line: (e, c) => `${c} deleted: drop it` },
   // [A failed send retries by itself, and an X takes it back](../docs/adr/2026-12-26-1045-a-failed-send-retries-by-itself-and-an-x-takes-it-back.md)
   'send-withdrawn': { wakes: false },
@@ -222,7 +221,7 @@ export async function plainLine(dir, line, waits = []) {
 // that became none.
 async function requestKey(dir, e) {
   if (e.kind === 'item-message') return typeof e.data?.key === 'string' ? e.data.key : null;
-  return (await (await cards()).askCardOf(dir, e.kind === 'ask' ? e.id : e.data?.id))?.key ?? null;
+  return (await (await cards()).askCardOf(dir, e.id))?.key ?? null;
 }
 // docs/adr/2026-12-22-1800-the-orchestrator-hears-a-message-at-once-the-current-tasks-first.md
 // The owner-words events split by the card the orchestrator is working on (board/topic.mjs heldTopic).
@@ -260,10 +259,10 @@ export function toldAlready(logLines) {
 // The line that signals owner-words event e: what came in, on which card, and the read that hands it over.
 export async function signalLine(dir, e) {
   const key = await requestKey(dir, e);
-  const card = await cardName(dir, key ?? `ask:${e.kind === 'ask' ? e.id : e.data?.id}`).catch(() => key);
+  const card = await cardName(dir, key ?? `ask:${e.id}`).catch(() => key);
   // An ask from outside the board is one a Slack DM filed.
   const slack = e.kind === 'ask' ? outsideOf(e) : null;
-  const what = e.kind === 'ask' ? `new ask${slack ? ` from ${slack.by || 'someone'} via Slack` : ''}` : e.kind === 'ask-edited' ? 'ask edited'
+  const what = e.kind === 'ask' ? `new ask${slack ? ` from ${slack.by || 'someone'} via Slack` : ''}`
     : e.data?.intent === 'build' ? 'Start asked' : e.data?.slack?.by ? `new reply from ${e.data.slack.by} via Slack` : 'new reply';
   return `${what} on ${card}: inbox read${key ? ` ${key}` : ''}`;
 }

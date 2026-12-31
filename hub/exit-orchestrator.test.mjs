@@ -88,6 +88,7 @@ test('on a real hub and boards, exit stops the session alone; a wait it had read
   // The session read the owner's message and was exited before it answered.
   write(path.join(site('shop'), 'data', 'events.jsonl'), `${JSON.stringify({ id: 'm1', ts: at(5), kind: 'item-message', data: { key: 'w/A1', text: 'In red too?' } })}\n`);
   write(path.join(site('shop'), 'data', 'delivered.json'), { since: at(60), events: { m1: at(4) } });
+  write(path.join(site('shop'), 'data', 'messages.json'), { since: at(60), messages: { m1: { read: at(4), taken: null, answered: null } } });
 
   const hub = await inProcessHub(t, { backoff: () => 0 });
   await signal.up();

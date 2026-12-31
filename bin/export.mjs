@@ -11,7 +11,6 @@ import { routeRecord, validRoute } from '../hub/routes.mjs';
 import { cloneRoot } from '../shared/repos.mjs';
 import { runDir } from '../shared/run-dir.mjs';
 import { STARTING_SETTINGS, read as readSettingsFile, update as updateSettings } from '../shared/hub-settings.mjs';
-import { withCodexShareOn } from '../shared/codex.mjs';
 import { nodeBin } from './install.mjs';
 import { joinLine } from './join-folder.mjs';
 import { zipFiles, unzipFiles } from './zip.mjs';
@@ -275,11 +274,12 @@ function refuseTaken(m, route, dir, io) {
   if (fs.existsSync(dir)) io.fail(`${dir} already exists; import never replaces a board's folder`);
 }
 
-// An older kickflip's export holds the hub flag and the prs it read, so the unpacked board takes the board's own migration
-// while its folder is still staged, with the entry as exported: placedEntry leaves the flag out.
-async function landsAsItDid(staged, entry) {
-  const { settleLanding } = await import('../board/migrations.mjs');
-  await settleLanding(staged, entry || {});
+// A board whose data is older than its server would take (../board/migrations.mjs requireMigrated) is refused while its
+// folder is still staged, so nothing is placed.
+async function refuseOlder(route, staged, io) {
+  const { RETIRED, retiredMissing } = await import('../board/migrations.mjs');
+  if (!(await retiredMissing(staged)).length) return;
+  io.fail(`/${route} was exported by a kickflip too old for this one to read, so nothing was imported. Install ${RETIRED.release}, npm i -g @lovek4d/kickflip@${RETIRED.release}, import it there and start the board once, then update kickflip again`);
 }
 
 async function importBoard(file, io) {
@@ -294,7 +294,7 @@ async function importBoard(file, io) {
     // An older kickflip's export has none.
     const times = path.join(stage, BUNDLE, FILE_TIMES);
     if (fs.existsSync(times)) setFileTimes(path.join(stage, BUNDLE, 'site'), JSON.parse(fs.readFileSync(times, 'utf8')).times);
-    await landsAsItDid(path.join(stage, BUNDLE, 'site'), bundle.entry);
+    await refuseOlder(route, path.join(stage, BUNDLE, 'site'), io);
     const site = await io.withLock(async () => {
       const m = io.readManifest();
       refuseTaken(m, route, dir, io);
@@ -305,7 +305,7 @@ async function importBoard(file, io) {
       await writeManifest(m);
       return imported;
     });
-    const settings = withCodexShareOn(pick(bundle.settings || {}, EXPORT_SETTINGS));
+    const settings = pick(bundle.settings || {}, EXPORT_SETTINGS);
     if (Object.keys(settings).length) await updateSettings((current) => ({ ...current, ...settings }));
     return { route, dir, port: site.port, settings: Object.keys(settings), next: closeFirst([route]), join: joinLine(route, site.title) };
   } finally { fs.rmSync(stage, { recursive: true, force: true }); }
@@ -331,7 +331,7 @@ async function importHub(file, io) {
     }
     // An older kickflip's export has none.
     setFileTimes(stage, json(FILE_TIMES)?.times);
-    for (const [route, entry] of Object.entries(sites)) await landsAsItDid(path.join(stage, route), entry);
+    for (const route of Object.keys(sites)) await refuseOlder(route, path.join(stage, route), io);
     const placed = await io.withLock(async () => {
       const m = io.readManifest();
       for (const route of Object.keys(sites)) refuseTaken(m, route, path.join(HOME, 'sites', route), io);
@@ -349,7 +349,7 @@ async function importHub(file, io) {
       return done;
     });
     const carriedSettings = json('settings.json');
-    const settings = withCodexShareOn(Object.fromEntries(Object.entries(carriedSettings || {}).filter(([k]) => !HOST_SETTINGS.includes(k))));
+    const settings = Object.fromEntries(Object.entries(carriedSettings || {}).filter(([k]) => !HOST_SETTINGS.includes(k)));
     // The hub moving in keeps what it has: a starting setting this host's init wrote goes where that hub holds none, as
     // Keep awake off is stored.
     if (carriedSettings) await updateSettings((current) => ({ ...Object.fromEntries(Object.entries(current).filter(([k]) => !Object.hasOwn(STARTING_SETTINGS, k))), ...settings }));

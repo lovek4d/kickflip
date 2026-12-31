@@ -17,11 +17,10 @@ const items = () => read(audit('data', 'items.json')).items;
 const card = (from) => items().find((i) => i.from_ask === from);
 
 // docs/adr/2026-12-02-1430-an-ask-keeps-its-intent-on-every-path.md
-test('an ask sent while the board was down owes the brief its request asks for, with its latest words and files, and notes it carries; an answered one owes none', async () => {
+test('an ask sent while the board was down owes the brief its request asks for, with its words and files, and notes it carries; an answered one owes none', async () => {
   const files = [{ name: 'a.png', url: 'uploads/a.png' }];
   auditEvents(
-    { ...ask('r1', '2026-11-01T10:00:00Z', 'Draw it'), data: { text: 'Draw it', request: 'prototype', files } },
-    { id: 'x1', ts: '2026-11-01T10:05:00Z', kind: 'ask-edited', data: { id: 'r1', text: 'Draw it twice' } },
+    { ...ask('r1', '2026-11-01T10:00:00Z', 'Draw it twice'), data: { text: 'Draw it twice', request: 'prototype', files } },
     { ...ask('r2', '2026-11-01T11:00:00Z', 'Set up'), data: { text: 'Set up', request: 'grill', notes: 'What this task does:\n- Ask.\n', asked: { by: 'onboarding' } } },
     { ...ask('r3', '2026-11-01T12:00:00Z', 'Answered'), data: { text: 'Answered', request: 'grill' } },
     ask('r4', '2026-11-01T13:00:00Z', 'Plain'),
@@ -32,7 +31,7 @@ test('an ask sent while the board was down owes the brief its request asks for, 
   assert.deepEqual(card('r1').briefs, [{ kind: 'prototype', at: '2026-11-01T10:00:00Z', asks: [{ text: 'Draw it twice', files }], tap: true, requests: [{ event: 'r1' }] }]);
   assert.deepEqual(card('r2').briefs, [{ kind: 'grill', at: '2026-11-01T11:00:00Z', ask: { text: 'Set up' }, tap: true, requests: [{ event: 'r2' }] }]);
   assert.match(fs.readFileSync(audit('data', card('r2').plan), 'utf8'), /^# Set up\n\n## Original task\nFiled by the board's onboarding, .*:\n\n> Set up\n\n## Orchestrator triage\n\n## Working notes\nWhat this task does:\n- Ask\.\n$/);
-  assert.match(fs.readFileSync(audit('data', card('r1').plan), 'utf8'), /\n> Draw it twice\n/, "the notes quote the ask's latest words");
+  assert.match(fs.readFileSync(audit('data', card('r1').plan), 'utf8'), /\n> Draw it twice\n/, "the notes quote the ask's words");
   assert.deepEqual([card('r3').briefs, card('r4').briefs], [undefined, undefined]);
 });
 

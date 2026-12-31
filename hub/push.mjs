@@ -225,30 +225,12 @@ export function readSettings(home) {
   return settingsOf(readSettingsFile(home));
 }
 
-// Drops the settings that no longer exist: quiet hours, the `polling` windows and `push` block before them,
-// `autoRestart` and `alerts`, and the notifications' snooze and weekends. The nightly time stays unset, so a hub that
-// had quiet hours reads the 02:00 default
-// ([One nightly time replaces quiet hours, and pushes go only unseen](../docs/adr/2026-12-09-0514-one-nightly-time-replaces-quiet-hours-and-pushes-go-only-unseen.md)).
-// Returns whether it dropped any.
-export async function migrateSettings(home) {
-  let migrated = false;
-  await updateSettings((file) => {
-    const { quiet, push, polling, autoRestart, alerts, ...rest } = file;
-    const { weekends_off, snoozed_until, ...kept } = rest.notifications ?? {};
-    const held = weekends_off !== undefined || snoozed_until !== undefined;
-    if (!held && Object.keys(rest).length === Object.keys(file).length) return file;
-    migrated = true;
-    return held ? { ...rest, notifications: kept } : rest;
-  }, home);
-  return migrated;
-}
-
 // Throws {status: 400} with the validation message; returns the saved settings. A setting the input leaves out keeps
 // its saved value.
 export async function saveSettings(input, home = os.homedir()) {
   const { settings, error } = validate({ ...readSettings(home), ...input });
   if (error) throw Object.assign(new Error(error), { status: 400 });
-  await updateSettings(({ quiet, push, polling, ...rest }) => ({ ...rest, ...settings }), home, {}, Object.keys(input));
+  await updateSettings((file) => ({ ...file, ...settings }), home, {}, Object.keys(input));
   return settings;
 }
 

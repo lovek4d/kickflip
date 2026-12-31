@@ -11,24 +11,17 @@ import { fail, needSite } from './checks.mjs';
 // or another person's message from outside the board.
 export const ownerWrote = (e) => authorOf(e).who === 'love' && e.data?.who !== 'claude' && !outsideOf(e)?.by;
 
-// The owner's messages among events: each ask, thread message and answer they wrote, as {event, ts, text}, its text as
-// last edited and ts when it was last written. An answer's text is its note.
-function messagesOf(events) {
-  const edits = new Map(events.filter((e) => e.kind === 'ask-edited' && typeof e.data?.text === 'string')
-    .sort((a, b) => String(a.ts).localeCompare(String(b.ts))).map((e) => [e.data.id, e]));
-  return events.filter((e) => (['ask', 'owner-answer', ...ITEM_EVENTS].includes(e.kind)) && ownerWrote(e)).map((event) => {
-    const last = edits.get(event.id) ?? event;
-    return { event, ts: String(last.ts), text: String((event.kind === 'owner-answer' ? event.data?.note : last.data?.text) ?? '').trim() };
-  });
+// The owner's messages: each ask, thread message and answer they wrote, as {event, ts, text}. An answer's text is its
+// note.
+export async function ownerMessages(site) {
+  const wrote = (await shownEvents(site)).filter((e) => (['ask', 'owner-answer', ...ITEM_EVENTS].includes(e.kind)) && ownerWrote(e));
+  return wrote.map((event) => ({ event, ts: String(event.ts), text: String((event.kind === 'owner-answer' ? event.data?.note : event.data?.text) ?? '').trim() }));
 }
-export const ownerMessages = async (site) => messagesOf(await shownEvents(site));
 
-// The owner's message event id names, for the command flag that takes it; an edit's id names the message it edited.
-// → {event, ts, text}; refuses an id that names none.
+// The owner's message event id names, for the command flag that takes it. → {event, ts, text}; refuses an id that names
+// none.
 export async function ownerMessage(site, id, flag) {
-  const events = await shownEvents(needSite(site));
-  const edit = events.find((e) => e.id === id && e.kind === 'ask-edited');
-  return messagesOf(events).find((m) => m.event.id === (edit ? edit.data?.id : id))
+  return (await ownerMessages(needSite(site))).find((m) => m.event.id === id)
     ?? fail(`${flag} takes the event id of a message the owner wrote on this board, as item thread prints it after "love"; "${id}" names none`);
 }
 

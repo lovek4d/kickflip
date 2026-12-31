@@ -1,12 +1,11 @@
 // [Every agent run keeps its figures for good](../docs/adr/2026-12-18-2030-every-agent-run-keeps-its-figures-for-good.md):
-// each ended run's cost, tokens, time and ending, on its record, from its launch to the fill-in of runs before it.
+// each ended run's cost, tokens, time and ending, on its record.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { at, board, home, onHome, read, site, write } from './board-fixture.mjs';
-import { runMigrations } from './migrations.mjs';
-import { fillInRuns, settleRuns, trackRun } from './run-figures.mjs';
+import { settleRuns, trackRun } from './run-figures.mjs';
 import * as store from './store.mjs';
 
 const LOG1 = 'builder-A1-2026-12-18T10-00-00-000Z.log';
@@ -103,38 +102,6 @@ test('a resume and a fresh start over the record each keep the runs before them,
   assert.deepEqual(read(recordOf()).runs.map((r) => [r.log, r.cost]), [[LOG1, 1], [LOG2, 2]]);
   await settleRuns(audit());
   assert.equal(read(recordOf()).runs.length, 2);
-});
-
-test('the first start fills in the runs whose logs are still there, and a second adds nothing', async (t) => {
-  onHome(t);
-  const tree = at('kickflip', 'worktrees', 'audit', 'A1');
-  const planner = 'planner-A1-2026-12-18T09-00-00-000Z.log';
-  // The record names its last run; the resume before it left only its log, known by the worktree it ran in.
-  write(recordOf(), record({ worktree: { path: tree }, session: { id: 's2', pid: 2 ** 22 + 1, log: LOG2, at: '2026-12-18T12:00:01.000Z' }, done: '2026-12-18T12:30:00.000Z' }));
-  write(recordOf('A1@grill'), { label: 'Grill', kind: 'grill', model: 'opus', started: LAUNCHED, done: ENDED, session: { pid: 2 ** 22 + 2, log: planner, at: '2026-12-18T09:00:01.000Z' } });
-  writeLog(LOG1, init(tree), result(1));
-  writeLog(LOG2, init(tree), result(2));
-  writeLog(planner, init('/repo'), result(0.5));
-  writeLog('builder-Z9-2026-12-18T08-00-00-000Z.log', init('/another/board/Z9'), result(7));
-  writeLog('lander-audit__A1-2026-12-18T13-00-00-000Z.log', init(tree), 'landed');
-  const said = [];
-  assert.ok((await runMigrations('board', { site: audit(), log: (l) => said.push(l), error: (...e) => assert.fail(e.join(' ')) })).includes('run-figures'));
-  assert.ok(said.includes('kept the figures of 3 runs'), said.join('\n'));
-  const kept = () => [read(recordOf()).runs.map((r) => [r.log, r.role, r.cost]), read(recordOf('A1@grill')).runs.map((r) => [r.log, r.role, r.cost])];
-  const once = [[[LOG1, 'builder', 1], [LOG2, 'builder', 2]], [[planner, 'grill', 0.5]]];
-  assert.deepEqual(kept(), once);
-  assert.deepEqual(await fillInRuns(audit()), []);
-  assert.deepEqual(kept(), once);
-});
-
-test('the fill-in leaves a run still going to be kept as it ends', async () => {
-  writeLog(LOG1, init());
-  write(recordOf(), record());
-  assert.deepEqual(await fillInRuns(audit(), { starts: running(41), home }), []);
-  assert.deepEqual([read(recordOf()).runs, openRuns()[LOG1].pid], [undefined, 41]);
-  writeLog(LOG1, init(), result(3));
-  await settleRuns(audit(), { starts: running(), home });
-  assert.deepEqual(read(recordOf()).runs.map((r) => r.cost), [3]);
 });
 
 test("a run whose log went before its figures were read is kept with what it cost unknown", async () => {

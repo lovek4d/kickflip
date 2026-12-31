@@ -2063,7 +2063,7 @@ test("a builder line shows the progress and its age, not who is building", () =>
 });
 
 // docs/adr/2026-11-12-0228-new-asks-sit-in-a-new-strip-above-the-lanes.md
-test("an ask in the New strip reads the owner's whole message, then whether it was moved or edited and a grey waiting… or a blue thinking…, with delete; an ingested one links to its card, in blue, with Dismiss", () => {
+test("an ask in the New strip reads the owner's whole message, then whether it was moved and a grey waiting… or a blue thinking…, with delete; an ingested one links to its card, in blue, with Dismiss", () => {
   const sent = ago(1);
   const ask = (extra) => ({ kind: 'work', id: 'T-3', key: 'w/T-3', ref: 'T-3', isNew: true, created: sent, ask: { eventId: 'a1', askedAt: sent, canEdit: true, text: 'Fix <it>\nand more', files: [], ...extra } });
   const strip = (items, merges = []) => ui.newStrip(ui.newEntries({ items, merges }, {}));
@@ -2073,7 +2073,7 @@ test("an ask in the New strip reads the owner's whole message, then whether it w
   const triaging = '<span class="pickup-wait gray-pulse" data-since="[^"]+" data-word="waiting…"><span class="it it-current"><span class="it-i it-pulse" aria-hidden="true"></span></span>waiting…(?: \\([^)]+\\))?</span>';
   assert.match(strip([ask({ state: 'waiting' })]), /<div class="new-msg md"><p>Fix &lt;it&gt;<br>and more<\/p><\/div>/);
   assert.match(strip([ask({ state: 'waiting' })]), new RegExp(triaging));
-  assert.match(strip([ask({ state: 'working', edited: true })]), /<div class="new-line sub"><span class="new-time">[^<]+<\/span> · Edited · <span class="new-thinking"><span class="it it-current"><span class="it-i it-pulse" aria-hidden="true"><\/span><\/span>thinking…<\/span><\/div>/);
+  assert.match(strip([ask({ state: 'working' })]), /<div class="new-line sub"><span class="new-time">[^<]+<\/span> · <span class="new-thinking"><span class="it it-current"><span class="it-i it-pulse" aria-hidden="true"><\/span><\/span>thinking…<\/span><\/div>/);
   // docs/adr/2026-11-14-2340-handoff-moves-a-ticket-to-another-board-and-leaves-a-pointer.md: a handed ask's source
   // line links the card it came from, and the sender's note is quoted under the message.
   const handed = strip([ask({ state: 'waiting', from: { words: '/orch · A1', link: '/orch/#selectedCard=w%2FA1' }, note: 'Yours <now>' })]);
@@ -2582,9 +2582,7 @@ test('a "Resumed" line stored cut, its whole text in its detail, draws whole wit
   assert.doesNotMatch(html, /<details|…/);
 });
 
-test('a message edited before thread edits went says so beside its author, as a moved one does', () => {
-  const html = ui.threadMessages([{ ts: ago(1), who: 'love', via: 'site', kind: 'item-message', text: 'Fix it well', edited: true, eventId: 'e1', reply: null, state: 'waiting' }]);
-  assert.match(text(html), /^You Fix it well \S.* · Edited · waiting… \(1h\)$/);
+test('a moved message says so beside its author', () => {
   const moved = ui.threadMessages([{ ts: ago(1), who: 'love', via: 'ask', kind: 'ask', text: 'Swipe the gallery', moved: true, eventId: 'a1', reply: null, state: 'answered' }]);
   assert.match(text(moved), /^You Swipe the gallery \S.* · Moved$/);
 });

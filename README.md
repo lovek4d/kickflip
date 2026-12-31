@@ -67,7 +67,7 @@ Open that address on your phone, and add it to your home screen to get push noti
 - `kickflip feedback`: open a GitHub issue form with your versions filled in
 - `kickflip update`: install the latest version
 
-Updating from a version older than 0.29.2 takes two steps: `npm i -g @lovek4d/kickflip@0.29.2`, let the hub start once so it and its boards migrate their data, then `kickflip update`. A later version refuses to start a board or hub whose data 0.29.2 hasn't migrated, and says so.
+Updating from a version older than 0.34.0 takes two steps: `npm i -g @lovek4d/kickflip@0.34.0`, let the hub start once so it and its boards migrate their data, then `kickflip update`. A later version refuses to start a board or hub, or to import a board, whose data 0.34.0 hasn't migrated, and says so.
 
 Run `kickflip --help` for everything.
 

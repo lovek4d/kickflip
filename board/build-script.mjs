@@ -139,7 +139,7 @@ export async function deleteScript(site, name, repo) {
   await scriptSaved(site, name);
 }
 
-// The scripts in dir, a scripts folder, sorted: a save's lock there and a copy the move kept (scripts-to-repo.mjs) are none.
+// The scripts in dir, a scripts folder, sorted: a save's lock there and an older kept-<name>-from-<route> are none.
 export function scriptsHeldIn(dir) {
   let entries;
   try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { if (e.code === 'ENOENT') return []; throw e; }

@@ -9,6 +9,7 @@ import { once } from 'node:events';
 import { startBoard } from '../shared/start-board.mjs';
 import { freePorts } from '../shared/test-helpers.mjs';
 import { editJSON } from './files.mjs';
+import { withStarts } from './started-fixture.mjs';
 import { writeBrief } from './store.mjs';
 
 // docs/adr/2026-12-30-1843-a-board-server-launches-agents-only-while-it-answers.md
@@ -31,7 +32,7 @@ function newBoard(route, items) {
   fs.mkdirSync(path.dirname(manifest), { recursive: true });
   write(manifest, { sites: { [route]: { dir: site, port: 1, cmd: ['node', '/x/board/server.mjs'], branch: 'main', local: true, owner: { repo: clone } } } });
   write(path.join(site, 'board.json'), { title: route, items: 'data/items.json', slug: 't' });
-  write(path.join(site, 'data', 'items.json'), { items });
+  write(path.join(site, 'data', 'items.json'), { items: withStarts(items) });
   return { site, clone };
 }
 

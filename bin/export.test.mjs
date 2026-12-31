@@ -9,6 +9,7 @@ import { fakeGh } from '../shared/fake-gh.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 import { nodeBin } from './install.mjs';
 import { zipFiles, unzipFiles } from './zip.mjs';
+import { RETIRED } from '../board/migrations.mjs';
 
 const SKILL = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const root = fs.realpathSync(tempDir('export-'));
@@ -435,57 +436,39 @@ test('both exports name the branches not pushed, the uncommitted work and the sc
   assert.deepEqual(one.made.scripts_left, []);
 });
 
-// [Landing shows on every board on a Git repo](../docs/adr/2026-12-25-0602-landing-shows-on-every-board-on-a-git-repo.md)
-test('an export an older kickflip wrote, of a board or a hub, lands as it did once imported, and one made since keeps the Draft PR picked', async () => {
-  const local = { github: 'o/r', local: true };
-  // Each board's exported entry, stored prs and whether its ledger has the Landing migration, with the prs import leaves.
-  /** @type {Record<string, any[]>} */
-  const boards = {
-    'flag-clone': [{ hub: true, github: 'o/r' }, undefined, false, false],
-    folder: [local, true, false, undefined],
-    'flag-folder': [{ ...local, hub: true }, true, false, true],
-    clone: [{ github: 'o/r' }, undefined, false, undefined],
-    since: [local, true, true, true],
+// docs/adr/2026-12-10-2030-a-ledger-without-the-retired-migrations-is-refused.md
+test('an export from before 0.34.0, of a board or a hub, is refused with what to do and places nothing, and one 0.34.0 wrote keeps its Draft PR', async () => {
+  const files = (route, migrated) => ({ 'board.json': { title: route, items: 'data/items.json', prs: true }, 'data/items.json': { items: [] }, 'data/migrated.json': { migrated } });
+  const entry = { github: 'o/r', local: true };
+  const older = RETIRED.board.filter((id) => id !== 'drop-hub-flag');
+  const refused = (route) => new RegExp(`/${route} was exported by a kickflip too old for this one to read, so nothing was imported\\. Install 0\\.34\\.0, npm i -g @lovek4d/kickflip@0\\.34\\.0, import it there and start the board once, then update kickflip again`);
+  const hubZip = (name, boards) => {
+    const named = {
+      'hub.json': { kickflip_hub_export: 1 }, 'manifest.json': { sites: Object.fromEntries(Object.keys(boards).map((route) => [route, { title: route, ...entry }])) },
+      ...Object.fromEntries(Object.entries(boards).flatMap(([route, migrated]) => Object.entries(files(route, migrated)).map(([f, v]) => [`sites/${route}/${f}`, v]))),
+    };
+    const zip = path.join(root, name);
+    fs.writeFileSync(zip, zipFiles(Object.entries(named).map(([n, v]) => ({ name: `kickflip-hub/${n}`, data: Buffer.from(JSON.stringify(v)) }))));
+    return zip;
   };
-  const files = (route) => {
-    const [, prs, ran] = boards[route];
-    return { 'board.json': { title: route, items: 'data/items.json', ...(prs === undefined ? {} : { prs }) }, 'data/items.json': { items: [] }, 'data/migrated.json': { migrated: ['reader', ...(ran ? ['drop-hub-flag'] : [])] } };
-  };
-  const landed = (home) => Object.fromEntries(Object.keys(boards).map((route) => {
-    assert.ok(!('hub' in read(kf(home, 'manifest.json')).sites[route]), route);
-    assert.ok(read(kf(home, 'sites', route, 'data', 'migrated.json')).migrated.includes('drop-hub-flag'), route);
-    return [route, read(kf(home, 'sites', route, 'board.json')).prs];
-  }));
-  const expected = Object.fromEntries(Object.entries(boards).map(([route, [, , , after]]) => [route, after]));
-
-  const zip = path.join(root, 'older.zip');
-  const named = {
-    'hub.json': { kickflip_hub_export: 1 }, 'manifest.json': { sites: Object.fromEntries(Object.entries(boards).map(([route, [entry]]) => [route, { title: route, ...entry }])) },
-    ...Object.fromEntries(Object.keys(boards).flatMap((route) => Object.entries(files(route)).map(([f, v]) => [`sites/${route}/${f}`, v]))),
-  };
-  fs.writeFileSync(zip, zipFiles(Object.entries(named).map(([name, v]) => ({ name: `kickflip-hub/${name}`, data: Buffer.from(JSON.stringify(v)) }))));
-  const whole = path.join(root, 'older-hub');
-  fs.mkdirSync(whole);
-  json(await cli(whole, ['import', zip]));
-  assert.deepEqual(landed(whole), expected);
-  // An older hub's Codex choice lands as On.
-  const shared = path.join(root, 'older-codex.zip');
-  const carried = { ...named, 'settings.json': { codexShare: 'always' } };
-  fs.writeFileSync(shared, zipFiles(Object.entries(carried).map(([name, v]) => ({ name: `kickflip-hub/${name}`, data: Buffer.from(JSON.stringify(v)) }))));
-  const moved = path.join(root, 'older-codex');
-  fs.mkdirSync(moved);
-  json(await cli(moved, ['import', shared]));
-  assert.equal(read(kf(moved, 'settings.json')).codexShare, 'on');
-
-  const single = path.join(root, 'older-boards');
-  fs.mkdirSync(single);
-  for (const route of Object.keys(boards)) {
+  const boardTgz = (route, migrated) => {
     const stage = path.join(root, 'older-stage', route);
-    write(path.join(stage, 'kickflip-board', 'export.json'), { kickflip_export: 1, route, entry: { title: route, ...boards[route][0] } });
-    for (const [f, v] of Object.entries(files(route))) write(path.join(stage, 'kickflip-board', 'site', f), v);
+    write(path.join(stage, 'kickflip-board', 'export.json'), { kickflip_export: 1, route, entry: { title: route, ...entry } });
+    for (const [f, v] of Object.entries(files(route, migrated))) write(path.join(stage, 'kickflip-board', 'site', f), v);
     const tgz = path.join(root, `older-${route}.tgz`);
     execFileSync('tar', ['-czf', tgz, '-C', stage, 'kickflip-board'], { env: { ...process.env, COPYFILE_DISABLE: '1' } });
-    json(await cli(single, ['import', tgz]));
+    return tgz;
+  };
+  const home = path.join(root, 'older');
+  fs.mkdirSync(home);
+  for (const file of [hubZip('older.zip', { now: RETIRED.board, then: older }), boardTgz('then', older)]) {
+    const r = await cli(home, ['import', file]);
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, refused('then'));
+    assert.deepEqual(['now', 'then'].filter((route) => fs.existsSync(kf(home, 'sites', route))), []);
+    assert.ok(!fs.existsSync(kf(home, 'manifest.json')) || !Object.keys(read(kf(home, 'manifest.json')).sites ?? {}).length);
   }
-  assert.deepEqual(landed(single), expected);
+  json(await cli(home, ['import', hubZip('now.zip', { hubbed: RETIRED.board })]));
+  json(await cli(home, ['import', boardTgz('alone', RETIRED.board)]));
+  for (const route of ['hubbed', 'alone']) assert.equal(read(kf(home, 'sites', route, 'board.json')).prs, true, route);
 });

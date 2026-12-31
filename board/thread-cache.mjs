@@ -15,8 +15,8 @@ import { routeRecord } from '../hub/routes.mjs';
 //   frozen line is the same content; a line cards.mjs readThreadLog marks over is a new copy each read. The processes of
 //   the wait lines, which waitsOver asks whether they still run, are keyed by the lines waitsOver ends.
 // - events, owner, index: threadsOf passes index, which threadOf reads its events and the owner's questions through:
-//   the events of the card and of its asks (byKey, asks) in log order with their replies, its topic's answers, its
-//   script events, and the edits of its events; and of its topic's questions the fields threadOf reads (questionKey),
+//   the events of the card and of its asks (byKey, asks) in log order with their replies, its topic's answers and its
+//   script events; and of its topic's questions the fields threadOf reads (questionKey),
 //   as their other fields (an option's diagram and description) are most of owner.json.
 // - delivered, messages: each of those events' stamp and record, delivered.since, and whether messages.since is.
 // - cards: every card's ref, since a line may name any card; hashed once per build, so each thread's key holds the
@@ -46,7 +46,7 @@ function keyOf(key, { lines = [], index, delivered = {}, messages = {}, actedAt 
   const events = [...own, ...(index.answers.get(`item:${key}`) || []), ...askIds.map((id) => index.asks.get(id)).filter(Boolean)];
   const marks = events.map((e) => [routeRecord(delivered.events || {}, e.id), routeRecord(messages.messages || {}, e.id)]);
   return JSON.stringify([key, lines.map(storedKey), [...waitsOver(lines)], events, marks, delivered.since, Boolean(messages.since),
-    (index.questions.get(`item:${key}`) || []).map(questionKey), index.scripts.get(key), events.map((e) => [index.edits.get(e.id), index.editFiles.get(e.id)]),
+    (index.questions.get(`item:${key}`) || []).map(questionKey), index.scripts.get(key),
     cardsKey, actedAt, closed, clearedAt, lastClose, noReply, fromAsk, sorted, links, Object.entries(agents).map(([name, record]) => [name, storedKey(record)]), subagents, reports, landUnderWay, moved]);
 }
 

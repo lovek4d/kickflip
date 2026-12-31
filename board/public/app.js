@@ -60,32 +60,12 @@ window.BoardView = (function () {
     globalThis.document?.addEventListener?.('visibilitychange', () => { if (document.hidden) keepForReload(); });
   }
 
-  // Every board shares the hub's one origin, so each keeps its keys under site:<route>:. Thread drafts from before
-  // drafts lived on the server (drafts.js) are per card and keep their own keys.
+  // Every board shares the hub's one origin, so each keeps its keys under site:<route>:.
   function storeFor(route) {
-    const keyOf = (k) => (/^draft:(?!ask$)/.test(k) ? k : `site:${route}:${k}`);
-    // The keys boards kept unprefixed move once, to the first board opened; a key whose new name is taken stays.
-    try {
-      const old = [];
-      for (let i = 0; i < localStorage.length; i++) old.push(localStorage.key(i));
-      // Read marks moved to the board (docs/adr/2026-11-05-0910-read-marks-live-on-the-board.md), so this browser's old copies go.
-      for (const k of old.filter((k) => /^(site:[\w-]+:)?(seenThreads|dismissedAnswers)$/.test(k))) localStorage.removeItem(k);
-      // The saved copy moved to IndexedDB (docs/adr/2026-11-05-1819-the-board-syncs-by-change-number.md).
-      // The board filter is kept until reload, not on the device (docs/adr/2026-11-17-2000-one-board-filter-replaces-waiting-on-you.md).
-      for (const k of old.filter((k) => /^(site:[\w-]+:)?boardFilter$/.test(k))) localStorage.removeItem(k);
-      for (const k of old.filter((k) => k === 'boardSnapshots' || k.startsWith('boardSnapshot:'))) localStorage.removeItem(k);
-      // Open cards live only in the page (docs/adr/2026-12-21-0123-open-cards-live-only-in-the-page.md), so a stored set goes.
-      for (const k of old.filter((k) => /^(site:[\w-]+:)?openItems$/.test(k))) localStorage.removeItem(k);
-      for (const k of old.filter((k) => /^(wave|lanes|draft:ask|foldOpen:.+)$/.test(k))) {
-        if (localStorage.getItem(keyOf(k)) != null) continue;
-        localStorage.setItem(keyOf(k), localStorage.getItem(k));
-        localStorage.removeItem(k);
-      }
-    } catch { /* no storage: nothing to move */ }
+    const keyOf = (k) => `site:${route}:${k}`;
     return {
       get(k, d) { try { const v = localStorage.getItem(keyOf(k)); return v == null ? d : JSON.parse(v); } catch { return d; } },
       set(k, v) { try { localStorage.setItem(keyOf(k), JSON.stringify(v)); } catch {} },
-      remove(k) { try { localStorage.removeItem(keyOf(k)); } catch {} },
     };
   }
 
@@ -322,7 +302,7 @@ window.BoardView = (function () {
         B.renderWaits(d);
         B.paintMain();
         B.takeMarks(d.items);
-        B.drafts.take(d.drafts, d.items.map((i) => i.key));
+        B.drafts.take(d.drafts);
         BoardUI.questionDrafts.take(d.drafts);
         globalThis.BoardUI.formDrafts.take(B.site.root, d.drafts);
         for (const it of d.items) if (state.openItems.has(it.key)) markSeen(it);

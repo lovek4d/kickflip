@@ -10,7 +10,6 @@ import { fileURLToPath } from 'node:url';
 import { chromeInstalled, sharedChrome } from '../shared/test-helpers.mjs';
 import { openTab } from '../shared/chrome.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
-import { MIGRATIONS } from './migrations.mjs';
 import { cardPrototypesOf, packOf } from './prototype-pack.mjs';
 import { freshSync, keptOf, patchSince, stamp } from './sync.mjs';
 
@@ -72,31 +71,6 @@ test("a task brings each recorded prototype of its rounds and thread, and an edi
   assert.equal((await packOf(site, { topic: 'one', title: 'One', options: designs('A'), scripts: 'none' })).scripts, 'none');
   optionFiles(site, { 'one/A.js': 'export const n = 100;' });
   assert.equal((await cardPrototypesOf(site, items))['w/A'].one.files['kept:one/A.js'], 'export const n = 100;');
-});
-
-// [A prototype has options, versions and rounds](../docs/adr/2026-12-25-0540-a-prototype-has-options-versions-and-rounds.md)
-test("a pack made before the migration of a prototype's words is made again after it, and the next sync brings it", async () => {
-  const site = tempDir('pack-');
-  const calls = (args) => `export const render = (stage) => { PrototypeSwitcher.mount({ ${args}: {}, render() {} }); };`;
-  optionFiles(site, { 'demo/A.js': calls('takes') });
-  const record = { id: 'demo', topic: 'demo', title: 'Demo' };
-  write(path.join(site, 'data', 'prototypes.json'), { prototypes: [{ ...record, takes: designs('A') }] });
-  const file = 'kept:demo/A.js';
-  const items = [{ key: 'w/A', lane: 'todo', title: 'A', prototypes: { pages: [{ url: 'prototype-demo.html' }] } }];
-  // As the server from before packed it: the same files, under the old name.
-  const { options, ...rest } = await packOf(site, { ...record, options: designs('A') });
-  assert.equal(rest.files[file], calls('takes'));
-  const old = { 'w/A': { demo: { ...rest, takes: options } } };
-  const stamped = (sync, cardPrototypes) => {
-    const kept = { ...keptOf({ threadViews: {}, cardNotes: {}, cardResolved: {}, cardRuns: {}, cardPrototypes }, items), threads: new Map() };
-    return { ...stamp(sync, { generatedAt: '2026-12-25T10:00:00Z', items, owner: [], ownerTopics: [] }, kept), kept };
-  };
-  const was = stamped(freshSync(1000), old);
-
-  await MIGRATIONS.find((m) => m.id === 'prototype-options').run({ site });
-  const now = stamped(was.sync, await cardPrototypesOf(site, items));
-  const { demo } = patchSince(now.sync, now.board, was.board.version, now.kept).prototypes['w/A'];
-  assert.deepEqual([demo.options, demo.takes, demo.files[file]], [options, undefined, calls('prototypeOptions')]);
 });
 
 // The page's scripts that keep and clean up, over caches the test reads.

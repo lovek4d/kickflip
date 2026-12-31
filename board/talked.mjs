@@ -10,12 +10,12 @@ import { isOwnerAct, noteAct } from './unseen-acts.mjs';
 const isOwnersWord = (e) => ['item-message', 'owner-answer'].includes(e.kind) && ownerWrote(e);
 
 // Which of events are on a task, as a lookup: (item file slug, item) → them, in the order given. One on an ask's own
-// thread, or the ask's edit, is on the task the ask became or was folded into; the ask itself is on none.
+// thread is on the task the ask became or was folded into; the ask itself is on none.
 async function onTask(site, events) {
   const topics = new Map(((await readJSON(path.join(site, 'data', 'owner.json'), {})).items || []).map((q) => [q.id, q.topic]));
   const { links = {} } = await readJSON(path.join(site, 'data', 'ask-links.json'), {});
   const on = Map.groupBy(events, (e) => {
-    const topic = e.kind === 'owner-answer' ? topics.get(e.data?.id) : e.kind === 'ask-edited' ? `ask:${e.data?.id}` : e.data?.key;
+    const topic = e.kind === 'owner-answer' ? topics.get(e.data?.id) : e.data?.key;
     const key = String(topic ?? '').replace(/^item:/, '');
     return (key.startsWith('ask:') && links[key.slice(4)]) || key;
   });

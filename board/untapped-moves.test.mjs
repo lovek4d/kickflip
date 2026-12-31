@@ -3,8 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import path from 'node:path';
-import { at, boardWorktree, branches, commit, git, heldBoard, home, itemOf, launched, onHome, onOrch, read, scratchRepo, site, tapMerge, wave, worktree, write } from './board-fixture.mjs';
+import { at, itemOf, onHome, onOrch, site, wave, write } from './board-fixture.mjs';
 import * as runs from './runs.mjs';
 import { movesOf } from './domain.mjs';
 import { shownCard } from './cards.mjs';
@@ -73,57 +72,4 @@ test('a task back in Todo is in the phase it left, and one never readied or talk
 test("the settle pass moves a task back to Todo in the phase it left", () => {
   const item = (phase, todoPhase) => ({ kind: 'work', key: 'w/A1', lane: 'todo', phase, todoPhase, storedLane: 'review', storedPhase: null, deps: [] });
   assert.deepEqual(movesOf({ items: [item('discussing', 'discussing')] }).map((m) => [m.to, m.phase]), [['todo', 'discussing']]);
-});
-
-test('land --dir on a board task holds for the owner’s Merge with Auto-merge off, and closes it with it on', async () => {
-  const repo = scratchRepo();
-  heldBoard();
-  card({ phase: 'ready' });
-  launched('orch', 'w/A1');
-  // A build whose record is in a folder off the board: land --dir names that folder.
-  const off = path.join(home, 'off');
-  const started = await onOrch('builder', 'start', 'w/A1', '--worktree', '--repo', repo, '--dir', off);
-  assert.equal(started.code, 0, started.err);
-  const tree = [worktree(), boardWorktree()].find((dir) => fs.existsSync(dir));
-  commit(tree, 'work.txt', 'built\n', 'feat(board): work');
-  const main = git(repo, 'rev-parse', 'main');
-  const held = await onOrch('land', 'w/A1', '--dir', off, '--text', 'Checked.');
-  assert.equal(held.code, 0, held.err);
-  assert.match(held.out, /verified; waits for your Merge/);
-  assert.deepEqual([itemOf().lane, git(repo, 'rev-parse', 'main'), fs.existsSync(tree)], ['review', main, true]);
-
-  write(site('orch', 'board.json'), { ...read(site('orch', 'board.json')), auto_merge: true });
-  const landed = await onOrch('land', 'w/A1', '--dir', off, '--text', 'Checked.');
-  assert.equal(landed.code, 0, landed.err);
-  assert.equal(itemOf().lane, 'done');
-  assert.deepEqual([fs.existsSync(tree), branches(repo)], [false, ['main']]);
-});
-
-test("the owner's Merge on a task held by land --dir lands that folder's build", async () => {
-  const repo = scratchRepo();
-  heldBoard();
-  card({ phase: 'ready' });
-  launched('orch', 'w/A1');
-  const off = path.join(home, 'off');
-  assert.equal((await onOrch('builder', 'start', 'w/A1', '--worktree', '--repo', repo, '--dir', off)).code, 0);
-  const tree = [worktree(), boardWorktree()].find((dir) => fs.existsSync(dir));
-  commit(tree, 'work.txt', 'built\n', 'feat(board): work');
-  assert.equal((await onOrch('land', 'w/A1', '--dir', off, '--text', 'Checked.')).code, 0);
-  assert.equal(itemOf().merge_ready.dir, off);
-  tapMerge();
-  const merged = await onOrch('merge', 'w/A1');
-  assert.equal(merged.code, 0, merged.err);
-  assert.equal(git(repo, 'show', 'main:work.txt'), 'built');
-  assert.deepEqual([itemOf().lane, itemOf().closed.by], ['done', 'land']);
-});
-
-test('land --dir refuses while the folder’s build has judgment calls nobody verified', async () => {
-  const repo = scratchRepo();
-  card({ phase: 'ready' });
-  const off = path.join(home, 'off');
-  assert.equal((await onOrch('builder', 'start', 'w/A1', '--worktree', '--repo', repo, '--dir', off)).code, 0);
-  assert.equal((await onOrch('builder', 'call', 'w/A1', 'Found: a thing', '--dir', off)).code, 0);
-  const r = await onOrch('land', 'w/A1', '--dir', off, '--text', 'Checked.');
-  assert.match(r.err, /w\/A1 has judgment calls nobody verified yet/);
-  assert.notEqual(itemOf().lane, 'done');
 });

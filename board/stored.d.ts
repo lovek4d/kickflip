@@ -333,7 +333,7 @@ export interface Item {
   /** its draft PRs are being marked ready by process pid since at (ready-tap.mjs) */
   readying?: { at: string; pid: number };
   /** repo and dir are its land's --repo and --dir, which the Merge lands from */
-  merge_ready?: { branch: string; at: string; repo?: string; dir?: string; tapped?: string; stopped?: string; stopped_by?: string };
+  merge_ready?: { branch: string; at: string; repo?: string; tapped?: string; stopped?: string; stopped_by?: string };
   /** what auto merge was refused on its PRs (pr-refused.mjs) */
   pr_refused?: { repo: string; pr: number; head: string; why: 'merge' | 'update'; said: string; state?: string; read?: string | null; base?: string; onto?: string; at: string }[];
   /** the updates of its PRs' branches with their base that auto merge asked GitHub for, from the head it had (hub/auto-merge.mjs) */
@@ -414,8 +414,7 @@ export interface Question {
   reask_of?: string;
   next_gate?: unknown;
   source?: unknown;
-  // card: the name task had before, which migrations.mjs stripDeadFields renames.
-  suggested?: { task?: string; card?: string; [field: string]: unknown };
+  suggested?: { task?: string; [field: string]: unknown };
   url?: string;
   /** the asker says a question with no url is about none of its task's pages (prototypes.mjs checkPageLinked) */
   no_page?: boolean;
@@ -441,13 +440,11 @@ export interface ScriptTimesFile {
 }
 
 // data/messages.json (messages.mjs): each message in a thread the orchestrator read, by its event's id, and when the board
-// began to keep them. by is the command that answered it, null on one answered before then. text_read is when the
-// orchestrator was last handed an edited ask's text.
+// began to keep them. by is the command that answered it, null on one answered before then.
 export interface MessageRecord {
   read: string | null;
   taken: string | null;
   answered: { at: string; by: string | null } | null;
-  text_read?: string;
 }
 export interface MessagesFile {
   since?: string;

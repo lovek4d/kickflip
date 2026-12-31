@@ -5,6 +5,9 @@ Status: accepted (owner, T-693, 11/17: "drop edit from the new section (and anyw
 Supersedes [edits save when focus leaves them](2026-11-16-2000-edits-save-when-focus-leaves-them.md)
 for a New ask's edit box; the rules editor keeps its own edit-on-leave.
 
+Superseded in part by [upgrades from before 0.34.0 go](2026-12-31-2002-upgrades-from-before-0-34-0-go.md): the board
+server no longer reads an `ask-edited` event.
+
 An ask in the New strip carries Delete only. The pencil, the edit box in place of the
 text, the `edit:<ask id>` composer and the page's state for open edit boxes are gone.
 Edit was only ever on a New ask: no thread message, card or hub New task had one, and the

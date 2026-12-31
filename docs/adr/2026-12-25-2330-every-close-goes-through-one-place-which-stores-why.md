@@ -51,8 +51,8 @@ Asked whether a PR closed without merging should close its task, the owner said 
   merged before the task was handed over (`handed_over_at`). A merge the hub finds later still closes it.
 - **The owner's Done on such a task closes its ticket too**, as it does on any other.
 - **A merge resolves the task's open questions**, whichever command or poll finds it.
-- **A task held for the owner's Merge by `land --dir` keeps that folder and repo** on `merge_ready`, so the tap lands the
-  same build.
+- **A task held for the owner's Merge by `land --repo` keeps that repo** on `merge_ready`, so the tap lands the same
+  build.
 - **A migration gives each task already in Done its cause**, the archive's too: `tap` where `owner_closed` said so, else
   `earlier`. It brings none back open.
 

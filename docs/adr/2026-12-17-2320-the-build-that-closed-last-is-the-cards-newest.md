@@ -1,6 +1,7 @@
 # The build that closed last is the card's newest
 
-Status: accepted, 2026-12-17 (#1711)
+Status: accepted, 2026-12-17 (#1711). Superseded in part by [upgrades from before 0.34.0
+go](2026-12-31-2002-upgrades-from-before-0-34-0-go.md): `land` takes no `--dir`.
 
 ## Context
 

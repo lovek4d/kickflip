@@ -1,6 +1,7 @@
 # A land checks for judgment calls again before main moves
 
-Status: accepted (orchestrator's triage, 12/18)
+Status: accepted (orchestrator's triage, 12/18). Superseded in part by [upgrades from before 0.34.0
+go](2026-12-31-2002-upgrades-from-before-0-34-0-go.md): `land` takes no `--dir`, so it lands no other folder's records.
 
 Amends [A builder records its judgment calls and the session verifies them before land](2026-11-03-0514-a-builder-records-its-judgment-calls-and-the-session-verifies-them.md):
 its check runs at the end of a land as well as at the start.

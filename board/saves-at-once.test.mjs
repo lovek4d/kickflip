@@ -8,7 +8,6 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { boardFiles } from '../hub/board-site.mjs';
-import { migrateTriage } from '../hub/overnight.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 import { atOnce } from '../shared/test-helpers.mjs';
 import { at, home, onHome, question, read, site, wave, write } from './board-fixture.mjs';
@@ -132,7 +131,7 @@ test("a setting saved as another process changes the board's rules reads and kee
   assert.deepEqual([read(cfg()).auto_merge, read(cfg()).rules], [true, [{ id: 'r1', text: 'Keep' }]]);
 });
 
-test('a join of a board and the move of its auto_triage each keep a setting saved meanwhile', async (t) => {
+test('a join of a board keeps a setting saved meanwhile', async (t) => {
   onHome(t);
   const kept = process.env.HOME;
   process.env.HOME = home;
@@ -140,9 +139,6 @@ test('a join of a board and the move of its auto_triage each keep a setting save
   const saving = () => write(cfg(), { ...read(cfg()), skip_draft: true });
   await atOnce(cfg(), [() => boardFiles(site('orch'), { title: 'Joined', repo: home, ref: 'HEAD' })], saving);
   assert.deepEqual([read(cfg()).title, read(cfg()).skip_draft], ['Joined', true]);
-  write(cfg(), { ...read(cfg()), auto_triage: true, skip_draft: undefined });
-  await atOnce(cfg(), [() => migrateTriage([{ dir: site('orch') }])], saving);
-  assert.deepEqual(['auto_triage' in read(cfg()), read(cfg()).skip_draft], [false, true]);
 });
 
 test('a join of a board whose board.json does not parse stops, and leaves it as it was', async (t) => {

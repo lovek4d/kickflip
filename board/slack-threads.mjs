@@ -23,7 +23,7 @@ export function slackThreadsIn(words) {
 
 // Whether event kind with data holds the owner's own words: an ask from the board's page, one the owner added on the
 // hub page (routed via hub, by love) or the owner's own Slack message (an agent's ask has `asked` or `from`; a handoff,
-// an external session and another person's Slack ask have another via or a routed `by`), an edit of an ask, a note on
+// an external session and another person's Slack ask have another via or a routed `by`), a note on
 // an answer, or a message on a task that came from no outside source (hub/slack-intake.mjs and the ticket feeds write
 // theirs with one).
 function ownerWords(kind, data) {
@@ -31,7 +31,7 @@ function ownerWords(kind, data) {
     const { routed } = data;
     return !data.asked && !data.from && (!routed || (routed.via === 'slack' && !routed.by) || (routed.via === 'hub' && routed.by === 'love'));
   }
-  if (kind === 'ask-edited' || kind === 'owner-answer') return true;
+  if (kind === 'owner-answer') return true;
   if (kind === 'item-message') return !data.slack && !data.linear && !data.github;
   return false;
 }

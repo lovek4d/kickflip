@@ -166,7 +166,7 @@ test('a cached thread is never written into: a wait that clears drops its mark f
 test('a card a build no longer reads leaves the cache', () => {
   const computed = [];
   const cached = threadCache((key, thread) => { computed.push(key); return threadOf(key, thread); });
-  const index = Object.fromEntries(['byKey', 'answers', 'asks', 'edits', 'editFiles', 'questions', 'order', 'scripts'].map((n) => [n, new Map()]));
+  const index = Object.fromEntries(['byKey', 'answers', 'asks', 'questions', 'order', 'scripts'].map((n) => [n, new Map()]));
   // One build: the same cards map for every thread it reads.
   const build = (keys) => {
     computed.length = 0;

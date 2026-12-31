@@ -9,7 +9,7 @@ import { tempDir } from '../shared/temp-dir.mjs';
 const home = fs.realpathSync(tempDir('repo-facts-'));
 process.env.HOME = home;
 const { repoFacts } = await import('./repo-facts.mjs');
-const { answerRun, endRun, markPast, startLimit } = await import('../board/test-limits.mjs');
+const { answerRun, endRun, markPast } = await import('../board/test-limits.mjs');
 const { suiteStateFile } = await import('./boards.mjs');
 
 const SERVER = new URL('../board/server.mjs', import.meta.url).pathname;
@@ -93,15 +93,13 @@ test('a nightly that failed links the task it filed and is main\'s last run; one
   assert.equal(lines(broken).at(-1), 'Last nightly couldn’t run 12-15: it has no repo folder');
 });
 
-test('a changed limit says when and why', async () => {
+test('a changed limit says when and why', () => {
   const facts = (changed) => ({ folder: '/r', boards: ['a'], branch: 'main', limits: { land: { minutes: 9, runs: 10, longest: '7m 0s', changed }, nightly: { minutes: 5, runs: 1, longest: '45s' } } });
   const land = (changed) => lines(facts({ at: at(16), ...changed }))[1];
   assert.equal(land({ from: 5, why: 'raised', length: '7m 0s', reason: 'more <tests>' }), 'Merge test time limit 9 min · longest of the last 10 passing runs 7m 0s · up from 5 min at 12-16, a 7m 0s run being normal: more &lt;tests&gt;');
   assert.equal(land({ from: 20, why: 'lowered', length: '7m 0s' }), 'Merge test time limit 9 min · longest of the last 10 passing runs 7m 0s · down from 20 min at 12-16, no run being near it');
   assert.equal(land({ from: 5, why: 'moved' }), 'Merge test time limit 9 min · longest of the last 10 passing runs 7m 0s · from a board’s old setting at 12-16');
   assert.equal(lines(facts())[2], 'Nightly test time limit 5 min · the last passing run took 45s');
-  await startLimit('o/moved', 'land', 20);
-  assert.equal(repoFacts('moved', { sites: Object.fromEntries([board('moved', 'o/moved')]) }).limits.land.changed.why, 'moved');
 });
 
 test("a raised limit's reason links the tasks it names, live or archived, on the board it was given on, though another board of the repo reads it", async () => {

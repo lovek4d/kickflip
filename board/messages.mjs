@@ -1,9 +1,9 @@
 // [Each message keeps one stored state until it is answered](../docs/adr/2026-12-23-2345-each-message-keeps-one-stored-state-until-it-is-answered.md)
-// data/messages.json {since, messages: {<event id>: {read, taken, answered: {at, by} | null, text_read?}}}: the stored
+// data/messages.json {since, messages: {<event id>: {read, taken, answered: {at, by} | null}}}: the stored
 // state of each message a thread draws (message-state.mjs endsOn), whose recordOf and pendingState read it. handOver,
 // takeUp and answer write it, as the orchestrator is handed it, takes it up and answers, and endAsked, as a run starts.
 // A no-reply mark, a fold and a close end a message too, and are read from its card. since is when the board began to
-// keep it (migrations.mjs storeMessages); a board without it reads its messages from the older stamps.
+// keep it; a board without it reads its messages from data/delivered.json's stamps.
 import path from 'node:path';
 import { routeRecord } from '../hub/routes.mjs';
 import { OUTSIDE, outsideOf } from './ask-from.mjs';
@@ -18,6 +18,8 @@ import { handEvents } from './unseen-acts.mjs';
 const messagesFile = (site) => path.join(site, 'data', 'messages.json');
 export const readMessages = (site) => readJSON(messagesFile(site), {});
 export const editMessages = (site, edit) => editJSON(messagesFile(site), (file) => edit(file.messages ||= {}, file));
+// A new board keeps its messages' records from its first start (migrations.mjs requireMigrated).
+export const keepMessages = (site) => editJSON(messagesFile(site), (file) => { file.since ??= new Date().toISOString(); file.messages ??= {}; }, { told: false });
 
 // The board's cards and what each event is on: items, each card's item by its key; cardOf(event), the card its thread
 // entry is on, an answer's its question's, an ask's the card it became or was folded into, and any other event's its
@@ -34,14 +36,14 @@ export async function eventCards(site) {
   }
   const topics = new Map(((await readOwner(site, {})).items || []).map((q) => [q.id, String(q.topic || '').replace(/^item:/, '')]));
   const cardOf = ({ id, kind, data }) => {
-    const key = kind === 'ask' ? `ask:${id}` : kind === 'ask-edited' ? `ask:${data?.id}` : kind === 'owner-answer' ? topics.get(data?.id) : data?.key;
+    const key = kind === 'ask' ? `ask:${id}` : kind === 'owner-answer' ? topics.get(data?.id) : data?.key;
     return cardOfAsk.get(/^ask:(.+)$/.exec(key || '')?.[1]) ?? key;
   };
   return { items, cardOf, folded: (e) => e.kind === 'ask' && items.get(cardOf(e))?.from_ask !== e.id && Object.hasOwn(links, e.id) };
 }
 
 // The events ids handed to the orchestrator now, by its read, its watcher's print or a refusal: each message among them is
-// read, as is the text of each ask an edit among them changed, every one is stamped in data/delivered.json, and the ones
+// read, every one is stamped in data/delivered.json, and the ones
 // the owner did on a task are unseen there no more (unseen-acts.mjs). The records of messages whose event or card left the
 // board go. The records are written first: a message stamped with none reads answered. → those of ids the board's log
 // holds, which leaves out one the owner took back first
@@ -58,10 +60,6 @@ export async function handOver(site, ids) {
     }
     const mine = ids.filter((id) => events.has(id) && endsOn(events.get(id)));
     for (const id of mine) if (!recordOf(messages, delivered, id).read) messages[id] = { ...messages[id], read: at, taken: null, answered: null };
-    for (const id of ids) {
-      const ask = events.get(id)?.kind === 'ask-edited' && events.get(events.get(id).data?.id);
-      if (ask) messages[ask.id] = { ...recordOf(messages, delivered, ask.id, endsOn(ask)), text_read: at };
-    }
     return ids.filter((id) => events.has(id)).map((id) => events.get(id));
   });
   await markDelivered(site, ids);

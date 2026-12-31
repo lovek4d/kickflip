@@ -19,7 +19,6 @@ export const LAND_COMMANDS = {
     flags: {
       text: words('what was checked: the closing line', { required: true }),
       repo: file('the repo, when the builder record keeps no worktree', { value: '<dir>', more: 'The worktree is then ~/.claude/kickflip/worktrees/<id>.' }),
-      dir: file('the worktree', { value: '<dir>', more: "Naming the task's own is the same as leaving it out. An item file's folder off the board also goes here: its builder record names the worktree." }),
       'owner-step': value(`a step only the owner can do once it lands, ${LINE_WORDS}; the task waits In Review on it`, { value: '<step>', more: "It waits until the owner's Done, or until its --check passes, as builder done takes both." }),
       check: value('with owner-step: the read-only check that closes the task once the step is done', { value: '"<name> <args>"' }),
     },
@@ -32,11 +31,10 @@ export const LAND_COMMANDS = {
       if (!site && f.text !== undefined) throw new UsageError('--text closes the task, which needs --site');
       if (!site && f['owner-step'] !== undefined) throw new UsageError('--owner-step keeps a board task open, which needs --site');
       if (f.check !== undefined && f['owner-step'] === undefined) throw new UsageError('--check goes with --owner-step: it is the code check that closes the task once the step is done');
-      // --dir naming the task's own worktree is the same as leaving it out.
-      if (site) return (await readyLands()).typedLand(site, key, { text: f.text, ownerStep: f['owner-step'], check: f.check, repo: f.repo, dir: f.dir && await runs.keepsTree(site, key, f.dir) ? undefined : f.dir });
+      if (site) return (await readyLands()).typedLand(site, key, { text: f.text, ownerStep: f['owner-step'], check: f.check, repo: f.repo });
       return (await import('./land-marker.mjs')).landingAlone(key, async () => {
-        await store.checkCallsVerified(site, key, f);
-        const recorded = await store.recordedWorktree(site, key, f);
+        await store.checkCallsVerified(site, key);
+        const recorded = await store.recordedWorktree(site, key);
         const { repo, ...on } = worktrees.builderRepo(site, { repo: f.repo ?? recorded?.repo });
         const { id } = store.parseKey(key);
         const tree = { path: worktrees.worktreePath(site, id), branch: id, ...recorded, repo: path.resolve(repo), ...on };

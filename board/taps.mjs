@@ -3,7 +3,7 @@
 // /_claude/events (server.mjs), and a Linear comment's command (linear-command.mjs). Each send is recorded once, under
 // its send id, and one refused throws a BoardError, its status the answer's, having changed nothing.
 import { askTapRefused, startAsk } from './ask-tap.mjs';
-import { dropAskCard, fileAsk, retitleAskCard } from './asks.mjs';
+import { dropAskCard, fileAsk } from './asks.mjs';
 import { appendCommand, readScriptOffer, setHidden, tapMerge } from './cards.mjs';
 import { BoardError } from './checks.mjs';
 import { SCRIPT_EVENTS, TAP_KINDS, itemRefs } from './domain.mjs';
@@ -253,7 +253,6 @@ export function boardTaps(site, { now, copy, sharedBoard, appendEvents, once, tr
     const preset = kind === 'ask' ? (sendId && /^[\w.-]{1,64}$/.test(sendId) ? sendId : eventId(now())) : undefined;
     if (preset) await fileAsk(site, preset, { id: preset, ts: now().toISOString(), kind, data: body });
     const id = (await appendEvents([[kind, body, preset]]))[0];
-    if (kind === 'ask-edited') await retitleAskCard(site, of);
     // A deleted ask's New card goes with it.
     if (kind === 'ask-withdrawn') { await dropAskCard(site, of); await setHidden(site, of, true); }
     return { id };

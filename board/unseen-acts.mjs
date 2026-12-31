@@ -13,7 +13,7 @@ import { eventCards } from './messages.mjs';
 // Whether event e is something done on a task that the orchestrator must hear of: words there, a teammate's from outside
 // too, an answer, or a tap. A New ask is none, since nothing can have been decided about it before. The one kind the
 // orchestrator sends itself is a bump (owner-marks.mjs bumpCard).
-export const isOwnerAct = ({ kind }) => (TAP_KINDS.has(kind) || ['ask-edited', 'owner-answer'].includes(kind)) && actorNow().role !== 'orchestrator';
+export const isOwnerAct = ({ kind }) => (TAP_KINDS.has(kind) || kind === 'owner-answer') && actorNow().role !== 'orchestrator';
 
 /** @param {{owner_acts?: OwnerAct[]}} item @param {string} did @param {string} [at] */
 export function noteAct(item, did, at = new Date().toISOString()) {

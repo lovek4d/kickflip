@@ -11,9 +11,8 @@ import { READER, plans, runsBeside } from './agent-kinds.mjs';
 import { readerBrief, VISUAL_SHELL } from './agent-briefs.mjs';
 import { stampEnv } from './actor.mjs';
 import { ROLES } from './mcp-tools.mjs';
-import { MIGRATIONS } from './migrations.mjs';
 import { readRun } from './run-read.mjs';
-import { closeGonePlanners, startBeside, startPlanner, stopPlanner } from './planner-runs.mjs';
+import { startBeside, startPlanner, stopPlanner } from './planner-runs.mjs';
 import { setAgentModel } from '../shared/hub-settings.mjs';
 import { fileAsk } from './asks.mjs';
 import { fixedDate } from '../shared/fixed-clock.mjs';
@@ -231,32 +230,6 @@ test("the reader's brief opens with the orchestrator's job, names its skills, gi
   assert.throws(() => readerBrief({ ...card, brief: null }), /no orchestrator's brief/);
   assert.ok(ROLES.reading.includes('report_post'));
   assert.deepEqual(ROLES.reader, ['item_thread', 'waits'], "an attached session's role, which reads alone, is another thing");
-});
-
-test("the migration moves each task in Researching to Reading with its briefs and queued launches, and an agent running then still ends its task's read", async () => {
-  useHome();
-  const owed = { kind: 'research', at: at(1) };
-  put({ lane: 'todo', phase: 'researching', briefs: [owed, { kind: 'reviewer', at: at(2) }], triaged: { at: at(1), phase: 'researching' } });
-  const file = read(itemsFile());
-  write(itemsFile(), { ...file, items: [...file.items, { id: 'P9', title: 'feat: two', lane: 'progress', phase: 'reading', todo_phase: 'researching' }] });
-  write(audit('data', 'queued-planners.json'), { 'audit/A1#research': { kind: 'research', kept: owed }, 'audit/A1#grill': { kind: 'grill' } });
-  const running = { kind: 'research', model: 'opus', started: at(3), brief: owed, session: { id: 's', pid: 4242, log: 'x.log', at: at(3) } };
-  write(audit('data', 'agents', 'A1.json'), running);
-  const migrate = () => MIGRATIONS.find((m) => m.id === 'reader').run({ site: audit() });
-  assert.deepEqual(await migrate(), ['items.json: A1, P9 to the reader', 'queued-planners.json: 1 launch to the reader']);
-  assert.deepEqual([a1().phase, a1().triaged.phase, a1().briefs.map((b) => b.kind)], ['reading', 'reading',['reader', 'reader']]);
-  const p9 = read(itemsFile()).items.find((i) => i.id === 'P9');
-  assert.deepEqual([p9.phase, p9.todo_phase], ['reading', 'reading']);
-  assert.deepEqual(read(audit('data', 'queued-planners.json')), { 'audit/A1#reader': { kind: 'reader', kept: { ...owed, kind: 'reader' } }, 'audit/A1#grill': { kind: 'grill' } });
-  assert.deepEqual(read(audit('data', 'agents', 'A1.json')), running, "a running agent's record is its own");
-  assert.deepEqual(await migrate(), []);
-
-  await MIGRATIONS.find((m) => m.id === 'agent-phases').run({ site: audit() });
-  assert.deepEqual([a1().phase, a1().briefs.map((b) => b.own)], ['discussing', [true, true]]);
-  const posted = await boardWith(['answer', 'post', 'audit/A1', '--text', 'It takes 80 ms.', '--site', 'audit'], stampEnv('planner', { key: 'audit/A1', agent: 'main', label: 'Research planner' }));
-  assert.equal(posted.code, 0, posted.err);
-  assert.deepEqual(await closeGonePlanners(audit(), { alive: () => false, failure: () => null }), [{ key: 'audit/A1', kind: 'research', failed: null }]);
-  assert.equal(a1().phase, 'discussing');
 });
 
 // The page's helpers, in a sandbox as ui.test.mjs loads them.

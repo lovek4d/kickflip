@@ -57,23 +57,22 @@ test("the owner's own New task keeps its Start", async (t) => {
 });
 
 test("a New task sent with Start from the hub page keeps it on the board it is routed to, passed on to, moved to and placed on", async (t) => {
-  const { a, b, c } = await boards(t, 'a', 'b', 'c');
+  const { a, b, c, d } = await boards(t, 'a', 'b', 'c', 'd');
   await fromHub('Fix the basket', { quick: true });
   const { failed } = await drainRoutes({ ask: ranked('a', 'b'), paused: () => false });
   assert.deepEqual(failed, []);
   const [first] = asks(a.site);
   assert.equal(first.data.quick, true);
-  // The owner's edit goes on with it.
-  await a.post({ kind: 'ask-edited', id: first.id, text: 'Fix the whole basket' }, { cookie: 'owner' });
   await passAsk(a.site, first.id, 'not here', { boards: listBoards() });
   const [second] = asks(b.site);
-  assert.deepEqual([second.data.text, second.data.quick], ['Fix the whole basket', true]);
+  assert.deepEqual([second.data.text, second.data.quick], ['Fix the basket', true]);
   await passAsk(b.site, second.id, 'nor here', { boards: listBoards() });
   await placeRow(second.data.routed.id, 'c');
   const [placed] = asks(c.site);
-  assert.deepEqual([placed.data.text, placed.data.quick], ['Fix the whole basket', true]);
-  await moveAsk(c.site, placed.id, 'a');
-  assert.deepEqual([asks(a.site).at(-1).data.from.route, asks(a.site).at(-1).data.quick], ['c', true]);
+  assert.deepEqual([placed.data.text, placed.data.quick], ['Fix the basket', true]);
+  await moveAsk(c.site, placed.id, 'd');
+  const [moved] = asks(d.site);
+  assert.deepEqual([moved.data.from.route, moved.data.quick], ['c', true]);
 });
 
 test("naming someone else's request carries no Start: not one that isn't there, one with other words or one sent to discuss", async (t) => {

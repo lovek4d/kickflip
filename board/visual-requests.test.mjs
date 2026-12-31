@@ -10,7 +10,6 @@ import { fileAsk } from './asks.mjs';
 import { board, boardWith, home, lines, onHome, read, site, write } from './board-fixture.mjs';
 import { closeCard } from './close.mjs';
 import { orchestratorWaits, threadOf } from './domain.mjs';
-import { MIGRATIONS, runMigrations } from './migrations.mjs';
 import { startBeside } from './planner-runs.mjs';
 import { stageImplement } from './questions.mjs';
 import { builtBoard } from './snapshot.mjs';
@@ -164,43 +163,4 @@ test("a thread with a visual agent's run, page and unplaced line from before dra
   const drawn = threadOf(KEY, { lines: [page, unplaced], agents: { 'visual-1': { kind: 'visual', model: 'sonnet', started, done: '2026-12-01T10:06:00.000Z' } } });
   assert.deepEqual(drawn.filter((m) => m.link || m.line).map((m) => m.link ?? m.line), [page.link, 'visual-unplaced']);
   assert.ok(drawn.some((m) => /Sonnet visual/.test(m.text)), 'its run is still called visual');
-});
-
-const list = MIGRATIONS.filter((m) => m.id === 'visual-requests');
-test("a visual brief owed, written or queued becomes the owner's request, a Done task's goes, and other briefs stay", async (t) => {
-  onHome(t);
-  const events = [
-    { id: 'v0', ts: TS, kind: 'visual-request', data: { key: 'audit/OWED' } },
-    { id: 'v1', ts: TS, kind: 'visual-request', data: { key: 'audit/OWED', text: 'Show it' } },
-    { id: 'n1', ts: TS, kind: 'ask', data: { text: 'Draw a land', request: 'visual' } },
-  ];
-  fs.writeFileSync(audit('data', 'events.jsonl'), events.map((e) => JSON.stringify(e) + '\n').join(''));
-  const written = { heading: 'Brief for visual round 1', text: 'The queue as a flow.', at: TS };
-  const visual = { kind: 'visual', at: TS };
-  const grill = { kind: 'grill', at: TS };
-  const own = `brief-${Date.parse(TS)}`;
-  const item = (id, fields) => ({ id, title: id, lane: 'todo', phase: 'discussing', ...fields });
-  write(audit('data', 'items.json'), { items: [
-    item('OWED', { briefs: [grill, { ...visual, tap: true, ask: { text: 'Show it' } }] }),
-    item('NEW', { from_ask: 'n1', briefs: [{ ...visual, tap: true, ask: { text: 'Draw a land', files: [{ path: '/f.png' }] } }] }),
-    item('WRITTEN', { briefs: [{ ...visual, brief: written }] }),
-    item('QUEUED', {}),
-    item('DONE', { lane: 'done', phase: 'closed', briefs: [visual] }),
-  ] });
-  write(audit('data', 'queued-planners.json'), { 'audit/QUEUED#visual': { kind: 'visual', kept: { ...visual, brief: written } }, 'audit/OWED#grill': { kind: 'grill' } });
-  const said = [];
-  const run = () => runMigrations('board', { site: audit(), list, log: (l) => said.push(l) });
-  assert.deepEqual(await run(), ['visual-requests']);
-  const now = Object.fromEntries(read(audit('data', 'items.json')).items.map((i) => [i.id, [i.briefs, i.visual_requests]]));
-  assert.deepEqual(now, {
-    OWED: [[grill], [{ id: 'v1', at: TS, text: 'Show it' }]],
-    NEW: [undefined, [{ id: 'n1', at: TS, text: 'Draw a land', files: [{ path: '/f.png' }] }]],
-    WRITTEN: [undefined, [{ id: own, at: TS, text: 'The queue as a flow.' }]],
-    QUEUED: [undefined, [{ id: own, at: TS, text: 'The queue as a flow.' }]],
-    DONE: [undefined, undefined],
-  });
-  assert.deepEqual(read(audit('data', 'queued-planners.json')), { 'audit/OWED#grill': { kind: 'grill' } });
-  assert.equal(said.length, 2);
-  assert.deepEqual(await run(), []);
-  assert.deepEqual(await list[0].run({ site: audit() }), [], 'and again it finds nothing');
 });

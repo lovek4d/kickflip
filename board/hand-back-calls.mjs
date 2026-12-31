@@ -60,9 +60,9 @@ export async function recordSummary(site, key, { summary, calls, title }, { agen
 export const pushesToPR = (record) => [REBASE_LABEL, FIX_LABEL].includes(record?.label);
 
 // The card's records holding unverified calls, each {agent, calls}.
-async function owingCalls(site, key, dir) {
+async function owingCalls(site, key) {
   const { id } = parseKey(key);
-  const files = await builderFiles(path.dirname(path.dirname(await builderFile(site, key, dir))), id);
+  const files = await builderFiles(path.dirname(path.dirname(await builderFile(site, key))), id);
   const owing = await Promise.all(files.map(async (file) => (
     { agent: path.basename(file, '.json').slice(String(id).length + 1) || 'main', calls: unverifiedCalls(await readRecord(file)) })));
   return owing.filter((r) => r.calls.length);
@@ -70,9 +70,9 @@ async function owingCalls(site, key, dir) {
 
 // A land's check as it starts: refuses while a builder record on the card holds unverified calls, naming the commands
 // per agent.
-/** @param {any} site @param {string} key @param {{dir?: string}} [opts] */
-export async function checkCallsVerified(site, key, { dir } = {}) {
-  const owing = (await owingCalls(site, key, dir)).map(({ agent }) => (agent === 'main' ? '' : ` --agent ${agent}`));
+/** @param {any} site @param {string} key */
+export async function checkCallsVerified(site, key) {
+  const owing = (await owingCalls(site, key)).map(({ agent }) => (agent === 'main' ? '' : ` --agent ${agent}`));
   if (!owing.length) return;
   fail(`land: ${key} has judgment calls nobody verified yet; check them with ${owing.map((a) => `builder calls ${key}${a}`).join(', ')}, then run ${owing.map((a) => `builder verified ${key}${a}`).join(', ')}`);
 }

@@ -158,7 +158,7 @@ test('an ask gone from the events log keeps its lines in the thread, on the boar
 test("threads read without building the board are the board's, each with its own events, replies and names", async () => {
   const other = { id: 'B1', title: 'Another', created: at(5), from_ask: 'ask3', sorted_at: at(5), lane: 'progress', lane_at: at(20), phase: 'reading' };
   const site = siteWith([STORED.review, other], { archived: [{ key: 't/OLD', file: 't', archived_at: at(90), closed_at: at(60), item: { id: 'OLD', title: 'Old', ticket: 'GH-7', lane: 'done', closed_at: at(60) }, questions: [], asks: [] }],
-    events: [...EVENTS, { id: 'ask3', ts: at(4), kind: 'ask', data: { text: 'Another', asked: { by: 'builder', key: 't/A1' } } }, { id: 'edit', ts: at(4.5), kind: 'ask-edited', data: { id: 'ask3', text: 'Another one' } },
+    events: [...EVENTS, { id: 'ask3', ts: at(4), kind: 'ask', data: { text: 'Another one', asked: { by: 'builder', key: 't/A1' } } },
       { id: 'msg3', ts: at(21), kind: 'item-message', data: { key: 't/B1', text: 'And this?' } }] });
   write(path.join(site, 'data', 'replies', 'msg1.md'), 'It is.');
   write(path.join(site, 'data', 'replies', 'msg3.md'), 'That too.');

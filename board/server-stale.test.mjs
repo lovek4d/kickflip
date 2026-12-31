@@ -8,6 +8,7 @@ import { EventEmitter } from 'node:events';
 import { eventLog, eventLogText, until, untilTestEnds } from '../shared/test-helpers.mjs';
 import { startBoard } from '../shared/start-board.mjs';
 import { launchAgent } from './agents.mjs';
+import { withStarts } from './started-fixture.mjs';
 
 // docs/adr/2026-11-13-2210-the-board-server-starts-in-process-and-tests-await-settled.md
 // Each test runs the board server in this process (startBoard) on a clock it sets: Date is frozen at clock.at, since
@@ -186,7 +187,7 @@ test('with auto implement on the board starts and launches the build of the top 
   fs.mkdirSync(path.dirname(usageFile), { recursive: true });
   put(path.join(siteDir, 'board.json'), JSON.stringify({ items: 'data/items.json', slug: 't' }));
   put(path.join(path.dirname(usageFile), 'settings.json'), JSON.stringify({ tasksInProgress: 2 }));
-  const wave = { items: [
+  const wave = { items: withStarts([
     { id: 'A0', title: 'feat: running', lane: 'progress' },
     { id: 'A1', title: 'feat: held', lane: 'todo', phase: 'ready', held: true },
     { id: 'A2', title: 'feat: blocked', phase: 'ready', deps: ['A3'] },
@@ -196,7 +197,7 @@ test('with auto implement on the board starts and launches the build of the top 
     { id: 'A6', title: 'feat: last', lane: 'todo', phase: 'ready' },
     { id: 'A7', title: 'feat: spare', lane: 'todo', phase: 'ready' },
     { id: 'A8', title: 'An old sentence title', lane: 'todo', phase: 'ready' },
-  ] };
+  ]) };
   fs.writeFileSync(waveFile, JSON.stringify(wave));
   fs.writeFileSync(agentFile, JSON.stringify({ kind: 'codex', started: iso(now - 60000) }));
   const question = (id, key) => ({ id, topic: `item:${key}`, question: 'Which?', options: [{ id: 'a', label: 'A' }] });
@@ -319,12 +320,12 @@ test('with auto-triage on, a board sends overnight-triage once a night from the 
   // The hub's Triage overnight switch (docs/adr/2026-11-16-0100-one-hub-triage-overnight-switch-replaces-the-board-toggle.md): on unless settings.json stores it off.
   const triageOn = (on) => put(path.join(home, '.claude', 'kickflip', 'settings.json'), JSON.stringify({ tasksInProgress: 2, ...(on ? {} : { overnight: { triage: false } }) }));
   triageOn(false);
-  const wave = { items: [
+  const wave = { items: withStarts([
     { id: 'A0', title: 'feat: running', lane: 'progress' },
     { id: 'A1', title: 'feat: one', lane: 'todo', phase: 'ready' },
     { id: 'A2', title: 'feat: two', lane: 'todo' },
     { id: 'A3', title: 'feat: three', lane: 'todo' },
-  ] };
+  ]) };
   const writeWave = () => put(waveFile, JSON.stringify(wave));
   writeWave();
   const agent = (done) => put(agentFile, JSON.stringify({ kind: 'codex', started: iso(clock.at - 60000), ...(done ? { done: iso(clock.at) } : {}) }));

@@ -212,7 +212,7 @@ import zlib from 'node:zlib';
 import { currentRoute, routeRecord } from './routes.mjs';
 import { moveSubscriptions } from './device-notifications.mjs';
 import { deviceRoutes } from './device-routes.mjs';
-import { flushQueue, queueStatus, saveSettings, readSettings, migrateSettings, setNotifications } from './push.mjs';
+import { flushQueue, queueStatus, saveSettings, readSettings, setNotifications } from './push.mjs';
 import { readCodexShare, setCodexShare, readModels, readBuildersNormalPriority, readTestsNormalPriority, readCapacity, readAutoUpdate, setAutoUpdate, readBoardDefaults } from '../shared/hub-settings.mjs';
 import { ownerTracker } from './presence.mjs';
 import { presenceRoutes } from './presence-routes.mjs';
@@ -226,7 +226,7 @@ import { nodeBin } from '../bin/install.mjs';
 import { checkGitHub } from './github.mjs';
 import { pollLinearComments } from '../tickets/linear-comments.mjs';
 import { forgetGoneSessions } from '../tickets/subscriptions.mjs';
-import { migrateTriage, overnightJobs, setOvernight } from './overnight.mjs';
+import { overnightJobs, setOvernight } from './overnight.mjs';
 import { suiteRunner } from './nightly-suite.mjs';
 import { answerUnplaced, dismissRow, drainRoutes, placeRow, queueRequest, routedRows } from './router.mjs';
 import { answerHubMcp } from './mcp-hub.mjs';
@@ -392,7 +392,6 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
   await requireMigrated('hub');
   await runMigrations('hub', { log, error: log });
   try { const { routes, loginItem } = await migrateCellarNode(); if (routes.length) log(`manifest: ${routes.map((r) => `/${r}`).join(', ')} spawn node by Homebrew's link`); if (loginItem) log("hub login item file: spawns node by Homebrew's link"); } catch (e) { log('Cellar node migration failed:', e.message); }
-  try { const moved = await migrateTriage(); if (moved) log(`boards: auto_triage moved to the hub's Triage overnight switch, ${moved.on ? 'on' : 'off'}`); } catch (e) { log('triage migration failed:', e.message); }
   try { const gone = sweepStaleTempsUnder(HOME); if (gone.length) log(`swept ${gone.length} temp files left by killed writes`); } catch (e) { log('temp file sweep failed:', e.message); }
   const repos = repoService();
   const readUsage = usageReader();
@@ -702,7 +701,6 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
   const timers = [];
 
   // ---------- polling ----------
-  try { if (await migrateSettings()) log('settings: migrated settings.json to the current settings'); } catch (e) { log('settings migration failed:', e.message); }
   try { if (await moveSubscriptions()) log("devices: moved each device's notifications under it"); } catch (e) { log('devices: could not move the notifications under their devices:', e.message); }
   // A board on Linear falls back to internal tickets while Hub has no Linear key (board/settings.mjs fallBackFromLinear).
   const linearFallback = async () => { try { for (const line of await fallBackFromLinear()) log(`linear: ${line}`); } catch (e) { log('linear fallback failed:', e.message); } };

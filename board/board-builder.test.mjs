@@ -7,27 +7,12 @@ import { PACKAGE_DIRS } from '../shared/package-dirs.mjs';
 import { eventLog } from '../shared/test-helpers.mjs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { boardsManifest, boardWith, closeTask, home, at, site, write, read, lines, run, runAsync, board, onOrch, launched, threadOf, wave, question, git, commit, scratchRepo, worktree, boardWorktree, land, branches, record, itemOf, toolUse, toolResult, stopHook, ago, onHome, pollClock } from './board-fixture.mjs';
+import { boardsManifest, boardWith, closeTask, home, at, site, write, read, lines, runAsync, board, onOrch, launched, threadOf, wave, question, git, commit, scratchRepo, worktree, boardWorktree, land, branches, record, itemOf, toolUse, toolResult, stopHook, ago, onHome, pollClock } from './board-fixture.mjs';
 import * as store from './store.mjs';
 import { startRebase } from './rebase-run.mjs';
 import { builtBoard } from './snapshot.mjs';
 import { orchestratorWaits } from './domain.mjs';
 import { boardWorktree as makeBoardWorktree } from './worktree.mjs';
-
-test('agent.mjs still writes builder records, beside the wave file it names', async () => {
-  assert.equal(run('agent.mjs', ['start', 'w/A1', '--label', 'Opus builder']).code, 0);
-  assert.equal(read(at('waves', 'w', 'agents', 'A1.json')).label, 'Opus builder');
-  assert.equal(run('agent.mjs', ['done', 'w/A1']).code, 0);
-  assert.equal(Number.isNaN(Date.parse(read(at('waves', 'w', 'agents', 'A1.json')).done)), false);
-
-  assert.equal(run('agent.mjs', ['start', 'audit/A1', '--dir', site('audit', 'data')]).code, 0);
-  assert.equal(typeof read(site('audit', 'data', 'agents', 'A1.json')).started, 'string');
-  assert.equal((await board('builder', 'done', 'audit/A1', '--site', 'audit')).code, 0);
-  assert.equal(typeof read(site('audit', 'data', 'agents', 'A1.json')).done, 'string');
-  assert.equal(run('agent.mjs', ['start', 'audit/A1', '--dir', site('audit', 'data')]).code, 0);
-  assert.equal('done' in read(site('audit', 'data', 'agents', 'A1.json')), false);
-  assert.equal(run('agent.mjs', ['start', 'w/Z9']).code, 1);
-});
 
 test('builder keeps one record per agent on an item, with its kind and an ETA it can change or clear', async () => {
   write(at('waves', 'w', 'wave.json'), { ...wave(), items: [{ id: 'A1', title: 'One', lane: 'progress' }] });

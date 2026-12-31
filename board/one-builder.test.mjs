@@ -10,6 +10,7 @@ import { launchAgent } from './agents.mjs';
 import { hasBuilder } from './headless.mjs';
 import { trackedRun } from './run-alive.mjs';
 import { reviveBuilders } from './runs.mjs';
+import { withStarts } from './started-fixture.mjs';
 
 // The fake builders name their session at once, so a launch scans their log for it without a pause.
 process.env.KICKFLIP_AGENT_SCAN_MS = '0';
@@ -48,7 +49,7 @@ async function pullingBoard(t) {
   fs.writeFileSync(path.join(site, 'board.json'), JSON.stringify({ items: 'data/items.json', slug: 't' }));
   fs.writeFileSync(path.join(home, '.claude', 'kickflip', 'settings.json'), JSON.stringify({ tasksInProgress: 2 }));
   const wave = path.join(data, 'items.json');
-  fs.writeFileSync(wave, JSON.stringify({ items: [{ id: 'A1', title: 'feat: next', lane: 'todo', phase: 'ready' }] }));
+  fs.writeFileSync(wave, JSON.stringify({ items: withStarts([{ id: 'A1', title: 'feat: next', lane: 'todo', phase: 'ready' }]) }));
   const log = path.join(home, 'launches.log');
   const claude = path.join(home, 'claude');
   fs.writeFileSync(claude, `#!/usr/bin/env node\nrequire('fs').appendFileSync(${JSON.stringify(log)}, 'x\\n');\nconsole.log(JSON.stringify({ type: 'system', subtype: 'init', session_id: 'sess-' + process.pid }));\n${untilTestEnds()};\n`);

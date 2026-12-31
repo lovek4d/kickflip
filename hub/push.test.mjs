@@ -140,19 +140,6 @@ test('flushing the queue sends each push as itself, the newest of a tag, with th
   assert.deepEqual(read(pushFile('queue.json')).items.map((i) => i.tag), ['item-w/A4', 'item-w/A5']);
 });
 
-test('a legacy queued push without a kind still reaches every device when flushed', async () => {
-  const mac = addDevice('mac');
-  write(pushFile('subs.json'), [{ ...device.subscription, agent: IPHONE }, { ...mac.subscription, agent: CHROME_MAC }]);
-  write(pushFile('queue.json'), { items: [{ id: 'legacy-prompt', title: 'Allow Bash?', body: '', url: '/orch/', tag: 'prompt-legacy', queuedAt: NOON.toISOString() }] });
-
-  const r = await flushQueue();
-  assert.equal(r.count, 1);
-  assert.equal(r.ok, true);
-  assert.deepEqual(device.received.map((m) => m.title), ['Allow Bash?']);
-  assert.deepEqual(mac.received.map((m) => m.title), ['Allow Bash?']);
-  assert.deepEqual(read(pushFile('queue.json')).items, []);
-});
-
 test('with notifications off every push is dropped, and turning them off drops the queue', async () => {
   down = true;
   await deliver({ title: 'A3 waits on Merge', url: '/orch/' }, { kind: 'bell', at: NOON });
@@ -408,27 +395,9 @@ test('a subscription the push service says is gone is dropped, and the others st
   assert.deepEqual(notifiedSubscriptions(home).map((s) => s.endpoint), [device.subscription.endpoint]);
 });
 
-test('a stored autoRestart, a setting that no longer exists, is dropped by the migration', async () => {
-  write(settingsFile(), { autoRestart: false, codexShare: 'auto' });
-  assert.equal(await push.migrateSettings(home), true);
-  assert.deepEqual(read(settingsFile()), { codexShare: 'auto' });
-  assert.equal(await push.migrateSettings(home), false);
-});
-
-// docs/adr/2026-12-05-1732-the-alerts-switches-and-silent-pushes-are-gone.md
-test('stored alert switches, a setting that no longer exists, are dropped by the migration', async () => {
-  write(settingsFile(), { alerts: { implement: true, merge: false }, codexShare: 'auto' });
-  assert.equal(await push.migrateSettings(home), true);
-  assert.deepEqual(read(settingsFile()), { codexShare: 'auto' });
-  assert.equal(await push.migrateSettings(home), false);
-});
-
-test('old polling windows are dropped once, keeping the other settings and leaving the nightly time unset, and a save writes the nightly time alone', async () => {
-  write(settingsFile(), { polling: { windows: [{ from: '07:00', every_minutes: 15 }, { from: '23:00', every_minutes: 60 }], hold_overnight: false, wakes: ['07:00'] }, notifications: { on: true }, codexShare: 'auto' });
-  assert.equal(await push.migrateSettings(home), true);
-  assert.deepEqual(read(settingsFile()), { notifications: { on: true }, codexShare: 'auto' });
+test('the nightly time reads 02:00 unset, and it and the review digest time each save alone, keeping the other settings', async () => {
+  write(settingsFile(), { notifications: { on: true }, codexShare: 'auto' });
   assert.equal(push.readSettings(home).nightly, '02:00');
-  assert.equal(await push.migrateSettings(home), false);
   const saved = await push.saveSettings({ nightly: '01:30' }, home);
   assert.equal(saved.nightly, '01:30');
   assert.equal(read(settingsFile()).nightly, '01:30');
@@ -440,23 +409,6 @@ test('old polling windows are dropped once, keeping the other settings and leavi
   await push.saveSettings({ nightly: '03:00' }, home);
   assert.deepEqual([read(settingsFile()).nightly, read(settingsFile()).digest], ['03:00', '10:30']);
   await assert.rejects(() => push.saveSettings({ digest: '9am' }, home), /Review digest time/);
-});
-
-test('quiet hours are dropped once, leaving the nightly time unset, so the hub reads the 02:00 default', async () => {
-  write(settingsFile(), { quiet: { start: '22:30', end: '07:00', hold: true }, notifications: { on: true } });
-  assert.equal(await push.migrateSettings(home), true);
-  assert.deepEqual(read(settingsFile()), { notifications: { on: true } });
-  assert.equal(push.readSettings(home).nightly, '02:00');
-  assert.equal(await push.migrateSettings(home), false);
-});
-
-test('a stored snooze and weekends off, settings that no longer exist, are dropped by the migration, which keeps notifications on or off', async () => {
-  for (const on of [true, false]) {
-    write(settingsFile(), { notifications: { on, weekends_off: true, snoozed_until: 'forever' }, codexShare: 'auto' });
-    assert.equal(await push.migrateSettings(home), true);
-    assert.deepEqual(read(settingsFile()), { notifications: { on }, codexShare: 'auto' });
-    assert.equal(await push.migrateSettings(home), false);
-  }
 });
 
 // docs/adr/2026-11-15-0800-owner-actions-follow-state-gone-pushes-close-stale-taps-refused.md

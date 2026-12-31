@@ -5,7 +5,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { ticketWords, cardIdOf } from '../tickets/tickets.mjs';
 import { askedBy, authorOf } from './ask-from.mjs';
-import { askWordsOf, boardSource } from './cards.mjs';
+import { boardSource } from './cards.mjs';
 import { nextTaskId } from './next-task-id.mjs';
 import { fail } from './checks.mjs';
 import { readItem } from './done-archive.mjs';
@@ -27,7 +27,7 @@ import { assignTicket, stranded } from './task-ticket.mjs';
  *   | { kind: 'board', why: string }} Source
  */
 
-// Who asked ask event e and when, with words, its latest text, as the source of its task.
+// Who asked ask event e and when, with words, its text, as the source of its task.
 export function askSource(e, words) {
   const slack = outsideOf(e);
   const asker = e.data?.asked ? `Filed by ${askedBy(e.data.asked)}` : authorOf(e).who === 'external' ? 'Filed by an external session' : slack ? `Asked on Slack${slack.by ? ` by ${slack.by}` : ''}` : 'Asked by the owner';
@@ -36,7 +36,7 @@ export function askSource(e, words) {
 // The source ask eventId is; undefined with no such ask.
 export async function askSourceOf(site, eventId) {
   const e = (await readEvents(site)).find((x) => x.id === eventId && x.kind === 'ask');
-  return e && askSource(e, await askWordsOf(site, eventId));
+  return e && askSource(e, e.data?.text || '');
 }
 
 // docs/adr/2026-12-04-2300-item-add-writes-the-lead-sections-and-names-the-source-task.md

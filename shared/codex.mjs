@@ -4,10 +4,6 @@ import path from 'node:path';
 
 export const CODEX_SHARE_VALUES = ['off', 'on'];
 
-// Settings holding a Codex choice that is now On (docs/adr/2026-12-25-2200-codex-is-off-or-on.md), stored as On;
-// any others come back as they are.
-export const withCodexShareOn = (settings) => (['auto', 'always'].includes(settings.codexShare) ? { ...settings, codexShare: 'on' } : settings);
-
 // Codex has a Homebrew cask but no apt package; npm installs it anywhere else.
 const UNUSABLE = {
   'not installed': (platform) => ({ words: "Codex isn't installed on the host.", fix: platform === 'darwin' ? 'brew install --cask codex' : 'npm i -g @openai/codex' }),

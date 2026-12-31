@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { onHome, site } from './board-fixture.mjs';
-import { askedGate, ownerMessage, ownerWords, ownerWrote } from './owner-words.mjs';
+import { askedGate, ownerWords, ownerWrote } from './owner-words.mjs';
 
 const orch = () => site('orch');
 const add = (...events) => fs.appendFileSync(site('orch', 'data', 'events.jsonl'), events.map((e, i) => `${JSON.stringify({ ts: `2026-12-20T10:00:0${i}.000Z`, ...e })}\n`).join(''));
@@ -38,15 +38,6 @@ test("who wrote a message is read from its event, so the same words count only w
   }
   await assert.rejects(askedGate(orch(), 'w/A1', SAME), /names none/, 'the words themselves name no message');
   await assert.rejects(askedGate(orch(), 'w/A1'), /pass --asked <event id>/);
-});
-
-test("an edited ask gives its newest words, by its own id or its edit's", async (t) => {
-  onHome(t);
-  add({ id: 'k1', kind: 'ask', data: { text: 'Fix the footer' } }, { id: 'k2', kind: 'ask-edited', data: { id: 'k1', text: 'Fix the footer and build it' } });
-  for (const id of ['k1', 'k2']) {
-    const found = await ownerMessage(orch(), id, '--asked');
-    assert.deepEqual([found.event.id, found.text], ['k1', 'Fix the footer and build it']);
-  }
 });
 
 test('an answer with no note has no words to go on', async (t) => {

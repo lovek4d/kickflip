@@ -9,7 +9,7 @@
 // The site's answers carry every draft, {id: {text, files, at, times}}, at the server's time of its last save, which the
 // view hands to take. A box and its files show the server's draft with the changes it hasn't answered for over it, except
 // a box with focus (unless it is empty and has yet to be typed in or take a draft), which takes it once it loses focus.
-//   B.drafts.take(drafts, cards)   a site answer's drafts, and the keys of the cards it shows
+//   B.drafts.take(drafts)          a site answer's drafts
 //   B.drafts.text(id)              the text a box drawn anew starts with
 //   B.drafts.put(id, text)         puts text in the box, drawn or not, and saves it (an unsent message back in it)
 //   B.drafts.keepShown(id)         a tap is taking the box's words: it shows them, whatever its draft gets, until the
@@ -26,8 +26,6 @@ globalThis.BoardDrafts = (function () {
   const EMPTY = Object.freeze({ text: '', files: [] });
   const sameFiles = (a, b) => JSON.stringify(a.files.map((f) => f.url)) === JSON.stringify(b.files.map((f) => f.url));
   const same = (a, b) => a.text === b.text && sameFiles(a, b);
-  // This browser's drafts from before they lived on the server: the store key each box kept its text under.
-  const localKey = (id) => (id === 'ask' ? 'draft:ask' : 'draft:' + id.slice('item:'.length));
 
   function create(B) {
     const site = B.site.root;
@@ -46,7 +44,6 @@ globalThis.BoardDrafts = (function () {
     const taking = new Set();
     // The box fill is putting a draft's files in, whose attach changes save nothing.
     let restoring = null;
-    let moved = false;
 
     const box = (id) => B.$(`[data-composer="${CSS.escape(id)}"] textarea`);
     const idOf = (el) => {
@@ -70,21 +67,6 @@ globalThis.BoardDrafts = (function () {
         ...(draft.text === was.text ? {} : { text: BoardDraftBox.stamp(over, 'text') }),
         ...(sameFiles(draft, was) ? {} : { files: BoardDraftBox.stamp(over, 'files') }),
       } }, { now });
-    }
-
-    // The drafts this browser kept itself move to the server once, each where the server has none for its box. When one
-    // was typed isn't known, so any other change is newer.
-    function moveLocal(drafts, cards) {
-      if (moved) return;
-      moved = true;
-      for (const id of ['ask', ...cards.map((k) => 'item:' + k)]) {
-        const text = B.store.get(localKey(id), null);
-        if (text === null) continue;
-        B.store.remove(localKey(id));
-        if (typeof text !== 'string' || !text || drafts[id]) continue;
-        draftSends.put(site, { id, text, files: [], times: { text: new Date(0).toISOString() } }, { now: true });
-        fill(id);
-      }
     }
 
     // The draft into its box and files, unless the box is being typed in or sent from, or holds what no draft has.
@@ -116,9 +98,8 @@ globalThis.BoardDrafts = (function () {
       known.set(id, d);
       return true;
     }
-    function take(drafts, cards = []) {
+    function take(drafts) {
       if (!drafts) return;
-      moveLocal(drafts, cards);
       for (const [id, d] of Object.entries(drafts)) if (KEPT.test(id) && hear(id, d)) fill(id);
     }
 

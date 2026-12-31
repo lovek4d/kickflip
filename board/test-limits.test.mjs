@@ -1,7 +1,9 @@
 // [Each repo's test time limit adjusts itself](../docs/adr/2026-12-22-0700-each-repos-test-time-limit-adjusts-itself.md)
 import { afterEach, beforeEach, mock, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { answerRun, endRun, grownFiles, lengthWords, limitOf, markPast, pastLimitWaits, pastRunsOf, repoKey, startLimit } from './test-limits.mjs';
+import path from 'node:path';
+import { saveJSON } from '../hub/boards.mjs';
+import { answerRun, endRun, grownFiles, lengthWords, limitOf, markPast, pastLimitWaits, pastRunsOf, repoKey } from './test-limits.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
 let savedHome;
@@ -39,7 +41,7 @@ test('ten passing runs each under 75% of the limit lower it to the longest of th
 test('a longest run at exactly 75% of the limit lowers nothing, and one second less does', async () => {
   await inTurn(Array(10).fill(225));
   assert.equal(land().minutes, 5);
-  await startLimit('o/r', 'nightly', 20);
+  saveJSON(path.join(process.env.HOME, '.claude', 'kickflip', 'test-limits.json'), { repos: { 'o/r': { nightly: { minutes: 20, runs: [] } } }, past: {} });
   for (let n = 0; n < 10; n++) await passed(899, { suite: 'nightly' });
   assert.equal(limitOf('o/r', 'nightly').minutes, 17, '899 seconds plus 10% is 16.5 minutes');
 });
@@ -144,18 +146,6 @@ test('a run left to go can still be stopped, and one being stopped takes no othe
 test('the files that grew are named against the median of the runs that had them, the most first', () => {
   const runs = [{ at: '1', seconds: 1, files: { a: 2, b: 9 } }, { at: '2', seconds: 1, files: { a: 4 } }, { at: '3', seconds: 1, files: { a: 3 } }];
   assert.deepEqual(grownFiles(runs, { a: 10, b: 9.5, c: 30, d: 0.5 }), [{ file: 'c', from: null, to: 30 }, { file: 'a', from: 3, to: 10 }]);
-});
-
-test("a board's old minutes start its repo's limit: the larger of two boards', and never over one its runs moved", async () => {
-  await startLimit('o/r', 'land', 20);
-  await startLimit('o/r', 'land', 15);
-  assert.equal(land().minutes, 20);
-  await startLimit('o/r', 'land', 30);
-  assert.deepEqual([land().minutes, land().changed.why], [30, 'moved']);
-  await inTurn(Array(10).fill(100));
-  assert.equal(land().minutes, 2);
-  await startLimit('o/r', 'land', 60);
-  assert.equal(land().minutes, 2);
 });
 
 test("a repo's limits are kept by its GitHub name, else its remote, else the folder its boards copy", () => {
