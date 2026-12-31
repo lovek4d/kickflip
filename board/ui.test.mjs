@@ -2470,31 +2470,50 @@ test('main\'s repo and commit link to GitHub when the repo is known, plain text 
   assert.match(bare, /<code>1234567<\/code>/);
 });
 
-test('main is a slim branch bar with a ready link, running status or failed log button', () => {
+// [The base branch's build has a task's Build button and sheet](../docs/adr/2026-12-30-2240-the-base-branchs-build-has-a-tasks-button-and-sheet.md)
+test('main is a slim branch bar whose one button is its build: orange while it builds or waits, red once failed, green once up', () => {
   assert.equal(ui.mainBar(null), '');
   for (const kind of ['web', 'app']) {
     const main = { kind, slug: 'owner/repo', branch: 'develop', sha: '1234567', at: ago(2), state: 'ready', url: kind === 'web' ? null : 'https://m/main.apk', port: kind === 'web' ? 8500 : null };
-    assert.ok(ui.mainBar(main).includes(`href="${kind === 'web' ? 'https://mac.ts.net:8500/' : 'https://m/main.apk'}"`));
     assert.match(ui.mainBar(main), /tb-main.*owner\/repo.*<strong>develop<\/strong>@<a [^>]*><code>1234567<\/code><\/a> <span class="muted">2h<\/span>/);
-    assert.equal(text(ui.mainBar(main)).includes(kind === 'web' ? 'Visit' : 'Install'), true);
-    assert.match(ui.mainBar({ ...main, state: 'running' }), /role="status"/);
-    assert.doesNotMatch(ui.mainBar({ ...main, state: 'running' }), /class="chip tone-ready"|<button/);
-    assert.match(ui.mainBar({ ...main, state: 'failed' }), /<button[^>]*data-main-log=""[^>]*aria-haspopup="dialog"/);
+    /** @type {[any, string, string][]} */
+    const faces = [[{ state: 'running' }, 'Building…', 'notice'], [{ state: 'running', waits: 'next' }, 'Waiting…', 'notice'], [{ state: 'failed' }, 'Build', 'danger'], [{}, 'Built', 'ready']];
+    for (const [change, word, tone] of faces) {
+      const meta = ui.mainBar({ ...main, ...change }).split('<div class="meta">')[1];
+      assert.equal(text(meta), word);
+      assert.match(meta, new RegExp(`^<button type="button" class="build-button tone-${tone}" data-build-open="main" aria-haspopup="dialog">`));
+    }
+    assert.ok(ui.mainBar({ ...main, state: null }).endsWith('<div class="meta"></div></div>'), 'with no build to show there is no button');
   }
 });
 
-test('while main re-serves or after its new build failed, the bar names the old server’s commit and keeps Visit to it, with Updating… or Update failed left of Visit', () => {
+test('while main rebuilds or after its new build failed, the bar names the commit that is still up', () => {
   const main = { kind: 'web', slug: 'owner/repo', branch: 'main', sha: '58818ab', at: ago(1), state: 'running', since: ago(0.1), url: null, port: 8500, serving: { sha: '54837cd', at: ago(9) } };
-  const rebuilding = ui.mainBar(main);
-  assert.match(rebuilding, /@<a [^>]*><code>54837cd<\/code><\/a> <span class="muted">9h<\/span>/);
-  assert.match(rebuilding, /<div class="meta"><span[^>]*role="status"[^>]*><span [^>]+><span class="it it-current"><span class="it-i it-spinner" aria-hidden="true"><\/span><\/span>Updating… \(6m\)<\/span><\/span><a[^>]*href="https:\/\/mac\.ts\.net:8500\/"[^>]*>Visit .*<\/a><\/div><\/div>$/);
-  assert.ok(text(rebuilding).indexOf('Updating…') < text(rebuilding).indexOf('Visit'));
-  const failed = ui.mainBar({ ...main, state: 'failed' });
-  assert.match(failed, /@<a [^>]*><code>54837cd<\/code><\/a>/);
-  assert.match(failed, /<div class="meta"><button[^>]*data-main-log=""[^>]*>Update failed<\/button><a[^>]*href="https:\/\/mac\.ts\.net:8500\/"/);
-  // With no old server left (a hub restart, or a build on the old server's port), the bar is as before.
-  assert.doesNotMatch(ui.mainBar({ ...main, port: null, serving: null }), /tone-ready/);
+  for (const state of ['running', 'failed']) assert.match(ui.mainBar({ ...main, state }), /@<a [^>]*><code>54837cd<\/code><\/a> <span class="muted">9h<\/span>/);
   assert.match(ui.mainBar({ ...main, port: null, serving: null }), /@<a [^>]*><code>58818ab<\/code><\/a>/);
+});
+
+test("the base branch's build sheet has Visit or Install, stale while an older version is up, beside Bump on the newest commit's own build and Rebuild on an older one's or a failed one", () => {
+  for (const [kind, word, old, says] of /** @type {[string, string, any, string][]} */ ([
+    ['web', 'Visit', { port: 8500, serving: { sha: '54837cd', at: ago(9) } }, 'Visit opens 54837cd, the version from before this build.'],
+    ['app', 'Install', { url: 'https://m/main.apk' }, 'Install gets the version from before this build.'],
+  ])) {
+    const foot = (change) => ui.buildFoot(ui.mainBuild({ kind, branch: 'main', sha: '58818ab', since: ago(0.1), url: null, port: null, serving: null, waits: null, tap: false, newest: false, ...change }));
+    const running = { state: 'running', newest: true };
+    assert.equal(text(foot({ ...running, ...old })), `${says} Bump ${word} (stale)`);
+    assert.equal(text(foot({ ...running, waits: 'next, after the tests of T-9', ...old })), `Next, after the tests of T-9. ${says} Bump ${word} (stale)`);
+    assert.equal(text(foot({ ...running, tap: true, ...old })), `${says} ${word} (stale)`, 'the owner’s own has nothing left to bump');
+    assert.equal(text(foot({ ...running, newest: false, tap: true, ...old })), `${says} Rebuild ${word} (stale)`);
+    assert.equal(text(foot({ state: 'failed', ...old })), `${says} Rebuild ${word} (stale)`);
+    assert.match(foot({ state: 'failed', ...old }), /<a class="button build-button tone-quiet" href=/);
+    assert.equal(text(foot(running)), `Bump ${word}`);
+    assert.match(foot(running), new RegExp(`<button type="button" class="primary" disabled>${word}</button>`), 'nothing is up to open');
+    const up = foot({ state: 'ready', ...old, serving: null });
+    assert.equal(text(up), word);
+    assert.match(up, /<a class="button primary" href=/);
+  }
+  assert.equal(ui.mainBuild(null), null);
+  assert.equal(ui.mainBuild({ kind: 'web', sha: '58818ab', state: null }), null);
 });
 
 test("a local board's Main has a refresh icon right of its timestamp that spins while a pull runs and turns red with the reason when one fails", () => {
@@ -2503,10 +2522,10 @@ test("a local board's Main has a refresh icon right of its timestamp that spins 
   const idle = ui.mainBar({ ...main, pull: { running: false, error: null } });
   assert.match(idle, /<\/code><\/a> <span class="muted">[^<]+<\/span><\/span><span class="main-pull"><button class="ghost gh-refresh" type="button" data-main-pull aria-label="Pull main now"><svg/);
   assert.doesNotMatch(idle, /role="tooltip"/);
-  assert.equal(text(idle).includes('Visit'), true);
+  assert.equal(text(idle).includes('Built'), true);
   const running = ui.mainBar({ ...main, pull: { running: true, error: null } });
   assert.match(running, /class="ghost gh-refresh spinning" type="button" data-main-pull aria-label="Pulling main" aria-disabled="true"/);
-  assert.equal(text(running).includes('Visit'), true);
+  assert.equal(text(running).includes('Built'), true);
   const failed = ui.mainBar({ ...main, pull: { running: false, error: 'can’t pull: local changes' } });
   assert.match(failed, /class="ghost gh-refresh failed" type="button" data-main-pull aria-label="can’t pull: local changes"/);
   assert.match(failed, /<span class="main-pull-why" role="tooltip">can’t pull: local changes<\/span>/);

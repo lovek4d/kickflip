@@ -1,5 +1,5 @@
-// Main's bar is one line when it fits and wraps the commit group under the name when it doesn't, the state and Visit
-// keeping line 1; its refresh icon sits centred on the commit's text, with the header's padding, in both themes.
+// Main's bar is one line when it fits and wraps the commit group under the name when it doesn't, its Build
+// button keeping line 1; its refresh icon sits centred on the commit's text, with the header's padding, in both themes.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -16,7 +16,7 @@ const ICON = '<svg width="14" height="14" viewBox="0 0 24 24"><path d="M3 12a9 9
 const FIXTURE = (theme, slug) => `<!doctype html><html data-theme="${theme}"><head><meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="${pub}style.css"></head>
 <body><div class="lane-github"><button class="ghost gh-refresh" type="button">${ICON}</button></div>
-<div class="tb-main"><div class="tb-main-left"><div class="tb-main-name">${ICON}<span>${slug}</span></div><div class="tb-main-commit"><span class="tb-main-text"><strong>main</strong>@<code>427325d</code> <span class="muted">8m</span></span><span class="main-pull"><button class="ghost gh-refresh" type="button">${ICON}</button></span></div></div><div class="meta"><span>Updating…</span><a href="#">Visit</a></div></div>
+<div class="tb-main"><div class="tb-main-left"><div class="tb-main-name">${ICON}<span>${slug}</span></div><div class="tb-main-commit"><span class="tb-main-text"><strong>main</strong>@<code>427325d</code> <span class="muted">8m</span></span><span class="main-pull"><button class="ghost gh-refresh" type="button">${ICON}</button></span></div></div><div class="meta"><button type="button" class="build-button tone-notice">Building…</button></div></div>
 <script>{
   const rect = (sel) => document.querySelector(sel).getBoundingClientRect();
   const mid = (r) => r.top + r.height / 2;
@@ -50,7 +50,7 @@ for (const theme of ['dark', 'light']) {
     assert.equal(got.commitTop, got.nameTop);
     assert.ok(Math.abs(got.metaTop - got.nameTop) <= 1);
   });
-  test(`${theme}: at 390px with a long slug the commit group wraps under the name and the state stays on line 1`, { skip: !chromeInstalled }, async () => {
+  test(`${theme}: at 390px with a long slug the commit group wraps under the name and the Build button stays on line 1`, { skip: !chromeInstalled }, async () => {
     const got = await run(theme, 390, 'a-very-long-organisation/an-even-longer-repository-name');
     assert.ok(got.commitTop > got.nameTop + 10, `commit ${got.commitTop} under name ${got.nameTop}`);
     assert.ok(Math.abs(got.metaTop - got.nameTop) <= 1);

@@ -1,18 +1,19 @@
-// A task's build on the board page: its one Build button and its build sheet's log and foot, and main's bar with its
-// pull. Needs ui.js; load it before ui-cards.js.
+// A build on the board page, a task's or main's: its one Build button and its build sheet's log and foot, and main's bar
+// with its pull. Needs ui.js; load it before ui-cards.js.
 (function () {
-  const { esc, lasted, counted, badge, LINK_ARROW, iconText } = globalThis.BoardUI;
+  const { esc, lasted, iconText } = globalThis.BoardUI;
   const EXTERNAL = { target: '_blank', rel: 'noopener' };
   // What opens a build that is up: an app installs, a website is visited.
   const openWord = (kind) => (kind === 'app' ? 'Install' : 'Visit');
-  const spinner = iconText('spinner', 'current', '');
   // A web run's try port: on the tailnet beside the page's own name, or on this host when the page is the host's own over
   // http, as it is while the tailnet is off (hub/try.mjs openPort).
   const tryURL = (run) => run.kind === 'web' ? run.port ? `${location.protocol === 'http:' ? 'http://127.0.0.1' : `https://${location.hostname}`}:${run.port}/` : null : run.url;
   const PHASES = { running: 'building', failed: 'failed', ready: 'up' };
   // A task's build, or null on an item with none to show: {phase: unread | idle | building | failed | up, kind, url, sha,
-  // stale, untested, since, waits}, waits being what one that hasn't its turn on the host yet waits behind. An idle one can start: the board has a build script and the task's branch has changes. An unread one,
-  // while the board's build file can't be read, has its phase alone.
+  // stale, untested, since, waits, acts}, waits being what one that hasn't its turn on the host yet waits behind, and acts
+  // the sheet's buttons beside what opens it: Kill, Rebuild after a failure, or both on a stale build. An idle one can
+  // start: the board has a build script and the task's branch has changes. An unread one, while the board's build file
+  // can't be read, has its phase alone.
   // [One Build button carries a task's build](../../docs/adr/2026-12-23-0345-one-build-button-carries-a-tasks-build.md)
   function buildOf(it) {
     const t = it.kind === 'work' && it.lane !== 'done' && it.try;
@@ -20,7 +21,19 @@
     if (t.unread) return { phase: 'unread' };
     const phase = PHASES[t.state] || 'idle';
     if (phase === 'idle' && !(t.script && t.changes)) return null;
-    return { phase, kind: t.kind, url: phase === 'up' ? tryURL(t) : null, sha: t.sha, stale: t.stale, untested: t.untested, since: t.since, waits: t.waits };
+    const acts = phase === 'failed' ? ['Rebuild'] : phase === 'up' && t.stale ? ['Kill', 'Rebuild'] : ['Kill'];
+    return { phase, kind: t.kind, url: phase === 'up' ? tryURL(t) : null, sha: t.sha, stale: t.stale, untested: t.untested, since: t.since, waits: t.waits, acts };
+  }
+  // The base branch's build in buildOf's shape, from the board's main (board/main-build.mjs), or null with none to show.
+  // older: it isn't up yet and url opens the version from before it, whose commit is olderSha where that is known. Its
+  // acts are Bump, which makes a build of the newest commit the owner's, or Rebuild, which starts over on the newest.
+  // [The base branch's build has a task's Build button and sheet](../../docs/adr/2026-12-30-2240-the-base-branchs-build-has-a-tasks-button-and-sheet.md)
+  function mainBuild(main) {
+    const phase = main && PHASES[main.state];
+    if (!phase) return null;
+    const url = tryURL(main);
+    const acts = phase === 'up' ? [] : phase === 'failed' || !main.newest ? ['Rebuild'] : main.tap ? [] : ['Bump'];
+    return { phase, kind: main.kind, url, sha: main.sha, older: phase !== 'up' && Boolean(url), olderSha: main.serving?.sha, since: main.since, waits: main.waits, acts };
   }
   const FACES = { building: ['tone-notice', iconText('spinner', 'current', 'Building…')], failed: ['tone-danger', 'Build'], up: ['tone-ready', 'Built'] };
   // Build starts the task's build; every other state opens its build sheet (app-try.js).
@@ -29,21 +42,24 @@
     if (!build) return '';
     if (build.phase === 'unread') return '<button type="button" class="build-button tone-quiet" data-build-unread aria-disabled="true" title="The board’s build file can’t be read.">Can’t tell</button>';
     if (build.phase === 'idle') return `<button type="button" data-build="${esc(it.key)}">Build</button>`;
-    const [tone, face] = build.waits ? ['tone-notice', 'Waiting…'] : build.phase === 'up' && build.stale ? ['tone-quiet', FACES.up[1]] : FACES[build.phase];
-    return `<button type="button" class="build-button ${tone}" data-build-open="${esc(it.key)}" aria-haspopup="dialog">${face}</button>`;
+    return openButton(build, it.key);
   }
-  // The build sheet's foot: Kill, Rebuild after a failure, or both on a stale build, beside what opens the build, disabled
-  // until it is up. [A stale build rebuilds in one tap, and an untested one says so](../../docs/adr/2026-12-24-0805-a-stale-build-rebuilds-in-one-tap.md)
-  function buildFoot(build) {
-    const stale = build.phase === 'up' && build.stale;
-    const acts = [...(build.phase === 'failed' ? [] : ['Kill']), ...(build.phase === 'failed' || stale ? ['Rebuild'] : [])];
+  // The button of a build that is out, by its task's key or main.
+  function openButton(build, key) {
+    const [tone, face] = build.waits ? ['tone-notice', 'Waiting…'] : build.phase === 'up' && build.stale ? ['tone-quiet', FACES.up[1]] : FACES[build.phase];
+    return `<button type="button" class="build-button ${tone}" data-build-open="${esc(key)}" aria-haspopup="dialog">${face}</button>`;
+  }
+  // The build sheet's foot: the build's acts beside what opens it, disabled while nothing is up. refusal: why the hub
+  // refused the last tap. [A stale build rebuilds in one tap, and an untested one says so](../../docs/adr/2026-12-24-0805-a-stale-build-rebuilds-in-one-tap.md)
+  function buildFoot(build, refusal = '') {
+    const stale = build.stale || build.older;
     const go = openWord(build.kind);
-    const note = [build.waits && `${esc(build.waits[0].toUpperCase() + build.waits.slice(1))}.`, build.phase === 'up' && !build.url && `The build finished without ${build.kind === 'app' ? 'an install link' : 'an address'}.`,
-      build.untested && 'Not tested yet.'].filter(Boolean).join(' ');
+    const note = [esc(refusal), build.waits && `${esc(build.waits[0].toUpperCase() + build.waits.slice(1))}.`, build.phase === 'up' && !build.url && `The build finished without ${build.kind === 'app' ? 'an install link' : 'an address'}.`,
+      build.older && `${go} ${build.kind === 'app' ? 'gets' : 'opens'} ${build.olderSha ? `${esc(build.olderSha)}, ` : ''}the version from before this build.`, build.untested && 'Not tested yet.'].filter(Boolean).join(' ');
     const open = build.url
       ? `<a class="button ${stale ? 'build-button tone-quiet' : 'primary'}" href="${esc(build.url)}"${build.kind === 'web' ? ` target="${EXTERNAL.target}" rel="${EXTERNAL.rel}"` : ''}>${go}${stale ? ' (stale)' : ''}</a>`
       : `<button type="button" class="primary" disabled>${go}</button>`;
-    return `${note ? `<p class="build-note small muted" role="status">${note}</p>` : ''}<div class="send-actions">${acts.map((act) => `<button type="button" data-build-${act.toLowerCase()}>${act}</button>`).join('')}${open}</div>`;
+    return `${note ? `<p class="build-note small muted" role="status">${note}</p>` : ''}<div class="send-actions">${build.acts.map((act) => `<button type="button" data-build-${act.toLowerCase()}>${act}</button>`).join('')}${open}</div>`;
   }
   // What Kill asks first, by what it ends.
   function killAsk(ref, build) {
@@ -105,7 +121,7 @@
   // Main's refresh icon on a board with an origin (docs/adr/2026-11-03-1914-a-local-boards-main-pulls-from-origin-on-its-own.md),
   // the header's refresh icon as a ghost button right of the timestamp: it spins while a pull runs or a tap waits on the
   // server, and turns red when the last pull failed, with the reason as a tooltip on hover or a popover that opens when a pull fails
-  // (`open`). Visit is left alone: it changes only once Main rebuilds.
+  // (`open`). The Build button is left alone: it changes only once Main rebuilds.
   function mainPull(pull, { open = false } = {}) {
     if (!pull) return '';
     const busy = pull.running;
@@ -114,22 +130,18 @@
     const why = failed ? `<span class="main-pull-why${open ? ' open' : ''}" role="tooltip">${esc(pull.error)}</span>` : '';
     return `<span class="main-pull"><button class="ghost gh-refresh${busy ? ' spinning' : ''}${failed ? ' failed' : ''}" type="button" data-main-pull aria-label="${esc(label)}"${busy ? ' aria-disabled="true"' : ''}>${globalThis.BoardUI.refreshIcon(14)}</button>${why}</span>`;
   }
-  // Main's bar is one row: the name, then the commit with its age and refresh icon, on the left; Updating… or Update
-  // failed and Visit on the right. When the left side doesn't fit, the commit group wraps to a second line under the
-  // name; the state and Visit stay on line 1. While Main rebuilds, or after its new build failed, the old server still
-  // answers (main.serving): the bar names its commit and keeps Visit to it, with Updating… or Update failed beside it.
+  // Main's bar is one row: the name, then the commit with its age and refresh icon, on the left; its Build
+  // button, which opens the build sheet, on the right. When the left side doesn't fit, the commit group wraps to a second
+  // line under the name; the button stays on line 1. While Main rebuilds, or after its new build failed, the old server
+  // still answers (main.serving), and the bar names its commit.
   function mainBar(main, pulling) {
     if (!main) return '';
-    const url = tryURL(main);
-    const old = main.serving;
-    const status = main.state === 'running' ? badge('notice', counted('', 'Updating…', main.since, spinner), { attrs: { role: 'status' } })
-      : main.state === 'failed' ? badge('danger', 'Update failed', { button: true, attrs: { type: 'button', 'data-main-log': '', 'aria-haspopup': 'dialog' }, title: 'Read main’s build log and retry this tip.' }) : '';
-    const visit = (main.state === 'ready' || old) && url ? badge('ready', `${openWord(main.kind)} ${LINK_ARROW}`, { href: url, attrs: main.kind === 'web' ? EXTERNAL : {} }) : '';
-    const shown = old || main;
+    const build = mainBuild(main);
+    const shown = main.serving || main;
     const repoURL = main.slug ? `https://github.com/${main.slug}` : null;
     const plain = (href, inner) => repoURL ? `<a class="plain-link" href="${esc(href)}"${' target="_blank" rel="noopener"'}>${inner}</a>` : inner;
     return `<div class="tb-main" role="region" aria-label="Main’s version"><div class="tb-main-left"><div class="tb-main-name">${BRANCH}${plain(repoURL, `<span>${esc(main.slug)}</span>`)}</div>`
-      + `<div class="tb-main-commit"><span class="tb-main-text"><strong>${esc(main.branch)}</strong>@${plain(`${repoURL}/commit/${shown.sha}`, `<code>${esc(shown.sha)}</code>`)} <span class="muted">${esc(lasted(shown.at))}</span></span>${mainPull(main.pull, pulling)}</div></div><div class="meta">${status}${visit}</div></div>`;
+      + `<div class="tb-main-commit"><span class="tb-main-text"><strong>${esc(main.branch)}</strong>@${plain(`${repoURL}/commit/${shown.sha}`, `<code>${esc(shown.sha)}</code>`)} <span class="muted">${esc(lasted(shown.at))}</span></span>${mainPull(main.pull, pulling)}</div></div><div class="meta">${build ? openButton(build, 'main') : ''}</div></div>`;
   }
-  Object.assign(globalThis.BoardUI, { buildOf, buildButton, buildFoot, killAsk, outputLines, mainBar });
+  Object.assign(globalThis.BoardUI, { buildOf, mainBuild, buildButton, buildFoot, killAsk, outputLines, mainBar });
 })();

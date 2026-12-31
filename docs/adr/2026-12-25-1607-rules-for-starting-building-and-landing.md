@@ -12,10 +12,7 @@ These rules were written only in the glossary. Each was checked against the code
 
 - Main's bar above the lanes is one row (`mainBar` in `board/public/ui-try.js`). It replaces the two rows of [Main's bar is two rows](2026-11-10-0940-main-bar-is-two-rows.md), whose words still hold.
   - At the left: the repo's owner/name, then `<branch>@<sha>`, its age in muted text and the refresh icon. When they don't fit, the commit, its age and the icon wrap together under the name.
-  - At the right: Updating… (a spinner, counting) or Update failed, then Visit or Install.
-- Update failed opens a bottom sheet with the last 40 lines of `data/try/main.log` and Retry.
-- Retry builds the recorded commit that failed, even if origin has moved since.
-- Retry shows a refusal in the sheet and is disabled while main builds. Another failure refreshes the log, and a build that comes up closes the sheet with the toast "Main is up again at <sha>."
+  - At the right: its Build button, which opens the build sheet ([the base branch's build has a task's Build button and sheet](2026-12-30-2240-the-base-branchs-build-has-a-tasks-button-and-sheet.md)).
 - The refresh icon shows on any board whose repo has an origin. A tap or click always pulls again, on any device, and a pull that fails opens its reason under the icon.
 - A Done task has no Build button, so it has no Install.
 

@@ -6,6 +6,8 @@ Amended by [a busy host holds only builder agents and heavy work](2026-12-29-051
 
 Superseded in part by [any number of builds can be up at once](2026-12-30-2218-any-number-of-builds-can-be-up-at-once.md): Maximum parallel builds is gone, so no Build is refused for how many are up.
 
+Amended by [the base branch's build has a task's Build button and sheet](2026-12-30-2240-the-base-branchs-build-has-a-tasks-button-and-sheet.md): main's bar has this button and sheet too, and its output is read at the key `main`.
+
 The owner, 12/23: "Serve button should become build, and drop the base and link. Thinking of moving the entire
 lifecycle to the button" (lovek4d/kickflip#1905).
 

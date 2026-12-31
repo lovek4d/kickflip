@@ -46,7 +46,7 @@ const spinner = (colour = 'current') => iconText('spinner', colour, '');
 // [name, markup, the px from the spinner to the first letter]
 const SPINNERS = [
   ['a spinner alone, then a word', `${spinner()}word`, 5],
-  ["Main's Updating badge", ui.mainBar({ kind: 'web', slug: 'o/r', branch: 'main', sha: 'abc1234', at: since, state: 'running', since }), 5],
+  ["Main's Building… button",ui.mainBar({ kind: 'web', slug: 'o/r', branch: 'main', sha: 'abc1234', at: since, state: 'running', since }), 5],
   ['the Building… button', ui.buildButton(building), 5],
   // The mark is an 18px box with the spinner centred in it, and its own 5px after.
   ["a thread line's sending mark", `<span class="mark">${spinner()}</span>sending`, 9],

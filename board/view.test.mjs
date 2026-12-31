@@ -6966,111 +6966,69 @@ test('the build sheet follows its build from its output to Visit or Install, and
 });
 
 test("on the host's own page, served over http while the tailnet is off, Visit opens the try port at 127.0.0.1", async () => {
-  const data = { ...boardOf([]), main: { kind: 'web', state: 'ready', slug: 'o/r', branch: 'main', sha: 'abcdef1', at: new Date(NOW).toISOString(), url: null, port: 8500, script: '.kickflip/build-web' } };
-  const b = boardOnDom({ board: data, threads: {} });
+  const b = await buildBoardOn('web', { state: 'ready', since: 's1', port: 8500 });
   Object.assign(b.page.win.location, { protocol: 'http:', hostname: 'localhost', href: 'http://localhost:4500/' });
-  await b.change({ board: { ...data, main: { ...data.main, sha: 'abcdef2' } } });
-  assert.equal(b.root.querySelector('#tryMain a.tone-ready').getAttribute('href'), 'http://127.0.0.1:8500/');
+  await b.tap(b.root, '[data-build-open]');
+  assert.equal(b.sheet.querySelector('a.primary').getAttribute('href'), 'http://127.0.0.1:8500/');
+  b.view.unmount();
 });
 
-test('main paints above the lanes, and main failures open a log and retry sheet', async () => {
-  const data = { ...boardOf([workCard('R1', { try: { kind: 'web', state: 'failed', script: true, changes: true } })]), main: { kind: 'web', state: 'ready', slug: 'o/r', branch: 'main', sha: 'abcdef1', at: new Date(NOW).toISOString(), url: null, port: 8500, script: '.kickflip/build-web' } };
-  const b = boardOnDom({ open: ['w/R1'], board: data, threads: {} });
-  await b.settle();
-  assert.equal(b.root.querySelector('#tryMain a.tone-ready').getAttribute('href'), 'https://mac.ts.net:8500/');
-  assert.match(b.root.querySelector('#tryMain').textContent, /o\/rmain@abcdef1.*Visit/);
-  assert.doesNotMatch(b.root.innerHTML, /\u2197/);
-  const links = [...b.root.querySelectorAll('.external-links a, #tryMain a.tone-ready')];
-  assert.ok(links.length);
-  for (const link of links) {
-    assert.equal(link.querySelectorAll('svg.link-arrow').length, 1);
-    assert.equal(link.querySelector('svg.link-arrow').getAttribute('aria-hidden'), 'true');
-  }
+// [The base branch's build has a task's Build button and sheet](../docs/adr/2026-12-30-2240-the-base-branchs-build-has-a-tasks-button-and-sheet.md)
+test("the base branch's button over the lanes opens the build sheet on its own build, live, with Bump, Rebuild and Visit", async () => {
+  const b = await buildBoardOn('web');
+  const main = { kind: 'web', state: 'running', since: 's1', slug: 'o/r', branch: 'develop', sha: 'abcdef1', at: new Date(NOW).toISOString(), url: null, port: 8500, serving: { sha: '1234567', at: new Date(NOW).toISOString() }, waits: null, tap: false, newest: true, pull: null };
+  const shows = (change) => b.change({ board: { ...boardOf([b.card]), main: { ...main, ...change } } });
+  const foot = () => [...b.sheet.querySelectorAll('.send-actions > *')].map((el) => el.textContent);
+  const note = () => b.sheet.querySelector('.build-note')?.textContent;
+  await shows({});
   assert.ok(b.root.innerHTML.indexOf('id="tryMain"') < b.root.innerHTML.indexOf('id="lanes"'));
-  assert.equal(b.root.querySelector('#tryMain button'), null);
+  await b.tap(b.root, '#tryMain [data-build-open]');
+  assert.equal(b.sheet.open, true);
+  assert.deepEqual(b.posts, [['/api/try/log?key=main']]);
+  assert.deepEqual([b.sheet.querySelector('#buildTitle').textContent, b.sheet.querySelector('.reader-ref').textContent], ['develop', 'abcdef1 · 1234567 still up']);
+  assert.deepEqual([buildText(b.sheet), foot()], ['npm ci', ['Bump', 'Visit (stale)']]);
+  b.answer.log = 'npm ci\n<b>done</b>\n';
+  b.page.runTimers(2000);
+  await b.settle();
+  assert.equal(buildText(b.sheet), 'npm ci\n<b>done</b>', 'its output is read again while it builds');
 
-  // docs/adr/2026-11-15-1200-notes-ride-the-boards-sync.md: a failing main's log lines ride the board, so the sheet
-  // paints them at once and asks for nothing.
-  const failed = { ...data, main: { ...data.main, state: 'failed', log: ['<script>bad & worse</script>', 'stopped'], logTimes: [4000, 61_000] } };
-  await b.change({ board: failed });
-  const original = b.page.win.fetch;
-  const posts = [];
-  let refusal = 'Try builds wait on Tailscale: Tailscale isn’t signed in';
-  let resolvePost;
-  let logReads = 0;
-  let holdBoard = false;
-  let releaseBoard;
-  b.page.win.fetch = async (url, opts = {}) => {
-    if (url.endsWith('/api/try/main/log')) logReads++;
-    if (url.endsWith('/api/try')) {
-      posts.push([url, JSON.parse(opts.body)]);
-      if (!refusal) await new Promise((resolve) => { resolvePost = resolve; });
-      return { ok: !refusal, json: async () => refusal ? { error: refusal } : { status: 'started' } };
-    }
-    if (url.includes('/api/board') && holdBoard) {
-      holdBoard = false;
-      const response = await original(url, opts);
-      await new Promise((resolve) => { releaseBoard = resolve; });
-      return response;
-    }
-    return original(url, opts);
-  };
-  b.page.fire(b.root, 'click', { target: b.root.querySelector('[data-main-log]') });
-  const sheet = b.root.querySelector('#mainLogSheet');
-  const retry = b.root.querySelector('#mainLogRetry');
-  assert.equal(sheet.open, true);
-  assert.match(b.root.querySelector('#mainLogLines').innerHTML, /&lt;script&gt;bad &amp; worse&lt;\/script&gt;/, 'drawn in the same tick as the tap');
-  assert.deepEqual([...b.root.querySelectorAll('#mainLogLines .tl-at')].map((el) => el.dataset.at), ['0:04', '1:01'], 'each line with its time into the build');
-  await b.settle();
-  assert.equal(b.root.querySelector('#mainLogTitle').textContent, 'Main’s build failed');
-  assert.match(b.root.querySelector('#mainLogSource').textContent, /^\.kickflip\/build-web stopped at main@abcdef1/);
-  assert.match(b.root.querySelector('#mainLogLines').innerHTML, /&lt;script&gt;bad &amp; worse&lt;\/script&gt;/);
-  b.page.fire(retry, 'click');
-  await b.settle();
-  assert.deepEqual(posts, [['https://mac.ts.net/board-a/api/try', { key: 'main' }]]);
-  assert.equal(b.root.querySelector('#mainLogReason').textContent, refusal);
-  assert.equal(b.root.querySelector('#mainLogReason').hidden, false);
-  assert.equal(retry.disabled, false);
-  assert.deepEqual(b.confirms, []);
+  // A refusal reads in the sheet, and the next tap clears it.
+  b.answer.of = { error: 'The hub is stopping. Try again after it restarts.' };
+  await b.tap(b.sheet, '[data-build-bump]');
+  assert.deepEqual([b.posts.at(-1), b.confirms], [['/api/try', { key: 'main' }], []]);
+  assert.match(note(), /^The hub is stopping\. Try again after it restarts\. Visit opens 1234567/);
+  assert.equal(b.sheet.querySelector('[data-build-bump]').disabled, false);
+  b.answer.of = { status: 'started' };
+  await b.tap(b.sheet, '[data-build-bump]');
+  assert.equal(note(), 'Visit opens 1234567, the version from before this build.');
+  assert.equal(b.sheet.querySelector('[data-build-bump]').getAttribute('aria-busy'), 'true', 'it spins until the board shows the build is the owner’s');
+  await shows({ tap: true });
+  assert.deepEqual(foot(), ['Visit (stale)']);
 
-  refusal = null;
-  b.page.fire(retry, 'click');
-  await b.settle();
-  assert.deepEqual([retry.disabled, retry.getAttribute('aria-busy'), retry.textContent], [true, 'true', 'Retry'], 'Retry waits, its label kept behind the spinner, until main is up or fails');
-  await b.change({ board: failed });
-  assert.equal(retry.disabled, true);
-  holdBoard = true;
-  const staleLoad = b.view.B.loadBoard();
-  await b.settle();
-  await b.change({ board: { ...failed, main: { ...failed.main, state: 'running' } } });
-  resolvePost();
-  await b.settle();
-  releaseBoard();
-  await staleLoad;
-  assert.equal(retry.disabled, true);
-  await b.change({ board: { ...failed, main: { ...failed.main, log: ['new failure'] } } });
-  assert.equal(b.root.querySelector('#mainLogLines').textContent, 'new failure');
-  assert.deepEqual([retry.disabled, retry.getAttribute('aria-busy')], [false, null]);
-  assert.equal(logReads, 0, 'the sheet never asks for the log');
+  // It waits its turn again, then a newer commit lands while it builds.
+  await shows({ since: 's2', waits: 'next, after T-9’s tests' });
+  assert.equal(b.root.querySelector('#tryMain [data-build-open]').textContent, 'Waiting…');
+  assert.match(note(), /^Next, after T-9’s tests\. /);
+  await shows({ since: 's3', newest: false });
+  assert.deepEqual(foot(), ['Rebuild', 'Visit (stale)']);
 
-  b.page.fire(retry, 'click');
-  await b.settle();
-  await b.change({ board: { ...failed, main: { ...failed.main, state: 'running' } } });
-  resolvePost();
-  await b.settle();
-  await b.change({ board: data });
-  b.page.runTimers(180);
-  assert.equal(sheet.open, false);
-  assert.match(b.root.textContent, /Main is up again at abcdef1/);
-  await b.change({ board: { ...failed, main: { ...failed.main, kind: 'app', log: [] } } });
-  b.page.fire(b.root, 'click', { target: b.root.querySelector('[data-main-log]') });
-  await b.settle();
-  assert.equal(b.root.querySelector('#mainLogTitle').textContent, 'Main’s build failed');
-  assert.equal(b.root.querySelector('#mainLogLines').textContent, 'No log was written.');
-  const cancel = b.page.fire(sheet, 'cancel');
-  assert.equal(cancel.defaultPrevented, true);
-  b.page.runTimers(180);
-  assert.equal(sheet.open, false);
+  // It fails: the output is read once more, and Rebuild starts it over with no question.
+  b.answer.log = 'npm ci\nboom\n';
+  await shows({ since: 's3', state: 'failed', newest: false });
+  assert.deepEqual([buildText(b.sheet), foot()], ['npm ci\nboom', ['Rebuild', 'Visit (stale)']]);
+  await b.tap(b.sheet, '[data-build-rebuild]');
+  assert.deepEqual([b.posts.at(-1), b.confirms], [['/api/try', { key: 'main' }], []]);
+  await shows({ since: 's4', tap: true });
+  await shows({ since: 's4', state: 'ready', serving: null, newest: false });
+  assert.deepEqual([b.sheet.open, foot(), b.sheet.querySelector('.reader-ref').textContent], [true, ['Visit'], 'abcdef1']);
+  assert.equal(b.sheet.querySelector('a.primary').getAttribute('href'), 'https://mac.ts.net:8500/');
+
+  // A task's build in the same sheet has the sheet's own title.
+  b.page.fire(b.sheet, 'cancel');
+  b.page.runTimers(200);
+  await b.shows({ state: 'failed', since: 's1' });
+  await b.tap(b.root, 'details.item [data-build-open]');
+  assert.equal(b.sheet.querySelector('#buildTitle').textContent, 'Build');
   b.view.unmount();
 });
 
@@ -7094,7 +7052,7 @@ test("Main's refresh icon pulls now and spins only itself until a board shows Ma
   await b.settle();
   assert.deepEqual(posts, [['https://mac.ts.net/board-a/api/try/main/pull', '{}']]);
   assert.deepEqual(waitState(icon()), WAITING);
-  assert.match(b.root.querySelector('#tryMain').textContent, /Visit/);
+  assert.match(b.root.querySelector('#tryMain').textContent, /Built/);
   answer({ commits: 0 });
   await b.settle();
   assert.deepEqual(waitState(icon()), IDLE, 'a pull that brought no commits changes nothing a board shows, so its answer ends the spinner');
@@ -9948,7 +9906,7 @@ test("a board left with its address naming a card returns to its scroll and shee
 });
 
 test('each sheet open as the board is left is open again on the return, over the same card, and one whose subject is gone stays shut', async () => {
-  const main = { kind: 'web', state: 'failed', log: ['stopped'], slug: 'o/r', branch: 'main', sha: 'abcdef1', at: new Date(NOW).toISOString(), url: null, port: 8500, script: '.kickflip/build-web' };
+  const main = { kind: 'web', state: 'failed', slug: 'o/r', branch: 'main', sha: 'abcdef1', at: new Date(NOW).toISOString(), url: null, port: 8500 };
   const shop = { ...boardOf([workCard('A1', { holdable: true, try: { kind: 'web', state: 'failed', since: new Date(NOW).toISOString() } })]), main, holdChoices: [{ value: '1h', label: '1h', ms: 3_600_000 }], links: [],
     orchestratorWaits: [{ key: 'w/A1', ref: 'A1', what: 'reply', kind: 'reply', since: new Date(NOW - 60_000).toISOString(), at: new Date(NOW - 60_000).toISOString() }] };
   const s = await twoBoards({ shop });
@@ -9957,11 +9915,11 @@ test('each sheet open as the board is left is open again on the return, over the
   // A button the board draws only in some states, put where it draws it.
   const press = async (host, attrs, on = host) => { const b = host.appendChild(button(attrs)); s.page.fire(on, 'click', { target: b }); await s.settle(); b.remove(); };
   const menu = () => s.$('#boardMenu');
+  const openMain = () => press(s.$('#tryMain'), { 'data-build-open': 'main' }, s.root());
   const cases = {
     '#sheet': () => s.page.fire(s.$('#compose'), 'click', { target: s.$('#compose') }),
     '#holdSheet': () => press(s.$('details.item[data-key="w/A1"]'), { 'data-confirm': 'hold', 'data-key': 'w/A1' }, s.root()),
     '#joinSheet': () => press(menu(), { 'data-join-open': '' }),
-    '#mainLogSheet': () => press(s.$('#tryMain'), { 'data-main-log': '' }, s.root()),
     '#linksSheet': () => press(s.$('#lanes'), { 'data-hub-links': '' }, s.root()),
     '#buildSheet': () => press(s.$('#tryMain'), { 'data-build-open': 'w/A1' }, s.root()),
     '#waitsSheet': () => press(menu(), { 'data-waits': '' }),
@@ -9980,11 +9938,14 @@ test('each sheet open as the board is left is open again on the return, over the
     await s.away();
     assert.equal(s.$(id).open, false, `${id}, shut, stays shut`);
   }
-  await cases['#mainLogSheet']();
+  await openMain();
   await s.to('other');
-  s.boards.shop = { ...shop, main: { ...main, state: 'ready', log: undefined } };
   await s.to('shop');
-  assert.equal(s.$('#mainLogSheet').open, false, 'main is up again');
+  assert.deepEqual([s.$('#buildSheet').open, s.$('#buildTitle').textContent], [true, 'main'], 'main’s build is open again');
+  await s.to('other');
+  s.boards.shop = { ...shop, main: null };
+  await s.to('shop');
+  assert.equal(s.$('#buildSheet').open, false, 'main has no build');
   await cases['#holdSheet']();
   assert.equal(s.$('#holdSheet').open, true);
   await s.to('other');

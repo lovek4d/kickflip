@@ -1945,7 +1945,7 @@ test('try forwards only the board route and key over loopback, returning hub sta
 });
 
 // docs/adr/2026-12-23-0345-one-build-button-carries-a-tasks-build.md
-test("a task's build output is read by its key alone: another task's, main's and any path answer 404", async () => {
+test("a build's output is read by its key alone, a task's or main: a task with none, one not on the board and any path answer 404", async () => {
   const log = (key) => fetch(`${base}/api/try/log?key=${encodeURIComponent(key)}`);
   const files = [buildLogFile(site, 't/A1'), buildLogFile(site, 'u/A1'), buildLogFile(site, 'main')];
   assert.equal(new Set(files).size, 3, 'tasks of two item files with one id each have a file of their own');
@@ -1955,7 +1955,8 @@ test("a task's build output is read by its key alone: another task's, main's and
     for (const [i, file] of files.entries()) fs.writeFileSync(file, `output ${i}\n`);
     const answer = await log('t/A1');
     assert.deepEqual([answer.status, await answer.json()], [200, { text: 'output 0\n', truncated: false, size: 9 }]);
-    for (const key of ['t/A2', 'u/A1', 'main', '', 't/../main', '../board.json', files[0]]) assert.equal((await log(key)).status, 404, key);
+    assert.equal((await (await log('main')).json()).text, 'output 2\n');
+    for (const key of ['t/A2', 'u/A1', '', 't/../main', '../board.json', files[0]]) assert.equal((await log(key)).status, 404, key);
     // docs/adr/2026-12-24-1100-every-line-of-a-builds-output-shows-its-time.md
     const started = Date.now() - 60_000;
     addOutput(startOutput(site, 't/A1', '', started), 'one\ntwo\n', { at: started + 5000 });
@@ -2500,32 +2501,6 @@ test('the board a page reads carries no field the page never reads', async () =>
   assert.ok(board.items.length);
   assert.deepEqual(board.items.filter((i) => 'agents' in i || 'storedLaneAt' in i), []);
   assert.equal('itemFiles' in board, false);
-});
-
-test("while main's build is failing, the last 40 lines of its log ride the board's main; once it isn't, main carries none", async () => {
-  const tryFile = path.join(site, 'data', 'try.json');
-  const tryBefore = fs.existsSync(tryFile) ? fs.readFileSync(tryFile, 'utf8') : null;
-  const logFile = path.join(site, 'data', 'try', 'main.log');
-  const lines = Array.from({ length: 80 }, (_, i) => `line ${i}`);
-  const T0 = Date.now() - 100_000;
-  startOutput(site, 'main', 'x'.repeat(100_000) + '\n', T0);
-  for (const [i, line] of lines.entries()) addOutput(logFile, `${line}\n`, { at: T0 + i * 1000 });
-  const main = (state) => ({ kind: 'web', cards: {}, main: { script: true, sha: 'abcdef1234', slug: 'w', at: '2026-11-15T10:00:00.000Z', state, target: 'web' } });
-  try {
-    fs.writeFileSync(tryFile, JSON.stringify(main('failed')));
-    await heard(tryFile);
-    const failed = await (await fetch(`${base}/api/board`)).json();
-    assert.deepEqual(failed.main.log, lines.slice(-40));
-    assert.deepEqual(failed.main.logTimes, lines.map((_, i) => i * 1000).slice(-40), 'each with its time into the build');
-    fs.writeFileSync(tryFile, JSON.stringify(main('running')));
-    await heard(tryFile);
-    const patch = await (await fetch(`${base}/api/board?since=${failed.version}`)).json();
-    assert.deepEqual([patch.set.main.log, patch.set.main.logTimes], [null, null]);
-  } finally {
-    if (tryBefore === null) fs.rmSync(tryFile); else fs.writeFileSync(tryFile, tryBefore);
-    for (const file of [logFile, timesFileOf(logFile)]) fs.rmSync(file);
-    await heard(tryFile);
-  }
 });
 
 test('an event posted with board=0, as the hub posts, is answered with its id alone, building no board', async () => {

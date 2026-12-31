@@ -39,15 +39,6 @@
 <div id="cardMenu" class="card-menu" role="menu" hidden></div>
 <p id="chipSaid" class="chip-said" aria-live="polite"></p>
 ${globalThis.BoardNewTask.markup()}
-<dialog id="mainLogSheet" class="sheet" aria-labelledby="mainLogTitle">
-  <div class="sheet-body">
-    ${globalThis.BoardUI.sheetHead({ id: 'mainLogTitle', title: '', close: 'id="mainLogClose"' })}
-    <p id="mainLogSource" class="main-log-source muted small"></p>
-    <div id="mainLogLines" class="main-log-lines" tabindex="0" aria-label="Main’s build log"></div>
-    <p id="mainLogReason" class="small" role="status" hidden></p>
-    <div class="main-log-actions"><button type="button" class="primary" id="mainLogRetry">Retry</button></div>
-  </div>
-</dialog>
 <dialog id="holdSheet" class="sheet hold-sheet" aria-labelledby="holdTitle">
   <form id="holdForm" class="sheet-body" novalidate>
     ${globalThis.BoardUI.sheetHead({ id: 'holdTitle', title: '', close: 'id="holdClose"', focus: true })}

@@ -46,7 +46,6 @@ import { inThreads, onTopic, threadKeys, threadsOf } from './thread.mjs';
 import { threadCache } from './thread-cache.mjs';
 import { runNotesDir } from './run-notes.mjs';
 import { ownLog } from './run-read.mjs';
-import { readOutput } from './build-output.mjs';
 
 const dataOf = (site) => path.join(site, 'data');
 const repliesOf = (site) => path.join(dataOf(site), 'replies');
@@ -79,15 +78,6 @@ const holdsOf = (gate) => {
     launchHolds: each((kind) => ({ build: holdOn(gate, kind, true), other: holdOn(gate, kind) })),
     plannersHeld: heldFor(gate, 'claude') ? { until: !gate.resets_at || gate.resets_at === FOREVER ? null : gate.resets_at } : null };
 };
-
-// The last 40 lines of main's build, from at most its last 64 KiB, and each one's ms into the build (build-output.mjs
-// readOutput), null for output from before those were kept.
-async function mainOutput(site) {
-  const output = await readOutput(site, 'main', 64 * 1024);
-  const lines = output ? output.text.split(/\r?\n/) : [];
-  if (lines.at(-1) === '') lines.pop();
-  return { mainLog: lines.slice(-40), mainLogTimes: output?.times?.slice(-40) ?? null };
-}
 
 // Hidden events leave every list a page reads (docs/adr/2026-10-29-1639-dismissals-hide-on-the-server.md).
 export async function shownEvents(site) {
@@ -372,8 +362,6 @@ export async function readSnapshot(site, outside, { archived = [], items: itemsO
   const read = await heedingReads(() => { triesUnread = true; }, () => readJSON(path.join(data, 'try.json'), null));
   const tries = triesUnread ? { unread: true } : read;
   return {
-    // docs/adr/2026-11-15-1200-notes-ride-the-boards-sync.md: main's log tail rides the board while its build is failing.
-    ...(tries?.main?.state === 'failed' ? await mainOutput(here) : { mainLog: null, mainLogTimes: null }),
     ...items, files, reports: await reportsOf(here, files), events, askLinks, owner:await questionsWith(here, archived), moved, alive, sessions: openSessions(files, landers, home), inLine, loggedOut: await loggedOutCards(files, home), ...(subagents ? { subagents: subagentCounts(files, home) } : {}), try: tries, main: await readJSON(path.join(data, 'main.json'), null), prs, archivedTags: await readArchivedTags(here),
     checked: await readJSON(path.join(data, 'checked.json'), null), watcher: await readJSON(path.join(data, 'watcher.json'), null),
     // [The board sends every archived task's name](../docs/adr/2026-12-24-2328-the-board-sends-every-archived-tasks-name.md):

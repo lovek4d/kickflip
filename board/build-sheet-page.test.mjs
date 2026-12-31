@@ -24,14 +24,14 @@ const SCRIPTS = [...app.matchAll(/<script src="\/_hub\/app\/([\w-]+\.js)"/g)].ma
 const STYLES = [...app.matchAll(/<link rel="stylesheet" href="\/_hub\/(?:app\/)?([\w-]+\.css)/g)].map((m) => m[1]);
 
 // Runs in the page: mounts a board of one card, whose build is win.build and its output win.log; win.show(build, log)
-// shows another, and win.posts holds what the taps sent.
+// shows another, and win.posts holds what the taps sent. win.main is the base branch's, null with none.
 function mount() {
   const win = /** @type {any} */ (window);
-  Object.assign(win, { build: {}, log: '', posts: [] });
+  Object.assign(win, { build: {}, log: '', posts: [], main: null });
   const json = (body) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
   const card = () => ({ key: 'w/T-21', id: 'T-21', ref: 'T-21', kind: 'work', lane: 'review', title: 'Audit log filters keep their place on reload', internal: true, holdable: true, hasNotes: true, deps: [], blockedBy: [],
     manualSteps: [], othersAt: [], tags: [], reviewers: [], extraReviewers: [], prs: [], footer: [], try: { script: true, changes: true, state: null, since: null, sha: 'a1b2c3d4', stale: false, url: null, port: null, ...win.build } });
-  const answer = () => ({ title: 'Shop', generatedAt: new Date().toISOString(), items: [card()], files: [], needs: [], answers: [], owner: [], ownerTopics: [], doneArchived: 0 });
+  const answer = () => ({ title: 'Shop', generatedAt: new Date().toISOString(), items: [card()], main: win.main, files: [], needs: [], answers: [], owner: [], ownerTopics: [], doneArchived: 0 });
   win.fetch = async (to, opts = {}) => {
     const p = new URL(String(to), location.href).pathname;
     if (opts.method === 'POST' && p.includes('/api/try')) { win.posts.push(p.replace('/shop', '')); return json({ status: 'started' }); }
@@ -270,6 +270,60 @@ for (const [width, height, kind] of /** @type {[number, number, string][]} */ ([
     } finally { await tab.close(); }
   });
 }
+
+// [The base branch's build has a task's Build button and sheet](../docs/adr/2026-12-30-2240-the-base-branchs-build-has-a-tasks-button-and-sheet.md)
+test('on a phone and a desktop, light and dark, the base branch’s bar and its build sheet fit in every state', { skip: !chromeInstalled }, async () => {
+  const MAIN = '#tryMain [data-build-open]';
+  const old = { serving: { sha: '54837cd', at: new Date(Date.now() - 9 * 3_600_000).toISOString() }, port: 8500 };
+  const base = { kind: 'web', slug: 'demo/shop', branch: 'main', sha: '58818ab', at: new Date(Date.now() - 3_600_000).toISOString(), since: 's1', url: null, port: null, serving: null, waits: null, tap: false, newest: false, pull: { running: false, error: null } };
+  /** @type {[string, any, any[], string[]][]} */
+  const STATES = [
+    ['building', { state: 'running', newest: true, ...old }, ['Building…', 'notice', true], ['Bump', 'Visit (stale)']],
+    ['first', { state: 'running', newest: true }, ['Building…', 'notice', true], ['Bump', 'Visit']],
+    ['yours', { state: 'running', newest: true, tap: true, ...old }, ['Building…', 'notice', true], ['Visit (stale)']],
+    ['waiting', { state: 'running', newest: true, waits: "next, after T-9's tests", ...old }, ['Waiting…', 'notice', false], ['Bump', 'Visit (stale)']],
+    ['failed', { state: 'failed', ...old }, ['Build', 'danger', false], ['Rebuild', 'Visit (stale)']],
+    ['up', { state: 'ready', port: 8500 }, ['Built', 'success', false], ['Visit']],
+  ];
+  for (const [width, height, theme] of /** @type {[number, number, string][]} */ ([[390, 844, 'light'], [1280, 900, 'dark']])) {
+    const tab = await openTab(chrome.port);
+    try {
+      const ev = async (expression) => {
+        const { result, exceptionDetails } = await tab.cdp('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
+        assert.equal(exceptionDetails, undefined, exceptionDetails?.exception?.description);
+        return result.value;
+      };
+      const seen = (expression) => ev(untilInPage(`${STILL} && (${expression})`));
+      await tab.cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+      await tab.cdp('Page.enable');
+      const loaded = new Promise((ok) => { const off = tab.on((m) => { if (m.method === 'Page.loadEventFired') { off(); ok(null); } }); });
+      await tab.cdp('Page.navigate', { url });
+      await loaded;
+      await tab.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] });
+      assert.ok(await seen(`Boolean(document.querySelector(${JSON.stringify(TASK)}))`));
+      for (const [name, change, button, foot] of STATES) {
+        await ev(`main = ${JSON.stringify({ ...base, ...change })}, show({}, ${JSON.stringify(change.waits ? '' : LOG)})`);
+        assert.ok(await seen(`document.querySelector(${JSON.stringify(MAIN)})?.textContent === ${JSON.stringify(button[0])}`), `${name} is on the bar`);
+        const shot = async (part) => {
+          if (!shots) return;
+          const { data } = await tab.cdp('Page.captureScreenshot', { format: 'png' });
+          fs.writeFileSync(path.join(shots, `${width}-main-${name}-${part}.png`), Buffer.from(data, 'base64'));
+        };
+        await shot('bar');
+        await ev(`document.querySelector(${JSON.stringify(MAIN)}).click()`);
+        assert.ok(await seen(`document.querySelector('#buildSheet').open && document.querySelectorAll('#buildSheet .send-actions > *').length === ${foot.length}`));
+        const at = await ev(`(${measure})(${JSON.stringify(MAIN)})`);
+        assert.deepEqual([at.button, at.foot.map((b) => b.text)], [button, foot], name);
+        const [first] = at.foot;
+        const box = await ev("(() => { const s = getComputedStyle(document.querySelector('#buildSheet .send-actions')); return parseFloat(s.width); })()");
+        assert.ok(at.foot.every((b) => b.inside && b.height === 44 && b.top === first.top) && (foot.length > 1 || Math.abs(first.width - box) <= 1), `${name}: one row, a lone button as wide as the foot: ${JSON.stringify(at.foot)}`);
+        assert.ok(at.sideways <= 0, `${name}: nothing scrolls sideways, was ${at.sideways}`);
+        await shot('sheet');
+        await ev("document.querySelector('#buildSheet').close()");
+      }
+    } finally { await tab.close(); }
+  }
+});
 
 // docs/adr/2026-12-25-0400-activity-and-build-output-share-timed-lines.md
 test('on a phone, activity’s rows keep beside their times, a long unbroken word too, and a copy has no times', { skip: !chromeInstalled }, async () => {

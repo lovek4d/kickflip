@@ -1,16 +1,19 @@
-// A task's Build button and its build sheet: the build's output as it runs, over Kill, Rebuild and Visit or Install.
+// A task's or main's Build button and its build sheet: the build's output as it runs, over Kill, Rebuild or Bump, and
+// Visit or Install.
 // Needs app-core.js, app-threads.js and ui-try.js.
 // [One Build button carries a task's build](../../docs/adr/2026-12-23-0345-one-build-button-carries-a-tasks-build.md)
 globalThis.BoardView.part((B) => {
   const { $, state } = B;
   const { BoardUI } = /** @type {any} */ (globalThis);
-  const { buildOf, buildFoot, killAsk } = BoardUI;
+  const { buildOf, mainBuild, buildFoot, killAsk } = BoardUI;
   const sheet = $('#buildSheet');
   const body = sheet.querySelector('.reader-body');
   const LOG_MS = 2000;
-  // key: the task the sheet shows. drawn: its build as last drawn, so a build that ended or started again has its output
-  // read once more. following: whether the output keeps to its end, which it does until the reader scrolls up from it.
+  // key: the task the sheet shows, or main. drawn: its build as last drawn, so a build that ended or started again has its
+  // output read once more. following: whether the output keeps to its end, which it does until the reader scrolls up from
+  // it. refusal: why the hub refused the last tap on main's build.
   let key = null;
+  let refusal = '';
   let drawn = null;
   let following = true;
   // output: the build's output as last read (board/build-output.mjs readOutput), and readAt, this device's time then.
@@ -72,13 +75,14 @@ globalThis.BoardView.part((B) => {
     }
     if (drawn.phase === 'building' || !answer) stopReading = B.later(LOG_MS, readLog); // poll: build-log
   }
-  // The build the sheet shows for a task, or null: none is out, or the task is gone.
+  // The build the sheet shows for a task or main, or null: none is out, or the task is gone.
   const shownOf = (of) => {
+    if (of === 'main') return mainBuild(state.board?.main);
     const it = itemOf(of);
     const build = it && buildOf(it);
     return build && !['idle', 'unread'].includes(build.phase) ? build : null;
   };
-  // The open sheet follows its task's build on every board, and closes once there is none.
+  // The open sheet follows its build on every board, and closes once there is none.
   function renderBuild() {
     if (!showing()) return;
     const build = shownOf(key);
@@ -88,9 +92,11 @@ globalThis.BoardView.part((B) => {
     if (drawn && drawn.since !== build.since) { following = true; output = null; BoardUI.setHTML(body, ''); }
     drawn = build;
     count();
-    sheet.querySelector('.reader-ref').textContent = [itemOf(key).ref, build.sha?.slice(0, 7)].filter(Boolean).join(' · ');
+    const main = key === 'main';
+    sheet.querySelector('#buildTitle').textContent = main ? state.board.main.branch : 'Build';
+    sheet.querySelector('.reader-ref').textContent = [!main && itemOf(key).ref, build.sha?.slice(0, 7), build.older && build.olderSha && `${build.olderSha} still up`].filter(Boolean).join(' · ');
     sheet.querySelector('.reader-live').hidden = build.phase !== 'building';
-    BoardUI.setHTML(sheet.querySelector('.build-foot'), buildFoot(build));
+    BoardUI.setHTML(sheet.querySelector('.build-foot'), buildFoot(build, refusal));
     toEnd();
     if (fresh) readLog();
   }
@@ -98,6 +104,7 @@ globalThis.BoardView.part((B) => {
   function open(of) {
     if (!shownOf(of)) return;
     key = of;
+    refusal = '';
     drawn = null;
     output = null;
     following = true;
@@ -119,6 +126,24 @@ globalThis.BoardView.part((B) => {
     if (B.alive()) B.reload();
   }
 
+  // Sends main's Rebuild or Bump. Main has no thread for the tap's line, so its button waits until a board shows the build
+  // changed, and a refusal reads in the sheet's foot until the next tap.
+  async function sendMain(act) {
+    const say = (words) => { refusal = words; renderBuild(); };
+    say('');
+    const face = () => JSON.stringify(mainBuild(state.board?.main));
+    const before = face();
+    const post = async () => {
+      const response = await BoardUI.throughRestart(() => fetch(B.site.url('api/try'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key: 'main' }) }));
+      const out = await response.json();
+      if (!response.ok) throw new Error(out.error || 'The hub refused the build.');
+    };
+    try { await B.spinUntil(sheet.querySelector(act), { send: post, shows: () => face() !== before }); } catch (e) {
+      if (B.alive() && key === 'main') say(e.message || 'Could not start. Is the host awake?');
+    }
+    if (B.alive()) B.reload();
+  }
+
   B.on(B.root, 'click', (ev) => {
     const start = ev.target.closest('button[data-build]');
     const shown = ev.target.closest('button[data-build-open]');
@@ -130,6 +155,7 @@ globalThis.BoardView.part((B) => {
   B.on(sheet, 'click', async (ev) => {
     if (BoardUI.onBackdrop(ev, sheet) || ev.target.closest('[data-build-close]')) { close(); return; }
     const rebuild = ev.target.closest('[data-build-rebuild]');
+    if (key === 'main' && (rebuild || ev.target.closest('[data-build-bump]'))) { sendMain(rebuild ? '[data-build-rebuild]' : '[data-build-bump]'); return; }
     if (rebuild) { send(key, rebuild); return; }
     const kill = ev.target.closest('[data-build-kill]');
     if (!kill) return;

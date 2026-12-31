@@ -37,7 +37,6 @@ const PLACES = [
   ["the Orchestrator panel's lines", 12, '.join-state, .orch-ctx, .orch-join p.small', ['waking', 'awake', 'working', 'asleep', 'deaf', 'down'].map((state) => `<div class="sheet join-sheet" style="display:block;position:static">${
     ui.joinSheet({ command: 'claude attach 3f9a', running: true }, state, { wakingSince: AT, context: ui.contextLine({ window: 84, tone: 'notice', at: AT }) })}</div>`).join('')],
   ["a build's log", 12, '.build-log', `<div class="build-log">${ui.timedLines([{ at: 2000, html: 'npm ci' }, { at: 48000, html: 'building…' }], { mode: 'wallTime' })}<span class="build-now"><i></i><span class="build-words" data-words="no new output (5m)"></span></span></div>`],
-  ["Main's build log", 12, '.main-log-lines', '<pre class="main-log-lines">npm ci</pre>'],
   ["a question's first line", 12, '.q > .row', inQuestions(question({}))],
   ["a question's context", 13, '.ctx', inQuestions(question({ context: 'Free, because `limit.js` returns.' }))],
   ["an option's detail", 13, '.opt .det', inQuestions(question({}))],

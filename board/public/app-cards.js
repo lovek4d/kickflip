@@ -3,96 +3,9 @@
 // app-core.js, app-threads.js and app-chip-undo.js.
 BoardView.part((B) => {
   const { $, store, state, markSeen, seen, toast, links } = B;
-  const { esc, ago, unreadCount, workLines, BUILD_PHASES, phaseStrip, phaseMotion, heldUntilWords, holdPicker, linkText, refWords, mergeButton, buildButton, outputLines, timedLines, prName, BUTTON, LINK_ARROW, takesReviewers, reviewerRow, reviewerHits, linkRow, blocksRow, blocksHits, SENDING, doneTone, tapBusy, laneIcon } = BoardUI;
+  const { esc, ago, unreadCount, workLines, BUILD_PHASES, phaseStrip, phaseMotion, heldUntilWords, holdPicker, linkText, refWords, mergeButton, buildButton, prName, BUTTON, LINK_ARROW, takesReviewers, reviewerRow, reviewerHits, linkRow, blocksRow, blocksHits, SENDING, doneTone, tapBusy, laneIcon } = BoardUI;
 
-  const mainSheet = $('#mainLogSheet');
-  const mainRetry = $('#mainLogRetry');
   const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
-  let postingMain = false;
-  let followMainAfter = null;
-  let mainState = null;
-  // The log lines the sheet shows and their times, as JSON, so a board that brings the same lines leaves the sheet's scroll alone.
-  let shownLog = null;
-  function mainReason(text = '') {
-    $('#mainLogReason').textContent = text;
-    $('#mainLogReason').hidden = !text;
-  }
-  function closeMainLog() {
-    BoardUI.closeSheet(mainSheet, B.later);
-  }
-  // A failing main's log lines ride the board (main.log; docs/adr/2026-11-15-1200-notes-ride-the-boards-sync.md), so the
-  // sheet draws them from each board that carries them; while main rebuilds it keeps the last ones.
-  function paintMainLog(lines, times) {
-    if (JSON.stringify([lines, times]) === shownLog) return;
-    shownLog = JSON.stringify([lines, times]);
-    const pre = $('#mainLogLines');
-    pre.innerHTML = lines.length ? timedLines(outputLines(lines, times), { mode: 'wallTime' }) : 'No log was written.';
-    pre.scrollTop = pre.scrollHeight;
-  }
-  function renderMainLog(main, load = null) {
-    if (!mainSheet.open || mainSheet.classList.contains('closing') || !main) return;
-    $('#mainLogTitle').textContent = 'Main’s build failed';
-    $('#mainLogSource').innerHTML = `<code>${esc(main.script)}</code> stopped at main@<code>${esc(main.sha)}</code> · last lines of <code>data/try/main.log</code>`;
-    if (main.log) paintMainLog(main.log, main.logTimes);
-    // Only a load begun after the POST resolved can settle this retry.
-    const fresh = !postingMain && load !== null && (followMainAfter === null || load >= followMainAfter);
-    if (fresh) {
-      const followed = followMainAfter !== null || mainState === 'running';
-      if (main.state === 'ready' && followed) {
-        followMainAfter = null;
-        closeMainLog();
-        toast(`Main is up again at ${main.sha}.`);
-      } else if (main.state === 'failed' && followed) {
-        followMainAfter = null;
-        mainReason();
-      }
-      mainState = main.state;
-    }
-    // Retry waits (ui.js BUSY's look) from the tap until main is up again or its build fails.
-    const busy = postingMain || followMainAfter !== null || main.state === 'running';
-    mainRetry.disabled = busy;
-    if (busy) mainRetry.setAttribute('aria-busy', 'true'); else mainRetry.removeAttribute('aria-busy');
-  }
-  B.renderMainLog = renderMainLog;
-  B.on(B.root, 'click', (ev) => {
-    if (!ev.target.closest('[data-main-log]') || !state.board?.main || mainSheet.open) return;
-    ev.preventDefault();
-    openMainLog();
-  });
-  function openMainLog() {
-    mainReason();
-    if (!postingMain) followMainAfter = null;
-    mainState = state.board.main.state;
-    mainSheet.classList.remove('closing');
-    BoardUI.openSheet(mainSheet);
-    shownLog = null;
-    renderMainLog(state.board.main);
-  }
-  // Main up again since the board was left has no failure to show.
-  B.keepSheet('main-log', mainSheet, () => true, () => { if (['failed', 'running'].includes(state.board.main?.state)) openMainLog(); });
-  B.on($('#mainLogClose'), 'click', closeMainLog);
-  B.on(mainSheet, 'click', (ev) => { if (BoardUI.onBackdrop(ev, mainSheet)) closeMainLog(); });
-  B.atUnmount(BoardUI.swipeToDismiss(mainSheet));
-  B.on(mainSheet, 'cancel', (ev) => { ev.preventDefault(); closeMainLog(); });
-  B.on(mainRetry, 'click', async () => {
-    if (mainRetry.disabled) return;
-    postingMain = true;
-    mainReason();
-    renderMainLog(state.board.main);
-    try {
-      const response = await globalThis.BoardUI.throughRestart(() => fetch(B.site.url('api/try'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key: 'main' }) }));
-      const out = await response.json();
-      if (!response.ok) throw new Error(out.error || 'The hub refused the build.');
-      if (!B.alive()) return;
-      followMainAfter = B.boardLoad + 1;
-    } catch (error) {
-      if (B.alive()) mainReason(error.message || 'Could not start. Is the host awake?');
-    } finally { postingMain = false; }
-    if (B.alive()) {
-      renderMainLog(state.board.main);
-      B.reload();
-    }
-  });
 
   // Main's refresh icon pulls now on every tap or click, spinning until the server answers. A pull that fails opens its
   // reason as a popup (popup.js) under the icon, and a tap anywhere else or Escape closes it. A hover pointer also sees

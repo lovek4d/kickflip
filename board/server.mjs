@@ -284,11 +284,11 @@
 //                                says why a switch can't be turned on; 404 off the manifest
 //   POST /api/permissions        {id, on} → that rule written or removed, and the same answer; 400 {error} for a bad
 //                                body or settings file, or a switch turned on while it is unavailable
-//   POST /api/try                {key}: forwards a card build or main retry to the hub's loopback /_hub/build
-//   POST /api/try/kill           {key}: a card's Kill, forwarded to the hub's loopback /_hub/kill. A card's Build or Kill
+//   POST /api/try                {key}: a card's Build, or main's Rebuild or Bump, to the hub's /_hub/build
+//   POST /api/try/kill           {key}: a card's Kill, to the hub's /_hub/kill. A card's Build or Kill
 //                                the hub took writes the owner's line, "Build started" or "Build killed".
-//   GET  /api/try/log?key=<card> build-output.mjs readOutput; 404 for none
-//   POST /api/try/main/pull      {}: Main's refresh icon, forwarded to the hub's loopback /_hub/pull → {commits, error?}
+//   GET  /api/try/log?key=<card> or main: build-output.mjs readOutput; 404 for none
+//   POST /api/try/main/pull      {}: Main's refresh icon, to the hub's /_hub/pull → {commits, error?}
 //   GET  /api/run?key=<card>&run=<its start>[&before=<step>] {notes, activity, more, activityGone}: an agent run's notes
 //                                and latest steps, or those before one (run-read.mjs readRun); 404 for none such
 //   GET  /api/log?file=<name>.log {text, truncated, size}: the last 256 KiB of that file in ~/.claude/kickflip/logs, by name
@@ -1171,8 +1171,8 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
         return tail ? json(res, 200, tail) : json(res, 404, { error: 'No such log.' });
       }
       if (p === '/api/try/log' && req.method === 'GET') {
-        const it = (await sharedBoard()).items.find((i) => i.key === url.searchParams.get('key'));
-        const tail = it && await readOutput(here, it.key);
+        const key = url.searchParams.get('key');
+        const tail = (key === 'main' || (await sharedBoard()).items.some((i) => i.key === key)) && await readOutput(here, key);
         return json(res, tail ? 200 : 404, tail || { error: 'No build output.' });
       }
       // docs/adr/2026-12-06-1705-every-agent-run-is-one-row-with-a-notes-log-and-waits-on-the-orchestrator.md

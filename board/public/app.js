@@ -317,7 +317,6 @@ window.BoardView = (function () {
         B.renderBuild();
         B.renderWaits(d);
         B.paintMain();
-        B.renderMainLog(d.main, load);
         B.takeMarks(d.items);
         B.drafts.take(d.drafts, d.items.map((i) => i.key));
         BoardUI.questionDrafts.take(d.drafts);
