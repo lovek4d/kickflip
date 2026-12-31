@@ -526,29 +526,31 @@ const commands = {
 
   // docs/adr/2026-11-19-0130-a-device-signs-in-with-a-60-second-pin-and-three-misses-block-it.md
   // docs/adr/2026-11-19-0630-the-pin-page-signs-in-at-the-eighth-digit-and-devices-holds-sign-in-a-device.md
-  // The address, then the PIN line. In a terminal the PIN and its countdown redraw in place, a new PIN replacing one
-  // that expired or was voided; piped, each PIN prints on a line of its own. Once a device signs in with the PIN, its
-  // line reads who and the command exits; Ctrl-C voids it. It reads the PIN's state once a second, or every
-  // KICKFLIP_LINK_TICK_MS, which a test sets to 0 (docs/adr/2026-12-06-0030-cli-sleeps-take-their-delay-from-the-environment.md).
+  // For a person at a terminal: where the output is none, it makes no PIN and exits 2. The address, then the PIN line,
+  // which redraws in place with its countdown, a new PIN replacing one that expired or was voided. Once a device signs
+  // in with the PIN, the line reads who and the command exits; Ctrl-C, SIGTERM and a closing terminal void it. It reads
+  // the PIN's state once a second, or every KICKFLIP_LINK_TICK_MS, which a test sets to 0
+  // (docs/adr/2026-12-06-0030-cli-sleeps-take-their-delay-from-the-environment.md).
   async link() {
+    if (!process.stdout.isTTY) fail('kickflip link is for a person at a terminal; a signed-in device can show a PIN at Hub settings › Devices › Show PIN', 2);
     const LINK_TICK_MS = Number(process.env.KICKFLIP_LINK_TICK_MS ?? 1000);
     out(await siteUrl(''));
-    const tty = process.stdout.isTTY;
     const spaced = (pin) => `${pin.slice(0, 4)} ${pin.slice(4)}`;
-    const line = (text) => (tty ? process.stdout.write(`\r\x1b[2K${text}`) : out(text));
-    const end = (text) => { line(text); if (tty) process.stdout.write('\n'); process.exit(0); };
+    const line = (text) => process.stdout.write(`\r\x1b[2K${text}`);
+    const end = (text) => { line(text); process.stdout.write('\n'); process.exit(0); };
     let live = null;
     const stop = async () => {
       if (!live) process.exit(0);
       await voidPin(live.pin);
       end(`PIN: ${spaced(live.pin)} (voided)`);
     };
-    process.on('SIGINT', stop);
-    process.on('SIGTERM', stop);
+    for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, stop);
+    // A closed terminal also fails the next redraw, which can come before its SIGHUP, or without one.
+    process.stdout.on('error', stop);
     for (;;) {
       live = await makePin();
-      for (let state = pinState(live.pin), first = true; state.live; state = pinState(live.pin), first = false) {
-        if (tty || first) line(`PIN: ${spaced(live.pin)} (expires in ${Math.ceil((live.until - Date.now()) / 1000)} s)`);
+      for (let state = pinState(live.pin); state.live; state = pinState(live.pin)) {
+        line(`PIN: ${spaced(live.pin)} (expires in ${Math.ceil((live.until - Date.now()) / 1000)} s)`);
         await new Promise((resolve) => setTimeout(resolve, Math.min(LINK_TICK_MS, Math.max(0, live.until - Date.now()))));
       }
       const state = pinState(live.pin);

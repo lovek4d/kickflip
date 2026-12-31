@@ -148,9 +148,10 @@
 //               yet; exit 1, still off, with no Tailscale or a failed mapping. off unmaps / and the try ports and records
 //               off. status (the default) prints which, with the address; exit 1 when it's on with no tailnet address
 //   kickflip link | devices | unlink [<name>] | unblock [<name>] | sign-out
-//               link prints the hub's address, the tailnet's while it's on, and an 8-digit PIN that signs in one device
-//               typed there within 60 seconds, a new one each 60 seconds until one is used, when it names the device
-//               and exits 0; Ctrl-C voids the live one. A
+//               link is for a person at a terminal: where its output is none it makes no PIN and exits 2. It prints the
+//               hub's address, the tailnet's while it's on, and an 8-digit PIN that signs in one device typed there
+//               within 60 seconds, a new one each 60 seconds until one is used, when it names the device and exits 0;
+//               Ctrl-C or closing the terminal voids the live one. A
 //               signed-in device carries a cookie the hub, its try ports and every board check on each request
 //               (../shared/owner-sign-in.mjs). devices lists the signed-in devices; unlink signs one out, and unblock
 //               lets in again a device its third wrong PIN blocked, each named or picked. sign-out signs every

@@ -7,6 +7,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { tempDir } from '../shared/temp-dir.mjs';
+import { terminalArgv } from '../hub/claude-reauth.mjs';
 import { SIGN_IN_COOKIE, blockedClients, devicesOf, makePin, redeemPin, signInFile, signedIn } from '../shared/owner-sign-in.mjs';
 
 const KICKFLIP = fileURLToPath(new URL('./kickflip.mjs', import.meta.url));
@@ -25,36 +26,89 @@ function fakeFzf(home) {
 // kickflip run with no name, in what it takes for a terminal at both ends.
 const inTerminal = (home, args, env) => spawnSync(process.execPath, ['--import', 'data:text/javascript,process.stdin.isTTY=true;process.stdout.isTTY=true', KICKFLIP, ...args], { cwd: home, encoding: 'utf8', env });
 
-// kickflip link run piped, its output read until its first PIN line. → {child, text(), pin}
-async function link(home) {
-  const child = spawn(process.execPath, [KICKFLIP, 'link'], { cwd: home, env: envOf(home) });
+const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+// kickflip link run in a terminal of its own, the one `script` gives it, read until its first PIN line. script reads
+// its input through cat, since node's pipes are sockets, which BSD's script refuses: typing into it types into the
+// terminal, and close() closes the terminal. → {pid, pin, type(keys), close(), lines(), ended(), exit()}: ended()
+// resolves once the command and all that ran it are gone, since each holds the pipe at fd 3 open until then; exit()
+// also → its exit status
+async function link(t, home, env = envOf(home)) {
+  const pidFile = path.join(home, 'link.pid');
+  const argv = terminalArgv(['/bin/sh', '-c', 'echo $$ > "$0"; exec "$@"', pidFile, process.execPath, KICKFLIP, 'link']);
+  const child = spawn('/bin/sh', ['-c', '{ cat; kill 0; } | { "$@"; echo "exit $?"; kill 0; }', 'sh', ...argv], { cwd: home, env, detached: true, stdio: ['pipe', 'pipe', 'pipe', 'pipe'] });
+  /** @type {import('node:stream').Readable} */ (child.stdio[3]).resume();
+  const closed = once(child, 'close');
   let text = '';
-  child.stdout.on('data', (c) => { text += c; });
-  while (!/PIN: \d{4} \d{4}/.test(text)) await once(child.stdout, 'data');
-  return { child, text: () => text, pin: /PIN: (\d{4}) (\d{4})/.exec(text).slice(1).join('') };
+  for (const stream of [child.stdout, child.stderr]) stream.on('data', (c) => { text += c; });
+  t.after(() => {
+    for (const pid of [-child.pid, fs.existsSync(pidFile) && Number(fs.readFileSync(pidFile, 'utf8'))]) if (pid && alive(pid)) process.kill(pid, 'SIGKILL');
+  });
+  while (!/PIN: \d{4} \d{4} \(expires/.test(text)) await once(child.stdout, 'data');
+  // What the terminal was sent, a redraw of a line counting as a line of its own.
+  const lines = () => text.replaceAll('\x1b[2K', '').split(/[\r\n]+/).filter(Boolean);
+  return {
+    pid: Number(fs.readFileSync(pidFile, 'utf8')),
+    pin: /PIN: (\d{4}) (\d{4})/.exec(text).slice(1).join(''),
+    type: (keys) => child.stdin.write(keys),
+    close: () => child.stdin.end(),
+    lines,
+    ended: () => closed,
+    async exit() {
+      await closed;
+      return Number(/^exit (\d+)$/.exec(lines().at(-1))?.[1]);
+    },
+  };
 }
+const spaced = (pin) => `${pin.slice(0, 4)} ${pin.slice(4)}`;
+const livePins = (home) => JSON.parse(fs.readFileSync(signInFile(home), 'utf8')).pins.length;
 
-test('kickflip link prints just the address and the PIN line, and Ctrl-C voids the PIN', async () => {
+test('kickflip link off a terminal makes no PIN and exits 2, saying where a signed-in device shows one', () => {
   const home = tempDir('sign-in-cli-');
-  const { child, text, pin } = await link(home);
-  assert.deepEqual(text().trim().split('\n'), ['http://127.0.0.1:4599/', `PIN: ${pin.slice(0, 4)} ${pin.slice(4)} (expires in 60 s)`],
-    'with the tailnet off, this host\'s address, then the PIN');
-  assert.equal(JSON.parse(fs.readFileSync(signInFile(home), 'utf8')).pins.length, 1, 'the PIN is live');
-  child.kill('SIGINT');
-  const [code] = await once(child, 'exit');
-  assert.equal(code, 0);
-  assert.equal(text().trim().split('\n').at(-1), `PIN: ${pin.slice(0, 4)} ${pin.slice(4)} (voided)`);
-  assert.deepEqual(await redeemPin(pin, phone, { home }), { left: 2 }, 'a stopped kickflip link voids its PIN');
+  const piped = kickflip(home, ['link']);
+  assert.deepEqual([piped.status, piped.stdout, piped.stderr.trim()],
+    [2, '', 'kickflip: kickflip link is for a person at a terminal; a signed-in device can show a PIN at Hub settings › Devices › Show PIN']);
+  assert.equal(fs.existsSync(signInFile(home)), false, 'no PIN was made');
 });
 
-test('kickflip link exits once its PIN signs a device in, naming the device', async () => {
+test('kickflip link prints just the address and the PIN line, and Ctrl-C voids the PIN', async (t) => {
   const home = tempDir('sign-in-cli-');
-  const { child, text, pin } = await link(home);
-  assert.ok((await redeemPin(pin, phone, { home })).device);
-  const [code] = await once(child, 'exit');
-  assert.equal(code, 0);
-  assert.equal(text().trim().split('\n').at(-1), `PIN: ${pin.slice(0, 4)} ${pin.slice(4)} (used by pixel-8)`);
-  assert.doesNotMatch(text(), /fresh PIN/);
+  const run = await link(t, home);
+  assert.deepEqual(run.lines().slice(0, 2), ['http://127.0.0.1:4599/', `PIN: ${spaced(run.pin)} (expires in 60 s)`],
+    'with the tailnet off, this host\'s address, then the PIN');
+  assert.equal(livePins(home), 1, 'the PIN is live');
+  run.type('\x03');
+  assert.equal(await run.exit(), 0);
+  assert.equal(run.lines().at(-2), `PIN: ${spaced(run.pin)} (voided)`);
+  assert.deepEqual(await redeemPin(run.pin, phone, { home }), { left: 2 }, 'a stopped kickflip link voids its PIN');
+});
+
+test('kickflip link exits once its PIN signs a device in, naming the device', async (t) => {
+  const home = tempDir('sign-in-cli-');
+  const run = await link(t, home);
+  assert.ok((await redeemPin(run.pin, phone, { home })).device);
+  assert.equal(await run.exit(), 0);
+  assert.equal(run.lines().at(-2), `PIN: ${spaced(run.pin)} (used by pixel-8)`);
+  assert.doesNotMatch(run.lines().join('\n'), /fresh PIN/);
+});
+
+test('kickflip link voids its PIN and ends on SIGHUP', async (t) => {
+  const home = tempDir('sign-in-cli-');
+  const run = await link(t, home);
+  process.kill(run.pid, 'SIGHUP');
+  assert.equal(await run.exit(), 0);
+  assert.equal(run.lines().at(-2), `PIN: ${spaced(run.pin)} (voided)`);
+  assert.equal(livePins(home), 0);
+});
+
+// At the real tick the SIGHUP ends it; redrawing without a wait, a failed write gets there first.
+test('kickflip link voids its PIN and ends when its terminal closes', async (t) => {
+  for (const tick of ['1000', '0']) {
+    const home = tempDir('sign-in-cli-');
+    const run = await link(t, home, { ...envOf(home), KICKFLIP_LINK_TICK_MS: tick });
+    run.close();
+    await run.ended();
+    assert.equal(livePins(home), 0, `tick ${tick}: the PIN is voided`);
+  }
 });
 
 test('kickflip devices lists the signed-in devices; unlink signs one out, named or picked with fzf; sign-out signs every one out', async () => {

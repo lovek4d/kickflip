@@ -21,7 +21,8 @@ blocks are permanent until kickflip unblock". The final visual
   Eight digits hash-brute-force offline in moments, but the file is 0600 and whoever can read it can make a PIN anyway
   (SECURITY.md's same-user limit); the hash keeps a PIN out of a backup or a pasted file.
 - **Two places make one.** `kickflip link` prints the hub's address (the tailnet's while it's on, no token) and a PIN,
-  a fresh one each 60 seconds while it runs; Ctrl-C voids the live one. A signed-in hub page's **Sign in a device**
+  a fresh one each 60 seconds while it runs; Ctrl-C voids the live one. It is for a person at a terminal (amended
+  below). A signed-in hub page's **Sign in a device**
   dialog shows the address, the PIN and a draining bar, asks for a fresh PIN at 0 and voids the live one as it closes
   (`POST /_hub/pins`, `DELETE /_hub/pins/<pin>`). `kickflip sign-in` and the `/_hub/sign-in?t=` link are gone; an old
   link opens the PIN page.
@@ -43,6 +44,21 @@ blocks are permanent until kickflip unblock". The final visual
   every 5 minutes as its pages ask. Hub settings › Devices lists them, this device marked, each with Remove;
   `kickflip devices` lists them and `kickflip unlink` removes one (fzf, or a name). `kickflip sign-out` still signs
   every device out. A device signed in by link before this lists as "A device".
+
+## Amended: `kickflip link` runs only for a person at a terminal
+
+lovek4d/kickflip#2190. An agent ran it to sign in to a test hub, then forgot it in the background, where it made a new
+PIN every minute for three days. The owner: "shouldn't this be strictly for manual run anyway? why would this be run
+mechanically?"
+
+- **Where its output is no terminal it makes no PIN and exits 2**, saying a signed-in device can show one. Claude
+  Code's `!` is no terminal, so it is refused there too. No switch lets a pipe through.
+- **A closing terminal ends it and voids its PIN**, on the SIGHUP, or on the redraw that fails first.
+- **An agent testing a scratch hub needs no command**: `makePin` and `redeemPin` (`shared/owner-sign-in.mjs`), as
+  `.kickflip/build` does.
+
+Considered: one PIN when piped, exiting with an error once it expired unused. It would have served a script that has no
+use for the command.
 
 ## Not covered
 
