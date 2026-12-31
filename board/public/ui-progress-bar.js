@@ -46,6 +46,8 @@
   // docs/adr/2026-12-24-0800-sending-and-waiting-take-the-waking-up-dot.md
   // Words for something on its way, as sending… or waiting…: grey, the dot pulsing before them.
   const grayPulse = (words, since, cls = '') => counted(`${cls} gray-pulse`.trim(), words, since);
+  // When an agent a pause holds starts, on its run's row and its task's live line; held: {until: ISO or null}.
+  const startsWords = ({ until }) => `starts ${until ? `at ${globalThis.BoardUI.time(until)}` : 'when the pause ends'}`;
   // docs/adr/2026-12-22-1130-waking-up-is-the-phase-before-thinking.md
   // The wait the orchestrator wakes for, on a message, a New entry, a board's question or a card.
   const wakingUp = (since, cls = '') => grayPulse('waking up', since, cls);
@@ -105,7 +107,7 @@
       el.replaceChildren(...nodes.slice(0, nodes.findLastIndex((n) => n.nodeType === 1) + 1), withCount(el.dataset.word, el.dataset.since, now));
     }
   };
-  Object.assign(globalThis.BoardUI ||= {}, { progressBar, onePulse, liveFor, withCount, counted, grayPulse, wakingUp, sendState, dismissSend, tapMark, triesNow, markClass, markAttrs, markRole, attrsHtml, outgoingWord, recount });
+  Object.assign(globalThis.BoardUI ||= {}, { progressBar, onePulse, liveFor, withCount, counted, grayPulse, wakingUp, startsWords, sendState, dismissSend, tapMark, triesNow, markClass, markAttrs, markRole, attrsHtml, outgoingWord, recount });
   // hub/hub.mjs runs this with no document, only to render the sidebar.
   globalThis.document?.addEventListener('animationstart', onePulse);
 })();

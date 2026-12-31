@@ -3867,14 +3867,14 @@ test("a menu drawn while the board is narrowed to the card's chain marks the mat
   assert.doesNotMatch(ui.cardMenu({ ...workCard, bumpable: false, related }, { key: 'w/B6' }), /aria-checked/);
 });
 
-test("a card waiting on its owner step reads its code check under the Next, or that the check can't run", () => {
+test("a card waiting on its owner step reads its code check under the Next, or in red above it that the check can't run", () => {
   const step = 'Publish kickflip to npm';
   const close = { kind: 'close', url: '#selectedCard=w%2FB5&reply', label: step, step };
   const waiting = { ...workCard, lane: 'review', waitsOn: 'owner', next: step, action: close, bumpable: false };
   const checked = (check) => ({ ...waiting, action: { ...close, check } });
   assert.deepEqual(lines(workLines(checked({ words: 'kickflip@0.3.* on npm', broken: null }))).slice(0, 3), ['ENG-1 Five', `Next: ${step}`, 'Checks: kickflip@0.3.* on npm']);
   assert.deepEqual(lines(workLines(checked({ words: 'kickflip@0.3.* on npm', broken: 'npm view failed: <E404>' }))).slice(0, 3),
-    ['ENG-1 Five', `Next: ${step}`, "Check can't run: npm view failed: <E404>"]);
+    ['ENG-1 Five', "Check can't run: npm view failed: <E404>", `Next: ${step}`]);
   assert.match(workLines(checked({ words: 'x', broken: '<b>' })), /<div class="line3 sub refused">Check can&#39;t run: &lt;b&gt;<\/div>/);
   assert.doesNotMatch(workLines(waiting), /Checks:|Check can/);
 });

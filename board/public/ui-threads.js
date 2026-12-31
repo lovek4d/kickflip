@@ -1,7 +1,7 @@
 // A card's thread: the orchestrator's lines (who claude, named Orchestrator), the board's status lines, its builders'
 // asks, the owner's messages and their replies. Needs ui.js, ui-links.js, ui-enums.js and ui-markdown.js.
 (function () {
-  const { esc, escText, time, etaLine, replyBody, sentFiles, sendButton, linkText, refText, linkHtml, anyLink, mark, statusMark, cardRef, counted, countedText, badge, WORKING_DOT, AGENT_DOT, LINK_ARROW, builderTalkWords } = globalThis.BoardUI;
+  const { esc, escText, time, etaLine, replyBody, sentFiles, sendButton, linkText, refText, linkHtml, anyLink, mark, statusMark, cardRef, counted, countedText, startsWords, badge, WORKING_DOT, AGENT_DOT, LINK_ARROW, builderTalkWords } = globalThis.BoardUI;
   const VIA = { slack: ' · Slack', github: ' · GitHub', linear: ' · Linear' };
   // A reply the hub copied from a task's Slack thread, or a Linear comment naming kickflip (domain.mjs slackOf), written
   // by someone other than the owner: its own grey tint, headed "<name> · via Slack" or "<name> · via Linear".
@@ -354,7 +354,7 @@
       : kids?.failed && run.state !== 'failed' ? says('subagent failed') : kidsRun ? says('working', kids.since)
       : stepped ? countedText('run-count', run.step.words, run.step.since, links, '')
       : run.state === 'running' ? says('working', run.lines[0].ts) : run.state === 'waiting' ? says('waiting', run.end.ts)
-        : says(run.error ? `couldn't start: ${run.error}` : run.held ? `briefed · starts ${run.held.until ? `at ${time(run.held.until)}` : 'when the pause ends'}` : run.state);
+        : says(run.error ? `couldn't start: ${run.error}` : run.held ? `briefed · ${startsWords(run.held)}` : run.state);
     const fault = run.fault || Boolean(kids?.failed);
     const tone = kids?.running && run.tone !== 'red' ? 'orange' : run.tone;
     const classes = ['run-row', run.state, run.held && 'held', fault ? 'fault' : tone && `tone-${tone}`, !kids?.running && (run.planner ? 'planner' : run.reviewer && 'reviewer')].filter(Boolean).join(' ');

@@ -1,6 +1,6 @@
 # One line runs from an agent's brief to its merge
 
-Status: accepted (lovek4d/kickflip#2100)
+Status: accepted (lovek4d/kickflip#2100). Amended by [a task's live lines run red, its own work, its agents, then thinking…](2026-12-30-2310-a-tasks-live-lines-run-red-work-agents-thinking.md): a card draws thinking… as its own last line beside working, which the lane, the sidebar and the logo still follow.
 
 Amends [One line is an agent's whole run, from its brief to its end](2026-12-26-0230-one-line-is-an-agents-whole-run-from-its-brief-to-its-end.md),
 [A board's row says only working, thinking or idle](2026-12-22-0520-a-boards-row-says-only-working-thinking-or-idle.md),

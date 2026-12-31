@@ -1,7 +1,7 @@
 // [One line runs from an agent's brief to its merge](../docs/adr/2026-12-26-0430-one-line-runs-from-an-agents-brief-to-its-merge.md)
 // Where each run on a task is: working, verifying or paused. Its row in the thread, the task's live line and the
 // board's row in the sidebar (needs.mjs) all read it from here. It writes nothing and reads only what it is given.
-import { BRIEF_KINDS, beside, briefingWords, builds, liveWords, plans, runsBeside } from './agent-kinds.mjs';
+import { BRIEF_KINDS, beside, briefingWords, builds, kindNow, liveWords, plans, rowOf, runsBeside } from './agent-kinds.mjs';
 import { STAGED_PHASES } from './briefs-due.mjs';
 import { newestBuild } from './land-records.mjs';
 import { VERIFYING } from './landing-line.mjs';
@@ -71,12 +71,37 @@ export function reviewLine(it, steps) {
   return step ? { words: VERIFYING(step.words), since: step.since } : null;
 }
 
+// The name a waiting or paused agent's line leads with: its kind's, or the owner's /name.
+const lineName = ({ kind, skill }) => (skill ? `/${skill}` : rowOf({ kind }).name);
+
+// The planners of built task it that are waiting or paused: each run a pause stopped, and each one asked for and not
+// started, its brief written or its record open. A pause keeping planners from starting is held, {until: ISO or null},
+// which the page words in its own time (ui-cards.js). Each is {own: whether it is the task's own work, at: its place in
+// age, unlaunched?, row}.
+function stillAgents(it, steps, agents, held) {
+  if (it.lane === 'done') return [];
+  const paused = new Map(steps.filter((s) => s.state === 'paused').map((s) => [s.run, s]));
+  const toStart = (run, since) => (held ? { since, words: lineName(run), held, quiet: true } : { since, words: `${lineName(run)} waiting to start`, quiet: true });
+  const written = (it.briefs ?? []).filter((b) => b.brief && !b.stopped)
+    .map((b) => ({ own: !runsBeside(kindNow(b.kind), it, Boolean(b.skill)), at: b.at, row: toStart(b, b.brief.at) }));
+  return written.concat(agents.filter(plans).flatMap((a) => {
+    const place = { own: !beside(a), at: a.started };
+    if (a.unlaunched) return [{ ...place, unlaunched: true, row: toStart(a, a.briefedAt ?? a.started) }];
+    const step = paused.get(sectionOf(agents, a));
+    if (!step) return [];
+    const name = lineName(a);
+    return [{ ...place, row: { since: step.since, words: step.words ? saying(step.words, (why) => `${name} paused: ${why}`) : `${name} paused`, quiet: true } }];
+  }));
+}
+
 // The live words of the agents on built task it beyond its own status line, from its runs' steps and its thread's lines:
-// planning is the owed brief of the agent whose work the task is, which reads as that line, or null, and besides a row for
-// each other owed brief and each planner working beside, oldest first. Each is {since, words, briefing?}, briefing that
-// of a brief. A run that has said what it is doing reads that in place of its ellipsis.
-/** @param {any} it @param {RunStep[]} steps @param {any[]} lines */
-export function liveAgents(it, steps, lines) {
+// planning is the line of the agent whose work the task is, while its brief is owed or a launch is still to make, or
+// null, and besides a row for each other agent: the task's own paused or waiting one first, then each owed brief and
+// each planner working, waiting or paused, oldest first. Each is {since, words, briefing?, quiet?, held?}, briefing that
+// of a brief, quiet a waiting or paused one. A run that has said what it is doing reads that in place of its ellipsis.
+// plannersHeld is snapshot.mjs's, a forced task's its forced one's.
+/** @param {any} it @param {RunStep[]} steps @param {any[]} lines @param {{plannersHeld?: any, forced?: any}} [snapshot] */
+export function liveAgents(it, steps, lines, { plannersHeld = null, forced = {} } = {}) {
   const owed = it.lane === 'done' ? [] : (it.briefs ?? []).filter((b) => BRIEF_KINDS.includes(b.kind) && !b.brief && !b.stopped);
   const own = it.builder ? undefined : owed.find((b) => !runsBeside(b.kind, it));
   const briefing = (b) => ({ since: b.at, words: briefingWords(b.kind), briefing: true });
@@ -87,11 +112,15 @@ export function liveAgents(it, steps, lines) {
     const line = said(a);
     return { since: a.started, words: line ? withRefs(line.text.replace(': ', ' · '), line.refs) : liveWords(a) };
   };
+  const still = stillAgents(it, steps, agents, it.forcedAt ? forced.plannersHeld : plannersHeld);
+  // The task's own planner whose record is open and never launched reads as a builder's line would, grey in its place.
+  const unlaunched = it.builder?.planner ? still.find((s) => s.own && s.unlaunched) : undefined;
   const rows = [
-    ...owed.filter((b) => b !== own).map(briefing),
-    ...agents.filter((a) => plans(a) && beside(a) && working.has(sectionOf(agents, a))).map(row),
-  ];
-  return { planning: own ? briefing(own) : null, beside: rows.sort((a, b) => String(a.since).localeCompare(String(b.since))) };
+    ...owed.filter((b) => b !== own).map((b) => ({ at: b.at, row: briefing(b) })),
+    ...agents.filter((a) => plans(a) && beside(a) && working.has(sectionOf(agents, a))).map((a) => ({ at: a.started, row: row(a) })),
+    ...still.filter((s) => s !== unlaunched),
+  ].sort((a, b) => Number(Boolean(b.own)) - Number(Boolean(a.own)) || String(a.at).localeCompare(String(b.at)));
+  return { planning: own ? briefing(own) : unlaunched?.row ?? null, beside: rows.map((r) => r.row) };
 }
 
 // A task's thread as the page draws it, the lines of each run under way marked running and with its step, whose words

@@ -1106,8 +1106,8 @@ export function buildBoard(snapshot) {
   }
   intakeWaits(items, events, { delivered, messages }, moved, snapshot);
   // docs/adr/2026-12-14-2330-the-orchestrator-works-on-one-topic-and-its-line-releases-it.md: the topic alone reads
-  // thinking…, from when it was taken, or from its line with --keep (keptAt). Every other card reads its wait,
-  // or nothing, and a New task's ask picked up reads thinking only on it.
+  // thinking…, from when it was taken or from its --keep line (keptAt). Each other card reads its wait
+  // or nothing, a New task's ask picked up reading thinking only on it.
   for (const it of items) {
     const topic = topicFor(it.key);
     // A Done card owing nothing (a land closed it under the topic) reads nothing.
@@ -1117,7 +1117,7 @@ export function buildBoard(snapshot) {
     if (it.ask?.state === 'working' && !held) it.ask = ASK_WAITS(it.ask);
     if (it.kind !== 'work') continue;
     const steps = runSteps(it);
-    Object.assign(it, { verifying: reviewLine(it, steps), ...liveAgents(it, steps, threadViews[it.key]) });
+    Object.assign(it, { verifying: reviewLine(it, steps), ...liveAgents(it, steps, threadViews[it.key], snapshot) });
     threadViews[it.key] = withSteps(markKept(markWaitStarts(onTopic(threadViews[it.key], topic), it.waits, topic), keptAt), steps);
   }
   items.sort(laneOrder);

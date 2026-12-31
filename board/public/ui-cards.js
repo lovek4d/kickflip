@@ -1,7 +1,7 @@
 // Work card renderers: the lines and chips of a card in a lane, on the board page. Needs ui.js, ui-enums.js,
 // ui-progress-bar.js, ui-try.js and ui-card-actions.js.
 (function () {
-  const { esc, escText, ago, lasted, clock, cardTime, etaLine, counted, countedText, linkText, refText, refWords, searchText, PAUSED, badge, cardActions, prChips, tagChips, reviewChips, tapBusy, dismissSend, BUTTON, ACTION_KIND, ASKING, hasOpenQuestions, needsAction, BUILDER_KIND, PR_STATE, PHASES, briefsBuilder, LINK_ARROW, progressBar, iconText } = globalThis.BoardUI;
+  const { esc, escText, ago, lasted, clock, cardTime, etaLine, counted, countedText, startsWords, linkText, refText, refWords, searchText, PAUSED, badge, cardActions, prChips, tagChips, reviewChips, tapBusy, dismissSend, BUTTON, ACTION_KIND, ASKING, hasOpenQuestions, needsAction, BUILDER_KIND, PR_STATE, PHASES, briefsBuilder, LINK_ARROW, progressBar, iconText } = globalThis.BoardUI;
   const EXTERNAL = { target: '_blank', rel: 'noopener' };
   const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
   // Deletes an ask in the New strip; app-asks.js handles [data-withdraw].
@@ -200,8 +200,13 @@
     const classes = `line3 sub agent${it.builder.planner ? ' planner' : ''}${tone(it)}`;
     return `<div class="${classes}">${builderLine(it.builder, links, it.builder.stopped ? '' : undefined)}</div>`;
   }
-  // The words of an agent on the task (run-steps.mjs liveAgents): a brief being written in orange, an agent working in blue.
-  const agentStatus = ({ words, since, briefing }, links) => `<div class="line3 sub agent${briefing ? '' : ' planner'}">${countedText('', words, since, links)}</div>`;
+  // The words of an agent on the task (run-steps.mjs liveAgents): a brief being written in orange, an agent working in
+  // blue, and one waiting or paused in grey with no dot, since nothing runs, with when a held one starts.
+  const agentStatus = ({ words, since, briefing, quiet, held }, links) => (quiet
+    ? `<div class="line3 sub agent waiting-gray">${countedText('', held ? `${words} ${startsWords(held)}` : words, since, links, '')}</div>`
+    : `<div class="line3 sub agent${briefing ? '' : ' planner'}">${countedText('', words, since, links)}</div>`);
+  // [A task's live lines run red, its own work, its agents, then thinking…](../../docs/adr/2026-12-30-2310-a-tasks-live-lines-run-red-work-agents-thinking.md)
+  const isRed = (line) => line.startsWith('<div class="line3 sub refused');
   // docs/adr/2026-12-04-1930-a-busy-host-hold-draws-as-the-cards-live-status-line.md
   // A build only the busy host holds (domain.mjs busyHolds) reads its hold as the live status line, in orange, counting
   // from when the hold began, with no dot since nothing runs.
@@ -445,32 +450,38 @@
     // A card shows its ticket, or Task when it has none.
     const chips = `${prChips(it)}${commentsChip(it)}${commitChip(it)}${reviewChips(it)}`;
     const orchestrator = shownWait(it) || it.working ? orchestratorStatus(it) : '';
+    // thinking… is what the orchestrator is doing, so it has a line of its own, unless the task's own brief is what it
+    // writes; its waiting or waking line is the task's own wait.
+    const thinking = it.working && !it.planning?.briefing ? orchestrator : '';
+    const wait = it.working ? '' : orchestrator;
     const status = it.busyHold ? busyStatus(it.busyHold, links)
       : it.planning ? agentStatus(it.planning, links)
       : it.landLine ? landStatus(it, links)
       : it.verifying && !it.rebaseFailed ? `<div class="line3 sub agent${tone(it)}">${countedText('', it.verifying.words, it.verifying.since, links)}</div>`
-      : shownWait(it) && !it.builder ? `${it.rebaseFailed ? `<div class="line3 sub">${countedText('', it.rebaseFailed, it.rebaseFailedAt, links, '')}</div>` : ''}${orchestrator}`
+      : shownWait(it) && !it.builder ? `${it.rebaseFailed ? `<div class="line3 sub">${countedText('', it.rebaseFailed, it.rebaseFailedAt, links, '')}</div>` : ''}${wait}`
       : it.builder ? builderStatus(it, links)
       : it.refusal ? `<div class="line3 sub refused">${countedText('', it.refusal, it.refusedAt, links, '')}</div>`
       : it.landStopped ? `<div class="line3 sub">${countedText('', it.landStopped.words, it.landStopped.at, links, '')}</div>`
-      : it.working ? orchestrator
-      : nextWords(it) ? `<div class="line3 sub next${it.lane === 'todo' || it.lane === 'done' || it.ownerBlock || it.condition ? ' idle' : it.nextInfo ? ' info' : ''}">Next: ${linkText(nextWords(it), links)}</div>` : '';
+      : !it.working && nextWords(it) ? `<div class="line3 sub next${it.lane === 'todo' || it.lane === 'done' || it.ownerBlock || it.condition ? ' idle' : it.nextInfo ? ' info' : ''}">Next: ${linkText(nextWords(it), links)}</div>` : '';
     // What a task on Force run runs past, or waits for (forced.mjs forceLine), under its status line.
     const force = it.forceLine ? `<div class="line3 sub force-${it.forceLine.state}">${linkText(it.forceLine.words, links)}${it.forceLine.until ? `: ${it.forceLine.agent}’s usage is at 100%, <span class="force-resets">resets ${heldUntilWords(it.forceLine.until)}</span>` : ''}</div>` : '';
-    // A row for each agent beside the work, under the status line always.
-    const besides = (it.beside || []).map((r) => agentStatus(r, links)).join('');
+    // A row for each other agent, under the status line always.
+    const besides = (it.beside || []).map((r) => agentStatus(r, links));
     const eta = it.eta && it.builder ? `<div class="line3 sub eta">${escText(etaLine(it.eta))}</div>` : '';
     // The owner step's code check, which closes the card when it passes (docs/adr/2026-11-04-2308-an-owner-step-can-carry-a-code-check.md).
     const ownerCheck = it.action?.check;
     const check = !ownerCheck ? '' : ownerCheck.broken ? `<div class="line3 sub refused">${linkText(`Check can't run: ${ownerCheck.broken}`, links)}</div>`
       : `<div class="line3 sub check">${linkText(`Checks: ${ownerCheck.words}`, links)}</div>`;
     // Why the board refused a tap (ui-snapshot.js tapped), beside any status line, until its X.
-    const refusals = (it.refusals || []).map((r) => `<div class="line3 sub refused" data-send="${esc(r.sendId)}">${linkText(r.words, links)}${dismissSend(r.sendId, 'Dismiss')}</div>`).join('');
+    const refusals = (it.refusals || []).map((r) => `<div class="line3 sub refused" data-send="${esc(r.sendId)}">${linkText(r.words, links)}${dismissSend(r.sendId, 'Dismiss')}</div>`);
     const tags = tagChips(it);
+    // Red lines lead, then the task's own work, the other agents, the check and the ETA, and thinking… is last.
+    const lines = [status, force, releaseLine(it.release, links), ...besides, check, eta, ...refusals];
+    const live = [...lines.filter(isRed), ...lines.filter((line) => !isRed(line)), thinking].join('');
     return `${cardActions(it, links)}<div class="line1 title">${ids ? `${ids} ` : ''}${tags ? `${tags} ` : ''}${markHtml(refText(it.title, links), words)}</div>
-      ${status}${force}${releaseLine(it.release, links)}${besides}${check}${eta}${refusals}
+      ${live}
       ${chips ? `<div class="line2 meta">${chips}</div>` : ''}
-      ${timeLine(it, unread, progressBar(phaseStrip(it)), links, Boolean(orchestrator) && status.endsWith(orchestrator))}`;
+      ${timeLine(it, unread, progressBar(phaseStrip(it)), links, Boolean(orchestrator) && `${status}${thinking}`.endsWith(orchestrator))}`;
   }
 
   Object.assign(globalThis.BoardUI, { matchesWords, shownWait, markHtml, commitChip, ticketChip, openWords, actionWords, mergeButton, builderLine, BUILD_PHASES, phaseStrip, phaseMotion, unreadCount, heldUntilWords, holdPicker, workLines, RISK_TONES, newEntries, noOpenTasks, newStrip, askLine, searchWords, cardMatches, FILTER_BOXES, filterHides, filterOnly, filterCounts, filterShowsOnly, filterWords, marked });
