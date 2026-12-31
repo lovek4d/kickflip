@@ -573,8 +573,8 @@ Rules: [any agent delivers a page, and Visual asks the orchestrator to show it](
 _Avoid_: Grill button, Prototype button (on a task)
 
 **Skill run**:
-A run of one of the owner's Claude Code skills on a task, started by typing /name at the start of a message or a new task. It is a **Reader** that works beside anything else there, changes no code, and ends in a report that the owner reads in the thread and the orchestrator acts on.
-Rules: [a skill runs as a reader, and a report that fits a message shows in the thread](docs/adr/2026-12-25-0830-a-skill-runs-as-a-reader-and-a-report-that-fits-a-message-shows-in-the-thread.md), [a /name runs a Claude Code skill beside the work](docs/adr/2026-12-22-0015-a-slash-name-runs-a-claude-code-skill-beside-the-work.md), [a planner past Todo runs beside the build](docs/adr/2026-12-20-2253-a-planner-past-todo-runs-beside-the-build.md).
+A run of one of the owner's Claude Code skills on a task, started by typing /name at the start of a message or a new task. It is a **Reader** that works beside anything else there, changes no code, and ends in a report, or the HTML page the skill makes, that the owner reads in the thread and the orchestrator acts on.
+Rules: [a skill runs as a reader, and a report that fits a message shows in the thread](docs/adr/2026-12-25-0830-a-skill-runs-as-a-reader-and-a-report-that-fits-a-message-shows-in-the-thread.md), [a skill that makes a page hands it back as a visual](docs/adr/2026-12-31-1512-a-skill-that-makes-a-page-hands-it-back-as-a-visual.md), [a /name runs a Claude Code skill beside the work](docs/adr/2026-12-22-0015-a-slash-name-runs-a-claude-code-skill-beside-the-work.md), [a planner past Todo runs beside the build](docs/adr/2026-12-20-2253-a-planner-past-todo-runs-beside-the-build.md).
 _Avoid_: slash command, slash word
 
 **Skill menu**:

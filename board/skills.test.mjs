@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
-import { buildBoard, ITEM_EVENTS, tapPlan, threadOf } from './domain.mjs';
+import { buildBoard, ITEM_EVENTS, orchestratorWaits, tapPlan, threadOf } from './domain.mjs';
 import { briefsDue } from './briefs-due.mjs';
 import { readEvents } from './files.mjs';
 import { AGENT_KINDS, READER, SKILL, runsBeside } from './agent-kinds.mjs';
@@ -19,7 +19,7 @@ import { TOOLS, ROLES } from './mcp-tools.mjs';
 import { listSkills, noteSkills, oweSkill, probeSkills, readSkills, refuseSkill, skillEntry } from './skills.mjs';
 import { describeSkills } from './skill-files.mjs';
 import { ownerKind } from './sign-in-paths.mjs';
-import { storedThread } from './snapshot.mjs';
+import { builtBoard, storedThread } from './snapshot.mjs';
 import { closeGonePlanners, startBeside } from './planner-runs.mjs';
 import { board, boardWith, home, site, read, write, lines } from './board-fixture.mjs';
 import { EVENT_KINDS, recordOnly } from '../bin/event-lines.mjs';
@@ -238,7 +238,9 @@ test('claude gets one system prompt holding the MCP line and the board’s words
 test("a skill's brief says where to report and ask, changes no code and points writing skills to Start", () => {
   const b = 'kickflip board --site shop';
   const words = skillBrief({ route: 'shop', tools: false, key: 'w/A1', ref: 'T-1', title: 'Make it go', notes: '/s/a1.md', agent: 'skill-1', skill: 'tdd', cwd: '/r/shop' });
-  for (const want of [`${b} report post w/A1`, `${b} builder notes w/A1`, `${b} builder progress w/A1`, `${b} question add`, 'item:w/A1', `${b} item thread w/A1`, `${b} builder done w/A1 --agent skill-1`, '/s/a1.md', 'Start', 'AskUserQuestion', '/r/shop']) assert.ok(words.includes(want), want);
+  for (const want of [`${b} report post w/A1`, `${b} visual add w/A1`, `${b} builder notes w/A1`, `${b} builder progress w/A1`, `${b} question add`, 'item:w/A1', `${b} item thread w/A1`, `${b} builder done w/A1 --agent skill-1`, '/s/a1.md', 'Start', 'AskUserQuestion', '/r/shop']) assert.ok(words.includes(want), want);
+  assert.match(words, /skill itself makes an HTML page.*in place of the report/);
+  assert.ok(ROLES.skill.includes('visual_add') && TOOLS.visual_add);
   assert.ok(!words.startsWith('/'), 'it is no prompt');
   assert.doesNotMatch(words, /answer post/);
   for (const name of ['question_add', 'report_post', 'item_thread', 'builder_done']) assert.ok(ROLES.skill.includes(name) && TOOLS[name], name);
@@ -279,6 +281,28 @@ test('a run posts its report under its name, and one that ends with no report an
   await closeGonePlanners(audit(), { alive: () => false, failure: () => null });
   assert.ok(record(gone.agent).done);
   assert.deepEqual(thread().filter((m) => m.line === 'skill-unanswered').map((m) => m.text), [FAILED('teach'), FAILED('triage')]);
+});
+
+// docs/adr/2026-12-31-1512-a-skill-that-makes-a-page-hands-it-back-as-a-visual.md
+test('a run that placed a page and posted no report closes clean, and the wait names each of its pages that no later one replaced', async () => {
+  const run = await owed('architecture');
+  const file = path.join(tempDir('page-'), 'page.html');
+  fs.writeFileSync(file, '<!doctype html><title>Before and after</title>');
+  const add = async (title, ...more) => {
+    const r = await boardWith(['visual', 'add', 'audit/A1', '--file', file, '--title', title, '--site', 'audit', ...more], actor(run.agent, 'architecture'));
+    assert.equal(r.code, 0, r.err);
+    return r.out.trim();
+  };
+  const draftPage = await add('Draft');
+  await add('Before and after', '--replaces', draftPage);
+  await add('The seams');
+  const faults = () => thread().filter((m) => m.line === 'skill-unanswered').length;
+  const before = faults();
+  assert.equal((await board('builder', 'done', 'audit/A1', '--agent', run.agent, '--site', 'audit')).code, 0);
+  assert.deepEqual([record(run.agent).no_report, faults()], [undefined, before]);
+  const next = orchestratorWaits(await builtBoard(audit())).find((w) => w.key === 'audit/A1' && w.kind === 'run')?.next;
+  assert.match(next, /Read \/architecture's pages, public\/visuals\/A1\/before-and-after\.html, public\/visuals\/A1\/the-seams\.html, which the owner ran/);
+  assert.doesNotMatch(next, /draft\.html|\/architecture ended without/);
 });
 
 test("the owner's stop ends a running skill or reader alone, says so in their words, and leaves nothing owed, from an old page's reader-stop too", async (t) => {

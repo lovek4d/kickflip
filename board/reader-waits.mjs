@@ -1,7 +1,8 @@
 // docs/adr/2026-12-23-0100-research-and-review-are-one-reader-agent.md
 // What the orchestrator owes before a read (its brief) and after it (the report's findings), and the reader it may send
 // for a task it just sorted.
-import { READER } from './agent-kinds.mjs';
+import { READER, VISUAL } from './agent-kinds.mjs';
+import { agentName } from './agent-names.mjs';
 import { orchestratorLine } from './orchestrator-words.mjs';
 
 export const READER_JOB = '; say the job, a question to answer or faults to find in the plan or the diff, and name any skills to run with --skills';
@@ -28,17 +29,30 @@ export const investigateNext = ({ key, fromAsk }) => `Investigate ${key}: write 
 // docs/adr/2026-11-21-1530-a-report-card-ends-on-its-report-and-the-owners-done.md
 const REPORT_ENDS = (key) => `A task whose work is the read builds nothing: ask one question per finding worth fixing (File as a task or Skip), file each pick as its own task, and end on thread ${key} --close, never --implement`;
 // docs/adr/2026-12-25-0830-a-skill-runs-as-a-reader-and-a-report-that-fits-a-message-shows-in-the-thread.md
-// The owner asked for a skill's report and reads it themselves.
-const skillNext = ({ name, report }) => (report
-  ? `Read ${name}'s report, data/run-notes/${report}, which the owner ran and reads in the thread: fix or file each clear finding, fold what matters into the notes and ask the owner about the rest, or say in one line that nothing in it needs doing; don't repeat what it says`
-  : `${name} ended without its report: take what it asked the owner from the task's questions, else read its log, then say in the thread what became of it`);
-// The step a reader's ended run {name, skill?, report, drew} owes the orchestrator, report its file (thread-posts.mjs
-// postReport), drew that it placed the page its brief asked for, and skill the owner's skill it ran.
-const readNext = (it, { name, skill, report, drew }) => (skill ? skillNext({ name, report }) : drew
-  ? `Look at the page the ${name} placed in the thread: fix what is wrong in it, then say in the thread in a line or two what it shows`
+const pagesWord = (pages) => (pages.length > 1 ? 'pages' : 'page');
+// The owner asked for what a skill hands back and reads it themselves.
+// docs/adr/2026-12-31-1512-a-skill-that-makes-a-page-hands-it-back-as-a-visual.md
+const skillNext = ({ name, report, pages }) => {
+  const handed = [...(report ? [`report, data/run-notes/${report}`] : []), ...(pages.length ? [`${pagesWord(pages)}, ${pages.join(', ')}`] : [])];
+  return handed.length
+    ? `Read ${name}'s ${handed.join(', and its ')}, which the owner ran and reads in the thread: fix or file each clear finding, fold what matters into the notes and ask the owner about the rest, or say in one line that nothing in it needs doing; don't repeat what it says`
+    : `${name} ended without its report: take what it asked the owner from the task's questions, else read its log, then say in the thread what became of it`;
+};
+// The step a reader's ended run, as endedRuns gives it, owes the orchestrator. A page it placed is its report where its
+// brief asked for one, or it posted none.
+const readNext = (it, { name, skill, report, page, pages }) => (skill ? skillNext({ name, report, pages }) : pages.length && (page || !report)
+  ? `Look at the ${pagesWord(pages)} the ${name} placed in the thread, ${pages.join(', ')}: fix what is wrong in it, then say in the thread in a line or two what it shows`
   : report
   ? `Read the ${name}'s report, data/run-notes/${report}: fold what matters into the notes, answer in the thread in a few lines, fix or file each clear finding, and ask the owner about the rest. ${REPORT_ENDS(it.key)}`
   : `The ${name} ended without its report: read its log, then brief it again or decline it in a thread line`);
+// What runWait says of each planner run in ended, the ones that wait on the orchestrator, oldest first. lines: their
+// card's thread. report: the run's report file (thread-posts.mjs postReport); page: its brief asked for a page; pages:
+// the files under the site of those it placed that none of its later ones replaced; skill: the owner's skill it ran.
+export const endedRuns = (ended, lines) => ended.map((a) => {
+  const placed = lines.filter((m) => m.kind === VISUAL && m.actor?.run?.agent === a.name && String(m.ts) >= a.started);
+  const pages = placed.filter((m) => !placed.some((later) => later.replaces === m.link)).map((m) => `public/${m.link}`);
+  return { at: String(a.done), kind: a.kind, name: agentName(a), skill: a.skill, report: a.report, page: a.page, pages };
+}).sort((a, b) => a.at.localeCompare(b.at));
 const stepAfter = (it, run) => (run.kind === READER ? readNext(it, run)
   : `Reply to ${run.name}'s output: read its lines and notes log in the thread, then answer it in the thread, brief the next agent, or decline it in a thread line`);
 // The wait of the card's ended planner runs, oldest first, or null for none. One answer ends the wait of every run that

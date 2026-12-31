@@ -24,3 +24,5 @@ The owner (12/25), asked who reads a finished skill: the orchestrator reads ever
 - The same report can be a message on a desktop and a link on a phone, where its lines are shorter.
 
 Amended by [the owner stops any running agent, and it stays stopped](2026-12-26-0500-the-owner-stops-any-running-agent-and-it-stays-stopped.md): every running agent's row has the stop, and a reader the owner stops gives no request back.
+
+Amended by [a skill that makes a page hands it back as a visual](2026-12-31-1512-a-skill-that-makes-a-page-hands-it-back-as-a-visual.md): where a skill makes an HTML page, the run places that page and posts no report.

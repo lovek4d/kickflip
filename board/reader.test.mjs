@@ -192,6 +192,12 @@ test("a finished reader waits on the orchestrator to read the report, by its fil
   const next = (more) => built({ next: 'x' }, { 'reader-1': { ...READING, done: at(25), ...more } }).waits.find((w) => w.kind === 'run').next;
   assert.match(next({ report: 'w__A1-1.report.md' }), /data\/run-notes\/w__A1-1\.report\.md.*fold what matters into the notes.*fix or file.*ask/);
   assert.match(next({}), /ended without its report: read its log/);
+  // A page a skill of its brief made stands for the report (docs/adr/2026-12-31-1512-a-skill-that-makes-a-page-hands-it-back-as-a-visual.md);
+  // one drawn beside a report leaves the report to read.
+  const drawn = (more) => built({ next: 'x' }, { 'reader-1': { ...READING, done: at(25), ...more } },
+    { 'w/A1': [{ ts: at(23), who: 'claude', kind: 'visual', text: 'The seams', link: 'visuals/A1/the-seams.html', actor: { role: 'reading', run: { key: 'w/A1', agent: 'reader-1', label: 'Reader' } } }] }).waits.find((w) => w.kind === 'run').next;
+  assert.match(drawn({}), /^Look at the page the .* placed in the thread, public\/visuals\/A1\/the-seams\.html: /);
+  assert.match(drawn({ report: 'w__A1-1.report.md' }), /^Read the .*'s report, data\/run-notes\/w__A1-1\.report\.md/);
 });
 
 test('briefsDue launches one reader at a time beside other work, and on a task filed for one once nothing else works there', () => {
@@ -220,7 +226,8 @@ test("the reader's brief opens with the orchestrator's job, names its skills, gi
   assert.match(own, /Ask no questions/);
   assert.doesNotMatch(own, /question add|item notes|reviewer post|answer post|past Todo/);
   const plain = readerBrief({ ...card, agent: 'main', worktree: null, brief: { heading: 'h', text: 'How slow?' } });
-  assert.doesNotMatch(plain, /Skill tool|git -C|--agent/);
+  assert.doesNotMatch(plain, /Skill tool|git -C|--agent|HTML page of its own/);
+  assert.match(own, /makes an HTML page of its own, place that page with `[^`]*visual add w\/A1[^`]*` in place of step 5's report/);
   assert.throws(() => readerBrief({ ...card, brief: null }), /no orchestrator's brief/);
   assert.ok(ROLES.reading.includes('report_post'));
   assert.deepEqual(ROLES.reader, ['item_thread', 'waits'], "an attached session's role, which reads alone, is another thing");

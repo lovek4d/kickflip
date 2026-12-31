@@ -32,9 +32,8 @@ import { blockSaid } from './block-words.mjs';
 import { newBoardAsks } from './board-asks.mjs';
 import { saying, spoken, withRefs } from '../shared/refs.mjs';
 import { sendsAway } from './requests.mjs';
-import { agentName } from './agent-names.mjs';
 import { briefNext } from './brief-next.mjs';
-import { investigateNext, investigationOwed, runWait } from './reader-waits.mjs';
+import { endedRuns, investigateNext, investigationOwed, runWait } from './reader-waits.mjs';
 import { visualWait } from './visual-requests.mjs';
 import { BRIEF_KINDS, HELPER, READER, beside,builds, inQueue, kindNow, liveWords, movesCard, ownsBuild, plannerWord, plans, queuedPlannerCard, runsBeside } from './agent-kinds.mjs';
 import { plannerOn } from './planner-turn.mjs';
@@ -449,7 +448,7 @@ function waitFactsOf(it, { quiet, agents, checkingAt, thread, events, scriptEven
     wroteLast: wroteLast(thread, repliedAt(events)),
     unverified: unverifiedOf(it, agents),
     // The planner runs still waiting on the orchestrator's answer (runWaits), oldest first.
-    runs: agents.filter((a) => runWaits(a, agents, thread, repliedAt(events), closedAt(it))).map((a) => ({ at: String(a.done), kind: a.kind, name: agentName(a), skill: a.skill, report: a.report, drew: a.page && !a.no_report })).sort((a, b) => a.at.localeCompare(b.at)),
+    runs: endedRuns(agents.filter((a) => runWaits(a, agents, thread, repliedAt(events), closedAt(it))), thread),
     triagedAt: investigationOwed(it, thread),
     wroteAt: orchestratorWroteAt(thread, repliedAt(events)), ownerStop: ownerStopOf(it, agents, thread, refusedAt),
     writes: [...lines, ...agents.flatMap((a) => [a.verified?.at, a.started])].filter(Boolean).map(String).sort(),
