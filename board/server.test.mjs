@@ -252,7 +252,7 @@ test("a prototype request on a question keeps its note and pick on the event and
 
     // The round drawn for it still links back to the question it was asked on.
     const { lines } = await addPrototype(site, { topic: 'where', title: 'Search', options: ['A:Above'] });
-    const drawn = lines.find((l) => l.startsWith('option A ')).slice('option A '.length);
+    const drawn = lines.find((l) => l.startsWith('file ')).slice('file '.length);
     fs.mkdirSync(path.dirname(drawn), { recursive: true });
     fs.writeFileSync(drawn,'<p>Above</p>');
     await addQuestions(site, { id: 'where-2', topic: 'item:t/R1', question: 'Is this it?', url: 'prototype-where.html?q=where-2', round_of: 'where', options: [{ id: 'A', label: 'Above' }] });

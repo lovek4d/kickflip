@@ -6,6 +6,8 @@ Amended by [A prototype is one design unless the owner asks for several](2026-12
 
 Amended by [A prototype's versions work as a visual's do](2026-12-31-0750-a-prototypes-versions-work-as-a-visuals-do.md): `--replaces <page>` takes the place of `--follows <topic>`, and a new version draws as one.
 
+Amended by [A prototype's options are one page](2026-12-31-2340-a-prototypes-options-are-one-page.md): the options share one page and its state, and a switch changes only the open part.
+
 A prototype was defined as the options of one owner question: it reached the owner only through a question with a pick, so a design with nothing to choose still had to be picked, and an agent wanting to show the product's screens with no choice drew a visual instead. The owner drew the line differently: a prototype is what the product will look like and how it behaves, one version being the base and several versions with a pick a layer on top; a visual is for data, research or a workflow.
 
 ## Decision

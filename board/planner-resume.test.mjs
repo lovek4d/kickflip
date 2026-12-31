@@ -440,11 +440,9 @@ for (const [how, before] of Object.entries({
 test('a resumed prototype is told the pages it made, the one a question of its asks about too, and to post the next version', async (t) => {
   const b = await started(t, KINDS.prototype.item);
   const { lines } = await addPrototype(b.site, { topic: 'menu', title: 'The menu', card: 't/P1', options: ['A:Left', 'B:Right'] });
-  for (const line of lines.filter((l) => l.startsWith('option '))) {
-    const file = line.replace(/^option \S+ /, '');
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, 'export function render(stage) {}');
-  }
+  const file = lines.find((l) => l.startsWith('file ')).slice('file '.length);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, 'export function render(stage) {}');
   const was = newest(b);
   await asActor({ role: 'planner', run: { key: 't/P1', agent: 'main', label: 'Planner' } }, () => addQuestions(b.site, { id: 'menu-place', topic: 'item:t/P1', question: 'Where should the menu sit?', url: 'prototype-menu.html?q=menu-place', options: [{ id: 'A', label: 'Left' }, { id: 'B', label: 'Right' }] }));
   await endRun(b, { page: true });

@@ -1,20 +1,25 @@
-// What a prototype's option files get, on the stage board/server.mjs serves from prototype-stage.html for each topic recorded
+// What a prototype's file gets, on the stage board/server.mjs serves from prototype-stage.html for each topic recorded
 // with board.mjs prototype add (docs/adr/2026-11-01-1448-the-board-serves-every-prototype-from-one-template.md). The
 // viewer, prototype.html, frames the stage, which runs in an opaque origin of its own (a sandbox header, no
 // allow-same-origin: docs/adr/2026-11-18-0523-previews-run-in-a-sandboxed-opaque-origin.md), so an option reads and sends
-// nothing as the board: no cookies, no localStorage, no same-origin fetch, no reach into the page around it. Its file,
-// public/prototypes/<topic>/<KEY>.js, is a module:
-//   export function render(stage, kit) { stage.innerHTML = '…'; return () => {…} }   // the cleanup is optional
+// nothing as the board: no cookies, no localStorage, no same-origin fetch, no reach into the page around it. The file,
+// public/prototypes/<topic>/design.js, is a module that draws every option as one page
+// ([A prototype's options are one page](../../docs/adr/2026-12-31-2340-a-prototypes-options-are-one-page.md)):
+//   export function render(stage, kit) { stage.innerHTML = '…'; kit.onOption((key) => {…}); }
+// render runs once, and may be async. A switch sets data-option on the stage and calls each onOption function, which
+// changes in place only what differs, so everything else keeps its state. A prototype recorded before that has a file per
+// option, <KEY>.js, whose render(stage, kit) runs on every switch to it with a fresh, empty stage and may return a
+// cleanup; the listeners on document or window and the timers of such a file end on the next switch.
 // An option draws any board class at any width: prototype-stage.html undoes the board's width-gated hides in the stage (.board-pane, .key-hint).
-// render runs on every switch to that option with a fresh, empty stage; it may be async. The stage contains its layout
-// and paint, and the stage is a frame, so nothing in it, position: fixed included, can cover the viewer's bar or its ✕.
+// The stage contains its layout and paint, and the stage is a frame, so nothing in it, position: fixed included, can
+// cover the viewer's bar or its ✕.
+//   kit.onOption(fn)                    calls fn(key) at once with the option that shows, then at each switch
 //   kit.toast(text)                     the page's toast
-//   kit.on(target, type, fn, opts)      a listener removed on the next switch
+//   kit.on(target, type, fn, opts)      a listener, which ends with the option in a file per option
 //   kit.esc                             HTML escaping
 // The stage has the board's stylesheets. A prototype recorded with prototype add --board-scripts has every script
 // app.html does too, in its order, so BoardUI and HubUI, with every real renderer, are globals. A link in the stage never navigates and a form never
-// submits: each toasts unless the option's own handler shows a toast. Listeners an option adds to document or window,
-// and its timers, end on the next switch. Interactions must work on a tap: a phone has no hover.
+// submits: each toasts unless the option's own handler shows a toast. Interactions must work on a tap: a phone has no hover.
 // At phone width (under 600px) the page caps every box in the stage to the stage's width and stacks an option's side-by-side
 // panels in one column, whether they sit in a grid, a flex row (wrapping or not) or inline-block (phoneFit below).
 // A frame laid out wider than the phone (a 720px or desktop mock) keeps its own layout and scrolls sideways in its box.
@@ -57,15 +62,25 @@
     };
     walk(stage);
   }
+  // phoneFit takes its marks off to measure, which can move a box's scroll or the page's, so each goes back after.
+  function fitInPlace(stage) {
+    const boxes = matchMedia(PHONE).matches ? [...stage.querySelectorAll('*')].filter((el) => el.scrollTop || el.scrollLeft).map((el) => ({ el, at: [el.scrollTop, el.scrollLeft] })) : [];
+    const y = window.scrollY;
+    phoneFit(stage);
+    for (const { el, at } of boxes) scrollBox(el, at);
+    scrollPage(y);
+  }
+  // Fits the stage now and as it changes. → fits it at once, for a change of looks alone, which nothing else notices.
   function fitPhone(stage, ends) {
     let queued = false;
     const observer = new MutationObserver(() => queue());
-    const run = () => { queued = false; observer.disconnect(); phoneFit(stage); observer.observe(stage, { childList: true, subtree: true }); };
+    const run = () => { queued = false; observer.disconnect(); fitInPlace(stage); observer.observe(stage, { childList: true, subtree: true }); };
     const queue = () => { if (!queued) { queued = true; requestAnimationFrame(run); } };
     const mq = matchMedia(PHONE);
     mq.addEventListener('change', queue);
     ends.push(() => { observer.disconnect(); mq.removeEventListener('change', queue); });
     run();
+    return run;
   }
 
   let toasted = 0;
@@ -119,6 +134,13 @@
   // place → [scrollTop, scrollLeft] of each box in stage scrolled away from its start.
   const scrolledBoxes = (stage) => new Map(placesIn(stage).filter(([el]) => el.scrollTop || el.scrollLeft).map(([el, place]) => [place, [el.scrollTop, el.scrollLeft]]));
 
+  // Each scrolls only from another place, since setting a scroll ends a smooth one under way.
+  function scrollBox(el, [top, left]) {
+    if (el.scrollTop !== top) el.scrollTop = top;
+    if (el.scrollLeft !== left) el.scrollLeft = left;
+  }
+  const scrollPage = (y) => { if (window.scrollY !== y) window.scrollTo(0, y); };
+
   // Runs fn once the page has painted what it holds now.
   const afterPaint = (fn) => requestAnimationFrame(() => wait(fn));
 
@@ -158,7 +180,7 @@
   }
 
   // The stage (prototype-stage.html): draws the option data names, a kept prototype's (ui-prototype.js), or the URL's, then
-  // each option the viewer framing it sends. A demo is the stage as a page of its own, so it shows its URL's alone.
+  // each option the viewer framing it sends. data.design says that one file draws them all. A demo is the stage as a page of its own, so it shows its URL's alone.
   function stage(data) {
     const keys = data.options.map((o) => o.key);
     let cleanup = null;
@@ -184,7 +206,52 @@
       nativeAdd.call(window, type, (e) => { if (pending?.e === e && pending.n === toasted) toast(pending.text); pending = null; });
     }
 
-    async function render(key) {
+    const missing = (el, words) => { el.innerHTML = `<p class="kit-missing">${esc(words)}</p>`; };
+
+    // The one page of every option: drawn by the first call, and switched in place by each after it.
+    const onSwitch = [];
+    const designKit = { ...kit, onOption(fn) { onSwitch.push(fn); fn(current); } };
+    let design = null;
+    let fit = null;
+    async function drawDesign(el, { src, file }) {
+      if (!src) missing(el, `This prototype has no file yet: write public/${file}, exporting render(stage, kit).`);
+      else {
+        try {
+          const mod = await import(new URL(src, location.href).href);
+          await mod.render(el, designKit);
+        } catch (err) {
+          console.error(err);
+          missing(el, `This prototype failed: ${err?.message || err}`);
+        }
+        fit = fitPhone(el, ends);
+      }
+      firstDrawn();
+    }
+    function switchDesign(el, key) {
+      const y = window.scrollY;
+      const before = new Set(el.querySelectorAll('*'));
+      const scrolled = scrolledBoxes(el);
+      el.dataset.option = key;
+      for (const fn of onSwitch) { try { fn(key); } catch (err) { console.error(err); } }
+      // A box in a part swapped for this option scrolls where the one in its place was.
+      for (const [box, place] of placesIn(el)) if (!before.has(box) && scrolled.has(place)) scrollBox(box, scrolled.get(place));
+      fit?.();
+      scrollPage(y);
+    }
+    function showOption(key) {
+      const el = document.getElementById('stage');
+      current = key;
+      document.documentElement.dataset.option = key;
+      if (design) switchDesign(el, key);
+      else {
+        el.dataset.option = key;
+        design = drawDesign(el, data.options.find((o) => o.key === key));
+      }
+      return design;
+    }
+
+    // An option with a file of its own, drawn anew at each switch.
+    async function renderOption(key) {
       const n = ++shown;
       current = key;
       live = false;
@@ -211,7 +278,7 @@
       document.documentElement.dataset.option = key;
       const option = data.options.find((o) => o.key === key);
       if (!option.src) {
-        stage.innerHTML = `<p class="kit-missing">Option ${esc(key)} has no file yet: write public/${esc(option.file)}, exporting render(stage, kit).</p>`;
+        missing(stage, `Option ${key} has no file yet: write public/${option.file}, exporting render(stage, kit).`);
         settle();
         firstDrawn();
         return;
@@ -225,13 +292,16 @@
         else if (typeof out === 'function') out();
       } catch (err) {
         console.error(err);
-        if (n === shown) stage.innerHTML = `<p class="kit-missing">Option ${esc(key)} failed: ${esc(err?.message || err)}</p>`;
+        if (n === shown) missing(stage, `Option ${key} failed: ${err?.message || err}`);
       }
       fitPhone(stage, ends);
       settle();
       firstDrawn();
     }
 
+    const render = data.design ? showOption : renderOption;
+    // The render check switches by it (board/render-check.mjs).
+    globalThis.PrototypeKit.show = render;
     nativeAdd.call(window, 'message', (e) => {
       if (e.source !== parent || e.data?.kickflip !== 'prototype' || !keys.includes(e.data.option) || e.data.option === current) return;
       render(e.data.option);

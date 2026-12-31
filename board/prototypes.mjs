@@ -1,6 +1,7 @@
 // The prototype records: a topic recorded in data/prototypes.json, served as prototype-<topic>.html from one template
-// (board/public/prototype.html, board/server.mjs), whose options are the site's public/prototypes/<topic>/<KEY>.js
-// (docs/adr/2026-11-01-1448-the-board-serves-every-prototype-from-one-template.md). Each record's id is its topic
+// (board/public/prototype.html, board/server.mjs), whose options one file of the site's draws,
+// public/prototypes/<topic>/design.js (docs/adr/2026-11-01-1448-the-board-serves-every-prototype-from-one-template.md,
+// docs/adr/2026-12-31-2340-a-prototypes-options-are-one-page.md). Each record's id is its topic
 // (docs/adr/2026-11-14-2300-picked-prototypes-draw-in-parallel-and-their-records-merge-by-topic.md). One with a single
 // option is shown on its task's thread (showPrototype); several go to the owner as a question to pick from
 // (docs/adr/2026-12-22-1902-a-prototype-shows-the-product-and-picking-is-a-layer-on-top.md).
@@ -13,7 +14,20 @@ import { appendNotes, noteStamp } from './questions.mjs';
 import { PROTOTYPE_LINE } from './prototype-rounds.mjs';
 
 const prototypesFile = (site) => path.join(site, 'data', 'prototypes.json');
-export const prototypeOptionFile = (site, topic, key) => path.join(site, 'public', 'prototypes', topic, `${key}.js`);
+// The file that draws option key of record proto, under the site's public/prototypes: its design, the one file of all its
+// options, or, on a record from before there was one, the option's own.
+export const optionFile = (proto, key) => `${proto.topic}/${proto.design ?? `${key}.js`}`;
+const optionPath = (site, proto, key) => path.join(site, 'public', 'prototypes', optionFile(proto, key));
+// How that one file is written, which prototype add prints with its path, so an agent on any board has it.
+const DESIGN_FORMAT = `The file draws every option, as one page:
+  export function render(stage, kit) {
+    stage.innerHTML = '…';           // the whole design, drawn once
+    kit.onOption((key) => { … });    // called now with the option that shows, and again at each switch
+  }
+A switch changes only what differs, in place: never draw the whole stage again in onOption. What is in more than one option stays the same element, so typed text, focus, open sheets, picks, timers and scroll stay.
+A difference that is only looks is a CSS rule: #stage[data-option="B"] .row { … }
+Where the options differ in structure, swap that part alone, and draw it from the state the whole page shares, such as text typed in it.
+kit also has toast(text), on(target, type, fn) and esc(text). The page's own pill switches the options: draw no switch for them.`;
 export async function readPrototypes(site) {
   const list = site ? (await readJSON(prototypesFile(site), {})).prototypes : null;
   return Array.isArray(list) ? list : [];
@@ -47,12 +61,12 @@ export async function addPrototype(site, { topic, title, card, options = [], boa
   if (await fs.stat(path.join(site, 'public', `prototype-${topic}.html`)).then(() => true, () => false)) {
     fail(`public/prototype-${topic}.html is a hand-written page that questions may link; pick another topic`);
   }
-  const record = { id: topic, topic, title: title.trim(), ...(card === undefined ? {} : { card }), options: parsed, scripts: boardScripts ? 'board' : 'none', at: new Date().toISOString() };
+  const record = { id: topic, topic, title: title.trim(), ...(card === undefined ? {} : { card }), options: parsed, design: 'design.js', scripts: boardScripts ? 'board' : 'none', at: new Date().toISOString() };
   await changePrototypes(site, (list) => {
     if (list.some((p) => p.topic === topic)) fail(`prototype ${topic} is already recorded; run prototype rm ${topic} first, or pick another topic`);
     return [...list, record];
   });
-  return { file: prototypesFile(site), lines: [`page prototype-${topic}.html`, ...parsed.map((o) => `option ${o.key} ${prototypeOptionFile(site, topic, o.key)}`)] };
+  return { file: prototypesFile(site), lines: [`page prototype-${topic}.html`, `file ${optionPath(site, record, parsed[0].key)}`, DESIGN_FORMAT] };
 }
 
 export async function listPrototypes(site) {
@@ -61,7 +75,7 @@ export async function listPrototypes(site) {
   return { lines: list.length ? list.map((p) => [p.topic, p.title, p.options.map((o) => `${o.key}: ${o.label}`).join(', '), p.card].filter(Boolean).join(' · ')) : ['no prototypes recorded'] };
 }
 
-// The option files stay, so a topic recorded again keeps them.
+// Its files stay, so a topic recorded again keeps its design.
 export async function removePrototype(site, topic) {
   needSite(site);
   await changePrototypes(site, async (list) => {
@@ -74,11 +88,11 @@ export async function removePrototype(site, topic) {
   return prototypesFile(site);
 }
 
-// Refuses an option of topic's that has no file yet; field names what pointed at it.
-async function refuseMissingOptions(site, topic, prototypeOptions, field) {
-  for (const { key } of prototypeOptions) {
-    const file = prototypeOptionFile(site, topic, key);
-    if (!(await fs.stat(file).then((s) => s.isFile(), () => false))) fail(`${field} option ${key} has no file yet; write ${file}`);
+// Refuses a prototype with a file not written yet; field names what pointed at it.
+async function refuseMissingFiles(site, proto, field) {
+  for (const { key } of proto.options) {
+    const file = optionPath(site, proto, key);
+    if (!(await fs.stat(file).then((s) => s.isFile(), () => false))) fail(`${field} ${proto.design ? `prototype ${proto.topic}` : `option ${key}`} has no file yet; write ${file}`);
   }
 }
 
@@ -98,12 +112,12 @@ export async function checkPrototype(site, q, name) {
   if (!picks && q.topic.startsWith('item:') && (await shownOn(site, q.topic.slice(5))).some((m) => m.topic === topic)) return;
   if (picks !== q.id) fail(`${field} must be ${file}?q=${q.id} so the pill can pick`);
   const recorded = (await readPrototypes(site)).find((p) => p.topic === topic);
-  if (!recorded) fail(`${field} names ${file}, which is not a recorded prototype; record it with board.mjs prototype add ${topic} --title "…" --option A:"…", then write its option files`);
+  if (!recorded) fail(`${field} names ${file}, which is not a recorded prototype; record it with board.mjs prototype add ${topic} --title "…" --option A:"…", then write its file`);
   const keys = recorded.options.map((o) => o.key);
   const ids = q.options.map((o) => o.id);
   const order = ids.map((id) => keys.indexOf(id));
   if (order.some((i, n) => i < 0 || (n > 0 && i < order[n - 1]))) fail(`${name}.options ids ${ids.join(', ')} must be a non-empty subset of the prototype's options in ${file}, in their order: ${keys.join(', ')}`);
-  await refuseMissingOptions(site, topic, recorded.options, field);
+  await refuseMissingFiles(site, recorded, field);
 }
 
 // A question on a task with a page, a visual or a recorded prototype, either has one as its url or says with
@@ -126,7 +140,7 @@ export async function checkPageLinked(site, q, name) {
 
 // `prototype show <file/id> --topic <topic> [--replaces <page>]`: card key's recorded prototype of one option, which
 // renderCheck (render-check.mjs checkOptionsRender) refuses unless it renders, as a prototype line on its thread linking
-// its page, and a notes section naming its option's file as the design the build follows. replaces is the page of the
+// its page, and a notes section naming its file as the design the build follows. replaces is the page of the
 // version before it, another prototype of the card's, which it takes the place of as the design; with none it is a
 // prototype of its own, whatever its run showed before. Each show is its own line; an earlier one stays as it was.
 // [A prototype's versions work as a visual's do](../docs/adr/2026-12-31-0750-a-prototypes-versions-work-as-a-visuals-do.md)
@@ -141,10 +155,10 @@ export async function showPrototype(site, key, { topic, replaces }, renderCheck 
   if (record.options.length > 1) fail(`prototype ${topic} has ${record.options.length} options; several options go to the owner as a question to pick from, its url prototype-${topic}.html?q=<id>`);
   const others = list.filter((p) => p.card === key && p.topic !== topic).map((p) => pageOf(p.topic));
   const earlier = replaces === undefined ? undefined : replacedPage(replaces, others, 'other prototype', key);
-  await refuseMissingOptions(site, topic, record.options, '--topic');
+  await refuseMissingFiles(site, record, '--topic');
   await renderCheck(site, topic);
   const link = pageOf(topic);
   await appendThreadLine(site, key, { ts: new Date().toISOString(), who: 'claude', kind: PROTOTYPE_LINE, text: record.title, link, topic, ...(earlier ? { replaces: earlier } : {}) });
-  await appendNotes(site, key, `Shown prototype (${noteStamp()})`, `Claude showed prototype ${topic}, "${record.title}": ${prototypeOptionFile(site, topic, record.options[0].key)}. It is the design the build follows${earlier ? `, in place of prototype ${pageTopic(earlier)}` : ''}.`);
+  await appendNotes(site, key, `Shown prototype (${noteStamp()})`, `Claude showed prototype ${topic}, "${record.title}": ${optionPath(site, record, record.options[0].key)}. It is the design the build follows${earlier ? `, in place of prototype ${pageTopic(earlier)}` : ''}.`);
   return { lines: [link] };
 }

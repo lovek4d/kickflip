@@ -21,7 +21,7 @@ const timers = new Set();
 let timerIds = 0;
 const stages = [];
 function stage() {
-  const s = { id: 'stage', innerHTML: '', style: {}, offsetHeight: 400, boxes: [], cloneNode: () => stage(), replaceWith: (next) => { current = next; },
+  const s = { id: 'stage', innerHTML: '', style: {}, dataset: {}, offsetHeight: 400, boxes: [], cloneNode: () => stage(), replaceWith: (next) => { current = next; },
     querySelectorAll: (sel) => (sel === '*' ? s.boxes : []) };
   stages.push(s);
   return s;
@@ -117,6 +117,48 @@ test("a switch keeps each scrolled box inside the option where it was, matched b
   assert.deepEqual(current.boxes.map((b) => [b.scrollTop, b.scrollLeft]), [[0, 0], [0, 0], [140, 0], [0, 0], [0, 0]]);
   await mounted.render('B');
   assert.equal(current.innerHTML, 'B');
+});
+
+// docs/adr/2026-12-31-2340-a-prototypes-options-are-one-page.md
+test('one file of every option is drawn once and told which shows, now and at each switch; its listeners and timers stay, and a box swapped in scrolls where the one in its place was', async () => {
+  fs.writeFileSync(path.join(optionDir, 'design.js'), `export async function render(stage, kit) {
+    const box = (className) => ({ tagName: 'UL', className, parentElement: stage, scrollTop: 0, scrollLeft: 0 });
+    const shared = box('shared');
+    globalThis.drawn = { times: (globalThis.drawn?.times || 0) + 1, heard: [], shared };
+    document.addEventListener('keyup', () => {});
+    setInterval(() => {}, 1000);
+    await null;
+    kit.onOption((key) => { globalThis.drawn.heard.push([key, stage.dataset.option]); stage.boxes = [shared, box('part')]; });
+    kit.onOption(() => { if (globalThis.breaks) throw new Error('breaks'); });
+  }`);
+  const design = (src) => ({ topic: 'x', title: 'X', design: 'design.js', options: ['A', 'B'].map((key) => ({ key, label: key, src, file: 'prototypes/x/design.js' })) });
+  current = stage();
+  const el = current;
+  const { render } = kit.stage(design('prototypes/x/design.js?v=1'));
+  await render('A');
+  const { drawn } = /** @type {any} */ (globalThis);
+  const [listening, running] = [listeners.length, timers.size];
+  el.boxes[0].scrollTop = 30;
+  el.boxes[1].scrollTop = 140;
+  const swapped = el.boxes[1];
+  await render('B');
+  assert.equal(document.documentElement.dataset.option, 'B');
+  assert.deepEqual([drawn.times, drawn.heard, current], [1, [['A', 'A'], ['B', 'B']], el]);
+  assert.deepEqual([listeners.length, timers.size], [listening, running]);
+  assert.notEqual(el.boxes[1], swapped);
+  assert.deepEqual(el.boxes.map((b) => b.scrollTop), [30, 140]);
+
+  // One that throws at a switch leaves the page as it is.
+  const { error } = console;
+  const errors = [];
+  console.error = (e) => errors.push(e.message);
+  globalThis.breaks = true;
+  try { await render('A'); } finally { console.error = error; delete globalThis.breaks; }
+  assert.deepEqual([errors, drawn.heard.at(-1), el.boxes.length], [['breaks'], ['A', 'A'], 2]);
+
+  current = stage();
+  await kit.stage(design(null)).render('B');
+  assert.equal(current.innerHTML, '<p class="kit-missing">This prototype has no file yet: write public/prototypes/x/design.js, exporting render(stage, kit).</p>');
 });
 
 test('a link or form in the stage never navigates or sends, and toasts unless the option showed its own toast', () => {

@@ -6,6 +6,8 @@ status: superseded in part by 2026-11-01-1813-an-answered-question-stops-waiting
 
 Superseded in part by [an answered question stops waiting once Claude acts on its card](2026-11-01-1813-an-answered-question-stops-waiting-once-claude-acts-on-its-card.md): a prototype question may list a subset of the takes, in take order.
 
+Amended by [a prototype's options are one page](2026-12-31-2340-a-prototypes-options-are-one-page.md): one file, `design.js`, draws them all and is told which shows, in place of a file per take drawn anew on every switch.
+
 The owner asked on hub/INT-203 for prototypes that agents can't get wrong: hand-written `prototype-<topic>.html` pages kept drifting from [question add enforces the prototype format](2026-11-01-1318-question-add-enforces-the-prototype-format.md)'s format, with fixed overlays covering the pill and the shell, links that navigated away, hover-only takes, and takes that showed blank or didn't take taps on Waiting on you. Rather than check more of each page, the board now owns the page and an agent writes only the takes.
 
 - `board.mjs prototype add <topic> --title "…" [--card <wave>/<id>] --take KEY:"Label" …` records a prototype in the site's `data/prototypes.json` and prints its take files, `public/prototypes/<topic>/<KEY>.js`. Topics are `a-z0-9-`, keys one capital letter, and labels never start with "A. ": the take pill shows the label alone, as on hand-written pages. `prototype list` and `prototype rm` (refused while an open question uses it) complete the set. A topic whose `public/prototype-<topic>.html` exists is refused, so a recorded topic never hides a hand-written page.

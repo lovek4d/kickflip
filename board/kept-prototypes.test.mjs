@@ -41,6 +41,17 @@ test('a pack holds each option and every file it imports, another prototype\'s t
   });
 });
 
+// docs/adr/2026-12-31-2340-a-prototypes-options-are-one-page.md
+test('a pack of a prototype whose options are one file holds that file once and says so', async () => {
+  const site = tempDir('pack-');
+  const source = 'export const render = () => {};';
+  optionFiles(site, { 'cart/design.js': source, 'cart/A.js': 'export {};' });
+  const drawn = { src: 'kept:cart/design.js', file: 'prototypes/cart/design.js' };
+  assert.deepEqual(await packOf(site, { topic: 'cart', title: 'Cart', options: designs('A', 'B'), design: 'design.js', scripts: 'none' }), {
+    title: 'Cart', options: designs('A', 'B').map((o) => ({ ...o, ...drawn })), files: { 'kept:cart/design.js': source }, design: 'design.js', scripts: 'none',
+  });
+});
+
 test('a prototype whose files only load at an address of their own is not packed, nor is a file outside the prototypes', async () => {
   const site = tempDir('pack-');
   optionFiles(site, {
@@ -242,6 +253,14 @@ test("a kept prototype opens from the device with the network off, in its sandbo
     const app = parts.app.some((text) => text.includes('sidebar,sidebarBody'));
     return [app, has('none'), has('board'), has(undefined)];
   })()`), [true, 'false,false', 'true,false', 'true,true']);
+  // docs/adr/2026-12-31-2340-a-prototypes-options-are-one-page.md: and says whether one file draws every option.
+  assert.deepEqual(await run(`(async () => {
+    const parts = await BoardUI.prototypeParts();
+    return ['design.js', undefined].map((design) => {
+      const html = BoardUI.keptViewer(parts, { topic: 't', pack: { title: 'T', options: [], files: {}, design, scripts: 'none' }, url: '', site: location.href }).page.stage('A');
+      return JSON.parse(new DOMParser().parseFromString(html, 'text/html').getElementById('prototypeData').textContent).design ?? null;
+    });
+  })()`), ['design.js', null]);
   const PILL = `document.querySelector('.reader-sheet [data-ps-top="pages"]')`;
   assert.equal(await run(`${PILL}.textContent`), 'Round 1 of 2 · earlier');
   await run(`${PILL}.click()`);

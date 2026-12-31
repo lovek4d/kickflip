@@ -9,7 +9,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { listedFiles } from '../hub/bundle.mjs';
-import { prototypeOptionFile, readPrototypes } from './prototypes.mjs';
+import { optionFile, readPrototypes } from './prototypes.mjs';
 
 const pub = path.join(path.dirname(fileURLToPath(import.meta.url)), 'public');
 const PROTOTYPE_TEMPLATE = path.join(pub, 'prototype.html');
@@ -42,11 +42,11 @@ export function appLinks() {
 
 async function pageData(site, proto) {
   const options = await Promise.all(proto.options.map(async (o) => {
-    const src = `prototypes/${proto.topic}/${o.key}.js`;
-    const st = await fs.stat(prototypeOptionFile(site, proto.topic, o.key)).catch(() => null);
+    const src = `prototypes/${optionFile(proto, o.key)}`;
+    const st = await fs.stat(path.join(site, 'public', src)).catch(() => null);
     return { key: o.key, label: o.label, src: st?.isFile() ? `${src}?v=${versionOf(st)}` : null, file: src };
   }));
-  return { topic: proto.topic, title: proto.title, options };
+  return { topic: proto.topic, title: proto.title, options, design: proto.design };
 }
 
 export async function prototypePage(site, proto) {

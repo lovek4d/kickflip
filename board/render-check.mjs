@@ -1,6 +1,7 @@
 // docs/adr/2026-11-07-0900-a-prototype-question-publishes-only-when-every-take-renders.md
 // Loads every option of a recorded prototype in headless Chrome, at phone and desktop width, from the stage and the demo the
 // board serves, sandboxed as the board serves it (docs/adr/2026-11-18-0523-previews-run-in-a-sandboxed-opaque-origin.md), and refuses naming each option that throws, logs a console error or leaves its stage empty or hides a box at one of the two widths.
+// It also switches the one page of a prototype's options through each and back (checkSwitches).
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import http from 'node:http';
@@ -20,8 +21,11 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
 // The task after it lets an error the drawing left unhandled reach the problems first. No clock decides it
 // (docs/adr/2026-11-13-2233-render-check-reads-a-page-once-it-has-drawn.md).
 const DRAWN = `(async () => { await globalThis.PrototypeKit?.drawn; await new Promise((resolve) => setTimeout(resolve)); })()`;
-// What an option drew.
-const STAGE = `(document.getElementById('stage')?.innerHTML || '').trim()`;
+// Whether the stage shows anything: words, or a box with a size. An option can hide all of a page the options share.
+const STAGE = `(() => {
+  const stage = document.getElementById('stage');
+  return Boolean(stage) && (Boolean(stage.innerText.trim()) || [...stage.querySelectorAll('*')].some((el) => { const { width, height } = el.getBoundingClientRect(); return width > 0 && height > 0; }));
+})()`;
 // Each element of the stage, by position: null where it is shown, else the name an option's author knows it by.
 const HIDDEN = `[...document.querySelectorAll('#stage *')].map((e) => getComputedStyle(e).display !== 'none' ? null : (e.getAttribute('class') || '').trim().split(/\\s+/).filter(Boolean).map((c) => '.' + c).join('') || e.localName)`;
 
@@ -65,9 +69,8 @@ async function openAt({ cdp, on }, url, { width, height = 900, scale = 1 }) {
   await cdp('Runtime.evaluate', { expression: DRAWN, awaitPromise: true });
 }
 
-// → [problem] for the page at url at this width, [] when it draws.
-async function checkPage(tab, url, width, drawn = STAGE) {
-  const { cdp, on } = tab;
+// Runs act on the tab's page. → [problem] for each error the page has meanwhile, then each act returns
+async function problemsOf({ on }, act) {
   const problems = [];
   const off = on((m) => {
     if (m.method === 'Runtime.exceptionThrown') problems.push(described(m.params.exceptionDetails));
@@ -75,11 +78,67 @@ async function checkPage(tab, url, width, drawn = STAGE) {
     // The browser asks every site for /favicon.ico on its own, so a site without one still draws.
     else if (m.method === 'Log.entryAdded' && m.params.entry.level === 'error' && m.params.entry.source !== 'javascript' && !/\/favicon\.ico$/.test(m.params.entry.url || '')) problems.push(`${m.params.entry.text}${m.params.entry.url ? ` ${m.params.entry.url}` : ''}`);
   });
-  await openAt(tab, url, { width });
-  const html = (await cdp('Runtime.evaluate', { expression: drawn, returnByValue: true })).result.value;
-  off();
-  if (!html) problems.push(drawn === STAGE ? 'renders an empty stage' : 'renders an empty page');
+  try { problems.push(...await act()); } finally { off(); }
   return [...new Set(problems)];
+}
+const valueOf = async ({ cdp }, expression) => (await cdp('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })).result.value;
+
+// → [problem] for the page at url at this width, [] when it draws.
+const checkPage = (tab, url, width, drawn = STAGE) => problemsOf(tab, async () => {
+  await openAt(tab, url, { width });
+  if (await valueOf(tab, drawn)) return [];
+  return [drawn === STAGE ? 'renders an empty stage' : 'renders an empty page'];
+});
+
+// [A prototype's options are one page](../docs/adr/2026-12-31-2340-a-prototypes-options-are-one-page.md)
+// In the page: window.fieldsNow(), each text field of the stage as [who, field], who what it is known by in every option,
+// its id, name or label, else its place, and a count telling apart those that share one.
+const FIELDS = `window.fieldsNow = () => {
+  const seen = new Map();
+  return [...document.querySelectorAll('#stage :is(textarea, input:not([type]), input[type="text"], input[type="search"], input[type="email"], input[type="url"], input[type="tel"], input[type="password"])')]
+    .filter((field) => !field.disabled && !field.readOnly).map((field) => {
+      const name = field.id || field.name || field.getAttribute('aria-label') || field.placeholder;
+      const place = () => { const path = []; for (let at = field.parentElement; at && at.id !== 'stage'; at = at.parentElement) path.unshift(at.localName); return path.join(' > '); };
+      const known = field.localName + ' ' + (name ? '"' + name + '"' : 'in ' + (place() || 'the stage'));
+      const n = (seen.get(known) || 0) + 1;
+      seen.set(known, n);
+      return [n > 1 ? known + ' (' + n + ')' : known, field];
+    });
+}`;
+// In the page: types words in every text field, and keeps which hold them once the page has taken them in.
+const typed = (words) => `(async () => {
+  for (const [, field] of fieldsNow()) {
+    if (!field.isConnected) continue;
+    field.value = ${JSON.stringify(words)};
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  await new Promise((resolve) => setTimeout(resolve));
+  window.typedIn = fieldsNow().filter(([, field]) => field.value === ${JSON.stringify(words)}).map(([who]) => who);
+})()`;
+// In the page: switches to option key. → who each field is that was typed in, is still there and no longer holds the words
+const switched = (key, words) => `(async () => {
+  await PrototypeKit.show(${JSON.stringify(key)});
+  await new Promise((resolve) => setTimeout(resolve));
+  const now = new Map(fieldsNow());
+  return typedIn.filter((who) => now.has(who) && now.get(who).value !== ${JSON.stringify(words)});
+})()`;
+// → [problem] for the one page of all the options, keys, switched through each and back at this width.
+async function checkSwitches(tab, url, keys, width) {
+  await openAt(tab, `${url}?variant=${keys[0]}`, { width });
+  await valueOf(tab, FIELDS);
+  const found = [];
+  const path = [...keys, ...keys.slice(0, -1).reverse()];
+  for (let i = 1; i < path.length; i++) {
+    const [from, to] = [path[i - 1], path[i]];
+    const words = `Typed ${i}`;
+    const problems = await problemsOf(tab, async () => {
+      await valueOf(tab, typed(words));
+      const lost = await valueOf(tab, switched(to, words)) ?? [];
+      return [...lost.map((who) => `${who} loses what was typed in it`), ...(await valueOf(tab, STAGE) ? [] : ['leaves an empty stage'])];
+    });
+    found.push(...problems.map((p) => `option ${from} to ${to} at ${width}px: ${p}`));
+  }
+  return found;
 }
 
 // → [problem] for each stage element hidden at one of the two widths and shown at the other, by the board's own styles or the option's.
@@ -139,9 +198,13 @@ export async function checkOptionsRender(site, topic) {
         }
         for (const p of hiddenAtOneWidth(hidden)) found.push(`option ${key}: ${p}`);
       }
+      // A page that already fails to load would fail the same way here.
+      if (proto.design && proto.options.length > 1 && !found.length) {
+        for (const width of WIDTHS) found.push(...await checkSwitches(chrome, stage.url, proto.options.map((o) => o.key), width));
+      }
       return found;
     });
-    if (failures.length) throw new BoardError(`prototype ${topic} does not render, so its question is not published; fix the option files and ask again:\n${failures.join('\n')}`);
+    if (failures.length) throw new BoardError(`prototype ${topic} does not render, so its question is not published; fix ${proto.design ? 'its file' : 'the option files'} and ask again:\n${failures.join('\n')}`);
   } finally { stage.close(); demo.close(); }
 }
 

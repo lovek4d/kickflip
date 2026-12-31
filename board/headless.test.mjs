@@ -330,7 +330,7 @@ test("a headless planner's brief names its card and its notes so far, spells its
   for (const brief of [grill, proto]) assert.ok(brief.includes("A question's text is one line of at most 100 characters") && brief.includes('which take markdown'));
   assert.ok(grill.includes(`${b} builder done w/A1`) && !grill.includes(`builder done w/A1 --text`));
   // [A prototype is a static page that acts out its logic](../docs/adr/2026-12-22-1133-a-prototype-is-a-static-page-that-acts-out-its-logic.md)
-  for (const want of ['Invoke the prototype skill with the Skill tool and build it as option files', `${b} prototype add <topic> --card w/A1 --option <K>:<label>`, "repo's existing components", 'An option is a static page that acts out the logic it proposes', 'small plain-JS simulation inside it']) {
+  for (const want of ['Invoke the prototype skill with the Skill tool and build it as one file that draws every option', 'one agent draws all the options of a prototype', 'a switch changes only the open part, in place',`${b} prototype add <topic> --card w/A1 --option <K>:<label>`, "repo's existing components", 'It is a static page that acts out the logic it proposes', 'small plain-JS simulation inside it']) {
     assert.ok(proto.includes(want), `the prototype's brief has ${want}`);
   }
   assert.doesNotMatch(proto, /in situ|prototype base|--served|--state/);

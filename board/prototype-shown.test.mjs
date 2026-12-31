@@ -10,7 +10,7 @@ import { plannerBrief, readerBrief } from './agent-briefs.mjs';
 import { undrawnOn } from './questions.mjs';
 import { showPrototype } from './prototypes.mjs';
 import { stampEnv } from './actor.mjs';
-import { home, at, site, write, read, lines, board, boardWith, wave, question, optionPath, recordPrototype, itemOf } from './board-fixture.mjs';
+import { home, at, site, write, read, lines, board, boardWith, wave, question, designPath, recordPrototype, itemOf } from './board-fixture.mjs';
 
 const thread = () => (fs.existsSync(site('orch', 'data', 'threads', 'w__A1.jsonl')) ? lines(site('orch', 'data', 'threads', 'w__A1.jsonl')) : []);
 const shownLines = () => thread().filter((l) => l.kind === 'prototype');
@@ -19,7 +19,7 @@ const prototyping = () => write(at('waves', 'w', 'wave.json'), { ...wave(), item
 async function recordFor(topic, options = ['A:The menu'], card = 'w/A1') {
   const r = await board('prototype', 'add', topic, '--site', 'orch', '--title', `Menu ${topic}`, '--card', card, ...options.flatMap((o) => ['--option', o]));
   assert.equal(r.code, 0, r.err);
-  for (const o of options) write(optionPath(topic, o[0]), 'export function render(stage) {}');
+  write(designPath(topic),'export function render(stage) {}');
 }
 const show = (...args) => board('prototype', 'show', 'w/A1', '--site', 'orch', ...args);
 const built = () => buildBoard({
@@ -35,19 +35,19 @@ test('prototype show links a one-option prototype in the thread and names its fi
   assert.match(r.out, /prototype-menu\.html/);
   const [line] = shownLines();
   assert.deepEqual([line.who, line.text, line.link, line.topic], ['claude', 'Menu menu', 'prototype-menu.html', 'menu']);
-  assert.match(notes(), new RegExp(`## Shown prototype \\(.+\\)\\nClaude showed prototype menu, "Menu menu": ${optionPath('menu', 'A').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\. It is the design the build follows\\.`));
+  assert.match(notes(), new RegExp(`## Shown prototype \\(.+\\)\\nClaude showed prototype menu, "Menu menu": ${designPath('menu').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\. It is the design the build follows\\.`));
   // A shown one asks nothing, so it never holds the task from going ready.
   assert.equal(await undrawnOn(site('orch'), 'w/A1'), null);
   assert.equal(built().undrawn, false);
 });
 
-test('prototype show refuses several options, an option with no file, another task\'s prototype and an unrecorded topic', async () => {
+test('prototype show refuses several options, a prototype with no file, another task\'s prototype and an unrecorded topic', async () => {
   prototyping();
   await recordFor('two', ['A:One', 'B:Two']);
   assert.match((await show('--topic', 'two')).err, /prototype two has 2 options; several options go to the owner as a question to pick from/);
   await recordFor('bare');
-  fs.rmSync(optionPath('bare', 'A'));
-  assert.match((await show('--topic', 'bare')).err, /option A has no file yet; write .*bare\/A\.js/);
+  fs.rmSync(designPath('bare'));
+  assert.match((await show('--topic', 'bare')).err, /prototype bare has no file yet; write .*bare\/design\.js/);
   await recordFor('other', ['A:One'], 'w/ENG-1');
   assert.match((await show('--topic', 'other')).err, /prototype other is recorded for w\/ENG-1, not w\/A1/);
   assert.match((await show('--topic', 'nowhere')).err, /no prototype "nowhere" is recorded/);
@@ -76,7 +76,7 @@ test('a second version adds its own line and names the page it replaces, and the
   const again = await show('--topic', 'menu-2', '--replaces', 'prototype-menu.html');
   assert.equal(again.code, 0, again.err);
   assert.deepEqual(shownLines(), [first, { ...shownLines()[1], text: 'Menu menu-2', link: 'prototype-menu-2.html', topic: 'menu-2', replaces: 'prototype-menu.html' }]);
-  assert.match(notes(), /Claude showed prototype menu-2, "Menu menu-2": .*menu-2\/A\.js\. It is the design the build follows, in place of prototype menu\./);
+  assert.match(notes(), /Claude showed prototype menu-2, "Menu menu-2": .*menu-2\/design\.js\. It is the design the build follows, in place of prototype menu\./);
   // The viewer's list holds both, oldest first, and the task's own page gains nothing for them.
   const card = built();
   assert.deepEqual(card.prototypes.pages.map((r) => [r.url, r.shown, r.title, r.replaces]), [['prototype-menu.html', true, 'Menu menu', undefined], ['prototype-menu-2.html', true, 'Menu menu-2', 'prototype-menu.html']]);

@@ -40,16 +40,17 @@ addEventListener('message', (e) => { if (typeof e.data !== 'string') return; con
 addEventListener('load', () => document.querySelector('[data-ps="go"][data-option="B"]').click());
 </script>`;
 
-test('an option runs in an opaque origin framed by the viewer: the pill switches it by message, an arrow key in it is its own and switches nothing, and it reaches nothing of the board',{ skip: !chromeInstalled }, async () => {
+// The viewer, or the demo page names, of a prototype of options keys, its record's other fields in more, with files as its
+// folder and probe in the page, loaded at width. → what the probe wrote
+async function viewed({ keys, more = {}, files, page = 'prototype-t.html', probe, width }) {
   const site = tempDir('sandbox-site-');
-  const proto = { topic: 't', title: 'T', options: Object.keys(OPTIONS).map((key) => ({ key, label: `Option ${key}` })) };
-  for (const [key, src] of Object.entries(OPTIONS)) {
-    fs.mkdirSync(path.join(site, 'public', 'prototypes', 't'), { recursive: true });
-    fs.writeFileSync(path.join(site, 'public', 'prototypes', 't', `${key}.js`), src);
-  }
+  const proto = { topic: 't', title: 'T', options: keys.map((key) => ({ key, label: `Option ${key}` })), ...more };
+  fs.mkdirSync(path.join(site, 'public', 'prototypes', 't'), { recursive: true });
+  for (const [file, src] of Object.entries(files)) fs.writeFileSync(path.join(site, 'public', 'prototypes', 't', file), src);
   const server = http.createServer(async (req, res) => {
     const p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
-    if (p === '/prototype-t.html') return res.writeHead(200, { 'content-type': 'text/html' }).end((await prototypePage(site, proto)).replace('</body>', `${PROBE}</body>`));
+    if (p === '/prototype-t.html') return res.writeHead(200, { 'content-type': 'text/html' }).end((await prototypePage(site, proto)).replace('</body>', `${probe}</body>`));
+    if (p === '/prototype-t.demo') return res.writeHead(200, { 'content-type': 'text/html', ...SANDBOX }).end((await prototypeStage(site, proto, 'demo')).replace('</body>', `${probe}</body>`));
     if (p === '/prototype-t.stage.html') return res.writeHead(200, { 'content-type': 'text/html', ...SANDBOX }).end(await prototypeStage(site, proto));
     if (p.startsWith('/prototypes/t/')) return res.writeHead(200, { 'content-type': 'text/javascript', ...SANDBOX, ...SANDBOX_MODULE }).end(fs.readFileSync(path.join(site, 'public', p)));
     for (const root of roots) {
@@ -60,11 +61,62 @@ test('an option runs in an opaque origin framed by the viewer: the pill switches
   });
   await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
   try {
-    const got = await chrome.probe(`http://127.0.0.1:${server.address().port}/prototype-t.html`, 1280);
-    assert.deepEqual(got, { origin: 'null', viewer: 'refused', stored: 'refused', cookie: 'refused', keys: ['ArrowRight'], option: 'B', sandbox: 'allow-scripts', stageRead: 'undefined' });
+    return await chrome.probe(`http://127.0.0.1:${server.address().port}/${page}`, width);
   } finally {
     server.close();
     fs.rmSync(site, { recursive: true, force: true });
+  }
+}
+
+test('an option runs in an opaque origin framed by the viewer: the pill switches it by message, an arrow key in it is its own and switches nothing, and it reaches nothing of the board', { skip: !chromeInstalled }, async () => {
+  const files = Object.fromEntries(Object.entries(OPTIONS).map(([key, src]) => [`${key}.js`, src]));
+  const got = await viewed({ keys: Object.keys(OPTIONS), files, probe: PROBE, width: 1280 });
+  assert.deepEqual(got, { origin: 'null', viewer: 'refused', stored: 'refused', cookie: 'refused', keys: ['ArrowRight'], option: 'B', sandbox: 'allow-scripts', stageRead: 'undefined' });
+});
+
+// One page of both options, left as an owner might leave A: words typed with the cursor in them, a sheet open, a list and
+// the page scrolled, and a timer running. It then asks the viewer for B, and the timer, set before the switch, reports.
+const DESIGN = `export function render(stage, kit) {
+  stage.innerHTML = '<style>.list { height: 80px; overflow: auto; } .tall { height: 3000px; } #stage[data-option="B"] #note { color: rgb(1, 2, 3); }</style>'
+    + '<textarea id="note"></textarea><section id="sheet" hidden>Sheet</section><div class="list" id="list"><div class="tall"></div></div><div id="part"></div><div class="tall"></div>';
+  const el = (id) => stage.querySelector('#' + id);
+  let option = null;
+  kit.onOption((key) => {
+    option = key;
+    el('part').innerHTML = '<div class="list"><div class="tall">' + key + '</div></div>';
+  });
+  const note = el('note');
+  const same = { note, sheet: el('sheet'), list: el('list') };
+  note.value = 'Half a thought';
+  el('sheet').hidden = false;
+  el('list').scrollTop = 120;
+  el('part').firstElementChild.scrollTop = 60;
+  scrollTo(0, 400);
+  note.focus({ preventScroll: true });
+  note.setSelectionRange(4, 6);
+  const running = setInterval(() => {
+    if (option !== 'B') return;
+    clearInterval(running);
+    top.postMessage(JSON.stringify({ same: Object.entries(same).every(([id, was]) => was === el(id)), words: el('note').value, cursor: [note.selectionStart, note.selectionEnd],
+      focused: document.activeElement.id, open: !el('sheet').hidden, list: el('list').scrollTop, part: el('part').textContent, partScroll: el('part').firstElementChild.scrollTop, page: scrollY, looks: getComputedStyle(note).color }), '*');
+  }, 1);
+  top.postMessage('ready', '*');
+}`;
+const switching = (toB) => `<script>
+addEventListener('message', (e) => { if (typeof e.data !== 'string') return;
+  if (e.data === 'ready') { ${toB}; return; }
+  const d = document.createElement('pre'); d.id = 'probe'; d.textContent = e.data; document.body.append(d); });
+</script>`;
+
+// docs/adr/2026-12-31-2340-a-prototypes-options-are-one-page.md
+test('a tap on the pill switches the one page of the options in place: what was typed, the cursor, an open sheet, a running timer and every scroll stay', { skip: !chromeInstalled }, async () => {
+  const design = { keys: ['A', 'B'], more: { design: 'design.js', scripts: 'none' }, files: { 'design.js': DESIGN } };
+  const stays = { same: true, words: 'Half a thought', cursor: [4, 6], open: true, list: 120, part: 'B', partScroll: 60, page: 400, looks: 'rgb(1, 2, 3)' };
+  for (const width of [390, 1280]) {
+    const { focused, ...got } = await viewed({ ...design, probe: switching(`document.querySelector('[data-ps="go"][data-option="B"]').click()`), width });
+    assert.deepEqual(got, stays, `at ${width}px`);
+    // A headless tab gives a sandboxed frame no focus to hold, so where it stays shows on the stage as a page of its own.
+    assert.deepEqual(await viewed({ ...design, page: 'prototype-t.demo', probe: switching(`PrototypeKit.show('B')`), width }), { ...stays, focused: 'note' }, `the stage alone at ${width}px`);
   }
 });
 

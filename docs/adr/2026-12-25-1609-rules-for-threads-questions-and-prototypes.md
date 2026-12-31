@@ -4,6 +4,8 @@ Amended by [a skill runs as a reader, and a report that fits a message shows in 
 
 Amended by [a prototype's kit draws none of kickflip's screens](2026-12-31-1030-a-prototypes-kit-draws-none-of-kickflips-screens.md): the kit's screens and fake data are gone, and the Kit rule below lists what is left.
 
+Amended by [a prototype's options are one page](2026-12-31-2340-a-prototypes-options-are-one-page.md): the kit also has `onOption`, and a prototype's listeners last while it is open.
+
 These rules were written only in the glossary. Each was checked against the code and moved here as [a glossary entry says what the word means, and its rules are in decisions](2026-12-25-1600-a-glossary-entry-says-what-the-word-means.md) says, under the word it is about.
 
 ### Thread

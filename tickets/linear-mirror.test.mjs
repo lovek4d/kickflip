@@ -202,7 +202,7 @@ test('a prototype to pick from and one shown are comments with their pictures an
   const b = await mirrored(t, 'mir-proto');
   const prototype = async (topic, options) => {
     await addPrototype(b.dir, { topic, title: `The ${topic}`, card: b.key, options });
-    for (const o of options) write(path.join(b.dir, 'public/prototypes', topic, `${o[0]}.js`), `export function render(stage) { stage.innerHTML = '<p>${o}</p>'; }`);
+    write(path.join(b.dir, 'public/prototypes', topic, 'design.js'), `export function render(stage, kit) { kit.onOption((key) => { stage.innerHTML = \`<p>\${key}</p>\`; }); }`);
   };
   await prototype('list', ['A:Rows', 'B:Tiles']);
   await b.ask({ question: 'Which list?', url: 'prototype-list.html?q=q1', options: [{ id: 'A', label: 'Rows' }, { id: 'B', label: 'Tiles', recommended: true }] });

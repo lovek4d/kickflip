@@ -9,7 +9,7 @@ export { readHandshake, ackPing, finishHandshake, pickReviewers, listReviewers, 
 export { ASKERS, askItem } from './ask-item.mjs';
 export { writeReply, fileAsk, fileAsks, dropAskCard, withdrawRefused, answerCard, relateAsk, refuseInIntake, triageItem, unfoldAsk, moveAsk, passAsk, askBoard, answerBoardAsk, listBoardAsks, listAllBoards, fileTicketFor, postTaskReview, markNoReply } from './asks.mjs';
 export { handoff } from './handoff.mjs';
-export { prototypeOptionFile, readPrototypes, addPrototype, listPrototypes, removePrototype, showPrototype } from './prototypes.mjs';
+export { readPrototypes, addPrototype, listPrototypes, removePrototype, showPrototype } from './prototypes.mjs';
 export { addQuestions, checkQuestions, settleQuestion, settleAnswers, followUp, addNotes, stageImplement, clearOwnerWait, planAgain, oweBrief, resolveQuestion, moveQuestions, resolveNoteAnswers, resolveSentAnswers, unrecorded, handedOver, topicQuestions, checkClose, readNotes, itemNotes } from './questions.mjs';
 export { restoreBrief, writeBrief } from './written-briefs.mjs';
 export { refuseUnseen } from './refuse-unseen.mjs';

@@ -42,7 +42,7 @@
   // would the page's own, and stage the srcdoc of the stage's frame, starting at option. site: the board's URL.
   function keptViewer({ style, app, viewer, stage, own }, { topic, pack, url, site }) {
     const { esc } = globalThis.BoardUI;
-    const data = { topic, title: pack.title, options: pack.options };
+    const data = { topic, title: pack.title, options: pack.options, design: pack.design };
     // data-app: prototype-kit.js phoneFit reads an option's own rules, not the app's.
     const common = { appStyles: `<style data-app>${style}</style>` };
     const scripts = app.map(script).join('\n');

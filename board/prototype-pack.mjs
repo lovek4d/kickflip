@@ -7,7 +7,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { realFileUnder } from '../hub/files.mjs';
 import { keeper } from './files.mjs';
-import { pageTopic, readPrototypes } from './prototypes.mjs';
+import { optionFile, pageTopic, readPrototypes } from './prototypes.mjs';
 
 // file is a path under the site's public/prototypes.
 const keptName = (file) => `kept:${file}`;
@@ -31,8 +31,8 @@ const readSource = (file) => sources.read(file, async () => {
 });
 class NotPacked extends Error {}
 
-// → {title, options: [{key, label, src, file}], files: {<kept name>: source}, scripts?: the record's}, src the kept name of an option's file or null
-// while it isn't written; or null for a prototype that opens only from the host.
+// → {title, options: [{key, label, src, file}], files: {<kept name>: source}, design? and scripts?: the record's}, src
+// the kept name of the file that draws the option or null while it isn't written; or null for a prototype that opens only from the host.
 export async function packOf(site, proto) {
   const dir = path.join(site, 'public', 'prototypes');
   const files = {};
@@ -56,10 +56,10 @@ export async function packOf(site, proto) {
   try {
     const options = [];
     for (const { key, label } of proto.options) {
-      const rel = `${proto.topic}/${key}.js`;
+      const rel = optionFile(proto, key);
       options.push({ key, label, src: (await pack(rel)) ? keptName(rel) : null, file: `prototypes/${rel}` });
     }
-    return { title: proto.title, options, files, ...(proto.scripts ? { scripts: proto.scripts } : {}) };
+    return { title: proto.title, options, files, ...(proto.design ? { design: proto.design } : {}), ...(proto.scripts ? { scripts: proto.scripts } : {}) };
   } catch (e) {
     // One with a file that went, or can't be read, opens from the host, which says so.
     if (e instanceof NotPacked || e.code) return null;

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { addPrototype } from './store.mjs';
-import { closeTask, home, at, site, write, read, run, board, question, optionPath, recordPrototype, addPrototypeQuestion, addConfirm, prototypeRefusal, record, addEvents, itemOf, threadOf } from './board-fixture.mjs';
+import { closeTask, home, at, site, write, read, run, board, question, designPath, recordPrototype, addPrototypeQuestion, addConfirm, prototypeRefusal, record, addEvents, itemOf, threadOf } from './board-fixture.mjs';
 
 test('question add appends valid questions and rejects the whole file otherwise', async () => {
   const drawn = (more = {}) => ({ id: 'A', label: 'Keep', diagram: [[{ text: 'Hub' }, { text: 'Board', tone: 'info', to: [0] }], [{ text: 'Owner', tone: 'success' }]], practice: ['One place to change.'], ...more });
@@ -67,19 +67,22 @@ test('question add appends valid questions and rejects the whole file otherwise'
   assert.ok(added.every((q) => !Number.isNaN(Date.parse(q.asked_at))));
 });
 
-test('prototype add records a topic and prints the option files to write; list shows it and rm drops it, keeping the files', async () => {
+// docs/adr/2026-12-31-2340-a-prototypes-options-are-one-page.md
+test('prototype add records a topic and prints the one file to write and its format; list shows it and rm drops it, keeping the file', async () => {
   const r = await board('prototype', 'add', 'hub-moon', '--site', 'orch', '--title', 'Hub moon', '--card', 'w/A1', '--option', 'A:Moon with hover text', '--option', 'B:Moon with tap bubble');
-  assert.deepEqual(r, { code: 0, err: '', out: ['prototype hub-moon recorded for A1', 'page prototype-hub-moon.html', `option A ${optionPath('hub-moon', 'A')}`, `option B ${optionPath('hub-moon', 'B')}`, ''].join('\n') });
+  assert.deepEqual([r.code, r.err], [0, '']);
+  assert.deepEqual(r.out.split('\n').slice(0, 4), ['prototype hub-moon recorded for A1', 'page prototype-hub-moon.html', `file ${designPath('hub-moon')}`, 'The file draws every option, as one page:']);
+  for (const want of ['export function render(stage, kit)', 'kit.onOption((key) =>', '#stage[data-option="B"]']) assert.ok(r.out.includes(want), want);
   const [record] = read(site('orch', 'data', 'prototypes.json')).prototypes;
-  assert.deepEqual({ ...record, at: undefined }, { id: 'hub-moon', topic: 'hub-moon', title: 'Hub moon', card: 'w/A1', options: [{ key: 'A', label: 'Moon with hover text' }, { key: 'B', label: 'Moon with tap bubble' }], scripts: 'none', at: undefined });
+  assert.deepEqual({ ...record, at: undefined }, { id: 'hub-moon', topic: 'hub-moon', title: 'Hub moon', card: 'w/A1', options: [{ key: 'A', label: 'Moon with hover text' }, { key: 'B', label: 'Moon with tap bubble' }], design: 'design.js', scripts: 'none', at: undefined });
   assert.equal((await board('prototype', 'add', 'hub-sun', '--site', 'orch', '--title', 'Hub sun', '--option', 'A:Sun', '--board-scripts')).code, 0);
   assert.equal(read(site('orch', 'data', 'prototypes.json')).prototypes[1].scripts, 'board');
   assert.equal((await board('prototype', 'rm', 'hub-sun', '--site', 'orch')).code, 0);
   assert.equal((await board('prototype', 'list', '--site', 'orch')).out, 'hub-moon · Hub moon · A: Moon with hover text, B: Moon with tap bubble · w/A1\n');
-  write(optionPath('hub-moon', 'A'), 'export function render() {}');
+  write(designPath('hub-moon'), 'export function render() {}');
   assert.equal((await board('prototype', 'rm', 'hub-moon', '--site', 'orch')).code, 0);
   assert.equal((await board('prototype', 'list', '--site', 'orch')).out, 'no prototypes recorded\n');
-  assert.ok(fs.existsSync(optionPath('hub-moon', 'A')));
+  assert.ok(fs.existsSync(designPath('hub-moon')));
 });
 
 test('prototype add refuses a bad topic, key or label, no options, a repeated key, an unknown card, a recorded topic and a hand-written page', async () => {
@@ -265,7 +268,7 @@ test('question add follows a pick with a note as it follows any answered questio
 });
 
 test('question add refuses a prototype url naming a hand-written or unrecorded page, relative or absolute, or missing its ?q=, and takes an absolute url to a recorded one', async () => {
-  const unrecorded = 'question q1.url names prototype-site.html, which is not a recorded prototype; record it with board.mjs prototype add site --title "…" --option A:"…", then write its option files';
+  const unrecorded = 'question q1.url names prototype-site.html, which is not a recorded prototype; record it with board.mjs prototype add site --title "…" --option A:"…", then write its file';
   const page = site('orch', 'public', 'prototype-site.html');
   write(page, '<script src="prototype-switcher.js"></script><script>PrototypeSwitcher.mount({prototypeOptions: {A: "Keep", B: "Drop"}, render(key) {}});</script>');
   prototypeRefusal(await addPrototypeQuestion(), unrecorded);
@@ -279,16 +282,23 @@ test('question add refuses a prototype url naming a hand-written or unrecorded p
   assert.equal(result.code, 0, result.err);
 });
 
-test('question add refuses options that are not the recorded ones in order, and an option with no file yet', async () => {
+test('question add refuses options that are not the recorded ones in order, and a prototype with no file yet, naming the option for one with a file per option', async () => {
   await recordPrototype('site', ['A:Keep', 'B:Drop'], false);
   const swapped = [{ id: 'B', label: 'Drop' }, { id: 'A', label: 'Keep', recommended: true }];
   prototypeRefusal(await addPrototypeQuestion(undefined, { options: swapped }), 'question q1.options ids B, A must be a non-empty subset of the prototype\'s options in prototype-site.html, in their order: A, B');
   prototypeRefusal(await addPrototypeQuestion(undefined, { options: [{ id: 'C', label: 'Other' }] }), 'question q1.options ids C must be a non-empty subset of the prototype\'s options in prototype-site.html, in their order: A, B');
   prototypeRefusal(await addPrototypeQuestion(undefined, { options: [{ id: 'A', label: 'Keep' }, { id: 'A', label: 'Again' }] }), 'question q1 has two options with id "A"');
   prototypeRefusal(await addPrototypeQuestion(undefined, { options: [] }), 'question q1.options must be a non-empty array');
-  write(optionPath('site', 'A'), 'export function render() {}');
-  prototypeRefusal(await addPrototypeQuestion(undefined, { options: [{ id: 'A', label: 'Keep' }] }), `question q1.url option B has no file yet; write ${optionPath('site', 'B')}`);
-  write(optionPath('site', 'B'), 'export function render() {}');
+  const lone = { options: [{ id: 'A', label: 'Keep' }] };
+  prototypeRefusal(await addPrototypeQuestion(undefined, lone), `question q1.url prototype site has no file yet; write ${designPath('site')}`);
+  const records = site('orch', 'data', 'prototypes.json');
+  const { prototypes: [{ design, ...before }] } = read(records);
+  const optionPath = (key) => path.join(path.dirname(designPath('site')), `${key}.js`);
+  write(records, { prototypes: [before] });
+  write(optionPath('A'), 'export function render() {}');
+  prototypeRefusal(await addPrototypeQuestion(undefined, lone), `question q1.url option B has no file yet; write ${optionPath('B')}`);
+  write(records, { prototypes: [{ ...before, design }] });
+  write(designPath('site'), 'export function render() {}');
   const url = 'prototype-site.html?variant=B&q=q1#top';
   const result = await addPrototypeQuestion(url);
   assert.equal(result.code, 0, result.err);

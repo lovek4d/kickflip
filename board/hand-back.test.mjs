@@ -54,7 +54,7 @@ function world(...questions) {
     as: (fn) => asActor({ role: 'planner', run: { key: KEY, agent: 'main', label: 'Planner' } }, fn),
     draw: async (topic, ...options) => {
       const { lines } = await addPrototype(site, { topic, title: `The ${topic}`, card: KEY, options });
-      for (const line of lines.filter((l) => l.startsWith('option '))) put(line.replace(/^option \S+ /, ''), 'export function render(stage) {}');
+      put(lines.find((l) => l.startsWith('file ')).slice('file '.length),'export function render(stage) {}');
     },
     page: () => w.draft('<!doctype html><title>x</title><p>Drawn.</p>', 'page.html'),
     overdue: async () => overduePrototypes(await builtBoard(site), fs.readFileSync(data('events.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)), LATER).map((o) => o.request),
