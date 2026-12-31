@@ -70,10 +70,10 @@
   .logo-arrows { transition: fill .35s ease; }
   :is(:is([data-page-state="busy"], [data-page-state="paused"], [data-page-state="working"], [data-page-state="thinking"]) .hub:not(.sidebar .hub), :is([data-host-state="busy"], [data-host-state="paused"], [data-host-state="working"], [data-host-state="thinking"]) .sidebar .hub) .logo-arrows { animation: sb-pulse 1.4s ease-in-out infinite; }
 }
-/* A new version is ready: a dot on the page header's logo, since a closed drawer hides the sidebar's strip. Its place
-   clears the skateboard and the lower arrow. */
+/* A new version is ready: a dot at the top right of the page header's logo, since a closed drawer hides the sidebar's
+   strip. It lies over the skateboard's upper end, its ring in the page's colour setting it apart. */
 html.sb-update .hub:not(.sidebar .hub) { position: relative; }
-html.sb-update .hub:not(.sidebar .hub)::after { content: ''; position: absolute; width: 10px; height: 10px; bottom: 0; right: 1px; border-radius: var(--radius-round); background: var(--accent); box-shadow: 0 0 0 2px var(--bg); }
+html.sb-update .hub:not(.sidebar .hub)::after { content: ''; position: absolute; width: 10px; height: 10px; top: 3px; right: 3px; border-radius: var(--radius-round); background: var(--accent); box-shadow: 0 0 0 2px var(--bg); }
 .sidebar .sb-text { flex: 1; min-width: 0; }
 .sidebar .sb-title { display: block; font-weight: 600; overflow-wrap: anywhere; }
 .sidebar .sb-sub { display: block; font-size: var(--size-status); color: var(--muted); overflow-wrap: anywhere; }

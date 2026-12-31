@@ -68,7 +68,7 @@ const color = (name) => { const el = document.createElement('i'); el.style.color
 const look = () => [arrows(false), arrows(true)].map((el) => { const s = getComputedStyle(el); return { fill: s.fill, moves: s.animationName, lasts: s.animationDuration, fades: s.transitionDuration, label: el.closest('a').getAttribute('aria-label'), title: el.closest('a').title }; });
 const show = (a, b) => { side.setData(data(a, b)); for (const el of first) for (const t of el.getAnimations()) if (t instanceof CSSTransition) t.finish(); return look(); };
 const kept = () => arrows(false) === first[0] && arrows(true) === first[1];
-const dot = () => { const s = getComputedStyle(arrows(false).closest('a'), '::after'); const o = getComputedStyle(arrows(true).closest('a'), '::after'); return { drawn: s.content !== 'none', fill: s.backgroundColor, bottom: s.bottom, right: s.right, sidebars: o.content !== 'none' }; };
+const dot = () => { const s = getComputedStyle(arrows(false).closest('a'), '::after'); const o = getComputedStyle(arrows(true).closest('a'), '::after'); return { drawn: s.content !== 'none', fill: s.backgroundColor, size: s.width, top: s.top, right: s.right, sidebars: o.content !== 'none' }; };
 </script></body></html>`;
 
 const chrome = sharedChrome();
@@ -131,11 +131,11 @@ test('with reduced motion nothing moves or fades, and the colours stay', skip, a
   });
 });
 
-test("a new version ready is a blue dot at the bottom right of the header's logo alone, and no state draws one", skip, async () => {
+test("a new version ready is a blue dot at the top right of the header's logo alone, and no state draws one", skip, async () => {
   await withPage({}, async (ev) => {
     for (const doing of ORDER) assert.equal(await ev(`show('${doing}', 'idle'), dot().drawn`), false, doing);
     await ev("side.setUpdate('ready')");
-    assert.deepEqual(await ev('dot()'), { drawn: true, fill: await ev("color('var(--accent)')"), bottom: '0px', right: '1px', sidebars: false });
+    assert.deepEqual(await ev('dot()'), { drawn: true, fill: await ev("color('var(--accent)')"), size: '10px', top: '3px', right: '3px', sidebars: false });
     assert.equal(await ev('look()[0].label'), 'Boards, idle, new version ready');
   });
 });
