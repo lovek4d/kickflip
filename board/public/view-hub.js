@@ -77,14 +77,10 @@ ${integrationsHtml(d.integrations)}<p class="note">The hub runs every site and r
 
   // The version line is a link to the website, then / and a button (not the link): a tap on the version checks npm now and pulls what it finds (POST /_hub/check-update), answering in
   // place (updateNote). A newer version npm has shows beside the version, old > new (new), whatever the auto update box says.
-  // The box sits on the line under it; a clone never pulls, so it has no box. A fork's newer release is its Merge upstream
-  // task (hub/upstream-merge.mjs), old > new (merge), and the version is then a link to that task; the fork keeps the box,
-  // which files the task ready or in Todo.
+  // The box sits on the line under it; a clone never pulls, so it has no box.
   const footer = (d, note = null) => {
-    const { latest, auto, clone, merge } = d.update;
-    const version = merge
-      ? `<a class="version" href="${esc(merge.href)}">${esc(d.version)} &gt; <span class="new">${esc(merge.version)} (merge)</span></a>`
-      : `<button type="button" class="version" data-check-update>${esc(d.version)}${latest ? ` &gt; <span class="new">${esc(latest)} (new)</span>` : ''}${note ? ` <span class="update-note ${note.kind}" role="status">${esc(note.text)}</span>` : ''}</button>`;
+    const { latest, auto, clone } = d.update;
+    const version = `<button type="button" class="version" data-check-update>${esc(d.version)}${latest ? ` &gt; <span class="new">${esc(latest)} (new)</span>` : ''}${note ? ` <span class="update-note ${note.kind}" role="status">${esc(note.text)}</span>` : ''}</button>`;
     return `<footer><span class="host">${esc(d.host)}</span><span class="foot-brand"><a href="https://kickflip.sh">kickflip.sh</a> / ${version}</span>${clone ? '' : `<label class="auto-update"><input type="checkbox" data-auto-update${auto ? ' checked' : ''}> auto update</label>`}</footer>`;
   };
   // What the hub's answer to a version tap says (hub/upgrade.mjs check()): the note's kind colours it, its text is the words.
@@ -93,7 +89,6 @@ ${integrationsHtml(d.integrations)}<p class="note">The hub runs every site and r
     same: { kind: 'info', text: 'up to date' },
     pulling: { kind: 'pulling', text: `pulling ${out.latest}…` },
     failed: { kind: 'failed', text: `check failed: ${out.error}` },
-    merge: { kind: 'info', text: 'Merge upstream task filed' },
   })[out.state];
 
   // iOS shows an app badge only in a Home Screen app with notifications allowed; elsewhere this does nothing.

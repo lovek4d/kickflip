@@ -42,14 +42,19 @@ test('an installed version as new as latest pulls nothing, and a registry that f
   assert.match(logs.join('\n'), /503/);
 });
 
-test('a clone never asks npm and never pulls', async () => {
-  const root = install({ version: '0.1.0', clone: true });
-  const { fetch, asked } = registry('9.0.0');
-  let runs = 0;
-  const up = upgrader({ root, fetch, run: async () => { runs++; return { ok: true }; } });
-  await up.check();
-  assert.deepEqual(asked, []);
-  assert.equal(runs, 0);
+test('a clone never asks npm and never pulls, whichever repo its origin and upstream are', async () => {
+  const remotes = '[remote "origin"]\n\turl = https://github.com/ann/kickflip.git\n[remote "upstream"]\n\turl = https://github.com/lovek4d/kickflip.git\n';
+  for (const config of [null, remotes]) {
+    const root = install({ version: '0.1.0', clone: true });
+    if (config) fs.writeFileSync(path.join(root, '.git', 'config'), config);
+    const { fetch, asked } = registry('9.0.0');
+    let runs = 0;
+    const up = upgrader({ root, fetch, run: async () => { runs++; return { ok: true }; } });
+    await up.tick();
+    assert.deepEqual(await up.check(), { state: 'clone' });
+    assert.deepEqual(asked, []);
+    assert.equal(runs, 0);
+  }
 });
 
 // docs/adr/2026-11-06-0800-the-update-row-shows-only-new-version-and-reload.md
@@ -243,31 +248,4 @@ test('available names nothing while the install is current, and a clone says it 
   assert.equal(same.available(), null);
   assert.equal(same.clone, false);
   assert.equal(upgrader({ root: install({ clone: true }), fetch: registry('9.0.0').fetch, run: async () => ({ ok: true }) }).clone, true);
-});
-
-// docs/adr/2026-11-30-1300-a-forks-hub-files-a-merge-upstream-task-for-each-new-release.md
-test("a fork's check files a Merge upstream task for a newer release instead of pulling, and the version line reads its merge", async () => {
-  const root = install({ version: '0.7.1', clone: true });
-  const merges = [];
-  let runs = 0;
-  let filing = async (version) => { merges.push(version); return { version, key: 'kickflip/T-3', href: '/kickflip-hub/#selectedCard=kickflip%2FT-3' }; };
-  const logs = [];
-  const up = upgrader({ root, fetch: registry('0.7.2').fetch, run: async () => { runs++; return { ok: true }; }, merge: (v) => filing(v), awayFor: () => 0, log: (...a) => logs.push(a.join(' ')) });
-  assert.equal(up.clone, false, 'a fork asks npm, and its page shows the auto update box');
-  assert.equal(up.merging(), null);
-  await up.tick();
-  assert.deepEqual(merges, ['0.7.2'], 'filed at once, the owner present or not');
-  assert.deepEqual(await up.check(), { state: 'merge', latest: '0.7.2', href: '/kickflip-hub/#selectedCard=kickflip%2FT-3' });
-  assert.equal(runs, 0, 'a fork never runs kickflip update');
-  assert.equal(up.available(), '0.7.2');
-  assert.deepEqual(up.merging(), { version: '0.7.2', key: 'kickflip/T-3', href: '/kickflip-hub/#selectedCard=kickflip%2FT-3' });
-  fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ version: '0.7.2' }));
-  assert.equal(up.merging(), null, 'once the merge lands, the line reads the version alone');
-  assert.deepEqual(await up.check(), { state: 'same', latest: '0.7.2' });
-
-  filing = async () => { throw new Error('could not fetch v0.7.3 from upstream: no such ref'); };
-  const failing = upgrader({ root: install({ version: '0.7.1', clone: true }), fetch: registry('0.7.3').fetch, run: async () => ({ ok: true }), merge: (v) => filing(v), log: (...a) => logs.push(a.join(' ')) });
-  assert.deepEqual(await failing.check(), { state: 'failed', latest: '0.7.3', error: 'could not fetch v0.7.3 from upstream: no such ref' });
-  assert.equal(failing.merging(), null);
-  assert.ok(logs.includes('kickflip upstream merge failed: could not fetch v0.7.3 from upstream: no such ref'));
 });

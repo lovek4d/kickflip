@@ -112,6 +112,17 @@ test('install keeps the links that go through a missing kickflip link, and makes
   assert.ok(links().every((link) => fs.existsSync(link)));
 });
 
+// [Setup prepares an empty hub](../docs/adr/2026-12-30-2230-setup-prepares-an-empty-hub.md)
+test('a host moved by hand from a checkout to another install needs only its kickflip link removed first', () => {
+  install();
+  const other = path.join(home, 'npm', 'kickflip');
+  fs.cpSync(root, other, { recursive: true });
+  assert.throws(() => install({ cloneRoot: other }), /refusing to replace link .*skills\/kickflip /);
+  fs.unlinkSync(skillLinks()[0]);
+  install({ cloneRoot: other });
+  assert.deepEqual(links().map((link) => fs.realpathSync(link)), [other, path.join(other, 'hooks-plugin'), path.join(other, 'skills', 'kickflip-orchestrator'), path.join(other, 'bin', 'statusline.mjs')]);
+});
+
 test("the hub leaves what the owner put at the orchestrator skill's path", () => {
   fs.mkdirSync(skillLinks()[2], { recursive: true });
   linkOrchestratorSkill(home);
@@ -592,7 +603,7 @@ test('doctor reports every healthy item and the old hub, Tailscale and site deta
   const items = await doctorReport(options);
   assert.deepEqual(items.map(({ group, item }) => `${group} ${item}`), [
     'prereqs git', 'prereqs node on Claude’s PATH', 'prereqs Node 22+', 'prereqs gh', 'prereqs gh signed in', 'prereqs GitHub clone', 'prereqs Claude Code', 'prereqs Claude Code signed in', 'prereqs Claude setup-token', 'prereqs git identity', 'prereqs Tailscale', 'prereqs Tailscale signed in', 'prereqs Codex', 'prereqs mattpocock skills', 'prereqs fzf',
-    'setup kickflip skill link', 'setup kickflip-hooks link', 'setup kickflip-orchestrator link', 'setup ~/.claude/statusline.sh', 'setup settings.json statusLine', 'setup settings.json watcher Stop hook', 'setup settings.json autoCompactEnabled', 'setup settings.json board CLI rule', 'setup hub login item', 'setup Spotlight', 'setup install',
+    'setup kickflip skill link', 'setup kickflip-hooks link', 'setup kickflip-orchestrator link', 'setup ~/.claude/statusline.sh', 'setup settings.json statusLine', 'setup settings.json watcher Stop hook', 'setup settings.json autoCompactEnabled', 'setup settings.json board CLI rule', 'setup hub login item', 'setup Spotlight',
     'hub hub', 'hub tailscale /', 'hub try ports', 'hub /shop', 'hub /app repo',
   ]);
   assert.ok(items.every((item) => item.state === 'ok' && item.fix === null));
@@ -638,16 +649,6 @@ test("doctor says whether the hub page's Reauth saved a setup-token and only its
     assert.deepEqual(await item(), { group: 'prereqs', item: 'Claude setup-token', state: 'yours', detail: `${file} is 0644`, fix: `chmod 600 ${file}` });
     assert.ok(!JSON.stringify(await report()).includes('secret'));
   } finally { fs.rmSync(file); }
-});
-
-test('doctor shows the install choice init recorded, and that none was made yet', async () => {
-  const { options } = healthyDoctor();
-  assert.equal(pick(await doctorReport(options), 'install').detail, 'not chosen; kickflip init asks');
-  fs.mkdirSync(path.join(home, '.claude', 'kickflip'), { recursive: true });
-  fs.writeFileSync(path.join(home, '.claude', 'kickflip', 'settings.json'), JSON.stringify({ install: 'fork' }));
-  assert.deepEqual(pick(await doctorReport(options), 'install'), { group: 'setup', item: 'install', state: 'ok', detail: 'your fork of kickflip', fix: null });
-  fs.writeFileSync(path.join(home, '.claude', 'kickflip', 'settings.json'), JSON.stringify({ install: 'base' }));
-  assert.equal(pick(await doctorReport(options), 'install').detail, 'the base npm package');
 });
 
 test("doctor on macOS reads Spotlight as yours while it indexes kickflip's manifest, with the Privacy step; Linux has no item", async () => {

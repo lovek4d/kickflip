@@ -5,7 +5,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { tempDir } from './temp-dir.mjs';
-import { read, update, settingsFile, readCodexShare, setCodexShare, readAutoUpdate, setAutoUpdate, readBoardDefaults, setBoardDefault, readInstall, setInstall, readBuildersNormalPriority, setBuildersNormalPriority, readTestsNormalPriority, setTestsNormalPriority, agentModelFor, effortArgs, readAgentModel, readThinking, setAgentModel, setThinking, CONTEXT_CAP, readResumeUpTo, setResumeUpTo } from './hub-settings.mjs';
+import { read, update, settingsFile, readCodexShare, setCodexShare, readAutoUpdate, setAutoUpdate, readBoardDefaults, setBoardDefault, readBuildersNormalPriority, setBuildersNormalPriority, readTestsNormalPriority, setTestsNormalPriority, agentModelFor, effortArgs, readAgentModel, readThinking, setAgentModel, setThinking, CONTEXT_CAP, readResumeUpTo, setResumeUpTo } from './hub-settings.mjs';
 import { setPauseAt } from './usage-gate.mjs';
 import { writeHubRules, readHubRules } from '../hub/rules.mjs';
 import { lockWaits } from '../hub/locks.mjs';
@@ -144,21 +144,10 @@ test('a pause-at and a hub rules edit made at once both survive, in this process
   assert.equal(file.pauseAt, 75);
 });
 
-test('the install choice reads null until init records fork or base, and refuses another word', async () => {
-  const h = home();
-  assert.equal(readInstall(h), null);
-  await setInstall('fork', h);
-  assert.equal(readInstall(h), 'fork');
-  await setInstall('base', h);
-  assert.deepEqual(read(h), { install: 'base' });
-  await assert.rejects(setInstall('both', h), { status: 400 });
-  assert.equal(readInstall(h), 'base');
-});
-
-test('setInstall waits out a held settings lock and has written the choice when it returns', async (t) => {
+test('a setting waits out a held settings lock and is written when its save returns', async (t) => {
   const h = home();
   fs.mkdirSync(path.dirname(settingsFile(h)), { recursive: true });
-  // A live holder that drops the lock once its release file is written, at lockWaits' 'wait', setInstall's first failed try.
+  // A live holder that drops the lock once its release file is written, at lockWaits' 'wait', setAutoUpdate's first failed try.
   const release = settingsFile(h) + '.release';
   const code = "const fs=require('fs');const l=process.argv[1]+'.lock';fs.mkdirSync(l);fs.writeFileSync(l+'/pid',String(process.pid));console.log('held');while(!fs.existsSync(process.argv[1]+'.release'))Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,5);fs.rmSync(l,{recursive:true})";
   const holder = spawn(process.execPath, ['-e', code, settingsFile(h)], { stdio: ['ignore', 'pipe', 'inherit'] });
@@ -169,8 +158,8 @@ test('setInstall waits out a held settings lock and has written the choice when 
   lockWaits.once('wait', releaseOnWait);
   t.after(() => { lockWaits.off('wait', releaseOnWait); delete process.env.KICKFLIP_LOCK_RETRY_MS; });
   process.env.KICKFLIP_LOCK_RETRY_MS = '0';
-  await setInstall('fork', h);
-  assert.deepEqual(waited, [settingsFile(h)], 'setInstall found the lock held and waited');
-  assert.equal(readInstall(h), 'fork');
+  await setAutoUpdate(false, h);
+  assert.deepEqual(waited, [settingsFile(h)], 'setAutoUpdate found the lock held and waited');
+  assert.equal(readAutoUpdate(h), false);
   await exited;
 });

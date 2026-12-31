@@ -45,16 +45,15 @@ export async function assignTicket(site, itemFile, item, ticket, options, source
 
 // What a land's commit names for the card key: ticket, the card's, which ends its subject, refs, the Refs trailers (its
 // ticket, then each related card's, either way round, that has one), each in its long form (boardTasks cited,
-// docs/adr/2026-12-08-0800-the-boards-own-lines-and-commits-name-each-ref-in-full.md), cites(message), why the message
-// can't land, and upstream, {tag, title} on a Merge upstream task (fileUpstreamMerge), whose land keeps its merge commit
-// (land.mjs landUpstreamMerge), else null. A task marked no_ticket is named in none.
+// docs/adr/2026-12-08-0800-the-boards-own-lines-and-commits-name-each-ref-in-full.md), and cites(message), why the
+// message can't land. A task marked no_ticket is named in none.
 export async function commitRefs(site, key) {
   const { tasks } = await boardTasks(site);
   const card = tasks.find((t) => t.key === key);
   const related = tasks.filter((t) => t.key !== key && (card?.related.includes(t.key) || t.related.includes(key)));
   const cited = (t) => (t?.no_ticket ? null : t?.cited);
   const refs = [...new Set([card, ...related].map(cited).filter(Boolean))];
-  return { ticket: cited(card) ?? null, refs, cites: (message) => citeFault(tasks, [message]), upstream: card?.upstream ?? null };
+  return { ticket: cited(card) ?? null, refs, cites: (message) => citeFault(tasks, [message]) };
 }
 
 // Error e of a save that failed once ticket was made for it, its message also naming the ticket, which stays, and link,

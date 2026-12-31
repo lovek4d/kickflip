@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { runInstall } from './install.mjs';
-import { read, update, setInstall, settingsFile, readBoardDefaults, readBuildersNormalPriority, readTestsNormalPriority } from '../shared/hub-settings.mjs';
+import { read, update, settingsFile, readBoardDefaults, readBuildersNormalPriority, readTestsNormalPriority } from '../shared/hub-settings.mjs';
 import { awakeOn } from '../hub/awake.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
@@ -44,10 +44,9 @@ test("a host's first init writes the starting settings before the hub starts, wi
   assert.equal(readBoardDefaults(home).pull_issues, 'assigned');
 });
 
-test('a first init keeps what settings.json already holds, the install choice and a set value alike', async () => {
+test("a first init keeps what settings.json already holds, a set value and an older init's install choice alike", async () => {
   fs.mkdirSync(path.dirname(settingsFile(home)), { recursive: true });
-  await setInstall('base', home);
-  await update((file) => ({ ...file, codexShare: 'on', boardDefaults: { auto_merge: true } }), home);
+  await update((file) => ({ ...file, install: 'base', codexShare: 'on', boardDefaults: { auto_merge: true } }), home);
   await init();
   assert.deepEqual(read(home), { ...STARTING, install: 'base', codexShare: 'on',boardDefaults: { pull_issues: 'assigned', auto_merge: true } });
 });

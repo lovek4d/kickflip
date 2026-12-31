@@ -34,8 +34,7 @@ export function folderPath(input, home = os.homedir()) {
   return dir;
 }
 
-// The route of a board on dir as the owner's own folder (`local`, as a join, a New board on a folder or init --fork's
-// checkout makes), open, starting or closed, else null.
+// The route of a board on dir as the owner's own folder (`local`, as a join or a New board on a folder makes), open, starting or closed, else null.
 export function boardOnFolder(dir, manifest) {
   const same = (repo) => typeof repo === 'string' && storedPath(path.resolve(repo)) === storedPath(dir);
   for (const [route, site] of Object.entries(manifest.sites || {})) if (site?.local === true && same(copyOf(site))) return route;

@@ -351,7 +351,7 @@ test('a delete takes the shared copy only once no other board uses it', async ()
   assert.deepEqual([exists(repo), exists(other.path)], [false, false]);
 });
 
-test("a delete keeps the folder of a board that worked in place in the clone home, as init --fork's Kickflip Hub checkout", async () => {
+test('a delete keeps the folder of a board that worked in place in the clone home', async () => {
   const checkout = gitRepo(path.join(reposDir(), 'alice', 'kickflip'));
   const { dir } = await closedWithWork(checkout);
   const manifest = readManifest();

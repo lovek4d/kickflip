@@ -1,7 +1,6 @@
 {
   "bin/doctor.mjs": 1,
   "bin/export.mjs": 1,
-  "bin/fork.mjs": 2,
   "bin/host-mcp.mjs": 1,
   "bin/install.mjs": 1,
   "bin/join-folder.mjs": 1,
@@ -14,7 +13,7 @@
   "board/finish.mjs": 23,
   "board/git.mjs": 1,
   "board/hand-back-calls.mjs": 3,
-  "board/land.mjs": 46,
+  "board/land.mjs": 34,
   "board/release.mjs": 2,
   "board/test-cut-off.mjs": 1,
   "board/test-gate.mjs": 4,

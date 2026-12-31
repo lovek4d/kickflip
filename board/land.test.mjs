@@ -1,7 +1,7 @@
 // [Each land behaviour is tested at one seam](../docs/adr/2026-12-22-0620-each-land-behaviour-is-tested-at-one-seam.md)
 // What a land does to the branch and to main, through land.mjs landInTurn with real git and a scripted test run: what it
 // refuses, its squash and message, and its rebase. land-queue.test.mjs holds its turn, a moved main and what is tested
-// once; land-upstream-merge.test.mjs a Merge upstream task's merge commit.
+// once.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

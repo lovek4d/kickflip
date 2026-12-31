@@ -4,7 +4,7 @@
 //               one line per prereq, installed piece, the hub, the tailnet (Tailscale / while it's on) and each site (./doctor.mjs): ok,
 //               fixable (by --fix), yours (with the command to run), optional or note. Changes nothing.
 //               --fix runs init's steps, asks in a terminal whether to remove each board clone left in an old place
-//               (outside ~/.claude/kickflip/repos), reports again, and on a fork host sees to the kickflip board (init).
+//               (outside ~/.claude/kickflip/repos), and reports again.
 //               --json prints {items:[{group,item,state,detail,fix}]} and asks nothing.
 //               Exit 1 when anything is fixable or yours
 //   kickflip join [--name <board name>]
@@ -159,7 +159,7 @@
 //               restarts the site at that route; with no route, restarts the hub through its service
 //   kickflip logs [<route>] [--lines <n>]
 //               prints the last lines (40) of a site's server log
-//   kickflip init [--dry-run | --fork | --base]
+//   kickflip init [--dry-run]
 //               init is the first-run name for doctor --fix. It links the running package or clone, hooks plugin,
 //               orchestrators' skill and status line, configures Claude settings, starts the hub's service in place of the running one (../shared/service.mjs:
 //               a launchd login item on macOS; a systemd user unit on Linux),
@@ -167,21 +167,10 @@
 //               Conflicting skill links and real paths are refused. A dangling status-line link can be replaced.
 //               On a host whose hub has never run it first writes the starting settings (../shared/hub-settings.mjs).
 //               --dry-run prints what init would move, link and start, and changes nothing.
-//               --fork (./fork.mjs) forks lovek4d/kickflip under gh's login, or keeps that login's fork (upstream's
-//               owner forks nothing), clones it to ~/.claude/kickflip/repos/<login>/kickflip with an upstream remote,
-//               npm links it over the global install, runs init from it, then joins it as the background board
-//               kickflip. A rerun keeps the fork, the checkout and the board.
-//               With neither --fork nor --base and no choice recorded, init asks in its terminal "Clone and fork kickflip
-//               repo for personalization?" (y/n): yes is --fork, no is --base, the base npm package; with gh signed out
-//               it says so and installs base, recording nothing. The choice is saved as
-//               `install` in settings.json and doctor shows it. --base on a fork unlinks it, installs the npm package globally and
-//               runs init --base from it (the checkout and board stay); --fork on a base host reuses them.
-//               Every init and doctor --fix on a fork host, --fork included, keeps an open board on the checkout, joins
-//               it as kickflip when it has none, and asks "Reopen closed kickflip board?" (y/n) when its board is
-//               closed; with no terminal a closed board stays closed, and --dry-run changes no board.
+//               It makes no board: the hub starts empty.
 //   kickflip uninstall
 //               stops the hub and Keep awake's caffeinate and removes its service, kickflip's status-line link and, while the tailnet is on,
-//               Tailscale / and the try ports, and on a fork the npm link;
+//               Tailscale / and the try ports;
 //               the kickflip-hub MCP server and the kickflip-tickets skill link go as `mcp remove` does, and the
 //               kickflip-orchestrator skill link goes with the hub; other Claude settings and skill links are kept
 //   kickflip update [--no-restart]

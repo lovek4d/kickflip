@@ -5,8 +5,7 @@
 // goes on the first one.
 import { fail } from './checks.mjs';
 
-// What may let a task start: the owner's own Start; a switch they turned on (Auto start, or the hub's auto update for an
-// upstream merge); a split, for each part of a split task with Auto start on; a schedule; a standing rule they approved,
+// What may let a task start: the owner's own Start; a switch they turned on (Auto start); a split, for each part of a split task with Auto start on; a schedule; a standing rule they approved,
 // which nothing writes yet; and earlier, a task already past its Start when the board began to store this.
 export const CAUSES = ['tap', 'switch', 'split', 'schedule', 'rule', 'earlier'];
 

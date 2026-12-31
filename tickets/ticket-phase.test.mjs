@@ -17,7 +17,7 @@ const { stateFor } = await import('./linear.mjs');
 const { listBoards } = await import('../hub/boards.mjs');
 const { runTicketRetries } = await import('../hub/ticket-retry.mjs');
 const { recordEvents } = await import('../board/talked.mjs');
-const { addItem } = await import('../board/cards.mjs');
+const { addItem, setItem } = await import('../board/cards.mjs');
 
 const AT = '2026-12-21T10:00:00.000Z';
 const write = (file, value) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(value)); };
@@ -144,12 +144,11 @@ test("a failed move is said once and retried by the hub's check, and dropped onc
 });
 
 test('a ticket kickflip makes starts in the place its task stands for', async (t) => {
-  const b = await ticketBoard(t, 'made', []);
-  const make = async (phase, how = {}) => {
-    const { key } = await addItem(b.dir, 'made', { title: `feat: ${phase}`, phase, newTicket: true, notes: 'Why.', ...how });
-    return b.world.issues[b.item(key.split('/')[1]).ticket].state;
-  };
-  assert.deepEqual([await make('discussing'), await make('staging', { upstreamMerge: 'v1' })], ['s-back', 's-todo']);
+  const b = await ticketBoard(t, 'made', [{ id: 'T-1', phase: 'staging' }]);
+  const { key } = await addItem(b.dir, 'made', { title: 'feat: a task to talk about', phase: 'discussing', newTicket: true, notes: 'Why.' });
+  await setItem(b.dir, 'made/T-1', { newTicket: true });
+  const stateOf = (id) => b.world.issues[b.item(id).ticket].state;
+  assert.deepEqual([stateOf(key.split('/')[1]), stateOf('T-1')], ['s-back', 's-todo']);
 });
 
 test('a GitHub board asks Linear nothing and moves nothing', async (t) => {

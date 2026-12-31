@@ -162,7 +162,7 @@ export async function boardTasks(site) {
   };
   const taskOf = (key, item, itemRepo) => {
     const ticket = ticketIn(tickets, item.ticket) ? item.ticket : null;
-    return { key, id: refOf(null, item, null), ticket, cited: citedOf(ticket, itemRepo), repo: itemRepo, no_ticket: item.no_ticket, prs: cardPRs(item, itemRepo), landed: item.landed_sha || null, related: (item.related || []).map((r) => depKey(parseKey(key).file, r)), upstream: item.upstream_merge ? { tag: item.upstream_merge, title: item.title } : null };
+    return { key, id: refOf(null, item, null), ticket, cited: citedOf(ticket, itemRepo), repo: itemRepo, no_ticket: item.no_ticket, prs: cardPRs(item, itemRepo), landed: item.landed_sha || null, related: (item.related || []).map((r) => depKey(parseKey(key).file, r)) };
   };
   const tasks = [];
   for (const s of await itemSources(site)) {
@@ -1449,26 +1449,6 @@ export const fileIssues = (site, slug, pick) => ticketWrite(site, async () => {
   return { filed, failed };
 });
 
-// docs/adr/2026-11-30-1300-a-forks-hub-files-a-merge-upstream-task-for-each-new-release.md
-// A fork's hub (hub/upstream-merge.mjs) files the task that merges upstream's release tag v<version>, already fetched
-// into the checkout, as a large task in item file slug, marked upstream_merge: v<version> so its land keeps the merge
-// commit (commitRefs). ready (the hub's auto update box): it is staged and readied at once, so the pull builds it;
-// otherwise it waits in backlog on the owner's Start. → its key
-export const fileUpstreamMerge = (site, slug, { version, ready }) => ticketWrite(site, async () => {
-  const tag = `v${version}`;
-  const notes = [
-    `Upstream (lovek4d/kickflip) released ${tag} and npm serves it. The hub fetched the tag into this checkout, so \`git merge ${tag}\` on this task's branch brings it in.\n`,
-    "- Resolve each conflict so the fork's own changes keep working on top of upstream's.",
-    "- Where a conflict is a real choice between the fork's behaviour and upstream's, ask rather than pick.",
-    `- Keep the merge as a commit of its own (\`git merge ${tag}\`, conflict fixes in it or after): the land makes it one merge commit on main whose parents are main and ${tag}, and runs the tests as for any task.`,
-    `- If the land conflicts with main, run \`git merge main\` on the branch and fix it there; never rebase, which drops the merge.`,
-  ].join('\n');
-  const { key } = await fileItem(site, slug, { title: `chore: merge upstream ${tag}`, notes, size: 'large', phase: ready ? 'staging' : 'discussing', implement: !ready, upstreamMerge: tag,
-    source: { kind: 'board', why: `Made by the hub: upstream released ${tag}` } });
-  if (ready) await changeItem(site, key, { phase: 'ready', text: `Filed ready by the hub: upstream released ${tag} and auto update is on` });
-  return key;
-});
-
 // docs/adr/2026-11-28-0400-a-pulled-tasks-wont-do-closes-its-issue-and-an-issue-closed-upstream-closes-its-task.md
 // The hub's poll found the issue ticket of task key closed or gone upstream (tickets/issue-pull.mjs closeGone). A task no
 // build has started closes Done, its ticket left alone; a started one gets a thread line, once. → 'closed', 'noted', or
@@ -1512,13 +1492,13 @@ export async function blockLines(site, added, blocked, deps, options, ts) {
 // is required, so no card an agent adds reads New; discussing, or no phase, files it in backlog. filed is the
 // orchestrator's item add on a board, which must name where the task came from (task-origin.mjs) and link the tasks it
 // names. from, the task's source (createItem's Source), is on a board its --from-ask, --from-event, ticket or Parent,
-// unless source gives another. upstreamMerge is the tag a Merge upstream task merges, which alone is staged with no split.
-async function fileItem(site, key, { tag, title, notes, notesFrom, before, deps, ticket, newTicket, blockedUntil, look, parent, split, size, model, phase, state, relate, fromAsk, text: said, refs, implement, intake = false, filed = false, replyOn, pulled = false, dry = false, source: given, upstreamMerge, fromEvent, noTicket }, options) {
+// unless source gives another.
+async function fileItem(site, key, { tag, title, notes, notesFrom, before, deps, ticket, newTicket, blockedUntil, look, parent, split, size, model, phase, state, relate, fromAsk, text: said, refs, implement, intake = false, filed = false, replyOn, pulled = false, dry = false, source: given, fromEvent, noTicket }, options) {
   const { file: slug, id } = key.includes('/') ? parseKey(key) : { file: key };
   if (id !== undefined) domId(id, 'the item id');
   // The one staging an agent files (stagesSplits).
   const stagedSplit = phase === 'staging' && split && parent !== undefined && intake && Boolean(site);
-  checkPhase(stagedSplit || upstreamMerge ? undefined : phase, state);
+  checkPhase(stagedSplit ? undefined : phase, state);
   if (said !== undefined) text(said, '--text');
   // docs/adr/2026-11-13-2050-a-task-filed-by-the-orchestrator-opens-with-its-first-message.md
   if (said !== undefined && fromAsk === undefined && phase !== 'discussing') fail('--text goes with --from-ask, or with --phase discussing');
@@ -1580,10 +1560,9 @@ async function fileItem(site, key, { tag, title, notes, notesFrom, before, deps,
   if (ask) item.from_ask = ask;
   if (reported) item.from_event = fromEvent;
   if (pulled) item.ticket_pulled = true;
-  if (upstreamMerge) item.upstream_merge = upstreamMerge;
   // docs/adr/2026-12-21-0100-a-filed-task-waits-in-backlog-until-the-owner-writes-on-it.md
   const opened = phase === undefined && !ask && Boolean(site);
-  if (phase !== undefined || opened) moveTodo(item, phase ?? 'discussing', { at: created, by: phase === 'staging' ? (upstreamMerge ? 'switch' : 'split') : undefined });
+  if (phase !== undefined || opened) moveTodo(item, phase ?? 'discussing', { at: created, by: phase === 'staging' ? 'split' : undefined });
   // docs/adr/2026-11-09-1500-a-task-is-a-card-with-no-ticket-keyed-t-n.md: an id in the source's own form names the ticket to link.
   const named = id === undefined ? null : ticketNamed(await boardSource(site), id);
   if (named && ticket !== undefined && ticketNamed(await boardSource(site), ticket) !== named) fail(`--ticket ${ticket} is not the ticket ${id} names`);

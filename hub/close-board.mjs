@@ -166,7 +166,7 @@ async function boardWork(entry) {
 // that repo (repo-scripts.mjs), and last its closed entry, so a delete that fails part way can be run again. It refuses, changing nothing, while a
 // builder worktree holds uncommitted work or a builder branch holds commits on neither base nor a remote branch, naming
 // each, and for a site folder outside the hub's sites folder. The owner's
-// own folder (`local`, as a join or init --fork's checkout makes, or a base worktree marked folder) even under the
+// own folder (`local`, as a join makes, or a base worktree marked folder) even under the
 // clone home, and GitHub, are never touched.
 // The hub stops a closed board's server on its next pass, so it may still be saving into the folder: whileStopped(route,
 // fn) runs fn, which removes the folder, once that server is gone (hub.mjs).

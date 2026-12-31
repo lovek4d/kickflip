@@ -1,8 +1,10 @@
 ---
-status: accepted
+status: superseded
 ---
 
 # Every init on a fork host sees to the kickflip board
+
+Superseded by [setup prepares an empty hub](2026-12-30-2230-setup-prepares-an-empty-hub.md): no init makes or reopens a board.
 
 Amends [init asks fork or base and records the choice](2026-11-30-1200-init-asks-fork-or-base-and-records-the-choice.md)
 and [init --fork forks kickflip, links it and makes a Kickflip Hub board](2026-11-28-2211-init-fork-forks-kickflip-links-it-and-makes-a-kickflip-hub-board.md).

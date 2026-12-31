@@ -136,7 +136,8 @@ function doctorClone() {
   return doctorRoot;
 }
 
-function doctorCLI(name, { healthy = false, installed = false } = {}) {
+// terminal: the CLI reads its stdin and stdout as a terminal, so it asks what it would ask a person.
+function doctorCLI(name, { healthy = false, installed = false, terminal = false } = {}) {
   const scratch = path.join(home, name);
   fs.mkdirSync(scratch);
   const log = path.join(scratch, 'commands.jsonl');
@@ -168,6 +169,7 @@ function doctorCLI(name, { healthy = false, installed = false } = {}) {
     import os from 'node:os';
     import { syncBuiltinESMExports } from 'node:module';
     import { promisify } from 'node:util';
+    if (${terminal}) process.stdin.isTTY = process.stdout.isTTY = true;
     let bootedOut = false;
     cp.spawnSync = (bin, args, options) => {
       const command = bin === ${JSON.stringify(tailscale)} ? 'tailscale' : bin;
@@ -246,6 +248,28 @@ test('doctor --fix and init CLI run the same setup once and finish with a JSON r
     assert.equal(calls.filter(([command, sub, flag]) => command === 'tailscale' && sub === 'serve' && flag === '--bg').length, 1);
     assert.ok(fs.existsSync(path.join(fixture.scratch, '.claude', 'settings.json')));
     assert.equal(JSON.parse(fs.readFileSync(path.join(fixture.scratch, '.claude', 'kickflip', 'settings.json'), 'utf8')).tailscale.node, 'n-doctor');
+  }
+});
+
+// [Setup prepares an empty hub](../docs/adr/2026-12-30-2230-setup-prepares-an-empty-hub.md)
+test("init in a terminal prepares an empty hub: no board, no clone, no GitHub call past doctor's checks and no question, whatever install choice an older init recorded", async () => {
+  const ran = (fixture) => fixture.calls().filter(([command]) => ['gh', 'git', 'npm'].includes(command)).map((call) => call.join(' '));
+  const doctor = doctorCLI('init-empty-doctor', { healthy: true });
+  await doctor.run('doctor');
+  const checks = ran(doctor);
+  for (const install of [undefined, 'base', 'fork']) {
+    const fixture = doctorCLI(`init-empty-${install}`, { healthy: true, terminal: true });
+    const settings = path.join(fixture.scratch, '.claude', 'kickflip', 'settings.json');
+    if (install) write(settings, { ...read(settings), install });
+    const result = await fixture.run('init');
+    assert.equal(result.status, 0, result.stderr);
+    assert.doesNotMatch(result.stdout, /\(y\/n\)/i);
+    const file = path.join(fixture.scratch, '.claude', 'kickflip', 'manifest.json');
+    const { sites = {}, starting = {}, closed = {} } = fs.existsSync(file) ? read(file) : {};
+    assert.deepEqual({ sites, starting, closed }, { sites: {}, starting: {}, closed: {} });
+    assert.equal(fs.existsSync(path.join(fixture.scratch, '.claude', 'kickflip', 'repos')), false);
+    assert.deepEqual(ran(fixture).filter((call) => !checks.includes(call)), []);
+    assert.equal(read(settings).install, install, 'the key an older init wrote is left alone');
   }
 });
 

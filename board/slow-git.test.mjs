@@ -16,7 +16,6 @@ const { hasReleaseScript } = await import('./release.mjs');
 const { repoOf } = await import('./test-limits.mjs');
 const { launchRun } = await import('./headless.mjs');
 const { markStopped } = await import('./start-turn.mjs');
-const { forkOf } = await import('../hub/upstream-merge.mjs');
 const { registerMergeDrivers } = await import('../shared/merge-drivers.mjs');
 
 const write = (file, text) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
@@ -45,7 +44,6 @@ const asks = {
   "a brief's memory folder": [() => mainCheckout(repo), repo],
   'the look for a release script': [() => hasReleaseScript(repo, 'main', site), true],
   "a test limit's repo": [() => repoOf(path.join(home, 'no-board'), repo), repo],
-  'the look for a fork': [() => forkOf(repo), false],
   "a worktree's merge driver": [() => registerMergeDrivers(repo), true],
 };
 

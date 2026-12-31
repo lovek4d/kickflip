@@ -348,7 +348,6 @@ export interface Item {
   ci_ran?: { head: string | null; base: string | null };
   // The checks a verified fix run found not caused by the change, on the PR head it ran on (ci-fix.mjs excuseChecks).
   ci_excused?: { head: string; checks: string[] };
-  upstream_merge?: unknown;
   deps_ended?: unknown;
   no_reply?: Record<string, string>;
   branch?: string;

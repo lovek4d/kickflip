@@ -4,7 +4,7 @@
 // out x.y.z from the newest v* tag for patch, minor or major (0.29.3 → 0.29.4, 0.30.0 or 1.0.0), refuses when no commit
 // landed since that tag, then bumps package.json and package-lock.json to x.y.z and commits them, the message "chore(release): <x.y.z>" with the subjects landed since the
 // last v* tag listed below it, oldest first, and the card's Refs trailer. It makes no tag: .kickflip/release ship tags
-// the commit once it lands. A fork's checkout refuses (../bin/fork.mjs releaseRefusal), changing nothing.
+// the commit once it lands.
 // [A red test run on main is a hub fault, and a release refuses it](../docs/adr/2026-12-17-1153-a-red-test-run-on-main-is-a-hub-fault-and-a-release-refuses-it.md):
 // in a checkout whose origin is on GitHub, the commit it releases (HEAD) must have passed GitHub's push runs first. It
 // waits while one is still going, up to WAIT_MS, and refuses, changing nothing, when one failed, was cancelled or none
@@ -13,7 +13,7 @@ import { execFileAndWait } from '../shared/waiting-command.mjs';
 import fs from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { releaseMessage } from '../board/commit-message.mjs';
-import { originRepo, releaseRefusal } from '../bin/fork.mjs';
+import { githubFromOrigin } from '../hub/repos.mjs';
 import { gh } from '../shared/gh.mjs';
 import { RUN_FIELDS, runsVerdict } from '../shared/ci-runs.mjs';
 
@@ -24,11 +24,6 @@ const BUMPS = ['patch', 'minor', 'major'];
 const [asked, flag, ref] = process.argv.slice(2);
 if (!(BUMPS.includes(asked) || /^\d+\.\d+\.\d+$/.test(asked ?? '')) || flag !== '--ref' || !ref) {
   console.error('usage: node scripts/release.mjs patch|minor|major|<x.y.z> --ref <ref>');
-  process.exit(1);
-}
-const fork = releaseRefusal();
-if (fork) {
-  console.error(fork);
   process.exit(1);
 }
 const git = (...args) => execFileAndWait('git', args, { encoding: 'utf8' }).trim();
@@ -42,7 +37,8 @@ const refuse = (why) => {
   console.error(why);
   process.exit(1);
 };
-const github = originRepo();
+// The GitHub repo (owner/name) origin names, else null: with no origin, git answers the word itself.
+const github = githubFromOrigin(git('ls-remote', '--get-url', 'origin'));
 if (github) {
   const sha = git('rev-parse', 'HEAD');
   const short = sha.slice(0, 8);

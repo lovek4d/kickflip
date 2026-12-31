@@ -179,8 +179,7 @@ export async function requestBoard(input, { repos = repoService(), changed = () 
   await withManifestLock(async () => {
     const manifest = readManifest();
     if (routeTaken(manifest, route)) refuse(TAKEN);
-    // A repo picked by name never uses the owner's own folder, which the checkout `kickflip init --fork` makes in the
-    // clone home is (../bin/fork.mjs).
+    // A repo picked by name never uses the owner's own folder, which one they joined in the clone home is.
     const other = board.folder ? null : boardOnFolder(repo, manifest);
     if (other) refuse(`Already /${other}’s repo.`, 409);
     manifest.starting = { ...manifest.starting, [route]: startingRecord({ ...board, repo, tickets }) };

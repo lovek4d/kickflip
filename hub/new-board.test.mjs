@@ -150,7 +150,7 @@ test('concurrent boards share one clone, each in its own worktree on a branch of
   assert.equal(cloneCalls.length - before, 1);
 });
 
-test("New board refuses a repo whose clone is a board's folder worked in place, as init --fork's Kickflip Hub checkout is, and clones nothing", async () => {
+test("New board refuses a repo whose clone is a board's folder worked in place, and clones nothing", async () => {
   const checkout = path.join(base, 'alice', 'kickflip');
   for (const manifest of [
     { sites: { 'kickflip-hub': { ...board, title: 'Kickflip Hub', local: true, github: 'alice/kickflip', owner: { repo: checkout } } } },

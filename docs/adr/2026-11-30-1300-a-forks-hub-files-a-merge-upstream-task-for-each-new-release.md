@@ -1,5 +1,7 @@
 # A fork's hub files a Merge upstream task for each new release
 
+Superseded by [setup prepares an empty hub](2026-12-30-2230-setup-prepares-an-empty-hub.md): the hub files no such task, no clone asks npm, and every land squashes.
+
 Issue #1270, after #1255 made `kickflip init --fork`. A fork's checkout is a clone, and until now the hub never
 checked npm for a clone, so a fork never heard of a new kickflip release. The owner picked the two answers below:
 a fork follows upstream's release tags, not upstream's main, and a newer release comes as a Merge upstream task on

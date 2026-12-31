@@ -1,5 +1,7 @@
 # init --fork forks kickflip, links it and makes a Kickflip Hub board
 
+Superseded by [setup prepares an empty hub](2026-12-30-2230-setup-prepares-an-empty-hub.md): kickflip forks nothing. A folder worked in place still can't be a New board's clone, and a delete still keeps it.
+
 Issue #1255. kickflip is public, so a user can run their own copy of it and change it at the code level, with a
 board working on that copy. Until now, getting there meant cloning by hand, running `npm link` and `kickflip join`,
 and nothing stopped a fork from cutting releases that would clash with upstream's v* tags.

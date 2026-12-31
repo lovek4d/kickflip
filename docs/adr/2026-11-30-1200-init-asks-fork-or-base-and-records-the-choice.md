@@ -1,5 +1,7 @@
 # init asks fork or base and records the choice
 
+Superseded by [setup prepares an empty hub](2026-12-30-2230-setup-prepares-an-empty-hub.md): init asks nothing about the install and records no choice.
+
 `kickflip init` with neither flag and no recorded choice asks in its terminal whether to fork kickflip (`init --fork`) or use the base npm package. `--fork` and `--base` answer it without asking; `--base` is the init that ran before. The choice is saved as `install: "fork" | "base"` in `~/.claude/kickflip/settings.json`, and doctor shows it as a `setup install` row.
 
 - Asked once. A recorded choice is not asked again, so a rerun, and the init that `--fork` runs from the new checkout, do a plain init. Pass `--fork` or `--base` to change it.

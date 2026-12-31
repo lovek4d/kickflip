@@ -80,19 +80,6 @@ export async function setAutoUpdate(on, home = os.homedir()) {
   await update(({ autoUpdate: _, ...rest }) => (on ? rest : { ...rest, autoUpdate: false }), home, {}, ['auto-update']);
 }
 
-// Install choice (docs/adr/2026-11-30-1200-init-asks-fork-or-base-and-records-the-choice.md): `fork` or `base`, what kickflip init
-// recorded; null before any choice.
-const INSTALL_CHOICES = ['fork', 'base'];
-export const readInstall = (home = os.homedir()) => {
-  const { install } = read(home);
-  return INSTALL_CHOICES.includes(install) ? install : null;
-};
-
-export async function setInstall(value, home = os.homedir()) {
-  if (!INSTALL_CHOICES.includes(value)) throw Object.assign(new Error('install takes fork or base'), { status: 400 });
-  await update((file) => ({ ...file, install: value }), home);
-}
-
 // docs/adr/2026-12-30-1724-background-or-normal-covers-every-agent-and-all-heavy-work.md
 // Hub settings' Priority: whether agents (the Builders names; board/agents.mjs launchAgent) and builds and test suites,
 // with all else that takes the host's turn (the Tests names; board/turn-line.mjs turnArgv), run at normal priority.

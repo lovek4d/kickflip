@@ -61,36 +61,6 @@ function squash(dir, repo, onto, branch, { base, commit, title }) {
   }
 }
 
-// docs/adr/2026-11-30-1300-a-forks-hub-files-a-merge-upstream-task-for-each-new-release.md
-// A Merge upstream task's land in place of squash and the rebase: the branch, which merged upstream's tag (upstream.tag)
-// and may have fixed things after, made one merge commit in the worktree dir whose parents are base and the tag's
-// commit, so upstream's history stays reachable and the next release's merge starts from this tag. Its tree is the
-// branch's, with what base gained since the branch left it merged in (git merge-tree); a conflict there is refused, naming
-// the files. Its message is squashMessage's over the branch's own (first-parent) commits, titled upstream.title, the
-// task's. A branch already that merge commit is left as it is.
-function landUpstreamMerge(dir, repo, onto, branch, { base, commit }) {
-  const { tag, title } = commit.upstream;
-  const tagged = git(repo, 'rev-parse', '--verify', '--quiet', `refs/tags/${tag}^{commit}`).out;
-  if (!tagged) fail(`land: ${tag} isn't a tag in ${repo}; fetch it with git fetch upstream tag ${tag} and land again`);
-  if (!git(repo, 'merge-base', '--is-ancestor', tagged, branch).ok) fail(`land: ${branch} hasn't merged ${tag}; run git merge ${tag} in ${dir} and land again`);
-  const from = git(repo, 'merge-base', onto, branch).out;
-  const own = git(repo, 'rev-list', '--first-parent', '--reverse', `${from}..${branch}`).out.split('\n').filter(Boolean);
-  const message = squashMessage(own.map((c) => git(repo, 'log', '-1', '--format=%B', c).out), { refs: commit.refs, ticket: commit.ticket, title, body: commit.body });
-  const fault = subjectFault(message.split('\n')[0]) || commit.cites(message);
-  if (fault) fail(`land: the merge commit "${message.split('\n')[0]}" ${fault}; retitle the task and land again`);
-  const head = git(repo, 'rev-parse', branch).out;
-  const baseCommit = git(repo, 'rev-parse', onto).out;
-  if (git(repo, 'log', '-1', '--format=%P', head).out === `${baseCommit} ${tagged}` && git(repo, 'log', '-1', '--format=%B', head).out === message) return;
-  const merged = git(repo, 'merge-tree', '--write-tree', '--name-only', '--no-messages', onto, branch);
-  if (!merged.ok) {
-    const [, ...conflicted] = merged.out.split('\n').filter(Boolean);
-    throw Object.assign(new BoardError(`merging ${branch} with ${base} conflicts in ${conflicted.join(', ') || merged.err}; resolve it in ${dir} and land again`), conflicted.length ? { hit: { base, files: conflicted } } : {});
-  }
-  const made = git(dir, 'commit-tree', merged.out.split('\n')[0], '-p', baseCommit, '-p', tagged, '-m', message);
-  if (!made.ok) fail(`making ${branch}'s merge commit failed: ${made.err}`);
-  git(dir, 'reset', '--quiet', '--hard', made.out);
-}
-
 // The worktree dir's branch rebased onto onto (a ref in repo, which base names in messages) when it isn't on it yet, a
 // land's own step and that of a hand-back that runs the whole set (finish.mjs testHandBack). A conflict is refused, naming the files, with the
 // rebase undone; again is what the refusal tells the builder to run next.
@@ -130,8 +100,7 @@ export function checkLandable(tree) {
 
 // docs/adr/2026-11-04-2320-a-merge-tap-waits-its-turn-to-land.md
 // The part of a land that runs outside the land lock: the checks (checkLandable), the squash of the branch into one commit (squash),
-// or a Merge upstream task's one merge commit on base (landUpstreamMerge, when commit.upstream names its tag), the rebase
-// of that commit onto base when base moved, and a release's check (release.mjs checkRelease); its tests come next
+// the rebase of that commit onto base when base moved, and a release's check (release.mjs checkRelease); its tests come next
 // (test-gate.mjs). title is the builder's --title, the squash commit's subject, and commit the card's store.commitRefs.
 // → {head, the commit to test and land, testedOn, base's commit it sits on, tested, whether its tests passed there
 // already, moved, base's name when base moved past the commit tested last, else null, and gained, the commits base gained
@@ -146,8 +115,7 @@ async function prepareLand(tree, { say = console.log } = {}) {
     say(`${branch} is on ${base} already, tested; finishing its land`);
     return { head: landed, testedOn: landed, tested: true };
   }
-  if (commit?.upstream) landUpstreamMerge(dir, repo, onto, branch, { base, commit });
-  else squash(dir, repo, onto, branch, { base, commit, title });
+  squash(dir, repo, onto, branch, { base, commit, title });
 
   await rebaseOnto(dir, repo, onto, { branch, base, say, again: 'land again' });
 

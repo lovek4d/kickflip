@@ -12,14 +12,13 @@ import { currentRoute, routeFromName, routeRecord, validRoute } from '../hub/rou
 import { askStop, auditUpdate, dropStopAsk } from '../hub/hub-runs.mjs';
 import { connects, freePort as findPort } from '../hub/board-site.mjs';
 import { ageOf } from './age-of.mjs';
-import { ORCHESTRATOR_SKILL, uninstallStatusLine, unlinkSkill, nodeBin, watcherCommand, installPrefix, offerBoardCliRule } from './install.mjs';
-import { chooseInstall, ghLogin, initFork, ensureForkBoard, runningCheckout, BOARD_BY_CALLER, switchToBase, dropForkLink } from './fork.mjs';
+import { ORCHESTRATOR_SKILL, uninstallStatusLine, unlinkSkill, nodeBin, watcherCommand, offerBoardCliRule } from './install.mjs';
 import { caffeinate } from '../hub/awake.mjs';
 import { hubService } from '../shared/service.mjs';
 import { tailnetOn, anyUrl, hubUrl, unserveAll, turnOn, turnOff, tailnetStatus } from '../shared/tailnet.mjs';
 import { blockedClients, devicesOf, makePin, pinState, removeDevice, signOutEverywhere, unblock, voidPin } from '../shared/owner-sign-in.mjs';
 import { runDoctor } from './doctor.mjs';
-import { cloneRoot, reposDir } from '../shared/repos.mjs';
+import { cloneRoot } from '../shared/repos.mjs';
 import { FEEDBACK_TYPES, feedbackUrl, versionsLine } from './feedback.mjs';
 import { pickers } from './pick.mjs';
 
@@ -36,7 +35,7 @@ for (let i = 0; i < rest.length; i++) {
   const a = rest[i];
   if (a.startsWith('--')) {
     const k = a.slice(2);
-    if (k === 'fix' || k === 'force' || k === 'json' || k === 'unseen' || k === 'keep-queue' || k === 'hub' || k === 'dry-run' || k === 'no-restart' || k === 'print' || k === 'fork' || k === 'base' || k === 'lean') args[k] = true;
+    if (k === 'fix' || k === 'force' || k === 'json' || k === 'unseen' || k === 'keep-queue' || k === 'hub' || k === 'dry-run' || k === 'no-restart' || k === 'print' || k === 'lean') args[k] = true;
     else if (k === 'watch' && (i + 1 >= rest.length || rest[i + 1].startsWith('--'))) args[k] = true;
     else args[k] = rest[++i];
   } else args._.push(a);
@@ -144,16 +143,6 @@ async function ask(question, stopped = 'stopped at the prompt; nothing changed')
   // Ctrl-D or Ctrl-C at the prompt stops the command with stopped, by default join's: it has changed nothing yet.
   try { return (await rl.question(question)).trim(); } catch (e) { if (e.code === 'ABORT_ERR') fail(stopped); throw e; } finally { rl.close(); }
 }
-const askReopen = (question) => ask(question, 'stopped at the prompt; the board stays closed');
-// After doctor --fix on a host recorded as fork: the kickflip board on the checkout kickflip runs from (./fork.mjs
-// ensureForkBoard). With --json, whose stdout is the report, its lines and the join's go to stderr and nothing is asked.
-async function forkHostBoard() {
-  const dir = runningCheckout(SKILL);
-  const log = args.json ? (line) => console.error(line) : out;
-  if (!dir) return log(`kickflip runs from ${SKILL}, not a fork's checkout under ${reposDir()}, so no board is made; run kickflip init --fork`);
-  try { await ensureForkBoard({ dir, node: nodeBin(), ask: canAsk() && !args.json ? askReopen : undefined, stdio: args.json ? ['ignore', 2, 2] : 'inherit', log }); }
-  catch (e) { fail(e.message); }
-}
 // What ./join-folder.mjs takes of the CLI.
 const joinIo = { args, ask, canAsk, out, fail, Exit, hubStatus, hubPort: HUB_PORT, readManifest, withLock, freePort, siteUrl, start };
 
@@ -229,9 +218,6 @@ const commands = {
     const asking = canAsk() && !args.json ? (question) => ask(question, 'stopped at the prompt; the clones not yet answered are kept') : undefined;
     const { exitCode } = await runDoctor({ fix: Boolean(args.fix), dryRun: Boolean(args['dry-run']), json: Boolean(args.json), ask: asking });
     process.exitCode = exitCode;
-    if (!args.fix || args['dry-run'] || process.env[BOARD_BY_CALLER]) return;
-    const { readInstall } = await import('../shared/hub-settings.mjs');
-    if (readInstall() === 'fork') await forkHostBoard();
   },
 
   async join() {
@@ -615,25 +601,7 @@ const commands = {
   },
 
   async init() {
-    if (args.fork && args.base) fail('init takes --fork or --base, not both', 2);
-    if (args.fork && args['dry-run']) fail('init --fork takes no --dry-run', 2);
     if (!args['dry-run']) await offerBoardCliRule({ ask: canAsk() ? ask : undefined, log: out });
-    const { readInstall, setInstall } = await import('../shared/hub-settings.mjs');
-    const choice = await chooseInstall({
-      fork: args.fork, base: args.base, recorded: readInstall(), dryRun: args['dry-run'], login: args.fork || args.base || readInstall() || args['dry-run'] ? null : ghLogin(),
-      ask: canAsk() ? (question) => ask(question) : undefined, log: out,
-    });
-    if (choice === 'fork') {
-      try { await initFork({ prefix: installPrefix(), node: nodeBin(), ask: canAsk() ? askReopen : undefined, record: () => setInstall('fork'), log: out }); } catch (e) { fail(e.message); }
-      return;
-    }
-    if (choice === 'base' && !args['dry-run']) {
-      if (readInstall() === 'fork') {
-        try { switchToBase({ node: nodeBin(), log: out }); } catch (e) { fail(e.message); }
-        return;
-      }
-      await setInstall('base');
-    }
     args.fix = true;
     return commands.doctor();
   },
@@ -663,7 +631,6 @@ const commands = {
   },
 
   async uninstall() {
-    const { readInstall } = await import('../shared/hub-settings.mjs');
     (await import('./host-mcp.mjs')).removeMcp();
     if (uninstallStatusLine()) out(`removed ${path.join(os.homedir(), '.claude', 'statusline.sh')}`);
     if (unlinkSkill(ORCHESTRATOR_SKILL)) out(`removed ${path.join(os.homedir(), '.claude', 'skills', ORCHESTRATOR_SKILL)}`);
@@ -673,7 +640,6 @@ const commands = {
     // Off leaves the tailnet alone; on unserves / and the try ports (../shared/tailnet.mjs unserveAll).
     const unmapped = tailnetOn() ? await unserveAll() : '';
     out(`hub stopped and removed from ${service.manager ?? 'the host'}${unmapped ? `; ${unmapped}` : ''}. The manifest and sites are kept in ${HOME}`);
-    if (readInstall() === 'fork') try { dropForkLink({ log: out }); } catch (e) { fail(e.message); }
   },
 
   async push() {

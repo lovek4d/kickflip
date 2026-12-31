@@ -271,7 +271,6 @@ import { pollRepos } from './poll-repos.mjs';
 import { boardMover } from './move-boards.mjs';
 import { serveFiles } from './files.mjs';
 import { upgrader } from './upgrade.mjs';
-import { forkOf, upstreamMerger } from './upstream-merge.mjs';
 import { restarter } from './self-restart.mjs';
 import { HUB as HUB_ACTOR, actAs } from '../board/actor.mjs';
 import { ASK_REQUESTS } from '../board/requests.mjs';
@@ -1059,13 +1058,10 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
   // logs/kickflip-update-<time>.log, which its hub-update audit line names (hub-runs.mjs auditUpdate)
   // (docs/adr/2026-11-06-0800-the-update-row-shows-only-new-version-and-reload.md,
   // docs/adr/2026-11-12-0110-the-npm-check-rides-the-hubs-tick-every-15-wall-clock-minutes.md,
-  // docs/adr/2026-11-12-0300-an-npm-hub-pulls-only-once-the-owner-has-been-away-15-minutes.md). A fork's checkout files a
-  // Merge upstream task on its board for each newer release instead, ready while auto update is on
-  // (docs/adr/2026-11-30-1300-a-forks-hub-files-a-merge-upstream-task-for-each-new-release.md).
+  // docs/adr/2026-11-12-0300-an-npm-hub-pulls-only-once-the-owner-has-been-away-15-minutes.md).
   const upgrade = upgrader({
     root: cloneRoot(),
     run: runUpdate,
-    merge: await forkOf(cloneRoot()) ? upstreamMerger({ root: cloneRoot(), ready: readAutoUpdate }) : undefined,
     log,
     pulled: () => selfRestart.restartNow(),
     autoUpdate: readAutoUpdate,
@@ -1140,7 +1136,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       stamp,
       ...hubView({
         st: queueStatus(now), sidebar: data, rows, rules: readHubRules(), integrations: await readiness.rows(),
-        code, version: VERSION, update: { latest: upgrade.available(), pull: upgrade.pull(), auto: readAutoUpdate(), clone: upgrade.clone, merge: upgrade.merging() }, host: req.headers['x-forwarded-host'] || req.headers.host || '', codexShare: readCodexShare(readCodex()), ...readModels(), boardDefaults: readBoardDefaults(), buildersNormalPriority: readBuildersNormalPriority(), testsNormalPriority: readTestsNormalPriority(), capacity: readCapacity(), codex: readCodex(), awake: { on: awakeOn(), unsupported: awakeUnsupported() },
+        code, version: VERSION, update: { latest: upgrade.available(), pull: upgrade.pull(), auto: readAutoUpdate(), clone: upgrade.clone }, host: req.headers['x-forwarded-host'] || req.headers.host || '', codexShare: readCodexShare(readCodex()), ...readModels(), boardDefaults: readBoardDefaults(), buildersNormalPriority: readBuildersNormalPriority(), testsNormalPriority: readTestsNormalPriority(), capacity: readCapacity(), codex: readCodex(), awake: { on: awakeOn(), unsupported: awakeUnsupported() },
         routed: await routedRows({ manifest: loadManifest() }),
       }),
       login: loginView(),

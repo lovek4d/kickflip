@@ -78,8 +78,8 @@ test('Hub settings get theirs, each Board default and overnight job by its name,
   assert.deepEqual(ofBoard(), [['brand_new', undefined, 'x']]);
 });
 
-test("the code's own running state gets no line: the Tailscale pick, the install, a board's home and a schedule firing", async () => {
-  await update((file) => ({ ...file, tailscale: { cli: 'ts' }, install: 'fork' }));
+test("the code's own running state gets no line: the Tailscale pick, a board's home and a schedule firing", async () => {
+  await update((file) => ({ ...file, tailscale: { cli: 'ts' } }));
   await editJSON(path.join(site, 'board.json'), (cfg) => { cfg.home = home; });
   await asActor(OWNER, () => addSchedule(site, 'tidy', { text: 'Tidy up', cadence: 'every 1h' }));
   assert.deepEqual((await fireSchedules(site, [])).lines.length, 1);
