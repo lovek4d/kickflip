@@ -1,7 +1,7 @@
 // A built card on a board whose real server runs, for the tests of what the server's land pass does with it
 // (one-land-owner.test.mjs, build-check.test.mjs): the board's commands are processes of their own, the server hears of
-// their writes as it does on the owner's Mac, and what it starts is the real `land run`, on a scratch repo. The repo's own
-// test script connects to the test as it runs, which holds it or lets it end, and it fails a tree that holds broken.txt.
+// their writes as it does on the owner's Mac, and what it starts is the real `land run`, on a scratch repo. The repo's one
+// test connects to the test as it runs, which holds it or lets it end, and it fails a tree that holds broken.txt.
 import { home } from '../shared/scratch-home.mjs';
 import fs from 'node:fs';
 import net from 'node:net';
@@ -21,7 +21,7 @@ export const CLI = path.join(path.dirname(fileURLToPath(import.meta.url)), 'bin'
 export const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8' }).trim();
 const read = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
 
-// The repo's test script, run once by every land and check of it: tests holds each run, testing settles with the first,
+// The repo's one test, a check that each land and hand-back runs once: tests holds each run, testing settles with the first,
 // and each run waits for release() when held.
 async function gate(t, repo, held) {
   const tests = [];
@@ -35,11 +35,18 @@ async function gate(t, repo, held) {
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => { for (const socket of tests) socket.destroy(); server.close(); });
-  const script = path.join(home, 'gate.mjs');
   const { port } = /** @type {net.AddressInfo} */ (server.address());
-  fs.writeFileSync(script, `import fs from 'node:fs';\nimport net from 'node:net';\nconst socket = net.connect(${port}, '127.0.0.1');\nsocket.on('data', () => process.exit(fs.existsSync('broken.txt') ? 1 : 0));\nsocket.on('close', () => process.exit(1));\n`);
-  fs.mkdirSync(path.join(repo, '.kickflip'), { recursive: true });
-  fs.writeFileSync(path.join(repo, '.kickflip', 'test'), `#!/bin/sh\nexec '${process.execPath}' '${script}'\n`, { mode: 0o755 });
+  fs.mkdirSync(path.join(repo, 'board'), { recursive: true });
+  fs.writeFileSync(path.join(repo, 'board', 'test-map.json'), JSON.stringify({ checks: ['gate.test.mjs'] }));
+  fs.writeFileSync(path.join(repo, 'gate.test.mjs'), `import test from 'node:test';
+import fs from 'node:fs';
+import net from 'node:net';
+test('gate', () => new Promise((resolve, reject) => {
+  const socket = net.connect(${port}, '127.0.0.1');
+  socket.on('data', () => { socket.destroy(); if (fs.existsSync('broken.txt')) reject(new Error('broken')); else resolve(); });
+  socket.on('error', reject).on('close', () => reject(new Error('let go')));
+}));
+`);
   return { tests, testing: once(server, 'test'), nextTest: () => once(server, 'test'), release: () => { open = true; for (const socket of tests) socket.write('go'); } };
 }
 

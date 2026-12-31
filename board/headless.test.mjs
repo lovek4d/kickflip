@@ -2102,9 +2102,10 @@ test("a builder's brief says a timing taken while the host is busy is provisiona
 });
 
 // [One heavy job runs at a time on the host](../docs/adr/2026-12-24-0130-one-heavy-job-runs-at-a-time-on-the-host.md)
-test("a builder's, a planner's and a reader's brief run heavy commands in the host's line", () => {
+// [Only lands, benchmarks and Builds take turns](../docs/adr/2026-12-31-1130-only-lands-benchmarks-and-builds-take-turns.md)
+test("a builder's, a planner's and a reader's brief run a heavy command with turn, and a benchmark alone", () => {
   const planner = /** @type {any} */ ({ ...card, kind: 'grill', repo: '/r/shop' });
-  for (const brief of [builderBrief(card), plannerBrief(planner), readerBrief({ ...planner, agent: 'reader' })]) assert.match(brief, /turn -- <command>`, a benchmark with --quiet/);
+  for (const brief of [builderBrief(card), plannerBrief(planner), readerBrief({ ...planner, agent: 'reader' })]) assert.match(brief, /turn -- <command>`: it starts at once.*Run a benchmark with --quiet: it runs alone/);
 });
 
 // [A Chrome ends with the process that started it](../docs/adr/2026-12-30-1752-a-chrome-ends-with-the-process-that-started-it.md)

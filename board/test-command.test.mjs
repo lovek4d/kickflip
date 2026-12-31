@@ -1,12 +1,12 @@
 // [Builders commit first, and new words stop their tests](../docs/adr/2026-12-24-0800-builders-commit-first-and-new-words-stop-their-tests.md)
-// A builder's `test` run while words reach its task. The scratch repo's test script says it began in one file and waits
+// A builder's `test` run while words reach its task. The change's own test says it began in one file and waits
 // for a go in another, so a run with no go ends only by being stopped.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { shAwaits, shWrites, writeWhole, written } from '../shared/test-helpers.mjs';
-import { at, boardWorktree as worktree, closeTask, commit, git, home, launched, newsOf, onHome, onOrch, read, record, scratchRepo, site, stubTests, threadOf, write } from './board-fixture.mjs';
+import { gate, shAwaits, shWrites, writeWhole, written } from '../shared/test-helpers.mjs';
+import { at, boardWorktree as worktree, closeTask, commit, git, home, launched, newsOf, onHome, onOrch, ownTest, read, record, scratchRepo, site, threadOf, write } from './board-fixture.mjs';
 import { testBuild } from './test-command.mjs';
 import { passNews, takeNews } from './builder-news.mjs';
 import { holdingTurn } from './turn-line.mjs';
@@ -15,7 +15,7 @@ const KEY = 'w/A1';
 const STOPPED = 'stopped: new words arrived, no result';
 const stopped = new RegExp(`^${STOPPED}\\.`, 'm');
 const said = (name) => path.join(home, name);
-const held = () => `${shWrites(said('began'), 'began')}\n${shAwaits(said('go'))}\ncat '${said('go')}'`;
+const held = () => `${shWrites(said('began'), 'began')}\n${shAwaits(said('go'))}`;
 const running = () => written(said('began'));
 const go = (words) => writeWhole(said('go'), words);
 const logs = () => { const dir = at('kickflip', 'logs'); return fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.startsWith('land-')) : []; };
@@ -24,7 +24,7 @@ const lastEnd = () => threadOf().findLast((m) => m.test === 'end');
 
 async function building(t, script = held()) {
   onHome(t);
-  const repo = scratchRepo();
+  const repo = scratchRepo({ nodeTests: true });
   launched('orch', KEY);
   const r = await onOrch('builder', 'start', KEY, '--worktree', '--repo', repo);
   assert.equal(r.code, 0, r.err);
@@ -32,18 +32,18 @@ async function building(t, script = held()) {
   const stored = read(wave);
   stored.items.find((i) => i.id === 'A1').lane = 'progress';
   write(wave, stored);
-  stubTests(worktree(), script);
+  ownTest(worktree(), script);
   commit(worktree(), 'work.txt', 'built\n', 'feat: work\n\nRefs: A1');
 }
 // The printed lines of a run in dir that ends without a failure; one that fails throws. during goes on beside it, given
-// a promise of the run's first line.
+// a promise of the first line that says what the run waits for; a failure in it lets the run go, so it ends too.
 async function testing(during, dir = worktree()) {
   const { log } = console;
   const out = [];
-  const first = Promise.withResolvers();
-  console.log = (line) => { out.push(line); first.resolve(line); };
+  const first = /** @type {PromiseWithResolvers<any>} */ (gate());
+  console.log = (line) => { out.push(line); if (line.startsWith('waiting')) first.resolve(line); };
   try {
-    await Promise.all([testBuild(site('orch'), { dir, base: 'main' }), during?.(first.promise)]);
+    await Promise.all([testBuild(site('orch'), { dir, base: 'main' }), during?.(first.promise).catch((e) => { go('over\n'); throw e; })]);
     return out.join('\n');
   } finally { console.log = log; }
 }
@@ -78,22 +78,22 @@ test("a bumped task's run waits for a busy host, and words stop it there", async
     await say('Make it a button');
   });
   assert.match(out, stopped);
-  assert.doesNotMatch(out, /^testing with/m, 'its tests never began');
+  assert.equal(fs.existsSync(said('began')), false, 'its tests never began');
 });
 
 // [One heavy job runs at a time on the host](../docs/adr/2026-12-24-0130-one-heavy-job-runs-at-a-time-on-the-host.md)
-test("a repo's test script takes the host's turn, and words end its wait there", async (t) => {
+test("a builder's tests wait for a benchmark, and words end their wait there", async (t) => {
   await building(t);
-  const over = /** @type {PromiseWithResolvers<void>} */ (Promise.withResolvers());
-  const began = Promise.withResolvers();
-  const ahead = holdingTurn('T-9', () => { began.resolve(null); return over.promise; });
+  const over = gate();
+  const began = gate();
+  const ahead = holdingTurn('T-9', () => { began.resolve(); return over.promise; }, { kind: 'benchmark', check: true });
   await began.promise;
   const out = await testing(async (first) => {
-    assert.equal(await first, "waiting: next, after T-9's tests");
+    assert.equal(await first, "waiting: until T-9's benchmark ends");
     await say('Make it a button');
   });
   assert.match(out, stopped);
-  assert.doesNotMatch(out, /^testing with/m, 'its tests never began');
+  assert.equal(fs.existsSync(said('began')), false, 'its tests never began');
   over.resolve();
   await ahead;
 });
@@ -129,16 +129,16 @@ test("a task's close stops its running tests with no result, and then removes th
 test("a task's close takes its tests out of the host's line, and then removes the worktree", async (t) => {
   await building(t);
   mergeable();
-  const over = /** @type {PromiseWithResolvers<void>} */ (Promise.withResolvers());
-  const began = Promise.withResolvers();
-  const ahead = holdingTurn('T-9', () => { began.resolve(null); return over.promise; });
+  const over = gate();
+  const began = gate();
+  const ahead = holdingTurn('T-9', () => { began.resolve(); return over.promise; }, { kind: 'benchmark', check: true });
   await began.promise;
   const out = await testing(async (first) => {
-    assert.equal(await first, "waiting: next, after T-9's tests");
+    assert.equal(await first, "waiting: until T-9's benchmark ends");
     await merged();
   });
   quietlyStopped(out);
-  assert.doesNotMatch(out, /^testing with/m, 'its tests never began');
+  assert.equal(fs.existsSync(said('began')), false, 'its tests never began');
   over.resolve();
   await ahead;
 });
@@ -149,7 +149,7 @@ test('a run on a task that was closed already goes on', async (t) => {
   const wave = read(file);
   Object.assign(wave.items.find((i) => i.id === 'A1'), { lane: 'done', closed_at: new Date(Date.now() - 1000).toISOString() });
   write(file, wave);
-  assert.match(await testing(), /^\.kickflip\/test passed: fine$/m);
+  assert.match(await testing(), /^tests passed: 1$/m);
 });
 
 test('a run with no new words is untouched, words read before it included', async (t) => {
@@ -157,7 +157,7 @@ test('a run with no new words is untouched, words read before it included', asyn
   await say('Make it a button');
   await takeNews(site('orch'), KEY);
   const out = await testing();
-  assert.match(out, /^\.kickflip\/test passed: fine$/m);
+  assert.match(out, /^tests passed: 1$/m);
   assert.equal(lastEnd().failed, 0);
 });
 
@@ -168,5 +168,5 @@ test("a helper's own worktree keeps its tests when words reach the task's builde
   write(at('waves', 'w', 'agents', 'A1@help.json'), { kind: 'helper', writes: true, started: new Date().toISOString(), worktree: { path: helper, branch: 'A1-help', repo: helper } });
   await say('Make it a button');
   const out = await testing(async () => { await running(); go('helped\n'); }, helper);
-  assert.match(out, /^\.kickflip\/test passed: helped$/m);
+  assert.match(out, /^tests passed: 1$/m);
 });

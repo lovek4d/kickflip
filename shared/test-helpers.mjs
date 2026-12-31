@@ -89,6 +89,15 @@ export async function until(predicate, message, budget = 30000) {
   if (took > budget) console.warn(`${message}: took ${took} ms, past its ${budget} ms budget`);
 }
 
+// A promise a test settles itself, as what one run waits for in another. One nobody settles rejects after 5× until's
+// budget, so what it holds, such as the host's turn, is let go and its test fails instead of hanging.
+export function gate(ms = 5 * 30000) {
+  const made = /** @type {PromiseWithResolvers<void>} */ (Promise.withResolvers());
+  const late = globalThis.setTimeout(() => made.reject(new Error(`nothing let this gate go in ${ms / 1000} seconds`)), ms).unref();
+  made.promise.catch(() => {}).finally(() => clearTimeout(late));
+  return made;
+}
+
 // [A test takes a value from a whole file, never from a pipe](../docs/adr/2026-12-24-0443-a-test-takes-a-value-from-a-whole-file.md)
 // A value passed between a test and a process it starts goes in a file written whole: under another name first, then
 // renamed. The process's side is script text: shWrites and shAwaits for sh, a file's path free of single quotes;

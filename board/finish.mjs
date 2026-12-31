@@ -40,11 +40,10 @@ import { cardPR } from './card-pr.mjs';
 import { blockWordsOf } from './domain.mjs';
 import { builderRepo, followOwnFolder, skillRepo, worktreePath } from './worktree.mjs';
 import { git, gitAsync, hasOrigin, pushReason } from './git.mjs';
-import { checksRun, repoRun } from './test-runs.mjs';
-import { scriptFileOf } from './build-script.mjs';
+import { beforeLandRun } from './test-runs.mjs';
 import { typecheckedRun } from './typecheck-apps.mjs';
-import { checkLandable, landInTurn, rebaseOnto } from './land.mjs';
-import { testedAsIs, throughTestGate } from './test-gate.mjs';
+import { checkLandable, landInTurn } from './land.mjs';
+import { throughTestGate } from './test-gate.mjs';
 import { readPermissions } from './permissions.mjs';
 import { shipRelease } from './release.mjs';
 import { landByBuilder } from './headless.mjs';
@@ -63,10 +62,10 @@ const fail = (msg) => { throw new BoardError(msg); };
 const wordsOf = (line) => fillRefs(line.text, line.refs);
 const said = (text) => (typeof text === 'string' && text.trim() ? text.trim() : fail('--text must be non-empty text'));
 
-// The tests of the build in dir's branch before it is handed back or pushed, on the base on (repoRun, or tests). A rebase run's
+// The tests of the build in dir's branch before it is handed back or pushed, on the base on (beforeLandRun, or tests). A rebase run's
 // (the card's rebase_run) typechecks the apps it touched first (typecheck-apps.mjs): those of every file that differs
 // from where the PR's branch, as origin has it, left the base, so what the base brought in counts as well as the PR's own.
-async function buildTests(site, key, { dir, branch, on, tests = repoRun({ site, base: on }) }) {
+async function buildTests(site, key, { dir, branch, on, tests = beforeLandRun({ site, base: on }) }) {
   if (!(await loadToChange(site, key)).item.rebase_run) return tests;
   const since = git(dir, 'merge-base', `refs/remotes/origin/${branch}`, on);
   if (!since.ok) fail(`can't tell what the rebase of ${branch} touched: ${since.err}`);
@@ -83,32 +82,29 @@ const itemFileOf = async (site, key) => (await loadToChange(site, key)).source.f
 // [A hand-back runs the change's own tests and the repo checks](../docs/adr/2026-12-22-0515-a-hand-back-runs-the-changes-own-tests-and-the-repo-checks.md)
 // The tests between a build and the orchestrator, which the board runs on a build its builder handed off (build-check.mjs
 // checkBuild), and a rebase or CI fix run with calls in its own command (builder-done.mjs testPushRun): the
-// repo's checks and the change's own tests (test-runs.mjs checksRun), on the branch as it is, refusing on a failure
+// repo's checks and the change's own tests, none in a repo with its own test script (test-runs.mjs beforeLandRun), on the
+// branch as it is, refusing on a failure
 // before the orchestrator reads the build, so its builder fixes it. They take no test turn and mark nothing tested: the
-// land runs the full set. A build with no worktree or no commits has nothing to test; a failure the land leaves to main's
+// land runs the full set
+// ([Only lands, benchmarks and Builds take turns](../docs/adr/2026-12-31-1130-only-lands-benchmarks-and-builds-take-turns.md)). A build with no worktree or no commits has nothing to test; a failure the land leaves to main's
 // fix (failsOnBase), and one the base shares, don't refuse it. check is the hand-off tested (land-moves.mjs
-// buildCheck), kept told of the commit a rebase leaves; one the card no longer waits on writes no more lines, and the gate
+// buildCheck); one the card no longer waits on writes no more lines, and the gate
 // ends it. A rebase or CI fix run's has none, and is ended once its card closes (pushLost).
-// Two builds run the whole set instead, as a land does: in a repo with its own test script, which can't be split, and a
-// rebase run (the card's rebase_run), whose failures the orchestrator needs in full. That run takes a check's test turn
-// and, on a board that lands here, is rebased onto the base as it is once its turn starts and the host has eased
-// (land.mjs rebaseOnto); a clean pass marks the branch's tip tested (test-gate.mjs), so the land of the same tree
-// on the same base doesn't run it again. A rebase run is not refused: nothing of it is pushed, so it hands back, its
+// A rebase run (the card's rebase_run) is not refused: nothing of it is pushed, so it hands back, its
 // record keeping the refusal (failing), which builder calls prints
 // ([A rebase run hands back with its tests still failing](../docs/adr/2026-12-21-2320-a-rebase-run-hands-back-with-its-tests-still-failing.md)).
 /** @param {string} site @param {string} key @param {{holds: () => Promise<boolean>, testing: (commit: string) => Promise<void>}} [check] */
 export async function testHandBack(site, key, check) {
   const work = await workToCheck(site, key);
   if (!work) return;
-  const { file, tree, on, at: { base, remote } } = work;
+  const { file, tree, on, at: { base } } = work;
   const { started, done } = await readRecord(file);
   const say = await testReport(site, key, { phase: 'checking' });
   const lost = check ? async () => (await check.holds() ? null : 'changed') : await pushLost(site, key);
   const whileHeld = (write) => async (...line) => { if (!await lost()) await write(...line); };
   const report = { start: whileHeld(say.start), update: whileHeld(say.update), end: whileHeld(say.end) };
   const rebasing = Boolean((await loadToChange(site, key)).item.rebase_run);
-  const whole = rebasing || fs.existsSync(scriptFileOf(site, 'test', tree.path));
-  const runTests = whole ? await buildTests(site, key, { dir: tree.path, branch: tree.branch, on }) : repoRun({ site, base: on, nodeRun: checksRun(on) });
+  const runTests = await buildTests(site, key, { dir: tree.path, branch: tree.branch, on });
   const ask = await askOf(site, key);
   const asked = new Date().toISOString();
   const name = await cardName(site, key);
@@ -116,13 +112,9 @@ export async function testHandBack(site, key, check) {
   let ended;
   const times = { start: async () => { ended = await startHandBackTests(site, key, asked); }, end: (result) => ended(result) };
   let failing, head;
-  await throughTestGate(rebasing ? 'rebase check' : whole ? 'whole check' : 'check', { dir: tree.path, repo: tree.repo, branch: tree.branch, base, name, whose: { site, key, name } }, { ask, report, lost, file: await itemFileOf(site, key), times }, {
+  await throughTestGate(rebasing ? 'rebase check' : 'check', { dir: tree.path, repo: tree.repo, branch: tree.branch, base, name, whose: { site, key, name } }, { ask, report, lost, file: await itemFileOf(site, key), times }, {
     runTests,
-    prepare: async () => {
-      if (whole && !remote) {
-        await rebaseOnto(tree.path, tree.repo, on, { branch: tree.branch, base, again: 'run builder done again' });
-        await check?.testing(git(tree.path, 'rev-parse', 'HEAD').out);
-      }
+    prepare: () => {
       const at = under(tree.path, on);
       head = at.head;
       return at;
@@ -197,7 +189,7 @@ export async function checkReady(site, key, { title, text }) {
 // A land stores its process on the card as it starts and what became of it as it ends (land-moves.mjs): a refusal leaves
 // the land unpushed, being fixed, or verified again.
 // tests is the test run the finish goes by, as landInTurn takes it: runTests, the run, by default the repo's own
-// (test-runs.mjs repoRun), and runOnBase, the rerun of its failing files on the base, by default a real one
+// (test-runs.mjs repoRun, or beforeLandRun for a push), and runOnBase, the rerun of its failing files on the base, by default a real one
 // ([Each land behaviour is tested at one seam](../docs/adr/2026-12-22-0620-each-land-behaviour-is-tested-at-one-seam.md)).
 // → {said: what became of the card, lines}
 /** @param {any} site @param {string} key @param {{text?: string, closing?: any, ownerStep?: string, check?: string, repo?: string, dir?: string, lockWait?: {onWait: any, onTurn: any}, merge?: boolean, title?: string, resume?: boolean, news?: boolean, tests?: {runTests?: any, runOnBase?: any}, closedBy?: any}} opts */
@@ -592,15 +584,9 @@ async function sendForReview(site, key, { path: dir, repo, branch, base, title: 
   const { title, body } = other ? { title: undefined, body: null } : github ? await prWords(site, key, { given, text, opens: !open }) : { title: given, body: null };
   const report = await testReport(site, key, { phase: 'landing' });
   const on = `refs/remotes/origin/${base}`;
-  const nothingToTest = () => testedAsIs(repo, branch, branch, on);
   const name = await cardName(site, key);
   const { head } = await throughTestGate('push', { dir, repo, branch, base, name, whose: { site, key, name } }, { ask: await askOf(site, key), report, lost, file: await itemFileOf(site, key) }, {
-    nothingToTest,
-    prepare: () => {
-      const tested = nothingToTest();
-      if (tested) console.log(`${branch} was tested on ${base} as it is now; not testing it again`);
-      return { ...under(dir, on), tested };
-    },
+    prepare: () => under(dir, on),
     runTests: await buildTests(site, key, { dir, branch, on, tests: tests.runTests }),
     runOnBase: tests.runOnBase,
   });

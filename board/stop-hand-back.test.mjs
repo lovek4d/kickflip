@@ -12,7 +12,7 @@ import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { LANDER } from './lander.mjs';
 import { handingBack } from './land-marker.mjs';
-import { home, at, read, write, git, commit, stubTests, remoteBoard, launched, record, threadOf, boardWorktree as worktree, onOrch } from './board-fixture.mjs';
+import { home, at, read, write, git, commit, ownTest, remoteBoard, launched, record, threadOf, boardWorktree as worktree, onOrch } from './board-fixture.mjs';
 
 const CLI = path.join(path.dirname(fileURLToPath(import.meta.url)), 'bin', 'board.mjs');
 const env = () => ({ ...process.env, HOME: home, KICKFLIP_HUB_PORT: '1', KICKFLIP_RENDER_CHECK: 'off' });
@@ -35,14 +35,14 @@ function handBack(t) {
 
 // A board with a rebase run on w/A1 whose `builder done` is in its tests, which wait for release(); call records a
 // judgment call of the run's before it. → {origin, agent, done: the hand-back's process, ended: its exit, said, suite:
-// the test script's pid, runs(): how often it has started}
+// the pid of what the test runs, runs(): how often it has started}
 /** @param {any} t @param {{call?: string}} [options] */
 async function handingBackRebase(t, { call } = {}) {
-  const origin = remoteBoard((dir) => ({ remote: dir }));
+  const origin = remoteBoard((dir) => ({ remote: dir }), { nodeTests: true });
   launched('orch', 'w/A1');
   const start = await onOrch('builder', 'start', 'w/A1', '--kind', 'build', '--label', 'Rebase');
   assert.equal(start.code, 0, start.err);
-  // The test script connects here with its pid, and runs until it is written to.
+  // The change's own test connects here with the pid of what it runs, and runs until it is written to.
   let suiteSocket;
   let runs = 0;
   const server = net.createServer((socket) => { runs += 1; suiteSocket = socket.on('error', () => {}); });
@@ -52,7 +52,7 @@ async function handingBackRebase(t, { call } = {}) {
   const script = path.join(home, 'gate.mjs');
   const { port } = /** @type {net.AddressInfo} */ (server.address());
   fs.writeFileSync(script, `import net from 'node:net';\nconst socket = net.connect(${port}, '127.0.0.1', () => socket.write(String(process.pid)));\nsocket.on('data', () => process.exit(0));\nsocket.on('close', () => process.exit(1));\n`);
-  stubTests(worktree(), `exec '${process.execPath}' '${script}'`);
+  ownTest(worktree(), `exec '${process.execPath}' '${script}'`);
   commit(worktree(), 'work.txt', 'built\n', 'feat: work\n\nRefs: A1');
   const agent = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { detached: true, stdio: 'ignore' });
   const recordFile = at('waves', 'w', 'agents', 'A1.json');

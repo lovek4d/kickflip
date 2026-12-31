@@ -18,6 +18,7 @@ import { samePath } from '../hub/boards.mjs';
 import { withFileLock } from '../hub/locks.mjs';
 import { isHeld, withHold } from '../shared/hold.mjs';
 import { spoken } from '../shared/refs.mjs';
+import { RANK } from './page-enums.mjs';
 import { boardTitle, whose } from './task-ref.mjs';
 
 export const kickflipDir = () => path.join(os.homedir(), '.claude', 'kickflip');
@@ -65,17 +66,23 @@ export const readTicket =(queue, ticket) => { try { return JSON.parse(fs.readFil
 // <name>.turn {last}: the board the queue's last turn went to.
 const turnOf = (name) => path.join(kickflipDir(), `${name}.turn`);
 const lastTurn = (name) => { try { return JSON.parse(fs.readFileSync(turnOf(name), 'utf8')).last ?? null; } catch { return null; } };
-// The groups a queue's asks go in: the owner's taps on Build, in the order tapped; those placed by hand (turn-line.mjs
-// placeEntry), by place; the forced ones; the bumped ones; the soft-bumped ones; the hub's restart for new code; the lands; the checks (a hand-back's tests, the
-// nightly suite, a Build an agent asked for, a `turn` command); then a blocked task's lands and its checks; last those
-// that yield, the builds of a board's base branch that nobody tapped, as asked
+// [Only lands, benchmarks and Builds take turns](../docs/adr/2026-12-31-1130-only-lands-benchmarks-and-builds-take-turns.md)
+// The groups a queue's asks go in: the forced ones; the owner's taps on Build, in the order tapped; those placed by hand
+// (turn-line.mjs placeEntry), by place; the bumped ones; the soft-bumped ones; the hub's restart for new code; the lands;
+// the checks (the nightly suite, a Build an agent asked for); a blocked task's lands and its checks; the benchmarks, a
+// blocked task's after the others; those that yield, the builds of a board's base branch that nobody tapped, as asked
 // ([The base branch's own build gives way to all other work](../docs/adr/2026-12-29-2115-the-base-branchs-own-build-gives-way-to-all-other-work.md)).
+// Those beside the line (aside) come after them all, ahead of none.
 const restarting = (ask) => ask.kind === 'restart';
-const groupOf = (ask) => (ask.blocked ? 2 : 0) + (ask.check ? 1 : 0);
+const GROUPS = [0, 1, 2, 3, 4, 5];
+const groupOf = (ask) => (ask.kind === 'benchmark' ? 4 + (ask.blocked ? 1 : 0) : (ask.blocked ? 2 : 0) + (ask.check ? 1 : 0));
 const placed = (ask) => ask.place !== undefined;
+const forced = (ask) => ask.first === RANK.forced;
+// Whether an ask goes ahead of every one placed by hand.
+export const goesFirst = (ask) => Boolean(ask.tap) || forced(ask);
 // The live asks of queue name (a dead process's ticket is removed as it is read), group by group (groupOf), each in the
 // hub's turn order (shared/turns.mjs inTurns), each board's by name, which starts with asked, each {ticket, card, site,
-// key, first, check, blocked, tap, tapped, place, yields}.
+// key, first, check, blocked, tap, tapped, place, yields, aside}.
 export async function queuedAsks(name) {
   const queue = queueDir(name);
   let tickets = [];
@@ -88,14 +95,16 @@ export async function queuedAsks(name) {
   });
   const last = lastTurn(name);
   const tappedAt = (ask) => ask.tapped ?? ask.asked;
-  const taps = live.filter((ask) => ask.tap).sort((a, b) => tappedAt(a) - tappedAt(b));
-  const untapped = live.filter((ask) => !ask.tap && !ask.yields);
+  const inLine = live.filter((ask) => !ask.aside);
+  const unforced = inLine.filter((ask) => !forced(ask));
+  const taps = unforced.filter((ask) => ask.tap).sort((a, b) => tappedAt(a) - tappedAt(b));
+  const untapped = unforced.filter((ask) => !ask.tap && !ask.yields);
   const byHand = untapped.filter(placed).sort((a, b) => a.place - b.place);
   const rest = untapped.filter((ask) => !placed(ask));
   const unranked = rest.filter((ask) => !ask.first && !restarting(ask));
-  return [...taps, ...byHand, ...inTurns(rest.filter((ask) => ask.first), last), ...rest.filter(restarting),
-    ...[0, 1, 2, 3].flatMap((group) => inTurns(unranked.filter((ask) => groupOf(ask) === group), last)),
-    ...live.filter((ask) => ask.yields)];
+  return [...inLine.filter(forced), ...taps, ...byHand, ...inTurns(rest.filter((ask) => ask.first), last), ...rest.filter(restarting),
+    ...GROUPS.flatMap((group) => inTurns(unranked.filter((ask) => groupOf(ask) === group), last)),
+    ...unforced.filter((ask) => !ask.tap && ask.yields), ...live.filter((ask) => ask.aside)];
 }
 // The ask that takes queue name's next place moves its turn on (turnAfter), which wakes every ask waiting there to
 // read its place again. The turn file is there before any ask waits on it. A tap, a hand-placed ask, the hub's restart or

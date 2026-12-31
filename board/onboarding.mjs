@@ -43,7 +43,7 @@ What this task does:
 
 const TEST_PART = `### Test script
 
-Every land, PR push and nightly suite runs the board's test script, kickflip's \`test\` for the repo, which overrides the repo's \`.kickflip/test\`, as \`<test> <base>\`, with the run's worktree as its working folder (docs/adr/2026-11-21-2310-a-land-runs-its-repos-own-test-script.md). With none it runs the repo's node test files, and a repo with no node test files and no test script refuses to land.
+Every land and nightly suite runs the board's test script, and nothing before a land does (docs/adr/2026-12-31-1130-only-lands-benchmarks-and-builds-take-turns.md): kickflip's \`test\` for the repo, which overrides the repo's \`.kickflip/test\`, as \`<test> <base>\`, with the run's worktree as its working folder (docs/adr/2026-11-21-2310-a-land-runs-its-repos-own-test-script.md). With none it runs the repo's node test files, and a repo with no node test files and no test script refuses to land.
 - Exit non-zero to refuse the land; its last lines go in the refusal.
 - A stub that exits 0 opts the repo out of tests, and its last line is said on each land.
 - Like the build script, the file is a regular file, executable, writable by no one but its owner.

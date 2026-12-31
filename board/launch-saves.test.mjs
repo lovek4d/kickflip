@@ -10,7 +10,7 @@ import { atOnce, ended, shWrites, unreadable, written } from '../shared/test-hel
 import { startBoard } from '../shared/start-board.mjs';
 import { fakeGh, writeAccounts } from '../shared/fake-gh.mjs';
 import { home } from '../shared/scratch-home.mjs';
-import { at, boardWith, commit, failing, failingOnMain, finishWith, git, heldBoard, itemOf, onHome, onOrch, passing, read, record, scratchRepo, site, threadOf, write } from './board-fixture.mjs';
+import { at, boardWith, commit, failing, failingOnMain, finishWith, git, heldBoard, itemOf, onHome, onOrch, ownTest, passing, read, record, scratchRepo, site, threadOf, write } from './board-fixture.mjs';
 import { buildBoard } from './domain.mjs';
 import { editItem } from './edit-item.mjs';
 import { testHandBack } from './finish.mjs';
@@ -271,17 +271,18 @@ test("two lands failing at once on the same red main file main's fix once, and b
   for (const id of ['A1', 'A2']) assert.ok(threadOf(id).some((m) => m.line === 'land-held-on-base'));
 });
 
-// A rebase run's whole test script, which fails, and closes the run's record first when closes.
+// A rebase run's own test, which fails, and closes the run's record first when closes.
 for (const closes of [false, true]) {
   test(`a rebase run ${closes ? 'closed during its tests keeps its record as it closed' : 'still open after its tests keeps what they failed on'}`, async (t) => {
     onHome(t);
-    const repo = scratchRepo();
+    const repo = scratchRepo({ nodeTests: true });
     await built(repo);
     const tree = at('kickflip', 'worktrees', 'orch', 'A1');
     await editItem(orch(), 'w/A1', (item) => { item.rebase_run = { pr: 5, base: 'main', conflict: 'a@main', at: TS }; });
     const close = `node -e 'const fs = require("fs"); const f = process.argv[1]; fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f)), done: "${TS}" }))' '${agent('A1')}'\n`;
-    write(path.join(tree, '.kickflip', 'test'), `#!/bin/sh\n${closes ? close : ''}echo "work breaks"\nexit 1\n`);
-    git(tree, 'commit', '--quiet', '-am', 'test: it fails\n\nRefs: A1');
+    ownTest(tree, `${closes ? close : ''}exit 1`);
+    git(tree, 'add', '-A');
+    git(tree, 'commit', '--quiet', '-m', 'test: it fails\n\nRefs: A1');
     git(repo, 'update-ref', 'refs/remotes/origin/me/orch/a1', 'main');
     const { log } = console;
     console.log = () => {};
@@ -293,14 +294,15 @@ for (const closes of [false, true]) {
 
 test("a rebase run's tests end once its task closes, and its record keeps no failure", async (t) => {
   onHome(t);
-  const repo = scratchRepo();
+  const repo = scratchRepo({ nodeTests: true });
   await built(repo);
   const tree = at('kickflip', 'worktrees', 'orch', 'A1');
   await editItem(orch(), 'w/A1', (item) => { item.rebase_run = { pr: 5, base: 'main', conflict: 'a@main', at: TS }; });
   const pids = path.join(home, 'tests.pids');
-  // The script says it runs, with a process of its own that never ends, and waits on that.
-  write(path.join(tree, '.kickflip', 'test'), `#!/bin/sh\n'${process.execPath}' -e 'setInterval(() => {}, 1000)' &\n${shWrites(pids, '$$ $!')}\nwait\n`);
-  git(tree, 'commit', '--quiet', '-am', 'test: it hangs\n\nRefs: A1');
+  // The test says it runs, with a process of its own that never ends, and waits on that.
+  ownTest(tree, `'${process.execPath}' -e 'setInterval(() => {}, 1000)' &\n${shWrites(pids, '$$ $!')}\nwait`);
+  git(tree, 'add', '-A');
+  git(tree, 'commit', '--quiet', '-m', 'test: it hangs\n\nRefs: A1');
   git(repo, 'update-ref', 'refs/remotes/origin/me/orch/a1', 'main');
   t.mock.method(console, 'log', () => {});
   const refused = assert.rejects(testHandBack(orch(), 'w/A1'), { message: /^not pushed: .* was closed, sent back or stopped while its build was tested$/, cancelled: 'closed' });

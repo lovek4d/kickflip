@@ -28,7 +28,7 @@ test('builder done ends before any test runs, and the card reads that it is bein
   const { state, check } = b.item().land;
   assert.deepEqual([state, check.commit], ['checking', git(b.worktree, 'rev-parse', 'HEAD')]);
   const shown = await card(b);
-  assert.deepEqual([shown.landLine.words, shown.landLine.tone, shown.phase], ['Verifying · quick check · .kickflip/test', 'live', 'verifying']);
+  assert.deepEqual([shown.landLine.words, shown.landLine.tone, shown.phase], ['Verifying · quick check · checks, 1 test files', 'live', 'verifying']);
   assert.deepEqual(await owed(b), []);
   const early = await command('builder', 'verified', 's/L1');
   assert.equal(early.code, 1);
@@ -63,7 +63,7 @@ test('a check that fails resumes the builder once with the failing tests, and wa
   assert.match(b.launches[0].prompt, /its check failed\. Carry on in /);
   assert.match(b.launches[0].prompt, /its check failed: tests failed in /);
   assert.deepEqual([b.item().land.state, b.item().land.from, b.record().done, b.record().verified], ['fixing', 'check', undefined, undefined]);
-  assert.deepEqual(b.thread().filter((m) => m.line === 'builder-rerun').map((m) => /^Resumed: its check failed: \S/.test(m.text)), [true], "the repo's own test script names no test, so its line says why it failed");
+  assert.deepEqual(b.thread().filter((m) => m.line === 'builder-rerun').map((m) => m.text), ['Resumed: its check failed on 1 test: gate']);
   assert.deepEqual(await owed(b), []);
 });
 

@@ -98,7 +98,7 @@ test("with Auto-merge off, a call recorded while the tests run holds the build b
   assert.equal(itemOf().merge_ready, undefined);
 });
 
-test('on a GitHub board, a call recorded while the tests run opens no PR and pushes nothing, and builder verified opens it without testing again', async (t) => {
+test('on a GitHub board, a call recorded while the tests run opens no PR and pushes nothing, and builder verified opens it', async (t) => {
   onHome(t);
   const ghDir = path.join(home, 'gh');
   const origin = remoteBoard(() => ({ github: 'owner/project' }));
@@ -108,6 +108,7 @@ test('on a GitHub board, a call recorded while the tests run opens no PR and pus
   await handedBack(await finishWith(passing(calling('Kept the old name')), { env }));
   assert.deepEqual([git(origin, 'branch', '--list', 'me/orch/a1'), opened()], ['', false]);
 
-  finishedUntested(await verify());
+  const verified = await verify();
+  assert.equal(verified.code, 0, verified.err);
   assert.deepEqual([opened(), itemOf().lane], [true, 'review']);
 });

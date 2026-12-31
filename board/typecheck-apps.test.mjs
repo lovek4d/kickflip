@@ -71,18 +71,19 @@ test("a rebase run whose clean merge leaves a type error isn't pushed until the 
   assert.equal(calls(ghDir).filter((a) => a[0] === 'pr' && a[1] === 'create').length, 1);
 });
 
-// A test main gained that imports the store the PR deletes: it passes on main and fails on the rebased branch.
+// A test of the PR's own that imports the store the PR deletes.
 const STORE_TEST = { 'uses-store.test.mjs': "import test from 'node:test';\nimport './apps/web/src/store.mjs';\ntest('uses the store', () => {});\n" };
 
 // docs/adr/2026-12-21-2320-a-rebase-run-hands-back-with-its-tests-still-failing.md
-/** @type {{what: string, gained: Record<string, string>, failure: RegExp}[]} */
+/** @type {{what: string, gained: Record<string, string>, own?: Record<string, string>, failure: RegExp}[]} */
 const STILL_FAILING = [
-  { what: 'its tests', gained: STORE_TEST, failure: /uses-store\.test\.mjs/ },
+  { what: 'its own tests', gained: { 'other.txt': 'main moved\n' }, own: STORE_TEST, failure: /uses-store\.test\.mjs/ },
   { what: "an app's typecheck", gained: NEW_CALLER, failure: /typecheck in apps\/web exited 1/ },
 ];
-for (const { what, gained, failure } of STILL_FAILING) {
+for (const { what, gained, own = {}, failure } of STILL_FAILING) {
   test(`a rebase run with a judgment call hands back while ${what} still fail, pushing nothing and telling the orchestrator why`, async () => {
     const { b, origin, before } = await rebased({ gained });
+    for (const [file, text] of Object.entries(own)) commit(worktree(), file, text, 'test: the store\n\nRefs: A1');
     assert.equal((await b('builder', 'call', 'w/A1', 'Kept the deletion')).code, 0);
     const handed = await b('builder', 'done', 'w/A1', '--text', 'Rebased onto main.');
     assert.equal(handed.code, 0, handed.err);

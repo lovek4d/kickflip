@@ -358,6 +358,14 @@ export const checksRun = (base, say = console.log) => async (dir, { report, watc
   say(`testing ${what}, ${early.length} test files; the land runs the rest`);
   return { ...await runStage(dir, stage, early, { report, watch }), touched };
 };
+// [Only lands, benchmarks and Builds take turns](../docs/adr/2026-12-31-1130-only-lands-benchmarks-and-builds-take-turns.md)
+// What a repo with its own test script runs before its land: nothing, as the script can't be split.
+export const LEFT_TO_LAND = "this repo's own test script runs as the task lands and in the nightly suite, not before";
+// The tests of a build before it lands, a hand-back's or a push's, as passTests' runTests: checksRun, or none in a repo
+// with its own test script. A repo with neither script nor tests refuses, as its land would (repoRun).
+/** @param {{site?: any, base: string, say?: any}} opts */
+export const beforeLandRun = ({ site, base, say = console.log }) => async (dir, opts = {}) => (fs.existsSync(scriptFileOf(site, 'test', dir))
+  ? { ok: true, passed: LEFT_TO_LAND } : repoRun({ site, base, say, nodeRun: checksRun(base, say) })(dir, opts));
 // docs/adr/2026-11-14-1530-a-land-reruns-an-untouched-failing-test-on-main.md
 // Runs test files on base's commit in a checkout of its own (onCheckout). → {failedFiles: the files among them that
 // fail there too, signatures: each one's failures' keys, setupFiles: those that failed before their checks (nodeTests)}.
@@ -422,10 +430,9 @@ export async function untilHostEases({ say = console.log, report, wait = sleep, 
 
 // [Every test run on the host waits in one line](../docs/adr/2026-12-22-0420-every-test-run-on-the-host-waits-in-one-line.md)
 // [One heavy job runs at a time on the host](../docs/adr/2026-12-24-0130-one-heavy-job-runs-at-a-time-on-the-host.md)
-// The one way a land, a hand-back, a PR push, a repo's own test script and the nightly suite get the turn to run tests
-// on the host: fn runs holding the host's turn (turn-line.mjs holdingTurn, whose ask, the card's place in the line, the
-// rest of the options is). outside: they are a change's own few test files, which take no turn and wait only for a
-// benchmark (besideTheLine). Without an onWait of its own each wait, and each change of the card's place, is said, to
+// The one way tests get to run on the host: a land's and the nightly suite's hold its turn (turn-line.mjs holdingTurn,
+// whose ask, the card's place in the line, the rest of the options is). outside: they are a change's own few test files,
+// a builder's, a hand-back's or a PR push's, which take no turn and wait only for a benchmark (besideTheLine). Without an onWait of its own each wait, and each change of the card's place, is said, to
 // say and to report's live line.
 /** @param {string} card @param {() => any} fn
  *  @param {{say?: any, report?: any, onWait?: any, onTurn?: any, asked?: number, site?: any, key?: any, first?: any, check?: boolean, blocked?: boolean, kind?: string, outside?: boolean, signal?: AbortSignal}} [opts] */

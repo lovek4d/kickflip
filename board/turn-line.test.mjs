@@ -6,10 +6,12 @@ import path from 'node:path';
 import test from 'node:test';
 import { holdingLandLock, landLock, moveQueuedLand, queuedAsks } from './land-queue.mjs';
 import { LONG_WAIT_MS, besideTheLine, cardsInLine, heldTurn, holdingTurn, inTurn, lineLocked, lineWaits, nameOf, placeEntry, placeWords, runningNow, startNow, tapEntry, turnEnv, waitingNow } from './turn-line.mjs';
+import { RANK } from './page-enums.mjs';
 import { hubAudit, readAudit } from '../shared/audit.mjs';
 import { takeHold } from '../shared/hold.mjs';
 import { spoken } from '../shared/refs.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
+import { gate } from '../shared/test-helpers.mjs';
 
 function home(t) {
   const dir = tempDir('turn-line-');
@@ -18,7 +20,6 @@ function home(t) {
   t.after(() => { process.env.HOME = old; });
   return dir;
 }
-const gate = () => /** @type {PromiseWithResolvers<void>} */ (Promise.withResolvers());
 // A run that holds the turn until its release: its started resolves with the turn once it has it.
 /** @param {string} card @param {any} [ask] */
 function held(card, ask) {
@@ -51,10 +52,10 @@ async function line(asks, during = async () => {}) {
 const entryOf = async (card) => (await waitingNow()).find((e) => e.card === card);
 const place = (card, target) => lineLocked(async () => placeEntry(await entryOf(card), target ? await entryOf(target) : null));
 
-test('no two kinds of heavy work ever overlap, whichever boards they are of', async (t) => {
+test('no two kinds of heavy work that take turns ever overlap, whichever boards they are of', async (t) => {
   home(t);
   let running = 0;
-  const kinds = ['land', 'check', 'test', 'build', 'benchmark', 'command'];
+  const kinds = ['land', 'check', 'build', 'benchmark'];
   await Promise.all(kinds.flatMap((kind) => ['/a', '/b'].map((site) => holdingTurn(`${site} ${kind}`, async () => {
     assert.equal(++running, 1, `${site} ${kind} runs alone`);
     await new Promise(setImmediate);
@@ -63,21 +64,79 @@ test('no two kinds of heavy work ever overlap, whichever boards they are of', as
   assert.deepEqual(await runningNow(), []);
 });
 
-test("the order: the owner's taps as tapped, those placed by hand, the bumped, the hub's restart, lands, then checks, scripts, builds and commands as asked", async (t) => {
+// [Only lands, benchmarks and Builds take turns](../docs/adr/2026-12-31-1130-only-lands-benchmarks-and-builds-take-turns.md)
+test("the order: the forced, the owner's taps as tapped, those placed by hand, the bumped, the hub's restart, lands, the nightly, a blocked task's land, benchmarks, then main's own build", async (t) => {
   home(t);
   const order = await line([
-    ['command', { check: true, kind: 'command' }],
-    ['check', { check: true, kind: 'check' }],
-    ['script', { check: true, kind: 'test' }],
-    ['build', { check: true, kind: 'build' }],
+    ['main', { check: true, kind: 'build', onYield() {} }],
+    ['blocked benchmark', { check: true, kind: 'benchmark', blocked: true }],
+    ['benchmark', { check: true, kind: 'benchmark' }],
+    ['blocked land', { kind: 'land', blocked: true }],
+    ['nightly', { check: true, kind: 'check' }],
     ['land', { kind: 'land' }],
     ['restart', { kind: 'restart' }],
-    ['bumped', { check: true, kind: 'check', first: true }],
-    ['placed', { check: true, kind: 'command' }],
+    ['bumped', { kind: 'land', first: RANK.bumped }],
+    ['placed', { check: true, kind: 'benchmark' }],
     ['tap 1', { check: true, kind: 'build', tap: true }],
     ['tap 2', { check: true, kind: 'build', tap: true }],
+    ['forced', { kind: 'land', first: RANK.forced }],
   ], () => place('placed'));
-  assert.deepEqual(order, ['tap 1', 'tap 2', 'placed', 'bumped', 'restart', 'land', 'command', 'check', 'script', 'build']);
+  assert.deepEqual(order, ['forced', 'tap 1', 'tap 2', 'placed', 'bumped', 'restart', 'land', 'nightly', 'blocked land', 'benchmark', 'blocked benchmark', 'main']);
+});
+
+test('a benchmark that has its turn holds new commands, waits for the running ones to end, and then runs alone', async (t) => {
+  home(t);
+  const going = gate();
+  const began = gate();
+  const running = besideTheLine('T-1', () => { began.resolve(); return going.promise; }, { kind: 'command' });
+  await began.promise;
+  const said = [];
+  const waits = gate();
+  const measured = gate();
+  const measuring = gate();
+  const benchmark = holdingTurn('T-2', async (turn) => {
+    const waited = await turn.alone({ onWait: (words) => { said.push(spoken(words)); waits.resolve(); } });
+    measuring.resolve();
+    await measured.promise;
+    return [waited, turn.facts().near];
+  }, { kind: 'benchmark', check: true });
+  await waits.promise;
+  let started = false;
+  const held = gate();
+  const later = besideTheLine('T-3', async () => { started = true; }, { kind: 'command', onWait: (_, words) => { said.push(spoken(words)); held.resolve(); } });
+  await held.promise;
+  going.resolve();
+  await measuring.promise;
+  assert.equal(started, false);
+  measured.resolve();
+  assert.deepEqual(await benchmark, [true, []]);
+  await Promise.all([running, later]);
+  assert.deepEqual([started, said], [true, ["until T-1's command ends", "until T-2's benchmark ends"]]);
+});
+
+test("a benchmark's wait for running commands ends at its limit, and it names what still runs", async (t) => {
+  home(t);
+  const going = gate();
+  const began = gate();
+  const running = besideTheLine('T-1', () => { began.resolve(); return going.promise; }, { kind: 'command' });
+  await began.promise;
+  assert.deepEqual(await holdingTurn('T-2', async (turn) => [await turn.alone({ ms: 1 }), turn.facts().near], { kind: 'benchmark', check: true }), [true, ["T-1's command"]]);
+  going.resolve();
+  await running;
+  assert.equal(await holdingTurn('T-2', (turn) => turn.alone(), { kind: 'benchmark', check: true }), false, 'with nothing beside it, it waits for nothing');
+});
+
+test("a command waiting for a benchmark is listed, holds nobody back, and isn't what a yielding build gives way to", async (t) => {
+  home(t);
+  const benchmark = held('T-1', { kind: 'benchmark', check: true });
+  await benchmark.started;
+  const waits = gate();
+  const command = besideTheLine('T-2', async () => {}, { kind: 'command', site: '/sites/a', key: 'w/2', onWait: () => waits.resolve() });
+  await waits.promise;
+  const build = await queued('main', async () => {}, { kind: 'build', check: true, onYield: () => assert.fail('a command beside the line stops no build') });
+  assert.deepEqual([(await waitingNow()).map((e) => e.card), await cardsInLine('/sites/a')], [['main', 'T-2'], { 'w/2': true }]);
+  benchmark.release();
+  await Promise.all([benchmark.done, command, build.done]);
 });
 
 // [The base branch's own build gives way to all other work](../docs/adr/2026-12-29-2115-the-base-branchs-own-build-gives-way-to-all-other-work.md)
@@ -168,12 +227,12 @@ test("a job waiting on its own task's job says its own, and the record goes on n
   const benchmark = await queued('T-2', () => over.promise, { ...own, kind: 'benchmark', onWait: (_, words) => first.push(words) });
   const second = [];
   const moved = gate();
-  const tests = await queued('T-2', async () => {}, { ...own, kind: 'test', onWait: (_, words) => { if (second.push(words) === 2) moved.resolve(); } });
+  const next = await queued('T-2', async () => {}, { ...own, kind: 'benchmark', onWait: (_, words) => { if (second.push(words) === 2) moved.resolve(); } });
   other.release();
   await moved.promise;
   over.resolve();
-  await Promise.all([other.done, benchmark.done, tests.done]);
-  assert.deepEqual(first, ["next, after T-1's tests"]);
+  await Promise.all([other.done, benchmark.done, next.done]);
+  assert.deepEqual(first,["next, after T-1's tests"]);
   assert.deepEqual(second, ['2nd in line, after its own benchmark', 'next, after its own benchmark']);
   assert.deepEqual(readAudit(hubAudit()).at(-1).inputs.behind, ["a T-1's tests", "a T-2's benchmark"]);
 });

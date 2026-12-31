@@ -2,6 +2,8 @@
 
 Status: accepted (lovek4d/kickflip#1948, owner 12/24)
 
+Amended by [only lands, benchmarks and Builds take turns](2026-12-31-1130-only-lands-benchmarks-and-builds-take-turns.md): checks, test scripts and `turn` commands hold no turn, tasks on Force run go before the taps, and benchmarks go after the lands.
+
 Amends:
 
 - [One test suite runs at a time on the host](2026-12-22-0555-one-test-suite-runs-at-a-time-on-the-host.md): the one

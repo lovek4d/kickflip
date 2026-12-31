@@ -1,5 +1,7 @@
 # A land runs its repo's own test script
 
+Amended by [only lands, benchmarks and Builds take turns](2026-12-31-1130-only-lands-benchmarks-and-builds-take-turns.md): the script runs in the land and the nightly suite alone, not in a PR push or the builder's `board.mjs test`.
+
 Every land, PR push, nightly run and builder `board.mjs test` ran `node --test` only. A repo with no `*.test.mjs` files got an ok run of zero tests, so a Swift, Python or static-site repo landed untested. The owner asked on T-502 for a land to run the repo's own tests (T-514), and answered its grill on 11/21. Amends [a board's scripts live in its repo or in kickflip](2026-11-17-1451-a-boards-scripts-live-in-its-repo-or-in-kickflip.md), whose scope becomes build, `build-<target>`, release and test, and [builders run only their own tests and the land runs the affected set once](2026-11-14-0600-builders-run-only-their-own-tests-and-the-land-runs-affected-once.md).
 
 - **Where it lives.** As the release script does: the run's executable `.kickflip/test` on a board whose scripts are in the repo, or the site's `scripts/test` on a board whose scripts are in kickflip (`build-script.mjs scriptFileOf`). Owner: "This should do the same as the build scripts, allow in repo or internal." `board.mjs script set test` writes the kickflip copy, and Board Settings shows a `test` code box after `release`.

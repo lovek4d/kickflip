@@ -9,7 +9,7 @@ import { closeStoppedLands } from './stopped-lands.mjs';
 import { landTo, landTries, settleLand } from './land-moves.mjs';
 import { LAND_STATES } from './land-state.mjs';
 import { landable, takeRerun } from './store.mjs';
-import { at, boardWorktree as worktree, commit, failing, finishWith, git, heldBoard, home, itemOf, launched, lines, onHome, onOrch, passing, read, record, scratchRepo, site, stubTests, tapMerge, threadOf, write } from './board-fixture.mjs';
+import { at, boardWorktree as worktree, commit, failing, finishWith, git, heldBoard, home, itemOf, launched, lines, onHome, onOrch, ownTest, passing, read, record, scratchRepo, site, tapMerge, threadOf, write } from './board-fixture.mjs';
 
 const recordFile = () => at('waves', 'w', 'agents', 'A1.json');
 // The card's land less its time, its own times and its test tries, which tries() reads, each less its start and end.
@@ -84,8 +84,8 @@ test('a land names its process while it runs', async (t) => {
 test("a hand-back's check holds the card's land only while it runs, and its test run is kept as a step of its own", async (t) => {
   onHome(t);
   const seen = path.join(home, 'seen.json');
-  await started(scratchRepo());
-  stubTests(worktree(), `cp '${at('waves', 'w', 'wave.json')}' '${seen}'`);
+  await started(scratchRepo({ nodeTests: true }));
+  ownTest(worktree(), `cp '${at('waves', 'w', 'wave.json')}' '${seen}'`);
   commit(worktree(), 'more.txt', 'more\n', 'test: keep the card as the run sees it');
   await ok('builder', 'call', 'w/A1', 'Kept the old name');
   await ok('builder', 'done', 'w/A1', '--summary', 'Built it.', '--text', 'Checked it.');

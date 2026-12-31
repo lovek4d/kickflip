@@ -16,27 +16,21 @@ const handBackLost = (name, why) => (why === 'changed' ? 'the build changed sinc
 const FIX = 'fix them, commit and run builder done again';
 // What differs between the moments a build is tested at.
 // turn: its place in the host's line, or outside for a run that takes no turn (test-runs.mjs testTurn); undone: what a refusal left undone, or what to do
-// about it; marks: whether a pass marks the commit tested, with excused, the failing files it was excused; toLand: whether
+// about it; marks: whether a pass marks the commit tested; toLand: whether
 // a failure the base shares in another way is left to the land; lost: the refusal of a build whose task stopped wanting it.
-// [A hand-back runs the change's own tests and the repo checks](../docs/adr/2026-12-22-0515-a-hand-back-runs-the-changes-own-tests-and-the-repo-checks.md):
-// a check is a hand-back's; a whole one and a rebase run's test the full set, as a land does.
-/** @type {Record<string, {turn: {check?: boolean, outside?: boolean}, undone: string, marks: (excused?: string[]) => boolean, toLand?: boolean, lost: (name: string, why: string) => string}>} */
+// [Only lands, benchmarks and Builds take turns](../docs/adr/2026-12-31-1130-only-lands-benchmarks-and-builds-take-turns.md):
+// a land alone tests the full set, in a turn. A check is a hand-back's, a rebase check a rebase run's, and a push a PR's.
+/** @type {Record<string, {turn: {outside?: boolean}, undone: string, marks?: boolean, toLand?: boolean, lost: (name: string, why: string) => string}>} */
 const PURPOSES = {
   land: {
     turn: {},
     undone: 'nothing merged',
-    marks: () => true,
+    marks: true,
     lost: (name) => `not landed: ${name} was closed, sent back or stopped while its land ran`,
   },
-  push: {
-    turn: {},
-    undone: 'nothing was pushed',
-    marks: () => true,
-    lost: notPushed,
-  },
-  check: { turn: { outside: true }, undone: FIX, marks: () => false, toLand: true, lost: handBackLost },
-  'whole check': { turn: { check: true }, undone: FIX, marks: (excused) => !excused, toLand: true, lost: handBackLost },
-  'rebase check': { turn: { check: true }, undone: 'nothing was pushed', marks: (excused) => !excused, toLand: true, lost: handBackLost },
+  push: { turn: { outside: true }, undone: 'nothing was pushed', lost: notPushed },
+  check: { turn: { outside: true }, undone: FIX, toLand: true, lost: handBackLost },
+  'rebase check': { turn: { outside: true }, undone: 'nothing was pushed', toLand: true, lost: handBackLost },
 };
 
 // [A build nobody wants any more leaves the test gate at once](../docs/adr/2026-12-23-1830-a-build-nobody-wants-any-more-leaves-the-test-gate-at-once.md)
@@ -138,7 +132,7 @@ export async function throughTestGate(purpose, { dir, repo, branch, base, name, 
       return e.failsOnBase;
     });
     if (excused) await found(excused);
-    if (marks(excused)) markTested(repo, branch, at.head);
+    if (marks) markTested(repo, branch, at.head);
   };
   const untilMovedOn = async () => {
     for (;;) {
@@ -167,8 +161,8 @@ export async function throughTestGate(purpose, { dir, repo, branch, base, name, 
   }
 }
 
-// refs/kickflip/tested/<branch> (worktree.mjs testedRef) keeps the commit whose whole set passed last, by the purposes
-// that mark one. testedAsIs: it holds head's tree and sits on base as it is now, so its pass holds for head.
+// refs/kickflip/tested/<branch> (worktree.mjs testedRef) keeps the commit whose whole set passed last, in a
+// land. testedAsIs: it holds head's tree and sits on base as it is now, so its pass holds for head.
 const markTested = (repo, branch, commit) => git(repo, 'update-ref', testedRef(branch), commit);
 export function testedAsIs(repo, branch, head, base) {
   const tested = git(repo, 'rev-parse', '--verify', '--quiet', testedRef(branch)).out;

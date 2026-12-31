@@ -15,7 +15,7 @@ const recordFile = () => at('waves', 'w', 'agents', 'A1.json');
 const setA1 = (fields) => { const file = at('waves', 'w', 'wave.json'); const w = read(file); Object.assign(w.items.find((i) => i.id === 'A1'), fields); write(file, w); };
 const onGitHub = () => {
   const ghDir = path.join(home, 'gh');
-  remoteBoard(() => ({ github: 'owner/project' }));
+  remoteBoard(() => ({ github: 'owner/project' }), { nodeTests: true });
   const env = { PATH: `${fakeGh(ghDir)}:${process.env.PATH}` };
   return { ghDir, b: (...args) => boardWith(['--site', 'orch', ...args], env) };
 };
@@ -77,8 +77,8 @@ const rebaseHandedBack = async (files = {}) => {
 const built = async () => buildBoard(await readSnapshot(site('orch'), await outsideData(site('orch')))).items;
 const card = async () => (await built()).find((i) => i.key === 'w/A1');
 const resumesDue = async () => launchesDue(await built()).filter((d) => d.run === 'rerun').map((d) => d.key);
-// The repo's own test script, failing.
-const FAILS = { '.kickflip/test': '#!/bin/sh\necho "work breaks"\nexit 1\n' };
+// A test of the change's own, failing.
+const FAILS = { 'work.test.mjs': "import test from 'node:test';\ntest('work', () => { throw new Error('work breaks'); });\n" };
 
 test('builder resume on a task whose rebase run handed back moves it to In Progress, its resume due to launch, and it reads In Review again once up', async (t) => {
   onHome(t);

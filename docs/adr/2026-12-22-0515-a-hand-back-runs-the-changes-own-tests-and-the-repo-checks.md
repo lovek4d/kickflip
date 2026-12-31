@@ -2,6 +2,8 @@
 
 Status: accepted (lovek4d/kickflip#1828)
 
+Amended by [only lands, benchmarks and Builds take turns](2026-12-31-1130-only-lands-benchmarks-and-builds-take-turns.md): no hand-back runs the whole set, and one in a repo with its own test script runs no test.
+
 Amends:
 
 - [A build hands back only once its land's tests pass](2026-12-10-1303-a-build-hands-back-only-once-its-lands-tests-pass.md):

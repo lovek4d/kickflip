@@ -61,10 +61,9 @@ function squash(dir, repo, onto, branch, { base, commit, title }) {
   }
 }
 
-// The worktree dir's branch rebased onto onto (a ref in repo, which base names in messages) when it isn't on it yet, a
-// land's own step and that of a hand-back that runs the whole set (finish.mjs testHandBack). A conflict is refused, naming the files, with the
+// The worktree dir's branch rebased onto onto (a ref in repo, which base names in messages) when it isn't on it yet. A conflict is refused, naming the files, with the
 // rebase undone; again is what the refusal tells the builder to run next.
-export async function rebaseOnto(dir, repo, onto, { branch, base, say = console.log, again }) {
+async function rebaseOnto(dir, repo, onto, { branch, base, say = console.log, again }) {
   if (git(repo, 'merge-base', '--is-ancestor', onto, branch).ok) return;
   await registerMergeDrivers(dir);
   const rebased = git(dir, 'rebase', '--quiet', onto);

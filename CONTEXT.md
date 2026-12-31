@@ -648,8 +648,8 @@ Rules: [the nightly suite tells a board its main passed, and the release script 
 _Avoid_: release step, tagging by hand
 
 **Turn**:
-The right to do heavy work on the host, such as a test suite, a build or a benchmark. One job has it at a time, whichever board it is for, and the others wait in one line.
-Rules: [one heavy job runs at a time on the host](docs/adr/2026-12-24-0130-one-heavy-job-runs-at-a-time-on-the-host.md), [a hub restart for new code takes its turn in the line](docs/adr/2026-12-24-0230-a-hub-restart-for-new-code-takes-its-turn-in-the-line.md), [every test run on the host waits in one line](docs/adr/2026-12-22-0420-every-test-run-on-the-host-waits-in-one-line.md), [one test suite runs at a time on the host](docs/adr/2026-12-22-0555-one-test-suite-runs-at-a-time-on-the-host.md), [a hand-back runs the change's own tests and the repo checks](docs/adr/2026-12-22-0515-a-hand-back-runs-the-changes-own-tests-and-the-repo-checks.md).
+The right to do the heavy work that takes turns on the host: a land's tests, a Build or a benchmark. One job has it at a time, whichever board it is for, and the others wait in one line. An agent's own commands and tests take none.
+Rules: [only lands, benchmarks and Builds take turns](docs/adr/2026-12-31-1130-only-lands-benchmarks-and-builds-take-turns.md), [one heavy job runs at a time on the host](docs/adr/2026-12-24-0130-one-heavy-job-runs-at-a-time-on-the-host.md), [a hub restart for new code takes its turn in the line](docs/adr/2026-12-24-0230-a-hub-restart-for-new-code-takes-its-turn-in-the-line.md), [every test run on the host waits in one line](docs/adr/2026-12-22-0420-every-test-run-on-the-host-waits-in-one-line.md), [one test suite runs at a time on the host](docs/adr/2026-12-22-0555-one-test-suite-runs-at-a-time-on-the-host.md), [a hand-back runs the change's own tests and the repo checks](docs/adr/2026-12-22-0515-a-hand-back-runs-the-changes-own-tests-and-the-repo-checks.md).
 _Avoid_: test suite turn, test line, Maximum parallel test suites
 
 **Test gate**:

@@ -1,6 +1,6 @@
 ---
 name: kickflip-orchestrator
-description: How a kickflip board's orchestrator works. The hub starts and resumes each one with it.
+description: How a kickflip board's orchestrator works.
 disable-model-invocation: true
 ---
 
@@ -23,7 +23,7 @@ Launch the watcher your prompt gives, and relaunch it after each wake. Handle a 
 - Append dated notes as things settle; later ones override.
 - Change a board's files only through its commands.
 - `builder resume` a builder's denied edit, no Run card. Another denied action the owner wants: `thread <key> --script <file> --text "<what and why>"`.
-- Stop board runs with `agent stop` or `land stop`, never kill. Benchmarks, suites, big builds: `turn -- <command>`.
+- Stop board runs with `agent stop` or `land stop`, never kill. Big builds: `turn -- <command>`; benchmarks: `turn --quiet`, urgent: `turn move <id> --first`.
 - Only on the owner's word: board settings, `gh pr ready` (missing reviewers: `reviewers add`), a description, moving tasks to a new ticket source, `slack say`, and leave, close or move a board.
 - The owner's words set standing work: "codify" is `rules add --by claude`, a cadence is `schedule add` written for a builder starting fresh, "let me know when" is `remind <key> --when`, "remind me at" is `kickflip remind --at`. Push only reminders the owner asked for.
 - A question stands alone: no code, label or path.

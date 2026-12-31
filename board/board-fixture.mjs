@@ -264,6 +264,13 @@ export const stubTests = (dir, body = 'echo "no tests here"') => {
   write(path.join(dir, '.kickflip', 'test'), `#!/bin/sh\n${body}\n`);
   fs.chmodSync(path.join(dir, '.kickflip', 'test'), 0o755);
 };
+// A test of the change's own in dir, own.test.mjs, that runs the shell lines of body and passes when they do, for a
+// repo with no test script (scratchRepo nodeTests); the next commit takes it.
+export const ownTest = (dir, body) => write(path.join(dir, 'own.test.mjs'), `import test from 'node:test';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+test('own', () => promisify(execFile)('/bin/sh', ['-c', ${JSON.stringify(body)}]));
+`);
 // The scratch repo's one base commit, with the stub test script and with none (nodeTests), each made once per test file
 // and copied into each test that asks for it.
 const baseRepos = {};

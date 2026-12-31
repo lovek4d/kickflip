@@ -266,13 +266,13 @@ test('board.mjs test with no test file changed runs nothing and passes', (t) => 
   assert.equal(testCommand(dir), 'the change adds or edits no test file; the land runs the tests it affects\n');
 });
 
-// docs/adr/2026-11-21-2310-a-land-runs-its-repos-own-test-script.md
-test("board.mjs test in a repo with a test script runs it whole, handed the base, in place of the test files the change adds", (t) => {
+// [Only lands, benchmarks and Builds take turns](../docs/adr/2026-12-31-1130-only-lands-benchmarks-and-builds-take-turns.md)
+test('board.mjs test in a repo with a test script runs nothing, saying when the script runs', (t) => {
   const dir = repo(t);
   put(dir, 'lone.test.mjs', "import test from 'node:test';\ntest('lone breaks', () => { throw new Error('no'); });\n");
-  put(dir, '.kickflip/test', '#!/bin/sh\necho "handed $1"\n');
+  put(dir, '.kickflip/test', '#!/bin/sh\nexit 1\n');
   fs.chmodSync(path.join(dir, '.kickflip', 'test'), 0o755);
-  assert.equal(testCommand(dir), 'testing with .kickflip/test, handed main\n.kickflip/test passed: handed main\n');
+  assert.match(testCommand(dir), /^nothing ran: this repo's own test script runs as the task lands and in the nightly suite, not before\. Test what you changed with the repo's own tools.*\n$/);
 });
 
 test('board.mjs test fails naming each failing test', (t) => {

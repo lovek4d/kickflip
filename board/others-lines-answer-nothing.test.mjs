@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { BOARD, ORCHESTRATOR, asActor, stampEnv } from './actor.mjs';
 import { unansweredOn } from './messages.mjs';
-import { board, boardWith, boardWorktree, commit, home, lines, onHome, onOrch, read, scratchRepo, site, threadOf, write } from './board-fixture.mjs';
+import { board, boardWith, boardWorktree, commit, home, lines, onHome, onOrch, ownTest, read, scratchRepo, site, threadOf, write } from './board-fixture.mjs';
 import { replyFirst } from './cards.mjs';
 import { buildBoard, orchestratorWaits } from './domain.mjs';
 import { readyLand } from './ready-land.mjs';
@@ -73,8 +73,9 @@ const waitsOnOwnerWord = () => orchestratorWaits(buildBoard({ now: Date.now(), o
   files: [{ slug: 'w', agents: { A1: {} }, itemFile: read(path.join(home, '.claude', 'waves', 'w', 'wave.json')) }] })).some((w) => w.key === 'w/A1' && w.kind === 'reply');
 const written = (from) => threadOf().slice(from);
 const built = async () => {
-  const repo = scratchRepo();
+  const repo = scratchRepo({ nodeTests: true });
   assert.equal((await onOrch('builder', 'start', 'w/A1', '--worktree', '--repo', repo)).code, 0);
+  ownTest(boardWorktree(), 'true');
   commit(boardWorktree(), 'work.txt', 'built\n', 'feat: work\n\nRefs: A1');
 };
 

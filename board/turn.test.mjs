@@ -11,11 +11,12 @@ import { at, boardWorktree as worktree, closeTask, home, launched, onHome, onOrc
 import { ORCHESTRATOR, asActor, stampEnv } from './actor.mjs';
 import { passNews, takeNews } from './builder-news.mjs';
 import { kickflipDir, ticketName, writeTicket } from './land-queue.mjs';
+import { RANK } from './page-enums.mjs';
 import { lineLines, moveEntry, reportLines, startEntry, stopHolder } from './turn.mjs';
 import { holdingTurn, runningNow, waitingNow } from './turn-line.mjs';
 import { audit, hubAudit } from '../shared/audit.mjs';
 import { pidAlive } from '../shared/process-tree.mjs';
-import { ended, nodeWrites, shAwaits, shWrites, until, untilTestEnds, writeWhole, written } from '../shared/test-helpers.mjs';
+import { ended, gate, nodeWrites, shAwaits, shWrites, until, untilTestEnds, writeWhole, written } from '../shared/test-helpers.mjs';
 
 const CLI = fileURLToPath(new URL('./bin/board.mjs', import.meta.url));
 const KEY = 'w/A1';
@@ -41,7 +42,12 @@ function turn(t, words, { cwd = home, env = {}, on = [] } = {}) {
 }
 // The pids the script of run's command writes in the file name, once it has.
 const pidsIn = async (name, run) => (await written(path.join(home, name), run.done)).trim().split(' ').map(Number);
-const gate = () => /** @type {PromiseWithResolvers<void>} */ (Promise.withResolvers());
+// The running entry which picks, once it records what leads its command, a moment after that starts: a stop needs it.
+async function leading(which) {
+  let entry;
+  await until(async () => { entry = (await runningNow()).find(which); return entry?.leader; }, "the command's leader was never recorded");
+  return entry;
+}
 // The turn held in this process until its release.
 /** @param {string} card @param {any} [ask] */
 async function hold(card, ask) {
@@ -92,15 +98,35 @@ test('a command from any folder, with no task or board, has its own output and e
   assert.deepEqual(await runningNow(), []);
 });
 
-test('a command waits its turn, saying where, and a command it starts waits for nothing', async (t) => {
+// [Only lands, benchmarks and Builds take turns](../docs/adr/2026-12-31-1130-only-lands-benchmarks-and-builds-take-turns.md)
+test('a command runs at once beside a land and waits only for a benchmark, saying so, and a command it starts waits for nothing', async (t) => {
   onHome(t);
-  const first = await hold('T-9');
+  const land = await hold('T-9');
+  assert.equal((await turn(t, ['--', 'echo beside']).done).out, 'beside\n');
+  await land.release();
+  const first = await hold('T-9', { kind: 'benchmark', check: true });
   const inner = `${process.execPath} ${CLI} turn -- echo inner`;
   const run = turn(t, ['--', inner]);
-  await run.says("waiting: next, after T-9's tests\n");
+  await run.says("waiting: until T-9's benchmark ends\n");
   await first.release();
   const { code, out, err } = await run.done;
   assert.deepEqual([code, out], [0, 'inner\n'], err);
+});
+
+test('a benchmark waits its turn behind a land, is refused inside another command, and is never started twice', async (t) => {
+  onHome(t);
+  const land = await hold('T-9');
+  const first = turn(t, ['--quiet', '--', 'echo measured']);
+  await first.says("waiting: next, after T-9's tests\n");
+  const second = await turn(t, ['--quiet', '--', 'echo measured']).done;
+  assert.deepEqual([second.code, second.out], [1, '']);
+  assert.match(second.err, /this benchmark is waiting already \(\w{4}\), since .*, so no second one starts/);
+  const inside = await turn(t, ['--', `${process.execPath} ${CLI} turn --quiet -- echo never`]).done;
+  assert.equal(inside.out, '');
+  assert.match(inside.err, /a benchmark inside another command never runs alone/);
+  await land.release();
+  assert.equal((await first.done).out, 'measured\n');
+  assert.equal((await turn(t, ['--quiet', '--', 'echo measured']).done).out, 'measured\n', 'one that has ended runs again');
 });
 
 // [A busy host holds only builder agents and heavy work](../docs/adr/2026-12-29-0510-a-busy-host-holds-only-builder-agents-and-heavy-work.md)
@@ -144,10 +170,10 @@ test("a builder's command writes its waits on its task's live line, and new word
   const opts = { cwd: worktree(), env, on: ['--site', 'orch'] };
   assert.equal((await turn(t, ['--', 'true'], opts).done).code, 0);
   assert.match(threadOf().filter((m) => m.kind === 'status').at(-1).text, /its command ended/);
-  const first = await hold('T-9');
+  const first = await hold('T-9', { kind: 'benchmark', check: true });
   const waiting = turn(t, ['--', 'echo never'], opts);
   await waiting.says('waiting: ');
-  assert.ok(threadOf().some((m) => /waiting: next, after T-9's tests/.test(m.text)), 'its task says what it waits behind');
+  assert.ok(threadOf().some((m) => /waiting: until T-9's benchmark ends/.test(m.text)), 'its task says what it waits for');
   await say('Make it a button');
   const left = await waiting.done;
   assert.deepEqual([left.code, left.out], [75, '']);
@@ -184,28 +210,41 @@ test("a stop ends a child of the holder's child, says who and why on its task, a
   onHome(t);
   await building();
   // The brackets are a shell of their own, whose child the sleep is.
-  const run = turn(t, ['--', `(sleep 600 & ${shWrites(path.join(home, 'stopped'), '$$ $!')}; wait); echo after`], { cwd: worktree(), env: stampEnv('builder', BUILDER.run), on: ['--site', 'orch'] });
+  const run = turn(t, ['--quiet', '--', `(sleep 600 & ${shWrites(path.join(home, 'stopped'), '$$ $!')}; wait); echo after`], { cwd: worktree(), env: stampEnv('builder', BUILDER.run), on: ['--site', 'orch'] });
   const pids = await pidsIn('stopped', run);
-  // The command runs a moment before its turn records what leads it, which a stop needs.
-  await until(async () => (await runningNow())[0]?.leader, "the command's leader was never recorded");
+  await leading((e) => e.kind === 'benchmark');
   const next = await queued('T-9', async () => 'ran');
   const { lines } = await orchestrator(() => stopHolder('it hangs'));
-  assert.match(lines[0], /'s command stopped by orchestrator: it hangs$/);
+  assert.match(lines[0], /'s benchmark stopped by orchestrator: it hangs$/);
   const stopped = await run.done;
   assert.ok(stopped.code > 0);
   assert.match(stopped.err, /^stopped by orchestrator: it hangs$/m);
   await ended(pids);
   assert.equal(await next.done, 'ran');
-  assert.match(threadOf().findLast((m) => m.line === 'run-stopped').text, /'s command stopped by orchestrator: it hangs$/);
+  assert.match(threadOf().findLast((m) => m.line === 'run-stopped').text, /'s benchmark stopped by orchestrator: it hangs$/);
+});
+
+test('a stop with an id ends that command beside the line, and leaves the holder', async (t) => {
+  onHome(t);
+  const land = await hold('T-9');
+  const run = turn(t, ['--', `${shWrites(path.join(home, 'beside'), '$$')}; sleep 600`]);
+  const pids = await pidsIn('beside', run);
+  const { id } = await leading((e) => e.beside);
+  await assert.rejects(orchestrator(() => stopHolder('why', { id: 'none' })), /nothing running has the id none/);
+  await orchestrator(() => stopHolder('it hangs', { id }));
+  assert.match((await run.done).err, /^stopped by orchestrator: it hangs$/m);
+  await ended(pids);
+  assert.deepEqual((await runningNow()).map((e) => e.card), ['T-9']);
+  await land.release();
 });
 
 // [One way to stop everything a run started](../docs/adr/2026-12-24-1210-one-way-to-stop-everything-a-run-started.md)
-test('what a command left running as it ended is stopped before the next in line starts', async (t) => {
+test('what a benchmark left running as it ended is stopped before the next in line starts', async (t) => {
   onHome(t);
   const go = path.join(home, 'go-on');
   // The one left is in a process group of its own by the time it writes its pid.
   const write = 'setpgrp(0, 0); my $f = shift; open(F, ">", "$f.part"); print F $$; close(F); rename("$f.part", $f); exec @ARGV';
-  const run = turn(t, ['--', `perl -e '${write}' '${path.join(home, 'left')}' sleep 600 & ${shAwaits(go)}`]);
+  const run = turn(t, ['--quiet', '--', `perl -e '${write}' '${path.join(home, 'left')}' sleep 600 & ${shAwaits(go)}`]);
   const [left] = await pidsIn('left', run);
   const next = await queued('T-9', async () => pidAlive(left));
   writeWhole(go, '');
@@ -314,27 +353,30 @@ test("an orchestrator moves any board's entry or starts it now, a builder is ref
   const order = [];
   const runs = [];
   for (const [card, ask] of /** @type {[string, any][]} */ ([['T-1', {}], ['T-2', { site: site('orch'), key: KEY }], ['T-3', {}]])) {
-    runs.push((await queued(card, async () => { order.push(card); }, { kind: 'command', ...ask })).done);
+    runs.push((await queued(card, async () => { order.push(card); }, { kind: 'benchmark', check: true, ...ask })).done);
   }
   const ids = Object.fromEntries((await waitingNow()).map((e) => [e.card, e.id]));
   const id = (card) => ids[card];
   for (const act of [() => moveEntry(id('T-3'), { first: true }), () => startEntry(id('T-3')), () => stopHolder('why')]) await assert.rejects(asActor(BUILDER, act), /is an orchestrator's/);
   await orchestrator(() => moveEntry(id('T-2'), { first: true }));
-  assert.equal(threadOf().findLast((m) => m.line === 'land-moved-first').text, "T-2's command moved first in line by orchestrator");
+  assert.equal(threadOf().findLast((m) => m.line === 'land-moved-first').text, "T-2's benchmark moved first in line by orchestrator");
   await orchestrator(() => moveEntry(id('T-3'), { before: id('T-1') }));
   assert.deepEqual((await waitingNow()).map((e) => e.card), ['T-2', 'T-3', 'T-1']);
   const listed = await lineLines();
   assert.match(listed[0], /^running: T-0's tests \(\w{4}\), since /);
-  assert.match(listed[1], /^1\. Orch T-2's command \(\w{4}\), waiting \d+s, placed by hand$/);
+  assert.match(listed[1], /^1\. Orch T-2's benchmark \(\w{4}\), waiting \d+s, placed by hand$/);
   const gone = id('T-1');
   await orchestrator(() => startEntry(gone));
   await runs[0];
   assert.deepEqual(order, ['T-1'], 'it runs beside the holder');
-  await assert.rejects(orchestrator(() => moveEntry(gone, { first: true })), new RegExp(`T-1's command \\(${gone}\\) ended already`));
+  await assert.rejects(orchestrator(() => moveEntry(gone, { first: true })), new RegExp(`T-1's benchmark \\(${gone}\\) ended already`));
   await assert.rejects(orchestrator(() => startEntry('none')), /nothing in the line has the id none/);
   runs.push((await queued('/orch main', () => {}, { kind: 'build', check: true, id: 'main', onYield() {} })).done);
   await assert.rejects(orchestrator(() => moveEntry('main', { first: true })), /goes after all other work unless the owner starts it/);
   assert.match((await lineLines()).at(-1), /^3\. .*main's build \(main\), waiting \d+s, after all other work$/);
+  runs.push((await queued('T-4', () => {}, { id: 'forced', first: RANK.forced })).done);
+  await assert.rejects(orchestrator(() => moveEntry('forced', { first: true })), /is on Force run, which goes first already/);
+  await assert.rejects(orchestrator(() => moveEntry(id('T-3'), { before: 'forced' })), /is on Force run, which nothing goes before/);
   await first.release();
   await Promise.all(runs);
   assert.deepEqual(order, ['T-1', 'T-2', 'T-3']);

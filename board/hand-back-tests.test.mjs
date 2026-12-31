@@ -123,60 +123,18 @@ test("a land that fails a test the hand-back didn't run resumes the builder with
   assert.deepEqual([record().rerun.text, itemOf().land.reason], [`Its merge failed: ${first}`, first]);
 });
 
-// A repo's own test script, as the scratch repo's stub is, runs whole, so its hand-back is a land's run: in a turn,
-// rebased, and marked tested.
-test("a hand-back in a repo with its own test script waits in the lands' line, as a check, rebases once its turn starts, and its land runs no tests", async (t) => {
+// [Only lands, benchmarks and Builds take turns](../docs/adr/2026-12-31-1130-only-lands-benchmarks-and-builds-take-turns.md)
+test("a hand-back in a repo with its own test script runs no test and leaves its branch as it is, and the script runs whole as it lands", async (t) => {
   onHome(t);
   const repo = scratchRepo();
   await started(repo);
-  const turn = Promise.withResolvers();
-  const over = Promise.withResolvers();
-  const ahead = testTurn('#9', () => { turn.resolve(null); return over.promise; }, {});
-  await turn.promise;
-  // The hand-back's ask joins the line behind #9's run: main moves there, and #9's run ends.
-  let ask;
-  const { renameSync } = fs;
-  const mocked = t.mock.method(fs, 'renameSync', (from, to) => {
-    renameSync(from, to);
-    if (ask || !String(to).includes('landtest.queue')) return;
-    ask = JSON.parse(fs.readFileSync(to, 'utf8'));
-    commit(repo, 'later.txt', 'main moved\n');
-    over.resolve(null);
-  });
-  const handed = await done();
-  mocked.mock.restore();
-  await ahead;
-  assert.equal(handed.code, 0, handed.err);
-  assert.deepEqual([ask.key, ask.check, ask.blocked], ['w/A1', true, false]);
-  assert.ok(handed.out.includes('rebased me/orch/a1 onto main'), handed.out);
-  assert.ok(handed.out.includes('.kickflip/test passed'), handed.out);
-  const landed = await verified();
-  assert.equal(landed.code, 0, landed.err);
-  assert.ok(landed.out.includes('was tested on main as it is now; not testing it again'), landed.out);
-  assert.equal(landed.out.includes('.kickflip/test passed'), false, landed.out);
-});
-
-test('in a repo with its own test script, a branch that conflicts with main fails its check before the script runs, naming the files', async () => {
-  const repo = scratchRepo();
-  await started(repo, { 'shared.txt': 'branch\n' });
-  commit(repo, 'shared.txt', 'main\n');
-  const failed = await done();
-  assert.equal(failed.code, 1, failed.out);
-  assert.match(failed.err, /rebasing me\/orch\/a1 onto main conflicts in shared\.txt; resolve it in .* and run builder done again/);
-  assert.equal(failed.out.includes('.kickflip/test passed'), false, failed.out);
-  assert.deepEqual(checkFailedWith(), ['failed', true, failed.err.split('\n')[0]]);
-  assert.equal(git(repo, 'for-each-ref', 'refs/kickflip'), '');
-  assert.equal(git(boardWorktree(), 'status', '--porcelain'), '');
-});
-
-test('in a repo with its own test script, a branch already on main is not rewritten by its hand-back, and a main that moves after it is tested again', async () => {
-  const repo = scratchRepo();
-  await started(repo);
+  commit(repo, 'later.txt', 'main moved\n');
   const before = git(boardWorktree(), 'rev-parse', 'HEAD');
   const handed = await done();
   assert.equal(handed.code, 0, handed.err);
-  assert.equal(git(boardWorktree(), 'rev-parse', 'HEAD'), before);
-  commit(repo, 'later.txt', 'main moved\n');
+  assert.match(handed.out, /^this repo's own test script runs as the task lands and in the nightly suite, not before$/m);
+  assert.doesNotMatch(handed.out, /\.kickflip\/test passed/);
+  assert.deepEqual([git(boardWorktree(), 'rev-parse', 'HEAD'), git(repo, 'for-each-ref', 'refs/kickflip')], [before, '']);
   const landed = await verified();
   assert.equal(landed.code, 0, landed.err);
   assert.ok(landed.out.includes('rebased me/orch/a1 onto main'), landed.out);

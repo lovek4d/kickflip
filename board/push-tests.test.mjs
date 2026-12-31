@@ -30,8 +30,8 @@ async function built(t, { files = {}, ...opts } = {}) {
 }
 const pushedTo = (origin) => git(origin, 'branch', '--list', 'me/orch/a1') !== '';
 
-test("a test already failing on main refuses neither the hand-back nor the push after it, and the draft PR opens", async (t) => {
-  const origin = await built(t, { nodeTests: true, files: { 'old.test.mjs': BROKEN } });
+test("a check of the repo's already failing on main refuses neither the hand-back nor the push after it, and the draft PR opens", async (t) => {
+  const origin = await built(t, { nodeTests: true, files: { 'old.test.mjs': BROKEN, 'board/test-map.json': JSON.stringify({ checks: ['old.test.mjs'] }) } });
   assert.equal((await b('builder', 'call', 'w/A1', 'Kept the name')).code, 0);
   const handed = await b('builder', 'done', 'w/A1', '--summary', 'Built it.', '--text', 'Checked it.');
   assert.equal(handed.code, 0, handed.err);

@@ -9,13 +9,14 @@ import { actorNow } from './actor.mjs';
 import { onPath } from './background.mjs';
 import { BoardError } from './checks.mjs';
 import { startKept } from './kept.mjs';
+import { goesFirst } from './land-queue.mjs';
 import { isForced, rankOn } from './owner-marks.mjs';
 import { RANK } from './page-enums.mjs';
 import { pidLines, startsBy } from './runs.mjs';
 import { orchestratorDid } from './stop-words.mjs';
 import { lengthWords } from './test-limits.mjs';
 import { untilHostEases } from './test-runs.mjs';
-import { BENCHMARK, holdFile, holderOf, holdingTurn, inTurn, lineLocked, markStopped, nameOf, placeEntry, runningNow, sayEntry, startNow, turnArgv, turnEnv, waitingEntry, waitingNow } from './turn-line.mjs';
+import { BENCHMARK, besideTheLine, holdFile, holderOf, holdingTurn, inTurn, insideAside, lineLocked, markStopped, nameOf, placeEntry, runningNow, sayEntry, startNow, turnArgv, turnEnv, waitingEntry, waitingNow } from './turn-line.mjs';
 import { CLOSED, STOPPED, watchTask } from './task-watch.mjs';
 import { hubAudit, readAudit } from '../shared/audit.mjs';
 import { saying, spoken } from '../shared/refs.mjs';
@@ -81,32 +82,50 @@ async function runCommand(argv, dir, turn, signal) {
 
 // What stopped a command for new words exits with, sysexits' EX_TEMPFAIL: run it again later.
 const AGAIN = 75;
-// `turn -- <command>`: argv run holding the host's turn, its output and exit code its own; this command's lines go to
-// stderr. quiet: a benchmark, whose last line says whether it ran alone. now: beside whatever holds the turn, a
+// The benchmark argv in dir that waits or runs already, or null. A tool call made again once its board server restarted
+// knows nothing of the run it started (mcp.mjs landers).
+const sameBenchmark = async (command, dir) => [...await runningNow({ peek: true }), ...await waitingNow()].find((e) => e.kind === BENCHMARK && e.command === command && e.dir === dir) ?? null;
+// [Only lands, benchmarks and Builds take turns](../docs/adr/2026-12-31-1130-only-lands-benchmarks-and-builds-take-turns.md)
+// `turn -- <command>`: argv run beside the line, once no benchmark has the turn, its output and exit code its own; this
+// command's lines go to stderr. quiet: a benchmark, which holds the host's turn and runs once what is beside it has
+// ended, and whose last line says whether it ran alone. now: beside a benchmark too, a
 // small command, so the only one a busy host doesn't hold but one inside a turn, which is running work. New words
 // for the build in dir's checkout end it, waiting or running, as they end its `board test`, and so does its task's close.
 /** @param {any} site @param {string[]} argv @param {{dir?: string, quiet?: boolean, now?: boolean}} flags */
 export async function runInTurn(site, argv, { dir: at = '.', quiet = false, now = false }) {
   const dir = path.resolve(at);
+  const command = argv.join(' ');
+  if (quiet && await insideAside()) fail('a benchmark inside another command never runs alone: run it as its own turn --quiet');
+  const same = quiet && await sameBenchmark(command, dir);
+  if (same) fail(`this benchmark is ${same.started ? 'running' : 'waiting'} already (${same.id}), since ${clock(same.started ?? same.queued)}, so no second one starts; its output goes to the call that started it, and turn lists it`);
   const checkout = checkoutOf(dir);
   const task = await taskOf(site, checkout);
   const watch = task.key ? watchTask(site, task.key, checkout) : null;
   const signal = watch?.signal;
   /** @param {import('../shared/refs.mjs').Said} line */
   const say = async (line) => { await task.say?.(line); console.error(spoken(line)); };
+  const waiting = (place) => say(saying(place, (words) => `waiting: ${words}`));
   const waits = !now && !await inTurn();
+  const eased = async () => {
+    if (waits && await untilHostEases({ say: console.error, report: task.report, forced: task.forced, signal })) await say('the host eased, running its command');
+  };
   let facts;
   try {
-    const { code, began, ended } = await holdingTurn(task.name, async (turn) => {
-      if (waits && await untilHostEases({ say: console.error, report: task.report, forced: task.forced, signal })) await say('the host eased, running its command');
+    const { code, began, ended } = await (quiet ? holdingTurn : besideTheLine)(task.name, async (turn) => {
+      await eased();
+      // The host can turn busy again during that wait.
+      if (quiet && await turn.alone({ signal, onWait: waiting })) {
+        await say('its wait is over, running its command');
+        await eased();
+      }
       const ran = await runCommand(argv, dir, turn, signal);
       facts = turn.facts();
       // The board counts how long the agent has been quiet from here (silence.mjs).
       if (!signal?.aborted) await task.say?.('its command ended');
       return ran;
     }, {
-      site, key: task.key, first: task.first, check: true, kind: quiet ? BENCHMARK : 'command', now, command: argv.join(' '), dir, signal,
-      onWait: (_, place) => say(saying(place, (at) => `waiting: ${at}`)), onTurn: () => (signal?.aborted ? undefined : say('its turn came, running its command')),
+      site, key: task.key, first: task.first, check: true, kind: quiet ? BENCHMARK : 'command', now, command, dir, signal,
+      onWait: (_, place) => waiting(place), onTurn: () => (signal?.aborted ? undefined : say(`${quiet ? 'its turn came' : 'its wait is over'}, running its command`)),
     });
     signal?.throwIfAborted();
     if (facts.stopped) throw failWith(`stopped by ${facts.stopped.by}: ${facts.stopped.why}`, code || 1);
@@ -132,7 +151,7 @@ export async function lineLines(now = Date.now()) {
   const running = await runningNow({ peek: true });
   const holder = holderOf(running);
   const ran = (e) => `since ${clock(e.started)} (${span(now - e.started)})${commandWords(e)}`;
-  const why = (e) => (e.tap ? "the owner's tap" : e.yields ? 'after all other work' :e.place !== undefined ? 'placed by hand' : e.first === RANK.forced ? 'on Force run' : e.first === RANK.soft ? 'soft-bumped' : e.first ? 'bumped' : e.blocked ? 'its task is blocked' : null);
+  const why = (e) => (e.aside ? 'until the benchmark ends' : e.tap ? "the owner's tap" : e.yields ? 'after all other work' : e.place !== undefined ? 'placed by hand' : e.first === RANK.forced ? 'on Force run' : e.first === RANK.soft ? 'soft-bumped' : e.first ? 'bumped' : e.blocked ? 'its task is blocked' : null);
   return [
     holder ? `running: ${nameOf(holder)} (${holder.id})${boardOf(holder)}, ${ran(holder)}` : 'nothing holds the turn',
     ...running.filter((e) => e.beside).map((e) => `beside it: ${nameOf(e)}${e.id ? ` (${e.id})` : ''}${boardOf(e)}, ${ran(e)}`),
@@ -153,11 +172,15 @@ const onWaiting = (id, act) => lineLocked(async () => act(await waitingEntry(id,
 export async function moveEntry(id, { first = false, before }) {
   orchestratorOnly('turn move');
   if (id === before) fail(`${id} can't go before itself`);
+  const firstAs = (e) => (e.tap ? "is the owner's tap" : 'is on Force run');
+  const refuseAside = (e) => { if (e.aside) fail(`${nameOf(e)} (${e.id}) takes no turn and waits only until a benchmark ends; turn now ${e.id} starts it beside that`); };
   const [entry, target] = await onWaiting(id, async (moving) => {
-    if (moving.tap) fail(`${nameOf(moving)} (${id}) is the owner's tap, which goes first already`);
+    refuseAside(moving);
+    if (goesFirst(moving)) fail(`${nameOf(moving)} (${id}) ${firstAs(moving)}, which goes first already`);
     if (moving.yields) fail(`${nameOf(moving)} (${id}) goes after all other work unless the owner starts it`);
     const ahead = first ? null : await waitingEntry(before, fail, readAudit(hubAudit()));
-    if (ahead?.tap) fail(`${nameOf(ahead)} (${before}) is the owner's tap, which nothing goes before`);
+    if (ahead) refuseAside(ahead);
+    if (ahead && goesFirst(ahead)) fail(`${nameOf(ahead)} (${before}) ${firstAs(ahead)}, which nothing goes before`);
     await placeEntry(moving, ahead);
     return [moving, ahead];
   });
@@ -182,14 +205,16 @@ const OWN_STOP = {
   build: ({ key }) => (key ? 'stop it with Kill on its task' : "stop it with Kill on the board's Build sheet"),
   restart: () => 'it restarts the hub once no land is landing and no build runs beside it',
 };
-// `turn stop --text <why>`: the holder's command ends with everything it started, and its task is told who and why.
-// runner is process-tree.mjs stopAll's.
-export async function stopHolder(why, runner = {}) {
+// `turn stop [<id>] --text <why>`: the command of the holder, or of the running entry id, ends with everything it
+// started, and its task is told who and why. runner is process-tree.mjs stopAll's.
+/** @param {string} why @param {{id?: string, ps?: any, [of: string]: any}} [of] */
+export async function stopHolder(why, { id, ...runner } = {}) {
   orchestratorOnly('turn stop');
   const holder = await lineLocked(async () => {
-    const entry = holderOf(await runningNow());
-    if (!entry) return fail('nothing holds the turn');
-    if (OWN_STOP[entry.kind]) return fail(`${nameOf(entry)} (${entry.id}) holds the turn: ${OWN_STOP[entry.kind](entry)}${boardOf(entry)}`);
+    const running = await runningNow();
+    const entry = id ? running.find((e) => e.id === id) : holderOf(running);
+    if (!entry) return fail(id ? `nothing running has the id ${id}` : 'nothing holds the turn');
+    if (OWN_STOP[entry.kind]) return fail(`${nameOf(entry)} (${entry.id}) ${entry.beside ? 'runs beside the line' : 'holds the turn'}: ${OWN_STOP[entry.kind](entry)}${boardOf(entry)}`);
     if (!entry.leader) return fail(`${nameOf(entry)} (${entry.id}) is only starting; run it again`);
     const { pid, at } = entry.leader;
     const starts = await startsBy({ ps: runner.ps ?? livePs })([pid]);

@@ -10,7 +10,7 @@
   "board/affected.mjs": 1,
   "board/build-check.mjs": 1,
   "board/ceilings.mjs": 3,
-  "board/finish.mjs": 23,
+  "board/finish.mjs": 22,
   "board/git.mjs": 1,
   "board/hand-back-calls.mjs": 3,
   "board/land.mjs": 34,

@@ -17,16 +17,14 @@ import { nodeTests, testTurn } from './test-runs.mjs';
 import { testedRef } from './worktree.mjs';
 import { failing, failingOnMain, git, home, onHome, passing, scratchRepo, write } from './board-fixture.mjs';
 
-// What each purpose does: turn, whether it takes the host's test turn; marks, whether a clean pass and an excused one mark
-// the commit tested; toLand, whether a failure main shares in another way passes; undone and lost, its refusals' words.
+// What each purpose does: turn, whether it takes the host's test turn; marks, whether a pass marks the commit tested; toLand, whether a failure main shares in another way passes; undone and lost, its refusals' words.
 const NOT_PUSHED = /^not pushed: #1 was closed, sent back or stopped while its build was tested$/;
-/** @type {Record<string, {turn: boolean, marks: [boolean, boolean], toLand: boolean, undone: RegExp, lost: RegExp}>} */
+/** @type {Record<string, {turn: boolean, marks: boolean, toLand: boolean, undone: RegExp, lost: RegExp}>} */
 const RULES = {
-  land: { turn: true, marks: [true, true], toLand: false, undone: /; nothing merged/, lost: /^not landed: #1 was closed, sent back or stopped while its land ran$/ },
-  push: { turn: true, marks: [true, true], toLand: false, undone: /; nothing was pushed/, lost: NOT_PUSHED },
-  check: { turn: false, marks: [false, false], toLand: true, undone: /; fix them, commit and run builder done again/, lost: NOT_PUSHED },
-  'whole check': { turn: true, marks: [true, false], toLand: true, undone: /; fix them, commit and run builder done again/, lost: NOT_PUSHED },
-  'rebase check': { turn: true, marks: [true, false], toLand: true, undone: /; nothing was pushed/, lost: NOT_PUSHED },
+  land: { turn: true, marks: true, toLand: false, undone: /; nothing merged/, lost: /^not landed: #1 was closed, sent back or stopped while its land ran$/ },
+  push: { turn: false, marks: false, toLand: false, undone: /; nothing was pushed/, lost: NOT_PUSHED },
+  check: { turn: false, marks: false, toLand: true, undone: /; fix them, commit and run builder done again/, lost: NOT_PUSHED },
+  'rebase check': { turn: false, marks: false, toLand: true, undone: /; nothing was pushed/, lost: NOT_PUSHED },
 };
 
 let repo, head;
@@ -45,10 +43,10 @@ for (const [purpose, rules] of Object.entries(RULES)) {
   test(`${purpose}: a clean pass and one main's own failure excuses move on, and mark the commit tested as the purpose says`, async () => {
     const found = [];
     assert.equal(await gate(purpose, passing()), 'moved on');
-    assert.equal(marked(), rules.marks[0]);
+    assert.equal(marked(), rules.marks);
     git(repo, 'update-ref', '-d', testedRef('main'));
     assert.equal(await gate(purpose, { ...failingOnMain(['old.test.mjs']), found: (files) => found.push(...files) }), 'moved on');
-    assert.deepEqual([marked(), found], [rules.marks[1], ['old.test.mjs']]);
+    assert.deepEqual([marked(), found], [rules.marks, ['old.test.mjs']]);
   });
 
   test(`${purpose}: a failure of the build's own refuses it in the purpose's words, and one main shares another way ${rules.toLand ? 'is left to the land' : 'refuses it too'}`, async () => {
@@ -165,7 +163,7 @@ for (const [purpose, rules] of Object.entries(RULES)) {
 }
 
 test('a hand-back whose build changed since its hand-off is refused as that', async () => {
-  for (const purpose of ['check', 'whole check', 'rebase check']) {
+  for (const purpose of ['check', 'rebase check']) {
     await assert.rejects(gate(purpose, passing(), { lost: () => 'changed' }), { message: 'the build changed since its hand-off', cancelled: 'changed' });
   }
 });
@@ -214,8 +212,8 @@ test('a build with nothing to test takes no turn and runs no test, but its task 
   const steps = { nothingToTest: () => true, prepare: () => ({ head, testedOn: head, tested: true }), runTests: () => assert.fail('it was tested') };
   const task = { testWait: { onWait: () => assert.fail('it waits for no turn'), onTurn: () => {} } };
   await testTurn('#9', async () => {
-    assert.equal(await apart(() => gate('push', steps, task)), 'moved on');
-    await assert.rejects(apart(() => gate('push', steps, { ...task, lost: () => 'closed' })), /not pushed: #1 was closed/);
+    assert.equal(await apart(() => gate('land', steps, task)), 'moved on');
+    await assert.rejects(apart(() => gate('land', steps, { ...task, lost: () => 'closed' })), /not landed: #1 was closed/);
   }, { say: () => {} });
 });
 
