@@ -49,7 +49,7 @@ function slackReviewers(cfg) {
 const prSlackFile = (site) => path.join(needSite(site), 'data', 'pr-slack.json');
 export const readPRSlack = (site) => readJSON(prSlackFile(site), {});
 const held = (message) => Boolean(message?.ts || message?.posting_at);
-// Whether a reviewer is owed a PR's link: the hub last read it open and out of draft, and its link isn't held.
+// Whether a reviewer is owed a PR's link: it reads open and out of draft (gh is ghOf's), and its link isn't held.
 const linkOwed = (gh, record, pr, name) => gh?.state === 'OPEN' && !gh.isDraft && !held(record[pr]?.links?.[name]);
 
 // Posts one Slack message at most once. find(file's object) → the message's record. It is marked posting, posted, then
@@ -142,11 +142,14 @@ const approved = (gh) => (gh?.reviewDecision ? gh.reviewDecision === 'APPROVED' 
 
 // docs/adr/2026-11-03-0003-the-board-records-what-it-knows-and-commands-make-the-rule-calls.md
 // Each Slack send still owed, from local state with no GitHub call; the hub sends them each poll.
-// date: the Slack day, whose thread a link goes in. links: a fresh link to each reviewer of a card's PR that the hub
-// last read open and out of draft, once per PR. reactions: on each posted link and reply to a reviewer of a card's PR,
+// date: the Slack day, whose thread a link goes in. links: a fresh link to each reviewer of a card's PR that reads open
+// and out of draft, once per PR. reactions: on each posted link and reply to a reviewer of a card's PR,
 // the reaction of the state the PR is in now (prKind) once; the connector can't remove one, so an earlier state's stays
-// beside it. A PR a card marked merged in the last week reads merged (card-prs.mjs ghOf), an archived card's too: the
-// hub stops reading a PR once it is marked. A PR the hub holds no state for is left as it is. digest: reviewDigest's answer while one is due, else
+// beside it. A PR's state is the hub's last read through the card's PR (card-prs.mjs ghOf), so one a card marked merged
+// reads merged: the hub stops reading a PR once it is marked, even when its task is reopened
+// ([A reopened task's merged PR is in no digest](../docs/adr/2026-12-30-2150-a-reopened-tasks-merged-pr-is-in-no-digest.md)).
+// Reactions count only a mark of the last week, an archived card's too.
+// A PR the hub holds no state for is left as it is. digest: reviewDigest's answer while one is due, else
 // null. emojis() → {<state kind>: emoji name}, the hub's (hub/slack.mjs prEmojis). While Slack isn't ready → waiting
 // and nothing owed.
 export async function reviewDue(site, options) {
@@ -178,7 +181,7 @@ export async function reviewDue(site, options) {
         card.people.push(...people.filter((r) => !card.people.some((q) => q.name === r.name)));
         if (freshMark(p, now)) card.merge = p;
         if (item.lane === 'done' || built.get(`${source.slug}/${item.id}`)?.blocked) continue;
-        const gh = routeRecord(cache.prs, pr);
+        const gh = ghOf(p, routeRecord(cache.prs, pr));
         for (const r of people) {
           if (!linkOwed(gh, record, pr, r.name) || links.some((l) => l.pr === pr && l.reviewer === r.name)) continue;
           links.push({ pr, key: `${source.slug}/${item.id}`, reviewer: r.name, slack_user: r.slack_user, ...prLink(pr, gh, item, { ticket }) });
@@ -209,7 +212,7 @@ export async function reviewDue(site, options) {
 
 const digestFile = (site) => path.join(needSite(site), 'data', 'review-digests.json');
 
-// Each reviewer's PRs the hub last read open, out of draft and not approved (failing checks included), one item per PR
+// Each reviewer's PRs that read (ghOf) open, out of draft and not approved (failing checks included), one item per PR
 // with its digest reply's message, the PR's bar (prLink) with its age for a link over two days old.
 // data/review-digests.json {digests: [{date, reviewer, channel, ts, heard?, replies?: [{pr, text, attachments, ts}]}]} holds
 // each reviewer's thread for each day, posted as postOnce posts: ts is its opener, the digest's header or the header
@@ -244,7 +247,7 @@ export async function reviewDigest(site, { now = new Date() } = {}) {
       const since = item.review_since || sentAt || item.merge_ready?.at || item.pushed?.at || item.created || '';
       for (const p of prs) {
         const pr = prKeyOf(p);
-        const gh = routeRecord(cache.prs, pr);
+        const gh = ghOf(p, routeRecord(cache.prs, pr));
         for (const r of people) if (linkOwed(gh, record, pr, r.name)) digestFor(r).linked = true;
         if (gh?.state !== 'OPEN' || gh.isDraft) continue;
         for (const r of people) {

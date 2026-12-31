@@ -1,4 +1,5 @@
 // [A task's merge mark owes a PR's merged reaction for a week](../docs/adr/2026-12-29-1310-a-tasks-merge-mark-owes-a-prs-merged-reaction-for-a-week.md)
+// [A reopened task's merged PR is in no digest](../docs/adr/2026-12-30-2150-a-reopened-tasks-merged-pr-is-in-no-digest.md)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { annReviewer, at, board, hubReviewers, site, slackAnswered, slackOwed, write } from './board-fixture.mjs';
@@ -42,6 +43,16 @@ test('a merge mark owes merged for seven days, and a merge GitHub read owes it w
   write(site('orch', 'data', 'pr-slack.json'), Object.fromEntries([1, 2, 3, 4].map((pr) => [`o/r#${pr}`, { links: { Ann: sent(`${pr}.1`) }, replies: [] }])));
   write(at('kickflip', 'github-state.json'), { prs: { 'o/r#1': open, 'o/r#2': open, 'o/r#3': open, 'o/r#4': { state: 'MERGED' } } });
   assert.deepEqual(due(), [['o/r#1', 'link', 'merged'], ['o/r#4', 'link', 'merged']]);
+});
+
+test("a reopened task's merged PR is in no digest and owed no link, however long ago it merged", async () => {
+  await slackOn();
+  // Reopened for a second PR: the first merged 30 days ago, and its saved read never moved on from open.
+  write(at('waves', 'w', 'wave.json'), { repo: 'o/r', items: [{ id: 'A1', title: 'A1', lane: 'progress', prs: [{ number: 1, merged_at: daysAgo(30) }, { number: 2 }] }] });
+  write(site('orch', 'data', 'pr-slack.json'), {});
+  write(at('kickflip', 'github-state.json'), { prs: { 'o/r#1': open, 'o/r#2': open } });
+  assert.deepEqual(slackOwed('reviewDigest', now).reviewers.map((r) => r.items.map((i) => i.pr)), [['o/r#2']]);
+  assert.deepEqual(slackOwed('reviewDue', now).links.map((l) => l.pr), ['o/r#2']);
 });
 
 test('an archived task owes merged for a merge of the last seven days, and nothing for an older one', async () => {
