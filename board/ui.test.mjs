@@ -3220,15 +3220,20 @@ test('the sidebar shows a product’s week as a second bar once it is orange or 
 test('Capacity, its own section, draws Maximum tasks in progress, a stepper posting one fewer or one more, from 1 to 99, then Resume agents up to', () => {
   const card = (tasksInProgress, resumeUpTo = 150) => context.HubUI.capacityCard({ tasksInProgress, resumeUpTo });
   const both = card(4);
-  assert.match(text(both), /^Capacity Maximum tasks in progress − 4 \+ Hub-wide\. Each counts from its build starting until it merges\. Boards take turns, one task each\. Resume agents up to − 150k \+ Past this, a fresh agent takes over from a handoff\.$/);
+  // Each number is a box to type in, so it is no text of the card's.
+  assert.match(text(both), /^Capacity Maximum tasks in progress − \+ Hub-wide\. Each counts from its build starting until it merges\. Boards take turns, one task each\. Resume agents up to − \+ Past this, a fresh agent takes over from a handoff\.$/);
+  const boxes = (html) => [...html.matchAll(/<input class="ub-box" type="text" inputmode="numeric"[^>]* value="([^"]*)">/g)].map((m) => m[1]);
+  assert.deepEqual(boxes(card(4, 160)), ['4', '160k']);
+  assert.doesNotMatch(both, /<output/);
   // [How long a session can be and still resume is a hub setting](../docs/adr/2026-12-30-1905-how-long-a-session-can-be-and-still-resume-is-a-hub-setting.md): 50k to 500k, 25k a tap.
   assert.match(both, /action="\/_hub\/settings\/resume-up-to" role="group" aria-label="Resume agents up to"[^>]*><button name="value" value="125" aria-label="25k tokens fewer">[^]*value="175" aria-label="25k tokens more">/);
-  assert.match(card(1, 50), /value="25" aria-label="25k tokens fewer" disabled/);
-  assert.match(card(1, 500), /value="525" aria-label="25k tokens more" disabled/);
+  assert.match(card(1, 160), /value="150" aria-label="25k tokens fewer"[^]*value="175" aria-label="25k tokens more"/);
+  assert.match(card(1, 50), /value="50" aria-label="25k tokens fewer" disabled/);
+  assert.match(card(1, 500), /value="500" aria-label="25k tokens more" disabled/);
   assert.match(both, /<section class="capacity"><h2 class="label">Capacity<\/h2><div class="group"><div class="block">/);
   assert.match(both, /form class="segments ub-step" method="post" action="\/_hub\/settings\/tasks-in-progress" role="group" aria-label="Maximum tasks in progress"[^>]*><button name="value" value="3" aria-label="One fewer">/);
-  assert.match(card(1), /value="0" aria-label="One fewer" disabled/);
-  assert.match(card(99), /value="100" aria-label="One more" disabled/);
+  assert.match(card(1), /value="1" aria-label="One fewer" disabled/);
+  assert.match(card(99), /value="99" aria-label="One more" disabled/);
   const usage = context.HubUI.usageCard({ claude: { at: new Date(NOW).toISOString(), five_hour: null, seven_day: null } }, null, null, { model: 'auto', builder: 'Claude' });
   assert.doesNotMatch(usage, /tasks-in-progress/, 'Usage keeps no capacity row');
 });
@@ -3263,23 +3268,23 @@ test('the pause line stepper, both tools’ ticks, banners and status slots foll
   assert.match(card, /form class="segments ub-step" method="post" action="\/_hub\/settings\/pause-at"/);
   assert.match(card, /value="85" aria-label="Pause 5% sooner"/);
   assert.match(card, /value="95" aria-label="Pause 5% later"/);
-  const low = hub.usageCard({ claude: reading }, null, { ...pause, pause_at: 50 });
-  assert.match(low, /Pause 5% sooner" disabled/);
+  const lowest = hub.usageCard({ claude: reading }, null, { ...pause, pause_at: 1 });
+  assert.match(lowest, /Pause 5% sooner" disabled/);
+  assert.match(text(lowest), /99% buffer/);
   const off = hub.usageCard({ claude: reading }, null, { ...pause, pause_at: 100 });
   assert.match(text(off), /No buffer − \+ Off: work keeps going until usage runs out/);
   assert.equal(box(off), 'Off');
   assert.match(off, /class="ub-box off"/);
   assert.match(off, /Pause 5% later" disabled/);
   assert.doesNotMatch(off, /class="ub-mark"/);
-  // From a number off the fives, − and + go to the next five.
-  for (const [at, fewer, more] of [[93, 90, 95], [97, 95, 100], [51, 50, 55]]) {
+  // From a number off the fives, − and + go to the next five, and a step stops at 1 and 100.
+  for (const [at, fewer, more] of [[93, 90, 95], [97, 95, 100], [51, 50, 55], [5, 1, 10], [3, 1, 5]]) {
     const odd = hub.usageCard({ claude: reading }, null, { ...pause, pause_at: at });
     assert.equal(box(odd), `${at}%`);
     assert.match(text(odd), new RegExp(`${100 - at}% buffer`));
     assert.match(odd, new RegExp(`value="${fewer}" aria-label="Pause 5% sooner"[^]*value="${more}" aria-label="Pause 5% later"`));
   }
-  // Only this stepper gets the box.
-  assert.doesNotMatch(hub.capacityCard({ tasksInProgress: 4, resumeUpTo: 150 }), /<input/);
+  assert.match(hub.usageCard({ claude: reading }, null, { ...pause, pause_at: 1 }), /value="5" aria-label="Pause 5% later"/);
   const banner = hub.pauseBanner(pause);
   assert.match(text(banner), /Work paused: Claude’s 5‑hour usage is at 91%. Resumes at/);
   assert.match(banner, /action="\/_hub\/settings\/keep-going"/);

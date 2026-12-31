@@ -421,6 +421,9 @@ test('a window carries the tone its bar draws: high from twice the buffer or 10%
   assert.deepEqual(tones(95, 89, 90, 94, 95), ['ok', 'high', 'high', 'full']);
   assert.deepEqual(tones(93, 85, 86, 92, 93), ['ok', 'high', 'high', 'full'], 'a typed buffer of 7%');
   assert.deepEqual(tones(80, 59, 60, 79, 80), ['ok', 'high', 'high', 'full']);
+  // Twice the buffer is under zero here, so orange starts halfway to the line.
+  assert.deepEqual(tones(40, 19, 20, 39, 40), ['ok', 'high', 'high', 'full']);
+  assert.deepEqual(tones(1, 0, 1), ['ok', 'full']);
   for (const line of [90, 100]) assert.equal(toneOf('stale', 95, line), 'stale');
   assert.equal(toneOf('reset', 0, 100), 'ok');
 });

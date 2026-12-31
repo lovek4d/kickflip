@@ -701,7 +701,7 @@ const commands = {
         if (rest[0] === 'pause-at' && rest.length === 2) await setPauseAt(rest[1]);
         else if (rest[0] === 'keep-going' && rest.length === 1) await setKeepGoing('on');
         else if (rest[0] === 'stop' && rest.length === 1) await setKeepGoing('off');
-        else fail('usage-gate takes pause-at <50..100>, keep-going, or stop', 2);
+        else fail('usage-gate takes pause-at <1..100>, keep-going, or stop', 2);
       }
       out(readUsageGate());
     } catch (e) { if (e.status) fail(e.message, e.status === 400 ? 2 : 1); throw e; }

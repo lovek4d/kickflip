@@ -45,17 +45,17 @@ test('the setters refuse a bad value with a status and write nothing', async () 
 });
 
 // [How long a session can be and still resume is a hub setting](../docs/adr/2026-12-30-1905-how-long-a-session-can-be-and-still-resume-is-a-hub-setting.md)
-test('Resume agents up to is 150k unless set, 50k to 500k in steps of 25, and a bad stored value reads as 150k', async () => {
+test('Resume agents up to is 150k unless set, any whole number of thousands from 50k to 500k, and a bad stored value reads as 150k', async () => {
   const h = home();
   assert.equal(readResumeUpTo(h), 150);
   assert.equal(CONTEXT_CAP, 150_000);
-  for (const n of [50, 500, 175]) {
+  for (const n of [50, 500, 160, 263]) {
     assert.equal(await setResumeUpTo(String(n), h), n);
     assert.equal(readResumeUpTo(h), n);
   }
-  for (const bad of ['25', '525', '160', '150.5', '150k', '', 'x', null]) await assert.rejects(setResumeUpTo(bad, h), { status: 400, message: 'resume-up-to takes 50 to 500 in steps of 25' });
-  assert.equal(read(h).resumeUpTo, 175, 'a refused value writes nothing');
-  for (const bad of [25, 525, 160, '200', null, {}]) {
+  for (const bad of ['49', '501', '150.5', '150k', '', 'x', null]) await assert.rejects(setResumeUpTo(bad, h), { status: 400, message: 'resume-up-to takes a whole number from 50 to 500' });
+  assert.equal(read(h).resumeUpTo, 263, 'a refused value writes nothing');
+  for (const bad of [49, 501, 160.5, '200', null, {}]) {
     await update((file) => ({ ...file, resumeUpTo: bad }), h);
     assert.equal(readResumeUpTo(h), 150, JSON.stringify(bad));
   }

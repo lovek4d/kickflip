@@ -338,7 +338,7 @@ test("hub Settings edits the hub rules, and a save that changes them sends every
     const count = { save: 3, again: 1, refuses: ['0', '100', '1.5'], takes: 'a whole number from 1 to 99' };
     for (const { route, key, start, save, again, refuses, takes } of [
       { route: 'tasks-in-progress', key: 'tasksInProgress', start: 5, ...count },
-      { route: 'resume-up-to', key: 'resumeUpTo', start: 150, save: 200, again: 50, refuses: ['25', '525', '160'], takes: '50 to 500 in steps of 25' },
+      { route: 'resume-up-to', key: 'resumeUpTo', start: 150, save: 160, again: 50, refuses: ['49', '501', '150.5'], takes: 'a whole number from 50 to 500' },
     ]) {
       await t.test(`the ${route} route saves ${takes}, refuses anything else and redirects forms`, async () => {
         const post = (body, json = true) => fetch(`${base}/_hub/settings/${route}`, {
@@ -390,7 +390,7 @@ test("hub Settings edits the hub rules, and a save that changes them sends every
       assert.deepEqual([noPause.status, await noPause.json()], [409, { error: 'Nothing is paused.' }]);
       const reset = new Date(Date.now() + 3600_000).toISOString();
       fs.writeFileSync(path.join(web, 'usage.json'), JSON.stringify({ claude: { at: new Date().toISOString(), five_hour: { used_percentage: 91, resets_at: reset } } }));
-      for (const value of [50, 55, 90, 93, 95, 100]) {
+      for (const value of [1, 49, 90, 93, 95, 100]) {
         const r = await postGate('pause-at', `value=${value}`);
         assert.equal(r.status, 200);
         const out = await r.json();
@@ -410,7 +410,7 @@ test("hub Settings edits the hub rules, and a save that changes them sends every
       assert.equal((await stop.json()).pause.state, 'paused');
       assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).keepGoing, undefined);
       const unchanged = fs.readFileSync(file, 'utf8');
-      for (const [name, body] of [['pause-at', ''], ['pause-at', 'value=92.5'], ['pause-at', 'value=90.0'], ['pause-at', 'value=49'], ['pause-at', 'value=101'], ['keep-going', 'value=yes'], ['keep-going', '']]) {
+      for (const [name, body] of [['pause-at', ''], ['pause-at', 'value=92.5'], ['pause-at', 'value=90.0'], ['pause-at', 'value=0'], ['pause-at', 'value=101'], ['keep-going', 'value=yes'], ['keep-going', '']]) {
         const r = await postGate(name, body);
         assert.equal(r.status, 400);
         assert.ok((await r.json()).error);

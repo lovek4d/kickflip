@@ -1869,7 +1869,7 @@ function stampedHub() {
   /** @type {any} */
   const hub = { state, stamp: 1000, held: false, streaming: true, loads: [], saves: [], asked: [], signals: new Set() };
   const answers = {
-    '/_hub/api/hub': () => ({ hub: { tone: 'ok', word: 'healthy', detail: '' }, capacity: { tasksInProgress: 5 }, priority: { builders: buildersPriorityView(false), testSuites: testSuitesPriorityView(false) }, boardDefaults: { runs: runsViews({ claudeModel: 'auto', agentModel: 'auto', orchestratorModel: 'opus', thinking: DEFAULT_THINKING }), auto: autoViews({}), autonomous: [] }, integrations: [], awake: { on: state.awake, unsupported: null }, update: { latest: null, auto: state.auto, clone: false }, sites: '0 sites', host: 'mac', groups: [],
+    '/_hub/api/hub': () => ({ hub: { tone: 'ok', word: 'healthy', detail: '' }, capacity: { tasksInProgress: state.tasksInProgress ?? 5, resumeUpTo: state.resumeUpTo ?? 150 }, priority: { builders: buildersPriorityView(false), testSuites: testSuitesPriorityView(false) }, boardDefaults: { runs: runsViews({ claudeModel: 'auto', agentModel: 'auto', orchestratorModel: 'opus', thinking: DEFAULT_THINKING }), auto: autoViews({}), autonomous: [] }, integrations: [], awake: { on: state.awake, unsupported: null }, update: { latest: null, auto: state.auto, clone: false }, sites: '0 sites', host: 'mac', groups: [],
       usage: {}, codex: { usable: true, share: 'auto', description: '', choices: choices('auto') }, claude: { builder: 'Opus', builders: { name: 'builders', label: 'Builders', description: '', choices: choices('auto') }, orchestrators: { name: 'orchestrators', label: 'Orchestrators', description: '', choices: choices('auto') } },
       routed: state.routed, pause: { state: 'normal', pause_at: state.pauseAt ?? 90, window: 'five_hour', used: 10, resets_at: new Date(NOW).toISOString(), machine: { state: 'normal', reason: null } } }),
     '/_hub/api/settings': () => ({ devices: [], blocked: [], on: { on: true, sub: '', confirm: '' }, rules: [], reviewers: [], nightly: { at: '02:00', summary: '2:00am', title: 'Nightly time', sub: '', hint: 'checks', jobs: [overnightJob(state.overnight)], digest: { at: '09:00', title: 'Review digest time', sub: '' } }, pause: { summary: 'Off', on: null, choices: [] }, linear: { title: 'Linear', sub: '', set: false }, slack: { title: 'Slack', sub: '', set: false }, reminders: { summary: '', note: '', empty: { title: '', sub: '' }, groups: [] }, closed: [] }),
@@ -1919,16 +1919,17 @@ function hubDevice(hub) {
   }
   return { page, open, refusals, copy: (url) => page.win.indexedDB.pages.get(url)?.body.data };
 }
-// The hub page with Pause work at's box under the owner's thumb: tap() focuses it, type() replaces what it holds, leave()
-// goes elsewhere and press() sends a key, as a browser would. drawn() is the box's number with − and +'s values.
-async function pauseBox() {
+// The hub page with a number's box under the owner's thumb, Pause work at's unless setting names another: tap() focuses
+// it, type() replaces what it holds, leave() goes elsewhere and press() sends a key, as a browser would. drawn() is the
+// box's number with − and +'s values.
+async function numberBox(setting = 'pause-at') {
   const hub = stampedHub();
   const device = hubDevice(hub);
   const at = await device.open();
   const { page } = device;
   const find = (sel) => at.root.querySelector(sel);
   const main = find('.hub-status');
-  const box = () => find('.ub-box');
+  const box = () => find(`form[action="/_hub/settings/${setting}"] .ub-box`);
   const Element = at.root.constructor;
   Element.prototype.setSelectionRange = function setSelectionRange(start, end) { this.selected = this.value.slice(start, end); };
   // Which miniDom lacks: the page's forms hear the submit with its submitter.
@@ -1946,12 +1947,12 @@ async function pauseBox() {
     drawn: () => [box().value, ...[...box().closest('form').querySelectorAll('button')].slice(0, 2).map((b) => b.getAttribute('value'))],
     sent: () => hub.saves.map((s) => s.body),
     sub: () => find('.ub-sub').textContent,
-    async took(pauseAt) { hub.saves.at(-1).take({ pauseAt }); await hubSettle(); } };
+    async took(change) { hub.saves.at(-1).take(change); await hubSettle(); } };
 }
 
-// [The pause line is any whole number from 50 to 100](../docs/adr/2026-12-30-2103-the-pause-line-is-any-whole-number-from-50-to-100.md)
+// [Every number on the hub page can be typed, and the pause line goes down to 1](../docs/adr/2026-12-31-1127-every-number-on-the-hub-page-can-be-typed-and-the-pause-line-goes-down-to-1.md)
 test('a number typed in Pause work at is saved on Enter or on leaving the box, and − and + step on from it to the next five', async () => {
-  const p = await pauseBox();
+  const p = await numberBox();
   assert.deepEqual([p.drawn(), p.sub()], [['90%', '85', '95'], '10% buffer']);
   p.tap();
   assert.equal(p.box().selected, '90', 'a tap selects the number');
@@ -1959,20 +1960,20 @@ test('a number typed in Pause work at is saved on Enter or on leaving the box, a
   assert.equal(p.press('Enter'), true, 'Enter submits no button of the form');
   await hubSettle();
   assert.deepEqual([p.sent(), p.drawn(), changing(p.box()), p.sub()], [['value=97'], ['97%', '95', '100'], 'saving', '10% buffer']);
-  await p.took(97);
+  await p.took({ pauseAt: 97 });
   p.page.runTimers(0);
   assert.deepEqual([p.drawn(), changing(p.box()), p.sub()], [['97%', '95', '100'], null, '3% buffer']);
   p.step(0);
   await hubSettle();
   assert.equal(p.sent().at(-1), 'value=95');
-  await p.took(95);
+  await p.took({ pauseAt: 95 });
   // Leaving saves too, and 100 reads Off once it has.
   p.tap();
   p.type('100%');
   p.leave();
   await hubSettle();
   assert.deepEqual([p.sent().at(-1), p.box().value], ['value=100', 'Off']);
-  await p.took(100);
+  await p.took({ pauseAt: 100 });
   p.tap();
   assert.deepEqual([p.box().value, p.box().selected], ['100', '100']);
   p.leave();
@@ -1981,28 +1982,54 @@ test('a number typed in Pause work at is saved on Enter or on leaving the box, a
   p.at.leave();
 });
 
-test('Esc and an entry that is no whole number from 50 to 100 save nothing and bring the saved number back, the bad one saying why', async () => {
-  const p = await pauseBox();
-  p.tap();
-  p.type('60');
-  p.press('Escape');
-  await hubSettle();
-  assert.deepEqual([p.sent(), p.drawn(), p.refusals()], [[], ['90%', '85', '95'], []]);
-  for (const bad of ['49', '101', '92.5', '', 'ninety', '-60']) {
+// Each typed box, with what is drawn before anything is typed, numbers between its steps and ones out of its range.
+const NUMBER_BOXES = [
+  { title: 'Pause work at', setting: 'pause-at', state: 'pauseAt', drawn: ['90%', '85', '95'], between: [['93', '93%', '90', '95'], ['1', '1%', '1', '5'], ['49%', '49%', '45', '50']], bad: ['0', '101', '92.5', '50k'], range: '1 to 100' },
+  { title: 'Maximum tasks in progress', setting: 'tasks-in-progress', state: 'tasksInProgress', drawn: ['5', '4', '6'], between: [['42', '42', '41', '43'], ['99', '99', '98', '99'], ['1', '1', '1', '2']], bad: ['0', '100', '2.5', '5k', '5%'], range: '1 to 99' },
+  { title: 'Resume agents up to', setting: 'resume-up-to', state: 'resumeUpTo', drawn: ['150k', '125', '175'], between: [['160', '160k', '150', '175'], ['263k', '263k', '250', '275'], ['499 K', '499k', '475', '500']], bad: ['49', '501', '150.5', '150%', 'kk'], range: '50 to 500' },
+];
+
+for (const { title, setting, state, drawn, between, bad, range } of NUMBER_BOXES) {
+  test(`${title} takes a number typed between its steps, and − and + step on from it`, async () => {
+    const p = await numberBox(setting);
+    assert.deepEqual(p.drawn(), drawn);
+    for (const [typed, shows, fewer, more] of between) {
+      const n = Number.parseInt(typed, 10);
+      p.tap();
+      p.type(typed);
+      p.press('Enter');
+      await hubSettle();
+      assert.deepEqual([p.sent().at(-1), p.drawn()], [`value=${n}`, [shows, fewer, more]], typed);
+      await p.took({ [state]: n });
+      p.page.runTimers(0);
+      assert.deepEqual([p.drawn(), changing(p.box())], [[shows, fewer, more], null], typed);
+    }
+    p.at.leave();
+  });
+
+  test(`${title}: Esc and an entry that is no whole number from ${range} save nothing and bring the saved number back, the bad one saying why`, async () => {
+    const p = await numberBox(setting);
     p.tap();
-    p.type(bad);
-    assert.deepEqual(p.refusals(), [], 'typing again drops the reason');
-    p.leave();
+    p.type('60');
+    p.press('Escape');
     await hubSettle();
-    assert.deepEqual([p.sent(), p.drawn(), p.refusals()], [[], ['90%', '85', '95'], ['Not saved: type a whole number from 50 to 100']], JSON.stringify(bad));
-  }
-  const row = p.at.root.querySelector('.ub-box').closest('.ub-row');
-  assert.equal(row.nextSibling.getAttribute('class'), 'change-refused', 'under the row, never inside it');
-  p.at.leave();
-});
+    assert.deepEqual([p.sent(), p.drawn(), p.refusals()], [[], drawn, []]);
+    for (const entry of [...bad, '', 'ninety', '-60']) {
+      p.tap();
+      p.type(entry);
+      assert.deepEqual(p.refusals(), [], 'typing again drops the reason');
+      p.leave();
+      await hubSettle();
+      assert.deepEqual([p.sent(), p.drawn(), p.refusals()], [[], drawn, [`Not saved: type a whole number from ${range}`]], JSON.stringify(entry));
+    }
+    const row = p.box().closest('.ub-row');
+    assert.equal(row.nextSibling.getAttribute('class'), 'change-refused', 'under the row, never inside it');
+    p.at.leave();
+  });
+}
 
 test('the page never redraws the number while it is being typed, and redraws once the owner has left and their tap has landed', async () => {
-  const p = await pauseBox();
+  const p = await numberBox();
   const { hub, page, at } = p;
   const elsewhere = async (pauseAt) => { hub.state.pauseAt = pauseAt; hub.signal(); await hubSettle(); };
   p.tap();

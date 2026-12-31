@@ -106,9 +106,9 @@ function scanCodex(sessions) {
 
 // The pause line while settings.json's pauseAt is unset or invalid (usage-gate.mjs usageGate).
 export const DEFAULT_PAUSE_AT = 90;
-// The near band under the pause line starts twice the buffer below 100: at 80% for the 90% line. Off (100) has none
-// (usage-gate.mjs nearOf).
-export const nearFrom = (line) => 2 * line - 100;
+// The near band under the pause line starts twice the buffer below 100, at 80% for the 90% line, and no sooner than
+// halfway to the line, at 20% for the 40% one. Off (100) has none (usage-gate.mjs nearOf).
+export const nearFrom = (line) => Math.max(2 * line - 100, Math.ceil(line / 2));
 // [A usage bar turns orange by twice the buffer left or 10% left, and red at the buffer](../docs/adr/2026-12-30-2213-a-usage-bar-turns-orange-by-twice-the-buffer-or-10-percent-left.md)
 // The colour every usage bar draws: stale readings grey, else high from the near band's start or 90% used, whichever
 // comes first, and full at the pause line, which is 100% with the line Off.

@@ -14,3 +14,5 @@ lovek4d/kickflip#2191, 2026-12-30. Amends [work pauses at the pause line](2026-1
 
 - **A draft of the half-typed number.** It is saved as the box is left, so only a reload while typing loses it, and that is three digits at most.
 - **Redrawing round the box.** A browser blurs a focused field it takes out of the page, which would save it half typed.
+
+Amended by [every number on the hub page can be typed, and the pause line goes down to 1](2026-12-31-1127-every-number-on-the-hub-page-can-be-typed-and-the-pause-line-goes-down-to-1.md): the line goes down to 1, a step stops at the lowest and highest, and the other numbers have the box too.

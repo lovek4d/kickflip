@@ -24,3 +24,5 @@ The gate's **near** band (`nearFrom`, twice the buffer under the line) cuts para
 ## The gate sends no week tone
 
 The sidebar reads the week window's own `tone`, so the gate has no `week` field to work out the same thing a second time.
+
+Amended by [every number on the hub page can be typed, and the pause line goes down to 1](2026-12-31-1127-every-number-on-the-hub-page-can-be-typed-and-the-pause-line-goes-down-to-1.md): neither orange nor the near band starts sooner than halfway to the line.

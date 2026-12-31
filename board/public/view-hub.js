@@ -394,12 +394,13 @@ ${globalThis.RunsSheet.markup()}${pinModalMarkup()}`,
       B.on(loginBox, 'input', (e) => { if (e.target.matches?.('.login-code')) login.code = e.target.value; });
       // A #keep-awake link scrolls to Health's Keep awake row once it is drawn.
       let scrollToAwake = ctx.view?.hash === '#keep-awake';
-      // [The pause line is any whole number from 50 to 100](../../docs/adr/2026-12-30-2103-the-pause-line-is-any-whole-number-from-50-to-100.md)
-      // Pause work at's box (ui-hub.js editBox, leaveBox). Enter leaves it and Esc puts its number back first. While it is
+      // [Every number on the hub page can be typed, and the pause line goes down to 1](../../docs/adr/2026-12-31-1127-every-number-on-the-hub-page-can-be-typed-and-the-pause-line-goes-down-to-1.md)
+      // A stepper's box (ui-hub.js editBox, leaveBox). Enter leaves it and Esc puts its number back first. While it is
       // typed in, the page holds its redraw (held); leaving redraws once no press is under way, so the click that press
       // ends in still finds what it aimed at.
       let held = false, pressed = false;
       const boxOf = (e) => (e.target.matches?.('.ub-box') ? e.target : null);
+      const settingOf = (box) => box.closest('form').getAttribute('action');
       const catchUp = () => { if (held && !pressed) B.later(0, paint); };
       const select = (box) => box.setSelectionRange(0, box.value.length);
       B.on(root, 'pointerdown', () => { pressed = true; }, true);
@@ -407,7 +408,7 @@ ${globalThis.RunsSheet.markup()}${pinModalMarkup()}`,
       B.on(main, 'focusin', (e) => { const box = boxOf(e); if (box) { editBox(box); select(box); } });
       // A click puts a caret where it landed, after the focus selected the number.
       B.on(main, 'click', (e) => { const box = boxOf(e); if (box) select(box); });
-      B.on(main, 'input', (e) => { if (boxOf(e)) changes.forget('/_hub/settings/pause-at'); });
+      B.on(main, 'input', (e) => { const box = boxOf(e); if (box) changes.forget(settingOf(box)); });
       B.on(main, 'keydown', (e) => {
         const box = boxOf(e);
         if (!box || !['Enter', 'Escape'].includes(e.key)) return;
@@ -420,7 +421,7 @@ ${globalThis.RunsSheet.markup()}${pinModalMarkup()}`,
         const box = boxOf(e);
         if (!box) return;
         const why = leaveBox(box);
-        if (why) changes.refuse('/_hub/settings/pause-at', why, box);
+        if (why) changes.refuse(settingOf(box), why, box);
         catchUp();
       });
       const paint = () => {

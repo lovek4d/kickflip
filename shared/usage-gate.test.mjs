@@ -83,8 +83,10 @@ test('the line defaults to 90, includes equality,checks the five-hour window fir
   assert.equal(gate({ claude: reading(99, 99) }).window, 'five_hour');
   assert.equal(gate({ claude: reading(40, 95) }).window, 'seven_day');
   assert.equal(gate({ pauseAt: 50, claude: reading(50) }).state, 'paused');
-  for (const pauseAt of [50, 93, 100]) assert.equal(gate({ pauseAt }).pause_at, pauseAt);
-  for (const pauseAt of [undefined, null, '95', 49, 101, 92.5]) assert.equal(gate({ pauseAt }).pause_at, 90);
+  assert.equal(gate({ pauseAt: 1, claude: reading(1, 0) }).state, 'paused');
+  assert.equal(gate({ pauseAt: 1, claude: reading(0, 0) }).state, 'normal');
+  for (const pauseAt of [1, 49, 93, 100]) assert.equal(gate({ pauseAt }).pause_at, pauseAt);
+  for (const pauseAt of [undefined, null, '95', 0, 101, 92.5]) assert.equal(gate({ pauseAt }).pause_at, 90);
   // A line that is no round number: it pauses there, and the near band starts twice its buffer under 100.
   assert.equal(gate({ pauseAt: 97, claude: reading(96, 20) }).state, 'normal');
   assert.equal(gate({ pauseAt: 97, claude: reading(97, 20) }).state, 'paused');
@@ -142,6 +144,15 @@ test('within twice the buffer of the line the gate is near, and near the line th
   assert.equal(near.state, 'normal');
   assert.deepEqual(['claude', 'grill', 'codex'].map((k) => heldFor(near, k)), [false, false, false], 'near the line nothing is held, only the cap');
   assert.equal(heldFor(gate(), 'claude'), true);
+});
+
+// [Every number on the hub page can be typed, and the pause line goes down to 1](../docs/adr/2026-12-31-1127-every-number-on-the-hub-page-can-be-typed-and-the-pause-line-goes-down-to-1.md)
+test('the near band starts twice the buffer under 100 and no sooner than halfway to the line', () => {
+  for (const [line, from] of [[1, 1], [40, 20], [49, 25], [60, 30], [66, 33], [67, 34], [68, 36], [90, 80]]) {
+    assert.equal(gate({ pauseAt: line, claude: reading(from - 1, 0) }).near, null, `under ${from}% of a ${line}% line`);
+    // At 1% the band starts at the line itself, so it pauses there.
+    if (from < line) assert.equal(gate({ pauseAt: line, claude: reading(from, 0) }).near.from, from, `a ${line}% line`);
+  }
 });
 
 test("Keep going near the line restores the full cap until the window's reset, and never lifts the pause at the line", () => {
@@ -246,9 +257,9 @@ test('the file reader follows setting changes and resets while writes preserve o
   await assert.rejects(() => setKeepGoing('on', { home: f.home, now }), { status: 409 });
   await setPauseAt('95', { home: f.home });
   await assert.rejects(() => setKeepGoing('wrong', { home: f.home, now }), { status: 400 });
-  for (const value of [undefined, '', null, '90.0', ' 90', '093', 92.5, 49, 101]) await assert.rejects(() => setPauseAt(value, { home: f.home }), { status: 400 });
+  for (const value of [undefined, '', null, '90.0', ' 90', '093', '01', 92.5, 0, -1, 101]) await assert.rejects(() => setPauseAt(value, { home: f.home }), { status: 400, message: 'pause-at takes a whole number from 1 to 100' });
   assert.deepEqual(f.settings(), { rules: ['kept'], notifications: { on: false }, pauseAt: 95 });
-  for (const value of ['50', 93, '100']) {
+  for (const value of ['1', 49, '50', 93, '100']) {
     await setPauseAt(value, { home: f.home });
     assert.equal(f.settings().pauseAt, Number(value));
   }
@@ -268,6 +279,9 @@ test('CLI reads without a hub and changes the line and Keep going directly', (t)
   assert.equal(read('pause-at', '85').pause_at, 85);
   assert.equal(read('pause-at', '86').pause_at, 86);
   assert.equal(run('pause-at', '86.5').status, 2);
+  assert.equal(read('pause-at', '1').pause_at, 1);
+  assert.equal(run('pause-at', '0').status, 2);
+  read('pause-at', '86');
   assert.equal(run('keep-going').status, 1);
   const reset = new Date(Date.now() + 3600_000).toISOString();
   f.write('usage.json', { claude: { at: new Date().toISOString(), five_hour: win(88, reset) } });

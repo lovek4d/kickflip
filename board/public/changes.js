@@ -51,7 +51,7 @@
     const form = [...document.body.querySelectorAll('form')].find((f) => f.getAttribute('action') === at.action && hiddenOf(f) === at.hidden);
     if (!form) return null;
     // A stepper's buttons take new values as it steps, so its number is its mark.
-    if (form.dataset.step) return form.querySelector('output, input');
+    if (form.dataset.step) return form.querySelector('input');
     const named = [...form.querySelectorAll(at.name ? `[name="${at.name}"]` : 'button')];
     return at.option === null ? named[0] ?? null : named.find((b) => b.getAttribute('value') === at.option) ?? null;
   }

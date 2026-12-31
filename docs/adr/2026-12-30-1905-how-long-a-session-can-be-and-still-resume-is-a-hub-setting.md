@@ -13,3 +13,5 @@ Of this board's 16 planner and reader runs whose logs remained on 2026-12-30, 15
 - **The default stays 150k**, as the owner said. Whether to raise it waits on what resuming earlier agents costs: a long session costs more to pick up once its cache is gone.
 
 The hour within which a session resumes whatever its size is unchanged.
+
+Amended by [every number on the hub page can be typed](2026-12-31-1127-every-number-on-the-hub-page-can-be-typed-and-the-pause-line-goes-down-to-1.md): any whole number from 50 to 500 can be typed, and reads as it is.

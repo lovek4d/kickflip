@@ -907,9 +907,9 @@ test("the hub page's Board defaults section, right under Usage, opens with a row
   const step = async (action, value) => {
     const form = root.querySelector(`.capacity form[action="${action}"]`);
     await listeners.find((l) => l.target === root && l.type === 'submit').fn({ target: form, submitter: { name: 'value', value }, preventDefault() {} });
-    return [posts.at(-1).url, posts.at(-1).opts.body.toString(), root.querySelector(`.capacity form[action="${action}"] output`).textContent];
+    return [posts.at(-1).url, posts.at(-1).opts.body.toString(), root.querySelector(`.capacity form[action="${action}"] .ub-box`).value];
   };
-  assert.deepEqual(root.querySelectorAll('.capacity output').map((o) => o.textContent), ['5', '150k']);
+  assert.deepEqual(root.querySelectorAll('.capacity .ub-box').map((box) => box.value), ['5', '150k']);
   assert.deepEqual(await step('/_hub/settings/tasks-in-progress', '4'), ['/_hub/settings/tasks-in-progress', 'value=4', '4']);
   assert.deepEqual(await step('/_hub/settings/resume-up-to', '175'), ['/_hub/settings/resume-up-to', 'value=175', '175k']);
   // docs/adr/2026-12-04-2008-hub-settings-priority-and-the-pull-takes-the-oldest-first.md

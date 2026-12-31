@@ -6,8 +6,8 @@ import { codexStatus, codexStatusReader, effectiveCodexShare } from './codex.mjs
 import { MACHINE_NORMAL, readMachineState } from './machine-gate.mjs';
 import { ADAPTERS, adapterOf, runLimit } from './run-log.mjs';
 
-// [The pause line is any whole number from 50 to 100](../docs/adr/2026-12-30-2103-the-pause-line-is-any-whole-number-from-50-to-100.md)
-const validPauseAt = (value) => Number.isInteger(value) && value >= 50 && value <= 100;
+// [Every number on the hub page can be typed, and the pause line goes down to 1](../docs/adr/2026-12-31-1127-every-number-on-the-hub-page-can-be-typed-and-the-pause-line-goes-down-to-1.md)
+const validPauseAt = (value) => Number.isInteger(value) && value >= 1 && value <= 100;
 const timeOf = (now) => Number(now);
 const windows = ['five_hour', 'seven_day'];
 // A window's reported reset can drift by seconds between readings; a later window's reset is hours away.
@@ -35,7 +35,7 @@ export const pauseUntilWords = (end) => (end === FOREVER ? 'until the owner resu
 // machine is the Mac's state (machine-gate.mjs readMachineState), which the gate carries as it is: a busy Mac holds
 // new builds and landers (holdsWork, heldFor) and leaves state, the usage pause's, alone.
 // near (docs/adr/2026-11-06-1249-the-pause-line-reads-every-headless-agents-usage.md): under the line, a live Claude
-// window within twice the buffer of it, {window, used, resets_at, from, going}, else null; going while a Keep going near
+// window in the near band under it (usage.mjs nearFrom), {window, used, resets_at, from, going}, else null; going while a Keep going near
 // the line (keepGoing.near) covers the window. tasksInProgressCap reads it.
 export function usageGate({ claude, codex, pauseAt = DEFAULT_PAUSE_AT, keepGoing, hubPause, machine = MACHINE_NORMAL, now = Date.now() } = {}) {
   const line = validPauseAt(pauseAt) ? pauseAt : DEFAULT_PAUSE_AT;
@@ -137,7 +137,7 @@ export async function setHubPause(choice, { home = os.homedir(), now = new Date(
 }
 
 export async function setPauseAt(value, { home = os.homedir() } = {}) {
-  if (!/^(?:[5-9]\d|100)$/.test(String(value))) throw Object.assign(new Error('pause-at takes a whole number from 50 to 100'), { status: 400 });
+  if (!/^(?:[1-9]\d?|100)$/.test(String(value))) throw Object.assign(new Error('pause-at takes a whole number from 1 to 100'), { status: 400 });
   await updateSettings((settings) => ({ ...settings, pauseAt: Number(value) }), home, {}, ['pause-at']);
 }
 
