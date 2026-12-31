@@ -208,6 +208,14 @@ test('a hardware keyboard\'s bar and a pinch zoom resize nothing', { skip: !chro
   });
 });
 
+test('where the window reads short while the view is slid, a sheet still clears the keyboard\'s bar', { skip: !chromeInstalled }, async () => {
+  await onPhone(PAGE, async ({ ev }) => {
+    await ev(`open_('long'); document.getElementById('longBox').focus({ preventScroll: true })`);
+    await ev(`view(55); Object.defineProperty(window, 'innerHeight', { value: ${HEIGHT - 55}, configurable: true }); vv.dispatchEvent(new Event('resize'))`);
+    assert.equal(await ev(`document.getElementById('long').style.getPropertyValue('--kb')`), '55px');
+  });
+});
+
 test('a sheet over another stands a strip lower, both above the keyboard', { skip: !chromeInstalled }, async () => {
   await onPhone(PAGE, async ({ ev }) => {
     await ev(`open_('settings'); open_('questions')`);

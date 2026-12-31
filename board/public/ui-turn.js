@@ -159,10 +159,25 @@
     }
     moved.clear();
   }
+  // A box can take its new width after the resize, as an iPhone's sheet does, so while a turn holds it, it goes back at
+  // each size change of it or what it holds, before that is drawn. Made at the first turn, a page with no turn needing none.
+  let sizes;
   const boxHolder = {
     settle: settleBoxes,
-    start() { moved.clear(); for (const kept of boxes.values()) kept.held = true; },
+    start() {
+      moved.clear();
+      sizes ??= new ResizeObserver(() => boxHolder.hold(false));
+      sizes.disconnect();
+      // A box being typed in keeps the box typed in in view instead (ui-sheet.js fit), which a held line would undo.
+      const typed = document.activeElement?.matches('textarea, input:not([type=radio], [type=checkbox])') ? document.activeElement : null;
+      for (const [box, kept] of boxes) {
+        if (box.contains(typed)) { letGo(kept); continue; }
+        kept.held = true;
+        for (const el of [box, ...box.children]) sizes.observe(el);
+      }
+    },
     hold(last) {
+      if (last) sizes.disconnect();
       for (const [box, kept] of boxes) {
         if (!kept.held) continue;
         const word = kept.line?.find();

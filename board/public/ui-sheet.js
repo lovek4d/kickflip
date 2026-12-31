@@ -310,6 +310,9 @@
   }
   // The view's height as each sheet was last fitted to it.
   const fittedHeight = new WeakMap();
+  // A view shorter than this, under a keyboard, as a phone's on its side, has no room for a sheet's list and what floats
+  // over it: .short.
+  const SHORT_VIEW = 300;
   // docs/adr/2026-12-25-1047-a-sheet-fits-above-the-keyboard-and-only-a-pull-from-its-top-closes-it.md
   // A sheet's height is CSS's 100dvh, which follows rotation and ignores the keyboard. iOS keeps fixed elements on the
   // layout viewport and slides the view over it, so below 900px, while a keyboard is up, the sheet is .resized: it fills
@@ -320,12 +323,13 @@
   function fit(sheet) {
     const vv = window.visualViewport;
     const resized = globalThis.BoardUI.keyboardUp(window) && !window.matchMedia('(min-width: 900px)').matches;
-    const kb = resized || !globalThis.BoardUI.typingIn(document) ? 0 : Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+    const kb = resized || !globalThis.BoardUI.typingIn(document) ? 0 : Math.max(0, Math.round(globalThis.BoardUI.pageHeight(window) - vv.height - vv.offsetTop));
     sheet.style.setProperty('--kb', kb + 'px');
     sheet.style.setProperty('--view-top', vv.offsetTop + 'px');
     sheet.style.setProperty('--view-height', vv.height + 'px');
     sheet.classList.toggle('kb', resized || kb > 0);
     sheet.classList.toggle('resized', resized);
+    sheet.classList.toggle('short', (resized || kb > 0) && vv.height < SHORT_VIEW);
     if (resized && vv.height !== fittedHeight.get(sheet)) revealField(sheet);
     fittedHeight.set(sheet, vv.height);
   }
@@ -333,6 +337,7 @@
   // left the stack no longer is.
   const fitOpen = () => { for (const sheet of openSheets()) if (sheet.isConnected !== false) fit(sheet); };
   if (typeof document !== 'undefined') {
+    document.addEventListener('animationend', (ev) => { if (!ev.pseudoElement) /** @type {Element} */ (ev.target).classList.remove('opening'); }, true);
     globalThis.visualViewport?.addEventListener('resize', fitOpen);
     globalThis.visualViewport?.addEventListener('scroll', fitOpen);
     // A file picker closing returns focus to the window without a resize.
@@ -350,6 +355,7 @@
   // centred: a modal centred on the page from 900px up (sheets.css), over the pane rather than in it: there the sheets
   // beneath it show no strip for it; on a phone it is a sheet like any other.
   function openSheet(sheet, { modal = true, auto = false, centred = false } = {}) {
+    const opens = !sheet.open;
     // A sheet taken off the page just now is in the stack until its close event, and can't show again.
     for (let at = layers.length - 1; at >= 0; at--) if (layers[at].sheet.isConnected === false) unstack(at);
     if (auto && anchored()) return;
@@ -368,7 +374,12 @@
     const layer = { sheet, modal, auto, centred, shut: () => { if (!sheet.open && !moving.has(sheet)) leaveLayer(sheet); } };
     sheet.addEventListener('close', layer.shut);
     layers.push(layer);
+    // The slide plays as a sheet opens and at no other time: a turn across 900px changes which slide the stylesheet
+    // names, and a slide named anew plays again.
+    if (opens) sheet.classList.add('opening');
     restack();
+    // With no slide to end, as under reduced motion, it is over already.
+    if (opens && getComputedStyle(sheet).animationName === 'none') sheet.classList.remove('opening');
     for (const el of [sheet, ...sheet.querySelectorAll('*')]) if (el.scrollTop) el.scrollTop = 0;
     sheet.classList.add('keyboard-sheet');
     fittedHeight.delete(sheet);

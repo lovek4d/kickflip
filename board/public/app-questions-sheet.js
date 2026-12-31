@@ -233,7 +233,9 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, unre
     if (!composer) return;
     const at = composer.getBoundingClientRect();
     const top = clearTop() + 8;
-    const over = at.bottom - (foot.getBoundingClientRect().top - 10);
+    // A short view hides the pill (questions.css), and the list's foot is the floor.
+    const floor = foot.offsetHeight ? foot.getBoundingClientRect().top - 10 : body.getBoundingClientRect().bottom;
+    const over = at.bottom - floor;
     if (at.top < top) body.scrollTop -= top - at.top;
     else if (over > 0) body.scrollTop += Math.min(over, at.top - top);
   }

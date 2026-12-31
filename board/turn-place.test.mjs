@@ -108,6 +108,31 @@ function scenario() {
     // The phone turns next: the resize scrolls the page by px, and with early the page scrolls before it too, at the old
     // width, as the app opened from the Home Screen does.
     async turn(px, early) { shift = px; if (early) await this.scrollBy(px); },
+    // Until fire(), no timer set from now runs by itself; fire() runs them.
+    stall() {
+      const real = win.setTimeout;
+      const due = [];
+      win.setTimeout = (run) => due.push(run);
+      win.fire = () => { win.setTimeout = real; for (const run of due) run(); };
+    },
+    fire: () => win.fire(),
+    // The sheet keeps its width now until unpin, and until then no put-back waits on a timer, as on an iPhone, whose
+    // sheet can take its new width after the resize.
+    pin() {
+      const sheet = /** @type {HTMLElement} */ (document.querySelector('#readerSheet'));
+      sheet.style.width = sheet.style.maxWidth = `${sheet.offsetWidth}px`;
+      const real = win.setTimeout;
+      win.setTimeout = () => 0;
+      win.unpin = () => { win.setTimeout = real; sheet.style.width = sheet.style.maxWidth = ''; };
+    },
+    unpin: () => win.unpin(),
+    // The names of the animations playing on the open sheet.
+    sliding: () => document.querySelector('#readerSheet[open]').getAnimations().map((a) => /** @type {CSSAnimation} */ (a).animationName).filter(Boolean),
+    slid: () => Promise.all(document.querySelector('#readerSheet[open]').getAnimations().map((a) => a.finished)).then(() => null),
+    // A text box at the end of the open sheet, typed in without moving the sheet.
+    type() { sheetBody().appendChild(document.createElement('textarea')).focus({ preventScroll: true }); },
+    // Whether that box is in view in the sheet's body.
+    typedShows() { const at = sheetBody().querySelector('textarea').getBoundingClientRect(); const box = sheetBody().getBoundingClientRect(); return at.top >= box.top - 1 && at.bottom <= box.bottom + 1; },
     // The owner's touch on the open sheet, else on the board.
     touch() { (sheetBody() || main).dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch' })); },
     // The board loads again, with card id gone.
@@ -155,12 +180,16 @@ async function onPhone(side, steps) {
     await loaded;
     await ev('T.ready()');
     let upright = true;
-    const turn = async ({ early = false } = {}) => {
+    // pinned: the open sheet takes its new width only after the resize. stalled: the turn's timers wait for T.fire().
+    const turn = async ({ early = false, pinned = false, stalled = false } = {}) => {
       upright = !upright;
       await ev('T.rest()');
       await ev(`T.turn(-150, ${early})`);
+      if (stalled) await ev('T.stall()');
+      if (pinned) await ev('T.pin()');
       if (upright) await size(402, side); else await size(side, 402);
       await ev('T.settle()');
+      if (pinned) { await ev('T.unpin()'); await ev('T.settle()'); }
     };
     const short = async (px) => { await size(402, side - px); await ev('T.settle()'); };
     await steps({ ev, turn, short });
@@ -256,6 +285,46 @@ for (const side of [874, 956]) {
     await ev(`T.notes('t12')`);
     await turn();
     assert.equal(await ev(`document.querySelector('#readerSheet .reader-body').scrollTop`), 0, 'a sheet opened anew, turned');
+  }));
+
+  test(`${phone}, a sheet that takes its new width after the resize is put back as it does`, { skip: !chromeInstalled }, () => onPhone(side, async ({ ev, turn }) => {
+    await ev(`T.place('t12', -20)`);
+    await ev(`T.notes('t12')`);
+    await ev(`T.scrollBy(1500, 'sheet')`);
+    const line = await ev(`T.mark('sheet')`);
+    await turn({ pinned: true });
+    near(await ev(`T.at('sheet')`), line, 'turned');
+    await turn({ pinned: true });
+    near(await ev(`T.at('sheet')`), line, 'turned back');
+    // A sheet followed at its end grows longer as it narrows.
+    await ev('T.touch()');
+    await ev(`T.scrollBy(1e6, 'sheet')`);
+    const toEnd = `(() => { const b = document.querySelector('#readerSheet .reader-body'); return b.scrollHeight - b.clientHeight - b.scrollTop; })()`;
+    await turn({ pinned: true });
+    near(await ev(toEnd), 0, 'the end, turned');
+    await turn({ pinned: true });
+    near(await ev(toEnd), 0, 'the end, turned back');
+  }));
+
+  test(`${phone}, a sheet being typed in is left to show the box typed in`, { skip: !chromeInstalled }, () => onPhone(side, async ({ ev, turn }) => {
+    await ev(`T.notes('t12')`);
+    await ev(`T.scrollBy(1500, 'sheet')`);
+    await ev('T.type()');
+    await turn({ stalled: true });
+    // As the keyboard's fit does once the view has its new height (ui-sheet.js fit), then the turn's later put-backs.
+    await ev(`T.scrollBy(1e6, 'sheet')`);
+    await ev('T.fire()');
+    assert.equal(await ev('T.typedShows()'), true);
+  }));
+
+  test(`${phone}, turning it never plays an open sheet’s slide again`, { skip: !chromeInstalled }, () => onPhone(side, async ({ ev, turn }) => {
+    await ev(`T.place('t12', -20)`);
+    await ev(`T.notes('t12')`);
+    await ev('T.slid()');
+    await turn();
+    assert.deepEqual(await ev('T.sliding()'), [], 'turned');
+    await turn();
+    assert.deepEqual(await ev('T.sliding()'), [], 'turned back');
   }));
 
   test(`${phone}, a height that changes at the same width, as for a keyboard, moves nothing, and a scroll with no touch is kept`, { skip: !chromeInstalled }, () => onPhone(side, async ({ ev, turn, short }) => {

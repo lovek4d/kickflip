@@ -71,7 +71,8 @@ html:not(:has(dialog:modal)) { --page-dim: 0 !important; }
 .sheet-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
 .sheet-head h2 { font-size: var(--size-title); margin: 0; }
 .sheet textarea { resize: none; min-height: 96px; }
-.sheet[open] { animation: sheet-in .22s ease-out; }
+/* .opening: the slide of a sheet as it opens (ui-sheet.js openSheet). */
+.sheet.opening { animation: sheet-in .22s ease-out; }
 .sheet.closing { animation: sheet-out .18s ease-in forwards; }
 @media (max-width: 699px) {
   /* iOS's reported bottom edge can sit above the visible bottom; the form scrolls so the dialog can paint past it. */
@@ -97,7 +98,7 @@ html:not(:has(dialog:modal)) { --page-dim: 0 !important; }
   .sheet form { padding-bottom: 14px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .sheet[open], .sheet.reader-sheet[open], .sheet.closing, .sheet.reader-sheet.closing { animation: none; }
+  .sheet.opening, .sheet.reader-sheet.opening, .sheet.closing, .sheet.reader-sheet.closing { animation: none; }
   html, html::after { transition: none; }
 }
 .view-settings.down .settings-body > :not(.down-landing) { display: none; }
@@ -216,10 +217,13 @@ button.waits-open:hover .waits-title { text-decoration: underline; }
    settings): below 900px it is full height, the screen less the status bar, on the bottom edge or above the bar;
    from 900px it is the right pane (the desktop block below). Its body scrolls inside. */
 @media (max-width: 899px) {
+  /* Sized from its top and bottom edges, never by a height: as a phone turns back upright, an iPhone leaves a sheet
+     hung from its bottom edge at a computed height undrawn for a moment
+     (docs/adr/2026-12-31-0234-a-turn-neither-replays-a-sheets-slide-nor-shows-a-wrong-place.md). */
   .sheet.reader-sheet, .settings-modal {
-    --standard-height: calc(100dvh - max(0px, calc(var(--app-bottom, 0px) - var(--kb, 0px))) - max(12px, env(safe-area-inset-top)));
-    position: fixed; inset: auto 0 max(0px, calc(var(--app-bottom, 0px) - var(--kb, 0px))) 0; margin: 0 auto; width: 100%; max-width: none;
-    height: var(--standard-height); max-height: var(--standard-height); padding-bottom: 0;
+    --standard-top: max(12px, env(safe-area-inset-top));
+    position: fixed; inset: var(--standard-top) 0 max(0px, calc(var(--app-bottom, 0px) - var(--kb, 0px))) 0; margin: 0 auto; width: 100%; max-width: none;
+    height: auto; max-height: none; padding-bottom: 0;
     border-width: 1px 0 0; border-radius: var(--radius-xl) var(--radius-xl) 0 0; box-shadow: 0 -8px 30px rgba(0,0,0,.18); }
 }
 /* A stack reads as stacked (ui-sheet.js restack): each sheet beneath the top one is a peek strip, its top edge --peek above
@@ -233,15 +237,15 @@ button.waits-open:hover .waits-title { text-decoration: underline; }
 :is(.sheet, .settings-modal)[data-under] :is(.reader-head, .sheet-head) button { visibility: hidden; }
 .sheet[data-under] > .sheet-body { padding-top: 0; }
 @media (max-width: 899px) {
-  .sheet.reader-sheet[data-over], .settings-modal[data-over] {
-    height: calc(var(--standard-height) - var(--below, 0) * var(--peek)); max-height: calc(var(--standard-height) - var(--below, 0) * var(--peek)); }
+  .sheet.reader-sheet[data-over], .settings-modal[data-over] { top: calc(var(--standard-top) + var(--below, 0) * var(--peek)); }
   /* While the keyboard is up (ui-sheet.js openSheet) a sheet stands on the keyboard and is at most the part of the screen
      in view, less the usual gap at its top, wherever the phone slides that view: a full height sheet takes all of it, a
      short one keeps its own height (docs/adr/2026-12-25-1047-a-sheet-fits-above-the-keyboard-and-only-a-pull-from-its-top-closes-it.md). */
   :is(.sheet.keyboard-sheet, .settings-modal).resized { --view-room: calc(var(--view-height, 100dvh) - max(12px, env(safe-area-inset-top)));
-    --standard-height: var(--view-room); --sheet-limit: calc(var(--view-room) - var(--below, 0) * var(--peek));
+    --sheet-limit: calc(var(--view-room) - var(--below, 0) * var(--peek));
     bottom: calc(100% - var(--view-top, 0px) - var(--view-height, 100dvh)); }
   .sheet.keyboard-sheet.resized { max-height: var(--sheet-limit); }
+  :is(.sheet.reader-sheet, .settings-modal).resized { top: calc(var(--view-top, 0px) + var(--standard-top) + var(--below, 0) * var(--peek)); }
   /* A plain sheet's header stays in view over its scrolling form. */
   .sheet.resized form:has(> .sheet-head) { padding-top: 0; }
   .sheet.resized form > .sheet-head { position: sticky; top: 0; z-index: 2; padding-top: 10px; background: var(--panel); }
@@ -372,7 +376,7 @@ button.waits-open:hover .waits-title { text-decoration: underline; }
   /* A sheet stacked over another lies above it by its --layer (ui-sheet.js openSheet). */
   .sheet.reader-sheet { position: fixed; z-index: calc(30 + var(--layer, 0)); inset: 56px 0 0 auto; margin: 0; width: var(--sheet-w); max-width: none;
     height: auto; max-height: none; border-width: 0 0 0 1px; border-radius: var(--radius-none); box-shadow: none; }
-  .sheet.reader-sheet[open] { animation: reader-in .22s ease-out; }
+  .sheet.reader-sheet.opening { animation: reader-in .22s ease-out; }
   .sheet.reader-sheet.closing { animation: reader-out .18s ease-in forwards; }
   /* Settings is not a board item: a centred modal over the board and any card in the pane (docs/adr/2026-11-25-0100-board-settings-and-repo-review-open-centred.md). */
   .settings-modal { inset: 0; margin: auto; width: min(680px, calc(100% - 48px)); height: fit-content; max-height: calc(100dvh - 48px); border-width: 1px; border-radius: var(--radius-xl); box-shadow: 0 20px 70px #0004; }
@@ -385,7 +389,7 @@ button.waits-open:hover .waits-title { text-decoration: underline; }
     --standard-height: calc(100dvh - max(12px, env(safe-area-inset-top))); height: var(--standard-height); max-height: var(--standard-height);
     border-width: 1px 1px 0; border-radius: var(--radius-xl) var(--radius-xl) 0 0; box-shadow: 0 -8px 30px rgba(0,0,0,.18); }
   html.pane-collapsed .sheet.reader-sheet[data-over] { height: calc(var(--standard-height) - var(--below, 0) * var(--peek)); max-height: calc(var(--standard-height) - var(--below, 0) * var(--peek)); }
-  html.pane-collapsed .sheet.reader-sheet[open] { animation: sheet-in .22s ease-out; }
+  html.pane-collapsed .sheet.reader-sheet.opening { animation: sheet-in .22s ease-out; }
   html.pane-collapsed .sheet.reader-sheet.closing { animation: sheet-out .18s ease-in forwards; }
   html.pane-collapsed .reader-sheet { --dim: .35; }
   /* A card page in the reader sheet (app-reader.js openPage) takes the same width, the lanes still beside it; a wide visual

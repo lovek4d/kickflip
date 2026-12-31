@@ -17,12 +17,12 @@ test('the reader takes the right pane: below the header, to the right edge, at t
 
 test('the board stays visible beside it and it slides in from the right', () => {
   assert.match(wide, /\n  \.reader-sheet \{ --dim: 0; \}/);
-  assert.match(wide, /\.sheet\.reader-sheet\[open\] \{ animation: reader-in/);
+  assert.match(wide, /\.sheet\.reader-sheet\.opening \{ animation: reader-in/);
   assert.match(css, /@keyframes reader-in \{ from \{ transform: translateX\(100%\); \} \}/);
 });
 
 test('the phone sheet rules stay outside the desktop media query', () => {
-  assert.match(phone, /\.sheet\.reader-sheet, \.settings-modal \{\s*--standard-height/);
+  assert.match(phone, /\.sheet\.reader-sheet, \.settings-modal \{\s*--standard-top/);
 });
 
 test('one seam, --sheet-w, gives every desktop sheet its width: no other rule sets width or max-width on one', () => {
@@ -34,15 +34,12 @@ test('one seam, --sheet-w, gives every desktop sheet its width: no other rule se
 
 // Below 900px every standard sheet (the reader family, settings) is one height: the screen less the status bar, above
 // the app bar and the keyboard. Replies, New task and the small sheets keep their own.
-const standard = phone.match(/@media \(max-width: 899px\) \{\s*\.sheet\.reader-sheet, \.settings-modal \{[^}]*\}/)?.[0] ?? '';
+const standard = phone.match(/@media \(max-width: 899px\) \{\s*(?:\/\*[^]*?\*\/\s*)?\.sheet\.reader-sheet, \.settings-modal \{[^}]*\}/)?.[0] ?? '';
 
-test('on a phone every standard sheet is full height: one formula, above the app bar, below the status bar', () => {
-  const formula = standard.match(/--standard-height: ([^;]*);/)?.[1] ?? '';
-  assert.match(formula, /^calc\(100dvh - /);
-  assert.match(formula, /max\(0px, calc\(var\(--app-bottom, 0px\) - var\(--kb, 0px\)\)\)/);
-  assert.doesNotMatch(formula, /max\(var\(--app-bottom, 0px\), var\(--kb, 0px\)\)/);
-  assert.match(formula, /max\(12px, env\(safe-area-inset-top\)\)/);
-  assert.match(standard, /\n\s+height: var\(--standard-height\); max-height: var\(--standard-height\);/);
+test('on a phone every standard sheet is full height, sized from its edges: above the app bar, below the status bar', () => {
+  assert.match(standard, /--standard-top: max\(12px, env\(safe-area-inset-top\)\);/);
+  assert.match(standard, /inset: var\(--standard-top\) 0 max\(0px, calc\(var\(--app-bottom, 0px\) - var\(--kb, 0px\)\)\) 0;/);
+  assert.match(standard, /\n\s+height: auto; max-height: none;/);
 });
 
 // docs/adr/2026-11-22-2330-a-sheets-height-follows-rotation-from-css.md
@@ -90,6 +87,6 @@ test('while the pane is collapsed the reader family stands on the bottom edge in
   assert.match(sheet, /inset: auto 0 0 0; margin: 0 auto; width: 100%; max-width: 560px;/);
   assert.match(sheet, /border-radius: var\(--radius-xl\) var\(--radius-xl\) 0 0/);
   assert.match(wide, /html\.pane-collapsed \.reader-sheet \{ --dim: \.35; \}/);
-  assert.match(wide, /html\.pane-collapsed \.sheet\.reader-sheet\[open\] \{ animation: sheet-in/);
+  assert.match(wide, /html\.pane-collapsed \.sheet\.reader-sheet\.opening \{ animation: sheet-in/);
   assert.match(wide, /html\.pane-collapsed \.sheet\.reader-sheet\.closing \{ animation: sheet-out/);
 });

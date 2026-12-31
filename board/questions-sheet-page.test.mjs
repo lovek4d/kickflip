@@ -62,15 +62,16 @@ ${SCRIPTS.map((f) => `<script src="${pub}${f}.js"></script>`).join('')}
 
 const WIDTHS = [390, 1280];
 const HEIGHT = 760;
-/** @param {{width: number, count?: number, scheme?: string}} at @param {(v: any) => Promise<void>} body */
-async function withSheet({ width, count = 3, scheme = 'light' }, body) {
+/** @param {{width: number, height?: number, touch?: boolean, count?: number, scheme?: string}} at @param {(v: any) => Promise<void>} body */
+async function withSheet({ width, height = HEIGHT, touch = false, count = 3, scheme = 'light' }, body) {
   const file = path.join(tempDir('qs-page-'), 'page.html');
   fs.writeFileSync(file, page(count));
   const tab = await openTab(chrome.port);
   try {
     await tab.cdp('Page.enable');
     await tab.cdp('Emulation.setFocusEmulationEnabled', { enabled: true });
-    await tab.cdp('Emulation.setDeviceMetricsOverride', { width, height: HEIGHT, deviceScaleFactor: 1, mobile: false });
+    await tab.cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+    if (touch) await tab.cdp('Emulation.setTouchEmulationEnabled', { enabled: true });
     await tab.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] });
     const loaded = /** @type {Promise<void>} */ (new Promise((resolve) => { const off = tab.on((m) => { if (m.method === 'Page.loadEventFired') { off(); resolve(); } }); }));
     await tab.cdp('Page.navigate', { url: `file://${file}` });
@@ -225,6 +226,38 @@ test('at 390px a note box near the foot and one near the top both end between th
     await run(`t.$('.reader-body').scrollTop = 0; vv.offsetTop = 40; vv.dispatchEvent(new Event('scroll'))`);
     await frames();
     assert.equal(await run(`t.$('.reader-body').scrollTop`), 0);
+  });
+});
+
+// A phone on its side with its keyboard up, which covers 324px of it, as Safari's does of an 874×402 phone: below 900px
+// the sheet stands on the keyboard, from 900px its list ends at it.
+for (const [width, height] of [[874, 402], [956, 440]]) {
+  test(`at ${width}×${height} with the keyboard up the head, pill and Resolved band give way to the box typed in, and come back`, { skip: !chromeInstalled }, async () => {
+    await withSheet({ width, height, touch: true }, async ({ run, tap, type, frames }) => {
+      const shown = () => run(`['.reader-head', '.qs-foot', '.qs-resolved'].map((s) => t.$(s).offsetHeight > 0)`);
+      await tap(`${Q(1)} textarea`);
+      await run(`view(324)`);
+      await frames();
+      await type('some words');
+      assert.deepEqual(await shown(), [false, false, false]);
+      // The line typed in is in view above the keyboard, with nothing drawn over it.
+      const line = await run(`(() => { const box = t.box(document.activeElement), list = t.box('.reader-body');
+        const x = box.left + 20, y = box.top + 22;
+        return { top: box.top - list.top, under: Math.min(list.bottom, visualViewport.height) - y, over: document.elementFromPoint(x, y) === document.activeElement }; })()`);
+      assert.ok(line.top >= -1 && line.under >= 0 && line.over, `uncovered: ${JSON.stringify(line)}`);
+      await run(`view(0)`);
+      await frames();
+      assert.deepEqual(await shown(), [true, true, true], 'and back as the keyboard goes');
+    });
+  });
+}
+
+test('a phone upright with the keyboard up keeps the pill and the Resolved band', { skip: !chromeInstalled }, async () => {
+  await withSheet({ width: 390, touch: true }, async ({ run, tap, frames }) => {
+    await tap(`${Q(1)} textarea`);
+    await run(`view(336)`);
+    await frames();
+    assert.deepEqual(await run(`['.qs-foot', '.qs-resolved'].map((s) => t.$(s).offsetHeight > 0)`), [true, true]);
   });
 });
 

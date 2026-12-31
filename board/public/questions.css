@@ -124,6 +124,10 @@
    it clear of. */
 .questions-sheet .reader-body { scroll-padding: 45px 0 calc(var(--pill, 56px) + var(--pill-gap)); margin-bottom: var(--kb, 0px); padding: 0 0 calc(var(--pill, 56px) + var(--pill-gap) + 24px); overflow-anchor: none; }
 .sheet.questions-sheet.keyboard-sheet::after { background: var(--bg); }
+/* A view too short for the list (ui-sheet.js openSheet): the head, the pill and the Resolved band give way to the box
+   typed in, until the keyboard goes. */
+.questions-sheet.short :is(.reader-head, .qs-foot, .qs-resolved) { display: none; }
+.questions-sheet.short .reader-body { scroll-padding: 0; padding-bottom: 0; }
 /* The body lets the Resolved section stick: a scrolling box between them would hold it instead. */
 .questions-sheet .qs-body { padding: 0 16px; overflow: visible; }
 /* The Resolved section (docs/adr/2026-12-04-1504-the-questions-sheet-is-live-with-resolved-folded-at-the-top.md): a band
