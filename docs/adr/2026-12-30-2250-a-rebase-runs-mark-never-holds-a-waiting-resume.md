@@ -2,6 +2,8 @@
 
 Status: accepted (lovek4d/kickflip#2169). Amends [The board rebases a conflicting PR with a headless run](2026-11-06-0200-the-board-rebases-a-conflicting-pr-with-a-headless-run.md).
 
+Amended by [a builder's resume is decided by its build, not its task's lane](2026-12-31-0219-a-builders-resume-is-decided-by-its-build-not-its-tasks-lane.md): the board no longer reads the lane to resume a builder or give it news, so the second decision below is gone.
+
 A task with `rebase_run` and an open PR stays In Review, so a rebase run builds and hands back without moving. The board resumes a handed-back builder only on a task In Progress, and gave news only to a build of one. So after a rebase run handed back, `builder resume` marked its record, the lane moved the task back to In Review, and the builder never started. A refused merge or check resumed nobody, and the `lander` command dropped no mark.
 
 ## Decision

@@ -34,7 +34,7 @@ export function laneOf(item, pr, running, checking, pushed, reopened, fixesReds,
 }
 
 // Whether the card's rebase run holds it in its open PR's lane (laneOf): while it has rebase_run, but not while its main
-// build's record is marked to resume. The board resumes only a card In Progress, which it stays until the builder is up
+// build's record is marked to resume, so the card reads In Progress, where builder resume moves it, until the builder is up
 // ([A rebase run's mark never holds a waiting resume](../docs/adr/2026-12-30-2250-a-rebase-runs-mark-never-holds-a-waiting-resume.md)).
 /** @param {{rebase_run?: unknown}} item @param {{state?: string} | null | undefined} pr @param {{name: string, rerun?: unknown}[]} agents */
 export const rebasingOf = (item, pr, agents) => Boolean(item.rebase_run) && pr?.state === 'OPEN' && !agents.some((a) => a.name === 'main' && a.rerun);

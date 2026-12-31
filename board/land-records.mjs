@@ -26,6 +26,15 @@ export const onlyChecked = (land, records) => land?.state === 'checking' || (lan
 export const isBuild = (record) => builds(record) && record.kind !== 'install' && record.kind !== HELPER;
 export const newestBuild = (agents) => agents.filter((a) => a?.started && isBuild(a)).sort(byLatestRun).at(-1);
 
+// [A builder's resume is decided by its build, not its task's lane](../docs/adr/2026-12-31-0219-a-builders-resume-is-decided-by-its-build-not-its-tasks-lane.md)
+// Whether a task's build can be started again, or told news: record is a build's that runs, handed back, is marked to
+// resume (rerun) or was stopped, or land, the task's unfinished one (land-state.mjs openLand), is its to finish. lanes are
+// the task's, as stored and as the board shows it: Done in either is a closed task, which resumes nobody.
+export const canGoOn = (record, land, ...lanes) => !lanes.includes('done') && Boolean(record?.started) && builds(record)
+  && Boolean(!record.done || record.handed_back || record.rerun || record.stopped || land);
+// The agent of a built card whose waiting resume the board is to start, or undefined: its main build's, marked rerun.
+export const dueRerun = (card) => card.agents?.find((a) => a.name === 'main' && a.rerun && canGoOn(a, null, card.storedLane, card.lane));
+
 // docs/adr/2026-11-07-1400-a-card-stores-its-lane-and-facts-replace-statuses.md
 // When the card's newest build handed back for the orchestrator's check (hand-back-calls.mjs, runs.mjs relaunchLander): that
 // record closed with handed_back, and no build is open or started since. Install builds don't count. → the time, or null.

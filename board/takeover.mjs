@@ -8,7 +8,7 @@ import { unreadNews } from './run-notes.mjs';
 import { builderFile, readRecord, startBuilder } from './runs.mjs';
 import { boardWorktree } from './worktree.mjs';
 
-// Opens a new build of the kind the pick names now on a card In Progress, in the worktree its last build kept, for the
+// Opens a new build of the kind the pick names now on a started card, in the worktree its last build kept, for the
 // board server to launch. → {key, kind, model, worktree}
 export async function startInPlace(site, key) {
   const { kind, model, worktree } = await startBuilder(site, key, { kind: 'build', dispatch: 'hub', ownWorktree: (opts) => boardWorktree(site, key.split('/')[1], opts) });

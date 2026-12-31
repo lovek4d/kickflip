@@ -44,7 +44,7 @@ import { briefsDue, resumesDue, unlaunched } from './briefs-due.mjs';
 import { agentsOf } from './card-agents.mjs';
 import { isRequest, planningOf } from './planner-requests.mjs';
 import { startOf } from './ask-start.mjs';
-import { checkingSince, closedAt, handedBackAt, landRests, landRound, newestBuild, unverifiedCalls } from './land-records.mjs';
+import { checkingSince, closedAt, dueRerun, handedBackAt, landRests, landRound, newestBuild, unverifiedCalls } from './land-records.mjs';
 import { closedByOwner } from './close-cause.mjs';
 import { openLand, readLand } from './land-state.mjs';
 import { atLastPlace, byTime, isMove, landingOf, waitsOver } from './landing-line.mjs';
@@ -1240,7 +1240,7 @@ export const reviveSets = (items) => ({
 // - fix: a fix run on a card whose PR has red CI (fixesDue, fixes the fix each run was started for).
 // - resume: a paused build nothing pauses any more (pauseWork, under cap and pausing {<kind>: whether a pause holds
 //   running builds of it}, a forced card's pausingForced).
-// - rerun: a handed-back build marked to rerun.
+// - rerun: a handed-back build marked to rerun (dueRerun).
 // - helper: a requested helper (pullOf).
 // - unlaunched: a planner or helper, {name}, whose record is open and whose launch was never made (briefs-due.mjs).
 // - relaunch: a tracked build whose launch was held or refused, or whose process went the first time (reviveStep).
@@ -1256,7 +1256,7 @@ export function launchesDue(items, { queued = {}, rebases = {}, fixes = {}, base
   const sets = reviveSets(items);
   const { queue, helpers } = pullOf(items, { cap, hold });
   const queuedDue = Object.entries(queued).map(([queuedKey, q]) => ({ queuedKey, key: queuedPlannerCard(queuedKey), agent: q.kind }));
-  const reruns = items.filter((i) => i.kind === 'work' && i.lane === 'progress' && !i.blocked && i.agents?.some((a) => a.name === 'main' && a.rerun));
+  const reruns = items.filter((i) => i.kind === 'work' && !i.blocked && dueRerun(i));
   return [
     ...of('planner-resume', resumesDue(items, now), () => ({ builds: false })),
     ...of('planner', queuedDue, () => ({ builds: false })),
@@ -1267,7 +1267,7 @@ export function launchesDue(items, { queued = {}, rebases = {}, fixes = {}, base
       const run = mainBuild(byKey.get(key));
       return { run: 'resume', key, kind: providerOf(run.kind) ?? 'claude', ...marks(key), builds: true, from: run.pause.paused, failed: run.pause.failed };
     }),
-    ...of('rerun', reruns.map((i) => ({ key: i.key })), (e) => (({ at, failed }) => ({ from: at, failed }))(byKey.get(e.key).agents.find((a) => a.name === 'main' && a.rerun).rerun)),
+    ...of('rerun', reruns.map((i) => ({ key: i.key })), (e) => (({ at, failed }) => ({ from: at, failed }))(dueRerun(byKey.get(e.key)).rerun)),
     ...of('helper', helpers, () => ({})),
     ...of('unlaunched', unlaunched(items), () => ({})),
     ...of('relaunch', Object.entries(tracked).filter(([key, entry]) => reviveStep(key, entry, sets) === 'launch').map(([key]) => ({ key })),

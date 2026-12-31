@@ -6,6 +6,8 @@ Amended by [a build with no session to resume gets a new one in its place](2026-
 
 Amended by [an agent's notes show everything it was told](2026-12-24-0200-an-agents-notes-show-everything-it-was-told.md): news waits with the run's notes, not on its record, and stays there once read.
 
+Amended by [a builder's resume is decided by its build, not its task's lane](2026-12-31-0219-a-builders-resume-is-decided-by-its-build-not-its-tasks-lane.md): news and a resume reach a build of a task in any open lane, not only In Progress.
+
 ## Context
 
 On T-462 the owner's note "Separate from the page" reached the card after its builder had started. Nothing carried it

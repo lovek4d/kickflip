@@ -9,6 +9,7 @@ import { fail } from './checks.mjs';
 import { shownCard } from './cards.mjs';
 import { readItem } from './done-archive.mjs';
 import { launchLives, pidAlive } from './headless.mjs';
+import { canGoOn } from './land-records.mjs';
 import { openLand } from './land-state.mjs';
 import { dropNews, markTold, tell, unreadNews } from './run-notes.mjs';
 import { builderFile, readRecord } from './runs.mjs';
@@ -38,7 +39,7 @@ export async function openBuild(site, key) {
 }
 
 // docs/adr/2026-11-16-0007-builder-resume-updates-a-running-builder-or-resumes-a-handed-back-one.md
-// News is what reached a card In Progress for its builder after the build started: the orchestrator's builder resume,
+// News is what reached an open card for its builder after the build started: the orchestrator's builder resume,
 // the owner's words as the orchestrator relays them, a notes section added. It is kept with what the card's running build, or
 // its main build handed back, was told (run-notes.mjs tell), from orchestrator, owner, notes, land or check (land and check: what a failed one hit, build-resume.mjs landFailed, checkFailed), unread until it reaches the builder: a running one at its next command
 // (runs.mjs builderReply), its PostToolUse hook (hooks-plugin board-messages.mjs, through data/builder-news/<session id>.json,
@@ -81,17 +82,13 @@ export async function writeStart(site, file, key, record, { dispatch, resumed, r
   return read.length ? newsLines(key, read, record.kind) : [];
 }
 
-// The card's build record news reaches: the running one (openBuild), else its main build handed back, marked to rerun,
-// closed and stopped, or closed with its land unfinished (land-state.mjs openLand). The card is In Progress, or In
-// Review with a rebase run, which holds it there while its build runs, hands back and lands (lane-of.mjs rebasingOf).
-// → {agent, file, record} or null
+// The card's build record news reaches, and a resume starts: its lander's while that alone runs, else its main build's,
+// while it can go on (land-records.mjs canGoOn), in whatever open lane the card is. → {agent, file, record} or null
 export async function newsBuild(site, key) {
   const { item } = await readItem(site, key);
-  if (item.lane !== 'progress' && !(item.lane === 'review' && item.rebase_run)) return null;
   const [main, lander] = await buildRecords(site, key);
-  if (running(lander) && !running(main)) return lander;
-  const { record } = main;
-  return record?.started && builds(record) && (!record.done || record.handed_back || record.rerun || record.stopped || openLand(item)) ? main : null;
+  const build = running(lander) && !running(main) ? lander : main;
+  return canGoOn(build.record, openLand(item), item.lane) ? build : null;
 }
 
 // [A live run never carries a rerun mark](../docs/adr/2026-12-22-0320-a-live-run-never-carries-a-rerun-mark.md)

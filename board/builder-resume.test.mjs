@@ -8,6 +8,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { boardWith, home, at, write, read, threadOf, onHome, site, newsOf } from './board-fixture.mjs';
 import * as store from './store.mjs';
+import { buildBoard, launchesDue } from './domain.mjs';
+import { outsideData, readSnapshot } from './snapshot.mjs';
 
 const waveFile = () => at('waves', 'w', 'wave.json');
 const setA1 = (fields) => { const w = read(waveFile()); Object.assign(w.items.find((i) => i.id === 'A1'), fields); write(waveFile(), w); };
@@ -97,6 +99,47 @@ test('a resumed build that was a lander reads as a build again, so no land pass 
   assert.equal(record().label, 'Builder');
   assert.equal(record().done, undefined);
   assert.ok(record().verified, 'the verification it lands stays');
+});
+
+// [A builder's resume is decided by its build, not its task's lane](../docs/adr/2026-12-31-0219-a-builders-resume-is-decided-by-its-build-not-its-tasks-lane.md)
+const waiting = (fields) => {
+  handedBack({ rerun: { at: new Date().toISOString(), from: 'orchestrator', text: 'Go on' } });
+  setA1({ held: undefined, ...fields });
+};
+const built = async () => buildBoard(await readSnapshot(site('orch'), await outsideData(site('orch')))).items;
+const due = (items) => launchesDue(items).filter((d) => d.run === 'rerun').map((d) => d.key);
+
+test('a waiting resume starts whichever open lane its task is stored in', async (t) => {
+  onHome(t);
+  for (const lane of ['todo', 'progress', 'review']) {
+    waiting({ lane });
+    assert.deepEqual(due(await built()), ['w/A1'], lane);
+    assert.ok(await store.takeRerun(site('orch'), 'w/A1'), lane);
+    assert.equal(record().done, undefined, `${lane}: its record is open again`);
+  }
+});
+
+test('the launch list takes a waiting resume whichever open lane its task reads in', async (t) => {
+  onHome(t);
+  waiting({ lane: 'progress' });
+  const items = await built();
+  const reading = (lane) => due(items.map((i) => ({ ...i, lane })));
+  for (const lane of ['todo', 'progress', 'review']) assert.deepEqual(reading(lane), ['w/A1'], lane);
+  assert.deepEqual(reading('done'), []);
+});
+
+test('no waiting resume starts on a closed or blocked task', async (t) => {
+  onHome(t);
+  waiting({ lane: 'done', closed_at: new Date().toISOString() });
+  const closed = await built();
+  assert.deepEqual(due(closed), []);
+  // A landed task with a step left for the owner is closed, though it reads In Review.
+  assert.deepEqual(due(closed.map((i) => ({ ...i, lane: 'review' }))), []);
+  assert.equal(await store.takeRerun(site('orch'), 'w/A1'), null);
+  assert.ok(record().done && record().rerun, 'the mark stays, its record closed');
+
+  waiting({ lane: 'review', closed_at: undefined, held: true });
+  assert.deepEqual(due(await built()), []);
 });
 
 test('builder resume on an open build whose process is gone marks it for the board to resume, not queueing to a dead session', async (t) => {
