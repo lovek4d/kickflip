@@ -49,7 +49,7 @@ import { modelName } from './agent-names.mjs';
 import { launchedSession } from './card-agents.mjs';
 import { builderAsks } from './builder-asks.mjs';
 import { blockWordsOf, BUILD_REFUSED, LANDER, LANES, MOVE, owesNext, PAUSE_CLEARS, launchesDue, reviveSets, reviveStep } from './domain.mjs';
-import { beside, BRIEF_KINDS, builds, buildsCard, byLatestRun, HELPER, LANDER_AGENT, ownsBuild, plans, REBASE_LABEL } from './agent-kinds.mjs';
+import { beside, BRIEF_KINDS, builds, buildsCard, byLatestRun, HELPER, LANDER_AGENT, ownsBuild, plans, FIX_LABEL, REBASE_LABEL } from './agent-kinds.mjs';
 import { closeGonePlanners, plannerPause, stopPlanner } from './planner-runs.mjs';
 import { resumePlanner } from './planner-resume.mjs';
 import { goesBeside, launchBeside, launchBriefs, launchHelper, launchPlanner, launchQueuedPlanners, launchUnlaunched } from './agent-launches.mjs';
@@ -65,8 +65,10 @@ import { endLand, landTo, leaveFix, settledLand, settleLand } from './land-moves
 import { handedBackAt, unverifiedCalls } from './land-records.mjs';
 import { headingToLand, LAND_STATES } from './land-state.mjs';
 import { landStep } from './land-step.mjs';
-import { boardWorktree, builderRepo, catchUp, prWorktree, removeClosedWorktree } from './worktree.mjs';
+import { boardWorktree, builderRepo, removeClosedWorktree } from './worktree.mjs';
 import { endRebaseRun, startRebase } from './rebase-run.mjs';
+import { endFixRun, startFix } from './fix-run.mjs';
+import { inAnotherRepo } from './pr-run-tree.mjs';
 import { abandonLaunch, inStartTurn, leaveReady, markStopped, NO_LAUNCH, openRecords, refuseClosedLaunch, refuseStopped, sayRefusal, unlessEnded } from './start-turn.mjs';
 import { keepPastRun } from './past-run.mjs';
 import { runningFinish } from './land-marker.mjs';
@@ -418,21 +420,22 @@ async function launchRebases(site, items, due, stopped, io, pass) {
 async function launchFixes(site, due, io, pass) {
   for (const d of due) {
     if (await heldNow(site, pass, d)) break;
-    const id = d.key.split('/')[1];
     const before = (await readJSON(fileOf(site, FIXES), {}))[d.key];
     const handled = () => saveRun(site, FIXES, d.key, before, d.fix);
+    const ref = () => cardPRRef(site, d.key, d.pr, d.repo);
     await launchBuild(site, {
       key: d.key,
       entry: { call: 'fix-run', reason: `Its PR #${d.pr} has red CI.`, inputs: { pr: d.pr, fix: d.fix, before: before ?? null } },
-      open: () => startFix(site, d.key, d, () => prWorktree(site, id, d.branch)),
+      // One run at a time: a rebase run this pass launched keeps the task's record, and the fix run stays due.
+      open: async () => ((await buildNow(site, d.key)).open ? null : startFix(site, d.key, d)),
       says: () => 'launched',
       opened: async () => {
         await handled();
-        await appendStatus(site, d.key, 'fix-run-started', { pr: await cardPRRef(site, d.key, d.pr), failing: d.failing.join(', ') || 'a check' });
+        await appendStatus(site, d.key, 'fix-run-started', { pr: await ref(), failing: d.failing.join(', ') || 'a check' });
       },
       refused: async (e) => {
         await handled();
-        await appendStatus(site, d.key, 'fix-run-failed', { pr: await cardPRRef(site, d.key, d.pr), error: e.message });
+        await appendStatus(site, d.key, 'fix-run-failed', { pr: await ref(), error: e.message });
       },
     }, io, pass);
   }
@@ -873,10 +876,11 @@ async function startInTurn(site, key, { label, dir, agent, kind, model, eta, wor
   const refuse = () => { if (build && !dir) refuseStopped(file, askedAt); };
   // Any start over the card's main or lander record, a build or not (a --dispatch with no --kind), keeps the worktree
   // the build's record left, while that is still there. A build also keeps one on the item file entry, which no record keeps.
-  // One a rebase run in another repo left on the record is no other build's (rebase-run.mjs).
-  const elsewhere = was?.rebase_run?.repo && ![REBASE_LABEL, LANDER].includes(label);
-  const left = ownsBuild(agent) ? [...(elsewhere ? [] : [landed?.worktree, before?.worktree]), was?.worktree].find((w) => w?.path && existsSync(w.path)) ?? null : null;
-  const kept = (elsewhere ? null : (takeUp ?? resumed)?.worktree) ?? left;
+  // A worktree in another repo is only the run's that works there, and its lander's (pr-run-tree.mjs).
+  const there = label === LANDER || label === REBASE_LABEL && was?.rebase_run?.repo || label === FIX_LABEL && was?.fix_run?.repo;
+  const ours = (w) => (!there && was && inAnotherRepo(was, w) ? null : w);
+  const left = ownsBuild(agent) ? [ours(landed?.worktree), ours(before?.worktree), was?.worktree].find((w) => w?.path && existsSync(w.path)) ?? null : null;
+  const kept = ours((takeUp ?? resumed)?.worktree) ?? left;
   const make = worktree ?? (build && agent === 'main' && !kept ? ownWorktree : undefined);
   try {
     if (make) {
@@ -955,28 +959,6 @@ export async function startBuild(site, key, worktree, { pull = false, stopping =
     await appendStatus(site, key, BUILD_REFUSED, { why: e.message, brief: e.brief });
     return null;
   }
-}
-
-// docs/adr/2026-11-19-1500-red-ci-on-a-cards-pr-launches-its-builder.md
-// The board server's fix run on a card whose open PR has red CI (due, of ci-fix.mjs fixesDue): the card's main builder
-// record opens dispatched 'hub', labelled Fix CI, in its last build's worktree, else the one worktree makes from the PR's
-// branch, with what GitHub's branch has since, such as an update auto merge asked for (hub/auto-merge.mjs). The card
-// keeps fix_run until the run pushes or another build starts, and ci_ran unless the start fails.
-// → {key, kind, model, worktree}, as startBuild's
-async function startFix(site, key, { pr, branch, fix, failing, ran }, worktree) {
-  await editItem(site, key, (item) => { Object.assign(item, { fix_run: { pr, fix, failing, at: new Date().toISOString() }, ci_ran: ran }); });
-  try {
-    const started = await startBuilder(site, key, { kind: 'build', label: FIX_LABEL, dispatch: 'hub', ownWorktree: worktree });
-    if (started.worktree) await catchUp(started.worktree, branch);
-    return { key, kind: started.kind, ...(started.model ? { model: started.model } : {}), worktree: started.worktree };
-  } catch (e) {
-    await endFixRun(site, key, ['fix_run', 'ci_ran']);
-    throw e;
-  }
-}
-export const FIX_LABEL = 'Fix CI';
-export async function endFixRun(site, key, fields = ['fix_run']) {
-  await editItem(site, key, (item) => { if (item.fix_run) for (const f of fields) delete item[f]; });
 }
 
 // What a build's start waits out rather than being refused for, read before startBuilder makes every check: a block (one

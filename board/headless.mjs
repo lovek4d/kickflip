@@ -268,6 +268,9 @@ export async function launchRun(site, run, { lander = false, handoff, claim = un
   return launched;
 }
 
+// The ref a fix run on a PR in another repo works against, the branch that PR targets there, or undefined for any other run.
+const fixBase = ({ fixRun }) => (fixRun?.repo ? `origin/${fixRun.base}` : undefined);
+
 // What launching a run (launchRun's) takes, whether it starts or carries on: the card its words are built from, its
 // agent and label, whether it plans, its row's launch (LAUNCHES or SKILL_LAUNCH), and args, launchClaimed's but for the words.
 async function launchFacts(site, { key, kind = 'claude', model, effort, agent: named = 'main', brief, text, files, asks, task, writes, worktree: own, skill }, lander = false) {
@@ -281,7 +284,7 @@ async function launchFacts(site, { key, kind = 'claude', model, effort, agent: n
   const takes = skill ? SKILL_LAUNCH : LAUNCHES[ran];
   const at = builderRepo(site, { id: key.split('/')[1] });
   const repo = at.lands.dir;
-  const base = ran === 'rebase' ? facts.rebase.base : baseRef(at);
+  const base = ran === 'rebase' ? facts.rebase.base : fixBase(facts) ?? baseRef(at);
   const onDisk = facts.worktree && fs.existsSync(facts.worktree) ? facts.worktree : null;
   const cwd = takes.folder({ repo, own, worktree: facts.worktree, onDisk });
   // A build's record holds its provider's kind; every other kind of agent is Claude.
@@ -446,10 +449,11 @@ export async function landByBuilder(site, { key, kind = 'claude', model }, { why
   const found = await recordedSession(site, key);
   const facts = await briefFacts(site, key);
   const { rebase } = facts;
-  const session = found && (!rebase || found.worktree === facts.worktree) ? found : null;
+  const elsewhere = fixBase(facts);
+  const session = found && ((!rebase && !elsewhere) || found.worktree === facts.worktree) ? found : null;
   const route = boardAt(site)?.route ?? path.basename(site);
   const at = builderRepo(site, { id: key.split('/')[1] });
-  const base = rebase ? rebase.base : baseRef(at);
+  const base = rebase ? rebase.base : elsewhere ?? baseRef(at);
   const brief = (f) => (rebase ? rebaseBrief : landerBrief)({ ...f, route, tools: adapterOf(kind).tools, base, pr: f.rebase?.pr, prRepo: f.rebase?.repo, why, resumed: true });
   const freshLaunch = { lander: !rebase };
   const agent = rebase ? 'main' : LANDER_AGENT;

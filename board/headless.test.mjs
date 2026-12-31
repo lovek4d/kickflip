@@ -249,6 +249,15 @@ test("a fix run's brief is the builder's with the PR's failing checks as its nex
   assert.ok(!plain.includes('red CI') && plain.includes(`${b} builder start w/A1 --kind build\``), 'a plain build is as before');
 });
 
+// [A fix run works in the red PR's repo](../docs/adr/2026-12-30-2203-a-fix-run-works-in-the-red-prs-repo.md)
+test("a fix run's brief for a PR in another repo names it there and replaces no PR body", () => {
+  const brief = builderBrief({ ...card, fix: { pr: 31, repo: 'o/site', failing: ['lint'] } });
+  for (const want of ['PR o/site#31 is open and failing the check lint', 'gh pr checks 31 --repo o/site', 'gh run view <run id> --repo o/site --log-failed', "the PR's title and body stay"]) {
+    assert.ok(brief.includes(want), `the fix brief has ${want}`);
+  }
+  assert.ok(!brief.includes('--body-file'), 'a body given here would go on no PR');
+});
+
 test("a resumed builder's land brief speaks to the builder, says why the land needs it, and keeps the lander's steps and label", () => {
   const brief = landerBrief({ ...card, resumed: true, why: 'rebasing A1 onto main conflicts in a.txt' });
   const b = 'kickflip board --site shop';
@@ -625,8 +634,10 @@ test("the server starts a rebase run on each card whose open PR conflicts, in it
   assert.equal(after.find((c) => c.key === 't/R1').waits[0]?.kind, 'stale', 'its card waits on the orchestrator');
 });
 
-// docs/adr/2026-11-19-1500-red-ci-on-a-cards-pr-launches-its-builder.md
-test("the server launches a card's builder on the PR's branch when its ready PR's CI goes red, naming the failing check, once per red head", async (t) => {
+// A board at <home>/site on GitHub's owner/project holding items, with F1's closed build's worktree, wt-F1. view(n, over)
+// is GitHub's state of a PR #n, ready and green but for over, and writePRs(views) keeps them as the hub reads them,
+// {<n>: view}.
+function builtBoard(items) {
   const home = emptyHome();
   const site = path.join(home, 'site');
   const data = path.join(site, 'data');
@@ -650,20 +661,25 @@ test("the server launches a card's builder on the PR's branch when its ready PR'
   fs.writeFileSync(path.join(site, 'board.json'), JSON.stringify({ title: 'Shop', items: 'data/items.json', slug: 't' }));
   fs.mkdirSync(path.join(data, 'agents'));
   fs.writeFileSync(path.join(data, 'agents', 'F1.json'), JSON.stringify({ label: 'Builder', kind: 'claude', model: 'opus', started: '2026-11-05T01:00:00.000Z', done: '2026-11-05T02:00:00.000Z', worktree: { path: built, branch: 'F1', repo: clone } }));
-  fs.writeFileSync(path.join(data, 'items.json'), JSON.stringify({ items: [
+  fs.writeFileSync(path.join(data, 'items.json'), JSON.stringify({ items }));
+  const view = (n, over) => ({ state: 'OPEN', isDraft: false, reviewDecision: 'REVIEW_REQUIRED', mergeable: 'MERGEABLE', mergeStateStatus: 'BLOCKED', checks: { total: 1, fail: 0, pending: 0, state: 'pass' }, failing: [], reviews: {}, headRefName: `F${n - 4}`, headRefOid: String(n).repeat(40), ...over });
+  const writePRs = (views) => fs.writeFileSync(path.join(home, '.claude', 'kickflip', 'github-state.json'), JSON.stringify({ prs: Object.fromEntries(Object.entries(views).map(([n, v]) => [`owner/project#${n}`, v])) }));
+  const read = (file) => JSON.parse(fs.readFileSync(path.join(data, file), 'utf8'));
+  return { site, data, built, view, writePRs, read };
+}
+
+const RED = { checks: { total: 1, fail: 1, pending: 0, state: 'fail' }, failing: ['unit', 'lint'] };
+
+// docs/adr/2026-11-19-1500-red-ci-on-a-cards-pr-launches-its-builder.md
+test("the server launches a card's builder on the PR's branch when its ready PR's CI goes red, naming the failing check, once per red head", async (t) => {
+  const { site, data, built, view, writePRs, read } = builtBoard([
     { id: 'F1', title: 'feat: red', prs: [{ number: 5 }] },
     { id: 'F2', title: 'feat: green', prs: [{ number: 6 }] },
     { id: 'F3', title: 'feat: red draft, blocked', prs: [{ number: 7 }], held: true },
-  ] }));
-  const view = (n, over) => ({ state: 'OPEN', isDraft: false, reviewDecision: 'REVIEW_REQUIRED', mergeable: 'MERGEABLE', mergeStateStatus: 'BLOCKED', checks: { total: 1, fail: 0, pending: 0, state: 'pass' }, failing: [], reviews: {}, headRefName: `F${n - 4}`, headRefOid: String(n).repeat(40), ...over });
-  const write = (over) => fs.writeFileSync(path.join(home, '.claude', 'kickflip', 'github-state.json'), JSON.stringify({ prs: {
-    'owner/project#5': view(5, { checks: { total: 1, fail: 1, pending: 0, state: 'fail' }, failing: ['unit', 'lint'], baseTip: 'base1', ...over }),
-    'owner/project#6': view(6),
-    'owner/project#7': view(7, { isDraft: true, checks: { total: 1, fail: 1, pending: 0, state: 'fail' }, failing: ['unit'] }),
-  } }));
+  ]);
+  const write = (over) => writePRs({ 5: view(5, { ...RED, baseTip: 'base1', ...over }), 6: view(6), 7: view(7, { ...RED, isDraft: true, failing: ['unit'] }) });
   write();
   const { runs, launch } = launcher(t);
-  const read = (file) => JSON.parse(fs.readFileSync(path.join(data, file), 'utf8'));
   const board = await startBoard(t, { site, launch });
   await board.settled();
   assert.equal(runs.length, 1, "only the red PR's card gets a fix run: not the green one, nor a blocked one");
@@ -692,6 +708,16 @@ test("the server launches a card's builder on the PR's branch when its ready PR'
   await wrote(board);
   assert.equal(runs.length, 2, "the PR's base moved");
   assert.deepEqual(read('items.json').items[0].ci_ran, { head: '5'.repeat(40), base: 'base2' });
+});
+
+// [A fix run works in the red PR's repo](../docs/adr/2026-12-30-2203-a-fix-run-works-in-the-red-prs-repo.md)
+test("a task due a rebase run and a fix run at once gets the rebase run alone, and the fix run waits", async (t) => {
+  const { site, view, writePRs, read } = builtBoard([{ id: 'F1', title: 'feat: red and conflicting', prs: [{ number: 5 }] }]);
+  writePRs({ 5: view(5, { ...RED, mergeable: 'CONFLICTING' }) });
+  const { runs, launch } = launcher(t);
+  const board = await startBoard(t, { site, launch });
+  await board.settled();
+  assert.deepEqual([runs.length, read('agents/F1.json').label, read('items.json').items[0].fix_run], [1, 'Rebase', undefined]);
 });
 
 // docs/adr/2026-11-04-2230-a-lander-the-pause-stopped-starts-again.md

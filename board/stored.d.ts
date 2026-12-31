@@ -340,10 +340,10 @@ export interface Item {
   first_pr_at?: string;
   /** repo is another repo than the board's, for a PR there */
   rebase_run?: { pr: number; base: string; conflict?: string; at: string; repo?: string };
-  /** the worktrees its rebase runs had in other repos than the board's, base the branch each PR targets (rebase-run.mjs) */
+  /** the worktrees its rebase and fix runs had in other repos than the board's, base the branch each PR targets (pr-run-tree.mjs) */
   repo_worktrees?: { path: string; branch: string; repo: string; base: string }[];
   rebased?: { from: string; to: string; base: string; replayed?: unknown; at: string }[];
-  fix_run?: { pr: number; fix: string; failing: string[]; at: string };
+  fix_run?: { pr: number; fix: string; failing: string[]; at: string; repo?: string; base?: string };
   // The PR head and its base's tip the last fix run started on, base null before the hub read it (ci-fix.mjs redOf).
   ci_ran?: { head: string | null; base: string | null };
   // The checks a verified fix run found not caused by the change, on the PR head it ran on (ci-fix.mjs excuseChecks).

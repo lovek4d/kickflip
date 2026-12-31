@@ -272,7 +272,7 @@ export function builderRepo(site, { repo, id, manifest = readManifest() } = {}) 
   const { prs } = settingsOf(readJSON(path.join(board.dir, 'board.json'), {}), chosen);
   const remote = !chosen.local || prs;
   const item = id ? boardFiles(board.dir).flatMap(({ itemFile }) => itemFile.items).find((it) => it?.id === id) : null;
-  // A rebase run's worktree in another repo (rebase-run.mjs), whose finish pushes to a PR there.
+  // A rebase or fix run's worktree in another repo (pr-run-tree.mjs), whose finish pushes to a PR there.
   const other = item?.repo_worktrees?.findLast((t) => samePath(t.repo, folder));
   if (other) return { repo: folder, base: other.base, remote: true, lands: { dir: folder, branch: other.base } };
   const base = (remote && item?.base) || chosen.branch || 'main';

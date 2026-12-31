@@ -3781,6 +3781,20 @@ test('fixesDue lists each card whose open PR has red CI and no builder, once per
   ]) assert.deepEqual(fixesDue(items(p, extra), {}), [], why);
 });
 
+// [A fix run works in the red PR's repo](../docs/adr/2026-12-30-2203-a-fix-run-works-in-the-red-prs-repo.md)
+test("fixesDue names the repo and base branch of a red PR in the task's second repo, a draft too", () => {
+  const green = { ...greenDraft, isDraft: false, headRefOid: 'aaaaaaaaaa', headRefName: 'feat-a', baseRefName: 'main' };
+  const red = { ...green, headRefOid: 'bbbbbbbbbb', headRefName: 'feat-b', baseRefName: 'develop', checks: { state: 'fail' }, failing: ['unit'] };
+  const due = (second) => fixesDue(buildBoard({
+    fromWaves: true, owner: {}, events: [],
+    files: [{ slug: 'w', agents: {}, itemFile: { repo: 'o/r', items: [{ id: 'A1', title: 'One', prs: [{ number: 7 }, { repo: 'o/site', number: 5 }] }] } }],
+    prs: { 'o/r#7': green, 'o/site#5': second },
+  }).items, {});
+  const want = [{ key: 'w/A1', pr: 5, repo: 'o/site', baseRefName: 'develop', branch: 'feat-b', failing: ['unit'], fix: 'bbbbbbbbbb:unit', ran: { head: 'bbbbbbbbbb', base: null } }];
+  assert.deepEqual(due(red), want);
+  assert.deepEqual(due({ ...red, isDraft: true }), want, 'a red draft on a board that leaves it to the owner');
+});
+
 // docs/adr/2026-12-10-1037-a-check-excused-on-a-head-starts-no-fix-run.md
 test("fixesDue leaves out the checks a verified fix run excused on the PR's head, and a new head clears them", () => {
   const red = (extra) => ({ ...greenDraft, isDraft: false, headRefOid: 'aaaaaaaaaa', headRefName: 'feat-a', checks: { state: 'fail' }, failing: ['format'], ...extra });

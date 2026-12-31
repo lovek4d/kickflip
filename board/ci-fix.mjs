@@ -8,26 +8,29 @@ import { routeRecord } from '../hub/routes.mjs';
 // checks ({key: fix} in sent is the run already started for it, so a head is fixed once). The checks a verified fix run
 // excused on that head (redCI.excused) are left out of the key, and a PR failing only those gets no run. Nor does one
 // whose last run pushed nothing, until its base moves (redCI.held).
-// → [{key, pr, branch, failing, fix, ran: the item's ci_ran once the run starts}]
+// → [{key, pr, repo?, baseRefName?, branch, failing, fix, ran: the item's ci_ran once the run starts}], repo and
+// baseRefName, the branch the PR targets, set for a PR in another repo than the board's
 const fixOf = ({ head, failing }) => `${head ?? ''}:${failing.join(',')}`;
 export function fixesDue(items, sent) {
   return items.filter((i) => i.kind === 'work' && i.redCI && !i.redCI.held && !i.blocked && i.lane !== 'done').flatMap((i) => {
-    const { pr, head, branch, base, excused } = i.redCI;
+    const { pr, repo, baseRefName, head, branch, base, excused } = i.redCI;
     const failing = i.redCI.failing.filter((c) => !excused.includes(c));
     if (i.redCI.failing.length && !failing.length) return [];
     const fix = fixOf({ head, failing });
-    return routeRecord(sent, i.key) === fix ? [] : [{ key: i.key, pr, branch, failing, fix, ran: { head, base } }];
+    return routeRecord(sent, i.key) === fix ? [] : [{ key: i.key, pr, ...(repo ? { repo, baseRefName } : {}), branch, failing, fix, ran: { head, base } }];
   });
 }
 
-// A ready PR's red CI on a card: its Next, and ci, the card's redCI but for the PR's number: the PR's head, branch, base's
-// tip and failing checks, the checks excused on its head (excuseChecks below), and whether its last fix run holds the
-// next (held): the PR's head and its base's tip are still those the run started on (item.ci_ran), so the run pushed
-// nothing (docs/adr/2026-12-22-0025-a-fix-run-that-pushed-nothing-holds-the-next-until-the-base-moves.md). No fix run
-// starts on a held PR or one failing only excused checks, so its Next says which, for the owner to read (info), the
-// excused checks first (docs/adr/2026-12-10-1900-a-pr-failing-only-excused-checks-reads-them-in-blue.md).
+// A card's red CI on its PR p ({repo, number, gh}, gh GitHub's state), repo the board's: its Next, and ci, the card's
+// redCI: the PR's number, its repo and the branch it targets when it is in another repo, its head, branch, base's tip and
+// failing checks, the checks excused on its head (excuseChecks below), and whether its last fix run holds the next
+// (held): the PR's head and its base's tip are still those the run started on (item.ci_ran), so the run pushed nothing
+// (docs/adr/2026-12-22-0025-a-fix-run-that-pushed-nothing-holds-the-next-until-the-base-moves.md). No fix run starts on a
+// held PR or one failing only excused checks, so its Next says which, for the owner to read (info), the excused checks
+// first (docs/adr/2026-12-10-1900-a-pr-failing-only-excused-checks-reads-them-in-blue.md).
 // → {ci, next, info}
-export function redOf(item, pr) {
+export function redOf(item, p, repo) {
+  const pr = p.gh;
   const head = pr.headRefOid || null;
   const base = pr.baseTip || null;
   const excused = item.ci_excused && item.ci_excused.head === head ? item.ci_excused.checks : [];
@@ -36,16 +39,16 @@ export function redOf(item, pr) {
   const names = failing.join(', ');
   const wait = failing.length > 0 && failing.every((c) => excused.includes(c)) ? `CI fails only on checks this change didn't cause: ${names}`
     : held ? `CI still fails after a fix run that changed nothing: ${names}; the next waits for ${pr.baseRefName} to move` : null;
-  return { ci: { head, branch: pr.headRefName || null, base, failing, excused, held }, info: wait !== null, next: wait ?? 'Fix the failing CI' };
+  const away = p.repo === repo ? {} : { repo: p.repo, baseRefName: pr.baseRefName };
+  return { ci: { pr: p.number, ...away, head, branch: pr.headRefName || null, base, failing, excused, held }, info: wait !== null, next: wait ?? 'Fix the failing CI' };
 }
 
-// Whether a card's draft PR p ({repo, gh}, gh GitHub's state) gone red takes a fix run as a ready one does, on a board
-// that doesn't skip drafts: one in the card's own repo, repo, but for a red no run starts on (redOf's info), which leaves
-// the draft to the owner's Ready
+// Whether a card's draft PR p (redOf's) gone red takes a fix run as a ready one does, on a board that doesn't skip
+// drafts: it does but for a red no run starts on (redOf's info), which leaves the draft to the owner's Ready
 // ([Each pull request state that needs someone has code or a wait](../docs/adr/2026-12-29-1400-each-pull-request-state-that-needs-someone-has-code-or-a-wait.md)).
-export const fixesDraft = (item, p, repo) => Boolean(p?.gh?.isDraft) && p.repo === repo && !redOf(item, p.gh).info;
+export const fixesDraft = (item, p) => Boolean(p?.gh?.isDraft) && !redOf(item, p).info;
 
-// When the orchestrator verifies a card's fix run (item.fix_run {fix: '<head>:<checks>', failing}, runs.mjs startFix), the
+// When the orchestrator verifies a card's fix run (item.fix_run {fix: '<head>:<checks>', failing}, fix-run.mjs startFix), the
 // run's failing checks its calls store as not caused by the change (judgment-calls.mjs recordCall) join item.ci_excused
 // {head, checks}, which starts over on another head. → whether item changed
 export function excuseChecks(item, calls) {

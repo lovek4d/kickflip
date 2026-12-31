@@ -16,8 +16,9 @@ export const READER = 'reader';
 // A helper is an agent another agent on the card asked for (board.mjs agent launch), with a task, under its own name:
 // an implementer, which takes a slot only when it writes (in its own worktree off the card's branch).
 export const HELPER = 'helper';
-// The label a rebase run's record carries.
+// The labels a rebase run's and a fix run's records carry.
 export const REBASE_LABEL = 'Rebase';
+export const FIX_LABEL = 'Fix CI';
 
 /**
  * @typedef {object} AgentKind

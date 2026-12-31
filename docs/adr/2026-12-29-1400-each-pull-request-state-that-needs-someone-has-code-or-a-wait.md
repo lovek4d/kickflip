@@ -7,6 +7,8 @@ Status: accepted (lovek4d/kickflip#2157). Amends:
 - [Red CI on a card's PR launches its builder](2026-11-19-1500-red-ci-on-a-cards-pr-launches-its-builder.md) and [a board can skip the draft](2026-11-04-1913-a-board-can-skip-the-draft.md): a red draft gets the fix run on a board that leaves its drafts to the owner.
 - [One table says which waits and events wake the orchestrator](2026-12-23-0900-one-table-says-which-waits-and-events-wake-the-orchestrator.md): it has a row for a PR's state.
 
+Amended by [a fix run works in the red PR's repo](2026-12-30-2203-a-fix-run-works-in-the-red-prs-repo.md): a red PR in another repo gets the fix run there, a draft included.
+
 Some states of a task's PR were left to whoever read the GitHub tick's event: nothing on the task said that anyone owed it something. The hub or the board now acts on such a state, or it opens a wait on the orchestrator.
 
 ## Decision

@@ -102,17 +102,19 @@ const LEFT_WORK = {
 const reworkLine = ({ text, after, work }, base) => [LAST_BUILD[after]?.(base), work && `Your worktree holds work of that build that never landed, ${LEFT_WORK[work](base)}`, `What you are started for, read with the notes: ${text}`].filter(Boolean).join(' ');
 
 // The standard brief for a card's headless builder. card: {route, key, ref, title, notes, worktree, base, rules, links}.
-// With fix, {pr, failing: [check name]}, it is the fix run of a PR whose CI is red (docs/adr/2026-11-19-1500-red-ci-on-a-cards-pr-launches-its-builder.md).
+// With fix, {pr, repo?, failing: [check name]}, it is the fix run of a PR whose CI is red (docs/adr/2026-11-19-1500-red-ci-on-a-cards-pr-launches-its-builder.md),
+// repo set for a PR in another repo than the board's, whose title and body the run leaves.
 // takeover ({pr?, news, lines}, takeover.mjs takeoverFacts) is the earlier build this one takes the place of.
 export function builderBrief({ route, tools, key, ref, ticket = null, title, notes, thread, worktree, base, rules = [], links = [], fix = null, rework = null, takeover = null }) {
   const c = commandsFor({ route, role: 'builder', tools });
   const done = c.named('builder done');
   const doneFlag = (name, value) => c.flag('builder done', name, value);
+  const fixRepo = fix?.repo ? ` --repo ${fix.repo}` : '';
   return [
     `You are the headless builder for task ${ref} (${key}, "${title}") on the kickflip board /${route}. The board launched you; nobody watches this session, so never wait on a person. Work only in ${worktree}. Never restart the hub or a board server.`,
     '',
     ...(fix ? [
-      `This run fixes red CI. The task's PR #${fix.pr} is open and failing ${fix.failing.length ? `the check${fix.failing.length === 1 ? '' : 's'} ${fix.failing.join(', ')}` : 'a check'}: your Next is to make it pass. Read the failing run's log (\`gh pr checks ${fix.pr}\`, then \`gh run view <run id> --log-failed\`), reproduce the failure locally where you can, and fix its cause on the PR's branch in ${worktree}. A failure the change didn't cause (a flake, an outage, main's own broken test) is not yours to fix: record it with ${c.call('builder call', { key, text: '<why>', kind: 'not-caused', check: "<check's exact name>" })}, naming each check in ${c.flag('builder call', 'check')}, and finish. ${done} pushes your commits to the PR's branch and opens no new PR.`,
+      `This run fixes red CI. The task's PR ${fix.repo ?? ''}#${fix.pr} is open and failing ${fix.failing.length ? `the check${fix.failing.length === 1 ? '' : 's'} ${fix.failing.join(', ')}` : 'a check'}: your Next is to make it pass. Read the failing run's log (\`gh pr checks ${fix.pr}${fixRepo}\`, then \`gh run view <run id>${fixRepo} --log-failed\`), reproduce the failure locally where you can, and fix its cause on the PR's branch in ${worktree}. A failure the change didn't cause (a flake, an outage, main's own broken test) is not yours to fix: record it with ${c.call('builder call', { key, text: '<why>', kind: 'not-caused', check: "<check's exact name>" })}, naming each check in ${c.flag('builder call', 'check')}, and finish. ${done} pushes your commits to the PR's branch and opens no new PR.${fix.repo ? ` That PR is in ${fix.repo}, not the task's own repo, and ${worktree} is a worktree of ${fix.repo}; the PR's title and body stay.` : ''}`,
       '',
     ] : []),
     `1. Run ${c.call('builder start', { key, kind: 'build', label: fix ? 'Fix CI' : undefined })}. If it refuses, stop.`,
@@ -147,7 +149,7 @@ export function builderBrief({ route, tools, key, ref, ticket = null, title, not
     '',
     `To finish, run ${c.call('builder done', { key, risk: 'low|medium|high', calls: '<n>', summary: SUMMARY_HINT, text: '<what you checked>', 'body-file': fix ? undefined : '<path>' })}.`,
     `- ${doneFlag('summary')} is the owner's plain account of the build: it posts as the Builder's message in the thread, above your judgment calls.`,
-    bodyLine(c, worktree, fix),
+    ...(fix?.repo ? [] : [bodyLine(c, worktree, fix)]),
     ...(fix ? [] : [`- A land squashes the branch into one commit, with its first commit's subject unless you pass ${doneFlag('title')}. Before you finish, check that this subject and your ${doneFlag('body-file')} describe the finished change, not an approach you left; where the subject doesn't, pass ${doneFlag('title', '<type>(<scope>): <summary>')}.`]),
     "- The PR's title and body, like a commit message, leave the board: name no work in them that never left it.",
     '- Your words on the board (calls, the summary) name a PR, issue or Linear ticket in full, owner/repo#12 or ENG-12, never a bare #12, which can link to the wrong repo. Task keys stay T-12.',

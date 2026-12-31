@@ -6,26 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fakeGh, calls } from '../shared/fake-gh.mjs';
 import { startRebase } from './rebase-run.mjs';
-import { boardWith, home, at, site, read, write, git, commit, boardWorktree, launched, record, itemOf, remoteBoard, onHome } from './board-fixture.mjs';
-
-// GitHub's o/site as a bare repo, which git reaches over an ssh that runs its command here, and the hub's clone of it.
-function otherRepo(t, from) {
-  const github = path.join(home, 'github');
-  const bare = path.join(github, 'o', 'site.git');
-  fs.mkdirSync(path.dirname(bare), { recursive: true });
-  git(home, 'clone', '--quiet', '--bare', from, bare);
-  const ssh = path.join(home, 'ssh-here');
-  fs.writeFileSync(ssh, `#!/bin/sh\ncd '${github}' && for last; do :; done && eval "$last"\n`, { mode: 0o755 });
-  const before = { ...process.env };
-  Object.assign(process.env, { GIT_SSH_COMMAND: ssh, GIT_SSH_VARIANT: 'simple' });
-  t.after(() => { for (const name of ['GIT_SSH_COMMAND', 'GIT_SSH_VARIANT']) if (before[name] === undefined) delete process.env[name]; else process.env[name] = before[name]; });
-  const clone = at('kickflip', 'repos', 'o', 'site');
-  fs.mkdirSync(path.dirname(clone), { recursive: true });
-  git(home, 'clone', '--quiet', 'git@github.com:o/site.git', clone);
-  git(clone, 'config', 'user.name', 'Test');
-  git(clone, 'config', 'user.email', 'test@example.com');
-  return { bare, clone };
-}
+import { boardWith, home, at, site, read, write, git, commit, boardWorktree, launched, record, itemOf, remoteBoard, onHome, otherRepo } from './board-fixture.mjs';
 
 test("a rebase run on a task's PR in another repo works in a worktree there and pushes to that PR, and the task keeps its own worktree", async (t) => {
   onHome(t);

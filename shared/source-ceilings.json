@@ -1,9 +1,9 @@
 {
   "board/asks.mjs": 50949,
   "board/cards.mjs": 121885,
-  "board/domain.mjs": 148234,
+  "board/domain.mjs": 148212,
   "board/questions.mjs": 52218,
-  "board/runs.mjs": 101042,
+  "board/runs.mjs": 99911,
   "board/server.mjs": 122913,
   "hub/hub.mjs": 117010,
   "hub/try.mjs": 53395

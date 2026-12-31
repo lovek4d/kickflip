@@ -251,7 +251,7 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
   // A build marked to rerun is a run before the board resumes it (resume.mjs goOn).
   const runs = agents.filter((a) => a.started && (!a.done || a.rerun) && movesCard(a));
   const checkingCode = Boolean(checkingAt) && changesCode(newestBuild(agents) ?? {});
-  const fixesReds = skipDraft || fixesDraft(it, prs[least], repo);
+  const fixesReds = skipDraft || fixesDraft(it, prs[least]);
   let lane = laneOf(it, pr, runs.some(changesCode), checkingCode, pushed || mergeReady, Boolean(reopenAt), fixesReds, rebasing, runs.length > 0 || Boolean(checkingAt));
   if (reopenAt && lane === 'todo') lane = 'progress';
   const stepWaits = Boolean(ownerStep || leftNext) && landed && lane === 'done';
@@ -317,7 +317,7 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
   // When the card last came into In Progress: its reopening, else its latest build agent's start.
   const progressSince = reopenAt || agents.filter(builds).map((a) => a.started).filter(Boolean).map(String).sort().pop() || null;
   const approved = pr?.reviewDecision === 'APPROVED';
-  const red = redReady ? redOf(it, pr) : null;
+  const red = redReady ? redOf(it, prs[least], repo) : null;
   const reviewNext = merging ? mergingNext : pushed && waitsOn === 'owner' ? `merge ${pushed.branch} into ${base}`
     : mergeReady && waitsOn === 'merge' ? OWNER_WORDS.merge
     : waitsOn === 'merge' && !approved ? OWNER_WORDS.ciWait : REVIEW_NEXT[waitsOn];
@@ -367,7 +367,7 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
     // docs/adr/2026-11-19-1500-red-ci-on-a-cards-pr-launches-its-builder.md: a red PR waiting for a builder, which fixesDue lists.
     // Its other fields, and nextInfo when no fix run starts: ci-fix.mjs redOf.
     nextInfo: Boolean(red?.info) && !(idle && ownerPending),
-    redCI: idle && red && !ownerPending ? { pr: prs[least].number, ...red.ci } : null,
+    redCI: idle && red && !ownerPending ? red.ci : null,
     rebaseFailed: rebaseCall?.text ?? null, rebaseFailedAt: rebaseCall?.at ?? null,
     commit: lane === 'done' && it.landed_sha ? { sha: it.landed_sha.slice(0, 7), url: repo ? `https://github.com/${repo}/commit/${it.landed_sha}` : null } : null,
     branch: it.branch || pr?.headRefName || pushed?.branch || null, pushed: lane === 'done' || stepWaits ? null : pushed,

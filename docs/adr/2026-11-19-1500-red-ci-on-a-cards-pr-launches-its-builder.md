@@ -1,6 +1,6 @@
 # Red CI on a card's PR launches its builder
 
-Amended by [each pull request state that needs someone has code or a wait](2026-12-29-1400-each-pull-request-state-that-needs-someone-has-code-or-a-wait.md): a red draft gets the run on every board.
+Amended by [each pull request state that needs someone has code or a wait](2026-12-29-1400-each-pull-request-state-that-needs-someone-has-code-or-a-wait.md): a red draft gets the run on every board. So does [a fix run works in the red PR's repo](2026-12-30-2203-a-fix-run-works-in-the-red-prs-repo.md): the run works in the repo of the PR that failed.
 
 #1110. Since #1098 `builder start` refuses a build the board didn't launch, yet SKILL still told the orchestrator to start a builder by hand on a PR with red CI. The owner: reopening a Done card is the orchestrator's judgment, and red CI is the one contained trigger left that is mechanical, the failing check being the whole brief.
 
